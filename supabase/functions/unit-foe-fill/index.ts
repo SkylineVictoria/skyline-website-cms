@@ -4,7 +4,8 @@ import { createClient } from "npm:@supabase/supabase-js@2.57.4";
 // The unit's classification scheme 03 = "ASCED Module/Unit of Competency Field of Education Identifier".
 // Called by the database when units are added (pg_net), by an hourly cron sweep, or by CMS staff.
 
-const API = "https://training.gov.au/api/training/";
+// TGA-API-V1: Training.gov.au moved its public API under /api/v1/.
+const API = "https://training.gov.au/api/v1/training/";
 const cors = {
   "Access-Control-Allow-Origin": "*",
   "Access-Control-Allow-Headers": "authorization, x-client-info, apikey, content-type",

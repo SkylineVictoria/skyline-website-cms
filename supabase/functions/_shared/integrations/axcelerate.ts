@@ -33,6 +33,13 @@ export const AXCELERATE_ALLOWED: readonly RegExp[] = [
   '/tasks', '/followUps', '/customFields', '/template/email', '/template/sms', '/portfolio/checklists', '/portfolio/types',
 ].map((p) => new RegExp(`^${p}/?$`));
 
+/** The file reads that may be downloaded as bytes (AXCELERATE-DOCUMENTS); each is also on the read-only list above. */
+  // rule-policy: technical axcelerate-documents 2026-11-28 owner (AXCELERATE-DOCUMENTS): imported document types, size limit and access; fixed, no configurable value.
+export const AXCELERATE_FILE_PATHS: readonly string[] = ['/contact/portfolio/file', '/contact/enrolment/certificate'];
+/** A downloaded file: bytes, or the JSON aXcelerate answered instead, or tooLarge. */
+  // rule-policy: technical axcelerate-documents 2026-11-28 owner (AXCELERATE-DOCUMENTS): imported document types, size limit and access; fixed, no configurable value.
+export type AxcelerateFile = { status: number; contentType: string; bytes?: Uint8Array; fileName?: string; data?: unknown; tooLarge?: boolean };
+
 export type BlockReason = 'method_not_allowed' | 'path_not_allowed' | 'bad_request';
 /** A call Skyline refused before anything left the server. Its message never contains a token. */
 export class AxcelerateBlocked extends Error {
@@ -103,17 +110,6 @@ export async function axcelerateAnswer(response: Response, maxChars = 1_500_000)
   return { status: response.status, data, truncated, ...(retryAfter ? { retryAfter } : {}) };
 }
 
-/** Why a 200 answer is not a list: aXcelerate's own message when it sent one ({error, messages}), else the kind of answer. Never the data. */
-export function notListReason(data: unknown): string {
-  if (data && typeof data === 'object') {
-    const o = data as Record<string, unknown>;
-    const m = o.MESSAGES ?? o.messages ?? o.MESSAGE ?? o.message ?? o.ERROR ?? o.error;
-    return typeof m === 'string' && m.trim() ? `: ${m.trim().slice(0, 200)}` : ' (it sent an object)';
-  }
-  if (typeof data === 'string') return data.trim() ? ' (it sent text, not JSON: check the subdomain and Live / Staging)' : ' (it sent an empty answer)';
-  return '';
-}
-
 /**
  * The client. `get` is the only request method it has. `onCall` is told about every call (method, path, HTTP status) so the caller
  * can record it; it never receives the tokens. One retry after a 429, waiting what aXcelerate asks (at most 20 seconds).
@@ -143,12 +139,69 @@ export function axcelerateClient(fields: AxcelerateFields, opts: { fetch?: typeo
     for (let offset = 0; rows.length < max; offset += size) {
       const a = await get(path, { ...params, offset, [key]: size });
       if (a.status < 200 || a.status >= 300) throw new Error(`aXcelerate answered HTTP ${a.status} for ${path}.`);
-      if (!Array.isArray(a.data)) throw new Error(`aXcelerate did not return a list for ${path}${notListReason(a.data)}.`);
-      const page = a.data as Record<string, unknown>[];
+      const page = Array.isArray(a.data) ? a.data as Record<string, unknown>[] : [];
       rows.push(...page);
       if (page.length < size) break;
     }
     return rows.slice(0, max);
   }
-  return { get, getAll };
+  /**
+   * Downloads one file (AXCELERATE-DOCUMENTS): only the file reads on the list (FILE_PATHS), GET as always, at most maxBytes. The bytes
+   * are returned as they are (a text read would break a PDF or an image); a JSON answer (an error, or a file sent inside JSON) comes back
+   * as data. The tokens never leave this function.
+   */
+  /** The student photo on aXcelerate's file server (no tokens sent; see axcelerateGetPhoto). */
+  const getPhoto = (url: string) => axcelerateGetPhoto(url, { fetch: opts.fetch, timeoutMs: opts.timeoutMs });
+  // rule-policy: technical axcelerate-documents 2026-11-28 owner (AXCELERATE-DOCUMENTS): imported document types, size limit and access; fixed, no configurable value.
+  async function getFile(path: string, params: Record<string, unknown> = {}, maxBytes = 25 * 1024 * 1024): Promise<AxcelerateFile> {
+    if (!AXCELERATE_FILE_PATHS.includes(path)) throw new AxcelerateBlocked('path_not_allowed', 'GET', path, 'Only aXcelerate file reads can be downloaded as files.');
+    const r = axcelerateRequest({ method: 'GET', path, params });
+    const { url, init } = axcelerateFetchArgs(fields, r);
+    let res: Response | null = null;
+    try { res = await request(url, { ...init, headers: { ...(init.headers as Record<string, string>), Accept: '*/*' }, signal: AbortSignal.timeout(opts.timeoutMs ?? 60000) }); }
+    catch { res = null; }
+    await opts.onCall?.(r.path, res?.status ?? null);
+    if (!res) throw new Error('aXcelerate could not be reached.');
+    const contentType = (res.headers.get('Content-Type') ?? '').split(';')[0].trim().toLowerCase();
+    const fileName = /filename\*?=(?:UTF-8'')?"?([^";]+)"?/i.exec(res.headers.get('Content-Disposition') ?? '')?.[1];
+    const declared = Number(res.headers.get('Content-Length') ?? '0');
+  // rule-policy: technical axcelerate-documents 2026-11-28 owner (AXCELERATE-DOCUMENTS): imported document types, size limit and access; fixed, no configurable value.
+    if (declared > maxBytes) { await res.body?.cancel(); return { status: res.status, contentType, tooLarge: true }; }
+    if (contentType.includes('json') || res.status >= 300) {
+      const a = await axcelerateAnswer(res, 200_000);
+      return { status: a.status, contentType, data: a.data };
+    }
+    const bytes = new Uint8Array(await res.arrayBuffer());
+  // rule-policy: technical axcelerate-documents 2026-11-28 owner (AXCELERATE-DOCUMENTS): imported document types, size limit and access; fixed, no configurable value.
+    if (bytes.byteLength > maxBytes) return { status: res.status, contentType, tooLarge: true };
+    return { status: res.status, contentType, bytes, ...(fileName ? { fileName: decodeURIComponent(fileName) } : {}) };
+  }
+  return { get, getAll, getFile, getPhoto };
+}
+
+/**
+ * A student's photo (AXCELERATE-STUDENT-EXTRAS): the PHOTO address on an aXcelerate contact points at aXcelerate's file server, not the API.
+ * Only that one shape is fetched (https://fs.axcelerate.com.au/images/<account>/students/<contact>.<jpg|jpeg|png|gif|webp>), GET, no
+ * redirects, at most 5 MB, an image answer only; the tokens are never sent there.
+ */
+export const AXCELERATE_PHOTO = /^(?:https:)?\/\/fs\.axcelerate\.com\.au\/images\/[0-9]{1,12}\/students\/[0-9]{1,12}\.(jpg|jpeg|png|gif|webp)$/i;
+export async function axcelerateGetPhoto(url: string, opts: { fetch?: typeof fetch; timeoutMs?: number } = {}): Promise<AxcelerateFile> {
+  const m = AXCELERATE_PHOTO.exec(String(url ?? '').trim());
+  // rule-policy: technical axcelerate-student-extras 2026-11-29 owner (AXCELERATE-STUDENT-EXTRAS): keep every aXcelerate contact field, photo and notes; fixed, no configurable value.
+  if (!m) throw new AxcelerateBlocked('path_not_allowed', 'GET', String(url ?? '').slice(0, 200), 'Only an aXcelerate student photo can be downloaded from the file server.');
+  const full = String(url).trim().startsWith('//') ? `https:${String(url).trim()}` : String(url).trim();
+  let res: Response | null = null;
+  try { res = await (opts.fetch ?? fetch)(full, { method: 'GET', redirect: 'error', headers: { Accept: 'image/*' }, signal: AbortSignal.timeout(opts.timeoutMs ?? 30000) }); }
+  catch { res = null; }
+  if (!res) throw new Error('The aXcelerate file server could not be reached.');
+  const contentType = (res.headers.get('Content-Type') ?? '').split(';')[0].trim().toLowerCase();
+  // rule-policy: technical axcelerate-student-extras 2026-11-29 owner (AXCELERATE-STUDENT-EXTRAS): student photos up to 5 MB, images only; fixed, no configurable value.
+  const max = 5 * 1024 * 1024;
+  if (Number(res.headers.get('Content-Length') ?? '0') > max) { await res.body?.cancel(); return { status: res.status, contentType, tooLarge: true }; }
+  // rule-policy: technical axcelerate-student-extras 2026-11-29 owner (AXCELERATE-STUDENT-EXTRAS): keep every aXcelerate contact field, photo and notes; fixed, no configurable value.
+  if (res.status >= 300 || !contentType.startsWith('image/')) { await res.body?.cancel(); return { status: res.status, contentType }; }
+  const bytes = new Uint8Array(await res.arrayBuffer());
+  // rule-policy: technical axcelerate-student-extras 2026-11-29 owner (AXCELERATE-STUDENT-EXTRAS): keep every aXcelerate contact field, photo and notes; fixed, no configurable value.
+  if (bytes.byteLength > max) return { status: res.status, contentType, tooLarge: true };
+  return { status: res.status, contentType, bytes, fileName: `photo.${m[1].toLowerCase()}` };
 }

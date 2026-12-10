@@ -72,6 +72,14 @@ export async function stampPdf(original: Uint8Array, t: PdfTemplate, values: Map
       if (v?.kind === "text") putText(inp.boxes, v.text, v.by, `${questionName(q)}${inp.field.label && inp.field.label !== "Answer" && inp.field.label !== questionName(q) ? ` · ${inp.field.label}` : ""}`, q.label);
     }
   }
+  // VECTOR-BOXES (owner 2026-12-02): every tick field's box is drawn as a vector square over the workbook's own box glyph (some viewers
+  // show the ☐ glyph as a black block); ticks go on top. Only small, square-ish boxes: a tick field spanning a cell is left as printed.
+  for (const f of t.fields) {
+    if (f.kind !== "checkbox" && f.kind !== "yes_no" && f.kind !== "rating") continue;
+    const page = pages[f.page - 1]; if (!page) continue;
+    const { width: W, height: H } = page.getSize();
+    drawBox(page, { x: f.x * W, y: H - (f.y + f.h) * H, w: f.w * W, h: f.h * H });
+  }
   for (const [id, v] of values) {
     if (done.has(id)) continue;
     const f = byId.get(id); if (!f) continue;
@@ -166,6 +174,43 @@ export async function stampPdf(original: Uint8Array, t: PdfTemplate, values: Map
   }
   if (opts.footer) for (const pg of doc.getPages()) pg.drawText(safe(opts.footer), { x: MARGIN, y: 12, size: 6, font, color: rgb(0.45, 0.45, 0.45) });
   return { bytes: await doc.save(), continued: atEnd ? continued : continued.reverse() };
+}
+
+/** VECTOR-BOXES: a tick box drawn as a white square with a grey border (no font glyph); false when the box is not a small square. */
+export function drawBox(page: PDFPage, b: { x: number; y: number; w: number; h: number }): boolean {
+  const s = Math.min(b.w, b.h);
+  if (s < 4 || s > 16 || b.w / b.h > 1.7 || b.h / b.w > 1.7) return false;
+  page.drawRectangle({ x: b.x, y: b.y + (b.h - s) / 2, width: s, height: s, color: rgb(1, 1, 1), borderColor: rgb(0.35, 0.35, 0.38), borderWidth: 0.7 });
+  return true;
+}
+
+/** OFFICE-USE-IN-BOX (owner 2026-12-02): a field of the workbook's own office-use row (page fractions, top-left origin). */
+export interface OfficeField { id: string; page: number; x: number; y: number; w: number; h: number; key: "initial_tick" | "updated_tick" | "initials" | "date"; row?: string }
+
+/**
+ * OFFICE-USE-IN-BOX: stamps office use into the workbook's own office-use boxes: the admin's initials, ticks in Initial and Updated,
+ * and the office-use date, on every placed row. Ticks and boxes are vector shapes. The record (result, attempts, completed by) stays in
+ * the database and the audit log.
+ */
+export async function stampOfficeUse(bytes: Uint8Array, fields: OfficeField[], v: { initials: string; date: string }): Promise<{ bytes: Uint8Array; pages: number[] }> {
+  const doc = await PDFDocument.load(bytes, { updateMetadata: false });
+  const font = await doc.embedFont(StandardFonts.Helvetica);
+  const ink = rgb(0.05, 0.25, 0.6);
+  const stamped = new Set<number>();
+  for (const f of fields) {
+    const page = doc.getPages()[f.page - 1]; if (!page) continue;
+    const { width: W, height: H } = page.getSize();
+    const box = { x: f.x * W, y: H - (f.y + f.h) * H, w: f.w * W, h: f.h * H };
+    if (f.key === "initial_tick" || f.key === "updated_tick") { drawBox(page, box); drawTick(page, box, ink); }
+    else {
+      const text = f.key === "initials" ? v.initials : v.date;
+      if (!text) continue;
+      const size = Math.max(5, Math.min(9, box.h * 0.85, (box.w / Math.max(1, font.widthOfTextAtSize(text, 9))) * 9));
+      page.drawText(text, { x: box.x + 1, y: box.y + (box.h - size) / 2 + size * 0.05, size, font, color: ink });
+    }
+    stamped.add(f.page);
+  }
+  return { bytes: new Uint8Array(await doc.save()), pages: [...stamped].sort((a, b) => a - b) };
 }
 
 function drawTick(page: PDFPage, b: { x: number; y: number; w: number; h: number }, color: ReturnType<typeof rgb>) {

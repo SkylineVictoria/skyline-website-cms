@@ -7,10 +7,14 @@ import { usePdf, type PdfHandle } from "@/components/assessment/pdf/pdfDoc";
 import { CARD, EYEBROW, FOCUS, PRIMARY, SECONDARY, STEP_IN, StickySlot, useAppHeaderOffset, useHeight } from "@/components/assessment/pdf/ui";
 import TaskProgress, { type ProgressTask } from "@/components/assessment/pdf/TaskProgress";
 import { questionName, type AutoKey, type PdfTemplate, type TemplateField } from "@/lib/assessment/pdfTemplate/model";
-import { fieldValue, missingItems, questionInputs, studentFields, wizardSteps, type FitBox, type Missing, type PdfAnswers, type Table, type WizardStep } from "@/lib/assessment/pdfTemplate/student";
+import { declarationTasks, fieldValue, missingItems, questionInputs, studentFields, wizardSteps, type FitBox, type Missing, type PdfAnswers, type Table, type WizardStep } from "@/lib/assessment/pdfTemplate/student";
+import { SUMMARY_DECLARATION_TEXT } from "@/lib/assessment/studentFlow";
 import { mySignature } from "@/lib/assessment/api";
+import { inSwitchView } from "@/lib/viewAs";
+import SwitchViewSignStatus from "@/components/assessment/SwitchViewSignStatus";
 import type { PdfSignature } from "@/lib/assessment/pdfTemplate/api";
 import type { Responses } from "@/lib/assessment/types";
+import LoadingState from "@/components/ui/LoadingState";
 
 /**
  * ASM-PDF-TEMPLATE phase 2 (owner 2026-11-26), redesigned by ASM-QUESTION-TEXT (owner 2026-11-27): the student answers on the workbook
@@ -28,6 +32,11 @@ import type { Responses } from "@/lib/assessment/types";
  */
 /** The returned attempt this one follows: its marks and comments, shown next to the questions. */
 export interface PreviousAttempt { attemptNo: number; overallFeedback: string; marks: Record<string, { outcome: "S" | "NYS" | null; feedback: string }> }
+/** ASM-RESUBMISSION-CARRY (owner 2026-11-30): what this resubmission carried, locked: the questions Satisfactory in an earlier attempt of the round, and the learner evaluation when it was completed. The database refuses a change to them. */
+/** A carried (locked) answer: its inputs read-only and greyed. */
+// rule-policy: technical asm-resubmission-carry ASM-RESUBMISSION-CARRY (owner 2026-11-30): implements the approved resubmission rule (Satisfactory carried and locked, Not Satisfactory open, a reset round fresh); no configurable value.
+const LOCKED = "[&_input]:cursor-not-allowed [&_input]:bg-background-100 [&_input]:text-foreground-700 [&_textarea]:cursor-not-allowed [&_textarea]:bg-background-100 [&_textarea]:text-foreground-700 [&_label]:cursor-not-allowed";
+export interface CarryLocks { sourceAttemptNo: number; questions: Record<string, { attemptNo: number; feedback: string }>; evaluation: boolean }
 export interface PdfRecord { studentName: string; studentRef: string; studentEmail: string; trainer: string; unitCode: string; unitName: string; qualificationCode: string; qualificationName: string }
 
 const INPUT = "w-full rounded-xl border border-background-300 bg-white px-3.5 py-2.5 text-base leading-7 text-foreground-900 shadow-[inset_0_1px_2px_rgba(16,24,40,0.04)] transition-[border-color,box-shadow] placeholder:text-foreground-400 hover:border-background-400 focus:border-primary-500 focus:outline-none focus:ring-4 focus:ring-primary-100";
@@ -46,7 +55,7 @@ function groupSteps(steps: WizardStep[]): Group[] {
   return groups;
 }
 
-export default function PdfWizard({ template, pdfBytes, responses, onChange, savedLabel, saveClass, saveAction = null, record, signatures, onSign, onSubmit, busy, serverErrors, dueLabel, previous = null }: {
+export default function PdfWizard({ template, pdfBytes, responses, onChange, savedLabel, saveClass, saveAction = null, record, signatures, onSign, onSubmit, busy, serverErrors, dueLabel, previous = null, locks = null, submitExtra = null }: {
   template: PdfTemplate; pdfBytes: Uint8Array | null; responses: Responses; onChange: (r: Responses) => void; savedLabel: string;
   /** The save indicator's colour (green saved, amber offline, red not saved) and, when signed out, its Sign in again button. */
   saveClass: string; saveAction?: ReactNode;
@@ -54,7 +63,10 @@ export default function PdfWizard({ template, pdfBytes, responses, onChange, sav
   /** Signs one declaration: v null = with the saved signature (one tap). */
   onSign: (slot: string, v: SignatureValue | null, statement: string) => Promise<void>;
   previous?: PreviousAttempt | null;
+  locks?: CarryLocks | null;
   onSubmit: () => Promise<void>; busy: boolean; serverErrors: string[]; dueLabel: string;
+  /** ASM-ATTEMPT-DATE-RULES (owner 2026-12-03): the attempt date shown / picked above the Submit button. */
+  submitExtra?: ReactNode;
 }) {
   const { pdf, error } = usePdf(pdfBytes);
   const steps = useMemo(() => wizardSteps(template), [template]);
@@ -81,13 +93,16 @@ export default function PdfWizard({ template, pdfBytes, responses, onChange, sav
       const mine = missing.filter((m) => m.questionKey === s.key);
       return !mine.length ? "done" : mine.some((m) => m.code === "unanswered") ? "todo" : "partly";
     }
-    if (s.kind === "declaration") return signed.includes(`decl:${s.task}`) ? "done" : "todo";
+    // SIGN-ONCE: a declaration is signed with the submission (review page), not on its own step
+    if (s.kind === "declaration") return signed.includes(`decl:${s.task}`) ? "done" : "info";
     return "info";
   };
 
   const set = (patch: PdfAnswers) => onChange({ ...responses, ...patch } as Responses);
-  const setValue = (f: TemplateField, v: string) => set({ pdf: { ...(a.pdf ?? {}), [f.id]: v } });
-  const setChoice = (group: string, option: string) => set({ pdfChoice: { ...(a.pdfChoice ?? {}), [group]: option } });
+  // a carried (locked) answer or evaluation is never changed from here (the database refuses it too)
+  const lockedField = (f: TemplateField | undefined) => !!f && f.role === "student" && (f.questionKey ? !!locks?.questions[f.questionKey] : !!locks?.evaluation);
+  const setValue = (f: TemplateField, v: string) => { if (!lockedField(f)) set({ pdf: { ...(a.pdf ?? {}), [f.id]: v } }); };
+  const setChoice = (group: string, option: string) => { if (!lockedField(template.fields.find((f) => f.group === group && f.role === "student"))) set({ pdfChoice: { ...(a.pdfChoice ?? {}), [group]: option } }); };
   const recordValue = (f: TemplateField): string => {
     const k = f.dataKey as AutoKey | undefined;
     const today = new Date().toLocaleDateString("en-AU", { day: "2-digit", month: "short", year: "numeric" });
@@ -150,12 +165,12 @@ export default function PdfWizard({ template, pdfBytes, responses, onChange, sav
         </div> : null}
         <main className="min-w-0 space-y-5">
           {error ? <p role="alert" className="rounded-xl border border-amber-300 bg-amber-50 px-4 py-3 text-sm text-amber-900">{error}</p> : null}
-          {!pdf && !error ? <div role="status" className={`${CARD} space-y-3`} aria-label="Opening your workbook"><p className="text-base text-foreground-600">Opening your workbook…</p>
-            <div className="h-4 w-10/12 animate-pulse rounded-full bg-background-200" /><div className="h-4 w-7/12 animate-pulse rounded-full bg-background-200" /></div> : null}
+          {!pdf && !error ? <div className={CARD}><LoadingState variant="panel" label="Opening your workbook" /></div> : null}
           {pdf ? <div key={step.id} className={STEP_IN}>
+            {/* // rule-policy: technical asm-resubmission-carry ASM-RESUBMISSION-CARRY (owner 2026-11-30): implements the approved resubmission rule (Satisfactory carried and locked, Not Satisfactory open, a reset round fresh); no configurable value. */}
             <StepView step={step} template={template} pdf={pdf} a={a} record={record} recordValue={recordValue} setValue={setValue} setChoice={setChoice}
-              signatures={signatures} onSign={onSign} previous={previous} saveStatus={<div className="flex items-center gap-2">{saveStatus}{saveAction}</div>}
-              missing={missing} goMissing={(m) => go(stepOfMissing(m))} onSubmit={onSubmit} busy={busy} serverErrors={serverErrors}
+              signatures={signatures} onSign={onSign} previous={previous} locks={locks} saveStatus={<div className="flex items-center gap-2">{saveStatus}{saveAction}</div>}
+              missing={missing} goMissing={(m) => go(stepOfMissing(m))} onSubmit={onSubmit} busy={busy} serverErrors={serverErrors} submitExtra={submitExtra}
               status={statusOf(step)} position={positionOf(steps, template, step)} groups={groups} statusOf={statusOf} go={go} />
           </div> : null}
           <div className="sticky bottom-0 z-20 -mx-4 flex items-center justify-between gap-3 border-t border-background-200/80 bg-white/90 px-4 py-3 backdrop-blur-md sm:-mx-6 sm:px-6 lg:static lg:mx-0 lg:border-0 lg:bg-transparent lg:px-0 lg:py-1 lg:backdrop-blur-none">
@@ -241,12 +256,12 @@ function AnswerText({ id, label, value, onChange, required, boxes, minRows }: { 
   </div>;
 }
 
-function StepView({ step, template, pdf, a, record, recordValue, setValue, setChoice, signatures, onSign, missing, goMissing, onSubmit, busy, serverErrors, previous, saveStatus, status, position, groups, statusOf, go }: {
+function StepView({ step, template, pdf, a, record, recordValue, setValue, setChoice, signatures, onSign, missing, goMissing, onSubmit, busy, serverErrors, previous, locks, saveStatus, status, position, groups, statusOf, go, submitExtra = null }: {
   step: WizardStep; template: PdfTemplate; pdf: PdfHandle; a: PdfAnswers; record: PdfRecord; recordValue: (f: TemplateField) => string;
   setValue: (f: TemplateField, v: string) => void; setChoice: (g: string, o: string) => void;
-  signatures: PdfSignature[]; onSign: (slot: string, v: SignatureValue | null, statement: string) => Promise<void>; previous: PreviousAttempt | null;
+  signatures: PdfSignature[]; onSign: (slot: string, v: SignatureValue | null, statement: string) => Promise<void>; previous: PreviousAttempt | null; locks: CarryLocks | null;
   missing: Missing[]; goMissing: (m: Missing) => void; onSubmit: () => Promise<void>; busy: boolean; serverErrors: string[]; saveStatus: ReactNode;
-  status: StepStatus; position: string; groups: Group[]; statusOf: (s: WizardStep) => StepStatus; go: (i: number) => void;
+  status: StepStatus; position: string; groups: Group[]; statusOf: (s: WizardStep) => StepStatus; go: (i: number) => void; submitExtra?: ReactNode;
 }) {
   const taskTitle = (n: number | null) => { const t = template.tasks.find((x) => Number(x.number) === n); return t ? `Task ${t.number} · ${t.title}` : ""; };
   const boxesOf = (fs: TemplateField[]): FitBox[] => fs.map((f) => { const s = pdf.sizes[f.page - 1] ?? { w: 595, h: 842 }; return { page: f.page, wPt: f.w * s.w, hPt: f.h * s.h }; });
@@ -284,13 +299,17 @@ function StepView({ step, template, pdf, a, record, recordValue, setValue, setCh
     const texts = inputs.filter((x) => x.kind === "text").length;
     let tableNo = 0;
     const prev = previous?.marks[q.key];
+    const lock = locks?.questions[q.key];
     return <section className="space-y-5" data-testid="step-question" data-question-key={q.key}>
       <QuestionView pdf={pdf} template={template} question={q}
         eyebrow={<p className={EYEBROW}>{taskTitle(step.task).replace(/ · .*/, "")}{position ? ` · ${position}` : ""}</p>} status={<StatusChip status={status} />}>
-        {prev?.outcome ? <p className={`rounded-xl px-3 py-2 text-base ${prev.outcome === "NYS" ? "border border-amber-300 bg-amber-50 text-amber-900" : "border border-green-200 bg-green-50 text-green-800"}`} data-testid="previous-mark">
+        {lock ? <p className="flex items-start gap-2 rounded-xl border border-green-200 bg-green-50 px-3 py-2 text-base text-green-800" data-testid="locked-question" data-attempt={lock.attemptNo}>
+          <i className="ri-lock-fill mt-1" aria-hidden="true" /><span>Satisfactory in attempt {lock.attemptNo}{lock.feedback ? `: ${lock.feedback}` : "."} Your answer is carried over and locked; nothing to change here.</span></p>
+        : prev?.outcome ? <p className={`rounded-xl px-3 py-2 text-base ${prev.outcome === "NYS" ? "border border-amber-300 bg-amber-50 text-amber-900" : "border border-green-200 bg-green-50 text-green-800"}`} data-testid="previous-mark">
           {prev.outcome === "NYS" ? `Not yet satisfactory in attempt ${previous!.attemptNo}` : `Satisfactory in attempt ${previous!.attemptNo}`}{prev.feedback ? `: ${prev.feedback}` : "."}</p> : null}
       </QuestionView>
       <div className={`${CARD} space-y-6`} data-testid="answer-card">
+        <fieldset disabled={!!lock} className={`min-w-0 space-y-6 ${lock ? LOCKED : ""}`} data-testid={lock ? "answer-locked" : undefined}>
         {inputs.map((inp) => {
           if (inp.kind === "table") return <TableInput key={inp.table.id} heading={tableCount > 1 ? `Table ${++tableNo} of ${tableCount}` : null} table={inp.table} a={a} setValue={setValue} boxesOf={boxesOf} />;
           const f = inp.field;
@@ -321,6 +340,7 @@ function StepView({ step, template, pdf, a, record, recordValue, setValue, setCh
         {!inputs.length ? <div className="flex items-start gap-3 rounded-xl bg-background-50 p-4" data-testid="nothing-to-answer">
           <span className="grid h-10 w-10 shrink-0 place-items-center rounded-full bg-white text-xl text-primary-600 ring-1 ring-foreground-950/[0.06]"><i className="ri-book-read-line" aria-hidden="true" /></span>
           <div><p className="font-semibold text-foreground-900">Nothing to write for this one</p><p className="text-sm text-foreground-600">Read the question, then continue with Next.</p></div></div> : null}
+        </fieldset>
         <div className="flex justify-end border-t border-background-100 pt-3">{saveStatus}</div>
       </div>
     </section>;
@@ -336,13 +356,16 @@ function StepView({ step, template, pdf, a, record, recordValue, setValue, setCh
         <p className="mt-1 text-base text-foreground-600">Read the declaration as printed, then sign it.</p></div>
       {decl ? <PdfCrop pdf={pdf} rect={decl.rect} label={`The Task ${step.task} declaration as printed on page ${step.page}`} /> : <PdfPageImage pdf={pdf} page={step.page} />}
       <div className={`${CARD} space-y-4`}>
-        <div className="grid gap-3 sm:grid-cols-2"><ReadOnly label="Student name" value={record.studentName} /><ReadOnly label="Date" value={mine ? fmtDay(mine.signedAt) : "The day you sign"} /></div>
-        <DeclSign slot={slot} signed={mine} onSign={(v) => onSign(slot, v, decl?.text ?? "")} where={`page ${step.page}`} />
+        <div className="grid gap-3 sm:grid-cols-2"><ReadOnly label="Student name" value={record.studentName} /><ReadOnly label="Date" value={mine ? fmtDay(mine.signedAt) : "Your submission date"} /></div>
+        {/* SIGN-ONCE (owner 2026-12-02): signed once, with the submission, on the last page */}
+        <p className="rounded-xl border border-background-200 bg-background-50 p-3 text-sm text-foreground-700" data-testid="declaration-signed-at-submit">{mine
+          ? <><i className="ri-checkbox-circle-line mr-1 text-green-700" aria-hidden="true" />Signed with your submission on {fmtDay(mine.signedAt)}.</>
+          : <>You sign this declaration once, with all the others, on the last page when you submit.</>}</p>
       </div>
     </section>;
   }
 
-  if (step.kind === "evaluation") return <Evaluation template={template} pdf={pdf} pages={step.pages} a={a} setValue={setValue} setChoice={setChoice} recordValue={recordValue} />;
+  if (step.kind === "evaluation") return <Evaluation template={template} pdf={pdf} pages={step.pages} a={a} setValue={setValue} setChoice={setChoice} recordValue={recordValue} lockedIn={locks?.evaluation ? locks.sourceAttemptNo : null} />;
 
   // review & submit
   const total = template.questions.filter((q) => studentFields(template).some((f) => f.questionKey === q.key && f.role === "student")).length;
@@ -350,6 +373,10 @@ function StepView({ step, template, pdf, a, record, recordValue, setValue, setCh
   const pack = studentFields(template).find((f) => f.kind === "signature" && f.slot === "pack");
   const packDecl = template.declarations?.find((d) => d.kind === "pack");
   const allAnswered = unanswered === 0 && !missing.some((m) => m.questionKey);
+  // SIGN-ONCE: the declarations are one item ("sign once below"), not one per declaration
+  const unsignedCount = missing.filter((m) => m.code === "declaration" || (m.code === "signature" && m.slot === "pack")).length;
+  const shownMissing = [...missing.filter((m) => !(m.code === "declaration" || (m.code === "signature" && m.slot === "pack"))),
+    ...(unsignedCount ? [{ code: "signature" as const, slot: "all", message: "Sign once below: your signature covers every declaration listed." }] : [])];
   const pct = total ? Math.round(((total - unanswered) / total) * 100) : 100;
   const taskRows = groups.filter((g) => g.task != null).map((g) => {
     const t = template.tasks.find((x) => Number(x.number) === g.task);
@@ -380,19 +407,17 @@ function StepView({ step, template, pdf, a, record, recordValue, setValue, setCh
           <i className="ri-arrow-right-s-line text-xl text-foreground-400" aria-hidden="true" />
         </button></li>)}</ul>
       {missing.length ? <div className="rounded-xl border border-amber-200 bg-amber-50/70 p-3.5" data-testid="review-missing">
-        <p className="text-sm font-semibold text-amber-900">Before you can submit ({missing.length}):</p>
-        <ul className="mt-2 space-y-1.5">{missing.map((m, i) => <li key={i} className="flex gap-2"><i className="ri-arrow-right-up-line mt-0.5 text-amber-600" aria-hidden="true" /><button type="button" className="cursor-pointer text-left text-sm text-amber-900 underline decoration-amber-300 underline-offset-2 hover:text-amber-950" onClick={() => goMissing(m)} data-testid="missing-item">{m.message}</button></li>)}</ul>
+        <p className="text-sm font-semibold text-amber-900">Before you can submit ({shownMissing.length}):</p>
+        <ul className="mt-2 space-y-1.5">{shownMissing.map((m, i) => <li key={i} className="flex gap-2"><i className="ri-arrow-right-up-line mt-0.5 text-amber-600" aria-hidden="true" /><button type="button" className="cursor-pointer text-left text-sm text-amber-900 underline decoration-amber-300 underline-offset-2 hover:text-amber-950" onClick={() => goMissing(m)} data-testid="missing-item">{m.message}</button></li>)}</ul>
       </div> : null}
-    {pack ? <div className="space-y-3 border-t border-background-200 pt-4" data-testid="pack-declaration">
-      <h2 className="font-heading text-lg font-semibold text-foreground-950">Student declaration</h2>
-      <p className="text-sm text-foreground-600">The declaration for the whole workbook, as printed on page{packDecl?.rects && packDecl.rects.length > 1 ? "s" : ""} {(packDecl?.rects ?? []).map((r) => r.page).join(" and ") || pack.page}. Sign it when you submit.</p>
-      {(packDecl?.rects ?? []).map((r) => <PdfCrop key={r.page} pdf={pdf} rect={r} label={`The student declaration on page ${r.page}`} />)}
-      <DeclSign slot="pack" signed={signatures.find((x) => x.slot === "pack") ?? null} onSign={(v) => onSign("pack", v, packDecl?.text ?? "")} where={`page ${pack.page}`} />
-    </div> : null}
+    <SignOnce template={template} signatures={signatures} onSign={onSign} />
+    {submitExtra}
     {serverErrors.length ? <ul role="alert" className="rounded-xl border border-red-200 bg-red-50 p-3 text-sm text-red-800">{serverErrors.map((e) => <li key={e}>{e}</li>)}</ul> : null}
     <div className="flex flex-col-reverse items-stretch gap-3 border-t border-background-100 pt-4 sm:flex-row sm:items-center sm:justify-between">
       <p className="text-sm text-foreground-600">When you submit, your answers are locked and you get a receipt number. The learner evaluation is optional.</p>
-      <button type="button" className={`${PRIMARY} shrink-0`} disabled={busy || missing.length > 0} onClick={() => void onSubmit()} data-testid="submit"><i className="ri-send-plane-fill" aria-hidden="true" />{busy ? "Submitting…" : "Submit for marking"}</button>
+      {/* SWITCH-VIEW-READ-ONLY (owner 2026-12-02): submitting signs the student's declaration, so Switch view shows no Submit button. */}
+      {inSwitchView() ? <p className="shrink-0 text-sm font-semibold text-foreground-700" data-testid="switch-view-submit">Waiting for the student to submit</p>
+        : <button type="button" className={`${PRIMARY} shrink-0`} disabled={busy || missing.length > 0} onClick={() => void onSubmit()} data-testid="submit"><i className="ri-send-plane-fill" aria-hidden="true" />{busy ? "Submitting…" : "Submit for marking"}</button>}
     </div>
     </div>
   </section>;
@@ -416,19 +441,57 @@ const fmtDay = (iso: string) => new Date(iso).toLocaleDateString("en-AU", { day:
  * One declaration's signature: signed (who, when); else one tap with the student's saved signature; the first time, drawn once
  * (kept as their saved signature for the next declarations).
  */
+/**
+ * SIGN-ONCE (owner 2026-12-02): the student signs once, on the review & submit page. The page lists every statement the signature
+ * covers (each task declaration, the workbook declaration and the assessment summary sheet's declaration); signing records the one
+ * signature for each declaration slot, each with its own statement, and the workbook declaration's statement also carries the
+ * summary sheet's wording. The PDF prints this signature, dated with the submission, in every student signature box.
+ */
+function SignOnce({ template, signatures, onSign }: { template: PdfTemplate; signatures: PdfSignature[]; onSign: (slot: string, v: SignatureValue | null, statement: string) => Promise<void> }) {
+  const pack = studentFields(template).find((f) => f.kind === "signature" && f.slot === "pack");
+  const packDecl = template.declarations?.find((d) => d.kind === "pack");
+  const tasks = declarationTasks(template);
+  const hasSummary = template.pages.some((p) => p.kind === "summary");
+  const items = [
+    ...tasks.map((n) => { const d = template.declarations?.find((x) => x.kind !== "pack" && x.task === n); return { slot: `decl:${n}`, title: `Task ${n} declaration${d?.page ? ` (page ${d.page})` : ""}`, text: d?.text ?? "" }; }),
+    ...(pack ? [{ slot: "pack", title: `Student declaration (page ${pack.page})`, text: packDecl?.text ?? "" }] : []),
+  ];
+  const summary = hasSummary ? { title: `Assessment summary sheet${template.pages.find((p) => p.kind === "summary") ? ` (page ${template.pages.findIndex((p) => p.kind === "summary") + 1})` : ""}`, text: SUMMARY_DECLARATION_TEXT } : null;
+  if (!items.length) return null;
+  const signedAll = items.every((i) => signatures.some((s) => s.slot === i.slot));
+  const first = signatures.find((s) => s.slot === items[items.length - 1].slot) ?? null;
+  // the last slot carries the summary sheet's wording too
+  const statementOf = (i: (typeof items)[number], last: boolean) => [i.text, last && summary ? `${summary.title}: ${summary.text}` : ""].filter(Boolean).join("\n\n");
+  const signAll = async (v: SignatureValue | null) => {
+    for (const [k, i] of items.entries()) if (!signatures.some((s) => s.slot === i.slot)) await onSign(i.slot, v, statementOf(i, k === items.length - 1));
+  };
+  return <div className="space-y-3 border-t border-background-200 pt-4" data-testid="sign-once">
+    <h2 className="font-heading text-lg font-semibold text-foreground-950">Sign once to submit</h2>
+    <p className="text-sm text-foreground-600">Your one signature, dated with your submission, covers every statement below and is printed in every student signature box of the workbook. You do not sign again after marking.</p>
+    <ol className="list-decimal space-y-2 pl-5 text-sm text-foreground-800" data-testid="sign-once-statements">
+      {items.map((i) => <li key={i.slot}><span className="font-semibold">{i.title}</span>{i.text ? <span className="mt-0.5 block whitespace-pre-line text-foreground-700">{i.text}</span> : null}</li>)}
+      {summary ? <li data-testid="sign-once-summary"><span className="font-semibold">{summary.title}</span><span className="mt-0.5 block text-foreground-700">{summary.text}</span></li> : null}
+    </ol>
+    <DeclSign slot="all" signed={signedAll ? first : null} onSign={signAll} where="every student signature line" />
+  </div>;
+}
+
 function DeclSign({ slot, signed, onSign, where }: { slot: string; signed: PdfSignature | null; onSign: (v: SignatureValue | null) => Promise<void>; where: string }) {
   const [saved, setSaved] = useState<string | null | undefined>(undefined);
   const [value, setValue] = useState<SignatureValue | null>(null);
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState("");
-  useEffect(() => { let off = false; void mySignature().then((s) => { if (!off) setSaved(s.signaturePng); }); return () => { off = true; }; }, [signed]);
+  // SWITCH-VIEW-READ-ONLY (owner 2026-12-02): an admin in Switch view sees whether the student signed, never a pad or a Sign button.
+  const viewing = inSwitchView();
+  useEffect(() => { if (viewing) return; let off = false; void mySignature().then((s) => { if (!off) setSaved(s.signaturePng); }, () => { if (!off) setSaved(null); }); return () => { off = true; }; }, [signed, viewing]);
   const sign = (v: SignatureValue | null) => { setBusy(true); setErr(""); void onSign(v).catch((e) => setErr(e instanceof Error ? e.message : "Not signed.")).finally(() => setBusy(false)); };
   if (signed) return <div className="rounded-xl border border-green-200 bg-green-50 p-3" data-testid="signed" data-slot={slot}>
     <p className="text-sm font-semibold text-green-800"><i className="ri-checkbox-circle-line mr-1" aria-hidden="true" />Signed by {signed.signerName} on {fmtDay(signed.signedAt)}</p>
     <SignatureImage png={signed.signaturePng} name={signed.signerName} className="mt-1" />
     <p className="mt-1 text-xs text-green-800">Printed on the signature line ({where}) with this date.</p>
   </div>;
-  if (saved === undefined) return <p className="text-sm text-foreground-500">Loading your signature…</p>;
+  if (viewing) return <SwitchViewSignStatus />;
+  if (saved === undefined) return <LoadingState variant="spinner" label="Loading your signature" />;
   return <div className="space-y-2" data-testid="sign-declaration" data-slot={slot}>
     <p className="text-sm text-foreground-700">By signing you agree with the declaration above.</p>
     {saved ? <div className="flex flex-wrap items-center gap-3"><SignatureImage png={saved} className="rounded-lg border border-background-200 bg-white px-2" />
@@ -439,10 +502,10 @@ function DeclSign({ slot, signed, onSign, where }: { slot: string; signed: PdfSi
   </div>;
 }
 
-/** ASM-DATES: a student date field is filled in by the system with the submission date (never typed, no date picker). */
+/** ASM-DATES: a student date field is filled in by the system with the attempt date (ASM-ATTEMPT-DATE-RULES: attempt 1 the unit end date or the submission day when earlier; attempts 2 and 3 the date the student picks when submitting). */
 function AutoDate({ f }: { f: TemplateField }) {
   return <div data-field={f.id} data-testid="auto-date"><p className="block text-base font-semibold text-foreground-900">{f.label}</p>
-    <p className="mt-1.5 flex items-center gap-2 rounded-lg bg-background-100 px-3 py-2.5 text-sm text-foreground-700"><i className="ri-calendar-check-line text-base text-foreground-500" aria-hidden="true" />Filled in with your submission date</p></div>;
+    <p className="mt-1.5 flex items-center gap-2 rounded-lg bg-background-100 px-3 py-2.5 text-sm text-foreground-700"><i className="ri-calendar-check-line text-base text-foreground-500" aria-hidden="true" />Filled in with your attempt date</p></div>;
 }
 
 /** A table: a grid on wide screens; on a phone each row is a card with one labelled input per column (the row's printed name as its title). */
@@ -478,8 +541,8 @@ function TableInput({ table, heading, a, setValue, boxesOf }: { table: Table; he
 }
 
 /** Appendix B: the learner evaluation, optional: the student's details on the form, five-point ratings per statement, comments. */
-function Evaluation({ template, pdf, pages, a, setValue, setChoice, recordValue }: { template: PdfTemplate; pdf: PdfHandle; pages: number[]; a: PdfAnswers;
-  setValue: (f: TemplateField, v: string) => void; setChoice: (g: string, o: string) => void; recordValue: (f: TemplateField) => string }) {
+function Evaluation({ template, pdf, pages, a, setValue, setChoice, recordValue, lockedIn }: { template: PdfTemplate; pdf: PdfHandle; pages: number[]; a: PdfAnswers;
+  setValue: (f: TemplateField, v: string) => void; setChoice: (g: string, o: string) => void; recordValue: (f: TemplateField) => string; lockedIn: number | null }) {
   const fields = studentFields(template).filter((f) => pages.includes(f.page)).sort((x, y) => x.page - y.page || x.y - y.y || x.x - y.x);
   const groups: { group: string; label: string; options: TemplateField[] }[] = [];
   const items: ReactNode[] = [];
@@ -499,9 +562,10 @@ function Evaluation({ template, pdf, pages, a, setValue, setChoice, recordValue 
   return <section className="space-y-4" data-testid="step-evaluation">
     <div className={CARD}><p className={EYEBROW}>Appendix B · optional</p>
       <h1 className="mt-1 font-heading text-2xl font-bold text-foreground-950">Learner evaluation</h1>
-      <p className="mt-1 text-sm text-foreground-600">Optional. Tell us how the training went; you can submit without it.</p></div>
+      <p className="mt-1 text-sm text-foreground-600">Optional. Tell us how the training went; you can submit without it.</p>
+      {lockedIn ? <p className="mt-2 flex items-start gap-2 rounded-xl border border-green-200 bg-green-50 px-3 py-2 text-sm text-green-800" data-testid="evaluation-locked"><i className="ri-lock-fill mt-0.5" aria-hidden="true" />You completed this in attempt {lockedIn}. It is carried over and locked.</p> : null}</div>
     <PdfCrop pdf={pdf} rect={{ page: pages[0], x: 0, y: 0.15, w: 1, h: 0.25 }} label={`Appendix B as printed on page ${pages[0]}`} />
-    <div className={`${CARD} space-y-4`}>{items}</div>
+    <fieldset disabled={!!lockedIn} className={`${CARD} min-w-0 space-y-4 ${lockedIn ? LOCKED : ""}`}>{items}</fieldset>
   </section>;
 }
 

@@ -5,12 +5,17 @@
 // (rto_class_sessions_generate). A CoE intake books 20 hours a week, a VoE intake 40 (one screen each in course setup).
 // The room must be open then (Bookings › Availability) and not used by another intake; the trainer likewise; the server checks
 // again on save (intake_class_times triggers, class_sessions_no_clash).
+// rule-policy: technical soft-hold-ui 2026-12-07 owner (SOFT-HOLD-UI): tentative classes hold no room or trainer, so they count as free. No configurable value.
+import { withoutTentative } from "@/pages/admin/lib/tentative";
+import { todayIso as softToday } from "@/pages/admin/lib/rto";
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import LoadingState from "@/components/ui/LoadingState";
 import { Button, Modal } from "@/pages/admin/components/ui";
 import { onRules, ruleNumber, ruleObject, weekdayIndex } from "@/lib/businessRules";
 import { supabase } from "@/pages/admin/lib/supabase";
 import { roomAvailability, trainerAvailability, type AvailabilityRow, type RoomUse } from "@/lib/bookingApi";
 import { loadCourseNeed, type CourseNeed } from "@/pages/admin/lib/coursePlan";
+import { useCourseChoice } from "@/pages/admin/lib/courseLocations";
 import {
   DAYS, LOAD_HOURS, clashText, generateClassSessions, loadIntakeLoads, rto, rtoFlow, setIntakeLoad,
   type Clash, type GenerateResult, type IntakeDetail, type LocationRooms, type SessionType, type StaffOption, type StudyLoad,
@@ -71,14 +76,27 @@ export interface DraftWeek { sessions: { weekday: number; startTime: string; end
 /** Draft mode: there is no intake yet. The week is only handed back (onDraft); `others` is another draft week (CoE for the VoE screen) whose rooms and trainers are taken. */
 export interface DraftMode { startDate: string; initial?: DraftWeek | null; others?: DraftWeek | null; onDraft: (week: DraftWeek) => void | Promise<void> }
 
-export function WeeklyClassBooking({ intakeId, courseId, load, canEdit, onSaved, saveLabel = "Book the week", footerStart, draft }: {
+export function WeeklyClassBooking({ intakeId, courseId, load, canEdit: canEditProp, onSaved, saveLabel = "Book the week", footerStart, draft, later, view = false }: {
   intakeId: string | null; courseId: string; load: StudyLoad; canEdit: boolean;
+  /** BATCH-WEEK-DETAIL (owner 2026-12-02): only shows the week (Cohort / Intake), without the booking note, buttons or hints. */
+  view?: boolean;
   onSaved?: (made: GenerateResult) => void; saveLabel?: string; footerStart?: ReactNode; draft?: DraftMode;
+  /** SAVE-LATER (owner 2026-12-02): leaves the wizard, handing back the week on screen (kept, not booked) in draft mode. */
+  later?: (week: DraftWeek | null) => void;
 }) {
   const [draftReady, setDraftReady] = useState(false);
   const [detail, setDetail] = useState<IntakeDetail | null>(null);
+  // BOOKED-READ-ONLY (owner 2026-12-02: "it sits on the same screen as before the wizard finished; the intake and batches were created"): an
+  // intake whose week is already booked follows the master calendar (REGULAR-MASTER-ONLY): its week is shown read-only and the screen's
+  // button goes on to the next step without booking again. A different plan goes in a Catch-up batch.
+  // rule-policy: technical booked-read-only 2026-12-02 owner (BOOKED-READ-ONLY): a booked Regular week is not booked again from this screen; fixed.
+  const alreadyBooked = !draft && !!intakeId && (detail?.batches[0]?.sessions ?? []).length > 0;
+  const canEdit = canEditProp && !alreadyBooked;
   const [locations, setLocations] = useState<LocationRooms[]>([]);
-  const [staff, setStaff] = useState<StaffOption[]>([]);
+  const [allStaff, setStaff] = useState<StaffOption[]>([]);
+  // COURSE-ROOMS-ONLY / COURSE-TRAINERS-ONLY (owner 2026-12-08): only the rooms and trainers chosen for the course in Course setup.
+  const choice = useCourseChoice({ courseId });
+  const staff = useMemo(() => (choice.trainers ? allStaff.filter((x) => choice.trainers?.has(x.id)) : allStaff), [allStaff, choice.trainers]);
   const [need, setNeed] = useState<CourseNeed | null>(null);
   const [rows, setRows] = useState<Row[]>([]);
   const [roomHours, setRoomHours] = useState<Record<string, Hours>>({});
@@ -109,7 +127,8 @@ export function WeeklyClassBooking({ intakeId, courseId, load, canEdit, onSaved,
         setDraftReady(true);
       }).catch(e => { if (live) setError(e instanceof Error ? e.message : "The rooms could not be read."); });
       void loadCourseNeed(courseId).then(n => { if (live) setNeed(n); }).catch(() => undefined);
-      void supabase.rpc("rto_busy_windows_from", { p_start: draft?.startDate }).then(({ data }) => { if (live) setBusyWin((data as BusyMap | null) ?? { trainers: {}, rooms: {} }); });
+      // SOFT-HOLD-UI: times taken only by tentative classes (empty CoE / VoE batches) count as free.
+      void supabase.rpc("rto_busy_windows_from", { p_start: draft?.startDate }).then(async ({ data }) => { const m = await withoutTentative((data as BusyMap | null) ?? { trainers: {}, rooms: {} }, draft?.startDate || softToday()); if (live) setBusyWin(m); });
       return () => { live = false; };
     }
     void Promise.all([rto<IntakeDetail>("intake_get", { intakeId }), rtoFlow<LocationRooms[]>("locations_rooms"), rto<StaffOption[]>("staff_list")])
@@ -121,12 +140,13 @@ export function WeeklyClassBooking({ intakeId, courseId, load, canEdit, onSaved,
         setRows([1, 2, 3, 4, 5, 6, 7].flatMap(day => { const mine = saved.filter(r => r.weekday === day).sort((a, b) => a.start.localeCompare(b.start)); return mine.length ? mine : [blank(day)]; }));
       }).catch(e => { if (live) setError(e instanceof Error ? e.message : "The intake did not load."); });
     void loadCourseNeed(courseId).then(n => { if (live) setNeed(n); }).catch(() => undefined);
-    void supabase.rpc("rto_intake_busy_windows", { p_intake: intakeId }).then(({ data }) => { if (live) setBusyWin((data as BusyMap | null) ?? { trainers: {}, rooms: {} }); });
+    void supabase.rpc("rto_intake_busy_windows", { p_intake: intakeId }).then(async ({ data }) => { const m = await withoutTentative((data as BusyMap | null) ?? { trainers: {}, rooms: {} }, softToday()); if (live) setBusyWin(m); });
     return () => { live = false; };
     // eslint-disable-next-line react-hooks/exhaustive-deps -- reload only for another intake, course or start date
   }, [intakeId, courseId, draft?.startDate]);
 
-  const rooms = useMemo(() => locations.flatMap(l => l.rooms.filter(r => r.isActive).map(r => ({ id: r.id, kind: l.kind, label: `${r.name}${l.name ? ` · ${l.name}` : ""}${r.capacity ? ` (${r.capacity} seats)` : ""}`, capacity: r.capacity }))), [locations]);
+  // rule-policy: technical course-rooms-only 2026-12-08 owner (COURSE-ROOMS-ONLY): only the course's chosen rooms are offered; no configurable value.
+  const rooms = useMemo(() => locations.filter(l => !choice.places || (!!l.id && choice.places.has(l.id))).flatMap(l => l.rooms.filter(r => r.isActive).map(r => ({ id: r.id, kind: l.kind, label: `${r.name}${l.name ? ` · ${l.name}` : ""}${r.capacity ? ` (${r.capacity} seats)` : ""}`, capacity: r.capacity }))), [locations, choice.places]);
   // Open hours and other intakes' classes of the rooms and trainers in use (Bookings); unreadable ones count as free.
   const roomKey = rooms.map(r => r.id).join(","), trainerKey = staff.map(x => x.id).join(",");
   useEffect(() => {
@@ -141,7 +161,7 @@ export function WeeklyClassBooking({ intakeId, courseId, load, canEdit, onSaved,
   }, [trainerKey]);
 
   const dates = detail?.intake ?? null;
-  const elsewhere = (uses: RoomUse[], weekday: number, s: number, e: number) => uses.some(u => u.intakeId !== intakeId && u.weekday === weekday % 7 && toMin(u.startTime) < e && toMin(u.endTime) > s
+  const elsewhere = (uses: RoomUse[], weekday: number, s: number, e: number) => uses.some(u => !u.tentative && u.intakeId !== intakeId && u.weekday === weekday % 7 && toMin(u.startTime) < e && toMin(u.endTime) > s
     && (!dates || ((!u.endDate || u.endDate >= dates.startDate) && (!dates.endDate || u.startDate <= dates.endDate))));
   /** Another intake's dated class (or the prerequisite class) on this weekday and time, for a trainer or a room: the booking would fail on that date. */
   const datedBusy = (list: Busy[] | undefined, weekday: number, s: number, e: number) => (list ?? []).find(w => w.weekday === weekday && toMin(w.start) < e && toMin(w.end) > s);
@@ -154,7 +174,10 @@ export function WeeklyClassBooking({ intakeId, courseId, load, canEdit, onSaved,
     if (mine) return `booked ${clock(mine.start)} – ${clock(mine.end)}`;
     if (draft?.others?.sessions.some(o => o.roomId === roomId && o.weekday === r.weekday && toMin(o.startTime) < e && toMin(o.endTime) > s)) return "used by the other timetable then";
     const h = roomHours[roomId];
-    if (h && h.avail.length && !covers(h.avail, r.weekday, s, e)) return "closed then";
+    // AVAILABILITY-ONLY (owner, 2026-12-01: "don't allow booking rooms and trainers at random times; follow their availability"): a room
+    // or trainer with no availability in Bookings is not offered.
+    if (h && !h.avail.length) return "no availability set in Bookings";
+    if (h && !covers(h.avail, r.weekday, s, e)) return "closed then";
     if (h && elsewhere(h.uses, r.weekday, s, e)) return "another intake then";
     if (datedBusy(busyWin?.rooms[roomId], r.weekday, s, e)) return "used by another class then";
     return "";
@@ -166,7 +189,8 @@ export function WeeklyClassBooking({ intakeId, courseId, load, canEdit, onSaved,
     if (mine) return `booked ${clock(mine.start)} – ${clock(mine.end)}`;
     if (draft?.others?.sessions.some(o => o.trainerId === trainerId && o.weekday === r.weekday && toMin(o.startTime) < e && toMin(o.endTime) > s)) return "teaching the other timetable then";
     const h = trainerHours[trainerId];
-    if (h && !covers(h.avail.length ? h.avail : TRAINER_DEFAULT, r.weekday, s, e)) return "not available then";
+    if (h && !h.avail.length) return "no availability set in Bookings";
+    if (h && !covers(h.avail, r.weekday, s, e)) return "not available then";
     if (h && elsewhere(h.uses, r.weekday, s, e)) return "teaching another intake";
     if (datedBusy(busyWin?.trainers[trainerId], r.weekday, s, e)) return "teaching another class then";
     return "";
@@ -201,12 +225,14 @@ export function WeeklyClassBooking({ intakeId, courseId, load, canEdit, onSaved,
     const trainerOther = otherAt(o => o.trainerId === r.trainerId);
     if (trainerOther) return `The trainer teaches the CoE timetable on ${day} ${clock(trainerOther.startTime.slice(0, 5))} – ${clock(trainerOther.endTime.slice(0, 5))}.`;
     const rh = roomHours[r.roomId];
-    if (rh && rh.avail.length && !covers(rh.avail, r.weekday, s, e)) return `The room is not open on ${day} ${clock(r.start)} – ${clock(r.end)} (Bookings › Availability).`;
+    if (rh && !rh.avail.length) return "The room has no availability set (Reports › Bookings › Availability): pick another room.";
+    if (rh && !covers(rh.avail, r.weekday, s, e)) return `The room is not open on ${day} ${clock(r.start)} – ${clock(r.end)} (Bookings › Availability).`;
     if (rh && elsewhere(rh.uses, r.weekday, s, e)) return `Another intake uses the room on ${day} then.`;
     const rb = datedBusy(busyWin?.rooms[r.roomId], r.weekday, s, e);
     if (rb) return `The room is used on ${day} then: ${busyText(rb)}.`;
     const tr = trainerHours[r.trainerId];
-    if (tr && !covers(tr.avail.length ? tr.avail : TRAINER_DEFAULT, r.weekday, s, e)) return `The trainer is not available on ${day} ${clock(r.start)} – ${clock(r.end)}.`;
+    if (tr && !tr.avail.length) return "The trainer has no availability set (Reports › Bookings › Availability): pick another trainer.";
+    if (tr && !covers(tr.avail, r.weekday, s, e)) return `The trainer is not available on ${day} ${clock(r.start)} – ${clock(r.end)}.`;
     if (tr && elsewhere(tr.uses, r.weekday, s, e)) return `The trainer teaches another intake on ${day} then.`;
     const tb = datedBusy(busyWin?.trainers[r.trainerId], r.weekday, s, e);
     if (tb) return `The trainer already teaches on ${day} then: ${busyText(tb)}.`;
@@ -260,6 +286,10 @@ export function WeeklyClassBooking({ intakeId, courseId, load, canEdit, onSaved,
     const cap = ruleNumber("lms.class_suggested_day_cap", 8);
     const dayCount = Math.min(7, Math.max(1, Math.round(ruleNumber("lms.class_suggestion_preferred_days", 5))));
     const workDays = Array.from({ length: dayCount }, (_, i) => i + 1);
+    // FREE-HOURS (owner 2026-12-02: "use free hours properly"): when the preferred days cannot take all the hours (their trainers are
+    // teaching elsewhere), the rest goes on the other days of the week whose trainers and rooms are free in Bookings.
+    // rule-policy: technical free-hours 2026-12-02 owner (FREE-HOURS): the days after the preferred ones take the hours left; fixed, no configurable value.
+    const extraDays = [1, 2, 3, 4, 5, 6, 7].filter(d => !workDays.includes(d));
     const starts = [...new Set([...PREF_STARTS, ...TIMES.slice(0, -1)])];
     const built: Row[] = [];
     const lastRoom: Partial<Record<SessionType, string>> = {};
@@ -269,10 +299,12 @@ export function WeeklyClassBooking({ intakeId, courseId, load, canEdit, onSaved,
     const kinds: SessionType[] = ["theory", "practical", "assessment"];
     const usable = (t: SessionType) => roomsFor(t).length > 0;
     const place = (kind: SessionType, hours: number): number => {
-      for (const len of [BLOCK_HOURS, ...[3, 2, 1].filter(x => x < BLOCK_HOURS)]) {
+      // Preferred days first, in every free window (shorter classes too); only then the other days.
+      // rule-policy: technical free-hours 2026-12-02 owner (FREE-HOURS): auto-fill uses every free hour of the week; fixed, no configurable value.
+      for (const pool of [workDays, extraDays]) for (const len of [BLOCK_HOURS, ...[3, 2, 1].filter(x => x < BLOCK_HOURS)]) {
         if (len > hours) continue;
         const L = len;
-        const days = workDays.filter(d => dayHours(d) + L <= cap).sort((x, y) => dayHours(x) - dayHours(y) || x - y);
+        const days = pool.filter(d => dayHours(d) + L <= cap).sort((x, y) => dayHours(x) - dayHours(y) || x - y);
         for (const weekday of days) for (const start of starts) {
           if (toMin(start) + L * 60 > LATEST) continue;
           const end = minTime(toMin(start) + L * 60);
@@ -291,7 +323,7 @@ export function WeeklyClassBooking({ intakeId, courseId, load, canEdit, onSaved,
       return 0;
     };
     let guard = 0;
-    while (guard++ < 40) {
+    while (guard++ < 100) {
       const next = kinds.filter(k => left[k] >= 1 && usable(k)).sort((a, b) => left[b] - left[a])[0];
       if (!next) break;
       const placed = place(next, left[next]);
@@ -307,23 +339,39 @@ export function WeeklyClassBooking({ intakeId, courseId, load, canEdit, onSaved,
     const testUsed = built.filter(r => isTestAccount(staff.find(x => x.id === r.trainerId)?.email)).length;
     // Why hours are left: for each day with less than its share, who is busy and why (the first free hour of the morning and the afternoon).
     const why: string[] = [];
+    // rule-policy: technical free-hours 2026-12-02 owner (FREE-HOURS): auto-fill uses every free hour of the week; fixed, no configurable value.
+    const weekendHours = built.filter(r => extraDays.includes(r.weekday)).reduce((x, r) => x + hoursOf(r), 0);
     if (got < target0) {
-      const share = target0 / dayCount;
-      for (const d of workDays.filter(x => dayHours(x) < share)) {
-        const lines = staff.map(t => {
-          const reason = [PREF_STARTS[0] ?? "09:00", PREF_STARTS[1] ?? "14:00"].map(st => trainerBusy(t.id, { key: "p", weekday: d, type: "theory", roomId: "", trainerId: t.id, start: st, end: minTime(toMin(st) + BLOCK_HOURS * 60) }, toMin(st), toMin(st) + BLOCK_HOURS * 60, built)).find(Boolean);
-          return reason ? `${t.name} ${reason}` : null;
-        }).filter(Boolean);
-        why.push(`${DAY_NAMES[d - 1]}: ${lines.length ? lines.join("; ") : "no free room"}`);
+      // For each day not full: the hours a trainer and a room are still free (30-minute steps), so the reason is what is really left.
+      for (const d of [...workDays, ...extraDays].filter(x => dayHours(x) < cap)) {
+        let freeMin = 0;
+        for (const st of TIMES.slice(0, -1)) {
+          const s0 = toMin(st), e0 = s0 + 30;
+          // rule-policy: technical free-hours 2026-12-02 owner (FREE-HOURS): auto-fill uses every free hour of the week; fixed, no configurable value.
+          const probe: Row = { key: "p", weekday: d, type: "theory", roomId: "", trainerId: "", start: st, end: minTime(e0) };
+          if (built.some(o => o.weekday === d && toMin(o.start) < e0 && toMin(o.end) > s0)) continue;
+          if (!rooms.some(x => !roomBusy(x.id, probe, built))) continue;
+          if (!staff.some(t => !trainerBusy(t.id, probe, s0, e0, built))) continue;
+          freeMin += 30;
+        }
+        why.push(`${DAY_NAMES[d - 1]}: ${freeMin ? `only ${freeMin / 60} h more free, in pieces shorter than a class` : "no trainer and room free at any other time"}`);
       }
     }
     setAutoNote(got >= target0
-      ? `Filled in for you: ${got} of ${target0} h, every class on a time when its room and trainer are free (rules: Administration › Business Rules).${testUsed ? ` ${testUsed} class${testUsed === 1 ? "" : "es"} use a test account as trainer because no real trainer was free then: pick a real trainer when one is available.` : ""} Change anything you like, then book the week.`
+      // rule-policy: technical free-hours 2026-12-02 owner (FREE-HOURS): auto-fill uses every free hour of the week; fixed, no configurable value.
+      ? `Filled in for you: ${got} of ${target0} h, every class on a time when its room and trainer are free (rules: Administration › Business Rules).${weekendHours ? ` ${weekendHours} h are on ${extraDays.map(d => DAY_NAMES[d - 1]).join(" / ")} because the weekdays' trainers are teaching elsewhere the rest of the time.` : ""}${testUsed ? ` ${testUsed} class${testUsed === 1 ? "" : "es"} use a test account as trainer because no real trainer was free then: pick a real trainer when one is available.` : ""} Nothing is saved yet: check it, then press ${saveLabel}.`
       : `Filled in ${got} of ${target0} h. For the other ${target0 - got} h no free time, room and trainer exist. ${why.join(" · ")}. Free a trainer (move or cancel that class, or add the trainer's hours in Bookings › Availability) or add a trainer, then press Auto-fill again; nothing was guessed.`);
     return built;
   };
   const total0 = (list: Row[]) => list.reduce((s, r) => s + hoursOf(r), 0);
   // A week that was never booked fills itself once the rooms' and trainers' open hours are read.
+  // AVAILABILITY-ONLY (owner, 2026-12-01): rooms and trainers without availability in Bookings are not offered; say how many and where to set it.
+  // rule-policy: technical availability-only Counts the rooms and trainers left out because Bookings has no availability for them.
+  const roomsUnset = rooms.filter(r => roomHours[r.id] && !roomHours[r.id].avail.length).length;
+  const trainersUnset = staff.filter(x => trainerHours[x.id] && !trainerHours[x.id].avail.length).length;
+  const unsetNote = roomsUnset || trainersUnset
+    ? `Not offered: ${[roomsUnset ? `${roomsUnset} room${roomsUnset === 1 ? "" : "s"}` : "", trainersUnset ? `${trainersUnset} trainer${trainersUnset === 1 ? "" : "s"}` : ""].filter(Boolean).join(" and ")} with no availability set. Add it in Reports › Bookings › Availability.`
+    : "";
   const hoursReady = !!busyWin && rooms.length > 0 && staff.length > 0 && rooms.every(r => roomHours[r.id]) && staff.every(x => trainerHours[x.id]);
   useEffect(() => {
     if (autoDone.current || !canEdit || (!detail && !draftReady) || !hoursReady) return;
@@ -333,7 +381,10 @@ export function WeeklyClassBooking({ intakeId, courseId, load, canEdit, onSaved,
   }, [hoursReady, detail, draftReady, canEdit]);
 
   const set = (key: string, patch: Partial<Row>) => { setRows(list => list.map(r => (r.key === key ? { ...r, ...patch } : r))); setDone(null); };
-  const addClass = (weekday: number) => setRows(list => { const at = list.map(r => r.weekday).lastIndexOf(weekday); const next = [...list]; next.splice(at + 1, 0, blank(weekday)); return next; });
+  // WEEKEND-ADD (hosted e2e 2026-12-03): a Saturday / Sunday row added here is blank, and blank weekend rows show only with the weekend shown,
+  // so "+ another class" on a weekend day added a row nobody could see. Adding one shows the weekend.
+  const addClass = (weekday: number) => { if (weekday > 5) setShowWeekend(true); addRow(weekday); };
+  const addRow = (weekday: number) => setRows(list => { const at = list.map(r => r.weekday).lastIndexOf(weekday); const next = [...list]; next.splice(at + 1, 0, blank(weekday)); return next; });
   const remove = (r: Row) => setRows(list => (list.filter(x => x.weekday === r.weekday).length > 1 ? list.filter(x => x.key !== r.key) : list.map(x => (x.key === r.key ? blank(r.weekday) : x))));
 
   const book = async (list: typeof sessions = sessions) => {
@@ -368,7 +419,7 @@ export function WeeklyClassBooking({ intakeId, courseId, load, canEdit, onSaved,
     finally { setBusy(false); }
   };
 
-  if (!detail && !draftReady) return <p className="text-sm text-foreground-500">{error || "Loading the intake…"}</p>;
+  if (!detail && !draftReady) return error ? <p role="alert" className="text-sm text-red-700">{error}</p> : <LoadingState variant="table" columns={6} label="Loading the week" />;
   // Saturday and Sunday stay out of the way unless they have a class or are asked for.
   const vis = rows.filter(r => r.weekday <= 5 || showWeekend || filled(r));
   return <div className="space-y-3">
@@ -378,30 +429,44 @@ export function WeeklyClassBooking({ intakeId, courseId, load, canEdit, onSaved,
       <span className={"ml-auto font-semibold " + (total === target ? "text-green-800" : total > target ? "text-red-700" : "text-foreground-900")}>Total {total} / {target} h</span>
     </div>
     {canEdit ? <div className="flex flex-wrap items-center justify-end gap-2 text-xs">
-      <button type="button" disabled={busy || !hoursReady} onClick={() => {
-        // The AI takes over the whole week: it fills every class and, when all the hours fit, books it (nothing to click after).
-        const built = autoFill();
-        const list = built.map(r => ({ weekday: r.weekday, startTime: r.start, endTime: r.end, type: r.type, roomId: r.roomId, trainerId: r.trainerId }));
-        if (built.length && total0(built) >= target && !built.some(r => problem(r, built))) void book(list);
-      }}
-        className="inline-flex items-center gap-1 rounded-md bg-primary-600 px-2.5 py-1 font-semibold text-white hover:bg-primary-700 disabled:opacity-50" title="Fills the whole week and books it when every hour fits">
-        <i className="ri-magic-line" aria-hidden="true" />Auto-fill and book the week</button>
-      <button type="button" disabled={busy || !hoursReady} onClick={() => { autoFill(); }}
-        className="inline-flex items-center gap-1 rounded-md border border-background-300 px-2 py-1 font-semibold text-foreground-800 hover:bg-background-100 disabled:opacity-50" title="Fills the week for you to check before booking">Fill only</button>
+      {/* AUTO-FILL-SCREEN-ONLY (owner 2026-12-02: "the AI button tries to finish everything and create the intake; make it work only on this
+          screen"): it only fills the week's rows here; nothing is saved or created until the screen's own save button is pressed. */}
+      {/* // rule-policy: technical auto-fill-screen-only 2026-12-02 owner (AUTO-FILL-SCREEN-ONLY): the button only fills this screen; fixed, no configurable value. */}
+      <button type="button" disabled={busy || !hoursReady} onClick={() => { setError(""); autoFill(); }}
+        className="inline-flex items-center gap-1 rounded-md bg-primary-600 px-2.5 py-1 font-semibold text-white hover:bg-primary-700 disabled:opacity-50" title="Fills the week's classes on this screen; check them, then save">
+        <i className="ri-magic-line" aria-hidden="true" />Auto-fill the week</button>
       <button type="button" disabled={busy} onClick={() => { setRows([1, 2, 3, 4, 5, 6, 7].map(blank)); setAutoNote(""); setDone(null); }}
         className="inline-flex items-center gap-1 rounded-md border border-background-300 px-2 py-1 font-semibold text-foreground-800 hover:bg-background-100 disabled:opacity-50">Clear the week</button>
-      <span className="text-foreground-500">{rooms.length} room{rooms.length === 1 ? "" : "s"} · {staff.length} trainer{staff.length === 1 ? "" : "s"}</span>
-      <a href="/admin/lms/locations" target="_blank" rel="noreferrer" className="inline-flex items-center gap-1 rounded-md border border-background-300 px-2 py-1 font-semibold text-foreground-800 hover:bg-background-100">
-        <i className="ri-add-line" aria-hidden="true" />Add room</a>
-      <button type="button" disabled={roomsBusy} onClick={() => void reloadRooms()} className="inline-flex items-center gap-1 rounded-md border border-background-300 px-2 py-1 font-semibold text-foreground-800 hover:bg-background-100 disabled:opacity-50">
-        <i className={roomsBusy ? "ri-loader-4-line animate-spin" : "ri-refresh-line"} aria-hidden="true" />Reload rooms</button>
+      {unsetNote ? <span className="basis-full text-xs font-semibold text-amber-800">{unsetNote}</span> : null}
     </div> : null}
+    {/* // rule-policy: technical booked-read-only 2026-12-02 owner (BOOKED-READ-ONLY): a booked Regular week is shown read-only; fixed, no configurable value. */}
+    {alreadyBooked && !view ? <p role="status" className="rounded-lg border border-green-200 bg-green-50 p-3 text-sm text-green-800">This batch's week is already booked and its classes are made; they follow the master calendar, so nothing here needs saving. To give students a different plan, use a Catch-up batch.</p> : null}
     {error ? <p role="alert" className="rounded-lg border border-red-200 bg-red-50 p-3 text-sm text-red-700">{error}</p> : null}
     {autoNote ? <p role="status" className="rounded-lg border border-green-200 bg-green-50 p-3 text-sm text-green-800"><i className="ri-magic-line mr-1" aria-hidden="true" />{autoNote}</p> : null}
     {clashLines.length ? <ul role="alert" className="list-disc rounded-lg border border-red-200 bg-red-50 py-2 pl-8 pr-3 text-sm text-red-700">{clashLines.map(c => <li key={c}>{c}</li>)}</ul> : null}
     {done ? <p role="status" className="rounded-lg border border-green-200 bg-green-50 p-3 text-sm text-green-800">Week booked: rooms, trainers and class times saved, and the dated classes made.</p> : null}
 
-    <div className="overflow-x-auto rounded-lg border border-background-200">
+    {/* BATCH-WEEK-DETAIL (owner 2026-12-02: "make it fit the screen"): the view-only week is plain text that wraps, no drop-downs. */}
+    {view ? <div className="overflow-hidden rounded-lg border border-background-200">
+      <table className="w-full table-fixed text-sm">
+        <thead className="bg-background-100"><tr><th className={th + " w-[16%]"}>Day</th><th className={th + " w-[14%]"}>Kind</th><th className={th}>Room</th><th className={th + " w-[20%]"}>Trainer</th><th className={th + " w-[18%]"}>Time</th><th className={th + " w-[8%] text-right"}>h</th></tr></thead>
+        <tbody>{vis.filter(r => filled(r)).map((r, i, list) => {
+          const first = i === 0 || list[i - 1].weekday !== r.weekday;
+          const msg = problem(r);
+          return <tr key={r.key} className={(first ? "border-t border-background-200 " : "") + "align-top"}>
+            <td className="px-2 py-1.5 font-semibold text-foreground-900">{first ? DAY_NAMES[r.weekday - 1] : ""}</td>
+            <td className="px-2 py-1.5">{TYPES.find(x => x.id === r.type)?.label ?? r.type}</td>
+            <td className="break-words px-2 py-1.5">{roomsFor(r.type).find(x => x.id === r.roomId)?.label ?? "—"}
+              {msg ? <span role="alert" className="mt-0.5 block text-xs font-semibold text-red-700">{msg}</span> : null}</td>
+            <td className="break-words px-2 py-1.5">{staff.find(x => x.id === r.trainerId)?.name ?? "—"}</td>
+            <td className="px-2 py-1.5">{r.start ? clock(r.start) : "—"} – {r.end ? clock(r.end) : "—"}</td>
+            {/* // rule-policy: technical batch-week-detail 2026-12-02 owner (BATCH-WEEK-DETAIL): the class's hours, shown only; no configurable value. */}
+            <td className="px-2 py-1.5 text-right tabular-nums">{hoursOf(r) || ""}</td>
+          </tr>;
+        })}
+        {!vis.some(r => filled(r)) ? <tr><td colSpan={6} className="px-2 py-4 text-center text-sm text-foreground-500">No classes in this week.</td></tr> : null}</tbody>
+      </table>
+    </div> : <div className="overflow-x-auto rounded-lg border border-background-200">
       <table className="w-full min-w-[900px] text-sm">
         <thead className="bg-background-100"><tr><th className={th}>Day</th><th className={th}>Kind</th><th className={th}>Room</th><th className={th}>Trainer</th><th className={th}>Start</th><th className={th}>End</th><th className={th + " text-right"}>Hours</th><th className={th}><span className="sr-only">Actions</span></th></tr></thead>
         <tbody>{vis.map((r, i) => {
@@ -434,27 +499,31 @@ export function WeeklyClassBooking({ intakeId, courseId, load, canEdit, onSaved,
           </tr>;
         })}</tbody>
       </table>
-    </div>
+    </div>}
     {canEdit && !showWeekend && !rows.some(r => r.weekday > 5 && filled(r)) ? <button type="button" onClick={() => setShowWeekend(true)} className="text-xs font-semibold text-primary-700 hover:underline">+ Add Saturday or Sunday classes</button> : null}
-    <div className="flex flex-wrap items-center justify-between gap-3">
-      <div className="flex items-center gap-2">{footerStart}</div>
+    {view ? null : <><div className="flex flex-wrap items-center justify-between gap-3">
+      <div className="flex items-center gap-2">{footerStart}
+        {/* // rule-policy: technical save-later 2026-12-02 owner (SAVE-LATER): each setup screen can be saved and finished later; fixed, no configurable value. */}
+        {later ? <Button variant="outline" icon="ri-time-line" disabled={busy} onClick={() => later(draft && sessions.length ? { sessions, capacity: "", trainerIds: [...new Set(sessions.map(x => x.trainerId))] } : null)}>Save and finish later</Button> : null}</div>
       <div className="flex items-center gap-3">
-        {why ? <span className="text-sm font-semibold text-amber-800">{why}</span> : null}
-        <Button icon="ri-calendar-check-line" disabled={!!why || busy} onClick={() => void book()}>{busy ? "Booking…" : saveLabel}</Button>
+        {alreadyBooked
+          ? <Button icon="ri-arrow-right-line" onClick={() => onSaved?.({ created: 0, kept: 0, from: "", endDate: null, clashes: [] })}>{/^Next|^Save and next|^Finish/.test(saveLabel) ? saveLabel.replace(/^Save and next/, "Next") : "Done"}</Button>
+          : <>{why ? <span className="text-sm font-semibold text-amber-800">{why}</span> : null}
+            <Button icon="ri-calendar-check-line" disabled={!!why || busy} onClick={() => void book()}>{busy ? "Booking…" : saveLabel}</Button></>}
       </div>
     </div>
-    <p className="text-xs text-foreground-500">An empty day has no class. A room can be used again the same day at other times; it must be open then in Bookings › Availability and not used by another intake; a trainer must be available and free. Theory and assessment classes use theory rooms (assessment can use any room); practical classes use practical rooms. {DAYS.length} days, several classes a day allowed.</p>
+    <p className="text-xs text-foreground-500">Leave a day empty for no class. Theory and assessment classes go in theory rooms; practical classes in practical rooms.</p></>}
   </div>;
 }
 
 /** Course setup: the CoE or VoE intake's weekly classes in a dialog. */
-export default function WeeklyClassBookingDialog({ title, intakeId, courseId, load, canEdit, onClose, onBack, backLabel, onSaved, saveLabel, draft }: {
+export default function WeeklyClassBookingDialog({ title, intakeId, courseId, load, canEdit, onClose, onBack, backLabel, onSaved, saveLabel, draft, later }: {
   draft?: DraftMode;
   title: string; intakeId: string | null; courseId: string; load: StudyLoad; canEdit: boolean; onClose: () => void;
-  onBack?: () => void; backLabel?: string; onSaved?: (made: GenerateResult) => void; saveLabel?: string;
+  onBack?: () => void; backLabel?: string; onSaved?: (made: GenerateResult) => void; saveLabel?: string; later?: (week: DraftWeek | null) => void;
 }) {
-  return <Modal open keepOpen title={title} width="max-w-[96vw]" onClose={onClose}>
-    <WeeklyClassBooking intakeId={intakeId} courseId={courseId} load={load} canEdit={canEdit} onSaved={onSaved} saveLabel={saveLabel} draft={draft}
+  return <Modal open keepOpen closable={false} title={title} width="max-w-[96vw]" onClose={onClose}>
+    <WeeklyClassBooking intakeId={intakeId} courseId={courseId} load={load} canEdit={canEdit} onSaved={onSaved} saveLabel={saveLabel} draft={draft} later={later}
       footerStart={onBack ? <Button variant="outline" icon="ri-arrow-left-line" onClick={onBack}>{backLabel ?? "Back"}</Button> : null} />
   </Modal>;
 }

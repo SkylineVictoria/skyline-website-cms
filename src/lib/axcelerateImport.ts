@@ -5,41 +5,44 @@ import { useEffect, useState } from 'react';
 import { supabase } from '@/pages/admin/lib/supabase';
 import { currentTenantSite } from '@/lib/tenantSite';
 
-export type ImportEntity = 'trainers' | 'classes' | 'breaks' | 'students';
+export type ImportEntity = 'locations' | 'courses' | 'trainers' | 'classes' | 'breaks' | 'agents' | 'students';
+/** Every entity, in dependency order (what a record needs comes first): the dashboard's "Import everything". */
+export const ALL_ENTITIES: ImportEntity[] = ['locations', 'courses', 'trainers', 'classes', 'breaks', 'agents', 'students'];
 export const ENTITY_LABEL: Record<string, string> = {
-  trainers: 'Trainers', classes: 'Classes', breaks: 'Breaks', students: 'Students',
-  location: 'Locations', course: 'Courses', unit: 'Units', trainer: 'Trainers', class: 'Classes', class_unit: 'Class units', break: 'Breaks', student: 'Students',
+  locations: 'Campuses', courses: 'Courses', agents: 'Agents', trainers: 'Trainers', classes: 'Classes', breaks: 'Breaks', students: 'Students',
+  location: 'Locations', course: 'Courses', unit: 'Units', trainer: 'Trainers', class: 'Classes', class_unit: 'Class units', break: 'Breaks', student: 'Students', agent: 'Agents', agency: 'Agent businesses', qualification: 'Qualifications', unit_result: 'Unit results', master: 'Course calendars', invoice: 'Invoices', course_fee: 'Course fees', batch: 'Batches', attendance: 'Attendance',
 };
 /** One student's outcome (AXCELERATE-STUDENTS). */
-export type StudentResult = { contactId: string; action: string; name?: string; id?: string | null; warnings?: string[]; message?: string };
+export type StudentResult = {
+  contactId: string; action: string; name?: string; id?: string | null; warnings?: string[]; message?: string;
+  agent?: { name?: string; action: string; student?: string; business?: string; message?: string };
+  courses?: { name: string; status: string }[];
+  qualifications?: { name: string; action: string; status?: string; message?: string; warnings?: string[]; units?: { code: string; outcome?: string; action: string; message?: string }[]; attendance?: { sessions: number; marked: number; kept: number; skipped: number } }[];
+  /** The student's aXcelerate invoices and payments (AXCELERATE-FEES), amounts in cents. */
+  fees?: { invoices: number; totalCents: number; paidCents: number; balanceCents: number; payments: number; action?: string; message?: string; warnings?: string[] };
+  /** AXCELERATE-PRECHECK: the check before importing (nothing was written). */
+  check?: PrecheckResult;
+};
+/** AXCELERATE-PRECHECK: one problem the check found: what is wrong, the fix that will be applied, and where it is done. */
+export type PrecheckProblem = { area: string; problem: string; fix: string; action?: { label: string; path: string } | null };
+// rule-policy: technical axcelerate-precheck 2026-12-05 owner (AXCELERATE-PRECHECK): check-before-import outcomes (ready / blocked / skipped) and aXcelerate answer handling; no configurable value.
+export type PrecheckResult = { status: 'ready' | 'blocked' | 'skipped'; side?: string; studentId?: string | null; problems: PrecheckProblem[]; warnings: string[];
+  qualifications: { name: string; course?: string; class?: string; problems: PrecheckProblem[] }[] };
 /** The owner's wording for each outcome. */
 export const STUDENT_OUTCOME: Record<string, string> = {
   created: 'Student imported', updated: 'Student updated', unchanged: 'Already up to date',
   duplicate: 'Needs review: possible duplicate', conflict: 'Needs review: changed in both systems',
   skipped: 'Not imported: this student was deleted in Skyline (undo in the Import centre)', error: 'Not imported',
+  ready: 'Checked: ready to import', blocked: 'Checked: fix the problems first', held: 'Not imported: fix the problems first (or import anyway)',
 };
 export type ImportRun = {
   id: string; mode: 'page' | 'everything' | 'nightly'; entities: string[]; status: 'running' | 'done' | 'failed' | 'cancelled';
-  // rule-policy: technical axcelerate-import-log 2026-11-28 owner (AXCELERATE-IMPORT-LOG): import result wording and log size; no configurable value.
-  counts: Record<string, Record<string, number>>; cursor: { stage?: string; notes?: string[]; log?: ImportLogEntry[]; scope?: 'one' | 'all'; results?: StudentResult[]; contacts?: string[]; contactIndex?: number };
+  counts: Record<string, Record<string, number>>;
+  // rule-policy: technical axcelerate-precheck 2026-12-05 owner (AXCELERATE-PRECHECK): check-before-import outcomes (ready / blocked / skipped) and aXcelerate answer handling; no configurable value.
+  cursor: { stage?: string; notes?: string[]; scope?: 'one' | 'all' | 'list'; check?: boolean; checkImport?: boolean; results?: StudentResult[]; contacts?: string[]; contactIndex?: number; listOnly?: boolean; studentCourses?: string[]; studentCourseIndex?: number; agentResult?: StudentResult['agent'] };
   started_at: string; finished_at: string | null;
   last_error: string | null; startedByName?: string | null; openErrors?: number; cancel_requested?: boolean;
 };
-/** One record a run touched (AXCELERATE-IMPORT log): action created / updated / linked / unchanged = brought in; error / skipped / conflict = not. */
-export type ImportLogEntry = { entity: string; label: string; ax?: string; action: string; message?: string };
-export const BROUGHT = new Set(['created', 'updated', 'linked', 'unchanged', 'done']);
-/** Why a record was not brought in, in plain words. */
-export function notBroughtReason(e: ImportLogEntry): string {
-  if (e.action === 'skipped') return 'Not brought back: it was deleted in Skyline earlier (see Skipped).';
-  if (e.action === 'conflict') return 'Kept as it is in Skyline: an admin had changed it (see Conflicts).';
-  return e.message || 'Import failed.';
-}
-/** Totals over the run's counts: brought in, and not brought in. */
-export function runTotals(run: Pick<ImportRun, 'counts'>): { brought: number; notBrought: number } {
-  let brought = 0, notBrought = 0;
-  for (const c of Object.values(run.counts ?? {})) for (const [k, n] of Object.entries(c)) { if (BROUGHT.has(k)) brought += n; else notBrought += n; }
-  return { brought, notBrought };
-}
 export type ImportOverview = {
   connection: { id: string; status: string; lastSuccessAt: string | null; saved: boolean } | null;
   runs: ImportRun[];
@@ -57,7 +60,7 @@ export type ImportReview = {
   candidates: { id: string; name: string; email: string | null; phone: string | null; dob: string | null; studentNumber: string | null; reasons: string[]; linked: boolean }[];
 };
 export type StudentSearchResult = { contactId: string; name: string; email: string; mobile: string; dob: string; studentId: string | null };
-export type Survey = { at: string; courses: number | null; workshops: number | null; deliveryLocations: number | null; customFields: { label: string; variable: string; type: string; linkTo: string }[] | null };
+export type Survey = { at: string; courses: number; workshops: number | null; deliveryLocations: number | null; customFields: { label: string; variable: string; type: string; linkTo: string }[] | null };
 
 async function rpc<T>(name: string, args: Record<string, unknown> = {}): Promise<T> {
   const { data, error } = await supabase.rpc(name, args);
@@ -92,7 +95,8 @@ export function useImportAllowed(): boolean {
  * Starts an import (or retries one) and keeps it going until it finishes: each call works for up to about 100 seconds, then
  * the run is continued. `onProgress` gets the run after every call.
  */
-export async function runAxcelerateImport(start: { entities: ImportEntity[]; mode: 'page' | 'everything'; students?: { scope: 'one'; contactId: string } | { scope: 'all'; changedOnly: boolean } } | { retry: string }, onProgress?: (run: ImportRun) => void): Promise<ImportRun> {
+export async function runAxcelerateImport(start: { entities: ImportEntity[]; mode: 'page' | 'everything'; students?: { scope: 'one'; contactId: string } | { scope: 'all'; changedOnly: boolean } | { scope: 'list'; contactIds: string[] };
+  courses?: { courseId: string }; agents?: { contactId: string }; check?: boolean; checkImport?: boolean; listOnly?: boolean } | { retry: string }, onProgress?: (run: ImportRun) => void): Promise<ImportRun> {
   let answer = await invoke<{ run: ImportRun; error?: string }>('retry' in start ? { action: 'retry', runId: start.retry } : { action: 'start', ...start });
   onProgress?.(answer.run);
   for (let guard = 0; answer.run?.status === 'running' && guard < 200; guard++) {
@@ -108,9 +112,18 @@ export const continueAxcelerateImport = async (runId: string, onProgress?: (run:
   for (let guard = 0; answer.run?.status === 'running' && guard < 200; guard++) { answer = await invoke<{ run: ImportRun }>({ action: 'continue', runId }); onProgress?.(answer.run); }
   return answer.run;
 };
+/** AXCELERATE-STUDENT-ROSTER: one enrolled aXcelerate student as the list shows them. */
+export type RosterEntry = { id: string; name: string; status: string; course: string };
+/** The latest student list and each student's latest check or import result since then. */
+export const axcelerateStudentRoster = () => invoke<{ listedAt: string | null; roster: RosterEntry[]; results: (StudentResult & { at: string })[] }>({ action: 'student_roster' });
 export const surveyAxcelerate = () => invoke<{ survey: Survey }>({ action: 'survey' }).then((r) => r.survey);
 /** aXcelerate contacts matching a name, email or mobile (at least 3 letters), with the Skyline student when already imported. */
 export const searchAxcelerateStudents = (query: string) => invoke<{ results: StudentSearchResult[] }>({ action: 'search_students', query }).then((r) => r.results ?? []);
+export type CourseSearchResult = { courseId: string; code: string; name: string };
+export const searchAxcelerateCourses = (query: string) => invoke<{ results: CourseSearchResult[] }>({ action: 'search_courses', query }).then((r) => r.results ?? []);
+/** Every aXcelerate course and delivery location (AXCELERATE-SETUP-STEPS; read only; locations null when aXcelerate could not list them). */
+export const axcelerateCatalogue = () => invoke<{ courses: CourseSearchResult[]; locations: { id: string; name: string }[] | null }>({ action: 'catalogue' });
+export const searchAxcelerateAgents = (query: string) => invoke<{ results: StudentSearchResult[] }>({ action: 'search_agents', query }).then((r) => r.results ?? []);
 /** A possible duplicate: link to one of the students listed, create a new student, or dismiss. */
 export const decideReview = (reviewId: string, action: 'link' | 'create' | 'dismiss', studentId?: string) =>
   rpc<{ action: string; id: string | null; warnings?: string[] }>('axcelerate_review_decide', { p_review: reviewId, p_action: action, p_student: studentId ?? null });
@@ -120,13 +133,13 @@ export const decideConflict = (conflictId: string, takeAxcelerate: boolean) => r
 export const undoSkip = (connectionId: string, entity: string, axcelerateId: string) => rpc('axcelerate_skip_undo', { p_connection: connectionId, p_entity: entity, p_ax: axcelerateId });
 export const resolveImportError = (errorId: string) => rpc('axcelerate_error_resolve', { p_error: errorId });
 export const setImportPermission = (userId: string, grant: boolean) => rpc('cms_permission_set', { p_user: userId, p_permission: 'axcelerate.import', p_grant: grant });
-export const recordBadge = (table: string, id: string) => rpc<{ importedAt: string; lastImportedAt: string; editedInSkylineAt: string | null } | null>('axcelerate_record_badge', { p_table: table, p_id: id }).catch(() => null);
+export const recordBadge = (table: string, id: string) => rpc<{ importedAt: string; lastImportedAt: string; editedInSkylineAt: string | null; axcelerateId?: string; entity?: string } | null>('axcelerate_record_badge', { p_table: table, p_id: id }).catch(() => null);
 
 /** "12 created, 3 updated, 1 error" for one entity's counts. */
 export function countsText(c: Record<string, number> | undefined): string {
   if (!c) return 'nothing';
-  const order = ['created', 'updated', 'linked', 'unchanged', 'duplicate', 'conflict', 'skipped', 'error'];
-  const label: Record<string, string> = { created: 'created', updated: 'updated', linked: 'matched', unchanged: 'unchanged', duplicate: 'possible duplicate (needs review)', conflict: 'kept (edited in Skyline)', skipped: 'skipped', error: 'error' };
+  const order = ['created', 'updated', 'linked', 'unchanged', 'moved', 'duplicate', 'conflict', 'kept', 'open', 'skipped', 'error'];
+  const label: Record<string, string> = { created: 'created', updated: 'updated', linked: 'matched', unchanged: 'unchanged', kept: 'kept from Skyline', open: 'no result yet', duplicate: 'possible duplicate (needs review)', conflict: 'kept (edited in Skyline)', skipped: 'skipped', error: 'error' };
   const parts = order.filter((k) => c[k]).map((k) => `${c[k]} ${label[k]}${k === 'error' && c[k] > 1 ? 's' : ''}`);
   return parts.length ? parts.join(', ') : 'nothing';
 }

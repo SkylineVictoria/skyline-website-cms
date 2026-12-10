@@ -7,7 +7,9 @@ import { supabase } from "@/pages/admin/lib/supabase";
 import { detectTemplate } from "./detect";
 import { pageModel, type PageModel, type PdfJsLike } from "./pageModel";
 import type { PdfTemplate } from "./model";
-import type { PdfBundle } from "./output";
+import type { OfficeLayout, PdfBundle } from "./output";
+import type { OfficeField } from "./stamp";
+export type { OfficeLayout };
 import { textRows, type Candidate } from "./candidates";
 import { applyClassification, detectAny, type AiAnswer, type GenericResult } from "./generic";
 import { applyProfile, correctionsFrom, layoutChrome, layoutSignature, type Correction } from "./profile";
@@ -72,7 +74,7 @@ export const OUTPUT_BUCKET = "assessment-output";
  * Stores a PDF of a final attempt (named by its SHA-256) and records it with the snapshot, marking (and acknowledgement) hashes it
  * was drawn from: "final" at the trainer's sign-off, "acknowledged" once the student has acknowledged (the official record).
  */
-export async function storeFinalPdf(attemptId: string, bytes: Uint8Array, kind: "final" | "acknowledged" = "final"): Promise<{ path: string; pdf_sha256: string; snapshot_hash: string }> {
+export async function storeFinalPdf(attemptId: string, bytes: Uint8Array, kind: "final" | "acknowledged" | "office_use" = "final"): Promise<{ path: string; pdf_sha256: string; snapshot_hash: string }> {
   const sha = await sha256Hex(bytes);
   const path = `${attemptId}/${kind}-${sha}.pdf`;
   const { error } = await supabase.storage.from(OUTPUT_BUCKET).upload(path, new Blob([bytes.slice()], { type: "application/pdf" }), { contentType: "application/pdf", upsert: false });
@@ -95,6 +97,49 @@ export async function ensureAcknowledgedCopy(bundle: PdfBundle): Promise<boolean
   return true;
 }
 
+/** ASM-OFFICE-USE: stores the office-use copy of a final attempt once (an Admin, right after office use). True when stored now. */
+export async function ensureOfficeUseCopy(bundle: PdfBundle): Promise<boolean> {
+  const a = bundle.attempts.find((x) => x.attemptNo === bundle.attemptNo);
+  const kinds = new Set((a?.outputs ?? []).map((o) => o.kind));
+  if (!a || a.state !== "final" || !bundle.officeUse || kinds.has("office_use")) return false;
+  await storeFinalPdf(a.id, await buildStampedPdf(bundle, { trainer: true }), "office_use");
+  return true;
+}
+
+/**
+ * OFFICE-USE-IN-BOX (owner 2026-12-02): stored copies are immutable. A new office-use copy (for example after the office-use fields were
+ * placed) is a new file named by its SHA-256 and recorded as the next revision with a reason; the earlier copies stay. Admin only.
+ */
+export async function reissueOfficeUseCopy(bundle: PdfBundle, reason: string): Promise<{ revision: number; path: string; pdfSha256: string; replacesSha256: string }> {
+  const a = bundle.attempts.find((x) => x.attemptNo === bundle.attemptNo);
+  if (!a || a.state !== "final" || !bundle.officeUse) throw new Error("Office use is not done for this result.");
+  const bytes = await buildStampedPdf(bundle, { trainer: true });
+  const sha = await sha256Hex(bytes);
+  const path = `${a.id}/office_use-${sha}.pdf`;
+  const { error } = await supabase.storage.from(OUTPUT_BUCKET).upload(path, new Blob([bytes.slice()], { type: "application/pdf" }), { contentType: "application/pdf", upsert: false });
+  if (error && !/exist|duplicate/i.test(error.message)) throw new Error(`The office-use copy could not be stored: ${error.message}`);
+  const { data, error: e2 } = await supabase.rpc("asm_pdf_output_reissue", { p_attempt: a.id, p_path: path, p_sha256: sha, p_reason: reason });
+  if (e2) throw new Error(e2.message);
+  return data as { revision: number; path: string; pdfSha256: string; replacesSha256: string };
+}
+
+export async function loadOfficeLayout(versionId: string): Promise<OfficeLayout | null> {
+  const { data, error } = await supabase.rpc("asm_office_layout", { p_version: versionId });
+  if (error) throw new Error(error.message);
+  return (data as OfficeLayout | null) ?? null;
+}
+export async function saveOfficeLayout(versionId: string, fields: OfficeField[], found: boolean, confirm: boolean, source: "auto" | "admin"): Promise<OfficeLayout | null> {
+  const { data, error } = await supabase.rpc("asm_office_layout_save", { p_version: versionId, p_fields: fields, p_found: found, p_confirm: confirm, p_source: source });
+  if (error) throw new Error(error.message);
+  return (data as OfficeLayout | null) ?? null;
+}
+/** OFFICE-USE-IN-BOX: finds the workbook's office-use rows and places their fields (not saved). */
+export async function scanOfficeLayout(bytes: Uint8Array) {
+  const [pdf, { detectOfficeLayout }] = await Promise.all([pdfjs(), import("./officeUseLayout")]);
+  const doc = await pdf.getDocument({ data: bytes.slice() }).promise;
+  try { return await detectOfficeLayout(doc as unknown as Parameters<typeof detectOfficeLayout>[0]); } finally { void (doc as unknown as { destroy?: () => Promise<void> }).destroy?.(); }
+}
+
 export async function downloadOutput(path: string): Promise<Uint8Array> {
   const { data, error } = await supabase.storage.from(OUTPUT_BUCKET).download(path);
   if (error || !data) throw new Error("The stored PDF could not be opened.");
@@ -106,7 +151,22 @@ export async function buildStampedPdf(bundle: PdfBundle, opts: { attemptNo?: num
   const [{ stampPdf }, { stampValues }, original] = await Promise.all([import("./stamp"), import("./output"), downloadWorkbook(bundle.template.pdf.path)]);
   const cur = bundle.attempts.find((a) => a.attemptNo === (opts.attemptNo ?? bundle.attemptNo));
   const footer = cur?.snapshot ? `Submission snapshot SHA-256 ${cur.snapshot.hash}` : undefined;
-  return (await stampPdf(original, bundle.template, stampValues(bundle, opts), { footer, continuedAtEnd: opts.continuedAtEnd, letterhead: await workbookLetterhead() })).bytes;
+  const bytes = (await stampPdf(original, bundle.template, stampValues(bundle, opts), { footer, continuedAtEnd: opts.continuedAtEnd, letterhead: await workbookLetterhead() })).bytes;
+  // ASM-OFFICE-USE (owner 2026-12-01) + OFFICE-USE-IN-BOX (owner 2026-12-02): once office use is done, the trainer's copies carry it in the
+  // workbook's own office-use boxes (the admin's initials, Initial and Updated ticks, the date); the record stays in the database. Only a
+  // workbook with no office-use row found falls back to the office-use page. Earlier results print as before.
+  if (!opts.trainer || !bundle.officeUse) return bytes;
+  const { appendOfficeUsePage } = await import("./officeUsePage");
+  const rec = cur?.snapshot?.record;
+  const meta = { student: rec?.studentName, unit: [rec?.unitCode, rec?.unitName].filter(Boolean).join(" ") || undefined };
+  const placed = bundle.officeLayout?.fields ?? [];
+  // NO-HISTORY-PAGE (owner 2026-12-02): the attempt history stays on staff screens and in the audit log, never on a PDF
+  if (placed.length) {
+    const { stampOfficeUse } = await import("./stamp");
+    const date = /^(\d{4})-(\d{2})-(\d{2})/.exec(bundle.officeUse.officeDate ?? "");
+    return (await stampOfficeUse(bytes, placed, { initials: bundle.officeUse.initials ?? "", date: date ? `${date[3]}/${date[2]}/${date[1]}` : "" })).bytes;
+  }
+  return appendOfficeUsePage(bytes, bundle.officeUse, meta);
 }
 
 let letterheadCache: Promise<{ pdf: Uint8Array; height: number } | null> | null = null;

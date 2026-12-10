@@ -1,44 +1,59 @@
 import { useEffect, useState, type ReactNode } from "react";
-import { hrNumber } from "@/lib/hrRules";
-import { Link, Navigate, useNavigate } from "react-router-dom";
+import { Navigate, useNavigate } from "react-router-dom";
 import { supabase } from "@/pages/admin/lib/supabase";
+import LoadingState from "@/components/ui/LoadingState";
 import { Button } from "@/pages/admin/components/ui";
-import { claimStaffAccount, getMyStaff, staffDocumentUrl, type MyStaff, type StaffDocument } from "@/lib/staffApi";
+import { claimStaffAccount, getMyStaff, type MyStaff } from "@/lib/staffApi";
 import { STAFF_STATUS_LABEL } from "@/lib/staffStatus";
-import { myTeam, type MyTeam } from "@/lib/hrmsApi";
-import PunchCard from "./components/PunchCard";
-import MyTimesheet from "./components/MyTimesheet";
-import MyLeave from "./components/MyLeave";
-import HolidaysList from "./components/HolidaysList";
-import OptionalHolidays from "./components/OptionalHolidays";
 import OfferPanel from "./components/OfferPanel";
 import { myDocumentUrl, myDocumentsLink, myOfferApi, myOnboarding, type MyOnboarding } from "@/lib/staffOnboardingApi";
 import { STAFF_DOC_LABEL, type StaffDocCategory } from "@/lib/staffStatus";
-import { JOB_TYPE_LABEL, PAY_TYPE_LABEL } from "../../../supabase/functions/_shared/hr-template";
-import MySigningDocuments from "@/components/signing/MySigningDocuments";
-import TodayClasses from "@/components/timetable/TodayClasses";
 
 /**
- * /staff: "My HR" for a signed-in staff member (HR-02f): profile, role and joining date, current documents with their expiry,
- * and the signed offer. Files open through short-lived signed URLs (the bucket is private; storage lets an ACTIVE person read
- * only their own folder). A person who set their password but was not yet marked active is claimed here (idempotent).
+ * /staff for someone who is not an active staff member yet (STAFF-PORTAL, 2026-12-02: active staff get the Staff Portal menu,
+ * StaffPortal.tsx). A person who set their password but was not yet marked active is claimed here (idempotent).
  *
  * Before Active (the offer went out with this login): the page shows ONLY the person's offer letter (read and sign) and their own
  * onboarding documents. Nothing else is loaded, and the database gives this login nothing else until an Admin activates them.
  */
 
-const ROLE_LABEL: Record<string, string> = { admin: "Admin", trainer: "Trainer" };
-const DAY = 86_400_000;
-
-function expiryState(date: string | null): { label: string; tone: "ok" | "soon" | "expired" | "none" } {
-  if (!date) return { label: "No expiry", tone: "none" };
-  const days = Math.floor((new Date(`${date}T00:00:00`).getTime() - Date.now()) / DAY);
-  const when = new Date(`${date}T00:00:00`).toLocaleDateString();
-  if (days < 0) return { label: `Expired ${when}`, tone: "expired" };
-  if (days <= hrNumber("hrms.document_expiring_soon_days", 30)) return { label: `Expires ${when}`, tone: "soon" };
-  return { label: `Expires ${when}`, tone: "ok" };
-}
 const TONE = { ok: "bg-secondary-50 text-secondary-900", soon: "bg-amber-50 text-amber-900", expired: "bg-primary-50 text-primary-900", none: "bg-background-200 text-foreground-700" };
+
+// STAFF-GUIDE (owner 2026-12-09: "after the trainer sets the password, open his workspace so it is easy to guide him"): a three-step guide
+// at the top of the pre-active page (sign the offer, add details and documents, wait for activation), the current step highlighted and
+// one button for what to do now.
+// rule-policy: technical staff-guide 2026-12-09 owner (STAFF-GUIDE): wording and layout of the pre-active guide; no configurable value.
+function Guide({ step, onAction }: { step: 1 | 2 | 3; onAction?: () => void }) {
+  const steps = [
+    { n: 1, title: "Read and accept your offer", text: "Your offer letter is below. Read it, then press Accept." },
+    { n: 2, title: "Add your details and documents, then sign", text: "Your personal details, passport and other documents (we read them for you); you sign the offer on the last screen." },
+    { n: 3, title: "We activate your account", text: "HR checks your documents, then your Trainer workspace opens here." },
+  ];
+  return (
+    <section className="mt-5 rounded-card border border-primary-200 bg-background-50 p-5 shadow-sm" data-testid="staff-guide" aria-label="Your next steps">
+      <p className="text-xs font-semibold uppercase tracking-wide text-primary-700">Your next steps</p>
+      <ol className="mt-3 grid gap-3 sm:grid-cols-3">
+        {steps.map((x) => {
+          const done = x.n < step, now = x.n === step;
+          return (
+            <li key={x.n} aria-current={now ? "step" : undefined}
+              className={`rounded-lg border p-3 ${now ? "border-primary-400 bg-primary-50" : done ? "border-green-200 bg-green-50" : "border-background-200 bg-white"}`}>
+              <div className="flex items-center gap-2">
+                <span className={`grid h-6 w-6 shrink-0 place-items-center rounded-full text-xs font-bold ${now ? "bg-primary-600 text-white" : done ? "bg-green-600 text-white" : "bg-background-200 text-foreground-600"}`}>
+                  {done ? <i className="ri-check-line" aria-hidden="true" /> : x.n}</span>
+                <p className={`text-sm font-semibold ${now ? "text-primary-900" : "text-foreground-900"}`}>{x.title}</p>
+              </div>
+              <p className="mt-1 text-xs text-foreground-600">{x.text}</p>
+            </li>
+          );
+        })}
+      </ol>
+      {onAction ? <button type="button" onClick={onAction} data-testid="staff-guide-action"
+        className="mt-4 inline-flex cursor-pointer items-center gap-2 rounded-md bg-primary-500 px-4 py-2 text-sm font-semibold text-background-50 hover:bg-primary-600">
+        {step === 1 ? <><i className="ri-file-text-line" aria-hidden="true" />Read my offer</> : <><i className="ri-file-upload-line" aria-hidden="true" />Add my details and documents</>}</button> : null}
+    </section>
+  );
+}
 
 function Section({ title, children, testId }: { title: string; children: ReactNode; testId?: string }) {
   return (
@@ -48,22 +63,12 @@ function Section({ title, children, testId }: { title: string; children: ReactNo
     </section>
   );
 }
-function Row({ label, value }: { label: string; value: ReactNode }) {
-  return (
-    <div className="grid grid-cols-1 gap-0.5 py-1.5 sm:grid-cols-[180px_1fr]">
-      <dt className="text-sm text-foreground-600">{label}</dt>
-      <dd className="text-sm text-foreground-900">{value || "—"}</dd>
-    </div>
-  );
-}
 
 export default function StaffHomePage() {
   const navigate = useNavigate();
   const [me, setMe] = useState<MyStaff | null | undefined>(undefined);
   const [signedOut, setSignedOut] = useState(false);
   const [error, setError] = useState("");
-  const [team, setTeam] = useState<MyTeam | null>(null);
-  const [punches, setPunches] = useState(0); // bumped after each punch so My timesheet re-reads
   const [onboarding, setOnboarding] = useState<MyOnboarding | null>(null);
   const [noOffer, setNoOffer] = useState(false);
 
@@ -74,20 +79,11 @@ export default function StaffHomePage() {
         let mine = await getMyStaff();
         if (mine?.status === "offer_signed") mine = await claimStaffAccount().catch(() => mine);
         setMe(mine);
-        if (mine?.status === "active") myTeam().then(setTeam, () => setTeam(null));
         if (mine?.status === "offer_sent" || mine?.status === "offer_signed") setOnboarding(await myOnboarding().catch(() => null));
       } catch (e) { setError(e instanceof Error ? e.message : "We could not load your staff record."); }
     });
   }, []);
 
-  // Opens the window first (so the browser does not block it), then sends it to the short-lived link.
-  const open = async (path: string) => {
-    const win = window.open("", "_blank");
-    try {
-      const url = await staffDocumentUrl(path, 300);
-      if (win) { win.opener = null; win.location.href = url; } else window.location.href = url;
-    } catch (e) { win?.close(); setError(e instanceof Error ? e.message : "The file could not be opened."); }
-  };
 
   if (signedOut) return <Navigate to="/login?next=%2Fstaff" replace />;
   const signOut = () => { void supabase.auth.signOut().then(() => navigate("/login", { replace: true })); };
@@ -101,32 +97,31 @@ export default function StaffHomePage() {
   };
   const p = me?.profile;
   const name = p ? [p.first_name, p.middle_name, p.last_name].filter(Boolean).join(" ") : "";
-  const address = p ? [p.address_street, p.address_line2, p.address_suburb, p.address_state, p.address_postcode, p.address_country].filter(Boolean).join(", ") : "";
 
   return (
     <div className="min-h-screen bg-background-100 px-4 py-8 sm:px-6">
       <div className="mx-auto max-w-4xl">
         <div className="flex flex-wrap items-center justify-between gap-3">
-          <h1 className="font-heading text-2xl font-bold text-foreground-950">{preActive ? `Welcome${onboarding?.firstName ? `, ${onboarding.firstName}` : ""}` : "My HR"}</h1>
-          {me?.status === "active" ? <Link to="/staff/assessments" data-testid="my-hr-assessments" className="inline-flex items-center gap-1.5 rounded-md border border-background-300 px-4 py-2 text-sm font-medium text-foreground-800 hover:bg-background-100"><i className="ri-edit-box-line" aria-hidden="true" /> Assessments</Link> : null}
-          {me?.status === "active" ? <Link to="/staff/timetable" className="inline-flex items-center gap-1.5 rounded-md border border-background-300 px-4 py-2 text-sm font-medium text-foreground-800 hover:bg-background-100"><i className="ri-calendar-2-line" aria-hidden="true" /> My classes</Link> : null}
-          <Link to="/bookings" className="inline-flex items-center gap-1.5 rounded-md border border-background-300 px-4 py-2 text-sm font-medium text-foreground-800 hover:bg-background-100"><i className="ri-calendar-check-line" aria-hidden="true" /> Bookings</Link>
+          <h1 className="font-heading text-2xl font-bold text-foreground-950">{`Welcome${onboarding?.firstName ? `, ${onboarding.firstName}` : ""}`}</h1>
           <Button type="button" variant="outline" onClick={signOut}>Sign out</Button>
         </div>
         {error ? <p role="alert" className="mt-4 rounded-md border border-primary-200 bg-primary-50 px-3 py-2 text-sm text-primary-900">{error}</p> : null}
-        {me === undefined && !error ? <p className="mt-4 text-sm text-foreground-600" role="status">Loading…</p> : null}
+        {me === undefined && !error ? <LoadingState variant="panel" label="Loading your details" className="mt-4" /> : null}
         {me === null ? <p className="mt-4 text-sm text-foreground-700" data-testid="staff-home-none">There is no staff record for this login.</p> : null}
         {me && me.status !== "active" && !preActive ? (
           <p className="mt-4 text-sm text-foreground-700" data-testid="staff-home-status">
-            {name || me.profile.email}: <strong>{STAFF_STATUS_LABEL[me.status]}</strong>. My HR opens once your staff account is active.
+            {name || me.profile.email}: <strong>{STAFF_STATUS_LABEL[me.status]}</strong>. Your Staff / Trainer Portal opens once your staff account is active.
           </p>
         ) : null}
         {me && preActive ? (
           <div data-testid="staff-preactive">
-            <p className="mt-2 text-sm text-foreground-700" data-testid="staff-home-status">
+            <Guide step={me.status === "offer_signed" ? ((onboarding?.documents?.length ?? 0) > 0 ? 3 : 2) : 1}
+              onAction={me.status === "offer_signed" ? ((onboarding?.documents?.length ?? 0) > 0 ? undefined : () => document.querySelector<HTMLButtonElement>('[data-testid="staff-documents-wizard-open"]')?.click())
+                : () => document.querySelector('[data-testid="staff-preactive-offer"]')?.scrollIntoView({ behavior: "smooth", block: "start" })} />
+            <p className="mt-4 text-sm text-foreground-700" data-testid="staff-home-status">
               {me.status === "offer_signed"
                 ? "Thank you for signing your offer. Next, add your details and documents below; we will let you know when your staff account is active."
-                : `Your offer${onboarding?.position ? ` for ${onboarding.position}` : ""} is ready. Read it, then accept and add your details and documents; you sign on the last screen.`}
+                : `Your offer${onboarding?.position ? ` for ${onboarding.position}` : ""} is ready. Read it and press Accept; then add your details and documents, and sign on the last screen.`}
             </p>
             <Section title="Your offer letter" testId="staff-preactive-offer">
               {noOffer ? <p className="text-sm text-foreground-700" data-testid="staff-no-offer">There is no offer letter for your account right now. Please contact us if you were expecting one.</p>
@@ -154,82 +149,6 @@ export default function StaffHomePage() {
               <p className="mt-2 text-xs text-foreground-500">These are the documents you gave us. To change one, contact HR.</p>
             </Section>
           </div>
-        ) : null}
-        {me && me.status === "active" && p ? (
-          <>
-            <TodayClasses className="mt-6" />
-            {team && (team.isManager || team.isAdmin) ? (
-              <p className="mt-4 flex flex-wrap gap-3 text-sm" data-testid="my-hr-team-links">
-                <Link to="/staff/team/timesheets" className="font-semibold text-primary-700 hover:underline">Team timesheets</Link>
-                <Link to="/staff/team/leave" className="font-semibold text-primary-700 hover:underline">Leave approvals{team.pendingLeave + (team.pendingOptional ?? 0) ? ` (${team.pendingLeave + (team.pendingOptional ?? 0)} pending)` : ""}</Link>
-              </p>
-            ) : null}
-            <Section title="Punch card"><PunchCard onChange={() => setPunches((n) => n + 1)} /></Section>
-            <Section title="My timesheet"><MyTimesheet refreshKey={punches} /></Section>
-            <Section title="Leave"><MyLeave /></Section>
-            <Section title="Public holidays (Victoria)"><HolidaysList /></Section>
-            <Section title="Optional holidays"><OptionalHolidays /></Section>
-            <Section title="Your role" testId="my-hr-role">
-              <dl>
-                <Row label="Name" value={name} />
-                <Row label="Role" value={me.role ? ROLE_LABEL[me.role] ?? me.role : ""} />
-                <Row label="Joining date" value={me.joiningDate ? new Date(`${me.joiningDate}T00:00:00`).toLocaleDateString() : ""} />
-                <Row label="Status" value={STAFF_STATUS_LABEL[me.status]} />
-              </dl>
-            </Section>
-            {me.employment ? (
-              <Section title="Your employment" testId="my-hr-employment">
-                <dl>
-                  <Row label="Job title" value={me.employment.jobTitle} />
-                  <Row label="Department" value={me.employment.department} />
-                  <Row label="Job type" value={me.employment.employmentType ? JOB_TYPE_LABEL[me.employment.employmentType] ?? "" : ""} />
-                  <Row label="Work location" value={me.employment.workLocation} />
-                  <Row label="Pay type" value={me.employment.payType ? PAY_TYPE_LABEL[me.employment.payType] : ""} />
-                  <Row label="Manager" value={me.employment.managerName ?? ""} />
-                </dl>
-              </Section>
-            ) : null}
-            <Section title="Your details" testId="my-hr-profile">
-              <dl>
-                <Row label="Email" value={p.email} />
-                <Row label="Mobile" value={p.phone_e164} />
-                <Row label="Date of birth" value={p.date_of_birth ? new Date(`${p.date_of_birth}T00:00:00`).toLocaleDateString() : ""} />
-                <Row label="Address" value={address} />
-                <Row label="Emergency contact" value={[p.emergency_name, p.emergency_relationship, p.emergency_phone_e164].filter(Boolean).join(" · ")} />
-              </dl>
-              <p className="mt-2 text-xs text-foreground-500">To change your details, contact HR.</p>
-            </Section>
-            <Section title="Your documents" testId="my-hr-documents">
-              {me.documents.length ? (
-                <ul className="divide-y divide-background-200">
-                  {me.documents.map((d: StaffDocument) => {
-                    const expiry = expiryState(d.expiryDate);
-                    return (
-                      <li key={d.id} className="flex flex-wrap items-center justify-between gap-2 py-2.5" data-testid="my-hr-document">
-                        <div className="min-w-0">
-                          <p className="text-sm font-semibold text-foreground-900">{d.category}</p>
-                          <p className="truncate text-xs text-foreground-600">{d.filename}</p>
-                        </div>
-                        <div className="flex items-center gap-2">
-                          <span className={`rounded-full px-2 py-0.5 text-2xs font-medium ${TONE[expiry.tone]}`} data-testid="my-hr-expiry">{expiry.label}</span>
-                          <button type="button" onClick={() => void open(d.storagePath)} className="cursor-pointer text-sm font-semibold text-primary-700 hover:text-primary-800">View</button>
-                        </div>
-                      </li>
-                    );
-                  })}
-                </ul>
-              ) : <p className="text-sm text-foreground-600">No documents.</p>}
-            </Section>
-            <MySigningDocuments className="mt-6" />
-            <Section title="Signed offer" testId="my-hr-offer">
-              {me.signedOffer ? (
-                <div className="flex flex-wrap items-center justify-between gap-2">
-                  <p className="text-sm text-foreground-800">Signed on {new Date(me.signedOffer.signedAt).toLocaleDateString()}</p>
-                  <Button type="button" onClick={() => void open(me.signedOffer!.signedPath)}>Open the signed offer</Button>
-                </div>
-              ) : <p className="text-sm text-foreground-600">No signed offer on file.</p>}
-            </Section>
-          </>
         ) : null}
       </div>
     </div>

@@ -3,7 +3,7 @@ import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { expect, test, type Page } from "@playwright/test";
-import { anonClient, createAdmin, createAuthUser, createStudentLogin, person, serviceClient, shot, signInAsAdmin, signInThroughTheForm, PASSWORD, signOutEverywhere, sql, choose, selectOf } from "./support";
+import { anonClient, createAdmin, createAuthUser, createStudentLogin, person, serviceClient, shot, signInAsAdmin, signInThroughTheForm, signedInClient, PASSWORD, signOutEverywhere, sql, choose, selectOf } from "./support";
 
 /**
  * Assessment Management (ASM-01) in the browser, against the LOCAL lab only: an Admin builds and publishes an assessment with two
@@ -192,19 +192,48 @@ const RII_PDF = workbook("DNT_RII50520_RIICWD525E_Select Pavement surfacing.pdf"
 const CPC_PDF = workbook("CPC30620_CPCCPD2012_Use painting and decorating tools and equipment.pdf", "ASM_WORKBOOK_2");
 const GRID = "[data-testid=answer-table] [data-testid=table-grid]";
 
-/** The admin adds an assessment, uploads the workbook on the PDF template tab, publishes it and assigns it to G1; returns the assignment. */
-async function publishWorkbook(page: Page, file: string, questions: number): Promise<string> {
-  await signInAsAdmin(page, admin.email);
+/**
+ * Add assessment from the unit (the workbook comes on the PDF template tab): unit, Next (ASM-QUAL-ASSIGN: who gets it and on which
+ * dates, for review; nothing to choose), Create. Returns the assessment's address and id.
+ */
+async function createFromUnit(page: Page, course: string, unit: string): Promise<{ url: string; id: string }> {
   await page.goto("/admin/assessments");
   await page.getByRole("button", { name: "New assessment" }).first().click();
   const dialog = page.getByRole("dialog", { name: "Add assessment" });
   await dialog.getByTestId("new-assessment-skip").click(); // the unit first, the workbook on the PDF template tab
-  await choose(dialog.getByLabel("Qualification"), courseId);
-  await choose(dialog.getByLabel("Unit"), unitId);
-  await dialog.getByRole("button", { name: "Create and upload the workbook" }).click();
-  await page.waitForURL(/\/admin\/assessments\/[0-9a-f-]{36}/);
-  const url = page.url().replace(/\?.*$/, "");
-  const id = url.split("/").pop()!;
+  await choose(dialog.getByLabel("Qualification"), course);
+  await choose(dialog.getByLabel("Unit"), unit);
+  await dialog.getByTestId("new-assessment-next").click();
+  await expect(dialog.getByTestId("new-assessment-dates")).toBeVisible();
+  await dialog.getByTestId("create-assessment").click();
+  const id = await openedAssessment(page);
+  return { url: `/admin/assessments/${id}`, id };
+}
+
+/**
+ * ASSESSMENT-PANEL (2026-12-04): the assessment that just opened, in the drawer over the list (?assessment=<id>) or at its own address
+ * (/admin/assessments/<id>, which opens the same drawer). not: wait for another one than this (a copy).
+ */
+async function openedAssessment(page: Page, not = ""): Promise<string> {
+  // the drawer over a unit's resources keeps the unit's address: its id is on the drawer itself
+  const idOf = (u: URL) => u.searchParams.get("assessment") ?? /\/admin\/assessments\/([0-9a-f-]{36})/.exec(u.pathname)?.[1] ?? "";
+  const current = async () => idOf(new URL(page.url())) || (await page.getByTestId("assessment-panel").first().getAttribute("data-assessment-id", { timeout: 1_000 }).catch(() => null)) || "";
+  await expect.poll(async () => { const id = await current(); return Boolean(id) && id !== not; }, { timeout: 30_000 }).toBe(true);
+  return current();
+}
+
+/** ASM-QUAL-ASSIGN: a student's own assignment of an assessment (one per student, from their Qualification). */
+const assignmentFor = (assessmentId: string, studentId: string) =>
+  sql(`select id from public.asm_assignments where assessment_id = '${assessmentId}' and only_student_id = '${studentId}' and from_qualification and status <> 'cancelled'`);
+
+/**
+ * The admin adds an assessment, uploads the workbook on the PDF template tab and publishes it; returns the G1 student's assignment.
+ * ASM-QUAL-ASSIGN (owner 2026-12-02): there is no Assign step: the student gets it from their Qualification, on the unit's dates on
+ * G1's calendar. G1's trainer marks as a named assessor (an intake trainer is not the assessor of a per-student assignment).
+ */
+async function publishWorkbook(page: Page, file: string, questions: number): Promise<string> {
+  await signInAsAdmin(page, admin.email);
+  const { url, id } = await createFromUnit(page, courseId, unitId);
   await page.goto(`${url}?tab=pdf`);
   await page.getByTestId("pdf-template-file").setInputFiles(file);
   await expect(page.getByTestId("pdf-template-summary")).toContainText(`${questions} questions`, { timeout: 90_000 });
@@ -223,16 +252,19 @@ async function publishWorkbook(page: Page, file: string, questions: number): Pro
   await page.getByTestId("publish-version").click();
   await page.getByRole("button", { name: "Publish", exact: true }).last().click();
   await expect(page.getByTestId("status-badge")).toHaveText("Published", { timeout: 15_000 });
-  await page.getByRole("button", { name: "Assignments" }).click();
-  await page.getByRole("button", { name: "Assign to intakes" }).click();
-  const assignDialog = page.getByRole("dialog", { name: "Assign to intakes" });
-  await assignDialog.locator("label").filter({ hasText: /^G1/ }).locator("input[type=checkbox]").check();
-  // ASM-DATES: late work is allowed (the default), so "Late until" is required before Assign
-  await expect(page.getByRole("button", { name: "Assign", exact: true })).toBeDisabled();
-  await assignDialog.getByTestId("assignment-late-until").fill("2027-01-31T17:00");
-  await page.getByRole("button", { name: "Assign", exact: true }).click();
-  await expect.poll(() => sql(`select count(*) from public.asm_assignments where assessment_id = '${id}'`), { timeout: 15_000 }).toBe("1");
-  return sql(`select id from public.asm_assignments where assessment_id = '${id}'`);
+  // the named assessor, as Settings > Named assessors saves it (the lab lists many "Tara Trainer"s, so by id through the same call)
+  const named = await (await signedInClient(admin.email)).rpc("asm_qual_assessors_set", { p_assessment: id, p_staff: [trainer.profileId] });
+  expect(named.error?.message ?? "").toBe("");
+  await expect.poll(() => assignmentFor(id, student.student), { timeout: 15_000 }).toMatch(/^[0-9a-f-]{36}$/);
+  const assignment = assignmentFor(id, student.student);
+  expect(sql(`select count(*) from public.asm_assignments where assessment_id = '${id}' and status <> 'cancelled'`)).toBe("1"); // G1's student only
+  // dates from the unit on G1's calendar (intake_units): opens on its first day, due on its last at 23:59, late until = due (0 grace days)
+  expect(sql(`select dates_source || ':' || (available_from = (date '2026-01-05')::timestamp at time zone public.institution_tz())::text || ':' || (due_at = (date '2026-12-19')::timestamp at time zone public.institution_tz() - interval '1 minute')::text || ':' || (late_until = due_at)::text from public.asm_assignments where id = '${assignment}'`)).toBe("master:true:true:true");
+  await page.goto(`${url}?tab=assignments`);
+  const row = page.locator(`[data-testid=qual-row][data-student="${student.student}"]`);
+  await expect(row.getByTestId("qual-source")).toContainText("Dates from master calendar", { timeout: 15_000 });
+  await expect(row).toContainText("Tara Trainer (named)");
+  return assignment;
 }
 
 /** Fills the step on screen as the rules ask: every text answer; every cell of a table with printed rows; the first row of a blank-row table. */
@@ -287,15 +319,7 @@ test("PDF-WORKBOOK Save draft enables Preview as learner and Publish without a r
   test.skip(!CPC_PDF, "the CPCCPD2012 workbook is not on this machine (set ASM_WORKBOOK_2)");
   test.setTimeout(180_000);
   await signInAsAdmin(page, admin.email);
-  await page.goto("/admin/assessments");
-  await page.getByRole("button", { name: "New assessment" }).first().click();
-  const dialog = page.getByRole("dialog", { name: "Add assessment" });
-  await dialog.getByTestId("new-assessment-skip").click(); // the unit first, the workbook on the PDF template tab
-  await choose(dialog.getByLabel("Qualification"), courseId);
-  await choose(dialog.getByLabel("Unit"), unitId);
-  await dialog.getByRole("button", { name: "Create and upload the workbook" }).click();
-  await page.waitForURL(/\/admin\/assessments\/[0-9a-f-]{36}/);
-  const id = page.url().replace(/[?#].*$/, "").split("/").pop()!;
+  const { id } = await createFromUnit(page, courseId, unitId);
   await expect(page.getByTestId("preview-learner")).toBeDisabled();
   await page.getByTestId("pdf-template-file").setInputFiles(CPC_PDF!);
   await expect(page.getByTestId("pdf-template-summary")).toContainText("14 questions", { timeout: 90_000 });
@@ -328,6 +352,42 @@ test("PDF-WORKBOOK Save draft enables Preview as learner and Publish without a r
 });
 
 // UPLOAD-FIRST Add assessment (owner 2026-11-26): the workbook first, its qualification and unit read from its first pages and prefilled
+// ASM-FILE-WORKBOOK (owner 2026-12-04: "When an assessment is created from a file ... that PDF must become its workbook automatically ...
+// Don't re-upload. Use the stored file."): Create assessment from this file reads the stored PDF in the PDF template tab and saves it on the
+// draft (never published).
+test("PDF-WORKBOOK create from a unit file: the stored PDF becomes the draft's workbook, read and saved, not published", async ({ page }) => {
+  test.skip(!CPC_PDF, "the CPCCPD2012 workbook is not on this machine (set ASM_WORKBOOK_2)");
+  test.setTimeout(240_000);
+  const fileUnit = `unit-e2e-asm-file-${RUN}`;
+  sql(`insert into public.cms_course_units(id, course_id, code, name) values ('${fileUnit}', '${courseId}', 'CPCCPD2012', 'Use painting and decorating tools and equipment')`);
+  const job = sql(`insert into public.lms_resource_imports(tenant_id, created_by) select tenant_id, (select id from auth.users where email = '${admin.email}') from public.cms_course_units where id = '${fileUnit}' returning id`).split("\n")[0];
+  const title = `ZZ File Pack ${RUN}`;
+  sql(`with f as (insert into public.lms_resource_import_files(import_id, name, source_path, object_path, bytes, extension, state, sha256, result) values
+      ('${job}', '${title}.pdf', 'ZZ pack.zip/Student/${title}.pdf', '${job}/w', 100, 'pdf', 'imported', 'sha-zz-file-pack-${RUN}', '{"category":"assessment","confidentiality":"student_safe"}')
+      returning id, sha256)
+    insert into public.lms_unit_resources(tenant_id, unit_id, file_id, title, category, audience, security_hold, sha256, published_at)
+    select u.tenant_id, u.id, f.id, '${title}', 'assessment', 'staff', false, f.sha256, now() from f, public.cms_course_units u where u.id = '${fileUnit}'`);
+  const stored = await serviceClient().storage.from("lms-bulk-resources").upload(`${job}/w`, new Blob([readFileSync(CPC_PDF!)], { type: "application/pdf" }));
+  expect(stored.error).toBeNull();
+  await signInAsAdmin(page, admin.email);
+  await page.goto(`/admin/lms/units?course=${encodeURIComponent(courseId)}&unit=${encodeURIComponent(fileUnit)}`);
+  await page.getByRole("button", { name: /^Assessments (0 assessments · )?1 file$/ }).click({ timeout: 30_000 });
+  await page.locator("tr").filter({ hasText: title }).getByRole("button", { name: "Create assessment from this file" }).click();
+  // the drawer opens on the PDF template tab with the stored PDF read: no upload by the person
+  await expect(page.getByTestId("assessment-panel")).toBeVisible({ timeout: 30_000 });
+  await expect(page.getByTestId("pdf-template-summary")).toContainText("14 questions", { timeout: 120_000 });
+  const id = sql(`select id from public.asm_assessments where title = '${title}'`);
+  await expect.poll(() => sql(`select count(*) from public.asm_versions where assessment_id = '${id}' and status = 'draft' and template is not null`), { timeout: 60_000 }).toBe("1");
+  expect(sql(`select count(*) from public.asm_versions where assessment_id = '${id}' and status = 'published'`), "never published").toBe("0");
+  await expect(page.getByTestId("status-badge")).toHaveText("Draft");
+  await shot(page, "assessment-workbook-from-unit-file");
+  await page.keyboard.press("Escape");
+  const row = page.getByTestId("unit-assessment-row").filter({ hasText: title });
+  await expect(row).toContainText("Workbook PDF · 14 questions", { timeout: 30_000 });
+  await expect(row.getByTestId("unit-assessment-use-pdf")).toHaveCount(0);
+  await expect(row.getByTestId("unit-assessment-file")).toContainText(`${title}.pdf`);
+});
+
 test("PDF-WORKBOOK upload-first Add assessment: CPCCPD2012 prefills CPC30620 and the unit, opens with the workbook attached; from a unit a mismatch asks Switch or Keep", async ({ page }) => {
   test.skip(!CPC_PDF, "the CPCCPD2012 workbook is not on this machine (set ASM_WORKBOOK_2)");
   test.setTimeout(240_000);
@@ -351,9 +411,10 @@ test("PDF-WORKBOOK upload-first Add assessment: CPCCPD2012 prefills CPC30620 and
   await expect(dialog.getByTestId("new-assessment-found")).toContainText("CPC30620 · CPCCPD2012");
   await expect(dialog.getByTestId("new-assessment-note")).toHaveCount(0);
   await expect(dialog.getByTestId("new-assessment-workbook")).toContainText("CPCCPD2012");
+  await dialog.getByTestId("new-assessment-next").click(); // ASM-QUAL-ASSIGN: who gets it and on which dates, for review
+  await expect(dialog.getByTestId("new-assessment-dates")).toBeVisible();
   await dialog.getByTestId("create-assessment").click();
-  await page.waitForURL(/\/admin\/assessments\/[0-9a-f-]{36}\?tab=pdf/);
-  const first = page.url().replace(/[?#].*$/, "").split("/").pop()!;
+  const first = await openedAssessment(page);
   // the workbook is already attached: read on the PDF template tab without choosing it again, no unit question
   await expect(page.getByTestId("pdf-template-summary")).toContainText("14 questions", { timeout: 90_000 });
   await expect(page.getByTestId("pdf-template-save")).toBeEnabled({ timeout: 30_000 });
@@ -369,23 +430,22 @@ test("PDF-WORKBOOK upload-first Add assessment: CPCCPD2012 prefills CPC30620 and
   await dialog.getByTestId("new-assessment-file").setInputFiles(CPC_PDF!);
   await expect(dialog.getByTestId("new-assessment-note")).toContainText("CPCCPD2012 (read from the workbook) is not a unit of CPC30620 in Skyline: choose the unit.", { timeout: 30_000 });
   await expect(selectOf(dialog.getByRole("combobox", { name: "Unit" }))).toHaveValue("");
-  await expect(dialog.getByTestId("create-assessment")).toBeDisabled();
+  await expect(dialog.getByTestId("new-assessment-next")).toBeDisabled();
   await dialog.getByRole("button", { name: "Cancel" }).click();
   sql(`update public.cms_course_units set is_active = true where id = '${cpcUnit}'`);
 
-  // opened from a unit (LMS > Assessments, E2EU1 selected): still upload-first; the workbook names CPCCPD2012, so Switch or Keep
-  const e2eCode = sql(`select code from public.cms_courses where id = '${courseId}'`);
-  await page.goto("/admin/lms/assessments");
-  await page.getByRole("button", { name: new RegExp(e2eCode) }).first().click();
-  await expect(page.getByRole("heading", { name: /E2EU1/ })).toBeVisible({ timeout: 20_000 });
-  await page.getByRole("button", { name: "+ Add assessment" }).click();
+  // opened from a unit (LMS > Units > E2EU1 > Resources > Assessments > + Create assessment, since UNIT-TABS has no Assessment setup tab;
+  // LMS > Assessments lists only courses whose setup is finished, the e2e course is not): still upload-first; the workbook names CPCCPD2012, so Switch or Keep
+  await page.goto(`/admin/lms/units?course=${encodeURIComponent(courseId)}&unit=${encodeURIComponent(unitId)}`);
+  await page.getByRole("button", { name: /^Assessments [0-9]+ files?$/ }).click({ timeout: 30_000 });
+  await page.getByTestId("unit-assessment-create").click({ timeout: 30_000 });
   await expect(dialog.getByTestId("new-assessment-upload")).toBeVisible();
   await dialog.getByTestId("new-assessment-file").setInputFiles(CPC_PDF!);
   await expect(dialog.getByTestId("new-assessment-note")).toContainText("This workbook names CPCCPD2012, not the selected E2EU1.", { timeout: 30_000 });
   await expect(selectOf(dialog.getByRole("combobox", { name: "Unit" }))).toHaveValue(unitId); // the unit it was opened from
+  await dialog.getByTestId("new-assessment-next").click();
   await dialog.getByTestId("create-assessment").click();
-  await page.waitForURL(/\/admin\/assessments\/[0-9a-f-]{36}/);
-  const second = page.url().replace(/[?#].*$/, "").split("/").pop()!;
+  const second = await openedAssessment(page);
   await expect(page.getByTestId("unit-mismatch")).toContainText("but you selected E2EU1", { timeout: 90_000 });
   await expect(page.getByTestId("pdf-template-save")).toBeDisabled();
   await page.getByTestId("unit-keep-reason").fill("E2E: upload-first from a unit, kept on purpose");
@@ -395,7 +455,7 @@ test("PDF-WORKBOOK upload-first Add assessment: CPCCPD2012 prefills CPC30620 and
   for (const id of [first, second]) sql(`delete from public.asm_assessments where id = '${id}'`);
 });
 
-test("PDF-WORKBOOK CPCCPD2012 on its workbook: questions cropped from the PDF, tables as grids or cards, autosave, review, each declaration signed and submit", async ({ page }) => {
+test("PDF-WORKBOOK CPCCPD2012 on its workbook: questions cropped from the PDF, tables as grids or cards, autosave, review, one signature at submission", async ({ page }) => {
   test.skip(!CPC_PDF, "the CPCCPD2012 workbook is not on this machine (set ASM_WORKBOOK_2)");
   test.setTimeout(600_000);
   cpcAssignment = await publishWorkbook(page, CPC_PDF!, 14);
@@ -433,7 +493,7 @@ test("PDF-WORKBOOK CPCCPD2012 on its workbook: questions cropped from the PDF, t
   await expect(page.getByTestId("autosave")).toContainText(/Saved/, { timeout: 10_000 });
   await page.goto(`${base}?step=review`);
   await expect(page.getByTestId("review-missing")).toContainText("Task 1 · Q3: 65 empty cells in the table.");
-  await expect(page.getByTestId("review-missing")).toContainText("Sign the Task 1 declaration.");
+  await expect(page.getByTestId("review-missing")).toContainText("Sign once below: your signature covers every declaration listed.");
   await expect(page.getByTestId("submit")).toBeDisabled();
   await page.getByTestId("missing-item").filter({ hasText: "Task 1 · Q2 is not answered yet." }).first().click();
   await expect(page).toHaveURL(/step=q-1\.2/);
@@ -444,19 +504,15 @@ test("PDF-WORKBOOK CPCCPD2012 on its workbook: questions cropped from the PDF, t
     await answerStep(page, `Answer to ${key}`);
     await expect(page.getByTestId("autosave")).toContainText(/Saved/, { timeout: 10_000 });
   }
-  // each declaration signed at its moment: Task 1's at the end of Task 1 (drawn once), Task 2's with one tap
+  // SIGN-ONCE (owner 2026-12-02): a task declaration step only shows the wording; one signature on the review page covers every declaration
   await page.goto(`${base}?step=decl-1-19`);
-  await signHere(page, page.getByTestId("sign-declaration"));
-  await expect(page.getByTestId("signed")).toContainText("Signed by", { timeout: 10_000 });
+  await expect(page.getByTestId("declaration-signed-at-submit")).toContainText("once, with all the others", { timeout: 30_000 });
+  await expect(page.getByTestId("step-declaration").getByTestId("signature-pad")).toHaveCount(0);
   await shot(page, "pdf-wizard-declaration");
-  await page.goto(`${base}?step=decl-2-46`);
-  await expect(page.getByTestId("sign-declaration").getByTestId("signature-pad")).toHaveCount(0);
-  await page.getByTestId("sign-button").click();
-  await expect(page.getByTestId("signed")).toBeVisible({ timeout: 10_000 });
-  // the whole-pack declaration on the submit step
   await page.goto(`${base}?step=review`);
-  await expect(page.getByTestId("review-missing")).toContainText("Sign the student declaration (page 7).");
-  await page.getByTestId("pack-declaration").getByTestId("sign-button").click();
+  await expect(page.getByTestId("sign-once-statements")).toBeVisible({ timeout: 30_000 });
+  await signHere(page, page.getByTestId("sign-once"));
+  await expect(page.getByTestId("sign-once").getByTestId("signed")).toBeVisible({ timeout: 10_000 });
   await expect(page.getByTestId("review-ready")).toBeVisible({ timeout: 10_000 });
   await shot(page, "pdf-wizard-review-ready");
   // ASM-PROGRESS-BAR: both tasks finished (✓), the bar full on the last step
@@ -468,7 +524,7 @@ test("PDF-WORKBOOK CPCCPD2012 on its workbook: questions cropped from the PDF, t
   await expect(page.getByTestId("pdf-results")).toContainText(/receipt/i, { timeout: 20_000 });
   expect(sql(`select a.state || ':' || (a.declaration->>'text' like '%I have read and understood%' and a.declaration->>'text' like '%I declare that the answers I have provided are my own work.%')::text || ':' || (select string_agg(slot, ',' order by slot) from public.asm_pdf_signatures s where s.attempt_id = a.id)
     || ':' || (select count(*) from public.asm_attempt_snapshots s where s.attempt_id = a.id and s.signatures ?& array['decl:1', 'decl:2', 'pack']) from public.asm_attempts a where a.assignment_id = '${cpcAssignment}'`)).toBe("submitted:true:decl:1,decl:2,pack:1");
-  expect(sql(`select count(distinct date_trunc('second', signed_at)) from public.asm_pdf_signatures s join public.asm_attempts a on a.id = s.attempt_id where a.assignment_id = '${cpcAssignment}'`)).toBe("3");
+  expect(sql(`select (extract(epoch from max(signed_at) - min(signed_at)) < 30)::text from public.asm_pdf_signatures s join public.asm_attempts a on a.id = s.attempt_id where a.assignment_id = '${cpcAssignment}'`)).toBe("true"); // one signing moment (SIGN-ONCE)
 });
 
 test("PDF-WORKBOOK CPCCPD2012 marking on the workbook: the trainer marks, returns attempt 1; attempt 2 starts from the answers; Competent; the final PDF is stored with the snapshot hash; the student acknowledges", async ({ page }) => {
@@ -540,9 +596,10 @@ test("PDF-WORKBOOK CPCCPD2012 marking on the workbook: the trainer marks, return
   await page.locator(GRID).getByTestId("table-cell").nth(4).fill("Hold the scraper flat and push away from the body.");
   await expect(page.getByTestId("autosave")).toContainText(/Saved/, { timeout: 10_000 });
   await shot(page, "pdf-attempt-2");
-  for (const step of ["decl-1-19", "decl-2-46"]) { await page.goto(`${base}?step=${step}`); await page.getByTestId("sign-button").click(); await expect(page.getByTestId("signed")).toBeVisible({ timeout: 10_000 }); }
+  // SIGN-ONCE: attempt 2 is signed again once, on the review page (the saved signature, one tap)
   await page.goto(`${base}?step=review`);
-  await page.getByTestId("pack-declaration").getByTestId("sign-button").click();
+  await signHere(page, page.getByTestId("sign-once"));
+  await expect(page.getByTestId("sign-once").getByTestId("signed")).toBeVisible({ timeout: 10_000 });
   await expect(page.getByTestId("review-ready")).toBeVisible({ timeout: 10_000 });
   // AUTOSAVE: submit waits for the save; while it fails nothing is submitted and the student is told why
   await failDraftSave(page, 500, { code: "57014", message: "canceling statement due to statement timeout" });
@@ -562,7 +619,13 @@ test("PDF-WORKBOOK CPCCPD2012 marking on the workbook: the trainer marks, return
   const attempt2 = sql(`select id from public.asm_attempts where assignment_id = '${cpcAssignment}' and attempt_no = 2`);
   await signInStaff(page, trainer.email, `/staff/assessments/attempts/${attempt2}`);
   await expect(page.getByTestId("pdf-marking")).toBeVisible({ timeout: 30_000 });
-  for (const key of CPC_KEYS) await markQuestion(page, key, "S");
+  // ASM-RESUBMISSION-CARRY: the 13 questions Satisfactory in attempt 1 are carried and locked; only 2.3 (Not Satisfactory) is marked
+  await expect(page.locator("[data-testid=marking-question] [data-carried=true]")).toHaveCount(13, { timeout: 30_000 });
+  for (const key of CPC_KEYS) {
+    if (await page.locator(`[data-testid=marking-question][data-key='${key}'] [data-carried=true]`).count()) continue;
+    await markQuestion(page, key, "S");
+  }
+  await expect(page.locator("[data-testid=marking-question][data-key='2.3']").getByTestId("mark-status")).toHaveAttribute("data-outcome", "S");
   await expect(page.getByTestId("marking-missing")).toContainText("page 43");
   await page.getByTestId("marking-view-pages").click();
   await tickEvidence(page, "yes");
@@ -607,25 +670,15 @@ test("PDF-WORKBOOK CPCCPD2012 marking on the workbook: the trainer marks, return
   expect(createHash("sha256").update(bytes).digest("hex")).toBe(sql(`select pdf_sha256 from public.asm_attempt_outputs where attempt_id = '${attempt2}' and kind = 'final'`));
   if (process.env.E2E_SHOTS_DIR) writeFileSync(`${process.env.E2E_SHOTS_DIR}/cpc-final.pdf`, bytes);
 
-  // the student reads the result and signs the acknowledgement (the summary sheet's wording)
+  // ASM-RESULT-NOTICE (owner 2026-12-02): the student reads the result and signs nothing after marking; the result notice says when it
+  // was sent or that it follows office use; the sign-off copy stays the only stored output (no acknowledged copy)
   await signInStaff(page, student.email, base);
-  await expect(page.getByTestId("overall-outcome")).toHaveText("Competent", { timeout: 30_000 });
-  await page.getByTestId("acknowledge-sign").click();
-  await expect(page.getByTestId("acknowledged")).toBeVisible({ timeout: 10_000 });
-  expect(sql(`select statement from public.asm_attempt_signatures where attempt_id = '${attempt2}' and kind = 'student_acknowledgement'`)).toBe("I declare that I have been assessed in this unit, and I have been advised of my result. I also am aware of my appeal rights.");
-  // the acknowledged copy is stored beside the sign-off copy and becomes the official record; each keeps the hashes it was drawn from
-  await expect(page.getByTestId("official-pdf")).toContainText("the copy stored after your acknowledgement", { timeout: 60_000 });
-  expect(sql(`select string_agg(o.kind || ':' || (o.snapshot_hash = s.hash)::text || ':' || (o.marking_hash ~ '^[a-f0-9]{64}$')::text || ':' || (o.acknowledgement_hash <> '')::text
-    || ':' || (o.path = o.attempt_id || '/' || o.kind || '-' || o.pdf_sha256 || '.pdf')::text, ',' order by o.kind) from public.asm_attempt_outputs o join public.asm_attempt_snapshots s on s.attempt_id = o.attempt_id where o.attempt_id = '${attempt2}'`))
-    .toBe("acknowledged:true:true:true:true,final:true:true:false:true");
-  expect(sql(`select (a.pdf_sha256 <> f.pdf_sha256 and a.acknowledgement->>'statement' like 'I declare that I have been assessed%')::text from public.asm_attempt_outputs a join public.asm_attempt_outputs f on f.attempt_id = a.attempt_id and f.kind = 'final' where a.attempt_id = '${attempt2}' and a.kind = 'acknowledged'`)).toBe("true");
-  {
-    const ackPath = sql(`select path from public.asm_attempt_outputs where attempt_id = '${attempt2}' and kind = 'acknowledged'`);
-    const { data: ack } = await serviceClient().storage.from("assessment-output").download(ackPath);
-    const ackBytes = Buffer.from(await ack!.arrayBuffer());
-    expect(createHash("sha256").update(ackBytes).digest("hex")).toBe(sql(`select pdf_sha256 from public.asm_attempt_outputs where attempt_id = '${attempt2}' and kind = 'acknowledged'`));
-    if (process.env.E2E_SHOTS_DIR) writeFileSync(`${process.env.E2E_SHOTS_DIR}/cpc-final-acknowledged.pdf`, ackBytes);
-  }
+  // ASM-OFFICE-USE: until an Admin's office use the result shows as being finalised, not the outcome
+  await expect(page.getByTestId("result-finalising")).toHaveText("Result being finalised", { timeout: 30_000 });
+  await expect(page.getByTestId("overall-outcome")).toHaveCount(0);
+  await expect(page.getByTestId("acknowledge-sign")).toHaveCount(0);
+  expect(sql(`select count(*) from public.asm_attempt_signatures where attempt_id = '${attempt2}' and kind = 'student_acknowledgement'`)).toBe("0");
+  expect(sql(`select string_agg(kind, ',' order by kind) from public.asm_attempt_outputs where attempt_id = '${attempt2}'`)).toBe("final");
   await page.getByTestId("show-workbook").click();
   await expect(page.getByTestId("stamped-workbook").locator("[data-pdf-page='48']")).toBeAttached({ timeout: 60_000 });
   await shot(page, "pdf-results");
@@ -634,6 +687,414 @@ test("PDF-WORKBOOK CPCCPD2012 marking on the workbook: the trainer marks, return
   await expect(page.getByTestId("overall-outcome")).toHaveText("Not Yet Competent", { timeout: 30_000 });
   await page.getByTestId("show-workbook").click();
   await expect(page.getByTestId("stamped-workbook").locator("[data-pdf-page='17']")).toBeAttached({ timeout: 60_000 });
+});
+
+// ASM-THREE-ATTEMPTS (owner 2026-11-30): CPCCPD2012 (course CPC30620) assigned to a unit batch whose trainer is a non-aXcelerate staff member with
+// the trainer role; three Not Yet Satisfactory attempts end the attempts (no attempt 4 without an administrator's audited override); a
+// Satisfactory on attempt 2 closes it; late work is accepted after the due date until "Late until" and refused after it.
+async function cpcSubmit(page: Page, email: string, base: string, attemptNo: number, prefilled = false): Promise<void> {
+  await signInStaff(page, email, base);
+  await expect(page.getByTestId("pdf-wizard")).toBeVisible({ timeout: 30_000 });
+  if (prefilled) await expect(page.getByTestId("reset-note")).toBeVisible({ timeout: 30_000 }); // a Keep reset carries the latest answers into attempt 1
+  else if (attemptNo === 1) {
+    for (const key of CPC_KEYS) {
+      await page.goto(`${base}?step=q-${key}`);
+      await expect(page.getByTestId("step-question")).toHaveAttribute("data-question-key", key, { timeout: 30_000 });
+      await answerStep(page, `Answer to ${key}`);
+      await expect(page.getByTestId("autosave")).toContainText(/Saved/, { timeout: 10_000 });
+    }
+  } else {
+    await expect(page.getByTestId("resubmission")).toContainText(`Attempt ${attemptNo}`, { timeout: 30_000 });
+    // ASM-RESUBMISSION-CARRY: Satisfactory before = locked and read-only; the Not Satisfactory question (2.3) is editable with the trainer's comment
+    await page.goto(`${base}?step=q-1.1`);
+    await expect(page.getByTestId("locked-question")).toContainText("Satisfactory in attempt", { timeout: 30_000 });
+    await expect(page.getByTestId("answer-locked").locator("textarea, input").first()).toBeDisabled();
+    if (attemptNo === 2) await shot(page, "resubmission-locked-question");
+    await page.goto(`${base}?step=q-2.3`);
+    await expect(page.getByTestId("previous-mark")).toContainText("Not yet satisfactory", { timeout: 30_000 });
+    await expect(page.getByTestId("locked-question")).toHaveCount(0);
+    await answerStep(page, `Attempt ${attemptNo} answer to 2.3`);
+    await expect(page.getByTestId("autosave")).toContainText(/Saved/, { timeout: 10_000 });
+  }
+  // SIGN-ONCE (owner 2026-12-02): one signature on the review & submit page covers every declaration (drawn the first time, then one tap)
+  await page.goto(`${base}?step=review`);
+  await signHere(page, page.getByTestId("sign-once"));
+  await expect(page.getByTestId("sign-once").getByTestId("signed")).toBeVisible({ timeout: 10_000 });
+  await expect(page.getByTestId("review-ready")).toBeVisible({ timeout: 10_000 });
+  await page.getByTestId("submit").click();
+}
+/** The trainer opens the attempt from Pending marking on /staff/assessments, marks every question (2.3 NYS on an NYS decision), signs and releases. */
+async function cpcMark(page: Page, email: string, studentName: string, attemptNo: number, outcome: "S" | "NYS", checks = false, carried = 0): Promise<void> {
+  await signInStaff(page, email, "/staff/assessments");
+  const row = page.locator("li").filter({ hasText: studentName }).filter({ hasText: `attempt ${attemptNo}` });
+  await expect(row).toBeVisible({ timeout: 30_000 });
+  await row.getByRole("button", { name: "Mark", exact: true }).click();
+  await expect(page.getByTestId("pdf-marking")).toBeVisible({ timeout: 30_000 });
+  // ASM-RESUBMISSION-CARRY: the questions Satisfactory in the previous attempt of the round are carried, marked and locked
+  await expect(page.locator("[data-testid=mark-status][data-carried=true]")).toHaveCount(carried, { timeout: 30_000 });
+  if (carried) {
+    await page.locator("[data-testid=marking-question][data-key='1.1'] button").first().click();
+    await expect(page.getByTestId("carried-mark")).toContainText("Satisfactory in attempt");
+    await expect(page.getByTestId("q-mark-NYS")).toBeDisabled();
+    await expect(page.getByTestId("q-left")).toContainText(`${14 - carried} to mark, ${carried} carried`);
+    if (checks) await shot(page, "resubmission-carried-mark");
+  }
+  for (const key of CPC_KEYS) {
+    if (await page.locator(`[data-testid=marking-question][data-key='${key}'] [data-carried=true]`).count()) continue;
+    await markQuestion(page, key, outcome === "NYS" && key === "2.3" ? "NYS" : "S", outcome === "NYS" && key === "2.3" ? `Attempt ${attemptNo}: add the safe method of use.` : undefined);
+  }
+  await expect(page.getByTestId("q-left")).toContainText("All questions marked");
+  // ASM-MARKING-CONSISTENCY: the marking checklist is answered in the side panel (progress 0/13 -> 13/13)
+  const card = page.getByTestId("checklist-card");
+  await expect(card.getByTestId("checklist-progress")).toHaveText(/Marking checklist \d+\/13/);
+  if (checks) {
+    await expect(card.getByTestId("checklist-progress")).toHaveText("Marking checklist 0/13");
+    // a "Before the result can be released" item goes to its checklist row
+    const item = page.getByTestId("missing-item").filter({ hasText: "Marking checklist, page 17" }).first();
+    const group = (await item.getAttribute("data-group")) ?? "";
+    await item.click({ timeout: 10_000 });
+    await expect(card.locator(`[data-testid=checklist-row][data-group="${group}"]`)).toBeInViewport({ timeout: 10_000 });
+    await shot(page, "checklist-card");
+  }
+  if (carried) {
+    await expect(card.getByTestId("checklist-suggested").first()).toBeVisible();
+    await card.getByTestId("checklist-confirm-all").click();
+    await expect(card.getByTestId("checklist-suggested")).toHaveCount(0);
+  }
+  for (const r of await card.getByTestId("checklist-row").all()) if ((await r.getAttribute("data-answer")) !== "yes") await r.getByTestId("checklist-yes").click();
+  await expect(card.getByTestId("checklist-progress")).toHaveText("Marking checklist 13/13");
+  await expect(page.getByTestId("marking-missing")).toHaveCount(0);
+  // the overall result follows the marks: the contradicting button is disabled, with the reason
+  if (outcome === "NYS") {
+    await expect(page.getByTestId("overall-S")).toBeDisabled();
+    await expect(page.getByTestId("overall-reason")).toContainText("is Not Satisfactory");
+  } else {
+    await expect(page.getByTestId("overall-NYS")).toBeDisabled();
+    if (checks) {
+      const plagiarism = card.getByTestId("checklist-row").filter({ hasText: "free from plagiarism" }).first();
+      await expect(plagiarism.getByTestId("checklist-affects")).toBeVisible();
+      await plagiarism.getByTestId("checklist-no").click();
+      await expect(page.getByTestId("overall-S")).toBeDisabled();
+      await expect(page.getByTestId("overall-NYS")).toHaveAttribute("aria-pressed", "true");
+      await expect(page.getByTestId("overall-reason")).toContainText("free from plagiarism");
+      await shot(page, "overall-follows-checklist");
+      await plagiarism.getByTestId("checklist-yes").click();
+      await expect(page.getByTestId("overall-NYS")).toBeDisabled();
+      // a record-only row answered No does not change the result
+      const timeframe = card.getByTestId("checklist-row").filter({ hasText: "agreed timeframe" }).first();
+      await expect(timeframe.getByTestId("checklist-affects")).toHaveCount(0);
+      await timeframe.getByTestId("checklist-no").click();
+      await expect(page.getByTestId("overall-S")).toBeEnabled();
+      await timeframe.getByTestId("checklist-yes").click();
+    }
+  }
+  await page.getByTestId("marking-view-pages").click();
+  if (outcome === "NYS") await page.getByTestId("task-feedback").nth(1).fill("Q3 needs the safe methods of use.");
+  await page.getByTestId(`overall-${outcome}`).click();
+  await page.getByTestId("overall-feedback").fill(`Attempt ${attemptNo}: ${outcome}`);
+  if (await page.getByTestId("signoff").getByTestId("signature-pad").count()) await drawSignature(page, page.getByTestId("signoff"));
+  await page.getByTestId("signoff-sign").click();
+  await expect(page.getByTestId("signoff-done")).toBeVisible({ timeout: 10_000 });
+  await page.getByTestId("decide").click();
+}
+
+/**
+ * A painting course of the test's own with CPCCPD2012 (its AVETMISS values set, so an allocation makes the unit enrolment) and an
+ * intake. ASM-QUAL-ASSIGN: publishing an assessment assigns it to every student of the course, so the tests never use the lab's
+ * CPC30620 (other students, manual lab data). The workbook check compares the unit code only.
+ */
+function cpcCourseOfItsOwn(tag: string): { course: string; unit: string; intake: string } {
+  const course = `course-zzcpc-${tag}-${RUN}`;
+  sql(`insert into public.cms_courses(id, slug, code, name, status, mode, tga_field_of_education_code, tga_anzsco_code, tga_qualification_level) values ('${course}', 'zzcpc-${tag}-${RUN}', 'ZZP${tag.slice(0, 2).toUpperCase()}${RUN.slice(-4).toUpperCase()}', 'ZZ Painting and Decorating ${tag} ${RUN}', 'Draft', 'Face to Face', '0403', '332211', 'Certificate III')`);
+  const unit = sql(`insert into public.cms_course_units(id, course_id, code, name, field_of_education_code, vet_flag, nominal_hours, slit_hours, theory_hours, practical_hours, assessment_hours)
+    values ('unit-zzcpc-${tag}-${RUN}', '${course}', 'CPCCPD2012', 'Use painting and decorating tools and equipment', '040325', true, 80, 80, 32, 32, 16) returning id`).split("\n")[0];
+  const intake = sql(`insert into public.course_intakes(course_id, start_date, end_date, label) values ('${course}', date '2026-01-05', date '2026-12-18', 'ZZ CPC ${tag} ${RUN}') returning id`).split("\n")[0];
+  sql(`insert into public.intake_units(intake_id, unit_id, start_date, end_date) values ('${intake}', '${unit}', date '2026-01-05', date '2026-12-18')`);
+  sql(`update public.cms_courses set status = 'Published' where id = '${course}'`);
+  return { course, unit, intake };
+}
+
+/** The admin creates the CPCCPD2012 assessment from the unit, reads the workbook on the PDF template tab, saves and publishes it. */
+async function publishCpc(page: Page, course: string, unit: string): Promise<{ url: string; id: string }> {
+  const made = await createFromUnit(page, course, unit);
+  await page.goto(`${made.url}?tab=pdf`);
+  await page.getByTestId("pdf-template-file").setInputFiles(CPC_PDF!);
+  await expect(page.getByTestId("pdf-template-summary")).toContainText("14 questions", { timeout: 90_000 });
+  await expect(page.getByTestId("unit-mismatch")).toHaveCount(0); // the workbook names CPCCPD2012, the unit chosen
+  await expect(page.getByTestId("pdf-template-save")).toBeEnabled({ timeout: 60_000 });
+  await page.getByTestId("pdf-template-save").click();
+  await expect(page.getByTestId("pdf-template-summary")).not.toContainText("Not saved", { timeout: 30_000 });
+  await page.getByTestId("publish-version").click();
+  await page.getByRole("button", { name: "Publish", exact: true }).last().click();
+  await expect(page.getByTestId("status-badge")).toHaveText("Published", { timeout: 15_000 });
+  return made;
+}
+
+test("ASM-THREE-ATTEMPTS CPCCPD2012 on a unit batch: trainer-role staff marks; three NYS end the attempts; S on attempt 2 closes; late work until Late until", async ({ page }) => {
+  test.skip(!CPC_PDF, "the CPCCPD2012 workbook is not on this machine (set ASM_WORKBOOK_2)");
+  test.setTimeout(1_800_000);
+  const step = (name: string) => console.log(`[ASM-THREE-ATTEMPTS] ${name}`);
+  // fixtures (lab only): a painting course of its own with CPCCPD2012 and an intake; Gourav Gupta, staff with the trainer role (granted as on hosted, no aXcelerate link)
+  const { course: cpcCourse, unit: cpcUnit, intake: cpcIntake } = cpcCourseOfItsOwn("three");
+  const g = person("asm-gourav");
+  const gAuth = await createAuthUser(g.email);
+  const gourav = sql(`alter table hr.staff_profiles disable trigger staff_status_guard;
+    insert into hr.staff_profiles(auth_user_id, first_name, last_name, email, phone_e164, status) values ('${gAuth}', 'Gourav', 'Gupta', '${g.email}', '${g.phone}', 'active') returning id;
+    alter table hr.staff_profiles enable trigger staff_status_guard;`).split("\n").find((l) => /^[0-9a-f-]{36}$/.test(l)) ?? "";
+  const adminClient = await signedInClient(admin.email);
+  // the "(no trainer role)" label in the assessor picker comes from staff_list
+  const listed = async () => ((await adminClient.rpc("asm_admin", { p_action: "staff_list", p_data: {} })).data as { id: string; isTrainer: boolean }[]).find((s) => s.id === gourav)?.isTrainer;
+  expect(await listed()).toBe(false);
+  sql(`insert into hr.staff_roles(profile_id, role, granted_by) values ('${gourav}', 'trainer', '${gAuth}')`);
+  expect(await listed()).toBe(true);
+  const students = [] as { email: string; student: string; name: string; enrolment: string }[];
+  for (const n of [1, 2, 3]) {
+    const s = await createStudentLogin(`asm-zz-${n}`);
+    sql(`update public.enrollment_students set full_name = 'ZZ Test Student ${n}' where id = '${s.student}'`);
+    enrol(cpcIntake, s.student);
+    students.push({ email: s.email, student: s.student, name: `ZZ Test Student ${n}`, enrolment: sql(`select id from public.intake_enrolments where intake_id = '${cpcIntake}' and student_id = '${s.student}'`) });
+  }
+
+  step("1 unit batch through batch_create / batch_allocate (RTO Manager), Gourav as trainer");
+  const today = sql("select (now() at time zone public.institution_tz())::date");
+  const created = await adminClient.rpc("batch_create", { p_unit: cpcUnit, p_type: "catchup", p_start: sql(`select date '${today}' - 1`), p_end: sql(`select date '${today}' + 30`), p_trainer: gourav, p_name: `ZZ Test Batch – CPCCPD2012 ${RUN}` });
+  expect(created.error?.message ?? "").toBe("");
+  const unitBatch = (created.data as { id: string }).id;
+  for (const s of students) { const r = await adminClient.rpc("batch_allocate", { p_enrolment: s.enrolment, p_batch: unitBatch, p_reason: "ZZ e2e" }); expect(r.error?.message ?? "").toBe(""); }
+  expect(sql(`select (select trainer_id from public.intake_batch_units where id = '${unitBatch}') = '${gourav}' and (select count(*) from public.batch_allocations where batch_id = '${unitBatch}' and allocation_status = 'active') = 3`)).toBe("t");
+  // UNIT-ENROLMENT-FROM-ALLOCATION: each allocation made the student's unit enrolment on the batch's dates (their own unit dates)
+  expect(sql(`select count(*) from public.lms_unit_students where unit_id = '${cpcUnit}' and assigned_start_date = date '${today}' - 1 and assigned_end_date = date '${today}' + 30`)).toBe("3");
+
+  step("2 publish the workbook on CPCCPD2012: each student gets it from their Qualification on their own unit dates (ASM-QUAL-ASSIGN)");
+  await signInAsAdmin(page, admin.email);
+  const { url, id: assessmentId } = await publishCpc(page, cpcCourse, cpcUnit);
+  await expect.poll(() => sql(`select count(*) from public.asm_assignments where assessment_id = '${assessmentId}' and from_qualification and status <> 'cancelled'`), { timeout: 15_000 }).toBe("3");
+  // opens on the unit's first day, due on its last day at 23:59, late until = due (0 grace days by default; not the old batch rule's + 7 days) (ASM-DATES-PLACEMENT: placed on the unit batch, so the source is the placement; same dates)
+  expect(sql(`select string_agg(distinct dates_source || ':' || (available_from = (date '${today}' - 1)::timestamp at time zone public.institution_tz())::text || ':' || (due_at = (date '${today}' + 31)::timestamp at time zone public.institution_tz() - interval '1 minute')::text || ':' || (late_until = due_at)::text || ':' || (unit_batch_id is null)::text, ',') from public.asm_assignments where assessment_id = '${assessmentId}'`)).toBe("placement:true:true:true:true");
+  // the Assignments tab: one row per student, their own unit dates, Gourav as the assessor (the trainer of their class for the unit)
+  await page.goto(`${url}?tab=assignments`);
+  for (const s of students) {
+    const r = page.locator(`[data-testid=qual-row][data-student="${s.student}"]`);
+    await expect(r.getByTestId("qual-source")).toContainText("Batch week (placement)", { timeout: 15_000 });
+    await expect(r).toContainText("Gourav Gupta");
+  }
+  const assignmentOf = (studentId: string) => assignmentFor(assessmentId, studentId);
+  const [s1, s2, s3] = students;
+  const [a1, a2, a3] = students.map((s) => assignmentOf(s.student));
+  const [base1, base2, base3] = [a1, a2, a3].map((a) => `/agency/assessments/${a}`);
+  const attempts = (studentId: string) => sql(`select string_agg(attempt_no || ':' || state || ':' || coalesce(outcome, '-'), ',' order by attempt_no) from public.asm_attempts where assignment_id = '${assignmentOf(studentId)}' and student_id = '${studentId}'`);
+
+  step("3 student 1 sees it, answers save, submits attempt 1");
+  await signInStaff(page, s1.email, "/agency/assessments");
+  await expect(page.getByText("CPCCPD2012").first()).toBeVisible({ timeout: 30_000 });
+  await cpcSubmit(page, s1.email, base1, 1);
+  await expect(page.getByTestId("pdf-results")).toContainText(/receipt/i, { timeout: 20_000 });
+  expect(attempts(s1.student)).toBe("1:submitted:-");
+
+  step("4-5 Gourav marks attempts 1, 2 and 3 Not Yet Satisfactory from his assessments page");
+  for (const n of [1, 2, 3]) {
+    if (n > 1) {
+      // ASM-RESUBMISSION-CARRY: the database refuses a change to a carried answer, whoever sends it
+      const open = sql(`select id from public.asm_attempts where assignment_id = '${a1}' and student_id = '${s1.student}' and attempt_no = ${n}`);
+      const resp = JSON.parse(sql(`select responses::text from public.asm_attempts where id = '${open}'`));
+      const field = sql(`select f->>'id' from public.asm_versions v cross join lateral jsonb_array_elements(v.template->'fields') f where v.id = (select version_id from public.asm_attempts where id = '${open}') and f->>'role' = 'student' and f->>'questionKey' = '1.1' limit 1`);
+      const locked = await (await signedInClient(s1.email)).rpc("asm_student", { p_action: "draft_save", p_data: { attemptId: open, responses: { ...resp, pdf: { ...resp.pdf, [field]: "Changed" } } } });
+      expect(locked.error?.message ?? "").toMatch(/Satisfactory in attempt \d+ and is locked/);
+      await cpcSubmit(page, s1.email, base1, n); await expect(page.getByTestId("pdf-results")).toContainText(/receipt/i, { timeout: 20_000 });
+      // while the attempt is open for marking: the carried marks are still attempt 1's (cumulative) and the trainer cannot change them
+      expect(sql(`select count(*) || '|' || min(origin_round_no) from public.asm_results where attempt_id = '${open}' and carried_from_attempt_id is not null and criterion_id is null`)).toBe("13|1");
+      const changed = await (await signedInClient(g.email)).rpc("asm_trainer", { p_action: "mark_save", p_data: { id: open, results: [{ questionId: "1.1", outcome: "NYS" }] } });
+      expect(changed.error?.message ?? "").toMatch(/Satisfactory in attempt 1 and its mark is locked/);
+    }
+    await cpcMark(page, g.email, s1.name, n, "NYS", n === 1, n > 1 ? 13 : 0);
+    await expect.poll(() => sql(`select state from public.asm_attempts where assignment_id = '${a1}' and student_id = '${s1.student}' and attempt_no = ${n}`), { timeout: 30_000 }).toBe(n < 3 ? "returned" : "final");
+  }
+  expect(attempts(s1.student)).toBe("1:returned:NYS,2:returned:NYS,3:final:NYS");
+
+  step("6a no attempt 4: the student sees the final result; reopen and the old override are refused; the admin resets (Keep) in the drawer");
+  await signInStaff(page, s1.email, base1);
+  await expect(page.getByTestId("overall-outcome")).toHaveText("Not Yet Competent", { timeout: 30_000 });
+  await expect(page.getByTestId("resubmission")).toHaveCount(0);
+  const attempt3 = sql(`select id from public.asm_attempts where assignment_id = '${a1}' and student_id = '${s1.student}' and attempt_no = 3`);
+  const trainerClient = await signedInClient(g.email);
+  const reopen = await trainerClient.rpc("asm_trainer", { p_action: "attempt_reopen", p_data: { id: attempt3 } });
+  expect(reopen.error?.message).toMatch(/maximum of 3 attempts/);
+  const studentClient = await signedInClient(s1.email);
+  const asked = await studentClient.rpc("asm_student", { p_action: "reassessment_request", p_data: { attemptId: attempt3, reason: "ZZ e2e" } });
+  expect(asked.error?.message ?? "").toBe("");
+  const request = sql(`select id from public.asm_reassessments where attempt_id = '${attempt3}' and state = 'requested'`);
+  const plain = await adminClient.rpc("asm_admin", { p_action: "reassessment_decide", p_data: { id: request, approve: true } });
+  expect(plain.error?.message).toMatch(/maximum of 3 attempts/);
+  // ASM-END-DATE-RESET: the limit override is replaced by the reset
+  const over = await adminClient.rpc("asm_admin", { p_action: "reassessment_decide", p_data: { id: request, approve: true, overrideLimit: true } });
+  expect(over.error?.message).toMatch(/An administrator can reset the student's attempts/);
+  // ASM-QUAL-ASSIGN: the Assignments tab is one row per student (dates, assessor, attempts, Override dates, Reset attempts)
+  const openStudentRow = async (s: { student: string; name: string }) => {
+    await signOutEverywhere(page);
+    await signInAsAdmin(page, admin.email);
+    await page.goto(`${url}?tab=assignments`);
+    const row = page.locator(`[data-testid=qual-row][data-student="${s.student}"]`);
+    await expect(row).toContainText(s.name, { timeout: 20_000 });
+    return row;
+  };
+  let row = await openStudentRow(s1);
+  await row.getByTestId("student-reset").click();
+  let dlg = page.getByTestId("reset-dialog");
+  await expect(dlg.getByTestId("reset-summary")).toContainText("3 attempts on record (3 in the current round, of 3 allowed)", { timeout: 20_000 });
+  await expect(page.getByTestId("reset-submit")).toBeDisabled();
+  await dlg.getByTestId("reset-mode-keep").check();
+  await dlg.getByTestId("reset-reason").fill("Fresh start agreed with the student");
+  await shot(page, "reset-dialog-keep");
+  await page.getByTestId("reset-submit").click();
+  await expect(row.locator("[data-testid=attempt-round][data-round='2']")).toContainText("Attempt 1", { timeout: 20_000 });
+  await expect(row.locator("[data-testid=attempt-round][data-round='2']")).toContainText("kept");
+  await shot(page, "reset-drawer-rounds");
+  expect(attempts(s1.student)).toBe("1:returned:NYS,2:returned:NYS,3:final:NYS,4:draft:-");
+  expect(sql(`select mode || '|' || after_attempt_no || '|' || reason from public.asm_attempt_resets where assignment_id = '${a1}' and student_id = '${s1.student}'`)).toBe("keep|3|Fresh start agreed with the student");
+  expect(sql(`select count(*) from public.asm_audit_log where action = 'attempt_reset' and target_id = '${a1}' and detail->>'studentId' = '${s1.student}' and detail->>'mode' = 'keep'`)).toBe("1");
+  expect(sql(`select state from public.asm_reassessments where id = '${request}'`)).toBe("opened");
+
+  step("6c round 2: numbered 1-3 again; NYS then S; the workbook prints round 2's attempts in its attempt 1 and 2 columns");
+  await signInStaff(page, s1.email, base1);
+  await expect(page.getByTestId("reset-note")).toContainText("this is attempt 1 of 3", { timeout: 30_000 });
+  await cpcSubmit(page, s1.email, base1, 1, true);
+  await expect(page.getByTestId("pdf-results")).toContainText(/receipt/i, { timeout: 20_000 });
+  await cpcMark(page, g.email, s1.name, 1, "NYS", false, 0); // a reset round starts fresh: nothing carried or locked
+  await expect.poll(() => attempts(s1.student), { timeout: 30_000 }).toBe("1:returned:NYS,2:returned:NYS,3:final:NYS,4:returned:NYS,5:draft:-");
+  await cpcSubmit(page, s1.email, base1, 2);
+  await expect(page.getByTestId("pdf-results")).toContainText(/receipt/i, { timeout: 20_000 });
+  await cpcMark(page, g.email, s1.name, 2, "S", true, 13);
+  await expect(page.getByTestId("stored-final")).toContainText("Sign-off copy", { timeout: 60_000 });
+  expect(attempts(s1.student)).toBe("1:returned:NYS,2:returned:NYS,3:final:NYS,4:returned:NYS,5:final:S");
+  const att5 = sql(`select id from public.asm_attempts where assignment_id = '${a1}' and student_id = '${s1.student}' and attempt_no = 5`);
+  const finalField = (n: number, opt: "yes" | "no") => sql(`select f->>'id' from public.asm_attempts a join public.asm_versions v on v.id = a.version_id cross join lateral jsonb_array_elements(v.template->'fields') f
+    where a.id = '${att5}' and f->>'kind' = 'yes_no' and f->>'label' ilike '%final%' and f->>'option' = '${opt}' and (f->>'attempt')::int = ${n}`);
+  expect(finalField(2, "yes")).toMatch(/\S/);
+  await expect(page.locator(`[data-testid=trainer-field][data-field="${finalField(2, "yes")}"]`)).toHaveAttribute("aria-pressed", "true");
+  for (const [n, opt] of [[1, "yes"], [3, "yes"], [3, "no"]] as const) {
+    const id = finalField(n, opt);
+    if (id) await expect(page.locator(`[data-testid=trainer-field][data-field="${id}"]`)).toHaveAttribute("aria-pressed", "false");
+  }
+  await shot(page, "round2-final-columns");
+  expect(sql(`select record->>'attemptNo' from public.asm_attempt_snapshots where attempt_id = '${att5}'`)).toBe("2");
+
+  step("7a late: due date passed, Late until ahead: student 2's attempt 1 is accepted and flagged late");
+  sql(`update public.asm_assignments set available_from = now() - interval '2 days', due_at = now() - interval '1 day' where id = '${a2}'`);
+  await cpcSubmit(page, s2.email, base2, 1);
+  await expect(page.getByTestId("pdf-results")).toContainText(/receipt/i, { timeout: 20_000 });
+  expect(sql(`select state || ':' || (declaration->>'late') from public.asm_attempts where assignment_id = '${a2}' and student_id = '${s2.student}' and attempt_no = 1`)).toBe("submitted:true");
+
+  step("6b student 2: NYS on attempt 1 with two days left (the resubmission is due on the end date), Satisfactory on attempt 2 closes it");
+  sql(`update public.asm_assignments set late_until = now() + interval '2 days' where id = '${a2}'`);
+  await cpcMark(page, g.email, s2.name, 1, "NYS");
+  await expect.poll(() => attempts(s2.student), { timeout: 30_000 }).toBe("1:returned:NYS,2:draft:-");
+  expect(sql(`select (a.due_at = g.late_until)::text from public.asm_attempts a join public.asm_assignments g on g.id = a.assignment_id where a.assignment_id = '${a2}' and a.student_id = '${s2.student}' and a.attempt_no = 2`)).toBe("true");
+  await cpcSubmit(page, s2.email, base2, 2);
+  await expect(page.getByTestId("pdf-results")).toContainText(/receipt/i, { timeout: 20_000 });
+  await cpcMark(page, g.email, s2.name, 2, "S", false, 13); // ASM-RESUBMISSION-CARRY: attempt 2 carries the 13 Satisfactory questions of attempt 1
+  await expect.poll(() => attempts(s2.student), { timeout: 60_000 }).toBe("1:returned:NYS,2:final:S");
+  await signInStaff(page, s2.email, base2);
+  await expect(page.getByTestId("overall-outcome")).toHaveText("Competent", { timeout: 30_000 });
+  await expect(page.getByTestId("resubmission")).toHaveCount(0);
+
+  step("7b late: after Late until, student 3's submission is refused and nothing is submitted");
+  sql(`update public.asm_assignments set available_from = now() - interval '2 days', due_at = now() - interval '1 day', late_until = now() - interval '1 hour' where id = '${a3}'`);
+  await cpcSubmit(page, s3.email, base3, 1);
+  await expect(page.getByText("The due date has passed and late submissions are not accepted").first()).toBeVisible({ timeout: 20_000 });
+  expect(attempts(s3.student)).toBe("1:draft:-");
+
+  step("7c extension: the admin overrides student 3's dates (Override dates, a reason, audited); the submission then goes through");
+  row = await openStudentRow(s3);
+  await row.getByTestId("qual-override").click();
+  const ext = page.getByTestId("qual-override-dialog");
+  await ext.getByTestId("qual-override-due").fill(sql(`select to_char((now() + interval '7 days') at time zone public.institution_tz(), 'YYYY-MM-DD"T"HH24:MI')`));
+  await expect(page.getByTestId("qual-override-save")).toBeDisabled(); // new dates need a reason
+  await ext.getByTestId("qual-override-reason").fill("Medical certificate supplied");
+  await shot(page, "extend-dialog");
+  await page.getByTestId("qual-override-save").click();
+  await expect(page.getByTestId("qual-override-dialog")).toHaveCount(0, { timeout: 15_000 });
+  await expect(row.getByTestId("qual-source")).toContainText("Overridden: Medical certificate supplied");
+  expect(sql(`select count(*) from public.asm_audit_log where action = 'student_dates_override' and target_id = '${a3}' and detail->>'studentId' = '${s3.student}' and detail->>'reason' = 'Medical certificate supplied' and detail ? 'old'`)).toBe("1");
+  expect(sql(`select (late_until < now())::text from public.asm_assignments where id = '${a3}'`)).toBe("true"); // the assignment keeps its dates; the student's own are overridden
+  await signInStaff(page, s3.email, `${base3}?step=review`);
+  await expect(page.getByTestId("review-ready")).toBeVisible({ timeout: 30_000 });
+  await page.getByTestId("submit").click();
+  await expect(page.getByTestId("pdf-results")).toContainText(/receipt/i, { timeout: 20_000 });
+  expect(attempts(s3.student)).toBe("1:submitted:-");
+
+  step("6d remove (test student ZZ): after an NYS, Reset > Remove deletes the earlier attempts and opens a blank attempt 1");
+  await cpcMark(page, g.email, s3.name, 1, "NYS");
+  await expect.poll(() => attempts(s3.student), { timeout: 30_000 }).toBe("1:returned:NYS,2:draft:-");
+  row = await openStudentRow(s3);
+  await row.getByTestId("student-reset").click();
+  dlg = page.getByTestId("reset-dialog");
+  await dlg.getByTestId("reset-mode-remove").check({ timeout: 20_000 });
+  await expect(dlg).toContainText("Test student: earlier attempts, answers, marks, signatures, receipts and files are deleted permanently");
+  await dlg.getByTestId("reset-reason").fill("Test data cleared");
+  await expect(page.getByTestId("reset-submit")).toBeDisabled(); // Remove asks for RESET
+  await dlg.getByTestId("reset-confirm-word").fill("RESET");
+  await shot(page, "reset-dialog-remove");
+  await page.getByTestId("reset-submit").click();
+  await expect.poll(() => attempts(s3.student), { timeout: 20_000 }).toBe("3:draft:-");
+  expect(sql(`select mode || ':' || hard_deleted from public.asm_attempt_resets where assignment_id = '${a3}' and student_id = '${s3.student}'`)).toBe("remove:true");
+  await expect(row.getByTestId("attempt-chip")).toHaveCount(1, { timeout: 20_000 });
+});
+
+// ASM-EXTENSION-SHOW (owner 2026-12-03): an Admin's override that moves a student's due date past their unit's end date reads as an
+// extension: on the Assignments row and the student's profile unit row ("Assessment extended to dd/mm/yyyy", the reason on hover),
+// and the student's list shows the new due date
+test("ASM-EXTENSION-DISPLAY an override past the unit's end date shows as an extension on the Assignments tab, the profile and the student's list", async ({ page }) => {
+  test.skip(!CPC_PDF, "the CPCCPD2012 workbook is not on this machine (set ASM_WORKBOOK_2)");
+  test.setTimeout(300_000);
+  const { course, unit, intake } = cpcCourseOfItsOwn("ext");
+  const s = await createStudentLogin("asm-ext");
+  sql(`update public.enrollment_students set full_name = 'ZZ Extension Student' where id = '${s.student}'`);
+  enrol(intake, s.student);
+  const enrolment = sql(`select id from public.intake_enrolments where intake_id = '${intake}' and student_id = '${s.student}'`);
+  const adminClient = await signedInClient(admin.email);
+  const today = sql("select (now() at time zone public.institution_tz())::date");
+  const made = await adminClient.rpc("batch_create", { p_unit: unit, p_type: "catchup", p_start: sql(`select date '${today}' - 1`), p_end: sql(`select date '${today}' + 30`), p_trainer: trainer.profileId, p_name: `ZZ Extension Batch ${RUN}` });
+  expect(made.error?.message ?? "").toBe("");
+  const allocated = await adminClient.rpc("batch_allocate", { p_enrolment: enrolment, p_batch: (made.data as { id: string }).id, p_reason: "ZZ e2e" });
+  expect(allocated.error?.message ?? "").toBe("");
+  const unitEnd = sql(`select to_char(date '${today}' + 30, 'DD/MM/YYYY')`);
+
+  await signInAsAdmin(page, admin.email);
+  const { url, id } = await publishCpc(page, course, unit);
+  await expect.poll(() => assignmentFor(id, s.student), { timeout: 15_000 }).toMatch(/^[0-9a-f-]{36}$/);
+  await page.goto(`${url}?tab=assignments`);
+  const row = page.locator(`[data-testid=qual-row][data-student="${s.student}"]`);
+  await expect(row.getByTestId("qual-source")).toContainText("Batch week (placement)", { timeout: 15_000 });
+  await expect(row.getByTestId("qual-extended")).toHaveCount(0); // on the unit's dates: no extension
+
+  // two weeks past the unit's end date, with a reason
+  const newDue = sql(`select to_char(date '${today}' + 44, 'YYYY-MM-DD')`);
+  const shown = sql(`select to_char(date '${today}' + 44, 'DD/MM/YYYY')`);
+  const reason = "Medical certificate supplied (ZZ e2e)";
+  await row.getByTestId("qual-override").click();
+  const dlg = page.getByTestId("qual-override-dialog");
+  await expect(dlg).toContainText(`to ${unitEnd}`);
+  await dlg.getByTestId("qual-override-due").fill(`${newDue}T23:59`);
+  await expect(page.getByTestId("qual-override-save")).toBeDisabled(); // a reason first
+  await dlg.getByTestId("qual-override-reason").fill(reason);
+  await page.getByTestId("qual-override-save").click();
+  await expect(dlg).toHaveCount(0, { timeout: 15_000 });
+  await expect(row.getByTestId("qual-extended")).toContainText(`Assessment extended to ${shown}`, { timeout: 15_000 });
+  await expect(row.getByTestId("qual-extended")).toHaveAttribute("title", new RegExp(reason.replace(/[()]/g, "\\$&")));
+  await expect(row.getByTestId("qual-source")).toContainText(`Overridden: ${reason}`);
+  expect(sql(`select count(*) from public.asm_audit_log where action = 'student_dates_override' and target_id = '${assignmentFor(id, s.student)}' and detail->>'studentId' = '${s.student}' and detail->>'reason' = '${reason}'`)).toBe("1");
+  await shot(page, "extension-assignments-row");
+
+  // the student's profile: the unit row says it too, the reason on hover
+  await page.goto(`/admin/students/${s.student}`);
+  const chip = page.getByTestId("unit-assessment-extended").first();
+  await expect(chip).toContainText(`Assessment extended to ${shown}`, { timeout: 30_000 });
+  await expect(chip).toHaveAttribute("title", new RegExp(reason.replace(/[()]/g, "\\$&")));
+  await shot(page, "extension-profile-unit-row");
+
+  // the student's list: the new due date
+  await signInStaff(page, s.email, "/agency/assessments");
+  await expect(page.getByText(`End ${sql(`select to_char(date '${today}' + 44, 'FMDD Mon YYYY')`)}`).first()).toBeVisible({ timeout: 30_000 });
 });
 
 test("PDF-WORKBOOK RIICWD525E on its workbook: 36 steps, 1.2 asks for its parts a-p, Appendix B optional, nothing of the trainer's", async ({ page }) => {
@@ -818,8 +1279,7 @@ test("PDF-WORKBOOK copy assessment: the copy has its own workbook file, the fiel
   await expect(page.getByTestId("status-badge")).toBeVisible({ timeout: 30_000 });
   await page.getByRole("button", { name: "More actions" }).click();
   await page.getByRole("menuitem", { name: "Copy assessment" }).click();
-  await page.waitForURL((u) => /\/admin\/assessments\/[0-9a-f-]{36}/.test(u.pathname) && !u.pathname.includes(assessment), { timeout: 30_000 });
-  const copy = page.url().replace(/[?#].*$/, "").split("/").pop()!;
+  const copy = await openedAssessment(page, assessment);
   await expect(page.getByTestId("pdf-template-summary")).toContainText("54 pages · 14 questions", { timeout: 60_000 }); // drawn from the copied file
   expect(sql(`select title from public.asm_assessments where id = '${copy}'`)).toMatch(/^Copy of /);
   expect(sql(`select (v.template->'pdf'->>'path' like '${copy}/%')::text || ':' || jsonb_array_length(v.template->'fields') || ':' || (select count(*) from public.asm_unit_mappings m where m.version_id = v.id)
@@ -1144,15 +1604,7 @@ test("PDF-WORKBOOK any layout: CPCCPD3035 by rules, AI fields to accept, click a
   test.setTimeout(300_000);
   sql("delete from public.asm_layout_profiles"); // a layout seen for the first time
   await signInAsAdmin(page, admin.email);
-  await page.goto("/admin/assessments");
-  await page.getByRole("button", { name: "New assessment" }).first().click();
-  const dialog = page.getByRole("dialog", { name: "Add assessment" });
-  await dialog.getByTestId("new-assessment-skip").click();
-  await choose(dialog.getByLabel("Qualification"), courseId);
-  await choose(dialog.getByLabel("Unit"), unitId);
-  await dialog.getByRole("button", { name: "Create and upload the workbook" }).click();
-  await page.waitForURL(/\/admin\/assessments\/[0-9a-f-]{36}/);
-  const url = page.url().replace(/\?.*$/, ""); const id = url.split("/").pop()!;
+  const { url, id } = await createFromUnit(page, courseId, unitId);
   await page.goto(`${url}?tab=pdf`);
   await page.getByTestId("pdf-template-file").setInputFiles(anyPdf!);
   await expect(page.getByTestId("pdf-template-summary")).toContainText("19 questions", { timeout: 120_000 });
@@ -1187,4 +1639,101 @@ test("PDF-WORKBOOK any layout: CPCCPD3035 by rules, AI fields to accept, click a
   await expect(page.getByTestId("pdf-template-ai")).toContainText("by this layout's saved profile; no AI needed", { timeout: 120_000 });
   expect(sql(`select count(*) from public.asm_ai_usage where assessment_id = '${id}'`)).toBe("7");
   sql(`delete from public.asm_assessments where id = '${id}'`);
+});
+
+// ASSESSMENT-PANEL (owner 2026-12-04): an assessment opens in a drawer like the student drawer, from the Assessments list, from
+// LMS › Units › the unit › Resources and from the student drawer's units; Back closes it; Previous / Next skip archived assessments;
+// the old address /admin/assessments/<id>?tab=... opens the same drawer on that tab. Drafts open too.
+test("ASSESSMENT-PANEL the assessment drawer from Assessments, Units and the student drawer; Back closes it; Previous / Next skip archived", async ({ page }) => {
+  test.setTimeout(240_000);
+  await signInAsAdmin(page, admin.email);
+  const made = [await createFromUnit(page, courseId, unitId), await createFromUnit(page, courseId, unitId), await createFromUnit(page, courseId, unitId)];
+  const [a, b, c] = made.map((m) => m.id);
+  // the list is newest first: C, B (archived), A, so B sits between the other two
+  made.forEach((m, i) => sql(`update public.asm_assessments set title = 'ZZ Panel ${"ABC"[i]} ${RUN}'${i === 1 ? ", archived_at = now()" : ""} where id = '${m.id}'`));
+  const idOf = () => new URL(page.url()).searchParams.get("assessment");
+
+  // the list (archived shown): Next from the one before the archived B goes past B
+  await page.goto("/admin/assessments");
+  await page.getByPlaceholder("Search title or code").fill(`ZZ Panel`);
+  await page.getByText("Show archived").click();
+  const titles = page.getByTestId("library-open");
+  await expect(titles.filter({ hasText: `ZZ Panel B ${RUN}` })).toHaveCount(1);
+  const order = (await titles.allInnerTexts()).map((t) => new RegExp(`ZZ Panel ([ABC]) ${RUN}`).exec(t)?.[1]).filter((x): x is string => Boolean(x));
+  const ids: Record<string, string> = { A: a, B: b, C: c };
+  const before = order[order.indexOf("B") - 1] ?? order[order.indexOf("B") + 1];
+  const after = order[order.indexOf("B") + 1] ?? order[order.indexOf("B") - 1];
+  await titles.filter({ hasText: `ZZ Panel ${before} ${RUN}` }).click();
+  await expect(page.getByTestId("assessment-panel")).toBeVisible();
+  expect(idOf()).toBe(ids[before]);
+  await expect(page.getByTestId("status-badge")).toHaveText("Draft", { timeout: 30_000 }); // drafts open too
+  await page.getByTestId(order.indexOf("B") > order.indexOf(before) ? "assessment-panel-next" : "assessment-panel-prev").click();
+  await expect.poll(idOf).toBe(ids[after]); // the archived B is skipped
+  await expect(page.getByTestId("assessment-panel")).toContainText(`ZZ Panel ${after} ${RUN}`);
+  await shot(page, "assessment-drawer-from-assessments");
+  await page.goBack(); // the browser's Back closes the drawer
+  await expect(page.getByTestId("assessment-panel")).toHaveCount(0);
+  expect(idOf()).toBeNull();
+  await expect(page).toHaveURL(/\/admin\/assessments(\?|$)/);
+
+  // the old address opens the list with the drawer on that tab; the close arrow closes it
+  await page.goto(`/admin/assessments/${a}?tab=settings`);
+  await expect(page.getByTestId("assessment-panel")).toBeVisible();
+  await expect.poll(() => new URL(page.url()).search).toContain(`assessment=${a}`);
+  expect(new URL(page.url()).searchParams.get("atab")).toBe("settings");
+  await page.getByTestId("assessment-panel-close").click();
+  await expect(page.getByTestId("assessment-panel")).toHaveCount(0);
+
+  // ASM-LINKED-FILES: three uploaded files in Assessments: one linked to the draft A, one to the archived B, one not linked.
+  const job = sql(`insert into public.lms_resource_imports(tenant_id, created_by) select tenant_id, (select id from auth.users where email = '${admin.email}') from public.cms_course_units where id = '${unitId}' returning id`).split("\n")[0];
+  sql(`with f as (insert into public.lms_resource_import_files(import_id, name, source_path, object_path, bytes, extension, state, sha256, result) values
+      ('${job}', 'ZZ Pack A ${RUN}.pdf', 'ZZ Pack A ${RUN}.pdf', '${job}/a', 100, 'pdf', 'imported', 'sha-zz-pack-a-${RUN}', '{"category":"assessment","confidentiality":"student_safe"}'),
+      ('${job}', 'ZZ Pack B ${RUN}.pdf', 'ZZ Pack B ${RUN}.pdf', '${job}/b', 100, 'pdf', 'imported', 'sha-zz-pack-b-${RUN}', '{"category":"assessment","confidentiality":"student_safe"}'),
+      ('${job}', 'ZZ Loose Pack ${RUN}.pdf', 'ZZ Loose Pack ${RUN}.pdf', '${job}/c', 100, 'pdf', 'imported', 'sha-zz-pack-c-${RUN}', '{"category":"assessment","confidentiality":"student_safe"}')
+      returning id, name, sha256)
+    insert into public.lms_unit_resources(tenant_id, unit_id, file_id, title, category, audience, security_hold, sha256, published_at, assessment_id)
+    select u.tenant_id, u.id, f.id, replace(f.name, '.pdf', ''), 'assessment', 'staff', false, f.sha256, now(),
+      case when f.name like 'ZZ Pack A%' then '${a}'::uuid when f.name like 'ZZ Pack B%' then '${b}'::uuid end
+    from f, public.cms_course_units u where u.id = '${unitId}'`);
+
+  // LMS › Units › the unit › Resources: the unit's assessments (draft or published), open in the drawer; + Create assessment
+  await page.goto(`/admin/lms/units?course=${encodeURIComponent(courseId)}&unit=${encodeURIComponent(unitId)}`);
+  await page.getByRole("button", { name: /^Assessments [0-9]+ assessments? · 2 files$/ }).click({ timeout: 30_000 });
+  await expect(page.getByTestId("unit-assessments")).toBeVisible({ timeout: 30_000 });
+  await expect(page.getByTestId("unit-assessment-create")).toBeVisible();
+  const row = page.getByTestId("unit-assessment-row").filter({ hasText: `ZZ Panel A ${RUN}` });
+  await expect(row).toContainText("Draft");
+  await expect(page.getByTestId("unit-assessment-row").filter({ hasText: `ZZ Panel B ${RUN}` })).toHaveCount(0); // archived: not listed
+  // a file linked to a listed assessment shows only on its row; linked to the archived B or not linked, it stays in the file table
+  const fileRow = (name: string) => page.locator("tr").filter({ hasText: name });
+  await expect(row.getByTestId("unit-assessment-file")).toContainText(`ZZ Pack A ${RUN}.pdf`);
+  await expect(row).toContainText("Workbook not set up yet");
+  await expect(fileRow(`ZZ Pack A ${RUN}`)).toHaveCount(0);
+  await expect(fileRow(`ZZ Pack B ${RUN}`)).toHaveCount(1);
+  await expect(fileRow(`ZZ Loose Pack ${RUN}`).getByRole("button", { name: "Create assessment from this file" })).toBeVisible();
+  await row.scrollIntoViewIfNeeded();
+  await shot(page, "unit-assessments-linked-file");
+  // Keep as file only: the file is back in the file table and the count follows
+  await row.getByTestId("unit-assessment-unlink").click();
+  await expect(fileRow(`ZZ Pack A ${RUN}`)).toHaveCount(1, { timeout: 30_000 });
+  await expect(page.getByRole("button", { name: /^Assessments [0-9]+ assessments? · 3 files$/ })).toBeVisible();
+  await row.getByRole("button", { name: `ZZ Panel A ${RUN}` }).click();
+  await expect(page.getByTestId("assessment-panel")).toBeVisible();
+  await expect(page.getByTestId("assessment-panel")).toContainText(`ZZ Panel A ${RUN}`);
+  await shot(page, "assessment-drawer-from-units");
+  await page.keyboard.press("Escape");
+  await expect(page.getByTestId("assessment-panel")).toHaveCount(0);
+
+  // the student drawer's units: the Assessment column opens the drawer (Assignments tab)
+  const enrolment = sql(`select id from public.intake_enrolments where student_id = '${student.student}' and course_id = '${courseId}' order by enrolled_on desc nulls last limit 1`);
+  await page.goto(`/admin/students/${student.student}?enrolment=${enrolment}&tab=units`);
+  const open = page.getByTestId("unit-assessment-open").first();
+  await expect(open).toBeVisible({ timeout: 30_000 });
+  await open.click();
+  await expect(page.getByTestId("assessment-panel")).toBeVisible();
+  await expect(page.getByTestId("qual-assignments").or(page.getByText("No students yet"))).toBeVisible({ timeout: 30_000 });
+  await shot(page, "assessment-drawer-from-student");
+  await page.getByTestId("assessment-panel-close").click();
+  await expect(page.getByTestId("assessment-panel")).toHaveCount(0);
+  for (const id of [a, b, c]) sql(`delete from public.asm_assessments where id = '${id}'`);
 });

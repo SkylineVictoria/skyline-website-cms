@@ -1,4 +1,5 @@
 import ResponsiveTable from "@/components/ui/ResponsiveTable";
+import LoadingState from "@/components/ui/LoadingState";
 import PersonMessageIcon from "@/pages/admin/components/PersonMessageIcon";
 import { useEffect, useMemo, useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
@@ -6,15 +7,18 @@ import { Button, Card, ConfirmDialog, DangerDialog } from "@/pages/admin/compone
 import { ApplicationStatusPills } from "@/pages/admin/components/AgencyStatus";
 import { ListMessage, Pager, SearchBox, StatusTabs } from "@/pages/admin/components/ListControls";
 import { useToast } from "@/pages/admin/components/toastContext";
-import { deleteStudentEverything, studentDeletePreview, studentLinks, ENROLMENT_LABEL, ENROLMENT_ORDER, listStudents, PORTAL_ACCESS_LABEL, sendStudentInvitation, setStudentStatus, type EnrolmentStage, type PortalAccess, type StudentCounts, type StudentRow } from "@/pages/admin/lib/businessData";
+import { supabase } from "@/pages/admin/lib/supabase";
+import { deleteStudentEverything, studentDeletePreview, studentLinkLabel, studentLinks, ENROLMENT_LABEL, ENROLMENT_ORDER, listStudents, PORTAL_ACCESS_LABEL, sendStudentInvitation, setStudentStatus, type EnrolmentStage, type PortalAccess, type StudentCounts, type StudentRow } from "@/pages/admin/lib/businessData";
 import EditStudentDialog from "@/pages/admin/components/EditStudentDialog";
 import { StatusBadge } from "@/pages/agency/components/PortalUI";
 import TakeActionMenu from "@/components/shared/application-status/TakeActionMenu";
 import ActivateInIntakeDialog from "@/components/shared/application-status/ActivateInIntakeDialog";
-import { getAllowedActions, statusInfo, useApplicationStatuses, type StatusAction } from "@/lib/applicationStatuses";
+import { isDialogAction, moveKey, statusInfo, statusMoves, useApplicationStatuses, type StatusAction } from "@/lib/applicationStatuses";
+import { StatusActionDialog } from "@/components/shared/application-status/StatusDialogs";
 import { changeApplicationStatus } from "@/pages/agency/lib/portalApplications";
 import { formatPhone } from "../../../../supabase/functions/_shared/validation/identifiers";
 import SearchableSelect from "@/components/ui/SearchableSelect";
+import { deleteAxcelerateLines } from "@/pages/admin/lib/deleteImpact";
 
 // Up to 100 students load per page and are sorted on this device (like the Agents list).
 const PAGE_SIZE = 100;
@@ -22,15 +26,7 @@ type SortKey = "student" | "business" | "agent" | "applications" | "studentStatu
 const text = (value: string | null | undefined) => (value ?? "").trim().toLowerCase();
 const studentStatusOf = (row: StudentRow) => row.status ?? "Active";
 const inactiveBusiness = (row: StudentRow) => Boolean(row.businessStatus) && row.businessStatus !== "Active";
-/** Plain names for the tables a student can be linked to (delete confirmation). */
-const LINK_LABELS: Record<string, string> = {
-  intake_enrolments: "Qualifications", lms_intake_students: "intake places", lms_unit_students: "unit enrolments and results",
-  lms_attendance_marks: "attendance marks", batch_students: "class batch places", course_completions: "certificates",
-  enrollment_student_disabilities: "disability records", enrollment_student_prior_education: "prior education records",
-  student_office365_accounts: "Microsoft 365 mailbox records", comm_conversations: "conversations", sign_requests: "signing requests",
-  rto_placement_overrides: "placement changes", asm_attempts: "assessment attempts", portal_invitations: "portal invitations",
-};
-const linkLabel = (table: string) => LINK_LABELS[table] ?? table.replace(/_/g, " ");
+const linkLabel = studentLinkLabel;
 const ENROLMENT_TONE: Record<string, string> = {
   enrolled: "border-emerald-200 bg-emerald-50 text-emerald-800", deposit_paid: "border-teal-200 bg-teal-50 text-teal-800", offer_accepted: "border-sky-200 bg-sky-50 text-sky-800",
   offer_issued: "border-violet-200 bg-violet-50 text-violet-800", applicant: "border-amber-200 bg-amber-50 text-amber-900", withdrawn: "border-background-300 bg-background-100 text-foreground-600",
@@ -141,13 +137,23 @@ export default function StudentsTable({ businessId, agentId, emptyText, refreshK
     return apps.find((a) => a.id === row.enrolment?.applicationId) ?? apps[0] ?? null;
   };
   /** "Change status to" moves the signed-in user may make from this status (set_*, Admins; the database checks again). */
-  const movesFrom = (status: string) => getAllowedActions(workflow, status).filter((a) => a.action.startsWith("set_") && a.to);
+  // STATUS-FORWARD-ONLY (owner, 2026-12-07: "its status can't go back once you move further"): only the moves to a later status in the status
+  // order (Manage Rules) are offered; going back to an earlier status is not.
+  // rule-policy: technical status-forward-only 2026-12-07 owner (STATUS-FORWARD-ONLY): an application status moves only forward in the status order (Manage Rules sort); the allowed moves stay in the status rules; no configurable value.
+  const movesFrom = (status: string) => {
+    const at = statusInfo(workflow, status).sort;
+    // rule-policy: technical status-forward-only 2026-12-07 owner (STATUS-FORWARD-ONLY): an application status moves only forward in the status order (Manage Rules sort); the allowed moves stay in the status rules; no configurable value.
+    // STATUS-DIALOGS (owner 2026-12-07): the dialog statuses come from statusMoves too (picking one opens its drawer), forward only like the rest.
+    return statusMoves(workflow, status).filter((a) => statusInfo(workflow, a.to ?? "").sort > at);
+  };
+  const [dialog, setDialog] = useState<{ row: StudentRow; application: { id: string; reference: string; intake: string }; action: StatusAction } | null>(null);
   const pickStatus = (row: StudentRow, value: string) => {
     if (value === "__inactive") { setConfirmDisable(row); return; }
     if (value === "__enable") { void changeStudentStatus(row, "Active"); return; }
     const app = mainApplication(row);
     const action = app ? movesFrom(app.status).find((a) => a.to === value) : undefined;
-    if (app && action) setMove({ row, applicationId: app.id, action });
+    if (app && action && isDialogAction(action)) setDialog({ row, application: { id: app.id, reference: app.reference, intake: app.intake }, action });
+    else if (app && action) setMove({ row, applicationId: app.id, action });
   };
   const runMove = async () => {
     if (!move) return;
@@ -201,7 +207,10 @@ export default function StudentsTable({ businessId, agentId, emptyText, refreshK
         `${n} application${n === 1 ? "" : "s"}${n ? ", with all their documents and files:" : ""}`,
         ...(preview?.applications ?? []).map((a) => `${a.reference ?? "Draft"} · ${statusInfo(workflow, a.status).label}${a.submittedAt ? "" : " (not submitted)"}${a.completion != null && !a.submittedAt ? ` · ${a.completion}%` : ""} · ${a.documents} document${a.documents === 1 ? "" : "s"}${a.offerLetters ? ` · ${a.offerLetters} offer letter${a.offerLetters === 1 ? "" : "s"}` : ""}`),
         ...(preview?.logins ?? []).map((l) => l.delete ? `Portal login ${l.email ?? ""} (the student's workspace) is deleted too` : `Portal login ${l.email ?? ""} is kept (${l.keepReason}); only unlinked`),
-        ...found.links.filter((l) => l.table !== "enrollment_applications" && l.table !== "enrollment_application_documents" && l.table !== "agency_memberships").map((l) => `${l.count} ${linkLabel(l.table)}`)];
+        // rule-policy: technical delete-cleanup 2026-12-05 owner (DELETE-CLEANUP): the aXcelerate lines of the confirmation; no configurable value.
+        ...found.links.filter((l) => l.table !== "enrollment_applications" && l.table !== "enrollment_application_documents" && l.table !== "agency_memberships").map((l) => `${l.count} ${linkLabel(l.table)}`),
+        // DELETE-CLEANUP (owner 2026-12-05): the aXcelerate records whose Skyline copy goes (a re-import would bring them back)
+        ...deleteAxcelerateLines(preview?.axcelerate)];
       setDeleteError("");
       setConfirmDelete(row);
       setDeleteAsk({ row, items, applications: n });
@@ -214,6 +223,19 @@ export default function StudentsTable({ businessId, agentId, emptyText, refreshK
 
   const filtered = Boolean(search || access || enrolment);
   const columns = businessId ? 4 : 5;
+  // STUDENTS-WITHOUT-INTAKE (owner 2026-12-01: "show students who haven't got an intake so the admin knows to assign them").
+  const [noIntake, setNoIntake] = useState<Map<string, { name: string; reason: string; course: string | null }> | null>(null);
+  useEffect(() => {
+    let live = true;
+    void supabase.rpc("students_without_intake").then(({ data, error: e }) => {
+      if (!live || e) return;
+      setNoIntake(new Map(((data ?? []) as { student_id: string; full_name: string | null; reason: string; course_code: string | null }[])
+        .map((r) => [r.student_id, { name: r.full_name || "Name not read yet", reason: r.reason, course: r.course_code }])));
+    });
+    return () => { live = false; };
+  }, [reload, refreshKey]);
+  // rule-policy: technical students-without-intake 2026-12-01 owner (STUDENTS-WITHOUT-INTAKE): reason wording; fixed, no configurable value.
+  const noIntakeWhy = (r: { reason: string; course: string | null }) => r.reason === "not_placed" ? `enrolled${r.course ? ` in ${r.course}` : ""}, not placed in an intake` : "not enrolled in a course";
   return (
     <div>
       <div className="mb-4 flex flex-col gap-3 lg:flex-row lg:items-center">
@@ -231,7 +253,15 @@ export default function StudentsTable({ businessId, agentId, emptyText, refreshK
         </label>
         <div className="flex-1"><SearchBox label="Search students" value={search} onSearch={(v) => { setSearch(v); setPage(1); }}
           placeholder={businessId ? "Search name, email, mobile, passport, agent or application reference" : "Search name, email, mobile, passport, business, agent or application reference"} /></div>
+      {/* // rule-policy: technical students-without-intake 2026-12-01 owner (STUDENTS-WITHOUT-INTAKE): banner wording; fixed, no configurable value. */}
       </div>
+      {noIntake && noIntake.size && !businessId && !agentId ? <div role="status" className="mb-4 rounded-lg border border-amber-300 bg-amber-50 p-3 text-sm text-amber-950">
+        {/* // rule-policy: technical students-without-intake 2026-12-01 owner (STUDENTS-WITHOUT-INTAKE): banner wording; fixed, no configurable value. */}
+        <p className="font-semibold">{noIntake.size} student{noIntake.size === 1 ? " is" : "s are"} not in an intake yet: open a student and press Enrol in course.</p>
+        <ul className="mt-1.5 flex flex-wrap gap-x-4 gap-y-1">{[...noIntake.entries()].map(([id, r]) => <li key={id}>
+          <Link to={`/admin/students/${id}`} className="font-semibold text-primary-700 hover:underline">{r.name}</Link>
+          <span className="text-xs text-amber-900"> · {noIntakeWhy(r)}</span></li>)}</ul>
+      </div> : null}
       <Card>
         {error ? (
           <ListMessage icon="ri-error-warning-line" title="Students did not load" text={error}
@@ -252,7 +282,7 @@ export default function StudentsTable({ businessId, agentId, emptyText, refreshK
                 </tr>
               </thead>
               <tbody>
-                {!loaded ? <tr><td colSpan={columns} className="py-10 text-center text-foreground-500">Loading students…</td></tr> : sorted.map((row) => {
+                {!loaded ? <tr><td colSpan={columns} className="p-4"><LoadingState variant="table" columns={columns} label="Loading students" /></td></tr> : sorted.map((row) => {
                   const disabled = studentStatusOf(row) === "Inactive";
                   const draftsOnly = Boolean(row.applicationRows?.length && row.applicationRows.every((app) => app.status === "draft"));
                   return (
@@ -263,6 +293,7 @@ export default function StudentsTable({ businessId, agentId, emptyText, refreshK
                           {row.name || <span className="italic text-foreground-500">Name not read from passport yet</span>}
                         </Link>
                         <PersonMessageIcon phone={row.phone} name={row.name} email={row.email} />
+                        {noIntake?.get(row.id) ? <span className="ml-2 rounded-full bg-amber-100 px-2 py-0.5 text-[11px] font-semibold text-amber-900" title={noIntakeWhy(noIntake.get(row.id)!)}>No batch</span> : null}
                         <p className="mt-0.5 text-xs text-foreground-600">{row.email || "No email"}</p>
                         {!draftsOnly && row.phone ? <p className="text-xs text-foreground-600">{formatPhone(row.phone)}</p> : null}
                         {!draftsOnly && (row.passportNumber || row.nationality) ? (
@@ -297,7 +328,8 @@ export default function StudentsTable({ businessId, agentId, emptyText, refreshK
                                 <option value="__enable">Switch back on</option>
                               </> : <>
                                 {app ? <option value={app.status}>{busyId === row.id ? "Saving…" : statusInfo(workflow, app.status).label}</option> : <option value="">No submitted application</option>}
-                                {moves.map((a) => <option key={a.action} value={a.to ?? ""}>{a.to === "active" ? "Active (choose intake)" : statusInfo(workflow, a.to ?? "").label}</option>)}
+                                {/* // rule-policy: technical status-dialogs 2026-12-07 owner (STATUS-DIALOGS): statuses with a dialog open it; status keys and wording only, no configurable value. */}
+                                {moves.map((a) => <option key={moveKey(a)} value={a.to ?? ""}>{a.kind === "induction" ? "Active (record induction)" : a.to === "active" ? "Active (choose intake)" : statusInfo(workflow, a.to ?? "").label}</option>)}
                                 <option value="__inactive">Inactive (switch off student)</option>
                               </>}
                             </SearchableSelect>
@@ -366,6 +398,9 @@ export default function StudentsTable({ businessId, agentId, emptyText, refreshK
       </Card>
 
       <EditStudentDialog student={editing} onClose={() => setEditing(null)} onSaved={() => setReload((n) => n + 1)} />
+      {dialog ? <StatusActionDialog application={{ id: dialog.application.id, reference: dialog.application.reference, studentName: dialog.row.name ?? "", studentId: dialog.row.id, intake: dialog.application.intake }}
+        action={dialog.action} onClose={() => setDialog(null)}
+        onDone={(result) => { push(`${dialog.row.name || dialog.row.email} is now ${result.label}.`); setDialog(null); setReload((n) => n + 1); }} /> : null}
 
       {move && move.action.to === "active" ? (
         <ActivateInIntakeDialog application={{ id: move.applicationId, studentName: move.row.name ?? "" }} action={move.action}
@@ -375,7 +410,8 @@ export default function StudentsTable({ businessId, agentId, emptyText, refreshK
       <ConfirmDialog
         open={Boolean(move) && move?.action.to !== "active"}
         title={`Change ${move?.row.name || move?.row.email || "this student"} to ${move?.action.to ? statusInfo(workflow, move.action.to).label : ""}?`}
-        message="This moves the status by hand. To issue an offer letter or CoE / VoE, use Take action under Applications instead."
+        // rule-policy: technical status-dialogs 2026-12-07 owner (STATUS-DIALOGS): statuses with a dialog open it; status keys and wording only, no configurable value.
+        message="This moves the status by hand. Offer letter issued, CoE / VoE issued and Awaiting induction open their own dialog instead."
         confirmLabel={busyId ? "Saving…" : "Change status"}
         onConfirm={() => { if (!busyId) void runMove(); }}
         onCancel={() => { if (!busyId) setMove(null); }}

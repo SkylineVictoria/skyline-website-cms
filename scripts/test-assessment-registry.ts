@@ -16,6 +16,108 @@ function check(name: string, ok: boolean, detail?: unknown) {
 const workbookPath = [process.env.ASM_WORKBOOK, "DNT_RII50520_RIICWD525E_Select Pavement surfacing.pdf", `${process.env.USERPROFILE ?? process.env.HOME}/Downloads/DNT_RII50520_RIICWD525E_Select Pavement surfacing.pdf`].find((p) => p && existsSync(p));
 void writeFileSync;
 
+// OFFICE-USE-IN-BOX (owner 2026-12-02): office use is stamped into the workbook's own box (auto-placed fields), never on an added page;
+// ticks and boxes are drawn as shapes (no font glyphs)
+{
+  const { findOfficeRows, officeFields } = await import("../src/lib/assessment/pdfTemplate/officeUseLayout");
+  const W = 595, H = 842;
+  // CPC30620 p46-like: "Office Use Only ... Initial: Updated:" with no room between the labels; p47-like: printed boxes after each label
+  const pages = [
+    { page: 1, width: W, height: H, items: [{ str: "Office Use Only", x: 60, y: 700, w: 80, h: 10 }, { str: "The outcome has been entered into the Student", x: 180, y: 700, w: 320, h: 10 }, { str: "Management System. Initial: Updated:", x: 180, y: 714, w: 203, h: 10 }] },
+    { page: 2, width: W, height: H, items: [{ str: "Administrative use only - Entered onto Student Management", x: 50, y: 690, w: 230, h: 8 }, { str: "Initial:", x: 303, y: 694, w: 21, h: 8 }, { str: "Updated:", x: 343, y: 694, w: 33, h: 8 }] },
+    { page: 3, width: W, height: H, items: [{ str: "Student Declaration", x: 60, y: 100, w: 100, h: 10 }, { str: "Initial here", x: 60, y: 120, w: 50, h: 10 }] },
+  ];
+  const rows = findOfficeRows(pages);
+  check("office box: an 'Office Use Only' row and an 'Administrative use only' row are found; a page without one is not", rows.map((r) => r.page).join(",") === "1,2", rows);
+  const fields = officeFields(pages, rows);
+  const keys = (p: number) => fields.filter((f) => f.page === p).map((f) => f.key).join(",");
+  check("office box: each row gets the Initial tick, the initials, the Updated tick and the date", keys(1).split(",").sort().join(",") === "date,initial_tick,initials,updated_tick" && keys(2).split(",").sort().join(",") === "date,initial_tick,initials,updated_tick", fields);
+  const p2 = (k: string) => fields.find((f) => f.page === 2 && f.key === k)!;
+  check("office box: with printed boxes the ticks go after each label (Initial before Updated), initials and date after the last box",
+    p2("initial_tick").x * W > 324 && p2("initial_tick").x * W < 343 && p2("updated_tick").x * W > 376 && p2("initials").x > p2("updated_tick").x && p2("date").x > p2("initials").x);
+  const p1 = (k: string) => fields.find((f) => f.page === 1 && f.key === k)!;
+  check("office box: labels with no room between them are followed in order by tick, initials, tick, date",
+    p1("initial_tick").x * W >= 383 && p1("initials").x > p1("initial_tick").x && p1("updated_tick").x > p1("initials").x && p1("date").x > p1("updated_tick").x);
+  check("office box: every field sits on its page", fields.every((f) => f.x >= 0 && f.y >= 0 && f.x + f.w <= 1 && f.y + f.h <= 1));
+  const { PDFDocument } = await import("pdf-lib");
+  const doc = await PDFDocument.create(); for (let i = 0; i < 3; i++) doc.addPage([W, H]);
+  const { stampOfficeUse } = await import("../src/lib/assessment/pdfTemplate/stamp");
+  const out = await stampOfficeUse(await doc.save(), fields, { initials: "LA", date: "02/12/2026" });
+  const back = await PDFDocument.load(out.bytes);
+  check("office box: stamping adds no page and reports the stamped pages", back.getPageCount() === 3 && out.pages.join(",") === "1,2", out.pages);
+  const stampSrc = readFileSync("src/lib/assessment/pdfTemplate/stamp.ts", "utf8");
+  check("office box: ticks and boxes are vector shapes, never the ☐ / ☑ / ✓ glyphs (they print as black boxes)", !/drawText\([^)]*["'`][☐☑✓✔]/.test(stampSrc));
+  const api = readFileSync("src/lib/assessment/pdfTemplate/api.ts", "utf8");
+  check("office box: the trainer copy stamps the placed fields and falls back to the office-use page only without them",
+    /officeLayout\?\.fields/.test(api) && /if \(placed\.length\) \{[\s\S]{0,300}stampOfficeUse[\s\S]{0,500}\}\s*return appendOfficeUsePage\(/.test(api));
+  // NO-HISTORY-PAGE (owner 2026-12-02): no "Attempt history" page and no "See attempt history" line on any PDF
+  const apiSrc = readFileSync("src/lib/assessment/pdfTemplate/api.ts", "utf8") + readFileSync("src/lib/assessment/pdfTemplate/officeUsePage.ts", "utf8") + readFileSync("src/lib/assessment/pdfTemplate/stamp.ts", "utf8");
+  check("no history page: nothing draws an Attempt history page or a 'See attempt history' line", !/Attempt history|See attempt history|appendAttemptHistoryPage|noteAnchor/.test(apiSrc));
+  const plainStamp = await stampOfficeUse(out.bytes, fields, { initials: "LA", date: "02/12/2026" });
+  check("no history page: stamping office use adds no page", (await PDFDocument.load(plainStamp.bytes)).getPageCount() === 3);
+  // SUMMARY-COLUMNS + SIGN-ONCE (owner 2026-12-02): counted attempts fill the summary sheet's columns in order; every student box carries
+  // the attempt's submission signature dated with the submission; the trainer box the marking signature and date
+  const { stampValues } = await import("../src/lib/assessment/pdfTemplate/output");
+  const sig = (name: string, at: string) => ({ signerName: name, signaturePng: "iVBORw0KGgo" + name.replace(/\W/g, ""), signedAt: at });
+  const att = (no: number, state: string, sub: string, mark: string) => ({ id: "t" + no, attemptNo: no, round: 1, state, outcome: state === "final" ? "S" : "NYS", markedOn: mark, results: [], taskResults: [],
+    snapshot: { answers: {}, signatures: { pack: sig("Student " + no, sub + "T01:00:00Z"), "decl:1": sig("Student " + no, sub + "T01:00:00Z") }, record: { submittedAt: sub + "T01:00:00Z" }, hash: "h" + no },
+    signoff: sig("Assessor " + no, mark + "T03:00:00Z"), acknowledgement: null, output: null });
+  const col = (c: number) => [
+    { id: "ss" + c, page: 1, x: 0.1 * c, y: 0.5, w: 0.1, h: 0.03, role: "student", kind: "signature", questionKey: null, label: "Student · Signature", slot: "ack", step: "acknowledge", attempt: c },
+    { id: "sd" + c, page: 1, x: 0.1 * c, y: 0.55, w: 0.1, h: 0.02, role: "auto", kind: "auto", questionKey: null, label: "Student · Date", dataKey: "signed_date", slot: "ack", step: "acknowledge", attempt: c },
+    { id: "ts" + c, page: 1, x: 0.1 * c, y: 0.4, w: 0.1, h: 0.03, role: "trainer", kind: "signature", questionKey: null, label: "Trainer/Assessor Signature · Signature", slot: "signoff", attempt: c },
+    { id: "td" + c, page: 1, x: 0.1 * c, y: 0.45, w: 0.1, h: 0.02, role: "auto", kind: "auto", questionKey: null, label: "Trainer/Assessor Signature · Date", dataKey: "signed_date", slot: "signoff", attempt: c },
+  ];
+  const tpl = { version: 1, pdf: { path: "x", sha256: "x", pages: 1, fileName: "x" }, pages: [{ page: 1, kind: "summary", audience: "student" }], questions: [], tasks: [], fields: [1, 2, 3].flatMap(col), declarations: [] };
+  const three = { attemptId: "t3", attemptNo: 3, role: "trainer", canAssess: true, template: tpl, attempts: [att(1, "returned", "2026-11-30", "2026-11-30"), att(2, "returned", "2026-12-01", "2026-12-01"), att(3, "final", "2026-12-02", "2026-12-02")] } as never;
+  const v3 = stampValues(three, { trainer: true });
+  const name = (id: string) => { const x = v3.get(id) as { name?: string; text?: string } | undefined; return x?.name ?? x?.text ?? ""; };
+  check("summary columns: three attempts fill the 1st, 2nd and 3rd columns, each with its own student and assessor signature",
+    [1, 2, 3].every((c) => name("ss" + c) === "Student " + c && name("ts" + c) === "Assessor " + c), [1, 2, 3].map((c) => [name("ss" + c), name("ts" + c)]));
+  check("summary columns: the student box is dated with that attempt's submission, the assessor box with its marking date",
+    name("sd1") === "30/11/2026" && name("sd2") === "01/12/2026" && name("sd3") === "02/12/2026" && name("td3") === "02/12/2026", [name("sd1"), name("sd2"), name("sd3"), name("td3")]);
+  // attempt 1 voided: the bundle leaves it out; attempt 2 fills the 1st column, the 2nd and 3rd stay empty
+  const voided = { attemptId: "t2", attemptNo: 2, role: "trainer", canAssess: true, template: tpl, attempts: [att(2, "final", "2026-12-02", "2026-12-02")] } as never;
+  const vv = stampValues(voided, { trainer: true });
+  check("summary columns: with attempt 1 voided, attempt 2 is the 1st column and nothing else is filled",
+    ((vv.get("ss1") as { name?: string })?.name === "Student 2") && ((vv.get("ts1") as { name?: string })?.name === "Assessor 2") && !vv.get("ss2") && !vv.get("ts2") && !vv.get("ss3"));
+  const wiz = readFileSync("src/pages/agency/assessments/detail/PdfWizard.tsx", "utf8");
+  check("sign once: the submit page lists every statement the one signature covers, the summary sheet's declaration included, and the declaration steps have no Sign",
+    /function SignOnce/.test(wiz) && /SUMMARY_DECLARATION_TEXT/.test(wiz) && /sign-once-statements/.test(wiz) && !/<DeclSign slot=\{slot\}/.test(wiz));
+  const { SUMMARY_DECLARATION_TEXT } = await import("../src/lib/assessment/studentFlow");
+  check("sign once: the summary sheet's wording is the workbook's (assessed, advised of my result, aware of my appeal rights)", /assessed in this unit/.test(SUMMARY_DECLARATION_TEXT) && /advised of my result/.test(SUMMARY_DECLARATION_TEXT) && /appeal rights/.test(SUMMARY_DECLARATION_TEXT));
+  // ONE-RENDERER (owner 2026-12-02): every view / download of an attempt's PDF is the same file (attemptPdf), never a screen's own drawing
+  const viewers = ["src/pages/agency/assessments/detail/PdfResults.tsx", "src/pages/admin/assessments/panels/AttemptDrawer.tsx", "src/pages/admin/assessments/panels/AttemptPdfButton.tsx", "src/pages/admin/lms/EnrolmentsWorkspacePage.tsx", "src/pages/admin/assessments/panels/AssignmentsPanel.tsx"];
+  const drawsOwn = viewers.filter((f) => /buildStampedPdf\(|downloadOutput\(a\.output/.test(readFileSync(f, "utf8")));
+  check("one renderer: the student's workbook / official PDF, the drawer, the Students list and the Qualification record never draw their own copy", drawsOwn.length === 0, drawsOwn);
+  const official = readFileSync("src/lib/assessment/officialPdf.ts", "utf8");
+  check("one renderer: a final attempt opens the newest stored official copy; office use done but not stored is drawn with the placement, never the sign-off copy",
+    /officialOutput\(a\.outputs\)/.test(official) && /stillMissing \? null/.test(official) && /sort\(\(a, b\) => \(b\.revision \?\? 1\) - \(a\.revision \?\? 1\)\)/.test(official));
+  check("office box: a new office-use copy is a new file (upsert false) recorded by asm_pdf_output_reissue", /office_use-\$\{sha\}\.pdf[\s\S]{0,300}upsert: false[\s\S]{0,400}asm_pdf_output_reissue/.test(api));
+}
+
+// ASM-RESULT-NOTICE + MARK-FROM-ADMIN (owner 2026-12-02): no acknowledgement step (a result notice instead), and what a screen offers for marking
+{
+  const flow = await import("../src/lib/assessment/studentFlow");
+  check("notice: the student flow has no acknowledgement wording to sign any more", !("ACKNOWLEDGEMENT_TEXT" in flow) && !("acknowledgementText" in flow));
+  check("notice: a returned or final attempt with its notice sent says when (result, feedback and appeal rights)",
+    /sent to you on/.test(flow.resultNoticeLine("returned", "2026-12-02T01:00:00Z", false) ?? "") && /appeal rights/.test(flow.resultNoticeLine("final", "2026-12-02T01:00:00Z", false) ?? ""));
+  check("notice: a final result still in office use says the notice follows; a draft or submitted attempt says nothing",
+    /once the office has checked it/.test(flow.resultNoticeLine("final", null, true) ?? "") && flow.resultNoticeLine("submitted", null, false) === null && flow.resultNoticeLine("returned", null, false) === null);
+  const pr = readFileSync("src/pages/agency/assessments/detail/PdfResults.tsx", "utf8");
+  const list = readFileSync("src/pages/agency/assessments/page.tsx", "utf8");
+  check("notice: the result view has no acknowledgement Sign (asmSign student_acknowledgement) and My assessments no 'Results to acknowledge'",
+    !/student_acknowledgement/.test(pr) && !/acknowledge-sign/.test(pr) && !/Results to acknowledge/.test(list));
+  check("notice: an acknowledgement signed before the change is still shown (read-only)", /data-testid="acknowledged"/.test(pr) && /legacy\.signedAt/.test(pr));
+  const { readMarkAccess, NO_STAFF_PROFILE, markingPath } = await import("../src/lib/assessment/markAccessRules");
+  const no = readMarkAccess({ message: "Only active staff can assess" }, null);
+  check("mark: no active staff profile -> 'You need an active staff profile to mark. Ask HR to add one.' (no link)", no.kind === "no" && no.message === NO_STAFF_PROFILE, no);
+  check("mark: not the batch's trainer or an assessor -> a reason, no link", readMarkAccess({ message: "Not your student" }, null).kind === "no");
+  check("mark: canAssess -> the link; canAssess false -> a reason", readMarkAccess(null, { canAssess: true }).kind === "can" && readMarkAccess(null, { canAssess: false }).kind === "no");
+  check("mark: an expired kept admin session is 'unknown' (the marking page checks again)", readMarkAccess({ message: "JWT expired" }, null).kind === "unknown");
+  check("mark: the link opens the staff marking page of that attempt", markingPath("a b") === "/staff/assessments/attempts/a%20b");
+}
+
 // ASM-UNIT-CHECK: the unit a workbook names against the assessment's unit (the PDF template tab; decisions audited)
 {
   const { checkUnit, unitDecisionError } = await import("../src/lib/assessment/workbookFiling");
@@ -221,6 +323,24 @@ void writeFileSync;
     const ack = ct.fields.filter((f) => f.page === 47 && f.step === "acknowledge");
     check("TPL CPC summary sheet: the student's row (signature + date per attempt) is signed when acknowledging the result", ack.length === 6 && ack.filter((f) => f.kind === "signature" && f.role === "student").map((f) => f.attempt).join() === "1,2,3" && ack.filter((f) => f.dataKey === "signed_date" && f.slot === "ack").length === 3, ack.map((f) => [f.kind, f.dataKey, f.attempt]));
     check("TPL CPC: no other field waits for the acknowledgement", ct.fields.filter((f) => f.step === "acknowledge").length === 6);
+    {
+      // ASM-SMS-ENTRY-UNMAPPED: the office-use "entered into the Student Management System / Database — Initial: / Updated:" boxes
+      // (pages 19 and 46 under the declarations, page 47 on the summary sheet) are no fields: nothing to tick, no attempt column
+      const cdoc = await pdfjs.getDocument({ data: new Uint8Array(readFileSync(cpcPath)), verbosity: 0 }).promise;
+      const near: string[] = [];
+      for (const n of [19, 46, 47]) {
+        const pg = await cdoc.getPage(n); const H = pg.getViewport({ scale: 1 }).height; const W = pg.getViewport({ scale: 1 }).width;
+        const words = ((await pg.getTextContent()).items as { str: string; transform: number[]; height: number }[]).filter((t) => /\b(Initial|Updated):?\s*$/.test(t.str.trim()) || /^(Initial|Updated):/.test(t.str.trim()));
+        if (!words.length) near.push(`p${n}: "Initial / Updated" not found`);
+        for (const w of words) {
+          // the line of the office-use words (a run may start earlier on the line: "… System. Initial:")
+          const y = 1 - w.transform[5] / H; const x = w.transform[4] / W;
+          for (const f of ct.fields) if (f.page === n && f.y < y + 0.01 && f.y + f.h > y - 0.03 && f.x > x - 0.01) near.push(`p${n} ${w.str.trim().slice(-20)}: ${f.id} ${f.role}/${f.kind} ${f.label}`);
+        }
+      }
+      check("TPL CPC office use 'entered into the Student Management System — Initial / Updated' (pages 19, 46, 47): no field there, left blank",
+        near.length === 0 && !ct.fields.some((f) => /^(initial|updated)\b/i.test(f.label)), near);
+    }
     {
       const steps = wizardSteps(ct);
       const shape = steps.map((s) => s.kind === "read" ? `read${s.pages[0]}-${s.pages[s.pages.length - 1]}` : s.kind === "question" ? s.title : s.kind === "declaration" ? `decl${s.page}` : s.kind).join(" ");
@@ -609,15 +729,15 @@ void writeFileSync;
       for (const f of t.fields) {
         const k = f.attempt ?? n;
         let want: string | null = null;
-        if (f.role === "student" && f.kind === "date") { want = f.step === "acknowledge" ? (ACK[k] ? day(new Date(new Date(ACK[k]).getTime() + 11 * 3600e3).toISOString()) : null) : day(new Date(new Date(SUB[n]).getTime() + 11 * 3600e3).toISOString()); student++; }
+        if (f.role === "student" && f.kind === "date") { want = f.step === "acknowledge" ? (SUB[k] ? day(new Date(new Date(SUB[k]).getTime() + 11 * 3600e3).toISOString()) : null) : day(new Date(new Date(SUB[n]).getTime() + 11 * 3600e3).toISOString()); student++; }
         else if (f.role === "auto" && (f.dataKey === "submission_date" || f.dataKey === "end_date" || (f.dataKey === "signed_date" && f.slot !== "ack" && f.slot !== "signoff"))) {
           want = SUB[k] ? day(new Date(new Date(SUB[k]).getTime() + 11 * 3600e3).toISOString()) : null; student++;
-        } else if (f.role === "auto" && f.dataKey === "signed_date" && f.slot === "ack") want = ACK[k] ? day(new Date(new Date(ACK[k]).getTime() + 11 * 3600e3).toISOString()) : null;
+        } else if (f.role === "auto" && f.dataKey === "signed_date" && f.slot === "ack") { want = SUB[k] ? day(new Date(new Date(SUB[k]).getTime() + 11 * 3600e3).toISOString()) : null; student++; }
         else if ((f.role === "trainer" && f.kind === "date") || (f.role === "auto" && (f.dataKey === "signoff_date" || (f.dataKey === "signed_date" && f.slot === "signoff")))) { want = MARK[k] ? day(MARK[k]) : null; trainer++; }
         else continue;
         if (want !== null && txt(f.id) !== want) bad.push(`p${f.page} ${f.role}/${f.kind}/${f.dataKey ?? ""}/${f.slot ?? ""}#${f.attempt ?? ""} "${f.label}": ${txt(f.id) || "(empty)"} instead of ${want}`);
       }
-      check(`DATES ${name} attempt ${n}: ${student} student / declaration dates = the submission date (typed dates ignored), ${trainer} trainer dates = the marking date, the acknowledgement its own day`,
+      check(`DATES ${name} attempt ${n}: ${student} student / declaration dates = the submission date (typed dates ignored), ${trainer} trainer dates = the marking date, the summary sheet's student box its attempt's submission date (signed once)`,
         bad.length === 0 && student > 0 && trainer > 0, bad.slice(0, 6));
     }
   }

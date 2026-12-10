@@ -1,80 +1,55 @@
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import { supabase } from "@/pages/admin/lib/supabase";
 import TrainerAttendanceDialog from "@/components/timetable/TrainerAttendanceDialog";
 
-type Session = { id: string; date: string; start: string; end: string; status: string; batchName: string; courseName: string; courseCode: string;
-  unitCode: string | null; unitName: string | null; room: string | null; campus: string | null };
-type RegState = "new" | "draft" | "final";
+type Row = { sessionId: string; date: string; start: string; end: string; unitCode: string; unitName: string; room: string | null; students: number; state: "new" | "draft" | "final" };
+type Home = { trainer: boolean; today: Row[]; due: Row[] };
 
-/** Class days follow the college's clock (Melbourne), the same day the server uses to allow marking. */
-const melbourneToday = () => new Date().toLocaleDateString("en-CA", { timeZone: "Australia/Melbourne" });
-// rule-policy: technical class-day-clock Current Melbourne time only highlights the class running now.
-const nowHm = () => new Date().toLocaleTimeString("en-GB", { timeZone: "Australia/Melbourne", hour: "2-digit", minute: "2-digit", hour12: false });
-const BADGE: Record<RegState, { label: string; tone: string }> = {
-  new: { label: "Not taken", tone: "bg-amber-100 text-amber-800" },
-  draft: { label: "Draft saved", tone: "bg-background-200 text-foreground-700" },
-  final: { label: "Done", tone: "bg-green-100 text-green-800" },
-};
+const dayLabel = (d: string) => new Date(`${d}T00:00:00`).toLocaleDateString("en-AU", { weekday: "short", day: "numeric", month: "short" });
+const todayLabel = () => new Date().toLocaleDateString("en-AU", { timeZone: "Australia/Melbourne", weekday: "long", day: "numeric", month: "long" });
 
-/** Trainer shortcut: today's classes, each with one Take attendance button and whether the register is done. Renders nothing on a day without classes. */
+/**
+ * Trainer › My classes (ATTENDANCE-VIEWS, owner 2026-12-02): one line for earlier classes not finished, then today's classes with one
+ * Mark button each (✓ Done once finished). Tapping opens the register. Renders nothing for staff who are not trainers or have no classes.
+ */
 export default function TodayClasses({ className = "" }: { className?: string }) {
-  const [rows, setRows] = useState<Session[] | null>(null);
-  const [states, setStates] = useState<Record<string, RegState>>({});
-  const [marking, setMarking] = useState<Session | null>(null);
-  useEffect(() => {
-    let live = true;
-    const day = melbourneToday();
-    const range = { p_from: day, p_to: day };
-    // rule-policy: technical today-classes-read Reads the trainer's own classes for today through the existing schedule RPCs.
-    Promise.all([supabase.rpc("my_class_schedule", range), supabase.rpc("my_prereq_classes", range)]).then(async ([main, pre]) => {
-      if (!live) return;
-      const all = [...(main.error ? [] : ((main.data as { sessions?: Session[] } | null)?.sessions ?? [])), ...(pre.error ? [] : ((pre.data as Session[] | null) ?? []))]
-        // rule-policy: technical today-classes-filter Shows only classes that can take attendance (not cancelled, with a unit), as My classes does.
-        .filter((s) => s.date === day && s.status !== "cancelled" && s.unitCode)
-        .sort((a, b) => a.start.localeCompare(b.start));
-      setRows(all);
-      // One small read per class (a trainer has a handful a day) for the register state; a class that cannot be read shows no badge.
-      // rule-policy: technical register-state-read Reads the stored register state for the badge; the server still decides who may mark.
-      const found = await Promise.all(all.map((s) => supabase.rpc("trainer_session_attendance", { p_session: s.id })
-        .then(({ data, error }) => [s.id, error ? null : (data as { state: RegState }).state] as const)));
-      if (live) setStates(Object.fromEntries(found.filter(([, st]) => st)));
-    });
-    return () => { live = false; };
+  const [home, setHome] = useState<Home | null>(null);
+  const [open, setOpen] = useState<Row | null>(null);
+  const [showDue, setShowDue] = useState(false);
+  const load = useCallback(() => {
+    // rule-policy: technical attendance-views 2026-12-02 owner (ATTENDANCE-VIEWS): the trainer's own classes, read from trainer_attendance_home.
+    void supabase.rpc("trainer_attendance_home").then(({ data, error }) => { if (!error) setHome(data as Home); });
   }, []);
-  if (!rows || !rows.length) return null;
-  const now = nowHm();
-  const open = rows.filter((s) => states[s.id] !== "final").length;
+  useEffect(load, [load]);
+  if (!home || (!home.today.length && !home.due.length)) return null;
+  const row = (r: Row, past: boolean) => (
+    <li key={`${r.sessionId}:${r.date}`}>
+      <button type="button" onClick={() => setOpen(r)} className="flex w-full items-center gap-4 border-b border-background-100 py-3.5 text-left hover:bg-background-50">
+        <span className="w-14 shrink-0 tabular-nums"><span className="block text-[15px] font-bold text-foreground-950">{past ? new Date(`${r.date}T00:00:00`).toLocaleDateString("en-AU", { day: "numeric", month: "short" }) : r.start}</span>
+          <span className="block text-xs text-foreground-500">{past ? `${new Date(`${r.date}T00:00:00`).toLocaleDateString("en-AU", { weekday: "short" })} ${r.start}` : r.end}</span></span>
+        <span className="min-w-0 flex-1"><span className="block truncate font-semibold text-foreground-950">{r.unitCode} {r.unitName}</span>
+          <span className="block text-xs text-foreground-500">{[r.room ? `Room ${r.room}` : "", `${r.students} student${r.students === 1 ? "" : "s"}`].filter(Boolean).join(" · ")}</span></span>
+        {r.state === "final" ? <span className="text-sm font-bold text-green-700"><i className="ri-check-line" aria-hidden="true" /> Done</span>
+          : <span className="rounded-full bg-primary-600 px-4 py-1.5 text-sm font-bold text-white">{r.state === "draft" ? "Finish" : "Mark"}</span>}
+      </button>
+    </li>
+  );
 
   return (
-    <section className={`rounded-lg border border-primary-300 bg-white p-4 ring-1 ring-primary-200 ${className}`} data-testid="today-classes">
-      <div className="flex flex-wrap items-baseline justify-between gap-2">
-        <h2 className="font-heading text-lg font-bold text-foreground-950">Today's classes</h2>
-        <span className="text-xs text-foreground-600">{open ? `${open} register${open === 1 ? "" : "s"} to take` : "All registers done"}</span>
-      </div>
-      <ul className="mt-3 space-y-2">
-        {rows.map((s) => {
-          const st = states[s.id];
-          const running = s.start <= now && now < s.end;
-          return (
-            <li key={s.id} className={`flex flex-wrap items-center gap-3 rounded-md border p-3 ${running ? "border-primary-300 bg-primary-50" : "border-background-200"}`}>
-              <span className="w-28 shrink-0 text-sm font-semibold tabular-nums text-foreground-900">{s.start} – {s.end}{running ? <span className="block text-2xs font-semibold uppercase text-primary-700">Now</span> : null}</span>
-              <span className="min-w-0 flex-1">
-                <span className="block text-sm font-semibold text-foreground-900">{s.unitCode} {s.unitName ?? ""}</span>
-                <span className="block text-xs text-foreground-600">{[`Class ${s.batchName}`, s.room ? `Room ${s.room}${s.campus ? `, ${s.campus}` : ""}` : ""].filter(Boolean).join(" · ")}</span>
-              </span>
-              {st ? <span className={`rounded-full px-2 py-0.5 text-xs font-semibold ${BADGE[st].tone}`}>{BADGE[st].label}</span> : null}
-              <button type="button" onClick={() => setMarking(s)}
-                className={st === "final" ? "rounded-md border border-background-300 px-3 py-1.5 text-sm font-semibold text-foreground-800 hover:bg-background-100" : "rounded-md bg-primary-600 px-3 py-1.5 text-sm font-semibold text-white hover:bg-primary-700"}>
-                {/* // rule-policy: technical button-label Label follows the stored register state. */}
-                <i className="ri-checkbox-circle-line" aria-hidden="true" /> {st === "final" ? "View attendance" : "Take attendance"}
-              </button>
-            </li>
-          );
-        })}
-      </ul>
-      {/* // rule-policy: technical dialog-title Title text for the existing attendance dialog. */}
-      {marking ? <TrainerAttendanceDialog sessionId={marking.id} title={`Today ${marking.start}–${marking.end} · ${marking.unitCode ?? ""} · Class ${marking.batchName}`}
-        onSaved={(state) => setStates((x) => ({ ...x, [marking.id]: state }))} onClose={() => setMarking(null)} /> : null}
+    <section className={`rounded-2xl border border-background-200 bg-white p-5 ${className}`} data-testid="today-classes">
+      <h2 className="font-heading text-xl font-bold text-foreground-950">My classes</h2>
+      <p className="text-sm text-foreground-500">{todayLabel()}</p>
+      {home.due.length ? <>
+        {/* // rule-policy: technical attendance-views 2026-12-02 owner (ATTENDANCE-VIEWS): attendance screens by intake, batch and unit batch; fixed, no configurable value. */}
+        <button type="button" onClick={() => setShowDue((v) => !v)} data-testid="attendance-due"
+          className="mt-3 flex w-full items-center justify-between rounded-xl bg-red-50 px-3 py-2.5 text-sm font-semibold text-red-700">
+          {home.due.length} earlier class{home.due.length === 1 ? "" : "es"} not finished<span>{showDue ? "Hide" : "Finish ›"}</span></button>
+        {showDue ? <ul>{home.due.map((r) => row(r, true))}</ul> : null}
+      </> : null}
+      {home.today.length ? <ul className="mt-1">{home.today.map((r) => row(r, false))}</ul> : <p className="mt-3 text-sm text-foreground-500">No classes today.</p>}
+      {/* // rule-policy: technical attendance-views 2026-12-02 owner (ATTENDANCE-VIEWS): attendance screens by intake, batch and unit batch; fixed, no configurable value. */}
+      {open ? <TrainerAttendanceDialog sessionId={open.sessionId} title={`${open.unitCode} · ${open.date === home.today[0]?.date ? "today" : dayLabel(open.date)} ${open.start}`}
+        onSaved={load} onClose={() => setOpen(null)} /> : null}
     </section>
   );
 }

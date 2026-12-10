@@ -6,7 +6,7 @@
  *                     stored official PDF; earlier attempts open from the list (?results=<attempt>).
  */
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { Link, useLocation, useParams, useSearchParams } from "react-router-dom";
+import { Link, useLocation, useNavigate, useParams, useSearchParams } from "react-router-dom";
 import { loginUrl } from "@/lib/loginRouting";
 import { supabase } from "@/pages/admin/lib/supabase";
 import UnsavedGuard from "@/components/assessment/UnsavedGuard";
@@ -16,7 +16,8 @@ import { downloadWorkbook, loadPdfAttempt, loadStudentTemplate, pdfSign, pdfSign
 import type { PdfBundle } from "@/lib/assessment/pdfTemplate/output";
 import type { PdfTemplate } from "@/lib/assessment/pdfTemplate/model";
 import PdfResults from "./PdfResults";
-import PdfWizard from "./PdfWizard";
+import PdfWizard, { type CarryLocks } from "./PdfWizard";
+import type { AttemptCarry } from "@/lib/assessment/types";
 import { asmStudent, attemptHistory, fmtDate, keepSignature, type AttemptHistory } from "@/lib/assessment/api";
 import type { Attempt, Responses, ValidationError } from "@/lib/assessment/types";
 
@@ -25,10 +26,31 @@ interface Opened {
   version: { id: string; versionNo: number };
   settings: { maxAttempts: number };
   attempt: Attempt; history: Attempt[];
+  /** ASM-END-DATE-RESET: the administrator's resets of this student's attempts (no reason shown to the student). */
+  resets?: { id: string; at: string; mode: "keep" | "remove"; afterAttemptNo: number }[];
+  /** ASM-ATTEMPT-DATE-RULES (owner 2026-12-03): attempt 1 = the unit end date (or today when earlier); attempts 2 and 3 = the student's date. */
+  attemptDate?: AttemptDateRule | null;
 }
+type AttemptDateRule =
+  | { kind: "unit_end"; attemptNo: 1; unitEnd: string | null; previousMarkedOn: string | null; date: string }
+  | { kind: "student"; attemptNo: number; min: string | null; max: string; previousMarkedOn: string | null }
+  | { kind: "set"; date: string };
 
-export default function StudentAssessmentPage() {
-  const { id = "" } = useParams();
+/** A calendar day (yyyy-mm-dd) as 18 Dec 2026. */
+const fmtDay = (d: string | null | undefined) => (d ? new Date(`${d.slice(0, 10)}T00:00:00`).toLocaleDateString("en-AU", { day: "numeric", month: "short", year: "numeric" }) : "");
+
+/** `id` / `onClose` / `onSwitch` (STAY-ON-SCREEN, owner 2026-12-04): shown in a drawer over My assessments; the Back links close it. */
+export default function StudentAssessmentPage({ id: drawerId, onClose, onSwitch }: { id?: string; onClose?: () => void; onSwitch?: (id: string) => void } = {}) {
+  const { id: routeId = "" } = useParams();
+  const id = drawerId ?? routeId;
+  // ASM-QUAL-ASSIGN (owner 2026-12-02): an old batch-assignment link (converted to per-student assignments) opens the student's own one
+  const navigate = useNavigate();
+  useEffect(() => {
+    let live = true;
+    if (id) void supabase.rpc("asm_student_assignment_for", { p_assignment: id }).then(({ data }) => { if (live && typeof data === "string" && data !== id) { if (onSwitch) onSwitch(data); else navigate(`/agency/assessments/${data}${location.search}`, { replace: true }); } });
+    return () => { live = false; };
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- the search part is kept as it was when the link opened
+  }, [id, navigate]);
   const [params] = useSearchParams();
   const shownParam = params.get("results");
   const location = useLocation();
@@ -45,6 +67,7 @@ export default function StudentAssessmentPage() {
   const [pdfSigs, setPdfSigs] = useState<PdfSignature[]>([]);
   const [pdfChecked, setPdfChecked] = useState(false);
   const [prevPdf, setPrevPdf] = useState<PdfBundle | null>(null);
+  const [attemptOn, setAttemptOn] = useState("");
   const [, tick] = useState(0);
   useEffect(() => { const t = window.setInterval(() => tick((n) => n + 1), 20_000); return () => window.clearInterval(t); }, []);
 
@@ -93,7 +116,8 @@ export default function StudentAssessmentPage() {
 
   const attempt = data?.attempt;
   const editable = attempt?.state === "draft" && data?.assignment.status === "open";
-  const prevReturned = useMemo(() => (data?.history ?? []).filter((h) => h.state === "returned").sort((x, y) => x.attemptNo - y.attemptNo).pop()?.id ?? null, [data?.history]);
+  // the previous attempt of the same round (after a reset, round 2's attempt 1 has none)
+  const prevReturned = useMemo(() => (data?.history ?? []).filter((h) => h.state === "returned" && (h.round ?? 1) === (data?.attempt.round ?? 1)).sort((x, y) => x.attemptNo - y.attemptNo).pop()?.id ?? null, [data?.history, data?.attempt.round]);
   useEffect(() => {
     if (!pdfTpl || !prevReturned) { setPrevPdf(null); return; }
     let off = false;
@@ -110,7 +134,7 @@ export default function StudentAssessmentPage() {
     return "Your latest answers are not saved yet (retrying). Submit once they show as saved.";
   };
 
-  if (error && !data) return <div className="p-4"><PortalError message={error} onRetry={() => void load()} /><Link className="mt-3 inline-block text-sm underline" to="/agency/assessments">Back to my assessments</Link></div>;
+  if (error && (!data || !pdfChecked)) return <div className="p-4"><PortalError message={error} onRetry={() => void load()} />{onClose ? <button type="button" className="mt-3 inline-block text-sm underline" onClick={onClose}>Back to my assessments</button> : <Link className="mt-3 inline-block text-sm underline" to="/agency/assessments">Back to my assessments</Link>}</div>;
   if (!data || !attempt || !pdfChecked) return <PortalLoading label="Loading the assessment…" />;
 
   const unitCode = data.assignment.unitCode ?? "";
@@ -131,7 +155,8 @@ export default function StudentAssessmentPage() {
   if (!pdfTpl) return <div className="mx-auto max-w-3xl px-0 sm:px-2" data-testid="no-workbook">
     {topBar}
     <PortalError message="This assessment has no workbook PDF yet. Ask your trainer." />
-    <Link className="mt-3 inline-block text-sm font-semibold text-primary-700 hover:underline" to="/agency/assessments">← All assessments</Link>
+    {onClose ? <button type="button" className="mt-3 inline-block text-sm font-semibold text-primary-700 hover:underline" onClick={onClose}>← All assessments</button>
+      : <Link className="mt-3 inline-block text-sm font-semibold text-primary-700 hover:underline" to="/agency/assessments">← All assessments</Link>}
   </div>;
 
   /* ---------------- a submitted attempt (or an earlier one, ?results=): the result on the workbook ---------------- */
@@ -142,7 +167,7 @@ export default function StudentAssessmentPage() {
       {topBar}
       {error ? <div className="mb-3"><PortalError message={error} /></div> : null}
       <PdfResults attemptId={shown.id} unit={`${unitCode} ${unitName}`.trim()} receipt={shown.id === attempt.id ? receipt ?? shown.receiptNo ?? null : shown.receiptNo ?? null}
-        otherAttempts={all.filter((x) => x.id !== shown.id && x.state !== "draft" && x.state !== "void").map((x) => ({ id: x.id, attemptNo: x.attemptNo, state: x.state }))}
+        otherAttempts={all.filter((x) => x.id !== shown.id && x.state !== "draft" && x.state !== "void").map((x) => ({ id: x.id, attemptNo: x.attemptNo, state: x.state, round: x.round }))}
         nextOpen={attempt.state === "draft" && attempt.id !== shown.id} />
     </div>;
     if (!editable) return <div className="mx-auto max-w-3xl px-0 sm:px-2">{topBar}<PortalError message="This assessment is closed." /></div>;
@@ -150,28 +175,58 @@ export default function StudentAssessmentPage() {
 
   /* ---------------- the draft attempt: the wizard over the workbook ---------------- */
   const studentName = history?.student?.name ?? "";
+  // ASM-ATTEMPT-DATE-RULES (owner 2026-12-03): the date printed with the student's signature (the database checks it again)
+  const rule = data.attemptDate ?? null;
+  const pickedOn = rule?.kind === "student" ? attemptOn || rule.max : "";
+  const dateProblem = rule?.kind !== "student" ? "" : !pickedOn ? "Pick your attempt date."
+    : rule.min && pickedOn < rule.min ? `Your attempt date cannot be before ${fmtDay(rule.min)}, the day attempt ${rule.attemptNo - 1} was marked.`
+    : pickedOn > rule.max ? "Your attempt date cannot be after today." : "";
+  const attemptDateBox = rule?.kind === "unit_end"
+    ? <p className="rounded-xl border border-background-200 bg-background-50 p-3 text-sm text-foreground-700" data-testid="attempt-date-fixed">
+        Your attempt date: <b>{fmtDay(rule.date)}</b>{rule.unitEnd && rule.date === rule.unitEnd ? " (the unit end date)" : rule.unitEnd ? ` (today; the unit ends ${fmtDay(rule.unitEnd)})` : ""}. It is printed with your signature.</p>
+    : rule?.kind === "student"
+    ? <label className="block rounded-xl border border-background-200 bg-background-50 p-3 text-sm text-foreground-700" data-testid="attempt-date-pick">
+        <span className="font-semibold text-foreground-900">Your attempt date</span> (printed with your signature)
+        <input type="date" className="mt-1 block w-full rounded-lg border border-background-300 bg-white px-3 py-2 text-base" value={pickedOn} min={rule.min ?? undefined} max={rule.max}
+          onChange={(e) => setAttemptOn(e.target.value)} data-testid="attempt-date-input" />
+        <span className="mt-1 block text-xs text-foreground-500">{rule.min ? `From ${fmtDay(rule.min)} (when attempt ${rule.attemptNo - 1} was marked) to today.` : "Up to today."}</span>
+        {dateProblem ? <span className="mt-1 block text-xs font-semibold text-primary-700" role="alert">{dateProblem}</span> : null}</label>
+    : null;
   const submitPdf = async () => {
     setPdfErrors([]);
+    if (dateProblem) { setPdfErrors([dateProblem]); return; }
     if (!(await autosave.flush())) { setPdfErrors([unsavedReason()]); return; }
     setBusy(true);
     try {
       const out = await asmStudent<{ ok: boolean; errors?: ValidationError[]; receiptNo?: string }>("submit", { attemptId: attempt.id, responses, rowVersion: rowVersionRef.current,
+        attemptOn: rule?.kind === "student" ? pickedOn : undefined,
         declaration: { signature: (studentName || "Student").trim(), agreed: true }, requestId: (submitRequestId.current ??= crypto.randomUUID()) });
       if (!out.ok) { setPdfErrors((out.errors ?? []).map((e) => e.message)); return; }
       submitRequestId.current = null; setReceipt(out.receiptNo ?? ""); await load();
     } catch (e) { setError(e instanceof Error ? e.message : "Not submitted."); }
     finally { setBusy(false); }
   };
+  const lastReset = data.resets?.length ? data.resets[data.resets.length - 1] : null;
   return <div className="px-0 sm:px-2">
     {guard}
     {error ? <div className="mb-3"><PortalError message={error} /></div> : null}
-    <PdfWizard previous={prevPdf ? previousOf(prevPdf) : null} template={pdfTpl.template} pdfBytes={pdfTpl.bytes} responses={responses} onChange={change}
+    {/* // rule-policy: technical asm-reset-note ASM-END-DATE-RESET (owner 2026-11-30): shows the round's attempt number and the max_attempts setting; no value of its own. */}
+    {lastReset && (attempt.round ?? 1) > 1 ? <p className="mb-3 rounded-xl border border-background-200 bg-background-50 p-3 text-sm text-foreground-800" data-testid="reset-note">
+      Your attempts were reset on {fmtDate(lastReset.at)}: this is attempt {attempt.attemptNo} of {data.settings.maxAttempts}.{lastReset.mode === "keep" ? " Your earlier attempts stay in your history." : ""}</p> : null}
+    <PdfWizard previous={prevPdf ? previousOf(prevPdf) : null} locks={locksOf(attempt.carry)} template={pdfTpl.template} pdfBytes={pdfTpl.bytes} responses={responses} onChange={change}
       saveClass={saveTone(autosave.status)} saveAction={signInAgain} savedLabel={autosave.status.state === "idle" ? "" : savedLabel}
-      dueLabel={`Due ${fmtDate(due)}`} signatures={pdfSigs} busy={busy} serverErrors={pdfErrors} onSubmit={submitPdf}
+      // rule-policy: technical asm-attempt-date-rules ASM-ATTEMPT-DATE-RULES (owner 2026-12-03): passes the attempt date box to the submit page; no value of its own.
+      dueLabel={`Due ${fmtDate(due)}`} submitExtra={attemptDateBox} signatures={pdfSigs} busy={busy} serverErrors={pdfErrors} onSubmit={submitPdf}
       onSign={async (slot, v, statement) => { await pdfSign(attempt.id, slot, v ? (v.method === "saved" ? "saved" : v.method) : "saved", v?.png ?? null, statement); if (v) await keepSignature({ ...v, keep: true }); setPdfSigs(await pdfSignatures(attempt.id)); }}
       record={{ studentName, studentRef: history?.student?.ref ?? "", studentEmail: history?.student?.email ?? "", trainer: (history?.trainers ?? []).join(", "),
         unitCode, unitName, qualificationCode: history?.assessment?.qualification?.code ?? "", qualificationName: history?.assessment?.qualification?.name ?? "" }} />
   </div>;
+}
+
+/** ASM-RESUBMISSION-CARRY: what this attempt carried forward (locked) from the previous attempt of the round. */
+function locksOf(c: AttemptCarry | null | undefined): CarryLocks | null {
+  if (!c) return null;
+  return { sourceAttemptNo: c.sourceAttemptNo, evaluation: c.evaluationLocked, questions: Object.fromEntries(c.questions.map((q) => [q.questionId, { attemptNo: q.attemptNo, feedback: q.feedback }])) };
 }
 
 /** The marks of the returned attempt, shown inside the next attempt's wizard. */

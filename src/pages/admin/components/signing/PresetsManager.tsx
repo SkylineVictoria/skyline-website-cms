@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import LoadingState from "@/components/ui/LoadingState";
 import { Button, Field, Modal, Select, TextInput } from "../ui";
 import RichTextEditor from "@/pages/admin/components/RichTextEditor";
 import { deleteTemplatePart, listTemplateParts, saveTemplatePart, type TemplatePart } from "@/lib/signingApi";
@@ -37,7 +38,7 @@ export default function PresetsManager({ onClose, inline = false }: { onClose?: 
     void act(async () => { await deleteTemplatePart(part.id); setParts((list) => (list ?? []).filter((p) => p.id !== part.id)); }, "Preset deleted.");
   };
 
-  if (draft) return <Modal open title={draft.id ? `Edit ${draft.kind} preset` : `New ${draft.kind} preset`} width="max-w-4xl" onClose={() => { if (!busy) setDraft(null); }}
+  if (draft) return <Modal closable={!busy} open title={draft.id ? `Edit ${draft.kind} preset` : `New ${draft.kind} preset`} width="max-w-4xl" onClose={() => { if (!busy) setDraft(null); }}
     footer={<><Button variant="outline" disabled={busy} onClick={() => setDraft(null)}>Cancel</Button><Button disabled={busy} onClick={() => void save()} data-testid="preset-save">{busy ? "Saving…" : "Save preset"}</Button></>}>
     <div className="space-y-4" data-testid="preset-editor">
       {error && <p role="alert" className="rounded border border-red-300 p-3 text-sm text-red-700">{error}</p>}
@@ -58,7 +59,7 @@ export default function PresetsManager({ onClose, inline = false }: { onClose?: 
         <Button size="sm" icon="ri-add-line" disabled={busy} onClick={() => setDraft({ id: null, kind: "header", name: "", html: "" })} data-testid="preset-new-header">New header preset</Button>
         <Button size="sm" variant="outline" icon="ri-add-line" disabled={busy} onClick={() => setDraft({ id: null, kind: "footer", name: "", html: "" })} data-testid="preset-new-footer">New footer preset</Button>
       </div>
-      {parts === null ? <p role="status">Loading…</p> : !parts.length ? <p className="text-foreground-600">No presets yet. Save a header or footer as a preset from a template, or add one here.</p>
+      {parts === null ? <LoadingState variant="table" rows={3} columns={3} label="Loading presets" /> : !parts.length ? <p className="text-foreground-600">No presets yet. Save a header or footer as a preset from a template, or add one here.</p>
         : <table className="w-full text-left" data-testid="presets-table"><thead className="text-xs text-foreground-500"><tr><th className="py-1 pr-3">Name</th><th className="pr-3">Used as</th><th className="pr-3">Preview</th><th className="pr-3">Updated</th><th /></tr></thead>
           <tbody>{parts.map((p) => <tr key={p.id} className="border-t border-background-200 align-top" data-testid="preset-row">
             <td className="py-2 pr-3 font-medium">{p.name}</td><td className="pr-3 capitalize">{p.kind}</td>

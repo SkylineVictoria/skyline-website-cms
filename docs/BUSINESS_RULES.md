@@ -28,3 +28,11 @@ See the [source audit](BUSINESS_RULES_AUDIT.md) for follow-on migrations.
 ## Timetable rescheduling
 
 Open **Administration → Business Rules & Policies → Learning Management → Timetable → Settings → Class rescheduling rules**. The editor keeps the existing default and per-course rule sets, ordered actions, notification messages, and class preview. It uses the existing timetable RPC and applies saves immediately. Versioning these settings and moving their storage into the shared engine are separate from this editor move. Old Timetable Settings links open the same editor.
+
+## USI checks (technical, not configurable)
+
+- USI-WIZARD-LOCATE (owner 2026-12-08, replaces part of USI-ADMIN-ONLY of 2026-12-01): the student, and an agent filling the application, may run Locate (find the USI) and Verify on their own application from the wizard's USI screen. Create stays SLIT staff only. Staff still need Admin or RTO Manager. Checks kept on the server: only an application the person can edit, the limits per application and per person (`usi_limits()`), and Switch view refused.
+- Permission first: no Registry search before the student's permission is ticked (USI Act). With the USI field empty, the search runs by itself once; after that "Search again".
+- A found USI is offered as "Is this yours?" and is not on the application until Yes (`usi_locate_confirm`, permission still needed). The student sees it in full; an agent sees it masked (••••••8788) with "Confirm with the student". After Yes it is the application's USI, so the agent then sees it like any USI on the application.
+- TEST applications use the USI test environment (3PT, secrets `EF_USI_TEST_*`) when it is set up, otherwise "USI search isn't available for test applications" and manual entry only. Real applications use the live Registry.
+- The wizard asks the town / city of birth on Personal details (required there) before the USI screen. Submitting still re-checks the USI automatically (USI-AUTO-SUBMIT).

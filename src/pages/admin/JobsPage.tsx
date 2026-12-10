@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useState, type ReactNode } from "react";
+import LoadingState from "@/components/ui/LoadingState";
 import { Link, Navigate, useSearchParams } from "react-router-dom";
 import { Badge, Button, Card, EmptyState, Field, Modal, PageHeader, SectionTabs, Select, TextArea, TextInput } from "@/pages/admin/components/ui";
 import RecruitmentTree from "@/pages/admin/components/RecruitmentTree";
@@ -94,8 +95,8 @@ export default function JobsPage() {
         <option value="recent">Newest first</option><option value="title">Title A–Z</option><option value="candidates">Most candidates</option>
       </Select>
     </div>
-    {!jobs && !error ? <p role="status">Loading jobs…</p> : null}
-    {treeView && jobs && rows.length && !byJob && !error ? <p role="status">Loading candidates…</p> : null}
+    {!jobs && !error ? <LoadingState variant="table" columns={5} label="Loading jobs" /> : null}
+    {treeView && jobs && rows.length && !byJob && !error ? <LoadingState variant="list" label="Loading candidates" /> : null}
     {treeView && jobs && rows.length && byJob ? <RecruitmentTree byDepartment jobs={rows} byJob={byJob}
       emptyText={{ title: "No matching jobs", description: "Add a job or adjust the current filters." }} /> : null}
     {jobs && !rows.length ? <EmptyState icon="ri-briefcase-line" title="No matching jobs" description="Add a job or adjust the current filters." /> : null}
@@ -129,7 +130,7 @@ export default function JobsPage() {
       <dl className="my-4"><HrValue label="Description">{view.description}</HrValue></dl>
       {view.status === "open" ? <Link className="text-sm font-medium text-primary-700 hover:underline" to={jobPath(view.id)} target="_blank" rel="noopener noreferrer">View on Careers</Link> : null}
     </Modal> : null}
-    {confirm ? <Modal open title={`${label(confirm)} job`} onClose={() => { if (!busy) setConfirm(null); }} footer={<>
+    {confirm ? <Modal closable={!busy} open title={`${label(confirm)} job`} onClose={() => { if (!busy) setConfirm(null); }} footer={<>
       <Button variant="outline" disabled={busy} onClick={() => setConfirm(null)}>Cancel</Button>
       <Button disabled={busy} onClick={() => void changeStatus()}>{busy ? "Saving…" : label(confirm)}</Button>
     </>}>
@@ -169,7 +170,7 @@ function JobWizard({ id, initial, onClose, onSaved }: { id: string | null; initi
   };
 
   return (
-    <Modal open title={id ? "Edit job post" : "New job post"} onClose={() => { if (!busy) onClose(); }}
+    <Modal closable={!busy} open title={id ? "Edit job post" : "New job post"} onClose={() => { if (!busy) onClose(); }}
       footer={<>
         <Button variant="outline" disabled={busy} onClick={step === 0 ? onClose : () => setStep((s) => s - 1)}>{step === 0 ? "Cancel" : "Back"}</Button>
         {step < STEPS.length - 1

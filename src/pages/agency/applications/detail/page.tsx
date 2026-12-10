@@ -47,6 +47,9 @@ import { requestWebsiteDomain } from "@/lib/tenantHost";
 import { cmsPaths, useApplicationPaths } from "@/pages/agency/lib/applicationPaths";
 import ApplicationWizard from "@/pages/agency/components/ApplicationWizard";
 import ApplicationMessages from "@/pages/agency/components/ApplicationMessages";
+import StudentProfilePanel from "@/components/students/StudentProfilePanel";
+import InductionPanel from "@/components/shared/induction/InductionPanel";
+import InductionStatusLine from "@/components/shared/induction/InductionStatusLine";
 import { PortalEmpty, PortalError, PortalLoading } from "@/pages/agency/components/PortalUI";
 
 import { portalScopeCacheKey } from "@/lib/portalScope";
@@ -57,10 +60,11 @@ function ReviewIssuesReporter({ count, onCount }: { count: number; onCount: (n: 
   return null;
 }
 
-type Tab = "form" | "signing" | "documents" | "history" | "messages" | "notifications";
+type Tab = "form" | "student" | "signing" | "documents" | "history" | "messages" | "notifications" | "induction";
 
 const TABS: Array<{ id: Tab; label: string; icon: string }> = [
   { id: "form", label: "Application form", icon: "ri-file-edit-line" },
+  { id: "student", label: "Student details", icon: "ri-user-3-line" },
   { id: "documents", label: "Documents", icon: "ri-folder-3-line" },
   { id: "history", label: "Status history", icon: "ri-history-line" },
   { id: "messages", label: "Messages", icon: "ri-chat-3-line" },
@@ -112,6 +116,8 @@ export default function ApplicationDetailPage() {
     next.delete("wizard");
     setSearchParams(next, { replace: true });
   }, [id, searchParams, setSearchParams]);
+  // ?edit=course opens the course step; ?focus=usi (Issue CoE / VoE › Open the USI panel) opens the step with the USI panel in view.
+  const initialEdit = searchParams.get("edit") === "course" ? "courses_of_interest" : searchParams.get("focus") === "usi" ? "usi_number" : undefined;
   const [workspaceKey, setWorkspaceKey] = useState(0);
   // DOCUMENT-CARRY: once per opened draft, copy the student's documents from their earlier application if any are still waiting.
   const [carryKey, setCarryKey] = useState(0);
@@ -228,20 +234,22 @@ export default function ApplicationDetailPage() {
   // BULK-DOCUMENTS (owner 2026-11-28): after "Upload all at once" the application goes on as the one page of cards, for every role.
   const bulkDone = (application?.data?.wizard as { bulkDone?: boolean } | undefined)?.bulkDone === true;
   const toCards = () => { closeWizard(); setWorkspaceKey((key) => key + 1); void load(); };
-  // STUDENT-INVITE-DOCUMENTS (owner 2026-11-28: "sent the student an invite, it opened only the one page with missing documents"): a
-  // student who opens an application their agent sent them, with a required document still missing (passport, English, academic),
-  // gets the documents step first (all at once, one at a time, or Find my documents), then the one page of cards.
-  const docsLoaded = useRef(false);
-  const [docsChecked, setDocsChecked] = useState(false);
-  const studentNeedsDocs = role === "student" && handoff?.state === "with_student" && application?.status === "draft" && docsChecked
-    && ["Passport", "Academic"].some((category) => !documents.some((doc) => doc.isCurrent !== false && doc.category === category));
-  useEffect(() => { if (!docsLoaded.current && !loading) { docsLoaded.current = true; setDocsChecked(true); } }, [loading]);
+  // STUDENT-SIGN-CARDS (owner 2026-12-06, replaces STUDENT-INVITE-DOCUMENTS: "for student sign page should only give cards view"): a
+  // student opening an application their agent sent never gets the wizard, not even with a document missing; the cards show it and
+  // take the upload there.
+  // DRAFT-WIZARD-ONLY (owner, 2026-12-08, replaces "only while blank" and the cards after BULK-DOCUMENTS: "without finishing the full
+  // application don't open this screen; when the agent or student comes again the same wizard is shown"): until it is submitted, an
+  // application the student or agent is filling in opens in the wizard, at the step they left; the agent's hand-off to the student
+  // (STUDENT-SIGN-CARDS) still opens as the cards.
+  // rule-policy: technical draft-wizard-only 2026-12-08 owner (DRAFT-WIZARD-ONLY): an application not submitted yet opens in the document wizard for every role; layout only, no configurable value.
+  const draftWizard = !!application && needsInitialWizard(application) && handoffLoaded && !handoff?.state;
+  const studentBlank = role === "student" && draftWizard;
+  const autoOpened = useRef(false);
   useEffect(() => {
-    if (studentNeedsDocs && !bulkDone && !wizardOpen) openWizard();
-    // eslint-disable-next-line react-hooks/exhaustive-deps -- once the student's documents are known to be missing
-  }, [studentNeedsDocs]);
-  const studentBlank = role === "student" && !!application && needsInitialWizard(application) && handoffLoaded && !bulkDone
-    && !handoff?.state && !String((application.data?.values as Record<string, unknown> | undefined)?.first_name ?? "").trim();
+    if (!draftWizard || role === "student" || autoOpened.current) return;
+    autoOpened.current = true;
+    openWizard();
+  }, [draftWizard, role, openWizard]);
 
   // PREVIOUS-DATA-REVIEW (owner 2026-11-27): a student applying again opens their new application in a popup "We have your details from
   // your previous application" with the one-page cards (Edit on each); the signature comes after they confirm the details. Once per
@@ -304,11 +312,11 @@ export default function ApplicationDetailPage() {
     return (
       <ApplicationWizard key={`${application.id}:${carryKey}`} applicationId={application.id}
         agencyName={application.agencyName || agency?.name || ""}
-        onFinish={() => void handleWizardFinish()} onCards={toCards} onCancel={() => { closeWizard(); navigate(paths.list, { replace: true }); }} />
+        onFinish={() => void handleWizardFinish()} onCancel={() => { closeWizard(); navigate(paths.list, { replace: true }); }} />
     );
   }
   const returningStudent = role === "student";
-  if (needsInitialWizard(application) && !handoff?.state && !returningStudent && !bulkDone) {
+  if (needsInitialWizard(application) && !handoff?.state && !returningStudent) {
     return (
       <div className="space-y-4">
         <div className="flex flex-wrap items-center justify-between gap-2">
@@ -320,7 +328,7 @@ export default function ApplicationDetailPage() {
           onDeleted={(message) => { closeWizard(); toast.show(message); navigate(paths.list, { replace: true }); }} />
         {wizardOpen ? <ApplicationWizard key={`${application.id}:${carryKey}`} applicationId={application.id}
           agencyName={application.agencyName || agency?.name || ""}
-          onFinish={() => void handleWizardFinish()} onCards={toCards} onCancel={() => { closeWizard(); void load(); }} /> : null}
+          onFinish={() => void handleWizardFinish()} onCancel={() => { closeWizard(); void load(); }} /> : null}
         <Toast message={toast.message} onDismiss={toast.dismiss} />
       </div>
     );
@@ -366,6 +374,8 @@ export default function ApplicationDetailPage() {
           {application.isTest ? (
             <span className="rounded-full bg-accent-100 px-2.5 py-1 text-2xs font-semibold uppercase text-accent-900">Test data</span>
           ) : null}
+          {/* INDUCTION-SESSIONS (owner 2026-12-09): Awaiting induction / Signed, awaiting staff confirmation / Inducted <date> by <staff> (<campus>) */}
+          {paths.area === "cms" && ["awaiting_induction", "active", "enrolled"].includes(application.status) ? <InductionStatusLine applicationId={application.id} /> : null}
           <div className="ml-auto flex flex-wrap items-center gap-2">
             {role === "student" && !(application.status === "draft" && !application.submittedAt)
               ? <StudentWithdraw applicationId={application.id} status={application.status} onDone={(m) => { toast.show(m); void load(); }} /> : null}
@@ -387,7 +397,7 @@ export default function ApplicationDetailPage() {
                 PDF
               </button>
             ) : null}
-            {!readOnly && (!(role === "student" && handoff?.state) || studentNeedsDocs) ? (
+            {!readOnly && !(role === "student" && handoff?.state) ? (
               <button
                 type="button"
                 onClick={openWizard}
@@ -433,6 +443,9 @@ export default function ApplicationDetailPage() {
 
       <nav className="mt-6 flex flex-wrap gap-1.5 border-b border-background-200 pb-px">
         {[...TABS.slice(0, 1), ...(handoff?.state || signed ? [{ id: "signing" as Tab, label: "Review & signature", icon: "ri-quill-pen-line" }] : []), ...TABS.slice(1),
+          // INDUCTION-ONLINE (owner 2026-12-08): staff see the induction (status, link, answers, PDF, office use) from Awaiting induction on.
+          // rule-policy: technical induction-online 2026-12-08 owner (INDUCTION-ONLINE): the Induction tab shows for staff from Awaiting induction on; status keys only.
+          ...(paths.area === "cms" && ["awaiting_induction", "active", "enrolled"].includes(application.status) ? [{ id: "induction" as Tab, label: "Induction", icon: "ri-user-follow-line" }] : []),
           ...(paths.area === "cms" ? [{ id: "notifications" as Tab, label: "Notifications", icon: "ri-mail-line" }] : [])].map((item) => (
           <button
             key={item.id}
@@ -496,7 +509,7 @@ export default function ApplicationDetailPage() {
               onePage
               onReviewDone={reviewOpen ? finishReview : undefined}
               startOnSign={!reviewOpen && signAfterReview}
-              initialEdit={searchParams.get("edit") === "course" ? "courses_of_interest" : undefined}
+              initialEdit={initialEdit}
               sentToStudent={handoff?.state === "with_student"}
               auditAccess={isSlit}
               reviewBar={isSlit ? (issues: number) => <ReviewIssuesReporter count={issues} onCount={setReviewIssues} /> : undefined}
@@ -522,7 +535,7 @@ export default function ApplicationDetailPage() {
             onePage
             onReviewDone={reviewOpen ? finishReview : undefined}
             startOnSign={!reviewOpen && signAfterReview}
-            initialEdit={searchParams.get("edit") === "course" ? "courses_of_interest" : undefined}
+            initialEdit={initialEdit}
             sentToStudent={handoff?.state === "with_student"}
             auditAccess={isSlit}
             reviewBar={isSlit ? (issues: number) => <ReviewIssuesReporter count={issues} onCount={setReviewIssues} /> : undefined}
@@ -621,7 +634,19 @@ export default function ApplicationDetailPage() {
           )
         ) : null}
 
+        {/* STUDENT-PROFILE-EDIT: the application's visa, language, study and work answers, read-only; the agent also edits the student's own
+            details here (staff on the student page, the student under My profile). */}
+        {tab === "student" && application.studentId ? <div className="space-y-6" data-testid="application-student-tab">
+          {role === "agent" || role === "agency_admin" ? <section><h3 className="mb-2 font-heading text-sm font-semibold text-foreground-900">Student&rsquo;s details</h3>
+            <StudentProfilePanel studentId={application.studentId} mode="agent" /></section> : null}
+          <section><h3 className="mb-2 font-heading text-sm font-semibold text-foreground-900">From the application</h3>
+            <StudentProfilePanel studentId={application.studentId} mode={role === "student" ? "student" : isSlit ? "staff" : "agent"} part="application" /></section>
+          {isSlit && paths.area === "cms" ? <p className="text-xs text-foreground-500">Edit the student&rsquo;s own details on the <Link className="font-semibold text-primary-700 underline" to={`/admin/students/${application.studentId}`}>student page</Link>.</p> : null}
+        </div> : tab === "student" ? <PortalEmpty icon="ri-user-3-line" title="No student yet" message="This application is not linked to a student yet." /> : null}
+
         {tab === "messages" ? <ApplicationMessages applicationId={id} /> : null}
+
+        {tab === "induction" && paths.area === "cms" ? <InductionPanel applicationId={application.id} onChanged={() => void load()} /> : null}
 
         {tab === "notifications" && paths.area === "cms" ? (
           <div>
@@ -631,7 +656,7 @@ export default function ApplicationDetailPage() {
         ) : null}
       </div>
 
-      {wizardOpen && (!(role === "student" && handoff?.state) || studentNeedsDocs) ? (
+      {wizardOpen && !(role === "student" && handoff?.state) ? (
         <ApplicationWizard
           applicationId={application.id}
           agencyName={agencyName}

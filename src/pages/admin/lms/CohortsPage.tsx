@@ -1,0 +1,1794 @@
+import { useCallback, useEffect, useMemo, useState, useRef } from "react";
+import { enrolmentTag } from "@/pages/admin/lib/enrolmentPause";
+import { Link, useLocation } from "react-router-dom";
+import SearchableSelect from "@/components/ui/SearchableSelect";
+import { AdminError, Modal } from "@/pages/admin/components/ui";
+import LoadingState from "@/components/ui/LoadingState";
+import WeekClassesTable from "@/pages/admin/lms/WeekClassesEditor";
+import { useWeekAvailability, weekProblems, type WeekRow } from "@/pages/admin/lib/weekClasses";
+import { supabase } from "@/pages/admin/lib/supabase";
+import PhaseProgress from "@/pages/admin/lms/PhaseProgress";
+import { ImportSetupNotice } from "@/components/axcelerate/AxcelerateRecordImport";
+import BatchWeekPanel from "@/pages/admin/lms/BatchWeekPanel";
+import BatchCalendarEditor, { type DraftDates } from "./BatchCalendarEditor";
+import CatchUpUnitEdit from "@/pages/admin/lms/CatchUpUnitEdit";
+import BatchDelivery from "@/pages/admin/lms/BatchDelivery";
+import ParallelWeekForm from "@/pages/admin/lms/ParallelWeekForm";
+import AddBatchDrawer from "@/pages/admin/lms/AddBatchDrawer";
+import BatchStudentsDialog from "@/pages/admin/lms/BatchStudentsDialog";
+import CohortStudentSearch, { type SearchBatch } from "@/pages/admin/lms/CohortStudentSearch";
+import SessionPlanner from "@/pages/admin/lms/SessionPlanner";
+import EnrolInBatch from "@/pages/admin/components/EnrolInBatch";
+import Drawer from "@/components/ui/Drawer";
+import { HoldBadge, loadRcClasses } from "@/pages/admin/lib/tentative";
+import ChangeBatch from "@/pages/admin/lms/ChangeBatch";
+import BatchUnitCycles from "@/pages/admin/lms/BatchUnitCycles";
+import { rto, rtoFlow, type LocationRooms, type RtoCourse, type StaffOption } from "@/pages/admin/lib/rto";
+import BatchResourcesPanel from "@/pages/admin/lms/BatchResourcesPanel";
+
+type CohortType = "regular" | "prerequisite" | "catch_up";
+interface Slot { name: string; days: number[]; start: string; end: string }
+interface Cohort {
+  id: string; code: string; name: string; type: CohortType; calendar: "coe" | "voe" | null; status: string; courseId: string | null; courseCode: string | null; courseName: string | null;
+  start: string | null; end: string | null; capacity: number | null; members: number; units: number; classes?: number; intakeName?: string | null; unitCode?: string | null; currentUnit: { index: number; code: string } | null; slot: Slot | null;
+}
+/** COHORT CONTAINERS (owner, 2026-11-30): a cohort holds one Regular, one Prerequisite and one Catch-up batch; the cohort and its Regular batch start the same day. */
+interface CohortGroup { id: string; courseId: string; calendar: "coe" | "voe"; name: string; start: string; capacity: number | null; batches: Partial<Record<CohortType, string>>;
+  imported?: boolean; homeStudents?: number; unitsFinished?: number; unitsTotal?: number; catchUp?: number; catchUps?: string[];
+  /** PARALLEL-BATCHES (owner, 2026-12-02): more Regular / PreReq batches of this intake side (own room and times, same days and units). */
+  parallels?: { id: string; type: CohortType }[] }
+interface Exceptions {
+  exempt: { enrolmentId: string; student: string; unit: string; unitName: string | null; outcome: string | null }[];
+  ourAddOns: { enrolmentId: string; student: string; unit: string | null; batchId: string; cohort: string; cohortType: string | null; start: string | null; end: string | null; slot: string | null; progress: string }[];
+  guests: { enrolmentId: string; student: string; role: string; unit: string | null; homeCohort: string | null; reason: string | null }[];
+  attention: { enrolmentId: string; student: string; tag: string; canReturn: boolean; expectedReturn: string | null; problems: number }[];
+}
+interface CatchUpNeed { enrolmentId: string; student: string; unitId: string; code: string; name: string; kind: string | null; catchUpRow: string | null; catchUpStart: string | null; catchUpEnd: string | null }
+interface IntakeCalendar {
+  units: { unitId: string; code: string; name: string; order: number; intake: { type: CohortType; start: string; end: string }[] | null; nextStart: string | null }[];
+  students: { enrolmentId: string; name: string; units: Record<string, { state: "finished" | "placed" | "missing"; label: string; start?: string; end?: string }>;
+    outside?: { code: string; name: string | null; decision: "pending" | "credit_transfer" | "added_to_course" | "ignored"; courseUnit: string | null }[] }[];
+}
+type AssignTarget = { enrolmentId: string; unitId: string; student: string; code: string };
+// INTAKE-ENROL (owner 2026-12-01): students not in an intake, shown inside each intake as Not assigned; Enrol with the PreReq and Regular start.
+// rule-policy: technical intake-enrol 2026-12-01 owner (INTAKE-ENROL): data shapes of intake_enrol_options; no configurable value.
+interface EnrolStudent { studentId: string; name: string; number: string | null; calendar: "coe" | "voe"; courses: string[]; applications: string[]; missing: string[];
+  fromAxcelerate?: { code: string; status: string | null; start: string | null }[];
+  /** ASSIGN-PREFILL (owner 2026-12-02): what the student chose on their application, per course. */
+  chosen?: Record<string, { calendar: "coe" | "voe" | null; start: string | null; prereq: string | null }> }
+interface EnrolStart { date: string; end?: string; units: string }
+// rule-policy: technical intake-enrol 2026-12-01 owner (INTAKE-ENROL): data shapes of intake_enrol_options; no configurable value.
+interface EnrolSide { groupId: string; courseId: string; calendar: "coe" | "voe"; regularStarts: EnrolStart[]; prereqStarts: EnrolStart[]; hasPrereq: boolean }
+interface EnrolOptions { canDirect: boolean; students: EnrolStudent[]; sides: EnrolSide[] }
+interface PlanUnit { unitId: string; code: string; name: string; start: string; end: string; cycle: number | null; classDays: number | null; prerequisites: string[]; holidays: { label: string }[] }
+interface Plan { units: PlanUnit[]; missingUnits: { code: string }[]; warnings: string[]; roomClashes: { date: string; unit: string | null }[]; start: string | null; end: string | null }
+interface DetailUnit { batchId: string; unitId: string; code: string; name: string; start: string; end: string; sessions: number; status: string; trainer: string | null; current: boolean; done: boolean; fromMaster: boolean; prerequisites: string[]; holidays: string[] }
+interface DetailStudent { enrolmentId: string; name: string; role: "home" | "add_on" | "guest"; unitId: string | null; status: string; onBreak: boolean; waitingPrereq?: boolean; units: Record<string, string> }
+interface Detail { units: DetailUnit[]; students: DetailStudent[]; candidates: { enrolmentId: string; name: string; homeCohort: string | null }[] }
+
+const TYPES: { id: CohortType; label: string }[] = [{ id: "regular", label: "Regular" }, { id: "prerequisite", label: "Prerequisite" }, { id: "catch_up", label: "Catch-up" }];
+const DAYS = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
+const STATUS_TONE: Record<string, string> = { planned: "bg-primary-100 text-primary-800", running: "bg-green-100 text-green-800", completed: "bg-background-200 text-foreground-700", closed: "bg-background-200 text-foreground-600" };
+const fmt = (s: string | null) => (s ? new Date(s.slice(0, 10) + "T00:00:00Z").toLocaleDateString(undefined, { day: "numeric", month: "short", year: "numeric", timeZone: "UTC" }) : "—");
+const slotText = (s: Slot | null) => (s ? `${s.days.map((d) => DAYS[d - 1]).join(", ")} ${s.start.slice(0, 5)}–${s.end.slice(0, 5)}` : "No class time");
+const input = "w-full rounded-lg border border-background-300 bg-background-50 px-3 py-2 text-sm";
+const btn = "rounded-md border border-background-300 px-3 py-1.5 text-sm font-semibold hover:bg-background-100 disabled:opacity-50";
+const btnPrimary = "rounded-md bg-primary-500 px-3 py-1.5 text-sm font-semibold text-background-50 disabled:opacity-50";
+
+/** LMS › Cohorts (owner, 2026-11-30): by course, three kinds of batch side by side. Regular follows the CoE / VoE master calendar and the
+ * weekly class times; Prerequisite and Catch-up are made by hand for one unit with their own dates and classes. Students join any of them. */
+/** Saves a draft made before the batch existed: the new batch's units take the draft's dates (matched by unit and cycle). */
+async function saveDraftCalendar(batchId: string, draft: DraftDates[]) {
+  if (!draft.length) return null;
+  const { data, error } = await supabase.rpc("batch_calendar_get", { p_batch: batchId });
+  if (error) return error.message;
+  const rows = ((data as { rows?: { unitBatchId: string; unitId: string; cycle: number | null; start: string; end: string }[] }).rows ?? []).map((r) => ({ r, d: draft.find((x) => x.unitId === r.unitId && x.cycle === r.cycle) }))
+    .filter(({ r, d }) => d && (d.start !== r.start || d.end !== r.end)).map(({ r, d }) => ({ unitBatchId: r.unitBatchId, start: d!.start, end: d!.end }));
+  if (!rows.length) return null;
+  const saved = await supabase.rpc("batch_calendar_save", { p_batch: batchId, p_rows: rows });
+  return saved.error ? saved.error.message : null;
+}
+
+/** STUDENTS-BATCH-DRAWER (owner, 2026-12-07: "don't open a new page, only a drawer"): `focusBatch` = shown in a drawer, opened on that batch. */
+export default function CohortsPage({ focusBatch }: { focusBatch?: string } = {}) {
+  const focus = useRef(focusBatch);
+  // COHORTS-DRAWER-OPEN (owner, 2026-12-07: "don't deactivate all, let it be open"; replaces COHORTS-DRAWER-LOCKED): in the Students list's drawer
+  // the clicked batch (its course and CoE / VoE) is shown first; every other course and batch can still be picked.
+  // rule-policy: technical cohorts-drawer-open 2026-12-07 owner (COHORTS-DRAWER-OPEN): the drawer opens on the clicked batch; everything stays clickable; layout only, no configurable value.
+  // COHORTS-DRAWER-COURSE-LOCKED (owner, 2026-12-07: "don't allow the admin to click any other course other than the current course and the selected
+  // CoE / VoE"): in the drawer the other courses and the other CoE / VoE side are greyed out; the batches of this side stay clickable.
+  // rule-policy: technical cohorts-drawer-course-locked 2026-12-07 owner (COHORTS-DRAWER-COURSE-LOCKED): in the Students list's batch drawer only the clicked batch's course and CoE / VoE can be picked; its batches stay clickable; layout only, no configurable value.
+  const locked = focusBatch ?? "";
+  const [rows, setRows] = useState<Cohort[]>([]);
+  const [courses, setCourses] = useState<RtoCourse[]>([]);
+  const [selected, setSelected] = useState("");
+  const [canManage, setCanManage] = useState(false);
+  const [creating, setCreating] = useState<{ type: CohortType; course: string; group?: CohortGroup; assign?: AssignTarget; batchId?: string } | null>(null);
+  // CATCH-UP-ASSIGN (owner, 2026-12-01): per intake, the students and units that need a catch-up place.
+  const [catchNeed, setCatchNeed] = useState<Record<string, CatchUpNeed[]>>({});
+  // INTAKE-CALENDAR (owner, 2026-12-01): each intake's full calendar in master calendar order, with every student's units and the next run.
+  const [calendars, setCalendars] = useState<Record<string, IntakeCalendar>>({});
+  const [calOpen, setCalOpen] = useState<Record<string, boolean>>({});
+  const [cohortGroups, setCohortGroups] = useState<CohortGroup[]>([]);
+  const [open, setOpen] = useState<Record<string, boolean>>({});
+  const [pickCourse, setPickCourse] = useState("");
+  const [courseQuery, setCourseQuery] = useState("");
+  // INTAKE-COLUMNS (owner, 2026-12-02: "make the intakes vertical, the batches vertical, and the last column last"): Courses | Intakes | Batches |
+  // the chosen batch (or the intake's full calendar), each a column; the chosen intake per course and the chosen item per intake.
+  const [pickIntake, setPickIntake] = useState<Record<string, "coe" | "voe">>({});
+  // BATCH-DETAIL-BELOW (owner, 2026-12-02: "show the full detail of Regular or Catch-up properly"): the chosen batch (Regular first) or the
+  // full calendar shows in full width under the Intakes and Batches columns.
+  const [pickItem, setPickItem] = useState<Record<string, string>>({});
+  // ADD-STUDENT (owner, 2026-12-02: "allow me to add a student in the Regular and Catch-up batch with + Add student, showing who is waiting").
+  const [openTab, setOpenTab] = useState<"units" | "students">("units");
+  // BATCH-FILTER (owner, 2026-12-02: "once the student is finished with a catch-up batch, take it off this view; show it under All only; allow
+  // searching batch names").
+  const [showAllBatches, setShowAllBatches] = useState(false);
+  const [batchQuery, setBatchQuery] = useState("");
+  // ADD-BATCH-POPUP (owner, 2026-12-02: "+ Batch opens a popup to create a batch: Regular, PreReq or Catch-up, select it and give it a name").
+  type NewBatch = { g: CohortGroup; code: string; cal: "coe" | "voe"; canRegular: boolean; showPre: boolean; canPre: boolean; catchUps: number;
+    regularId?: string; prereqId?: string; end?: string | null; parallelCount?: number };
+  const [newBatch, setNewBatch] = useState<NewBatch | null>(null);
+  const [nb, setNb] = useState<{ type: "regular" | "prerequisite" | "catch_up"; name: string; busy: boolean; error: string; own?: boolean }>({ type: "catch_up", name: "", busy: false, error: "" });
+  // PARALLEL-BATCHES: another Regular / PreReq batch: its week (the first batch's days) and seats
+  const [pWeek, setPWeek] = useState<WeekRow[] | null>(null);
+  const [pProblems, setPProblems] = useState<string[]>([]);
+  const [pSeats, setPSeats] = useState("");
+  const isParallel = !!newBatch && ((nb.type === "regular" && !newBatch.canRegular) || (nb.type === "prerequisite" && !newBatch.canPre));
+  const [pendingName, setPendingName] = useState<{ group: string; name: string } | null>(null);
+  // rule-policy: technical add-batch-popup 2026-12-02 owner (ADD-BATCH-POPUP): the suggested name only; the admin can change it. No configurable value.
+  const nbDefault = (x: NewBatch, type: string) => `${x.code} ${x.cal === "coe" ? "CoE" : "VoE"} ${type === "regular" ? "batch" : type === "prerequisite" ? "Prerequisite batch" : `Catch-up ${x.catchUps + 1}`}`
+    + ((type === "regular" && !x.canRegular) || (type === "prerequisite" && !x.canPre) ? ` ${(x.parallelCount ?? 0) + 2}` : "");
+  const openNewBatch = (x: NewBatch) => {
+    const type = x.canRegular ? "regular" : x.showPre && x.canPre ? "prerequisite" : "catch_up";
+    // rule-policy: technical add-batch-popup 2026-12-02 owner (ADD-BATCH-POPUP): the new batch's kind and name; the server checks it. No configurable value.
+    setNb({ type, name: nbDefault(x, type), busy: false, error: "" }); setDraft([]); setPWeek(null); setPProblems([]); setPSeats("10"); setNewBatch(x);
+  };
+  // ASSIGN-NEW-BATCH (owner, 2026-12-06: "inside the Assign batch popup allow adding a new batch, so the user doesn't jump screens"): the
+  // New batch window for a course's CoE / VoE side, opened from the batch list or over the Assign batch popup.
+  const newBatchFor = (courseId: string, code: string, cal: "coe" | "voe"): NewBatch | null => {
+    const g = cohortGroups.find((x) => x.courseId === courseId && x.calendar === cal);
+    if (!g) return null;
+    const of = (t: CohortType) => rows.find((r) => r.id === g.batches[t]);
+    const catchUps = (g.catchUps ?? (g.batches.catch_up ? [g.batches.catch_up] : [])).filter((id) => rows.some((r) => r.id === id)).length;
+    return { g, code, cal, canRegular: !of("regular"), showPre: !!hasPrereq[courseId], canPre: !of("prerequisite"), catchUps,
+      regularId: of("regular")?.id, prereqId: of("prerequisite")?.id, end: of("regular")?.end ?? null, parallelCount: (g.parallels ?? []).length };
+  };
+  // ENROL-ACTIVATE-OR-CREATE (owner, 2026-12-07): Enrol in batch's "Create a Regular batch" opens /admin/lms/cohorts?newBatch=<course>&cal=<coe|voe>:
+  // the course is shown and its New batch window opens once the page has loaded.
+  // rule-policy: technical enrol-activate-or-create 2026-12-07 owner (ENROL-ACTIVATE-OR-CREATE): Enrol in batch can activate a disabled batch or open the new-batch form for the course; the server checks both. No configurable value.
+  const askedNew = useRef(false);
+  useEffect(() => {
+    if (askedNew.current || !cohortGroups.length || !courses.length) return;
+    const q = new URLSearchParams(window.location.search);
+    const courseId = q.get("newBatch"); const cal = q.get("cal") === "voe" ? "voe" : "coe";
+    if (!courseId) return;
+    askedNew.current = true;
+    setPickCourse(courseId); setPickIntake((m) => ({ ...m, [courseId]: cal }));
+    const x = newBatchFor(courseId, courses.find((c) => c.id === courseId)?.code ?? "", cal);
+    if (x) openNewBatch(x); else setError("This course has no intake for that calendar yet: finish its setup first.");
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- once, when the courses and intakes have loaded
+  }, [cohortGroups, courses, rows]);
+  // AUTO-PARALLEL-BATCH (owner 2026-12-08): "Add batch" (the dashboard's "Regular batches full" opens /admin/lms/cohorts?addBatch=<intake side>)
+  // shows the suggested extra Regular batch in the Week preview; nothing is made until "Create batch".
+  // rule-policy: technical auto-parallel-batch 2026-12-08 owner (AUTO-PARALLEL-BATCH): the extra batch's week suggested from the first batch and the course's links; no configurable value.
+  const [addBatchFor, setAddBatchFor] = useState<string | null>(null);
+  const askedAdd = useRef(false);
+  useEffect(() => {
+    if (askedAdd.current || !cohortGroups.length) return;
+    const id = new URLSearchParams(window.location.search).get("addBatch");
+    if (!id) return;
+    askedAdd.current = true;
+    const g = cohortGroups.find((x) => x.id === id);
+    if (!g) { setError("That intake was not found."); return; }
+    setPickCourse(g.courseId); setPickIntake((m) => ({ ...m, [g.courseId]: g.calendar })); setAddBatchFor(g.id);
+  }, [cohortGroups]);
+  const closeAddBatch = () => {
+    setAddBatchFor(null);
+    const q = new URLSearchParams(window.location.search);
+    if (q.has("addBatch")) { q.delete("addBatch"); window.history.replaceState(window.history.state, "", `${window.location.pathname}${q.toString() ? `?${q}` : ""}`); }
+  };
+  /** The batch of that type the step just made in the intake side gets the typed name. */
+  const nameNew = async (group: string, type: string, name: string) => {
+    // rule-policy: technical add-batch-popup 2026-12-02 owner (ADD-BATCH-POPUP): the new batch's kind and name; the server checks it. No configurable value.
+    const { data } = await supabase.from("intake_batches").select("id,name").eq("group_id", group).eq("cohort_type", type).is("archived_at", null).order("created_at", { ascending: false }).limit(1);
+    const row = (data ?? [])[0] as { id: string; name: string | null } | undefined;
+    if (!row || !name.trim() || row.name === name.trim()) return null;
+    const { error: e } = await supabase.rpc("batch_rename", { p_batch: row.id, p_name: name.trim() });
+    return e ? e.message : null;
+  };
+  // BATCH-CALENDAR-CHOICE (owner, 2026-12-03: "give the user the option to inherit the master or create their own"): a new Regular batch can
+  // start with its own calendar (a copy of the master's dates that it then keeps).
+  const [draft, setDraft] = useState<DraftDates[]>([]);
+  const makeOwn = async (batchId: string) => {
+    const { error: e } = await supabase.rpc("batch_calendar_choose", { p_batch: batchId, p_own: true });
+    if (e) return e.message;
+    return draft.length ? saveDraftCalendar(batchId, draft) : null;
+  };
+  const createBatch = async () => {
+    if (!newBatch) return;
+    const x = newBatch, name = nb.name.trim();
+    if (!name) { setNb((s) => ({ ...s, error: "Give the batch a name." })); return; }
+    setNb((s) => ({ ...s, busy: true, error: "" }));
+    if (isParallel) {
+      // PARALLEL-BATCHES: another Regular / PreReq batch with its own week and seats
+      const seats = pSeats.trim() ? Number(pSeats) : null;
+      const { data, error: e } = await supabase.rpc("parallel_batch_add", { p_group: x.g.id, p_type: nb.type, p_name: name, p_seats: seats,
+        p_week: (pWeek ?? []).map((w) => ({ weekday: w.weekday, startTime: w.start, endTime: w.end, type: w.type, roomId: w.roomId || null, trainerId: w.trainerId || null })) });
+      if (e) { setNb((s) => ({ ...s, busy: false, error: e.message })); return; }
+      const made = data as { name: string; classes: number; batchId?: string };
+      const ownError = nb.type === "regular" && nb.own && made.batchId ? await makeOwn(made.batchId) : null;
+      if (nb.type === "regular" && nb.own && made.batchId && !ownError) { const id = made.batchId; setPickItem((m) => ({ ...m, [x.g.id]: id })); }
+      // rule-policy: technical batch-calendar-choice 2026-12-03 owner (BATCH-CALENDAR-CHOICE): reports what was made; the server checks it. No configurable value.
+      setNewBatch(null); setNotice(`${made.name} made with ${made.classes} classes, the same days and units as the first batch.${ownError ? ` Its own calendar was not set: ${ownError}` : nb.type === "regular" && nb.own ? " It has its own calendar." : ""}`);
+      await load(); return;
+    }
+    if (nb.type === "prerequisite") {
+      // its start date and weekly classes are set in the PreReq form; the name is given when it is made
+      setPendingName({ group: x.g.id, name }); setNewBatch(null);
+      setCreating({ type: "prerequisite", course: x.g.courseId, group: x.g }); setNotice("");
+      return;
+    }
+    if (nb.type === "catch_up") {
+      const { data, error: e } = await supabase.rpc("catch_up_batch_create", { p_group: x.g.id, p_name: name });
+      if (e) { setNb((s) => ({ ...s, busy: false, error: e.message })); return; }
+      const made = data as { name: string; reused?: boolean };
+      setNewBatch(null); setNotice(made.reused ? `${made.name}: the empty catch-up batch is used for it.` : `${made.name} added to ${x.g.name}.`);
+      await load(); return;
+    }
+    const { data, error: e } = await supabase.rpc("intake_onboard", { p_course: x.g.courseId });
+    if (e) { setNb((s) => ({ ...s, busy: false, error: e.message })); return; }
+    const r = data as { skipped?: { calendar: string; reason: string }[] };
+    const renameError = await nameNew(x.g.id, "regular", name);
+    // rule-policy: technical add-batch-popup 2026-12-02 owner (ADD-BATCH-POPUP): the new batch's kind and name; the server checks it. No configurable value.
+    const { data: made } = await supabase.from("intake_batches").select("id").eq("group_id", x.g.id).eq("cohort_type", "regular").is("archived_at", null).limit(1);
+    if (!(made ?? []).length) {
+      const why = (r.skipped ?? []).filter((s) => s.calendar === x.cal).map((s) => s.reason).join("; ");
+      setNb((s) => ({ ...s, busy: false, error: `The Regular batch was not made${why ? `: ${why}` : ""}.` })); return;
+    }
+    const madeId = (made as { id: string }[])[0].id;
+    const ownError = nb.own ? await makeOwn(madeId) : null;
+    if (nb.own && !ownError) setPickItem((m) => ({ ...m, [x.g.id]: madeId }));
+    setNewBatch(null); setNotice(renameError ? `Regular batch made; its name was not changed: ${renameError}` : ownError ? `${name} made; its own calendar was not set: ${ownError}` : `${name} made${nb.own ? " with its own calendar" : ""}.`);
+    await load();
+  };
+  // SHRINK-COLUMNS (owner, 2026-12-02: "allow me to shrink all verticals"): Courses, Intakes and Batches fold to a thin strip; remembered.
+  // BATCH-DETAIL-TABS (owner, 2026-12-03: "two views with a button: Session weekly timetable and Sessions delivered, not one after the other").
+  const [detailView, setDetailView] = useState<"week" | "delivered" | "calendar">("week");
+  // BATCH-STUDENTS-POPUP (owner, 2026-12-03): the student count on a batch opens its students and their enrolment view.
+  const [studentsOf, setStudentsOf] = useState<{ id: string; title: string } | null>(null);
+  const [shrunk, setShrunk] = useState<{ courses?: boolean; intakes?: boolean; batches?: boolean }>(() => {
+    try { return JSON.parse(localStorage.getItem("cohort-columns") ?? "{}") as { courses?: boolean; intakes?: boolean; batches?: boolean }; } catch { return {}; }
+  });
+  // SHRINK-ALL (owner, 2026-12-02: "minimising one minimises its parent and grandparents too"): Batches folds Intakes and Courses with it.
+  const shrink = (k: "courses" | "intakes" | "batches", v: boolean) => setShrunk((m) => {
+    const up = !v ? [k] : k === "batches" ? ["batches", "intakes", "courses"] : k === "intakes" ? ["intakes", "courses"] : ["courses"];
+    const next = { ...m, ...Object.fromEntries(up.map((x) => [x, v])) };
+    try { localStorage.setItem("cohort-columns", JSON.stringify(next)); } catch { /* per-viewer convenience only */ }
+    return next;
+  });
+  const strip = (label: string, open: () => void) => <div className="flex flex-col items-center gap-2 rounded-xl border border-background-200 bg-background-50 py-2 shadow-sm lg:min-h-[12rem]">
+    <button type="button" onClick={open} title={`Show ${label}`} aria-label={`Show ${label}`} className="rounded-md p-1 text-foreground-600 hover:bg-background-100"><i className="ri-arrow-right-s-line text-lg" aria-hidden="true" /></button>
+    <span className="text-[11px] font-semibold uppercase tracking-wide text-foreground-500 [writing-mode:vertical-rl]">{label}</span>
+  </div>;
+  const foldBtn = (k: "courses" | "intakes" | "batches") => <button type="button" onClick={() => shrink(k, true)} title="Shrink this column" aria-label={`Shrink ${k}`}
+    className="rounded p-0.5 text-foreground-400 hover:bg-background-100 hover:text-foreground-700"><i className="ri-arrow-left-s-line" aria-hidden="true" /></button>;
+  const [ready, setReady] = useState<Record<string, boolean> | null>(null);
+  // PREREQ-BATCH-AUTO (owner, 2026-11-30): a Prerequisite batch only for a course with prerequisite units.
+  const [hasPrereq, setHasPrereq] = useState<Record<string, boolean>>({});
+  // IMPORTED-INTAKE (owner, 2026-12-01): students imported from aXcelerate go to the course's Imported cohort / intake.
+  const [importWaiting, setImportWaiting] = useState<Record<string, number>>({});
+  const [enrolOpts, setEnrolOpts] = useState<EnrolOptions | null>(null);
+  const [placing, setPlacing] = useState("");
+  const [error, setError] = useState("");
+  const [notice, setNotice] = useState("");
+  // LOADING-STATES (owner 2026-12-03): skeleton until the batches and the course list have loaded; "No batches yet" only after that.
+  const [loadState, setLoadState] = useState<"loading" | "done" | "failed">("loading");
+  const [coursesLoaded, setCoursesLoaded] = useState(false);
+
+  const load = useCallback(async () => {
+    // COHORTS-FAST-OPEN (owner 2026-12-09: "it takes a lot of time, the user can think nothing is running"): the enrol options (slow on
+    // hosted) load on their own; the batches show as soon as they are read.
+    void supabase.rpc("intake_enrol_options").then((eo) => setEnrolOpts(eo.error ? null : eo.data as EnrolOptions));
+    const [{ data, error: e }, g, w] = await Promise.all([supabase.rpc("cohorts_overview"), supabase.rpc("cohort_groups_overview"), supabase.rpc("imported_waiting")]);
+    setImportWaiting(w.error ? {} : (w.data ?? {}) as Record<string, number>);
+    // rule-policy: technical catch-up-deferred-only 2026-12-03 owner (CATCH-UP-DEFERRED-ONLY): finished catch-up batches closed and listed; no configurable value.
+    await supabase.rpc("catch_up_close_finished");
+    const fin = await supabase.rpc("catch_up_finished_ids");
+    FINISHED_CATCH_UPS = new Set(((fin.data ?? []) as string[]));
+    if (e || g.error) { setError((e ?? g.error)?.message ?? "Cohorts did not load."); setLoadState((s) => s === "done" ? s : "failed"); return; }
+    setRows((data ?? []) as Cohort[]);
+    // RESOURCE-CALENDAR (owner 2026-12-03): "Open batch" from the Resource calendar opens /admin/lms/cohorts?batch=<id> on that batch.
+    // rule-policy: technical resource-calendar 2026-12-03 owner (RESOURCE-CALENDAR): a link straight to a batch; no configurable value.
+    const want = focus.current ?? new URLSearchParams(window.location.search).get("batch");
+    const hit = want ? ((data ?? []) as Cohort[]).find((r) => r.id === want) : undefined;
+    if (hit) { if (hit.courseId) setPickCourse(hit.courseId); if (hit.courseId && hit.calendar) setPickIntake((m) => ({ ...m, [hit.courseId!]: hit.calendar! }));
+      // STUDENTS-BATCH-DRAWER (owner, 2026-12-07: "don't open this popup in the drawer by default, without the user clicking"): in the drawer the
+      // batch's course and intake are shown; its window opens only when the batch is clicked.
+      // rule-policy: technical students-batch-drawer 2026-12-07 owner (STUDENTS-BATCH-DRAWER): a batch chip on the Students list opens the batch in a drawer over the list; layout only, no configurable value.
+      if (!focus.current) setSelected(hit.id); }
+    const list = (g.data ?? []) as CohortGroup[];
+    setCohortGroups(list);
+    setLoadState("done");
+    const needs = await Promise.all(list.map(async (x) => [x.id, ((await supabase.rpc("cohort_catch_up_needed", { p_group: x.id })).data ?? []) as CatchUpNeed[]] as const));
+    setCatchNeed(Object.fromEntries(needs));
+    const cals = await Promise.all(list.map(async (x) => [x.id, ((await supabase.rpc("cohort_group_calendar", { p_group: x.id })).data ?? null) as IntakeCalendar | null] as const));
+    setCalendars(Object.fromEntries(cals.filter(([, c]) => c)) as Record<string, IntakeCalendar>);
+  }, []);
+  useEffect(() => {
+    void load();
+    rto<{ rtoManager: boolean; admin: boolean }>("me").then((me) => setCanManage(me.rtoManager || me.admin)).catch(() => undefined);
+    rto<RtoCourse[]>("course_list").then(async (list) => {
+      setCourses(list);
+      // Ready for a regular cohort: a CoE or VoE master calendar saved and that week booked (weekly / daily timetable).
+      const out: Record<string, boolean> = {};
+      const pres: Record<string, boolean> = {};
+      await Promise.all(list.map(async (x) => {
+        // INTAKES-ONLY-AFTER-SETUP (owner 2026-12-01): offered only when the whole setup wizard is finished (both calendars, both
+        // batch weeks, the PreReq calendars when needed); it used to be enough for one calendar to have its week.
+        const [rd, pre] = await Promise.all([
+          supabase.rpc("course_setup_ready", { p_course: x.id }),
+          supabase.rpc("course_prereq_units", { p_course: x.id }),
+        ]);
+        out[x.id] = rd.data === true;
+        pres[x.id] = ((pre.data as unknown[] | null) ?? []).length > 0;
+      }));
+      setReady(out);
+      setHasPrereq(pres);
+      setCoursesLoaded(true);
+    }).catch(() => { setReady((r) => r ?? {}); setCoursesLoaded(true); });
+  }, [load]);
+  const current = rows.find((r) => r.id === selected) ?? null;
+  const remove = async (c: Cohort) => {
+    setError(""); setNotice("");
+    const { error: e } = await supabase.rpc("cohort_delete", { p_cohort: c.id });
+    if (e) { setError(e.message); return; }
+    if (selected === c.id) setSelected("");
+    setNotice(`${c.name} was removed.`);
+    await load();
+  };
+  // Every course, with its batches; courses that have batches first.
+  const groups = useMemo(() => {
+    const ids = [...new Set([...rows.map((r) => r.courseId ?? ""), ...courses.map((c) => c.id)])].filter(Boolean);
+    return ids.map((id) => {
+      const c = courses.find((x) => x.id === id);
+      const mine = rows.filter((r) => r.courseId === id);
+      return { id, code: c?.code ?? mine[0]?.courseCode ?? "", name: c?.name ?? mine[0]?.courseName ?? "", rows: mine };
+    }).sort((a, b) => Number(!a.rows.length) - Number(!b.rows.length) || a.code.localeCompare(b.code));
+  }, [rows, courses]);
+  // FOLDED (owner 2026-12-01: "always minimize"): a course opens only when clicked.
+  // An intake's batches, all its catch-up batches included (an intake can have several): they are not "older batches" (owner, 2026-12-01:
+  // Himani's second catch-up batch showed under Older batches as if it were outside the course).
+  const grouped = useMemo(() => new Set(cohortGroups.flatMap((g) => [...Object.values(g.batches), ...(g.catchUps ?? [])].filter(Boolean) as string[])), [cohortGroups]);
+  const placeImported = async (course: string) => {
+    setPlacing(course); setError(""); setNotice("");
+    const { data, error: e } = await supabase.rpc("imported_place_course", { p_course: course });
+    setPlacing("");
+    if (e) { setError(e.message); return; }
+    const r = data as { students: number; results: { error?: string; waiting?: string; reason?: string; placed?: number; finished?: number; catchUp?: number }[] };
+    const failed = r.results.filter((x) => x.error);
+    // IMPORT-SETUP-GATE: students wait while the course setup does not match the master calendar
+    const waiting = r.results.filter((x) => x.waiting === "setup");
+    const placed = r.students - failed.length - waiting.length;
+    if (placed) setNotice(`${placed} of ${r.students} imported student${r.students === 1 ? "" : "s"} placed in the Imported cohort.`);
+    if (waiting.length) setError(`${waiting.length} imported student${waiting.length === 1 ? " is" : "s are"} waiting. ${waiting[0].reason ?? "Finish the course setup first."}`);
+    else if (failed.length) setError(`${failed.length} imported student${failed.length === 1 ? " was" : "s were"} not placed: ${failed[0].error}`);
+    await load();
+  };
+  const assignExisting = async (g: CohortGroup, n: CatchUpNeed) => {
+    setError(""); setNotice("");
+    const { error: e } = await supabase.rpc("catch_up_assign", { p_group: g.id, p_enrolment: n.enrolmentId, p_unit: n.unitId });
+    if (e) { setError(e.message); return; }
+    setNotice(`${n.student} placed in the catch-up class for ${n.code}.`);
+    await load();
+  };
+  /** Removes one intake with its batches; returns the refusal, if any (the caller shows it). */
+  const removeGroup = async (g: CohortGroup): Promise<string> => {
+    const { error: e } = await supabase.rpc("cohort_group_delete", { p_group: g.id });
+    return e ? `${g.name}: ${e.message}` : "";
+  };
+  /** A cohort: its three batches side by side; units are added to its Prerequisite and Catch-up batches. */
+  // INTAKE-CARDS (owner, 2026-12-01: "two intakes, one regular and one imported, each with its 3 batches inside, and make them shrinkable"):
+  // an intake is a card that folds; open, it always shows its Regular, Prerequisite and Catch-up batches side by side.
+  // ONE-ROLLING-INTAKE: the Regular and Prerequisite batches keep running: the next cycles of the master calendar are added
+  const [rolling, setRolling] = useState("");
+  const rollForward = async (g: CohortGroup) => {
+    setRolling(g.id); setError(""); setNotice("");
+    const { data, error: e } = await supabase.rpc("intake_roll_forward", { p_group: g.id, p_until: null });
+    setRolling("");
+    if (e) { setError(e.message); return; }
+    const r = data as { units: number; prerequisiteUnits: number; classes: number; end: string | null };
+    setNotice(r.units || r.prerequisiteUnits ? `${g.name}: ${r.units} Regular and ${r.prerequisiteUnits} Prerequisite unit run(s) added with ${r.classes} classes; it now runs until ${fmt(r.end)}.`
+      : `${g.name} already runs until ${fmt(r.end)} (18 months ahead).`);
+    await load();
+  };
+  // INTAKE-ON-ONBOARD (owner, 2026-12-01): the course's CoE and VoE intakes, each from its master calendar's first start, with its
+  // Regular (master calendar + weekly class times), Prerequisite (when the course has prerequisite units) and Catch-up batches.
+  const [onboarding, setOnboarding] = useState("");
+  // COURSE-GO-LIVE-REPORT (owner 2026-12-01: "after the wizard finished we need to create the intakes and batches"): after creating, the
+  // course's go-live check says what is still missing (for example a CoE batch week never saved), with Continue setup.
+  const [stillMissing, setStillMissing] = useState<{ courseId: string; code: string; missing: string[] } | null>(null);
+  // LAND-ON-INTAKES (owner 2026-12-01): the setup wizard ends here and passes on whether the course went live.
+  const landed = (useLocation().state ?? null) as { goLive?: { courseId: string; code: string; active: boolean; missing: string[] } } | null;
+  useEffect(() => {
+    const g = landed?.goLive;
+    // rule-policy: technical land-on-intakes 2026-12-01 owner (LAND-ON-INTAKES): message after the setup wizard; fixed, no configurable value.
+    if (!g) return;
+    if (g.active) setNotice(`${g.code} is set up and live: its batches are ready and students can be enrolled.`);
+    else setStillMissing({ courseId: g.courseId, code: g.code, missing: g.missing.length ? g.missing : ["The course could not be made live."] });
+    window.history.replaceState({}, "");
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- once, when the wizard hands over
+  }, []);
+  const onboard = async (courseId: string, code: string) => {
+    setOnboarding(courseId); setError(""); setNotice(""); setStillMissing(null);
+    const { data, error: e } = await supabase.rpc("intake_onboard", { p_course: courseId });
+    setOnboarding("");
+    if (e) { setError(e.message); return; }
+    const r = data as { created: { calendar: string; start: string }[]; skipped: { calendar: string; reason: string }[] };
+    setNotice(r.created.length ? `${code}: ${r.created.map(c => `${c.calendar.toUpperCase()} batches from ${fmt(c.start)}`).join(" and ")} created.`
+      + (r.skipped.filter(s => s.reason !== "has an intake").map(s => ` ${s.calendar.toUpperCase()}: ${s.reason}.`).join(""))
+      : `${code}: nothing to create (${r.skipped.map(s => `${s.calendar.toUpperCase()} ${s.reason}`).join(", ")}).`);
+    const live = await supabase.rpc("course_go_live", { p_course: courseId });
+    const report = (live.data ?? null) as { active?: boolean; missing?: string[] } | null;
+    // rule-policy: technical course-go-live-report 2026-12-01 owner (COURSE-GO-LIVE-REPORT): report after creating the intakes; fixed, no configurable value.
+    if (report && !report.active && report.missing?.length) setStillMissing({ courseId, code, missing: report.missing });
+    else if (report?.active) setNotice((n) => `${n} ${code} is live: students can be enrolled.`);
+    await load();
+  };
+  const [addingCatchUp, setAddingCatchUp] = useState("");
+  const addCatchUp = async (g: CohortGroup) => {
+    setAddingCatchUp(g.id); setError(""); setNotice("");
+    const { data, error: e } = await supabase.rpc("catch_up_batch_create", { p_group: g.id, p_name: null });
+    setAddingCatchUp("");
+    if (e) { setError(e.message); return; }
+    // CATCH-UP-REUSE (owner, 2026-12-01): an empty catch-up batch is filled first; no second empty one is made.
+    const made = data as { name: string; reused?: boolean };
+    setNotice(made.reused ? `${made.name} is still empty: use it first (+ Unit on its row). A new catch-up batch is made once it has units.` : `${made.name} added to ${g.name}.`);
+    await load();
+  };
+  /** An intake side's full calendar (units in master calendar order, each student's progress). */
+  const calendarBlock = (g: CohortGroup, label?: string, always = false) => calendars[g.id] ? (() => {
+        const cal = calendars[g.id];
+        const show = always || (calOpen[g.id] ?? !!g.imported);
+        const TYPE_LABEL: Record<string, string> = { regular: "Regular", prerequisite: "Prerequisite", catch_up: "Catch-up" };
+        const tone: Record<string, string> = { finished: "bg-green-100 text-green-800", placed: "bg-primary-100 text-primary-800", missing: "bg-red-100 text-red-800" };
+        return <div className="border-t border-background-200 px-3 pb-3">
+          <button type="button" aria-expanded={show} disabled={always} onClick={() => setCalOpen((c) => ({ ...c, [g.id]: !show }))} className="flex w-full items-center gap-2 py-2 text-left">
+            {/* // rule-policy: technical intake-calendar-tabs 2026-12-02 owner (INTAKE-CALENDAR-TABS): heading display only; no configurable value. */}
+            {always ? <span className={`rounded px-1.5 py-0.5 text-[11px] font-bold text-white ${g.calendar === "coe" ? "bg-primary-600" : "bg-sky-700"}`}>{label}</span>
+              : <i className={`ri-arrow-right-s-line text-lg text-foreground-500 transition ${show ? "rotate-90" : ""}`} aria-hidden="true" />}
+            <span className="text-sm font-semibold text-foreground-900">{always ? "Full calendar" : label ? `${label} full calendar` : "Full calendar"}</span>
+            <span className="text-xs text-foreground-500">{cal.units.length} units in master calendar order{cal.students.length ? ` · ${cal.students.length} student${cal.students.length === 1 ? "" : "s"}` : ""}</span>
+          </button>
+          {show && cal.students.length ? <ul className="mb-2 space-y-2 rounded-md border border-background-200 p-2" aria-label="Students' progress">
+            {cal.students.map((st) => <li key={st.enrolmentId} className="grid gap-1 sm:grid-cols-[12rem_1fr] sm:items-center">
+              <Link className="truncate text-xs font-semibold text-primary-700 hover:underline" to={`/admin/lms/enrolments?enrolment=${st.enrolmentId}`}>{st.name}</Link>
+              <PhaseProgress compact units={cal.units.map((u) => st.units[u.unitId] ?? { state: "missing", label: "Missing" })} />
+            </li>)}
+          </ul> : null}
+          {show ? <div className="overflow-x-auto rounded-md border border-background-200">
+            <table className="w-full min-w-[640px] text-left text-xs">
+              <thead className="bg-background-100 text-[11px] uppercase text-foreground-500"><tr>
+                <th className="px-2 py-1.5">#</th><th className="px-2 py-1.5">Unit</th><th className="px-2 py-1.5">In these batches</th><th className="px-2 py-1.5">Next run (master calendar)</th>
+                {cal.students.map((st) => <th key={st.enrolmentId} className="px-2 py-1.5 normal-case">{st.name}</th>)}
+              </tr></thead>
+              <tbody>{cal.units.map((u) => <tr key={u.unitId} className="border-t border-background-100 align-top">
+                <td className="px-2 py-1.5 tabular-nums text-foreground-500">{u.order}</td>
+                <td className="px-2 py-1.5"><b>{u.code}</b><div className="text-[11px] text-foreground-500">{u.name}</div></td>
+                <td className="px-2 py-1.5">{u.intake?.length ? u.intake.map((x, i) => <div key={i}>{fmt(x.start)} – {fmt(x.end)} <span className="text-foreground-500">({TYPE_LABEL[x.type] ?? x.type})</span></div>) : <span className="text-foreground-400">Not in these batches</span>}</td>
+                <td className="px-2 py-1.5">{u.nextStart ? fmt(u.nextStart) : <span className="text-foreground-400">Not in the master calendar ahead</span>}</td>
+                {cal.students.map((st) => { const x = st.units[u.unitId]; return <td key={st.enrolmentId} className="px-2 py-1.5">
+                  {x ? <><span className={`whitespace-nowrap rounded-full px-2 py-0.5 text-[11px] font-semibold ${tone[x.state]}`}>{x.state === "finished" ? "Finished · " : ""}{x.label === "Other batch" ? "Next cycle" : x.label}</span>
+                    {x.state === "placed" && x.start ? <div className="mt-0.5 text-[11px] text-foreground-500">{fmt(x.start)} – {fmt(x.end ?? null)}</div> : null}</> : "—"}</td>; })}
+              </tr>)}</tbody>
+              {cal.students.length ? <tfoot className="border-t border-background-200 bg-background-50 text-[11px]"><tr>
+                <td colSpan={4} className="px-2 py-1.5 font-semibold text-foreground-700">Finished / placed / missing</td>
+                {cal.students.map((st) => { const v = Object.values(st.units); const c = (k: string) => v.filter((x) => x.state === k).length;
+                  return <td key={st.enrolmentId} className="px-2 py-1.5"><b className="text-green-800">{c("finished")}</b> / <b className="text-primary-800">{c("placed")}</b> / <b className="text-red-700">{c("missing")}</b></td>; })}
+              </tr>
+              {cal.students.some((st) => st.outside?.length) ? <tr className="border-t border-background-200 align-top">
+                <td colSpan={4} className="px-2 py-1.5 font-semibold text-foreground-700">Units outside the course (from aXcelerate)
+                  <div className="font-normal text-foreground-500">Decide on the student's enrolment: credit transfer, added to the course, or ignore.</div></td>
+                {cal.students.map((st) => <td key={st.enrolmentId} className="space-y-0.5 px-2 py-1.5">{st.outside?.length ? st.outside.map((o) => <div key={o.code}>
+                  <Link className="font-semibold text-primary-700 hover:underline" to={`/admin/lms/enrolments?enrolment=${st.enrolmentId}`}>{o.code}</Link>{" "}
+                  <span className={`rounded-full px-1.5 text-[10px] font-semibold ${o.decision === "pending" ? "bg-red-100 text-red-800" : "bg-background-200 text-foreground-600"}`}>
+                    {o.decision === "pending" ? "Needs a decision" : o.decision === "credit_transfer" ? `CT for ${o.courseUnit ?? ""}` : o.decision === "added_to_course" ? "Added to course" : "Ignored"}</span></div>) : "—"}</td>)}
+              </tr> : null}</tfoot> : null}
+            </table>
+          </div> : null}
+        </div>;
+  })() : null;
+  // ONE-INTAKE-TWO-BATCHES (owner, 2026-12-01: "we should see the CoE batch and the VoE batch; the intake name is coming as the batch name"):
+  // a course shows ONE intake card holding its CoE batch and VoE batch side by side (each the Regular batch of that calendar's intake),
+  // the Prerequisite batches when the course has prerequisite units, and the Catch-up batches. A side not set up yet says what it needs.
+  // ASSIGN-POPUP (owner 2026-12-01: "click '1 to assign': a popup to choose the PreReq batch, then the Regular batch from it, and Assign batch"):
+  // the course's Students to assign cards in a popup; the intake stays as it is.
+  const [assignFor, setAssignFor] = useState<string | null>(null);
+  const [assignError, setAssignError] = useState("");
+  const openAssign = (courseId: string) => { setAssignError(""); setAssignFor(courseId); };
+  const intakeCard = (courseId: string, code: string, list: CohortGroup[]) => {
+    const coe = list.find((x) => x.calendar === "coe"), voe = list.find((x) => x.calendar === "voe");
+    const sides = [coe, voe].filter((x): x is CohortGroup => !!x);
+    const batchOf = (g: CohortGroup, t: CohortType) => rows.find((r) => r.id === g.batches[t]);
+    const members = sides.reduce((n, g) => n + TYPES.reduce((m, t) => m + (batchOf(g, t.id)?.members ?? 0), 0), 0);
+    const missing = (cal: "coe" | "voe") => <div className="space-y-2 text-xs">
+      <p className="rounded border border-dashed border-amber-300 bg-amber-50 p-2 text-amber-900">Not set up yet: it needs the {cal === "coe" ? "CoE" : "VoE"} master calendar and the {cal === "coe" ? "CoE" : "VoE"} batch week: its classes, rooms, trainers and times.</p>
+      {canManage ? <div className="flex flex-wrap gap-1">
+        <Link to={`/admin/lms/courses?course=${encodeURIComponent(courseId)}&setup=1`} className="rounded bg-primary-600 px-2 py-0.5 text-[11px] font-semibold text-white hover:bg-primary-700">Finish setup</Link>
+        <button type="button" disabled={onboarding === courseId} onClick={() => void onboard(courseId, code)} className="rounded border border-background-300 bg-background-50 px-2 py-0.5 text-[11px] font-semibold text-primary-700 hover:bg-background-100 disabled:opacity-50">{onboarding === courseId ? "Creating…" : `Create the ${cal === "coe" ? "CoE" : "VoE"} batch`}</button>
+      </div> : null}
+    </div>;
+    const rollAll = async () => { for (const g of sides) await rollForward(g); };
+    // NO-ORPHANS (owner, 2026-12-01: "deleting the intake must delete its sub-batches too"): the intake's batches go with it (cohort_group_delete),
+    // and so do the course's leftover batches outside any intake that nobody is in.
+    // REMOVE-ALL-ERRORS (owner 2026-12-03, hosted e2e finding): every refusal is shown (it was ignored), with what was removed.
+    const removeAll = async () => {
+      setError(""); setNotice("");
+      const refused: string[] = [], removed: string[] = [];
+      for (const g of sides) { const why = await removeGroup(g); if (why) refused.push(why); else removed.push(g.name); }
+      for (const r of rows.filter((x) => x.courseId === courseId && !grouped.has(x.id) && !x.members)) {
+        const { error: e } = await supabase.rpc("cohort_delete", { p_cohort: r.id });
+        if (e) refused.push(`${r.name}: ${e.message}`); else removed.push(r.name);
+      }
+      if (removed.length) setNotice(`Removed: ${removed.join(", ")}.`);
+      if (refused.length) setError(`Not removed: ${refused.join(" · ")}`);
+      await load();
+    };
+    const cal = pickIntake[courseId] ?? (coe || !voe ? "coe" : "voe");
+    const g = cal === "coe" ? coe : voe;
+    const name = cal === "coe" ? "CoE" : "VoE";
+    const catchUps = g ? (g.catchUps ?? (g.batches.catch_up ? [g.batches.catch_up] : [])).map((id) => rows.find((r) => r.id === id)).filter((x): x is Cohort => !!x) : [];
+    const parallelOf = (x: CohortGroup, t: CohortType) => (x.parallels ?? []).filter((p) => p.type === t).map((p) => rows.find((r) => r.id === p.id)).filter((r): r is Cohort => !!r);
+    const lines: { c: Cohort | undefined; kind: string; follows: string }[] = g ? [
+      { c: batchOf(g, "regular"), kind: "Regular", follows: `Master ${name} calendar` },
+      ...parallelOf(g, "regular").map((c) => ({ c, kind: "Regular", follows: `Master ${name} calendar · own room and times` })),
+      ...(hasPrereq[courseId] ? [{ c: batchOf(g, "prerequisite"), kind: "PreReq", follows: `Master ${name} PreReq calendar` }] : []),
+      ...parallelOf(g, "prerequisite").map((c) => ({ c, kind: "PreReq", follows: `Master ${name} PreReq calendar · own room and times` })),
+      ...catchUps.map((c) => ({ c, kind: "Catch-up", follows: "Its own dates" })),
+    ] : [];
+    // rule-policy: technical cohorts-drawer-open 2026-12-07 owner (COHORTS-DRAWER-OPEN): the drawer opens on the clicked batch; everything stays clickable; layout only, no configurable value.
+    const item = g ? (pickItem[g.id] && (pickItem[g.id] === "calendar" || lines.some((l) => l.c?.id === pickItem[g.id])) ? pickItem[g.id] : locked && lines.some((l) => l.c?.id === locked) ? locked : lines.find((l) => l.c)?.c?.id ?? "calendar") : "";
+    const studentsOf = (c: Cohort) => Math.max(c.members, activity[c.id]?.students ?? 0);
+    // rule-policy: technical new-batch-when-full 2026-12-07 owner (NEW-BATCH-WHEN-FULL): a new batch only once every active Regular / PreReq batch of the side is full; seats as shown (Allowed / Filled); no configurable value.
+    const freeSeats = lines.filter((l) => l.c && l.c.type !== "catch_up" && !inactive[l.c.id] && (seats[l.c.id]?.filled ?? l.c.members) < (seats[l.c.id]?.allowed ?? 10)).map((l) => l.c!.name || l.kind);
+    const on = (yes: boolean, side: "coe" | "voe") => `mb-1 flex w-full flex-col rounded-lg border-l-4 px-2 py-2 text-left ${yes ? (side === "coe" ? "border-primary-500 bg-primary-50" : "border-sky-600 bg-sky-50") : "border-transparent hover:bg-background-100"}`;
+    const col = "rounded-xl border border-background-200 bg-background-50 shadow-sm";
+    const head = "flex items-center justify-between gap-2 border-b border-background-200 px-3 py-2 text-xs font-semibold uppercase text-foreground-500";
+    const tag = (side: "coe" | "voe") => <span className={`rounded px-1.5 py-0.5 text-[10px] font-bold text-white ${side === "coe" ? "bg-primary-600" : "bg-sky-700"}`}>{side === "coe" ? "CoE" : "VoE"}</span>;
+    // rule-policy: technical intake-columns 2026-12-02 owner (INTAKE-COLUMNS): column widths only; no configurable value.
+    // DETAIL-RIGHT (owner, 2026-12-02: "intake a small vertical column, then batches, then the batch's detail: units plan, students").
+    // rule-policy: technical shrink-columns 2026-12-02 owner (SHRINK-COLUMNS): column widths only; no configurable value.
+    const grid = shrunk.intakes ? (shrunk.batches ? "lg:grid-cols-[40px_40px_minmax(0,1fr)]" : "lg:grid-cols-[40px_minmax(200px,250px)_minmax(0,1fr)]")
+      : shrunk.batches ? "lg:grid-cols-[128px_40px_minmax(0,1fr)]" : "lg:grid-cols-[128px_minmax(200px,250px)_minmax(0,1fr)]";
+    const hasRegular = !!(g && batchOf(g, "regular")), hasPre = !!(g && batchOf(g, "prerequisite"));
+    return <div data-testid="cohort-group" className={`grid gap-3 ${grid} lg:items-start`}>
+      {shrunk.intakes ? strip(`${code} · ${name}`, () => shrink("intakes", false)) : <div className={col}>
+        <div className={head}><span>CoE / VoE</span>{foldBtn("intakes")}</div>
+        <ul className="p-1.5">{(["coe", "voe"] as const).map((side) => {
+          const x = side === "coe" ? coe : voe;
+          // rule-policy: technical intake-columns 2026-12-02 owner (INTAKE-COLUMNS): student count shown on the intake; no configurable value.
+          const n = x?.homeStudents ?? 0;
+          return <li key={side} className="relative"><button type="button" aria-current={side === cal ? "true" : undefined} disabled={!!locked && side !== cal} title={locked && side !== cal ? "Only this batch's CoE / VoE can be shown here" : undefined} onClick={() => setPickIntake((m) => ({ ...m, [courseId]: side }))} className={`${on(side === cal, side)} ${locked && side !== cal ? "cursor-not-allowed opacity-40" : ""}`}>
+            <span className="flex items-center gap-1.5">{tag(side)}<span className="text-sm font-semibold text-foreground-950">{code}</span></span>
+            <span className="mt-0.5 text-[11px] leading-tight text-foreground-500">{x ? <>{fmt(x.start)}<br />{n} student{n === 1 ? "" : "s"}</> : "Not set up yet"}</span>
+          </button></li>;
+        })}</ul>
+        {canManage ? <div className="flex flex-col items-start gap-1 border-t border-background-200 px-2 py-2 text-[11px]">
+          <button type="button" disabled={!!rolling} onClick={() => void rollAll()} title="Add the next cycles of the master calendars to the Regular and Prerequisite batches (18 months ahead)"
+            className="font-semibold text-primary-700 hover:underline disabled:opacity-50"><i className="ri-repeat-line mr-1" aria-hidden="true" />{rolling ? "Adding cycles…" : "Keep running"}</button>
+          {!members ? <button type="button" className="font-semibold text-red-700 hover:underline"
+            onClick={() => { if (window.confirm(`Remove ${code} CoE and VoE with their batches? Nobody is in them; their classes are removed with them.`)) void removeAll(); }}><i className="ri-delete-bin-line mr-1" aria-hidden="true" />Remove CoE and VoE</button> : null}
+        </div> : null}
+      </div>}
+      {shrunk.batches ? strip(`${name} batches`, () => shrink("batches", false)) : <div className={col}>
+        <div className={head}><span className="flex items-center gap-1.5">{tag(cal)} Batches</span>
+          <span className="flex items-center gap-1">
+            {/* NEW-BATCH-WHEN-FULL (owner, 2026-12-07: "only allow to create a new batch when seats are filled"): + Batch is off while an active
+                Regular / PreReq batch of this side still has a free seat (the first Regular batch can always be made). */}
+            {/* // rule-policy: technical new-batch-when-full 2026-12-07 owner (NEW-BATCH-WHEN-FULL): a new batch only once every active Regular / PreReq batch of the side is full; seats as shown (Allowed / Filled); no configurable value. */}
+            {/* NEW-BATCH-ALLOWED (owner, 2026-12-08: "allow to create batch"): + Batch is always on; with seats still free it asks first. */}
+            {/* // rule-policy: technical new-batch-allowed 2026-12-08 owner (NEW-BATCH-ALLOWED): + Batch always allowed, a confirm names the batches with free seats; no configurable value. */}
+            {canManage && g ? <button type="button" title={hasRegular && freeSeats.length ? `Seats are still free in ${freeSeats.join(", ")}` : undefined} onClick={() => (!hasRegular || !freeSeats.length || window.confirm(`Seats are still free in ${freeSeats.join(", ")}. Make another batch anyway?`)) && openNewBatch({ g, code, cal, canRegular: !hasRegular, showPre: !!hasPrereq[courseId], canPre: !hasPre, catchUps: catchUps.length,
+                regularId: batchOf(g, "regular")?.id, prereqId: batchOf(g, "prerequisite")?.id, end: batchOf(g, "regular")?.end ?? null, parallelCount: (g.parallels ?? []).length })}
+              className="rounded-md border border-primary-200 bg-primary-50 px-2 py-0.5 text-[11px] font-semibold normal-case text-primary-800 hover:bg-primary-100 disabled:cursor-not-allowed disabled:opacity-40">+ Batch</button> : null}
+            {/* // rule-policy: technical auto-parallel-batch 2026-12-08 owner (AUTO-PARALLEL-BATCH): every Regular batch full: the suggested extra batch; no configurable value. */}
+            {canManage && g && hasRegular && !freeSeats.length ? <button type="button" onClick={() => setAddBatchFor(g.id)} data-testid="add-batch" title="Every Regular batch is full: see the suggested extra batch"
+              className="rounded-md bg-primary-600 px-2 py-0.5 text-[11px] font-semibold normal-case text-white hover:bg-primary-700">Add batch</button> : null}
+            {foldBtn("batches")}</span></div>
+        {g ? (() => {
+          // rule-policy: technical batch-deactivate 2026-12-06 owner (BATCH-DEACTIVATE): Active hides deactivated and finished batches; All shows them. No configurable value.
+          const finishedN = lines.filter((l) => l.c && (endedCatchUp(l.c) || inactive[l.c.id])).length;
+          return <div className="flex items-center gap-1.5 border-b border-background-200 px-2 py-1.5">
+            <input type="search" value={batchQuery} onChange={(e) => setBatchQuery(e.target.value)} placeholder="Search batches…" aria-label="Search batches"
+              className="min-w-0 flex-1 rounded-md border border-background-300 bg-white px-2 py-1 text-xs" />
+            <div role="group" aria-label="Show" className="inline-flex shrink-0 overflow-hidden rounded-md border border-background-300 text-[11px] font-semibold">
+              {([[false, "Active"], [true, `All${finishedN ? ` (${finishedN})` : ""}`]] as const).map(([v, label]) => <button key={String(v)} type="button" aria-pressed={showAllBatches === v}
+                title={v ? "Deactivated and finished batches too" : "Without deactivated and finished batches"} onClick={() => setShowAllBatches(v)}
+                className={`px-2 py-0.5 ${showAllBatches === v ? "bg-primary-600 text-white" : "bg-white text-foreground-700 hover:bg-background-100"}`}>{label}</button>)}
+            </div>
+          </div>;
+        })() : null}
+        {!g ? <div className="p-2">{missing(cal)}</div> : <ul className="p-2">
+          {lines.filter((l) => (showAllBatches || !(l.c && (endedCatchUp(l.c) || inactive[l.c.id])))
+            && (!batchQuery.trim() || `${l.kind} ${l.c?.name ?? ""} ${l.c?.unitCode ?? ""}`.toLowerCase().includes(batchQuery.trim().toLowerCase()))).map(({ c, kind, follows }, i) => !c ? <li key={kind + i} className="px-3 py-2.5 text-sm text-foreground-500">{kind}: not made yet</li>
+            : <li key={c.id} className="relative">
+            {/* // rule-policy: technical batch-deactivate 2026-12-06 owner (BATCH-DEACTIVATE): the card's status (top right) is the Active / Deactivated drop-down; the server checks it. */}
+            {/* COHORTS-COMPACT-STATUS (owner, 2026-12-07: "decrease size"): the batch status drop-down is a fixed small width, so the batch name shows. */}
+            <span className="absolute right-8 top-2 z-10 flex items-center gap-0.5">
+              {/* BATCH-UNIT-CYCLES (owner, 2026-12-06): the small calendar icon opens the batch's units by cycle. */}
+              <button type="button" title="Units by cycle" aria-label={`Units by cycle: ${c.name || kind}`} onClick={() => setCyclesOf(c)} data-testid="batch-cycles-icon"
+                className="rounded-md p-1 text-foreground-500 hover:bg-primary-50 hover:text-primary-700"><i className="ri-calendar-2-line" aria-hidden="true" /></button>
+              {/* // rule-policy: technical batch-own-calendar 2026-12-06 owner (BATCH-OWN-CALENDAR): units by cycle and the batch's own calendar; layout only, the server checks dates. */}
+              {canManage && !endedCatchUp(c) ? statusSelect(c, studentsOf(c), true) : null}</span>
+            <button type="button" aria-current={item === c.id ? "true" : undefined} onClick={() => setPickItem((m) => ({ ...m, [g.id]: c.id }))}
+              className={`flex w-full items-center gap-2 rounded-lg px-3 py-2.5 text-left ${item === c.id ? (cal === "coe" ? "bg-primary-50 ring-1 ring-primary-200" : "bg-sky-50 ring-1 ring-sky-200") : "hover:bg-background-100"} ${inactive[c.id] ? "opacity-60" : ""}`}>
+              <span className="min-w-0 flex-1">
+                <span className="flex items-center justify-between gap-2"><span className="truncate text-sm font-semibold text-foreground-950">{kind}{c.type !== "regular" && c.unitCode ? ` · ${c.unitCode}` : ""}</span>
+                  {/* // rule-policy: technical batch-deactivate 2026-12-06 owner (BATCH-DEACTIVATE): room for the status drop-down; layout only. */}
+                  {canManage && !endedCatchUp(c) ? <span className="w-[104px] shrink-0" aria-hidden="true" /> : <span className="mr-7"><StatusChip students={studentsOf(c)} held={!!inactive[c.id]} ended={endedCatchUp(c)} /></span>}</span>
+                <span className="flex items-center gap-1.5 text-xs text-foreground-500">{c.start ? fmt(c.start) : "—"} – {c.end ? fmt(c.end) : "—"}{c.id in hold ? <HoldBadge tentative={hold[c.id]} /> : null}</span>
+                {/* // rule-policy: technical batch-own-staff 2026-12-09 owner (BATCH-OWN-STAFF): the batch's own room and trainer shown; layout only, no configurable value. */}
+                <span className="block truncate text-[11px] text-foreground-600" data-testid="batch-staff">
+                  <i className="ri-user-star-line mr-0.5" aria-hidden="true" />{batchStaff[c.id]?.trainer ? trainerNames[batchStaff[c.id]!.trainer!] ?? "A trainer" : <span className="text-amber-800">No trainer</span>}
+                  <span className="mx-1 text-foreground-300">·</span><i className="ri-door-open-line mr-0.5" aria-hidden="true" />{batchStaff[c.id]?.room ? roomNames[batchStaff[c.id]!.room!] ?? "A room" : <span className="text-amber-800">No room</span>}</span>
+                {/* // rule-policy: technical parallel-batches 2026-12-02 owner (PARALLEL-BATCHES): seats shown and edited; the server checks them when placing. No configurable value. */}
+                <span className={`block text-xs font-semibold ${seats[c.id]?.allowed && (seats[c.id]?.filled ?? 0) >= (seats[c.id]?.allowed ?? 0) ? "text-red-700" : "text-foreground-700"}`}>
+                  {/* // rule-policy: technical batch-students-popup 2026-12-03 owner (BATCH-STUDENTS-POPUP): the student count opens the batch's students; layout only, no configurable value. */}
+                  {c.members ? <span role="button" tabIndex={0} data-testid="batch-students-open" title="See the students in this batch"
+                    onClick={(ev) => { ev.stopPropagation(); setStudentsOf({ id: c.id, title: c.name || kind }); }}
+                    /* // rule-policy: technical batch-students-popup 2026-12-03 owner (BATCH-STUDENTS-POPUP): the batch students popup with the enrolment view; layout only, no configurable value. */
+                    onKeyDown={(ev) => { if (ev.key === "Enter" || ev.key === " ") { ev.preventDefault(); ev.stopPropagation(); setStudentsOf({ id: c.id, title: c.name || kind }); } }}
+                    className="cursor-pointer text-primary-700 underline decoration-dotted underline-offset-2 hover:text-primary-900">
+                    <i className="ri-team-line mr-0.5" aria-hidden="true" />{c.type === "catch_up" ? `${c.members} student${c.members === 1 ? "" : "s"}` : seatText(c.id, c.members)}</span>
+                    : c.type === "catch_up" ? "0 students" : seatText(c.id, c.members)}</span>
+                {c.name ? <span className="block truncate text-[11px] text-foreground-500">{c.name}</span> : null}
+                <span className="block text-[11px] text-foreground-400" data-testid="batch-follows">{follows === "Its own dates" ? "Its own dates" : ownCal[c.id] ? "Own calendar" : `Follows ${follows}`}</span></span>
+              <i className="ri-arrow-right-s-line text-foreground-400" aria-hidden="true" />
+            </button>
+            {/* // rule-policy: technical parallel-batches 2026-12-02 owner (PARALLEL-BATCHES): seats edited on the row; the server checks them. No configurable value. */}
+            {/* SEATS-ON-ROW (owner, 2026-12-02: "let the user add the seat count here, with a default; when full a new Regular batch can be made"). */}
+            {/* // rule-policy: technical parallel-batches 2026-12-02 owner (PARALLEL-BATCHES): seats edited on the row; the server checks them. No configurable value. */}
+            {canManage && c.type !== "catch_up" ? (seatEdit?.id === c.id
+              ? <span className="mb-1 ml-3 inline-flex items-center gap-1 text-[11px]">Seats
+                  <input type="number" min={1} max={1000} autoFocus value={seatEdit.value} onChange={(e) => setSeatEdit({ id: c.id, value: e.target.value })}
+                    onKeyDown={(e) => { if (e.key === "Enter") void saveSeats(); if (e.key === "Escape") setSeatEdit(null); }} className="w-16 rounded border border-background-300 px-1 py-0.5" />
+                  <button type="button" onClick={() => void saveSeats()} className="font-semibold text-primary-700 hover:underline">Save</button>
+                  <button type="button" onClick={() => setSeatEdit(null)} className="text-foreground-600 hover:underline">Cancel</button></span>
+              // rule-policy: technical parallel-batches 2026-12-02 owner (PARALLEL-BATCHES): the default seat count offered; the server keeps the same default. No configurable value.
+              : <button type="button" onClick={() => setSeatEdit({ id: c.id, value: String(seats[c.id]?.allowed ?? 10) })}
+                  className="mb-1 ml-3 inline-flex items-center gap-1 text-[11px] font-semibold text-primary-700 hover:underline"><i className="ri-armchair-line" aria-hidden="true" />Set seats</button>) : null}</li>)}
+        </ul>}
+        {g && catchNeed[g.id]?.length ? <div className="m-2 rounded-md border border-red-200 bg-white p-2" aria-label="Needs catch-up">
+          <p className="text-[11px] font-semibold text-red-800">Needs catch-up ({catchNeed[g.id].length})</p>
+          <ul className="mt-1 space-y-1">{catchNeed[g.id].map((n) => <li key={n.enrolmentId + n.unitId} className="flex flex-wrap items-center gap-1.5 text-xs">
+            <span className="min-w-0 flex-1 truncate"><b>{n.student}</b> · {n.code}{n.catchUpRow ? <span className="text-foreground-500"> (class {fmt(n.catchUpStart)} – {fmt(n.catchUpEnd)})</span> : null}</span>
+            {canManage ? <button type="button" className="rounded bg-primary-600 px-2 py-0.5 text-[11px] font-semibold text-white hover:bg-primary-700"
+              onClick={() => { if (n.catchUpRow) void assignExisting(g, n); else { setCreating({ type: "catch_up", course: g.courseId, group: g, assign: { enrolmentId: n.enrolmentId, unitId: n.unitId, student: n.student, code: n.code } }); setNotice(""); } }}>
+              {n.catchUpRow ? "Assign" : "Assign…"}</button> : null}
+          </li>)}</ul></div> : null}
+      </div>}
+      {g ? <div className={`${col} min-w-0 p-4`} aria-label="Batch detail">
+        {item === "calendar" ? <>
+          {calendarBlock(g, name, true) ?? <LoadingState variant="table" rows={4} columns={6} label="Loading the calendar" />}
+        </> : (() => {
+          const l = lines.find((x) => x.c?.id === item);
+          if (!l?.c) return null;
+          const c = l.c;
+          const held = !!inactive[c.id];
+          const act = "inline-flex items-center gap-1 rounded-md border border-background-300 bg-background-50 px-2 py-1 text-xs font-semibold text-foreground-800 hover:bg-background-100 disabled:opacity-50";
+          return <>
+            <div className="mb-3 flex flex-wrap items-center gap-2">
+              {tag(cal)}<span className="font-semibold text-foreground-950">{l.kind}{c.type !== "regular" && c.unitCode ? ` · ${c.unitCode}` : ""}</span>
+              <StatusChip students={studentsOf(c)} held={held} ended={endedCatchUp(c)} />
+              <span className="text-xs text-foreground-500">{c.start ? fmt(c.start) : "—"} – {c.end ? fmt(c.end) : "—"}</span>
+              {/* // rule-policy: technical parallel-batches 2026-12-02 owner (PARALLEL-BATCHES): seats shown and edited; the server checks them when placing. No configurable value. */}
+              {/* PARALLEL-BATCHES (owner, 2026-12-02): Allowed / Filled, and the batch's seats (blank: its room's capacity) */}
+              {c.type !== "catch_up" ? (seatEdit?.id === c.id
+                ? <span className="inline-flex items-center gap-1 text-xs">Seats
+                    <input type="number" min={1} max={1000} autoFocus value={seatEdit.value} onChange={(e) => setSeatEdit({ id: c.id, value: e.target.value })}
+                      /* // rule-policy: technical parallel-batches 2026-12-02 owner (PARALLEL-BATCHES): seats shown and edited; the server checks them when placing. No configurable value. */
+                      placeholder={seats[c.id]?.room ? `room ${seats[c.id]?.room}` : "no limit"} className="w-20 rounded border border-background-300 px-1.5 py-0.5" />
+                    <button type="button" onClick={() => void saveSeats()} className="font-semibold text-primary-700 hover:underline">Save</button>
+                    <button type="button" onClick={() => setSeatEdit(null)} className="text-foreground-600 hover:underline">Cancel</button></span>
+                // rule-policy: technical parallel-batches 2026-12-02 owner (PARALLEL-BATCHES): seats shown and edited; the server checks them when placing. No configurable value.
+                : <span className={`rounded-full px-2 py-0.5 text-[11px] font-semibold ${seats[c.id]?.allowed && (seats[c.id]?.filled ?? 0) >= (seats[c.id]?.allowed ?? 0) ? "bg-red-100 text-red-800" : "bg-background-100 text-foreground-800"}`}>
+                    {seatText(c.id, c.members)}{canManage ? <button type="button" onClick={() => setSeatEdit({ id: c.id, value: seats[c.id]?.seats ? String(seats[c.id]?.seats) : "" })}
+                      className="ml-1.5 font-semibold text-primary-700 hover:underline">Set seats</button> : null}</span>)
+                : <span className="text-xs text-foreground-500">{c.members} student{c.members === 1 ? "" : "s"}</span>}
+              <span className="ml-auto flex flex-wrap gap-1.5">
+                {/* CATCH-UP-DEFERRED-ONLY (owner, 2026-12-03): a catch-up batch is one student's; its units come from their missed units, not Add a unit. */}
+                {canManage && c.type === "prerequisite" && !c.units ? <button type="button" className={act} onClick={() => { setCreating({ type: "prerequisite", course: g.courseId, group: g }); setNotice(""); }}>
+                  <i className="ri-add-line" aria-hidden="true" />Add units</button> : null}
+                {/* BATCH-DRAWER (owner 2026-12-09): the batch drawer (Overview, Students, Classes, Units, Room and trainer, History). */}
+                <Link to={`/admin/lms/batch/${c.id}`} className={act} data-testid="open-batch-drawer"><i className="ri-layout-right-line" aria-hidden="true" />Open batch</Link>
+                <button type="button" className={act} onClick={() => { setOpenTab("units"); setSelected(c.id); }} title="Units plan, students and exceptions"><i className="ri-team-line" aria-hidden="true" />Units &amp; students</button>
+              </span>
+            </div>
+            {/* BATCH-OWN-STAFF (owner 2026-12-09): this batch's own room and trainer, changed here (whole batch, from a date or one class). */}
+            {/* // rule-policy: technical batch-own-staff 2026-12-09 owner (BATCH-OWN-STAFF): batch_resources_set holds the rules; no configurable value. */}
+            <div className="mb-3"><BatchResourcesPanel key={c.id} batchId={c.id} canManage={canManage} onChanged={() => setStaffTick((n) => n + 1)} /></div>
+            {/* // rule-policy: technical batch-detail-tabs 2026-12-03 owner (BATCH-DETAIL-TABS): two views of the batch behind tabs; layout only, no configurable value. */}
+            <div className="mb-3 inline-flex rounded-lg border border-background-300 bg-background-100 p-0.5" role="tablist" aria-label="Batch view">
+              {([["week", "ri-calendar-schedule-line", "Session weekly timetable"], ["delivered", "ri-checkbox-circle-line", "Sessions delivered"],
+                ...(c.type === "regular" ? [["calendar", "ri-calendar-2-line", "Unit calendar"] as const] : [])] as const).map(([id, icon, label]) =>
+                <button key={id} type="button" role="tab" aria-selected={detailView === id} onClick={() => setDetailView(id)}
+                  className={`inline-flex items-center gap-1.5 rounded-md px-3 py-1.5 text-sm font-semibold ${detailView === id ? "bg-white text-primary-800 shadow-sm" : "text-foreground-600 hover:text-foreground-900"}`}>
+                  <i className={icon} aria-hidden="true" />{label}</button>)}
+            </div>
+            {/* BATCH-WEEK-EDIT (owner, 2026-12-02): the batch's own week; a Regular batch's can be changed (Edit week). */}
+            {/* // rule-policy: technical batch-own-calendar 2026-12-06 owner (BATCH-OWN-CALENDAR): units by cycle and the batch's own calendar; layout only, the server checks dates. */}
+            {/* BATCH-OWN-CALENDAR (owner, 2026-12-06: "custom calendar is greyed out; let the admin fix the unit-wise schedule, the same view as
+                the master, but this batch can have its own"): the Regular batch's units by cycle in the master calendar's view; with its own
+                calendar the admin moves units and changes start / end dates (the units after it follow, as on the master). */}
+            {detailView === "calendar" && c.type === "regular" ? <section className="space-y-2" aria-label="Unit calendar" data-testid="batch-unit-calendar">
+              {/* // rule-policy: technical batch-calendar-choice 2026-12-06 owner (BATCH-OWN-CALENDAR): follow the master or keep its own calendar; the server checks it. No configurable value. */}
+              {/* REGULAR-FOLLOWS-MASTER (owner, 2026-12-08: "a Regular batch always follows the master; when the master dates change the batch follows;
+                  no custom schedule option for now"): no calendar choice; a batch that still has its own calendar can only go back to the master. */}
+              {/* // rule-policy: technical regular-follows-master 2026-12-08 owner (REGULAR-FOLLOWS-MASTER): a Regular batch always follows the master calendar; no custom schedule; no configurable value. */}
+              <div className="flex flex-wrap items-center gap-2 rounded-lg border border-background-200 bg-background-50 p-2 text-sm" data-testid="batch-follows-master">
+                {ownCal[c.id] ? <>Its own calendar (not the master).{canManage ? <button type="button" disabled={calBusy} className="font-semibold text-primary-700 hover:underline disabled:opacity-50" onClick={() => void chooseOwn(c, false)}>Follow the master again</button> : null}</>
+                  : <span>Follows the master {cal === "coe" ? "CoE" : "VoE"} calendar: its unit dates move when the master calendar is saved.</span>}
+              </div>
+              <BatchCalendarEditor key={`${c.id}:${ownCal[c.id] ? "own" : "master"}`} batchId={c.id} canEdit={canManage && !!ownCal[c.id]} onSaved={() => void load()} />
+            </section>
+            : detailView === "week" || (detailView === "calendar" && c.type !== "regular") ? <BatchWeekPanel key={c.id} batchId={c.id} canManage={canManage} end={c.end} onSaved={load} hideResources />
+            /* CLASS-DELIVERY (owner, 2026-12-02): the batch's classes delivered, day by day, with Punch in. */
+            : <section className="rounded-lg border border-background-200 p-3" aria-label="Sessions delivered">
+              <BatchDelivery key={`d-${c.id}`} batchId={c.id} /></section>}
+          </>;
+        })()}
+      </div> : null}
+    </div>;
+  };
+
+  /** BATCH-DETAIL-BELOW: a batch's status, actions and full detail (units, students); on the page under the columns, or in its window. */
+  const batchPanel = (c: Cohort, inWindow = false) => {
+    const g = cohortGroups.find((x) => (x.catchUps ?? []).includes(c.id) || Object.values(x.batches).includes(c.id));
+    const held = !!inactive[c.id];
+    const students = Math.max(c.members, activity[c.id]?.students ?? 0);
+    const act = "inline-flex items-center gap-1 rounded-md border border-background-300 bg-background-50 px-2.5 py-1 text-xs font-semibold text-foreground-800 hover:bg-background-100 disabled:opacity-50";
+    const leave = () => { if (inWindow) setSelected(""); };
+    return <>
+      <div className="mb-3 flex flex-wrap items-center gap-2 border-b border-background-200 pb-3">
+        <StatusChip students={students} held={held} ended={endedCatchUp(c)} />
+        <span className="text-xs text-foreground-600">{c.start ? fmt(c.start) : "—"} – {c.end ? fmt(c.end) : "—"} · {c.classes ?? 0} classes</span>
+        <span className="ml-auto flex flex-wrap gap-1.5">
+          {/* // rule-policy: technical batch-on-hold 2026-12-01 owner (BATCH-ON-HOLD): hold / resume a batch nobody is in; the server checks it. */}
+          <button type="button" className={act} onClick={() => setCyclesOf(c)} title="Units by cycle" data-testid="batch-cycles-open">
+            <i className="ri-calendar-2-line" aria-hidden="true" />Units by cycle</button>
+          {/* // rule-policy: technical batch-no-deactivate-with-students 2026-12-07 owner (BATCH-NO-DEACTIVATE-WITH-STUDENTS): a batch with a student in it is never deactivated; the database refuses it too; no configurable value. */}
+          {canManage ? <button type="button" disabled={toggling === c.id || (!held && students > 0)} onClick={() => held ? void setActive(c, true) : askDeactivate(c, students)} className={held ? act : `${act} text-red-700 hover:bg-red-50`}
+            title={held ? "Put its classes back" : students ? `${students} student${students === 1 ? " is" : "s are"} in it: move them to another batch first` : "Its future classes wait and its rooms and trainers are free for other batches"}>
+            <i className={held ? "ri-play-circle-line" : "ri-pause-circle-line"} aria-hidden="true" />{toggling === c.id ? "…" : held ? "Activate" : "Deactivate"}</button> : null}
+          {canManage && !c.members ? <button type="button" className={`${act} text-red-700 hover:bg-red-50`}
+            onClick={() => { if (window.confirm(`Remove ${c.name}? Nobody is in it; its classes are removed with it.`)) { leave(); void remove(c); } }}>
+            <i className="ri-delete-bin-line" aria-hidden="true" />Remove</button> : null}
+        </span>
+      </div>
+      <CohortDetail key={c.id} cohort={c} canManage={canManage} inIntake={grouped.has(c.id)} ownCalendar={!!ownCal[c.id]} onCalendar={(own) => setOwnCal((m) => ({ ...m, [c.id]: own }))} onChanged={load} startTab={inWindow ? openTab : "units"}
+        needs={g ? catchNeed[g.id] ?? [] : []}
+        onAddUnit={g && c.type === "catch_up" ? () => { leave(); setCreating({ type: "catch_up", course: g.courseId, group: g, batchId: c.id }); setNotice(""); } : undefined}
+        // rule-policy: technical catch-up-detail Places a waiting student in the chosen catch-up batch; the server checks the unit, dates and seats.
+        onAssignNeed={g ? (n) => { leave(); setCreating({ type: "catch_up", course: g.courseId, group: g, batchId: c.id, assign: { enrolmentId: n.enrolmentId, unitId: n.unitId, student: n.student, code: n.code } }); setNotice(""); } : undefined} />
+    </>;
+  };
+
+  // BATCH-ON-HOLD (owner, 2026-12-01: "allow activating and deactivating a batch so its resources get free when it is not in use"):
+  // a batch nobody is in can be put on hold (its future classes wait, its rooms and trainers are free) and activated again.
+  const [inactive, setInactive] = useState<Record<string, boolean>>({});
+  // BATCH-CALENDAR-CHOICE: Regular batches that keep their own calendar
+  const [ownCal, setOwnCal] = useState<Record<string, boolean>>({});
+  // BATCH-OWN-STAFF (owner 2026-12-09: "CoE, VoE and all its Regular, PreReq and catch-up batches can have their own trainer and room"):
+  // each batch card shows the room and trainer it uses now (intake_batches.room_id / default_trainer_id); the detail pane changes them.
+  const [batchStaff, setBatchStaff] = useState<Record<string, { room: string | null; trainer: string | null }>>({});
+  const [roomNames, setRoomNames] = useState<Record<string, string>>({});
+  const [trainerNames, setTrainerNames] = useState<Record<string, string>>({});
+  const [staffTick, setStaffTick] = useState(0);
+  useEffect(() => {
+    rtoFlow<LocationRooms[]>("locations_rooms").then((l) => setRoomNames(Object.fromEntries(l.flatMap((x) => x.rooms.map((r) => [r.id, r.name]))))).catch(() => undefined);
+    rto<StaffOption[]>("staff_list").then((l) => setTrainerNames(Object.fromEntries(l.map((t) => [t.id, t.name])))).catch(() => undefined);
+  }, []);
+  // BATCH-ACTIVE-BY-STUDENTS (owner 2026-12-02: "a batch is active only when some student comes in; till then inactive"): read, never set by hand.
+  const [activity, setActivity] = useState<Record<string, { students: number; runs: number; activeRuns: number }>>({});
+  const [toggling, setToggling] = useState("");
+  // BATCH-UNIT-CYCLES (owner, 2026-12-06): the calendar icon opens the batch's units by cycle in a drawer.
+  const [cyclesOf, setCyclesOf] = useState<Cohort | null>(null);
+  // BATCH-OWN-CALENDAR (owner, 2026-12-06): switch a Regular batch between the master calendar and its own (custom) calendar.
+  const [calBusy, setCalBusy] = useState(false);
+  const chooseOwn = async (c: Cohort, own: boolean) => {
+    if (!!ownCal[c.id] === own) return;
+    if (!window.confirm(own ? `Give ${c.name} a custom calendar? Its unit dates stay as they are now and no longer move when the master calendar is saved; you change them here.`
+      : `Follow the master calendar again? Units of ${c.name} that have not started take the master's dates and their classes are laid out again; started units keep their dates.`)) return;
+    setCalBusy(true); setError(""); setNotice("");
+    const { error: e } = await supabase.rpc("batch_calendar_choose", { p_batch: c.id, p_own: own });
+    setCalBusy(false);
+    if (e) { setError(e.message); return; }
+    setOwnCal((m) => ({ ...m, [c.id]: own }));
+    setNotice(own ? `${c.name} has a custom calendar: change its unit dates below and save.` : `${c.name} follows the master calendar again.`);
+    await load();
+  };
+  // BATCH-STATUS-SELECT (owner, 2026-12-06: "I don't see the Active / Deactivate drop-down"): the batch status as a drop-down.
+  // rule-policy: technical batch-no-deactivate-with-students 2026-12-07 owner (BATCH-NO-DEACTIVATE-WITH-STUDENTS): a batch with a student in it is never deactivated; the database refuses it too; no configurable value.
+  const statusSelect = (c: Cohort, students: number, small = false) => <select aria-label={`${c.name} status`} value={inactive[c.id] ? "off" : "on"} disabled={toggling === c.id}
+    onClick={(e) => e.stopPropagation()} onChange={(e) => { if (e.target.value === "on") void setActive(c, true); else askDeactivate(c, students); }} data-testid="batch-status-select"
+    className={`rounded-md border font-semibold ${small ? "w-[76px] px-1 py-0.5 text-[10px]" : "px-2 py-1 text-xs"} ${inactive[c.id] ? "border-background-300 bg-background-100 text-foreground-700" : "border-green-300 bg-green-50 text-green-800"}`}>
+    <option value="on">Active</option>
+    {/* // rule-policy: technical batch-no-deactivate-with-students 2026-12-07 owner (BATCH-NO-DEACTIVATE-WITH-STUDENTS): a batch with a student in it is never deactivated; the database refuses it too; no configurable value. */}
+    <option value="off" disabled={!inactive[c.id] && students > 0}>Deactivated{!inactive[c.id] && students > 0 ? " (has students)" : ""}</option>
+  </select>;
+  // BATCH-NO-DEACTIVATE-WITH-STUDENTS (owner, 2026-12-07: "don't allow deactivation of a batch as long as a student is inside the batch";
+  // replaces BATCH-DEACTIVATE's removal and REGULAR-DEACTIVATE-MOVES' move-then-deactivate): with a student in it, Deactivate is refused here and
+  // in the database (batch_deactivate / batch_set_active); the students are moved first from the batch's Students tab.
+  const askDeactivate = (c: Cohort, students: number) => {
+    // rule-policy: technical batch-no-deactivate-with-students 2026-12-07 owner (BATCH-NO-DEACTIVATE-WITH-STUDENTS): a batch with a student in it is never deactivated; the database refuses it too; no configurable value.
+    if (students > 0) { setNotice(""); setError(`${students} student${students === 1 ? " is" : "s are"} in ${c.name}: it can't be deactivated. Move ${students === 1 ? "them" : "every one of them"} to another batch first (the batch's Students tab).`); return; }
+    if (window.confirm(`Deactivate ${c.name}? Nobody is in it. Its future classes wait and its rooms and trainers are free for other batches.`)) void setActive(c, false);
+  };
+  // PARALLEL-BATCHES (owner, 2026-12-02: "always show Allowed / Filled"): seats per batch (its own, else its room's capacity) and students in it
+  const [seats, setSeats] = useState<Record<string, { allowed: number | null; filled: number; seats: number | null; room: number | null }>>({});
+  const [seatEdit, setSeatEdit] = useState<{ id: string; value: string } | null>(null);
+  // SOFT-HOLD-UI (owner, 2026-12-07): Tentative while every coming class of a batch is soft (no students: room and trainer not held), Booked
+  // once confirmed (classes of the next 93 days, resource_calendar); a batch with no coming class shows neither.
+  // rule-policy: technical soft-hold-ui 2026-12-07 owner (SOFT-HOLD-UI): the batch badge follows the database's soft flag; no configurable value.
+  const [hold, setHold] = useState<Record<string, boolean>>({});
+  useEffect(() => {
+    const from = new Date().toISOString().slice(0, 10), d = new Date(); d.setDate(d.getDate() + 92);
+    void loadRcClasses(from, d.toISOString().slice(0, 10)).then((list) => {
+      const m: Record<string, boolean> = {};
+      for (const x of list) if (x.cohortId) m[x.cohortId] = (m[x.cohortId] ?? true) && !!x.tentative;
+      setHold(m);
+    }).catch(() => undefined);
+  }, []);
+  const loadSeats = useCallback(async (ids: string[]) => {
+    if (!ids.length) { setSeats({}); return; }
+    const { data } = await supabase.rpc("batch_seats", { p_batches: ids });
+    if (data) setSeats(data as typeof seats);
+  }, []);
+  // rule-policy: technical parallel-batches 2026-12-02 owner (PARALLEL-BATCHES): Allowed / Filled shown; the server checks seats when placing. No configurable value.
+  const seatText = (id: string, members: number) => { const s = seats[id]; const f = s?.filled ?? members;
+    const a = s?.allowed ?? 10;
+    return `${f} / ${a} seats${f >= a ? " · full" : ""}`; };
+  const saveSeats = async () => {
+    if (!seatEdit) return;
+    const v = seatEdit.value.trim();
+    const { error: e } = await supabase.rpc("batch_set_seats", { p_batch: seatEdit.id, p_seats: v ? Number(v) : null });
+    if (e) { setError(e.message); return; }
+    setSeatEdit(null); setNotice("Seats saved."); await loadSeats(rows.map((r) => r.id));
+  };
+  const rowIds = rows.map((r) => r.id).join(",");
+  useEffect(() => {
+    if (!rowIds) { setInactive({}); return; }
+    let live = true;
+    void supabase.from("intake_batches").select("id,is_active,own_calendar,room_id,default_trainer_id").in("id", rowIds.split(",")).then(({ data }) => {
+      const list = (data ?? []) as { id: string; is_active: boolean | null; own_calendar: boolean | null; room_id: string | null; default_trainer_id: string | null }[];
+      if (live) setBatchStaff(Object.fromEntries(list.map((x) => [x.id, { room: x.room_id, trainer: x.default_trainer_id }])));
+      if (live) setInactive(Object.fromEntries(list.filter((x) => x.is_active === false).map((x) => [x.id, true])));
+      if (live) setOwnCal(Object.fromEntries(list.filter((x) => x.own_calendar).map((x) => [x.id, true])));
+    });
+    void supabase.rpc("batch_activity", { p_batches: rowIds.split(",") }).then(({ data }) => { if (live && data) setActivity(data as typeof activity); });
+    void loadSeats(rowIds.split(","));
+    return () => { live = false; };
+  }, [rowIds, loadSeats, staffTick]);
+  const setActive = async (c: Cohort, active: boolean) => {
+    setToggling(c.id); setError(""); setNotice("");
+    const { data, error: e } = await supabase.rpc("batch_set_active", { p_batch: c.id, p_active: active });
+    setToggling("");
+    if (e) { setError(e.message); return; }
+    const r = data as { held?: number; kept?: number; restored?: number };
+    // rule-policy: technical batch-on-hold Reports what deactivating / activating did; classes with attendance or change history stay live.
+    setNotice(active ? `${c.name} is active again: ${r.restored ?? 0} classes back.` : `${c.name} is deactivated: ${r.held ?? 0} future classes wait${r.kept ? ` (${r.kept} kept: attendance or changes on that day)` : ""}; their rooms and trainers are free.`);
+    setInactive((m) => ({ ...m, [c.id]: !active }));
+    await load();
+  };
+  const card = (c: Cohort) => {
+    const coe = c.calendar === "coe";
+    const onHold = !!inactive[c.id];
+    const removable = canManage && !c.members; // any batch nobody is in (owner, 2026-11-30); its unused classes go with it
+    return <div key={c.id} className={`relative rounded-lg border ${onHold ? "border-dashed opacity-75 " : ""}${c.id === selected || c.id === focus.current ? "border-primary-500 bg-primary-50" : "border-background-200 bg-background-50 hover:border-primary-300"}`}>
+      <button type="button" onClick={() => setSelected(c.id === selected ? "" : c.id)} aria-pressed={c.id === selected} className="block w-full px-3 py-2.5 pr-16 text-left">
+        <div className="flex flex-wrap items-center gap-1.5">
+          {c.type === "regular" ? <span className={`rounded px-1.5 py-0.5 text-[11px] font-bold text-white ${coe ? "bg-primary-600" : "bg-sky-700"}`}>{coe ? "CoE" : "VoE"}</span>
+            : <span className="rounded bg-violet-700 px-1.5 py-0.5 text-[11px] font-bold text-white">{c.unitCode ?? "Unit"}</span>}
+          <span className="truncate text-sm font-semibold text-foreground-950">{c.name}</span>
+          {/* // rule-policy: technical batch-active-by-students 2026-12-02 owner (BATCH-ACTIVE-BY-STUDENTS): Active while a student is in the batch, else Inactive; fixed. */}
+          <StatusChip students={Math.max(c.members, activity[c.id]?.students ?? 0)} held={onHold} ended={endedCatchUp(c)} />
+        </div>
+        <p className="mt-1 flex flex-wrap gap-x-3 gap-y-0.5 text-xs text-foreground-700">
+          <span>{c.type === "regular" ? <>Starts <b>{fmt(c.start)}</b></> : <><b>{fmt(c.start)}</b> – <b>{fmt(c.end)}</b></>}</span>
+          <span><b>{c.members}</b>{c.capacity ? `/${c.capacity}` : ""} students</span>
+          <span>{c.classes ? <><b>{c.classes}</b> classes</> : <span className="text-amber-700">No classes yet</span>}</span>
+          <span className={`rounded-full px-1.5 capitalize ${STATUS_TONE[c.status] ?? STATUS_TONE.planned}`}>{c.status}</span>
+        </p>
+      </button>
+      {removable ? <button type="button" title="Remove" aria-label={`Remove ${c.name}`}
+        onClick={() => { if (window.confirm(c.type === "regular" ? `Remove the ${c.courseCode ?? ""} ${coe ? "CoE" : "VoE"} cohort ${c.name}? Nobody is in it; its ${c.classes ?? 0} classes are removed with it.` : `Remove ${c.name}? Nobody is in it; its classes are removed with it.`)) void remove(c); }}
+        className="absolute right-2 top-2 rounded-md p-1 text-foreground-500 hover:bg-red-50 hover:text-red-700"><i className="ri-delete-bin-line" aria-hidden="true" /></button> : null}
+      <button type="button" title="Units by cycle" aria-label={`Units by cycle: ${c.name}`} onClick={() => setCyclesOf(c)} data-testid="batch-cycles-icon"
+        className={`absolute ${removable ? "right-9" : "right-2"} top-2 rounded-md p-1 text-foreground-500 hover:bg-primary-50 hover:text-primary-700`}><i className="ri-calendar-2-line" aria-hidden="true" /></button>
+      {canManage ? <div className="border-t border-background-200 px-3 py-1.5">
+        <button type="button" disabled={toggling === c.id || (!onHold && Math.max(c.members, activity[c.id]?.students ?? 0) > 0)} title={!onHold && Math.max(c.members, activity[c.id]?.students ?? 0) > 0 ? "Students are in this batch: move them to another batch first" : undefined} onClick={() => onHold ? void setActive(c, true) : askDeactivate(c, Math.max(c.members, activity[c.id]?.students ?? 0))}
+          className={`text-xs font-semibold hover:underline disabled:opacity-50 ${onHold ? "text-green-700" : "text-red-700"}`}>
+          {toggling === c.id ? "…" : onHold ? "Activate (put its classes back)" : "Deactivate"}</button>
+      </div> : null}
+    </div>;
+  };
+
+  return (
+    <div className="mx-auto max-w-[1400px] space-y-5 pb-12">
+      <header className="flex flex-wrap items-end justify-between gap-3">
+        <div><p className="text-xs font-semibold uppercase tracking-wide text-foreground-500">Learning Management</p>
+          <h1 className="mt-1 font-heading text-3xl font-bold text-foreground-950">Cohorts</h1>
+          <p className="mt-1 text-sm text-foreground-600">Pick a course to see its CoE and VoE batches.</p></div>
+        {/* WARNINGS-SIGN (owner, 2026-12-02: "make a warning sign that opens all warnings; don't waste space"): one button with the count;
+            it opens every warning (students waiting, setups to finish, intakes to create) in one panel. */}
+        {(() => {
+          // rule-policy: technical student-counts 2026-12-01 owner (STUDENT-COUNTS): students waiting, setups to finish and intakes to create; no configurable value.
+          const hasIntake = (id: string) => cohortGroups.some((x) => x.courseId === id);
+          const students = enrolOpts?.students ?? [];
+          const waiting = students.filter((x) => x.courses.some(hasIntake));
+          const noIntake = students.filter((x) => x.courses.length && !x.courses.some(hasIntake));
+          const noCourse = students.filter((x) => !x.courses.length);
+          const codeOf = (id: string) => courses.find((c) => c.id === id)?.code ?? "";
+          const unfinished = ready ? groups.filter((g) => ready[g.id] === false) : [];
+          const toCreate = groups.filter((g) => !hasIntake(g.id) && ready?.[g.id]);
+          const total = waiting.length + noIntake.length + noCourse.length + unfinished.length + toCreate.length;
+          if (!canManage || !total) return null;
+          const who = (list: typeof students) => <ul className="mt-1 space-y-0.5">{list.map((x) => <li key={x.studentId}>
+            <Link to={`/admin/students/${x.studentId}`} className="font-semibold text-primary-700 hover:underline">{x.name}</Link>
+            {x.courses.length ? <span className="text-foreground-500"> · {x.courses.map(codeOf).join(", ")}</span> : null}</li>)}</ul>;
+          const section = "border-t border-background-200 py-2 first:border-t-0";
+          return <details className="relative" data-testid="assign-queue">
+            <summary className="flex cursor-pointer list-none items-center gap-1.5 rounded-full border border-amber-300 bg-amber-50 px-3 py-1.5 text-sm font-semibold text-amber-900 hover:bg-amber-100"
+              title="Open every warning"><i className="ri-error-warning-line text-base" aria-hidden="true" />{total} warning{total === 1 ? "" : "s"}<i className="ri-arrow-down-s-line" aria-hidden="true" /></summary>
+            <div className="absolute right-0 z-30 mt-1 max-h-[70vh] w-[22rem] overflow-y-auto rounded-xl border border-background-200 bg-white px-3 py-1 text-xs shadow-xl">
+              {waiting.length ? <div className={section}><p className="font-semibold text-amber-900"><i className="ri-user-add-line mr-1" aria-hidden="true" />{waiting.length} waiting for a batch</p>
+                {who(waiting)}<p className="mt-1 text-foreground-500">Click the course&rsquo;s &ldquo;to assign&rdquo;, then Assign batch.</p></div> : null}
+              {noIntake.length ? <div className={section}><p className="font-semibold text-amber-900"><i className="ri-time-line mr-1" aria-hidden="true" />{noIntake.length} waiting for course setup</p>
+                {who(noIntake)}<p className="mt-1 text-foreground-500">Finish that course&rsquo;s setup; they then show in its batches.</p></div> : null}
+              {/* // rule-policy: technical student-counts 2026-12-01 owner (COURSE-ONLY): guidance wording only; no configurable value. */}
+              {noCourse.length ? <div className={section}><p className="font-semibold text-amber-900"><i className="ri-question-line mr-1" aria-hidden="true" />{noCourse.length} without a course</p>
+                {who(noCourse)}<p className="mt-1 text-foreground-500">Open the student and use Enrol in course.</p></div> : null}
+              {unfinished.length ? <div className={section}><p className="font-semibold text-foreground-900"><i className="ri-settings-3-line mr-1" aria-hidden="true" />Setup not finished</p>
+                <div className="mt-1 flex flex-wrap gap-1.5">{unfinished.map((g) => <Link key={g.id} to={`/admin/lms/courses?course=${encodeURIComponent(g.id)}&setup=1`}
+                  className="rounded-md bg-primary-50 px-2 py-0.5 font-semibold text-primary-800 hover:bg-primary-100">Finish {g.code} <i className="ri-arrow-right-line" aria-hidden="true" /></Link>)}</div></div> : null}
+              {toCreate.length ? <div className={section}><p className="font-semibold text-foreground-900"><i className="ri-add-circle-line mr-1" aria-hidden="true" />Setup finished, no batches yet</p>
+                <div className="mt-1 flex flex-wrap gap-1.5">{toCreate.map((g) => <button key={g.id} type="button" disabled={onboarding === g.id} onClick={() => void onboard(g.id, g.code)}
+                  className="rounded-md bg-primary-600 px-2 py-0.5 font-semibold text-white hover:bg-primary-700 disabled:opacity-60">{onboarding === g.id ? "Creating…" : `Create ${g.code} batches`}</button>)}</div></div> : null}
+            </div>
+          </details>;
+        })()}
+      </header>
+      {/* COHORT-STUDENT-SEARCH (owner, 2026-12-04): find a student and open any of their batches */}
+      {/* // rule-policy: technical cohort-student-search 2026-12-04 owner (COHORT-STUDENT-SEARCH): search and links only; no configurable value. */}
+      <CohortStudentSearch batches={rows.map((r) => ({ id: r.id, name: r.name || r.code, type: r.type, calendar: r.calendar, courseId: r.courseId, start: r.start, end: r.end }))}
+        onOpen={(b: SearchBatch) => {
+          if (b.courseId) setPickCourse(b.courseId);
+          if (b.courseId && b.calendar) setPickIntake((m) => ({ ...m, [b.courseId!]: b.calendar! }));
+          const g = cohortGroups.find((x) => Object.values(x.batches).includes(b.id) || x.parallels?.some((y) => y.id === b.id));
+          if (g) setPickItem((m) => ({ ...m, [g.id]: b.id }));
+          setShowAllBatches(true); setBatchQuery(""); setSelected(b.id);
+          window.setTimeout(() => document.querySelector('[data-testid="cohort-group"]')?.scrollIntoView({ behavior: "smooth", block: "start" }), 80);
+        }} />
+      {error && loadState !== "failed" ? <p role="alert" className="rounded-lg bg-red-50 p-3 text-sm text-red-700">{error}</p> : null}
+      {notice ? <p role="status" className="rounded-lg bg-green-50 p-3 text-sm text-green-800">{notice}</p> : null}
+      {stillMissing ? <div role="alert" className="rounded-lg border border-amber-300 bg-amber-50 p-3 text-sm text-amber-950">
+        <p className="font-semibold">{stillMissing.code} is not live yet. Still to do:</p>
+        <ul className="mt-1 list-disc space-y-0.5 pl-5">{stillMissing.missing.map((m) => <li key={m}>{m}</li>)}</ul>
+        <Link to={`/admin/lms/courses?course=${encodeURIComponent(stillMissing.courseId)}&setup=1`} className="mt-2 inline-flex rounded-md bg-primary-600 px-2.5 py-1 text-xs font-semibold text-white hover:bg-primary-700">Continue setup</Link>
+      </div> : null}
+      {/* Creating opens in a dialog over the page (owner, 2026-11-30: not a panel at the top). */}
+      {addBatchFor ? <AddBatchDrawer groupId={addBatchFor} onClose={closeAddBatch} onCreated={(made) => {
+        const g = addBatchFor; closeAddBatch(); setPickItem((m) => ({ ...m, [g]: made.batchId }));
+        setNotice(`${made.name} made with ${made.classes} classes, the same days and units as the first batch.`); void load(); }} /> : null}
+      {studentsOf ? <BatchStudentsDialog batchId={studentsOf.id} title={studentsOf.title} onClose={() => { setStudentsOf(null); void load(); }} /> : null}
+      {(() => {
+        const code = courses.find((c) => c.id === assignFor)?.code ?? "";
+        // rule-policy: technical student-counts 2026-12-01 owner (ASSIGN-POPUP): the course's students to assign, in a popup; no configurable value.
+        const list = assignFor ? (enrolOpts?.students ?? []).filter((x) => x.courses.includes(assignFor)) : [];
+        return <Modal open={!!assignFor && !!enrolOpts && list.length > 0} width="max-w-3xl" onClose={() => setAssignFor(null)} title={`Assign batch · ${code}`}>
+          {/* ASSIGN-NO-NEW-BATCH (owner 2026-12-09: "remove creating batch from here"): new batches are made from the batch list (+ Batch), not here. */}
+          {assignError ? <p role="alert" className="mb-2 rounded-md border border-red-200 bg-red-50 p-2 text-sm text-red-700">{assignError}</p> : null}
+          {/* // rule-policy: technical student-counts 2026-12-01 owner (ASSIGN-POPUP): Assign batch from the popup; no configurable value. */}
+          {assignFor && enrolOpts ? <NotAssigned courseId={assignFor} code={code} students={list} options={enrolOpts}
+            onEnrolled={async (label) => { setAssignError(""); setError(""); setNotice(label); await load(); }} onError={(m) => setAssignError(m)} /> : null}
+        </Modal>;
+      })()}
+      <Modal open={!!creating} keepOpen width="max-w-5xl" onClose={() => setCreating(null)}
+        title={creating?.type === "regular" ? `New cohort${(() => { const code = courses.find((x) => x.id === creating.course)?.code; return code ? ` · ${code}` : ""; })()}` : creating?.assign ? `Catch-up for ${creating.assign.student} · ${creating.assign.code}` : creating?.group ? `Add a unit to ${creating.group.name} · ${creating.type === "prerequisite" ? "Prerequisite" : "Catch-up"}` : creating?.type === "prerequisite" ? "New prerequisite batch" : "New catch-up batch"}>
+        {creating?.type === "regular" ? <NewCohort initialCourse={creating.course} onCreated={async (id, label) => { setCreating(null); setNotice(label); await load(); setSelected(id); }} onCancel={() => setCreating(null)} /> : null}
+        {creating && creating.type !== "regular" ? <NewOnflyBatch type={creating.type} initialCourse={creating.course} group={creating.group} assign={creating.assign} batchId={creating.batchId} onCreated={async (label) => {
+          const pend = pendingName && creating.type === "prerequisite" && creating.group?.id === pendingName.group ? pendingName : null;
+          setCreating(null); setPendingName(null);
+          const renameError = pend ? await nameNew(pend.group, "prerequisite", pend.name) : null;
+          setNotice(renameError ? `${label} Its name was not changed: ${renameError}` : label); await load(); }} onCancel={() => setCreating(null)} /> : null}
+      </Modal>
+      {/* INTAKE-ONLY (owner, 2026-12-01: "a cohort only shows when the course's setup is finished and its intake with its batches is
+          created"): courses without an intake are not listed; a finished one is offered here to create its intakes. */}
+      {/* WIZARD-ONLY (owner 2026-12-01: "if setup is not finished we must bring the user to the wizard only, nothing else"): an
+          unfinished course shows nothing here but the way into its setup wizard. */}
+      {/* COURSE-COLUMNS (owner, 2026-12-02: "make it vertical columns like the rest of the application pages"): courses in a column on the
+          left (as on Units), the chosen course's intakes on the right. */}
+      {(() => {
+        // rule-policy: technical loading-states 2026-12-03 owner (LOADING-STATES): loading skeleton or error while data loads; no configurable value.
+        if (loadState === "failed") return <AdminError message={error || undefined} onRetry={() => { setError(""); setLoadState("loading"); void load(); }} />;
+        if (loadState === "loading" || !coursesLoaded) return <div className="space-y-2"><p role="status" aria-live="polite" className="flex items-center gap-2 text-sm text-foreground-600" data-testid="cohorts-loading">
+          <i className="ri-loader-4-line animate-spin text-base text-primary-600" aria-hidden="true" />Loading the courses and their batches…</p>
+          <div className="grid gap-4 lg:grid-cols-[minmax(180px,210px)_minmax(0,1fr)] lg:items-start">
+          <div className="rounded-xl border border-background-200 bg-background-50 p-2 shadow-sm"><LoadingState variant="list" rows={5} label="Loading courses" /></div>
+          <div className="rounded-xl border border-background-200 bg-background-50 p-4 shadow-sm"><LoadingState variant="panel" rows={4} label="Loading cohorts" /></div></div></div>;
+        const visible = groups.filter((g) => cohortGroups.some((x) => x.courseId === g.id) && !(ready && ready[g.id] === false));
+        const q = courseQuery.trim().toLowerCase();
+        const listed = q ? visible.filter((g) => `${g.code} ${g.name}`.toLowerCase().includes(q)) : visible;
+        const g = visible.find((x) => x.id === pickCourse) ?? visible[0];
+        // rule-policy: technical student-counts 2026-12-01 owner (STUDENT-COUNTS): students to assign per course; no configurable value.
+        const toAssignOf = (id: string) => (enrolOpts?.students ?? []).filter((x) => x.courses.includes(id)).length;
+        const countsOf = (id: string) => {
+          const mine = cohortGroups.filter((x) => x.courseId === id);
+          // rule-policy: technical course-students 2026-12-01 owner (COURSE-STUDENTS): count shown on the course; fixed, no configurable value.
+          const n = mine.reduce((sum, x) => sum + (x.homeStudents ?? 0), 0);
+          return `${mine.length === 2 ? "CoE + VoE" : (mine[0]?.calendar ?? "").toUpperCase() || "1 calendar"} · ${n} student${n === 1 ? "" : "s"}`;
+        };
+        // ENROL-STATE-TAG (owner 2026-12-09: "show as Paused or Open so it's easy to track"): each course's new-enrolment state.
+        const tagOf = (id: string) => { const c = courses.find((x) => x.id === id); return ready && ready[id] === false ? "Paused" : enrolmentTag(c?.enrolment); };
+        const tagEl = (id: string) => { const t = tagOf(id); return <span data-testid={`enrol-tag-${id}`} className={"inline-flex items-center gap-1 rounded-full px-1.5 py-0.5 text-[10px] font-semibold " + (t === "Open" ? "bg-green-100 text-green-800" : t === "Paused" ? "bg-amber-100 text-amber-900" : "bg-amber-50 text-amber-800")}>
+          <i className={(t === "Open" ? "ri-checkbox-circle-line" : "ri-pause-circle-line")} aria-hidden="true" />{t === "Open" ? "Enrolments open" : t === "Paused" ? "Enrolments paused" : t}</span>; };
+        if (!visible.length) return <p className="rounded-xl border border-dashed border-background-300 p-6 text-sm text-foreground-500">No batches yet. A course's CoE and VoE batches are created when its setup is finished (Courses).</p>;
+        const toAssign = toAssignOf(g.id);
+        // rule-policy: technical course-columns 2026-12-02 owner (COURSE-COLUMNS): layout widths only; no configurable value.
+        // rule-policy: technical shrink-columns 2026-12-02 owner (SHRINK-COLUMNS): column widths only; no configurable value.
+        return <div className={`grid gap-4 ${shrunk.courses ? "lg:grid-cols-[40px_minmax(0,1fr)]" : "lg:grid-cols-[minmax(180px,210px)_minmax(0,1fr)]"} lg:items-start`}>
+          {shrunk.courses ? strip(`Courses · ${g.code}`, () => shrink("courses", false)) : <aside className="rounded-xl border border-background-200 bg-background-50 shadow-sm lg:sticky lg:top-4" aria-label="Courses">
+            <div className="space-y-2 border-b border-background-200 p-3">
+              <p className="flex items-center justify-between text-sm font-semibold text-foreground-950"><span>Courses <span className="font-normal text-foreground-500">({visible.length})</span></span>{foldBtn("courses")}</p>
+              <input type="search" value={courseQuery} onChange={(e) => setCourseQuery(e.target.value)} placeholder="Search courses…" aria-label="Search courses"
+                className="w-full rounded-md border border-background-300 bg-white px-2.5 py-1.5 text-sm" />
+            </div>
+            <ul className="max-h-[70vh] overflow-y-auto p-2">
+              {listed.map((c) => {
+                const on = c.id === g.id;
+                const n = toAssignOf(c.id);
+                return <li key={c.id}><button type="button" aria-current={on ? "true" : undefined} disabled={!!locked && !on} title={locked && !on ? "Only this batch's course can be shown here" : undefined} onClick={() => setPickCourse(c.id)}
+                  className={`mb-1 flex w-full items-start gap-2 rounded-lg border-l-4 px-3 py-2 text-left ${locked && !on ? "cursor-not-allowed opacity-40 " : ""}${on ? "border-primary-500 bg-primary-50" : "border-transparent hover:bg-background-100"}`}>
+                  <span className="min-w-0 flex-1">
+                    <span className="block text-sm font-bold text-foreground-950">{c.code}</span>
+                    <span className="block text-xs text-foreground-700">{c.name}</span>
+                    <span className="mt-0.5 block text-[11px] text-foreground-500">{countsOf(c.id)}</span>
+                    <span className="mt-1 block">{tagEl(c.id)}</span>
+                  </span>
+                  {/* ASSIGN-FROM-COURSE (owner, 2026-12-02: "clicking 1 to assign opens the popup to pick the batch"). */}
+                  {n ? <span role="button" tabIndex={0} title="Assign batch" onClick={(e) => { e.stopPropagation(); setPickCourse(c.id); openAssign(c.id); }}
+                    onKeyDown={(e) => { if (e.key === "Enter") { e.stopPropagation(); setPickCourse(c.id); openAssign(c.id); } }}
+                    className="shrink-0 cursor-pointer rounded-full bg-amber-500 px-2 py-0.5 text-[11px] font-bold text-white hover:bg-amber-600">{n} to assign</span> : null}
+                </button></li>;
+              })}
+              {!listed.length ? <li className="p-3 text-sm text-foreground-500">No course matches.</li> : null}
+            </ul>
+          </aside>}
+          <section className="min-w-0 space-y-3">
+            <div className="flex flex-wrap items-center gap-3 rounded-xl border border-background-200 bg-background-50 px-4 py-2.5 shadow-sm">
+              <span className="rounded-md bg-primary-600 px-2 py-0.5 text-xs font-bold text-white">{g.code}</span>
+              <span className="font-semibold text-foreground-950">{g.name}</span>
+              {toAssign ? <button type="button" title="Open the students to assign" onClick={() => openAssign(g.id)}
+                className="rounded-full bg-amber-500 px-2.5 py-0.5 text-xs font-bold text-white hover:bg-amber-600">{toAssign} to assign <i className="ri-arrow-right-line" aria-hidden="true" /></button> : null}
+              {tagEl(g.id)}
+              <span className="ml-auto text-xs text-foreground-600">{countsOf(g.id)}{importWaiting[g.id] ? ` · ${importWaiting[g.id]} waiting to be placed` : ""}</span>
+            </div>
+            <div className="space-y-3">
+              {(() => {
+                // ONE-ROLLING-INTAKE (owner, 2026-12-01): one intake per course and CoE / VoE; imported students join it too
+                const regular = cohortGroups.filter((x) => x.courseId === g.id);
+                const calendarsTaken = new Set(regular.map((x) => x.calendar));
+                return <>
+                  <div className="space-y-2">
+                    {canManage && ready?.[g.id] && calendarsTaken.size < 2 ? <div className="flex justify-end"> <button type="button" disabled={onboarding === g.id} onClick={() => void onboard(g.id, g.code)}
+                        title="Creates the CoE and VoE batches from their master calendars' first start: Regular, Prerequisite (when the course has prerequisite units) and Catch-up batches"
+                        className="rounded-md bg-primary-500 px-2.5 py-1 text-xs font-semibold text-background-50 hover:bg-primary-600 disabled:opacity-60">{onboarding === g.id ? "Creating…" : "+ Cohort"}</button></div> : null}
+                    {ready && !ready[g.id] ? <div className="rounded-md border border-amber-300 bg-amber-50 p-2.5 text-xs text-amber-900">
+                      <p className="font-semibold">Setup not finished</p>
+                      <p className="mt-0.5">A Regular batch needs the course's master calendar and its weekly and daily timetables. Finish the setup first.</p>
+                      {canManage ? <Link to={`/admin/lms/courses?course=${encodeURIComponent(g.id)}&setup=1`} className="mt-2 inline-flex rounded-md bg-primary-600 px-2.5 py-1 font-semibold text-white hover:bg-primary-700">Finish setup</Link> : null}
+                    </div> : null}
+                    {regular.length ? intakeCard(g.id, g.code, regular) : null}
+                    {!regular.length ? <p className="rounded-md border border-dashed border-background-300 p-3 text-xs text-foreground-500">No batches yet. Finishing the course setup creates them; or press + Cohort: the CoE and VoE batches start on their master calendar's first day and keep running from there.</p> : null}
+                  </div>
+                  {/* NO-ORPHANS (owner, 2026-12-01: "remove Students from aXcelerate and Older batches; no orphan entries"): only a warning
+                      while imported students still wait to be placed in the intake. */}
+                  {importWaiting[g.id] ? <div className="space-y-2">
+                    <ImportSetupNotice courseId={g.id} refreshKey={importWaiting[g.id]} />
+                    <div className="flex flex-wrap items-center gap-2 rounded-md border border-amber-300 bg-amber-50 p-2.5 text-xs text-amber-900">
+                      <span><b>{importWaiting[g.id]}</b> imported student{importWaiting[g.id] === 1 ? " is" : "s are"} not in a batch yet.</span>
+                      {canManage ? <button type="button" disabled={placing === g.id} onClick={() => void placeImported(g.id)} className="ml-auto rounded-md bg-amber-600 px-2.5 py-1 font-semibold text-white hover:bg-amber-700 disabled:opacity-50">{placing === g.id ? "Placing…" : "Place them in a batch"}</button> : null}
+                    </div>
+                  </div> : null}
+                </>;
+              })()}
+            </div>
+          </section>
+        </div>;
+      })()}
+      {/* A cohort or batch opens in a dialog too, so the course list stays where it was. */}
+      <Modal open={!!newBatch} width={isParallel ? "max-w-4xl" : "max-w-md"} onClose={() => { if (!nb.busy) setNewBatch(null); }} title={newBatch ? `New batch · ${newBatch.code} ${newBatch.cal === "coe" ? "CoE" : "VoE"}` : ""}>
+        {/* // rule-policy: technical add-batch-popup 2026-12-02 owner (ADD-BATCH-POPUP): the new batch's kind and name; the server checks it. No configurable value. */}
+        {newBatch ? <form className="space-y-4" onSubmit={(e) => { e.preventDefault(); void createBatch(); }}>
+          <fieldset className="space-y-2"><legend className="mb-1 text-sm font-semibold text-foreground-900">Kind of batch</legend>
+            {([["regular", newBatch.canRegular ? "Regular" : "Another Regular batch", newBatch.canRegular ? "Follows the master calendar; keeps running cycle after cycle."
+                // rule-policy: technical parallel-batches 2026-12-02 owner (PARALLEL-BATCHES): seats shown and edited; the server checks them when placing. No configurable value.
+                : "When the first one is full: same days and units as it, in its own room and times.", newBatch.canRegular || !!newBatch.regularId, ""],
+              ...(newBatch.showPre ? [["prerequisite", newBatch.canPre ? "PreReq" : "Another PreReq batch", newBatch.canPre ? "The prerequisite units, with their own weekly classes (set next)."
+                // rule-policy: technical parallel-batches 2026-12-02 owner (PARALLEL-BATCHES): seats shown and edited; the server checks them when placing. No configurable value.
+                : "When the first one is full: same days and units as it, in its own room and times.", newBatch.canPre || !!newBatch.prereqId, ""]] : [])] as [typeof nb.type, string, string, boolean, string][]).map(([v, label, help, ok, why]) =>
+              <label key={v} className={`flex items-start gap-2 rounded-lg border p-2.5 text-sm ${nb.type === v ? "border-primary-400 bg-primary-50" : "border-background-200"} ${ok ? "cursor-pointer" : "opacity-50"}`}>
+                {/* // rule-policy: technical add-batch-popup 2026-12-02 owner (ADD-BATCH-POPUP): the new batch's kind and name; the server checks it. No configurable value. */}
+                <input type="radio" name="batch-kind" className="mt-1" disabled={!ok || nb.busy} checked={nb.type === v} onChange={() => { setNb((s) => ({ ...s, type: v, name: nbDefault(newBatch, v), error: "" })); setPWeek(null); setPProblems([]); }} />
+                <span><b>{label}</b><span className="block text-xs text-foreground-600">{ok ? help : why}</span></span>
+              </label>)}
+          </fieldset>
+          {/* // rule-policy: technical regular-follows-master 2026-12-08 owner (REGULAR-FOLLOWS-MASTER): a Regular batch always follows the master calendar; no custom schedule; no configurable value. */}
+          {nb.type === "regular" ? <p className="text-xs text-foreground-600" data-testid="new-batch-calendar">Follows the master {newBatch.cal === "coe" ? "CoE" : "VoE"} calendar: its unit dates move when the master calendar is saved.</p> : null}
+          {/* // rule-policy: technical batch-calendar-choice 2026-12-03 owner (BATCH-OWN-CALENDAR-EDITOR): the new batch's own unit dates, saved when it is made; the server checks them. No configurable value. */}
+          {/* MASTER-READ-ONLY (owner, 2026-12-03: "Regular batch: display the master calendar read only"): following the master shows its dates, not editable. */}
+          {nb.type === "regular" && newBatch.regularId ? <div data-testid={nb.own ? "new-batch-own-calendar" : "new-batch-master-calendar"}>
+            <p className="mb-1 text-sm font-semibold text-foreground-900">{nb.own ? "Its unit calendar" : "Unit calendar (master, read only)"}</p>
+            <BatchCalendarEditor key={newBatch.regularId + (nb.own ? ":own" : ":master")} batchId={newBatch.regularId} canEdit={!!nb.own}
+              onDraft={nb.own ? setDraft : () => undefined} /></div> : null}
+          <label className="block text-sm font-semibold text-foreground-900">Name
+            {/* // rule-policy: technical add-batch-popup 2026-12-02 owner (ADD-BATCH-POPUP): the new batch's kind and name; the server checks it. No configurable value. */}
+            <input value={nb.name} maxLength={120} disabled={nb.busy} onChange={(e) => setNb((s) => ({ ...s, name: e.target.value, error: "" }))}
+              className="mt-1 w-full rounded-md border border-background-300 bg-white px-2.5 py-1.5 text-sm font-normal" /></label>
+          {isParallel ? <>
+            {/* // rule-policy: technical parallel-batches 2026-12-02 owner (PARALLEL-BATCHES): seats shown and edited; the server checks them when placing. No configurable value. */}
+            <label className="block text-sm font-semibold text-foreground-900">Seats <span className="font-normal text-foreground-500">(10 unless you change it)</span>
+              <input type="number" min={1} max={1000} value={pSeats} disabled={nb.busy} onChange={(e) => setPSeats(e.target.value)}
+                className="mt-1 w-32 rounded-md border border-background-300 bg-white px-2.5 py-1.5 text-sm font-normal" /></label>
+            {(() => {
+              // PARALLEL-SOURCE-HELD (owner, 2026-12-07: chose "activate the first batch"): a new batch copies the first batch's class days from its
+              // classes ahead; a deactivated first batch has them on hold, so it is activated here first (its held classes come back).
+              // rule-policy: technical parallel-source-held 2026-12-07 owner (PARALLEL-SOURCE-HELD): a new batch follows the first batch's classes; while the first batch is deactivated it is activated first; the server checks it. No configurable value.
+              const srcId = (nb.type === "regular" ? newBatch.regularId : newBatch.prereqId) as string;
+              const src = rows.find((r) => r.id === srcId);
+              if (inactive[srcId]) return <div className="flex flex-wrap items-center justify-between gap-2 rounded-md border border-amber-300 bg-amber-50 p-3 text-sm text-amber-950" data-testid="parallel-source-held">
+                {/* // rule-policy: technical parallel-source-held 2026-12-07 owner (PARALLEL-SOURCE-HELD): a new batch follows the first batch's classes; while the first batch is deactivated it is activated first; the server checks it. No configurable value. */}
+                <span><b>{src?.name ?? "The first batch"}</b> is deactivated: its classes are on hold, so a new batch has no class days to follow. Activate it first; then make this batch, or simply use the first one.</span>
+                <button type="button" disabled={!src || toggling === srcId} onClick={() => { if (src) void setActive(src, true); }}
+                  className="rounded-md bg-primary-600 px-3 py-1.5 font-semibold text-white hover:bg-primary-700 disabled:opacity-50">{toggling === srcId ? "Activating…" : "Activate it"}</button></div>;
+              return <ParallelWeekForm key={nb.type} sourceId={srcId} end={newBatch.end ?? null} week={pWeek} onChange={setPWeek} onProblems={setPProblems} />;
+            })()}
+          </> : null}
+          {nb.error ? <p role="alert" className="rounded-md border border-red-200 bg-red-50 p-2 text-sm text-red-700">{nb.error}</p> : null}
+          <div className="flex justify-end gap-2">
+            <button type="button" disabled={nb.busy} onClick={() => setNewBatch(null)} className="rounded-md border border-background-300 bg-background-50 px-3 py-1.5 text-sm font-semibold">Cancel</button>
+            <button type="submit" disabled={nb.busy || !nb.name.trim() || (isParallel && (!pWeek?.length || pProblems.length > 0))} className="rounded-md bg-primary-600 px-3 py-1.5 text-sm font-semibold text-white hover:bg-primary-700 disabled:opacity-50">
+              {nb.busy ? "Creating…" : nb.type === "prerequisite" ? "Next: its classes" : "Create batch"}</button>
+          </div>
+        </form> : null}
+      </Modal>
+      <Modal open={!!current} width="max-w-5xl" onClose={() => setSelected("")} title={current ? `${current.courseCode ?? ""} · ${current.name}` : ""}>
+        {current ? batchPanel(current, true) : null}
+      </Modal>
+      {cyclesOf ? <Drawer title={`${cyclesOf.courseCode ?? ""} · ${cyclesOf.name}: units by cycle`} onClose={() => setCyclesOf(null)} testId="batch-cycles-drawer">
+        <BatchUnitCycles batchId={cyclesOf.id} />
+      </Drawer> : null}
+    </div>
+  );
+}
+
+/** New Prerequisite / Catch-up batch (owner, 2026-11-30): made on the fly, no master calendar: course, unit, dates, its classes each week, seats. */
+/** INTAKE-ENROL (owner 2026-12-01: "enrol student inside the intake; select only the regular batch start and the prereq start, so a batch is
+ * assigned in 2 clicks"; "first it has to come in the intake as not assigned"; "the assign batch button is missing; the UI looks cluttered").
+ * A card per student: name, CoE / VoE, the PreReq and Regular starts (next ones preselected) and an Assign batch button that is always
+ * there; when details are missing it becomes Complete details (opens the student) with what is missing in one line. */
+function NotAssigned({ courseId, code, students, options, onEnrolled, onError }: { courseId: string; code: string; students: EnrolStudent[]; options: EnrolOptions;
+  onEnrolled: (label: string) => Promise<void>; onError: (message: string) => void }) {
+  const [pick, setPick] = useState<Record<string, { pre?: string; reg?: string }>>({});
+  const [busy, setBusy] = useState("");
+  // DETAILS-BEFORE-ASSIGN (owner, 2026-12-03: "first ask these details; don't let the admin land this far; finish them before Assign batch"):
+  // a student with missing details shows only step 1 (the missing items and Fill in details, which opens the fill-in dialog right here); the
+  // PreReq / Regular starts and Assign batch come only once nothing is missing.
+  // rule-policy: technical details-before-assign 2026-12-03 owner (DETAILS-BEFORE-ASSIGN): missing details completed before any start is shown; no configurable value.
+  const [fill, setFill] = useState<EnrolStudent | null>(null);
+  // ASSIGN-OPENS-STEPS (owner 2026-12-09): Assign batch opens the Add to batch steps (PreReq / Units, Room and trainer, Confirm) with the starts picked here.
+  const [steps, setSteps] = useState<{ st: EnrolStudent; pre?: string; reg?: string } | null>(null);
+  const sideOf = (cal: "coe" | "voe") => options.sides.find((x) => x.courseId === courseId && x.calendar === cal);
+  const day = (d: string) => new Date(`${d}T00:00:00Z`).toLocaleDateString("en-AU", { weekday: "short", day: "numeric", month: "short", year: "numeric", timeZone: "UTC" });
+  const sel = "mt-0.5 w-full rounded-md border border-background-300 bg-white px-2 py-1.5 text-sm";
+  return <section className="border-b border-amber-200 bg-amber-50/50 px-3 py-3" data-testid="not-assigned">
+    <p className="text-sm font-bold text-amber-900">Students to assign · {students.length}</p>
+    <p className="mb-2 text-xs text-foreground-600">Check the start dates, then Assign batch.</p>
+    <ul className="grid gap-2 lg:grid-cols-2">{students.map((st) => {
+      const p = pick[st.studentId] ?? {};
+      // ASSIGN-PREFILL (owner 2026-12-02: "prefill the assign batch popup with dates from the form"): CoE / VoE, the PreReq start and the
+      // start date the student chose on the application are preselected when they are still offered.
+      // rule-policy: technical assign-prefill 2026-12-02 owner (ASSIGN-PREFILL): the application's choices preselected; fixed, no configurable value.
+      const ch = st.chosen?.[courseId];
+      // ASSIGN-NEXT-3 (owner, 2026-12-02: "no choice of CoE / VoE: we know it when the student is activated; preselect the upcoming batch and
+      // show the next 3 unit dates to pick one: PreReq first when needed, then Regular").
+      const cal = ch?.calendar ?? st.calendar;
+      const fromForm = true;
+      const side = sideOf(cal);
+      // PREREQ-TWO-MONTHS (owner 2026-12-01: "prereq should display the upcoming 2 months' batches at the time of assignment"): the PreReq runs
+      // starting in the next 2 months (the next one when none does).
+      // rule-policy: technical prereq-two-months 2026-12-01 owner (PREREQ-TWO-MONTHS): two months of PreReq runs offered; no configurable value.
+      const allPres = side?.hasPrereq ? side.prereqStarts : [];
+      const formPre = fromForm && ch?.prereq ? allPres.find((x) => x.date === ch.prereq) : undefined;
+      // ASSIGN-3-MONTHS (owner, 2026-12-02: "give me the upcoming 3 months' options"): every start in the next 3 months (the next one when none).
+      const today = new Date().toISOString().slice(0, 10);
+      // ASSIGN-THREE-STARTS (owner 2026-12-09: "allow 3 units to show here as start date so the admin can change it"): the next 3 starts.
+      const pres0 = allPres.filter((x) => x.date >= today).slice(0, 3);
+      const pres = formPre && !pres0.includes(formPre) ? [formPre, ...pres0].sort((a, b) => a.date.localeCompare(b.date)) : pres0;
+      const pre = pres.find((x) => x.date === p.pre) ?? formPre ?? pres[0];
+      // the Regular units start once the prerequisite units have ended
+      const regsAll = (side?.regularStarts ?? []).filter((x) => !pre?.end || x.date > pre.end);
+      const formReg = ch?.start ? regsAll.find((x) => x.date === ch.start) : undefined;
+      const regs0 = regsAll.filter((x) => x.date >= today).slice(0, 3);
+      const regs = formReg && !regs0.includes(formReg) ? [...regs0, formReg].sort((a, b) => a.date.localeCompare(b.date)) : regs0;
+      const reg = regs.find((x) => x.date === p.reg) ?? (fromForm && ch?.start ? regs.find((x) => x.date === ch.start) : undefined) ?? regs[0];
+      const formNote = ch && (ch.start || ch.prereq || ch.calendar) ? [
+        ch.calendar ? ch.calendar.toUpperCase() : "",
+        ch.prereq ? `PreReq ${day(ch.prereq)}${fromForm && !formPre ? " (no longer offered)" : ""}` : "",
+        ch.start ? `start ${day(ch.start)}${fromForm && !regs.some((x) => x.date === ch.start) ? " (no longer offered)" : ""}` : ""].filter(Boolean).join(" · ") : "";
+      const set = (v: Partial<{ pre: string; reg: string }>) => setPick((m) => ({ ...m, [st.studentId]: { ...p, ...v } }));
+      // the owner (2026-12-01: "no need to put study reason here"): every missing detail, the study reason included, is completed on the student page
+      const otherMissing = st.missing;
+      const noApp = !st.applications.includes(courseId) && !options.canDirect;
+      // rule-policy: technical intake-enrol 2026-12-01 owner (INTAKE-ENROL): what blocks Assign batch, as the database checks it; no configurable value.
+      const why = noApp ? "Needs an application for this course." : !side ? `This course has no ${cal === "coe" ? "CoE" : "VoE"} batch.` : !regs.length ? "No Regular start ahead: use Keep running." : "";
+      // rule-policy: technical intake-enrol 2026-12-01 owner (INTAKE-ENROL): missing details first (Complete details), then Assign batch; no configurable value.
+      const action = <button type="button" disabled={!!busy || !!why} onClick={() => { if (side) setSteps({ st, pre: pre?.date, reg: reg?.date }); }} className={btnPrimary}>{busy === st.studentId ? "Assigning…" : "Assign batch"}</button>;
+      return <li key={st.studentId} className="rounded-lg border border-background-200 bg-white p-3 shadow-sm">
+        <div className="flex items-start gap-2">
+          <Link to={`/admin/students/${st.studentId}`} className="min-w-0 flex-1 font-semibold leading-tight text-foreground-950 hover:text-primary-700">{st.name}
+            <span className="block text-xs font-normal text-foreground-500">{st.number ?? ""}</span></Link>
+          <span className={`shrink-0 rounded-md px-2.5 py-1 text-xs font-bold text-white ${cal === "coe" ? "bg-primary-600" : "bg-sky-700"}`} title="The student's calendar">{cal === "coe" ? "CoE" : "VoE"}</span>
+        </div>
+        {otherMissing.length ? <div className="mt-2 rounded-md border border-amber-300 bg-amber-50 p-2.5" data-testid="assign-details-first">
+          <p className="flex items-center gap-2 text-sm font-semibold text-amber-950"><span className="flex h-5 w-5 items-center justify-center rounded-full bg-amber-600 text-[11px] font-bold text-white">1</span>
+            Fill in {otherMissing.length} missing detail{otherMissing.length === 1 ? "" : "s"} first</p>
+          <ul className="mt-1.5 flex flex-wrap gap-1">{otherMissing.map((m) => <li key={m} className="rounded-full border border-amber-300 bg-white px-2 py-0.5 text-xs">{m}</li>)}</ul>
+          <button type="button" onClick={() => setFill(st)} className="mt-2 w-full rounded-md bg-amber-600 px-3 py-2 text-sm font-semibold text-white hover:bg-amber-700">Fill in details</button>
+          <p className="mt-1.5 text-xs text-foreground-600">The start dates and Assign batch show once every detail is in.</p>
+        </div> : <>
+        {formNote ? <p className="mt-1.5 text-xs text-foreground-600" data-testid="assign-from-form"><span className="font-semibold">From the application:</span> {formNote}</p> : null}
+        <div className="mt-2 space-y-2">
+          {/* // rule-policy: technical assign-next-3 2026-12-02 owner (ASSIGN-NEXT-3): the starts of the next 3 months offered, the first preselected; the server checks the order. No configurable value. */}
+          {pres.length ? <fieldset><legend className="text-xs font-semibold text-foreground-700">1. PreReq batch starts</legend>
+            <div className="mt-1 grid gap-1">{pres.map((x) => <label key={x.date} className={`flex cursor-pointer items-start gap-2 rounded-md border px-2 py-1.5 text-xs ${pre?.date === x.date ? "border-primary-400 bg-primary-50" : "border-background-200"}`}>
+              <input type="radio" name={`pre-${st.studentId}`} checked={pre?.date === x.date} onChange={() => set({ pre: x.date, reg: undefined })} className="mt-0.5" />
+              <span><b>{day(x.date)}</b>{x.end ? ` – ${day(x.end)}` : ""}<span className="block text-foreground-600">{x.units}</span></span></label>)}</div></fieldset> : null}
+          <fieldset><legend className="text-xs font-semibold text-foreground-700">{pres.length ? "2. " : ""}Regular batch starts{pre?.end ? <span className="font-normal text-foreground-500"> (after the PreReq ends {day(pre.end)})</span> : null}</legend>
+            <div className="mt-1 grid gap-1">{regs.length ? regs.map((x) => <label key={x.date} className={`flex cursor-pointer items-start gap-2 rounded-md border px-2 py-1.5 text-xs ${reg?.date === x.date ? "border-primary-400 bg-primary-50" : "border-background-200"}`}>
+              <input type="radio" name={`reg-${st.studentId}`} checked={reg?.date === x.date} onChange={() => set({ reg: x.date })} className="mt-0.5" />
+              <span><b>{day(x.date)}</b><span className="block text-foreground-600">{x.units}</span></span></label>) : <p className="text-xs text-foreground-500">No start ahead.</p>}</div></fieldset>
+        </div>
+        <div className="mt-2.5 flex flex-wrap items-center gap-2">
+          {action}
+          {why ? <span className="text-xs text-amber-900">{why}</span> : null}
+        </div></>}
+      </li>;
+    })}</ul>
+    {fill ? <EnrolInBatch studentId={fill.studentId} open onClose={() => { setFill(null); void onEnrolled(""); }} onDone={() => undefined} /> : null}
+    {steps ? <EnrolInBatch studentId={steps.st.studentId} open start={{ courseId, regular: steps.reg ?? null, prereq: steps.pre ?? null }}
+      onClose={() => setSteps(null)} onDone={() => { const n = steps.st.name; setSteps(null); void onEnrolled(`${n} assigned (${code}).`); }} /> : null}
+  </section>;
+}
+
+function NewOnflyBatch({ type, initialCourse, group, assign, batchId, onCreated, onCancel }: { type: CohortType; initialCourse?: string; group?: CohortGroup; assign?: AssignTarget; batchId?: string; onCreated: (label: string) => void; onCancel: () => void }) {
+  const [courses, setCourses] = useState<RtoCourse[]>([]);
+  const [units, setUnits] = useState<{ id: string; code: string; name: string }[]>([]);
+  const today = new Date().toISOString().slice(0, 10);
+  // In a cohort, a Prerequisite unit runs alongside the Regular batch: it starts on the cohort's start date unless changed.
+  const first = group && type === "prerequisite" && group.start > today ? group.start : today;
+  const [f, setF] = useState({ course: initialCourse ?? "", unit: "", start: first, end: first, capacity: "15", name: "" });
+  const [week, setWeek] = useState<WeekRow[]>([{ weekday: 1, start: "09:00", end: "13:00", type: "theory", roomId: "", trainerId: "" }]);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+  const label = type === "prerequisite" ? "prerequisite" : "catch-up";
+  const assignUnit = assign?.unitId;
+  // PREREQ-BATCH-AUTO (owner, 2026-11-30): a prerequisite batch takes every prerequisite unit of the course back to back; only its start date
+  // is chosen, its end date and name come from the units' weeks (prereq_batch_plan).
+  const prereqMode = type === "prerequisite";
+  const [prereqPlan, setPrereqPlan] = useState<{ units: { unitId: string; code: string; name: string; weeks: number; start: string; end: string }[]; end: string | null; name: string } | null>(null);
+  useEffect(() => {
+    if (!prereqMode || !f.course || !f.start) return;
+    let live = true;
+    void supabase.rpc("prereq_batch_plan", { p_course: f.course, p_start: f.start }).then(({ data, error: e }) => {
+      if (!live) return;
+      if (e) { setError(e.message); return; }
+      const p = data as NonNullable<typeof prereqPlan>; setPrereqPlan(p);
+      setF((x) => ({ ...x, end: p.end ?? x.start, name: p.name }));
+    });
+    return () => { live = false; };
+  }, [prereqMode, f.course, f.start]);
+  useEffect(() => {
+    rto<RtoCourse[]>("course_list").then((c) => { setCourses(c); setF((x) => ({ ...x, course: x.course || c[0]?.id || "" })); }).catch((e: Error) => setError(e.message));
+  }, []);
+  useEffect(() => {
+    if (!f.course) return;
+    let live = true;
+    void Promise.all([
+      supabase.from("cms_course_units").select("id, code, name").eq("course_id", f.course).is("archived_at", null).order("sort"),
+      supabase.from("unit_prerequisite_links").select("prerequisite_unit_id"),
+    ]).then(([{ data }, links]) => {
+      if (!live) return;
+      // A prerequisite batch is only for a prerequisite unit: one another unit needs first (owner, 2026-11-30).
+      const prereq = new Set(((links.data ?? []) as { prerequisite_unit_id: string }[]).map((l) => l.prerequisite_unit_id));
+      // A catch-up for one student's missed unit (CATCH-UP-ASSIGN): that unit only.
+      const list = ((data ?? []) as { id: string; code: string; name: string }[]).filter((u) => (type !== "prerequisite" || prereq.has(u.id)) && (!assignUnit || u.id === assignUnit));
+      setUnits(list); setF((x) => ({ ...x, unit: list.some((u) => u.id === x.unit) ? x.unit : list[0]?.id ?? "" }));
+    });
+    return () => { live = false; };
+  }, [f.course, type, assignUnit]);
+
+  // CATCH-UP-END-FROM-HOURS (owner, 2026-12-03: "catch-up can't have an open calendar"): a catch-up unit's end follows from its hours
+  // (the student's need when one is assigned, else the unit's hours), its start and the weekly sessions (catch_up_end_for).
+  const cuMode = type === "catch_up";
+  const [cuHours, setCuHours] = useState<number | null>(null);
+  useEffect(() => {
+    if (!cuMode || !f.unit) return;
+    let live = true;
+    // rule-policy: technical catch-up-end-from-hours 2026-12-03 owner (CATCH-UP-END-FROM-HOURS): a catch-up unit ends when its hours are taught (the student's need, else the unit's hours); the database refuses another end. No configurable value.
+    const read = assign ? supabase.rpc("catch_up_need", { p_enrolment: assign.enrolmentId, p_unit: f.unit }).then(({ data }) => Number((data as { hours?: number } | null)?.hours ?? 0))
+      : supabase.from("cms_course_units").select("slit_hours, nominal_hours").eq("id", f.unit).maybeSingle().then(({ data }) => { const u = data as { slit_hours: number | null; nominal_hours: number | null } | null; return Number(u?.slit_hours || u?.nominal_hours || 0); });
+    void read.then((h) => { if (live) setCuHours(h); });
+    return () => { live = false; };
+  }, [cuMode, f.unit, assign]);
+  useEffect(() => {
+    if (!cuMode || !f.start || !cuHours || !week.length) return;
+    let live = true;
+    const t = window.setTimeout(() => {
+      // rule-policy: technical catch-up-end-from-hours 2026-12-03 owner (CATCH-UP-END-FROM-HOURS): a catch-up unit ends when its hours are taught (the student's need, else the unit's hours); the database refuses another end. No configurable value.
+      void supabase.rpc("catch_up_end_for", { p_course: f.course, p_from: f.start, p_week: week.map((w) => ({ weekday: w.weekday, start: w.start, end: w.end })), p_hours: cuHours })
+        .then(({ data }) => { if (live) setF((x) => ({ ...x, end: (data as string | null) ?? "" })); });
+    }, 300);
+    return () => { live = false; window.clearTimeout(t); };
+  }, [cuMode, f.start, f.course, cuHours, week]);
+  // AVAILABILITY (owner, 2026-11-30): only free times, rooms and trainers (WeekClassesEditor, shared with the PreReq master calendars).
+  // rule-policy: technical catch-up-end-from-hours 2026-12-03 owner (CATCH-UP-END-FROM-HOURS): a catch-up unit ends when its hours are taught (the student's need, else the unit's hours); the database refuses another end. No configurable value.
+  const avUntil = f.end || (() => { const d = new Date(`${f.start}T00:00:00`); d.setDate(d.getDate() + 84); return d.toISOString().slice(0, 10); })();
+  const av = useWeekAvailability(week, f.start, cuMode ? avUntil : f.end);
+
+  const create = async () => {
+    setBusy(true); setError("");
+    const p_week = week.map((w) => ({ weekday: w.weekday, start: w.start, end: w.end, type: w.type, roomId: w.roomId || null, trainerId: w.trainerId || null }));
+    if (prereqMode) {
+      const { data, error: e } = await supabase.rpc("prereq_batch_create", { p_course: f.course, p_start: f.start, p_week,
+        p_capacity: group ? null : f.capacity ? Number(f.capacity) : null, p_group: group?.id ?? null });
+      setBusy(false);
+      if (e) { setError(e.message); return; }
+      const r = data as { name: string; units: number; classes: number };
+      onCreated(`${r.name}: ${r.units} prerequisite unit${r.units === 1 ? "" : "s"} with ${r.classes} class${r.classes === 1 ? "" : "es"}.`);
+      return;
+    }
+    // CATCH-UP-DETAIL: assigning from a chosen catch-up batch puts the unit in that batch, then the student.
+    if (group && assign && batchId) {
+      const added = await supabase.rpc("catch_up_batch_unit_add", { p_batch: batchId, p_unit: assign.unitId, p_start: f.start, p_end: f.end, p_week });
+      if (added.error) { setBusy(false); setError(added.error.message); return; }
+      // rule-policy: technical catch-up-detail Places a waiting student in the chosen catch-up batch; the server checks the unit, dates and seats.
+      const joined = await supabase.rpc("cohort_add_member", { p_cohort: batchId, p_enrolment: assign.enrolmentId, p_role: "add_on", p_unit: assign.unitId, p_reason: "Catch-up" });
+      setBusy(false);
+      if (joined.error) { setError(`${assign.code} was added to the batch, but ${assign.student} was not placed: ${joined.error.message}`); return; }
+      onCreated(`${assign.student} placed in the catch-up batch for ${assign.code} (${fmt(f.start)} – ${fmt(f.end)}).`);
+      return;
+    }
+    if (group && assign) {
+      const { data, error: e } = await supabase.rpc("catch_up_assign", { p_group: group.id, p_enrolment: assign.enrolmentId, p_unit: assign.unitId, p_start: f.start, p_end: f.end, p_week });
+      setBusy(false);
+      if (e) { setError(e.message); return; }
+      const r = data as { unit: string; start: string; end: string };
+      onCreated(`${assign.student} placed in the catch-up class for ${r.unit} (${fmt(r.start)} – ${fmt(r.end)}).`);
+      return;
+    }
+    if (group) {
+      // CATCH-UP-MANY: a unit goes into the Catch-up batch it was added from
+      const { data, error: e } = type === "catch_up" && batchId
+        ? await supabase.rpc("catch_up_batch_unit_add", { p_batch: batchId, p_unit: f.unit, p_start: f.start, p_end: f.end, p_week })
+        : await supabase.rpc("cohort_group_unit_add", { p_group: group.id, p_type: type, p_unit: f.unit, p_start: f.start, p_end: f.end, p_week });
+      setBusy(false);
+      if (e) { setError(e.message); return; }
+      const r = data as { unit: string; classes: number };
+      onCreated(`${r.unit} added to the Catch-up batch of ${group.name} with ${r.classes} class${r.classes === 1 ? "" : "es"}.`);
+      return;
+    }
+    const { data, error: e } = await supabase.rpc("batch_onfly_create", { p_course: f.course, p_type: type, p_unit: f.unit, p_start: f.start, p_end: f.end,
+      p_week, p_capacity: f.capacity ? Number(f.capacity) : null, p_name: f.name || null });
+    setBusy(false);
+    if (e) { setError(e.message); return; }
+    const r = data as { name: string; classes: number };
+    onCreated(`${r.name} created with ${r.classes} class${r.classes === 1 ? "" : "es"}.`);
+  };
+  const cell = "rounded-md border border-background-300 bg-background-50 px-2 py-1.5 text-sm";
+  // Date and class checks (owner, 2026-11-30), shown before anything is sent.
+  const maxEnd = f.start ? new Date(Date.parse(f.start + "T00:00:00Z") + 366 * 86400000).toISOString().slice(0, 10) : "";
+  const problems: string[] = [];
+  if (!f.start || !f.end) problems.push("Pick the start and end dates.");
+  else {
+    if (f.start < today) problems.push("The start date can't be in the past.");
+    if (f.end < f.start) problems.push("The end date must be on or after the start date.");
+    if (f.end > maxEnd && !prereqMode) problems.push("A batch runs for a year at most.");
+  }
+  if (prereqMode && prereqPlan && !prereqPlan.units.length) problems.push("This course has no prerequisite units, so it has no prerequisite batch.");
+  const seats = Number(f.capacity);
+  if (f.capacity && (!Number.isInteger(seats) || seats < 1 || seats > 1000)) problems.push("Seats must be a whole number from 1 to 1000.");
+  problems.push(...weekProblems(week, av));
+  return (
+    <section aria-label={`New ${label} batch`} className="space-y-4">
+      <p className="text-sm text-foreground-600">{prereqMode ? `Every prerequisite unit of the course, back to back from the start date${group ? ` (the cohort starts ${fmt(group.start)})` : ""}. The end date and name are worked out from the units' weeks.` : group ? `The unit gets its own dates and class times inside ${group.name}'s Catch-up batch.` : "Made on the fly for one unit: its own dates and class times. It does not follow the master calendar."}</p>
+      <div className="grid gap-3 md:grid-cols-4">
+        {/* The course comes from where the dialog was opened (owner, 2026-11-30); the picker is only a fallback. */}
+        {initialCourse ? <p className="text-sm font-medium text-foreground-700 md:col-span-2">Course<span className="mt-1 block rounded-lg border border-background-200 bg-background-100 px-3 py-2 font-normal">{(() => { const c = courses.find((x) => x.id === f.course); return c ? `${c.code} · ${c.name}` : "…"; })()}</span></p>
+          : <label className="text-sm font-medium text-foreground-700 md:col-span-2">Course<SearchableSelect className={`${input} mt-1`} value={f.course} onChange={(e) => setF({ ...f, course: e.target.value })}>
+          {courses.map((c) => <option key={c.id} value={c.id}>{c.code} · {c.name}</option>)}</SearchableSelect></label>}
+        {prereqMode ? <div className="text-sm font-medium text-foreground-700 md:col-span-2">Units <span className="font-normal text-foreground-500">(all prerequisite units)</span>
+          <ul className="mt-1 space-y-0.5 rounded-lg border border-background-200 bg-background-100 px-3 py-2 font-normal">
+            {/* // rule-policy: technical loading-states 2026-12-03 owner (LOADING-STATES): loading skeleton or error while data loads; no configurable value. */}
+            {prereqPlan === null ? <li className="list-none"><LoadingState variant="list" rows={3} label="Loading the prerequisite units" /></li> : prereqPlan.units.length ? prereqPlan.units.map((u) => <li key={u.unitId}><b>{u.code}</b> {u.name} <span className="text-xs text-foreground-500">· {u.weeks} wk · {fmt(u.start)} – {fmt(u.end)}</span></li>)
+              : <li className="text-amber-800">This course has no prerequisite units. Set prerequisites on its units first (Courses › Units).</li>}
+          </ul></div> : <label className="text-sm font-medium text-foreground-700 md:col-span-2">Unit<SearchableSelect className={`${input} mt-1`} value={f.unit} onChange={(e) => setF({ ...f, unit: e.target.value })}>
+          {units.map((u) => <option key={u.id} value={u.id}>{u.code} · {u.name}</option>)}</SearchableSelect></label>}
+        <label className="text-sm font-medium text-foreground-700">Starts<input type="date" min={today} className={`${input} mt-1`} value={f.start} onChange={(e) => setF({ ...f, start: e.target.value, end: f.end < e.target.value ? e.target.value : f.end })} /></label>
+        {prereqMode ? <p className="text-sm font-medium text-foreground-700">Ends<span className="mt-1 block rounded-lg border border-background-200 bg-background-100 px-3 py-2 font-normal">{prereqPlan?.end ? fmt(prereqPlan.end) : "—"}</span><span className="mt-1 block text-xs font-normal text-foreground-500">Worked out from the units</span></p>
+          // rule-policy: technical catch-up-end-from-hours 2026-12-03 owner (CATCH-UP-END-FROM-HOURS): a catch-up unit ends when its hours are taught (the student's need, else the unit's hours); the database refuses another end. No configurable value.
+          : cuMode ? <p className="text-sm font-medium text-foreground-700">Ends<span className="mt-1 block rounded-lg border border-background-200 bg-background-100 px-3 py-2 font-normal" data-testid="onfly-catch-up-end">{f.end ? fmt(f.end) : "—"}</span>
+            <span className="mt-1 block text-xs font-normal text-foreground-500">Worked out: {cuHours ? `${cuHours} h to teach` : "the unit's hours"} with these sessions</span></p>
+          : <label className="text-sm font-medium text-foreground-700">Ends<input type="date" min={f.start} max={maxEnd} className={`${input} mt-1`} value={f.end} onChange={(e) => setF({ ...f, end: e.target.value })} /></label>}
+        {!group ? <><label className="text-sm font-medium text-foreground-700">Seats<input type="number" min={1} className={`${input} mt-1`} value={f.capacity} onChange={(e) => setF({ ...f, capacity: e.target.value })} /></label>
+        {prereqMode ? <p className="text-sm font-medium text-foreground-700">Name<span className="mt-1 block rounded-lg border border-background-200 bg-background-100 px-3 py-2 font-normal">{f.name || "—"}</span></p>
+          : <label className="text-sm font-medium text-foreground-700">Name<input className={`${input} mt-1`} value={f.name} onChange={(e) => setF({ ...f, name: e.target.value })} placeholder="Unit, kind and start date" /></label>}</> : null}
+      </div>
+      {/* // rule-policy: technical catch-up-end-from-hours 2026-12-03 owner (CATCH-UP-END-FROM-HOURS): a catch-up unit ends when its hours are taught (the student's need, else the unit's hours); the database refuses another end. No configurable value. */}
+      {cuMode ? <SessionPlanner av={av} onWeek={setWeek} disabled={busy} /> : null}
+      <WeekClassesTable week={week} onChange={setWeek} av={av} fitKey={f.start} course={{ courseId: f.course }} />
+      {problems.length ? <ul className="list-disc rounded-lg bg-amber-50 p-3 pl-7 text-sm text-amber-900">{problems.map((p) => <li key={p}>{p}</li>)}</ul> : null}
+      {error ? <p role="alert" className="rounded-lg bg-red-50 p-3 text-sm text-red-700">{error}</p> : null}
+      <div className="flex justify-end gap-2 border-t border-background-200 pt-3"><button className={btn} onClick={onCancel}>Cancel</button>
+        <button disabled={busy || !f.course || (prereqMode ? !prereqPlan?.units.length : !f.unit) || problems.length > 0} className={`${btnPrimary} px-4 py-2`} onClick={() => void create()}>{busy ? "Saving…" : assign ? `Add the class and assign ${assign.student}` : prereqMode ? (group ? "Add the prerequisite units" : "Create prerequisite batch") : group ? "Add unit" : `Create ${label} batch`}</button></div>
+    </section>
+  );
+}
+
+function NewCohort({ initialCourse, onCreated, onCancel }: { initialCourse?: string; onCreated: (id: string, label: string) => void; onCancel: () => void }) {
+  const [courses, setCourses] = useState<RtoCourse[]>([]);
+  // COHORT-WEEK (owner, 2026-11-30): the classes come from the week booked under Setup › Weekly class times, not a class time picked here.
+  const [week, setWeek] = useState<{ weekday: number; start: string; end: string; type: string; room: string | null; trainer: string | null }[] | null>(null);
+  const [f, setF] = useState({ course: initialCourse ?? "", calendar: "voe" as "coe" | "voe", start: new Date().toISOString().slice(0, 10), slot: "", name: "", capacity: "20", reason: "" });
+  const [plan, setPlan] = useState<Plan | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+  // COHORT-DIALOG (owner, 2026-11-30): the name is made from course, calendar and start date and follows them until the admin edits it.
+  const [nameEdited, setNameEdited] = useState(false);
+  // READY-ONLY (owner, 2026-11-30): only courses whose master calendar is saved and whose week is booked (Weekly class times), per CoE / VoE.
+  const [ready, setReady] = useState<Record<string, { coe: boolean; voe: boolean }> | null>(null);
+  useEffect(() => {
+    rto<RtoCourse[]>("course_list").then(async (c) => {
+      setCourses(c);
+      const has = (r: { data: unknown }) => !!(r.data as { saved?: boolean } | null)?.saved;
+      const booked = (r: { data: unknown }) => ((r.data as { times?: unknown[] } | null)?.times?.length ?? 0) > 0;
+      const out: Record<string, { coe: boolean; voe: boolean }> = {};
+      await Promise.all(c.map(async (x) => {
+        const [mc, mv, wc, wv] = await Promise.all([
+          supabase.rpc("rto_master_timetable", { p_action: "get", p_data: { courseId: x.id } }),
+          supabase.rpc("rto_voe_calendar", { p_action: "get", p_data: { courseId: x.id } }),
+          supabase.rpc("cohort_week", { p_course: x.id, p_calendar: "coe" }),
+          supabase.rpc("cohort_week", { p_course: x.id, p_calendar: "voe" }),
+        ]);
+        out[x.id] = { coe: has(mc) && booked(wc), voe: has(mv) && booked(wv) };
+      }));
+      setReady(out);
+      const first = (id: string) => out[id] && (out[id].coe || out[id].voe);
+      // COHORT-DIALOG (owner, 2026-11-30): opened from a course's "+ Cohort", the course stays the one it was opened for.
+      setF((x) => {
+        const course = initialCourse ? initialCourse : first(x.course) ? x.course : c.find((y) => first(y.id))?.id ?? "";
+        const r = out[course];
+        const calendar = r && !r[x.calendar] ? (r.coe ? "coe" : "voe") : x.calendar;
+        return { ...x, course, calendar };
+      });
+    }).catch((e: Error) => setError(e.message));
+  }, [initialCourse]);
+  const readyCourses = courses.filter((c) => ready?.[c.id] && (ready[c.id].coe || ready[c.id].voe));
+  useEffect(() => {
+    if (!f.course) return;
+    let live = true;
+    setWeek(null);
+    void supabase.rpc("cohort_week", { p_course: f.course, p_calendar: f.calendar }).then(({ data }) => { if (live) setWeek(((data as { times?: typeof week } | null)?.times ?? []) as NonNullable<typeof week>); });
+    return () => { live = false; };
+  }, [f.course, f.calendar]);
+  useEffect(() => { setPlan(null); }, [f.course, f.calendar, f.start]);
+  // The master calendar's span (first unit start, last unit start and end), so the start date is checked against it.
+  const [span, setSpan] = useState<{ first: string; lastStart: string; end: string } | null>(null);
+  // COHORT CONTAINERS: the cohort's start date is one of the master calendar's unit starts, so the Regular batch starts that same day.
+  const [starts, setStarts] = useState<string[] | null>(null);
+  useEffect(() => {
+    if (!f.course) return;
+    let live = true;
+    setSpan(null); setStarts(null);
+    void supabase.from(f.calendar === "coe" ? "course_coe_units" : "course_voe_units").select("start_date, end_date").eq("course_id", f.course).then(({ data }) => {
+      if (!live) return;
+      const rows = (data ?? []) as { start_date: string; end_date: string }[];
+      const from = new Date().toISOString().slice(0, 10);
+      const ahead = [...new Set(rows.map((r) => r.start_date).filter((d) => d >= from))].sort();
+      setStarts(ahead);
+      setF((x) => ({ ...x, start: ahead.includes(x.start) ? x.start : ahead[0] ?? "" }));
+      if (!rows.length) { setSpan(null); return; }
+      const starts = rows.map((r) => r.start_date).sort();
+      setSpan({ first: starts[0], lastStart: starts[starts.length - 1], end: rows.map((r) => r.end_date).sort().at(-1) ?? "" });
+    });
+    return () => { live = false; };
+  }, [f.course, f.calendar]);
+  const today = new Date().toISOString().slice(0, 10);
+  const dateProblem = !f.start ? "Pick the date the cohort starts on or after."
+    : f.start < today ? "The start date can't be in the past."
+    : span && f.start > span.lastStart ? `The ${f.calendar.toUpperCase()} master calendar has no unit starting after ${fmt(span.lastStart)}. Pick a date on or before it, or plan more cycles.`
+    : "";
+  const course = courses.find((c) => c.id === f.course);
+  const autoName = course && f.start
+    ? `${course.code} ${f.calendar.toUpperCase()} ${new Date(f.start + "T00:00:00Z").toLocaleDateString("en-AU", { day: "numeric", month: "short", year: "numeric", timeZone: "UTC" })}` : "";
+  useEffect(() => { if (!nameEdited) setF((x) => (x.name === autoName ? x : { ...x, name: autoName })); }, [autoName, nameEdited]);
+  const preview = async () => {
+    setBusy(true); setError("");
+    const { data, error: e } = await supabase.rpc("cohort_plan", { p_course: f.course, p_calendar: f.calendar, p_start: f.start, p_slot: null });
+    setBusy(false);
+    if (e) { setError(e.message); return; }
+    setPlan(data as Plan);
+  };
+  const create = async () => {
+    setBusy(true); setError("");
+    const { data, error: e } = await supabase.rpc("cohort_group_create", { p_course: f.course, p_calendar: f.calendar, p_start: f.start, p_name: f.name,
+      p_capacity: f.capacity ? Number(f.capacity) : null, p_override_reason: f.reason || null });
+    setBusy(false);
+    if (e) { setError(e.message); return; }
+    const r = data as { regularId: string; units: number };
+    onCreated(r.regularId, `Cohort ${f.name} created from ${fmt(f.start)}: Regular batch with ${r.units} units${week?.length ? " and its classes from the weekly class times" : ""}, empty Prerequisite and Catch-up batches.`);
+  };
+  const clashes = plan?.roomClashes.length ?? 0;
+  return (
+    <section aria-label="New cohort" className="space-y-4">
+      <p className="text-sm text-foreground-600">A cohort holds three batches. Its <b>Regular</b> batch starts on the cohort's start date and follows the CoE or VoE master calendar unit by unit, with its classes from the week booked in Weekly class times. Its <b>Prerequisite</b> and <b>Catch-up</b> batches start empty; add units to them from the cohort.</p>
+      {ready === null ? <p className="text-sm text-foreground-500">Checking which courses are ready…</p> : !readyCourses.length ? <div className="rounded-lg border border-background-200 bg-background-50 p-4 text-sm text-foreground-700">
+        <p className="font-semibold text-foreground-900">No course is ready for a regular cohort yet</p>
+        <p className="mt-1">A course is ready once its CoE or VoE master calendar is saved and that week is booked in Weekly class times.</p>
+        <p className="mt-3 flex flex-wrap gap-2"><Link className={btn} to="/admin/lms/master-calendar">Master calendars</Link><Link className={btn} to="/admin/lms/setup-slots">Weekly class times</Link><button className={btn} onClick={onCancel}>Close</button></p>
+      </div> : null}
+      {ready && readyCourses.length ? <>
+      <div className="grid gap-3 md:grid-cols-4">
+        {!initialCourse ? <label className="text-sm font-medium text-foreground-700 md:col-span-2">Course<SearchableSelect className={`${input} mt-1`} value={f.course} onChange={(e) => setF({ ...f, course: e.target.value })}>
+          {readyCourses.map((c) => <option key={c.id} value={c.id}>{c.code} · {c.name}</option>)}</SearchableSelect></label> : null}
+        <fieldset className="text-sm font-medium text-foreground-700"><legend>Master calendar</legend><div className="mt-1 flex gap-1">
+          {(["voe", "coe"] as const).map((c) => <button key={c} type="button" aria-pressed={f.calendar === c} onClick={() => setF({ ...f, calendar: c })}
+            disabled={!ready?.[f.course]?.[c]} title={ready?.[f.course]?.[c] ? undefined : `The ${c.toUpperCase()} master calendar or its weekly class times are not finished for this course`}
+            className={`flex-1 rounded-md border px-3 py-2 font-semibold disabled:cursor-not-allowed disabled:opacity-40 ${f.calendar === c ? "border-primary-500 bg-primary-500 text-background-50" : "border-background-300 bg-background-50"}`}>{c.toUpperCase()}</button>)}</div></fieldset>
+        <label className="text-sm font-medium text-foreground-700">Start date<select id="cohort-start" aria-invalid={!!dateProblem} disabled={!starts?.length}
+          className={`${input} mt-1 ${dateProblem ? "border-red-400" : ""}`} value={f.start} onChange={(e) => setF({ ...f, start: e.target.value })}>
+          {starts === null ? <option value="">Loading…</option> : !starts.length ? <option value="">No unit starts ahead</option> : starts.map((d) => <option key={d} value={d}>{fmt(d)}</option>)}</select>
+          {dateProblem ? <span className="mt-1 block text-xs font-normal text-red-700">{dateProblem}</span>
+            : span ? <span className="mt-1 block text-xs font-normal text-foreground-500">Master calendar: {fmt(span.first)} – {fmt(span.end)}</span> : null}</label>
+        <div className="text-sm font-medium text-foreground-700 md:col-span-2">Weekly class times <span className="font-normal text-foreground-500">(from Cohorts › Batches)</span>
+          <div className="mt-1 rounded-lg border border-background-300 bg-background-50 px-3 py-2 text-sm font-normal">
+            {week === null ? <LoadingState variant="inline" label="Loading the week" />
+              : week.length ? <ul className="space-y-0.5">{week.map((w, i) => <li key={i}><b>{DAYS[w.weekday - 1]}</b> {w.start.slice(0, 5)}–{w.end.slice(0, 5)} · <span className="capitalize">{w.type}</span>{w.room ? ` · ${w.room}` : ""}{w.trainer ? ` · ${w.trainer}` : ""}</li>)}</ul>
+              : <span className="text-amber-800">No week booked for {course?.code ?? "this course"} {f.calendar.toUpperCase()} yet. <Link className="font-semibold text-primary-700 underline" to={`/admin/lms/setup-slots?course=${encodeURIComponent(f.course)}&load=${f.calendar}`}>Book it in Weekly class times</Link>; until then the cohort gets no classes.</span>}
+          </div></div>
+        <label className="text-sm font-medium text-foreground-700">Name<input id="cohort-name" className={`${input} mt-1`} value={f.name} onChange={(e) => { setNameEdited(true); setF({ ...f, name: e.target.value }); }} placeholder={autoName || "Cohort name"} />
+          {nameEdited && f.name !== autoName ? <button type="button" className="mt-1 block text-xs font-semibold text-primary-700 hover:underline" onClick={() => setNameEdited(false)}>Use the automatic name</button>
+            : <span className="mt-1 block text-xs font-normal text-foreground-500">Made automatically; you can edit it.</span>}</label>
+        <label className="text-sm font-medium text-foreground-700">Seats<input id="cohort-seats" type="number" min={1} className={`${input} mt-1`} value={f.capacity} onChange={(e) => setF({ ...f, capacity: e.target.value })} /></label>
+      </div>
+      {error ? <p role="alert" className="rounded-lg bg-red-50 p-3 text-sm text-red-700">{error}</p> : null}
+      <div className="flex justify-end gap-2"><button className={btn} onClick={onCancel}>Cancel</button><button disabled={busy || !f.course || !!dateProblem} className={plan ? btn : `${btnPrimary} px-4 py-2`} onClick={() => void preview()}>{plan ? "Preview again" : "Preview"}</button></div>
+      {plan ? <div className="space-y-3 rounded-lg border border-background-200 bg-background-50 p-3">
+        <p className="text-sm"><b>{plan.units.length} units</b> from the {f.calendar.toUpperCase()} master calendar · {fmt(plan.start)} – {fmt(plan.end)}</p>
+        {plan.missingUnits.length ? <p className="rounded bg-amber-50 p-2 text-sm text-amber-900">No {f.calendar.toUpperCase()} master start after this date for: {plan.missingUnits.map((u) => u.code).join(", ")}.</p> : null}
+        {plan.warnings.length ? <ul className="list-disc rounded bg-amber-50 p-2 pl-6 text-sm text-amber-900">{plan.warnings.map((w) => <li key={w}>{w}</li>)}</ul> : null}
+        <div className="overflow-x-auto"><table className="w-full min-w-[560px] text-left text-sm"><thead className="text-xs uppercase text-foreground-500"><tr><th className="py-1 pr-2">#</th><th className="py-1 pr-2">Unit</th><th className="py-1 pr-2">Dates</th><th className="py-1 pr-2">Class days</th><th className="py-1">Notes</th></tr></thead>
+          <tbody>{plan.units.map((u, i) => <tr key={u.unitId} className="border-t border-background-200"><td className="py-1.5 pr-2 tabular-nums">{i + 1}</td><td className="py-1.5 pr-2"><b>{u.code}</b> <span className="text-foreground-500">{u.name}</span></td>
+            <td className="py-1.5 pr-2 whitespace-nowrap">{fmt(u.start)} – {fmt(u.end)}</td><td className="py-1.5 pr-2">{u.classDays ?? "—"}</td>
+            <td className="py-1.5 text-xs text-foreground-600">{u.prerequisites.length ? `Needs ${u.prerequisites.join(", ")}. ` : ""}{u.holidays.length ? `Holiday: ${u.holidays.map((h) => h.label).join(", ")}.` : ""}</td></tr>)}</tbody></table></div>
+        {clashes ? <div className="space-y-2 rounded bg-red-50 p-2 text-sm text-red-800"><p>The room is already booked on {clashes} class day(s), for example {fmt(plan.roomClashes[0].date)}. Change the week under Weekly class times, or give a reason to go ahead (recorded in the audit log).</p>
+          <input aria-label="Reason to go ahead despite the room clash" className={input} value={f.reason} onChange={(e) => setF({ ...f, reason: e.target.value })} placeholder="Reason" /></div> : null}
+        <div className="flex justify-end"><button disabled={busy || !!dateProblem || !plan.units.length || !f.name.trim() || (clashes > 0 && !f.reason.trim())} className={`${btnPrimary} px-4 py-2`} onClick={() => void create()}>{busy ? "Creating…" : "Create cohort"}</button></div>
+      </div> : null}
+      </> : null}
+    </section>
+  );
+}
+
+/** CATCH-UP-DETAIL (owner, 2026-12-01: "allow me to create a catch-up batch and assign students to it, also those who are sitting"): a catch-up
+ *  batch adds its units here, and lists the intake's students waiting for a catch-up to place them in one click. */
+function CohortDetail({ cohort, canManage, inIntake = false, ownCalendar = false, onCalendar, onChanged, onAddUnit, needs = [], onAssignNeed, startTab = "units" }: { cohort: Cohort; canManage: boolean; inIntake?: boolean;
+  ownCalendar?: boolean; onCalendar?: (own: boolean) => void; onChanged: () => Promise<void>;
+  onAddUnit?: () => void; needs?: CatchUpNeed[]; onAssignNeed?: (n: CatchUpNeed) => void; startTab?: "units" | "students" | "exceptions" }) {
+  // REGULAR-MASTER-ONLY (owner, 2026-12-01): an intake's Regular batch follows the master calendar only; changes go to a Catch-up batch
+  // BATCH-CALENDAR-CHOICE (owner, 2026-12-03): unless it was given its own calendar
+  const masterOnly = inIntake && cohort.type === "regular" && !ownCalendar;
+  const ownRegular = inIntake && cohort.type === "regular" && ownCalendar;
+  const chooseCalendar = async (own: boolean) => {
+    const ok = await run((data) => {
+      const r = (data ?? {}) as { linked?: number; moved?: number; takenOut?: number };
+      return own ? "The batch now has its own calendar: its unit dates stay as they are and you change them here."
+        : `The batch follows the master calendar again: ${r.linked ?? 0} unit(s) linked, ${r.moved ?? 0} moved to the master's dates${r.takenOut ? `, ${r.takenOut} not in the master taken out` : ""}; started units keep their dates.`;
+    }, () => supabase.rpc("batch_calendar_choose", { p_batch: cohort.id, p_own: own }));
+    if (ok) onCalendar?.(own);
+  };
+  const [tab, setTab] = useState<"units" | "students" | "exceptions">(startTab);
+  const [ex, setEx] = useState<Exceptions | null>(null);
+  const [move, setMove] = useState<{ start: string; reason: string; clash: boolean } | null>(null);
+  // CATCH-UP-EDIT (owner, 2026-12-02): the catch-up unit whose dates and weekly classes are being changed
+  const [editUnit, setEditUnit] = useState<string | null>(null);
+  const [d, setD] = useState<Detail | null>(null);
+  const [add, setAdd] = useState<{ enrolment: string; role: "home" | "add_on" | "guest"; unit: string; reason: string } | null>(null);
+  const [changeFor, setChangeFor] = useState<{ enrolmentId: string; name: string } | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+  const [notice, setNotice] = useState("");
+  const load = useCallback(async () => {
+    const [{ data, error: e }, x] = await Promise.all([supabase.rpc("cohort_detail", { p_cohort: cohort.id }), supabase.rpc("cohort_exceptions", { p_cohort: cohort.id })]);
+    if (e) { setError(e.message); return; }
+    setD(data as Detail);
+    setEx(x.error ? null : x.data as Exceptions);
+  }, [cohort.id]);
+  useEffect(() => { setD(null); setAdd(null); setNotice(""); setError(""); void load(); }, [load]);
+  const run = async (label: string | ((data: unknown) => string), fn: () => PromiseLike<{ data?: unknown; error: { message: string } | null }>) => {
+    setBusy(true); setError(""); setNotice("");
+    const r = await fn(); setBusy(false);
+    if (r.error) { setError(r.error.message); return false; }
+    setNotice(typeof label === "function" ? label(r.data) : label); await load(); await onChanged(); return true;
+  };
+  // MID-JOINER (owner, 2026-12-01): where a student joining an intake was placed
+  const joinedText = (data: unknown) => {
+    const r = (data ?? {}) as { places?: number; prerequisite?: number; regular?: number; nextCycle?: number; waiting?: number };
+    if (r.regular === undefined) return `Student added to the cohort (${r.places ?? 0} unit place${r.places === 1 ? "" : "s"}).`;
+    return `Student added: ${r.prerequisite ?? 0} prerequisite unit(s) first, then ${r.regular} in the Regular batch, ${r.nextCycle ?? 0} in the next cycle`
+      + `${r.waiting ? `; ${r.waiting} unit(s) wait for a later cycle (see the student's calendar)` : ""}.`;
+  };
+  const noTrainer = d?.units.filter((u) => !u.trainer && !u.done).length ?? 0;
+  return (
+    <section aria-label={`Cohort ${cohort.name}`} className="space-y-4">
+      <div>
+        <p className="text-sm text-foreground-600">{cohort.courseCode} · {TYPES.find((t) => t.id === cohort.type)?.label} · {cohort.calendar ? `${cohort.calendar.toUpperCase()} master calendar` : "no master calendar"}</p></div>
+      <div className="grid gap-2 sm:grid-cols-3">
+        <div className="rounded-lg bg-background-100 p-3"><p className="flex items-center justify-between text-xs text-foreground-500">Dates
+{/* // rule-policy: technical regular-follows-master 2026-12-08 owner (REGULAR-FOLLOWS-MASTER): a Regular batch always follows the master calendar; no custom schedule; no configurable value. */}</p>
+          <p className="text-sm font-semibold">{fmt(cohort.start)} – {fmt(cohort.end)}</p>
+          {masterOnly ? <p className="mt-1 text-[11px] text-foreground-500" data-testid="batch-calendar">Follows the master {cohort.calendar?.toUpperCase() ?? ""} calendar.
+            {/* // rule-policy: technical regular-master-calendar-only 2026-12-07 owner (REGULAR-MASTER-CALENDAR-ONLY): a Regular batch follows the master calendar; its own calendar is off for now; no configurable value. */}
+</p> : null}
+          {ownRegular ? <p className="mt-1 text-[11px] text-foreground-500" data-testid="batch-calendar">Its own calendar (not the master).
+            {canManage ? <> <button type="button" disabled={busy} className="font-semibold text-primary-700 hover:underline"
+              onClick={() => { if (window.confirm(`Follow the master ${cohort.calendar?.toUpperCase() ?? ""} calendar again? Units that have not started take the master's dates and their classes are laid out again; started units keep their dates.`)) void chooseCalendar(false); }}>Follow the master again</button></> : null}</p> : null}</div>
+        <div className="rounded-lg bg-background-100 p-3"><p className="text-xs text-foreground-500">Classes</p><p className="text-sm font-semibold">{cohort.slot ? slotText(cohort.slot) : cohort.classes ? `${cohort.classes} booked` : "None yet"}</p></div>
+        <div className="rounded-lg bg-background-100 p-3"><p className="text-xs text-foreground-500">Students</p><p className="text-sm font-semibold">{cohort.members}{cohort.capacity ? ` of ${cohort.capacity} seats` : ""}</p></div>
+      </div>
+      {/* COHORT-START (owner, 2026-11-30): a regular cohort nobody is in can move to another start; it is planned again from the
+          master calendar and the weekly class times (cohort_change_start). */}
+      {move ? <div className="space-y-2 rounded-lg border border-primary-200 bg-primary-50 p-3">
+        <p className="text-sm font-semibold text-foreground-900">Change the start date</p>
+        <p className="text-xs text-foreground-600">The cohort is planned again from the {cohort.calendar?.toUpperCase() ?? ""} master calendar and its weekly class times, from the first unit start on or after this date. Its current classes are replaced.</p>
+        <div className="flex flex-wrap items-end gap-2">
+          <label className="text-xs font-medium text-foreground-700">Starts on or after<input type="date" min={new Date().toISOString().slice(0, 10)} className={`${input} mt-1`} value={move.start} onChange={(e) => setMove({ ...move, start: e.target.value })} /></label>
+          {move.clash ? <label className="min-w-64 flex-1 text-xs font-medium text-foreground-700">Reason to go ahead despite the room clash<input className={`${input} mt-1`} value={move.reason} onChange={(e) => setMove({ ...move, reason: e.target.value })} /></label> : null}
+          <button className={btn} disabled={busy} onClick={() => setMove(null)}>Cancel</button>
+          <button className={btnPrimary} disabled={busy || !move.start || move.start < new Date().toISOString().slice(0, 10) || (move.clash && !move.reason.trim())}
+            onClick={() => void (async () => {
+              setBusy(true); setError(""); setNotice("");
+              const { error: e } = await supabase.rpc("cohort_change_start", { p_cohort: cohort.id, p_start: move.start, p_reason: move.reason.trim() || null });
+              setBusy(false);
+              if (e) { setError(e.message); if (/room is already booked on \d+ class day/i.test(e.message)) setMove({ ...move, clash: true }); return; }
+              setMove(null); await onChanged();
+            })()}>{busy ? "Moving…" : "Move the cohort"}</button>
+        </div>
+      </div> : null}
+      {noTrainer ? <p className="rounded-lg bg-amber-50 p-2 text-sm text-amber-900">{noTrainer} unit{noTrainer === 1 ? " has" : "s have"} no trainer yet. Set one on Unit batches (Edit batch).</p> : null}
+      {error ? <p role="alert" className="rounded-lg bg-red-50 p-2 text-sm text-red-700">{error}</p> : null}
+      {notice ? <p role="status" className="rounded-lg bg-green-50 p-2 text-sm text-green-800">{notice}</p> : null}
+      {/* Students needing attention (phase 5): paused, on catch-up or with a scheduling problem; the return starts from their enrolment. */}
+      {ex?.attention.length ? <div className="rounded-lg border border-amber-300 bg-amber-50 p-3" aria-label="Students needing attention">
+        <p className="text-sm font-semibold text-amber-900">Students needing attention ({ex.attention.length})</p>
+        <ul className="mt-1 space-y-1 text-sm">{ex.attention.map((a) => <li key={a.enrolmentId} className="flex flex-wrap items-center gap-2">
+          <b>{a.student}</b><span className="rounded-full bg-white px-2 py-0.5 text-xs font-semibold text-amber-900">{a.tag}</span>
+          {a.expectedReturn ? <span className="text-xs text-foreground-600">expected back {fmt(a.expectedReturn)}</span> : null}
+          {a.problems ? <span className="text-xs text-red-700">{a.problems} scheduling problem{a.problems === 1 ? "" : "s"}</span> : null}
+          <Link className="ml-auto text-xs font-semibold text-primary-700 hover:underline" to={`/admin/lms/enrolments?enrolment=${a.enrolmentId}`}>{a.canReturn ? "Start return" : "Open enrolment"}</Link>
+        </li>)}</ul>
+      </div> : null}
+      <div className="flex gap-2" role="tablist" aria-label="Cohort tabs">
+        {([["units", ownRegular ? "Its calendar" : "Units plan"], ["students", `Students (${d?.students.length ?? 0})`], ["exceptions", `Exceptions (${ex ? ex.exempt.length + ex.ourAddOns.length + ex.guests.length : 0})`]] as const).map(([id, label]) => <button key={id} role="tab" aria-selected={tab === id} onClick={() => setTab(id)}
+          className={`rounded-md px-3 py-1.5 text-sm font-semibold ${tab === id ? "bg-primary-500 text-background-50" : "bg-background-100 text-foreground-700"}`}>{label}</button>)}
+      </div>
+      {!d ? (error ? null : <LoadingState variant="panel" rows={4} label="Loading the batch" />) : tab === "exceptions" ? <div className="space-y-4 text-sm">
+        {([["Exempt from a unit (CT / RPL)", ex?.exempt.map((x) => ({ k: x.enrolmentId + x.unit, a: x.student, b: `${x.unit} ${x.unitName ?? ""}`, c: x.outcome ? `Outcome ${x.outcome}` : "" })) ?? []],
+          ["Our students in add-on batches", ex?.ourAddOns.map((x) => ({ k: x.enrolmentId + x.batchId, a: x.student, b: `${x.unit ?? ""} · ${x.cohort}${x.cohortType ? ` (${x.cohortType.replace("_", "-")})` : ""}`, c: `${fmt(x.start)} – ${fmt(x.end)}${x.slot ? ` · ${x.slot}` : ""} · ${x.progress.replace(/_/g, " ")}` })) ?? []],
+          ["Guests joining one unit here", ex?.guests.map((x) => ({ k: x.enrolmentId + (x.unit ?? ""), a: x.student, b: `${x.unit ?? ""} · ${x.role === "guest" ? "guest" : "add-on"}`, c: `home cohort ${x.homeCohort ?? "none"}${x.reason ? ` · ${x.reason}` : ""}` })) ?? []],
+        ] as const).map(([title, list]) => <section key={title}>
+          <h4 className="mb-1 font-semibold text-foreground-900">{title} <span className="font-normal text-foreground-500">({list.length})</span></h4>
+          {list.length ? <ul className="divide-y divide-background-200 rounded-lg border border-background-200">{list.map((x) => <li key={x.k} className="flex flex-wrap justify-between gap-2 px-3 py-2">
+            <span><b>{x.a}</b> <span className="text-foreground-600">{x.b}</span></span><span className="text-xs text-foreground-500">{x.c}</span></li>)}</ul>
+            : <p className="text-xs text-foreground-500">None.</p>}
+        </section>)}
+      </div> : tab === "units" && ownRegular ? <BatchCalendarEditor batchId={cohort.id} canEdit={canManage} onSaved={() => { void load(); void onChanged(); }} />
+      : tab === "units" ? <ol className="space-y-2">
+        {d.units.map((u, i) => <li key={u.batchId} className={`flex flex-wrap items-start gap-3 rounded-lg border p-3 ${u.current ? "border-primary-500 bg-primary-50" : "border-background-200"}`}>
+          <span aria-label={u.done ? "Finished" : u.current ? "Running now" : "Upcoming"} className={`mt-0.5 flex h-6 w-6 items-center justify-center rounded-full text-xs font-bold ${u.done ? "bg-green-500 text-white" : u.current ? "bg-primary-500 text-white" : "bg-background-200 text-foreground-700"}`}>{u.done ? "✓" : i + 1}</span>
+          <div className="min-w-[200px] flex-1"><div className="font-semibold">{u.code} <span className="font-normal text-foreground-600">{u.name}</span></div>
+            <div className="text-xs text-foreground-600">{fmt(u.start)} – {fmt(u.end)} · {u.sessions} session{u.sessions === 1 ? "" : "s"} · {u.trainer ?? <span className="font-semibold text-amber-800">No trainer</span>}{u.fromMaster ? " · from the master calendar" : ""}</div>
+            {u.prerequisites.length || u.holidays.length ? <div className="text-xs text-foreground-500">{u.prerequisites.length ? `Needs ${u.prerequisites.join(", ")} first. ` : ""}{u.holidays.length ? `Holiday inside: ${u.holidays.join(", ")}.` : ""}</div> : null}</div>
+          {canManage && cohort.type === "catch_up" && !u.done && editUnit !== u.batchId ? <button type="button" data-testid="catch-up-unit-edit-open" className="text-xs font-semibold text-primary-700 hover:underline"
+            onClick={() => { setError(""); setNotice(""); setEditUnit(u.batchId); }}>Edit dates &amp; classes</button> : null}
+          {editUnit === u.batchId ? <div className="w-full border-t border-background-200 pt-3"><CatchUpUnitEdit unitBatchId={u.batchId} onCancel={() => setEditUnit(null)}
+            onDone={(m) => { setEditUnit(null); setNotice(m); void load(); void onChanged(); }} /></div> : null}
+        </li>)}
+        {!d.units.length ? <li className="text-sm text-foreground-500">No units in this batch yet.</li> : null}
+        {canManage && cohort.type === "catch_up" && onAddUnit ? <li><button type="button" className={btnPrimary} onClick={onAddUnit}>+ Add a unit (dates and weekly classes)</button></li> : null}
+      </ol> : <div className="space-y-3">
+        {/* Students only (owner, 2026-11-30): unit progress (CT / RPL, in progress, NYC, ...) is shown in Qualification / Enrolment. */}
+        {/* // rule-policy: technical batch-full-prereq-hold 2026-12-07 owner (BATCH-FULL-PREREQ-HOLD): waiting students join when the PreReq is Competent (automatic on the result; this button checks again); the server checks it. No configurable value. */}
+        {canManage && d.students.some((s) => s.waitingPrereq) ? <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-amber-300 bg-amber-50 px-3 py-2 text-xs text-amber-950" data-testid="prereq-waiting-note">
+          <span>{d.students.filter((s) => s.waitingPrereq).length} student(s) wait for their PreReq: they hold no seat and join a Regular batch with a free seat once every PreReq unit is Competent.</span>
+          <button type="button" disabled={busy} className="rounded-md bg-primary-600 px-2.5 py-1 font-semibold text-white hover:bg-primary-700 disabled:opacity-50"
+            onClick={() => void run((x) => { const r = (x ?? {}) as { released?: number; waiting?: number }; return `${r.released ?? 0} student(s) joined their Regular batch; ${r.waiting ?? 0} still waiting (PreReq not finished or no free seat).`; }, () => supabase.rpc("prereq_hold_release"))}>Check PreReq now</button>
+        </div> : null}
+        <ul className="divide-y divide-background-200 rounded-lg border border-background-200">
+          {d.students.map((s) => <li key={s.enrolmentId} className="flex items-center justify-between gap-3 px-3 py-2">
+            <span><span className="font-semibold text-foreground-900">{s.name}</span>
+              <span className="ml-2 text-xs text-foreground-500">{s.role === "home" ? "Home cohort" : `${s.role === "add_on" ? "Add-on" : "Guest"}${s.unitId ? ` · ${d.units.find((u) => u.unitId === s.unitId)?.code ?? ""}` : ""}`}</span>
+              {/* // rule-policy: technical batch-full-prereq-hold 2026-12-07 owner (BATCH-FULL-PREREQ-HOLD): a student waiting for the PreReq holds no seat and joins the Regular batch once Competent; wording only, no configurable value. */}
+              {s.waitingPrereq ? <span className="ml-2 rounded-full bg-amber-100 px-2 py-0.5 text-[11px] font-semibold text-amber-900" data-testid="waiting-prereq" title="Holds no seat yet: joins this batch (or another Regular batch with a free seat) once every PreReq unit is Competent">Waiting for PreReq</span> : null}</span>
+            {canManage ? <span className="flex shrink-0 items-center gap-3">
+            {/* // rule-policy: technical batch-change-student 2026-12-06 owner (BATCH-CHANGE-STUDENT): the student's batch changed to another of the same kind, with a reason; the server checks it. */}
+            <button type="button" disabled={busy} className="text-xs font-semibold text-primary-700 hover:underline" data-testid="batch-change-open"
+              onClick={() => setChangeFor({ enrolmentId: s.enrolmentId, name: s.name })}>Change batch</button>
+            <button disabled={busy} className="text-xs font-semibold text-red-700 hover:underline"
+              /* // rule-policy: technical batch-change-student 2026-12-06 owner (BATCH-CHANGE-STUDENT): remove kept beside Change batch; no configurable value. */
+              onClick={() => { if (window.confirm(`Take ${s.name} out of this cohort? Their places in units that have not finished are released.`)) void run(`${s.name} removed from the cohort.`, () => supabase.rpc("cohort_remove_member", { p_cohort: cohort.id, p_enrolment: s.enrolmentId, p_reason: "Removed by staff" })); }}>Remove</button></span> : null}
+          </li>)}
+          {!d.students.length ? <li className="px-3 py-4 text-center text-sm text-foreground-500">No students in this batch yet.</li> : null}
+        </ul>
+        {changeFor ? <ChangeBatch from={cohort} student={changeFor} onClose={() => setChangeFor(null)}
+          onDone={async (m) => { setChangeFor(null); setNotice(m); await load(); await onChanged(); }} /> : null}
+        {canManage && cohort.type === "catch_up" && needs.length ? <section className="rounded-lg border border-amber-200 bg-amber-50 p-3" aria-label="Waiting for a catch-up">
+          <p className="text-sm font-semibold text-amber-900">Waiting for a catch-up ({needs.length})</p>
+          <ul className="mt-1 space-y-1">{needs.map((n) => {
+            const runsIt = d.units.some((u) => u.unitId === n.unitId);
+            // rule-policy: technical catch-up-detail Lists the waiting students the server reports; one click places them.
+            return <li key={n.enrolmentId + n.unitId} className="flex flex-wrap items-center justify-between gap-2 text-sm">
+              <span><b>{n.student}</b> · {n.code} <span className="text-xs text-foreground-600">{n.name}</span></span>
+              <button type="button" disabled={busy} className={btnPrimary}
+    // rule-policy: technical catch-up-detail Places a waiting student in the chosen catch-up batch; the server checks the unit, dates and seats.
+                onClick={() => runsIt ? void run(`${n.student} added for ${n.code}.`, () => supabase.rpc("cohort_add_member", { p_cohort: cohort.id, p_enrolment: n.enrolmentId, p_role: "add_on", p_unit: n.unitId, p_reason: "Catch-up" }))
+                  : onAssignNeed?.(n)}>{runsIt ? "Add here" : `Add ${n.code} and assign`}</button>
+            </li>;
+          })}</ul>
+        </section> : null}
+        {canManage ? (add ? <div className="grid gap-2 rounded-lg border border-background-200 p-3 md:grid-cols-4" aria-label="Add a student">
+          <label className="text-xs font-medium text-foreground-700 md:col-span-2">Student (enrolled in {cohort.courseCode})<SearchableSelect className={`${input} mt-1`} value={add.enrolment} onChange={(e) => setAdd({ ...add, enrolment: e.target.value })}>
+            <option value="">Choose a student</option>{d.candidates.map((c) => <option key={c.enrolmentId} value={c.enrolmentId}>{c.name}{c.homeCohort ? ` (home cohort now: ${c.homeCohort})` : ""}</option>)}</SearchableSelect></label>
+          <label className="text-xs font-medium text-foreground-700">Joins as<SearchableSelect className={`${input} mt-1`} value={add.role} onChange={(e) => setAdd({ ...add, role: e.target.value as "home" | "add_on" | "guest" })}>
+            {cohort.type === "regular" ? <option value="home">Home cohort (all units)</option> : null}<option value="add_on">Add-on (one unit)</option><option value="guest">Guest (one unit)</option></SearchableSelect></label>
+          {add.role !== "home" ? <label className="text-xs font-medium text-foreground-700">Unit<SearchableSelect className={`${input} mt-1`} value={add.unit} onChange={(e) => setAdd({ ...add, unit: e.target.value })}>
+            <option value="">Choose the unit</option>{d.units.map((u) => <option key={u.unitId} value={u.unitId}>{u.code}</option>)}</SearchableSelect></label> : <div />}
+          <label className="text-xs font-medium text-foreground-700 md:col-span-3">Reason<input id="cohort-add-reason" className={`${input} mt-1`} value={add.reason} onChange={(e) => setAdd({ ...add, reason: e.target.value })} placeholder="Optional" /></label>
+          <div className="flex items-end gap-2"><button disabled={busy || !add.enrolment || (add.role !== "home" && !add.unit)} className={btnPrimary}
+            onClick={() => void run(joinedText, () => supabase.rpc("cohort_add_member", { p_cohort: cohort.id, p_enrolment: add.enrolment, p_role: add.role, p_unit: add.role === "home" ? null : add.unit, p_reason: add.reason || null })).then((ok) => { if (ok) setAdd(null); })}>Add</button>
+            <button className={btn} onClick={() => setAdd(null)}>Cancel</button></div>
+          {!d.candidates.length ? <p className="text-xs text-foreground-500 md:col-span-4">{d.students.length ? "Every student enrolled in this course is already in this cohort." : `No student is enrolled in ${cohort.courseCode ?? "this course"} yet (Qualification / Enrolment).`}</p> : null}
+        </div> : <button className={btn} onClick={() => setAdd(cohort.type === "regular" ? { enrolment: "", role: "home", unit: "", reason: "" } : { enrolment: "", role: "add_on", unit: d.units[0]?.unitId ?? "", reason: "" })}>Add student</button>) : null}
+      </div>}
+    </section>
+  );
+}
+
+/** Active while a student is in the batch, Inactive until one comes (BATCH-ACTIVE-BY-STUDENTS); On hold when put on hold by hand. */
+// rule-policy: technical catch-up-on-the-fly 2026-12-02 owner (CATCH-UP-ON-THE-FLY): a catch-up batch past its last day shows Finished; no configurable value.
+// CATCH-UP-DEFERRED-ONLY (owner, 2026-12-03: "when its hours are delivered and the assessment is over, the batch goes inactive"): Finished
+// = catch_up_finished_ids (every unit's catch-up hours delivered and every student's result final), read when the page loads.
+// rule-policy: technical catch-up-deferred-only 2026-12-03 owner (CATCH-UP-DEFERRED-ONLY): catch-up offered only for the units a deferred student missed; the database checks it. No configurable value.
+let FINISHED_CATCH_UPS = new Set<string>();
+const endedCatchUp = (c: { id?: string; type: string }) => c.type === "catch_up" && !!c.id && FINISHED_CATCH_UPS.has(c.id);
+function StatusChip({ students, held, ended = false }: { students: number; held: boolean; ended?: boolean }) {
+  // rule-policy: technical batch-active-by-students 2026-12-02 owner (BATCH-ACTIVE-BY-STUDENTS): the batch status follows its students; fixed, no configurable value.
+  // CATCH-UP-ON-THE-FLY (owner, 2026-12-02: "once the student finishes, mark it Finished"): a catch-up batch whose last class is over is Finished.
+  const [label, tone, title] = ended ? ["Finished", "bg-sky-100 text-sky-800", "Its last class is over."]
+    : held ? ["Deactivated", "bg-background-200 text-foreground-700", "Deactivated by hand: its future classes wait. Activate puts them back."]
+    : students > 0 ? ["Active", "bg-green-100 text-green-800", `${students} student${students === 1 ? "" : "s"} in it.`]
+    // BATCH-STATUS-ONE-WORD (owner 2026-12-09: "I am seeing active and inactive both status for same"): a batch switched on with nobody in it
+    // reads "No students yet" (not "Inactive"), so it never contradicts the Active / Deactivated switch.
+    : ["No students yet", "bg-background-100 text-foreground-600 ring-1 ring-background-300", "Active, no students yet: nothing is booked (no room or trainer) until the first student joins."];
+  return <span title={title} className={`inline-block rounded-full px-1.5 py-0.5 text-[11px] font-semibold ${tone}`}>{label}</span>;
+}

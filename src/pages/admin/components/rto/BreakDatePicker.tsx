@@ -4,6 +4,7 @@
 import { useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { shortDate } from "@/pages/admin/lib/rto";
+import { useOverlayRoot } from "@/router/recordDrawerCore";
 
 type BreakDays = { label: string; startDate: string; endDate: string };
 const DAY = 86_400_000;
@@ -24,9 +25,15 @@ interface PickerProps {
   breakNote?: string;
   /** Why a day before `today` cannot be picked. */
   earlyNote?: string;
+  /** Only Mondays can be picked (a master calendar starts on a Monday; owner, 2026-12-01). */
+  mondaysOnly?: boolean;
+  /** CLOSED-DAYS: the latest date that can be picked (yyyy-mm-dd). */
+  max?: string;
+  /** Why a day after `max` cannot be picked. */
+  lateNote?: string;
 }
 
-export default function BreakDatePicker({ value, onChange, breaks, taken, takenLabel = "Taken", today, breakNote = "no intake can start", earlyNote = "In the past" }: PickerProps) {
+export default function BreakDatePicker({ value, onChange, breaks, taken, takenLabel = "Taken", today, breakNote = "no intake can start", earlyNote = "In the past", mondaysOnly, max, lateNote = "Too late" }: PickerProps) {
   const [month, setMonth] = useState(() => monthStart(value || today || iso(new Date())));
   // Show the month of a date filled in from outside (such as the suggested next term start).
   useEffect(() => { if (value) setMonth(monthStart(value)); }, [value]);
@@ -56,15 +63,17 @@ export default function BreakDatePicker({ value, onChange, breaks, taken, takenL
           const inBreak = breakOf(d);
           const isTaken = taken?.has(d);
           const past = !!today && d < today;
-          const blocked = !!inBreak || !!isTaken || past;
+          const notMonday = !!mondaysOnly && parse(d).getUTCDay() !== 1;
+          const late = !!max && d > max;
+          const blocked = !!inBreak || !!isTaken || past || notMonday || late;
           const selected = d === value;
           return (
             <button key={d} type="button" disabled={blocked} onClick={() => onChange(d)} aria-pressed={selected}
-              title={inBreak ? `${inBreak.label}: ${breakNote}` : isTaken ? takenLabel : past ? earlyNote : undefined}
+              title={inBreak ? `${inBreak.label}: ${breakNote}` : isTaken ? takenLabel : past ? earlyNote : late ? lateNote : notMonday ? "Starts on a Monday only" : undefined}
               className={`rounded-md py-1.5 text-sm ${selected ? "bg-primary-600 font-bold text-white"
                 : inBreak ? "cursor-not-allowed bg-background-200 text-foreground-400 line-through"
                 : isTaken ? "cursor-not-allowed bg-amber-50 text-amber-700 line-through"
-                : past ? "cursor-not-allowed text-foreground-300"
+                : past || notMonday || late ? "cursor-not-allowed text-foreground-300"
                 : "font-medium text-foreground-900 hover:bg-primary-50 hover:text-primary-700"}`}>
               {Number(d.slice(8))}
             </button>
@@ -73,6 +82,7 @@ export default function BreakDatePicker({ value, onChange, breaks, taken, takenL
       </div>
       <div className="mt-2 flex flex-wrap gap-3 text-xs text-foreground-500">
         <span className="inline-flex items-center gap-1"><span className="inline-block h-3 w-3 rounded bg-background-200" />Term break</span>
+        {mondaysOnly ? <span>Mondays only</span> : null}
         {taken?.size ? <span className="inline-flex items-center gap-1"><span className="inline-block h-3 w-3 rounded bg-amber-100" />{takenLabel}</span> : null}
       </div>
     </div>
@@ -82,6 +92,7 @@ export default function BreakDatePicker({ value, onChange, breaks, taken, takenL
 const WIDTH = 300, HEIGHT = 350;
 /** A date shown on a button; clicking it opens the calendar above, where term-break days are greyed out. */
 export function BreakDateField({ label, disabled, className = "", ...picker }: PickerProps & { label: string; disabled?: boolean; className?: string }) {
+  const overlayRoot = useOverlayRoot();
   const button = useRef<HTMLButtonElement>(null);
   const [at, setAt] = useState<{ top: number; left: number } | null>(null);
   const open = () => {
@@ -105,6 +116,6 @@ export function BreakDateField({ label, disabled, className = "", ...picker }: P
       <div role="dialog" aria-label={label} className="absolute rounded-lg shadow-xl" style={{ top: at.top, left: at.left, width: WIDTH }} onMouseDown={(e) => e.stopPropagation()}>
         <BreakDatePicker {...picker} onChange={(d) => { picker.onChange(d); setAt(null); }} />
       </div>
-    </div>, document.body) : null}
+    </div>, overlayRoot) : null}
   </>;
 }

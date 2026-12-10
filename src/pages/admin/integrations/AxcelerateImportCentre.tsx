@@ -2,9 +2,9 @@ import { useCallback, useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { Badge, Button, Card, EmptyState, PageHeader, SectionTabs } from '@/pages/admin/components/ui';
 import AxcelerateImportButton from '@/components/axcelerate/AxcelerateImportButton';
-import AxcelerateRunLog from '@/components/axcelerate/AxcelerateRunLog';
+import AxcelerateImportSteps from '@/components/axcelerate/AxcelerateImportSteps';
 import {
-  cancelImport, continueAxcelerateImport, decideConflict, decideReview, ENTITY_LABEL, importOverview, resolveImportError, runAxcelerateImport, runTotals,
+  ALL_ENTITIES, cancelImport, continueAxcelerateImport, countsText, decideConflict, decideReview, ENTITY_LABEL, importOverview, resolveImportError, runAxcelerateImport,
   setImportPermission, surveyAxcelerate, undoSkip, useImportAllowed, type ImportOverview, type Survey,
 } from '@/lib/axcelerateImport';
 
@@ -41,7 +41,7 @@ export default function AxcelerateImportCentre() {
     <EmptyState icon="ri-lock-line" title="Not available" description="The aXcelerate import is for SLIT admins with the aXcelerate import permission." /></div>;
 
   const tabs = [
-    { id: 'imports', label: 'Imports' },
+    { id: 'imports', label: 'Import step by step' },
     { id: 'errors', label: `Errors${data?.errors.length ? ` (${data.errors.length})` : ''}` },
     { id: 'conflicts', label: `Conflicts${data?.conflicts.length ? ` (${data.conflicts.length})` : ''}` },
     { id: 'reviews', label: `Possible duplicates${data?.reviews?.length ? ` (${data.reviews.length})` : ''}` },
@@ -53,9 +53,8 @@ export default function AxcelerateImportCentre() {
   const running = data?.runs.find((r) => r.status === 'running');
 
   return <div data-testid="axcelerate-import-centre">
-    <PageHeader title="aXcelerate Import centre" breadcrumb="External Integrations"
-      description="Brings data from aXcelerate into Skyline, one way only: Skyline reads aXcelerate and never sends anything back. Imported records are ordinary Skyline records: edit, delete or merge them as usual."
-      actions={<AxcelerateImportButton entities={['trainers', 'classes', 'breaks', 'students']} mode="everything" label="Import everything" variant="primary" onDone={() => void load()} />} />
+    <PageHeader title="aXcelerate Import centre" breadcrumb="aXcelerate Import"
+      description="Brings data from aXcelerate into Skyline, one way only: Skyline reads aXcelerate and never sends anything back. Follow the steps in order; imported records are ordinary Skyline records: edit, delete or merge them as usual." />
     {error && <p role="alert" className="mb-4 rounded border border-red-300 p-3 text-sm text-red-700">{error}</p>}
     {notice && <p role="status" className="mb-4 rounded border border-green-300 p-3 text-sm">{notice}</p>}
     {!conn || !conn.saved ? <Card className="mb-4 p-4 text-sm">
@@ -64,30 +63,35 @@ export default function AxcelerateImportCentre() {
     <SectionTabs tabs={tabs} active={tab} onChange={setTab} />
     <div className="mt-4 space-y-4">
       {tab === 'imports' && <>
-        <Card className="space-y-3 p-4 text-sm">
-          <div className="flex flex-wrap items-center gap-2">
-            <span className="font-medium">Connection:</span>
-            <Badge tone={conn?.status === 'connected' ? 'success' : 'muted'}>{conn?.status === 'connected' ? 'Connected' : conn ? conn.status.replace('_', ' ') : 'Not added'}</Badge>
-            {conn?.lastSuccessAt && <span className="text-foreground-600">last checked {when(conn.lastSuccessAt)}</span>}
+        <AxcelerateImportSteps data={data} disabled={busy} onDone={() => void load()} />
+        <details className="rounded-lg border border-background-200 bg-white p-3 text-sm" data-testid="axcelerate-advanced">
+          <summary className="cursor-pointer font-medium">Connection, survey and import everything at once</summary>
+          <div className="mt-3 space-y-3">
+            <div className="flex flex-wrap items-center gap-2">
+              <span className="font-medium">Connection:</span>
+              <Badge tone={conn?.status === 'connected' ? 'success' : 'muted'}>{conn?.status === 'connected' ? 'Connected' : conn ? conn.status.replace('_', ' ') : 'Not added'}</Badge>
+              {conn?.lastSuccessAt && <span className="text-foreground-600">last checked {when(conn.lastSuccessAt)}</span>}
+            </div>
+            <div className="flex flex-wrap gap-2">
+              <Button size="sm" variant="outline" icon="ri-search-eye-line" disabled={busy || !conn?.saved} onClick={() => void act(async () => setSurvey(await surveyAxcelerate()), 'Survey finished.')} data-testid="axcelerate-survey">Run survey</Button>
+              {/* // rule-policy: technical axcelerate-student-roster 2026-12-06 owner (AXCELERATE-STUDENT-ROSTER): students are imported 5 at a time, never all at once; no configurable value. */}
+              <AxcelerateImportButton entities={ALL_ENTITIES.filter((e) => e !== 'students')} mode="everything" label="Import everything except students" size="sm" onDone={() => void load()} />
+            </div>
+            <p className="text-foreground-600">Import everything except students runs the setup steps (campuses, courses, trainers, classes, breaks, agents) in one go. Students are never imported all at once: use the Students step above, 5 at a time.</p>
+            {survey && <div className="rounded border border-background-200 p-3" data-testid="axcelerate-survey-result">
+              <p className="font-medium">In aXcelerate ({when(survey.at)}):</p>
+              <ul className="mt-1 list-disc pl-5">
+                <li>Qualifications (courses): {survey.courses}</li>
+                <li>Workshops: {survey.workshops ?? 'could not be read'}</li>
+                <li>Delivery locations: {survey.deliveryLocations ?? 'could not be read'}</li>
+                <li>Custom fields: {survey.customFields ? survey.customFields.length : 'could not be read'}</li>
+              </ul>
+              {survey.customFields?.length ? <p className="mt-2 text-foreground-600">Custom fields: {survey.customFields.map((f) => f.label || f.variable).join(', ')}</p> : null}
+            </div>}
+            <p className="text-foreground-600">Imported so far: {data && Object.keys(data.linked).length ? Object.entries(data.linked).map(([k, n]) => `${ENTITY_LABEL[k] ?? k} ${n}`).join(', ') : 'nothing yet'}.</p>
           </div>
-          <div className="flex flex-wrap gap-2">
-            <Button size="sm" variant="outline" icon="ri-search-eye-line" disabled={busy || !conn?.saved} onClick={() => void act(async () => setSurvey(await surveyAxcelerate()), 'Survey finished.')} data-testid="axcelerate-survey">Run survey</Button>
-            <AxcelerateImportButton entities={['trainers']} label="Import trainers" size="sm" onDone={() => void load()} />
-            <AxcelerateImportButton entities={['classes']} label="Import classes" size="sm" onDone={() => void load()} />
-            <AxcelerateImportButton entities={['breaks']} label="Import breaks" size="sm" onDone={() => void load()} />
-          </div>
-          {survey && <div className="rounded border border-background-200 p-3" data-testid="axcelerate-survey-result">
-            <p className="font-medium">In aXcelerate ({when(survey.at)}):</p>
-            <ul className="mt-1 list-disc pl-5">
-              <li>Qualifications (courses): {survey.courses ?? 'could not be read'}</li>
-              <li>Workshops: {survey.workshops ?? 'could not be read'}</li>
-              <li>Delivery locations: {survey.deliveryLocations ?? 'could not be read'}</li>
-              <li>Custom fields: {survey.customFields ? survey.customFields.length : 'could not be read'}</li>
-            </ul>
-            {survey.customFields?.length ? <p className="mt-2 text-foreground-600">Custom fields: {survey.customFields.map((f) => f.label || f.variable).join(', ')}</p> : null}
-          </div>}
-          <p className="text-foreground-600">Imported so far: {data && Object.keys(data.linked).length ? Object.entries(data.linked).map(([k, n]) => `${ENTITY_LABEL[k] ?? k} ${n}`).join(', ') : 'nothing yet'}.</p>
-        </Card>
+        </details>
+        <h2 className="pt-2 text-sm font-semibold text-foreground-700">Import history</h2>
         <Card className="overflow-x-auto p-0">
           {!data?.runs.length ? <p className="p-4 text-sm text-foreground-600">No imports yet.</p> : <table className="w-full text-left text-sm" data-testid="axcelerate-runs">
             <thead className="text-xs text-foreground-500"><tr><th className="p-3">Started</th><th>What</th><th>By</th><th>Status</th><th>Result</th><th /></tr></thead>
@@ -95,9 +99,8 @@ export default function AxcelerateImportCentre() {
               <td className="p-3 whitespace-nowrap">{when(r.started_at)}</td>
               <td className="pr-3">{r.mode === 'everything' ? 'Everything' : r.entities.map((e) => ENTITY_LABEL[e] ?? e).join(', ')}</td>
               <td className="pr-3">{r.startedByName ?? ''}</td>
-              {/* // rule-policy: technical axcelerate-import-log 2026-11-28 owner (AXCELERATE-IMPORT-LOG): import result wording and log size; no configurable value. */}
-              <td className="pr-3"><Badge tone={r.status === 'done' ? (runTotals(r).brought || runTotals(r).notBrought ? 'success' : 'muted') : r.status === 'running' ? 'accent' : 'muted'}>{r.status === 'done' && !runTotals(r).brought && !runTotals(r).notBrought ? 'done, nothing came' : r.status}</Badge>{r.openErrors ? <span className="ml-1 text-red-700">{r.openErrors} error{r.openErrors > 1 ? 's' : ''}</span> : null}</td>
-              <td className="pr-3 text-xs"><AxcelerateRunLog run={r} compact /></td>
+              <td className="pr-3"><Badge tone={r.status === 'done' ? 'success' : r.status === 'running' ? 'accent' : 'muted'}>{r.status}</Badge>{r.openErrors ? <span className="ml-1 text-red-700">{r.openErrors} error{r.openErrors > 1 ? 's' : ''}</span> : null}</td>
+              <td className="pr-3 text-xs">{Object.entries(r.counts ?? {}).map(([k, c]) => <div key={k}>{ENTITY_LABEL[k] ?? k}: {countsText(c)}</div>)}{r.last_error && <div className="text-red-700">{r.last_error}</div>}</td>
               <td className="p-3 text-right"><div className="flex justify-end gap-2">
                 {r.status === 'running' && <>
                   <Button size="sm" variant="outline" disabled={busy} onClick={() => void act(() => continueAxcelerateImport(r.id), 'Import continued.')}>Continue</Button>

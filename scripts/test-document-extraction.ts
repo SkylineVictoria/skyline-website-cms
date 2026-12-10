@@ -251,30 +251,204 @@ test("USI service: identity documents and the application's answers", async () =
   assert.equal(person.usiCountryCode("United Kingdom", list), "2102");
   assert.equal(person.usiCountryCode("Atlantis", list), "");
   assert.deepEqual(person.usiVerifyInput({ first_name: "A", last_name: "", dob: "" }).problems, ["the date of birth"]);
+  // USI-MISMATCH-DETAIL: exactly what VerifyUSI is sent (no middle name); supabase/tests/application_student_signs.sql checks the database
+  // copy (public.usi_sent_values) gives the same for these answers.
+  const sent = (v: Record<string, string>) => { const i = person.usiVerifyInput(v); return person.usiVerifySent(i.names, i.dateOfBirth); };
+  assert.deepEqual(sent({ first_name: "José Maria", middle_name: "Ann", last_name: "O’Brien-Smith", dob: "2001-03-12" }), { firstName: "Jose Maria", familyName: "O'Brien-Smith", dateOfBirth: "2001-03-12" });
+  assert.deepEqual(sent({ first_name: "  purva ", last_name: "Patel", dob: "12/3/2001" }), { firstName: "purva", familyName: "Patel", dateOfBirth: "2001-03-12" });
+  assert.deepEqual(sent({ first_name: "", last_name: "Testsinglename", dob: "1985-01-01" }), { singleName: "Testsinglename", dateOfBirth: "1985-01-01" });
+  assert.deepEqual(sent({ first_name: "-Jo`e-", last_name: "D'Souza  Jr.", dob: "1990-12-31T00:00:00" }), { firstName: "Jo'e", familyName: "D'Souza Jr", dateOfBirth: "1990-12-31" });
+  // USI-REGISTRY-NAME: the name in LocateUSI's ContactDetailsMessage (spec form "First/Family", the spec's sample "First Family").
+  const reg = person.usiRegistryName;
+  assert.deepEqual(reg("The USI is HEY5DBYZHX for Reiel Draz. This USI account is currently Activated.", "HEY5DBYZHX"), { firstName: "Reiel", familyName: "Draz" });
+  assert.deepEqual(reg("The USI is HEY5DBYZHX for Reiel/Draz . This USI account is currently NonActivated", "HEY5DBYZHX"), { firstName: "Reiel", familyName: "Draz" });
+  assert.deepEqual(reg("  The USI is  HEY5DBYZHX for   Mary Ann / O'Brien-Smith  .   This USI account is currently Activated. ", "hey5dbyzhx"), { firstName: "Mary Ann", familyName: "O'Brien-Smith" });
+  assert.deepEqual(reg("The USI is HEY5DBYZHX for Anne/St. John. This USI account is currently Activated.", "HEY5DBYZHX"), { firstName: "Anne", familyName: "St. John" });
+  assert.deepEqual(reg("The USI is HEY5DBYZHX for Testsinglename. This USI account is currently Activated.", "HEY5DBYZHX"), { singleName: "Testsinglename" });
+  assert.deepEqual(reg("The USI is HEY5DBYZHX for /Testsinglename . This USI account is currently Activated.", "HEY5DBYZHX"), { singleName: "Testsinglename" });
+  assert.deepEqual(reg("The USI is HEY5DBYZHX for Testsinglename/ . This USI account is currently Activated.", null), { singleName: "Testsinglename" });
+  assert.equal(reg("The USI is HEY5DBYZHX for Mary Ann Smith. This USI account is currently Activated.", "HEY5DBYZHX"), null, "three words, no slash: shown raw");
+  assert.equal(reg("The USI is HEY5DBYZHX for A/B/C. This USI account is currently Activated.", "HEY5DBYZHX"), null, "two slashes");
+  assert.equal(reg("The USI is HEY5DBYZHX for Reiel Draz. This USI account is currently Activated.", "BNGH7C75FN"), null, "names another USI");
+  assert.equal(reg("The USI is HEY5DBYZHX for José Draz. This USI account is currently Activated.", "HEY5DBYZHX"), null, "not USI name characters");
+  assert.equal(reg("The USI is HEY5DBYZHX for /. This USI account is currently Activated.", "HEY5DBYZHX"), null, "no name");
+  assert.equal(reg("Multiple matches found.", null), null);
+  assert.equal(reg(null, null), null);
+  // Verified only when every field sent came back Match.
+  assert.equal(person.usiAllSentMatch({ firstName: "Match", familyName: "Match", singleName: null, dateOfBirth: "Match" }, { firstName: "A", familyName: "B", dateOfBirth: "2000-01-01" }), true);
+  assert.equal(person.usiAllSentMatch({ firstName: "Match", familyName: null, singleName: null, dateOfBirth: "Match" }, { firstName: "A", familyName: "B", dateOfBirth: "2000-01-01" }), false, "a field sent but not answered");
+  assert.equal(person.usiAllSentMatch({ firstName: null, familyName: null, singleName: "Match", dateOfBirth: "NoMatch" }, { singleName: "A", dateOfBirth: "2000-01-01" }), false);
+  assert.equal(person.usiAllSentMatch({ firstName: "Match", familyName: "Match", singleName: null, dateOfBirth: "Match" }, null), true);
+  // The rows and the sentence the wizard and the staff panel show for a mismatch (values sent, never the Registry's).
+  const check = await import("../src/lib/usiCheck.ts");
+  const rows = check.usiCheckedFields({ firstName: "Match", familyName: "NoMatch", singleName: null, dateOfBirth: "Match" }, { firstName: "Purva", familyName: "Patel", dateOfBirth: "2001-03-12" });
+  assert.deepEqual(rows.map((r) => `${r.label}: ${r.value} ${r.match}`), ["First name: Purva Match", "Family name: Patel NoMatch", "Date of birth: 12/03/2001 Match"]);
+  assert.equal(check.usiMismatchText(rows, false), "The USI exists, but the family name doesn't match. Check the spelling exactly as on the student's USI account (usi.gov.au), then press Verify again.");
+  const two = check.usiCheckedFields({ firstName: "NoMatch", familyName: "Match", singleName: null, dateOfBirth: "NoMatch" }, { firstName: "Purva", familyName: "Patel", dateOfBirth: "2001-03-12" });
+  assert.equal(check.usiMismatchText(two, true), "The USI exists, but the first name and date of birth don't match. Check the spelling exactly as on your USI account (usi.gov.au), then press Verify again.");
+  // A check from before the values were kept: the fields answered, without values.
+  assert.deepEqual(check.usiCheckedFields({ firstName: null, familyName: null, singleName: "NoMatch", dateOfBirth: "Match" }, null).map((r) => r.label + "|" + r.value), ["Single name|", "Date of birth|"]);
+  // USI-REGISTRY-NAME: the "Name as on your USI account" fields start from the saved USI name, else the passport first name + surname.
+  assert.deepEqual(check.usiNameDraft(null, { first_name: " Himani  Girishkumar ", last_name: "Patel" }), { first: "Himani Girishkumar", family: "Patel", single: "", only: false });
+  assert.deepEqual(check.usiNameDraft(null, { first_name: "", last_name: "Testsinglename" }), { first: "", family: "", single: "Testsinglename", only: true });
+  assert.deepEqual(check.usiNameDraft({ firstName: "Himani", familyName: "Patel" }, { first_name: "X", last_name: "Y" }), { first: "Himani", family: "Patel", single: "", only: false });
+  assert.deepEqual(check.usiDraftName({ first: " Reiel ", family: "Draz", single: "ignored", only: false }), { firstName: "Reiel", familyName: "Draz" });
+  assert.deepEqual(check.usiDraftName({ first: "a", family: "b", single: " Solo ", only: true }), { singleName: "Solo" });
+  assert.equal(check.usiDraftProblem({ first: "Reiel", family: "", single: "", only: false }), "Enter both the first name and the family name, or tick \"Only one name\".");
+  assert.equal(check.usiDraftProblem({ first: "", family: "", single: "Solo", only: true }), "");
+  assert.equal(check.usiNameText({ firstName: "Reiel", familyName: "Draz" }), "Reiel Draz");
+  assert.equal(check.sameUsiName({ firstName: "Reiel", familyName: "Draz" }, { firstName: "Reiel", familyName: "Draz", dateOfBirth: "1999-04-02" } as never), true);
+  assert.equal(check.sameUsiName({ singleName: "Reiel Draz" }, { firstName: "Reiel", familyName: "Draz" }), false);
 });
 
-test("phone: Australian normalisation, validation and display", async () => {
-  const { normalizePhoneInput, validatePhone, formatPhone, formatNational, parseStoredPhone, AU_PHONE_MESSAGE } = await import("../supabase/functions/_shared/validation/identifiers.ts");
-  const check = (dial: string, typed: string) => { const n = normalizePhoneInput(dial, typed); return { e164: n.e164, message: validatePhone(n.dial, n.national) }; };
-  assert.deepEqual(check("61", "0412345678"), { e164: "+61412345678", message: "" });
-  assert.deepEqual(check("61", "+61412345678"), { e164: "+61412345678", message: "" });
-  assert.deepEqual(check("61", "412345678"), { e164: "+61412345678", message: "" });
-  assert.deepEqual(check("61", "0412 345 678"), { e164: "+61412345678", message: "" });
-  assert.deepEqual(check("61", "0291234567"), { e164: "+61291234567", message: "" });
-  assert.equal(check("61", "12345").message, AU_PHONE_MESSAGE);
-  assert.deepEqual(check("61", "0505345678"), { e164: "+61505345678", message: "" });
-  assert.equal(check("61", "05053456").message, AU_PHONE_MESSAGE);
-  assert.deepEqual(check("61", ""), { e164: "", message: "" });
-  assert.equal(check("91", "9876543210").message, "");
-  assert.equal(check("91", "+441234567890").e164, "+441234567890");
-  assert.equal(formatPhone("+61412345678"), "041 234 5678");
-  assert.equal(formatPhone("0412345678"), "041 234 5678");
-  assert.deepEqual(check("61", "041 234 5678"), { e164: "+61412345678", message: "" });
-  assert.equal(formatPhone("+919876543210"), "+91 987 654 321 0");
-  assert.equal(formatPhone("(03) 9123 4567"), "(03) 9123 4567");
-  assert.equal(parseStoredPhone("(03) 9123 4567"), null);
-  // Australian digits format live with the trunk 0 added, grouped 3-3-4.
-  assert.equal(formatNational("61", "4"), "04");
-  assert.equal(formatNational("61", "4123"), "041 23");
-  assert.equal(formatNational("61", "291234567"), "029 123 4567");
+test("USI-NAME-RETRY: Verify retries with the student's own name parts against mocked USI Registry answers", async () => {
+  const retry = await import("../supabase/functions/_shared/usi/retry.ts");
+  const check = await import("../src/lib/usiCheck.ts");
+  type Sent = { firstName: string; familyName: string; dateOfBirth: string };
+  // A mocked Registry holding one USI account: Match / NoMatch per field (case ignored), as VerifyUSI answers.
+  const registry = (truth: { first: string; family: string; dob: string }, usiStatus = "Valid") => {
+    const calls: Sent[] = [];
+    const eq = (a: string, b: string) => a.toLowerCase() === b.toLowerCase() ? "Match" as const : "NoMatch" as const;
+    const verify = async (s: Sent) => { calls.push(s); return { usiStatus, firstName: eq(s.firstName, truth.first), familyName: eq(s.familyName, truth.family), singleName: null, dateOfBirth: s.dateOfBirth === truth.dob ? "Match" as const : "NoMatch" as const }; };
+    return { calls, verify };
+  };
+  const own = (first: string, family: string, middle = "") => retry.usiOwnName({ first_name: first, middle_name: middle, last_name: family });
+  const dob = "1995-03-13";
+  // 1. First name with a space: the first word only, the rest becomes the middle name.
+  let r = registry({ first: "HIMANI", family: "PATEL", dob });
+  let v = await retry.usiVerifyWithRetries(own("HIMANI  GIRISHKUMAR", "patel"), dob, null, r.verify);
+  assert.deepEqual(v.attempts.map((a) => a.pattern), ["as_entered", "first_word"]);
+  assert.deepEqual(r.calls.map((c) => c.firstName), ["HIMANI GIRISHKUMAR", "HIMANI"]);
+  assert.deepEqual(v.match, { pattern: "first_word", from: { firstName: "HIMANI GIRISHKUMAR", middleName: "", familyName: "patel" }, to: { firstName: "HIMANI", middleName: "GIRISHKUMAR", familyName: "patel" } });
+  assert.equal(v.final.pattern, "first_word");
+  assert.equal(check.usiNameMatchNote(v.match!), "Verified. First name updated to HIMANI; GIRISHKUMAR moved to Middle name.");
+  assert.equal(check.usiNameMatchPendingNote(v.match!), "Verified with first name HIMANI. GIRISHKUMAR is treated as a middle name.");
+  // An existing middle name stays after the moved words.
+  v = await retry.usiVerifyWithRetries(own("Himani Girishkumar", "Patel", "Kumari"), dob, null, registry({ first: "Himani", family: "Patel", dob }).verify);
+  assert.equal(v.match?.to.middleName, "Girishkumar Kumari");
+  // 2. First and family name swapped.
+  r = registry({ first: "Himani", family: "Patel", dob });
+  v = await retry.usiVerifyWithRetries(own("Patel", "Himani"), dob, null, r.verify);
+  assert.deepEqual(v.attempts.map((a) => a.pattern), ["as_entered", "swapped"]);
+  assert.deepEqual(v.match?.to, { firstName: "Himani", middleName: "", familyName: "Patel" });
+  assert.equal(check.usiNameMatchNote(v.match!), "Verified. First name updated to Himani; Family name updated to Patel.");
+  // 3. The family name's hyphen / space variant (both ways).
+  v = await retry.usiVerifyWithRetries(own("Anna", "Van Dyk"), dob, null, registry({ first: "Anna", family: "Van-Dyk", dob }).verify);
+  assert.deepEqual([v.attempts.map((a) => a.pattern).join(","), v.match?.to.familyName], ["as_entered,family_variant", "Van-Dyk"]);
+  assert.equal(check.usiNameMatchNote(v.match!), "Verified. Family name updated to Van-Dyk.");
+  v = await retry.usiVerifyWithRetries(own("Anna", "Smith - Jones"), dob, null, registry({ first: "Anna", family: "Smith Jones", dob }).verify);
+  assert.equal(v.match?.to.familyName, "Smith Jones");
+  // 4. Locate's ContactDetailsMessage name (Exact) goes first, rebuilt from the student's own words; one call when it matches.
+  r = registry({ first: "Reiel", family: "Draz", dob });
+  v = await retry.usiVerifyWithRetries(own("REIEL JOHN", "DRAZ"), dob, { firstName: "Reiel", familyName: "Draz" }, r.verify);
+  assert.deepEqual([r.calls.length, v.match?.pattern, v.match?.to], [1, "registry", { firstName: "REIEL", middleName: "JOHN", familyName: "DRAZ" }]);
+  assert.equal(retry.usiNameFromRegistry(own("REIEL JOHN", "DRAZ"), { firstName: "Reiel", familyName: "Smith" }), null, "a word that is not the student's is never used");
+  assert.equal(retry.usiNameFromRegistry(own("Reiel", "Draz"), { singleName: "Reiel" }), null);
+  // The as-entered name matching: no retry, no name change.
+  r = registry({ first: "Anna", family: "Smith", dob });
+  v = await retry.usiVerifyWithRetries(own("Anna", "Smith"), dob, null, r.verify);
+  assert.deepEqual([r.calls.length, v.match, v.final.pattern], [1, null, "as_entered"]);
+  // 5. Nothing matches: at most 3 retries, the result is the check as entered (the field rows show as now).
+  r = registry({ first: "Zed", family: "Other", dob });
+  v = await retry.usiVerifyWithRetries(own("Anna Maria", "Smith-Jones Lee"), dob, null, r.verify);
+  assert.equal(r.calls.length, 1 + retry.USI_NAME_RETRIES);
+  assert.deepEqual([v.match, v.final.pattern, v.attempts.map((a) => a.pattern).join(",")], [null, "as_entered", "as_entered,first_word,swapped,family_variant"]);
+  // No retry when the date of birth does not match, or the USI is deactivated.
+  r = registry({ first: "Himani", family: "Patel", dob: "1990-01-01" });
+  v = await retry.usiVerifyWithRetries(own("Himani Girishkumar", "Patel"), dob, null, r.verify);
+  assert.deepEqual([r.calls.length, v.match], [1, null]);
+  r = registry({ first: "Himani", family: "Patel", dob }, "Deactivated");
+  v = await retry.usiVerifyWithRetries(own("Himani Girishkumar", "Patel"), dob, null, r.verify);
+  assert.equal(r.calls.length, 1);
+  // A retry that cannot reach the Registry ends the retries; the first call's failure is the check's failure.
+  let n = 0;
+  v = await retry.usiVerifyWithRetries(own("Himani Girishkumar", "Patel"), dob, null, async (s) => { if (n++) throw new Error("down"); return { usiStatus: "Valid", firstName: "NoMatch", familyName: "Match", singleName: null, dateOfBirth: s.dateOfBirth === dob ? "Match" : "NoMatch" }; });
+  assert.deepEqual([v.attempts.length, v.match], [1, null]);
+  await assert.rejects(retry.usiVerifyWithRetries(own("A", "B"), dob, null, async () => { throw new Error("down"); }), /down/);
+  // Undo note.
+  assert.equal(check.usiNameMatchUndoneNote({ pattern: "first_word", from: { firstName: "HIMANI GIRISHKUMAR", middleName: "", familyName: "PATEL" }, to: { firstName: "HIMANI", middleName: "GIRISHKUMAR", familyName: "PATEL" } }),
+    "Undone: the name is HIMANI GIRISHKUMAR PATEL again.");
+});
+
+test("phone (PHONE-AU): normalizePhone accepts every way of writing an Australian or foreign number", async () => {
+  const phone = await import("../supabase/functions/_shared/validation/phone.ts");
+  const mobile = "+61451957542";
+  for (const typed of ["0451957542", "0451 957 542", "+61 451 957 542", "61451957542", "+61 0451 957 542", "+610451957542", "+61 (0) 451 957 542", "0061 451 957 542", "0451-957-542"]) {
+    assert.equal(phone.normalizePhone(typed), mobile, typed);
+    assert.equal(phone.isValidPhone(typed), true, typed);
+  }
+  // Landlines, 1300 / 1800 and 13 numbers.
+  assert.equal(phone.normalizePhone("02 9876 5432"), "+61298765432");
+  assert.equal(phone.normalizePhone("+61 2 9876 5432"), "+61298765432");
+  assert.equal(phone.normalizePhone("(03) 9123 4567"), "+61391234567");
+  assert.equal(phone.normalizePhone("1300 123 456"), "+611300123456");
+  assert.equal(phone.normalizePhone("1800123456"), "+611800123456");
+  assert.equal(phone.normalizePhone("13 14 50"), "+61131450");
+  // Other countries need their code; Indian, UK, NZ, US.
+  assert.equal(phone.normalizePhone("+91 98765 43210"), "+919876543210");
+  assert.equal(phone.normalizePhone("919876543210"), "+919876543210");
+  assert.equal(phone.normalizePhone("+44 7911 123456"), "+447911123456");
+  assert.equal(phone.normalizePhone("0064 21 123 4567"), "+64211234567");
+  assert.equal(phone.normalizePhone("+1 415 555 2671"), "+14155552671");
+  assert.equal(phone.normalizePhone("98765 43210", "IN"), "+919876543210", "another default country");
+  // Garbage.
+  for (const bad of ["", "   ", "abc", "12345", "0412 345 6789", "04123456", "+0412345678", "0412345678; DROP", "+61 412 345 678 ext", "+61+412345678", "x".repeat(50), null, undefined]) {
+    assert.equal(phone.normalizePhone(bad), null, String(bad));
+    assert.equal(phone.isValidPhone(bad), false, String(bad));
+  }
+});
+
+test("phone (PHONE-AU): formatPhone shows Australian numbers 4-3-3 / 2-4-4 nationally and others internationally", async () => {
+  const phone = await import("../supabase/functions/_shared/validation/phone.ts");
+  assert.equal(phone.formatPhone("+61451957542"), "0451 957 542");
+  assert.equal(phone.formatPhone("0451957542"), "0451 957 542");
+  assert.equal(phone.formatPhone("+61 0451 957 542"), "0451 957 542", "the 0 and +61 never together");
+  assert.equal(phone.formatPhone("+61298765432"), "02 9876 5432");
+  assert.equal(phone.formatPhone("+61391234567"), "03 9123 4567");
+  assert.equal(phone.formatPhone("+611300123456"), "1300 123 456");
+  assert.equal(phone.formatPhone("+611800123456"), "1800 123 456");
+  assert.equal(phone.formatPhone("+61131450"), "13 14 50");
+  assert.equal(phone.formatPhone("+919876543210"), "+91 98765 43210");
+  assert.equal(phone.formatPhone("+447911123456"), "+44 7911 123456");
+  // Unparseable values come back exactly as stored.
+  for (const raw of ["", "abc", "12345", "03 9xxx; 0412", "call reception"]) assert.equal(phone.formatPhone(raw), raw);
+  assert.equal(phone.formatPhone(null), "");
+  assert.equal(phone.phoneHref("0451 957 542"), "tel:+61451957542");
+  assert.equal(phone.phoneHref("abc"), "");
+  // Shared by the review screen / PDF.
+  const { formatStoredValue, formatPhone } = await import("../supabase/functions/_shared/validation/identifiers.ts");
+  assert.equal(formatPhone, phone.formatPhone);
+  assert.equal(formatStoredValue("mobile", "+61412345678"), "0412 345 678");
+  assert.equal(formatStoredValue("ec_phone", "+919876543210"), "+91 98765 43210");
+});
+
+test("phone (PHONE-AU): mobile-only checks and messages", async () => {
+  const phone = await import("../supabase/functions/_shared/validation/phone.ts");
+  assert.equal(phone.isMobilePhone("0451 957 542"), true);
+  assert.equal(phone.isMobilePhone("+91 98765 43210"), true);
+  assert.equal(phone.isMobilePhone("+1 415 555 2671"), true, "US numbers cannot be told apart: fixed-or-mobile counts");
+  for (const notMobile of ["02 9876 5432", "1300 123 456", "13 14 50", "abc", ""]) assert.equal(phone.isMobilePhone(notMobile), false, notMobile);
+  assert.equal(phone.normalizeMobile("0451957542"), "+61451957542");
+  assert.equal(phone.normalizeMobile("1300 123 456"), null);
+  assert.equal(phone.phoneProblem(""), "");
+  assert.equal(phone.phoneProblem("1300 123 456"), "");
+  // PHONE-AU follow-up: not a valid Australian number and no country code: ask for the code.
+  assert.equal(phone.phoneProblem("12345"), phone.COUNTRY_CODE_MESSAGE);
+  assert.equal(phone.phoneProblem("98765 43210"), phone.COUNTRY_CODE_MESSAGE);
+  assert.equal(phone.phoneProblem("98765 43210", "mobile"), phone.COUNTRY_CODE_MESSAGE);
+  assert.equal(phone.COUNTRY_CODE_MESSAGE, "Include the country code for non-Australian numbers (e.g. +91…)");
+  assert.equal(phone.phoneProblem("+91 98765 43210"), "");
+  assert.equal(phone.phoneProblem("+91 987"), phone.PHONE_MESSAGE, "a number with its code but invalid keeps the general message");
+  assert.equal(phone.phoneProblem("0412 345 67"), phone.COUNTRY_CODE_MESSAGE);
+  assert.ok(phone.PHONE_PLACEHOLDER.includes("0412 345 678") && phone.PHONE_PLACEHOLDER.includes("+"), "the placeholder hints at the country code");
+  // Prefill / letter values print phones formatted; other keys and unparseable phones stay.
+  assert.deepEqual(phone.formatPhoneValues({ "student.phone": "+61451957542", company_phone: "+61391251661", "agent.mobile": "+919876543210", "student.name": "+61451957542", "employee.phone": "n/a" }),
+    { "student.phone": "0451 957 542", company_phone: "03 9125 1661", "agent.mobile": "+91 98765 43210", "student.name": "+61451957542", "employee.phone": "n/a" });
+  assert.equal(phone.isPhoneKey("institute.phone"), true);
+  assert.equal(phone.isPhoneKey("phone_type"), false);
+  assert.equal(phone.phoneProblem("02 9876 5432", "mobile"), phone.MOBILE_MESSAGE);
+  assert.ok(phone.PHONE_MESSAGE.includes("0412 345 678") && !phone.PHONE_MESSAGE.includes("041 234 5678"), "messages show the 4-3-3 form");
+  assert.equal(phone.auMobileNational("+61 451 957 542"), "0451957542");
+  assert.equal(phone.auMobileNational("02 9876 5432"), null);
+  assert.equal(phone.auMobileNational("+919876543210"), null);
 });

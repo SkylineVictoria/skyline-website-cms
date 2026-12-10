@@ -390,23 +390,18 @@ export const PDF_FORM_SECTIONS: PdfSection[] = [
   "title": "Student identifier (avetmiss)",
   "fields": [
    {
-    "name": "atsi",
-    "label": "Are you of Aboriginal or Torres Strait Islander origin?",
-    "type": "radio"
-   },
-   {
-    "name": "employment",
-    "label": "Employment Status",
-    "type": "select"
-   },
-   {
     "name": "language_home",
     "label": "Language Spoken at Home",
     "type": "select"
    },
    {
-    "name": "secondary_enrolled",
-    "label": "Are you still enrolled in secondary or senior secondary education?",
+    "name": "atsi",
+    "label": "Are you of Aboriginal or Torres Strait Islander origin?",
+    "type": "radio"
+   },
+   {
+    "name": "disability",
+    "label": "Do you consider yourself to have a disability, impairment or long-term condition?",
     "type": "radio"
    },
    {
@@ -420,14 +415,22 @@ export const PDF_FORM_SECTIONS: PdfSection[] = [
     "type": "text"
    },
    {
-    "name": "prior_ed",
-    "label": "Have you successfully completed any prior education?",
+    // rule-policy: technical avetmiss-81-readiness 2026-12-09 owner (AVETMISS-81-READINESS): NCVER AVETMISS layout / standard question; no configurable value.
+    "name": "secondary_enrolled",
+    // rule-policy: technical avetmiss-81-readiness 2026-12-09 owner (AVETMISS-81-READINESS): NCVER AVETMISS layout / standard question; no configurable value.
+    "label": "Are you still enrolled in secondary or senior secondary education?",
     "type": "radio"
    },
    {
-    "name": "disability",
-    "label": "Do you have any disability that may affect your participation in the course?",
+    "name": "prior_ed",
+    "label": "Have you successfully completed any of the following qualifications?",
     "type": "radio"
+   },
+   {
+    "name": "employment",
+    // rule-policy: technical avetmiss-81-readiness 2026-12-09 owner (AVETMISS-81-READINESS): NCVER AVETMISS layout / standard question; no configurable value.
+    "label": "Employment Status",
+    "type": "select"
    }
   ]
  },

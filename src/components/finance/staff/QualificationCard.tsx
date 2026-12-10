@@ -1,0 +1,132 @@
+// PAYMENT-CHARTS (owner 2026-12-09): one Qualification on Student › Fees & payments (staff): the agreed Letter of Offer tuition, the plan
+// (draft or active) with its live totals and checks, its instalments, the staff-only notes, the overdue case, and the ledger lists, with the
+// actions each role may take (Switch view: read only). Every action is one database call and its message is shown as it is.
+import { useState } from "react";
+import { Badge, Button, Card } from "@/pages/admin/components/ui";
+import type { Invoice } from "@/pages/admin/lib/invoices";
+import {
+  downloadInvoice, emailStudentInvoice, sendInstalmentReminder, type FeeCharge, type FeeTypeOption, type RefundRequest, type StaffInstalment, type StaffQualification,
+} from "@/lib/studentPayments";
+import CreatePlan from "./CreatePlan";
+import DraftEditor from "./DraftEditor";
+import VariationEditor from "./VariationEditor";
+import InstalmentTable from "./InstalmentTable";
+import OverduePanel from "./OverduePanel";
+import PlanHistory, { PendingVariation } from "./PlanHistory";
+import { PlanChecksPanel, PlanMoney } from "./PlanTotals";
+import { CreditNotesList, FeesList, InvoicesList, PaymentsList, RefundsList, Transactions } from "./LedgerLists";
+import { BankTransferModal, ChargeModal, FeeDecisionModal, HoldModal, NoteModal, RaiseFeeModal, RecordPaymentModal, RefundModal } from "./Dialogs";
+import { PLAN, day, errorText, methodName, money, when, type Can } from "./format";
+import { ledgerInvoices } from "./ledger";
+
+type Dialog = { kind: "payment" | "bank" | "charge" | "fee" | "hold" | "refund" | "planNote" } | { kind: "note"; instalment: StaffInstalment }
+  | { kind: "feeDecision"; fee: FeeCharge; mode: "waive" | "reverse" } | null;
+
+export default function QualificationCard({ q, studentId, can, feeTypes, invoices, refunds, onChanged }: {
+  q: StaffQualification; studentId: string; can: Can; feeTypes: FeeTypeOption[]; invoices: Invoice[]; refunds: RefundRequest[]; onChanged: () => void;
+}) {
+  const plan = q.plan;
+  const [proposing, setProposing] = useState(false);
+  const [dialog, setDialog] = useState<Dialog>(null);
+  const [message, setMessage] = useState(""); const [error, setError] = useState(""); const [busy, setBusy] = useState<string | null>(null);
+  const done = (text: string) => { setDialog(null); setProposing(false); setError(""); setMessage(text); onChanged(); };
+  const act = async (key: string, run: () => Promise<unknown>, text: string) => {
+    setBusy(key); setError(""); setMessage("");
+    try { await run(); setMessage(text); onChanged(); } catch (e) { setError(errorText(e, "That did not work.")); } finally { setBusy(null); }
+  };
+  const ps = plan ? PLAN[plan.status] ?? { label: plan.status, tone: "muted" as const } : null;
+  const live = plan && ["active", "on_hold", "completed"].includes(plan.status);
+  const pending = plan?.variations.find((v) => v.status === "pending" || v.status === "returned") ?? null;
+  const loo = q.loo;
+  // With a plan: the plan's own invoices of this Qualification (with their kind); without one, the student's invoices of the same course.
+  const ledger = ledgerInvoices(plan?.invoices, invoices, q.courseId);
+  const draftKey = plan ?`${plan.id}:${plan.upfrontChoice}:${plan.instalments.map((i) => `${i.id}/${i.amountCents}/${i.dueDate}/${i.issueDate}/${i.excluded}`).join(",")}` : "";
+
+  return <Card className="space-y-4 p-4" data-testid="payment-plan-card">
+    <div className="flex flex-wrap items-start justify-between gap-3">
+      <div>
+        <p className="font-heading text-[15px] font-semibold text-foreground-900">{q.courseCode} {q.courseTitle} {ps ? <Badge tone={ps.tone}>{ps.label}</Badge> : <Badge tone="muted">No plan</Badge>}
+          {q.paused ? <> <Badge tone="secondary">Finance paused (financial assessment)</Badge></> : null}
+          {plan?.bankTransferAllowed ? <> <Badge tone="warn">Bank transfer offered</Badge></> : null}</p>
+        <p className="text-sm text-foreground-600">{[q.type ? `${q.type}${q.coeNumber ? ` ${q.coeNumber}` : ""}` : "", `Qualification ${q.status.replace(/_/g, " ")}`,
+          loo?.courseStart ? `course ${day(loo.courseStart)} – ${day(loo.courseEnd)}` : "",
+          plan ? `${plan.planName} · version ${plan.version}` : "", plan?.activatedAt ? `activated ${day(plan.activatedAt)}${plan.activatedBy ? ` by ${plan.activatedBy}` : ""}` : ""].filter(Boolean).join(" · ")}</p>
+      </div>
+      {!can.readOnly && !proposing ? <div className="flex flex-wrap gap-2">
+        {live && can.propose && !pending ? <Button size="sm" variant="outline" icon="ri-edit-line" onClick={() => setProposing(true)} data-testid="payments-propose">Propose change</Button> : null}
+        {can.recordPayment ? <Button size="sm" icon="ri-hand-coin-line" onClick={() => setDialog({ kind: "payment" })} data-testid="payments-record">Record payment</Button> : null}
+        {live && can.editDraft && plan.status !== "completed" ? <Button size="sm" variant="outline" icon="ri-bank-line" onClick={() => setDialog({ kind: "bank" })}>{plan.bankTransferAllowed ? "Bank transfer: on" : "Allow bank transfer"}</Button> : null}
+        {live && can.editDraft ? <Button size="sm" variant="outline" icon="ri-file-add-line" onClick={() => setDialog({ kind: "charge" })}>Create invoice</Button> : null}
+        {can.raiseFee ? <Button size="sm" variant="outline" icon="ri-price-tag-3-line" onClick={() => setDialog({ kind: "fee" })}>Raise a fee</Button> : null}
+        {can.hold ? <Button size="sm" variant="outline" icon="ri-pause-circle-line" onClick={() => setDialog({ kind: "hold" })}>Place hold</Button> : null}
+        {can.refund ? <Button size="sm" variant="outline" icon="ri-refund-2-line" onClick={() => setDialog({ kind: "refund" })}>Refund request</Button> : null}
+      </div> : null}
+    </div>
+    {message ? <p role="status" className="rounded-md bg-primary-50 p-2 text-sm text-primary-800">{message}</p> : null}
+    {error ? <p role="alert" className="rounded-md border border-red-200 p-2 text-sm text-red-700">{error}</p> : null}
+
+    <div className="rounded-lg border border-background-200 bg-background-100/60 p-3 text-sm" data-testid="payments-loo">
+      <p><span className="font-semibold">Agreed Letter of Offer tuition: {loo?.cents != null ? money(loo.cents) : "—"}</span>
+        <span className="text-foreground-600">{loo?.source ? ` · ${loo.source}` : ""}{loo?.acceptedAt ? ` · accepted ${day(loo.acceptedAt)}` : ""}{loo?.discountPercent ? ` · ${loo.discountPercent}% discount` : ""}</span></p>
+      <p className="text-xs text-foreground-600">The initial fees (Application / Enrolment fee and Material fee) are separate non-tuition fees paid with the offer letter; they are never taken off the tuition.</p>
+      {!plan && loo?.problems.length ? <ul className="mt-1 list-disc pl-5 text-xs text-red-800">{loo.problems.map((p) => <li key={p}>{p}</li>)}</ul> : null}
+      {!plan && loo?.warnings.length ? <ul className="mt-1 list-disc pl-5 text-xs text-amber-900">{loo.warnings.map((p) => <li key={p}>{p}</li>)}</ul> : null}
+    </div>
+
+    {!plan ? <>
+      <CreatePlan q={q} can={can} onDone={done} />
+      {q.earlyPayments.length ? <div className="text-sm"><p className="font-semibold">Paid before the plan (Qualification credit {money(q.creditCents)})</p>
+        <ul className="text-xs text-foreground-700">{q.earlyPayments.map((p) => <li key={p.id}>{day(p.paidAt)} · {money(p.amountCents)} · {methodName(p.method)}{p.receiptNumber ? ` · ${p.receiptNumber}` : ""}{p.unallocatedCents ? ` · ${money(p.unallocatedCents)} not allocated yet` : ""}</li>)}</ul>
+        <p className="text-xs text-foreground-500">Applied to the earliest instalments when the plan is activated.</p></div> : null}
+    </> : plan.status === "draft" ? <>
+      <PlanChecksPanel checks={plan.checks} loo={loo} />
+      {can.editDraft ? <DraftEditor key={draftKey} plan={plan} templates={q.templates} can={can} onChanged={done} /> : null}
+      {can.editDraft && !can.note ? null : <details className="rounded-lg border border-background-200 p-2 text-sm" open={!can.editDraft}>
+        <summary className="cursor-pointer font-semibold text-foreground-900">{can.editDraft ? "Instalment notes (staff only)" : "Draft instalments"}</summary>
+        <div className="mt-2"><InstalmentTable plan={plan} busy={busy} canRemind={false} canNote={can.note} onPdf={() => undefined} onEmail={() => undefined} onRemind={() => undefined}
+          onNote={(i) => setDialog({ kind: "note", instalment: i })} /></div>
+      </details>}
+    </> : <>
+      <PlanMoney plan={plan} />
+      {pending ? <PendingVariation variation={pending} can={can} onChanged={done} /> : null}
+      {proposing ? <VariationEditor plan={plan} templates={q.templates} onCancel={() => setProposing(false)} onDone={done} />
+        : <InstalmentTable plan={plan} busy={busy} canRemind={can.remind} canNote={can.note}
+          onPdf={(i) => void act(`pdf-${i.id}`, () => downloadInvoice(i.invoiceId!), `Invoice ${i.invoiceNumber} downloaded.`)}
+          onEmail={(i) => void act(`email-${i.id}`, () => emailStudentInvoice(i.invoiceId!), `Invoice ${i.invoiceNumber} emailed to the student.`)}
+          onRemind={(i) => void act(`remind-${i.id}`, () => sendInstalmentReminder(i.id), "Reminder sent (portal notice and email).")}
+          onNote={(i) => setDialog({ kind: "note", instalment: i })} />}
+    </>}
+
+    {plan ? <div className="rounded-lg border border-amber-200 bg-amber-50/60 p-3 text-sm" data-testid="payments-plan-note">
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <p className="font-semibold text-amber-950"><span className="mr-1 rounded bg-amber-200 px-1 text-xs uppercase tracking-wide">Staff only</span>Plan note</p>
+        {can.note ? <button type="button" className="text-xs font-semibold text-primary-700 hover:underline" onClick={() => setDialog({ kind: "planNote" })}>{plan.planNote ? "Edit" : "Add note"}</button> : null}
+      </div>
+      <p className="whitespace-pre-line text-amber-950">{plan.planNote ?? "No note."}</p>
+      {plan.planNote ? <p className="text-xs text-amber-800">{plan.planNoteBy ?? "—"} · {when(plan.planNoteAt)}</p> : null}
+    </div> : null}
+
+    {plan?.overdue ? <OverduePanel overdue={plan.overdue} can={can} onChanged={done} /> : null}
+
+    <div className="space-y-2">
+      {plan ? <PaymentsList payments={plan.payments} /> : null}
+      <InvoicesList invoices={ledger} canEmail={can.remind} onEmail={(i) => void act(`inv-${i.id}`, () => emailStudentInvoice(i.id), `Invoice ${i.number ?? ""} emailed to the student.`)} />
+      {plan ? <CreditNotesList notes={plan.creditNotes} studentId={studentId} /> : null}
+      {plan ? <FeesList charges={plan.charges} can={can} onAsk={(fee, mode) => setDialog({ kind: "feeDecision", fee, mode })} onDecided={() => done("Decision saved.")} /> : null}
+      <RefundsList refunds={refunds} can={can} onDecided={() => done("Decision saved.")} />
+      <Transactions invoices={ledger} payments={plan?.payments ?? []} notes={plan?.creditNotes ?? []} />
+      {plan ? <PlanHistory plan={plan} can={can} onDecided={() => done("Decision saved.")} /> : null}
+    </div>
+
+    {dialog?.kind === "payment" ? <RecordPaymentModal q={q} studentId={studentId} onClose={() => setDialog(null)} onDone={done} /> : null}
+    {dialog?.kind === "bank" && plan ? <BankTransferModal plan={plan} onClose={() => setDialog(null)} onDone={done} /> : null}
+    {dialog?.kind === "charge" && plan ? <ChargeModal plan={plan} onClose={() => setDialog(null)} onDone={done} /> : null}
+    {dialog?.kind === "fee" ? <RaiseFeeModal q={q} feeTypes={feeTypes} onClose={() => setDialog(null)} onDone={done} /> : null}
+    {dialog?.kind === "hold" ? <HoldModal q={q} onClose={() => setDialog(null)} onDone={done} /> : null}
+    {dialog?.kind === "refund" ? <RefundModal q={q} onClose={() => setDialog(null)} onDone={done} /> : null}
+    {dialog?.kind === "planNote" && plan ? <NoteModal target={{ planId: plan.id }} current={plan.planNote} label="plan" onClose={() => setDialog(null)} onDone={done} /> : null}
+    {dialog?.kind === "note" ? <NoteModal target={{ instalmentId: dialog.instalment.id }} current={dialog.instalment.accountantNote}
+      label={dialog.instalment.kind === "charge" ? dialog.instalment.label ?? "charge" : `instalment ${dialog.instalment.n}`} onClose={() => setDialog(null)} onDone={done} /> : null}
+    {dialog?.kind === "feeDecision" ? <FeeDecisionModal fee={dialog.fee} mode={dialog.mode} onClose={() => setDialog(null)} onDone={done} /> : null}
+  </Card>;
+}

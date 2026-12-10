@@ -7,13 +7,13 @@ import {
   type EmployeeBank, type EmployeeForm,
 } from "@/lib/employeesApi";
 import { staffAdminActions } from "@/lib/staffApi";
-import { toE164 } from "@/lib/staffPhone";
 import EmailField from "@/components/identity/EmailField";
 import StaffRolePicker from "@/pages/admin/components/hrms/StaffRolePicker";
-import type { StaffRoleType } from "@/lib/staffRolesApi";
+import { listStaffRoleTypes, type StaffRoleType } from "@/lib/staffRolesApi";
 import { isEmailTakenError } from "@/lib/identity/email";
-import ContactLinkFields from "@/components/shared/ContactLinkFields";
 import { textableMobile } from "@/lib/textableMobile";
+import { CoursesMultiSelect } from "@/pages/admin/lib/courseTrainersUi";
+import { rto, type RtoCourse } from "@/pages/admin/lib/rto";
 
 type Problems = Partial<Record<keyof EmployeeForm, string>>;
 type BankProblems = Partial<Record<keyof EmployeeBank, string>>;
@@ -26,9 +26,15 @@ export interface EmployeeSaved { id: string; mode: Mode; message: string }
  * Add an employee or edit their name, email, mobile and bank details. Checked here and again by the database.
  * Adding offers two ways: Active straight away, or Start onboarding (document link by email, then the offer letter).
  */
-export default function EmployeeFormDialog({ id, initial, onClose, onSaved }: {
+export default function EmployeeFormDialog({ id, initial, onClose, onSaved, defaultRole, noMobile }: {
   id?: string; initial?: EmployeeForm; onClose: () => void; onSaved: (id: string, result?: EmployeeSaved) => void;
+  /** ADD-TRAINER (owner 2026-12-09: "default selection is Trainer since it comes from Trainers, and mobile is not needed"): the role picked at
+   *  the start (matched by key or label, case ignored), still changeable; and the optional offer mobile left out. */
+  defaultRole?: string; noMobile?: boolean;
 }) {
+  // ADD-EMPLOYEE-LEAN (owner 2026-12-09: "no need for bank details", mobile crossed out): adding anyone asks neither; editing keeps the mobile.
+  // rule-policy: technical add-employee-lean 2026-12-09 owner (ADD-EMPLOYEE-LEAN): fewer fields when adding; the database accepts a blank mobile (20261209362000). No configurable value.
+  const lean = Boolean(noMobile) || !id;
   const [form, setForm] = useState<EmployeeForm>(initial ?? EMPTY_EMPLOYEE);
   const [mode, setMode] = useState<Mode>("onboard");
   const [bank, setBank] = useState<EmployeeBank>(EMPTY_BANK);
@@ -45,7 +51,23 @@ export default function EmployeeFormDialog({ id, initial, onClose, onSaved }: {
   // Onboarding asks only name, email and role: the person adds their mobile and documents through the link.
   const [role, setRole] = useState<StaffRoleType | null>(null);
   const [roleProblem, setRoleProblem] = useState("");
+  // rule-policy: technical add-trainer 2026-12-09 owner (ADD-TRAINER): a starting role from the page the form was opened on; no configurable value.
+  useEffect(() => {
+    if (!defaultRole || id) return;
+    let live = true;
+    const want = defaultRole.toLowerCase();
+    void listStaffRoleTypes().then((list) => { if (live) setRole((cur) => cur ?? list.find((r) => r.key.toLowerCase() === want || r.label.toLowerCase() === want) ?? null); }).catch(() => undefined);
+    return () => { live = false; };
+  }, [defaultRole, id]);
   const simple = !id && mode === "onboard";
+  // COURSE-TRAINERS-ONLY (owner 2026-12-09: "when a trainer is getting active we must select his courses"): a Trainer added as Active
+  // picks the courses they teach here; the database refuses an active Trainer without courses.
+  // rule-policy: technical course-trainers-only 2026-12-09 owner (COURSE-TRAINERS-ONLY): at least one course for an active Trainer; no configurable value.
+  const askCourses = !id && mode === "active" && role?.access === "trainer";
+  const [courseIds, setCourseIds] = useState<string[]>([]);
+  const [courseList, setCourseList] = useState<RtoCourse[]>([]);
+  const [coursesProblem, setCoursesProblem] = useState("");
+  useEffect(() => { if (askCourses && !courseList.length) rto<RtoCourse[]>("course_list").then(setCourseList).catch(() => setCourseList([])); }, [askCourses, courseList.length]);
 
   // Saved bank details are shown masked and changed on the "Bank details" card (with its audited Reveal), never loaded into this form.
   useEffect(() => { if (id) setBankLoaded(true); }, [id]);
@@ -57,7 +79,7 @@ export default function EmployeeFormDialog({ id, initial, onClose, onSaved }: {
   };
   const problemsFor = (value: EmployeeForm) => {
     const found = employeeProblems(value);
-    if (simple) delete found.phone;
+    if (simple || lean) delete found.phone; // STAFF-MOBILE-OPTIONAL: a trainer from Resources › Trainers is added without one
     return found;
   };
 
@@ -65,10 +87,11 @@ export default function EmployeeFormDialog({ id, initial, onClose, onSaved }: {
     e.preventDefault();
     if (busy || emailBlocking) return;
     const found = problemsFor(form);
-    const foundBank = id || simple ? {} : bankProblems(bank);
-    const missingRole = simple && !role ? "Choose a role." : "";
-    setTouched(true); setProblems(found); setBankIssues(foundBank); setRoleProblem(missingRole); setError(""); setEmailError(null);
-    if (Object.keys(found).length || Object.keys(foundBank).length || missingRole) return;
+    const foundBank = id || simple || lean ? {} : bankProblems(bank);
+    const missingRole = !id && !role ? "Choose a role." : "";
+    const missingCourses = askCourses && !courseIds.length ? "Pick the courses this trainer teaches." : "";
+    setTouched(true); setProblems(found); setBankIssues(foundBank); setRoleProblem(missingRole); setCoursesProblem(missingCourses); setError(""); setEmailError(null);
+    if (Object.keys(found).length || Object.keys(foundBank).length || missingRole || missingCourses) return;
     setBusy(true);
     let personId = savedId;
     let message = id ? "Details saved." : "";
@@ -88,11 +111,11 @@ export default function EmployeeFormDialog({ id, initial, onClose, onSaved }: {
         }
         if (!personId) throw new Error("The staff member could not be added.");
       } else {
-        personId = await saveEmployee(personId, form);
+        personId = await saveEmployee(personId, form, personId ? null : role?.key ?? null, askCourses ? courseIds : undefined);
         if (!id) message = "Employee added as Active. Upload their documents below.";
       }
       setSavedId(personId);
-      if (!id && !simple && !bankIsEmpty(bank)) {
+      if (!id && !simple && !lean && !bankIsEmpty(bank)) {
         try { await saveEmployeeBank(personId, bank); }
         catch (err) { setError(`${id ? "Details" : "The employee"} saved, but the bank details were not: ${err instanceof Error ? err.message : "please try again"}.`); return; }
       }
@@ -122,7 +145,7 @@ export default function EmployeeFormDialog({ id, initial, onClose, onSaved }: {
   );
 
   return (
-    <Modal open width="max-w-2xl" title={id ? "Edit employee" : "Add employee"} onClose={() => { if (!busy) onClose(); }}
+    <Modal closable={!busy} open width="max-w-2xl" title={id ? "Edit employee" : "Add employee"} onClose={() => { if (!busy) onClose(); }}
       footer={<><Button variant="outline" disabled={busy} onClick={onClose}>Cancel</Button>
         <Button type="submit" form="employee-form" disabled={busy || !bankLoaded || emailBlocking} data-testid="employee-save">
           {busy ? "Saving…" : id ? "Save" : mode === "onboard" ? "Save and add offer details" : "Add employee"}</Button></>}>
@@ -159,32 +182,40 @@ export default function EmployeeFormDialog({ id, initial, onClose, onSaved }: {
           </Field>
           {problems.email ? <p role="alert" className="mt-1 text-xs text-primary-700">{problems.email}</p> : null}
         </div>
-        {simple ? (
+        {/* ADD-ACTIVE-ROLE (owner 2026-12-09: "Add as Active now and Send an offer should be the same"): the role in both ways of adding,
+            labelled once (the search box carries its own "Role" label; the chosen role shows under this one). */}
+        {!id ? (
           <div>
-            <p className="mb-1.5 text-label font-medium text-foreground-800">Role <span className="text-primary-600">*</span></p>
+            {role ? <p className="mb-1.5 text-label font-medium text-foreground-800">Role <span className="text-primary-600">*</span></p> : null}
             <StaffRolePicker value={role} onChange={(next) => { setRole(next); if (next) setRoleProblem(""); }} disabled={busy || Boolean(savedId)} problem={roleProblem} />
           </div>
         ) : null}
-        {simple ? (
-          // CONTACT-LINKS: the same mobile block as the student, business and agent forms; with a mobile, their links also go by text.
-          <ContactLinkFields id="employee" mobile={form.phone} onMobile={(phone) => patch({ phone })} locked={busy || Boolean(savedId)}
-            note="With a mobile, the offer and sign-up links also go by text message (either one opens their account)." />
-        ) : <>
+        {askCourses ? <div data-testid="employee-add-courses">
+          <p className="mb-1.5 text-label font-medium text-foreground-800">Courses they teach <span className="text-primary-600">*</span></p>
+          <p className="mb-1.5 text-xs text-foreground-600">A trainer can only be put on the batches and classes of these courses.</p>
+          <CoursesMultiSelect courses={courseList} value={courseIds} onChange={(v) => { setCourseIds(v); if (v.length) setCoursesProblem(""); }} disabled={busy || Boolean(savedId)} />
+          {coursesProblem ? <p role="alert" className="mt-1 text-xs text-primary-700">{coursesProblem}</p> : null}
+        </div> : null}
+        {/* OFFER-NO-MOBILE (owner 2026-12-09: "remove mobile since it is optional"): Send an offer asks name, email and role only; the person
+            adds their mobile through the link. */}
+        {simple ? null : <>
         {/* The same phone field as the student and agent forms: country code + number, formatted and checked as you type. */}
-        <div data-testid="employee-phone" onInput={(e) => { const t = e.target as HTMLInputElement; if (t.name === "employee_phone") patch({ phone: t.value }); }}>
+        {lean ? null : <div data-testid="employee-phone" onInput={(e) => { const t = e.target as HTMLInputElement; if (t.name === "employee_phone") patch({ phone: t.value }); }}>
           <p className="mb-1.5 text-label font-medium text-foreground-800">Mobile <span className="text-primary-600">*</span></p>
-          <PhoneInput id="employee-phone-input" name="employee_phone" value={initial?.phone ?? ""} required locked={busy} placeholder="041 234 5678" />
+          {/* // rule-policy: technical phone-field PHONE-AU shared phone field: libphonenumber format and check only; whether the number is required is unchanged. */}
+          <PhoneInput kind="mobile" id="employee-phone-input" name="employee_phone" value={initial?.phone ?? ""} required locked={busy} placeholder="0412 345 678" />
           {/* A wrong number is already shown under the field by PhoneInput (after leaving it); only the empty case is ours. */}
           {problems.phone === "Enter the mobile number." ? <p role="alert" className="mt-1 text-xs text-primary-700">{problems.phone}</p> : null}
-        </div>
-        <fieldset className="rounded-md border border-background-200 p-3" data-testid="employee-bank">
+        </div>}
+        {/* ADD-TRAINER (owner 2026-12-09: "no need for the trainer"): no bank details when a trainer is added from Resources › Trainers. */}
+        {lean ? null :         <fieldset className="rounded-md border border-background-200 p-3" data-testid="employee-bank">
           <legend className="px-1 text-label font-semibold text-foreground-900">Bank details (for pay) <span className="font-normal text-foreground-500">optional</span></legend>
           {id ? <p className="text-sm text-foreground-700" data-testid="employee-bank-elsewhere">Saved bank details are shown masked on the employee's page. Change them there with “Edit” on the Bank details card.</p> : (
             <BankDetailsFields value={bank} problems={bankIssues} disabled={busy}
               onChange={(next) => { setBank(next); if (touched) setBankIssues(bankProblems(next)); }} />
           )}
           <p className="mt-2 text-xs text-foreground-500">Only Admins can see these. Their other documents come from the onboarding link or your uploads.</p>
-        </fieldset>
+        </fieldset>}
         </>}
         {error ? <p role="alert" className="rounded-md border border-primary-200 bg-primary-50 px-3 py-2 text-sm text-primary-900">{error}</p> : null}
       </form>

@@ -165,8 +165,10 @@ export async function previewApplicationForm(template: ApplicationFormTemplate, 
   }
   const copy = await getSignedCopy(applicationId);
   if (!copy || !copy.submission) throw new Error("That application has no submission to print yet.");
-  const { data: app } = await supabase.from("enrollment_applications").select("id, reference, student_name, submitted_at, version").eq("id", applicationId).maybeSingle();
-  const detail = { id: applicationId, reference: app?.reference ?? "", studentName: app?.student_name ?? "", submittedAt: app?.submitted_at ?? null, version: app?.version ?? 1, data: {}, courses: [] } as unknown as ApplicationDetail;
+  // Only these columns are readable from the browser (20261123165817); the rest comes from the authorised signed copy.
+  // rule-policy: technical student-page-fixes 2026-11-29 owner (CONTINUOUS-ENROLMENT 6.4): fallback to the signed copy's own values; fixed, no configurable value.
+  const { data: app } = await supabase.from("enrollment_applications").select("id, reference, submitted_at").eq("id", applicationId).maybeSingle();
+  const detail = { id: applicationId, reference: app?.reference ?? copy.submission.reference ?? "", studentName: "", submittedAt: app?.submitted_at ?? copy.submission.submittedAt ?? null, version: copy.submission.version ?? 1, data: {}, courses: [] } as unknown as ApplicationDetail;
   return buildApplicationFormPdf(template, await formData(detail, copy, brand));
 }
 

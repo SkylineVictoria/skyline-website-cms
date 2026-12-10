@@ -15,7 +15,8 @@ import { emailConflictBody } from "../_shared/identity-email.ts";
 import { contactCodeEmail, newCode, newLinkToken, sendText, sha256Hex } from "../_shared/contact-links.ts";
 import { readHrMailConfig, selectHrMailProvider } from "../_shared/hr-mail.ts";
 import { HR_MAIL_ENV } from "../_shared/hr-mail-drain.ts";
-import { normalizePhoneNumber } from "../_shared/notification/sms.ts";
+import { normalizeMobile } from "../_shared/validation/phone.ts";
+import { heldBackMessage, sendAllowed } from "../_shared/testing-mode.ts";
 
 const mailEnv: Record<string, string> = {};
 for (const key of HR_MAIL_ENV) mailEnv[key] = Deno.env.get(key) ?? "";
@@ -213,7 +214,11 @@ Deno.serve(async (req) => {
           // credential simply because another module wants to link the account.
           authUserId = existing.user.id;
         } else {
-          const { data: invited, error: inviteErr } = await admin.auth.admin.inviteUserByEmail(email, { data: { name }, redirectTo });
+          // COMMS-TESTING-MODE: an address outside the allow-list gets no invitation email; the login is made without one (as on an invite error)
+          // rule-policy: technical comms-testing-mode COMMS-TESTING-MODE (owner 2026-12-01): nothing leaves for an address outside the testing-mode allow-list; no configurable value.
+          const { data: invited, error: inviteErr } = (await sendAllowed("email", email, "cms_user_invite"))
+            ? await admin.auth.admin.inviteUserByEmail(email, { data: { name }, redirectTo })
+            : { data: null, error: new Error(heldBackMessage(email)) };
           if (!inviteErr && invited?.user) { authUserId = invited.user.id; emailSent = true; }
           else {
             const { error: createErr } = await admin.auth.admin.createUser({ email, email_confirm: true, user_metadata: { name } });
@@ -239,7 +244,7 @@ Deno.serve(async (req) => {
 
         // CONTACT-VERIFY: a mobile was given: it is kept on the CMS user and the invitation also goes by text (its own link).
         let text: string | null = null;
-        const mobile = typeof parsed.mobile === "string" && parsed.mobile.trim() ? normalizePhoneNumber(parsed.mobile) : null;
+        const mobile = typeof parsed.mobile === "string" && parsed.mobile.trim() ? normalizeMobile(parsed.mobile) : null;
         if (typeof parsed.mobile === "string" && parsed.mobile.trim() && !mobile) text = "invalid_mobile";
         if (mobile) {
           await admin.from("cms_users").update({ mobile }).eq("id", reserved.id);
@@ -286,10 +291,18 @@ Deno.serve(async (req) => {
         const { data: target, error: targetError } = await targetQuery.maybeSingle();
         if (targetError || !target) return json({ error: "Mapped profile not found." }, 404);
         if (target.auth_user_id === caller.id) return json({ error: "Use another administrator to revoke your access." }, 403);
-        const { error } = await admin.from("cms_users").update({ status: "Inactive" }).eq("id", target.id);
+        // CMS-USER-REMOVE (owner 2026-12-08): Remove deletes the CMS user (it used to only set it Inactive), then its sign-in through the
+        // Auth Admin API when nothing else uses it (a shared sign-in, e.g. an HR staff profile or a portal profile, is kept).
+        const { data: removed, error } = await admin.rpc("cms_user_remove", { p_id: target.id });
         if (error) return json({ error: error.message }, 400);
-        
-        return json({ ok: true, identityPreserved: true });
+        const r = (removed ?? {}) as { authUserId?: string | null; signInShared?: boolean };
+        let signInRemoved = false;
+        if (r.authUserId && r.signInShared === false) {
+          const { error: authError } = await admin.auth.admin.deleteUser(r.authUserId);
+          signInRemoved = !authError;
+          if (authError) console.warn("cms-admin-users: CMS user removed, sign-in kept", authError.message);
+        }
+        return json({ ok: true, removed: true, signInRemoved, identityPreserved: !signInRemoved });
       }
 
       case "list": {

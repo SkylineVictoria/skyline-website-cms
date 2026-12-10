@@ -5,7 +5,7 @@
 // and compares the messages.
 //
 // Each *Problem function returns "" when the value is fine, otherwise the message to show under the field.
-import { parseStoredPhone, validateStoredPhone } from "./identifiers.ts";
+import { phoneProblem as numberProblem, type PhoneKind } from "./phone.ts";
 
 // eslint-disable-next-line no-control-regex -- control characters are never valid in names, addresses or numbers
 export const CONTROL = /[\u0000-\u001f\u007f]/;
@@ -49,13 +49,13 @@ export function nameProblem(value: string, what: string): string {
 /* --------------------------------------------------------------------- phones */
 
 /** A phone as the shared country-code field stores it (E.164). `missing` is the message for a blank or unusable value. */
-export function phoneProblem(e164: string, missing: string): string {
+export function phoneProblem(e164: string, missing: string, kind: PhoneKind = "any"): string {
   const value = String(e164 ?? "").trim();
-  if (!value || !value.startsWith("+") || !parseStoredPhone(value)?.national) return missing;
-  return validateStoredPhone(value);
+  if (!value || !value.startsWith("+")) return missing;
+  return numberProblem(value, kind);
 }
 
-export const mobileProblem = (e164: string): string => phoneProblem(e164, "Enter your mobile number.");
+export const mobileProblem = (e164: string): string => phoneProblem(e164, "Enter your mobile number.", "mobile");
 
 /* -------------------------------------------------------------- date of birth */
 

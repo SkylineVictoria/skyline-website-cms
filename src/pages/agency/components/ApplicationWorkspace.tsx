@@ -1,13 +1,20 @@
+import { useLiveLocation } from "@/router/recordDrawerCore";
 import { ruleBool } from "@/lib/businessRules";
+import { inSwitchView } from "@/lib/viewAs";
 import { hasValidatedDocumentPath } from "../../../../supabase/functions/_shared/document-category";
 import { FormCountrySearch } from "@/components/shared/CountrySearch";
 import { Fragment, useCallback, useEffect, useMemo, useRef, useState, type FormEvent, type KeyboardEvent, type ReactNode, useLayoutEffect } from "react";
+import LoadingState from "@/components/ui/LoadingState";
 import UsiPanel from "@/components/shared/application-form/UsiPanel";
 import AddressSearch from "@/components/shared/wizard/AddressSearch";
 import { useLocation, useNavigate } from "react-router-dom";
 import { openDeclarationKey } from "@/pages/agency/lib/wizardConfig";
 import { avetmissYear } from "@/pages/agency/lib/wizardFinish";
+import { useAvetmissCodes } from "@/lib/avetmissCodes";
+import { PriorEducationInput } from "@/pages/admin/components/avetmiss/AvetmissInputs";
+import { parsePriorEducation, serializePriorEducation } from "@/pages/admin/components/avetmiss/avetmissValues";
 import CourseSearchField from "@/pages/agency/components/CourseSearchField";
+import { forgetAllIntakes } from "@/pages/agency/lib/intakes";
 import { formatStoredValue } from "../../../../supabase/functions/_shared/validation/identifiers";
 import type { AppField, AppSection } from "@/data/applicationForms";
 import { ApplicationFieldControl } from "@/components/feature/applicationFieldKit";
@@ -23,6 +30,7 @@ import {
 import { rto, type RtoCourse } from "@/pages/admin/lib/rto";
 import {
   listInstitutionCourses,
+  pickableCourses,
   flushApplicationEdits,
   getApplication,
   type ApplicationCourseRow,
@@ -229,6 +237,12 @@ function applicantName(value: (field: string) => string): string {
   return [value("first_name"), value("middle_name"), value("last_name")].filter(Boolean).join(" ").replace(/\s+/g, " ").trim();
 }
 
+// BIRTH-COUNTRY-ASK (owner, 2026-12-08: "missing thing we need to ask properly so the user knows what to put"): the passport scan does not
+// give the country of birth, so an empty box says what to enter; the "Born in {citizenship}?" button fills it only when clicked (never
+// copied by itself, owner 2026-11-25).
+// rule-policy: technical birth-country-ask 2026-12-08 owner (BIRTH-COUNTRY-ASK): wording and a one-click choice only; no configurable value.
+const BIRTH_COUNTRY_HELP = { text: "Most passports do not show the country of birth, so please choose it: the country the student was born in, which can differ from their citizenship.", suggestFrom: ["citizenship", "nationality"], townField: "place_of_birth" };
+
 export default function ApplicationWorkspace({
   application,
   agentName,
@@ -253,15 +267,29 @@ export default function ApplicationWorkspace({
   // The courses on offer, by their CMS id: rto_admin course_list for staff (every status), portal_course_options for agents and students
   // (Published, or with an open intake). null while loading. No static catalogue.
   const [courseChoices, setCourseChoices] = useState<{ label: string; row: ApplicationCourseRow }[] | null>(null);
-  useEffect(() => {
-    let live = true;
-    void (async () => {
+  const [closedCourses, setClosedCourses] = useState<string[]>([]);
+  const courseLoadRef = useRef(0);
+  const coursesLiveRef = useRef(true);
+  // COURSE-LIST-REFRESH (owner 2026-12-08): loaded when the page opens and again each time the course search opens, so a course paused,
+  // published or given an intake since then shows as it is now. A failed refresh keeps the list already shown.
+  const loadCourses = useCallback(async (first: boolean) => {
+    const seq = ++courseLoadRef.current;
+    if (!first) forgetAllIntakes();
+    try {
       // Staff, agents and students all see the same list: only courses with an active intake on offer.
-      const choices = (await listInstitutionCourses()).map(row => ({ label: `${row.code} - ${row.title}`, row }));
-      if (live) setCourseChoices(choices);
-    })().catch(e => { if (live) { setCourseChoices([]); setSaveError(e instanceof Error ? e.message : "The courses could not be loaded."); } });
-    return () => { live = false; };
+      const all = await listInstitutionCourses();
+      // COURSE-ENROLMENT-PAUSE: a fully paused course is listed as not taking enrolments and cannot be picked.
+      const choices = pickableCourses(all).map(row => ({ label: `${row.code} - ${row.title}`, row }));
+      if (coursesLiveRef.current && seq === courseLoadRef.current) { setCourseChoices(choices); setClosedCourses(all.filter(row => row.available === false).map(row => `${row.code} - ${row.title}`)); }
+    } catch (e) {
+      if (first && coursesLiveRef.current && seq === courseLoadRef.current) { setCourseChoices([]); setSaveError(e instanceof Error ? e.message : "The courses could not be loaded."); }
+    }
   }, []);
+  useEffect(() => {
+    coursesLiveRef.current = true;
+    void loadCourses(true);
+    return () => { coursesLiveRef.current = false; };
+  }, [loadCourses]);
   // A course saved on the draft that is not on offer any more still shows as selected (read-only, with a hint), so the draft stays readable.
   const legacyCourses = useMemo(() => {
     const saved = ((application.data as { values?: DraftValues } | null)?.values?.[COURSE_FIELD] as string[] | undefined) ?? [];
@@ -334,6 +362,11 @@ export default function ApplicationWorkspace({
   // Student identifier answers already filled (or defaulted) when the form opens: green, with Edit.
   const [prefilledFields] = useState<Set<string>>(() => new Set(PREFILL_LOCK_FIELDS.filter((name) => String(mergedInitial[name] ?? "").trim())));
 
+  // PRIOR-EDUCATION-LIST (owner, 2026-12-07: "Add the prior qualification(s)" could not be done on the application form): "Yes" to prior
+  // education opens the list of prior qualifications (level, recognition, name), kept in the form as prior_education like the wizard does.
+  // rule-policy: technical prior-education-list 2026-12-07 owner (PRIOR-EDUCATION-LIST): the prior qualifications list on the application form, as in the wizard; the database checks the codes; no configurable value.
+  const { codes: avetCodes } = useAvetmissCodes();
+  const [priorEdu, setPriorEdu] = useState(() => { const raw = mergedInitial.prior_education; return typeof raw === "string" ? raw : raw ? JSON.stringify(raw) : ""; });
   const [values, setValues] = useState<Record<string, string>>(() => {
     const out: Record<string, string> = {};
     Object.entries(mergedInitial).forEach(([key, val]) => {
@@ -348,6 +381,8 @@ export default function ApplicationWorkspace({
   const keys = useMemo(() => sections.map((section, index) => sectionKey(section, index)), [sections]);
   const stageOf = useCallback((index: number) => Math.max(0, stages.findIndex((stage) => stage.sections.includes(index))), [stages]);
   const location = useLocation();
+  // STAY-ON-SCREEN: the address read at call time, the drawer's own when the application is in a record drawer
+  const liveLocation = useLiveLocation();
   const navigate = useNavigate();
   /** The stage the URL names (?stage=2, ?stage=review), or null. */
   const stageInUrl = (search: string): number | null => {
@@ -533,7 +568,8 @@ export default function ApplicationWorkspace({
       let total = 0;
       for (const field of section.fields) {
         if (!field.required) continue;
-        if (field.type === "static" || field.type === "table" || field.type === "terms") continue;
+        // rule-policy: technical student-phone-optional 2026-12-08 owner (STUDENT-PHONE-OPTIONAL): a hidden mobile does not count in progress; no configurable value.
+        if (field.type === "static" || field.type === "table" || field.type === "terms" || mobileHidden(field.name)) continue;
         if (!isConditionMet(field.showIf, values)) continue;
         total += 1;
         const category = field.type === "file" ? documentCategoryForField(field.name) : null;
@@ -640,6 +676,14 @@ export default function ApplicationWorkspace({
     }, DEBOUNCE_MS);
   }, [readOnly, enqueueSave]);
 
+  // PRIOR-EDUCATION-LIST: a change to the list is saved like any other answer
+  const priorEduSaved = useRef(priorEdu);
+  useEffect(() => {
+    if (priorEduSaved.current === priorEdu) return;
+    priorEduSaved.current = priorEdu;
+    scheduleSave(true);
+  }, [priorEdu, scheduleSave]);
+
   const flushSave = useCallback(async () => {
     if (timerRef.current) {
       window.clearTimeout(timerRef.current);
@@ -664,6 +708,23 @@ export default function ApplicationWorkspace({
     }
     setValues((prev) => ({ ...prev, usi_number: found, has_usi: "Yes" }));
   }, []);
+  // USI-NAME-RETRY (owner 2026-12-08): the name the USI check updated (already saved by the server) shows in the form at once; an
+  // editable form gets it as if typed, a locked one only in its values.
+  const fillName = useCallback((name: { first_name: string; middle_name: string; last_name: string }) => {
+    const form = formRef.current;
+    if (!readOnly) {
+      for (const [key, value] of Object.entries(name)) {
+        const input = form?.elements.namedItem(key);
+        if (input instanceof HTMLInputElement) {
+          Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")?.set?.call(input, value);
+          input.dispatchEvent(new Event("input", { bubbles: true }));
+        }
+      }
+    }
+    setValues((prev) => ({ ...prev, ...name }));
+    setReviewValues((prev) => (prev ? { ...prev, ...name } : prev));
+    if (readOnly) onSaved?.();   // a locked form shows the saved application: load it again
+  }, [readOnly, onSaved]);
 
   useEffect(() => {
     const flush = (event: Event) => (event as CustomEvent<{ waits: Promise<unknown>[] }>).detail.waits.push(flushSave());
@@ -1257,7 +1318,7 @@ export default function ApplicationWorkspace({
     if (notice?.stage === target) setNotice(null);
     void flushSave().catch(() => undefined);
     if (!options.fromUrl) {
-      const params = new URLSearchParams(window.location.search);
+      const params = new URLSearchParams(liveLocation().search);
       params.set("stage", target === reviewStage ? "review" : String(target + 1));
       navigate({ search: `?${params.toString()}`, hash: "" });
     }
@@ -1312,13 +1373,19 @@ export default function ApplicationWorkspace({
   const focusSection = (index: number, field?: string) => {
     const card = formRef.current?.querySelector<HTMLElement>(`[data-section="${CSS.escape(keys[index])}"]`);
     if (!card) return;
-    const wrapper = field ? card.querySelector<HTMLElement>(`[data-field="${CSS.escape(field)}"]`) : null;
+    // No field asked for: the step's first missing or wrong answer (never an empty optional field such as Middle name, which
+    // looked like the reason the step could not be finished); else the first empty required field, else the first field.
+    const target = field ?? sectionIssues(index).find((issue) => issue.name)?.name;
+    const wrapper = target ? card.querySelector<HTMLElement>(`[data-field="${CSS.escape(target)}"]`) : null;
     const controls = focusableIn(wrapper ?? card);
-    const control = wrapper ? controls[0] : controls.find((candidate) => !(candidate as HTMLInputElement).value?.trim()) ?? controls[0];
+    const empty = (candidate: HTMLElement) => !(candidate as HTMLInputElement).value?.trim();
+    const control = wrapper ? controls[0]
+      // rule-policy: technical form-focus-missing 2026-12-08 owner (FORM-FOCUS-MISSING): the cursor and footer name the step's missing required answer, never an optional field; no configurable value.
+      : controls.find((candidate) => empty(candidate) && (candidate as HTMLInputElement).required) ?? controls[0];
     (wrapper ?? card).scrollIntoView({ behavior: "smooth", block: wrapper ? "center" : "start" });
     control?.focus({ preventScroll: true });
     // Read at call time: the router may not have rendered the stage change yet.
-    if (window.location.hash !== `#${keys[index]}`) navigate({ search: window.location.search, hash: keys[index] }, { replace: true });
+    if (liveLocation().hash !== `#${keys[index]}`) navigate({ search: liveLocation().search, hash: keys[index] }, { replace: true });
   };
 
   // A stage has opened (or the page is ready): the first incomplete step opens, the rest are one line, and the cursor goes to the first
@@ -1332,7 +1399,7 @@ export default function ApplicationWorkspace({
     if (stage >= reviewStage) return;
     const pending = pendingFocusRef.current;
     pendingFocusRef.current = null;
-    const fromHash = keys.indexOf(window.location.hash.replace(/^#/, ""));
+    const fromHash = keys.indexOf(liveLocation().hash.replace(/^#/, ""));
     const asked = pending ?? (fromHash >= 0 && stageOf(fromHash) === stage ? { section: fromHash } : null);
     const list = (stages[stage]?.sections ?? []).filter(sectionShown);
     const incomplete = list.filter((index) => sectionIssues(index).length > 0);
@@ -1346,10 +1413,19 @@ export default function ApplicationWorkspace({
   const ready = hydrated && (attachmentsLoaded || Boolean(documentMessage));
   const initialEditDone = useRef(false);
   useEffect(() => {
-    if (!ready || !one || !initialEdit || initialEditDone.current || readOnly) return;
+    // ?focus=usi (Issue CoE / VoE › Open the USI panel) only brings the USI panel into view, so it opens on a read-only application too.
+    if (!ready || !one || !initialEdit || initialEditDone.current || (readOnly && initialEdit !== "usi_number")) return;
     initialEditDone.current = true;
     const index = sections.findIndex((section) => section.fields.some((field) => field.name === initialEdit));
     if (index >= 0) openSectionRef.current(index, initialEdit);
+    if (index >= 0 && initialEdit === "usi_number") {
+      // The panel renders after its step opens: look for it for a few seconds, then scroll it to the middle of the view.
+      let tries = 0;
+      const timer = window.setInterval(() => {
+        const panel = formRef.current?.querySelector<HTMLElement>('[data-testid="usi-panel"], [data-testid="usi-panel-error"]');
+        if (panel || ++tries > 20) { window.clearInterval(timer); panel?.scrollIntoView({ behavior: "smooth", block: "center" }); }
+      }, 300);
+    }
   }, [ready, one, initialEdit, readOnly, sections]);
   useEffect(() => { if (ready) stageOpenedRef.current(); }, [stage, ready]);
   const startOnSignDone = useRef(false);
@@ -1461,7 +1537,8 @@ export default function ApplicationWorkspace({
     if (!section || !isConditionMet(section.showIf, values)) return [];
     const out: Array<{ name: string; label: string }> = [];
     for (const field of section.fields) {
-      if (field.type === "static" || field.type === "table" || field.type === "terms") continue;
+      // rule-policy: technical student-phone-optional 2026-12-08 owner (STUDENT-PHONE-OPTIONAL): a hidden mobile is never a missing answer (the same rule as Submit); no configurable value.
+      if (field.type === "static" || field.type === "table" || field.type === "terms" || mobileHidden(field.name)) continue;
       if (!field.required && !field.format) continue;
       if (!isConditionMet(field.showIf, values)) continue;
       if (field.required ? fieldMissing(field) : fieldInvalid(field)) out.push({ name: field.name, label: field.label });
@@ -1695,8 +1772,26 @@ export default function ApplicationWorkspace({
       return (
         <Fragment key={field.name}>
           {renderFieldBody(field, locked, autoFilled, fixedAustralia, marks, false)}
-          <UsiPanel applicationId={application.id} usi={values.usi_number ?? ""} onUsi={fillUsi} readOnly={readOnly} beforeCall={readOnly ? undefined : flushSave}
+          <UsiPanel applicationId={application.id} usi={values.usi_number ?? ""} onUsi={fillUsi} onName={fillName} readOnly={readOnly} beforeCall={readOnly ? undefined : flushSave}
             documentPrefill={() => ({ visa: { PassportNumber: fieldValue("passport_number") } })} />
+        </Fragment>
+      );
+    }
+    if (field.name === "prior_ed") {
+      const rows = parsePriorEducation(priorEdu);
+      // rule-policy: technical prior-education-list 2026-12-07 owner (PRIOR-EDUCATION-LIST): the prior qualifications list on the application form, as in the wizard; the database checks the codes; no configurable value.
+      const yes = values.prior_ed === "Yes";
+      return (
+        <Fragment key={field.name}>
+          {renderFieldBody(field, locked, autoFilled, fixedAustralia, marks, hiddenField(field.name))}
+          <input type="hidden" name="prior_education" value={yes ? priorEdu : ""} readOnly />
+          {yes && !hiddenField(field.name) && !readOnly ? (
+            <fieldset className="sm:col-span-2" data-field="prior_education" data-testid="workspace-prior-education">
+              <legend className={`${FORM_LABEL} mb-1`}>Prior qualifications completed <span className="text-primary-600">*</span></legend>
+              <PriorEducationInput codes={avetCodes} rows={rows.length ? rows : [{ code: "", recognition: "", name: "" }]}
+                onChange={(next) => setPriorEdu(serializePriorEducation(next))} />
+            </fieldset>
+          ) : null}
         </Fragment>
       );
     }
@@ -1761,7 +1856,7 @@ export default function ApplicationWorkspace({
             onDelete={deleteAttachment}
           />
         ) : field.name === COURSE_FIELD ? (
-          <CourseSearchField name={field.name} options={field.options ?? []} legacy={legacyCourses} disabled={locked} single
+          <CourseSearchField name={field.name} options={field.options ?? []} legacy={legacyCourses} unavailable={closedCourses} onOpen={() => void loadCourses(false)} disabled={locked} single
             emptyMessage={courseChoices === null ? "Loading courses…" : "No courses are open for applications yet. Contact admissions."} />
         ) : field.name === "preferred_intake" ? (
           <WorkspaceIntakeField formId={FORM_ID} courseField={COURSE_FIELD} disabled={locked} className={baseFieldClass}
@@ -1771,7 +1866,8 @@ export default function ApplicationWorkspace({
         ) : field.name === "birth_country" ? (
           <FormCountrySearch id={`${FORM_ID}-${field.name}`} name={field.name} defaultValue={String(mergedInitial.birth_country ?? "")} required={field.required} locked={locked}
             className={`${baseFieldClass}${locked ? " bg-background-100 text-foreground-600" : ""}`}
-            onPicked={() => setUnlockedFields((prev) => (prev.has("birth_country") ? prev : new Set(prev).add("birth_country")))} />
+            onPicked={() => setUnlockedFields((prev) => (prev.has("birth_country") ? prev : new Set(prev).add("birth_country")))}
+            help={BIRTH_COUNTRY_HELP} />
         ) : field.name === "school_level" ? (
           <SchoolLevelField field={field} id={`${FORM_ID}-${field.name}`} locked={locked}
             choice={String(mergedInitial.highest_education ?? "")} schoolLevel={String(mergedInitial.school_level ?? "")} />
@@ -2025,6 +2121,20 @@ export default function ApplicationWorkspace({
   const stageOpen = isReview ? 0 : (stages[stage]?.sections ?? []).filter((index) => sectionShown(index) && issuesBySection[index].length > 0).length;
 
   const missingNow = isReview ? collectMissing().missing : [];
+  // CARDS-IN-ORDER (owner, 2026-12-08: "you can't allow Next before finishing all warnings; once the user picks one Edit it should open the
+  // second and so on till all warnings are finished"): the cards that still need something, in form order (the declaration is the
+  // student's, on the sign page); Next waits for none, and Done on a card opens the next one that needs work.
+  // rule-policy: technical cards-in-order 2026-12-08 owner (CARDS-IN-ORDER): the same checks Submit uses (sectionIssues); no configurable value.
+  const openCards = one && !readOnly ? stages.flatMap((s) => s.sections).filter((index, i, all) => all.indexOf(index) === i && sectionShown(index) && !isDeclarationSection(index) && sectionIssues(index).length > 0) : [];
+  const finishCard = (index: number) => {
+    if (sectionIssues(index).length > 0) { setShowErrors(true); focusSection(index); return; }
+    const next = openCards.find((other) => other !== index);
+    if (next === undefined) { showOnePage("grid"); return; }
+    if (formRef.current) setReviewValues(collectFormValues(formRef.current));
+    void flushSave().catch(() => undefined);
+    openSection(next);
+  };
+  const cardTitle = (index: number) => stepTitle(sections[index]?.title ?? "", index);
   const documentProblems = isReview ? sections.map((_, index) => documentProblem(index)) : [];
   const crossFieldProblems = isReview ? sections.map((_, index) => fieldProblems(index)) : [];
   // A submitted (read-only) application is not being filled in: no "still needs details" line under it.
@@ -2038,7 +2148,11 @@ export default function ApplicationWorkspace({
       : !consent.password.valid ? "Create your password to sign."
       : ""
     : "";
-  const footerMessage = signBlocker || (stageOpen && !readOnly ? `${stageOpen === 1 ? "1 section still needs" : `${stageOpen} sections still need`} details` : "");
+  // One-page edit of a step: name what it still needs (e.g. "Still needed: Mobile"), so an optional empty field is never taken for the reason.
+  const editMissing = one && onePageView.kind === "edit" && !readOnly ? (issuesBySection[onePageView.index] ?? []) : [];
+  const editMessage = editMissing.length ? `Still needed: ${editMissing.map((issue) => issue.label).slice(0, 2).join(", ")}${editMissing.length > 2 ? ` (and ${editMissing.length - 2} more)` : ""}` : "";
+  // rule-policy: technical form-focus-missing 2026-12-08 owner (FORM-FOCUS-MISSING): the cursor and footer name the step's missing required answer, never an optional field; no configurable value.
+  const footerMessage = editMessage || signBlocker || (stageOpen && !readOnly ? `${stageOpen === 1 ? "1 section still needs" : `${stageOpen} sections still need`} details` : "");
   const firstSubmit = canSubmitFrom(workflow, application.status);
   // Action required: whoever the backend allows (the student, the agent, staff) corrects the form and resubmits it from here.
   const resubmitHere = actionsFor(workflow, application.status, "applicant")
@@ -2076,14 +2190,22 @@ export default function ApplicationWorkspace({
         onSaveDraft={readOnly ? undefined : () => void flushSave().catch(() => undefined)}
         message={isReview && reviewBar ? (typeof reviewBar === "function" ? reviewBar(missingNow.length + documentProblems.filter(Boolean).length + crossFieldProblems.reduce((n, list) => n + list.length, 0)) : reviewBar) : footerMessage ? <FooterMessage>{footerMessage}</FooterMessage> : null}
         primary={
-          one && onePageView.kind === "edit" ? { label: "Done", icon: "ri-check-line", testId: "section-done", onClick: () => showOnePage("grid") }
+          one && onePageView.kind === "edit" ? (() => {
+            const index = onePageView.index;
+            const more = openCards.filter((other) => other !== index);
+            return { label: sectionIssues(index).length ? "Done" : more.length ? `Done: next, ${cardTitle(more[0])}` : "Done", icon: more.length && !sectionIssues(index).length ? "ri-arrow-right-line" : "ri-check-line", testId: "section-done", onClick: () => finishCard(index) };
+          })()
           : one && onePageView.kind === "grid" && onReviewDone ? { label: "Everything is correct, continue", icon: "ri-arrow-right-line", testId: "previous-data-continue",
             // Not until the course and start date are chosen (owner 2026-11-27): Edit on Course Information first.
             disabled: courseStepOpen,
             onClick: () => { void flushSave().catch(() => undefined).then(() => onReviewDone()); } }
-          : one && onePageView.kind === "grid" ? (canSubmitHere && !readOnly && (studentSigns || !sentToStudent) ? { label: studentSigns ? "Next: sign" : "Next: send to the student", icon: "ri-arrow-right-line", testId: "one-page-next", onClick: () => showOnePage("sign") } : null)
+          : one && onePageView.kind === "grid" ? (canSubmitHere && !readOnly && (studentSigns || !sentToStudent) ? (openCards.length
+            ? { label: `Finish ${openCards.length} part${openCards.length === 1 ? "" : "s"} first: ${cardTitle(openCards[0])}`, icon: "ri-edit-line", testId: "one-page-next", onClick: () => { setShowErrors(true); openSection(openCards[0]); } }
+            : { label: studentSigns ? "Next: sign" : "Next: send to the student", icon: "ri-arrow-right-line", testId: "one-page-next", onClick: () => showOnePage("sign") }) : null)
           : isReview
-            ? !readOnly && canSubmitHere
+            // SWITCH-VIEW-READ-ONLY (owner 2026-12-02): an admin in Switch view as the student gets no Sign and submit button (the
+            // signing card says the student signs in their own account).
+            ? !readOnly && canSubmitHere && !(studentSigns && inSwitchView())
               ? {
                 label: !studentSigns ? "Send to student to review & sign" : resubmitHere ? "Sign and resubmit" : "Sign and submit",
                 icon: "ri-send-plane-line",
@@ -2219,5 +2341,5 @@ export default function ApplicationWorkspace({
 }
 
 export function ApplicationWorkspaceSkeleton() {
-  return <div className="rounded-card border border-background-200 bg-background-50 p-6 text-sm text-foreground-500">Loading form&hellip;</div>;
+  return <div className="rounded-card border border-background-200 bg-background-50 p-6"><LoadingState variant="panel" rows={5} label="Loading the form" /></div>;
 }

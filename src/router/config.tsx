@@ -1,11 +1,17 @@
 import LmsPage, { OldBatchRedirect } from "@/pages/admin/lms/LmsPage";
+import BatchDrawerPage from "@/pages/admin/lms/BatchDrawer";
+import StaffWorkspacePage from "@/pages/staff/WorkspacePage";
 import CommunicationHubPage from "@/pages/admin/CommunicationHubPage";
 import EmailManagementPage from "@/pages/admin/EmailManagementPage";
 import IntegrationConnectionsPage from "@/pages/admin/integrations/ConnectionsPage";
 import AxcelerateImportCentre from "@/pages/admin/integrations/AxcelerateImportCentre";
+import TestingModePage from "@/pages/admin/integrations/TestingModePage";
 import ApplicationStatusesPage from "@/pages/admin/ApplicationStatusesPage";
 import { Navigate } from "react-router-dom";
 import type { RouteObject } from "react-router-dom";
+import { registerDrawerRoutes } from "@/router/recordDrawerCore";
+import { DrawerEscape, DrawerScreen } from "@/router/recordDrawer";
+import { AgencyAssessmentInDrawer, AssessmentInDrawer, StudentInDrawer } from "@/router/drawerRecords";
 import SiteLayout from "@/components/feature/SiteLayout";
 import Home from "@/pages/home/page";
 import ContentPageRoute from "@/pages/content/page";
@@ -26,6 +32,9 @@ import ResetPasswordPage from "@/pages/ResetPasswordPage";
 import AcceptInvitePage from "@/pages/agency/accept-invite/page";
 import ApplicationInvitePage from "@/pages/agency/application-invite/page";
 import PortalStudentsPage from "@/pages/agency/students/page";
+import MyFeesPage from "@/pages/agency/fees/page";
+import MyAttendancePage from "@/pages/agency/attendance/page";
+import MyHoursPage from "@/pages/agency/hours/page";
 import ForgotPasswordPage from "@/pages/ForgotPasswordPage";
 
 import PortalProviders from "@/pages/agency/components/PortalProviders";
@@ -76,9 +85,9 @@ import BusinessDetailPage from "@/pages/admin/BusinessDetailPage";
 import AdminAgentsPage from "@/pages/admin/AgentsPage";
 import AgentDetailPage from "@/pages/admin/AgentDetailPage";
 import StudentsPage from "@/pages/admin/StudentsPage";
-import StudentDetailPage from "@/pages/admin/StudentDetailPage";
-import QualificationsPage from "@/pages/admin/QualificationsPage";
-import QualificationDetailPage from "@/pages/admin/QualificationDetailPage";
+import InductionsPage from "@/pages/admin/inductions/InductionsPage";
+import InductionDocumentView from "@/pages/admin/inductions/InductionDocumentView";
+import QualificationsRedirect from "@/pages/admin/QualificationsPage";
 import TicketsPage, { TicketDetailPage } from "@/pages/admin/TicketsPage";
 import PortalTicketsPage, { PortalTicketDetailPage } from "@/pages/agency/tickets/page";
 import StaffPage from "@/pages/admin/StaffPage";
@@ -86,22 +95,23 @@ import StaffDetailPage from "@/pages/admin/StaffDetailPage";
 import TemplatesPage from "@/pages/admin/TemplatesPage";
 import AdminSigningPage from "@/pages/admin/SigningPage";
 import FinancePaymentsPage from "@/pages/admin/finance/PaymentsPage";
+import FinanceInvoicesPage from "@/pages/admin/finance/InvoicesPage";
+import FinancePaymentPlansPage from "@/pages/admin/finance/PaymentPlansPage";
 import SigningPage from "@/pages/SigningPage";
+import PayLinkPage from "@/pages/pay/PayLinkPage";
 import GuardianSignPage from "@/pages/guardian-sign/page";
 import TextInvitePage from "@/pages/TextInvitePage";
 import { LegacyCandidateRedirect, LegacyEmployeeRedirect, LegacyStaffDetailRedirect } from "@/pages/admin/staffRoutes";
 import CandidatesPage, { CandidateDetailPage } from "@/pages/admin/CandidatesPage";
-import StaffHomePage from "@/pages/staff/StaffHomePage";
+import StaffPortalLayout, { StaffBookingsPage, StaffCohortsPage, StaffReschedulePage, StaffDashboardPage, StaffDocumentsPage, StaffLeavePage, StaffProfilePage, StaffTimesheetPage, StaffUnitsPage } from "@/pages/staff/StaffPortal";
 import StaffAssessmentsPage from "@/pages/staff/AssessmentsPage";
 import MarkingPage from "@/pages/staff/MarkingPage";
 import AssessmentsPage from "@/pages/admin/assessments/AssessmentsPage";
-import AssessmentDetailPage from "@/pages/admin/assessments/AssessmentDetailPage";
 import StudentAssessmentsPage from "@/pages/agency/assessments/page";
 import StudentAssessmentPage from "@/pages/agency/assessments/detail/page";
 import StudentLearningPage from "@/pages/agency/learning/page";
 import MyQualificationPage from "@/pages/agency/qualification/page";
 import { PracticeRedirect } from "@/pages/agency/practice/page";
-import StudentTimetablePage from "@/pages/agency/timetable/page";
 import StudentMessagesPage from "@/pages/agency/messages/page";
 import StaffTimetablePage from "@/pages/staff/TimetablePage";
 import CertificatePage from "@/pages/CertificatePage";
@@ -110,10 +120,9 @@ import StaffOfferPage from "@/pages/staff/StaffOfferPage";
 import StaffWelcomePage from "@/pages/staff/StaffWelcomePage";
 import JobsPage from "@/pages/admin/JobsPage";
 import CourseFeesPage from "@/pages/admin/CourseFeesPage";
-import CourseWizardPage, { CourseWizardRedirect } from "@/pages/admin/CourseWizardPage";
-import IntakesPage from "@/pages/admin/IntakesPage";
-import IntakeDetailPage from "@/pages/admin/IntakeDetailPage";
+import OldCoursePage from "@/pages/admin/OldCoursePage";
 import TimesheetsPage from "@/pages/admin/TimesheetsPage";
+import TrainerHoursPage from "@/pages/admin/TrainerHoursPage";
 import LeaveAdminPage from "@/pages/admin/LeaveAdminPage";
 import PaySchedulesPage from "@/pages/admin/PaySchedulesPage";
 import LocationsPage from "@/pages/admin/LocationsPage";
@@ -168,6 +177,8 @@ const routes: RouteObject[] = [
   { path: "/staff/onboard", element: <StaffOnboardingPage /> },
   { path: "/staff/offer", element: <StaffOfferPage /> },
   { path: "/sign", element: <SigningPage /> },
+  // PAYMENT-CHARTS (2026-12-09): a Qualification's permanent pay link (no account): what is overdue now, paid by card.
+  { path: "/pay/:token", element: <PayLinkPage /> },
   // APPLICATION-STUDENT-SIGNS: a parent / guardian signs a minor's application from the emailed link (no account; one-time code).
   { path: "/guardian-sign", element: <GuardianSignPage /> },
   // CONTACT-VERIFY: a CMS invitation opened from the text message (email confirmed with a code, then the password).
@@ -179,16 +190,35 @@ const routes: RouteObject[] = [
   { path: "/book/:handle/:type", element: <PublicBookingPage /> },
   { path: "/booking", element: <ManageBookingPage /> },
   { path: "/staff/welcome", element: <StaffWelcomePage /> },
-  { path: "/staff", element: <StaffHomePage /> },
-  // Assessment Management for trainers / assessors (ASM-01): pending marking, assigned assessments, students, calendar.
-  { path: "/staff/assessments", element: <StaffAssessmentsPage /> },
-  { path: "/staff/timetable", element: <StaffTimetablePage /> },
+  // STAFF-PORTAL (owner 2026-12-02): an active staff member's pages in the sidebar workspace (like the Student / Agency portals);
+  // anyone not active yet sees the pre-active page at /staff (StaffHomePage) and nothing else.
+  {
+    path: "/staff",
+    element: <StaffPortalLayout />,
+    children: [
+      { index: true, element: <StaffDashboardPage /> },
+      // Assessment Management for trainers / assessors (ASM-01): pending marking, assigned assessments, students, calendar.
+      { path: "assessments", element: <StaffAssessmentsPage /> },
+      { path: "timetable", element: <StaffTimetablePage /> },
+      { path: "workspace", element: <StaffWorkspacePage /> },
+      { path: "units", element: <StaffUnitsPage /> },
+      { path: "cohorts", element: <StaffCohortsPage /> },
+      // rule-policy: technical reschedule-board 2026-12-06 owner (CLASS-NEVER-CANCELLED / RESCHEDULE-BOARD): classes only rescheduled, never cancelled; trainers and admins reschedule; no configurable value.
+      { path: "reschedule", element: <StaffReschedulePage /> },
+      { path: "timesheet", element: <StaffTimesheetPage /> },
+      { path: "leave", element: <StaffLeavePage /> },
+      { path: "documents", element: <StaffDocumentsPage /> },
+      { path: "profile", element: <StaffProfilePage /> },
+      { path: "bookings", element: <StaffBookingsPage /> },
+      // HRMS: a manager's view of their reports (outside the admin shell).
+      { path: "team/timesheets", element: <TeamTimesheetsPage /> },
+      { path: "team/leave", element: <TeamLeavePage /> },
+      { path: "team", element: <Navigate to="/staff/team/timesheets" replace /> },
+    ],
+  },
   { path: "/certificate/:id", element: <CertificatePage /> },
+  // Marking keeps the whole screen for the workbook (no menu).
   { path: "/staff/assessments/attempts/:id", element: <MarkingPage /> },
-  // HRMS: a manager's view of their reports (outside the admin shell).
-  { path: "/staff/team/timesheets", element: <TeamTimesheetsPage /> },
-  { path: "/staff/team/leave", element: <TeamLeavePage /> },
-  { path: "/staff/team", element: <Navigate to="/staff/team/timesheets" replace /> },
   {
     path: "/agency",
     element: <PortalProviders />,
@@ -212,9 +242,17 @@ const routes: RouteObject[] = [
           { path: "assessments/:id", element: <StudentAssessmentPage /> },
           { path: "learning", element: <StudentLearningPage /> },
           { path: "qualification", element: <MyQualificationPage /> },
+          // PORTAL-MENU-SPLIT (owner, 2026-12-04): My fees and My attendance are their own pages; My study plan is off the menu and its
+          // address opens My Qualification.
+          { path: "fees", element: <MyFeesPage /> },
+          // rule-policy: technical portal-menu-split 2026-12-04 owner (PORTAL-MENU-SPLIT): portal menu and page names; no configurable value.
+          { path: "attendance", element: <MyAttendancePage /> },
+          { path: "hours", element: <MyHoursPage /> },
+          { path: "study-plan", element: <Navigate to="/agency/qualification" replace /> },
           // Practice is a tab of My learning now; old links keep working.
           { path: "practice", element: <PracticeRedirect /> },
-          { path: "timetable", element: <StudentTimetablePage /> },
+          // MY-UNITS-WITH-CLASSES (owner, 2026-12-04: "timetable is not needed"): the class days are under each unit on My Qualification
+          { path: "timetable", element: <Navigate to="/agency/qualification" replace /> },
           { path: "messages", element: <StudentMessagesPage /> },
           { path: "notifications", element: <PortalNotificationsPage /> },
           { path: "bookings", element: <BookingsHub /> },
@@ -245,6 +283,7 @@ const routes: RouteObject[] = [
           { path: "communication", element: <RequireAdmin><CommunicationHubPage /></RequireAdmin> },
           { path: "email-management", element: <RequireAdmin><EmailManagementPage /></RequireAdmin> },
           { path: "lms/:area", element: <RequireAdmin><LmsPage /></RequireAdmin> },
+          { path: "lms/batch/:id", element: <RequireAdmin><BatchDrawerPage /></RequireAdmin> },
           { path: "courses", element: <AdminCoursesPage /> },
           { path: "courses/:slug", element: <CourseEditorPage /> },
           { path: "pages", element: <AdminPagesPage /> },
@@ -283,9 +322,12 @@ const routes: RouteObject[] = [
           { path: "agents", element: <RequireAdmin><AdminAgentsPage /></RequireAdmin> },
           { path: "agents/:id", element: <RequireAdmin><AgentDetailPage /></RequireAdmin> },
           { path: "students", element: <RequireAdmin><StudentsPage /></RequireAdmin> },
-          { path: "students/:id", element: <RequireAdmin><StudentDetailPage /></RequireAdmin> },
-          { path: "qualifications", element: <RequireAdmin><QualificationsPage /></RequireAdmin> },
-          { path: "qualifications/:id", element: <RequireAdmin><QualificationDetailPage /></RequireAdmin> },
+          { path: "students/:id", element: <RequireAdmin><StudentsPage /></RequireAdmin> },
+          // INDUCTION-SESSIONS (owner 2026-12-09): Students › Inductions; a stored form opens in the record drawer
+          { path: "inductions", element: <RequireAdmin><InductionsPage /></RequireAdmin> },
+          { path: "inductions/document/:id", element: <RequireAdmin><InductionsPage /></RequireAdmin> },
+          { path: "qualifications", element: <RequireAdmin><QualificationsRedirect /></RequireAdmin> },
+          { path: "qualifications/:id", element: <RequireAdmin><QualificationsRedirect /></RequireAdmin> },
           { path: "bookings", element: <BookingsHub /> },
           { path: "tickets", element: <RequireAdmin><TicketsPage /></RequireAdmin> },
           { path: "tickets/:id", element: <RequireAdmin><TicketDetailPage /></RequireAdmin> },
@@ -299,28 +341,36 @@ const routes: RouteObject[] = [
           { path: "staff/candidates/:id", element: <RequireAdmin><CandidateDetailPage /></RequireAdmin> },
           { path: "jobs", element: <RequireAdmin><JobsPage /></RequireAdmin> },
           { path: "course-fees", element: <RequireAdmin><CourseFeesPage /></RequireAdmin> },
-          // One course record (facts, units, fees, intakes, class setup, website); website editors see the Website tab only.
-          { path: "course-fees/:id", element: <CourseWizardRedirect /> },
-          // The guided course flow: /admin/courses/:id/details | timetable | fees | intakes | website (website editors: website only).
-          { path: "courses/:id/:step", element: <CourseWizardPage /> },
-          { path: "intakes", element: <RequireAdmin><IntakesPage /></RequireAdmin> },
-          { path: "intakes/:id", element: <RequireAdmin><IntakeDetailPage /></RequireAdmin> },
+          // The old guided course page is gone: its addresses open the course on Courses (LMS › Setup › Courses).
+          { path: "course-fees/:id", element: <OldCoursePage /> },
+          { path: "courses/:id/:step", element: <OldCoursePage /> },
+          // CONTINUOUS-ENROLMENT 6 F1 (owner 2026-11-29: "hide completely now"): the old intake screens open Unit batches.
+          { path: "intakes", element: <Navigate to="/admin/lms/unit-batches" replace /> },
+          { path: "intakes/:id", element: <Navigate to="/admin/lms/unit-batches" replace /> },
           // Rooms live in LMS › Locations & rooms (one place for rooms and their seats).
-          { path: "classrooms", element: <Navigate to="/admin/lms/locations" replace /> },
+          { path: "classrooms", element: <Navigate to="/admin/lms/rooms" replace /> },
           // The old batch page: a batch is its intake (same id), so the address opens that intake.
           { path: "batches/:id", element: <OldBatchRedirect /> },
           // Assessment Management (ASM-01): library, builder, mapping, assignments, submissions, outcomes, reports, settings, audit.
           { path: "assessments", element: <RequireAdmin><AssessmentsPage /></RequireAdmin> },
-          { path: "assessments/:id", element: <RequireAdmin><AssessmentDetailPage /></RequireAdmin> },
+          // ASSESSMENT-PANEL (owner 2026-12-04): a direct link opens the list with the assessment drawer on top
+          { path: "assessments/:id", element: <RequireAdmin><AssessmentsPage /></RequireAdmin> },
           // HRMS (time & attendance, leave, pay schedules, public holidays, Xero export).
           { path: "staff/timesheets", element: <RequireAdmin><TimesheetsPage /></RequireAdmin> },
-          { path: "staff/leave", element: <RequireAdmin><LeaveAdminPage /></RequireAdmin> },
+          // rule-policy: technical trainer-hours 2026-12-06 owner (TRAINER-HOURS): days worked from punches, hours from delivered classes; no configurable value.
+          { path: "staff/trainer-hours", element: <RequireAdmin><TrainerHoursPage /></RequireAdmin> },
+          // LEAVE-AU (owner 2026-12-06: "allow all to insert and approve leaves"): every CMS user; the database decides what each may do.
+          // rule-policy: technical leave-au 2026-12-06 owner (LEAVE-AU): Australian leave module (NES types, leave managers, calendar, reports); no configurable value.
+          { path: "staff/leave", element: <LeaveAdminPage /> },
           { path: "staff/pay-schedules", element: <RequireAdmin><PaySchedulesPage /></RequireAdmin> },
           { path: "staff/locations", element: <RequireAdmin><LocationsPage /></RequireAdmin> },
           { path: "staff/holidays", element: <RequireAdmin><PublicHolidaysPage /></RequireAdmin> },
           { path: "staff/xero-export", element: <RequireAdmin><XeroExportPage /></RequireAdmin> },
           { path: "staff/templates", element: <RequireAdmin><TemplatesPage /></RequireAdmin> },
           { path: "finance/payments", element: <FinancePaymentsPage /> },
+          { path: "finance/invoices", element: <FinanceInvoicesPage /> },
+          // PAYMENT-PLANS (owner 2026-12-07): Finance › Payment plans (admins).
+          { path: "finance/payment-plans", element: <RequireAdmin><FinancePaymentPlansPage /></RequireAdmin> },
           { path: "signing", element: <RequireAdmin><AdminSigningPage /></RequireAdmin> },
           { path: "signing/:view", element: <RequireAdmin><AdminSigningPage /></RequireAdmin> },
           { path: "staff/jobs", element: <Navigate to="/admin/jobs" replace /> },
@@ -345,6 +395,7 @@ const routes: RouteObject[] = [
           { path: "integrations/logs", element: <IntegrationConnectionsPage /> },
           { path: "integrations/settings", element: <RequireAdmin><IntegrationConnectionsPage /></RequireAdmin> },
           { path: "integrations/axcelerate", element: <RequireAdmin><AxcelerateImportCentre /></RequireAdmin> },
+          { path: "integrations/testing-mode", element: <RequireAdmin><TestingModePage /></RequireAdmin> },
           { path: "knowledge", element: <RequireAdmin><KnowledgePage /></RequireAdmin> },
           { path: "settings/application-statuses", element: <RequireAdmin><ApplicationStatusesPage /></RequireAdmin> },
           // The Document Extraction page was removed; old links land on the dashboard.
@@ -354,5 +405,50 @@ const routes: RouteObject[] = [
     ],
   },
 ];
+
+// STAY-ON-SCREEN (owner, 2026-12-04: "Take whole application no jumps in application only drawers"): the records each area opens in a
+// drawer over the screen (src/router/recordDrawer.tsx); the drawer's own addresses, the same pages as above without their screen layout.
+// rule-policy: technical stay-on-screen 2026-12-04 owner (STAY-ON-SCREEN): records open in a drawer over the screen; fixed layout, no configurable value.
+const markingRoute: RouteObject = { path: "/staff/assessments/attempts/:id", element: <MarkingPage /> };
+registerDrawerRoutes("admin", [
+  {
+    path: "/admin/applications",
+    element: <RequireAdmin><ApplicationsArea /></RequireAdmin>,
+    // DRAWER-CLOSE-ON-FINISH (owner 2026-12-08: "when the application is finished, close the drawer"): finishing, submitting, cancelling or
+    // deleting goes to the applications list; in the drawer that address closes it (it showed an empty drawer).
+    children: [{ index: true, element: <DrawerEscape /> }, { path: "new", element: <NewApplicationPage /> }, { path: ":id", element: <ApplicationDetailPage /> }],
+  },
+  { path: "/admin/agencies/:id", element: <AgencyRedirect /> },
+  { path: "/admin/businesses/:id", element: <RequireAdmin><BusinessDetailPage /></RequireAdmin> },
+  { path: "/admin/agents/:id", element: <RequireAdmin><AgentDetailPage /></RequireAdmin> },
+  { path: "/admin/students/:id", element: <RequireAdmin><StudentInDrawer /></RequireAdmin> },
+  { path: "/admin/assessments/:id", element: <RequireAdmin><AssessmentInDrawer /></RequireAdmin> },
+  { path: "/admin/tickets/:id", element: <RequireAdmin><TicketDetailPage /></RequireAdmin> },
+  { path: "/admin/staff/employees/:id", element: <RequireAdmin><StaffDetailPage /></RequireAdmin> },
+  { path: "/admin/staff/candidates/:id", element: <RequireAdmin><CandidateDetailPage /></RequireAdmin> },
+  { path: "/admin/forms/:id", element: <FormBuilderPage /> },
+  { path: "/admin/courses/:slug", element: <CourseEditorPage /> },
+  { path: "/admin/courses/:id/:step", element: <OldCoursePage /> },
+  // a tool screen opened for one item (a course's setup or calendars, an enrolment, an old intake, office use)
+  { path: "/admin/lms/batch/:id", element: <RequireAdmin><BatchDrawerPage /></RequireAdmin> },
+  { path: "/admin/lms/:area", element: <RequireAdmin><DrawerScreen area="admin"><LmsPage /></DrawerScreen></RequireAdmin> },
+  { path: "/admin/assessments", element: <RequireAdmin><DrawerScreen area="admin"><AssessmentsPage /></DrawerScreen></RequireAdmin> },
+  { path: "/admin/users", element: <RequireAdmin><DrawerScreen area="admin"><UsersPage /></DrawerScreen></RequireAdmin> },
+  { path: "/admin/inductions/document/:id", element: <RequireAdmin><InductionDocumentView /></RequireAdmin> },
+  // ALL-DRAWERS (owner 2026-12-09)
+  { path: "/admin/agencies/new", element: <RequireAdmin><AgencyNewPage /></RequireAdmin> },
+  { path: "/admin/finance/payments", element: <RequireAdmin><DrawerScreen area="admin"><FinancePaymentsPage /></DrawerScreen></RequireAdmin> },
+  { path: "/admin/signing/:view", element: <RequireAdmin><DrawerScreen area="admin"><AdminSigningPage /></DrawerScreen></RequireAdmin> },
+  { path: "/admin/qualifications/:id", element: <RequireAdmin><QualificationsRedirect /></RequireAdmin> },
+  markingRoute,
+]);
+registerDrawerRoutes("agency", [
+  { path: "/agency/applications/new", element: <NewApplicationPage /> },
+  { path: "/agency/applications/:id", element: <ApplicationDetailPage /> },
+  { path: "/agency/tickets/:id", element: <PortalTicketDetailPage /> },
+  { path: "/agency/assessments/:id", element: <AgencyAssessmentInDrawer /> },
+  { path: "/agency/users", element: <DrawerScreen area="agency"><AdminUsersPage /></DrawerScreen> },
+]);
+registerDrawerRoutes("staff", [markingRoute]);
 
 export default routes;

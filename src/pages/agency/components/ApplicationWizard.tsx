@@ -26,17 +26,16 @@ import WizardQuestionStep from "@/pages/agency/components/WizardQuestionStep";
 import { BORN_IN_PASSPORT_COUNTRY, PASSPORT_COUNTRY_LABEL } from "@/pages/agency/lib/birthCountry";
 import WizardFinishSteps from "@/pages/agency/components/WizardFinishSteps";
 import { ResidencyQuestions } from "@/pages/agency/components/WizardResidency";
-import { PR_ANSWER, isDomesticPassport, notPermanentSubclass, residencyAnswered, studentKind, studyLoadFor, visaNeed, type VisaNeed } from "@/pages/agency/lib/residency";
+import { PR_ANSWER, isDomesticPassport, isPermanentSubclass, notPermanentSubclass, residencyAnswered, studentKind, studyLoadFor, visaNeed, type VisaNeed } from "@/pages/agency/lib/residency";
 import { carriedFromLabel } from "@/pages/agency/lib/documentAttachments";
 import { AVETMISS_EXTRA_FIELDS, AVETMISS_FIELD_SCREEN, CHECKLIST_OPTIONS, FINISH_SCREEN_FIELDS, OSHC_SELF_CONFIRM, avetmissMissingField, avetmissMissingScreen, avetmissYear, optionsOf, type FinishSummary } from "@/pages/agency/lib/wizardFinish";
 import { parseCodeList, parsePriorEducation, priorEducationProblem } from "@/pages/admin/components/avetmiss/avetmissValues";
 import { syncApplicationAvetmiss } from "@/pages/admin/components/avetmiss/avetmissSync";
 import { academicPrefill } from "@/pages/agency/lib/educationLevels";
 import { addressProblems, emailProblem } from "../../../../supabase/functions/_shared/validation/person";
-import { validateStoredPhone } from "../../../../supabase/functions/_shared/validation/identifiers";
 import type { AddressPick } from "@/components/shared/wizard/AddressSearch";
 import { NO_INTAKES_MESSAGE } from "@/pages/agency/components/IntakeSelect";
-import { intakeKey, type OpenIntake } from "@/pages/agency/lib/intakes";
+import { forgetAllIntakes, intakeKey, type OpenIntake } from "@/pages/agency/lib/intakes";
 import { rto, type RtoCourse } from "@/pages/admin/lib/rto";
 import { ENGLISH_LANGUAGE_CODE, OTHER_LANGUAGE, WIZARD_QUESTIONS, type WizardQuestion } from "@/pages/agency/lib/wizardConfig";
 import { normalizeUsi, validateUsi } from "../../../../supabase/functions/_shared/validation/identifiers";
@@ -51,6 +50,7 @@ import {
 import { formatExtractionCandidates } from "@/pages/agency/lib/documentExtraction";
 import { formatExpiryDate, getDocumentExpiryStatus } from "@/pages/agency/lib/documentExpiry";
 import WizardDocumentStep from "@/components/shared/wizard/WizardDocumentStep";
+import { nameTokens } from "@/lib/nameMatch";
 import WizardShell, { WIZARD_PRIMARY_CLASS, WizardBackButton, WizardLock, WizardNotice } from "@/components/shared/wizard/WizardShell";
 import { ConfirmDialog } from "@/components/shared/application-status/ActionDrawer";
 import WizardStages, { type WizardStage } from "@/components/shared/wizard/WizardStages";
@@ -62,9 +62,12 @@ import { GuardianRequestForm, RequestChangeButton, SignPasswordFields, StudentHa
 import { useHandoff } from "@/pages/agency/lib/handoff";
 import { declarationConsent, saveSignPassword } from "@/pages/agency/lib/handoff";
 import DrawSignature from "@/pages/agency/components/DrawSignature";
+import SwitchViewSignStatus from "@/components/assessment/SwitchViewSignStatus";
+import { inSwitchView } from "@/lib/viewAs";
 import { logAdminAccess } from "@/pages/agency/lib/applicationPdf";
 
 import { portalScopeCacheKey } from "@/lib/portalScope";
+import { normalizePhone, phoneProblem } from "../../../../supabase/functions/_shared/validation/phone";
 
 interface Props {
   applicationId: string;
@@ -100,6 +103,10 @@ const stageRanges = ["documents", "about", "course", "submit"].flatMap((id) => {
   const idx = ALL_STEPS.map((item, i) => ((STAGE_OF[item.id] ?? "documents") === id ? i : -1)).filter((i) => i >= 0);
   return idx.length ? [{ id, title: STAGE_TITLES[id], from: idx[0], to: idx[idx.length - 1] }] : [];
 });
+
+// PAUSED-NOT-LISTED: per course, whether it is offered now and on which calendar side (portal_course_options).
+// rule-policy: technical paused-not-listed 2026-12-08 owner (PAUSED-NOT-LISTED): the sides as portal_course_options reports them; no configurable value.
+const sidesOf = (rows: ApplicationCourseRow[]) => new Map(rows.map((row) => [row.courseId, { available: row.available !== false, coe: row.enrolment?.coe, voe: row.enrolment?.voe }]));
 
 function wizardStepKey(applicationId: string): string {
   return `slit-portal-wizard-step:${portalScopeCacheKey()}:${applicationId}`;
@@ -185,6 +192,7 @@ export default function ApplicationWizard({ applicationId, agencyName, onFinish,
   const pendingWizard = useRef<Record<string, unknown>>({});
   const completedSteps = useRef(new Set<string>());
   const persistence = useRef<Promise<boolean> | null>(null);
+  const lastSaveError = useRef("");
   const markDirty = () => {
     setAutoSave("saving");
     setInputVersion((version) => version + 1);
@@ -209,6 +217,7 @@ export default function ApplicationWizard({ applicationId, agencyName, onFinish,
         pendingWizard.current = { ...wizard, ...pendingWizard.current };
         setAutoSave("failed");
         setAutoSaveError(error instanceof Error ? error.message : "Changes could not be saved.");
+        lastSaveError.current = error instanceof Error ? error.message : "Changes could not be saved.";
         return false;
       }
     })();
@@ -249,6 +258,11 @@ export default function ApplicationWizard({ applicationId, agencyName, onFinish,
   const [avetmissKeys, setAvetmissKeys] = useState<string[]>([]);
   const [checkSummary, setCheckSummary] = useState<{ label: string; screen: string }[]>([]);
   const [institutionCourses, setInstitutionCourses] = useState<ApplicationCourseRow[] | null>(null);
+  // PAUSED-NOT-LISTED: which courses are offered now, per calendar side (portal_course_options), read when the wizard and the course step open.
+  // rule-policy: technical paused-not-listed 2026-12-08 owner (PAUSED-NOT-LISTED): the sides as portal_course_options reports them; no configurable value.
+  // FRESH-STARTS: the start dates are asked again each time the wizard opens (before the start picker mounts).
+  useState(() => { forgetAllIntakes(); return 0; });
+  const [offerSides, setOfferSides] = useState<Map<string, { available: boolean; coe?: boolean; voe?: boolean }> | null>(null);
   // Staff: the courses of Learning Management (rto_admin course_list, every status) by their CMS id; RTO Managers may add an intake from here.
   const [staffCourses, setStaffCourses] = useState<RtoCourse[] | null>(null);
   const [rtoManager, setRtoManager] = useState(false);
@@ -272,6 +286,8 @@ export default function ApplicationWizard({ applicationId, agencyName, onFinish,
   // declaration ticked on its own (a parent / guardian too when the student is under 18).
   const { handoff, reload: reloadHandoff } = useHandoff(applicationId);
   const signsHere = role === "student";
+  // SWITCH-VIEW-READ-ONLY (owner 2026-12-02): an admin in Switch view as the student sees no signature pad and no Sign button.
+  const switchView = signsHere && inSwitchView();
   const studentLocked = signsHere && Boolean(handoff?.state);
   const declarationsRef = useRef<{ ticked: Record<string, string>; complete: boolean }>({ ticked: {}, complete: false });
   // A student who opened the application from the link alone creates the password at the signature (owner, 2026-11-26).
@@ -414,8 +430,10 @@ export default function ApplicationWizard({ applicationId, agencyName, onFinish,
         const me = await rto<{ rtoManager: boolean; admin: boolean }>("me").catch(() => null);
         if (me) {
           // Only courses with an active intake on offer (the same list agents and students get).
-          const offeredIds = new Set((await listInstitutionCourses().catch(() => [])).map((row) => row.courseId));
-          const list = (await rto<RtoCourse[]>("course_list").catch(() => null))?.filter((c) => offeredIds.has(c.id)) ?? null;
+          // PAUSED-NOT-LISTED: every course is kept here; what is offered is read again each time the course step opens (offerSides).
+          const offered = await listInstitutionCourses().catch(() => []);
+          if (active) setOfferSides(sidesOf(offered));
+          const list = (await rto<RtoCourse[]>("course_list").catch(() => null)) ?? null;
           if (active) {
             setRtoManager(Boolean(me.rtoManager));
             if (list) setStaffCourses(list.filter((c) => c.code?.trim() && c.name?.trim()));
@@ -423,8 +441,9 @@ export default function ApplicationWizard({ applicationId, agencyName, onFinish,
         }
         // Agents and students: the courses open for applications (portal_course_options: Published, or with an open intake). No static list.
         if (!me) {
-          const offered = await listInstitutionCourses().catch(() => []);
-          if (active) setInstitutionCourses(offered);
+          // COURSE-ENROLMENT-PAUSE: a fully paused course is not offered.
+          const all = await listInstitutionCourses().catch(() => []);
+          if (active) { setInstitutionCourses(all); setOfferSides(sidesOf(all)); }
         }
       } catch (error) {
         if (active) setLoadError(error instanceof Error ? error.message : "We could not load this draft.");
@@ -682,7 +701,6 @@ export default function ApplicationWizard({ applicationId, agencyName, onFinish,
     const combined = ["full_name", "student_name", "name", "candidate_name", "holder_name"].map(key => values[key]).find(Boolean);
     return combined || [values.first_name || values.given_names || values.given_name, values.middle_name, values.last_name || values.surname || values.family_name].filter(Boolean).join(" ");
   };
-  const nameTokens = (name: string) => name.normalize("NFKD").replace(/[\\u0300-\\u036f]/g, "").toLowerCase().replace(/[^a-z\\s]/g, " ").split(/\\s+/).filter(Boolean);
   const passportName = documents.filter(doc => doc.category === "Passport" && doc.extraction === "done").map(doc => extractedName(doc.extracted)).find(Boolean) || "";
   const academicNameReviews = ruleBool("admissions.academic_passport_name_review", true) && passportName
     ? documents.filter(doc => doc.category === "Academic" && doc.extraction === "done").flatMap(doc => {
@@ -728,6 +746,14 @@ export default function ApplicationWizard({ applicationId, agencyName, onFinish,
   // The start-date calendar follows the passport, PR answer and visa read from the documents: the student never chooses it.
   const studyLoad = studyLoadFor(kind, acceptableVisa.filter((doc) => doc.extraction === "done").map((doc) => String(doc.extracted?.visa_subclass ?? "")));
   // PR evidence checked: a subclass read from the upload that is not a permanent visa is flagged.
+  // PR-FROM-VISA (owner, 2026-12-08): a visa read as a permanent subclass answers "Are you an Australian permanent resident?" with Yes.
+  // rule-policy: technical pr-from-visa 2026-12-08 owner (PR-FROM-VISA): a permanent visa subclass read from the uploaded visa answers the permanent-resident question; the subclass list is Home Affairs', no configurable value.
+  const prVisaSubclass = isDomesticPassport(passportCountry) ? "" : visaDocuments.filter((doc) => doc.extraction === "done")
+    .map((doc) => String(doc.extracted?.visa_subclass ?? "").replace(/\D/g, "")).find(isPermanentSubclass) ?? "";
+  useEffect(() => {
+    if (prVisaSubclass && (answers[PR_ANSWER] ?? "") !== "Yes") setAnswer(PR_ANSWER, "Yes");
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- when a permanent visa is read
+  }, [prVisaSubclass]);
   const temporaryPrVisa = need === "pr" ? acceptableVisa.find((doc) => doc.extraction === "done" && notPermanentSubclass(String(doc.extracted?.visa_subclass ?? ""))) : undefined;
   const skipStep = (item: WizardStep | WizardQuestion | undefined) => item?.id === "visa" && need === "none";
   const stepRequired = (item: WizardStep) => (item.id !== "visa" ? Boolean(item.required) : need === "pr" || (need === "visa" && Boolean(item.required)));
@@ -776,9 +802,14 @@ export default function ApplicationWizard({ applicationId, agencyName, onFinish,
     queued.forEach((entry) => bulkPick(entry.stepId, entry.files));
     // eslint-disable-next-line react-hooks/exhaustive-deps -- flushed once the passport is stored
   }, [passportStored]);
+  // BULK-UPLOAD-SIMPLE (owner 2026-12-06): once something was uploaded on the bulk screen and nothing required is missing any more,
+  // the application goes on to the card view by itself (once), where the rest is checked and fixed on one page.
+  const bulkUploadedHere = useRef(false);
+  const bulkAutoContinued = useRef(false);
   const bulkPick = (stepId: string, files: File[], passportComing = false) => {
     const target = WIZARD_STEPS.find((item) => item.id === stepId);
     if (!target || !files.length) return;
+    bulkUploadedHere.current = true;
     if (stepId !== "passport" && !passportStored && (passportUploading || passportComing)) { bulkQueue.current.push({ stepId, files }); return; }
     const existing = target.multiple ? undefined
       : documentsRef.current.find((doc) => doc.category === target.category && !dismissed.has(doc.id) && !isExpiredPassport(doc) && !isWrongDocument(doc));
@@ -886,7 +917,30 @@ export default function ApplicationWizard({ applicationId, agencyName, onFinish,
   /* ------------------------------------------------------- answer screens */
 
   // null until the list has loaded; an empty list means no course is open for applications.
-  const courseLabels: string[] | null = staffCourses ? staffCourses.map(staffCourseLabel) : institutionCourses ? institutionCourses.map((course) => `${course.code} - ${course.title}`) : null;
+  // PAUSED-NOT-LISTED (owner, 2026-12-08: "a paused course shouldn't be displayed in the drop-down at all"): the offer is read again each
+  // time the course step opens, and a course paused for the student's calendar (CoE / VoE), or on both, is left out.
+  // rule-policy: technical paused-not-listed 2026-12-08 owner (PAUSED-NOT-LISTED): a course paused for the student's calendar (or both) is not in the wizard's course list, read again when the course step opens; the pauses themselves stay with COURSE-ENROLMENT-PAUSE, no configurable value.
+  const onCourseStep = question?.id === "course";
+  useEffect(() => {
+    if (!onCourseStep) return undefined;
+    let live = true;
+    void listInstitutionCourses().then((rows) => {
+      if (!live) return;
+      if (!staffCourses) setInstitutionCourses(rows);
+      setOfferSides(sidesOf(rows));
+    }).catch(() => undefined);
+    // FRESH-STARTS: the start dates are asked again next time (the start picker reads them as it mounts, before this effect).
+    return () => { live = false; forgetAllIntakes(); };
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- read again each time the course step opens
+  }, [onCourseStep]);
+  const listedNow = (courseId: string) => {
+    const side = offerSides?.get(courseId);
+    if (!offerSides) return false;
+    if (!side || !side.available) return false;
+    return !studyLoad || side[studyLoad] !== false;
+  };
+  const courseLabels: string[] | null = staffCourses ? staffCourses.filter((c) => listedNow(c.id)).map(staffCourseLabel)
+    : institutionCourses ? institutionCourses.filter((c) => listedNow(c.courseId)).map((course) => `${course.code} - ${course.title}`) : null;
   // A course saved on the draft that is no longer on offer (or is listed under another label) is not kept silently: the same course is
   // matched by its code, otherwise the choice is cleared so the student picks again (instead of an error on Next).
   useEffect(() => {
@@ -901,14 +955,14 @@ export default function ApplicationWizard({ applicationId, agencyName, onFinish,
   const setAnswer = (name: string, value: string) => {
     touchedRef.current.add(name);
     // A new course clears the intake: intakes belong to one course.
-    setAnswers((prev) => ({ ...prev, [name]: value, ...(name === "course" && value !== prev.course ? { intake_id: "", preferred_intake: "", intake_join_date: "" } : {}),
+    setAnswers((prev) => ({ ...prev, [name]: value, ...(name === "course" && value !== prev.course ? { intake_id: "", preferred_intake: "", intake_join_date: "", prereq_join_date: "", preferred_batch_id: "" } : {}),
       // OSHC changed to No: the own-cover confirmation is ticked (owner 2026-11-25).
       ...(name === "oshc_require" && value === "No" ? { oshc_self_confirm: "Yes" } : {}) }));
     if (name === "course") {
       setIntakeList(null);
       Object.assign(pendingWizard.current, { courseChoice: value, intakeChoice: "", intakeLabel: "", intakeJoin: "" });
       markDirty();
-    } else if (name !== "mobile" && name !== "ec_phone" || !value || !validateStoredPhone(value)) {
+    } else if (name !== "mobile" && name !== "ec_phone" || !value || !phoneProblem(value, name === "mobile" ? "mobile" : "any")) {
       const declaration = ["declaration_read", "consent_confirmed", "consent_authorised"];
       if (!declaration.includes(name) && (name !== "email" || (!emailProblem(value) && role !== "student"))) {
         pendingValues.current[name] = value;
@@ -1014,7 +1068,9 @@ export default function ApplicationWizard({ applicationId, agencyName, onFinish,
   }, [applicationId, role]);
   const finishScreen = question && FINISH_SCREEN_FIELDS[question.id] ? question.id : "";
   const loaded = !loading && !loadError;
-  useEffect(() => { if (loaded && finishScreen) void hydrateFinish(); }, [loaded, finishScreen, hydrateFinish]);
+  // USI-WIZARD-LOCATE: the USI screen also needs the saved name and date of birth ("We found a USI for <name>, born <DOB>").
+  const usiScreen = question?.id === "usi";
+  useEffect(() => { if (loaded && (finishScreen || usiScreen)) void hydrateFinish(); }, [loaded, finishScreen, usiScreen, hydrateFinish]);
   const pickAddress = (pick: AddressPick) => {
     for (const [name, value] of [["au_street", pick.line], ["au_line2", pick.line2], ["au_suburb", pick.suburb], ["au_state", pick.state.toUpperCase()], ["au_zip", pick.postcode], ["au_country", "Australia"]] as const) setAnswer(name, value);
     touchedRef.current.add("address_source:search");
@@ -1023,10 +1079,23 @@ export default function ApplicationWizard({ applicationId, agencyName, onFinish,
   /** Checks the screen's answers and saves them to the draft; false when something is missing or the save failed. */
   /** Scrolls to and focuses a field by its form key. */
   const focusField = (key: string) => window.requestAnimationFrame(() => {
-    const el = (document.getElementById(`wizard-${key}`) ?? document.querySelector(`[name="${key}"]`)) as HTMLElement | null;
+    // ADDRESS-SEARCH-ONLY: any address answer points to the address search (or its Change button).
+    const el = (document.getElementById(`wizard-${key}`) ?? document.querySelector(`[name="${key}"]`)
+      ?? (key.startsWith("au_") ? document.getElementById("wizard-address-street") : null)) as HTMLElement | null;
     el?.scrollIntoView({ block: "center", behavior: "smooth" });
     el?.focus({ preventScroll: true });
   });
+  /** USI-MISMATCH-DETAIL (owner 2026-12-08): the USI screen's Verify again. A name / date of birth corrected there is checked for AVETMISS
+   *  like any answer, then saved; "" when saved, else the message (a refused value as the database words it). */
+  const saveForUsi = async (): Promise<string> => {
+    try {
+      const check = await avetmissCheckAnswers(answers, studentIdRef.current);
+      const problem = check ? ["first_name", "middle_name", "last_name", "dob"].map((key) => check.fieldErrors[key]).find(Boolean) : "";
+      if (problem) return problem;
+    } catch { /* the save itself still refuses a bad value (check_violation, shown as it is) */ }
+    lastSaveError.current = "";
+    return (await persist()) ? "" : lastSaveError.current || "Changes could not be saved.";
+  };
   /** AVETMISS-CHECK: the answers on screen (with this screen's cleaned values) checked by the database. Errors on this screen go under
    * their fields; errors on other screens, and on Submit what the student record still lacks, go to the summary. True = may go on. */
   const avetmissGate = async (screen: string, values: Record<string, unknown>, mode: "next" | "draft" | "submit"): Promise<boolean> => {
@@ -1085,12 +1154,16 @@ export default function ApplicationWizard({ applicationId, agencyName, onFinish,
       values.has_usi = usi || usiRequired() ? "Yes" : "No";
       values.usi_number = usi;
     } else if (target.id === "emergency") {
-      const phone = String(new FormData(questionFormRef.current ?? undefined).get("ec_phone") ?? "").trim();
+      // EC-PHONE-AU (owner 2026-12-01: "an Australian phone number should be entered easily"): the number as typed or as saved
+      // ("0412 345 678", "+61 412 345 678", "(03) 9123 4567") is checked in its international form, so a saved national number passes too.
+      const typedPhone = String(new FormData(questionFormRef.current ?? undefined).get("ec_phone") ?? "").trim();
+      const phone = typedPhone ? normalizePhone(typedPhone) ?? typedPhone : "";
       // The shared rule (also the staff onboarding wizard's): name, phone with its country code, relationship.
       const problems = emergencyContactProblems({ name: answers.ec_name ?? "", phone, relationship: answers.ec_relationship ?? "" }, "the student");
       // Business Rules (admissions.emergency_contact_required_details): a detail SLIT made optional may stay blank, but what is typed is checked.
       if (problems.name && (detailRequired("ec_name") || filled("ec_name"))) errors.ec_name = problems.name;
-      if (problems.phone && (detailRequired("ec_phone") || phone)) errors.ec_phone = problems.phone;
+      // rule-policy: technical phone-field EC-PHONE-AU: a typed number that is not valid shows the phone field's own reason; whether it is required is unchanged.
+      if (problems.phone && (detailRequired("ec_phone") || phone)) errors.ec_phone = (typedPhone && phoneProblem(typedPhone)) || problems.phone;
       if (problems.relationship) errors.ec_relationship = problems.relationship;
       values.ec_name = filled("ec_name");
       values.ec_phone = phone;
@@ -1115,6 +1188,8 @@ export default function ApplicationWizard({ applicationId, agencyName, onFinish,
       if (passportLabel && born !== "Yes" && born !== "No") errors[BORN_IN_PASSPORT_COUNTRY] = "Choose Yes or No.";
       else if (!filled("birth_country")) errors.birth_country = "Choose the country of birth.";
       else if (passportLabel && born === "No" && filled("birth_country") === passportLabel) errors.birth_country = `You answered No, so choose a country other than ${passportLabel} (or answer Yes).`;
+      // USI-WIZARD-LOCATE (owner 2026-12-08): the USI screen searches the USI Registry with the town / city of birth, so it is asked here first.
+      if (!filled("place_of_birth")) errors.place_of_birth = "Enter the town or city of birth, as on the passport.";
       if (!filled("passport_number")) errors.passport_number = "Enter the passport number.";
       if (!validDate(filled("passport_expiry"))) errors.passport_expiry = "Enter the passport expiry date.";
       for (const name of FINISH_SCREEN_FIELDS.personal) values[name] = filled(name);
@@ -1171,7 +1246,8 @@ export default function ApplicationWizard({ applicationId, agencyName, onFinish,
       });
     } else if (target.id === "declare") {
       const mobile = filled("mobile");
-      const mobileProblem = mobile ? validateStoredPhone(mobile) : ruleBool("admissions.application_mobile_required", false) ? "Enter the student's mobile number." : "";
+      // rule-policy: technical phone-field PHONE-AU shared phone field: libphonenumber format and check only; whether the number is required is unchanged.
+      const mobileProblem = mobile ? phoneProblem(mobile, "mobile") : ruleBool("admissions.application_mobile_required", false) ? "Enter the student's mobile number." : "";
       if (mobileProblem) errors.mobile = mobileProblem;
       values.mobile = mobile;
 
@@ -1230,9 +1306,15 @@ export default function ApplicationWizard({ applicationId, agencyName, onFinish,
       values.preferred_intake = filled("preferred_intake");
       // The start date picked (a unit start of the running class, or day one): placement starts the student there.
       values.intake_join_date = filled("intake_join_date");
+      // JOIN-FROM-BATCHES: the PreReq batch start chosen first (the database checks it and that the start date comes after it).
+      values.prereq_join_date = filled("prereq_join_date");
+      // BATCH-FULL-PREREQ-HOLD 3: the Regular batch picked when more than one runs from the start (staff take the seat at Enrol in batch).
+      values.preferred_batch_id = filled("preferred_batch_id");
     }
     setAnswerErrors(errors);
-    if (Object.values(errors).some(Boolean)) return false;
+    // POINT-TO-MISSING (owner, 2026-12-08: "point to the empty one"): Next goes to the first required answer still empty, marked red.
+    // rule-policy: technical point-to-missing 2026-12-08 owner (POINT-TO-MISSING): Next scrolls to the first empty required answer and says how many are needed; layout only, no configurable value.
+    if (Object.values(errors).some(Boolean)) { const first = Object.keys(errors).find((key) => errors[key]); if (first) focusField(first); return false; }
     setSavingAnswers(true);
     const allowed = await avetmissGate(target.id, values, "next").finally(() => setSavingAnswers(false));
     if (!allowed) return false;
@@ -1275,8 +1357,15 @@ export default function ApplicationWizard({ applicationId, agencyName, onFinish,
   const bulkBusy = WIZARD_STEPS.some((item) => stepBusy(item));
   const bulkMissing = bulkSteps.filter((entry) => entry.required && !stepHasDoc(WIZARD_STEPS.find((item) => item.id === entry.step.id)!));
   const bulkBlocked = bulkBusy || bulkMissing.length > 0 || !hasPassport || !residencyDone;
+  const bulkStarted = documents.length > 0 || pending.length > 0;
   // A student confirming what the agent sent gets the same choice when documents are still missing (STUDENT-INVITE-DOCUMENTS).
   const bulkView = ready && docMode === "bulk" && !submittedRef && !sentToStudent && step < DOC_STEPS;
+  useEffect(() => {
+    if (!bulkView || bulkBlocked || savingResidency || !bulkUploadedHere.current || bulkAutoContinued.current) return;
+    bulkAutoContinued.current = true;
+    void continueFromBulk();
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- once, when the uploaded documents complete the list
+  }, [bulkView, bulkBlocked, savingResidency]);
   const chooseView = ready && docMode === "" && !submittedRef && step === 0 && pending.length === 0 && (documents.length === 0 || confirmMode);
   const wizardStages: WizardStage[] = stageRanges.map((range) => ({ ...range, busy: WIZARD_STEPS.some((item, i) => i >= range.from && i <= range.to && stepBusy(item)) }));
   // While this step's file uploads or is read, the wizard is locked so nothing else can be clicked.
@@ -1375,12 +1464,12 @@ export default function ApplicationWizard({ applicationId, agencyName, onFinish,
       return (
         <>
           {readSaveError ? <WizardNotice tone="error">{readSaveError}</WizardNotice> : null}
-          <BulkDocumentUpload steps={bulkSteps} onUpload={bulkPick} onRemove={handleRemoveDoc} locked={savingResidency}
+          <BulkDocumentUpload steps={bulkSteps} onUpload={bulkPick} onRemove={handleRemoveDoc} locked={savingResidency} slow={slowDocs}
             classify={(file, person) => classifyDocument(applicationId, file, person)}
             person={answers.first_name?.trim() && answers.last_name?.trim() ? { firstName: answers.first_name, lastName: answers.last_name }
               : { firstName: studentFullName.split(" ")[0] ?? "", lastName: studentFullName.split(" ").length > 1 ? studentFullName.split(" ").slice(-1)[0] : "" }}
             onOneByOne={(at) => chooseMode("steps", at)}
-            residency={hasPassport ? <ResidencyQuestions issuingCountry={passportCountry} answers={answers} errors={answerErrors} onChange={(name, value) => { setAnswer(name, value); setAnswerErrors((prev) => ({ ...prev, [name]: "" })); }} /> : null} />
+            residency={hasPassport ? <ResidencyQuestions prSubclass={prVisaSubclass} issuingCountry={passportCountry} answers={answers} errors={answerErrors} onChange={(name, value) => { setAnswer(name, value); setAnswerErrors((prev) => ({ ...prev, [name]: "" })); }} /> : null} />
         </>
       );
     }
@@ -1391,21 +1480,25 @@ export default function ApplicationWizard({ applicationId, agencyName, onFinish,
         intake: answers.preferred_intake ?? "",
         documents: [...new Set(documents.filter((doc) => !dismissed.has(doc.id)).map((doc) => doc.category))],
       };
+      const neededHere = Object.values(answerErrors).filter(Boolean).length;
       return (
         <>
+          {/* // rule-policy: technical point-to-missing 2026-12-08 owner (POINT-TO-MISSING): Next scrolls to the first empty required answer and says how many are needed; layout only, no configurable value. */}
+          {neededHere ? <div className="mb-3" data-testid="wizard-needed"><WizardNotice tone="error">{neededHere === 1 ? "1 answer needed" : `${neededHere} answers needed`}: it is marked in red below.</WizardNotice></div> : null}
           <form ref={questionFormRef} noValidate onSubmit={(event) => { event.preventDefault(); void nextFromQuestion(); }}>
             {finishScreen ? (
               <WizardFinishSteps question={question} answers={answers} errors={answerErrors} onChange={setAnswer} onAddress={pickAddress} summary={summary} version={hydrated} passportCountry={passportCountry}
                 studentRole={role === "student"} onEdit={(id) => { const at = WIZARD_QUESTIONS.findIndex((item) => item.id === id); if (at >= 0) void goTo(DOC_STEPS + at); }}
                 onDeclarations={(ticked, complete) => { declarationsRef.current = { ticked, complete }; if (complete) setAnswerErrors((prev) => ({ ...prev, declaration_read: "" })); }}
-                signExtras={signsHere ? <>
+                signExtras={switchView ? <SwitchViewSignStatus /> : signsHere ? <>
                   <DrawSignature onChange={(png) => { signatureRef.current = png; if (png) setAnswerErrors((prev) => ({ ...prev, declaration_read: "" })); }} />
                   <SignPasswordFields applicationId={applicationId} onChange={(value) => { signPasswordRef.current = value; }} />
                 </> : null}
                 extraActions={studentLocked ? <RequestChangeButton applicationId={applicationId} onDone={() => void reloadHandoff()} label="Something your agent set is wrong? Request a change" /> : null} />
             ) : (
               <WizardQuestionStep question={question} answers={answers} errors={answerErrors} courseOptions={courseLabels} courseIdOf={courseIdOf} onChange={setAnswer}
-                onIntake={setIntake} onIntakesLoaded={intakesLoaded} intakeReload={intakeReload} applicationId={applicationId}
+                onIntake={setIntake} onIntakesLoaded={intakesLoaded} intakeReload={intakeReload} applicationId={applicationId} onSave={saveForUsi}
+                onGoTo={(id) => { const at = WIZARD_QUESTIONS.findIndex((item) => item.id === id); if (at >= 0) void goTo(DOC_STEPS + at); }}
                 defaultLoad={studyLoad || (kind === "international" ? "coe" : undefined)}
                 onlyLoad={studyLoad || undefined} />
             )}
@@ -1490,7 +1583,7 @@ export default function ApplicationWizard({ applicationId, agencyName, onFinish,
           }
         />
         {current.id === "passport" && hasPassport ? (
-          <ResidencyQuestions issuingCountry={passportCountry} answers={answers} errors={answerErrors} onChange={(name, value) => { setAnswer(name, value); setAnswerErrors((prev) => ({ ...prev, [name]: "" })); }} />
+          <ResidencyQuestions prSubclass={prVisaSubclass} issuingCountry={passportCountry} answers={answers} errors={answerErrors} onChange={(name, value) => { setAnswer(name, value); setAnswerErrors((prev) => ({ ...prev, [name]: "" })); }} />
         ) : null}
         {current.id === "english" && AUS_STUDY_STEP && !hasFile && (alternatives.ausStudy || alternatives.cambridge) ? (
           <div className="mt-5 rounded-lg border border-dashed border-background-300 bg-background-100/60 px-4 py-3 text-sm text-foreground-700">
@@ -1533,11 +1626,14 @@ export default function ApplicationWizard({ applicationId, agencyName, onFinish,
         </>
       }
       footerEnd={
+        // DRAFT-WIZARD-ONLY (owner, 2026-12-08: "once all docs are uploaded allow Next"): the Next button is always there on the
+        // documents screen, greyed with what is still needed until every required document is in.
+        // rule-policy: technical draft-wizard-only 2026-12-08 owner (DRAFT-WIZARD-ONLY): an application not submitted yet opens in the document wizard for every role; layout only, no configurable value.
         chooseView ? null : bulkView ? (
           <button type="button" onClick={() => void continueFromBulk()} disabled={savingResidency || bulkBusy || bulkMissing.length > 0 || !hasPassport || !residencyDone}
-            title={bulkMissing.length ? `Still needed: ${bulkMissing.map((entry) => entry.step.short).join(", ")}` : !residencyDone && hasPassport ? "Answer the residency question first" : undefined}
+            title={bulkMissing.length ? `Still needed: ${bulkMissing.map((entry) => entry.step.short).join(", ")}` : !residencyDone && hasPassport ? "Answer the residency question first" : bulkBusy ? "Wait until the documents are read" : undefined}
             className={primaryClass} data-testid="bulk-continue">
-            {savingResidency ? <><i className="ri-loader-4-line animate-spin" aria-hidden="true" /> Saving&hellip;</> : <>Continue to the details <i className="ri-arrow-right-line" aria-hidden="true" /></>}
+            {savingResidency ? <><i className="ri-loader-4-line animate-spin" aria-hidden="true" /> Saving&hellip;</> : <>Next <i className="ri-arrow-right-line" aria-hidden="true" /></>}
           </button>
         ) : ready && !submittedRef ? (
           <div className="flex flex-col-reverse gap-2 sm:flex-row sm:items-center">
@@ -1554,6 +1650,8 @@ export default function ApplicationWizard({ applicationId, agencyName, onFinish,
               <button type="button" onClick={() => void nextFromQuestion()} disabled={savingAnswers || avetmissPending} title={avetmissPending ? "Fix the answers marked in red first" : undefined} className={primaryClass}>
                 {savingAnswers ? <><i className="ri-loader-4-line animate-spin" aria-hidden="true" /> Saving&hellip;</> : <>Next <i className="ri-arrow-right-line" aria-hidden="true" /></>}
               </button>
+            ) : isLast && switchView ? (
+              <p className="text-sm font-semibold text-foreground-700" data-testid="switch-view-submit">Waiting for the student to sign and submit</p>
             ) : isLast ? (
               <>
                 {finishing ? (

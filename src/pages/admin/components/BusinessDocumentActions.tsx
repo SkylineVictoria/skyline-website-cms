@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react";
+import LoadingState from "@/components/ui/LoadingState";
 import { Badge, Button, Card, Field, Modal, Select, TextArea, TextInput } from "@/pages/admin/components/ui";
 import DocumentViewer, { type ViewerDoc } from "@/pages/admin/components/DocumentViewer";
 import { useToast } from "@/pages/admin/components/toastContext";
@@ -18,10 +19,11 @@ const when = (iso: string) => new Date(iso).toLocaleString("en-AU", { day: "nume
  * and the uploaded documents that are not agreements (Other documents) with View / Download. Every action is checked and logged by the
  * database (SLIT administrators only); the buttons are only the way in.
  */
-export default function BusinessDocumentActions({ businessId, docs, onDocsChanged, onChanged }: {
+export default function BusinessDocumentActions({ businessId, docs, docsError = "", onDocsChanged, onChanged }: {
   businessId: string;
   /** The business's uploaded documents (null while loading), shared with the agreement copies list below. */
   docs: BusinessDocument[] | null;
+  docsError?: string;
   onDocsChanged: () => Promise<void>;
   onChanged: () => Promise<void>;
 }) {
@@ -66,7 +68,8 @@ export default function BusinessDocumentActions({ businessId, docs, onDocsChange
       <Card className="p-4 sm:p-5">
         <h2 className="font-heading text-base font-semibold text-foreground-950">Agency admin</h2>
         {statusError ? <p role="alert" className="mt-2 text-sm text-red-700">{statusError}</p> : null}
-        {!status && !statusError ? <p className="mt-2 text-sm text-foreground-500">Loading…</p> : null}
+        {/* // rule-policy: technical loading-states 2026-12-03 owner (LOADING-STATES): loading skeleton or error while data loads; no configurable value. */}
+        {!status && !statusError ? <LoadingState variant="list" rows={1} label="Loading the agency admin" className="mt-2" /> : null}
         {status ? <div className="mt-2 flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
           <div className="min-w-0">
             {contact ? <>
@@ -99,7 +102,7 @@ export default function BusinessDocumentActions({ businessId, docs, onDocsChange
 
       <Card className="p-4 sm:p-5" data-testid="other-documents">
         <h2 className="font-heading text-base font-semibold text-foreground-950">Other documents{docs ? ` (${others.length})` : ""}</h2>
-        {docs === null ? <p className="mt-2 text-sm text-foreground-500">Loading…</p> : !others.length ? <p className="mt-2 text-sm text-foreground-600">No ID, insurance or other documents uploaded.</p> : (
+        {docs === null ? (docsError ? <p role="alert" className="mt-2 text-sm text-red-700">{docsError}</p> : <LoadingState variant="list" rows={2} label="Loading documents" className="mt-2" />) : !others.length ? <p className="mt-2 text-sm text-foreground-600">No ID, insurance or other documents uploaded.</p> : (
           <ul className="mt-2 divide-y divide-background-200">
             {others.map((d) => <DocumentRow key={d.id} doc={d} onRemoved={onDocsChanged} />)}
           </ul>

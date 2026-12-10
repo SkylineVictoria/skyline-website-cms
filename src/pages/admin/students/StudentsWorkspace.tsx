@@ -1,0 +1,624 @@
+// STUDENTS-ONE-LIST (owner, 2026-12-02: "make Students and Qualification / Enrolment one screen with a great UI, without losing functionality";
+// mock-up approved "looks good, go ahead"): ONE list of students. A row per Qualification / Enrolment (a student in two courses shows twice);
+// a student not enrolled yet shows once with their application. Status tabs (Not enrolled yet + the enrolment statuses), one search, Filters
+// (course, cohort / intake, agent, business, sign-in, application stage), the to-do chips (Needs attention, No intake, Needs placement,
+// PRISMS to report) with their lists, sort, group and pages of 50. A row opens the student page (Qualification tab); the row menu keeps every
+// Students-list action (Edit, Change application status, Invite, Open application, Disable / Enable, Delete).
+import { Fragment, lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from "react";
+import Drawer from "@/components/ui/Drawer";
+// STUDENTS-BATCH-DRAWER: the Cohorts screen, loaded when a batch is opened
+const CohortsPage = lazy(() => import("@/pages/admin/lms/CohortsPage"));
+import LoadingState from "@/components/ui/LoadingState";
+import { Link, useNavigate, useSearchParams } from "react-router-dom";
+import { supabase } from "@/pages/admin/lib/supabase";
+import { Modal } from "@/pages/admin/components/ui";
+import SearchableSelect from "@/components/ui/SearchableSelect";
+import PersonMessageIcon from "@/pages/admin/components/PersonMessageIcon";
+import { ENROLMENT_LABEL, ENROLMENT_ORDER, listStudents, PORTAL_ACCESS_LABEL, type EnrolmentStage, type PortalAccess, type StudentRow } from "@/pages/admin/lib/businessData";
+import { formatQualificationDate, listQualifications, openQualificationTasks, qualificationTone, type OpenQualificationTask } from "@/lib/qualification";
+import { mergeEnrolmentRows, TASK_FILTERS, type Row as EnrolmentRow } from "@/pages/admin/lms/enrolmentRows";
+import { canInvite, draftsOnly, mainApplication, studentDisabled, useStudentActions } from "./useStudentActions";
+import StudentPanel from "@/pages/admin/students/StudentPanel";
+import EnrolInBatch from "@/pages/admin/components/EnrolInBatch";
+import { ReturnWizard } from "@/pages/admin/lms/EnrolmentsWorkspacePage";
+import CatchUpDaysDialog from "@/pages/admin/lms/CatchUpDaysDialog";
+import { EnrolmentDetail } from "@/pages/admin/lms/EnrolmentsWorkspacePage";
+import { ChangeStatusDialog, DeferralDialog } from "@/pages/admin/components/QualificationRecord";
+import DeferralAlertDialog from "@/pages/admin/students/DeferralAlertDialog";
+import { alertLabel, listDeferralAlerts, weekExceptionCounts, type DeferralAlert } from "@/pages/admin/lib/deferralAlerts";
+import { getQualification, listDeferralRequests, type DeferralRequest, type QualificationDetail } from "@/lib/qualification";
+import { useToast } from "@/pages/admin/components/toastContext";
+import { portalPasswordResetUrl } from "@/pages/agency/lib/portalAuthContext";
+import { moveKey } from "@/lib/applicationStatuses";
+// rule-policy: technical no-batch-finished 2026-12-06 owner (NO-BATCH-FINISHED): the current Qualification statuses; no configurable value.
+// NO-BATCH-FINISHED (owner, 2026-12-06): only a current Qualification waits for a batch; a withdrawn or completed one shows its status, no Add to batch.
+const CURRENT_ENROLMENT = ["tentative", "active", "deferred", "suspended"];
+
+// STUDENTS-LIST-BATCHES (owner, 2026-12-03): "No batch" becomes an Assign batch button (the Enrol in batch popup: Regular / PreReq only,
+// CoE or VoE from the student); the Course · intake column becomes Batch (every batch the student is in, + Catch-up opens the catch-up
+// popup on the student page); the enrolment status is a drop-down (the Qualification status moves); Units shows the unit running now;
+// To do and Agent are removed; the sign-in link is always there (Invite / Resend, or Send sign-in link once they can sign in).
+interface Placement { batches: { id: string; name: string; type: string }[]; current: string[] }
+const BATCH_TONE: Record<string, string> = { regular: "border-primary-200 bg-primary-50 text-primary-800", prerequisite: "border-violet-200 bg-violet-50 text-violet-800", catch_up: "border-sky-200 bg-sky-50 text-sky-800" };
+const BATCH_KIND: Record<string, string> = { regular: "Regular", prerequisite: "PreReq", catch_up: "Catch-up" };
+
+type StatusTab = "all" | "not_enrolled" | "tentative" | "active" | "deferred" | "suspended" | "withdrawn" | "completed";
+// rule-policy: technical students-one-list 2026-12-02 owner (STUDENTS-ONE-LIST): the list's tabs, chips and columns show what the database sends; no configurable value.
+const TABS: { id: StatusTab; label: string }[] = [
+  { id: "all", label: "All" }, { id: "active", label: "In progress" }, { id: "tentative", label: "Pending" },
+  { id: "deferred", label: "Deferred" }, { id: "suspended", label: "Suspended" }, { id: "withdrawn", label: "Cancelled" }, { id: "completed", label: "Completed" },
+];
+const ACCESS_TONE: Record<PortalAccess, string> = { active: "border-emerald-200 bg-emerald-50 text-emerald-800", invited: "border-sky-200 bg-sky-50 text-sky-800",
+  not_invited: "border-background-300 bg-background-100 text-foreground-600", disabled: "border-red-200 bg-red-50 text-red-800" };
+const APP_TONE = "border-violet-200 bg-violet-50 text-violet-800";
+const PAGE = 50;
+const btn = "rounded-md border border-background-300 px-3 py-1.5 text-sm font-semibold hover:bg-background-100 disabled:opacity-50";
+const input = "w-full rounded-lg border border-background-300 bg-background-50 px-3 py-2 text-sm";
+const fmt = formatQualificationDate;
+
+interface Item { key: string; studentId: string; student: StudentRow | null; enrolment: EnrolmentRow | null }
+type SortKey = "student" | "course" | "status" | "units" | "todo" | "access" | "agent";
+type Group = "none" | "course" | "intake" | "status" | "agent";
+
+const todoOf = (e: EnrolmentRow | null) => (e ? e.problems + e.openTasks + (e.outsidePending ?? 0) : 0);
+const nameOf = (i: Item) => i.student?.name || i.enrolment?.studentName || "";
+const accessOf = (i: Item): PortalAccess | null => (i.student ? (studentDisabled(i.student) ? "disabled" : i.student.portalAccess ?? "not_invited") : null);
+const courseOf = (i: Item) => i.enrolment?.courseCode ?? (i.student ? mainApplication(i.student)?.course ?? i.student.applicationRows?.[0]?.course ?? null : null);
+const agentOf = (i: Item) => i.enrolment?.agentName ?? i.student?.agentName ?? null;
+
+/** Every live batch place per enrolment (batch names and kinds) and the units running today. */
+async function loadPlacements(): Promise<Map<string, Placement>> {
+  // rule-policy: technical students-list-batches 2026-12-03 owner (STUDENTS-LIST-BATCHES): Assign batch, Batch column, status drop-down, current unit, sign-in link; layout and wording only, no configurable value.
+  const { data: places } = await supabase.from("batch_students").select("enrolment_id, batch_id, unit_id").is("archived_at", null).is("left_on", null).limit(20000);
+  const rows = (places ?? []) as { enrolment_id: string; batch_id: string; unit_id: string | null }[];
+  const ids = [...new Set(rows.map((r) => r.batch_id))];
+  if (!ids.length) return new Map();
+  const d = new Date(); const today = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+  const [{ data: batches }, { data: running }] = await Promise.all([
+    supabase.from("intake_batches").select("id, name, cohort_type").in("id", ids),
+    supabase.from("intake_batch_units").select("batch_id, unit_id").in("batch_id", ids).lte("start_date", today).gte("end_date", today)]);
+  const runningUnits = (running ?? []) as { batch_id: string; unit_id: string }[];
+  const unitIds = [...new Set(runningUnits.map((r) => r.unit_id))];
+  const { data: units } = unitIds.length ? await supabase.from("cms_course_units").select("id, code").in("id", unitIds) : { data: [] };
+  const code = new Map(((units ?? []) as { id: string; code: string }[]).map((u) => [u.id, u.code]));
+  const batch = new Map(((batches ?? []) as { id: string; name: string; cohort_type: string }[]).map((b) => [b.id, b]));
+  const now = new Set(runningUnits.map((r) => `${r.batch_id}:${r.unit_id}`));
+  const out = new Map<string, Placement>();
+  for (const r of rows) {
+    const b = batch.get(r.batch_id);
+    if (!b) continue;
+    const p = out.get(r.enrolment_id) ?? { batches: [], current: [] };
+    if (!p.batches.some((x) => x.id === b.id)) p.batches.push({ id: b.id, name: b.name, type: b.cohort_type });
+    const c = r.unit_id && now.has(`${r.batch_id}:${r.unit_id}`) ? code.get(r.unit_id) : undefined;
+    if (c && !p.current.includes(c)) p.current.push(c);
+    out.set(r.enrolment_id, p);
+  }
+  const order = ["regular", "prerequisite", "catch_up"];
+  for (const p of out.values()) p.batches.sort((a, b) => order.indexOf(a.type) - order.indexOf(b.type) || a.name.localeCompare(b.name));
+  return out;
+}
+
+async function loadAllStudents(): Promise<StudentRow[]> {
+  const out: StudentRow[] = [];
+  // up to 5,000 students, 100 per call (the server's page size for this list)
+  for (let offset = 0; offset < 5000; offset += 100) {
+    const page = await listStudents({ limit: 100, offset });
+    out.push(...page.rows);
+    if (page.rows.length < 100 || out.length >= page.total) break;
+  }
+  return out;
+}
+
+// rule-policy: technical student-panel 2026-12-04 owner (STUDENT-PANEL): the student record opens over the list; fixed layout, no configurable value.
+export default function StudentsWorkspace({ refreshKey = 0, routeStudentId = "" }: { refreshKey?: number; routeStudentId?: string }) {
+  const navigate = useNavigate();
+  const [params, setParams] = useSearchParams();
+  const [students, setStudents] = useState<StudentRow[] | null>(null);
+  const [enrolments, setEnrolments] = useState<EnrolmentRow[] | null>(null);
+  const [tasks, setTasks] = useState<Partial<Record<OpenQualificationTask["kind"], OpenQualificationTask[] | null>>>({});
+  const [noIntake, setNoIntake] = useState<Map<string, { reason: string; course: string | null }>>(new Map());
+  const [error, setError] = useState("");
+  const [reload, setReload] = useState(0);
+  // DEFERRAL-REQUESTS (owner, 2026-12-04): the deferral requests waiting for an Admin, by Qualification.
+  const [deferrals, setDeferrals] = useState<Map<string, DeferralRequest>>(new Map());
+  const [deferring, setDeferring] = useState<{ q: QualificationDetail; decision?: "approve" | "reject" } | null>(null);
+  // DEFERRAL-RETURN-ALERTS (owner, 2026-12-04): pauses past their expected return and early return requests; COE-WEEK-EXCEPTION-VIEW: exceptions used.
+  // rule-policy: technical deferral-return-alerts 2026-12-04 owner (DEFERRAL-RETURN-ALERTS): alerts and requests around a pause's end; no configurable value.
+  const [alerts, setAlerts] = useState<Map<string, DeferralAlert>>(new Map());
+  const [alertFor, setAlertFor] = useState<DeferralAlert | null>(null);
+  // CATCH-UP-FROM-LIST (owner, 2026-12-07: "assign a catch-up batch for the deferred time from the main screen"): students back from a deferral
+  // with units still missed from it; Assign catch-up batch opens their catch-up popup over the list (the database checks every unit).
+  // rule-policy: technical catch-up-from-list 2026-12-07 owner (CATCH-UP-FROM-LIST): units missed during a deferral, shown on the list; no configurable value.
+  const [catchUpDue, setCatchUpDue] = useState<Map<string, { unitId: string; code: string; name: string; batch: string | null }[]>>(new Map());
+  // CATCH-UP-POPUP (owner, 2026-12-07: "it should open a popup to assign the catch-up batch"): the catch-up popup opens right over the list.
+  // rule-policy: technical catch-up-from-list 2026-12-07 owner (CATCH-UP-FROM-LIST): units missed during a deferral, shown on the list; no configurable value.
+  const [catchUpFor, setCatchUpFor] = useState<{ enrolmentId: string; groupId: string; studentId: string; coe: boolean; units: { unitId: string; code: string; name: string }[] } | null>(null);
+  const openCatchUp = async (enrolmentId: string, studentId: string, coe: boolean, due: { unitId: string; code: string; name: string }[]) => {
+    const { data, error: failure } = await supabase.rpc("enrolment_full_calendar", { p_enrolment: enrolmentId });
+    if (failure) { push(failure.message, "error"); return; }
+    const cal = data as { intake?: { id: string } | null; units?: { unitId: string; state: string; batchType?: string | null }[] } | null;
+    if (!cal?.intake?.id) { push("This student has no intake to make a catch-up batch in.", "error"); return; }
+    const open = new Set((cal.units ?? []).filter((u) => u.state !== "finished" && u.batchType !== "catch_up").map((u) => u.unitId));
+    const units = due.filter((u) => open.has(u.unitId));
+    if (!units.length) { push("Every unit missed during the deferral is already finished or in a catch-up batch.", "error"); return; }
+    setCatchUpFor({ enrolmentId, groupId: cal.intake.id, studentId, coe, units });
+  };
+  const [returnOn, setReturnOn] = useState<string | null>(null);
+  const [exCounts, setExCounts] = useState<Record<string, number>>({});
+  useEffect(() => {
+    let live = true;
+    listDeferralRequests().then((list) => { if (live) setDeferrals(new Map(list.map((r) => [r.enrolmentId, r]))); }, () => undefined);
+    listDeferralAlerts().then((list) => { if (live) setAlerts(new Map(list.map((a) => [a.enrolmentId, a]))); }, () => undefined);
+    weekExceptionCounts().then((m) => { if (live) setExCounts(m); }, () => undefined);
+    return () => { live = false; };
+  }, [reload]);
+  const request = useRef(0);
+  const actions = useStudentActions(() => setReload((n) => n + 1));
+
+  // STUDENTS-DEFAULT-IN-PROGRESS (owner, 2026-12-07: "In progress should be the default selection"): no status in the address = In progress;
+  // All is ?status=all.
+  // rule-policy: technical students-default-in-progress 2026-12-07 owner (STUDENTS-DEFAULT-IN-PROGRESS): the Students list opens on In progress; All is one click; no configurable value.
+  const tab = (TABS.find((t) => t.id === params.get("status"))?.id ?? "active") as StatusTab;
+  // STUDENTS-BATCH-DRAWER (owner, 2026-12-07: "don't open a new page, only a drawer"): the batch opened from a batch chip
+  // rule-policy: technical students-batch-drawer 2026-12-07 owner (STUDENTS-BATCH-DRAWER): a batch chip on the Students list opens the batch in a drawer over the list; layout only, no configurable value.
+  const [batchOpen, setBatchOpen] = useState<{ id: string; name: string } | null>(null);
+  const search = params.get("q") ?? "";
+  const attention = params.has("attention");
+  const lonely = params.has("nointake");
+  const returns = params.has("returns");
+  const usedEx = params.has("exceptions");
+  const task = TASK_FILTERS.find((f) => f.id === params.get("task"));
+  const [course, setCourse] = useState(""); const [cohort, setCohort] = useState(""); const [agent, setAgent] = useState("");
+  const [business, setBusiness] = useState(""); const [access, setAccess] = useState<PortalAccess | "">(""); const [stage, setStage] = useState<EnrolmentStage | "">("");
+  const [showFilters, setShowFilters] = useState(false);
+  const [sort, setSort] = useState<{ key: SortKey; desc: boolean }>({ key: "student", desc: false });
+  const [group, setGroup] = useState<Group>("none");
+  const [page, setPage] = useState(0);
+  const [menuFor, setMenuFor] = useState("");
+  const [statusFor, setStatusFor] = useState<StudentRow | null>(null);
+  const [assignFor, setAssignFor] = useState("");
+  // STUDENTS-REJOIN (owner, 2026-12-04: "give a Rejoin button or Add to batch when the student needs to join a batch, on the main screen")
+  const [rejoinFor, setRejoinFor] = useState<EnrolmentRow | null>(null);
+  const [placements, setPlacements] = useState<Map<string, Placement>>(new Map());
+  // IMPORTED-ADD-TO-BATCH (owner, 2026-12-05: "Allow to add batch directly for imported student; give link with student name"): the students
+  // imported from aXcelerate (their link; read only by holders of the aXcelerate import permission) who have no batch, each a link with their name.
+  const [imported, setImported] = useState<Set<string>>(new Set());
+  const [moveMenu, setMoveMenu] = useState<{ key: string; q: QualificationDetail | null } | null>(null);
+  const [changing, setChanging] = useState<{ q: QualificationDetail; to: string } | null>(null);
+  const [linkBusy, setLinkBusy] = useState("");
+  const [unitsFor, setUnitsFor] = useState<{ enrolmentId: string; studentId: string; name: string } | null>(null);
+  const { push } = useToast();
+
+  const setParam = (key: string, value: string) => {
+    const next = new URLSearchParams(params);
+    if (value) next.set(key, value); else next.delete(key);
+    setParams(next, { replace: true }); setPage(0);
+  };
+
+  const load = useCallback(async () => {
+    const mine = ++request.current;
+    const [s, e, q, w, ...t] = await Promise.allSettled([
+      loadAllStudents(),
+      supabase.rpc("enrolments_workspace").then(({ data, error: failure }) => { if (failure) throw new Error(failure.message); return (data ?? []) as EnrolmentRow[]; }),
+      listQualifications(),
+      supabase.rpc("students_without_intake").then(({ data }) => (data ?? []) as { student_id: string; reason: string; course_code: string | null }[]),
+      ...TASK_FILTERS.map(({ kind }) => openQualificationTasks(kind)),
+    ] as const);
+    if (mine !== request.current) return;
+    void loadPlacements().then((m) => { if (mine === request.current) setPlacements(m); }, () => undefined);
+    // rule-policy: technical catch-up-from-list 2026-12-07 owner (CATCH-UP-FROM-LIST): units missed during a deferral, shown on the list; no configurable value.
+    void (async () => {
+      const { data } = await supabase.from("enrolment_pauses").select("enrolment_id").eq("kind", "deferral").limit(5000);
+      const ids = [...new Set(((data ?? []) as { enrolment_id: string }[]).map((r) => r.enrolment_id))];
+      const due = new Map<string, { unitId: string; code: string; name: string; batch: string | null }[]>();
+      await Promise.all(ids.map(async (id) => {
+        const { data: m } = await supabase.rpc("enrolment_missed", { p_enrolment: id });
+        const units = ((m as { units?: { unitId: string; code: string; name: string; batch: string | null; classes: number; missedClasses: number }[] } | null)?.units ?? [])
+          .filter((u) => u.classes > 0 && u.missedClasses > 0).map((u) => ({ unitId: u.unitId, code: u.code, name: u.name, batch: u.batch }));
+        if (units.length) due.set(id, units);
+      }));
+      if (mine === request.current) setCatchUpDue(due);
+    })().catch(() => undefined);
+    // rule-policy: technical imported-add-to-batch 2026-12-05 owner (IMPORTED-ADD-TO-BATCH): imported students without a batch listed with an Add to batch link; no configurable value.
+    void supabase.from("axcelerate_links").select("target_id").eq("entity", "student").limit(20000)
+      .then(({ data }) => { if (mine === request.current) setImported(new Set(((data ?? []) as { target_id: string }[]).map((r) => String(r.target_id)))); }, () => undefined);
+    setStudents(s.status === "fulfilled" ? s.value : []);
+    setEnrolments(mergeEnrolmentRows(e.status === "fulfilled" ? e.value : [], q.status === "fulfilled" ? q.value : []));
+    setNoIntake(new Map((w.status === "fulfilled" ? w.value : []).map((r) => [r.student_id, { reason: r.reason, course: r.course_code }])));
+    setTasks(Object.fromEntries(TASK_FILTERS.map(({ kind }, i) => [kind, t[i].status === "fulfilled" ? (t[i] as PromiseFulfilledResult<OpenQualificationTask[]>).value : null])));
+    setError([s, e, q].flatMap((r) => (r.status === "rejected" ? [r.reason instanceof Error ? r.reason.message : String(r.reason)] : [])).join(" "));
+  }, []);
+  useEffect(() => { void load(); return () => { request.current += 1; }; }, [load, reload, refreshKey]);
+
+  const items = useMemo<Item[] | null>(() => {
+    if (!students || !enrolments) return null;
+    const byId = new Map(students.map((s) => [s.id, s]));
+    const enrolled = new Set<string>();
+    const list: Item[] = enrolments.map((e) => { enrolled.add(e.studentId); return { key: e.id, studentId: e.studentId, student: byId.get(e.studentId) ?? null, enrolment: e }; });
+    for (const s of students) if (!enrolled.has(s.id)) list.push({ key: `s-${s.id}`, studentId: s.id, student: s, enrolment: null });
+    return list;
+  }, [students, enrolments]);
+
+  const statusOf = (i: Item): StatusTab => (i.enrolment ? (i.enrolment.status as StatusTab) : "not_enrolled");
+  const counts = useMemo(() => Object.fromEntries(TABS.map((t) => [t.id, t.id === "all" ? items?.length ?? 0 : items?.filter((i) => statusOf(i) === t.id).length ?? 0])), [items]);
+  const needsAttention = (i: Item) => todoOf(i.enrolment) > 0;
+  const taskIds = useMemo(() => (task ? new Set((tasks[task.kind] ?? []).map((x) => x.enrolmentId).filter(Boolean)) : null), [task, tasks]);
+  const term = search.trim().toLowerCase();
+  const shown = useMemo(() => (items ?? []).filter((i) => {
+    const s = i.student, e = i.enrolment;
+    if (tab !== "all" && statusOf(i) !== tab) return false;
+    if (attention && !needsAttention(i)) return false;
+    if (lonely && !noIntake.has(i.studentId)) return false;
+    if (returns && !(e && alerts.has(e.id))) return false;
+    if (usedEx && !exCounts[i.studentId]) return false;
+    if (taskIds && !(e && taskIds.has(e.id))) return false;
+    if (course && courseOf(i) !== course) return false;
+    if (cohort && (e?.homeCohort ?? "") !== cohort) return false;
+    if (agent && agentOf(i) !== agent) return false;
+    if (business && s?.businessName !== business) return false;
+    if (access && accessOf(i) !== access) return false;
+    if (stage && (s?.enrolment?.stage ?? "none") !== stage) return false;
+    if (!term) return true;
+    return [nameOf(i), s?.email, s?.phone, s?.passportNumber, s?.businessName, s?.agentName, e?.studentNumber, e?.usi, e?.email, e?.courseCode, e?.courseName,
+      e?.qualification?.coeNumber, e?.qualification?.voeNumber, ...(s?.applicationRows ?? []).flatMap((a) => [a.reference, a.course])]
+      .some((v) => (v ?? "").toLowerCase().includes(term));
+  }), [items, tab, attention, lonely, taskIds, course, cohort, agent, business, access, stage, term, noIntake, returns, alerts, usedEx, exCounts]);
+
+  const value = (i: Item, k: SortKey): string | number => k === "student" ? nameOf(i).toLowerCase() : k === "course" ? courseOf(i) ?? "~"
+    : k === "status" ? (i.enrolment?.label ?? "~" + (i.student?.enrolment?.label ?? "")) : k === "units" ? (i.enrolment?.unitsTotal ? i.enrolment.unitsDone / i.enrolment.unitsTotal : -1)
+    : k === "todo" ? todoOf(i.enrolment) : k === "access" ? accessOf(i) ?? "" : (agentOf(i) ?? "~").toLowerCase();
+  const groupOf = (i: Item) => group === "course" ? courseOf(i) ?? "No course" : group === "intake" ? i.enrolment?.homeCohort ?? "No intake"
+    : group === "status" ? i.enrolment?.label ?? "Not enrolled yet" : group === "agent" ? agentOf(i) ?? "No agent" : "";
+  const ordered = useMemo(() => {
+    const out = [...shown].sort((a, b) => { const x = value(a, sort.key), y = value(b, sort.key); const c = typeof x === "number" && typeof y === "number" ? x - y : String(x).localeCompare(String(y)); return sort.desc ? -c : c; });
+    return group === "none" ? out : out.sort((a, b) => groupOf(a).localeCompare(groupOf(b)));
+  // eslint-disable-next-line react-hooks/exhaustive-deps -- value / groupOf read sort and group only
+  }, [shown, sort, group]);
+  const pages = Math.max(1, Math.ceil(ordered.length / PAGE));
+  const at = Math.min(page, pages - 1);
+  const slice = ordered.slice(at * PAGE, at * PAGE + PAGE);
+
+  // STUDENT-PANEL (owner, 2026-12-04): a student opens in the panel over this list (?student=<id>), not on another page.
+  // rule-policy: technical student-panel 2026-12-04 owner (STUDENT-PANEL): the student record opens over the list; fixed layout, no configurable value.
+  // A link to /admin/students/<id> (other pages) opens the same panel over the list.
+  const panelId = params.get("student") || routeStudentId;
+  const toList = useCallback((next: URLSearchParams) => {
+    if (routeStudentId) navigate({ pathname: "/admin/students", search: next.toString() ? `?${next}` : "" }, { replace: true });
+    else setParams(next, { replace: true });
+  }, [navigate, routeStudentId, setParams]);
+  const openStudent = (studentId: string, extra: Record<string, string> = {}) => {
+    const next = new URLSearchParams(params);
+    // rule-policy: technical student-panel 2026-12-04 owner (STUDENT-PANEL): the student record opens over the list; fixed layout, no configurable value.
+    for (const key of ["student", "enrolment", "catchup", "tab"]) next.delete(key);
+    next.set("student", studentId);
+    for (const [key, value] of Object.entries(extra)) next.set(key, value);
+    toList(next);
+  };
+  const closeStudent = useCallback(() => {
+    const next = new URLSearchParams(window.location.search);
+    // rule-policy: technical student-panel 2026-12-04 owner (STUDENT-PANEL): the student record opens over the list; fixed layout, no configurable value.
+    for (const key of ["student", "enrolment", "catchup", "tab"]) next.delete(key);
+    toList(next);
+    setReload((n) => n + 1);
+  }, [toList]);
+  // DRAFT-WIZARD-ONLY (owner, 2026-12-08: "without finishing the full application don't open this screen; the same wizard"): a student whose
+  // only applications are unfinished drafts opens that application's wizard, not the student record.
+  // rule-policy: technical draft-wizard-only 2026-12-08 owner (DRAFT-WIZARD-ONLY): an application not submitted yet opens in the document wizard for every role; layout only, no configurable value.
+  const open = (i: Item) => {
+    const draft = i.student && !i.enrolment && draftsOnly(i.student) ? i.student.applicationRows?.[0] : null;
+    if (draft) { navigate(`/admin/applications/${draft.id}?wizard=1`); return; }
+    if (i.studentId) openStudent(i.studentId, i.enrolment ? { enrolment: i.enrolment.id } : {});
+  };
+  const panelOrder = useMemo(() => {
+    const seen = new Set<string>();
+    return ordered.flatMap((i) => i.studentId && !seen.has(i.studentId) ? (seen.add(i.studentId), [{ id: i.studentId, name: nameOf(i) || "Student" }]) : []);
+  }, [ordered]);
+  const panelAt = panelOrder.findIndex((p) => p.id === panelId);
+  const options = (pick: (i: Item) => string | null | undefined) => [...new Set((items ?? []).map(pick).filter((v): v is string => Boolean(v)))].sort();
+  const activeFilters = [course, cohort, agent, business, access, stage].filter(Boolean).length;
+  const enrolledTodo = (items ?? []).filter(needsAttention).length;
+  const chips = [
+    { id: "attention", label: "Needs attention", count: enrolledTodo, on: attention, toggle: () => setParam("attention", attention ? "" : "1"), testid: "filter-attention" },
+    { id: "nointake", label: "No batch", count: noIntake.size, on: lonely, toggle: () => setParam("nointake", lonely ? "" : "1"), testid: "filter-nointake" },
+    // rule-policy: technical deferral-return-alerts 2026-12-04 owner (DEFERRAL-RETURN-ALERTS): alerts and requests around a pause's end; no configurable value.
+    { id: "returns", label: "Deferral over / return asked", count: alerts.size, on: returns, toggle: () => setParam("returns", returns ? "" : "1"), testid: "filter-returns" },
+    { id: "exceptions", label: "CoE exceptions used", count: Object.keys(exCounts).length, on: usedEx, toggle: () => setParam("exceptions", usedEx ? "" : "1"), testid: "filter-exceptions" },
+    ...TASK_FILTERS.map((f) => ({ id: f.id, label: f.label, count: tasks[f.kind]?.length ?? 0, on: task?.id === f.id, toggle: () => setParam("task", task?.id === f.id ? "" : f.id), testid: `filter-${f.id}` })),
+  ];
+  const waiting = task ? (tasks[task.kind] ?? []).filter((x) => !x.enrolmentId) : [];
+  // rule-policy: technical imported-add-to-batch 2026-12-05 owner (IMPORTED-ADD-TO-BATCH): imported students without a batch listed with an Add to batch link; no configurable value.
+  const importedNoBatch = (students ?? []).filter((x) => imported.has(x.id) && noIntake.has(x.id)).sort((a, b) => a.name.localeCompare(b.name));
+  const head = (k: SortKey, label: string, cls = "") => <th className={`px-3 py-2 ${cls}`}>
+    <button type="button" onClick={() => { setSort((s) => ({ key: k, desc: s.key === k ? !s.desc : false })); setPage(0); }} className="inline-flex items-center gap-1 font-semibold uppercase hover:text-foreground-900">
+      {label}{sort.key === k ? <i className={sort.desc ? "ri-arrow-down-s-line" : "ri-arrow-up-s-line"} aria-hidden="true" /> : null}</button></th>;
+
+  /** Invite / Resend the sign-in invitation; once the student can sign in, email them a link to set a new password (they forgot it). */
+  const signInLink = async (s: StudentRow, acc: PortalAccess | null) => {
+    if (acc !== "active") { await actions.invite(s); return; }
+    setLinkBusy(s.id);
+    const { error: e } = await supabase.auth.resetPasswordForEmail(s.email, { redirectTo: portalPasswordResetUrl() });
+    setLinkBusy("");
+    if (e) push(e.message, "error"); else push(`Sign-in link sent to ${s.email}.`);
+  };
+  const rowMenu = (i: Item) => {
+    const s = i.student;
+    if (!s) return [];
+    const app = mainApplication(s);
+    const off = studentDisabled(s);
+    return [
+      !draftsOnly(s) ? { label: "Edit details", icon: "ri-edit-line", run: () => actions.edit(s) } : null,
+      // rule-policy: technical enrollment-form-name 2026-12-07 owner (ENROLLMENT-FORM-NAME): the application is called the Enrollment Form on the Students list; wording only, no configurable value.
+      !off && app && actions.movesFrom(app.status).length ? { label: "Change Enrollment Form status", icon: "ri-refresh-line", run: () => setStatusFor(s) } : null,
+      canInvite(s) ? { label: s.portalAccess === "invited" ? "Resend sign-in invite" : "Invite to sign in", icon: "ri-mail-send-line", run: () => void actions.invite(s) } : null,
+      app ? { label: "Open application", icon: "ri-file-list-3-line", to: `/admin/applications/${app.id}` } : null,
+      draftsOnly(s) && s.applicationRows?.[0] ? { label: "Finish application", icon: "ri-magic-line", to: `/admin/applications/${s.applicationRows[0].id}` } : null,
+      (s.applicationRows ?? []).length === 0 ? { label: "Start an application", icon: "ri-add-line", to: "/admin/applications/new" } : null,
+      off ? { label: "Switch student back on", icon: "ri-toggle-line", run: () => actions.enable(s) } : { label: "Disable student", icon: "ri-forbid-line", run: () => actions.disable(s) },
+      { label: "Delete", icon: "ri-delete-bin-line", danger: true, run: () => void actions.askDelete(s) },
+    ].filter(Boolean) as { label: string; icon: string; run?: () => void; to?: string; danger?: boolean }[];
+  };
+
+  return (
+    <div className="space-y-4" onClick={() => { setMenuFor(""); setMoveMenu(null); }}>
+      <section className="space-y-3 rounded-xl border border-background-200 bg-background-50 p-3 shadow-sm">
+        <div className="flex flex-wrap gap-1" role="tablist" aria-label="Status">
+          {/* // rule-policy: technical students-default-in-progress 2026-12-07 owner (STUDENTS-DEFAULT-IN-PROGRESS): the Students list opens on In progress; All is one click; no configurable value. */}
+          {TABS.map((t) => <button key={t.id} type="button" role="tab" aria-selected={tab === t.id} data-testid={`students-tab-${t.id}`} onClick={() => setParam("status", t.id === "active" ? "" : t.id)}
+            className={`rounded-full px-3 py-1.5 text-sm font-semibold ${tab === t.id ? "bg-foreground-900 text-white" : "text-foreground-700 hover:bg-background-100"}`}>
+            {t.label} <span className="tabular-nums opacity-70">{items ? counts[t.id] : "–"}</span></button>)}
+        </div>
+        <div className="flex flex-wrap items-center gap-2">
+          <div className="relative min-w-[240px] flex-1">
+            <i className="ri-search-line pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-foreground-400" aria-hidden="true" />
+            <input type="search" aria-label="Search students" placeholder="Search name, student number, USI, email, mobile, passport, course, CoE or reference"
+              className={`${input} pl-9`} value={search} onChange={(e) => setParam("q", e.target.value)} />
+          </div>
+          <button type="button" className={`${btn} inline-flex items-center gap-1.5 ${showFilters || activeFilters ? "border-primary-400 bg-primary-50" : ""}`} aria-expanded={showFilters} onClick={() => setShowFilters((v) => !v)}>
+            <i className="ri-filter-3-line" aria-hidden="true" /> Filters{activeFilters ? <span className="rounded-full bg-primary-600 px-1.5 text-xs text-white">{activeFilters}</span> : null}</button>
+          <div className="flex flex-wrap gap-1.5" aria-label="To do">
+            {chips.map((c) => <button key={c.id} type="button" data-testid={c.testid} aria-pressed={c.on} onClick={c.toggle}
+              className={`inline-flex items-center gap-1.5 rounded-full border px-3 py-1 text-xs font-semibold ${c.on ? "border-red-400 bg-red-50 text-red-800" : "border-background-300 text-foreground-700 hover:bg-background-100"}`}>
+              {c.label}<span className={`rounded-full px-1.5 tabular-nums ${c.count ? "bg-red-600 text-white" : "bg-background-200 text-foreground-600"}`}>{items ? c.count : "–"}</span></button>)}
+          </div>
+        </div>
+        {showFilters ? <div className="grid gap-2 border-t border-background-200 pt-3 sm:grid-cols-2 lg:grid-cols-[repeat(6,1fr)_auto]">
+          <SearchableSelect aria-label="Course" className={input} value={course} onChange={(e) => { setCourse(e.target.value); setPage(0); }}><option value="">All courses</option>{options(courseOf).map((v) => <option key={v}>{v}</option>)}</SearchableSelect>
+          <SearchableSelect aria-label="Cohort / intake" className={input} value={cohort} onChange={(e) => { setCohort(e.target.value); setPage(0); }}><option value="">All cohorts / intakes</option>{options((i) => i.enrolment?.homeCohort).map((v) => <option key={v}>{v}</option>)}</SearchableSelect>
+          <SearchableSelect aria-label="Agent" className={input} value={agent} onChange={(e) => { setAgent(e.target.value); setPage(0); }}><option value="">All agents</option>{options(agentOf).map((v) => <option key={v}>{v}</option>)}</SearchableSelect>
+          <SearchableSelect aria-label="Business" className={input} value={business} onChange={(e) => { setBusiness(e.target.value); setPage(0); }}><option value="">All businesses</option>{options((i) => i.student?.businessName).map((v) => <option key={v}>{v}</option>)}</SearchableSelect>
+          <SearchableSelect aria-label="Sign-in" className={input} value={access} onChange={(e) => { setAccess(e.target.value as PortalAccess | ""); setPage(0); }}><option value="">Any sign-in</option>
+            {(["active", "invited", "not_invited", "disabled"] as const).map((a) => <option key={a} value={a}>{PORTAL_ACCESS_LABEL[a]}</option>)}</SearchableSelect>
+          {/* // rule-policy: technical enrollment-form-name 2026-12-07 owner (ENROLLMENT-FORM-NAME): the application is called the Enrollment Form on the Students list; wording only, no configurable value. */}
+          <SearchableSelect aria-label="Enrollment Form stage" className={input} value={stage} onChange={(e) => { setStage(e.target.value as EnrolmentStage | ""); setPage(0); }} data-testid="students-enrolment-filter"><option value="">Any Enrollment Form stage</option>
+            {ENROLMENT_ORDER.map((st) => <option key={st} value={st}>{ENROLMENT_LABEL[st]}</option>)}</SearchableSelect>
+          <button type="button" className={btn} disabled={!activeFilters} onClick={() => { setCourse(""); setCohort(""); setAgent(""); setBusiness(""); setAccess(""); setStage(""); }}>Clear</button>
+        </div> : null}
+      </section>
+
+      {error ? <p role="alert" className="rounded-lg bg-red-50 p-3 text-sm text-red-700">{error}</p> : null}
+      {waiting.length ? <section className="rounded-xl border border-amber-200 bg-amber-50 p-4">
+        {/* // rule-policy: technical enrollment-form-name 2026-12-07 owner (ENROLLMENT-FORM-NAME): the application is called the Enrollment Form on the Students list; wording only, no configurable value. */}
+        <h2 className="font-semibold text-amber-900">{task?.id === "place" ? "Waiting for placement" : "Open tasks linked to Enrollment Forms"}</h2>
+        <ul className="divide-y divide-amber-200">{waiting.map((x) => <li key={x.id} data-testid="waiting-placement-item" className="space-y-1 py-2 text-sm">
+          {x.studentId ? <button type="button" className="font-semibold text-primary-700 hover:underline" onClick={() => openStudent(x.studentId!)}>{x.studentName ?? "Student"}</button> : <span>{x.studentName ?? "Student"}</span>}
+          {x.applicationId ? <> · <Link className="text-primary-700 hover:underline" to={`/admin/applications/${x.applicationId}`}>{x.applicationReference ?? "Application"}</Link></> : null}
+          <p className="text-foreground-600">{[x.title, x.detail, x.dueOn ? `by ${fmt(x.dueOn)}` : ""].filter(Boolean).join(" · ")}</p>
+        </li>)}</ul>
+      </section> : null}
+
+      {importedNoBatch.length ? <section data-testid="imported-no-batch" className="rounded-xl border border-primary-200 bg-primary-50 p-4">
+        {/* // rule-policy: technical imported-add-to-batch 2026-12-05 owner (IMPORTED-ADD-TO-BATCH): imported students without a batch listed with an Add to batch link; no configurable value. */}
+        <h2 className="font-semibold text-primary-900">Imported from aXcelerate, no batch ({importedNoBatch.length})</h2>
+        <p className="mt-0.5 text-xs text-primary-800">Add each one to a batch: pick the PreReq / Regular start from the master calendar.</p>
+        <div className="mt-2 flex flex-wrap gap-2">{importedNoBatch.map((s) => <button key={s.id} type="button" data-testid="imported-add-to-batch" onClick={() => setAssignFor(s.id)}
+          className="inline-flex items-center gap-1 rounded-full border border-primary-300 bg-white px-3 py-1 text-xs font-semibold text-primary-800 hover:bg-primary-100">
+          <i className="ri-user-add-line" aria-hidden="true" />Add to batch · {s.name || "Student"}{noIntake.get(s.id)?.course ? <span className="font-normal text-primary-700"> ({noIntake.get(s.id)?.course})</span> : null}</button>)}</div>
+      </section> : null}
+
+      <div className="overflow-hidden rounded-xl border border-background-200 bg-background-50 shadow-sm">
+        <div className="flex flex-wrap items-center justify-between gap-2 border-b border-background-200 px-3 py-2 text-xs text-foreground-600">
+          <span><b className="text-foreground-900">{items ? ordered.length : "…"}</b> shown{pages > 1 ? ` · page ${at + 1} of ${pages}` : ""}</span>
+          <label className="inline-flex items-center gap-1.5">Group by
+            <select value={group} onChange={(e) => { setGroup(e.target.value as Group); setPage(0); }} className="rounded-md border border-background-300 bg-white px-2 py-1 text-xs">
+              <option value="none">Nothing</option><option value="course">Course</option><option value="intake">Cohort / intake</option><option value="status">Status</option><option value="agent">Agent</option></select></label>
+        </div>
+        <div className="overflow-x-auto"><table className="w-full min-w-[960px] text-left text-sm" aria-label="Students">
+          <thead className="bg-background-100 text-[11px] text-foreground-500"><tr>
+            {/* // rule-policy: technical students-list-batches 2026-12-03 owner (STUDENTS-LIST-BATCHES): Assign batch, Batch column, status drop-down, current unit, sign-in link; layout and wording only, no configurable value. */}
+            {head("student", "Student")}{head("course", "Batch")}{head("status", "Student status")}<th className="px-3 py-2 font-semibold uppercase">Enrollment Form</th>{head("units", "Units")}<th className="px-3 py-2 font-semibold uppercase" title="CoE weeks over 20 h allowed (2 per student)">CoE exceptions</th>{head("access", "Sign-in")}<th className="w-10" />
+          </tr></thead>
+          <tbody>{!items ? <tr><td colSpan={8} className="p-4"><LoadingState variant="table" columns={8} label="Loading students" /></td></tr> : slice.map((i, n) => {
+            const s = i.student, e = i.enrolment;
+            const g = groupOf(i);
+            const newGroup = group !== "none" && (n === 0 || groupOf(slice[n - 1]) !== g);
+            const acc = accessOf(i);
+            const app = s ? mainApplication(s) : null;
+            // STUDENTS-APP-DROPDOWN: the application the drop-down changes (a draft too, when the student has only drafts)
+            const appRow = app ?? s?.applicationRows?.[0] ?? null;
+            const off = s ? studentDisabled(s) : false;
+            const place = e ? placements.get(e.id) : undefined;
+            const pct = e?.unitsTotal ? Math.round((e.unitsDone / e.unitsTotal) * 100) : 0;
+            const lone = noIntake.get(i.studentId);
+            const menu = rowMenu(i);
+            return <Fragment key={i.key}>
+              {newGroup ? <tr className="bg-background-100/70"><td colSpan={8} className="px-3 py-1.5 text-xs font-bold text-foreground-800">{g} <span className="font-normal text-foreground-500">({ordered.filter((x) => groupOf(x) === g).length})</span></td></tr> : null}
+              <tr onClick={() => open(i)} data-testid="students-row" className={`cursor-pointer border-t border-background-100 hover:bg-primary-50 ${off ? "bg-background-100/60 opacity-70" : ""}`}>
+                <td className="px-3 py-2">
+                  <span className="font-semibold text-foreground-950">{nameOf(i) || <span className="italic text-foreground-500">Name not read from passport yet</span>}</span>
+                  {e?.studentNumber ? <span className="ml-1 text-xs text-foreground-500">{e.studentNumber}</span> : null}
+                  {s ? <span onClick={(ev) => ev.stopPropagation()}><PersonMessageIcon phone={s.phone} name={s.name} email={s.email} /></span> : null}
+                  {/* // rule-policy: technical no-batch-label 2026-12-03 owner (NO-BATCH-LABEL): the badge reads "No batch"; label only, no configurable value. */}
+                  {e?.onCatchUp ? <span className="ml-1.5 rounded-full bg-sky-100 px-1.5 text-[11px] font-semibold text-sky-800">Catch-up</span> : null}
+                  {/* // rule-policy: technical students-list-batches 2026-12-03 owner (STUDENTS-LIST-BATCHES): Assign batch, Batch column, status drop-down, current unit, sign-in link; layout and wording only, no configurable value. */}
+                  {/* // rule-policy: technical students-app-status-all 2026-12-03 owner (STUDENTS-APP-STATUS-ALL): every application status listed, only the moves the status rules allow can be picked; Assign batch only for an Active application. No configurable value. */}
+                  <div className="truncate text-xs text-foreground-500">{s?.email || e?.email || ""}</div>
+                </td>
+                <td className="px-3 py-2 text-xs" onClick={(ev) => { if (place?.batches.length) ev.stopPropagation(); }}><div className="font-semibold text-foreground-900">{courseOf(i) ?? "—"}</div>
+                  {/* // rule-policy: technical students-list-batches 2026-12-03 owner (STUDENTS-LIST-BATCHES): Assign batch, Batch column, status drop-down, current unit, sign-in link; layout and wording only, no configurable value. */}
+                  {place?.batches.length ? <div className="mt-0.5 flex max-w-[18rem] flex-wrap gap-1">{place.batches.map((b) => <button type="button" key={b.id} data-testid="students-batch-link"
+                    title={`Open the batch: ${BATCH_KIND[b.type] ?? b.type} · ${b.name}`} onClick={(ev) => { ev.stopPropagation(); setBatchOpen({ id: b.id, name: b.name }); }}
+                    className={`max-w-[17rem] truncate rounded border px-1.5 py-px text-[10px] font-semibold hover:underline focus-visible:outline focus-visible:outline-2 focus-visible:outline-primary-600 ${BATCH_TONE[b.type] ?? "border-background-300 bg-background-100"}`}>{BATCH_KIND[b.type] ?? b.type} · {b.name}</button>)}</div>
+                    // rule-policy: technical no-batch-finished 2026-12-06 owner (NO-BATCH-FINISHED): a withdrawn / completed Qualification shows its status, not "no batch"; no configurable value.
+                    : <div className="text-foreground-500">{e ? (CURRENT_ENROLMENT.includes(e.status ?? "") ? "no batch" : `Qualification ${String(e.status ?? "").replace(/_/g, " ")}`) : app ? "from the Enrollment Form" : "no Enrollment Form"}</div>}
+                  {/* // rule-policy: technical students-rejoin 2026-12-04 owner (STUDENTS-REJOIN): Rejoin and Add to batch buttons on the Students list; the database decides; no configurable value. */}
+                  {e && (e.status === "deferred" || e.status === "suspended" || e.pause) ? <button type="button" data-testid="students-rejoin" onClick={(ev) => { ev.stopPropagation(); setRejoinFor(e); }}
+                    title={`Bring ${e.studentName ?? "the student"} back: return date, gap check, rejoin the home cohort, catch-up plan`}
+                    className="mt-1 inline-flex items-center gap-1 rounded-full border border-sky-300 bg-sky-50 px-2 py-0.5 text-[11px] font-semibold text-sky-800 hover:bg-sky-100"><i className="ri-login-circle-line" aria-hidden="true" />Rejoin</button>
+                    // rule-policy: technical students-rejoin 2026-12-04 owner (STUDENTS-REJOIN): Rejoin and Add to batch buttons on the Students list; the database decides; no configurable value.
+                    : (e && CURRENT_ENROLMENT.includes(e.status ?? "") && !place?.batches.length) || (lone && !["withdrawn", "rejected", "completed"].includes(app?.status ?? ""))
+                    ? <button type="button" data-testid="students-add-to-batch" onClick={(ev) => { ev.stopPropagation(); setAssignFor(i.studentId); }}
+                      className="mt-1 inline-flex items-center gap-1 rounded-full border border-primary-300 bg-primary-50 px-2 py-0.5 text-[11px] font-semibold text-primary-800 hover:bg-primary-100"><i className="ri-user-add-line" aria-hidden="true" />Add to batch</button> : null}
+                  {/* // rule-policy: technical students-list-batches 2026-12-03 owner (STUDENTS-LIST-BATCHES): Assign batch, Batch column, status drop-down, current unit, sign-in link; layout and wording only, no configurable value. */}
+                  {/* // rule-policy: technical catch-up-from-list 2026-12-07 owner (CATCH-UP-FROM-LIST): units missed during a deferral, shown on the list; no configurable value. */}
+                  {(() => {
+                    if (!e || !["tentative", "active"].includes(e.status ?? "")) return null;
+                    const inCatchUp = new Set((place?.batches ?? []).filter((b) => b.type === "catch_up").map((b) => b.name));
+                    const todo = (catchUpDue.get(e.id) ?? []).filter((u) => !u.batch || !inCatchUp.has(u.batch));
+                    return todo.length ? <button type="button" data-testid="students-assign-catch-up" onClick={(ev) => { ev.stopPropagation(); void openCatchUp(e.id, e.studentId, e.type === "CoE", todo); }}
+                      title={`Missed during the deferral: ${todo.map((u) => u.code).join(", ")}`}
+                      className="mt-1 inline-flex items-center gap-1 rounded-full border border-sky-300 bg-sky-50 px-2 py-0.5 text-[11px] font-semibold text-sky-800 hover:bg-sky-100"><i className="ri-calendar-schedule-line" aria-hidden="true" />Assign catch-up batch ({todo.length} unit{todo.length === 1 ? "" : "s"})</button> : null;
+                  })()}</td>
+                <td className="relative px-3 py-2" onClick={(ev) => ev.stopPropagation()}>
+                  {/* // rule-policy: technical students-list-status 2026-12-03 owner (STUDENTS-LIST-STATUS): student status and application status in their own columns, units finished with the enrolment view; layout and wording only, no configurable value. */}
+                  {e ? <button type="button" aria-haspopup="listbox" aria-expanded={moveMenu?.key === i.key} data-testid="students-status-menu"
+                    /* // rule-policy: technical students-list-status 2026-12-03 owner (STUDENTS-LIST-STATUS): student status and application status in their own columns, units finished with the enrolment view; layout and wording only, no configurable value. */
+                    onClick={() => { if (moveMenu?.key === i.key) { setMoveMenu(null); return; } setMoveMenu({ key: i.key, q: null }); void getQualification(e.id).then((q) => setMoveMenu((m) => (m?.key === i.key ? { key: i.key, q } : m)), (err) => { setMoveMenu(null); push(err instanceof Error ? err.message : String(err), "error"); }); }}
+                    className="inline-flex w-36 items-center justify-between gap-1 rounded-md border border-background-300 bg-white px-2 py-1 text-left text-xs font-semibold text-foreground-900 shadow-sm hover:border-primary-400">
+                    {/* // rule-policy: technical students-list-status 2026-12-03 owner (STUDENTS-LIST-STATUS): student status and application status in their own columns, units finished with the enrolment view; layout and wording only, no configurable value. */}
+                    <span className="inline-flex min-w-0 items-center gap-1.5"><span className={`h-2.5 w-2.5 shrink-0 rounded-full border ${qualificationTone(e.status)}`} /><span className="truncate">{e.label}</span></span>
+                    <i className="ri-arrow-down-s-line text-foreground-500" aria-hidden="true" /></button>
+                    // rule-policy: technical students-list-status 2026-12-03 owner (STUDENTS-LIST-STATUS): student status and application status in their own columns, units finished with the enrolment view; layout and wording only, no configurable value.
+                    : s && off ? <span className={`rounded-full border px-2 py-0.5 text-[11px] font-semibold ${ACCESS_TONE.disabled}`}>Switched off</span>
+                    : <span className="text-xs text-foreground-400">Not enrolled</span>}
+                  {/* // rule-policy: technical deferral-requests 2026-12-04 owner (DEFERRAL-REQUESTS): a waiting request is shown under the status; no configurable value. */}
+                  {e && deferrals.has(e.id) ? <button type="button" data-testid="students-deferral-requested" onClick={() => { void getQualification(e.id).then((q) => setDeferring({ q }), (err) => push(err instanceof Error ? err.message : String(err), "error")); }}
+                    title={`Deferral requested: ${formatQualificationDate(deferrals.get(e.id)?.effectiveOn ?? "")} to ${formatQualificationDate(deferrals.get(e.id)?.resumeDate ?? "")}, waiting for an Admin`}
+                    className="mt-1 flex items-center gap-1 rounded-full border border-amber-300 bg-amber-50 px-2 py-0.5 text-[11px] font-semibold text-amber-900 hover:bg-amber-100"><i className="ri-time-line" aria-hidden="true" />Deferral requested</button> : null}
+                  {/* // rule-policy: technical deferral-return-alerts 2026-12-04 owner (DEFERRAL-RETURN-ALERTS): alerts and requests around a pause's end; no configurable value. */}
+                  {e && alerts.has(e.id) ? <button type="button" data-testid="students-deferral-alert" onClick={() => setAlertFor(alerts.get(e.id)!)}
+                    className={`mt-1 flex items-center gap-1 rounded-full border px-2 py-0.5 text-[11px] font-semibold ${alerts.get(e.id)!.request ? "border-sky-300 bg-sky-50 text-sky-900 hover:bg-sky-100" : "border-red-300 bg-red-50 text-red-800 hover:bg-red-100"}`}>
+                    <i className={alerts.get(e.id)!.request ? "ri-user-received-line" : "ri-alarm-warning-line"} aria-hidden="true" />{alertLabel(alerts.get(e.id)!)}</button> : null}
+                  {/* // rule-policy: technical students-list-status 2026-12-03 owner (STUDENTS-LIST-STATUS): student status and application status in their own columns, units finished with the enrolment view; layout and wording only, no configurable value. */}
+                  {moveMenu?.key === i.key ? <div role="listbox" className="absolute left-3 top-[calc(100%-4px)] z-30 w-44 overflow-hidden rounded-md border border-background-300 bg-white py-1 text-left shadow-lg">
+                    {/* // rule-policy: technical students-list-status 2026-12-03 owner (STUDENTS-LIST-STATUS): student status and application status in their own columns, units finished with the enrolment view; layout and wording only, no configurable value. */}
+                    <p className="px-3 pb-1 pt-0.5 text-[10px] font-semibold uppercase tracking-wide text-foreground-500">Change to</p>
+                    {!moveMenu.q ? <p className="px-3 py-1.5 text-xs"><LoadingState variant="inline" label="Loading" /></p> : moveMenu.q.moves.length ? moveMenu.q.moves.flatMap((m) => m.status !== "deferred" ? [m] : e && deferrals.has(e.id)
+                      // rule-policy: technical deferral-requests 2026-12-04 owner (DEFERRAL-REQUESTS): Deferred is requested, then approved or rejected by an Admin; no configurable value.
+                      ? (moveMenu.q?.canChange ? [{ status: "deferral-approve", label: "Deferral approved" }, { status: "deferral-reject", label: "Deferral rejected" }] : [{ status: "deferral-view", label: "Deferral requested (waiting)" }])
+                      // rule-policy: technical deferral-admin-direct 2026-12-04 owner (DEFERRAL-ADMIN-DIRECT): an Admin defers or rejects, never requests; other staff request; no configurable value.
+                      : [moveMenu.q?.canChange ? { status: "deferral-direct", label: "Deferred" } : { status: "deferral-request", label: "Deferral requested" }]).map((m) => <button key={m.status} type="button" role="option" aria-selected={false}
+                      /* // rule-policy: technical students-list-status 2026-12-03 owner (STUDENTS-LIST-STATUS): student status and application status in their own columns, units finished with the enrolment view; layout and wording only, no configurable value. */
+                      onClick={() => { const q = moveMenu.q as QualificationDetail; setMoveMenu(null); if (m.status.startsWith("deferral-")) setDeferring({ q, decision: m.status === "deferral-approve" ? "approve" : m.status === "deferral-reject" ? "reject" : undefined }); else setChanging({ q, to: m.status }); }}
+                      className="flex w-full items-center gap-2 px-3 py-1.5 text-left text-xs font-medium text-foreground-800 hover:bg-primary-50"><span className={`h-2.5 w-2.5 rounded-full border ${m.status === "deferral-reject" ? "border-red-400 bg-red-100" : m.status === "deferral-approve" ? "border-emerald-400 bg-emerald-100" : qualificationTone(m.status.startsWith("deferral-") ? "deferred" : m.status)}`} />{m.label}</button>)
+                      // rule-policy: technical students-list-status 2026-12-03 owner (STUDENTS-LIST-STATUS): student status and application status in their own columns, units finished with the enrolment view; layout and wording only, no configurable value.
+                      : <p className="px-3 py-1.5 text-xs text-foreground-500">No change from here.</p>}
+                  </div> : null}
+                </td>
+                <td className="px-3 py-2" onClick={(ev) => ev.stopPropagation()}>
+                  {/* // rule-policy: technical students-list-status 2026-12-03 owner (STUDENTS-LIST-STATUS): student status and application status in their own columns, units finished with the enrolment view; layout and wording only, no configurable value. */}
+                  {/* // rule-policy: technical students-app-dropdown 2026-12-03 owner (STUDENTS-APP-DROPDOWN): the application status is always a drop-down (drafts too; no application offers Start an application); only the moves the status rules allow can be picked. No configurable value. */}
+                  {s && appRow ? <SearchableSelect aria-label={`Enrollment Form status for ${s.name || s.email}`} value={appRow.status} disabled={actions.busyId === s.id || off}
+                      onChange={(ev) => { const v = ev.target.value; if (v === "__finish") navigate(`/admin/applications/${appRow.id}`); else actions.pickStatus(s, v); }}
+                      className={`w-40 cursor-pointer rounded-md border px-2 py-1 text-xs font-semibold ${APP_TONE}`}>
+                      {/* // rule-policy: technical students-app-dropdown 2026-12-03 owner (STUDENTS-APP-DROPDOWN): the current status and Finish the application for a draft; no configurable value. */}
+                      <option value={appRow.status}>{actions.busyId === s.id ? "Saving…" : actions.statusLabel(appRow.status)}</option>
+                      {appRow.status === "draft" ? <option value="__finish">Finish the Enrollment Form…</option> : null}
+                      {/* // rule-policy: technical students-app-dropdown 2026-12-03 owner (STUDENTS-APP-DROPDOWN): the application status is always a drop-down (drafts too; no application offers Start an application); only the moves the status rules allow can be picked. No configurable value. */}
+                      {actions.allStatuses.filter((x) => x.value !== appRow.status).map((x) => { const ok = actions.movesFrom(appRow.status).some((a) => a.to === x.value);
+                        return <option key={x.value} value={x.value} disabled={!ok} title={ok ? "" : `Not allowed from ${actions.statusLabel(appRow.status)} by the status rules (Manage Rules), or it would go back: a status only moves forward`}>
+                          {x.label}{ok ? "" : " · not from here"}</option>; })}
+                      <option value="__inactive">Inactive (switch off student)</option></SearchableSelect>
+                    : s ? /* // rule-policy: technical enrollment-form-name 2026-12-07 owner (ENROLLMENT-FORM-NAME): the application is called the Enrollment Form on the Students list; wording only, no configurable value. */ <SearchableSelect aria-label={`Enrollment Form for ${s.name || s.email}`} value="" disabled={off}
+                      onChange={(ev) => { if (ev.target.value === "__start") navigate("/admin/applications/new"); }}
+                      className="w-40 cursor-pointer rounded-md border border-background-300 bg-white px-2 py-1 text-xs font-semibold text-foreground-500">
+                      {/* // rule-policy: technical enrollment-form-name 2026-12-07 owner (ENROLLMENT-FORM-NAME): the application is called the Enrollment Form on the Students list; wording only, no configurable value. */}
+                      <option value="">No Enrollment Form</option>
+                      <option value="__start">Start an Enrollment Form…</option></SearchableSelect>
+                    : /* // rule-policy: technical enrollment-form-name 2026-12-07 owner (ENROLLMENT-FORM-NAME): the application is called the Enrollment Form on the Students list; wording only, no configurable value. */ <span className="text-xs text-foreground-400">No Enrollment Form</span>}
+                </td>
+                {/* // rule-policy: technical students-list-status 2026-12-03 owner (STUDENTS-LIST-STATUS): student status and application status in their own columns, units finished with the enrolment view; layout and wording only, no configurable value. */}
+                <td className="px-3 py-2" onClick={(ev) => { if (e) { ev.stopPropagation(); setUnitsFor({ enrolmentId: e.id, studentId: i.studentId, name: nameOf(i) }); } }}>
+                  {e ? <button type="button" data-testid="students-units-open" title="See the units: Regular, PreReq and catch-up batches"
+                    className="group inline-flex flex-col items-start rounded-md px-1 py-0.5 text-left hover:bg-primary-50">
+                    <span className="inline-flex items-center gap-1.5"><span className="h-1.5 w-16 rounded-full bg-background-200"><span className="block h-1.5 rounded-full bg-primary-500" style={{ width: `${pct}%` }} /></span>
+                      <span className="text-xs font-semibold tabular-nums text-primary-800 underline decoration-dotted underline-offset-2 group-hover:text-primary-900">{e.unitsDone} of {e.unitsTotal} finished</span></span>
+                    {/* // rule-policy: technical students-list-status 2026-12-03 owner (STUDENTS-LIST-STATUS): student status and application status in their own columns, units finished with the enrolment view; layout and wording only, no configurable value. */}
+                    {place?.current.length ? <span className="mt-0.5 text-[11px] text-foreground-700"><span className="mr-1 inline-block h-1.5 w-1.5 rounded-full bg-green-500 align-middle" />Now: <b>{place.current.join(", ")}</b></span> : <span className="mt-0.5 text-[11px] text-foreground-400">no unit running today</span>}
+                  {/* // rule-policy: technical students-list-status 2026-12-03 owner (STUDENTS-LIST-STATUS): student status and application status in their own columns, units finished with the enrolment view; layout and wording only, no configurable value. */}
+                  </button> : <span className="text-xs text-foreground-400">not enrolled</span>}</td>
+                {/* // rule-policy: technical coe-week-exception 2026-12-04 owner (COE-WEEK-EXCEPTION): exceptions used of the 2 a student has; no configurable value. */}
+                <td className="px-3 py-2 text-xs tabular-nums" data-testid="students-exceptions">{exCounts[i.studentId]
+                  ? <button type="button" onClick={(ev) => { ev.stopPropagation(); openStudent(i.studentId, { tab: "progress" }); }} title="See the weeks on Progress & attendance"
+                    className={`rounded-full px-2 py-0.5 font-semibold ${exCounts[i.studentId] >= 2 ? "bg-red-100 text-red-800" : "bg-amber-100 text-amber-900"}`}>{exCounts[i.studentId]} of 2</button>
+                  : e?.type === "CoE" ? <span className="text-foreground-400">0 of 2</span> : <span className="text-foreground-300">—</span>}</td>
+                <td className="px-3 py-2" onClick={(ev) => ev.stopPropagation()}>{acc ? <span className="inline-flex flex-wrap items-center gap-1.5">
+                  <span className={`rounded-full border px-2 py-0.5 text-[11px] font-semibold ${ACCESS_TONE[acc]}`}>{PORTAL_ACCESS_LABEL[acc]}</span>
+                  {/* // rule-policy: technical students-list-batches 2026-12-03 owner (STUDENTS-LIST-BATCHES): Assign batch, Batch column, status drop-down, current unit, sign-in link; layout and wording only, no configurable value. */}
+                  {s && s.email && acc !== "disabled" ? <button type="button" disabled={actions.busyId === s.id || linkBusy === s.id} onClick={() => void signInLink(s, acc)}
+                    className="text-xs font-semibold text-primary-700 hover:underline disabled:opacity-50">{linkBusy === s.id ? "Sending…" : acc === "active" ? "Send sign-in link" : acc === "invited" ? "Resend" : "Invite"}</button> : null}
+                </span> : <span className="text-xs text-foreground-400">—</span>}</td>
+                <td className="relative px-2 py-2 text-right" onClick={(ev) => ev.stopPropagation()}>
+                  {menu.length ? <button type="button" aria-label={`Actions for ${nameOf(i) || "student"}`} aria-haspopup="menu" aria-expanded={menuFor === i.key} data-testid="students-row-menu"
+                    onClick={() => setMenuFor(menuFor === i.key ? "" : i.key)} className="rounded-md border border-background-300 px-2 py-0.5 font-bold text-foreground-600 hover:bg-background-100">⋯</button> : null}
+                  {menuFor === i.key ? <div role="menu" className="absolute right-2 top-full z-30 w-60 overflow-hidden rounded-lg border border-background-200 bg-white py-1 text-left shadow-lg">
+                    {menu.map((m) => m.to ? <Link key={m.label} role="menuitem" to={m.to} className="flex items-center gap-2 px-3 py-2 text-sm text-foreground-800 hover:bg-background-100"><i className={m.icon} aria-hidden="true" />{m.label}</Link>
+                      : <button key={m.label} type="button" role="menuitem" onClick={() => { setMenuFor(""); m.run?.(); }}
+                        className={`flex w-full items-center gap-2 px-3 py-2 text-left text-sm hover:bg-background-100 ${m.danger ? "text-red-700" : "text-foreground-800"}`}><i className={m.icon} aria-hidden="true" />{m.label}</button>)}
+                  </div> : null}
+                </td>
+              </tr>
+            </Fragment>;
+          })}
+            {items && !slice.length ? <tr><td colSpan={8} className="p-8 text-center text-sm text-foreground-500">{items.length ? "No students match. Check the spelling, or choose another tab or filter." : "No students yet. Add a student, or import them from aXcelerate."}</td></tr> : null}</tbody>
+        </table></div>
+        {pages > 1 ? <div className="flex items-center justify-end gap-2 border-t border-background-200 px-3 py-2 text-xs">
+          <button type="button" disabled={at === 0} onClick={() => setPage(at - 1)} className="rounded-md border border-background-300 px-2 py-1 font-semibold disabled:opacity-40">Previous</button>
+          <span>{at * PAGE + 1}–{Math.min(ordered.length, at * PAGE + PAGE)} of {ordered.length}</span>
+          <button type="button" disabled={at >= pages - 1} onClick={() => setPage(at + 1)} className="rounded-md border border-background-300 px-2 py-1 font-semibold disabled:opacity-40">Next</button>
+        </div> : null}
+      </div>
+
+      {/* // rule-policy: technical students-batch-drawer 2026-12-07 owner (STUDENTS-BATCH-DRAWER): a batch chip on the Students list opens the batch in a drawer over the list; layout only, no configurable value. */}
+      {/* COHORTS-DRAWER-WHOLE-VIEW (owner, 2026-12-07: "open whole page view; you can extend the drawer but make the whole view visible"): the drawer
+          spans the screen and shows the whole Cohorts view (courses, CoE / VoE, batches, detail), locked to the clicked batch (COHORTS-DRAWER-LOCKED). */}
+      {/* // rule-policy: technical cohorts-drawer-whole-view 2026-12-07 owner (COHORTS-DRAWER-WHOLE-VIEW): a full-width drawer with the whole Cohorts view; layout only, no configurable value. */}
+      {batchOpen ? <Drawer title={batchOpen.name} onClose={() => setBatchOpen(null)} width="full" testId="students-batch-drawer">
+        <Suspense fallback={<LoadingState variant="panel" rows={4} label="Loading the batch" />}><CohortsPage focusBatch={batchOpen.id} /></Suspense>
+      </Drawer> : null}
+      {statusFor ? (() => {
+        const app = mainApplication(statusFor);
+        // rule-policy: technical enrollment-form-name 2026-12-07 owner (ENROLLMENT-FORM-NAME): the application is called the Enrollment Form on the Students list; wording only, no configurable value.
+        return <Modal open title={`Change the Enrollment Form status of ${statusFor.name || statusFor.email}`} width="max-w-md" onClose={() => setStatusFor(null)}>
+          <p className="mb-2 text-sm text-foreground-700">{app ? `${[app.course, app.reference].filter(Boolean).join(" · ")} is ${actions.statusLabel(app.status)}.` : ""}</p>
+          {/* // rule-policy: technical status-dialogs 2026-12-07 owner (STATUS-DIALOGS): statuses with a dialog open it; status keys and wording only, no configurable value. */}
+          <div className="space-y-1">{app ? actions.movesFrom(app.status).map((a) => <button key={moveKey(a)} type="button" className={`${btn} block w-full text-left`}
+            onClick={() => { actions.pickStatus(statusFor, a.to ?? ""); setStatusFor(null); }}>{a.kind === "induction" ? "Active (record induction)" : a.to === "active" ? "Active (choose intake)" : actions.statusLabel(a.to ?? "")}</button>) : null}</div>
+        </Modal>;
+      })() : null}
+      {actions.dialogs}
+      {/* // rule-policy: technical students-list-batches 2026-12-03 owner (STUDENTS-LIST-BATCHES): Assign batch, Batch column, status drop-down, current unit, sign-in link; layout and wording only, no configurable value. */}
+      {unitsFor ? <Modal open title={`Units · ${unitsFor.name || "Student"}`} width="max-w-6xl" onClose={() => { setUnitsFor(null); setReload((n) => n + 1); }}>
+        <div className="mb-2 flex justify-end"><button type="button" onClick={() => { const u = unitsFor; setUnitsFor(null); openStudent(u.studentId, { enrolment: u.enrolmentId }); }} className="inline-flex items-center gap-1 text-sm font-semibold text-primary-700 hover:underline">
+          <i className="ri-side-bar-line" aria-hidden="true" />Open student</button></div>
+        {/* // rule-policy: technical students-list-status 2026-12-03 owner (STUDENTS-LIST-STATUS): student status and application status in their own columns, units finished with the enrolment view; layout and wording only, no configurable value. */}
+        <EnrolmentDetail key={unitsFor.enrolmentId} id={unitsFor.enrolmentId} compact onChanged={async () => { setReload((n) => n + 1); }} />
+      </Modal> : null}
+      {/* // rule-policy: technical students-list-status 2026-12-03 owner (STUDENTS-LIST-STATUS): student status and application status in their own columns, units finished with the enrolment view; layout and wording only, no configurable value. */}
+      {assignFor ? <EnrolInBatch key={assignFor} studentId={assignFor} imported={imported.has(assignFor)} open onClose={() => setAssignFor("")} onDone={() => setReload((n) => n + 1)} /> : null}
+      {/* // rule-policy: technical students-rejoin 2026-12-04 owner (STUDENTS-REJOIN): Rejoin and Add to batch buttons on the Students list; the database decides; no configurable value. */}
+      {rejoinFor ? <ReturnWizard enrolmentId={rejoinFor.id} studentName={rejoinFor.studentName ?? "Student"} studentId={rejoinFor.studentId} coe={rejoinFor.type === "CoE"} pauseStart={rejoinFor.pause?.start ?? null}
+        expectedReturn={returnOn ?? rejoinFor.pause?.expectedReturn ?? rejoinFor.qualification?.resumeDate ?? null} onClose={() => { setRejoinFor(null); setReturnOn(null); }}
+        onDone={(msg) => { setRejoinFor(null); push(msg, "success"); setReload((n) => n + 1); }} /> : null}
+      {panelId ? <StudentPanel id={panelId} name={panelAt >= 0 ? panelOrder[panelAt].name : undefined}
+        prev={panelAt > 0 ? panelOrder[panelAt - 1] : null} next={panelAt >= 0 && panelAt < panelOrder.length - 1 ? panelOrder[panelAt + 1] : null}
+        onPick={(sid) => openStudent(sid)} onClose={closeStudent} /> : null}
+      {/* // rule-policy: technical catch-up-from-list 2026-12-07 owner (CATCH-UP-FROM-LIST): units missed during a deferral, shown on the list; no configurable value. */}
+      {catchUpFor ? <CatchUpDaysDialog enrolmentId={catchUpFor.enrolmentId} groupId={catchUpFor.groupId} studentId={catchUpFor.studentId} coe={catchUpFor.coe} units={catchUpFor.units}
+        onClose={() => setCatchUpFor(null)} onDone={(msg) => { setCatchUpFor(null); push(msg, "success"); setReload((n) => n + 1); }} /> : null}
+      {alertFor ? <DeferralAlertDialog alert={alertFor} onClose={() => setAlertFor(null)} onDone={(msg) => { setAlertFor(null); push(msg, "success"); setReload((n) => n + 1); }}
+        onResume={(on) => { const row = (enrolments ?? []).find((x) => x.id === alertFor.enrolmentId) ?? null; setAlertFor(null); setReturnOn(on); setRejoinFor(row); }} /> : null}
+      {deferring ? <DeferralDialog q={deferring.q} decision={deferring.decision} onClose={() => setDeferring(null)} onDone={(msg) => { setDeferring(null); push(msg); setReload((n) => n + 1); }} /> : null}
+      {changing ? <ChangeStatusDialog q={changing.q} initial={changing.to} onClose={() => setChanging(null)} onDone={(msg) => { setChanging(null); push(msg); setReload((n) => n + 1); }} /> : null}
+    </div>
+  );
+}

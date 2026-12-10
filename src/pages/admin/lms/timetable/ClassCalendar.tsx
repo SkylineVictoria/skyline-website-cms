@@ -1,9 +1,12 @@
 // Every class as a month, week or day calendar, with filters (course › intake, trainer, room, student) and a class's details.
+import LoadingState from "@/components/ui/LoadingState";
 import { useEffect, useMemo, useState } from "react";
 import { Link } from "react-router-dom";
 import { Button, Modal, Select } from "@/pages/admin/components/ui";
 import { addDays, mondayOf, shortDate, timeRange, todayIso } from "@/pages/admin/lib/rto";
 import CantRunDialog from "@/pages/admin/components/rto/CantRunDialog";
+import TrainerAttendanceDialog from "@/components/timetable/TrainerAttendanceDialog";
+import { TENTATIVE_BOX, TENTATIVE_TIP, TentativeTag } from "@/pages/admin/lib/tentative";
 import { courseColour, loadCalendar, loadClassStudents, overlaps, trainerNames, type CalClass, type CalFilter, type CalPeople, type ClassStudent } from "./calendarData";
 
 type View = "month" | "week" | "day";
@@ -67,9 +70,9 @@ export default function ClassCalendar({ people, fixed = {}, showFilters = true, 
   });
 
   const card = (c: CalClass, compact = false) => (
-    <button key={c.id} type="button" onClick={() => setOpen(c)} title={clash.get(c.id) ?? `${c.courseCode} ${c.batch} · ${c.unitCode ?? ""} ${c.unitName ?? ""}`}
-      className={`block w-full rounded-md border px-2 py-1 text-left text-xs ${courseColour(c.courseId)} ${c.prerequisite ? "border-dashed" : ""} ${clash.has(c.id) ? "ring-2 ring-red-500" : ""}`}>
-      <span className="font-semibold">{timeRange(c.start, c.end)}</span> · {c.courseCode} {c.batch}
+    <button key={c.id} type="button" onClick={() => setOpen(c)} title={clash.get(c.id) ?? `${c.courseCode} ${c.batch} · ${c.unitCode ?? ""} ${c.unitName ?? ""}${c.tentative ? `\nNo students: ${TENTATIVE_TIP}` : ""}`}
+      className={`block w-full rounded-md border px-2 py-1 text-left text-xs ${courseColour(c.courseId)} ${c.prerequisite ? "border-dashed" : ""} ${c.tentative ? TENTATIVE_BOX : ""} ${clash.has(c.id) ? "ring-2 ring-red-500" : ""}`}>
+      <span className="font-semibold">{timeRange(c.start, c.end)}</span> · {c.courseCode} {c.batch}{c.tentative ? <> <TentativeTag /></> : null}
       {compact ? (c.unitCode ? <span className="block truncate opacity-80">{c.unitCode}</span> : null) : <>
         <span className="block truncate">{c.unitCode} {c.unitName}</span>
         <span className="block truncate opacity-80">{c.room ?? "No room"} · {trainerNames(c)} · {c.students} student{c.students === 1 ? "" : "s"}</span>
@@ -126,10 +129,10 @@ export default function ClassCalendar({ people, fixed = {}, showFilters = true, 
                 {lay(byDay.get(d) ?? []).map(({ c, lane, lanes }) => {
                   const top = ((mins(c.start) - first * 60) / 60) * HOUR; const height = Math.max(22, ((mins(c.end) - mins(c.start)) / 60) * HOUR - 2);
                   return (
-                    <button key={c.id} type="button" onClick={() => setOpen(c)} title={clash.get(c.id) ?? `${timeRange(c.start, c.end)} · ${c.courseCode} ${c.batch} · ${c.unitCode ?? ""} ${c.unitName ?? ""}`}
-                      className={`absolute z-10 flex flex-col justify-start overflow-hidden rounded-md border px-1.5 py-1 text-left text-xs leading-tight shadow-sm ${courseColour(c.courseId)} ${c.prerequisite ? "border-dashed" : ""} ${clash.has(c.id) ? "ring-2 ring-red-500" : ""}`}
+                    <button key={c.id} type="button" onClick={() => setOpen(c)} title={clash.get(c.id) ?? `${timeRange(c.start, c.end)} · ${c.courseCode} ${c.batch} · ${c.unitCode ?? ""} ${c.unitName ?? ""}${c.tentative ? `\nNo students: ${TENTATIVE_TIP}` : ""}`}
+                      className={`absolute z-10 flex flex-col justify-start overflow-hidden rounded-md border px-1.5 py-1 text-left text-xs leading-tight shadow-sm ${courseColour(c.courseId)} ${c.prerequisite ? "border-dashed" : ""} ${c.tentative ? TENTATIVE_BOX : ""} ${clash.has(c.id) ? "ring-2 ring-red-500" : ""}`}
                       style={{ top, height, left: `calc(${(lane / lanes) * 100}% + 2px)`, width: `calc(${100 / lanes}% - 4px)` }}>
-                      <span className="block font-semibold">{timeRange(c.start, c.end)}</span>
+                      <span className="flex items-center gap-1 font-semibold">{timeRange(c.start, c.end)}{c.tentative ? <TentativeTag /> : null}</span>
                       <span className="block truncate">{c.courseCode} {c.batch}{c.unitCode ? ` · ${c.unitCode}` : ""}</span>
                       {height > 64 ? <span className="block truncate opacity-80">{c.room ?? "No room"} · {trainerNames(c)}</span> : null}
                       {height > 84 ? <span className="block truncate opacity-80">{c.students} student{c.students === 1 ? "" : "s"}{days.length === 1 && c.unitName ? ` · ${c.unitName}` : ""}</span> : null}
@@ -161,7 +164,7 @@ export default function ClassCalendar({ people, fixed = {}, showFilters = true, 
         <Button size="sm" variant="outline" onClick={() => setAnchor(todayIso())}>Today</Button>
         <Button size="sm" variant="outline" onClick={() => step(1)} aria-label="Next"><i className="ri-arrow-right-s-line" aria-hidden="true" /></Button>
         <h3 className="ml-1 font-heading text-lg font-semibold text-foreground-950">{title}</h3>
-        <span className="ml-auto text-sm text-foreground-500">{classes ? `${classes.length} class${classes.length === 1 ? "" : "es"}` : "Loading…"}{clash.size ? ` · ${clash.size} in a clash` : ""}</span>
+        <span className="ml-auto text-sm text-foreground-500">{classes ? `${classes.length} class${classes.length === 1 ? "" : "es"}` : <LoadingState variant="inline" label="Loading classes" />}{clash.size ? ` · ${clash.size} in a clash` : ""}</span>
       </div>
 
       {showFilters && people ? (
@@ -214,9 +217,12 @@ export default function ClassCalendar({ people, fixed = {}, showFilters = true, 
   );
 }
 
-function ClassDetails({ c, clash, onClose, onChanged }: { c: CalClass; clash?: string; onClose: () => void; onChanged: () => void }) {
+/** A class: details, its students, the register (phase 4) and "Can't run…". Also opened from the Today list. */
+export function ClassDetails({ c, clash, onClose, onChanged }: { c: CalClass; clash?: string; onClose: () => void; onChanged: () => void }) {
   const [students, setStudents] = useState<ClassStudent[] | null>(null);
   const [cantRun, setCantRun] = useState(false);
+  const [marking, setMarking] = useState(false);
+  const [saved, setSaved] = useState(false);
   const [error, setError] = useState("");
   useEffect(() => {
     let live = true;
@@ -227,16 +233,21 @@ function ClassDetails({ c, clash, onClose, onChanged }: { c: CalClass; clash?: s
     }
     return () => { live = false; };
   }, [c.id, c.prerequisite, c.studentList]);
+  if (marking) return <TrainerAttendanceDialog sessionId={c.id} title={`${shortDate(c.date)} ${timeRange(c.start, c.end)} · ${c.unitCode ?? ""} · ${c.courseCode} ${c.batch}`}
+    onClose={() => (saved ? onChanged() : setMarking(false))} onSaved={() => setSaved(true)} />;
+  const canMark = !c.prerequisite && !!c.unitCode && c.status !== "cancelled" && c.date <= todayIso();
   if (cantRun) return <CantRunDialog sessionId={c.id} onClose={() => setCantRun(false)} onDone={(msg) => { window.alert(msg); onChanged(); }} />;
   const row = (label: string, value: string) => <div><dt className="text-xs text-foreground-500">{label}</dt><dd className="text-sm font-medium text-foreground-950">{value}</dd></div>;
   return (
     <Modal open title={`${c.courseCode} ${c.batch} · ${shortDate(c.date)}`} onClose={onClose} width="max-w-2xl"
       footer={<div className="flex flex-wrap justify-end gap-2">
         {c.prerequisite ? <Link to="/admin/lms/courses" className="rounded-md bg-primary-500 px-3 py-1.5 text-sm font-semibold text-white hover:bg-primary-600">Open course › Weekly TimeTable › Late joiners' class</Link> : <>
+        {canMark ? <Button size="sm" icon="ri-checkbox-circle-line" onClick={() => setMarking(true)}>{c.attendance === "final" ? "Open register" : "Take register"}</Button> : null}
         <Button variant="outline" size="sm" icon="ri-calendar-close-line" onClick={() => setCantRun(true)}>Can't run…</Button>
         <Link to={`/admin/lms/intakes#${c.intakeId}`} className="rounded-md bg-primary-500 px-3 py-1.5 text-sm font-semibold text-white hover:bg-primary-600">Open intake</Link></>}
       </div>}>
       {clash ? <p role="alert" className="mb-3 rounded-lg border border-red-200 bg-red-50 p-2 text-sm text-red-700">Clash: {clash}</p> : null}
+      {c.tentative ? <p className="mb-3 flex items-center gap-2 rounded-lg border border-dashed border-background-400 bg-background-50 p-2 text-sm text-foreground-700" data-testid="class-tentative"><TentativeTag />{TENTATIVE_TIP}</p> : null}
       <dl className="grid gap-3 sm:grid-cols-3">
         {row("Time", `${timeRange(c.start, c.end)} (${c.type})`)}
         {row("Unit", c.unitCode ? `${c.unitCode} ${c.unitName ?? ""}` : "—")}
@@ -247,7 +258,7 @@ function ClassDetails({ c, clash, onClose, onChanged }: { c: CalClass; clash?: s
         {row("Attendance", c.attendance ? (c.attendance === "final" ? "Final register" : `Register ${c.attendance}`) : c.date <= todayIso() ? "Not marked yet" : "Not due yet")}
       </dl>
       <h4 className="mb-2 mt-4 text-sm font-semibold text-foreground-900">Students in this class {students ? `(${students.length})` : ""}</h4>
-      {error ? <p className="text-sm text-red-700">{error}</p> : !students ? <p className="text-sm text-foreground-500">Loading…</p>
+      {error ? <p className="text-sm text-red-700">{error}</p> : !students ? <LoadingState variant="list" rows={4} label="Loading students" />
         : students.length ? <ul className="divide-y divide-background-200 rounded-lg border border-background-200">
           {students.map((s) => (
             <li key={s.id} className="flex flex-wrap items-center justify-between gap-2 px-3 py-2 text-sm">

@@ -1,5 +1,6 @@
 import { useEffect, useState, type ChangeEvent } from "react";
 import { Button, Modal } from "@/pages/admin/components/ui";
+import LoadingState from "@/components/ui/LoadingState";
 import {
   getDeclarations, getHandoffDiff, requestApplicationChange, sendGuardianRequest, takeBackApplication,
   HANDOFF_EVENT_LABEL, HANDOFF_STATE_LABEL, type Declaration, type Handoff, type HandoffDiff,
@@ -8,6 +9,7 @@ import { INVITE_SMS_LABEL, sendApplicationInvitation } from "@/pages/agency/lib/
 import { pendingContact, sendContactCode, signingPasswordNeeded, verifyContactCode } from "@/pages/agency/lib/handoff";
 import { passwordProblem } from "@/lib/passwords";
 import { portalSections } from "@/pages/agency/lib/portalSections";
+import { PhoneInput } from "@/components/feature/applicationInputs";
 
 const when = (value: string | null | undefined) => (value ? new Date(value).toLocaleString() : "—");
 
@@ -15,13 +17,15 @@ const when = (value: string | null | undefined) => (value ? new Date(value).toLo
  * The declarations the student (or the parent / guardian) reads and ticks one by one. The texts come from the server, and what is
  * recorded is the hash of the exact text shown (onChange gets { key: hash } of the ticked ones; complete when every one is ticked).
  */
-export function DeclarationTicks({ who, onChange, declarations: given }: {
+export function DeclarationTicks({ who, onChange, declarations: given, initial }: {
   who: "student" | "guardian";
   onChange: (ticked: Record<string, string>, complete: boolean) => void;
   declarations?: Declaration[];
+  /** SIGN-KEEP (owner, 2026-12-07): the ticks already made, kept when the student goes to a step and comes back to sign. */
+  initial?: Record<string, string>;
 }) {
   const [declarations, setDeclarations] = useState<Declaration[]>(given ?? []);
-  const [ticked, setTicked] = useState<Record<string, string>>({});
+  const [ticked, setTicked] = useState<Record<string, string>>(() => ({ ...(initial ?? {}) }));
   const [error, setError] = useState("");
   useEffect(() => {
     if (given) { setDeclarations(given); return; }
@@ -34,7 +38,7 @@ export function DeclarationTicks({ who, onChange, declarations: given }: {
     onChange(next, declarations.length > 0 && declarations.every((x) => next[x.key]));
   };
   if (error) return <p role="alert" className="text-sm text-red-800">{error}</p>;
-  if (!declarations.length) return <p role="status" className="text-sm text-foreground-600">Loading the declarations…</p>;
+  if (!declarations.length) return <LoadingState variant="list" rows={3} label="Loading the declarations" />;
   return (
     <div className="space-y-3" data-testid="declaration-ticks">
       {declarations.map((d) => (
@@ -283,7 +287,7 @@ export function RequestChangeButton({ applicationId, onDone, label = "Request a 
       </button>
       <Modal open={open} title="Request a change" onClose={() => setOpen(false)}
         footer={<><Button variant="ghost" onClick={() => setOpen(false)}>Cancel</Button><Button disabled={busy || note.trim().length < 3} onClick={() => void send()}>{busy ? "Sending…" : "Send to my agent"}</Button></>}>
-        <label className="block text-sm" htmlFor="request-change-note">What should your agent change? (for example the course, intake or fees)</label>
+        <label className="block text-sm" htmlFor="request-change-note">What should your agent change? (for example the course, start date or fees)</label>
         <textarea id="request-change-note" value={note} onChange={(e) => setNote(e.target.value)} maxLength={2000} rows={4}
           className="mt-2 w-full rounded-md border border-background-300 px-3 py-2 text-sm" />
         <p className="mt-2 text-xs text-foreground-600">Your application goes back to your agent and is view-only for you until they send it again. What you saved is kept.</p>
@@ -322,7 +326,8 @@ export function GuardianRequestForm({ applicationId, handoff, onSent }: { applic
         <label className="text-sm">Parent or guardian's full name<input required value={form.name} onChange={set("name")} className={input} maxLength={120} /></label>
         <label className="text-sm">Relationship to you<input required value={form.relationship} onChange={set("relationship")} placeholder="Mother, father, legal guardian…" className={input} maxLength={60} /></label>
         <label className="text-sm">Their email<input required type="email" value={form.email} onChange={set("email")} className={input} maxLength={254} /></label>
-        <label className="text-sm">Their mobile<input required type="tel" value={form.mobile} onChange={set("mobile")} className={input} maxLength={20} /></label>
+        {/* // rule-policy: technical phone-field PHONE-AU shared phone field: libphonenumber format and check only; whether the number is required is unchanged. */}
+        <label className="text-sm">Their mobile<PhoneInput id="handoff-guardian-mobile" name="handoff_guardian_mobile" kind="mobile" required value={form.mobile} onChange={(v) => setForm((f) => ({ ...f, mobile: v }))} /></label>
         <div className="sm:col-span-2"><Button type="submit" disabled={busy}>{busy ? "Sending…" : guardian ? "Send again" : "Send to my parent or guardian"}</Button></div>
       </form>
       {error ? <p role="alert" className="text-sm text-red-800">{error}</p> : null}

@@ -4,6 +4,8 @@ import { getCoeDocument, issueCoeVoe, readCoeDocumentContent, uploadCoeDocument,
 import { COE_KINDS, MAX_COE_BYTES, issueBlockers, validatePdfBytes, validatePdfFile, type CoeKind } from "@/pages/agency/lib/coeVoe";
 import { ruleNumber } from "@/lib/businessRules";
 import SearchableSelect from "@/components/ui/SearchableSelect";
+import EnrolAnyway from "@/pages/admin/components/EnrolAnyway";
+import { pausedRefusal } from "@/pages/admin/lib/enrolmentPause";
 
 /** Business Rules admissions.registration_coe_voe_pdf_mib, never above the 3 MB the database stores. */
 const coeMaxBytes = () => Math.min(MAX_COE_BYTES, ruleNumber("admissions.registration_coe_voe_pdf_mib", 3) * 1024 * 1024);
@@ -26,6 +28,7 @@ export default function CoeVoePanel({ registrationId, applicationId, application
   const [kind, setKind] = useState<CoeKind>("coe");
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState("");
+  const [paused, setPaused] = useState("");
   const [confirm, setConfirm] = useState(false);
   const [note, setNote] = useState("");
   const fileInput = useRef<HTMLInputElement | null>(null);
@@ -35,7 +38,8 @@ export default function CoeVoePanel({ registrationId, applicationId, application
   }, [applicationId]);
   useEffect(() => { void load(); }, [load]);
 
-  const issued = Boolean(doc?.issuedAt) || applicationStatus === "coe_issued" || applicationStatus === "enrolled";
+  // rule-policy: technical awaiting-induction 2026-12-07 owner (AWAITING-INDUCTION): Awaiting induction sits with CoE / VoE issued and Enrolled; status keys only, no configurable value.
+  const issued = Boolean(doc?.issuedAt) || ["coe_issued", "awaiting_induction", "enrolled"].includes(applicationStatus);
   const blockers = issueBlockers({ applicationStatus, registrationState, hasDocument: Boolean(doc), issued });
 
   const upload = async (file: File | undefined) => {
@@ -71,15 +75,18 @@ export default function CoeVoePanel({ registrationId, applicationId, application
     } catch (e) { setMessage(e instanceof Error ? e.message : "The PDF could not be opened."); } finally { setBusy(false); }
   };
 
-  const issue = async () => {
-    setBusy(true);
+  const issue = async (overrideReason?: string) => {
+    setBusy(true); setPaused("");
     try {
-      await issueCoeVoe(applicationId, note);
+      await issueCoeVoe(applicationId, note, overrideReason);
       setConfirm(false); setNote("");
       await load();
       onIssued();
     } catch (e) {
-      setMessage(e instanceof Error ? e.message : "The CoE / VoE could not be issued.");
+      // COURSE-ENROLMENT-PAUSE: a paused course side shows its message; an Admin may issue anyway with a reason.
+      const pausedText = pausedRefusal(e as { hint?: string; message?: string });
+      if (pausedText) setPaused(pausedText);
+      else setMessage(e instanceof Error ? e.message : "The CoE / VoE could not be issued.");
       setConfirm(false);
     } finally { setBusy(false); }
   };
@@ -101,6 +108,7 @@ export default function CoeVoePanel({ registrationId, applicationId, application
       ) : null}
       <p className="text-xs text-foreground-500">PDF only, up to {Math.round(coeMaxBytes() / (1024 * 1024) * 10) / 10} MB. It is stored privately and is emailed to the recipients configured for “CoE / VoE issued” when you issue it.</p>
       {message ? <p role="status" className="rounded-md bg-background-100 px-3 py-2 text-foreground-800">{message}</p> : null}
+      {paused ? <EnrolAnyway message={paused} busy={busy} onOverride={(reason) => issue(reason)} /> : null}
       {!issued ? (
         <>
           {blockers.length > 0 ? <ul className="list-disc pl-5 text-foreground-700">{blockers.map((b) => <li key={b}>{b}</li>)}</ul> : null}

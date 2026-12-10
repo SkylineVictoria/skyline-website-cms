@@ -1,4 +1,6 @@
+import { useRecordDrawerClosed } from "@/router/recordDrawerCore";
 import { useEffect, useState, type FormEvent } from "react";
+import LoadingState from "@/components/ui/LoadingState";
 import MessagePersonButton from "@/pages/admin/components/MessagePersonButton";
 import PersonMessageIcon from "@/pages/admin/components/PersonMessageIcon";
 import { Link, useLocation, useNavigate, useParams, useSearchParams } from "react-router-dom";
@@ -16,6 +18,7 @@ import { StaffAdminError, staffDocumentUrl, type StaffAdminResult } from "@/lib/
 import { STAFF_STATUS_LABEL } from "@/lib/staffStatus";
 import { isEmailTakenError } from "@/lib/identity/email";
 import { STAFF_CANDIDATES_PATH, staffCandidatePath, staffEmployeePath } from "@/pages/admin/lib/staffRoutes";
+import { formatPhone } from "../../../supabase/functions/_shared/validation/phone";
 
 /**
  * Staff > Candidates (HR-02j): every job application (Careers or entered by hand) in one pipeline. Stages: screening > shortlisted >
@@ -51,6 +54,9 @@ export default function CandidatesPage() {
   const [error, setError] = useState("");
   const [adding, setAdding] = useState(false);
   const navigate = useNavigate();
+  // STAY-ON-SCREEN: a candidate changed in the drawer over this list shows here once the drawer closes
+  const [drawerClosed, setDrawerClosed] = useState(0);
+  useRecordDrawerClosed(() => setDrawerClosed((n) => n + 1));
 
   useEffect(() => {
     let current = true;
@@ -70,7 +76,7 @@ export default function CandidatesPage() {
       );
     }, 150);
     return () => { current = false; window.clearTimeout(timer); };
-  }, [treeView, jobsLoaded, jobs, job, state, search]);
+  }, [treeView, jobsLoaded, jobs, job, state, search, drawerClosed]);
   const setView = (view: string) => setParams(() => { const next = new URLSearchParams(params); if (view === "tree") next.set("view", "tree"); else next.delete("view"); return next; });
 
   useEffect(() => {
@@ -83,7 +89,7 @@ export default function CandidatesPage() {
       );
     }, 150);
     return () => { current = false; window.clearTimeout(timer); };
-  }, [treeView, job, state, search, offset]);
+  }, [treeView, job, state, search, offset, drawerClosed]);
 
   return <div>
     <PageHeader breadcrumb="Website" title="Candidates" description="Careers applications and candidates entered by hand, in one pipeline: screening, shortlist, interview, selected, then hire (the document link) or decline."
@@ -99,12 +105,12 @@ export default function CandidatesPage() {
       </Select>
     </div>
     <HrNotice error>{error || jobsError}</HrNotice>
-    {treeView && !byJob && !error && !jobsError ? <p role="status">Loading candidates…</p> : null}
+    {treeView && !byJob && !error && !jobsError ? <LoadingState variant="list" label="Loading candidates" /> : null}
     {treeView && byJob ? <RecruitmentTree byJob={byJob}
       // With a status or search filter only the jobs that have matching candidates are shown.
       jobs={state || search.trim() ? treeJobs.filter((j) => byJob.get(j.id)?.length) : treeJobs}
       emptyText={{ title: "No matching candidates", description: "Careers applications appear here as people apply; or add a candidate by hand." }} /> : null}
-    {!treeView && !result && !error ? <p role="status">Loading candidates…</p> : null}
+    {!treeView && !result && !error ? <LoadingState variant="table" columns={5} label="Loading candidates" /> : null}
     {!treeView && result && !result.rows.length ? <EmptyState icon="ri-user-search-line" title="No matching candidates" description="Careers applications appear here as people apply; or add a candidate by hand." /> : null}
     {!treeView && result?.rows.length ? <Card className="data-table-frame">
       <table className="data-table w-full text-left text-sm" data-testid="candidates-table">
@@ -146,7 +152,7 @@ function CandidateForm({ row, jobs, job, onClose, onSaved }: { row?: Candidate; 
     finally { setBusy(false); }
   }
 
-  return <Modal open title={row ? "Edit candidate" : "Add candidate"} width="max-w-2xl" onClose={() => { if (!busy) onClose(); }}
+  return <Modal closable={!busy} open title={row ? "Edit candidate" : "Add candidate"} width="max-w-2xl" onClose={() => { if (!busy) onClose(); }}
     footer={<><Button variant="outline" disabled={busy} onClick={onClose}>Cancel</Button><Button type="submit" form="candidate-form" disabled={busy || emailBlocking} data-testid="candidate-save">{busy ? "Saving…" : "Save candidate"}</Button></>}>
     <form id="candidate-form" className="space-y-4" onSubmit={(e) => void submit(e)} data-testid="candidate-form">
       <HrNotice error>{error}</HrNotice>
@@ -206,7 +212,7 @@ export function CandidateDetailPage() {
     finally { setUploading(false); }
   }
 
-  if (!row) return <><HrLink to={STAFF_CANDIDATES_PATH}>All candidates</HrLink><HrNotice error>{error}</HrNotice>{!error ? <p role="status">Loading candidate…</p> : null}</>;
+  if (!row) return <><HrLink to={STAFF_CANDIDATES_PATH}>All candidates</HrLink><HrNotice error>{error}</HrNotice>{!error ? <LoadingState variant="panel" rows={6} label="Loading candidate" /> : null}</>;
   const pending = row.status === "applied";
   const actions: CandidateAction[] = ["screening", "shortlisted", "interview"];
   if (row.stage === "interview" || row.stage === "selected") actions.push("selected");
@@ -224,7 +230,7 @@ export function CandidateDetailPage() {
     <div className="grid gap-4 lg:grid-cols-2">
       <Card className="p-4"><h2 className="mb-3 font-semibold">Application details</h2>
         <dl className="grid gap-3 sm:grid-cols-2">
-          <HrValue label="Email">{row.email}</HrValue><HrValue label="Phone">{row.phone}</HrValue>
+          <HrValue label="Email">{row.email}</HrValue><HrValue label="Phone">{formatPhone(row.phone)}</HrValue>
           <HrValue label="Applied job">{row.jobTitle}{row.jobStatus !== "open" ? ` (${row.jobStatus})` : ""}</HrValue><HrValue label="Application date">{hrDate(row.appliedAt)}</HrValue>
           <HrValue label="Source">{row.source === "manual" ? "Manual" : "Careers"}</HrValue>
           <HrValue label="Staff record">{STAFF_STATUS_LABEL[row.staffStatus]}{row.linkedAccount ? " · has a login" : ""}</HrValue>
@@ -311,7 +317,7 @@ function CandidateDecision({ row, action, onClose, onDone }: { row: Candidate; a
       </div>
     </Modal>;
   }
-  return <Modal open title={actionLabels[action]} onClose={() => { if (!busy) onClose(); }} footer={<>
+  return <Modal closable={!busy} open title={actionLabels[action]} onClose={() => { if (!busy) onClose(); }} footer={<>
     <Button variant="outline" disabled={busy} onClick={onClose}>Cancel</Button>
     <Button form="candidate-action" type="submit" disabled={busy} variant={closing ? "danger" : "primary"} data-testid="candidate-confirm">{busy ? "Working…" : actionLabels[action]}</Button>
   </>}>

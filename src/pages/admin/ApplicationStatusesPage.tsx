@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
+import LoadingState from "@/components/ui/LoadingState";
 import { PageHeader } from "@/pages/admin/components/ui";
 import { supabase } from "@/pages/admin/lib/supabase";
 import SegmentedControl from "@/components/shared/application-form/SegmentedControl";
@@ -326,7 +327,8 @@ export default function ApplicationStatusesPage() {
         </button>
       </div>
       {error ? <p role="alert" className="mb-3 rounded-md border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-800" data-testid="status-settings-error">{error}</p> : null}
-      {statuses === null ? <p className="text-sm text-foreground-600" role="status">Loading…</p> : <div key={tab} className="fade-in">{tab === "statuses" ? statusesTab : tab === "transitions" ? transitionsTab : reasonsTab}</div>}
+      {/* // rule-policy: technical loading-states 2026-12-03 owner (LOADING-STATES): loading skeleton or error while data loads; no configurable value. */}
+      {statuses === null ? <LoadingState variant="table" label="Loading statuses" /> : <div key={tab} className="fade-in">{tab === "statuses" ? statusesTab : tab === "transitions" ? transitionsTab : reasonsTab}</div>}
 
       {history ? (
         <ActionDrawer title={`History · ${tab === "statuses" ? "Statuses" : tab === "transitions" ? "Transitions" : "Reasons"}`} onClose={() => setHistory(null)} testId="status-history"

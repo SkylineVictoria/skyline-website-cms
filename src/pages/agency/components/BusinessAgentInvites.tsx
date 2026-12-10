@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useState } from "react";
+import LoadingState from "@/components/ui/LoadingState";
 import { agentInviteState, invokePortalUsers, listMyBusinessAgents, setBusinessAgentStatus, type BusinessAgentRow } from "@/pages/agency/lib/portalData";
 import { usePortalAuth } from "@/pages/agency/lib/portalAuthContext";
 import { portalPasswordResetUrl } from "@/pages/agency/lib/portalAuthContext";
@@ -59,7 +60,7 @@ export default function BusinessAgentInvites({ onSent }: { onSent?: (message: st
         </div>
       </div>
       {error ? <p role="alert" className="px-4 pt-3 text-sm text-red-700">{error}</p> : null}
-      {agents === null ? <p className="px-4 py-3 text-sm text-foreground-500">{error ? "" : "Loading…"}</p>
+      {agents === null ? (error ? null : <LoadingState variant="list" rows={3} label="Loading your agents" className="px-4 py-3" />)
         : !agents.length ? <p className="px-4 py-3 text-sm text-foreground-600">No agents yet. Use Add user to invite one.</p> : (
         <ul className="divide-y divide-background-100">
           {agents.map((a) => {

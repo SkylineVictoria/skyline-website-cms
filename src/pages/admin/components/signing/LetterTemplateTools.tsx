@@ -90,7 +90,7 @@ export function LetterTestDialog({ template, registry, mode: initial, onClose }:
           {mode === "application" ? <>
             <input type="search" value={search} onChange={(e) => setSearch(e.target.value)} placeholder="Reference or student name" aria-label="Find an application"
               className="h-9 w-56 rounded-md border border-background-300 bg-background-50 px-2" />
-            <SearchableSelect value={appId} onChange={(e) => setAppId(e.target.value)} aria-label="Application" data-testid="letter-test-application" className="h-9 min-w-56 rounded-md border border-background-300 bg-background-50 px-2">
+            <SearchableSelect value={appId} disabled={apps === null} onChange={(e) => setAppId(e.target.value)} aria-label="Application" data-testid="letter-test-application" className="h-9 min-w-56 rounded-md border border-background-300 bg-background-50 px-2">
               <option value="">{apps === null ? "Loading…" : apps.length ? "Choose an application" : "No applications found"}</option>
               {(apps ?? []).map((a) => <option key={a.id} value={a.id}>{a.reference} · {a.studentName || "Unnamed"} ({a.status.replaceAll("_", " ")})</option>)}
             </SearchableSelect>

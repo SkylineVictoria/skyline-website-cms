@@ -1,13 +1,21 @@
 import { WIZARD_INPUT, FieldError, WizardLabel, WizardTextField } from "@/components/shared/wizard/fields";
 import { ADDRESS_LINE_MAX, AU_STATES, isAustralia, type Address, type AddressProblems } from "../../../../supabase/functions/_shared/validation/person";
 import SearchableSelect from "@/components/ui/SearchableSelect";
+import { useState } from "react";
+import AddressAutocomplete, { type AddressPick } from "@/components/shared/application-form/AddressAutocomplete";
 
 /**
  * An address: street, line 2, suburb, state, postcode and country. For Australia the state is a list (ACT, NSW, …) and the
  * postcode is four digits; the rules are addressProblems() in the shared validation module.
  */
-export default function AddressFields({ idPrefix, value, errors, onChange, testIdPrefix }: {
+export default function AddressFields({ idPrefix, value, errors, onChange, testIdPrefix, onPick, searchOnly }: {
   idPrefix: string;
+  /** ADDRESS-SEARCH-ONLY (owner, 2026-12-08: "show only the search so there is no confusion; the user can only search"): with onPick, an
+   *  Australian address is only searched and picked; the picked address shows as one line with Change. The typed fields come back only
+   *  when the search service is unavailable. */
+  searchOnly?: boolean;
+  /** STREET-SEARCH: given, the Street address box searches Australian addresses and a picked result fills the fields. */
+  onPick?: (pick: AddressPick) => void;
   value: Address;
   errors: AddressProblems;
   onChange: (field: keyof Address, value: string) => void;
@@ -15,11 +23,39 @@ export default function AddressFields({ idPrefix, value, errors, onChange, testI
 }) {
   const australian = isAustralia(value.country);
   const testId = (field: string) => (testIdPrefix ? `${testIdPrefix}${field}` : undefined);
+  const [searching, setSearching] = useState(false);
+  const [unavailable, setUnavailable] = useState(false);
+  // rule-policy: technical address-search-only 2026-12-08 owner (ADDRESS-SEARCH-ONLY): the address is picked from the search; display only, no configurable value.
+  if (searchOnly && onPick && australian && !unavailable) {
+    const picked = Boolean(value.street && value.suburb && value.state && value.postcode);
+    const problem = errors.street || errors.suburb || errors.state || errors.postcode || errors.line2 || errors.country;
+    if (picked && !searching) {
+      return <div data-testid={testId("address_picked")}>
+        <WizardLabel htmlFor={`${idPrefix}street`}>Address</WizardLabel>
+        <div className="flex items-start gap-3 rounded-md border border-background-300 bg-background-50 px-3 py-2.5">
+          <i className="ri-map-pin-line mt-0.5 text-base leading-none text-primary-600" aria-hidden="true" />
+          <span className="min-w-0 flex-1 text-sm text-foreground-950">{[value.line2, value.street, `${value.suburb} ${value.state.toUpperCase()} ${value.postcode}`].filter(Boolean).join(", ")}</span>
+          <button type="button" id={`${idPrefix}street`} onClick={() => setSearching(true)} className="shrink-0 text-sm font-semibold text-primary-700 underline underline-offset-2 hover:text-primary-800">Change</button>
+        </div>
+        <FieldError text={problem} />
+      </div>;
+    }
+    return <div>
+      {/* // rule-policy: technical address-search-only 2026-12-08 owner (ADDRESS-SEARCH-ONLY): the address is picked from the search; display only, no configurable value. */}
+      <AddressAutocomplete inputId={`${idPrefix}street`} label="Search the address" required testId={testId("address_search")}
+        error={problem && !picked ? "Search for the address and pick it from the list." : problem} onUnavailable={() => setUnavailable(true)}
+        onPick={(pick) => { onPick(pick); setSearching(false); }} />
+      {picked ? <button type="button" onClick={() => setSearching(false)} className="text-sm font-semibold text-foreground-700 underline underline-offset-2">Keep the current address</button> : null}
+    </div>;
+  }
   return (
     <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
       <div className="sm:col-span-2">
+        {/* // rule-policy: technical street-search 2026-12-08 owner (STREET-SEARCH): the Street address box is the address search; layout only, no configurable value. */}
+        {onPick && australian ? <AddressAutocomplete inputId={`${idPrefix}street`} label="Street address" name="address_street" value={value.street} error={errors.street}
+          maxLength={ADDRESS_LINE_MAX} testId={testId("address_street")} onType={(v) => onChange("street", v)} onPick={onPick} /> :
         <WizardTextField id={`${idPrefix}street`} name="address_street" label="Street address" value={value.street} error={errors.street} maxLength={ADDRESS_LINE_MAX}
-          autoComplete="address-line1" testId={testId("address_street")} onChange={(v) => onChange("street", v)} />
+          autoComplete="address-line1" testId={testId("address_street")} onChange={(v) => onChange("street", v)} />}
       </div>
       <div className="sm:col-span-2">
         <WizardTextField id={`${idPrefix}line2`} name="address_line2" label="Address line 2" required={false} value={value.line2} error={errors.line2} maxLength={ADDRESS_LINE_MAX}

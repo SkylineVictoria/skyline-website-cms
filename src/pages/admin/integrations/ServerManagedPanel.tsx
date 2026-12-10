@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react';
+import LoadingState from '@/components/ui/LoadingState';
 import { supabase } from '@/pages/admin/lib/supabase';
 import { currentTenantSite } from '@/lib/tenantSite';
 import { date } from './state';
@@ -39,7 +40,7 @@ function OpenAIActivity() {
   return (
     <div>
       <dt className="text-xs text-foreground-600">Last recorded website embedding</dt>
-      <dd>{activity ? (activity.time ? date(activity.time) : 'Unavailable for this organization') : 'Loading…'}</dd>
+      <dd>{activity ? (activity.time ? date(activity.time) : 'Unavailable for this organization') : <LoadingState variant="inline" label="Loading" />}</dd>
     </div>
   );
 }

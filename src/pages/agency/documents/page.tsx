@@ -1,4 +1,5 @@
 import ResponsiveTable from "@/components/ui/ResponsiveTable";
+import LoadingState from "@/components/ui/LoadingState";
 import { lazy, Suspense, useCallback, useEffect, useState } from "react";
 import { Link } from "react-router-dom";
 import { PageHeading, PortalError, PortalLoading } from "@/pages/agency/components/PortalUI";
@@ -8,9 +9,15 @@ import { getDocumentSignedUrl, listApplicationDocuments, listApplications, needs
 const PdfPages = lazy(() => import("@/components/signing/PdfPages"));
 const size = (bytes: number) => (bytes >= 1048576 ? `${(bytes / 1048576).toFixed(1)} MB` : `${Math.max(1, Math.round(bytes / 1024))} KB`);
 
-export default function PortalDocumentsPage() {
-  const [apps, setApps] = useState<ApplicationListRow[]>([]);
-  const [docs, setDocs] = useState<Array<DocumentRow & { application: ApplicationListRow }>>([]);
+type AppRef = Pick<ApplicationListRow, "id" | "reference">;
+
+/** PORTAL-MY-RECORD: `embedded` = shown inside My record › Documents (no page heading).
+ *  STUDENT-DOCUMENTS-TAB (owner, 2026-12-07: "Documents is not showing any of the documents the student submitted"): with `studentId`, staff
+ *  see the documents of every application of that student on the student record's Documents tab (the database decides what they may read). */
+// rule-policy: technical student-documents-tab 2026-12-07 owner (STUDENT-DOCUMENTS-TAB): the student's application documents on their record; the database decides what staff read; no configurable value.
+export default function PortalDocumentsPage({ embedded = false, studentId }: { embedded?: boolean; studentId?: string }) {
+  const [apps, setApps] = useState<AppRef[]>([]);
+  const [docs, setDocs] = useState<Array<DocumentRow & { application: AppRef }>>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
   const [fileError, setFileError] = useState("");
@@ -20,14 +27,21 @@ export default function PortalDocumentsPage() {
   const load = useCallback(async () => {
     setLoading(true); setError("");
     try {
-      const applications = (await listApplications()).filter((application) => !needsInitialWizard(application));
+      const applications: AppRef[] = studentId
+        ? await (async () => {
+          // rule-policy: technical student-documents-tab 2026-12-07 owner (STUDENT-DOCUMENTS-TAB): the student's application documents on their record; the database decides what staff read; no configurable value.
+          const { data, error: e } = await supabase.from("enrollment_applications").select("id, reference").eq("student_id", studentId).order("created_at");
+          if (e) throw new Error(e.message);
+          return ((data ?? []) as { id: string; reference: string | null }[]).map((a) => ({ id: a.id, reference: a.reference ?? "" }));
+        })()
+        : (await listApplications()).filter((application) => !needsInitialWizard(application));
       const perApplication = await Promise.all(applications.map(async (application) => (await listApplicationDocuments(application.id)).map((doc) => ({ ...doc, application }))));
       // STUDENT-DOCUMENTS: a student's personal document is shared by their applications; list it once (under the first application).
       const seen = new Set<string>();
       setApps(applications); setDocs(perApplication.flat().filter((doc) => (seen.has(doc.id) ? false : (seen.add(doc.id), true))));
     } catch (e) { setError(e instanceof Error ? e.message : "We could not load your documents."); }
     finally { setLoading(false); }
-  }, []);
+  }, [studentId]);
   useEffect(() => { void load(); }, [load]);
 
   /** Preview shows the file inside the page (PDF pages or the picture); Download saves it. A short-lived link is made on each click. */
@@ -61,12 +75,14 @@ export default function PortalDocumentsPage() {
   const button = "rounded-lg border border-background-300 px-2.5 py-1 text-xs font-semibold text-foreground-800 hover:bg-background-100 disabled:opacity-50";
   return (
     <div>
-      <PageHeading eyebrow="Documents" title="Documents" description="The documents uploaded with your applications. Preview or download any of them." />
-      <div className="mt-6 space-y-3">
-        {loading ? <PortalLoading label="Loading your documents…" /> : null}
+      {studentId ? <p className="text-sm font-semibold text-foreground-900">Submitted with the applications</p>
+        : embedded ? <p className="text-sm text-foreground-600">The documents uploaded with your applications. Your course documents are on the Qualification tab.</p>
+        : <PageHeading eyebrow="Documents" title="Documents" description="The documents uploaded with your applications. Preview or download any of them." />}
+      <div className={studentId ? "mt-2 space-y-3" : "mt-6 space-y-3"}>
+        {loading ? <PortalLoading label="Loading your documents" variant="table" /> : null}
         {error ? <PortalError message={error} /> : null}
         {fileError ? <PortalError message={fileError} /> : null}
-        {!loading && !error && docs.length === 0 ? <div className="rounded-card border border-dashed border-background-300 p-6 text-sm text-foreground-600">No documents are attached to your {apps.length} application{apps.length === 1 ? "" : "s"} yet.</div> : null}
+        {!loading && !error && docs.length === 0 ? <div className="rounded-card border border-dashed border-background-300 p-6 text-sm text-foreground-600">No documents are attached to {studentId ? "the student's" : "your"} {apps.length} application{apps.length === 1 ? "" : "s"} yet.</div> : null}
         {!loading && !error && docs.length > 0 ? <div className="rounded-card border border-background-200 bg-background-50"><ResponsiveTable>
           <thead className="bg-background-100 text-xs uppercase tracking-wide text-foreground-700"><tr>
             <th className="px-4 py-3">Document</th><th className="px-4 py-3">Application</th><th className="px-4 py-3">Uploaded</th><th className="px-4 py-3">File</th>
@@ -75,7 +91,7 @@ export default function PortalDocumentsPage() {
             return <tr key={doc.id} className="border-t border-background-200 align-top">
               <td className="px-4 py-3"><p className="break-all font-medium">{doc.filename}</p>
                 <p className="text-xs text-foreground-500">{doc.category}{doc.fileSize ? ` · ${size(doc.fileSize)}` : ""}{doc.isCurrent ? "" : " · older version"}</p></td>
-              <td className="px-4 py-3"><Link className="font-semibold text-primary-700 hover:underline" to={`/agency/applications/${doc.application.id}`}>{doc.application.reference || "Open application"}</Link></td>
+              <td className="px-4 py-3"><Link className="font-semibold text-primary-700 hover:underline" to={studentId ? `/admin/applications/${doc.application.id}` : `/agency/applications/${doc.application.id}`}>{doc.application.reference || "Open application"}</Link></td>
               <td className="px-4 py-3 text-xs text-foreground-700">{doc.createdAt ? new Date(doc.createdAt).toLocaleDateString(undefined, { day: "numeric", month: "short", year: "numeric" }) : "—"}</td>
               <td className="px-4 py-3"><div className="flex flex-wrap gap-2">
                 <button type="button" className={button} disabled={!doc.storagePath || !!opening} onClick={() => void openFile(doc, false)}>{opening === doc.id ? "Opening…" : "Preview"}</button>
@@ -95,7 +111,7 @@ export default function PortalDocumentsPage() {
             </div>
           </div>
           <div className="min-h-0 flex-1 overflow-auto bg-background-200 p-3">
-            {isPdf(viewing.doc) ? <Suspense fallback={<p className="p-6 text-center text-sm text-foreground-600">Loading the document…</p>}><PdfPages source={viewing.bytes ?? viewing.url} /></Suspense>
+            {isPdf(viewing.doc) ? <Suspense fallback={<LoadingState variant="spinner" label="Loading the document" className="p-6" />}><PdfPages source={viewing.bytes ?? viewing.url} /></Suspense>
               : isImage(viewing.doc) ? <img src={viewing.url} alt={viewing.doc.filename} className="mx-auto max-h-[75vh] max-w-full rounded bg-white object-contain" />
               : <p className="p-6 text-center text-sm text-foreground-700">This file type cannot be shown in the browser. Use Download to open it.</p>}
           </div>

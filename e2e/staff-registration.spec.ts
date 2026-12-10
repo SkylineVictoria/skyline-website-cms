@@ -215,11 +215,11 @@ test("onboarding wizard on a phone: required documents, checks on the field, add
   await expect(page.getByText("Enter the street address.")).toBeVisible();
   await shot(page, "staff-wizard-personal-required");
   await page.getByTestId("staff-emergency_name").fill("Em Contact");
-  await page.getByTestId("staff-emergency_relationship").fill("Sibling");
+  await page.getByTestId("staff-emergency_relationship").selectOption("Brother");
   await page.locator("#staff-emergency_phone").fill("0412");
   await page.locator("#staff-emergency_phone").blur();
   await page.getByTestId("staff-next").click();
-  await expect(page.getByText("Enter a 10-digit Australian number starting with 0, e.g. 041 234 5678.").first()).toBeVisible();
+  await expect(page.getByText("Enter a valid phone number, e.g. 0412 345 678, or include the country code, e.g. +91 98765 43210.").first()).toBeVisible();
   await shot(page, "staff-wizard-personal-phone");
   await page.locator("#staff-emergency_phone").fill("0422333444");
   // The mobile has the country picker, +61 first; a number without enough digits is refused on the field.

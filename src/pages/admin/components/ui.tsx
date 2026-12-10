@@ -1,4 +1,7 @@
+import { useOverlayRoot } from "@/router/recordDrawerCore";
+import LoadingState, { type LoadingVariant } from "@/components/ui/LoadingState";
 import { Toast, ToastAction, ToastContext, useToast } from "./toastContext";
+import { ModalSideContext } from "./sidePopups";
 import {
   createContext,
   useCallback,
@@ -341,13 +344,15 @@ export function SectionTabs({
   onChange: (id: string) => void;
 }) {
   return (
-    <div className="mb-5 flex flex-wrap gap-2">
+    // one row that scrolls sideways on a phone instead of wrapping onto several rows (owner, 2026-12-04: "my application seems clutter fix ui")
+    <div className="-mx-1 mb-5 flex gap-2 overflow-x-auto px-1 pb-1 [scrollbar-width:none] sm:flex-wrap sm:overflow-visible">
       {tabs.map((t) => (
         <button
           key={t.id}
           type="button"
           onClick={() => onChange(t.id)}
-          className={`inline-flex cursor-pointer items-center gap-1.5 whitespace-nowrap rounded-full border px-3.5 py-1.5 text-label font-medium transition-colors ${
+          /* // rule-policy: technical my-units-with-classes 2026-12-04 owner (MY-UNITS-WITH-CLASSES): tabs on one row on a phone; fixed layout, no configurable value. */
+          className={`inline-flex shrink-0 cursor-pointer items-center gap-1.5 whitespace-nowrap rounded-full border px-3.5 py-1.5 text-label font-medium transition-colors ${
             active === t.id
               ? "border-primary-500 bg-primary-500 text-background-50"
               : "border-background-300 bg-background-50 text-foreground-700 hover:bg-background-100"
@@ -363,6 +368,12 @@ export function SectionTabs({
 
 /* ------------------------------------------------------------------- Modal */
 
+/** Inside a SidePopups block every Modal (and every Modal its screens open) slides in from the right instead of the centre. */
+export function SidePopups({ children }: { children: ReactNode }) {
+  return <ModalSideContext.Provider value>{children}</ModalSideContext.Provider>;
+}
+
+
 export function Modal({
   open,
   title,
@@ -373,6 +384,7 @@ export function Modal({
   fill = false,
   keepOpen = false,
   sheet = false,
+  closable = true,
 }: {
   open: boolean;
   title: string;
@@ -386,8 +398,37 @@ export function Modal({
   fill?: boolean;
   /** On a phone the dialog fills the screen (a full-screen sheet); from the sm breakpoint up it is the usual centred dialog. */
   sheet?: boolean;
+  /** false: no X (a wizard step that must be finished before it can be left). */
+  closable?: boolean;
 }) {
+  const overlayRoot = useOverlayRoot();
+  const side = useContext(ModalSideContext);
+  useEffect(() => {
+    if (!open || !side || !closable) return;
+    const onKey = (e: KeyboardEvent) => { if (e.key === "Escape") onClose(); };
+    document.addEventListener("keydown", onKey);
+    return () => document.removeEventListener("keydown", onKey);
+  }, [open, side, closable, onClose]);
   if (!open) return null;
+  if (side) return createPortal(
+    <div className="fixed inset-0 z-[80]" role="presentation">
+      <div className="drawer-backdrop absolute inset-0 bg-foreground-950/30" onClick={keepOpen ? undefined : onClose} aria-hidden="true" />
+      <div role="dialog" aria-modal="true" aria-label={title} data-testid="side-popup"
+        className={`drawer-panel absolute inset-y-0 right-0 flex w-full ${width} flex-col border-l border-background-200 bg-background-50 shadow-xl`}>
+        <div className="flex shrink-0 items-center justify-between border-b border-background-200 px-5 py-3.5">
+          <h2 className="font-heading text-base font-semibold text-foreground-950">{title}</h2>
+          {/* DRAWER-CLOSE-BUTTON (owner, 2026-12-07: "check all drawers and insert a cancel button"): a plain Close button on the right */}
+          {closable ? <button type="button" onClick={onClose} aria-label="Close" title="Close (Esc)"
+            className="inline-flex h-9 items-center gap-1 rounded-lg border border-background-300 bg-white px-2.5 text-sm font-semibold text-foreground-700 hover:bg-background-100 cursor-pointer">
+            <i className="ri-close-line text-lg" aria-hidden="true" />Close
+          </button> : null}
+        </div>
+        <div className={fill ? "flex min-h-0 flex-1 flex-col overflow-hidden px-5 py-4" : "min-h-0 flex-1 overflow-y-auto px-5 py-4"}>{children}</div>
+        {footer ? <div className="flex shrink-0 justify-end gap-2 border-t border-background-200 px-5 py-3.5">{footer}</div> : null}
+      </div>
+    </div>,
+    overlayRoot,
+  );
   // Rendered on <body>: inside a table frame (CSS containment) or a transformed parent, a fixed dialog would be placed
   // relative to that box instead of the screen and could open out of sight on a long page.
   return createPortal(
@@ -397,14 +438,14 @@ export function Modal({
         className={`modal-in relative w-full ${width} border border-background-200 bg-background-50 shadow-xl${fill ? " flex h-[92vh] flex-col" : ""}${sheet ? " flex h-full flex-col rounded-none sm:h-auto sm:max-h-[92vh] sm:rounded-card" : " rounded-card"}`}>
         <div className="flex shrink-0 items-center justify-between border-b border-background-200 px-5 py-3.5">
           <h2 className="font-heading text-base font-semibold text-foreground-950">{title}</h2>
-          <button
+          {closable ? <button
             type="button"
             onClick={onClose}
             aria-label="Close"
             className="flex h-8 w-8 cursor-pointer items-center justify-center rounded-md text-foreground-500 hover:bg-background-100"
           >
             <i className="ri-close-line text-lg" aria-hidden="true" />
-          </button>
+          </button> : null}
         </div>
         <div className={fill ? "flex min-h-0 flex-1 flex-col overflow-hidden px-5 py-4" : sheet ? "min-h-0 flex-1 overflow-y-auto px-5 py-4 sm:max-h-[70vh]" : "max-h-[70vh] overflow-y-auto px-5 py-4"}>{children}</div>
         {footer ? (
@@ -412,7 +453,7 @@ export function Modal({
         ) : null}
       </div>
     </div>,
-    document.body,
+    overlayRoot,
   );
 }
 
@@ -533,36 +574,26 @@ export function ToastProvider({ children }: { children: ReactNode }) {
 
 /* -------------------------------------------------------- Loading / Error */
 
-export function AdminLoading({ label = "Loading your content…" }: { label?: string }) {
-  return (
-    <div aria-busy="true" aria-live="polite">
-      <div className="mb-6 h-9 w-56 animate-pulse rounded-md bg-background-200" />
-      <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4">
-        {[0, 1, 2, 3].map((i) => (
-          <div key={i} className="h-[92px] animate-pulse rounded-card bg-background-200" />
-        ))}
-      </div>
-      <div className="mt-6 grid grid-cols-1 gap-5 xl:grid-cols-3">
-        <div className="h-64 animate-pulse rounded-card bg-background-200" />
-        <div className="h-64 animate-pulse rounded-card bg-background-200 xl:col-span-2" />
-      </div>
-      <p className="mt-4 text-center text-sm text-foreground-500">{label}</p>
-    </div>
-  );
+// LOADING-STATES (owner 2026-12-03): the shared LoadingState (skeleton after ~200 ms); a whole page by default.
+// rule-policy: technical loading-states 2026-12-03 owner (LOADING-STATES): loading skeleton or error while data loads; no configurable value.
+export function AdminLoading({ label = "Loading your content…", variant = "page", rows }: { label?: string; variant?: LoadingVariant; rows?: number }) {
+  return <LoadingState variant={variant} label={label} rows={rows} />;
 }
 
-export function AdminError({ message, onRetry }: { message?: string; onRetry: () => void }) {
+/** compact: a small version for a panel or a table row (less padding, "loading this" heading, small button). */
+// rule-policy: technical loading-states 2026-12-03 owner (LOADING-STATES): loading skeleton or error while data loads; no configurable value.
+export function AdminError({ message, onRetry, compact = false }: { message?: string; onRetry: () => void; compact?: boolean }) {
   return (
-    <div className="flex flex-col items-center justify-center py-20 text-center" role="alert">
+    <div className={`flex flex-col items-center justify-center text-center ${compact ? "py-6" : "py-20"}`} role="alert">
       <span className="mb-3 flex h-12 w-12 items-center justify-center rounded-full bg-primary-50 text-primary-600">
         <i className="ri-error-warning-line text-2xl" aria-hidden="true" />
       </span>
-      <p className="font-heading text-base font-semibold text-foreground-900">Something went wrong loading the CMS</p>
+      <p className="font-heading text-base font-semibold text-foreground-900">{compact ? "Something went wrong loading this" : "Something went wrong loading the CMS"}</p>
       <p className="mt-1 max-w-sm text-sm text-foreground-500">
         {message || "We couldn't load your content. Please try again."}
       </p>
       <div className="mt-4">
-        <Button icon="ri-refresh-line" onClick={onRetry}>
+        <Button icon="ri-refresh-line" size={compact ? "sm" : undefined} onClick={onRetry}>
           Try again
         </Button>
       </div>

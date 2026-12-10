@@ -1,11 +1,12 @@
 import AxcelerateBadge from "@/components/axcelerate/AxcelerateBadge";
+import LoadingState from "@/components/ui/LoadingState";
 import { useCallback, useEffect, useState } from "react";
 import { hrNumber } from "@/lib/hrRules";
 import MessagePersonButton from "@/pages/admin/components/MessagePersonButton";
 import PersonMessageIcon from "@/pages/admin/components/PersonMessageIcon";
 import { Link, useLocation, useParams, useSearchParams } from "react-router-dom";
 import SubjectSigningPanel from "./components/signing/SubjectSigningPanel";
-import { Badge, Button, Card, Modal, PageHeader } from "@/pages/admin/components/ui";
+import { Badge, Button, Card, Modal, PageHeader, SidePopups } from "@/pages/admin/components/ui";
 import EmployeeFormDialog from "@/pages/admin/components/EmployeeFormDialog";
 import PaySetupCard from "@/pages/admin/components/hrms/PaySetupCard";
 import BankDetailsCard from "@/pages/admin/components/hrms/BankDetailsCard";
@@ -13,13 +14,15 @@ import EmployeeMessages from "@/pages/admin/components/hrms/EmployeeMessages";
 import StaffOnboardingDetail from "@/pages/admin/StaffOnboardingDetail";
 import EmployeeDocumentsUpload from "@/pages/admin/components/EmployeeDocumentsUpload";
 import EmploymentDialog from "@/pages/admin/components/hrms/EmploymentDialog";
+import StaffCoursesCard from "@/pages/admin/components/hrms/StaffCoursesCard";
 import { StaffAdminError, staffAdminActions, type StaffEmployment } from "@/lib/staffApi";
 import { EMPLOYMENT_TYPE_LABEL } from "@/lib/jobs";
 import { PAY_TYPE_LABEL } from "../../../supabase/functions/_shared/hr-template";
 import {
-  EMPLOYEE_STATUS_LABEL, employeeDocumentUrl, formatMobile, getEmployee, removeEmployeeDocument, setEmployeeStatus, type EmployeeDetail,
+  EMPLOYEE_STATUS_LABEL, employeeDocumentUrl, getEmployee, removeEmployeeDocument, setEmployeeStatus, type EmployeeDetail,
 } from "@/lib/employeesApi";
 import { STAFF_EMPLOYEES_PATH } from "@/pages/admin/lib/staffRoutes";
+import { formatPhone } from "../../../supabase/functions/_shared/validation/phone";
 
 const fullName = (e: EmployeeDetail) => [e.firstName, e.lastName].filter(Boolean).join(" ") || e.email;
 const size = (bytes: number) => (bytes >= 1048576 ? `${(bytes / 1048576).toFixed(1)} MB` : `${Math.max(1, Math.round(bytes / 1024))} KB`);
@@ -30,7 +33,11 @@ const date = (value: string) => new Date(value).toLocaleDateString("en-AU", { da
  * gets the onboarding page: document link, document review, offer letter, activation. Active / Inactive employees get this page
  * (details, documents, bank, pay); "Onboarding and offer" opens their onboarding page too (?view=onboarding).
  */
+// DRAWERS-ONLY (owner 2026-12-09: "in place of a popup can we only use a drawer"): every popup on this screen slides in from the right.
 export default function StaffDetailPage() {
+  return <SidePopups><StaffDetailPageScreen /></SidePopups>;
+}
+function StaffDetailPageScreen() {
   const [params] = useSearchParams();
   const [status, setStatus] = useState<string | null>(null);
   if (params.get("view") === "onboarding" || (status !== null && status !== "active" && status !== "inactive")) return <StaffOnboardingDetail />;
@@ -75,7 +82,7 @@ function SimpleEmployeePage({ onStatus }: { onStatus: (status: string) => void }
   if (!employee) {
     return <div>
       <PageHeader breadcrumb="HRMS" title="Employee" />
-      {error ? <p role="alert" className="rounded-md border border-primary-200 bg-primary-50 px-3 py-2 text-sm text-primary-900">{error}</p> : <p role="status">Loading…</p>}
+      {error ? <p role="alert" className="rounded-md border border-primary-200 bg-primary-50 px-3 py-2 text-sm text-primary-900">{error}</p> : <LoadingState variant="panel" rows={6} label="Loading employee" />}
       <p className="mt-4"><Link to={STAFF_EMPLOYEES_PATH} className="text-sm font-medium text-primary-700 hover:underline">Back to Employees</Link></p>
     </div>;
   }
@@ -141,7 +148,7 @@ function SimpleEmployeePage({ onStatus }: { onStatus: (status: string) => void }
             <h2 className="mb-3 text-base font-semibold text-foreground-950">Contact</h2>
             <dl className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
               {row("Email", <span className="break-all">{employee.email}</span>)}
-              {row("Mobile", formatMobile(employee.phone))}
+              {row("Mobile", formatPhone(employee.phone))}
               {row("Added", date(employee.createdAt))}
               {row("Status", <Badge tone={active ? "success" : "muted"}>{EMPLOYEE_STATUS_LABEL[employee.status]}</Badge>)}
             </dl>
@@ -163,6 +170,7 @@ function SimpleEmployeePage({ onStatus }: { onStatus: (status: string) => void }
               </dl>
             ) : <p className="text-sm text-foreground-500">No employment details yet: job title, job type, work location and manager.</p>}
           </div></Card>
+          <StaffCoursesCard profileId={employee.id} onSaved={(m) => { setNotice(m); setError(""); }} />
         </div>
       ) : null}
 
@@ -202,7 +210,7 @@ function SimpleEmployeePage({ onStatus }: { onStatus: (status: string) => void }
       {editingEmployment ? <EmploymentDialog profileId={employee.id} employment={(employee.employment ?? null) as StaffEmployment | null} onClose={() => setEditingEmployment(false)}
         onSaved={() => { setEditingEmployment(false); setNotice("The employment details were saved."); void load(); }} /> : null}
       {confirmLink ? (
-        <Modal open title={employee.hasLogin ? "Resend sign-in link" : "Send sign-in link"} onClose={() => { if (!busy) setConfirmLink(false); }}
+        <Modal closable={!busy} open title={employee.hasLogin ? "Resend sign-in link" : "Send sign-in link"} onClose={() => { if (!busy) setConfirmLink(false); }}
           footer={<><Button variant="outline" disabled={busy} onClick={() => setConfirmLink(false)}>Cancel</Button>
             <Button disabled={busy} data-testid="employee-login-link-confirm" onClick={() => { setConfirmLink(false); void act(async () => {
               const result = await staffAdminActions.inviteLogin(employee.id);
@@ -228,7 +236,7 @@ function SimpleEmployeePage({ onStatus }: { onStatus: (status: string) => void }
       {editing ? <EmployeeFormDialog id={employee.id} initial={{ firstName: employee.firstName, lastName: employee.lastName, email: employee.email, phone: employee.phone }}
         onClose={() => setEditing(false)} onSaved={() => { setEditing(false); setNotice("Details saved."); setBankVersion((v) => v + 1); void load(); }} /> : null}
       {confirmStatus ? (
-        <Modal open title={active ? "Make inactive" : "Make active"} onClose={() => { if (!busy) setConfirmStatus(false); }}
+        <Modal closable={!busy} open title={active ? "Make inactive" : "Make active"} onClose={() => { if (!busy) setConfirmStatus(false); }}
           footer={<><Button variant="outline" disabled={busy} onClick={() => setConfirmStatus(false)}>Cancel</Button>
             <Button disabled={busy} data-testid="employee-status-confirm" onClick={() => { setConfirmStatus(false); void act(() => setEmployeeStatus(employee.id, active ? "inactive" : "active"), active ? "Marked inactive." : "Marked active."); }}>{active ? "Make inactive" : "Make active"}</Button></>}>
           <p className="text-sm">{active ? `Mark ${fullName(employee)} as inactive? Their record and documents are kept; you can make them active again at any time.` : `Mark ${fullName(employee)} as active again?`}</p>

@@ -11,8 +11,8 @@ import * as PdfLib from "pdf-lib";
 // Offline unit tests for staff self-registration: phone normalisation (three twins kept in step), status transitions (kept in step with
 // the database), duplicate-check messages, submit rules, login routing and document reading with the deterministic mock provider.
 const load = createJiti(import.meta.url, { alias: { "@": path.resolve("src") } });
-const phone = await load.import<typeof import("../src/lib/staffPhone.ts")>("../src/lib/staffPhone.ts");
-const edgePhone = await load.import<typeof import("../supabase/functions/_shared/staff-phone.ts")>("../supabase/functions/_shared/staff-phone.ts");
+// PHONE-AU: the browser and the Edge Functions share one phone module (libphonenumber-js).
+const phone = await load.import<typeof import("../supabase/functions/_shared/validation/phone.ts")>("../supabase/functions/_shared/validation/phone.ts");
 const status = await load.import<typeof import("../src/lib/staffStatus.ts")>("../src/lib/staffStatus.ts");
 const staffStatusLib = status;
 const checklistLib = await load.import<typeof import("../src/lib/documentChecklist.ts")>("../src/lib/documentChecklist.ts");
@@ -273,13 +273,15 @@ test("document PDF: the header and footer repeat on every page with the right pa
   assert.deepEqual([literal.fields.length, (await pdfText(literal.bytes)).some((t) => t.text.includes("[Guardian Name]"))], [0, true]);
 });
 
-test("Mark as enrolled (2026-11-21): only from CoE / VoE issued in the menu and the database; the mailbox step reuses Create Email and never blocks enrolment", () => {
+test("Mark as enrolled (2026-11-21, retired 2026-12-07 for Awaiting induction): only from CoE / VoE issued in the database; the mailbox step reuses Create Email and never blocks enrolment", () => {
   const menu = read("src/components/shared/application-status/TakeActionMenu.tsx"), dialog = read("src/components/shared/application-status/EnrolMailboxDialog.tsx");
   const form = read("src/pages/admin/components/CreateEmailSection.tsx"), list = read("src/pages/admin/components/EnrolledWithoutMailbox.tsx"), fn = read("supabase/functions/student-office365/index.ts");
-  const sql = read("supabase/migrations/20261121051517_enrolled_guard_and_mailbox.sql");
-  // Earlier statuses: shown disabled with the reason; after Enrol succeeds (the status is saved) the mailbox step opens.
-  assert.ok(menu.includes('const BEFORE_COE = ["draft", "submitted", "under_review", "action_required", "offer_issued", "offer_accepted"]') && menu.includes('aria-disabled="true" title="Issue the CoE/VoE first"'));
-  assert.ok(menu.includes("onDone={(result) => { changed(result); setMailbox(true); }}") && menu.includes("<EnrolMailboxDialog applicationId={application.id} studentId={application.studentId}"));
+  const sql = read("supabase/migrations/20261121051517_enrolled_guard_and_mailbox.sql"), awaiting = read("supabase/migrations/20261207220000_awaiting_induction_status_dialogs.sql");
+  // AWAITING-INDUCTION (owner 2026-12-07): "Mark as enrolled" is retired (no disabled item any more); after Issue CoE / VoE moves the
+  // application to Awaiting induction (the status is saved) the mailbox step opens.
+  assert.ok(!menu.includes("BEFORE_COE") && !menu.includes("Issue the CoE/VoE first"));
+  assert.ok(menu.includes('if (result.status === "awaiting_induction" || result.status === "enrolled") setMailbox(true);') && menu.includes("<EnrolMailboxDialog applicationId={application.id} studentId={application.studentId}"));
+  assert.ok(awaiting.includes("check (to_status is distinct from 'awaiting_induction' or from_status = 'coe_issued')") && awaiting.includes("if old.status = new.status or old.status = 'coe_issued' then return new; end if;"));
   // The same Create Email form, Student and the linked profile locked, the outcome logged on the application; Skip logs and closes.
   assert.ok(dialog.includes('<CreateEmailForm initialKind="student" personId={student}') && dialog.includes("locked applicationId={applicationId}") && dialog.includes('logApplicationMailbox(applicationId, "skipped"'));
   // 2026-11-23: a caller without the student (the Applications list row) still gets the form: the dialog reads the application's own
@@ -2251,24 +2253,29 @@ test("Create Email for staff (2026-11-20): staff domain and faculty licence, exi
 
 const VECTORS: Array<[string, string | null]> = [
   ["+61 412 345 678", "+61412345678"], ["0412 345 678", "+61412345678"], ["+61 (0)412 345 678", "+61412345678"], ["0061412345678", "+61412345678"],
-  ["(02) 9876 5432", "+61298765432"], ["+44 7700 900123", "+447700900123"], ["9876543210", null], ["+0123", null], ["", null], ["abc", null],
-  ["+61-412-345-678", "+61412345678"], ["  +61412345678  ", "+61412345678"], ["04123456", null],
+  ["(02) 9876 5432", "+61298765432"], ["+44 7911 123456", "+447911123456"], ["9876543210", null], ["+0123", null], ["", null], ["abc", null],
+  ["+61-412-345-678", "+61412345678"], ["  +61412345678  ", "+61412345678"], ["04123456", null], ["+61 0412 345 678", "+61412345678"],
 ];
 
 test("phone numbers in different formats normalise to the same E.164 value", () => {
   for (const [input, expected] of VECTORS) {
-    assert.equal(phone.toE164(input), expected, `browser twin: ${input}`);
-    assert.equal(edgePhone.toE164(input), expected, `edge function twin: ${input}`);
+    assert.equal(phone.normalizePhone(input), expected, `shared phone module: ${input}`);
   }
   const forms = ["0412 345 678", "+61 412 345 678", "+61 (0)412-345-678", "0061 412 345 678", "(+61) 412 345 678"];
-  assert.equal(new Set(forms.map((f) => phone.toE164(f))).size, 1, "every format of one number is one value");
+  assert.equal(new Set(forms.map((f) => phone.normalizePhone(f))).size, 1, "every format of one number is one value");
+  assert.ok(read("supabase/functions/staff-register/core.ts").includes('normalizePhone(form.get("phone"))'), "the Edge Function normalises on the server too");
 });
 
-test("the browser, the edge function and the database normalise the same vectors", () => {
+test("whatever the browser accepts, the database stores as the same E.164 value", () => {
   const sql = read("supabase/tests/hr_staff_registration.sql");
   const pairs = [...sql.matchAll(/select is\(hr\.phone_e164\('([^']*)'\), (null|'([^']*)'),/g)].map((m) => [m[1], m[3] ?? null] as const);
   assert.ok(pairs.length >= 8, "the SQL test lists the shared vectors");
-  for (const [input, expected] of pairs) assert.equal(phone.toE164(input), expected, `SQL vector ${input}`);
+  // The browser is stricter (libphonenumber checks number ranges); a number it accepts must normalise the same way in hr.phone_e164().
+  for (const [input, expected] of pairs) {
+    const browser = phone.normalizePhone(input);
+    if (browser !== null) assert.equal(browser, expected, `SQL vector ${input}`);
+  }
+  assert.ok(pairs.filter(([, expected]) => expected !== null).some(([input]) => phone.normalizePhone(input) !== null), "the vectors include numbers both accept");
 });
 
 /* ------------------------------------------------------------------ status transitions */
@@ -3700,12 +3707,12 @@ test("simple employees: validation, file checks, upload path, two statuses", asy
   assert.equal(emp.employeeProblems({ ...ok, email: "mary@example" }).email, "Enter a valid email address.");
   // The same phone rules as the student and agent forms (PhoneInput stores E.164).
   assert.deepEqual(emp.employeeProblems({ ...ok, phone: "+61412345678" }), {});
-  assert.deepEqual(emp.employeeProblems({ ...ok, phone: "+61398765432" }), {}, "any Australian number, as for students");
-  assert.deepEqual(emp.employeeProblems({ ...ok, phone: "+919876543210" }), {}, "other countries from the dropdown");
+  assert.equal(emp.employeeProblems({ ...ok, phone: "+61398765432" }).phone, phone.MOBILE_MESSAGE, "a landline is not a mobile");
+  assert.deepEqual(emp.employeeProblems({ ...ok, phone: "+919876543210" }), {}, "other countries with their code");
   assert.equal(emp.mobileProblem(""), "Enter the mobile number.");
-  assert.equal(emp.mobileProblem("+6141234"), "Enter a 10-digit Australian number starting with 0, e.g. 041 234 5678.");
-  assert.equal(emp.mobileProblem("+9112"), "Enter a valid phone number for the selected country.");
-  assert.equal(emp.formatMobile("+61412345678"), "041 234 5678");
+  assert.equal(emp.mobileProblem("+6141234"), phone.MOBILE_MESSAGE);
+  assert.equal(emp.mobileProblem("+9112"), phone.MOBILE_MESSAGE);
+  assert.equal(phone.formatPhone("+61412345678"), "0412 345 678");
   assert.ok(read("src/pages/admin/components/EmployeeFormDialog.tsx").includes("<PhoneInput"), "the form uses the student / agent phone field");
   const phoneSql = read("supabase/migrations/20261110190000_hr_employee_phone_like_students.sql");
   assert.ok(phoneSql.includes("'^\\+61[1-9]\\d{8}$'") && phoneSql.includes("Enter a 10-digit Australian number starting with 0, e.g. 041 234 5678."), "the database uses the same rule and message");
@@ -4204,10 +4211,11 @@ function accountDeps(options: Parameters<typeof linkDeps>[0] & { setError?: stri
 
 test("set-password link: the person chooses the password, weak ones are refused, and the link works once", async () => {
   const rule = onboard.passwordProblem;
-  assert.equal(rule("Short1", ""), "Choose a password of at least 12 characters.");
-  assert.equal(rule("onlylettersonly", ""), "Use at least one letter and one number.");
-  assert.equal(rule("123456789012345", ""), "Use at least one letter and one number.");
-  assert.equal(rule("asha.patel2026x", "asha.patel@example.test"), "Do not use your email address as the password.");
+  // PASSWORD-SIX (owner 2026-12-09): the one rule of every account: 6 to 72 characters, not the organisation's name.
+  assert.equal(rule("abc12", ""), "Choose a password of at least 6 characters.");
+  assert.equal(rule("abcdef", ""), null);
+  assert.equal(rule("123456", ""), null);
+  assert.equal(rule("myslit1", ""), "Please avoid using the organisation name in your password.");
   assert.equal(rule("x".repeat(72) + "1", ""), "Choose a password of at most 72 characters.");
   assert.equal(rule("correct horse 42 battery", "asha@example.test"), null);
 
@@ -4217,7 +4225,7 @@ test("set-password link: the person chooses the password, weak ones are refused,
   assert.deepEqual(view.body.view, { name: "Asha Patel", firstName: "Asha", email: "asha@example.test", expiresAt: "2026-11-17T00:00:00Z" }, "the page never learns the login id");
 
   const weak = accountDeps();
-  const w = await onboard.handleOnboarding(linkRequest("account_setup", { password: "tooshort1" }) as never, weak.deps as never);
+  const w = await onboard.handleOnboarding(linkRequest("account_setup", { password: "abc12" }) as never, weak.deps as never);
   assert.deepEqual([w.status, w.body.field], [400, "password"]);
   assert.equal(weak.passwords.length, 0, "a weak password never reaches Auth");
   assert.ok(!weak.names().includes("hr_svc_account_done"), "...and the link is not used up");
@@ -4344,13 +4352,15 @@ test("shared rules: the student forms and the staff wizard call the same functio
 });
 
 test("shared rules: phone, email, name, date of birth, emergency contact, address and files", () => {
-  // Phone: the country-code field's value (E.164) with one of the picker's nine countries.
+  // Phone: the PhoneInput value (E.164); any country libphonenumber knows (PHONE-AU).
   assert.equal(person.phoneProblem("+61412345678", "missing"), "");
   assert.equal(person.phoneProblem("", "missing"), "missing");
-  assert.equal(person.phoneProblem("0412345678", "missing"), "missing", "no country code");
-  assert.equal(person.phoneProblem("+33123456789", "missing"), "missing", "a country that is not offered");
-  assert.equal(person.phoneProblem("+6141234567", "missing"), "Enter a 10-digit Australian number starting with 0, e.g. 041 234 5678.");
-  assert.equal(person.phoneProblem("+9198765", "missing"), "Enter a valid phone number for the selected country.");
+  assert.equal(person.phoneProblem("0412345678", "missing"), "missing", "not stored as E.164");
+  assert.equal(person.phoneProblem("+33123456789", "missing"), "", "any country");
+  assert.equal(person.phoneProblem("+611300123456", "missing"), "", "1300 numbers are phones");
+  assert.equal(person.phoneProblem("+6141234567", "missing"), phone.PHONE_MESSAGE);
+  assert.equal(person.phoneProblem("+9198765", "missing"), phone.PHONE_MESSAGE);
+  assert.equal(person.mobileProblem("+61298765432"), phone.MOBILE_MESSAGE, "a landline is not a mobile");
   assert.equal(person.mobileProblem(""), "Enter your mobile number.");
   // Email and name.
   assert.equal(person.emailProblem(""), "Enter your email address.");
@@ -4370,7 +4380,7 @@ test("shared rules: phone, email, name, date of birth, emergency contact, addres
     name: "Enter the emergency contact's name.", phone: "Enter the emergency contact's phone number.", relationship: "Enter how they are related to the student." });
   assert.equal(person.emergencyContactProblems({ name: "Em", phone: "+61422333444", relationship: "" }, "you").relationship, "Enter how they are related to you.");
   assert.deepEqual(person.emergencyContactProblems({ name: "Em", phone: "+61422333444", relationship: "Sibling" }), {});
-  assert.equal(person.emergencyContactProblems({ name: "Em", phone: "+6142", relationship: "Sibling" }).phone, "Enter a 10-digit Australian number starting with 0, e.g. 041 234 5678.");
+  assert.equal(person.emergencyContactProblems({ name: "Em", phone: "+6142", relationship: "Sibling" }).phone, phone.PHONE_MESSAGE);
   // Address: Australia needs a state from the list and a 4-digit postcode.
   const address = { street: "1 Example St", line2: "", suburb: "Melbourne", state: "vic", postcode: "3000", country: "Australia" };
   assert.deepEqual(person.addressProblems(address), {});
@@ -4582,6 +4592,40 @@ test("wizard: where each pre-filled value came from, what could not be read, and
   assert.deepEqual([details.first_name, details.phone, details.emergency_phone, details.is_australian_citizen, details.date_of_birth, details.passport_number], ["Jo", "+61400000111", "", true, "", "N1234567"]);
 });
 
+test("link pages start signed out (LINK-SIGNS-OUT): only a link page opened with its token", async () => {
+  const { isLinkOpen } = await load.import<typeof import("../src/lib/linkSignOut.ts")>("../src/lib/linkSignOut.ts");
+  assert.equal(isLinkOpen("/staff/offer", "#t=abc"), true);
+  assert.equal(isLinkOpen("/staff/onboard", "#t=abc"), true);
+  assert.equal(isLinkOpen("/staff/welcome", "#t=abc"), true);
+  assert.equal(isLinkOpen("/sign", "#t=abc"), true);
+  assert.equal(isLinkOpen("/agency/application-invite", "#t=abc"), true);
+  assert.equal(isLinkOpen("/staff/offer", ""), false, "the signed-in staff member's own offer page is not a link");
+  assert.equal(isLinkOpen("/staff", "#t=abc"), false, "the staff workspace is not a link page");
+  assert.equal(isLinkOpen("/admin/staff", "#t=abc"), false);
+});
+
+test("onboarding classify (STAFF-BULK-SCAN): the student scanner says which document a file is; only an open documents link; nothing stored", async () => {
+  const open = { hr_svc_onboarding_open: { data: { readOnly: false, mode: "documents" } } };
+  const pdf = () => new File([PDF_BYTES], "scan.pdf", { type: "application/pdf" });
+  const run = linkDeps({ db: open });
+  const seen: string[] = [];
+  const deps = { ...run.deps, detectType: async (f: { filename: string }) => { seen.push(f.filename); return { type: "Passport" }; } };
+  const ok = await onboard.handleOnboarding(linkRequest("classify", {}, pdf()), deps);
+  assert.equal(ok.status, 200);
+  assert.deepEqual(ok.body, { type: "Passport", step: "passport" });
+  assert.deepEqual(seen, ["scan.pdf"]);
+  assert.ok(!run.calls.some(([n]) => n === "hr_svc_document_add" || n === "upload"), "nothing is stored");
+  const visa = await onboard.handleOnboarding(linkRequest("classify", {}, pdf()), { ...run.deps, detectType: async () => ({ type: "Australian Visa" }) });
+  assert.deepEqual(visa.body, { type: "Australian Visa", step: "visa" });
+  const unclear = await onboard.handleOnboarding(linkRequest("classify", {}, pdf()), { ...run.deps, detectType: async () => ({ error: "x", status: 422 }) });
+  assert.deepEqual(unclear.body, { type: "Unclear", step: "" });
+  const down = await onboard.handleOnboarding(linkRequest("classify", {}, pdf()), { ...run.deps, detectType: async () => ({ error: "x", status: 503 }) });
+  assert.equal(down.status, 503);
+  const closed = linkDeps({ db: { hr_svc_onboarding_open: { data: { readOnly: true, mode: "documents" } } } });
+  const refused = await onboard.handleOnboarding(linkRequest("classify", {}, pdf()), { ...closed.deps, detectType: async () => ({ type: "Passport" }) });
+  assert.equal(refused.status, 400, "a sent link cannot scan");
+});
+
 test("onboarding address_search: the student form's Geoscape lookup through the private link, typing as the fallback", async () => {
   assert.ok((onboard.ACTIONS as readonly string[]).includes("address_search"));
   const open = { hr_svc_onboarding_open: { data: { readOnly: false, mode: "documents" } } };
@@ -4644,6 +4688,26 @@ const LETTER_REGISTRY: LetterVariableT[] = (() => {
   }));
 })();
 const LOGO = "https://abcdefghijklmnopqrst.supabase.co/storage/v1/object/public/template-assets/default/0b8f1d2e-3c4a-4b5c-8d6e-7f8091a2b3c4.png";
+
+test("OFFER-AUTOFILL: the orientation date is required, not in the past and strictly before the start; course / fee and required values block Send, optional ones print blank", () => {
+  const { orientationError, offerDetailBlocks, isOrientationKey } = letterVars;
+  const today = "2026-12-07", start = "2026-12-19";
+  assert.match(orientationError("", today, start), /Enter the orientation date/);
+  assert.match(orientationError("2026-13-45", today, start), /as a date/);
+  assert.match(orientationError("2026-12-06", today, start), /cannot be in the past \(today is 07\/12\/2026\)/);
+  assert.equal(orientationError("2026-12-07", today, start), "", "today is allowed");
+  assert.equal(orientationError("2026-12-18", today, start), "", "the day before the start is allowed");
+  assert.match(orientationError("2026-12-19", today, start), /must be before the course start date \(19\/12\/2026\)/);
+  assert.match(orientationError("2027-01-05", today, start), /must be before the course start date/);
+  assert.match(orientationError("2026-12-19", today, start, "D Month YYYY"), /\(19 December 2026\)/);
+  assert.equal(orientationError("2027-01-05", today, null), "", "without a start date only the past is checked");
+  assert.ok(isOrientationKey("course.orientation") && isOrientationKey("course.orientation#1") && !isOrientationKey("course.start_date"));
+  const v = (key: string) => LETTER_REGISTRY.find((r) => r.key === key)!;
+  for (const key of ["course.cricos", "course.duration", "fees.deposit", "fees.material", "course.start_date"]) assert.ok(offerDetailBlocks({ key, variable: v(key) }), `${key} blocks`);
+  assert.ok(offerDetailBlocks({ key: "fees.material#1", variable: v("fees.material") }), "the second course's fee blocks too");
+  assert.equal(offerDetailBlocks({ key: "student.middle_name", variable: v("student.middle_name") }), false, "an optional student detail prints blank");
+  assert.equal(offerDetailBlocks({ key: "agent.phone", variable: v("agent.phone") }), false, "an optional agent detail prints blank");
+});
 
 test("offer letter HTML: pictures in template-assets keep their size, other pictures go; Word cell borders, padding, rowspan and line spacing are kept", () => {
   const clean = richHtml.sanitizeRichHtml(`<p style="text-align:center"><img src="${LOGO}" width="160" height="48" alt="SLIT"></p><img src="https://evil.example/a.png"><img src="file:///C:/Users/x/image001.png">`
@@ -4735,6 +4799,24 @@ test("offer letter PDF: logo and office details in the header and the footer on 
     curly: letterVars.letterResolver(LETTER_REGISTRY, {}, [], "", true) });
   assert.deepEqual([sample.missing, sample.marks.length], [[], 0]);
   assert.ok((await pdfText(sample.bytes)).map((t) => t.text).join(" ").includes("Ms Asha Rani Patel 0101234"), "sample values print");
+});
+
+test("INDUCTION-LOGO: a {{institute.logo|h46}} picture variable (the standard letterhead) is embedded and drawn when its bytes are given", async () => {
+  const logoUrl = "https://abcdefghijklmnopqrst.supabase.co/storage/v1/object/public/cms-media/cms/1eac2ecf-2992-41a2-b795-4c8232fb3146.png";
+  const logoVar: LetterVariableT = { key: "institute.logo", group: "Institute", label: "Logo", description: "", sourceKind: "institute", source: "logo", format: "image",
+    inputType: "text", required: false, editableSource: false, aliases: [], sample: "" };
+  const registry = [...LETTER_REGISTRY.filter((v) => v.key !== "institute.logo"), logoVar];
+  const values = { "institute.logo": { value: logoUrl, raw: logoUrl, source: "Website settings › Logo", missing: false } };
+  const header = `<table style="border:none;width:100%"><tr><td style="width:50%">{{institute.logo|h46}}</td><td style="width:50%;text-align:right">RTO 45989</td></tr></table>`;
+  const build = (images: Record<string, Uint8Array>) => documentPdf.buildDocumentPdf({ title: "Student induction", header, body: "<p>Induction</p>", footer: null, values: {}, brackets: false, images,
+    curly: letterVars.letterResolver(registry, values, [], "") });
+  const pictures = async (bytes: Uint8Array) => (await PdfLib.PDFDocument.load(bytes)).getPages()[0].node.Resources()?.lookup(PdfLib.PDFName.of("XObject"), PdfLib.PDFDict)?.keys().length ?? 0;
+  const withLogo = await build({ [logoUrl]: Uint8Array.from(atob(PNG_1PX), (c) => c.charCodeAt(0)) });
+  const without = await build({});
+  assert.deepEqual([withLogo.missing, without.missing], [[], []], "the logo is never a missing detail");
+  assert.equal(await pictures(withLogo.bytes), 1, "the logo is drawn in the header");
+  assert.ok(withLogo.bands.header > without.bands.header + 30, `the header is 46 pt taller with the logo (${withLogo.bands.header} vs ${without.bands.header})`);
+  assert.equal(await pictures(without.bytes), 0, "no bytes (the picture could not be loaded): nothing drawn");
 });
 
 const letterBlocks = await load.import<typeof import("../supabase/functions/_shared/letter-variables.ts")>("../supabase/functions/_shared/letter-variables.ts");
@@ -5090,6 +5172,14 @@ test("Birth country from the passport (2026-11-25): Were you born in {issuing co
   assert.equal(lib.pickPassportCountry("india", [{ code: "7103", label: "India" }, { code: "9999", label: "British Indian Ocean Territory" }]), "India");
   assert.equal(lib.pickPassportCountry("Turkey", [{ code: "4215", label: "Türkiye" }]), "Türkiye", "the only hit (alias)");
   assert.equal(lib.pickPassportCountry("Korea", [{ code: "6202", label: "Korea, Democratic People's Republic of (North)" }, { code: "6203", label: "Korea, Republic of (South)" }]), "", "unsure: the search field only");
+  // BIRTH-COUNTRY-FROM-PLACE (2026-12-08): the country from the passport place of birth; unsure = nothing
+  assert.equal(lib.countryFromPlaceOfBirth("AHMEDABAD, GUJARAT"), "India");
+  assert.equal(lib.countryFromPlaceOfBirth("LONDON, UNITED KINGDOM"), "United Kingdom");
+  assert.equal(lib.countryFromPlaceOfBirth("KATHMANDU"), "Nepal");
+  assert.equal(lib.countryFromPlaceOfBirth("PUNJAB"), "", "India or Pakistan: unsure");
+  assert.equal(lib.countryFromPlaceOfBirth("PUNJAB", ["Pakistan"]), "Pakistan", "citizenship breaks the tie");
+  assert.equal(lib.countryFromPlaceOfBirth("SPRINGFIELD"), "");
+  assert.equal(lib.countryFromPlaceOfBirth(""), "");
   assert.equal(lib.pickPassportCountry("", [{ code: "7103", label: "India" }]), "");
   const field = read("src/pages/agency/components/BirthCountryField.tsx"), wizard = read("src/pages/agency/components/ApplicationWizard.tsx"), steps = read("src/pages/agency/components/WizardFinishSteps.tsx");
   assert.ok(read("src/lib/countrySearch.ts").includes('supabase.rpc("avetmiss_code_search", { p_set: "country", p_query: query, p_limit: limit })'));
@@ -5163,7 +5253,8 @@ test("AVETMISS unit location from the timetable (2026-11-25, 20261125153850): mo
   assert.ok(sql.trimEnd().endsWith("where u.location_id is null or u.location_is_auto;"), "the backfill at the end skips manual locations");
   // Behaviour is proven by the SQL suite on the installed code (U1 60 h / 40 h, equal hours, fallbacks, cancelled / online, moves).
   const suite = read("supabase/tests/avetmiss_unit_location.sql");
-  assert.ok(suite.includes("select plan(17);") && suite.includes("pg_get_functiondef(r.oid)") && suite.includes("'a manual location is not overwritten on update'"));
+  // UNIT-ENROLMENT-FROM-ALLOCATION (20261201030000): a U5 case for the allocated unit batch's classroom (plan 17 -> 18)
+  assert.ok(suite.includes("select plan(18);") && suite.includes("pg_get_functiondef(r.oid)") && suite.includes("'a manual location is not overwritten on update'") && suite.includes("pg_temp.resolve('U5')"));
   // Results page: the source of a saved location, the empty choice goes back to automatic, manual override unchanged.
   const page = read("src/pages/admin/lms/LmsResultsPage.tsx");
   assert.ok(page.includes("From timetable</>") && page.includes("Set by hand</>") && page.includes('const AUTO_LOCATION = "Automatic (from timetable)";'));
@@ -5333,4 +5424,29 @@ test("Student picker (owner 2026-11-27): New student application picks the stude
   assert.deepEqual(prefillFromSearch("Jane.Doe@Example.com"), { firstName: "", lastName: "", email: "jane.doe@example.com" });
   assert.deepEqual(prefillFromSearch("Jane Mary Doe"), { firstName: "Jane", lastName: "Mary Doe", email: "" });
   assert.deepEqual(prefillFromSearch("0412 000 111"), { firstName: "", lastName: "", email: "" });
+});
+
+// COMMS-TESTING-MODE (owner 2026-12-01): the Edge check fails OPEN while testing mode is off and CLOSED while it is on.
+test("testing mode: the send check fails open while testing mode is off, closed while on", async () => {
+  const tm = await load.import<typeof import("../supabase/functions/_shared/testing-mode.ts")>("../supabase/functions/_shared/testing-mode.ts");
+  const env = (name: string) => (name === "SUPABASE_URL" ? "https://example.supabase.co" : name === "SUPABASE_SERVICE_ROLE_KEY" ? "service-key" : "");
+  const reply = (status: number, body: unknown) => new Response(JSON.stringify(body), { status, headers: { "Content-Type": "application/json" } });
+  const fetchOf = (rpc: () => Response, table: () => Response = () => reply(500, {})) =>
+    (async (input: string | URL | Request) => (String(input).includes("/rpc/comms_send_check") ? rpc() : table())) as typeof fetch;
+  const quiet = console.error; console.error = () => undefined;
+  try {
+    tm.resetTestingModeMemory(null);
+    assert.equal(await tm.sendAllowed("email", "someone@gmail.com", "t", null, null, fetchOf(() => reply(200, { allowed: false, enabled: true })), env), false, "ON, outside the list: held back");
+    assert.equal(await tm.sendAllowed("email", "someone@gmail.com", "t", null, null, fetchOf(() => reply(503, {})), env), false, "ON (remembered), check fails: closed");
+    tm.resetTestingModeMemory(null);
+    assert.equal(await tm.sendAllowed("email", "someone@gmail.com", "t", null, null, fetchOf(() => reply(200, { allowed: true, enabled: false })), env), true, "OFF: sent");
+    assert.equal(await tm.sendAllowed("email", "someone@gmail.com", "t", null, null, fetchOf(() => reply(503, {})), env), true, "OFF (remembered), check fails: open");
+    tm.resetTestingModeMemory(null);
+    assert.equal(await tm.sendAllowed("email", "x@gmail.com", "t", null, null, fetchOf(() => reply(404, {}), () => reply(200, [{ enabled: true }])), env), false, "unknown, the settings row says ON: closed");
+    tm.resetTestingModeMemory(null);
+    assert.equal(await tm.sendAllowed("email", "x@gmail.com", "t", null, null, fetchOf(() => reply(404, {}), () => reply(200, [{ enabled: false }])), env), true, "unknown, the settings row says OFF: open");
+    tm.resetTestingModeMemory(null);
+    assert.equal(await tm.sendAllowed("email", "x@gmail.com", "t", null, null, fetchOf(() => { throw new Error("down"); }), env), true, "nothing can be read: open (logged)");
+    assert.equal(await tm.sendAllowed("email", "x@gmail.com", "t", null, null, fetchOf(() => reply(200, { allowed: false, enabled: true })), () => ""), true, "outside an Edge Function: no check");
+  } finally { console.error = quiet; tm.resetTestingModeMemory(null); }
 });

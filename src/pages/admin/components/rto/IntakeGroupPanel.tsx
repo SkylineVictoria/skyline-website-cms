@@ -1,6 +1,7 @@
 // The intake's communication group (INTAKE-GROUPS): Microsoft 365 email group, WhatsApp group link and text list. Students join
 // and leave with the intake; Admins / RTO Managers manage trainers and settings; the group's trainers may also send.
 import { useCallback, useEffect, useState } from "react";
+import LoadingState from "@/components/ui/LoadingState";
 import { Badge, Button, Select, TextArea, TextInput, Toggle } from "@/pages/admin/components/ui";
 import { useToast } from "@/pages/admin/components/toastContext";
 import { rto, type StaffOption } from "@/pages/admin/lib/rto";
@@ -47,7 +48,7 @@ export default function IntakeGroupPanel({ intakeId }: { intakeId: string }) {
     try { setDiag(await diagnoseMicrosoft()); } catch (e) { push(e instanceof Error ? e.message : "The check failed.", "error"); } finally { setBusy(false); }
   };
   if (error) return <p role="alert" className="rounded-lg border border-red-200 bg-red-50 p-3 text-sm text-red-700">{error}</p>;
-  if (!g) return <p role="status" className="text-sm text-foreground-600">Loading the group…</p>;
+  if (!g) return <LoadingState variant="panel" rows={5} label="Loading the group" />;
 
   const students = g.members.filter((m) => m.kind === "student");
   const notJoined = g.members.filter((m) => !m.whatsappJoined);

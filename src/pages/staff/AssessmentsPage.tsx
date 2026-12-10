@@ -1,7 +1,9 @@
+import { useRecordDrawerClosed } from "@/router/recordDrawerCore";
 import { useCallback, useEffect, useState } from "react";
-import { Link, Navigate, useNavigate } from "react-router-dom";
+import { Link, Navigate, useNavigate, useSearchParams } from "react-router-dom";
 import { categoryLabel, downloadResource, listResources, type Resource } from "@/pages/admin/lib/bulkResources";
 import { supabase } from "@/pages/admin/lib/supabase";
+import LoadingState from "@/components/ui/LoadingState";
 import { Badge, Button, SectionTabs } from "@/pages/admin/components/ui";
 import CalendarView from "@/components/assessment/CalendarView";
 import ProgressList, { type Progress } from "@/components/assessment/ProgressList";
@@ -19,13 +21,18 @@ export default function StaffAssessmentsPage() {
   const navigate = useNavigate();
   const [signedOut, setSignedOut] = useState(false);
   const [me, setMe] = useState<Me | null | undefined>(undefined);
-  const [tab, setTab] = useState("marking");
+  const [params] = useSearchParams();
+  // STAFF-PORTAL: the header bell opens ?tab=notifications
+  const [tab, setTab] = useState(() => TABS.some((t) => t.id === params.get("tab")) ? params.get("tab")! : "marking");
   const [pending, setPending] = useState<PendingRow[] | null>(null);
   const [assignments, setAssignments] = useState<AssignmentRow[] | null>(null);
   const [students, setStudents] = useState<MyStudent[] | null>(null);
   const [progress, setProgress] = useState<Record<string, Progress>>({});
   const [notes, setNotes] = useState<Notification[] | null>(null);
   const [error, setError] = useState("");
+
+  // STAY-ON-SCREEN: a record edited in the drawer over this list shows here once the drawer closes
+  useRecordDrawerClosed(() => void load());
   const load = useCallback(async () => {
     try {
       const m = await asmTrainer<Me>("me"); setMe(m);
@@ -39,32 +46,31 @@ export default function StaffAssessmentsPage() {
   if (signedOut) return <Navigate to="/login?next=%2Fstaff%2Fassessments" replace />;
   const showProgress = async (studentId: string) => { if (progress[studentId]) { setProgress((p) => { const n = { ...p }; delete n[studentId]; return n; }); return; } try { const pr = await asmTrainer<Progress>("student_progress", { studentId }); setProgress((p) => ({ ...p, [studentId]: pr })); } catch (e) { setError(e instanceof Error ? e.message : "Not loaded."); } };
   return (
-    <div className="min-h-screen bg-background-100 px-4 py-8 sm:px-6">
+    <div>
       <div className="mx-auto max-w-5xl">
         <div className="flex flex-wrap items-center justify-between gap-3">
           <h1 className="font-heading text-2xl font-bold text-foreground-950">Assessments</h1>
-          <div className="flex gap-2"><Link to="/staff" className="inline-flex items-center gap-1.5 rounded-md border border-background-300 px-4 py-2 text-sm font-medium text-foreground-800 hover:bg-background-100"><i className="ri-arrow-left-line" aria-hidden="true" />My HR</Link></div>
         </div>
         <div className="mt-4"><SavedSignatureCard /></div>
         {error ? <p role="alert" className="mt-4 rounded-md border border-primary-200 bg-primary-50 px-3 py-2 text-sm text-primary-900">{error}</p> : null}
-        {me === undefined ? <p className="mt-4 text-sm text-foreground-600" role="status">Loading…</p> : null}
+        {me === undefined ? <LoadingState variant="panel" label="Loading your assessments" className="mt-4" /> : null}
         {me && !me.staffId ? <p className="mt-4 text-sm text-foreground-700">There is no active staff record for this login, so there is nothing to assess.</p> : null}
         {me?.staffId ? (
           <div className="mt-6">
             <p className="mb-4 text-sm text-foreground-700">{me.name}{me.batches.length ? ` · ${me.batches.map((b) => `${b.name} (${b.courseName})`).join(", ")}` : " · not on any intake yet"}</p>
             <SectionTabs tabs={TABS.map((t) => (t.id === "marking" && pending?.length ? { ...t, label: `Pending marking (${pending.length})` } : t))} active={tab} onChange={setTab} />
-            {tab === "marking" ? (pending === null ? <p className="text-sm text-foreground-600">Loading…</p> : pending.length === 0 ? <p className="rounded-card border border-background-200 bg-background-50 p-6 text-center text-sm text-foreground-600">Nothing is waiting for you.</p> : (
+            {tab === "marking" ? (pending === null ? <LoadingState variant="list" label="Loading pending marking" /> : pending.length === 0 ? <p className="rounded-card border border-background-200 bg-background-50 p-6 text-center text-sm text-foreground-600">Nothing is waiting for you.</p> : (
               <ul className="divide-y divide-background-100 rounded-card border border-background-200 bg-background-50">{pending.map((p) => <li key={p.attemptId} className="flex flex-wrap items-center gap-3 px-4 py-2.5 text-sm"><button type="button" className="min-w-0 flex-1 text-left" onClick={() => navigate(`/staff/assessments/attempts/${p.attemptId}`)}><span className="block font-medium text-foreground-900">{p.studentName} · {p.assessmentTitle}</span><span className="block text-xs text-foreground-600">{p.batchName} · attempt {p.attemptNo} · submitted {fmtDateTime(p.submittedAt)} · receipt {p.receiptNo}</span></button><Badge tone={p.state === "marking" ? "accent" : "warn"}>{STATE_LABEL[p.state] ?? p.state}</Badge><Button size="sm" icon="ri-edit-line" onClick={() => navigate(`/staff/assessments/attempts/${p.attemptId}`)}>Mark</Button></li>)}</ul>
             )) : null}
-            {tab === "assignments" ? (assignments === null ? <p className="text-sm text-foreground-600">Loading…</p> : assignments.length === 0 ? <p className="rounded-card border border-background-200 bg-background-50 p-6 text-center text-sm text-foreground-600">No assessment is assigned to your intakes yet.</p> : (
+            {tab === "assignments" ? (assignments === null ? <LoadingState variant="list" label="Loading assessments" /> : assignments.length === 0 ? <p className="rounded-card border border-background-200 bg-background-50 p-6 text-center text-sm text-foreground-600">No assessment is assigned to your intakes yet.</p> : (
               <ul className="space-y-2">{assignments.map((a) => <li key={a.id} className="rounded-card border border-background-200 bg-background-50 p-4 text-sm"><div className="flex flex-wrap items-center gap-2"><span className="min-w-0 flex-1 font-medium text-foreground-900">{a.assessmentTitle}{a.unitCode ? <span className="ml-2 text-xs text-foreground-500">{a.unitCode}</span> : null}</span><Badge tone={a.status === "open" ? "success" : "muted"}>{a.status}</Badge></div><p className="text-xs text-foreground-600">{a.batchName} · {a.courseName} · v{a.versionNo} · due {fmtDateTime(a.dueAt)}</p><p className="mt-1 text-xs text-foreground-700">{a.eligibleCount} students · {a.submitted ?? 0} submitted · {a.toMark ?? 0} to mark · {a.final ?? 0} final</p><AssignmentStudents assignmentId={a.id} /></li>)}</ul>
             )) : null}
             {tab === "resources" && <StaffResources />}
-            {tab === "students" ? (students === null ? <p className="text-sm text-foreground-600">Loading…</p> : students.length === 0 ? <p className="text-sm text-foreground-600">No students in your intakes.</p> : (
+            {tab === "students" ? (students === null ? <LoadingState variant="list" label="Loading your students" /> : students.length === 0 ? <p className="text-sm text-foreground-600">No students in your intakes.</p> : (
               <ul className="divide-y divide-background-100 rounded-card border border-background-200 bg-background-50">{students.map((s) => <li key={`${s.batchId}-${s.studentId}`} className="px-4 py-2 text-sm"><div className="flex flex-wrap items-center gap-2"><span className="min-w-0 flex-1 font-medium text-foreground-900">{s.name}</span><span className="text-xs text-foreground-600">{s.batchName} · {s.courseName}</span><Button size="sm" variant="outline" onClick={() => void showProgress(s.studentId)}>{progress[s.studentId] ? "Hide progress" : "Competency progress"}</Button></div>{progress[s.studentId] ? <div className="mt-2"><ProgressList progress={progress[s.studentId]} onOpenAttempt={(id) => navigate(`/staff/assessments/attempts/${id}`)} /></div> : null}</li>)}</ul>
             )) : null}
             {tab === "calendar" ? <div className="rounded-card border border-background-200 bg-background-50 p-4"><CalendarView /></div> : null}
-            {tab === "notifications" ? (notes === null ? <p className="text-sm text-foreground-600">Loading…</p> : notes.length === 0 ? <p className="text-sm text-foreground-600">No notifications.</p> : (
+            {tab === "notifications" ? (notes === null ? <LoadingState variant="list" label="Loading notifications" /> : notes.length === 0 ? <p className="text-sm text-foreground-600">No notifications.</p> : (
               <div><div className="mb-2 flex justify-end"><Button size="sm" variant="outline" onClick={() => void asmTrainer("notification_read").then(() => setNotes((n) => (n ?? []).map((x) => ({ ...x, readAt: x.readAt ?? new Date().toISOString() }))))}>Mark all read</Button></div><ul className="divide-y divide-background-100 rounded-card border border-background-200 bg-background-50">{notes.map((n) => <li key={n.id} className={`px-4 py-2.5 ${n.readAt ? "" : "bg-primary-50/40"}`}><p className="text-sm font-medium text-foreground-900">{n.title}</p><p className="text-sm text-foreground-700">{n.body}</p><p className="text-xs text-foreground-500">{fmtDateTime(n.createdAt)}{n.attemptId ? <> · <Link className="underline" to={`/staff/assessments/attempts/${n.attemptId}`}>Open</Link></> : null}</p></li>)}</ul></div>
             )) : null}
           </div>
@@ -82,7 +88,7 @@ function StaffResources() {
   }, []);
   return <section className="space-y-2" aria-label="Assigned unit resources">
     {error && <p role="alert" className="text-sm text-red-800">{error}</p>}
-    {!error && resources === null && <p role="status" className="text-sm">Loading resources…</p>}
+    {!error && resources === null && <LoadingState variant="list" label="Loading resources" />}
     {resources?.length === 0 && <p className="p-4 text-sm">No resources have been published for your assigned units.</p>}
     {resources?.map(resource => <article key={resource.id} className="rounded-lg border border-background-200 bg-background-50 p-3">
       <p className="text-xs text-foreground-600">{categoryLabel(resource.category)}</p>
@@ -101,7 +107,8 @@ function AssignmentStudents({ assignmentId }: { assignmentId: string }) {
   return (
     <div className="mt-2">
       <Button size="sm" variant="ghost" icon={open ? "ri-arrow-up-s-line" : "ri-arrow-down-s-line"} onClick={() => setOpen((v) => !v)}>{open ? "Hide students" : "Students"}</Button>
-      {open ? (rows === null ? <p className="text-xs text-foreground-600">Loading…</p> : <ul className="mt-1 divide-y divide-background-100 rounded-md border border-background-200">{rows.map((s) => <li key={s.studentId} className="flex flex-wrap items-center gap-2 px-3 py-1.5 text-xs"><span className="min-w-0 flex-1 text-foreground-900">{s.name}</span><span className="text-foreground-500">due {fmtDateTime(s.dueAt)}</span>{s.attempts.length === 0 ? <span className="text-foreground-500">not started</span> : s.attempts.map((t) => <button key={t.id} type="button" className="rounded border border-background-300 px-1.5 py-0.5 hover:bg-background-100" onClick={() => navigate(`/staff/assessments/attempts/${t.id}`)}>Attempt {t.attemptNo}: {STATE_LABEL[t.state] ?? t.state}{t.outcome ? ` · ${t.outcome}` : ""}</button>)}</li>)}</ul>) : null}
+      {/* // rule-policy: technical loading-states 2026-12-03 owner (LOADING-STATES): loading skeleton or error while data loads; no configurable value. */}
+      {open ? (rows === null ? <LoadingState variant="list" rows={2} label="Loading students" /> : <ul className="mt-1 divide-y divide-background-100 rounded-md border border-background-200">{rows.map((s) => <li key={s.studentId} className="flex flex-wrap items-center gap-2 px-3 py-1.5 text-xs"><span className="min-w-0 flex-1 text-foreground-900">{s.name}</span><span className="text-foreground-500">due {fmtDateTime(s.dueAt)}</span>{s.attempts.length === 0 ? <span className="text-foreground-500">not started</span> : s.attempts.map((t) => <button key={t.id} type="button" className="rounded border border-background-300 px-1.5 py-0.5 hover:bg-background-100" onClick={() => navigate(`/staff/assessments/attempts/${t.id}`)}>Attempt {t.attemptNo}: {STATE_LABEL[t.state] ?? t.state}{t.outcome ? ` · ${t.outcome}` : ""}</button>)}</li>)}</ul>) : null}
     </div>
   );
 }

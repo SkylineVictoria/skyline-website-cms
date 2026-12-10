@@ -2,6 +2,7 @@
 // (or all of them), then see one row per student and one column per weekday with the classes each student has that week
 // (their own intake's and late joiners' classes), double bookings in red and students with no class. Each student's week is
 // read with the calendar's student filter; who is in which intake comes from the intakes' batches.
+import LoadingState from "@/components/ui/LoadingState";
 import { useEffect, useMemo, useState } from "react";
 import { Link } from "react-router-dom";
 import { Button, Select, TextInput } from "@/pages/admin/components/ui";
@@ -121,7 +122,7 @@ export default function StudentsWeek({ people }: { people: CalPeople | null }) {
       </div> : null}
 
       {error ? <p role="alert" className="rounded-lg border border-red-200 bg-red-50 p-3 text-sm text-red-700">{error}</p> : null}
-      {!people || !places || !byStudent ? <p className="text-sm text-foreground-500">Loading…</p> : !students.length ? (
+      {!people || !places || !byStudent ? (error ? null : <LoadingState variant="table" rows={6} columns={6} label="Loading students" />) : !students.length ? (
         <p className="rounded-lg border border-dashed border-background-300 p-8 text-center text-sm text-foreground-500">No student is placed in an intake yet.</p>
       ) : (
         <div className="overflow-x-auto rounded-lg border border-background-200">

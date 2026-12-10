@@ -37,7 +37,7 @@ export default function BusinessOnboarding({ business, onChanged, part = "onboar
       {part === "onboarding" ? <AgentOnboardingPanel business={business} onChanged={onChanged} /> : <>
       <AgentOnboardingPanel business={business} onChanged={onChanged} view="documents" />
 
-      <BusinessDocumentActions businessId={business.id} docs={docs} onDocsChanged={load} onChanged={onChanged} />
+      <BusinessDocumentActions businessId={business.id} docs={docs} docsError={error} onDocsChanged={load} onChanged={onChanged} />
 
       <details className="rounded-card border border-background-200 bg-background-50 p-4" open={agreements.length > 0} data-testid="uploaded-agreements">
         <summary className="cursor-pointer text-sm font-medium text-foreground-800">Uploaded agreement copies{agreements.length ? ` (${agreements.length})` : ""}</summary>

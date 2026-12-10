@@ -48,6 +48,13 @@ export function notPermanentSubclass(subclass: string): boolean {
   return digits.length === 3 && !PERMANENT_SUBCLASSES.has(digits);
 }
 
+/** PR-FROM-VISA: the subclass read from a visa is an Australian permanent visa. */
+// rule-policy: technical pr-from-visa 2026-12-08 owner (PR-FROM-VISA): a permanent visa subclass read from the uploaded visa answers the permanent-resident question; the subclass list is Home Affairs', no configurable value.
+export function isPermanentSubclass(subclass: string): boolean {
+  const digits = String(subclass ?? "").replace(/\D/g, "");
+  return digits.length === 3 && PERMANENT_SUBCLASSES.has(digits);
+}
+
 /** Student visa subclasses: 500 today, 570-576 before July 2016. */
 export function isStudentVisaSubclass(subclass: string): boolean {
   return /^(500|57[0-6])$/.test(String(subclass ?? "").replace(/\D/g, ""));

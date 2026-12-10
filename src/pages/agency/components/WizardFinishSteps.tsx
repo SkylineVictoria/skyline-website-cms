@@ -2,7 +2,7 @@ import { ruleBool } from "@/lib/businessRules";
 import { useEffect, useState, type ReactNode } from "react";
 import { PhoneInput } from "@/components/feature/applicationInputs";
 import AddressFields from "@/components/shared/wizard/AddressFields";
-import AddressSearch, { type AddressPick } from "@/components/shared/wizard/AddressSearch";
+import type { AddressPick } from "@/components/shared/wizard/AddressSearch";
 import { FieldError, WIZARD_INPUT as INPUT, WIZARD_LABEL as LABEL, WizardLabel as Label, WizardTextField } from "@/components/shared/wizard/fields";
 import { OSHC_SELF_CONFIRM, optionsOf, type FinishSummary } from "@/pages/agency/lib/wizardFinish";
 import type { WizardQuestion } from "@/pages/agency/lib/wizardConfig";
@@ -13,8 +13,8 @@ import { OTHER_LANGUAGE } from "@/pages/agency/lib/wizardConfig";
 import { PriorEducationInput } from "@/pages/admin/components/avetmiss/AvetmissInputs";
 import { parseCodeList, parsePriorEducation, serializeCodeList, serializePriorEducation } from "@/pages/admin/components/avetmiss/avetmissValues";
 import { DeclarationTicks } from "@/pages/agency/components/ApplicationHandoff";
-import { formatMobile } from "@/lib/employeeRules";
 import { textableMobile } from "@/lib/textableMobile";
+import { formatPhone } from "../../../../supabase/functions/_shared/validation/phone";
 
 const PERSONAL_LABELS: Record<string, string> = {
   title: "Title", gender: "Gender", first_name: "Given name", middle_name: "Middle name", last_name: "Surname", dob: "Date of birth",
@@ -22,6 +22,7 @@ const PERSONAL_LABELS: Record<string, string> = {
   place_of_birth: "Town / city of birth", passport_number: "Passport number", passport_expiry: "Passport expiry",
 };
 const PERSONAL_FIELDS = Object.keys(PERSONAL_LABELS);
+export const FIRST_NAME_SPACE_HINT = "Put middle names in the Middle name field; the USI checks only your first given name.";
 
 /**
  * WIZARD-FULL (owner, 2026-11-23): the answer screens that finish the whole application inside the wizard: Personal details, Address,
@@ -68,7 +69,11 @@ export default function WizardFinishSteps({ question, answers, errors, onChange,
     // Captured when the screen opens or the draft is refilled, not on every keystroke.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [version, question.id]);
-  const ask = (name: string) => !prefilled.has(name) || Boolean(errors[name]) || !String(answers[name] ?? "").trim();
+  // USI-FIRST-NAME (owner 2026-12-08): a given name with a space (e.g. a passport's "HIMANI GIRISHKUMAR") is shown with Middle name, so
+  // middle names can be moved there: the USI Registry checks only the first given name.
+  const firstHasSpace = /Ss+S/.test(String(answers.first_name ?? "").trim());
+  const ask = (name: string) => !prefilled.has(name) || Boolean(errors[name]) || !String(answers[name] ?? "").trim()
+    || (firstHasSpace && (name === "first_name" || name === "middle_name"));
   const text = (name: string, label: string, props: { required?: boolean; placeholder?: string; maxLength?: number; upper?: boolean; type?: string } = {}) => (
     <WizardTextField id={`wizard-${name}`} name={name} label={label} value={v(name)} error={errors[name]} required={props.required ?? true} maxLength={props.maxLength ?? 200}
       placeholder={props.placeholder} upper={props.upper} type={props.type} onChange={(value) => onChange(name, value)} />
@@ -114,7 +119,7 @@ export default function WizardFinishSteps({ question, answers, errors, onChange,
       {question.id === "personal" ? (
         <div className="space-y-4">
           {/* Only what is missing is asked; what the passport and the student record filled is not shown again. */}
-          {PERSONAL_FIELDS.every((name) => !ask(name) || name === "middle_name" || name === "place_of_birth" || name === "birth_country") ? (
+          {PERSONAL_FIELDS.every((name) => !ask(name) || name === "middle_name" || name === "birth_country") ? (
             <p className="rounded-lg border border-emerald-200 bg-emerald-50/60 px-4 py-3 text-sm text-emerald-900" data-testid="wizard-personal-done">
               <i className="ri-checkbox-circle-line" aria-hidden="true" /> Nothing else is needed here. Press Next.
             </p>
@@ -122,14 +127,20 @@ export default function WizardFinishSteps({ question, answers, errors, onChange,
           <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
             {ask("title") ? select("title", "Title") : null}
             {ask("gender") ? radios("gender", "Gender") : null}
-            {ask("first_name") ? text("first_name", "Given name") : null}
-            {ask("middle_name") && !prefilled.size ? text("middle_name", "Middle name", { required: false }) : null}
+            {ask("first_name") ? (
+              <WizardTextField id="wizard-first_name" name="first_name" label="Given name" value={v("first_name")} error={errors.first_name} maxLength={200} onChange={(value) => onChange("first_name", value)}>
+                {firstHasSpace ? <p className="mt-1 text-xs text-amber-800" data-testid="first-name-space-hint">{FIRST_NAME_SPACE_HINT}</p> : null}
+              </WizardTextField>
+            ) : null}
+            {ask("middle_name") && (!prefilled.size || firstHasSpace) ? text("middle_name", "Middle name", { required: false }) : null}
             {ask("last_name") ? text("last_name", "Surname") : null}
             {ask("dob") ? text("dob", "Date of birth", { type: "date" }) : null}
             {ask("email") ? text("email", "Email", { type: "email" }) : null}
             {ask("nationality") ? select("nationality", "Nationality") : null}
             {ask("citizenship") ? select("citizenship", "Country of citizenship") : null}
-            {ask("place_of_birth") && !prefilled.size ? text("place_of_birth", "Town / city of birth", { required: false, placeholder: "As on the passport" }) : null}
+            {/* USI-WIZARD-LOCATE (owner 2026-12-08): always asked when empty, before the USI screen (the USI Registry search needs it). */}
+            {/* // rule-policy: technical usi-wizard-locate USI-WIZARD-LOCATE (owner 2026-12-08): wizard USI step (permission first, automatic search, Is this yours?, automatic Verify); copied USI checks, wording and states only, limits stay in usi_limits(); no configurable value. */}
+            {ask("place_of_birth") ? text("place_of_birth", "Town / city of birth", { placeholder: "As on the passport", maxLength: 80 }) : null}
             {ask("passport_number") ? text("passport_number", "Passport number", { upper: true, maxLength: 20 }) : null}
             {ask("passport_expiry") ? text("passport_expiry", "Passport expiry date", { type: "date" }) : null}
             {/* Owner 2026-11-25: always asked; "Were you born in {passport country}?" when the passport gave its issuing country. */}
@@ -140,8 +151,8 @@ export default function WizardFinishSteps({ question, answers, errors, onChange,
 
       {question.id === "address" ? (
         <div className="space-y-4">
-          <AddressSearch inputId="wizard-address-search" label="Search the address" onPick={onAddress} />
-          <AddressFields idPrefix="wizard-address-" value={{ street: v("au_street"), line2: v("au_line2"), suburb: v("au_suburb"), state: v("au_state"), postcode: v("au_zip"), country: v("au_country") || "Australia" }}
+          {/* ADDRESS-SEARCH-ONLY (owner, 2026-12-08): only the search; the picked address shows as one line with Change. */}
+          <AddressFields onPick={onAddress} searchOnly idPrefix="wizard-address-" value={{ street: v("au_street"), line2: v("au_line2"), suburb: v("au_suburb"), state: v("au_state"), postcode: v("au_zip"), country: v("au_country") || "Australia" }}
             errors={{ street: errors.au_street, line2: errors.au_line2, suburb: errors.au_suburb, state: errors.au_state, postcode: errors.au_zip, country: errors.au_country }}
             onChange={(field, value) => onChange({ street: "au_street", line2: "au_line2", suburb: "au_suburb", state: "au_state", postcode: "au_zip", country: "au_country" }[field], value)} />
         </div>
@@ -225,15 +236,17 @@ export default function WizardFinishSteps({ question, answers, errors, onChange,
           {/* STUDENT-PHONE-OPTIONAL (owner 2026-11-28): the mobile is asked only when SLIT publishes the rule requiring it. */}
           {(mobileKnown && !errors.mobile) || (!ruleBool("admissions.application_mobile_required", false) && !errors.mobile) ? null : <div>
             <Label htmlFor="wizard-mobile" required={ruleBool("admissions.application_mobile_required", false)}>Mobile</Label>
-            <PhoneInput key={`mobile-${version}`} id="wizard-mobile" name="mobile" value={v("mobile")} required={ruleBool("admissions.application_mobile_required", false)} placeholder="041 234 5678" onValueChange={(value) => onChange("mobile", value)} />
+            {/* // rule-policy: technical phone-field PHONE-AU shared phone field: libphonenumber format and check only; whether the number is required is unchanged. */}
+            <PhoneInput kind="mobile" key={`mobile-${version}`} id="wizard-mobile" name="mobile" value={v("mobile")} required={ruleBool("admissions.application_mobile_required", false)} placeholder="0412 345 678" onValueChange={(value) => onChange("mobile", value)} />
             <FieldError text={errors.mobile} />
           </div>}
           <div className="rounded-lg border border-background-200 bg-background-100/60 p-4 text-sm">
             <dl className="grid grid-cols-[auto_1fr] gap-x-3 gap-y-1.5">
               <dt className="text-foreground-500">Student</dt><dd className="font-medium text-foreground-900">{summary.name || "—"}</dd>
               <dt className="text-foreground-500">Course</dt><dd className="font-medium text-foreground-900">{summary.course || "—"}</dd>
-              <dt className="text-foreground-500">Intake</dt><dd className="font-medium text-foreground-900">{summary.intake || "—"}</dd>
-              {mobileKnown && !errors.mobile && ruleBool("admissions.application_mobile_required", false) ? <><dt className="text-foreground-500">Mobile</dt><dd className="font-medium text-foreground-900">{formatMobile(v("mobile"))}
+              <dt className="text-foreground-500">Start date</dt><dd className="font-medium text-foreground-900">{summary.intake || "—"}</dd>
+              {/* // rule-policy: technical phone-field PHONE-AU shared phone field: libphonenumber format and check only; whether the number is required is unchanged. */}
+              {mobileKnown && !errors.mobile && ruleBool("admissions.application_mobile_required", false) ? <><dt className="text-foreground-500">Mobile</dt><dd className="font-medium text-foreground-900">{formatPhone(v("mobile"))}
                 <button type="button" onClick={() => setMobileKnown(false)} className="ml-2 cursor-pointer text-xs font-semibold text-primary-700 hover:underline" data-testid="wizard-mobile-change">Change</button></dd></> : null}
               <dt className="text-foreground-500">Documents</dt><dd className="text-foreground-800">{summary.documents.length ? summary.documents.join(", ") : "—"}</dd>
             </dl>

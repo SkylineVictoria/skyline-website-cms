@@ -1,5 +1,5 @@
 import { jobFileMime } from "./jobs";
-import { toE164 } from "./staffPhone";
+import { normalizePhone } from "../../supabase/functions/_shared/validation/phone";
 
 export interface ResumeContact {
   firstName?: string;
@@ -43,7 +43,7 @@ export function resumeContactFromText(text: string): ResumeContact {
     .map(([address]) => address.toLowerCase()).filter((address) => address.length <= 254)));
   const phone = onlyMatch(header.flatMap((line) => [...line.matchAll(/(?<![\w@])(?:\+|00|04)(?:[0-9(). \t-]){7,28}\d(?!\w)/g)]
     .flatMap(([value]) => {
-      const number = toE164(value);
+      const number = normalizePhone(value);
       return number && (!number.startsWith("+61") || /^\+614\d{8}$/.test(number)) ? [number] : [];
     })));
   const firstContact = header.findIndex((line) => /@|\d{2}|^(?:email|phone|mobile)\s*:/i.test(line));

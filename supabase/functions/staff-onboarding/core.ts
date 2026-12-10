@@ -33,9 +33,10 @@ import { EMPTY_STAFF_DETAILS, STAFF_FIELDS, normalizeStaffField, staffProblems, 
 
 export const LINK_INVALID = "This link is not valid any more. Ask us for a new one.";
 export const NO_OFFER = "There is no offer letter for your account right now.";
-/** The shortest staff password: Business Rule auth.password_min_staff (index.ts sets it from the rule; 12 until then). */
-export let PASSWORD_MIN = 12;
-export function setPasswordMin(n: unknown) { if (typeof n === "number" && Number.isInteger(n) && n >= 12 && n <= PASSWORD_MAX) PASSWORD_MIN = n; }
+/** PASSWORD-SIX (owner 2026-12-09: "password should be minimum 6 characters; enforce this rule on admin, student and staff, not different everywhere"): the one password
+ *  rule of every account; Business Rule auth.password_min_staff (index.ts sets it from the rule; 6 until then). */
+export let PASSWORD_MIN = 6;
+export function setPasswordMin(n: unknown) { if (typeof n === "number" && Number.isInteger(n) && n >= 6 && n <= PASSWORD_MAX) PASSWORD_MIN = n; }
 export const PASSWORD_MAX = 72;
 export const MAX_DOCUMENT_BYTES = DOCUMENT_MAX_BYTES;
 export const MAX_REQUEST_BYTES = MAX_DOCUMENT_BYTES + 64 * 1024;
@@ -50,7 +51,7 @@ export const BAD_LINK_WINDOW = 600;
 /** Address searches per link per minute, and the shortest text worth a search (both as in the address-search function). */
 export const ADDRESS_SEARCH_LIMIT = 40;
 export const ADDRESS_SEARCH_MIN = 4;
-export const ACTIONS = ["open", "save", "bank_save", "address_search", "upload", "remove", "expiry", "view_url", "extract", "submit", "offer_open", "offer_view_url", "offer_sign", "offer_decline", "documents_link", "account_open", "account_setup", "my_document_url", "contact_code_send", "contact_code_verify"] as const;
+export const ACTIONS = ["open", "save", "bank_save", "address_search", "upload", "remove", "expiry", "view_url", "extract", "submit", "offer_open", "offer_view_url", "offer_sign", "offer_decline", "documents_link", "account_open", "account_setup", "my_document_url", "contact_code_send", "contact_code_verify", "classify"] as const;
 export type OnboardingAction = (typeof ACTIONS)[number];
 
 export interface OnboardingRequest { action: string; token: unknown; ip: string | null; userAgent?: string | null; fields: Record<string, unknown>; file?: File | null;
@@ -81,6 +82,9 @@ export interface OnboardingDeps {
   /** CONTACT-VERIFY: emails the code that confirms the email of a person who came by the text link. */
   sendCodeEmail?(to: string, name: string, code: string): Promise<boolean>;
   newCode?(): string;
+  /** STAFF-BULK-SCAN: which document a file is (the student bulk upload's detector, document-classify's); nothing is stored. */
+  // rule-policy: technical staff-bulk-scan 2026-12-09 owner (STAFF-BULK-SCAN): staff link document scan; no configurable value.
+  detectType?(file: { bytes: Uint8Array; mime: string; filename: string }): Promise<{ type: string } | { error: string; status: number }>;
   /** Auth admin: sets the password the person chose and confirms their email. Never logged. */
   setPassword?(userId: string, password: string): Promise<{ error: string | null }>;
 }
@@ -89,9 +93,8 @@ export interface OnboardingDeps {
 export function passwordProblem(password: unknown, email = ""): string | null {
   if (typeof password !== "string" || password.length < PASSWORD_MIN) return `Choose a password of at least ${PASSWORD_MIN} characters.`;
   if (password.length > PASSWORD_MAX) return `Choose a password of at most ${PASSWORD_MAX} characters.`;
-  if (!/[A-Za-z]/.test(password) || !/\d/.test(password)) return "Use at least one letter and one number.";
-  const local = email.split("@")[0]?.toLowerCase() ?? "";
-  if (email && (password.toLowerCase() === email.toLowerCase() || (local.length >= 4 && password.toLowerCase().includes(local)))) return "Do not use your email address as the password.";
+  if (/skyline|slit/i.test(password)) return "Please avoid using the organisation name in your password.";
+  void email;
   return null;
 }
 
@@ -180,6 +183,12 @@ async function documentsLink(req: OnboardingRequest, deps: OnboardingDeps): Prom
   return { status: 200, body: { token, ...(data as Record<string, unknown>) } };
 }
 
+/** STAFF-BULK-SCAN: the staff document step each detected type belongs to ("" = not one the staff link asks for). */
+export const STAFF_STEP_OF: Record<string, string> = {
+  Passport: "passport", "Australian Visa": "visa", Visa: "visa", "Driving Licence": "licence", Academic: "academic",
+  "English Evidence": "english", PTE: "english", "Health Insurance": "", Other: "", Unclear: "",
+};
+
 const SESSION_ACTIONS: readonly OnboardingAction[] = ["offer_open", "offer_view_url", "offer_sign", "offer_decline", "my_document_url"];
 
 const CONTACT_GATED: readonly OnboardingAction[] = ["account_setup", "submit", "offer_sign"];
@@ -221,8 +230,11 @@ async function handleLink(action: OnboardingAction, req: OnboardingRequest, deps
       return { status: 429, body: { ok: false, error: "Too many address searches. Please wait a moment." }, headers: { "Retry-After": "60" } };
     }
   } else {
-    const perLink = action === "upload" ? 60 : 600;
-    if (!(await deps.takeRateLimit(`staff-onboarding:link:${action === "upload" ? "upload" : "any"}:${link}`, perLink, 3600))) {
+    // rule-policy: security staff-bulk-scan 2026-12-09 owner (STAFF-BULK-SCAN): scans share the upload allowance size (60 an hour per link), in their own bucket.
+    const perLink = action === "upload" || action === "classify" ? 60 : 600;
+    const bucket = action === "upload" ? "upload" : action === "classify" ? "classify" : "any";
+    // rule-policy: security staff-bulk-scan 2026-12-09 owner (STAFF-BULK-SCAN): the per-link hourly allowance, as before.
+    if (!(await deps.takeRateLimit(`staff-onboarding:link:${bucket}:${link}`, perLink, 3600))) {
       return { status: 429, body: { error: "Please wait a while before trying again." }, headers: { "Retry-After": "3600" } };
     }
   }
@@ -378,6 +390,30 @@ async function handleLink(action: OnboardingAction, req: OnboardingRequest, deps
       const doc = data as DocumentToRead;
       if (STAFF_READER_CATEGORY[doc.category]) deps.scheduleExtraction(doc);
       return view("hr_svc_onboarding_open");
+    }
+    case "classify": {
+      // STAFF-BULK-SCAN (owner 2026-12-09: "let it get scanned like the student's"): the bulk upload asks which document a file is,
+      // with the student's detector. Only this person's open documents link may ask; the file is read, never stored, and only its
+      // type comes back (the upload then checks it again against the document it is attached to).
+      const opened = await call("hr_svc_onboarding_open");
+      if (opened.error) return fromDb(opened.error);
+      const state = (opened.data ?? {}) as { readOnly?: boolean; mode?: string };
+      if (state.readOnly !== false || state.mode !== "documents") return bad("This has already been sent and can no longer be changed.");
+      const file = req.file;
+      if (!file) return bad("Choose a file to upload.", "file");
+      const early = documentFileProblem(file, undefined, documentRules);
+      if (early) return bad(early, "file");
+      const bytes = new Uint8Array(await file.arrayBuffer());
+      const problem = documentFileProblem(file, bytes.subarray(0, 8), documentRules);
+      const kind = problem ? null : sniffDocument(file.name, bytes);
+      if (problem || !kind) return bad(problem || "Only PDF, JPG, and PNG documents are supported.", "file");
+      // rule-policy: technical staff-bulk-scan 2026-12-09 owner (STAFF-BULK-SCAN): the detected type and its staff step; no configurable value.
+      if (!deps.detectType) return { status: 503, body: { error: "Scanning is unavailable." } };
+      // rule-policy: technical staff-bulk-scan 2026-12-09 owner (STAFF-BULK-SCAN): the detected type and its staff step; no configurable value.
+      const found = await deps.detectType({ bytes, mime: kind.mime, filename: file.name }).catch(() => ({ error: "Scanning is unavailable.", status: 503 }));
+      // rule-policy: technical staff-bulk-scan 2026-12-09 owner (STAFF-BULK-SCAN): the detected type and its staff step; no configurable value.
+      if ("error" in found) return found.status === 422 ? { status: 200, body: { type: "Unclear", step: "" } } : { status: 503, body: { error: "Scanning is unavailable." } };
+      return { status: 200, body: { type: found.type, step: STAFF_STEP_OF[found.type] ?? "" } };
     }
     case "upload": {
       const category = String(req.fields.category ?? "");

@@ -163,6 +163,33 @@ export function readerDate(value: string): string {
 const showDate = (iso: string) => { const [y, m, d] = iso.split("-"); return `${d}/${m}/${y}`; };
 
 /**
+ * PASSPORT-FILL (owner 2026-12-09: "take the fields from the passport the same way as the student's"): the value a document gives a
+ * field (dates as YYYY-MM-DD). Given names read as one ("MIHIR HARNISHBHAI") split into the first name and the middle name(s),
+ * as the USI needs only the first given name, unless the reader gave a middle name itself.
+ */
+function readValue(field: PrefillField, doc: WizardDocumentLike): string {
+  const source = PREFILL_SOURCE[field];
+  if (!source) return "";
+  const pick = (keys: readonly string[]) => keys.map((key) => String(doc.extracted?.[key] ?? "").trim()).find(Boolean) ?? "";
+  if (field === "first_name" || field === "middle_name") {
+    const given = pick(["first_name"]).replace(/\s+/g, " ");
+    const middle = pick(["middle_name"]);
+    const [first = "", ...rest] = given.split(" ");
+    if (field === "first_name") return middle ? given : first;
+    return middle || rest.join(" ");
+  }
+  const raw = pick(source.keys);
+  return source.date ? readerDate(raw) : raw;
+}
+
+/** What a read document gives this field ("" while it is being read or when nothing was found). */
+export function prefillValue(field: PrefillField, documents: readonly WizardDocumentLike[]): string {
+  const source = PREFILL_SOURCE[field];
+  const doc = source ? documents.find((d) => d.category === source.category) : undefined;
+  return !doc || isBeingRead(doc) ? "" : readValue(field, doc);
+}
+
+/**
  * The small note under a pre-filled field: "From your passport", a mismatch to check, something that could not be read, or
  * nothing (the field has no document behind it, or the person typed it and the document does not say otherwise).
  */
@@ -173,8 +200,7 @@ export function prefillNote(field: PrefillField, value: string, documents: reado
   if (!doc) return null;
   const name = SOURCE_NAME[source.category];
   if (isBeingRead(doc)) return { kind: "reading", text: `Reading your ${name}…` };
-  const raw = source.keys.map((key) => String(doc.extracted?.[key] ?? "").trim()).find(Boolean) ?? "";
-  const read = source.date ? readerDate(raw) : raw;
+  const read = readValue(field, doc);
   const current = value.trim();
   if (!read) return current ? null : { kind: "unread", text: `We could not read this from your ${name}. Please type it.` };
   if (field.startsWith("expiry:") && read < today) {

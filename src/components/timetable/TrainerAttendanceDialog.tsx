@@ -1,27 +1,33 @@
 import { useEffect, useState } from "react";
+import LoadingState from "@/components/ui/LoadingState";
 import { supabase } from "@/pages/admin/lib/supabase";
 
 type Mark = "present" | "late" | "absent" | "excused";
 type Register = { sessionId: string; date: string; start: string; end: string; state: "new" | "draft" | "final"; canChangeFinal: boolean;
-  students: { enrolmentId: string; name: string; status: Mark | null }[] };
+  students: { enrolmentId: string; name: string; status: Mark | null; role?: "home" | "add_on" | "guest" | null }[];
+  offRegister?: { enrolmentId: string; name: string; reason: string }[] };
 const MARKS: Mark[] = ["present", "late", "absent", "excused"];
-const TONE: Record<Mark, string> = { present: "bg-green-100 text-green-800 ring-green-300", late: "bg-amber-100 text-amber-800 ring-amber-300",
-  absent: "bg-red-100 text-red-700 ring-red-300", excused: "bg-background-200 text-foreground-700 ring-background-300" };
+const LABEL: Record<Mark, string> = { present: "Present", late: "Late", absent: "Absent", excused: "Excused" };
+const TONE: Record<Mark, string> = { present: "bg-green-100 text-green-800", late: "bg-amber-100 text-amber-800", absent: "bg-red-100 text-red-700", excused: "bg-background-200 text-foreground-800" };
 
-/** Every student of a register not saved yet starts as Present, so the trainer only taps the exceptions. */
+/** Every student not marked yet on a register that is not final starts as Present, so the trainer only taps the exceptions. */
 function startingMarks(r: Pick<Register, "state" | "students">): Record<string, Mark> {
   // rule-policy: technical ui-prefill A new register is only pre-filled on screen; nothing is saved until the trainer saves and the server checks every mark.
-  return Object.fromEntries(r.students.flatMap((s) => (s.status ? [[s.enrolmentId, s.status]] : r.state === "new" ? [[s.enrolmentId, "present" as Mark]] : [])));
+  return Object.fromEntries(r.students.flatMap((s) => (s.status ? [[s.enrolmentId, s.status]] : r.state !== "final" ? [[s.enrolmentId, "present" as Mark]] : [])));
 }
 
-/** Trainer > My classes > a class: mark each student present / late / absent / excused, save a draft or the final register. */
-// rule-policy: technical saved-callback Tells the caller which state was saved so its badge can update.
-export default function TrainerAttendanceDialog({ sessionId, title, onClose, onSaved }: { sessionId: string; title: string; onClose: () => void; onSaved?: (state: "draft" | "final") => void }) {
+/**
+ * The register of one class (ATTENDANCE-VIEWS, owner 2026-12-02: "the trainer can finish it with ease"): every student with one mark,
+ * everyone starting as Present; tapping a name moves Present → Late → Absent → Excused; one Finish class button saves the final register.
+ */
+// rule-policy: technical saved-callback Tells the caller which state was saved so its list can update.
+export default function TrainerAttendanceDialog({ sessionId, title, onClose, onSaved, side = false }: { sessionId: string; title: string; onClose: () => void; onSaved?: (state: "draft" | "final") => void;
+  /** Slide in from the right (the Resource calendar) instead of the centred sheet. */ side?: boolean }) {
   const [reg, setReg] = useState<Register | null>(null);
   const [marks, setMarks] = useState<Record<string, Mark>>({});
   const [error, setError] = useState("");
-  const [saved, setSaved] = useState("");
   const [busy, setBusy] = useState(false);
+  const [done, setDone] = useState(false);
   useEffect(() => {
     supabase.rpc("trainer_session_attendance", { p_session: sessionId }).then(({ data, error: e }) => {
       if (e) { setError(e.message); return; }
@@ -36,57 +42,60 @@ export default function TrainerAttendanceDialog({ sessionId, title, onClose, onS
     return () => window.removeEventListener("keydown", onKey);
   }, [onClose]);
   const locked = reg?.state === "final" && !reg.canChangeFinal;
-  const save = async (state: "draft" | "final") => {
+  const tap = (id: string) => { if (locked) return; setMarks((x) => ({ ...x, [id]: MARKS[(MARKS.indexOf(x[id] ?? "excused") + 1) % MARKS.length] })); };
+  const counts = MARKS.map((m) => [m, Object.values(marks).filter((v) => v === m).length] as const).filter(([, n]) => n > 0);
+  const finish = async () => {
     if (!reg) return;
-    if (state === "final" && reg.students.some((s) => !marks[s.enrolmentId])) { setError("Mark every student before saving the final register."); return; }
-    setBusy(true); setError(""); setSaved("");
-    const { error: e } = await supabase.rpc("trainer_session_attendance_save", { p_session: sessionId, p_state: state,
+    // rule-policy: technical attendance-views 2026-12-02 owner (ATTENDANCE-VIEWS): attendance screens by intake, batch and unit batch; fixed, no configurable value.
+    if (reg.students.some((s) => !marks[s.enrolmentId])) { setError("Tap every student before finishing the class."); return; }
+    setBusy(true); setError("");
+    // rule-policy: technical attendance-views 2026-12-02 owner (ATTENDANCE-VIEWS): attendance screens by intake, batch and unit batch; fixed, no configurable value.
+    const { error: e } = await supabase.rpc("trainer_session_attendance_save", { p_session: sessionId, p_state: "final",
       p_marks: Object.entries(marks).map(([enrolmentId, status]) => ({ enrolmentId, status })) });
     setBusy(false);
     if (e) { setError(e.message); return; }
-    setReg({ ...reg, state });
-    setSaved(state === "final" ? "Attendance saved." : "Draft saved.");
-    onSaved?.(state);
+    setReg({ ...reg, state: "final" });
+    setDone(true);
+    onSaved?.("final");
+    window.setTimeout(onClose, 700);
   };
 
   return (
-    <div className="fixed inset-0 z-[60] flex items-center justify-center bg-black/50 p-3" onClick={onClose}>
-      <section role="dialog" aria-modal="true" aria-label="Mark attendance" className="flex max-h-full w-full max-w-lg flex-col rounded-2xl bg-white shadow-2xl" onClick={(e) => e.stopPropagation()}>
-        <header className="flex items-start justify-between gap-3 border-b border-background-200 p-4">
-          <div><h2 className="font-heading text-lg font-bold text-foreground-950">Attendance</h2><p className="text-xs text-foreground-600">{title}</p></div>
-          <button type="button" aria-label="Close" onClick={onClose} className="rounded-lg p-1.5 text-foreground-600 hover:bg-background-100"><i className="ri-close-line text-lg" aria-hidden="true" /></button>
+    <div className={side ? "fixed inset-0 z-[80] bg-foreground-950/30" : "fixed inset-0 z-[60] flex items-end justify-center bg-black/50 sm:items-center sm:p-3"} onClick={onClose}>
+      {/* // rule-policy: technical attendance-views 2026-12-02 owner (ATTENDANCE-VIEWS): attendance screens by intake, batch and unit batch; fixed, no configurable value. */}
+      <section role="dialog" aria-modal="true" aria-label="Attendance" onClick={(e) => e.stopPropagation()}
+        className={side ? "drawer-panel absolute inset-y-0 right-0 flex w-full max-w-md flex-col border-l border-background-200 bg-white shadow-2xl" : "flex h-[92dvh] w-full max-w-md flex-col rounded-t-3xl bg-white shadow-2xl sm:h-auto sm:max-h-[90dvh] sm:rounded-3xl"}>
+        <header className="flex items-start justify-between gap-3 px-5 pb-3 pt-5">
+          <div className="min-w-0"><h2 className="truncate font-heading text-lg font-bold text-foreground-950">{title}</h2>
+            <p className="text-xs text-foreground-500">{locked ? "Finished. Ask an RTO Manager if something needs changing." : "Tap a name to change it"}</p></div>
+          {/* DRAWER-CLOSE-BUTTON (owner, 2026-12-07: "check all drawers and insert a cancel button"): a plain Close button on the right */}
+          <button type="button" aria-label="Close" title="Close (Esc)" onClick={onClose} className="inline-flex h-9 items-center gap-1 rounded-lg border border-background-300 bg-white px-2.5 text-sm font-semibold text-foreground-700 hover:bg-background-100 shrink-0"><i className="ri-close-line text-lg" aria-hidden="true" />Close</button>
         </header>
-        <div className="overflow-y-auto p-4">
-          {error ? <p role="alert" className="mb-3 rounded-md border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-700">{error}</p> : null}
-          {saved ? <p role="status" className="mb-3 rounded-md border border-green-200 bg-green-50 px-3 py-2 text-sm text-green-800">{saved}</p> : null}
-          {!reg ? (!error ? <p className="text-sm text-foreground-500">Loading students…</p> : null) : !reg.students.length ? <p className="text-sm text-foreground-500">No students in this class on this day.</p> : (
-            <>
-              {locked ? <p className="mb-3 rounded-md bg-background-100 px-3 py-2 text-xs text-foreground-700">This register is final. Ask an RTO Manager if something needs changing.</p> : null}
-              {/* // rule-policy: technical prefill-hint Explains the on-screen pre-fill of a new register. */}
-              {reg.state === "new" ? <p className="mb-3 rounded-md bg-primary-50 px-3 py-2 text-xs text-primary-900" data-testid="attendance-default-hint">Everyone starts as Present. Tap only the students who are absent, late or excused, then Save final.</p> : null}
-              <div className="mb-2 flex justify-end"><button type="button" disabled={locked} className="text-xs font-semibold text-primary-700 hover:underline disabled:opacity-50"
-                onClick={() => setMarks(Object.fromEntries(reg.students.map((s) => [s.enrolmentId, "present" as Mark])))}>Mark all present</button></div>
-              <ul className="divide-y divide-background-100">
-                {reg.students.map((s) => (
-                  <li key={s.enrolmentId} className="flex flex-wrap items-center justify-between gap-2 py-2">
-                    <span className="text-sm font-semibold text-foreground-900">{s.name}</span>
-                    <span className="flex flex-wrap gap-1">{MARKS.map((m) => (
-                      <button key={m} type="button" disabled={locked} aria-pressed={marks[s.enrolmentId] === m} onClick={() => setMarks((x) => ({ ...x, [s.enrolmentId]: m }))}
-                        className={`rounded-full px-2.5 py-1 text-xs font-semibold capitalize disabled:cursor-default ${marks[s.enrolmentId] === m ? TONE[m] + " ring-1" : "text-foreground-500 hover:bg-background-100"}`}>{m}</button>
-                    ))}</span>
-                  </li>
-                ))}
-              </ul>
-            </>
-          )}
+        <div className="min-h-0 flex-1 overflow-y-auto px-5">
+          {error ? <p role="alert" className="mb-3 rounded-lg bg-red-50 px-3 py-2 text-sm text-red-700">{error}</p> : null}
+          {!reg ? (!error ? <LoadingState variant="list" label="Loading students" className="py-4" /> : null)
+            : !reg.students.length ? <p className="py-8 text-center text-sm text-foreground-500">No students in this class on this day.</p>
+            /* // rule-policy: technical attendance-views 2026-12-02 owner (ATTENDANCE-VIEWS): attendance screens by intake, batch and unit batch; fixed, no configurable value. */
+            : <ul data-testid="attendance-register">{reg.students.map((s) => {
+              const m = marks[s.enrolmentId];
+              return <li key={s.enrolmentId}>
+                {/* // rule-policy: technical attendance-views 2026-12-02 owner (ATTENDANCE-VIEWS): attendance screens by intake, batch and unit batch; fixed, no configurable value. */}
+                <button type="button" disabled={locked} onClick={() => tap(s.enrolmentId)} aria-label={`${s.name}: ${m ? LABEL[m] : "not marked"}`}
+                  /* // rule-policy: technical attendance-views 2026-12-02 owner (ATTENDANCE-VIEWS): attendance screens by intake, batch and unit batch; fixed, no configurable value. */
+                  className="flex w-full select-none items-center justify-between gap-3 border-b border-background-100 py-3.5 text-left disabled:cursor-default">
+                  <span className="min-w-0 truncate text-[15px] font-semibold text-foreground-900">{s.name}</span>
+                  <span className={`min-w-[84px] rounded-full px-3 py-1 text-center text-sm font-bold ${m ? TONE[m] : "bg-background-100 text-foreground-400"}`}>{m ? LABEL[m] : "—"}</span>
+                </button></li>;
+            })}</ul>}
+          {reg?.offRegister?.length ? <p className="mt-3 text-xs text-foreground-400" data-testid="off-register">Not in class today: {reg.offRegister.map((o) => `${o.name} (${o.reason})`).join(", ")}</p> : null}
         </div>
         {reg && reg.students.length && !locked ? (
-          <footer className="flex flex-wrap items-center justify-between gap-2 border-t border-background-200 p-4">
-            <span className="text-xs text-foreground-500">{Object.keys(marks).length} / {reg.students.length} marked · {reg.state === "new" ? "not saved" : reg.state}</span>
-            <span className="flex gap-2">
-              <button type="button" disabled={busy} onClick={() => void save("draft")} className="rounded-md border border-background-300 px-3 py-1.5 text-sm font-semibold text-foreground-800 hover:bg-background-100 disabled:opacity-50">Save draft</button>
-              <button type="button" disabled={busy} onClick={() => void save("final")} className="rounded-md bg-primary-600 px-3 py-1.5 text-sm font-semibold text-white hover:bg-primary-700 disabled:opacity-50">{busy ? "Saving…" : "Save final"}</button>
-            </span>
+          <footer className="border-t border-background-200 px-5 pb-5 pt-3">
+            <p className="mb-2 text-center text-xs text-foreground-500">{counts.map(([m, n]) => `${n} ${m}`).join(" · ")}</p>
+            {/* // rule-policy: technical attendance-views 2026-12-02 owner (ATTENDANCE-VIEWS): attendance screens by intake, batch and unit batch; fixed, no configurable value. */}
+            <button type="button" disabled={busy || done} onClick={() => void finish()} data-testid="attendance-finish"
+              className={`w-full rounded-xl py-3.5 text-base font-bold text-white disabled:opacity-80 ${done ? "bg-green-700" : "bg-primary-600 hover:bg-primary-700"}`}>
+              {done ? "Finished ✓" : busy ? "Saving…" : reg.state === "final" ? "Save changes" : "Finish class"}</button>
           </footer>
         ) : null}
       </section>

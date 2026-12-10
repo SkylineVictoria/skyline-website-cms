@@ -1,6 +1,7 @@
+import LoadingState from "@/components/ui/LoadingState";
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { Link } from "react-router-dom";
-import BulkResourceWorkspace from "./BulkResourceWorkspace";
+import { Link, useNavigate, useSearchParams } from "react-router-dom";
+import BulkUploadDialog from "./BulkUploadDialog";
 import UnitResourcesPanel from "./UnitResourcesPanel";
 import UnitContentPanel from "./UnitContentPanel";
 import UnitAssessmentsPanel from "./UnitAssessmentsPanel";
@@ -27,12 +28,13 @@ type UnitDocs = { learning: { id: string; title: string; kind: string }[]; resou
 async function pendingBulkFiles(): Promise<ImportFile[]> {
   const jobs = await bulkAdmin<ImportJob[]>("list");
   const lists = await Promise.all(jobs.slice(0, 20).map(job => bulkAdmin<ImportFile[]>("detail", { job: job.id }).catch(() => [] as ImportFile[])));
-  return lists.flat().filter(file => !["imported", "excluded"].includes(file.state));
+  return lists.flat().filter(file => !["imported", "excluded", "rejected"].includes(file.state));
 }
 /** Filled from Training.gov.au or calculated: shown greyed out, not typed in. */
 const readOnlyClass = "w-full cursor-not-allowed rounded-lg border border-background-200 bg-background-100 px-3 py-2 text-sm text-foreground-600";
 /** Hours SLIT enters by hand: white, outlined, bold, so they stand out from the greyed fields. */
 const hoursInputClass = "w-full rounded-lg border-2 border-primary-300 bg-background-50 px-3 py-2 text-base font-semibold text-foreground-950 focus:border-primary-600 focus:outline-none focus:ring-2 focus:ring-primary-200 disabled:border-background-200 disabled:bg-background-100";
+const HOUR_HEADS = ["Nominal", "Your RTO hours", "Theory", "Practical", "Assessment", "Weeks"] as const;
 const HOUR_PARTS = [["theoryHours", "Theory hrs", "theoryPercent"], ["practicalHours", "Practical hrs", "practicalPercent"], ["assessmentHours", "Assessment hrs", "assessmentPercent"]] as const;
 /** The suggested split (Business Rule lms.unit_hours_split, 40 / 40 / 20 today). */
 const hoursSplit = () => ruleObject("lms.unit_hours_split", { theoryPercent: 40, practicalPercent: 40, assessmentPercent: 20 });
@@ -53,12 +55,19 @@ export default function LmsUnitsPage({ embeddedCourseId }: { embeddedCourseId?: 
   const [hoursBusy, setHoursBusy] = useState(false);
   const [editingHours, setEditingHours] = useState(false);
   const [courseId, setCourseId] = useState("");
+  const navigate = useNavigate();
+  const [params] = useSearchParams();
+  const wantedCourse = embeddedCourseId ? "" : params.get("course") ?? "";
+  const wantedUnit = embeddedCourseId ? "" : params.get("unit") ?? "";
+  const wantedTab = params.get("tab");
   const [type, setType] = useState("all");
   const [status, setStatus] = useState("all");
   const [selected, setSelected] = useState<Entry | null>(null);
   const [draft, setDraft] = useState<RtoUnit | null>(null);
   const [startContent, setStartContent] = useState(false);
-  const [bulk, setBulk] = useState<{ hint?: string; files?: File[] } | null>(null);
+  const [bulk, setBulk] = useState<{ job?: string } | null>(null);
+  /** Counts files the AI Bulk Upload popup filed, so the Documents column recounts. */
+  const [bulkFiled, setBulkFiled] = useState(0);
   const [canManageResources, setCanManageResources] = useState(false);
   useEffect(() => {
     void supabase.rpc("asm_is_admin").then(({ data }) => setCanManageResources(data === true));
@@ -77,7 +86,7 @@ export default function LmsUnitsPage({ embeddedCourseId }: { embeddedCourseId?: 
       const [list, me] = await Promise.all([rto<RtoCourse[]>("course_list"), rto<{rtoManager:boolean; admin?:boolean}>("me")]);
       setCourses(list); setCanEdit(me.rtoManager);
       setCanEditContent(me.rtoManager || me.admin === true);
-      setCourseId(prev => embeddedCourseId ?? (list.some(c => c.id === prev) ? prev : (list[0]?.id ?? "")));
+      setCourseId(prev => embeddedCourseId ?? (list.some(c => c.id === prev) ? prev : list.some(c => c.id === wantedCourse) ? wantedCourse : (list[0]?.id ?? "")));
       const wanted = embeddedCourseId ? list.filter(c => c.id === embeddedCourseId) : list;
       const results = await Promise.allSettled(wanted.map(c => rto<CourseDetail>("course_get", {courseId:c.id})));
       const loaded = results.filter((r):r is PromiseFulfilledResult<CourseDetail> => r.status === "fulfilled").map(r => r.value);
@@ -86,7 +95,7 @@ export default function LmsUnitsPage({ embeddedCourseId }: { embeddedCourseId?: 
       setError(failed ? `Unable to load units from ${failed} course(s). Showing available records only.` : "");
     } catch (e) { setError(e instanceof Error ? e.message : "Unable to load units."); }
     finally { setLoading(false); }
-  }, [embeddedCourseId]);
+  }, [embeddedCourseId, wantedCourse]);
   useEffect(() => { void load(); }, [load]);
   const refreshHours = useCallback(async (id: string) => {
     if (!id) return;
@@ -97,8 +106,8 @@ export default function LmsUnitsPage({ embeddedCourseId }: { embeddedCourseId?: 
     } catch (e) {
       const message = e instanceof Error ? e.message : "";
       setHoursError(/rto_unit_hours_list|function/i.test(message)
-        ? "SLIT hours need the database update (migration 20261116100000). Suggested hours are shown but cannot be saved yet."
-        : message || "Unable to load SLIT hours.");
+        ? "Your RTO hours need the database update (migration 20261116100000). Suggested hours are shown but cannot be saved yet."
+        : message || "Unable to load your RTO hours.");
     }
   }, []);
   useEffect(() => { void refreshHours(courseId); }, [courseId, refreshHours]);
@@ -156,12 +165,54 @@ export default function LmsUnitsPage({ embeddedCourseId }: { embeddedCourseId?: 
     });
     return () => { live = false; };
     // eslint-disable-next-line react-hooks/exhaustive-deps -- reloaded when the course or its units change
-  }, [courseId, docsKey, drawerTab, selected, canManageResources, bulk]);
+  }, [courseId, docsKey, drawerTab, selected, canManageResources, bulk, bulkFiled]);
   /** Open a unit on one of its document tabs. */
-  const openOn = (entry: Entry, tab: "learning" | "resources" | "assessments") => { open(entry); setDrawerTab(tab); };
+  const unitPage = (entry: Entry, tab?: string) => navigate(`/admin/lms/units?course=${encodeURIComponent(entry.course.id)}${entry.unit.id ? `&unit=${encodeURIComponent(entry.unit.id)}` : ""}${tab ? `&tab=${tab}` : ""}`);
+  const openOn = (entry: Entry, tab: "learning" | "resources" | "assessments") => { if (embeddedCourseId) { unitPage(entry, tab); return; } open(entry); setDrawerTab(tab === "assessments" ? "resources" : tab); };
   const shownCourses = courses.filter(c => (c.code+" "+c.name).toLowerCase().includes(courseQuery.toLowerCase()));
   const uniqueCount = new Set(rows.map(r => r.unit.code.trim().toLowerCase())).size;
   const hoursOf = (u: RtoUnit) => shownHours(u.id ? hours[u.id] : undefined, u.nominalHours);
+  // Hours typed straight into the course's units table (owner, 2026-11-30: "editable on a single page"): kept per unit until Save.
+  const [hourEdits, setHourEdits] = useState<Record<string, HoursSplit>>({});
+  const [hourSaving, setHourSaving] = useState(false);
+  const [hourSaveError, setHourSaveError] = useState("");
+  const editedHours = (u: RtoUnit) => (u.id ? hourEdits[u.id] : undefined) ?? hoursOf(u);
+  const editHours = (u: RtoUnit, patch: Partial<HoursSplit>) => {
+    if (!u.id) return;
+    const base = editedHours(u) ?? suggestHours(0);
+    setHourEdits(all => ({ ...all, [u.id as string]: { slitHours: base.slitHours, theoryHours: base.theoryHours, practicalHours: base.practicalHours, assessmentHours: base.assessmentHours, ...patch } }));
+    setHourSaveError("");
+  };
+  /** A part changed: the next part takes up the difference so the three always add up to your RTO hours (theory -> assessment,
+   *  practical -> assessment, assessment -> practical); a part never goes above what your RTO hours leave for it. */
+  const editPart = (u: RtoUnit, key: "theoryHours" | "practicalHours" | "assessmentHours", value: number) => {
+    const base = editedHours(u) ?? suggestHours(0);
+    const other = key === "assessmentHours" ? "practicalHours" : "assessmentHours";
+    const fixed = (["theoryHours", "practicalHours", "assessmentHours"] as const).filter(k => k !== key && k !== other).reduce((s, k) => s + base[k], 0);
+    const room = Math.max(0, base.slitHours - fixed);
+    const next = Math.min(Math.max(0, value), room);
+    editHours(u, { [key]: next, [other]: room - next } as Partial<HoursSplit>);
+  };
+  const hourRowBad = (h: HoursSplit) => h.slitHours <= 0 || h.theoryHours + h.practicalHours + h.assessmentHours !== h.slitHours;
+  const pendingHours = Object.entries(hourEdits);
+  const saveTypedHours = async () => {
+    if (hourSaving || !courseId || !pendingHours.length) return;
+    if (pendingHours.some(([, h]) => hourRowBad(h))) { setHourSaveError("Fix the red rows: your RTO hours above 0, and theory + practical + assessment equal to them."); return; }
+    setHourSaving(true); setHourSaveError("");
+    try {
+      const durations = new Map<string, number>();
+      for (let i = 0; i < pendingHours.length; i += 6) {
+        const done = await Promise.all(pendingHours.slice(i, i + 6).map(async ([unitId, h]) => ({ unitId, h, out: await saveUnitHours(unitId, h) })));
+        for (const { unitId, h, out } of done) durations.set(out.unitId ?? unitId, weeksForHours(out.slitHours ?? h.slitHours));
+      }
+      const course = details.find(d => d.course.id === courseId);
+      // Each unit's duration follows its RTO hours, as the Unit hours editor saves it.
+      if (course && durations.size) await rto("units_save", { courseId, units: course.units.map(u => (u.id && durations.has(u.id) ? { ...u, defaultWeeks: durations.get(u.id) } : u)) });
+      setHourEdits({});
+      await refreshHours(courseId); await reloadCourse(courseId);
+    } catch (e) { setHourSaveError(e instanceof Error ? e.message : "The hours were not saved."); }
+    finally { setHourSaving(false); }
+  };
   const open = useCallback((entry: Entry) => {
     const shown = shownHours(entry.unit.id ? hours[entry.unit.id] : undefined, entry.unit.nominalHours);
     setSelected(entry); setAdding(false); setDraft({...entry.unit}); setNotice("");
@@ -171,10 +222,14 @@ export default function LmsUnitsPage({ embeddedCourseId }: { embeddedCourseId?: 
   }, [embeddedCourseId, hours]);
   useEffect(() => {
     if (embeddedCourseId || selected || picking || !courseId) return;
-    const first = rows.find(row => row.course.id === courseId && row.unit.isActive)
+    const asked = wantedUnit ? rows.find(row => row.course.id === courseId && row.unit.id === wantedUnit) : undefined;
+    const first = asked ?? rows.find(row => row.course.id === courseId && row.unit.isActive)
       ?? rows.find(row => row.course.id === courseId);
-    if (first) open(first);
-  }, [courseId, embeddedCourseId, open, picking, rows, selected]);
+    if (!first) return;
+    open(first);
+    // UNIT-TABS (owner, 2026-12-04): the Units screen has Resources and Unit hours only; old ?tab= links open Resources.
+    if (asked && wantedTab === "learning") setDrawerTab("learning");
+  }, [courseId, embeddedCourseId, open, picking, rows, selected, wantedUnit, wantedTab]);
   const hoursSum = hoursDraft ? hoursDraft.theoryHours + hoursDraft.practicalHours + hoursDraft.assessmentHours : 0;
   const hoursValid = !!hoursDraft && [hoursDraft.slitHours, hoursDraft.theoryHours, hoursDraft.practicalHours, hoursDraft.assessmentHours]
     .every(n => Number.isInteger(n) && n >= 0) && hoursSum === hoursDraft.slitHours;
@@ -189,7 +244,7 @@ export default function LmsUnitsPage({ embeddedCourseId }: { embeddedCourseId?: 
         setHours(old => ({ ...old, [saved.unitId]: saved }));
         weeks.set(saved.unitId, weeksForHours(saved.slitHours ?? 0));
       }
-      // Durations follow the accepted SLIT hours (HOURS_PER_WEEK, lms.unit_duration_weekly_hours).
+      // Durations follow the accepted RTO hours (HOURS_PER_WEEK, lms.unit_duration_weekly_hours).
       const courseDetail = details.find(d => d.course.id === courseId);
       if (courseDetail) {
         await rto("units_save", { courseId, units: courseDetail.units.map(u => u.id && weeks.has(u.id) ? { ...u, defaultWeeks: weeks.get(u.id) } : u) });
@@ -208,7 +263,7 @@ export default function LmsUnitsPage({ embeddedCourseId }: { embeddedCourseId?: 
   const save = async () => {
     if ((!selected && !adding) || !draft || !canEdit || busy || !courseId) return;
     if (!draft.code.trim() || !draft.name.trim()) { setNotice("Code and name are required."); return; }
-    if (hoursDraft && !hoursValid) { setNotice("Theory, practical and assessment hours must be whole numbers that add up to the SLIT hours."); return; }
+    if (hoursDraft && !hoursValid) { setNotice("Theory, practical and assessment hours must be whole numbers that add up to your RTO hours."); return; }
     const unit = { ...draft, defaultWeeks: hoursDraft ? weeksForHours(hoursDraft.slitHours) : draft.defaultWeeks };
     const courseDetail = details.find(d => d.course.id === courseId);
     if (!courseDetail) return;
@@ -245,8 +300,11 @@ export default function LmsUnitsPage({ embeddedCourseId }: { embeddedCourseId?: 
   };
   const workspaceTabs = embeddedCourseId
     ? ([["details", "Unit details"], ["resources", "Resources"], ["assessments", "Assessment setup"], ["learning", "Learning content"]] as const)
-    : ([["resources", "Resources"], ["details", "Unit details"], ["assessments", "Assessment setup"], ["settings", "Settings"]] as const);
-  const activeTab = !embeddedCourseId && (drawerTab === "learning" || drawerTab === "content") ? "details" : drawerTab;
+    // UNIT-TABS (owner, 2026-12-04: "Unit details removed, Assessment setup removed, Settings becomes Unit hours: hours and AVETMISS, no prereqs").
+    // rule-policy: technical unit-tabs 2026-12-04 owner (UNIT-TABS): the Units screen tabs; fixed, no configurable value.
+    : ([["resources", "Resources"], ["settings", "Unit hours"]] as const);
+  // rule-policy: technical unit-tabs 2026-12-04 owner (UNIT-TABS): every other Units-screen tab shows as Resources; fixed, no configurable value.
+  const activeTab = !embeddedCourseId && drawerTab !== "settings" ? "resources" : drawerTab;
   const editingSettings = drawerTab === "settings" || (embeddedCourseId && drawerTab === "details");
   const documentSummary = (entry: Entry) => {
     const d = entry.unit.id ? docs[entry.unit.id] : undefined;
@@ -264,7 +322,7 @@ export default function LmsUnitsPage({ embeddedCourseId }: { embeddedCourseId?: 
       ["assessments", "Assessments set", d.assessments.length, d.assessments.map(x => x.title)] as const,
     ];
     const waiting = d.pending.length ? <div>
-      <button type="button" onClick={e => { e.stopPropagation(); setBulk({ hint: entry.unit.id }); }}
+      <button type="button" onClick={e => { e.stopPropagation(); setBulk({}); }}
         title={d.pending.map(x => `${x.name} (${x.state === "review" ? "waiting for your review" : x.state === "failed" ? "failed: open AI Bulk Upload to retry" : "being read"})`).join("\n")}
         className="rounded-full border border-amber-300 bg-amber-50 px-2 py-0.5 font-semibold text-amber-900 hover:bg-amber-100">Not approved yet {d.pending.length}</button>
       {showDocs ? <ul className="mt-1 space-y-0.5 pl-2 text-foreground-600">{d.pending.map((x, i) => <li key={i} className="break-words">{x.name} · {x.state === "review" ? "review" : x.state}</li>)}</ul> : null}
@@ -299,17 +357,17 @@ export default function LmsUnitsPage({ embeddedCourseId }: { embeddedCourseId?: 
           {drawerTab==="content" && draft.id ? <UnitDetail key={draft.id} unitId={draft.id} /> : null}
           {drawerTab==="learning" && draft.id ? <UnitContentPanel key={draft.id} unitId={draft.id} canEdit={canEditContent} initiallyAdding={startContent} /> : null}
           {drawerTab==="resources" && draft.id && selectedCourse ? <UnitResourcesPanel key={draft.id} courseId={selectedCourse.id} unitId={draft.id}
-            canManage={canManageResources} canEdit={canEditContent} onBulk={files => setBulk({ hint: draft.id, files })} onAddContent={canEditContent ? () => { setStartContent(true); setDrawerTab("learning"); } : undefined} /> : null}
-          {drawerTab==="assessments" && draft.id && selectedCourse ? <UnitAssessmentsPanel key={draft.id} courseId={selectedCourse.id} unitId={draft.id} canEdit={canEdit} /> : null}
+            canManage={canManageResources} canEdit={canEditContent} onReview={job => setBulk({ job })} onAddContent={canEditContent ? () => { setStartContent(true); setDrawerTab("learning"); } : undefined} /> : null}
+          {drawerTab==="assessments" && embeddedCourseId && draft.id && selectedCourse ? <UnitAssessmentsPanel key={draft.id} courseId={selectedCourse.id} unitId={draft.id} canEdit={canEdit} /> : null}
           {(drawerTab==="details" || editingSettings) ? <div className="space-y-5">
           <div className="grid gap-3 sm:grid-cols-[160px_minmax(0,1fr)]">
             {drawerTab === "details" && <>
             <label className="block text-xs font-medium text-foreground-500">Unit code<input readOnly tabIndex={-1} className={readOnlyClass + " mt-1"} value={draft.code} /></label>
             <label className="block text-xs font-medium text-foreground-500">Unit name<input readOnly tabIndex={-1} className={readOnlyClass + " mt-1"} value={draft.name} /></label>
             </>}
-            {editingSettings && <label className="flex items-center gap-2 text-sm font-medium text-foreground-800 sm:col-span-2"><input type="checkbox" disabled={!canEdit} checked={draft.isActive} onChange={e=>setDraft(d=>d?{...d,isActive:e.target.checked}:d)}/>Active in this course</label>}
+            {editingSettings && embeddedCourseId && <label className="flex items-center gap-2 text-sm font-medium text-foreground-800 sm:col-span-2"><input type="checkbox" disabled={!canEdit} checked={draft.isActive} onChange={e=>setDraft(d=>d?{...d,isActive:e.target.checked}:d)}/>Active in this course</label>}
           </div>
-          {editingSettings && draft.id && selectedCourse ? <UnitPrerequisitesPicker key={draft.id} unitId={draft.id} canEdit={canEdit} needs={needs}
+          {editingSettings && embeddedCourseId && draft.id && selectedCourse ? <UnitPrerequisitesPicker key={draft.id} unitId={draft.id} canEdit={canEdit} needs={needs}
             courseUnits={details.find(d => d.course.id === selectedCourse.id)?.units ?? []} onSaved={setNeeds} /> : null}
           {editingSettings && draft.id ? <UnitAvetmissFields key={`avetmiss-${draft.id}`} unitId={draft.id} canEdit={canEdit} /> : null}
           {editingSettings && draft.id ? <div className="space-y-3 border-t border-background-200 pt-4">
@@ -320,12 +378,12 @@ export default function LmsUnitsPage({ embeddedCourseId }: { embeddedCourseId?: 
                 : shown?.confirmed ? <span className="text-xs text-foreground-500">Accepted {new Date(hours[draft.id]?.confirmedAt ?? "").toLocaleDateString()}</span> : null; })()}
             </div>
             <div className="grid gap-3 sm:grid-cols-3">
-              <label className="block text-sm font-medium text-foreground-800">SLIT hours
+              <label className="block text-sm font-medium text-foreground-800">Your RTO hours
                 <input disabled={!canEdit} type="number" min="0" step="1" className={hoursInputClass + " mt-1"} value={hoursDraft?.slitHours ?? ""}
                   onChange={e => { const v = e.target.value; setHoursDraft(v === "" ? null : suggestHours(Number(v))); }} /></label>
               <div className="block text-xs font-medium text-foreground-500">Nominal hours (Training.gov.au)
                 <div className="mt-1 flex gap-2"><input readOnly tabIndex={-1} className={readOnlyClass} value={draft.nominalHours ?? "—"} />
-                  {canEdit && draft.nominalHours !== null ? <button type="button" title={`Set SLIT hours to the nominal hours and split them ${splitText(" / ")}`}
+                  {canEdit && draft.nominalHours !== null ? <button type="button" title={`Set your RTO hours to the nominal hours and split them ${splitText(" / ")}`}
                     onClick={() => setHoursDraft(suggestHours(draft.nominalHours as number))}
                     className="shrink-0 rounded-lg border border-background-300 px-2 text-xs font-semibold text-foreground-800 hover:bg-background-100">Use</button> : null}</div></div>
               <label className="block text-xs font-medium text-foreground-500">Duration ({HOURS_PER_WEEK} hrs a week)
@@ -337,9 +395,9 @@ export default function LmsUnitsPage({ embeddedCourseId }: { embeddedCourseId?: 
             </div>
             {hoursDraft ? <div className="flex flex-wrap items-center gap-3 text-sm">
               <span className={hoursSum === hoursDraft.slitHours ? "text-foreground-600" : "font-semibold text-red-700"}>
-                Theory + practical + assessment = {hoursSum} of {hoursDraft.slitHours} SLIT hours{hoursSum === hoursDraft.slitHours ? "" : ` (${hoursDraft.slitHours - hoursSum > 0 ? hoursDraft.slitHours - hoursSum + " left" : hoursSum - hoursDraft.slitHours + " over"})`}</span>
+                Theory + practical + assessment = {hoursSum} of {hoursDraft.slitHours} RTO hours{hoursSum === hoursDraft.slitHours ? "" : ` (${hoursDraft.slitHours - hoursSum > 0 ? hoursDraft.slitHours - hoursSum + " left" : hoursSum - hoursDraft.slitHours + " over"})`}</span>
               {canEdit ? <button type="button" className="underline" onClick={() => setHoursDraft(h => h ? suggestHours(h.slitHours) : h)}>Reset to 40 / 40 / 20</button> : null}
-            </div> : <p className="text-sm text-foreground-600">Enter the SLIT hours for this unit.</p>}
+            </div> : <p className="text-sm text-foreground-600">Enter your RTO hours for this unit.</p>}
           </div> : null}
           {drawerTab === "details" && <div className="border-t border-background-200 pt-5">
             <h3 className="font-heading text-sm font-bold uppercase tracking-wide text-foreground-500">Courses with this unit</h3>
@@ -355,10 +413,9 @@ export default function LmsUnitsPage({ embeddedCourseId }: { embeddedCourseId?: 
             {busy ? "Saving…" : adding ? "Add unit" : hoursDraft && draft.id && !hours[draft.id]?.confirmedAt ? "Accept hours and save" : "Save unit"}</button>
         </div> : null}
   </> : null;
-  if (bulk) return <BulkResourceWorkspace courses={courses}
-    units={rows.flatMap(({ course, unit }) => unit.id ? [{ id: unit.id, code: unit.code, name: unit.name, course_id: course.id }] : [])}
-    unitHint={bulk.hint} initialFiles={bulk.files} onClose={() => setBulk(null)} />;
   const dialogs = <>
+    {bulk && <BulkUploadDialog courses={courses} initialJob={bulk.job} onClose={() => setBulk(null)} onFiled={() => setBulkFiled(n => n + 1)}
+      units={rows.flatMap(({ course, unit }) => unit.id ? [{ id: unit.id, code: unit.code, name: unit.name, course_id: course.id }] : [])} />}
     {editingHours && selectedCourse && <UnitHoursEditor course={selectedCourse} onClose={() => setEditingHours(false)}
       onSaved={() => { void refreshHours(selectedCourse.id); void reloadCourse(selectedCourse.id); }} />}
     {picking && selectedCourse && <AddUnitsFromTga course={selectedCourse} units={details.find(d => d.course.id === selectedCourse.id)?.units ?? []}
@@ -394,7 +451,7 @@ export default function LmsUnitsPage({ embeddedCourseId }: { embeddedCourseId?: 
             <span className="block break-words text-xs">{course.name}</span></span>
           <i className="ri-arrow-right-s-line" aria-hidden="true" />
         </button>)}</div>
-        {!shownCourses.length && <p className="p-2 text-sm text-foreground-600">{loading ? "Loading courses…" : "No courses found."}</p>}
+        {!shownCourses.length && (loading ? <LoadingState variant="list" rows={6} label="Loading courses" /> : <p className="p-2 text-sm text-foreground-600">No courses found.</p>)}
       </section>
       <section className="min-w-0 rounded-2xl border border-background-200 bg-background-50 p-3 shadow-sm" aria-label="Course units">
         <div className="flex min-h-9 flex-wrap items-center justify-between gap-2">
@@ -414,40 +471,37 @@ export default function LmsUnitsPage({ embeddedCourseId }: { embeddedCourseId?: 
           {(showDocs || Boolean(entry.unit.id && docs[entry.unit.id]?.pending.length)) && <div className="px-2.5 pb-2 text-xs">{documentSummary(entry)}</div>}
         </div>)}</div>
 
-        {!filtered.length && <p className="p-2 text-sm text-foreground-600">{loading ? "Loading units…" : "No units found for this course."}</p>}
+        {!filtered.length && (loading ? <LoadingState variant="list" rows={6} label="Loading units" /> : <p className="p-2 text-sm text-foreground-600">No units found for this course.</p>)}
         {canEdit && selectedCourse && <button type="button" onClick={() => setEditingHours(true)} className="mt-3 text-xs font-semibold text-primary-700 dark:text-primary-300">Edit course hours</button>}
       </section>
       <section aria-label="Unit workspace" className="min-w-0 rounded-2xl border border-background-200 bg-background-50 shadow-sm sm:col-span-2 xl:col-span-1">
-        {unitPanel ?? <p className="p-10 text-center text-sm text-foreground-600">{loading ? "Loading unit resources…" : "Select a unit to manage its resources."}</p>}
+        {unitPanel ?? (loading ? <LoadingState variant="panel" label="Loading unit resources" /> : <p className="p-10 text-center text-sm text-foreground-600">Select a unit to manage its resources.</p>)}
       </section>
     </div>
   </div>;
   return <div className="space-y-4">
     {dialogs}
     {loadError}
-    <section className={"min-w-0 rounded-2xl border border-background-200 bg-background-50 p-5 shadow-sm" + (draft ? " hidden" : "")}>
-      {!selectedCourse ? <p className="py-20 text-center text-sm text-foreground-500">{loading ? "Loading…" : "Select a course."}</p> : <>
-      <div className="flex flex-wrap items-start justify-between gap-3">
-        <div className="min-w-0"><p className="text-xs font-semibold uppercase tracking-wide text-foreground-500">{selectedCourse.code}</p>
-          <h2 className="font-heading text-xl font-bold text-foreground-950">{selectedCourse.name}</h2></div>
-        {canEdit ? <div className="flex flex-wrap items-center gap-2">
-          <button type="button" onClick={() => setEditingHours(true)} title="Edit the SLIT hours of every selected unit in one table"
-            className="rounded-lg border border-primary-300 bg-primary-50 px-3 py-2 text-sm font-semibold text-primary-800 hover:bg-primary-100">
-            <i className="ri-time-line mr-1" aria-hidden="true" />Edit all hours</button>
-          <button type="button" onClick={add} className="rounded-lg bg-primary-600 px-3 py-2 text-sm font-semibold text-white hover:bg-primary-700">Add or change units</button></div> : null}
-      </div>
+    <section className={"min-w-0" + (draft ? " hidden" : "")}>
+      {!selectedCourse ? (loading ? <LoadingState variant="table" rows={6} columns={5} label="Loading units" /> : <p className="py-20 text-center text-sm text-foreground-500">Select a course.</p>) : <>
       {(() => {
         const units = details.find(d => d.course.id === selectedCourse.id)?.units ?? [];
         const active = units.filter(u => u.isActive);
-        const facts: [string, string][] = [["Active units", String(active.length)], ["Core", String(active.filter(u => u.unitType === "core").length)],
-          ["Electives", String(active.filter(u => u.unitType === "elective").length)], ["Nominal hours", active.reduce((sum, u) => sum + (u.nominalHours ?? 0), 0).toLocaleString()],
-          ["SLIT hours", active.reduce((sum, u) => sum + (hoursOf(u)?.slitHours ?? 0), 0).toLocaleString() +
-            (active.some(u => hoursOf(u) && !hoursOf(u)?.confirmed) ? " (to review)" : "")]];
-        return <dl className="mt-4 grid grid-cols-2 rounded-lg border border-background-200 sm:grid-cols-5 sm:divide-x sm:divide-background-200">
-          {facts.map(([label, value]) => <div key={label} className="px-3 py-2"><dt className="text-xs text-foreground-500">{label}</dt><dd className="text-sm font-semibold text-foreground-950">{loading ? "…" : value}</dd></div>)}
-        </dl>;
+        const slit = active.reduce((sum, u) => sum + (hoursOf(u)?.slitHours ?? 0), 0);
+        const review = active.some(u => hoursOf(u) && !hoursOf(u)?.confirmed);
+        return <div className="flex flex-wrap items-center justify-between gap-3">
+          <p className="text-sm text-foreground-700">{loading ? <LoadingState variant="inline" label="Loading units" /> : <>
+            <b>{active.length}</b> active unit{active.length === 1 ? "" : "s"} · {active.filter(u => u.unitType === "core").length} core · {active.filter(u => u.unitType === "elective").length} elective
+            · {active.reduce((sum, u) => sum + (u.nominalHours ?? 0), 0).toLocaleString()} nominal hrs · {slit.toLocaleString()} RTO hrs
+            {review ? <span className="ml-1.5 rounded-full bg-amber-100 px-1.5 py-0.5 text-xs font-semibold text-amber-800">hours to review</span> : null}</>}</p>
+          {canEdit ? <div className="flex flex-wrap items-center gap-2">
+            <button type="button" onClick={() => setEditingHours(true)} title="Edit your RTO hours of every selected unit in one table"
+              className="rounded-lg border border-background-300 px-3 py-1.5 text-sm font-semibold text-foreground-800 hover:bg-background-100">
+              <i className="ri-time-line mr-1" aria-hidden="true" />Edit hours</button>
+            <button type="button" onClick={add} className="rounded-lg bg-primary-600 px-3 py-1.5 text-sm font-semibold text-white hover:bg-primary-700">Add or change units</button></div> : null}
+        </div>;
       })()}
-      <div className="mt-4 flex flex-wrap items-center gap-2 text-xs">
+      <div className="mt-3 flex flex-wrap items-center gap-2 text-xs">
         <label className="relative min-w-56 flex-1"><span className="sr-only">Search units</span>
           <i className="ri-search-line absolute left-3 top-2.5 text-sm text-foreground-400" aria-hidden="true" />
           <input aria-label="Search units" className="w-full rounded-lg border border-background-300 bg-background-50 py-2 pl-9 pr-2 text-sm" placeholder="Search units" value={query} onChange={e=>setQuery(e.target.value)} />
@@ -459,24 +513,48 @@ export default function LmsUnitsPage({ embeddedCourseId }: { embeddedCourseId?: 
         <label className="flex items-center gap-1.5 text-foreground-600"><input type="checkbox" checked={showDocs} onChange={event => setShowDocs(event.target.checked)} />Show document names</label>
       </div>
       {hoursError ? <p role="alert" className="mt-3 rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-sm text-amber-800">{hoursError}</p> : null}
-      <div className="mt-3 overflow-x-auto"><table className="w-full min-w-[1150px] text-left text-sm">
-        <thead><tr className="border-b border-background-200 text-xs font-semibold uppercase tracking-wide text-foreground-500">{["Code","Unit","Documents","Type","Prerequisites","Nominal hrs","SLIT hrs","Theory hrs","Practical hrs","Assessment hrs","Status"].map(x=><th key={x} className="px-3 py-2">{x}</th>)}</tr></thead>
-        <tbody>{paged.map(r=><tr key={r.course.id + ":" + r.index} onClick={()=>open(r)} onKeyDown={e=>{if(e.key==="Enter")open(r);}} tabIndex={0} role="button" aria-label={`Open ${r.unit.code} for ${r.course.code}`}
-          className={"cursor-pointer border-b border-background-100 hover:bg-background-100 focus:bg-primary-50 " + (r.unit.isActive ? "" : "text-foreground-400")}>
-          <td className="px-3 py-2 font-semibold">{r.unit.code}</td><td className="px-3 py-2">{r.unit.name}
-            </td>
-          <td className="px-3 py-2 text-xs">{documentSummary(r)}</td>
-          <td className="px-3 py-2"><span className="capitalize">{r.unit.unitType}</span>{r.unit.isActive && activeNeeded.has(r.unit.id ?? "") ? <span className="ml-1.5 rounded-full bg-emerald-100 px-1.5 py-0.5 text-[10px] font-semibold text-emerald-800" title="Another unit needs this one first, so it is taught earlier">Prerequisite</span> : null}</td>
-          <td className="px-3 py-2 text-xs">{r.unit.id && needs[r.unit.id]?.length ? <span className="block max-w-xs space-y-0.5">{needs[r.unit.id].map(n => <span key={n.id} className="block"><b className="text-amber-800">{n.code}</b> <span className="text-foreground-600">{r.course && details.find(d => d.course.id === r.course.id)?.units.find(u => u.id === n.id)?.name}</span></span>)}</span> : <span className="text-foreground-400">—</span>}</td><td className="px-3 py-2">{r.unit.nominalHours ?? "—"}</td>
-          {(() => { const h = hoursOf(r.unit); const cell = "px-3 py-2 " + (h && !h.confirmed ? "italic text-foreground-400" : "");
+      {(() => {
+        // Columns with nothing to show are left out (prerequisites, documents), so the table fits beside the course list.
+        const showNeeds = paged.some(r => r.unit.id && needs[r.unit.id]?.length);
+        const showDocCol = showDocs || paged.some(r => { const d = r.unit.id ? docs[r.unit.id] : undefined; return !!d && d.learning.length + d.resources.length + d.assessments.length + d.pending.length > 0; });
+        const heads = ["Code", "Unit", "Type", ...(showNeeds ? ["Needs first"] : []), ...(showDocCol ? ["Documents"] : []), ...HOUR_HEADS, "Status"];
+        return <div className="mt-3 overflow-x-auto rounded-lg border border-background-200"><table className="w-full min-w-[960px] text-left text-sm">
+        <thead className="bg-background-100"><tr className="text-xs font-semibold uppercase tracking-wide text-foreground-500">{heads.map(x=><th key={x} className={"whitespace-nowrap px-3 py-2" + ((HOUR_HEADS as readonly string[]).includes(x) ? " text-right" : "")}>{x}</th>)}</tr></thead>
+        <tbody>{paged.map(r=><tr key={r.course.id + ":" + r.index}
+          className={"border-t border-background-200 hover:bg-background-100/60 " + (r.unit.isActive ? "" : "text-foreground-400")}>
+          <td className="whitespace-nowrap px-3 py-2 font-semibold">{r.unit.code}</td>
+          <td className="px-3 py-2"><button type="button" onClick={() => (embeddedCourseId ? unitPage(r) : open(r))} aria-label={`Open ${r.unit.code} ${r.unit.name}`}
+            className="text-left font-medium text-primary-700 hover:underline focus:underline focus:outline-none">{r.unit.name}</button></td>
+          <td className="whitespace-nowrap px-3 py-2"><span className="capitalize">{r.unit.unitType}</span>{r.unit.isActive && activeNeeded.has(r.unit.id ?? "") ? <span className="ml-1.5 rounded-full bg-emerald-100 px-1.5 py-0.5 text-[10px] font-semibold text-emerald-800" title="Another unit needs this one first, so it is taught earlier">Prerequisite</span> : null}</td>
+          {showNeeds ? <td className="px-3 py-2 text-xs">{r.unit.id && needs[r.unit.id]?.length ? <span className="block max-w-xs space-y-0.5">{needs[r.unit.id].map(n => <span key={n.id} className="block"><b className="text-amber-800">{n.code}</b> <span className="text-foreground-600">{r.course && details.find(d => d.course.id === r.course.id)?.units.find(u => u.id === n.id)?.name}</span></span>)}</span> : <span className="text-foreground-400">—</span>}</td> : null}
+          {showDocCol ? <td className="px-3 py-2 text-xs">{documentSummary(r)}</td> : null}
+          {(() => { const h = hoursOf(r.unit); const num = "whitespace-nowrap px-3 py-2 text-right tabular-nums";
+            const editable = canEdit && !!selectedCourse && !!r.unit.id && r.unit.isActive;
+            const e = editable ? editedHours(r.unit) : h;
+            const changed = !!(r.unit.id && hourEdits[r.unit.id]);
+            const wrong = editable && changed && !!e && hourRowBad(e);
+            const stop = { onClick: (ev: React.MouseEvent) => ev.stopPropagation(), onKeyDown: (ev: React.KeyboardEvent) => ev.stopPropagation() };
+            const input = (value: number, label: string, onValue: (n: number) => void, main = false) => <input inputMode="numeric" aria-label={`${r.unit.code} ${label}`} {...stop}
+              value={value || (main ? "" : 0)} onChange={ev => onValue(ev.target.value.trim() === "" ? 0 : Math.max(0, Math.round(Number(ev.target.value) || 0)))}
+              className={"w-16 rounded-md bg-background-50 px-2 py-1 text-right text-sm " + (main ? "border-2 border-primary-300 font-semibold" : "border border-background-300") + (wrong ? " border-red-400" : "")} />;
             return <>
-              <td className={cell}>{h ? h.slitHours : "—"}{h && !h.confirmed ? <span className="ml-1.5 rounded-full bg-amber-100 px-1.5 py-0.5 text-[10px] font-semibold not-italic text-amber-800">Review</span> : null}</td>
-              {HOUR_PARTS.map(([key]) => <td key={key} className={cell}>{h ? h[key] : "—"}</td>)}
+              <td className={num + " text-foreground-500"}>{r.unit.nominalHours ?? "—"}</td>
+              <td className={num}>{editable && e ? input(e.slitHours, "Your RTO hours", n => editHours(r.unit, suggestHours(n)), true)
+                : h ? <span className={h.confirmed ? "font-semibold" : "italic text-foreground-500"} title={h.confirmed ? "Accepted" : "Suggested, not accepted yet"}>{h.slitHours}</span> : "—"}</td>
+              {HOUR_PARTS.map(([key, label]) => <td key={key} className={num}>{editable && e ? input(e[key], label.replace(/ hrs$/i, ""), n => editPart(r.unit, key, n)) : h ? h[key] : "—"}</td>)}
+              <td className={num + (wrong ? " font-semibold text-red-700" : " text-foreground-700")}>{wrong && e ? (e.slitHours <= 0 ? "Enter hours" : `${e.theoryHours + e.practicalHours + e.assessmentHours} of ${e.slitHours}`) : e && e.slitHours ? weeksForHours(e.slitHours) : "—"}</td>
             </>; })()}
           <td className="px-3 py-2"><span className={"rounded-full px-2 py-0.5 text-xs font-semibold " + (r.unit.isActive ? "bg-green-100 text-green-800" : "bg-background-200 text-foreground-600")}>{r.unit.isActive ? "Active" : "Inactive"}</span></td>
         </tr>)}</tbody></table>
-        {loading ? <p className="py-10 text-center text-sm text-foreground-500">Loading units…</p> : !filtered.length ? <p className="py-10 text-center text-sm text-foreground-500">{rows.some(r => r.course.id === courseId) ? "No matching units." : "No units yet. Use Add units to pick them from Training.gov.au."}</p> : null}
-      </div>
+        {pendingHours.length ? <div className="sticky bottom-0 flex flex-wrap items-center justify-between gap-3 border-t border-primary-200 bg-primary-50 px-3 py-2.5">
+          <span className="text-sm text-foreground-800"><b>{pendingHours.length}</b> unit{pendingHours.length === 1 ? "" : "s"} changed{hourSaveError ? <span className="ml-2 font-semibold text-red-700">{hourSaveError}</span> : null}</span>
+          <span className="flex gap-2">
+            <button type="button" disabled={hourSaving} onClick={() => { setHourEdits({}); setHourSaveError(""); }} className="rounded-lg border border-background-300 bg-background-50 px-3 py-1.5 text-sm font-semibold text-foreground-800 hover:bg-background-100 disabled:opacity-50">Cancel</button>
+            <button type="button" disabled={hourSaving} onClick={() => void saveTypedHours()} className="rounded-lg bg-primary-600 px-3 py-1.5 text-sm font-semibold text-white hover:bg-primary-700 disabled:opacity-50">{hourSaving ? "Saving…" : "Save hours"}</button>
+          </span>
+        </div> : null}
+        {loading ? <LoadingState variant="table" rows={6} columns={5} label="Loading units" /> : !filtered.length ? <p className="py-10 text-center text-sm text-foreground-500">{rows.some(r => r.course.id === courseId) ? "No matching units." : "No units yet. Use Add units to pick them from Training.gov.au."}</p> : null}
+      </div>; })()}
       {pageCount > 1 ? <div className="mt-3 flex items-center justify-between text-xs text-foreground-500">
         <span>{((currentPage-1)*PAGE+1) + "–" + Math.min(currentPage*PAGE,filtered.length) + " of " + filtered.length}</span>
         <div className="flex items-center gap-2">

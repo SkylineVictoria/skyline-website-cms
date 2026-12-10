@@ -6,11 +6,13 @@ import AddStudentRecordDialog, { type AddStudentRecordValue } from "@/pages/admi
 import { activateAgent, listBusinesses, setBusinessStatus, type BusinessStatus } from "@/pages/admin/lib/businessData";
 import { PhoneInput } from "@/components/feature/applicationInputs";
 import { textableMobile } from "@/lib/textableMobile";
-import { isEmailTakenError, normalizeEmail } from "@/lib/identity/email";
+import { isEmailTakenError, normalizeEmail, type EmailWhere } from "@/lib/identity/email";
+import EmailWhereLink from "@/components/identity/EmailWhereLink";
 import { prefillFromSearch } from "@/pages/agency/lib/studentPicker";
 import { validateEmail } from "@/pages/agency/lib/userValidation";
+import { formatPhone } from "../../../../supabase/functions/_shared/validation/phone";
 import {
-  agentPickable, findAgentByProfile, findStudentByEmail, listActiveAgentsElsewhere, listAgentsOfBusiness, saveStudent, searchStudents,
+  agentPickable, findAgentByProfile, findStudentByEmail, listAgentsOfBusiness, saveStudent, searchStudents,
   type BusinessAgentOption, type StudentPick,
 } from "@/pages/agency/lib/portalApplications";
 
@@ -86,7 +88,7 @@ export default function StudentPicker({ value, onChange, role, agency, profileId
             <dd className="col-span-2 truncate font-semibold text-foreground-950">{value.name || "Unnamed student"}</dd>
             <dt className="text-foreground-500">Email</dt><dd className="truncate text-foreground-800">{value.email || "—"}</dd>
             <dt className="text-foreground-500">Student ID</dt><dd className="truncate text-foreground-800">{value.studentNumber || "Not given yet"}</dd>
-            {value.phone ? <><dt className="text-foreground-500">Mobile</dt><dd className="truncate text-foreground-800">{value.phone}</dd></> : null}
+            {value.phone ? <><dt className="text-foreground-500">Mobile</dt><dd className="truncate text-foreground-800">{formatPhone(value.phone)}</dd></> : null}
             {value.dateOfBirth ? <><dt className="text-foreground-500">Date of birth</dt><dd className="truncate text-foreground-800">{value.dateOfBirth}</dd></> : null}
             {value.businessName || value.agentName ? <><dt className="text-foreground-500">Agent</dt><dd className="truncate text-foreground-800">{[value.agentName, value.businessName].filter(Boolean).join(", ")}</dd></> : null}
             {value.applications ? <><dt className="text-foreground-500">Applications</dt><dd className="text-foreground-800">{value.applications}</dd></> : null}
@@ -169,7 +171,8 @@ function NewStudentSheet({ open, typed, role, agency, profileId, onClose, onSave
   const [problem, setProblem] = useState("");
   const [field, setField] = useState<Record<string, string>>({});
   /** Email already used by a student: the one the caller may pick instead (null = a student they cannot see). */
-  const [inUse, setInUse] = useState<{ student: StudentPick | null } | null>(null);
+  // EMAIL-IN-USE-WHERE: another role's email shows the server's sentence; only an Admin or RTO Manager gets the detail and the record link
+  const [inUse, setInUse] = useState<{ student: StudentPick | null; other?: { message: string; detail: string | null; where: EmailWhere | null } } | null>(null);
 
   useEffect(() => {
     if (!open) return;
@@ -197,12 +200,9 @@ function NewStudentSheet({ open, typed, role, agency, profileId, onClose, onSave
     const roleWord = (a: BusinessAgentOption) => a.role === "agency_admin" ? "Business admin agent" : "Agent";
     const own = (await listAgentsOfBusiness(businessId)).filter(agentPickable).filter((a) => hit(`${a.name} ${a.email} ${roleWord(a)}`))
       .map((a) => ({ id: a.id, label: a.name, meta: [a.email, roleWord(a)].filter(Boolean).join(", "), tag: <AgentStatusBadge status={a.status} />, raw: a }));
-    const others = role === "slit_admin" ? (await listActiveAgentsElsewhere(businessId).catch(() => []))
-      .filter((o) => hit(`${o.agent.name} ${o.agent.email} ${o.business.name}`))
-      .map((o) => ({ id: `other:${o.agent.id}`, label: o.agent.name, meta: [o.agent.email, `${roleWord(o.agent)} at ${o.business.name}`].join(", "),
-        tag: <AgentStatusBadge status={o.agent.status} />, raw: { ...o.agent, otherBusiness: o.business } })) : [];
-    return [...own, ...others] as PickOption[];
-  }, [businessId, role]);
+    // AGENT-OWN-BUSINESS-ONLY (owner, 2026-12-08: "once you select the business only its agents should be displayed"): agents of other businesses are not offered.
+    return own as PickOption[];
+  }, [businessId]);
 
   const showInUse = async (address: string) => {
     const found = await searchStudents(address, 5).catch(() => []);
@@ -227,6 +227,12 @@ function NewStudentSheet({ open, typed, role, agency, profileId, onClose, onSave
     setBusy(true);
     try {
       const lookup = await findStudentByEmail(address);
+      // rule-policy: technical email-in-use-where 2026-12-08 owner (EMAIL-IN-USE-WHERE): one email one role; a student's sign-in goes with them; where an email is used, for Admin / RTO Manager only; no configurable value.
+      if (lookup.status === "in_use") {
+        setInUse({ student: null, other: { message: lookup.message, detail: lookup.detail, where: lookup.where } });
+        setField((f) => ({ ...f, email: "Email already in use." }));
+        return;
+      }
       if (lookup.status !== "free") { await showInUse(address); return; }
       if (business && business.status !== "Active") await setBusinessStatus(business.id, "Active");
       if (business && agent!.status === "Inactive") await activateAgent({ agentId: agent!.id, businessId: business.id, name: agent!.name, email: agent!.email, role: agent!.role });
@@ -264,7 +270,7 @@ function NewStudentSheet({ open, typed, role, agency, profileId, onClose, onSave
 
   return (
     <>
-      <Modal open={open} title="Add new student" onClose={() => { if (!busy) onClose(); }} keepOpen sheet width="max-w-lg"
+      <Modal closable={!busy} open={open} title="Add new student" onClose={() => { if (!busy) onClose(); }} keepOpen sheet width="max-w-lg"
         footer={<>
           <Button variant="outline" disabled={busy} onClick={onClose}>Cancel</Button>
           <Button icon="ri-user-add-line" disabled={busy} onClick={() => void save()} data-testid="new-student-save">{busy ? "Saving…" : "Save student"}</Button>
@@ -298,6 +304,12 @@ function NewStudentSheet({ open, typed, role, agency, profileId, onClose, onSave
                       <button type="button" onClick={() => onSaved(inUse.student!)} data-testid="new-student-use-existing"
                         className="mt-1 font-semibold text-primary-700 underline">Select {inUse.student.name || "this student"} instead</button>
                     ) : <p className="mt-1">They are looked after by {inUse.student.agentName || "another agent"}: ask your business admin agent.</p>}
+                  </>
+                ) : inUse.other ? (
+                  <>
+                    <p>{inUse.other.message}</p>
+                    {inUse.other.detail ? <p className="mt-1" data-testid="new-student-in-use-detail">{inUse.other.detail}</p> : null}
+                    {inUse.other.where ? <div className="mt-1"><EmailWhereLink where={inUse.other.where} /></div> : null}
                   </>
                 ) : <p>Another student already uses this email. Ask SLIT Administration if this is the same student.</p>}
               </div>

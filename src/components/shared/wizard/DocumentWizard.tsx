@@ -1,5 +1,5 @@
 import { RejectedDocumentError } from "@/lib/validatedDocumentUpload";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { Field, TextInput } from "@/pages/admin/components/ui";
 import WizardDocumentStep from "@/components/shared/wizard/WizardDocumentStep";
 import type { PendingUpload, WizardDoc, WizardExtractionState, WizardStep } from "@/pages/agency/lib/wizardConfig";
@@ -42,14 +42,18 @@ const toStepDoc = (d: WizardDocument): WizardDoc => ({ id: d.id, category: d.cat
 
 /* ------------------------------------------------------------------ collecting documents */
 
-export function DocumentWizard({ steps, documents, adapter, testIdPrefix = "doc", notice, askExpiry = true, dropzone, camera }: {
+export function DocumentWizard({ steps, documents, adapter, testIdPrefix = "doc", notice, askExpiry = true, dropzone, camera, onUploading }: {
   steps: readonly DocumentWizardStep[]; documents: readonly WizardDocument[]; adapter: DocumentAdapter; testIdPrefix?: string; notice?: string;
   /** False: files are uploaded without an expiry date (it is read from the document or typed on a later screen). */
   askExpiry?: boolean;
   /** Passed to every upload area: drag and drop, and "Take a photo" on phones. */
   dropzone?: boolean; camera?: boolean;
+  /** UPLOAD-ALL (owner 2026-12-09): told whether any file is still uploading (a failed upload waiting for Retry does not count). */
+  onUploading?: (busy: boolean) => void;
 }) {
   const [pending, setPending] = useState<PendingUpload[]>([]);
+  const uploading = pending.some((p) => !p.error);
+  useEffect(() => { onUploading?.(uploading); }, [uploading, onUploading]);
   const [uploadRejections, setUploadRejections] = useState<Record<string, string>>({});
   const [dismissed, setDismissed] = useState<Set<string>>(new Set());
   const [expiry, setExpiry] = useState<Record<string, string>>({});

@@ -183,7 +183,9 @@ async function attachNominalHours<T extends { code: string }>(units: T[], lookup
 }
 
 // Public, unauthenticated registers. Every source is optional: a failure is reported in `sources` and the import continues.
-const TGA_API = "https://training.gov.au/api/";
+// TGA-API-V1 (owner 2026-12-08: "Sync courses from Training.gov.au: not working"): Training.gov.au moved its public API under /api/v1/
+// (the old /api/training and /api/organisation paths answer 404); a release is /release/{n} and the scope needs ComponentTypes.
+const TGA_API = "https://training.gov.au/api/v1/";
 const CRICOS_API = "https://data.gov.au/data/api/3/action/datastore_search";
 const CRICOS_COURSES = "48cacf69-2082-415e-9595-f17d0c3a4af0";
 const CRICOS_COURSE_LOCATIONS = "4cd2de02-8ba3-4eb2-bac2-fe272cae3f5f";
@@ -215,8 +217,8 @@ async function publicQualification(code: string, releaseNumber: string, sources:
   const [summary, classes, release, grid] = await Promise.all([
     attempt(sources, "Training.gov.au qualification", () => getJson(base)),
     attempt(sources, "Training.gov.au classification", () => getJson(`${base}/classification`)),
-    attempt(sources, "Training.gov.au release", () => getJson(`${base}/releases/${encodeURIComponent(releaseNumber)}?include=All`)),
-    attempt(sources, "Training.gov.au unit grid", () => getJson(`${base}/releases/${encodeURIComponent(releaseNumber)}/unitgrid`)),
+    attempt(sources, "Training.gov.au release", () => getJson(`${base}/release/${encodeURIComponent(releaseNumber)}?include=All`)),
+    attempt(sources, "Training.gov.au unit grid", () => getJson(`${base}/release/${encodeURIComponent(releaseNumber)}/unitgrid`)),
   ]);
   const main = (summary ?? {}) as Json;
   const rel = (release ?? {}) as Json;
@@ -581,9 +583,8 @@ export async function rtoScope(rtoCode: string) {
   const code = rtoCode.trim();
   if (!/^\d{4,6}$/.test(code)) throw new ImportError("Set the RTO code (4 to 6 digits) in Settings first.", 422);
   const urls = [
-    `${TGA_API}organisation/${code}/scope`,
-    `${TGA_API}organisation/${code}/scope?includeImplicit=false`,
-    `${TGA_API}organisation/${code}`,
+    `${TGA_API}organisation/${code}/scope?ComponentTypes=qualification&pageSize=1000`,
+    `${TGA_API}organisation/${code}/scopesummary`,
   ];
   const tried: string[] = [];
   for (const url of urls) {

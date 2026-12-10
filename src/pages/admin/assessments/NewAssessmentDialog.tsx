@@ -8,11 +8,13 @@
  * locked), the workbook is still read first. "Choose the unit first" keeps the old order (the PDF is uploaded on the tab).
  */
 import { useEffect, useMemo, useRef, useState } from "react";
+import LoadingState from "@/components/ui/LoadingState";
 import { Button, Field, Select, TextInput } from "@/pages/admin/components/ui";
 import { asmAdmin } from "@/pages/admin/lib/assessments";
 import { rto, type CourseDetail, type RtoCourse, type RtoUnit } from "@/pages/admin/lib/rto";
 import { codesInWorkbook } from "@/lib/assessment/pdfTemplate/api";
 import { setPendingWorkbook } from "@/lib/assessment/pdfTemplate/pending";
+import { qualPreview, type QualPreviewRow } from "@/pages/admin/lib/assessments";
 
 type Found = { qualification: string | null; unit: string | null };
 
@@ -35,7 +37,7 @@ export default function NewAssessmentDialog({ courseId = "", unitId = "", course
   const [title, setTitle] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
-  const [step, setStep] = useState<"upload" | "details">("upload");
+  const [step, setStep] = useState<"upload" | "details" | "dates">("upload");
   const [file, setFile] = useState<File | null>(null);
   const [reading, setReading] = useState(false);
   const [found, setFound] = useState<Found | null>(null);
@@ -119,7 +121,7 @@ export default function NewAssessmentDialog({ courseId = "", unitId = "", course
         <div className="border-b border-background-200 px-5 py-3.5"><h2 className="font-heading text-base font-semibold text-foreground-950">Add assessment</h2>
           <p className="mt-0.5 text-xs text-foreground-600">{step === "upload" ? "Start with the unit's workbook PDF: its qualification and unit are read from its first pages." : "Check the qualification and unit; next you check the fields found on the workbook and publish."}</p></div>
         <input ref={fileInput} type="file" accept="application/pdf,.pdf" className="hidden" data-testid="new-assessment-file" onChange={(e) => { void pick(e.target.files?.[0]); e.target.value = ""; }} />
-        {step === "upload" ? (
+        {step === "dates" ? <DatesReview unitId={unit} unitLabel={unitRow ? `${unitRow.code} ${unitRow.name}` : ""} /> : step === "upload" ? (
           <div className="space-y-3 px-5 py-4" data-testid="new-assessment-upload">
             {error ? <p role="alert" className="text-sm text-primary-700">{error}</p> : null}
             <button type="button" disabled={reading} onClick={() => fileInput.current?.click()}
@@ -163,9 +165,36 @@ export default function NewAssessmentDialog({ courseId = "", unitId = "", course
             ? <button type="button" className="mr-auto text-xs font-semibold text-primary-700 hover:underline" disabled={reading} onClick={() => setStep("details")} data-testid="new-assessment-skip">Choose the unit first</button>
             : !file ? <button type="button" className="mr-auto text-xs font-semibold text-primary-700 hover:underline" disabled={busy} onClick={() => setStep("upload")}>Upload the workbook first</button> : null}
           <Button variant="outline" onClick={onClose} disabled={busy || reading}>Cancel</Button>
-          {step === "details" ? <Button onClick={() => void create()} disabled={busy || !course || !unit} data-testid="create-assessment">{busy ? "Creating…" : file ? "Create and open the workbook" : "Create and upload the workbook"}</Button> : null}
+          {step === "details" ? <Button onClick={() => setStep("dates")} disabled={busy || !course || !unit} data-testid="new-assessment-next">Next</Button> : null}
+          {step === "dates" ? <Button variant="outline" onClick={() => setStep("details")} disabled={busy}>Back</Button> : null}
+          {step === "dates" ? <Button onClick={() => void create()} disabled={busy || !course || !unit} data-testid="create-assessment">{busy ? "Creating…" : file ? "Create and open the workbook" : "Create and upload the workbook"}</Button> : null}
         </div>
       </div>
     </div>
   );
+}
+
+/**
+ * ASM-QUAL-ASSIGN (owner, client decision 2026-12-02): no dates are asked for. Once published, every student whose Qualification
+ * includes the unit gets the assessment on their own unit dates (else the unit's dates on their master calendar); this shows what
+ * each intake's students would get, for review.
+ */
+function DatesReview({ unitId, unitLabel }: { unitId: string; unitLabel: string }) {
+  const [rows, setRows] = useState<QualPreviewRow[] | null>(null);
+  const [error, setError] = useState("");
+  useEffect(() => { let live = true; void qualPreview(unitId).then((r) => { if (live) setRows(r); }, (e) => { if (live) setError(e instanceof Error ? e.message : "The dates could not be loaded."); }); return () => { live = false; }; }, [unitId]);
+  const d = (v: string | null) => { const m = /^(\d{4})-(\d{2})-(\d{2})/.exec(v ?? ""); return m ? `${m[3]}/${m[2]}/${m[1]}` : "-"; };
+  return <div className="space-y-3 px-5 py-4 text-sm" data-testid="new-assessment-dates">
+    {/* // rule-policy: technical asm-qual-assign ASM-QUAL-ASSIGN (owner 2026-12-02): assessments assigned per student from the Qualification; fixed, no configurable value. */}
+    <p className="text-foreground-700">{unitLabel ? <><strong>{unitLabel}</strong>: </> : null}once published, each student whose Qualification includes this unit gets the assessment automatically. It opens on their unit start date and is due on their unit end date; late submissions run to the due date plus the grace days in Settings (0 by default). Dates follow the unit when the timetable changes, unless you override them for a student on the Assignments tab.</p>
+    {error ? <p className="text-primary-700" role="alert">{error}</p> : rows === null ? <LoadingState variant="table" rows={3} columns={3} label="Loading the dates" /> : rows.length === 0
+      ? <p className="rounded-lg bg-background-100 px-3 py-2 text-foreground-700">No student's Qualification includes this unit yet. Students get it as soon as one does.</p>
+      : <table className="w-full text-left text-sm" data-testid="new-assessment-dates-table"><thead className="text-xs text-foreground-600"><tr><th className="py-1 pr-2">Intake / calendar</th><th className="py-1 pr-2">Students</th><th className="py-1 pr-2">Dates</th><th className="py-1">From</th></tr></thead>
+        <tbody>{rows.map((r) => <tr key={r.intakeId} className="border-t border-background-100 align-top">
+          <td className="py-1.5 pr-2 font-semibold text-foreground-900">{r.intake}<span className="block text-xs font-normal text-foreground-600">{r.studyLoad === "coe" ? "Master CoE calendar" : r.studyLoad === "voe" ? "Master VoE calendar" : ""}</span></td>
+          <td className="py-1.5 pr-2">{r.students}</td>
+          <td className="py-1.5 pr-2 whitespace-nowrap">{r.firstStart ? `${d(r.firstStart)} to ${d(r.lastEnd)}` : "-"}</td>
+          <td className="py-1.5 text-xs text-foreground-700">{[r.ownDates ? `${r.ownDates} own unit dates` : "", r.masterDates ? `${r.masterDates} master calendar` : "", r.waiting ? `${r.waiting} waiting for unit dates` : ""].filter(Boolean).join(" · ")}</td>
+        </tr>)}</tbody></table>}
+  </div>;
 }

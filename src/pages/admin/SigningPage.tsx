@@ -1,4 +1,6 @@
+import InductionTemplateDrawer from "@/components/shared/induction/InductionTemplateDrawer";
 import { useCallback, useEffect, useMemo, useState } from "react";
+import LoadingState from "@/components/ui/LoadingState";
 import { useLocation } from "react-router-dom";
 import { Badge, Button, EmptyState, Field, PageHeader, SectionTabs, Select, TextInput } from "./components/ui";
 import ComposeRequest from "./components/signing/ComposeRequest";
@@ -52,7 +54,7 @@ export default function SigningPage() {
   const [error, setError] = useState("");
   useEffect(() => { void signingUpgraded().then(setUpgraded).catch((e: Error) => setError(e.message)); }, []);
   if (error) return <p role="alert" className="rounded border border-red-300 p-3 text-red-700">{error}</p>;
-  if (upgraded === null) return <p role="status">Loading…</p>;
+  if (upgraded === null) return <LoadingState variant="page" label="Loading signing" />;
   return upgraded ? <EnvelopeSigningPage /> : <LegacySigningPage />;
 }
 
@@ -76,6 +78,7 @@ function EnvelopeSigningPage() {
   const [choosing, setChoosing] = useState(false);
   const [presets, setPresets] = useState(false);
   const [designer, setDesigner] = useState(false);
+  const [induction, setInduction] = useState(false);
   const [forFilter, setForFilter] = useState<"" | "employee" | "student" | "agent" | "agency" | "unit">("");
   const [links, setLinks] = useState<UnitTemplateLink[]>([]);
   const [unitStep, setUnitStep] = useState<{ templateId: string | null; initial: { courseId: string; unitId: string } | null } | null>(null);
@@ -111,6 +114,8 @@ function EnvelopeSigningPage() {
       {tab === "templates" && <Button icon="ri-file-add-line" onClick={() => setChoosing(true)} data-testid="new-template">New template</Button>}
       {tab === "templates" && <Button variant="outline" icon="ri-layout-top-2-line" onClick={() => setPresets(true)} data-testid="manage-presets">Header &amp; footer presets</Button>}
       {tab === "templates" && <Button variant="outline" icon="ri-magic-line" onClick={() => setDesigner(true)} data-testid="letterhead-designer-open">Letterhead designer</Button>}
+      {/* INDUCTION-ONLINE (owner 2026-12-08): the student induction form, an editable template like the offer letters */}
+      {tab === "templates" && <Button variant="outline" icon="ri-user-follow-line" onClick={() => setInduction(true)} data-testid="induction-template-open">Induction form</Button>}
       <Button variant="outline" disabled={busy} onClick={() => void act(load)}>Refresh</Button>
       {tab === "requests" && <Button variant="outline" disabled={busy} onClick={() => void act(async () => { const r = await signingAction<{ expired: number; reminders: number }>({ action: "tick" }); setNotice(`${r.reminders} reminder${r.reminders === 1 ? "" : "s"} sent, ${r.expired} request${r.expired === 1 ? "" : "s"} expired.`); })}>Send due reminders now</Button>}
     </div>
@@ -125,7 +130,7 @@ function EnvelopeSigningPage() {
         <Field label="Document type"><Select value={category} onChange={(e) => setCategory(e.target.value)}><option value="">All types</option>{Object.entries(SIGN_CATEGORIES).map(([key, c]) => <option key={key} value={key}>{c.label}</option>)}</Select></Field>
         <Field label="For"><Select value={subject} onChange={(e) => setSubject(e.target.value)}><option value="">Everyone</option><option value="student">Students</option><option value="employee">Employees</option><option value="agent">Agents</option><option value="agency">Agencies</option></Select></Field>
       </div>
-      {!loaded ? <p role="status">Loading…</p> : !shown.length ? <EmptyState icon="ri-quill-pen-line" title={context.requests.length ? "No request matches these filters" : "No signing requests yet"} description={context.requests.length ? undefined : "Create a template or upload a PDF to send your first document."} />
+      {!loaded ? (error ? null : <LoadingState variant="list" label="Loading signing requests" />) : !shown.length ? <EmptyState icon="ri-quill-pen-line" title={context.requests.length ? "No request matches these filters" : "No signing requests yet"} description={context.requests.length ? undefined : "Create a template or upload a PDF to send your first document."} />
         : <div className="overflow-x-auto rounded-md border border-background-300"><table className="w-full min-w-[720px] text-left text-sm" data-testid="request-table">
           <thead className="bg-background-100 text-xs text-foreground-600"><tr><th className="px-3 py-2">Document</th><th className="px-3">Recipients</th><th className="px-3">Status</th><th className="px-3">Progress</th><th className="px-3">Payment</th><th className="px-3">Created</th><th className="px-3">Expires</th></tr></thead>
           <tbody>{shown.map((r: SigningRequest) => { const s = signingStatus(r.status); return <tr key={r.id} className="cursor-pointer border-t border-background-200 hover:bg-background-100" onClick={() => setOpenId(r.id)}>
@@ -197,6 +202,7 @@ function EnvelopeSigningPage() {
         void load();
       }} />}
     {presets && <PresetsManager onClose={() => setPresets(false)} />}
+    {induction && <InductionTemplateDrawer onClose={() => setInduction(false)} />}
     {designer && <LetterheadDesigner onClose={() => setDesigner(false)} onApplied={(m) => { setDesigner(false); setNotice(m); void load(); }} />}
     {openId && <RequestDetail id={openId} startPlacing={placeAfterCreateId === openId} onClose={() => { setOpenId(null); setPlaceAfterCreateId(null); }} onChanged={() => void load()} />}
   </div>;

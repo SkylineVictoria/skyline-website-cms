@@ -136,5 +136,17 @@
     "migration": "supabase/migrations/20261123165538_student_application_wizard.sql",
     "enforcement": "supabase/migrations/20261123165538_student_application_wizard.sql",
     "test": "scripts/test-business-rules.mjs"
+  },
+  "lms.assessment_late_days_after_batch_end": {
+    "menu": "lms/assessments",
+    "migration": "supabase/migrations/20261201076000_asm_assign_simple_auto.sql",
+    "enforcement": "supabase/migrations/20261201076000_asm_assign_simple_auto.sql",
+    "test": "supabase/tests/continuous_enrolment.sql"
+  },
+  "lms.parallel_batch_auto": {
+    "menu": "lms/intakes",
+    "migration": "supabase/migrations/20261208110000_suggest_week_parallel_auto.sql",
+    "enforcement": "supabase/migrations/20261208110000_suggest_week_parallel_auto.sql",
+    "test": "supabase/tests/continuous_enrolment.sql"
   }
 }

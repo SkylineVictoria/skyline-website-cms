@@ -1,5 +1,6 @@
 import ResponsiveTable from "@/components/ui/ResponsiveTable";
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
+import { useSearchParams } from "react-router-dom";
 import { TEXT_INVITE_LABEL } from "@/lib/textInvite";
 import { useAuth, passwordResetUrl } from "@/pages/admin/lib/authContext";
 import { supabase } from "@/pages/admin/lib/supabase";
@@ -8,11 +9,13 @@ import { Badge, Button, Card, ConfirmDialog, Field, Modal, PageHeader, Select, T
 import { useToast } from "@/pages/admin/components/toastContext";
 import type { AdminUser, Role } from "@/pages/admin/lib/types";
 import RtoManagerToggle from "@/pages/admin/components/rto/RtoManagerToggle";
+import FinanceRoleToggles from "@/components/finance/staff/FinanceRoleToggles";
 import DraftStatus from "@/pages/admin/components/DraftStatus";
 import DraftResume from "@/pages/admin/components/DraftResume";
 import { useSlotDraft } from "@/pages/admin/lib/useSlotDraft";
 import EmailField from "@/components/identity/EmailField";
 import { isEmailTakenError, normalizeEmail } from "@/lib/identity/email";
+import { PhoneInput } from "@/components/feature/applicationInputs";
 
 const PERMISSIONS: { area: string; admin: boolean; editor: boolean }[] = [
   { area: "Dashboard", admin: true, editor: true },
@@ -87,6 +90,18 @@ export default function UsersPage() {
   const [emailBlocking, setEmailBlocking] = useState(false);
 
   const readOnly = !can("governance");
+  // EMAIL-IN-USE-WHERE (owner 2026-12-08): /admin/users?user=<id> (e.g. from "email already in use") opens that user, in the record drawer.
+  const [params] = useSearchParams();
+  const askedUser = params.get("user");
+  const openedFor = useRef<string | null>(null);
+  useEffect(() => {
+    if (!askedUser || readOnly || openedFor.current === askedUser) return;
+    const found = users.find((u) => u.id === askedUser);
+    if (!found) return;
+    openedFor.current = askedUser;
+    setEditing(found);
+    slot.openEdit(found.id, { ...found });
+  }, [askedUser, readOnly, users, slot]);
 
   const openNew = () => {
     setEditing(null);
@@ -193,7 +208,8 @@ export default function UsersPage() {
     await refreshUsers();
     reload();
     logActivity("Removed", pendingDelete.name, "Users");
-    push("User removed", "info");
+    // CMS-USER-REMOVE (owner 2026-12-08): the CMS user is deleted; its sign-in too unless another role still uses it
+    push(res.data?.signInRemoved === true ? "User removed. Their sign-in was deleted too." : "User removed. Their sign-in stays because they also use it elsewhere (staff or portal).", "info");
     setPendingDelete(null);
   };
 
@@ -368,7 +384,7 @@ export default function UsersPage() {
             </Field>
             {!editing && (
               <Field label="Mobile (optional)" hint="The invitation also goes by text. Opened from the text, they confirm their email with a code.">
-                <TextInput value={inviteMobile} onChange={(e) => setInviteMobile(e.target.value)} inputMode="tel" autoComplete="tel" placeholder="04xx xxx xxx" data-testid="invite-mobile" />
+                <PhoneInput id="invite-mobile" name="invite_mobile" kind="mobile" value={inviteMobile} onChange={setInviteMobile} testId="invite-mobile" />
               </Field>
             )}
             <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
@@ -386,6 +402,8 @@ export default function UsersPage() {
               </Field>
             </div>
             {editing ? <RtoManagerToggle userId={editing.id} /> : null}
+            {/* PAYMENT-CHARTS (owner 2026-12-09): CEO / Accountant are permissions of an Admin login, next to the RTO Manager flag. */}
+            {editing ? <FinanceRoleToggles userId={editing.id} /> : null}
             {!editing ? (
               <p className="rounded-md border border-background-200 bg-background-100 px-3 py-2.5 text-xs leading-relaxed text-foreground-600">
                 <i className="ri-shield-keyhole-line mr-1 text-primary-600" aria-hidden="true" />
@@ -431,7 +449,7 @@ export default function UsersPage() {
       <ConfirmDialog
         open={!!pendingDelete}
         title="Remove user"
-        message={`Remove "${pendingDelete?.name}"? Their Supabase sign-in will be deleted and they will lose access to the CMS.`}
+        message={`Remove "${pendingDelete?.name}"? They are deleted from the CMS users and lose access to the CMS. Their sign-in is deleted too, unless they also use it as staff or in the portal. To keep them but block access, turn off Account active instead.`}
         confirmLabel="Remove user"
         onConfirm={confirmDelete}
         onCancel={() => setPendingDelete(null)}

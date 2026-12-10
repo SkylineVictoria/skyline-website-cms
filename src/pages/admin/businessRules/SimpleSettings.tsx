@@ -65,6 +65,12 @@ const SECTIONS: Section[] = [
     { id: "lms.join_dates", question: "Start dates a student may choose", kind: { type: "choice" } },
     // rule-policy: technical settings-catalogue Plain-language label for an existing rule; its value lives in Business Rules.
     { id: "lms.optional_holidays_stop_classes", question: "No classes on optional public holidays", kind: { type: "yesno", on: "Yes", off: "No" } },
+    { id: "lms.auto_allocation", question: "Allocate batches, rooms and trainers automatically",
+      help: "Off: staff place every student in a batch and pick each batch's rooms and trainers; nothing is assigned by itself. On: accepted students are placed in a batch by themselves and a batch's first student books a room and trainer from the course's lists.",
+      kind: { type: "yesno", on: "On", off: "Off" } },
+    { id: "lms.parallel_batch_auto", question: "Create an extra batch automatically when a Regular batch is full (needs automatic allocation on)",
+      help: "Enrolling into a full intake makes a second Regular batch with free rooms and other trainers and places the student there; otherwise the enrolment shows the suggested batch to review.",
+      kind: { type: "yesno", on: "On", off: "Off" } },
   ] },
   { title: "LMS bulk upload", icon: "ri-file-upload-line", settings: [
     { id: "lms.bulk_max_mib", question: "Maximum size per uploaded file", kind: { type: "number", unit: "MiB", min: 1, max: 25 } },

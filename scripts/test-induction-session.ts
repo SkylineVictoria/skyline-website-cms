@@ -1,0 +1,70 @@
+import { refuseHosted } from "./lab/hosted-guard.mjs";
+refuseHosted("test-induction-session"); // local stack only; --allow-hosted to override (scripts/lab/hosted-guard.mjs)
+// INDUCTION-SESSIONS (owner 2026-12-09): the student portal card states and the session helpers (src/lib/inductionSession.ts).
+import assert from "node:assert/strict";
+import test from "node:test";
+import path from "node:path";
+import { createJiti } from "jiti";
+
+const load = createJiti(import.meta.url, { alias: { "@": path.resolve("src") } });
+const s = await load.import<typeof import("../src/lib/inductionSession.ts")>("../src/lib/inductionSession.ts");
+
+const now = new Date("2026-12-09T10:00:00+11:00");
+const pass = { applicationId: "a1", sessionId: "11111111-1111-4111-8111-111111111111", pass: "p", endsAt: "2026-12-09T12:00:00+11:00" };
+
+test("card: Awaiting induction without a session pass says inductions are completed on campus (no dialog)", () => {
+  assert.equal(s.inductionCardState({ todo: true, done: false }, null, now), "campus");
+  assert.equal(s.CAMPUS_MESSAGE, "Inductions are completed on campus. Scan the QR code on the screen during your induction session.");
+});
+test("card: a valid pass of an open session lets the student sign", () => {
+  assert.equal(s.inductionCardState({ todo: true, done: false }, pass, now), "sign");
+});
+test("card: a pass of a session that has ended is not enough", () => {
+  assert.equal(s.inductionCardState({ todo: true, done: false }, { ...pass, endsAt: "2026-12-09T09:59:00+11:00" }, now), "campus");
+});
+test("card: signed, not confirmed waits for staff; marked not present asks for another session", () => {
+  assert.equal(s.inductionCardState({ todo: false, waiting: true, done: false }, null, now), "waiting");
+  assert.equal(s.WAITING_MESSAGE, "Thanks. Please wait while staff confirm your attendance.");
+  assert.equal(s.inductionCardState({ todo: false, waiting: true, done: false, notPresent: "Not present at the induction session on 09/12/2026" }, pass, now), "not_present");
+});
+test("card: confirmed reads Your induction is complete; nothing to do shows nothing", () => {
+  assert.equal(s.inductionCardState({ todo: false, waiting: false, done: true }, null, now), "done");
+  assert.equal(s.DONE_MESSAGE, "Your induction is complete.");
+  assert.equal(s.inductionCardState({ todo: false, done: false }, pass, now), "none");
+});
+test("QR address and the address after a scan", () => {
+  const url = s.sessionQrUrl("https://example.test/", pass.sessionId, "abcdef0123456789abcdef01");
+  assert.equal(url, `https://example.test/agency/applications?session=${pass.sessionId}&t=abcdef0123456789abcdef01`);
+  assert.deepEqual(s.sessionFromParams(new URL(url).searchParams), { sessionId: pass.sessionId, token: "abcdef0123456789abcdef01" });
+  assert.equal(s.sessionFromParams(new URLSearchParams("session=x&t=abc")), null);
+  assert.equal(s.sessionFromParams(new URLSearchParams(`session=${pass.sessionId}`)), null);
+});
+test("short code as typed", () => {
+  assert.equal(s.normaliseSessionCode(" ab-c 12 3x"), "ABC123");
+});
+test("pass kept per application; an ended session's pass is dropped", () => {
+  const box = new Map<string, string>();
+  const store = { getItem: (k: string) => box.get(k) ?? null, setItem: (k: string, v: string) => void box.set(k, v), removeItem: (k: string) => void box.delete(k) };
+  s.savePass(store, pass);
+  assert.equal(s.readPass(store, "a1", now)?.pass, "p");
+  assert.equal(s.readPass(store, "other", now), null);
+  assert.equal(s.readPass(store, "a1", new Date("2026-12-09T12:00:01+11:00")), null);
+  assert.equal(box.size, 0);
+});
+test("drawer status line", () => {
+  const fmt = (iso: string) => iso.split("-").reverse().join("/");
+  assert.equal(s.inductionStatusLine({ state: "awaiting" }, fmt), "Awaiting induction");
+  assert.equal(s.inductionStatusLine({ state: "signed" }, fmt), "Signed, awaiting staff confirmation");
+  assert.equal(s.inductionStatusLine({ state: "inducted", inductedOn: "2026-12-09", by: "Pat Staff", campus: "King Street campus" }, fmt), "Inducted 09/12/2026 by Pat Staff (King Street campus)");
+});
+test("session times: default end two hours on, an end time already past means tomorrow, days to start", () => {
+  const at = new Date(2026, 11, 9, 10, 15);
+  assert.equal(s.defaultSessionEnd(at), "12:15");
+  assert.equal(s.endTimeToDate("12:15", at)?.getDate(), 9);
+  assert.equal(s.endTimeToDate("09:00", at)?.getDate(), 10);
+  assert.equal(s.endTimeToDate("9am", at), null);
+  assert.equal(s.daysToStartLabel(0), "Starts today");
+  assert.equal(s.daysToStartLabel(3), "3 days to start");
+  assert.equal(s.daysToStartLabel(-1), "Started 1 day ago");
+  assert.equal(s.timeLeft("2026-12-09T11:20:00+11:00", now), "1 h 20 min left");
+});

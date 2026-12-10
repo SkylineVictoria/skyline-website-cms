@@ -1,4 +1,5 @@
 import { textInviteNote } from "@/lib/textInvite";
+import type { DeleteAxcelerate } from "@/pages/admin/lib/deleteImpact";
 import { supabase } from "@/pages/admin/lib/supabase";
 import { ruleNumber } from "@/lib/businessRules";
 import { invokePortalUsers } from "@/pages/agency/lib/portalData";
@@ -220,7 +221,28 @@ export const updateStudent = (id: string, input: {
   p_passport: input.passportNumber, p_nationality: input.nationality, p_agent: input.agentId,
 }, "We could not save this student.");
 
-/** Deletes a student and all of their applications (migration 115); refused when one has an issued CoE / VoE or a registration. */
+/** Plain names for the tables a student delete touches (delete confirmation). STUDENT-DELETE-REGISTRATION (20261207260000): the list
+ * follows every link of the delete, so the records reached through applications and Qualifications are named too. */
+const STUDENT_LINK_LABELS: Record<string, string> = {
+  intake_enrolments: "Qualifications", enrollment_offer_conditions: "offer conditions", lms_intake_students: "intake places", lms_unit_students: "unit enrolments and results",
+  lms_attendance_marks: "attendance marks", batch_students: "class batch places", course_completions: "certificates",
+  enrollment_student_disabilities: "disability records", enrollment_student_prior_education: "prior education records",
+  student_office365_accounts: "Microsoft 365 mailbox records", comm_conversations: "conversations", sign_requests: "signing requests",
+  rto_placement_overrides: "placement changes", asm_attempts: "assessment attempts", portal_invitations: "portal invitations",
+  batch_allocations: "batch unit places", student_units: "unit records", student_unit_attempts: "unit attempts",
+  enrollment_registrations: "CoE registrations", enrollment_registration_evidence: "CoE registration evidence",
+  // rule-policy: technical student-delete-registration 2026-12-07 owner (STUDENT-DELETE-REGISTRATION): table labels only; no configurable value.
+  enrollment_registration_history: "CoE registration history", enrollment_coe_documents: "CoE documents",
+  application_inductions: "induction records", qualification_tasks: "Qualification tasks",
+  // rule-policy: technical induction-online 2026-12-08 owner (INDUCTION-ONLINE): table labels only; no configurable value.
+  application_induction_submissions: "online inductions", induction_media_consent_log: "media consent withdrawals",
+  // rule-policy: technical student-delete-registration 2026-12-07 owner (STUDENT-DELETE-REGISTRATION): table labels only; no configurable value.
+  intake_enrolment_status_history: "Qualification status history", enrollment_application_status_history: "application status history",
+  enrollment_application_courses: "application courses",
+  // rule-policy: technical email-in-use-where 2026-12-08 owner (EMAIL-IN-USE-WHERE): table labels only; no configurable value.
+  portal_profiles: "portal sign-in (removed when it has no other role)",
+};
+export const studentLinkLabel = (table: string) => STUDENT_LINK_LABELS[table] ?? table.replace(/_/g, " ");
 /** What a student is linked to, per table (migration 20261125070517), for the delete confirmation. */
 export const studentLinks = (id: string) =>
   call<{ applications: number; links: { table: string; count: number }[] }>("admin_student_links", { p_student: id }, "We could not read what this student is linked to.");
@@ -233,6 +255,8 @@ export type StudentDeletePreview = {
   applications: { id: string; reference: string | null; status: string; submittedAt: string | null; completion: number | null; documents: number; files: number; offerLetters: number }[];
   logins?: { email: string | null; delete: boolean; keepReason: string | null }[];
   links: { table: string; count: number }[];
+  /** DELETE-CLEANUP (20261205200000): the student's aXcelerate records whose Skyline copy goes. */
+  axcelerate?: DeleteAxcelerate[];
 };
 const missingRpc = (e: unknown) => (e as { cause?: { code?: string } })?.cause?.code === "PGRST202";
 /** null while migration 20261127080517 is not applied (the dialog then uses admin_student_links). */
@@ -245,7 +269,17 @@ export async function studentDeletePreview(id: string): Promise<StudentDeletePre
 export async function deleteStudentEverything(id: string): Promise<{ applicationsDeleted: number; filesRemoved: number; filesFailed: number; loginsDeleted: number }> {
   let result: { applicationsDeleted?: number; applicationIds?: string[]; cleanupIds?: number[]; loginsDeleted?: number };
   try { result = await call("admin_student_delete_all", { p_student: id, p_confirm: "DELETE" }, "We could not delete this student."); }
-  catch (e) { if (!missingRpc(e)) throw e; result = await purgeStudentRecord(id); }
+  catch (e) {
+    if (!missingRpc(e)) {
+      // STUDENT-DELETE-REGISTRATION (owner 2026-12-07): the dialog shows the database's own reason, not only the generic line.
+      const cause = (e as { cause?: { message?: string; code?: string } }).cause;
+      if (cause?.message && (e as Error).message === "We could not delete this student.") {
+        throw new Error(`We could not delete this student: ${cause.message}${cause.code ? ` (${cause.code})` : ""}`, { cause });
+      }
+      throw e;
+    }
+    result = await purgeStudentRecord(id);
+  }
   const applicationIds = result.applicationIds ?? [], cleanupIds = result.cleanupIds ?? [];
   let filesRemoved = 0, filesFailed = 0;
   if (applicationIds.length || cleanupIds.length) {

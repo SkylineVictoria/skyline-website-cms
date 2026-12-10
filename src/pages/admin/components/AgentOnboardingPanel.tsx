@@ -1,4 +1,6 @@
+import { useLiveLocation } from "@/router/recordDrawerCore";
 import { useCallback, useEffect, useRef, useState } from "react";
+import LoadingState from "@/components/ui/LoadingState";
 import { Badge, Button, Card, Field, Modal, Select, TextArea, TextInput } from "@/pages/admin/components/ui";
 import RequestDetail from "@/pages/admin/components/signing/RequestDetail";
 import DocumentViewer, { type ViewerDoc } from "@/pages/admin/components/DocumentViewer";
@@ -27,10 +29,13 @@ export default function AgentOnboardingPanel({ business, onChanged, view = "full
   /** "documents": only the signed and reference document lists (the business page's Documents tab); "full": the onboarding without them. */
   view?: "full" | "documents" }) {
   const { push } = useToast();
+  // STAY-ON-SCREEN: the address this screen is shown at (the drawer's own when it is in a record drawer)
+  const liveLocation = useLiveLocation();
   const [rows, setRows] = useState<OnboardingRow[] | null>(null);
   const [error, setError] = useState("");
   // Prepare application (2026-11-20) opens by itself after Add business (?prepare=1 on the business page).
-  const [dialog, setDialog] = useState<"agreement" | "approve" | "review" | "decline" | "presend" | null>(() => typeof window !== "undefined" && new URLSearchParams(window.location.search).get("prepare") === "1" ? "presend" : null);
+  // rule-policy: technical stay-on-screen 2026-12-04 owner (STAY-ON-SCREEN): records open in a drawer over the screen; fixed layout, no configurable value.
+  const [dialog, setDialog] = useState<"agreement" | "approve" | "review" | "decline" | "presend" | null>(() => new URLSearchParams(liveLocation().search).get("prepare") === "1" ? "presend" : null);
   const [openId, setOpenId] = useState<string | null>(null);
   const [busy, setBusy] = useState("");
   // View in place (owner 2026-11-24: not in another tab), with Download inside the viewer.
@@ -92,7 +97,7 @@ export default function AgentOnboardingPanel({ business, onChanged, view = "full
   if (view === "documents") return <Card className="p-5" data-testid="business-onboarding-documents">
     <DocumentViewer doc={viewing} onClose={() => setViewing(null)} />
     <h2 className="font-heading text-base font-semibold text-foreground-950">Onboarding documents</h2>
-    {rows === null ? <p className="mt-2 text-sm text-foreground-500">{error || "Loading…"}</p> : !documents.length ? <p className="mt-2 text-sm text-foreground-500">Nothing signed yet.</p> : null}
+    {rows === null ? (error ? <p role="alert" className="mt-2 text-sm text-red-700">{error}</p> : <LoadingState variant="cards" rows={2} label="Loading documents" className="mt-4" />) : !documents.length ? <p className="mt-2 text-sm text-foreground-500">Nothing signed yet.</p> : null}
       {documents.length ? <div className="mt-4 grid gap-3 md:grid-cols-2" data-testid="onboarding-documents">
         {([["signed", "Signed documents", "The application form and the agreement as signed."],
            ["reference", "Reference documents", "Each referee's signed check, kept when it arrives (approval never waits for it)."]] as const).map(([group, title, hint]) => {
@@ -129,7 +134,7 @@ export default function AgentOnboardingPanel({ business, onChanged, view = "full
         </div>
       </div>
       {error ? <p role="alert" className="mt-2 text-sm text-red-700">{error}</p> : null}
-      {rows === null ? !error && <p className="mt-3 text-sm text-foreground-500">Loading…</p> : null}
+      {rows === null ? !error && <LoadingState variant="list" rows={3} label="Loading onboarding" className="mt-3" /> : null}
       {draft ? <div className="mt-4 rounded-lg border border-amber-200 bg-amber-50 p-3 text-sm text-amber-950" data-testid="onboarding-draft">
         <p className="font-medium">Not sent yet: nothing has been emailed to {draft.agent.name} ({draft.agent.email}).</p>
         <p className="mt-1">Prepare the application: check and fill in the business details, set the agreement's terms and, if you like, add the SLIT witness (the agency admin adds their own witness when signing). Then send it to the point of contact to sign once (application form and agreement together).
@@ -403,7 +408,7 @@ function SendAgreementDialog({ row, agencyId, agencyName, approve = false, onClo
       await onSent(r.sent ? `Agreement sent to ${row.agent.name} (${row.agent.email}), reference ${r.reference}${r.override ? " (sent before both references were back; the reason is on the record)" : ""}.` : r.warning ?? "The request was created but not emailed.");
     } catch (e) { setError(e instanceof Error ? e.message : "The agreement could not be sent."); } finally { setBusy(""); }
   };
-  return <Modal open title={`${approving ? "Approve and activate agency" : override ? "Send agreement anyway" : "Send agreement"}: ${agencyName}`} onClose={() => { if (!busy) onClose(); }} width="max-w-2xl"
+  return <Modal closable={!busy} open title={`${approving ? "Approve and activate agency" : override ? "Send agreement anyway" : "Send agreement"}: ${agencyName}`} onClose={() => { if (!busy) onClose(); }} width="max-w-2xl"
     footer={<div className="flex flex-wrap items-center justify-end gap-2">
       <Button variant="outline" disabled={!!busy} onClick={onClose}>Cancel</Button>
       <Button disabled={!ready || !!busy} onClick={() => void send()} data-testid={approving ? "approve-agency-confirm" : "send-agreement-confirm"}>{busy || (approving ? (combined ? "Approve, countersign and issue" : "Approve and activate agency") : override ? "Send agreement anyway" : "Send agreement for signature")}</Button>
@@ -419,7 +424,7 @@ function SendAgreementDialog({ row, agencyId, agencyName, approve = false, onClo
         <Field label="Reason" required><TextInput value={reason} onChange={(e) => setReason(e.target.value)} maxLength={500} placeholder="e.g. Referee confirmed by phone on 17 Nov" data-testid="override-reason" /></Field>
       </div> : null}
       {error ? <p role="alert" className="rounded-md border border-red-200 bg-red-50 p-2 text-sm text-red-700">{error}</p> : null}
-      {!prepared ? !error && <p className="text-sm">Loading…</p> : <>
+      {!prepared ? !error && <LoadingState variant="spinner" label="Loading the agreement" /> : <>
         {combined ? <p className="text-sm text-foreground-700" data-testid="approve-terms">Signed terms: commencement {formatAuDate(row.commencementDate)} · ends {formatAuDate(row.expiryDate)} · territory {row.territory || "—"} · commission {commissionText(row.commissionPercent, row.commissionGst) || "—"}.</p> : <>
           <div className="grid gap-3 sm:grid-cols-3">
             <Field label="Commencement date (Item 5)" required><TextInput type="date" value={commencement} onChange={(e) => setCommencement(e.target.value)} data-testid="onboarding-commencement" /></Field>
@@ -464,7 +469,7 @@ function DeclineDialog({ row, onClose, onDeclined }: { row: OnboardingRow; onClo
     try { const r = await rejectOnboarding({ onboardingId: row.id, reason: reason.trim() }); await onDeclined(`Application declined. ${r.emailed ? `${r.agent.name} was told politely (without the reason).` : "The agency admin could not be emailed; tell them yourself."}`); }
     catch (e) { setError(e instanceof Error ? e.message : "The application could not be declined."); setWorking(false); }
   };
-  return <Modal open title={`Decline application: ${row.agent.name}`} onClose={() => { if (!working) onClose(); }} width="max-w-xl"
+  return <Modal closable={!working} open title={`Decline application: ${row.agent.name}`} onClose={() => { if (!working) onClose(); }} width="max-w-xl"
     footer={<div className="flex justify-end gap-2"><Button variant="outline" disabled={working} onClick={onClose}>Cancel</Button>
       <Button variant="outline" icon="ri-close-circle-line" disabled={working || reason.trim().length < reasonMin()} onClick={() => void decline()} data-testid="reject-confirm">{working ? "Declining…" : "Decline this application"}</Button></div>}>
     <div className="space-y-3" data-testid="decline-dialog">
@@ -507,7 +512,7 @@ function ChangeRefereeDialog({ referee, onClose, onDone }: { referee: Onboarding
     try { const r = await changeReferee({ refereeId: referee.id, email: email.trim(), name: name.trim() || undefined }); await onDone(`Reference ${referee.position} updated: a new referee check ${r.sent ? "was sent" : "will be sent"} to ${r.email}.`); }
     catch (e) { setError(e instanceof Error ? e.message : "The referee could not be changed."); } finally { setBusy(false); }
   };
-  return <Modal open title={`Change reference ${referee.position}`} onClose={() => { if (!busy) onClose(); }}
+  return <Modal closable={!busy} open title={`Change reference ${referee.position}`} onClose={() => { if (!busy) onClose(); }}
     footer={<div className="flex justify-end gap-2"><Button variant="outline" disabled={busy} onClick={onClose}>Cancel</Button><Button disabled={!valid || busy} onClick={() => void submit()} data-testid="change-referee-confirm">{busy ? "Sending…" : "Save and send new check"}</Button></div>}>
     <div className="space-y-3" data-testid="change-referee-dialog">
       <p className="text-sm text-foreground-600">The referee check already sent is cancelled (its link stops working) and a new one goes to the address below. This is kept in the history.</p>

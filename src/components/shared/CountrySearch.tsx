@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { searchCountries, type CountryRow } from "@/lib/countrySearch";
+import { countryFromPlaceOfBirth, pickPassportCountry } from "@/pages/agency/lib/birthCountry";
 import { FieldError, WIZARD_INPUT, WizardLabel } from "@/components/shared/wizard/fields";
 
 /**
@@ -79,7 +80,7 @@ export default function CountrySearch({ id, name, label, value, error, onChange,
  * form's save, required check and restore (applyFormValues, which fires input / change) work as with any field. A pick writes the
  * hidden input and fires input / change so the form saves it; `onPicked` lets the page treat it as the user's own edit.
  */
-export function FormCountrySearch({ id, name, defaultValue = "", required, locked, className, onPicked }: {
+export function FormCountrySearch({ id, name, defaultValue = "", required, locked, className, onPicked, help }: {
   id: string;
   name: string;
   defaultValue?: string;
@@ -87,9 +88,31 @@ export function FormCountrySearch({ id, name, defaultValue = "", required, locke
   locked?: boolean;
   className?: string;
   onPicked?: (value: string) => void;
+  /** BIRTH-COUNTRY-ASK: while empty, a hint and a one-click "Born in {country}?" for the countries in these form fields (e.g. citizenship). */
+  help?: { text: string; suggestFrom?: string[]; townField?: string };
 }) {
   const hidden = useRef<HTMLInputElement>(null);
   const [value, setValue] = useState(defaultValue);
+  const [ctx, setCtx] = useState<{ suggest: string[]; town: string }>({ suggest: [], town: "" });
+  const [suggestBusy, setSuggestBusy] = useState("");
+  const [fromPlace, setFromPlace] = useState("");
+  const triedPlace = useRef("");
+  // The other answers the hint names (citizenship, town of birth), read live from the form.
+  useEffect(() => {
+    const form = hidden.current?.form;
+    if (!form || !help) return undefined;
+    const read = () => {
+      const get = (n: string) => { const el = form.elements.namedItem(n); return el && "value" in el ? String((el as unknown as { value?: string }).value ?? "").trim() : ""; };
+      const suggest = [...new Set((help.suggestFrom ?? []).map(get).filter(Boolean))];
+      const town = help.townField ? get(help.townField) : "";
+      setCtx((prev) => (prev.town === town && prev.suggest.join("|") === suggest.join("|") ? prev : { suggest, town }));
+    };
+    read();
+    form.addEventListener("input", read);
+    form.addEventListener("change", read);
+    const timer = window.setTimeout(read, 600);
+    return () => { form.removeEventListener("input", read); form.removeEventListener("change", read); window.clearTimeout(timer); };
+  }, [help]);
   // Values written into the form from outside (restore, a passport read) show in the box.
   useEffect(() => {
     const input = hidden.current;
@@ -102,17 +125,46 @@ export function FormCountrySearch({ id, name, defaultValue = "", required, locke
   const pick = (next: string) => {
     const input = hidden.current;
     setValue(next);
+    setFromPlace("");
     if (!input) return;
     input.value = next;
     input.dispatchEvent(new Event("input", { bubbles: true }));
     input.dispatchEvent(new Event("change", { bubbles: true }));
     onPicked?.(next);
   };
+  // BIRTH-COUNTRY-FROM-PLACE (owner, 2026-12-08): an empty country of birth is filled from the passport's place of birth when that names
+  // one country ("AHMEDABAD, GUJARAT" = India), once per place (a cleared box is not filled again); a note says where it came from.
+  useEffect(() => {
+    if (!help || locked || value || !ctx.town || triedPlace.current === ctx.town) return;
+    triedPlace.current = ctx.town;
+    const guess = countryFromPlaceOfBirth(ctx.town, ctx.suggest);
+    if (!guess) return;
+    const town = ctx.town;
+    searchCountries(guess, 5).then((rows) => {
+      const label = pickPassportCountry(guess, rows);
+      if (label && !hidden.current?.value) { pick(label); setFromPlace(town); }
+    }).catch(() => undefined);
+    // pick is stable enough here (writes the hidden input); runs when the place or the value changes.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [help, locked, value, ctx.town, ctx.suggest]);
   return (
     <>
       {/* type="text" + hidden (not readOnly) keeps the required check (checkValidity) working, which type="hidden" and readOnly inputs skip. */}
       <input ref={hidden} type="text" hidden tabIndex={-1} aria-hidden="true" name={name} defaultValue={defaultValue} required={required && !locked} data-country-search={id} />
       <CountrySearch id={id} value={value} onChange={pick} disabled={locked} className={className} />
+      {help && value && fromPlace ? <p className="mt-1 text-xs text-foreground-600" data-testid={`${id}-from-place`}><i className="ri-magic-line mr-1" aria-hidden="true" />Filled from the place of birth ({fromPlace}). Change it if that is wrong.</p> : null}
+      {help && !value && !locked ? (
+        <div className="mt-1.5 rounded-md border border-amber-300 bg-amber-50 px-2.5 py-2 text-xs text-amber-900" role="note" data-testid={`${id}-help`}>
+          <p><i className="ri-information-line mr-1" aria-hidden="true" />{help.text}{ctx.town ? <> Town / city of birth on file: <b>{ctx.town}</b>.</> : null}</p>
+          {ctx.suggest.length ? <div className="mt-1.5 flex flex-wrap gap-1.5">
+            {ctx.suggest.map((country) => <button key={country} type="button" disabled={Boolean(suggestBusy)}
+              className="rounded-full border border-amber-400 bg-white px-2 py-0.5 font-semibold text-amber-900 hover:bg-amber-100 disabled:opacity-50"
+              onClick={() => { setSuggestBusy(country); searchCountries(country, 5).then((rows) => { const label = pickPassportCountry(country, rows); if (label) pick(label); }).catch(() => undefined).finally(() => setSuggestBusy("")); }}>
+              {suggestBusy === country ? "Checking…" : `Born in ${country}? Use ${country}`}</button>)}
+            <span className="self-center text-amber-800">Born somewhere else? Type the country above.</span>
+          </div> : null}
+        </div>
+      ) : null}
     </>
   );
 }

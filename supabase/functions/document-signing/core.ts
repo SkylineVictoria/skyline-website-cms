@@ -14,6 +14,7 @@ import { newCode, newLinkToken, sendText, sha256Hex as sha256Text } from "../_sh
 import { PLACEHOLDERS, placeholderLabels, renderTemplate, sanitizeTemplateHtml, templatePlaceholders, templateText, templateValues, type TemplatePerson } from "../_shared/hr-template.ts";
 
 import { isTokenFieldLabel } from "../_shared/template-variables.ts";
+import { formatPhoneValues } from "../_shared/validation/phone.ts";
 import { abrApplicationValues, abrFacts, acnDigits, checkApplicationAnswers, factsToDetails, lookupAbrCached, phoneE164, type AbrCache, type AbrConfirmed, type AbrDetails, type AbrFacts } from "../_shared/validation/abr.ts";
 import type { PlacesCache } from "../_shared/google-places.ts";
 import type { AddressSearchResult } from "../_shared/validation/address.ts";
@@ -490,8 +491,9 @@ export async function handleSigning(call: SigningCall, ports: SigningPorts): Pro
           submission = checkApplicationSubmission(body.application, collectAnswers(fields.map((f) => ({ key: f.key, type: f.type, value: String(values[f.id] ?? f.value ?? "") }))));
           const chosen = (body.application as { account?: { password?: unknown } } | undefined)?.account?.password;
           if (typeof chosen === "string" && chosen.length) {
-            if (chosen.length < 8 || chosen.length > 72) throw new SigningError("Your password needs 8 to 72 characters.");
-            if (!/[A-Za-z]/.test(chosen) || !/\d/.test(chosen)) throw new SigningError("Use letters and at least one number in your password.");
+            // PASSWORD-SIX (owner 2026-12-09): the one password rule of every account (6 to 72 characters, not the organisation's name).
+            if (chosen.length < 6 || chosen.length > 72) throw new SigningError("Your password needs 6 to 72 characters.");
+            if (/skyline|slit/i.test(chosen)) throw new SigningError("Please avoid using the organisation name in your password.");
             portalPassword = chosen;
           }
           // A correction (2026-11-18): only the fields staff flagged can change; the ACN and the MARN stay as reviewed unless flagged.
@@ -833,6 +835,8 @@ export async function handleSigning(call: SigningCall, ports: SigningPorts): Pro
           subject.values = { ...Object.fromEntries(Object.entries(letter).filter(([, v]) => String(v ?? "").trim())), ...subject.values };
         } catch { /* the signing names still fill */ }
       }
+      // PHONE-AU follow-up: hr.sign_subject returns phones as stored (E.164); the prefill prints them formatted ("0412 345 678").
+      subject.values = formatPhoneValues(subject.values ?? {});
       return subject;
     };
     const inspect = async (bytes: Uint8Array) => {

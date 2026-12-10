@@ -92,7 +92,7 @@ export default function DocumentSections({ value, onChange, onError, letterVaria
     const chosen = selected[kind] ?? "";
     return <div className="flex flex-wrap items-end gap-2 rounded-md border border-background-200 bg-background-50 p-2 text-sm" data-testid={`section-tools-${kind}`}>
       <label className="flex flex-col gap-1 text-xs font-medium text-foreground-700">Use preset
-        <SearchableSelect value={chosen} onChange={(e) => { setSelected((s) => ({ ...s, [kind]: e.target.value })); applyPreset(kind, e.target.value); }} className="h-9 rounded border border-background-300 bg-white px-2 text-sm" data-testid={`preset-${kind}`}>
+        <SearchableSelect value={chosen} disabled={parts === null} onChange={(e) => { setSelected((s) => ({ ...s, [kind]: e.target.value })); applyPreset(kind, e.target.value); }} className="h-9 rounded border border-background-300 bg-white px-2 text-sm" data-testid={`preset-${kind}`}>
           <option value="">{parts === null ? "Loading…" : options.length ? `Choose a saved ${kind}` : `No saved ${kind}s yet`}</option>
           {options.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}
         </SearchableSelect>

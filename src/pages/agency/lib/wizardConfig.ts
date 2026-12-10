@@ -9,7 +9,7 @@ import { requiredDocumentSteps, usiRequired } from "@/pages/agency/lib/admission
  */
 
 /** "health" is a staff-only screen (health insurance); it is never read automatically. */
-export type WizardStepId = ScanType | "health" | "cheque";
+export type WizardStepId = ScanType | "health" | "cheque" | "photo";
 
 export interface WizardStep {
   id: WizardStepId;
@@ -27,6 +27,8 @@ export interface WizardStep {
   multiple?: boolean;
   /** The agent cannot move past this step without uploading the document. */
   required?: boolean;
+  /** A file that is kept but never read (the induction ID photo): its row says "Added" instead of a reading result. */
+  unread?: boolean;
 }
 
 export const WIZARD_STEPS: WizardStep[] = [
@@ -92,8 +94,9 @@ export const WIZARD_STEPS: WizardStep[] = [
 // English, academic results and visa today). The step's "Required." / "Optional." subtitle follows the same rule.
 for (const step of WIZARD_STEPS) {
   const detail = step.subtitle.replace(/^(Required|Optional)\. /, "");
-  // TEMPORARY (owner, 2026-11-23, for testing): Academic results never blocks Next, whatever the rule says. Remove this exception to restore it.
-  Object.defineProperty(step, "required", { get: () => step.id !== "academic" && requiredDocumentSteps().has(step.id), enumerable: true, configurable: true });
+  // ACADEMIC-REQUIRED (owner, 2026-12-08: "Academic results is not optional, make it mandatory"): the 2026-11-23 testing exception is gone;
+  // academic results follow the rule again (required on hosted).
+  Object.defineProperty(step, "required", { get: () => requiredDocumentSteps().has(step.id), enumerable: true, configurable: true });
   Object.defineProperty(step, "subtitle", { get: () => `${step.required ? "Required" : "Optional"}. ${detail}`, enumerable: true, configurable: true });
 }
 
@@ -112,12 +115,14 @@ export interface WizardQuestion {
 
 export const WIZARD_QUESTIONS: WizardQuestion[] = [
   { id: "personal", title: "Personal details", short: "Personal", subtitle: "Check what the passport filled in and add the rest.", icon: "ri-user-line" },
-  { id: "address", title: "Address in Australia", short: "Address", subtitle: "Required. Search the student's Australian address, or type it.", icon: "ri-map-pin-line" },
+  // rule-policy: technical address-search-only 2026-12-08 owner (ADDRESS-SEARCH-ONLY): the address is picked from the search; display only, no configurable value.
+  { id: "address", title: "Address in Australia", short: "Address", subtitle: "Required. Search the student's Australian address and pick it from the list.", icon: "ri-map-pin-line" },
   { id: "language", title: "Language spoken at home", short: "Language", subtitle: "Does the student speak a language other than English at home?", icon: "ri-chat-3-line" },
   { id: "identifier", title: "About the student", short: "About", subtitle: "Required for government reporting (AVETMISS). Check each answer.", icon: "ri-survey-line" },
   { id: "usi", title: "Unique Student Identifier (USI)", short: "USI", subtitle: "Required. The student's 10-character USI from usi.gov.au.", icon: "ri-fingerprint-line" },
   { id: "emergency", title: "Emergency contact", short: "Emergency", subtitle: "Required. Who to contact in an emergency.", icon: "ri-phone-line" },
-  { id: "course", title: "Course and intake", short: "Course", subtitle: "Required. The course the student is applying for and when they want to start.", icon: "ri-book-open-line" },
+  // rule-policy: technical continuous-enrolment-6-f3 2026-11-29 owner (CONTINUOUS-ENROLMENT 6 F3): wording only, intake becomes start date; fixed, no configurable value.
+  { id: "course", title: "Course and start date", short: "Course", subtitle: "Required. The course the student is applying for and when they want to start.", icon: "ri-book-open-line" },
   { id: "study", title: "Study details", short: "Study", subtitle: "Why the student is studying, course credit, health cover and how they heard about SLIT.", icon: "ri-booklet-line" },
   { id: "declare", title: "Declaration and submit", short: "Submit", subtitle: "Check the summary, sign the declaration and submit the application.", icon: "ri-quill-pen-line" },
 ];

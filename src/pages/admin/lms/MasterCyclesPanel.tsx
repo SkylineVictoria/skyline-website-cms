@@ -2,10 +2,11 @@
 // "Calendar till" date; the other one is worked out (a date is rounded up to whole cycles). At most MAX_YEARS (Business Rules). RTO Managers are
 // alerted weekly from ALERT_MONTHS before the end; from LOCK_MONTHS before it the course is locked until more is scheduled.
 // FillSchoolBreaksButton adds the Victorian school holidays as term breaks for the years the plan covers.
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { shortDate } from "@/pages/admin/lib/rto";
 import { VIC_DATES_SOURCE } from "@/pages/admin/lib/schoolTerms";
-import { ALERT_MONTHS, LOCK_MONTHS, MAX_YEARS, cyclesUntil, fillSchoolBreaks, maxCyclesFor, planTill, type CyclePlan } from "@/pages/admin/lib/masterCycles";
+import { ALERT_MONTHS, LOCK_MONTHS, MAX_YEARS, cyclesUntil, maxCyclesFor, planTill, type CyclePlan } from "@/pages/admin/lib/masterCycles";
+import VicBreaksReview from "./VicBreaksReview";
 
 const DAY = 86400000;
 const addDays = (iso: string, days: number) => new Date(Date.parse(iso + "T00:00:00Z") + days * DAY).toISOString().slice(0, 10);
@@ -26,6 +27,8 @@ export default function MasterCyclesPanel({ cycles, onCycles, start, cycleEnd, p
   const maxCycles = maxCyclesFor(cycleDays);
   const latest = start ? addDays(start, Math.round(MAX_YEARS * 365.25) - 1) : undefined;
   const ready = canEdit && !busy && !!start && cycleDays > 0;
+  // The default (10 cycles) never plans past the limit: a long course gets as many cycles as fit (lms.master_plan_max_years).
+  useEffect(() => { if (ready && maxCycles >= 1 && cycles > maxCycles) onCycles(maxCycles); }, [ready, cycles, maxCycles, onCycles]);
   const tab = (key: "cycles" | "till", label: string) => <button type="button" role="radio" aria-checked={by === key} disabled={!ready}
     onClick={() => { setBy(key); if (key === "till") setWanted(till ?? ""); }}
     className={"rounded px-2.5 py-1 text-xs font-semibold disabled:opacity-60 " + (by === key ? "bg-background-50 text-foreground-950 shadow-sm" : "text-foreground-600 hover:text-foreground-900")}>{label}</button>;
@@ -52,23 +55,18 @@ export default function MasterCyclesPanel({ cycles, onCycles, start, cycleEnd, p
 }
 
 /** Automatic: the Victorian school holidays become term breaks of this course only, for `from` to `to`. Breaks already there are kept. */
-export function FillSchoolBreaksButton({ courseId, from, to, disabled, onAdded }: { courseId: string; from: string; to: string | null; disabled?: boolean; onAdded: () => Promise<void> | void }) {
+/** filled: term breaks were already filled for this start date (owner, 2026-11-30): greyed out until the start date changes. */
+export function FillSchoolBreaksButton({ courseId, from, to, disabled, filled = false, onAdded }: { courseId: string; from: string; to: string | null; disabled?: boolean; filled?: boolean; onAdded: () => Promise<void> | void }) {
+  // The school holidays are reviewed first (owner, 2026-11-30: change and apply): VicBreaksReview lists them, Apply saves the ticked ones.
   const [filling, setFilling] = useState(false);
   const [note, setNote] = useState<{ ok: boolean; text: string } | null>(null);
-  const fill = async () => {
-    if (!from || !to || filling) return;
-    setFilling(true); setNote(null);
-    try {
-      const b = await fillSchoolBreaks(courseId, from, to);
-      setNote({ ok: true, text: b.added ? `${b.added} term break${b.added === 1 ? "" : "s"} added to this course${b.predicted ? ` (${b.predicted} forecast)` : ""}.` : "Term breaks are up to date." });
-      await onAdded();
-    } catch (e) { setNote({ ok: false, text: e instanceof Error ? e.message : "The school calendar could not be read." }); }
-    finally { setFilling(false); }
-  };
+  const fill = () => { if (from && to && !filling) { setNote(null); setFilling(true); } };
   return <span className="inline-flex flex-wrap items-center gap-2">
-    <button type="button" disabled={disabled || filling || !from || !to} onClick={() => void fill()} title={`Source: ${VIC_DATES_SOURCE}; years not yet published are forecast`}
+    <button type="button" disabled={disabled || filled || filling || !from || !to} onClick={() => void fill()} title={filled ? "Term breaks are already filled for this start date. Change the start date to fill them again." : `Source: ${VIC_DATES_SOURCE}; years not yet published are forecast`}
       className="inline-flex items-center gap-1.5 rounded-md bg-primary-600 px-3 py-1.5 text-xs font-semibold text-white hover:bg-primary-700 disabled:opacity-50">
-      <i className={filling ? "ri-loader-4-line animate-spin" : "ri-sparkling-2-line"} aria-hidden="true" />{filling ? "Reading the school calendar…" : "Fill school holidays"}</button>
+      <i className="ri-sparkling-2-line" aria-hidden="true" />Fill term breaks with Victorian holidays</button>
+    {filling && from && to ? <VicBreaksReview courseIds={[courseId]} from={from} to={to} onClose={() => setFilling(false)}
+      onApplied={async added => { setNote({ ok: true, text: added ? `${added} term break${added === 1 ? "" : "s"} added to this course.` : "Term breaks are up to date." }); await onAdded(); }} /> : null}
     {note ? <span role={note.ok ? "status" : "alert"} className={"text-xs " + (note.ok ? "text-green-800" : "text-red-700")}>{note.text}</span> : null}
   </span>;
 }

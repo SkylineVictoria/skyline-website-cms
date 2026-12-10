@@ -1,4 +1,5 @@
 import ResponsiveTable from "@/components/ui/ResponsiveTable";
+import LoadingState from "@/components/ui/LoadingState";
 import { useEffect, useState } from "react";
 import { Link } from "react-router-dom";
 import { Badge, Button, Card, EmptyState, PageHeader, Select, TextInput } from "@/pages/admin/components/ui";
@@ -78,7 +79,7 @@ export default function AgenciesPage() {
                 </tr>
               </thead>
               <tbody className="divide-y divide-background-200">
-                {loading ? <tr><td colSpan={5} className="p-6 text-foreground-500">Loading agencies…</td></tr> : null}
+                {loading ? <tr><td colSpan={5} className="p-4"><LoadingState variant="table" columns={5} label="Loading agencies" /></td></tr> : null}
                 {rows.map((agency) => (
                   <tr key={agency.id}>
                     <td className="p-4">

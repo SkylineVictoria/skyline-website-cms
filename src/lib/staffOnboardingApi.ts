@@ -1,4 +1,5 @@
 import { isRejectedDocumentStatus, RejectedDocumentError } from "@/lib/validatedDocumentUpload";
+import { passwordProblem } from "./passwords";
 import { reportFunctionFailure, supabase } from "@/pages/admin/lib/supabase";
 import { hrNumber, onHrRules } from "@/lib/hrRules";
 import type { StaffDocCategory, StaffStatus } from "@/lib/staffStatus";
@@ -155,6 +156,16 @@ export const onboarding = {
   },
   /** The person's own bank details. They go in the request body only, and come back masked. */
   saveBank: async (t: string, bank: { accountName: string; bsb: string; accountNumber: string; bankName: string }) => viewOf(await invoke({ action: "bank_save", t, bank })),
+  /** STAFF-BULK-SCAN (owner 2026-12-09): which document a file is, read by the student bulk upload's scanner; nothing is stored. */
+  classify: async (t: string, file: File): Promise<{ step: string; type: string }> => {
+    const body = new FormData();
+    body.set("action", "classify");
+    body.set("t", t);
+    body.set("file", file, file.name);
+    const result = await invoke(body);
+    if (typeof result.type !== "string") throw new Error("Scanning is unavailable.");
+    return { step: typeof result.step === "string" ? result.step : "", type: result.type };
+  },
   upload: async (t: string, category: StaffDocCategory, file: File, expiryDate: string | null, replaces?: string, onProgress?: (fraction: number) => void) => {
     // The shared document rule (size, declared type, content), before anything leaves the device; the function checks again.
     const maxBytes = hrNumber("hrms.employee_document_max_bytes", DOCUMENT_MAX_BYTES);
@@ -211,18 +222,9 @@ export const myDocumentUrl = async (id: string) => String((await invoke({ action
 
 /** /staff/welcome#t=: the one-time set-password link that goes out with the offer. */
 export interface AccountView { name: string; firstName: string; email: string; expiresAt: string }
-/** The shortest staff password: Business Rule auth.password_min_staff (staff-onboarding checks the same). */
-export let PASSWORD_MIN = 12;
-onHrRules(() => { PASSWORD_MIN = Math.max(12, hrNumber("auth.password_min_staff", 12)); });
-/** The same rule the server applies (staff-onboarding passwordProblem). */
-export function newPasswordProblem(password: string, confirmation: string, email = ""): string | null {
-  if (password.length < PASSWORD_MIN) return `Choose a password of at least ${PASSWORD_MIN} characters.`;
-  if (password.length > 72) return "Choose a password of at most 72 characters.";
-  if (!/[A-Za-z]/.test(password) || !/\d/.test(password)) return "Use at least one letter and one number.";
-  const local = email.split("@")[0]?.toLowerCase() ?? "";
-  if (email && (password.toLowerCase() === email.toLowerCase() || (local.length >= 4 && password.toLowerCase().includes(local)))) return "Do not use your email address as the password.";
-  if (password !== confirmation) return "The two passwords do not match.";
-  return null;
+/** PASSWORD-SIX (owner 2026-12-09): staff use the one password rule of every account (src/lib/passwords.ts); staff-onboarding checks the same. */
+export function newPasswordProblem(password: string, confirmation: string): string | null {
+  return passwordProblem(password, confirmation);
 }
 export const accountLink = {
   open: async (t: string) => (await invoke({ action: "account_open", t })).view as AccountView,

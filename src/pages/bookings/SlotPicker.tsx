@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useState } from "react";
+import LoadingState from "@/components/ui/LoadingState";
 import { freeSlots, formatTime, viewerTimezone } from "@/lib/bookingApi";
 
 const dayKey = (iso: string) => { const d = new Date(iso); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`; };
@@ -24,7 +25,7 @@ export default function SlotPicker({ handle, type, token, selected, onPick, relo
   useEffect(() => { if (days.length && !days.some(([k]) => k === day)) setDay(days[0][0]); }, [days, day]);
 
   if (error) return <p role="alert" className="text-sm text-red-700">{error}</p>;
-  if (!slots) return <p role="status" className="text-sm text-foreground-600">Loading free times…</p>;
+  if (!slots) return <LoadingState variant="spinner" label="Loading free times" />;
   if (!days.length) return <p className="text-sm text-foreground-700">No free times in the next two months.</p>;
   const times = days.find(([k]) => k === day)?.[1] ?? [];
   return (

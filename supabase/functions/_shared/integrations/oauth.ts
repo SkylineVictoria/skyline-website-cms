@@ -32,7 +32,7 @@ export function oauthConfig(provider:string, env: OAuthEnv):Config {
  const providers:Record<string,{authorize:string;token:string;scope:string;basic:boolean}>={
   stripe:{authorize:'https://connect.stripe.com/oauth/authorize',token:'https://connect.stripe.com/oauth/token',scope:'read_only',basic:false},
   calendly:{authorize:'https://auth.calendly.com/oauth/authorize',token:'https://auth.calendly.com/oauth/token',scope:'users:read',basic:true},
-  xero:{authorize:'https://login.xero.com/identity/connect/authorize',token:'https://identity.xero.com/connect/token',scope:'openid profile email offline_access accounting.settings.read',basic:true},
+  xero:{authorize:'https://login.xero.com/identity/connect/authorize',token:'https://identity.xero.com/connect/token',scope:'openid profile email offline_access accounting.settings.read payroll.employees.read payroll.settings.read payroll.timesheets',basic:true},
   microsoft365:{authorize:'https://login.microsoftonline.com/organizations/oauth2/v2.0/authorize',token:'https://login.microsoftonline.com/organizations/oauth2/v2.0/token',scope:'openid offline_access https://graph.microsoft.com/User.Read',basic:false},
   docusign:{authorize:`https://${ds}/oauth/auth`,token:`https://${ds}/oauth/token`,scope:'signature extended',basic:true}
  };

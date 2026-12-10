@@ -1,5 +1,6 @@
 import { useEffect, useRef } from "react";
 import { createPortal } from "react-dom";
+import { useOverlayRoot } from "@/router/recordDrawerCore";
 
 export type StepState = "done" | "current" | "pending" | "issue";
 
@@ -25,6 +26,7 @@ export default function StepDrawer({ stages, current, onSelectStage, onSelectSec
   onSelectSection: (index: number) => void;
   onClose: () => void;
 }) {
+  const overlayRoot = useOverlayRoot();
   const panelRef = useRef<HTMLDivElement>(null);
   const sections = stages.flatMap((stage) => stage.sections);
   const done = sections.filter((section) => section.state === "done").length;
@@ -52,8 +54,9 @@ export default function StepDrawer({ stages, current, onSelectStage, onSelectSec
             <p className="text-sm font-semibold text-foreground-950">All steps</p>
             <p className="text-xs text-foreground-500">{done} of {sections.length} sections complete</p>
           </div>
-          <button type="button" onClick={onClose} aria-label="Close" className="flex h-8 w-8 cursor-pointer items-center justify-center rounded-md text-foreground-500 transition-colors hover:bg-background-100 hover:text-foreground-900">
-            <i className="ri-close-line text-base" aria-hidden="true" />
+          {/* DRAWER-CLOSE-BUTTON (owner, 2026-12-07: "check all drawers and insert a cancel button"): a plain Close button on the right */}
+          <button type="button" onClick={onClose} aria-label="Close" title="Close (Esc)" className="inline-flex h-9 shrink-0 cursor-pointer items-center gap-1 rounded-lg border border-background-300 bg-white px-2.5 text-sm font-semibold text-foreground-700 hover:bg-background-100">
+            <i className="ri-close-line text-lg" aria-hidden="true" />Close
           </button>
         </div>
         <ol className="flex-1 overflow-y-auto p-2">
@@ -93,7 +96,7 @@ export default function StepDrawer({ stages, current, onSelectStage, onSelectSec
         </ol>
       </div>
     </div>,
-    document.body,
+    overlayRoot,
   );
 }
 

@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import LoadingState from "@/components/ui/LoadingState";
 import { Link } from "react-router-dom";
 import { Badge, Button, Card } from "@/pages/admin/components/ui";
 import { asmAdmin, type AssessmentRow } from "@/pages/admin/lib/assessments";
@@ -17,7 +18,7 @@ export default function CourseAssessmentsStep({ courseId, units }: { courseId: s
         <Link to="/admin/assessments"><Button size="sm" icon="ri-external-link-line">Open Assessments</Button></Link>
       </div>
       {error ? <p className="text-sm text-primary-700">{error.includes("Only an Admin") ? "Assessments are managed by Admins and RTO Managers." : error}</p> : null}
-      {rows === null && !error ? <p className="text-sm text-foreground-600">Loading…</p> : null}
+      {rows === null && !error ? <LoadingState variant="list" label="Loading assessments" /> : null}
       {rows ? (
         <ul className="divide-y divide-background-100">
           {active.map((u) => { const mine = rows.filter((r) => r.unitId === u.id && !r.archivedAt); return (

@@ -1,5 +1,5 @@
 import { Link } from "react-router-dom";
-import { formatQualificationDate, qualificationTone, type QualificationRow } from "@/lib/qualification";
+import { formatQualificationDate, qualificationTone, qualificationWorkspaceLink, type QualificationRow } from "@/lib/qualification";
 
 /** A list of Qualifications (staff list and the student's Qualification tab). */
 export default function QualificationsTable({ rows, showStudent = true }: { rows: QualificationRow[]; showStudent?: boolean }) {
@@ -22,12 +22,12 @@ export default function QualificationsTable({ rows, showStudent = true }: { rows
             <tr key={q.id} className="border-b border-background-100 last:border-0 hover:bg-background-100/60">
               {showStudent ? (
                 <td className="px-4 py-2.5">
-                  <Link to={`/admin/qualifications/${q.id}`} className="font-medium text-foreground-900 hover:text-primary-700">{q.studentName || "Unnamed student"}</Link>
+                  <Link to={qualificationWorkspaceLink(q.id)} className="font-medium text-foreground-900 hover:text-primary-700">{q.studentName || "Unnamed student"}</Link>
                   {q.studentNumber ? <span className="ml-2 font-mono text-xs text-foreground-500">{q.studentNumber}</span> : null}
                 </td>
               ) : null}
               <td className="px-4 py-2.5">
-                <Link to={`/admin/qualifications/${q.id}`} className="text-foreground-900 hover:text-primary-700">{[q.courseCode, q.courseName].filter(Boolean).join(" ")}</Link>
+                <Link to={qualificationWorkspaceLink(q.id)} className="text-foreground-900 hover:text-primary-700">{[q.courseCode, q.courseName].filter(Boolean).join(" ")}</Link>
                 <span className="ml-2 text-xs text-foreground-500">{q.type}</span>
               </td>
               <td className="px-4 py-2.5 text-foreground-700">{q.intakeName}</td>

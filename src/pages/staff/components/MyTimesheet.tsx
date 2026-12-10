@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useState } from "react";
+import LoadingState from "@/components/ui/LoadingState";
 import { Select } from "@/pages/admin/components/ui";
 import { myTimesheet, type MyTimesheet as MyTimesheetData } from "@/lib/hrmsApi";
 import { FLAG_LABEL, fmtDate, fmtRange, fmtTime, hoursLabel, minutesToHm, tzAbbrev } from "@/lib/hrTime";
@@ -22,7 +23,8 @@ export default function MyTimesheet({ refreshKey = 0 }: { refreshKey?: number } 
   return (
     <div data-testid="my-hr-timesheet">
       {error ? <p role="alert" className={`mb-3 ${ALERT}`}>{error}</p> : null}
-      {!data ? <p className="text-sm text-foreground-600">Loading…</p> : !data.hasPaySetup ? <p className="text-sm text-foreground-600" data-testid="my-timesheet-none">HR has not put you on a pay schedule yet. Your punches are kept and will show here once they do.</p> : (
+      {/* // rule-policy: technical loading-states 2026-12-03 owner (LOADING-STATES): loading skeleton or error while data loads; no configurable value. */}
+      {!data ? (error ? null : <LoadingState variant="table" label="Loading your timesheet" />) : !data.hasPaySetup ? <p className="text-sm text-foreground-600" data-testid="my-timesheet-none">HR has not put you on a pay schedule yet. Your punches are kept and will show here once they do.</p> : (
         <>
           <div className="flex flex-wrap items-center gap-3">
             <label className="text-sm text-foreground-700">Pay period

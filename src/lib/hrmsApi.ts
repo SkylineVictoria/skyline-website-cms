@@ -157,7 +157,7 @@ export interface LeaveBalance {
 export interface LeaveRequest {
   id: string; profileId: string; personName: string; leaveTypeId: string; leaveTypeCode: string; leaveTypeName: string; isPaid: boolean; startDate: string; endDate: string;
   unit: "hours" | "days"; quantity: number; hours: number; note: string; status: LeaveStatus; isAdminEntry: boolean; createdAt: string; decidedAt: string | null; decisionNote: string;
-  cancelledAt: string | null; days: string[];
+  cancelledAt: string | null; days: string[]; evidencePath?: string | null;
 }
 export interface LeaveRequestInput { leaveTypeId: string; startDate: string; endDate: string; unit: "hours" | "days"; quantity?: number | null; note?: string; decisionNote?: string }
 export interface MyLeave { profileId: string; dailyHours: number; types: LeaveType[]; balances: LeaveBalance[]; requests: LeaveRequest[]; canApprove: boolean }
@@ -166,8 +166,13 @@ export interface LeaveBalances { profileId: string; dailyHours: number; balances
 
 export const myLeave = () => rpc<MyLeave>("hr_leave_my", undefined, "Your leave could not be loaded.");
 export const requestLeave = (input: LeaveRequestInput) => rpc<LeaveRequest>("hr_leave_request", { p_request: input }, "The leave request could not be sent.");
+// LEAVE-CLASS-MOVES (owner 2026-12-06): a trainer's leave request carries a new time for each of their classes on the leave days.
+export const requestLeaveWithClasses = (input: LeaveRequestInput, moves: { sessionId: string; date: string; start: string; roomId: string | null; trainerId: string | null }[]) =>
+  rpc<LeaveRequest & { classesMoved: number }>("hr_leave_request_classes", { p_request: input, p_moves: moves }, "The leave request could not be sent.");
 export const cancelLeave = (id: string, note?: string) => rpc<LeaveRequest>("hr_leave_cancel", { p_id: id, p_note: note ?? null }, "The leave request could not be cancelled.");
-export const decideLeave = (id: string, decision: "approved" | "rejected", note?: string) => rpc<LeaveRequest>("hr_leave_decide", { p_id: id, p_decision: decision, p_note: note ?? null }, "The decision could not be saved.");
+// rule-policy: technical leave-class-moves 2026-12-06 owner (LEAVE-CLASS-MOVES): leave carries a new time per class; approving applies them; no configurable value.
+export const decideLeave = (id: string, decision: "approved" | "rejected", note?: string, moves?: { sessionId: string; date: string; start: string; roomId: string | null; trainerId: string | null }[]) =>
+  rpc<LeaveRequest>("hr_leave_decide", { p_id: id, p_decision: decision, p_note: note ?? null, p_moves: moves ?? null }, "The decision could not be saved.");
 export const listLeave = (filter: { status?: LeaveStatus | null; profileId?: string | null; from?: string | null; to?: string | null } = {}) =>
   rpc<{ scope: "company" | "team"; requests: LeaveRequest[] }>("hr_leave_list", { p_status: filter.status ?? null, p_profile: filter.profileId ?? null, p_from: filter.from ?? null, p_to: filter.to ?? null }, "The leave requests could not be loaded.");
 export const adminAddLeave = (profileId: string, input: LeaveRequestInput) => rpc<LeaveRequest>("hr_admin_leave_add", { p_profile: profileId, p_request: input }, "The leave could not be entered.");
@@ -179,6 +184,34 @@ export const saveLeaveType = (id: string | null, type: Partial<Pick<LeaveType, "
   rpc<LeaveType>("hr_admin_leave_type_save", { p_id: id, p_type: type }, "The leave type could not be saved.");
 export const saveLeavePolicy = (leaveTypeId: string, policy: Partial<Omit<LeavePolicy, "id" | "effectiveTo" | "createdAt">>) =>
   rpc<LeaveType>("hr_admin_leave_policy_save", { p_type: leaveTypeId, p_policy: policy }, "The policy could not be saved.");
+
+// LEAVE-AU (owner 2026-12-06): calendar, report, evidence; every CMS user and the person's manager manage leave (never their own).
+export interface LeaveCalendar {
+  from: string; to: string; staff: { profileId: string; name: string; jobTitle: string | null }[];
+  // rule-policy: technical leave-au 2026-12-06 owner (LEAVE-AU): Australian leave module (NES types, leave managers, calendar, reports); no configurable value.
+  leave: { requestId: string; profileId: string; typeCode: string; typeName: string; isPaid: boolean; status: "approved" | "pending"; start: string; end: string; hours: number; note: string; days: { date: string; hours: number }[] }[];
+  holidays: { date: string; name: string }[];
+}
+export interface LeaveReport {
+  from: string; to: string; types: { id: string; code: string; name: string; isPaid: boolean; requiresBalance: boolean }[];
+  rows: { profileId: string; name: string; jobTitle: string | null; employmentType: string | null; hourlyRate: number | null; balances: Record<string, number>; pending: Record<string, number>; taken: Record<string, number> }[];
+}
+export const leaveCalendar = (from: string, to: string) => rpc<LeaveCalendar>("hr_leave_calendar", { p_from: from, p_to: to }, "The leave calendar could not be loaded.");
+export const leaveReport = (from: string, to: string) => rpc<LeaveReport>("hr_leave_report", { p_from: from, p_to: to }, "The leave report could not be loaded.");
+export const setLeaveEvidence = (id: string, path: string | null) => rpc<LeaveRequest>("hr_leave_evidence_set", { p_id: id, p_path: path }, "The evidence could not be saved.");
+/** Uploads a medical certificate or other evidence under the leave request and links it. */
+export async function uploadLeaveEvidence(requestId: string, file: File): Promise<LeaveRequest> {
+  const safe = file.name.replace(/[^A-Za-z0-9._-]+/g, "_").slice(-120) || "evidence";
+  const path = `${requestId}/${Date.now()}-${safe}`;
+  const up = await supabase.storage.from("leave-evidence").upload(path, file, { contentType: file.type || undefined, upsert: false });
+  if (up.error) throw new Error("The evidence file could not be uploaded (PDF or image, up to 10 MB).");
+  return setLeaveEvidence(requestId, path);
+}
+export async function leaveEvidenceUrl(path: string): Promise<string> {
+  const r = await supabase.storage.from("leave-evidence").createSignedUrl(path, 300);
+  if (r.error || !r.data) throw new Error("The evidence could not be opened.");
+  return r.data.signedUrl;
+}
 
 /* ------------------------------------------------------------------ timesheets and approvals */
 export interface LeaveDay { day: string; hours: number; leaveTypeId: string; code: string; name: string; isPaid: boolean; requestId: string }
@@ -217,4 +250,67 @@ export function downloadText(filename: string, text: string, type = "text/csv;ch
   a.href = url; a.download = filename; a.rel = "noopener";
   document.body.appendChild(a); a.click(); a.remove();
   window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+}
+
+/* ------------------------------------------------------------------ trainer hours (TRAINER-HOURS) */
+// rule-policy: technical trainer-hours 2026-12-06 owner (TRAINER-HOURS): days worked from punches, hours from delivered classes; no configurable value.
+export interface TrainerHoursFlag { date: string; kind: "no_punch_out" | "class_no_punch" }
+export interface TrainerHoursRow {
+  profileId: string; name: string; daysWorked: number; punchedMinutes: number; classHours: number; classesDelivered: number; classesPending: number;
+  leaveDays: number; batches: { batchId: string | null; batch: string; hours: number; classes: number }[]; flags: TrainerHoursFlag[];
+}
+export interface TrainerHoursDay {
+  date: string; leave: boolean;
+  shifts: { in: string; out: string | null; minutes: number; open: boolean }[];
+  // rule-policy: technical trainer-hours 2026-12-06 owner (TRAINER-HOURS): days worked from punches, hours from delivered classes; no configurable value.
+  classes: { id: string; start: string; end: string; hours: number; unit: string | null; batch: string | null; state: "delivered" | "upcoming" | "waiting" }[];
+}
+export interface TrainerHoursDetail extends TrainerHoursRow {
+  from: string; to: string; timezone: string;
+  units: { batch: string; unit: string | null; unitName: string | null; delivered: number; hours: number; pending: number }[];
+  days: TrainerHoursDay[];
+}
+export const trainerHours = (from: string, to: string) =>
+  // rule-policy: technical trainer-hours 2026-12-06 owner (TRAINER-HOURS): days worked from punches, hours from delivered classes; no configurable value.
+  rpc<{ from: string; to: string; timezone: string; rows: TrainerHoursRow[] }>("hr_trainer_hours", { p_from: from, p_to: to }, "The trainer hours could not be loaded.");
+export const trainerHoursDetail = (profileId: string, from: string, to: string) =>
+  // rule-policy: technical trainer-hours 2026-12-06 owner (TRAINER-HOURS): days worked from punches, hours from delivered classes; no configurable value.
+  rpc<TrainerHoursDetail>("hr_trainer_hours_detail", { p_profile: profileId, p_from: from, p_to: to }, "The trainer's hours could not be loaded.");
+// rule-policy: technical trainer-hours 2026-12-06 owner (TRAINER-HOURS): days worked from punches, hours from delivered classes; no configurable value.
+export const myHours = (from: string, to: string) => rpc<TrainerHoursRow>("hr_my_hours", { p_from: from, p_to: to }, "Your hours could not be loaded.");
+export const addShift = (profileId: string, date: string, punchIn: string | null, punchOut: string, reason: string) =>
+  // rule-policy: technical trainer-hours 2026-12-06 owner (TRAINER-HOURS): days worked from punches, hours from delivered classes; no configurable value.
+  rpc<TrainerHoursDetail>("hr_admin_add_shift", { p_profile: profileId, p_date: date, p_in: punchIn, p_out: punchOut, p_reason: reason }, "The punch could not be added.");
+
+/* ------------------------------------------------------------------ Xero Payroll AU link (XERO-LINK) */
+export interface XeroLinkState {
+  connection: { id: string; status: string; updatedAt: string } | null;
+  tenantName: string | null; earningsRateId: string | null; payrollCalendarId: string | null; syncedAt: string | null;
+  rates: { id: string; name: string; type: string; rateType: string }[];
+  calendars: { id: string; name: string; type: string; startDate: string | null; paymentDate: string | null }[];
+  employees: { id: string; name: string; email: string; status: string }[];
+  staff: { profileId: string; name: string; email: string; xeroEmployeeId: string | null }[];
+  // rule-policy: technical xero-link 2026-12-06 owner (XERO-LINK): Xero Payroll AU link plumbing; which hours go to Xero is not decided yet; no configurable value.
+  pushes: { id: string; from: string; to: string; status: "sent" | "partial" | "failed"; source: string | null; timesheets: number; result: Record<string, unknown>; at: string }[];
+  // LEAVE-AU: Xero Payroll leave types and the Skyline (NES) leave type each is matched to
+  leaveTypes?: { id: string; name: string; isPaid: boolean; units: string }[];
+  skylineLeaveTypes?: { id: string; code: string; name: string; xeroLeaveTypeId: string | null }[];
+}
+export interface XeroHours { from: string; to: string; source: string | null; sourceLabel: string; rows: { profileId: string; xeroEmployeeId: string | null; name: string; days: { date: string; hours: number }[] }[] }
+export const xeroLeaveMap = (leaveTypeId: string, xeroLeaveTypeId: string | null) => rpc<XeroLinkState>("hr_xero_leave_map", { p_type: leaveTypeId, p_xero_leave_type_id: xeroLeaveTypeId }, "The match could not be saved.");
+export const xeroLinkState = () => rpc<XeroLinkState>("hr_xero_state", undefined, "The Xero link could not be loaded.");
+export const xeroMap = (profileId: string, xeroEmployeeId: string | null) => rpc<XeroLinkState>("hr_xero_map", { p_profile: profileId, p_xero_employee_id: xeroEmployeeId }, "The match could not be saved.");
+export const xeroSettingsSave = (s: { earningsRateId: string | null; payrollCalendarId: string | null }) => rpc<XeroLinkState>("hr_xero_settings_save", { p_settings: s }, "The Xero settings could not be saved.");
+// rule-policy: technical xero-link 2026-12-06 owner (XERO-LINK): Xero Payroll AU link plumbing; which hours go to Xero is not decided yet; no configurable value.
+export const xeroHours = (from: string, to: string) => rpc<XeroHours>("hr_xero_hours", { p_from: from, p_to: to }, "The hours could not be loaded.");
+/** xero-push: 'sync' reads employees / pay items / calendars from Xero; 'push' sends the period's hours as DRAFT timesheets. */
+export async function xeroCall<T = Record<string, unknown>>(body: { action: "sync" } | { action: "push"; from: string; to: string }): Promise<T> {
+  const { data, error } = await supabase.functions.invoke("xero-push", { body });
+  if (error) {
+    let message = error.message;
+    const context = (error as { context?: unknown }).context;
+    if (context instanceof Response) { try { const parsed = (await context.clone().json()) as { error?: string; details?: string[] }; if (parsed?.error) message = [parsed.error, ...(parsed.details ?? [])].join(" "); } catch { /* keep the generic message */ } }
+    throw new Error(message || "Xero could not be reached.");
+  }
+  return data as T;
 }

@@ -1,5 +1,6 @@
 import { useEffect, useRef, type ReactNode } from "react";
 import { createPortal } from "react-dom";
+import { useOverlayRoot } from "@/router/recordDrawerCore";
 
 /**
  * A right-side drawer for an action that needs input (an offer letter, a reason): the same slide-over as the form's All steps
@@ -16,6 +17,7 @@ export default function ActionDrawer({ title, subtitle, busy, onClose, footer, c
   /** Room for a document beside the controls (the offer letter preview). */
   wide?: boolean;
 }) {
+  const overlayRoot = useOverlayRoot();
   const panelRef = useRef<HTMLDivElement>(null);
   const closeRef = useRef(onClose);
   closeRef.current = onClose;
@@ -39,15 +41,16 @@ export default function ActionDrawer({ title, subtitle, busy, onClose, footer, c
             <h2 className="font-heading text-base font-semibold text-foreground-950">{title}</h2>
             {subtitle ? <div className="mt-0.5 text-xs text-foreground-500">{subtitle}</div> : null}
           </div>
-          <button type="button" onClick={onClose} disabled={busy} aria-label="Close" className="flex h-8 w-8 shrink-0 cursor-pointer items-center justify-center rounded-md text-foreground-500 transition-colors hover:bg-background-100 hover:text-foreground-900 disabled:opacity-50">
-            <i className="ri-close-line text-base" aria-hidden="true" />
+          {/* DRAWER-CLOSE-BUTTON (owner, 2026-12-07: "check all drawers and insert a cancel button"): a plain Close button on the right */}
+          <button type="button" onClick={onClose} disabled={busy} aria-label="Close" title="Close (Esc)" className="inline-flex h-9 shrink-0 cursor-pointer items-center gap-1 rounded-lg border border-background-300 bg-white px-2.5 text-sm font-semibold text-foreground-700 hover:bg-background-100 disabled:opacity-50">
+            <i className="ri-close-line text-lg" aria-hidden="true" />Close
           </button>
         </div>
         <div className="min-h-0 flex-1 overflow-y-auto px-5 py-4">{children}</div>
         <div className="flex items-center justify-end gap-2 border-t border-background-200 px-5 py-3">{footer}</div>
       </div>
     </div>,
-    document.body,
+    overlayRoot,
   );
 }
 
@@ -62,6 +65,7 @@ export function ConfirmDialog({ title, body, confirmLabel, tone = "primary", bus
   onClose: () => void;
   children?: ReactNode;
 }) {
+  const overlayRoot = useOverlayRoot();
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => { if (event.key === "Escape" && !busy) onClose(); };
     document.addEventListener("keydown", onKey);
@@ -83,6 +87,6 @@ export function ConfirmDialog({ title, body, confirmLabel, tone = "primary", bus
         </div>
       </div>
     </div>,
-    document.body,
+    overlayRoot,
   );
 }

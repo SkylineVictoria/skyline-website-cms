@@ -1,5 +1,6 @@
 import type { AdminSettings, NavMenuItem } from "@/pages/admin/lib/types";
 import type { NavItem } from "@/data/site";
+import { formatPhone, phoneHref } from "../../../../supabase/functions/_shared/validation/phone";
 
 /** The contact/social/logo fields the public header and footer read, built from the (possibly unsaved) admin settings. */
 export function publicLikeSettings(settings: AdminSettings) {
@@ -9,8 +10,8 @@ export function publicLikeSettings(settings: AdminSettings) {
     social: settings.social.filter((s) => s.enabled && s.href).map((s) => ({ label: s.label, href: s.href, icon: s.icon || "ri-links-line" })),
     legal: [settings.rto && `RTO ${settings.rto}`, settings.cricos && `CRICOS ${settings.cricos}`].filter(Boolean).join(" "),
     address: settings.address,
-    phone: settings.phone,
-    phoneHref: `tel:${settings.phone.replace(/[^\d+]/g, "")}`,
+    phone: formatPhone(settings.phone),
+    phoneHref: phoneHref(settings.phone) || `tel:${settings.phone.replace(/[^\d+]/g, "")}`,
     email: settings.email,
     emailHref: `mailto:${settings.email}`,
   };

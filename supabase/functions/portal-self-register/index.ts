@@ -169,8 +169,8 @@ Deno.serve(async (req) => {
     let claim = false;
     let hasSignIn = false;
     if (password) {
-      // Business Rule auth.password_min_students_agents (10 when unreadable); the page checks the same.
-      const minLength = Math.min(72, Math.max(10, ruleNumber(await loadRules(admin, ["auth.password_min_students_agents"]), "auth.password_min_students_agents", 10)));
+      // Business Rule auth.password_min_students_agents (6 when unreadable; PASSWORD-SIX, owner 2026-12-09); the page checks the same.
+      const minLength = Math.min(72, Math.max(6, ruleNumber(await loadRules(admin, ["auth.password_min_students_agents"]), "auth.password_min_students_agents", 6)));
       if (password.length < minLength || password.length > 72) return json({ error: `Choose a password of ${minLength} to 72 characters.` }, 400);
       if (/skyline|slit/i.test(password)) return json({ error: "Please avoid using the organisation name in your password." }, 400);
       const { data: onRecord, error: recordError } = await admin.from("enrollment_students").select("id").ilike("email", email.value.replace(/[\\%_]/g, "\\$&")).limit(1);

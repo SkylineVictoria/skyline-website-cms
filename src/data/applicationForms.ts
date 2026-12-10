@@ -97,7 +97,8 @@ export const enrolSections: AppSection[] = [
         required: true,
         options: ["Male", "Female", "Prefer not to say"],
       },
-      { name: "mobile", label: "Mobile", type: "tel", format: "phone", required: true, placeholder: "041 234 5678" },
+      // rule-policy: technical phone-field PHONE-AU shared phone field: libphonenumber format and check only; whether the number is required is unchanged.
+      { name: "mobile", label: "Mobile", type: "tel", format: "phone", required: true, placeholder: "0412 345 678" },
       { name: "email", label: "Email", type: "email", required: true },
       { name: "confirm_email", label: "Confirm Email", type: "email", required: true },
       {
@@ -110,7 +111,8 @@ export const enrolSections: AppSection[] = [
       },
       { name: "citizenship", label: "Country of Citizenship", type: "select", required: true, options: countries },
       { name: "nationality", label: "Nationality", type: "select", required: true, options: countries },
-      { name: "birth_country", label: "Country of Birth", type: "select", required: true, options: countries },
+      // rule-policy: technical birth-country-ask 2026-12-08 owner (BIRTH-COUNTRY-ASK): help text only; the field stays required as before; no configurable value.
+      { name: "birth_country", label: "Country of Birth", type: "select", required: true, options: countries, description: "The country the student was born in (it can differ from citizenship). Most passports do not show it: type a few letters and pick it." },
       // USI-SERVICE (2026-11-23): finding or creating a USI needs the town or city of birth (passport scans fill place_of_birth).
       { name: "place_of_birth", label: "Town / City of Birth", type: "text", description: "As on the passport. Needed to find or create the student's USI." },
       { name: "passport_number", label: "Passport Number", type: "text", required: true },
@@ -284,32 +286,8 @@ export const enrolSections: AppSection[] = [
   {
     title: "4. STUDENT IDENTIFIER (AVETMISS)",
     fields: [
-      {
-        name: "atsi",
-        label: "Are you of Aboriginal or Torres Strait Islander origin?",
-        type: "radio",
-        required: true,
-        full: true,
-        options: ["No", "Yes, Aboriginal", "Yes, Torres Strait Islander", "Yes, Aboriginal and Torres Strait Islander"],
-      },
-      {
-        name: "employment",
-        label: "Employment Status",
-        type: "select",
-        required: true,
-        full: true,
-        placeholder: "Select",
-        options: [
-          "Full-Time Employee - 01",
-          "Part-Time Employee - 02",
-          "Self-Employment Not Employing Others - 03",
-          "Self employed - employing others - 04",
-          "Employed - Unpaid Worker in Family Business - 05",
-          "Unemployed - Seeking Full-Time Work - 06",
-          "Unemployed - Seeking Part-Time Work - 07",
-          "Not Employed - Not Seeking Employment - 08",
-        ],
-      },
+      // AVETMISS-81-READINESS (owner 2026-12-09): the NCVER standard enrolment questions in their standard order and wording
+      // (language, Indigenous status, disability, school, prior education, employment); answers and their codes are unchanged.
       {
         name: "language_home",
         label: "Language Spoken at Home",
@@ -320,12 +298,20 @@ export const enrolSections: AppSection[] = [
         options: ["No, English only - 1201", "Yes, language other than English"],
       },
       {
-        name: "secondary_enrolled",
-        label: "Are you still enrolled in secondary or senior secondary education?",
+        name: "atsi",
+        label: "Are you of Aboriginal or Torres Strait Islander origin?",
         type: "radio",
         required: true,
         full: true,
-        options: ["Yes", "No"],
+        options: ["No", "Yes, Aboriginal", "Yes, Torres Strait Islander", "Yes, Aboriginal and Torres Strait Islander"],
+      },
+      {
+        name: "disability",
+        label: "Do you consider yourself to have a disability, impairment or long-term condition?",
+        type: "radio",
+        required: true,
+        full: true,
+        options: ["Yes", "No", "Not specified"],
       },
       {
         name: "school_level",
@@ -344,20 +330,42 @@ export const enrolSections: AppSection[] = [
       },
       { name: "year_completed", label: "Year Completed", type: "text", placeholder: "Select year" },
       {
+        // rule-policy: technical avetmiss-81-readiness 2026-12-09 owner (AVETMISS-81-READINESS): NCVER AVETMISS layout / standard question; no configurable value.
+        name: "secondary_enrolled",
+        // rule-policy: technical avetmiss-81-readiness 2026-12-09 owner (AVETMISS-81-READINESS): NCVER AVETMISS layout / standard question; no configurable value.
+        label: "Are you still enrolled in secondary or senior secondary education?",
+        type: "radio",
+        required: true,
+        full: true,
+        options: ["Yes", "No"],
+      },
+      {
         name: "prior_ed",
-        label: "Have you successfully completed any prior education?",
+        label: "Have you successfully completed any of the following qualifications?",
         type: "radio",
         required: true,
         full: true,
         options: ["Yes", "No", "Not specified"],
       },
       {
-        name: "disability",
-        label: "Do you have any disability that may affect your participation in the course?",
-        type: "radio",
+        name: "employment",
+        // rule-policy: technical avetmiss-81-readiness 2026-12-09 owner (AVETMISS-81-READINESS): NCVER AVETMISS layout / standard question; no configurable value.
+        label: "Employment Status",
+        type: "select",
+        // rule-policy: technical avetmiss-81-readiness 2026-12-09 owner (AVETMISS-81-READINESS): NCVER AVETMISS layout / standard question; no configurable value.
         required: true,
         full: true,
-        options: ["Yes", "No", "Not specified"],
+        placeholder: "Select",
+        options: [
+          "Full-Time Employee - 01",
+          "Part-Time Employee - 02",
+          "Self-Employment Not Employing Others - 03",
+          "Self employed - employing others - 04",
+          "Employed - Unpaid Worker in Family Business - 05",
+          "Unemployed - Seeking Full-Time Work - 06",
+          "Unemployed - Seeking Part-Time Work - 07",
+          "Not Employed - Not Seeking Employment - 08",
+        ],
       },
     ],
   },
@@ -434,7 +442,8 @@ export const enrolSections: AppSection[] = [
       { name: "ec_name", label: "Full Name", type: "text", required: true, full: true },
       { name: "ec_relationship", label: "Relationship to You", type: "text" },
       { name: "ec_email", label: "Email", type: "email" },
-      { name: "ec_phone", label: "Contact Number", type: "tel", format: "phone", required: true, placeholder: "041 234 5678" },
+      // rule-policy: technical phone-field PHONE-AU shared phone field: libphonenumber format and check only; whether the number is required is unchanged.
+      { name: "ec_phone", label: "Contact Number", type: "tel", format: "phone", required: true, placeholder: "0412 345 678" },
       {
         name: "ec_in_au",
         label: "Is your emergency contact in Australia?",

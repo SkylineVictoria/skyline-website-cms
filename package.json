@@ -23,15 +23,19 @@
     "test:public-assistant:integration": "node scripts/lab/hosted-guard.mjs -- npx supabase test db supabase/tests/public_assistant_integration.sql",
     "test:document-extraction:integration": "node scripts/lab/hosted-guard.mjs -- npx supabase test db supabase/tests/document_extraction_integration.sql",
     "test:holiday-import": "jiti scripts/test-holiday-import.ts",
-    "test:assessment-registry": "jiti scripts/test-assessment-registry.ts"
+    "test:assessment-registry": "jiti scripts/test-assessment-registry.ts",
+    "test:induction-session": "jiti scripts/test-induction-session.ts",
+    "test:student-payments": "jiti scripts/test-student-payments.ts"
   },
   "dependencies": {
     "@supabase/supabase-js": "2.57.4",
     "fflate": "0.8.3",
     "i18next": "^25.3.2",
     "i18next-browser-languagedetector": "^8.2.0",
+    "libphonenumber-js": "1.12.43",
     "mammoth": "1.13.0",
     "pdfjs-dist": "6.5.438",
+    "qrcode-generator": "2.0.4",
     "react": "^19.1.2",
     "react-dom": "^19.1.2",
     "react-i18next": "^15.6.0",

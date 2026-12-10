@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
+import LoadingState from "@/components/ui/LoadingState";
 import { qualificationLabel } from "@/lib/qualification";
 import { Button, Card, ConfirmDialog, Field, Modal, Select, TextArea, TextInput } from "@/pages/admin/components/ui";
 import { supabase } from "@/pages/admin/lib/supabase";
@@ -131,7 +132,8 @@ export default function BusinessCommissions({ agencyId }: { agencyId: string }) 
         <Card key={label as string} className="p-4"><p className="text-xs font-semibold uppercase tracking-wide text-foreground-500">{label} · {range.label}</p>
           <p className="mt-1 font-heading text-2xl font-bold tabular-nums text-foreground-950">{formatMoney(cents as number, "AUD")}</p></Card>))}
     </div>
-    {!rows ? <p role="status" className="text-sm text-foreground-600">Loading commissions…</p>
+    {/* // rule-policy: technical loading-states 2026-12-03 owner (LOADING-STATES): loading skeleton or error while data loads; no configurable value. */}
+    {!rows ? <LoadingState variant="table" columns={6} label="Loading commissions" />
       : !shown.length ? <p className="rounded-lg border border-dashed border-background-300 p-6 text-center text-sm text-foreground-600">No commissions {range.label === "all time" ? "recorded yet" : `paid ${range.label}`}.</p>
       : <div className="overflow-x-auto rounded-md border border-background-300"><table className="w-full min-w-[820px] text-left text-sm" data-testid="commissions-table">
         <thead className="bg-background-100 text-xs text-foreground-600"><tr>

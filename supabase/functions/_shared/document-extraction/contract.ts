@@ -12,7 +12,11 @@ export type ExtractionCategory = typeof EXTRACTION_CATEGORIES[number];
 
 // Application field identifiers, not a generic document schema: aligned with the
 // wizard so candidates can be merged into genuinely empty fields and then reviewed.
-export const EXTRACTION_FIELD_NAMES = ["first_name","middle_name","last_name","dob","gender","nationality","citizenship","issuing_country","birth_country","place_of_birth","passport_number","passport_expiry","address_type","au_street","au_line2","au_suburb","au_state","au_zip","au_country","ov_street","ov_line2","ov_suburb","ov_state","ov_zip","ov_country","holds_visa","visa_subclass","visa_grant_date","visa_stay_until","visa_grant_number","english_type","english_score","english_components","english_date","english_reference","academic_institution","academic_qualification","academic_program","academic_year","academic_result","oshc_provider","oshc_policy_number","oshc_cover_start","oshc_expiry","oshc_cover_type"] as const;
+export const EXTRACTION_FIELD_NAMES = ["first_name","middle_name","last_name","dob","gender","nationality","citizenship","issuing_country","birth_country","place_of_birth","passport_number","passport_expiry","address_type","au_street","au_line2","au_suburb","au_state","au_zip","au_country","ov_street","ov_line2","ov_suburb","ov_state","ov_zip","ov_country","holds_visa","visa_subclass","visa_grant_date","visa_stay_until","visa_grant_number","english_type","english_score","english_components","english_date","english_reference","academic_institution","academic_qualification","academic_program","academic_year","academic_result","oshc_provider","oshc_policy_number","oshc_cover_start","oshc_expiry","oshc_cover_type","oshc_member_name"] as const;
+
+/** INDUCTION-OSHC (owner 2026-12-09): read from a health insurance certificate for the induction only; never an application value
+ *  (kept in the read provenance, left out of the candidates written into an application). */
+export const INDUCTION_ONLY_FIELDS: readonly string[] = ["oshc_member_name"];
 
 export type ProviderErrorCode = "network" | "rate_limit" | "provider" | "timeout" | "schema" | "validation" | "cancelled";
 
@@ -173,7 +177,8 @@ export function buildExtractionEnvelope(provider: Pick<DocumentExtractionProvide
   const address = result.categoryMismatch ? { fields: rawFields, warnings: [] as string[] } : normaliseAddress(rawFields);
   const countries = result.categoryMismatch ? { fields: address.fields, unmatched: {} as Record<string, string>, notes: [] as string[] } : normaliseCountryFields(address.fields);
   const formFields = result.categoryMismatch ? { fields: countries.fields, unmatched: {} as Record<string, string>, notes: [] as string[] } : normaliseFormFields(countries.fields);
-  const extracted = result.categoryMismatch ? {} : normaliseCandidates(formFields.fields);
+  const extracted: Record<string, string> = result.categoryMismatch ? {}
+    : Object.fromEntries(Object.entries(normaliseCandidates(formFields.fields)).filter(([key]) => !INDUCTION_ONLY_FIELDS.includes(key)));
   const unmatched = { ...countries.unmatched, ...formFields.unmatched };
   const warnings = [...result.warnings, ...address.warnings, ...countries.notes, ...formFields.notes];
   const confidence = validConfidence(result.confidence);
@@ -184,5 +189,16 @@ export function buildExtractionEnvelope(provider: Pick<DocumentExtractionProvide
       categoryMismatch: result.categoryMismatch, rawFields, evidence: result.evidence,
       ...(confidence ? { confidence } : {}), ...(warnings.length ? { warnings } : {}), ...(Object.keys(unmatched).length ? { unmatched } : {}),
     },
+  };
+}
+
+/** INDUCTION-OSHC (owner 2026-12-09): the induction's OSHC values from a read health insurance certificate ("" when not read). */
+export interface InductionOshcRead { provider: string; policyNumber: string; memberName: string; coverType: string; start: string; expiry: string }
+export function inductionOshcFields(envelope: ExtractionEnvelope): InductionOshcRead {
+  const value = (key: string) => String(envelope.extracted[key] ?? "").trim();
+  return {
+    provider: value("oshc_provider"), policyNumber: value("oshc_policy_number"),
+    memberName: envelope.source.categoryMismatch ? "" : String(envelope.source.rawFields.oshc_member_name ?? "").trim(),
+    coverType: value("oshc_cover_type"), start: value("oshc_cover_start"), expiry: value("oshc_expiry"),
   };
 }

@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import LoadingState from "@/components/ui/LoadingState";
 import { VIEW_LABELS, listViewAgents, listViewPeople, switchView, type ViewAgent, type ViewAgentGroup, type ViewKind, type ViewPerson } from "@/lib/viewAs";
 
 /**
@@ -41,7 +42,7 @@ export default function ViewAsPicker({ kind, onClose }: { kind: ViewKind; onClos
       .catch(e => { setBusy(""); setError(e instanceof Error ? e.message : "The sign-in failed."); });
   };
 
-  const agentList = groups === null ? <p className="px-3 py-6 text-center text-sm text-foreground-500">Loading…</p>
+  const agentList = groups === null ? <LoadingState variant="list" label="Loading agents" className="p-2" />
     : !groups.length ? <p className="px-3 py-6 text-center text-sm text-foreground-500" data-testid="view-as-agents-empty">
         {query.trim() && anyAgents !== false ? `No business or agent matches “${query}”.` : "No agents created yet. Add agents in Master Data → Agents."}</p>
     : <ul className="divide-y divide-background-200" data-testid="view-as-agent-groups">
@@ -71,9 +72,11 @@ export default function ViewAsPicker({ kind, onClose }: { kind: ViewKind; onClos
       </ul>;
 
   const open = (person?: ViewPerson) => {
-    if (person && !window.confirm(`Sign in as ${person.name} (${person.email})? You act with this ${label}'s full access until you click Back to admin. The switch is recorded.`)) return;
-    setBusy(person?.userId ?? "test"); setError("");
-    void switchView(kind, person ? { userId: person.userId, name: person.name } : undefined)
+    // VIEW-AS-ALL-PEOPLE (owner 2026-12-02): everyone is listed; a person with no login gets one on their email (no password, nothing emailed)
+    const how = person && person.hasLogin === false ? " They have no login yet: one is made on their email with no password and nothing is emailed; it is switched off again when you go back." : "";
+    if (person && !window.confirm(`Sign in as ${person.name} (${person.email})? You act with this ${label}'s full access until you click Back to admin. The switch is recorded.${how}`)) return;
+    setBusy(person?.personId ?? person?.userId ?? "test"); setError("");
+    void switchView(kind, person ? { userId: person.userId, personId: person.hasLogin === false || !person.userId ? person.personId : undefined, name: person.name } : undefined)
       .catch(e => { setBusy(""); setError(e instanceof Error ? e.message : "The sign-in failed."); });
   };
 
@@ -94,14 +97,14 @@ export default function ViewAsPicker({ kind, onClose }: { kind: ViewKind; onClos
       {error && <p role="alert" className="mt-3 rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-700">{error}</p>}
       {kind === "agent" ? <div className="mt-3 max-h-[45vh] overflow-y-auto rounded-lg border border-background-200">{agentList}</div> :
       <ul className="mt-3 max-h-[45vh] divide-y divide-background-100 overflow-y-auto rounded-lg border border-background-200">
-        {people === null ? <li className="px-3 py-6 text-center text-sm text-foreground-500">Loading…</li>
-        : !people.length ? <li className="px-3 py-6 text-center text-sm text-foreground-500">{query ? `No ${label} matches “${query}”.` : `No ${label}s with a sign-in yet.`}</li>
-        : people.map(p => <li key={p.userId}>
+        {people === null ? <li className="p-2"><LoadingState variant="list" label={`Loading ${label}s`} /></li>
+        : !people.length ? <li className="px-3 py-6 text-center text-sm text-foreground-500">{query ? `No ${label} matches “${query}”.` : `No ${label}s yet.`}</li>
+        : people.map(p => <li key={p.personId ?? p.userId ?? p.email}>
           <button type="button" disabled={!!busy} onClick={() => open(p)} className="flex w-full items-center gap-3 px-3 py-2.5 text-left hover:bg-primary-50 disabled:opacity-60">
             <i className="ri-user-line text-lg text-primary-600" aria-hidden="true" />
             <span className="min-w-0 flex-1"><span className="block truncate text-sm font-semibold text-foreground-950">{p.name}</span>
               <span className="block truncate text-xs text-foreground-600">{p.email}{p.detail ? ` · ${p.detail}` : ""}</span></span>
-            <span className="shrink-0 text-xs font-semibold text-primary-700">{busy === p.userId ? "Signing in…" : "Sign in"}</span>
+            <span className="shrink-0 text-xs font-semibold text-primary-700">{busy === (p.personId ?? p.userId) ? "Signing in…" : p.hasLogin === false ? "Sign in (no login yet)" : "Sign in"}</span>
           </button>
         </li>)}
       </ul>}

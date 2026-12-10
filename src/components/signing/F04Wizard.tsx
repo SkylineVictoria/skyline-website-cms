@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type FocusEvent, type KeyboardEvent, type ReactNode } from "react";
+import { passwordProblem as sharedPasswordProblem } from "@/lib/passwords";
 import WizardShell, { WIZARD_PRIMARY_CLASS, WizardBackButton, WizardNotice } from "@/components/shared/wizard/WizardShell";
 import WizardStepper from "@/components/shared/wizard/WizardStepper";
 import { FieldError, WIZARD_INPUT, WizardLabel, WizardTextField } from "@/components/shared/wizard/fields";
@@ -308,9 +309,8 @@ export default function F04Wizard({ token, view, codeCheck, onSigned, mode: mode
   const [portalPw, setPortalPw] = useState("");
   const [portalPw2, setPortalPw2] = useState("");
   const [showPw, setShowPw] = useState(false);
-  const passwordProblem = !needPassword ? "" : portalPw.length < 8 ? "Create your portal password (at least 8 characters)."
-    : !/[A-Za-z]/.test(portalPw) || !/\d/.test(portalPw) ? "Use letters and at least one number in your password."
-    : portalPw !== portalPw2 ? "The two passwords are not the same." : "";
+  // PASSWORD-SIX (owner 2026-12-09): the one password rule of every account (src/lib/passwords.ts).
+  const passwordProblem = !needPassword ? "" : (sharedPasswordProblem(portalPw, portalPw2) ?? "");
   // Business Rules (agents.agency_witness_on_agreement): the agency's witness may be optional; one given still needs a name and a drawing.
   const witnessOptional = ruleText("agents.agency_witness_on_agreement", "Required") === "Optional";
   const witnessRequired = needWitness && !witnessOptional;
@@ -515,7 +515,7 @@ export default function F04Wizard({ token, view, codeCheck, onSigned, mode: mode
   const phone = (key: string, label: string) => has(key) ? frame([key], (
     <div key={key}>
       <WizardLabel htmlFor={`f04-${key}`} required>{label}</WizardLabel>
-      <PhoneInput id={`f04-${key}`} name={key} value={a[key] ?? ""} invalid={Boolean(shown[key])} placeholder="041 234 5678" onValueChange={(v) => set(key, v)} />
+      <PhoneInput id={`f04-${key}`} name={key} value={a[key] ?? ""} invalid={Boolean(shown[key])} placeholder="0412 345 678" onValueChange={(v) => set(key, v)} />
       <FieldError text={shown[key]} />
     </div>), label.toLowerCase()) : null;
   const card = "rounded-lg border border-background-200 bg-background-100/60 p-4";

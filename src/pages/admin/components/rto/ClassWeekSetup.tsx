@@ -5,6 +5,7 @@
 // split, where any hour can be clicked and class times added by hand. Create classes saves the week (rto_course_flow batch_setup)
 // and creates the dated classes inside the intake's unit dates (rto_class_sessions_generate).
 import { useEffect, useMemo, useState } from "react";
+import LoadingState from "@/components/ui/LoadingState";
 import { onRules, ruleNumber, ruleObject, weekdayIndex } from "@/lib/businessRules";
 import { Link } from "react-router-dom";
 import { Button, Modal, Select } from "@/pages/admin/components/ui";
@@ -130,8 +131,9 @@ function SlotEditor({ value, onChange, avail, disabled, label, limit, taken = []
         const on = value.days.includes(i + 1), open = openOn(i + 1);
         const tooMany = !on && open && over({ ...value, days: [...value.days, i + 1] });
         const held = !on && taken.some((w) => slotsOverlap(w, { ...value, days: [i + 1] }));
+        // rule-policy: technical simple-ui 2026-12-01 owner (SIMPLE-UI): day-chip labels only; fixed, no configurable value.
         return <button key={d} type="button" aria-pressed={on} aria-label={`${label}: ${d}${open ? "" : " (closed in Bookings)"}${tooMany ? ` (over ${limit.name})` : ""}`} disabled={disabled || (!open && !on) || held}
-          title={!open ? "Closed on this day in Bookings › Availability" : held ? "Already booked for this course at these times (its other booking)" : tooMany ? `Adding this day takes the week over ${limit.max} hrs (${limit.name}): shorten the times after` : undefined}
+          title={!open ? "Not available on this day" : held ? "Already booked for this course at these times (its other booking)" : tooMany ? `Adding this day takes the week over ${limit.max} hrs (${limit.name}): shorten the times after` : undefined}
           onClick={() => onChange({ ...value, days: on ? value.days.filter((x) => x !== i + 1) : [...value.days, i + 1].sort((a, b) => a - b) })}
           className={`h-8 w-9 rounded border text-xs font-semibold ${on ? "border-primary-600 bg-primary-600 text-white" : open && !held ? `bg-background-50 text-foreground-600 hover:bg-background-100 ${tooMany ? "border-amber-400" : "border-background-300"}` : "cursor-not-allowed border-background-200 bg-background-200 text-foreground-400 line-through"}`}>{d.slice(0, 2)}</button>;
       })}
@@ -309,13 +311,14 @@ export default function ClassWeekSetup({ intakeId, courseId, canEdit, onSaved, c
     const own = roomPicks.filter((x) => x.id === id && (!type || roomsFor(type).includes(x)));
     if (own.length && !own.some((p) => inWindow(p, weekday, s, e))) return false;
     const h = roomHours[id];
-    return !h || ((h.avail.length === 0 || covers(h.avail, weekday, s, e)) && !busyElsewhere(h.uses, weekday, s, e));
+    // AVAILABILITY-ONLY (owner, 2026-12-01): a room with no availability in Bookings is not offered.
+    return !h || (h.avail.length > 0 && covers(h.avail, weekday, s, e) && !busyElsewhere(h.uses, weekday, s, e));
   };
   const trainerFree = (id: string, weekday: number, s: number, e: number, type?: SessionType) => {
     const own = trainerPicks.filter((x) => x.id === id && (!type || trainersFor(type).includes(x)));
     if (own.length && !own.some((p) => inWindow(p, weekday, s, e))) return false;
     const h = trainerHours[id];
-    return covers(h?.avail.length ? h.avail : TRAINER_DEFAULT, weekday, s, e) && !busyElsewhere(h?.uses ?? [], weekday, s, e);
+    return (!!h?.avail.length && covers(h.avail, weekday, s, e)) && !busyElsewhere(h?.uses ?? [], weekday, s, e);
   };
   const roomsFor = (t: SessionType) => {
     const fit = roomPicks.filter((r) => (t === "practical" ? r.practical : r.theory));
@@ -324,7 +327,7 @@ export default function ClassWeekSetup({ intakeId, courseId, canEdit, onSaved, c
   /** Free in Bookings (or Mon–Sun 9 am – 10 pm) and not teaching another intake then, whatever this course's booking says. */
   const trainerOpen = (id: string, weekday: number, s: number, e: number) => {
     const h = trainerHours[id];
-    return covers(h?.avail.length ? h.avail : TRAINER_DEFAULT, weekday, s, e) && !busyElsewhere(h?.uses ?? [], weekday, s, e);
+    return (!!h?.avail.length && covers(h.avail, weekday, s, e)) && !busyElsewhere(h?.uses ?? [], weekday, s, e);
   };
   /** The trainer for a class: one booked for its type and time; else one of this course's trainers for its type who is free; else any of them free. */
   const trainerAt = (t: SessionType, weekday: number, s: number, e: number) =>
@@ -391,6 +394,7 @@ export default function ClassWeekSetup({ intakeId, courseId, canEdit, onSaved, c
       const h = roomHours[r.id];
       const use = h?.uses.find((u) => u.intakeId !== intakeId && u.weekday === weekday % 7 && toMin(u.startTime) < e && toMin(u.endTime) > s);
       if (use) return `${roomName(r.id)} is used by ${use.courseCode} ${use.intake} then`;
+      if (h && !h.avail.length) return `${roomName(r.id)} has no availability set (Bookings)`;
       if (h?.avail.length && !covers(h.avail, weekday, s, e)) return `${roomName(r.id)} is closed then (Bookings)`;
     }
     const ts = trainersFor(t);
@@ -475,6 +479,9 @@ export default function ClassWeekSetup({ intakeId, courseId, canEdit, onSaved, c
       if (taken(blocks, d, s, e)) return fail(`${day} already has a class between ${clock(s)} and ${clock(e)}. Remove it first or pick other times.`);
       if (!roomFree(roomId, d, s, e, form.type)) return fail(`${roomName(roomId)} is not free on ${day} ${clock(s)} – ${clock(e)} (not booked for this course then, closed in Bookings › Availability, or another intake uses it).`);
       if (form.trainerId && !trainerFree(form.trainerId, d, s, e, form.type)) return fail(`${trainerName(form.trainerId)} is not free on ${day} ${clock(s)} – ${clock(e)}.`);
+      // FREE-ONLY-EVERYWHERE (owner, 2026-12-03): a class time is added only when a trainer is free then too.
+      // rule-policy: technical free-only-everywhere 2026-12-03 owner (FREE-ONLY-EVERYWHERE): room and trainer both free; no configurable value.
+      if (!form.trainerId && trainerPicks.length && !trainersFor(form.type).some((x) => trainerFree(x.id, d, s, e, form.type))) return fail(`No trainer is free on ${day} ${clock(s)} – ${clock(e)}: pick other times.`);
     }
     edit([...blocks, ...days.map((weekday) => ({ weekday, start: s, end: e, type: form.type, roomId, trainerId: form.trainerId, manual: true }))]);
     setFormMsg({ ok: true, text: `Added: ${days.map((d) => DAYS[d - 1]).join(", ")} ${clock(s)} – ${clock(e)}, ${form.type} in ${roomName(roomId)}${form.trainerId ? ` with ${trainerName(form.trainerId)}` : ""}.` });
@@ -605,7 +612,7 @@ export default function ClassWeekSetup({ intakeId, courseId, canEdit, onSaved, c
     </div>
   );
 
-  if (!detail && !error) return <p className="text-sm text-foreground-500">Loading…</p>;
+  if (!detail && !error) return <LoadingState variant="panel" rows={5} label="Loading the class" />;
   return (
     <div className="space-y-4">
       <nav aria-label="Timetable steps" className="flex flex-wrap gap-2">
@@ -617,7 +624,8 @@ export default function ClassWeekSetup({ intakeId, courseId, canEdit, onSaved, c
       {loadPanel}
 
       {page === "rooms" ? <section className="space-y-3">
-        <p className="text-sm text-foreground-600">Which rooms will this course use, and when? Each room is for theory or for practical; pick the days and times it is booked for this course. A class can go in a room only inside those times, when it is open in <Link className="font-semibold text-primary-700 hover:underline" to="/admin/bookings?tab=availability&who=rooms">Bookings › Availability</Link> and no other intake has a class in it then.</p>
+        {/* // rule-policy: technical simple-ui 2026-12-01 owner (SIMPLE-UI): instruction text only; fixed, no configurable value. */}
+        <p className="text-sm text-foreground-600">Add the rooms this course uses. For each room choose Theory or Practical, then tick the days and set the times.</p>
         {roomPicks.length ? <div className="overflow-x-auto rounded-lg border border-background-200">
           <table className="w-full min-w-[980px] text-sm">
             <thead className="bg-background-100 text-left text-xs font-semibold text-foreground-600"><tr><th className="px-3 py-2">Room</th><th className="px-3 py-2">Used for</th><th className="px-3 py-2">Booked for this course</th><th className="px-3 py-2">Open (Bookings)</th><th className="px-3 py-2">Other intakes' classes</th><th className="px-3 py-2"><span className="sr-only">Remove</span></th></tr></thead>
@@ -642,11 +650,12 @@ export default function ClassWeekSetup({ intakeId, courseId, canEdit, onSaved, c
         </Select> : null}
         {roomPicks.length ? hoursLine(roomTotal, roomPicks) : null}
         {roomsMissing.length ? <p role="alert" className="text-sm font-semibold text-amber-800">Add {roomsMissing.join(" and ")}: the units have {roomsMissing.join(" and ").replace(/a (\w+) room/g, "$1")} hours.</p> : null}
-        {detail && !rooms.length ? <p className="text-sm text-foreground-600">No rooms yet: add one in <Link className="font-semibold text-primary-700 hover:underline" to="/admin/lms/timetable-settings?tab=locations">Timetable settings</Link>.</p> : null}
+        {detail && !rooms.length ? <p className="text-sm text-foreground-600">No rooms yet: add one in <Link className="font-semibold text-primary-700 hover:underline" to="/admin/lms/rooms">Resources › Rooms</Link>.</p> : null}
       </section> : null}
 
       {page === "trainers" ? <section className="space-y-3">
-        <p className="text-sm text-foreground-600">Who teaches this course, and when? Pick the days and times each trainer is booked for it. A trainer can take a class only inside those times, when they are free in <Link className="font-semibold text-primary-700 hover:underline" to="/admin/bookings?tab=availability&who=trainers">Bookings › Availability</Link> (Mon–Sun 9 am – 10 pm when they have no hours there) and are not teaching another intake then.</p>
+        {/* // rule-policy: technical simple-ui 2026-12-01 owner (SIMPLE-UI): instruction text only; fixed, no configurable value. */}
+        <p className="text-sm text-foreground-600">Add the trainers who teach this course. For each trainer choose what they teach, then tick the days and set the times.</p>
         {trainerPicks.length ? <div className="overflow-x-auto rounded-lg border border-background-200">
           <table className="w-full min-w-[980px] text-sm">
             <thead className="bg-background-100 text-left text-xs font-semibold text-foreground-600"><tr><th className="px-3 py-2">Trainer</th><th className="px-3 py-2">Teaches</th><th className="px-3 py-2">Booked for this course</th><th className="px-3 py-2">Free (Bookings)</th><th className="px-3 py-2">Other intakes' classes</th><th className="px-3 py-2"><span className="sr-only">Remove</span></th></tr></thead>

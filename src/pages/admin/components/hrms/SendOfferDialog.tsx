@@ -10,30 +10,12 @@ import { TEMPLATE_PROSE } from "@/pages/admin/lib/onboardingText";
 import { STAFF_TEMPLATES_PATH } from "@/pages/admin/lib/staffRoutes";
 import { placeholderLabels, renderMessage, sanitizeTemplateHtml, templatePlaceholders, templateText, templateValues } from "../../../../../supabase/functions/_shared/hr-template";
 
+import { offerTemplateFor, usePdfUrl } from "@/pages/admin/components/hrms/offerLetterPick";
 const ALERT = "rounded-md border border-primary-200 bg-primary-50 px-3 py-2 text-sm text-primary-900";
 const NOTICE = "rounded-md border border-secondary-200 bg-secondary-50 px-3 py-2 text-sm text-secondary-900";
 type Step = "choose" | "preview" | "edit" | "confirm";
 
 /** The offer letter template for a job type: "... - Full time" / "... - Part time" by name, else none (the admin chooses). */
-function offerTemplateFor(templates: ReadonlyArray<{ id: string; type: string; name: string }>, employmentType: string): string {
-  const label = employmentType === "full_time" ? "full time" : employmentType === "part_time" ? "part time" : "";
-  if (!label) return "";
-  const found = templates.find((t) => t.type === "offer_letter" && t.name.toLowerCase().replace(/[-_]/g, " ").replace(/\s+/g, " ").trim().endsWith(label));
-  return found?.id ?? "";
-}
-
-/** A PDF handed back as base64 becomes a blob URL for the iframe (revoked when it changes). */
-function usePdfUrl(base64: string | null): string {
-  const [url, setUrl] = useState("");
-  useEffect(() => {
-    if (!base64) { setUrl(""); return; }
-    const bytes = Uint8Array.from(atob(base64), (c) => c.charCodeAt(0));
-    const next = URL.createObjectURL(new Blob([bytes], { type: "application/pdf" }));
-    setUrl(next);
-    return () => URL.revokeObjectURL(next);
-  }, [base64]);
-  return url;
-}
 
 /**
  * "Send offer letter" (after the pay details). Flow: choose the letter template (or a PDF) and the email › preview the letter
@@ -43,8 +25,11 @@ function usePdfUrl(base64: string | null): string {
  * PDF font cannot print is reported inline before anything is made. The sent copy is stored with the template's own render.
  * With `resend` the letter already out is kept and only the email (with a new sign-in link) goes again.
  */
-export default function SendOfferDialog({ profileId, name, email, resend, onClose, onDone }: {
+export default function SendOfferDialog({ profileId, name, email, resend, onClose, onDone, autoSend }: {
   profileId: string; name: string; email: string; resend: boolean; onClose: () => void; onDone: (result: StaffAdminResult, message: string) => void;
+  /** SAVE-AND-SEND (owner 2026-12-09: "you should be able to send the offer with Save and send"): sends at once when the letter is ready
+   *  (template picked, nothing missing, nothing blocking); otherwise the drawer stays open and shows what is needed. */
+  autoSend?: boolean;
 }) {
   const [context, setContext] = useState<OfferLetterContext | null>(null);
   const [loadError, setLoadError] = useState("");
@@ -140,6 +125,24 @@ export default function SendOfferDialog({ profileId, name, email, resend, onClos
     } finally { setBusy(""); }
   };
 
+  // rule-policy: technical save-and-send 2026-12-09 owner (SAVE-AND-SEND): one send attempt when opened from Save and send; the server checks are unchanged. No configurable value.
+  const [autoTried, setAutoTried] = useState(false);
+  useEffect(() => {
+    if (!autoSend || autoTried || !context) return;
+    setAutoTried(true);
+    if (ready) void send();
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [autoSend, autoTried, context, ready]);
+
+  // OFFER-SEND-SIMPLE (owner 2026-12-09: "no need for these steps; just the preview on screen, and Send sends the offer letter"): the
+  // letter's PDF preview is made as soon as a template is chosen and nothing is missing; Send offer makes the letter and emails it at once.
+  // rule-policy: technical offer-send-simple 2026-12-09 owner (OFFER-SEND-SIMPLE): one screen (preview + Send); the server checks are unchanged. No configurable value.
+  useEffect(() => {
+    if (resend || autoSend || !context || source !== "template" || !letterTemplate || letterGaps.length || blocked || busy || preview || step !== "choose") return;
+    void showPreview(edited);
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [resend, autoSend, context, source, letterId, letterGaps.length, blocked, preview, step]);
+
   const title = resend ? `Send the offer email again: ${name}` : `Send offer letter: ${name}`;
   if (loadError) return <Modal open title={title} onClose={onClose} footer={<Button variant="outline" onClick={onClose}>Close</Button>}><p role="alert" className={ALERT}>{loadError}</p></Modal>;
   if (!context) return <Modal open title={title} onClose={onClose}><p className="text-sm text-foreground-600" role="status">Preparing the letter…</p></Modal>;
@@ -147,23 +150,20 @@ export default function SendOfferDialog({ profileId, name, email, resend, onClos
   const footer = (() => {
     const cancel = <Button variant="outline" disabled={Boolean(busy)} onClick={onClose}>Cancel</Button>;
     if (step === "confirm") return <><Button variant="outline" disabled={Boolean(busy)} onClick={() => setStep(resend || source === "upload" ? "choose" : "preview")}>Back</Button><Button disabled={Boolean(busy)} onClick={() => void send()} data-testid="offer-send-confirm">{busy || "Send the offer"}</Button></>;
-    if (step === "preview") return <><Button variant="outline" disabled={Boolean(busy)} onClick={() => setStep("choose")}>Back</Button>
-      <Button variant="outline" disabled={Boolean(busy)} onClick={startEdit} data-testid="offer-edit">Edit this letter</Button>
-      <Button disabled={Boolean(busy) || !ready} onClick={() => { setError(""); setStep("confirm"); }} data-testid="offer-send-next">Next: send…</Button></>;
+    if (step === "preview") return <>{cancel}
+      <Button icon="ri-send-plane-line" disabled={Boolean(busy) || !ready} onClick={() => void send()} data-testid="offer-send-confirm">{busy || "Send offer"}</Button></>;
     if (step === "edit") return <><Button variant="outline" disabled={Boolean(busy)} onClick={() => setStep("preview")}>Back</Button>
       {edited ? <Button variant="outline" disabled={Boolean(busy)} onClick={() => { setEdited(null); void showPreview(null); }} data-testid="offer-edit-discard">Discard my changes</Button> : null}
       <Button disabled={Boolean(busy) || draftLeft.length > 0} onClick={() => void showPreview(draft)} data-testid="offer-edit-preview">{busy || "Preview with my changes"}</Button></>;
-    if (resend || source === "upload") return <>{cancel}<Button disabled={!ready} onClick={() => { setError(""); setStep("confirm"); }} data-testid="offer-send-next">{resend ? "Send again…" : "Send…"}</Button></>;
-    return <>{cancel}<Button disabled={!ready || Boolean(busy)} onClick={() => void showPreview(edited)} data-testid="offer-preview-next">{busy || "Next: preview the letter"}</Button></>;
+    if (resend || source === "upload") return <>{cancel}<Button icon="ri-send-plane-line" disabled={!ready || Boolean(busy)} onClick={() => void send()} data-testid="offer-send-confirm">{busy || (resend ? "Send again" : "Send offer")}</Button></>;
+    return <>{cancel}<Button disabled={!ready || Boolean(busy)} onClick={() => void showPreview(edited)} data-testid="offer-preview-next">{busy || "Show the letter"}</Button></>;
   })();
 
   return (
-    <Modal open width="max-w-5xl" title={title} onClose={() => { if (!busy) onClose(); }} footer={footer}>
+    <Modal closable={!busy} open width="max-w-5xl" title={title} onClose={() => { if (!busy) onClose(); }} footer={footer}>
       <div className="space-y-4" data-testid="offer-send-dialog">
         {blocked ? <p role="alert" className={ALERT} data-testid="offer-blocked">{blocked}</p> : null}
-        {!resend ? <ol className="flex flex-wrap gap-x-4 gap-y-1 text-xs text-foreground-600" aria-label="Steps">
-          {(["choose", "preview", "edit", "confirm"] as Step[]).map((s, i) => <li key={s} className={s === step ? "font-semibold text-foreground-950" : ""}>{i + 1}. {s === "choose" ? "Template and email" : s === "preview" ? "Preview" : s === "edit" ? "Edit (optional)" : "Send"}</li>)}
-        </ol> : null}
+        {busy ? <p role="status" className="text-sm text-foreground-600">{busy}</p> : null}
 
         {step === "confirm" ? (
           <div className="space-y-3" data-testid="offer-confirm">
@@ -179,15 +179,13 @@ export default function SendOfferDialog({ profileId, name, email, resend, onClos
           </div>
         ) : step === "preview" && preview ? (
           <div className="space-y-2" data-testid="offer-pdf-preview">
-            <p className="text-sm text-foreground-800">
-              <strong>{preview.title}</strong> · {preview.pages} page{preview.pages === 1 ? "" : "s"}{preview.edited ? <> · <span className="rounded bg-secondary-100 px-1.5 py-0.5 text-xs font-semibold text-secondary-900" data-testid="offer-edited-badge">Edited for this letter</span></> : null}
-            </p>
-            <p className="text-xs text-foreground-600">This is the PDF that will be sent: the same letterhead, fonts and header as the final letter.</p>
-            {pdfUrl ? <iframe title="Offer letter preview" src={pdfUrl} className="h-[60vh] w-full rounded-md border border-background-300 bg-white" /> : null}
-            <details className="rounded-md border border-background-200 bg-background-50 px-3 py-2">
-              <summary className="cursor-pointer text-label font-medium text-foreground-800">Text of the letter</summary>
-              <div className={`mt-2 ${TEMPLATE_PROSE}`} data-testid="offer-letter-preview" dangerouslySetInnerHTML={{ __html: preview.html }} />
-            </details>
+            <div className="flex flex-wrap items-end justify-between gap-3">
+              <p className="text-sm text-foreground-800">The letter <strong>{name}</strong> will receive at <strong>{email}</strong>, with a personal sign-in link.</p>
+              {letters.length > 1 ? <Select className="w-auto" value={letterId} aria-label="Offer letter template" onChange={(e) => { setEdited(null); setPreview(null); setStep("choose"); setLetterId(e.target.value); }} data-testid="offer-letter-template">
+                {letters.map((t) => <option key={t.id} value={t.id}>{t.name}</option>)}
+              </Select> : null}
+            </div>
+            {pdfUrl ? <iframe title="Offer letter preview" src={pdfUrl} className="h-[65vh] w-full rounded-md border border-background-300 bg-white" /> : null}
           </div>
         ) : step === "edit" ? (
           <div className="space-y-3" data-testid="offer-edit-step">

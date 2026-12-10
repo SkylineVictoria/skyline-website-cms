@@ -4,7 +4,7 @@ do $hosted_guard$ begin if (select system_identifier from pg_control_system()) =
 -- Staff enrolment v2 (hr schema): phone normalisation, public apply, token links (hash only, expiry, replace, revoke, read-only
 -- after submit), documents and review, re-upload, offer and signature, activation (new login or existing login), My HR,
 -- rejection, retention, email outbox, privileges and the status log. Fixtures only; rolled back. Run: npx supabase test db
-select plan(695);
+select plan(706);
 
 -- ---------------------------------------------------------------- phone normalisation (same vectors as scripts/test-staff-registration.ts)
 select is(hr.phone_e164('+61 412 345 678'), '+61412345678', 'e164 with spaces');
@@ -102,11 +102,16 @@ begin
  return v_id;
 end $$;
 -- Walks a fresh application to offer_signed with direct writes (the guard still checks every move).
+insert into public.cms_courses(id, slug, code, name) values ('zz-hr-course', 'zz-hr-course', 'ZZHR1', 'ZZ HR course') on conflict do nothing;
+create function pg_temp.link_course(p_id uuid) returns void language sql as $$
+  insert into public.course_trainers(course_id, staff_id, status, source) values ('zz-hr-course', p_id, 'confirmed', 'manual')
+  on conflict (course_id, staff_id) do update set status = 'confirmed' $$;
 create function pg_temp.to_signed(p_key text, p_first text, p_email text, p_phone text) returns uuid language plpgsql as $$
 declare v_id uuid;
 begin
  v_id := (public.hr_svc_apply(p_first, 'Walker', p_email, p_phone)->>'profileId')::uuid;
  insert into t values (p_key, v_id);
+ perform pg_temp.link_course(v_id); -- a trainer is activated only with a course (COURSE-TRAINERS-ONLY 20261209410000)
  update hr.staff_profiles set status = 'invited' where id = v_id;
  update hr.staff_profiles set status = 'documents_submitted' where id = v_id;
  update hr.staff_applications set submitted_at = now() where profile_id = v_id;
@@ -743,6 +748,7 @@ create function pg_temp.tpl_defaults(p_type text) returns integer language sql s
 insert into t select 'f1', public.hr_svc_apply('Flo', 'One', 'flow.one@example.test', '0400 000 951', pg_temp.v('fjob'), null)->>'profileId';
 update hr.staff_applications set resume_path = pg_temp.v('f1') || '/resume/r.pdf', resume_filename = 'r.pdf', resume_mime = 'application/pdf', resume_size = 10 where profile_id = pg_temp.v('f1');
 insert into t select 'fapp', id::text from hr.job_applications where profile_id = pg_temp.v('f1');
+select pg_temp.link_course(pg_temp.v('f1'));
 select is(hr.onboarding_stage(pg_temp.v('f1'))->>'stage', 'applied', 'a new application is at Applied');
 select is((hr.onboarding_stage(pg_temp.v('f1'))->'steps'->0->>'state') || '/' || (hr.onboarding_stage(pg_temp.v('f1'))->'steps'->1->>'state'), 'current/todo', 'Applied is the current step, the rest are not started');
 set local role authenticated;
@@ -1037,10 +1043,14 @@ reset role;
 -- ---------------------------------------------------------------- onboarding wizard (20261112090000): shared rules, bank details, ticks
 -- The shared person rules in SQL (the same messages as supabase/functions/_shared/validation/person.ts; staff-lab.mjs `wizard` compares both sides).
 select is(hr.v_phone_problem('+61412345678', 'missing'), '', 'an Australian mobile with its country code is valid');
-select is(hr.v_phone_problem('+61 412 345 67', 'missing'), 'Enter a 10-digit Australian number starting with 0, e.g. 041 234 5678.', 'a short Australian number');
+select is(hr.v_phone_problem('+61 412 345 67', 'missing'), 'Enter a 10-digit Australian number starting with 0, e.g. 0412 345 678.', 'a short Australian number (20261130090000: 4-3-3 example)');
+select is(hr.v_phone_problem('+61 0412 345 678', 'missing'), '', 'a trunk 0 after +61 is accepted, as in the shared module');
+select is(hr.v_phone_store('+61 0412 345 678'), '+61412345678', '...and stored without it');
 select is(hr.v_phone_problem('0412345678', 'missing'), 'missing', 'a number without a country code is not accepted');
-select is(hr.v_phone_problem('+33123456789', 'missing'), 'missing', 'a country that is not in the shared picker');
-select is(hr.v_phone_problem('+9198765', 'missing'), 'Enter a valid phone number for the selected country.', 'too short for another country');
+select is(hr.v_phone_problem('+33123456789', 'missing'), '', 'any country with its code (20261130090000; was the nine of the old picker)');
+select is(hr.v_phone_problem('+86 138 0013 8000', 'missing'), '', 'another country outside the old picker, written with spaces');
+select is(hr.v_phone_problem('+91987', 'missing'), 'Enter a valid phone number, e.g. 0412 345 678, or include the country code, e.g. +91 98765 43210.', 'too short for E.164');
+select is(hr.v_phone_problem('+9198765432101234', 'missing'), 'Enter a valid phone number, e.g. 0412 345 678, or include the country code, e.g. +91 98765 43210.', 'longer than 15 digits');
 select is(hr.v_name_problem('  ', 'first name'), 'Enter your first name.', 'a blank name');
 select is(hr.v_name_problem(repeat('a', 101), 'last name'), 'The last name must be 100 characters or fewer.', 'a name over 100 characters');
 select is(hr.v_dob_problem('', date '2026-11-10'), 'Enter your date of birth.', 'a blank date of birth');
@@ -1314,6 +1324,19 @@ select is((select r.template_version || '|' || r.original_hash from hr.sign_requ
 select is((select string_agg(f.type || ':' || f.label, ',' order by f.type) from hr.sign_fields f where f.request_id = 'd0000000-0000-0000-0000-0000000000c1'), 'initials:Student Initial,text:[Guardian Name]', 'TPL-02: the first signer owns the initials and the token field');
 select is((select header_html || '|' || bracket_variables from hr.sign_templates where id = pg_temp.v('tpl-copy')), '<p>HEAD</p>|true', 'TPL-02: a copy keeps the header and the [variables]');
 select is((select count(*)::int from hr.sign_templates where (header_html is not null or footer_html is not null or bracket_variables) and id not in (pg_temp.v('tpl-doc'), pg_temp.v('tpl-copy'))), (select n from tpl02_before), 'TPL-02: no other template changed');
+
+-- MENU-EDITOR (owner, 2026-12-04): only an Admin arranges the sidebar; the layout is checked; null goes back to the standard menu.
+set local role authenticated;
+set local request.jwt.claim.sub = 'a0000000-0000-0000-0000-000000000006';
+select throws_ok($$select public.admin_menu_layout_save('{"groups":[{"id":"learning-management","items":["lms-courses"]}]}')$$, '42501', 'Only an Admin can change the menu.', 'MENU-EDITOR: a non-admin cannot change the menu');
+set local request.jwt.claim.sub = 'a0000000-0000-0000-0000-000000000004';
+select throws_ok($$select public.admin_menu_layout_save('{"groups":[{"id":"a","items":["x"]},{"id":"b","items":["x"]}]}')$$, '22023', 'A menu item is placed twice.', 'MENU-EDITOR: a link is placed once');
+select throws_ok($$select public.admin_menu_layout_save('{"groups":"x"}')$$, '22023', 'The menu layout is not valid.', 'MENU-EDITOR: the shape is checked');
+select throws_ok($$select public.admin_menu_layout_save(jsonb_build_object('groups', '[]'::jsonb, 'labels', jsonb_build_object('x', repeat('a', 61))))$$, '22023', 'Menu names are at most 60 characters.', 'MENU-EDITOR: names are at most 60 characters');
+select lives_ok($$select public.admin_menu_layout_save('{"groups":[{"id":"learning-management","label":"Training","items":["lms-courses"]}],"labels":{"lms-courses":"Programs"}}')$$, 'MENU-EDITOR: an admin saves the menu');
+select is((select layout->'labels'->>'lms-courses' from public.admin_menu_layout), 'Programs', 'MENU-EDITOR: staff read the saved menu');
+select lives_ok($$select public.admin_menu_layout_save(null)$$, 'MENU-EDITOR: back to the standard menu');
+reset role;
 
 select * from finish();
 rollback;

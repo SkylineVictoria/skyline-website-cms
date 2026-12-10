@@ -6,6 +6,11 @@ on:
   push:
     branches: [main]
   workflow_dispatch:
+    inputs:
+      suites:
+        description: "Which supabase/tests suites the database job runs (a regular expression; . runs every suite)"
+        required: false
+        default: "^avetmiss_"
 permissions:
   contents: read
 jobs:
@@ -47,5 +52,5 @@ jobs:
         run: node scripts/lab/staff-lab.mjs up
       - name: AVETMISS suites (no junk, NAT files, audit)
         env:
-          LAB_SQL_ONLY: '^avetmiss_'
+          LAB_SQL_ONLY: ${{ inputs.suites || '^avetmiss_' }}
         run: node scripts/lab/staff-lab.mjs sql

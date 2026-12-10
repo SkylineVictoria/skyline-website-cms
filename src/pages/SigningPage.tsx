@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import LoadingState from "@/components/ui/LoadingState";
 import { Button, Field, TextArea, TextInput } from "@/pages/admin/components/ui";
 import { supabase } from "@/pages/admin/lib/supabase";
 import { safeLogo } from "@/lib/brandCache";
@@ -290,12 +291,11 @@ export default function SigningPage() {
     return next;
   });
   const seenGroups = new Set<string>();
-  const missing = canSign ? view.fields.filter((f) => f.required && !auto(f) && ((f.type === "text" && !(values[f.id] ?? "").trim()) || (f.type === "checkbox" && values[f.id] !== "true" && !groupTicked(f))
-    || (f.type === "choice" && !values[f.id]))).filter((f) => { const g = fieldGroup(f.key); if (!g) return true; if (seenGroups.has(g.key)) return false; seenGroups.add(g.key); return true; }) : [];
+  // rule-policy: technical offer-autofill 2026-12-07 owner (OFFER-AUTOFILL): no pay-more answer, only the orientation date is entered, course / fee values come from LMS; fixed, no configurable value.
+  const missing = canSign ? view.fields.filter((f) => f.required && !auto(f) && ((f.type === "text" && !(values[f.id] ?? "").trim()) || (f.type === "checkbox" && values[f.id] !== "true" && !groupTicked(f))))
+    .filter((f) => { const g = fieldGroup(f.key); if (!g) return true; if (seenGroups.has(g.key)) return false; seenGroups.add(g.key); return true; }) : [];
   const sentValues = () => Object.fromEntries(Object.entries(values).filter(([id]) => !view?.fields.some((f) => f.id === id && auto(f))));
   const signatureReady = method === "typed" ? name.trim().length >= 2 : !!picture;
-  const choices = canSign ? view.fields.filter((f) => f.type === "choice") : [];
-  const setChoice = (id: string, answer: "YES" | "NO") => setValues((current) => ({ ...current, [id]: answer }));
   // Agent Application Form: the title comes from the list; the two referees need different emails (refused); the same contact name is a warning.
   const application = canSign && view.onboarding?.kind === "application" ? checkApplicationAnswers(Object.fromEntries(view.fields.filter((f) => f.type === "text" && f.key).map((f) => [f.key!, values[f.id] ?? ""])),
     { refereeEmailsDistinct: ruleText("agents.referee_emails_must_differ", "Must be different") !== "May be the same" }) : { error: null, warnings: [] };
@@ -417,7 +417,8 @@ export default function SigningPage() {
             <SigningDone testId="signing-mine" signedAt={view.recipient.signed_at ?? null} message={justSigned ? "Thank you, your signature is recorded." : "You have signed this document."}
               note="It will be complete when everyone required has signed, and a copy will be emailed to you then." />
           </section>
-            : offer ? <p className={`${card} text-sm text-foreground-700`}>Hello {view.recipient.name}. Read every page of your offer letter. Your initials go on every page, your signature and the date in the signature block, and you answer whether you elect to pay more than the required pre-paid fee. Then confirm the code we email you and sign at the bottom.{hasPayment || offerState?.hasPayment ? ` Your offer is accepted as soon as you sign; the ${depositLabel} initial deposit is paid by card on this page afterwards.` : ""}</p>
+            /* // rule-policy: technical offer-autofill 2026-12-07 owner (OFFER-AUTOFILL): no pay-more answer, only the orientation date is entered, course / fee values come from LMS; fixed, no configurable value. */
+            : offer ? <p className={`${card} text-sm text-foreground-700`}>Hello {view.recipient.name}. Read every page of your offer letter. Your initials go on every page, and your signature and the date in the signature block. Then confirm the code we email you and sign at the bottom.{hasPayment || offerState?.hasPayment ? ` Your offer is accepted as soon as you sign; the ${depositLabel} initial deposit is paid by card on this page afterwards.` : ""}</p>
             : view.onboarding ? <p className={`${card} text-sm text-foreground-700`} data-testid="onboarding-intro">Hello {view.recipient.name}. These are the agent onboarding documents for <strong>{view.onboarding.agencyName}</strong>: the Agent Application Form (pages 1 to {view.onboarding.formPages}) and the Agent Agreement (from page {view.onboarding.formPages + 1}). What we already hold is printed. Fill in the highlighted fields, answer each Yes / No question, give two references, then sign once at the bottom: your signature goes on both documents.</p>
             : <p className={`${card} text-sm text-foreground-700`}>Hello {view.recipient.name}. You are signing as <strong>{view.recipient.role}</strong>. Read the complete document, fill in the highlighted fields, then sign at the bottom.</p>}
           {view.message && !mine && !complete && <p className="whitespace-pre-wrap rounded-xl border border-background-200 bg-white p-3 text-sm"><span className="font-semibold">Message from the sender: </span>{view.message}</p>}
@@ -455,10 +456,8 @@ export default function SigningPage() {
                   onChange={(e) => setText(f, e.target.value)} className={`${frame} px-1 text-base leading-none sm:text-sm`} style={style} />;
                 if (f.type === "checkbox") return <label key={f.id} data-field={f.id} className={`${frame} flex cursor-pointer items-center justify-center`} style={style} title={f.label || "Checkbox"}>
                   <input type="checkbox" aria-label={f.label || "Checkbox"} checked={values[f.id] === "true"} onChange={(e) => setTick(f, e.target.checked)} className="h-full w-full cursor-pointer" /></label>;
-                if (f.type === "choice") return <div key={f.id} data-field={f.id} role="radiogroup" aria-label={f.label} title={f.label} className={`${frame} flex items-stretch gap-0.5 p-0.5`} style={style}>
-                  {(["YES", "NO"] as const).map((answer) => <button key={answer} type="button" role="radio" aria-checked={values[f.id] === answer} onClick={() => setChoice(f.id, answer)}
-                    className={`flex-1 rounded-sm text-2xs font-semibold leading-none sm:text-xs ${values[f.id] === answer ? "bg-primary-600 text-white" : "bg-white/90 text-primary-800"}`}>{answer}</button>)}
-                </div>;
+                // OFFER-AUTOFILL (owner 2026-12-07): no "elect to pay more" answer; the student pays exactly the initial deposit.
+                if (f.type === "choice") return null;
                 const text = f.type === "signature" ? (method === "typed" ? name || "Sign here" : picture ? "" : "Sign here") : f.type === "initials" ? initialsOf(name) || "Initials" : f.type === "name" ? name || "Your name" : "Date when you sign";
                 return <button key={f.id} type="button" data-field={f.id} onClick={() => signPanel.current?.scrollIntoView({ behavior: "smooth", block: "center" })}
                   className={`absolute flex items-center overflow-hidden rounded-sm border-2 border-dashed border-primary-500 bg-primary-50/70 px-1 text-left text-2xs font-semibold text-primary-800 sm:text-xs ${f.type === "signature" || f.type === "initials" ? "italic" : ""}`} style={style}>
@@ -480,15 +479,6 @@ export default function SigningPage() {
               {tokenLabels.map((label) => { const name = tokenFieldName(label); const lacking = !answerOf(label).trim(); return <Field key={label} label={name} required>
                 <TextInput value={answerOf(label)} maxLength={500} aria-invalid={lacking} data-testid={`detail-${name.replace(/\s+/g, "-").toLowerCase()}`} className="!text-base"
                   onChange={(e) => { const first = view!.fields.find((f) => f.label === label)!; setText(first, e.target.value); }} /></Field>; })}
-            </fieldset>}
-            {choices.length > 0 && <fieldset className="space-y-2 rounded-lg border border-background-200 bg-background-50 p-3" data-testid="offer-choices">
-              <legend className="px-1 text-sm font-semibold">Your answer</legend>
-              {choices.map((f) => <div key={f.id} className="flex flex-wrap items-center gap-3">
-                <span className="text-sm text-foreground-800">{f.label}<span className="text-red-600"> *</span></span>
-                <div role="radiogroup" aria-label={f.label} className="flex gap-2">{(["YES", "NO"] as const).map((answer) =>
-                  <label key={answer} className={`flex cursor-pointer items-center gap-2 rounded-full border px-4 py-1.5 text-sm font-medium ${values[f.id] === answer ? "border-primary-500 bg-primary-500 text-background-50" : "border-background-300 bg-white"}`}>
-                    <input type="radio" name={`choice-${f.id}`} value={answer} checked={values[f.id] === answer} onChange={() => setChoice(f.id, answer)} className="sr-only" data-testid={`choice-${answer.toLowerCase()}`} />{answer}</label>)}</div>
-              </div>)}
             </fieldset>}
             {application.error && <p role="alert" className="rounded-lg border border-red-200 bg-red-50 p-3 text-sm" data-testid="application-error">{application.error}</p>}
             {application.warnings.map((w) => <p key={w} role="status" className="rounded-lg border border-amber-200 bg-amber-50 p-3 text-sm" data-testid="application-warning">{w}</p>)}
@@ -528,7 +518,7 @@ export default function SigningPage() {
             <div className="flex flex-wrap gap-3"><Button type="button" variant="danger" disabled={busy} onClick={() => void decline()}>Yes, decline</Button><Button type="button" variant="outline" disabled={busy} onClick={() => setDeclining(false)}>Go back</Button></div>
           </div>}
         </>}
-      </> : !error && <p role="status" className={`${card} flex items-center gap-2 text-sm text-foreground-600`}><i className="ri-loader-4-line animate-spin text-base text-primary-600" aria-hidden="true" />Opening your document…</p>}
+      </> : !error && <div className={card}><LoadingState variant="panel" label="Opening your document" /></div>}
     </div>
     {/* Phone: the one next action stays in reach at the bottom of the screen. */}
     {hasBottomBar && <div className="fixed inset-x-0 bottom-0 z-10 flex gap-2 border-t border-background-200 bg-white p-3 shadow-[0_-4px_12px_rgba(0,0,0,0.06)] sm:hidden" data-testid="bottom-bar">

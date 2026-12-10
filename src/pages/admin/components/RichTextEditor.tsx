@@ -1,4 +1,5 @@
 import { useEffect, useId, useRef, useState, type MouseEvent } from "react";
+import LoadingState from "@/components/ui/LoadingState";
 import { BRACKET_TOKEN, isTokenName, MAX_IMAGE_CHARS, sanitizeRichHtml } from "../../../../supabase/functions/_shared/rich-html";
 import { lookupVariable, type TemplateVariable } from "../../../../supabase/functions/_shared/template-variables";
 import { CURLY_TOKEN, LETTER_GROUPS, isBlockMarker, parseCurly, unmappedTokens, type LetterVariable } from "../../../../supabase/functions/_shared/letter-variables";
@@ -942,7 +943,7 @@ export default function RichTextEditor({
             <input type="search" value={varSearch} onChange={(e) => setVarSearch(e.target.value)} placeholder="Search variables" aria-label="Search variables"
               className="mb-2 h-8 w-full rounded border border-background-300 bg-background-50 px-2 text-xs focus:border-primary-400 focus:outline-none" />
             <div className="max-h-[52vh] space-y-2 overflow-y-auto pr-1">
-              {registry.length === 0 ? <p className="text-xs text-foreground-500">Loading variables…</p> : LETTER_GROUPS.map((group) => {
+              {registry.length === 0 ? <LoadingState variant="list" rows={4} label="Loading variables" /> : LETTER_GROUPS.map((group) => {
                 const q = varSearch.trim().toLowerCase();
                 const list = registry.filter((v) => v.group === group && (!q || `${v.label} ${v.key} ${v.group}`.toLowerCase().includes(q)))
                   // The logo from Website Settings comes first in Institute: it is what a header needs most.

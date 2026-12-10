@@ -1,7 +1,8 @@
 import { useCallback, useEffect, useState, type ReactNode } from "react";
+import LoadingState from "@/components/ui/LoadingState";
 import { Link, useLocation, useParams, useSearchParams } from "react-router-dom";
 import { STAFF_EMPLOYEES_PATH, staffCandidatePath } from "@/pages/admin/lib/staffRoutes";
-import { Badge, Button, Card, Field, Modal, PageHeader, Select, TextArea, TextInput } from "@/pages/admin/components/ui";
+import { Badge, Button, Card, Field, Modal, PageHeader, Select, TextArea, TextInput, SidePopups } from "@/pages/admin/components/ui";
 import {
   StaffAdminError, adminStaffSigning, adminDeactivateStaff, adminListStaff, adminOnboarding, adminOnboardingCheck, adminOnboardingExtras, adminReactivateStaff, adminReopenStaff, adminReviewStaffDocument, adminStaffDetail, staffAdminActions, staffDocumentUrl,
   type OnboardingCheck, type OnboardingExtras, type OnboardingSection, type StaffAdminResult, type StaffDetail, type StaffDocument, type StaffEmail, type StaffEmployment, type StaffOnboarding, type StaffSigning,
@@ -20,7 +21,12 @@ import { money } from "@/lib/hrTime";
 import { EMPLOYMENT_TYPE_LABEL, JOB_APPLICATION_STATUS_LABEL } from "@/lib/jobs";
 import { PAY_TYPE_LABEL } from "../../../supabase/functions/_shared/hr-template";
 import PaySetupCard from "@/pages/admin/components/hrms/PaySetupCard";
+import StaffStatusPick from "@/pages/admin/components/hrms/StaffStatusPick";
+import { staffCoursesGet, staffCoursesSet, forgetCourseTrainers } from "@/pages/admin/lib/courseTrainers";
+import { CoursesMultiSelect } from "@/pages/admin/lib/courseTrainersUi";
+import { rto, type RtoCourse } from "@/pages/admin/lib/rto";
 import BankDetailsCard from "@/pages/admin/components/hrms/BankDetailsCard";
+import { formatPhone } from "../../../supabase/functions/_shared/validation/phone";
 import {
   EMAIL_KIND_LABEL, EMPLOYEE_ACTION, EXPIRING_SOON_DAYS, EMPLOYEE_ACTION_TARGET, ONBOARDING_STAGE_HINT, STAFF_DOC_LABEL, STAFF_STATUS_LABEL, STAFF_STATUS_TONE, employeeActions, expiryState, staffChecklist, staffDocSlug,
   type EmployeeAction, type StaffDocCategory, type StaffRole,
@@ -109,7 +115,11 @@ function ExtractedDetails({ doc }: { doc: StaffDocument }) {
 /** Offer details (position, job type, start date, pay, hours, pay cycle, location, manager, award) can be set from Add employee until the offer goes out. */
 const OFFER_DETAILS_STATUSES: readonly string[] = ["applied", "invited", "documents_submitted"];
 
+// DRAWERS-ONLY (owner 2026-12-09: "in place of a popup can we only use a drawer"): every popup on this screen slides in from the right.
 export default function StaffOnboardingDetail() {
+  return <SidePopups><StaffOnboardingDetailScreen /></SidePopups>;
+}
+function StaffOnboardingDetailScreen() {
   const { id = "" } = useParams();
   const [params, setParams] = useSearchParams();
   const [detail, setDetail] = useState<StaffDetail | null>(null);
@@ -119,6 +129,7 @@ export default function StaffOnboardingDetail() {
   const [checkBusy, setCheckBusy] = useState("");
   const [payOpen, setPayOpen] = useState(false);
   const [offerOpen, setOfferOpen] = useState<"send" | "resend" | null>(null);
+  const [offerAuto, setOfferAuto] = useState(false); // SAVE-AND-SEND: the offer drawer sends at once when the letter is ready
   const [emailReject, setEmailReject] = useState(true);
   const [error, setError] = useState("");
   const location = useLocation();
@@ -129,6 +140,11 @@ export default function StaffOnboardingDetail() {
   const [role, setRole] = useState<StaffRole>("trainer");
   const [joiningDate, setJoiningDate] = useState("");
   const [confirmAdmin, setConfirmAdmin] = useState(false);
+  // COURSE-TRAINERS-ONLY (owner 2026-12-09: "when a trainer is getting active we must select his courses"): the courses a Trainer
+  // teaches are picked on Activate / Reactivate and saved first (staff_courses_set); the database refuses a Trainer without courses.
+  // rule-policy: technical course-trainers-only 2026-12-09 owner (COURSE-TRAINERS-ONLY): at least one course for a Trainer; no configurable value.
+  const [actCourses, setActCourses] = useState<string[]>([]);
+  const [courseList, setCourseList] = useState<RtoCourse[]>([]);
   const [busy, setBusy] = useState(false);
   const [dialogError, setDialogError] = useState("");
   const [shownLink, setShownLink] = useState<{ link: string; expiresAt?: string } | null>(null);
@@ -160,7 +176,13 @@ export default function StaffOnboardingDetail() {
     setAction(next); setNote(""); setNotify(true); setConfirmAdmin(false); setDialogError("");
     setRole(detail?.roles.find((r) => !r.revokedAt)?.role ?? detail?.application.requested_role ?? "trainer");
     setJoiningDate(detail?.employment?.joiningDate ?? "");
+    if (next === "activate" || next === "reactivate") {
+      setActCourses([]);
+      if (!courseList.length) rto<RtoCourse[]>("course_list").then(setCourseList).catch(() => setCourseList([]));
+      if (detail) staffCoursesGet(detail.profile.id).then((r) => setActCourses(r.filter((x) => x.status === "confirmed").map((x) => x.courseId))).catch(() => undefined);
+    }
   };
+  const needsCourses = (action === "activate" && role === "trainer") || (action === "reactivate" && (detail?.roles.find((r) => !r.revokedAt)?.role ?? "") === "trainer");
 
   const run = async (): Promise<StaffAdminResult | StaffDetail | null> => {
     const pid = detail!.profile.id;
@@ -171,11 +193,15 @@ export default function StaffOnboardingDetail() {
       case "send_reupload_link": return staffAdminActions.sendLink(pid, "reupload");
       case "revoke_link": return staffAdminActions.revokeLink(pid);
       case "withdraw_offer": return staffAdminActions.withdrawOffer(pid, note.trim());
-      case "activate": return staffAdminActions.activate(pid, role, joiningDate, confirmAdmin);
+      case "activate":
+        if (needsCourses) { await staffCoursesSet(pid, actCourses, "onboarding"); forgetCourseTrainers(); }
+        return staffAdminActions.activate(pid, role, joiningDate, confirmAdmin);
       case "resend_activation": return staffAdminActions.resendActivation(pid);
       case "reject": return staffAdminActions.reject(pid, note.trim(), notify);
       case "deactivate": return adminDeactivateStaff(pid, note.trim());
-      case "reactivate": return adminReactivateStaff(pid, note.trim());
+      case "reactivate":
+        if (needsCourses) { await staffCoursesSet(pid, actCourses, "manual"); forgetCourseTrainers(); }
+        return adminReactivateStaff(pid, note.trim());
       case "reopen": return adminReopenStaff(pid, note.trim());
       default: return null;
     }
@@ -189,6 +215,7 @@ export default function StaffOnboardingDetail() {
       if (!/^\d{4}-\d{2}-\d{2}$/.test(joiningDate)) { setDialogError("Enter the joining date."); return; }
       if (role === "admin" && !confirmAdmin) { setDialogError("Tick the box to confirm this person should become an Admin."); return; }
     }
+    if (needsCourses && !actCourses.length) { setDialogError("Pick the courses this trainer teaches."); return; }
     // Status check: refuse if someone else changed this person since the page was loaded (the server checks again).
     const fresh = await adminStaffDetail(detail.profile.id).catch(() => null);
     if (fresh && fresh.profile.status !== detail.profile.status) {
@@ -257,13 +284,14 @@ export default function StaffOnboardingDetail() {
   };
 
   if (error && !detail) return <div><PageHeader title="Staff member" /><p role="alert" className={ALERT}>{error}</p></div>;
-  if (!detail) return <p className="text-sm text-foreground-600" role="status">Loading…</p>;
+  if (!detail) return <LoadingState variant="page" label="Loading staff member" />;
   const { profile, application, summary } = detail;
   const activeRole = detail.roles.find((r) => !r.revokedAt)?.role;
   const openOffer = detail.offers.find((o) => !o.withdrawnAt && !o.signedAt) ?? null;
   const signedOffer = detail.offers.find((o) => o.signedAt) ?? null;
   const liveLinks = detail.invites.filter((i) => i.state === "live");
   const openJob = detail.jobApplications.find((j) => j.status === "applied") ?? null;
+  const statusPick = profile.status === "active" || profile.status === "inactive";
   const actions = employeeActions({
     status: profile.status,
     liveDocumentLink: liveLinks.some((i) => i.purpose !== "offer"),
@@ -281,7 +309,8 @@ export default function StaffOnboardingDetail() {
   const stageHint = flow && !flow.closed ? ONBOARDING_STAGE_HINT[flow.stage] : null;
   const employment = detail.employment;
   const joining = employment?.joiningDate ?? null;
-  const canReview = profile.status === "documents_submitted";
+  // REVIEW-AFTER-OFFER (owner 2026-12-09): the offer now goes first, so documents are reviewed at any stage once submitted (the database checks the same).
+  const canReview = !["applied", "invited", "rejected", "inactive"].includes(profile.status);
   const address = [profile.address_street, profile.address_line2, profile.address_suburb, profile.address_state, profile.address_postcode, profile.address_country].filter(Boolean).join(", ");
   const checklist = staffChecklist(detail.documents, profile.is_australian_citizen);
   // A failure stops counting once an email of the same kind was sent later (same rule as hr.staff_email_failed and the list badge).
@@ -317,13 +346,23 @@ export default function StaffOnboardingDetail() {
       <PageHeader title={name}
         description={`${activeRole ? `Role: ${ROLE_LABEL[activeRole]} · ` : ""}${employment?.jobTitle ? `${employment.jobTitle} · ` : ""}Documents approved ${summary.approved}/${summary.required}${joining ? ` · Joining ${new Date(`${joining}T00:00:00`).toLocaleDateString()}` : ""}`}
         actions={<>
-          <span data-testid="staff-detail-status"><Badge tone={STAFF_STATUS_TONE[profile.status]}>{STAFF_STATUS_LABEL[profile.status]}</Badge></span>
-          <MessagePersonButton kind="staff" refId={profile.id} name={name} />
-          {actions.map((a, i) => (
+          {/* TRAINER-STATUS-COURSES (owner 2026-12-09): Active / Inactive is a drop-down; Active for a Trainer asks for their courses first. */}
+          <span data-testid="staff-detail-status">{statusPick
+            ? <StaffStatusPick id={profile.id} name={name} status={profile.status} isTrainer={activeRole === "trainer"} size="md"
+                onDone={(m) => { setError(""); setNotice(m); void load(); }} onError={setError} />
+            : <Badge tone={STAFF_STATUS_TONE[profile.status]}>{STAFF_STATUS_LABEL[profile.status]}</Badge>}</span>
+          {/* OFFER-FOCUS (owner 2026-12-09: "remove Withdraw / reject, Send document link, Add pay details, Message"): while the offer
+              details are open, the header keeps only the status; the form's own buttons do the work. */}
+          {payOpen ? null : <MessagePersonButton kind="staff" refId={profile.id} name={name} />}
+          {payOpen ? null : actions.filter((a) => !(statusPick && (a === "deactivate" || a === "reactivate"))).map((a, i) => (
             <Button key={a} variant={EMPLOYEE_ACTION[a].danger ? "outline" : i === 0 ? "primary" : "outline"} onClick={() => openAction(a)} data-testid={`staff-action-${a}`}>{EMPLOYEE_ACTION[a].label}</Button>
           ))}
         </>} />
       {error ? <p role="alert" className={`mb-4 ${ALERT}`}>{error}</p> : null}
+      {payOpen && pay ? <PayDetailsDialog inline position={detail.application.requested_role ? ROLE_LABEL[detail.application.requested_role] : undefined} profileId={profile.id} current={pay} courses={flow?.courses} onClose={() => setPayOpen(false)}
+        onSaved={(next) => { setPayOpen(false); setFlow(next); setNotice("The pay details were saved. You can send the offer letter now."); void load(); }}
+        onSent={(next, result, message) => { setPayOpen(false); setFlow(next); if (result.link) setShownLink({ link: result.link, expiresAt: result.expiresAt }); setNotice(message); void load(); }} /> : null}
+      {payOpen ? null : <>
       {notice ? <p role="status" className={`mb-4 ${NOTICE}`} data-testid="staff-notice">{notice}</p> : null}
       {failedEmails.length ? (
         <p className={`mb-4 ${ALERT}`} data-testid="staff-email-failed">
@@ -375,7 +414,7 @@ export default function StaffOnboardingDetail() {
         <Card className="p-5">
           <h2 className="mb-3 font-heading text-base font-bold text-foreground-950">Details</h2>
           <dl className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
-            <Row label="Email">{profile.email}</Row><Row label="Mobile">{profile.phone_e164}</Row>
+            <Row label="Email">{profile.email}</Row><Row label="Mobile">{formatPhone(profile.phone_e164)}</Row>
             <Row label="Date of birth">{profile.date_of_birth}</Row><Row label="Address">{address}</Row>
             <Row label="Australian citizen">{profile.is_australian_citizen === null ? "" : profile.is_australian_citizen ? "Yes" : "No"}</Row>
             <Row label="Nationality">{profile.nationality}</Row><Row label="Passport number">{profile.passport_number}</Row>
@@ -443,7 +482,7 @@ export default function StaffOnboardingDetail() {
       {tab === "documents" ? (<>
         <Card className="p-5">
           <h2 className="mb-3 font-heading text-base font-bold text-foreground-950">Documents</h2>
-          {!canReview ? <p className="mb-3 text-xs text-foreground-600">{profile.status === "applied" || profile.status === "invited" ? "Documents can be reviewed once they are submitted." : "Reviews are made while the documents are submitted (before the offer)."}</p> : null}
+          {!canReview ? <p className="mb-3 text-xs text-foreground-600">{profile.status === "applied" || profile.status === "invited" ? "Documents can be reviewed once they are submitted." : "Documents are not reviewed at this stage."}</p> : null}
           <ul className="space-y-4" data-testid="staff-documents">
             {checklist.map((item) => (
               <li key={item.kind.category}>
@@ -594,6 +633,7 @@ export default function StaffOnboardingDetail() {
         )}
       </div></Card>
       </>) : null}
+      </>}
 
       <Modal open={preview !== null} title={preview?.title ?? ""} onClose={() => setPreview(null)}
         footer={<>{preview ? <a href={preview.url} target="_blank" rel="noopener noreferrer" className="mr-auto text-sm font-semibold text-primary-700">Open in a new tab</a> : null}<Button variant="outline" onClick={() => setPreview(null)}>Close</Button></>}>
@@ -653,6 +693,12 @@ export default function StaffOnboardingDetail() {
                 ) : <p className="text-xs text-foreground-600">A Trainer gets My HR but no admin console access.</p>}
               </>
             ) : null}
+            {needsCourses ? <Field label="Courses they teach" required>
+              <div data-testid="staff-activate-courses">
+                <p className="mb-1.5 text-xs text-foreground-600">A trainer can only be put on the batches and classes of these courses (CoE, VoE, PreReq and catch-up).</p>
+                <CoursesMultiSelect courses={courseList} value={actCourses} onChange={setActCourses} />
+              </div>
+            </Field> : null}
             {action === "reject" ? (
               <label className="flex cursor-pointer items-start gap-2.5 text-sm text-foreground-800">
                 <input type="checkbox" checked={notify} onChange={(e) => setNotify(e.target.checked)} className="mt-0.5 h-4 w-4" data-testid="staff-reject-notify" />
@@ -665,10 +711,8 @@ export default function StaffOnboardingDetail() {
         ) : null}
       </Modal>
 
-      {payOpen && pay ? <PayDetailsDialog profileId={profile.id} current={pay} onClose={() => setPayOpen(false)}
-        onSaved={(next) => { setPayOpen(false); setFlow(next); setNotice("The pay details were saved. You can send the offer letter now."); void load(); }} /> : null}
-      {offerOpen ? <SendOfferDialog profileId={profile.id} name={name} email={profile.email} resend={offerOpen === "resend"} onClose={() => { setOfferOpen(null); void load(); }}
-        onDone={(result, message) => { setOfferOpen(null); if (result.link) setShownLink({ link: result.link, expiresAt: result.expiresAt }); setNotice(message); void load(); }} /> : null}
+      {offerOpen ? <SendOfferDialog profileId={profile.id} name={name} email={profile.email} resend={offerOpen === "resend"} autoSend={offerAuto && offerOpen === "send"} onClose={() => { setOfferOpen(null); setOfferAuto(false); void load(); }}
+        onDone={(result, message) => { setOfferOpen(null); setOfferAuto(false); if (result.link) setShownLink({ link: result.link, expiresAt: result.expiresAt }); setNotice(message); void load(); }} /> : null}
 
       {editingEmployment ? <EmploymentDialog profileId={profile.id} employment={employment} onClose={() => setEditingEmployment(false)}
         onSaved={(next) => { setEditingEmployment(false); setDetail(next); setNotice("The employment details were saved."); }} /> : null}

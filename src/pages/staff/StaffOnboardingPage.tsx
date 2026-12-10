@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent, type ReactNode } from "react";
+import LoadingState from "@/components/ui/LoadingState";
 import { Button } from "@/pages/admin/components/ui";
 import { PhoneInput } from "@/components/feature/applicationInputs";
 import AddressFields from "@/components/shared/wizard/AddressFields";
@@ -13,8 +14,11 @@ import { STAFF_WIZARD_STEPS, type WizardExtractionState } from "@/pages/agency/l
 import type { StaffDocument } from "@/lib/staffApi";
 import SignaturePad from "@/components/signing/SignaturePad";
 import EmailCodeGate from "./components/EmailCodeGate";
+import BulkDocumentUpload from "@/pages/agency/components/BulkDocumentUpload";
+import { guessDocumentType } from "@/pages/agency/lib/bulkDocuments";
+import type { PendingUpload } from "@/pages/agency/lib/wizardConfig";
 import { FieldError as SaveError, LinkInvalidError, myOfferApi, onboarding, takeLinkToken, type OnboardingView } from "@/lib/staffOnboardingApi";
-import { STAFF_WIZARD, detailsOf, isBeingRead, licenceGaveAddress, prefillNote, stepComplete, stepFields, taxSuperRows, wizardProblems, type PrefillField, type StaffWizardStepId } from "@/lib/staffOnboardingWizard";
+import { PREFILL_SOURCE, STAFF_WIZARD, detailsOf, isBeingRead, licenceGaveAddress, prefillNote, prefillValue, stepComplete, stepFields, taxSuperRows, wizardProblems, type PrefillField, type StaffWizardStepId } from "@/lib/staffOnboardingWizard";
 import { STAFF_DOC_LABEL, staffDocKinds, todayIso, type StaffDocCategory } from "@/lib/staffStatus";
 import { formatPhone } from "../../../supabase/functions/_shared/validation/identifiers";
 import { JOB_TYPE_LABEL, PAY_TYPE_LABEL } from "../../../supabase/functions/_shared/hr-template";
@@ -101,7 +105,7 @@ export default function StaffOnboardingPage() {
       </Shell>
     );
   }
-  if (!view) return <Shell>{error ? <p role="alert" className={ALERT}>{error}</p> : <p className="text-sm text-foreground-600" role="status">Opening your application…</p>}</Shell>;
+  if (!view) return <Shell>{error ? <p role="alert" className={ALERT}>{error}</p> : <LoadingState variant="panel" label="Opening your application" />}</Shell>;
 
   if (!view.readOnly && view.mode !== "reupload") {
     return (
@@ -200,6 +204,9 @@ function SourceNote({ field, value, documents, onUse }: { field: PrefillField; v
   const note = prefillNote(field, value, documents);
   if (!note) return null;
   if (note.kind === "reading") return <p className="mt-1 flex items-center gap-1.5 text-xs text-foreground-500" data-source={note.kind}><i className="ri-loader-4-line animate-spin" aria-hidden="true" />{note.text}</p>;
+  // PASSPORT-FILL (owner 2026-12-09: "don't show these error messages"): blank fields are filled from the document; a value the
+  // person typed differently, or something not read, shows no warning (the admin checks the documents).
+  if (note.kind === "differs" || note.kind === "unread") return null;
   if (note.kind === "match") return <p className="mt-1 flex items-center gap-1.5 text-xs font-medium text-accent-800" data-source={note.kind} data-testid={`staff-source-${field}`}><i className="ri-file-shield-2-line" aria-hidden="true" />{note.text}</p>;
   return (
     <div className={`mt-1.5 rounded-md border px-2.5 py-1.5 text-xs ${note.kind === "expired" ? "border-red-200 bg-red-50 text-red-800" : "border-amber-200 bg-amber-50 text-amber-900"}`} role="status" data-source={note.kind} data-testid={`staff-source-${field}`}>
@@ -211,6 +218,9 @@ function SourceNote({ field, value, documents, onUse }: { field: PrefillField; v
   );
 }
 
+/** STAFF-BULK-SAME: which staff document a file name suggests (the student's guess, plus the void cheque). */
+const staffGuess = (name: string): string => /cheque|check|bank ?letter/i.test(name) ? "cheque" : guessDocumentType(name);
+
 const readStep = (): number => { try { const n = Number(window.sessionStorage.getItem(STEP_KEY)); return Number.isInteger(n) && n >= 0 && n < STAFF_WIZARD.length ? n : 0; } catch { return 0; } };
 const row = (label: string, value: ReactNode) => (
   <div key={label} className="flex justify-between gap-3 text-sm"><dt className="shrink-0 text-foreground-500">{label}</dt><dd className="min-w-0 break-words text-right font-medium text-foreground-900">{value || "—"}</dd></div>
@@ -220,8 +230,24 @@ const EMPTY_BANK: BankDetails = { accountName: "", bsb: "", accountNumber: "" };
 
 function Wizard({ view, token, onChange, onError }: Props) {
   const [step, setStep] = useState(readStep);
-  // The documents step shows one document type per screen (as the student application does): Passport, Visa, Driving licence, ...
-  const [docIndex, setDocIndex] = useState(0);
+  // UPLOAD-ALL (owner 2026-12-09): every document type on one screen; true while a file is still uploading.
+  const [uploadingDocs, setUploadingDocs] = useState(false);
+  // STAFF-BULK-SAME (owner 2026-12-09: "pick the same UI as the student"): the student's bulk upload screen (BulkDocumentUpload) with
+  // the staff documents; each file is sorted by its name (document-classify serves students only) or the person says what it is, as on
+  // the student's screen when scanning is unavailable; the upload checks the file is that document and reads it.
+  // rule-policy: technical staff-bulk-same 2026-12-09 owner (STAFF-BULK-SAME): the student's bulk upload screen on the staff link; the checks are unchanged. No configurable value.
+  const [pending, setPending] = useState<PendingUpload[]>([]);
+  const [bulkProblem, setBulkProblem] = useState<Record<string, string>>({});
+  const uploadingAll = pending.some((p) => !p.error);
+  // A reading that takes over two minutes (the page stops checking then) no longer holds Continue: the details can be typed.
+  const [readingStalled, setReadingStalled] = useState(false);
+  const anyReading = view.documents.some((d) => isBeingRead(d));
+  useEffect(() => {
+    setReadingStalled(false);
+    if (!anyReading) return;
+    const t = window.setTimeout(() => setReadingStalled(true), 120000);
+    return () => window.clearTimeout(t);
+  }, [anyReading]);
   const [details, setDetails] = useState<StaffDetails>(() => detailsOf(view.profile as unknown as Record<string, unknown>));
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [save, setSave] = useState<SaveState>("idle");
@@ -261,7 +287,7 @@ function Wizard({ view, token, onChange, onError }: Props) {
   useEffect(() => {
     if (firstRender.current) { firstRender.current = false; return; }
     top.current?.scrollIntoView({ block: "start", behavior: "smooth" });
-  }, [step, docIndex]);
+  }, [step]);
 
   // Reading a document fills EMPTY details on the server: take those in without overwriting what the person is typing.
   const served = useMemo(() => detailsOf(view.profile as unknown as Record<string, unknown>), [view.profile]);
@@ -390,6 +416,27 @@ function Wizard({ view, token, onChange, onError }: Props) {
     finally { setSubmitting(false); }
   };
 
+  // PASSPORT-FILL (owner 2026-12-09): every blank field a read document can give is filled with what it shows (names in normal case);
+  // document expiry dates too. Typed values are never replaced.
+  // rule-policy: technical passport-fill 2026-12-09 owner (PASSPORT-FILL): blank fields filled from the read documents; the checks are unchanged. No configurable value.
+  useEffect(() => {
+    const nameCase = (v: string) => v.toLowerCase().replace(/(^|[\s'-])(\p{L})/gu, (_m, a: string, b: string) => a + b.toUpperCase());
+    for (const key of Object.keys(PREFILL_SOURCE) as PrefillField[]) {
+      if (key.startsWith("expiry:")) continue;
+      const field = key as StaffTextField;
+      if (String(latest.current[field] ?? "").trim()) continue;
+      const read = prefillValue(key, documents);
+      if (!read) continue;
+      edit(field, /_name$/.test(field) ? nameCase(read) : read);
+    }
+    for (const doc of documents) {
+      if (doc.expiryDate || isBeingRead(doc) || (doc.category !== "Passport" && doc.category !== "Visa")) continue;
+      const read = prefillValue(`expiry:${doc.category}` as PrefillField, documents);
+      if (read && read >= todayIso()) void setDocumentExpiry(doc, read);
+    }
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [documents]);
+
   const setDocumentExpiry = async (doc: StaffDocument, value: string) => {
     const key = doc.category;
     if (!/^\d{4}-\d{2}-\d{2}$/.test(value) || Number(value.slice(0, 4)) < 1990) return; // still being typed
@@ -406,31 +453,64 @@ function Wizard({ view, token, onChange, onError }: Props) {
     return found ? [{ kind, step: { ...found, subtitle: kind.required ? `Required. ${found.subtitle}` : found.subtitle } }] : [];
   });
   const requiredKinds = kinds.filter((k) => k.required);
+  // STAFF-BULK-SAME: the student's bulk screen fed with the staff documents.
+  const bulkSteps = docSteps.map(({ kind, step: s }) => ({
+    step: s, required: kind.required,
+    docs: documents.filter((d) => d.category === kind.category).map(toWizardDocument),
+    pending: pending.filter((p) => p.category === kind.category),
+    problem: bulkProblem[s.id],
+  }));
+  const BULK_WHAT: Record<string, string> = { passport: "the photo page", visa: "your visa grant notice or VEVO record", licence: "front and back; an Australian licence fills in your address",
+    cheque: "a void cheque or bank letter with your account name, BSB and number", academic: "transcripts, certificates or diplomas", english: "IELTS, PTE, TOEFL or another English test" };
+  const bulkNeeded = bulkSteps.map((s) => ({ id: s.step.id, title: s.step.title, what: BULK_WHAT[s.step.id] ?? s.step.subtitle, icon: s.step.icon, optional: !s.required }));
+  const bulkUpload = (stepId: string, files: File[]) => {
+    const found = docSteps.find((d) => d.step.id === stepId);
+    if (!found) return;
+    const adapter = linkAdapter(token, onChange);
+    setBulkProblem((prev) => ({ ...prev, [stepId]: "" }));
+    for (const file of found.kind.multiple ? files : files.slice(0, 1)) {
+      const key = crypto.randomUUID();
+      setPending((prev) => [...prev, { key, category: found.kind.category, file }]);
+      const replaces = found.kind.multiple ? undefined : documents.find((d) => d.category === found.kind.category)?.id;
+      void adapter.upload(found.kind, file, null, replaces, (fraction) => setPending((prev) => prev.map((p) => (p.key === key ? { ...p, progress: fraction } : p))))
+        .then(() => setPending((prev) => prev.filter((p) => p.key !== key)),
+          (e: unknown) => { setPending((prev) => prev.filter((p) => p.key !== key)); setBulkProblem((prev) => ({ ...prev, [stepId]: e instanceof Error ? e.message : "The upload failed." })); });
+    }
+  };
   const uploadedRequired = requiredKinds.filter((k) => documents.some((d) => d.category === k.category)).length;
-  const docAt = Math.min(docIndex, Math.max(0, docSteps.length - 1));
   const onDocs = current.id === "documents";
   const hasDoc = (category: string) => documents.some((d) => d.category === category);
-  const moreDocs = onDocs && docAt < docSteps.length - 1;
-  /** Continue: the next document screen while there is one (a required document must be uploaded first), then the next step. */
+  // UPLOAD-ALL (owner 2026-12-09: "allow the employee to upload all with a clear message, AI scanning for all; till then Next is disabled"):
+  // every document on one screen; Continue waits while a file uploads or is being read, then needs the citizen answer and the required files.
+  // rule-policy: technical upload-all 2026-12-09 owner (UPLOAD-ALL): Continue waits for uploads and readings; the required list mirrors hr.staff_required_categories. No configurable value.
+  const readingNow = documents.some((d) => isBeingRead(d));
+  const docsBusy = onDocs && (uploadingDocs || uploadingAll || (readingNow && !readingStalled));
+  // UPLOAD-ALL-ONLY (owner 2026-12-09: "no need [for the citizen question or the one-by-one slots], only Upload all"): whether they are
+  // an Australian citizen comes from the passport (nationality, citizenship or issuing country), or "no" once a visa is uploaded; the
+  // question shows only when the passport was read and says neither.
+  // rule-policy: technical upload-all-only 2026-12-09 owner (UPLOAD-ALL-ONLY): citizenship from the read passport; the document rules are unchanged. No configurable value.
+  const passportDoc = documents.find((d) => d.category === "Passport");
+  const citizenRead: boolean | null = (() => {
+    if (documents.some((d) => d.category === "Visa")) return false;
+    if (!passportDoc || isBeingRead(passportDoc)) return null;
+    const said = ["nationality", "citizenship", "issuing_country"].map((k) => String(passportDoc.extracted?.[k] ?? "").trim()).filter(Boolean).join(" ");
+    return said ? /austral|\bAUS\b/i.test(said) : null;
+  })();
+  useEffect(() => { if (citizen === null && citizenRead !== null) edit("is_australian_citizen", citizenRead, true); }, [citizen, citizenRead, edit]);
+  const askCitizen = citizen === null && Boolean(passportDoc) && !isBeingRead(passportDoc!) && citizenRead === null;
+
   const next = () => {
-    if (moreDocs) {
-      const here = docSteps[docAt];
-      if (docAt === 0 && citizen === null) { setErrors((prev) => ({ ...prev, is_australian_citizen: "Tell us whether you are an Australian citizen." })); return; }
-      // rule-policy: technical step-gate Mirrors the required list the server checks on Submit (hr.staff_required_categories).
-      if (here?.kind.required && !hasDoc(here.kind.category)) { setNotice(`Upload your ${here.kind.label.toLowerCase()} to continue.`); return; }
-      setNotice(""); setDocIndex(docAt + 1); return;
+    if (onDocs) {
+      if (docsBusy) return;
+      const missing = requiredKinds.filter((k) => !hasDoc(k.category)).map((k) => k.label.toLowerCase());
+      if (missing.length) { setNotice(`Upload your ${missing.join(", ")} to continue.`); return; }
+      if (citizen === null) { setErrors((prev) => ({ ...prev, is_australian_citizen: "Tell us whether you are an Australian citizen." })); return; }
+      setNotice("");
     }
     void goTo(step + 1);
   };
-  const back = () => {
-    if (onDocs && docAt > 0) { setNotice(""); setDocIndex(docAt - 1); return; }
-    if (STAFF_WIZARD[step - 1]?.id === "documents") setDocIndex(Math.max(0, docSteps.length - 1));
-    void goTo(step - 1);
-  };
-  const nextLabel = moreDocs
-    // rule-policy: technical button-label Next or Skip wording for the current document screen.
-    ? (docSteps[docAt] && !docSteps[docAt].kind.required && !hasDoc(docSteps[docAt].kind.category) ? `Skip: ${docSteps[docAt + 1].kind.label}` : `Next: ${docSteps[docAt + 1].kind.label}`)
-    : "Continue";
+  const back = () => { void goTo(step - 1); };
+  const nextLabel = docsBusy ? "Reading your documents…" : "Continue";
 
   const field = (name: StaffTextField, label: string, props: { required?: boolean; maxLength?: number; upper?: boolean; type?: string; min?: string; max?: string; placeholder?: string; source?: boolean } = {}) => (
     <WizardTextField id={`staff-${name}`} name={name} label={label} value={details[name]} error={errors[name]} required={props.required ?? true} maxLength={props.maxLength ?? 100}
@@ -478,37 +558,27 @@ function Wizard({ view, token, onChange, onError }: Props) {
     if (current.id === "documents") {
       return (
         <div className="space-y-6">
-          <StepHeading title={current.title} subtitle={current.subtitle} />
-          {/* One document per screen: the pills show where they are and which are done; any pill can be opened. */}
-          <ol className="flex flex-wrap gap-2" aria-label="Documents" data-testid="staff-doc-pills">
-            {docSteps.map(({ kind }, i) => {
-              const done = hasDoc(kind.category);
-              return (
-                <li key={kind.category}>
-                  <button type="button" onClick={() => { setNotice(""); setDocIndex(i); }} aria-current={i === docAt ? "step" : undefined}
-                    className={`inline-flex items-center gap-1.5 rounded-full border px-3 py-1 text-xs font-semibold ${i === docAt ? "border-primary-500 bg-primary-50 text-primary-800" : done ? "border-green-300 bg-green-50 text-green-800" : "border-background-300 text-foreground-600"}`}>
-                    {/* // rule-policy: technical progress-pill Shows done / optional per document screen. */}
-                    <i className={done ? "ri-checkbox-circle-fill" : "ri-checkbox-blank-circle-line"} aria-hidden="true" />{kind.label}{kind.required ? "" : " (optional)"}
-                  </button>
-                </li>
-              );
-            })}
-          </ol>
-          {docAt === 0 ? (
-            <div>
-              <p className="mb-2 text-label font-medium text-foreground-800">Are you an Australian citizen? <span className="text-primary-600">*</span></p>
-              <div className="grid gap-2 sm:grid-cols-2" role="radiogroup" aria-label="Australian citizen">
-                <Choice selected={citizen === true} onClick={() => edit("is_australian_citizen", true, true)} title="Yes" text="No visa needed." testId="staff-citizen-yes" />
-                <Choice selected={citizen === false} onClick={() => edit("is_australian_citizen", false, true)} title="No" text="You will also upload your visa." testId="staff-citizen-no" />
-              </div>
-              <FieldError text={errors.is_australian_citizen} />
+          {/* // rule-policy: technical staff-bulk-same 2026-12-09 owner (STAFF-BULK-SAME): a note when reading takes long; no configurable value. */}
+          {readingNow && readingStalled ? <p className="rounded-md border border-amber-200 bg-amber-50 px-3 py-2 text-xs text-amber-900" role="status">Reading is taking longer than usual. You can continue and type your details yourself.</p> : null}
+          <BulkDocumentUpload steps={bulkSteps} needed={bulkNeeded} onUpload={bulkUpload} onRemove={(doc) => linkAdapter(token, onChange).remove(doc as WizardDocument)}
+            classify={async (file) => {
+              // STAFF-BULK-SCAN (owner 2026-12-09: "let it get scanned like the student's"): the same scanner as the student's bulk upload;
+              // a void cheque (not a type the scanner knows) by its file name.
+              const found = await onboarding.classify(token, file);
+              if (!found.step && staffGuess(file.name) === "cheque") return { step: "cheque", type: "Void cheque" };
+              return found;
+            }}
+            onOneByOne={() => undefined}
+            residency={askCitizen || errors.is_australian_citizen ? (
+          <div data-testid="staff-citizen-ask">
+            <p className="mb-2 text-label font-medium text-foreground-800">Are you an Australian citizen? <span className="text-primary-600">*</span></p>
+            <div className="grid gap-2 sm:grid-cols-2" role="radiogroup" aria-label="Australian citizen">
+              <Choice selected={citizen === true} onClick={() => edit("is_australian_citizen", true, true)} title="Yes" text="No visa needed." testId="staff-citizen-yes" />
+              <Choice selected={citizen === false} onClick={() => edit("is_australian_citizen", false, true)} title="No" text="You will also upload your visa." testId="staff-citizen-no" />
             </div>
-          ) : null}
-          {/* // rule-policy: technical progress-text Shows how many required documents are uploaded. */}
-          <p className="text-xs text-foreground-600" role="status" data-testid="staff-required-summary">
-            Document {docAt + 1} of {docSteps.length} · {uploadedRequired} of {requiredKinds.length} required uploaded
-          </p>
-          <DocumentWizard steps={docSteps.slice(docAt, docAt + 1)} documents={documents.map(toWizardDocument)} adapter={linkAdapter(token, onChange)} testIdPrefix="staff" askExpiry={false} dropzone camera />
+            <FieldError text={errors.is_australian_citizen} />
+          </div>
+            ) : null} />
         </div>
       );
     }
@@ -570,7 +640,8 @@ function Wizard({ view, token, onChange, onError }: Props) {
           <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
             <div>
               <WizardLabel htmlFor="staff-phone">Mobile</WizardLabel>
-              <PhoneInput id="staff-phone" name="phone" value={details.phone} required placeholder="041 234 5678" />
+              {/* // rule-policy: technical phone-field PHONE-AU shared phone field: libphonenumber format and check only; whether the number is required is unchanged. */}
+              <PhoneInput kind="mobile" id="staff-phone" name="phone" value={details.phone} required placeholder="0412 345 678" />
               <FieldError text={errors.phone} />
             </div>
             <div>
@@ -780,7 +851,7 @@ function Wizard({ view, token, onChange, onError }: Props) {
         stepper={<div data-testid="staff-stepper"><WizardStepper items={STAFF_WIZARD.map((s) => ({ id: s.id, short: s.short, icon: s.icon, done: stepComplete(s.id, problems) }))} current={step} onSelect={(index) => void goTo(index)} /></div>}
         footerStart={
           <>
-            {step > 0 || (onDocs && docAt > 0) ? <WizardBackButton onClick={back} disabled={submitting} /> : null}
+            {step > 0 ? <WizardBackButton onClick={back} disabled={submitting} /> : null}
             <span className="text-xs text-foreground-500" role="status" aria-live="polite" data-testid="staff-save-state">
               {save === "saving" ? "Saving…" : save === "saved" ? "Saved" : save === "error" ? "Not saved" : ""}
             </span>
@@ -792,8 +863,8 @@ function Wizard({ view, token, onChange, onError }: Props) {
               {submitting ? <><i className="ri-loader-4-line animate-spin" aria-hidden="true" /> Sending&hellip;</> : <>{signsOffer ? "Sign the offer and submit" : "Send my details and documents"} <i className="ri-send-plane-line" aria-hidden="true" /></>}
             </button>
           ) : (
-            <button type="button" onClick={next} disabled={savingBank} className={WIZARD_PRIMARY_CLASS} data-testid="staff-next">
-              {savingBank ? <><i className="ri-loader-4-line animate-spin" aria-hidden="true" /> Saving&hellip;</> : <>{nextLabel} <i className="ri-arrow-right-line" aria-hidden="true" /></>}
+            <button type="button" onClick={next} disabled={savingBank || docsBusy} className={WIZARD_PRIMARY_CLASS} data-testid="staff-next">
+              {savingBank ? <><i className="ri-loader-4-line animate-spin" aria-hidden="true" /> Saving&hellip;</> : docsBusy ? <><i className="ri-loader-4-line animate-spin" aria-hidden="true" /> {nextLabel}</> : <>{nextLabel} <i className="ri-arrow-right-line" aria-hidden="true" /></>}
             </button>
           )
         }

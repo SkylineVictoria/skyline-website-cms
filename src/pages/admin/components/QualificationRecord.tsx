@@ -1,0 +1,410 @@
+import { useEffect, useState } from "react";
+import { Link } from "react-router-dom";
+import { supabase } from "@/pages/admin/lib/supabase";
+import MissedClassesBox, { useDeferralMissed } from "@/components/qualification/MissedClassesBox";
+import { Button, Card, Modal } from "@/pages/admin/components/ui";
+import {
+  addQualificationDocument, closeQualificationTask, DOCUMENT_KIND_LABELS, formatQualificationDate,
+  decideDeferral, deferralReturnOptions, listDeferralRequests, requestDeferral, returnOptionLabel, type ReturnOption, setQualificationDates, setQualificationStatus, TASK_KIND_LABELS, undoQualification,
+  type DeferralRequest, type QualificationDetail, type QualificationTask,
+} from "@/lib/qualification";
+
+const INPUT = "w-full rounded-md border border-background-300 bg-background-50 px-3 py-2 text-sm";
+const LABEL = "mb-1 block text-xs font-medium text-foreground-600";
+const today = () => new Date().toISOString().slice(0, 10);
+
+export function TasksCard({ tasks, onClose }: { tasks: QualificationTask[]; onClose: (t: QualificationTask) => void }) {
+  if (!tasks.length) return null;
+  return (
+    <Card className="mt-4">
+      <h2 className="border-b border-background-200 px-4 py-3 font-heading text-[15px] font-semibold text-foreground-900">Tasks</h2>
+      <ul className="divide-y divide-background-100" data-testid="qualification-tasks">{tasks.map((t) => (
+        <li key={t.id} className="flex flex-wrap items-center justify-between gap-2 px-4 py-2.5 text-sm">
+          <span>
+            <b className="font-medium text-foreground-900">{t.title}</b>
+            <span className="ml-2 text-xs text-foreground-500">{TASK_KIND_LABELS[t.kind]}{t.dueOn ? ` · due ${formatQualificationDate(t.dueOn)}` : ""}</span>
+            {t.detail ? <span className="block text-xs text-foreground-600">{t.detail}</span> : null}
+            {t.prismsReference ? <span className="block text-xs text-foreground-600">PRISMS reference {t.prismsReference}</span> : null}
+          </span>
+          {t.status === "open" ? <Button size="sm" variant="outline" onClick={() => onClose(t)}>Close task</Button> : <span className="text-xs text-green-800">Done {t.closedAt ? new Date(t.closedAt).toLocaleDateString("en-AU") : ""}</span>}
+        </li>))}
+      </ul>
+    </Card>
+  );
+}
+
+export function PersonalDocuments({ q, onError }: { q: QualificationDetail; onError: (message: string) => void }) {
+  return (
+    <Card className="mt-4">
+      <div className="border-b border-background-200 px-4 py-3"><h2 className="font-heading text-[15px] font-semibold text-foreground-900">Personal documents <span className="font-normal text-foreground-500">{q.personalDocuments?.length ?? 0}</span></h2>
+        <p className="text-xs text-foreground-600">From the <Link className="underline" to={`/admin/students/${q.studentId}`}>student's record</Link>: passport, visa, English test… (not copied onto the Qualification).</p></div>
+      {q.personalDocuments?.length ? <ul className="divide-y divide-background-100" data-testid="qualification-personal-documents">{q.personalDocuments.map((d) => (
+        <li key={d.id} className="flex flex-wrap items-center justify-between gap-2 px-4 py-2.5 text-sm" data-current={d.isCurrent}>
+          <span><b className="font-medium text-foreground-900">{d.category}</b> <span className="text-xs text-foreground-500">{d.fileName}{d.isCurrent ? "" : " · earlier version"} · {formatQualificationDate(d.createdAt)}</span></span>
+          <Button size="sm" variant="ghost" icon="ri-external-link-line" onClick={() => void openPersonal(d.bucket, d.path).catch((e) => onError(e instanceof Error ? e.message : String(e)))}>Open</Button>
+        </li>))}</ul> : <p className="px-4 py-3 text-sm text-foreground-500">None on the student record.</p>}
+    </Card>
+  );
+}
+
+export function QualificationHistory({ q, open }: { q: QualificationDetail; open: (id: string) => void }) {
+  return (
+    <Card className="mt-4">
+      <h2 className="border-b border-background-200 px-4 py-3 font-heading text-[15px] font-semibold text-foreground-900">History</h2>
+      <ol className="divide-y divide-background-100" data-testid="qualification-history">{q.history.map((h) => (
+        <li key={h.id} className="px-4 py-2.5 text-sm">
+          <p className="text-foreground-900">{h.from ? <>{h.fromLabel} <i className="ri-arrow-right-line" aria-hidden="true" /> </> : null}<b>{h.toLabel}</b>
+            <span className="ml-2 text-xs text-foreground-500">effective {formatQualificationDate(h.effectiveOn)} · {h.by || "System"} · {new Date(h.at).toLocaleString("en-AU")}</span></p>
+          {h.reason ? <p className="text-xs text-foreground-700">{h.reason}</p> : null}
+          {h.note ? <p className="whitespace-pre-wrap text-xs text-foreground-600">{h.note}</p> : null}
+          {h.evidenceId ? <button type="button" className="text-xs font-semibold text-primary-700 hover:underline" onClick={() => open(h.evidenceId!)}>Evidence</button> : null}
+        </li>))}
+      </ol>
+    </Card>
+  );
+}
+
+/** DEFERRAL-REQUESTS (owner, 2026-12-04: "a student going to Deferred needs an Admin's approval: Deferral requested, then Deferral approved
+ * or Deferral rejected, all in popups"). With no request waiting it records the student's request (reason from the list, dates checked
+ * by the database, note, evidence); with one waiting, an Admin / RTO Manager approves it (the Qualification becomes Deferred with those
+ * dates) or rejects it with a reason; other staff see that it is waiting. */
+// rule-policy: technical deferral-requests 2026-12-04 owner (DEFERRAL-REQUESTS): request, then approve or reject; no configurable value.
+export function DeferralDialog({ q, onClose, onDone, decision }: { q: QualificationDetail; onClose: () => void; onDone: (msg: string) => void; decision?: "approve" | "reject" }) {
+  const [requests, setRequests] = useState<DeferralRequest[] | null>(null);
+  const [loadError, setLoadError] = useState("");
+  const [reasonId, setReasonId] = useState("");
+  const [note, setNote] = useState("");
+  const [effectiveOn, setEffectiveOn] = useState(today());
+  const [resumeDate, setResumeDate] = useState("");
+  const [evidence, setEvidence] = useState<File | null>(null);
+  const [approve, setApprove] = useState<boolean | null>(decision ? decision === "approve" : null);
+  const [problems, setProblems] = useState<string[]>([]);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+  useEffect(() => {
+    let live = true;
+    listDeferralRequests(q.id).then((r) => { if (live) setRequests(r); }, (e) => { if (live) setLoadError(e instanceof Error ? e.message : String(e)); });
+    return () => { live = false; };
+  }, [q.id]);
+  const pending = requests?.find((r) => r.status === "pending") ?? null;
+  // DEFERRAL-ADMIN-DIRECT (owner, 2026-12-04: "admin can't request deferral; admin can only defer or reject"): with no request waiting, an
+  // Admin / RTO Manager defers the student here (the request is recorded and approved in one step, so the dates are checked the same way).
+  // rule-policy: technical deferral-admin-direct 2026-12-04 owner (DEFERRAL-ADMIN-DIRECT): an Admin defers or rejects, never requests; other staff request; no configurable value.
+  const direct = !pending && q.canChange;
+  // DEFERRAL-VIEW-SPEED (owner, 2026-12-04): the days away and the classes each unit would miss, for the request and for the decision (Admins)
+  const missedFrom = pending ? pending.effectiveOn : effectiveOn, missedTo = pending ? pending.resumeDate : resumeDate;
+  const { missed, loading: missedLoading } = useDeferralMissed(q.id, missedFrom, missedTo, "admin", Boolean(requests && q.canChange));
+  // DEFERRAL-RETURN-AT-UNIT-START (owner, 2026-12-04): "Back on" is a day one of the student's units starts (the database refuses others)
+  const [returns, setReturns] = useState<ReturnOption[] | null>(null);
+  useEffect(() => {
+    let live = true;
+    setReturns(null);
+    if (!effectiveOn) return;
+    deferralReturnOptions(q.id, effectiveOn).then((r) => { if (live) { setReturns(r); setResumeDate((d) => (r.some((o) => o.date === d) ? d : "")); } }, () => { if (live) setReturns([]); });
+    return () => { live = false; };
+  }, [q.id, effectiveOn]);
+  const reasons = q.reasons.filter((r) => r.status === "deferred");
+  const reason = reasons.find((r) => r.id === reasonId);
+  // the dates are checked as they are picked (Admins; for other staff the database checks them when the request is sent)
+  useEffect(() => {
+    if (pending || !q.canChange || !effectiveOn || !resumeDate) { setProblems([]); return; }
+    let live = true;
+    const t = window.setTimeout(async () => {
+      const { data, error: e } = await supabase.rpc("qualification_status_date_problems", { p_enrolment: q.id, p_status: "deferred", p_effective: effectiveOn, p_resume: resumeDate });
+      if (live) setProblems(e ? [e.message] : ((data ?? []) as string[]));
+    }, 300);
+    return () => { live = false; window.clearTimeout(t); };
+  }, [pending, q.id, q.canChange, effectiveOn, resumeDate]);
+  const breakFloor = q.history.filter((h) => ["deferred", "suspended"].includes(h.to) || ["deferred", "suspended"].includes(h.from ?? ""))
+    .map((h) => h.effectiveOn?.slice(0, 10)).filter(Boolean).sort().pop() || undefined;
+  const canSend = Boolean(!pending && reason && (!reason.isOther || note.trim()) && effectiveOn && resumeDate && !problems.length);
+  const canDecide = Boolean(pending && q.canChange && approve !== null && (approve || note.trim()));
+  const lastRejected = requests?.find((r) => r.status === "rejected");
+  const send = async () => {
+    if (!canSend || busy || !reason) return;
+    setBusy(true); setError("");
+    try {
+      const evidenceId = evidence ? await addQualificationDocument({ id: q.id, kind: "evidence", title: "Evidence: Deferral request", file: evidence, studentVisible: false }) : undefined;
+      const made = await requestDeferral({ id: q.id, effectiveOn, resumeDate, reason: reason.label, note: note.trim(), evidenceId });
+      // rule-policy: technical deferral-admin-direct 2026-12-04 owner (DEFERRAL-ADMIN-DIRECT): an Admin defers or rejects, never requests; other staff request; no configurable value.
+      if (direct) { await decideDeferral(made.id, true, note.trim()); onDone(`Deferred from ${formatQualificationDate(effectiveOn)}, back on ${formatQualificationDate(resumeDate)}.`); return; }
+      onDone("Deferral requested: waiting for an Admin to approve or reject it.");
+    } catch (e) { setError(e instanceof Error ? e.message : String(e)); setBusy(false); }
+  };
+  const decide = async () => {
+    if (!canDecide || busy || !pending || approve === null) return;
+    setBusy(true); setError("");
+    try {
+      await decideDeferral(pending.id, approve, note.trim());
+      onDone(approve ? "Deferral approved: the Qualification is now Deferred." : "Deferral rejected: the status did not change.");
+    } catch (e) { setError(e instanceof Error ? e.message : String(e)); setBusy(false); }
+  };
+  // rule-policy: technical deferral-admin-direct 2026-12-04 owner (DEFERRAL-ADMIN-DIRECT): an Admin defers or rejects, never requests; other staff request; no configurable value.
+  const title = pending ? (q.canChange ? "Approve or reject the deferral" : "Deferral requested") : direct ? "Defer the student" : "Request a deferral";
+  const footer = pending
+    ? (q.canChange ? <><Button variant="outline" onClick={onClose} disabled={busy}>Cancel</Button>
+        <Button onClick={() => void decide()} disabled={!canDecide || busy} data-testid="deferral-decide">{busy ? "Saving…" : approve === false ? "Reject deferral" : "Approve deferral"}</Button></>
+      : <Button variant="outline" onClick={onClose}>Close</Button>)
+    : <><Button variant="outline" onClick={onClose} disabled={busy}>Cancel</Button>
+        <Button onClick={() => void send()} disabled={!canSend || busy} data-testid="deferral-request-send">{busy ? "Saving…" : direct ? "Defer" : "Send request"}</Button></>;
+  return (
+    <Modal open title={title} onClose={onClose} footer={requests ? footer : undefined}>
+      {!requests ? (loadError ? <p role="alert" className="text-sm text-red-700">{loadError}</p> : <p className="text-sm text-foreground-600">Loading…</p>) : pending ? <div className="space-y-3 text-sm">
+        <dl className="grid grid-cols-[8rem_minmax(0,1fr)] gap-x-3 gap-y-1 rounded-md border border-amber-300 bg-amber-50 p-3 text-amber-950" data-testid="deferral-pending">
+          <dt className="text-xs font-semibold">Requested</dt><dd>{formatQualificationDate(pending.requestedAt.slice(0, 10))}{pending.requestedVia === "student" ? " by the student (portal)" : pending.requestedBy ? ` by ${pending.requestedBy}` : ""}</dd>
+          <dt className="text-xs font-semibold">Deferred from</dt><dd>{formatQualificationDate(pending.effectiveOn)}</dd>
+          <dt className="text-xs font-semibold">Back on</dt><dd>{formatQualificationDate(pending.resumeDate)}</dd>
+          <dt className="text-xs font-semibold">Reason</dt><dd>{pending.reason}</dd>
+          {pending.note ? <><dt className="text-xs font-semibold">Note</dt><dd className="whitespace-pre-wrap">{pending.note}</dd></> : null}
+        </dl>
+        {q.canChange ? <MissedClassesBox from={missedFrom} to={missedTo} missed={missed} loading={missedLoading} /> : null}
+        {q.canChange ? <>
+          <div className="flex gap-2" role="radiogroup" aria-label="Decision">
+            {([[true, "Deferral approved", "border-emerald-400 bg-emerald-50 text-emerald-900"], [false, "Deferral rejected", "border-red-400 bg-red-50 text-red-900"]] as const).map(([v, label, tone]) =>
+              <button key={label} type="button" role="radio" aria-checked={approve === v} onClick={() => setApprove(v)}
+                className={`flex-1 rounded-md border px-3 py-2 text-sm font-semibold ${approve === v ? tone : "border-background-300 text-foreground-700 hover:bg-background-100"}`}>{label}</button>)}
+          </div>
+          <div><label className={LABEL} htmlFor="deferral-note">{approve === false ? "Why is it rejected?" : "Note (optional)"}</label>
+            <textarea id="deferral-note" className={INPUT} rows={3} value={note} onChange={(e) => setNote(e.target.value)} /></div>
+          {approve ? <p className="text-xs text-foreground-600">Approving makes the Qualification Deferred from {formatQualificationDate(pending.effectiveOn)} to {formatQualificationDate(pending.resumeDate)} (PRISMS task and classes missed as for any deferral).</p> : null}
+        </> : <p className="text-xs text-foreground-600">Waiting for an Admin or RTO Manager to approve or reject it.</p>}
+        {error ? <p role="alert" className="rounded-md bg-red-50 px-3 py-2 text-xs text-red-800">{error}</p> : null}
+      </div> : <div className="space-y-3">
+        {/* // rule-policy: technical deferral-admin-direct 2026-12-04 owner (DEFERRAL-ADMIN-DIRECT): an Admin defers or rejects, never requests; other staff request; no configurable value. */}
+        <p className="text-xs text-foreground-600">{direct ? "The student is Deferred with these dates as soon as you save." : <>The request goes to an Admin, who approves or rejects it. The student stays {q.label} until then.</>}</p>
+        <div><label className={LABEL} htmlFor="deferral-reason">Reason</label>
+          <select id="deferral-reason" className={INPUT} value={reasonId} onChange={(e) => setReasonId(e.target.value)}>
+            <option value="">Choose a reason</option>{reasons.map((r) => <option key={r.id} value={r.id}>{r.label}</option>)}</select></div>
+        <div className="grid gap-3 sm:grid-cols-2">
+          <div><label className={LABEL} htmlFor="deferral-from">Deferred from</label><input id="deferral-from" type="date" className={INPUT} min={breakFloor} value={effectiveOn} onChange={(e) => setEffectiveOn(e.target.value)} /></div>
+          <div><label className={LABEL} htmlFor="deferral-back">Back on (a unit's start)</label>
+            <select id="deferral-back" className={INPUT} value={resumeDate} disabled={!returns?.length} onChange={(e) => setResumeDate(e.target.value)}>
+              <option value="">{returns === null ? "Loading…" : returns.length ? "Choose the unit to come back to" : "No unit starts after that date"}</option>
+              {(returns ?? []).map((o) => <option key={o.date} value={o.date}>{returnOptionLabel(o)}</option>)}</select></div>
+        </div>
+        {problems.length ? <ul role="alert" className="list-disc rounded-md bg-red-50 py-2 pl-6 pr-3 text-xs text-red-800">{problems.map((x) => <li key={x}>{x}</li>)}</ul> : null}
+        {q.canChange && !problems.length ? <MissedClassesBox from={missedFrom} to={missedTo} missed={missed} loading={missedLoading} /> : null}
+        <div><label className={LABEL} htmlFor="deferral-request-note">{reason?.isOther ? "What is the reason?" : "Note (optional)"}</label>
+          <textarea id="deferral-request-note" className={INPUT} rows={3} value={note} onChange={(e) => setNote(e.target.value)} /></div>
+        <div><label className={LABEL} htmlFor="deferral-evidence">Evidence (optional, staff only)</label>
+          <input id="deferral-evidence" type="file" className="text-sm" onChange={(e) => setEvidence(e.target.files?.[0] ?? null)} /></div>
+        {lastRejected ? <p className="text-xs text-foreground-500">Last request rejected {formatQualificationDate(lastRejected.decidedAt?.slice(0, 10) ?? "")}{lastRejected.decisionNote ? `: ${lastRejected.decisionNote}` : ""}</p> : null}
+        {error ? <p role="alert" className="rounded-md bg-red-50 px-3 py-2 text-xs text-red-800">{error}</p> : null}
+      </div>}
+    </Modal>
+  );
+}
+
+/** Opens on the status move selected in the workspace. */
+export function ChangeStatusDialog({ q, onClose, onDone, initial }: { q: QualificationDetail; onClose: () => void; onDone: (msg: string) => void; initial?: string }) {
+  const [to, setTo] = useState(initial && q.moves.some((m) => m.status === initial) ? initial : q.moves[0]?.status ?? "");
+  const [reasonId, setReasonId] = useState("");
+  const [note, setNote] = useState("");
+  const [effectiveOn, setEffectiveOn] = useState(today());
+  const [resumeDate, setResumeDate] = useState("");
+  const [evidence, setEvidence] = useState<File | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+  // QUALIFICATION-BRIEF: a reason from the list to defer, suspend, cancel or start a Tentative one by hand; resume and complete take none
+  // rule-policy: technical qualification-brief 2026-11-27 owner (QUALIFICATION-BRIEF): fixed Qualification decisions (reasons from the list, dates, links, documents, one-step CoE); no configurable value.
+  const reasonList = to === "active" ? (q.status === "tentative" ? "active" : "") : ["deferred", "suspended", "withdrawn"].includes(to) ? to : "";
+  const reasons = reasonList ? q.reasons.filter((r) => r.status === reasonList) : [];
+  const reason = reasons.find((r) => r.id === reasonId);
+  const needsResume = to === "deferred" || to === "suspended";
+  // STATUS-DATES (owner, 2026-12-01): the date rules of every status are checked by the database as the dates are picked (and again on Save),
+  // and the classes / hours each unit would miss are shown; the admin confirms them before saving.
+  const [problems, setProblems] = useState<string[]>([]);
+  const [checking, setChecking] = useState(false);
+  const [missed, setMissed] = useState<{ units: { unitId: string; code: string; name: string; classes: number; hours: number; from: string; to: string; unitHours: number | null }[]; classes: number; hours: number } | null>(null);
+  const [ack, setAck] = useState(false);
+  const showsMissed = ["deferred", "suspended", "withdrawn", "cancelled"].includes(to);
+  useEffect(() => {
+    setAck(false);
+    if (!to) return;
+    let live = true;
+    setChecking(true);
+    const t = window.setTimeout(async () => {
+      const args = { p_enrolment: q.id, p_status: to, p_effective: effectiveOn || null, p_resume: needsResume ? resumeDate || null : null };
+      const [pr, ms] = await Promise.all([supabase.rpc("qualification_status_date_problems", args),
+        showsMissed ? supabase.rpc("qualification_status_missed", args) : Promise.resolve({ data: null, error: null })]);
+      if (!live) return;
+      setChecking(false);
+      setProblems(pr.error ? [pr.error.message] : ((pr.data ?? []) as string[]));
+      setMissed(ms.error ? null : (ms.data as typeof missed));
+    }, 300);
+    return () => { live = false; window.clearTimeout(t); };
+  }, [q.id, to, effectiveOn, resumeDate, needsResume, showsMissed]);
+  const missedHours = Number(missed?.hours ?? 0);
+  const ready = Boolean(to) && (!reasons.length || (reason && (!reason.isOther || note.trim()))) && (!needsResume || resumeDate)
+    && !checking && !problems.length && (!showsMissed || missedHours === 0 || ack);
+  // DEFERRAL-GUARDS (owner, 2026-12-04: "Deferred should not allow dates which are already deferred; the first break can't be changed"):
+  // dates before the last break started or ended are greyed out (the database refuses them too: qualification_status_date_problems).
+  // rule-policy: technical deferral-guards 2026-12-04 owner (DEFERRAL-GUARDS): no change dated inside an earlier break; no configurable value.
+  const breakFloor = q.history.filter((h) => ["deferred", "suspended"].includes(h.to) || ["deferred", "suspended"].includes(h.from ?? ""))
+    .map((h) => h.effectiveOn?.slice(0, 10)).filter(Boolean).sort().pop() || undefined;
+  const nextDay = (d: string) => { if (!d) return undefined; const x = new Date(`${d}T00:00:00`); x.setDate(x.getDate() + 1); return x.toISOString().slice(0, 10); };
+  const save = async () => {
+    if (!ready || busy) return;
+    setBusy(true); setError("");
+    try {
+      const evidenceId = evidence ? await addQualificationDocument({ id: q.id, kind: "evidence", title: `Evidence: ${q.moves.find((m) => m.status === to)?.label ?? to}`, file: evidence, studentVisible: false }) : undefined;
+      const row = await setQualificationStatus({ id: q.id, status: to, reason: reason ? reason.label : undefined,
+        note: note.trim(), effectiveOn, resumeDate: needsResume ? resumeDate : undefined, evidenceId });
+      onDone(`Qualification is now ${row.label}.`);
+    } catch (e) { setError(e instanceof Error ? e.message : String(e)); setBusy(false); }
+  };
+  // DEFERRAL-REQUESTS: Deferred goes through a request an Admin approves or rejects.
+  if (to === "deferred") return <DeferralDialog q={q} onClose={onClose} onDone={onDone} />;
+  return (
+    <Modal open title="Change Qualification status" onClose={onClose}
+      footer={<><Button variant="outline" onClick={onClose} disabled={busy}>Cancel</Button><Button onClick={() => void save()} disabled={!ready || busy} data-testid="qualification-change-save">{busy ? "Saving…" : "Save"}</Button></>}>
+      <div className="space-y-3">
+        <div><label className={LABEL} htmlFor="q-to">New status</label>
+          <select id="q-to" className={INPUT} value={to} onChange={(e) => { setTo(e.target.value); setReasonId(""); }} data-testid="qualification-change-to">
+            {/* // rule-policy: technical deferral-admin-direct 2026-12-04 owner (DEFERRAL-ADMIN-DIRECT): an Admin defers or rejects, never requests; other staff request; no configurable value. */}
+            {q.moves.map((m) => <option key={m.status} value={m.status}>{m.status === "deferred" ? (q.canChange ? "Deferred" : "Deferral requested") : m.label}</option>)}
+          </select></div>
+        {reasons.length ? <div><label className={LABEL} htmlFor="q-reason">Reason</label>
+          <select id="q-reason" className={INPUT} value={reasonId} onChange={(e) => setReasonId(e.target.value)} data-testid="qualification-change-reason">
+            <option value="">Choose a reason</option>
+            {reasons.map((r) => <option key={r.id} value={r.id}>{r.label}</option>)}
+          </select></div> : null}
+        <div><label className={LABEL} htmlFor="q-effective">Effective date</label><input id="q-effective" type="date" className={INPUT} value={effectiveOn} min={breakFloor} max={["withdrawn", "cancelled", "completed"].includes(to) ? today() : undefined} onChange={(e) => setEffectiveOn(e.target.value)} /></div>
+        {needsResume ? <div><label className={LABEL} htmlFor="q-resume">Resume date</label><input id="q-resume" type="date" min={nextDay(effectiveOn)} className={INPUT} value={resumeDate} onChange={(e) => setResumeDate(e.target.value)} data-testid="qualification-change-resume" /></div> : null}
+        {problems.length ? <ul role="alert" className="list-disc rounded-md bg-red-50 py-2 pl-6 pr-3 text-xs text-red-800" data-testid="qualification-date-problems">{problems.map((x) => <li key={x}>{x}</li>)}</ul> : null}
+        {showsMissed && !problems.length && missed ? <div className="rounded-md border border-amber-300 bg-amber-50 p-3 text-xs text-amber-950" data-testid="qualification-missed-hours">
+          {missedHours > 0 ? <>
+            <p className="text-sm font-semibold">{needsResume ? `Classes missed from ${formatQualificationDate(effectiveOn)} to ${formatQualificationDate(resumeDate)}` : `Classes not attended from ${formatQualificationDate(effectiveOn)}`}: {missed.classes} classes · {Math.round(missedHours * 10) / 10} h</p>
+            <table className="mt-2 w-full text-left"><thead className="text-[10px] uppercase text-amber-900/70"><tr><th className="py-1 pr-2">Unit</th><th className="py-1 pr-2">Classes</th><th className="py-1 pr-2">Hours missed</th><th className="py-1">Dates</th></tr></thead>
+              <tbody>{missed.units.map((u) => <tr key={u.unitId} className="border-t border-amber-200 align-top">
+                <td className="py-1 pr-2"><b>{u.code}</b> {u.name}</td><td className="py-1 pr-2">{u.classes}</td>
+                <td className="py-1 pr-2 font-semibold">{Math.round(Number(u.hours) * 10) / 10} h{u.unitHours ? <span className="font-normal"> of {u.unitHours} h</span> : null}</td>
+                <td className="py-1">{formatQualificationDate(u.from)} – {formatQualificationDate(u.to)}</td></tr>)}</tbody></table>
+            <label className="mt-2 flex items-start gap-2 text-sm font-medium"><input type="checkbox" className="mt-0.5" checked={ack} onChange={(e) => setAck(e.target.checked)} data-testid="qualification-missed-ack" />
+              <span>{needsResume ? `I have checked the ${Math.round(missedHours * 10) / 10} h this student will miss in ${missed.units.length} unit${missed.units.length === 1 ? "" : "s"}; they are planned for catch-up when the student returns.`
+                : `I have checked the ${Math.round(missedHours * 10) / 10} h in ${missed.units.length} unit${missed.units.length === 1 ? "" : "s"} this student will not attend.`}</span></label>
+          </> : <p>{needsResume && !resumeDate ? "Choose the resume date to see the classes that would be missed." : "No class of the student's units falls in these dates."}</p>}
+        </div> : null}
+        <div><label className={LABEL} htmlFor="q-note">{reason?.isOther ? "Reason (required)" : "Internal note (optional)"}</label><textarea id="q-note" rows={3} maxLength={2000} className={INPUT} value={note} onChange={(e) => setNote(e.target.value)} /></div>
+        <div><label className={LABEL} htmlFor="q-evidence">Evidence (optional, staff only)</label><input id="q-evidence" type="file" onChange={(e) => setEvidence(e.target.files?.[0] ?? null)} className="text-sm" /></div>
+        {q.type === "CoE" && ["deferred", "suspended", "withdrawn"].includes(to) ? <p className="rounded-md bg-amber-50 px-3 py-2 text-xs text-amber-900">This is a CoE student: a &ldquo;Report in PRISMS within 14 days&rdquo; task is created.</p> : null}
+        {error ? <p role="alert" className="text-sm text-red-700">{error}</p> : null}
+      </div>
+    </Modal>
+  );
+}
+
+export function UndoDialog({ q, onClose, onDone }: { q: QualificationDetail; onClose: () => void; onDone: () => void }) {
+  const [reason, setReason] = useState("");
+  const [note, setNote] = useState("");
+  // rule-policy: technical qualification-brief 2026-11-27 owner (QUALIFICATION-BRIEF): fixed Qualification decisions (reasons from the list, dates, links, documents, one-step CoE); no configurable value.
+  const undoReasons = q.reasons.filter((r) => r.status === "undo");
+  const other = undoReasons.find((r) => r.label === reason)?.isOther ?? false;
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+  const save = async () => {
+    setBusy(true); setError("");
+    try { await undoQualification(q.id, reason, note.trim()); onDone(); } catch (e) { setError(e instanceof Error ? e.message : String(e)); setBusy(false); }
+  };
+  return (
+    <Modal open title={`Undo ${q.label}`} onClose={onClose}
+      footer={<><Button variant="outline" onClick={onClose} disabled={busy}>Cancel</Button><Button onClick={() => void save()} disabled={busy || !reason || (other && !note.trim())} data-testid="qualification-undo-save">Undo</Button></>}>
+      <p className="mb-3 text-sm text-foreground-700">{q.label} is final. An Admin can undo it with a reason; the Qualification goes back to In Progress (or Tentative) and the undo is kept in the history.</p>
+      <label className={LABEL} htmlFor="q-undo">Reason</label>
+      <select id="q-undo" className={INPUT} value={reason} onChange={(e) => setReason(e.target.value)} data-testid="qualification-undo-reason">
+        <option value="">Choose a reason</option>{undoReasons.map((r) => <option key={r.id} value={r.label}>{r.label}</option>)}</select>
+      {/* // rule-policy: technical qualification-brief 2026-11-27 owner (QUALIFICATION-BRIEF): fixed Qualification decisions (reasons from the list, dates, links, documents, one-step CoE); no configurable value. */}
+      <label className={LABEL + " mt-3"} htmlFor="q-undo-note">{other ? "Reason (required)" : "Note (optional)"}</label>
+      {/* // rule-policy: technical qualification-brief 2026-11-27 owner (QUALIFICATION-BRIEF): fixed Qualification decisions (reasons from the list, dates, links, documents, one-step CoE); no configurable value. */}
+      <textarea id="q-undo-note" rows={2} maxLength={2000} className={INPUT} value={note} onChange={(e) => setNote(e.target.value)} />
+      {error ? <p role="alert" className="mt-2 text-sm text-red-700">{error}</p> : null}
+    </Modal>
+  );
+}
+
+/** QUALIFICATION-BRIEF: an Admin changes commencement and expected completion; the change is kept in the history. */
+export function DatesDialog({ q, onClose, onDone }: { q: QualificationDetail; onClose: () => void; onDone: () => void }) {
+  const [start, setStart] = useState(q.startDate ?? "");
+  const [end, setEnd] = useState(q.endDate ?? "");
+  const [note, setNote] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+  const save = async () => {
+    setBusy(true); setError("");
+    try { await setQualificationDates(q.id, start, end, note.trim()); onDone(); } catch (e) { setError(e instanceof Error ? e.message : String(e)); setBusy(false); }
+  };
+  return (
+    <Modal open title="Qualification dates" onClose={onClose}
+      footer={<><Button variant="outline" onClick={onClose} disabled={busy}>Cancel</Button><Button onClick={() => void save()} disabled={busy || !start || !end || end < start} data-testid="qualification-dates-save">Save</Button></>}>
+      <div className="grid gap-3 sm:grid-cols-2">
+        <div><label className={LABEL} htmlFor="q-start">Commencement</label><input id="q-start" type="date" className={INPUT} value={start} onChange={(e) => setStart(e.target.value)} data-testid="qualification-dates-start" /></div>
+        <div><label className={LABEL} htmlFor="q-end">Expected completion</label><input id="q-end" type="date" min={start} className={INPUT} value={end} onChange={(e) => setEnd(e.target.value)} data-testid="qualification-dates-end" /></div>
+        {/* // rule-policy: technical qualification-brief 2026-11-27 owner (QUALIFICATION-BRIEF): fixed Qualification decisions (reasons from the list, dates, links, documents, one-step CoE); no configurable value. */}
+        <div className="sm:col-span-2"><label className={LABEL} htmlFor="q-dates-note">Note (optional, kept in the history)</label><textarea id="q-dates-note" rows={2} maxLength={500} className={INPUT} value={note} onChange={(e) => setNote(e.target.value)} /></div>
+      </div>
+      {error ? <p role="alert" className="mt-2 text-sm text-red-700">{error}</p> : null}
+    </Modal>
+  );
+}
+
+/** A personal document on the student record (its own bucket), opened for a short time. */
+async function openPersonal(bucket: string | null, path: string | null) {
+  if (!path) throw new Error("The document has no file path.");
+  const tab = window.open("", "_blank");
+  // rule-policy: technical qualification-brief 2026-11-27 owner (QUALIFICATION-BRIEF): fixed Qualification decisions (reasons from the list, dates, links, documents, one-step CoE); no configurable value.
+  const { data, error } = await supabase.storage.from(bucket || "enrollment-documents").createSignedUrl(path, 300);
+  if (error || !data) { tab?.close(); throw new Error(error?.message ?? "The document could not be opened."); }
+  if (tab) tab.location.href = data.signedUrl; else window.location.href = data.signedUrl;
+}
+
+export function CloseTaskDialog({ task, onClose, onDone }: { task: QualificationTask; onClose: () => void; onDone: () => void }) {
+  const [reference, setReference] = useState("");
+  const [note, setNote] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+  const prisms = task.kind === "prisms_report";
+  const save = async () => {
+    setBusy(true); setError("");
+    try { await closeQualificationTask(task.id, reference.trim(), note.trim()); onDone(); } catch (e) { setError(e instanceof Error ? e.message : String(e)); setBusy(false); }
+  };
+  return (
+    <Modal open title={`Close: ${task.title}`} onClose={onClose}
+      footer={<><Button variant="outline" onClick={onClose} disabled={busy}>Cancel</Button><Button onClick={() => void save()} disabled={busy || (prisms && !reference.trim())}>Close task</Button></>}>
+      <div className="space-y-3">
+        {prisms ? <div><label className={LABEL} htmlFor="t-ref">PRISMS reference</label><input id="t-ref" className={INPUT} maxLength={60} value={reference} onChange={(e) => setReference(e.target.value)} /></div> : null}
+        <div><label className={LABEL} htmlFor="t-note">Note (optional)</label><textarea id="t-note" rows={2} maxLength={1000} className={INPUT} value={note} onChange={(e) => setNote(e.target.value)} /></div>
+        {error ? <p role="alert" className="text-sm text-red-700">{error}</p> : null}
+      </div>
+    </Modal>
+  );
+}
+
+export function UploadDialog({ id, onClose, onDone }: { id: string; onClose: () => void; onDone: () => void }) {
+  const [kind, setKind] = useState("evidence");
+  const [title, setTitle] = useState("");
+  const [file, setFile] = useState<File | null>(null);
+  const [visible, setVisible] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+  const save = async () => {
+    if (!file) return;
+    setBusy(true); setError("");
+    try { await addQualificationDocument({ id, kind, title: title.trim() || file.name, file, studentVisible: visible }); onDone(); }
+    catch (e) { setError(e instanceof Error ? e.message : String(e)); setBusy(false); }
+  };
+  return (
+    <Modal open title="Add a document" onClose={onClose}
+      footer={<><Button variant="outline" onClick={onClose} disabled={busy}>Cancel</Button><Button onClick={() => void save()} disabled={busy || !file}>{busy ? "Uploading…" : "Add"}</Button></>}>
+      <div className="space-y-3">
+        <div><label className={LABEL} htmlFor="d-kind">Kind</label>
+          <select id="d-kind" className={INPUT} value={kind} onChange={(e) => { setKind(e.target.value); setVisible(e.target.value !== "evidence"); }}>
+            {["evidence", "certificate", "coe", "voe", "other"].map((k) => <option key={k} value={k}>{DOCUMENT_KIND_LABELS[k]}</option>)}
+          </select></div>
+        <div><label className={LABEL} htmlFor="d-title">Title</label><input id="d-title" className={INPUT} maxLength={200} value={title} onChange={(e) => setTitle(e.target.value)} /></div>
+        <div><label className={LABEL} htmlFor="d-file">File</label><input id="d-file" type="file" onChange={(e) => setFile(e.target.files?.[0] ?? null)} className="text-sm" /></div>
+        <label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={visible} onChange={(e) => setVisible(e.target.checked)} />The student and agent can see it</label>
+        {error ? <p role="alert" className="text-sm text-red-700">{error}</p> : null}
+      </div>
+    </Modal>
+  );
+}

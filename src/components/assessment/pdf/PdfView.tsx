@@ -3,6 +3,7 @@ import { createPortal } from "react-dom";
 import { measureText, type PdfHandle } from "./pdfDoc";
 import type { Rect } from "@/lib/assessment/pdfTemplate/model";
 import { fitChain, LINE_HEIGHT, FIT_PADDING, type ChainFit, type FitBox } from "@/lib/assessment/pdfTemplate/student";
+import { useOverlayRoot } from "@/router/recordDrawerCore";
 
 /**
  * ASM-PDF-TEMPLATE phase 2: the workbook PDF in the student's wizard: whole pages (instructions) and crops (a question's header row,
@@ -93,6 +94,7 @@ export function PdfPageMarked({ pdf, page, marks, maxWidth = 900 }: { pdf: PdfHa
 export function PdfCrop({ pdf, rect, label, testId = "question-crop", full = false, hiRes = false, frame = true }: { pdf: PdfHandle; rect: Rect; label: string; testId?: string;
   /** full: always the column's width (the question as printed); else a small picture is enlarged at most 2.5 times */
   full?: boolean; hiRes?: boolean; frame?: boolean }) {
+  const overlayRoot = useOverlayRoot();
   const [ref, w] = useWidth<HTMLDivElement>();
   const [zoom, setZoom] = useState(false);
   useEffect(() => {
@@ -116,7 +118,7 @@ export function PdfCrop({ pdf, rect, label, testId = "question-crop", full = fal
       <div className="flex-1 overflow-auto p-3" onClick={(e) => e.stopPropagation()}>
         <CropCanvas pdf={pdf} page={rect.page} rect={rect} width={Math.max(900, Math.round(window.innerWidth * 1.6))} label={label} hiRes={hiRes} />
       </div>
-    </div>, document.body) : null}
+    </div>, overlayRoot) : null}
   </>;
 }
 

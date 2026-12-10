@@ -84,7 +84,8 @@ export default function RegistrationWorkbenchPage() {
 
   const reg = open?.registration && open.registration.state !== "cancelled" ? open.registration : null;
   // Business Rules admissions.offer_accepted_or_later_states (the database checks the same statuses).
-  const acceptedStates = ruleList("admissions.offer_accepted_or_later_states", ["Offer accepted", "CoE issued", "Enrolled"]).map(statusKey);
+  // rule-policy: technical awaiting-induction 2026-12-07 owner (AWAITING-INDUCTION): Awaiting induction sits with CoE / VoE issued and Enrolled; status keys only, no configurable value.
+  const acceptedStates = ruleList("admissions.offer_accepted_or_later_states", ["Offer accepted", "CoE issued", "Awaiting induction", "Enrolled"]).map(statusKey);
   const accepted = acceptedStates.length ? acceptedStates : [...OFFER_ACCEPTED_OR_LATER];
   const checklist = open ? registrationChecklist({ applicationStatus: open.status, state: reg?.state, evidenceCount: detail?.evidence.length ?? reg?.evidenceCount ?? 0, coeNumber: reg?.coeNumber, acceptedStates: accepted }) : [];
   // Business Rules admissions.registration_verification_prerequisites: without "Registration lodged" a draft can be verified directly.
@@ -102,7 +103,8 @@ export default function RegistrationWorkbenchPage() {
         description="Record registrations that were completed by hand in the external system. Nothing here contacts any government system."
         action={<button type="button" className={outline} disabled={busy || selected.size === 0} onClick={() => void doExport()}>Export tracking CSV ({selected.size})</button>}
       />
-      <p className="mt-2 text-xs text-foreground-500">The export contains only reference, student name, intake, courses, statuses, CoE number and dates. Every export is recorded in the audit log.</p>
+      {/* // rule-policy: technical continuous-enrolment-6-f3 2026-11-29 owner (CONTINUOUS-ENROLMENT 6 F3): wording only, intake becomes start date; fixed, no configurable value. */}
+      <p className="mt-2 text-xs text-foreground-500">The export contains only reference, student name, start date, courses, statuses, CoE number and dates. Every export is recorded in the audit log.</p>
       {warnings > 0 ? (
         <div role="alert" className="mt-4 flex items-start gap-2 rounded-lg border border-primary-200 bg-primary-50 px-4 py-3 text-sm text-primary-900">
           <i className="ri-error-warning-line mt-0.5 text-base" aria-hidden="true" />

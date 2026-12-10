@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useState } from "react";
+import LoadingState from "@/components/ui/LoadingState";
 import { supabase } from "@/pages/admin/lib/supabase";
 import TrainerAttendanceDialog from "@/components/timetable/TrainerAttendanceDialog";
 import TodayClasses from "@/components/timetable/TodayClasses";
@@ -208,7 +209,7 @@ export default function ClassTimetable({ who }: { who: "student" | "trainer" }) 
       {error ? <p role="alert" className="rounded-md border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-700">{error}</p> : null}
 
       {view !== "list" ? <>
-        {rows === null && !error ? <p className="text-sm text-foreground-500">Loading classes…</p> : null}
+        {rows === null && !error ? <LoadingState variant="table" columns={view === "day" ? 2 : 7} label="Loading classes" /> : null}
         {rows && !shown.length ? <div className="rounded-lg border border-background-200 bg-white p-4 text-sm text-foreground-600">
           <p>No classes {view === "day" ? "on this day" : "this week"}.</p>
           {nextClass ? <p className="mt-2 flex flex-wrap items-center gap-2">Your next class is on <b>{dayLabel(parse(nextClass.date))}</b> at {nextClass.start}{nextClass.unitCode ? ` (${nextClass.unitCode})` : ""}.
@@ -221,7 +222,7 @@ export default function ClassTimetable({ who }: { who: "student" | "trainer" }) 
           <span>Click a class for its details{view === "week" ? ", a day to open it" : ""}.</span>
         </p>
       </> : <>
-        {ahead === null ? <p className="text-sm text-foreground-500">Loading classes…</p> : null}
+        {ahead === null ? <LoadingState variant="list" label="Loading classes" /> : null}
         {ahead && !ahead.length ? <p className="rounded-lg border border-background-200 bg-white p-4 text-sm text-foreground-600">No classes in the next four months.</p> : null}
         {weeks.length ? <ol className="space-y-3">
           {weeks.map(([week, list]) => (

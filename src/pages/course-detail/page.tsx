@@ -1,4 +1,5 @@
 import { Link, useParams } from "react-router-dom";
+import LoadingState from "@/components/ui/LoadingState";
 import CourseCard from "@/components/feature/CourseCard";
 import PageHero from "@/components/feature/PageHero";
 import Seo from "@/components/feature/Seo";
@@ -10,7 +11,8 @@ export default function CourseDetailPage() {
   const { slug } = useParams();
   const { data, isLive, status } = usePublicSite();
   const course = isLive ? data.courses.find((item) => item.slug === slug) : undefined;
-  if (!course) return <><PageHero title={status === "loading" ? "Loading course…" : "Course unavailable"} breadcrumb="Courses" /><div className="site-container py-16"><Link to="/our-courses" className="text-primary-700 underline">Browse courses</Link></div></>;
+  // rule-policy: technical loading-states 2026-12-03 owner (LOADING-STATES): loading skeleton or error while data loads; no configurable value.
+  if (!course) return <><PageHero title={status === "loading" ? "Loading course…" : "Course unavailable"} breadcrumb="Courses" /><div className="site-container py-16">{status === "loading" ? <LoadingState variant="panel" label="Loading course" /> : <Link to="/our-courses" className="text-primary-700 underline">Browse courses</Link>}</div></>;
   const content = data.courseContent?.[course.slug];
   const related = data.courses.filter((item) => item.category === course.category && item.slug !== course.slug).slice(0, 3);
   const facts = [

@@ -637,7 +637,7 @@ import { codeProblem,
 } from "../src/lib/enrolForm.ts";
 
 test("enrol: the mobile comes from the country-code phone field, so overseas students can enrol", () => {
-  for (const ok of ["+61412345678", "+919876543210", "+447700900123"]) assert.equal(mobileProblem(ok), "", ok);
+  for (const ok of ["+61412345678", "+919876543210", "+447911123456"]) assert.equal(mobileProblem(ok), "", ok);
   for (const bad of ["", "0412345678", "+61", "+6141234", "abc"]) assert.ok(mobileProblem(bad), bad);
 });
 
@@ -769,8 +769,9 @@ import EmailField from "../src/components/identity/EmailField.tsx";
 import EmailInUseMessage from "../src/components/identity/EmailInUseMessage.tsx";
 import {
   EMAIL_TAKEN_MESSAGE, emailStatusBlocks, emailTakenFrom, emailTakenFromFunctionError, isEmailTakenError, looksLikeEmail,
-  normalizeEmail, shouldCheckEmail, takenDetailsFor,
+  normalizeEmail, shouldCheckEmail, takenDetailsFor, emailWhereAddress,
 } from "../src/lib/identity/email.ts";
+import { drawerKind } from "../src/router/recordDrawerCore.ts";
 import * as edgeEmail from "../supabase/functions/_shared/identity-email.ts";
 
 const TRIGGER_ERROR = { code: "23505", hint: "email_taken", message: EMAIL_TAKEN_MESSAGE,
@@ -833,6 +834,19 @@ test("identity email: live checks only for signed-in forms, plausible emails and
   assert.equal(takenDetailsFor("admin", "x is already used by another agent in SLIT."), "x is already used by another agent in SLIT.");
   assert.equal(takenDetailsFor("portal", "x is already used by another agent in SLIT."), null);
   assert.equal(takenDetailsFor("public", "x is already used by another agent in SLIT."), null);
+  // EMAIL-IN-USE-WHERE (owner 2026-12-08): the record that holds the email opens in the record drawer
+  const w = (table: string, ref = "r 1") => ({ kind: "staff", table, ref, name: "N", place: "p" });
+  assert.equal(emailWhereAddress(w("cms_users")), "/admin/users?user=r%201");
+  assert.equal(emailWhereAddress(w("staff_profiles", "s1")), "/admin/staff/employees/s1");
+  assert.equal(emailWhereAddress(w("agents", "a1")), "/admin/agents/a1");
+  assert.equal(emailWhereAddress(w("enrollment_students", "e1")), "/admin/students/e1");
+  assert.equal(emailWhereAddress(w("agency_invitations", "i1")), null, "an invitation has no record screen");
+  assert.equal(emailWhereAddress(null), null);
+  assert.equal(emailWhereAddress(w("cms_users", "")), null);
+  for (const a of ["/admin/users?user=x", "/admin/staff/employees/s1", "/admin/agents/a1", "/admin/students/e1"]) {
+    assert.ok(drawerKind("admin", a), `${a} opens in the record drawer`);
+  }
+  assert.equal(drawerKind("admin", "/admin/users"), null, "the Users screen itself is not a record");
 });
 
 test("identity email: Edge Functions answer 409 bodies the frontend maps; other duplicates are not email errors", () => {
@@ -907,4 +921,47 @@ test("stages: a step the config does not name joins the stage of the step before
   const holder = stages.find((stage) => stage.sections.includes(3));
   assert.ok(holder?.sections.includes(2), "placed next to the step before it");
   assert.equal(stages.flatMap((stage) => stage.sections).length, extra.length);
+});
+
+// STUDENT-AVETMISS-SAVE (owner 2026-12-05): "Not stated" saves '@@@@'; a 4-digit year is still accepted, never in the future or before the
+// year of birth (the browser twin of enrollment_students_school_year_guard); every panel save goes through the audited student_avetmiss_save.
+import { SCHOOL_YEAR_NOT_STATED, schoolYearProblem } from "../src/pages/admin/components/avetmiss/avetmissValues.ts";
+test("student AVETMISS panel: school year Not stated or a past year after the year of birth, every save audited", () => {
+  const today = new Date("2026-12-05T03:00:00Z");
+  assert.equal(SCHOOL_YEAR_NOT_STATED, "@@@@");
+  assert.equal(schoolYearProblem("@@@@", "1995-06-01", today), "", "Not stated saves @@@@");
+  assert.equal(schoolYearProblem("2012", "1995-06-01", today), "", "a 4-digit year is accepted");
+  assert.equal(schoolYearProblem("1995", "1995-06-01", today), "", "the year of birth itself is allowed (as in the database)");
+  assert.equal(schoolYearProblem("2026", "1995-06-01", today), "", "this year is allowed");
+  assert.equal(schoolYearProblem("", null, today), "", "blank is not a problem (the field shows Missing)");
+  assert.match(schoolYearProblem("1990", "1995-06-01", today), /before the student's year of birth/);
+  assert.match(schoolYearProblem("2027", "1995-06-01", today), /cannot be in the future/);
+  assert.equal(schoolYearProblem("2027", null, new Date("2026-12-31T13:30:00Z")), "", "the year is Melbourne's: 31 Dec 13:30 UTC is already 2027 there");
+  assert.match(schoolYearProblem("12", "1995-06-01", today), /4 digits/);
+  assert.match(schoolYearProblem("@@@", "1995-06-01", today), /4 digits/);
+  assert.equal(schoolYearProblem("1980", null, today), "", "no date of birth: only the future is checked");
+  const panel = readFileSync(new URL("../src/pages/admin/components/avetmiss/StudentAvetmissPanel.tsx", import.meta.url), "utf8");
+  assert.doesNotMatch(panel, /\.(update|insert|delete|upsert)\(/, "the panel writes nothing directly: every save is student_avetmiss_save");
+  assert.match(panel, /rpc\("student_avetmiss_save"/);
+  for (const field of ["disability_types", "prior_education", "usi", "study_reason", "enrolment.${column}"]) assert.ok(panel.includes(`saveField(${field.startsWith("enrolment") ? "`" + field + "`" : `"${field}"`}`), field);
+  const sql = readFileSync(new URL("../supabase/migrations/20261205180100_student_avetmiss_save.sql", import.meta.url), "utf8");
+  for (const message of ["Year school level completed cannot be in the future.", "Year school level completed cannot be before the student''s year of birth."]) assert.ok(sql.includes(message), message);
+});
+
+// DELETE-CLEANUP (owner 2026-12-05): the DELETE confirmations list the affected students and the aXcelerate records a re-import would bring back.
+import { deleteAxcelerateLines, deleteStudentLines } from "../src/pages/admin/lib/deleteImpact.ts";
+test("DELETE confirmations: affected students and aXcelerate records", () => {
+  assert.deepEqual(deleteStudentLines([]), [], "no student touched: no lines");
+  assert.deepEqual(deleteStudentLines([{ id: "s1", number: "SK00000189", name: "Student One", what: ["CPC30620 enrolment (active)", "course CPC30620 on application SLIT-2026-0225"] }]),
+    ["Students affected (1):", "SK00000189 Student One: CPC30620 enrolment (active), course CPC30620 on application SLIT-2026-0225"]);
+  assert.deepEqual(deleteAxcelerateLines(null), [], "no aXcelerate record: no lines");
+  const units = Array.from({ length: 34 }, (_, i) => ({ id: `u${i}`, entity: "unit_result", axcelerateId: `r${i}`, label: null }));
+  assert.deepEqual(deleteAxcelerateLines([{ id: "c", entity: "course", axcelerateId: "1001", label: "CPC30620 Painting" }, ...units,
+    { id: "q", entity: "qualification", axcelerateId: "13412577", label: "CPC30220 NOV 2025 TO DEC 2026_CoE" }]), [
+    "From aXcelerate (36): an aXcelerate import would bring these back:",
+    "aXcelerate course: CPC30620 Painting (aXcelerate ID 1001)",
+    "aXcelerate qualification enrolment: CPC30220 NOV 2025 TO DEC 2026_CoE (aXcelerate ID 13412577)",
+    "34 aXcelerate unit results"]);
+  const sql = readFileSync(new URL("../supabase/migrations/20261205200000_delete_cleanup.sql", import.meta.url), "utf8");
+  for (const key of ["''students'', v_students, ''axcelerate'', v_links", "'path', 'delete student with everything'", "x.course_id = p_root"]) assert.ok(sql.includes(key), key);
 });

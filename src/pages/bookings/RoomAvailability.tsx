@@ -1,6 +1,7 @@
 // Bookings › Availability › Rooms: a room's weekly hours and time off, kept in the same Bookings tables as people's. The
 // timetable only puts a class in a room inside these hours; blue tags show the intakes already using it.
 import { useEffect, useState } from "react";
+import LoadingState from "@/components/ui/LoadingState";
 import { Button, Select } from "@/pages/admin/components/ui";
 import { roomAvailability, saveRoomAvailability, type AvailabilityRow, type BookingRoom, type RoomAvailability as RoomData, type TimeOffRow } from "@/lib/bookingApi";
 import { HoursCard, TimeOffCard } from "./AvailabilityCards";
@@ -13,13 +14,14 @@ export default function RoomAvailability({ rooms, canEdit, initialRoom, onSaved,
   const [rows, setRows] = useState<AvailabilityRow[]>([]);
   const [off, setOff] = useState<TimeOffRow[]>([]);
   const [busy, setBusy] = useState(false);
+  const [failed, setFailed] = useState(false);
   const show = (d: RoomData) => { setData(d); setRows(d.availability); setOff(d.timeOff); };
 
   useEffect(() => {
     if (!roomId) return;
     let active = true;
-    setData(null);
-    roomAvailability(roomId).then((d) => { if (active) show(d); }).catch((e) => { if (active) onError(e); });
+    setData(null); setFailed(false);
+    roomAvailability(roomId).then((d) => { if (active) show(d); }).catch((e) => { if (active) { setFailed(true); onError(e); } });
     return () => { active = false; };
   }, [roomId, onError]);
 
@@ -42,7 +44,7 @@ export default function RoomAvailability({ rooms, canEdit, initialRoom, onSaved,
         </Select>
       </label>
       {!canEdit ? <p className="rounded-md border border-background-200 bg-background-100 px-3 py-2 text-sm text-foreground-700">Only an RTO Manager can change room availability.</p> : null}
-      {!data ? <p role="status" className="text-sm text-foreground-600">Loading…</p> : <>
+      {!data ? (failed ? null : <LoadingState variant="panel" label="Loading availability" />) : <>
         <HoursCard rows={rows} onChange={setRows} readOnly={!canEdit} emptyLabel="Closed"
           title={<>Weekly hours <span className="ml-2 rounded bg-primary-50 px-1.5 py-0.5 align-middle text-xs font-bold text-primary-700">{room?.name}</span></>}
           intro={rows.length ? "A day without hours means the room is closed. Blue tags are intakes using the room." : "No hours set: the room can be used at any time until you add hours."}

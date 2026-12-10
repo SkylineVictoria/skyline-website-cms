@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useState } from "react";
+import LoadingState from "@/components/ui/LoadingState";
 import { Badge, Button, Modal, TextInput } from "../ui";
 import FieldEditor, { type EditorField } from "@/components/signing/FieldEditor";
 import { formatMoney, paymentEditable, paymentOfRecord, paymentSet, paymentsAction, RECIPIENT_STATE, signingAction, signingAdmin, signingStatus, type SigningDetail } from "@/lib/signingApi";
@@ -30,7 +31,7 @@ export default function RequestDetail({ id, onClose, onChanged, startPlacing = f
     try { await work(); await load(); onChanged(); setNotice(message); } catch (e) { setError(e instanceof Error ? e.message : "Please try again."); } finally { setBusy(false); }
   };
   const openFile = (which: "document" | "certificate" | "original") => act(async () => { window.open((await signingAction<{ url: string }>({ action: "admin_url", id, which })).url, "_blank", "noopener"); });
-  if (!detail) return <Modal open title="Signing request" onClose={onClose}>{error ? <p role="alert" className="text-red-700">{error}</p> : <p role="status">Loading…</p>}</Modal>;
+  if (!detail) return <Modal open title="Signing request" onClose={onClose}>{error ? <p role="alert" className="text-red-700">{error}</p> : <LoadingState variant="spinner" label="Loading the request" />}</Modal>;
   const status = signingStatus(detail.status), open = ["sent", "viewed", "partial"].includes(detail.status), draft = detail.state === "draft";
 
   if (placing) return <Modal open fill title={`Place fields: ${detail.title}`} width="max-w-6xl" onClose={() => setPlacing(null)}

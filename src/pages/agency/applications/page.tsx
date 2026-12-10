@@ -1,3 +1,4 @@
+import { useRecordDrawerClosed } from "@/router/recordDrawerCore";
 import { useCallback, useEffect, useState } from "react";
 import { Link } from "react-router-dom";
 import { usePortalAuth } from "@/pages/agency/lib/portalAuthContext";
@@ -9,6 +10,7 @@ import {
 } from "@/pages/agency/lib/portalApplications";
 import ApplicationsTable from "@/pages/agency/components/ApplicationsTable";
 import SubmittedBanner from "@/pages/agency/components/SubmittedBanner";
+import InductionHomeCard from "@/pages/agency/components/InductionHomeCard";
 import { PageHeading } from "@/pages/agency/components/PortalUI";
 
 export default function PortalApplicationsPage() {
@@ -20,6 +22,9 @@ export default function PortalApplicationsPage() {
   // The table loads the rows itself; the "apply at SLIT?" prompt shows only when a student has none.
   const [total, setTotal] = useState<number | null>(null);
 
+
+  // STAY-ON-SCREEN: a record edited in the drawer over this list shows here once the drawer closes
+  useRecordDrawerClosed(() => void load());
   const load = useCallback(async () => {
     setLoading(true);
     setError("");
@@ -53,12 +58,13 @@ export default function PortalApplicationsPage() {
         title={isStudent ? "Your applications" : isAgentOnly ? "My applications" : (agency?.name ? `${agency.name} Applications` : "Applications")}
         description={
           isStudent
-            ? `Your applications with ${agency?.name ?? "your agency"}. Open one to upload documents and fill in the form, or start a new one.`
+            ? `Your applications with ${agency?.name ?? "your agency"}. Open it to finish the form, sign and submit, and follow its progress.`
             : isAgentOnly
             ? "Applications assigned to you. You only ever see your own students — never another agent's."
             : `Every application belonging to ${agency?.name ?? "your agency"}, with filtering by agent, course, intake and status.`
         }
-        action={
+        // rule-policy: technical student-one-application 2026-12-08 owner (STUDENT-ONE-APPLICATION): no New Application for a student (the first one starts from the card below); no configurable value.
+        action={isStudent ? undefined :
           <Link
             to="/agency/applications/new"
             className="inline-flex items-center gap-2 whitespace-nowrap rounded-md bg-primary-500 px-5 py-2.5 text-sm font-semibold text-background-50 transition-colors hover:bg-primary-600"
@@ -68,6 +74,9 @@ export default function PortalApplicationsPage() {
           </Link>
         }
       />
+
+      {/* INDUCTION-ONLINE (owner 2026-12-08): "Complete your induction" on the student's home; ?induction=<application> opens it. */}
+      {isStudent ? <div className="mt-6"><InductionHomeCard onChanged={() => void load()} /></div> : null}
 
       {isStudent && !error && total === 0 ? (
         <div className="mt-6 flex flex-col items-start gap-4 rounded-lg border border-primary-200 bg-primary-50 p-5 sm:flex-row sm:items-center sm:justify-between">
@@ -90,7 +99,7 @@ export default function PortalApplicationsPage() {
           error={error}
           onRetry={() => void load()}
           agents={isAgentOnly || isStudent ? undefined : agents.map((a) => ({ id: a.profileId, name: a.fullName }))}
-          emptyAction={
+          emptyAction={isStudent ? undefined :
             <Link
               to="/agency/applications/new"
               className="inline-flex items-center gap-2 whitespace-nowrap rounded-md bg-primary-500 px-4 py-2.5 text-sm font-semibold text-background-50 transition-colors hover:bg-primary-600"

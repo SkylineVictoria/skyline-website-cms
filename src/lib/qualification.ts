@@ -1,5 +1,11 @@
 import { supabase } from "@/pages/admin/lib/supabase";
 
+export const QUALIFICATION_WORKSPACE_ROUTE = "/admin/lms/enrolments";
+
+export function qualificationWorkspaceLink(id: string) {
+  return `${QUALIFICATION_WORKSPACE_ROUTE}?${new URLSearchParams({ enrolment: id, tab: "details" })}`;
+}
+
 /**
  * QUALIFICATION (owner, 2026-11-27): a student's course enrolment record (public.intake_enrolments) is shown everywhere as the
  * "Qualification". The database keeps the status values; screens show these labels (same as public.qualification_label).
@@ -71,7 +77,7 @@ export interface QualificationDocument {
 
 export interface QualificationTask {
   id: string;
-  kind: "place_manually" | "prisms_report" | "refund_check" | "resume_check";
+  kind: "place_manually" | "prisms_report" | "refund_check" | "resume_check" | "induction_change" | "induction_placement" | "payment_plan";
   event: string | null;
   title: string;
   detail: string | null;
@@ -152,6 +158,25 @@ export const listQualifications = (filter: { status?: string[]; search?: string;
   });
 
 export const getQualification = (id: string) => rpc<QualificationDetail>("qualification_get", { p_enrolment: id });
+
+// DEFERRAL-REQUESTS (owner, 2026-12-04): a deferral is requested by staff for the student; an Admin / RTO Manager approves or rejects it.
+export interface DeferralRequest {
+  id: string; enrolmentId: string; effectiveOn: string; resumeDate: string; reason: string; note: string | null; evidenceId: string | null;
+  status: "pending" | "approved" | "rejected"; requestedAt: string; requestedBy: string | null; decidedAt: string | null; decidedBy: string | null; decisionNote: string | null; requestedVia?: "staff" | "student";
+}
+/** The pending requests (no id) or every request of one Qualification, newest first. */
+export const listDeferralRequests = (enrolmentId?: string) => rpc<DeferralRequest[]>("qualification_deferral_requests_list", { p_enrolment: enrolmentId ?? null });
+export const requestDeferral = (input: { id: string; effectiveOn: string; resumeDate: string; reason: string; note?: string; evidenceId?: string }) =>
+  rpc<DeferralRequest>("qualification_deferral_request", { p_enrolment: input.id, p_effective: input.effectiveOn, p_resume: input.resumeDate, p_reason: input.reason,
+    p_note: input.note || null, p_evidence: input.evidenceId || null });
+/** DEFERRAL-RETURN-AT-UNIT-START: the days the student can come back on (a unit of theirs starts), after `from`. */
+export type ReturnOption = { date: string; units: { code: string; name: string; batchType: string | null }[] };
+export const deferralReturnOptions = (enrolmentId: string, from: string, portal = false) =>
+  rpc<ReturnOption[]>(portal ? "portal_deferral_return_options" : "qualification_deferral_return_options", { p_enrolment: enrolmentId, p_from: from });
+export const returnOptionLabel = (o: ReturnOption) =>
+  `${new Date(`${o.date}T00:00:00`).toLocaleDateString("en-AU", { weekday: "short", day: "numeric", month: "short", year: "numeric" })} · ${o.units.map((u) => u.code).join(", ")} starts`;
+export const decideDeferral = (requestId: string, approve: boolean, note?: string) =>
+  rpc<DeferralRequest>("qualification_deferral_decide", { p_request: requestId, p_approve: approve, p_note: note || null });
 
 export const setQualificationStatus = (input: { id: string; status: string; reason?: string; note?: string; effectiveOn?: string; resumeDate?: string; evidenceId?: string }) =>
   rpc<QualificationRow>("qualification_set_status", {
@@ -235,10 +260,14 @@ export async function copyApplicationDocumentsToQualifications(applicationId: st
 
 export const DOCUMENT_KIND_LABELS: Record<string, string> = {
   coe: "CoE", voe: "VoE", signed_offer: "Signed offer", application_document: "From the application", evidence: "Evidence", certificate: "Certificate", other: "Other",
+  induction: "Induction form", oshc: "Health insurance (OSHC)", photo: "ID card photo",
 };
 
 export const TASK_KIND_LABELS: Record<QualificationTask["kind"], string> = {
   place_manually: "Place student manually", prisms_report: "Report in PRISMS", refund_check: "Check for a refund", resume_check: "Resume or extend",
+  induction_change: "Induction: details to correct",
+  induction_placement: "Induction done: placement needs attention",
+  payment_plan: "Set up the payment plan",
 };
 
 export const formatQualificationDate = (iso: string | null | undefined) =>

@@ -1,13 +1,10 @@
+import LoadingState, { type LoadingVariant } from "@/components/ui/LoadingState";
 import { useEffect, type ReactNode } from "react";
 import SharedStatusBadge from "@/components/shared/application-status/StatusBadge";
 
-export function PortalLoading({ label = "Loading\u2026" }: { label?: string }) {
-  return (
-    <div className="flex items-center gap-2.5 rounded-lg border border-background-200 bg-background-50 px-4 py-6 text-sm text-foreground-600" aria-live="polite">
-      <i className="ri-loader-4-line animate-spin text-lg text-primary-600" aria-hidden="true" />
-      {label}
-    </div>
-  );
+// LOADING-STATES (owner 2026-12-03): the shared LoadingState (skeleton after ~200 ms) inside the portal's card; a list by default.
+export function PortalLoading({ label = "Loading…", variant = "list", rows }: { label?: string; variant?: LoadingVariant; rows?: number }) {
+  return <div className="rounded-lg border border-background-200 bg-background-50 p-2"><LoadingState variant={variant} label={label} rows={rows} /></div>;
 }
 
 export function PortalError({ message, onRetry }: { message?: string; onRetry?: () => void }) {
@@ -76,7 +73,8 @@ export function PageHeading({
           <p className="font-label text-xs font-semibold uppercase tracking-wide text-primary-600">{eyebrow}</p>
         ) : null}
         <h1 className="mt-1 font-heading text-2xl font-bold text-foreground-950 md:text-3xl">{title}</h1>
-        {description ? <p className="mt-2 max-w-2xl text-sm leading-relaxed text-foreground-600">{description}</p> : null}
+        {/* on a phone the title is enough: the description shows from tablet width up */}
+        {description ? <p className="mt-2 hidden max-w-2xl text-sm leading-relaxed text-foreground-600 sm:block">{description}</p> : null}
       </div>
       {action ? <div className="shrink-0">{action}</div> : null}
     </header>

@@ -1,10 +1,11 @@
-// Step 4 of the new course wizard (the CoE weekly calendar): the start date and the term breaks of a course, each in a table, and the master timetable
-// they give for one cycle: every unit's start and end date, one unit after another in its weeks (from its SLIT hours), prerequisites
+// Step 4 of the new course wizard (the CoE master calendar): the start date and the term breaks of a course, each in a table, and the master calendar
+// they give for one cycle: every unit's start and end date, one unit after another in its weeks (from its RTO hours), prerequisites
 // first, term breaks left out. The server (public.rto_master_timetable) calculates the dates; Save keeps them as the master
-// timetable, which the Master timetable tab shows and edits afterwards. The course has no end: when its last unit ends the
+// timetable, which the Master calendar tab shows and edits afterwards. The course has no end: when its last unit ends the
 // units start again (the next cycle), so only the cycle has a last day.
 // Term breaks can be added, changed and removed; two breaks that apply to this course cannot overlap. Units can be moved up and
 // down, and a unit's weeks or end date changed.
+import LoadingState from "@/components/ui/LoadingState";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Button, Modal } from "@/pages/admin/components/ui";
 import { BreakDateField } from "@/pages/admin/components/rto/BreakDatePicker";
@@ -36,21 +37,32 @@ const addDays = (iso: string, n: number) => new Date(Date.parse(iso + "T00:00:00
 const overlapping = (list: Break[], from: string, to: string, except?: string) =>
   list.filter(b => b.id !== except && b.startDate <= to && from <= b.endDate);
 
-export default function StartDateBreaksEditor({ course, stepLabel, onClose, nextStep, backStep, onStudyLoad }: {
+export default function StartDateBreaksEditor({ course, stepLabel, onClose, nextStep, backStep, onStudyLoad, initialStart, initialCycles, later, review = false }: {
   course: { id: string; code: string };
   stepLabel?: string;
   onClose: () => void;
+  /** QUICK-TO-DETAILED (owner, 2026-12-01: "we already picked the date, still asking me"): the start date and cycles picked on the quick
+   *  master calendars screen, used while this calendar is not saved yet. */
+  initialStart?: string;
+  initialCycles?: number;
   /** The step after saving (create the first intake); without it the footer shows Done. */
   nextStep?: { label: string; onClick: () => void };
   /** New course wizard: the step before this one. */
   backStep?: { label: string; onClick: () => void };
+  /** SAVE-LATER (owner 2026-12-02: "each screen: save and finish later"): saves what this screen holds and leaves the wizard; Continue setup comes back. */
+  later?: () => void;
+  /** MASTER-TIDY (owner 2026-12-09: "give good UI for master calendars, it looks clutter"): reached from Holidays, the term breaks show as one line
+   *  (they were just set there) and the screen keeps the start date, the cycles and the unit dates. */
+  review?: boolean;
   /** This calendar is CoE only (owner, 2026-11-20: "remove VoE fully"): 20 class hours a week, every unit's weeks fixed at its
-   * SLIT hours ÷ 20. The wizard is told so (its intake is CoE). */
+   * your RTO hours ÷ 20. The wizard is told so (its intake is CoE). */
   onStudyLoad?: (load: StudyLoad) => void;
   /** The CRICOS registered duration in weeks: the class hours a week are raised so one cycle fits in it (owner, 2026-11-20). */
   registeredWeeks?: number | null;
 }) {
   const [master, setMaster] = useState<Master | null>(null);
+  // The start date the term breaks were filled for: the Fill button is greyed out until the start date changes.
+  const [filledFor, setFilledFor] = useState<string | null>(null);
   const [start, setStart] = useState("");
   const [order, setOrder] = useState<{ unitId: string; weeks: number }[]>([]);
   const [draft, setDraft] = useState(emptyDraft);
@@ -58,7 +70,8 @@ export default function StartDateBreaksEditor({ course, stepLabel, onClose, next
   const [error, setError] = useState("");
   const [saved, setSaved] = useState(false);
   // Qualification cycles: kept here until Save, then the plan is built with them.
-  const [cycles, setCycles] = useState(1);
+  // A course without a saved plan starts at 10 cycles (owner, 2026-11-30); a saved plan keeps its own.
+  const [cycles, setCycles] = useState(10);
   const [plan, setPlan] = useState<CyclePlan | null>(null);
   // The term break being changed in place.
   const [editing, setEditing] = useState<(typeof emptyDraft & { id: string; courseId: string | null }) | null>(null);
@@ -69,14 +82,17 @@ export default function StartDateBreaksEditor({ course, stepLabel, onClose, next
     let live = true;
     call("get", { courseId: course.id }).then(data => {
       if (!live) return;
-      setMaster(data); setStart(data.startDate ?? "");
-      // Weeks are fixed: SLIT hours ÷ 20 (CoE), to the half week; a unit without hours keeps its weeks.
+      const first = data.startDate ?? initialStart ?? "";
+      setMaster(data); setStart(first);
+      setFilledFor(data.breaks.length ? data.startDate : null);
+      // Weeks are fixed: your RTO hours ÷ 20 (CoE), to the half week; a unit without hours keeps its weeks.
       const fixed = data.rows.map(r => ({ unitId: r.unitId, weeks: fixedWeeks(r.hours, Number(r.weeks)) }));
       setOrder(fixed);
       if (data.startDate && fixed.some((o, i) => o.weeks !== Number(data.rows[i].weeks))) void preview(data.startDate, fixed);
+      else if (!data.startDate && first) { setSaved(false); void preview(first, fixed); }
       onStudyLoad?.("coe");
     }).catch(e => { if (live) setError(e instanceof Error ? e.message : "The units could not be loaded."); });
-    cyclesCall("get", { courseId: course.id }).then(data => { if (live) { setPlan(data); setCycles(data.cyclesPlanned); } }).catch(() => undefined);
+    cyclesCall("get", { courseId: course.id }).then(data => { if (live) { setPlan(data); setCycles(data.saved ? data.cyclesPlanned : initialCycles ?? 10); } }).catch(() => undefined);
     return () => { live = false; };
     // eslint-disable-next-line react-hooks/exhaustive-deps -- loads once per course
   }, [course.id]);
@@ -173,7 +189,7 @@ export default function StartDateBreaksEditor({ course, stepLabel, onClose, next
 
   /** Saves the dates; in the wizard, Save and next goes on to the next step at once. */
   const save = async (next = false) => {
-    if (busy || !start || !order.length) return;
+    if (busy || !start || !order.length || new Date(start + "T00:00:00Z").getUTCDay() !== 1) return;
     setBusy(true); setError("");
     try {
       setMaster(await call("save", { courseId: course.id, startDate: start, rows: order }));
@@ -204,13 +220,18 @@ export default function StartDateBreaksEditor({ course, stepLabel, onClose, next
   const canEdit = !!master?.canEdit;
   const problems = master?.problems ?? [];
   const totalHours = (master?.rows ?? []).reduce((t, r) => t + (r.hours ?? 0), 0);
-  const blocked = busy || !master || !canEdit || !start || !order.length || order.some(o => !(o.weeks > 0)) || problems.length > 0;
+  /** A master calendar starts on a Monday (owner, 2026-12-01). */
+  const notMonday = !!start && new Date(start + "T00:00:00Z").getUTCDay() !== 1;
+  const blocked = busy || !master || !canEdit || !start || notMonday || !order.length || order.some(o => !(o.weeks > 0)) || problems.length > 0;
   const totalWeeks = order.reduce((t, o) => t + (o.weeks || 0), 0);
 
-  return <Modal open keepOpen={!!stepLabel} title={`${stepLabel ? stepLabel + " · " : ""}CoE weekly calendar · ${course.code}`} width="max-w-5xl" onClose={() => { if (!busy) onClose(); }}
+  // SETUP-CLOSE-X (owner, 2026-12-09: "add a cancel icon to the popup, it should save and exit"): the X does what Save and finish later does.
+  const exitLater = later ? () => void (async () => { if (!saved && !blocked) await save(false); later(); })() : undefined;
+  return <Modal closable={(!stepLabel || !!exitLater) && !busy} open keepOpen={!!stepLabel} title={`${stepLabel ? stepLabel + " · " : ""}CoE master calendar · ${course.code}`} width="max-w-5xl" onClose={() => { if (busy) return; if (stepLabel && exitLater) exitLater(); else onClose(); }}
     footer={<div className="flex flex-wrap items-center justify-between gap-3">
       <span className="text-sm text-foreground-700">{start ? <><b>Starts {shortDate(start)}</b> · one cycle of {order.length} units, {weeksLabel(totalWeeks)} classroom weeks, then the units start again · {cycles} cycle{cycles === 1 ? "" : "s"}</> : "Enter the start date to see the dates."}</span>
       <div className="flex gap-2">
+        {later ? <Button variant="outline" icon="ri-time-line" disabled={busy} onClick={exitLater}>Save and finish later</Button> : null}
         {backStep ? <Button variant="outline" icon="ri-arrow-left-line" disabled={busy} onClick={backStep.onClick}>{backStep.label}</Button> : null}
         {nextStep
           ? saved ? <Button icon="ri-arrow-right-line" onClick={nextStep.onClick}>{nextStep.label}</Button>
@@ -221,8 +242,8 @@ export default function StartDateBreaksEditor({ course, stepLabel, onClose, next
       </div>
     </div>}>
     {error ? <p role="alert" className="mb-3 rounded-lg border border-red-200 bg-red-50 p-3 text-sm text-red-700">{error}</p> : null}
-    {saved ? <p role="status" className="mb-3 rounded-lg border border-green-200 bg-green-50 p-3 text-sm text-green-800">Saved. This is now the master timetable of {course.code}; every intake follows these dates, and the units run again in the next cycle.</p> : null}
-    {!master && !error ? <p className="text-sm text-foreground-500">Loading the units…</p> : master ? <div className="space-y-5">
+    {saved ? <p role="status" className="mb-3 rounded-lg border border-green-200 bg-green-50 p-3 text-sm text-green-800">Saved. This is now the master calendar of {course.code}; every intake follows these dates, and the units run again in the next cycle.</p> : null}
+    {!master && !error ? <LoadingState variant="table" rows={5} columns={4} label="Loading the units" /> : master ? <div className="space-y-5">
       {problems.length ? <ul role="alert" className="list-disc rounded-lg border border-red-200 bg-red-50 py-2 pl-8 pr-3 text-sm text-red-700">{problems.map(p => <li key={p}>{p}</li>)}</ul> : null}
 
       <section className="space-y-3">
@@ -230,15 +251,17 @@ export default function StartDateBreaksEditor({ course, stepLabel, onClose, next
         <div className="flex flex-wrap items-center gap-x-6 gap-y-2">
           <label className="flex items-center gap-2 text-sm font-semibold text-foreground-800">Course starts
             <BreakDateField label="Start date" className="border-2 border-primary-300 font-semibold" value={start} disabled={!canEdit || busy} onChange={changeStart}
-              breaks={breaks} breakNote="the course cannot start in a term break" /></label>
+              breaks={breaks} breakNote="the course cannot start in a term break" mondaysOnly /></label>
+          {notMonday ? <span role="alert" className="text-sm font-semibold text-red-700">The CoE master calendar starts on a Monday. Pick a Monday.</span> : null}
           <p className="text-sm text-foreground-700">One cycle: <b>{weeksLabel(totalWeeks)} teaching weeks</b>
             {start && master.endDate ? <> · {Math.round(((Date.parse(master.endDate) - Date.parse(start)) / 86400000 + 1) / 7)} weeks with breaks · ends <b>{shortDate(master.endDate)}</b></> : null}</p>
-          <span className="rounded-full bg-primary-50 px-2 py-0.5 text-xs font-semibold text-primary-800" title={`Every unit's weeks are its SLIT hours ÷ ${COE_HOURS}`}>CoE · {COE_HOURS} h a week</span>
+          <span className="rounded-full bg-primary-50 px-2 py-0.5 text-xs font-semibold text-primary-800" title={`Every unit's weeks are its RTO hours ÷ ${COE_HOURS}`}>CoE · {COE_HOURS} h a week</span>
         </div>
         <MasterCyclesPanel cycles={cycles} onCycles={value => { setCycles(value); setSaved(false); }} start={start} cycleEnd={master.endDate} plan={plan} canEdit={canEdit} busy={busy} />
       </section>
 
-      <section>
+      {review ? <p className="rounded-lg border border-background-200 bg-background-50 px-3 py-2 text-sm text-foreground-700" data-testid="master-breaks-summary"><i className="ri-calendar-close-line mr-1" aria-hidden="true" /><b>{breaks.length} term break{breaks.length === 1 ? "" : "s"}</b> from Holidays: the unit dates move past them. To change them, go back to the unit schedule, then Back: holidays.</p>
+      : <section>
         <div className="mb-2 flex flex-wrap items-center gap-3">
           <h3 className="text-sm font-bold text-foreground-950">2. Term breaks</h3>
           {canEdit ? <div role="radiogroup" aria-label="How to enter term breaks" className="inline-flex rounded-md bg-background-200 p-0.5">
@@ -247,8 +270,8 @@ export default function StartDateBreaksEditor({ course, stepLabel, onClose, next
           </div> : null}
         </div>
         {canEdit && breakMode === "auto" ? <div className="mb-2 flex flex-wrap items-center gap-2 rounded-lg border border-primary-200 bg-primary-50/60 px-3 py-2">
-          <FillSchoolBreaksButton courseId={course.id} from={start} to={planTill(start, master.endDate, cycles, plan).till} disabled={busy}
-            onAdded={async () => { setSaved(false); await preview(start); }} />
+          <FillSchoolBreaksButton courseId={course.id} from={start} to={planTill(start, master.endDate, cycles, plan).till} disabled={busy} filled={!!start && filledFor === start}
+            onAdded={async () => { setFilledFor(start); setSaved(false); await preview(start); }} />
           <span className="text-xs text-foreground-600">Victorian school holidays become term breaks of {course.code} only, for every year of the plan (years not yet published are forecast).</span>
         </div> : null}
         <div className="overflow-x-auto rounded-lg border border-background-200">
@@ -295,14 +318,14 @@ export default function StartDateBreaksEditor({ course, stepLabel, onClose, next
           : draftProblem && draft.startDate && draft.endDate ? <p role="alert" className="mt-1 text-xs font-semibold text-red-700">{draftProblem}</p> : null}
         <p className="mt-1 text-xs text-foreground-500">Days inside a term break are not counted: the unit dates move past them. Two breaks cannot share a day. Every break here is for {course.code} only.</p>
         <div className="mt-3"><CourseHolidaysPanel courseId={course.id} courseCode={course.code} from={start} to={planTill(start, master.endDate, cycles, plan).till} canEdit={canEdit} /></div>
-      </section>
+      </section>}
 
       <section>
-        <h3 className="mb-2 text-sm font-bold text-foreground-950">3. Master timetable <span className="font-normal text-foreground-500">(first cycle)</span></h3>
+        <h3 className="mb-2 text-sm font-bold text-foreground-950">{review ? "2" : "3"}. Master calendar <span className="font-normal text-foreground-500">(first cycle)</span></h3>
         {!order.length ? <p className="rounded-lg border border-background-200 p-4 text-center text-sm text-foreground-500">This course has no active units. Add units first.</p>
           : <div className="max-h-[40vh] overflow-auto rounded-lg border border-background-200">
           <table className="w-full min-w-[860px] text-sm">
-            <thead className="sticky top-0 bg-background-100"><tr><th className={th}>#</th><th className={th}>Unit</th><th className={th + " text-right"}>SLIT hours</th><th className={th + " text-right"}>Weeks</th><th className={th}>Pre-requisite</th><th className={th}>Start date</th><th className={th}>End date</th>{canEdit ? <th className={th}><span className="sr-only">Move</span></th> : null}</tr></thead>
+            <thead className="sticky top-0 bg-background-100"><tr><th className={th}>#</th><th className={th}>Unit</th><th className={th + " text-right"}>Your RTO hours</th><th className={th + " text-right"}>Weeks</th><th className={th}>Pre-requisite</th><th className={th}>Start date</th><th className={th}>End date</th>{canEdit ? <th className={th}><span className="sr-only">Move</span></th> : null}</tr></thead>
             <tbody>{lines.map(l => l.kind === "break"
               ? <tr key={"b:" + l.item.id} className="border-t border-background-100 bg-amber-100 text-amber-950">
                 <td className="px-2 py-1.5" /><td className="px-2 py-1.5 font-semibold" colSpan={2}>{l.item.label}</td>
@@ -329,7 +352,7 @@ export default function StartDateBreaksEditor({ course, stepLabel, onClose, next
               </tr>)}</tbody>
           </table>
         </div>}
-        <p className="mt-1 text-xs text-foreground-500">Weeks are fixed (SLIT hours ÷ {COE_HOURS}). Change any unit's start or end date and the whole timetable moves with it; move a unit with the arrows. A unit cannot come before a unit it needs.</p>
+        <p className="mt-1 text-xs text-foreground-500">Weeks are fixed (Your RTO hours ÷ {COE_HOURS}). Change any unit's start or end date and the whole timetable moves with it; move a unit with the arrows. A unit cannot come before a unit it needs.</p>
       </section>
     </div> : null}
   </Modal>;

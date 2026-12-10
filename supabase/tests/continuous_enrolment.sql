@@ -1,0 +1,2805 @@
+-- CONTINUOUS ENROLMENT (phases 2-3): the mandatory end-to-end scenarios of the brief (section 24) that the database can prove, run against the installed
+-- schema with scratch fixtures (course, units, students, batches) that are created and rolled back. Scenario numbers are the brief's numbers.
+-- Not database-provable here (reported by the final lines, never counted as passed): 19 (required electives are not modelled), 24 / 25 / 27 / 28 (legacy tables
+-- are checked only for "the new code does not touch them"), 29 (a true concurrent run needs two sessions; the guard's row lock is asserted instead).
+-- Run: node scripts/lab/staff-lab.mjs sql   (fresh lab).  Hosted: refused unless skyline.allow_hosted = on; add skyline.suite_report = raise to roll back and report.
+begin;
+do $hosted_guard$ begin if (select system_identifier from pg_control_system()) = 7692130048193495360 and coalesce(current_setting('skyline.allow_hosted', true), '') <> 'on' then raise exception 'Refusing to run on the hosted project.'; end if; end $hosted_guard$;
+create temp table ce_results (n serial, scenario text, name text, ok boolean, detail text);
+create function pg_temp.chk(p_scn text, p_name text, p_ok boolean, p_detail text default null) returns void language sql as $$ insert into ce_results(scenario, name, ok, detail) values (p_scn, p_name, coalesce(p_ok, false), p_detail) $$;
+-- USI-VERIFIED-PLACEMENT (20261207240000): these fixture students come through an application, so (as for a real student) the USI their
+-- record holds counts as verified by the USI Registry: each fixture application gets a valid application_usi row for that USI.
+create function pg_temp.fx_usi_valid() returns trigger language plpgsql as $fx$ begin
+  insert into public.application_usi(application_id, usi, status, environment)
+  select new.id, s.details->>'usi_number', 'valid', 'test' from public.enrollment_students s
+   where s.id = new.student_id and nullif(btrim(s.details->>'usi_number'), '') is not null
+  on conflict (application_id) do nothing;
+  return null; end $fx$;
+create trigger zz_fx_usi_valid after insert on public.enrollment_applications for each row execute function pg_temp.fx_usi_valid();
+
+create function pg_temp.mk_student(p_agency uuid, p_name text) returns uuid language plpgsql as $$
+declare v uuid;
+begin
+ insert into public.enrollment_students(agency_id, full_name, date_of_birth, sex_code, birth_country_code, home_language_code, indigenous_status_code, school_level_code, school_level_year,
+   at_school_flag, labour_force_code, disability_flag, prior_education_flag, residency_status, details)
+  values (p_agency, p_name, '1995-05-05', 'F', '1101', '1201', '4', '12', '2012', 'N', '07', 'N', 'N', 'australian_citizen',
+   jsonb_build_object('first_name', 'ZZ', 'last_name', p_name, 'usi_number', 'ZZ12345678', 'au_street', '1 Test St', 'au_suburb', 'Melbourne', 'au_zip', '3000', 'au_state', 'VIC')) returning id into v;
+ return v;
+end $$;
+
+-- PREREQ-ON-DEMAND + RESOURCES-FOLLOW-STUDENTS (owner 2026-12-09, 20261209100000): its own fixtures (course zz-ce-od), before the main scenarios.
+-- PreReq length from the unit's hours and the calendar's weekly class hours on real class days; the run placed before the next Regular unit
+-- start; students with the same start share the run; an empty block holds no room or trainer; a join books one trainer and one room; a leave
+-- releases them; an Admin's choice is kept; Competent counts after office use; the Admin moves a student's PreReq.
+do $pod$
+declare
+ v_today date := public.course_intake_today(); cO text := 'zz-ce-od'; uP text := 'zz-ce-od-p'; uQ text := 'zz-ce-od-q';
+ v_ag uuid; v_loc uuid; v_r1 uuid; v_r2 uuid; tr1 uuid; tr2 uuid; iq uuid; gq uuid; rq uuid; pq uuid; t1 date; t2 date; t3 date;
+ sa uuid; sb uuid; ea uuid; eb uuid; v_plan record; v_last date; r jsonb; r3 jsonb; v_ub uuid; v_ub2 uuid; v_cls uuid; v_o uuid; t text; n integer; v_trn uuid; v_ctx text;
+begin
+ perform set_config('rto.carry_over_planning', 'on', true);
+ insert into auth.users(id, email, email_confirmed_at, raw_user_meta_data, aud, role) values ('ce000000-0000-0000-0000-0000000000d1', 'zz.ce.od.admin@example.test', now(), '{}', 'authenticated', 'authenticated');
+ insert into public.cms_users(id, name, email, role, status, auth_user_id, must_change_password, rto_manager)
+  values ('zz-ce-od-admin', 'ZZ OD Admin', 'zz.ce.od.admin@example.test', 'Admin', 'Active', 'ce000000-0000-0000-0000-0000000000d1', false, true);
+ perform set_config('request.jwt.claims', json_build_object('sub', 'ce000000-0000-0000-0000-0000000000d1', 'role', 'authenticated')::text, true);
+ insert into public.agencies(code) values ('ZZOD') returning id into v_ag;
+ insert into public.cms_courses(id, slug, delivery_mode_identifier, predominant_delivery_mode) values (cO, cO, 'YNN', 'I');
+ insert into public.cms_course_units(id, course_id, code, name, slit_hours, field_of_education_code, vet_flag) values
+  (uP, cO, 'ZZODP', 'OD PreReq', 20, '080301', true), (uQ, cO, 'ZZODQ', 'OD Regular', 20, '080301', true);
+ insert into public.unit_prerequisite_links(unit_id, prerequisite_unit_id, requirement_type) values (uQ, uP, 'foundation');
+ update public.cms_course_units set prerequisite_ids = array[uP] where id = uQ;
+ insert into public.locations(name, kind, address, suburb, postcode, state_code, avetmiss_location_id) values ('ZZ OD campus', 'theory', '1 Test St', 'Melbourne', '3000', '02', 'ZZOD1') returning id into v_loc;
+ insert into public.classrooms(name, location_id, capacity) values ('ZZ OD room 1', v_loc, 30) returning id into v_r1;
+ insert into public.classrooms(name, location_id, capacity) values ('ZZ OD room 2', v_loc, 30) returning id into v_r2;
+ insert into hr.staff_profiles(first_name, last_name, email, status) values ('ZZ', 'OD Trainer', 'zz.od.tr1@example.test', 'active') returning id into tr1;
+ insert into hr.staff_profiles(first_name, last_name, email, status) values ('ZZ', 'OD Second', 'zz.od.tr2@example.test', 'active') returning id into tr2;
+ insert into public.course_trainers(course_id, staff_id, status, is_main, source) values (cO, tr1, 'confirmed', true, 'manual'), (cO, tr2, 'confirmed', false, 'manual');
+ -- the PreReq calendar: Monday and Wednesday 09:00-13:00 = 8 class hours a week
+ insert into public.course_prereq_calendars(course_id, calendar, start_date, cycles, week)
+  values (cO, 'coe', v_today, 1, '[{"weekday": 1, "start": "09:00", "end": "13:00", "type": "theory"}, {"weekday": 3, "start": "09:00", "end": "13:00", "type": "theory"}]');
+ t1 := v_today + 42 + ((1 - extract(isodow from v_today + 42)::int + 7) % 7); t2 := t1 + 28; t3 := t1 + 56; -- Regular unit starts (Mondays)
+ insert into public.course_intakes(course_id, start_date, study_load) values (cO, v_today, 'coe') returning id into iq;
+ insert into public.cohort_groups(course_id, calendar, name, start_date) values (cO, 'coe', 'ZZ OD intake', v_today) returning id into gq;
+ insert into public.intake_batches(intake_id, code, name, course_id, cohort_type, calendar, group_id, status, start_date)
+  values (iq, 'ZZODR', 'ZZ OD Regular', cO, 'regular', 'coe', gq, 'planned', t1) returning id into rq;
+ insert into public.intake_batches(intake_id, code, name, course_id, cohort_type, calendar, group_id, status, start_date)
+  values (iq, 'ZZODP', 'ZZ OD PreReq', cO, 'prerequisite', 'coe', gq, 'planned', v_today) returning id into pq;
+ perform set_config('lms.master_sync', 'on', true); -- as the master calendar makes them
+ insert into public.intake_batch_units(batch_id, unit_id, batch_type, course_id, start_date, end_date, capacity, cycle) values
+  (rq, uQ, 'regular', cO, t1, t1 + 20, 10, 1), (rq, uQ, 'regular', cO, t2, t2 + 20, 10, 2), (rq, uQ, 'regular', cO, t3, t3 + 20, 10, 3);
+ perform set_config('lms.master_sync', '', true);
+
+ -- length from hours, placed before the next unit start
+ select * into v_plan from public.prereq_run_plan(cO, 'coe', t1);
+ perform set_config('rto.course', cO, true);
+ select max(d)::date into v_last from generate_series(v_today, t1 - 1, interval '1 day') d where extract(isodow from d) in (1, 3) and public.rto_is_teaching_day(d::date);
+ perform pg_temp.chk('prereq-on-demand', 'PreReq length from hours: 20 hours at 8 class hours a week = 5 class days (4 hours each), on Mondays and Wednesdays',
+  v_plan.class_days = 5 and v_plan.hours = 20 and extract(isodow from v_plan.start_date) in (1, 3), row_to_json(v_plan)::text);
+ perform pg_temp.chk('prereq-on-demand', 'the run is placed backwards: it ends on the last class day before the next Regular unit start (buffer 0)',
+  v_plan.end_date = v_last and v_plan.end_date < t1, v_plan.end_date::text || ' last=' || v_last || ' t1=' || t1);
+ r := public.prereq_batch_fill(pq, null);
+ perform pg_temp.chk('prereq-on-demand', 'no pre-made runs: filling the PreReq batch makes none',
+  (r->>'units')::int = 0 and (r->>'onDemand')::boolean and not exists (select 1 from public.intake_batch_units where batch_id = pq), r::text);
+ perform pg_temp.chk('prereq-on-demand', 'the form offers the planned run for the next Regular unit start',
+  exists (select 1 from jsonb_array_elements(public.course_prereq_options(cO)) x where x->>'studyLoad' = 'coe' and (x->>'end')::date = v_plan.end_date and (x->>'date')::date = v_plan.start_date),
+  left(public.course_prereq_options(cO)::text, 300));
+
+ -- an empty run holds nothing
+ r3 := public.prereq_run_ensure(pq, t3);
+ perform pg_temp.chk('resources-follow-students', 'an empty block holds nothing: its classes have no room or trainer',
+  exists (select 1 from public.class_sessions where unit_batch_id = (r3->'units'->0->>'id')::uuid)
+  and not exists (select 1 from public.class_sessions where unit_batch_id = (r3->'units'->0->>'id')::uuid and (not soft or room_id is not null or trainer_id is not null)), r3::text);
+
+ -- NO-AUTO-ALLOCATION (owner 2026-12-09): the automatic picks below run only with lms.auto_allocation on (off by default)
+ create temp table if not exists na_def on commit drop as select pg_get_functiondef('public.auto_allocation_on()'::regprocedure) d;
+ create or replace function public.auto_allocation_on() returns boolean language sql stable as $aa$ select true $aa$;
+ -- two students join: one run (for t1), shared; the join books one trainer and one room
+ sa := pg_temp.mk_student(v_ag, 'ZZ OD Student A'); sb := pg_temp.mk_student(v_ag, 'ZZ OD Student B');
+ insert into public.intake_enrolments(student_id, intake_id, course_id, status, enrolment_type, study_reason_code, planned_start_date, enrolled_on)
+  values (sa, iq, cO, 'tentative', 'Domestic', '01', v_today, v_today) returning id into ea;
+ insert into public.intake_enrolments(student_id, intake_id, course_id, status, enrolment_type, study_reason_code, planned_start_date, enrolled_on)
+  values (sb, iq, cO, 'tentative', 'Domestic', '01', v_today, v_today) returning id into eb;
+ -- as the intake's Enrol does: what the scheduler gave on creation is released, the intake places the student
+ update public.batch_allocations set allocation_status = 'released', released_at = now() where enrolment_id in (ea, eb) and allocation_status = 'active';
+ r := public.cohort_add_member(rq, ea, 'home', null, 'OD test');
+ r := public.cohort_add_member(rq, eb, 'home', null, 'OD test');
+ select a.batch_id into v_ub from public.batch_allocations a where a.enrolment_id = ea and a.unit_id = uP and a.allocation_status = 'active';
+ perform pg_temp.chk('prereq-on-demand', 'a joining student gets the run made for their next Regular unit start',
+  (select start_date = v_plan.start_date and end_date = v_plan.end_date from public.intake_batch_units where id = v_ub), r::text);
+ perform pg_temp.chk('prereq-on-demand', 'students with the same next unit start share the run',
+  exists (select 1 from public.batch_allocations a where a.enrolment_id = eb and a.batch_id = v_ub and a.allocation_status = 'active')
+  and (select count(*) from public.intake_batch_units where batch_id = pq and start_date = v_plan.start_date) = 1);
+ perform pg_temp.chk('prereq-on-demand', 'the student''s PreReq unit row points to the PreReq batch and the run''s dates',
+  exists (select 1 from public.lms_unit_students s where s.student_id = sa and s.unit_id = uP and s.batch_id = pq and s.assigned_start_date = v_plan.start_date),
+  (select string_agg(coalesce(s.batch_id::text, '-') || '@' || coalesce(s.assigned_start_date::text, '-'), ',') from public.lms_unit_students s where s.student_id = sa and s.unit_id = uP));
+ perform pg_temp.chk('prereq-on-demand', 'the student waits in the Regular batch (no Regular unit yet) and the timeline shows Waiting for PreReq result until the unit start',
+  exists (select 1 from public.batch_students s where s.enrolment_id = ea and s.batch_id = rq and s.waiting_prereq and s.archived_at is null)
+  and not exists (select 1 from public.batch_allocations a where a.enrolment_id = ea and a.unit_id = uQ and a.allocation_status = 'active')
+  and exists (select 1 from jsonb_array_elements(public.student_timeline(ea)->'items') i where i->>'kind' = 'waiting' and (i->>'end')::date = t1),
+  public.student_timeline(ea)::text);
+ perform pg_temp.chk('resources-follow-students', 'a join books one trainer and one room for all the run''s classes',
+  not exists (select 1 from public.class_sessions where unit_batch_id = v_ub and (soft or room_id is null or trainer_id is null))
+  and (select count(distinct room_id) = 1 and count(distinct trainer_id) = 1 from public.class_sessions where unit_batch_id = v_ub),
+  (select string_agg(coalesce(room_id::text, '-') || '/' || coalesce(trainer_id::text, '-') || '/' || soft, ',') from public.class_sessions where unit_batch_id = v_ub));
+
+ -- the Admin's choice is kept by the automatic assigner; a class with no students is refused
+ select id into v_cls from public.class_sessions where unit_batch_id = v_ub order by session_date limit 1;
+ v_trn := (select case when trainer_id = tr1 then tr2 else tr1 end from public.class_sessions where id = v_cls);
+ r := public.batch_resources_set(pq, null, v_trn, 'class', null, v_cls, false, 'OD test');
+ perform public.batch_soft_sync(pq);
+ perform pg_temp.chk('resources-follow-students', 'a manual choice is not overwritten by the automatic assigner',
+  (select resources_manual and trainer_id = v_trn and not soft from public.class_sessions where id = v_cls), r::text);
+ begin perform public.batch_resources_set(pq, v_r2, null, 'class', null, (select id from public.class_sessions where unit_batch_id = (r3->'units'->0->>'id')::uuid limit 1));
+  t := 'accepted'; exception when others then t := 'refused: ' || sqlerrm; end;
+ perform pg_temp.chk('resources-follow-students', 'a class with no students cannot be given a room', t like 'refused: This class has no students%', t);
+ perform pg_temp.chk('resources-follow-students', 'the change dialog lists rooms and trainers with what is busy',
+  jsonb_array_length(public.batch_resources_options(pq, 'batch', null, null)->'rooms') >= 2
+  and jsonb_array_length(public.batch_resources_options(pq, 'batch', null, null)->'trainers') >= 2, left(public.batch_resources_options(pq, 'batch', null, null)::text, 300));
+
+ -- the Admin moves student B's PreReq to the run for t2
+ r := public.prereq_move_options(eb);
+ perform pg_temp.chk('prereq-move', 'the move offers the next Regular unit starts with their runs', jsonb_array_length(r->'options') >= 2
+  and exists (select 1 from jsonb_array_elements(r->'options') o where (o->>'target')::date = t2), left(r::text, 300));
+ begin perform public.prereq_move(eb, t2, ''); t := 'accepted'; exception when others then t := 'refused: ' || sqlerrm; end;
+ perform pg_temp.chk('prereq-move', 'a move needs a reason', t like 'refused: Give a reason%', t);
+ r := public.prereq_move(eb, t2, 'OD test: later start', false);
+ select a.batch_id into v_ub2 from public.batch_allocations a where a.enrolment_id = eb and a.unit_id = uP and a.allocation_status = 'active';
+ perform pg_temp.chk('prereq-move', 'the student moves to the run before the chosen unit start; the following start is offered; logged',
+  v_ub2 <> v_ub and (select end_date < t2 and end_date > v_plan.end_date from public.intake_batch_units where id = v_ub2) and (r->>'following')::date = t3
+  and exists (select 1 from public.lms_audit_log l where l.action = 'prereq_moved' and l.entity_id = pq::text), r::text);
+
+ -- Competent counts only after office use; then the student joins the Regular batch at the next unit start
+ insert into public.asm_unit_outcomes(student_id, unit_id, outcome, signed_by, signed_role, signed_name, intake_id)
+  values (sb, uP, 'C', 'ce000000-0000-0000-0000-0000000000d1', 'admin', 'ZZ OD Admin', iq) returning id into v_o;
+ perform public.asm_outcome_apply(v_o, true);
+ perform pg_temp.chk('prereq-on-demand', 'Competent without office use does not finish the PreReq (the student keeps waiting)',
+  not public.student_unit_satisfied(sb, cO, uP)
+  and exists (select 1 from public.batch_students s where s.enrolment_id = eb and s.waiting_prereq and s.archived_at is null),
+  (select string_agg(status, ',') from public.asm_office_use where outcome_id = v_o));
+ update public.asm_office_use set status = 'done', done_at = now() where outcome_id = v_o;
+ perform public.prereq_hold_release_for(sb);
+ perform pg_temp.chk('prereq-on-demand', 'office use done: the PreReq is finished and the student joins the Regular batch at the next unit start',
+  public.student_unit_satisfied(sb, cO, uP)
+  and exists (select 1 from public.batch_allocations a join public.intake_batch_units u on u.id = a.batch_id where a.enrolment_id = eb and a.unit_id = uQ and a.allocation_status = 'active' and u.start_date = t1),
+  (select string_agg(a.unit_id || '@' || u.start_date, ',') from public.batch_allocations a join public.intake_batch_units u on u.id = a.batch_id where a.enrolment_id = eb and a.allocation_status = 'active'));
+
+ -- a leave releases: student A leaves the run, nobody is left in it
+ update public.batch_allocations set allocation_status = 'released', released_at = now(), allocation_reason = 'OD test: left' where enrolment_id = ea and batch_id = v_ub and allocation_status = 'active';
+ perform public.batch_soft_sync(pq);
+ perform pg_temp.chk('resources-follow-students', 'when the last student leaves, the block''s room and trainer are released',
+  not exists (select 1 from public.class_sessions where unit_batch_id = v_ub and session_date >= v_today and (not soft or room_id is not null or trainer_id is not null)),
+  (select string_agg(coalesce(room_id::text, '-') || '/' || coalesce(trainer_id::text, '-') || '/' || soft, ',') from public.class_sessions where unit_batch_id = v_ub));
+ perform set_config('request.jwt.claims', '', true);
+ perform set_config('rto.course', '', true);
+exception when others then
+ get stacked diagnostics v_ctx = pg_exception_context;
+ perform pg_temp.chk('prereq-on-demand', 'scenario ran', false, sqlerrm || ' / ' || left(v_ctx, 300));
+end $pod$;
+do $naback$ begin execute (select d from na_def); end $naback$; -- NO-AUTO-ALLOCATION: back to the rule
+
+
+-- PLACEMENT-DIALOG (owner 2026-12-09, 20261209200000): the student "Add to batch" placement. Its own fixtures (course zz-ce-pl).
+-- The proposed PreReq run ends before the next unit start; a second student joins the run with the same dates; changed dates are checked
+-- (not before today; an overlap with the next unit start moves the Regular start on; a Regular start before the first allowed is refused);
+-- the room / trainer chosen in the dialog is kept by the automatic assigner; reopened, the dialog moves the student's PreReq.
+do $pl$
+declare
+ v_today date := public.course_intake_today(); cP text := 'zz-ce-pl'; uP text := 'zz-ce-pl-p'; uQ text := 'zz-ce-pl-q';
+ v_ag uuid; v_loc uuid; v_r1 uuid; v_r2 uuid; tr1 uuid; tr2 uuid; ip uuid; gp uuid; rp uuid; pp uuid; t1 date; t2 date; t3 date;
+ sa uuid; sb uuid; ea uuid; eb uuid; p jsonb; s jsonb; v_ub uuid; v_ub2 uuid; t text; v_ctx text; v_start date; v_app uuid;
+begin
+ perform set_config('rto.carry_over_planning', 'on', true);
+ insert into auth.users(id, email, email_confirmed_at, raw_user_meta_data, aud, role) values ('ce000000-0000-0000-0000-0000000000e1', 'zz.ce.pl.admin@example.test', now(), '{}', 'authenticated', 'authenticated');
+ insert into public.cms_users(id, name, email, role, status, auth_user_id, must_change_password, rto_manager)
+  values ('zz-ce-pl-admin', 'ZZ PL Admin', 'zz.ce.pl.admin@example.test', 'Admin', 'Active', 'ce000000-0000-0000-0000-0000000000e1', false, true);
+ perform set_config('request.jwt.claims', json_build_object('sub', 'ce000000-0000-0000-0000-0000000000e1', 'role', 'authenticated')::text, true);
+ insert into public.agencies(code) values ('ZZPL') returning id into v_ag;
+ insert into public.cms_courses(id, slug, delivery_mode_identifier, predominant_delivery_mode) values (cP, cP, 'YNN', 'I');
+ insert into public.cms_course_units(id, course_id, code, name, slit_hours, field_of_education_code, vet_flag) values
+  (uP, cP, 'ZZPLP', 'PL PreReq', 20, '080301', true), (uQ, cP, 'ZZPLQ', 'PL Regular', 20, '080301', true);
+ insert into public.unit_prerequisite_links(unit_id, prerequisite_unit_id, requirement_type) values (uQ, uP, 'foundation');
+ update public.cms_course_units set prerequisite_ids = array[uP] where id = uQ;
+ insert into public.locations(name, kind, address, suburb, postcode, state_code, avetmiss_location_id) values ('ZZ PL campus', 'theory', '1 Test St', 'Melbourne', '3000', '02', 'ZZPL1') returning id into v_loc;
+ insert into public.classrooms(name, location_id, capacity) values ('ZZ PL room 1', v_loc, 30) returning id into v_r1;
+ insert into public.classrooms(name, location_id, capacity) values ('ZZ PL room 2', v_loc, 30) returning id into v_r2;
+ insert into hr.staff_profiles(first_name, last_name, email, status) values ('ZZ', 'PL Trainer', 'zz.pl.tr1@example.test', 'active') returning id into tr1;
+ insert into hr.staff_profiles(first_name, last_name, email, status) values ('ZZ', 'PL Second', 'zz.pl.tr2@example.test', 'active') returning id into tr2;
+ insert into public.course_trainers(course_id, staff_id, status, is_main, source) values (cP, tr1, 'confirmed', true, 'manual'), (cP, tr2, 'confirmed', false, 'manual');
+ insert into public.course_prereq_calendars(course_id, calendar, start_date, cycles, week)
+  values (cP, 'coe', v_today, 1, '[{"weekday": 2, "start": "09:00", "end": "13:00", "type": "theory"}, {"weekday": 4, "start": "09:00", "end": "13:00", "type": "theory"}]');
+ t1 := v_today + 42 + ((1 - extract(isodow from v_today + 42)::int + 7) % 7); t2 := t1 + 28; t3 := t1 + 56;
+ insert into public.course_intakes(course_id, start_date, study_load) values (cP, v_today, 'coe') returning id into ip;
+ insert into public.cohort_groups(course_id, calendar, name, start_date) values (cP, 'coe', 'ZZ PL intake', v_today) returning id into gp;
+ insert into public.intake_batches(intake_id, code, name, course_id, cohort_type, calendar, group_id, status, start_date)
+  values (ip, 'ZZPLR', 'ZZ PL Regular', cP, 'regular', 'coe', gp, 'planned', t1) returning id into rp;
+ insert into public.intake_batches(intake_id, code, name, course_id, cohort_type, calendar, group_id, status, start_date)
+  values (ip, 'ZZPLP', 'ZZ PL PreReq', cP, 'prerequisite', 'coe', gp, 'planned', v_today) returning id into pp;
+ perform set_config('lms.master_sync', 'on', true);
+ insert into public.intake_batch_units(batch_id, unit_id, batch_type, course_id, start_date, end_date, capacity, cycle) values
+  (rp, uQ, 'regular', cP, t1, t1 + 20, 10, 1), (rp, uQ, 'regular', cP, t2, t2 + 20, 10, 2), (rp, uQ, 'regular', cP, t3, t3 + 20, 10, 3);
+ perform set_config('lms.master_sync', '', true);
+ sa := pg_temp.mk_student(v_ag, 'ZZ PL Student A'); sb := pg_temp.mk_student(v_ag, 'ZZ PL Student B');
+ update public.enrollment_students set details = details || '{"study_reason": "01"}', residency_status = 'international' where id in (sa, sb);
+ perform set_config('request.jwt.claims', '', true); -- the fixture applications are made as the database, not through the portal
+ insert into public.enrollment_applications(agency_id, student_id) values (v_ag, sa) returning id into v_app;
+ insert into public.enrollment_application_courses(application_id, course_id) values (v_app, cP);
+ insert into public.enrollment_applications(agency_id, student_id) values (v_ag, sb) returning id into v_app;
+ insert into public.enrollment_application_courses(application_id, course_id) values (v_app, cP);
+ perform set_config('request.jwt.claims', json_build_object('sub', 'ce000000-0000-0000-0000-0000000000e1', 'role', 'authenticated')::text, true);
+
+ -- 1. the proposed run ends before the next unit start
+ p := public.placement_plan(gp, sa);
+ perform pg_temp.chk('placement-dialog', 'the PreReq is proposed as ONE run that ends before the next Regular unit start (20 h at 8 h a week, Tue / Thu)',
+  p->>'mode' = 'new' and (p->'prereq'->>'needed')::boolean and (p->'prereq'->>'target')::date = t1 and (p->'prereq'->>'end')::date < t1
+  and (p->'prereq'->>'hours')::numeric = 20 and (p->'prereq'->>'days')::int = 5 and extract(isodow from (p->'prereq'->>'start')::date) in (2, 4)
+  and p->'prereq'->'existing' = 'null'::jsonb and (p->'regular'->>'first')::date = t1 and (p->'regular'->>'chosen')::date = t1
+  and exists (select 1 from jsonb_array_elements(p->'timeline') i where i->>'kind' = 'waiting'), left(p::text, 600));
+ perform pg_temp.chk('placement-dialog', 'a room and a trainer are proposed for the PreReq run and the Regular batch, with the busy ones listed',
+  (p->'prereq'->'resources'->>'proposedTrainer') is not null and (p->'prereq'->'resources'->>'proposedRoom') is not null
+  and jsonb_array_length(p->'prereq'->'resources'->'trainers') >= 2, left((p->'prereq'->'resources')::text, 400));
+
+ -- 4. the room / trainer chosen in the dialog is kept (second trainer, second room)
+ s := public.placement_save(gp, sa, null, null, rp, pp, v_r2, tr2, null, null, 'PL test');
+ ea := (s->>'enrolmentId')::uuid;
+ select a.batch_id into v_ub from public.batch_allocations a where a.enrolment_id = ea and a.unit_id = uP and a.allocation_status = 'active';
+ perform public.batch_soft_sync(pp);
+ perform pg_temp.chk('placement-dialog', 'saved: the run is made, the student is in it, waits for the Regular start chosen, and the PreReq row points to the PreReq batch',
+  (select start_date = (p->'prereq'->>'start')::date and end_date = (p->'prereq'->>'end')::date from public.intake_batch_units where id = v_ub)
+  and exists (select 1 from public.batch_students m where m.enrolment_id = ea and m.batch_id = rp and m.waiting_prereq and m.regular_from = t1 and m.archived_at is null)
+  and exists (select 1 from public.lms_unit_students u where u.student_id = sa and u.unit_id = uP and u.batch_id = pp)
+  and exists (select 1 from public.lms_audit_log l where l.action = 'placement_saved' and l.entity_id = ea::text), s::text);
+ perform pg_temp.chk('placement-dialog', 'the room and trainer chosen in the dialog are booked for the run''s classes and kept by the automatic assigner',
+  not exists (select 1 from public.class_sessions where unit_batch_id = v_ub and session_date >= v_today and (soft or room_id is distinct from v_r2 or trainer_id is distinct from tr2 or not resources_manual))
+  and exists (select 1 from public.class_sessions where unit_batch_id = v_ub),
+  (select string_agg(coalesce(room_id::text, '-') || '/' || coalesce(trainer_id::text, '-') || '/' || soft || '/' || resources_manual, ',') from public.class_sessions where unit_batch_id = v_ub));
+
+ -- 2. a second student joins the run with the same dates
+ p := public.placement_plan(gp, sb);
+ perform pg_temp.chk('placement-dialog', 'the same dates: the existing run is offered to join, with its other student and its room / trainer',
+  (p->'prereq'->'existing'->>'students')::int = 1 and (p->'prereq'->'existing'->'unitBatchIds'->>0)::uuid = v_ub
+  and (p->'prereq'->'resources'->>'currentTrainer')::uuid = tr2 and (p->'prereq'->'resources'->>'proposedRoom')::uuid = v_r2, left(p::text, 600));
+ s := public.placement_save(gp, sb, null, null, rp, pp, v_r2, tr2, null, null, 'PL test');
+ eb := (s->>'enrolmentId')::uuid;
+ perform pg_temp.chk('placement-dialog', 'the second student joins the same run (no new run made)',
+  exists (select 1 from public.batch_allocations a where a.enrolment_id = eb and a.batch_id = v_ub and a.allocation_status = 'active')
+  and (select count(*) from public.intake_batch_units where batch_id = pp) = 1, s::text);
+
+ -- 3. changed dates are checked
+ begin perform public.placement_plan(gp, sb, v_today - 1); t := 'accepted'; exception when others then t := 'refused: ' || sqlerrm; end;
+ perform pg_temp.chk('placement-dialog', 'a PreReq start before today is refused', t like 'refused: The PreReq can start today%', t);
+ begin perform public.placement_save(gp, sb, t1 - 7, null, rp, null, null, null, null, null, 'PL test'); t := 'accepted'; exception when others then t := 'refused: ' || sqlerrm; end;
+ perform pg_temp.chk('placement-dialog', 'dates that overlap another run of the PreReq batch at the same class times are refused', t like 'refused: These PreReq dates overlap%', t);
+ v_start := t1;
+ p := public.placement_plan(gp, sb, v_start);
+ perform pg_temp.chk('placement-dialog', 'a start that runs past the next unit start: the end is worked out, the overlap is warned about and the following unit start is used',
+  (p->'prereq'->>'custom')::boolean and (p->'prereq'->>'start')::date >= v_start and (p->'prereq'->>'end')::date >= t1
+  and (p->'prereq'->>'target')::date = t2 and (p->'regular'->>'first')::date = t2
+  and exists (select 1 from jsonb_array_elements_text(p->'warnings') w where w like '%instead%'), left(p::text, 600));
+ begin perform public.placement_save(gp, sb, v_start, t1, rp, pp, null, null, null, null, 'PL test'); t := 'accepted'; exception when others then t := 'refused: ' || sqlerrm; end;
+ perform pg_temp.chk('placement-dialog', 'a Regular start before the first unit start after the PreReq is refused', t like 'refused: The Regular units can start on%', t);
+ -- reopened from the student page: student B's PreReq moves to the new dates, the Regular start moves on
+ s := public.placement_save(gp, sb, v_start, null, rp, pp, null, null, null, null, 'PL test: later dates');
+ select a.batch_id into v_ub2 from public.batch_allocations a where a.enrolment_id = eb and a.unit_id = uP and a.allocation_status = 'active';
+ perform pg_temp.chk('placement-dialog', 'reopened: the student''s PreReq moves to the run from the new start and waits for the following unit start',
+  s->>'mode' = 'change' and v_ub2 <> v_ub and (select start_date >= v_start and end_date >= t1 from public.intake_batch_units where id = v_ub2)
+  and exists (select 1 from public.batch_students m where m.enrolment_id = eb and m.waiting_prereq and m.regular_from = t2 and m.archived_at is null)
+  and exists (select 1 from public.batch_allocations a where a.enrolment_id = ea and a.batch_id = v_ub and a.allocation_status = 'active'), s::text);
+ -- reopened for a student already in the Regular units (not waiting): the start unit moves to a later unit start, not yet locked
+ update public.batch_students set waiting_prereq = false where enrolment_id = ea and unit_id is null and archived_at is null;
+ s := public.placement_save(gp, sa, null, t2, rp, pp, null, null, null, null, 'PL test: later start unit');
+ p := public.placement_plan(gp, sa);
+ perform pg_temp.chk('placement-dialog', 'reopened in Regular: the start unit moves to the later unit start and stays changeable before it starts',
+  s->>'mode' = 'change' and (p->'regular'->>'current')::date = t2 and not (p->'regular'->>'locked')::boolean and (p->'regular'->>'chosen')::date = t2
+  and exists (select 1 from public.batch_allocations a join public.intake_batch_units x on x.id = a.batch_id where a.enrolment_id = ea and x.batch_id = rp and x.start_date = t2 and a.allocation_status = 'active')
+  and not exists (select 1 from public.batch_allocations a join public.intake_batch_units x on x.id = a.batch_id where a.enrolment_id = ea and x.batch_id = rp and x.start_date = t1 and a.allocation_status = 'active'),
+  left(s::text, 300) || ' / ' || left((p->'regular')::text, 300));
+ perform set_config('request.jwt.claims', '', true);
+ perform set_config('rto.course', '', true);
+exception when others then
+ get stacked diagnostics v_ctx = pg_exception_context;
+ perform pg_temp.chk('placement-dialog', 'scenario ran', false, sqlerrm || ' / ' || left(v_ctx, 400));
+end $pl$;
+
+-- BATCH-DRAWER (owner 2026-12-09, 20261209300000): the Admin's batch drawer, on the PLACEMENT-DIALOG fixtures (batches ZZPLR / ZZPLP).
+-- The batch's classes are read through batch_resources_classes (Admin / RTO Manager only); a busy room is refused, then saved with Override and
+-- its reason (logged, listed in Needs attention); Book now holds a room and trainer on a class with no students (kept by batch_soft_sync until
+-- Release); a unit block move shifts the later blocks; removing a student archives the membership and deletes nothing.
+do $bd$
+declare
+ v_today date := public.course_intake_today(); rp uuid; pp uuid; v_r1 uuid; tr1 uuid; ea uuid; eb uuid; c record; v_o uuid; r jsonb; t text; v_ctx text;
+ u2 uuid; u3 uuid; s2 date; s3 date; s1 date; v_soft uuid; v_alloc integer; v_hold record; v_ub uuid;
+begin
+ select id into rp from public.intake_batches where code = 'ZZPLR'; select id into pp from public.intake_batches where code = 'ZZPLP';
+ select id into v_r1 from public.classrooms where name = 'ZZ PL room 1'; select id into tr1 from hr.staff_profiles where email = 'zz.pl.tr1@example.test';
+ select m.enrolment_id into ea from public.batch_students m join public.intake_enrolments e on e.id = m.enrolment_id join public.enrollment_students s on s.id = e.student_id
+  where m.batch_id = rp and s.full_name = 'ZZ PL Student A' and m.archived_at is null and m.unit_id is null;
+ select m.enrolment_id into eb from public.batch_students m join public.intake_enrolments e on e.id = m.enrolment_id join public.enrollment_students s on s.id = e.student_id
+  where m.batch_id = rp and s.full_name = 'ZZ PL Student B' and m.archived_at is null and m.unit_id is null;
+
+ -- 1. batch_resources_classes: Admin / RTO Manager only (the panel's read; no table access for the browser)
+ perform set_config('request.jwt.claims', '', true);
+ begin perform public.batch_resources_classes(pp); t := 'accepted'; exception when others then t := 'refused: ' || sqlerrm; end;
+ perform pg_temp.chk('batch-drawer', 'batch_resources_classes is refused to anyone who is not an Admin / RTO Manager', t like 'refused: Only an Admin or RTO Manager%', t);
+ perform set_config('request.jwt.claims', json_build_object('sub', 'ce000000-0000-0000-0000-0000000000e1', 'role', 'authenticated')::text, true);
+ r := public.batch_resources_classes(pp);
+ perform pg_temp.chk('batch-drawer', 'an Admin gets the batch''s future classes with room, trainer and unit; authenticated still has no SELECT on class_sessions',
+  jsonb_array_length(r->'classes') > 0 and (r->'classes'->0) ? 'room_id' and (r->'classes'->0) ? 'unit' and r ? 'calendar'
+  and not has_table_privilege('authenticated', 'public.class_sessions', 'select') and not has_function_privilege('anon', 'public.batch_resources_classes(uuid)', 'execute'), left(r::text, 300));
+
+ -- 2. a busy room: refused, then saved with Override and the reason (logged; listed in Needs attention)
+ select s.* into c from public.class_sessions s where s.batch_id = pp and s.status = 'scheduled' and not s.soft and s.session_date >= v_today order by s.session_date, s.start_time limit 1;
+ insert into public.booking_time_off(room_id, start_date, end_date, note) values (v_r1, c.session_date, c.session_date, 'ZZ BD room closed');
+ begin perform public.batch_resources_set(pp, v_r1, null, 'class', null, c.id, false, null, false); t := 'accepted'; exception when others then t := 'refused: ' || sqlerrm; end;
+ perform pg_temp.chk('batch-drawer', 'a busy room is refused without Override, with the reason and the Override hint', t like 'refused: The room is not free on%Override%', t);
+ begin perform public.batch_resources_set(pp, v_r1, null, 'class', null, c.id, false, '  ', true); t := 'accepted'; exception when others then t := 'refused: ' || sqlerrm; end;
+ perform pg_temp.chk('batch-drawer', 'an Override needs a reason', t like 'refused: Give the reason for the override.%', t);
+ r := public.batch_resources_set(pp, v_r1, null, 'class', null, c.id, false, 'ZZ BD exam week, room 2 closed', true);
+ perform pg_temp.chk('batch-drawer', 'with Override and a reason the room is saved, logged with the reason and listed in Needs attention',
+  (r->>'override')::boolean and (select room_id = v_r1 from public.class_sessions where id = c.id)
+  and exists (select 1 from public.lms_audit_log l where l.action = 'batch_resources_set' and l.entity_id = pp::text and l.reason = 'ZZ BD exam week, room 2 closed' and (l.after->>'override')::boolean)
+  and exists (select 1 from public.batch_overrides o where o.batch_id = pp and o.reason = 'ZZ BD exam week, room 2 closed' and c.id = any (o.session_ids) and o.resolved_at is null and cardinality(o.clashes) > 0)
+  and jsonb_array_length(public.batch_drawer(pp)->'attention'->'overrides') >= 1
+  and exists (select 1 from jsonb_array_elements(public.batch_history(pp)) h where (h->>'override')::boolean and h->>'reason' = 'ZZ BD exam week, room 2 closed'), r::text);
+
+ -- 3. Book now: a class with no students holds a room and trainer; batch_soft_sync keeps it until Release
+ select x.id, x.start_date into u3, s3 from public.intake_batch_units x where x.batch_id = rp and x.status <> 'cancelled'
+   and not exists (select 1 from public.batch_allocations a where a.batch_id = x.id and a.allocation_status in ('active', 'suspended')) order by x.start_date desc limit 1;
+ perform set_config('lms.master_sync', 'on', true);
+ insert into public.class_sessions(session_date, start_time, end_time, session_type, unit_id, status, batch_id, unit_batch_id, is_manual, soft)
+  values (s3 + 1, '09:00', '13:00', 'theory', 'zz-ce-pl-q', 'scheduled', rp, u3, true, true) returning id into v_soft;
+ perform set_config('lms.master_sync', '', true);
+ r := public.batch_resources_hold(rp, s3, s3 + 6, v_r1, tr1, 'ZZ BD book ahead', true, false);
+ perform public.batch_soft_sync(rp);
+ select soft, resource_hold, room_id, trainer_id into v_hold from public.class_sessions where id = v_soft;
+ perform pg_temp.chk('batch-drawer', 'Book now holds the room and trainer on a class with no students, and batch_soft_sync keeps it',
+  (r->>'saved')::boolean and not v_hold.soft and v_hold.resource_hold and v_hold.room_id = v_r1 and v_hold.trainer_id = tr1, r::text || ' / ' || row_to_json(v_hold)::text);
+ r := public.batch_resources_release(rp, null, null, 'ZZ BD release');
+ select soft, resource_hold, room_id, trainer_id into v_hold from public.class_sessions where id = v_soft;
+ perform pg_temp.chk('batch-drawer', 'Release gives the room and trainer back (the class has no students again)',
+  (r->>'released')::int >= 1 and v_hold.soft and not v_hold.resource_hold and v_hold.room_id is null and v_hold.trainer_id is null
+  and exists (select 1 from public.lms_audit_log l where l.action = 'batch_resources_hold_released' and l.entity_id = rp::text), r::text || ' / ' || row_to_json(v_hold)::text);
+
+ -- 4. a unit block moves a week: the later blocks shift by the same days, the earlier one stays
+ select x.start_date into s1 from public.intake_batch_units x where x.batch_id = rp and x.status <> 'cancelled' order by x.start_date limit 1;
+ select x.id, x.start_date into u2, s2 from public.intake_batch_units x where x.batch_id = rp and x.status <> 'cancelled' order by x.start_date offset 1 limit 1;
+ r := public.batch_unit_move(u2, s2 + 7, 'ZZ BD move', false, true);
+ perform pg_temp.chk('batch-drawer', 'the move is previewed first: the moved and later blocks with their new dates, nothing saved',
+  not (r->>'saved')::boolean and (r->>'delta')::int = 7 and jsonb_array_length(r->'blocks') = 2 and (select start_date = s2 from public.intake_batch_units where id = u2), r::text);
+ r := public.batch_unit_move(u2, s2 + 7, 'ZZ BD move', true, false);
+ perform pg_temp.chk('batch-drawer', 'saved: the block and the later block move 7 days, the earlier block stays, the move is logged',
+  (r->>'saved')::boolean and (select start_date = s2 + 7 from public.intake_batch_units where id = u2) and (select start_date = s3 + 7 from public.intake_batch_units where id = u3)
+  and exists (select 1 from public.intake_batch_units where batch_id = rp and start_date = s1)
+  and (select session_date = s3 + 8 from public.class_sessions where id = v_soft)
+  and exists (select 1 from public.lms_audit_log l where l.action = 'unit_block_moved' and l.entity_id = u2::text and l.reason = 'ZZ BD move'), r::text);
+
+ -- 5. removing a student archives the membership; records, allocations and the enrolment stay
+ select count(*) into v_alloc from public.batch_allocations where enrolment_id = eb;
+ perform public.cohort_remove_member(rp, eb, 'ZZ BD removed');
+ perform pg_temp.chk('batch-drawer', 'Remove from batch archives the membership (kept with its reason) and deletes no allocation or enrolment',
+  exists (select 1 from public.batch_students m where m.enrolment_id = eb and m.batch_id = rp and m.archived_at is not null)
+  and (select count(*) from public.batch_allocations where enrolment_id = eb) = v_alloc and exists (select 1 from public.intake_enrolments where id = eb)
+  and not exists (select 1 from jsonb_array_elements(public.batch_drawer(rp)->'students') x where (x->>'enrolmentId')::uuid = eb), v_alloc::text);
+
+ -- 6. hard stops and read-only
+ perform set_config('request.jwt.claims', '', true);
+ begin perform public.batch_class_cancel(c.id, 'x'); t := 'accepted'; exception when others then t := 'refused: ' || sqlerrm; end;
+ perform pg_temp.chk('batch-drawer', 'a non-admin cannot change a class (the drawer is read-only for them)', t like 'refused: Only an Admin or RTO Manager%', t);
+ perform set_config('request.jwt.claims', json_build_object('sub', 'ce000000-0000-0000-0000-0000000000e1', 'role', 'authenticated')::text, true);
+ insert into public.avetmiss_report_locks(period_from, period_to, status, note) values (c.session_date, c.session_date, 'locked', 'ZZ BD lock');
+ begin perform public.batch_class_edit(c.id, c.session_date, c.start_time, c.end_time, null, null, 'x', true, false, false); t := 'accepted'; exception when others then t := 'refused: ' || sqlerrm; end;
+ perform pg_temp.chk('batch-drawer', 'a class inside a reported (locked) AVETMISS period is a hard stop, even with Override', t like 'refused: This date is inside a reported AVETMISS period%', t);
+ delete from public.avetmiss_report_locks where note = 'ZZ BD lock';
+ r := public.batch_class_cancel(c.id, 'ZZ BD cancelled');
+ perform pg_temp.chk('batch-drawer', 'an Admin cancels a class with a reason (logged)', (r->>'cancelled')::boolean
+  and (select status = 'cancelled' from public.class_sessions where id = c.id) and exists (select 1 from public.lms_audit_log l where l.action = 'class_cancelled' and l.entity_id = c.id::text), r::text);
+ perform set_config('request.jwt.claims', '', true);
+exception when others then
+ get stacked diagnostics v_ctx = pg_exception_context;
+ perform set_config('request.jwt.claims', '', true);
+ perform pg_temp.chk('batch-drawer', 'scenario ran', false, sqlerrm || ' / ' || left(v_ctx, 400));
+end $bd$;
+
+do $suite$
+declare
+ v_today date := public.course_intake_today(); base date;
+ v_agency uuid; v_tenant uuid := gen_random_uuid();
+ cA text := 'zz-ce-course-a'; cB text := 'zz-ce-course-b'; cC text := 'zz-ce-course-c';
+ a1 text := 'zz-ce-a1'; a2 text := 'zz-ce-a2'; a3 text := 'zz-ce-a3'; bp text := 'zz-ce-bp'; bq text := 'zz-ce-bq'; c1 text := 'zz-ce-c1';
+ iA uuid; iB uuid; iC uuid;
+ s1 uuid; s2 uuid; s3 uuid; e1 uuid; e2 uuid; e3 uuid; e4 uuid; eB uuid;
+ b_a1 uuid; b_a2 uuid; b_a3 uuid; b_bp uuid; b_bq uuid; b_c1 uuid; b_cu uuid; b_new uuid;
+ n int; n2 int; v_loc uuid; r jsonb; t text; v_brk uuid; v_brk2 uuid; sess1 uuid; v_type text; s5 uuid; e5 uuid; s6 uuid; e6 uuid; x1 uuid; x2 uuid; s7 uuid; e7 uuid; s8 uuid; e8 uuid; v_conn uuid; v_room uuid; b_ue uuid;
+
+begin
+ base := v_today + 30;
+ perform set_config('rto.carry_over_planning', 'on', true); -- the app places students through its own paths; the suite inserts enrolments directly
+ -- CLASS-DELIVERY: the scenarios below were written before the delivered-hours rule; it is switched on only in its own block (catch-up-delivery)
+ update public.unit_delivery_settings set active_from = 'infinity';
+ insert into public.agencies(code) values ('ZZCE') returning id into v_agency;
+ insert into public.cms_courses(id, slug, delivery_mode_identifier, predominant_delivery_mode) values (cA, cA, 'YNN', 'I'), (cB, cB, 'YNN', 'I'), (cC, cC, 'YNN', 'I');
+ insert into public.cms_course_units(id, course_id, code, name, slit_hours, field_of_education_code, vet_flag) values (a1, cA, 'ZZA1', 'A one', 20, '080301', true), (a2, cA, 'ZZA2', 'A two', 20, '080301', true), (a3, cA, 'ZZA3', 'A three', 20, '080301', true), (bp, cB, 'ZZBP', 'Prerequisite P', 20, '080301', true), (bq, cB, 'ZZBQ', 'Dependent Q', 20, '080301', true), (c1, cC, 'ZZC1', 'C one', 20, '080301', true);
+ insert into public.course_intakes(course_id, start_date) values (cA, base) returning id into iA;
+ insert into public.course_intakes(course_id, start_date) values (cB, base) returning id into iB;
+ insert into public.course_intakes(course_id, start_date) values (cC, base) returning id into iC;
+ -- Batches (units delivered in sequence): A1 / A2 / A3 regular, capacity 2; B: P prerequisite batch then Q regular; C1 regular.
+ insert into public.intake_batch_units(unit_id, batch_type, course_id, start_date, end_date, capacity) values (a1, 'regular', cA, base, base + 20, 2) returning id into b_a1;
+ insert into public.intake_batch_units(unit_id, batch_type, course_id, start_date, end_date, capacity) values (a2, 'regular', cA, base + 30, base + 50, 2) returning id into b_a2;
+ insert into public.intake_batch_units(unit_id, batch_type, course_id, start_date, end_date, capacity) values (a3, 'regular', cA, base + 60, base + 80, 2) returning id into b_a3;
+ insert into public.intake_batch_units(unit_id, batch_type, course_id, start_date, end_date, capacity) values (bp, 'prerequisite', cB, base, base + 10, 5) returning id into b_bp;
+ insert into public.intake_batch_units(unit_id, batch_type, course_id, start_date, end_date, capacity) values (bq, 'regular', cB, base + 20, base + 40, 5) returning id into b_bq;
+ insert into public.intake_batch_units(unit_id, batch_type, course_id, start_date, end_date, capacity) values (c1, 'regular', cC, base, base + 20, 5) returning id into b_c1;
+ insert into public.unit_prerequisite_links(unit_id, prerequisite_unit_id, requirement_type) values (bq, bp, 'foundation');
+ s1 := pg_temp.mk_student(v_agency, 'ZZ CE Student One');
+ s2 := pg_temp.mk_student(v_agency, 'ZZ CE Student Two');
+ s3 := pg_temp.mk_student(v_agency, 'ZZ CE Student Three');
+
+ -- 1. Joins at the beginning of the cycle: confirming the enrolment places every unit with no manual step.
+ insert into public.intake_enrolments(student_id, intake_id, course_id, status, enrolment_type, study_reason_code, planned_start_date) values (s1, iA, cA, 'active', 'CoE', '01', base) returning id into e1;
+ select enrolment_type into v_type from public.intake_enrolments where id = e1;
+ select count(*) into n from public.batch_allocations where enrolment_id = e1 and allocation_status = 'active';
+ perform pg_temp.chk('1', 'enrolment confirmed places all 3 units automatically', n = 3, 'allocations=' || n);
+ perform pg_temp.chk('1', 'first unit is in the first batch', exists (select 1 from public.batch_allocations where enrolment_id = e1 and batch_id = b_a1 and allocation_status = 'active'));
+ perform pg_temp.chk('1', 'projected completion is the last batch end', (select expected_end_date from public.intake_enrolments where id = e1) = base + 80);
+
+ -- 30 / 21. Repeating the scheduler changes nothing; a duplicate open allocation is refused.
+ perform public.scheduling_run_internal(e1, 'test'); perform public.scheduling_run_internal(e1, 'test');
+ select count(*) into n2 from public.batch_allocations where enrolment_id = e1;
+ perform pg_temp.chk('30', 'running the scheduler again creates no duplicate allocation', n2 = 3, 'rows=' || n2);
+ select count(*) into n2 from public.scheduling_exceptions where enrolment_id = e1;
+ perform pg_temp.chk('30', 'running the scheduler again creates no exception', n2 = 0, 'exceptions=' || n2);
+ begin insert into public.batch_allocations(enrolment_id, unit_id, batch_id) values (e1, a1, b_a1); t := 'accepted'; exception when unique_violation then t := 'refused'; end;
+ perform pg_temp.chk('21', 'a second open allocation for the same enrolment and unit is refused', t = 'refused', t);
+
+ -- 22. Cross-course allocation is refused. 23. Cross-tenant allocation is refused.
+ begin insert into public.batch_allocations(enrolment_id, unit_id, batch_id) values (e1, c1, b_c1); t := 'accepted'; exception when check_violation then t := 'refused'; end;
+ perform pg_temp.chk('22', 'a student cannot be allocated to a batch of another course', t = 'refused', t);
+ s3 := pg_temp.mk_student(v_agency, 'ZZ CE Tenant Student');
+ insert into public.intake_enrolments(student_id, intake_id, course_id, status, enrolment_type, study_reason_code) values (s3, iC, cC, 'tentative', 'Domestic', '01') returning id into e4;
+ update public.intake_enrolments set tenant_id = v_tenant where id = e4;
+ begin insert into public.batch_allocations(enrolment_id, unit_id, batch_id) values (e4, c1, b_c1); t := 'accepted'; exception when check_violation then t := sqlerrm; end;
+ perform pg_temp.chk('23', 'a student and a batch of different tenants cannot be allocated', t like '%different tenants%' or t = 'refused', t);
+
+ -- 2. Joins midway: the first batch has started, so the first unit waits for a batch that has not started.
+ s2 := pg_temp.mk_student(v_agency, 'ZZ CE Midway');
+ insert into public.intake_enrolments(student_id, intake_id, course_id, status, enrolment_type, study_reason_code, planned_start_date) values (s2, iA, cA, 'active', 'CoE', '01', base + 5) returning id into e2;
+ select count(*) into n from public.batch_allocations where enrolment_id = e2 and unit_id = a1 and allocation_status = 'active';
+ perform pg_temp.chk('2', 'joining after a unit started does not place the student in that started batch', n = 0, 'a1 allocations=' || n);
+ perform pg_temp.chk('2', 'the unit with no later batch is an exception for staff (not silent)', exists (select 1 from public.scheduling_exceptions where enrolment_id = e2 and unit_id = a1 and status = 'open'));
+ perform pg_temp.chk('2', 'later units are still placed', exists (select 1 from public.batch_allocations where enrolment_id = e2 and unit_id = a2 and allocation_status = 'active'));
+
+ -- 13. Capacity: batch A2 has 2 seats (e1, e2 hold them); a third student is refused and an exception is raised.
+ s3 := pg_temp.mk_student(v_agency, 'ZZ CE Third');
+ insert into public.intake_enrolments(student_id, intake_id, course_id, status, enrolment_type, study_reason_code, planned_start_date) values (s3, iA, cA, 'active', 'CoE', '01', base + 25) returning id into e3;
+ select count(*) into n from public.batch_allocations where batch_id = b_a2 and allocation_status = 'active';
+ perform pg_temp.chk('13', 'a batch never holds more students than its seats', n <= 2, 'seats used=' || n);
+ select count(*) into n from public.scheduling_exceptions where enrolment_id = e3 and kind = 'capacity_full' and status = 'open';
+ perform pg_temp.chk('13', 'a full batch raises a capacity exception for the waiting student', n >= 1, 'capacity exceptions=' || n);
+
+ -- 29. Concurrent requests cannot overbook: the allocation guard locks the batch row first (a true two-session run is NOT RUN here).
+ perform pg_temp.chk('29', 'the allocation guard locks the batch row before counting seats', position('for update' in pg_get_functiondef('public.batch_allocations_guard()'::regprocedure)) > 0);
+
+ -- 12 / 10 / 11. No catch-up batch -> exception; then a catch-up batch is created and several students share it.
+ select count(*) into n from public.scheduling_exceptions where enrolment_id = e2 and unit_id = a1 and kind in ('no_regular_batch', 'no_catchup_batch') and status = 'open';
+ perform pg_temp.chk('12', 'with no suitable batch the unit is raised as an exception', n = 1, 'open=' || n);
+ insert into public.intake_batch_units(unit_id, batch_type, course_id, start_date, end_date, capacity) values (a1, 'catchup', cA, base + 100, base + 120, 5) returning id into b_cu;
+ perform pg_temp.chk('10', 'a student joins an existing catch-up batch', exists (select 1 from public.batch_allocations where enrolment_id = e2 and batch_id = b_cu and allocation_status = 'active'));
+ s3 := pg_temp.mk_student(v_agency, 'ZZ CE Fourth');
+ insert into public.intake_enrolments(student_id, intake_id, course_id, status, enrolment_type, study_reason_code, planned_start_date) values (s3, iA, cA, 'active', 'CoE', '01', base + 40) returning id into e4;
+ select count(*) into n from public.batch_allocations where batch_id = b_cu and allocation_status = 'active';
+ perform pg_temp.chk('11', 'several students share one catch-up batch', n >= 2, 'in catch-up=' || n);
+ perform pg_temp.chk('12', 'the exception is resolved once a batch exists', not exists (select 1 from public.scheduling_exceptions where enrolment_id = e2 and unit_id = a1 and status = 'open'));
+
+ -- 17. The master timetable extends: a new batch for a waiting unit places the student and clears the exception.
+ select count(*) into n from public.scheduling_exceptions where enrolment_id = e3 and status = 'open';
+ insert into public.intake_batch_units(unit_id, batch_type, course_id, start_date, end_date, capacity) values (a2, 'regular', cA, base + 130, base + 150, 5) returning id into b_new;
+ perform pg_temp.chk('17', 'a new batch from an extended calendar places the waiting student', exists (select 1 from public.batch_allocations where enrolment_id = e3 and batch_id = b_new and allocation_status = 'active'));
+
+ -- 16. A cancelled batch releases its students and they are re-planned.
+ update public.intake_batch_units set status = 'cancelled' where id = b_new;
+ perform pg_temp.chk('16', 'cancelling a batch releases its allocations', exists (select 1 from public.batch_allocations where batch_id = b_new and allocation_status = 'released') and not exists (select 1 from public.batch_allocations where batch_id = b_new and allocation_status = 'active'));
+ perform pg_temp.chk('16', 'a released student is re-planned or raised as an exception', exists (select 1 from public.batch_allocations where enrolment_id = e3 and unit_id = a2 and allocation_status = 'active') or exists (select 1 from public.scheduling_exceptions where enrolment_id = e3 and unit_id = a2 and status = 'open'));
+
+ -- 7 / 9 / 8. Breaks: an approved break releases the allocations inside it; a second overlapping break is refused; after return the student is re-planned.
+ insert into public.student_breaks(enrolment_id, requested_start_date, requested_end_date, reason) values (e1, base + 25, base + 55, 'ZZ test break') returning id into v_brk;
+ update public.student_breaks set approval_status = 'approved', approved_start_date = base + 25, approved_end_date = base + 55, approved_by = gen_random_uuid(), approved_at = now() where id = v_brk;
+ perform pg_temp.chk('7', 'an approved break releases the batch that falls inside it', exists (select 1 from public.batch_allocations where enrolment_id = e1 and unit_id = a2 and allocation_status = 'released'));
+ perform pg_temp.chk('7', 'the batch before the break is kept', exists (select 1 from public.batch_allocations where enrolment_id = e1 and unit_id = a1 and allocation_status = 'active'));
+ insert into public.student_breaks(enrolment_id, requested_start_date, requested_end_date, reason) values (e1, base + 30, base + 40, 'ZZ overlapping') returning id into v_brk2;
+ begin update public.student_breaks set approval_status = 'approved', approved_start_date = base + 30, approved_end_date = base + 40, approved_by = gen_random_uuid(), approved_at = now() where id = v_brk2; t := 'accepted'; exception when sqlstate '23P01' then t := 'refused'; end;
+ perform pg_temp.chk('9', 'a second break that overlaps an approved break cannot be approved', t = 'refused', t);
+ begin insert into public.student_breaks(enrolment_id, requested_start_date, requested_end_date, reason) values (e1, base + 200, base + 210, 'ZZ later break'); t := 'accepted'; exception when others then t := sqlerrm; end;
+ perform pg_temp.chk('9', 'a later, separate break is accepted (multiple breaks)', t = 'accepted', t);
+ update public.student_breaks set approval_status = 'returned', actual_return_date = base + 45 where id = v_brk;
+ perform pg_temp.chk('8', 'after return the missed units are planned again or raised as exceptions', exists (select 1 from public.batch_allocations where enrolment_id = e1 and unit_id = a2 and allocation_status = 'active') or exists (select 1 from public.scheduling_exceptions where enrolment_id = e1 and unit_id = a2 and status = 'open'));
+ perform pg_temp.chk('8', 'the student keeps the same enrolment (no new enrolment was created)', (select count(*) from public.intake_enrolments where student_id = s1 and course_id = cA) = 1);
+
+ -- 3 / 4 / 6 / 5. Prerequisites: P is done first; Q is planned after P ends; attendance alone does not satisfy it; a fail blocks Q; recognised credit unblocks.
+ insert into public.intake_enrolments(student_id, intake_id, course_id, status, enrolment_type, study_reason_code, planned_start_date)
+  select (select id from public.enrollment_students where full_name = 'ZZ CE Student One'), iB, cB, 'active', 'CoE', '01', base returning id into eB;
+ perform pg_temp.chk('3', 'a student with an outstanding prerequisite is placed in the prerequisite batch first', exists (select 1 from public.batch_allocations where enrolment_id = eB and batch_id = b_bp and allocation_status = 'active'));
+ perform pg_temp.chk('3', 'the dependent unit starts after the prerequisite batch ends', exists (select 1 from public.batch_allocations a join public.intake_batch_units b on b.id = a.batch_id where a.enrolment_id = eB and a.unit_id = bq and b.start_date > (select end_date from public.intake_batch_units where id = b_bp)));
+ perform pg_temp.chk('20', 'one student can hold enrolments in two courses at once, independently', (select count(*) from public.intake_enrolments where student_id = (select student_id from public.intake_enrolments where id = eB) and status = 'active') = 2);
+
+ -- REGULAR-GUARD-UNIT-BATCH-FIX (20261203170000): a signed-in change to a unit batch passes regular_master_guard (it read class_sessions' unit_batch_id)
+ perform set_config('request.jwt.claims', json_build_object('sub', 'ce000000-0000-0000-0000-0000000000a1', 'role', 'authenticated')::text, true);
+ begin
+   update public.intake_batch_units set status = status where id = b_bp; t := 'accepted';
+ exception when others then t := sqlerrm;
+ end;
+ perform set_config('request.jwt.claims', '', true);
+ perform pg_temp.chk('31', 'a signed-in change to a unit batch is not broken by the Regular master guard', t = 'accepted', t);
+ -- 18 / 26 / 27 / 30: all units completed -> nothing left to place; reporting guards still clean; enrolment type unchanged.
+ select id into v_loc from public.locations limit 1;
+ if v_loc is null then begin insert into public.locations(name) values ('ZZ CE location') returning id into v_loc; exception when others then perform pg_temp.chk('18', 'fixture: a location could not be created: ' || sqlerrm, false); end; end if;
+ begin
+  insert into public.lms_intake_students(intake_id, student_id) values (iA, s1) on conflict do nothing;
+  insert into public.lms_unit_students(intake_id, unit_id, student_id, course_id, outcome_code, outcome_recorded_at, actual_start_date, actual_end_date, location_id, funding_source_code, delivery_mode_identifier, predominant_delivery_mode)
+   values (iA, a1, s1, cA, '20', now(), base, base + 20, v_loc, '20', 'YNN', 'I'), (iA, a2, s1, cA, '20', now(), base + 30, base + 50, v_loc, '20', 'YNN', 'I'), (iA, a3, s1, cA, '20', now(), base + 60, base + 80, v_loc, '20', 'YNN', 'I') on conflict (intake_id, unit_id, student_id) do update set outcome_code = excluded.outcome_code, outcome_recorded_at = excluded.outcome_recorded_at, actual_start_date = excluded.actual_start_date, actual_end_date = excluded.actual_end_date, location_id = excluded.location_id, funding_source_code = excluded.funding_source_code, delivery_mode_identifier = excluded.delivery_mode_identifier, predominant_delivery_mode = excluded.predominant_delivery_mode;  -- UNIT-ENROLMENT-FROM-ALLOCATION: the allocation already created the unit enrolment
+ exception when others then perform pg_temp.chk('18', 'fixture: outcomes were refused: ' || sqlerrm, false); end;
+ select count(*) into n from public.student_units su where su.enrolment_id = e1 and su.internal_status = 'completed';
+ perform pg_temp.chk('18', 'when every required unit has a Competent outcome the student units show completed', n = 3, 'completed=' || n);
+ perform pg_temp.chk('18', 'completion is a staff decision: the enrolment is still active (not auto-completed)', (select status from public.intake_enrolments where id = e1) = 'active');
+ perform pg_temp.chk('26', 'AVETMISS guards report no gaps', (select count(*) from public.avetmiss_guard_gaps()) = 0);
+ perform pg_temp.chk('27', 'the enrolment type is preserved by the scheduler', (select enrolment_type from public.intake_enrolments where id = e1) = v_type, 'type=' || v_type);
+
+ -- 14 / 15. Trainer and student clashes.
+ insert into public.class_sessions(session_date, start_time, end_time, session_type, unit_id, status, trainer_id, unit_batch_id, intake_id)
+  values (base + 300, '09:00', '12:00', 'theory', a1, 'scheduled', 'c41168b0-c488-47e7-87ff-0dc92795af0b', b_a1, iA) returning id into sess1;
+ begin insert into public.class_sessions(session_date, start_time, end_time, session_type, unit_id, status, trainer_id, unit_batch_id, intake_id)
+  values (base + 300, '10:00', '11:00', 'theory', a2, 'scheduled', 'c41168b0-c488-47e7-87ff-0dc92795af0b', b_a2, iA); t := 'accepted'; exception when sqlstate '23P01' then t := 'refused'; end;
+ perform pg_temp.chk('14', 'a trainer cannot be booked in two unit-batch sessions at once', t = 'refused', t);
+ perform pg_temp.chk('15', 'the student clash check exists and is on', public.rule_bool('lms.student_clash_blocks_allocation', false) and position('batch_allocation_clash' in pg_get_functiondef('public.scheduling_run_internal(uuid, text)'::regprocedure)) > 0);
+
+ -- 24 / 25 / 28: the new objects never write the legacy attendance, assessment or finance tables.
+ perform pg_temp.chk('24', 'the scheduler and student-unit functions do not reference attendance tables (static check)', not exists (select 1 from pg_proc p where p.proname in ('scheduling_run_internal', 'scheduling_on_break', 'scheduling_on_batch', 'student_unit_sync') and pg_get_functiondef(p.oid) ~* 'attendance'));
+ perform pg_temp.chk('25', 'the scheduler does not write assessment outcomes (static check)', not exists (select 1 from pg_proc p where p.proname in ('scheduling_run_internal', 'student_unit_sync') and pg_get_functiondef(p.oid) ~* '(insert into|update|delete from) public\.(asm_|rto_unit_outcome)'));
+ perform pg_temp.chk('28', 'the scheduler does not touch finance tables (static check)', not exists (select 1 from pg_proc p where p.proname in ('scheduling_run_internal', 'scheduling_on_break', 'scheduling_on_batch') and pg_get_functiondef(p.oid) ~* '(invoice|payment|fee)'));
+ -- 5. Recognised credit for a prerequisite unlocks the dependent unit. 6. A failed prerequisite stops the dependent unit.
+ s5 := pg_temp.mk_student(v_agency, 'ZZ CE Credit');
+ begin
+  insert into public.lms_intake_students(intake_id, student_id) values (iB, s5) on conflict do nothing;
+  insert into public.lms_unit_students(intake_id, unit_id, student_id, course_id, outcome_code, outcome_recorded_at, actual_start_date, actual_end_date, location_id, funding_source_code)
+   values (iB, bp, s5, cB, '51', now(), base - 60, base - 50, v_loc, '20');
+ exception when others then perform pg_temp.chk('5', 'fixture: credit outcome refused: ' || sqlerrm, false); end;
+ insert into public.intake_enrolments(student_id, intake_id, course_id, status, enrolment_type, study_reason_code, planned_start_date) values (s5, iB, cB, 'active', 'CoE', '01', base) returning id into e5;
+ perform pg_temp.chk('5', 'with recognised credit for the prerequisite the student is not placed in the prerequisite batch', not exists (select 1 from public.batch_allocations where enrolment_id = e5 and unit_id = bp and allocation_status = 'active'));
+ perform pg_temp.chk('5', 'with recognised credit the dependent unit is placed', exists (select 1 from public.batch_allocations where enrolment_id = e5 and unit_id = bq and allocation_status = 'active'));
+ -- the prerequisite batch has run by the time its result is recorded
+ update public.intake_batch_units set start_date = v_today - 40, end_date = v_today - 30 where id = b_bp;
+ begin
+  insert into public.lms_intake_students(intake_id, student_id) values (iB, s1) on conflict do nothing;
+  insert into public.lms_unit_students(intake_id, unit_id, student_id, course_id, outcome_code, outcome_recorded_at, actual_start_date, actual_end_date, location_id, funding_source_code, delivery_mode_identifier, predominant_delivery_mode)
+   values (iB, bp, s1, cB, '30', now(), base, base + 10, v_loc, '20', 'YNN', 'I') on conflict (intake_id, unit_id, student_id) do update set outcome_code = excluded.outcome_code, outcome_recorded_at = excluded.outcome_recorded_at, actual_start_date = excluded.actual_start_date, actual_end_date = excluded.actual_end_date, location_id = excluded.location_id, funding_source_code = excluded.funding_source_code, delivery_mode_identifier = excluded.delivery_mode_identifier, predominant_delivery_mode = excluded.predominant_delivery_mode;  -- UNIT-ENROLMENT-FROM-ALLOCATION: the allocation already created the unit enrolment
+ exception when others then perform pg_temp.chk('6', 'fixture: not-yet-competent outcome refused: ' || sqlerrm, false); end;
+ perform pg_temp.chk('6', 'after a failed prerequisite the dependent unit is no longer allocated', not exists (select 1 from public.batch_allocations where enrolment_id = eB and unit_id = bq and allocation_status = 'active'), 'dependent still allocated');
+ perform pg_temp.chk('6', 'the failed prerequisite raises an exception for staff (needs another attempt)', exists (select 1 from public.scheduling_exceptions where enrolment_id = eB and unit_id = bp and status = 'open'));
+ -- 6.4 (20261129460000): Create timetable's ongoing intakes; a bridge made beside another bridge keeps one suffix.
+ perform pg_temp.chk('6.4', 'course_timetable_intakes is not open to anonymous callers', not has_function_privilege('anon', 'public.course_timetable_intakes()', 'execute'));
+ perform public.course_bridge_intake(cC, 'voe');
+ v_brk := public.course_bridge_intake(cC, 'coe');  -- made in its own statement: a select in the same statement would not see the new row
+ select name into t from public.course_intakes where id = v_brk;
+ perform pg_temp.chk('6.4', 'a CoE bridge beside a VoE bridge is named "<course> (CoE)", not "(VoE) (CoE)"',
+  t !~ '\(VoE\) \(CoE\)$' and t ~ '\(CoE\)$', t);
+ -- SCHEDULING-EXCEPTION-CLOSE (owner 2026-11-30): an RTO Manager's allocation to a batch for the unit closes its "no batch" exception
+ s6 := pg_temp.mk_student(v_agency, 'ZZ CE Manual');
+ insert into public.intake_enrolments(student_id, intake_id, course_id, status, enrolment_type, study_reason_code, planned_start_date) values (s6, iA, cA, 'tentative', 'CoE', '01', base + 5) returning id into e6;
+ update public.batch_allocations set allocation_status = 'released', released_at = now() where enrolment_id = e6 and unit_id = a1 and allocation_status = 'active';  -- waiting again, as before a batch existed
+ insert into public.scheduling_exceptions(enrolment_id, unit_id, kind, detail) values (e6, a1, 'no_regular_batch', '{"unit": "ZZ-A1"}') returning id into x1;
+ insert into public.scheduling_exceptions(enrolment_id, unit_id, kind, detail) values (e6, a1, 'student_conflict', '{}') returning id into x2;
+ insert into public.batch_allocations(enrolment_id, unit_id, batch_id, allocation_reason) values (e6, a1, b_cu, 'manual test');
+ select count(*) into n from public.scheduling_exceptions where id = x1 and status = 'resolved' and resolved_by is not null and resolution_note like 'Resolved: the student was allocated to a catchup batch for this unit%';
+ perform pg_temp.chk('EXC', 'a manual allocation to a batch for the unit resolves its "no batch" exception, with the batch named', n = 1, (select status || ' / ' || coalesce(resolution_note, '') from public.scheduling_exceptions where id = x1));
+ perform pg_temp.chk('EXC', 'a timetable-conflict exception stays open for a person to decide', (select status from public.scheduling_exceptions where id = x2) = 'open');
+
+ -- UNIT-ENROLMENT-FROM-ALLOCATION (owner 2026-11-30): the allocation gives a Skyline student the unit enrolment (NAT00120 row), never twice;
+ -- an aXcelerate-linked student gets none from Skyline; a Competent recorded before it existed is applied once it does
+ select count(*) into n from public.lms_unit_students where student_id = s6 and course_id = cA and unit_id = a1;
+ perform pg_temp.chk('UE', 'a Skyline student allocated to a batch for a unit gets its unit enrolment, once', n = 1, 'rows=' || n);
+ insert into public.intake_batch_units(unit_id, batch_type, course_id, start_date, end_date, capacity) values (a1, 'catchup', cA, base + 160, base + 180, 50) returning id into b_ue;
+ update public.batch_allocations set allocation_status = 'released', released_at = now() where enrolment_id = e6 and unit_id = a1 and allocation_status = 'active';
+ insert into public.batch_allocations(enrolment_id, unit_id, batch_id, allocation_reason) values (e6, a1, b_ue, 'allocated again');
+ select count(*) into n from public.lms_unit_students where student_id = s6 and unit_id = a1;
+ perform pg_temp.chk('UE', 'allocated again: the existing unit enrolment is reused, never a second one (any source)', n = 1 and (public.unit_enrolment_ensure(e6, a1)->>'action') = 'reused', 'rows=' || n);
+ insert into public.integration_connections(connector_id, status) values ('axcelerate', 'connected') returning id into v_conn;
+ s7 := pg_temp.mk_student(v_agency, 'ZZ CE Linked');
+ insert into public.axcelerate_links(connection_id, entity, axcelerate_id, target_table, target_id) values (v_conn, 'student', 'zz-ce-ax-1', 'public.enrollment_students', s7::text);
+ insert into public.intake_enrolments(student_id, intake_id, course_id, status, enrolment_type, study_reason_code, planned_start_date) values (s7, iA, cA, 'active', 'CoE', '01', base + 5) returning id into e7;
+ select count(*) into n from public.batch_allocations where enrolment_id = e7 and allocation_status = 'active';
+ select count(*) into n2 from public.lms_unit_students where student_id = s7;
+ perform pg_temp.chk('UE', 'an aXcelerate-linked student is allocated and gets the unit enrolment from Skyline too (IMPORTED-UNIT-STATUS)', n > 0 and n2 > 0, 'allocations=' || n || ' rows=' || n2);
+ perform pg_temp.chk('UE', 'the one check (unit_enrolment_from_skyline_allowed) now allows it: the row is reused', public.unit_enrolment_from_skyline_allowed(s7) and (public.unit_enrolment_ensure(e7, (select unit_id from public.batch_allocations where enrolment_id = e7 limit 1))->>'action') = 'reused');
+ update public.cms_courses set delivery_mode_identifier = 'YNN', predominant_delivery_mode = 'I' where id = cA;
+ insert into public.classrooms(name, location_id, capacity) values ('ZZ CE room', v_loc, 30) returning id into v_room;
+ update public.intake_batch_units set classroom_id = v_room where unit_id = a1;
+ -- IMPORTED-UNIT-STATUS (owner 2026-12-04): a deferred Qualification is re-planned by an Admin / RTO Manager, from the resume date only
+ perform set_config('qualification.system', 'on', true);
+ perform set_config('qualification.reason', 'ZZ deferral test', true);
+ perform set_config('qualification.effective_on', to_char(base + 6, 'YYYY-MM-DD'), true);
+ begin update public.intake_enrolments set status = 'deferred', resume_date = base + 170 where id = e7; t := 'deferred'; exception when others then t := sqlerrm; end;
+ perform set_config('qualification.system', '', true);
+ perform set_config('qualification.reason', '', true);
+ perform set_config('qualification.effective_on', '', true);
+ perform pg_temp.chk('DEFER', 'fixture: the linked student is deferred until base + 170', t = 'deferred', t);
+ begin
+  insert into public.intake_batch_units(unit_id, batch_type, course_id, start_date, end_date, capacity) values (a1, 'catchup', cA, base + 150, base + 155, 50) returning id into x1;
+  update public.intake_batch_units set classroom_id = v_room where id = x1;
+  insert into public.intake_batch_units(unit_id, batch_type, course_id, start_date, end_date, capacity) values (a1, 'catchup', cA, base + 200, base + 210, 50) returning id into x2;
+  update public.intake_batch_units set classroom_id = v_room where id = x2;
+  t := 'made';
+ exception when others then t := 'batches: ' || sqlerrm;
+ end;
+ perform pg_temp.chk('DEFER', 'fixture: two batches for the unit, before and after the resume date', t = 'made', t);
+ begin insert into public.batch_allocations(enrolment_id, unit_id, batch_id, allocation_reason) values (e7, a1, x2, 'not staff'); t := 'accepted'; exception when others then t := sqlstate || ' ' || sqlerrm; end;
+ perform pg_temp.chk('DEFER', 'without an Admin / RTO Manager a deferred student is not re-planned', t like '42501 Only an Admin or RTO Manager can re-plan%', t);
+ insert into auth.users(id, email, email_confirmed_at, raw_user_meta_data, aud, role) values ('ce000000-0000-0000-0000-0000000000a2', 'zz.ce.replan@example.test', now(), '{}', 'authenticated', 'authenticated');
+ insert into public.cms_users(id, name, email, role, status, auth_user_id, must_change_password, rto_manager)
+  values ('zz-ce-replan', 'ZZ CE Replan', 'zz.ce.replan@example.test', 'Admin', 'Active', 'ce000000-0000-0000-0000-0000000000a2', false, true);
+ perform set_config('request.jwt.claims', json_build_object('sub', 'ce000000-0000-0000-0000-0000000000a2', 'role', 'authenticated')::text, true);
+ begin perform public.batch_move_student(e7, x1, 'ZZ before the resume date', false); t := 'accepted'; exception when others then t := sqlerrm; end;
+ perform pg_temp.chk('DEFER', 'a batch that starts before the resume date is refused, with the date', t like 'The student is deferred until %choose a batch that starts on or after that date.', t);
+ begin r := public.batch_move_student(e7, x2, 'ZZ after the resume date', false); t := 'accepted'; exception when others then t := sqlerrm; end;
+ perform set_config('request.jwt.claims', '', true);
+ perform pg_temp.chk('DEFER', 'a batch from the resume date on is accepted (the old place released)', t = 'accepted'
+   and exists (select 1 from public.batch_allocations where enrolment_id = e7 and batch_id = x2 and allocation_status = 'active'), t);
+ perform set_config('qualification.system', 'on', true);
+ begin update public.intake_enrolments set status = 'active', resume_date = null where id = e7; t := 'active'; exception when others then t := sqlerrm; end;
+ perform set_config('qualification.system', '', true);
+ perform pg_temp.chk('DEFER', 'fixture: the student is back in progress', t = 'active', t);
+ -- IMPORTED-UNIT-STATUS: a Qualification staff enrolled in Skyline gets aXcelerate results only: the outcome on its unit enrolment, a unit
+ -- done in aXcelerate on aXcelerate's actual dates, and its later place released; Skyline's cohort and batches stay
+ -- IMPORT-STOPS-ON-MISSING-UNITS (owner 2026-12-05: "aXcelerate is the boss ... if that unit is not in Skyline stop and ask admin"): a unit
+ -- missing from the Skyline course stops the Qualification's results: nothing written, the unit kept under Units outside the course
+ select outcome_code into t from public.lms_unit_students where student_id = s7 and unit_id = a1;
+ r := public.axcelerate_import_unit_results(v_conn, null, null, e7, jsonb_build_array(
+   jsonb_build_object('CODE', 'ZZA1', 'OUTCOMECODE', '20', 'COMMENCEDDATE', to_char(base + 10, 'YYYY-MM-DD'), 'COMPLETIONDATE', to_char(base + 20, 'YYYY-MM-DD')),
+   jsonb_build_object('CODE', 'ZZA2'), jsonb_build_object('CODE', 'ZZNOPE', 'OUTCOMECODE', '20')));
+ perform pg_temp.chk('AXSTOP', 'a unit not in the Skyline course stops the import: the answer is stopped, names the unit and says to add it',
+   (r->>'stopped')::boolean and jsonb_array_length(r->'units') = 1 and r->'units'->0->>'code' = 'ZZNOPE' and r->'units'->0->>'action' = 'stopped'
+   and r->'warnings'->>0 like 'Stopped: aXcelerate lists 1 unit that is not in % in Skyline (ZZNOPE).%import the student again.', r::text);
+ perform pg_temp.chk('AXSTOP', 'nothing is written: the known unit keeps its result', (select outcome_code from public.lms_unit_students where student_id = s7 and unit_id = a1) is not distinct from t,
+   (select coalesce(outcome_code, 'none') from public.lms_unit_students where student_id = s7 and unit_id = a1));
+ perform pg_temp.chk('AXSTOP', 'the missing unit waits for the admin under Units outside the course', exists (select 1 from public.enrolment_outside_units where enrolment_id = e7 and code = 'ZZNOPE' and decision = 'pending'));
+ r := public.axcelerate_import_unit_results(v_conn, null, null, e7, jsonb_build_array(
+   jsonb_build_object('CODE', 'ZZA1', 'OUTCOMECODE', '20', 'COMMENCEDDATE', to_char(base + 10, 'YYYY-MM-DD'), 'COMPLETIONDATE', to_char(base + 20, 'YYYY-MM-DD')),
+   jsonb_build_object('CODE', 'ZZA2')));
+ perform pg_temp.chk('AXRES', 'results only: the done unit is updated, an open one stays open',
+   r->'units'->0->>'action' = 'updated' and r->'units'->1->>'action' = 'open' and r->>'stopped' is null, r::text);
+ perform pg_temp.chk('AXRES', 'the unit enrolment has outcome 20 on aXcelerate''s actual dates (Skyline''s automatic status gives way)',
+   (select outcome_code || '|' || actual_start_date || '|' || actual_end_date from public.lms_unit_students where student_id = s7 and unit_id = a1) = '20|' || (base + 10) || '|' || (base + 20),
+   (select outcome_code || '|' || actual_start_date || '|' || actual_end_date from public.lms_unit_students where student_id = s7 and unit_id = a1));
+ perform pg_temp.chk('AXRES', 'its place after aXcelerate''s end is released', (select allocation_status from public.batch_allocations where enrolment_id = e7 and batch_id = x2) = 'released', r::text);
+ s8 := pg_temp.mk_student(v_agency, 'ZZ CE Parked');
+ insert into public.asm_unit_outcomes(student_id, unit_id, outcome, signed_by, signed_role, signed_name) values (s8, a1, 'C', '00000000-0000-0000-0000-000000000000', 'trainer', 'ZZ CE Trainer');
+ -- ASM-OFFICE-USE (owner 2026-12-01): a final result waits for office use first; once done, it is parked until the unit enrolment exists
+ perform pg_temp.chk('UE', 'a Competent waits for office use first (nothing reported yet)', exists (select 1 from public.asm_office_use where student_id = s8 and unit_id = a1 and status = 'awaiting')
+   and not exists (select 1 from public.avetmiss_outcome_reconcile where student_id = s8 and unit_id = a1));
+ update public.asm_office_use set status = 'done', done_at = now(), initials = 'ZZ', office_date = current_date where student_id = s8 and unit_id = a1 and status = 'awaiting';
+ perform public.asm_outcome_apply((select outcome_id from public.asm_office_use where student_id = s8 and unit_id = a1 and status = 'done'), true);
+ perform pg_temp.chk('UE', 'fixture: after office use, a Competent recorded before the student has a unit enrolment is parked', exists (select 1 from public.avetmiss_outcome_reconcile where student_id = s8 and unit_id = a1 and resolved_at is null));
+ insert into public.intake_enrolments(student_id, intake_id, course_id, status, enrolment_type, study_reason_code, planned_start_date, funding_source_code) values (s8, iA, cA, 'active', 'CoE', '01', base + 5, '20') returning id into e8;
+ if not exists (select 1 from public.batch_allocations where enrolment_id = e8 and unit_id = a1 and allocation_status in ('active', 'completed')) then
+  insert into public.batch_allocations(enrolment_id, unit_id, batch_id, allocation_reason) values (e8, a1, b_ue, 'manual');
+ end if;
+ select outcome_code into t from public.lms_unit_students where student_id = s8 and unit_id = a1;
+ perform pg_temp.chk('UE', 'once allocated, the parked Competent is applied to the new unit enrolment (outcome 20)', t = '20', coalesce(t, 'none'));
+ perform pg_temp.chk('UE', 'and the parked record is closed with what was applied', not exists (select 1 from public.avetmiss_outcome_reconcile where student_id = s8 and unit_id = a1 and resolved_at is null));
+ -- GW (INTAKE-GROUP-WELCOME-ONCE, 2026-12-01): the class-group welcome goes once per group and address, whatever re-placement or re-import does
+ declare g1 uuid; g2 uuid; v_mail text := 'zz.ce.welcome@example.test'; c0 int; begin
+  perform public.intake_group_ensure(iC);
+  update public.intake_groups set status = 'active', welcome_enabled = true, whatsapp_invite_link = null where intake_id = iC;
+  g1 := pg_temp.mk_student(v_agency, 'ZZ CE Welcome');
+  update public.enrollment_students set email = v_mail where id = g1;
+  insert into public.intake_enrolments(intake_id, student_id, course_id, status, enrolment_type, study_reason_code, planned_start_date) values (iC, g1, cC, 'active', 'CoE', '01', base);
+  select count(*) into c0 from public.notification_deliveries where event = 'intake_group_invite' and lower(recipient_email) = v_mail;
+  perform pg_temp.chk('GW', 'the first enrolment sends the class-group welcome once', c0 = 1, c0::text);
+  perform public.intake_group_invite(iC, jsonb_build_array(jsonb_build_object('kind', 'student', 'id', g1)));
+  perform public.intake_group_invite(iC, jsonb_build_array(jsonb_build_object('kind', 'student', 'id', g1)));
+  select count(*) into c0 from public.notification_deliveries where event = 'intake_group_invite' and lower(recipient_email) = v_mail;
+  perform pg_temp.chk('GW', 're-placing the same student sends no second welcome (no WhatsApp link on the group)', c0 = 1, c0::text);
+  update public.intake_enrolments set status = 'withdrawn' where intake_id = iC and student_id = g1;
+  update public.enrollment_students set email = 'purged.' || v_mail where id = g1;
+  g2 := pg_temp.mk_student(v_agency, 'ZZ CE Welcome');
+  update public.enrollment_students set email = v_mail where id = g2;
+  insert into public.intake_enrolments(intake_id, student_id, course_id, status, enrolment_type, study_reason_code, planned_start_date) values (iC, g2, cC, 'active', 'CoE', '01', base);
+  select count(*) into c0 from public.notification_deliveries where event = 'intake_group_invite' and lower(recipient_email) = v_mail;
+  perform pg_temp.chk('GW', 'a purge and re-import (a new record, the same email) sends no second welcome', c0 = 1, c0::text);
+  perform pg_temp.chk('GW', 'the welcome is recorded once for the group and address', (select count(*) from public.intake_group_welcome_sent where group_key = public.intake_group_welcome_key(iC) and channel = 'email' and address_norm = v_mail) = 1);
+  perform public.intake_group_invite(iC, jsonb_build_array(jsonb_build_object('kind', 'student', 'id', g2)), true);
+  select count(*) into c0 from public.notification_deliveries where event = 'intake_group_invite' and lower(recipient_email) = v_mail;
+  perform pg_temp.chk('GW', 'an admin-forced invite (Invite button, new WhatsApp link) still sends and is recorded', c0 = 2 and (select last_forced_at is not null from public.intake_group_welcome_sent where group_key = public.intake_group_welcome_key(iC) and channel = 'email' and address_norm = v_mail), c0::text);
+ end;
+ -- TM (COMMS-TESTING-MODE, 2026-12-01): off = everything goes; on = only the allow-list, the rest held back (suppressed) and logged
+ declare v_d1 uuid; v_d2 uuid; v_d3 uuid; v_ans jsonb; begin
+  update public.comms_testing_mode set enabled = false where id;
+  insert into public.notification_deliveries(recipient_email, event, template_source, subject, body) values ('zz.ce.tm1@gmail.com', 'intake_group_invite', 'default', 'ZZ TM 1', 'b') returning id into v_d1;
+  perform pg_temp.chk('TM', 'testing mode off: an email to anyone stays pending (sent as before)', (select state from public.notification_deliveries where id = v_d1) = 'pending');
+  v_ans := public.comms_send_check('email', 'zz.ce.tm1@gmail.com', 'ce_suite');
+  perform pg_temp.chk('TM', 'off: the Edge check answers allowed and enabled = false (functions fail open)', v_ans = '{"allowed": true, "enabled": false}'::jsonb, v_ans::text);
+  update public.comms_testing_mode set enabled = true where id;
+  insert into public.notification_deliveries(recipient_email, event, template_source, subject, body) values ('zz.ce.tm2@gmail.com', 'intake_group_invite', 'default', 'ZZ TM 2', 'b') returning id into v_d2;
+  insert into public.notification_deliveries(recipient_email, event, template_source, subject, body) values ('zz.ce.tm3@slit.edu.au', 'intake_group_invite', 'default', 'ZZ TM 3', 'b') returning id into v_d3;
+  perform pg_temp.chk('TM', 'on: outside the list is held back (suppressed, testing_mode) and logged', (select state || '/' || state_reason from public.notification_deliveries where id = v_d2) = 'suppressed/testing_mode'
+    and exists (select 1 from public.comms_suppressed where ref_id = v_d2::text));
+  perform pg_temp.chk('TM', 'on: an allowed staff domain still goes', (select state from public.notification_deliveries where id = v_d3) = 'pending');
+  perform pg_temp.chk('TM', 'on: student.slit.edu.au is not covered by slit.edu.au', not public.comms_address_allowed('email', '12345678@student.slit.edu.au'));
+  v_ans := public.comms_send_check('email', 'zz.ce.tm2@gmail.com', 'ce_suite');
+  perform pg_temp.chk('TM', 'on: the Edge check answers not allowed and enabled = true (functions fail closed)', v_ans = '{"allowed": false, "enabled": true}'::jsonb, v_ans::text);
+ end;
+ -- AA (ASM-QUAL-ASSIGN, client decision 2026-12-02; replaces ASM-AUTO-ASSIGN): assessments come from each student's Qualification, never through
+ -- batches: publishing gives every student of a Qualification with the unit their own row; batches (new, moved) get nothing
+ declare v_asm uuid; v_ver uuid; v_bn uuid; c0 int; c1n int; begin
+  insert into public.asm_assessments(course_id, unit_id, title, settings_override) values (cC, c1, 'ZZ CE qualification assessment', '{}') returning id into v_asm;
+  insert into public.asm_versions(assessment_id, version_no, status, checksum, published_at) values (v_asm, 1, 'published', repeat('a', 64), now()) returning id into v_ver;
+  update public.asm_assessments set current_version_id = v_ver where id = v_asm;
+  select count(*) into c0 from public.asm_assignments where assessment_id = v_asm and from_qualification and only_student_id is not null;
+  select count(*) into c1n from public.asm_qual_students(v_asm) q where q.start_date is not null and q.competent_elsewhere is null;
+  perform pg_temp.chk('AA', 'publishing gives every student of a Qualification with the unit (dates known) their own assignment', c0 = c1n, c0 || ' of ' || c1n);
+  perform pg_temp.chk('AA', 'no batch assignment is created', not exists (select 1 from public.asm_assignments where assessment_id = v_asm and (unit_batch_id is not null or not from_qualification)));
+  -- business rule lms.assessment_late_days_after_batch_end applied to batch rows only; a Qualification row is late until due + the assessment's grace days (default 0)
+  perform pg_temp.chk('AA', 'lms.assessment_late_days_after_batch_end no longer sets late until: Qualification rows use due + grace days (0 by default)',
+   not exists (select 1 from public.asm_assignments where assessment_id = v_asm and from_qualification and (late_until is distinct from due_at or coalesce(late_until_from_rule, false))));
+  insert into public.intake_batch_units(unit_id, batch_type, course_id, start_date, end_date, capacity) values (c1, 'catchup', cC, base + 40, base + 60, 5) returning id into v_bn;
+  perform pg_temp.chk('AA', 'a new batch of the unit gets nothing (assessments are not assigned through batches)', not exists (select 1 from public.asm_assignments where assessment_id = v_asm and unit_batch_id = v_bn));
+  update public.intake_batch_units set end_date = base + 27 where id = b_c1;
+  perform pg_temp.chk('AA', 'a batch date change creates no batch assignment', not exists (select 1 from public.asm_assignments where assessment_id = v_asm and unit_batch_id is not null));
+ end;
+ -- COURSE-GO-LIVE-REPORT (20261201120000): the wizard's last screen gets what a course still needs; not open to anonymous callers.
+ perform pg_temp.chk('go-live', 'course_go_live is not open to anonymous callers', not has_function_privilege('anon', 'public.course_go_live(text)', 'execute'));
+ -- INTAKES-ONLY-AFTER-SETUP (20261201140000): the setup check is not open to anonymous callers; a course with only units has its gaps listed.
+ perform pg_temp.chk('setup-gate', 'course_setup_ready is not open to anonymous callers', not has_function_privilege('anon', 'public.course_setup_ready(text)', 'execute'));
+ perform pg_temp.chk('setup-gate', 'a course with units only is not ready (no master calendar on either side)', not public.course_setup_ready(cC) and 'Save the Master CoE or VoE calendar.' = any(public.course_setup_gaps(cC)),
+  array_to_string(public.course_setup_gaps(cC), ' '));
+ insert into auth.users(id, email, email_confirmed_at, raw_user_meta_data, aud, role) values ('ce000000-0000-0000-0000-0000000000a1', 'zz.ce.admin@example.test', now(), '{}', 'authenticated', 'authenticated');
+ insert into public.cms_users(id, name, email, role, status, auth_user_id, must_change_password, rto_manager)
+  values ('zz-ce-admin', 'ZZ CE Admin', 'zz.ce.admin@example.test', 'Admin', 'Active', 'ce000000-0000-0000-0000-0000000000a1', false, true);
+ -- INTAKE-ENROL (20261201240000): students not in an intake show in the intake as not assigned; enrolling one places them from the chosen
+ -- PreReq and Regular starts in one call; an Admin without the RTO Manager permission needs the application.
+ declare iv uuid; gv uuid; rv uuid; pv uuid; sv uuid; sx uuid; sx2 uuid; av uuid; ev uuid; opts jsonb; res jsonb; begin
+  insert into public.course_intakes(course_id, start_date, study_load) values (cB, base, 'voe') returning id into iv;
+  insert into public.cohort_groups(course_id, calendar, name, start_date) values (cB, 'voe', 'ZZ CE B intake', base) returning id into gv;
+  insert into public.intake_batches(intake_id, code, name, course_id, cohort_type, calendar, group_id, status, start_date)
+   values (iv, 'ZZV', 'ZZ CE B VoE', cB, 'regular', 'voe', gv, 'planned', base) returning id into rv;
+  insert into public.intake_batches(intake_id, code, name, course_id, cohort_type, calendar, group_id, status, start_date)
+   values (iv, 'ZZP', 'ZZ CE B PreReq', cB, 'prerequisite', 'voe', gv, 'planned', base) returning id into pv;
+  insert into public.intake_batch_units(batch_id, unit_id, batch_type, course_id, start_date, end_date, capacity, cycle) values
+   (rv, bq, 'regular', cB, base + 20, base + 40, 5, 1), (rv, bq, 'regular', cB, base + 60, base + 80, 5, 2),
+   (pv, bp, 'prerequisite', cB, base, base + 10, 5, 1), (pv, bp, 'prerequisite', cB, base + 45, base + 55, 5, 2);
+  sv := pg_temp.mk_student(v_agency, 'ZZ CE Enrol Me'); sx := pg_temp.mk_student(v_agency, 'ZZ CE No Course');
+  update public.enrollment_students set details = details || '{"study_reason": "01"}' where id = sv;
+  insert into public.enrollment_applications(agency_id, student_id) values (v_agency, sv) returning id into av;
+  insert into public.enrollment_application_courses(application_id, course_id) values (av, cB);
+  sx2 := pg_temp.mk_student(v_agency, 'ZZ CE Enrol First');
+  update public.enrollment_students set details = details || '{"study_reason": "01"}' where id = sx2;
+  insert into public.enrollment_applications(agency_id, student_id) values (v_agency, sx2) returning id into av;
+  insert into public.enrollment_application_courses(application_id, course_id) values (av, cB);
+  -- ASSIGN-PREFILL (20261202030000): the start dates chosen on the form
+  update public.enrollment_applications set data = coalesce(data, '{}'::jsonb) || jsonb_build_object('values', coalesce(data->'values', '{}'::jsonb)
+    || jsonb_build_object('intake_join_date', (v_today + 30)::text, 'prereq_join_date', (v_today + 7)::text)) where id = av;
+  perform set_config('request.jwt.claims', json_build_object('sub', 'ce000000-0000-0000-0000-0000000000a1', 'role', 'authenticated')::text, true);
+  opts := public.intake_enrol_options();
+  perform pg_temp.chk('assign-prefill', 'the Assign batch popup gets the start dates chosen on the application',
+   (select (x->'chosen'->cB->>'start')::date = v_today + 30 and (x->'chosen'->cB->>'prereq')::date = v_today + 7 from jsonb_array_elements(opts->'students') x where (x->>'studentId')::uuid = sx2),
+   (select (x->'chosen')::text from jsonb_array_elements(opts->'students') x where (x->>'studentId')::uuid = sx2));
+  perform pg_temp.chk('intake-enrol', 'a student with an application shows as not assigned for that course, on the VoE calendar',
+   exists (select 1 from jsonb_array_elements(opts->'students') x where x->>'studentId' = sv::text and x->'courses' ? cB and x->>'calendar' = 'voe'));
+  perform pg_temp.chk('intake-enrol', 'a student with no course yet shows as not assigned with no course',
+   exists (select 1 from jsonb_array_elements(opts->'students') x where x->>'studentId' = sx::text and jsonb_array_length(x->'courses') = 0));
+  perform pg_temp.chk('intake-enrol', 'what the enrolment still needs is listed (study reason), and nothing for a ready student',
+   exists (select 1 from jsonb_array_elements(opts->'students') x where x->>'studentId' = sx::text and x->'missing' ? 'study reason')
+   and exists (select 1 from jsonb_array_elements(opts->'students') x where x->>'studentId' = sv::text and jsonb_array_length(x->'missing') = 0),
+   (select string_agg(x->>'missing', ' | ') from jsonb_array_elements(opts->'students') x where x->>'studentId' in (sv::text, sx::text)));
+  perform pg_temp.chk('intake-enrol', 'the intake side offers its next Regular and PreReq starts',
+   exists (select 1 from jsonb_array_elements(opts->'sides') x where x->>'groupId' = gv::text and jsonb_array_length(x->'regularStarts') = 2 and jsonb_array_length(x->'prereqStarts') = 0), -- PREREQ-ON-DEMAND: the planned runs (this side has no PreReq calendar)
+   (select x::text from jsonb_array_elements(opts->'sides') x where x->>'groupId' = gv::text));
+  -- ASSIGN-COURSE-FROM-AXCELERATE (20261201280000): a student whose aXcelerate qualification import failed shows under that course only
+  declare sa uuid; v_conn2 uuid; v_run uuid; o2 jsonb; begin
+   update public.cms_courses set code = 'ZZCEB' where id = cB;
+   sa := pg_temp.mk_student(v_agency, 'ZZ CE From aXcelerate');
+   select id into v_conn2 from public.integration_connections where connector_id = 'axcelerate' limit 1;
+   if v_conn2 is null then insert into public.integration_connections(connector_id, status) values ('axcelerate', 'connected') returning id into v_conn2; end if;
+   insert into public.axcelerate_import_runs(connection_id, mode, entities) values (v_conn2, 'page', array['qualification']) returning id into v_run;
+   insert into public.axcelerate_links(connection_id, entity, axcelerate_id, target_table, target_id) values (v_conn2, 'student', '990001', 'enrollment_students', sa::text);
+   insert into public.axcelerate_import_errors(run_id, entity, message, raw)
+    values (v_run, 'qualification', 'This application cannot be submitted yet.', jsonb_build_object('CONTACTID', 990001, 'CODE', 'ZZCEB', 'STATUS', 'In Progress', 'STARTDATE', '2026-03-02 00:00'));
+   o2 := public.intake_enrol_options();
+   perform pg_temp.chk('intake-enrol', 'a student whose aXcelerate qualification did not import shows under that course only, marked from aXcelerate',
+    exists (select 1 from jsonb_array_elements(o2->'students') x where x->>'studentId' = sa::text and x->'courses' = jsonb_build_array(cB)
+            and x->'fromAxcelerate'->0->>'status' = 'In Progress'),
+    (select x::text from jsonb_array_elements(o2->'students') x where x->>'studentId' = sa::text));
+  end;
+  -- REGULAR-AFTER-PREREQ (20261201260000): a Regular start before the chosen PreReq run has finished is refused
+  begin perform public.intake_enrol_student(gv, sv, base + 50, base + 45); t := 'accepted'; exception when invalid_parameter_value then t := 'refused'; end;
+  perform pg_temp.chk('intake-enrol', 'a Regular start before the PreReq run ends is refused', t = 'refused', t);
+  perform set_config('rto.carry_over_planning', '', true); -- as the screen calls it: without the suite's planning switch
+  res := public.intake_enrol_student(gv, sv, base + 60, base + 45);
+  perform set_config('rto.carry_over_planning', 'on', true);
+  ev := (res->>'enrolmentId')::uuid;
+  perform pg_temp.chk('intake-enrol', 'enrolled and placed: home in the Regular batch', (select home_cohort_id from public.intake_enrolments where id = ev) = rv, res::text);
+  -- ENROL-LINKS-APPLICATION (owner 2026-12-07): the Qualification stores the application it comes from
+  perform pg_temp.chk('intake-enrol', 'the Qualification stores the student''s application for the course',
+   (select application_id from public.intake_enrolments where id = ev) = (select a.id from public.enrollment_applications a where a.student_id = sv), res::text);
+  perform pg_temp.chk('intake-enrol', 'the prerequisite unit is placed from the chosen PreReq start',
+   (select string_agg(u.start_date::text, ',') from public.batch_allocations a join public.intake_batch_units u on u.id = a.batch_id where a.enrolment_id = ev and a.allocation_status = 'active' and a.unit_id = bp) = (base + 45)::text,
+   (select string_agg(a.unit_id || '@' || u.start_date, ',') from public.batch_allocations a join public.intake_batch_units u on u.id = a.batch_id where a.enrolment_id = ev and a.allocation_status = 'active'));
+  perform pg_temp.chk('intake-enrol', 'the Regular unit is placed from the chosen Regular start',
+   (select string_agg(u.start_date::text, ',') from public.batch_allocations a join public.intake_batch_units u on u.id = a.batch_id where a.enrolment_id = ev and a.allocation_status = 'active' and a.unit_id = bq) = (base + 60)::text);
+  -- the first starts: each unit once, in its first run from the chosen start (not moved on to a later cycle's run)
+  perform set_config('rto.carry_over_planning', '', true);
+  res := public.intake_enrol_student(gv, sx2, base + 20, base);
+  perform set_config('rto.carry_over_planning', 'on', true);
+  perform pg_temp.chk('intake-enrol', 'the first PreReq and Regular starts are kept (each unit placed once, in its first run)',
+   (select string_agg(a.unit_id || '@' || (u.start_date - base), ',' order by u.start_date) from public.batch_allocations a join public.intake_batch_units u on u.id = a.batch_id
+     where a.enrolment_id = (res->>'enrolmentId')::uuid and a.allocation_status = 'active') = bp || '@0,' || bq || '@20',
+   (select string_agg(a.unit_id || '@' || (u.start_date - base), ',' order by u.start_date) from public.batch_allocations a join public.intake_batch_units u on u.id = a.batch_id
+     where a.enrolment_id = (res->>'enrolmentId')::uuid and a.allocation_status = 'active'));
+  -- ENROL-SETS-ACTIVE (owner 2026-12-05): after Enrol in batch the screen sets the student's draft application to Active (Set to Active move, Admin)
+  t := null;
+  begin perform public.change_application_status(av, 'set_active', '{"notify": false}'::jsonb); exception when others then t := sqlerrm; end;
+  perform pg_temp.chk('enrol-sets-active', 'a Draft application is not set to Active (the student submits the wizard first): the screen warns, the enrolment stays',
+   t like '%submit the Student Application Wizard first%' and (select status from public.enrollment_applications where id = av) = 'draft'
+   and exists (select 1 from public.intake_enrolments e where e.student_id = sx2), t);
+  -- a submitted application (signed path, as the aXcelerate import does) becomes Active
+  perform set_config('portal.status_command', av::text, true); perform set_config('portal.signed_submit', av::text, true);
+  update public.enrollment_applications set status = 'submitted', submitted_at = now(), submitted_by = 'ce000000-0000-0000-0000-0000000000a1' where id = av;
+  perform set_config('portal.status_command', '', true); perform set_config('portal.signed_submit', '', true);
+  t := null;
+  begin perform public.change_application_status(av, 'set_active', '{"notify": false, "note": "Enrolled in a batch (Enrol in batch)"}'::jsonb);
+  exception when others then t := sqlerrm; end;
+  perform pg_temp.chk('enrol-sets-active', 'Enrol in batch then Set to Active: a Submitted application is Active, with its history',
+   (select status from public.enrollment_applications where id = av) = 'active'
+   and exists (select 1 from public.enrollment_application_status_history h where h.application_id = av and h.new_status = 'active'), coalesce(t, (select status from public.enrollment_applications where id = av)));
+  -- AXCELERATE-START-SOURCE (20261205190000): Enrol in batch gives a student In Progress in aXcelerate aXcelerate's start date (after the
+  -- placement) and points the aXcelerate link at the new Qualification; the import's link path takes aXcelerate's start date when In Progress.
+  declare sa uuid; ea uuid; a3 uuid; v_conn3 uuid; v_run3 uuid; o3 jsonb; v_axs date := base - 30; al uuid; v_alloc text; begin
+   select id into sa from public.enrollment_students where full_name = 'ZZ CE From aXcelerate' order by created_at desc limit 1;
+   select id into v_conn3 from public.integration_connections where connector_id = 'axcelerate' limit 1;
+   perform set_config('request.jwt.claims', '', true); -- the fixture rows are written as the suite, not as the admin
+   update public.enrollment_students set details = details || '{"study_reason": "01"}' where id = sa;
+   insert into public.enrollment_applications(agency_id, student_id) values (v_agency, sa) returning id into a3;
+   insert into public.enrollment_application_courses(application_id, course_id) values (a3, cB);
+   perform set_config('request.jwt.claims', json_build_object('sub', 'ce000000-0000-0000-0000-0000000000a1', 'role', 'authenticated')::text, true);
+   insert into public.axcelerate_links(connection_id, entity, axcelerate_id, target_table, target_id, raw) values (v_conn3, 'qualification', '990002', 'public.intake_enrolments',
+     gen_random_uuid()::text, jsonb_build_object('CONTACTID', 990001, 'CODE', 'ZZCEB', 'STATUS', 'In Progress', 'STARTDATE', to_char(v_axs, 'YYYY-MM-DD') || ' 00:00', 'ENROLID', 990002, 'NAME', 'ZZCEB aX class'))
+     returning id into al;
+   perform pg_temp.chk('ax-start', 'aXcelerate''s In Progress enrolment of the course is found from the link (before the open import error)',
+    public.axcelerate_qualification_for(sa, cB) = jsonb_build_object('ax', '990002', 'start', v_axs::text, 'status', 'In Progress', 'linkId', al), public.axcelerate_qualification_for(sa, cB)::text);
+   perform set_config('rto.carry_over_planning', '', true);
+   o3 := public.intake_enrol_student(gv, sa, base + 20, base);
+   perform set_config('rto.carry_over_planning', 'on', true);
+   ea := (o3->>'enrolmentId')::uuid;
+   perform pg_temp.chk('ax-start', 'Enrol in batch: the Qualification starts on aXcelerate''s start date, with a Dates changed history row',
+    (select course_start_date from public.intake_enrolments where id = ea) = v_axs and o3->>'axcelerateStart' = v_axs::text
+    and exists (select 1 from public.intake_enrolment_status_history h where h.enrolment_id = ea and h.reason = 'Dates changed' and h.note like '%Commencement from aXcelerate (enrolment 990002)%'),
+    o3::text || ' ' || (select course_start_date::text from public.intake_enrolments where id = ea));
+   v_alloc := (select string_agg(a.unit_id || '@' || (u.start_date - base), ',' order by u.start_date) from public.batch_allocations a join public.intake_batch_units u on u.id = a.batch_id
+                where a.enrolment_id = ea and a.allocation_status = 'active');
+   perform pg_temp.chk('ax-start', 'the placement is unchanged: the units run from the chosen PreReq and Regular starts', v_alloc = bp || '@0,' || bq || '@20', v_alloc);
+   perform pg_temp.chk('ax-start', 'the aXcelerate link (its old Qualification gone) now points at the new Qualification',
+    (select target_id from public.axcelerate_links where id = al) = ea::text);
+   insert into public.axcelerate_import_runs(connection_id, mode, entities, status) values (v_conn3, 'page', array['qualification'], 'done') returning id into v_run3;
+   o3 := public.axcelerate_import_qualification(v_conn3, v_run3, 'ce000000-0000-0000-0000-0000000000a1', sa,
+     jsonb_build_object('ENROLID', 990002, 'STATUS', 'In Progress', 'STARTDATE', to_char(v_axs - 7, 'YYYY-MM-DD') || ' 00:00', 'NAME', 'ZZCEB aX class'), iv);
+   perform pg_temp.chk('ax-start', 'the import: a linked In Progress Qualification takes aXcelerate''s new start date (updated, warned, logged)',
+    o3->>'action' = 'updated' and (select course_start_date from public.intake_enrolments where id = ea) = v_axs - 7 and o3->'warnings'->>0 like 'Commencement set to %'
+    and (select count(*) from public.intake_enrolment_status_history h where h.enrolment_id = ea and h.reason = 'Dates changed') = 2, o3::text);
+   o3 := public.axcelerate_import_qualification(v_conn3, v_run3, 'ce000000-0000-0000-0000-0000000000a1', sa,
+     jsonb_build_object('ENROLID', 990002, 'STATUS', 'In Progress', 'STARTDATE', to_char(v_axs - 7, 'YYYY-MM-DD') || ' 00:00', 'NAME', 'ZZCEB aX class'), iv);
+   perform pg_temp.chk('ax-start', 'the same start again changes nothing', o3->>'action' = 'unchanged'
+    and (select count(*) from public.intake_enrolment_status_history h where h.enrolment_id = ea and h.reason = 'Dates changed') = 2, o3::text);
+   o3 := public.axcelerate_import_qualification(v_conn3, v_run3, 'ce000000-0000-0000-0000-0000000000a1', sa,
+     jsonb_build_object('ENROLID', 990002, 'STATUS', 'Completed', 'STARTDATE', to_char(v_axs - 60, 'YYYY-MM-DD') || ' 00:00', 'NAME', 'ZZCEB aX class'), iv);
+   perform pg_temp.chk('ax-start', 'Completed in aXcelerate: the start date stays', (select course_start_date from public.intake_enrolments where id = ea) = v_axs - 7, o3::text);
+   update public.axcelerate_links set edited_in_skyline_at = clock_timestamp() + interval '1 minute' where id = al;
+   o3 := public.axcelerate_import_qualification(v_conn3, v_run3, 'ce000000-0000-0000-0000-0000000000a1', sa,
+     jsonb_build_object('ENROLID', 990002, 'STATUS', 'In Progress', 'STARTDATE', to_char(v_axs - 3, 'YYYY-MM-DD') || ' 00:00', 'NAME', 'ZZCEB aX class'), iv);
+   perform pg_temp.chk('ax-start', 'a link edited in Skyline after its import keeps the Skyline date', (select course_start_date from public.intake_enrolments where id = ea) = v_axs - 7, o3::text);
+   perform pg_temp.chk('ax-start', 'the new functions are not callable from the browser',
+    not has_function_privilege('authenticated', 'public.axcelerate_apply_start(uuid, date, text, uuid)', 'execute')
+    and not has_function_privilege('authenticated', 'public.axcelerate_qualification_for(uuid, text)', 'execute'));
+  exception when others then perform pg_temp.chk('ax-start', 'scenario ran', false, sqlerrm);
+  end;
+  -- AXCELERATE-FINAL-STATUS (20261206010000): a finished aXcelerate enrolment is imported with its status and dates, never placed; its unit
+  -- results come on aXcelerate's dates with no batch; one is never linked to a Qualification still In Progress in Skyline.
+  declare sf uuid; sw uuid; af uuid; aw uuid; ef uuid; ew uuid; o4 jsonb; v_conn4 uuid; v_run4 uuid; t4 text; v_code4 text; n4 int; iv4 uuid; begin
+   insert into public.course_intakes(course_id, start_date, study_load, campus) values (cB, v_today - 400, 'voe', (select name from public.locations order by created_at limit 1)) returning id into iv4;
+   perform set_config('request.jwt.claims', '', true);
+   sf := pg_temp.mk_student(v_agency, 'ZZ CE Final Done'); sw := pg_temp.mk_student(v_agency, 'ZZ CE Final Cancelled');
+   update public.enrollment_students set details = details || '{"study_reason": "01"}' where id in (sf, sw);
+   insert into public.enrollment_applications(agency_id, student_id, source, data) values (v_agency, sf, 'axcelerate', '{"values": {"study_reason": "01"}}') returning id into af;
+   insert into public.enrollment_applications(agency_id, student_id, source, data) values (v_agency, sw, 'axcelerate', '{"values": {"study_reason": "01"}}') returning id into aw;
+   insert into public.enrollment_application_courses(application_id, course_id) values (af, cB), (aw, cB);
+   perform set_config('portal.status_command', af::text, true); perform set_config('portal.signed_submit', af::text, true);
+   update public.enrollment_applications set status = 'submitted', submitted_at = now(), submitted_by = 'ce000000-0000-0000-0000-0000000000a1' where id = af;
+   perform set_config('portal.status_command', aw::text, true); perform set_config('portal.signed_submit', aw::text, true);
+   update public.enrollment_applications set status = 'submitted', submitted_at = now(), submitted_by = 'ce000000-0000-0000-0000-0000000000a1' where id = aw;
+   perform set_config('portal.status_command', '', true); perform set_config('portal.signed_submit', '', true);
+   select id into v_conn4 from public.integration_connections where connector_id = 'axcelerate' limit 1;
+   insert into public.axcelerate_import_runs(connection_id, mode, entities, status) values (v_conn4, 'page', array['qualification'], 'done') returning id into v_run4;
+   ef := public.axcelerate_final_qualification(af, iv4, 'completed', v_today - 400, v_today - 30, '990010', null);
+   perform pg_temp.chk('ax-final', 'Completed in aXcelerate: the Qualification is Completed on aXcelerate''s dates',
+    (select status = 'completed' and course_start_date = v_today - 400 and enrolled_on = v_today - 400 and course_end_date = v_today - 30 and actual_completion_date = v_today - 30
+       from public.intake_enrolments where id = ef), (select to_jsonb(e)::text from public.intake_enrolments e where id = ef));
+   perform pg_temp.chk('ax-final', 'no batch place, no unit place, no allocation, no assessment, no task',
+    not exists (select 1 from public.batch_students where enrolment_id = ef) and not exists (select 1 from public.batch_allocations where enrolment_id = ef)
+    and not exists (select 1 from public.lms_unit_students where student_id = sf) and not exists (select 1 from public.asm_assignments where only_student_id = sf)
+    and not exists (select 1 from public.qualification_tasks where enrolment_id = ef));
+   perform pg_temp.chk('ax-final', 'the history says Completed in aXcelerate (the aXcelerate enrolment named) and the application is Completed',
+    exists (select 1 from public.intake_enrolment_status_history h where h.enrolment_id = ef and h.to_status = 'completed' and h.reason = 'Completed in aXcelerate'
+            and h.note like '%990010%' and h.effective_on = v_today - 30)
+    and (select status from public.enrollment_applications where id = af) = 'completed', (select status from public.enrollment_applications where id = af));
+   select code into v_code4 from public.cms_course_units where id = bq;
+   o4 := public.axcelerate_import_unit_results_apply(v_conn4, v_run4, null, ef, jsonb_build_array(jsonb_build_object('CODE', v_code4, 'OUTCOMECODE', '20',
+     'COMMENCEDDATE', to_char(v_today - 300, 'YYYY-MM-DD'), 'COMPLETIONDATE', to_char(v_today - 280, 'YYYY-MM-DD'), 'ENROLID', 'zz-u-1', 'STATUS', 'Competent')));
+   perform pg_temp.chk('ax-final', 'its unit result comes on aXcelerate''s dates with no batch (and no allocation)',
+    (select count(*) = 1 and min(outcome_code) = '20' and min(actual_start_date) = v_today - 300 and min(actual_end_date) = v_today - 280 and bool_and(batch_id is null)
+       from public.lms_unit_students where student_id = sf) and not exists (select 1 from public.batch_allocations where enrolment_id = ef)
+    and exists (select 1 from public.axcelerate_links where entity = 'unit_result' and axcelerate_id = ef::text || ':' || bq), o4::text);
+   o4 := public.axcelerate_import_unit_results_apply(v_conn4, v_run4, null, ef, jsonb_build_array(jsonb_build_object('CODE', v_code4, 'OUTCOMECODE', '20',
+     'COMMENCEDDATE', to_char(v_today - 300, 'YYYY-MM-DD'), 'COMPLETIONDATE', to_char(v_today - 280, 'YYYY-MM-DD'))));
+   perform pg_temp.chk('ax-final', 'the same result again changes nothing', o4->'units'->0->>'action' = 'unchanged', o4::text);
+   ew := public.axcelerate_final_qualification(aw, iv4, 'withdrawn', v_today - 100, null, '990011', null);
+   perform pg_temp.chk('ax-final', 'Cancelled in aXcelerate: Cancelled on its date, application Withdrawn, no place and no PRISMS / refund task',
+    (select status = 'withdrawn' and withdrawn_on = v_today - 100 and course_start_date = v_today - 100 from public.intake_enrolments where id = ew)
+    and (select status from public.enrollment_applications where id = aw) = 'withdrawn'
+    and not exists (select 1 from public.batch_students where enrolment_id = ew) and not exists (select 1 from public.qualification_tasks where enrolment_id = ew)
+    and exists (select 1 from public.intake_enrolment_status_history h where h.enrolment_id = ew and h.reason = 'Cancelled in aXcelerate'),
+    (select to_jsonb(e)::text from public.intake_enrolments e where id = ew));
+   o4 := public.axcelerate_import_unit_results_apply(v_conn4, v_run4, null, ew, jsonb_build_array(jsonb_build_object('CODE', v_code4, 'OUTCOMECODE', '20',
+     'COMMENCEDDATE', to_char(v_today - 100, 'YYYY-MM-DD'), 'COMPLETIONDATE', to_char(v_today - 90, 'YYYY-MM-DD'))));
+   perform pg_temp.chk('ax-final', 'a Cancelled Qualification''s result is saved without placing the student again (one Qualification, no batch)',
+    o4->'units'->0->>'action' = 'created' and (select count(*) from public.intake_enrolments where student_id = sw) = 1
+    and not exists (select 1 from public.batch_students bs join public.intake_enrolments e on e.id = bs.enrolment_id where e.student_id = sw)
+    and (select bool_and(batch_id is null) from public.lms_unit_students where student_id = sw), o4::text);
+   -- a Completed aXcelerate enrolment with an In Progress Qualification of the course made in Skyline: not linked, nothing changes
+   select id into sf from public.enrollment_students where full_name = 'ZZ CE From aXcelerate' order by created_at desc limit 1;
+   select count(*) into n4 from public.intake_enrolments where student_id = sf;
+   perform set_config('request.jwt.claims', json_build_object('sub', 'ce000000-0000-0000-0000-0000000000a1', 'role', 'authenticated')::text, true);
+   t4 := null;
+   begin
+    o4 := public.axcelerate_import_qualification(v_conn4, v_run4, 'ce000000-0000-0000-0000-0000000000a1', sf,
+      jsonb_build_object('ENROLID', 990012, 'STATUS', 'Completed', 'STARTDATE', to_char(v_today - 500, 'YYYY-MM-DD') || ' 00:00',
+        'FINISHDATE', to_char(v_today - 60, 'YYYY-MM-DD') || ' 00:00', 'NAME', 'ZZCEB done'), iv);
+    t4 := 'imported: ' || o4::text;
+   exception when others then t4 := sqlerrm; end;
+   perform pg_temp.chk('ax-final', 'Completed in aXcelerate but In Progress in Skyline: not linked, the error names both, nothing changes',
+    t4 like 'Not imported: ZZCEB done is Completed in aXcelerate (% to %) but ZZ CE From aXcelerate has an In Progress ZZCEB Qualification made in Skyline (from %)%'
+    and (select count(*) from public.intake_enrolments where student_id = sf) = n4 and not exists (select 1 from public.axcelerate_links where axcelerate_id = '990012'), t4);
+   perform pg_temp.chk('ax-final', 'the new functions are not callable from the browser',
+    not has_function_privilege('authenticated', 'public.axcelerate_final_qualification(uuid, uuid, text, date, date, text, uuid)', 'execute')
+    and not has_function_privilege('authenticated', 'public.axcelerate_final_unit_results(uuid, uuid, uuid, uuid, jsonb)', 'execute'));
+  exception when others then perform pg_temp.chk('ax-final', 'scenario ran', false, sqlerrm);
+  end;
+  -- QUALIFICATION-CANCEL-RELEASE (20261206020000): a Qualification that becomes Cancelled (any path) releases its live allocations and
+  -- archives its batch places, logged; the release runs once. (Rolled back inside the scenario: ev keeps its places for the later checks.)
+  declare c_before int; c_bs int; c_after int; c_bs_after int; c_audit int; c_log int; c_again jsonb; c_units int; c_units_after int; c_t text; begin
+   select count(*) into c_before from public.batch_allocations where enrolment_id = ev and allocation_status in ('active', 'suspended');
+   select count(*) into c_bs from public.batch_students where enrolment_id = ev and archived_at is null;
+   select count(*) into c_units from public.lms_unit_students u join public.intake_enrolments e on e.intake_id = u.intake_id and e.student_id = u.student_id where e.id = ev;
+   begin
+    perform set_config('qualification.system', 'on', true); perform set_config('qualification.quiet', 'on', true);
+    perform set_config('qualification.reason', 'Student request', true);
+    update public.intake_enrolments set status = 'withdrawn', withdrawn_on = base - 1, status_reason = 'Student request' where id = ev;
+    perform set_config('qualification.system', '', true); perform set_config('qualification.quiet', '', true); perform set_config('qualification.reason', '', true);
+    select count(*) into c_after from public.batch_allocations where enrolment_id = ev and allocation_status in ('active', 'suspended');
+    select count(*) into c_bs_after from public.batch_students where enrolment_id = ev and archived_at is null;
+    select count(*) into c_audit from public.lms_audit_log where action = 'qualification_places_released' and entity_id = ev::text
+      and reason like 'Released: Qualification Cancelled (Student request)%' and jsonb_array_length(before->'allocations') = c_before;
+    select count(*) into c_log from public.batch_assignment_log where enrolment_id = ev and action = 'archived' and reason like 'Released: Qualification Cancelled%';
+    select count(*) into c_units_after from public.lms_unit_students u join public.intake_enrolments e on e.intake_id = u.intake_id and e.student_id = u.student_id where e.id = ev;
+    c_again := public.qualification_release_places(ev, 'again');
+    raise exception 'undo';
+   exception when others then c_t := sqlerrm; end;
+   perform pg_temp.chk('cancel-release', 'Cancelled: every live allocation is released and every batch place archived',
+    c_t = 'undo' and c_before > 0 and c_bs > 0 and c_after = 0 and c_bs_after = 0, format('%s: alloc %s -> %s, places %s -> %s', c_t, c_before, c_after, c_bs, c_bs_after));
+   perform pg_temp.chk('cancel-release', 'logged: one audit row with the released allocations, the batch log records the archived place',
+    c_audit = 1 and c_log = c_bs, format('audit %s, batch log %s of %s', c_audit, c_log, c_bs));
+   perform pg_temp.chk('cancel-release', 'unit enrolments stay; a second release finds nothing (no second audit row)',
+    c_units_after = c_units and (c_again->>'allocations')::int = 0 and (c_again->>'batchPlaces')::int = 0, coalesce(c_again::text, 'null'));
+   perform pg_temp.chk('cancel-release', 'the release is not callable from the browser',
+    not has_function_privilege('authenticated', 'public.qualification_release_places(uuid, text)', 'execute'));
+   perform pg_temp.chk('cancel-release', 'rolled back: ev keeps its places for the later checks',
+    (select count(*) from public.batch_allocations where enrolment_id = ev and allocation_status in ('active', 'suspended')) = c_before);
+  exception when others then perform pg_temp.chk('cancel-release', 'scenario ran', false, sqlerrm);
+  end;
+  begin perform public.intake_enrol_student(gv, sv, null, null); t := 'accepted'; exception when unique_violation then t := 'refused'; end;
+  perform pg_temp.chk('intake-enrol', 'a student already in an intake is refused', t = 'refused', t);
+  -- ENROL-PICK-BATCH (20261205130000): the admin picks the Regular and PreReq batch (all of the side's batches, with seats, next 3 units and week);
+  -- a disabled batch or another intake's batch is refused; one whole Regular / PreReq batch at a time
+  declare rv2 uuid; rv3 uuid; pv2 uuid; sp uuid; ep uuid; lst jsonb; r2 jsonb; begin
+   insert into public.intake_batches(intake_id, code, name, course_id, cohort_type, calendar, status, start_date, parallel_of)
+    values (iv, 'ZZV-2', 'ZZ CE B VoE second', cB, 'regular', 'voe', 'planned', base, rv) returning id into rv2;
+   insert into public.intake_batches(intake_id, code, name, course_id, cohort_type, calendar, status, start_date, parallel_of)
+    values (iv, 'ZZV-3', 'ZZ CE B VoE third', cB, 'regular', 'voe', 'planned', base, rv) returning id into rv3;
+   insert into public.intake_batches(intake_id, code, name, course_id, cohort_type, calendar, status, start_date, parallel_of)
+    values (iv, 'ZZP-2', 'ZZ CE B PreReq second', cB, 'prerequisite', 'voe', 'planned', base, pv) returning id into pv2;
+   insert into public.intake_batch_units(batch_id, unit_id, batch_type, course_id, start_date, end_date, capacity, cycle)
+    select x.id, u.unit_id, u.batch_type, u.course_id, u.start_date, u.end_date, u.capacity, u.cycle from public.intake_batch_units u
+    join (values (rv, rv2), (rv, rv3), (pv, pv2)) m(src, id) on m.src = u.batch_id cross join lateral (select m.id) x;
+   perform public.batch_set_active(rv3, false);
+   lst := public.intake_enrol_batches(gv);
+   perform pg_temp.chk('enrol-pick-batch', 'the side lists its 3 Regular batches (first one first) and 2 PreReq batches, with seats and the disabled one marked',
+    jsonb_array_length(lst->'regular') = 3 and jsonb_array_length(lst->'prerequisite') = 2 and (lst->'regular'->0->>'id')::uuid = rv
+    and exists (select 1 from jsonb_array_elements(lst->'regular') x where (x->>'id')::uuid = rv3 and not (x->>'active')::boolean)
+    and exists (select 1 from jsonb_array_elements(lst->'regular') x where (x->>'id')::uuid = rv2 and (x->>'active')::boolean and x ? 'filled' and x ? 'week'), lst::text);
+   perform pg_temp.chk('enrol-pick-batch', 'each batch shows at most its next 3 units, with code and dates',
+    not exists (select 1 from jsonb_array_elements(lst->'regular') x where jsonb_array_length(x->'upcoming') > 3)
+    and (select (u->>'start')::date from jsonb_array_elements(lst->'regular') x, jsonb_array_elements(x->'upcoming') u where (x->>'id')::uuid = rv2 limit 1) >= v_today - 30,
+    (select x->'upcoming' from jsonb_array_elements(lst->'regular') x where (x->>'id')::uuid = rv2)::text);
+   sp := pg_temp.mk_student(v_agency, 'ZZ CE Pick Batch');
+   update public.enrollment_students set details = details || '{"study_reason": "01"}' where id = sp;
+   t := null; begin perform public.intake_enrol_student(gv, sp, null, null, null, rv3, null); exception when others then t := sqlerrm; end;
+   perform pg_temp.chk('enrol-pick-batch', 'a disabled Regular batch cannot be picked', t like '%chosen Regular batch is disabled%', t);
+   t := null; begin perform public.intake_enrol_student(gv, sp, null, null, null, pv, null); exception when others then t := sqlerrm; end;
+   perform pg_temp.chk('enrol-pick-batch', 'a batch that is not one of the side''s Regular batches cannot be picked as Regular', t like '%not a Regular batch of this intake%', t);
+   perform set_config('rto.carry_over_planning', '', true);
+   r2 := public.intake_enrol_student(gv, sp, base + 20, base, null, rv2, pv2);
+   perform set_config('rto.carry_over_planning', 'on', true);
+   ep := (r2->>'enrolmentId')::uuid;
+   perform pg_temp.chk('enrol-pick-batch', 'the picked Regular batch is the home batch, the picked PreReq batch holds the PreReq units',
+    (select home_cohort_id from public.intake_enrolments where id = ep) = rv2
+    and exists (select 1 from public.batch_allocations a join public.intake_batch_units u on u.id = a.batch_id where a.enrolment_id = ep and a.allocation_status = 'active' and u.batch_id = pv2)
+    and exists (select 1 from public.batch_allocations a join public.intake_batch_units u on u.id = a.batch_id where a.enrolment_id = ep and a.allocation_status = 'active' and u.batch_id = rv2), r2::text);
+   perform pg_temp.chk('enrol-pick-batch', 'one whole Regular and one whole PreReq batch row (the intake''s default batch row was closed as a move)',
+    (select count(*) from public.batch_students s join public.intake_batches b on b.id = s.batch_id where s.enrolment_id = ep and s.unit_id is null and s.archived_at is null and s.left_on is null and b.cohort_type = 'regular') = 1
+    and (select count(*) from public.batch_students s join public.intake_batches b on b.id = s.batch_id where s.enrolment_id = ep and s.unit_id is null and s.archived_at is null and s.left_on is null and b.cohort_type = 'prerequisite') = 1,
+    (select string_agg(b.code || ':' || coalesce(s.unit_id, '-') || ':' || (s.archived_at is null)::text, ',') from public.batch_students s join public.intake_batches b on b.id = s.batch_id where s.enrolment_id = ep));
+   t := null;
+   begin
+    insert into public.batch_students(enrolment_id, batch_id, role, joined_on) values (ep, rv, 'home', current_date);
+    set constraints public.batch_students_one_per_kind immediate;
+   exception when others then t := sqlerrm; end;
+   set constraints public.batch_students_one_per_kind deferred;
+   perform pg_temp.chk('enrol-pick-batch', 'a second whole Regular batch for the same Qualification is refused', t like '%one Regular batch at a time%', t);
+   t := null; begin perform public.batch_set_active(rv2, false); exception when others then t := sqlerrm; end;
+   perform pg_temp.chk('enrol-pick-batch', 'a batch with a student cannot be disabled', t like '%Students are in this batch%', t);
+   -- BATCH-DEACTIVATE (20261206040000): deactivating with a reason removes the students (nothing deleted), then puts the batch on hold
+   t := null; begin perform public.batch_deactivate(rv2, ' '); exception when others then t := sqlerrm; end;
+   perform pg_temp.chk('batch-deactivate', 'deactivating a batch with students needs a reason', t like '%Give a reason%', t);
+   r2 := public.batch_deactivate(rv2, 'ZZ test deactivate');
+   perform pg_temp.chk('batch-deactivate', 'the batch is on hold and its student was removed: batch row closed with the reason, home batch cleared, allocations released',
+    not (select is_active from public.intake_batches where id = rv2) and (r2->>'removed')::integer >= 1
+    and not exists (select 1 from public.batch_students s where s.batch_id = rv2 and s.archived_at is null)
+    and exists (select 1 from public.batch_students s where s.batch_id = rv2 and s.enrolment_id = ep and s.archive_reason like 'Batch deactivated: ZZ test deactivate%')
+    and (select home_cohort_id from public.intake_enrolments where id = ep) is distinct from rv2
+    and not exists (select 1 from public.batch_allocations a join public.intake_batch_units u on u.id = a.batch_id
+                     where u.batch_id = rv2 and u.end_date >= current_date and a.allocation_status in ('active', 'suspended')), r2::text);
+  exception when others then perform pg_temp.chk('enrol-pick-batch', 'scenario ran', false, sqlerrm);
+  end;
+  update public.cms_users set rto_manager = false where id = 'zz-ce-admin';
+  begin perform public.intake_enrol_student(gv, sx, null, null); t := 'accepted'; exception when invalid_parameter_value then t := 'refused'; end;
+  perform pg_temp.chk('intake-enrol', 'an Admin cannot enrol a student without an application', t = 'refused', t);
+  update public.cms_users set rto_manager = true where id = 'zz-ce-admin';
+  -- PREREQ-FIRST-ON-START (20261209010000): a Qualification that starts (Tentative -> In Progress, e.g. at induction) in an intake whose
+  -- default batch is Regular, with its PreReq unit not satisfied, starts in the PreReq batch: the Regular batch is a waiting place (no seat,
+  -- no Regular class) and the Regular unit the scheduler gave on confirmation is released until the PreReq is Competent.
+  declare spf uuid; epf uuid; v_q uuid; v_sort integer; begin
+   -- the intake's default batch (its first by order) is the grouped Regular batch, as on a real CoE intake
+   select sort into v_sort from public.intake_batches where id = rv;
+   update public.intake_batches set sort = -1 where id = rv;
+   spf := pg_temp.mk_student(v_agency, 'ZZ CE PreReq First');
+   insert into public.intake_enrolments(student_id, intake_id, course_id, status, enrolment_type, study_reason_code, planned_start_date)
+    values (spf, iv, cB, 'tentative', 'CoE', '01', base) returning id into epf;
+   -- the scheduler gives the Regular unit on confirmation (as on hosted); placed here only if it did not
+   select a.batch_id into v_q from public.batch_allocations a where a.enrolment_id = epf and a.unit_id = bq and a.allocation_status = 'active';
+   if v_q is null then
+    select id into v_q from public.intake_batch_units where batch_id = rv and unit_id = bq and cycle = 1;
+    perform public.batch_move_student(epf, v_q, 'ZZ scheduler on confirmation', false);
+   end if;
+   perform pg_temp.chk('prereq-first', 'fixture: a Tentative Qualification with the Regular unit given on confirmation and no batch place',
+    exists (select 1 from public.batch_allocations where enrolment_id = epf and batch_id = v_q and allocation_status = 'active')
+    and not exists (select 1 from public.batch_students where enrolment_id = epf and archived_at is null));
+   -- started by a signed-in user who is not CMS staff (the student signing the induction; 20261209020000)
+   t := current_setting('request.jwt.claims', true);
+   perform set_config('request.jwt.claims', json_build_object('sub', gen_random_uuid(), 'role', 'authenticated')::text, true);
+   update public.intake_enrolments set status = 'active' where id = epf;
+   perform set_config('request.jwt.claims', coalesce(t, ''), true);
+   perform pg_temp.chk('prereq-first', 'it starts in the PreReq batch, the Regular batch is a waiting place (its home batch)',
+    exists (select 1 from public.batch_students s where s.enrolment_id = epf and s.batch_id = pv and s.role = 'add_on' and not s.waiting_prereq and s.archived_at is null)
+    and exists (select 1 from public.batch_students s join public.intake_batches b on b.id = s.batch_id where s.enrolment_id = epf and b.cohort_type = 'regular'
+                 and s.waiting_prereq and s.archived_at is null and b.id = (select home_cohort_id from public.intake_enrolments where id = epf))
+    and not exists (select 1 from public.batch_students s join public.intake_batches b on b.id = s.batch_id where s.enrolment_id = epf and b.cohort_type = 'regular'
+                     and not s.waiting_prereq and s.archived_at is null),
+    (select string_agg(b.code || ':' || s.role || ':' || s.waiting_prereq::text, ',') from public.batch_students s join public.intake_batches b on b.id = s.batch_id where s.enrolment_id = epf and s.archived_at is null));
+   perform pg_temp.chk('prereq-first', 'the PreReq unit is placed in the PreReq batch; the Regular unit given on confirmation is released',
+    exists (select 1 from public.batch_allocations a join public.intake_batch_units u on u.id = a.batch_id where a.enrolment_id = epf and a.unit_id = bp and u.batch_id = pv and a.allocation_status = 'active')
+    and (select allocation_status || '|' || allocation_reason from public.batch_allocations where enrolment_id = epf and batch_id = v_q) like 'released|Released: PreReq first%',
+    (select string_agg(unit_id || ':' || allocation_status, ',') from public.batch_allocations where enrolment_id = epf));
+   perform pg_temp.chk('prereq-first', 'while waiting the student is in no Regular class (the waiting place gives no unit batch)',
+    public.enrolment_unit_batch(epf, bq) is distinct from rv and not public.enrolment_in_session(epf, rv, bq) and not public.enrolment_in_session(epf, rv, null)
+    and public.enrolment_unit_batch(epf, bp) = pv, coalesce(public.enrolment_unit_batch(epf, bq)::text, '-') || ' rv ' || rv::text || ' pv ' || pv::text);
+   update public.intake_batches set sort = v_sort where id = rv;
+  exception when others then perform pg_temp.chk('prereq-first', 'scenario ran', false, sqlerrm);
+  end;
+  -- STUDENT-STUDY-REASON (20261201270000): the study reason recorded on the student page (AVETMISS code only) is what the enrolment uses
+  begin perform public.student_set_study_reason(sx, 'nope'); t := 'accepted'; exception when check_violation then t := 'refused'; end;
+  perform pg_temp.chk('intake-enrol', 'the student page refuses a study reason not on the AVETMISS list', t = 'refused', t);
+  t := public.student_set_study_reason(sx, '01');
+  perform pg_temp.chk('intake-enrol', 'the student page records the main study reason', t = '01'
+   and (select details->>'study_reason' from public.enrollment_students where id = sx) = '01', t);
+  perform set_config('request.jwt.claims', '', true);
+  begin perform public.student_set_study_reason(sx, '01'); t := 'accepted'; exception when insufficient_privilege then t := 'refused'; end;
+  perform pg_temp.chk('intake-enrol', 'only an Admin or RTO Manager records the study reason', t = 'refused', t);
+  perform set_config('request.jwt.claims', json_build_object('sub', 'ce000000-0000-0000-0000-0000000000a1', 'role', 'authenticated')::text, true);
+  -- STUDY-REASON-AT-ASSIGN (20261201250000): an RTO Manager assigns a student with no application and no study reason from the card
+  begin perform public.intake_enrol_student(gv, sx, null, null, 'not-a-code'); t := 'accepted'; exception when check_violation then t := 'refused'; end;
+  perform pg_temp.chk('intake-enrol', 'a study reason not on the AVETMISS list is refused', t = 'refused', t);
+  perform set_config('rto.carry_over_planning', '', true);
+  res := public.intake_enrol_student(gv, sx, null, null, '01');
+  perform set_config('rto.carry_over_planning', 'on', true);
+  perform pg_temp.chk('intake-enrol', 'with the study reason chosen on the card the student is enrolled (study reason 01) and in the intake',
+   (select home_cohort_id = rv and study_reason_code = '01' from public.intake_enrolments where id = (res->>'enrolmentId')::uuid), res::text);
+  perform set_config('request.jwt.claims', '', true);
+ end;
+ -- REGULAR-WITHOUT-PREREQ (20261201220000): the Regular batch plan leaves out the course's prerequisite units (taught in the PreReq batch)
+ -- and does not list them as missing; course B's master has its prerequisite BP and its regular unit BQ.
+ insert into public.course_voe_calendars(course_id, method, start_date) values (cB, 'manual', base);
+ insert into public.course_voe_units(course_id, unit_id, sort, rates, start_date, end_date) values (cB, bp, 1, '{}', base, base + 10), (cB, bq, 2, '{}', base + 20, base + 40);
+ perform set_config('request.jwt.claims', json_build_object('sub', 'ce000000-0000-0000-0000-0000000000a1', 'role', 'authenticated')::text, true);
+ r := public.cohort_plan(cB, 'voe', v_today, null);
+ perform set_config('request.jwt.claims', '', true);
+ perform pg_temp.chk('regular-no-prereq', 'the Regular batch plan has the regular unit and not the prerequisite unit',
+  (select coalesce(array_agg(x->>'unitId'), '{}') from jsonb_array_elements(r->'units') x) = array[bq], (r->'units')::text);
+ perform pg_temp.chk('regular-no-prereq', 'the prerequisite unit is not listed as missing from the Regular batch', jsonb_array_length(r->'missingUnits') = 0, (r->'missingUnits')::text);
+ -- PREREQ-ONLY-PREREQ (20261201230000): a prerequisite unit never lands in the CoE / VoE master or a Regular batch.
+ perform pg_temp.chk('prereq-only-prereq', 'the VoE master does not store the prerequisite unit', not exists (select 1 from public.course_voe_units where course_id = cB and unit_id = bp)
+  and exists (select 1 from public.course_voe_units where course_id = cB and unit_id = bq));
+ begin update public.course_voe_units set unit_id = bp where course_id = cB and unit_id = bq; t := 'accepted'; exception when check_violation then t := 'refused'; end;
+ perform pg_temp.chk('prereq-only-prereq', 'a master row cannot be changed to the prerequisite unit', t = 'refused', t);
+ insert into public.intake_batches(intake_id, code, name, course_id, cohort_type, status) values (iB, 'ZZR', 'ZZ CE regular', cB, 'regular', 'planned') returning id into b_new;
+ begin insert into public.intake_batch_units(batch_id, unit_id, batch_type, course_id, start_date, end_date) values (b_new, bp, 'regular', cB, base, base + 10); t := 'accepted';
+ exception when check_violation then t := 'refused'; end;
+ perform pg_temp.chk('prereq-only-prereq', 'a Regular batch refuses the prerequisite unit', t = 'refused', t);
+ insert into public.intake_batch_units(batch_id, unit_id, batch_type, course_id, start_date, end_date) values (b_new, bq, 'regular', cB, base + 20, base + 40);
+ perform pg_temp.chk('prereq-only-prereq', 'a Regular batch takes the regular unit', exists (select 1 from public.intake_batch_units where batch_id = b_new and unit_id = bq));
+ perform set_config('request.jwt.claims', json_build_object('sub', 'ce000000-0000-0000-0000-0000000000a1', 'role', 'authenticated')::text, true);
+ r := public.rto_master_timetable('save', jsonb_build_object('courseId', cB, 'startDate', base, 'rows', jsonb_build_array(jsonb_build_object('unitId', bp, 'weeks', 1), jsonb_build_object('unitId', bq, 'weeks', 2))));
+ perform set_config('request.jwt.claims', '', true);
+ perform pg_temp.chk('prereq-only-prereq', 'the CoE master saves without the prerequisite unit, its first unit on the start date',
+  (select array_agg(unit_id) from public.course_coe_units where course_id = cB) = array[bq] and (select min(start_date) from public.course_coe_units where course_id = cB) <= base + 6,
+  (r->'rows')::text);
+ -- A unit that becomes a prerequisite (its prerequisite list changes) leaves the CoE master by itself.
+ insert into public.course_coe_timetables(course_id, start_date) values (cA, base);
+ insert into public.course_coe_units(course_id, cycle, unit_id, weeks, sort, start_date, end_date) values (cA, 1, a1, 1, 1, base, base + 6), (cA, 1, a2, 1, 2, base + 7, base + 13);
+ update public.cms_course_units set prerequisite_ids = array[a1] where id = a2;
+ perform pg_temp.chk('prereq-only-prereq', 'a unit that becomes a prerequisite leaves the CoE master', (select array_agg(unit_id) from public.course_coe_units where course_id = cA) = array[a2],
+  (select string_agg(unit_id, ',') from public.course_coe_units where course_id = cA));
+ -- PREREQ-ROLLING (20261201250000): the PreReq master runs the prerequisite units run after run on the start's weekday (not once per
+ -- master cycle), and a PreReq batch takes only runs from today.
+ declare v_starts date[]; gq uuid; iq uuid; pq uuid; v_fill jsonb; begin
+  insert into public.course_prereq_calendars(course_id, calendar, start_date, cycles, week)
+   values (cB, 'coe', v_today - 14, 1, '[{"weekday": 1, "start": "09:00", "end": "13:00", "type": "theory"}]');
+  update public.course_coe_units set end_date = v_today + 400 where course_id = cB; -- the course is not locked (its master runs on)
+  select array_agg(distinct r.start_date order by r.start_date) into v_starts from public.prereq_master_rows_auto(cB, 'coe') r;
+  -- PREREQ-ON-DEMAND (20261209100000): a run's length comes from the calendar's weekly class hours (20 hours at 4 a week = 5 weeks)
+  perform pg_temp.chk('prereq-rolling', 'the PreReq master rolls: runs back to back from its start to the master end, each as long as its hours need',
+   cardinality(v_starts) >= 4 and v_starts[1] = v_today - 14 and v_starts[2] = v_today + 21 and v_starts[3] = v_today + 56
+   and (select bool_and(extract(isodow from x) = extract(isodow from v_today - 14)) from unnest(v_starts) x), array_to_string(v_starts[1:4], ','));
+  insert into public.course_intakes(course_id, start_date, study_load) values (cB, v_today, 'coe') returning id into iq;
+  insert into public.cohort_groups(course_id, calendar, name, start_date) values (cB, 'coe', 'ZZ CE B rolling', v_today) returning id into gq;
+  insert into public.intake_batches(intake_id, code, name, course_id, cohort_type, calendar, group_id, status, start_date)
+   values (iq, 'ZZR1', 'ZZ CE B rolling PreReq', cB, 'prerequisite', 'coe', gq, 'planned', v_today) returning id into pq;
+  -- PREREQ-ON-DEMAND (20261209100000): no pre-made runs; the form's choices are the planned runs for the Regular unit starts
+  v_fill := public.prereq_batch_fill(pq, v_today + 60);
+  perform pg_temp.chk('prereq-rolling', 'the PreReq batch is not pre-filled: runs are made when students need them',
+   (v_fill->>'units')::integer = 0 and (v_fill->>'onDemand')::boolean and not exists (select 1 from public.intake_batch_units where batch_id = pq), v_fill::text);
+  perform pg_temp.chk('prereq-rolling', 'with no Regular unit start in the intake, the form offers no PreReq run',
+   not exists (select 1 from jsonb_array_elements(public.course_prereq_options(cB)) x where x->>'studyLoad' = 'coe'), left(public.course_prereq_options(cB)::text, 200));
+  perform pg_temp.chk('prereq-rolling', 'anyone filling in the form can read the PreReq choices', has_function_privilege('anon', 'public.course_prereq_options(text)', 'execute'));
+  -- PREREQ-DATES-ORDER (20261202040000): the PreReq calendar's own start date; no runs are pre-made from it (PREREQ-ON-DEMAND)
+  perform set_config('request.jwt.claims', json_build_object('sub', 'ce000000-0000-0000-0000-0000000000a1', 'role', 'authenticated')::text, true);
+  v_fill := public.prereq_calendar_dates(cB, 'coe', v_today + 3, array[bp]);
+  perform set_config('request.jwt.claims', '', true);
+  perform pg_temp.chk('prereq-dates', 'a new PreReq start date moves the calendar; no runs are pre-made from it',
+   coalesce((v_fill->>'runsMade')::int, 0) = 0 and (select start_date from public.course_prereq_calendars where course_id = cB and calendar = 'coe') = v_today + 3
+   and not exists (select 1 from public.intake_batch_units where batch_id = pq and status <> 'cancelled'),
+   'made=' || coalesce(v_fill->>'runsMade', '-') || ' start=' || coalesce((select start_date::text from public.course_prereq_calendars where course_id = cB and calendar = 'coe'), '-')
+   || ' runs=' || (select count(*) from public.intake_batch_units where batch_id = pq and status <> 'cancelled'));
+  perform pg_temp.chk('prereq-dates', 'a PreReq calendar without a week of classes keeps the course setup unfinished',
+   position('jsonb_array_length(pc.week) > 0' in pg_get_functiondef('public.course_setup_gaps(text)'::regprocedure)) > 0);
+ end;
+ -- ATTENDANCE-VIEWS (20261202010000): attendance follows the intake side, its batches and unit batches; the trainer sees their day and what is
+ -- left to finish; the student sees their own marks.
+ declare ga uuid; ia uuid; pa uuid; ua uuid; sa uuid; ea uuid; d1 uuid; d2 uuid; v_tr uuid := gen_random_uuid(); v_board jsonb; v_unit jsonb; v_home jsonb; v_me jsonb; v_pu uuid; ub uuid; d3 uuid; begin
+  insert into public.course_intakes(course_id, start_date, study_load) values (cB, v_today - 20, 'voe') returning id into ia;
+  select id into ga from public.cohort_groups where course_id = cB and calendar = 'voe' and archived_at is null;
+  if ga is null then insert into public.cohort_groups(course_id, calendar, name, start_date) values (cB, 'voe', 'ZZ CE att', v_today - 20) returning id into ga; end if;
+  select id into pa from public.intake_batches where group_id = ga and cohort_type = 'prerequisite';
+  if pa is null then insert into public.intake_batches(intake_id, code, name, course_id, cohort_type, calendar, group_id, status, start_date)
+   values (ia, 'ZZAT', 'ZZ CE att PreReq', cB, 'prerequisite', 'voe', ga, 'planned', v_today - 20) returning id into pa; end if;
+  select intake_id into ia from public.intake_batches where id = pa;
+  insert into public.intake_batch_units(batch_id, unit_id, batch_type, course_id, start_date, end_date) values (pa, bp, 'prerequisite', cB, v_today - 3, v_today + 3) returning id into ua;
+  sa := pg_temp.mk_student(v_agency, 'ZZ CE Attend');
+  insert into public.intake_enrolments(student_id, intake_id, course_id, status, enrolment_type, study_reason_code, planned_start_date, enrolled_on)
+   values (sa, ia, cB, 'active', 'Domestic', '01', v_today - 10, v_today - 10) returning id into ea;
+  perform set_config('rto.carry_over_planning', 'on', true);
+  -- the scheduler placed the new enrolment; put its PreReq unit in the test's unit batch
+  update public.batch_allocations set allocation_status = 'released', released_at = now() where enrolment_id = ea and allocation_status = 'active';
+  insert into public.batch_allocations(enrolment_id, unit_id, batch_id, allocation_reason) values (ea, bp, ua, 'attendance test');
+  insert into auth.users(id, email, email_confirmed_at, raw_user_meta_data, aud, role) values ('ce000000-0000-0000-0000-0000000000b1', 'zz.ce.trainer@example.test', now(), '{}', 'authenticated', 'authenticated');
+  insert into hr.staff_profiles(id, auth_user_id, first_name, last_name, status) values (v_tr, 'ce000000-0000-0000-0000-0000000000b1', 'ZZ', 'Trainer', 'active');
+  insert into public.class_sessions(session_date, start_time, end_time, session_type, unit_id, status, trainer_id, unit_batch_id, intake_id, batch_id)
+   values (v_today - 2, '09:00', '13:00', 'theory', bp, 'scheduled', v_tr, ua, ia, pa) returning id into d1;
+  insert into public.class_sessions(session_date, start_time, end_time, session_type, unit_id, status, trainer_id, unit_batch_id, intake_id, batch_id)
+   values (v_today + 1, '09:00', '13:00', 'theory', bp, 'scheduled', v_tr, ua, ia, pa) returning id into d2;
+  perform set_config('request.jwt.claims', json_build_object('sub', 'ce000000-0000-0000-0000-0000000000a1', 'role', 'authenticated')::text, true);
+  v_board := public.attendance_board(cB, 'voe');
+  perform pg_temp.chk('attendance-views', 'the board follows the intake side: the VoE PreReq batch with its unit batch, the past class day to mark',
+   exists (select 1 from jsonb_array_elements(v_board->'batches') b, jsonb_array_elements(b->'runs') rr where b->>'type' = 'prerequisite' and (rr->>'id')::uuid = ua
+     and (rr->>'toMark')::int = 1 and (rr->>'students')::int = 1 and rr->>'state' = 'to_mark') and (v_board->'queue'->>'overdue')::int >= 1
+   and not exists (select 1 from jsonb_array_elements(public.attendance_board(cB, 'coe')->'batches') b where (b->>'id')::uuid = pa), left(v_board::text, 300));
+  v_unit := public.attendance_unit_batch(ua);
+  perform pg_temp.chk('attendance-views', 'a unit batch lists its class days (past to mark, future) with the trainer',
+   jsonb_array_length(v_unit->'days') = 2 and v_unit->'days'->0->>'when' = 'past' and v_unit->'days'->0->>'state' = 'new' and v_unit->'days'->1->>'when' = 'future'
+   and v_unit->>'trainer' = 'ZZ Trainer', left(v_unit::text, 300));
+  perform set_config('request.jwt.claims', json_build_object('sub', 'ce000000-0000-0000-0000-0000000000b1', 'role', 'authenticated')::text, true);
+  v_home := public.trainer_attendance_home();
+  perform pg_temp.chk('attendance-views', 'the trainer sees the earlier class not finished, with its student',
+   (select count(*) from jsonb_array_elements(v_home->'due') x where (x->>'sessionId')::uuid = d1 and (x->>'students')::int = 1) = 1, left(v_home::text, 300));
+  -- BATCH-ACTIVE-BY-STUDENTS (20261202020000): a unit batch nobody is in is Inactive: its class stays booked but the trainer does not see it.
+  perform set_config('request.jwt.claims', '', true);
+  insert into public.intake_batch_units(batch_id, unit_id, batch_type, course_id, start_date, end_date, cycle) values (pa, bp, 'prerequisite', cB, v_today, v_today + 2, 901) returning id into ub;
+  insert into public.class_sessions(session_date, start_time, end_time, session_type, unit_id, status, trainer_id, unit_batch_id, intake_id, batch_id)
+   values (v_today, '14:00', '16:00', 'theory', bp, 'scheduled', v_tr, ub, ia, pa) returning id into d3;
+  perform set_config('request.jwt.claims', json_build_object('sub', 'ce000000-0000-0000-0000-0000000000b1', 'role', 'authenticated')::text, true);
+  perform pg_temp.chk('batch-active', 'a unit batch with a student is Active, one nobody is in is Inactive', public.unit_batch_has_students(ua) and not public.unit_batch_has_students(ub));
+  perform pg_temp.chk('batch-active', 'the trainer does not see the Inactive unit batch''s class (My classes, timetable)',
+   not exists (select 1 from jsonb_array_elements(public.trainer_attendance_home()->'today') x where (x->>'sessionId')::uuid = d3)
+   and not exists (select 1 from jsonb_array_elements(public.my_class_schedule(v_today - 3, v_today + 3)->'sessions') x where (x->>'id')::uuid = d3)
+   and exists (select 1 from jsonb_array_elements(public.my_class_schedule(v_today - 3, v_today + 3)->'sessions') x where (x->>'id')::uuid = d1));
+  perform pg_temp.chk('batch-active', 'the Inactive unit batch''s class stays booked', exists (select 1 from public.class_sessions where id = d3 and status = 'scheduled'));
+  perform public.trainer_session_attendance_save(d1, jsonb_build_array(jsonb_build_object('enrolmentId', ea, 'status', 'late')), 'final');
+  perform pg_temp.chk('attendance-views', 'after Finish the class is no longer due', not exists (select 1 from jsonb_array_elements(public.trainer_attendance_home()->'due') x where (x->>'sessionId')::uuid = d1));
+  perform set_config('request.jwt.claims', json_build_object('sub', 'ce000000-0000-0000-0000-0000000000a1', 'role', 'authenticated')::text, true);
+  perform pg_temp.chk('attendance-views', 'the board counts the class as finished', exists (select 1 from jsonb_array_elements(public.attendance_board(cB, 'voe')->'batches') b,
+   jsonb_array_elements(b->'runs') rr where (rr->>'id')::uuid = ua and (rr->>'finished')::int = 1 and (rr->>'toMark')::int = 0));
+  -- ATTENDANCE-ALL-BATCHES (20261202180000, owner): a unit batch with no students is listed too, marked empty
+  perform pg_temp.chk('batch-active', 'LMS › Attendance lists an Inactive unit batch as empty and counts the Inactive ones',
+   exists (select 1 from jsonb_array_elements(public.attendance_board(cB, 'voe')->'batches') b, jsonb_array_elements(b->'runs') rr where (rr->>'id')::uuid = ub and rr->>'state' = 'empty')
+   and (public.attendance_board(cB, 'voe')->>'inactive')::int >= 1
+   and (public.batch_activity(array[pa])->pa::text->>'activeRuns')::int >= 1);
+  -- the first student assigned makes it Active: the trainer sees the class
+  perform set_config('rto.carry_over_planning', 'on', true);
+  update public.batch_allocations set allocation_status = 'released', released_at = now() where enrolment_id = ea and batch_id = ua;
+  insert into public.batch_allocations(enrolment_id, unit_id, batch_id, allocation_reason) values (ea, bp, ub, 'attendance test 2');
+  perform pg_temp.chk('batch-active', 'the first student makes it Active', public.unit_batch_has_students(ub) and not public.unit_batch_has_students(ua));
+  perform pg_temp.chk('attendance-views', 'staff who are not trainers have no trainer day', (public.trainer_attendance_home()->>'trainer')::boolean = false);
+  insert into auth.users(id, email, email_confirmed_at, raw_user_meta_data, aud, role) values ('ce000000-0000-0000-0000-0000000000c1', 'zz.ce.student@example.test', now(), '{}', 'authenticated', 'authenticated');
+  insert into public.portal_profiles(auth_user_id, status) values ('ce000000-0000-0000-0000-0000000000c1', 'Active') returning id into v_pu;
+  insert into public.agency_memberships(user_id, agency_id, student_id, role, status) values (v_pu, v_agency, sa, 'student', 'Active');
+  perform set_config('request.jwt.claims', json_build_object('sub', 'ce000000-0000-0000-0000-0000000000c1', 'role', 'authenticated')::text, true);
+  v_me := public.student_my_attendance();
+  perform pg_temp.chk('attendance-views', 'the student sees their own mark (late counts as attended), the next class and the PreReq unit',
+   (v_me->'counts'->>'late')::int = 1 and (v_me->'counts'->>'classes')::int = 1 and (v_me->'next'->>'date')::date between v_today and v_today + 1
+   and v_me->'units'->0->>'type' = 'prerequisite' and (v_me->'units'->0->>'attended')::int = 1 and v_me->'units'->0->'classes'->0->>'mark' = 'late', left(v_me::text, 300));
+  perform set_config('request.jwt.claims', '', true);
+  -- CATCH-UP-EDIT (owner 2026-12-02): a catch-up unit's dates and weekly classes change; held classes stay, the new ones follow the week
+  declare kc uuid; uc uuid; wd int := extract(isodow from v_today + 2)::int; v_wk jsonb; v_held uuid; v_exp int; v_e text; v_end date; begin
+   insert into public.intake_batches(intake_id, code, name, course_id, cohort_type, calendar, group_id, status, start_date)
+    values (ia, 'ZZCU', 'ZZ CE catch-up', cB, 'catch_up', 'voe', ga, 'running', v_today - 1) returning id into kc;
+   insert into public.intake_batch_units(batch_id, unit_id, batch_type, course_id, start_date, end_date) values (kc, bq, 'catchup', cB, v_today - 1, v_today + 6) returning id into uc;
+   insert into public.class_sessions(session_date, start_time, end_time, session_type, unit_id, status, trainer_id, room_id, unit_batch_id, intake_id, batch_id)
+    values (v_today - 1, '14:00', '16:00', 'theory', bq, 'scheduled', v_tr, v_room, uc, ia, kc) returning id into v_held;
+   insert into public.class_sessions(session_date, start_time, end_time, session_type, unit_id, status, trainer_id, room_id, unit_batch_id, intake_id, batch_id)
+    values (v_today + 3, '14:00', '16:00', 'theory', bq, 'scheduled', v_tr, v_room, uc, ia, kc);
+   v_wk := jsonb_build_array(jsonb_build_object('weekday', wd, 'start', '06:00', 'end', '08:00', 'type', 'practical', 'roomId', v_room, 'trainerId', v_tr));
+   perform set_config('request.jwt.claims', json_build_object('sub', 'ce000000-0000-0000-0000-0000000000a1', 'role', 'authenticated')::text, true);
+   perform pg_temp.chk('catch-up-edit', 'the unit''s week is read back from its classes',
+    jsonb_array_length(public.catch_up_unit_get(uc)->'week') = 1 and (public.catch_up_unit_get(uc)->>'firstHeld')::date = v_today - 1);
+   begin perform public.catch_up_unit_edit(uc, v_today + 1, null, v_wk); v_e := 'none'; exception when others then v_e := sqlerrm; end;
+   perform pg_temp.chk('catch-up-edit', 'the start can''t move after a class already held', v_e like 'Classes were already held from%', v_e);
+   -- CATCH-UP-END-FROM-HOURS (20261203130000): the end date follows from the hours left and the week; a chosen other end is refused
+   v_end := (public.catch_up_unit_plan(uc, v_today - 1, v_wk)->>'end')::date;
+   begin perform public.catch_up_unit_edit(uc, v_today - 1, v_end + 7, v_wk); v_e := 'none'; exception when others then v_e := sqlerrm; end;
+   perform pg_temp.chk('catch-up-edit', 'a chosen end date other than the one the hours give is refused', v_end is not null and v_e like 'The end date follows from the%', v_e);
+   r := public.catch_up_unit_edit(uc, v_today - 1, null, v_wk);
+   select count(*) into v_exp from generate_series(v_today + 1, v_end, interval '1 day') x where extract(isodow from x)::int = wd
+     and not exists (select 1 from public.academic_breaks h where x::date between h.start_date and h.end_date and (h.course_id is null or h.course_id = cB));
+   perform pg_temp.chk('catch-up-edit', 'held class kept, old future class gone, new classes on the new week, unit dates moved',
+    exists (select 1 from public.class_sessions where id = v_held) and (r->>'removed')::int = 1 and (r->>'made')::int = v_exp
+    and not exists (select 1 from public.class_sessions s where s.unit_batch_id = uc and s.session_date > v_today and (s.start_time <> '06:00' or extract(isodow from s.session_date)::int <> wd))
+    and (select end_date from public.intake_batch_units where id = uc) = v_end and (select end_date from public.intake_batches where id = kc) = v_end, r::text);
+   -- the trainer is busy elsewhere at the new time
+   insert into public.class_sessions(session_date, start_time, end_time, session_type, unit_id, status, trainer_id, unit_batch_id, intake_id, batch_id)
+    values (v_today + 22 + ((wd - extract(isodow from v_today + 22)::int + 7) % 7), '18:00', '20:00', 'theory', bp, 'scheduled', v_tr, ua, ia, pa);
+   -- the new time: the same weekday, 18:30 to 20:30 (the unit's own classes are at 06:00 now, so the busy class above does not touch them)
+   begin perform public.catch_up_unit_edit(uc, v_today - 1, null, jsonb_set(jsonb_set(v_wk, '{0,start}', '"18:30"'), '{0,end}', '"20:30"')); v_e := 'none'; exception when others then v_e := sqlerrm; end;
+   perform pg_temp.chk('catch-up-edit', 'a busy trainer is refused', v_e like 'A trainer is already teaching%', v_e);
+   perform set_config('request.jwt.claims', '', true);
+   begin perform public.catch_up_unit_edit(uc, v_today - 1, null, v_wk); v_e := 'none'; exception when others then v_e := sqlerrm; end;
+   perform pg_temp.chk('catch-up-edit', 'only an Admin or RTO Manager edits', v_e like 'Only an Admin or RTO Manager%', v_e);
+  end;
+  -- CLASS-DELIVERY (owner 2026-12-02): a final result waits until SLIT has delivered the unit's hours (Class done); student attendance does not matter
+  declare kd uuid; ud uuid; sd uuid; ed uuid; c1 uuid; c2 uuid; c3 uuid; od uuid; v_e text; begin
+   update public.unit_delivery_settings set active_from = now() - interval '30 days';
+   update public.cms_course_units set slit_hours = 8 where id = bq;
+   insert into public.intake_batches(intake_id, code, name, course_id, cohort_type, calendar, group_id, status, start_date)
+    values (ia, 'ZZCD', 'ZZ CE delivery', cB, 'catch_up', 'voe', ga, 'running', v_today - 2) returning id into kd;
+   insert into public.intake_batch_units(batch_id, unit_id, batch_type, course_id, start_date, end_date, trainer_id) values (kd, bq, 'catchup', cB, v_today - 2, v_today + 3, v_tr) returning id into ud;
+   insert into public.class_sessions(session_date, start_time, end_time, session_type, unit_id, status, trainer_id, unit_batch_id, intake_id, batch_id)
+    values (v_today - 2, '19:30', '23:30', 'theory', bq, 'scheduled', v_tr, ud, ia, kd) returning id into c1;
+   insert into public.class_sessions(session_date, start_time, end_time, session_type, unit_id, status, trainer_id, unit_batch_id, intake_id, batch_id)
+    values (v_today - 1, '19:30', '23:30', 'theory', bq, 'scheduled', v_tr, ud, ia, kd) returning id into c2;
+   insert into public.class_sessions(session_date, start_time, end_time, session_type, unit_id, status, trainer_id, unit_batch_id, intake_id, batch_id)
+    values (v_today + 3, '19:30', '23:30', 'theory', bq, 'scheduled', v_tr, ud, ia, kd) returning id into c3;
+   sd := pg_temp.mk_student(v_agency, 'ZZ CE Delivery');
+   insert into public.intake_enrolments(student_id, intake_id, course_id, status, enrolment_type, study_reason_code, planned_start_date, enrolled_on)
+    values (sd, ia, cB, 'active', 'Domestic', '01', v_today - 10, v_today - 10) returning id into ed;
+   perform set_config('rto.carry_over_planning', 'on', true);
+   update public.batch_allocations set allocation_status = 'released', released_at = now() where enrolment_id = ed and unit_id = bq and allocation_status = 'active';
+   insert into public.batch_allocations(enrolment_id, unit_id, batch_id, allocation_reason) values (ed, bq, ud, 'delivery test');
+   update public.lms_unit_students set location_id = v_loc, location_is_auto = false where student_id = sd and unit_id = bq;
+   -- CLASS-DELIVERY-AUTOMATIC (owner 2026-12-03, 20261203250000): no punch in; a class is delivered once it ends unless its trainer is off
+   insert into public.booking_time_off(staff_id, start_date, end_date, note) values (v_tr, v_today - 2, v_today - 1, 'sick');
+   perform pg_temp.chk('catch-up-delivery', 'ended classes whose trainer was off are not delivered (they need a new time)',
+    public.delivery_hours(sd, bq) = 0 and public.delivery_short(sd, bq) and public.class_trainer_off(c1) like 'ZZ Trainer has time off (sick)%', public.delivery_hours(sd, bq)::text || ' ' || coalesce(public.class_trainer_off(c1), 'null'));
+   -- a Competent with office use done waits for the hours
+   perform set_config('request.jwt.claims', json_build_object('sub', 'ce000000-0000-0000-0000-0000000000a1', 'role', 'authenticated')::text, true);
+   insert into public.asm_unit_outcomes(student_id, unit_id, outcome, signed_by, signed_role, signed_name, intake_id)
+    values (sd, bq, 'C', 'ce000000-0000-0000-0000-0000000000a1', 'admin', 'ZZ Admin', ia) returning id into od;
+   update public.asm_office_use set status = 'done', done_at = now() where outcome_id = od;
+   t := public.asm_outcome_apply(od, true);
+   perform pg_temp.chk('catch-up-delivery', 'office use done but hours short: the result waits (AVETMISS not final)',
+    t = 'waiting_hours' and exists (select 1 from public.unit_delivery_waits where outcome_id = od and released_at is null)
+    and coalesce((select outcome_code from public.lms_unit_students where student_id = sd and unit_id = bq limit 1), '') not in ('20', '30'), t);
+   perform set_config('request.jwt.claims', json_build_object('sub', 'ce000000-0000-0000-0000-0000000000b1', 'role', 'authenticated')::text, true);
+   -- CLASS-NEVER-CANCELLED (owner 2026-12-06, 20261206090000): no Class done / Undo any more; delivery is automatic
+   begin perform public.class_done(c1); v_e := 'none'; exception when others then v_e := sqlerrm; end;
+   perform pg_temp.chk('catch-up-delivery', 'Class done is gone: a class counts as delivered automatically', v_e like 'Classes count as delivered automatically%'
+    and public.delivery_hours(sd, bq) = 0, v_e);
+   begin perform public.class_done_undo(c1, 'mistake'); v_e := 'none'; exception when others then v_e := sqlerrm; end;
+   perform pg_temp.chk('catch-up-delivery', 'Undo Class done is gone', v_e like 'Classes count as delivered automatically%', v_e);
+   perform set_config('request.jwt.claims', json_build_object('sub', 'ce000000-0000-0000-0000-0000000000a1', 'role', 'authenticated')::text, true);
+   perform pg_temp.chk('catch-up-delivery', 'the admin''s popup lists the classes whose trainer is off (to reschedule)',
+    exists (select 1 from jsonb_array_elements(public.classes_trainer_off()) x where (x->>'id')::uuid = c2 and (x->>'past')::boolean)
+    and exists (select 1 from jsonb_array_elements(public.classes_trainer_off()) x where (x->>'id')::uuid = c1)
+    and (public.delivery_unit(ud)->>'toMark')::int = 2, left(public.classes_trainer_off()::text, 300));
+   perform set_config('request.jwt.claims', json_build_object('sub', 'ce000000-0000-0000-0000-0000000000b1', 'role', 'authenticated')::text, true);
+   perform pg_temp.chk('catch-up-delivery', 'a trainer does not get the admin''s popup', public.classes_trainer_off() = '[]'::jsonb);
+   delete from public.booking_time_off where staff_id = v_tr;
+   perform pg_temp.chk('catch-up-delivery', 'without time off an ended class counts as delivered at once', public.class_delivered(c2, v_today - 1) and not public.class_delivered(c3, v_today + 3));
+   r := public.class_delivery_auto_run();
+   perform pg_temp.chk('catch-up-delivery', 'the automatic run records the ended class and completes the waiting unit (outcome 20)', (r->>'completed')::int >= 1
+    and (select done_name = 'Automatic (class ended)' from public.class_session_delivery where session_id = c2)
+    and (select released_at is not null and result = '20' from public.unit_delivery_waits where outcome_id = od)
+    and (select outcome_code from public.lms_unit_students where student_id = sd and unit_id = bq limit 1) = '20', r::text);
+   perform pg_temp.chk('catch-up-delivery', 'the trainer sees the unit''s class days and the student''s delivered hours',
+    (public.delivery_unit(ud)->>'delivered')::numeric = 8 and jsonb_array_length(public.delivery_unit(ud)->'classes') = 3
+    and (public.delivery_unit(ud)->'students'->0->>'delivered')::numeric = 8 and exists (select 1 from jsonb_array_elements(public.delivery_overview()) c, jsonb_array_elements(c->'batches') b where (b->>'id')::uuid = kd), left(public.delivery_unit(ud)::text, 300));
+   perform pg_temp.chk('catch-up-delivery', 'the trainer''s daily list: the last 14 days and the next 7, delivered or ready to mark',
+    (select count(*) from jsonb_array_elements(public.trainer_delivery_day()->'classes') x where (x->>'id')::uuid in (c1, c2) and (x->>'done')::boolean) = 2
+    and exists (select 1 from jsonb_array_elements(public.trainer_delivery_day()->'classes') x where (x->>'id')::uuid = c3 and not (x->>'done')::boolean and (x->>'canMark')::boolean and not (x->>'started')::boolean));
+   perform set_config('request.jwt.claims', '', true);
+   -- a deferral: classes in the pause are not delivered to the student
+   insert into public.enrolment_pauses(enrolment_id, kind, start_date, actual_return, ended_as, reason) values (ed, 'deferral', v_today - 2, v_today - 1, 'returned', 'delivery test');
+   perform pg_temp.chk('catch-up-delivery', 'classes while deferred don''t count for the student (catch-up must give them)', public.delivery_hours(sd, bq) = 4, public.delivery_hours(sd, bq)::text);
+   perform set_config('request.jwt.claims', json_build_object('sub', 'ce000000-0000-0000-0000-0000000000a1', 'role', 'authenticated')::text, true);
+   -- CLASS-NEVER-CANCELLED (owner 2026-12-06): an upcoming class is not delivered and is never cancelled, only rescheduled
+   perform pg_temp.chk('catch-up-delivery', 'an upcoming class is not delivered yet', not public.class_delivered(c3, v_today + 3)
+    and not exists (select 1 from public.class_session_delivery where session_id = c3));
+   begin update public.class_sessions set status = 'cancelled' where id = c3; v_e := 'none'; exception when others then v_e := sqlerrm; end;
+   perform pg_temp.chk('catch-up-delivery', 'a class can never be cancelled (only rescheduled)', v_e like 'Classes are never cancelled%', v_e);
+   begin insert into public.class_sessions(session_date, start_time, end_time, session_type, unit_id, status, trainer_id, unit_batch_id, intake_id, batch_id)
+    values (v_today + 4, '19:30', '23:30', 'theory', bq, 'cancelled', v_tr, ud, ia, kd); v_e := 'none'; exception when others then v_e := sqlerrm; end;
+   perform pg_temp.chk('catch-up-delivery', 'a class cannot be created cancelled either', v_e like 'Classes are never cancelled%', v_e);
+   perform pg_temp.chk('catch-up-delivery', 'leave: the trainer''s classes on the leave days are listed to reschedule first',
+    exists (select 1 from jsonb_array_elements(hr.leave_trainer_classes(v_tr, v_today + 3, v_today + 3)) x where (x->>'id')::uuid = c3)
+    and jsonb_array_length(hr.leave_trainer_classes(v_tr, v_today + 10, v_today + 11)) = 0, hr.leave_trainer_classes(v_tr, v_today + 3, v_today + 3)::text);
+   -- RESCHEDULE-BOARD (owner 2026-12-06): the Reschedule classes page lists the class (admins every class, a trainer their own); not for anonymous callers
+   r := public.class_reschedule_board(14);
+   perform pg_temp.chk('catch-up-delivery', 'reschedule board: the coming class is listed with a Reschedule action',
+    exists (select 1 from jsonb_array_elements(coalesce(r->'needs', '[]') || coalesce(r->'upcoming', '[]')) x where (x->>'id')::uuid = c3), r::text);
+   perform set_config('request.jwt.claims', json_build_object('sub', 'ce000000-0000-0000-0000-0000000000b1', 'role', 'authenticated')::text, true);
+   r := public.class_reschedule_board(14);
+   perform pg_temp.chk('catch-up-delivery', 'reschedule board: the trainer sees their own class and may reschedule it',
+    not (r->>'admin')::boolean and public.class_reschedule_can(c3)
+    and exists (select 1 from jsonb_array_elements(coalesce(r->'needs', '[]') || coalesce(r->'upcoming', '[]')) x where (x->>'id')::uuid = c3), r::text);
+   perform set_config('request.jwt.claims', json_build_object('sub', 'ce000000-0000-0000-0000-0000000000a1', 'role', 'authenticated')::text, true);
+   -- LEAVE-CLASS-MOVES (owner 2026-12-06, 20261206100000): a leave request carries a new time per class; rejecting drops them; students see moves
+   perform pg_temp.chk('catch-up-delivery', 'leave class moves: the functions are refused to anonymous callers',
+    not has_function_privilege('anon', 'public.hr_leave_request_classes(jsonb,jsonb)', 'execute')
+    and not has_function_privilege('anon', 'public.leave_class_slots(uuid,date,date,uuid)', 'execute')
+    and not has_function_privilege('anon', 'public.portal_my_delivery()', 'execute')
+    and not has_function_privilege('authenticated', 'public.class_moved_from(uuid)', 'execute'));
+   perform pg_temp.chk('catch-up-delivery', 'leave class moves: the trainer''s classes on the leave days are listed for the wizard',
+    exists (select 1 from jsonb_array_elements(hr.leave_trainer_classes(v_tr, v_today + 3, v_today + 3)) x where (x->>'id')::uuid = c3));
+   perform pg_temp.chk('catch-up-delivery', 'reschedule board is refused to anonymous callers', not has_function_privilege('anon', 'public.class_reschedule_board(integer)', 'execute'));
+   -- ENROLMENT-UNIT-STATUS (owner 2026-12-02): the Qualification / Enrolment unit row shows assessment, days delivered and AVETMISS
+   r := public.enrolment_unit_status(ed)->bq;
+   perform pg_temp.chk('catch-up-delivery', 'enrolment unit status: assessment, days delivered (not while deferred), AVETMISS code and label',
+    r->>'assessment' = 'Competent · office use done' and (r->>'deliveredDays')::int = 1 and (r->>'deliveredHours')::numeric = 4 and r->>'avetmiss' = '20' and r->>'avetmissLabel' is not null, r::text);
+   -- UNIT-STATUS-CODES (owner 2026-12-02): N.R. (0) / W-INF (42) are kept but not reported: left out of NAT00120, no activity details needed
+   select count(*) into n from jsonb_array_elements(public.avetmiss_nat_build(v_today - 60, v_today + 60)->'NAT00120') x where x->>'subject_id' = 'ZZBQ';
+   -- QUALIFICATION-CANCEL-OUTCOMES (owner 2026-12-07): a new N.R. (0) is refused; W-INF (42) is still kept but not reported
+   begin
+    update public.lms_unit_students set outcome_code = '0', actual_end_date = null where student_id = sd and unit_id = bq;
+    perform pg_temp.chk('catch-up-delivery', 'a new outcome 0 (not reported) is refused', false, 'accepted');
+   exception when check_violation then
+    perform pg_temp.chk('catch-up-delivery', 'a new outcome 0 (not reported) is refused', true);
+   end;
+   update public.lms_unit_students set outcome_code = '42', actual_end_date = null where student_id = sd and unit_id = bq;
+   select count(*) into n2 from jsonb_array_elements(public.avetmiss_nat_build(v_today - 60, v_today + 60)->'NAT00120') x where x->>'subject_id' = 'ZZBQ';
+   perform pg_temp.chk('catch-up-delivery', 'a unit set to W-INF (42) is kept but left out of the NAT unit file', n2 = n - 1 and n >= 1, n::text || ' -> ' || n2::text);
+   -- UNIT-STATUS-AUTO (owner 2026-12-02): the unit status follows delivery and the enrolment; a hand-set status is left alone
+   declare s2 uuid; e2x uuid; v_t jsonb; ub uuid; begin
+    update public.unit_delivery_settings set active_from = now() - interval '30 days';
+    s2 := pg_temp.mk_student(v_agency, 'ZZ CE Auto Status');
+    insert into public.intake_enrolments(student_id, intake_id, course_id, status, enrolment_type, study_reason_code, planned_start_date, enrolled_on)
+     values (s2, ia, cB, 'active', 'Domestic', '01', v_today - 10, v_today - 10) returning id into e2x;
+    perform set_config('rto.carry_over_planning', 'on', true);
+    update public.batch_allocations set allocation_status = 'released', released_at = now() where enrolment_id = e2x and allocation_status = 'active';
+    insert into public.batch_allocations(enrolment_id, unit_id, batch_id, allocation_reason) values (e2x, bq, ud, 'auto status test');
+    -- a later unit in a batch that starts in five days (not started when the enrolment is cancelled)
+    insert into public.cms_course_units(id, course_id, code, name, slit_hours, field_of_education_code, vet_flag) values ('zz-ce-bz', cB, 'ZZBZ', 'Later Z', 20, '080301', true);
+    insert into public.intake_batch_units(batch_id, unit_id, batch_type, course_id, start_date, end_date) values (kd, 'zz-ce-bz', 'catchup', cB, v_today + 5, v_today + 9) returning id into ub;
+    insert into public.batch_allocations(enrolment_id, unit_id, batch_id, allocation_reason) values (e2x, 'zz-ce-bz', ub, 'auto status test');
+    update public.lms_unit_students set location_id = v_loc, location_is_auto = false, outcome_code = null, outcome_manual = false where student_id = s2;
+    v_t := public.unit_status_auto_apply(s2, null);
+    perform pg_temp.chk('unit-status-auto', 'a unit with a class delivered becomes CA (70); the start date is the first delivered class',
+     (select outcome_code from public.lms_unit_students where student_id = s2 and unit_id = bq) = '70'
+     and (select actual_start_date from public.lms_unit_students where student_id = s2 and unit_id = bq) is not null, v_t::text);
+    perform set_config('qualification.system', 'on', true);
+    perform set_config('qualification.reason', 'auto status test', true);
+    perform set_config('qualification.effective_on', to_char(v_today, 'YYYY-MM-DD'), true);
+    update public.intake_enrolments set status = 'withdrawn', withdrawn_on = v_today where id = e2x;
+    perform set_config('qualification.system', '', true);
+    perform pg_temp.chk('unit-status-auto', 'Cancelled: every unfinished unit becomes W (40) ending on the cancellation date, started or not (QUALIFICATION-CANCEL-OUTCOMES, never 0)',
+     (select outcome_code || '|' || actual_end_date::text from public.lms_unit_students where student_id = s2 and unit_id = bq) = '40|' || v_today::text
+     and (select outcome_code || '|' || actual_end_date::text from public.lms_unit_students where student_id = s2 and unit_id = 'zz-ce-bz') = '40|' || v_today::text,
+     (select string_agg(unit_id || '=' || coalesce(outcome_code, '-'), ',') from public.lms_unit_students where student_id = s2));
+    perform pg_temp.chk('unit-status-auto', 'every automatic change is logged (source auto)',
+     (select count(*) from public.unit_status_changes where student_id = s2 and source = 'auto') >= 3);
+    -- a hand-set status stays
+    update public.lms_unit_students set outcome_code = '85', outcome_manual = true where student_id = s2 and unit_id = 'zz-ce-bz';
+    update public.intake_enrolments set status = 'active', withdrawn_on = null where id = e2x;
+    perform public.unit_status_auto_apply(s2, null);
+    perform pg_temp.chk('unit-status-auto', 'a status set by hand (Manual) is never changed by the automation',
+     (select outcome_code from public.lms_unit_students where student_id = s2 and unit_id = 'zz-ce-bz') = '85');
+    update public.unit_delivery_settings set active_from = 'infinity';
+   exception when others then
+    perform pg_temp.chk('unit-status-auto', 'scenario ran', false, sqlerrm);
+    update public.unit_delivery_settings set active_from = 'infinity';
+   end;
+   perform set_config('request.jwt.claims', '', true);
+   update public.unit_delivery_settings set active_from = 'infinity';
+  end;
+  perform pg_temp.chk('attendance-views', 'the attendance reads are not open to anonymous callers',
+   not has_function_privilege('anon', 'public.attendance_board(text, text)', 'execute') and not has_function_privilege('anon', 'public.student_my_attendance()', 'execute')
+   and not has_function_privilege('anon', 'public.trainer_attendance_home()', 'execute') and not has_function_privilege('anon', 'public.attendance_unit_batch(uuid)', 'execute'));
+ end;
+ -- VIEW-AS-ALL-PEOPLE (owner 2026-12-02): Sign in as lists every student and active staff member; a login made on their email is
+ -- linked, switched off at Back to admin and on again at the next switch
+ declare v_admin uuid; vs uuid; vst uuid; u1 uuid := gen_random_uuid(); u2 uuid := gen_random_uuid(); v_e text; begin
+  select auth_user_id into v_admin from public.cms_users where status = 'Active' and role = 'Admin' and auth_user_id is not null limit 1;
+  if v_admin is null then perform pg_temp.chk('view-as-all-people', 'an Admin CMS user exists in this database', false, 'none'); else
+  insert into public.enrollment_students(agency_id, full_name, email, details) values (v_agency, 'ZZ View Student', 'zz.ce.view.student@example.test', '{}'::jsonb) returning id into vs;
+  insert into hr.staff_profiles(first_name, last_name, email, status) values ('ZZ', 'View Staff', 'zz.ce.view.staff@example.test', 'active') returning id into vst;
+  perform pg_temp.chk('view-as-all-people', 'students and staff without a login are listed',
+   public.admin_view_as_people('student', 'zz view', v_admin) @> jsonb_build_array(jsonb_build_object('personId', vs, 'hasLogin', false))
+   and public.admin_view_as_people('staff', 'zz', v_admin) @> jsonb_build_array(jsonb_build_object('personId', vst, 'hasLogin', false)));
+  insert into auth.users(id, email, aud, role, email_confirmed_at, raw_user_meta_data) values (u1, 'zz.ce.view.student@example.test', 'authenticated', 'authenticated', now(), '{}'),
+   (u2, 'zz.ce.view.staff@example.test', 'authenticated', 'authenticated', now(), '{}');
+  perform public.admin_view_as_person_link('student', vs, u1, v_admin);
+  perform public.admin_view_as_person_start('student', vs, v_admin);
+  perform pg_temp.chk('view-as-all-people', 'the student login is linked and active during the switch', exists (select 1 from public.agency_memberships where student_id = vs and status = 'Active'));
+  perform public.admin_view_as_end(v_admin);
+  perform pg_temp.chk('view-as-all-people', 'Back to admin switches the made login off', exists (select 1 from public.agency_memberships where student_id = vs and status = 'Inactive'));
+  perform public.admin_view_as_person_link('staff', vst, u2, v_admin);
+  perform public.admin_view_as_person_start('staff', vst, v_admin);
+  perform public.admin_view_as_end(v_admin);
+  perform pg_temp.chk('view-as-all-people', 'a staff login made by Sign in as is unlinked at Back to admin', (select auth_user_id from hr.staff_profiles where id = vst) is null);
+  begin perform public.admin_view_as_person_link('staff', vst, u1, v_admin); v_e := 'none'; exception when others then v_e := sqlerrm; end;
+  perform pg_temp.chk('view-as-all-people', 'a login on another email is refused', v_e like '%not this staff member%', v_e);
+  end if;
+ end;
+ -- BATCHES-FOLLOW-MASTER (20261203013000): saving the CoE master moves the live Regular batch that follows it (not refused); a unit
+ -- that has not started takes the new dates and its classes are laid out again; a started unit keeps its dates.
+ declare fc text := 'zz-ce-course-b'; fi uuid; fg uuid; fb uuid; fu uuid; fm uuid; fr jsonb; f0 date; v_e text;
+  f_rows jsonb := jsonb_build_array(jsonb_build_object('unitId', 'zz-ce-bq', 'weeks', 2), jsonb_build_object('unitId', 'zz-ce-bz', 'weeks', 1), jsonb_build_object('unitId', 'zz-ce-bp', 'weeks', 1));
+ begin
+  f0 := public.course_intake_today() + 15 - extract(isodow from public.course_intake_today() + 14)::integer;
+  perform set_config('request.jwt.claims', json_build_object('sub', 'ce000000-0000-0000-0000-0000000000a1', 'role', 'authenticated')::text, true);
+  fr := public.rto_master_timetable('save', jsonb_build_object('courseId', fc, 'startDate', f0, 'rows', f_rows));
+  select id into fm from public.course_coe_units where course_id = fc and unit_id = 'zz-ce-bq' order by cycle limit 1;
+  select id into fg from public.cohort_groups where course_id = fc and calendar = 'coe' and archived_at is null limit 1;
+  if fg is null then insert into public.cohort_groups(course_id, calendar, name, start_date) values (fc, 'coe', 'ZZ CE follow', f0) returning id into fg; end if;
+  set local session_replication_role = replica; -- setup only: the course lock and week guards are not what this case tests
+  insert into public.course_intakes(course_id, start_date, study_load, status) values (fc, f0, 'coe', 'open') returning id into fi;
+  insert into public.intake_batches(intake_id, code, name, course_id, cohort_type, calendar, group_id, status, start_date)
+   values (fi, 'ZZFM', 'ZZ CE follow master', fc, 'regular', 'coe', fg, 'planned', f0) returning id into fb;
+  insert into public.intake_class_times(intake_id, batch_id, weekday, slot, start_time, end_time, session_type)
+   values (fi, fb, 1, 'am', '09:00', '13:00', 'theory'), (fi, fb, 3, 'am', '09:00', '13:00', 'theory');
+  set local session_replication_role = origin;
+  perform set_config('lms.master_sync', 'on', true);
+  insert into public.intake_batch_units(batch_id, unit_id, batch_type, course_id, start_date, end_date, coe_schedule_id, cycle)
+   select fb, unit_id, 'regular', fc, start_date, end_date, id, cycle from public.course_coe_units where id = fm returning id into fu;
+  perform public.regular_batch_rebuild(fb, public.course_intake_today() + 1, '[]'::jsonb);
+  perform set_config('lms.master_sync', '', true);
+  begin
+   fr := public.rto_master_timetable('save', jsonb_build_object('courseId', fc, 'startDate', f0 + 7, 'rows', f_rows));
+   set constraints master_follow_apply immediate; set constraints master_follow_apply deferred;
+   v_e := 'saved';
+  exception when others then v_e := sqlerrm; end;
+  perform pg_temp.chk('batches-follow-master', 'saving the master is not refused while a Regular batch follows it', v_e = 'saved', v_e);
+  perform pg_temp.chk('batches-follow-master', 'the batch unit moves to the new master dates and stays linked',
+   (select u.start_date = m.start_date and u.end_date = m.end_date and u.start_date = f0 + 7
+     from public.intake_batch_units u join public.course_coe_units m on m.id = u.coe_schedule_id where u.id = fu),
+   (select start_date || ' – ' || end_date from public.intake_batch_units where id = fu));
+  perform pg_temp.chk('batches-follow-master', 'its classes are laid out again on the new dates',
+   (select count(*) > 0 and min(session_date) >= f0 + 7 from public.class_sessions where unit_batch_id = fu and status <> 'cancelled'),
+   (select count(*) || ' from ' || coalesce(min(session_date)::text, '-') from public.class_sessions where unit_batch_id = fu));
+  -- a unit that has started keeps its dates when the master row is changed in place
+  perform set_config('lms.master_sync', 'on', true);
+  update public.intake_batch_units set start_date = public.course_intake_today() - 1 where id = fu;
+  perform set_config('lms.master_sync', '', true);
+  update public.course_coe_units set start_date = start_date + 7, end_date = end_date + 7 where id = (select coe_schedule_id from public.intake_batch_units where id = fu);
+  set constraints master_follow_apply immediate; set constraints master_follow_apply deferred;
+  perform pg_temp.chk('batches-follow-master', 'a started unit keeps its dates when the master moves',
+   (select start_date = public.course_intake_today() - 1 from public.intake_batch_units where id = fu));
+  -- BATCH-CALENDAR-CHOICE (20261203030000): own calendar -> master saves leave it alone, its unit dates change on the batch; follow again
+  fr := public.batch_calendar_choose(fb, true);
+  perform pg_temp.chk('batch-calendar-choice', 'own calendar: the batch lets go of the master rows',
+   (select own_calendar from public.intake_batches where id = fb) and (select coe_schedule_id is null from public.intake_batch_units where id = fu), fr::text);
+  fr := public.batch_unit_dates(fu, f0 + 21, f0 + 27);
+  perform pg_temp.chk('batch-calendar-choice', 'own calendar: a unit''s dates change and its classes follow',
+   (select start_date = f0 + 21 and end_date = f0 + 27 from public.intake_batch_units where id = fu)
+   and (select count(*) > 0 and min(session_date) >= f0 + 21 and max(session_date) <= f0 + 27 from public.class_sessions where unit_batch_id = fu and status <> 'cancelled'), fr::text);
+  begin
+   fr := public.rto_master_timetable('save', jsonb_build_object('courseId', fc, 'startDate', f0, 'rows', f_rows));
+   set constraints master_follow_apply immediate; set constraints master_follow_apply deferred;
+   v_e := 'saved';
+  exception when others then v_e := sqlerrm; end;
+  perform pg_temp.chk('batch-calendar-choice', 'own calendar: saving the master leaves the batch''s dates as they are',
+   v_e = 'saved' and (select start_date = f0 + 21 from public.intake_batch_units where id = fu), v_e);
+  -- BATCH-OWN-CALENDAR-EDITOR (20261203050000): the batch's own calendar is read and saved as a whole, like the master calendar
+  fr := public.batch_calendar_get(fb);
+  perform pg_temp.chk('batch-own-calendar', 'the batch calendar lists its units with hours and dates',
+   jsonb_array_length(fr->'rows') >= 1 and (fr->'rows'->0) ? 'hours' and (fr->'rows'->0->>'start')::date = f0 + 21, left(fr::text, 200));
+  fr := public.batch_calendar_save(fb, jsonb_build_array(jsonb_build_object('unitBatchId', fu, 'start', f0 + 28, 'end', f0 + 41)));
+  perform pg_temp.chk('batch-own-calendar', 'saving the batch calendar moves the unit and lays its classes out again',
+   (fr->>'changed')::integer = 1 and (select start_date = f0 + 28 and end_date = f0 + 41 from public.intake_batch_units where id = fu)
+   and (select count(*) > 0 and min(session_date) >= f0 + 28 from public.class_sessions where unit_batch_id = fu and status <> 'cancelled'), fr::text);
+  begin perform public.batch_calendar_save(fb, jsonb_build_array(jsonb_build_object('unitBatchId', fu, 'start', public.course_intake_today() - 3, 'end', f0 + 41))); v_e := 'none';
+  exception when others then v_e := sqlerrm; end;
+  perform pg_temp.chk('batch-own-calendar', 'a start in the past is refused', v_e like '%can''t be in the past%', v_e);
+  fr := public.batch_calendar_choose(fb, false);
+  perform pg_temp.chk('batch-calendar-choice', 'follow again: the unit is linked to the master and takes its dates',
+   not (select own_calendar from public.intake_batches where id = fb)
+   and (select u.start_date = m.start_date and u.end_date = m.end_date from public.intake_batch_units u join public.course_coe_units m on m.id = u.coe_schedule_id where u.id = fu), fr::text);
+  begin perform public.batch_unit_dates(fu, f0 + 28, f0 + 30); v_e := 'none'; exception when others then v_e := sqlerrm; end;
+  perform pg_temp.chk('batch-calendar-choice', 'a batch that follows the master refuses its own unit dates', v_e like '%follows the master calendar%', v_e);
+  begin perform public.batch_calendar_choose((select id from public.intake_batches where cohort_type = 'catch_up' limit 1), true); v_e := 'none'; exception when others then v_e := sqlerrm; end;
+  perform pg_temp.chk('batch-calendar-choice', 'a catch-up batch has no master to follow', v_e like '%Only a Regular batch%' or v_e like '%not found%', v_e);
+  perform set_config('request.jwt.claims', '', true);
+ exception when others then
+  perform pg_temp.chk('batches-follow-master', 'scenario ran', false, sqlerrm);
+ end;
+ -- INTAKE-NAME-LIVE-ONLY (owner 2026-12-03): an archived intake's name can be used again; a live duplicate is refused in words
+ declare n1 uuid; n2 uuid; v_e text; begin
+  insert into public.cms_courses(id, slug, code, name, status) values ('zz-ce-name', 'zz-ce-name', 'ZZCEN', 'ZZ CE name course', 'Draft');
+  insert into public.course_intakes(course_id, start_date, name) values ('zz-ce-name', current_date + 5, 'ZZ CE same name') returning id into n1;
+  update public.course_intakes set archived_at = now() where id = n1;
+  insert into public.course_intakes(course_id, start_date, name) values ('zz-ce-name', current_date + 6, 'ZZ CE same name') returning id into n2;
+  perform pg_temp.chk('intake-name', 'an archived intake''s name can be used again', n2 is not null);
+  -- INTAKE-GROUP-NEEDS-MEMBER (owner 2026-12-03): a dated (not ongoing) intake with no members gets no Microsoft 365 group yet
+  insert into public.intake_groups(intake_id, mail_nickname) values (n2, 'zzce-name-' || left(replace(n2::text, '-', ''), 6)) on conflict (intake_id) do nothing;
+  perform pg_temp.chk('intake-group', 'an intake with no active member is not sent to Microsoft 365',
+   not (select ongoing from public.course_intakes where id = n2) and jsonb_array_length(public.intake_group_m365_work(n2)) = 0,
+   (select count(*)::text from public.intake_groups where intake_id = n2) || ' group rows; work ' || public.intake_group_m365_work(n2)::text);
+  begin update public.course_intakes set archived_at = null where id = n1; v_e := 'none'; exception when others then v_e := sqlerrm; end;
+  perform pg_temp.chk('intake-name', 'a live duplicate name is refused in words', v_e like 'This course already has an intake named "ZZ CE same name"%', v_e);
+ exception when others then
+  perform pg_temp.chk('intake-name', 'scenario ran', false, sqlerrm);
+ end;
+ perform pg_temp.chk('19', 'NOT RUN: required electives are not modelled yet', false, 'not implemented');
+end $suite$;
+
+-- WEEKLY-HOURS (owner 2026-12-03, 20261203200000): a master weekly timetable is a set of sessions checked on the week's total only
+do $wh$ declare r jsonb; v_e text; ses jsonb; begin
+ perform set_config('request.jwt.claims', json_build_object('sub', 'ce000000-0000-0000-0000-0000000000a1', 'role', 'authenticated')::text, true);
+ insert into public.cms_courses(id, slug, code, name, status) values ('zz-ce-wh', 'zz-ce-wh', 'ZZCEWH', 'ZZ CE weekly hours', 'Draft');
+ -- 10 h on Monday and 10 h on Tuesday: 20 h a week, more than any one-start-and-end day would allow
+ ses := '[{"weekday":1,"start":"08:00","end":"13:00","type":"theory"},{"weekday":1,"start":"13:30","end":"18:30","type":"practical"},{"weekday":2,"start":"08:00","end":"18:00","type":"theory"}]';
+ r := public.master_week('save', jsonb_build_object('courseId', 'zz-ce-wh', 'calendar', 'coe', 'week', jsonb_build_object('sessions', ses)));
+ perform pg_temp.chk('weekly-hours', 'a CoE week of 20 h in two long days is saved with its sessions and no daily limit',
+  jsonb_array_length(r->'week'->'sessions') = 3 and r->'week'->'weekdays' = '[1,2]'::jsonb and r->'week'->>'start' = '08:00' and r->'week'->>'end' = '18:30', left(r::text, 300));
+ begin perform public.master_week('save', jsonb_build_object('courseId', 'zz-ce-wh', 'calendar', 'voe', 'week', jsonb_build_object('sessions',
+   '[{"weekday":1,"start":"07:00","end":"22:00","type":"theory"},{"weekday":2,"start":"07:00","end":"22:00","type":"theory"},{"weekday":3,"start":"07:00","end":"19:00","type":"theory"}]'::jsonb))); v_e := 'saved';
+ exception when others then v_e := sqlerrm; end;
+ perform pg_temp.chk('weekly-hours', 'a VoE week above 40 h is refused in words', v_e = 'A VoE week is 40 h: this one gives 42 h.', v_e);
+ r := public.master_week('save', jsonb_build_object('courseId', 'zz-ce-wh', 'calendar', 'voe', 'week', jsonb_build_object('sessions',
+   '[{"weekday":1,"start":"07:00","end":"22:00","type":"theory"},{"weekday":2,"start":"07:00","end":"22:00","type":"theory"},{"weekday":3,"start":"07:00","end":"17:00","type":"theory"}]'::jsonb)));
+ perform pg_temp.chk('weekly-hours', 'a VoE week of 40 h with 15 h days is saved', jsonb_array_length(r->'week'->'sessions') = 3, left(r::text, 200));
+ begin perform public.master_week('save', jsonb_build_object('courseId', 'zz-ce-wh', 'calendar', 'coe', 'week', jsonb_build_object('sessions',
+   '[{"weekday":1,"start":"09:00","end":"13:00","type":"theory"},{"weekday":1,"start":"12:00","end":"14:00","type":"theory"}]'::jsonb))); v_e := 'saved';
+ exception when others then v_e := sqlerrm; end;
+ perform pg_temp.chk('weekly-hours', 'two sessions that overlap on a day are refused', v_e like 'Two sessions overlap%', v_e);
+ -- WEEK-HOURS-EXACT (owner 2026-12-03, 20261203240000): CoE exactly 20 h, VoE exactly 40 h, PreReq too
+ begin perform public.master_week('save', jsonb_build_object('courseId', 'zz-ce-wh', 'calendar', 'coe', 'week', jsonb_build_object('sessions',
+   '[{"weekday":1,"start":"09:00","end":"22:00","type":"theory"},{"weekday":2,"start":"09:00","end":"13:00","type":"theory"},{"weekday":3,"start":"09:00","end":"17:00","type":"theory"}]'::jsonb))); v_e := 'saved';
+ exception when others then v_e := sqlerrm; end;
+ perform pg_temp.chk('weekly-hours', 'a CoE week of 25 h is refused (exactly 20 h)', v_e = 'A CoE week is 20 h: this one gives 25 h.', v_e);
+ begin perform public.master_week('save', jsonb_build_object('courseId', 'zz-ce-wh', 'calendar', 'voe_prereq', 'week', jsonb_build_object('weekdays', '[1,2,3,4,5]'::jsonb, 'start', '09:00', 'end', '13:00'))); v_e := 'saved';
+ exception when others then v_e := sqlerrm; end;
+ perform pg_temp.chk('weekly-hours', 'a VoE PreReq week of 20 h is refused (exactly 40 h)', v_e = 'A VoE PreReq week is 40 h: this one gives 20 h.', v_e);
+ r := public.master_week('save', jsonb_build_object('courseId', 'zz-ce-wh', 'calendar', 'coe_prereq', 'week', jsonb_build_object('weekdays', '[1,2,3,4,5]'::jsonb, 'start', '09:00', 'end', '13:00')));
+ perform pg_temp.chk('weekly-hours', 'a week without sessions (one start and end every class day) still saves', r->'week'->'sessions' = '[]'::jsonb and r->'week'->>'end' = '13:00', left(r::text, 200));
+ perform set_config('request.jwt.claims', '', true);
+exception when others then perform pg_temp.chk('weekly-hours', 'scenario ran', false, sqlerrm);
+end $wh$;
+-- RESOURCE-CALENDAR (owner 2026-12-03, 20261203220000): every class of a date range with its batch kind, read only
+do $rc$ declare r jsonb; v_e text; n int; begin
+ perform set_config('request.jwt.claims', json_build_object('sub', 'ce000000-0000-0000-0000-0000000000a1', 'role', 'authenticated')::text, true);
+ if not coalesce(public.admin_calendar_can(), false) then
+   perform pg_temp.chk('resource-calendar', 'NOT RUN: the suite user is not an Admin / RTO Manager here', false, 'admin_calendar_can false');
+ else
+   r := public.resource_calendar(current_date - 3, current_date + 30);
+   select count(*) into n from public.class_sessions cs join public.course_intakes ci on ci.id = cs.intake_id and not ci.wizard_pending
+    where cs.session_date between current_date - 3 and current_date + 30;
+   perform pg_temp.chk('resource-calendar', 'every class of the range is listed once, with a kind', jsonb_typeof(r) = 'array'
+     and (select count(*) from jsonb_array_elements(r) x where x->>'kind' in ('coe', 'voe', 'prereq', 'catch_up') and not (x->>'id' like 'prereq:%')) = n, 'listed=' || jsonb_array_length(r) || ' classes=' || n);
+   begin perform public.resource_calendar(current_date, current_date + 120); v_e := 'listed'; exception when others then v_e := sqlerrm; end;
+   perform pg_temp.chk('resource-calendar', 'more than 93 days is refused', v_e = 'Choose up to 93 days', v_e);
+ end if;
+ perform set_config('request.jwt.claims', json_build_object('sub', gen_random_uuid(), 'role', 'authenticated')::text, true);
+ begin perform public.resource_calendar(current_date, current_date + 6); v_e := 'listed'; exception when others then v_e := sqlerrm; end;
+ perform pg_temp.chk('resource-calendar', 'someone who is not staff is refused', v_e = 'Admins and RTO Managers only', v_e);
+ perform set_config('request.jwt.claims', '', true);
+exception when others then perform pg_temp.chk('resource-calendar', 'scenario ran', false, sqlerrm);
+end $rc$;
+-- CLASS-RESCHEDULE-SLOTS (owner 2026-12-03, 20261203230000): Reschedule offers only the slots the save accepts
+do $rs$ declare r jsonb; v_e text; v_id uuid; sl jsonb; rm jsonb; tr jsonb; bad int := 0; n int := 0; d date; begin
+ perform set_config('request.jwt.claims', json_build_object('sub', 'ce000000-0000-0000-0000-0000000000a1', 'role', 'authenticated')::text, true);
+ select x.id into v_id from public.class_sessions x where x.status = 'scheduled' and x.session_date > current_date order by x.session_date, x.start_time limit 1;
+ if v_id is null then
+   perform pg_temp.chk('reschedule-slots', 'NOT RUN: no future class in this lab', false, 'no class');
+ else
+   r := public.class_reschedule_slots(v_id);
+   for sl in select * from jsonb_array_elements(r->'slots') limit 40 loop
+     n := n + 1;
+     for rm in select * from jsonb_array_elements(sl->'rooms') loop
+       if public.class_reschedule_problem(v_id, (sl->>'date')::date, (sl->>'start')::time, (sl->>'end')::time, (rm#>>'{}')::uuid, (sl->'trainers'->>0)::uuid) is not null then bad := bad + 1; end if;
+     end loop;
+     for tr in select * from jsonb_array_elements(sl->'trainers') loop
+       if public.class_reschedule_problem(v_id, (sl->>'date')::date, (sl->>'start')::time, (sl->>'end')::time, (sl->'rooms'->>0)::uuid, (tr#>>'{}')::uuid) is not null then bad := bad + 1; end if;
+     end loop;
+   end loop;
+   perform pg_temp.chk('reschedule-slots', 'every listed date, time, room and trainer is accepted by the save', bad = 0, 'slots checked=' || n || ' refused=' || bad);
+   select min(g::date) into d from generate_series((r->>'from')::date, least((r->>'to')::date, (r->>'from')::date + 61), interval '1 day') g where not public.rto_is_teaching_day(g::date);
+   perform pg_temp.chk('reschedule-slots', 'no slot on a holiday or term break', d is null or not exists (select 1 from jsonb_array_elements(r->'slots') x where (x->>'date')::date = d), coalesce(d::text, 'no holiday in window'));
+ end if;
+ perform set_config('request.jwt.claims', json_build_object('sub', gen_random_uuid(), 'role', 'authenticated')::text, true);
+ if v_id is not null then
+   begin perform public.class_reschedule_slots(v_id); v_e := 'listed'; exception when others then v_e := sqlerrm; end;
+   perform pg_temp.chk('reschedule-slots', 'someone who cannot reschedule the class is refused', v_e = 'Not allowed.', v_e);
+ end if;
+ perform set_config('request.jwt.claims', '', true);
+exception when others then perform pg_temp.chk('reschedule-slots', 'scenario ran', false, sqlerrm);
+end $rs$;
+-- CLOSED-DAYS (owner 2026-12-03, 20261203260000): date pickers grey out the days that are not teaching days
+do $cd$ declare r jsonb; n int; v_e text; begin
+ perform set_config('request.jwt.claims', json_build_object('sub', 'ce000000-0000-0000-0000-0000000000a1', 'role', 'authenticated')::text, true);
+ insert into public.academic_breaks(label, start_date, end_date) values ('ZZ CE closed', current_date + 40, current_date + 42);
+ r := public.rto_closed_days(current_date, current_date + 60);
+ select count(*) into n from generate_series(current_date, current_date + 60, interval '1 day') g where not public.rto_is_teaching_day(g::date);
+ perform pg_temp.chk('closed-days', 'every day that is not a teaching day is listed once, with its reason', jsonb_array_length(r) = n
+   and exists (select 1 from jsonb_array_elements(r) x where (x->>'date')::date = current_date + 41 and x->>'label' = 'ZZ CE closed'), left(r::text, 200));
+ begin perform public.rto_closed_days(current_date, current_date + 500); v_e := 'listed'; exception when others then v_e := sqlerrm; end;
+ perform pg_temp.chk('closed-days', 'more than 400 days is refused', v_e = 'Choose up to 400 days', v_e);
+ perform set_config('request.jwt.claims', json_build_object('sub', gen_random_uuid(), 'role', 'authenticated')::text, true);
+ begin perform public.rto_closed_days(current_date, current_date + 6); v_e := 'listed'; exception when others then v_e := sqlerrm; end;
+ perform pg_temp.chk('closed-days', 'someone who is not staff is refused', v_e = 'Staff only', v_e);
+ perform set_config('request.jwt.claims', '', true);
+exception when others then perform pg_temp.chk('closed-days', 'scenario ran', false, sqlerrm);
+end $cd$;
+-- COURSE-REGISTER-ONCE (owner 2026-12-04): the register answer is stored on the course once and read from the database after that.
+do $rs$ declare v_at timestamptz; v_e text; c record; begin
+ perform set_config('request.jwt.claims', json_build_object('sub', 'ce000000-0000-0000-0000-0000000000a1', 'role', 'authenticated')::text, true);
+ insert into public.cms_courses(id, slug, code, name, status, cricos_course_code) values ('zz-ce-reg', 'zz-ce-reg', 'ZZC12345', 'ZZ CE register', 'Draft', '123456Z');
+ v_at := public.course_register_snapshot_save('zz-ce-reg', 'tga', '{"code": "zzc12345", "name": "ZZ"}'::jsonb);
+ v_e := public.course_register_snapshot_save('zz-ce-reg', 'cricos', '{"fields": {"cricos_course_code": "123456Z"}, "locations": []}'::jsonb)::text;
+ select * into c from public.cms_courses where id = 'zz-ce-reg';
+ perform pg_temp.chk('register-once', 'Training.gov.au and CRICOS answers are stored on the course with the time',
+   c.tga_snapshot->>'name' = 'ZZ' and c.tga_snapshot_at = v_at and c.cricos_snapshot->'fields'->>'cricos_course_code' = '123456Z' and c.cricos_fetched_at is not null, c.tga_snapshot::text);
+ begin perform public.course_register_snapshot_save('zz-ce-reg', 'tga', '{"code": "BSB80120"}'::jsonb); v_e := 'saved'; exception when others then v_e := sqlerrm; end;
+ perform pg_temp.chk('register-once', 'an answer for another qualification is refused', v_e = 'This Training.gov.au answer is for another qualification.', v_e);
+ begin perform public.course_register_snapshot_save('zz-ce-reg', 'cricos', '{"fields": {"cricos_course_code": "999999X"}}'::jsonb); v_e := 'saved'; exception when others then v_e := sqlerrm; end;
+ perform pg_temp.chk('register-once', 'a CRICOS answer for another course is refused', v_e = 'This CRICOS answer is for another course.', v_e);
+ perform set_config('request.jwt.claims', json_build_object('sub', gen_random_uuid(), 'role', 'authenticated')::text, true);
+ begin perform public.course_register_snapshot_save('zz-ce-reg', 'tga', '{"code": "ZZC12345"}'::jsonb); v_e := 'saved'; exception when others then v_e := sqlerrm; end;
+ perform pg_temp.chk('register-once', 'someone who is not staff is refused', v_e = 'Staff only', v_e);
+ perform set_config('request.jwt.claims', '', true);
+exception when others then perform pg_temp.chk('register-once', 'scenario ran', false, sqlerrm);
+end $rs$;
+-- MASTER-BLOCKS (owner 2026-12-04): units of one block start together and share the CoE week (at most 20 h); a block's gap and extra
+-- days move every later block; the next cycles copy the blocks; a batch's classes give each unit of a block its hours a week.
+do $mb$ declare c text := 'zz-ce-blk'; s0 date; r jsonb; rows jsonb; v_e text; i uuid; b uuid; x record; y record; z record; begin
+ perform set_config('request.jwt.claims', json_build_object('sub', 'ce000000-0000-0000-0000-0000000000a1', 'role', 'authenticated')::text, true);
+ s0 := public.course_intake_today() + 15 - extract(isodow from public.course_intake_today() + 14)::integer;
+ insert into public.cms_courses(id, slug, code, name, status) values (c, c, 'ZZBLK1', 'ZZ CE blocks', 'Draft');
+ insert into public.cms_course_units(id, course_id, code, name, slit_hours, field_of_education_code, vet_flag) values
+  ('zz-blk-x', c, 'ZZBX', 'Block X', 40, '080301', true), ('zz-blk-y', c, 'ZZBY', 'Block Y', 20, '080301', true), ('zz-blk-z', c, 'ZZBZ1', 'After Z', 20, '080301', true);
+ rows := jsonb_build_array(jsonb_build_object('unitId', 'zz-blk-x', 'weeks', 4, 'block', 1, 'hoursWeek', 10),
+  jsonb_build_object('unitId', 'zz-blk-y', 'weeks', 2, 'block', 1, 'hoursWeek', 10), jsonb_build_object('unitId', 'zz-blk-z', 'weeks', 1));
+ r := public.rto_master_timetable('preview', jsonb_build_object('courseId', c, 'startDate', s0, 'rows', rows));
+ perform pg_temp.chk('master-blocks', 'units of one block start together; the next unit starts after the longest one',
+   jsonb_array_length(r->'problems') = 0 and (r->'rows'->0->>'startDate')::date = s0 and (r->'rows'->1->>'startDate')::date = s0
+   and (r->'rows'->2->>'startDate')::date = (r->'rows'->0->>'endDate')::date + 1 and (r->'rows'->1->>'endDate')::date < (r->'rows'->0->>'endDate')::date, left(r::text, 400));
+ r := public.rto_master_timetable('preview', jsonb_build_object('courseId', c, 'startDate', s0, 'rows', jsonb_set(rows, '{0,hoursWeek}', '12')));
+ perform pg_temp.chk('master-blocks', 'a block over 20 hours a week is refused', r->'problems' ? 'Block 1 has 22 hours a week: a CoE week has at most 20.', (r->'problems')::text);
+ r := public.rto_master_timetable('preview', jsonb_build_object('courseId', c, 'startDate', s0, 'rows', jsonb_build_array(rows->0, rows->2, rows->1)));
+ perform pg_temp.chk('master-blocks', 'a block''s units must be next to each other', r->'problems' ? 'Block 1: its units must be next to each other.', (r->'problems')::text);
+ r := public.rto_master_timetable('preview', jsonb_build_object('courseId', c, 'startDate', s0, 'rows', jsonb_set(rows, '{1}', (rows->1) - 'hoursWeek')));
+ perform pg_temp.chk('master-blocks', 'a unit sharing a block needs its hours a week', r->'problems' ? 'Give ZZBY its hours a week: it shares block 1.', (r->'problems')::text);
+ begin perform public.rto_master_timetable('save', jsonb_build_object('courseId', c, 'startDate', s0, 'rows', jsonb_set(rows, '{0,hoursWeek}', '12'))); v_e := 'saved';
+ exception when others then v_e := sqlerrm; end;
+ perform pg_temp.chk('master-blocks', 'saving a block over 20 hours a week is refused', v_e like 'Block 1 has 22 hours a week%', v_e);
+ -- gap before Z and extra days after block 1: Z moves by both
+ r := public.rto_master_timetable('preview', jsonb_build_object('courseId', c, 'startDate', s0, 'rows',
+   jsonb_set(jsonb_set(rows, '{2,gapDays}', '7'), '{0,extDays}', '3')));
+ perform pg_temp.chk('master-blocks', 'gap and extra days move the later blocks',
+   (r->'rows'->2->>'startDate')::date = (r->'rows'->0->>'endDate')::date + 8 and (r->'rows'->0->>'extDays')::integer = 3, left(r::text, 400));
+ -- saved, read back, and copied into the next cycle
+ set local session_replication_role = replica;
+ insert into public.course_intakes(course_id, start_date, study_load, status) values (c, s0, 'coe', 'open') returning id into i;
+ insert into public.intake_batches(intake_id, code, name, course_id, cohort_type, calendar, status, start_date)
+  values (i, 'ZZBK', 'ZZ CE blocks', c, 'regular', 'coe', 'planned', s0) returning id into b;
+ insert into public.intake_class_times(intake_id, batch_id, weekday, slot, start_time, end_time, session_type)
+  select i, b, d, 'am', '09:00', '13:00', 'theory' from generate_series(1, 5) d;
+ set local session_replication_role = origin;
+ r := public.rto_master_timetable('save', jsonb_build_object('courseId', c, 'startDate', s0, 'rows', rows));
+ r := public.rto_master_timetable('get', jsonb_build_object('courseId', c));
+ perform pg_temp.chk('master-blocks', 'the saved master reads back with its blocks',
+   r->'rows'->0->>'block' = '1' and (r->'rows'->1->>'hoursWeek')::numeric = 10 and r->'rows'->2->>'block' is null, left(r::text, 400));
+ r := public.rto_master_cycles('set', jsonb_build_object('courseId', c, 'cycles', 2));
+ select * into x from public.course_coe_units where course_id = c and unit_id = 'zz-blk-x' and cycle = 2;
+ select * into y from public.course_coe_units where course_id = c and unit_id = 'zz-blk-y' and cycle = 2;
+ perform pg_temp.chk('master-blocks', 'the next cycle copies the blocks', x.start_date = y.start_date and x.block = 1 and y.hours_week = 10, x.start_date || ' / ' || y.start_date);
+ perform pg_temp.chk('master-blocks', 'the hours a week a group needs add up a block', public.course_master_weekly_need(c) = 20, public.course_master_weekly_need(c)::text);
+ -- the batch's classes: both units of block 1 get 10 h in the first week
+ perform set_config('rto.auto_place', 'on', true);
+ r := public.rto_class_sessions_generate(i);
+ perform set_config('rto.auto_place', '', true);
+ select coalesce(sum(extract(epoch from end_time - start_time) / 3600.0) filter (where unit_id = 'zz-blk-x'), 0) as xh,
+        coalesce(sum(extract(epoch from end_time - start_time) / 3600.0) filter (where unit_id = 'zz-blk-y'), 0) as yh into z
+   from public.class_sessions where intake_id = i and session_date between s0 and s0 + 6 and status <> 'cancelled';
+ perform pg_temp.chk('master-blocks', 'a batch''s first week gives each unit of the block its hours a week', z.xh = 10 and z.yh = 10,
+   z.xh || ' h X, ' || z.yh || ' h Y; ' || left(r::text, 200));
+ perform set_config('request.jwt.claims', '', true);
+exception when others then perform pg_temp.chk('master-blocks', 'scenario ran', false, sqlerrm);
+end $mb$;
+-- COE-WEEK-CAP (owner 2026-12-04, 20261204230000): a CoE week is 20 h at most anywhere; a CoE student never gets more than 20 h a week across
+-- their classes (the classes My timetable shows: unit batches they are placed in, catch-up included); a change that moves no class still saves.
+do $cw$ declare c text := 'zz-ce-cap'; s0 date; i uuid; iv uuid; b uuid; b2 uuid; ur uuid; ub uuid; st uuid; e uuid; v_e text; begin
+ perform set_config('axcelerate.importing', '', true);   -- an earlier scenario's import (one transaction here; one per call on hosted)
+ s0 := date_trunc('week', current_date)::date + 14;
+ set local session_replication_role = replica;
+ insert into public.cms_courses(id, slug, code, name, status) values (c, c, 'ZZCAP1', 'ZZ CE cap', 'Draft');
+ insert into public.cms_course_units(id, course_id, code, name, slit_hours, field_of_education_code, vet_flag) values
+  ('zz-cap-u', c, 'ZZCAPU', 'Cap unit', 40, '080301', true), ('zz-cap-v', c, 'ZZCAPV', 'Cap unit 2', 40, '080301', true);
+ insert into public.course_intakes(course_id, start_date, study_load, status) values (c, s0, 'coe', 'open') returning id into i;
+ insert into public.course_intakes(course_id, start_date, study_load, status) values (c, s0, 'voe', 'open') returning id into iv;
+ insert into public.intake_batches(intake_id, code, name, course_id, cohort_type, calendar, status, start_date) values (i, 'ZZCAP', 'ZZ cap regular', c, 'regular', 'coe', 'planned', s0) returning id into b;
+ insert into public.intake_batches(intake_id, code, name, course_id, cohort_type, calendar, status, start_date) values (i, 'ZZCAPC', 'ZZ cap catch-up', c, 'catch_up', 'coe', 'planned', s0) returning id into b2;
+ insert into public.intake_batch_units(batch_id, course_id, unit_id, batch_type, start_date, end_date) values (b, c, 'zz-cap-v', 'regular', s0, s0 + 27) returning id into ur;
+ insert into public.intake_batch_units(batch_id, course_id, unit_id, batch_type, start_date, end_date) values (b2, c, 'zz-cap-u', 'catchup', s0, s0 + 27) returning id into ub;
+ insert into public.enrollment_students(agency_id, full_name, email, details)
+  values ((select agency_id from public.enrollment_students where agency_id is not null limit 1), 'ZZ Cap Student', 'zz.ce.cap@example.test', '{}'::jsonb) returning id into st;
+ insert into public.intake_enrolments(student_id, intake_id, course_id, status, enrolment_type, study_reason_code, planned_start_date) values (st, i, c, 'active', 'CoE', '01', s0) returning id into e;
+ insert into public.batch_allocations(enrolment_id, unit_id, batch_id) values (e, 'zz-cap-v', ur);
+ insert into public.class_sessions(intake_id, batch_id, unit_batch_id, session_date, start_time, end_time, session_type, unit_id)
+  select i, b, ur, s0 + d, '09:00', '13:00', 'theory', 'zz-cap-v' from generate_series(0, 3) d;   -- 16 h in the week of s0
+ insert into public.intake_class_times(intake_id, batch_id, weekday, slot, start_time, end_time, session_type)
+  select i, b, d, 'am', '09:00', '13:00', 'theory' from generate_series(1, 5) d;                 -- a 20 h CoE week
+ set local session_replication_role = origin;
+ -- 1. the CoE week
+ begin insert into public.intake_class_times(intake_id, batch_id, weekday, slot, start_time, end_time, session_type) values (i, b, 6, 'am', '09:00', '13:00', 'theory'); v_e := 'saved';
+ exception when others then v_e := sqlerrm; end;
+ perform pg_temp.chk('coe-week-cap', 'a CoE week over 20 h is refused (24 h)', v_e = 'A CoE week is 20 h at most: these classes give 24 h.', v_e);
+ begin update public.intake_class_times set end_time = '14:00' where intake_id = i and weekday = 1; v_e := 'saved';
+ exception when others then v_e := sqlerrm; end;
+ perform pg_temp.chk('coe-week-cap', 'lengthening a class past 20 h is refused', v_e like 'A CoE week is 20 h at most%', v_e);
+ -- COE-WEEK-ONE-SET (20261206050000): a course's CoE week counts every row, whatever batch it names
+ perform pg_temp.chk('coe-week-cap', 'a course''s CoE week (cohort_week_intake) is counted as one week across batches',
+  pg_get_functiondef('public.intake_class_times_coe_cap()'::regprocedure) like '%cohort_week_intake(g.course_id, g.calendar) = t.intake_id) then null else t.batch_id end%');
+ begin insert into public.intake_class_times(intake_id, weekday, slot, start_time, end_time, session_type) select iv, d, 'am', '09:00', '17:00', 'theory' from generate_series(1, 5) d; v_e := 'saved';
+ exception when others then v_e := sqlerrm; end;
+ perform pg_temp.chk('coe-week-cap', 'a VoE week is not held to the CoE cap', v_e = 'saved', v_e);
+ -- 2. the student's week: 16 h regular + 4 h catch-up = 20 fits; another 4 h does not
+ insert into public.batch_allocations(enrolment_id, unit_id, batch_id) values (e, 'zz-cap-u', ub);
+ begin insert into public.class_sessions(intake_id, batch_id, unit_batch_id, session_date, start_time, end_time, session_type, unit_id) values (i, b2, ub, s0 + 4, '09:00', '13:00', 'theory', 'zz-cap-u'); v_e := 'saved';
+ exception when others then v_e := sqlerrm; end;
+ perform pg_temp.chk('coe-week-cap', 'a catch-up class that brings the CoE student to 20 h saves', v_e = 'saved', v_e);
+ begin insert into public.class_sessions(intake_id, batch_id, unit_batch_id, session_date, start_time, end_time, session_type, unit_id) values (i, b2, ub, s0 + 5, '09:00', '13:00', 'theory', 'zz-cap-u'); v_e := 'saved';
+ exception when others then v_e := sqlerrm; end;
+ perform pg_temp.chk('coe-week-cap', 'a catch-up class past 20 h in the week is refused, naming the student', v_e like 'ZZ Cap Student would have 24 h of classes in the week of %: a CoE student has 20 h a week at most%', v_e);
+ begin update public.class_sessions set end_time = '14:00' where unit_batch_id = ur and session_date = s0; v_e := 'saved';
+ exception when others then v_e := sqlerrm; end;
+ perform pg_temp.chk('coe-week-cap', 'lengthening a regular class past 20 h is refused', v_e like 'ZZ Cap Student would have 21 h%', v_e);
+ begin insert into public.class_sessions(intake_id, batch_id, unit_batch_id, session_date, start_time, end_time, session_type, unit_id) values (i, b2, ub, s0 + 12, '09:00', '13:00', 'theory', 'zz-cap-u'); v_e := 'saved';
+ exception when others then v_e := sqlerrm; end;
+ perform pg_temp.chk('coe-week-cap', 'a catch-up class in a week with room saves', v_e = 'saved', v_e);
+ -- 3. a week already over 20 h stays editable for notes; placing the student again is refused; releasing a place saves
+ set local session_replication_role = replica;
+ insert into public.class_sessions(intake_id, batch_id, unit_batch_id, session_date, start_time, end_time, session_type, unit_id) values (i, b, ur, s0 + 6, '09:00', '13:00', 'theory', 'zz-cap-v');
+ update public.batch_allocations set allocation_status = 'released', released_at = now() where enrolment_id = e and batch_id = ub;
+ set local session_replication_role = origin;
+ begin update public.class_sessions set reschedule_note = 'zz note' where unit_batch_id = ur and session_date = s0 + 6; v_e := 'saved';
+ exception when others then v_e := sqlerrm; end;
+ perform pg_temp.chk('coe-week-cap', 'a note on a class in a week already over 20 h still saves', v_e = 'saved', v_e);
+ perform pg_temp.chk('coe-week-cap', 'the student''s week counts only active places', public.coe_student_week_hours(st, s0) = 20, public.coe_student_week_hours(st, s0)::text);
+ begin update public.batch_allocations set allocation_status = 'active', released_at = null where enrolment_id = e and batch_id = ub; v_e := 'saved';
+ exception when others then v_e := sqlerrm; end;
+ perform pg_temp.chk('coe-week-cap', 'a place giving more than 20 h a week is refused', v_e like 'ZZ Cap Student would have 24 h%', v_e);
+ begin update public.batch_allocations set allocation_status = 'released', released_at = now() where enrolment_id = e and batch_id = ur; v_e := 'saved';
+ exception when others then v_e := sqlerrm; end;
+ perform pg_temp.chk('coe-week-cap', 'releasing a place (fewer hours) always saves', v_e = 'saved', v_e);
+exception when others then perform pg_temp.chk('coe-week-cap', 'scenario ran', false, sqlerrm);
+end $cw$;
+-- IMPORT-COE-CAP-EXEMPT (owner 2026-12-05, 20261205230000): an aXcelerate import places a CoE student even over 20 h a week, keeps the week
+-- (coe_week_import_exemptions) and flags it in the audit log; Skyline changes may keep that week at the imported hours, never add to it.
+do $ic$ declare c text := 'zz-ce-icap'; s0 date; i uuid; b uuid; b2 uuid; ur uuid; ub uuid; st uuid; e uuid; v_e text; a record; begin
+ perform set_config('axcelerate.importing', '', true);
+ s0 := date_trunc('week', current_date)::date + 14;
+ set local session_replication_role = replica;
+ insert into public.cms_courses(id, slug, code, name, status) values (c, c, 'ZZICAP1', 'ZZ CE import cap', 'Draft');
+ insert into public.cms_course_units(id, course_id, code, name, slit_hours, field_of_education_code, vet_flag) values
+  ('zz-icap-u', c, 'ZZICAPU', 'Import cap unit', 40, '080301', true), ('zz-icap-v', c, 'ZZICAPV', 'Import cap unit 2', 40, '080301', true);
+ insert into public.course_intakes(course_id, start_date, study_load, status) values (c, s0, 'coe', 'open') returning id into i;
+ insert into public.intake_batches(intake_id, code, name, course_id, cohort_type, calendar, status, start_date) values (i, 'ZZICAP', 'ZZ icap regular', c, 'regular', 'coe', 'planned', s0) returning id into b;
+ insert into public.intake_batches(intake_id, code, name, course_id, cohort_type, calendar, status, start_date) values (i, 'ZZICAPC', 'ZZ icap second', c, 'catch_up', 'coe', 'planned', s0) returning id into b2;
+ insert into public.intake_batch_units(batch_id, course_id, unit_id, batch_type, start_date, end_date) values (b, c, 'zz-icap-v', 'regular', s0, s0 + 27) returning id into ur;
+ insert into public.intake_batch_units(batch_id, course_id, unit_id, batch_type, start_date, end_date) values (b2, c, 'zz-icap-u', 'catchup', s0, s0 + 27) returning id into ub;
+ insert into public.enrollment_students(agency_id, full_name, email, details)
+  values ((select agency_id from public.enrollment_students where agency_id is not null limit 1), 'ZZ Import Cap Student', 'zz.ce.icap@example.test', '{}'::jsonb) returning id into st;
+ insert into public.intake_enrolments(student_id, intake_id, course_id, status, enrolment_type, study_reason_code, planned_start_date) values (st, i, c, 'active', 'CoE', '01', s0) returning id into e;
+ insert into public.batch_allocations(enrolment_id, unit_id, batch_id) values (e, 'zz-icap-v', ur);
+ insert into public.class_sessions(intake_id, batch_id, unit_batch_id, session_date, start_time, end_time, session_type, unit_id)
+  select i, b, ur, s0 + d, time '09:00', time '13:00', 'theory', 'zz-icap-v' from generate_series(0, 3) d union all select i, b, ur, s0 + d, time '09:00', time '13:00', 'theory', 'zz-icap-v' from generate_series(7, 10) d;   -- 16 h regular in the weeks of s0 and s0 + 7
+ insert into public.class_sessions(intake_id, batch_id, unit_batch_id, session_date, start_time, end_time, session_type, unit_id)
+  select i, b2, ub, s0 + d, '14:00', '18:00', 'theory', 'zz-icap-u' from generate_series(0, 1) d;  -- 8 h in the second unit run
+ set local session_replication_role = origin;
+ -- 1. a Skyline placement over 20 h is still refused
+ begin insert into public.batch_allocations(enrolment_id, unit_id, batch_id) values (e, 'zz-icap-u', ub); v_e := 'saved';
+ exception when others then v_e := sqlerrm; end;
+ perform pg_temp.chk('import-cap', 'a Skyline placement giving 24 h a week is still refused', v_e like 'ZZ Import Cap Student would have 24 h of classes in the week of %: a CoE student has 20 h a week at most%', v_e);
+ -- 2. the same placement in an aXcelerate import saves, keeps the week and flags it
+ perform public.axcelerate_importing(null);
+ begin insert into public.batch_allocations(enrolment_id, unit_id, batch_id) values (e, 'zz-icap-u', ub); v_e := 'saved';
+ exception when others then v_e := sqlerrm; end;
+ perform set_config('axcelerate.importing', '', true);
+ perform pg_temp.chk('import-cap', 'the import places the student over 20 h (aXcelerate is the source)', v_e = 'saved', v_e);
+ perform pg_temp.chk('import-cap', 'the week is kept with the imported hours',
+   (select count(*) = 1 and min(hours) = 24 and min(cap) = 20 and min(week) = s0 from public.coe_week_import_exemptions where student_id = st),
+   (select jsonb_agg(to_jsonb(x))::text from public.coe_week_import_exemptions x where student_id = st));
+ select * into a from public.lms_audit_log where action = 'coe_week_over_cap_imported' and entity_id = st::text;
+ perform pg_temp.chk('import-cap', 'the audit log flags it "over 20 h/week (imported)"',
+   a.entity = 'student' and a.reason like 'over 20 h/week (imported): 24 h in the week of %' and (a.after->>'hours')::numeric = 24, coalesce(a.reason, 'no audit row'));
+ perform pg_temp.chk('import-cap', 'an imported week is not one of the Admin''s 2 week exceptions', not exists (select 1 from public.coe_week_exceptions where student_id = st));
+ -- 3. afterwards Skyline may keep the week at 24 h (moving a class within it) but never add to it
+ begin update public.class_sessions set session_date = s0 + 5 where unit_batch_id = ub and session_date = s0 + 1; v_e := 'saved';
+ exception when others then v_e := sqlerrm; end;
+ perform pg_temp.chk('import-cap', 'moving a class within the imported week (still 24 h) saves', v_e = 'saved', v_e);
+ begin insert into public.class_sessions(intake_id, batch_id, unit_batch_id, session_date, start_time, end_time, session_type, unit_id) values (i, b2, ub, s0 + 6, '09:00', '13:00', 'theory', 'zz-icap-u'); v_e := 'saved';
+ exception when others then v_e := sqlerrm; end;
+ perform pg_temp.chk('import-cap', 'adding hours to the imported week is refused, saying it was imported at 24 h',
+   v_e like 'ZZ Import Cap Student would have 28 h of classes in the week of %: a CoE student has 20 h a week at most, catch-up and every other batch included. (this week was imported over the cap at 24 h)', v_e);
+ begin insert into public.class_sessions(intake_id, batch_id, unit_batch_id, session_date, start_time, end_time, session_type, unit_id) select i, b2, ub, s0 + d, '09:00', '13:00', 'theory', 'zz-icap-u' from generate_series(11, 12) d; v_e := 'saved';
+ exception when others then v_e := sqlerrm; end;
+ perform pg_temp.chk('import-cap', 'the next week (not imported over) keeps the 20 h cap: 16 + 8 refused', v_e like 'ZZ Import Cap Student would have 24 h of classes in the week of %: a CoE student has 20 h a week at most, catch-up and every other batch included.', v_e);
+ perform pg_temp.chk('import-cap', 'the kept weeks are not readable from the browser',
+   not has_function_privilege('anon', 'public.coe_week_cap_problem(jsonb)', 'execute') and not has_function_privilege('authenticated', 'public.axcelerate_link_target_exists(text,text)', 'execute'));
+exception when others then perform pg_temp.chk('import-cap', 'scenario ran', false, sqlerrm);
+end $ic$;
+-- CATCH-UP-DAYS (owner 2026-12-04, 20261204350000): the Return wizard books each missed class on a day the Admin clicks; catch_up_days_create
+-- makes the catch-up batch from exactly those days (each with its room and trainer), no hour rules; refuses past days and clashes.
+do $cdays$ declare rb uuid; rub uuid; rub2 uuid; c text := 'zz-ce-days'; s0 date; i uuid; g uuid; st uuid; e uuid; v_loc uuid; r1 uuid; r2 uuid; t1 uuid := gen_random_uuid(); r jsonb; v_e text; v_days jsonb; begin
+ s0 := date_trunc('week', current_date)::date + 21;
+ set local session_replication_role = replica;
+ insert into public.cms_courses(id, slug, code, name, status) values (c, c, 'ZZCD1', 'ZZ CE days', 'Draft');
+ insert into public.cms_course_units(id, course_id, code, name, slit_hours, field_of_education_code, vet_flag) values ('zz-cd-u', c, 'ZZCDU', 'Days unit', 8, '080301', true), ('zz-cd-v', c, 'ZZCDV', 'Days unit 2', 24, '080301', true);
+ insert into public.course_intakes(course_id, start_date, study_load, status) values (c, s0 - 14, 'coe', 'open') returning id into i;
+ insert into public.cohort_groups(course_id, calendar, name, start_date) values (c, 'coe', 'ZZ CE days intake', s0 - 14) returning id into g;
+ select id into v_loc from public.locations limit 1;
+ insert into public.classrooms(name, location_id, capacity) values ('ZZ CD room 1', v_loc, 30) returning id into r1;
+ insert into public.classrooms(name, location_id, capacity) values ('ZZ CD room 2', v_loc, 30) returning id into r2;
+ insert into hr.staff_profiles(id, auth_user_id, first_name, last_name, status) values (t1, 'ce000000-0000-0000-0000-0000000000d1', 'ZZ', 'Days trainer', 'active');
+ insert into public.course_trainers(course_id, staff_id, status, source) values (c, t1, 'confirmed', 'manual') on conflict (course_id, staff_id) do update set status = 'confirmed'; -- course trainers only (20261209410000)
+ insert into public.enrollment_students(agency_id, full_name, email, details)
+  values ((select agency_id from public.enrollment_students where agency_id is not null limit 1), 'ZZ Days Student', 'zz.ce.days@example.test', '{}'::jsonb) returning id into st;
+ insert into public.intake_enrolments(student_id, intake_id, course_id, status, enrolment_type, study_reason_code, planned_start_date) values (st, i, c, 'active', 'CoE', '01', s0 - 14) returning id into e;
+ insert into public.intake_batches(intake_id, code, name, course_id, cohort_type, calendar, group_id, status, start_date) values (i, 'ZZCDR', 'ZZ CD regular', c, 'regular', 'coe', g, 'running', s0 - 14) returning id into rb;
+ insert into public.intake_batch_units(batch_id, course_id, unit_id, batch_type, start_date, end_date) values (rb, c, 'zz-cd-u', 'regular', current_date - 9, current_date - 2) returning id into rub;
+ insert into public.batch_allocations(enrolment_id, unit_id, batch_id) values (e, 'zz-cd-u', rub);
+ insert into public.intake_batch_units(batch_id, course_id, unit_id, batch_type, start_date, end_date) values (rb, c, 'zz-cd-v', 'regular', current_date - 9, current_date - 2) returning id into rub2;
+ insert into public.batch_allocations(enrolment_id, unit_id, batch_id) values (e, 'zz-cd-v', rub2);
+ insert into public.class_sessions(intake_id, batch_id, unit_batch_id, session_date, start_time, end_time, session_type, unit_id) values (i, rb, rub2, current_date - 4, '09:00', '13:00', 'theory', 'zz-cd-v');
+ insert into public.class_sessions(intake_id, batch_id, unit_batch_id, session_date, start_time, end_time, session_type, unit_id) values (i, rb, rub, current_date - 5, '09:00', '13:00', 'theory', 'zz-cd-u');
+ insert into public.enrolment_pauses(enrolment_id, kind, start_date, actual_return, ended_as, reason) values (e, 'deferral', current_date - 10, current_date - 1, 'returned', 'catch-up days test');
+ set local session_replication_role = origin;
+ perform set_config('request.jwt.claims', json_build_object('sub', 'ce000000-0000-0000-0000-0000000000a1', 'role', 'authenticated')::text, true);
+ -- 1. a past day
+ v_days := jsonb_build_array(jsonb_build_object('unitId', 'zz-cd-u', 'date', current_date - 1, 'start', '09:00', 'end', '13:00', 'roomId', r1, 'trainerId', t1));
+ begin r := public.catch_up_days_create(g, e, v_days); v_e := 'saved'; exception when others then v_e := sqlerrm; end;
+ perform pg_temp.chk('catch-up-days', 'a past day is refused', v_e = 'Catch-up days can''t be in the past.', v_e);
+ -- 2. two classes at once
+ v_days := jsonb_build_array(jsonb_build_object('unitId', 'zz-cd-u', 'date', s0, 'start', '09:00', 'end', '13:00', 'roomId', r1, 'trainerId', t1),
+   jsonb_build_object('unitId', 'zz-cd-u', 'date', s0, 'start', '11:00', 'end', '15:00', 'roomId', r2, 'trainerId', t1));
+ begin r := public.catch_up_days_create(g, e, v_days); v_e := 'saved'; exception when others then v_e := sqlerrm; end;
+ perform pg_temp.chk('catch-up-days', 'two catch-up classes at the same time are refused', v_e = 'Two catch-up classes are booked at the same time.', v_e);
+ -- 3. the Admin's own classes, any length and any total (5 h for an 8 h unit): two Tuesdays at 13:00 ending at different times, rooms of their own
+ v_days := jsonb_build_array(jsonb_build_object('unitId', 'zz-cd-u', 'date', s0 + 1, 'start', '13:00', 'end', '15:30', 'roomId', r2, 'trainerId', t1),
+   jsonb_build_object('unitId', 'zz-cd-u', 'date', s0 + 8, 'start', '13:00', 'end', '14:00', 'roomId', r1, 'trainerId', t1),
+   jsonb_build_object('unitId', 'zz-cd-u', 'date', s0 + 9, 'start', '10:00', 'end', '11:30', 'roomId', r1, 'trainerId', t1));
+ begin r := public.catch_up_days_create(g, e, v_days); v_e := 'saved'; exception when others then v_e := sqlerrm; end;
+ perform pg_temp.chk('catch-up-days', 'the Admin''s classes save as a catch-up batch, with no hour rules', v_e = 'saved' and (r->>'classes')::int = 3 and (r->>'hours')::numeric = 5, v_e || ' ' || coalesce(left(r::text, 200), ''));
+ if v_e = 'saved' then
+  perform pg_temp.chk('catch-up-days', 'exactly the chosen days, times and rooms become classes',
+   (select count(*) from public.class_sessions s where s.batch_id = (r->>'batchId')::uuid and s.status <> 'cancelled'
+     and ((s.session_date = s0 + 1 and s.start_time = '13:00' and s.end_time = '15:30' and s.room_id = r2)
+       or (s.session_date = s0 + 8 and s.start_time = '13:00' and s.end_time = '14:00' and s.room_id = r1)
+       or (s.session_date = s0 + 9 and s.start_time = '10:00' and s.end_time = '11:30' and s.room_id = r1))) = 3);
+  perform pg_temp.chk('catch-up-days', 'the student is placed in the catch-up unit', exists (select 1 from public.batch_allocations a join public.intake_batch_units u on u.id = a.batch_id
+   where a.enrolment_id = e and a.allocation_status = 'active' and u.batch_id = (r->>'batchId')::uuid));
+ end if;
+ -- 4. COE-WEEK-EXCEPTION: 24 h in one week for this CoE student is refused; allowed as one of the student's 2 week exceptions
+ v_days := (select jsonb_agg(jsonb_build_object('unitId', 'zz-cd-v', 'date', s0 + 14 + k, 'start', '09:00', 'end', '13:00', 'roomId', r1, 'trainerId', t1)) from generate_series(0, 5) k);
+ begin r := public.catch_up_days_create(g, e, v_days); v_e := 'saved'; exception when others then v_e := sqlerrm; end;
+ perform pg_temp.chk('coe-week-exception', 'a CoE week over 20 h without an exception is refused', v_e like 'ZZ Days Student would have 24 h of classes in the week of %', v_e);
+ begin r := public.catch_up_days_create(g, e, v_days, jsonb_build_array(jsonb_build_object('week', s0 + 14, 'reason', 'Catch-up before the next unit'))); v_e := 'saved'; exception when others then v_e := sqlerrm; end;
+ perform pg_temp.chk('coe-week-exception', 'the same week saves as one of the student''s exceptions (reason kept)', v_e = 'saved' and (r->>'classes')::int = 6
+   and exists (select 1 from public.coe_week_exceptions x where x.student_id = st and x.week = s0 + 14 and x.reason = 'Catch-up before the next unit'), v_e);
+ perform pg_temp.chk('coe-week-exception', 'the Admin reads the student''s exceptions', jsonb_array_length(public.coe_week_exceptions_list(st)) = 1);
+ insert into public.coe_week_exceptions(student_id, week, reason) values (st, s0 + 21, 'second');
+ begin insert into public.coe_week_exceptions(student_id, week, reason) values (st, s0 + 28, 'third'); v_e := 'saved'; exception when others then v_e := sqlerrm; end;
+ perform pg_temp.chk('coe-week-exception', 'a third exception for the student is refused', v_e = 'A student can have 2 weeks over the CoE weekly hours at most: this student has used both.', v_e);
+ begin insert into public.coe_week_exceptions(student_id, week, reason) values (st, s0 + 2, 'not a monday'); v_e := 'saved'; exception when others then v_e := sqlerrm; end;
+ perform pg_temp.chk('coe-week-exception', 'an exception is for a week (its Monday)', v_e like '%coe_week_exceptions_week_check%', v_e);
+ perform set_config('request.jwt.claims', '', true);
+exception when others then perform pg_temp.chk('catch-up-days', 'scenario ran', false, sqlerrm);
+end $cdays$;
+-- DEFERRAL-RETURN-ALERTS (owner 2026-12-04, 20261205040000; DEFERRAL-EXTEND-UNIT-START 20261205060000: extend / early return / more time only to a unit start): a deferral past its expected return and an early return request reach the Admin;
+-- the Admin extends the deferral or resumes (the request closes as resumed) or rejects with a reason; the student asks from the portal.
+do $dra$ declare c text := 'zz-ce-dra'; i uuid; st uuid; e uuid; pid uuid; v_pu uuid; r jsonb; r2 jsonb; v_e text; v_ag uuid; u1 uuid := gen_random_uuid(); u2 uuid := gen_random_uuid(); u3 uuid := gen_random_uuid(); b uuid; begin
+ set local session_replication_role = replica;
+ insert into public.cms_courses(id, slug, code, name, status) values (c, c, 'ZZDRA1', 'ZZ CE return alerts', 'Draft');
+ insert into public.course_intakes(course_id, start_date, study_load, status) values (c, current_date - 60, 'coe', 'open') returning id into i;
+ select agency_id into v_ag from public.enrollment_students where agency_id is not null limit 1;
+ insert into public.enrollment_students(agency_id, full_name, email, details) values (v_ag, 'ZZ Return Student', 'zz.ce.return@example.test', '{}'::jsonb) returning id into st;
+ insert into public.intake_enrolments(student_id, intake_id, course_id, status, enrolment_type, study_reason_code, planned_start_date, resume_date)
+  values (st, i, c, 'deferred', 'CoE', '01', current_date - 60, current_date - 1) returning id into e;
+ insert into public.enrolment_pauses(enrolment_id, kind, start_date, expected_return, reason) values (e, 'deferral', current_date - 20, current_date - 1, 'test') returning id into pid;
+ -- DEFERRAL-EXTEND-UNIT-START: the student's units start on today + 3, + 30 and + 60 (the only "Back on" days)
+ insert into public.cms_course_units(id, course_id, code, name, slit_hours, field_of_education_code, vet_flag) values (u1, c, 'ZZDR1', 'R one', 20, '080301', true), (u2, c, 'ZZDR2', 'R two', 20, '080301', true), (u3, c, 'ZZDR3', 'R three', 20, '080301', true);
+ insert into public.intake_batch_units(unit_id, batch_type, course_id, start_date, end_date, capacity) values (u1, 'regular', c, current_date + 3, current_date + 20, 5) returning id into b;
+ insert into public.batch_allocations(enrolment_id, unit_id, batch_id) values (e, u1, b);
+ insert into public.intake_batch_units(unit_id, batch_type, course_id, start_date, end_date, capacity) values (u2, 'regular', c, current_date + 30, current_date + 50, 5) returning id into b;
+ insert into public.batch_allocations(enrolment_id, unit_id, batch_id) values (e, u2, b);
+ insert into public.intake_batch_units(unit_id, batch_type, course_id, start_date, end_date, capacity) values (u3, 'regular', c, current_date + 60, current_date + 80, 5) returning id into b;
+ insert into public.batch_allocations(enrolment_id, unit_id, batch_id) values (e, u3, b);
+ insert into public.portal_profiles(auth_user_id, status) values ('ce000000-0000-0000-0000-0000000000e1', 'Active') returning id into v_pu;
+ insert into public.agency_memberships(user_id, agency_id, student_id, role, status) values (v_pu, v_ag, st, 'student', 'Active');
+ set local session_replication_role = origin;
+ perform set_config('request.jwt.claims', json_build_object('sub', 'ce000000-0000-0000-0000-0000000000a1', 'role', 'authenticated')::text, true);
+ perform pg_temp.chk('deferral-return-alerts', 'a deferral past its expected return is an alert for the Admin',
+  exists (select 1 from jsonb_array_elements(public.deferral_alerts()) x where (x->>'enrolmentId')::uuid = e and (x->>'over')::boolean and x->'request' = 'null'::jsonb));
+ begin r := public.deferral_extend(e, current_date - 1); v_e := 'saved'; exception when others then v_e := sqlerrm; end;
+ perform pg_temp.chk('deferral-return-alerts', 'an extension must end after today', v_e = 'Choose a new return date after today.', v_e);
+ begin r := public.deferral_extend(e, current_date + 31); v_e := 'saved'; exception when others then v_e := sqlerrm; end;
+ perform pg_temp.chk('deferral-return-alerts', 'an extension ends on a unit start only (same rule as a deferral''s Back on)', v_e like 'Choose a "Back on" date when one of the units starts%', v_e);
+ r := public.deferral_extend(e, current_date + 30, 'medical certificate');
+ perform pg_temp.chk('deferral-return-alerts', 'Extend moves the expected return and resume date; the alert clears',
+  (select expected_return from public.enrolment_pauses where id = pid) = current_date + 30 and (select resume_date from public.intake_enrolments where id = e) = current_date + 30
+  and not exists (select 1 from jsonb_array_elements(public.deferral_alerts()) x where (x->>'enrolmentId')::uuid = e));
+ -- the student asks to come back early
+ perform set_config('request.jwt.claims', json_build_object('sub', 'ce000000-0000-0000-0000-0000000000e1', 'role', 'authenticated')::text, true);
+ begin r := public.portal_return_request(e, current_date - 2, null); v_e := 'saved'; exception when others then v_e := sqlerrm; end;
+ perform pg_temp.chk('deferral-return-alerts', 'the student can''t ask to return on a past day', v_e = 'Choose the day you can come back, from today on.', v_e);
+ begin r := public.portal_return_request(e, current_date + 5, null); v_e := 'saved'; exception when others then v_e := sqlerrm; end;
+ perform pg_temp.chk('deferral-return-alerts', 'an early return is on a unit start only', v_e like 'Choose a day when one of your units starts%', v_e);
+ r := public.portal_return_request(e, current_date + 3, 'Back from India early');
+ begin perform public.portal_return_request(e, current_date + 30, null); v_e := 'saved'; exception when others then v_e := sqlerrm; end;
+ perform pg_temp.chk('deferral-return-alerts', 'the student asks once; a second request waits for the first', r->>'status' = 'pending' and v_e like 'You have already sent a request%', v_e);
+ perform pg_temp.chk('deferral-return-alerts', 'the student sees the request', jsonb_array_length(public.portal_return_info()) = 1);
+ perform set_config('request.jwt.claims', json_build_object('sub', 'ce000000-0000-0000-0000-0000000000a1', 'role', 'authenticated')::text, true);
+ perform pg_temp.chk('deferral-return-alerts', 'the early return request is an alert for the Admin',
+  exists (select 1 from jsonb_array_elements(public.deferral_alerts()) x where (x->>'enrolmentId')::uuid = e and (x->'request'->>'returnOn')::date = current_date + 3));
+ begin perform public.return_request_reject((r->>'id')::uuid, ' '); v_e := 'saved'; exception when others then v_e := sqlerrm; end;
+ perform pg_temp.chk('deferral-return-alerts', 'a rejection needs a reason', v_e = 'Say why the early return is rejected.', v_e);
+ -- the student asks for more time instead: the Admin rejects the early return, the student asks to extend to a later unit start
+ r2 := public.return_request_reject((r->>'id')::uuid, 'Student wants more time');
+ perform set_config('request.jwt.claims', json_build_object('sub', 'ce000000-0000-0000-0000-0000000000e1', 'role', 'authenticated')::text, true);
+ begin perform public.portal_extend_request(e, current_date + 30, null); v_e := 'saved'; exception when others then v_e := sqlerrm; end;
+ perform pg_temp.chk('deferral-return-alerts', 'more time means a day after the current return date', v_e like 'Choose a day after your current return date%', v_e);
+ begin perform public.portal_extend_request(e, current_date + 45, null); v_e := 'saved'; exception when others then v_e := sqlerrm; end;
+ perform pg_temp.chk('deferral-return-alerts', 'more time ends on a unit start only', v_e like 'Choose a day when one of your units starts%', v_e);
+ r2 := public.portal_extend_request(e, current_date + 60, 'Visa delayed');
+ perform pg_temp.chk('deferral-return-alerts', 'the extension request is pending, kind extend', r2->>'status' = 'pending' and r2->>'kind' = 'extend', r2::text);
+ perform set_config('request.jwt.claims', json_build_object('sub', 'ce000000-0000-0000-0000-0000000000a1', 'role', 'authenticated')::text, true);
+ perform pg_temp.chk('deferral-return-alerts', 'the extension request is an alert for the Admin',
+  exists (select 1 from jsonb_array_elements(public.deferral_alerts()) x where (x->>'enrolmentId')::uuid = e and x->'request'->>'kind' = 'extend'));
+ perform public.deferral_extend(e, current_date + 60, 'approved');
+ perform pg_temp.chk('deferral-return-alerts', 'Extend answers the request: extended, new return date',
+  (select status from public.qualification_return_requests where id = (r2->>'id')::uuid) = 'extended' and (select expected_return from public.enrolment_pauses where id = pid) = current_date + 60);
+ perform set_config('request.jwt.claims', json_build_object('sub', 'ce000000-0000-0000-0000-0000000000e1', 'role', 'authenticated')::text, true);
+ r := public.portal_return_request(e, current_date + 30, 'Visa came early');
+ perform set_config('request.jwt.claims', json_build_object('sub', 'ce000000-0000-0000-0000-0000000000a1', 'role', 'authenticated')::text, true);
+ -- the Admin resumes: the pause ends as returned and the request closes as resumed
+ update public.enrolment_pauses set actual_return = current_date, ended_as = 'returned' where id = pid;
+ perform pg_temp.chk('deferral-return-alerts', 'resuming the student closes the request as resumed',
+  (select status from public.qualification_return_requests where id = (r->>'id')::uuid) = 'resumed');
+ perform pg_temp.chk('deferral-return-alerts', 'exceptions per student are counted for the list', public.coe_week_exceptions_counts() is not null);
+ perform set_config('request.jwt.claims', '', true);
+exception when others then perform pg_temp.chk('deferral-return-alerts', 'scenario ran', false, sqlerrm);
+end $dra$;
+-- AXCELERATE-CALENDAR-IMPORT (20261205120000): a separate import of a course's master calendars (CoE and VoE): only courses linked to
+-- aXcelerate that miss one are offered; a request lets the class import build only the missing one (an existing one is never overwritten).
+do $axcal$
+declare c text := 'zz-ce-axcal'; v_conn uuid; r jsonb; l jsonb; u text;
+begin
+ insert into public.cms_courses(id, slug, code, name, status) values (c, c, 'ZZAXCAL', 'ZZ CE calendar import', 'Draft');
+ select id into v_conn from public.integration_connections where connector_id = 'axcelerate' limit 1;
+ if v_conn is null then insert into public.integration_connections(connector_id, status) values ('axcelerate', 'connected') returning id into v_conn; end if;
+ insert into public.cms_permissions(user_id, permission) values ('ce000000-0000-0000-0000-0000000000a1', 'axcelerate.import') on conflict do nothing;
+ perform set_config('request.jwt.claims', json_build_object('sub', 'ce000000-0000-0000-0000-0000000000a1', 'role', 'authenticated')::text, true);
+ l := public.axcelerate_calendar_courses();
+ perform pg_temp.chk('axcal', 'a course not linked to aXcelerate is not offered', not exists (select 1 from jsonb_array_elements(l) x where x->>'courseId' = c));
+ begin r := public.axcelerate_calendar_request(c); perform pg_temp.chk('axcal', 'a course not linked to aXcelerate cannot be requested', false, r::text);
+ exception when others then perform pg_temp.chk('axcal', 'a course not linked to aXcelerate cannot be requested', sqlerrm like '%not linked to an aXcelerate course%', sqlerrm); end;
+ insert into public.axcelerate_links(connection_id, entity, axcelerate_id, target_table, target_id) values (v_conn, 'course', '990777', 'public.cms_courses', c);
+ l := public.axcelerate_calendar_courses();
+ perform pg_temp.chk('axcal', 'a linked course without master calendars is offered, with its aXcelerate id',
+  exists (select 1 from jsonb_array_elements(l) x where x->>'courseId' = c and x->>'axcelerateId' = '990777' and not (x->>'hasCoe')::boolean and not (x->>'hasVoe')::boolean), l::text);
+ perform pg_temp.chk('axcal', 'without a request the builder does not touch the course', not public.axcelerate_course_setup_allowed(c));
+ r := public.axcelerate_calendar_request(c);
+ perform pg_temp.chk('axcal', 'the request answers the aXcelerate id and asks both calendars (CoE and VoE)',
+  r->>'axcelerateId' = '990777' and public.axcelerate_course_setup_allowed(c) and public.axcelerate_course_calendars_chosen(c) = array['coe', 'voe'], r::text);
+ perform pg_temp.chk('axcal', 'the request is in the course''s activity', exists (select 1 from public.lms_audit_log a where a.action = 'axcelerate_calendar_requested' and a.entity_id = c));
+ update public.axcelerate_calendar_requests set requested_at = now() - interval '2 days' where course_id = c;
+ perform pg_temp.chk('axcal', 'a request is honoured for one day only', not public.axcelerate_course_setup_allowed(c));
+ -- a course that has both masters is not offered and cannot be requested (kept)
+ u := 'zz-ce-axcal-u1'; insert into public.cms_course_units(id, course_id, code, name, is_active) values (u, c, 'ZZAXU1', 'ZZ unit', true);
+ insert into public.course_coe_timetables(course_id, start_date) values (c, current_date); insert into public.course_voe_calendars(course_id, method, start_date) values (c, 'manual', current_date);
+ insert into public.course_coe_units(course_id, cycle, unit_id, weeks, sort, start_date, end_date) values (c, 1, u, 1, 1, current_date, current_date + 6);
+ insert into public.course_voe_units(course_id, cycle, unit_id, sort, rates, start_date, end_date) values (c, 1, u, 1, array[20]::numeric[], current_date, current_date + 6);
+ l := public.axcelerate_calendar_courses();
+ perform pg_temp.chk('axcal', 'a course with both master calendars is not offered', not exists (select 1 from jsonb_array_elements(l) x where x->>'courseId' = c));
+ begin r := public.axcelerate_calendar_request(c); perform pg_temp.chk('axcal', 'a course with both master calendars asks for nothing (kept)', r->'requested' = '[]'::jsonb, r::text);
+ exception when others then perform pg_temp.chk('axcal', 'a course with both master calendars asks for nothing (kept)', false, sqlerrm); end;
+ -- without the aXcelerate import permission: refused
+ perform set_config('request.jwt.claims', json_build_object('sub', 'ce000000-0000-0000-0000-0000000000e1', 'role', 'authenticated')::text, true);
+ begin l := public.axcelerate_calendar_courses(); perform pg_temp.chk('axcal', 'without the aXcelerate permission the list is refused', false);
+ exception when others then perform pg_temp.chk('axcal', 'without the aXcelerate permission the list is refused', sqlstate = '42501', sqlerrm); end;
+ perform set_config('request.jwt.claims', '', true);
+exception when others then perform set_config('request.jwt.claims', '', true); perform pg_temp.chk('axcal', 'scenario ran', false, sqlerrm);
+end $axcal$;
+-- AXCELERATE-PRECHECK (owner 2026-12-05: "check the prerequisites first, course and units, master, weekly and all, so nothing is missed";
+-- "explain what fix you are going to apply"): the check before importing writes nothing and names each problem with its fix
+do $axpre$
+declare c text := 'zz-ce-axpre'; v_conn uuid; r jsonb; n_st int; n_links int; v_seq bigint; sdup uuid; v_rec jsonb; v_prog jsonb; v_cls jsonb;
+begin
+ select id into v_conn from public.integration_connections where connector_id = 'axcelerate' limit 1;
+ if v_conn is null then insert into public.integration_connections(connector_id, status) values ('axcelerate', 'connected') returning id into v_conn; end if;
+ if not exists (select 1 from public.agencies where is_direct) then insert into public.agencies(name, is_direct) values ('ZZ CE direct', true); end if;
+ insert into public.cms_courses(id, slug, code, name, status) values (c, c, 'ZZAXPRE', 'ZZ CE precheck', 'Draft');
+ insert into public.cms_course_units(id, course_id, code, name, is_active) values ('zz-ce-axpre-u1', c, 'ZZPREU1', 'ZZ unit one', true);
+ select count(*) into n_st from public.enrollment_students; select count(*) into n_links from public.axcelerate_links;
+ select last_value into v_seq from public.student_number_seq;
+ -- a new contact with an incomplete AVETMISS profile, one Qualification of a known course: unit missing, no master, no batch
+ v_prog := jsonb_build_object('INSTANCEID', '880001', 'ENROLID', '770001', 'NAME', 'ZZ precheck course', 'CODE', 'ZZAXPRE', 'STATUS', 'Active');
+ v_rec := jsonb_build_object('CONTACTID', '880100', 'GIVENNAME', 'Zz', 'SURNAME', 'Precheck', 'EMAILADDRESS', 'zz.ce.axpre@example.test', 'DOB', '2000-01-01',
+   'PROGRAMS', jsonb_build_array(v_prog),
+   'ENROLMENTS', jsonb_build_array(jsonb_build_object('TYPE', 's', 'CODE', 'ZZPREU1', 'ENROLID', '770001'), jsonb_build_object('TYPE', 's', 'CODE', 'ZZPREMISS', 'ENROLID', '770001')));
+ v_cls := jsonb_build_object('880001', jsonb_build_object('INSTANCEID', '880001', 'NAME', 'ZZ precheck class', 'CODE', 'ZZAXPRE', 'UNITS', '[]'::jsonb));
+ r := public.axcelerate_precheck_student(v_conn, null, null, v_rec, v_cls);
+ perform pg_temp.chk('axpre', 'a contact with problems is Blocked, with its name and aXcelerate id', r->>'status' = 'blocked' and r->>'name' like 'Zz%Precheck' and r->>'contactId' = '880100', r::text);
+ perform pg_temp.chk('axpre', 'missing AVETMISS details are named, with the fix (correct in aXcelerate; never guessed)',
+   exists (select 1 from jsonb_array_elements(r->'problems') x where x->>'area' = 'avetmiss' and x->>'problem' like 'AVETMISS details missing or invalid:%' and x->>'fix' like '%never guessed%'), r::text);
+ perform pg_temp.chk('axpre', 'a unit of the student missing from the Skyline course is named (the one there is not)',
+   exists (select 1 from jsonb_array_elements(r->'problems') x where x->>'area' = 'units' and x->>'problem' like '%ZZPREMISS%' and x->>'problem' not like '%ZZPREU1%' and x->>'fix' like 'Add these units to ZZAXPRE%'), r::text);
+ perform pg_temp.chk('axpre', 'a class whose name says neither CoE nor VoE holds the student: choose its side in the Import centre (AXCELERATE-COURSE-SIDES)',
+   exists (select 1 from jsonb_array_elements(r->'problems') x where x->>'area' = 'side' and x->>'problem' like '%ZZ precheck class does not say CoE or VoE%' and x->>'fix' like 'Choose its side%' and x->'action'->>'path' = '/admin/integrations/axcelerate'), r::text);
+ perform pg_temp.chk('axpre', 'a missing calendar or batch on the side is a note (the student import builds them), not a problem',
+   not exists (select 1 from jsonb_array_elements(r->'problems') x where x->>'area' in ('calendar', 'batch'))
+   and exists (select 1 from jsonb_array_elements_text(r->'warnings') w where w like 'ZZAXPRE has no % calendar yet: importing the student builds it%')
+   and exists (select 1 from jsonb_array_elements_text(r->'warnings') w where w like 'ZZAXPRE has no % batches yet%'), r::text);
+ r := public.axcelerate_precheck_student(v_conn, null, null, v_rec, jsonb_build_object('880001', v_cls->'880001' || jsonb_build_object('NAME', 'ZZ precheck VoE- G1')));
+ perform pg_temp.chk('axpre', 'a class named VoE is checked on the VoE side, whatever the visa',
+   not exists (select 1 from jsonb_array_elements(r->'problems') x where x->>'area' = 'side')
+   and exists (select 1 from jsonb_array_elements_text(r->'warnings') w where w like 'ZZAXPRE has no VoE calendar yet%'), r::text);
+ perform pg_temp.chk('axpre', 'nothing is written: no student, no link, no student number used up',
+   (select count(*) from public.enrollment_students) = n_st and (select count(*) from public.axcelerate_links) = n_links
+   and (select last_value from public.student_number_seq) = v_seq);
+ -- a course not in Skyline
+ r := public.axcelerate_precheck_student(v_conn, null, null, v_rec || jsonb_build_object('PROGRAMS', jsonb_build_array(v_prog || jsonb_build_object('CODE', 'ZZNOCOURSE'))),
+   jsonb_build_object('880001', v_cls->'880001' || jsonb_build_object('CODE', 'ZZNOCOURSE')));
+ perform pg_temp.chk('axpre', 'a course not in Skyline is named, with the fix (import Courses; calendars come with the students)',
+   exists (select 1 from jsonb_array_elements(r->'problems') x where x->>'area' = 'course' and x->>'problem' = 'Course ZZNOCOURSE is not in Skyline.' and x->>'fix' like 'Import Courses from aXcelerate first%'), r::text);
+ -- a class aXcelerate did not give
+ r := public.axcelerate_precheck_student(v_conn, null, null, v_rec, '{}'::jsonb);
+ perform pg_temp.chk('axpre', 'a class that could not be read is named', exists (select 1 from jsonb_array_elements(r->'problems') x where x->>'area' = 'class' and x->>'problem' like '%could not be read%'), r::text);
+ -- a duplicate: a Skyline student with the same email, not linked
+ insert into public.enrollment_students(agency_id, full_name, email) select id, 'ZZ CE Precheck Dup', 'zz.ce.axpre@example.test' from public.agencies where is_direct limit 1 returning id into sdup;
+ r := public.axcelerate_precheck_student(v_conn, null, null, v_rec, v_cls);
+ perform pg_temp.chk('axpre', 'a possible duplicate is named with the reason, and the fix (Link or Create under Reviews; nothing overwritten without you)',
+   exists (select 1 from jsonb_array_elements(r->'problems') x where x->>'area' = 'student' and x->>'problem' like 'Possible duplicate of ZZ CE Precheck Dup%same email%' and x->>'fix' like '%nothing is overwritten without you%'), r::text);
+ -- skipped
+ insert into public.axcelerate_skipped(connection_id, entity, axcelerate_id) values (v_conn, 'student', '880100');
+ r := public.axcelerate_precheck_student(v_conn, null, null, v_rec, v_cls);
+ perform pg_temp.chk('axpre', 'a contact on the Skipped list is reported as skipped', r->>'status' = 'skipped', r::text);
+ delete from public.axcelerate_skipped where connection_id = v_conn and entity = 'student' and axcelerate_id = '880100';
+ perform pg_temp.chk('axpre', 'only the import (service role) can run the check',
+   not has_function_privilege('authenticated', 'public.axcelerate_precheck_student(uuid, uuid, uuid, jsonb, jsonb)', 'execute')
+   and not has_function_privilege('anon', 'public.axcelerate_precheck_student(uuid, uuid, uuid, jsonb, jsonb)', 'execute'));
+exception when others then perform pg_temp.chk('axpre', 'scenario ran', false, sqlerrm);
+end $axpre$;
+-- AXCELERATE-SETUP-STEPS (20261205160000): the Import centre's course readiness (units, CoE / VoE master calendars, Regular batches) for
+-- the courses linked to aXcelerate, and its own menu item.
+do $axsteps$
+declare c text := 'zz-ce-axsteps'; v_conn uuid; l jsonb; x jsonb;
+begin
+ insert into public.cms_courses(id, slug, code, name, status) values (c, c, 'ZZAXSTEP', 'ZZ CE setup steps', 'Draft');
+ insert into public.cms_course_units(id, course_id, code, name, is_active) values ('zz-ce-axsteps-u1', c, 'ZZSTEPU1', 'ZZ step unit', true);
+ select id into v_conn from public.integration_connections where connector_id = 'axcelerate' limit 1;
+ if v_conn is null then insert into public.integration_connections(connector_id, status) values ('axcelerate', 'connected') returning id into v_conn; end if;
+ insert into public.cms_permissions(user_id, permission) values ('ce000000-0000-0000-0000-0000000000a1', 'axcelerate.import') on conflict do nothing;
+ perform set_config('request.jwt.claims', json_build_object('sub', 'ce000000-0000-0000-0000-0000000000a1', 'role', 'authenticated')::text, true);
+ l := public.axcelerate_setup_courses();
+ perform pg_temp.chk('axsteps', 'a course not linked to aXcelerate is not listed', not exists (select 1 from jsonb_array_elements(l) y where y->>'courseId' = c));
+ insert into public.axcelerate_links(connection_id, entity, axcelerate_id, target_table, target_id) values (v_conn, 'course', 'zz-axsteps', 'public.cms_courses', c);
+ l := public.axcelerate_setup_courses();
+ select y into x from jsonb_array_elements(l) y where y->>'courseId' = c;
+ perform pg_temp.chk('axsteps', 'a linked course is listed with its units, no master calendars and no batches',
+   x is not null and (x->>'units')::int = 1 and x->>'code' = 'ZZAXSTEP' and x->>'axcelerateId' = 'zz-axsteps'
+   and not (x->>'coeMaster')::boolean and not (x->>'voeMaster')::boolean and not (x->>'coeBatch')::boolean and not (x->>'voeBatch')::boolean, coalesce(x::text, l::text));
+ perform set_config('request.jwt.claims', '', true);
+ perform pg_temp.chk('axsteps', 'the readiness list is refused to anonymous callers', not has_function_privilege('anon', 'public.axcelerate_setup_courses()', 'execute'));
+ perform pg_temp.chk('axsteps', 'the Import centre has its own menu item', exists (select 1 from public.admin_menu_items where id = 'axcelerate_import' and route = '/admin/integrations/axcelerate' and parent_id is null and is_enabled));
+exception when others then perform set_config('request.jwt.claims', '', true); perform pg_temp.chk('axsteps', 'scenario ran', false, sqlerrm);
+end $axsteps$;
+-- AXCELERATE-COURSE-WEEKS (20261205170000): a calendar is finished with its master, weekly, and (with prerequisite units) PreReq master and
+-- PreReq weekly calendars; the import builds only what is missing; campuses / trainers / agents from aXcelerate are listed with their problems.
+do $axweeks$
+declare c text := 'zz-ce-axweeks'; v_conn uuid; l jsonb; x jsonb; w jsonb; v_loc uuid;
+begin
+ insert into public.cms_courses(id, slug, code, name, status) values (c, c, 'ZZAXWEEK', 'ZZ CE course weeks', 'Draft');
+ insert into public.cms_course_units(id, course_id, code, name, is_active) values ('zz-ce-axweeks-u1', c, 'ZZWEEKU1', 'ZZ week unit', true);
+ select id into v_conn from public.integration_connections where connector_id = 'axcelerate' limit 1;
+ if v_conn is null then insert into public.integration_connections(connector_id, status) values ('axcelerate', 'connected') returning id into v_conn; end if;
+ insert into public.cms_permissions(user_id, permission) values ('ce000000-0000-0000-0000-0000000000a1', 'axcelerate.import') on conflict do nothing;
+ perform set_config('request.jwt.claims', json_build_object('sub', 'ce000000-0000-0000-0000-0000000000a1', 'role', 'authenticated')::text, true);
+ begin
+  perform public.axcelerate_course_weeks(c);
+  perform pg_temp.chk('axweeks', 'a course not from aXcelerate is refused', false);
+ exception when others then perform pg_temp.chk('axweeks', 'a course not from aXcelerate is refused', sqlerrm like '%did not come from aXcelerate%', sqlerrm);
+ end;
+ insert into public.axcelerate_links(connection_id, entity, axcelerate_id, target_table, target_id) values (v_conn, 'course', 'zz-axweeks', 'public.cms_courses', c);
+ w := public.axcelerate_course_weeks(c);
+ perform pg_temp.chk('axweeks', 'without master calendars nothing is made and both sides say so',
+   jsonb_array_length(w) = 2 and not exists (select 1 from jsonb_array_elements(w) y where y->>'action' <> 'missing' or y->>'item' <> 'master')
+   and not exists (select 1 from public.course_master_weeks m where m.course_id = c), w::text);
+ select y into x from jsonb_array_elements(public.axcelerate_setup_courses()) y where y->>'courseId' = c;
+ perform pg_temp.chk('axweeks', 'the readiness list carries the weekly, PreReq and PreReq batch flags',
+   x ? 'coeWeekly' and x ? 'voePrereqWeekly' and x ? 'coePrereqBatch' and not (x->>'hasPrereq')::boolean and not (x->>'coeWeekly')::boolean, coalesce(x::text, 'missing'));
+ w := public.axcelerate_course_week_sessions(c, 'coe', true);
+ perform pg_temp.chk('axweeks', 'the starting CoE week is Mon-Fri 09:00-13:00 (the weekly hours)',
+   jsonb_array_length(w) = 5 and not exists (select 1 from jsonb_array_elements(w) y where y->>'start' <> '09:00' or y->>'end' <> '13:00')
+   and public.week_hours_problem('coe', 20) is null, w::text);
+ w := public.axcelerate_course_week_sessions(c, 'voe', true);
+ perform pg_temp.chk('axweeks', 'the starting VoE week fills the VoE weekly hours',
+   public.week_hours_problem('voe', (select sum(extract(epoch from ((y->>'end')::time - (y->>'start')::time)) / 3600) from jsonb_array_elements(w) y)) is null, w::text);
+ -- An incomplete campus can only be stored switched off (locations_avetmiss_fill), as the import does.
+ insert into public.locations(name, address, is_active) values ('ZZ CE ax campus', null, false) returning id into v_loc;
+ insert into public.axcelerate_links(connection_id, entity, axcelerate_id, target_table, target_id) values (v_conn, 'location', 'zz-axweeks-loc', 'public.locations', v_loc::text);
+ select y into x from jsonb_array_elements(public.axcelerate_setup_records()->'locations') y where y->>'id' = v_loc::text;
+ perform pg_temp.chk('axweeks', 'an imported campus is listed with its problems (switched off, address, room)',
+   x is not null and x->>'axcelerateId' = 'zz-axweeks-loc' and x->'problems' ? 'Switched off' and x->'problems' ? 'Address not complete' and x->'problems' ? 'No active room', coalesce(x::text, 'missing'));
+ perform set_config('request.jwt.claims', '', true);
+ perform pg_temp.chk('axweeks', 'the new functions are refused to anonymous callers',
+   not has_function_privilege('anon', 'public.axcelerate_course_weeks(text)', 'execute') and not has_function_privilege('anon', 'public.axcelerate_setup_records()', 'execute')
+   and not has_function_privilege('authenticated', 'public.axcelerate_course_week_sessions(text, text, boolean)', 'execute'));
+exception when others then perform set_config('request.jwt.claims', '', true); perform pg_temp.chk('axweeks', 'scenario ran', false, sqlerrm);
+end $axweeks$;
+-- IMPORT-CALENDARS-BEFORE-SETUP + IMPORT-CALENDARS-2Y (20261205180000): a requested course gets its master calendars from the class before
+-- the setup check (the class still waits for the setup); only 2 years ahead are built, and the daily extend adds the next cycle.
+do $axcal2$
+declare c text := 'zz-ce-axcal2'; c3 text := 'zz-ce-axcal3'; v_conn uuid; v_run uuid; r jsonb; units jsonb := '[]'; rec jsonb; i integer;
+  v_first date := current_date - 100; v_ahead date := (public.course_intake_today() + interval '24 months')::date; n integer; m record; v_stamp timestamptz;
+  a1 uuid := 'ce000000-0000-0000-0000-0000000000a1';
+begin
+ select id into v_conn from public.integration_connections where connector_id = 'axcelerate' limit 1;
+ if v_conn is null then insert into public.integration_connections(connector_id, status) values ('axcelerate', 'connected') returning id into v_conn; end if;
+ insert into public.axcelerate_import_runs(connection_id, mode, entities, status) values (v_conn, 'page', array['classes'], 'done') returning id into v_run;
+ insert into public.cms_permissions(user_id, permission) values (a1, 'axcelerate.import') on conflict do nothing;
+ insert into public.cms_courses(id, slug, code, name, status) values (c, c, 'ZZAXCAL2', 'ZZ CE calendars before setup', 'Draft'), (c3, c3, 'ZZAXCAL3', 'ZZ CE not requested', 'Draft');
+ -- six units of 8 weeks each, the class started 100 days ago (aXcelerate's dates)
+ for i in 1..6 loop
+  insert into public.cms_course_units(id, course_id, code, name, is_active) values (c || '-u' || i, c, 'ZZAX2U' || i, 'ZZ unit ' || i, true),
+   (c3 || '-u' || i, c3, 'ZZAX3U' || i, 'ZZ unit ' || i, true);
+  units := units || jsonb_build_object('unitId', c || '-u' || i, 'start', to_char(v_first + (i - 1) * 56, 'YYYY-MM-DD') || ' 00:00',
+                                       'end', to_char(v_first + i * 56 - 1, 'YYYY-MM-DD') || ' 00:00', 'order', i);
+ end loop;
+ rec := jsonb_build_object('INSTANCEID', '990779', 'NAME', 'ZZ CAL2 class_CoE', 'STARTDATE', to_char(v_first, 'YYYY-MM-DD') || ' 00:00',
+                           'FINISHDATE', to_char(v_first + 6 * 56 - 1, 'YYYY-MM-DD') || ' 00:00');
+ insert into public.axcelerate_links(connection_id, entity, axcelerate_id, target_table, target_id) values (v_conn, 'course', '990779', 'public.cms_courses', c),
+  (v_conn, 'course', '990780', 'public.cms_courses', c3);
+ perform set_config('request.jwt.claims', json_build_object('sub', a1, 'role', 'authenticated')::text, true);
+ -- a course nobody asked for: the class waits for the setup and nothing is built (unchanged rule)
+ r := public.axcelerate_import_class(v_conn, v_run, a1, rec || jsonb_build_object('INSTANCEID', '990780'), c3,
+   (select jsonb_agg(x || jsonb_build_object('unitId', replace(x->>'unitId', c, c3))) from jsonb_array_elements(units) x), null, null);
+ perform pg_temp.chk('axcal2', 'a course nobody asked for: the class is skipped and no calendar is built',
+  r->>'action' = 'skipped' and not exists (select 1 from public.course_coe_units where course_id = c3) and not exists (select 1 from public.course_voe_units where course_id = c3), r::text);
+ -- the admin asks for the master calendars: the class import builds both before the setup check
+ perform public.axcelerate_calendar_request(c);
+ r := public.axcelerate_import_class(v_conn, v_run, a1, rec, c, units, null, null);
+ perform pg_temp.chk('axcal2', 'requested: the class is still skipped (the setup is not finished) and says what is missing',
+  r->>'action' = 'skipped' and r->>'reason' like 'The course setup is not finished: Save the CoE batch week%Its students wait%' and (r->'calendars'->>'coe')::boolean and (r->'calendars'->>'voe')::boolean, r::text);
+ select count(*) filter (where k = 'coe') as coe, count(*) filter (where k = 'voe') as voe, max(cy) filter (where k = 'coe') as cyc, max(e) filter (where k = 'coe') as e
+   into m from (select 'coe' k, cycle cy, end_date e from public.course_coe_units where course_id = c union all select 'voe', cycle, end_date from public.course_voe_units where course_id = c) z;
+ -- 2 cycles before aXcelerate's class (to 24 months back), its class, and 2 more to reach 2 years ahead: 5 cycles of 6 units
+ perform pg_temp.chk('axcal2', 'the CoE master and the VoE calendar are built: 5 cycles of 6 units each, 2 years ahead and no more',
+  m.coe = 30 and m.voe = 30 and m.cyc = 5 and m.e >= v_ahead and m.e < v_ahead + 336
+  and (select cycles_planned from public.course_coe_timetables where course_id = c) = 5 and (select cycles_planned from public.course_voe_calendars where course_id = c) = 5,
+  m::text);
+ perform pg_temp.chk('axcal2', 'aXcelerate''s class keeps its own unit dates (cycle 3)',
+  (select min(start_date) from public.course_coe_units where course_id = c and cycle = 3) = v_first
+  and (select max(end_date) from public.course_coe_units where course_id = c and cycle = 3) = v_first + 6 * 56 - 1);
+ -- the VoE class of the same course: the calendars exist, nothing is overwritten
+ select updated_at into v_stamp from public.course_coe_timetables where course_id = c;
+ r := public.axcelerate_import_class(v_conn, v_run, a1, rec || jsonb_build_object('INSTANCEID', '990781', 'NAME', 'ZZ CAL2 class_VoE'), c, units, null, null);
+ perform pg_temp.chk('axcal2', 'a second class leaves the built calendars as they are',
+  r->>'action' = 'skipped' and (select updated_at from public.course_coe_timetables where course_id = c) = v_stamp
+  and (select count(*) from public.course_coe_units where course_id = c) = 30, r::text);
+ perform set_config('request.jwt.claims', '', true);
+ -- the daily extend: time passes (the last cycle is gone, so less than 2 years are covered): the next cycle follows the last one
+ delete from public.course_coe_units where course_id = c and cycle = 5; delete from public.course_voe_units where course_id = c and cycle = 5;
+ update public.course_voe_units set rates = array[15]::numeric[] where course_id = c and cycle = 4;
+ n := public.axcelerate_calendars_extend(c);
+ perform pg_temp.chk('axcal2', 'extend adds the next cycle to the CoE master and the VoE calendar, back to 2 years ahead',
+  n = 2 and (select max(cycle) from public.course_coe_units where course_id = c) = 5 and (select count(*) from public.course_voe_units where course_id = c and cycle = 5) = 6
+  and (select max(end_date) from public.course_coe_units where course_id = c) >= v_ahead, n::text);
+ perform pg_temp.chk('axcal2', 'the new cycle starts the day after the last one ends, same units, order and lengths, VoE rates kept',
+  (select min(start_date) from public.course_coe_units where course_id = c and cycle = 5) = (select max(end_date) from public.course_coe_units where course_id = c and cycle = 4) + 1
+  and not exists (select 1 from public.course_coe_units a join public.course_coe_units b on b.course_id = a.course_id and b.unit_id = a.unit_id and b.cycle = 5
+                   where a.course_id = c and a.cycle = 4 and (b.sort <> a.sort or b.end_date - b.start_date <> a.end_date - a.start_date))
+  and not exists (select 1 from public.course_voe_units where course_id = c and cycle = 5 and rates <> array[15]::numeric[])
+  and (select cycles_planned from public.course_coe_timetables where course_id = c) = 5);
+ n := public.axcelerate_calendars_extend(c);
+ perform pg_temp.chk('axcal2', 'extend again: nothing to add while 2 years are covered', n = 0, n::text);
+ -- a calendar made in Skyline (no import master) is never extended
+ n := public.axcelerate_calendars_extend(null);
+ perform pg_temp.chk('axcal2', 'a calendar made in Skyline is not extended',
+  (select count(*) from public.course_coe_units where course_id = 'zz-ce-axcal') = 1 and (select count(*) from public.course_voe_units where course_id = 'zz-ce-axcal') = 1);
+ perform pg_temp.chk('axcal2', 'the daily job is scheduled', exists (select 1 from cron.job where jobname = 'axcelerate-calendars-extend' and command like '%axcelerate_calendars_extend()%'));
+exception when others then perform set_config('request.jwt.claims', '', true); perform pg_temp.chk('axcal2', 'scenario ran', false, sqlerrm);
+end $axcal2$;
+-- DELETE-CLEANUP (20261205200000): a course delete takes its application-course rows whatever their tenant; every delete takes the
+-- aXcelerate links of what it removes and is in the hard-delete log; the DELETE confirmations list the students and aXcelerate records.
+do $del$
+declare v_ag uuid; v_conn uuid; sd uuid; se uuid; sf uuid; ap uuid; r jsonb; v_cnt jsonb;
+begin
+ begin
+  perform set_config('request.jwt.claims', '', true);
+  -- hosted has student_profiles.auth_user_id (the login step of Delete student with everything reads it); the lab replay has not: added for this rolled-back run
+  execute 'alter table public.student_profiles add column if not exists auth_user_id uuid';
+  execute 'alter function public.business_rule_evaluate(text, text, jsonb) rename to business_rule_evaluate_del0';
+  execute $f$create function public.business_rule_evaluate(p_scope_key text, p_identifier text, p_context jsonb) returns jsonb
+    language sql stable security definer set search_path to '' as $b$
+    select case when p_identifier = 'testing.allow_delete_students_courses' then 'true'::jsonb
+                else public.business_rule_evaluate_del0(p_scope_key, p_identifier, p_context) end $b$$f$;
+  insert into public.agencies(name, code) values ('ZZ CE delete agency', 'ZZ-CE-DEL') returning id into v_ag;
+  insert into public.cms_courses(id, slug, code, name, status) values ('zz-ce-del', 'zz-ce-del', 'ZZCEDEL', 'ZZ CE delete course', 'Draft');
+  sd := pg_temp.mk_student(v_ag, 'ZZ CE Delete Course Applicant'); se := pg_temp.mk_student(v_ag, 'ZZ CE Delete Testing'); sf := pg_temp.mk_student(v_ag, 'ZZ CE Delete Everything');
+  insert into public.enrollment_applications(agency_id, student_id) values (v_ag, sd) returning id into ap;
+  insert into public.enrollment_application_courses(application_id, course_id, tenant_id) values (ap, 'zz-ce-del', null);
+  select id into v_conn from public.integration_connections where connector_id = 'axcelerate' limit 1;
+  if v_conn is null then insert into public.integration_connections(connector_id, status) values ('axcelerate', 'connected') returning id into v_conn; end if;
+  insert into public.axcelerate_links(connection_id, entity, axcelerate_id, target_table, target_id, raw) values
+   (v_conn, 'course', '990101', 'public.cms_courses', 'zz-ce-del', '{"CODE": "ZZCEDEL", "NAME": "ZZ CE delete course"}'),
+   (v_conn, 'student', '990103', 'public.enrollment_students', se::text, '{"GIVENNAME": "ZZ CE", "SURNAME": "Delete Testing"}'),
+   (v_conn, 'student', '990104', 'public.enrollment_students', sf::text, '{"GIVENNAME": "ZZ CE", "SURNAME": "Delete Everything"}'),
+   (v_conn, 'qualification', '990105', 'public.intake_enrolments', gen_random_uuid()::text, '{"NAME": "already pointing at nothing"}');
+  perform set_config('request.jwt.claims', json_build_object('sub', 'ce000000-0000-0000-0000-0000000000a1', 'role', 'authenticated')::text, true);
+  -- course: the confirmation
+  r := public.admin_delete_course('zz-ce-del', null, true);
+  v_cnt := r->'counts';
+  perform pg_temp.chk('delete-cleanup', 'the course delete counts the application-course row with an empty tenant',
+   coalesce(v_cnt->>'enrollment_application_courses', v_cnt->>'public.enrollment_application_courses')::int = 1, r::text);
+  perform pg_temp.chk('delete-cleanup', 'the course DELETE confirmation lists the affected student and what of theirs goes',
+   exists (select 1 from jsonb_array_elements(r->'students') x where x->>'id' = sd::text and x->'what'->>0 like 'course ZZCEDEL on application%'), r::text);
+  perform pg_temp.chk('delete-cleanup', 'the course DELETE confirmation lists the aXcelerate record a re-import would bring back',
+   exists (select 1 from jsonb_array_elements(r->'axcelerate') x where x->>'axcelerateId' = '990101' and x->>'entity' = 'course' and x->>'label' = 'ZZ CE delete course'), r::text);
+  -- course: the delete
+  r := public.admin_delete_course('zz-ce-del', 'DELETE', false);
+  perform pg_temp.chk('delete-cleanup', 'the course delete removes the application-course row (empty tenant), keeps the application',
+   not exists (select 1 from public.enrollment_application_courses where course_id = 'zz-ce-del') and exists (select 1 from public.enrollment_applications where id = ap), r::text);
+  perform pg_temp.chk('delete-cleanup', 'the course''s aXcelerate link is deleted and the delete is logged with it',
+   not exists (select 1 from public.axcelerate_links where axcelerate_id = '990101')
+   and exists (select 1 from public.hard_delete_log where kind = 'course' and root_id = 'zz-ce-del' and (counts->>'public.axcelerate_links')::int = 1),
+   (select counts::text from public.hard_delete_log where kind = 'course' and root_id = 'zz-ce-del'));
+  -- student (testing delete)
+  r := public.admin_delete_student(se, null, true);
+  perform pg_temp.chk('delete-cleanup', 'the student DELETE confirmation lists the student and their aXcelerate record',
+   r->'students'->0->>'id' = se::text and r->'axcelerate'->0->>'axcelerateId' = '990103', r::text);
+  r := public.admin_delete_student(se, 'DELETE', false);
+  perform pg_temp.chk('delete-cleanup', 'the testing student delete removes the student''s aXcelerate link and logs it',
+   not exists (select 1 from public.axcelerate_links where axcelerate_id = '990103')
+   and exists (select 1 from public.hard_delete_log where kind = 'student' and root_id = se::text and (counts->>'public.axcelerate_links')::int = 1), r::text);
+  -- student (Delete student with everything)
+  r := public.admin_student_delete_preview(sf);
+  perform pg_temp.chk('delete-cleanup', 'the Delete student with everything confirmation lists the aXcelerate record',
+   exists (select 1 from jsonb_array_elements(r->'axcelerate') x where x->>'axcelerateId' = '990104' and x->>'label' = 'ZZ CE Delete Everything'), r::text);
+  r := public.admin_student_delete_all(sf, 'DELETE');
+  perform pg_temp.chk('delete-cleanup', 'Delete student with everything removes the aXcelerate link and writes the hard-delete log',
+   not exists (select 1 from public.axcelerate_links where axcelerate_id = '990104')
+   and exists (select 1 from public.hard_delete_log where kind = 'student' and root_id = sf::text and counts->>'path' = 'delete student with everything'
+               and (counts->>'public.axcelerate_links')::int = 1), r::text);
+  perform pg_temp.chk('delete-cleanup', 'a link that already pointed at nothing is not touched by a delete',
+   exists (select 1 from public.axcelerate_links where axcelerate_id = '990105'));
+  perform pg_temp.chk('delete-cleanup', 'the new helpers are not callable from the browser',
+   not has_function_privilege('authenticated', 'public.hard_delete_axcelerate_links()', 'execute')
+   and not has_function_privilege('authenticated', 'public.student_axcelerate_links(uuid)', 'execute')
+   and not has_function_privilege('authenticated', 'public.hard_delete_students()', 'execute'));
+  perform set_config('request.jwt.claims', '', true);
+  execute 'drop function public.business_rule_evaluate(text, text, jsonb)';
+  execute 'alter function public.business_rule_evaluate_del0(text, text, jsonb) rename to business_rule_evaluate';
+ exception when others then
+  perform set_config('request.jwt.claims', '', true);
+  perform pg_temp.chk('delete-cleanup', 'scenario ran', false, sqlerrm);
+ end;
+end $del$;
+-- STUDENT-DELETE-REGISTRATION (owner 2026-12-07, 20261207260000): a student with a CoE issued (CoE document, registration with evidence and
+-- history), an induction recorded and a placed Qualification deletes cleanly with "Delete student with everything"; the confirmation
+-- lists every table the delete touches, each row once; outside the purge the registration evidence stays append-only.
+do $delcoe$
+declare v_ag uuid; sx uuid; ap uuid; rg uuid; ix uuid; qx uuid; r jsonb; v_links jsonb; v_today date := public.course_intake_today();
+ c text := 'zz-ce-dcoe'; u text := 'zz-ce-dcoe-u1';
+begin
+ begin
+  perform set_config('rto.carry_over_planning', 'on', true);
+  insert into public.agencies(code) values ('ZZCEDCOE') returning id into v_ag;
+  insert into public.cms_courses(id, slug, delivery_mode_identifier, predominant_delivery_mode) values (c, c, 'YNN', 'I');
+  insert into public.cms_course_units(id, course_id, code, name, slit_hours, field_of_education_code, vet_flag) values (u, c, 'ZZDCOE1', 'ZZ delete CoE unit', 20, '080301', true);
+  insert into public.course_intakes(course_id, start_date, study_load) values (c, v_today, 'coe') returning id into ix;
+  sx := pg_temp.mk_student(v_ag, 'ZZ CE Delete CoE');
+  insert into public.enrollment_applications(agency_id, student_id) values (v_ag, sx) returning id into ap;
+  insert into public.enrollment_application_courses(application_id, course_id, tenant_id) values (ap, c, null);
+  insert into public.enrollment_registrations(application_id, tenant_id) values (ap, null) returning id into rg;
+  insert into public.enrollment_registration_evidence(registration_id, tenant_id, kind, description) values (rg, null, 'coe_document', 'ZZ CoE issued');
+  insert into public.enrollment_registration_history(registration_id, tenant_id, from_state, to_state, note) values (rg, null, 'draft', 'lodged', 'ZZ lodged');
+  insert into public.enrollment_coe_documents(application_id, tenant_id, registration_id, kind, file_name, size_bytes, sha256, content, issued_at)
+   values (ap, null, rg, 'coe', 'zz-coe.pdf', 8, repeat('a', 64), '\x2550444631'::bytea, now());
+  insert into public.application_inductions(application_id, inducted_on, note) values (ap, v_today, 'ZZ induction');
+  insert into public.intake_enrolments(student_id, intake_id, course_id, status, enrolment_type, study_reason_code, application_id)
+   values (sx, ix, c, 'active', 'CoE', '01', ap) returning id into qx;
+  insert into public.lms_intake_students(intake_id, student_id) values (ix, sx) on conflict do nothing;
+  insert into public.lms_unit_students(intake_id, unit_id, student_id, course_id, qualification_id) values (ix, u, sx, c, qx) on conflict do nothing;
+  insert into public.qualification_tasks(kind, title, enrolment_id, application_id, student_id) values ('place_manually', 'ZZ place', qx, ap, sx);
+  perform set_config('request.jwt.claims', json_build_object('sub', 'ce000000-0000-0000-0000-0000000000a1', 'role', 'authenticated')::text, true);
+  perform pg_temp.chk('delete-coe', 'outside the student delete, CoE registration evidence stays append-only',
+   (select count(*) from public.enrollment_registration_evidence where registration_id = rg) = 1);
+  begin
+   delete from public.enrollment_registration_evidence where registration_id = rg;
+   perform pg_temp.chk('delete-coe', 'a direct delete of registration evidence is refused', false);
+  exception when sqlstate '55000' then perform pg_temp.chk('delete-coe', 'a direct delete of registration evidence is refused', true);
+  end;
+  v_links := public.admin_student_delete_preview(sx)->'links';
+  perform pg_temp.chk('delete-coe', 'the confirmation lists the CoE registration evidence and history, the induction, the unit places and the Qualification once',
+   (select bool_and(exists (select 1 from jsonb_array_elements(v_links) x where x->>'table' = t))
+      from unnest(array['enrollment_registration_evidence', 'enrollment_registration_history', 'enrollment_registrations', 'enrollment_coe_documents',
+                        'application_inductions', 'lms_unit_students', 'lms_intake_students', 'qualification_tasks']) t)
+   and (select (x->>'count')::int from jsonb_array_elements(v_links) x where x->>'table' = 'intake_enrolments') = 1
+   and (select count(*) from jsonb_array_elements(v_links) x where x->>'table' = 'intake_enrolments') = 1, v_links::text);
+  r := public.admin_student_delete_all(sx, 'DELETE');
+  perform pg_temp.chk('delete-coe', 'Delete student with everything succeeds for a student with a CoE issued, induction recorded and a placed Qualification',
+   (r->>'deleted')::boolean and (r->>'applicationsDeleted')::int = 1, r::text);
+  perform pg_temp.chk('delete-coe', 'every listed record is gone',
+   not exists (select 1 from public.enrollment_students where id = sx) and not exists (select 1 from public.enrollment_applications where id = ap)
+   and not exists (select 1 from public.enrollment_registrations where id = rg)
+   and not exists (select 1 from public.enrollment_registration_evidence where registration_id = rg)
+   and not exists (select 1 from public.enrollment_registration_history where registration_id = rg)
+   and not exists (select 1 from public.enrollment_coe_documents where application_id = ap)
+   and not exists (select 1 from public.application_inductions where application_id = ap)
+   and not exists (select 1 from public.intake_enrolments where id = qx) and not exists (select 1 from public.lms_unit_students where student_id = sx)
+   and not exists (select 1 from public.lms_intake_students where student_id = sx) and not exists (select 1 from public.qualification_tasks where student_id = sx or application_id = ap));
+  perform pg_temp.chk('delete-coe', 'the delete path has no DELETE without WHERE (the API''s safe-update guard refuses it; psql does not load that guard)',
+   (select bool_and(pg_get_functiondef(f::regprocedure) !~* 'delete\s+from\s+[a-z0-9_.]+\s*;') from unnest(array['public.admin_student_delete_plan(uuid)', 'public.admin_student_links(uuid)',
+      'public.admin_student_delete_preview(uuid)', 'public.admin_student_delete_all(uuid,text)', 'public.admin_student_purge(uuid,text)']) f));
+  perform pg_temp.chk('delete-coe', 'the delete is in the hard-delete log',
+   exists (select 1 from public.hard_delete_log where kind = 'student' and root_id = sx::text));
+  perform set_config('request.jwt.claims', '', true);
+ exception when others then
+  perform set_config('request.jwt.claims', '', true);
+  perform pg_temp.chk('delete-coe', 'scenario ran', false, sqlerrm);
+ end;
+end $delcoe$;
+-- EMAIL-IN-USE-WHERE (owner 2026-12-08): a student's portal sign-in goes with the student when it has no other role; a sign-in that is also
+-- a CMS user keeps its account; removing only the portal link (student kept) keeps the sign-in.
+do $dellogin$
+declare v_ag uuid; s1 uuid; s2 uuid; s3 uuid; p1 uuid; p2 uuid; p3 uuid; r jsonb; v_plan jsonb;
+ u1 uuid := 'ce000000-0000-0000-0000-00000000dd01'; u2 uuid := 'ce000000-0000-0000-0000-00000000dd02'; u3 uuid := 'ce000000-0000-0000-0000-00000000dd03';
+begin
+ begin
+  insert into public.agencies(code) values ('ZZCELOGIN') returning id into v_ag;
+  insert into auth.users(id, email, email_confirmed_at, raw_user_meta_data, aud, role) values
+   (u1, 'zz.ce.login1@example.test', now(), '{}', 'authenticated', 'authenticated'),
+   (u2, 'zz.ce.login2@example.test', now(), '{}', 'authenticated', 'authenticated'),
+   (u3, 'zz.ce.login3@example.test', now(), '{}', 'authenticated', 'authenticated');
+  insert into public.cms_users(id, name, email, role, status, auth_user_id, must_change_password)
+   values ('zz-ce-login2', 'ZZ CE Login Two', 'zz.ce.login2.cms@example.test', 'Editor', 'Active', u2, false);
+  s1 := pg_temp.mk_student(v_ag, 'ZZ CE Login One'); s2 := pg_temp.mk_student(v_ag, 'ZZ CE Login Two'); s3 := pg_temp.mk_student(v_ag, 'ZZ CE Login Three');
+  insert into public.portal_profiles(auth_user_id, email) values (u1, 'zz.ce.login1@example.test') returning id into p1;
+  insert into public.portal_profiles(auth_user_id, email) values (u2, 'zz.ce.login2@example.test') returning id into p2;
+  insert into public.portal_profiles(auth_user_id, email) values (u3, 'zz.ce.login3@example.test') returning id into p3;
+  insert into public.agency_memberships(user_id, agency_id, role, student_id) values (p1, v_ag, 'student', s1), (p2, v_ag, 'student', s2), (p3, v_ag, 'student', s3);
+  perform set_config('request.jwt.claims', json_build_object('sub', 'ce000000-0000-0000-0000-0000000000a1', 'role', 'authenticated')::text, true);
+  v_plan := public.admin_student_delete_preview(s1)->'links';
+  perform pg_temp.chk('delete-login', 'the Delete confirmation lists the student''s portal sign-in',
+   exists (select 1 from jsonb_array_elements(v_plan) x where x->>'table' = 'portal_profiles' and (x->>'count')::int = 1), v_plan::text);
+  r := public.admin_student_delete_all(s1, 'DELETE');
+  perform pg_temp.chk('delete-login', 'Delete student with everything removes the portal profile and the sign-in account (no other role)',
+   not exists (select 1 from public.portal_profiles where id = p1) and not exists (select 1 from auth.users where id = u1), r::text);
+  perform pg_temp.chk('delete-login', 'the removal is audited',
+   exists (select 1 from public.portal_audit_log where action = 'portal_login_removed' and target_id = p1::text and (detail->>'signInRemoved')::boolean));
+  r := public.admin_student_delete_all(s2, 'DELETE');
+  perform pg_temp.chk('delete-login', 'a sign-in that is also a CMS user keeps its account (the portal profile goes)',
+   not exists (select 1 from public.portal_profiles where id = p2) and exists (select 1 from auth.users where id = u2), r::text);
+  delete from public.agency_memberships where user_id = p3;
+  perform pg_temp.chk('delete-login', 'removing only the portal link (student kept) keeps the sign-in',
+   exists (select 1 from public.portal_profiles where id = p3) and exists (select 1 from auth.users where id = u3));
+  perform pg_temp.chk('delete-login', 'nobody calls the removal functions through the API',
+   not has_function_privilege('authenticated', 'skyline_private.portal_login_remove(uuid)', 'execute')
+   and not has_function_privilege('authenticated', 'skyline_private.auth_login_remove(uuid)', 'execute'));
+  perform set_config('request.jwt.claims', '', true);
+ exception when others then
+  perform set_config('request.jwt.claims', '', true);
+  perform pg_temp.chk('delete-login', 'scenario ran', false, sqlerrm);
+ end;
+end $dellogin$;
+-- EMAIL-IN-USE-WHERE: only an Admin or RTO Manager is told which record holds an email.
+do $emailwhere$
+declare r jsonb;
+begin
+ begin
+  insert into public.cms_users(id, name, email, role, status, must_change_password)
+   values ('zz-ce-where', 'ZZ CE Where', 'zz.ce.where@example.test', 'Editor', 'Active', false);
+  perform set_config('request.jwt.claims', json_build_object('sub', 'ce000000-0000-0000-0000-0000000000a1', 'role', 'authenticated')::text, true);
+  r := public.find_student_by_email('zz.ce.where@example.test');
+  perform pg_temp.chk('email-where', 'an Admin is told the CMS user that holds the email, with its id for the drawer link',
+   r->>'status' = 'in_use' and r->>'detail' like 'Used by a CMS user (Administration › Users): ZZ CE Where.%'
+   and r->'where'->>'table' = 'cms_users' and r->'where'->>'ref' = 'zz-ce-where', r::text);
+  perform set_config('request.jwt.claims', json_build_object('sub', gen_random_uuid(), 'role', 'authenticated')::text, true);
+  r := public.find_student_by_email('zz.ce.where@example.test');
+  perform pg_temp.chk('email-where', 'anyone else gets only "already in use"', r->>'status' = 'in_use' and r->'detail' = 'null'::jsonb and r->'where' = 'null'::jsonb, r::text);
+  perform set_config('request.jwt.claims', '', true);
+ exception when others then
+  perform set_config('request.jwt.claims', '', true);
+  perform pg_temp.chk('email-where', 'scenario ran', false, sqlerrm);
+ end;
+end $emailwhere$;
+-- AXCELERATE-COURSE-SIDES (20261205210000), AXCELERATE-SIDE-FROM-STUDENT (20261206030000): a course offers only the sides its Skyline
+-- students are on (each student's side from their visa; the class name is never read); a side with no student loses its empty batches and
+-- intakes and is not offered; nothing is removed while the course has no student.
+do $axsides$
+declare c text := 'zz-ce-axsides'; v_conn uuid; iC uuid; iV uuid; gV uuid; bV uuid; v jsonb; x jsonb; v_today date := (now() at time zone 'Australia/Melbourne')::date;
+begin
+ insert into public.cms_courses(id, slug, code, name, status) values (c, c, 'ZZAXSIDE', 'ZZ CE course sides', 'Draft');
+ insert into public.cms_course_units(id, course_id, code, name, is_active) values ('zz-ce-axsides-u1', c, 'ZZSIDEU1', 'ZZ side unit', true);
+ select id into v_conn from public.integration_connections where connector_id = 'axcelerate' limit 1;
+ if v_conn is null then insert into public.integration_connections(connector_id, status) values ('axcelerate', 'connected') returning id into v_conn; end if;
+ insert into public.cms_permissions(user_id, permission) values ('ce000000-0000-0000-0000-0000000000a1', 'axcelerate.import') on conflict do nothing;
+ perform set_config('request.jwt.claims', json_build_object('sub', 'ce000000-0000-0000-0000-0000000000a1', 'role', 'authenticated')::text, true);
+ insert into public.axcelerate_links(connection_id, entity, axcelerate_id, target_table, target_id) values (v_conn, 'course', 'zz-axsides', 'public.cms_courses', c);
+ insert into public.course_intakes(course_id, start_date, study_load) values (c, v_today, 'coe') returning id into iC;
+ insert into public.course_intakes(course_id, start_date, study_load) values (c, v_today, 'voe') returning id into iV;
+ insert into public.axcelerate_links(connection_id, entity, axcelerate_id, target_table, target_id, raw) values
+  (v_conn, 'class', 'zz-axs-1', 'public.course_intakes', iC::text, jsonb_build_object('NAME', 'ZZ 2026_CoE', 'PARTICIPANTS', '5', 'FINISHDATE', to_char(v_today + 90, 'YYYY-MM-DD') || ' 00:00')),
+  (v_conn, 'class', 'zz-axs-2', 'public.course_intakes', iV::text, jsonb_build_object('NAME', 'ZZ 2024_VoE', 'PARTICIPANTS', '4', 'FINISHDATE', to_char(v_today - 30, 'YYYY-MM-DD') || ' 00:00')),
+  (v_conn, 'class', 'zz-axs-3', 'public.course_intakes', iC::text, jsonb_build_object('NAME', 'ZZ JAN 2026 -G1', 'PARTICIPANTS', '3', 'FINISHDATE', to_char(v_today + 30, 'YYYY-MM-DD') || ' 00:00')),
+  (v_conn, 'class', 'zz-axs-4', 'public.course_intakes', iV::text, jsonb_build_object('NAME', 'ZZ VoE- G2', 'PARTICIPANTS', '0'));
+ -- AXCELERATE-SIDE-FROM-STUDENT (20261206030000): the class name is never read; a side is needed when a Skyline student is on it.
+ v := public.axcelerate_course_sides(c);
+ perform pg_temp.chk('axsides', 'only running / coming classes with students are listed; no class needs a side; no side needed without students',
+   jsonb_array_length(v->'classes') = 2 and (v->>'unknown')::integer = 0 and v->'needed' = '[]'::jsonb, v::text);
+ v := public.axcelerate_course_sides_apply(c);
+ perform pg_temp.chk('axsides', 'nothing is removed while the course has no student',
+   v->>'status' = 'wait' and not exists (select 1 from public.course_calendar_sides_off o where o.course_id = c), v::text);
+ insert into public.intake_enrolments(student_id, intake_id, course_id, status, enrolment_type, study_reason_code)
+  values (pg_temp.mk_student((select id from public.agencies order by created_at limit 1), 'ZZ CE sides student'), iC, c, 'tentative', 'CoE', '01');
+ v := public.axcelerate_course_sides(c);
+ perform pg_temp.chk('axsides', 'a side is needed when a Skyline student is on it', v->'needed' = '["coe"]'::jsonb, v::text);
+ insert into public.cohort_groups(course_id, calendar, name, start_date) values (c, 'voe', 'ZZ CE sides VoE intake', v_today) returning id into gV;
+ insert into public.intake_batches(intake_id, code, name, course_id, cohort_type, calendar, group_id, status, start_date)
+  values (iV, 'ZZSV', 'ZZ CE sides VoE', c, 'regular', 'voe', gV, 'planned', v_today) returning id into bV;
+ v := public.axcelerate_course_sides_apply(c);
+ select y into x from jsonb_array_elements(v->'sides') y where y->>'calendar' = 'voe';
+ perform pg_temp.chk('axsides', 'an empty side not needed is removed: its batch and intake go, it is not offered',
+   v->>'status' = 'done' and x->>'action' = 'removed' and (x->>'batches')::integer >= 1
+   and (select archived_at is not null from public.intake_batches where id = bV) and (select archived_at is not null from public.cohort_groups where id = gV)
+   and (select status from public.course_intakes where id = iV) = 'closed' and (select status from public.course_intakes where id = iC) <> 'closed'
+   and v->'off' = '["voe"]'::jsonb and not public.course_side_offered(c, 'voe') and public.course_side_offered(c, 'coe'), v::text);
+ perform pg_temp.chk('axsides', 'the setup no longer needs the VoE side (one side is enough)',
+   public.course_setup_gaps(c) = array['Save the Master CoE or VoE calendar.'],
+   array_to_string(public.course_setup_gaps(c), ' | '));
+ v := public.axcelerate_calendar_request(c, array['coe', 'voe']);
+ perform pg_temp.chk('axsides', 'only the offered side''s master calendar is asked for and built',
+   v->'requested' = '["coe"]'::jsonb and public.axcelerate_course_calendars_chosen(c) = array['coe'], v::text);
+ select y into x from jsonb_array_elements(public.axcelerate_setup_courses()) y where y->>'courseId' = c;
+ perform pg_temp.chk('axsides', 'the readiness list says which side is not offered and how many classes need a side',
+   (x->>'voeOff')::boolean and not (x->>'coeOff')::boolean and (x->>'chooseSides')::integer = 0, coalesce(x::text, 'missing'));
+ v := public.axcelerate_course_weeks(c);
+ perform pg_temp.chk('axsides', 'the weekly calendars skip a side not offered',
+   exists (select 1 from jsonb_array_elements(v) y where y->>'calendar' = 'voe' and y->>'action' = 'off'), v::text);
+ perform pg_temp.chk('axsides', 'intake_onboard skips a side not offered',
+   pg_get_functiondef('public.intake_onboard(text, text)'::regprocedure) like '%course_side_offered(p_course, cal)%');
+ perform pg_temp.chk('axsides', 'a side not offered comes back when a student on it is imported',
+   pg_get_functiondef('public.axcelerate_import_class(uuid, uuid, uuid, jsonb, text, jsonb, uuid, uuid)'::regprocedure)
+     like '%delete from public.course_calendar_sides_off o where o.course_id = p_course and o.calendar = current_setting(''axcelerate.class_side'', true)%');
+ perform set_config('axcelerate.class_side', 'voe', true);
+ perform pg_temp.chk('axsides', 'while a student is imported only their class''s side is built, without a request',
+   public.axcelerate_course_calendars_chosen('zz-ce-axweeks') = array['voe'] and public.axcelerate_course_setup_allowed('zz-ce-axweeks'));
+ perform set_config('axcelerate.class_side', '', true);
+ perform pg_temp.chk('axsides', 'the import and the check take the student''s side (their visa), never the class name',
+   pg_get_functiondef('public.axcelerate_import_class(uuid, uuid, uuid, jsonb, text, jsonb, uuid, uuid)'::regprocedure) like '%coalesce(public.axcelerate_run_calendar(p_run), ''coe'')%'
+   and pg_get_functiondef('public.axcelerate_import_class(uuid, uuid, uuid, jsonb, text, jsonb, uuid, uuid)'::regprocedure) not like '%axcelerate_name_side%'
+   and pg_get_functiondef('public.axcelerate_import_class(uuid, uuid, uuid, jsonb, text, jsonb, uuid, uuid)'::regprocedure) not like '%VOE([^A-Z]%'
+   and pg_get_functiondef('public.axcelerate_precheck_student(uuid, uuid, uuid, jsonb, jsonb)'::regprocedure) not like '%axcelerate_name_side%');
+ perform pg_temp.chk('axsides', 'a new unit allocation takes the student''s own aXcelerate unit dates',
+   pg_get_functiondef('public.axcelerate_import_unit_results_full(uuid, uuid, uuid, uuid, jsonb)'::regprocedure) like '%values (i.id, v_unit, e.student_id, i.course_id, v_ps, v_pe, v_batch%');
+ perform set_config('request.jwt.claims', '', true);
+ perform pg_temp.chk('axsides', 'the new functions are refused to anonymous callers',
+   not has_function_privilege('anon', 'public.axcelerate_course_sides_apply(text)', 'execute') and not has_function_privilege('anon', 'public.axcelerate_class_side_set(text, text)', 'execute')
+   and not has_function_privilege('anon', 'public.axcelerate_calendar_request(text, text[])', 'execute'));
+ -- AXCELERATE-REACTIVATE-ON-HOLD (20261205220000): an imported student's side with every Regular batch on hold is turned back to Active
+ declare r1 uuid; p1 uuid; k1 uuid; r2 uuid; t text; names text[]; begin
+  insert into public.intake_batches(intake_id, code, name, course_id, cohort_type, calendar, status, start_date)
+   values (iV, 'ZZAXR-1', 'ZZ axsides VoE regular', c, 'regular', 'voe', 'planned', v_today) returning id into r1;
+  insert into public.intake_batches(intake_id, code, name, course_id, cohort_type, calendar, status, start_date)
+   values (iV, 'ZZAXP-1', 'ZZ axsides VoE prereq', c, 'prerequisite', 'voe', 'planned', v_today) returning id into p1;
+  insert into public.intake_batches(intake_id, code, name, course_id, cohort_type, calendar, status, start_date)
+   values (iV, 'ZZAXK-1', 'ZZ axsides VoE catch-up', c, 'catch_up', 'voe', 'planned', v_today) returning id into k1;
+  update public.intake_batches set is_active = false, held_at = now() where id in (r1, p1, k1);
+  t := null; perform set_config('axcelerate.reactivate', k1::text, true);
+  begin perform public.batch_set_active(r1, true); exception when others then t := sqlerrm; end;
+  perform set_config('axcelerate.reactivate', '', true);
+  perform pg_temp.chk('reactivate-on-hold', 'a caller who is not an Admin cannot activate a batch the import did not name', t like '%Only an Admin or RTO Manager%', t);
+  names := public.axcelerate_side_reactivate(c, 'voe', 'ce000000-0000-0000-0000-0000000000a1');
+  perform pg_temp.chk('reactivate-on-hold', 'the side''s on-hold Regular and PreReq batches are Active again; the catch-up batch stays on hold',
+   (select is_active and held_at is null from public.intake_batches where id = r1) and (select is_active from public.intake_batches where id = p1)
+   and not (select is_active from public.intake_batches where id = k1) and cardinality(names) = 2, names::text);
+  insert into public.intake_batches(intake_id, code, name, course_id, cohort_type, calendar, status, start_date)
+   values (iV, 'ZZAXR-2', 'ZZ axsides VoE regular 2', c, 'regular', 'voe', 'planned', v_today) returning id into r2;
+  update public.intake_batches set is_active = false, held_at = now() where id = r2;
+  names := public.axcelerate_side_reactivate(c, 'voe', null);
+  perform pg_temp.chk('reactivate-on-hold', 'nothing is reactivated while the side has an active Regular batch',
+   cardinality(names) = 0 and not (select is_active from public.intake_batches where id = r2), names::text);
+  perform pg_temp.chk('reactivate-on-hold', 'the import and the check reactivate; the function is not callable from the browser',
+   not has_function_privilege('authenticated', 'public.axcelerate_side_reactivate(text, text, uuid)', 'execute')
+   and pg_get_functiondef('public.axcelerate_import_qualification(uuid, uuid, uuid, uuid, jsonb, uuid)'::regprocedure) like '%axcelerate_side_reactivate%'
+   and pg_get_functiondef('public.axcelerate_precheck_student(uuid, uuid, uuid, jsonb, jsonb)'::regprocedure) like '%importing the student turns them back to Active%');
+ exception when others then perform pg_temp.chk('reactivate-on-hold', 'scenario ran', false, sqlerrm);
+ end;
+exception when others then perform set_config('request.jwt.claims', '', true); perform pg_temp.chk('axsides', 'scenario ran', false, sqlerrm);
+end $axsides$;
+-- CE-TAP (owner 2026-12-03): TAP lines the suite runner counts (staff-lab.mjs sql: "1..N", "ok", "not ok"); a NOT RUN scenario is a
+-- "#" line, outside the plan, so it is reported but never counted as passed or failed.
+create temp table ce_tap as
+ select row_number() over (order by n) as k, r.* from ce_results r where r.name not like 'NOT RUN:%';
+select '1..' || count(*) from ce_tap;
+select case when ok then 'ok ' else 'not ok ' end || k || ' - ' || scenario || ': ' || name
+       || case when not ok and detail is not null then E'\n# ' || replace(left(detail, 300), E'\n', ' ') else '' end
+  from ce_tap order by k;
+select '# ' || scenario || ': ' || name || coalesce(' (' || detail || ')', '') from ce_results where name like 'NOT RUN:%' order by n;
+select '# passed ' || count(*) filter (where ok) || ', failed ' || count(*) filter (where not ok) || ' of ' || count(*) from ce_tap;
+-- BATCH-CHANGE-STUDENT (owner 2026-12-06, 20261206060000): an Admin moves a student to another batch of the same kind, course and calendar.
+do $bc$ declare d text; begin
+ d := pg_get_functiondef('public.batch_change_student(uuid,uuid,uuid,text)'::regprocedure);
+ perform pg_temp.chk('batch-change', 'batch_change_student is security definer and admin only',
+  (select prosecdef from pg_proc where oid = 'public.batch_change_student(uuid,uuid,uuid,text)'::regprocedure) and d like '%if not public.batch_admin() then%');
+ perform pg_temp.chk('batch-change', 'a reason is required', d like '%Give a reason for the change of batch.%');
+ perform pg_temp.chk('batch-change', 'only a batch of the same kind, course and calendar', d like '%A student moves to a batch of the same kind%' and d like '%same course and calendar (CoE / VoE)%');
+ perform pg_temp.chk('batch-change', 'units still to come move to the same unit, same cycle first', d like '%order by (coalesce(n.cycle, 1) = coalesce(a.cycle, 1)) desc%');
+ perform pg_temp.chk('batch-change', 'anon cannot run it', not has_function_privilege('anon', 'public.batch_change_student(uuid,uuid,uuid,text)', 'execute'));
+end $bc$;
+-- SUGGEST-WEEK + AUTO-PARALLEL-BATCH (owner 2026-12-08, 20261208110000 / 110100): business rule lms.parallel_batch_auto, off by default.
+do $sw$ declare d text; begin
+ perform pg_temp.chk('suggest-week', 'lms.parallel_batch_auto is registered and off by default', exists (select 1 from public.business_rules where identifier = 'lms.parallel_batch_auto') and not public.parallel_batch_auto_on());
+ d := pg_get_functiondef('public.intake_enrol_student(uuid,uuid,date,date,text,uuid,uuid)'::regprocedure);
+ perform pg_temp.chk('suggest-week', 'a full intake with the rule on makes the extra batch, else refuses with the suggestion',
+  d like '%public.parallel_batch_auto_create(g.id, ''regular'')%' and d like '%Batch is full – review the suggested extra batch%');
+ perform pg_temp.chk('suggest-week', 'the suggestions are read-only and admin only', (select provolatile = 's' from pg_proc where oid = 'public.master_week_suggest(text,text,jsonb)'::regprocedure)
+  and pg_get_functiondef('public.parallel_week_suggest(uuid,text)'::regprocedure) like '%if not public.batch_admin() then%');
+ perform pg_temp.chk('suggest-week', 'a new enrolment starts in a batch with a free seat', pg_get_functiondef('public.intake_enrolments_batch_sync()'::regprocedure) like '%public.batch_with_seat(v_first)%');
+ perform pg_temp.chk('suggest-week', 'anon cannot run them', not has_function_privilege('anon', 'public.parallel_batch_auto_create(uuid,text)', 'execute')
+  and not has_function_privilege('anon', 'public.master_week_suggest(text,text,jsonb)', 'execute'));
+end $sw$;
+-- COURSE-ENROLMENT-PAUSE (owner 2026-12-08): pause a side, new students refused, the rest unaffected, reopen date
+do $ep$
+declare c text; ok boolean;
+begin
+ perform pg_temp.chk('enrolment-pause', 'one open pause per course side', exists (select 1 from pg_indexes where indexname = 'course_enrolment_pauses_open'));
+ perform pg_temp.chk('enrolment-pause', 'the guards are wired (submit, course, new Qualification)', (select count(*) from pg_trigger where tgname in ('a000_enrolment_pause_submit', 'a000_enrolment_pause_course', 'zz0_enrolment_pause')) = 3);
+ perform pg_temp.chk('enrolment-pause', 'anon cannot pause, reopen or call the guard', not has_function_privilege('anon', 'public.course_enrolment_pause(text,text,text,date)', 'execute')
+   and not has_function_privilege('anon', 'public.course_enrolment_reopen(text,text)', 'execute') and not has_function_privilege('authenticated', 'public.course_enrolment_guard(text,text,uuid,uuid,text)', 'execute'));
+ select id into c from public.cms_courses order by id limit 1;
+ if c is not null then
+  insert into public.course_enrolment_pauses(course_id, calendar, reason, reopen_on) values (c, 'coe', 'Suite', current_date - 1);
+  perform pg_temp.chk('enrolment-pause', 'paused CoE is closed, VoE stays open', not public.course_enrolment_open(c, 'coe') and public.course_enrolment_open(c, 'voe') and public.course_enrolment_open(c, null));
+  begin perform public.course_enrolment_guard(c, 'coe', gen_random_uuid(), null, 'enrol'); ok := false;
+  exception when others then ok := sqlerrm like 'Not taking new enrolments right now%'; end;
+  perform pg_temp.chk('enrolment-pause', 'a new student is refused with the message', ok);
+  perform pg_temp.chk('enrolment-pause', 'the reopen date reopens through the daily job', public.course_enrolment_reopen_due() >= 1 and public.course_enrolment_open(c, 'coe'));
+  delete from public.course_enrolment_pauses where course_id = c and reason = 'Suite';
+ end if;
+end $ep$;
+
+-- COURSE-DEFAULT-ROOM (owner 2026-12-09): the course's default room is the exact room the Admin picked; only an Admin / RTO Manager sets it, logged.
+do $cdr$
+declare v_c text; v_r1 uuid; v_r2 uuid; v_off uuid; t text; v_n integer;
+begin
+ select id into v_c from public.cms_courses order by id limit 1;
+ select id into v_r1 from public.classrooms where is_active order by name limit 1;
+ select id into v_r2 from public.classrooms where is_active and id <> v_r1 order by name limit 1;
+ perform set_config('request.jwt.claims', '', true);
+ begin perform public.course_default_room_set(v_c, v_r1); t := 'accepted'; exception when others then t := 'refused: ' || sqlerrm; end;
+ perform pg_temp.chk('course-default-room', 'anyone who is not an Admin / RTO Manager is refused', t like 'refused: Admins and RTO Managers only%', t);
+ perform set_config('request.jwt.claims', json_build_object('sub', 'ce000000-0000-0000-0000-0000000000e1', 'role', 'authenticated')::text, true);
+ perform public.course_default_room_set(v_c, v_r1);
+ perform public.course_default_room_set(v_c, coalesce(v_r2, v_r1));
+ select count(*) into v_n from public.lms_audit_log where action = 'course_default_room_set' and entity_id = v_c;
+ perform pg_temp.chk('course-default-room', 'the Admin''s room is kept (the latest is the main room, one main per course) and each change is logged',
+  (select room_id from public.course_default_rooms where course_id = v_c and is_main) = coalesce(v_r2, v_r1) and (select count(*) from public.course_default_rooms where course_id = v_c and is_main) = 1
+  and v_n = case when v_r2 is null then 1 else 2 end, 'audit rows ' || v_n);
+ -- COURSE-ROOMS-MANY (owner 2026-12-09, 20261209460000): a course has many rooms, one main; the list replaces the course's rooms
+ perform public.course_rooms_set(v_c, array[v_r1, coalesce(v_r2, v_r1)], coalesce(v_r2, v_r1));
+ perform pg_temp.chk('course-rooms-many', 'a course keeps several rooms with one main room',
+  (select count(*) from public.course_default_rooms where course_id = v_c) = case when v_r2 is null then 1 else 2 end
+  and (select room_id from public.course_default_rooms where course_id = v_c and is_main) = coalesce(v_r2, v_r1));
+ perform public.course_rooms_set(v_c, array[v_r1], null);
+ perform pg_temp.chk('course-rooms-many', 'a room taken off the list is removed and the main moves to a room still on it',
+  (select array_agg(room_id) from public.course_default_rooms where course_id = v_c) = array[v_r1] and (select is_main from public.course_default_rooms where course_id = v_c and room_id = v_r1));
+ begin perform public.course_rooms_set(v_c, array[v_r1], coalesce(v_r2, gen_random_uuid())); t := 'accepted'; exception when others then t := 'refused: ' || sqlerrm; end;
+ perform pg_temp.chk('course-rooms-many', 'the main room must be on the list', t like 'refused: The main room must be one of the course''s rooms%', t);
+ perform pg_temp.chk('course-rooms-many', 'the course''s rooms come first in the room picker',
+  coalesce((select (x->>'tier')::int from jsonb_array_elements(public.course_room_candidates_x(v_c, 'theory', current_date + 400, '06:00', '06:30', null)) x where (x->>'roomId')::uuid = v_r1 limit 1), 0) = 0);
+ insert into public.classrooms(name, is_active, location_id) select 'ZZ CDR closed room', false, location_id from public.classrooms where id = v_r1 returning id into v_off;
+ begin perform public.course_default_room_set(v_c, v_off); t := 'accepted'; exception when others then t := 'refused: ' || sqlerrm; end;
+ perform pg_temp.chk('course-default-room', 'an inactive room is refused', t like 'refused: Room not found or not active%', t);
+ perform pg_temp.chk('course-default-room', 'staff read the table; the browser cannot write it',
+  has_table_privilege('authenticated', 'public.course_default_rooms', 'select') and not has_table_privilege('authenticated', 'public.course_default_rooms', 'insert')
+  and not has_function_privilege('anon', 'public.course_default_room_set(text, uuid)', 'execute'));
+ begin perform public.course_rooms_set(v_c, array[v_off], null); t := 'accepted'; exception when others then t := 'refused: ' || sqlerrm; end;
+ perform pg_temp.chk('course-rooms-many', 'an inactive room is refused in the list', t like 'refused: Room not found or not active%', t);
+ perform pg_temp.chk('course-rooms-many', 'anon cannot set a course''s rooms', not has_function_privilege('anon', 'public.course_rooms_set(text, uuid[], uuid)', 'execute'));
+end $cdr$;
+
+-- COURSE-TRAINERS-ONLY (owner 2026-12-09): only a course's confirmed trainers on its classes and batches; a Trainer needs courses.
+do $cto$
+declare v_c text := 'zz-ce-cto-course'; v_u text := 'zz-ce-cto-unit'; v_tr uuid; v_other uuid; v_b uuid; v_s uuid; t text; v_id uuid; v_i uuid;
+begin
+ perform set_config('request.jwt.claims', json_build_object('sub', 'ce000000-0000-0000-0000-0000000000e1', 'role', 'authenticated')::text, true);
+ perform set_config('axcelerate.importing', '', true); -- not an import: an import links the trainer instead of refusing
+ insert into public.cms_courses(id, slug, delivery_mode_identifier, predominant_delivery_mode) values (v_c, v_c, 'YNN', 'I');
+ insert into public.cms_course_units(id, course_id, code, name, slit_hours, field_of_education_code, vet_flag) values (v_u, v_c, 'ZZCTO', 'CTO unit', 20, '080301', true);
+ insert into hr.staff_profiles(first_name, last_name, email, status) values ('ZZ', 'CTO Linked', 'zz.cto.tr@example.test', 'active') returning id into v_tr;
+ insert into hr.staff_profiles(first_name, last_name, email, status) values ('ZZ', 'CTO Other', 'zz.cto.other@example.test', 'active') returning id into v_other;
+ insert into public.course_trainers(course_id, staff_id, status, source) values (v_c, v_tr, 'confirmed', 'manual'), (v_c, v_other, 'suggested', 'skyline');
+ insert into public.course_intakes(course_id, start_date, study_load) values (v_c, current_date + 30, 'coe') returning id into v_i;
+ insert into public.intake_batches(intake_id, code, name, course_id, cohort_type, calendar, status, start_date)
+  values (v_i, 'ZZCTO', 'ZZ CTO batch', v_c, 'catch_up', 'coe', 'planned', current_date + 30) returning id into v_b;
+ insert into public.class_sessions(session_date, start_time, end_time, session_type, unit_id, status, intake_id, trainer_id)
+  values (current_date + 31, '09:00', '13:00', 'theory', v_u, 'scheduled', v_i, v_tr) returning id into v_s;
+ perform pg_temp.chk('course-trainers-only', 'a confirmed course trainer can be put on the course''s class', (select trainer_id from public.class_sessions where id = v_s) = v_tr);
+ begin update public.class_sessions set trainer_id = v_other where id = v_s; t := 'accepted'; exception when others then t := 'refused: ' || sqlerrm; end;
+ perform pg_temp.chk('course-trainers-only', 'a trainer not linked (only suggested) is refused on the class', t like 'refused: ZZ CTO Other is not a trainer of%', t);
+ begin update public.intake_batches set default_trainer_id = v_other where id = v_b; t := 'accepted'; exception when others then t := 'refused: ' || sqlerrm; end;
+ perform pg_temp.chk('course-trainers-only', 'and as the batch''s trainer', t like 'refused:%is not a trainer of%', t);
+ begin insert into public.batch_week_times(batch_id, weekday, place, start_time, end_time, trainer_id) values (v_b, 2, 1, '09:00', '13:00', v_other); t := 'accepted';
+ exception when others then t := 'refused: ' || sqlerrm; end;
+ perform pg_temp.chk('course-trainers-only', 'and on the batch''s weekly timetable', t like 'refused:%is not a trainer of%', t);
+ perform pg_temp.chk('course-trainers-only', 'automatic assignment offers confirmed course trainers only',
+  not exists (select 1 from jsonb_array_elements(public.course_trainer_candidates_x(v_c, current_date + 40, '09:00', '13:00', null)) x where (x->>'staffId')::uuid = v_other));
+ perform pg_temp.chk('course-trainers-only', 'the room / trainer pickers list confirmed course trainers only',
+  not exists (select 1 from jsonb_array_elements(public.batch_resources_options(v_b, 'batch', null, null)->'trainers') x where (x->>'id')::uuid = v_other)
+  and position('ct.status = ''confirmed''' in pg_get_functiondef('public.placement_resource_options(text,jsonb,integer)'::regprocedure)) > 0);
+ update public.course_trainers set status = 'confirmed' where course_id = v_c and staff_id = v_other;
+ update public.class_sessions set trainer_id = v_other where id = v_s;
+ perform pg_temp.chk('course-trainers-only', 'once linked, the trainer is accepted', (select trainer_id from public.class_sessions where id = v_s) = v_other);
+ -- An active Trainer needs at least one course (Add as Active now).
+ begin
+  v_id := public.hr_admin_emp_save(null, jsonb_build_object('firstName', 'ZZ', 'lastName', 'CTO New', 'email', 'zz.cto.new@example.test', 'phone', '', 'roleType', 'trainer'));
+  t := 'accepted';
+ exception when others then t := 'refused: ' || sqlerrm; end;
+ perform pg_temp.chk('course-trainers-only', 'a Trainer added as Active without courses is refused', t like 'refused: Pick the courses this trainer teaches%', t);
+ begin
+  v_id := public.hr_admin_emp_save(null, jsonb_build_object('firstName', 'ZZ', 'lastName', 'CTO New', 'email', 'zz.cto.new@example.test', 'phone', '', 'roleType', 'trainer', 'courseIds', jsonb_build_array(v_c)));
+  t := 'accepted';
+ exception when others then t := 'refused: ' || sqlerrm; end;
+ perform pg_temp.chk('course-trainers-only', 'with a course it is saved and linked', t = 'accepted'
+  and exists (select 1 from public.course_trainers where staff_id = v_id and course_id = v_c and status = 'confirmed'), t);
+ perform pg_temp.chk('course-trainers-only', 'activation and reactivation check the courses',
+  position('COURSE-TRAINERS-ONLY' in pg_get_functiondef('public.hr_admin_staff_activate_account(uuid,text,date,uuid,boolean)'::regprocedure)) > 0
+  and position('COURSE-TRAINERS-ONLY' in pg_get_functiondef('public.hr_admin_staff_activate(uuid,text)'::regprocedure)) > 0);
+exception when others then perform pg_temp.chk('course-trainers-only', 'scenario ran', false, sqlerrm);
+end $cto$;
+-- ROOM-SEATS (owner 2026-12-09, 20261209411000): a room is made active only with its seats.
+do $rs$ declare v_r uuid; t text; v_l uuid := (select location_id from public.classrooms where location_id is not null limit 1); begin
+ perform set_config('axcelerate.importing', '', true);
+ begin insert into public.classrooms(name, is_active, location_id) values ('ZZ RS no seats', true, v_l); t := 'accepted'; exception when others then t := 'refused: ' || sqlerrm; end;
+ perform pg_temp.chk('room-seats', 'a new active room without seats is refused', t = 'refused: Enter the number of seats for ZZ RS no seats before making it active.', t);
+ insert into public.classrooms(name, is_active, location_id) values ('ZZ RS draft', false, v_l) returning id into v_r;
+ perform pg_temp.chk('room-seats', 'an inactive room may be saved without seats', v_r is not null);
+ begin update public.classrooms set is_active = true where id = v_r; t := 'accepted'; exception when others then t := 'refused: ' || sqlerrm; end;
+ perform pg_temp.chk('room-seats', 'switching it on without seats is refused', t like 'refused: Enter the number of seats%', t);
+ begin update public.classrooms set capacity = 0 where id = v_r; t := 'accepted'; exception when others then t := 'refused: ' || sqlerrm; end;
+ perform pg_temp.chk('room-seats', 'seats must be 1 or more', t = 'refused: Seats must be 1 or more.', t);
+ update public.classrooms set capacity = 20, is_active = true where id = v_r;
+ perform pg_temp.chk('room-seats', 'with seats it is switched on', (select is_active from public.classrooms where id = v_r));
+ begin update public.classrooms set capacity = null where id = v_r; t := 'accepted'; exception when others then t := 'refused: ' || sqlerrm; end;
+ perform pg_temp.chk('room-seats', 'an active room cannot lose its seats', t like 'refused: Enter the number of seats%', t);
+ perform set_config('axcelerate.importing', 'on', true);
+ insert into public.classrooms(name, is_active, location_id) values ('ZZ RS import', true, v_l) returning id into v_r;
+ perform pg_temp.chk('room-seats', 'the aXcelerate import may still create its placeholder room (staff add the seats)', v_r is not null);
+ perform set_config('axcelerate.importing', '', true);
+exception when others then perform set_config('axcelerate.importing', '', true); perform pg_temp.chk('room-seats', 'scenario ran', false, sqlerrm);
+end $rs$;
+
+-- INACTIVE-PULLED (owner 2026-12-09): an inactive room leaves upcoming classes; an inactive trainer leaves upcoming classes and their courses.
+do $ip$ declare c record; v_past uuid; v_course text; begin
+ select s.id, s.room_id, s.trainer_id into c from public.class_sessions s join public.classrooms r on r.id = s.room_id
+  where s.session_date > current_date + 1 and s.status <> 'cancelled' and s.trainer_id is not null and r.is_active limit 1;
+ if c.id is null then perform pg_temp.chk('inactive-pulled', 'a future class with a room and a trainer exists', false, 'none in the fixtures'); return; end if;
+ -- a past class in the same room keeps it
+ insert into public.class_sessions select (jsonb_populate_record(null::public.class_sessions,
+   to_jsonb(s) || jsonb_build_object('id', gen_random_uuid(), 'session_date', current_date - 30, 'status', 'scheduled', 'joined_session_id', null))).*
+  from public.class_sessions s where s.id = c.id returning id into v_past;
+ update public.classrooms set capacity = coalesce(capacity, 20), is_active = false where id = c.room_id;
+ perform pg_temp.chk('inactive-pulled', 'an inactive room is taken out of upcoming classes', (select room_id from public.class_sessions where id = c.id) is null);
+ perform pg_temp.chk('inactive-pulled', 'no upcoming class keeps the inactive room', not exists (select 1 from public.class_sessions where room_id = c.room_id and session_date >= current_date and status <> 'cancelled'));
+ perform pg_temp.chk('inactive-pulled', 'past classes keep the room', (select room_id from public.class_sessions where id = v_past) = c.room_id);
+ perform pg_temp.chk('inactive-pulled', 'weekly timetables no longer use it', not exists (select 1 from public.intake_class_times where room_id = c.room_id) and not exists (select 1 from public.batch_week_times where room_id = c.room_id));
+ update public.classrooms set is_active = true where id = c.room_id;
+ select ct.course_id into v_course from public.course_trainers ct where ct.staff_id = c.trainer_id and ct.status = 'confirmed' limit 1;
+ update hr.staff_profiles set status = 'inactive' where id = c.trainer_id and status = 'active';
+ perform pg_temp.chk('inactive-pulled', 'an inactive trainer is taken out of upcoming classes', not exists (select 1 from public.class_sessions where trainer_id = c.trainer_id and session_date >= current_date and status <> 'cancelled'));
+ perform pg_temp.chk('inactive-pulled', 'an inactive trainer is pulled out of every course', not exists (select 1 from public.course_trainers where staff_id = c.trainer_id and status <> 'removed'), coalesce(v_course, 'no course'));
+ perform pg_temp.chk('inactive-pulled', 'batches and unit runs no longer name them', not exists (select 1 from public.intake_batches where default_trainer_id = c.trainer_id and (end_date is null or end_date >= current_date))
+   and not exists (select 1 from public.intake_class_times where trainer_id = c.trainer_id) and not exists (select 1 from public.batch_week_times where trainer_id = c.trainer_id));
+ update hr.staff_profiles set status = 'active' where id = c.trainer_id;
+ delete from public.class_sessions where id = v_past;
+exception when others then perform pg_temp.chk('inactive-pulled', 'scenario ran', false, sqlerrm);
+end $ip$;
+
+-- NO-AUTO-ALLOCATION (owner 2026-12-09, 20261209430000): rule lms.auto_allocation off by default; no student placed, no room or trainer
+-- picked by itself; a class with no students holds no room or trainer whatever changes; a booked class keeps its own.
+do $na$ declare c record; v_tr uuid; v_res jsonb; begin
+ perform pg_temp.chk('no-auto-allocation', 'lms.auto_allocation is registered and off by default',
+  exists (select 1 from public.business_rules where identifier = 'lms.auto_allocation') and not public.auto_allocation_on());
+ perform pg_temp.chk('no-auto-allocation', 'the placement sweep places nobody', public.rto_auto_place_sweep() = 0);
+ perform pg_temp.chk('no-auto-allocation', 'an extra batch is not made by itself', not public.parallel_batch_auto_on());
+ select s.id, s.batch_id into c from public.class_sessions s where s.soft and s.session_date > current_date and s.status <> 'cancelled' and s.batch_id is not null limit 1;
+ if c.id is not null then
+  select staff_id into v_tr from public.course_trainers where status = 'confirmed' limit 1;
+  perform set_config('lms.admin_override', 'on', true);
+  update public.class_sessions set trainer_id = v_tr where id = c.id;
+  perform set_config('lms.admin_override', '', true);
+  perform pg_temp.chk('no-auto-allocation', 'a class with no students keeps no trainer even when one is set on it', (select trainer_id from public.class_sessions where id = c.id) is null);
+ end if;
+ select s.id, s.batch_id, s.trainer_id into c from public.class_sessions s
+  where not s.soft and s.session_date > current_date and s.status <> 'cancelled' and s.batch_id is not null and s.trainer_id is not null limit 1;
+ if c.id is not null then
+  perform set_config('lms.admin_override', 'on', true);
+  update public.class_sessions set room_id = null, resources_manual = false where id = c.id;
+  perform set_config('lms.admin_override', '', true);
+  v_res := public.batch_soft_sync(c.batch_id);
+  perform pg_temp.chk('no-auto-allocation', 'a booked class keeps its own trainer and gets no room picked from the course''s lists',
+   (select trainer_id from public.class_sessions where id = c.id) = c.trainer_id and coalesce((v_res->>'roomsSwapped')::int, 0) = 0
+   and coalesce((v_res->>'trainersSwapped')::int, 0) = 0, v_res::text);
+ end if;
+exception when others then perform pg_temp.chk('no-auto-allocation', 'scenario ran', false, sqlerrm);
+end $na$;
+
+do $report$ begin if current_setting('skyline.suite_report', true) = 'raise' then
+  raise exception 'SUITE passed=% failed=% :: %', (select count(*) filter (where ok) from ce_results), (select count(*) filter (where not ok) from ce_results),
+   (select coalesce(string_agg(scenario || ':' || name || coalesce(' [' || detail || ']', ''), ' | ' order by n) filter (where not ok), 'none') from ce_results);
+ end if; end $report$;
+rollback;

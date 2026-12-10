@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useState } from "react";
+import LoadingState from "@/components/ui/LoadingState";
 import { Button } from "@/pages/admin/components/ui";
 import { getTimeStatus, punch, type PunchKind, type TimeStatus } from "@/lib/hrmsApi";
 import { FLAG_LABEL, PUNCH_LABEL, STATE_LABEL, elapsedLabel, fmtDate, fmtTime, minutesToHm, tzAbbrev } from "@/lib/hrTime";
@@ -38,7 +39,8 @@ export default function PunchCard({ onChange }: { onChange?: () => void } = {}) 
   return (
     <div data-testid="my-hr-punch">
       {error ? <p role="alert" className={`mb-3 ${ALERT}`} data-testid="punch-error">{error}</p> : null}
-      {!status ? <p className="text-sm text-foreground-600">Loading…</p> : (
+      {/* // rule-policy: technical loading-states 2026-12-03 owner (LOADING-STATES): loading skeleton or error while data loads; no configurable value. */}
+      {!status ? (error ? null : <LoadingState variant="panel" rows={2} label="Loading your punch status" />) : (
         <>
           <div className="flex flex-wrap items-center justify-between gap-3">
             <div>
@@ -52,11 +54,13 @@ export default function PunchCard({ onChange }: { onChange?: () => void } = {}) 
                 </p>
               ) : null}
             </div>
-            <div className="flex flex-wrap gap-2">
-              {status.nextKinds.map((k) => (
-                <Button key={k} variant={k === "punch_in" || k === "break_end" ? "primary" : "outline"} disabled={busy} onClick={() => void doPunch(k)} data-testid={`punch-${k}`} className="min-w-[8rem]">
-                  {PUNCH_LABEL[k]}
-                </Button>
+            <div className="flex w-full flex-wrap gap-2 sm:w-auto">
+              {/* // rule-policy: technical daily-punch 2026-12-06 owner (DAILY-PUNCH): staff punch in once a day and out at the end; no break or class punches (an open break can still be ended); no configurable value. */}
+              {status.nextKinds.filter((k) => k === "punch_in" || k === "punch_out" || (onBreak && k === "break_end")).map((k) => (
+                <button key={k} type="button" disabled={busy} onClick={() => void doPunch(k)} data-testid={`punch-${k}`}
+                  className={`flex min-h-16 w-full items-center justify-center gap-2 rounded-2xl px-8 text-xl font-semibold text-white shadow-sm disabled:opacity-60 sm:w-auto sm:min-w-[14rem] ${k === "punch_out" ? "bg-red-600 hover:bg-red-700" : "bg-green-600 hover:bg-green-700"}`}>
+                  <i className={k === "punch_out" ? "ri-logout-box-r-line" : "ri-login-box-line"} aria-hidden="true" />{k === "punch_in" ? "Punch in" : k === "punch_out" ? "Punch out" : PUNCH_LABEL[k]}
+                </button>
               ))}
             </div>
           </div>

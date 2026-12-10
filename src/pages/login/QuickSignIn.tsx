@@ -97,7 +97,7 @@ function PhoneCode({ create, onSignedIn, onCancel }: { create: boolean; onSigned
         <form onSubmit={(e) => void send(e)} className="space-y-3" noValidate>
           <div>
             <label htmlFor="quick-phone" className="mb-1.5 block text-label font-medium text-foreground-800">Mobile number</label>
-            <PhoneInput id="quick-phone" name="quick-phone" value={phone} placeholder="041 234 5678" />
+            <PhoneInput kind="mobile" id="quick-phone" name="quick-phone" value={phone} placeholder="0412 345 678" />
           </div>
           {error ? <p className="text-xs text-primary-700" role="alert">{error}</p> : null}
           <div className="flex gap-2">

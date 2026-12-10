@@ -1,9 +1,13 @@
+import { RecordDrawer } from "@/router/recordDrawer";
 import { Link, Outlet, useLocation, useNavigate } from "react-router-dom";
-import { useState } from "react";
+import { useEffect, useState } from "react";
+import { supabase } from "@/pages/admin/lib/supabase";
 import { usePortalAuth } from "@/pages/agency/lib/portalAuthContext";
 import { discardDrafts, unsavedDraftKeys } from "@/lib/assessment/autosave";
 import { ROLE_LABELS } from "@/pages/agency/lib/portalData";
 import WorkspaceShell, { type NavEntry } from "@/pages/agency/components/WorkspaceShell";
+import { PaymentNoticeBanner } from "@/components/finance/PaymentNotices";
+import { PrivacyNoticeGate } from "@/components/portal/PrivacyNoticeGate";
 
 // Agency roles get a short list: the workspace holds the business profile, agents and candidates.
 // Profile, sign-out and notifications live in the header; "Add candidate" lives in the workspace.
@@ -16,17 +20,29 @@ const AGENCY_NAV: NavEntry[] = [
 ];
 
 // A student sees their own applications and documents only.
+// PORTAL-MENU-SPLIT (owner, 2026-12-04): My record is My Qualification; its Profile, Fees and Progress & attendance tabs are menu entries
+// (My Profile, My fees, My attendance); My study plan is no longer on the menu (its address opens My Qualification).
 const STUDENT_NAV: NavEntry[] = [
   { to: "/agency/applications", label: "My applications", icon: "ri-file-list-3-line", end: true },
-  { to: "/agency/qualification", label: "My qualification", icon: "ri-graduation-cap-line" },
+  { to: "/agency/qualification", label: "My Qualification", icon: "ri-graduation-cap-line" },
+  { to: "/agency/profile", label: "My Profile", icon: "ri-user-line" },
+  // FEES-PAYMENTS-NAME (owner 2026-12-09): "My fees" is "Fees & payments".
+  { to: "/agency/fees", label: "Fees & payments", icon: "ri-bill-line" },
+  // rule-policy: technical portal-menu-split 2026-12-04 owner (PORTAL-MENU-SPLIT): portal menu and page names; no configurable value.
+  { to: "/agency/attendance", label: "My attendance", icon: "ri-user-follow-line" },
+  // rule-policy: technical my-hours 2026-12-06 owner (MY-HOURS): menu link to the student's hours and classes; no configurable value.
+  { to: "/agency/hours", label: "My hours & classes", icon: "ri-timer-line" },
   { to: "/agency/learning", label: "My learning", icon: "ri-book-open-line" },
-  { to: "/agency/timetable", label: "My timetable", icon: "ri-calendar-2-line" },
   { to: "/agency/assessments", label: "My assessments", icon: "ri-edit-box-line" },
   { to: "/agency/documents", label: "My documents", icon: "ri-folder-3-line" },
   { to: "/agency/messages", label: "Messages", icon: "ri-chat-3-line" },
   { to: "/agency/bookings", label: "Bookings", icon: "ri-calendar-check-line" },
   { to: "/agency/tickets", label: "Support tickets", icon: "ri-customer-service-2-line" },
 ];
+
+// MY-UNITS-WITH-CLASSES (owner, 2026-12-04: "my application seems clutter fix ui"): the header names the page the student is on.
+const studentPageName = (pathname: string) =>
+  STUDENT_NAV.filter((n) => pathname === n.to || pathname.startsWith(`${n.to}/`)).sort((a, b) => b.to.length - a.to.length)[0]?.label ?? "Student Portal";
 
 const SLIT_NAV: NavEntry[] = [
   { to: "/agency/dashboard", label: "Dashboard", icon: "ri-dashboard-3-line" },
@@ -47,7 +63,10 @@ const CRUMB_LABELS: Record<string, string> = {
   documents: "Documents",
   assessments: "Assessments",
   learning: "My learning",
-  qualification: "My qualification",
+  qualification: "My Qualification",
+  fees: "Fees & payments",
+  // rule-policy: technical portal-menu-split 2026-12-04 owner (PORTAL-MENU-SPLIT): portal menu and page names; no configurable value.
+  attendance: "My attendance",
   timetable: "My timetable",
   messages: "Messages",
   notifications: "Notifications",
@@ -89,9 +108,31 @@ export default function PortalLayout() {
     { to: "/agency/students", label: role === "agency_admin" ? `${ours} Students`.trim() : "My students", icon: "ri-user-3-line" },
     { ...entry, label: role === "agency_admin" ? `${ours} Applications`.trim() : "My applications" },
   ] : [entry]);
-  const nav = isSlit ? SLIT_NAV : isStudent ? STUDENT_NAV : role === "agency_admin" ? [...agencyNav, { to: "/agency/users", label: selectedScope?.tenantId ? "Institution agents" : "Agents", icon: "ri-group-line" }] : agencyNav;
+  // STUDENT-APPLICATION-ONLY (owner 2026-12-08: "student must see only application"): until the student has a Qualification
+  // (enrolled), the portal is My applications only; the other student pages open once they are enrolled.
+  // rule-policy: technical student-application-only 2026-12-08 owner (STUDENT-APPLICATION-ONLY): applicants see My applications only; no configurable value.
+  const [enrolled, setEnrolled] = useState<boolean | null>(null);
+  useEffect(() => {
+    if (!isStudent) return undefined;
+    let live = true;
+    void supabase.rpc("portal_my_qualifications").then(({ data, error }) => {
+      // A failed read never locks an enrolled student out: the full menu shows.
+      // rule-policy: technical student-application-only 2026-12-08 owner (STUDENT-APPLICATION-ONLY): applicants see My applications only; no configurable value.
+      if (live) setEnrolled(error ? true : Array.isArray(data) && data.length > 0);
+    });
+    return () => { live = false; };
+  }, [isStudent, scopeEpoch]);
+  // rule-policy: technical student-application-only 2026-12-08 owner (STUDENT-APPLICATION-ONLY): applicants see My applications only; no configurable value.
+  const applicantOnly = isStudent && enrolled !== true;
+  const applicantPath = (path: string) => path.startsWith("/agency/applications") || path.startsWith("/agency/notifications");
+  useEffect(() => {
+    // rule-policy: technical student-application-only 2026-12-08 owner (STUDENT-APPLICATION-ONLY): applicants see My applications only; no configurable value.
+    if (isStudent && enrolled === false && !applicantPath(location.pathname)) navigate("/agency/applications", { replace: true });
+  }, [isStudent, enrolled, location.pathname, navigate]);
+  const nav = isSlit ? SLIT_NAV : isStudent ? (applicantOnly ? STUDENT_NAV.filter((entry) => entry.to === "/agency/applications") : STUDENT_NAV) : role === "agency_admin" ? [...agencyNav, { to: "/agency/users", label: selectedScope?.tenantId ? "Institution agents" : "Agents", icon: "ri-group-line" }] : agencyNav;
   const crumbs = buildCrumbs(location.pathname).map((crumb, index) => (index === 0 && isStudent ? { ...crumb, label: "Student Portal" } : crumb));
-  const workspaceName = isSlit ? selectedScope?.tenantId ? selectedScope.name : "SLIT Administration" : isStudent ? "My applications" : agency?.name || "Agency";
+  // rule-policy: technical my-units-with-classes 2026-12-04 owner (MY-UNITS-WITH-CLASSES): the student's units with their class days; fixed layout, no configurable value.
+  const workspaceName = isSlit ? selectedScope?.tenantId ? selectedScope.name : "SLIT Administration" : isStudent ? studentPageName(location.pathname) : agency?.name || "Agency";
 
   // assessment answers still waiting to be saved (kept in this browser): the student is asked before signing out (owner 2026-11-26)
   const [unsavedAsk, setUnsavedAsk] = useState(false);
@@ -129,7 +170,12 @@ export default function PortalLayout() {
       crumbs={crumbs}
       onSignOut={() => void handleSignOut()}
     >
+      {/* PAYMENT-PLANS (owner 2026-12-07): payment notices on the portal instead of emails. */}
+      {isStudent ? <PaymentNoticeBanner /> : null}
+      {/* AVETMISS-81-READINESS (owner 2026-12-09): the NCVER privacy notice until the student has acknowledged it. */}
+      {isStudent ? <PrivacyNoticeGate /> : null}
       <Outlet key={scopeEpoch} />
+      <RecordDrawer area="agency" />
       {unsavedAsk ? <div className="fixed inset-0 z-[80] flex items-center justify-center bg-black/40 p-4" role="dialog" aria-modal="true" aria-labelledby="signout-unsaved-title" data-testid="signout-unsaved">
         <div className="w-full max-w-md rounded-xl bg-white p-5 shadow-xl">
           <h2 id="signout-unsaved-title" className="text-base font-semibold text-foreground-900">You have unsaved answers</h2>

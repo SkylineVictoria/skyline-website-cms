@@ -3,6 +3,7 @@ import { RejectedDocumentError, uploadValidatedDocument } from "@/lib/validatedD
 import { documentFileProblem, documentLimits, DOCUMENT_LIMITS, type DocumentLimits } from "../../../../supabase/functions/_shared/validation/person";
 import { onRules, ruleList, ruleNumber } from "@/lib/businessRules";
 import { supabase } from "@/pages/admin/lib/supabase";
+import { EMAIL_TAKEN_MESSAGE, type EmailWhere } from "@/lib/identity/email";
 import { countPortalMetric } from "@/pages/agency/lib/devMetrics";
 import type { ApplicationStatus } from "@/pages/agency/lib/portalData";
 
@@ -64,7 +65,15 @@ export interface ApplicationCourseRow {
   intakeId?: string;
   /** Discount on this course's fees in the offer letter, 0 to 100 (enrollment_application_courses.discount_percent). */
   discountPercent?: number;
+  /** COURSE-ENROLMENT-PAUSE (portal_course_options): false when both sides are paused; the course is shown but cannot be picked. */
+  available?: boolean;
+  unavailableReason?: string | null;
+  /** COURSE-ENROLMENT-PAUSE: per calendar side, false while that side is paused. */
+  enrolment?: { coe?: boolean; voe?: boolean };
 }
+
+/** Courses that can be picked now (not fully paused). */
+export const pickableCourses = (rows: ApplicationCourseRow[]) => rows.filter((row) => row.available !== false);
 
 export interface ApplicationListRow {
   id: string;
@@ -224,7 +233,8 @@ function addToBucket(bucket: StatBucket, status: ApplicationStatus): void {
   else if (status === "submitted") bucket.submitted += 1;
   else if (status === "offer_accepted") bucket.offerAccepted += 1;
   else if (status === "action_required") bucket.actionRequired += 1;
-  else if (status === "enrolled") bucket.enrolled += 1;
+  // rule-policy: technical awaiting-induction 2026-12-07 owner (AWAITING-INDUCTION): Awaiting induction sits with CoE / VoE issued and Enrolled; status keys only, no configurable value.
+  else if (status === "awaiting_induction" || status === "enrolled") bucket.enrolled += 1;
 }
 
 /** Totals + agency-wise and agent-wise breakdowns for a set of applications. */
@@ -250,7 +260,8 @@ export function summarizeApplications(rows: ApplicationListRow[]): DashboardStat
     else if (row.status === "submitted") stats.submitted += 1;
     else if (row.status === "offer_accepted") stats.offerAccepted += 1;
     else if (row.status === "action_required") stats.actionRequired += 1;
-    else if (row.status === "enrolled") stats.enrolled += 1;
+    // rule-policy: technical awaiting-induction 2026-12-07 owner (AWAITING-INDUCTION): Awaiting induction sits with CoE / VoE issued and Enrolled; status keys only, no configurable value.
+    else if (row.status === "awaiting_induction" || row.status === "enrolled") stats.enrolled += 1;
 
     if (row.agencyId) {
       const bucket = agencies.get(row.agencyId) ?? emptyBucket(row.agencyId, row.agencyName || "Agency");
@@ -537,12 +548,22 @@ export async function searchStudents(query: string, limit = 12): Promise<Student
  * The application email step (20261113230000): free = a new student; student = one the caller may start an application for
  * (reuse it, never a second one); taken = another student the caller cannot see (only the generic message is shown).
  */
-export type StudentEmailLookup = { status: "free" } | { status: "student"; id: string; fullName: string } | { status: "taken" };
+export type StudentEmailLookup = { status: "free" } | { status: "student"; id: string; fullName: string } | { status: "taken" } // rule-policy: technical student-email-step-one-role the email step's answers (free / student / taken / in_use); no configurable value.
+  // rule-policy: technical student-email-step-one-role STUDENT-EMAIL-STEP-ONE-ROLE (20261203190000): another role holds the email; the save's own sentence (and, for CMS staff, where); no configurable value.
+  | { status: "in_use"; message: string; detail: string | null; where: EmailWhere | null };
 export async function findStudentByEmail(email: string): Promise<StudentEmailLookup> {
   const { data, error } = await supabase.rpc("find_student_by_email", { p_email: email });
   if (error) throw new Error(error.message, { cause: error });
   const row = (data ?? {}) as Record<string, unknown>;
   if (row.status === "student" && row.id) return { status: "student", id: str(row.id), fullName: str(row.full_name) };
+  // rule-policy: technical student-email-step-one-role STUDENT-EMAIL-STEP-ONE-ROLE (owner 2026-12-03): the step shows the save's words; no configurable value.
+  if (row.status === "in_use") {
+    // EMAIL-IN-USE-WHERE: the server names the record only to an Admin or RTO Manager
+    const w = row.where && typeof row.where === "object" ? row.where as Record<string, unknown> : null;
+    const where = w && w.ref ? { kind: str(w.kind), table: str(w.table), ref: str(w.ref), name: str(w.name), place: str(w.place) } : null;
+    // rule-policy: technical email-in-use-where 2026-12-08 owner (EMAIL-IN-USE-WHERE): one email one role; a student's sign-in goes with them; where an email is used, for Admin / RTO Manager only; no configurable value.
+    return { status: "in_use", message: str(row.message) || EMAIL_TAKEN_MESSAGE, detail: row.detail ? str(row.detail) : null, where };
+  }
   return row.status === "free" ? { status: "free" } : { status: "taken" };
 }
 
@@ -902,16 +923,18 @@ export const setDepositAutoRemind = (applicationId: string, on: boolean) => rpcO
 
 const rpcOrThrow = async <T>(name: string, args: Record<string, unknown>): Promise<T> => {
   const { data, error } = await supabase.rpc(name, args);
-  if (error) throw new Error(error.message);
+  // The hint travels with the error (COURSE-ENROLMENT-PAUSE: 'enrolment_paused' offers an Admin "Enrol anyway").
+  if (error) throw Object.assign(new Error(error.message), { hint: error.hint ?? null });
   return data as T;
 };
 
 /** Who the offer letter will go to and why, and whether the declaration needs a staff note (staff only). */
 export const offerLetterRecipient = (applicationId: string) => rpcOrThrow<OfferRecipient>("portal_offer_letter_recipient", { p_application: applicationId });
 /** Send offer letter: the PDF (template or upload, base64), an optional message and, for a declaration mismatch, the staff note. */
-export const issueOfferLetter = (input: { applicationId: string; source: "template" | "upload"; fileName: string; contentBase64: string; templateId?: string | null; message?: string; overrideNote?: string }) =>
+// COURSE-ENROLMENT-PAUSE: overrideReason (Admin "Enrol anyway") calls the override overload, audited as enrolment_pause_override.
+export const issueOfferLetter = (input: { applicationId: string; source: "template" | "upload"; fileName: string; contentBase64: string; templateId?: string | null; message?: string; overrideNote?: string; overrideReason?: string }) =>
   rpcOrThrow<{ id: string }>("portal_offer_letter_issue", { p_application: input.applicationId, p_source: input.source, p_file_name: input.fileName, p_content_base64: input.contentBase64,
-    p_template: input.templateId ?? null, p_message: input.message ?? "", p_override_note: input.overrideNote ?? "" });
+    p_template: input.templateId ?? null, p_message: input.message ?? "", p_override_note: input.overrideNote ?? "", ...(input.overrideReason ? { p_override_reason: input.overrideReason } : {}) });
 export const resendOfferLetter = (applicationId: string, note = "") => rpcOrThrow<void>("portal_offer_letter_resend", { p_application: applicationId, p_note: note });
 export const currentOfferLetter = (applicationId: string) => rpcOrThrow<OfferLetter | null>("portal_offer_letter_current", { p_application: applicationId });
 export const offerLetterList = (applicationId: string) =>
@@ -956,10 +979,41 @@ export const changeApplicationStatus = (applicationId: string, action: string, p
   rpcOrThrow<{ status: string; label: string; from?: string; undoable?: boolean }>("change_application_status", { p_application: applicationId, p_action: action, p_payload: payload });
 /** Undo (the toast, 15 seconds) of the caller's last change with a reason. */
 export const revertApplicationStatus = (applicationId: string) => rpcOrThrow<{ status: string; label: string }>("revert_application_status", { p_application: applicationId });
-/** Issue CoE / VoE in one step: the document (PDF, base64), its number and issue date, a note; the status moves to CoE / VoE issued. */
-export const issueCoeVoe = (input: { applicationId: string; kind: "coe" | "voe"; number: string; issueDate: string; fileName: string; contentBase64: string; note: string; notify: boolean }) =>
-  rpcOrThrow<{ documentId: string; status?: string; label?: string }>("issue_coe_voe", { p_application: input.applicationId, p_kind: input.kind, p_number: input.number, p_issue_date: input.issueDate,
-    p_file_name: input.fileName, p_content: input.contentBase64, p_note: input.note, p_notify: input.notify });
+/**
+ * Issue CoE / VoE in one step: the document (PDF, base64), its number and issue date, a note. The status moves to CoE / VoE issued and
+ * on to Awaiting induction (the Qualification is created); with no verified registration the issue records and verifies it
+ * (20261207220000).
+ */
+export const issueCoeVoe = (input: { applicationId: string; kind: "coe" | "voe"; number: string; issueDate: string; fileName: string; contentBase64: string; note: string; notify: boolean; overrideReason?: string }) =>
+  // rule-policy: technical awaiting-induction 2026-12-07 owner (AWAITING-INDUCTION): Awaiting induction sits with CoE / VoE issued and Enrolled; status keys only, no configurable value.
+  rpcOrThrow<{ documentId: string; status?: string; label?: string; registrationRecorded?: boolean }>("issue_coe_voe", { p_application: input.applicationId, p_kind: input.kind, p_number: input.number, p_issue_date: input.issueDate,
+    p_file_name: input.fileName, p_content: input.contentBase64, p_note: input.note, p_notify: input.notify, ...(input.overrideReason ? { p_override_reason: input.overrideReason } : {}) });
+/** What Issue CoE / VoE still needs, before it is pressed (issue_coe_voe_check): each item with ok and why. */
+export interface CoeIssueCheck {
+  ready: boolean;
+  /** link "usi": the item is fixed on the application's USI panel (a verified USI); otherwise on the application. */
+  items: { key: string; ok: boolean; label: string; detail: string; link?: string }[];
+  registration: { id?: string; state: string; coeNumber?: string | null };
+  /** Set while no registration is verified: the number becomes the registration's CoE number and must match it. */
+  numberPattern: string | null;
+  registrationNote: string;
+  /** COE-DOMESTIC-GUARD: an Australian / NZ citizen or permanent resident gets a VoE only (residencyNote says which). */
+  domestic?: boolean;
+  residencyNote?: string | null;
+}
+export const issueCoeVoeCheck = (applicationId: string) => rpcOrThrow<CoeIssueCheck>("issue_coe_voe_check", { p_application: applicationId });
+/** What Record induction returns: the application's new status and each Qualification it started (or left to start on its start date). */
+export interface InductionResult {
+  status: string; label: string; qualifications: { id: string; status: string; startsOn: string | null }[];
+  /** INDUCTION-PLACEMENT: recorded, but a Qualification could not start (staff task "Induction done: placement needs attention"). */
+  placementPending?: boolean; placementProblem?: string | null;
+}
+/**
+ * Record induction (AWAITING-INDUCTION, owner 2026-12-07): the induction date (not in the future) and an optional note. The Qualification
+ * starts on the later of the induction date and its start date and the application becomes Active (application_record_induction).
+ */
+export const recordInduction = (input: { applicationId: string; inductedOn: string; note: string }) =>
+  rpcOrThrow<InductionResult>("application_record_induction", { p_application: input.applicationId, p_inducted_on: input.inductedOn, p_note: input.note });
 
 /* --------------------------------------------------------------- Agents */
 

@@ -1,3 +1,4 @@
+import { useOverlayRoot } from "@/router/recordDrawerCore";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 import { Link } from "react-router-dom";
@@ -13,6 +14,7 @@ export function Drawer({ open, title, onClose, children, footer, width = "max-w-
   open: boolean; title: string; onClose: () => void; children: ReactNode; footer?: ReactNode; width?: string;
   /** The stacking layer (a drawer opened over a portal dialog needs a higher one, e.g. "z-[100]"). */ zIndex?: string;
 }) {
+  const overlayRoot = useOverlayRoot();
   const ref = useRef<HTMLDivElement>(null);
   useEffect(() => {
     if (!open) return;
@@ -33,13 +35,14 @@ export function Drawer({ open, title, onClose, children, footer, width = "max-w-
       <div className={`drawer-in relative flex h-full w-full ${width} flex-col bg-background-50 shadow-xl`}>
         <div className="flex items-center justify-between border-b border-background-200 px-5 py-4">
           <h2 className="font-heading text-lg font-semibold text-foreground-950">{title}</h2>
-          <button type="button" onClick={onClose} className="rounded-md p-1 text-foreground-500 hover:bg-background-100" aria-label="Close"><i className="ri-close-line text-xl" aria-hidden="true" /></button>
+          {/* DRAWER-CLOSE-BUTTON (owner, 2026-12-07: "check all drawers and insert a cancel button"): a plain Close button on the right */}
+          <button type="button" onClick={onClose} className="inline-flex h-9 items-center gap-1 rounded-lg border border-background-300 bg-white px-2.5 text-sm font-semibold text-foreground-700 hover:bg-background-100" aria-label="Close" title="Close (Esc)"><i className="ri-close-line text-lg" aria-hidden="true" />Close</button>
         </div>
         <div className="flex-1 space-y-4 overflow-y-auto px-5 py-4">{children}</div>
         {footer ? <div className="flex flex-wrap justify-end gap-2 border-t border-background-200 px-5 py-3">{footer}</div> : null}
       </div>
     </div>,
-    document.body,
+    overlayRoot,
   );
 }
 
@@ -100,7 +103,8 @@ export function FeesEditor({ items, onSave, readOnly, busy, saveLabel = "Save fe
           {readOnly ? <span /> : <Button variant="ghost" size="sm" aria-label="Remove fee" icon="ri-delete-bin-line" onClick={() => setRows((list) => list.filter((_, x) => x !== i))} />}
         </div>
       ))}
-      {overLimit ? <p role="alert" className="rounded-md border border-accent-200 bg-accent-50 px-3 py-2 text-sm text-accent-900"><i className="ri-error-warning-line mr-1" aria-hidden="true" />Above the {money(depositLimitCents())} pre-paid limit stated in the offer letter; the student must elect to pay more.</p> : null}
+      {/* // rule-policy: technical offer-autofill 2026-12-07 owner (OFFER-AUTOFILL): no pay-more answer, only the orientation date is entered, course / fee values come from LMS; fixed, no configurable value. */}
+      {overLimit ? <p role="alert" className="rounded-md border border-accent-200 bg-accent-50 px-3 py-2 text-sm text-accent-900"><i className="ri-error-warning-line mr-1" aria-hidden="true" />Above the {money(depositLimitCents())} pre-paid limit; the student pays exactly this initial deposit through Stripe after signing the offer letter.</p> : null}
       <div className="flex flex-wrap items-center justify-between gap-3 border-t border-background-200 pt-3">
         {readOnly ? <span /> : <Button variant="outline" size="sm" icon="ri-add-line" onClick={() => setRows((list) => [...list, nextLine()])}>Add line</Button>}
         <div className="text-right">

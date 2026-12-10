@@ -1,10 +1,13 @@
+import LoadingState from "@/components/ui/LoadingState";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { Badge, Button, EmptyState, Field, PageHeader, Select, TextArea, TextInput } from "@/pages/admin/components/ui";
 import { supabase } from "@/pages/admin/lib/supabase";
 import { avetmissLabel, avetmissOptions, useAvetmissCodes } from "@/lib/avetmissCodes";
+import { sendOutcomeEvidence } from "@/pages/admin/lms/unitFileUpload";
 
 /**
- * AVETMISS-UI screen 6 (2026-11-25): LMS › Results. One unit of one intake: every student's AVETMISS outcome (avetmiss_codes
+ * AVETMISS-UI screen 6 (2026-11-25): LMS › Results. One unit batch (CONTINUOUS-ENROLMENT 6 F2: course → unit batch, no intake): every
+ * allocated student's AVETMISS outcome (avetmiss_codes
  * 'outcome'), actual start / end dates, predominant delivery mode, the three delivery flags (classroom / online / workplace, default
  * YNN), the delivery location and the RPL / credit transfer evidence (note + file in the private unit-content bucket). Reads and
  * writes go through avetmiss_unit_result_options / avetmiss_unit_results / avetmiss_unit_results_save (lms_unit_students has no
@@ -23,6 +26,7 @@ interface ResultRow {
   locationIsAuto?: boolean;
 }
 interface Location { id: string; name: string; is_active: boolean }
+interface UnitBatch { id: string; unitId: string; unitCode: string; unitName: string; start: string; end: string; status: string; allocated: number; master: string | null; type: string }
 type Draft = Partial<Pick<ResultRow, "outcome" | "actualStart" | "actualEnd" | "deliveryMode" | "deliveryIdentifier" | "locationId" | "evidenceNote" | "evidencePath">>;
 
 const WITHDRAWN = "40";
@@ -62,7 +66,7 @@ export default function LmsResultsPage() {
   const { codes, error: codesError } = useAvetmissCodes();
   const [options, setOptions] = useState<IntakeOption[] | null>(null);
   const [locations, setLocations] = useState<Location[]>([]);
-  const [courseId, setCourseId] = useState(""); const [intakeId, setIntakeId] = useState(""); const [unitId, setUnitId] = useState("");
+  const [courseId, setCourseId] = useState(""); const [batchId, setBatchId] = useState(""); const [batches, setBatches] = useState<UnitBatch[]>([]);
   const [rows, setRows] = useState<ResultRow[] | null>(null);
   const [drafts, setDrafts] = useState<Record<string, Draft>>({});
   const [selected, setSelected] = useState<Set<string>>(new Set());
@@ -76,18 +80,22 @@ export default function LmsResultsPage() {
   }, []);
 
   const courses = useMemo(() => { const seen = new Map<string, { id: string; label: string }>(); for (const o of options ?? []) if (!seen.has(o.courseId)) seen.set(o.courseId, { id: o.courseId, label: `${o.courseCode} ${o.courseName}` }); return [...seen.values()]; }, [options]);
-  const intakes = useMemo(() => (options ?? []).filter((o) => o.courseId === courseId), [options, courseId]);
-  const intake = intakes.find((i) => i.intakeId === intakeId) ?? null;
-  const unit = intake?.units.find((u) => u.unitId === unitId) ?? null;
+  useEffect(() => {
+    setBatches([]); if (!courseId) return; let live = true;
+    // rule-policy: technical continuous-enrolment-6-f2 2026-11-29 owner (CONTINUOUS-ENROLMENT 6 F2): results by unit batch; fixed, no configurable value.
+    void supabase.rpc("lms_batches_overview", { p_course: courseId }).then(({ data }) => { if (live) setBatches(((data ?? []) as UnitBatch[]).filter((b) => b.status !== "cancelled")); });
+    return () => { live = false; };
+  }, [courseId]);
+  const unit = batches.find((b) => b.id === batchId) ?? null;
 
   const load = useCallback(async () => {
-    if (!intakeId || !unitId) { setRows(null); return; }
+    if (!batchId) { setRows(null); return; }
     setBusy("load"); setError("");
-    const { data, error: e } = await supabase.rpc("avetmiss_unit_results", { p_intake: intakeId, p_unit: unitId });
+    const { data, error: e } = await supabase.rpc("avetmiss_unit_results_batch", { p_unit_batch: batchId });
     setBusy("");
     if (e) { setError(friendly(e.message)); return; }
     setRows((data ?? []) as ResultRow[]); setDrafts({}); setSelected(new Set()); setRowError({});
-  }, [intakeId, unitId]);
+  }, [batchId]);
   useEffect(() => { void load(); }, [load]);
 
   const value = <K extends keyof Draft>(r: ResultRow, k: K): ResultRow[K] => (drafts[keyOf(r)] && k in drafts[keyOf(r)] ? drafts[keyOf(r)][k] as ResultRow[K] : r[k]);
@@ -125,14 +133,12 @@ export default function LmsResultsPage() {
     if (problem) setError(problem); else setBulk({ apply: {} });
   };
 
+  // UPLOAD-PATHS: evidence goes through unit-content-upload (type by content, the unit's size limit); the bucket takes no browser upload.
   const upload = async (r: ResultRow, file: File) => {
-    const safe = file.name.replace(/[^A-Za-z0-9._-]+/g, "_").slice(-80) || "evidence";
-    const path = `${r.unitId}/outcome-evidence/${r.studentId}/${crypto.randomUUID()}-${safe}`;
     setBusy(`upload-${keyOf(r)}`); setRowError((x) => ({ ...x, [keyOf(r)]: "" }));
-    const { error: e } = await supabase.storage.from("unit-content").upload(path, file, { upsert: false, contentType: file.type || undefined });
-    setBusy("");
-    if (e) { setRowError((x) => ({ ...x, [keyOf(r)]: `The file could not be uploaded: ${e.message}` })); return; }
-    edit(r, { evidencePath: path });
+    try { edit(r, { evidencePath: await sendOutcomeEvidence(r.unitId, r.studentId, file) }); }
+    catch (e) { setRowError((x) => ({ ...x, [keyOf(r)]: `The file could not be uploaded: ${e instanceof Error ? e.message : "try again"}` })); }
+    finally { setBusy(""); }
   };
   const viewEvidence = async (path: string) => {
     const { data, error: e } = await supabase.storage.from("unit-content").createSignedUrl(path, 60);
@@ -151,15 +157,14 @@ export default function LmsResultsPage() {
     {error ? <p role="alert" className="rounded border border-red-300 p-3 text-sm text-red-700" data-testid="results-error">{error}</p> : null}
     {notice ? <p role="status" className="rounded border border-emerald-300 bg-emerald-50 p-3 text-sm text-emerald-900">{notice}</p> : null}
 
-    {options === null ? <p role="status">Loading…</p> : !options.length
-      ? <EmptyState icon="ri-award-line" title="No unit enrolments yet" description="Results appear here once students are placed in an intake and its units. Place students from LMS › Intakes." />
-      : <div className="grid gap-3 rounded-lg border border-background-300 bg-background-50 p-3 sm:grid-cols-3" data-testid="results-pickers">
-        <Field label="Course"><Select value={courseId} onChange={(e) => { setCourseId(e.target.value); setIntakeId(""); setUnitId(""); }} data-testid="results-course">
+    {options === null ? <LoadingState variant="list" rows={4} label="Loading the unit batches" /> : !options.length
+      // rule-policy: technical continuous-enrolment-6-f2 2026-11-29 owner (CONTINUOUS-ENROLMENT 6 F2): results by unit batch; fixed, no configurable value.
+      ? <EmptyState icon="ri-award-line" title="No unit enrolments yet" description="Results appear here once students are enrolled and allocated to unit batches (LMS › Enrolments)." />
+      : <div className="grid gap-3 rounded-lg border border-background-300 bg-background-50 p-3 sm:grid-cols-2" data-testid="results-pickers">
+        <Field label="Course"><Select value={courseId} onChange={(e) => { setCourseId(e.target.value); setBatchId(""); }} data-testid="results-course">
           <option value="">Choose a course</option>{courses.map((c) => <option key={c.id} value={c.id}>{c.label}</option>)}</Select></Field>
-        <Field label="Intake"><Select value={intakeId} disabled={!courseId} onChange={(e) => { setIntakeId(e.target.value); setUnitId(""); }} data-testid="results-intake">
-          <option value="">Choose an intake</option>{intakes.map((i) => <option key={i.intakeId} value={i.intakeId}>{i.intakeName}{i.startDate ? ` (${day(i.startDate)})` : ""}</option>)}</Select></Field>
-        <Field label="Unit"><Select value={unitId} disabled={!intake} onChange={(e) => setUnitId(e.target.value)} data-testid="results-unit">
-          <option value="">Choose a unit</option>{intake?.units.map((u) => <option key={u.unitId} value={u.unitId}>{u.code} {u.name} ({u.recorded}/{u.students} recorded)</option>)}</Select></Field>
+        <Field label="Unit batch"><Select value={batchId} disabled={!courseId} onChange={(e) => setBatchId(e.target.value)} data-testid="results-batch">
+          <option value="">Choose a unit batch</option>{batches.map((b) => <option key={b.id} value={b.id}>{b.unitCode} {b.unitName} · {day(b.start)} – {day(b.end)}{b.master ? ` · ${b.master.toUpperCase()}` : ""} ({b.allocated} student{b.allocated === 1 ? "" : "s"})</option>)}</Select></Field>
       </div>}
 
     {unit && rows ? <>
@@ -229,6 +234,6 @@ export default function LmsResultsPage() {
             </tr>;
           })}</tbody></table></div>}
       <p className="text-xs text-foreground-500">{rows.length} student{rows.length === 1 ? "" : "s"} · {rows.filter((r) => r.outcome).length} with an outcome · outcome labels: {avetmissLabel(codes, "outcome", WITHDRAWN) || "Withdrawn"} needs an actual end date.</p>
-    </> : busy === "load" ? <p role="status">Loading students…</p> : null}
+    </> : busy === "load" ? <LoadingState variant="table" rows={6} columns={5} label="Loading students" /> : null}
   </div>;
 }

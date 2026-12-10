@@ -5,6 +5,9 @@ import { listMyStudents, type MyStudentRow } from "@/pages/agency/lib/portalAppl
 import { formatDate } from "@/pages/agency/lib/portalData";
 import { PageHeading, PortalEmpty, PortalError, PortalLoading, StatusBadge } from "@/pages/agency/components/PortalUI";
 import ResponsiveTable from "@/components/ui/ResponsiveTable";
+import { AgentStudentPaymentsDrawer, PaymentSummaryCell } from "@/components/finance/AgentStudentPayments";
+import { agentPaymentSummary, type AgentPaymentSummary } from "@/lib/portalPayments";
+import { formatPhone } from "../../../../supabase/functions/_shared/validation/phone";
 
 const PAGE = 25;
 
@@ -22,6 +25,9 @@ export default function PortalStudentsPage() {
   const [total, setTotal] = useState(0);
   const [error, setError] = useState("");
   const [retry, setRetry] = useState(0);
+  // STUDENT-PAYMENTS (owner 2026-12-09): payment status per student, plan view only.
+  const [payments, setPayments] = useState<Record<string, AgentPaymentSummary>>({});
+  const [paymentsOf, setPaymentsOf] = useState<MyStudentRow | null>(null);
 
   useEffect(() => {
     const timer = window.setTimeout(() => { setQuery(search.trim()); setPage(0); }, 300);
@@ -32,7 +38,11 @@ export default function PortalStudentsPage() {
     let live = true;
     setError("");
     listMyStudents(query, PAGE, page * PAGE)
-      .then((result) => { if (live) { setRows(result.rows); setTotal(result.total); } })
+      .then((result) => {
+        if (!live) return;
+        setRows(result.rows); setTotal(result.total);
+        agentPaymentSummary(result.rows.map((r) => r.id)).then((list) => { if (live) setPayments(Object.fromEntries(list.map((x) => [x.studentId, x]))); }).catch(() => { if (live) setPayments({}); });
+      })
       .catch((e: unknown) => { if (live) { setRows([]); setError(e instanceof Error ? e.message : "The students could not be loaded."); } });
     return () => { live = false; };
   }, [query, page, retry]);
@@ -84,6 +94,7 @@ export default function PortalStudentsPage() {
                     {isAdmin ? <th className="px-3 py-2.5 font-semibold">Agent</th> : null}
                     <th className="px-3 py-2.5 font-semibold">Applications</th>
                     <th className="px-3 py-2.5 font-semibold">Latest application</th>
+                    <th className="px-3 py-2.5 font-semibold">Payments</th>
                     <th className="px-3 py-2.5 text-right font-semibold">Actions</th>
                   </tr>
                 </thead>
@@ -94,7 +105,7 @@ export default function PortalStudentsPage() {
                         <p className="font-medium text-foreground-950">{row.name || "Unnamed student"}</p>
                         <p className="text-xs text-foreground-500">{row.email || "—"}{row.studentNumber ? ` · ${row.studentNumber}` : ""}</p>
                       </td>
-                      <td data-label="Mobile" className="px-3 py-3 text-xs text-foreground-700">{row.phone || "—"}</td>
+                      <td data-label="Mobile" className="px-3 py-3 text-xs text-foreground-700">{row.phone ? formatPhone(row.phone) : "—"}</td>
                       {isAdmin ? <td data-label="Agent" className="px-3 py-3 text-xs text-foreground-700">{row.agentName || <span className="text-foreground-400">Unassigned</span>}</td> : null}
                       <td data-label="Applications" className="px-3 py-3 text-xs text-foreground-700">{row.applications}</td>
                       <td data-label="Latest application" className="px-3 py-3">
@@ -108,6 +119,7 @@ export default function PortalStudentsPage() {
                           </div>
                         ) : <span className="text-xs text-foreground-400">No application yet</span>}
                       </td>
+                      <td data-label="Payments" className="px-3 py-3"><PaymentSummaryCell summary={payments[row.id]} onOpen={() => setPaymentsOf(row)} /></td>
                       <td data-label="Actions" className="whitespace-nowrap px-3 py-3 text-right">
                         {row.latest ? (
                           <Link to={`/agency/applications/${row.latest.id}`}
@@ -121,6 +133,8 @@ export default function PortalStudentsPage() {
             </div>
           )}
       </div>
+
+      {paymentsOf ? <AgentStudentPaymentsDrawer studentId={paymentsOf.id} name={paymentsOf.name || "Student"} onClose={() => setPaymentsOf(null)} /> : null}
 
       {rows && pages > 1 ? (
         <div className="mt-3 flex items-center justify-end gap-2 text-xs">

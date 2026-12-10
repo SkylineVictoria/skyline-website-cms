@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 import { Link, useParams } from "react-router-dom";
+import LoadingState from "@/components/ui/LoadingState";
 import PageHero from "@/components/feature/PageHero";
 import Seo from "@/components/feature/Seo";
 import { breadcrumbSchema } from "@/data/seo";
@@ -28,7 +29,7 @@ export default function CareerDetailPage() {
           <div className="lg:col-span-8">
             <p className="text-sm"><Link to="/careers" className="font-semibold text-primary-700 hover:underline">&larr; All openings</Link></p>
             {error ? <p role="alert" className="mt-4 rounded-md border border-primary-200 bg-primary-50 px-3 py-2 text-sm text-primary-900">{error}</p> : null}
-            {job === undefined ? <p className="mt-4 text-sm text-foreground-600" role="status">Loading…</p> : null}
+            {job === undefined ? <LoadingState variant="panel" label="Loading the job" className="mt-4" /> : null}
             {job === null && !error ? <p className="mt-4 text-base text-foreground-700">This job post does not exist or has been removed.</p> : null}
             {job ? (
               <article className="mt-4">

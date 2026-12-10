@@ -3,7 +3,7 @@ begin;
 do $hosted_guard$ begin if (select system_identifier from pg_control_system()) = 7692130048193495360 and coalesce(current_setting('skyline.allow_hosted', true), '') <> 'on' then raise exception 'Refusing to run a test suite on the hosted project (xcpydisstlvtvcsqnjob); set skyline.allow_hosted = on to override.'; end if; end $hosted_guard$;
 -- APPLICATION-STUDENT-SIGNS (20261125190517): agent fills, only the student (and, under 18, a parent / guardian) signs and submits.
 -- Synthetic fixtures, rolled back. Run: node scripts/lab/staff-lab.mjs sql
-select plan(156);
+select plan(282);
 
 -- Invitation settings as published on hosted (the lab has none); everything else reads the real rules.
 alter function public.business_rule_evaluate(text, text, jsonb) rename to business_rule_evaluate_t0;
@@ -43,7 +43,7 @@ insert into public.enrollment_students(id, agency_id, full_name, email, status) 
  ('d5100000-0000-0000-0000-000000000005', 'a5100000-0000-0000-0000-000000000001', 'No Password', 'nopass.signs@example.test', 'Active');
 insert into public.enrollment_applications(id, agency_id, assigned_agent_id, created_by, student_id, status, data) values
  ('e5100000-0000-0000-0000-000000000002', 'a5100000-0000-0000-0000-000000000001', 'c5100000-0000-0000-0000-000000000001', 'c5100000-0000-0000-0000-000000000001',
-  'd5100000-0000-0000-0000-000000000002', 'draft', '{"values":{"first_name":"Adult","last_name":"Signs","dob":"1999-04-02","agent_agency":"Signs Agency","preferred_intake":"Feb 2027","mobile":"0400000000"}}'),
+  'd5100000-0000-0000-0000-000000000002', 'draft', '{"values":{"first_name":"Adult","last_name":"Signs","dob":"1999-04-02","agent_agency":"Signs Agency","preferred_intake":"Feb 2027","mobile":"0400000000","usi_number":"BNGH7C75FN"}}'),
  ('e5100000-0000-0000-0000-000000000003', 'a5100000-0000-0000-0000-000000000001', 'c5100000-0000-0000-0000-000000000001', 'c5100000-0000-0000-0000-000000000001',
   'd5100000-0000-0000-0000-000000000003', 'draft', format('{"values":{"first_name":"Minor","dob":"%s"}}', (current_date - interval '16 years')::date)::jsonb),
  ('e5100000-0000-0000-0000-000000000005', 'a5100000-0000-0000-0000-000000000001', 'c5100000-0000-0000-0000-000000000001', 'c5100000-0000-0000-0000-000000000001',
@@ -150,6 +150,18 @@ select lives_ok($$select public.portal_save_draft_v2('e5100000-0000-0000-0000-00
   'student edits contact (unchanged agency allowed)');
 select lives_ok($$select public.portal_save_draft_v2('e5100000-0000-0000-0000-000000000002', pg_temp.dv('e5100000-0000-0000-0000-000000000002'), '{"values":{"preferred_intake":"Jul 2027"}}')$$,
   'student changes the intake (STUDENT-CHANGES-COURSE, 20261126220517)');
+-- APPLICATION-EMAIL-PREFILL (owner 2026-12-02, hotfix): an empty Email field is not an email change; the form shows the sign-in email
+select lives_ok($$select public.portal_save_draft_v2('e5100000-0000-0000-0000-000000000002', pg_temp.dv('e5100000-0000-0000-0000-000000000002'), '{"values":{"email":"","mobile":"0422222222"}}')$$,
+  'HOTFIX a save with an empty email is accepted (not an email change)');
+select throws_ok($$select public.portal_save_draft_v2('e5100000-0000-0000-0000-000000000002', pg_temp.dv('e5100000-0000-0000-0000-000000000002'), '{"values":{"email":"someone.else@example.test"}}')$$,
+  '42501', 'Use Finish Application to correct the student sign-in email', 'HOTFIX a different email is still refused');
+reset role;
+update public.enrollment_students set details = coalesce(details, '{}'::jsonb) || '{"email": ""}'::jsonb
+ where id = (select student_id from public.enrollment_applications where id = 'e5100000-0000-0000-0000-000000000002');
+select is(public.application_data('e5100000-0000-0000-0000-000000000002')#>>'{values,email}',
+  (select s.email from public.enrollment_students s join public.enrollment_applications a on a.student_id = s.id where a.id = 'e5100000-0000-0000-0000-000000000002'),
+  'HOTFIX the form shows the sign-in email when the student details hold none');
+select pg_temp.as_user('b5100000-0000-0000-0000-000000000002');
 select throws_ok($$select public.portal_save_draft_v2('e5100000-0000-0000-0000-000000000002', pg_temp.dv('e5100000-0000-0000-0000-000000000002'), '{"values":{"agent_agency":"Other"}}')$$,
   '42501', null, 'student cannot change the agency');
 select throws_ok($$select public.portal_save_draft_v2('e5100000-0000-0000-0000-000000000002', pg_temp.dv('e5100000-0000-0000-0000-000000000002'), '{"courses":[{"courseId":"X","variant":""}]}')$$,
@@ -185,9 +197,10 @@ select public.portal_wizard_invite_begin('e5100000-0000-0000-0000-000000000002',
 reset role;
 select public.portal_wizard_invite_delivered(pg_temp.inv('e5100000-0000-0000-0000-000000000002'), true);
 select pg_temp.as_user('b5100000-0000-0000-0000-000000000001');
-select throws_ok($$select public.portal_wizard_invite_begin('e5100000-0000-0000-0000-000000000002', pg_temp.hash(pg_temp.tok(4)))$$,
-  '22023', 'The configured daily resend limit has been reached', 'resend limit applies (3 a day)');
+-- APPLICATION-INVITE-NO-LIMIT (owner 2026-12-06): no daily limit on sending the application; a 4th send the same day goes.
+select lives_ok($$select public.portal_wizard_invite_begin('e5100000-0000-0000-0000-000000000002', pg_temp.hash(pg_temp.tok(4)))$$, 'no daily resend limit (4th send goes)');
 reset role;
+select public.portal_wizard_invite_delivered(pg_temp.inv('e5100000-0000-0000-0000-000000000002'), false);
 
 -- 8. Adult student signs and submits; the agent sees the diff.
 select pg_temp.as_user('b5100000-0000-0000-0000-000000000002');
@@ -206,6 +219,8 @@ select lives_ok($$select public.portal_submit_v2('e5100000-0000-0000-0000-000000
   'student signs and submits');
 reset role;
 select is(pg_temp.status('e5100000-0000-0000-0000-000000000002'), 'submitted', 'adult: submitted at once');
+-- USI-AUTO-SUBMIT (owner 2026-12-01): the first submit queues one automatic USI check (never verified before)
+select is((select status || '/' || usi || '/' || (reverify_next_at is not null)::text from public.application_usi where application_id = 'e5100000-0000-0000-0000-000000000002'), 'stale/BNGH7C75FN/true', 'USI the first submit queues one automatic check of the USI');
 select ok(skyline_private.student_account_established('b5100000-0000-0000-0000-000000000002', 'd5100000-0000-0000-0000-000000000002'), 'after a submission the next link asks to sign in');
 select is((select count(*)::int from public.enrollment_application_consents where application_id = 'e5100000-0000-0000-0000-000000000002'
   and signer_role = 'student' and signer_user_id = 'b5100000-0000-0000-0000-000000000002' and text_hash ~ '^[a-f0-9]{64}$'), 3, 'three consent rows with signer and text hash');
@@ -485,5 +500,377 @@ select throws_ok($$select public.portal_student_save(null, 'a6100000-0000-0000-0
 reset role;
 select is((select count(*)::int from public.enrollment_students where email like 'zz.nophone.%' and phone is null and not (details ? 'mobile')), 2, 'stored with no mobile');
 select ok((select prosrc like '%application_mobile_required'', false)%' from pg_proc where proname = 'wizard_application_progress'), 'progress: the mobile counts only when the rule is published as required');
+-- USI-ADMIN-ONLY (owner 2026-12-01): manual Verify / Locate / Create for an Admin or RTO Manager only, never in Switch view
+select pg_temp.as_user('b5100000-0000-0000-0000-000000000001');
+select throws_ok($$select public.usi_access('e5100000-0000-0000-0000-000000000002', 'verify')$$, '42501', null, 'USI an agent cannot verify a signed application (USI-WIZARD-LOCATE: only one they can edit)');
+select ok(not coalesce((public.usi_state('e5100000-0000-0000-0000-000000000002')->>'canVerify')::boolean, false), 'USI the agent''s panel on a signed application has no Verify');
+select pg_temp.as_user('b5100000-0000-0000-0000-000000000004');
+select ok(public.usi_staff_can_use(), 'USI an Admin outside Switch view may use the USI service');
+select ok(exists (select 1 from public.usi_bulk_candidates(25) c where c.application_id = 'e5100000-0000-0000-0000-000000000002' and c.usi = 'BNGH7C75FN'), 'USI bulk verify lists the submitted application with an unverified USI');
+select pg_temp.as_user('b5100000-0000-0000-0000-000000000001');
+select throws_ok($$select * from public.usi_bulk_candidates(25)$$, '42501', null, 'USI an agent cannot list or bulk verify');
+select pg_temp.as_user('b5100000-0000-0000-0000-000000000004');
+reset role;
+insert into public.admin_view_events(admin_auth_user, admin_name, kind, target_auth_user, target_name, target_type) values ('b5100000-0000-0000-0000-000000000006', 'Other Admin', 'staff', 'b5100000-0000-0000-0000-000000000004', 'Staff Signs', 'staff');
+insert into auth.sessions(id, user_id, created_at, updated_at) values ('5e510000-0000-4000-8000-000000000001', 'b5100000-0000-0000-0000-000000000004', now(), now());
+select set_config('request.jwt.claim.sub', 'b5100000-0000-0000-0000-000000000004', true), set_config('request.jwt.claims', '{"sub": "b5100000-0000-0000-0000-000000000004", "role": "authenticated", "session_id": "5e510000-0000-4000-8000-000000000001"}', true), set_config('role', 'authenticated', true);
+select throws_ok($$select public.usi_access('e5100000-0000-0000-0000-000000000002', 'verify')$$, '42501', null, 'USI refused in Switch view');
+reset role;
+-- USI-WIZARD-LOCATE (owner 2026-12-08): the student and the agent Locate / Verify their own application from the wizard; Create stays staff;
+-- a found USI waits for "Yes, use this USI" (masked for the agent) and is used only with the student's permission.
+insert into public.enrollment_applications(id, agency_id, assigned_agent_id, created_by, student_id, status, is_test, data) values
+ ('e5100000-0000-0000-0000-0000000000c1', 'a5100000-0000-0000-0000-000000000001', 'c5100000-0000-0000-0000-000000000001', 'c5100000-0000-0000-0000-000000000001',
+  'd5100000-0000-0000-0000-000000000002', 'draft', true, '{"values":{"first_name":"Adult","last_name":"Signs","dob":"1999-04-02","place_of_birth":"Pune"}}');
+create temp table usi_t(k text primary key, v bigint);
+grant all on usi_t to authenticated;
+select pg_temp.as_user('b5100000-0000-0000-0000-000000000001');
+select is(public.usi_access('e5100000-0000-0000-0000-0000000000c1', 'verify')->>'role', 'agent', 'USI-WIZARD-LOCATE an agent verifies their own draft');
+select throws_ok($$select public.usi_access('e5100000-0000-0000-0000-0000000000c1', 'locate')$$, 'US403', null, 'USI-WIZARD-LOCATE no search before the student''s permission');
+select throws_ok($$select public.usi_access('e5100000-0000-0000-0000-0000000000c1', 'create')$$, '42501', 'Only SLIT staff can create a USI', 'USI-WIZARD-LOCATE Create stays SLIT staff only');
+select ok((public.usi_consent_set('e5100000-0000-0000-0000-0000000000c1', true)->>'canLocate')::boolean, 'USI-WIZARD-LOCATE with the permission ticked the agent may search');
+insert into usi_t values ('agent_locate', (public.usi_access('e5100000-0000-0000-0000-0000000000c1', 'locate')->>'callId')::bigint);
+reset role;
+select is(public.usi_record((select v from usi_t where k = 'agent_locate'), '{"outcome":"exact","usi":"BP6LKB3C7X","environment":"test","locateResult":"Exact"}')->>'pending', 'true', 'USI-WIZARD-LOCATE a USI found for the agent waits for Yes');
+select is((select coalesce(usi, '-') || '/' || coalesce(located_usi, '-') from public.application_usi where application_id = 'e5100000-0000-0000-0000-0000000000c1'), '-/BP6LKB3C7X', 'USI-WIZARD-LOCATE not on the application until confirmed');
+select ok((select coalesce(details->>'usi_number', '') <> 'BP6LKB3C7X' from public.enrollment_students where id = 'd5100000-0000-0000-0000-000000000002'), 'USI-WIZARD-LOCATE nor in the student''s details');
+select pg_temp.as_user('b5100000-0000-0000-0000-000000000001');
+select is(public.usi_state('e5100000-0000-0000-0000-0000000000c1')->>'locatedUsi', repeat(chr(8226), 6) || '3C7X', 'USI-WIZARD-LOCATE the agent sees the found USI masked');
+select pg_temp.as_user('b5100000-0000-0000-0000-000000000002');
+select is(public.usi_state('e5100000-0000-0000-0000-0000000000c1')->>'locatedUsi', 'BP6LKB3C7X', 'USI-WIZARD-LOCATE the student sees it in full');
+select lives_ok($$select public.usi_consent_set('e5100000-0000-0000-0000-0000000000c1', false)$$, 'USI-WIZARD-LOCATE the student withdraws the permission');
+-- USI-CONSENT-DEFAULT (owner 2026-12-08): unticking stops any search, so the found USI waiting for Yes is dropped too.
+select is(public.usi_state('e5100000-0000-0000-0000-0000000000c1')->>'locatedUsi', null, 'USI-CONSENT-DEFAULT unticking drops the found USI waiting for Yes');
+select throws_ok($$select public.usi_locate_confirm('e5100000-0000-0000-0000-0000000000c1', true)$$, '22023', 'There is no found USI waiting. Search again.', 'USI-CONSENT-DEFAULT Yes then has nothing to use');
+select lives_ok($$select public.usi_consent_set('e5100000-0000-0000-0000-0000000000c1', true)$$, 'USI-WIZARD-LOCATE the permission is given again');
+reset role;
+-- fixture: found again by a new search (Locate is limited to 3 per application and day; this suite's other searches use them)
+update public.application_usi set located_usi = 'BP6LKB3C7X' where application_id = 'e5100000-0000-0000-0000-0000000000c1';
+select pg_temp.as_user('b5100000-0000-0000-0000-000000000002');
+select is(public.usi_locate_confirm('e5100000-0000-0000-0000-0000000000c1', true)->>'usi', 'BP6LKB3C7X', 'USI-WIZARD-LOCATE Yes returns the USI for the field');
+select throws_ok($$select public.usi_locate_confirm('e5100000-0000-0000-0000-0000000000c1', true)$$, '22023', null, 'USI-WIZARD-LOCATE nothing is waiting after Yes');
+insert into usi_t values ('student_locate', (public.usi_access('e5100000-0000-0000-0000-0000000000c1', 'locate')->>'callId')::bigint);
+reset role;
+select is((select coalesce(usi, '-') || '/' || coalesce(located_usi, '-') from public.application_usi where application_id = 'e5100000-0000-0000-0000-0000000000c1'), 'BP6LKB3C7X/-', 'USI-WIZARD-LOCATE after Yes it is the application''s USI');
+select is(public.usi_record((select v from usi_t where k = 'student_locate'), '{"outcome":"exact","usi":"BNGH7C75FN","environment":"test","locateResult":"Exact"}')->>'pending', 'true', 'USI-WIZARD-LOCATE a USI found for the student waits too');
+select pg_temp.as_user('b5100000-0000-0000-0000-000000000002');
+select ok(public.usi_locate_confirm('e5100000-0000-0000-0000-0000000000c1', false)->>'usi' is null, 'USI-WIZARD-LOCATE No discards it');
+reset role;
+select is((select coalesce(usi, '-') || '/' || coalesce(located_usi, '-') from public.application_usi where application_id = 'e5100000-0000-0000-0000-0000000000c1'), 'BP6LKB3C7X/-', 'USI-WIZARD-LOCATE No leaves the USI as it was');
+select is((select count(*)::int from public.portal_audit_log where application_id = 'e5100000-0000-0000-0000-0000000000c1' and action in ('usi_locate_confirmed', 'usi_locate_declined')), 2, 'USI-WIZARD-LOCATE Yes and No are in the audit log');
+select pg_temp.as_user('b5100000-0000-0000-0000-000000000004');
+insert into usi_t values ('staff_locate', (public.usi_access('e5100000-0000-0000-0000-0000000000c1', 'locate')->>'callId')::bigint);
+reset role;
+select is(public.usi_record((select v from usi_t where k = 'staff_locate'), '{"outcome":"exact","usi":"QFJEGFSBC4","environment":"test","locateResult":"Exact","pending":true}')->>'pending', 'true', 'USI-WIZARD-LOCATE staff searching from the wizard also get Is this yours?');
+select is((select located_usi from public.application_usi where application_id = 'e5100000-0000-0000-0000-0000000000c1'), 'QFJEGFSBC4', 'USI-WIZARD-LOCATE staff see it in full');
+select set_config('request.jwt.claim.sub', 'b5100000-0000-0000-0000-000000000004', true), set_config('request.jwt.claims', '{"sub": "b5100000-0000-0000-0000-000000000004", "role": "authenticated", "session_id": "5e510000-0000-4000-8000-000000000001"}', true), set_config('role', 'authenticated', true);
+select throws_ok($$select public.usi_locate_confirm('e5100000-0000-0000-0000-0000000000c1', true)$$, '42501', null, 'USI-WIZARD-LOCATE Yes is refused in Switch view');
+reset role;
+-- USI-MISMATCH-DETAIL (owner 2026-12-08, 20261208200000): each check keeps the values sent and the per-field results; "Details changed"
+-- compares with the values sent. public.usi_sent_values gives what usiVerifySent gives (scripts/test-document-extraction.ts, same answers).
+select is(public.usi_sent_values('{"first_name":"José Maria","middle_name":"Ann","last_name":"O’Brien-Smith","dob":"2001-03-12"}'),
+  '{"firstName":"Jose Maria","familyName":"O''Brien-Smith","dateOfBirth":"2001-03-12"}'::jsonb, 'MISMATCH-DETAIL sent values: accents dropped, curly apostrophe, no middle name');
+select is(public.usi_sent_values('{"first_name":"  purva ","last_name":"Patel","dob":"12/3/2001"}'), '{"firstName":"purva","familyName":"Patel","dateOfBirth":"2001-03-12"}'::jsonb,
+  'MISMATCH-DETAIL sent values: trimmed, a day / month / year date');
+select is(public.usi_sent_values('{"first_name":"","last_name":"Testsinglename","dob":"1985-01-01"}'), '{"singleName":"Testsinglename","dateOfBirth":"1985-01-01"}'::jsonb,
+  'MISMATCH-DETAIL sent values: one name is a single name');
+select is(public.usi_sent_values('{"first_name":"-Jo`e-","last_name":"D''Souza  Jr.","dob":"1990-12-31T00:00:00"}'), '{"firstName":"Jo''e","familyName":"D''Souza Jr","dateOfBirth":"1990-12-31"}'::jsonb,
+  'MISMATCH-DETAIL sent values: leading / trailing marks dropped, spaces collapsed');
+select is(public.usi_sent_values('{"first_name":"Anna","last_name":"X","dob":"1999-02-30"}') ? 'dateOfBirth', false, 'MISMATCH-DETAIL sent values: no impossible date');
+select pg_temp.as_user('b5100000-0000-0000-0000-000000000002');
+insert into usi_t values ('student_verify', (public.usi_access('e5100000-0000-0000-0000-0000000000c1', 'verify')->>'callId')::bigint);
+reset role;
+select throws_ok($$select public.usi_record((select v from usi_t where k = 'student_verify'), '{"outcome":"mismatch","usi":"BP6LKB3C7X","environment":"test","matches":{"familyName":"Maybe"}}')$$,
+  '22023', 'Unexpected USI check details', 'MISMATCH-DETAIL only Match / NoMatch per field is stored');
+select throws_ok($$select public.usi_record((select v from usi_t where k = 'student_verify'), '{"outcome":"mismatch","usi":"BP6LKB3C7X","environment":"test","sent":{"email":"x@y.z"}}')$$,
+  '22023', 'Unexpected USI check details', 'MISMATCH-DETAIL only the fields Verify sends are stored as sent');
+select is(public.usi_record((select v from usi_t where k = 'student_verify'), '{"outcome":"mismatch","usi":"BP6LKB3C7X","environment":"test","usiStatus":"Valid",
+  "matches":{"firstName":"Match","familyName":"NoMatch","singleName":null,"dateOfBirth":"Match"},"sent":{"firstName":"Adult","familyName":"Signs","dateOfBirth":"1999-04-02"}}')->>'outcome',
+  'mismatch', 'MISMATCH-DETAIL a mismatch is recorded');
+select is((select c.usi || '|' || c.environment || '|' || c.outcome || '|' || c.usi_status || '|' || (c.sent ->> 'familyName') || '|' || (c.matches ->> 'familyName') || '|' || c.actor_role
+  from public.usi_calls c where c.id = (select v from usi_t where k = 'student_verify')), 'BP6LKB3C7X|test|mismatch|Valid|Signs|NoMatch|student',
+  'MISMATCH-DETAIL the check keeps the USI, environment, outcome, values sent, per-field results and who');
+select is((select detail -> 'sent' ->> 'firstName' || '|' || (detail -> 'matches' ->> 'familyName') || '|' || (detail ->> 'usi')
+  from public.portal_audit_log where application_id = 'e5100000-0000-0000-0000-0000000000c1' and action = 'usi_verify' order by created_at desc limit 1), 'Adult|NoMatch|BP6LKB3C7X',
+  'MISMATCH-DETAIL the audit entry has them too');
+select pg_temp.as_user('b5100000-0000-0000-0000-000000000001');
+select is((select (s -> 'sent' ->> 'familyName') || '|' || (s ->> 'status') || '|' || (s ->> 'detailsChanged') from (select public.usi_state('e5100000-0000-0000-0000-0000000000c1') s) x),
+  'Signs|mismatch|false', 'MISMATCH-DETAIL the agent sees the values sent with the result (our own data)');
+reset role;
+update public.enrollment_applications set data = jsonb_set(data, '{values,last_name}', '"Sign"') where id = 'e5100000-0000-0000-0000-0000000000c1';
+select pg_temp.as_user('b5100000-0000-0000-0000-000000000002');
+select is(public.usi_state('e5100000-0000-0000-0000-0000000000c1') ->> 'detailsChanged', 'true', 'MISMATCH-DETAIL a corrected family name shows as changed since the check');
+reset role;
+update public.enrollment_applications set data = jsonb_set(data, '{values,last_name}', '" Signs "') where id = 'e5100000-0000-0000-0000-0000000000c1';
+select is(public.usi_state('e5100000-0000-0000-0000-0000000000c1') ->> 'detailsChanged', 'false', 'MISMATCH-DETAIL spaces around a name are not a change (the values sent are compared)');
+select ok(public.usi_details_changed(jsonb_populate_record(null::public.application_usi, jsonb_build_object('person_hash', public.usi_person_hash('{"first_name":"Adult","last_name":"Signs","dob":"1999-04-02"}'))),
+  '{"first_name":"Adult","last_name":"Other","dob":"1999-04-02"}'), 'MISMATCH-DETAIL a check from before the values were kept still compares its hash');
+-- USI-CONSENT-DEFAULT (owner 2026-12-08, 20261208210000): the wizard ticks the permission by default (recorded who / when, default in the
+-- audit); an untick made on purpose stays (a default tick does not override it); a search unticked while it ran keeps nothing; the
+-- student's declaration at submission carries the wizard's permission sentence (new version, the old one kept for earlier signatures).
+insert into public.enrollment_applications(id, agency_id, assigned_agent_id, created_by, student_id, status, is_test, data) values
+ ('e5100000-0000-0000-0000-0000000000c2', 'a5100000-0000-0000-0000-000000000001', 'c5100000-0000-0000-0000-000000000001', 'c5100000-0000-0000-0000-000000000001',
+  'd5100000-0000-0000-0000-000000000002', 'draft', true, '{"values":{"first_name":"Adult","last_name":"Signs","dob":"1999-04-02","place_of_birth":"Pune"}}');
+select pg_temp.as_user('b5100000-0000-0000-0000-000000000001');
+select ok(public.usi_consent_set('e5100000-0000-0000-0000-0000000000c2', true, false, true)->>'consentAt' is not null, 'USI-CONSENT-DEFAULT the default tick is recorded (who / when, as a tick)');
+select ok(public.usi_consent_set('e5100000-0000-0000-0000-0000000000c2', false)->>'consentWithdrawnAt' is not null, 'USI-CONSENT-DEFAULT unticking is recorded');
+select ok(public.usi_consent_set('e5100000-0000-0000-0000-0000000000c2', true, false, true)->>'consentAt' is null, 'USI-CONSENT-DEFAULT a default tick does not override an untick made on purpose');
+select ok(public.usi_consent_set('e5100000-0000-0000-0000-0000000000c2', true)->>'consentWithdrawnAt' is null, 'USI-CONSENT-DEFAULT ticking again by hand clears the untick');
+insert into usi_t values ('agent_withdrawn', (public.usi_access('e5100000-0000-0000-0000-0000000000c2', 'locate')->>'callId')::bigint);
+select lives_ok($$select public.usi_consent_set('e5100000-0000-0000-0000-0000000000c2', false)$$, 'USI-CONSENT-DEFAULT unticked while the search runs');
+reset role;
+select is(public.usi_record((select v from usi_t where k = 'agent_withdrawn'), '{"outcome":"exact","usi":"BNGH7C75FN","environment":"test","locateResult":"Exact"}')->>'withdrawn', 'true',
+  'USI-CONSENT-DEFAULT the search answers after the untick: reported as withdrawn');
+select is((select coalesce(usi, '-') || '/' || coalesce(located_usi, '-') from public.application_usi where application_id = 'e5100000-0000-0000-0000-0000000000c2'), '-/-', 'USI-CONSENT-DEFAULT ...and nothing found is kept');
+select is((select count(*) filter (where action = 'usi_consent_given' and detail ->> 'default' = 'true') || '/' || count(*) filter (where action = 'usi_consent_given')
+  || '/' || count(*) filter (where action = 'usi_consent_withdrawn') from public.portal_audit_log where application_id = 'e5100000-0000-0000-0000-0000000000c2'), '1/2/2',
+  'USI-CONSENT-DEFAULT the audit log says which tick was the default');
+select is((select detail ->> 'permissionWithdrawn' from public.portal_audit_log where application_id = 'e5100000-0000-0000-0000-0000000000c2' and action = 'usi_locate'), 'true', 'USI-CONSENT-DEFAULT the search entry says the permission was withdrawn');
+select is((select version || '|' || (body like '%I permit Skyline Institute of Technology to find or create my USI with the USI Registry using the details in this application.')::text
+  from public.application_declaration_texts where key = 'usi_permission' and active), '2026-12-08|true', 'USI-CONSENT-DEFAULT the student''s USI declaration carries the wizard''s permission sentence');
+select is((select active::text from public.application_declaration_texts where key = 'usi_permission' and version = '2026-11-25'), 'false', 'USI-CONSENT-DEFAULT the earlier text is kept (inactive) for earlier signatures');
+-- USI-REGISTRY-NAME (owner 2026-12-08, 20261208220000): Find's Registry message and the name in it are kept with the check; "Use this
+-- name for the USI" / "Name as on your USI account" are the name Verify and Find use (usi_check_values), never the passport name;
+-- Create keeps the application's name.
+insert into public.enrollment_applications(id, agency_id, assigned_agent_id, created_by, student_id, status, is_test, data) values
+ ('e5100000-0000-0000-0000-0000000000c3', 'a5100000-0000-0000-0000-000000000001', 'c5100000-0000-0000-0000-000000000001', 'c5100000-0000-0000-0000-000000000001',
+  'd5100000-0000-0000-0000-000000000002', 'draft', true, '{"values":{"first_name":"Adult","middle_name":"Kim","last_name":"Signs","dob":"1999-04-02","place_of_birth":"Pune"}}');
+select pg_temp.as_user('b5100000-0000-0000-0000-000000000001');
+select lives_ok($$select public.usi_consent_set('e5100000-0000-0000-0000-0000000000c3', true)$$, 'REGISTRY-NAME permission given');
+insert into usi_t values ('reg_locate', (public.usi_access('e5100000-0000-0000-0000-0000000000c3', 'locate')->>'callId')::bigint);
+insert into usi_t values ('reg_verify', (public.usi_access('e5100000-0000-0000-0000-0000000000c3', 'verify')->>'callId')::bigint);
+reset role;
+select throws_ok($$select public.usi_record((select v from usi_t where k = 'reg_verify'), '{"outcome":"error","environment":"test","registryName":{"firstName":"Reiel","dateOfBirth":"1999-04-02"}}')$$,
+  '22023', 'Unexpected USI Registry name', 'REGISTRY-NAME only a name is stored as the Registry''s name');
+select is(public.usi_record((select v from usi_t where k = 'reg_locate'), '{"outcome":"exact","usi":"HEY5DBYZHX","environment":"test","locateResult":"Exact",
+  "contactMessage":"The USI is HEY5DBYZHX for Reiel Draz. This USI account is currently Activated.","registryName":{"firstName":"Reiel","familyName":"Draz"}}')->>'pending', 'true',
+  'REGISTRY-NAME an Exact result with the Registry''s message');
+select is((select contact_message || '|' || (registry_name ->> 'familyName') from public.usi_calls where id = (select v from usi_t where k = 'reg_locate')),
+  'The USI is HEY5DBYZHX for Reiel Draz. This USI account is currently Activated.|Draz', 'REGISTRY-NAME the raw message and the parsed name are kept with the check');
+select is((select registry_usi || '|' || (registry_name ->> 'firstName') || '|' || (registry_message like 'The USI is HEY5DBYZHX%')::text from public.application_usi where application_id = 'e5100000-0000-0000-0000-0000000000c3'),
+  'HEY5DBYZHX|Reiel|true', 'REGISTRY-NAME ...and on the application''s USI record with the USI they name');
+select is((select detail -> 'registryName' ->> 'familyName' from public.portal_audit_log where application_id = 'e5100000-0000-0000-0000-0000000000c3' and action = 'usi_locate'), 'Draz',
+  'REGISTRY-NAME the audit entry has the Registry''s name');
+select pg_temp.as_user('b5100000-0000-0000-0000-000000000001');
+select is((select (s -> 'registryName' ->> 'firstName') || '|' || (s ->> 'registryMessage' like '%' || chr(8226) || 'YZHX%')::text || '|' || (s ->> 'registryMessage' like '%HEY5DBYZHX%')::text
+  from (select public.usi_state('e5100000-0000-0000-0000-0000000000c3') s) x), 'Reiel|true|false', 'REGISTRY-NAME the agent sees the name, the USI in the message masked while it waits for Yes');
+select throws_ok($$select public.usi_name_set('e5100000-0000-0000-0000-0000000000c3', 'Someone', 'Else', null, 'registry')$$, '22023', 'That is not the name the USI Registry gave for this USI.',
+  'REGISTRY-NAME a Registry name must be the Registry''s');
+select throws_ok($$select public.usi_name_set('e5100000-0000-0000-0000-0000000000c3', 'Reiel', null, null)$$, '23514', null, 'REGISTRY-NAME first name without family name refused');
+select throws_ok($$select public.usi_name_set('e5100000-0000-0000-0000-0000000000c3', 'Reiel', 'Draz', 'Reiel')$$, '23514', null, 'REGISTRY-NAME first + family or one name, not both');
+select is(public.usi_name_set('e5100000-0000-0000-0000-0000000000c3', 'Reiel', 'Draz', null, 'registry') -> 'usiName' ->> 'source', 'registry', 'REGISTRY-NAME Use this name for the USI');
+select is((select public.usi_access('e5100000-0000-0000-0000-0000000000c3', 'verify') -> 'values' ->> 'first_name'), 'Reiel', 'REGISTRY-NAME Verify sends the USI name');
+reset role;
+select is((select public.usi_check_values('e5100000-0000-0000-0000-0000000000c3') ->> 'last_name') || '|' || (public.usi_check_values('e5100000-0000-0000-0000-0000000000c3') ->> 'middle_name')
+  || '|' || (public.usi_values('e5100000-0000-0000-0000-0000000000c3') ->> 'first_name'), 'Draz||Adult', 'REGISTRY-NAME Verify / Find use it (no middle name); Create keeps the application''s name');
+select is((select details ->> 'first_name' || ' ' || (details ->> 'middle_name') || ' ' || (details ->> 'last_name') from public.enrollment_students where id = 'd5100000-0000-0000-0000-000000000002'), 'Adult Kim Signs',
+  'REGISTRY-NAME the passport name on the application (the student''s details) is not changed');
+select is(public.usi_record((select max(id) from public.usi_calls where application_id = 'e5100000-0000-0000-0000-0000000000c3' and op = 'verify' and finished_at is null),
+  '{"outcome":"valid","usi":"HEY5DBYZHX","environment":"test","usiStatus":"Valid","matches":{"firstName":"Match","familyName":"Match","singleName":null,"dateOfBirth":"Match"},
+  "sent":{"firstName":"Reiel","familyName":"Draz","dateOfBirth":"1999-04-02"}}')->>'outcome', 'valid', 'REGISTRY-NAME verified with the Registry''s name');
+select pg_temp.as_user('b5100000-0000-0000-0000-000000000001');
+select is((select (s ->> 'status') || '|' || (s ->> 'detailsChanged') from (select public.usi_state('e5100000-0000-0000-0000-0000000000c3') s) x), 'valid|false', 'REGISTRY-NAME not changed against the name used');
+select is(public.usi_name_set('e5100000-0000-0000-0000-0000000000c3', null, null, ' Testsinglename ') -> 'usiName' ->> 'singleName', 'Testsinglename', 'REGISTRY-NAME one name only (typed)');
+select is(public.usi_state('e5100000-0000-0000-0000-0000000000c3') ->> 'detailsChanged', 'true', 'REGISTRY-NAME a changed USI name shows as changed since the check');
+reset role;
+select is((select public.usi_check_values('e5100000-0000-0000-0000-0000000000c3') ->> 'first_name') || '|' || (public.usi_check_values('e5100000-0000-0000-0000-0000000000c3') ->> 'last_name'), '|Testsinglename',
+  'REGISTRY-NAME a single name is sent without a first name');
+select pg_temp.as_user('b5100000-0000-0000-0000-000000000001');
+select ok(public.usi_name_set('e5100000-0000-0000-0000-0000000000c3', '', '', '') -> 'usiName' = 'null'::jsonb, 'REGISTRY-NAME cleared: the application''s name again');
+select lives_ok($$select public.usi_name_set('e5100000-0000-0000-0000-0000000000c3', 'Reiel', 'Draz', null, 'registry')$$, 'REGISTRY-NAME the Registry''s name again');
+reset role;
+select is((select count(*) filter (where action = 'usi_name_set' and detail ->> 'source' = 'registry') || '/' || count(*) filter (where action = 'usi_name_set')
+  || '/' || count(*) filter (where action = 'usi_name_cleared') from public.portal_audit_log where application_id = 'e5100000-0000-0000-0000-0000000000c3'), '2/3/1',
+  'REGISTRY-NAME every change of the USI name is in the audit log');
+update public.enrollment_students set details = details || '{"first_name":"Adulto"}' where id = 'd5100000-0000-0000-0000-000000000002';
+select is((select status from public.application_usi where application_id = 'e5100000-0000-0000-0000-0000000000c3'), 'valid', 'REGISTRY-NAME a passport name change does not make a check with the USI name stale');
+select set_config('request.jwt.claim.sub', 'b5100000-0000-0000-0000-000000000004', true), set_config('request.jwt.claims', '{"sub": "b5100000-0000-0000-0000-000000000004", "role": "authenticated", "session_id": "5e510000-0000-4000-8000-000000000001"}', true), set_config('role', 'authenticated', true);
+select throws_ok($$select public.usi_name_set('e5100000-0000-0000-0000-0000000000c3', 'A', 'B', null)$$, '42501', null, 'REGISTRY-NAME refused in Switch view');
+reset role;
+-- STUDENT-NAME-CORRECT (owner 2026-12-08, 20261208230000): Admin / RTO Manager correct the name of a submitted (signed) student with a
+-- reason; the student record (where the applications keep their name answers) changes, the signed application itself is not written,
+-- the change is logged old -> new, and a check verified with the old name becomes stale (re-verified).
+insert into public.enrollment_students(id, agency_id, full_name, email, status, details) values
+ ('d5100000-0000-0000-0000-000000000009', 'a5100000-0000-0000-0000-000000000001', 'Hima Giri Zzpatel', 'namefix.signs@example.test', 'Active',
+  '{"first_name":"Hima Giri","middle_name":"","last_name":"Zzpatel","dob":"1995-03-13","usi_number":"BNGH7C75FN"}');
+set local session_replication_role = replica;
+insert into public.enrollment_applications(id, agency_id, assigned_agent_id, created_by, student_id, status, is_test, data) values
+ ('e5100000-0000-0000-0000-0000000000c9', 'a5100000-0000-0000-0000-000000000001', 'c5100000-0000-0000-0000-000000000001', 'c5100000-0000-0000-0000-000000000001',
+  'd5100000-0000-0000-0000-000000000009', 'submitted', true, '{"values":{"preferred_intake":"Feb 2027"}}');
+set local session_replication_role = origin;
+insert into public.application_usi(application_id, usi, status, environment, verified_at, person_hash) values
+ ('e5100000-0000-0000-0000-0000000000c9', 'BNGH7C75FN', 'valid', 'test', now(), public.usi_person_hash('{"first_name":"Hima Giri","last_name":"Zzpatel","dob":"1995-03-13"}'));
+select pg_temp.as_user('b5100000-0000-0000-0000-000000000001');
+select throws_ok($$select public.student_name_correct('d5100000-0000-0000-0000-000000000009', null, 'Hima', 'Giri', 'Zzpatel', null, 'USI')$$, '42501', null, 'NAME-CORRECT an agent cannot correct a name');
+select pg_temp.as_user('b5100000-0000-0000-0000-000000000004');
+select is(public.student_name_current('d5100000-0000-0000-0000-000000000009') ->> 'firstName', 'Hima Giri', 'NAME-CORRECT the form opens with the current name');
+select throws_ok($$select public.student_name_correct('d5100000-0000-0000-0000-000000000009', null, 'Hima', 'Giri', 'Zzpatel', null, ' ')$$, '23514', 'Give the reason for the correction.', 'NAME-CORRECT a reason is required');
+select throws_ok($$select public.student_name_correct('d5100000-0000-0000-0000-000000000009', null, 'Hima', null, null, null, 'USI')$$, '23514', null, 'NAME-CORRECT first and family name, or a single name');
+select throws_ok($$select public.student_name_correct('d5100000-0000-0000-0000-000000000009', null, 'Hima', null, 'Zzpatel', 'Hima', 'USI')$$, '23514', null, 'NAME-CORRECT not both a single name and first / family');
+select throws_ok($$select public.student_name_correct('d5100000-0000-0000-0000-000000000009', null, 'Hima1', null, 'Zzpatel', null, 'USI')$$, '23514', null, 'NAME-CORRECT letters, spaces, hyphens, apostrophes and full stops only');
+select is((select r ->> 'fullName' || '|' || (r ->> 'verifyApplicationId') || '|' || (r ->> 'usi') from (select public.student_name_correct('d5100000-0000-0000-0000-000000000009', null,
+  ' Hima ', 'Giri', 'Zzpatel', null, 'The USI Registry checks only the first given name') r) x),
+  'Hima Giri Zzpatel|e5100000-0000-0000-0000-0000000000c9|BNGH7C75FN', 'NAME-CORRECT corrected on a submitted application; says which application to verify');
+select throws_ok($$select public.student_name_correct('d5100000-0000-0000-0000-000000000009', null, 'Hima', 'Giri', 'Zzpatel', null, 'again')$$, '22023', null, 'NAME-CORRECT nothing to correct when unchanged');
+reset role;
+select is((select (details ->> 'first_name') || '|' || (details ->> 'middle_name') || '|' || (details ->> 'last_name') || '|' || full_name from public.enrollment_students where id = 'd5100000-0000-0000-0000-000000000009'),
+  'Hima|Giri|Zzpatel|Hima Giri Zzpatel', 'NAME-CORRECT the student record has the corrected name');
+select is((select (data -> 'values')::text || '|' || status from public.enrollment_applications where id = 'e5100000-0000-0000-0000-0000000000c9'),
+  '{"preferred_intake": "Feb 2027"}|submitted', 'NAME-CORRECT the signed application itself is not written; its status stays');
+select is((select (detail -> 'old' ->> 'firstName') || '|' || (detail -> 'old' ->> 'middleName') || ' -> ' || (detail -> 'new' ->> 'firstName') || '|' || (detail -> 'new' ->> 'middleName')
+  || '|' || (detail ->> 'reason') from public.portal_audit_log where action = 'student_name_corrected' and target_id = 'd5100000-0000-0000-0000-000000000009'),
+  'Hima Giri| -> Hima|Giri|The USI Registry checks only the first given name', 'NAME-CORRECT logged old -> new with the reason');
+select is((select status from public.application_usi where application_id = 'e5100000-0000-0000-0000-0000000000c9'), 'stale', 'NAME-CORRECT the check verified with the old name is stale (verified again)');
+select set_config('request.jwt.claim.sub', 'b5100000-0000-0000-0000-000000000004', true), set_config('request.jwt.claims', '{"sub": "b5100000-0000-0000-0000-000000000004", "role": "authenticated", "session_id": "5e510000-0000-4000-8000-000000000001"}', true), set_config('role', 'authenticated', true);
+select throws_ok($$select public.student_name_correct('d5100000-0000-0000-0000-000000000009', null, 'Hima', null, 'Zzpatel', null, 'USI')$$, '42501', null, 'NAME-CORRECT refused in Switch view');
+reset role;
+-- USI-NAME-RETRY (owner 2026-12-08, 20261208240000): a Verify retried with the student's own name parts keeps every attempt; a Match with a
+-- changed name is kept (from / to, same words) and the wizard (draft) or the staff panel (submitted, through Correct student name) updates
+-- the name, with Undo; the check covers both names; NAT00080 has the name the USI was verified with.
+insert into public.enrollment_students(id, agency_id, full_name, email, status, details) values
+ ('d5100000-0000-0000-0000-00000000000a', 'a5100000-0000-0000-0000-000000000001', 'Rima Giri Zzshah', 'retry.signs@example.test', 'Active',
+  '{"first_name":"Rima Giri","middle_name":"","last_name":"Zzshah","dob":"1995-03-13","usi_number":"BNGH7C75FN"}'),
+ ('d5100000-0000-0000-0000-00000000000b', 'a5100000-0000-0000-0000-000000000001', 'Zzmehta Tara', 'swap.signs@example.test', 'Active',
+  '{"first_name":"Zzmehta","middle_name":"","last_name":"Tara","dob":"1994-02-11","usi_number":"HEY5DBYZHX"}');
+insert into public.enrollment_applications(id, agency_id, assigned_agent_id, created_by, student_id, status, is_test, data) values
+ ('e5100000-0000-0000-0000-0000000000ca', 'a5100000-0000-0000-0000-000000000001', 'c5100000-0000-0000-0000-000000000001', 'c5100000-0000-0000-0000-000000000001',
+  'd5100000-0000-0000-0000-00000000000a', 'draft', true, '{"values":{"preferred_intake":"Feb 2027"}}');
+set local session_replication_role = replica;
+insert into public.enrollment_applications(id, agency_id, assigned_agent_id, created_by, student_id, status, is_test, data) values
+ ('e5100000-0000-0000-0000-0000000000cb', 'a5100000-0000-0000-0000-000000000001', 'c5100000-0000-0000-0000-000000000001', 'c5100000-0000-0000-0000-000000000001',
+  'd5100000-0000-0000-0000-00000000000b', 'submitted', true, '{"values":{"preferred_intake":"Feb 2027"}}');
+set local session_replication_role = origin;
+select pg_temp.as_user('b5100000-0000-0000-0000-000000000001');
+insert into usi_t values ('retry_bad', (public.usi_access('e5100000-0000-0000-0000-0000000000ca', 'verify')->>'callId')::bigint);
+insert into usi_t values ('retry_other', (public.usi_access('e5100000-0000-0000-0000-0000000000ca', 'verify')->>'callId')::bigint);
+insert into usi_t values ('retry_ok', (public.usi_access('e5100000-0000-0000-0000-0000000000ca', 'verify')->>'callId')::bigint);
+reset role;
+select throws_ok($$select public.usi_record((select v from usi_t where k = 'retry_bad'), '{"outcome":"valid","usi":"BNGH7C75FN","environment":"test","usiStatus":"Valid",
+  "attempts":[{"pattern":"guess","sent":{"firstName":"Rima","familyName":"Zzshah","dateOfBirth":"1995-03-13"}}]}')$$, '22023', 'Unexpected USI check attempts', 'NAME-RETRY only the known retry patterns are stored');
+select throws_ok($$select public.usi_record((select v from usi_t where k = 'retry_bad'), '{"outcome":"valid","usi":"BNGH7C75FN","environment":"test","usiStatus":"Valid",
+  "nameMatch":{"pattern":"first_word","from":{"firstName":"Rima Giri","middleName":"","familyName":"Zzshah"},"to":{"firstName":"Rina","middleName":"Giri","familyName":"Zzshah"}}}')$$,
+  '22023', 'Unexpected USI check attempts', 'NAME-RETRY a changed name must be made of the student''s own words');
+select is(public.usi_record((select v from usi_t where k = 'retry_other'), '{"outcome":"valid","usi":"BNGH7C75FN","environment":"test","usiStatus":"Valid",
+  "matches":{"firstName":"Match","familyName":"Match","singleName":null,"dateOfBirth":"Match"},"sent":{"firstName":"Giri","familyName":"Zzshah","dateOfBirth":"1995-03-13"},
+  "nameMatch":{"pattern":"first_word","from":{"firstName":"Giri Rima","middleName":"","familyName":"Zzshah"},"to":{"firstName":"Giri","middleName":"Rima","familyName":"Zzshah"}}}') ->> 'nameMatch',
+  'false', 'NAME-RETRY a name change from another name than the student''s is not kept');
+select is(public.usi_record((select v from usi_t where k = 'retry_ok'), '{"outcome":"valid","usi":"BNGH7C75FN","environment":"test","usiStatus":"Valid",
+  "matches":{"firstName":"Match","familyName":"Match","singleName":null,"dateOfBirth":"Match"},"sent":{"firstName":"Rima","familyName":"Zzshah","dateOfBirth":"1995-03-13"},
+  "attempts":[{"pattern":"as_entered","sent":{"firstName":"Rima Giri","familyName":"Zzshah","dateOfBirth":"1995-03-13"},"matches":{"firstName":"NoMatch","familyName":"Match","singleName":null,"dateOfBirth":"Match"},"usiStatus":"Valid"},
+   {"pattern":"first_word","sent":{"firstName":"Rima","familyName":"Zzshah","dateOfBirth":"1995-03-13"},"matches":{"firstName":"Match","familyName":"Match","singleName":null,"dateOfBirth":"Match"},"usiStatus":"Valid"}],
+  "nameMatch":{"pattern":"first_word","from":{"firstName":"Rima Giri","middleName":"","familyName":"Zzshah"},"to":{"firstName":"Rima","middleName":"Giri","familyName":"Zzshah"}}}') ->> 'nameMatch',
+  'true', 'NAME-RETRY a Match with the first word of the first name is kept');
+select is((select jsonb_array_length(attempts) || '|' || (name_match ->> 'pattern') || '|' || (attempts -> 0 -> 'matches' ->> 'firstName') from public.usi_calls where id = (select v from usi_t where k = 'retry_ok')),
+  '2|first_word|NoMatch', 'NAME-RETRY every attempt (values sent, per-field result) is kept with the check');
+select pg_temp.as_user('b5100000-0000-0000-0000-000000000001');
+select is((select (s ->> 'status') || '|' || (s ->> 'detailsChanged') || '|' || (s -> 'nameMatch' -> 'to' ->> 'firstName') || '|' || (s -> 'nameMatch' ->> 'applied') || '|' || (s ->> 'canApplyName')
+  || '|' || jsonb_array_length(s -> 'attempts') from (select public.usi_state('e5100000-0000-0000-0000-0000000000ca') s) x), 'valid|false|Rima|false|true|2',
+  'NAME-RETRY Verified before the name is updated (the check covers the name as entered)');
+select is((select (s -> 'nameMatch' ->> 'applied') || '|' || (s ->> 'status') || '|' || (s ->> 'detailsChanged') from (select public.usi_name_match_apply('e5100000-0000-0000-0000-0000000000ca') s) x),
+  'true|valid|false', 'NAME-RETRY the agent''s draft: name updated, still Verified');
+select lives_ok($$select public.usi_name_match_apply('e5100000-0000-0000-0000-0000000000ca')$$, 'NAME-RETRY applying again changes nothing');
+reset role;
+select is((select (details ->> 'first_name') || '|' || (details ->> 'middle_name') || '|' || (details ->> 'last_name') || '|' || full_name from public.enrollment_students where id = 'd5100000-0000-0000-0000-00000000000a'),
+  'Rima|Giri|Zzshah|Rima Giri Zzshah', 'NAME-RETRY first name = first word, the rest moved to Middle name');
+select is((select count(*) || '|' || max(detail -> 'old' ->> 'firstName') || ' -> ' || max(detail -> 'new' ->> 'firstName') || '|' || max(jsonb_array_length(detail -> 'attempts'))
+  || '|' || max(detail -> 'sent' ->> 'firstName') || '|' || max(detail ->> 'via') from public.portal_audit_log where application_id = 'e5100000-0000-0000-0000-0000000000ca' and action = 'usi_name_matched'),
+  '1|Rima Giri -> Rima|2|Rima|draft', 'NAME-RETRY logged once: old -> new, the attempts and the values sent');
+select pg_temp.as_user('b5100000-0000-0000-0000-000000000001');
+select is((select (s -> 'nameMatch' ->> 'applied') || '|' || (s ->> 'status') || '|' || (s ->> 'detailsChanged') from (select public.usi_name_match_apply('e5100000-0000-0000-0000-0000000000ca', true) s) x),
+  'false|valid|false', 'NAME-RETRY Undo: the name as entered again, still Verified');
+reset role;
+select is((select (details ->> 'first_name') || '|' || (details ->> 'middle_name') from public.enrollment_students where id = 'd5100000-0000-0000-0000-00000000000a')
+  || '|' || (select count(*) from public.portal_audit_log where application_id = 'e5100000-0000-0000-0000-0000000000ca' and action = 'usi_name_match_undone'), 'Rima Giri||1', 'NAME-RETRY Undo puts the name back and is logged');
+select pg_temp.as_user('b5100000-0000-0000-0000-000000000004');
+insert into usi_t values ('swap_staff', (public.usi_access('e5100000-0000-0000-0000-0000000000cb', 'verify')->>'callId')::bigint);
+reset role;
+select is(public.usi_record((select v from usi_t where k = 'swap_staff'), '{"outcome":"valid","usi":"HEY5DBYZHX","environment":"test","usiStatus":"Valid",
+  "matches":{"firstName":"Match","familyName":"Match","singleName":null,"dateOfBirth":"Match"},"sent":{"firstName":"Tara","familyName":"Zzmehta","dateOfBirth":"1994-02-11"},
+  "attempts":[{"pattern":"as_entered","sent":{"firstName":"Zzmehta","familyName":"Tara","dateOfBirth":"1994-02-11"},"matches":{"firstName":"NoMatch","familyName":"NoMatch","singleName":null,"dateOfBirth":"Match"},"usiStatus":"Valid"},
+   {"pattern":"swapped","sent":{"firstName":"Tara","familyName":"Zzmehta","dateOfBirth":"1994-02-11"},"matches":{"firstName":"Match","familyName":"Match","singleName":null,"dateOfBirth":"Match"},"usiStatus":"Valid"}],
+  "nameMatch":{"pattern":"swapped","from":{"firstName":"Zzmehta","middleName":"","familyName":"Tara"},"to":{"firstName":"Tara","middleName":"","familyName":"Zzmehta"}}}') ->> 'nameMatch',
+  'true', 'NAME-RETRY swapped names matched (submitted application)');
+select is((select (x -> 'clients' -> n ->> 'given') || '|' || (x -> 'clients' -> n ->> 'family') from (select n, public.avetmiss_nat_extra('2026-01-01', '2026-12-31',
+  jsonb_build_object('NAT00080', jsonb_build_array(jsonb_build_object('client_id', n)))) x from (select student_number n from public.enrollment_students where id = 'd5100000-0000-0000-0000-00000000000b') q) y), 'Tara|Zzmehta',
+  'NAME-RETRY NAT00080 has the name the USI was verified with');
+select pg_temp.as_user('b5100000-0000-0000-0000-000000000001');
+select throws_ok($$select public.usi_name_match_apply('e5100000-0000-0000-0000-0000000000cb')$$, '42501', null, 'NAME-RETRY an agent cannot update a submitted application''s name');
+select set_config('request.jwt.claim.sub', 'b5100000-0000-0000-0000-000000000004', true), set_config('request.jwt.claims', '{"sub": "b5100000-0000-0000-0000-000000000004", "role": "authenticated", "session_id": "5e510000-0000-4000-8000-000000000001"}', true), set_config('role', 'authenticated', true);
+select throws_ok($$select public.usi_name_match_apply('e5100000-0000-0000-0000-0000000000cb')$$, '42501', null, 'NAME-RETRY refused in Switch view');
+select pg_temp.as_user('b5100000-0000-0000-0000-000000000004');
+select is((select (s -> 'nameMatch' ->> 'applied') || '|' || (s -> 'nameMatch' ->> 'via') || '|' || (s ->> 'status') from (select public.usi_name_match_apply('e5100000-0000-0000-0000-0000000000cb') s) x),
+  'true|student_name_correct|valid', 'NAME-RETRY staff update a submitted application''s name through Correct student name');
+reset role;
+select is((select (details ->> 'first_name') || '|' || (details ->> 'last_name') from public.enrollment_students where id = 'd5100000-0000-0000-0000-00000000000b')
+  || '|' || (select detail ->> 'reason' from public.portal_audit_log where action = 'student_name_corrected' and target_id = 'd5100000-0000-0000-0000-00000000000b'),
+  'Tara|Zzmehta|USI Registry match (first and family name swapped)', 'NAME-RETRY the student record has the matched name, logged as a name correction with the reason');
+reset role;
+-- USI-NAME-AUTO (owner 2026-12-08, 20261208260000): a Verify through the "Name as on the USI account" boxes that matches with a name other
+-- than the application's keeps it as a name change (usi_name): first / family name = the verified ones, the other given names to Middle
+-- name; applied and undone like a retry's (draft directly, submitted through Correct student name), logged; NAT00080 has the verified name.
+select is(public.usi_extra_given('{"firstName":"HIMANI GIRISHKUMAR","middleName":"","familyName":"Patel"}', 'HIMANI', 'Patel'), 'GIRISHKUMAR',
+  'NAME-AUTO the given-name words not in the verified name move to Middle name');
+select ok(not public.usi_name_match_ok('{"pattern":"usi_name","from":{"firstName":"Anvi","middleName":"","familyName":"Zzdesai"},"to":{"firstName":"Anvi","middleName":"Kiran","familyName":"Zzdesai"}}'),
+  'NAME-AUTO a middle name only from the application''s own words');
+insert into public.enrollment_students(id, agency_id, full_name, email, status, details) values
+ ('d5100000-0000-0000-0000-00000000000c', 'a5100000-0000-0000-0000-000000000001', 'ANVI KIRAN Zzdesai', 'boxes.signs@example.test', 'Active',
+  '{"first_name":"ANVI KIRAN","middle_name":"","last_name":"Zzdesai","dob":"1993-05-05","usi_number":"J9QK2V4MXT"}'),
+ ('d5100000-0000-0000-0000-00000000000d', 'a5100000-0000-0000-0000-000000000001', 'Meera Devi Zzrao', 'boxes2.signs@example.test', 'Active',
+  '{"first_name":"Meera Devi","middle_name":"","last_name":"Zzrao","dob":"1992-07-07","usi_number":"K7RW3B5NPD"}');
+insert into public.enrollment_applications(id, agency_id, assigned_agent_id, created_by, student_id, status, is_test, data) values
+ ('e5100000-0000-0000-0000-0000000000cc', 'a5100000-0000-0000-0000-000000000001', 'c5100000-0000-0000-0000-000000000001', 'c5100000-0000-0000-0000-000000000001',
+  'd5100000-0000-0000-0000-00000000000c', 'draft', true, '{"values":{"preferred_intake":"Feb 2027"}}');
+set local session_replication_role = replica;
+insert into public.enrollment_applications(id, agency_id, assigned_agent_id, created_by, student_id, status, is_test, data) values
+ ('e5100000-0000-0000-0000-0000000000cd', 'a5100000-0000-0000-0000-000000000001', 'c5100000-0000-0000-0000-000000000001', 'c5100000-0000-0000-0000-000000000001',
+  'd5100000-0000-0000-0000-00000000000d', 'submitted', true, '{"values":{"preferred_intake":"Feb 2027"}}');
+set local session_replication_role = origin;
+select pg_temp.as_user('b5100000-0000-0000-0000-000000000001');
+select public.usi_name_set('e5100000-0000-0000-0000-0000000000cc', 'anvi kiran', 'zzdesai', null, 'typed');
+insert into usi_t values ('boxes_same', (public.usi_access('e5100000-0000-0000-0000-0000000000cc', 'verify')->>'callId')::bigint);
+reset role;
+select is(public.usi_record((select v from usi_t where k = 'boxes_same'), '{"outcome":"valid","usi":"J9QK2V4MXT","environment":"test","usiStatus":"Valid",
+  "matches":{"firstName":"Match","familyName":"Match","singleName":null,"dateOfBirth":"Match"},"sent":{"firstName":"anvi kiran","familyName":"zzdesai","dateOfBirth":"1993-05-05"}}') ->> 'nameMatch',
+  'false', 'NAME-AUTO the boxes with the application''s own name (other case only): no name change');
+select pg_temp.as_user('b5100000-0000-0000-0000-000000000001');
+select public.usi_name_set('e5100000-0000-0000-0000-0000000000cc', 'ANVI', 'Zzdesai', null, 'typed');
+insert into usi_t values ('boxes_ok', (public.usi_access('e5100000-0000-0000-0000-0000000000cc', 'verify')->>'callId')::bigint);
+reset role;
+select is(public.usi_record((select v from usi_t where k = 'boxes_ok'), '{"outcome":"valid","usi":"J9QK2V4MXT","environment":"test","usiStatus":"Valid",
+  "matches":{"firstName":"Match","familyName":"Match","singleName":null,"dateOfBirth":"Match"},"sent":{"firstName":"ANVI","familyName":"Zzdesai","dateOfBirth":"1993-05-05"}}') ->> 'nameMatch',
+  'true', 'NAME-AUTO a Match through the boxes with another name is kept');
+select pg_temp.as_user('b5100000-0000-0000-0000-000000000001');
+select is((select (s -> 'nameMatch' ->> 'pattern') || '|' || (s -> 'nameMatch' -> 'to' ->> 'firstName') || '|' || (s -> 'nameMatch' -> 'to' ->> 'middleName') || '|' || (s -> 'nameMatch' -> 'to' ->> 'familyName')
+  || '|' || (s -> 'nameMatch' ->> 'applied') || '|' || (s ->> 'canApplyName') from (select public.usi_state('e5100000-0000-0000-0000-0000000000cc') s) x),
+  'usi_name|ANVI|KIRAN|Zzdesai|false|true', 'NAME-AUTO first / family = the verified name, KIRAN to Middle name, ready to apply');
+select is((select (s -> 'nameMatch' ->> 'applied') || '|' || (s ->> 'status') || '|' || (s ->> 'detailsChanged') from (select public.usi_name_match_apply('e5100000-0000-0000-0000-0000000000cc') s) x),
+  'true|valid|false', 'NAME-AUTO the draft''s name updated, still Verified');
+reset role;
+select is((select (details ->> 'first_name') || '|' || (details ->> 'middle_name') || '|' || (details ->> 'last_name') from public.enrollment_students where id = 'd5100000-0000-0000-0000-00000000000c'),
+  'ANVI|KIRAN|Zzdesai', 'NAME-AUTO the extra given name is kept as Middle name');
+select is((select count(*) || '|' || max(detail -> 'old' ->> 'firstName') || ' -> ' || max(detail -> 'new' ->> 'firstName') || '|' || max(detail ->> 'pattern')
+  from public.portal_audit_log where application_id = 'e5100000-0000-0000-0000-0000000000cc' and action = 'usi_name_matched'),
+  '1|ANVI KIRAN -> ANVI|usi_name', 'NAME-AUTO logged: old -> new');
+select is((select (x -> 'clients' -> n ->> 'given') || '|' || (x -> 'clients' -> n ->> 'family') from (select n, public.avetmiss_nat_extra('2026-01-01', '2026-12-31',
+  jsonb_build_object('NAT00080', jsonb_build_array(jsonb_build_object('client_id', n)))) x from (select student_number n from public.enrollment_students where id = 'd5100000-0000-0000-0000-00000000000c') q) y), 'ANVI KIRAN|Zzdesai',
+  'NAME-AUTO NAT00080 has the USI-verified name with the middle name');
+select pg_temp.as_user('b5100000-0000-0000-0000-000000000001');
+select public.usi_name_match_apply('e5100000-0000-0000-0000-0000000000cc', true);
+select is((select (s -> 'nameMatch' ->> 'applied') || '|' || (s ->> 'status') from (select public.usi_state('e5100000-0000-0000-0000-0000000000cc') s) x)
+  || '|' || (select (details ->> 'first_name') || '|' || (details ->> 'middle_name') from public.enrollment_students where id = 'd5100000-0000-0000-0000-00000000000c'),
+  'false|valid|ANVI KIRAN|', 'NAME-AUTO Undo: the name as entered again, still Verified');
+select pg_temp.as_user('b5100000-0000-0000-0000-000000000004');
+select public.usi_name_set('e5100000-0000-0000-0000-0000000000cd', 'Meera', 'Zzrao-Iyer', null, 'typed');
+insert into usi_t values ('boxes_staff', (public.usi_access('e5100000-0000-0000-0000-0000000000cd', 'verify')->>'callId')::bigint);
+reset role;
+select is(public.usi_record((select v from usi_t where k = 'boxes_staff'), '{"outcome":"valid","usi":"K7RW3B5NPD","environment":"test","usiStatus":"Valid",
+  "matches":{"firstName":"Match","familyName":"Match","singleName":null,"dateOfBirth":"Match"},"sent":{"firstName":"Meera","familyName":"Zzrao-Iyer","dateOfBirth":"1992-07-07"}}') ->> 'nameMatch',
+  'true', 'NAME-AUTO a submitted application verified through the boxes with another family name');
+select pg_temp.as_user('b5100000-0000-0000-0000-000000000004');
+select is((select (s -> 'nameMatch' ->> 'applied') || '|' || (s -> 'nameMatch' ->> 'via') || '|' || (s ->> 'status') from (select public.usi_name_match_apply('e5100000-0000-0000-0000-0000000000cd') s) x),
+  'true|student_name_correct|valid', 'NAME-AUTO staff update it through Correct student name, still Verified');
+reset role;
+select is((select (details ->> 'first_name') || '|' || (details ->> 'middle_name') || '|' || (details ->> 'last_name') from public.enrollment_students where id = 'd5100000-0000-0000-0000-00000000000d')
+  || '|' || (select detail ->> 'reason' from public.portal_audit_log where action = 'student_name_corrected' and target_id = 'd5100000-0000-0000-0000-00000000000d'),
+  'Meera|Devi|Zzrao-Iyer|USI Registry match (the name on the USI account)', 'NAME-AUTO first / family name verified, Devi kept as Middle name, logged as a name correction');
 select * from finish();
 rollback;

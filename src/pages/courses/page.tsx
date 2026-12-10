@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useState } from "react";
 import { useSearchParams } from "react-router-dom";
+import LoadingState from "@/components/ui/LoadingState";
 import CourseCard from "@/components/feature/CourseCard";
 import PageHero from "@/components/feature/PageHero";
 import Seo from "@/components/feature/Seo";
@@ -92,7 +93,8 @@ export default function CoursesPage() {
 
           <Reveal>
             <p className="mt-6 text-sm text-foreground-500">
-              {status === "loading" ? "Loading courses…" : `Showing ${filtered.length} of ${courses.length} courses`}
+              {/* // rule-policy: technical loading-states 2026-12-03 owner (LOADING-STATES): loading skeleton or error while data loads; no configurable value. */}
+              {status === "loading" ? <LoadingState variant="inline" label="Loading courses" /> : `Showing ${filtered.length} of ${courses.length} courses`}
             </p>
           </Reveal>
 
@@ -104,7 +106,7 @@ export default function CoursesPage() {
                 </Reveal>
               ))}
             </div>
-          ) : (
+          ) : status === "loading" ? <LoadingState variant="cards" label="Loading courses" className="mt-6" /> : ( // rule-policy: technical loading-states 2026-12-03 owner (LOADING-STATES): loading skeleton or error while data loads; no configurable value.
             <div className="mt-10 rounded-card border border-background-200 bg-background-50 p-10 text-center">
               <span className="mx-auto flex h-14 w-14 items-center justify-center rounded-full bg-secondary-100 text-secondary-500">
                 <i className="ri-search-eye-line text-2xl" aria-hidden="true" />

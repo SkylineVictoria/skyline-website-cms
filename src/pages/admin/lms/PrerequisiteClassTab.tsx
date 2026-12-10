@@ -1,11 +1,14 @@
 // A course's Prerequisite class: late joiners who missed a prerequisite unit are assigned to it for those units (their catch-up
 // dates), then join their intake's group at the next regular unit. Staff set its trainer, room and weekly class times here.
 // Data: prereq_class_admin (migration 20261119173527_prerequisite_class).
-import { useEffect, useState } from "react";
+import LoadingState from "@/components/ui/LoadingState";
+import { useEffect, useMemo, useState } from "react";
+import { useWeekAvailability, weekProblems, type WeekRow } from "@/pages/admin/lib/weekClasses";
 import { Link } from "react-router-dom";
 import { Button, Select, TextInput } from "@/pages/admin/components/ui";
 import { supabase } from "@/pages/admin/lib/supabase";
 import { friendlyDbError, rto, rtoFlow, shortDate, type LocationRooms, type StaffOption } from "@/pages/admin/lib/rto";
+import { useCourseChoice } from "@/pages/admin/lib/courseLocations";
 
 interface Time { weekday: number; start: string; end: string; type: "theory" | "practical" | "assessment"; roomId: string | null }
 interface Member {
@@ -17,11 +20,12 @@ const DAYS = ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"
 
 async function call(action: "get" | "save", data: Record<string, unknown>) {
   const { data: out, error } = await supabase.rpc("prereq_class_admin", { p_action: action, p_data: data });
-  if (error) throw new Error(friendlyDbError(error.message));
+  if (error) throw new Error(friendlyDbError(error));
   return out as PrereqClass;
 }
 
-export default function PrerequisiteClassTab({ courseId, canEdit }: { courseId: string; canEdit: boolean }) {
+export default function PrerequisiteClassTab({ courseId, canEdit, onStudent }: { courseId: string; canEdit: boolean;
+  /** The Resource calendar: a student opens in a popup instead of their page. */ onStudent?: (id: string, name: string) => void }) {
   const [data, setData] = useState<PrereqClass | null>(null);
   const [trainerId, setTrainerId] = useState("");
   const [roomId, setRoomId] = useState("");
@@ -43,9 +47,20 @@ export default function PrerequisiteClassTab({ courseId, canEdit }: { courseId: 
     return () => { live = false; };
   }, [courseId]);
 
-  const rooms = locations.flatMap((l) => l.rooms.filter((r) => r.isActive).map((r) => ({ id: r.id, label: `${l.name} · ${r.name}` })));
+  // COURSE-ROOMS-ONLY / COURSE-TRAINERS-ONLY (owner 2026-12-08): only the rooms and trainers chosen for the course in Course setup.
+  const choice = useCourseChoice({ courseId });
+  const ownStaff = choice.trainers ? staff.filter((x) => choice.trainers?.has(x.id)) : staff;
+  const rooms = locations.filter((l) => !choice.places || (!!l.id && choice.places.has(l.id))).flatMap((l) => l.rooms.filter((r) => r.isActive).map((r) => ({ id: r.id, label: `${l.name} · ${r.name}` })));
   const setTime = (i: number, patch: Partial<Time>) => setTimes((t) => t.map((x, n) => (n === i ? { ...x, ...patch } : x)));
   const bad = times.some((t) => !t.start || !t.end || t.end <= t.start);
+  // FREE-ONLY-EVERYWHERE (owner, 2026-12-03): each class time is saved only when its room and the trainer are free then (Bookings, other
+  // classes); the class's own saved times are not counted as busy.
+  // rule-policy: technical free-only-everywhere 2026-12-03 owner (FREE-ONLY-EVERYWHERE): room and trainer both free for each class time; no configurable value.
+  const today = useMemo(() => new Date().toISOString().slice(0, 10), []);
+  const week: WeekRow[] = times.map((t) => ({ weekday: t.weekday, start: t.start.slice(0, 5), end: t.end.slice(0, 5), type: t.type, roomId: t.roomId ?? roomId, trainerId }));
+  const own = useMemo(() => (data?.times ?? []).map((t) => ({ weekday: t.weekday, start: t.start.slice(0, 5), end: t.end.slice(0, 5), roomId: t.roomId ?? data?.class?.roomId ?? "", trainerId: data?.class?.trainerId ?? "" })), [data]);
+  const av = useWeekAvailability(week, today, "", [], own);
+  const notFree = times.length ? weekProblems(week, av).filter((m) => !m.startsWith("Add at least")) : [];
   const dup = new Set(times.map((t) => `${t.weekday}|${t.start}`)).size < times.length;
   const save = async () => {
     setBusy(true); setError(""); setSaved("");
@@ -56,7 +71,7 @@ export default function PrerequisiteClassTab({ courseId, canEdit }: { courseId: 
     finally { setBusy(false); }
   };
 
-  if (!data && !error) return <p className="text-sm text-foreground-500">Loading…</p>;
+  if (!data && !error) return <LoadingState variant="panel" label="Loading the prerequisite class" />;
   return (
     <div className="space-y-5">
       <div className="rounded-lg border border-primary-200 bg-primary-50 p-3 text-sm text-foreground-800">
@@ -71,7 +86,7 @@ export default function PrerequisiteClassTab({ courseId, canEdit }: { courseId: 
         <div className="grid gap-3 sm:grid-cols-2">
           <label className="text-sm font-medium">Trainer
             <Select className="mt-1" value={trainerId} disabled={!canEdit || busy} onChange={(e) => setTrainerId(e.target.value)}>
-              <option value="">Choose a trainer</option>{staff.map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}
+              <option value="">Choose a trainer</option>{ownStaff.map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}
             </Select></label>
           <label className="text-sm font-medium">Room
             <Select className="mt-1" value={roomId} disabled={!canEdit || busy} onChange={(e) => setRoomId(e.target.value)}>
@@ -101,10 +116,11 @@ export default function PrerequisiteClassTab({ courseId, canEdit }: { courseId: 
             onClick={() => setTimes((x) => [...x, { weekday: 1, start: "09:00", end: "13:00", type: "theory", roomId: null }])}>Add class time</Button> : null}
         </div>
         {canEdit ? <div className="flex flex-wrap items-center gap-3">
-          <Button disabled={busy || bad || dup} onClick={() => void save()}>{busy ? "Saving…" : "Save"}</Button>
+          <Button disabled={busy || bad || dup || notFree.length > 0} onClick={() => void save()}>{busy ? "Saving…" : "Save"}</Button>
           {bad ? <span className="text-sm text-red-700">Each class must end after it starts.</span> : null}
           {dup ? <span className="text-sm text-red-700">Two classes start on the same day at the same time: remove one.</span> : null}
           {saved ? <span className="text-sm text-green-700">{saved}</span> : null}
+          {notFree.length ? <ul className="w-full space-y-0.5 text-sm text-red-700">{notFree.map((m) => <li key={m}>{m}</li>)}</ul> : null}
         </div> : <p className="text-sm text-foreground-500">Only an RTO Manager can change this class.</p>}
       </section>
 
@@ -118,7 +134,8 @@ export default function PrerequisiteClassTab({ courseId, canEdit }: { courseId: 
               </tr></thead>
               <tbody>{data.members.map((m) => (
                 <tr key={m.studentId} className="border-t border-background-200 align-top">
-                  <td className="px-3 py-2"><Link to={`/admin/students/${m.studentId}`} className="font-medium text-primary-700 hover:underline">{m.name}</Link>
+                  <td className="px-3 py-2">{onStudent ? <button type="button" onClick={() => onStudent(m.studentId, m.name)} className="text-left font-medium text-primary-700 hover:underline">{m.name}</button>
+                    : <Link to={`/admin/students/${m.studentId}`} className="font-medium text-primary-700 hover:underline">{m.name}</Link>}
                     <span className="block text-xs text-foreground-500">{m.email}</span></td>
                   <td className="px-3 py-2">{m.intake ?? shortDate(m.intakeStart)}</td>
                   <td className="px-3 py-2">{m.units.map((u) => <span key={u.code + u.start} className="block"><b>{u.code}</b> {u.name}

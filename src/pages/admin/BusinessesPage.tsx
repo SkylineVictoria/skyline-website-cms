@@ -1,4 +1,6 @@
+import { useRecordDrawerClosed } from "@/router/recordDrawerCore";
 import ResponsiveTable from "@/components/ui/ResponsiveTable";
+import LoadingState from "@/components/ui/LoadingState";
 import { listOnboarding } from "@/pages/admin/lib/agentOnboarding";
 import { useEffect, useState } from "react";
 import { Link } from "react-router-dom";
@@ -14,6 +16,7 @@ import { useAuth } from "@/pages/admin/lib/authContext";
 import DeleteBusinessDialog from "@/pages/admin/components/DeleteBusinessDialog";
 import { businessDropdownStatuses, deleteBlockReason, isSlitAdmin } from "@/pages/admin/lib/businessData";
 import SearchableSelect from "@/components/ui/SearchableSelect";
+import AxcelerateRecordImport from "@/components/axcelerate/AxcelerateRecordImport";
 
 const PAGE_SIZE = 25;
 /** Active and Invited are worked out on the device from the active businesses (up to this many). */
@@ -48,6 +51,8 @@ export default function BusinessesPage() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
   const [reload, setReload] = useState(0);
+  // STAY-ON-SCREEN: a record edited in the drawer over this list shows here once the drawer closes
+  useRecordDrawerClosed(() => setReload((n) => n + 1));
   const [confirm, setConfirm] = useState<BusinessRow | null>(null);
   const [busyId, setBusyId] = useState("");
   const [refsPending, setRefsPending] = useState<Record<string, number>>({});
@@ -172,7 +177,7 @@ export default function BusinessesPage() {
       <PageHeader
         title="Businesses"
         description="Every business, identified by its ABN. A business has agents; each agent has students; each student has applications. Deactivate a business to block everyone in it."
-        actions={<Link to="/admin/agencies/new"><Button icon="ri-add-line">Add business</Button></Link>}
+        actions={<div className="flex flex-wrap gap-2"><AxcelerateRecordImport kind="agents" label="Import agents from aXcelerate" /><Link to="/admin/agencies/new"><Button icon="ri-add-line">Add business</Button></Link></div>}
       />
 
       <div className="mb-4 flex flex-col gap-3 lg:flex-row lg:items-center">
@@ -210,7 +215,7 @@ export default function BusinessesPage() {
                 </tr>
               </thead>
               <tbody>
-                {loading && !counts ? <tr><td colSpan={6} className="py-10 text-center text-foreground-500">Loading businesses…</td></tr> : rows.map((row) => (
+                {loading && !counts ? <tr><td colSpan={6} className="p-4"><LoadingState variant="table" columns={6} label="Loading businesses" /></td></tr> : rows.map((row) => (
                   <tr key={row.id}>
                     <td>
                       <Link to={`/admin/businesses/${row.id}`} className="font-semibold text-foreground-900 hover:text-primary-700">{row.name}</Link>

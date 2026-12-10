@@ -12,6 +12,8 @@
 // "Label: value" blocks as a detail table, "Label:\n<link>" / "Label: <link>" as a button, "Message from ...:" blocks as a note, and the
 // plain-text sign-off ("Skyline Institute of Technology / This is an automated message.") as the signature and footer.
 
+import { formatPhone } from "./validation/phone.ts";
+
 export const escapeEmailHtml = (text: string) => String(text ?? "").replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;").replace(/'/g, "&#39;");
 const esc = escapeEmailHtml;
 /** An https link (http only for a local stack), else null. */
@@ -227,9 +229,11 @@ function renderBlock(block: EmailBlock, primary: string, link: string): string {
 /** The footer lines (escaped HTML) for a branding. */
 function footerHtml(b: EmailBranding, link: string, note?: string | null): string {
   const lines: string[] = [`<strong style="color:#374151" class="em-text">${esc(b.legalName || b.name)}</strong>`];
+  // PHONE-AU follow-up: the organisation's phone as stored (E.164 or typed) is shown formatted ("03 9125 1661").
+  const phone = b.phone ? formatPhone(b.phone) : "";
   if (b.address) lines.push(esc(b.address));
   const contact = [
-    b.phone ? `Phone ${esc(b.phone)}` : null,
+    phone ? `Phone ${esc(phone)}` : null,
     b.email ? `<a href="mailto:${esc(b.email)}" style="color:${MUTED};text-decoration:underline">${esc(b.email)}</a>` : null,
     b.website ? `<a href="${esc(b.website)}" style="color:${MUTED};text-decoration:underline">${esc(b.website.replace(/^https?:\/\//, "").replace(/\/$/, ""))}</a>` : null,
   ].filter(Boolean);
@@ -239,7 +243,7 @@ function footerHtml(b: EmailBranding, link: string, note?: string | null): strin
   void link;
   return lines.join("<br>") +
     (note ? `<br><br>${esc(note)}` : "") +
-    `<br><br><span style="color:#9ca3af">This is an automated message from ${esc(b.name)}.${b.email ? ` If you have a question, contact us at ${esc(b.email)}${b.phone ? ` or ${esc(b.phone)}` : ""}.` : ""}</span>`;
+    `<br><br><span style="color:#9ca3af">This is an automated message from ${esc(b.name)}.${b.email ? ` If you have a question, contact us at ${esc(b.email)}${phone ? ` or ${esc(phone)}` : ""}.` : ""}</span>`;
 }
 
 /** The branded email document. */

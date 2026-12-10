@@ -32,6 +32,8 @@
 //                                           and public-assistant-index functions (mock embeddings), cache, spoofed / unverified / unknown hosts,
 //                                           a tenant document in another institution's storage refused, unpublish reflected (needs a fresh `up`)
 //   node scripts/lab/staff-lab.mjs sql      runs every supabase/tests/*.sql suite on the lab database
+//   node scripts/lab/staff-lab.mjs status   lists the repo / live/main migrations the running lab is missing (exit 1 when behind); every
+//                                           other command but up / down prints a warning first when the lab is behind
 //   node scripts/lab/staff-lab.mjs down     stops the lab stack (no backup)
 //
 // Work files live in the OS temp dir (never the repo). The repo's migrations do not replay on a fresh stack because a few objects
@@ -91,11 +93,24 @@ const LAB_SECRETS = {
 /** What the mock reader "reads" from every passport. */
 const MOCK_PASSPORT = { first_name: "PASSPORT", middle_name: "Mock", last_name: "READER", dob: "1985-02-03", passport_number: "PA1234567", passport_expiry: "2033-01-01", nationality: "New Zealander" };
 /** ...and from every visa. */
+const MOCK_OSHC = { oshc_provider: "Example Health OSHC", oshc_policy_number: "OSHC-LAB-0001", oshc_member_name: "PASSPORT READER", oshc_cover_type: "Single cover", oshc_cover_start: "2026-12-01", oshc_expiry: "2029-03-31" };
 const MOCK_VISA = { visa_subclass: "485", visa_stay_until: "2031-03-04", visa_grant_number: "0012345678901" };
 const EXCLUDE = "studio,imgproxy,logflare,vector,supavisor,realtime,postgres-meta";
 
 // LAB ONLY stand-ins for hosted state the repo cannot replay (file name = position in the migration order). Never shipped.
 const LAB_SHIMS = {
+  // public.student_documents exists on hosted (a student's own uploads: empty, nothing in the app reads it) but no repo migration
+  // creates it; 20261129210200 (student breaks) references it. Same columns, RLS and own-row policies as hosted (lab 2026-11-29).
+  "20261129210199_lab_shim_student_documents.sql": `create table if not exists public.student_documents (
+ id uuid primary key default gen_random_uuid(), auth_user_id uuid not null, name text not null, category text not null default 'Other',
+ bucket_name text not null default 'student-documents', storage_path text not null, mime_type text, file_size bigint,
+ created_at timestamptz not null default now());
+alter table public.student_documents enable row level security;
+create policy student_documents_select_own on public.student_documents for select using (auth.uid() = auth_user_id);
+create policy student_documents_insert_own on public.student_documents for insert with check (auth.uid() = auth_user_id);
+create policy student_documents_update_own on public.student_documents for update using (auth.uid() = auth_user_id) with check (auth.uid() = auth_user_id);
+create policy student_documents_delete_own on public.student_documents for delete using (auth.uid() = auth_user_id);
+`,
   // intake_group_name / intake_has_group exist on hosted (made while batches became intakes, 2026-11-19) but no repo migration
   // defines them, and 20261119223000 uses them in SQL functions (checked at creation). LAB STAND-INS, not the hosted bodies:
   // the group's name is the intake's label, else its start date; an active intake is a group.
@@ -156,6 +171,75 @@ export function psql(sql) {
   if (res.status !== 0) throw new Error(`psql failed: ${res.stderr || res.stdout}`);
   return res.stdout.trim();
 }
+/* ------------------------------------------------------------------ migration order (shared by up and the drift check) */
+
+// Maps a migration file name to the version the lab replays it under (hosted applied these after later-numbered files).
+const HOSTED_LATER = {
+  // SOFT-HOLD (2026-12-07): batch_is_soft reads batch_students.waiting_prereq, added by 20261207310000 (BATCH-FULL-PREREQ-HOLD), which hosted
+  // applied first; nothing in between redefines batch_is_soft.
+  "20261207150512_soft_hold_ignore_waiting_prereq.sql": "20261207310001_soft_hold_ignore_waiting_prereq.sql",
+  "20261112144811_main_site_host.sql": "20261113320001_main_site_host.sql",
+  // The two Master Data fee migrations alter course_fee_setups (created by 20261113270000) and application_letter_course
+  // (20261113320000); hosted applied them after those, and course_management (20261113340000) syncs total_fee from them.
+  "20261112172429_course_fees_master_data.sql": "20261113320002_course_fees_master_data.sql",
+  "20261112172731_course_fees_three_columns.sql": "20261113320003_course_fees_three_columns.sql",
+  // Business onboarding and staff signed documents read hr.sign_requests.subject_id, which the envelopes migration
+  // (20261113140000) adds; hosted applied them after it.
+  "20261113025808_business_onboarding.sql": "20261113140001_business_onboarding.sql",
+  "20261113031341_staff_signed_documents.sql": "20261113140002_staff_signed_documents.sql",
+  // The CRICOS-tuition letter patch: hosted applied it after the offer-letter rewrite (20261116150000), which redefines
+  // application_letter_course; replayed in version order the rewrite drops it and 20261128161517's anchor is missing (lab 2026-11-29).
+  "20261116111454_letter_fees_cricos_tuition_and_face_to_face.sql": "20261116150001_letter_fees_cricos_tuition_and_face_to_face.sql",
+  // Hosted-only AVETMISS files (pulled into the repo 2026-11-25) that read the LMS-BATCHES tables (batch_students, 20261125030517+).
+  "20261125024946_avetmiss_rto_hours_and_batch_location.sql": "20261125050518_avetmiss_rto_hours_and_batch_location.sql",  // rule-policy: technical lab-replay-order replays a hosted-later file after the tables it reads
+  "20261125025533_avetmiss_results_withdrawals_enrolment_rules.sql": "20261125050519_avetmiss_results_withdrawals_enrolment_rules.sql",  // rule-policy: technical lab-replay-order replays a hosted-later file after the tables it reads
+  // MIGRATION-SYNC (2026-11-27): these files carry the version hosted recorded (an MCP apply, stamped with the real UTC time); the
+  // repo kept them under a later version until then, and the lab replays them where it always did.
+  "20261117143512_batch_hours_check.sql": "20261118170000_batch_hours_check.sql",  // rule-policy: technical lab-replay-order Maps a migration file name to the version the lab replays it under.
+  "20261120021703_support_attachment_count.sql": "20261121001517_support_attachment_count.sql",
+  "20261123030147_lms_bulk_resources.sql": "20261123081000_lms_bulk_resources.sql",
+  "20261123093839_student_practice.sql": "20261123173000_student_practice.sql",
+  // Stage 6.1 (2026-11-29): an MCP apply stamped 121521 that reads the unified batch columns (20261129220000); hosted ran it after
+  // 20261129320000, before 20261129330000.
+  "20261129121521_stage61_autolink_regular_batches.sql": "20261129320001_stage61_autolink_regular_batches.sql",  // rule-policy: technical lab-replay-order 2026-11-29 owner (MIGRATION-SYNC): maps a migration file name to the version the lab replays it under.
+};
+// MIGRATION-SYNC (2026-11-27): hosted ran these first drafts through MCP (versions = the real UTC time) and then the finished file
+// under the repo version, which carries all of their SQL (20261118234157 has rto_direct_application, the rto_batch_pick change and the
+// prerequisites-first logic; 20261119003517 ... 20261119050311 are the same SQL with comments). The repo keeps both versions so its
+// list matches hosted's; the lab replays only the finished file (a draft run at its own version would find functions not made yet).
+const LAB_SKIP = new Set([
+  "20261118004743_prereq_first_then_running_intake.sql", "20261118004823_direct_application_offered_intake.sql",
+  "20261118004948_prereq_first_return_same_intake.sql", "20261118010015_portal_course_options_offered.sql",
+  "20261118011634_intake_delete_application_unlock.sql", "20261118012832_prereq_started_counts_as_missed.sql",
+  "20261118013558_allocations_permanent_except_test.sql", "20261118013921_course_without_intake_gets_next_month.sql",
+]);
+
+/** The version the lab records for a repo migration file, or null when the lab never replays it (LAB_SKIP). */
+const labVersionOf = (file) => LAB_SKIP.has(file) ? null : (HOSTED_LATER[file] ?? file).split("_")[0];
+
+/**
+ * LAB-DRIFT (2026-12-03, "Could not find the function public.delivery_overview ... in the schema cache" on localhost:3001 pointed at a
+ * lab two days behind main): the repo migrations (this folder and the local live/main ref) the running lab has no history row for.
+ */
+export function labMissingMigrations() {
+  const files = new Set(fs.readdirSync(path.join(REPO, "supabase", "migrations")).filter((f) => f.endsWith(".sql")));
+  const tree = spawnSync("git", ["ls-tree", "--name-only", "live/main", "supabase/migrations/"], { cwd: REPO, encoding: "utf8" });
+  if (tree.status === 0) for (const line of tree.stdout.split(/\r?\n/)) if (line.endsWith(".sql")) files.add(path.basename(line));  // rule-policy: technical lab-drift reads the live/main migration list when the ref exists
+  const have = new Set(psql("select version from supabase_migrations.schema_migrations;").split(/\r?\n/));
+  return [...files].sort().filter((file) => { const v = labVersionOf(file); return v !== null && !have.has(v); });
+}
+
+/** Prints a warning when the running lab is behind main's migrations (screens then fail on missing functions). Never throws. */
+function warnIfLabBehind() {
+  let missing;
+  try { missing = labMissingMigrations(); } catch { return; } // the lab is not running: the command reports that itself
+  if (!missing.length) return;
+  const list = missing.length > 6 ? [...missing.slice(0, 3), "...", ...missing.slice(-2)] : missing;
+  console.warn(`WARNING: the lab is ${missing.length} migration(s) behind main (${list.join(", ")}). Screens that call their functions fail ` +
+    `("Could not find the function ... in the schema cache"). Fresh lab: node scripts/lab/staff-lab.mjs up (drops lab data); or apply the files in ` +
+    `order with psql --single-transaction, insert their schema_migrations rows, then notify pgrst, 'reload schema'.`);
+}
+
 const labFile = path.join(WORK, "lab.json");
 const readLab = () => {
   if (!fs.existsSync(labFile)) throw new Error("The lab is not up. Run: node scripts/lab/staff-lab.mjs up");
@@ -236,26 +320,6 @@ async function up() {
   for (const [file, sql] of Object.entries(LAB_SHIMS)) fs.writeFileSync(path.join(migrations, file), `-- LAB ONLY (scripts/lab/staff-lab.mjs)\n${sql}`);
   // Hosted applied these after 20261113320000 although their versions sort earlier (they rewrite functions that later files define):
   // the lab replays them in the hosted order, under a lab-only version just after 20261113320000.
-  const HOSTED_LATER = {
-    "20261112144811_main_site_host.sql": "20261113320001_main_site_host.sql",
-    // The two Master Data fee migrations alter course_fee_setups (created by 20261113270000) and application_letter_course
-    // (20261113320000); hosted applied them after those, and course_management (20261113340000) syncs total_fee from them.
-    "20261112172429_course_fees_master_data.sql": "20261113320002_course_fees_master_data.sql",
-    "20261112172731_course_fees_three_columns.sql": "20261113320003_course_fees_three_columns.sql",
-    // Business onboarding and staff signed documents read hr.sign_requests.subject_id, which the envelopes migration
-    // (20261113140000) adds; hosted applied them after it.
-    "20261113025808_business_onboarding.sql": "20261113140001_business_onboarding.sql",
-    "20261113031341_staff_signed_documents.sql": "20261113140002_staff_signed_documents.sql",
-    // Hosted-only AVETMISS files (pulled into the repo 2026-11-25) that read the LMS-BATCHES tables (batch_students, 20261125030517+).
-    "20261125024946_avetmiss_rto_hours_and_batch_location.sql": "20261125050518_avetmiss_rto_hours_and_batch_location.sql",
-    "20261125025533_avetmiss_results_withdrawals_enrolment_rules.sql": "20261125050519_avetmiss_results_withdrawals_enrolment_rules.sql",
-    // MIGRATION-SYNC (2026-11-27): these files carry the version hosted recorded (an MCP apply, stamped with the real UTC time); the
-    // repo kept them under a later version until then, and the lab replays them where it always did.
-    "20261117143512_batch_hours_check.sql": "20261118170000_batch_hours_check.sql",  // rule-policy: technical lab-replay-order Maps a migration file name to the version the lab replays it under.
-    "20261120021703_support_attachment_count.sql": "20261121001517_support_attachment_count.sql",
-    "20261123030147_lms_bulk_resources.sql": "20261123081000_lms_bulk_resources.sql",
-    "20261123093839_student_practice.sql": "20261123173000_student_practice.sql",
-  };
   // Lab copy only: the CLI replays every migration in ONE session, where a pg_temp function made by an earlier file still exists.
   // Hosted applied these files one by one, so the repo files stay as they are.
   const LAB_TWEAKS = {
@@ -265,18 +329,8 @@ async function up() {
     "20261125080517_email_one_role.sql": [["select 'agent', 'agents', g.id::text, g.name, 'an agent of '", "select 'agent', 'agents', g.id::text, g.full_name, 'an agent of '"]],
     "20261124235517_staff_offer_full_part_time.sql": [["  raise exception 'Run 20261124001517_staff_offer_variables first (the staff offer letter must use placeholders).' using errcode = '55000';", "  return; -- (lab) the hand-inserted hosted template is not in the lab"]],
   };
-  // MIGRATION-SYNC (2026-11-27): hosted ran these first drafts through MCP (versions = the real UTC time) and then the finished file
-  // under the repo version, which carries all of their SQL (20261118234157 has rto_direct_application, the rto_batch_pick change and the
-  // prerequisites-first logic; 20261119003517 ... 20261119050311 are the same SQL with comments). The repo keeps both versions so its
-  // list matches hosted's; the lab replays only the finished file (a draft run at its own version would find functions not made yet).
-  const LAB_SKIP = new Set([
-    "20261118004743_prereq_first_then_running_intake.sql", "20261118004823_direct_application_offered_intake.sql",
-    "20261118004948_prereq_first_return_same_intake.sql", "20261118010015_portal_course_options_offered.sql",
-    "20261118011634_intake_delete_application_unlock.sql", "20261118012832_prereq_started_counts_as_missed.sql",
-    "20261118013558_allocations_permanent_except_test.sql", "20261118013921_course_without_intake_gets_next_month.sql",
-  ]);
   for (const file of fs.readdirSync(path.join(REPO, "supabase", "migrations")).filter((f) => f.endsWith(".sql")).sort()) {
-    if (LAB_SKIP.has(file)) continue;
+    if (labVersionOf(file) === null) continue;
     // Line ends, lab copy only: hosted function bodies are CRLF (Windows `db push`) or LF (SQL editor / MCP), and each in-place
     // patch anchors on what hosted had (20261118234157 spells E'...\r\n...', 20261120063419 E'\n...', 20261119003517 a literal
     // multi-line string). The lab makes every file LF, and in files that patch function definitions turns the escape \r\n into
@@ -287,7 +341,11 @@ async function up() {
     // Files applied by hand in the SQL editor record their own version (20261119211500 and later); the CLI records it too.
     text = text.replace(/insert into supabase_migrations\.schema_migrations\s*\([^)]*\)\s*values\s*\([\s\S]*?\)\s*on conflict do nothing;/gi, "-- (lab) the file's own schema_migrations row is left to the CLI");
     // Every later file that makes a pg_temp helper too (20261118041529, ...): the same one-session clash, the same lab-only answer.
-    text = text.replaceAll("create function pg_temp.", "create or replace function pg_temp.");    fs.writeFileSync(path.join(migrations, HOSTED_LATER[file] ?? file), text);
+    text = text.replaceAll("create function pg_temp.", "create or replace function pg_temp.");
+    // "create or replace" cannot rename a helper's parameters (20261201095000 asm_patch p_old vs an earlier p_from): such files
+    // start from an empty pg_temp, as each file does on hosted (one session per file).
+    if (/function pg_temp\./.test(text)) text = "do $lab$ declare r record; begin for r in select p.oid::regprocedure s from pg_proc p where p.pronamespace = pg_my_temp_schema() loop execute 'drop function ' || r.s; end loop; end $lab$;\n" + text;
+    fs.writeFileSync(path.join(migrations, HOSTED_LATER[file] ?? file), text);
   }
   copyFunctions(path.join(REPO, "supabase", "functions"), path.join(WORK, "supabase", "functions"));
   fs.writeFileSync(path.join(WORK, "supabase", "functions", ".env"), Object.entries(LAB_SECRETS).map(([k, v]) => `${k}=${v}`).join("\n") + "\n");
@@ -532,7 +590,11 @@ function startMockReader() {
         }
         const names = body.text?.format?.schema?.properties?.fields?.required ?? [];
         const category = (String(body.instructions ?? "").match(/in this (.+?) document\./) ?? [])[1] ?? "Other";
-        const fields = Object.fromEntries(names.map((n) => [n, category === "Passport" ? (MOCK_PASSPORT[n] ?? null) : category === "Visa" ? (MOCK_VISA[n] ?? null) : null]));
+        // INDUCTION-OSHC: a health insurance certificate reads as MOCK_OSHC, its member the file's %lab-holder (else the mock member).
+        const first = body.input?.[0]?.content?.[0] ?? {};
+        const text = Buffer.from(String(first.file_data ?? first.image_url ?? "").replace(/^[^,]*,/, ""), "base64").toString("latin1");
+        const oshc = { ...MOCK_OSHC, oshc_member_name: (text.match(/%lab-holder:([^\r\n%]+)/) ?? [])[1]?.trim() ?? MOCK_OSHC.oshc_member_name };
+        const fields = Object.fromEntries(names.map((n) => [n, category === "Passport" ? (MOCK_PASSPORT[n] ?? null) : category === "Visa" ? (MOCK_VISA[n] ?? null) : category === "Health Insurance" ? (oshc[n] ?? null) : null]));
         const result = { document_type: category, category_mismatch: false, fields, evidence: [] };
         res.writeHead(200, { "content-type": "application/json" });
         res.end(JSON.stringify({ id: `resp_lab_${reader.calls}`, status: "completed", output_text: JSON.stringify(result), usage: {} }));
@@ -1605,8 +1667,13 @@ async function wizard() {
   const labels = [...RULE_VECTORS.phones.map((x) => `phone ${JSON.stringify(x)}`), ...RULE_VECTORS.names.map((x) => `name ${JSON.stringify(x.slice(0, 20))}`), ...RULE_VECTORS.dobs.map((x) => `date of birth ${JSON.stringify(x)}`),
     ...RULE_VECTORS.leapDobs.map((x) => `date of birth ${x} on 29 Feb`), ...RULE_VECTORS.banks.map((x) => `bank ${JSON.stringify(x.map((y) => y.slice(0, 12)))}`),
     ...RULE_VECTORS.staff.map((c) => `${c.final ? "final" : "draft"} [${c.keys.length > 3 ? "all fields" : c.keys.join(",")}] ${c.keys.length > 3 ? "" : JSON.stringify(c.keys.map((k) => String(c.details[k]).slice(0, 14)))}`)];
-  const differ = labels.map((label, i) => ({ label, ts: ts[i], sql: sql[i] })).filter((r) => r.ts !== r.sql);
-  check(`the shared rules answer the same in the browser module and in the database (${labels.length} inputs: phones, names, dates of birth, bank details, wizard fields)`, ts.length === labels.length && sql.length === labels.length && differ.length === 0,
+  // Phones (owner, 2026-11-30): loose SQL, strict TS by design. The database checks only the E.164 shape (20261130090000), the module the
+  // numbering plan (libphonenumber), so their messages differ; what must hold is that every number the module accepts the database
+  // accepts too (TS accepted is a subset of DB accepted). Every other rule answers the same on both sides.
+  const phoneCount = RULE_VECTORS.phones.length;
+  const differ = labels.map((label, i) => ({ label, i, ts: ts[i], sql: sql[i] }))
+    .filter((r) => (r.i < phoneCount ? r.ts === "" && r.sql !== "" : r.ts !== r.sql));
+  check(`the shared rules agree in the browser module and in the database (${labels.length} inputs: every phone the module accepts the database accepts; names, dates of birth, bank details, wizard fields answer the same)`, ts.length === labels.length && sql.length === labels.length && differ.length === 0,
     differ.slice(0, 6).map((r) => `${r.label}: module "${r.ts}" / database "${r.sql}"`).join(" ;; ") || `${ts.length}/${sql.length}/${labels.length}`);
   check(`...and both sides refuse and accept: ${ts.filter((a) => a === "" || a === "ok").length} valid, ${ts.filter((a) => a !== "" && a !== "ok").length} with a message`, ts.some((a) => a === "") && ts.some((a) => a.length > 3));
 
@@ -2529,6 +2596,7 @@ function sqlSuites() {
 }
 
 const command = process.argv[2] ?? "up";
+if (!["up", "down", "status"].includes(command)) warnIfLabBehind();  // rule-policy: technical lab-drift every lab command but up / down / status warns when behind
 try {
   if (["apply", "onboard", "emails", "offer", "activate", "retention", "flow", "wizard", "e2e"].includes(command)) { await startMockPostmark(); await startMockReader(); await startMockGeoscape(); }
   if (command === "assistant") await startMockReader();
@@ -2554,8 +2622,13 @@ try {
   }
   else if (command === "assistant") await assistant();
   else if (command === "sql") sqlSuites();
+  else if (command === "status") {  // rule-policy: technical lab-drift status command lists missing lab migrations
+    const missing = labMissingMigrations();
+    console.log(missing.length ? `BEHIND: ${missing.length} migration(s) not in the lab:\n  ${missing.join("\n  ")}` : "Lab is up to date with main's migrations.");
+    if (missing.length) failures++;
+  }
   else if (command === "down") { const r = supabase(["stop", "--no-backup"]); console.log(r.code === 0 ? "Lab stopped." : r.out); }
-  else throw new Error(`unknown command ${command} (up | apply | onboard | emails | offer | activate | retention | holidays | flow | wizard | e2e | sql | down)`);
+  else throw new Error(`unknown command ${command} (up | apply | onboard | emails | offer | activate | retention | holidays | flow | wizard | e2e | sql | status | down)`);
 } catch (error) {
   console.error(`ERROR ${error instanceof Error ? error.message : error}`);
   await stopMockPostmark(); await stopMockReader(); await stopMockGeoscape(); await stopMockHolidaySources();

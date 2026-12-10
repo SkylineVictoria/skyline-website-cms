@@ -1,6 +1,7 @@
 import { useEffect, useId, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { TextInput } from "@/pages/admin/components/ui";
+import { useOverlayRoot } from "@/router/recordDrawerCore";
 
 /** A person the form can offer (the registered migration agents found for the business). */
 export interface PersonSuggestion { fullName: string; email: string; phone: string; marn?: string; note?: string }
@@ -14,6 +15,7 @@ export default function AdminPersonPicker({ value, onName, suggestions, onPick, 
   onPick: (person: PersonSuggestion) => void; onAddNew: (name: string) => void;
   disabled?: boolean; invalid?: boolean; id?: string;
 }) {
+  const overlayRoot = useOverlayRoot();
   const listId = useId();
   const [open, setOpen] = useState(false);
   const [active, setActive] = useState(0);
@@ -72,7 +74,7 @@ export default function AdminPersonPicker({ value, onName, suggestions, onPick, 
               </> : <p className="font-semibold text-primary-700"><i className="ri-user-add-line mr-1" aria-hidden="true" />Add &ldquo;{value.trim()}&rdquo; as a new person</p>}
             </li>
           ))}
-        </ul>, document.body
+        </ul>, overlayRoot
       ) : null}
     </div>
   );

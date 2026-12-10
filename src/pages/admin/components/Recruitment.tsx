@@ -3,6 +3,7 @@ import { Link } from "react-router-dom";
 import { Button, Field, TextInput } from "@/pages/admin/components/ui";
 import { HR_PAGE_SIZE, hrDate, type HistoryEvent, type PersonForm } from "@/lib/recruitmentApi";
 import EmailField from "@/components/identity/EmailField";
+import { PhoneInput } from "@/components/feature/applicationInputs";
 
 export function HrNotice({ error, children }: { error?: boolean; children: ReactNode }) {
   if (!children) return null;
@@ -33,7 +34,8 @@ export function HrFields({ value, onChange, linked, profileId, savedEmail, email
         kind="hr_staff" context="admin" recordId={profileId ?? null} savedEmail={savedEmail ?? null} serverError={emailError}
         onStatusChange={(_status, blocking) => onEmailBlocking?.(blocking)} />
     </Field>
-    <Field label="Mobile" required hint="Australian mobile, or with the country code."><TextInput required type="tel" value={value.phone} onChange={(e) => onChange({ ...value, phone: e.target.value })} data-testid="hr-person-phone" /></Field>
+    {/* // rule-policy: technical phone-field PHONE-AU shared phone field: libphonenumber format and check only; whether the number is required is unchanged. */}
+    <Field label="Mobile" required hint="Australian mobile, or with the country code."><PhoneInput id="hr-person-phone" name="hr_person_phone" kind="mobile" required value={value.phone} onChange={(v) => onChange({ ...value, phone: v })} testId="hr-person-phone" /></Field>
   </div>;
 }
 

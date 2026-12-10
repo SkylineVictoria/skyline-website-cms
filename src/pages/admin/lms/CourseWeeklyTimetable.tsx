@@ -1,6 +1,7 @@
 // LMS › Courses › a course › Weekly TimeTable (owner, 2026-11-20): the weekly timetable made for each of the course's intakes
 // (rooms, trainers and class times from the intake's Select weekly timetable), Monday to Sunday, read only. "Change" opens the
 // intake. The late joiners' (prerequisite) class setup stays below it.
+import LoadingState from "@/components/ui/LoadingState";
 import { useEffect, useState } from "react";
 import { Link } from "react-router-dom";
 import { DAYS, loadIntakeLoads, rto, shortDate, type BatchSession, type IntakeDetail, type RtoIntake, type StaffOption, type StudyLoad } from "@/pages/admin/lib/rto";
@@ -20,7 +21,7 @@ export default function CourseWeeklyTimetable({ courseId, intakes, canEdit }: { 
   const open = intakes.filter((i) => i.status !== "closed");
   const [weeks, setWeeks] = useState<Record<string, BatchSession[]> | null>(null);
   const [groups, setGroups] = useState<Record<string, string>>({});
-  /** Each intake shows its whole calendar (as on the intake's Weekly timetable tab) or its week; the calendar first. */
+  /** Each intake shows its week (the classes by weekday) or its whole calendar; the week first (owner 2026-11-28: weekly calendar). */
   const [view, setView] = useState<Record<string, "calendar" | "week">>({});
   const [staff, setStaff] = useState<StaffOption[]>([]);
   const [error, setError] = useState("");
@@ -46,7 +47,8 @@ export default function CourseWeeklyTimetable({ courseId, intakes, canEdit }: { 
     {error ? <p role="alert" className="rounded-lg border border-red-200 bg-red-50 p-3 text-sm text-red-700">{error}</p> : null}
     {!open.length ? <div className="rounded-xl border border-dashed border-background-300 p-6 text-center text-sm text-foreground-600">
       No intake yet. The weekly timetable is made with the intake (new course wizard, steps 5–7).</div>
-      : !weeks ? <p className="text-sm text-foreground-500">Loading the weekly timetables…</p>
+      // rule-policy: technical loading-states 2026-12-03 owner (LOADING-STATES): loading skeleton or error while data loads; no configurable value.
+      : !weeks ? <LoadingState variant="table" rows={4} columns={6} label="Loading the weekly timetables" />
       : open.map((i) => {
         const list = [...(weeks[i.id] ?? [])].sort((a, b) => a.weekday - b.weekday || a.startTime.localeCompare(b.startTime));
         return <section key={i.id} className="overflow-hidden rounded-xl border border-background-200 bg-background-50">
@@ -57,14 +59,14 @@ export default function CourseWeeklyTimetable({ courseId, intakes, canEdit }: { 
             </div>
             <span className="flex flex-wrap items-center gap-2">
             {list.length && groups[i.id] ? <span className="inline-flex overflow-hidden rounded-lg border border-background-300 text-xs font-semibold" role="group" aria-label="View">
-              {(["calendar", "week"] as const).map((v) => <button key={v} type="button" aria-pressed={(view[i.id] ?? "calendar") === v} onClick={() => setView((m) => ({ ...m, [i.id]: v }))}
-                className={`px-3 py-1.5 ${(view[i.id] ?? "calendar") === v ? "bg-primary-600 text-white" : "bg-background-50 text-foreground-700 hover:bg-background-100"}`}>{v === "calendar" ? "Calendar" : "Week"}</button>)}
+              {(["calendar", "week"] as const).map((v) => <button key={v} type="button" aria-pressed={(view[i.id] ?? "week") === v} onClick={() => setView((m) => ({ ...m, [i.id]: v }))}
+                className={`px-3 py-1.5 ${(view[i.id] ?? "week") === v ? "bg-primary-600 text-white" : "bg-background-50 text-foreground-700 hover:bg-background-100"}`}>{v === "calendar" ? "Calendar" : "Week"}</button>)}
             </span> : null}
             {canEdit ? <Link to={`/admin/lms/intakes#${i.id}`} className="rounded-lg border border-background-300 px-3 py-1.5 text-sm font-semibold text-foreground-800 hover:bg-background-200">
               <i className="ri-edit-line mr-1" aria-hidden="true" />{list.length ? "Change" : "Make it"}</Link> : null}
             </span>
           </header>
-          {list.length && groups[i.id] && (view[i.id] ?? "calendar") === "calendar" ? <div className="p-3">
+          {list.length && groups[i.id] && (view[i.id] ?? "week") === "calendar" ? <div className="p-3">
             <BatchCourseCalendar batchId={groups[i.id]} courseId={courseId} intakeStart={i.startDate} intakeEnd={i.endDate} hasSlots canManage={canEdit} reloadKey={0} />
           </div> : list.length ? <div className="overflow-x-auto">
             <div className="grid min-w-[700px] grid-cols-7 divide-x divide-background-200">
@@ -101,7 +103,7 @@ export function DailyTimetableTab({ courseId, intakes, canEdit, load }: { course
     void loadIntakeLoads(courseId).then(m => { if (live) setLoads(m); }).catch(() => { if (live) setLoads({}); });
     return () => { live = false; };
   }, [courseId, intakes.length]);
-  if (!loads) return <p className="text-sm text-foreground-500">Loading the timetables…</p>;
+  if (!loads) return <LoadingState variant="table" rows={4} columns={6} label="Loading the timetables" />;
   const mine = intakes.filter(i => (loads[i.id] ?? "coe") === load);
   const name = load === "coe" ? "CoE" : "VoE";
   if (!mine.some(i => i.status !== "closed")) return <p className="rounded-lg border border-background-200 bg-background-100/60 px-3 py-4 text-sm text-foreground-600">

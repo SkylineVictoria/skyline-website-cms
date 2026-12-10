@@ -1,7 +1,8 @@
-// Courses, units, fees, intakes (the master timetable; an intake is its class group) and classrooms. Every read and write goes through
+// Courses, units, fees, intakes (the master calendar; an intake is its class group) and classrooms. Every read and write goes through
 // public.rto_admin, which checks the role (RTO Manager edits; Admin enrols; any CMS user reads and edits website settings).
 import { supabase } from "@/pages/admin/lib/supabase";
 import { onRules, ruleKey, ruleList, ruleNumber, ruleObject, ruleText } from "@/lib/businessRules";
+import { dbErrorText, isMissingDbObject, userErrorMessage } from "@/lib/dbErrors";
 
 /** The database refuses duplicate LMS rows (migration 20261119184213_no_duplicate_lms_rows); say which one in plain words. */
 const DUPLICATES: Array<[RegExp, string]> = [
@@ -22,29 +23,33 @@ const intakeWords = (message: string) => message
   .replace(/\bbatches\b/g, "intakes").replace(/\bBatches\b/g, "Intakes")
   .replace(/\ba batch\b/g, "an intake").replace(/\bA batch\b/g, "An intake")
   .replace(/\bbatch\b/g, "intake").replace(/\bBatch\b/g, "Intake");
-export function friendlyDbError(message: string): string {
-  if (!/duplicate key|unique constraint/i.test(message)) return intakeWords(message);
-  return DUPLICATES.find(([re]) => re.test(message))?.[1] ?? "This is already saved: duplicates are not allowed.";
+/** A database error in plain words: a duplicate row by its constraint, system wording as FRIENDLY_ERROR (FRIENDLY-ERRORS), else its own message. */
+export function friendlyDbError(error: unknown): string {
+  const text = dbErrorText(error);
+  if (/duplicate key|unique constraint/i.test(text)) return DUPLICATES.find(([re]) => re.test(text))?.[1] ?? "This is already saved: duplicates are not allowed.";  // rule-policy: technical friendly-errors a duplicate row named by its constraint
+  return intakeWords(userErrorMessage(error));
 }
 
-export type FeeType = "application" | "registration" | "enrolment" | "material" | "tuition" | "other" | "oshc" | "initial_deposit";
+export type FeeType = "application" | "registration" | "enrolment" | "material" | "tuition" | "other" | "oshc" | "initial_deposit" | "monthly" | "discount" | "administrative";
 export type GstTreatment = "gst_free" | "inclusive" | "exclusive";
 export interface FeeItem { id?: string; type: FeeType; label: string; amountCents: number; includedInTotal?: boolean; refundable?: boolean; gstTreatment?: GstTreatment }
 /** The default for a new line: every fee counts towards the total; an initial deposit is part of the tuition, so it does not. */
-export const includedByDefault = (type: FeeType) => !ruleList("finance.course_total_excluded_default", ["Initial deposit", "OSHC"]).map(ruleKey).includes(type);
+export const includedByDefault = (type: FeeType) => type !== "monthly" && type !== "discount" && !ruleList("finance.course_total_excluded_default", ["Initial deposit", "OSHC"]).map(ruleKey).includes(type);
 /** Application and registration fees are non-refundable unless a line says otherwise ("(Non-Refundable)" is printed from this flag). */
-export const refundableByDefault = (type: FeeType) => !ruleList("finance.course_fee_nonrefundable_defaults", ["Application", "Registration", "Enrolment"]).map(ruleKey).includes(type);
+export const refundableByDefault = (type: FeeType) => !ruleList("finance.course_fee_nonrefundable_defaults", ["Application", "Registration", "Enrolment"]).map(ruleKey).includes(type) && type !== "administrative";
 export const isRefundable = (item: FeeItem) => item.refundable ?? refundableByDefault(item.type);
 /** The offer letter's order: application, registration, material, tuition (then other), total; the deposit after it. */
-export const FEE_RANK: Record<FeeType, number> = { application: 1, enrolment: 1, registration: 2, material: 3, tuition: 4, other: 5, oshc: 6, initial_deposit: 7 };
-/** The amount a new line starts with: application $250, registration $0, initial deposit $1,500. */
-const feeSuggestions = () => ruleObject("finance.course_fee_suggestions", { application: 250, registration: 0, initialDeposit: 1500 });
+export const FEE_RANK: Record<FeeType, number> = { application: 1, enrolment: 1, registration: 2, administrative: 2, material: 3, tuition: 4, other: 5, discount: 5, oshc: 6, initial_deposit: 7, monthly: 8 };
+/** The amount a new line starts with: application $250, registration $0, material $1,250, initial deposit $1,500. */
+const feeSuggestions = () => ruleObject("finance.course_fee_suggestions", { application: 250, registration: 0, material: 1250, initialDeposit: 1500 });
 export const DEFAULT_FEE_CENTS: Partial<Record<FeeType, number>> = {
   get application() { return Math.round(Number(feeSuggestions().application) * 100); },
   get registration() { return Math.round(Number(feeSuggestions().registration) * 100); },
+  // The published rule may predate the material fee (owner, 2026-11-30: $1,250): until it has one, $1,250.
+  get material() { return Math.round(Number((feeSuggestions() as Record<string, unknown>).material ?? 1250) * 100); },
   get initial_deposit() { return Math.round(Number(feeSuggestions().initialDeposit) * 100); },
 };
-/** The pre-paid limit the offer letter states; a larger deposit needs the student's election to pay more. */
+/** The pre-paid limit (Business Rules finance.course_fee_deposit_cap); a larger deposit is flagged on the course fees (the student pays exactly the deposit). */
 export const depositLimitCents = () => Math.round(ruleNumber("finance.course_fee_deposit_cap", 1500) * 100);
 /** GST (Business Rules finance.gst_rate_percent, 10 today): exclusive adds the rate to the line; inclusive already contains rate / (100 + rate);
  *  GST-free adds nothing (same rule as the database, course_fee_item_gst_cents). */
@@ -58,6 +63,7 @@ export interface RtoCourse {
   campus: string | null; tgaUrl: string | null; isActive: boolean; status: string; featured: boolean; homepageCarousel: boolean; displayOrder: number;
   showFees: boolean; feeNote: string | null; seoTitle: string | null; seoDescription: string | null; image: string; shortDescription: string;
   totalCents: number; units: number; activeUnits: number; openIntakes: number; nextIntake: string | null;
+  /** COURSE-ENROLMENT-PAUSE: new enrolments open / paused per side. */ enrolment?: import("./enrolmentPause").EnrolmentState;
 }
 export interface RtoUnit {
   id?: string; code: string; name: string; unitType: "core" | "elective"; category?: string; defaultWeeks: number; nominalHours: number | null;
@@ -66,6 +72,8 @@ export interface RtoUnit {
 export type IntakeStatus = "draft" | "open" | "full" | "closed";
 export interface RtoIntake {
   id: string; courseId: string; courseCode: string; courseName: string; name: string; customName: string | null; startDate: string; endDate: string | null;
+  /** CONTINUOUS-ENROLMENT 6 F2: the study load and whether this is the course's ongoing intake of that load. */
+  studyLoad?: "coe" | "voe" | null; ongoing?: boolean;
   campus: string | null; capacity: number | null; status: IntakeStatus; enrolled: number; batches: number; units: number; trainers: string[]; hasFeeOverride: boolean;
   /** Teaching hours (sum of the units'), the course's registered duration ("52 Weeks") and the batches, for the intake cards. */
   hours?: number | null; courseDuration?: string | null; batchList?: IntakeBatchChip[];
@@ -103,7 +111,7 @@ export interface Clash {
   roomId: string; room: string; weekday: number; startTime: string; endTime: string;
   otherBatchId: string; otherBatch: string; otherCourseCode: string; otherIntakeId: string; otherStart: string; otherEnd: string;
 }
-/** A course's class timing from the master timetable (one per batch name: G1, G2 ...). */
+/** A course's class timing from the master calendar (one per batch name: G1, G2 ...). */
 export interface CourseTiming { id: string; name: string; trainerName: string | null; trainerStaffId: string | null; sessions: BatchSession[] }
 export interface SiblingBatch { id: string; name: string; capacity: number | null; enrolled: number }
 export interface BatchPageData { batch: RtoBatch; intake: RtoIntake; siblings: SiblingBatch[]; clashes: Clash[]; rtoManager: boolean; admin: boolean }
@@ -119,7 +127,7 @@ export interface ScheduleRow { id: string; unitId: string; code: string; name: s
 export interface CourseDetail { course: RtoCourse; units: RtoUnit[]; fees: FeeItem[]; intakes: RtoIntake[]; batches: RtoBatch[] }
 export interface IntakeDetail { intake: RtoIntake; schedule: ScheduleRow[]; batches: RtoBatch[]; fees: FeeItem[]; courseFees: FeeItem[] }
 export interface Classroom { id: string; name: string; campus: string | null; capacity: number | null; isActive: boolean }
-export interface StaffOption { id: string; name: string; email: string }
+export interface StaffOption { id: string; name: string; email: string; isTrainer?: boolean }
 export interface StudentOption { id: string; name: string; email: string; linked?: boolean }
 export interface StudyRow {
   enrolmentId: string; type: EnrolmentType; status: string; enrolledOn: string; batchId: string; batch: string; intakeId: string; intake: string;
@@ -134,14 +142,14 @@ export const stepPath = (courseId: string, step: CourseStep) => `/admin/courses/
 
 export async function rtoFlow<T>(action: string, data: Record<string, unknown> = {}): Promise<T> {
   const { data: out, error } = await supabase.rpc("rto_course_flow", { p_action: action, p_data: data });
-  if (error) throw new Error(friendlyDbError(error.message));
+  if (error) throw new Error(friendlyDbError(error));
   return out as T;
 }
 
 /** Seats, automatic new batches and course class defaults (public.rto_batch_place). */
 export async function rtoPlace<T>(action: string, data: Record<string, unknown> = {}): Promise<T> {
   const { data: out, error } = await supabase.rpc("rto_batch_place", { p_action: action, p_data: data });
-  if (error) throw new Error(friendlyDbError(error.message));
+  if (error) throw new Error(friendlyDbError(error));
   return out as T;
 }
 /** Does a batch's weekly timetable give enough class hours to finish the course by the intake's end? (public.rto_batches_hours_check) */
@@ -158,7 +166,7 @@ export interface UnplacedStudent { studentId: string; name: string; intakeId: st
 
 export async function rto<T>(action: string, data: Record<string, unknown> = {}): Promise<T> {
   const { data: out, error } = await supabase.rpc("rto_admin", { p_action: action, p_data: data });
-  if (error) throw new Error(friendlyDbError(error.message));
+  if (error) throw new Error(friendlyDbError(error));
   return out as T;
 }
 
@@ -166,10 +174,14 @@ export async function rto<T>(action: string, data: Record<string, unknown> = {})
 export const FEE_TYPES: { id: FeeType; label: string }[] = [
   { id: "application", label: "Application fee" }, { id: "registration", label: "Registration fee" }, { id: "material", label: "Material fee" },
   { id: "tuition", label: "Tuition fee" }, { id: "other", label: "Other" }, { id: "initial_deposit", label: "Initial deposit" },
+  { id: "administrative", label: "Administrative fee" }, { id: "monthly", label: "Monthly fee" }, { id: "discount", label: "Discount" },
 ];
-/** The one total rule (same as public.course_fee_total_cents): the sum of the items included in the total. */
-export const feeTotal = (items: FeeItem[]) => items.filter(isIncluded).reduce((sum, i) => sum + (lineTotal(i) || 0), 0);
-export const feeGst = (items: FeeItem[]) => items.filter(isIncluded).reduce((sum, i) => sum + (lineGst(i) || 0), 0);
+/** The one total rule (same as public.course_fee_total_cents): the sum of the items included in the total, less any discount (never
+ *  below 0); a monthly fee is an instalment, never added. */
+const counted = (i: FeeItem) => i.type === "discount" || (i.type !== "monthly" && isIncluded(i));
+const sign = (i: FeeItem) => (i.type === "discount" ? -1 : 1);
+export const feeTotal = (items: FeeItem[]) => Math.max(0, items.filter(counted).reduce((sum, i) => sum + sign(i) * (lineTotal(i) || 0), 0));
+export const feeGst = (items: FeeItem[]) => Math.max(0, items.filter(counted).reduce((sum, i) => sum + sign(i) * (lineGst(i) || 0), 0));
 export const depositOf = (items: FeeItem[]) => items.filter((i) => i.type === "initial_deposit").reduce((sum, i) => sum + (Number(i.amountCents) || 0), 0);
 export const money = (cents: number | null | undefined) =>
   cents === null || cents === undefined ? "—" : `$${(cents / 100).toLocaleString("en-AU", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
@@ -278,7 +290,7 @@ export async function listBreaks(courseId?: string | null): Promise<AcademicBrea
     await supabase.from("academic_breaks").select("label, start_date, end_date, course_id").order("start_date");
   // Before the COURSE-BREAKS update (migration 20261116140000) there is no course_id: every break is for every course.
   if (res.error && /course_id/i.test(res.error.message)) res = await supabase.from("academic_breaks").select("label, start_date, end_date").order("start_date");
-  if (res.error) throw new Error(friendlyDbError(res.error.message));
+  if (res.error) throw new Error(friendlyDbError(res.error));
   return ((res.data ?? []) as Row[]).map(b => ({ label: b.label, startDate: b.start_date, endDate: b.end_date, courseId: b.course_id ?? null }))
     .filter(b => !courseId || !b.courseId || b.courseId === courseId);
 }
@@ -321,12 +333,12 @@ export function suggestHours(slitHours: number): HoursSplit {
   const practicalHours = Math.round(total * Number(split.practicalPercent) / 100);
   return { slitHours: total, theoryHours, practicalHours, assessmentHours: total - theoryHours - practicalHours };
 }
-/** A unit's duration from its SLIT hours: 20 hours is one week, rounded up to the half week (0.5 to 104 weeks, as stored). */
+/** A unit's duration from its RTO hours: 20 hours is one week, rounded up to the half week (0.5 to 104 weeks, as stored). */
 export let HOURS_PER_WEEK = 20;
 onRules(() => { HOURS_PER_WEEK = ruleNumber("lms.unit_duration_weekly_hours", 20); });
 export const roundWeeks = (w: number) => { const step = ruleNumber("lms.unit_duration_rounding_weeks", 0.5) || 0.5; return Math.ceil(w / step - 1e-9) * step; };
 export const weeksForHours = (hours: number) => Math.min(ruleNumber("lms.unit_duration_ceiling", 104), Math.max(ruleNumber("lms.unit_duration_rounding_weeks", 0.5), roundWeeks(hours / HOURS_PER_WEEK)));
-/** A course's duration from its units' total SLIT hours: 20 hours a week, rounded up to the half week ("13.5 weeks"). */
+/** A course's duration from its units' total RTO hours: 20 hours a week, rounded up to the half week ("13.5 weeks"). */
 export const courseWeeksLabel = (hours: number) => {
   const weeks = roundWeeks(hours / HOURS_PER_WEEK);
   return `${weeks} week${weeks === 1 ? "" : "s"}`;
@@ -341,13 +353,13 @@ export function shownHours(saved: UnitHours | undefined, nominalHours: number | 
 }
 export async function loadUnitHours(courseId: string): Promise<UnitHours[]> {
   const { data, error } = await supabase.rpc("rto_unit_hours_list", { p_course_id: courseId });
-  if (error) throw new Error(friendlyDbError(error.message));
+  if (error) throw new Error(friendlyDbError(error));
   return (data ?? []) as UnitHours[];
 }
 export async function saveUnitHours(unitId: string, h: HoursSplit): Promise<UnitHours> {
   const { data, error } = await supabase.rpc("rto_unit_hours_save", { p_unit_id: unitId, p_slit: h.slitHours, p_theory: h.theoryHours,
     p_practical: h.practicalHours, p_assessment: h.assessmentHours });
-  if (error) throw new Error(friendlyDbError(error.message));
+  if (error) throw new Error(friendlyDbError(error));
   return data as UnitHours;
 }
 
@@ -363,7 +375,7 @@ export interface GenerateResult { created: number; kept: number; from: string; e
 /** Sessions between two dates (YYYY-MM-DD) for one batch, or every batch when batchId is null. */
 export async function loadClassSessions(batchId: string | null, from: string, to: string): Promise<ClassSession[]> {
   const { data, error } = await supabase.rpc("rto_class_sessions_list", { p_batch: batchId, p_from: from, p_to: to });
-  if (error) throw new Error(friendlyDbError(error.message));
+  if (error) throw new Error(friendlyDbError(error));
   return (data ?? []) as ClassSession[];
 }
 /** CoE intakes have 20 class hours a week, VoE intakes 40. */
@@ -394,38 +406,69 @@ export function intakeDefaultName(courseCode: string, load: StudyLoad, startDate
 export const isDefaultIntakeName = (name: string) => /Intake_Batch_(COE|VOE)(_\d+)?$/.test(name) || /^Intake_Batch_(COE|VOE)_/.test(name) || /^Intake \d+$/.test(name);
 /** Minimum class hours a week for a course timing template. */
 export const TEMPLATE_MIN_HOURS = 20;
-const missingLoad = (m: string) => /rto_intake_load|study_load|schema cache|does not exist/i.test(m);
+const missingLoad = (e: unknown) => isMissingDbObject(e) || /rto_intake_load|study_load/i.test(dbErrorText(e));
 /** Study load per intake ({intakeId: "coe" | "voe"}); every intake reads as CoE until the INTAKE-STUDY-LOAD update is applied. */
 export async function loadIntakeLoads(courseId?: string): Promise<Record<string, StudyLoad>> {
   const { data, error } = await supabase.rpc("rto_intake_loads", { p_course: courseId ?? null });
-  if (error) { if (missingLoad(error.message)) return {}; throw new Error(friendlyDbError(error.message)); }
+  if (error) { if (missingLoad(error)) return {}; throw new Error(friendlyDbError(error)); }
   return (data ?? {}) as Record<string, StudyLoad>;
 }
 /** Sets an intake to CoE or VoE and lays its unit timeline out again at that rate. */
 export async function setIntakeLoad(intakeId: string, load: StudyLoad): Promise<{ endDate: string | null }> {
   const { data, error } = await supabase.rpc("rto_intake_load_set", { p_intake: intakeId, p_load: load });
-  if (error) throw new Error(missingLoad(error.message) ? "CoE / VoE needs the database update INTAKE-STUDY-LOAD (migration 20261116130000) first." : error.message);
+  if (error) throw new Error(missingLoad(error) ? "CoE / VoE needs the database update INTAKE-STUDY-LOAD (migration 20261116130000) first." : friendlyDbError(error));
   return data as { endDate: string | null };
 }
 /** Deletes every dated class of the batch (past, cancelled and changed ones too) and, with `regenerate`, builds the calendar again from the intake start. */
 export async function resetClassSessions(batchId: string, regenerate: boolean): Promise<Partial<GenerateResult> & { removed: number }> {
   const { data, error } = await supabase.rpc("rto_class_sessions_reset", { p_batch: batchId, p_regenerate: regenerate });
-  if (error) throw new Error(/rto_class_sessions_reset|schema cache|does not exist/i.test(error.message)
-    ? "Removing and recreating a calendar needs the database update CLASS-SESSIONS-RESET (migration 20261116120000) first." : error.message);
+  if (error) throw new Error(isMissingDbObject(error, "rto_class_sessions_reset")
+    ? "Removing and recreating a calendar needs the database update CLASS-SESSIONS-RESET (migration 20261116120000) first." : friendlyDbError(error));
   return data as Partial<GenerateResult> & { removed: number };
 }
 export async function generateClassSessions(batchId: string): Promise<GenerateResult> {
   const { data, error } = await supabase.rpc("rto_class_sessions_generate", { p_batch: batchId });
-  if (error) throw new Error(friendlyDbError(error.message));
+  if (error) throw new Error(friendlyDbError(error));
   return data as GenerateResult;
 }
 export async function updateClassSession(id: string, change: Partial<{ status: "scheduled" | "cancelled"; roomId: string | null; date: string; startTime: string; endTime: string }>): Promise<{ id: string; clashes: SessionClash[] }> {
   const { data, error } = await supabase.rpc("rto_class_session_update", { p_id: id, p_data: change });
-  if (error) throw new Error(friendlyDbError(error.message));
+  if (error) throw new Error(friendlyDbError(error));
   return data as { id: string; clashes: SessionClash[] };
 }
 
 /** The intake a picker should open on: one with students, else one with batches, else the first. */
 export function bestIntake<T extends { id: string; batchList?: { enrolled: number }[] }>(list: T[]): string {
   return (list.find((i) => i.batchList?.some((b) => b.enrolled > 0)) ?? list.find((i) => i.batchList?.length) ?? list[0])?.id ?? "";
+}
+
+/**
+ * Books a course's first CoE or VoE week when it has no cohort of that kind yet (the course wizard's Weekly class times "Book"): the
+ * intake from the master calendar's start date, its week (days, times, rooms, trainers) and dated classes, under the wizard's lock;
+ * nothing is left behind on failure. Used by Setup › Weekly class times and by the aXcelerate Import centre (AXCELERATE-COURSE-BATCHES).
+ * The caller then calls intake_onboard, which turns the booked weeks into the intake's Regular, Prerequisite and Catch-up batches.
+ */
+export async function bookFirstCohort(o: { courseId: string; courseCode: string; load: StudyLoad; start: string; campus: string; takenNames: string[];
+  week: { sessions: { weekday: number; startTime: string; endTime: string; type: SessionType; roomId: string; trainerId: string }[]; capacity: string; trainerIds: string[] } }) {
+  const lock = await supabase.rpc("rto_wizard_session", { p_action: "acquire", p_data: { courseId: o.courseId } });
+  const held = lock.data as { ok?: boolean; lockedBy?: string } | null;
+  if (!lock.error && held && !held.ok) throw new Error(`${held.lockedBy ?? "Another manager"} has this course's setup open. Try again when they finish.`);
+  const discard = () => supabase.rpc("rto_intake_wizard", { p_action: "discard", p_data: { courseId: o.courseId } });
+  try {
+    await discard();
+    // rule-policy: technical axcelerate-course-batches 2026-12-05 owner (AXCELERATE-COURSE-BATCHES): the course wizard's own steps to book a first CoE / VoE week, moved here unchanged; no configurable value.
+    const out = await rto<IntakeDetail>("intake_save", { courseId: o.courseId, startDate: o.start, status: "open", generate: true, wizard: true, campus: o.campus,
+      name: intakeDefaultName(o.courseCode, o.load, o.start, o.takenNames) });
+    // rule-policy: technical axcelerate-course-batches 2026-12-05 owner (AXCELERATE-COURSE-BATCHES): the course wizard's own steps to book a first CoE / VoE week, moved here unchanged; no configurable value.
+    if (o.load === "voe") await setIntakeLoad(out.intake.id, "voe");
+    const setup = await rtoFlow<IntakeDetail & { batchId: string }>("batch_setup", { batchId: null, intakeId: out.intake.id, sessions: o.week.sessions, capacity: o.week.capacity, trainerIds: o.week.trainerIds });
+    await generateClassSessions(setup.batchId);
+    const fin = await supabase.rpc("rto_intake_wizard", { p_action: "finish", p_data: { courseId: o.courseId } });
+    if (fin.error) throw new Error(fin.error.message);
+  } catch (e) {
+    await discard();
+    throw e;
+  } finally {
+    await supabase.rpc("rto_wizard_session", { p_action: "release", p_data: { courseId: o.courseId } }).then(() => undefined, () => undefined);
+  }
 }

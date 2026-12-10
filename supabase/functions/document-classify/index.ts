@@ -5,10 +5,14 @@
 // their own token; JWT on). The file is not stored and nothing read from it is returned except its type; the wizard then uploads it
 // through validated-document-upload, which checks it again against the category it is attached to. Same size / type limits and the same
 // hourly limit per person as the checked upload (Business Rules). Env: OPENAI_API_KEY, OPENAI_DOCUMENT_MODEL (already set).
+// INDUCTION-OSHC (owner 2026-12-09): purpose "induction-oshc" reads the student's OSHC certificate during their online induction with the
+// document extraction provider (as portal-document-extract) and returns its values for review; nothing is stored.
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
 import { backendConfiguration } from "../_shared/config.ts";
 import { createDocumentTypeDetector, type DetectedDocumentType } from "../_shared/document-extraction/classify.ts";
 import { readerFetch } from "../_shared/document-extraction/lab-reader-fetch.ts";
+import { buildExtractionEnvelope, inductionOshcFields } from "../_shared/document-extraction/contract.ts";
+import { createDocumentExtractionProvider } from "../_shared/document-extraction/select.ts";
 import { DOCUMENT_MAX_BYTES, documentFileProblem, documentLimits } from "../_shared/validation/person.ts";
 import { loadRules, ruleList, ruleNumber } from "../_shared/business-rules.ts";
 
@@ -21,6 +25,9 @@ const detect = createDocumentTypeDetector({
   // LAB ONLY: the lab's mock reader when SUPABASE_URL is local (EF_OPENAI_API_URL); plain fetch on any hosted project.
   fetch: readerFetch({ SUPABASE_URL: url, EF_OPENAI_API_URL: Deno.env.get("EF_OPENAI_API_URL") ?? "" }),
 });
+// INDUCTION-OSHC: the same provider settings as portal-document-extract (OpenAI by default; Azure when configured and routed).
+const providerConfig: Record<string, string> = { OPENAI_API_KEY: Deno.env.get("OPENAI_API_KEY") ?? "", OPENAI_DOCUMENT_MODEL: Deno.env.get("OPENAI_DOCUMENT_MODEL") ?? "" };
+for (const name of ["EF_DOCUMENT_EXTRACTION_PROVIDER", "EF_DOCUMENT_EXTRACTION_ROUTES", "EF_AZURE_DOCUMENT_ENDPOINT", "EF_AZURE_DOCUMENT_API_KEY", "EF_AZURE_DOCUMENT_MODEL", "EF_AZURE_DOCUMENT_MODEL_MAP", "EF_AZURE_DOCUMENT_API_VERSION"]) providerConfig[name] = Deno.env.get(name) ?? "";
 const headers = {
   "Access-Control-Allow-Origin": "*",
   "Access-Control-Allow-Headers": "authorization, apikey, x-client-info, content-type",
@@ -52,8 +59,19 @@ Deno.serve(async (request) => {
   const applicationId = String(form?.get("applicationId") ?? "").toLowerCase();
   const file = form?.get("file");
   if (!uuid.test(applicationId) || !(file instanceof File)) return fail("Choose a file.", 400);
-  const { data: canEdit, error: accessError } = await caller.rpc("portal_can_edit_application", { app_id: applicationId });
-  if (accessError || canEdit !== true) return fail("You cannot upload to this application.", 403);
+  // INDUCTION-OSHC (owner 2026-12-09): purpose "induction-oshc" reads the student's health insurance certificate during their online
+  // induction (the application is no longer editable then): only the student who can sign it now, international students only.
+  // INDUCTION-SESSIONS (owner 2026-12-09): or a staff member with the student's dialog open on their screen ("Start induction on this
+  // device": induction_form canDevice).
+  const inductionOshc = String(form?.get("purpose") ?? "") === "induction-oshc";
+  if (inductionOshc) {
+    const { data: induction, error: inductionError } = await caller.rpc("induction_form", { p_application: applicationId });
+    if (inductionError || (induction?.canSign !== true && induction?.canDevice !== true)) return fail("Your induction is not open.", 403);
+    if (induction?.domestic === true) return fail("Health insurance (OSHC) is for international students only.", 422);
+  } else {
+    const { data: canEdit, error: accessError } = await caller.rpc("portal_can_edit_application", { app_id: applicationId });
+    if (accessError || canEdit !== true) return fail("You cannot upload to this application.", 403);
+  }
   // Business Rules: the application document size and types SLIT allows (as the checked upload).
   const rules = await loadRules(caller, ["admissions.application_document_limit_mib", "admissions.application_document_types"]);
   const limits = documentLimits(ruleNumber(rules, "admissions.application_document_limit_mib", 10), ruleList(rules, "admissions.application_document_types", ["JPEG", "PNG", "PDF"]));
@@ -66,6 +84,19 @@ Deno.serve(async (request) => {
   const limit = await admin.rpc("public_assistant_take_rate_limit", { p_bucket: `document-classify:${auth.user.id}`, p_limit: perHour, p_window_seconds: 3600 });
   if (limit.error) return fail("Document checking is temporarily unavailable.", 503);
   if (limit.data !== true) return fail("Upload limit reached. Please try again later.", 429);
+
+  if (inductionOshc) {
+    // The file is read, not stored: the student's dialog shows the values for review and sends the file with the signed induction.
+    const selection = createDocumentExtractionProvider(providerConfig, { category: "Health Insurance", fetch: readerFetch({ SUPABASE_URL: url, EF_OPENAI_API_URL: Deno.env.get("EF_OPENAI_API_URL") ?? "" }) });
+    if (!selection.provider) return fail("Document reading is unavailable. Enter the details yourself.", 503);
+    const outcome = await selection.provider.extract({
+      bytes: new Uint8Array(await file.arrayBuffer()), mimeType: file.type, filename: file.name, category: "Health Insurance",
+      jobId: crypto.randomUUID(), attempt: 1, signal: AbortSignal.timeout(90_000),
+    }).catch(() => null);
+    if (!outcome || !outcome.ok) return fail(outcome?.message && outcome.code === "validation" ? "We couldn't read this file. Upload a clear copy of your OSHC certificate." : "We couldn't read the certificate right now. Try again, or enter the details yourself.", outcome?.code === "validation" ? 422 : 503);
+    const envelope = buildExtractionEnvelope(selection.provider, outcome, new Date().toISOString());
+    return reply({ type: envelope.source.categoryMismatch ? "Other" : "Health Insurance", mismatch: envelope.source.categoryMismatch, fields: inductionOshcFields(envelope) });
+  }
 
   // DOCUMENT-FINDER (owner 2026-11-28): with the student's first and last name, also whether the document is theirs (true / false / null).
   const name = (key: string) => String(form?.get(key) ?? "").replace(/[\u0000-\u001f\u007f]/g, "").trim().slice(0, 100);

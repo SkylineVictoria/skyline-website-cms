@@ -1,15 +1,21 @@
+import { useRecordDrawerClosed } from "@/router/recordDrawerCore";
 import { useEffect, useState } from "react";
+import LoadingState from "@/components/ui/LoadingState";
 import AxcelerateImportButton from "@/components/axcelerate/AxcelerateImportButton";
 import PersonMessageIcon from "@/pages/admin/components/PersonMessageIcon";
 import { useNavigate } from "react-router-dom";
-import { Badge, Button, Card, DangerDialog, EmptyState, Field, Modal, PageHeader, TextInput } from "@/pages/admin/components/ui";
+import { Badge, Button, Card, DangerDialog, EmptyState, Field, Modal, PageHeader, TextInput, SidePopups } from "@/pages/admin/components/ui";
 import { HrLink } from "@/pages/admin/components/Recruitment";
 import EmployeeFormDialog from "@/pages/admin/components/EmployeeFormDialog";
 import ResendLinkButton from "@/pages/admin/components/ResendLinkButton";
-import { EMPLOYEE_STATUS_LABEL, formatMobile, listEmployees, type Employee, type EmployeeStatus } from "@/lib/employeesApi";
-import { adminDeleteStaff, adminEditStaff, adminListStaff, staffAdminActions, type StaffListRow } from "@/lib/staffApi";
+import StaffStatusPick from "@/pages/admin/components/hrms/StaffStatusPick";
+import { EMPLOYEE_STATUS_LABEL, listEmployees, type Employee, type EmployeeStatus } from "@/lib/employeesApi";
+import { adminDeactivateStaff, adminDeleteStaff, adminEditStaff, adminListStaff, adminReactivateStaff, staffAdminActions, type StaffListRow } from "@/lib/staffApi";
+import { staffCoursesGet, type StaffCourse } from "@/pages/admin/lib/courseTrainers";
 import { STAFF_STATUS_LABEL, STAFF_STATUS_TONE, type StaffStatus } from "@/lib/staffStatus";
 import { staffEmployeePath } from "@/pages/admin/lib/staffRoutes";
+import { formatPhone } from "../../../supabase/functions/_shared/validation/phone";
+import { PhoneInput } from "@/components/feature/applicationInputs";
 
 type Filter = EmployeeStatus | "" | "onboarding" | "closed";
 const FILTERS: { id: Filter; label: string }[] = [{ id: "", label: "All" }, { id: "onboarding", label: "Onboarding" }, { id: "active", label: "Active" }, { id: "inactive", label: "Inactive" },
@@ -19,8 +25,37 @@ const ONBOARDING: readonly StaffStatus[] = ["applied", "invited", "documents_sub
 /** Applications that were rejected or withdrawn before the person became an employee (they can be reopened from their page). */
 const CLOSED: readonly StaffStatus[] = ["rejected"];
 
+// EMPLOYEES-TEACHES-STATUS (owner 2026-12-09: "remove the Job column and show the subjects he is teaching; allow changing the status from
+// Active with a drop-down"): a Teaches column (the courses linked to the person, confirmed or suggested) and an Active / Inactive drop-down
+// (the same hr_admin_staff_deactivate / _activate as the employee page).
+// rule-policy: technical employees-teaches-status 2026-12-09 owner (EMPLOYEES-TEACHES-STATUS): list columns and the status drop-down; the database decides. No configurable value.
+function useTeaches(ids: readonly string[]): Record<string, StaffCourse[]> {
+  const [map, setMap] = useState<Record<string, StaffCourse[]>>({});
+  const key = ids.join(",");
+  useEffect(() => {
+    let live = true;
+    const todo = key ? key.split(",") : [];
+    void Promise.all(todo.map((id) => staffCoursesGet(id).then((c) => [id, c.filter((x) => x.status !== "removed")] as const, () => [id, [] as StaffCourse[]] as const)))
+      .then((pairs) => { if (live) setMap(Object.fromEntries(pairs)); });
+    return () => { live = false; };
+  }, [key]);
+  return map;
+}
+function Teaches({ courses }: { courses?: StaffCourse[] }) {
+  if (!courses) return <span className="text-foreground-400">…</span>;
+  if (!courses.length) return <span className="text-foreground-500">—</span>;
+  const shown = courses.slice(0, 3);
+  return <span className="flex flex-wrap gap-1" title={courses.map((c) => `${c.code} ${c.title}`).join(", ")}>
+    {shown.map((c) => <span key={c.courseId} className="rounded bg-background-100 px-1.5 py-0.5 text-xs font-semibold text-foreground-800">{c.code}</span>)}
+    {courses.length > shown.length ? <span className="text-xs text-foreground-500">+{courses.length - shown.length}</span> : null}
+  </span>;
+}
 /** Staff > Employees: everyone Active or Inactive. Add an employee, then open them to upload documents or change their status. */
+// DRAWERS-ONLY (owner 2026-12-09: "in place of a popup can we only use a drawer"): every popup on this screen slides in from the right.
 export default function StaffPage() {
+  return <SidePopups><StaffPageScreen /></SidePopups>;
+}
+function StaffPageScreen() {
   const navigate = useNavigate();
   const [status, setStatus] = useState<Filter>("");
   const [onboarding, setOnboarding] = useState<StaffListRow[] | null>(null);
@@ -30,10 +65,14 @@ export default function StaffPage() {
   const [adding, setAdding] = useState(false);
   const [notice, setNotice] = useState("");
   const [reload, setReload] = useState(0);
+  // STAY-ON-SCREEN: a record edited in the drawer over this list shows here once the drawer closes
+  useRecordDrawerClosed(() => setReload((n) => n + 1));
   const [editing, setEditing] = useState<StaffListRow | null>(null);
   const [deleting, setDeleting] = useState<Pick<StaffListRow, "id" | "name" | "email"> | null>(null);
   const [deleteBusy, setDeleteBusy] = useState(false);
   const [deleteError, setDeleteError] = useState("");
+  const teaches = useTeaches([...(onboarding ?? []).map((r) => r.id), ...(rows ?? []).map((r) => r.id)]);
+  const statusDone = (m: string) => { setError(""); setNotice(m); setReload((n) => n + 1); };
 
   useEffect(() => {
     let current = true;
@@ -55,7 +94,7 @@ export default function StaffPage() {
   return (
     <div>
       <PageHeader breadcrumb="HRMS" title="Employees" description="Add an employee as Active straight away, or start their onboarding: a document link by email, then the offer letter to sign, then activation. The Onboarding tab lists everyone in between; Rejected / Withdrawn keeps the applications that did not go ahead."
-        actions={<><AxcelerateImportButton entities={["trainers"]} label="Import trainers from aXcelerate" onDone={() => setReload((n) => n + 1)} /><Button onClick={() => setAdding(true)} icon="ri-user-add-line" data-testid="employee-add">Add employee</Button></>} />
+        actions={<><AxcelerateImportButton entities={["trainers"]} label="Import trainers from aXcelerate" /><Button onClick={() => setAdding(true)} icon="ri-user-add-line" data-testid="employee-add">Add employee</Button></>} />
       <div className="mb-4 flex flex-wrap items-center gap-3">
         <div role="tablist" aria-label="Filter by status" className="inline-flex rounded-md border border-background-300 p-0.5">
           {FILTERS.map((f) => (
@@ -68,23 +107,23 @@ export default function StaffPage() {
       {notice ? <p role="status" className="mb-4 rounded-md border border-secondary-300 bg-secondary-50 px-3 py-2 text-sm text-foreground-900" data-testid="employees-notice">{notice}</p> : null}
       {error ? <p role="alert" className="mb-4 rounded-md border border-primary-200 bg-primary-50 px-3 py-2 text-sm text-primary-900">{error}</p> : null}
       {/* // rule-policy: technical loading-state Loading text until the list arrives. */}
-      {(onboarding === null && !rows) && !error ? <p role="status">Loading employees…</p> : null}
+      {(onboarding === null && !rows) && !error ? <LoadingState variant="table" columns={6} label="Loading employees" /> : null}
       {onboarding ? (onboarding.length ? (
         <Card className="data-table-frame">
           {/* // rule-policy: technical test-id Test id per filter (All, Onboarding, Rejected / Withdrawn). */}
           <table className="data-table w-full text-left text-sm" data-testid={status === "closed" ? "closed-table" : status === "" ? "all-staff-table" : "onboarding-table"}>
             <thead className="border-b border-background-200 text-xs uppercase text-foreground-500"><tr>
               {/* // rule-policy: technical table-headings Column headings per filter. */}
-              {["Name", "Email", "Job", "Documents approved", status === "onboarding" ? "Stage" : "Status", ...(status === "onboarding" ? ["Document link"] : []), "Actions"].map((h) => <th key={h} className="px-4 py-3">{h}</th>)}
+              {["Name", "Email", "Teaches", "Documents approved", status === "onboarding" ? "Stage" : "Status", ...(status === "onboarding" ? ["Document link"] : []), "Actions"].map((h) => <th key={h} className="px-4 py-3">{h}</th>)}
             </tr></thead>
             <tbody>{onboarding.map((r) => (
               <tr key={r.id} className="border-b border-background-100 last:border-0" data-testid={`onboarding-row-${r.id}`}>
                 <td data-label="Name" className="px-4 py-3"><HrLink to={staffEmployeePath(r.id)}>{r.name || r.email}</HrLink><PersonMessageIcon phone={r.phone} name={r.name} email={r.email} /></td>
                 <td data-label="Email" className="px-4 py-3">{r.email}</td>
-                <td data-label="Job" className="px-4 py-3">{[r.jobTitle, r.department].filter(Boolean).join(" · ") || "—"}</td>
+                <td data-label="Teaches" className="px-4 py-3"><Teaches courses={teaches[r.id]} /></td>
                 <td data-label="Documents approved" className="px-4 py-3">{r.docs.approved}/{r.docs.required}{r.docs.rejected ? ` (${r.docs.rejected} rejected)` : ""}</td>
                 {/* // rule-policy: technical status-label Shows each record's stored status; the document link column only on Onboarding. */}
-                <td data-label={status === "onboarding" ? "Stage" : "Status"} className="px-4 py-3"><Badge tone={STAFF_STATUS_TONE[r.status]}>{r.status === "rejected" ? "Rejected / Withdrawn" : STAFF_STATUS_LABEL[r.status]}</Badge>{r.emailFailed ? <span className="ml-1.5" data-testid="staff-email-failed-badge"><Badge tone="primary">Email failed</Badge></span> : null}</td>
+                <td data-label={status === "onboarding" ? "Stage" : "Status"} className="px-4 py-3">{r.status === "active" || r.status === "inactive" ? <StaffStatusPick id={r.id} name={r.name} status={r.status} isTrainer={r.role === "trainer"} onDone={statusDone} onError={setError} /> : <Badge tone={STAFF_STATUS_TONE[r.status]}>{r.status === "rejected" ? "Rejected / Withdrawn" : STAFF_STATUS_LABEL[r.status]}</Badge>}{r.emailFailed ? <span className="ml-1.5" data-testid="staff-email-failed-badge"><Badge tone="primary">Email failed</Badge></span> : null}</td>
                 {status !== "onboarding" ? null : <td data-label="Document link" className="px-4 py-3"><ResendLinkButton row={r} onDone={(m) => { setNotice(m); setReload((n) => n + 1); }} /></td>}
                 <td data-label="Actions" className="px-4 py-3"><div className="flex gap-1.5">
                   <Button size="sm" variant="outline" icon="ri-edit-line" onClick={() => setEditing(r)} data-testid={`staff-edit-${r.id}`}>Edit</Button>
@@ -106,15 +145,15 @@ export default function StaffPage() {
         <Card className="data-table-frame">
           <table className="data-table w-full text-left text-sm" data-testid="employees-table">
             <thead className="border-b border-background-200 text-xs uppercase text-foreground-500"><tr>
-              {["Name", "Email", "Mobile", "Documents", "Status", "Sign-in", "Actions"].map((h) => <th key={h} className="px-4 py-3">{h}</th>)}
+              {["Name", "Email", "Teaches", "Documents", "Status", "Sign-in", "Actions"].map((h) => <th key={h} className="px-4 py-3">{h}</th>)}
             </tr></thead>
             <tbody>{rows.map((r) => (
               <tr key={r.id} className="border-b border-background-100 last:border-0" data-testid={`employee-row-${r.id}`}>
                 <td data-label="Name" className="px-4 py-3"><HrLink to={staffEmployeePath(r.id)}>{[r.firstName, r.lastName].filter(Boolean).join(" ") || r.email}</HrLink><PersonMessageIcon phone={r.phone} name={[r.firstName, r.lastName].filter(Boolean).join(" ")} email={r.email} /></td>
                 <td data-label="Email" className="px-4 py-3">{r.email}</td>
-                <td data-label="Mobile" className="px-4 py-3">{formatMobile(r.phone)}</td>
+                <td data-label="Teaches" className="px-4 py-3"><Teaches courses={teaches[r.id]} /></td>
                 <td data-label="Documents" className="px-4 py-3">{r.documents}</td>
-                <td data-label="Status" className="px-4 py-3"><Badge tone={r.status === "active" ? "success" : "muted"}>{EMPLOYEE_STATUS_LABEL[r.status]}</Badge></td>
+                <td data-label="Status" className="px-4 py-3"><StaffStatusPick id={r.id} name={[r.firstName, r.lastName].filter(Boolean).join(" ") || undefined} status={r.status} onDone={statusDone} onError={setError} /></td>
                 <td data-label="Sign-in" className="px-4 py-3"><EmployeeSignIn row={r} onDone={(m) => { setNotice(m); setReload((n) => n + 1); }} onError={setError} /></td>
                 {/* Owner 2026-11-24: Active / Inactive employees can be deleted too (same confirmation and rules; never your own record). */}
                 <td data-label="Actions" className="px-4 py-3">
@@ -128,8 +167,8 @@ export default function StaffPage() {
       ) : null}
       {editing ? <StaffEditDialog row={editing} onClose={() => setEditing(null)} onSaved={() => { setEditing(null); setNotice("Details saved."); setReload((n) => n + 1); }} /> : null}
       <DangerDialog open={!!deleting} title={`Delete ${deleting?.name || deleting?.email || "this person"}?`} intro="Deletes the person and everything tied to them."
-        items={["Their staff record, onboarding, offers, documents and employment", "Their time, leave, timesheet and holiday records", "Their signing documents and Careers job applications",
-          "Their sign-in account, unless they also use the CMS or the portal", "Student results they signed stay (without their name as signer)", `The email ${deleting?.email ?? ""} becomes free to use again`]}
+        items={["Their staff record, onboarding, offers, documents and employment", "Their time, leave, timesheet and holiday records", "Every document they signed, their offer letters and Careers job applications (files included)",
+          "Their sign-in account and staff workspace, unless they also use the CMS or the portal", "Student results they signed stay (without their name as signer)", `The email ${deleting?.email ?? ""} becomes free to use again`]}
         confirmLabel="Yes, delete everything"
         busy={deleteBusy} error={deleteError} onCancel={() => setDeleting(null)}
         onConfirm={() => {
@@ -141,7 +180,7 @@ export default function StaffPage() {
             setReload((n) => n + 1);
           }, (e: Error) => setDeleteError(e.message)).finally(() => setDeleteBusy(false));
         }} />
-      {adding ? <EmployeeFormDialog onClose={() => setAdding(false)} onSaved={(id, result) => navigate(staffEmployeePath(id), { state: { message: result?.message ?? "Employee added. Upload their documents below.", offerDetails: result?.mode === "onboard" } })} /> : null}
+      {adding ? <EmployeeFormDialog onClose={() => setAdding(false)} onSaved={(id, result) => { setAdding(false); navigate(staffEmployeePath(id), { state: { message: result?.message ?? "Employee added. Upload their documents below.", offerDetails: result?.mode === "onboard" } }); }} /> : null}
     </div>
   );
 }
@@ -172,7 +211,7 @@ function StaffEditDialog({ row, onClose, onSaved }: { row: StaffListRow; onClose
         </div>
         {/* // rule-policy: technical form-field Email field; the server refuses a change once the person has a login. */}
         <Field label="Email" required hint="Cannot be changed once the person has signed in."><TextInput type="email" value={email} onChange={(e) => setEmail(e.target.value)} autoComplete="off" /></Field>
-        <Field label="Mobile" hint="Optional."><TextInput type="tel" value={phone} onChange={(e) => setPhone(e.target.value)} autoComplete="off" /></Field>
+        <Field label="Mobile" hint="Optional."><PhoneInput id="staff-edit-phone" name="staff_edit_phone" kind="mobile" value={phone} onChange={setPhone} /></Field>
         {error ? <p role="alert" className="rounded-md border border-primary-200 bg-primary-50 px-3 py-2 text-sm text-primary-900">{error}</p> : null}
       </div>
     </Modal>

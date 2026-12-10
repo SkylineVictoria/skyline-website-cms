@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useState, type FormEvent } from "react";
+import LoadingState from "@/components/ui/LoadingState";
 import { Button, ConfirmDialog, Modal, TextInput } from "@/pages/admin/components/ui";
 import { addTicketNotify, listTicketNotify, removeTicketNotify, type TicketNotifyRecipient } from "@/lib/supportTickets";
 
@@ -61,7 +62,7 @@ export default function TicketNotifyEmails() {
         {loadError ? <p className="mt-3 text-sm text-primary-700" role="alert">{loadError} <button type="button" className="underline" onClick={load}>Try again</button></p> : null}
 
         <ul className="mt-4 divide-y divide-background-200 rounded-md border border-background-200" data-testid="ticket-notify-list">
-          {list === null && !loadError ? <li className="px-3 py-3 text-sm text-foreground-500">Loading…</li> : null}
+          {list === null && !loadError ? <li className="px-1 py-1"><LoadingState variant="list" rows={2} label="Loading emails" /></li> : null}
           {list !== null && count === 0 ? <li className="px-3 py-3 text-sm text-foreground-500">No emails yet. Only the requester and the person who replied are emailed.</li> : null}
           {(list ?? []).map((r) => (
             <li key={r.id} className="flex items-center gap-3 px-3 py-2.5">

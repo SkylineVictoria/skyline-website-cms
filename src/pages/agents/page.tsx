@@ -1,4 +1,5 @@
 import HtmlContent from "@/components/feature/HtmlContent";
+import LoadingState from "@/components/ui/LoadingState";
 import PageHero from "@/components/feature/PageHero";
 import Seo from "@/components/feature/Seo";
 import { breadcrumbSchema } from "@/data/seo";
@@ -24,7 +25,8 @@ export default function AgentsPage() {
       <PageHero title="Registered Agents" breadcrumb="Agents" />
       <section className="bg-background-50 py-12 md:py-16">
         <div className="site-container">
-          {isLive && body.trim() ? <HtmlContent html={body} /> : <p role="status">{status === "loading" ? "Loading agents…" : "No agent information is currently published."}</p>}
+          {/* // rule-policy: technical loading-states 2026-12-03 owner (LOADING-STATES): loading skeleton or error while data loads; no configurable value. */}
+          {isLive && body.trim() ? <HtmlContent html={body} /> : status === "loading" ? <LoadingState variant="panel" label="Loading agents" /> : <p role="status">No agent information is currently published.</p>}
         </div>
       </section>
     </>

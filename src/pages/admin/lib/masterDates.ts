@@ -1,4 +1,4 @@
-// Pure date rules of the master timetable plan (no database): CoE weeks, cycles, Calendar till, and the layout run backwards.
+// Pure date rules of the master calendar plan (no database): CoE weeks, cycles, Calendar till, and the layout run backwards.
 // The limits come from Business Rules (kept in step by onRules; the fixed values are the fallbacks until they load).
 import { onHrRules as onRules, hrNumber as ruleNumber } from "../../../lib/hrRules"; // lazy: masterDates also runs in the offline tests
 export interface CyclePlan {
@@ -6,12 +6,12 @@ export interface CyclePlan {
   cycles: { cycle: number; startDate: string; endDate: string }[];
 }
 
-/** CoE class hours a week: the master timetable is CoE only (owner, 2026-11-20). Business Rule lms.coe_weekly_study_hours. */
+/** CoE class hours a week: the master calendar is CoE only (owner, 2026-11-20). Business Rule lms.coe_weekly_study_hours. */
 export let COE_HOURS = 20;
 /** Weeks are rounded up to this step (lms.unit_duration_rounding_weeks) and kept at most this many (lms.unit_duration_ceiling). */
 export let WEEK_STEP = 0.5;
 export let MAX_WEEKS = 104;
-/** A unit's fixed weeks: its SLIT hours ÷ COE_HOURS, rounded up to WEEK_STEP (WEEK_STEP to MAX_WEEKS); without hours, the weeks it has. */
+/** A unit's fixed weeks: its RTO hours ÷ COE_HOURS, rounded up to WEEK_STEP (WEEK_STEP to MAX_WEEKS); without hours, the weeks it has. */
 export const fixedWeeks = (hours: number | null | undefined, current: number) =>
   (hours && hours > 0 ? Math.min(MAX_WEEKS, Math.max(WEEK_STEP, Math.ceil(hours / COE_HOURS / WEEK_STEP - 1e-9) * WEEK_STEP)) : current);
 /** The calendar is planned at most this many years ahead (lms.master_plan_max_years; owner, 2026-11-20: 10 years). */
@@ -33,7 +33,7 @@ export function planTill(start: string, cycleEnd: string | null, cycles: number,
   return { cycleDays, till: saved ?? estimated, exact: !!saved };
 }
 
-// The master timetable's layout (public.course_master_layout) run backwards. A unit takes round(weeks × 7) teaching days in a row,
+// The master calendar's layout (public.course_master_layout) run backwards. A unit takes round(weeks × 7) teaching days in a row,
 // term-break days skipped; its start is its first teaching day. So a unit's start or end date can be chosen while every unit
 // keeps its weeks: the course start that puts it there is worked out, and every other unit moves with it (owner, 2026-11-20).
 export type IsBreak = (iso: string) => boolean;

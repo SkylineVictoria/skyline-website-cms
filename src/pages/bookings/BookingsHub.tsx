@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useState } from "react";
 import { Link, useSearchParams } from "react-router-dom";
+import LoadingState from "@/components/ui/LoadingState";
 import { Badge, Button, Card, Field, Modal, Select, TextArea, TextInput } from "@/pages/admin/components/ui";
 import {
   bookingDirectory, bookingMe, bookingRooms, bookingTrainers, roomAvailability, saveRoomAvailability, saveTrainerAvailability, trainerAvailability, cancelBooking, deleteMeetingType, downloadIcs, formatWhen, rescheduleBooking, saveBookingHost, saveMeetingType, suggestHandle, timezones, viewerTimezone,
@@ -70,7 +71,7 @@ export default function BookingsHub() {
   const setWho = (w: Who) => { setNotice(""); setError(""); setParams(w === "me" ? { tab: "availability" } : { tab: "availability", who: w }, { replace: true }); };
   const whoOptions: Who[] = ["me", ...(rooms ? ["rooms" as Who] : []), ...(trainers ? ["trainers" as Who, "students" as Who] : [])];
 
-  if (!me) return error ? <p role="alert" className={ALERT}>{error}</p> : <p role="status" className="text-sm text-foreground-600">Loading bookings…</p>;
+  if (!me) return error ? <p role="alert" className={ALERT}>{error}</p> : <LoadingState variant="panel" label="Loading bookings" />;
   const canHost = me.identity.kind !== "other";
   const link = me.host ? `${me.origin}/book/${me.host.handle}` : "";
   const tabs: Array<{ id: Tab; label: string }> = [
@@ -204,12 +205,12 @@ function BookingsTab({ me, onChanged, onError }: { me: BookingMe; onChanged: (me
           <ul className="divide-y divide-background-200">{earlier.map((b) => row(b, false))}</ul>
         </Card>
       ) : null}
-      <Modal open={Boolean(cancelling)} title="Cancel this booking?" onClose={() => { if (!busy) setCancelling(null); }}
+      <Modal closable={!busy} open={Boolean(cancelling)} title="Cancel this booking?" onClose={() => { if (!busy) setCancelling(null); }}
         footer={<><Button variant="ghost" disabled={busy} onClick={() => setCancelling(null)}>Keep booking</Button><Button variant="danger" disabled={busy} onClick={() => cancelling && void run(() => cancelBooking({ id: cancelling.id }, reason), "The booking was cancelled and the other person was emailed.")}>{busy ? "Cancelling…" : "Cancel booking"}</Button></>}>
         {cancelling ? <div className="space-y-3"><p className="text-sm text-foreground-800">{cancelling.typeName}, {formatWhen(cancelling.startsAt)}. The other person is emailed.</p>
           <Field label="Reason (optional, included in the email)"><TextArea rows={2} maxLength={500} value={reason} onChange={(e) => setReason(e.target.value)} /></Field></div> : null}
       </Modal>
-      <Modal open={Boolean(moving)} title="Choose a new time" onClose={() => { if (!busy) setMoving(null); }}
+      <Modal closable={!busy} open={Boolean(moving)} title="Choose a new time" onClose={() => { if (!busy) setMoving(null); }}
         footer={<><Button variant="ghost" disabled={busy} onClick={() => setMoving(null)}>Keep current time</Button><Button disabled={busy || !slot} onClick={() => moving && void run(() => rescheduleBooking({ id: moving.id }, slot), "The booking has a new time and the other person was emailed.")}>{busy ? "Saving…" : slot ? `Move to ${formatWhen(slot)}` : "Choose a time"}</Button></>}>
         {moving ? <SlotPicker handle={moving.hostHandle} type={moving.typeSlug} selected={slot} onPick={setSlot} /> : null}
       </Modal>
@@ -254,7 +255,7 @@ function TypesTab({ me, onDone, onError }: { me: BookingMe; onDone: (next: Booki
           ))}
         </ul>
       )}
-      <Modal open={Boolean(editing)} title={editing?.id ? "Edit meeting type" : "Add meeting type"} onClose={() => { if (!busy) setEditing(null); }} width="max-w-2xl"
+      <Modal closable={!busy} open={Boolean(editing)} title={editing?.id ? "Edit meeting type" : "Add meeting type"} onClose={() => { if (!busy) setEditing(null); }} width="max-w-2xl"
         footer={<><Button variant="ghost" disabled={busy} onClick={() => setEditing(null)}>Cancel</Button><Button disabled={busy || !editing || editing.name.trim().length < 2} onClick={() => void save()}>{busy ? "Saving…" : "Save"}</Button></>}>
         {editing ? (
           <div className="grid gap-4 md:grid-cols-2">
@@ -337,7 +338,7 @@ function PeopleTab() {
   return (
     <Card>
       <div className="border-b border-background-200 px-4 py-3"><TextInput type="search" placeholder="Search by name" aria-label="Search people" value={search} onChange={(e) => setSearch(e.target.value)} /></div>
-      {error ? <p role="alert" className="p-4 text-sm text-red-700">{error}</p> : !people ? <p className="p-4 text-sm text-foreground-600">Loading…</p> : people.length === 0 ? (
+      {error ? <p role="alert" className="p-4 text-sm text-red-700">{error}</p> : !people ? <LoadingState variant="list" label="Loading people" className="p-4" /> : people.length === 0 ? (
         <p className="p-4 text-sm text-foreground-600">Nobody is listed{search ? " under that name" : " yet"}. Someone not listed can still send you their booking link.</p>
       ) : (
         <ul className="divide-y divide-background-200">

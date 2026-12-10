@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState, type FormEvent, type ReactNode } from "react";
+import LoadingState from "@/components/ui/LoadingState";
 import { Link, useNavigate } from "react-router-dom";
 import { supabase } from "@/pages/admin/lib/supabase";
 import { MIN_PASSWORD_LENGTH } from "@/lib/passwords";
@@ -19,9 +20,9 @@ import { JOB_FILE_MAX_BYTES } from "@/lib/jobs";
 import { megabytes } from "@/lib/hrRules";
 import { applicantAgeRange } from "@/pages/agency/lib/admissionsRules";
 import StaffCaptcha, { captchaConfigured } from "@/components/feature/StaffCaptcha";
-import { toE164 } from "@/lib/staffPhone";
 import EmailField from "@/components/identity/EmailField";
 import { isEmailTakenError } from "@/lib/identity/email";
+import { normalizePhone } from "../../../supabase/functions/_shared/validation/phone";
 
 type Step = 1 | 2 | 3;
 
@@ -239,7 +240,7 @@ function StudentStep({ onBack, onDone, onSignedIn }: { onBack: () => void; onDon
 
   // The account is ready: straight into the application (owner 2026-11-27: no "Do you want to apply at SLIT?" question).
   useEffect(() => { if (readyUser) navigate("/agency/applications/new", { replace: true }); }, [readyUser, navigate]);
-  if (readyUser) return <p role="status" className="text-center text-sm text-foreground-600">Opening your application…</p>;
+  if (readyUser) return <LoadingState variant="spinner" label="Opening your application" />;
 
   if (claim) {
     return (
@@ -380,7 +381,8 @@ function AgentStep({ onBack, onDone, onSignedIn }: { onBack: () => void; onDone:
           <Field label="Work email" required><EmailField value={form.email} onChange={(email) => patch({ email })} kind="agent" context="public" serverError={emailError} autoComplete="email" /><Problem text={errors.email} /></Field>
           <div>
             <label htmlFor="agent-enrol-phone" className="mb-1.5 block text-label font-medium text-foreground-800">Phone <span className="text-primary-600">*</span></label>
-            <PhoneInput id="agent-enrol-phone" name="phone" value={form.phone} required placeholder="041 234 5678" />
+            {/* // rule-policy: technical phone-field PHONE-AU shared phone field: libphonenumber format and check only; whether the number is required is unchanged. */}
+            <PhoneInput id="agent-enrol-phone" name="phone" value={form.phone} required placeholder="0412 345 678" />
             <Problem text={errors.phone} />
           </div>
         </div>
@@ -462,7 +464,7 @@ function StaffStep({ onBack }: { onBack: () => void }) {
     if (!firstName.trim()) next.firstName = "Enter your first name.";
     if (!lastName.trim()) next.lastName = "Enter your last name.";
     if (!/^[^@\s<>"]+@[^@\s<>"]+\.[^@\s<>"]+$/.test(email.trim())) next.email = "Enter a valid email address.";
-    if (!toE164(mobile)) next.phone = "Enter your mobile number with its country code.";
+    if (!normalizePhone(mobile)) next.phone = "Enter your mobile number with its country code.";
     if (!resume) next.resume = "Attach your resume (PDF or Word .docx).";
     else if (!/\.(pdf|docx)$/i.test(resume.name)) next.resume = "Attach your resume as a PDF or Word (.docx) file.";
     else if (resume.size > JOB_FILE_MAX_BYTES) next.resume = `The resume must be ${megabytes(JOB_FILE_MAX_BYTES)} or smaller.`;
@@ -473,7 +475,7 @@ function StaffStep({ onBack }: { onBack: () => void }) {
     if (Object.keys(next).length) return;
     setBusy(true);
     try {
-      await applyAsStaff({ firstName: firstName.trim(), lastName: lastName.trim(), email: email.trim().toLowerCase(), phone: toE164(mobile)!, resume: resume!, agreed, captchaToken, website });
+      await applyAsStaff({ firstName: firstName.trim(), lastName: lastName.trim(), email: email.trim().toLowerCase(), phone: normalizePhone(mobile)!, resume: resume!, agreed, captchaToken, website });
       setSent(true);
     } catch (e) {
       setCaptchaReset((n) => n + 1); // a CAPTCHA token works once
@@ -509,7 +511,8 @@ function StaffStep({ onBack }: { onBack: () => void }) {
         <Field label="Email" required><EmailField value={email} onChange={setEmail} kind="hr_staff" context="public" serverError={emailError} placeholder="you@example.com" autoComplete="email" data-testid="staff-apply-email" /><Problem text={errors.email} /></Field>
         <div>
           <label htmlFor="staff-mobile" className="mb-1.5 block text-label font-medium text-foreground-800">Mobile <span className="text-primary-600">*</span></label>
-          <PhoneInput id="staff-mobile" name="staff-mobile" value={phone} required placeholder="041 234 5678" />
+          {/* // rule-policy: technical phone-field PHONE-AU shared phone field: libphonenumber format and check only; whether the number is required is unchanged. */}
+          <PhoneInput kind="mobile" id="staff-mobile" name="staff-mobile" value={phone} required placeholder="0412 345 678" />
           <Problem text={errors.phone} />
         </div>
         <div>

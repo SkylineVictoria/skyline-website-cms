@@ -2,7 +2,7 @@ import type { ReactNode } from "react";
 import EmergencyContactFields from "@/components/shared/wizard/EmergencyContactFields";
 import { FieldError, WIZARD_INPUT as INPUT, WIZARD_LABEL as LABEL, WizardLabel as Label, WizardTextField } from "@/components/shared/wizard/fields";
 import IntakeSelect from "@/pages/agency/components/IntakeSelect";
-import UsiPanel from "@/components/shared/application-form/UsiPanel";
+import WizardUsiStep from "@/pages/agency/components/WizardUsiStep";
 import { intakeKey, type OpenIntake } from "@/pages/agency/lib/intakes";
 import { ENGLISH_LANGUAGE_CODE, ENGLISH_ONLY, OTHER_LANGUAGE, type WizardQuestion } from "@/pages/agency/lib/wizardConfig";
 import SearchableSelect from "@/components/ui/SearchableSelect";
@@ -13,7 +13,8 @@ import { avetmissOptions, useAvetmissCodes } from "@/lib/avetmissCodes";
  * surrounding form when Next is pressed, so the phone control keeps its own formatting and validation. The label, input,
  * error line and the emergency contact fields are the shared wizard components (also used by staff onboarding).
  */
-export default function WizardQuestionStep({ question, answers, errors, courseOptions, courseIdOf, onChange, onIntake, onIntakesLoaded, canAddIntake = false, onAddIntake, intakeReload = 0, applicationId, defaultLoad, onlyLoad, lockedNote }: {
+// rule-policy: technical usi-wizard-locate USI-WIZARD-LOCATE (owner 2026-12-08): wizard USI step (permission first, automatic search, Is this yours?, automatic Verify); copied USI checks, wording and states only, limits stay in usi_limits(); no configurable value.
+export default function WizardQuestionStep({ question, answers, errors, courseOptions, courseIdOf, onChange, onIntake, onIntakesLoaded, canAddIntake = false, onAddIntake, intakeReload = 0, applicationId, onGoTo, onSave, defaultLoad, onlyLoad, lockedNote }: {
   question: WizardQuestion;
   answers: Record<string, string>;
   errors: Record<string, string>;
@@ -37,6 +38,10 @@ export default function WizardQuestionStep({ question, answers, errors, courseOp
   lockedNote?: ReactNode;
   /** The application (USI screen: Verify / find / create the USI with usi-service). */
   applicationId?: string;
+  /** USI-MISMATCH-DETAIL: saves the answers (the USI screen's Verify again saves a corrected name / date of birth first). */
+  onSave?: () => Promise<string>;
+  /** Opens an earlier screen by its id (the USI screen links to the details the search needs). */
+  onGoTo?: (screen: string) => void;
 }) {
   // AVETMISS-LANGUAGES (owner 2026-11-25): the home language is chosen from the ASCL list (avetmiss_codes 'language'); the code is
   // saved as language_code and the name as language_other. Until that list is in the database the old text box stays.
@@ -83,10 +88,8 @@ export default function WizardQuestionStep({ question, answers, errors, courseOp
       ) : null}
 
       {question.id === "usi" ? (
-        <div className="space-y-3">
-          {text("usi_number", "USI number", { placeholder: "10 characters, e.g. BNGH7C75FN", maxLength: 10, upper: true })}
-          {applicationId ? <UsiPanel applicationId={applicationId} usi={answers.usi_number ?? ""} onUsi={(found) => onChange("usi_number", found)} /> : null}
-        </div>
+        // USI-WIZARD-LOCATE (owner 2026-12-08): permission, automatic search, "Is this yours?", automatic Verify of a typed USI.
+        <WizardUsiStep applicationId={applicationId} answers={answers} value={answers.usi_number ?? ""} error={errors.usi_number} onUsi={(usi) => onChange("usi_number", usi)} onGoTo={onGoTo} onAnswer={onChange} onSave={onSave} />
       ) : null}
 
       {question.id === "emergency" ? (
@@ -100,7 +103,7 @@ export default function WizardQuestionStep({ question, answers, errors, courseOp
         <div className="space-y-3" data-testid="wizard-course-locked">
           <dl className="grid grid-cols-[auto_1fr] gap-x-3 gap-y-1.5 rounded-lg border border-background-200 bg-background-100/60 p-4 text-sm">
             <dt className="text-foreground-500">Course</dt><dd className="font-medium text-foreground-900">{answers.course || "—"}</dd>
-            <dt className="text-foreground-500">Intake</dt><dd className="font-medium text-foreground-900">{answers.preferred_intake || "—"}</dd>
+            <dt className="text-foreground-500">Start date</dt><dd className="font-medium text-foreground-900">{answers.preferred_intake || "—"}</dd>
           </dl>
           <p className="text-xs text-foreground-600"><i className="ri-lock-line" aria-hidden="true" /> Your agent set the agency, course, intake and fees. {lockedNote}</p>
         </div>
@@ -117,9 +120,11 @@ export default function WizardQuestionStep({ question, answers, errors, courseOp
             <FieldError text={errors.course} />
           </div>
           <div>
-            <Label htmlFor="wizard-preferred_intake">Intake</Label>
+            <Label htmlFor="wizard-preferred_intake">Start date</Label>
             <IntakeSelect id="wizard-preferred_intake" courseId={answers.course ? courseIdOf(answers.course) : null} value={intakeKey(answers.intake_id, answers.preferred_intake, answers.intake_join_date)} error={errors.preferred_intake}
-              className={INPUT} onChange={onIntake} onLoaded={onIntakesLoaded} canAdd={canAddIntake} onAdd={onAddIntake} reloadToken={intakeReload} defaultLoad={defaultLoad} onlyLoad={onlyLoad} />
+              className={INPUT} onChange={onIntake} onLoaded={onIntakesLoaded} canAdd={canAddIntake} onAdd={onAddIntake} reloadToken={intakeReload} defaultLoad={defaultLoad} onlyLoad={onlyLoad}
+              prereqValue={answers.prereq_join_date ?? ""} onPrereq={(date) => onChange("prereq_join_date", date)}
+              batchValue={answers.preferred_batch_id ?? ""} onBatch={(batchId) => onChange("preferred_batch_id", batchId)} />
             <FieldError text={errors.preferred_intake} />
           </div>
         </div>

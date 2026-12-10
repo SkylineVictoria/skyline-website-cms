@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import LoadingState from "@/components/ui/LoadingState";
 import { Button, Card } from "@/pages/admin/components/ui";
 import { useToast } from "@/pages/admin/components/toastContext";
 import { createStudentOffice365, studentOffice365State, type StudentOffice365State } from "@/pages/admin/lib/studentOffice365";
@@ -64,7 +65,7 @@ export default function StudentOffice365Panel({ studentId, personalEmail }: { st
         <div className="min-w-0">
           <h2 className="font-heading text-[15px] font-semibold text-foreground-900">Office 365 email</h2>
           {loadError ? <p role="alert" className="mt-1 text-sm text-red-700">{loadError}</p>
-            : !state ? <p className="mt-1 text-sm text-foreground-600">Loading&hellip;</p>
+            : !state ? <LoadingState variant="list" rows={1} label="Loading Office 365 email" className="mt-1" />
             : active ? (
               <p className="mt-1 text-sm text-foreground-700">
                 <span className="font-semibold text-foreground-900">{account!.email}</span>

@@ -15,6 +15,7 @@
  */
 import { forwardRef, useCallback, useEffect, useId, useImperativeHandle, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type KeyboardEvent as ReactKeyboardEvent, type ReactNode, type SelectHTMLAttributes, type SyntheticEvent } from "react";
 import { createPortal } from "react-dom";
+import { useOverlayRoot } from "@/router/recordDrawerCore";
 
 /** The search box is shown from this many options. */
 const SEARCH_FROM = 8;
@@ -61,6 +62,7 @@ function readOptions(select: HTMLSelectElement): Opt[] {
 const TRIGGER_EVENTS = ["onBlur", "onFocus", "onKeyDown", "onKeyUp", "onClick", "onMouseDown", "onPointerDown"] as const;
 
 const SearchableSelect = forwardRef<HTMLSelectElement, SearchableSelectProps>(function SearchableSelect(props, forwarded) {
+  const overlayRoot = useOverlayRoot();
   const { className, style, id, title, children, value, defaultValue, onChange, onInput, name, required, disabled, multiple, form, autoFocus,
     noMatchText, searchPlaceholder = "Search…", "data-testid": testId, size: _size, ...rest } = props;
   void _size;
@@ -262,7 +264,7 @@ const SearchableSelect = forwardRef<HTMLSelectElement, SearchableSelectProps>(fu
       </ul>
       {shown.length === 0 ? <p className="px-3 py-3 text-sm text-foreground-500" role="status">{noMatchText ?? "No options match"}{query ? <> “{query}”</> : null}</p> : null}
     </div>,
-    document.body,
+    overlayRoot,
   ) : null;
 
   return (

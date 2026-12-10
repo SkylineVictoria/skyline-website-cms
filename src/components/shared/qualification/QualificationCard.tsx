@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 import { Link } from "react-router-dom";
 import {
-  DOCUMENT_KIND_LABELS, formatQualificationDate, openQualificationDocument, portalQualifications, qualificationTone, type PortalQualification,
+  DOCUMENT_KIND_LABELS, formatQualificationDate, openQualificationDocument, portalQualifications, qualificationTone, qualificationWorkspaceLink, type PortalQualification,
 } from "@/lib/qualification";
 
 /**
@@ -45,7 +45,7 @@ export default function QualificationCard({ applicationId, staffLink = false, re
                 ))}
               </ul>
             ) : null}
-            {staffLink ? <Link to={`/admin/qualifications/${q.id}`} className="mt-2 inline-block text-sm font-semibold text-primary-700 hover:underline">Open Qualification</Link> : null}
+            {staffLink ? <Link to={qualificationWorkspaceLink(q.id)} className="mt-2 inline-block text-sm font-semibold text-primary-700 hover:underline">Open Qualification</Link> : null}
           </li>
         ))}
       </ul>

@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useState } from "react";
+import LoadingState from "@/components/ui/LoadingState";
 import { Badge, Button, Card, Modal, PageHeader } from "@/pages/admin/components/ui";
 import PdfPages from "@/components/signing/PdfPages";
 import TemplateEditor from "@/pages/admin/components/signing/TemplateEditor";
@@ -80,7 +81,7 @@ export default function TemplatesPage() {
         actions={<label className="flex cursor-pointer items-center gap-2 text-sm text-foreground-700"><input type="checkbox" checked={showArchived} onChange={(e) => setShowArchived(e.target.checked)} data-testid="templates-show-archived" /> Show archived</label>} />
       {error ? <p role="alert" className={`mb-4 ${ALERT}`} data-testid="templates-error">{error}</p> : null}
       {notice ? <p role="status" className={`mb-4 ${NOTICE}`} data-testid="templates-notice">{notice}</p> : null}
-      {!templates && !error ? <p className="text-sm text-foreground-600" role="status">Loading…</p> : null}
+      {!templates && !error ? <LoadingState variant="table" columns={4} label="Loading templates" /> : null}
 
       {templates ? (
         <div className="space-y-5">

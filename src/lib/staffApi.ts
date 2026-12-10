@@ -166,12 +166,14 @@ export async function adminDeleteStaff(id: string): Promise<{ email: string; fil
   // rule-policy: technical rpc-call hr_admin_staff_delete decides what may be deleted.
   const { data, error } = await supabase.rpc("hr_admin_staff_delete", { p_id: id });
   if (error) fail(error, "The staff member could not be deleted.");
-  const result = data as { email: string; paths: string[] };
+  // STAFF-DELETE-LOGIN-AND-FILES (owner 2026-12-09): signed documents and offer letters go too (signing-documents and staff-documents).
+  const result = data as { email: string; paths: string[]; signingPaths?: string[] };
   let filesLeft = 0;
-  if (result.paths.length) {
-    const { error: removeError } = await supabase.storage.from("staff-documents").remove(result.paths);
+  for (const [bucket, paths] of [["staff-documents", result.paths], ["signing-documents", result.signingPaths ?? []]] as const) {
+    if (!paths.length) continue;
+    const { error: removeError } = await supabase.storage.from(bucket).remove([...paths]);
     // rule-policy: technical cleanup-count The record is already gone; files that could not be removed are only counted.
-    if (removeError) filesLeft = result.paths.length;
+    if (removeError) filesLeft += paths.length;
   }
   return { email: result.email, filesLeft };
 }
@@ -303,6 +305,8 @@ export interface StaffOnboarding {
   payDetails: OnboardingPayDetails; documentLinkSentAt: string | null; account: OnboardingAccount;
   offerLetter: { offerId: string; templateName: string; title: string; createdAt: string } | null;
   timeline: OnboardingTimelineEntry[];
+  /** COURSE-TRAINERS: the courses this person teaches (staff_courses_get), when the database sends them. */
+  courses?: { courseId: string; code: string; title: string; status: "suggested" | "confirmed" | "removed" }[];
 }
 export async function adminOnboarding(id: string): Promise<StaffOnboarding> {
   const { data, error } = await supabase.rpc("hr_admin_onboarding", { p_id: id });
@@ -337,6 +341,8 @@ export async function adminOnboardingCheck(id: string, section: OnboardingSectio
 export interface PayDetailsForm {
   jobTitle: string; department: string; employmentType: "full_time" | "part_time" | "contract" | ""; startDate: string; locationId: string; managerId: string;
   payBasis: "hourly" | "salary" | ""; rate: string; payScheduleId: string; hoursPerWeek: string; award: string; xeroEmployeeId: string;
+  /** COURSE-TRAINERS: optional, the courses they teach (saved as confirmed, source onboarding). */
+  courseIds?: string[];
 }
 export async function adminSavePayDetails(id: string, form: PayDetailsForm): Promise<StaffOnboarding> {
   const { data, error } = await supabase.rpc("hr_admin_onboarding_pay_save", { p_id: id, p_details: form });

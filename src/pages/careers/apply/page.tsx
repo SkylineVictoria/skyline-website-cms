@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState, type FormEvent, type ReactNode } from "react";
 import { Link, useParams } from "react-router-dom";
+import LoadingState from "@/components/ui/LoadingState";
 import PageHero from "@/components/feature/PageHero";
 import Seo from "@/components/feature/Seo";
 import { PhoneInput } from "@/components/feature/applicationInputs";
@@ -9,9 +10,9 @@ import { megabytes } from "@/lib/hrRules";
 import { getJob, type Job } from "@/lib/jobsApi";
 import { applyAsStaff } from "@/lib/staffApi";
 import { readResumeContact, type ResumeContact } from "@/lib/resumeContact";
-import { toE164 } from "@/lib/staffPhone";
 import EmailField from "@/components/identity/EmailField";
 import { isEmailTakenError } from "@/lib/identity/email";
+import { normalizePhone } from "../../../../supabase/functions/_shared/validation/phone";
 
 /**
  * /careers/:id/apply (HR-02i): the same no-login application as Enroll now > Staff, with the job attached and an optional cover
@@ -98,7 +99,7 @@ export default function CareerApplyPage() {
     if (!firstName.trim()) next.firstName = "Enter your first name.";
     if (!lastName.trim()) next.lastName = "Enter your last name.";
     if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email.trim())) next.email = "Enter a valid email address.";
-    if (!toE164(mobile)) next.phone = "Enter your mobile number.";
+    if (!normalizePhone(mobile)) next.phone = "Enter your mobile number.";
     for (const p of applyProblems({ hasResume: Boolean(resume), coverLetter })) next[p.startsWith("Attach") ? "resume" : "coverLetter"] = p;
     if (!agreed) next.agreed = "Please agree to the terms and privacy policy.";
     if (!captchaToken) next.captcha = "Complete the security check.";
@@ -107,7 +108,7 @@ export default function CareerApplyPage() {
     if (Object.keys(next).length) return;
     setBusy(true);
     try {
-      await applyAsStaff({ firstName: firstName.trim(), lastName: lastName.trim(), email: email.trim().toLowerCase(), phone: toE164(mobile)!, resume: resume!, agreed, captchaToken,
+      await applyAsStaff({ firstName: firstName.trim(), lastName: lastName.trim(), email: email.trim().toLowerCase(), phone: normalizePhone(mobile)!, resume: resume!, agreed, captchaToken,
         jobId: job.id, coverLetter, coverLetterFile: coverFile });
       setSent(true);
     } catch (e) {
@@ -124,7 +125,7 @@ export default function CareerApplyPage() {
   const hero = <PageHero title={job ? `Apply: ${job.title}` : "Apply"} breadcrumb="Careers" lead={job ? `${EMPLOYMENT_TYPE_LABEL[job.employmentType]} · ${job.location}` : undefined} />;
 
   let body: ReactNode;
-  if (job === undefined) body = <Card><p className="text-sm text-foreground-600" role="status">Loading…</p></Card>;
+  if (job === undefined) body = <Card><LoadingState variant="panel" label="Loading the job" /></Card>;
   else if (job === null) body = <Card><p className="text-base text-foreground-700">{loadError || "This job could not be found."}</p><p className="mt-4"><Link to="/careers" className={outline}>All jobs</Link></p></Card>;
   else if (job.status !== "open") body = <Card><p className="text-base text-foreground-700">Applications for <strong>{job.title}</strong> have closed.</p><p className="mt-4"><Link to="/careers" className={outline}>All jobs</Link></p></Card>;
   else if (sent) {
@@ -158,7 +159,8 @@ export default function CareerApplyPage() {
             <div><label className={label} htmlFor="job-last">Last name <span className="text-primary-600">*</span></label><input id="job-last" className={input} value={lastName} onChange={(e) => { edited.current.add("lastName"); setLastName(e.target.value); }} autoComplete="family-name" maxLength={100} data-testid="job-apply-last-name" />{problem(errors.lastName)}</div>
           </div>
           <div><label className={label} htmlFor="job-email">Email <span className="text-primary-600">*</span></label><EmailField id="job-email" inputClassName={input} value={email} onChange={(value) => { edited.current.add("email"); setEmail(value); }} kind="hr_staff" context="public" serverError={emailError} autoComplete="email" data-testid="job-apply-email" />{problem(errors.email)}</div>
-          <div onInput={() => { edited.current.add("phone"); }} onChangeCapture={() => { edited.current.add("phone"); }}><label className={label} htmlFor="job-mobile">Mobile <span className="text-primary-600">*</span></label><PhoneInput key={suggestedPhone} id="job-mobile" name="job-mobile" value={suggestedPhone} required placeholder="041 234 5678" />{problem(errors.phone)}</div>
+          {/* // rule-policy: technical phone-field PHONE-AU shared phone field: libphonenumber format and check only; whether the number is required is unchanged. */}
+          <div onInput={() => { edited.current.add("phone"); }} onChangeCapture={() => { edited.current.add("phone"); }}><label className={label} htmlFor="job-mobile">Mobile <span className="text-primary-600">*</span></label><PhoneInput kind="mobile" key={suggestedPhone} id="job-mobile" name="job-mobile" value={suggestedPhone} required placeholder="0412 345 678" />{problem(errors.phone)}</div>
           <div>
             <label className={label} htmlFor="job-letter">Cover letter (optional)</label>
             <textarea id="job-letter" rows={6} maxLength={COVER_LETTER_MAX} className={input} value={coverLetter} onChange={(e) => setCoverLetter(e.target.value)} data-testid="job-apply-cover-letter" />

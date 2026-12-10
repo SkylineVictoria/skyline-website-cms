@@ -1,5 +1,6 @@
 import ResponsiveTable from "@/components/ui/ResponsiveTable";
 import { useContext, useMemo, useState, useEffect, useRef, type ReactNode } from "react";
+import LoadingState from "@/components/ui/LoadingState";
 import { useApplicationPaths } from "@/pages/agency/lib/applicationPaths";
 import { Link, useNavigate } from "react-router-dom";
 import { deleteDraftApplication, queryApplications, type ApplicationListRow } from "@/pages/agency/lib/portalApplications";
@@ -229,12 +230,12 @@ export default function ApplicationsTable({
     <th className={`px-2 py-2.5 font-semibold ${extra}`}>{sortButton(label, key)}</th>
   );
 
-  if (loading && !remote) return <PortalLoading label="Loading applications\u2026" />;
+  if (loading && !remote) return <PortalLoading label="Loading applications" variant="table" />;
   if (error) return <PortalError message={error} onRetry={onRetry} />;
 
   return (
     <div>
-      {remoteLoading ? <p role="status">Loading applications...</p> : null}
+      {remoteLoading ? <LoadingState variant="inline" label="Loading applications" /> : null}
       {remoteError ? <PortalError message={remoteError} onRetry={() => setRetry(value => value + 1)} /> : null}
       {showFilters ? (
         <div className="mb-4 rounded-card border border-background-200 bg-background-50 p-4">
@@ -299,7 +300,7 @@ export default function ApplicationsTable({
               <thead className="bg-background-100 text-xs uppercase tracking-wide text-foreground-700">
                 <tr>
                   <th className="w-[24%] px-2 py-2.5"><div className="flex flex-wrap gap-x-2 gap-y-1">{sortButton("Student", "student")}{sortButton("Reference", "reference")}</div></th>
-                  <th className="px-2 py-2.5 font-semibold">Course / Intake</th>
+                  <th className="px-2 py-2.5 font-semibold">Course / Start</th>
                   <th className="px-2 py-2.5"><div className="flex flex-wrap gap-x-2 gap-y-1">{!compact && agencies ? sortButton("Agency", "agency") : null}{sortButton("Agent", "agent")}</div></th>
                   {headerCell("Status", "status")}
                   {headerCell("Progress", "completion")}
@@ -326,7 +327,7 @@ export default function ApplicationsTable({
                         <p><Link to={paths.detail(row.id)} className="font-medium text-foreground-950 underline-offset-2 hover:text-primary-700 hover:underline" data-testid="application-open">{row.studentName || "Unnamed student"}</Link></p>
                         <p className="text-xs text-foreground-500">{row.studentEmail || "\u2014"}</p>
                       </td>
-                      <td data-label="Course / Intake" className="px-3 py-3">
+                      <td data-label="Course / Start" className="px-3 py-3">
                         {row.courses.length === 0 ? (
                           <span className="text-xs text-foreground-400">Not selected</span>
                         ) : (

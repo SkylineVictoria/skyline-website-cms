@@ -48,6 +48,9 @@ Deno.serve(async(req:Request)=>{
   if(typeof event.id!=='string'||!/^evt_[A-Za-z0-9]+$/.test(event.id)||typeof event.type!=='string'||! /^[a-z0-9_.]{1,120}$/.test(event.type))return answer(400);
   const saved=await db.rpc('integration_receive_event',{p_connection:id,p_id:event.id,p_type:event.type});
   if(saved.error&&saved.error.code!=='23505')return answer(503);
+  // PAYMENT-CHARTS (chart 04, 2026-12-09): a repeated delivery of an event already processed is acknowledged and not applied again.
+  const seen=await db.from('integration_webhook_events').select('status').eq('connection_id',id).eq('provider_event_id',event.id).maybeSingle();
+  if(!seen.error&&seen.data?.status==='processed')return answer(200);
   if(PAYMENT_EVENTS.includes(event.type)&&event.data?.object&&typeof event.data.object==='object'){
    // Idempotent: applying the same event twice leaves the payment as it is. A failure makes Stripe retry.
    const applied=await db.rpc('payment_apply_stripe',{p_connection:id,p_type:event.type,p_object:event.data.object});

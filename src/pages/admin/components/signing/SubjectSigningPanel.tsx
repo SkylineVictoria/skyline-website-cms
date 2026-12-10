@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useState } from "react";
+import LoadingState from "@/components/ui/LoadingState";
 import { Badge, Button, Card } from "../ui";
 import ComposeRequest from "./ComposeRequest";
 import RequestDetail from "./RequestDetail";
@@ -44,7 +45,7 @@ export default function SubjectSigningPanel({ type, id, name, title = "Documents
       }).catch((e: Error) => setError(e.message))}>{buttonLabel}</Button>
     </div>
     {error && <p role="alert" className="mb-2 text-sm text-red-700">{error}</p>}
-    {!requests ? !error && <p role="status" className="text-sm">Loading…</p> : !requests.length ? <p className="text-sm text-foreground-600">Nothing has been sent for signature yet.</p>
+    {!requests ? !error && <LoadingState variant="list" rows={3} label="Loading signing requests" /> : !requests.length ? <p className="text-sm text-foreground-600">Nothing has been sent for signature yet.</p>
       : <ul className="divide-y divide-background-200 text-sm">{requests.map((r) => { const s = signingStatus(r.status); return <li key={r.id} className="flex flex-wrap items-center justify-between gap-2 py-2">
         <button type="button" className="text-left" onClick={() => setOpenId(r.id)}><span className="font-medium text-primary-700 underline-offset-2 hover:underline">{r.title}</span>
           <span className="block text-xs text-foreground-500">{r.reference} · {SIGN_CATEGORIES[r.category]?.label ?? r.category} · {new Date(r.created_at).toLocaleDateString()}</span></button>

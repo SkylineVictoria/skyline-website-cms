@@ -1,8 +1,12 @@
+import RoomStatusPick from "@/pages/admin/components/RoomStatusPick";
+import LoadingState from "@/components/ui/LoadingState";
 import { useCallback, useEffect, useState } from "react";
 import { supabase } from "@/pages/admin/lib/supabase";
 import { rto } from "@/pages/admin/lib/rto";
 import SearchableSelect from "@/components/ui/SearchableSelect";
 import { avetmissLabel, avetmissOptions, useAvetmissCodes } from "@/lib/avetmissCodes";
+import AxcelerateRecordImport from "@/components/axcelerate/AxcelerateRecordImport";
+import RoomsBoard from "@/pages/admin/components/rto/RoomsBoard";
 
 interface Room { id: string; name: string; capacity: number | null; isActive: boolean; locationId: string | null }
 // AVETMISS-UI (2026-11-25): each location's NCVER details (avetmiss_location_id, suburb, postcode, state_code, country_code).
@@ -90,9 +94,17 @@ export default function LmsLocationsPage() {
     if (!room || !room.name.trim()) return;
     const cap = room.capacity.trim() ? Number(room.capacity) : null;
     if (cap !== null && (!Number.isInteger(cap) || cap < 1 || cap > 10000)) { setError("Places must be a whole number from 1 to 10000."); return; }
+    // ROOM-SEATS (owner 2026-12-09): an active room needs its seats (the database refuses it too).
+    if (room.isActive && cap === null) { setError("Enter the number of seats before making the room active."); return; }
     const values = { name: room.name.trim(), capacity: cap, is_active: room.isActive, location_id: room.locationId };
     void run(() => room.id ? supabase.from("classrooms").update(values).eq("id", room.id) : supabase.from("classrooms").insert(values),
       `${values.name} saved.`, () => setRoom(null));
+  };
+  // ROOM-STATUS-PICK (owner 2026-12-09): the Status drop-down; Active asks for the seats first when the room has none.
+  const setRoomStatus = async (r: Room, p: { isActive: boolean; capacity?: number }) => {
+    const { error: e } = await supabase.from("classrooms").update({ is_active: p.isActive, ...(p.capacity ? { capacity: p.capacity } : {}) }).eq("id", r.id);
+    if (e) throw new Error(e.message);
+    await load(); setError(""); setNotice(`${r.name} ${p.isActive ? `is active${p.capacity ? ` with ${p.capacity} seats` : ""}` : "is inactive"}.`);
   };
   const deleteRoom = (r: Room) => {
     if (!window.confirm(`Delete the room ${r.name}? Classes booked in it will show "No room". To keep them, untick Active instead.`)) return;
@@ -103,8 +115,9 @@ export default function LmsLocationsPage() {
     {!rooms.length ? <p className="text-sm text-foreground-500">No rooms yet.</p> : <ul className="divide-y divide-background-100 rounded-lg border border-background-200">
       {rooms.map(r => <li key={r.id} className={"flex flex-wrap items-center gap-3 px-3 py-2 text-sm " + (r.isActive ? "" : "text-foreground-400")}>
         <i className="ri-door-open-line text-foreground-500" aria-hidden="true" />
-        <span className="flex-1 font-semibold">{r.name}{!r.isActive && <span className="ml-2 rounded-full bg-background-200 px-2 py-0.5 text-xs font-medium">Inactive</span>}</span>
-        <span className="text-xs text-foreground-500">{r.capacity ? `${r.capacity} seats` : "No seat count: intakes here use 25"}</span>
+        <span className="flex-1 font-semibold">{r.name}{!r.isActive && !canEdit && <span className="ml-2 rounded-full bg-background-200 px-2 py-0.5 text-xs font-medium">Inactive</span>}</span>
+        {canEdit && <RoomStatusPick name={r.name} isActive={r.isActive} capacity={r.capacity} disabled={busy} onSave={(p) => setRoomStatus(r, p)} />}
+        <span className="text-xs text-foreground-500">{r.capacity ? `${r.capacity} seats` : r.isActive ? "Add seats (an active room needs them)" : "No seats"}</span>
         {canEdit && <span className="flex gap-3">
           <button type="button" disabled={busy} onClick={() => { setNotice(""); setRoom({ id: r.id, name: r.name, capacity: r.capacity ? String(r.capacity) : "", isActive: r.isActive, locationId: r.locationId }); }} className="text-xs font-semibold text-primary-700 hover:underline">Edit</button>
           <button type="button" disabled={busy} onClick={() => deleteRoom(r)} className="text-xs font-semibold text-red-700 hover:underline">Delete</button>
@@ -122,13 +135,16 @@ export default function LmsLocationsPage() {
         <h1 className="font-heading text-2xl font-bold text-foreground-950">Locations &amp; rooms</h1>
         <p className="text-sm text-foreground-600">Where classes are held. The room lists in class timetables and the course calendar come from here.</p>
       </div>
+      <div className="flex flex-wrap items-center gap-2">
+      <AxcelerateRecordImport kind="locations" onDone={() => void load()} />
       {canEdit && <button type="button" onClick={() => { setNotice(""); setLoc({ id: null, name: "", address: "", kind: "theory", isActive: true, ...NEW_AVETMISS }); }}
         className="inline-flex items-center gap-2 rounded-lg bg-primary-600 px-5 py-3 text-base font-semibold text-white shadow-sm hover:bg-primary-700">
         <i className="ri-add-line text-lg" aria-hidden="true" />Add location</button>}
+      </div>
     </header>
     {error && <p role="alert" className="rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-700">{error}</p>}
     {notice && <p role="status" className="rounded-lg border border-emerald-200 bg-emerald-50 px-3 py-2 text-sm text-emerald-800">{notice}</p>}
-    {loading ? <p className="py-10 text-center text-sm text-foreground-500">Loading…</p> : <>
+    {loading ? <LoadingState variant="list" rows={6} label="Loading rooms" /> : <>
       {!locations.length && <p className={card + " p-6 text-center text-sm text-foreground-500"}>No locations yet.</p>}
       {locations.map(l => <section key={l.id} className={card + " p-5 " + (l.isActive ? "" : "opacity-60")}>
         <div className="flex flex-wrap items-start justify-between gap-3">
@@ -195,7 +211,8 @@ export default function LmsLocationsPage() {
                 <option value="">No location</option>
                 {locations.map(l => <option key={l.id} value={l.id}>{l.name}</option>)}
               </SearchableSelect></label>
-            <label className="flex items-center gap-2 text-sm text-foreground-800"><input type="checkbox" checked={room.isActive} onChange={e => setRoom({ ...room, isActive: e.target.checked })} />Active (can be booked)</label>
+            <label className="flex items-center gap-2 text-sm text-foreground-800"><input type="checkbox" disabled={!room.isActive && !Number(room.capacity)} checked={room.isActive} onChange={e => setRoom({ ...room, isActive: e.target.checked })} />Active (can be booked)</label>
+            {!Number(room.capacity) ? <p className="text-xs font-semibold text-amber-800">Enter the seats first: a room is active only with its seats.</p> : null}
           </div>
           <div className="mt-5 flex justify-end gap-2">
             <button type="button" onClick={() => setRoom(null)} className="rounded-lg border border-background-300 px-3 py-2 text-sm font-semibold hover:bg-background-100">Cancel</button>
@@ -204,5 +221,10 @@ export default function LmsLocationsPage() {
         </> : null}
       </div>
     </div>}
+    {/* Moved from Course fees (owner, 2026-11-30: fees show fees only): which cohort is in which room, week by week. */}
+    <section className="space-y-2">
+      <h2 className="font-heading text-lg font-semibold text-foreground-950">Room use by week</h2>
+      <RoomsBoard canEdit={canEdit} />
+    </section>
   </div>;
 }

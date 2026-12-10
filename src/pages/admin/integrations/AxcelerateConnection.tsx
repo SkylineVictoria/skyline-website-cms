@@ -1,3 +1,4 @@
+import { Link } from "react-router-dom";
 import { useCallback, useEffect, useState } from 'react';
 import { supabase } from '@/pages/admin/lib/supabase';
 import { Button } from '@/pages/admin/components/ui';
@@ -91,6 +92,6 @@ export default function AxcelerateConnection({ connectionId, ensureConnection, b
         {saved && <Button type="button" variant="outline" disabled={busy} onClick={reset}>Cancel</Button>}
       </div>
     </form>}
-    {saved && <p className="text-sm text-foreground-600">Skyline only reads from aXcelerate (GET requests on a fixed list); nothing is ever sent back. Imports run from the <a className="font-medium text-primary-700 hover:underline" href="/admin/integrations/axcelerate">aXcelerate Import centre</a>.</p>}
+    {saved && <p className="text-sm text-foreground-600">Skyline only reads from aXcelerate (GET requests on a fixed list); nothing is ever sent back. Imports run from the <Link className="font-medium text-primary-700 hover:underline" to="/admin/integrations/axcelerate">aXcelerate Import centre</Link>.</p>}
   </div>;
 }

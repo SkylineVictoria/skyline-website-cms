@@ -1,7 +1,10 @@
 import { useCallback, useEffect, useState } from "react";
+import LoadingState from "@/components/ui/LoadingState";
 import { Button, Field, Select, TextArea, TextInput } from "@/pages/admin/components/ui";
 
-import { cancelLeave, myLeave, requestLeave, type MyLeave as MyLeaveData } from "@/lib/hrmsApi";
+import { cancelLeave, myLeave, requestLeaveWithClasses, type MyLeave as MyLeaveData } from "@/lib/hrmsApi";
+import { supabase } from "@/pages/admin/lib/supabase";
+import LeaveClassMoves, { type LeaveClass, type LeaveClassMove } from "@/components/timetable/LeaveClassMoves";
 import { LEAVE_STATUS_LABEL, fmtDate, hoursLabel } from "@/lib/hrTime";
 
 const ALERT = "rounded-md border border-primary-200 bg-primary-50 px-3 py-2 text-sm text-primary-900";
@@ -18,13 +21,25 @@ export default function MyLeave() {
     catch (e) { setError(e instanceof Error ? e.message : "Your leave could not be loaded."); }
   }, []);
   useEffect(() => { void load(); }, [load]);
+  // LEAVE-CLASS-MOVES (owner 2026-12-06): the trainer's classes on the leave days, each needing a new time before the request is sent.
+  const [classes, setClasses] = useState<LeaveClass[]>([]);
+  const [picks, setPicks] = useState<Record<string, LeaveClassMove>>({});
+  useEffect(() => {
+    let live = true;
+    if (!form.startDate) { setClasses([]); return; }
+    void supabase.rpc("hr_leave_my_classes", { p_from: form.startDate, p_to: form.endDate || form.startDate }).then(({ data }) => { if (live) setClasses((data as LeaveClass[]) ?? []); });
+    return () => { live = false; };
+  }, [form.startDate, form.endDate]);
+  const missing = classes.filter((c) => !picks[c.id]).length;
   const patch = (p: Partial<typeof form>) => setForm((f) => ({ ...f, ...p }));
   const send = async () => {
     setBusy(true); setError(""); setNotice("");
     try {
-      const r = await requestLeave({ leaveTypeId: form.leaveTypeId, startDate: form.startDate, endDate: form.endDate || form.startDate, unit: form.unit, quantity: form.quantity ? Number(form.quantity) : null, note: form.note });
-      setNotice(`${r.leaveTypeName} requested for ${fmtDate(r.startDate)}${r.endDate !== r.startDate ? ` – ${fmtDate(r.endDate)}` : ""} (${hoursLabel(r.hours)}). Your manager will review it.`);
-      patch({ startDate: "", endDate: "", quantity: "", note: "" }); await load();
+      const r = await requestLeaveWithClasses({ leaveTypeId: form.leaveTypeId, startDate: form.startDate, endDate: form.endDate || form.startDate, unit: form.unit, quantity: form.quantity ? Number(form.quantity) : null, note: form.note },
+        classes.filter((c) => picks[c.id]).map((c) => ({ sessionId: c.id, date: picks[c.id].date, start: picks[c.id].start, roomId: picks[c.id].roomId, trainerId: picks[c.id].trainerId })));
+      // rule-policy: technical leave-class-moves 2026-12-06 owner (LEAVE-CLASS-MOVES): leave carries a new time per class; approving applies them; no configurable value.
+      setNotice(`${r.leaveTypeName} requested for ${fmtDate(r.startDate)}${r.endDate !== r.startDate ? ` – ${fmtDate(r.endDate)}` : ""} (${hoursLabel(r.hours)}).${r.classesMoved ? ` ${r.classesMoved} class${r.classesMoved === 1 ? "" : "es"} will move to the new times you picked once it is approved.` : ""} Your manager will review it.`);
+      patch({ startDate: "", endDate: "", quantity: "", note: "" }); setPicks({}); await load();
     } catch (e) { setError(e instanceof Error ? e.message : "The leave request could not be sent."); }
     finally { setBusy(false); }
   };
@@ -39,7 +54,7 @@ export default function MyLeave() {
     <div data-testid="my-hr-leave">
       {error ? <p role="alert" className={`mb-3 ${ALERT}`} data-testid="my-leave-error">{error}</p> : null}
       {notice ? <p role="status" className={`mb-3 ${NOTICE}`} data-testid="my-leave-notice">{notice}</p> : null}
-      {!data ? <p className="text-sm text-foreground-600">Loading…</p> : (
+      {!data ? (error ? null : <LoadingState variant="panel" label="Loading your leave" />) : (
         <>
           <h3 className="text-xs font-semibold uppercase tracking-wide text-foreground-600">Balances</h3>
           <ul className="mt-1 grid gap-2 sm:grid-cols-2" data-testid="my-leave-balances">
@@ -62,7 +77,8 @@ export default function MyLeave() {
             <Field label="Note"><TextInput value={form.note} maxLength={1000} onChange={(e) => patch({ note: e.target.value })} data-testid="my-leave-note" /></Field>
           </div>
           {type?.description ? <p className="mt-1 text-xs text-foreground-500">{type.description}</p> : null}
-          <div className="mt-2"><Button disabled={busy || !form.startDate || !form.leaveTypeId} onClick={() => void send()} data-testid="my-leave-send">{busy ? "Sending…" : "Send request"}</Button></div>
+          {form.startDate && classes.length ? <div className="mt-3"><LeaveClassMoves classes={classes} from={form.startDate} to={form.endDate || form.startDate} picks={picks} onPick={(id, m) => setPicks((x) => ({ ...x, [id]: m }))} /></div> : null}
+          <div className="mt-2"><Button disabled={busy || !form.startDate || !form.leaveTypeId || missing > 0} onClick={() => void send()} data-testid="my-leave-send">{busy ? "Sending…" : "Send request"}</Button></div>
 
           <h3 className="mt-4 text-xs font-semibold uppercase tracking-wide text-foreground-600">Your requests</h3>
           {data.requests.length ? (

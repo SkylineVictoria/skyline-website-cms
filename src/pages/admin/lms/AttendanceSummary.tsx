@@ -1,3 +1,4 @@
+import LoadingState from "@/components/ui/LoadingState";
 import { useEffect, useState } from "react";
 import { Link } from "react-router-dom";
 import { supabase } from "@/pages/admin/lib/supabase";
@@ -31,7 +32,8 @@ export default function AttendanceSummary({ batchId, studentId }: { batchId?: st
   }, [batchId, studentId]);
 
   if (error) return <p role="alert" className="py-4 text-sm text-red-700">{error}</p>;
-  if (!rows) return <p className="py-4 text-sm text-foreground-500">Loading attendance…</p>;
+  // rule-policy: technical loading-states 2026-12-03 owner (LOADING-STATES): loading skeleton or error while data loads; no configurable value.
+  if (!rows) return <LoadingState variant="table" rows={4} columns={4} label="Loading attendance" />;
   if (!rows.length) return <p className="py-4 text-sm text-foreground-500">{studentId ? "Not placed in an intake yet." : "No students in this intake."}</p>;
   const low = rows.filter((r) => { const rate = attendanceRate(r); return rate !== null && rate < ATTENDANCE_THRESHOLD; }).length;
   return (

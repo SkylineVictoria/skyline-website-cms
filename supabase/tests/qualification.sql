@@ -6,7 +6,16 @@ do $hosted_guard$ begin if (select system_identifier from pg_control_system()) =
 -- Enrolled application through the placement path (tentative, CoE copied), In Progress sets the application Active, no Active by hand,
 -- Admin undo, paused attendance, the portal view without notes, the daily start and no-show. Fixtures only; rolled back.
 -- Run: node scripts/lab/staff-lab.mjs sql
-select plan(94);
+select plan(105);
+-- USI-VERIFIED-PLACEMENT (20261207240000): these fixture students come through an application, so (as for a real student) the USI their
+-- record holds counts as verified by the USI Registry: each fixture application gets a valid application_usi row for that USI.
+create function pg_temp.fx_usi_valid() returns trigger language plpgsql as $fx$ begin
+  insert into public.application_usi(application_id, usi, status, environment)
+  select new.id, s.details->>'usi_number', 'valid', 'test' from public.enrollment_students s
+   where s.id = new.student_id and nullif(btrim(s.details->>'usi_number'), '') is not null
+  on conflict (application_id) do nothing;
+  return null; end $fx$;
+create trigger zz_fx_usi_valid after insert on public.enrollment_applications for each row execute function pg_temp.fx_usi_valid();
 
 create function pg_temp.as_user(p uuid) returns void language plpgsql as $$
 begin perform set_config('role', 'authenticated', true); perform set_config('request.jwt.claim.sub', p::text, true); end $$;
@@ -100,7 +109,7 @@ select ok(pg_temp.try($$update public.enrollment_applications set status = 'acti
 update public.enrollment_applications set status = 'enrolled' where id = 'a7000000-0000-0000-0000-000000000002';
 select is((select status from public.enrollment_applications where id = 'a7000000-0000-0000-0000-000000000002'), 'enrolled', 'Enrolled goes through when the student cannot be placed');
 select is((select count(*)::int from public.intake_enrolments where application_id = 'a7000000-0000-0000-0000-000000000002'), 0, 'no Qualification without an intake');
-select ok((select detail from public.qualification_tasks where application_id = 'a7000000-0000-0000-0000-000000000002' and kind = 'place_manually' and status = 'open') like '%no intake%', 'a Place student manually task says why');
+select ok((select detail from public.qualification_tasks where application_id = 'a7000000-0000-0000-0000-000000000002' and kind = 'place_manually' and status = 'open') like '%could not be placed: This student cannot be enrolled yet. AVETMISS details missing%', 'a Place student manually task says why (CONTINUOUS-ENROLMENT 6.3: no intake -> the ongoing intake, then the AVETMISS check)');
 
 -- ---------------------------------------------------------------- moves, resume date, reasons, tasks
 select pg_temp.as_user('a6000000-0000-0000-0000-000000000002');
@@ -108,14 +117,33 @@ select ok(pg_temp.try($$select public.qualification_set_status(pg_temp.qid(), 'd
 select pg_temp.as_user('a6000000-0000-0000-0000-000000000001');
 select ok(pg_temp.try($$select public.qualification_set_status(pg_temp.qid(), 'deferred', null, null, null, current_date + 30)$$) like 'refused:%reason%', 'deferring needs a reason');
 select ok(pg_temp.try($$select public.qualification_set_status(pg_temp.qid(), 'deferred', 'Student request')$$) like 'refused:%resume date%', 'deferring needs the resume date');
+-- DEFERRAL-REQUESTS (20261204210000): staff request a deferral; an Admin approves or rejects it (a rejection needs a reason, the status stays)
+select pg_temp.as_user('a6000000-0000-0000-0000-000000000002');
+select ok(pg_temp.try($$select public.qualification_deferral_request(pg_temp.qid(), public.course_intake_today() + 3, public.course_intake_today() + 40, 'Student request')$$) like 'refused:%start of a unit%', 'DEFERRAL-RETURN-AT-UNIT-START the return date must be a day one of the student''s units starts');
+select pg_temp.as_postgres();
+insert into public.qualification_deferral_requests(enrolment_id, effective_on, resume_date, reason, requested_via) values (pg_temp.qid(), public.course_intake_today() + 3, public.course_intake_today() + 40, 'Student request', 'staff');
+select pg_temp.as_user('a6000000-0000-0000-0000-000000000002');
+select ok(pg_temp.try($$select public.qualification_deferral_request(pg_temp.qid(), public.course_intake_today() + 5, public.course_intake_today() + 40, 'Student request')$$) like 'refused:%already waiting%', 'DEFERRAL-REQUESTS one request waits at a time');
+select ok(pg_temp.try($$select public.qualification_deferral_decide((select id from public.qualification_deferral_requests where enrolment_id = pg_temp.qid() and status = 'pending'), true)$$) like 'refused:%Admin or an RTO Manager%', 'DEFERRAL-REQUESTS an Editor cannot approve');
+select pg_temp.as_user('a6000000-0000-0000-0000-000000000001');
+select ok(pg_temp.try($$select public.qualification_deferral_decide((select id from public.qualification_deferral_requests where enrolment_id = pg_temp.qid() and status = 'pending'), false, '')$$) like 'refused:%why%', 'DEFERRAL-REQUESTS a rejection needs a reason');
+select is(pg_temp.try($$select public.qualification_deferral_decide((select id from public.qualification_deferral_requests where enrolment_id = pg_temp.qid() and status = 'pending'), false, 'No evidence yet')$$) || '/' || (select status from public.intake_enrolments where id = pg_temp.qid()), 'ok/active', 'DEFERRAL-REQUESTS rejected: the status stays');
+-- STATUS-DATES (20261201050000 / 20261201051000): the date rules of a status change
+select ok(pg_temp.try($$select public.qualification_set_status(pg_temp.qid(), 'deferred', 'Student request', null, current_date + 5, current_date + 2)$$) like 'refused:%resume date must be after the effective date%', 'STATUS-DATES the resume date must be after the effective date');
+select ok(pg_temp.try($$select public.qualification_set_status(pg_temp.qid(), 'deferred', 'Student request', null, current_date - 3650, current_date + 30)$$) like 'refused:%before the student was enrolled%', 'STATUS-DATES not before the student was enrolled');
+select ok(pg_temp.try($$select public.qualification_set_status(pg_temp.qid(), 'withdrawn', 'Visa refused or cancelled', null, current_date + 5)$$) like 'refused:%can''t be in the future%', 'STATUS-DATES a cancellation is not dated in the future');
 select is(pg_temp.try($$select public.qualification_set_status(pg_temp.qid(), 'deferred', 'Student request', 'Back after surgery', null, current_date + 30)$$), 'ok', 'an Admin defers with a reason and a resume date');
 select is((select status_reason || '/' || status_note from public.intake_enrolments where id = pg_temp.qid()), 'Student request/Back after surgery', 'the reason and note are on the Qualification');
 select is((select count(*)::int from public.qualification_tasks where enrolment_id = pg_temp.qid() and kind = 'prisms_report' and event = 'deferred' and due_on = public.course_intake_today() + 14), 1, 'a CoE deferral raises Report in PRISMS within 14 days');
 select ok(pg_temp.try($$select public.qualification_task_close((select id from public.qualification_tasks where enrolment_id = pg_temp.qid() and kind = 'prisms_report'), null)$$) like 'refused:%PRISMS reference%', 'the PRISMS task closes only with the reference');
 select is(pg_temp.try($$select public.qualification_task_close((select id from public.qualification_tasks where enrolment_id = pg_temp.qid() and kind = 'prisms_report'), 'PR-7788')$$), 'ok', 'closed with the PRISMS reference');
+-- DEFERRAL-GUARDS (20261204130000): the break can't be asked for again or changed; a new break can't overlap an earlier one
+select ok(public.qualification_status_date_problems(pg_temp.qid(), 'deferred', public.course_intake_today(), public.course_intake_today() + 40)::text like '%already deferred%', 'DEFERRAL-GUARDS a deferred student can''t be deferred again');
+select ok(pg_temp.try($$select public.qualification_set_status(pg_temp.qid(), 'withdrawn', 'Visa refused or cancelled', null, public.course_intake_today() - 1)$$) like 'refused:%before the deferral started%', 'DEFERRAL-GUARDS a change during a deferral is not dated before it started');
 select ok(pg_temp.try($$select public.qualification_set_status(pg_temp.qid(), 'completed')$$) like 'refused:%cannot move from Deferred to Completed%', 'Deferred cannot be Completed');
 select is(pg_temp.try($$select public.qualification_set_status(pg_temp.qid(), 'active')$$), 'ok', 'Deferred -> In Progress');
 select is((select resume_date from public.intake_enrolments where id = pg_temp.qid()), null, 'the resume date is cleared when back in progress');
+select ok(public.qualification_status_date_problems(pg_temp.qid(), 'deferred', public.course_intake_today() - 1, public.course_intake_today() + 10)::text like '%overlap the earlier deferral%', 'DEFERRAL-GUARDS a new deferral can''t overlap the first one');
 select ok(pg_temp.try($$select public.qualification_set_status(pg_temp.qid(), 'completed')$$) like 'refused:%every unit has a result (2 without one)%', 'Completed needs a result for every unit');
 select pg_temp.as_postgres();
 -- the trainer's sign-off (inserted as the fixture, its own guards are tested in assessment_management)
@@ -236,8 +264,10 @@ select is((select a.source from public.intake_enrolments e join public.enrollmen
 -- ---------------------------------------------------------------- MONITORING (20261128010517)
 -- gate 9: the resume date has come -> Resume or extend
 select pg_temp.as_user('a6000000-0000-0000-0000-000000000001');
-select is(pg_temp.try($$select public.qualification_set_status((select id from public.intake_enrolments where student_id = 'e6000000-0000-0000-0000-000000000013'), 'deferred', 'Student request', null, null, current_date - 1)$$), 'ok', 'gate 9: a deferral whose resume date has passed');
+select is(pg_temp.try($$select public.qualification_set_status((select id from public.intake_enrolments where student_id = 'e6000000-0000-0000-0000-000000000013'), 'deferred', 'Student request', null, null, current_date + 30)$$), 'ok', 'gate 9: a deferral whose resume date has passed');
 select pg_temp.as_postgres();
+-- STATUS-DATES: a resume date can't be set before the effective date, so the passed resume date is made here
+update public.intake_enrolments set resume_date = current_date - 1 where student_id = 'e6000000-0000-0000-0000-000000000013';
 select is((public.qualification_daily() ->> 'resumeChecks')::int, 1, 'gate 9: the daily job finds it');
 select is((select title from public.qualification_tasks where kind = 'resume_check' and student_id = 'e6000000-0000-0000-0000-000000000013'), 'Resume or extend', 'gate 9: a Resume or extend task');
 select is((public.qualification_daily() ->> 'resumeChecks')::int, 0, 'gate 9: once per resume date');
@@ -267,9 +297,9 @@ select ok(not (public.portal_my_qualifications() -> 0 ? 'reason') and not (publi
 select is(pg_temp.try($$select public.qualification_document_get((select id from qdoc))$$), 'ok', 'my qualification: the student opens their CoE copy');
 select pg_temp.as_postgres();
 -- ---------------------------------------------------------------- STATUS-OVERRIDES (20261128012517): the Admin overrides follow the proper path
-select is((select count(*)::int from public.application_status_transitions where action_key like 'set\_%' and is_active
+select is((select count(*)::int from public.application_status_transitions where action_key like 'set\_%' and action_key <> 'set_active' and is_active
   and (to_status in ('coe_issued', 'enrolled', 'active', 'under_review', 'completed') or from_status in ('coe_issued', 'enrolled', 'active', 'completed'))), 0,
-  'overrides: none into CoE issued / Enrolled / Active / Under review, none out of CoE issued / Enrolled / Active');
+  'overrides: none into CoE issued / Enrolled / Active / Under review, none out of CoE issued / Enrolled / Active (Admin Set to Active excepted: MANUAL-SET-ACTIVE 20261203150000)');
 select ok((select count(*) from public.application_status_transitions where action_key like 'set\_%' and is_active and from_status = 'submitted' and to_status = 'draft') = 1,
   'overrides: corrections between the early statuses stay');
 select ok(exists (select 1 from public.application_status_transitions where action_key = 'issue_coe' and is_active) and exists (select 1 from public.application_status_transitions where action_key = 'enrol' and is_active),

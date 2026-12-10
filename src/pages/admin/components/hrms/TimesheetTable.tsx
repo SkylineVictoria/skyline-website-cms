@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { Badge, Button, Card, Field, Modal, Select, TextArea, TextInput } from "@/pages/admin/components/ui";
+import LoadingState from "@/components/ui/LoadingState";
+import { AdminError, Badge, Button, Card, Field, Modal, Select, TextArea, TextInput } from "@/pages/admin/components/ui";
 import PeriodPicker from "./PeriodPicker";
 import {
   correctTime, decideTimesheet, employeePunches, periodTimesheets, setPeriodStatus,
@@ -46,6 +47,7 @@ export default function TimesheetTable({ team, admin, initialPeriodId }: { team:
   const [busy, setBusy] = useState("");
   const [expanded, setExpanded] = useState<string | null>(null);
   const [punches, setPunches] = useState<EmployeePunches | null>(null);
+  const [punchesError, setPunchesError] = useState("");
   const [decision, setDecision] = useState<{ row: TimesheetRow; kind: "approved" | "rejected" } | null>(null);
   const [note, setNote] = useState("");
   const [correction, setCorrection] = useState<{ profileId: string; supersedes: string | null; kind: PunchKind | "void"; at: string; reason: string } | null>(null);
@@ -62,12 +64,13 @@ export default function TimesheetTable({ team, admin, initialPeriodId }: { team:
   const period: PayPeriod | undefined = data?.period ?? schedules.flatMap((s) => s.periods).find((p) => p.id === periodId);
   const loadPunches = useCallback(async (profileId: string) => {
     if (!period) return;
+    setPunchesError("");
     try { setPunches(await employeePunches(profileId, period.startDate, period.endDate)); }
-    catch (e) { setError(e instanceof Error ? e.message : "The punches could not be loaded."); }
+    catch (e) { setPunchesError(e instanceof Error ? e.message : "The punches could not be loaded."); }
   }, [period]);
   const toggle = (profileId: string) => {
-    if (expanded === profileId) { setExpanded(null); setPunches(null); return; }
-    setExpanded(profileId); setPunches(null); void loadPunches(profileId);
+    if (expanded === profileId) { setExpanded(null); setPunches(null); setPunchesError(""); return; }
+    setExpanded(profileId); setPunches(null); setPunchesError(""); void loadPunches(profileId);
   };
 
   const decide = async () => {
@@ -143,6 +146,7 @@ export default function TimesheetTable({ team, admin, initialPeriodId }: { team:
             <tbody className="divide-y divide-background-200">
               {data.employees.map((r) => (
                 <TimesheetRowView key={r.profileId} row={r} period={period!} timezone={timezone} expanded={expanded === r.profileId} punches={expanded === r.profileId ? punches : null}
+                  punchesError={expanded === r.profileId ? punchesError : ""} onRetryPunches={() => void loadPunches(r.profileId)}
                   busy={busy === r.profileId} onToggle={() => toggle(r.profileId)}
                   onDecide={(kind) => { setDecision({ row: r, kind }); setNote(""); setDialogError(""); }}
                   onCorrect={(supersedes, kind, at) => openCorrection(r.profileId, supersedes, kind, at)} />
@@ -184,8 +188,8 @@ export default function TimesheetTable({ team, admin, initialPeriodId }: { team:
   );
 }
 
-function TimesheetRowView({ row, period, timezone, expanded, punches, busy, onToggle, onDecide, onCorrect }: {
-  row: TimesheetRow; period: PayPeriod; timezone: string; expanded: boolean; punches: EmployeePunches | null; busy: boolean;
+function TimesheetRowView({ row, period, timezone, expanded, punches, punchesError, onRetryPunches, busy, onToggle, onDecide, onCorrect }: {
+  row: TimesheetRow; period: PayPeriod; timezone: string; expanded: boolean; punches: EmployeePunches | null; punchesError: string; onRetryPunches: () => void; busy: boolean;
   onToggle: () => void; onDecide: (kind: "approved" | "rejected") => void; onCorrect: (supersedes: string | null, kind: PunchKind | "void", at: string | null) => void;
 }) {
   const canChange = period.status !== "exported";
@@ -234,7 +238,8 @@ function TimesheetRowView({ row, period, timezone, expanded, punches, busy, onTo
                 <h4 className="text-xs font-semibold uppercase tracking-wide text-foreground-600">Punches ({timezone})</h4>
                 {canCorrect ? <Button size="sm" variant="outline" onClick={() => onCorrect(null, "punch_in", null)} data-testid="timesheet-add-punch">Add a punch</Button> : null}
               </div>
-              {!punches ? <p className="text-sm text-foreground-500">Loading…</p> : punches.events.length ? (
+              {/* // rule-policy: technical loading-states 2026-12-03 owner (LOADING-STATES): loading skeleton or error while data loads; no configurable value. */}
+              {!punches && punchesError ? <AdminError compact message={punchesError} onRetry={onRetryPunches} /> : !punches ? <LoadingState variant="list" rows={2} label="Loading punches" /> : punches.events.length ? (
                 <ul className="divide-y divide-background-200 text-sm" data-testid="punch-list">
                   {punches.events.map((e) => (
                     <li key={e.id} className={`flex flex-wrap items-center justify-between gap-2 py-1 ${e.supersededBy || e.kind === "void" ? "text-foreground-400 line-through" : ""}`} data-testid={`punch-${e.id}`}>

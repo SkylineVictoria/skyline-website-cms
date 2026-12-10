@@ -49,7 +49,7 @@ export default function RoomsBoard({ canEdit }: { canEdit: boolean }) {
     try {
       const out = await rtoFlow<{ sessionId: string; clashes: Clash[] }>("session_add", { batchId, weekday: t.weekday, slot: t.slot, roomId: t.roomId });
       const b = data?.batches.find((x) => x.id === batchId);
-      const label = `${b?.courseCode ?? ""} ${b?.intakeName ?? "The intake"}`.trim();
+      const label = `${b?.courseCode ?? ""} ${b?.intakeName ?? "The cohort"}`.trim();
       push(`${label} now uses ${t.room} on ${WEEKDAYS[t.weekday - 1]} ${t.slot}${out.clashes.length ? " (the room is double-booked)" : ""}.`, out.clashes.length ? "info" : "success", {
         label: "Undo", onClick: () => { rtoFlow("session_delete", { sessionId: out.sessionId }).then(() => void load()).catch(() => undefined); },
       });
@@ -72,7 +72,7 @@ export default function RoomsBoard({ canEdit }: { canEdit: boolean }) {
           {canEdit ? <MoreMenu label="Rooms options" items={[{ label: "Manage rooms…", icon: "ri-building-line", onClick: () => setManage(true) }]} /> : null}
         </span>
       </div>
-      <p className="text-sm text-foreground-600">Each room’s classes this week. {canEdit ? "Click an empty slot to put an intake there; click a class to open its intake." : "Click a class to open its intake."}</p>
+      <p className="text-sm text-foreground-600">Each room’s classes this week. {canEdit ? "Click an empty slot to put a cohort there; click a class to open its cohort." : "Click a class to open its cohort."}</p>
       <ErrorNote text={error} />
       {!data ? <SkeletonLines lines={8} /> : (
         <div className="max-w-full overflow-x-auto rounded-card border border-background-200 bg-background-50">
@@ -95,7 +95,7 @@ export default function RoomsBoard({ canEdit }: { canEdit: boolean }) {
           </table>
         </div>
       )}
-      {data && data.sessions.length === 0 ? <p className="text-sm text-foreground-500">No intake has classes in a room this week.</p> : null}
+      {data && data.sessions.length === 0 ? <p className="text-sm text-foreground-500">No cohort has classes in a room this week.</p> : null}
       {noRoom.length ? (
         <p className="text-sm text-amber-800"><i className="ri-error-warning-line mr-1" aria-hidden="true" />Classes without a room this week: {[...new Set(noRoom.map((s) => `${s.courseCode} ${s.intakeName} (${DAYS[s.weekday - 1]} ${timeRange(s.startTime, s.endTime)})`))].join(", ")}.</p>
       ) : null}
@@ -132,7 +132,7 @@ function LocationRows({ name, rooms, days, cell, clashing, canEdit, onOpen, onEm
                     ))}
                   </div>
                 ) : canEdit ? (
-                  <button type="button" aria-label={`Put an intake in ${r.name} on ${WEEKDAYS[d - 1]} ${s.label.toLowerCase()}`} onClick={() => onEmpty({ roomId: r.id, room: r.name, weekday: d, slot: s.id })}
+                  <button type="button" aria-label={`Put a cohort in ${r.name} on ${WEEKDAYS[d - 1]} ${s.label.toLowerCase()}`} onClick={() => onEmpty({ roomId: r.id, room: r.name, weekday: d, slot: s.id })}
                     className="flex h-full min-h-[2.75rem] w-full items-center justify-center rounded text-foreground-300 opacity-0 transition-opacity duration-150 hover:bg-background-100 hover:text-primary-600 hover:opacity-100 focus-visible:opacity-100">
                     <i className="ri-add-line text-base" aria-hidden="true" />
                   </button>
@@ -152,9 +152,9 @@ function AssignDrawer({ target, batches, onClose, onPick }: { target: Target; ba
   const shown = batches.filter((b) => !q.trim() || `${b.courseCode} ${b.name} ${b.intakeName}`.toLowerCase().includes(q.trim().toLowerCase()));
   return (
     <Drawer open title={`${target.room} · ${WEEKDAYS[target.weekday - 1]} ${slot?.label.toLowerCase()}`} onClose={onClose}>
-      <p className="text-sm text-foreground-600">Choose the intake that meets here. Its class runs {timeRange(slot?.start, slot?.end)}; change the time in the intake’s class setup.</p>
-      <TextInput autoFocus placeholder="Search course or intake" aria-label="Search intakes" value={q} onChange={(e) => setQ(e.target.value)} />
-      {shown.length === 0 ? <p className="text-sm text-foreground-500">No intake runs this week{q ? " with that name" : ""}.</p> : (
+      <p className="text-sm text-foreground-600">Choose the cohort that meets here. Its class runs {timeRange(slot?.start, slot?.end)}; change the time in the cohort’s class setup.</p>
+      <TextInput autoFocus placeholder="Search course or cohort" aria-label="Search cohorts" value={q} onChange={(e) => setQ(e.target.value)} />
+      {shown.length === 0 ? <p className="text-sm text-foreground-500">No cohort runs this week{q ? " with that name" : ""}.</p> : (
         <div className="divide-y divide-background-200 rounded-md border border-background-200">
           {shown.map((b) => (
             <button key={b.id} type="button" onClick={() => onPick(b.id)} className="flex w-full items-center justify-between gap-2 px-3 py-2 text-left hover:bg-background-100">

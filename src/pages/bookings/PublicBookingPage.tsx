@@ -1,9 +1,11 @@
 import { useEffect, useState, type FormEvent } from "react";
 import { Link, useNavigate, useParams } from "react-router-dom";
+import LoadingState from "@/components/ui/LoadingState";
 import { Button, Card, Field, TextArea, TextInput } from "@/pages/admin/components/ui";
 import { createBooking, downloadIcs, formatWhen, publicHost, type BookingRow, type PublicHost } from "@/lib/bookingApi";
 import BookingShell from "./BookingShell";
 import SlotPicker from "./SlotPicker";
+import { PhoneInput } from "@/components/feature/applicationInputs";
 
 /** /book/<handle> and /book/<handle>/<meeting type>: pick a meeting type, a free time, enter your details. No login needed unless the type asks for one. */
 export default function PublicBookingPage() {
@@ -23,7 +25,7 @@ export default function PublicBookingPage() {
   }, [handle]);
   useEffect(() => { setSlot(""); setError(""); }, [type]);
 
-  if (host === undefined) return <BookingShell><p role="status" className="text-sm text-foreground-600">Loading…</p></BookingShell>;
+  if (host === undefined) return <BookingShell><LoadingState variant="spinner" label="Loading the booking page" /></BookingShell>;
   if (!host) return <BookingShell><Card className="p-6"><h1 className="font-heading text-lg font-bold">This booking page is not available</h1><p className="mt-2 text-sm text-foreground-600">Check the link, or ask the person for a new one.</p></Card></BookingShell>;
   const chosen = host.types.find((t) => t.slug === type) ?? null;
   const here = `/book/${host.handle}${chosen ? `/${chosen.slug}` : ""}`;
@@ -102,7 +104,7 @@ export default function PublicBookingPage() {
                     <Field label="Email" required hint={host.viewer ? "Your sign-in email." : "The confirmation and the change / cancel link go here."}>
                       <TextInput type="email" required maxLength={254} autoComplete="email" disabled={Boolean(host.viewer)} value={form.email} onChange={(e) => setForm({ ...form, email: e.target.value })} />
                     </Field>
-                    <Field label="Phone"><TextInput type="tel" maxLength={40} autoComplete="tel" value={form.phone} onChange={(e) => setForm({ ...form, phone: e.target.value })} /></Field>
+                    <Field label="Phone"><PhoneInput id="booking-phone" name="booking_phone" value={form.phone} onChange={(v) => setForm((f) => ({ ...f, phone: v }))} /></Field>
                     <Field label="Anything to share before the meeting?"><TextArea rows={3} maxLength={1000} value={form.note} onChange={(e) => setForm({ ...form, note: e.target.value })} /></Field>
                     <Button type="submit" disabled={busy}>{busy ? "Booking…" : "Confirm booking"}</Button>
                   </form>

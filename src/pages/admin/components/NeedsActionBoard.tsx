@@ -1,7 +1,9 @@
 import { useEffect, useState } from "react";
+import LoadingState from "@/components/ui/LoadingState";
 import { Link } from "react-router-dom";
 import { supabase } from "@/pages/admin/lib/supabase";
 import { ruleNumber } from "@/lib/businessRules";
+import { QUALIFICATION_WORKSPACE_ROUTE } from "@/lib/qualification";
 
 type Item = { id: string; title: string; detail: string; at?: string | null; to: string };
 type Area = { count: number; items: Item[] };
@@ -17,9 +19,9 @@ const AREAS: { key: string; label: string; icon: string; to: string; tone: strin
   { key: "marking", label: "Assessments to mark", icon: "ri-edit-box-line", to: "/admin/lms/assessments", tone: "text-indigo-700 bg-indigo-50", empty: "Nothing waiting for marking." },
   { key: "tickets", label: "Open support tickets", icon: "ri-customer-service-2-line", to: "/admin/tickets", tone: "text-sky-700 bg-sky-50", empty: "No open tickets." },
   // QUALIFICATION: PRISMS reports, refund checks and students to place by hand (qualification_tasks_open).
-  { key: "qualificationTasks", label: "Qualification tasks", icon: "ri-graduation-cap-line", to: "/admin/qualifications", tone: "text-amber-700 bg-amber-50", empty: "No Qualification task is open." },
+  { key: "qualificationTasks", label: "Qualification tasks", icon: "ri-graduation-cap-line", to: QUALIFICATION_WORKSPACE_ROUTE, tone: "text-amber-700 bg-amber-50", empty: "No Qualification task is open." },
   // APPLICATION-FINISH: applications and Qualifications out of step (qualification_consistency, read-only).
-  { key: "outOfStep", label: "Applications out of step", icon: "ri-link-unlink", to: "/admin/qualifications", tone: "text-red-700 bg-red-50", empty: "Every application is in step with its Qualification." },
+  { key: "outOfStep", label: "Applications out of step", icon: "ri-link-unlink", to: QUALIFICATION_WORKSPACE_ROUTE, tone: "text-red-700 bg-red-50", empty: "Every application is in step with its Qualification." },
   { key: "certificatesReady", label: "Ready for a certificate", icon: "ri-award-line", to: "/admin/lms/completion", tone: "text-green-700 bg-green-50", empty: "No one ready yet." },
   { key: "batchesWithoutClasses", label: "Intakes with no class dates", icon: "ri-calendar-close-line", to: "/admin/lms/intakes", tone: "text-red-700 bg-red-50", empty: "Every intake with students has classes." },
   { key: "classesToday", label: "Classes today", icon: "ri-calendar-2-line", to: "/admin/lms/timetable", tone: "text-foreground-700 bg-background-100", empty: "No classes today." },
@@ -53,7 +55,7 @@ export default function NeedsActionBoard() {
     <section className="mb-6">
       <div className="mb-3 flex flex-wrap items-baseline justify-between gap-2">
         <h2 className="font-heading text-lg font-semibold text-foreground-950">Needs action today</h2>
-        {data ? <p className="text-sm text-foreground-600">{total ? `${total} thing${total === 1 ? "" : "s"} waiting` : "All clear"}</p> : <p className="text-sm text-foreground-500">Loading…</p>}
+        {data ? <p className="text-sm text-foreground-600">{total ? `${total} thing${total === 1 ? "" : "s"} waiting` : "All clear"}</p> : <LoadingState variant="inline" label="Loading" />}
       </div>
       <div className="grid grid-cols-1 gap-4 md:grid-cols-2 xl:grid-cols-3">
         {AREAS.map((a) => {

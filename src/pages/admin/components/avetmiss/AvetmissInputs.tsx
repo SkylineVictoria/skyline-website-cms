@@ -1,4 +1,5 @@
 import { avetmissOptions, type AvetmissCodes } from "@/lib/avetmissCodes";
+import LoadingState from "@/components/ui/LoadingState";
 
 import { type PriorEducationRow } from "./avetmissValues";
 
@@ -9,7 +10,7 @@ export function DisabilityTypesInput({ codes, value, onChange, idPrefix = "avetm
   codes: AvetmissCodes; value: string[]; onChange: (next: string[]) => void; idPrefix?: string;
 }) {
   const options = avetmissOptions(codes, "disability_type");
-  if (!options.length) return <p className="text-xs text-foreground-500">Loading the disability types…</p>;
+  if (!options.length) return <LoadingState variant="list" rows={2} label="Loading the disability types" />;
   return (
     <div className="grid grid-cols-1 gap-1.5 sm:grid-cols-2" data-testid="avetmiss-disability-types">
       {options.map((o) => (

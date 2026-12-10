@@ -4,10 +4,10 @@ const client = async () => (await import("@/pages/admin/lib/supabase")).supabase
 /**
  * Where the student signs an offer letter, found in the letter's own text (the template letter and an uploaded PDF alike): initials on
  * every page (in the right margin, level with the footer), the signature in the box next to "Student Signature", the date next to the
- * "Date" below it, and the YES / NO answer after "I elect to pay more ... pre-paid fee". Boxes are fractions of the page from its top-left
- * corner (the hr.sign_fields convention). Without a signature block, the signature, date and answer go near the end of the last page.
+ * "Date" below it (no YES / NO answer since OFFER-AUTOFILL, 2026-12-07: the student pays exactly the initial deposit). Boxes are fractions of the page from its top-left
+ * corner (the hr.sign_fields convention). Without a signature block, the signature and date go near the end of the last page.
  */
-export interface OfferLayoutField { type: "initials" | "signature" | "date" | "choice" | "checkbox" | "text"; page: number; x: number; y: number; w: number; h: number; label: string }
+export interface OfferLayoutField { type: "initials" | "signature" | "date" | "checkbox" | "text"; page: number; x: number; y: number; w: number; h: number; label: string }
 /** Where the letter's renderer drew its tick boxes and left table cells empty (document-pdf.ts PlacedBox / PlacedBlank). */
 export interface LetterPlaces {
   boxes: ReadonlyArray<{ shape: string; page: number; x: number; y: number; w: number; h: number; before: string }>;
@@ -37,7 +37,6 @@ export function adminTableFields(placed: LetterPlaces | null | undefined): Offer
 }
 interface Item { str: string; x: number; top: number; bottom: number; right: number; page: number; W: number; H: number }
 
-const CHOICE_LABEL = "I elect to pay more than the required pre-paid fee";
 /** Approximate advance widths (Arial / Arimo, em) to find where a run of characters sits inside one text item. */
 const charWidth = (c: string) => /[ .,:;·'|!]/.test(c) ? 0.278 : /[il]/.test(c) ? 0.222 : /[Ifjt]/.test(c) ? 0.278 : /[r()-]/.test(c) ? 0.333 : /[mM]/.test(c) ? 0.833
   : /[wW]/.test(c) ? (c === "W" ? 0.944 : 0.722) : /[A-Z]/.test(c) ? 0.667 : 0.556;
@@ -103,19 +102,8 @@ export async function findOfferSigningLayout(bytes: Uint8Array, placed?: LetterP
       const width = Math.min(230, W * 0.93 - column);
       fields.push(box("signature", page, W, H, column, sigTop, width, height, "Student signature"));
       fields.push(box("date", page, W, H, column, dateLabel ? dateLabel.top - 2 : sigTop + height + 4, Math.min(120, width), 15, "Date"));
-      const elect = last(items.filter((it) => /elect\s+to\s+pay\s+more/i.test(it.str) && (it.page < page || (it.page === page && it.top < label.top))));
-      if (elect) {
-        const line = items.filter((it) => sameRow(it, elect));
-        // Tick boxes on the line ("YES ☐ NO ☐") are drawn shapes, not text: the answer goes after the last one. Without their places (a
-        // resend reads the PDF only) one em is left for a box after the last word.
-        const boxes = (placed?.boxes ?? []).filter((b) => b.page === elect.page && b.y * elect.H < elect.bottom && (b.y + b.h) * elect.H > elect.top);
-        const textEnd = Math.max(...line.map((it) => it.right));
-        const end = boxes.length ? Math.max(textEnd, ...boxes.map((b) => (b.x + b.w) * elect.W)) : textEnd + (placed ? 0 : elect.bottom - elect.top);
-        fields.push(box("choice", elect.page, elect.W, elect.H, Math.min(end + 8, elect.W * 0.93 - 70), elect.top - 3, 70, 16, CHOICE_LABEL));
-      } else fields.push(box("choice", page, W, H, column, Math.max(sigTop - 22, 20), 70, 16, CHOICE_LABEL));
     } else {
       const n = pages.length, { W, H } = pages[n - 1];
-      fields.push(box("choice", n, W, H, W * 0.55, H * 0.7, 70, 16, CHOICE_LABEL));
       fields.push(box("signature", n, W, H, W * 0.35, H * 0.75, 220, 48, "Student signature"));
       fields.push(box("date", n, W, H, W * 0.35, H * 0.82, 120, 15, "Date"));
     }

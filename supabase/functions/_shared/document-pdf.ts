@@ -218,7 +218,11 @@ function blocksOf(html: string, tokens: TokenContext | null): Block[] {
 }
 
 /* ------------------------------------------------------------------ tokens */
-interface TokenContext { values: Record<string, string>; sample: boolean; missing: Set<string>; brackets: boolean; curly?: CurlyResolver }
+interface TokenContext {
+  values: Record<string, string>; sample: boolean; missing: Set<string>; brackets: boolean; curly?: CurlyResolver;
+  /** The picture variables printed ({{institute.logo}}: its URL), embedded from `images` once the blocks are known. */
+  pictures: Set<string>;
+}
 /** Offer letters: how a {{key|modifier}} token prints (see letter-variables.ts letterResolver). */
 export type CurlyResolver = (key: string, modifier: string | null) => CurlyResolution;
 const MARK_BACKGROUND = "#fde68a";
@@ -257,7 +261,7 @@ function resolveInlines(inlines: Inline[], ctx: TokenContext): Inline[] {
         emit(at, start);
         if (r.kind === "value") out.push(...textInlines(r.text, style));
         else if (r.kind === "missing") { ctx.missing.add(key); out.push({ t: "text", text: `[${r.label}]`, style: { ...style, background: MARK_BACKGROUND }, mark: key }); }
-        else if (r.kind === "image") out.push({ t: "image", src: r.src, w: null, h: r.height, style });
+        else if (r.kind === "image") { ctx.pictures.add(r.src); out.push({ t: "image", src: r.src, w: null, h: r.height, style }); }
         else out.push({ t: "var", which: r.kind, style });
         at = end;
         continue;
@@ -716,13 +720,21 @@ export async function buildDocumentPdf(input: DocumentInput): Promise<DocumentRe
     if (!bytes) continue;
     try { images.set(src, isPng(bytes) ? await pdf.embedPng(bytes) : await pdf.embedJpg(bytes)); } catch { /* an unreadable picture is left out */ }
   }
-  const tokens: TokenContext | null = input.brackets || input.curly ? { values: input.values, sample: !!input.sample, missing: new Set(), brackets: input.brackets, curly: input.curly } : null;
+  const tokens: TokenContext | null = input.brackets || input.curly ? { values: input.values, sample: !!input.sample, missing: new Set(), brackets: input.brackets, curly: input.curly, pictures: new Set() } : null;
   const marks: PlacedMark[] = [];
   const headerBlocks = header ? blocksOf(header, tokens) : [];
   const laterBlocks = headerLater === header ? headerBlocks : headerLater ? blocksOf(headerLater, tokens) : [];
   const bodyBlocks = blocksOf(body, tokens);
   const footerBlocks = footer ? blocksOf(footer, tokens) : [];
   if (!bodyBlocks.some((b) => b.kind !== "para" || b.inlines.length)) throw new Error("The document is empty.");
+  // INDUCTION-LOGO (owner 2026-12-09: "in the induction the header logo doesn't show"): a picture variable ({{institute.logo|h46}} in the
+  // standard letterhead) resolves to its URL and the caller loads its bytes into `images`; it is embedded here like an <img> source.
+  // Before, only <img> sources were embedded, so every letterhead printing {{institute.logo}} left the logo out.
+  for (const src of tokens?.pictures ?? []) {
+    const bytes = images.has(src) ? null : input.images?.[src];
+    if (!bytes) continue;
+    try { images.set(src, isPng(bytes) ? await pdf.embedPng(bytes) : await pdf.embedJpg(bytes)); } catch { /* an unreadable picture is left out */ }
+  }
   const layout = new Layout(fonts, images);
   const width = DOC_PAGE_W - 2 * DOC_MARGIN_X;
   const heightOf = (items: Item[]) => items.reduce((n, it) => n + it.height, 0);

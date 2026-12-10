@@ -14,6 +14,11 @@ verify_jwt = false
 # mail is sent through Supabase Auth.
 verify_jwt = false
 
+[functions.unit-content-upload]
+# LMS › Units: several files or a ZIP for one unit. The gateway verifies the caller's JWT; the function asks unit_learning_file_limit with
+# that token (Admin / RTO Manager only), checks each file by content and stores it in unit-content with the service role.
+verify_jwt = true
+
 [functions.calendly-admin]
 # CMS "Test connection" for the Calendly booking link. The gateway verifies the caller's JWT; the function then asks
 # cms_integration_can_manage with that token before reading the saved Calendly token with the service role.
@@ -56,8 +61,8 @@ verify_jwt = false
 verify_jwt = true
 
 [functions.xero-push]
-# Xero Payroll AU push: TYPED STUB (OAuth2 placeholders only). Not activated, not scheduled, no secrets; every call answers 501.
-# HR downloads the CSV from Staff > Xero Export instead. Activation is a separate owner decision (EF_XERO_* secrets).
+# Xero Payroll AU link (XERO-LINK): HR admin reads employees / pay items / calendars from Xero and sends DRAFT timesheets,
+# through the Xero OAuth connection (Integrations > Connections). Hours come from public.hr_xero_hours (source not defined yet).
 verify_jwt = true
 
 [functions.document-signing]

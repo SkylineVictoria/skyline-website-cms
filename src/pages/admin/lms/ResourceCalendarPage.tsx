@@ -368,7 +368,7 @@ export default function ResourceCalendarPage() {
         <p className="text-xs text-foreground-500">Regular and PreReq batches are made from the course&rsquo;s cohort: pick the course, then New batch.</p>
       </div>
     </Modal> : null}
-    {popup?.kind === "cohorts" ? <Modal open title="Cohorts · new batches" width="max-w-7xl" onClose={() => { setPopup(null); void load(); }}><CohortsPage /></Modal> : null}
+    {popup?.kind === "cohorts" ? <Modal open title="Cohorts · new batches" width="max-w-7xl" onClose={() => { setPopup(null); void load(); }}><CohortsPage embedded /></Modal> : null}
     {popup?.kind === "catch_up" ? <Modal open title="Catch-up batches" width="max-w-6xl" onClose={() => { setPopup(null); void load(); }}><LmsUnitBatchesPage type="catchup" /></Modal> : null}
     {dialog?.kind === "reschedule" ? <RescheduleClassDialog sessionId={dialog.cls.id} onClose={() => setDialog(null)} onDone={done} /> : null}
     {dialog?.kind === "cant_run" ? <CantRunDialog sessionId={dialog.cls.id} onClose={() => setDialog(null)} onDone={done} /> : null}
@@ -398,7 +398,7 @@ function ClassPanel({ c, problems, onClose, onAction, onPopup }: { c: Cls; probl
       <div className="min-w-0"><p className="flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-wide text-primary-700">{KIND[c.kind].label} · {c.type}{c.tentative ? <TentativeTag className="text-foreground-600" /> : realId(c) ? <span className="rounded-full bg-green-50 px-1.5 text-[10px] normal-case text-green-800" data-testid="rc-panel-booked">Booked</span> : null}</p>
         {c.tentative ? <p className="mt-0.5 text-xs text-foreground-600" data-testid="rc-panel-tentative">{TENTATIVE_TIP}</p> : null}
         <p className="font-semibold text-foreground-950">{c.unitCode ?? c.courseCode} · {dayLabel(c.date)} · {clock(c.start)}–{clock(c.end)}</p>
-        <p className="truncate text-xs text-foreground-500">{c.courseCode} · {c.cohortName ?? c.batch} · {hrs(c)} h</p></div>
+        <p className="truncate text-xs text-foreground-500">{c.courseCode} · {c.cohortName ?? c.batch} · {Math.round(hrs(c) * 100) / 100} h</p></div>
       <button type="button" aria-label="Close" onClick={onClose} className="text-foreground-400 hover:text-foreground-700"><i className="ri-close-line text-lg" /></button>
     </div>
     {problems.length ? <ul className="space-y-1 border-b border-background-200 px-3 py-2 text-xs">{problems.map((p) => <li key={p.key} className={p.tone === "red" ? "text-red-700" : p.tone === "amber" ? "text-amber-800" : "text-sky-800"}><i className="ri-error-warning-line mr-1" />{p.title}</li>)}</ul> : null}

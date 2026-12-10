@@ -93,7 +93,15 @@ async function saveDraftCalendar(batchId: string, draft: DraftDates[]) {
 }
 
 /** STUDENTS-BATCH-DRAWER (owner, 2026-12-07: "don't open a new page, only a drawer"): `focusBatch` = shown in a drawer, opened on that batch. */
-export default function CohortsPage({ focusBatch }: { focusBatch?: string } = {}) {
+const readAddress = (own: boolean) => (own ? new URLSearchParams(window.location.search) : new URLSearchParams());
+
+export default function CohortsPage({ focusBatch, embedded }: { focusBatch?: string; embedded?: boolean } = {}) {
+  // COHORTS-EMBEDDED-ADDRESS (owner 2026-12-10: "fix the 3 cohort issues"): opened inside another screen's drawer (Resources › Batches
+  // "New batch", Resource calendar "Cohorts"), the page neither reads nor writes the address, so the host screen keeps its own ?batch= / place.
+  // rule-policy: technical cohorts-embedded-address 2026-12-10 owner (COHORTS-EMBEDDED-ADDRESS): where the place is kept; layout only, no configurable value.
+  const ownsAddress = !focusBatch && !embedded;
+  const owns = useRef(ownsAddress);
+  owns.current = ownsAddress;
   const focus = useRef(focusBatch);
   // LIVE-DATA: a reload after a change elsewhere keeps the batch picked and does not close catch-ups again (that write would announce a change)
   const liveReload = useRef(false);
@@ -120,7 +128,7 @@ export default function CohortsPage({ focusBatch }: { focusBatch?: string } = {}
   // batch tab are kept in the address (?course=&side=&group=&item=&view=) as they are picked, and read back on load, so a refresh (or a
   // shared link) opens the same place. Not in the Students list's batch drawer (focusBatch), which opens on its own batch.
   // rule-policy: technical cohorts-keep-place 2026-12-10 owner (COHORTS-KEEP-PLACE): where the page opens; layout only, no configurable value.
-  const placeAtLoad = useRef(focusBatch ? new URLSearchParams() : new URLSearchParams(window.location.search));
+  const placeAtLoad = useRef(readAddress(owns.current));
   const [pickCourse, setPickCourse] = useState(() => placeAtLoad.current.get("course") ?? "");
   const [courseQuery, setCourseQuery] = useState("");
   // INTAKE-COLUMNS (owner, 2026-12-02: "make the intakes vertical, the batches vertical, and the last column last"): Courses | Intakes | Batches |
@@ -176,7 +184,7 @@ export default function CohortsPage({ focusBatch }: { focusBatch?: string } = {}
   const askedNew = useRef(false);
   useEffect(() => {
     if (askedNew.current || !cohortGroups.length || !courses.length) return;
-    const q = new URLSearchParams(window.location.search);
+    const q = readAddress(owns.current);
     const courseId = q.get("newBatch"); const cal = q.get("cal") === "voe" ? "voe" : "coe";
     if (!courseId) return;
     askedNew.current = true;
@@ -192,7 +200,7 @@ export default function CohortsPage({ focusBatch }: { focusBatch?: string } = {}
   const askedAdd = useRef(false);
   useEffect(() => {
     if (askedAdd.current || !cohortGroups.length) return;
-    const id = new URLSearchParams(window.location.search).get("addBatch");
+    const id = readAddress(owns.current).get("addBatch");
     if (!id) return;
     askedAdd.current = true;
     const g = cohortGroups.find((x) => x.id === id);
@@ -201,6 +209,7 @@ export default function CohortsPage({ focusBatch }: { focusBatch?: string } = {}
   }, [cohortGroups]);
   const closeAddBatch = () => {
     setAddBatchFor(null);
+    if (!ownsAddress) return;
     const q = new URLSearchParams(window.location.search);
     if (q.has("addBatch")) { q.delete("addBatch"); window.history.replaceState(window.history.state, "", `${window.location.pathname}${q.toString() ? `?${q}` : ""}`); }
   };
@@ -305,7 +314,7 @@ export default function CohortsPage({ focusBatch }: { focusBatch?: string } = {}
   const [loadState, setLoadState] = useState<"loading" | "done" | "failed">("loading");
   // COHORTS-KEEP-PLACE: write the place into the address (replace, so Back still leaves the page) once the page has loaded.
   useEffect(() => {
-    if (focusBatch || loadState !== "done") return;
+    if (!ownsAddress || loadState !== "done") return;
     const q = new URLSearchParams(window.location.search);
     const put = (k: string, v: string | undefined) => { if (v) q.set(k, v); else q.delete(k); };
     // the course: the one picked, else the one of a picked batch; the side: the one picked, else the default (CoE when it has one)
@@ -320,7 +329,7 @@ export default function CohortsPage({ focusBatch }: { focusBatch?: string } = {}
     const now = window.location.pathname + window.location.search + window.location.hash;
     const next = window.location.pathname + (q.toString() ? "?" + q.toString() : "") + window.location.hash;
     if (next !== now) window.history.replaceState(window.history.state, "", next);
-  }, [focusBatch, loadState, pickCourse, pickIntake, pickItem, detailView, cohortGroups]);
+  }, [ownsAddress, loadState, pickCourse, pickIntake, pickItem, detailView, cohortGroups]);
   const [coursesLoaded, setCoursesLoaded] = useState(false);
 
   const load = useCallback(async () => {
@@ -337,7 +346,7 @@ export default function CohortsPage({ focusBatch }: { focusBatch?: string } = {}
     setRows((data ?? []) as Cohort[]);
     // RESOURCE-CALENDAR (owner 2026-12-03): "Open batch" from the Resource calendar opens /admin/lms/cohorts?batch=<id> on that batch.
     // rule-policy: technical resource-calendar 2026-12-03 owner (RESOURCE-CALENDAR): a link straight to a batch; no configurable value.
-    const want = focus.current ?? new URLSearchParams(window.location.search).get("batch");
+    const want = focus.current ?? readAddress(owns.current).get("batch");
     const hit = want ? ((data ?? []) as Cohort[]).find((r) => r.id === want) : undefined;
     if (hit && !liveReload.current) { if (hit.courseId) setPickCourse(hit.courseId); if (hit.courseId && hit.calendar) setPickIntake((m) => ({ ...m, [hit.courseId!]: hit.calendar! }));
       // STUDENTS-BATCH-DRAWER (owner, 2026-12-07: "don't open this popup in the drawer by default, without the user clicking"): in the drawer the

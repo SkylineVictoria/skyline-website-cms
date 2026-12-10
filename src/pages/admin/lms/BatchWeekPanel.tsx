@@ -110,7 +110,7 @@ export default function BatchWeekPanel({ batchId, canManage, end, onSaved, hideR
     {planner ? null : <>
     <div className="flex flex-wrap items-center gap-x-4 gap-y-2 rounded-lg border border-background-200 bg-background-100/60 px-3 py-2 text-sm">
       {/* // rule-policy: technical batch-week-detail 2026-12-02 owner (BATCH-WEEK-DETAIL): the week's hours, shown only; the server checks what the master needs. */}
-      {!perUnit ? <span className={over ? "font-semibold text-red-700" : total === target ? "font-semibold text-green-800" : "font-semibold text-foreground-900"}>{total} h a week{target ? ` (${data.calendar === "coe" ? `CoE ${target} h at most` : `VoE ${target} h`})` : ""}{over ? ` · ${total - target} h too many: take classes off before saving` : ""}</span>
+      {!perUnit ? <span className={over ? "font-semibold text-red-700" : total === target ? "font-semibold text-green-800" : "font-semibold text-foreground-900"}>{Math.round(total * 100) / 100} h a week{target ? ` (${data.calendar === "coe" ? `CoE ${target} h at most` : `VoE ${target} h`})` : ""}{over ? ` · ${total - target} h too many: take classes off before saving` : ""}</span>
         : <span className="text-foreground-700">This batch&rsquo;s classes are set per unit; this is their weekly pattern.</span>}
       {canManage && data.editable && !draft ? <button type="button" disabled={!data.active} title={data.active ? "Change days, times, rooms and trainers; add or remove classes" : "Resume the batch first"}
         onClick={() => { setNotice(""); setError(""); setDraft(data.sessions.map((s) => ({ weekday: s.weekday, start: s.startTime, end: s.endTime, type: s.type, roomId: s.roomId ?? "", trainerId: s.trainerId ?? "" }))); }}
@@ -148,7 +148,7 @@ export default function BatchWeekPanel({ batchId, canManage, end, onSaved, hideR
       <p className="rounded-lg border border-amber-200 bg-amber-50 p-2.5 text-xs text-amber-900">Changing this week changes the course&rsquo;s {data.calendar === "voe" ? "VoE" : "CoE"} week: the Regular batch&rsquo;s classes are laid out again from tomorrow. Today&rsquo;s and past classes, hand-changed ones and attendance stay.</p>
       {/* // rule-policy: technical week-no-hours-no-add 2026-12-07 owner (WEEK-NO-HOURS-NO-ADD): + is off when the CoE week has no hours left (COE-WEEK-CAP); no configurable value. */}
       <WeekClassesTable course={{ batchId }} week={draft} onChange={setDraft} av={av} disabled={saving} timesOnly
-        noAdd={data.calendar === "coe" && target != null && total >= target - 0.001 ? `No hours left: a CoE week is ${target} h at most and this week has ${total} h. Shorten or remove a session first.` : ""} />
+        noAdd={data.calendar === "coe" && target != null && total >= target - 0.001 ? `No hours left: a CoE week is ${target} h at most and this week has ${Math.round(total * 100) / 100} h. Shorten or remove a session first.` : ""} />
       {problems.length ? <ul className="list-disc rounded-lg border border-amber-200 bg-amber-50 py-2 pl-8 pr-3 text-xs text-amber-900">{problems.map((p) => <li key={p}>{p}</li>)}</ul> : null}
       <div className="flex flex-wrap items-center justify-end gap-2">
         <button type="button" disabled={saving} onClick={() => { setDraft(editsHere && data ? fromSaved(data) : null); setError(""); }} className="rounded-md border border-background-300 bg-background-50 px-3 py-1.5 text-sm font-semibold text-foreground-800 hover:bg-background-100">{editsHere ? "Undo changes" : "Cancel"}</button>

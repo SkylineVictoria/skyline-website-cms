@@ -22,6 +22,8 @@ const day = (d: string) => new Date(`${d}T00:00:00`).toLocaleDateString("en-AU",
 const month = (d: string) => new Date(`${d}T00:00:00`).toLocaleDateString("en-AU", { month: "long", year: "numeric" });
 const today = () => new Date().toLocaleDateString("en-CA", { timeZone: "Australia/Melbourne" });
 const hoursOf = (c: ClassRow) => (toMin(c.end_time.slice(0, 5)) - toMin(c.start_time.slice(0, 5))) / 60;
+// HOURS-ROUNDED (owner 2026-12-10: "fix the 3 cohort issues"): hours show at most 2 decimals (1h20 = 1.33 h, not 1.3333).
+const hText = (n: number) => String(Math.round(n * 100) / 100);
 const TAG: Record<Item["kind"], { label: string; tone: string }> = {
   prereq: { label: "PreReq", tone: "bg-violet-100 text-violet-900" },
   regular: { label: "Regular", tone: "bg-primary-100 text-primary-900" },
@@ -78,14 +80,17 @@ export default function StudentScheduleDrawer({ enrolmentId, studentId, name, nu
     return !!it.unitId && unit === String(it.unitId) && (!it.start || c.session_date >= it.start) && (!it.end || c.session_date <= it.end);
   }), [classes, unitOfPlace]);
   const now = today();
-  const total = classes.filter((c) => c.status !== "cancelled");
+  // rule-policy: technical schedule-count-in-units 2026-12-10 owner (SCHEDULE-COUNT-IN-UNITS): display count only; no configurable value.
+  // SCHEDULE-COUNT-IN-UNITS (owner 2026-12-10): the header counts the classes shown under the units (inside each unit's start and end dates), once each.
+  const total = useMemo(() => { const seen = new Map<string, ClassRow>(); for (const it of items ?? []) for (const c of classesOf(it)) if (c.status !== "cancelled") seen.set(c.id, c); return [...seen.values()]; }, [items, classesOf]);
   const left = total.filter((c) => c.session_date >= now);
 
   return <Drawer title={<span>{name}{number ? <span className="ml-2 text-sm font-normal text-foreground-500">{number}</span> : null}</span>} onClose={onClose} testId="student-schedule-drawer">
     {error ? <p role="alert" className="rounded-md border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-800">{error}</p> : null}
     {items === null ? <LoadingState variant="panel" rows={4} label="Loading the student's units and classes" /> : <div className="space-y-3">
       <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-background-200 bg-background-50 px-3 py-2 text-sm">
-        <span><b>{items.filter((x) => x.kind !== "waiting").length}</b> units · <b>{total.length}</b> classes ({total.reduce((n, c) => n + hoursOf(c), 0)} h) · <b>{left.length}</b> still to come</span>
+        {/* // rule-policy: technical hours-rounded 2026-12-10 owner (HOURS-ROUNDED): display rounding only; no configurable value. */}
+        <span><b>{items.filter((x) => x.kind !== "waiting").length}</b> units · <b>{total.length}</b> classes ({hText(total.reduce((n, c) => n + hoursOf(c), 0))} h) · <b>{left.length}</b> still to come</span>
         <Link to={`/admin/students/${studentId}`} className="text-xs font-semibold text-primary-700 hover:underline">Open the student&rsquo;s record</Link>
       </div>
       {!items.length ? <p className="text-sm text-foreground-600">No units are placed for this student yet.</p> : null}

@@ -177,7 +177,7 @@ export default function ResourcesBatchesPage() {
     </Drawer> : null}
 
     {students ? <BatchStudentsDialog batchId={students.id} title={students.name} onClose={() => { setStudents(null); void load(); }} /> : null}
-    {cohorts ? <Modal open title="Cohorts · new batches" width="max-w-7xl" onClose={() => { setCohorts(false); void load(); }}><CohortsPage /></Modal> : null}
+    {cohorts ? <Modal open title="Cohorts · new batches" width="max-w-7xl" onClose={() => { setCohorts(false); void load(); }}><CohortsPage embedded /></Modal> : null}
   </div></SidePopups>;
 }
 

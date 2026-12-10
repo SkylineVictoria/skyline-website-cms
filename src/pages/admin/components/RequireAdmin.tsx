@@ -17,3 +17,15 @@ export default function RequireAdmin({ children }: { children: ReactNode }) {
 
   return <>{children}</>;
 }
+/**
+ * Gate for CMS screens open to every signed-in staff member (Admin or Editor) where the database decides what each one may see,
+ * e.g. Finance > Commissions: an RTO Manager is often an Editor (ACM-004, owner 2026-12-10), so the record drawer must not ask for Admin.
+ */
+export function RequireStaff({ children }: { children: ReactNode }) {
+  const { user, authLoading } = useAuth();
+
+  if (authLoading) return null;
+  if (!user) return <Navigate to={loginUrl("/admin", hadSession())} replace />;
+
+  return <>{children}</>;
+}

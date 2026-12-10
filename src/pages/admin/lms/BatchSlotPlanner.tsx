@@ -184,7 +184,12 @@ export default function BatchSlotPlanner({ batchId, courseId, from, onSaved, onP
       if (lens.length) setLen(lens.sort((a, b) => lens.filter((x) => x === b).length - lens.filter((x) => x === a).length)[0]);
       const k = new Set(w.sessions.map((s) => key(s.weekday, partOf(s.startTime))));
       const as: Record<string, { t: string; r: string }> = {};
-      for (const x of w.sessions) as[key(x.weekday, partOf(x.startTime))] = { t: x.trainerId ?? top(real[key(x.weekday, partOf(x.startTime))]?.t) ?? def.default_trainer_id ?? "", r: x.roomId ?? top(real[key(x.weekday, partOf(x.startTime))]?.r) ?? def.room_id ?? "" };
+      // CLASS-STAFF-FIRST (owner 2026-12-10: "Aalap Nayak didn't get stored, after refresh it's gone"): "Every Mon 9am" saves the trainer / room
+      // on the booked classes (batch_resources_set), not in the week pattern; so a box shows what most of its booked classes from today have,
+      // and the week pattern's trainer / room only when no class is booked. A later "Save week" then writes the shown one into the pattern.
+      // rule-policy: technical class-staff-first 2026-12-10 owner (CLASS-STAFF-FIRST): display order of saved values; no configurable value.
+      for (const x of w.sessions) { const k = key(x.weekday, partOf(x.startTime));
+        as[k] = { t: top(real[k]?.t) ?? x.trainerId ?? def.default_trainer_id ?? "", r: top(real[k]?.r) ?? x.roomId ?? def.room_id ?? "" }; }
       setPicked(k); setAssign(as);
       setSavedKey(keyOf(k, st, as));
     });

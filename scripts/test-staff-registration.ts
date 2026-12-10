@@ -5444,7 +5444,8 @@ test("Student picker (owner 2026-11-27): New student application picks the stude
   const page = read("src/pages/agency/applications/new/page.tsx");
   assert.ok(page.includes("createApplicationForStudent(key, draftValue.student.id)") && !page.includes('"pick"'), "the application is created for the picked student; no separate agent step");
   const ui = read("src/pages/admin/components/ui.tsx");
-  assert.ok(ui.includes('sheet ? " flex h-full flex-col rounded-none sm:h-auto'), "full-screen sheet on a phone");
+  // ALL-DRAWERS (owner 2026-12-10: "drawers plz no popups"): every Modal, the picker's sheet included, is a right-side drawer.
+  assert.ok(ui.includes('data-testid="side-popup"') && !ui.includes('sheet ? " flex h-full flex-col rounded-none sm:h-auto'), "the picker opens as a side drawer");
   const { prefillFromSearch } = await import("../src/pages/agency/lib/studentPicker.ts");
   assert.deepEqual(prefillFromSearch("Jane.Doe@Example.com"), { firstName: "", lastName: "", email: "jane.doe@example.com" });
   assert.deepEqual(prefillFromSearch("Jane Mary Doe"), { firstName: "Jane", lastName: "Mary Doe", email: "" });

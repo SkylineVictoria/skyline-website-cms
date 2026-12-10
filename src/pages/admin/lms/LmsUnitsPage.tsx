@@ -1,3 +1,4 @@
+import { useDataChanged } from "@/lib/liveData";
 import LoadingState from "@/components/ui/LoadingState";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { Link, useNavigate, useSearchParams } from "react-router-dom";
@@ -97,6 +98,7 @@ export default function LmsUnitsPage({ embeddedCourseId }: { embeddedCourseId?: 
     finally { setLoading(false); }
   }, [embeddedCourseId, wantedCourse]);
   useEffect(() => { void load(); }, [load]);
+  useDataChanged(load); // LIVE-DATA: reload when data changes
   const refreshHours = useCallback(async (id: string) => {
     if (!id) return;
     try {

@@ -1,3 +1,4 @@
+import { useDataChanged } from "@/lib/liveData";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { useSearchParams } from "react-router-dom";
 import { Badge, Button, Card, Field, Modal, PageHeader, SectionTabs, Select, TextArea, TextInput, Toggle } from "@/pages/admin/components/ui";
@@ -54,6 +55,7 @@ export default function LeaveAdminPage() {
     catch (e) { setError(e instanceof Error ? e.message : "Leave could not be loaded."); }
   }, []);
   useEffect(() => { void load(); }, [load]);
+  useDataChanged(load); // LIVE-DATA: reload when data changes
   const changed = () => setRefresh((n) => n + 1);
 
   return (
@@ -290,6 +292,7 @@ function OpeningBalances({ refreshKey, onSaved }: { refreshKey: number; onSaved:
   const [busy, setBusy] = useState(false);
   const load = useCallback(async () => { try { setError(""); const t = todayIso(); setData(await leaveReport(t, t)); } catch (e) { setError(e instanceof Error ? e.message : "The balances could not be loaded."); } }, []);
   useEffect(() => { void load(); }, [load, refreshKey]);
+  useDataChanged(load); // LIVE-DATA: reload when data changes
   const cols = (data?.types ?? []).filter((t) => t.requiresBalance);
   const changes = Object.entries(drafts).filter(([, v]) => v.trim() !== "").map(([k, v]) => {
     const [profileId, typeId] = k.split("|"); const current = Number(data?.rows.find((r) => r.profileId === profileId)?.balances[typeId] ?? 0);
@@ -440,6 +443,7 @@ function Balances({ staff, types }: { staff: Staff; types: LeaveType[] }) {
     try { setError(""); setData(await leaveBalances(profileId)); } catch (e) { setError(e instanceof Error ? e.message : "The balances could not be loaded."); }
   }, [profileId]);
   useEffect(() => { void load(); }, [load]);
+  useDataChanged(load); // LIVE-DATA: reload when data changes
   const save = async () => {
     if (!adjust) return;
     setBusy(true); setDialogError("");

@@ -2,6 +2,7 @@ import LoadingState from "@/components/ui/LoadingState";
 import InheritsFrom from "@/pages/admin/lms/InheritsFrom";
 import PrereqCalendarEditor from "@/pages/admin/lms/PrereqCalendarEditor";
 import { useEffect, useState } from "react";
+import { useDataVersion } from "@/lib/liveData";
 import { Link, useSearchParams } from "react-router-dom";
 import { supabase } from "@/pages/admin/lib/supabase";
 import SearchableSelect from "@/components/ui/SearchableSelect";
@@ -34,6 +35,7 @@ export default function LmsCourseCalendarsPage({ kind }: { kind: "master" | "wee
   const [unfinished, setUnfinished] = useState<RtoCourse[]>([]);
   // MASTER-CALENDAR-IMPORT-LINK (owner, 2026-12-05: "put the link on the master pages: import"): the aXcelerate calendar import, on this page.
   const axAllowed = useImportAllowed();
+  const dataVersion = useDataVersion();
 
   useEffect(() => {
     let live = true;
@@ -47,7 +49,7 @@ export default function LmsCourseCalendarsPage({ kind }: { kind: "master" | "wee
       })
       .catch((e) => { if (live) { setCourses([]); setError(e instanceof Error ? e.message : "The courses could not be loaded."); } });
     return () => { live = false; };
-  }, []);
+  }, [dataVersion]);
   // The first course when none is chosen.
   useEffect(() => {
     if (courses?.length && !courses.some((c) => c.id === courseId)) setParams((p) => { p.set("course", courses[0].id); return p; }, { replace: true });
@@ -55,11 +57,12 @@ export default function LmsCourseCalendarsPage({ kind }: { kind: "master" | "wee
   useEffect(() => {
     if (!courseId || kind === "master" || kind === "weekly") { setDetail(null); return; }
     let live = true;
-    setDetail(null); setLoads(null);
     Promise.all([rto<CourseDetail>("course_get", { courseId }), loadIntakeLoads(courseId).catch(() => ({} as Record<string, StudyLoad>))])
       .then(([d, l]) => { if (live) { setDetail(d); setLoads(l); } }).catch((e) => { if (live) setError(e instanceof Error ? e.message : "The course could not be loaded."); });
     return () => { live = false; };
-  }, [courseId, kind, reloadKey]);
+  }, [courseId, kind, reloadKey, dataVersion]);
+  // a new course or screen starts from the loading state; a reload after a change keeps the panel on screen
+  useEffect(() => { setDetail(null); setLoads(null); }, [courseId, kind]);
 
   const course = courses?.find((c) => c.id === courseId) ?? null;
   // A course on the CRICOS register runs CoE intakes first; otherwise VoE.

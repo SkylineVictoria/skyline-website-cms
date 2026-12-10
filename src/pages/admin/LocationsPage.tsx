@@ -1,3 +1,4 @@
+import { useDataChanged } from "@/lib/liveData";
 import { useCallback, useEffect, useState } from "react";
 import { AdminError, AdminLoading, Badge, Button, Card, Field, Modal, PageHeader, TextInput, Toggle } from "@/pages/admin/components/ui";
 import { listLocations, saveLocation, type HrLocation } from "@/lib/hrmsApi";
@@ -22,6 +23,7 @@ export default function LocationsPage() {
     catch (e) { setError(e instanceof Error ? e.message : "The locations could not be loaded."); }
   }, []);
   useEffect(() => { void load(); }, [load]);
+  useDataChanged(load); // LIVE-DATA: reload when data changes
 
   const save = async () => {
     if (!editing) return;

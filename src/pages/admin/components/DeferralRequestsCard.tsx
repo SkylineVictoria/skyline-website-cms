@@ -3,6 +3,7 @@
 // Students list. Hidden when nothing waits or the list can't be read.
 // rule-policy: technical deferral-view-speed 2026-12-04 owner (DEFERRAL-VIEW-SPEED): the waiting requests, shown only; the database decides; no configurable value.
 import { useCallback, useEffect, useState } from "react";
+import { useDataChanged } from "@/lib/liveData";
 import { Link } from "react-router-dom";
 import { Card } from "@/pages/admin/components/ui";
 import { DeferralDialog } from "@/pages/admin/components/QualificationRecord";
@@ -18,6 +19,7 @@ export default function DeferralRequestsCard() {
   const [done, setDone] = useState("");
   const load = useCallback(() => { listDeferralRequests().then((r) => setRows(r as Waiting[]), () => setRows([])); }, []);
   useEffect(() => { load(); }, [load]);
+  useDataChanged(load);
   const review = async (r: Waiting) => {
     setOpening(r.id); setMessage("");
     try { setOpen(await getQualification(r.enrolmentId)); } catch (e) { setMessage(e instanceof Error ? e.message : String(e)); }

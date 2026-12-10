@@ -1,3 +1,4 @@
+import { useDataChanged } from "@/lib/liveData";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import LoadingState from "@/components/ui/LoadingState";
 import { PageHeader } from "@/pages/admin/components/ui";
@@ -64,6 +65,7 @@ export default function ApplicationStatusesPage() {
     setStatuses(s.data as StatusRow[]); setTransitions(t.data as TransitionRow[]); setReasons(r.data as ReasonRow[]); setUsage((u.data ?? {}) as Record<string, number>); setError("");
   }, []);
   useEffect(() => { void load(); }, [load]);
+  useDataChanged(load); // LIVE-DATA: reload when data changes
 
   /** One write, then the page and every open page read the configuration again. Errors show and nothing is assumed saved. */
   const save = async (work: () => PromiseLike<{ error: { message: string } | null }>, done = "Saved.") => {

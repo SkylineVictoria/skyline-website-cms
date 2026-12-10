@@ -1,3 +1,4 @@
+import { useDataChanged } from "@/lib/liveData";
 import { useCallback, useEffect, useState } from "react";
 import { Badge, Button, Card, Field, Modal, Select, TextArea } from "@/pages/admin/components/ui";
 import { cancelLeave, decideLeave, leaveEvidenceUrl, listLeave, type LeaveRequest, type LeaveStatus } from "@/lib/hrmsApi";
@@ -42,6 +43,7 @@ export default function LeaveApprovals({ refreshKey = 0 }: { refreshKey?: number
     catch (e) { setError(e instanceof Error ? e.message : "The leave requests could not be loaded."); }
   }, [status]);
   useEffect(() => { void load(); }, [load, refreshKey]);
+  useDataChanged(load); // LIVE-DATA: reload when data changes
 
   const act = async () => {
     if (!dialog) return;

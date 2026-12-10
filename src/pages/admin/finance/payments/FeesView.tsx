@@ -3,6 +3,7 @@
 // Manager or CEO before it is charged; a charged fee is waived or reversed (charged in error) with the RTO Manager's or CEO's approval
 // (a credit note). Late payment fees are raised by the daily run at the Business Rules amounts (finance.late_fee_*), never by hand.
 // rule-policy: technical payment-charts-ui 2026-12-09 owner (PAYMENT-CHARTS): the fees screen; every rule is checked by finance_fee_admin.
+import { useDataChanged } from "@/lib/liveData";
 import { useCallback, useEffect, useState } from "react";
 import { Link } from "react-router-dom";
 import LoadingState from "@/components/ui/LoadingState";
@@ -87,6 +88,7 @@ export function FeeTypePanel({ id, roles, onOpen, onChanged }: { id: string; rol
     catch (e) { setError(errorText(e, "The fee type could not be loaded.")); }
   }, [id, isNew]);
   useEffect(() => { void load(); }, [load]);
+  useDataChanged(load); // LIVE-DATA: reload when data changes
   const adminWhy = whyNot(roles, roles.admin, "Admin");
   const editable = (isNew || ["draft", "returned"].includes(t?.status ?? "")) && !adminWhy;
   const save = async (submit: boolean) => {
@@ -132,6 +134,7 @@ export function FeeChargePanel({ id, roles, onChanged }: { id: string; roles: Ro
     catch (e) { setError(errorText(e, "The fee could not be loaded.")); }
   }, [id]);
   useEffect(() => { void load(); }, [load]);
+  useDataChanged(load); // LIVE-DATA: reload when data changes
   if (!c) return <div className="py-4">{error ? <ErrorBox text={error} /> : <LoadingState label="Loading the fee" />}</div>;
   const s = statusOf(CHARGE_STATUS, c.status);
   const why = whyNot(roles, roles.admin || roles.rto || roles.ceo, "Admin, RTO Manager or CEO");

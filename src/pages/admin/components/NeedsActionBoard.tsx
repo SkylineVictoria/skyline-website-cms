@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import { useDataVersion } from "@/lib/liveData";
 import LoadingState from "@/components/ui/LoadingState";
 import { Link } from "react-router-dom";
 import { supabase } from "@/pages/admin/lib/supabase";
@@ -37,6 +38,7 @@ const ago = (iso?: string | null) => {
 /** Dashboard: what needs action today (admin_today). Hidden for roles that cannot read it (website editors). */
 export default function NeedsActionBoard() {
   const [data, setData] = useState<Today | null | undefined>(undefined);
+  const dataVersion = useDataVersion();
   useEffect(() => {
     let live = true;
     Promise.all([supabase.rpc("admin_today"), supabase.rpc("lms_batches_without_classes"), supabase.rpc("qualification_tasks_open"), supabase.rpc("qualification_consistency")]).then(([today, extra, tasks, outOfStep]) => {
@@ -47,7 +49,7 @@ export default function NeedsActionBoard() {
         ...(outOfStep.error || !outOfStep.data ? {} : { outOfStep: outOfStep.data as Area }) });
     });
     return () => { live = false; };
-  }, []);
+  }, [dataVersion]);
   if (data === null) return null;
   const total = data ? AREAS.filter((a) => a.key !== "classesToday").reduce((n, a) => n + (data[a.key]?.count ?? 0), 0) : 0;
 

@@ -1,3 +1,4 @@
+import { useDataChanged } from "@/lib/liveData";
 import { useCallback, useEffect, useState } from "react";
 import { supabase } from "@/pages/admin/lib/supabase";
 import { useToast } from "@/pages/admin/components/toastContext";
@@ -46,6 +47,7 @@ export default function ConfigurationPanel({ tenantId }: { tenantId: string }) {
   }, [tenantId, kind]);
 
   useEffect(() => { void load(); }, [load]);
+  useDataChanged(load); // LIVE-DATA: reload when data changes
 
   if (failed) return <AdminError message="Configuration is unavailable for this account." onRetry={() => void load()} />;
   if (!data) return <AdminLoading label="Loading configuration…" />;

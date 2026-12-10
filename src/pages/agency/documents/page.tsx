@@ -1,3 +1,4 @@
+import { useDataChanged } from "@/lib/liveData";
 import ResponsiveTable from "@/components/ui/ResponsiveTable";
 import LoadingState from "@/components/ui/LoadingState";
 import { lazy, Suspense, useCallback, useEffect, useState } from "react";
@@ -43,6 +44,7 @@ export default function PortalDocumentsPage({ embedded = false, studentId }: { e
     finally { setLoading(false); }
   }, [studentId]);
   useEffect(() => { void load(); }, [load]);
+  useDataChanged(load); // LIVE-DATA: reload when data changes
 
   /** Preview shows the file inside the page (PDF pages or the picture); Download saves it. A short-lived link is made on each click. */
   const openFile = async (doc: DocumentRow, download: boolean) => {

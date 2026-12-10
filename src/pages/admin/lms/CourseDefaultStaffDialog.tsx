@@ -7,6 +7,7 @@
 // where they are busy gets another free one of the course).
 // rule-policy: technical course-room-trainer 2026-12-09 owner (DEFAULT-TRAINER-ROOM): the course's default trainer and room, linked to the course; no configurable value.
 import { useState } from "react";
+import CourseTrainersDrawer from "@/pages/admin/lms/CourseTrainersDrawer";
 import { Button, Modal } from "@/pages/admin/components/ui";
 import type { CourseStaffChoice } from "@/pages/admin/lib/courseStaffChoice";
 import { useCourseStaffChoice } from "@/pages/admin/lib/courseStaffChoice";
@@ -43,11 +44,21 @@ function TickList({ label, items, picked, main, onToggle, onMain, disabled, load
 
 /** The trainers and rooms of the course (tick lists; they wrap to one column on a phone). COURSE-ROOMS-MANY (owner 2026-12-09): any number
  *  of trainers and rooms, one main of each (star); the ones assigned to the course now are marked "assigned". */
-export function CourseStaffFields({ choice, disabled }: { choice: CourseStaffChoice; disabled?: boolean }) {
+export function CourseStaffFields({ choice, disabled, courseId }: { choice: CourseStaffChoice; disabled?: boolean; /** ADD-TRAINERS-DRAWER: the course, for Add or remove trainers */ courseId?: string }) {
+  const [adding, setAdding] = useState(false);
   const { staff, rooms, trainerIds, roomIds, mainTrainer, mainRoom, toggleTrainer, toggleRoom, setMainTrainer, setMainRoom, assignedTrainers, assignedRooms } = choice;
+  // COURSE-TRAINERS-LINKED (owner 2026-12-10: "can't show trainers who don't belong here"): only the active trainers linked to the course;
+  // a trainer is linked to a course under Resources > Trainers (Courses).
+  // rule-policy: technical course-trainers-linked 2026-12-10 owner (COURSE-TRAINERS-LINKED): the picker lists the course's own active trainers; no configurable value.
+  const none = staff !== null && !staff.some((t) => assignedTrainers.has(t.id));
   return <div className="grid gap-4 sm:grid-cols-2">
+    {none ? <p className="rounded-lg border border-amber-300 bg-amber-50 px-3 py-2 text-xs text-amber-950 sm:col-span-2" data-testid="course-staff-no-trainers">
+      No active trainer teaches this course yet: use Add or remove trainers.</p> : null}
+    {courseId ? <div className="sm:col-span-2"><button type="button" onClick={() => setAdding(true)} disabled={disabled} data-testid="course-staff-add-trainers"
+      className="inline-flex items-center gap-1.5 rounded-lg border border-primary-300 bg-white px-3 py-1.5 text-xs font-semibold text-primary-700 hover:bg-primary-50 disabled:opacity-50"><i className="ri-user-add-line" aria-hidden="true" />Add or remove trainers</button></div> : null}
+    {adding && courseId ? <CourseTrainersDrawer courseId={courseId} onClose={() => setAdding(false)} /> : null}
     <TickList label="Trainers" testid="course-staff-trainers" loading="Loading…" disabled={disabled} picked={trainerIds} main={mainTrainer} onToggle={toggleTrainer} onMain={setMainTrainer}
-      items={staff === null ? null : staff.map((t) => ({ id: t.id, name: t.name, assigned: assignedTrainers.has(t.id) }))} />
+      items={staff === null ? null : staff.filter((t) => assignedTrainers.has(t.id)).map((t) => ({ id: t.id, name: t.name, assigned: false }))} />
     <TickList label="Rooms" testid="course-staff-rooms" loading="Loading…" disabled={disabled} picked={roomIds} main={mainRoom} onToggle={toggleRoom} onMain={setMainRoom}
       items={rooms === null ? null : rooms.map((r) => ({ id: r.id, name: r.name, sub: r.location, assigned: assignedRooms.has(r.id) }))} />
   </div>;
@@ -71,7 +82,7 @@ export default function CourseDefaultStaffDialog({ courseId, courseCode, onClose
     </div>}>
     <div className="space-y-3" data-testid="course-default-staff">
       <p className="text-sm text-foreground-700">We are <b>not assigning a trainer and room</b> to the classes now. Pick the course&rsquo;s trainers and rooms (tick as many as you need; the star marks the main one). Classes get them when you book them.</p>
-      <CourseStaffFields choice={choice} disabled={busy} />
+      <CourseStaffFields choice={choice} disabled={busy} courseId={courseId} />
       <p className="text-xs text-foreground-500">The course setup is finished and enrolments can be opened once the course has a trainer and a room. You can change them later from the course.</p>
       {error ? <p role="alert" className="rounded-md border border-red-200 bg-red-50 px-3 py-1.5 text-sm text-red-700">{error}</p> : null}
     </div>

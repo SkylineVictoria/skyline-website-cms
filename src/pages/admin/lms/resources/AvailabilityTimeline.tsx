@@ -55,7 +55,9 @@ export function SlotLegend() {
 }
 
 /** A room's or trainer's day / week of slots. `onBook` is called by "Book anyway" on a shared slot. */
-export default function AvailabilityTimeline({ kind, id, onBook }: { kind: "room" | "trainer"; id: string; onBook?: (slot: { date: string; start: string; end: string }) => void }) {
+/** `onSetDay` (TRAINER-HOURS-HERE): a free or unavailable slot, or the day's "Set hours", opens the day's hours editor; `reload` refetches. */
+// rule-policy: technical trainer-hours-here 2026-12-10 owner (TRAINER-HOURS-HERE): display and existing actions; no configurable value.
+export default function AvailabilityTimeline({ kind, id, onBook, onSetDay, reload = 0 }: { kind: "room" | "trainer"; id: string; onBook?: (slot: { date: string; start: string; end: string }) => void; onSetDay?: (date: string) => void; reload?: number }) {
   const [span, setSpan] = useState<"day" | "week">(typeof window !== "undefined" && window.matchMedia?.("(max-width: 640px)").matches ? "day" : "week");
   const [anchor, setAnchor] = useState(todayIso());
   const from = span === "day" ? anchor : mondayOf(anchor), to = span === "day" ? anchor : addDays(mondayOf(anchor), 6);
@@ -79,7 +81,7 @@ export default function AvailabilityTimeline({ kind, id, onBook }: { kind: "room
       setAv(data as Availability);
     });
     return () => { live = false; };
-  }, [kind, id, from, to]);
+  }, [kind, id, from, to, reload]);
   const days = useMemo(() => (av?.days ?? []).map((d) => ({ d, slots: av ? daySlots(av, d) : [] })), [av]);
   const other = (c: AvClass) => (kind === "room" ? (c.trainerId ? names[c.trainerId] ?? "Trainer" : "No trainer") : (c.roomId ? names[c.roomId] ?? "Room" : "No room"));
   const key = (s: Slot) => `${s.date}|${s.start}`;
@@ -100,8 +102,14 @@ export default function AvailabilityTimeline({ kind, id, onBook }: { kind: "room
     const time = <span className="w-[4.6rem] shrink-0 pt-1.5 text-right text-[11px] font-semibold tabular-nums leading-tight text-foreground-600">{clock(s.start)}<br /><span className="font-normal text-foreground-400">{clock(s.end)}</span></span>;
     const ring = flash === key(s) ? "ring-2 ring-emerald-500 ring-offset-1" : "";
     let body;
-    if (s.state === "free") body = <div className={`flex min-h-[2.5rem] flex-1 items-center rounded-lg border border-emerald-400 bg-white px-3 text-sm font-semibold text-emerald-800 ${ring}`} data-testid="slot-free">Free</div>;
-    else if (s.state === "unavailable") body = <div className="flex min-h-[2.5rem] flex-1 items-center rounded-lg border border-background-300 px-3 text-sm text-foreground-600" style={HATCH} data-testid="slot-unavailable">Unavailable · {s.note}</div>;
+    // rule-policy: technical trainer-hours-here 2026-12-10 owner (TRAINER-HOURS-HERE): display and existing actions; no configurable value.
+    const setHint = onSetDay ? <span className="ml-auto inline-flex items-center gap-1 text-xs font-semibold text-primary-700"><i className="ri-time-line" aria-hidden="true" />Set hours</span> : null;
+    if (s.state === "free") body = onSetDay
+      ? <button type="button" onClick={() => onSetDay(s.date)} className={`flex min-h-[2.5rem] flex-1 items-center rounded-lg border border-emerald-400 bg-white px-3 text-left text-sm font-semibold text-emerald-800 hover:bg-emerald-50 ${ring}`} data-testid="slot-free">Free{setHint}</button>
+      : <div className={`flex min-h-[2.5rem] flex-1 items-center rounded-lg border border-emerald-400 bg-white px-3 text-sm font-semibold text-emerald-800 ${ring}`} data-testid="slot-free">Free</div>;
+    else if (s.state === "unavailable") body = onSetDay
+      ? <button type="button" onClick={() => onSetDay(s.date)} className="flex min-h-[2.5rem] flex-1 items-center rounded-lg border border-background-300 px-3 text-left text-sm text-foreground-600 hover:border-primary-300" style={HATCH} data-testid="slot-unavailable">Unavailable · {s.note}{setHint}</button>
+      : <div className="flex min-h-[2.5rem] flex-1 items-center rounded-lg border border-background-300 px-3 text-sm text-foreground-600" style={HATCH} data-testid="slot-unavailable">Unavailable · {s.note}</div>;
     else if (s.state === "booked") {
       // a batch with students holds the time; empty batches pencilled at the same time stay visible as an amber tag (they move if needed)
       const c = s.block.classes.filter((x) => !x.tentative), pen = s.block.classes.length - c.length, first = c[0];
@@ -136,7 +144,9 @@ export default function AvailabilityTimeline({ kind, id, onBook }: { kind: "room
     {error ? <p role="alert" className="rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-700">{error}</p>
       : !av ? <LoadingState variant="list" rows={4} label="Loading availability" />
       : <div className="space-y-4">{days.map(({ d, slots }) => <section key={d.date} aria-label={dayLong(d.date)}>
-          <h3 className={`mb-1.5 text-sm font-bold ${d.date === todayIso() ? "text-primary-700" : "text-foreground-900"}`}>{dayLong(d.date)}{d.date === todayIso() ? " · today" : ""}</h3>
+          <h3 className={`mb-1.5 flex items-center gap-2 text-sm font-bold ${d.date === todayIso() ? "text-primary-700" : "text-foreground-900"}`}>{dayLong(d.date)}{d.date === todayIso() ? " · today" : ""}
+            {/* // rule-policy: technical trainer-hours-here 2026-12-10 owner (TRAINER-HOURS-HERE): display and existing actions; no configurable value. */}
+            {onSetDay ? <button type="button" onClick={() => onSetDay(d.date)} className="ml-auto text-xs font-semibold text-primary-700 hover:underline" data-testid="day-set-hours">Set hours</button> : null}</h3>
           <ul className="space-y-1.5">{slots.map(row)}</ul>
         </section>)}</div>}
 

@@ -9,6 +9,7 @@ import { masterWeekCall, sessionsOf } from "@/pages/admin/lib/masterWeek";
 import AxcelerateRecordImport from "@/components/axcelerate/AxcelerateRecordImport";
 import { useImportAllowed } from "@/lib/axcelerateImport";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useDataChanged } from "@/lib/liveData";
 import ListPane from "@/pages/admin/components/ListPane";
 import { paneGrid, useListPane, type Pane } from "@/pages/admin/lib/listPane";
 import { courseWeeksLabel, generateClassSessions, HOURS_PER_WEEK, intakeDefaultName, registeredWeeks, loadIntakeLoads, loadUnitHours, rto, rtoFlow, setIntakeLoad, shownHours, type CourseDetail, type IntakeDetail, type RtoCourse, type StudyLoad, type UnitHours } from "@/pages/admin/lib/rto";
@@ -18,7 +19,7 @@ import CourseFeesPage from "@/pages/admin/CourseFeesPage";
 import CourseInstalments from "@/pages/admin/finance/CourseInstalments";
 import { CourseFacts } from "@/pages/admin/components/rto/CourseSteps";
 import { supabase } from "@/pages/admin/lib/supabase";
-import { Button, DangerDialog, Modal } from "@/pages/admin/components/ui";
+import { Button, DangerDialog, Modal, SidePopups } from "@/pages/admin/components/ui";
 import { invokeTga } from "@/pages/admin/lib/tga";
 import CricosCourseSection from "@/pages/admin/components/rto/CricosCourseSection";
 import TrainingGovBulkSync from "@/pages/admin/components/rto/TrainingGovBulkSync";
@@ -43,6 +44,7 @@ import { useNavigate, useSearchParams } from "react-router-dom";
 import { loadCricos, lookupCricos, saveCricos } from "@/pages/admin/lib/cricos";
 import SearchableSelect from "@/components/ui/SearchableSelect";
 import { isMissingDbObject } from "@/lib/dbErrors";
+import { checkElectives, groupSizes, parseElectiveRules } from "../../../../supabase/functions/tga-course-import/packaging";
 import { deleteAxcelerateLines, deleteStudentLines, type DeleteAxcelerate, type DeleteStudent } from "@/pages/admin/lib/deleteImpact";
 
 type Tab = "overview" | "fees" | "units" | "trainers" | "rooms" | "master" | "voe" | "prereq" | "coeDaily" | "voeDaily";
@@ -311,7 +313,14 @@ export default function LmsCoursesPage() {
       const has = (l: StudyLoad) => course.intakes.some(i => i.status !== "closed" && (loads[i.id] ?? "coe") === l);
       const pre = prereqOf[courseId] !== false;
       // rule-policy: technical weekly-is-batch-week 2026-12-08 owner (WEEKLY-IS-BATCH-WEEK): the batch weeks come from the weekly timetables; no configurable value.
-      const weeks = { coe: has("coe") ? undefined : draft(0), voe: has("voe") ? undefined : draft(1), prereqCoe: pre && rows(2).length ? rows(2) : undefined, prereqVoe: pre && rows(3).length ? rows(3) : undefined };
+      // PREREQ-AUTO (owner 2026-12-10: "we are supposed to create all batches automatically; correct it"): a course with PreReq units whose
+      // Weekly PreReq timetable was left empty gets that side's Regular week times (no room or trainer: nothing is allocated by itself), so
+      // its PreReq calendar is saved and the intakes and batches are made; staff change the PreReq times later if they want others.
+      // rule-policy: technical prereq-auto 2026-12-10 owner (PREREQ-AUTO): an empty PreReq week takes the Regular week's times; no configurable value.
+      const preWeek = (k: number, regular: number): WeekRow[] | undefined => !pre ? undefined
+        : rows(k).length ? rows(k) : rows(regular).length ? rows(regular).map((x) => ({ ...x, roomId: "", trainerId: "" })) : undefined;
+      // rule-policy: technical prereq-auto 2026-12-10 owner (PREREQ-AUTO): an empty PreReq week takes the Regular week's times; no configurable value.
+      const weeks = { coe: has("coe") ? undefined : draft(0), voe: has("voe") ? undefined : draft(1), prereqCoe: preWeek(2, 0), prereqVoe: preWeek(3, 1) };
       setOpening("");
       await finishWizard(courseId, startDate, weeks);
     } catch (e) {
@@ -393,9 +402,9 @@ export default function LmsCoursesPage() {
 
   // Only the latest load picks the course: an older one finishing later must not switch back (it hid the wizard after Sync).
   const loadSeq = useRef(0);
-  const load = useCallback(async (courseId?: string) => {
+  const load = useCallback(async (courseId?: string, quiet = false) => {
     const mine = ++loadSeq.current;
-    setLoading(true);
+    if (!quiet) setLoading(true);
     try {
       const [cs, me] = await Promise.all([
         rto<RtoCourse[]>("course_list"),
@@ -412,6 +421,8 @@ export default function LmsCoursesPage() {
   }, []);
   const [params, setParams] = useSearchParams();
   useEffect(() => { void load(params.get("course") ?? undefined); }, [load]); // eslint-disable-line react-hooks/exhaustive-deps
+  // LIVE-DATA: the list and the picked course load again in place after a change; never under the open setup wizard or while editing
+  useDataChanged(() => { if (wizard || editing || saving) return; void load(undefined, true); setReloadKey(k => k + 1); });
   useEffect(() => {
     setMasterSaved(null);
     if (!selectedId) return;
@@ -538,6 +549,26 @@ export default function LmsCoursesPage() {
   const selected = courses.find(c => c.id === selectedId);
   // Inactive units (electives not delivered) do not count toward the course.
   const units = (detail?.units ?? []).filter(unit => unit.isActive);
+  // ELECTIVES-BEFORE-HOURS (owner 2026-12-10: "without electives we can't move further"; "Save and finish later" then Continue setup opened
+  // Unit hours with only the core units): the Units step is done only when the course's electives meet the qualification's packaging rules
+  // (the same check as the Units step, from training.gov.au). Unknown (not a training.gov.au qualification, or it cannot be read) = done.
+  // rule-policy: technical electives-before-hours 2026-12-10 owner (ELECTIVES-BEFORE-HOURS): the Units step stays open until the packaging rules are met; no configurable value.
+  const [electivesShort, setElectivesShort] = useState<Record<string, boolean>>({});
+  const electivesAsked = useRef(new Set<string>());
+  const unitKey = detail ? `${detail.course.id}:${units.map(u => u.code).sort().join(",")}` : "";
+  useEffect(() => {
+    if (!detail || !units.length || unitKey in electivesShort || electivesAsked.current.has(unitKey)) return;
+    const key = unitKey; electivesAsked.current.add(key);
+    type Rel = { core: { code: string }[]; electives: { code: string; groups: string[] }[]; groups: Record<string, unknown>; requiredElectives: number | null; packagingRules: string };
+    void invokeTga<Rel>({ action: "details", code: detail.course.code.trim().toUpperCase() }).then(({ data }) => {
+      if (!data?.electives) { setElectivesShort(m => ({ ...m, [key]: false })); return; }
+      const core = new Set(data.core.map(u => u.code.toUpperCase()));
+      const groupsOf = new Map(data.electives.map(u => [u.code.toUpperCase(), u.groups]));
+      const rules = parseElectiveRules(data.packagingRules, data.requiredElectives, Object.keys(data.groups), groupSizes(data.electives));
+      const mine = units.map(u => u.code.trim().toUpperCase()).filter(c => !core.has(c)).map(c => ({ code: c, groups: groupsOf.get(c) ?? null }));
+      setElectivesShort(m => ({ ...m, [key]: !checkElectives(rules, mine).complete }));
+    }).catch(() => setElectivesShort(m => ({ ...m, [key]: false })));
+  }, [unitKey, detail, units, electivesShort]);
   const slit = units.map(u => shownHours(u.id ? unitHours[u.id] : undefined, u.nominalHours));
   const slitHours = slit.reduce((sum, h) => sum + (h?.slitHours ?? 0), 0);
   const slitPending = slit.some(h => h && !h.confirmed);
@@ -558,7 +589,8 @@ export default function LmsCoursesPage() {
   const classesDone = !!detail?.course.isActive && (detail?.batches ?? []).some(b => b.classDays.length > 0);
   // STAFF-BEFORE-FINISH: with its batches made, a course without its default trainer and room is still being set up (the last screen).
   const setupStep: "units" | "hours" | "master" | "classes" | "staff" | "done" | null = !detail || detail.course.id !== selectedId || masterSaved === null ? null
-    : !units.length ? "units" : slit.some(h => !h?.confirmed) ? "hours" : !masterSaved ? "master" : !classesDone ? "classes" : staffLinked === false ? "staff" : "done";
+  // rule-policy: technical electives-before-hours 2026-12-10 owner (ELECTIVES-BEFORE-HOURS): the Units step stays open until the packaging rules are met; no configurable value.
+    : !units.length || electivesShort[unitKey] ? "units" : slit.some(h => !h?.confirmed) ? "hours" : !masterSaved ? "master" : !classesDone ? "classes" : staffLinked === false ? "staff" : "done";
   // rule-policy: technical units-before-hours 2026-12-08 owner (UNITS-BEFORE-HOURS): the units table and hours stay hidden while the setup is on the units step; no configurable value.
   const UNITS_PENDING_NOTE = "Choose the units first in Course setup · Units. The units and their hours show here once they are added.";
   const unitsPending = setupStep === "units" || (wizard?.courseId === selectedId && wizard?.step === "units");
@@ -657,7 +689,9 @@ export default function LmsCoursesPage() {
   ];
   const addWays = allAddWays.filter(w => w.label === "Sync from Training.gov.au");
   const noCourses = !loading && !error && courses.length === 0;
-  return <div className="mx-auto max-w-[1500px] space-y-5 pb-12">
+  // COURSE-DRAWERS (owner 2026-12-10: "convert all these popups to drawers for course"): every popup of the Courses page (the setup steps,
+  // dialogs and the screens they open) slides in from the right (SidePopups).
+  return <SidePopups><div className="mx-auto max-w-[1500px] space-y-5 pb-12">
     <header className="flex flex-col gap-3 md:flex-row md:items-center md:justify-between">
       <div className="min-w-0">
         <h1 className="font-heading text-2xl font-bold text-foreground-950">Courses</h1>
@@ -773,7 +807,10 @@ export default function LmsCoursesPage() {
         // The course reloads when the popup closes: reloading earlier would close it before its result and next step show.
         // Closing keeps the wizard: the bar at the top of the page opens the step again.
         onClose={() => { setWizard(w => (w ? { ...w, hidden: true } : w)); setReloadKey(k => k + 1); }} onDone={() => undefined}
-        nextStep={{ label: "Next: unit hours", onClick: () => { setWizard({ courseId: wizard.courseId, step: "hours" }); setReloadKey(k => k + 1); } }} /> : null}
+        // rule-policy: technical back-to-course 2026-12-10 owner (BACK-TO-COURSE): a way back to the course details; no configurable value.
+        nextStep={{ label: "Next: unit hours", onClick: () => { setWizard({ courseId: wizard.courseId, step: "hours" }); setReloadKey(k => k + 1); } }}
+        // BACK-TO-COURSE: step 1 is the course's details, edited on the course page; the bar at the top opens Units again.
+        backStep={{ label: "Back: course details", onClick: () => { setWizard(w => (w ? { ...w, hidden: true } : w)); setTab("overview"); setEditing(true); setReloadKey(k => k + 1); } }} /> : null}
     {wizard?.step === "hours" && !wizard.hidden && canEdit && selected?.id === wizard.courseId
       // rule-policy: technical save-later 2026-12-02 owner (SAVE-LATER): each setup screen can be saved and finished later; fixed, no configurable value.
       ? <UnitHoursEditor course={selected} stepLabel="Step 3 of 4 · Hours" later={saveLater} onClose={() => { setWizard(w => (w ? { ...w, hidden: true } : w)); setReloadKey(k => k + 1); }} onSaved={() => undefined}
@@ -1045,5 +1082,5 @@ export default function LmsCoursesPage() {
         </>}
       </section>
     </div>
-  </div>;
+  </div></SidePopups>;
 }

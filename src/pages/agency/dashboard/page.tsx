@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
+import { useDataChanged } from "@/lib/liveData";
 import { Link, Navigate } from "react-router-dom";
 import { usePortalAuth } from "@/pages/agency/lib/portalAuthContext";
 import { listAgencies, ROLE_LABELS } from "@/pages/agency/lib/portalData";
@@ -56,8 +57,8 @@ export default function PortalDashboardPage() {
   const isAgent = role === "agent";
   const isStudent = role === "student";
 
-  const load = useCallback(async () => {
-    setLoading(true);
+  const load = useCallback(async (quiet = false) => {
+    if (!quiet) setLoading(true);
     setError("");
     try {
       const data = await getDashboardStats();
@@ -84,6 +85,7 @@ export default function PortalDashboardPage() {
   useEffect(() => {
     void load();
   }, [load]);
+  useDataChanged(() => load(true));
 
   const stats = useMemo(() => serverStats ?? summarizeApplications(rows), [rows, serverStats]);
   const firstName = (profile?.fullName || "").trim().split(/\s+/)[0] || "there";

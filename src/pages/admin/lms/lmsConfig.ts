@@ -83,7 +83,7 @@ type Workspace = {
   icon: string;
   route: string;
   // rule-policy: technical simple-menu Badges display the existing workspace counters.
-  badge?: "pendingEnrolments" | "classesToday" | "toMark";
+  badge?: "pendingEnrolments" | "classesToday" | "toMark" | "batchesToFix";
   links?: readonly WorkspaceLink[];
 };
 
@@ -105,7 +105,8 @@ export const LMS_WORKSPACES: readonly Workspace[] = [
   // MASTER-CALENDARS-ONE-PAGE (owner, 2026-12-04): one menu item in place of the 8 Master / Weekly calendar links; the page lists the
   // CoE, VoE, CoE PreReq and VoE PreReq calendars in its first column, each with its week and its master.
   { id: "calendars", label: "Master calendars", icon: "ri-calendar-2-line", route: "/admin/lms/master-calendar" },
-  { id: "cohorts", label: "Cohorts", icon: "ri-group-line", route: "/admin/lms/cohorts", links: [
+  // BATCH-PROBLEM-FLAGS (owner 2026-12-10): Cohorts carries the number of batches that need fixing, like Attendance.
+  { id: "cohorts", label: "Cohorts", icon: "ri-group-line", route: "/admin/lms/cohorts", badge: "batchesToFix", links: [
     // BATCHES-FLAT (owner, 2026-12-01: "remove batches screen"): the batch pages sit straight under Cohort / Intake.
     // BATCH-CALENDARS (owner, 2026-12-01: "move calendars under batches so users know these batches inherit the calendar; Holidays separate;
     // remove Calendars"): each batch lists the master calendar it inherits under it.

@@ -2,6 +2,7 @@ import { createClient } from "@supabase/supabase-js";
 import { requestWebsiteDomain } from "@/lib/tenantHost";
 import { reportFunctionError, reportIfFunctionFailed } from "@/lib/functionErrorReport";
 import { FRIENDLY_ERROR, friendlyErrorBody, logTechnicalError } from "@/lib/dbErrors";
+import { noteRequest } from "@/lib/liveData";
 
 /**
  * Single shared Supabase client for the whole app (singleton).
@@ -81,6 +82,8 @@ export const supabase = createClient(supabaseUrl, supabaseAnonKey, {
       }
       // An Edge Function that answered 5xx / 546 is reported for the daily health check (2026-11-20), as the same signed-in person.
       reportIfFunctionFailed(rawUrl, response, { supabaseUrl, apikey: supabaseAnonKey, authorization: headers.get("Authorization") });
+      // LIVE-DATA (owner 2026-12-10): a write that succeeded tells the open screens to load their data again (src/lib/liveData.ts).
+      if (response.ok) noteRequest(rawUrl, init?.method ?? (input instanceof Request ? input.method : "GET"), init?.body);
       return friendlyArea && !response.ok ? friendlyFailure(rawUrl, response) : response;
     },
   },

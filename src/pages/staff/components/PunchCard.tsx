@@ -1,3 +1,4 @@
+import { useDataChanged } from "@/lib/liveData";
 import { useCallback, useEffect, useState } from "react";
 import LoadingState from "@/components/ui/LoadingState";
 import { Button } from "@/pages/admin/components/ui";
@@ -21,6 +22,7 @@ export default function PunchCard({ onChange }: { onChange?: () => void } = {}) 
     catch (e) { setError(e instanceof Error ? e.message : "Your punch status could not be loaded."); }
   }, []);
   useEffect(() => { void load(); }, [load]);
+  useDataChanged(load); // LIVE-DATA: reload when data changes
   useEffect(() => { const t = window.setInterval(() => setTick(Date.now()), 1000); return () => window.clearInterval(t); }, []);
   // Re-read once a minute so a punch from another device shows up.
   useEffect(() => { const t = window.setInterval(() => void load(), 60_000); return () => window.clearInterval(t); }, [load]);

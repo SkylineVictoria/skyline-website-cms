@@ -2,6 +2,7 @@
 // and end date, in whole 7-day weeks, one unit after another, with term breaks left out. Staff change a unit's weeks, move
 // units up and down and add term breaks; the server (public.rto_master_timetable) calculates the dates and refuses an
 // order that puts a unit before one it needs.
+import { useDataChanged } from "@/lib/liveData";
 import LoadingState from "@/components/ui/LoadingState";
 import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { supabase } from "@/pages/admin/lib/supabase";
@@ -129,6 +130,7 @@ export default function MasterTimetableTab({ courseId, courseCode, onSaved, cale
     catch (e) { setError(e instanceof Error ? e.message : "The master calendar could not be loaded."); }
   }, [courseId, preview]);
   useEffect(() => { void load(); }, [load]);
+  useDataChanged(load); // LIVE-DATA: reload when data changes
 
   const change = (nextStart: string, nextOrder: Item[]) => {
     setStart(nextStart); setOrder(nextOrder); setDirty(true); setNotice("");

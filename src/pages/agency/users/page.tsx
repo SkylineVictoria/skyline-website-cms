@@ -1,5 +1,6 @@
 import ResponsiveTable from "@/components/ui/ResponsiveTable";
 import { useCallback, useEffect, useMemo, useState } from "react";
+import { useDataChanged } from "@/lib/liveData";
 import { Navigate, useSearchParams } from 'react-router-dom';
 import { supabase } from "@/pages/admin/lib/supabase";
 import { portalPasswordResetUrl } from "@/pages/agency/lib/portalAuthContext";
@@ -54,8 +55,8 @@ function LegacyUsersPage() {
     setSearchParams({}, { replace: true });
   }, [searchParams, setSearchParams]);
 
-  const load = useCallback(async () => {
-    setLoading(true);
+  const load = useCallback(async (quiet = false) => {
+    if (!quiet) setLoading(true);
     setError("");
     try {
       const [u, a, inv] = await Promise.all([listPortalUsers(), listAgencies(), listInvitations()]);
@@ -72,6 +73,7 @@ function LegacyUsersPage() {
   useEffect(() => {
     void load();
   }, [load]);
+  useDataChanged(() => load(true));
 
   const activeAdmins = (agencyId: string | null) =>
     users.filter((u) => u.role === "agency_admin" && u.status === "Active" && u.agencyId === agencyId).length;

@@ -1,3 +1,4 @@
+import { useDataChanged } from "@/lib/liveData";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { useSearchParams } from "react-router-dom";
 import Drawer from "@/components/ui/Drawer";
@@ -78,6 +79,7 @@ export default function StudentAssessmentsPage() {
     void asmStudent<Progress>("progress").then(setProgress).catch(() => { setProgress(null); setProgressFailed(true); });
   }, []);
   useEffect(() => { void load(); }, [load]);
+  useDataChanged(load); // LIVE-DATA: reload when data changes
   // an assessment that opens while the page is open becomes startable without a reload
   useEffect(() => { const t = window.setInterval(() => setNow(Date.now()), 60_000); return () => window.clearInterval(t); }, []);
 

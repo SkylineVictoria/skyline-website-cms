@@ -1,3 +1,4 @@
+import { useDataChanged } from "@/lib/liveData";
 import { useCallback, useEffect, useState } from "react";
 import { Link } from "react-router-dom";
 import { AdminError, AdminLoading, Badge, Button, Card, Field, Modal, PageHeader, Select, TextInput, Toggle } from "@/pages/admin/components/ui";
@@ -39,6 +40,7 @@ export default function PaySchedulesPage() {
     catch (e) { setError(e instanceof Error ? e.message : "The pay schedules could not be loaded."); }
   }, []);
   useEffect(() => { void load(); }, [load]);
+  useDataChanged(load); // LIVE-DATA: reload when data changes
 
   const save = async () => {
     if (!editing) return;

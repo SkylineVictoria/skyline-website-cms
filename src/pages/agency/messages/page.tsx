@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react";
+import { useDataChanged } from "@/lib/liveData";
 import { PageHeading, PortalError, PortalLoading } from "@/pages/agency/components/PortalUI";
 import { supabase } from "@/pages/admin/lib/supabase";
 
@@ -31,6 +32,7 @@ export default function StudentMessagesPage() {
     const timer = window.setInterval(() => { if (document.visibilityState === "visible") void load(); }, 20000);
     return () => window.clearInterval(timer);
   }, [load]);
+  useDataChanged(load);
   // Scroll to the newest message when one arrives.
   useEffect(() => {
     if (items && items.length !== count.current) { count.current = items.length; endRef.current?.scrollIntoView({ block: "end" }); }

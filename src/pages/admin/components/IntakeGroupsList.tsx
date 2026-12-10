@@ -1,4 +1,5 @@
 // Communication Hub › Groups: every intake's group (INTAKE-GROUPS). Opening one shows its Group panel.
+import { useDataChanged } from "@/lib/liveData";
 import { useEffect, useMemo, useState } from "react";
 import LoadingState from "@/components/ui/LoadingState";
 import { Badge, Select, TextInput } from "@/pages/admin/components/ui";
@@ -17,6 +18,7 @@ export default function IntakeGroupsList() {
   const [open, setOpen] = useState<string | null>(null);
   const load = () => intakeGroup<GroupRow[]>("list").then((r) => { setRows(r); setError(""); }).catch((e) => setError(e instanceof Error ? e.message : "Groups did not load."));
   useEffect(() => { void load(); }, []);
+  useDataChanged(load); // LIVE-DATA: reload when data changes
 
   const courses = useMemo(() => [...new Map((rows ?? []).map((r) => [r.courseId, r.courseName])).entries()], [rows]);
   const shown = (rows ?? []).filter((r) => (!status || r.status === status) && (!course || r.courseId === course)

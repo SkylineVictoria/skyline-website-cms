@@ -1,3 +1,4 @@
+import { useDataChanged } from "@/lib/liveData";
 import { useCallback, useEffect, useState } from "react";
 import { Link } from "react-router-dom";
 import { AdminError, AdminLoading, Badge, Button, Card, ConfirmDialog, PageHeader } from "@/pages/admin/components/ui";
@@ -34,6 +35,7 @@ export default function XeroExportPage() {
     } catch (e) { setError(e instanceof Error ? e.message : "The export page could not be loaded."); }
   }, [scheduleId, today]);
   useEffect(() => { void load(); }, [load]);
+  useDataChanged(load); // LIVE-DATA: reload when data changes
   useEffect(() => {
     if (!periodId) { setReadiness(null); return; }
     let current = true;

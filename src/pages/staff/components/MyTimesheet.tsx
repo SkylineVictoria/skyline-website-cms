@@ -1,3 +1,4 @@
+import { useDataChanged } from "@/lib/liveData";
 import { useCallback, useEffect, useState } from "react";
 import LoadingState from "@/components/ui/LoadingState";
 import { Select } from "@/pages/admin/components/ui";
@@ -18,6 +19,7 @@ export default function MyTimesheet({ refreshKey = 0 }: { refreshKey?: number } 
     try { setError(""); setData(await myTimesheet(periodId)); } catch (e) { setError(e instanceof Error ? e.message : "Your timesheet could not be loaded."); }
   }, [periodId]);
   useEffect(() => { void load(); }, [load, refreshKey]);
+  useDataChanged(load); // LIVE-DATA: reload when data changes
   const tz = data?.timezone ?? institutionTimeZone();
   const s = data?.summary;
   return (

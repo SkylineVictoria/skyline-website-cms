@@ -1,3 +1,4 @@
+import { useDataChanged } from "@/lib/liveData";
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { Badge, Button } from '@/pages/admin/components/ui';
@@ -98,6 +99,7 @@ export default function AxcelerateStudentCheck({ runs, disabled, onDone }: { run
     } catch (e) { setRoster([]); setError(e instanceof Error ? e.message : 'The student list could not be read.'); }
   }, []);
   useEffect(() => { void load(); }, [load]);
+  useDataChanged(load); // LIVE-DATA: reload when data changes
 
   const after = async () => { setPicked([]); await load(); setBusy(''); onDone?.(); };
   const go = async (label: string, start: Parameters<typeof runAxcelerateImport>[0], progress: (r: ImportRun) => string, imports = false) => {

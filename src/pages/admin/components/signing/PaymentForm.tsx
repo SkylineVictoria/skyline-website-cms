@@ -1,3 +1,4 @@
+import { useDataChanged } from "@/lib/liveData";
 import { useCallback, useEffect, useState, type ReactNode } from "react";
 import LoadingState from "@/components/ui/LoadingState";
 import { Button, Field, Select, TextInput } from "../ui";
@@ -79,6 +80,7 @@ export function RequestPaymentPanel({ requestId, title, requestStatus, compact =
     catch (e) { setPayment(null); setError(e instanceof Error ? e.message : "The payment could not be loaded."); }
   }, [requestId]);
   useEffect(() => { void load(); }, [load]);
+  useDataChanged(load); // LIVE-DATA: reload when data changes
   if (payment === undefined) return <section className="rounded-md border border-background-300 p-3 text-sm" data-testid="request-payment-panel"><h3 className="font-semibold">Payment</h3><LoadingState variant="list" rows={2} label="Loading the payment" /></section>;
   return <PaymentPanel compact={compact} testId="request-payment-panel" current={paymentOfRecord(payment)} status={payment} title={title} editable={paymentEditable(requestStatus, payment)}
     onSave={async (next) => { const result = await paymentSet(requestId, next); setPayment(result?.payment ?? null); onChanged?.(); }}>

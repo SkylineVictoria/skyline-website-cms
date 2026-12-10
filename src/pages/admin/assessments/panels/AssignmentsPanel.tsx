@@ -1,3 +1,4 @@
+import { useDataChanged } from "@/lib/liveData";
 import { useCallback, useEffect, useState } from "react";
 import LoadingState from "@/components/ui/LoadingState";
 import AttemptPdfButton from "./AttemptPdfButton";
@@ -43,6 +44,7 @@ export default function AssignmentsPanel({ assessmentId, canAssign, onOpenAttemp
   const [resetting, setResetting] = useState<QualRow | null>(null);
   const load = useCallback(async () => { try { setRows(await qualList(assessmentId)); setError(""); } catch (e) { setError(fail(e)); } }, [assessmentId]);
   useEffect(() => { void load(); }, [load]);
+  useDataChanged(load); // LIVE-DATA: reload when data changes
   const include = async (r: QualRow) => { try { await qualExclude({ assessmentId, studentId: r.studentId, excluded: false }); push(`${r.name} is included again.`); await load(); } catch (e) { setError(fail(e)); } };
   return (
     <div className="space-y-3">

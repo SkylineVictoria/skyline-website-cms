@@ -1,3 +1,4 @@
+import { useDataChanged } from "@/lib/liveData";
 import { useCallback, useEffect, useState } from "react";
 import { supabase } from "@/pages/admin/lib/supabase";
 
@@ -19,6 +20,7 @@ export default function TrainerDeliveryDay({ className = "" }: { className?: str
     if (!e) setData(d as Day);
   }, []);
   useEffect(() => { void load(); }, [load]);
+  useDataChanged(load); // LIVE-DATA: reload when data changes
   if (!data?.trainer || !data.classes.length) return null;
   // rule-policy: technical class-delivery-automatic 2026-12-03 owner (CLASS-DELIVERY-AUTOMATIC): no punch in; classes delivered once they end; no configurable value.
   const off = data.classes.filter((r) => !r.done && r.trainerOff).length;

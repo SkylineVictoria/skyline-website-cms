@@ -1,5 +1,6 @@
 import LoadingState from "@/components/ui/LoadingState";
 import { useCallback, useEffect, useState } from "react";
+import { useDataChanged, useDataVersion } from "@/lib/liveData";
 import { splitBySetup } from "@/pages/admin/lms/setupGate";
 import UnfinishedSetup from "@/pages/admin/lms/UnfinishedSetup";
 import { Link } from "react-router-dom";
@@ -25,9 +26,10 @@ export default function LmsCompletionPage() {
   const [error, setError] = useState("");
   const [message, setMessage] = useState("");
 
+  const dataVersion = useDataVersion();
   useEffect(() => {
-    rto<RtoCourse[]>("course_list").then((all) => splitBySetup(all)).then(({ finished: c, unfinished: u }) => { setCourses(c); setUnfinished(u); setCourseId(c[0]?.id ?? ""); }).catch((e) => setError(e.message));
-  }, []);
+    rto<RtoCourse[]>("course_list").then((all) => splitBySetup(all)).then(({ finished: c, unfinished: u }) => { setCourses(c); setUnfinished(u); setCourseId((old) => c.some((x) => x.id === old) ? old : c[0]?.id ?? ""); }).catch((e) => setError(e.message));
+  }, [dataVersion]);
 
   const load = useCallback(async () => {
     if (!courseId) { setRows([]); return; }
@@ -35,6 +37,7 @@ export default function LmsCompletionPage() {
     if (e) setError(e.message); else setRows((data ?? []) as Row[]);
   }, [courseId]);
   useEffect(() => { setRows(null); void load(); }, [load]);
+  useDataChanged(load);
 
   const issue = async (r: Row, kind: "certificate" | "statement") => {
     setBusy(r.enrolmentId + kind); setError(""); setMessage("");

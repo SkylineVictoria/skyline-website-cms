@@ -1,3 +1,4 @@
+import { useDataChanged } from "@/lib/liveData";
 import ResponsiveTable from "@/components/ui/ResponsiveTable";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { formatDate } from "@/pages/agency/lib/portalData";
@@ -52,6 +53,7 @@ export default function RegistrationWorkbenchPage() {
     try { const [list, ex] = await Promise.all([listWorkbench(), listExceptions()]); setRows(list); setExceptions(ex); } catch (e) { setError(e instanceof Error ? e.message : "We could not load the workbench."); } finally { setLoading(false); }
   }, []);
   useEffect(() => { void load(); }, [load]);
+  useDataChanged(load); // LIVE-DATA: reload when data changes
 
   const warnings = useMemo(() => rows.filter((r) => r.warning).length, [rows]);
 

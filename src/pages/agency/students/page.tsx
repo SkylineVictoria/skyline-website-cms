@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import { useDataChanged } from "@/lib/liveData";
 import { Link, Navigate } from "react-router-dom";
 import { usePortalAuth } from "@/pages/agency/lib/portalAuthContext";
 import { listMyStudents, type MyStudentRow } from "@/pages/agency/lib/portalApplications";
@@ -25,6 +26,7 @@ export default function PortalStudentsPage() {
   const [total, setTotal] = useState(0);
   const [error, setError] = useState("");
   const [retry, setRetry] = useState(0);
+  useDataChanged(() => setRetry((n) => n + 1));
   // STUDENT-PAYMENTS (owner 2026-12-09): payment status per student, plan view only.
   const [payments, setPayments] = useState<Record<string, AgentPaymentSummary>>({});
   const [paymentsOf, setPaymentsOf] = useState<MyStudentRow | null>(null);

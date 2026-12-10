@@ -1,3 +1,4 @@
+import { useDataChanged } from "@/lib/liveData";
 import { useCallback, useEffect, useState } from "react";
 import { Link } from "react-router-dom";
 import { Button, Card } from "@/pages/admin/components/ui";
@@ -18,6 +19,7 @@ export default function XeroLinkPanel() {
   const [hours, setHours] = useState<XeroHours | null>(null);
   const load = useCallback(async () => { try { setError(""); setS(await xeroLinkState()); } catch (e) { setError(e instanceof Error ? e.message : "The Xero link could not be loaded."); } }, []);
   useEffect(() => { void load(); }, [load]);
+  useDataChanged(load); // LIVE-DATA: reload when data changes
   useEffect(() => { if (from && to && to >= from) xeroHours(from, to).then(setHours, () => setHours(null)); }, [from, to]);
 
   const act = async (key: string, fn: () => Promise<void>) => { setBusy(key); setError(""); setNotice(""); try { await fn(); } catch (e) { setError(e instanceof Error ? e.message : "Something went wrong."); } finally { setBusy(""); } };

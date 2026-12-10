@@ -1,3 +1,4 @@
+import { useDataChanged } from "@/lib/liveData";
 import LoadingState from "@/components/ui/LoadingState";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { Badge, Button, EmptyState, Field, PageHeader, Select, TextArea, TextInput } from "@/pages/admin/components/ui";
@@ -97,6 +98,7 @@ export default function LmsResultsPage() {
     setRows((data ?? []) as ResultRow[]); setDrafts({}); setSelected(new Set()); setRowError({});
   }, [batchId]);
   useEffect(() => { void load(); }, [load]);
+  useDataChanged(load); // LIVE-DATA: reload when data changes
 
   const value = <K extends keyof Draft>(r: ResultRow, k: K): ResultRow[K] => (drafts[keyOf(r)] && k in drafts[keyOf(r)] ? drafts[keyOf(r)][k] as ResultRow[K] : r[k]);
   const edit = (r: ResultRow, patch: Draft) => setDrafts((d) => ({ ...d, [keyOf(r)]: { ...d[keyOf(r)], ...patch } }));

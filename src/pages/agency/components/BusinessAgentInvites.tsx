@@ -1,3 +1,4 @@
+import { useDataChanged } from "@/lib/liveData";
 import { useCallback, useEffect, useState } from "react";
 import LoadingState from "@/components/ui/LoadingState";
 import { agentInviteState, invokePortalUsers, listMyBusinessAgents, setBusinessAgentStatus, type BusinessAgentRow } from "@/pages/agency/lib/portalData";
@@ -25,6 +26,7 @@ export default function BusinessAgentInvites({ onSent }: { onSent?: (message: st
     try { setAgents(await listMyBusinessAgents()); setError(""); } catch (e) { setError(e instanceof Error ? e.message : "We could not load your agents."); }
   }, []);
   useEffect(() => { void load(); }, [load]);
+  useDataChanged(load); // LIVE-DATA: reload when data changes
 
   const send = async (a: BusinessAgentRow, action: "invite" | "resend") => {
     setBusy(a.id); setError("");

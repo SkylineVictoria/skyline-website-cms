@@ -158,7 +158,9 @@ export default function StudentsWorkspace({ refreshKey = 0, routeStudentId = "" 
   // STUDENTS-DEFAULT-IN-PROGRESS (owner, 2026-12-07: "In progress should be the default selection"): no status in the address = In progress;
   // All is ?status=all.
   // rule-policy: technical students-default-in-progress 2026-12-07 owner (STUDENTS-DEFAULT-IN-PROGRESS): the Students list opens on In progress; All is one click; no configurable value.
-  const tab = (TABS.find((t) => t.id === params.get("status"))?.id ?? "active") as StatusTab;
+  // STUDENTS-ALL-IN-LIST (owner 2026-12-10: "all students must go in the student list"): the list opens on All (replaces opening on In progress).
+  // rule-policy: technical students-all-in-list 2026-12-10 owner (STUDENTS-ALL-IN-LIST): the Students list opens on All; no configurable value.
+  const tab = (TABS.find((t) => t.id === params.get("status"))?.id ?? "all") as StatusTab;
   // STUDENTS-BATCH-DRAWER (owner, 2026-12-07: "don't open a new page, only a drawer"): the batch opened from a batch chip
   // rule-policy: technical students-batch-drawer 2026-12-07 owner (STUDENTS-BATCH-DRAWER): a batch chip on the Students list opens the batch in a drawer over the list; layout only, no configurable value.
   const [batchOpen, setBatchOpen] = useState<{ id: string; name: string } | null>(null);
@@ -327,7 +329,6 @@ export default function StudentsWorkspace({ refreshKey = 0, routeStudentId = "" 
   ];
   const waiting = task ? (tasks[task.kind] ?? []).filter((x) => !x.enrolmentId) : [];
   // rule-policy: technical imported-add-to-batch 2026-12-05 owner (IMPORTED-ADD-TO-BATCH): imported students without a batch listed with an Add to batch link; no configurable value.
-  const importedNoBatch = (students ?? []).filter((x) => imported.has(x.id) && noIntake.has(x.id)).sort((a, b) => a.name.localeCompare(b.name));
   const head = (k: SortKey, label: string, cls = "") => <th className={`px-3 py-2 ${cls}`}>
     <button type="button" onClick={() => { setSort((s) => ({ key: k, desc: s.key === k ? !s.desc : false })); setPage(0); }} className="inline-flex items-center gap-1 font-semibold uppercase hover:text-foreground-900">
       {label}{sort.key === k ? <i className={sort.desc ? "ri-arrow-down-s-line" : "ri-arrow-up-s-line"} aria-hidden="true" /> : null}</button></th>;
@@ -406,14 +407,8 @@ export default function StudentsWorkspace({ refreshKey = 0, routeStudentId = "" 
         </li>)}</ul>
       </section> : null}
 
-      {importedNoBatch.length ? <section data-testid="imported-no-batch" className="rounded-xl border border-primary-200 bg-primary-50 p-4">
-        {/* // rule-policy: technical imported-add-to-batch 2026-12-05 owner (IMPORTED-ADD-TO-BATCH): imported students without a batch listed with an Add to batch link; no configurable value. */}
-        <h2 className="font-semibold text-primary-900">Imported from aXcelerate, no batch ({importedNoBatch.length})</h2>
-        <p className="mt-0.5 text-xs text-primary-800">Add each one to a batch: pick the PreReq / Regular start from the master calendar.</p>
-        <div className="mt-2 flex flex-wrap gap-2">{importedNoBatch.map((s) => <button key={s.id} type="button" data-testid="imported-add-to-batch" onClick={() => setAssignFor(s.id)}
-          className="inline-flex items-center gap-1 rounded-full border border-primary-300 bg-white px-3 py-1 text-xs font-semibold text-primary-800 hover:bg-primary-100">
-          <i className="ri-user-add-line" aria-hidden="true" />Add to batch · {s.name || "Student"}{noIntake.get(s.id)?.course ? <span className="font-normal text-primary-700"> ({noIntake.get(s.id)?.course})</span> : null}</button>)}</div>
-      </section> : null}
+      {/* STUDENTS-ALL-IN-LIST (owner 2026-12-10: "all students must go in the student list"): the "Imported from aXcelerate, no batch" band is
+          gone; those students are rows of the list like everyone else (No batch filter, Add to batch from their row / drawer). */}
 
       <div className="overflow-hidden rounded-xl border border-background-200 bg-background-50 shadow-sm">
         <div className="flex flex-wrap items-center justify-between gap-2 border-b border-background-200 px-3 py-2 text-xs text-foreground-600">

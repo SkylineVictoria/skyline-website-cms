@@ -1,3 +1,4 @@
+import { useDataChanged } from "@/lib/liveData";
 import { useCallback, useEffect, useState } from "react";
 import { Badge } from "@/pages/admin/components/ui";
 import SubjectSigningPanel from "@/pages/admin/components/signing/SubjectSigningPanel";
@@ -29,6 +30,7 @@ export default function BusinessOnboarding({ business, onChanged, part = "onboar
     try { setDocs(await listBusinessDocuments(business.id)); setError(""); } catch (e) { setError(e instanceof Error ? e.message : "We could not load documents."); }
   }, [business.id]);
   useEffect(() => { void load(); }, [load]);
+  useDataChanged(load); // LIVE-DATA: reload when data changes
 
   const agreements = (docs ?? []).filter((d) => d.kind === "agent_agreement");
   return (

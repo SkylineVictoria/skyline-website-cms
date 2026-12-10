@@ -1,3 +1,4 @@
+import { useDataChanged } from "@/lib/liveData";
 import LoadingState from "@/components/ui/LoadingState";
 import Drawer from "@/components/ui/Drawer";
 import { lazy, Suspense, useCallback, useEffect, useMemo, useState } from "react";
@@ -20,6 +21,7 @@ export default function TrainerMyUnits({ title = "My units: resources and assess
     setUnits((data ?? []) as MyUnit[]);
   }, []);
   useEffect(() => { void load(); }, [load]);
+  useDataChanged(load); // LIVE-DATA: reload when data changes
   const shown = useMemo(() => (units ?? []).filter((u) => !query || `${u.unitCode} ${u.unitName} ${u.courseCode ?? ""} ${u.courseName ?? ""}`.toLowerCase().includes(query.toLowerCase())), [units, query]);
   const byCourse = useMemo(() => {
     const m = new Map<string, MyUnit[]>();

@@ -1,3 +1,4 @@
+import { useDataChanged } from "@/lib/liveData";
 import { useCallback, useEffect, useState } from "react";
 import LoadingState from "@/components/ui/LoadingState";
 import { Badge, Button, Card, EmptyState, Field, PageHeader, TextArea, TextInput } from "@/pages/admin/components/ui";
@@ -32,6 +33,7 @@ export default function TestingModePage() {
     } catch (e) { setError(e instanceof Error ? e.message : String(e)); }
   }, []);
   useEffect(() => { void load(); }, [load]);
+  useDataChanged(load); // LIVE-DATA: reload when data changes
 
   const save = async (change: { enabled?: boolean; lists?: boolean }) => {
     setBusy(true); setError(""); setNotice("");

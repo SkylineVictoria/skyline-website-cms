@@ -2,6 +2,7 @@
 // reminders 3 days and 24 hours before the due date, warnings 1 / 2 and the final notice, plan active / changed, paid, overdue cleared,
 // credit note, fee charged, refund paid, hold). PaymentNoticeBanner: the most urgent open notice on every page of the student portal.
 // PaymentNoticeList (Fees & payments): every notice with "I have read this".
+import { useDataChanged } from "@/lib/liveData";
 import { useCallback, useEffect, useState } from "react";
 import { Link, useLocation } from "react-router-dom";
 import { NOTICE_LABEL, markNoticeRead, myNotices, overdueStage, tsDay, type NoticeKind, type PortalNotice } from "@/lib/portalPayments";
@@ -38,6 +39,7 @@ export function PaymentNoticeList() {
   const [error, setError] = useState("");
   const load = useCallback(() => myNotices().then((d) => { setNotices(d); setError(""); }).catch((e) => setError(e instanceof Error ? e.message : "Your notices could not be loaded.")), []);
   useEffect(() => { void load(); }, [load]);
+  useDataChanged(load); // LIVE-DATA: reload when data changes
   const read = async (id: string) => { try { await markNoticeRead(id); await load(); } catch (e) { setError(e instanceof Error ? e.message : "The notice could not be marked as read."); } };
   if (error) return <p role="alert" className="rounded-lg border border-red-300 p-3 text-sm text-red-700">{error}</p>;
   if (!notices?.length) return null;

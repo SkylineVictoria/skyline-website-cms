@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import { useDataChanged } from "@/lib/liveData";
 import { Link, Navigate, useSearchParams } from "react-router-dom";
 import { EnrolmentDetail } from "@/pages/admin/lms/EnrolmentsWorkspacePage";
 import { PageHeading, PortalEmpty, PortalError, PortalLoading, PortalModal } from "@/pages/agency/components/PortalUI";
@@ -45,6 +46,7 @@ function MyQualification() {
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
   const [reload, setReload] = useState(0);
+  useDataChanged(() => setReload((n) => n + 1));
   const [asking, setAsking] = useState<MyQualification | null>(null);
   const [timeline, setTimeline] = useState<MyQualification | null>(null); // PREREQ-ON-DEMAND: one timeline in a drawer
   // DEFERRAL-RETURN-ALERTS (owner, 2026-12-04: "a student can join back early and request it"): early-return requests while deferred / suspended.

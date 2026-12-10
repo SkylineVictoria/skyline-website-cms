@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import { useBatchProblems } from "@/pages/admin/lib/batchProblems";
 import LoadingState from "@/components/ui/LoadingState";
 import { Link, useLocation } from "react-router-dom";
 import { emailSections } from "@/pages/admin/lib/emailMenu";
@@ -22,7 +23,7 @@ type Entry = {
   badge?: number;
   divider?: boolean;
 };
-type Counts = { alerts: number; pendingEnrolments: number; classesToday: number; toMark: number };
+type Counts = { alerts: number; pendingEnrolments: number; classesToday: number; toMark: number; batchesToFix?: number };
 
 const dashboard: Entry = { id: "dashboard", label: "Dashboard", icon: "ri-dashboard-3-line", route: "/admin" };
 const publicWebsite: Entry = { id: "public_website", label: "View public website", icon: "ri-global-line", route: "/" };
@@ -321,6 +322,9 @@ export default function AdminMenu({ close, collapsed = false }: { close: () => v
     return () => { live = false; window.clearInterval(timer); };
   }, [identity, user]);
   const trainerOnly = Boolean(me?.trainer && !me.admin && !me.rtoManager);
+  // BATCH-PROBLEM-FLAGS (owner 2026-12-10): batches needing a fix (classes without / with an off-course trainer or room) on Cohorts.
+  // rule-policy: technical batch-problem-flags 2026-12-10 owner (BATCH-PROBLEM-FLAGS): menu badge from the shared batch-problems store; no configurable value.
+  const fix = useBatchProblems(!!me && (me.admin || me.rtoManager), false);
 
   const nodes = result?.identity === identity ? menuTree(result.rows).map(fromMenu) : null;
   const main = nodes?.filter((entry) => entry.route !== "/") ?? [dashboard];
@@ -332,7 +336,7 @@ export default function AdminMenu({ close, collapsed = false }: { close: () => v
     { id: "trainer-timetable", label: "Timetable & attendance", icon: "ri-calendar-2-line", route: "/staff/timetable", badge: counts?.classesToday },
     { id: "trainer-assessments", label: "Assessments & results", icon: "ri-file-list-3-line", route: "/staff/assessments", badge: counts?.toMark },
   ];
-  const standardMenu = [...dashboardEntries, ...(nodes ? groupedModules(main.filter((entry) => entry.route !== "/admin"), counts) : [])];
+  const standardMenu = [...dashboardEntries, ...(nodes ? groupedModules(main.filter((entry) => entry.route !== "/admin"), counts ? { ...counts, batchesToFix: fix.batches } : null) : [])];
   const menu = trainerOnly ? trainerMenu : arranged(standardMenu, layout);
   const footer = nodes?.filter((entry) => entry.route === "/") ?? [publicWebsite];
   const terms = collapsed ? [] : query.toLowerCase().trim().split(/\s+/).filter(Boolean);

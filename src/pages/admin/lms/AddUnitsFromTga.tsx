@@ -33,10 +33,12 @@ async function call<T>(body: Record<string, unknown>): Promise<T> {
 }
 
 
-export default function AddUnitsFromTga({ course, units, onClose, onDone, nextStep, stepLabel, later }: {
+export default function AddUnitsFromTga({ course, units, onClose, onDone, nextStep, backStep, stepLabel, later }: {
   course: RtoCourse; units: RtoUnit[]; onClose: () => void; onDone: () => void;
   /** Shown once the units are added and every packaging rule is met (a new course: "Create first intake"). */
   nextStep?: { label: string; onClick: () => void };
+  /** BACK-TO-COURSE (owner 2026-12-10: "need a Back button"): the course setup's way back to step 1, the course details. */
+  backStep?: { label: string; onClick: () => void };
   /** New course wizard: "Step 2 of 3 · Units" in the title. */
   stepLabel?: string;
   /** SAVE-LATER (owner 2026-12-02: "each screen: save and finish later"): saves what this screen holds and leaves the wizard; Continue setup comes back. */
@@ -434,14 +436,15 @@ export default function AddUnitsFromTga({ course, units, onClose, onDone, nextSt
   };
 
   return <Modal open keepOpen={!!stepLabel} closable={!busy} title={`${stepLabel ? stepLabel + " · " : ""}Add units · ${course.code}`} width="max-w-4xl" onClose={() => { if (busy) return; if (stepLabel && later) later(); else onClose(); }}
-    footer={result ? <div className="flex justify-end gap-2">{later ? <Button variant="outline" icon="ri-time-line" onClick={later}>Save and finish later</Button> : null}{nextStep && result.rulesComplete !== false
+    footer={result ? <div className="flex justify-end gap-2">{backStep ? <Button variant="outline" icon="ri-arrow-left-line" onClick={backStep.onClick}>{backStep.label}</Button> : null}{later ? <Button variant="outline" icon="ri-time-line" onClick={later}>Save and finish later</Button> : null}{nextStep && result.rulesComplete !== false
         ? <Button icon="ri-calendar-event-line" onClick={nextStep.onClick}>{nextStep.label}</Button>
         : stepLabel ? <Button variant="outline" onClick={() => setResult(null)}>Choose more units</Button> : <Button onClick={onClose}>Close</Button>}</div>
       : <div className="flex flex-wrap items-center justify-between gap-3">
         <span className="text-sm text-foreground-600">{count} selected{hours ? ` · ${hours} nominal hours` : ""}
           {whyGrey ? <span className="ml-2 font-semibold text-amber-800">{whyGrey}</span> : null}</span>
         {/* WIZARD-CANCEL (owner 2026-12-08): Cancel in the course wizard too; the bar at the top of the page opens the step again. */}
-        <div className="flex gap-2"><Button variant="outline" disabled={busy} onClick={onClose}>Cancel</Button>
+        <div className="flex flex-wrap gap-2">{backStep ? <Button variant="outline" icon="ri-arrow-left-line" disabled={busy} onClick={backStep.onClick}>{backStep.label}</Button> : null}
+          <Button variant="outline" disabled={busy} onClick={onClose}>Cancel</Button>
           {later ? <Button variant="outline" icon="ri-time-line" disabled={busy} onClick={later}>Save and finish later</Button> : null}
           {/* Back here from a later step with the units already added: go on without changes. */}
           {nextStep && !manualMode && !orderDirty && units.length && !count && !removing.size && !picking && !choosing ? <Button variant="outline" disabled={busy} onClick={nextStep.onClick}>{nextStep.label} (no changes)</Button> : null}

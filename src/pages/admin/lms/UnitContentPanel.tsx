@@ -1,3 +1,4 @@
+import { useDataChanged } from "@/lib/liveData";
 import LoadingState from "@/components/ui/LoadingState";
 import { useCallback, useEffect, useState } from "react";
 import { supabase } from "@/pages/admin/lib/supabase";
@@ -36,6 +37,7 @@ export default function UnitContentPanel({ unitId, canEdit, initiallyAdding = fa
     setItems((data ?? []) as Item[]);
   }, [unitId]);
   useEffect(() => { void load(); }, [load]);
+  useDataChanged(load); // LIVE-DATA: reload when data changes
 
   const reset = () => { setAdding(false); setEditing(null); setKind("text"); setTitle(""); setBody(""); setUrl(""); setVisible(true); };
   const run = async (job: () => Promise<void>) => {

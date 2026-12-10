@@ -1,3 +1,4 @@
+import { useDataChanged } from "@/lib/liveData";
 import { useCallback, useEffect, useState } from "react";
 import { Link, Navigate, useLocation, useSearchParams } from "react-router-dom";
 import { supabase } from "@/pages/admin/lib/supabase";
@@ -66,6 +67,7 @@ export default function StudentPracticePage({ embedded = false, keep: keepParams
     catch (e) { setCatalogueError(message(e)); }
   }, []);
   useEffect(() => { void load(); }, [load]);
+  useDataChanged(load); // LIVE-DATA: reload when data changes
 
   const assignmentId = params.get("assessment") ?? "";
   const assignment = catalogue?.assessments.find(item => item.id === assignmentId);

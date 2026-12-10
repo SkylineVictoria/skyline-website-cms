@@ -1,3 +1,4 @@
+import { useDataChanged } from "@/lib/liveData";
 import LoadingState from "@/components/ui/LoadingState";
 import { useCallback, useEffect, useState } from "react";
 import { Link } from "react-router-dom";
@@ -67,6 +68,7 @@ export default function LmsDashboardPage() {
     setData(d as Dashboard);
   }, []);
   useEffect(() => { void load(); }, [load]);
+  useDataChanged(load); // LIVE-DATA: reload when data changes
 
   const items = data?.items ?? [];
   const by = (l: Level) => items.filter((i) => i.level === l);

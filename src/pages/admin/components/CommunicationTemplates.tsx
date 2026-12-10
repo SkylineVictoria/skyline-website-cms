@@ -1,3 +1,4 @@
+import { useDataChanged } from "@/lib/liveData";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import LoadingState from "@/components/ui/LoadingState";
 import { supabase } from "@/pages/admin/lib/supabase";
@@ -52,6 +53,7 @@ export default function CommunicationTemplates() {
     setBusy(false);
   }, []);
   useEffect(() => { void load(); }, [load]);
+  useDataChanged(load); // LIVE-DATA: reload when data changes
 
   const shown = useMemo(() => {
     const q = query.trim().toLowerCase();

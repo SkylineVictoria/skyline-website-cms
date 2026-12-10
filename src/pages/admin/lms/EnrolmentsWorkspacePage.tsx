@@ -3,6 +3,7 @@ import { useLiveLocation } from "@/router/recordDrawerCore";
 import LoadingState from "@/components/ui/LoadingState";
 import { avetmissOptions, useAvetmissCodes } from "@/lib/avetmissCodes";
 import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useDataChanged } from "@/lib/liveData";
 import { officeUseForEnrolment, awaitingLabel, doneLabel, exceptionBadges, type OfficeUseRow, type UnitException } from "@/pages/admin/lib/officeUse";
 import { Link, useSearchParams } from "react-router-dom";
 import SearchableSelect from "@/components/ui/SearchableSelect";
@@ -132,6 +133,7 @@ export default function EnrolmentsWorkspacePage({ embedded = false }: { embedded
     void load();
     return () => { listRequest.current += 1; };
   }, [load]);
+  useDataChanged(load);
 
   const counts = useMemo(() => Object.fromEntries(TILES.map((t) => [t.id, rows?.filter((r) => t.id === "problems" ? r.problems > 0 || r.openTasks > 0 || (r.outsidePending ?? 0) > 0 : r.status === t.id).length ?? 0])), [rows]);
   const options = (pick: (r: Row) => [string | null, string | null]) => [...new Map((rows ?? []).map(pick).filter(([id]) => id).map(([id, label]) => [id as string, label ?? id as string])).entries()];
@@ -322,6 +324,7 @@ export function EnrolmentDetail({ id, row, onChanged, compact = false, student =
     void load();
     return () => { detailRequest.current += 1; };
   }, [load]);
+  useDataChanged(load);
   useEffect(() => {
     if (!q || copyStarted.current || !q.documents.some((document) => document.copyState === "pending")) return;
     copyStarted.current = true;

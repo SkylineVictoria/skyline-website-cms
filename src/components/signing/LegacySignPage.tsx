@@ -1,3 +1,4 @@
+import { useDataChanged } from "@/lib/liveData";
 import { useCallback, useEffect, useState } from "react";
 import { Button, Field, TextInput } from "@/pages/admin/components/ui";
 import { signingAction, type LegacySigningView as SigningView } from "@/lib/signingApi";
@@ -19,6 +20,7 @@ export default function LegacySignPage() {
     catch (e) { setError(e instanceof Error ? e.message : "The document could not be opened."); }
   }, [token]);
   useEffect(() => { void load(); }, [load]);
+  useDataChanged(load); // LIVE-DATA: reload when data changes
   const act = async (action: "sign" | "decline") => {
     if (!view || busy) return;
     if (action === "decline" && !window.confirm("Decline this signing request? This will close the link.")) return;

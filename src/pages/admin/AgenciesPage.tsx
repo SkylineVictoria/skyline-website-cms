@@ -1,6 +1,7 @@
 import ResponsiveTable from "@/components/ui/ResponsiveTable";
 import LoadingState from "@/components/ui/LoadingState";
 import { useEffect, useState } from "react";
+import { useDataChanged } from "@/lib/liveData";
 import { Link } from "react-router-dom";
 import { Badge, Button, Card, EmptyState, PageHeader, Select, TextInput } from "@/pages/admin/components/ui";
 import { formatDate, queryAgencyDirectory, type DirectoryAgency } from "@/pages/agency/lib/portalData";
@@ -17,6 +18,7 @@ export default function AgenciesPage() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
   const [retry, setRetry] = useState(0);
+  useDataChanged(() => setRetry((n) => n + 1));
 
   useEffect(() => {
     let active = true;

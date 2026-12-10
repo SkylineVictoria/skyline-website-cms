@@ -7,6 +7,7 @@
 // PAYMENT-PLAN-ROWS (owner 2026-12-09): calculated by the amount per instalment or the number of instalments (the balance row last), or
 // Custom once its rows are edited directly (drag, amounts, dates, rows added / removed); the "Balance instalment first / last" choice is gone.
 // rule-policy: technical payment-charts-ui 2026-12-09 owner (PAYMENT-CHARTS): the library screen; every rule is checked by payment_library_admin.
+import { useDataChanged } from "@/lib/liveData";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import LoadingState from "@/components/ui/LoadingState";
 import Drawer from "@/components/ui/Drawer";
@@ -116,6 +117,7 @@ export function PlanPanel({ id, roles, courses, fixedCourseId, onOpen, onClose, 
     try { const p = await lib<LibraryPlan>("get", { id }); setPlan(p); setForm(formOf(p)); setCustomRows(rowsOf(p)); } catch (e) { setLoadError(errorText(e, "The plan could not be loaded.")); }
   }, [id, isNew]);
   useEffect(() => { void load(); }, [load]);
+  useDataChanged(load); // LIVE-DATA: reload when data changes
   const editable = Boolean((isNew || (plan && ["draft", "returned"].includes(plan.status))) && roles.admin);
   // an older plan with its balance first keeps showing it that way until it is edited (a save puts the balance last)
   const legacyFirst = !editable && plan?.balancePosition === "first" && (plan.calcMode ?? "amount") === "amount";

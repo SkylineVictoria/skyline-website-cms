@@ -1,3 +1,4 @@
+import { useDataChanged } from "@/lib/liveData";
 import SearchableSelect from "@/components/ui/SearchableSelect";
 import { qualificationLabel } from "@/lib/qualification";
 import { useCallback, useEffect, useState } from "react";
@@ -101,6 +102,7 @@ export default function StudentAvetmissPanel({ studentId, onSaved }: { studentId
     setUsi(latest ? await usiState(latest.id).catch(() => null) : null);
   }, [studentId]);
   useEffect(() => { void load(); }, [load]);
+  useDataChanged(load); // LIVE-DATA: reload when data changes
 
   const run = async (key: string, work: () => Promise<{ error: { message: string } | null } | void>, done: string): Promise<boolean> => {
     setBusy(key);

@@ -1,3 +1,4 @@
+import { useDataChanged } from "@/lib/liveData";
 import { useCallback, useEffect, useState } from "react";
 import LoadingState from "@/components/ui/LoadingState";
 import { Button, Card, TextInput, Toggle } from "@/pages/admin/components/ui";
@@ -30,6 +31,7 @@ export default function OtherFeesSettings() {
     const list = (data ?? []).map(toRow); setRows(list); setSaved(JSON.stringify(list)); setError("");
   }, []);
   useEffect(() => { void load(); }, [load]);
+  useDataChanged(load); // LIVE-DATA: reload when data changes
 
   const set = (i: number, patch: Partial<Row>) => setRows((list) => (list ?? []).map((r, x) => (x === i ? { ...r, ...patch } : r)));
   const move = (i: number, dir: -1 | 1) => setRows((list) => {

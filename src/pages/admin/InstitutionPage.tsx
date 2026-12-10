@@ -1,3 +1,4 @@
+import { useDataChanged } from "@/lib/liveData";
 import { useCallback, useEffect, useState } from "react";
 import { supabase } from "@/pages/admin/lib/supabase";
 import { currentTenantSite } from "@/lib/tenantSite";
@@ -62,6 +63,7 @@ export default function InstitutionPage() {
   }, [tenantId]);
 
   useEffect(() => { void load(); }, [load]);
+  useDataChanged(load); // LIVE-DATA: reload when data changes
 
   const run = async (command: string, args: Record<string, unknown>, done: string) => {
     setBusy(true);

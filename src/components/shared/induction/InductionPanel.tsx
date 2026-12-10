@@ -7,6 +7,7 @@
 // device" opens the student's dialog on this screen (a student without a phone), witnessed in person; a student who signed in a session
 // that closed before staff confirmed is confirmed here (the same witness tick).
 // rule-policy: technical induction-online 2026-12-08 owner (INDUCTION-ONLINE): staff induction panel layout and its checks; the database checks again; no configurable value.
+import { useDataChanged } from "@/lib/liveData";
 import { useCallback, useEffect, useState } from "react";
 import { openQualificationDocument } from "@/lib/qualification";
 import {
@@ -48,6 +49,7 @@ export default function InductionPanel({ applicationId, onChanged }: { applicati
     } catch (e) { setError(e instanceof Error ? e.message : String(e)); }
   }, [applicationId]);
   useEffect(() => { void load(); }, [load]);
+  useDataChanged(load); // LIVE-DATA: reload when data changes
 
   const run = async (key: string, action: () => Promise<string>) => {
     setBusy(key); setError(""); setNotice("");

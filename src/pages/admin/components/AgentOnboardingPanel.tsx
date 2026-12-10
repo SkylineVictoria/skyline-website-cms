@@ -1,3 +1,4 @@
+import { useDataChanged } from "@/lib/liveData";
 import { useLiveLocation } from "@/router/recordDrawerCore";
 import { useCallback, useEffect, useRef, useState } from "react";
 import LoadingState from "@/components/ui/LoadingState";
@@ -46,6 +47,7 @@ export default function AgentOnboardingPanel({ business, onChanged, view = "full
     try { setRows((await listOnboarding(business.id)).filter((r) => r.kind !== "agent")); setError(""); } catch (e) { setError(e instanceof Error ? e.message : "We could not load the onboarding documents."); }
   }, [business.id]);
   useEffect(() => { void load(); }, [load]);
+  useDataChanged(load); // LIVE-DATA: reload when data changes
   // The list and the page (header status, steps) reload together; the page reloads even when the list fails.
   const refresh = async () => { await Promise.all([load(), onChanged().catch(() => undefined)]); };
   const act = async (key: string, work: () => Promise<string>) => {

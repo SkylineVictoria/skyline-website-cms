@@ -1,6 +1,7 @@
 // "Classes to reschedule" (CLASS-RESCHEDULE): classes that can't run and have no new time yet. Shown on the dashboard
 // (every intake) and on an intake's Weekly timetable tab. Hidden when empty.
 import { useCallback, useEffect, useState } from "react";
+import { useDataChanged } from "@/lib/liveData";
 import CantRunDialog from "@/pages/admin/components/rto/CantRunDialog";
 import { reschedule, whenText, type SessionInfo } from "@/pages/admin/lib/reschedule";
 
@@ -12,6 +13,7 @@ export default function ClassesToReschedule({ intakeId, onChanged }: { intakeId?
     reschedule<SessionInfo[]>("waiting", intakeId ? { intakeId } : {}).then((r) => setRows(Array.isArray(r) ? r : [])).catch(() => setRows([]));
   }, [intakeId]);
   useEffect(() => { load(); }, [load]);
+  useDataChanged(load);
   if (!rows.length && !notice) return null;
   return (
     <section className="mb-4 rounded-xl border border-amber-300 bg-amber-50/60 p-4">

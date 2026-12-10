@@ -5,6 +5,7 @@
  *   Submitted / later the result on the workbook (PdfResults): marks, comments, acknowledgement, the stamped workbook and the
  *                     stored official PDF; earlier attempts open from the list (?results=<attempt>).
  */
+import { useDataChanged } from "@/lib/liveData";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Link, useLocation, useNavigate, useParams, useSearchParams } from "react-router-dom";
 import { loginUrl } from "@/lib/loginRouting";
@@ -113,6 +114,7 @@ export default function StudentAssessmentPage({ id: drawerId, onClose, onSwitch 
     } catch (e) { setError(e instanceof Error ? e.message : "The assessment did not load."); }
   }, [id, queueSave]);
   useEffect(() => { void load(); }, [load]);
+  useDataChanged(load); // LIVE-DATA: reload when data changes
 
   const attempt = data?.attempt;
   const editable = attempt?.state === "draft" && data?.assignment.status === "open";

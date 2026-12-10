@@ -4,6 +4,7 @@
 // clashes, classes without a trainer, trainers on time off, rooms over capacity and classes waiting for a new time, each with Fix.
 // rule-policy: technical resource-calendar 2026-12-03 owner (RESOURCE-CALENDAR): a view of the classes and the existing class actions; no configurable value.
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useDataChanged } from "@/lib/liveData";
 import { Link } from "react-router-dom";
 import { Modal, SidePopups } from "@/pages/admin/components/ui";
 import BatchWeekPanel from "@/pages/admin/lms/BatchWeekPanel";
@@ -101,6 +102,7 @@ export default function ResourceCalendarPage() {
     setClasses((data ?? []) as Cls[]);
   }, [from, to]);
   useEffect(() => { setClasses(null); void load(); }, [load]);
+  useDataChanged(load);
   useEffect(() => {
     rtoFlow<LocationRooms[]>("locations_rooms").then(setLocations).catch(() => undefined);
     rto<StaffOption[]>("staff_list").then(setStaff).catch(() => undefined);

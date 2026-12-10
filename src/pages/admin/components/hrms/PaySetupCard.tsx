@@ -1,3 +1,4 @@
+import { useDataChanged } from "@/lib/liveData";
 import { useCallback, useEffect, useState } from "react";
 import LoadingState from "@/components/ui/LoadingState";
 import { Button, Card, Field, Modal, Select, TextArea, TextInput } from "@/pages/admin/components/ui";
@@ -25,6 +26,7 @@ export default function PaySetupCard({ profileId, hasEmployment }: { profileId: 
     catch (e) { setError(e instanceof Error ? e.message : "The pay setup could not be loaded."); }
   }, [profileId]);
   useEffect(() => { void load(); }, [load]);
+  useDataChanged(load); // LIVE-DATA: reload when data changes
 
   const open = () => {
     if (!pay) return;

@@ -1,5 +1,6 @@
 // The intake's communication group (INTAKE-GROUPS): Microsoft 365 email group, WhatsApp group link and text list. Students join
 // and leave with the intake; Admins / RTO Managers manage trainers and settings; the group's trainers may also send.
+import { useDataChanged } from "@/lib/liveData";
 import { useCallback, useEffect, useState } from "react";
 import LoadingState from "@/components/ui/LoadingState";
 import { Badge, Button, Select, TextArea, TextInput, Toggle } from "@/pages/admin/components/ui";
@@ -28,6 +29,7 @@ export default function IntakeGroupPanel({ intakeId }: { intakeId: string }) {
   const show = (d: GroupDetail) => { setG(d); setLink(d.whatsappLink ?? ""); setError(""); };
   const load = useCallback(() => intakeGroup<GroupDetail>("get", { intakeId }).then(show).catch((e) => setError(e instanceof Error ? e.message : "The group did not load.")), [intakeId]);
   useEffect(() => { void load(); }, [load]);
+  useDataChanged(load); // LIVE-DATA: reload when data changes
   useEffect(() => { if (g?.canManage) void rto<StaffOption[]>("staff_list").then(setStaff).catch(() => undefined); }, [g?.canManage]);
 
   const act = async (action: string, data: Record<string, unknown>, done?: string) => {

@@ -124,6 +124,11 @@ TODO, IN_PROGRESS, BLOCKED, DONE (DONE needs verified acceptance). Local status 
 - Application answers (enrollment_applications.data values) are checked on every write by trigger avetmiss_application_values;
   the student record, enrolments, unit results and locations by their own triggers / constraints.
 
+## Screen rules (owner, 2026-12-10)
+- Single page application: never ask anyone to refresh or reload a page (no "refresh" wording in messages either). After any data change the open screens load their data again in place: the shared client announces writes (src/lib/liveData.ts); every new screen that loads server data uses `useDataChanged(load)` or puts `useDataVersion()` in its loading effect, without resetting selections, open drawers or forms being typed in.
+- No centred popups: every dialog is a right-side drawer (`Modal` in ui.tsx always renders as one; `Drawer` from @/components/ui/Drawer). Links inside drawers do not jump to another page; they open the record in a drawer.
+- Show only what can be done: an action that is not allowed yet is greyed out and not clickable, with the step that unlocks it shown (e.g. a batch without its trainer and room is Not active and only its Step 1 is clickable).
+
 ## Assessment rules (owner, 2026-12-02; details docs/ASSESSMENTS.md)
 - Marking only from an active HR staff profile ("Mark this submission"; otherwise "You need an active staff profile to mark. Ask HR to add one.").
 - The student signs once, at submission: one signature on the submit page covers every listed statement (task declarations, workbook declaration, summary sheet: assessed, advised of result, aware of appeal rights) and is printed, dated with the attempt date, in every student box (declarations; summary sheet per counted attempt column). Never signs after marking.

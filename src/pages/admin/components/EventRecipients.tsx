@@ -1,3 +1,4 @@
+import { useDataChanged } from "@/lib/liveData";
 import { useCallback, useEffect, useState } from "react";
 import { ruleNumber } from "@/lib/businessRules";
 import { supabase } from "@/pages/admin/lib/supabase";
@@ -40,6 +41,7 @@ export default function EventRecipients({ tenantId }: { tenantId: string | null 
     setForms(Object.fromEntries(NOTIFICATION_EVENTS.map((event) => [event, toForm(next.events[event])])));
   }, [tenantId]);
   useEffect(() => { void load(); }, [load]);
+  useDataChanged(load); // LIVE-DATA: reload when data changes
   useEffect(() => {
     void supabase.rpc("notification_attachment_state", { p_tenant: tenantId }).then(({ data }) => {
       const mode = (data as { submissionPdf?: string } | null)?.submissionPdf;

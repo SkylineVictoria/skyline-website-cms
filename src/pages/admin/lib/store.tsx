@@ -97,7 +97,7 @@ export function AdminStoreProvider({ children }: { children: ReactNode }) {
       let timer = 0;
       const result = await Promise.race([
         loadAdminData(),
-        new Promise<never>((_, reject) => { timer = window.setTimeout(() => reject(new Error("Loading the CMS took too long. Check your connection, then press Retry or reload the page.")), 30000); }),
+        new Promise<never>((_, reject) => { timer = window.setTimeout(() => reject(new Error("Loading the CMS took too long. Check your connection, then press Retry.")), 30000); }),
       ]).finally(() => window.clearTimeout(timer));
       if (result.isEmpty) {
         // First run: push the existing website content into the database.

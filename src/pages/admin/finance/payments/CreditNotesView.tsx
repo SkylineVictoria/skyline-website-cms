@@ -2,6 +2,7 @@
 // conditional waiver, reduction, refund) and submit it; corrections and conditional waivers are approved by the RTO Manager or CEO,
 // reductions and refunds by the CEO (finance_credit_note_roles); it is applied on approval. Write-offs come from Bad debt.
 // rule-policy: technical payment-charts-ui 2026-12-09 owner (PAYMENT-CHARTS): the credit note screen; every rule is checked by finance_credit_note_admin.
+import { useDataChanged } from "@/lib/liveData";
 import { useCallback, useEffect, useState } from "react";
 import LoadingState from "@/components/ui/LoadingState";
 import Drawer from "@/components/ui/Drawer";
@@ -59,6 +60,7 @@ export function CreditNotePanel({ id, roles, onOpen, onChanged }: { id: string; 
     catch (e) { setError(errorText(e, "The credit note could not be loaded.")); }
   }, [id, isNew]);
   useEffect(() => { void load(); }, [load]);
+  useDataChanged(load); // LIVE-DATA: reload when data changes
   const adminWhy = whyNot(roles, roles.admin, "Admin");
   const done = async (x: CreditNote) => { onChanged(); if (isNew && onOpen) onOpen(x.id); else setNote(x); };
   if (isNew) return <div className="space-y-4 py-4"><CreditNoteForm roles={roles} onSaved={done} /></div>;

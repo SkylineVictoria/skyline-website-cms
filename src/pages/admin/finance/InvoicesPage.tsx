@@ -1,3 +1,4 @@
+import { useDataChanged } from "@/lib/liveData";
 import { useCallback, useEffect, useState } from "react";
 import LoadingState from "@/components/ui/LoadingState";
 import { Badge, Button, Field, PageHeader, Select, TextInput } from "@/pages/admin/components/ui";
@@ -29,6 +30,7 @@ export default function InvoicesPage() {
     finally { setBusy(false); }
   }, [status, q, page]);
   useEffect(() => { void load(); }, [load]);
+  useDataChanged(load); // LIVE-DATA: reload when data changes
   useEffect(() => { const t = setTimeout(() => { setQ(search.trim()); setPage(1); }, 300); return () => clearTimeout(t); }, [search]);
   const exportCsv = async () => {
     setBusy(true);

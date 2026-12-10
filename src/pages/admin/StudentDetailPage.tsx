@@ -1,6 +1,7 @@
 import { needsInitialWizard } from "@/pages/agency/lib/portalApplications";
 import LoadingState from "@/components/ui/LoadingState";
 import { useEffect, useState } from "react";
+import { useDataVersion } from "@/lib/liveData";
 import MessagePersonButton from "@/pages/admin/components/MessagePersonButton";
 import { Link, useNavigate, useParams, useSearchParams } from "react-router-dom";
 import PersonMessageIcon from "@/pages/admin/components/PersonMessageIcon";
@@ -79,6 +80,7 @@ export function StudentRecord({ id, onClose }: { id: string; onClose?: () => voi
   const [tab, setTabState] = useState<string | null>(STUDENT_TABS.some((t) => t.id === params.get("tab")) ? params.get("tab") : "profile");
   const [quals, setQuals] = useState<QualificationRow[] | null>(null);
   const [enrolmentRows, setEnrolmentRows] = useState<EnrolmentRow[]>([]);
+  const dataVersion = useDataVersion();
   useEffect(() => {
     let live = true;
     // ENROL-IN-BATCH (owner, 2026-12-03: "a student with no batch lands on Qualification"): the page always opens on Qualification, where
@@ -89,7 +91,7 @@ export function StudentRecord({ id, onClose }: { id: string; onClose?: () => voi
     // rule-policy: technical students-one-list 2026-12-02 owner (STUDENTS-ONE-LIST): Students and Qualification / Enrolment in one list and one student page; fixed layout, no configurable value.
     void supabase.rpc("enrolments_workspace").then(({ data }) => { if (live) setEnrolmentRows(((data ?? []) as EnrolmentRow[]).filter((r) => r.studentId === id)); });
     return () => { live = false; };
-  }, [id, reload, studyKey]);
+  }, [id, reload, studyKey, dataVersion]);
   // rule-policy: technical students-one-list 2026-12-02 owner (STUDENTS-ONE-LIST): Students and Qualification / Enrolment in one list and one student page; fixed layout, no configurable value.
   const enrolmentId = params.get("enrolment") && quals?.some((q) => q.id === params.get("enrolment")) ? params.get("enrolment")!
     : quals?.find((q) => q.status === "active")?.id ?? quals?.[0]?.id ?? "";
@@ -106,11 +108,11 @@ export function StudentRecord({ id, onClose }: { id: string; onClose?: () => voi
 
   useEffect(() => {
     let active = true;
-    if (reload === 0) setState("loading");
+    if (reload === 0 && dataVersion === 0) setState("loading");
     getStudent(id).then((s) => { if (active) { setStudent(s); setState(s ? "ready" : "missing"); } })
       .catch((e) => { if (active) { setError(e instanceof Error ? e.message : "We could not load this student."); setState("error"); } });
     return () => { active = false; };
-  }, [id, reload]);
+  }, [id, reload, dataVersion]);
 
   const invite = async () => {
     if (!student) return;

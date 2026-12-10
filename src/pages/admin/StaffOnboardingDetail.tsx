@@ -1,3 +1,4 @@
+import { useDataChanged } from "@/lib/liveData";
 import { useCallback, useEffect, useState, type ReactNode } from "react";
 import LoadingState from "@/components/ui/LoadingState";
 import { Link, useLocation, useParams, useSearchParams } from "react-router-dom";
@@ -162,6 +163,7 @@ function StaffOnboardingDetailScreen() {
     } catch (e) { setError(e instanceof Error ? e.message : "The application could not be loaded."); return null; }
   }, [id]);
   useEffect(() => { void load(); }, [load]);
+  useDataChanged(load); // LIVE-DATA: reload when data changes
   // STAFF-OFFER-FULL-PART-TIME: Add employee › Start onboarding lands here and asks the offer details at once (step 2 of 2).
   const askOfferDetails = Boolean((location.state as { offerDetails?: boolean } | null)?.offerDetails);
   const [askedOffer, setAskedOffer] = useState(false);

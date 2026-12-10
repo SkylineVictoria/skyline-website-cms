@@ -1,3 +1,4 @@
+import { useDataChanged } from "@/lib/liveData";
 import LoadingState from "@/components/ui/LoadingState";
 import { useCallback, useEffect, useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
@@ -24,6 +25,7 @@ export default function UnitAssessmentsPanel({ courseId, unitId, canEdit }: { co
     finally { setLoading(false); }
   }, [courseId, unitId]);
   useEffect(() => { void load(); }, [load]);
+  useDataChanged(load); // LIVE-DATA: reload when data changes
 
   return (
     <div className="space-y-4" data-testid="unit-assessments">

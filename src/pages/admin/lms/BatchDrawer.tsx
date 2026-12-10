@@ -4,6 +4,7 @@
 // comes back as warnings with Override + a required reason: the change saves, is logged with the reason and shows under Needs attention.
 // Hard stops stay in the database (AVETMISS-reported periods, attendance already marked, not an Admin). Everyone else sees it read-only.
 // rule-policy: technical batch-drawer 2026-12-09 owner (BATCH-DRAWER): admin changes with warnings, Override and a reason; the database decides. No configurable value.
+import { useDataChanged } from "@/lib/liveData";
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { useParams, useSearchParams } from "react-router-dom";
 import { supabase } from "@/pages/admin/lib/supabase";
@@ -265,6 +266,7 @@ export function BatchDrawerBody({ batchId, initialTab = "overview", focusClass }
     setB(data as BatchView); setError("");
   }, [batchId]);
   useEffect(() => { void load(); }, [load]);
+  useDataChanged(load); // LIVE-DATA: reload when data changes
   useEffect(() => {
     rtoFlow<LocationRooms[]>("locations_rooms").then((l) => setRooms(l.flatMap((x) => x.rooms.filter((r) => r.isActive).map((r) => ({ id: r.id, name: `${r.name} · ${x.name}` }))))).catch(() => undefined);
     rto<StaffOption[]>("staff_list").then((s) => setStaff(s.map((x) => ({ id: x.id, name: x.name })))).catch(() => undefined);

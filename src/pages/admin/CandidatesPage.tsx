@@ -1,5 +1,6 @@
 import { useRecordDrawerClosed } from "@/router/recordDrawerCore";
 import { useEffect, useState, type FormEvent } from "react";
+import { useDataChanged } from "@/lib/liveData";
 import LoadingState from "@/components/ui/LoadingState";
 import MessagePersonButton from "@/pages/admin/components/MessagePersonButton";
 import PersonMessageIcon from "@/pages/admin/components/PersonMessageIcon";
@@ -57,6 +58,7 @@ export default function CandidatesPage() {
   // STAY-ON-SCREEN: a candidate changed in the drawer over this list shows here once the drawer closes
   const [drawerClosed, setDrawerClosed] = useState(0);
   useRecordDrawerClosed(() => setDrawerClosed((n) => n + 1));
+  useDataChanged(() => setDrawerClosed((n) => n + 1));
 
   useEffect(() => {
     let current = true;

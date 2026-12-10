@@ -3,8 +3,15 @@
 // (the same Bookings hours the timetable reads). Nothing leaves the screen.
 // rule-policy: technical resources-group 2026-12-04 owner (RESOURCES-GROUP): trainers from the existing Bookings and class data; no configurable value.
 import AvailabilityTimeline from "./AvailabilityTimeline";
+import TrainerClasses from "./TrainerClasses";
+import TrainerDayHours from "./TrainerDayHours";
+import AssignClassDialog from "./AssignClassDialog";
+import CourseDrawer from "./CourseDrawer";
+import { asmAdmin } from "@/lib/assessment/api";
+import type { WeekClass } from "./kit";
 import LmsUnitBatchesPage from "@/pages/admin/lms/LmsUnitBatchesPage";
 import { useCallback, useEffect, useMemo, useState } from "react";
+import { useDataChanged } from "@/lib/liveData";
 import { Modal, SidePopups } from "@/pages/admin/components/ui";
 import Drawer from "@/components/ui/Drawer";
 import PersonMessageIcon from "@/pages/admin/components/PersonMessageIcon";
@@ -25,6 +32,7 @@ const TRAINER_KIND: ResourceKind = { noun: "trainer", load: trainerAvailability,
 // TRAINERS-STATUS-HERE (owner 2026-12-09: "I don't see status drop down and still see active status without subjects"): each row has the
 // Active / Inactive drop-down (StaffStatusPick) and the courses the trainer teaches; a Trainer with none shows "No courses" with Pick courses.
 // rule-policy: technical resources-group 2026-12-04 owner (RESOURCES-GROUP): display of existing data and actions; no configurable value.
+type Tab = "slots" | "classes" | "week" | "hours";
 type Status = "all" | "teaching" | "free" | "off" | "nohours" | "nocourses";
 const initials = (n: string) => n.split(/\s+/).filter(Boolean).slice(0, 2).map((p) => p[0]?.toUpperCase()).join("") || "?";
 const TINTS = ["bg-sky-100 text-sky-800", "bg-emerald-100 text-emerald-800", "bg-violet-100 text-violet-800", "bg-amber-100 text-amber-800", "bg-rose-100 text-rose-800", "bg-teal-100 text-teal-800"];
@@ -45,7 +53,14 @@ export default function ResourcesTrainersPage() {
   const [search, setSearch] = useState("");
   // rule-policy: technical resources-group 2026-12-04 owner (RESOURCES-GROUP): display of existing data and actions; no configurable value.
   const [status, setStatus] = useState<Status>("all");
-  const [open, setOpen] = useState<{ id: string; tab: "slots" | "week" | "hours" } | null>(null);
+  const [open, setOpen] = useState<{ id: string; tab: Tab } | null>(null);
+  // TRAINER-HOURS-HERE: the day picked on the Availability timeline (its hours editor); bumping `slotsKey` refetches the timeline.
+  const [dayFor, setDayFor] = useState("");
+  const [slotsKey, setSlotsKey] = useState(0);
+  // TRAINER-ALL-HERE: give the drawer's trainer a class of a day, or take them off one
+  // COURSE-DRAWER: a course code in the Courses column opens the course drawer (for that trainer)
+  const [courseFor, setCourseFor] = useState<{ courseId: string; trainer: { id: string; name: string } } | null>(null);
+  const [assign, setAssign] = useState<{ date: string; takeOff?: WeekClass } | null>(null);
   // SLOT-STATES: "Book anyway" on a shared slot opens the catch-up batches (where a class is booked); the database confirms the trainer.
   const [booking, setBooking] = useState(false);
   const [isTrainer, setIsTrainer] = useState<Record<string, boolean>>({});
@@ -61,7 +76,7 @@ export default function ResourcesTrainersPage() {
     const got = await Promise.all(list.trainers.map((t) => trainerAvailability(t.id)
       .then((a) => [t.id, { hours: a.availability, off: a.timeOff }] as const).catch(() => [t.id, { hours: [], off: [] }] as const)));
     setAvail(Object.fromEntries(got));
-    const [staff, courses] = await Promise.all([rto<StaffOption[]>("staff_list").catch(() => [] as StaffOption[]),
+    const [staff, courses] = await Promise.all([asmAdmin<StaffOption[]>("staff_list").catch(() => [] as StaffOption[]),
       Promise.all(list.trainers.map((t) => staffCoursesGet(t.id).then((c) => [t.id, c] as const).catch(() => [t.id, [] as StaffCourse[]] as const)))]);
     setIsTrainer(Object.fromEntries(staff.map((p) => [p.id, !!p.isTrainer])));
     setMine(Object.fromEntries(courses));
@@ -83,6 +98,7 @@ export default function ResourcesTrainersPage() {
     finally { setPickBusy(false); }
   };
   useEffect(() => { load().catch((e) => setError(e instanceof Error ? e.message : "The trainers could not be loaded.")).finally(() => setLoading(false)); }, [load]);
+  useDataChanged(() => load().catch((e) => setError(e instanceof Error ? e.message : "The trainers could not be loaded.")));
 
   const today = todayIso(), now = nowTime();
   const classes = useMemo(() => week.classes ?? [], [week.classes]);
@@ -128,7 +144,7 @@ export default function ResourcesTrainersPage() {
     const { list, used, cap, pill, line, live, next } = info(t);
     // CLICK-EVERY-COLUMN (owner 2026-12-09: "make all columns clickable and open drawers no new page"): the name opens the employee drawer,
     // Status / Now-next the class's batch drawer (else the week), Classes / hours / load the trainer's drawer on that tab; the chat icon opens Messages.
-    const cell = (tab: "slots" | "week" | "hours") => (e: React.MouseEvent) => { e.stopPropagation(); setOpen({ id: t.id, tab }); };
+    const cell = (tab: Tab) => (e: React.MouseEvent) => { e.stopPropagation(); setOpen({ id: t.id, tab }); };
     const cls = live ?? next ?? null;
     const openClass = (e: React.MouseEvent) => { e.stopPropagation(); if (cls?.cohortId) navigate(`/admin/lms/batch/${cls.cohortId}?tab=classes&class=${cls.id}`); else setOpen({ id: t.id, tab: "week" }); };
     return <tr key={t.id} className={rowCls} onClick={() => setOpen({ id: t.id, tab: "slots" })} data-testid="trainer-row">
@@ -140,18 +156,21 @@ export default function ResourcesTrainersPage() {
       <td className="px-3 py-2" onClick={(e) => e.stopPropagation()} data-testid="trainer-courses">{noCourses(t.id)
         ? <span className="flex items-center gap-1.5 whitespace-nowrap"><span className="rounded-full bg-red-50 px-2 py-0.5 text-[11px] font-semibold text-red-800 ring-1 ring-red-200">No courses</span>
           {canEdit ? <button type="button" className="text-xs font-semibold text-primary-700 underline" onClick={() => void openPick(t)}>Pick courses</button> : null}</span>
-        : <span className="flex items-center gap-2"><span className="max-w-[14rem] truncate text-xs text-foreground-700" title={confirmed(t.id).map((c) => c.code).join(", ")}>
-            {mine[t.id] ? confirmed(t.id).map((c) => c.code).join(", ") || "—" : "…"}</span>
+        : <span className="flex items-center gap-2"><span className="flex max-w-[14rem] flex-wrap gap-x-1.5 text-xs text-foreground-700" title={confirmed(t.id).map((c) => c.code).join(", ")}>
+            {/* // rule-policy: technical course-drawer 2026-12-10 owner (COURSE-DRAWER): a course code opens the course drawer; no configurable value. */}
+            {mine[t.id] ? (confirmed(t.id).length ? confirmed(t.id).map((c) => <button key={c.courseId} type="button" className="font-semibold text-primary-700 hover:underline" title={`Open ${c.code} · ${c.title}`}
+              onClick={() => setCourseFor({ courseId: c.courseId, trainer: { id: t.id, name: t.name } })} data-testid="trainer-course-link">{c.code}</button>) : "—") : "…"}</span>
           {canEdit && mine[t.id] ? <button type="button" className="inline-flex shrink-0 items-center gap-1 rounded-full border border-background-300 px-2 py-0.5 text-[11px] font-semibold text-primary-700 hover:bg-primary-50"
             onClick={() => void openPick(t)} data-testid="trainer-courses-change"><i className="ri-pencil-line" aria-hidden="true" />Change</button> : null}</span>}</td>
       <td className="px-3 py-2 text-foreground-600" onClick={(e) => e.stopPropagation()}><span className="inline-flex items-center whitespace-nowrap">{t.email ?? "—"}
         <PersonMessageIcon name={t.name} email={t.email} /></span></td>
       <td className="px-3 py-2" onClick={openClass} title={cls ? "Open the class's batch" : "Open the week"}><span className={`whitespace-nowrap rounded-full px-2 py-0.5 text-[11px] font-semibold ring-1 ${pill[0]}`}>{pill[1]}</span></td>
       <td className="max-w-[18rem] truncate px-3 py-2 text-xs text-foreground-600 hover:underline" onClick={openClass}>{line}</td>
-      <td className="px-3 py-2 text-right tabular-nums hover:underline" onClick={cell("week")} title="Open the week">{list.length}</td>
-      <td className={`px-3 py-2 text-right tabular-nums hover:underline ${cap && used > cap ? "font-semibold text-red-700" : ""}`} onClick={cell("week")} title="Open the week">{fmtH(used)}</td>
-      <td className="px-3 py-2 text-right tabular-nums hover:underline" onClick={cell("hours")} title="Open hours and time off">{cap ? fmtH(cap) : "no hours"}</td>
-      <td className="w-28 px-3 py-2" onClick={cell("hours")} title="Open hours and time off"><Meter value={used} max={cap} tone="auto" /></td>
+      <td className="px-3 py-2 text-right tabular-nums hover:underline" onClick={cell("classes")} title="Open the classes">{list.length}</td>
+      <td className={`px-3 py-2 text-right tabular-nums hover:underline ${cap && used > cap ? "font-semibold text-red-700" : ""}`} onClick={cell("classes")} title="Open the classes">{fmtH(used)}</td>
+      {/* // rule-policy: technical trainer-classes-here 2026-12-10 owner (TRAINER-CLASSES-HERE): display and existing actions; no configurable value. */}
+      <td className="px-3 py-2 text-right tabular-nums hover:underline" onClick={cell("classes")} title="Open the classes">{cap ? fmtH(cap) : "no hours"}</td>
+      <td className="w-28 px-3 py-2" onClick={cell("classes")} title="Open the classes"><Meter value={used} max={cap} tone="auto" /></td>
     </tr>;
   };
 
@@ -166,7 +185,7 @@ export default function ResourcesTrainersPage() {
     <Toolbar>
       <SearchBox value={search} onChange={setSearch} placeholder="Search trainers" />
       {/* // rule-policy: technical resources-group 2026-12-04 owner (RESOURCES-GROUP): display of existing data and actions; no configurable value. */}
-      <Chips label="Trainer status" value={status} onChange={setStatus} options={[{ id: "all", label: "All", count: trainers.length }, { id: "teaching", label: "Teaching", count: count("teaching") },
+      <Chips label="Trainer availability" value={status} onChange={setStatus} options={[{ id: "all", label: "All", count: trainers.length }, { id: "teaching", label: "Teaching", count: count("teaching") },
         { id: "free", label: "No classes", count: count("free") }, { id: "off", label: "Off", count: count("off") }, { id: "nohours", label: "No hours", count: count("nohours") },
         { id: "nocourses", label: "No courses", count: trainers.filter((t) => noCourses(t.id)).length }]} />
       <WeekStepper week={week} />
@@ -179,21 +198,33 @@ export default function ResourcesTrainersPage() {
       // rule-policy: technical resources-group 2026-12-04 owner (RESOURCES-GROUP): display of existing data and actions; no configurable value.
       : !trainers.length ? <Empty icon="ri-user-star-line" title="No active staff yet" text="Trainers come from HR staff profiles. Add staff in HR, then set their teaching hours here." />
       : !shown.length ? <Empty icon="ri-search-line" title="No trainers match" text="Try another search or filter." />
-      : <ResourceTable head={["Trainer", "Active", "Courses", "Email", "Status", "Now / next", "Classes", "Teaching h", "Available h", "Load"]} right={[6, 7, 8]}>{shown.map(row)}</ResourceTable>}
+      : <ResourceTable head={["Trainer", "Active", "Courses", "Email", "Availability", "Now / next", "Classes", "Teaching h", "Available h", "Load"]} right={[6, 7, 8]}>{shown.map(row)}</ResourceTable>}
 
     {current && open ? <Drawer title={current.name} onClose={() => setOpen(null)} testId="trainer-drawer"
       actions={<button type="button" className="text-sm font-semibold text-primary-700 hover:underline" onClick={() => navigate(staffEmployeePath(current.id))}>Open employee</button>}>
       {/* // rule-policy: technical resources-group 2026-12-04 owner (RESOURCES-GROUP): display of existing data and actions; no configurable value. */}
       <p className="mb-3 text-sm text-foreground-600">{current.email ?? "No email"} · {fmtH((byTrainer.get(current.id) ?? []).reduce((s, c) => s + classHours(c), 0))} teaching {week.thisWeek ? "this week" : "that week"}</p>
-      <PopupTabs value={open.tab} onChange={(tab) => setOpen({ ...open, tab })} tabs={[{ id: "slots", label: "Availability", icon: "ri-layout-row-line" }, { id: "week", label: week.thisWeek ? "This week" : "That week", icon: "ri-calendar-line" },
+      {notice ? <div className="mb-3"><Banner tone="ok" onClose={() => setNotice("")}>{notice}</Banner></div> : null}
+      <PopupTabs value={open.tab} onChange={(tab) => setOpen({ ...open, tab })} tabs={[{ id: "slots", label: "Availability", icon: "ri-layout-row-line" }, { id: "classes", label: "Classes", icon: "ri-list-check-2" }, { id: "week", label: week.thisWeek ? "This week" : "That week", icon: "ri-calendar-line" },
         // rule-policy: technical resources-group 2026-12-04 owner (RESOURCES-GROUP): display of existing data and actions; no configurable value.
         { id: "hours", label: "Hours & time off", icon: "ri-time-line" }]} />
-      {open.tab === "slots" ? <AvailabilityTimeline key={current.id} kind="trainer" id={current.id} onBook={() => setBooking(true)} />
+      {open.tab === "slots" ? <AvailabilityTimeline key={current.id} kind="trainer" id={current.id} onBook={() => setBooking(true)} reload={slotsKey} onSetDay={canEdit ? setDayFor : undefined} />
+        : open.tab === "classes" ? <TrainerClasses classes={byTrainer.get(current.id) ?? []} available={openH(current.id)} weekLabel={week.label} canEdit={canEdit}
+          // rule-policy: technical trainer-classes-here 2026-12-10 owner (TRAINER-CLASSES-HERE): display and existing actions; no configurable value.
+          onShift={week.shift} onSetHours={() => setOpen({ ...open, tab: "hours" })} onChanged={(m) => { setNotice(m); void week.reload(); setSlotsKey((k) => k + 1); }}
+          onAssign={() => setAssign({ date: today })} onTakeOff={(c) => setAssign({ date: c.date, takeOff: c })} />
         : open.tab === "week" ? <WeekPlanner monday={week.monday} classes={byTrainer.get(current.id) ?? []} hours={avail[current.id]?.hours ?? []} timeOff={avail[current.id]?.off ?? []} show="trainer" />
         : <ResourceAvailability key={current.id} single kind={TRAINER_KIND} canEdit={canEdit} initial={current.id}
           options={[{ id: current.id, name: current.name, group: "Trainers", detail: "" }]}
           onSaved={(m) => { setNotice(m); void load(); }} onError={(e) => setError(e instanceof Error ? e.message : "Not saved.")} />}
     </Drawer> : null}
+    {current && dayFor ? <TrainerDayHours staffId={current.id} name={current.name} date={dayFor} onClose={() => setDayFor("")}
+      onAssign={canEdit ? () => { const d = dayFor; setDayFor(""); setAssign({ date: d }); } : undefined}
+      onSaved={(m) => { setDayFor(""); setNotice(m); setSlotsKey((k) => k + 1); void load(); }} /> : null}
+    {courseFor ? <CourseDrawer courseId={courseFor.courseId} trainer={courseFor.trainer} canEdit={canEdit} onClose={() => setCourseFor(null)}
+      onChanged={(m) => { setNotice(m); void load(); }} /> : null}
+    {current && assign ? <AssignClassDialog staffId={current.id} name={current.name} date={assign.date} takeOff={assign.takeOff} courseCodes={confirmed(current.id).map((c) => c.code)}
+      onClose={() => setAssign(null)} onDone={(m) => { setAssign(null); setNotice(m); void week.reload(); setSlotsKey((k) => k + 1); }} /> : null}
     {picking ? <Modal open title={`Courses ${picking.name} teaches`} width="max-w-lg" closable={!pickBusy} onClose={() => { if (!pickBusy) setPicking(null); }}
       footer={<><Button variant="outline" disabled={pickBusy} onClick={() => setPicking(null)}>Cancel</Button>
         <Button disabled={pickBusy || !picking.ids.length} onClick={() => void savePick()} data-testid="trainer-courses-save">{pickBusy ? "Saving…" : "Save courses"}</Button></>}>

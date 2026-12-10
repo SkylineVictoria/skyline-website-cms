@@ -3,6 +3,7 @@
 // combined payment request, paid with the Qualification's permanent pay link (payments link_checkout); an upcoming instalment can be paid
 // early, exactly its amount (instalment_checkout). A new plan version after a variation asks for an acknowledgement. "Request help" opens
 // the Fees & payments request form in a drawer. Bank details only when staff allowed a bank transfer; otherwise card only.
+import { useDataChanged } from "@/lib/liveData";
 import { useCallback, useEffect, useState } from "react";
 import { useLocation, useNavigate } from "react-router-dom";
 import Drawer from "@/components/ui/Drawer";
@@ -67,6 +68,7 @@ export default function MyPayments() {
     } catch (e) { setError(e instanceof Error ? e.message : "Your payments could not be loaded."); }
   }, []);
   useEffect(() => { void load(); }, [load]);
+  useDataChanged(load); // LIVE-DATA: reload when data changes
 
   // Back from Stripe: re-read the payment (the webhook may take a moment), show the result, refresh.
   useEffect(() => {

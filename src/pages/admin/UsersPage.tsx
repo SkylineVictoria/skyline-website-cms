@@ -1,5 +1,6 @@
 import ResponsiveTable from "@/components/ui/ResponsiveTable";
 import { useEffect, useRef, useState } from "react";
+import { useDataChanged } from "@/lib/liveData";
 import { useSearchParams } from "react-router-dom";
 import { TEXT_INVITE_LABEL } from "@/lib/textInvite";
 import { useAuth, passwordResetUrl } from "@/pages/admin/lib/authContext";
@@ -77,6 +78,7 @@ export default function UsersPage() {
   const { logActivity, reload } = useAdminData();
   const { push } = useToast();
   const [editing, setEditing] = useState<AdminUser | null>(null);
+  useDataChanged(() => { if (!editing) void refreshUsers().catch(() => undefined); });
   const slot = useSlotDraft<AdminUser>("user", (id) => users.find((u) => u.id === id) ?? null, emptyUser);
   const draft = slot.draft;
   const setDraft = slot.setDraft;

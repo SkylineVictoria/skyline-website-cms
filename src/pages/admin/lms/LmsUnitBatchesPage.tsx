@@ -1,6 +1,7 @@
 import { useLiveLocation } from "@/router/recordDrawerCore";
 import LoadingState from "@/components/ui/LoadingState";
 import { useCallback, useEffect, useMemo, useState } from "react";
+import { useDataChanged } from "@/lib/liveData";
 import SearchableSelect from "@/components/ui/SearchableSelect";
 import { supabase } from "@/pages/admin/lib/supabase";
 import { Column, CourseColumn, FourColumn, Pick } from "./FourColumn";
@@ -59,6 +60,8 @@ export default function LmsUnitBatchesPage({ type }: { type?: BType } = {}) {
     setRows((data ?? []) as Batch[]); setLoadedFor(courseId);
   }, [courseId, setError]);
   useEffect(() => { setUnitId(""); setBatchId(""); void load(); }, [load]);
+  // a new list resets the batch detail and its open forms, so it waits while one of them is open
+  useDataChanged(() => { if (!edit && !adding && !form.open && !gen.open) void load(); });
 
   const units = useMemo(() => {
     const m = new Map<string, { id: string; code: string; name: string; n: number }>();

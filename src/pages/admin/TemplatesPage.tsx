@@ -1,3 +1,4 @@
+import { useDataChanged } from "@/lib/liveData";
 import { useCallback, useEffect, useState } from "react";
 import LoadingState from "@/components/ui/LoadingState";
 import { Badge, Button, Card, Modal, PageHeader } from "@/pages/admin/components/ui";
@@ -34,6 +35,7 @@ export default function TemplatesPage() {
     catch (e) { setError(e instanceof Error ? e.message : "The templates could not be loaded."); }
   }, []);
   useEffect(() => { void load(); }, [load]);
+  useDataChanged(load); // LIVE-DATA: reload when data changes
 
   const act = async (key: string, work: () => Promise<unknown>, done: string) => {
     if (busy) return;

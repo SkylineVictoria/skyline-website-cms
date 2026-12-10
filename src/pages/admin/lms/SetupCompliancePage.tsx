@@ -1,3 +1,4 @@
+import { useDataChanged } from "@/lib/liveData";
 import LoadingState from "@/components/ui/LoadingState";
 import { resourcesConfirmedText, type ResourcesConfirmed } from "@/pages/admin/lib/courseTrainers";
 import { useCallback, useEffect, useMemo, useState } from "react";
@@ -29,6 +30,7 @@ export default function SetupCompliancePage() {
     setRows((s.data ?? []) as Setting[]); setAudit((a.data ?? []) as AuditRow[]); setLoaded(true);
   }, []);
   useEffect(() => { void load(); }, [load]);
+  useDataChanged(load); // LIVE-DATA: reload when data changes
   const areas = useMemo(() => [...new Set(rows.map((r) => r.area))], [rows]);
   const shown = (r: Setting) => drafts[r.key] ?? (typeof r.value === "string" ? r.value : String(r.value));
 

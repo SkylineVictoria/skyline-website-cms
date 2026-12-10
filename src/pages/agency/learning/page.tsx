@@ -1,3 +1,4 @@
+import { useDataChanged } from "@/lib/liveData";
 import { useCallback, useEffect, useState } from "react";
 import { Link, useSearchParams } from "react-router-dom";
 import type { Completion } from "@/pages/CertificatePage";
@@ -79,6 +80,7 @@ export default function StudentLearningPage() {
     if (current) setOpen((o) => o ?? `${list[0].enrolmentId}:${current.unitId}`);
   }, []);
   useEffect(() => { void load(); }, [load]);
+  useDataChanged(load); // LIVE-DATA: reload when data changes
 
   // UNIT-UPLOADS (owner, 2026-12-04: unit rows showed "0" and "0+ learning materials"): the published resources of every unit are read
   // once, so each row counts the same way from the start (its own items + its published resources), not only the unit that is open.

@@ -110,7 +110,7 @@ export default function LoginPage() {
     try { access = await within<AccessSummary | typeof SLOW>(fetchAccess(userId), 12000, SLOW); }
     catch { access = SLOW; }
     if (access === SLOW) {
-      setError("We could not check your access just now. Refresh the page to try again, or sign in below.");
+      setError("We could not check your access just now. Try again in a moment, or sign in below.");
       setChecking(false);
       routing.current = false;
       return;

@@ -4,6 +4,7 @@
 // After a change the running classes move, as on the old Term breaks screen.
 // rule-policy: technical resources-group 2026-12-04 owner (RESOURCES-GROUP): holidays and term breaks from the existing tables; no configurable value.
 import { useCallback, useEffect, useMemo, useState } from "react";
+import { useDataChanged } from "@/lib/liveData";
 import { Modal, SidePopups } from "@/pages/admin/components/ui";
 import LoadingState from "@/components/ui/LoadingState";
 import SearchableSelect from "@/components/ui/SearchableSelect";
@@ -58,6 +59,8 @@ export default function ResourcesHolidaysPage() {
     // rule-policy: technical resources-group 2026-12-04 owner (RESOURCES-GROUP): display of existing data and actions; no configurable value.
     load().catch((e) => setError(e instanceof Error ? e.message : "The holidays could not be loaded.")).finally(() => setLoading(false));
   }, [load]);
+  // rule-policy: technical live-data 2026-12-10 owner (LIVE-DATA): reload after a write; no configurable value.
+  useDataChanged(() => load().catch((e) => setError(e instanceof Error ? e.message : "The holidays could not be loaded.")));
   useEffect(() => {
     rto<RtoCourse[]>("course_list").then(setCourses).catch(() => undefined);
     rto<{ rtoManager: boolean; admin: boolean }>("me").then((me) => setCanEdit(me.rtoManager || me.admin)).catch(() => undefined);

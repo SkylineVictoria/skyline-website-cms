@@ -1,3 +1,4 @@
+import { useDataChanged } from "@/lib/liveData";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import LoadingState from "@/components/ui/LoadingState";
 import ResponsiveTable from "@/components/ui/ResponsiveTable";
@@ -175,6 +176,7 @@ export default function CourseFeesPage({ courseId }: { courseId?: string } = {})
     } catch (e) { setError(e instanceof Error ? e.message : "Course fees did not load."); setCourses([]); }
   }, [courseId]);
   useEffect(() => { void load(); }, [load]);
+  useDataChanged(load); // LIVE-DATA: reload when data changes
 
   const shownCourses = useMemo(() => {
     const q = search.trim().toLowerCase();

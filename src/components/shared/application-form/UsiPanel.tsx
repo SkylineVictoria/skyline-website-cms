@@ -1,3 +1,4 @@
+import { useDataChanged } from "@/lib/liveData";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { normalizeUsi, validateUsi } from "../../../../supabase/functions/_shared/validation/identifiers";
 import { cleanUsiDocument, USI_DOCUMENTS, usiDocument, usiDocumentProblems, type UsiDocumentField } from "../../../../supabase/functions/_shared/validation/usi-documents";
@@ -71,6 +72,7 @@ export default function UsiPanel({ applicationId, usi, onUsi, beforeCall, readOn
 
   const reload = useCallback(() => usiState(applicationId).then((s) => { setState(s); setLoadError(""); }, (e: Error) => setLoadError(e.message)), [applicationId]);
   useEffect(() => { void reload(); }, [reload]);
+  useDataChanged(reload); // LIVE-DATA: reload when data changes
 
   const current = normalizeUsi(usi);
   const formatProblem = current ? validateUsi(current) : "";

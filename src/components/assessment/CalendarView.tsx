@@ -1,3 +1,4 @@
+import { useDataChanged } from "@/lib/liveData";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { Button } from "@/pages/admin/components/ui";
 import { asmCalendar, type CalendarEvent } from "@/lib/assessment/api";
@@ -28,6 +29,7 @@ export default function CalendarView({ batchId, compact = false }: { batchId?: s
     try { setEvents(await asmCalendar(from, to, batchId ?? null)); setError(""); } catch (e) { setError(e instanceof Error ? e.message : "The calendar did not load."); }
   }, [from, to, batchId]);
   useEffect(() => { void load(); }, [load]);
+  useDataChanged(load); // LIVE-DATA: reload when data changes
 
   const byDay = useMemo(() => { const m = new Map<string, CalendarEvent[]>(); for (const e of events) { const k = dayKey(e.startsAt); m.set(k, [...(m.get(k) ?? []), e]); } return m; }, [events]);
   const shift = (d: number) => { const n = new Date(Date.UTC(year, mon - 1 + d, 1)); setMonth(`${n.getUTCFullYear()}-${String(n.getUTCMonth() + 1).padStart(2, "0")}`); setSelected(null); };

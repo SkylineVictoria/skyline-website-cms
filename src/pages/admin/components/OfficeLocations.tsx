@@ -1,3 +1,4 @@
+import { useDataChanged } from "@/lib/liveData";
 import { useCallback, useEffect, useState } from "react";
 import LoadingState from "@/components/ui/LoadingState";
 import { Button, Card, Field, Select, TextInput } from "@/pages/admin/components/ui";
@@ -159,6 +160,7 @@ export function BusinessOfficesCard({ agencyId, businessName }: { agencyId: stri
     setLoaded(true);
   }, [agencyId]);
   useEffect(() => { void load(); }, [load]);
+  useDataChanged(load); // LIVE-DATA: reload when data changes
   const startEdit = () => { setDraftHead(head ?? { ...EMPTY_OFFICE }); setDraftBranches(branches); setHeadSearch(false); setError(""); setEditing(true); };
   const save = async () => {
     setBusy(true); setError("");

@@ -4,7 +4,8 @@
 // main trainer and one main room. Trainers are the course's confirmed trainers (course_trainers_set; an unticked one is removed), rooms
 // the course's rooms (course_rooms_set, migration 20261209460000). Nothing is written into classes or batches.
 // rule-policy: technical course-room-trainer 2026-12-09 owner (STAFF-BEFORE-FINISH, COURSE-ROOMS-MANY): the course's trainers and rooms come before Finish; no configurable value.
-import { useEffect, useMemo, useState } from "react";
+import { asmAdmin } from "@/lib/assessment/api";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { supabase } from "@/pages/admin/lib/supabase";
 import { rto, rtoFlow, type LocationRooms, type StaffOption } from "@/pages/admin/lib/rto";
 import { courseTrainersSet, forgetCourseTrainers, useCourseTrainers } from "@/pages/admin/lib/courseTrainers";
@@ -42,6 +43,14 @@ export function useRoomVersion(): number {
   return v;
 }
 
+// ACTIVE-TRAINERS-ONLY (owner 2026-12-10: "only active must be visible to tick"): active staff with the Trainer role. rto_admin's staff_list
+// has no isTrainer (every trainer showed "Not a trainer role"); asm_admin's has it. Unreadable = rto_admin's active staff, as before.
+// rule-policy: technical active-trainers-only 2026-12-10 owner (ACTIVE-TRAINERS-ONLY): pickers list active staff with the Trainer role; no configurable value.
+export async function activeTrainers(): Promise<StaffOption[]> {
+  try { return (await asmAdmin<StaffOption[]>("staff_list")).filter((s) => s.isTrainer); }
+  catch { return rto<StaffOption[]>("staff_list"); }
+}
+
 /** Active rooms with their location, for the pickers. */
 export function useActiveRooms(): CourseRoomOption[] | null {
   const [rooms, setRooms] = useState<CourseRoomOption[] | null>(null);
@@ -63,17 +72,19 @@ export function useCourseStaffChoice(courseId: string): CourseStaffChoice {
   const [saved, setSaved] = useState<{ roomId: string; isMain: boolean }[] | null | undefined>(undefined);
   const roomVersion = useRoomVersion();
   useEffect(() => { let live = true; void courseRooms(courseId).then((r) => { if (live) setSaved(r); }); return () => { live = false; }; }, [courseId, roomVersion]);
-  useEffect(() => { rto<StaffOption[]>("staff_list").then(setStaff).catch(() => setStaff([])); }, []);
+  useEffect(() => { activeTrainers().then(setStaff).catch(() => setStaff([])); }, []);
   const ref = useMemo(() => ({ courseId }), [courseId]);
   const ct = useCourseTrainers(ref);
   const locs = useCourseLocations(ref);
   const confirmed = useMemo(() => ct.filter((x) => x.status === "confirmed"), [ct]);
-  // Ticked at first: the course's confirmed trainers (main first).
+  // Ticked at first: the course's confirmed trainers (main first). They load after the staff list, so the ticks follow them until staff
+  // tick or untick one (they were set once to none, before the course's trainers had loaded: "0 picked").
+  const trainersTouched = useRef(false);
   useEffect(() => {
-    if (trainerIds !== null || !staff) return;
+    if (trainersTouched.current || !staff) return;
     setTrainerIds(confirmed.map((x) => x.staffId));
     setMainTrainer((confirmed.find((x) => x.isMain) ?? confirmed[0])?.staffId ?? "");
-  }, [confirmed, staff, trainerIds]);
+  }, [confirmed, staff]);
   const linked = useMemo(() => new Set([...(locs?.theory ?? []), ...(locs?.practical ?? [])].filter((l) => l.status === "confirmed").map((l) => l.locationId)), [locs]);
   // Ticked at first: the course's saved rooms; without any, the only room of a linked location (if there is just one).
   useEffect(() => {
@@ -85,11 +96,11 @@ export function useCourseStaffChoice(courseId: string): CourseStaffChoice {
   }, [rooms, saved, locs, linked, roomIds]);
   const tIds = useMemo(() => trainerIds ?? [], [trainerIds]);
   const rIds = useMemo(() => roomIds ?? [], [roomIds]);
-  const toggleTrainer = (id: string) => setTrainerIds((cur) => {
+  const toggleTrainer = (id: string) => { trainersTouched.current = true; setTrainerIds((cur) => {
     const list = cur ?? []; const next = list.includes(id) ? list.filter((x) => x !== id) : [...list, id];
     setMainTrainer((m) => (next.includes(m) ? m : next[0] ?? ""));
     return next;
-  });
+  }); };
   const toggleRoom = (id: string) => setRoomIds((cur) => {
     const list = cur ?? []; const next = list.includes(id) ? list.filter((x) => x !== id) : [...list, id];
     setMainRoom((m) => (next.includes(m) ? m : next[0] ?? ""));

@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
+import { useDataChanged } from "@/lib/liveData";
 import { PageHeading, PortalEmpty, PortalError, PortalLoading } from "@/pages/agency/components/PortalUI";
 import { supabase } from "@/pages/admin/lib/supabase";
 
@@ -20,6 +21,7 @@ export default function MyStudyPlanPage() {
   const [plans, setPlans] = useState<Plan[] | null>(null);
   const [error, setError] = useState("");
   const [reload, setReload] = useState(0);
+  useDataChanged(() => setReload((n) => n + 1));
   useEffect(() => {
     let live = true;
     void supabase.rpc("portal_my_learning").then(({ data, error: e }) => {

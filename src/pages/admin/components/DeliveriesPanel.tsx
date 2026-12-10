@@ -1,3 +1,4 @@
+import { useDataChanged } from "@/lib/liveData";
 import { useCallback, useEffect, useState } from "react";
 import { ruleNumber } from "@/lib/businessRules";
 import { supabase } from "@/pages/admin/lib/supabase";
@@ -43,6 +44,7 @@ export default function DeliveriesPanel({ tenantId }: { tenantId: string }) {
     setData(overview as Overview);
   }, [tenantId]);
   useEffect(() => { void load(); }, [load]);
+  useDataChanged(load); // LIVE-DATA: reload when data changes
 
   const call = async (command: string, args: Record<string, unknown>, done: string) => {
     setBusy(true);

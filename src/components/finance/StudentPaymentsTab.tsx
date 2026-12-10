@@ -3,6 +3,7 @@
 // instalments, staff-only notes, exceptional payments, charges, conditional fees, holds, refund requests, the overdue case with its pay
 // link, and the ledger (payments, invoices, credit notes, transactions, versions). Role-based (Admin, RTO Manager, CEO, Accountant; Switch
 // view is read only); every rule is the database's and its messages are shown as they are.
+import { useDataChanged } from "@/lib/liveData";
 import { useCallback, useEffect, useState } from "react";
 import LoadingState from "@/components/ui/LoadingState";
 import { Card } from "@/pages/admin/components/ui";
@@ -28,6 +29,7 @@ export default function StudentPaymentsTab({ studentId }: { studentId: string })
     } catch (e) { setError(errorText(e, "Payments could not be loaded.")); }
   }, [studentId]);
   useEffect(() => { void load(); }, [load]);
+  useDataChanged(load); // LIVE-DATA: reload when data changes
   if (error && !data) return <p role="alert" className="rounded-lg border border-background-300 p-3 text-sm text-foreground-700">{error}</p>;
   if (!data) return <LoadingState label="Loading payments…" />;
   const can = canFrom(data.roles);

@@ -1,3 +1,4 @@
+import { useDataChanged } from "@/lib/liveData";
 import { useCallback, useEffect, useState } from "react";
 import { myHours, type TrainerHoursRow } from "@/lib/hrmsApi";
 
@@ -18,6 +19,7 @@ export default function MyHoursSummary({ refreshKey = 0 }: { refreshKey?: number
     try { setError(""); setR(await myHours(from, to)); } catch (e) { setError(e instanceof Error ? e.message : "Your hours could not be loaded."); }
   }, [from, to]);
   useEffect(() => { void load(); }, [load, refreshKey]);
+  useDataChanged(load); // LIVE-DATA: reload when data changes
   const noPunch = r?.flags.filter((f) => f.kind === "class_no_punch") ?? [];
   const noOut = r?.flags.filter((f) => f.kind === "no_punch_out") ?? [];
   return (

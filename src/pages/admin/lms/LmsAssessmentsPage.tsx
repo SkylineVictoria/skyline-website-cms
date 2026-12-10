@@ -1,5 +1,6 @@
 import LoadingState from "@/components/ui/LoadingState";
 import { useCallback, useEffect, useMemo, useState } from "react";
+import { useDataChanged } from "@/lib/liveData";
 import { splitBySetup } from "@/pages/admin/lms/setupGate";
 import UnfinishedSetup from "@/pages/admin/lms/UnfinishedSetup";
 import ListPane from "@/pages/admin/components/ListPane";
@@ -37,6 +38,7 @@ export default function LmsAssessmentsPage() {
     }catch(e){setError(e instanceof Error?e.message:"Unable to load assessment records");}
   },[]);
   useEffect(()=>{void load();},[load]);
+  useDataChanged(load);
   useEffect(()=>{
     if(!courseId){setUnits([]);setUnitId("");return;}
     let active=true;

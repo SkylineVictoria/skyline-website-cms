@@ -1,3 +1,4 @@
+import { useDataChanged } from "@/lib/liveData";
 import { useCallback, useEffect, useState } from "react";
 import LoadingState from "@/components/ui/LoadingState";
 import { Link } from "react-router-dom";
@@ -26,6 +27,7 @@ export default function TicketView({ id, backTo }: { id: string; backTo: string 
     try { setData(await getTicket(id)); setError(""); } catch (e) { setError(e instanceof Error ? e.message : "We could not load this ticket."); }
   }, [id]);
   useEffect(() => { void load(); }, [load]);
+  useDataChanged(load); // LIVE-DATA: reload when data changes
   const isHandler = data?.isHandler ?? false, requesterEmail = data?.ticket.requesterEmail ?? null, studentId = data?.ticket.studentId ?? null, requesterRole = data?.ticket.requesterRole ?? "agent";
   useEffect(() => {
     if (!isHandler) return undefined;

@@ -1,3 +1,4 @@
+import { useDataChanged } from "@/lib/liveData";
 import AxcelerateBadge from "@/components/axcelerate/AxcelerateBadge";
 import LoadingState from "@/components/ui/LoadingState";
 import { useCallback, useEffect, useState } from "react";
@@ -65,6 +66,7 @@ function SimpleEmployeePage({ onStatus }: { onStatus: (status: string) => void }
     catch (e) { setError(e instanceof Error ? e.message : "The employee could not be loaded."); }
   }, [id, onStatus]);
   useEffect(() => { void load(); }, [load]);
+  useDataChanged(load); // LIVE-DATA: reload when data changes
 
   const act = async (work: () => Promise<unknown>, done: string) => {
     if (busy) return;

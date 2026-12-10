@@ -1,6 +1,7 @@
 // PORTAL-MENU-SPLIT (owner, 2026-12-04: "Attendance should be My attendance"): the student's units finished, attendance and assessment
 // results, what was the Progress & attendance tab of My record.
 import { useEffect, useState } from "react";
+import { useDataVersion } from "@/lib/liveData";
 import ProgressList, { type Progress } from "@/components/assessment/ProgressList";
 import StudyProgress, { type ProgressCourse } from "@/pages/admin/components/StudyProgress";
 import { asmStudent } from "@/lib/assessment/api";
@@ -17,8 +18,9 @@ export default function MyAttendancePage() {
   const [resultsFailed, setResultsFailed] = useState(false);
   // STAY-ON-SCREEN (owner, 2026-12-04): an assessment result opens in a drawer over this page
   const [openId, setOpenId] = useState<string | null>(null);
-  useEffect(() => { void supabase.rpc("student_my_progress").then(({ data }) => setCourses((data ?? []) as ProgressCourse[])); }, []);
-  useEffect(() => { void asmStudent<Progress>("progress").then(setResults).catch(() => setResultsFailed(true)); }, []);
+  const dataVersion = useDataVersion();
+  useEffect(() => { void supabase.rpc("student_my_progress").then(({ data }) => setCourses((data ?? []) as ProgressCourse[])); }, [dataVersion]);
+  useEffect(() => { void asmStudent<Progress>("progress").then(setResults).catch(() => setResultsFailed(true)); }, [dataVersion]);
   // rule-policy: technical portal-menu-split 2026-12-04 owner (PORTAL-MENU-SPLIT): portal menu and page names; no configurable value.
   return <div data-testid="my-attendance">
     {/* // rule-policy: technical portal-menu-split 2026-12-04 owner (PORTAL-MENU-SPLIT): portal menu and page names; no configurable value. */}

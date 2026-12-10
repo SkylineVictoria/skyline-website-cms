@@ -1,3 +1,4 @@
+import { useDataChanged } from "@/lib/liveData";
 import { useCallback, useEffect, useState } from "react";
 import { useSearchParams } from "react-router-dom";
 import { AdminError, AdminLoading, PageHeader } from "@/pages/admin/components/ui";
@@ -13,6 +14,7 @@ export default function TimesheetsPage() {
     try { setError(""); setTeam(await myTeam()); } catch (e) { setError(e instanceof Error ? e.message : "The timesheets could not be loaded."); }
   }, []);
   useEffect(() => { void load(); }, [load]);
+  useDataChanged(load); // LIVE-DATA: reload when data changes
   return (
     <div>
       <PageHeader breadcrumb="HRMS" title="Timesheets" description="Hours worked, breaks, leave and public holidays per pay period. The manager or HR approves each timesheet; HR locks the period, which accrues leave, and exports it to Xero." />

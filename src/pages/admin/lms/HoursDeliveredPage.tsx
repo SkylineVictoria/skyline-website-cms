@@ -4,6 +4,7 @@
 // The hours come from the timetable (each class's planned length); nothing is typed. Admin / RTO Manager see every batch, a trainer their own.
 import LoadingState from "@/components/ui/LoadingState";
 import { useCallback, useEffect, useMemo, useState } from "react";
+import { useDataChanged } from "@/lib/liveData";
 import { supabase } from "@/pages/admin/lib/supabase";
 import { Column, FourColumn, Pick } from "@/pages/admin/lms/FourColumn";
 import { fmtDate, inputClass } from "@/pages/admin/lms/fourColumnKit";
@@ -86,6 +87,7 @@ export default function HoursDeliveredPage({ view }: { view?: { title: string; e
     setUnit(data as UnitDetail);
   }, [unitId]);
   useEffect(() => { void loadUnit(); }, [loadUnit]);
+  useDataChanged(() => Promise.all([loadUnit(), loadBatch(), loadOverview()]));
 
   const reloadAll = async () => { await Promise.all([loadUnit(), loadBatch(), loadOverview()]); };
   // rule-policy: technical reschedule-only 2026-12-06 owner (RESCHEDULE-ONLY): no mark delivered; a class not run yet is rescheduled; no configurable value.

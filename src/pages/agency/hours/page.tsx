@@ -4,6 +4,7 @@
 // upcoming, rescheduled (the old time struck through, the new time and why), or waiting for a new time. Data: portal_my_delivery.
 // rule-policy: technical my-hours 2026-12-06 owner (MY-HOURS): the student's own units and classes, read only; no configurable value.
 import { useEffect, useMemo, useState } from "react";
+import { useDataVersion } from "@/lib/liveData";
 import { supabase } from "@/pages/admin/lib/supabase";
 import { PageHeading, PortalError, PortalLoading } from "@/pages/agency/components/PortalUI";
 
@@ -42,15 +43,16 @@ export default function MyHoursPage() {
   const [units, setUnits] = useState<Unit[] | null>(null);
   const [error, setError] = useState("");
   const [open, setOpen] = useState<string>("");
+  const dataVersion = useDataVersion();
   useEffect(() => {
     void supabase.rpc("portal_my_delivery").then(({ data, error: e }) => {
       if (e) { setError(e.message); setUnits([]); return; }
       const list = (data as Unit[]) ?? [];
       setUnits(list);
       const today = new Date().toISOString().slice(0, 10);
-      setOpen((list.find((u) => (u.start ?? "") <= today && (u.end ?? "9999") >= today) ?? list[0])?.unitBatchId ?? "");
+      setOpen((old) => old && list.some((u) => u.unitBatchId === old) ? old : (list.find((u) => (u.start ?? "") <= today && (u.end ?? "9999") >= today) ?? list[0])?.unitBatchId ?? "");
     });
-  }, []);
+  }, [dataVersion]);
   const changes = useMemo(() => (units ?? []).flatMap((u) => u.classes.filter((c) => (c.movedFrom && c.state !== "delivered" && c.state !== "replaced") || c.state === "waiting").map((c) => ({ u, c }))), [units]);
   // rule-policy: technical leave-class-moves 2026-12-06 owner (LEAVE-CLASS-MOVES): student and trainer class view states; no configurable value.
   return <div data-testid="my-hours">

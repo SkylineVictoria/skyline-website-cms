@@ -3,6 +3,7 @@
 // it within the deadline (finance.refund_deadline_days after approval): back to the card through the payments function (Stripe), or by
 // recording an electronic refund, in one or more transactions. The student is told when it is paid.
 // rule-policy: technical payment-charts-ui 2026-12-09 owner (PAYMENT-CHARTS): the refund screen; every rule is checked by finance_refund_admin / finance_refund_prepare.
+import { useDataChanged } from "@/lib/liveData";
 import { useCallback, useEffect, useState } from "react";
 import LoadingState from "@/components/ui/LoadingState";
 import Drawer from "@/components/ui/Drawer";
@@ -82,6 +83,7 @@ export function RefundPanel({ id, roles, onChanged }: { id: string; roles: RoleS
     catch (e) { setError(errorText(e, "The refund could not be loaded.")); }
   }, [id]);
   useEffect(() => { void load(); }, [load]);
+  useDataChanged(load); // LIVE-DATA: reload when data changes
   if (!r) return <div className="py-4">{error ? <ErrorBox text={error} /> : <LoadingState label="Loading the refund" />}</div>;
   const s = statusOf(R_STATUS, r.status);
   const changed = (x: Refund) => { setR(x); onChanged(); };

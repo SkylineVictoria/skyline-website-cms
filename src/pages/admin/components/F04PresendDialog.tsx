@@ -1,3 +1,4 @@
+import { useDataChanged } from "@/lib/liveData";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import F04Wizard, { type F04PrefillControls } from "@/components/signing/F04Wizard";
 import { answersOf, choiceUnnamed, readChoice, POSITIONS, type F04Draft } from "@/components/signing/f04WizardLogic";
@@ -80,6 +81,7 @@ export default function F04PresendDialog({ agencyId, agencyName, onClose, onSent
     } catch (e) { setError(e instanceof Error ? e.message : "The application could not be prepared."); }
   }, [agencyId]);
   useEffect(() => { void load(); }, [load]);
+  useDataChanged(load); // LIVE-DATA: reload when data changes
 
   const view = useMemo(() => {
     if (!opened) return null;

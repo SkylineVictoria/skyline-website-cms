@@ -1,3 +1,4 @@
+import { useDataChanged } from "@/lib/liveData";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import F04Wizard, { type F04ReviewAgreement } from "@/components/signing/F04Wizard";
 import { reviewFields } from "@/components/signing/f04WizardLogic";
@@ -31,6 +32,7 @@ export default function F04ReviewDialog({ onboardingId, agencyName, onClose, onD
     try { setReview(await getApplicationReview(onboardingId)); setError(""); } catch (e) { setError(e instanceof Error ? e.message : "The application could not be opened."); }
   }, [onboardingId]);
   useEffect(() => { void load(); }, [load]);
+  useDataChanged(load); // LIVE-DATA: reload when data changes
 
   const view = useMemo(() => {
     if (!review) return null;

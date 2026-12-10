@@ -4,6 +4,7 @@
 // labelled Reschedule button. The database scopes the list (public.class_reschedule_board: admins every class, a trainer their own)
 // and checks every move (class_reschedule_can). Classes are never cancelled (CLASS-NEVER-CANCELLED).
 import { useCallback, useEffect, useMemo, useState } from "react";
+import { useDataChanged } from "@/lib/liveData";
 import LoadingState from "@/components/ui/LoadingState";
 import CantRunDialog from "@/pages/admin/components/rto/CantRunDialog";
 import RescheduleClassDialog from "@/pages/admin/lms/RescheduleClassDialog";
@@ -35,6 +36,7 @@ export default function RescheduleClassesPage({ title = "Reschedule classes", ey
     });
   }, [days]);
   useEffect(() => { load(); }, [load]);
+  useDataChanged(load);
 
   const match = useCallback((r: BoardRow) => {
     const q = search.trim().toLowerCase();

@@ -1,3 +1,4 @@
+import { useDataChanged } from "@/lib/liveData";
 import { useCallback, useEffect, useState } from "react";
 import LoadingState from "@/components/ui/LoadingState";
 import { Button, Field, Select, TextArea, TextInput } from "@/pages/admin/components/ui";
@@ -21,6 +22,7 @@ export default function MyLeave() {
     catch (e) { setError(e instanceof Error ? e.message : "Your leave could not be loaded."); }
   }, []);
   useEffect(() => { void load(); }, [load]);
+  useDataChanged(load); // LIVE-DATA: reload when data changes
   // LEAVE-CLASS-MOVES (owner 2026-12-06): the trainer's classes on the leave days, each needing a new time before the request is sent.
   const [classes, setClasses] = useState<LeaveClass[]>([]);
   const [picks, setPicks] = useState<Record<string, LeaveClassMove>>({});

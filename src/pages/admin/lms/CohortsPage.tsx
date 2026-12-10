@@ -1,4 +1,6 @@
 import { useCallback, useEffect, useMemo, useState, useRef } from "react";
+import { useBatchProblems, problemText } from "@/pages/admin/lib/batchProblems";
+import { useDataChanged } from "@/lib/liveData";
 import { enrolmentTag } from "@/pages/admin/lib/enrolmentPause";
 import { Link, useLocation } from "react-router-dom";
 import SearchableSelect from "@/components/ui/SearchableSelect";
@@ -25,6 +27,7 @@ import ChangeBatch from "@/pages/admin/lms/ChangeBatch";
 import BatchUnitCycles from "@/pages/admin/lms/BatchUnitCycles";
 import { rto, rtoFlow, type LocationRooms, type RtoCourse, type StaffOption } from "@/pages/admin/lib/rto";
 import BatchResourcesPanel from "@/pages/admin/lms/BatchResourcesPanel";
+import BatchStaffSetup, { type StaffPick } from "@/pages/admin/lms/BatchStaffSetup";
 
 type CohortType = "regular" | "prerequisite" | "catch_up";
 interface Slot { name: string; days: number[]; start: string; end: string }
@@ -92,6 +95,8 @@ async function saveDraftCalendar(batchId: string, draft: DraftDates[]) {
 /** STUDENTS-BATCH-DRAWER (owner, 2026-12-07: "don't open a new page, only a drawer"): `focusBatch` = shown in a drawer, opened on that batch. */
 export default function CohortsPage({ focusBatch }: { focusBatch?: string } = {}) {
   const focus = useRef(focusBatch);
+  // LIVE-DATA: a reload after a change elsewhere keeps the batch picked and does not close catch-ups again (that write would announce a change)
+  const liveReload = useRef(false);
   // COHORTS-DRAWER-OPEN (owner, 2026-12-07: "don't deactivate all, let it be open"; replaces COHORTS-DRAWER-LOCKED): in the Students list's drawer
   // the clicked batch (its course and CoE / VoE) is shown first; every other course and batch can still be picked.
   // rule-policy: technical cohorts-drawer-open 2026-12-07 owner (COHORTS-DRAWER-OPEN): the drawer opens on the clicked batch; everything stays clickable; layout only, no configurable value.
@@ -257,14 +262,14 @@ export default function CohortsPage({ focusBatch }: { focusBatch?: string } = {}
   const [detailView, setDetailView] = useState<"week" | "delivered" | "calendar">("week");
   // BATCH-STUDENTS-POPUP (owner, 2026-12-03): the student count on a batch opens its students and their enrolment view.
   const [studentsOf, setStudentsOf] = useState<{ id: string; title: string } | null>(null);
-  const [shrunk, setShrunk] = useState<{ courses?: boolean; intakes?: boolean; batches?: boolean }>(() => {
-    try { return JSON.parse(localStorage.getItem("cohort-columns") ?? "{}") as { courses?: boolean; intakes?: boolean; batches?: boolean }; } catch { return {}; }
-  });
+  // COHORTS-DEFAULT-VIEW (owner 2026-12-10: "make this the default view, don't open all"): the page always opens with Courses shown and the
+  // CoE / VoE and Batches columns folded to strips, next to the batch; a column opened stays open until the page is left.
+  // rule-policy: technical cohorts-default-view 2026-12-10 owner (COHORTS-DEFAULT-VIEW): layout only, no configurable value.
+  const [shrunk, setShrunk] = useState<{ courses?: boolean; intakes?: boolean; batches?: boolean }>({ intakes: true, batches: true });
   // SHRINK-ALL (owner, 2026-12-02: "minimising one minimises its parent and grandparents too"): Batches folds Intakes and Courses with it.
   const shrink = (k: "courses" | "intakes" | "batches", v: boolean) => setShrunk((m) => {
     const up = !v ? [k] : k === "batches" ? ["batches", "intakes", "courses"] : k === "intakes" ? ["intakes", "courses"] : ["courses"];
     const next = { ...m, ...Object.fromEntries(up.map((x) => [x, v])) };
-    try { localStorage.setItem("cohort-columns", JSON.stringify(next)); } catch { /* per-viewer convenience only */ }
     return next;
   });
   const strip = (label: string, open: () => void) => <div className="flex flex-col items-center gap-2 rounded-xl border border-background-200 bg-background-50 py-2 shadow-sm lg:min-h-[12rem]">
@@ -293,7 +298,7 @@ export default function CohortsPage({ focusBatch }: { focusBatch?: string } = {}
     const [{ data, error: e }, g, w] = await Promise.all([supabase.rpc("cohorts_overview"), supabase.rpc("cohort_groups_overview"), supabase.rpc("imported_waiting")]);
     setImportWaiting(w.error ? {} : (w.data ?? {}) as Record<string, number>);
     // rule-policy: technical catch-up-deferred-only 2026-12-03 owner (CATCH-UP-DEFERRED-ONLY): finished catch-up batches closed and listed; no configurable value.
-    await supabase.rpc("catch_up_close_finished");
+    if (!liveReload.current) await supabase.rpc("catch_up_close_finished");
     const fin = await supabase.rpc("catch_up_finished_ids");
     FINISHED_CATCH_UPS = new Set(((fin.data ?? []) as string[]));
     if (e || g.error) { setError((e ?? g.error)?.message ?? "Cohorts did not load."); setLoadState((s) => s === "done" ? s : "failed"); return; }
@@ -302,7 +307,7 @@ export default function CohortsPage({ focusBatch }: { focusBatch?: string } = {}
     // rule-policy: technical resource-calendar 2026-12-03 owner (RESOURCE-CALENDAR): a link straight to a batch; no configurable value.
     const want = focus.current ?? new URLSearchParams(window.location.search).get("batch");
     const hit = want ? ((data ?? []) as Cohort[]).find((r) => r.id === want) : undefined;
-    if (hit) { if (hit.courseId) setPickCourse(hit.courseId); if (hit.courseId && hit.calendar) setPickIntake((m) => ({ ...m, [hit.courseId!]: hit.calendar! }));
+    if (hit && !liveReload.current) { if (hit.courseId) setPickCourse(hit.courseId); if (hit.courseId && hit.calendar) setPickIntake((m) => ({ ...m, [hit.courseId!]: hit.calendar! }));
       // STUDENTS-BATCH-DRAWER (owner, 2026-12-07: "don't open this popup in the drawer by default, without the user clicking"): in the drawer the
       // batch's course and intake are shown; its window opens only when the batch is clicked.
       // rule-policy: technical students-batch-drawer 2026-12-07 owner (STUDENTS-BATCH-DRAWER): a batch chip on the Students list opens the batch in a drawer over the list; layout only, no configurable value.
@@ -315,10 +320,8 @@ export default function CohortsPage({ focusBatch }: { focusBatch?: string } = {}
     const cals = await Promise.all(list.map(async (x) => [x.id, ((await supabase.rpc("cohort_group_calendar", { p_group: x.id })).data ?? null) as IntakeCalendar | null] as const));
     setCalendars(Object.fromEntries(cals.filter(([, c]) => c)) as Record<string, IntakeCalendar>);
   }, []);
-  useEffect(() => {
-    void load();
-    rto<{ rtoManager: boolean; admin: boolean }>("me").then((me) => setCanManage(me.rtoManager || me.admin)).catch(() => undefined);
-    rto<RtoCourse[]>("course_list").then(async (list) => {
+  const loadCourses = useCallback(() => {
+    void rto<RtoCourse[]>("course_list").then(async (list) => {
       setCourses(list);
       // Ready for a regular cohort: a CoE or VoE master calendar saved and that week booked (weekly / daily timetable).
       const out: Record<string, boolean> = {};
@@ -337,7 +340,18 @@ export default function CohortsPage({ focusBatch }: { focusBatch?: string } = {}
       setHasPrereq(pres);
       setCoursesLoaded(true);
     }).catch(() => { setReady((r) => r ?? {}); setCoursesLoaded(true); });
-  }, [load]);
+  }, []);
+  useEffect(() => {
+    void load();
+    rto<{ rtoManager: boolean; admin: boolean }>("me").then((me) => setCanManage(me.rtoManager || me.admin)).catch(() => undefined);
+    loadCourses();
+  }, [load, loadCourses]);
+  useDataChanged(() => {
+    liveReload.current = true;
+    void load().finally(() => { liveReload.current = false; });
+    loadCourses();
+    setStaffTick((t) => t + 1);
+  });
   const current = rows.find((r) => r.id === selected) ?? null;
   const remove = async (c: Cohort) => {
     setError(""); setNotice("");
@@ -619,18 +633,21 @@ export default function CohortsPage({ focusBatch }: { focusBatch?: string } = {}
               <button type="button" title="Units by cycle" aria-label={`Units by cycle: ${c.name || kind}`} onClick={() => setCyclesOf(c)} data-testid="batch-cycles-icon"
                 className="rounded-md p-1 text-foreground-500 hover:bg-primary-50 hover:text-primary-700"><i className="ri-calendar-2-line" aria-hidden="true" /></button>
               {/* // rule-policy: technical batch-own-calendar 2026-12-06 owner (BATCH-OWN-CALENDAR): units by cycle and the batch's own calendar; layout only, the server checks dates. */}
-              {canManage && !endedCatchUp(c) ? statusSelect(c, studentsOf(c), true) : null}</span>
+              {needsStaff(c) ? notActiveChip : canManage && !endedCatchUp(c) ? statusSelect(c, studentsOf(c), true) : null}</span>
             <button type="button" aria-current={item === c.id ? "true" : undefined} onClick={() => setPickItem((m) => ({ ...m, [g.id]: c.id }))}
               className={`flex w-full items-center gap-2 rounded-lg px-3 py-2.5 text-left ${item === c.id ? (cal === "coe" ? "bg-primary-50 ring-1 ring-primary-200" : "bg-sky-50 ring-1 ring-sky-200") : "hover:bg-background-100"} ${inactive[c.id] ? "opacity-60" : ""}`}>
               <span className="min-w-0 flex-1">
                 <span className="flex items-center justify-between gap-2"><span className="truncate text-sm font-semibold text-foreground-950">{kind}{c.type !== "regular" && c.unitCode ? ` · ${c.unitCode}` : ""}</span>
                   {/* // rule-policy: technical batch-deactivate 2026-12-06 owner (BATCH-DEACTIVATE): room for the status drop-down; layout only. */}
-                  {canManage && !endedCatchUp(c) ? <span className="w-[104px] shrink-0" aria-hidden="true" /> : <span className="mr-7"><StatusChip students={studentsOf(c)} held={!!inactive[c.id]} ended={endedCatchUp(c)} /></span>}</span>
+                  {canManage && !endedCatchUp(c) || needsStaff(c) ? <span className="w-[104px] shrink-0" aria-hidden="true" /> : <span className="mr-7"><StatusChip students={studentsOf(c)} held={!!inactive[c.id]} ended={endedCatchUp(c)} /></span>}</span>
                 <span className="flex items-center gap-1.5 text-xs text-foreground-500">{c.start ? fmt(c.start) : "—"} – {c.end ? fmt(c.end) : "—"}{c.id in hold ? <HoldBadge tentative={hold[c.id]} /> : null}</span>
                 {/* // rule-policy: technical batch-own-staff 2026-12-09 owner (BATCH-OWN-STAFF): the batch's own room and trainer shown; layout only, no configurable value. */}
                 <span className="block truncate text-[11px] text-foreground-600" data-testid="batch-staff">
                   <i className="ri-user-star-line mr-0.5" aria-hidden="true" />{batchStaff[c.id]?.trainer ? trainerNames[batchStaff[c.id]!.trainer!] ?? "A trainer" : <span className="text-amber-800">No trainer</span>}
                   <span className="mx-1 text-foreground-300">·</span><i className="ri-door-open-line mr-0.5" aria-hidden="true" />{batchStaff[c.id]?.room ? roomNames[batchStaff[c.id]!.room!] ?? "A room" : <span className="text-amber-800">No room</span>}</span>
+                {/* // rule-policy: technical batch-needs-staff 2026-12-10 owner (BATCH-NEEDS-STAFF): a Regular batch without its trainer and room takes no students; layout only. */}
+                {c.type === "regular" && c.id in batchStaff && !(batchStaff[c.id]?.trainer && batchStaff[c.id]?.room) ? <span className="mt-0.5 inline-flex items-center gap-1 rounded-full bg-red-100 px-2 py-0.5 text-[11px] font-bold text-red-800" data-testid="batch-needs-staff">
+                  <i className="ri-error-warning-line" aria-hidden="true" />Set trainer and room to activate</span> : null}
                 {/* // rule-policy: technical parallel-batches 2026-12-02 owner (PARALLEL-BATCHES): seats shown and edited; the server checks them when placing. No configurable value. */}
                 <span className={`block text-xs font-semibold ${seats[c.id]?.allowed && (seats[c.id]?.filled ?? 0) >= (seats[c.id]?.allowed ?? 0) ? "text-red-700" : "text-foreground-700"}`}>
                   {/* // rule-policy: technical batch-students-popup 2026-12-03 owner (BATCH-STUDENTS-POPUP): the student count opens the batch's students; layout only, no configurable value. */}
@@ -655,8 +672,8 @@ export default function CohortsPage({ focusBatch }: { focusBatch?: string } = {}
                   <button type="button" onClick={() => void saveSeats()} className="font-semibold text-primary-700 hover:underline">Save</button>
                   <button type="button" onClick={() => setSeatEdit(null)} className="text-foreground-600 hover:underline">Cancel</button></span>
               // rule-policy: technical parallel-batches 2026-12-02 owner (PARALLEL-BATCHES): the default seat count offered; the server keeps the same default. No configurable value.
-              : <button type="button" onClick={() => setSeatEdit({ id: c.id, value: String(seats[c.id]?.allowed ?? 10) })}
-                  className="mb-1 ml-3 inline-flex items-center gap-1 text-[11px] font-semibold text-primary-700 hover:underline"><i className="ri-armchair-line" aria-hidden="true" />Set seats</button>) : null}</li>)}
+              : <button type="button" disabled={needsStaff(c)} onClick={() => setSeatEdit({ id: c.id, value: String(seats[c.id]?.allowed ?? 10) })}
+                  className="mb-1 ml-3 disabled:pointer-events-none disabled:opacity-40 inline-flex items-center gap-1 text-[11px] font-semibold text-primary-700 hover:underline"><i className="ri-armchair-line" aria-hidden="true" />Set seats</button>) : null}</li>)}
         </ul>}
         {g && catchNeed[g.id]?.length ? <div className="m-2 rounded-md border border-red-200 bg-white p-2" aria-label="Needs catch-up">
           <p className="text-[11px] font-semibold text-red-800">Needs catch-up ({catchNeed[g.id].length})</p>
@@ -679,10 +696,14 @@ export default function CohortsPage({ focusBatch }: { focusBatch?: string } = {}
           return <>
             <div className="mb-3 flex flex-wrap items-center gap-2">
               {tag(cal)}<span className="font-semibold text-foreground-950">{l.kind}{c.type !== "regular" && c.unitCode ? ` · ${c.unitCode}` : ""}</span>
-              <StatusChip students={studentsOf(c)} held={held} ended={endedCatchUp(c)} />
+              {needsStaff(c) ? notActiveChip : <StatusChip students={studentsOf(c)} held={held} ended={endedCatchUp(c)} />}
+              {/* // rule-policy: technical batch-problem-flags 2026-12-10 owner (BATCH-PROBLEM-FLAGS): display only; no configurable value. */}
+              {problems.byBatch[c.id] ? <span data-testid="batch-needs-fix" className="inline-flex items-center gap-1 rounded-full bg-red-600 px-2 py-0.5 text-[11px] font-bold text-white" title="Pick a trainer / room in the week's red boxes">
+                <i className="ri-error-warning-line" aria-hidden="true" />Needs fixing: {problemText(problems.byBatch[c.id])}</span> : null}
               <span className="text-xs text-foreground-500">{c.start ? fmt(c.start) : "—"} – {c.end ? fmt(c.end) : "—"}</span>
               {/* // rule-policy: technical parallel-batches 2026-12-02 owner (PARALLEL-BATCHES): seats shown and edited; the server checks them when placing. No configurable value. */}
               {/* PARALLEL-BATCHES (owner, 2026-12-02): Allowed / Filled, and the batch's seats (blank: its room's capacity) */}
+              <span className={`flex flex-1 flex-wrap items-center gap-2${lockCls(c)}`} inert={needsStaff(c) || undefined}>
               {c.type !== "catch_up" ? (seatEdit?.id === c.id
                 ? <span className="inline-flex items-center gap-1 text-xs">Seats
                     <input type="number" min={1} max={1000} autoFocus value={seatEdit.value} onChange={(e) => setSeatEdit({ id: c.id, value: e.target.value })}
@@ -703,10 +724,17 @@ export default function CohortsPage({ focusBatch }: { focusBatch?: string } = {}
                 <Link to={`/admin/lms/batch/${c.id}`} className={act} data-testid="open-batch-drawer"><i className="ri-layout-right-line" aria-hidden="true" />Open batch</Link>
                 <button type="button" className={act} onClick={() => { setOpenTab("units"); setSelected(c.id); }} title="Units plan, students and exceptions"><i className="ri-team-line" aria-hidden="true" />Units &amp; students</button>
               </span>
+              </span>
             </div>
             {/* BATCH-OWN-STAFF (owner 2026-12-09): this batch's own room and trainer, changed here (whole batch, from a date or one class). */}
             {/* // rule-policy: technical batch-own-staff 2026-12-09 owner (BATCH-OWN-STAFF): batch_resources_set holds the rules; no configurable value. */}
-            <div className="mb-3"><BatchResourcesPanel key={c.id} batchId={c.id} canManage={canManage} onChanged={() => setStaffTick((n) => n + 1)} /></div>
+            {/* // rule-policy: technical batch-needs-staff 2026-12-10 owner (ASSIGN-SETS-STAFF): a batch without its trainer and room is activated by Assign batch only; layout only. */}
+            {needsStaff(c) ? <div className="mb-3 rounded-lg border border-amber-300 bg-amber-50 px-3 py-2.5 text-sm text-amber-900" data-testid="batch-not-active-note">
+              <p className="font-bold"><i className="ri-lock-line mr-1" aria-hidden="true" />Not active yet</p>
+              <p className="mt-0.5 text-xs">This batch becomes active when its first student is assigned: the course&rsquo;s &ldquo;to assign&rdquo; asks for the batch&rsquo;s trainer and room first, then places the student.</p>
+            </div> : null}
+            {needsStaff(c) ? null : <div>
+            {needsStaff(c) ? null : <div className="mb-3"><BatchResourcesPanel key={c.id} batchId={c.id} canManage={canManage} cards={false} onChanged={() => setStaffTick((n) => n + 1)} /></div>}
             {/* // rule-policy: technical batch-detail-tabs 2026-12-03 owner (BATCH-DETAIL-TABS): two views of the batch behind tabs; layout only, no configurable value. */}
             <div className="mb-3 inline-flex rounded-lg border border-background-300 bg-background-100 p-0.5" role="tablist" aria-label="Batch view">
               {([["week", "ri-calendar-schedule-line", "Session weekly timetable"], ["delivered", "ri-checkbox-circle-line", "Sessions delivered"],
@@ -735,6 +763,7 @@ export default function CohortsPage({ focusBatch }: { focusBatch?: string } = {}
             /* CLASS-DELIVERY (owner, 2026-12-02): the batch's classes delivered, day by day, with Punch in. */
             : <section className="rounded-lg border border-background-200 p-3" aria-label="Sessions delivered">
               <BatchDelivery key={`d-${c.id}`} batchId={c.id} /></section>}
+            </div>}
           </>;
         })()}
       </div> : null}
@@ -784,6 +813,46 @@ export default function CohortsPage({ focusBatch }: { focusBatch?: string } = {}
   const [roomNames, setRoomNames] = useState<Record<string, string>>({});
   const [trainerNames, setTrainerNames] = useState<Record<string, string>>({});
   const [staffTick, setStaffTick] = useState(0);
+  // BATCH-NEEDS-STAFF (owner 2026-12-10): a Regular batch takes students only with its trainer and room. ASSIGN-SETS-STAFF (owner 2026-12-10:
+  // "don't allow this batch to be activated [from the batch]; when a student needs to be assigned, first the trainer and room get assigned,
+  // then the same flow activates the batch"): Assign batch asks for the side's Regular batch trainer and room first (step 1 there).
+  // rule-policy: technical batch-needs-staff 2026-12-10 owner (BATCH-NEEDS-STAFF): the Regular batches of each course side with their trainer and room; no configurable value.
+  // BATCH-PROBLEM-FLAGS (owner 2026-12-10): batches with booked classes missing a trainer / room are flagged on the batch and its course.
+  const problems = useBatchProblems(canManage);
+  const fixChip = (n: number, title: string) => <span title={title} data-testid="needs-fix" className="inline-flex shrink-0 items-center gap-1 rounded-full bg-red-600 px-2 py-0.5 text-[11px] font-bold text-white">
+    <i className="ri-error-warning-line" aria-hidden="true" />{n > 1 ? `${n} batches need fixing` : "Needs fixing"}</span>;
+  const [regularStaff, setRegularStaff] = useState<Record<string, { id: string; room: string | null; trainer: string | null }[]>>({});
+  useEffect(() => {
+    let live = true;
+    // rule-policy: technical batch-needs-staff 2026-12-10 owner (BATCH-NEEDS-STAFF): the Regular batches of each course side; no configurable value.
+    void supabase.from("intake_batches").select("id,course_id,calendar,room_id,default_trainer_id").is("archived_at", null).eq("cohort_type", "regular").then(({ data }) => {
+      if (!live) return;
+      const m: Record<string, { id: string; room: string | null; trainer: string | null }[]> = {};
+      for (const b of (data ?? []) as { id: string; course_id: string; calendar: string | null; room_id: string | null; default_trainer_id: string | null }[]) {
+        const k = `${b.course_id}:${(b.calendar ?? "").toLowerCase()}`;
+        (m[k] ??= []).push({ id: b.id, room: b.room_id, trainer: b.default_trainer_id });
+      }
+      setRegularStaff(m);
+    });
+    return () => { live = false; };
+  }, [staffTick]);
+  /** The side's Regular batches still needing a trainer and room, when none of them has both (else none). */
+  const unstaffed = (courseId: string, cal: "coe" | "voe") => {
+    const l = regularStaff[`${courseId}:${cal}`] ?? [];
+    return l.some((b) => b.room && b.trainer) ? [] : l;
+  };
+  // BATCH-NOT-ACTIVE-UNTIL-STAFF (owner 2026-12-10: "It should not be active before trainer and room"; "show only the place where the admin
+  // needs to click, the rest lighter and not clickable"): a Regular or Catch-up batch without its trainer and room reads Not active; its
+  // detail shows Step 1 only, everything else greyed out and not clickable.
+  // rule-policy: technical batch-needs-staff 2026-12-10 owner (BATCH-NEEDS-STAFF): a batch without its trainer and room is not active; no configurable value.
+  // STAFF-GONE-STAYS-ACTIVE (owner 2026-12-10: "the trainer went inactive and it deactivated the batch, which is wrong: the batch has a
+  // student, it must stay active"): only a batch with no students yet waits for its trainer and room; one with students stays active and
+  // its missing trainer shows under Needs attention.
+  const needsStaff = (c: Cohort) => (c.type === "regular" || c.type === "catch_up") && c.id in batchStaff && !(batchStaff[c.id]?.trainer && batchStaff[c.id]?.room) && !endedCatchUp(c)
+    && !c.members && !(seats[c.id]?.filled);
+  const notActiveChip = <span className="inline-flex shrink-0 items-center gap-1 rounded-md border border-red-200 bg-red-50 px-1.5 py-0.5 text-[10px] font-bold text-red-800"
+    title="Not active: it gets its trainer and room, and becomes active, when its first student is assigned" data-testid="batch-not-active"><i className="ri-lock-line" aria-hidden="true" />Not active</span>;
+  const lockCls = (c: Cohort) => (needsStaff(c) ? " pointer-events-none select-none opacity-40" : "");
   useEffect(() => {
     rtoFlow<LocationRooms[]>("locations_rooms").then((l) => setRoomNames(Object.fromEntries(l.flatMap((x) => x.rooms.map((r) => [r.id, r.name]))))).catch(() => undefined);
     rto<StaffOption[]>("staff_list").then((l) => setTrainerNames(Object.fromEntries(l.map((t) => [t.id, t.name])))).catch(() => undefined);
@@ -985,11 +1054,12 @@ export default function CohortsPage({ focusBatch }: { focusBatch?: string } = {}
         const code = courses.find((c) => c.id === assignFor)?.code ?? "";
         // rule-policy: technical student-counts 2026-12-01 owner (ASSIGN-POPUP): the course's students to assign, in a popup; no configurable value.
         const list = assignFor ? (enrolOpts?.students ?? []).filter((x) => x.courses.includes(assignFor)) : [];
-        return <Modal open={!!assignFor && !!enrolOpts && list.length > 0} width="max-w-3xl" onClose={() => setAssignFor(null)} title={`Assign batch · ${code}`}>
+        return <Modal open={!!assignFor && !!enrolOpts && list.length > 0} width="max-w-6xl" onClose={() => setAssignFor(null)} title={`Assign batch · ${code}`}>
           {/* ASSIGN-NO-NEW-BATCH (owner 2026-12-09: "remove creating batch from here"): new batches are made from the batch list (+ Batch), not here. */}
           {assignError ? <p role="alert" className="mb-2 rounded-md border border-red-200 bg-red-50 p-2 text-sm text-red-700">{assignError}</p> : null}
           {/* // rule-policy: technical student-counts 2026-12-01 owner (ASSIGN-POPUP): Assign batch from the popup; no configurable value. */}
-          {assignFor && enrolOpts ? <NotAssigned courseId={assignFor} code={code} students={list} options={enrolOpts}
+          {assignFor && enrolOpts ? <NotAssigned courseId={assignFor} code={code} students={list} options={enrolOpts} unstaffed={(cal) => unstaffed(assignFor, cal)}
+            canManage={canManage} onStaffSaved={() => setStaffTick((n) => n + 1)}
             onEnrolled={async (label) => { setAssignError(""); setError(""); setNotice(label); await load(); }} onError={(m) => setAssignError(m)} /> : null}
         </Modal>;
       })()}
@@ -1054,6 +1124,7 @@ export default function CohortsPage({ focusBatch }: { focusBatch?: string } = {}
                     <span className="block text-xs text-foreground-700">{c.name}</span>
                     <span className="mt-0.5 block text-[11px] text-foreground-500">{countsOf(c.id)}</span>
                     <span className="mt-1 block">{tagEl(c.id)}</span>
+                    {problems.byCourse[c.id] ? <span className="mt-1 block">{fixChip(problems.byCourse[c.id], "A batch of this course has classes without a trainer or room")}</span> : null}
                   </span>
                   {/* ASSIGN-FROM-COURSE (owner, 2026-12-02: "clicking 1 to assign opens the popup to pick the batch"). */}
                   {n ? <span role="button" tabIndex={0} title="Assign batch" onClick={(e) => { e.stopPropagation(); setPickCourse(c.id); openAssign(c.id); }}
@@ -1071,6 +1142,7 @@ export default function CohortsPage({ focusBatch }: { focusBatch?: string } = {}
               {toAssign ? <button type="button" title="Open the students to assign" onClick={() => openAssign(g.id)}
                 className="rounded-full bg-amber-500 px-2.5 py-0.5 text-xs font-bold text-white hover:bg-amber-600">{toAssign} to assign <i className="ri-arrow-right-line" aria-hidden="true" /></button> : null}
               {tagEl(g.id)}
+              {problems.byCourse[g.id] ? fixChip(problems.byCourse[g.id], "A batch of this course has classes without a trainer or room: open it below") : null}
               <span className="ml-auto text-xs text-foreground-600">{countsOf(g.id)}{importWaiting[g.id] ? ` · ${importWaiting[g.id]} waiting to be placed` : ""}</span>
             </div>
             <div className="space-y-3">
@@ -1177,8 +1249,10 @@ export default function CohortsPage({ focusBatch }: { focusBatch?: string } = {}
  * assigned in 2 clicks"; "first it has to come in the intake as not assigned"; "the assign batch button is missing; the UI looks cluttered").
  * A card per student: name, CoE / VoE, the PreReq and Regular starts (next ones preselected) and an Assign batch button that is always
  * there; when details are missing it becomes Complete details (opens the student) with what is missing in one line. */
-function NotAssigned({ courseId, code, students, options, onEnrolled, onError }: { courseId: string; code: string; students: EnrolStudent[]; options: EnrolOptions;
-  onEnrolled: (label: string) => Promise<void>; onError: (message: string) => void }) {
+function NotAssigned({ courseId, code, students, options, onEnrolled, onError, unstaffed, canManage, onStaffSaved }: { courseId: string; code: string; students: EnrolStudent[]; options: EnrolOptions;
+  onEnrolled: (label: string) => Promise<void>; onError: (message: string) => void;
+  /** ASSIGN-SETS-STAFF: the side's Regular batches waiting for their trainer and room (step 1 here, before any student is placed). */
+  unstaffed: (cal: "coe" | "voe") => { id: string; room: string | null; trainer: string | null }[]; canManage: boolean; onStaffSaved: () => void }) {
   const [pick, setPick] = useState<Record<string, { pre?: string; reg?: string }>>({});
   const [busy, setBusy] = useState("");
   // DETAILS-BEFORE-ASSIGN (owner, 2026-12-03: "first ask these details; don't let the admin land this far; finish them before Assign batch"):
@@ -1187,13 +1261,31 @@ function NotAssigned({ courseId, code, students, options, onEnrolled, onError }:
   // rule-policy: technical details-before-assign 2026-12-03 owner (DETAILS-BEFORE-ASSIGN): missing details completed before any start is shown; no configurable value.
   const [fill, setFill] = useState<EnrolStudent | null>(null);
   // ASSIGN-OPENS-STEPS (owner 2026-12-09): Assign batch opens the Add to batch steps (PreReq / Units, Room and trainer, Confirm) with the starts picked here.
-  const [steps, setSteps] = useState<{ st: EnrolStudent; pre?: string; reg?: string } | null>(null);
+  const [steps, setSteps] = useState<{ st: EnrolStudent; pre?: string; reg?: string; pick?: StaffPick } | null>(null);
   const sideOf = (cal: "coe" | "voe") => options.sides.find((x) => x.courseId === courseId && x.calendar === cal);
+  // ASSIGN-SETS-STAFF: a side whose Regular batch is not active yet asks for its trainer and room first (nothing else shown until picked).
+  const [staffPick, setStaffPick] = useState<Partial<Record<"coe" | "voe", StaffPick>>>({});
+  // ONE-STUDENT-AT-A-TIME (owner 2026-12-10: "only one student at a time: once one is selected, the other students are greyed out"): the
+  // first card touched becomes the one being assigned; the others are greyed and can't be clicked until it is assigned or let go.
+  const [only, setOnly] = useState<string | null>(null);
+  useEffect(() => { if (only && !students.some((x) => x.studentId === only)) setOnly(null); }, [only, students]);
+  const calOf = (st: EnrolStudent) => st.chosen?.[courseId]?.calendar ?? st.calendar;
+  const todayIsoStr = new Date().toISOString().slice(0, 10);
+  const pending = (["coe", "voe"] as const).filter((cal) => students.some((st) => calOf(st) === cal) && unstaffed(cal).length && !staffPick[cal]);
   const day = (d: string) => new Date(`${d}T00:00:00Z`).toLocaleDateString("en-AU", { weekday: "short", day: "numeric", month: "short", year: "numeric", timeZone: "UTC" });
   const sel = "mt-0.5 w-full rounded-md border border-background-300 bg-white px-2 py-1.5 text-sm";
+  void onStaffSaved;
   return <section className="border-b border-amber-200 bg-amber-50/50 px-3 py-3" data-testid="not-assigned">
     <p className="text-sm font-bold text-amber-900">Students to assign · {students.length}</p>
-    <p className="mb-2 text-xs text-foreground-600">Check the start dates, then Assign batch.</p>
+    {!pending.length ? <p className="mb-2 text-xs text-foreground-600">Check the start dates, then Assign batch.</p> : <div className="mb-2" />}
+    {/* // rule-policy: technical batch-needs-staff 2026-12-10 owner (ASSIGN-SETS-STAFF): step 1 picks the Regular batch's trainer and room (free ones only); saved with the first placement. */}
+    {pending.length ? (() => { const cal = pending[0]; const b = unstaffed(cal)[0];
+      return <BatchStaffSetup key={b.id} batchId={b.id} courseId={courseId} label={`${code} ${cal === "coe" ? "CoE" : "VoE"} Regular batch`} canManage={canManage}
+        from={sideOf(cal)?.regularStarts.find((x) => x.date >= todayIsoStr)?.date ?? null} onPick={(pk) => setStaffPick((m) => ({ ...m, [cal]: pk }))} />; })() : <>
+    {(["coe", "voe"] as const).filter((cal) => staffPick[cal] && unstaffed(cal).length).map((cal) => <p key={cal} className="mb-2 flex flex-wrap items-center gap-2 rounded-lg border border-emerald-200 bg-emerald-50 px-3 py-2 text-xs text-emerald-900" data-testid="assign-staff-picked">
+      <i className="ri-checkbox-circle-fill text-emerald-600" aria-hidden="true" /><b>{cal === "coe" ? "CoE" : "VoE"} Regular batch:</b> {staffPick[cal]!.trainerName} · {staffPick[cal]!.roomName}
+      <span className="text-emerald-800">(booked, and the batch active, with the first student)</span>
+      <button type="button" onClick={() => setStaffPick((m) => ({ ...m, [cal]: undefined }))} className="ml-auto font-semibold underline">Change</button></p>)}
     <ul className="grid gap-2 lg:grid-cols-2">{students.map((st) => {
       const p = pick[st.studentId] ?? {};
       // ASSIGN-PREFILL (owner 2026-12-02: "prefill the assign batch popup with dates from the form"): CoE / VoE, the PreReq start and the
@@ -1231,10 +1323,13 @@ function NotAssigned({ courseId, code, students, options, onEnrolled, onError }:
       const otherMissing = st.missing;
       const noApp = !st.applications.includes(courseId) && !options.canDirect;
       // rule-policy: technical intake-enrol 2026-12-01 owner (INTAKE-ENROL): what blocks Assign batch, as the database checks it; no configurable value.
-      const why = noApp ? "Needs an application for this course." : !side ? `This course has no ${cal === "coe" ? "CoE" : "VoE"} batch.` : !regs.length ? "No Regular start ahead: use Keep running." : "";
+      const why = noApp ? "Needs an application for this course." : unstaffed(cal).length && !staffPick[cal] ? `Pick the ${cal === "coe" ? "CoE" : "VoE"} Regular batch's trainer and room first.` : !side ? `This course has no ${cal === "coe" ? "CoE" : "VoE"} batch.` : !regs.length ? "No Regular start ahead: use Keep running." : "";
       // rule-policy: technical intake-enrol 2026-12-01 owner (INTAKE-ENROL): missing details first (Complete details), then Assign batch; no configurable value.
-      const action = <button type="button" disabled={!!busy || !!why} onClick={() => { if (side) setSteps({ st, pre: pre?.date, reg: reg?.date }); }} className={btnPrimary}>{busy === st.studentId ? "Assigning…" : "Assign batch"}</button>;
-      return <li key={st.studentId} className="rounded-lg border border-background-200 bg-white p-3 shadow-sm">
+      const action = <button type="button" disabled={!!busy || !!why} onClick={() => { if (side) setSteps({ st, pre: pre?.date, reg: reg?.date, pick: unstaffed(cal).length ? staffPick[cal] : undefined }); }} className={btnPrimary}>{busy === st.studentId ? "Assigning…" : "Assign batch"}</button>;
+      const locked = !!only && only !== st.studentId, mine = only === st.studentId;
+      // rule-policy: technical one-student-at-a-time 2026-12-10 owner (ONE-STUDENT-AT-A-TIME): display only; no configurable value.
+      return <li key={st.studentId} onClickCapture={() => { if (!only) setOnly(st.studentId); }} aria-disabled={locked || undefined} inert={locked || undefined} data-testid="assign-student"
+        className={`rounded-lg border bg-white p-3 shadow-sm transition ${locked ? "pointer-events-none select-none border-background-200 opacity-40 grayscale" : mine ? "border-primary-400 ring-2 ring-primary-300" : "border-background-200"}`}>
         <div className="flex items-start gap-2">
           <Link to={`/admin/students/${st.studentId}`} className="min-w-0 flex-1 font-semibold leading-tight text-foreground-950 hover:text-primary-700">{st.name}
             <span className="block text-xs font-normal text-foreground-500">{st.number ?? ""}</span></Link>
@@ -1262,12 +1357,16 @@ function NotAssigned({ courseId, code, students, options, onEnrolled, onError }:
         <div className="mt-2.5 flex flex-wrap items-center gap-2">
           {action}
           {why ? <span className="text-xs text-amber-900">{why}</span> : null}
+          {/* // rule-policy: technical one-student-at-a-time 2026-12-10 owner (ONE-STUDENT-AT-A-TIME): let go of the student being assigned; display only. */}
+          {mine && students.length > 1 ? <button type="button" onClick={(e) => { e.stopPropagation(); setOnly(null); }} className="ml-auto text-xs font-semibold text-foreground-600 underline" data-testid="assign-other-student">Pick another student</button> : null}
         </div></>}
       </li>;
     })}</ul>
     {fill ? <EnrolInBatch studentId={fill.studentId} open onClose={() => { setFill(null); void onEnrolled(""); }} onDone={() => undefined} /> : null}
-    {steps ? <EnrolInBatch studentId={steps.st.studentId} open start={{ courseId, regular: steps.reg ?? null, prereq: steps.pre ?? null }}
-      onClose={() => setSteps(null)} onDone={() => { const n = steps.st.name; setSteps(null); void onEnrolled(`${n} assigned (${code}).`); }} /> : null}
+    {steps ? <EnrolInBatch studentId={steps.st.studentId} open start={{ courseId, regular: steps.reg ?? null, prereq: steps.pre ?? null, room: steps.pick?.room ?? null, trainer: steps.pick?.trainer ?? null }}
+      // rule-policy: technical batch-needs-staff 2026-12-10 owner (ASSIGN-SETS-STAFF): display and existing calls; no configurable value.
+      onClose={() => setSteps(null)} onDone={() => { const n = steps.st.name; setSteps(null); setOnly(null); onStaffSaved(); void onEnrolled(`${n} assigned (${code}).`); }} /> : null}
+    </>}
   </section>;
 }
 
@@ -1625,6 +1724,7 @@ function CohortDetail({ cohort, canManage, inIntake = false, ownCalendar = false
     setEx(x.error ? null : x.data as Exceptions);
   }, [cohort.id]);
   useEffect(() => { setD(null); setAdd(null); setNotice(""); setError(""); void load(); }, [load]);
+  useDataChanged(load);
   const run = async (label: string | ((data: unknown) => string), fn: () => PromiseLike<{ data?: unknown; error: { message: string } | null }>) => {
     setBusy(true); setError(""); setNotice("");
     const r = await fn(); setBusy(false);

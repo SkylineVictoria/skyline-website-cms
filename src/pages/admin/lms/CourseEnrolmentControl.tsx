@@ -16,13 +16,17 @@ const NEEDED: { kind: string; label: string }[] = [{ kind: "prerequisite", label
 // rule-policy: technical course-room-trainer 2026-12-09 owner (COURSE-ROOM-TRAINER): Open needs a trainer and a room on every weekly class and a linked trainer and location; no configurable value.
 type Kinds = Record<Side, Set<string>> & { noPrereq?: boolean; staffed?: Record<Side, boolean>; linked?: { trainer: boolean; room: boolean } };
 async function staffing(courseId: string): Promise<Pick<Kinds, "staffed" | "linked">> {
-  const [coe, voe, t, l] = await Promise.all([
+  const [coe, voe, t, l, gap] = await Promise.all([
     masterWeekCall("get", { courseId, calendar: "coe" }).catch(() => null),
     masterWeekCall("get", { courseId, calendar: "voe" }).catch(() => null),
     courseTrainersList(courseId).catch(() => null),
     courseLocationsList(courseId).catch(() => null),
+    // COURSE-NEEDS-STAFF (owner 2026-12-10): the database's own check, an active trainer and an active room; null when it cannot be read
+    supabase.rpc("course_staff_gap", { p_course: courseId }).then(({ data, error }) => (error ? null : { gap: (data as string | null) ?? null })),
   ]);
   const ok = (w: MasterWeekSet | null) => { const ss = w?.week ? sessionsOf(w.week) : []; return ss.length > 0 && ss.every((x) => !!x.roomId && !!x.trainerId); };
+  // rule-policy: technical course-needs-staff 2026-12-10 owner (COURSE-NEEDS-STAFF): Open needs an active trainer and an active room; no configurable value.
+  if (gap) return { staffed: { coe: ok(coe), voe: ok(voe) }, linked: { trainer: gap.gap !== "trainer", room: gap.gap !== "room" } };
   return { staffed: { coe: ok(coe), voe: ok(voe) },
     linked: { trainer: t === null || t.some((x) => x.status === "confirmed"), room: l === null || [...l.theory, ...l.practical].some((x) => x.status === "confirmed") } };
 }
@@ -67,7 +71,8 @@ export default function CourseEnrolmentControl({ courseId, status, state, isAdmi
     if (setupDone === false) return "the course setup is not finished";
     const missing = kinds ? NEEDED.filter((n) => !(n.kind === "prerequisite" && kinds.noPrereq) && !kinds[k].has(n.kind)).map((n) => n.label) : [];
     if (missing.length) return `it has no ${missing.join(", ")} batch`;
-    if (kinds?.linked && (!kinds.linked.trainer || !kinds.linked.room)) return `the course has no ${!kinds.linked.trainer ? "trainer" : "room"} linked (Choose the default trainer and room)`;
+    // rule-policy: technical course-needs-staff 2026-12-10 owner (COURSE-NEEDS-STAFF): Open needs an active trainer and an active room; no configurable value.
+    if (kinds?.linked && (!kinds.linked.trainer || !kinds.linked.room)) return `the course has no active ${!kinds.linked.trainer ? "trainer" : "room"} (Choose the default trainer and room)`;
     return "";
   };
   const blocked = { coe: notReady("coe"), voe: notReady("voe") };

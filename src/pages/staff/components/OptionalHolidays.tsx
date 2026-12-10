@@ -1,3 +1,4 @@
+import { useDataChanged } from "@/lib/liveData";
 import { useCallback, useEffect, useState } from "react";
 import LoadingState from "@/components/ui/LoadingState";
 import { Button, Select } from "@/pages/admin/components/ui";
@@ -18,6 +19,7 @@ export default function OptionalHolidays() {
     try { setError(""); setData(await myOptionalHolidays(year)); } catch (e) { setError(e instanceof Error ? e.message : "Your optional holidays could not be loaded."); }
   }, [year]);
   useEffect(() => { void load(); }, [load]);
+  useDataChanged(load); // LIVE-DATA: reload when data changes
 
   const pick = async (holidayId: string, name: string) => {
     setBusy(holidayId); setError(""); setNotice("");

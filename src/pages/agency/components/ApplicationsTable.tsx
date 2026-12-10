@@ -1,5 +1,6 @@
 import ResponsiveTable from "@/components/ui/ResponsiveTable";
 import { useContext, useMemo, useState, useEffect, useRef, type ReactNode } from "react";
+import { useDataChanged } from "@/lib/liveData";
 import LoadingState from "@/components/ui/LoadingState";
 import { useApplicationPaths } from "@/pages/agency/lib/applicationPaths";
 import { Link, useNavigate } from "react-router-dom";
@@ -119,6 +120,7 @@ export default function ApplicationsTable({
   const [remoteError, setRemoteError] = useState("");
   const [remoteLoading, setRemoteLoading] = useState(false);
   const [retry, setRetry] = useState(0);
+  useDataChanged(() => { if (remote) setRetry((n) => n + 1); });
   const rows = remote ? remoteRows : providedRows;
   const onTotalRef = useRef(onTotal);
   useEffect(() => { onTotalRef.current = onTotal; }, [onTotal]);

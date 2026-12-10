@@ -8,7 +8,8 @@
  * stays in `technical` for code that maps a refusal to its own words (dbErrorText). Messages the database raises on purpose
  * (raise exception '...', the AVETMISS 23514 field messages, 42501 "Only staff ...") are left as they are.
  */
-export const FRIENDLY_ERROR = "Couldn't load this page. Please refresh, or contact IT if it keeps happening.";
+// NO-REFRESH (owner 2026-12-10: "it's a single page application"): the app never asks people to refresh; screens load again by themselves.
+export const FRIENDLY_ERROR = "That didn't work just now. Try again in a moment, or contact IT if it keeps happening.";
 
 /** Wordings Postgres, PostgREST, the gateway and the browser use; a message raised on purpose never starts like these. */
 const RAW_TEXT: RegExp[] = [

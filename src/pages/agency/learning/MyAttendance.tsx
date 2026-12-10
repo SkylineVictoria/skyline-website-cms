@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import { useDataVersion } from "@/lib/liveData";
 import { supabase } from "@/pages/admin/lib/supabase";
 import { attendanceRate, type AttendanceCounts } from "@/pages/admin/lms/attendanceRate";
 
@@ -17,10 +18,11 @@ const pct = (u: UnitRow) => (u.counted ? Math.round((u.attended / u.counted) * 1
 export default function MyAttendance() {
   const [data, setData] = useState<Data | null>(null);
   const [open, setOpen] = useState<string | null>(null);
+  const dataVersion = useDataVersion();
   useEffect(() => {
     // rule-policy: technical attendance-views 2026-12-02 owner (ATTENDANCE-VIEWS): the student's own attendance from final registers, read from student_my_attendance.
-    void supabase.rpc("student_my_attendance").then(({ data: d, error }) => { if (!error && d) { const x = d as Data; setData(x); setOpen(x.units.find((u) => u.state === "now")?.id ?? null); } });
-  }, []);
+    void supabase.rpc("student_my_attendance").then(({ data: d, error }) => { if (!error && d) { const x = d as Data; setData(x); setOpen((old) => old && x.units.some((u) => u.id === old) ? old : x.units.find((u) => u.state === "now")?.id ?? null); } });
+  }, [dataVersion]);
   if (!data || !data.units.length) return null;
   const rate = attendanceRate(data.counts);
   const ok = rate === null || rate >= data.threshold;

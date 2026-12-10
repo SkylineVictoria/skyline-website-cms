@@ -1,3 +1,4 @@
+import { useDataChanged } from "@/lib/liveData";
 import { useCallback, useEffect, useRef, useState } from "react";
 import LoadingState from "@/components/ui/LoadingState";
 import { Link, useNavigate } from "react-router-dom";
@@ -58,6 +59,7 @@ export function AssessmentRecord({ id, tab: tabProp, onTab, onOpenOther }: { id:
     } catch (e) { setError(e instanceof Error ? e.message : "The assessment did not load."); }
   }, [id]);
   useEffect(() => { void load(); }, [load]);
+  useDataChanged(load); // LIVE-DATA: reload when data changes
   useEffect(() => () => { if (timer.current) window.clearTimeout(timer.current); }, []);
 
   const editable = Boolean(detail && !detail.archivedAt);

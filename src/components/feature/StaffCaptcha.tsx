@@ -71,7 +71,7 @@ export default function StaffCaptcha({ onToken, resetKey = 0 }: { onToken: (toke
   return (
     <div>
       <div ref={box} />
-      {failed ? <p role="alert" className="mt-1 text-label text-primary-900">The security check could not load. Refresh the page and try again.</p> : null}
+      {failed ? <p role="alert" className="mt-1 text-label text-primary-900">The security check could not load. Try again in a moment.</p> : null}
     </div>
   );
 }

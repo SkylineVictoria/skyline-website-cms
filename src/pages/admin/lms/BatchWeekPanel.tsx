@@ -9,6 +9,8 @@ import { LOAD_HOURS } from "@/pages/admin/lib/rto";
 import WeekClassesTable from "@/pages/admin/lms/WeekClassesEditor";
 import CatchUpUnitEdit from "@/pages/admin/lms/CatchUpUnitEdit";
 import BatchResourcesNote from "@/pages/admin/lms/BatchResourcesNote";
+import BatchWeekGrid from "@/pages/admin/lms/BatchWeekGrid";
+import BatchSlotPlanner from "@/pages/admin/lms/BatchSlotPlanner";
 import BatchResourcesPanel from "@/pages/admin/lms/BatchResourcesPanel";
 import { Modal } from "@/pages/admin/components/ui";
 import { timesOnlyAvailability, toMin, useWeekAvailability, weekHours, weekProblems, WEEK_DAYS, type Reserved, type WeekRow } from "@/pages/admin/lib/weekClasses";
@@ -39,7 +41,14 @@ export default function BatchWeekPanel({ batchId, canManage, end, onSaved, hideR
   // week sees it as its edit view straight away (Regular: the course week; Catch-up: each unit's own editor); Cancel puts the saved week back.
   const fromSaved = (d: BatchWeek) => d.sessions.map((s) => ({ weekday: s.weekday, start: s.startTime, end: s.endTime, type: s.type, roomId: s.roomId ?? "", trainerId: s.trainerId ?? "" }));
   const editsHere = !!data && canManage && data.editable && data.active;
-  useEffect(() => { if (data && canManage && data.editable && data.active) setDraft(fromSaved(data)); }, [data, canManage]);
+  // BATCH-WEEK-PLANNER (owner 2026-12-10: "the student already joined the batch, so give the exact same view we just made for the batch, so
+  // in future it can be changed the same way"): a Regular batch's week is changed in the slot planner (who is free in each box, per-class
+  // trainer and room) instead of the old editor; the batch's students are listed under it.
+  // rule-policy: technical batch-week-planner 2026-12-10 owner (BATCH-WEEK-PLANNER): the slot planner and batch_week_save; no configurable value.
+  const [courseId, setCourseId] = useState<string | null>(null);
+  useEffect(() => { void supabase.from("intake_batches").select("course_id").eq("id", batchId).maybeSingle().then(({ data: b }) => setCourseId((b as { course_id: string } | null)?.course_id ?? null)); }, [batchId]);
+  const planner = !!data && data.type === "regular" && canManage && data.editable && data.active && !!courseId;
+  useEffect(() => { if (data && canManage && data.editable && data.active && data.type !== "regular") setDraft(fromSaved(data)); }, [data, canManage]);
   // CATCH-UP-WEEK-EDIT (owner, 2026-12-03: "allow editing this view"): a catch-up batch's unit (dates, days, times, room, trainer) is
   // edited from its row here, with the same editor as in Units & students (catch_up_unit_edit lays its classes out again from tomorrow).
   const [unitIds, setUnitIds] = useState<{ code: string; id: string; start: string; end: string }[]>([]);
@@ -93,7 +102,12 @@ export default function BatchWeekPanel({ batchId, canManage, end, onSaved, hideR
   const over = data.calendar === "coe" && target != null && total > target + 0.001;
   return <div className="space-y-3">
     {!hideResources && (data.calendar === "coe" || data.calendar === "voe") ? <BatchResourcesPanel batchId={batchId} canManage={canManage} onChanged={() => { void load(); void onSaved?.(); }} /> : null}
+    {planner ? <>
+      <BatchSlotPlanner key={batchId} batchId={batchId} courseId={courseId ?? undefined} from={null} onSaved={() => { void load(); void onSaved?.(); }} />
+      <BatchWeekGrid batchId={batchId} sessions={data.sessions} showWeek={false} />
+    </> : data.type === "regular" && !draft ? <BatchWeekGrid batchId={batchId} sessions={data.sessions} /> : null}
     <BatchResourcesNote batchId={batchId} onFixed={() => { void load(); void onSaved?.(); }} />
+    {planner ? null : <>
     <div className="flex flex-wrap items-center gap-x-4 gap-y-2 rounded-lg border border-background-200 bg-background-100/60 px-3 py-2 text-sm">
       {/* // rule-policy: technical batch-week-detail 2026-12-02 owner (BATCH-WEEK-DETAIL): the week's hours, shown only; the server checks what the master needs. */}
       {!perUnit ? <span className={over ? "font-semibold text-red-700" : total === target ? "font-semibold text-green-800" : "font-semibold text-foreground-900"}>{total} h a week{target ? ` (${data.calendar === "coe" ? `CoE ${target} h at most` : `VoE ${target} h`})` : ""}{over ? ` · ${total - target} h too many: take classes off before saving` : ""}</span>
@@ -146,6 +160,7 @@ export default function BatchWeekPanel({ batchId, canManage, end, onSaved, hideR
       <WeekClassesTable course={{ batchId }} week={fromSaved(data)} onChange={() => undefined} av={bookings} readOnly autoFit={false}
         labels={(i) => ({ room: data.sessions[i]?.room, trainer: data.sessions[i]?.trainer, unit: perUnit ? data.sessions[i]?.unitCode ?? null : null })} />
       {!data.sessions.length ? <p className="text-sm text-foreground-500">No classes in this week.</p> : null}
+    </>}
     </>}
     {/* // rule-policy: technical catch-up-week-edit 2026-12-03 owner (CATCH-UP-WEEK-EDIT): a catch-up unit edited from the weekly view (catch_up_unit_edit checks it); no configurable value. */}
     {editUnit ? <Modal open title={`Edit ${editUnit.code} · catch-up`} width="max-w-5xl" onClose={() => setEditUnit(null)}>

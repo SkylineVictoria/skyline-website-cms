@@ -1,3 +1,4 @@
+import { useDataChanged } from "@/lib/liveData";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import LoadingState from "@/components/ui/LoadingState";
 import { AdminError, Badge, Button, Card, Field, Modal, Select, TextArea, TextInput } from "@/pages/admin/components/ui";
@@ -60,6 +61,7 @@ export default function TimesheetTable({ team, admin, initialPeriodId }: { team:
     catch (e) { setError(e instanceof Error ? e.message : "The timesheets could not be loaded."); }
   }, [periodId]);
   useEffect(() => { void load(); }, [load]);
+  useDataChanged(load); // LIVE-DATA: reload when data changes
 
   const period: PayPeriod | undefined = data?.period ?? schedules.flatMap((s) => s.periods).find((p) => p.id === periodId);
   const loadPunches = useCallback(async (profileId: string) => {

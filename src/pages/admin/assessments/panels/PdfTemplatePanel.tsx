@@ -1,3 +1,4 @@
+import { useDataChanged } from "@/lib/liveData";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Badge, Button, ConfirmDialog } from "@/pages/admin/components/ui";
 import { useToast } from "@/pages/admin/components/toastContext";
@@ -102,6 +103,7 @@ export default function PdfTemplatePanel({ assessmentId, editable, onChanged, un
     } catch (e) { setError((e as Error).message); }
   }, [assessmentId]);
   useEffect(() => { void load(); }, [load]);
+  useDataChanged(load); // LIVE-DATA: reload when data changes
 
   const current = useMemo<PdfTemplate | null>(() => template ? { ...template, fields: fields.map(fromEditor) } : null, [template, fields]);
   const problems = useMemo(() => current ? templateProblems(current) : [], [current]);

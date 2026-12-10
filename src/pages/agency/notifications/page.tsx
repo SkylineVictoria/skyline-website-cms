@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useState } from "react";
+import { useDataChanged } from "@/lib/liveData";
 import {
   formatDate,
   getEmailPreferences,
@@ -32,8 +33,8 @@ export default function PortalNotificationsPage() {
   const [prefs, setPrefs] = useState<Record<NotificationEvent, boolean> | null>(null);
   const [prefError, setPrefError] = useState("");
 
-  const load = useCallback(async () => {
-    setLoading(true);
+  const load = useCallback(async (quiet = false) => {
+    if (!quiet) setLoading(true);
     setError("");
     try {
       setItems(await listNotifications());
@@ -47,6 +48,7 @@ export default function PortalNotificationsPage() {
   useEffect(() => {
     void load();
   }, [load]);
+  useDataChanged(() => load(true));
 
   useEffect(() => {
     getEmailPreferences().then(setPrefs).catch(() => setPrefError("Your email preferences could not be loaded."));

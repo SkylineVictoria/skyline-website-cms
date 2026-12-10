@@ -3,6 +3,7 @@
 // its sessions delivered, its students and its name and seats. New batches are made from their cohort, opened in a popup too.
 // rule-policy: technical resources-group 2026-12-04 owner (RESOURCES-GROUP): batches from cohorts_overview and the existing batch actions; no configurable value.
 import { useCallback, useEffect, useMemo, useState } from "react";
+import { useDataChanged, useDataVersion } from "@/lib/liveData";
 import { Modal, SidePopups } from "@/pages/admin/components/ui";
 import Drawer from "@/components/ui/Drawer";
 import { useNavigate } from "react-router-dom";
@@ -57,6 +58,7 @@ export default function ResourcesBatchesPage() {
   // confirmed; read from the classes of the next 93 days (resource_calendar). Batches with no coming class show neither.
   // rule-policy: technical soft-hold-ui 2026-12-07 owner (SOFT-HOLD-UI): the batch badge follows the database's soft flag; no configurable value.
   const [hold, setHold] = useState<Record<string, boolean>>({});
+  const dataVersion = useDataVersion();
   useEffect(() => {
     const from = todayIso();
     void loadRcClasses(from, addDays(from, 92)).then((list) => {
@@ -64,7 +66,7 @@ export default function ResourcesBatchesPage() {
       for (const c of list) if (c.cohortId) m[c.cohortId] = (m[c.cohortId] ?? true) && !!c.tentative;
       setHold(m);
     }).catch(() => undefined);
-  }, []);
+  }, [dataVersion]);
 
   const load = useCallback(async () => {
     const { data, error: e } = await supabase.rpc("cohorts_overview");
@@ -78,6 +80,7 @@ export default function ResourcesBatchesPage() {
       .catch((e) => setError(e instanceof Error ? e.message : "The batches could not be loaded."))
       .finally(() => setLoading(false));
   }, [load]);
+  useDataChanged(() => load().catch((e) => setError(e instanceof Error ? e.message : "The batches could not be loaded.")));
 
   const today = todayIso();
   // rule-policy: technical resources-group 2026-12-04 owner (RESOURCES-GROUP): display of existing data and actions; no configurable value.

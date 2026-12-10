@@ -1,3 +1,4 @@
+import { useDataChanged } from "@/lib/liveData";
 import { useCallback, useEffect, useState } from "react";
 import { supabase } from "@/pages/admin/lib/supabase";
 import { useToast } from "@/pages/admin/components/toastContext";
@@ -39,6 +40,7 @@ export default function PlatformPanel() {
     setRows(data as Institution[]);
   }, []);
   useEffect(() => { void load(); }, [load]);
+  useDataChanged(load); // LIVE-DATA: reload when data changes
 
   const call = async (command: string, args: Record<string, unknown>, done: string) => {
     setBusy(true);

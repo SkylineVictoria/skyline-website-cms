@@ -1,3 +1,4 @@
+import { useDataChanged } from "@/lib/liveData";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import SearchableSelect from "@/components/ui/SearchableSelect";
 import { supabase } from "@/pages/admin/lib/supabase";
@@ -27,6 +28,7 @@ export default function SetupCourseMasterPage() {
     setUnits((data ?? []) as Unit[]);
   }, [courseId]);
   useEffect(() => { void load(); }, [load]);
+  useDataChanged(load); // LIVE-DATA: reload when data changes
   const byId = useMemo(() => new Map(units.map((u) => [u.id, u])), [units]);
 
   const save = async (id: string, values: Partial<Unit>, label: string) => {

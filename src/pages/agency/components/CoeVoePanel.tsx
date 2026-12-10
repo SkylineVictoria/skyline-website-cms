@@ -1,3 +1,4 @@
+import { useDataChanged } from "@/lib/liveData";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Dialog } from "@/pages/agency/components/Dialog";
 import { getCoeDocument, issueCoeVoe, readCoeDocumentContent, uploadCoeDocument, type CoeDocumentInfo } from "@/pages/agency/lib/portalRegistrations";
@@ -37,6 +38,7 @@ export default function CoeVoePanel({ registrationId, applicationId, application
     try { setDoc(await getCoeDocument(applicationId)); } catch { setDoc(null); }
   }, [applicationId]);
   useEffect(() => { void load(); }, [load]);
+  useDataChanged(load); // LIVE-DATA: reload when data changes
 
   // rule-policy: technical awaiting-induction 2026-12-07 owner (AWAITING-INDUCTION): Awaiting induction sits with CoE / VoE issued and Enrolled; status keys only, no configurable value.
   const issued = Boolean(doc?.issuedAt) || ["coe_issued", "awaiting_induction", "enrolled"].includes(applicationStatus);

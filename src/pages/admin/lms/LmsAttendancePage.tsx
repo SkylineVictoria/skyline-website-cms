@@ -1,5 +1,6 @@
 import LoadingState from "@/components/ui/LoadingState";
 import { useCallback, useEffect, useState } from "react";
+import { useDataChanged, useDataVersion } from "@/lib/liveData";
 import { splitBySetup } from "@/pages/admin/lms/setupGate";
 import UnfinishedSetup from "@/pages/admin/lms/UnfinishedSetup";
 import { supabase } from "@/pages/admin/lib/supabase";
@@ -51,7 +52,8 @@ export default function LmsAttendancePage() {
   const [error, setError] = useState("");
   const [message, setMessage] = useState("");
 
-  useEffect(() => { rto<RtoCourse[]>("course_list").then((all) => splitBySetup(all)).then(({ finished: c, unfinished: u }) => { setCourses(c); setUnfinished(u); setCourseId(c[0]?.id ?? ""); }).catch((e) => setError(e.message)); }, []);
+  const dataVersion = useDataVersion();
+  useEffect(() => { rto<RtoCourse[]>("course_list").then((all) => splitBySetup(all)).then(({ finished: c, unfinished: u }) => { setCourses(c); setUnfinished(u); setCourseId((old) => c.some((x) => x.id === old) ? old : c[0]?.id ?? ""); }).catch((e) => setError(e.message)); }, [dataVersion]);
   const loadBoard = useCallback(async (keepRun: boolean) => {
     if (!courseId) return;
     // rule-policy: technical attendance-views 2026-12-02 owner (ATTENDANCE-VIEWS): attendance by intake side, batch and unit batch, from attendance_board.
@@ -75,6 +77,7 @@ export default function LmsAttendancePage() {
     setDate((old) => (keepDay && u.days.some((d) => d.date === old) ? old : pick?.date ?? ""));
   }, [runId]);
   useEffect(() => { setUnit(null); setDate(""); void loadUnit(false); }, [loadUnit]);
+  useDataChanged(() => Promise.all([loadBoard(true), loadUnit(true)]));
   const day = unit?.days.find((d) => d.date === date) ?? null;
   useEffect(() => {
     setSheet(null); setMarks({}); setMessage(""); if (!day) return; let live = true;

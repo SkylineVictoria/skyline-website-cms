@@ -1,3 +1,4 @@
+import { useDataChanged } from "@/lib/liveData";
 import { useCallback, useEffect, useState } from "react";
 import { invokePortalUsers } from "@/pages/agency/lib/portalData";
 import { portalPasswordResetUrl } from "@/pages/agency/lib/portalAuthContext";
@@ -16,6 +17,7 @@ export default function StudentPortalInvite({ studentId, studentName, onMessage 
     try { setState(await getStudentPortalState(studentId)); setError(""); } catch { setState(null); }
   }, [studentId]);
   useEffect(() => { void load(); }, [load]);
+  useDataChanged(load); // LIVE-DATA: reload when data changes
   if (!state) return null; // not allowed to see it, or the database function is not there yet
 
   const { label, action } = studentPortalLabel(state.status);

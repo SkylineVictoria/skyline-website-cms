@@ -1,3 +1,4 @@
+import { useDataChanged } from "@/lib/liveData";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import LoadingState from "@/components/ui/LoadingState";
 import { qualificationLabel } from "@/lib/qualification";
@@ -68,6 +69,7 @@ export default function BusinessCommissions({ agencyId }: { agencyId: string }) 
     setStudents(((s.data ?? []) as { id: string; full_name: string | null; student_number: string | null }[]).map((x) => ({ id: x.id, label: [x.full_name || "Student", x.student_number].filter(Boolean).join(" · ") })));
   }, [agencyId]);
   useEffect(() => { void load(); }, [load]);
+  useDataChanged(load); // LIVE-DATA: reload when data changes
 
   // The enrolments of the chosen student (intake enrolments with their intake and course), for the optional Enrolment field.
   const studentId = draft?.studentId ?? "";

@@ -1,3 +1,4 @@
+import { useDataChanged } from "@/lib/liveData";
 import { useCallback, useEffect, useState } from "react";
 import { Button, Card, EmptyState, Field, TextArea, TextInput } from "@/pages/admin/components/ui";
 import { discardHeld, holdOverview, parseList, releaseHeld, saveHoldEvents, type HoldOverview } from "@/lib/testingMode";
@@ -24,6 +25,7 @@ export default function HeldForReview() {
     catch (e) { setError(e instanceof Error ? e.message : String(e)); }
   }, []);
   useEffect(() => { void load(); }, [load]);
+  useDataChanged(load); // LIVE-DATA: reload when data changes
   const run = async (what: "release" | "discard" | "events") => {
     setBusy(true); setError(""); setNotice("");
     try {

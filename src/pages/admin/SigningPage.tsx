@@ -1,5 +1,6 @@
 import InductionTemplateDrawer from "@/components/shared/induction/InductionTemplateDrawer";
 import { useCallback, useEffect, useMemo, useState } from "react";
+import { useDataChanged } from "@/lib/liveData";
 import LoadingState from "@/components/ui/LoadingState";
 import { useLocation } from "react-router-dom";
 import { Badge, Button, EmptyState, Field, PageHeader, SectionTabs, Select, TextInput } from "./components/ui";
@@ -94,6 +95,7 @@ function EnvelopeSigningPage() {
   const templates = useMemo(() => context.templates.filter((t) => !forFilter || (forFilter === "unit" ? !!linkOf(t.id) : t.audience === forFilter)), [context.templates, forFilter, linkOf]);
   const load = useCallback(async () => { setContext(await signingAdmin<SigningContext>("list")); setLoaded(true); }, []);
   useEffect(() => { void load().catch((e: Error) => setError(e.message)); }, [load]);
+  useDataChanged(() => Promise.all([loadLinks(), load().catch((e: Error) => setError(e.message))]));
   const act = async (work: () => Promise<unknown>, message = "") => {
     if (busy) return; setBusy(true); setError(""); setNotice("");
     try { await work(); await load(); setNotice(message); } catch (e) { setError(e instanceof Error ? e.message : "Please try again."); } finally { setBusy(false); }

@@ -1,6 +1,7 @@
 // Administration › Business Rules & Policies › Timetable: what the system tries when a class can't run.
 // Admins / RTO Managers set reasons, the steps for each reason in order with their limits, the general rules and the message.
 // One default set for every course; a course can have its own set.
+import { useDataChanged } from "@/lib/liveData";
 import LoadingState from "@/components/ui/LoadingState";
 import { useEffect, useMemo, useState, type ReactNode } from "react";
 import { ruleList, ruleNumber, ruleObject, weekdayIndex } from "@/lib/businessRules";
@@ -83,6 +84,7 @@ export default function ReschedulingRules() {
 
   const load = () => reschedule<RulesData>("rules_get").then((d) => { setData(d); setError(""); }).catch((e) => setError(e instanceof Error ? e.message : "The rules did not load."));
   useEffect(() => { void load(); }, []);
+  useDataChanged(load); // LIVE-DATA: reload when data changes
   useEffect(() => {
     if (!data) return;
     const c = course ? data.courses.find((x) => x.courseId === course) : null;

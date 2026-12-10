@@ -4,6 +4,7 @@
 // screens: a short header, one toolbar (search, chips, week), cards, and side popups for everything else.
 // rule-policy: technical resources-group 2026-12-04 owner (RESOURCES-GROUP): layout of existing data; no configurable value.
 import { useCallback, useEffect, useState, type ReactNode } from "react";
+import { useDataChanged } from "@/lib/liveData";
 import { supabase } from "@/pages/admin/lib/supabase";
 import { addDays, mondayOf, shortDate, todayIso } from "@/pages/admin/lib/rto";
 import { TENTATIVE_BOX, TENTATIVE_TIP, TentativeTag } from "@/pages/admin/lib/tentative";
@@ -48,6 +49,7 @@ export function useWeekClasses() {
     setClasses(((data ?? []) as WeekClass[]).filter((c) => c.status !== "cancelled"));
   }, [monday, sunday]);
   useEffect(() => { setClasses(null); void load(); }, [load]);
+  useDataChanged(load);
   const thisWeek = monday === mondayOf(todayIso());
   const label = thisWeek ? "This week" : `${shortDate(monday).replace(/ \d{4}$/, "")} – ${shortDate(sunday)}`;
   return { monday, sunday, classes, error, reload: load, label, thisWeek,

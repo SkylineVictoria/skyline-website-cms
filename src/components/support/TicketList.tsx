@@ -1,3 +1,4 @@
+import { useDataChanged } from "@/lib/liveData";
 import { useRecordDrawerClosed } from "@/router/recordDrawerCore";
 import { useCallback, useEffect, useState } from "react";
 import LoadingState from "@/components/ui/LoadingState";
@@ -30,6 +31,7 @@ export default function TicketList({ linkTo, handler = false, reloadKey = 0 }: {
     }
   }, [status, query, scope, handler]);
   useEffect(() => { void load(); }, [load, reloadKey]);
+  useDataChanged(load); // LIVE-DATA: reload when data changes
   // STAY-ON-SCREEN: a ticket answered in the drawer over this list shows here once the drawer closes
   useRecordDrawerClosed(() => void load());
 

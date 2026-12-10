@@ -3,6 +3,7 @@
 // external referral needs the CEO; the accounting status and the recovery (legal) status are kept apart; a recovery after a write-off is
 // reversed with the CEO's approval. Nothing is written off or emailed to the student automatically.
 // rule-policy: technical payment-charts-ui 2026-12-09 owner (PAYMENT-CHARTS): the bad debt screen; every rule is checked by finance_debt_admin.
+import { useDataChanged } from "@/lib/liveData";
 import { useCallback, useEffect, useState } from "react";
 import LoadingState from "@/components/ui/LoadingState";
 import Drawer from "@/components/ui/Drawer";
@@ -59,6 +60,7 @@ export function DebtPanel({ id, roles, onChanged }: { id: string; roles: RoleSta
     catch (e) { setError(errorText(e, "The case could not be loaded.")); }
   }, [id]);
   useEffect(() => { void load(); }, [load]);
+  useDataChanged(load); // LIVE-DATA: reload when data changes
   if (!k) return <div className="py-4">{error ? <ErrorBox text={error} /> : <LoadingState label="Loading the case" />}</div>;
   const changed = (x: DebtCase) => { setK(x); onChanged(); };
   const rtoWhy = whyNot(roles, roles.rto, "RTO Manager");

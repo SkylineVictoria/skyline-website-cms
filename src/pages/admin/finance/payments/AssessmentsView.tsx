@@ -4,6 +4,7 @@
 // Manager (or CEO) assesses, decides where it goes next (variation, credit note, refund, bad debt, conditional fee or none) and records the
 // clearance. Nothing is cancelled or moved automatically.
 // rule-policy: technical payment-charts-ui 2026-12-09 owner (PAYMENT-CHARTS): the enrolment change screen; every rule is checked by finance_assessment_admin.
+import { useDataChanged } from "@/lib/liveData";
 import { useCallback, useEffect, useState } from "react";
 import LoadingState from "@/components/ui/LoadingState";
 import Drawer from "@/components/ui/Drawer";
@@ -81,6 +82,7 @@ export function AssessmentPanel({ id, roles, onChanged }: { id: string; roles: R
     catch (e) { setError(errorText(e, "The assessment could not be loaded.")); }
   }, [id]);
   useEffect(() => { void load(); }, [load]);
+  useDataChanged(load); // LIVE-DATA: reload when data changes
   if (!a) return <div className="py-4">{error ? <ErrorBox text={error} /> : <LoadingState label="Loading the assessment" />}</div>;
   const why = whyNot(roles, roles.rto || roles.ceo, "RTO Manager or CEO");
   const run = async (action: string, data: Record<string, unknown>) => {

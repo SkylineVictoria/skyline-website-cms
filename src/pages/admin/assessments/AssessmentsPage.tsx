@@ -1,3 +1,4 @@
+import { useDataChanged } from "@/lib/liveData";
 import { useLiveLocation } from "@/router/recordDrawerCore";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import OfficeUsePanel from "@/pages/admin/assessments/panels/OfficeUsePanel";
@@ -91,6 +92,7 @@ function Library({ reload, onOpen, onRows }: { reload: number; onOpen: (id: stri
   const [error, setError] = useState("");
   const load = useCallback(() => asmAdmin<AssessmentRow[]>("assessment_list", { q: q || undefined, courseId: courseId || undefined, includeArchived: archived }).then(setRows).catch((e) => setError(fail(e))), [q, courseId, archived]);
   useEffect(() => { void load(); }, [load, reload]);
+  useDataChanged(load); // LIVE-DATA: reload when data changes
   useEffect(() => { void rto<RtoCourse[]>("course_list").then(setCourses).catch(() => setCourses([])); }, []);
   // Previous / Next in the drawer walk the list as shown, archived assessments left out
   useEffect(() => { onRows((rows ?? []).filter((r) => !r.archivedAt).map((r) => ({ id: r.id, name: r.title }))); }, [rows, onRows]);
@@ -136,6 +138,7 @@ export function Submissions() {
   const batchId = intakeId;
   const load = useCallback(() => asmAdmin<Overview>("overview", { batchId: batchId || undefined }).then(v => { setOv(v); setError(""); }).catch((e) => setError(fail(e))), [batchId]);
   useEffect(() => { void load(); }, [load]);
+  useDataChanged(load); // LIVE-DATA: reload when data changes
   useEffect(() => { void asmAdmin<BatchOption[]>("batch_list", { includeInactive: true }).then(setBatches).catch(e => setError(fail(e))); }, []);
   const courses = useMemo(() => Array.from(new Map(batches.map(b => [b.courseId, { id: b.courseId, name: b.courseName }])).values()), [batches]);
   const intakes = useMemo(() => Array.from(new Map(batches.filter(b => b.courseId === courseId).map(b => [b.intakeId, { id: b.intakeId, name: b.intake }])).values()), [batches, courseId]);

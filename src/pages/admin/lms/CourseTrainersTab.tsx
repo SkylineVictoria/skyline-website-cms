@@ -4,9 +4,11 @@
 import { useCallback, useEffect, useState } from "react";
 import MasterResourcesPanel from "@/pages/admin/lms/MasterResourcesPanel";
 import LoadingState from "@/components/ui/LoadingState";
+import CourseTrainersDrawer from "@/pages/admin/lms/CourseTrainersDrawer";
 import { rto, shortDate, type StaffOption } from "@/pages/admin/lib/rto";
 import { courseTrainersList, courseTrainersSet, forgetCourseTrainers, hoursText, useTrainerHours, type CourseTrainer } from "@/pages/admin/lib/courseTrainers";
 import { SuggestedTag } from "@/pages/admin/lib/courseTrainersUi";
+import { activeTrainers } from "@/pages/admin/lib/courseStaffChoice";
 
 const btn = "inline-flex items-center gap-1 rounded-lg px-2.5 py-1.5 text-xs font-semibold disabled:opacity-50";
 
@@ -15,20 +17,24 @@ export default function CourseTrainersTab({ courseId, canEdit, onChanged, compac
   const [rows, setRows] = useState<CourseTrainer[] | null>(null);
   const [staff, setStaff] = useState<StaffOption[]>([]);
   const [q, setQ] = useState("");
-  const [showOthers, setShowOthers] = useState(false);
   const [busy, setBusy] = useState("");
   const [error, setError] = useState("");
   // AUTO-TRAINER (owner, 2026-12-08): this week's teaching hours of each trainer against their weekly limit.
   const hours = useTrainerHours((rows ?? []).filter((r) => r.status !== "removed").map((r) => r.staffId));
+  // ADD-TRAINERS-DRAWER: Add or remove trainers opens CourseTrainersDrawer (every active trainer, a tick links them).
+  const [adding, setAdding] = useState(false);
 
   const load = useCallback(() => {
     setError("");
     courseTrainersList(courseId).then(setRows).catch((e) => { setRows([]); setError(e instanceof Error ? e.message : "Trainers could not be read."); });
   }, [courseId]);
   useEffect(() => { setRows(null); load(); }, [load]);
-  useEffect(() => { rto<StaffOption[]>("staff_list").then(setStaff).catch(() => setStaff([])); }, []);
+  useEffect(() => { activeTrainers().then(setStaff).catch(() => setStaff([])); }, []);
 
   const set = async (staffId: string, status: "confirmed" | "removed" | null, main: boolean | null = null) => {
+    // rule-policy: technical add-trainers-drawer 2026-12-10 owner (ADD-TRAINERS-DRAWER): a course keeps at least one active trainer; no configurable value.
+    if (status === "removed" && (rows ?? []).filter((r) => r.status === "confirmed" && (!r.staffStatus || r.staffStatus === "active")).length <= 1 && (rows ?? []).some((r) => r.staffId === staffId && r.status === "confirmed")) {
+      setError("A course needs at least one trainer: tick another trainer first, then untick this one."); return; }
     setBusy(staffId); setError("");
     try { setRows(await courseTrainersSet(courseId, staffId, status, main)); forgetCourseTrainers(courseId); onChanged?.(); }
     catch (e) { setError(e instanceof Error ? e.message : "Not saved."); }
@@ -36,19 +42,19 @@ export default function CourseTrainersTab({ courseId, canEdit, onChanged, compac
   };
 
   if (rows === null) return <LoadingState variant="list" rows={4} label="Loading trainers" />;
-  // EASY-PICK (owner 2026-12-09: "Allow me to course to trainor and trainor to course selection easy"): every trainer in one always-open
-  // tick list; a tick saves at once (confirmed), an untick removes them. Suggested (from class history) are listed first, not ticked.
-  const byId = new Map(rows.map((r) => [r.staffId, r]));
+  // COURSE-TRAINERS-LINKED (owner, 2026-12-10: "just show all active trainers who are allowed to come in this course; if a trainer doesn't
+  // have the course he can't be shown here"): only active staff linked to this course (confirmed) are listed; untick removes the link.
+  // Trainers are linked to a course from Resources > Trainers (Courses), or in course setup. Replaces EASY-PICK's list of every staff member.
+  const active = new Map(staff.map((p) => [p.id, p]));
   const s = q.trim().toLowerCase();
-  type Pick = { id: string; name: string; r: CourseTrainer | undefined; trainer: boolean };
-  const people: Pick[] = staff.map((p) => ({ id: p.id, name: p.name, r: byId.get(p.id), trainer: !!p.isTrainer }));
-  rows.filter((r) => !staff.some((p) => p.id === r.staffId)).forEach((r) => people.push({ id: r.staffId, name: r.name || "Trainer", r, trainer: true }));
-  const rank = (p: Pick) => (p.r?.status === "confirmed" ? 0 : p.r?.status === "suggested" ? 1 : p.trainer ? 2 : 3);
-  const shown = people.filter((p) => (s ? p.name.toLowerCase().includes(s) : rank(p) < 3 || showOthers))
-    .sort((a, b) => rank(a) - rank(b) || a.name.localeCompare(b.name));
-  const others = people.filter((p) => rank(p) === 3).length;
-  const confirmedCount = rows.filter((r) => r.status === "confirmed").length;
-  const toReview = rows.filter((r) => r.status === "suggested").length;
+  type Pick = { id: string; name: string; r: CourseTrainer };
+  // rule-policy: technical course-trainers-linked 2026-12-10 owner (COURSE-TRAINERS-LINKED): display and existing actions; no configurable value.
+  const people: Pick[] = rows.filter((r) => active.has(r.staffId) && (!r.staffStatus || r.staffStatus === "active") && r.status === "confirmed")
+    .map((r) => ({ id: r.staffId, name: active.get(r.staffId)?.name || r.name || "Trainer", r }));
+  const shown = people.filter((p) => !s || p.name.toLowerCase().includes(s))
+    .sort((a, b) => Number(!!b.r.isMain) - Number(!!a.r.isMain) || a.name.localeCompare(b.name));
+  // rule-policy: technical course-trainers-linked 2026-12-10 owner (COURSE-TRAINERS-LINKED): display and existing actions; no configurable value.
+  const confirmedCount = people.filter((p) => p.r.status === "confirmed").length;
 
   const line = (p: Pick) => {
     const r = p.r, on = r?.status === "confirmed", h = hours[p.id];
@@ -58,8 +64,8 @@ export default function CourseTrainersTab({ courseId, canEdit, onChanged, compac
         <input type="checkbox" className="mt-0.5 h-4 w-4" checked={on} disabled={!canEdit || !!busy} onChange={() => void set(p.id, on ? "removed" : "confirmed")} data-testid="course-trainer-tick" />
         <span className="min-w-0 flex-1">
           <span className="flex flex-wrap items-center gap-1.5 font-semibold text-foreground-950">{r?.isMain ? <i className="ri-star-fill text-amber-500" title="Main trainer" aria-label="Main trainer" /> : null}{p.name}
-            {r?.status === "suggested" ? <SuggestedTag /> : null}{!p.trainer ? <span className="rounded-full bg-background-200 px-2 py-0.5 text-[11px] font-semibold text-foreground-600">Not a trainer role</span> : null}
-            {r?.staffStatus && r.staffStatus !== "active" ? <span className="rounded-full bg-background-200 px-2 py-0.5 text-[11px] font-semibold capitalize text-foreground-600">{r.staffStatus}</span> : null}</span>
+            {/* // rule-policy: technical course-trainers-linked 2026-12-10 owner (COURSE-TRAINERS-LINKED): display and existing actions; no configurable value. */}
+            {r?.status === "suggested" ? <SuggestedTag /> : null}</span>
           {r && (r.classesTaught || on) ? <span className="block text-xs text-foreground-600">{r.classesTaught} class{r.classesTaught === 1 ? "" : "es"} taught · last {r.lastTaught ? shortDate(r.lastTaught) : "never"}
             {h ? <span className={h.weekHours >= h.maxHours ? " font-semibold text-amber-800" : ""} data-testid="course-trainer-week"> · this week {hoursText(h)}</span> : null}</span> : null}
         </span>
@@ -72,18 +78,20 @@ export default function CourseTrainersTab({ courseId, canEdit, onChanged, compac
   };
 
   return <div className="space-y-3" data-testid="course-trainers">
-    {compact ? (toReview ? <p className="text-xs font-semibold text-amber-900">{toReview} to review.</p> : null)
-      : <p className="text-sm text-foreground-600">Tick the trainers who teach this course; each tick saves at once. Only ticked trainers can be put on its classes and batches.{toReview ? <b className="text-amber-900"> {toReview} suggested from class history: tick to confirm.</b> : null}</p>}
+    {compact ? null : <p className="text-sm text-foreground-600">The active trainers who teach this course. Only they can be put on its classes and batches; untick to take a trainer off the course (they leave this list).
+      To add a trainer, use Add or remove trainers.</p>}
     {error ? <p role="alert" className="rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-700">{error}</p> : null}
+    {canEdit ? <button type="button" onClick={() => setAdding(true)} data-testid="course-trainers-add"
+      className="inline-flex items-center gap-1.5 rounded-lg bg-primary-600 px-3 py-1.5 text-xs font-semibold text-white hover:bg-primary-700"><i className="ri-user-add-line" aria-hidden="true" />Add or remove trainers</button> : null}
+    {adding ? <CourseTrainersDrawer courseId={courseId} onClose={() => setAdding(false)} onChanged={() => { load(); onChanged?.(); }} /> : null}
     <MasterResourcesPanel courseId={courseId} kind="trainer" canEdit={canEdit} onChanged={() => { load(); onChanged?.(); }} />
     <div className="rounded-xl border border-background-300 bg-white" data-testid="course-trainer-picker">
       <label className="relative block border-b border-background-200"><span className="sr-only">Search trainers</span>
         <i className="ri-search-line absolute left-3 top-2.5 text-foreground-400" aria-hidden="true" />
         <input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search trainers" className="w-full rounded-t-xl bg-transparent py-2 pl-9 pr-2 text-sm focus:outline-none" data-testid="course-trainer-search" /></label>
-      <ul className="max-h-96 space-y-0.5 overflow-auto p-1">{shown.length ? shown.map(line) : <li className="px-2 py-3 text-center text-xs text-foreground-500">No matching trainers</li>}</ul>
+      <ul className="max-h-96 space-y-0.5 overflow-auto p-1">{shown.length ? shown.map(line) : <li className="px-2 py-3 text-center text-xs text-foreground-500">{s ? "No matching trainers" : "No active trainer has this course yet."}</li>}</ul>
       <p className="flex flex-wrap items-center justify-between gap-2 border-t border-background-200 px-3 py-1.5 text-xs">
         <span className={confirmedCount ? "text-foreground-500" : "font-semibold text-amber-800"}>{confirmedCount ? `${confirmedCount} ticked` : "No trainer ticked: classes of this course cannot get a trainer."}{busy ? " · Saving…" : ""}</span>
-        {!s && others ? <button type="button" className="font-semibold text-primary-700 hover:underline" onClick={() => setShowOthers((v) => !v)}>{showOthers ? "Hide other staff" : `Show other staff (${others})`}</button> : null}
       </p>
     </div>
   </div>;

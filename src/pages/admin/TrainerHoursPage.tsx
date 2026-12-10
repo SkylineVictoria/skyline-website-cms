@@ -1,3 +1,4 @@
+import { useDataChanged } from "@/lib/liveData";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { useSearchParams } from "react-router-dom";
 import Drawer from "@/components/ui/Drawer";
@@ -62,6 +63,7 @@ export default function TrainerHoursPage() {
     catch (e) { setError(e instanceof Error ? e.message : "The trainer hours could not be loaded."); }
   }, [from, to]);
   useEffect(() => { void load(); }, [load]);
+  useDataChanged(load); // LIVE-DATA: reload when data changes
 
   const rows = (data ?? []).filter((r) => r.name.toLowerCase().includes(q.trim().toLowerCase()));
   // rule-policy: technical trainer-hours 2026-12-06 owner (TRAINER-HOURS): days worked from punches, hours from delivered classes; no configurable value.
@@ -137,6 +139,7 @@ function TrainerDrawer({ profileId, from, to, onClose, onChanged }: { profileId:
     try { setError(""); setD(await trainerHoursDetail(profileId, from, to)); } catch (e) { setError(e instanceof Error ? e.message : "The trainer's hours could not be loaded."); }
   }, [profileId, from, to]);
   useEffect(() => { void load(); }, [load]);
+  useDataChanged(load); // LIVE-DATA: reload when data changes
 
   const save = async () => {
     if (!fix) return;

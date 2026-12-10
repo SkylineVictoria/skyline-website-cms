@@ -3,6 +3,7 @@
 // with the same witness tick), "Start induction session" (campus, room, end time: two hours by default; the session screen opens full
 // screen over this page, ?session=<id>), and past sessions with the students confirmed in each (their induction form opens in a drawer).
 // Any CMS staff member sees the page; starting, ending and confirming: a CMS Admin or RTO Manager, or an active staff profile, never in Switch view (the database checks every action; INDUCTION-WITNESS-ROLES).
+import { useDataChanged } from "@/lib/liveData";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { Link, useSearchParams } from "react-router-dom";
 import {
@@ -39,6 +40,7 @@ export default function InductionsPage() {
 
   const load = useCallback(() => inductionOverview().then((d) => { setData(d); setError(""); }, (e) => setError(e instanceof Error ? e.message : String(e))), []);
   useEffect(() => { void load(); }, [load]);
+  useDataChanged(load); // LIVE-DATA: reload when data changes
   const openSession = (id: string | null) => {
     const next = new URLSearchParams(params);
     if (id) next.set("session", id); else next.delete("session");

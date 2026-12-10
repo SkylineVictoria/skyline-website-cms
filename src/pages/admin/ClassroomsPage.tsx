@@ -1,3 +1,4 @@
+import { useDataChanged } from "@/lib/liveData";
 import RoomStatusPick from "@/pages/admin/components/RoomStatusPick";
 import { useCallback, useEffect, useState } from "react";
 import { Button, Card, PageHeader, TextInput } from "@/pages/admin/components/ui";
@@ -31,6 +32,7 @@ export function RoomsManager() {
     } catch (e) { setError(e instanceof Error ? e.message : "Rooms did not load."); setLocations((x) => x ?? []); }
   }, []);
   useEffect(() => { void load(); }, [load]);
+  useDataChanged(load); // LIVE-DATA: reload when data changes
 
   const save = async (room: Room, patch: Partial<{ name: string; capacity: string; isActive: boolean }>, message: string) => {
     try { setLocations(await rtoFlow<LocationRooms[]>("room_save", { id: room.id, ...patch })); push(message); return true; }

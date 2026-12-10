@@ -3,6 +3,7 @@ import ResponsiveTable from "@/components/ui/ResponsiveTable";
 import LoadingState from "@/components/ui/LoadingState";
 import PersonMessageIcon from "@/pages/admin/components/PersonMessageIcon";
 import { useEffect, useMemo, useState } from "react";
+import { useDataChanged } from "@/lib/liveData";
 import { Link } from "react-router-dom";
 import { Button, Card, ConfirmDialog, PageHeader } from "@/pages/admin/components/ui";
 import { ApplicationStatusPills } from "@/pages/admin/components/AgencyStatus";
@@ -59,6 +60,7 @@ export default function AgentsPage() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
   const [reload, setReload] = useState(0);
+  useDataChanged(() => setReload((n) => n + 1));
   // STAY-ON-SCREEN: a record edited in the drawer over this list shows here once the drawer closes
   useRecordDrawerClosed(() => setReload((n) => n + 1));
   const [activating, setActivating] = useState<AgentToActivate | null>(null);

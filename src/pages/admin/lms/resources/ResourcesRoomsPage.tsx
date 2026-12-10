@@ -6,6 +6,7 @@ import RoomStatusPick from "@/pages/admin/components/RoomStatusPick";
 import AvailabilityTimeline from "./AvailabilityTimeline";
 import LmsUnitBatchesPage from "@/pages/admin/lms/LmsUnitBatchesPage";
 import { useCallback, useEffect, useMemo, useState } from "react";
+import { useDataChanged } from "@/lib/liveData";
 import { Modal, SidePopups } from "@/pages/admin/components/ui";
 import Drawer from "@/components/ui/Drawer";
 import { useNavigate } from "react-router-dom";
@@ -90,6 +91,7 @@ export default function ResourcesRoomsPage() {
       .catch((e) => setError(e instanceof Error ? e.message : "The rooms could not be loaded."))
       .finally(() => setLoading(false));
   }, [load]);
+  useDataChanged(() => load().catch((e) => setError(e instanceof Error ? e.message : "The rooms could not be loaded.")));
 
   const today = todayIso(), now = nowTime();
   const classes = useMemo(() => week.classes ?? [], [week.classes]);

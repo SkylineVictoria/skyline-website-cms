@@ -3,6 +3,7 @@
 // The pick is kept in the address (?kind=room|trainer&id=) so the view can be shared or reopened.
 // rule-policy: technical slot-states 2026-12-07 owner (SLOT-STATES): display of resource_availability and the existing catch-up booking; no configurable value.
 import { useEffect, useMemo, useState } from "react";
+import { useDataVersion } from "@/lib/liveData";
 import { useSearchParams } from "react-router-dom";
 import { Modal, SidePopups } from "@/pages/admin/components/ui";
 import SearchableSelect from "@/components/ui/SearchableSelect";
@@ -22,6 +23,7 @@ export default function ResourcesAvailabilityPage() {
   const [trainers, setTrainers] = useState<Opt[]>([]);
   const [booking, setBooking] = useState(false);
   const [error, setError] = useState("");
+  const dataVersion = useDataVersion();
 
   useEffect(() => {
     rtoFlow<LocationRooms[]>("locations_rooms")
@@ -30,7 +32,7 @@ export default function ResourcesAvailabilityPage() {
     rto<StaffOption[]>("staff_list")
       .then((l) => setTrainers(l.map((s) => ({ id: s.id, name: s.name, group: "Trainers" }))))
       .catch((e) => setError(e instanceof Error ? e.message : "Trainers could not be read."));
-  }, []);
+  }, [dataVersion]);
 
   const list = kind === "room" ? rooms : trainers;
   const groups = useMemo(() => [...new Set(list.map((o) => o.group))], [list]);
@@ -50,7 +52,7 @@ export default function ResourcesAvailabilityPage() {
     </div>
     {error ? <p className="rounded-xl bg-red-50 px-3 py-2 text-sm text-red-800">{error}</p> : null}
     {id ? <div className="rounded-2xl border border-background-200 bg-white p-3 sm:p-4">
-      <AvailabilityTimeline key={`${kind}:${id}`} kind={kind} id={id} onBook={() => setBooking(true)} />
+      <AvailabilityTimeline key={`${kind}:${id}`} kind={kind} id={id} onBook={() => setBooking(true)} reload={dataVersion} />
     </div>
       : <Empty icon="ri-layout-row-line" title={kind === "room" ? "No room picked" : "No trainer picked"} text="Pick one above to see its day or week." />}
     {booking ? <Modal open title="Book a class: catch-up batches" width="max-w-6xl" onClose={() => setBooking(false)}><LmsUnitBatchesPage type="catchup" /></Modal> : null}

@@ -3,6 +3,7 @@
 // ends; a Catch-up batch can't be picked here"). The student page's enrol dialog, on the same data and call as the Cohorts "Assign batch"
 // popup (intake_enrol_options / intake_enrol_student): the student's calendar (CoE / VoE) is known, the course comes from their
 // application or aXcelerate qualification, and only Regular / PreReq batch starts are offered.
+import BatchWeekCalendar from "@/pages/admin/components/BatchWeekCalendar";
 import { useContext, useEffect, useMemo, useRef, useState } from "react";
 import { Drawer } from "@/pages/admin/components/rto/shared";
 import { ToastContext } from "@/pages/admin/components/toastContext";
@@ -18,7 +19,7 @@ import EnrolAnyway from "@/pages/admin/components/EnrolAnyway";
 import { pausedRefusal } from "@/pages/admin/lib/enrolmentPause";
 import UsiPanel from "@/components/shared/application-form/UsiPanel";
 import { usePlacement, prereqLine, resourcesMissing, stepsFor, type StepKey } from "@/pages/admin/lib/placement";
-import { ConfirmStep, PrereqStep, ResourcesStep, StepPills, UnitsStep } from "@/pages/admin/components/PlacementSteps";
+import { ConfirmStep, PrereqStep, ResourcesStep, StepPills, Timeline, UnitsStep } from "@/pages/admin/components/PlacementSteps";
 
 // rule-policy: technical missing-fill-in 2026-12-03 owner (MISSING-FILL-IN): the missing items kept on the Profile, not in the AVETMISS panel; wording only, no configurable value.
 const PROFILE_ONLY = ["name", "date of birth", "street", "suburb", "postcode", "state", "residency"];
@@ -173,7 +174,7 @@ function BatchView({ batch, onClose, onDisable, busy }: { batch: PickBatch | nul
 export default function EnrolInBatch({ studentId, onDone, onProfile, open: opened, onClose, start }: { studentId: string; onDone?: () => void; onProfile?: () => void;
   /** ASSIGN-OPENS-STEPS (owner 2026-12-09: "Assign batch should move the student to the next steps"): opened from Cohorts › Assign batch with the
    *  course and the picked starts already chosen; the dialog opens on the step after Course. */
-  start?: { courseId: string; regular?: string | null; prereq?: string | null };
+  start?: { courseId: string; regular?: string | null; prereq?: string | null; room?: string | null; trainer?: string | null };
   /** IMPORTED-ADD-TO-BATCH: kept for callers; since ENROL-SETS-ACTIVE every student is added with a warning and the application set to Active. */
   imported?: boolean;
   /** Opened from outside (the Students list's Assign batch): no button of its own; onClose when it closes. */
@@ -354,16 +355,28 @@ export default function EnrolInBatch({ studentId, onDone, onProfile, open: opene
     const offered = !side || side.prereqStarts.some((x) => x.date === studentPre);
     if (p.needed && !p.current && !p.hasCurrent && offered && studentPre >= pl.plan.today && studentPre !== p.start) plSet({ prereqStart: studentPre });
   }, [pl.plan, studentPre, courseId, plSet, side]);
-  const [stepAt, setStepAt] = useState<StepKey>("course");
+  const [stepRaw, setStepAt] = useState<StepKey>("course");
   const usedStart = useRef("");
   useEffect(() => {
     if (!start || !pl.plan || courseId !== start.courseId || usedStart.current === `${studentId}|${courseId}`) return;
     usedStart.current = `${studentId}|${courseId}`;
-    plSet({ ...(start.prereq ? { prereqStart: start.prereq } : {}), ...(start.regular && pl.plan.regular.starts.some((x) => x.date === start.regular) ? { regularStart: start.regular } : {}) });
-    setStepAt(pl.plan.prereq.needed ? "prereq" : "units");
+    plSet({ ...(start.prereq ? { prereqStart: start.prereq } : {}), ...(start.regular && pl.plan.regular.starts.some((x) => x.date === start.regular) ? { regularStart: start.regular } : {}),
+      // ASSIGN-SETS-STAFF: the Regular batch's trainer and room picked in Assign batch's step 1 (they become the batch's own with this placement)
+      ...(start.room ? { regRoom: start.room } : {}), ...(start.trainer ? { regTrainer: start.trainer } : {}) });
+    setStepAt(pl.plan.prereq.needed && !start.prereq ? "prereq" : start.regular ? "resources" : "units");
   }, [start, pl.plan, courseId, studentId, plSet]);
-  useEffect(() => { if (open) setStepAt("course"); }, [open, courseId]);
-  const steps = stepsFor(pl.plan, true);
+  useEffect(() => { if (open && !start) setStepAt("course"); }, [open, courseId, start]);
+  // ASSIGN-NO-REPEAT (owner 2026-12-10: "already selected batch so it can't ask the same again; also course name is a waste"): opened from
+  // Cohorts › Assign batch, the Course step is not shown and the starts picked there are not asked again (the Units / PreReq steps are left
+  // out once their start is picked and, for Units, the Regular batch is chosen); the steps begin at the first one still open.
+  // rule-policy: technical assign-no-repeat 2026-12-10 owner (ASSIGN-NO-REPEAT): steps already answered in Assign batch are left out; no configurable value.
+  const fromAssign = !!start && start.courseId === courseId;
+  const skipStep = (k: StepKey) => fromAssign && ((k === "course" && !!st && !st.missing.length && !usiBlock) || (k === "units" && !!start?.regular && (!batches || !!regBatch)) || (k === "prereq" && !!start?.prereq)
+    // PICKED-STAFF-NO-REASK (owner 2026-12-10: "we have already selected room and trainer, so it can't ask this again"): the room and
+    // trainer picked in Assign batch's step 1 are used; the step shows only when something else still needs a choice.
+    || (k === "resources" && !!start?.room && !!start?.trainer && !!pl.plan && !resourcesMissing(pl.plan, pl.choices)));
+  const steps = stepsFor(pl.plan, true).filter((x) => !skipStep(x.key));
+  const stepAt: StepKey = skipStep(stepRaw) && steps.length ? steps[0].key : stepRaw;
   const stepIdx = Math.max(0, steps.findIndex((x) => x.key === stepAt));
   const [changingCourse, setChangingCourse] = useState(false);
   const [reason, setReason] = useState("");
@@ -547,6 +560,11 @@ export default function EnrolInBatch({ studentId, onDone, onProfile, open: opene
           {pl.plan && stepAt === "resources" ? <ResourcesStep plan={pl.plan} busy={busy || pl.loading} choices={pl.choices} set={pl.set} /> : null}
           {pl.plan && stepAt === "confirm" ? <ConfirmStep plan={pl.plan} choices={pl.choices} courseLabel={`${course?.code ?? ""} · ${course?.name ?? ""} · ${cal === "coe" ? "CoE" : "VoE"}`} reason={reason} setReason={setReason} /> : null}
           {pl.loading && pl.plan && stepAt !== "course" ? <p className="text-xs text-foreground-500">Working it out again…</p> : null}
+          {pl.plan && stepAt === "confirm" && pl.plan.regular.batchId ? <BatchWeekCalendar batchId={pl.plan.regular.batchId} courseId={courseId}
+            courseLabel={`${course?.code ?? ""} · ${course?.name ?? ""} · ${cal === "coe" ? "CoE" : "VoE"}`} room={pl.choices.regRoom || null} trainer={pl.choices.regTrainer || null} /> : null}
+          {/* // rule-policy: technical confirm-units 2026-12-10 owner (CONFIRM-UNITS): "also show his unit-wise calendar": display of the placement plan's timeline; no configurable value. */}
+          {pl.plan && stepAt === "confirm" && pl.plan.timeline.length ? <section className="rounded-xl border border-background-200 bg-white p-3" data-testid="confirm-units">
+            <h3 className="mb-2 text-sm font-semibold text-foreground-900">The student&rsquo;s units, in order</h3><Timeline plan={pl.plan} /></section> : null}
           {stepAt === "confirm" ? <p className="text-xs text-foreground-500"><i className="ri-information-line mr-1" aria-hidden="true" />Catch-up batches are not offered here: add one from the student&rsquo;s units once they are enrolled.</p> : null}
         </> : null}
         {paused ? <EnrolAnyway message={paused} busy={busy} onOverride={(reason) => submit(reason)} /> : null}

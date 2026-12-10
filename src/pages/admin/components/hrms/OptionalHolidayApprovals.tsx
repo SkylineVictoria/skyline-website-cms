@@ -1,3 +1,4 @@
+import { useDataChanged } from "@/lib/liveData";
 import { useCallback, useEffect, useState } from "react";
 import { Badge, Button, Card, Field, Modal, Select, TextArea } from "@/pages/admin/components/ui";
 import { cancelOptionalHoliday, decideOptionalHoliday, listOptionalHolidayRequests, type OptionalRequest, type OptionalStatus } from "@/lib/hrmsApi";
@@ -23,6 +24,7 @@ export default function OptionalHolidayApprovals({ refreshKey = 0, onChanged }: 
     catch (e) { setError(e instanceof Error ? e.message : "The optional holiday requests could not be loaded."); }
   }, [status]);
   useEffect(() => { void load(); }, [load, refreshKey]);
+  useDataChanged(load); // LIVE-DATA: reload when data changes
 
   const act = async () => {
     if (!dialog) return;

@@ -1,6 +1,7 @@
 import RoomStatusPick from "@/pages/admin/components/RoomStatusPick";
 import LoadingState from "@/components/ui/LoadingState";
 import { useCallback, useEffect, useState } from "react";
+import { useDataChanged } from "@/lib/liveData";
 import { supabase } from "@/pages/admin/lib/supabase";
 import { rto } from "@/pages/admin/lib/rto";
 import SearchableSelect from "@/components/ui/SearchableSelect";
@@ -66,6 +67,7 @@ export default function LmsLocationsPage() {
       .catch(e => setError(e instanceof Error ? e.message : "Unable to load locations"))
       .finally(() => setLoading(false));
   }, [load]);
+  useDataChanged(() => load().catch(e => setError(e instanceof Error ? e.message : "Unable to load locations")));
 
   const run = async (work: () => PromiseLike<{ error: { message: string } | null }>, message: string, after?: () => void) => {
     setBusy(true); setError(""); setNotice("");

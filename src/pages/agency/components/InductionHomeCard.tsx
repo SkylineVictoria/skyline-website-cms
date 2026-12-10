@@ -4,6 +4,7 @@
 // the classroom screen opens this page with ?session=<id>&t=<token> (or the student types the short code under it): the database checks
 // it (induction_session_join) and gives this student a signing pass for that session, kept for this tab only, and the dialog opens.
 // After signing: "Thanks. Please wait while staff confirm your attendance."; once staff confirm: "Your induction is complete."
+import { useDataChanged } from "@/lib/liveData";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useSearchParams } from "react-router-dom";
 import InductionDialog from "@/pages/agency/components/InductionDialog";
@@ -25,6 +26,7 @@ export default function InductionHomeCard({ onChanged }: { onChanged?: () => voi
   const open = params.get("induction");
   const load = useCallback(() => inductionMine().then(setRows, () => setRows([])), []);
   useEffect(() => { void load(); }, [load]);
+  useDataChanged(load); // LIVE-DATA: reload when data changes
 
   const join = useCallback(async (args: { sessionId?: string; token?: string; code?: string }) => {
     setJoining(true); setJoinError("");

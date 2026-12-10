@@ -1,3 +1,4 @@
+import { useDataChanged } from "@/lib/liveData";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import LoadingState from "@/components/ui/LoadingState";
 import { Link, useSearchParams } from "react-router-dom";
@@ -149,6 +150,7 @@ function PaymentsReceived() {
     } catch (e) { setError(e instanceof Error ? e.message : "The payments could not be loaded."); } finally { setBusy(false); }
   }, [filters]);
   useEffect(() => { void load(); }, [load]);
+  useDataChanged(load); // LIVE-DATA: reload when data changes
   useEffect(() => { void financeOptions().then(setOptions).catch(() => setOptions({ courses: [], agencies: [], statuses: [] })); }, []);
   useEffect(() => { const t = setTimeout(() => { setQ(search.trim()); setPage(1); }, 300); return () => clearTimeout(t); }, [search]);
   const sortBy = (key: NonNullable<FinanceFilters["sort"]>) => { if (sort === key) setDir((d) => (d === "asc" ? "desc" : "asc")); else { setSort(key); setDir(key === "date" || key === "amount" ? "desc" : "asc"); } setPage(1); };

@@ -1,3 +1,4 @@
+import { useDataChanged } from "@/lib/liveData";
 import { useCallback, useEffect, useState } from "react";
 import LoadingState from "@/components/ui/LoadingState";
 import { AdminError, AdminLoading, Badge, Button, Card, ConfirmDialog, Field, Modal, PageHeader, Select, TextInput, Toggle } from "@/pages/admin/components/ui";
@@ -43,6 +44,7 @@ export default function PublicHolidaysPage() {
     else setRulesError(r.reason instanceof Error ? r.reason.message : String(r.reason));
   }, []);
   useEffect(() => { void load(); }, [load]);
+  useDataChanged(load); // LIVE-DATA: reload when data changes
   useEffect(() => { void loadSide(); }, [loadSide]);
 
   const confirm = async (h: Holiday) => {

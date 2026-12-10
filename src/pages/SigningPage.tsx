@@ -1,3 +1,4 @@
+import { useDataChanged } from "@/lib/liveData";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import LoadingState from "@/components/ui/LoadingState";
 import { Button, Field, TextArea, TextInput } from "@/pages/admin/components/ui";
@@ -208,6 +209,7 @@ export default function SigningPage() {
     } catch (e) { setError(e instanceof Error ? e.message : "The document could not be opened."); }
   }, [token, loadPay]);
   useEffect(() => { void load(); }, [load]);
+  useDataChanged(load); // LIVE-DATA: reload when data changes
   // The header: the institution's name and logo from Website settings (readable without signing in); the built-in name until then.
   useEffect(() => {
     let live = true;

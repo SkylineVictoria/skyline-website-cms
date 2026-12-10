@@ -1,3 +1,4 @@
+import { useDataChanged } from "@/lib/liveData";
 import { useEffect, useState } from "react";
 import LoadingState from "@/components/ui/LoadingState";
 import { Button, Field, Modal, Select, TextInput } from "../ui";
@@ -19,6 +20,7 @@ export default function PresetsManager({ onClose, inline = false }: { onClose?: 
   const [error, setError] = useState(""); const [notice, setNotice] = useState(""); const [busy, setBusy] = useState(false);
   const load = () => listTemplateParts().then(setParts).catch((e: Error) => { setParts([]); setError(e.message); });
   useEffect(() => { void load(); }, []);
+  useDataChanged(load); // LIVE-DATA: reload when data changes
   const act = async (work: () => Promise<void>, message = "") => {
     if (busy) return; setBusy(true); setError(""); setNotice("");
     try { await work(); setNotice(message); } catch (e) { setError(e instanceof Error ? e.message : "Please try again."); } finally { setBusy(false); }

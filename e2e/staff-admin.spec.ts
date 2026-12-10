@@ -508,3 +508,47 @@ function sampleDocx(): Buffer {
     "word/document.xml": strToU8(doc),
   }));
 }
+
+// FEES-SAFETY (owner 2026-12-10): course fees are saved only when a person presses Save fees (every save logged); a course without
+// fees is offered the suggested non-tuition fees (filling the boxes saves nothing); no tuition shows the warning; deleting a course with
+// fee lines needs its code typed and a reason, and "Make inactive instead" keeps it.
+test("FEES-SAFETY: fees save only on Save fees, suggestion and no-tuition warning, guarded course delete with Make inactive instead", async ({ page }) => {
+  const admin = await createAdmin("fees");
+  sql(`update public.cms_users set rto_manager = true where auth_user_id = '${admin.id}'`);
+  const tag = Date.now().toString(36).toUpperCase();
+  const course = `course-e2e-fees-${tag.toLowerCase()}`, code = `ZZF${tag}`;
+  sql(`insert into public.cms_courses(id, slug, code, name, status, mode, is_active) values ('${course}', '${course}', '${code}', 'ZZ Fees Safety ${tag}', 'Draft', 'Face to Face', true)`);
+  sql(`insert into public.cms_course_units(id, course_id, code, name, nominal_hours, slit_hours, theory_hours, practical_hours, assessment_hours, hours_confirmed_at)
+       values ('unit-e2e-fees-${tag.toLowerCase()}', '${course}', 'ZZFU1', 'ZZ fees unit', 20, 20, 10, 5, 5, now())`);
+  // a finished course is active (a new one stays inactive until its setup is done): set directly for this test
+  sql(`set session_replication_role = replica; update public.cms_courses set is_active = true where id = '${course}'`);
+  await signInAsAdmin(page, admin.email);
+  await page.goto(`/admin/lms/courses?course=${encodeURIComponent(course)}`);
+  await page.getByRole("tab", { name: "Fees" }).click();
+  await expect(page.getByTestId("fees-no-tuition")).toHaveText("No tuition fee set: offer letters and payment plans will show $0");
+  await expect(page.getByTestId("fees-suggestion")).toContainText("not saved");
+  await page.getByRole("button", { name: "Use suggested fees" }).click();
+  await expect(page.getByLabel("Material fee")).toHaveValue("1250");
+  await page.getByLabel("Tuition fee").fill("15000");
+  await expect(page.getByTestId("fees-save-state")).toContainText("Not saved yet: press Save fees.");
+  await page.waitForTimeout(2500);
+  expect(sql(`select count(*) from public.course_fee_items where course_id = '${course}'`).trim()).toBe("0");
+  await page.getByRole("button", { name: "Save fees" }).click();
+  await expect(page.getByTestId("fees-save-state")).toContainText("Saved");
+  await expect(page.getByTestId("fees-no-tuition")).toHaveCount(0);
+  expect(sql(`select (after->>'tuitionCents') || '|' || (before->'lines')::text from public.lms_audit_log where action = 'course_fees_saved' and entity_id = '${course}' and actor = '${admin.id}'`).trim()).toBe("1500000|[]");
+  // Delete: the dialog needs the code and a reason; Make inactive instead keeps the course and its fees.
+  await page.getByRole("button", { name: "More actions" }).click();
+  await page.getByRole("button", { name: "Delete course" }).click();
+  const dialog = page.getByRole("alertdialog");
+  await expect(dialog).toContainText("This course has 3 fee lines. Making it inactive keeps all of it.");
+  const del = dialog.getByRole("button", { name: "Yes, delete everything" });
+  await dialog.getByRole("textbox").first().fill(code.toLowerCase());
+  await expect(del).toBeDisabled();
+  await dialog.getByTestId("danger-reason").fill("ZZ e2e reason");
+  await expect(del).toBeEnabled();
+  await dialog.getByRole("button", { name: "Make inactive instead" }).click();
+  await expect(dialog).toHaveCount(0);
+  await expect.poll(() => sql(`select is_active::text || '|' || (select count(*) from public.course_fee_items where course_id = '${course}') from public.cms_courses where id = '${course}'`).trim()).toBe("false|3");
+  expect(sql(`select count(*) from public.lms_audit_log where action = 'course_deleted' and entity_id = '${course}'`).trim()).toBe("0");
+});

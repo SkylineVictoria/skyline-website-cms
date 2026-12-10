@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import LoadingState from "@/components/ui/LoadingState";
 import ResponsiveTable from "@/components/ui/ResponsiveTable";
 import { Badge, Button, Card } from "@/pages/admin/components/ui";
@@ -39,6 +39,9 @@ function withAmount(items: FeeItem[], types: FeeType[], cents: number): FeeItem[
   return [...items, { type: types[0], label: typeLabel(types[0]), amountCents: cents }];
 }
 
+/** What a course without a tuition line shows (owner 2026-12-10, FEES-SAFETY). */
+export const NO_TUITION_WARNING = "No tuition fee set: offer letters and payment plans will show $0";
+
 /** Course › Overview › Fees (owner, 2026-11-30): tuition and non-tuition fees typed in place; saved as the course's fee lines (rto_admin fees_save). */
 function CoursePriceEditor({ courseId, items: saved, canEdit, onSaved }: { courseId: string; items: FeeItem[]; canEdit: boolean; onSaved: () => void }) {
   const [items, setItems] = useState<FeeItem[]>(saved);
@@ -46,20 +49,16 @@ function CoursePriceEditor({ courseId, items: saved, canEdit, onSaved }: { cours
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const [savedOk, setSavedOk] = useState(false);
-  // FEES-AUTOSAVE (owner 2026-12-08: "remove Save fees"): the fees save on their own shortly after typing stops; typing during a save is kept.
-  const edits = useRef(0);
-  // A course without fees starts with the suggested non-tuition fees (Business rule finance.course_fee_suggestions), saved on their own.
-  useEffect(() => {
-    setItems(saved);
-    setTyped((prev) => (saved.length && edits.current ? prev : saved.length || !canEdit ? {} : {
-      application: dollars(DEFAULT_FEE_CENTS.application ?? 0) || "0",
-      registration: dollars(DEFAULT_FEE_CENTS.registration ?? 0) || "0",
-      material: dollars(DEFAULT_FEE_CENTS.material ?? 0) || "0",
-    }));
-  }, [saved, canEdit]);
+  // FEES-SAFETY (owner 2026-12-10, replaces FEES-AUTOSAVE of 2026-12-08): nothing saves on its own. Typed fees are saved when a person
+  // presses Save fees (every save is logged: rto_admin fees_save -> course_fees_saved). A course without fees is offered the suggested
+  // non-tuition fees (Business rule finance.course_fee_suggestions) as a suggestion; "Use suggested fees" only fills the boxes.
+  useEffect(() => { setItems(saved); setTyped({}); }, [saved]);
   const dirty = Object.keys(typed).length > 0;
   const shown = (key: BoxKey) => typed[key] ?? dollars(sum(items, BOXES.find(b => b.key === key)?.types ?? []));
-  const change = (key: BoxKey, value: string) => { edits.current += 1; setSavedOk(false); setTyped(t => ({ ...t, [key]: value })); setError(""); };
+  const change = (key: BoxKey, value: string) => { setSavedOk(false); setTyped(t => ({ ...t, [key]: value })); setError(""); };
+  // rule-policy: technical fees-safety FEES-SAFETY (owner 2026-12-10): the suggested fees come from Business rule finance.course_fee_suggestions and are only offered, never saved on their own; no configurable value.
+  const suggestion = BOXES.filter(b => b.group === "non").map(b => ({ key: b.key, label: b.label, cents: DEFAULT_FEE_CENTS[b.key] ?? 0 }));
+  const useSuggestion = () => { setSavedOk(false); setError(""); setTyped(t => ({ ...Object.fromEntries(suggestion.map(x => [x.key, dollars(x.cents) || "0"])), ...t })); };
 
   const build = (): FeeItem[] | string => {
     let next = items;
@@ -78,24 +77,17 @@ function CoursePriceEditor({ courseId, items: saved, canEdit, onSaved }: { cours
   const save = async () => {
     const next = build();
     if (typeof next === "string") { setError(next); return; }
-    const at = edits.current;
     setBusy(true); setError("");
     try {
       await rto("fees_save", { courseId, items: next });
-      if (edits.current === at) { edits.current = 0; setTyped({}); setSavedOk(true); }
+      setTyped({}); setSavedOk(true);
       onSaved();
     }
     catch (e) { setError(e instanceof Error ? e.message : "The fees were not saved."); }
     finally { setBusy(false); }
   };
   const valid = typeof preview !== "string";
-  const typedKey = JSON.stringify(typed);
-  useEffect(() => {
-    if (!dirty || !canEdit || busy || !valid) return undefined;
-    const t = window.setTimeout(() => { void save(); }, 900);
-    return () => window.clearTimeout(t);
-    // eslint-disable-next-line react-hooks/exhaustive-deps -- saves the latest typing once it stops
-  }, [typedKey, dirty, canEdit, busy, valid]);
+  const savedTuition = sum(saved, ["tuition"]) ?? 0;
 
   const input = (key: BoxKey, label: string, main = false) => <label key={key} className="text-xs font-medium uppercase tracking-wide text-foreground-500">{label}
     <span className="mt-1 flex items-center gap-1 normal-case tracking-normal">
@@ -105,6 +97,12 @@ function CoursePriceEditor({ courseId, items: saved, canEdit, onSaved }: { cours
     </span>
   </label>;
   return <div>
+    {savedTuition <= 0 ? <p role="alert" data-testid="fees-no-tuition" className="mx-4 mt-4 flex items-start gap-2 rounded-lg border border-amber-300 bg-amber-50 p-3 text-sm font-semibold text-amber-900">
+      <i className="ri-error-warning-line mt-0.5" aria-hidden="true" />{NO_TUITION_WARNING}</p> : null}
+    {canEdit && !saved.length && suggestion.some(x => x.cents > 0) ? <div data-testid="fees-suggestion" className="mx-4 mt-3 flex flex-wrap items-center justify-between gap-2 rounded-lg border border-dashed border-primary-300 bg-primary-50/60 px-3 py-2 text-sm text-foreground-700">
+      <span>Suggested non-tuition fees (not saved): {suggestion.map(x => `${x.label} ${money(x.cents)}`).join(" · ")}</span>
+      <Button variant="outline" size="sm" onClick={useSuggestion} disabled={busy}>Use suggested fees</Button>
+    </div> : null}
     <div className="grid gap-4 p-4 lg:grid-cols-[auto_minmax(0,1fr)_auto]">
       <div className="rounded-lg border border-background-200 p-3">
         <p className="mb-2 text-sm font-semibold text-foreground-900">Tuition</p>
@@ -121,12 +119,19 @@ function CoursePriceEditor({ courseId, items: saved, canEdit, onSaved }: { cours
       </div>
     </div>
     <p className="px-4 pb-3 text-xs text-foreground-500">Total fees = tuition fee + non-tuition fees. Business (agent) commission is paid on the tuition fee only{tuition ? ` (${money(tuition)})` : ""}; non-tuition fees earn no commission.</p>
-    {canEdit ? <p className="flex items-center gap-1.5 border-t border-background-200 px-4 py-2 text-xs" aria-live="polite" data-testid="fees-save-state">
-      {typeof preview === "string" ? <span className="font-semibold text-red-700"><i className="ri-error-warning-line mr-1" aria-hidden="true" />{preview}</span>
-        : error ? <span className="font-semibold text-red-700"><i className="ri-error-warning-line mr-1" aria-hidden="true" />{error}</span>
-        : busy || dirty ? <span className="text-foreground-500"><i className="ri-loader-4-line mr-1 animate-spin" aria-hidden="true" />Saving…</span>
-        : savedOk || saved.length ? <span className="text-green-700"><i className="ri-check-line mr-1" aria-hidden="true" />Saved automatically</span> : null}
-    </p> : null}
+    {canEdit ? <div className="flex flex-wrap items-center justify-between gap-2 border-t border-background-200 px-4 py-2 text-xs">
+      <p className="flex items-center gap-1.5" aria-live="polite" data-testid="fees-save-state">
+        {typeof preview === "string" ? <span className="font-semibold text-red-700"><i className="ri-error-warning-line mr-1" aria-hidden="true" />{preview}</span>
+          : error ? <span className="font-semibold text-red-700"><i className="ri-error-warning-line mr-1" aria-hidden="true" />{error}</span>
+          : busy ? <span className="text-foreground-500"><i className="ri-loader-4-line mr-1 animate-spin" aria-hidden="true" />Saving…</span>
+          : dirty ? <span className="font-semibold text-amber-800"><i className="ri-edit-line mr-1" aria-hidden="true" />Not saved yet: press Save fees.</span>
+          : savedOk ? <span className="text-green-700"><i className="ri-check-line mr-1" aria-hidden="true" />Saved</span> : null}
+      </p>
+      {dirty ? <span className="flex gap-2">
+        <Button variant="outline" size="sm" disabled={busy} onClick={() => { setTyped({}); setError(""); }}>Discard</Button>
+        <Button size="sm" icon="ri-save-line" disabled={busy || !valid} onClick={() => void save()}>{busy ? "Saving…" : "Save fees"}</Button>
+      </span> : null}
+    </div> : null}
   </div>;
 }
 
@@ -215,6 +220,7 @@ export default function CourseFeesPage({ courseId }: { courseId?: string } = {})
                 <td>{index === 0 ? <>
                   <span className="font-medium text-foreground-900">{c.code} {c.name}</span>
                   {!c.isActive ? <Badge>Inactive</Badge> : null}
+                  {!(sum(p.items, ["tuition"]) ?? 0) ? <span className="ml-1"><Badge tone="warn">No tuition fee set</Badge></span> : null}
                 </> : <span className="pl-3 text-xs font-medium text-foreground-600">↳ {p.label}</span>}</td>
                 <td className="whitespace-nowrap text-right tabular-nums">{cell(sum(p.items, ["tuition"]))}</td>
                 <td className="whitespace-nowrap text-right tabular-nums">{cell(sum(p.items, NON_TUITION))}</td>

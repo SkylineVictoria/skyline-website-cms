@@ -489,27 +489,31 @@ export default function LmsCoursesPage() {
   const [deleteOpen, setDeleteOpen] = useState(false);
   const [deleteError, setDeleteError] = useState("");
   const [deletePreview, setDeletePreview] = useState<string[] | null>(null);
+  // COURSE-DELETE-GUARD (owner 2026-12-10): a course with fee lines, intakes or applications needs its code typed and a logged reason.
+  const [deleteGuard, setDeleteGuard] = useState<{ code: string; needsCode: boolean; feeLines: number; intakes: number; applications: number } | null>(null);
   const remove = useCallback(() => {
     if (!canEdit || !selectedId || saving) return;
-    setDeleteError(""); setDeletePreview(null); setDeleteOpen(true);
+    setDeleteError(""); setDeletePreview(null); setDeleteGuard(null); setDeleteOpen(true);
     void supabase.rpc("admin_delete_course", { p_course: selectedId, p_dry: true }).then(({ data, error: e }) => {
       if (e) { setDeletePreview([]); setDeleteError(isMissingDbObject(e, "admin_delete_course") ? "Deleting a course with everything under it needs a database update that is not applied yet (COURSE-DELETE-EVERYTHING)." : e.message); return; }  // rule-policy: technical friendly-errors a missing RPC reads as an update not applied yet
-      const dry = data as { counts?: Record<string, number>; students?: DeleteStudent[]; axcelerate?: DeleteAxcelerate[] } | null;
+      const dry = data as { counts?: Record<string, number>; students?: DeleteStudent[]; axcelerate?: DeleteAxcelerate[]; guard?: { code: string; needsCode: boolean; feeLines: number; intakes: number; applications: number } } | null;
+      setDeleteGuard(dry?.guard ?? null);
       // DELETE-CLEANUP (owner 2026-12-05): the affected students and the aXcelerate records a re-import would bring back
       setDeletePreview([...describePurge(Object.fromEntries(Object.entries(dry?.counts ?? {}).map(([t, n]) => [t, { deleted: n }]))),
         ...deleteStudentLines(dry?.students), ...deleteAxcelerateLines(dry?.axcelerate)]);
     });
   }, [canEdit, saving, selectedId]);
-  const confirmRemove = useCallback(async () => {
+  const confirmRemove = useCallback(async (reason: string) => {
     const course = courses.find(c => c.id === selectedId);
     if (!course) return;
     setSaving(true); setDeleteError("");
-    const { error: failed } = await supabase.rpc("admin_delete_course", { p_course: course.id, p_confirm: "DELETE" });
+    // rule-policy: technical course-delete-guard COURSE-DELETE-GUARD (owner 2026-12-10): a course with fee lines, intakes or applications is deleted with its code typed and a logged reason; no configurable value.
+    const { error: failed } = await supabase.rpc("admin_delete_course", { p_course: course.id, p_confirm: deleteGuard?.needsCode ? deleteGuard.code : "DELETE", p_reason: reason || null });
     setSaving(false);
     if (failed) { setDeleteError(failed.message || "Unable to delete the course."); return; }
     setDeleteOpen(false); setSavedAt(""); setSelectedId("");
     void load();
-  }, [courses, load, selectedId]);
+  }, [courses, deleteGuard, load, selectedId]);
   const sync = useCallback(async () => {
     if (!canEdit || !selectedId || syncing) return;
     setSyncing(true); setDetailError(""); setSyncNote([]);
@@ -857,9 +861,16 @@ export default function LmsCoursesPage() {
             void createIntakes(id, kept ? { coe: kept.prereqCoe, voe: kept.prereqVoe } : (week ? { voe: week } : undefined));
           } }} /> : null}
     {selected ? <DangerDialog open={deleteOpen} title={`Delete ${selected.code} and everything in it?`} intro={`${selected.name}. Students and applications stay; they lose this course.`} busy={saving || deletePreview === null} error={deleteError}
-      items={deletePreview === null ? ["Checking what is in this course…"] : deletePreview.length ? deletePreview : ["Only the course itself"]}
+      items={deletePreview === null ? ["Checking what is in this course…"] : [
+        ...(deleteGuard?.needsCode ? [`This course has ${[[deleteGuard.feeLines, "fee line"], [deleteGuard.intakes, "intake"], [deleteGuard.applications, "application"]]
+          .filter(([n]) => Number(n) > 0).map(([n, w]) => `${n} ${w}${n === 1 ? "" : "s"}`).join(", ")}. Making it inactive keeps all of it.`] : []),
+        ...(deletePreview.length ? deletePreview : ["Only the course itself"])]}
       confirmLabel={deletePreview === null ? "Checking…" : "Yes, delete everything"}
-      onCancel={() => setDeleteOpen(false)} onConfirm={() => void confirmRemove()} /> : null}
+      confirmWord={deleteGuard?.needsCode ? deleteGuard.code : undefined}
+      reasonLabel={deleteGuard?.needsCode ? "Reason for deleting (kept in the audit log)" : undefined}
+      alternative={deleteGuard?.needsCode && selected.isActive ? { label: "Make inactive instead", icon: "ri-pause-circle-line",
+        onClick: () => { setDeleteOpen(false); void save("course_save", { isActive: false }); } } : undefined}
+      onCancel={() => setDeleteOpen(false)} onConfirm={(reason) => void confirmRemove(reason)} /> : null}
     {addingCourse === "tga" && canEdit && <TrainingGovCourseImport onClose={() => setAddingCourse(null)} onSaved={reloadAfterAdd} />}
     {error ? <div role="alert" className="rounded-lg border border-red-200 bg-red-50 p-3 text-sm text-red-700">{error} <button className="ml-3 underline" onClick={() => void load()}>Retry</button></div> : null}
 

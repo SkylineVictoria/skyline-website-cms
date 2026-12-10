@@ -494,21 +494,26 @@ export function ConfirmDialog({
 }
 
 /** A warning before something is deleted for good: what goes with it, and (for the biggest deletes) a word to type. */
-export function DangerDialog({ open, title, intro, items, confirmLabel = "Delete", confirmWord, busy = false, error, onConfirm, onCancel }: {
+export function DangerDialog({ open, title, intro, items, confirmLabel = "Delete", confirmWord, reasonLabel, alternative, busy = false, error, onConfirm, onCancel }: {
   open: boolean; title: string; intro?: string;
   /** What is deleted or changed, one line each. */
   items: string[];
   confirmLabel?: string;
   /** When given, the button works only after this is typed exactly. */
   confirmWord?: string;
+  /** When given, a reason (at least 5 characters) is required and passed to onConfirm (FEES-SAFETY: the course delete is logged with it). */
+  reasonLabel?: string;
+  /** A safer way out offered next to the delete (e.g. "Make inactive instead"). */
+  alternative?: { label: string; icon?: string; onClick: () => void };
   busy?: boolean; error?: string;
-  onConfirm: () => void; onCancel: () => void;
+  onConfirm: (reason: string) => void; onCancel: () => void;
 }) {
   const [typed, setTyped] = useState("");
-  useEffect(() => { if (open) setTyped(""); }, [open, confirmWord]);
+  const [reason, setReason] = useState("");
+  useEffect(() => { if (open) { setTyped(""); setReason(""); } }, [open, confirmWord]);
   // Owner (2026-11-20): case and extra spaces do not matter ("delete cpc33020" works).
   const norm = (t: string) => t.trim().replace(/\s+/g, " ").toLowerCase();
-  const ready = !confirmWord || norm(typed) === norm(confirmWord);
+  const ready = (!confirmWord || norm(typed) === norm(confirmWord)) && (!reasonLabel || reason.trim().length >= 5);
   if (!open) return null;
   return (
     <div className="fixed inset-0 z-[90] flex items-center justify-center bg-foreground-950/50 p-4" role="alertdialog" aria-modal="true" aria-labelledby="danger-title">
@@ -527,10 +532,14 @@ export function DangerDialog({ open, title, intro, items, confirmLabel = "Delete
         {confirmWord ? <label className="mx-5 mt-3 block text-sm text-foreground-700">Type <b className="font-mono">{confirmWord}</b> to confirm
           <input autoFocus value={typed} onChange={(e) => setTyped(e.target.value)} disabled={busy} spellCheck={false}
             className="mt-1 block w-full rounded-lg border border-background-300 bg-background-50 px-3 py-2 font-mono text-sm focus:border-red-400 focus:outline-none focus:ring-2 focus:ring-red-200" /></label> : null}
+        {reasonLabel ? <label className="mx-5 mt-3 block text-sm text-foreground-700">{reasonLabel}
+          <textarea value={reason} onChange={(e) => setReason(e.target.value)} disabled={busy} rows={2} data-testid="danger-reason"
+            className="mt-1 block w-full rounded-lg border border-background-300 bg-background-50 px-3 py-2 text-sm focus:border-red-400 focus:outline-none focus:ring-2 focus:ring-red-200" /></label> : null}
         {error ? <p role="alert" className="mx-5 mt-3 rounded-lg border border-red-300 bg-red-50 p-2 text-sm text-red-800">{error}</p> : null}
         <div className="mt-5 flex justify-end gap-2 border-t border-background-200 bg-background-100 px-5 py-3">
           <Button variant="outline" disabled={busy} onClick={onCancel}>{confirmWord ? "Cancel" : "No"}</Button>
-          <Button variant="danger" icon="ri-delete-bin-line" disabled={busy || !ready} onClick={onConfirm}>{busy ? "Deleting…" : confirmLabel}</Button>
+          {alternative ? <Button variant="outline" icon={alternative.icon} disabled={busy} onClick={alternative.onClick}>{alternative.label}</Button> : null}
+          <Button variant="danger" icon="ri-delete-bin-line" disabled={busy || !ready} onClick={() => onConfirm(reason.trim())}>{busy ? "Deleting…" : confirmLabel}</Button>
         </div>
       </div>
     </div>

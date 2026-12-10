@@ -18,7 +18,9 @@ import ResourceAvailability, { type ResourceKind } from "@/pages/bookings/Resour
 import { roomAvailability, saveRoomAvailability, type AvailabilityRow, type TimeOffRow } from "@/lib/bookingApi";
 import { avetmissOptions, useAvetmissCodes } from "@/lib/avetmissCodes";
 import { supabase } from "@/pages/admin/lib/supabase";
-import { rto, todayIso } from "@/pages/admin/lib/rto";
+import { rto, todayIso, type RtoCourse } from "@/pages/admin/lib/rto";
+import { CoursesMultiSelect } from "@/pages/admin/lib/courseTrainersUi";
+import { courseRoomsSet } from "@/pages/admin/lib/courseStaffChoice";
 import { Banner, Chips, Empty, Meter, PopupTabs, ResourceHeader, SearchBox, Toolbar, WeekPlanner, WeekStepper, classHours, dangerBtn, field, fmtH, ghostBtn, label,
   nowTime, primaryBtn, ResourceTable, rowCls, surface, toMin, useWeekClasses } from "./kit";
 
@@ -64,6 +66,13 @@ export default function ResourcesRoomsPage() {
   const [loc, setLoc] = useState<LocDraft | null>(null);
   const [board, setBoard] = useState(false);
   const [busy, setBusy] = useState(false);
+  // ROOM-COURSES (owner 2026-12-10: "on rooms allow to assign from there", like a trainer's courses): each room lists the courses that use it
+  // (course_default_rooms) and an Admin / RTO Manager ticks courses from the room; every changed course is saved with course_rooms_set
+  // (the course drawer's own save and checks: active rooms only, a running course keeps an active room).
+  const [courseList, setCourseList] = useState<RtoCourse[]>([]);
+  const [roomCourses, setRoomCourses] = useState<{ courseId: string; roomId: string; isMain: boolean }[]>([]);
+  const [picking, setPicking] = useState<{ room: Room; ids: string[] } | null>(null);
+  const [pickError, setPickError] = useState("");
   const { codes } = useAvetmissCodes();
   const navigate = useNavigate();
 
@@ -80,6 +89,11 @@ export default function ResourcesRoomsPage() {
       avetmissId: x.avetmiss_location_id ?? "", suburb: x.suburb ?? "", postcode: x.postcode ?? "", stateCode: x.state_code ?? "", countryCode: x.country_code ?? "" })));
     const list = ((r.data ?? []) as RRow[]).map((x) => ({ id: x.id, name: x.name, capacity: x.capacity, isActive: x.is_active, locationId: x.location_id }));
     setRooms(list);
+    // rule-policy: technical room-courses 2026-12-10 owner (ROOM-COURSES): a room's courses shown and picked from Resources › Rooms; saved by course_rooms_set with its checks; no configurable value.
+    const [cr, cl] = await Promise.all([supabase.from("course_default_rooms").select("course_id, room_id, is_main"),
+      rto<RtoCourse[]>("course_list").catch(() => [] as RtoCourse[])]);
+    if (!cr.error) setRoomCourses(((cr.data ?? []) as { course_id: string; room_id: string; is_main: boolean }[]).map((x) => ({ courseId: x.course_id, roomId: x.room_id, isMain: !!x.is_main })));
+    setCourseList(cl ?? []);
     // Each room's weekly open hours (Bookings), for its use this week.
     // rule-policy: technical resources-group 2026-12-04 owner (RESOURCES-GROUP): display of existing data and actions; no configurable value.
     const got = await Promise.all(list.map((rm) => roomAvailability(rm.id).then((a) => [rm.id, { hours: a.availability, off: a.timeOff }] as const).catch(() => [rm.id, { hours: [] as AvailabilityRow[], off: [] as TimeOffRow[] }] as const)));
@@ -115,6 +129,30 @@ export default function ResourcesRoomsPage() {
   const groups = [...new Set([...shown.map((r) => r.locationId ?? ""), ...(q || status !== "all" ? [] : locations.filter((l) => !place || l.id === place).map((l) => l.id))])]
     .sort((a, b) => locName(a || null).localeCompare(locName(b || null)));
   const current = rooms.find((r) => r.id === open?.id) ?? null;
+  const coursesOf = (roomId: string) => roomCourses.filter((x) => x.roomId === roomId).map((x) => courseList.find((c) => c.id === x.courseId)).filter((c): c is RtoCourse => !!c);
+  const savePick = async () => {
+    if (!picking) return;
+    const room = picking.room, before = new Set(roomCourses.filter((x) => x.roomId === room.id).map((x) => x.courseId)), after = new Set(picking.ids);
+    const changed = courseList.filter((c) => before.has(c.id) !== after.has(c.id));
+    if (!changed.length) { setPicking(null); return; }
+    // rule-policy: technical add-rooms-drawer 2026-12-10 owner (ADD-ROOMS-DRAWER / ROOM-COURSES): a course keeps at least one room; no configurable value.
+    const lonely = changed.filter((c) => !after.has(c.id) && roomCourses.filter((x) => x.courseId === c.id && x.roomId !== room.id).length === 0);
+    if (lonely.length) { setPickError(`${lonely.map((c) => c.code).join(", ")} would have no room left. Add another room to ${lonely.length === 1 ? "it" : "them"} first.`); return; }
+    setBusy(true); setPickError("");
+    const done: string[] = [];
+    try {
+      for (const c of changed) {
+        const others = roomCourses.filter((x) => x.courseId === c.id && x.roomId !== room.id);
+        const ids = after.has(c.id) ? [...others.map((x) => x.roomId), room.id] : others.map((x) => x.roomId);
+        const main = others.find((x) => x.isMain)?.roomId ?? null;
+        await courseRoomsSet(c.id, ids, main);
+        done.push(c.code);
+      }
+      setPicking(null); setNotice(`Courses saved for ${room.name} (${done.join(", ")}).`);
+    } catch (e) {
+      setPickError(`${done.length ? `Saved ${done.join(", ")}; ` : ""}${e instanceof Error ? e.message : "Not saved."}`);
+    } finally { setBusy(false); void load(); }
+  };
 
   const run = async (work: () => PromiseLike<{ error: { message: string } | null }>, message: string, after?: () => void) => {
     setBusy(true); setError(""); setNotice("");
@@ -169,7 +207,7 @@ export default function ResourcesRoomsPage() {
     const l = locations.find((x) => x.id === g) ?? null, list = rooms.filter((r) => (r.locationId ?? "") === g), missing = l ? avetmissMissing(l) : [];
     const seatsHere = list.filter((r) => r.isActive).reduce((s2, r) => s2 + (r.capacity ?? 0), 0);
     return <tr key={`loc-${g}`} className={`cursor-pointer bg-background-100/70 hover:bg-primary-50/50 ${l && !l.isActive ? "opacity-60" : ""}`} onClick={() => { if (l && canEdit) editLoc(l); }} data-testid="location-row">
-      <td colSpan={9} className="px-3 py-2"><span className="flex flex-wrap items-center gap-2 text-sm">
+      <td colSpan={10} className="px-3 py-2"><span className="flex flex-wrap items-center gap-2 text-sm">
         <i className="ri-map-pin-2-line text-primary-600" aria-hidden="true" /><b className="text-foreground-950" title={l?.address ?? undefined}>{l?.name ?? "No location"}</b>
         {l ? <span className="text-xs capitalize text-foreground-600">{l.kind}{l.isActive ? "" : " · inactive"}</span> : null}
         <span className="text-xs text-foreground-600">· {list.length} room{list.length === 1 ? "" : "s"} · {seatsHere} seats</span>
@@ -195,6 +233,21 @@ export default function ResourcesRoomsPage() {
       <td className="px-3 py-2" onClick={(e) => e.stopPropagation()}><span className="flex flex-wrap items-center gap-1.5">
         {canEdit ? <RoomStatusPick name={r.name} isActive={r.isActive} capacity={r.capacity} disabled={busy} onSave={(p) => setRoomStatus(r, p)} /> : null}
         {st !== "inactive" || !canEdit ? <span className={`whitespace-nowrap rounded-full px-2 py-0.5 text-[11px] font-semibold ring-1 ${pill[0]}`}>{pill[1]}</span> : null}</span></td>
+      <td className="max-w-[16rem] px-3 py-2" onClick={(e) => e.stopPropagation()} data-testid="room-courses">{(() => {
+        // rule-policy: technical room-courses 2026-12-10 owner (ROOM-COURSES): a room's courses shown and picked from Resources › Rooms; saved by course_rooms_set with its checks; no configurable value.
+        const mine = coursesOf(r.id), open2 = () => { setNotice(""); setPickError(""); setPicking({ room: r, ids: mine.map((c) => c.id) }); };
+        // rule-policy: technical room-courses 2026-12-10 owner (ROOM-COURSES): only an active room can be added to a course, as course_rooms_set checks; no configurable value.
+        const can = canEdit && (r.isActive || mine.length > 0);
+        return <span className="flex flex-wrap items-center gap-1">
+          {/* // rule-policy: technical room-courses 2026-12-10 owner (ROOM-COURSES): a room's courses shown and picked from Resources › Rooms; saved by course_rooms_set with its checks; no configurable value. */}
+          {mine.slice(0, 3).map((c) => <span key={c.id} title={c.name} className="rounded bg-primary-50 px-1.5 py-0.5 text-[11px] font-semibold text-primary-800 ring-1 ring-primary-200">{c.code}</span>)}
+          {/* // rule-policy: technical room-courses 2026-12-10 owner (ROOM-COURSES): a room's courses shown and picked from Resources › Rooms; saved by course_rooms_set with its checks; no configurable value. */}
+          {mine.length > 3 ? <span className="text-[11px] text-foreground-600" title={mine.slice(3).map((c) => c.code).join(", ")}>+{mine.length - 3}</span> : null}
+          {/* // rule-policy: technical room-courses 2026-12-10 owner (ROOM-COURSES): a room's courses shown and picked from Resources › Rooms; saved by course_rooms_set with its checks; no configurable value. */}
+          {!mine.length ? <span className="text-xs text-foreground-500">No courses</span> : null}
+          {/* // rule-policy: technical room-courses 2026-12-10 owner (ROOM-COURSES): a room's courses shown and picked from Resources › Rooms; saved by course_rooms_set with its checks; no configurable value. */}
+          {can ? <button type="button" onClick={open2} className="text-xs font-semibold text-primary-700 hover:underline" data-testid="room-courses-pick">{mine.length ? "Change" : "Pick courses"}</button> : null}
+        </span>; })()}</td>
       <td className="max-w-[18rem] truncate px-3 py-2 text-xs text-foreground-600 hover:underline" onClick={openLive} title={live ? "Open the class's batch" : "Open the week"}>{live ? <><b className="text-foreground-900">{live.unitCode ?? live.courseCode}</b> · {live.cohortName ?? live.batch} until {live.end.slice(0, 5)}</> : "—"}</td>
       <td className="px-3 py-2 text-right tabular-nums hover:underline" onClick={go("week")} title="Open the week">{list.length}</td>
       <td className="px-3 py-2 text-right tabular-nums hover:underline" onClick={go("week")} title="Open the week">{fmtH(used)}</td>
@@ -230,7 +283,8 @@ export default function ResourcesRoomsPage() {
     {loading ? <LoadingState variant="list" rows={6} label="Loading rooms" />
       : !rooms.length ? <Empty icon="ri-door-open-line" title="No rooms yet" text="Add the rooms classes are held in. Batches, timetables and the Resource calendar pick rooms from here." />
       : !shown.length ? <Empty icon="ri-search-line" title="No rooms match" text="Try another search or filter." />
-      : <ResourceTable head={["Location / room", "Seats", "Status", "In use now", "Classes", "Booked h", "Open h", "Use"]} right={[1, 4, 5, 6]}>{groups.flatMap((g) => [locRow(g), ...shown.filter((r) => (r.locationId ?? "") === g).map(row)])}</ResourceTable>}
+      // rule-policy: technical room-courses 2026-12-10 owner (ROOM-COURSES): a room's courses shown and picked from Resources › Rooms; saved by course_rooms_set with its checks; no configurable value.
+      : <ResourceTable head={["Location / room", "Seats", "Status", "Courses", "In use now", "Classes", "Booked h", "Open h", "Use"]} right={[1, 5, 6, 7]}>{groups.flatMap((g) => [locRow(g), ...shown.filter((r) => (r.locationId ?? "") === g).map(row)])}</ResourceTable>}
 
     {current && open ? <Drawer title={`${current.name} · ${locName(current.locationId)}`} onClose={() => setOpen(null)} testId="room-drawer">
       {/* // rule-policy: technical resources-group 2026-12-04 owner (RESOURCES-GROUP): display of existing data and actions; no configurable value. */}
@@ -246,6 +300,19 @@ export default function ResourcesRoomsPage() {
           onSaved={(m) => { setNotice(m); void load(); }} onError={(e) => setError(e instanceof Error ? e.message : "Not saved.")} />
         : <RoomForm key={current.id} initial={{ id: current.id, name: current.name, capacity: current.capacity ? String(current.capacity) : "", isActive: current.isActive, locationId: current.locationId }}
           locations={locations} canEdit={canEdit} busy={busy} onSave={(d) => saveRoom(d)} onDelete={() => deleteRoom(current)} />}
+    </Drawer> : null}
+    {picking ? <Drawer width="narrow" title={`Courses that use ${picking.room.name}`} onClose={() => { if (!busy) setPicking(null); }} testId="room-courses-drawer">
+      <div className="space-y-3 p-4 sm:p-5">
+        <p className="text-sm text-foreground-700">Tick the courses that can use this room: their batches and classes can be put in it. Each course also shows it under its Rooms.
+          {picking.room.isActive ? "" : " This room is inactive: it can only be taken off courses."}</p>
+        {pickError ? <p role="alert" className="rounded-md border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-700">{pickError}</p> : null}
+        <CoursesMultiSelect courses={picking.room.isActive ? courseList : courseList.filter((c) => picking.ids.includes(c.id) || coursesOf(picking.room.id).some((m) => m.id === c.id))}
+          value={picking.ids} onChange={(ids) => setPicking({ ...picking, ids: picking.room.isActive ? ids : ids.filter((id) => coursesOf(picking.room.id).some((m) => m.id === id)) })} disabled={busy} emptyNote="No course uses this room" />
+        <div className="flex justify-end gap-2">
+          <button type="button" className={ghostBtn} disabled={busy} onClick={() => setPicking(null)}>Cancel</button>
+          <button type="button" className={primaryBtn} disabled={busy} onClick={() => void savePick()} data-testid="room-courses-save">{busy ? "Saving…" : "Save courses"}</button>
+        </div>
+      </div>
     </Drawer> : null}
     {booking ? <Modal open title="Book a class: catch-up batches" width="max-w-6xl" onClose={() => setBooking(false)}><LmsUnitBatchesPage type="catchup" /></Modal> : null}
 

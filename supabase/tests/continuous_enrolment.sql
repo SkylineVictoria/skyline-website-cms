@@ -2971,6 +2971,82 @@ begin
 exception when others then perform set_config('lms.room_override', '', true); perform pg_temp.chk('room-seats-courses', 'scenario ran', false, sqlerrm);
 end $rsc$;
 
+-- AXCELERATE-RESOURCE-IMPORT (owner 2026-12-10, 20261211050000): aXcelerate rooms and trainers wait; an admin imports them with complete data
+do $axr$
+declare v_c text := 'zz-ce-cto-course'; v_u text := 'zz-ce-cto-unit'; v_l uuid := (select id from public.locations where is_active order by created_at limit 1);
+ v_conn uuid; v_i uuid; v_s uuid; v_room uuid; v_staff uuid; r jsonb; t text; v_n int;
+begin
+ perform set_config('request.jwt.claims', json_build_object('sub', 'ce000000-0000-0000-0000-0000000000e1', 'role', 'authenticated')::text, true);
+ perform set_config('axcelerate.importing', '', true);
+ select id into v_conn from public.integration_connections where connector_id = 'axcelerate' order by created_at limit 1;
+ if v_conn is null then insert into public.integration_connections(connector_id, status) values ('axcelerate', 'connected') returning id into v_conn; end if;
+ select id into v_i from public.course_intakes where course_id = v_c order by start_date limit 1;
+ insert into public.class_sessions(session_date, start_time, end_time, session_type, unit_id, status, intake_id)
+  values (current_date + 41, '05:00', '05:30', 'theory', v_u, 'scheduled', v_i) returning id into v_s;
+ update public.class_sessions set trainer_id = null, room_id = null where id = v_s; -- the class's defaults; aXcelerate's day names its own
+ perform public.axcelerate_link_save(v_conn, null, 'class_day', 'ZZAXR-DAY', 'public.class_sessions', v_s::text,
+  jsonb_build_object('ROOMID', 'ZZR77', 'TRAINERCONTACTID', 'ZZT88', 'LOCATION', (select name from public.locations where id = v_l)));
+ select count(*) into v_n from public.classrooms;
+ v_room := public.axcelerate_room_for(v_conn, null, null, 'ZZR77', (select name from public.locations where id = v_l));
+ perform pg_temp.chk('axcelerate-resource-import', 'an aXcelerate room Skyline does not have is not created: it waits and the day gets no room',
+  v_room is null
+  and (select count(*) from public.classrooms) = v_n
+  and exists (select 1 from public.axcelerate_pending_resources where connection_id = v_conn and kind = 'room' and axcelerate_id = 'ZZR77' and resolved_at is null));
+ r := public.axcelerate_pending_resources('rooms');
+ perform pg_temp.chk('axcelerate-resource-import', 'the waiting list shows the room with its location, course and class day',
+  exists (select 1 from jsonb_array_elements(r->'items') x where x->>'axId' = 'ZZR77' and x->>'locationId' = v_l::text
+    and x->'courseIds' ? v_c and (x->>'sessions')::int = 1) and jsonb_array_length(r->'locations') > 0 and jsonb_array_length(r->'courses') > 0, left(r::text, 300));
+ begin perform public.axcelerate_rooms_import(jsonb_build_array(jsonb_build_object('axId', 'ZZR77', 'name', 'ZZ AXR room', 'locationId', v_l, 'seats', null, 'courseIds', jsonb_build_array(v_c), 'mainIds', jsonb_build_array(v_c))));
+  t := 'accepted'; exception when others then t := 'refused: ' || sqlerrm; end;
+ perform pg_temp.chk('axcelerate-resource-import', 'a room is not imported without seats', t like 'refused: Seats must be a whole number%', t);
+ begin perform public.axcelerate_rooms_import(jsonb_build_array(jsonb_build_object('axId', 'ZZR77', 'name', 'ZZ AXR room', 'locationId', v_l, 'seats', 15, 'courseIds', '[]'::jsonb)));
+  t := 'accepted'; exception when others then t := 'refused: ' || sqlerrm; end;
+ perform pg_temp.chk('axcelerate-resource-import', 'a room is not imported without courses', t like 'refused: Pick the courses that use ZZ AXR room%', t);
+ begin perform public.axcelerate_rooms_import(jsonb_build_array(jsonb_build_object('axId', 'ZZR77', 'name', 'ZZ AXR room', 'seats', 15, 'courseIds', jsonb_build_array(v_c), 'mainIds', jsonb_build_array(v_c))));
+  t := 'accepted'; exception when others then t := 'refused: ' || sqlerrm; end;
+ perform pg_temp.chk('axcelerate-resource-import', 'a room is not imported without its location', t like 'refused: Choose the location of ZZ AXR room%', t);
+ r := public.axcelerate_rooms_import(jsonb_build_array(jsonb_build_object('axId', 'ZZR77', 'name', 'ZZ AXR room', 'locationId', v_l, 'seats', 15, 'courseIds', jsonb_build_array(v_c), 'mainIds', jsonb_build_array(v_c))));
+ select target_id::uuid into v_room from public.axcelerate_links where connection_id = v_conn and entity = 'room' and axcelerate_id = 'ZZR77';
+ perform pg_temp.chk('axcelerate-resource-import', 'with location, seats and courses the room is imported active, linked, and its class day gets it',
+  (r->>'imported')::int = 1 and (r->>'sessions')::int = 1
+  and (select is_active and capacity = 15 and location_id = v_l and name = 'ZZ AXR room' from public.classrooms where id = v_room)
+  and exists (select 1 from public.course_default_rooms where room_id = v_room and course_id = v_c and status = 'confirmed' and is_main)
+  and (select room_id from public.class_sessions where id = v_s) = v_room
+  and (select resolved_target from public.axcelerate_pending_resources where connection_id = v_conn and kind = 'room' and axcelerate_id = 'ZZR77') = v_room::text, r::text);
+ perform pg_temp.chk('axcelerate-resource-import', 'the next aXcelerate import uses the imported room',
+  public.axcelerate_room_for(v_conn, null, null, 'ZZR77', null) = v_room);
+ select count(*) into v_n from hr.staff_profiles;
+ r := public.axcelerate_import_trainer(v_conn, null, null, jsonb_build_object('CONTACTID', 'ZZT88', 'GIVENNAME', 'Zz', 'SURNAME', 'Axrtrainer', 'EMAILADDRESS', 'zz.axr.trainer@blackhole.postmarkapp.com'));
+ perform set_config('axcelerate.importing', '', true);
+ perform pg_temp.chk('axcelerate-resource-import', 'an aXcelerate trainer Skyline does not have is not created: they wait (pending)',
+  r->>'action' = 'pending' and r->>'id' is null and (select count(*) from hr.staff_profiles) = v_n
+  and exists (select 1 from public.axcelerate_pending_resources where connection_id = v_conn and kind = 'trainer' and axcelerate_id = 'ZZT88' and name = 'Zz Axrtrainer'), r::text);
+ r := public.axcelerate_pending_resources('trainers');
+ perform pg_temp.chk('axcelerate-resource-import', 'the waiting list shows the trainer with their email, course and class day',
+  exists (select 1 from jsonb_array_elements(r->'items') x where x->>'axId' = 'ZZT88' and x->>'email' = 'zz.axr.trainer@blackhole.postmarkapp.com' and x->'courseIds' ? v_c), left(r::text, 300));
+ begin perform public.axcelerate_trainers_import(jsonb_build_array(jsonb_build_object('axId', 'ZZT88', 'courseIds', '[]'::jsonb)));
+  t := 'accepted'; exception when others then t := 'refused: ' || sqlerrm; end;
+ perform pg_temp.chk('axcelerate-resource-import', 'a trainer is not imported without a course', t like 'refused: Pick the courses Zz Axrtrainer teaches%', t);
+ r := public.axcelerate_trainers_import(jsonb_build_array(jsonb_build_object('axId', 'ZZT88', 'courseIds', jsonb_build_array(v_c))));
+ select target_id::uuid into v_staff from public.axcelerate_links where connection_id = v_conn and entity = 'trainer' and axcelerate_id = 'ZZT88';
+ perform pg_temp.chk('axcelerate-resource-import', 'with a course the trainer is imported (active staff, trainer role), linked to the course, and their class day gets them',
+  (r->>'imported')::int = 1 and (r->>'sessions')::int = 1
+  and (select status = 'active' from hr.staff_profiles where id = v_staff)
+  and exists (select 1 from hr.staff_roles where profile_id = v_staff and role = 'trainer' and revoked_at is null)
+  and exists (select 1 from public.course_trainers where staff_id = v_staff and course_id = v_c and status = 'confirmed')
+  and (select trainer_id from public.class_sessions where id = v_s) = v_staff
+  and coalesce(current_setting('axcelerate.importing', true), '') = '', r::text);
+ perform set_config('request.jwt.claims', '', true);
+ begin perform public.axcelerate_pending_resources('rooms'); t := 'accepted'; exception when others then t := 'refused: ' || sqlerrm; end;
+ perform pg_temp.chk('axcelerate-resource-import', 'only Admins and RTO Managers see and import the waiting rooms and trainers', t like 'refused: Admins and RTO Managers only%'
+  and not has_function_privilege('anon', 'public.axcelerate_rooms_import(jsonb)', 'execute')
+  and not has_function_privilege('anon', 'public.axcelerate_trainers_import(jsonb)', 'execute')
+  and not has_table_privilege('authenticated', 'public.axcelerate_pending_resources', 'insert'), t);
+ perform set_config('request.jwt.claims', json_build_object('sub', 'ce000000-0000-0000-0000-0000000000e1', 'role', 'authenticated')::text, true);
+exception when others then perform pg_temp.chk('axcelerate-resource-import', 'scenario ran', false, sqlerrm);
+ perform set_config('request.jwt.claims', json_build_object('sub', 'ce000000-0000-0000-0000-0000000000e1', 'role', 'authenticated')::text, true);
+end $axr$;
+
 -- INACTIVE-PULLED (owner 2026-12-09): an inactive room leaves upcoming classes; an inactive trainer leaves upcoming classes and their courses.
 do $ip$ declare c record; v_past uuid; v_course text; begin
  select s.id, s.room_id, s.trainer_id into c from public.class_sessions s join public.classrooms r on r.id = s.room_id

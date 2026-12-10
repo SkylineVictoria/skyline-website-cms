@@ -5,7 +5,10 @@ task, under the date it carries (an entry without its own date sits under the da
 repeats of the same entry were kept once. New entries go at the top, under today's date. CLAUDE.md never carries release notes.
 
 ## 2026-12-10
-- COHORTS-3-FIXES (owner 2026-12-10: "fix the 3 cohort issues too"): on branch ccr-20c14ad5-3xp5dk, not on main yet; frontend only.
+- CALENDAR-LOOK-LIKE-COHORTS (owner 2026-12-10: "make the UI fix and look like the Cohorts batch view"): on branch ccr-20c14ad5-3xp5dk, not on main yet; frontend only.
+  - Resource calendar Day / Week grid restyled as the Cohorts planner: spaced rounded boxes, uppercase day headers (today in blue), each class a card with time + chip (Booked / Check / Clash / Cancelled / Tentative), batch, trainer and room lines with icons (red "No trainer" / "No room" chips), students of seats; free slots a dashed card with the part of day and a green Free chip; row names in a card with their icon.
+  - Checks: type-check, lint, build, 13 offline test:*, AVETMISS and business rules passed. Browser check NOT RUN (no Docker for the lab here).
+- COHORTS-3-FIXES (owner 2026-12-10: "fix the 3 cohort issues too"): released 2026-12-10, main 1f8b1ea3 (Vercel READY); frontend only.
   - COHORTS-EMBEDDED-ADDRESS: CohortsPage opened inside Resources › Batches "New batch" and the Resource calendar "Cohorts" (prop embedded) no longer reads or writes ?course=&side=&group=&item= nor removes the host's ?batch=.
   - SCHEDULE-COUNT-IN-UNITS: the student schedule drawer's header counts only the classes listed under the units (inside each unit's dates), once each.
   - HOURS-ROUNDED: hours show at most 2 decimals (student schedule drawer, Batch week total and its CoE message, Resource calendar class panel).

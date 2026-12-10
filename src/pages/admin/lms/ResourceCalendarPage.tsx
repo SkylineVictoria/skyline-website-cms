@@ -220,23 +220,42 @@ export default function ResourceCalendarPage() {
   const done = (msg: string) => { setDialog(null); setNotice(msg); void load(); };
   const fix = (p: Problem) => { pick(p.cls.id); if (realId(p.cls)) setDialog({ kind: p.fix === "cant_run" ? "cant_run" : "reschedule", cls: p.cls }); };
 
+  // CALENDAR-LOOK-LIKE-COHORTS (owner 2026-12-10: "make the UI look like the Cohorts batch view"): each class is a box like the Cohorts
+  // planner's: time and a status chip on top, the batch, then the trainer and room lines with their icons; a missing trainer / room is a red chip.
+  // rule-policy: technical calendar-look-like-cohorts 2026-12-10 owner (CALENDAR-LOOK-LIKE-COHORTS): layout only; no configurable value.
   const box = (c: Cls) => {
-    const bad = problems.some((p) => p.cls.id === c.id && p.tone === "red"), warn = problemIds.has(c.id);
-    return <button key={c.id} type="button" onClick={() => { const on = selected !== c.id; pick(on ? c.id : null); if (on && realId(c) && c.cohortId && !c.tentative) setPopup({ kind: "class_box", cls: c }); }} data-testid="rc-class"
+    const bad = problems.some((p) => p.cls.id === c.id && p.tone === "red"), warn = problemIds.has(c.id), on = selected === c.id;
+    // rule-policy: technical calendar-look-like-cohorts 2026-12-10 owner (CALENDAR-LOOK-LIKE-COHORTS): layout only; no configurable value.
+    const chip = c.status === "cancelled" ? ["Cancelled", "bg-background-200 text-foreground-600"] : bad ? ["Clash", "bg-red-600 text-white"] : warn ? ["Check", "bg-amber-500 text-white"]
+      : c.tentative ? null : ["Booked", "bg-emerald-100 text-emerald-800"];
+    return <button key={c.id} type="button" onClick={() => { const next = !on; pick(next ? c.id : null); if (next && realId(c) && c.cohortId && !c.tentative) setPopup({ kind: "class_box", cls: c }); }} data-testid="rc-class"
       title={`${c.unitCode ?? ""} ${c.courseCode} ${c.cohortName ?? c.batch} · ${clock(c.start)}–${clock(c.end)} · ${c.room ?? "No room"} · ${c.trainers.map((t) => t.name).join(", ") || "No trainer"}${c.tentative ? `\nTentative: ${TENTATIVE_TIP}` : ""}`}
-      className={`relative block w-full rounded border border-l-4 px-1.5 py-0.5 text-left text-[10px] leading-tight ${KIND[c.kind].tone} ${c.tentative ? TENTATIVE_BOX : ""} ${bad ? "ring-2 ring-red-500" : ""} ${selected === c.id ? "outline outline-2 outline-primary-500" : ""}`} data-tentative={c.tentative ? "true" : undefined}>
-      <b className="flex items-center gap-1"><span className="min-w-0 truncate">{c.unitCode ?? c.courseCode} · {c.cohortName ?? c.batch}</span>{c.tentative ? <TentativeTag /> : null}</b>
-      <span className="block truncate opacity-80">{clock(c.start)}–{clock(c.end)} · {view === "trainers" ? c.room ?? "No room" : c.trainers.map((t) => t.name.split(" ")[0]).join(", ") || "No trainer"}</span>
-      {warn ? <span className={`absolute -right-1 -top-1 grid h-3.5 w-3.5 place-items-center rounded-full text-[9px] font-bold text-white ${bad ? "bg-red-600" : "bg-amber-500"}`}>!</span> : null}
+      // rule-policy: technical calendar-look-like-cohorts 2026-12-10 owner (CALENDAR-LOOK-LIKE-COHORTS): layout only; no configurable value.
+      className={`flex w-full flex-col gap-0.5 rounded-lg border border-l-4 p-1.5 text-left text-[11px] leading-tight transition hover:shadow-sm ${KIND[c.kind].tone} ${c.tentative ? TENTATIVE_BOX : ""}
+        ${bad ? "ring-2 ring-red-400" : ""} ${on ? "ring-2 ring-primary-500" : ""}`} data-tentative={c.tentative ? "true" : undefined}>
+      <span className="flex items-center justify-between gap-1">
+        <b className="text-foreground-900">{clock(c.start)}–{clock(c.end)}</b>
+        {c.tentative ? <TentativeTag /> : chip ? <span className={`rounded px-1 text-[10px] font-bold ${chip[1]}`}>{chip[0]}</span> : null}
+      </span>
+      <span className="truncate font-semibold">{c.unitCode ?? c.courseCode} · {c.cohortName ?? c.batch}</span>
+      {view !== "trainers" ? <span className={`flex min-w-0 items-center gap-1 ${c.trainers.length ? "text-foreground-800" : ""}`}><i className="ri-user-star-line text-foreground-500" aria-hidden="true" />
+        {c.trainers.length ? <span className="truncate">{c.trainers.map((t) => t.name).join(", ")}</span> : c.tentative ? <span className="text-foreground-500">Given when a student joins</span>
+          : <span className="rounded bg-red-600 px-1 text-[10px] font-bold text-white">No trainer</span>}</span> : null}
+      {view !== "rooms" ? <span className="flex min-w-0 items-center gap-1 text-foreground-800"><i className="ri-door-open-line text-foreground-500" aria-hidden="true" />
+        {c.room ? <span className="truncate">{c.room}</span> : c.tentative ? <span className="text-foreground-500">Given when a student joins</span>
+          : <span className="rounded bg-red-600 px-1 text-[10px] font-bold text-white">No room</span>}</span> : null}
+      {/* // rule-policy: technical calendar-look-like-cohorts 2026-12-10 owner (CALENDAR-LOOK-LIKE-COHORTS): layout only; no configurable value. */}
+      <span className="flex items-center gap-1 text-foreground-600"><i className="ri-group-line" aria-hidden="true" />{c.students}{c.capacity ? ` of ${c.capacity}` : ""}</span>
     </button>;
   };
   const cell = (rowId: string, date: string, p: number) => {
     const list = cellClasses.get(`${rowId}|${date}|${p}`) ?? [];
     if (list.length) return <div className="space-y-0.5">{list.map(box)}</div>;
-    if (!showFree || view === "batches" || !rowId || rowId === TENT) return <div className="h-8" />;
+    if (!showFree || view === "batches" || !rowId || rowId === TENT) return <div className="h-9 rounded-lg bg-background-50" />;
     const on = freeSlot?.row === rowId && freeSlot.date === date && freeSlot.period === p;
     return <button type="button" onClick={() => { setSelected(null); setFreeSlot(on ? null : { row: rowId, date, period: p }); }}
-      className={`flex h-8 w-full items-center justify-center rounded border border-dashed text-[10px] ${on ? "border-primary-500 bg-primary-50 text-primary-700" : "border-background-200 text-foreground-300 hover:border-primary-300 hover:text-primary-600"}`}>free</button>;
+      className={`flex h-9 w-full items-center justify-between rounded-lg border border-dashed px-1.5 text-[10px] ${on ? "border-emerald-500 bg-emerald-50 text-emerald-800" : "border-background-200 bg-white text-foreground-400 hover:border-emerald-400 hover:text-emerald-700"}`}>
+      <span>{PERIODS[p].label}</span><span className={`rounded px-1 font-bold ${on ? "bg-emerald-600 text-white" : "bg-emerald-50 text-emerald-700"}`}>Free</span></button>;
   };
 
   // A row's name opens its room's or trainer's hours and time off, or its batch's week.
@@ -296,19 +315,22 @@ export default function ResourceCalendarPage() {
         {/* // rule-policy: technical loading-states 2026-12-03 owner (LOADING-STATES): loading skeleton while the classes load; no configurable value. */}
         {classes === null ? <div className="p-3"><LoadingState variant="table" rows={6} columns={8} label="Loading the classes" /></div> : span === "month" ? <MonthGrid days={days} rows={rows} visible={visible} inRow={inRow} problemIds={problemIds} rowButton={rowButton}
           onDay={(d) => { setAnchor(d); setSpan("day"); }} /> :
-        <table className={`w-full border-collapse ${span === "week" ? "min-w-[980px]" : "min-w-[560px]"} table-fixed`}>
-          <thead><tr className="border-b border-background-200">
+        <table className={`w-full border-separate border-spacing-1 ${span === "week" ? "min-w-[1050px]" : "min-w-[560px]"} table-fixed`}>
+          <thead><tr>
             <th className="sticky left-0 z-10 w-36 bg-white px-2 py-1.5 text-left text-[10px] font-normal text-foreground-400">{span === "week" ? "Morning · Afternoon · Evening, top to bottom" : ""}</th>
-            {span === "week" ? days.map((d) => <th key={d} className={`border-l border-background-100 px-1 py-1.5 text-xs font-semibold text-foreground-800 ${d === todayIso() ? "bg-primary-50" : ""}`}>
+            {/* // rule-policy: technical calendar-look-like-cohorts 2026-12-10 owner (CALENDAR-LOOK-LIKE-COHORTS): layout only; no configurable value. */}
+            {span === "week" ? days.map((d) => <th key={d} className={`rounded-md py-1 text-center text-xs font-semibold uppercase tracking-wide ${d === todayIso() ? "bg-primary-600 text-white" : "text-foreground-500"}`}>
               <button type="button" className="hover:underline" onClick={() => { setAnchor(d); setSpan("day"); }}>{dayLabel(d)}{d === todayIso() ? " · today" : ""}</button></th>)
-              : PERIODS.map((p) => <th key={p.label} className="border-l border-background-100 px-1 py-1.5 text-xs font-semibold text-foreground-800">{p.label}</th>)}
+              : PERIODS.map((p) => <th key={p.label} className="py-1 text-center text-xs font-semibold uppercase tracking-wide text-foreground-500">{p.label}</th>)}
           </tr></thead>
           <tbody>{rows.map((g) => [
-            <tr key={`g${g.group}`}><td colSpan={span === "week" ? 8 : 4} className="bg-background-100 px-2 py-1 text-[11px] font-semibold uppercase tracking-wide text-foreground-500">{g.group}</td></tr>,
-            ...g.items.map((r) => <tr key={`${g.group}${r.id}`} className="border-t border-background-100 align-top">
-              <td className="sticky left-0 z-10 bg-white px-2 py-1.5 text-xs font-semibold text-foreground-900">{rowButton(r)}{r.sub ? <span className="block text-[10px] font-normal text-foreground-400">{r.sub}</span> : null}</td>
-              {span === "week" ? days.map((d) => <td key={d} className={`border-l border-background-100 p-1 ${d === todayIso() ? "bg-primary-50/40" : ""}`}><div className="space-y-1">{PERIODS.map((_, p) => <div key={p}>{cell(r.id, d, p)}</div>)}</div></td>)
-                : PERIODS.map((_, p) => <td key={p} className="border-l border-background-100 p-1">{cell(r.id, anchor, p)}</td>)}
+            <tr key={`g${g.group}`}><td colSpan={span === "week" ? 8 : 4} className="rounded-md bg-background-100 px-2 py-1 text-[11px] font-semibold uppercase tracking-wide text-foreground-500">{g.group}</td></tr>,
+            ...g.items.map((r) => <tr key={`${g.group}${r.id}`} className="align-top">
+              <td className="sticky left-0 z-10 rounded-lg border border-background-200 bg-white px-2 py-1.5 text-xs font-semibold text-foreground-900">
+                <i className={`${view === "rooms" ? "ri-door-open-line" : view === "trainers" ? "ri-user-star-line" : "ri-team-line"} mr-1 text-foreground-500`} aria-hidden="true" />{rowButton(r)}{r.sub ? <span className="block text-[10px] font-normal text-foreground-400">{r.sub}</span> : null}</td>
+              {/* // rule-policy: technical calendar-look-like-cohorts 2026-12-10 owner (CALENDAR-LOOK-LIKE-COHORTS): layout only; no configurable value. */}
+              {span === "week" ? days.map((d) => <td key={d} className={`rounded-lg p-0.5 ${d === todayIso() ? "bg-primary-50/60" : ""}`}><div className="space-y-1">{PERIODS.map((_, p) => <div key={p}>{cell(r.id, d, p)}</div>)}</div></td>)
+                : PERIODS.map((_, p) => <td key={p} className="p-0.5">{cell(r.id, anchor, p)}</td>)}
             </tr>)])}
             {!rows.length ? <tr><td colSpan={8} className="p-6 text-sm text-foreground-500">Nothing to show for these filters.</td></tr> : null}
           </tbody>

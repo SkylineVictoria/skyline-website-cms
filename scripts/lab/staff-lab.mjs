@@ -175,6 +175,10 @@ export function psql(sql) {
 
 // Maps a migration file name to the version the lab replays it under (hosted applied these after later-numbered files).
 const HOSTED_LATER = {
+  // MIGRATION-SYNC (2026-12-10): RESOURCE-LINKS-NO-HISTORY / -NEW-HISTORY-ONLY were MCP applies on hosted (versions = UTC time on 8 Dec)
+  // after course_locations (20261208100000), whose functions 020035 patches; committed 2026-12-10 with the SQL hosted ran, replayed after it.
+  "20261208015832_resource_links_no_history.sql": "20261208100001_resource_links_no_history.sql",  // rule-policy: technical lab-replay-order 2026-12-10 owner (MIGRATION-SYNC): replays a hosted-later file after the functions it patches
+  "20261208020035_resource_links_new_history_only.sql": "20261208100002_resource_links_new_history_only.sql",  // rule-policy: technical lab-replay-order 2026-12-10 owner (MIGRATION-SYNC): replays a hosted-later file after the functions it patches
   // SOFT-HOLD (2026-12-07): batch_is_soft reads batch_students.waiting_prereq, added by 20261207310000 (BATCH-FULL-PREREQ-HOLD), which hosted
   // applied first; nothing in between redefines batch_is_soft.
   "20261207150512_soft_hold_ignore_waiting_prereq.sql": "20261207310001_soft_hold_ignore_waiting_prereq.sql",

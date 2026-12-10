@@ -29,6 +29,14 @@ See the [source audit](BUSINESS_RULES_AUDIT.md) for follow-on migrations.
 
 Open **Administration → Business Rules & Policies → Learning Management → Timetable → Settings → Class rescheduling rules**. The editor keeps the existing default and per-course rule sets, ordered actions, notification messages, and class preview. It uses the existing timetable RPC and applies saves immediately. Versioning these settings and moving their storage into the shared engine are separate from this editor move. Old Timetable Settings links open the same editor.
 
+## Course fees (technical, not configurable)
+
+- FEES-SAVE-BUTTON (owner 2026-12-10, replaces FEES-AUTOSAVE of 2026-12-08 "remove Save fees"): course fees are saved only when a person presses **Save fees** (Discard drops the typing); nothing saves on its own.
+- A course without fees is offered the suggested non-tuition fees (Business rule finance.course_fee_suggestions) as a suggestion; "Use suggested fees" only fills the boxes.
+- A course without a tuition line shows "No tuition fee set: offer letters and payment plans will show $0" (and "No tuition fee set" in the all-courses list).
+- Every course / intake fee save is logged (course_fees_saved / intake_fees_saved: who, when, the lines and the tuition before -> after).
+- Deleting a course with fee lines, intakes or applications needs its code typed and a reason (logged as course_deleted); the dialog offers "Make inactive instead".
+
 ## USI checks (technical, not configurable)
 
 - USI-WIZARD-LOCATE (owner 2026-12-08, replaces part of USI-ADMIN-ONLY of 2026-12-01): the student, and an agent filling the application, may run Locate (find the USI) and Verify on their own application from the wizard's USI screen. Create stays SLIT staff only. Staff still need Admin or RTO Manager. Checks kept on the server: only an application the person can edit, the limits per application and per person (`usi_limits()`), and Switch view refused.

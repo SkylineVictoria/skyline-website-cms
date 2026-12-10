@@ -821,15 +821,22 @@ begin
   perform pg_temp.chk('intake-enrol', 'the prerequisite unit is placed from the chosen PreReq start',
    (select string_agg(u.start_date::text, ',') from public.batch_allocations a join public.intake_batch_units u on u.id = a.batch_id where a.enrolment_id = ev and a.allocation_status = 'active' and a.unit_id = bp) = (base + 45)::text,
    (select string_agg(a.unit_id || '@' || u.start_date, ',') from public.batch_allocations a join public.intake_batch_units u on u.id = a.batch_id where a.enrolment_id = ev and a.allocation_status = 'active'));
-  perform pg_temp.chk('intake-enrol', 'the Regular unit is placed from the chosen Regular start',
-   (select string_agg(u.start_date::text, ',') from public.batch_allocations a join public.intake_batch_units u on u.id = a.batch_id where a.enrolment_id = ev and a.allocation_status = 'active' and a.unit_id = bq) = (base + 60)::text);
+  -- BATCH-FULL-PREREQ-HOLD / PREREQ-FIRST-ON-START (20261207310000 / 20261209010000): with the PreReq not finished the student waits in the
+  -- Regular batch (no seat, no Regular class); the Regular units are placed once the PreReq is done. (The screen's placement_save stores
+  -- the chosen Regular start on the waiting place; intake_enrol_student alone does not.)
+  perform pg_temp.chk('intake-enrol', 'PreReq first: the Regular unit waits in the Regular batch (no Regular class yet)',
+   (res->>'waitingPrereq')::boolean
+   and not exists (select 1 from public.batch_allocations a where a.enrolment_id = ev and a.allocation_status = 'active' and a.unit_id = bq)
+   and exists (select 1 from public.batch_students m where m.enrolment_id = ev and m.batch_id = rv and m.waiting_prereq and m.archived_at is null),
+   (select string_agg(m.batch_id || ' waiting ' || m.waiting_prereq || ' from ' || coalesce(m.regular_from::text, '-'), '; ') from public.batch_students m where m.enrolment_id = ev and m.archived_at is null));
   -- the first starts: each unit once, in its first run from the chosen start (not moved on to a later cycle's run)
   perform set_config('rto.carry_over_planning', '', true);
   res := public.intake_enrol_student(gv, sx2, base + 20, base);
   perform set_config('rto.carry_over_planning', 'on', true);
-  perform pg_temp.chk('intake-enrol', 'the first PreReq and Regular starts are kept (each unit placed once, in its first run)',
+  perform pg_temp.chk('intake-enrol', 'the first PreReq start is kept (placed once, in its first run); the Regular units wait (PreReq first)',
    (select string_agg(a.unit_id || '@' || (u.start_date - base), ',' order by u.start_date) from public.batch_allocations a join public.intake_batch_units u on u.id = a.batch_id
-     where a.enrolment_id = (res->>'enrolmentId')::uuid and a.allocation_status = 'active') = bp || '@0,' || bq || '@20',
+     where a.enrolment_id = (res->>'enrolmentId')::uuid and a.allocation_status = 'active') = bp || '@0'
+   and exists (select 1 from public.batch_students m where m.enrolment_id = (res->>'enrolmentId')::uuid and m.waiting_prereq and m.archived_at is null),
    (select string_agg(a.unit_id || '@' || (u.start_date - base), ',' order by u.start_date) from public.batch_allocations a join public.intake_batch_units u on u.id = a.batch_id
      where a.enrolment_id = (res->>'enrolmentId')::uuid and a.allocation_status = 'active'));
   -- ENROL-SETS-ACTIVE (owner 2026-12-05): after Enrol in batch the screen sets the student's draft application to Active (Set to Active move, Admin)
@@ -873,7 +880,8 @@ begin
     o3::text || ' ' || (select course_start_date::text from public.intake_enrolments where id = ea));
    v_alloc := (select string_agg(a.unit_id || '@' || (u.start_date - base), ',' order by u.start_date) from public.batch_allocations a join public.intake_batch_units u on u.id = a.batch_id
                 where a.enrolment_id = ea and a.allocation_status = 'active');
-   perform pg_temp.chk('ax-start', 'the placement is unchanged: the units run from the chosen PreReq and Regular starts', v_alloc = bp || '@0,' || bq || '@20', v_alloc);
+   perform pg_temp.chk('ax-start', 'the placement is unchanged: the PreReq from its chosen start, the Regular units waiting (PreReq first)',
+    v_alloc = bp || '@0' and exists (select 1 from public.batch_students m where m.enrolment_id = ea and m.waiting_prereq and m.archived_at is null), v_alloc);
    perform pg_temp.chk('ax-start', 'the aXcelerate link (its old Qualification gone) now points at the new Qualification',
     (select target_id from public.axcelerate_links where id = al) = ea::text);
    insert into public.axcelerate_import_runs(connection_id, mode, entities, status) values (v_conn3, 'page', array['qualification'], 'done') returning id into v_run3;
@@ -1035,10 +1043,11 @@ begin
    r2 := public.intake_enrol_student(gv, sp, base + 20, base, null, rv2, pv2);
    perform set_config('rto.carry_over_planning', 'on', true);
    ep := (r2->>'enrolmentId')::uuid;
-   perform pg_temp.chk('enrol-pick-batch', 'the picked Regular batch is the home batch, the picked PreReq batch holds the PreReq units',
+   perform pg_temp.chk('enrol-pick-batch', 'the picked Regular batch is the home batch (waiting, PreReq first), the picked PreReq batch holds the PreReq units',
     (select home_cohort_id from public.intake_enrolments where id = ep) = rv2
     and exists (select 1 from public.batch_allocations a join public.intake_batch_units u on u.id = a.batch_id where a.enrolment_id = ep and a.allocation_status = 'active' and u.batch_id = pv2)
-    and exists (select 1 from public.batch_allocations a join public.intake_batch_units u on u.id = a.batch_id where a.enrolment_id = ep and a.allocation_status = 'active' and u.batch_id = rv2), r2::text);
+    and exists (select 1 from public.batch_students m where m.enrolment_id = ep and m.batch_id = rv2 and m.waiting_prereq and m.archived_at is null)
+    and not exists (select 1 from public.batch_allocations a join public.intake_batch_units u on u.id = a.batch_id where a.enrolment_id = ep and a.allocation_status = 'active' and u.batch_id = rv2), r2::text);
    perform pg_temp.chk('enrol-pick-batch', 'one whole Regular and one whole PreReq batch row (the intake''s default batch row was closed as a move)',
     (select count(*) from public.batch_students s join public.intake_batches b on b.id = s.batch_id where s.enrolment_id = ep and s.unit_id is null and s.archived_at is null and s.left_on is null and b.cohort_type = 'regular') = 1
     and (select count(*) from public.batch_students s join public.intake_batches b on b.id = s.batch_id where s.enrolment_id = ep and s.unit_id is null and s.archived_at is null and s.left_on is null and b.cohort_type = 'prerequisite') = 1,
@@ -1052,17 +1061,15 @@ begin
    perform pg_temp.chk('enrol-pick-batch', 'a second whole Regular batch for the same Qualification is refused', t like '%one Regular batch at a time%', t);
    t := null; begin perform public.batch_set_active(rv2, false); exception when others then t := sqlerrm; end;
    perform pg_temp.chk('enrol-pick-batch', 'a batch with a student cannot be disabled', t like '%Students are in this batch%', t);
-   -- BATCH-DEACTIVATE (20261206040000): deactivating with a reason removes the students (nothing deleted), then puts the batch on hold
+   -- BATCH-NO-DEACTIVATE-WITH-STUDENTS (owner 2026-12-07, 20261207230000; replaces BATCH-DEACTIVATE 20261206040000's removal): a batch with
+   -- a student in it is never deactivated, with or without a reason, and its students are never removed by a deactivation
    t := null; begin perform public.batch_deactivate(rv2, ' '); exception when others then t := sqlerrm; end;
-   perform pg_temp.chk('batch-deactivate', 'deactivating a batch with students needs a reason', t like '%Give a reason%', t);
-   r2 := public.batch_deactivate(rv2, 'ZZ test deactivate');
-   perform pg_temp.chk('batch-deactivate', 'the batch is on hold and its student was removed: batch row closed with the reason, home batch cleared, allocations released',
-    not (select is_active from public.intake_batches where id = rv2) and (r2->>'removed')::integer >= 1
-    and not exists (select 1 from public.batch_students s where s.batch_id = rv2 and s.archived_at is null)
-    and exists (select 1 from public.batch_students s where s.batch_id = rv2 and s.enrolment_id = ep and s.archive_reason like 'Batch deactivated: ZZ test deactivate%')
-    and (select home_cohort_id from public.intake_enrolments where id = ep) is distinct from rv2
-    and not exists (select 1 from public.batch_allocations a join public.intake_batch_units u on u.id = a.batch_id
-                     where u.batch_id = rv2 and u.end_date >= current_date and a.allocation_status in ('active', 'suspended')), r2::text);
+   perform pg_temp.chk('batch-deactivate', 'a batch with a student is not deactivated (no reason)', t = '1 student is in this batch: move them to another batch first (the batch''s Students tab), then deactivate it.', t);
+   t := null; begin perform public.batch_deactivate(rv2, 'ZZ test deactivate'); exception when others then t := sqlerrm; end;
+   perform pg_temp.chk('batch-deactivate', 'a batch with a student is not deactivated even with a reason; the student, home batch and allocations stay',
+    t like '1 student is in this batch: move them to another batch first%' and (select is_active from public.intake_batches where id = rv2)
+    and exists (select 1 from public.batch_students s where s.batch_id = rv2 and s.enrolment_id = ep and s.archived_at is null)
+    and (select home_cohort_id from public.intake_enrolments where id = ep) = rv2, t);
   exception when others then perform pg_temp.chk('enrol-pick-batch', 'scenario ran', false, sqlerrm);
   end;
   update public.cms_users set rto_manager = false where id = 'zz-ce-admin';
@@ -1298,7 +1305,14 @@ begin
     exists (select 1 from public.class_sessions where id = v_held) and (r->>'removed')::int = 1 and (r->>'made')::int = v_exp
     and not exists (select 1 from public.class_sessions s where s.unit_batch_id = uc and s.session_date > v_today and (s.start_time <> '06:00' or extract(isodow from s.session_date)::int <> wd))
     and (select end_date from public.intake_batch_units where id = uc) = v_end and (select end_date from public.intake_batches where id = kc) = v_end, r::text);
-   -- the trainer is busy elsewhere at the new time
+   -- the trainer is busy elsewhere at the new time (NO-AUTO-ALLOCATION: only a class with a student holds a trainer, so one is placed first)
+   declare sb uuid; eb2 uuid; begin
+    sb := pg_temp.mk_student(v_agency, 'ZZ CE Busy Class');
+    insert into public.intake_enrolments(student_id, intake_id, course_id, status, enrolment_type, study_reason_code, planned_start_date, enrolled_on)
+     values (sb, ia, cB, 'active', 'Domestic', '01', v_today - 10, v_today - 10) returning id into eb2;
+    update public.batch_allocations set allocation_status = 'released', released_at = now() where enrolment_id = eb2 and unit_id = bp and allocation_status = 'active';
+    insert into public.batch_allocations(enrolment_id, unit_id, batch_id, allocation_reason) values (eb2, bp, ua, 'busy trainer test');
+   end;
    insert into public.class_sessions(session_date, start_time, end_time, session_type, unit_id, status, trainer_id, unit_batch_id, intake_id, batch_id)
     values (v_today + 22 + ((wd - extract(isodow from v_today + 22)::int + 7) % 7), '18:00', '20:00', 'theory', bp, 'scheduled', v_tr, ua, ia, pa);
    -- the new time: the same weekday, 18:30 to 20:30 (the unit's own classes are at 06:00 now, so the busy class above does not touch them)
@@ -1309,24 +1323,31 @@ begin
    perform pg_temp.chk('catch-up-edit', 'only an Admin or RTO Manager edits', v_e like 'Only an Admin or RTO Manager%', v_e);
   end;
   -- CLASS-DELIVERY (owner 2026-12-02): a final result waits until SLIT has delivered the unit's hours (Class done); student attendance does not matter
-  declare kd uuid; ud uuid; sd uuid; ed uuid; c1 uuid; c2 uuid; c3 uuid; od uuid; v_e text; begin
+  declare kd uuid; ud uuid; sd uuid; ed uuid; sm uuid; em uuid; c1 uuid; c2 uuid; c3 uuid; od uuid; v_e text; begin
    update public.unit_delivery_settings set active_from = now() - interval '30 days';
    update public.cms_course_units set slit_hours = 8 where id = bq;
    insert into public.intake_batches(intake_id, code, name, course_id, cohort_type, calendar, group_id, status, start_date)
     values (ia, 'ZZCD', 'ZZ CE delivery', cB, 'catch_up', 'voe', ga, 'running', v_today - 2) returning id into kd;
    insert into public.intake_batch_units(batch_id, unit_id, batch_type, course_id, start_date, end_date, trainer_id) values (kd, bq, 'catchup', cB, v_today - 2, v_today + 3, v_tr) returning id into ud;
-   insert into public.class_sessions(session_date, start_time, end_time, session_type, unit_id, status, trainer_id, unit_batch_id, intake_id, batch_id)
-    values (v_today - 2, '19:30', '23:30', 'theory', bq, 'scheduled', v_tr, ud, ia, kd) returning id into c1;
-   insert into public.class_sessions(session_date, start_time, end_time, session_type, unit_id, status, trainer_id, unit_batch_id, intake_id, batch_id)
-    values (v_today - 1, '19:30', '23:30', 'theory', bq, 'scheduled', v_tr, ud, ia, kd) returning id into c2;
-   insert into public.class_sessions(session_date, start_time, end_time, session_type, unit_id, status, trainer_id, unit_batch_id, intake_id, batch_id)
-    values (v_today + 3, '19:30', '23:30', 'theory', bq, 'scheduled', v_tr, ud, ia, kd) returning id into c3;
    sd := pg_temp.mk_student(v_agency, 'ZZ CE Delivery');
    insert into public.intake_enrolments(student_id, intake_id, course_id, status, enrolment_type, study_reason_code, planned_start_date, enrolled_on)
     values (sd, ia, cB, 'active', 'Domestic', '01', v_today - 10, v_today - 10) returning id into ed;
    perform set_config('rto.carry_over_planning', 'on', true);
    update public.batch_allocations set allocation_status = 'released', released_at = now() where enrolment_id = ed and unit_id = bq and allocation_status = 'active';
    insert into public.batch_allocations(enrolment_id, unit_id, batch_id, allocation_reason) values (ed, bq, ud, 'delivery test');
+   -- NO-AUTO-ALLOCATION (20261209430000): a class with no students holds no trainer, so the students are placed before the classes are made;
+   -- a classmate stays in the unit after the student above finishes it, so the upcoming class keeps its trainer for the trainer checks
+   sm := pg_temp.mk_student(v_agency, 'ZZ CE Delivery Classmate');
+   insert into public.intake_enrolments(student_id, intake_id, course_id, status, enrolment_type, study_reason_code, planned_start_date, enrolled_on)
+    values (sm, ia, cB, 'active', 'Domestic', '01', v_today - 10, v_today - 10) returning id into em;
+   update public.batch_allocations set allocation_status = 'released', released_at = now() where enrolment_id = em and unit_id = bq and allocation_status = 'active';
+   insert into public.batch_allocations(enrolment_id, unit_id, batch_id, allocation_reason) values (em, bq, ud, 'delivery test classmate');
+   insert into public.class_sessions(session_date, start_time, end_time, session_type, unit_id, status, trainer_id, unit_batch_id, intake_id, batch_id)
+    values (v_today - 2, '19:30', '23:30', 'theory', bq, 'scheduled', v_tr, ud, ia, kd) returning id into c1;
+   insert into public.class_sessions(session_date, start_time, end_time, session_type, unit_id, status, trainer_id, unit_batch_id, intake_id, batch_id)
+    values (v_today - 1, '19:30', '23:30', 'theory', bq, 'scheduled', v_tr, ud, ia, kd) returning id into c2;
+   insert into public.class_sessions(session_date, start_time, end_time, session_type, unit_id, status, trainer_id, unit_batch_id, intake_id, batch_id)
+    values (v_today + 3, '19:30', '23:30', 'theory', bq, 'scheduled', v_tr, ud, ia, kd) returning id into c3;
    update public.lms_unit_students set location_id = v_loc, location_is_auto = false where student_id = sd and unit_id = bq;
    -- CLASS-DELIVERY-AUTOMATIC (owner 2026-12-03, 20261203250000): no punch in; a class is delivered once it ends unless its trainer is off
    insert into public.booking_time_off(staff_id, start_date, end_date, note) values (v_tr, v_today - 2, v_today - 1, 'sick');
@@ -2075,7 +2096,7 @@ end $axcal$;
 -- AXCELERATE-PRECHECK (owner 2026-12-05: "check the prerequisites first, course and units, master, weekly and all, so nothing is missed";
 -- "explain what fix you are going to apply"): the check before importing writes nothing and names each problem with its fix
 do $axpre$
-declare c text := 'zz-ce-axpre'; v_conn uuid; r jsonb; n_st int; n_links int; v_seq bigint; sdup uuid; v_rec jsonb; v_prog jsonb; v_cls jsonb;
+declare c text := 'zz-ce-axpre'; v_conn uuid; r jsonb; n_st int; n_links int; v_seq bigint; sdup uuid; v_rec jsonb; v_prog jsonb; v_cls jsonb; v_side text;
 begin
  select id into v_conn from public.integration_connections where connector_id = 'axcelerate' limit 1;
  if v_conn is null then insert into public.integration_connections(connector_id, status) values ('axcelerate', 'connected') returning id into v_conn; end if;
@@ -2096,16 +2117,19 @@ begin
    exists (select 1 from jsonb_array_elements(r->'problems') x where x->>'area' = 'avetmiss' and x->>'problem' like 'AVETMISS details missing or invalid:%' and x->>'fix' like '%never guessed%'), r::text);
  perform pg_temp.chk('axpre', 'a unit of the student missing from the Skyline course is named (the one there is not)',
    exists (select 1 from jsonb_array_elements(r->'problems') x where x->>'area' = 'units' and x->>'problem' like '%ZZPREMISS%' and x->>'problem' not like '%ZZPREU1%' and x->>'fix' like 'Add these units to ZZAXPRE%'), r::text);
- perform pg_temp.chk('axpre', 'a class whose name says neither CoE nor VoE holds the student: choose its side in the Import centre (AXCELERATE-COURSE-SIDES)',
-   exists (select 1 from jsonb_array_elements(r->'problems') x where x->>'area' = 'side' and x->>'problem' like '%ZZ precheck class does not say CoE or VoE%' and x->>'fix' like 'Choose its side%' and x->'action'->>'path' = '/admin/integrations/axcelerate'), r::text);
+ -- AXCELERATE-SIDE-FROM-STUDENT (owner 2026-12-06, 20261206030000; replaces AXCELERATE-COURSE-SIDES' class-name side): the side is the
+ -- student's own (their visa); the class name is never read, so a class name without CoE / VoE is no problem
+ perform pg_temp.chk('axpre', 'the side is the student''s own: a class name without CoE / VoE is not a problem',
+   r->>'side' in ('CoE', 'VoE') and not exists (select 1 from jsonb_array_elements(r->'problems') x where x->>'area' = 'side'), r::text);
+ v_side := r->>'side';
  perform pg_temp.chk('axpre', 'a missing calendar or batch on the side is a note (the student import builds them), not a problem',
    not exists (select 1 from jsonb_array_elements(r->'problems') x where x->>'area' in ('calendar', 'batch'))
    and exists (select 1 from jsonb_array_elements_text(r->'warnings') w where w like 'ZZAXPRE has no % calendar yet: importing the student builds it%')
    and exists (select 1 from jsonb_array_elements_text(r->'warnings') w where w like 'ZZAXPRE has no % batches yet%'), r::text);
  r := public.axcelerate_precheck_student(v_conn, null, null, v_rec, jsonb_build_object('880001', v_cls->'880001' || jsonb_build_object('NAME', 'ZZ precheck VoE- G1')));
- perform pg_temp.chk('axpre', 'a class named VoE is checked on the VoE side, whatever the visa',
-   not exists (select 1 from jsonb_array_elements(r->'problems') x where x->>'area' = 'side')
-   and exists (select 1 from jsonb_array_elements_text(r->'warnings') w where w like 'ZZAXPRE has no VoE calendar yet%'), r::text);
+ perform pg_temp.chk('axpre', 'a class named VoE does not change the side: still the student''s own',
+   r->>'side' = v_side and not exists (select 1 from jsonb_array_elements(r->'problems') x where x->>'area' = 'side')
+   and exists (select 1 from jsonb_array_elements_text(r->'warnings') w where w like 'ZZAXPRE has no ' || v_side || ' calendar yet%'), r::text);
  perform pg_temp.chk('axpre', 'nothing is written: no student, no link, no student number used up',
    (select count(*) from public.enrollment_students) = n_st and (select count(*) from public.axcelerate_links) = n_links
    and (select last_value from public.student_number_seq) = v_seq);
@@ -2533,6 +2557,7 @@ begin
  v := public.axcelerate_course_sides_apply(c);
  perform pg_temp.chk('axsides', 'nothing is removed while the course has no student',
    v->>'status' = 'wait' and not exists (select 1 from public.course_calendar_sides_off o where o.course_id = c), v::text);
+ perform set_config('rto.carry_over_planning', 'on', true); -- the suite inserts the enrolment directly (INTAKE-PLACEMENT-MANUAL-ONLY guard)
  insert into public.intake_enrolments(student_id, intake_id, course_id, status, enrolment_type, study_reason_code)
   values (pg_temp.mk_student((select id from public.agencies order by created_at limit 1), 'ZZ CE sides student'), iC, c, 'tentative', 'CoE', '01');
  v := public.axcelerate_course_sides(c);

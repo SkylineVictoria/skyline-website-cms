@@ -5,13 +5,14 @@ import Drawer from '@/components/ui/Drawer';
 import { ghostBtn, primaryBtn } from '@/pages/admin/lms/resources/kit';
 import { AxcelerateResourceDrawer } from '@/components/axcelerate/AxcelerateResourceImport';
 import AxcelerateImportReport from '@/components/axcelerate/AxcelerateImportReport';
+import AxcelerateStudentWizard from '@/components/axcelerate/AxcelerateStudentWizard';
 import { supabase } from '@/pages/admin/lib/supabase';
 import AxcelerateRecordImport from '@/components/axcelerate/AxcelerateRecordImport';
 import AxcelerateImportButton from '@/components/axcelerate/AxcelerateImportButton';
 import AxcelerateStudentCheck from '@/components/axcelerate/AxcelerateStudentCheck';
 import { builtSides, calendarDone, courseReady, finishCourse, finishCourses, flag, loadSetupCourses, needsFinish, sideName, sideOff, sideReady,
   type Outcome, type SetupCourse, type Side } from '@/lib/axcelerateCourseSetup';
-import { axcelerateCatalogue, ENTITY_LABEL, runAxcelerateImport, type CourseSearchResult, type ImportOverview, type ImportRun } from '@/lib/axcelerateImport';
+import { axcelerateCatalogue, ENTITY_LABEL, runAxcelerateImport, type CourseSearchResult, type ImportOverview, type ImportRun, type RosterEntry, type StudentResult } from '@/lib/axcelerateImport';
 
 /**
  * AXCELERATE-SETUP-STEPS (owner, 2026-12-05: "fix navigation so the user imports one item at a time, like a course, and the system guides
@@ -205,6 +206,10 @@ export default function AxcelerateImportSteps({ data, disabled, onDone }: { data
   const [pending, setPending] = useState<{ rooms: PendingItem[]; trainers: PendingItem[] } | null>(null);
   const [report, setReport] = useState<ImportRun | null>(null);
   const [nonce, setNonce] = useState(0);
+  // AXCELERATE-STUDENT-WIZARD: the wizard and the step drawer a fix opens over it (closing that drawer checks the students again).
+  const [wizard, setWizard] = useState<{ students: RosterEntry[]; results: Record<string, StudentResult> } | null>(null);
+  const [fix, setFix] = useState<string | null>(null);
+  const [rosterKey, setRosterKey] = useState(0);
 
   const loadSetup = useCallback(async () => {
     try { const list = await loadSetupCourses(); setError(''); setSetup(list); return list; }
@@ -388,7 +393,8 @@ export default function AxcelerateImportSteps({ data, disabled, onDone }: { data
       action: 'Import students',
       body: <div className="space-y-3"><p>Load the student list, check 5 students at a time, then import the ones that are ready. A student is imported only when every box is green.</p>
         <AxcelerateStudentCheck runs={data?.runs} disabled={off || (!!running && !running.entities.includes('students'))} onDone={done}
-          onStep={(s) => setOpen(s)} onReport={(r) => setReport(r)} />
+          onStep={(s) => setOpen(s)} onReport={(r) => setReport(r)} reloadKey={rosterKey}
+          onWizard={(list, res) => setWizard({ students: list.slice(0, 5), results: res })} />
         <div className="rounded-2xl bg-white p-4 ring-1 ring-background-200">
           <p className="text-sm font-semibold text-foreground-900">Comes in with each student</p>
           <div className="mt-2 flex flex-wrap gap-1.5">{['Agent and agency', 'Qualification (application)', 'Unit results', 'Attendance', 'Invoices and payments', 'Documents', 'Photo, notes and custom fields'].map((x) =>
@@ -401,7 +407,16 @@ export default function AxcelerateImportSteps({ data, disabled, onDone }: { data
         </div></div> },
   ];
   const complete = steps.filter((s) => s.st === 'done').length;
-  const current = steps.find((s) => s.id === open) ?? null;
+  const stepDrawer = (id: string, close: () => void) => {
+    if (id === 'rooms') return <AxcelerateResourceDrawer kind="rooms" onClose={close} onDone={done} />;
+    if (id === 'trainers-import') return <AxcelerateResourceDrawer kind="trainers" onClose={() => (open === 'trainers-import' ? setOpen('trainers') : close())} onDone={done} />;
+    const st = steps.find((x) => x.id === id);
+    if (!st?.body) return null;
+    return <Drawer title={<span className="flex items-center gap-2"><span className="grid h-8 w-8 place-items-center rounded-lg bg-primary-50 text-primary-700"><i className={st.icon} aria-hidden="true" /></span>
+      Step {steps.indexOf(st) + 1} · {st.title}</span>} onClose={close} testId={`axcelerate-step-drawer-${st.id}`}>
+      <div className="space-y-3 text-sm">{st.body}</div>
+    </Drawer>;
+  };
 
   return <div className="space-y-4" data-testid="axcelerate-steps">
     <div className="rounded-2xl bg-gradient-to-b from-background-50 to-white p-4 ring-1 ring-background-200">
@@ -436,12 +451,10 @@ export default function AxcelerateImportSteps({ data, disabled, onDone }: { data
       </li>;
     })}</ul>
 
-    {open === 'rooms' ? <AxcelerateResourceDrawer kind="rooms" onClose={() => setOpen(null)} onDone={done} /> : null}
-    {open === 'trainers-import' ? <AxcelerateResourceDrawer kind="trainers" onClose={() => setOpen('trainers')} onDone={done} /> : null}
-    {current && current.body ? <Drawer title={<span className="flex items-center gap-2"><span className="grid h-8 w-8 place-items-center rounded-lg bg-primary-50 text-primary-700"><i className={current.icon} aria-hidden="true" /></span>
-      Step {steps.indexOf(current) + 1} · {current.title}</span>} onClose={() => setOpen(null)} testId={`axcelerate-step-drawer-${current.id}`}>
-      <div className="space-y-3 text-sm">{current.body}</div>
-    </Drawer> : null}
+    {open ? stepDrawer(open, () => setOpen(null)) : null}
+    {wizard ? <AxcelerateStudentWizard key={wizard.students.map((x) => x.id).join()} students={wizard.students} initial={wizard.results}
+      onClose={() => setWizard(null)} onDone={() => { done(); setRosterKey((k) => k + 1); }} onFix={(s) => setFix(s)} fixOpen={!!fix} onReport={(r) => setReport(r)} /> : null}
+    {fix ? stepDrawer(fix, () => setFix(null)) : null}
     {report ? <AxcelerateImportReport run={report} onClose={() => setReport(null)} onStep={(s) => { setReport(null); setOpen(s); }} /> : null}
   </div>;
 }

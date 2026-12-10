@@ -81,8 +81,8 @@ function FixButton({ p, onStep }: { p: PrecheckProblem; onStep?: (step: string) 
   return p.action?.path ? <Link className={cls} to={p.action.path}>{p.action.label}<i className="ri-arrow-right-line" aria-hidden="true" /></Link> : null;
 }
 
-function TableRow({ s, r, on, checking, disabled, open, onOpen, onToggle, onStep }: { s: RosterEntry; r?: Result; on: boolean; checking: boolean; disabled: boolean;
-  open: boolean; onOpen: () => void; onToggle: () => void; onStep?: (step: string) => void }) {
+function TableRow({ s, r, on, checking, disabled, open, onOpen, onToggle, onStep, onWizard }: { s: RosterEntry; r?: Result; on: boolean; checking: boolean; disabled: boolean;
+  open: boolean; onOpen: () => void; onToggle: () => void; onStep?: (step: string) => void; onWizard?: () => void }) {
   const state = stateOf(r);
   const problems = problemsOf(r);
   const cells = cellsOf(r, problems);
@@ -106,6 +106,8 @@ function TableRow({ s, r, on, checking, disabled, open, onOpen, onToggle, onStep
       </td>
       {COLS.map(([c]) => <td key={c} className="px-1 text-center"><span className="inline-grid"><CellMark s={checking && state === 'todo' ? 'todo' : cells[c]} /></span></td>)}
       <td className="px-3 text-right whitespace-nowrap">
+        {onWizard && state !== 'done' ? <button type="button" disabled={disabled} onClick={(e) => { e.stopPropagation(); onWizard(); }} data-testid="axcelerate-row-wizard"
+          className="mr-2 inline-flex items-center gap-1 rounded-full px-2 py-1 text-xs font-semibold text-primary-700 ring-1 ring-primary-200 hover:bg-primary-50 disabled:opacity-50"><i className="ri-route-line" aria-hidden="true" />Step by step</button> : null}
         {checking && state === 'todo' ? <Badge tone="muted">Checking…</Badge>
           : state === 'ok' ? <span className="rounded-full bg-emerald-100 px-2.5 py-1 text-xs font-semibold text-emerald-800">Ready</span>
           : state === 'done' ? <Badge tone="primary">{STUDENT_OUTCOME[r!.action] ?? 'Imported'}</Badge>
@@ -127,8 +129,9 @@ function TableRow({ s, r, on, checking, disabled, open, onOpen, onToggle, onStep
   </>;
 }
 
-export default function AxcelerateStudentCheck({ runs, disabled, onDone, onStep, onReport }: { runs?: ImportRun[]; disabled?: boolean; onDone?: () => void;
-  /** Opens the overview step that fixes a problem. */ onStep?: (step: string) => void; /** Shows the report of a finished import. */ onReport?: (run: ImportRun) => void }) {
+export default function AxcelerateStudentCheck({ runs, disabled, onDone, onStep, onReport, onWizard, reloadKey }: { runs?: ImportRun[]; disabled?: boolean; onDone?: () => void;
+  /** Opens the overview step that fixes a problem. */ onStep?: (step: string) => void; /** Shows the report of a finished import. */ onReport?: (run: ImportRun) => void;
+  /** Opens the step-by-step wizard for 1 to 5 students. */ onWizard?: (students: RosterEntry[], results: Record<string, Result>) => void; /** Bumped to read the list again. */ reloadKey?: number }) {
   const [busy, setBusy] = useState('');
   const [error, setError] = useState('');
   const [roster, setRoster] = useState<RosterEntry[] | null>(null);
@@ -152,7 +155,7 @@ export default function AxcelerateStudentCheck({ runs, disabled, onDone, onStep,
       setResults(Object.fromEntries((a.results ?? []).map((r) => [r.contactId, r])));
     } catch (e) { setRoster([]); setError(e instanceof Error ? e.message : 'The student list could not be read.'); }
   }, []);
-  useEffect(() => { void load(); }, [load]);
+  useEffect(() => { void load(); }, [load, reloadKey]);
   useDataChanged(load); // LIVE-DATA: reload when data changes
 
   const after = async () => { setPicked([]); await load(); setBusy(''); onDone?.(); };
@@ -274,7 +277,8 @@ export default function AxcelerateStudentCheck({ runs, disabled, onDone, onStep,
           </thead>
           <tbody>
             {rows.map((x) => <TableRow key={x.id} s={x} r={results[x.id]} on={picked.includes(x.id)} checking={checking.includes(x.id)} disabled={off}
-              open={openRow === x.id} onOpen={() => setOpenRow(openRow === x.id ? '' : x.id)} onToggle={() => toggle(x.id)} onStep={onStep} />)}
+              open={openRow === x.id} onOpen={() => setOpenRow(openRow === x.id ? '' : x.id)} onToggle={() => toggle(x.id)} onStep={onStep}
+              onWizard={onWizard ? () => onWizard([x], results) : undefined} />)}
             {!rows.length ? <tr><td colSpan={COLS.length + 3} className="p-3 text-foreground-600">No student here{q ? ' matches' : ''}.</td></tr> : null}
           </tbody>
         </table>
@@ -285,6 +289,10 @@ export default function AxcelerateStudentCheck({ runs, disabled, onDone, onStep,
         <Button size="sm" variant="outline" icon="ri-arrow-left-s-line" disabled={off || at === 0} onClick={() => goTo(at - 1)} data-testid="axcelerate-page-prev">Previous</Button>
         <Button size="sm" variant="outline" disabled={off || at >= pages - 1} onClick={() => goTo(at + 1)} data-testid="axcelerate-page-next">Next 5 <i className="ri-arrow-right-s-line" aria-hidden="true" /></Button>
         {unchecked.length ? <Button size="sm" variant="outline" icon="ri-search-eye-line" disabled={off} onClick={() => void checkIds(unchecked)} data-testid="axcelerate-page-check">Check these {unchecked.length}</Button> : null}
+        {/* // rule-policy: technical axcelerate-student-wizard 2026-12-10 owner (AXCELERATE-STUDENT-WIZARD): the page's students not imported yet (at most 5) go through the wizard; no configurable value. */}
+        {onWizard && rows.some((x) => stateOf(results[x.id]) !== 'done') ? <Button size="sm" icon="ri-route-line" disabled={off}
+          onClick={() => onWizard(rows.filter((x) => stateOf(results[x.id]) !== 'done'), results)} data-testid="axcelerate-page-wizard">
+          Step by step ({rows.filter((x) => stateOf(results[x.id]) !== 'done').length})</Button> : null}
         <span className="flex-1" />
         <Button size="sm" icon="ri-download-2-line" disabled={off || !picked.length} onClick={() => void importPicked()} data-testid="axcelerate-pick-import">
           Import selected ({picked.length} of {PAGE})</Button>

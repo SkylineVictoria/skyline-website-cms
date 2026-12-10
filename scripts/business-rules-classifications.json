@@ -7002,5 +7002,15 @@
       "8fbf60ccc5cc15b433a0b8892800c7928a598df39880412d7662b0d21df4d9ea",
       "b236fdacb676aa8e0a59627609a1d178e4d5f797ac4e3ab7476fa5ebc50ef491"
     ]
+  },
+  {
+    "type": "technical",
+    "id": "weekly-time",
+    "reason": "WEEKLY-TIME (owner 2026-12-10): Reschedule a class opens on One time by default and on From here on from the batch week drawer Every Mon 9am class. Display only; the database checks every move. No configurable value.",
+    "fingerprints": [
+      "8ebe466fb913fbf6cfb1c58869e7331cf7f445376c7890d6be8070390be70bdb",
+      "813a9e8b7b61eb5cf5b498ec1b5daec3209feecb62329c8091e2f026ed0dda30",
+      "7e0792e972acef4a55af0f752c01bf04870f43c6f12c7cddcaa2230d418a7fa7"
+    ]
   }
 ]

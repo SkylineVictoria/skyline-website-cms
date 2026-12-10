@@ -23,10 +23,12 @@ const CLASS_TIMES = Array.from({ length: 48 }, (_, i) => `${String(Math.floor(i 
 const tomorrow = (() => { const d = new Date(); d.setDate(d.getDate() + 1); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`; })();
 const field = "mt-1 block w-full rounded-md border border-background-300 bg-white px-2 py-1.5 text-sm";
 
-export default function RescheduleClassDialog({ sessionId, onClose, onDone }: { sessionId: string; onClose: () => void; onDone: (msg: string) => void }) {
+export default function RescheduleClassDialog({ sessionId, onClose, onDone, startMode = "once" }: { sessionId: string; onClose: () => void; onDone: (msg: string) => void;
+  // rule-policy: technical weekly-time 2026-12-10 owner (WEEKLY-TIME): which mode the dialog opens on; no configurable value.
+  startMode?: "once" | "from_here" }) {
   const [s, setS] = useState<Session | null>(null);
   const [reasons, setReasons] = useState<{ key: string; label: string }[]>([]);
-  const [mode, setMode] = useState<"once" | "from_here">("once");
+  const [mode, setMode] = useState<"once" | "from_here">(startMode);
   const [date, setDate] = useState("");
   const [weekday, setWeekday] = useState(1);
   const [start, setStart] = useState("");

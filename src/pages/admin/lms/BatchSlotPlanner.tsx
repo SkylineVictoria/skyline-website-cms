@@ -121,7 +121,7 @@ export default function BatchSlotPlanner({ batchId, courseId, from, onSaved, onP
   // ONE-CLASS-TIME (owner, 2026-12-10: "One class is not allowing to change the time to another time with a trainer and room that are available"):
   // the picked class can also move to another time or day (Reschedule a class: only free times, trainer / room cards).
   // rule-policy: technical one-class-time 2026-12-10 owner (ONE-CLASS-TIME): opens Reschedule a class for the picked class; the database checks the move. No configurable value.
-  const [moving, setMoving] = useState<string | null>(null);
+  const [moving, setMoving] = useState<{ id: string; mode: "once" | "from_here" } | null>(null);
   const [bxClasses, setBxClasses] = useState<BxClass[]>([]);
   // ONE-CLASS-DAY (owner 2026-12-10: "for One class only create a good view"): the picked class's trainers and rooms are checked for that
   // date only (batch_slot_check from that date: a resource is busy that day when its first clash is on that date).
@@ -519,10 +519,16 @@ export default function BatchSlotPlanner({ batchId, courseId, from, onSaved, onP
                   {staffLine("t", c.trainer_id)}{staffLine("r", c.room_id)}</button>; })}</div>
             </div>)}</div>}
         </section> : null}
-        {one && cls ? <button type="button" onClick={() => setMoving(cls.id)} data-testid="slot-drawer-move"
+        {/* WEEKLY-TIME (owner, 2026-12-10: "allow me to change the day also if we want, and the same day too"): every class at this time can move
+            to another weekday or start (or the same weekday, another start) from the next one on: Reschedule a class, From here on. */}
+        {/* rule-policy: technical weekly-time 2026-12-10 owner (WEEKLY-TIME): opens Reschedule a class from the next class; the database checks the move. No configurable value. */}
+        {one && cls ? <button type="button" onClick={() => setMoving({ id: cls.id, mode: "once" })} data-testid="slot-drawer-move"
           className="mb-4 inline-flex items-center gap-1.5 rounded-lg border border-primary-300 bg-primary-50 px-3 py-1.5 text-sm font-semibold text-primary-800 hover:bg-primary-100">
           <i className="ri-time-line" aria-hidden="true" />Change the time or day of {dayLabel(cls.session_date)}&rsquo;s class</button> : null}
-        {moving ? <RescheduleClassDialog sessionId={moving} onClose={() => setMoving(null)}
+        {!onPick && !one && bxClasses.length ? <button type="button" onClick={() => setMoving({ id: bxClasses[0].id, mode: "from_here" })} data-testid="slot-drawer-move-weekly"
+          className="mb-4 inline-flex items-center gap-1.5 rounded-lg border border-primary-300 bg-primary-50 px-3 py-1.5 text-sm font-semibold text-primary-800 hover:bg-primary-100">
+          <i className="ri-time-line" aria-hidden="true" />Change the day or time of every {DAYS[wd - 1]} {clock(starts[p])} class</button> : null}
+        {moving ? <RescheduleClassDialog sessionId={moving.id} startMode={moving.mode} onClose={() => setMoving(null)}
           onDone={(msg) => { setMoving(null); setBoxOf(null); setNotice(msg); onSaved?.(); }} /> : null}
         {showStaff ? <>
           {/* // rule-policy: technical one-class-view 2026-12-10 owner (ONE-CLASS-DAY): wording of the drawer; no configurable value. */}

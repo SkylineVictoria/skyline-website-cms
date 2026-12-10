@@ -55,6 +55,13 @@ export async function applicationCourses(applicationId: string): Promise<Applica
   if (error) throw new Error(error.message);
   return (data ?? []).map((r) => ({ id: String(r.id), courseId: String(r.course_id ?? ""), title: String(r.course_title ?? ""), discountPercent: Number(r.discount_percent ?? 0) || 0 }));
 }
+/** PLAN-SIDE (owner 2026-12-10): per course of the application, the student's side, the active library plans matching it and the plan the letter uses
+ *  (staff's choice, else the only match; none while several match and nobody has chosen). */
+export interface CoursePlanOption { id: string; name: string; version: number; studyLoad: "coe" | "voe" | "both"; instalments: number | null; totalCents: number | null }
+export interface CoursePlanChoice { applicationCourseId: string; courseId: string; title: string | null; side: "coe" | "voe" | null; chosenId: string | null; planId: string | null; options: CoursePlanOption[] }
+export const coursePlanOptions = (applicationId: string) => rpc<CoursePlanChoice[]>("application_course_plan_options", { p_application: applicationId });
+export const setCoursePlan = (applicationCourseId: string, templateId: string | null) =>
+  rpc<CoursePlanChoice[]>("application_course_plan_set", { p_course: applicationCourseId, p_template: templateId });
 /** A discount on one course of an application (CMS / SLIT admins); the letter's fee variables then subtract it. */
 /** OFFER-AUTOFILL: the application's offer conditions ({{offer.conditions}}; "" prints Nil), read and set by staff (audited). */
 export const loadOfferConditions = (applicationId: string) => rpc<string>("portal_offer_conditions", { p_application: applicationId });

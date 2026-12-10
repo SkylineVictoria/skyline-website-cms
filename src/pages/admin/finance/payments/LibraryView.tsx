@@ -15,7 +15,7 @@ import { centsToDollars, financeRpc } from "@/lib/financeAdmin";
 import type { CalcBasis } from "@/components/finance/PlanCalcBar";
 import { addDays, assessRows, daysBetween, emptyRow, freqDate, rowCents, type PlanRow } from "@/components/finance/planRows";
 import { FREQUENCY, PLAN_STATUS, centsInput, day, errorText, statusOf, toCents, useLoad, useOpenItem, when, whyNot,
-  type CalcMode, type LibraryCourse, type LibraryDef, type LibraryList, type LibraryPlan, type Preview, type PreviewRow, type RoleState } from "./model";
+  type CalcMode, type LibraryCourse, type LibraryDef, type LibraryList, type LibraryPlan, type Preview, type PreviewRow, type RoleState, STUDY_LOAD, type StudyLoad } from "./model";
 import { ApprovalTrail, CommentAction, ConfirmAction, Details, Empty, ErrorBox, MoneyInput, Pill, RunButton, Section, Table, WarnBox, rowClass } from "./shared";
 import { ChangesLog, LibraryRowsSection } from "./LibraryRows";
 
@@ -56,7 +56,7 @@ export default function LibraryView({ roles, fixedCourseId, compact = false }: {
       : <Table testId="library-table" head={["Plan", "Qualification", "Tuition", "Schedule", "Status", "Student plans", "Updated"]}>
         {plans.map((p) => { const s = statusOf(PLAN_STATUS, p.status); return <tr key={p.id} className={rowClass} onClick={() => setOpen(p.id)} data-testid="library-row">
           <td className="px-3 py-2"><p className="font-medium text-foreground-900">{p.name}</p><p className="text-xs text-foreground-500">Version {p.version}{p.newerDraft ? " · a new version is in progress" : ""}</p></td>
-          <td className="px-3">{p.courseCode ?? "—"}</td>
+          <td className="px-3">{p.courseCode ?? "—"}<span className="block text-xs text-foreground-500" data-testid="library-row-side">{STUDY_LOAD[p.studyLoad ?? "both"]}</span></td>
           <td className="px-3 whitespace-nowrap">{centsToDollars(p.totalCents)}{p.feeOverrideCents ? <span className="block text-xs text-amber-800">differs from the course fee</span> : null}</td>
           <td className="px-3">{scheduleText(p)}</td>
           <td className="px-3"><Pill label={s.label} tone={s.tone} /></td>
@@ -71,15 +71,15 @@ export default function LibraryView({ roles, fixedCourseId, compact = false }: {
 
 /** total: the plan total as typed, or null while it follows the course's tuition fee. */
 interface Form { name: string; courseId: string; frequency: string; customDays: string; issueDays: string; total: string | null; totalReason: string;
-  description: string; calcMode: CalcMode; basis: CalcBasis; amount: string; count: string }
+  description: string; calcMode: CalcMode; basis: CalcBasis; amount: string; count: string; studyLoad: StudyLoad }
 // rule-policy: technical plan-total-editable PLAN-TOTAL-EDITABLE (owner 2026-12-10): the plan total follows the course fee until it is typed; no configurable value.
 const emptyForm = (courseId = ""): Form => ({ name: "", courseId, frequency: "monthly", customDays: "", issueDays: "", total: null, totalReason: "",
-  description: "", calcMode: "amount", basis: "amount", amount: "", count: "" });
+  description: "", calcMode: "amount", basis: "amount", amount: "", count: "", studyLoad: "both" });
 const formOf = (p: LibraryPlan): Form => ({ name: p.name, courseId: p.courseId ?? "", frequency: p.frequency ?? "monthly",
   customDays: p.customDays != null ? String(p.customDays) : "", issueDays: p.issueDaysBefore != null ? String(p.issueDaysBefore) : "",
   total: p.feeOverrideCents != null ? centsInput(p.feeOverrideCents) : null, totalReason: p.feeOverrideReason ?? "", description: p.description ?? "",
   calcMode: p.calcMode ?? "amount", basis: p.calcMode === "count" ? "count" : "amount", amount: centsInput(p.amountCents),
-  count: p.instalmentCount != null ? String(p.instalmentCount) : p.instalments ? String(p.instalments) : "" });
+  count: p.instalmentCount != null ? String(p.instalmentCount) : p.instalments ? String(p.instalments) : "", studyLoad: p.studyLoad ?? "both" });
 /** A Custom plan's saved rows as editable rows (their dates come from the sample course start). */
 const rowsOf = (p: LibraryPlan): PlanRow[] => (p.customRows ?? []).map((r) => ({ ...emptyRow("", r.amountCents), k: r.dueDays != null ? null : r.k ?? null, dueDays: r.dueDays ?? null }));
 /** A preview row as an editable row (it keeps its frequency date k when it has one). */
@@ -89,7 +89,7 @@ const defOf = (f: Form, rows: PlanRow[], legacyFirst: boolean): LibraryDef => ({
   customDays: f.frequency === "custom" && f.customDays ? Number(f.customDays) : null, issueDaysBefore: f.issueDays.trim() === "" ? null : Number(f.issueDays),
   // a total equal to the course fee is no change (the database stores none and asks no reason)
   feeOverrideCents: f.total != null ? toCents(f.total) : null, feeOverrideReason: f.total != null ? f.totalReason.trim() : "", description: f.description.trim(),
-  calcMode: f.calcMode,
+  calcMode: f.calcMode, studyLoad: f.studyLoad,
   ...(f.calcMode === "amount" ? { amountCents: toCents(f.amount) } : f.calcMode === "count" ? { instalmentCount: f.count.trim() ? Number(f.count) : null }
     : { rows: rows.map((r) => (r.k == null && r.dueDays != null ? { amountCents: rowCents(r) ?? 0, dueDays: r.dueDays } : { amountCents: rowCents(r) ?? 0, k: r.k ?? null })) }),
   ...(legacyFirst ? { balancePosition: "first" as const } : {}) });
@@ -183,6 +183,10 @@ export function PlanPanel({ id, roles, courses, fixedCourseId, onOpen, onClose, 
             {/* // rule-policy: technical plan-total-editable PLAN-TOTAL-EDITABLE (owner 2026-12-10): the plan total typed directly, the database checks it; no configurable value. */}
             <Field label="Course tuition" required hint="Starts from the course's tuition fee (LMS › Courses › Fees); a different total for this plan needs a reason. The course fees are not changed.">
               <MoneyInput value={form.total ?? (courseFee != null ? centsInput(courseFee) : "")} onChange={(v) => set("total", v)} testId="library-total" /></Field>
+            {/* PLAN-SIDE (owner 2026-12-10): the offer letter and the induction take the active plan matching the student's side; staff choose when several match. */}
+            <Field label="Students" required hint="The offer letter and the induction use the active plan for the student's side; if more than one matches, staff choose.">
+              <Select value={form.studyLoad} onChange={(e) => set("studyLoad", e.target.value as StudyLoad)} data-testid="library-study-load">
+                {(Object.keys(STUDY_LOAD) as StudyLoad[]).map((k) => <option key={k} value={k}>{STUDY_LOAD[k]}</option>)}</Select></Field>
             <Field label="Frequency" required><Select value={form.frequency} onChange={(e) => set("frequency", e.target.value)} data-testid="library-frequency">
               {Object.entries(FREQUENCY).map(([v, l]) => <option key={v} value={v}>{l}</option>)}</Select></Field>
             {form.frequency === "custom" ? <Field label="Days between instalments" required><TextInput type="number" min={1} max={366} value={form.customDays} onChange={(e) => set("customDays", e.target.value)} /></Field> : null}

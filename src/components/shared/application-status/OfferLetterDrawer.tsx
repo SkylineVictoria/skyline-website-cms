@@ -9,8 +9,8 @@ import { FORM_LABEL } from "@/components/shared/application-form/Field";
 import LetterPreview, { VariableCheck, type BuiltLetter } from "@/components/shared/offer-letter/LetterPreview";
 import RichTextEditor from "@/pages/admin/components/RichTextEditor";
 import {
-  applicationCourses, courseMeta, expandFor, issueTemplateLetter, letterValues, loadLetterRegistry, loadLetterTemplates, loadOfferConditions, saveOfferConditions, setCourseDiscount, toBase64,
-  type ApplicationCourse, type LetterTemplate, type LetterValues, type OfferDepositInput,
+  applicationCourses, coursePlanOptions, courseMeta, expandFor, setCoursePlan, issueTemplateLetter, letterValues, loadLetterRegistry, loadLetterTemplates, loadOfferConditions, saveOfferConditions, setCourseDiscount, toBase64,
+  type ApplicationCourse, type CoursePlanChoice, type LetterTemplate, type LetterValues, type OfferDepositInput,
 } from "@/lib/offerLetters";
 import {
   baseKey, conditionsText, courseIndexOf, formatTyped, isOrientationKey, letterKeys, missingDetails, offerDetailBlocks, orientationError, withChargeValues, withCourseValues,
@@ -91,6 +91,7 @@ export default function OfferLetterDrawer({ application, onClose, onSent, review
   const [ccOn, setCcOn] = useState(true);
   // The application's course rows, for the discount each one carries into the letter (saved on the application with application_course_discount_set).
   const [appCourses, setAppCourses] = useState<ApplicationCourse[] | null>(null);
+  const [planChoices, setPlanChoices] = useState<CoursePlanChoice[]>([]);
   const [discountOpen, setDiscountOpen] = useState(false);
   const [discountDraft, setDiscountDraft] = useState<Record<string, string>>({});
   // Offer conditions: kept on the application (portal_offer_conditions_set), changed here behind "Change conditions"; empty prints "Nil".
@@ -100,7 +101,15 @@ export default function OfferLetterDrawer({ application, onClose, onSent, review
   const reloadValues = () => {
     void letterValues(application.id).then((next) => { setValues(next); setLetter(null); }, (e: Error) => setError(e.message));
     void applicationCourses(application.id).then(setAppCourses, () => setAppCourses([]));
+    void coursePlanOptions(application.id).then(setPlanChoices, () => setPlanChoices([]));
     void loadOfferConditions(application.id).then((text) => setConditions(text ?? ""), () => setConditions(""));
+  };
+  // PLAN-SIDE (owner 2026-12-10): when more than one active plan matches the student's side, staff choose the plan the letter prints.
+  const choosePlan = async (applicationCourseId: string, templateId: string) => {
+    setBusy(`plan-${applicationCourseId}`); setError("");
+    try { setPlanChoices(await setCoursePlan(applicationCourseId, templateId || null)); const next = await letterValues(application.id); setValues(next); setLetter(null); }
+    catch (e) { setError(e instanceof Error ? e.message : "The payment plan could not be chosen."); }
+    finally { setBusy(""); }
   };
   const saveConditions = async () => {
     if (conditionsDraft === null) return;
@@ -404,6 +413,17 @@ export default function OfferLetterDrawer({ application, onClose, onSent, review
                             <p className="truncate text-sm font-medium text-foreground-900">{title}</p>
                             <p className="text-xs text-foreground-600">Total {course["fees.total"]?.value || "not set"}{meta._discount === true ? <span className="ml-1 rounded-full bg-emerald-100 px-1.5 py-0.5 text-2xs font-semibold text-emerald-800" data-testid="offer-course-discount">{percent || `${row?.discountPercent ?? 0}%`} discount</span> : null}</p>
                           </div>
+                          {(() => {
+                            const pc = row ? planChoices.find((p) => p.applicationCourseId === row.id) : undefined;
+                            if (!pc || pc.options.length < 2) return null;
+                            const sideText = pc.side === "coe" ? "CoE" : pc.side === "voe" ? "VoE" : "this";
+                            return <label className="flex w-full flex-wrap items-center gap-2 text-xs text-foreground-700" data-testid="offer-plan-choice">Payment plan ({pc.options.length} match {sideText} students)
+                              <select value={pc.chosenId ?? ""} disabled={busy === `plan-${pc.applicationCourseId}`} onChange={(e) => void choosePlan(pc.applicationCourseId, e.target.value)} data-testid={`offer-plan-select-${n}`}
+                                className={`rounded-lg border bg-background-50 px-2 py-1 text-sm ${pc.planId ? "border-background-300" : "border-amber-400"}`}>
+                                <option value="">Choose the plan…</option>
+                                {pc.options.map((o) => <option key={o.id} value={o.id}>{o.name} v{o.version} ({o.studyLoad === "both" ? "CoE and VoE" : o.studyLoad === "coe" ? "CoE" : "VoE"}{o.instalments ? `, ${o.instalments} instalments` : ""})</option>)}
+                              </select></label>;
+                          })()}
                           {discountOpen && row ? (
                             <label className="flex items-center gap-1.5 text-xs text-foreground-700">Discount %
                               <input type="number" min={offerDiscountRange().min} max={offerDiscountRange().max} step={0.5} inputMode="decimal" disabled={busy.startsWith("discount")} data-testid={`course-discount-${n}`}

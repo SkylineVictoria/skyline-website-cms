@@ -16,8 +16,13 @@ export interface ApprovalStep { id: string; round: number; step: number; action:
 export type CalcMode = "amount" | "count" | "custom";
 /** A Custom plan's row: its amount and the k-th frequency date from the course start, or (an edited date) days after the start. */
 export interface CustomRow { amountCents: number; k?: number | null; dueDays?: number | null }
+/** PLAN-SIDE (owner 2026-12-10): a library plan is for CoE students, VoE students or Both; the letter / induction take the plan matching the student's side. */
+export type StudyLoad = "coe" | "voe" | "both";
+export const STUDY_LOAD: Record<StudyLoad, string> = { both: "CoE and VoE", coe: "CoE students", voe: "VoE students" };
 export interface LibraryDef { name: string; courseId: string; frequency: string; customDays: number | null; issueDaysBefore: number | null; feeOverrideCents: number | null;
   feeOverrideReason: string; description: string; calcMode: CalcMode; amountCents?: number | null; instalmentCount?: number | null; rows?: CustomRow[];
+  /** PLAN-SIDE (owner 2026-12-10): the students the plan is for. */
+  studyLoad?: StudyLoad;
   /** Only an older plan's read-only preview (new plans put the balance last). */
   balancePosition?: "first" }
 export interface PreviewRow { seq: number; amountCents: number; dueDate: string; issueDate: string; balance: boolean; k?: number | null; dueDays?: number; errors?: string[] }
@@ -35,7 +40,7 @@ export interface LibraryLogEntry { at: string; by: string | null; action: "creat
 export interface LibraryPlan { id: string; lineageId: string; version: number; previousId: string | null; name: string; status: string; courseId: string | null;
   courseCode: string | null; courseTitle: string | null; feeCents: number | null; feeOverrideCents: number | null; feeOverrideReason: string | null; totalCents: number | null;
   amountCents: number | null; frequency: string | null; customDays: number | null; balancePosition: "first" | "last" | null; issueDaysBefore: number | null; description: string | null;
-  calcMode?: CalcMode; instalmentCount?: number | null; customRows?: CustomRow[] | null; log?: LibraryLogEntry[];
+  calcMode?: CalcMode; instalmentCount?: number | null; customRows?: CustomRow[] | null; log?: LibraryLogEntry[]; studyLoad?: StudyLoad;
   instalments: number; legacy: boolean; createdAt: string; createdBy: string | null; updatedAt: string | null; updatedBy: string | null; submittedAt: string | null;
   submittedBy: string | null; approvedAt: string | null; deactivatedAt: string | null; deactivatedBy: string | null; deactivationReason: string | null;
   studentPlans: number; versionStudentPlans: number; newerDraft: string | null;

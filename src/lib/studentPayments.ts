@@ -119,12 +119,16 @@ export interface StaffPlan {
   planNote: string | null; planNoteBy: string | null; planNoteAt: string | null; createdBy: string | null; updatedBy: string | null; activatedBy: string | null;
   templateId: string | null; templateVersion: number | null; bankTransferReason: string | null; looReviewNeeded: boolean; issueDaysBefore: number | null;
 }
-export interface LibraryPlanOption { id: string; name: string; version: number; amountCents: number; frequency: string; totalCents: number; instalments: number | null }
+export interface LibraryPlanOption { id: string; name: string; version: number; amountCents: number; frequency: string; totalCents: number; instalments: number | null;
+  /** PLAN-SIDE (owner 2026-12-10): coe, voe or both; the list holds only plans matching the student's side. */
+  studyLoad?: "coe" | "voe" | "both" }
 export interface StaffQualification {
   enrolmentId: string; courseId: string | null; courseCode: string | null; courseTitle: string | null; status: string; type: string | null; coeNumber: string | null;
   inductedOn: string | null; loo: LooTuition | null; paused: boolean; creditCents: number; reservedCents: number;
   earlyPayments: { id: string; paidAt: string | null; amountCents: number; method: string | null; receiptNumber: string | null; unallocatedCents: number }[];
   plan: StaffPlan | null; pastPlans: { id: string; status: string; planName: string; createdAt: string }[]; templates: LibraryPlanOption[];
+  /** PLAN-SIDE: the student's side from their intake (coe / voe), null when the intake has none. */
+  side?: "coe" | "voe" | null;
 }
 export interface FeeTypeOption { id: string; code: string; name: string; amountCents: number; category: string }
 export interface StaffStudentPayments { roles: FinanceRoles; qualifications: StaffQualification[]; feeTypes: FeeTypeOption[] }

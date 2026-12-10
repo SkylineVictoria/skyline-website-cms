@@ -37,6 +37,12 @@ Open **Administration → Business Rules & Policies → Learning Management → 
 - Every course / intake fee save is logged (course_fees_saved / intake_fees_saved: who, when, the lines and the tuition before -> after).
 - Deleting a course with fee lines, intakes or applications needs its code typed and a reason (logged as course_deleted); the dialog offers "Make inactive instead".
 
+## Payment plans against the course end (technical, not configurable)
+
+- PLAN-INTAKE-END (owner 2026-12-10): the Plan library preview checks the last instalment against the end date of the dated intake(s) starting on the sample start date (one warning per CoE / VoE intake it runs past); only when no dated intake starts that day does it use the course length (CRICOS weeks), and says so. "Try an intake" lists the coming year's dated intakes with their ends.
+- PLAN-QUAL-END (owner 2026-12-10, chart 05A): a student's plan whose last instalment is due after their Qualification end date needs the RTO Manager. A draft like that is not activated by the Admin: "Ask the RTO Manager" sends it to Approvals, and the RTO Manager's approval activates it (only for the schedule that was asked; a draft changed after the ask is refused until asked again). A variation that moves the last due date past the Qualification end goes to the RTO Manager (then the CEO when the total also goes down).
+- START-CARDS (owner 2026-12-10): when two intakes start on the same day, each start-date card shows its end date (or "Ongoing") and its days and times. An auto-created ongoing intake's start date is hidden from the application form when a dated intake of the same course and side starts that day (the offer letter's fallback list and staff placement are unchanged).
+
 ## USI checks (technical, not configurable)
 
 - USI-WIZARD-LOCATE (owner 2026-12-08, replaces part of USI-ADMIN-ONLY of 2026-12-01): the student, and an agent filling the application, may run Locate (find the USI) and Verify on their own application from the wizard's USI screen. Create stays SLIT staff only. Staff still need Admin or RTO Manager. Checks kept on the server: only an application the person can edit, the limits per application and per person (`usi_limits()`), and Switch view refused.

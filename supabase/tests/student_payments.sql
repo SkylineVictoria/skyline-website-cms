@@ -14,7 +14,10 @@ do $hosted_guard$ begin if (select system_identifier from pg_control_system()) =
 -- with the draft and logged, the server refusing rows that do not add up or break a row rule, Recalculate, paid rows locked, a student
 -- plan's reorder without approval and more instalments with the RTO Manager or CEO.
 -- Run: node scripts/lab/staff-lab.mjs sql
-select plan(225);
+-- PLAN-INTAKE-END (owner 2026-12-10, 20261210090000): the library preview ends at the dated intake's end (else the course length); a student
+-- plan ending after the Qualification end needs the RTO Manager (activation by approval, variations routed to the RTO Manager); the
+-- form hides an auto-created ongoing intake's start when a dated intake of the same side starts that day; "x $1,000.00 monthly".
+select plan(246);
 create function pg_temp.fx_usi_valid() returns trigger language plpgsql as $fx$ begin
   insert into public.application_usi(application_id, usi, status, environment)
   select new.id, s.details->>'usi_number', 'valid', 'test' from public.enrollment_students s
@@ -215,6 +218,18 @@ select is((select status || '|' || instalments || '|' || fee_cents from public.p
 select lives_ok(format($$select public.payment_library_admin('submit', '{"id": "%s"}')$$, pg_temp.v('lib1')), 'LIBRARY submitted');
 select is((select status from public.payment_plan_templates where id = pg_temp.v('lib1')) || '|' || (select string_agg(role || ':' || status, ',' order by step) from public.finance_approvals where subject_id = pg_temp.v('lib1')),
   'pending_rto|rto_manager:pending,ceo:waiting', 'LIBRARY Admin -> RTO Manager -> CEO');
+select is((select summary like '%: SP101, 10 x $1,000.00 monthly' from public.finance_approvals where subject_id = pg_temp.v('lib1') and step = 1), true,
+  'INTAKE-END the approval summary reads "10 x $1,000.00 monthly" (space before the frequency)');
+select is((select (x->>'courseEndSource') || '|' || (x->>'courseEndDate' = (current_date + 420)::text) || '|' || (x->'warnings'->>0 like 'The last instalment (%) is due after the end of the CoE intake starting %')
+           from (select public.payment_library_admin('preview', jsonb_build_object('plan', jsonb_build_object('name', 'X', 'courseId', 'course-sp-test', 'amountCents', 30000, 'frequency', 'monthly'),
+             'startDate', current_date + 60)) x) y), 'intake|true|true', 'INTAKE-END the preview ends at the dated intake starting that day, and warns per intake');
+select is((select (x->>'courseEndSource') || '|' || (select count(*) from jsonb_array_elements_text(x->'warnings') w where w like 'The last instalment%') from (select public.payment_library_admin('preview', jsonb_build_object('plan', jsonb_build_object('name', 'X',
+             'courseId', 'course-sp-test', 'amountCents', 100000, 'frequency', 'monthly'), 'startDate', current_date + 60)) x) y), 'intake|0', 'INTAKE-END ...no warning when the plan ends in time');
+select is((select x->>'courseEndSource' from (select public.payment_library_admin('preview', jsonb_build_object('plan', jsonb_build_object('name', 'X', 'courseId', 'course-sp-test',
+             'amountCents', 100000, 'frequency', 'monthly'), 'startDate', current_date + 5)) x) y), 'course', 'INTAKE-END a start with no dated intake uses the course length');
+select is((select count(*)::int from jsonb_array_elements(public.payment_library_admin('preview', jsonb_build_object('plan', jsonb_build_object('name', 'X', 'courseId', 'course-sp-test',
+             'amountCents', 100000, 'frequency', 'monthly'), 'startDate', current_date + 5))->'intakes') i, jsonb_array_elements(i->'sides') sd
+           where i->>'startDate' = (current_date + 60)::text and sd->>'studyLoad' = 'coe' and sd->>'endDate' = (current_date + 420)::text), 1, 'INTAKE-END the coming dated intakes are offered to try');
 select is((select count(*)::int from public.notification_deliveries where recipient_email = 'sp.rto@example.test' and event = 'finance_approval_plan_template' and body like '%/admin/finance/payments?view=library&plan=%'), 1,
   'LIBRARY the RTO Manager is emailed a link to the approval');
 select is(pg_temp.probe(format($$select public.finance_approval_decide('%s', 'approve')$$, pg_temp.appr('plan_template', pg_temp.v('lib1')))), 'refused: This approval needs the RTO Manager.',
@@ -316,8 +331,45 @@ select lives_ok(format($$select public.student_payment_plan_admin('note', '{"ins
 select lives_ok(format($$select public.student_payment_plan_admin('note', '{"planId": "%s", "note": "ZZ plan note"}')$$, pg_temp.v('p1')), 'NOTES ...and the plan');
 select pg_temp.as_user('a9100000-0000-0000-0000-000000000003');
 select is(pg_temp.probe(format($$select public.student_payment_plan_admin('activate', '{"planId": "%s"}')$$, pg_temp.v('p1'))), 'refused: Only the Admin can activate student plans.', 'PLAN the Admin activates');
+-- PLAN-QUAL-END (owner 2026-12-10, chart 05A): the Qualification moved to end before the last instalment: the RTO Manager approves, the approval activates
+select pg_temp.as_postgres();
+create temp table zz_q1end as select expected_end_date d from public.intake_enrolments where id = pg_temp.v('q1');
+set local session_replication_role = replica;
+update public.intake_enrolments set expected_end_date = current_date + 200 where id = pg_temp.v('q1');
+set local session_replication_role = origin;
 select pg_temp.as_user('a9100000-0000-0000-0000-000000000001');
-select lives_ok(format($$select public.student_payment_plan_admin('activate', '{"planId": "%s"}')$$, pg_temp.v('p1')), 'PLAN activated');
+select is((select (x->>'needed') || '|' || (x->>'status') || '|' || (x->>'qualificationEnd' = (current_date + 200)::text) from (select public.payment_plan_checks(pg_temp.v('p1'))->'endApproval' x) y),
+  'true|none|true', 'QUAL-END a draft ending after the Qualification end needs the RTO Manager');
+select is(pg_temp.probe(format($$select public.student_payment_plan_admin('activate', '{"planId": "%s"}')$$, pg_temp.v('p1'))) like
+  'refused: The last instalment (%) is due after the Qualification end (%): the RTO Manager approves this plan first%', true, 'QUAL-END the Admin cannot activate it');
+select lives_ok(format($$select public.student_payment_plan_admin('request_activation', '{"planId": "%s"}')$$, pg_temp.v('p1')), 'QUAL-END the Admin asks the RTO Manager');
+select is((select string_agg(role || ':' || status, ',') from public.finance_approvals where subject_type = 'plan_activation' and subject_id = pg_temp.v('p1')), 'rto_manager:pending',
+  'QUAL-END one RTO Manager step');
+select is(pg_temp.probe(format($$select public.student_payment_plan_admin('request_activation', '{"planId": "%s"}')$$, pg_temp.v('p1'))),
+  'refused: This plan is already waiting for the RTO Manager.', 'QUAL-END asked once');
+select lives_ok(format($$select public.student_payment_plan_admin('save_draft', %L)$$, jsonb_build_object('planId', pg_temp.v('p1'), 'rows',
+  pg_temp.rows(pg_temp.v('p1'), array[50000,150000]::bigint[], null))), 'QUAL-END the draft is changed after the ask');
+select is(public.payment_plan_checks(pg_temp.v('p1'))->'endApproval'->>'status', 'changed', 'QUAL-END ...the request no longer fits the draft');
+select pg_temp.as_user('a9100000-0000-0000-0000-000000000003');
+select is(pg_temp.probe(format($$select public.finance_approval_decide('%s', 'approve')$$, pg_temp.appr('plan_activation', pg_temp.v('p1')))),
+  'refused: The draft plan changed after the RTO Manager was asked: reject this and ask again from the plan.', 'QUAL-END the RTO Manager cannot approve another schedule');
+select pg_temp.as_user('a9100000-0000-0000-0000-000000000001');
+select lives_ok(format($$select public.student_payment_plan_admin('save_draft', %L)$$, jsonb_build_object('planId', pg_temp.v('p1'), 'rows',
+  pg_temp.rows(pg_temp.v('p1'), array[100000,100000]::bigint[], null))), 'QUAL-END the draft is put back');
+select pg_temp.as_user('a9100000-0000-0000-0000-000000000004');
+select is(pg_temp.probe(format($$select public.finance_approval_decide('%s', 'approve')$$, pg_temp.appr('plan_activation', pg_temp.v('p1')))),
+  'refused: This approval needs the RTO Manager.', 'QUAL-END only the RTO Manager (not the CEO)');
+select pg_temp.as_user('a9100000-0000-0000-0000-000000000003');
+select lives_ok(format($$select public.finance_approval_decide('%s', 'approve', 'ZZ ends after the Qualification: agreed')$$, pg_temp.appr('plan_activation', pg_temp.v('p1'))),
+  'QUAL-END the RTO Manager approves');
+select pg_temp.as_postgres();
+select is((select status from public.student_payment_plans where id = pg_temp.v('p1')) || '|' ||
+  (select count(*) from public.payment_plan_audit where plan_id = pg_temp.v('p1') and action in ('activation_requested', 'activation_approved', 'activated')), 'active|3',
+  'QUAL-END the approval activates the plan (asked, approved and activated logged)');
+set local session_replication_role = replica;
+update public.intake_enrolments set expected_end_date = (select d from zz_q1end) where id = pg_temp.v('q1');
+set local session_replication_role = origin;
+select pg_temp.as_user('a9100000-0000-0000-0000-000000000001');
 select is((select status || '|' || total_cents from public.student_payment_plans where id = pg_temp.v('p1')) || '|' ||
           (select count(*) from public.payment_plan_instalments where plan_id = pg_temp.v('p1') and invoice_id is not null), 'active|950000|0',
   'PLAN active; no invoice before its issue date');
@@ -368,6 +420,15 @@ select is((select total_cents from public.student_payment_plans where id = pg_te
 
 -- ---------------------------------------------------------------- 5. variations (05A) on student 1's plan
 select pg_temp.as_user('a9100000-0000-0000-0000-000000000001');
+-- PLAN-QUAL-END: the last instalment moved past the Qualification end goes to the RTO Manager (not "RTO Manager or CEO")
+select lives_ok(format($$select public.student_payment_plan_admin('propose', %L)$$, jsonb_build_object('planId', pg_temp.v('p1'), 'reason', 'ZZ past the end',
+  'rows', pg_temp.rows(pg_temp.v('p1'), null, array[null, null, null, null, null, null, null, null, null,
+    (select coalesce(expected_end_date, course_end_date) + 10 from public.intake_enrolments where id = pg_temp.v('q1'))]::date[]))), 'QUAL-END a variation past the Qualification end is proposed');
+select is((select x.check_result->>'pastEnd' || '|' || (select string_agg(role, ',') from public.finance_approvals where subject_id = x.id and status = 'pending') || '|' ||
+  ((x.check_result->'reasons')::text like '%after the Qualification end%')::text from public.payment_plan_variations x where x.plan_id = pg_temp.v('p1') and x.reason = 'ZZ past the end'),
+  'true|rto_manager|true', 'QUAL-END ...it needs the RTO Manager');
+select lives_ok(format($$select public.student_payment_plan_admin('variation_cancel', %L)$$, jsonb_build_object('variationId',
+  (select id from public.payment_plan_variations where plan_id = pg_temp.v('p1') and status = 'pending'))), 'QUAL-END the variation is cancelled (the next cases start clean)');
 select lives_ok(format($$select public.student_payment_plan_admin('propose', %L)$$, jsonb_build_object('planId', pg_temp.v('p1'), 'reason', 'ZZ balance first',
   'rows', pg_temp.rows(pg_temp.v('p1'), array[50000,100000,100000,100000,100000,100000,100000,100000,100000,100000]::bigint[], null))), 'VARY the 500 balance moved to the top');
 select is(pg_temp.amts(pg_temp.v('p1')) || '|' || (select status || ':' || needs_approval from public.payment_plan_variations where plan_id = pg_temp.v('p1') order by created_at desc, id limit 1),
@@ -789,5 +850,14 @@ select pg_temp.as_postgres();
 select is((select string_agg(i.exclude_reason, ';') from public.payment_plan_instalments i where i.plan_id = pg_temp.v('p3') and i.exclude_reason like 'ZZ hardship%') || '|' ||
   (select count(*) from public.payment_plan_versions x, jsonb_array_elements(x.changes) c where x.plan_id = pg_temp.v('p3') and x.reason = 'Approved variation: ZZ waive the last one' and c->>'reason' = 'ZZ hardship'),
   'ZZ hardship (Variation: ZZ waive the last one)|1', 'WAIVE both reasons stored on the instalment and in the version');
+-- PLAN-INTAKE-END: an auto-created ongoing intake starting the same day as a dated intake of the same side is hidden from the form's start dates
+select pg_temp.as_postgres();
+select pg_temp.rule('lms.join_dates', '"Intake day one only"');
+insert into public.course_intakes(id, course_id, start_date, label, study_load, ongoing, auto_created)
+ values ('f9100000-0000-0000-0000-0000000000a1', 'course-sp-test', current_date + 60, 'SP ongoing', 'coe', true, true);
+select is((select count(*)::int from jsonb_array_elements(public.course_join_options_all('course-sp-test')) x where x->>'joinDate' = (current_date + 60)::text), 2,
+  'START-CARDS the full list has both intakes starting that day (the offer letter keeps reading it)');
+select is((select string_agg(x->>'id', ',') from jsonb_array_elements(public.course_join_options('course-sp-test')) x where x->>'joinDate' = (current_date + 60)::text),
+  'f9100000-0000-0000-0000-000000000001', 'START-CARDS the form shows only the dated intake for that day');
 select * from finish();
 rollback;

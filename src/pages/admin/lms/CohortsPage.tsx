@@ -116,14 +116,25 @@ export default function CohortsPage({ focusBatch }: { focusBatch?: string } = {}
   const [calOpen, setCalOpen] = useState<Record<string, boolean>>({});
   const [cohortGroups, setCohortGroups] = useState<CohortGroup[]>([]);
   const [open, setOpen] = useState<Record<string, boolean>>({});
-  const [pickCourse, setPickCourse] = useState("");
+  // COHORTS-KEEP-PLACE (owner, 2026-12-10: "state is not getting managed after refresh in Cohorts"): the chosen course, CoE / VoE, batch and
+  // batch tab are kept in the address (?course=&side=&group=&item=&view=) as they are picked, and read back on load, so a refresh (or a
+  // shared link) opens the same place. Not in the Students list's batch drawer (focusBatch), which opens on its own batch.
+  // rule-policy: technical cohorts-keep-place 2026-12-10 owner (COHORTS-KEEP-PLACE): where the page opens; layout only, no configurable value.
+  const placeAtLoad = useRef(focusBatch ? new URLSearchParams() : new URLSearchParams(window.location.search));
+  const [pickCourse, setPickCourse] = useState(() => placeAtLoad.current.get("course") ?? "");
   const [courseQuery, setCourseQuery] = useState("");
   // INTAKE-COLUMNS (owner, 2026-12-02: "make the intakes vertical, the batches vertical, and the last column last"): Courses | Intakes | Batches |
   // the chosen batch (or the intake's full calendar), each a column; the chosen intake per course and the chosen item per intake.
-  const [pickIntake, setPickIntake] = useState<Record<string, "coe" | "voe">>({});
+  const [pickIntake, setPickIntake] = useState<Record<string, "coe" | "voe">>(() => {
+    const q = placeAtLoad.current, c = q.get("course"), side = q.get("side");
+    return c && (side === "coe" || side === "voe") ? { [c]: side } : {};
+  });
   // BATCH-DETAIL-BELOW (owner, 2026-12-02: "show the full detail of Regular or Catch-up properly"): the chosen batch (Regular first) or the
   // full calendar shows in full width under the Intakes and Batches columns.
-  const [pickItem, setPickItem] = useState<Record<string, string>>({});
+  const [pickItem, setPickItem] = useState<Record<string, string>>(() => {
+    const q = placeAtLoad.current, g = q.get("group"), item = q.get("item");
+    return g && item ? { [g]: item } : {};
+  });
   // ADD-STUDENT (owner, 2026-12-02: "allow me to add a student in the Regular and Catch-up batch with + Add student, showing who is waiting").
   const [openTab, setOpenTab] = useState<"units" | "students">("units");
   // BATCH-FILTER (owner, 2026-12-02: "once the student is finished with a catch-up batch, take it off this view; show it under All only; allow
@@ -259,7 +270,10 @@ export default function CohortsPage({ focusBatch }: { focusBatch?: string } = {}
   };
   // SHRINK-COLUMNS (owner, 2026-12-02: "allow me to shrink all verticals"): Courses, Intakes and Batches fold to a thin strip; remembered.
   // BATCH-DETAIL-TABS (owner, 2026-12-03: "two views with a button: Session weekly timetable and Sessions delivered, not one after the other").
-  const [detailView, setDetailView] = useState<"week" | "delivered" | "calendar">("week");
+  const [detailView, setDetailView] = useState<"week" | "delivered" | "calendar">(() => {
+    const v = placeAtLoad.current.get("view");
+    return v === "delivered" || v === "calendar" ? v : "week";
+  });
   // BATCH-STUDENTS-POPUP (owner, 2026-12-03): the student count on a batch opens its students and their enrolment view.
   const [studentsOf, setStudentsOf] = useState<{ id: string; title: string } | null>(null);
   // COHORTS-DEFAULT-VIEW (owner 2026-12-10: "make this the default view, don't open all"): the page always opens with Courses shown and the
@@ -289,6 +303,24 @@ export default function CohortsPage({ focusBatch }: { focusBatch?: string } = {}
   const [notice, setNotice] = useState("");
   // LOADING-STATES (owner 2026-12-03): skeleton until the batches and the course list have loaded; "No batches yet" only after that.
   const [loadState, setLoadState] = useState<"loading" | "done" | "failed">("loading");
+  // COHORTS-KEEP-PLACE: write the place into the address (replace, so Back still leaves the page) once the page has loaded.
+  useEffect(() => {
+    if (focusBatch || loadState !== "done") return;
+    const q = new URLSearchParams(window.location.search);
+    const put = (k: string, v: string | undefined) => { if (v) q.set(k, v); else q.delete(k); };
+    // the course: the one picked, else the one of a picked batch; the side: the one picked, else the default (CoE when it has one)
+    const course = pickCourse || cohortGroups.find((x) => pickItem[x.id])?.courseId || "";
+    const has = (cal: "coe" | "voe") => cohortGroups.some((x) => x.courseId === course && x.calendar === cal);
+    const side = course ? pickIntake[course] ?? (has("coe") || !has("voe") ? "coe" : "voe") : undefined;
+    const grp = course && side ? cohortGroups.find((x) => x.courseId === course && x.calendar === side) : undefined;
+    put("course", course || undefined); put("side", side); put("group", grp?.id); put("item", grp ? pickItem[grp.id] : undefined);
+    put("view", detailView === "week" ? undefined : detailView);
+    // a one-time link (?batch=, ?newBatch=) has done its job once the admin moves on
+    if (course) { q.delete("batch"); q.delete("newBatch"); q.delete("cal"); }
+    const now = window.location.pathname + window.location.search + window.location.hash;
+    const next = window.location.pathname + (q.toString() ? "?" + q.toString() : "") + window.location.hash;
+    if (next !== now) window.history.replaceState(window.history.state, "", next);
+  }, [focusBatch, loadState, pickCourse, pickIntake, pickItem, detailView, cohortGroups]);
   const [coursesLoaded, setCoursesLoaded] = useState(false);
 
   const load = useCallback(async () => {

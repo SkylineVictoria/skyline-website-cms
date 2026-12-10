@@ -51,6 +51,12 @@ insert into public.intake_units(intake_id, unit_id, start_date, end_date) values
 -- an intake is a class group once it has a classroom or class times (intake_has_group): use any existing classroom when there is one
 update public.course_intakes set classroom_id = (select x.classroom_id from public.course_intakes x where x.classroom_id is not null limit 1)
  where id in ('f6000000-0000-0000-0000-000000000001', 'f6000000-0000-0000-0000-000000000002') and exists (select 1 from public.course_intakes x where x.classroom_id is not null);
+-- a course goes live only with a tuition fee (TUITION-BEFORE-LIVE, 20261210160000)
+insert into public.course_fee_items(course_id, item_type, label, amount_cents) values ('course-q-test', 'tuition', 'Tuition', 1000000);
+-- and takes new students only with an active trainer and an active room (COURSE-NEEDS-STAFF, 20261210160000)
+insert into hr.staff_profiles(id, first_name, last_name, email, status) values ('7f000000-0000-0000-0000-0000000000a1', 'ZZ', 'Course trainer', 'zz.q.course.trainer@blackhole.postmarkapp.com', 'active');
+insert into public.course_trainers(course_id, staff_id, status, source) values ('course-q-test', '7f000000-0000-0000-0000-0000000000a1', 'confirmed', 'manual');
+insert into public.course_default_rooms(course_id, room_id) select 'course-q-test', k.id from public.classrooms k where k.is_active order by k.name limit 1;
 update public.cms_courses set status = 'Published' where id = 'course-q-test';
 insert into public.enrollment_applications(id, agency_id, student_id, student_name, student_email, status, data, reference)
 values ('a7000000-0000-0000-0000-000000000001', 'c6000000-0000-0000-0000-000000000001', 'e6000000-0000-0000-0000-000000000011', 'Zz Quinn', 'q.student1@example.test', 'draft',

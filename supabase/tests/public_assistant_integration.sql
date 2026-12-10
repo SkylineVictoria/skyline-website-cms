@@ -67,6 +67,8 @@ insert into public.cms_courses(id,slug,code,name,fees,status,tenant_id,mode,tga_
  ('p9-course-c','p9-course-c','P9C01','Charlie Course','AUD 3','Draft','9c000000-0000-4000-8000-000000000003','Face to Face','0403','331212','Certificate III');
 insert into public.cms_course_units(id,course_id,code,name) select 'unit-'||c.id, c.id, 'P9U'||right(c.code,3), 'P9 unit' from public.cms_courses c where c.id like 'p9-course-%';
 insert into public.course_intakes(course_id,start_date,end_date,label) select c.id, current_date + 30, current_date + 400, 'P9' from public.cms_courses c where c.id like 'p9-course-%';
+-- a course goes live only with a tuition fee (TUITION-BEFORE-LIVE, 20261210160000)
+insert into public.course_fee_items(course_id, item_type, label, amount_cents) select c.id, 'tuition', 'Tuition', 1000000 from public.cms_courses c where c.id in ('p9-course-a','p9-course-b','p9-course-c');
 update public.cms_courses set status = 'Published' where id in ('p9-course-a','p9-course-b','p9-course-c');
 insert into public.public_assistant_faqs(question,normalized_question,answer,source_url,status,tenant_id) values
  ('What is the refund policy?','what is the refund policy','Alpha refunds within 7 days','/refunds','published','9a000000-0000-4000-8000-000000000001'),

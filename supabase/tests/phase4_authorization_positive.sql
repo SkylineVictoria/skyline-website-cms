@@ -347,6 +347,10 @@ select is(public.portal_status_label('action_required'),'Action required','label
 -- fee setup (an intake's fees override the course's); unmapped tokens keep a template inactive; Send needs every required detail.
 reset role;
 insert into public.cms_courses(id, slug, code, name, status, tga_field_of_education_code, tga_anzsco_code, tga_qualification_level) values ('loo-course', 'loo-course', 'BSB50120', 'Diploma of Business', 'Published', '0803', '511111', 'Certificate III');
+-- COURSE-NEEDS-STAFF (20261210160000): an offer needs the course to have an active trainer and an active room
+insert into hr.staff_profiles(id, first_name, last_name, email, status) values ('7f000000-0000-0000-0000-0000000004a1', 'ZZ', 'P4 course trainer', 'zz.p4.course.trainer@example.test', 'active');
+insert into public.course_trainers(course_id, staff_id, status, source) values ('loo-course', '7f000000-0000-0000-0000-0000000004a1', 'confirmed', 'manual');
+insert into public.course_default_rooms(course_id, room_id) select 'loo-course', k.id from public.classrooms k where k.is_active order by k.name limit 1;
 insert into public.course_intakes(id, course_id, start_date, end_date, label) values ('53000000-0000-0000-0000-0000000000f1', 'loo-course', '2027-02-03', '2028-02-02', 'February 2027');
 insert into public.enrollment_applications(id,agency_id,assigned_agent_id,status,student_email,student_name,data) values
  ('43000000-0000-0000-0000-0000000000f0','13000000-0000-0000-0000-000000000001','23000000-0000-0000-0000-000000000030','draft','loo.student@example.test','Asha Patel',
@@ -525,6 +529,9 @@ reset role;
 -- Website settings, the agent's copy (CC) recorded in the status history.
 reset role;
 insert into public.cms_courses(id, slug, code, name, status, tga_field_of_education_code, tga_anzsco_code, tga_qualification_level) values ('pk-a', 'pk-a', 'PKA1', 'PKA1 Certificate III in Packaging', 'Published', '0803', '511111', 'Certificate III'), ('pk-b', 'pk-b', 'PKB2', 'Diploma of Packaging', 'Published', '0803', '511111', 'Certificate III');
+-- COURSE-NEEDS-STAFF (20261210160000): an offer needs the course to have an active trainer and an active room
+insert into public.course_trainers(course_id, staff_id, status, source) values ('pk-a', '7f000000-0000-0000-0000-0000000004a1', 'confirmed', 'manual'), ('pk-b', '7f000000-0000-0000-0000-0000000004a1', 'confirmed', 'manual');
+insert into public.course_default_rooms(course_id, room_id) select c.id, (select k.id from public.classrooms k where k.is_active order by k.name limit 1) from unnest(array['pk-a', 'pk-b']) c(id);
 insert into public.course_intakes(id, course_id, start_date, end_date, label) values ('53000000-0000-0000-0000-0000000000a1', 'pk-a', '2027-02-01', '2027-12-17', 'February 2027'),
  ('53000000-0000-0000-0000-0000000000a2', 'pk-b', '2028-02-07', '2029-02-02', 'February 2028');
 insert into public.course_fee_setups(course_id, intake_id, tuition_fee, enrolment_fee) values ('pk-a', null, 14000, 250), ('pk-b', null, 16000, 250);
@@ -1012,6 +1019,8 @@ insert into public.course_intakes(course_id, start_date, end_date, label, is_act
 -- COURSE-PUBLISH-NEEDS-INTAKE (20261119152917): a course is Published only with an active unit and an open intake (inserted as Published it stays Draft)
 insert into public.cms_course_units(id, course_id, code, name, field_of_education_code, vet_flag, nominal_hours, slit_hours, theory_hours, practical_hours, assessment_hours) values
  ('int-unit-a', 'int-course-a', 'INTU1', 'Intake unit A', '040325', true, 80, 80, 32, 32, 16), ('int-unit-b', 'int-course-b', 'INTU2', 'Intake unit B', '040325', true, 80, 80, 32, 32, 16);
+-- a course goes live only with a tuition fee (TUITION-BEFORE-LIVE, 20261210160000)
+insert into public.course_fee_items(course_id, item_type, label, amount_cents) values ('int-course-a', 'tuition', 'Tuition', 1000000), ('int-course-b', 'tuition', 'Tuition', 1000000);
 update public.cms_courses set status = 'Published' where id in ('int-course-a', 'int-course-b');
 set local role authenticated;
 set local request.jwt.claim.sub = '33000000-0000-0000-0000-000000000002';

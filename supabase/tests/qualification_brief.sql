@@ -70,6 +70,14 @@ insert into public.intake_units(intake_id, unit_id, start_date, end_date) values
 -- an intake is a class group once it has a classroom (as the released suite does)
 update public.course_intakes set classroom_id = (select x.classroom_id from public.course_intakes x where x.classroom_id is not null limit 1)
  where id in ('f8000000-0000-0000-0000-000000000001', 'f8000000-0000-0000-0000-000000000002') and exists (select 1 from public.course_intakes x where x.classroom_id is not null);
+-- a course goes live only with a tuition fee (TUITION-BEFORE-LIVE, 20261210160000)
+insert into public.course_fee_items(course_id, item_type, label, amount_cents) values ('course-qb-test', 'tuition', 'Tuition', 1000000);
+-- its two intakes override the course fees with $0 tuition (an intake's fees replace the course's), so the inductions here need no payment plan
+insert into public.course_fee_items(course_id, intake_id, item_type, label, amount_cents) values ('course-qb-test', 'f8000000-0000-0000-0000-000000000001', 'tuition', 'Tuition', 0), ('course-qb-test', 'f8000000-0000-0000-0000-000000000002', 'tuition', 'Tuition', 0);
+-- and takes new students only with an active trainer and an active room (COURSE-NEEDS-STAFF, 20261210160000)
+insert into hr.staff_profiles(id, first_name, last_name, email, status) values ('7f000000-0000-0000-0000-0000000000b1', 'ZZ', 'Course trainer', 'zz.qb.course.trainer@blackhole.postmarkapp.com', 'active');
+insert into public.course_trainers(course_id, staff_id, status, source) values ('course-qb-test', '7f000000-0000-0000-0000-0000000000b1', 'confirmed', 'manual');
+insert into public.course_default_rooms(course_id, room_id) select 'course-qb-test', k.id from public.classrooms k where k.is_active order by k.name limit 1;
 update public.cms_courses set status = 'Published' where id = 'course-qb-test';
 set local session_replication_role = replica;
 insert into public.enrollment_applications(id, agency_id, student_id, student_name, student_email, status, data, reference) values

@@ -65,6 +65,11 @@ insert into public.intake_units(intake_id, unit_id, start_date, end_date) values
 insert into public.intake_trainers(intake_id, staff_id) values ('f5000000-0000-0000-0000-000000000011', 'b5000000-0000-0000-0000-000000000003'), ('f5000000-0000-0000-0000-000000000012', 'b5000000-0000-0000-0000-000000000004');
 -- placements are made by the system only (guard intake_enrolments_auto_only, 20261118180000): the fixture places its students as the
 -- system's planner does, for this insert only
+-- a course goes live only with a tuition fee (TUITION-BEFORE-LIVE, 20261210160000)
+insert into public.course_fee_items(course_id, item_type, label, amount_cents) values ('course-asm-test', 'tuition', 'Tuition', 1000000);
+-- and takes new students only with an active trainer and an active room (COURSE-NEEDS-STAFF, 20261210160000)
+insert into public.course_trainers(course_id, staff_id, status, source) values ('course-asm-test', 'b5000000-0000-0000-0000-000000000003', 'confirmed', 'manual'), ('course-asm-test', 'b5000000-0000-0000-0000-000000000004', 'confirmed', 'manual');
+insert into public.course_default_rooms(course_id, room_id) select 'course-asm-test', k.id from public.classrooms k where k.is_active order by k.name limit 1;
 update public.cms_courses set status = 'Published' where id = 'course-asm-test';
 select set_config('rto.carry_over_planning', 'on', true);
 -- AVETMISS (hosted 20261125025533, 20261126124153) refuses an enrolment without the student's AVETMISS details: the fixture students have them.

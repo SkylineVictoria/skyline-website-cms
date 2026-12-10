@@ -16,6 +16,15 @@ create function pg_temp.fx_usi_valid() returns trigger language plpgsql as $fx$ 
   on conflict (application_id) do nothing;
   return null; end $fx$;
 create trigger zz_fx_usi_valid after insert on public.enrollment_applications for each row execute function pg_temp.fx_usi_valid();
+-- COURSE-NEEDS-STAFF (20261210160000): a course takes new students only with an active trainer and an active room. Every fixture course
+-- gets a default room and a confirmed trainer: a ZZ room and trainer of its own (made here, so the room scenarios that switch rooms off never pause these courses).
+insert into public.classrooms(name, is_active, location_id, capacity) select 'ZZ CE fixture default room', true, l.id, 30 from public.locations l order by l.name limit 1;
+insert into hr.staff_profiles(first_name, last_name, email, status) values ('ZZ', 'CE fixture course trainer', 'zz.ce.fixture.trainer@example.test', 'active');
+create function pg_temp.fx_default_room() returns trigger language plpgsql as $fx$ begin
+  insert into public.course_default_rooms(course_id, room_id) select new.id, k.id from public.classrooms k where k.name = 'ZZ CE fixture default room' and not exists (select 1 from public.course_default_rooms d where d.course_id = new.id);
+  insert into public.course_trainers(course_id, staff_id, status, source) select new.id, p.id, 'confirmed', 'manual' from hr.staff_profiles p where p.email = 'zz.ce.fixture.trainer@example.test' on conflict (course_id, staff_id) do nothing;
+  return null; end $fx$;
+create trigger zz_fx_default_room after insert on public.cms_courses for each row execute function pg_temp.fx_default_room();
 
 create function pg_temp.mk_student(p_agency uuid, p_name text) returns uuid language plpgsql as $$
 declare v uuid;
@@ -543,6 +552,9 @@ begin
  perform pg_temp.chk('27', 'the enrolment type is preserved by the scheduler', (select enrolment_type from public.intake_enrolments where id = e1) = v_type, 'type=' || v_type);
 
  -- 14 / 15. Trainer and student clashes.
+ -- ACTIVE-ONLY (20261210160000): the clash trainer is an active staff member
+ insert into hr.staff_profiles(id, first_name, last_name, email, status) values ('c41168b0-c488-47e7-87ff-0dc92795af0b', 'ZZ', 'Clash trainer', 'zz.ce.clash@example.test', 'active') on conflict (id) do nothing;
+ insert into public.course_trainers(course_id, staff_id, status, source) values (cA, 'c41168b0-c488-47e7-87ff-0dc92795af0b', 'confirmed', 'manual') on conflict (course_id, staff_id) do update set status = 'confirmed';
  insert into public.class_sessions(session_date, start_time, end_time, session_type, unit_id, status, trainer_id, unit_batch_id, intake_id)
   values (base + 300, '09:00', '12:00', 'theory', a1, 'scheduled', 'c41168b0-c488-47e7-87ff-0dc92795af0b', b_a1, iA) returning id into sess1;
  begin insert into public.class_sessions(session_date, start_time, end_time, session_type, unit_id, status, trainer_id, unit_batch_id, intake_id)

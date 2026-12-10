@@ -8,6 +8,8 @@ select lives_ok($$insert into cms_pages(id,slug,title,status) values('native-tri
 insert into cms_courses(id,slug,code,name,status,mode,tga_field_of_education_code,tga_anzsco_code,tga_qualification_level) values('native-trigger-course','native-trigger-course','NTC01','Fixture','Draft','Face to Face','0403','331212','Certificate III');
 insert into cms_course_units(id,course_id,code,name) values('native-trigger-unit','native-trigger-course','NTCU01','Fixture unit');
 insert into course_intakes(course_id,start_date,end_date,label) values('native-trigger-course',current_date + 30,current_date + 400,'Fixture');
+-- a course goes live only with a tuition fee (TUITION-BEFORE-LIVE, 20261210160000)
+insert into public.course_fee_items(course_id, item_type, label, amount_cents) values ('native-trigger-course', 'tuition', 'Tuition', 1000000);
 select lives_ok($$update cms_courses set status='Published' where id='native-trigger-course'$$,'published course queues without document-only field');
 select is((select count(*)::int from public_assistant_index_jobs where source_key in ('native-trigger-page','native-trigger-course') and state='queued'),2,'both published source types enqueue');
 select lives_ok($$insert into cms_documents(id,name,status,assistant_publication_approved) values('native-trigger-doc','Private fixture','Published',false)$$,'unapproved published document remains excluded');
@@ -18,6 +20,8 @@ delete from intake_groups where intake_id in (select id from course_intakes wher
 delete from intake_batches where intake_id in (select id from course_intakes where course_id='native-trigger-course');
 delete from course_intakes where course_id='native-trigger-course';
 delete from cms_course_units where course_id='native-trigger-course';
+-- its fee setup (made with the tuition fee) goes first: course_fee_setups does not cascade with the course
+delete from course_fee_items where course_id='native-trigger-course'; delete from course_fee_setups where course_id='native-trigger-course';
 select lives_ok($$delete from cms_courses where id='native-trigger-course'$$,'course deletion succeeds');
 select is((select count(*)::int from public_assistant_index_jobs where source_key in ('native-trigger-page','native-trigger-course') and state='queued'),0,'unpublish/delete cancel queued indexing');
 select * from finish();

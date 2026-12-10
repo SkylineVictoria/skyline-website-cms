@@ -5,6 +5,7 @@ task, under the date it carries (an entry without its own date sits under the da
 repeats of the same entry were kept once. New entries go at the top, under today's date. CLAUDE.md never carries release notes.
 
 ## 2026-12-10
+- AXCELERATE-LOCATIONS-AND-ROOMS (owner 2026-12-10: "Allow location and room both room I can see only one"): frontend only. The Import rooms from aXcelerate drawer lists aXcelerate's delivery locations first (In Skyline / problems / Not in Skyline, with the campuses import button), then the rooms. Hosted read: aXcelerate rooms are known only from imported class days, and the 6 imported so far all use room 2381, which is why one room shows.
 - DELETE-NOT-READY (owner 2026-12-10: "Allow me to delete room trainor u can't import anything which is not ready ... u can delete anything which is not ready"): frontend only
   - Resources › Rooms: a room without seats, a location or a course shows "Not ready: no …" with Delete; a "Not ready" filter with "Delete N not ready". Resources › Trainers: a trainer with no courses ("Not ready (no courses)" filter) has Delete and "Delete N not ready" (hr_admin_staff_delete, which removes the staff record and their login). Both confirm in a right-side drawer listing each record, why it is not ready and what is deleted.
   - Imports already take only ready records (rooms / trainers drawers need every field; students only when every check is green). Nothing was deleted on hosted by this session.

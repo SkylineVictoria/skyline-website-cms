@@ -9,6 +9,8 @@ import Drawer from "@/components/ui/Drawer";
 import { supabase } from "@/pages/admin/lib/supabase";
 import { useDataChanged } from "@/lib/liveData";
 import { field, ghostBtn, label, primaryBtn } from "@/pages/admin/lms/resources/kit";
+import AxcelerateRecordImport from "@/components/axcelerate/AxcelerateRecordImport";
+import { axcelerateCatalogue } from "@/lib/axcelerateImport";
 
 export type ResourceKind = "rooms" | "trainers";
 type Course = { id: string; code: string; name: string };
@@ -36,8 +38,8 @@ const trainerMissing = (t: TrainerRow): string[] => (t.courseIds.length ? [] : [
 
 const TEXT: Record<ResourceKind, { button: string; title: string; intro: string; none: string }> = {
   rooms: { button: "Import rooms from aXcelerate", title: "Import rooms from aXcelerate",
-    intro: "These rooms are used by aXcelerate classes but are not in Skyline yet. Tick the rooms to bring in and give each one its location, seats and courses. Class days in a room get it once it is imported.",
-    none: "No aXcelerate rooms are waiting. Run the courses import to find the rooms its classes use." },
+    intro: "Bring in aXcelerate's locations first, then its rooms. The rooms below are used by aXcelerate classes but are not in Skyline yet: tick the rooms to bring in and give each one its location, seats and courses. Class days in a room get it once it is imported.",
+    none: "No aXcelerate rooms are waiting. aXcelerate rooms are found through the classes that use them: import a course's classes (Import centre › Courses) to find the rooms they use." },
   trainers: { button: "Import trainers from aXcelerate", title: "Import trainers from aXcelerate",
     intro: "These trainers teach aXcelerate classes but are not in Skyline yet. Tick the trainers to bring in (as many as you like) and give each one the courses they teach. Their class days get them once they are imported.",
     none: "No aXcelerate trainers are waiting. Run the courses import to find the trainers its classes use." },
@@ -130,6 +132,9 @@ export function AxcelerateResourceDrawer({ kind, onClose, onDone }: { kind: Reso
         <Stat icon="ri-shield-check-line" value={ready} text="ready to import" tone={ready && ready === picked.length ? "ok" : undefined} />
       </div> : null}
     </div>
+    {isRooms ? <AxLocations onChanged={() => { void load(); onDone?.(); }} /> : null}
+    {isRooms ? <p className="mt-5 flex items-center gap-2 text-sm font-semibold text-foreground-900"><i className="ri-door-open-line text-foreground-400" aria-hidden="true" />Rooms in aXcelerate classes
+      <span className="text-xs font-normal text-foreground-500">{data ? `${data.items.length} waiting` : ""} · aXcelerate rooms are found through the classes that use them</span></p> : null}
     {error ? <div className="mt-3"><Notice tone="error">{error}</Notice></div> : null}
     {done ? <div className="mt-3" data-testid="ax-import-done"><Notice tone="ok">{done}</Notice></div> : null}
     {!data ? <div className="mt-6 space-y-2">{[0, 1, 2].map((n) => <div key={n} className="h-16 animate-pulse rounded-2xl bg-background-100" />)}</div>
@@ -209,6 +214,44 @@ export function AxcelerateResourceDrawer({ kind, onClose, onDone }: { kind: Reso
 }
 
 const initials = (n: string) => n.split(/\s+/).filter(Boolean).slice(0, 2).map((w) => w[0]?.toUpperCase()).join("") || "?";
+
+/**
+ * AXCELERATE-LOCATIONS-AND-ROOMS (owner 2026-12-10: "allow location and room both"): aXcelerate's delivery locations listed in the rooms
+ * drawer, each with its Skyline location (or not in Skyline yet); the missing ones are brought in with the campuses import, then rooms are
+ * given those locations.
+ */
+// rule-policy: technical axcelerate-resource-import 2026-12-10 owner (AXCELERATE-RESOURCE-IMPORT): aXcelerate locations shown with their Skyline match; read only, the campuses import does the writing; no configurable value.
+function AxLocations({ onChanged }: { onChanged: () => void }) {
+  const [ax, setAx] = useState<Loc[] | null>(null);
+  const [mine, setMine] = useState<{ id: string; axcelerateId: string; name: string; problems: string[] }[]>([]);
+  const [err, setErr] = useState("");
+  const load = useCallback(async () => {
+    const [c, r] = await Promise.all([axcelerateCatalogue().catch((e: unknown) => { setErr(e instanceof Error ? e.message : "aXcelerate could not be read."); return null; }),
+      supabase.rpc("axcelerate_setup_records")]);
+    if (c) setAx(c.locations ?? []);
+    else setAx([]);
+    if (!r.error) setMine(((r.data as { locations?: typeof mine })?.locations ?? []));
+  }, []);
+  useEffect(() => { void load(); }, [load]);
+  useDataChanged(load);
+  const byAx = new Map(mine.map((l) => [l.axcelerateId, l]));
+  const out = (ax ?? []).filter((l) => !byAx.has(l.id));
+  return <div className="mt-4 rounded-2xl bg-white p-4 ring-1 ring-background-200" data-testid="ax-import-locations">
+    <div className="flex flex-wrap items-center justify-between gap-2">
+      <p className="flex items-center gap-2 text-sm font-semibold text-foreground-900"><i className="ri-map-pin-line text-foreground-400" aria-hidden="true" />Locations in aXcelerate
+        <span className="text-xs font-normal text-foreground-500">{ax === null ? "Reading…" : `${(ax.length - out.length)} of ${ax.length} in Skyline`}</span></p>
+      <AxcelerateRecordImport kind="locations" label={out.length ? `Import ${out.length} location${out.length === 1 ? "" : "s"}` : "Import locations again"} onDone={() => { void load(); onChanged(); }} />
+    </div>
+    {err ? <p className="mt-2 text-xs text-red-700">{err}</p> : null}
+    {ax && ax.length ? <ul className="mt-3 grid gap-2 sm:grid-cols-2">{ax.map((l) => { const m = byAx.get(l.id); const bad = m && m.problems.length;
+      return <li key={l.id} className={`flex items-center justify-between gap-2 rounded-xl px-3 py-2 text-sm ring-1 ${!m ? "bg-background-50 ring-background-200" : bad ? "bg-amber-50/60 ring-amber-200" : "bg-emerald-50/50 ring-emerald-200"}`}>
+        <span className="min-w-0"><b className="block truncate text-foreground-950">{l.name}</b><span className="text-[11px] text-foreground-400">#{l.id}</span></span>
+        {!m ? <span className="whitespace-nowrap rounded-full bg-background-100 px-2 py-0.5 text-[11px] font-semibold text-foreground-600">Not in Skyline</span>
+          : bad ? <span className="text-right text-[11px] font-semibold text-amber-800">{m.problems.join(", ")}</span>
+          : <span className="whitespace-nowrap rounded-full bg-emerald-100 px-2 py-0.5 text-[11px] font-semibold text-emerald-800"><i className="ri-check-line" aria-hidden="true" /> In Skyline</span>}
+      </li>; })}</ul> : ax ? <p className="mt-2 text-xs text-foreground-500">aXcelerate lists no delivery locations.</p> : null}
+  </div>;
+}
 
 function Stat({ icon, value, text, tone }: { icon: string; value: number; text: string; tone?: "primary" | "ok" }) {
   const c = tone === "ok" ? "text-emerald-700 bg-emerald-50 ring-emerald-100" : tone === "primary" ? "text-primary-700 bg-primary-50 ring-primary-100" : "text-foreground-700 bg-white ring-background-200";

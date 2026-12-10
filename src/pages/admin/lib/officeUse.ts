@@ -74,5 +74,11 @@ export type AvetmissNatRow = Record<string, unknown>;
 export interface AvetmissReportProblem { nat: string; key: string; problem: string; studentId: string | null; studentName: string | null }
 export interface AvetmissReport { from: string; to: string; release: string; builtAt: string; counts: Record<string, number>; problems: AvetmissReportProblem[]; files: Record<string, AvetmissNatRow[]>;
   /** AVETMISS-NAT-TEXT: the fields the fixed-width files need beyond the NAT rows (client names, USI, address; completion dates). */
-  extra?: { clients: Record<string, AvetmissNatRow>; completed: Record<string, string> } }
+  extra?: { clients: Record<string, AvetmissNatRow>; completed: Record<string, string> };
+  /** AVETMISS-81-READINESS: reported clients with no NCVER privacy notice acknowledged (application or portal), and the periods recorded as submitted. */
+  privacyMissing?: { client_id: string; studentId: string; name: string | null }[];
+  submissions?: { id: string; from: string; to: string; note: string | null; at: string }[] }
 export const avetmissReport = (from: string, to: string) => rpc<AvetmissReport>("avetmiss_report", { p_from: from, p_to: to });
+/** AVETMISS-81-READINESS: records a period as submitted to NCVER, so its completions are not sent again and its unit start dates stay fixed. */
+export const avetmissReportSubmit = (from: string, to: string, note: string) =>
+  rpc<string>("avetmiss_report_submit", { p_from: from, p_to: to, p_note: note });

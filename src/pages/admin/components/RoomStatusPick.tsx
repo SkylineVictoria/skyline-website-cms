@@ -5,8 +5,12 @@
 import { useState } from "react";
 import { Button, Modal } from "@/pages/admin/components/ui";
 
-export default function RoomStatusPick({ name, isActive, capacity, disabled, onSave }: {
+// ROOM-SEATS-COURSES (owner 2026-12-10): where the screen passes onNeedsSetup, Active on a room without seats or without a course opens the
+// room's own edit form instead (seats and courses are entered there); elsewhere the seats prompt stays.
+export default function RoomStatusPick({ name, isActive, capacity, courses, onNeedsSetup, disabled, onSave }: {
   name: string; isActive: boolean; capacity: number | null; disabled?: boolean;
+  /** The number of courses linked to the room, and what to do when it cannot be made active yet (no seats or no course). */
+  courses?: number; onNeedsSetup?: () => void;
   /** Saves the change (and the seats when asked); throws with the database message when refused. */
   onSave: (patch: { isActive: boolean; capacity?: number }) => Promise<void>;
 }) {
@@ -23,6 +27,8 @@ export default function RoomStatusPick({ name, isActive, capacity, disabled, onS
   const change = (next: string) => {
     const on = next === "active";
     if (on === isActive) return;
+    // rule-policy: technical room-seats-courses 2026-12-10 owner (ROOM-SEATS-COURSES): seats and courses of a room; the database decides; no configurable value.
+    if (on && onNeedsSetup && (!(capacity && capacity > 0) || courses === 0)) { setError(""); onNeedsSetup(); return; }
     if (on && !(capacity && capacity > 0)) { setError(""); setAsk(""); return; }
     // INACTIVE-PULLED (owner 2026-12-09): an inactive room is taken out of every upcoming class (the database does it).
     if (!on && !window.confirm(`Make ${name} inactive? It is taken out of every upcoming class and weekly timetable (those classes show "No room" until a room is picked). Past classes keep it.`)) return;

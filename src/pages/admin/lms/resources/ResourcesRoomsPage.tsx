@@ -28,7 +28,7 @@ interface Room { id: string; name: string; capacity: number | null; isActive: bo
 interface Avetmiss { avetmissId: string; suburb: string; postcode: string; stateCode: string; countryCode: string }
 interface Location extends Avetmiss { id: string; name: string; address: string | null; kind: "theory" | "practical"; isActive: boolean }
 type LocDraft = Avetmiss & { id: string | null; name: string; address: string; kind: "theory" | "practical"; isActive: boolean };
-type RoomDraft = { id: string | null; name: string; capacity: string; isActive: boolean; locationId: string | null };
+type RoomDraft = { id: string | null; name: string; capacity: string; isActive: boolean; locationId: string | null; courseIds: string[]; mainIds: string[] };
 const NEW_AVETMISS: Avetmiss = { avetmissId: "", suburb: "", postcode: "", stateCode: "", countryCode: "1101" };
 const ROOM_KIND: ResourceKind = { noun: "room", load: roomAvailability, save: saveRoomAvailability, empty: "No rooms yet." };
 // AVETMISS-UI (2026-11-25): the same limits as the database checks on locations.
@@ -129,7 +129,8 @@ export default function ResourcesRoomsPage() {
   const groups = [...new Set([...shown.map((r) => r.locationId ?? ""), ...(q || status !== "all" ? [] : locations.filter((l) => !place || l.id === place).map((l) => l.id))])]
     .sort((a, b) => locName(a || null).localeCompare(locName(b || null)));
   const current = rooms.find((r) => r.id === open?.id) ?? null;
-  const coursesOf = (roomId: string) => roomCourses.filter((x) => x.roomId === roomId).map((x) => courseList.find((c) => c.id === x.courseId)).filter((c): c is RtoCourse => !!c);
+  const coursesOf = (roomId: string) => roomCourses.filter((x) => x.roomId === roomId).map((x) => { const c = courseList.find((k) => k.id === x.courseId); return c ? { ...c, isMain: x.isMain } : null; })
+    .filter((c): c is RtoCourse & { isMain: boolean } => !!c).sort((a, b) => Number(b.isMain) - Number(a.isMain) || a.code.localeCompare(b.code));
   const savePick = async () => {
     if (!picking) return;
     const room = picking.room, before = new Set(roomCourses.filter((x) => x.roomId === room.id).map((x) => x.courseId)), after = new Set(picking.ids);
@@ -138,10 +139,12 @@ export default function ResourcesRoomsPage() {
     // rule-policy: technical add-rooms-drawer 2026-12-10 owner (ADD-ROOMS-DRAWER / ROOM-COURSES): a course keeps at least one room; no configurable value.
     const lonely = changed.filter((c) => !after.has(c.id) && roomCourses.filter((x) => x.courseId === c.id && x.roomId !== room.id).length === 0);
     if (lonely.length) { setPickError(`${lonely.map((c) => c.code).join(", ")} would have no room left. Add another room to ${lonely.length === 1 ? "it" : "them"} first.`); return; }
+    // rule-policy: technical room-seats-courses 2026-12-10 owner (ROOM-SEATS-COURSES): an active room keeps at least one course, as the database checks; no configurable value.
+    if (room.isActive && !after.size) { setPickError(`${room.name} is active: it needs at least one course. Make it inactive first to take every course off.`); return; }
     setBusy(true); setPickError("");
     const done: string[] = [];
     try {
-      for (const c of changed) {
+      for (const c of [...changed].sort((a, b) => Number(!after.has(a.id)) - Number(!after.has(b.id)))) {
         const others = roomCourses.filter((x) => x.courseId === c.id && x.roomId !== room.id);
         const ids = after.has(c.id) ? [...others.map((x) => x.roomId), room.id] : others.map((x) => x.roomId);
         const main = others.find((x) => x.isMain)?.roomId ?? null;
@@ -163,21 +166,31 @@ export default function ResourcesRoomsPage() {
     } catch (e) { setError(e instanceof Error ? e.message : "Not saved."); }
     finally { setBusy(false); }
   };
+  // ROOM-SEATS-COURSES (owner 2026-12-10: "Seats are mandatory for every room ... rooms are linked to courses the same way trainers are"):
+  // a room is saved with its seats, location and courses (and the courses it is the main room of) in one call; the database refuses the same.
+  // rule-policy: technical room-seats-courses 2026-12-10 owner (ROOM-SEATS-COURSES): seats and courses of a room, saved by room_save with its checks; no configurable value.
   const saveRoom = (d: RoomDraft, after?: () => void) => {
     if (!d.name.trim()) return;
-    const cap = d.capacity.trim() ? Number(d.capacity) : null;
-    if (cap !== null && (!Number.isInteger(cap) || cap < 1 || cap > 10000)) { setError("Seats must be a whole number from 1 to 10000."); return; }
-    // ROOM-SEATS (owner 2026-12-09): an active room needs its seats (the database refuses it too).
-    if (d.isActive && cap === null) { setError("Enter the number of seats before making the room active."); return; }
-    const values = { name: d.name.trim(), capacity: cap, is_active: d.isActive, location_id: d.locationId };
-    void run(() => d.id ? supabase.from("classrooms").update(values).eq("id", d.id) : supabase.from("classrooms").insert(values), `${values.name} saved.`, after);
+    const cap = Number(d.capacity);
+    // rule-policy: technical room-seats-courses 2026-12-10 owner (ROOM-SEATS-COURSES): seats and courses of a room; the database decides; no configurable value.
+    if (!d.capacity.trim() || !Number.isInteger(cap) || cap < 1 || cap > 10000) { setError("Seats must be a whole number from 1 to 10000."); return; }
+    if (!d.locationId) { setError("Choose the room's location."); return; }
+    if (d.isActive && !d.courseIds.length) { setError("Pick the courses that use the room before making it active."); return; }
+    void run(async () => {
+      // rule-policy: technical room-seats-courses 2026-12-10 owner (ROOM-SEATS-COURSES): seats and courses of a room; the database decides; no configurable value.
+      const { error: e } = await supabase.rpc("room_save", { p_id: d.id, p_name: d.name.trim(), p_capacity: cap, p_location: d.locationId, p_active: d.isActive,
+        p_courses: d.courseIds, p_main: d.mainIds.filter((id) => d.courseIds.includes(id)) });
+      return { error: e };
+    }, `${d.name.trim()} saved.`, after);
   };
-  // ROOM-STATUS-PICK (owner 2026-12-09): the Status drop-down; Active asks for the seats first when the room has none.
+  // ROOM-STATUS-PICK (owner 2026-12-09): the Status drop-down. ROOM-SEATS-COURSES: Active on a room without seats or courses opens its Details first.
   const setRoomStatus = async (r: Room, p: { isActive: boolean; capacity?: number }) => {
     const { error: e } = await supabase.from("classrooms").update({ is_active: p.isActive, ...(p.capacity ? { capacity: p.capacity } : {}) }).eq("id", r.id);
     if (e) throw new Error(e.message);
     await load(); setError(""); setNotice(`${r.name} ${p.isActive ? `is active${p.capacity ? ` with ${p.capacity} seats` : ""}` : "is inactive"}.`);
   };
+  // rule-policy: technical room-seats-courses 2026-12-10 owner (ROOM-SEATS-COURSES): seats and courses of a room; the database decides; no configurable value.
+  const needsSetup = (r: Room) => { setError(""); setNotice(`${r.name}: ${!r.capacity ? "enter its seats" : ""}${!r.capacity && !coursesOf(r.id).length ? " and " : ""}${!coursesOf(r.id).length ? "pick the courses that use it" : ""}, then tick Active and save.`); setOpen({ id: r.id, tab: "details" }); };
   const deleteRoom = (r: Room) => {
     if (!window.confirm(`Delete the room ${r.name}? Classes booked in it will show "No room". To keep them, untick Active instead.`)) return;
     void run(() => supabase.from("classrooms").delete().eq("id", r.id), `${r.name} deleted.`, () => setOpen(null));
@@ -205,16 +218,19 @@ export default function ResourcesRoomsPage() {
   // rule-policy: technical rooms-under-locations 2026-12-09 owner (ROOMS-UNDER-LOCATIONS): layout and drawers only; no configurable value.
   const locRow = (g: string) => {
     const l = locations.find((x) => x.id === g) ?? null, list = rooms.filter((r) => (r.locationId ?? "") === g), missing = l ? avetmissMissing(l) : [];
-    const seatsHere = list.filter((r) => r.isActive).reduce((s2, r) => s2 + (r.capacity ?? 0), 0);
+    // ROOM-SEATS-COURSES: the location's seats add up every room's seats (the active rooms' share shown when some are inactive).
+    // rule-policy: technical room-seats-courses 2026-12-10 owner (ROOM-SEATS-COURSES): seats and courses of a room; the database decides; no configurable value.
+    const seatsHere = list.reduce((s2, r) => s2 + (r.capacity ?? 0), 0), seatsOn = list.filter((r) => r.isActive).reduce((s2, r) => s2 + (r.capacity ?? 0), 0);
     return <tr key={`loc-${g}`} className={`cursor-pointer bg-background-100/70 hover:bg-primary-50/50 ${l && !l.isActive ? "opacity-60" : ""}`} onClick={() => { if (l && canEdit) editLoc(l); }} data-testid="location-row">
       <td colSpan={10} className="px-3 py-2"><span className="flex flex-wrap items-center gap-2 text-sm">
         <i className="ri-map-pin-2-line text-primary-600" aria-hidden="true" /><b className="text-foreground-950" title={l?.address ?? undefined}>{l?.name ?? "No location"}</b>
         {l ? <span className="text-xs capitalize text-foreground-600">{l.kind}{l.isActive ? "" : " · inactive"}</span> : null}
-        <span className="text-xs text-foreground-600">· {list.length} room{list.length === 1 ? "" : "s"} · {seatsHere} seats</span>
+        <span className="text-xs text-foreground-600" data-testid="location-seats">· {list.length} room{list.length === 1 ? "" : "s"} · {seatsHere} seats{seatsOn !== seatsHere ? ` (${seatsOn} in active rooms)` : ""}</span>
         {missing.length ? <span title={`Missing: ${missing.join(", ")}`} className="rounded-full bg-amber-50 px-1.5 py-0.5 text-[11px] font-semibold text-amber-900 ring-1 ring-amber-200"><i className="ri-error-warning-line mr-0.5" aria-hidden="true" />AVETMISS</span> : null}
         {l && canEdit ? <span className="ml-auto flex gap-1.5">
           <button type="button" onClick={(e) => { e.stopPropagation(); editLoc(l); }} className="rounded-md px-2 py-0.5 text-xs font-semibold text-primary-700 hover:bg-primary-100"><i className="ri-pencil-line mr-0.5" aria-hidden="true" />Edit location</button>
-          <button type="button" onClick={(e) => { e.stopPropagation(); setNotice(""); setRoomDraft({ id: null, name: "", capacity: "", isActive: true, locationId: l.id }); }}
+          {/* // rule-policy: technical room-seats-courses 2026-12-10 owner (ROOM-SEATS-COURSES): seats and courses of a room; the database decides; no configurable value. */}
+          <button type="button" onClick={(e) => { e.stopPropagation(); setNotice(""); setRoomDraft({ id: null, name: "", capacity: "", isActive: false, locationId: l.id, courseIds: [], mainIds: [] }); }}
             className="rounded-md px-2 py-0.5 text-xs font-semibold text-primary-700 hover:bg-primary-100" data-testid="location-add-room"><i className="ri-add-line mr-0.5" aria-hidden="true" />Add room</button></span> : null}
       </span></td>
     </tr>;
@@ -231,16 +247,16 @@ export default function ResourcesRoomsPage() {
         <i className="ri-corner-down-right-line text-foreground-400" aria-hidden="true" />{r.name}</button></td>
       <td className="px-3 py-2 text-right tabular-nums hover:underline" onClick={go("details")} title="Seats">{r.capacity ?? (r.isActive ? <span className="text-xs font-semibold text-amber-800" data-testid="room-needs-seats">Add seats</span> : "—")}</td>
       <td className="px-3 py-2" onClick={(e) => e.stopPropagation()}><span className="flex flex-wrap items-center gap-1.5">
-        {canEdit ? <RoomStatusPick name={r.name} isActive={r.isActive} capacity={r.capacity} disabled={busy} onSave={(p) => setRoomStatus(r, p)} /> : null}
+        {canEdit ? <RoomStatusPick name={r.name} isActive={r.isActive} capacity={r.capacity} courses={coursesOf(r.id).length} onNeedsSetup={() => needsSetup(r)} disabled={busy} onSave={(p) => setRoomStatus(r, p)} /> : null}
         {st !== "inactive" || !canEdit ? <span className={`whitespace-nowrap rounded-full px-2 py-0.5 text-[11px] font-semibold ring-1 ${pill[0]}`}>{pill[1]}</span> : null}</span></td>
       <td className="max-w-[16rem] px-3 py-2" onClick={(e) => e.stopPropagation()} data-testid="room-courses">{(() => {
         // rule-policy: technical room-courses 2026-12-10 owner (ROOM-COURSES): a room's courses shown and picked from Resources › Rooms; saved by course_rooms_set with its checks; no configurable value.
         const mine = coursesOf(r.id), open2 = () => { setNotice(""); setPickError(""); setPicking({ room: r, ids: mine.map((c) => c.id) }); };
-        // rule-policy: technical room-courses 2026-12-10 owner (ROOM-COURSES): only an active room can be added to a course, as course_rooms_set checks; no configurable value.
-        const can = canEdit && (r.isActive || mine.length > 0);
+        const can = canEdit;
         return <span className="flex flex-wrap items-center gap-1">
           {/* // rule-policy: technical room-courses 2026-12-10 owner (ROOM-COURSES): a room's courses shown and picked from Resources › Rooms; saved by course_rooms_set with its checks; no configurable value. */}
-          {mine.slice(0, 3).map((c) => <span key={c.id} title={c.name} className="rounded bg-primary-50 px-1.5 py-0.5 text-[11px] font-semibold text-primary-800 ring-1 ring-primary-200">{c.code}</span>)}
+          {mine.slice(0, 3).map((c) => <span key={c.id} title={`${c.name}${c.isMain ? " (main room of this course)" : ""}`} data-testid={c.isMain ? "room-course-main" : undefined}
+            className={`rounded px-1.5 py-0.5 text-[11px] font-semibold ring-1 ${c.isMain ? "bg-accent-50 text-accent-900 ring-accent-300" : "bg-primary-50 text-primary-800 ring-primary-200"}`}>{c.isMain ? <i className="ri-star-fill mr-0.5" aria-hidden="true" /> : null}{c.code}</span>)}
           {/* // rule-policy: technical room-courses 2026-12-10 owner (ROOM-COURSES): a room's courses shown and picked from Resources › Rooms; saved by course_rooms_set with its checks; no configurable value. */}
           {mine.length > 3 ? <span className="text-[11px] text-foreground-600" title={mine.slice(3).map((c) => c.code).join(", ")}>+{mine.length - 3}</span> : null}
           {/* // rule-policy: technical room-courses 2026-12-10 owner (ROOM-COURSES): a room's courses shown and picked from Resources › Rooms; saved by course_rooms_set with its checks; no configurable value. */}
@@ -263,7 +279,7 @@ export default function ResourcesRoomsPage() {
         <button type="button" className={ghostBtn} onClick={() => setBoard(true)}><i className="ri-layout-grid-line" aria-hidden="true" />Room use by week</button>
         {canEdit ? <button type="button" className={ghostBtn} onClick={() => { setNotice(""); setLoc({ id: null, name: "", address: "", kind: "theory", isActive: true, ...NEW_AVETMISS }); }}><i className="ri-map-pin-add-line" aria-hidden="true" />Add location</button> : null}
         {/* // rule-policy: technical resources-group 2026-12-04 owner (RESOURCES-GROUP): display of existing data and actions; no configurable value. */}
-        {canEdit ? <button type="button" className={primaryBtn} onClick={() => { setNotice(""); setRoomDraft({ id: null, name: "", capacity: "", isActive: true, locationId: place || locations[0]?.id || null }); }}><i className="ri-add-line" aria-hidden="true" />Add room</button> : null}
+        {canEdit ? <button type="button" className={primaryBtn} onClick={() => { setNotice(""); setRoomDraft({ id: null, name: "", capacity: "", isActive: false, locationId: place || locations[0]?.id || null, courseIds: [], mainIds: [] }); }}><i className="ri-add-line" aria-hidden="true" />Add room</button> : null}
       </>} />
 
     <Toolbar>
@@ -298,16 +314,16 @@ export default function ResourcesRoomsPage() {
         : open.tab === "hours" ? <ResourceAvailability key={current.id} single kind={ROOM_KIND} canEdit={canEdit} initial={current.id}
           options={[{ id: current.id, name: current.name, group: locName(current.locationId), detail: "" }]}
           onSaved={(m) => { setNotice(m); void load(); }} onError={(e) => setError(e instanceof Error ? e.message : "Not saved.")} />
-        : <RoomForm key={current.id} initial={{ id: current.id, name: current.name, capacity: current.capacity ? String(current.capacity) : "", isActive: current.isActive, locationId: current.locationId }}
-          locations={locations} canEdit={canEdit} busy={busy} onSave={(d) => saveRoom(d)} onDelete={() => deleteRoom(current)} />}
+        : <RoomForm key={current.id} initial={{ id: current.id, name: current.name, capacity: current.capacity ? String(current.capacity) : "", isActive: current.isActive, locationId: current.locationId,
+            courseIds: coursesOf(current.id).map((c) => c.id), mainIds: coursesOf(current.id).filter((c) => c.isMain).map((c) => c.id) }}
+          locations={locations} courses={courseList} canEdit={canEdit} busy={busy} onSave={(d) => saveRoom(d)} onDelete={() => deleteRoom(current)} />}
     </Drawer> : null}
     {picking ? <Drawer width="narrow" title={`Courses that use ${picking.room.name}`} onClose={() => { if (!busy) setPicking(null); }} testId="room-courses-drawer">
       <div className="space-y-3 p-4 sm:p-5">
         <p className="text-sm text-foreground-700">Tick the courses that can use this room: their batches and classes can be put in it. Each course also shows it under its Rooms.
-          {picking.room.isActive ? "" : " This room is inactive: it can only be taken off courses."}</p>
+          {picking.room.isActive ? " An active room keeps at least one course." : " This room is inactive: pick its courses now, then make it active."}</p>
         {pickError ? <p role="alert" className="rounded-md border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-700">{pickError}</p> : null}
-        <CoursesMultiSelect courses={picking.room.isActive ? courseList : courseList.filter((c) => picking.ids.includes(c.id) || coursesOf(picking.room.id).some((m) => m.id === c.id))}
-          value={picking.ids} onChange={(ids) => setPicking({ ...picking, ids: picking.room.isActive ? ids : ids.filter((id) => coursesOf(picking.room.id).some((m) => m.id === id)) })} disabled={busy} emptyNote="No course uses this room" />
+        <CoursesMultiSelect courses={courseList} value={picking.ids} onChange={(ids) => setPicking({ ...picking, ids })} disabled={busy} emptyNote="No course uses this room" />
         <div className="flex justify-end gap-2">
           <button type="button" className={ghostBtn} disabled={busy} onClick={() => setPicking(null)}>Cancel</button>
           <button type="button" className={primaryBtn} disabled={busy} onClick={() => void savePick()} data-testid="room-courses-save">{busy ? "Saving…" : "Save courses"}</button>
@@ -317,7 +333,7 @@ export default function ResourcesRoomsPage() {
     {booking ? <Modal open title="Book a class: catch-up batches" width="max-w-6xl" onClose={() => setBooking(false)}><LmsUnitBatchesPage type="catchup" /></Modal> : null}
 
     {roomDraft ? <Modal open title="Add room" width="max-w-md" onClose={() => setRoomDraft(null)}>
-      <RoomForm initial={roomDraft} locations={locations} canEdit busy={busy} onSave={(d) => saveRoom(d, () => setRoomDraft(null))} />
+      <RoomForm initial={roomDraft} locations={locations} courses={courseList} canEdit busy={busy} onSave={(d) => saveRoom(d, () => setRoomDraft(null))} />
     </Modal> : null}
 
     {loc ? <Drawer width="narrow" title={loc.id ? `Location · ${loc.name}` : "Add location"} onClose={() => setLoc(null)} testId="location-drawer"
@@ -356,7 +372,8 @@ export default function ResourcesRoomsPage() {
           {rooms.filter((r) => r.locationId === loc.id).map((r) => <button key={r.id} type="button" onClick={() => { setLoc(null); setOpen({ id: r.id, tab: "details" }); }}
             className="flex w-full items-center justify-between rounded-md px-2 py-1 text-left text-sm hover:bg-primary-50"><span><i className="ri-corner-down-right-line mr-1 text-foreground-400" aria-hidden="true" />{r.name}</span>
             <span className="text-xs text-foreground-600">{r.capacity ? `${r.capacity} seats` : "no seats"}{r.isActive ? "" : " · inactive"}</span></button>)}
-          {canEdit ? <button type="button" className="mt-1 text-xs font-semibold text-primary-700 hover:underline" onClick={() => { const id = loc.id; setLoc(null); setRoomDraft({ id: null, name: "", capacity: "", isActive: true, locationId: id }); }}>
+          {/* // rule-policy: technical room-seats-courses 2026-12-10 owner (ROOM-SEATS-COURSES): seats and courses of a room; the database decides; no configurable value. */}
+          {canEdit ? <button type="button" className="mt-1 text-xs font-semibold text-primary-700 hover:underline" onClick={() => { const id = loc.id; setLoc(null); setRoomDraft({ id: null, name: "", capacity: "", isActive: false, locationId: id, courseIds: [], mainIds: [] }); }}>
             <i className="ri-add-line mr-0.5" aria-hidden="true" />Add room here</button> : null}
         </div> : null}
         <div className="flex justify-end"><AxcelerateRecordImport kind="locations" onDone={() => void load()} /></div>
@@ -367,23 +384,43 @@ export default function ResourcesRoomsPage() {
   </div></SidePopups>;
 }
 
-function RoomForm({ initial, locations, canEdit, busy, onSave, onDelete }: {
-  initial: RoomDraft; locations: Location[]; canEdit: boolean; busy: boolean; onSave: (d: RoomDraft) => void; onDelete?: () => void;
+function RoomForm({ initial, locations, courses, canEdit, busy, onSave, onDelete }: {
+  initial: RoomDraft; locations: Location[]; courses: RtoCourse[]; canEdit: boolean; busy: boolean; onSave: (d: RoomDraft) => void; onDelete?: () => void;
 }) {
   const [d, setD] = useState(initial);
+  // rule-policy: technical room-seats-courses 2026-12-10 owner (ROOM-SEATS-COURSES): seats and courses of a room, saved by room_save with its checks; no configurable value.
+  const seats = Number(d.capacity), seatsOk = !!d.capacity && Number.isInteger(seats) && seats >= 1 && seats <= 10000;
+  const missing = [!d.name.trim() ? "a name" : "", !seatsOk ? "the seats" : "", !d.locationId ? "a location" : ""].filter(Boolean);
+  const canActivate = seatsOk && d.courseIds.length > 0;
+  const toggleMain = (id: string) => setD({ ...d, mainIds: d.mainIds.includes(id) ? d.mainIds.filter((x) => x !== id) : [...d.mainIds, id] });
   return <div className="space-y-3">
     {/* // rule-policy: technical resources-group 2026-12-04 owner (RESOURCES-GROUP): display of existing data and actions; no configurable value. */}
-    <label className={label}>Room name<input autoFocus disabled={!canEdit} maxLength={120} className={field} value={d.name} placeholder="e.g. Room 8.1" onChange={(e) => setD({ ...d, name: e.target.value })} /></label>
-    <label className={label}>Seats<input disabled={!canEdit} inputMode="numeric" className={field} value={d.capacity} placeholder="e.g. 25" onChange={(e) => setD({ ...d, capacity: e.target.value.replace(/\D/g, "") })} /></label>
-    <label className={label}>Location
+    <label className={label}>Room name <span className="text-red-700">*</span><input autoFocus disabled={!canEdit} maxLength={120} className={field} value={d.name} placeholder="e.g. Room 8.1" onChange={(e) => setD({ ...d, name: e.target.value })} /></label>
+    {/* // rule-policy: technical room-seats-courses 2026-12-10 owner (ROOM-SEATS-COURSES): seats are required, a whole number from 1 to 10000; no configurable value. */}
+    <label className={label}>Seats <span className="text-red-700">*</span><input required disabled={!canEdit} inputMode="numeric" className={field} value={d.capacity} placeholder="e.g. 25" onChange={(e) => setD({ ...d, capacity: e.target.value.replace(/\D/g, "") })} data-testid="room-seats" />
+      {d.capacity && !seatsOk ? <span className="mt-0.5 block font-normal text-red-700">A whole number from 1 to 10000.</span> : null}</label>
+    <label className={label}>Location <span className="text-red-700">*</span>
       <SearchableSelect disabled={!canEdit} className={field} value={d.locationId ?? ""} onChange={(e) => setD({ ...d, locationId: e.target.value || null })}>
-        <option value="">No location</option>{locations.map((l) => <option key={l.id} value={l.id}>{l.name}</option>)}
+        <option value="">Choose a location</option>{locations.map((l) => <option key={l.id} value={l.id}>{l.name}</option>)}
       </SearchableSelect></label>
-    <label className="flex items-center gap-2 text-sm text-foreground-800"><input disabled={!canEdit || (!d.isActive && !Number(d.capacity))} type="checkbox" checked={d.isActive} onChange={(e) => setD({ ...d, isActive: e.target.checked })} data-testid="room-active" />Active (can be booked)</label>
-    {!Number(d.capacity) ? <p className="text-xs font-semibold text-amber-800" data-testid="room-seats-first">Enter the seats first: a room is active only with its seats.</p> : null}
-    {canEdit ? <div className="flex gap-2 pt-2">
+    <div data-testid="room-form-courses">
+      <p className={`${label} mb-1`}>Courses that use this room {d.isActive ? <span className="text-red-700">*</span> : null}</p>
+      <CoursesMultiSelect courses={courses} value={d.courseIds} disabled={!canEdit} emptyNote="No course yet: the room stays inactive until it has one"
+        onChange={(ids) => setD({ ...d, courseIds: ids, mainIds: d.mainIds.filter((x) => ids.includes(x)), isActive: d.isActive && ids.length > 0 })} />
+      {d.courseIds.length ? <div className="mt-1.5 flex flex-wrap gap-1" data-testid="room-form-main">
+        <span className="w-full text-[11px] text-foreground-600">Star the courses this is the main room of{d.isActive ? "" : " (an inactive room is never a main room)"}:</span>
+        {courses.filter((c) => d.courseIds.includes(c.id)).map((c) => { const on = d.mainIds.includes(c.id);
+          return <button key={c.id} type="button" disabled={!canEdit || !d.isActive} onClick={() => toggleMain(c.id)} aria-pressed={on} title={on ? "Main room of this course" : "Make this the course's main room"}
+            className={`rounded px-1.5 py-0.5 text-[11px] font-semibold ring-1 disabled:opacity-60 ${on ? "bg-accent-50 text-accent-900 ring-accent-300" : "bg-primary-50 text-primary-800 ring-primary-200"}`}>
+            <i className={`${on ? "ri-star-fill" : "ri-star-line"} mr-0.5`} aria-hidden="true" />{c.code}</button>; })}
+      </div> : null}
+    </div>
+    <label className="flex items-center gap-2 text-sm text-foreground-800"><input disabled={!canEdit || (!d.isActive && !canActivate)} type="checkbox" checked={d.isActive} onChange={(e) => setD({ ...d, isActive: e.target.checked })} data-testid="room-active" />Active (can be booked)</label>
+    {!canActivate ? <p className="text-xs font-semibold text-amber-800" data-testid="room-seats-first">{!seatsOk && !d.courseIds.length ? "Enter the seats and pick a course first" : !seatsOk ? "Enter the seats first" : "Pick a course first"}: a room is active only with its seats and at least one course.</p> : null}
+    {canEdit ? <div className="flex flex-wrap items-center gap-2 pt-2">
       {onDelete ? <button type="button" className={dangerBtn} disabled={busy} onClick={onDelete}><i className="ri-delete-bin-line" aria-hidden="true" />Delete</button> : null}
-      <button type="button" className={`${primaryBtn} ml-auto`} disabled={busy || !d.name.trim()} onClick={() => onSave(d)}>{busy ? "Saving…" : "Save room"}</button>
+      {missing.length ? <span className="ml-auto text-xs text-foreground-600">Add {missing.join(", ")} to save.</span> : null}
+      <button type="button" className={`${primaryBtn} ${missing.length ? "" : "ml-auto"}`} disabled={busy || missing.length > 0} onClick={() => onSave(d)} data-testid="room-save">{busy ? "Saving…" : "Save room"}</button>
     </div> : <p className="text-sm text-foreground-600">Only an RTO Manager can change rooms.</p>}
   </div>;
 }

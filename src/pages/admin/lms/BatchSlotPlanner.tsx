@@ -19,6 +19,9 @@ import { courseRooms } from "@/pages/admin/lib/courseStaffChoice";
 
 type Res = { id: string; name: string; free: boolean; why: string | null };
 type Slot = { weekday: number; start: string; end: string; rooms: Res[]; trainers: Res[] };
+type BxClass = { id: string; session_date: string; start_time: string; end_time: string; trainer_id: string | null; room_id: string | null };
+const MON = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+const dayLabel = (d: string) => new Date(`${d}T00:00:00Z`).toLocaleDateString("en-AU", { weekday: "short", day: "numeric", month: "short", timeZone: "UTC" });
 type Session = { weekday: number; startTime: string; endTime: string; type: string; roomId?: string | null; trainerId?: string | null };
 
 const DAYS = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
@@ -114,7 +117,10 @@ export default function BatchSlotPlanner({ batchId, courseId, from, onSaved, onP
   const [bx, setBx] = useState<{ t: string; r: string }>({ t: "", r: "" });
   const [bxScope, setBxScope] = useState<"weekly" | "one">("weekly");
   const [bxClass, setBxClass] = useState("");
-  const [bxClasses, setBxClasses] = useState<{ id: string; session_date: string; start_time: string; end_time: string }[]>([]);
+  const [bxClasses, setBxClasses] = useState<BxClass[]>([]);
+  // ONE-CLASS-DAY (owner 2026-12-10: "for One class only create a good view"): the picked class's trainers and rooms are checked for that
+  // date only (batch_slot_check from that date: a resource is busy that day when its first clash is on that date).
+  const [dayBusy, setDayBusy] = useState<{ date: string; t: Record<string, string | null>; r: Record<string, string | null> } | null>(null);
   const [bxBusy, setBxBusy] = useState(false);
   const openBox = (k: string) => {
     { const sl = at(Number(k.split(":")[0]), Number(k.split(":")[1])), a = assign[k] ?? { t: "", r: "" };
@@ -123,12 +129,28 @@ export default function BatchSlotPlanner({ batchId, courseId, from, onSaved, onP
     if (onPick) return;
     void supabase.rpc("batch_resources_classes", { p_batch: batchId }).then(({ data }) => {
       const [wd, p] = k.split(":").map(Number), today = new Date().toISOString().slice(0, 10);
-      const all = ((data as { classes?: { id: string; session_date: string; start_time: string; end_time: string; soft: boolean }[] } | null)?.classes ?? []);
+      const all = ((data as { classes?: (BxClass & { soft: boolean })[] } | null)?.classes ?? []);
       setBxClasses(all.filter((c) => !c.soft && c.session_date >= today && ((new Date(`${c.session_date}T00:00:00Z`).getUTCDay() + 6) % 7) + 1 === wd && partOf(c.start_time) === p)
         .sort((a, b) => a.session_date.localeCompare(b.session_date)));
     });
   };
   const [assign, setAssign] = useState<Record<string, { t: string; r: string }>>({});
+  useEffect(() => {
+    setDayBusy(null);
+    const c = bxScope === "one" ? bxClasses.find((x) => x.id === bxClass) : undefined;
+    if (!c) return;
+    let gone = false;
+    const wd = ((new Date(`${c.session_date}T00:00:00Z`).getUTCDay() + 6) % 7) + 1;
+    void supabase.rpc("batch_slot_check", { p_batch: batchId, p_from: c.session_date, p_slots: [{ weekday: wd, start: c.start_time.slice(0, 5), end: c.end_time.slice(0, 5) }] })
+      .then(({ data }) => {
+        const sl = (data as { slots?: Slot[] } | null)?.slots?.[0];
+        if (gone || !sl) return;
+        const tag = `${c.session_date.slice(8, 10)} ${MON[Number(c.session_date.slice(5, 7)) - 1]}`; // as the database's to_char(d, 'DD Mon')
+        const that = (list: Res[]) => Object.fromEntries(list.map((x) => [x.id, x.why && x.why.startsWith(`${tag}:`) ? x.why.slice(tag.length + 2) : null]));
+        setDayBusy({ date: c.session_date, t: that(sl.trainers), r: that(sl.rooms) });
+      });
+    return () => { gone = true; };
+  }, [batchId, bxScope, bxClass, bxClasses]);
   // a trainer's or room's hours changed (e.g. in the Course rooms drawer): read their bookings again
   const live = useDataVersion();
   useEffect(() => { if (live) setLocal(null); }, [live]);
@@ -406,10 +428,20 @@ export default function BatchSlotPlanner({ batchId, courseId, from, onSaved, onP
       const pickIt = (kind: "t" | "r", id: string) => (onPick ? setOne(boxOf, kind, id) : setBx((v) => ({ ...v, [kind]: id })));
       // KEEP-NOTHING-OFF-COURSE (owner 2026-12-10: "Hardik no longer teaches this course, he is still active"): the class always gets the
       // trainer and room picked here (both on the course and free); one no longer on the course is never kept, so a change is due then too.
-      const was = assign[boxOf] ?? { t: "", r: "" };
+      const one = !onPick && bxScope === "one", cls = one ? bxClasses.find((c) => c.id === bxClass) : undefined;
+      const day = cls && dayBusy?.date === cls.session_date ? dayBusy : null;
+      const was = cls ? { t: cls.trainer_id ?? "", r: cls.room_id ?? "" } : assign[boxOf] ?? { t: "", r: "" };
       const wasOff = !!s && ((!!was.t && !s.trainers.some((x) => x.id === was.t)) || (!!was.r && !s.rooms.some((x) => x.id === was.r)));
       const changed = !onPick && (bx.t !== was.t || bx.r !== was.r || wasOff);
-      const free = (kind: "t" | "r", id: string) => freeIn(s, kind, id);
+      // one class: free on that date only (ONE-CLASS-DAY); every week: free for the 12 weeks
+      const freeX = (kind: "t" | "r", x: Res): boolean | null => (one ? (day ? day[kind][x.id] == null : null) : x.free);
+      const whyX = (kind: "t" | "r", x: Res) => (one ? day?.[kind][x.id] ?? null : x.why);
+      const free = (kind: "t" | "r", id: string) => { const x = s?.[kind === "t" ? "trainers" : "rooms"].find((y) => y.id === id); return !!x && freeX(kind, x) === true; };
+      const nameOf = (kind: "t" | "r", id: string) => !id ? "None" : s?.[kind === "t" ? "trainers" : "rooms"].find((y) => y.id === id)?.name ?? (kind === "t" ? "A trainer no longer on this course" : "A room no longer on this course");
+      const onCourse = (kind: "t" | "r", id: string | null) => !!id && !!s?.[kind === "t" ? "trainers" : "rooms"].some((y) => y.id === id);
+      const pickClass = (c: BxClass) => { setBxClass(c.id); setBx({ t: onCourse("t", c.trainer_id) ? c.trainer_id! : "", r: onCourse("r", c.room_id) ? c.room_id! : "" }); };
+      const pickScope = (v: "weekly" | "one") => { setBxScope(v); setBxClass(""); const a = assign[boxOf] ?? { t: "", r: "" };
+        setBx({ t: onCourse("t", a.t) ? a.t : "", r: onCourse("r", a.r) ? a.r : "" }); };
       const apply = async () => {
         setBxBusy(true); setError("");
         // ONLY-THIS-DAY (owner 2026-12-10: "only Monday needs to change, not daily"): "every Mon 9am" changes each upcoming Monday 9am class
@@ -423,7 +455,7 @@ export default function BatchSlotPlanner({ batchId, courseId, from, onSaved, onP
           changed += (data as { classes: number }).classes ?? 0;
         }
         setBxBusy(false);
-        setAssign((cur) => ({ ...cur, [boxOf]: bx }));
+        if (bxScope === "weekly") setAssign((cur) => ({ ...cur, [boxOf]: bx })); // one class leaves the weekly box as it is
         const c = bxClasses.find((x) => x.id === bxClass);
         setNotice(bxScope === "one" ? `${changed ? "Changed" : "No change to"} the class on ${c ? new Date(`${c.session_date}T00:00:00Z`).toLocaleDateString("en-AU", { weekday: "short", day: "numeric", month: "short", year: "numeric", timeZone: "UTC" }) : "that day"}; the other weeks stay as they are.`
           : `Changed ${changed} ${DAYS[wd - 1]} ${clock(starts[p])} class${changed === 1 ? "" : "es"}; the other days stay as they are.`);
@@ -431,32 +463,71 @@ export default function BatchSlotPlanner({ batchId, courseId, from, onSaved, onP
       };
       const group = (kind: "t" | "r", title: string, list: Res[]) => <fieldset className="space-y-1.5">
         <legend className="mb-1 text-sm font-semibold text-foreground-900">{title}</legend>
-        {list.map((x) => <label key={x.id} className={`flex items-start gap-2 rounded-lg border px-3 py-2 text-sm ${!x.free ? "cursor-not-allowed border-red-200 bg-red-50 text-foreground-500"
-          : cur[kind] === x.id ? "border-emerald-500 bg-emerald-50" : "cursor-pointer border-background-200 hover:bg-background-50"}`} data-testid={`slot-drawer-${kind === "t" ? "trainer" : "room"}`}>
-          <input type="radio" name={`${boxOf}-${kind}`} className="mt-0.5" checked={cur[kind] === x.id} disabled={!x.free} onChange={() => pickIt(kind, x.id)} />
-          <span><b className="text-foreground-900">{x.name}</b> <span className={x.free ? "text-emerald-800" : "text-red-800"}>{x.free ? "· free" : `· busy: ${x.why}`}</span></span></label>)}
+        {list.map((x) => { const f = freeX(kind, x), why = whyX(kind, x);
+          // rule-policy: technical one-class-view 2026-12-10 owner (ONE-CLASS-DAY): display of the drawer; no configurable value.
+          return <label key={x.id} className={`flex items-start gap-2 rounded-lg border px-3 py-2 text-sm ${f === false ? "cursor-not-allowed border-red-200 bg-red-50 text-foreground-500"
+            : f === null ? "cursor-wait border-background-200 text-foreground-500" : cur[kind] === x.id ? "border-emerald-500 bg-emerald-50" : "cursor-pointer border-background-200 hover:bg-background-50"}`} data-testid={`slot-drawer-${kind === "t" ? "trainer" : "room"}`}>
+            <input type="radio" name={`${boxOf}-${kind}`} className="mt-0.5" checked={cur[kind] === x.id} disabled={f !== true} onChange={() => pickIt(kind, x.id)} />
+            <span className="min-w-0 flex-1"><b className="text-foreground-900">{x.name}</b> <span className={f ? "text-emerald-800" : f === null ? "text-foreground-500" : "text-red-800"}>{f === null ? "· checking that date…" : f ? "· free" : `· busy: ${(why ?? "").replace(/^\d\d \w{3}: /, "")}`}</span></span>
+            {!onPick && was[kind] === x.id ? <span className="shrink-0 rounded bg-sky-100 px-1.5 text-[10px] font-bold uppercase text-sky-800">{one ? "On this class now" : "On these classes now"}</span> : null}</label>; })}
         {!list.length ? <p className="text-sm text-red-800">None on this course yet.</p> : null}
       </fieldset>;
-      return <Drawer title={`${["Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"][wd - 1]} ${PARTS[p].label.toLowerCase()} · ${clock(starts[p])}–${clock(addH(starts[p], len))}`} onClose={() => setBoxOf(null)} testId="slot-box-drawer">
+      const dayName = ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"][wd - 1];
+      // rule-policy: technical one-class-view 2026-12-10 owner (ONE-CLASS-DAY): display of the drawer; no configurable value.
+      const scopeCard = (v: "weekly" | "one", icon: string, head: string, sub: string) => <button type="button" onClick={() => pickScope(v)} aria-pressed={bxScope === v}
+        data-testid={`slot-drawer-scope-${v}`} className={`flex items-start gap-2 rounded-lg border p-3 text-left text-sm transition ${bxScope === v ? "border-primary-500 bg-primary-50 ring-2 ring-primary-400" : "border-background-200 bg-white hover:bg-background-50"}`}>
+        <i className={`${icon} mt-0.5 text-lg ${bxScope === v ? "text-primary-700" : "text-foreground-500"}`} aria-hidden="true" />
+        <span><b className="text-foreground-900">{head}</b><span className="block text-xs text-foreground-600">{sub}</span></span></button>;
+      const staffLine = (kind: "t" | "r", id: string | null) => <span className={`flex items-center gap-1 truncate ${!id || !onCourse(kind, id) ? "font-semibold text-red-700" : "text-foreground-700"}`}>
+        <i className={kind === "t" ? "ri-user-star-line" : "ri-door-open-line"} aria-hidden="true" />{!id ? (kind === "t" ? "No trainer" : "No room") : onCourse(kind, id) ? nameOf(kind, id) : (kind === "t" ? "Trainer not on course" : "Room not on course")}</span>;
+      const months = [...new Set(bxClasses.map((c) => c.session_date.slice(0, 7)))];
+      const showStaff = !one || !!cls;
+      return <Drawer title={`${dayName} ${PARTS[p].label.toLowerCase()} · ${clock(starts[p])}–${clock(addH(starts[p], len))}`} onClose={() => setBoxOf(null)} testId="slot-box-drawer">
         {/* // rule-policy: technical box-drawer 2026-12-10 owner (BOX-DRAWER): display and the per-class trainer / room saved by batch_week_save; no configurable value. */}
-        <p className="mb-3 text-sm text-foreground-600">The trainer and room for this class, checked for the 12 weeks from the first start. Only free ones can be picked{onPick ? "; the change is saved with the week" : ""}.</p>
-        {s ? <div className="space-y-4">{group("t", "Trainer", s.trainers)}{group("r", "Room", s.rooms)}</div> : <p className="text-sm text-foreground-500">Checking…</p>}
-        {!onPick ? <fieldset className="mt-4 space-y-1.5 rounded-lg border border-background-200 bg-white p-3" data-testid="slot-drawer-scope">
-          <legend className="px-1 text-sm font-semibold text-foreground-900">Change for</legend>
-          <label className="flex items-start gap-2 text-sm"><input type="radio" name="bx-scope" className="mt-0.5" checked={bxScope === "weekly"} onChange={() => setBxScope("weekly")} />
-            <span><b>Every {DAYS[wd - 1]} {clock(starts[p])} class from now on</b><span className="block text-xs text-foreground-600">{bxClasses.length} upcoming {DAYS[wd - 1]} {clock(starts[p])} class{bxClasses.length === 1 ? "" : "es"} get this trainer and room; the other days stay as they are.</span></span></label>
-
-          <label className="flex items-start gap-2 text-sm"><input type="radio" name="bx-scope" className="mt-0.5" checked={bxScope === "one"} onChange={() => setBxScope("one")} />
-            <span><b>One class only</b><span className="block text-xs text-foreground-600">Only that day changes; the other weeks stay as they are.</span></span></label>
-          {bxScope === "one" ? <select value={bxClass} onChange={(e) => setBxClass(e.target.value)} className="mt-1 w-full rounded-md border border-background-300 bg-white px-2 py-2 text-sm" data-testid="slot-drawer-class">
-            <option value="">{bxClasses.length ? "Pick the class" : "No upcoming class at this time"}</option>
-            {bxClasses.map((c) => <option key={c.id} value={c.id}>{new Date(`${c.session_date}T00:00:00Z`).toLocaleDateString("en-AU", { weekday: "short", day: "numeric", month: "short", year: "numeric", timeZone: "UTC" })} · {clock(c.start_time)}–{clock(c.end_time)}</option>)}
-          </select> : null}
-        </fieldset> : null}
+        {!onPick ? <div className="mb-4">
+          <p className="mb-2 text-sm font-semibold text-foreground-900">What do you want to change?</p>
+          <div className="grid gap-2 sm:grid-cols-2" data-testid="slot-drawer-scope">
+            {/* // rule-policy: technical one-class-view 2026-12-10 owner (ONE-CLASS-DAY): wording of the drawer; no configurable value. */}
+            {scopeCard("weekly", "ri-repeat-line", `Every ${DAYS[wd - 1]} ${clock(starts[p])} class`, `${bxClasses.length} upcoming class${bxClasses.length === 1 ? "" : "es"} from now on; other days stay as they are.`)}
+            {scopeCard("one", "ri-calendar-event-line", "One class only", "Pick the date; every other week stays as it is.")}
+          </div>
+        </div> : null}
+        {/* // rule-policy: technical one-class-view 2026-12-10 owner (ONE-CLASS-DAY): class cards, staff of each class and the date check are display only; no configurable value. */}
+        {one ? <section className="mb-4" data-testid="slot-drawer-classes">
+          <p className="mb-2 text-sm font-semibold text-foreground-900">1. Which class?</p>
+          {/* // rule-policy: technical one-class-view 2026-12-10 owner (ONE-CLASS-DAY): wording of the drawer; no configurable value. */}
+          {!bxClasses.length ? <p className="rounded-lg border border-background-200 bg-background-50 p-3 text-sm text-foreground-600">No upcoming {dayName} class at this time.</p>
+            : <div className="max-h-72 space-y-3 overflow-y-auto pr-1">{months.map((m) => <div key={m}>
+              <p className="mb-1 text-xs font-bold uppercase tracking-wide text-foreground-500">{MON[Number(m.slice(5, 7)) - 1]} {m.slice(0, 4)}</p>
+              <div className="grid grid-cols-2 gap-2 sm:grid-cols-3">{bxClasses.filter((c) => c.session_date.startsWith(m)).map((c) => { const sel = c.id === bxClass, first = c.id === bxClasses[0].id;
+                const bad = !onCourse("t", c.trainer_id) || !onCourse("r", c.room_id);
+                return <button key={c.id} type="button" onClick={() => pickClass(c)} aria-pressed={sel} data-testid="slot-drawer-class"
+                  className={`flex flex-col gap-0.5 rounded-lg border p-2 text-left text-xs ${sel ? "border-primary-500 bg-primary-50 ring-2 ring-primary-400" : bad ? "border-red-300 bg-red-50 hover:bg-red-100" : "border-background-200 bg-white hover:bg-background-50"}`}>
+                  <span className="flex items-center justify-between gap-1"><b className="text-sm text-foreground-900">{dayLabel(c.session_date)}</b>
+                    {first ? <span className="rounded bg-sky-100 px-1 text-[10px] font-bold uppercase text-sky-800">Next</span> : null}</span>
+                  <span className="text-foreground-600">{clock(c.start_time)}–{clock(c.end_time)}</span>
+                  {staffLine("t", c.trainer_id)}{staffLine("r", c.room_id)}</button>; })}</div>
+            </div>)}</div>}
+        </section> : null}
+        {showStaff ? <>
+          {/* // rule-policy: technical one-class-view 2026-12-10 owner (ONE-CLASS-DAY): wording of the drawer; no configurable value. */}
+          <p className="mb-3 text-sm text-foreground-600">{one && cls ? <><b className="text-foreground-900">2. Trainer and room for {dayLabel(cls.session_date)}</b> · checked for that date only.</>
+            : <>The trainer and room for this class, checked for the 12 weeks from the first start. Only free ones can be picked{onPick ? "; the change is saved with the week" : ""}.</>}</p>
+          {s ? <div className="space-y-4">{group("t", "Trainer", s.trainers)}{group("r", "Room", s.rooms)}</div> : <p className="text-sm text-foreground-500">Checking…</p>}
+        </> : null}
+        {!onPick && showStaff && changed && bx.t && bx.r ? <div className="mt-4 rounded-lg border border-primary-200 bg-primary-50 p-3 text-sm" data-testid="slot-drawer-summary">
+          {/* // rule-policy: technical one-class-view 2026-12-10 owner (ONE-CLASS-DAY): wording of the drawer; no configurable value. */}
+          <p className="mb-1 font-semibold text-foreground-900">{one && cls ? `What changes on ${dayLabel(cls.session_date)}` : `What changes on ${bxClasses.length} ${DAYS[wd - 1]} class${bxClasses.length === 1 ? "" : "es"}`}</p>
+          {(["t", "r"] as const).map((k) => <p key={k} className="flex flex-wrap items-center gap-1 text-foreground-800">
+            <span className="w-14 text-xs font-semibold uppercase text-foreground-500">{k === "t" ? "Trainer" : "Room"}</span>
+            {bx[k] === was[k] ? <span>{nameOf(k, bx[k])} <span className="text-foreground-500">(stays)</span></span>
+              : <><span className="text-foreground-500 line-through">{nameOf(k, was[k])}</span><i className="ri-arrow-right-line text-primary-700" aria-hidden="true" /><b>{nameOf(k, bx[k])}</b></>}</p>)}
+        </div> : null}
         {!onPick && error ? <p role="alert" className="mt-2 text-xs font-semibold text-red-700">{error}</p> : null}
         <div className="mt-4">{onPick ? <Button icon="ri-check-line" onClick={() => setBoxOf(null)} disabled={!boxOk(boxOf, s)}>Done</Button>
           : <Button icon="ri-save-line" data-testid="slot-drawer-save" onClick={() => void apply()}
-              disabled={saving || bxBusy || !changed || !free("t", bx.t) || !free("r", bx.r) || (bxScope === "one" && !bxClass) || (bxScope === "weekly" && !bxClasses.length)}>{saving || bxBusy ? "Saving…" : "Save the change"}</Button>}</div>
+              disabled={saving || bxBusy || !changed || !free("t", bx.t) || !free("r", bx.r) || (one && !cls) || (!one && !bxClasses.length)}>
+              {saving || bxBusy ? "Saving…" : one ? (cls ? `Save for ${dayLabel(cls.session_date)}` : "Pick a class first") : `Save for ${bxClasses.length} class${bxClasses.length === 1 ? "" : "es"}`}</Button>}</div>
       </Drawer>;
     })() : null}
   </div>;

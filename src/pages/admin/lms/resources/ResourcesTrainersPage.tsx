@@ -26,6 +26,7 @@ import StaffStatusPick from "@/pages/admin/components/hrms/StaffStatusPick";
 import { Button } from "@/pages/admin/components/ui";
 import { forgetCourseTrainers, staffCoursesGet, staffCoursesSet, type StaffCourse } from "@/pages/admin/lib/courseTrainers";
 import { CoursesMultiSelect } from "@/pages/admin/lib/courseTrainersUi";
+import AxcelerateResourceImport from "@/components/axcelerate/AxcelerateResourceImport";
 import { Banner, Chips, Empty, Meter, PopupTabs, ResourceHeader, SearchBox, Toolbar, WeekPlanner, WeekStepper, classHours, clock, dayName, fmtH, nowTime, primaryBtn, ResourceTable, rowCls, surface, toMin, useWeekClasses } from "./kit";
 
 const TRAINER_KIND: ResourceKind = { noun: "trainer", load: trainerAvailability, save: saveTrainerAvailability, empty: "No active staff yet." };
@@ -178,8 +179,10 @@ export default function ResourcesTrainersPage() {
     <ResourceHeader icon="ri-user-star-line" title="Trainers"
       /* // rule-policy: technical resources-group 2026-12-04 owner (RESOURCES-GROUP): display of existing data and actions; no configurable value. */
       subtitle={loading ? "Loading…" : `${trainers.length} active staff · ${fmtH(teachHours)} of classes ${week.thisWeek ? "this week" : "that week"}${noTrainer ? ` · ${noTrainer} class${noTrainer === 1 ? "" : "es"} without a trainer` : ""}`}
-      actions={canEdit ? <button type="button" onClick={() => setAdding(true)} className={primaryBtn}>
-        <i className="ri-user-add-line" aria-hidden="true" />Add trainer</button> : undefined} />
+      actions={canEdit ? <>
+        <AxcelerateResourceImport kind="trainers" onDone={() => void load()} />
+        <button type="button" onClick={() => setAdding(true)} className={primaryBtn}>
+        <i className="ri-user-add-line" aria-hidden="true" />Add trainer</button></> : undefined} />
     {adding ? <EmployeeFormDialog defaultRole="Trainer" noMobile onClose={() => setAdding(false)} onSaved={(id, result) => { setAdding(false); navigate(staffEmployeePath(id), { state: { message: `${result?.message ?? "Trainer added."} Pick the courses they teach under Courses.`, offerDetails: result?.mode === "onboard" } }); }} /> : null}
 
     <Toolbar>

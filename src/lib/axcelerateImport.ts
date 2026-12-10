@@ -138,8 +138,8 @@ export const recordBadge = (table: string, id: string) => rpc<{ importedAt: stri
 /** "12 created, 3 updated, 1 error" for one entity's counts. */
 export function countsText(c: Record<string, number> | undefined): string {
   if (!c) return 'nothing';
-  const order = ['created', 'updated', 'linked', 'unchanged', 'moved', 'duplicate', 'conflict', 'kept', 'open', 'skipped', 'error'];
-  const label: Record<string, string> = { created: 'created', updated: 'updated', linked: 'matched', unchanged: 'unchanged', kept: 'kept from Skyline', open: 'no result yet', duplicate: 'possible duplicate (needs review)', conflict: 'kept (edited in Skyline)', skipped: 'skipped', error: 'error' };
+  const order = ['created', 'updated', 'linked', 'unchanged', 'moved', 'duplicate', 'conflict', 'kept', 'open', 'pending', 'skipped', 'error'];
+  const label: Record<string, string> = { created: 'created', updated: 'updated', linked: 'matched', unchanged: 'unchanged', kept: 'kept from Skyline', open: 'no result yet', pending: 'waiting for you to import (Resources › Rooms or Trainers)', duplicate: 'possible duplicate (needs review)', conflict: 'kept (edited in Skyline)', skipped: 'skipped', error: 'error' };
   const parts = order.filter((k) => c[k]).map((k) => `${c[k]} ${label[k]}${k === 'error' && c[k] > 1 ? 's' : ''}`);
   return parts.length ? parts.join(', ') : 'nothing';
 }

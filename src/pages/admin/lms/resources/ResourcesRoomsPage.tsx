@@ -13,6 +13,7 @@ import { useNavigate } from "react-router-dom";
 import LoadingState from "@/components/ui/LoadingState";
 import SearchableSelect from "@/components/ui/SearchableSelect";
 import AxcelerateRecordImport from "@/components/axcelerate/AxcelerateRecordImport";
+import AxcelerateResourceImport from "@/components/axcelerate/AxcelerateResourceImport";
 import RoomsBoard from "@/pages/admin/components/rto/RoomsBoard";
 import ResourceAvailability, { type ResourceKind } from "@/pages/bookings/ResourceAvailability";
 import { roomAvailability, saveRoomAvailability, type AvailabilityRow, type TimeOffRow } from "@/lib/bookingApi";
@@ -277,6 +278,7 @@ export default function ResourcesRoomsPage() {
       subtitle={loading ? "Loading…" : `${rooms.filter((r) => r.isActive).length} active rooms in ${locations.length} location${locations.length === 1 ? "" : "s"} · ${seats} seats`}
       actions={<>
         <button type="button" className={ghostBtn} onClick={() => setBoard(true)}><i className="ri-layout-grid-line" aria-hidden="true" />Room use by week</button>
+        {canEdit ? <AxcelerateResourceImport kind="rooms" onDone={() => void load()} /> : null}
         {canEdit ? <button type="button" className={ghostBtn} onClick={() => { setNotice(""); setLoc({ id: null, name: "", address: "", kind: "theory", isActive: true, ...NEW_AVETMISS }); }}><i className="ri-map-pin-add-line" aria-hidden="true" />Add location</button> : null}
         {/* // rule-policy: technical resources-group 2026-12-04 owner (RESOURCES-GROUP): display of existing data and actions; no configurable value. */}
         {canEdit ? <button type="button" className={primaryBtn} onClick={() => { setNotice(""); setRoomDraft({ id: null, name: "", capacity: "", isActive: false, locationId: place || locations[0]?.id || null, courseIds: [], mainIds: [] }); }}><i className="ri-add-line" aria-hidden="true" />Add room</button> : null}

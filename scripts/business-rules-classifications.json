@@ -6801,5 +6801,26 @@
       "f16e798026f036549a9e5c382b24b5466827353c8d7bbc94617cde8dd60effc3",
       "fcfddd84e714d065994d396c32fd7ea68bdfca51cb37ebc519b549efd79a16ad"
     ]
+  },
+  {
+    "type": "technical",
+    "id": "plan-side",
+    "reason": "PLAN-SIDE (owner 2026-12-10, migration 20261210100000): application_letter_course, payment_template_json, payment_template_preview, payment_library_admin, payment_library_admin_base and student_payment_plan_admin_base are patched in place from their hosted bodies; offer_letter_plan_templates, payment_plan_from_loo and payment_template_def are their hosted bodies with the side added. The new lines carry the owner decision of 10 Dec 2026: a library plan is for CoE, VoE or Both; the letter and the induction take the one active plan matching the student side, staff choose when more than one matches. No new configurable value.",
+    "fingerprints": [
+      "18fb6fa1dd78d8828b886362e6ad666aa7fa493a76e8e8ec0c98b47d2f185bc3",
+      "1a52b5910f600e54371aa2208ec3c7a6abc2ed4e4f1602c49f40c02e1ea40bef",
+      "21cbb1dc15cf5f8b20b7c7d2d608dd451af95314caa0f3298995eadeb39ea547",
+      "36e484b0ecd7e0bf9e8dc141845da661256f91c50b02b8d04b21542068449def",
+      "3d7e6c1ae66b8376034fc07256cc76458882863d73ec55e9c3a35b6a5ae9aa4b",
+      "459b644e8f258832d956545e1510c39d10d506d1851b27aa6eb1784adacb49ad",
+      "574e0bd7abaa20eb8421acbd5e3cd9f29f88425bc4bca213f3ec1a95dabd2fa9",
+      "862a6fb85a0a0ec79dbadaa3dc96091e58eb5ef75e14c0a705c87f1bb2344817",
+      "944d4b057f26517f0282a77b25133124f031a2d3bd63c7652c64fb12a2a83f25",
+      "98e8fc0ece1c4e0c49abc356bf66dd25dcfcc7ee95ba587c317073fd655a8d84",
+      "9962467bbaceeef8fa3ddf8fc6c5ab133c686207bb218b479367baa384aac666",
+      "c9d0380e6481bed81a87019580cf8dfff7234258ea62ccb12417289abba7ed30",
+      "d0ee62648adf714ae380ead9cabb74f4cb6347a39a4ac59a223481c3a111ce5c",
+      "fa7a1a7e2ec8d0926a801e3e5b586496720fd72d829da65b7b4e641f700842d0"
+    ]
   }
 ]

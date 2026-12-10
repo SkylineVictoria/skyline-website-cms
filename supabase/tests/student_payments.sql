@@ -17,7 +17,9 @@ do $hosted_guard$ begin if (select system_identifier from pg_control_system()) =
 -- PLAN-INTAKE-END (owner 2026-12-10, 20261210090000): the library preview ends at the dated intake's end (else the course length); a student
 -- plan ending after the Qualification end needs the RTO Manager (activation by approval, variations routed to the RTO Manager); the
 -- form hides an auto-created ongoing intake's start when a dated intake of the same side starts that day; "x $1,000.00 monthly".
-select plan(246);
+-- PLAN-SIDE (owner 2026-12-10, 20261210100000): a library plan is for CoE, VoE or Both; the letter / induction take the one active plan matching
+-- the student's side, and staff choose when more than one matches (offer letter choice per application course; Create plan at induction).
+select plan(263);
 create function pg_temp.fx_usi_valid() returns trigger language plpgsql as $fx$ begin
   insert into public.application_usi(application_id, usi, status, environment)
   select new.id, s.details->>'usi_number', 'valid', 'test' from public.enrollment_students s
@@ -218,8 +220,8 @@ select is((select status || '|' || instalments || '|' || fee_cents from public.p
 select lives_ok(format($$select public.payment_library_admin('submit', '{"id": "%s"}')$$, pg_temp.v('lib1')), 'LIBRARY submitted');
 select is((select status from public.payment_plan_templates where id = pg_temp.v('lib1')) || '|' || (select string_agg(role || ':' || status, ',' order by step) from public.finance_approvals where subject_id = pg_temp.v('lib1')),
   'pending_rto|rto_manager:pending,ceo:waiting', 'LIBRARY Admin -> RTO Manager -> CEO');
-select is((select summary like '%: SP101, 10 x $1,000.00 monthly' from public.finance_approvals where subject_id = pg_temp.v('lib1') and step = 1), true,
-  'INTAKE-END the approval summary reads "10 x $1,000.00 monthly" (space before the frequency)');
+select is((select summary like '%: SP101 (CoE and VoE), 10 x $1,000.00 monthly' from public.finance_approvals where subject_id = pg_temp.v('lib1') and step = 1), true,
+  'INTAKE-END the approval summary reads "10 x $1,000.00 monthly" (space before the frequency); PLAN-SIDE it names the side');
 select is((select (x->>'courseEndSource') || '|' || (x->>'courseEndDate' = (current_date + 420)::text) || '|' || (x->'warnings'->>0 like 'The last instalment (%) is due after the end of the CoE intake starting %')
            from (select public.payment_library_admin('preview', jsonb_build_object('plan', jsonb_build_object('name', 'X', 'courseId', 'course-sp-test', 'amountCents', 30000, 'frequency', 'monthly'),
              'startDate', current_date + 60)) x) y), 'intake|true|true', 'INTAKE-END the preview ends at the dated intake starting that day, and warns per intake');
@@ -247,6 +249,55 @@ select is(pg_temp.probe(format($$select public.finance_approval_decide('%s', 'ap
 select pg_temp.as_user('a9100000-0000-0000-0000-000000000004');
 select lives_ok(format($$select public.finance_approval_decide('%s', 'approve')$$, pg_temp.appr('plan_template', pg_temp.v('lib1'))), 'LIBRARY the CEO approves');
 select is((select status || '|' || active from public.payment_plan_templates where id = pg_temp.v('lib1')), 'active|true', 'LIBRARY active once the CEO approves');
+-- PLAN-SIDE: CoE / VoE / Both plans and the plan a student's letter / induction takes
+select is(public.payment_template_json(pg_temp.v('lib1'))->>'studyLoad', 'both', 'SIDE a plan saved without a side is for Both');
+select pg_temp.as_postgres();
+select is(public.payment_course_library_plan('course-sp-test', 'coe'), pg_temp.v('lib1')::uuid, 'SIDE a Both plan is the plan of a CoE student when it is the only match');
+select pg_temp.as_user('a9100000-0000-0000-0000-000000000001');
+select is((select (x->>'courseEndSource') || '|' || (y->>'courseEndSource') from (select
+    public.payment_library_admin('preview', jsonb_build_object('plan', jsonb_build_object('name', 'X', 'courseId', 'course-sp-test', 'amountCents', 100000, 'frequency', 'monthly', 'studyLoad', 'coe'), 'startDate', current_date + 60)) x,
+    public.payment_library_admin('preview', jsonb_build_object('plan', jsonb_build_object('name', 'X', 'courseId', 'course-sp-test', 'amountCents', 100000, 'frequency', 'monthly', 'studyLoad', 'voe'), 'startDate', current_date + 60)) y) z),
+  'intake|course', 'SIDE a CoE plan is checked against the CoE intake; a VoE plan against VoE intakes only (none starts that day: the course length)');
+select is(pg_temp.probe($$select public.payment_library_admin('save', '{"plan": {"name": "SP side", "courseId": "course-sp-test", "amountCents": 200000, "frequency": "monthly", "studyLoad": "x"}}')$$),
+  'refused: Choose who the plan is for: CoE, VoE or Both.', 'SIDE only CoE, VoE or Both');
+select pg_temp.put('libc', (public.payment_library_admin('save', '{"plan": {"name": "SP CoE 2,000", "courseId": "course-sp-test", "amountCents": 200000, "frequency": "monthly", "studyLoad": "coe"}}')->>'id'));
+select pg_temp.put('libv', (public.payment_library_admin('save', '{"plan": {"name": "SP VoE 3", "courseId": "course-sp-test", "calcMode": "count", "instalmentCount": 3, "frequency": "monthly", "studyLoad": "voe"}}')->>'id'));
+select is((select string_agg(study_load, ',' order by name) from public.payment_plan_templates where id in (pg_temp.v('libc'), pg_temp.v('libv'))), 'coe,voe', 'SIDE the side is saved');
+select lives_ok(format($$select public.payment_library_admin('submit', '{"id": "%s"}')$$, pg_temp.v('libc')), 'SIDE the CoE plan is submitted');
+select is((select summary like '%: SP101 (CoE students), %' from public.finance_approvals where subject_id = pg_temp.v('libc') and step = 1), true, 'SIDE ...the approvers see "CoE students"');
+select is((public.payment_library_admin('new_version', jsonb_build_object('id', pg_temp.v('lib1')))->>'studyLoad'), 'both', 'SIDE a new version keeps the side');
+select pg_temp.as_postgres();
+update public.finance_approvals set status = 'cancelled' where subject_id = pg_temp.v('libc') and status in ('pending', 'waiting');
+delete from public.payment_plan_templates where lineage_id = (select lineage_id from public.payment_plan_templates where id = pg_temp.v('lib1')) and status = 'draft';
+update public.payment_plan_templates set status = 'active', approved_at = now() where id in (pg_temp.v('libc'), pg_temp.v('libv'));
+select is(public.payment_course_library_plan('course-sp-test', 'coe') is null and public.payment_course_library_plan('course-sp-test', 'voe') is null, true,
+  'SIDE two plans match each side (CoE: CoE + Both, VoE: VoE + Both): no automatic plan, staff choose');
+select pg_temp.as_user('a9100000-0000-0000-0000-000000000001');
+select is((select x->>'side' || '|' || jsonb_array_length(x->'options') || '|' || coalesce(x->>'planId', 'none') from jsonb_array_elements(public.application_course_plan_options('b9100000-0000-0000-0000-000000000001')) x),
+  'coe|2|none', 'SIDE the offer letter lists the CoE student''s two matching plans and has none yet');
+select is((select (x->'fees.payment_plan'->>'missing') from jsonb_array_elements(public.portal_letter_values('b9100000-0000-0000-0000-000000000001')->'courses') x), 'true', 'SIDE ...the letter''s payment plan waits for the choice');
+select is(pg_temp.probe(format($$select public.application_course_plan_set('%s', '%s')$$, (select id from public.enrollment_application_courses where application_id = 'b9100000-0000-0000-0000-000000000001'), pg_temp.v('libv'))),
+  'refused: Choose an active plan of this course for the student''s side (CoE).', 'SIDE a VoE plan cannot be chosen for a CoE student');
+select is((select x->>'planId' from jsonb_array_elements(public.application_course_plan_set((select id from public.enrollment_application_courses where application_id = 'b9100000-0000-0000-0000-000000000001'),
+  pg_temp.v('libc')::uuid)) x), pg_temp.v('libc')::text, 'SIDE staff choose the CoE plan: the letter uses it');
+select is((select x->'fees.payment_plan'->>'source' like '%SP CoE 2,000 v1%' from jsonb_array_elements(public.portal_letter_values('b9100000-0000-0000-0000-000000000001')->'courses') x), true, 'SIDE ...the letter''s plan is the chosen one');
+select pg_temp.put('ac1', (select id::text from public.enrollment_application_courses where application_id = 'b9100000-0000-0000-0000-000000000001'));
+select pg_temp.as_user('a9100000-0000-0000-0000-000000000002');
+select is(pg_temp.probe(format($$select public.application_course_plan_set('%s', null)$$, pg_temp.v('ac1'))),
+  'refused: Administrator access required', 'SIDE only administrators choose');
+select pg_temp.as_postgres();
+select is(pg_temp.probe(format($$select public.payment_plan_from_loo('%s')$$, pg_temp.v('q2'))),
+  'refused: Induction needs the student''s payment plan, and SP101 has 2 active plans for CoE students in Finance › Plan library: choose one in the student''s Fees & payments (Create plan), then record the induction.',
+  'SIDE induction with two matching plans and no plan on the letter: staff choose in Fees & payments');
+select pg_temp.as_user('a9100000-0000-0000-0000-000000000001');
+select is((select string_agg(coalesce(x->>'studyLoad', '?'), ',' order by x->>'studyLoad') from jsonb_array_elements((select y->'templates' from jsonb_array_elements(
+    public.student_payment_plan_admin('student', '{"studentId": "e9100000-0000-0000-0000-000000000012"}')->'qualifications') y limit 1)) x),
+  'both,coe', 'SIDE Create plan offers a CoE student the CoE and Both plans (not the VoE plan)');
+select pg_temp.as_postgres();
+-- back to one Both plan (the cases below use lib1 as the course's plan)
+update public.payment_plan_templates set status = 'inactive' where id in (pg_temp.v('libc'), pg_temp.v('libv'));
+delete from public.application_course_plan_choices;
+select pg_temp.as_user('a9100000-0000-0000-0000-000000000001');
 -- a second plan: returned, then a duplicate deleted, a deactivation by the CEO only
 select pg_temp.as_user('a9100000-0000-0000-0000-000000000001');
 select pg_temp.put('lib2', (public.payment_library_admin('duplicate', jsonb_build_object('id', pg_temp.v('lib1'), 'name', 'SP fortnightly'))->>'id'));
@@ -429,6 +480,12 @@ select is((select x.check_result->>'pastEnd' || '|' || (select string_agg(role, 
   'true|rto_manager|true', 'QUAL-END ...it needs the RTO Manager');
 select lives_ok(format($$select public.student_payment_plan_admin('variation_cancel', %L)$$, jsonb_build_object('variationId',
   (select id from public.payment_plan_variations where plan_id = pg_temp.v('p1') and status = 'pending'))), 'QUAL-END the variation is cancelled (the next cases start clean)');
+-- the cancelled variation is dated a day earlier: the cases below read "the newest variation" (one transaction: the same now())
+select pg_temp.as_postgres();
+set local session_replication_role = replica;
+update public.payment_plan_variations set created_at = created_at - interval '1 day' where plan_id = pg_temp.v('p1') and reason = 'ZZ past the end';
+set local session_replication_role = origin;
+select pg_temp.as_user('a9100000-0000-0000-0000-000000000001');
 select lives_ok(format($$select public.student_payment_plan_admin('propose', %L)$$, jsonb_build_object('planId', pg_temp.v('p1'), 'reason', 'ZZ balance first',
   'rows', pg_temp.rows(pg_temp.v('p1'), array[50000,100000,100000,100000,100000,100000,100000,100000,100000,100000]::bigint[], null))), 'VARY the 500 balance moved to the top');
 select is(pg_temp.amts(pg_temp.v('p1')) || '|' || (select status || ':' || needs_approval from public.payment_plan_variations where plan_id = pg_temp.v('p1') order by created_at desc, id limit 1),

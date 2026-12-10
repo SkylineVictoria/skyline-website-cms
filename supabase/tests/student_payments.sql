@@ -14,7 +14,7 @@ do $hosted_guard$ begin if (select system_identifier from pg_control_system()) =
 -- with the draft and logged, the server refusing rows that do not add up or break a row rule, Recalculate, paid rows locked, a student
 -- plan's reorder without approval and more instalments with the RTO Manager or CEO.
 -- Run: node scripts/lab/staff-lab.mjs sql
-select plan(219);
+select plan(225);
 create function pg_temp.fx_usi_valid() returns trigger language plpgsql as $fx$ begin
   insert into public.application_usi(application_id, usi, status, environment)
   select new.id, s.details->>'usi_number', 'valid', 'test' from public.enrollment_students s
@@ -206,7 +206,7 @@ select is((public.payment_library_admin('preview', '{"plan": {"name": "X", "cour
 select is((public.payment_library_admin('preview', '{"plan": {"name": "X", "courseId": "course-sp-test", "amountCents": 100000, "frequency": "monthly", "issueDaysBefore": -1}}')->'errors'->>0) like 'Issue days before the due date%', true,
   'LIBRARY validation: an invoice is never issued after its due date');
 select is((public.payment_library_admin('preview', '{"plan": {"name": "X", "courseId": "course-sp-test", "amountCents": 100000, "frequency": "monthly", "feeOverrideCents": 900000}}')->'errors'->>0),
-  'Give the reason for the fee override (the approvers see it).', 'LIBRARY a fee override needs a reason (shown to the approvers)');
+  'Give the reason for the different plan total (the approvers see it).', 'LIBRARY a different plan total needs a reason (shown to the approvers)');
 select is((select string_agg(x->>'dueDate', ',' order by (x->>'seq')::int) from jsonb_array_elements(public.payment_library_admin('preview',
     '{"plan": {"name": "X", "courseId": "course-sp-test", "amountCents": 500000, "frequency": "fortnightly", "balancePosition": "first"}, "startDate": "2027-03-01"}')->'rows') x),
   '2027-03-01,2027-03-15', 'LIBRARY live preview: the first due on the start date, then the frequency (4,500 balance first, 5,000)');
@@ -701,8 +701,8 @@ select is((select pg_temp.pamts(p) || '|' || (pg_temp.pdates(p) = pg_temp.pdates
 select pg_temp.put('rlib', (public.payment_library_admin('save', jsonb_build_object('plan', pg_temp.vj('rdef') || jsonb_build_object('calcMode', 'custom', 'rows', pg_temp.vj('rdrag'))))->>'id'));
 select is((select calc_mode || '|' || jsonb_array_length(custom_rows) || '|' || (custom_rows->0->>'amountCents') || '|' || amount_cents from public.payment_plan_templates where id = pg_temp.v('rlib')),
   'custom|7|20000|130000', 'ROWS the new order is saved with the draft');
-select is((select (x->'log'->0->>'action') || '|' || (x->'log'->0->'detail'->'after'->0->>'amountCents') || '|' || (x->'log'->0->>'by' is not null)::text
-  from (select public.payment_library_admin('get', jsonb_build_object('id', pg_temp.v('rlib'))) x) y), 'created|20000|true', 'ROWS who saved which rows is logged');
+select is((select (g->>'action') || '|' || (g->'detail'->'after'->0->>'amountCents') || '|' || (g->>'by' is not null)::text
+  from (select public.payment_library_admin('get', jsonb_build_object('id', pg_temp.v('rlib'))) x) y, jsonb_array_elements(x->'log') g where g->>'action' = 'created'), 'created|20000|true', 'ROWS who saved which rows is logged');
 select pg_temp.as_postgres();
 select is(public.payment_template_summary(pg_temp.v('rlib'), '2027-01-15') like '7 instalments, monthly: 6 x $1,300.00 and $200.00 (first)%', true,
   'ROWS the approvers and the letter see the new order');
@@ -725,6 +725,24 @@ select lives_ok(format($$select public.payment_library_admin('save', %L)$$, json
 select is((select calc_mode || '|' || (custom_rows is null)::text from public.payment_plan_templates where id = pg_temp.v('rlib')) || '|' ||
   pg_temp.pamts((public.payment_library_admin('get', jsonb_build_object('id', pg_temp.v('rlib')))->'preview')), 'amount|true|1300,1300,1300,1300,1300,1300,200',
   'ROWS Recalculate restores the calculated rows');
+
+-- PLAN-TOTAL-EDITABLE (owner 2026-12-10, 20261210060000): the plan total typed directly; the course fee stays as it is
+select is((select jsonb_array_length(p->'errors') || '|' || coalesce(p->>'feeOverrideCents', 'none') || '|' || (p->>'totalCents')
+  from (select public.payment_library_admin('preview', '{"plan": {"name": "X", "courseId": "course-sp-test", "amountCents": 100000, "frequency": "monthly", "feeOverrideCents": 950000}}') p) y),
+  '0|none|950000', 'TOTAL a total equal to the course fee is no change (no reason asked)');
+select is((select x from jsonb_array_elements_text(public.payment_library_admin('preview', '{"plan": {"name": "X", "courseId": "course-sp-test", "amountCents": 100000, "frequency": "monthly", "feeOverrideCents": 900000, "feeOverrideReason": "ZZ scholarship"}}')->'warnings') x
+  where x like 'Course fee%'), 'Course fee $9,500.00 · Plan total $9,000.00 · Difference -$500.00. Reason: ZZ scholarship', 'TOTAL the approvers see Course fee · Plan total · Difference and the reason');
+select pg_temp.put('tlib', (public.payment_library_admin('save', '{"plan": {"name": "ZZ total 9,000", "courseId": "course-sp-test", "amountCents": 100000, "frequency": "monthly", "feeOverrideCents": 900000, "feeOverrideReason": "ZZ scholarship"}}')->>'id'));
+select is((select (g->>'by' is not null)::text || '|' || coalesce(g->'detail'->>'beforeCents', 'none') || '|' || (g->'detail'->>'afterCents') || '|' || (g->'detail'->>'courseFeeCents') || '|' || (g->'detail'->>'reason')
+  from jsonb_array_elements(public.payment_library_admin('get', jsonb_build_object('id', pg_temp.v('tlib')))->'log') g where g->>'action' = 'total'), 'true|none|900000|950000|ZZ scholarship',
+  'TOTAL a different total is logged: who, when, old -> new, the course fee and the reason');
+select is((select jsonb_array_length(x->'preview'->'rows') || '|' || (x->'preview'->>'sumCents') from (select public.payment_library_admin('get', jsonb_build_object('id', pg_temp.v('tlib'))) x) y),
+  '9|900000', 'TOTAL the instalments add up to the plan total (9 x 1,000)');
+select lives_ok(format($$select public.payment_library_admin('save', %L)$$, jsonb_build_object('id', pg_temp.v('tlib'), 'plan', jsonb_build_object('name', 'ZZ total 9,000', 'courseId', 'course-sp-test',
+  'amountCents', 100000, 'frequency', 'monthly', 'feeOverrideCents', 950000, 'feeOverrideReason', 'ZZ ignored'))), 'TOTAL set back to the course fee');
+select is((select coalesce(t.fee_override_cents::text, 'none') || '|' || coalesce(t.fee_override_reason, 'none') || '|' || (select count(*) from public.payment_template_log g where g.template_id = t.id and g.action = 'total')
+  || '|' || public.payment_course_tuition_cents('course-sp-test') from public.payment_plan_templates t where t.id = pg_temp.v('tlib')), 'none|none|2|950000',
+  'TOTAL back to the course fee: no override kept, the change logged again; the course''s tuition fee is never changed');
 
 -- student plans: recalculate keeps paid rows; a drag (amounts swapped, dates kept) needs no approval; more instalments (later dates) need the RTO Manager or CEO
 select pg_temp.put('p3n', cardinality(pg_temp.inst(pg_temp.v('p3')))::text);

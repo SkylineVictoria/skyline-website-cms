@@ -3,7 +3,7 @@ begin;
 do $hosted_guard$ begin if (select system_identifier from pg_control_system()) = 7692130048193495360 and coalesce(current_setting('skyline.allow_hosted', true), '') <> 'on' then raise exception 'Refusing to run a test suite on the hosted project (xcpydisstlvtvcsqnjob); set skyline.allow_hosted = on to override.'; end if; end $hosted_guard$;
 -- APPLICATION-STUDENT-SIGNS (20261125190517): agent fills, only the student (and, under 18, a parent / guardian) signs and submits.
 -- Synthetic fixtures, rolled back. Run: node scripts/lab/staff-lab.mjs sql
-select plan(296);
+select plan(300);
 
 -- Invitation settings as published on hosted (the lab has none); everything else reads the real rules.
 alter function public.business_rule_evaluate(text, text, jsonb) rename to business_rule_evaluate_t0;
@@ -500,6 +500,18 @@ select lives_ok($$select public.portal_student_save(null, 'a6100000-0000-0000-00
 select throws_ok($$select public.portal_student_save(null, 'a6100000-0000-0000-0000-000000000001', 'ZZ No Email', '', '')$$, '22023', 'Enter the student''s email', 'the email is still required');
 reset role;
 select is((select count(*)::int from public.enrollment_students where email like 'zz.nophone.%' and phone is null and not (details ? 'mobile')), 2, 'stored with no mobile');
+-- DIRECT-STUDENT-ADD (20261210060000): an Admin adds a direct student (no agent) to SLIT's direct-students business and starts the application.
+select pg_temp.as_user('b5100000-0000-0000-0000-000000000004');
+select lives_ok($$select public.portal_student_save(null, null, 'ZZ Direct', 'zz.direct.one@example.test', '', null, '', '', 'ZZ', 'Direct')$$, 'DIRECT an Admin adds a student with no agent');
+select lives_ok($$select public.portal_create_student_application('zz-direct-key-1', (select id from public.enrollment_students where email = 'zz.direct.one@example.test'))$$,
+  'DIRECT and starts their application (no agent)');
+select pg_temp.as_user('b5100000-0000-0000-0000-000000000006');
+select throws_ok($$select public.portal_student_save(null, null, 'ZZ Direct Two', 'zz.direct.two@example.test', '')$$, '42501', 'Choose the agent who looks after the student',
+  'DIRECT an agency admin still chooses an agent');
+reset role;
+select is((select (a.is_direct)::text || '|' || (s.agent_id is null)::text || '|' || (e.assigned_agent_id is null)::text || '|' || (e.agency_id = a.id)::text
+  from public.enrollment_students s join public.agencies a on a.id = s.agency_id join public.enrollment_applications e on e.student_id = s.id where s.email = 'zz.direct.one@example.test'),
+  'true|true|true|true', 'DIRECT the student and the application belong to the direct-students business, with no agent');
 select ok((select prosrc like '%application_mobile_required'', false)%' from pg_proc where proname = 'wizard_application_progress'), 'progress: the mobile counts only when the rule is published as required');
 -- APPLICATION-PHONE-REQUIRED (owner 2026-12-10): no Send to student and no signed submit / resubmit without a mobile or phone number for
 -- the student (mobile first: answer / student "mobile", then "phone", then the student record's phone column).

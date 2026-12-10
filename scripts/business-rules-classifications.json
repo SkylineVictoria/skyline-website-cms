@@ -7012,5 +7012,27 @@
       "813a9e8b7b61eb5cf5b498ec1b5daec3209feecb62329c8091e2f026ed0dda30",
       "7e0792e972acef4a55af0f752c01bf04870f43c6f12c7cddcaa2230d418a7fa7"
     ]
+  },
+  {
+    "type": "technical",
+    "id": "student-unit-schedule",
+    "reason": "STUDENT-UNIT-SCHEDULE + COHORTS-KEEP-PLACE (owner 2026-12-10): the batch student chip opens a read-only drawer with the student units (student_timeline) and their classes day by day (class_sessions_read); Cohorts keeps its place in the address. Display only; no configurable value.",
+    "fingerprints": [
+      "2edcc58bba9d5d5639c02d27991e51b80fd34ba4578275355d392ec7b2e9c539",
+      "a8dfb2adec5fda49f2db25daa087bd1776b61d10b90d06cdc2c2fab1fe78eaec",
+      "02dc70f05ddbdeb6774bb297dc641514d9cb077b6af799bce9b710633ee3c590",
+      "601232591165fd8fcbb64a4fe112e227ff9b3511da23f569ca0e07bf0ec6f5f9",
+      "7443fb19677a5be6af200f974ca43e193c077b9f058ded0123fd143d7f72828a",
+      "7184f1c2f0cdd745a24330a2f4aaf9ad88703baca2df587839cc7c680e09fd20",
+      "afa664430808ba79263a9b3bd18aaa98566c9e6f832c6aff2d10ee9afde52310",
+      "33826c2b1edb52f5e742383632f0b8ad37b7be61550ce1ed8edd3cbc9fa2e9c7",
+      "ef4f1c6786ee36098b4e5dc9cacf42aa21f3f5505db85f0e8cc892c5bd46d5e0",
+      "3359be0a13804d0caa70f2e2ae578fec0423e68183077505e842ed72dd516ce3",
+      "1011dbde9888aa38dc7dca078c2d13b59ee131d154b17fbbe5ab0f22102fc5c7",
+      "fb7670f42b9ab6bdf6eb02e13a66c6ebe25bcdd3b3402223129fbf84db252b3b",
+      "8f5c1ca564f86a6694161c6d06e5b52ce1a6cd8ffd24f08761a7e19efd8daced",
+      "fe284c36d44c1ff061027c42d446b204f55a0284696cfc3bfecf7c9fbe78b71f",
+      "38e89189af8b10e157228fd3c518076cade6799ec334b9e9cfbdcf96a6bca771"
+    ]
   }
 ]

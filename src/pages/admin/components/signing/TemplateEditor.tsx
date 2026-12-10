@@ -7,7 +7,7 @@ import RichTextEditor from "@/pages/admin/components/hrms/TemplateEditor";
 import TemplatePreviewDialog from "./TemplatePreviewDialog";
 import DocumentSections from "./DocumentSections";
 import { LetterTestDialog, UnmappedTokens } from "./LetterTemplateTools";
-import { LETTER_CATEGORY, loadLetterRegistry, rehostImagesIn } from "@/lib/offerLetters";
+import { SCHOLARSHIP_LETTER_CATEGORY, isStudentLetterCategory, letterGroupsFor, loadLetterRegistry, rehostImagesIn } from "@/lib/offerLetters";
 import { APPLICATION_FORM_CATEGORY, APPLICATION_FORM_TOKENS, DEFAULT_APPLICATION_FORM_TEMPLATE, unknownApplicationFormTokens } from "../../../../../supabase/functions/_shared/notification/application-form";
 import { previewApplicationForm } from "@/pages/agency/lib/applicationPdf";
 import { supabase } from "@/pages/admin/lib/supabase";
@@ -171,7 +171,9 @@ export default function TemplateEditor({ template, onClose, onSaved, newKind = "
   useEffect(() => { if (template) void signingAdmin<Array<{ version: number; created_at: string; name: string }>>("template_versions", template.id).then(setVersions).catch(() => setVersions([])); }, [template]);
 
   const hrms = isTemplateType(draft.category);
-  const loo = draft.category === LETTER_CATEGORY;
+  /** Student letters (offer letter, SCHOLARSHIPS letter): {{variables}}, the unmapped check and the test dialog. */
+  const loo = isStudentLetterCategory(draft.category);
+  const scholarshipLetter = draft.category === SCHOLARSHIP_LETTER_CATEGORY;
   /** APPLICATION-FORM-TEMPLATES: how a signed application is printed; its own {{variables}} (answers, declarations, signatures blocks). */
   const afm = draft.category === APPLICATION_FORM_CATEGORY;
   const afmVariables = useMemo<LetterVariable[]>(() => APPLICATION_FORM_TOKENS.map((t) => ({
@@ -203,7 +205,7 @@ export default function TemplateEditor({ template, onClose, onSaved, newKind = "
   useEffect(() => {
     if (template || !loo || draft.header_html.trim() || draft.footer_html.trim()) return;
     let active = true;
-    void Promise.all([supabase.rpc("letter_standard_header"), supabase.rpc("letter_standard_footer", { p_title: (draft.title || "LETTER OF OFFER AND WRITTEN AGREEMENT").toUpperCase(), p_version: "Version 1.0" })])
+    void Promise.all([supabase.rpc("letter_standard_header"), supabase.rpc("letter_standard_footer", { p_title: (draft.title || (scholarshipLetter ? "SCHOLARSHIP LETTER" : "LETTER OF OFFER AND WRITTEN AGREEMENT")).toUpperCase(), p_version: "Version 1.0" })])
       .then(([h, f]) => { if (active && !h.error && !f.error) setDraft((d) => (d.header_html.trim() || d.footer_html.trim() ? d : { ...d, header_html: String(h.data ?? ""), footer_html: String(f.data ?? "") })); });
     return () => { active = false; };
     // eslint-disable-next-line react-hooks/exhaustive-deps -- once, when a new student letter opens
@@ -224,7 +226,7 @@ export default function TemplateEditor({ template, onClose, onSaved, newKind = "
     // Existing templates and explicit entry points (unit documents and the offer-letter drawer) keep their category.
     const categories = new Set(savedTemplates.filter((item) => item.kind !== "email"
       && item.name.trim().toLowerCase() === name.toLowerCase()
-      && (draft.kind !== "pdf" || item.category !== LETTER_CATEGORY)
+      && (draft.kind !== "pdf" || !isStudentLetterCategory(item.category))
       && (!audience || SIGN_CATEGORIES[item.category]?.audience === audience || item.category === "other"))
       .map((item) => item.category));
     const category = !template && !lockCategory && categories.size === 1 ? [...categories][0] : draft.category;
@@ -237,12 +239,12 @@ export default function TemplateEditor({ template, onClose, onSaved, newKind = "
       return;
     }
     const presetCategory = newCategory && !EMAIL_TYPES.some((type) => type.type === newCategory) ? newCategory : "offer_letter";
-    const category = draft.kind === "email" || (draft.kind === "pdf" && draft.category === "other" && presetCategory === LETTER_CATEGORY)
+    const category = draft.kind === "email" || (draft.kind === "pdf" && draft.category === "other" && isStudentLetterCategory(presetCategory))
       ? presetCategory : draft.category;
     set({
       kind, fields: [], audience: draft.kind === "email" ? audience ?? blank(kind, category).audience : draft.audience,
       title: separateLetterTitle && isTemplateType(category) ? draft.title : draft.name,
-      category: kind === "pdf" && category === LETTER_CATEGORY ? "other" : category,
+      category: kind === "pdf" && isStudentLetterCategory(category) ? "other" : category,
     });
   };
   const signed = draft.kind !== "email" && !loo && !afm;
@@ -380,7 +382,7 @@ export default function TemplateEditor({ template, onClose, onSaved, newKind = "
       </div>
     </Modal>;
   }
-  if (letterTest && registry) return <LetterTestDialog template={letterParts()} registry={registry} mode={letterTest} onClose={() => setLetterTest(null)} />;
+  if (letterTest && registry) return <LetterTestDialog template={letterParts()} registry={registry} mode={letterTest} sampleOnly={scholarshipLetter} onClose={() => setLetterTest(null)} />;
   if (letterCheck && registry) {
     return <Modal open title="Check the variables before saving" width="max-w-2xl" onClose={() => setLetterCheck(false)}
       footer={<><Button variant="outline" disabled={busy} onClick={() => setLetterCheck(false)}>Back to editing</Button>
@@ -414,8 +416,8 @@ export default function TemplateEditor({ template, onClose, onSaved, newKind = "
           setPreview(await previewApplicationForm({ title: draft.title, header_html: draft.header_html, body_html: draft.body_html, footer_html: draft.footer_html }, null)); })}>Preview with sample application</Button>
         <Button variant="outline" disabled={busy} data-testid="application-form-test-open" onClick={() => setAfmPreview({ ask: true, reference: "" })}>Test with application</Button>
       </> : loo ? <>
-        <Button variant="outline" disabled={busy || !registry} onClick={() => setLetterTest("sample")} data-testid="letter-preview-sample">Preview with sample application</Button>
-        <Button variant="outline" disabled={busy || !registry} onClick={() => setLetterTest("application")} data-testid="letter-test-application-open">Test with application</Button>
+        <Button variant="outline" disabled={busy || !registry} onClick={() => setLetterTest("sample")} data-testid="letter-preview-sample">{scholarshipLetter ? "Preview with sample values" : "Preview with sample application"}</Button>
+        {scholarshipLetter ? null : <Button variant="outline" disabled={busy || !registry} onClick={() => setLetterTest("application")} data-testid="letter-test-application-open">Test with application</Button>}
       </> : draft.kind !== "email" && <Button variant="outline" disabled={busy} onClick={() => void run(async () => { check(); const source = await documentSource(); setPreview(typeof source === "string" ? new Uint8Array(await (await fetch(source)).arrayBuffer()) : source); })}>Preview the PDF</Button>}
       <span className="flex-1" />
       <Button variant="outline" disabled={busy} onClick={onClose}>Cancel</Button>
@@ -446,7 +448,7 @@ export default function TemplateEditor({ template, onClose, onSaved, newKind = "
       {loo && registry && unmapped.length ? <UnmappedTokens template={letterParts()} registry={registry} onChange={(patch) => setDraft((d) => ({ ...d, ...patch }))} /> : null}
       {sections ? letterheadBox : null}
       {sections ? <DocumentSections value={{ header_html: draft.header_html, body_html: draft.body_html, footer_html: draft.footer_html }} onChange={(patch) => setDraft((d) => ({ ...d, ...patch }))} onError={setError}
-        storageImages letterhead={onLetterhead} {...(loo ? { letterVariables: registry ?? [] } : afm ? { letterVariables: afmVariables } : {})} />
+        storageImages letterhead={onLetterhead} {...(loo ? { letterVariables: registry ?? [], letterGroups: letterGroupsFor(draft.category) } : afm ? { letterVariables: afmVariables } : {})} />
       : draft.kind !== "pdf" ? <div className="space-y-2">
         <RichTextEditor key={draft.id ?? `new-${draft.kind}`} value={draft.body_html} onChange={(body_html) => setDraft((d) => ({ ...d, body_html }))} placeholders={placeholders} />
         <div className="flex flex-wrap items-center gap-4 text-xs text-foreground-600">

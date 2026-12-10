@@ -18,8 +18,10 @@ import { CreditNotesList, FeesList, InvoicesList, PaymentsList, RefundsList, Tra
 import { BankTransferModal, ChargeModal, FeeDecisionModal, HoldModal, NoteModal, RaiseFeeModal, RecordPaymentModal, RefundModal } from "./Dialogs";
 import { PLAN, day, errorText, methodName, money, when, type Can } from "./format";
 import { ledgerInvoices } from "./ledger";
+import ScholarshipForm from "./ScholarshipForm";
+import { ScholarshipList } from "./Scholarships";
 
-type Dialog = { kind: "payment" | "bank" | "charge" | "fee" | "hold" | "refund" | "planNote" } | { kind: "note"; instalment: StaffInstalment }
+type Dialog = { kind: "payment" | "bank" | "charge" | "fee" | "hold" | "refund" | "planNote" | "scholarship" } | { kind: "note"; instalment: StaffInstalment }
   | { kind: "feeDecision"; fee: FeeCharge; mode: "waive" | "reverse" } | null;
 
 export default function QualificationCard({ q, studentId, can, feeTypes, invoices, refunds, onChanged }: {
@@ -54,6 +56,7 @@ export default function QualificationCard({ q, studentId, can, feeTypes, invoice
       </div>
       {!can.readOnly && !proposing ? <div className="flex flex-wrap gap-2">
         {live && can.propose && !pending ? <Button size="sm" variant="outline" icon="ri-edit-line" onClick={() => setProposing(true)} data-testid="payments-propose">Propose change</Button> : null}
+        {plan && ["active", "on_hold"].includes(plan.status) && can.propose ? <Button size="sm" variant="outline" icon="ri-award-line" onClick={() => setDialog({ kind: "scholarship" })} data-testid="payments-add-scholarship">Add scholarship</Button> : null}
         {can.recordPayment ? <Button size="sm" icon="ri-hand-coin-line" onClick={() => setDialog({ kind: "payment" })} data-testid="payments-record">Record payment</Button> : null}
         {live && can.editDraft && plan.status !== "completed" ? <Button size="sm" variant="outline" icon="ri-bank-line" onClick={() => setDialog({ kind: "bank" })}>{plan.bankTransferAllowed ? "Bank transfer: on" : "Allow bank transfer"}</Button> : null}
         {live && can.editDraft ? <Button size="sm" variant="outline" icon="ri-file-add-line" onClick={() => setDialog({ kind: "charge" })}>Create invoice</Button> : null}
@@ -88,7 +91,8 @@ export default function QualificationCard({ q, studentId, can, feeTypes, invoice
       </details>}
     </> : <>
       <PlanMoney plan={plan} />
-      {pending ? <PendingVariation variation={pending} can={can} onChanged={done} /> : null}
+      <ScholarshipList plan={plan} can={can} onChanged={done} />
+      {pending ?<PendingVariation variation={pending} can={can} onChanged={done} /> : null}
       {proposing ? <VariationEditor plan={plan} templates={q.templates} onCancel={() => setProposing(false)} onDone={done} />
         : <InstalmentTable plan={plan} busy={busy} canRemind={can.remind} canNote={can.note}
           onPdf={(i) => void act(`pdf-${i.id}`, () => downloadInvoice(i.invoiceId!), `Invoice ${i.invoiceNumber} downloaded.`)}
@@ -119,7 +123,9 @@ export default function QualificationCard({ q, studentId, can, feeTypes, invoice
     </div>
 
     {dialog?.kind === "payment" ? <RecordPaymentModal q={q} studentId={studentId} onClose={() => setDialog(null)} onDone={done} /> : null}
-    {dialog?.kind === "bank" && plan ? <BankTransferModal plan={plan} onClose={() => setDialog(null)} onDone={done} /> : null}
+    {dialog?.kind === "scholarship" && plan ? <ScholarshipForm planId={plan.id} enrolmentId={q.enrolmentId} title={q.courseCode ?? "Qualification"} onClose={() => setDialog(null)}
+      onDone={() => done("Scholarship sent for approval: the RTO Manager decides first, then the CEO. The plan changes when the CEO approves.")} /> : null}
+    {dialog?.kind === "bank" && plan ?<BankTransferModal plan={plan} onClose={() => setDialog(null)} onDone={done} /> : null}
     {dialog?.kind === "charge" && plan ? <ChargeModal plan={plan} onClose={() => setDialog(null)} onDone={done} /> : null}
     {dialog?.kind === "fee" ? <RaiseFeeModal q={q} feeTypes={feeTypes} onClose={() => setDialog(null)} onDone={done} /> : null}
     {dialog?.kind === "hold" ? <HoldModal q={q} onClose={() => setDialog(null)} onDone={done} /> : null}

@@ -16,6 +16,8 @@ import { CreditNotePanel } from "./CreditNotesView";
 import { FeeChargePanel, FeeTypePanel } from "./FeesView";
 import { RefundPanel } from "./RefundsView";
 import { DebtPanel } from "./DebtView";
+import { ScholarshipById } from "@/components/finance/staff/Scholarships";
+import { canFrom } from "@/components/finance/staff/format";
 
 interface Pending { id: string; subjectType: string; subjectId: string; action: string; step: number; role: string; roleLabel: string; summary: string | null; link: string | null;
   requestedBy: string | null; requestedAt: string; mine: boolean; canDecide: boolean }
@@ -113,6 +115,8 @@ function Subject({ type, id, link, roles, onChanged }: { type: string; id: strin
   else if (type === "fee_type") body = <FeeTypePanel id={id} roles={roles} onChanged={onChanged} />;
   else if (["fee_charge", "fee_waiver", "fee_reversal"].includes(type)) body = <FeeChargePanel id={id} roles={roles} onChanged={onChanged} />;
   else if (["write_off", "write_off_reversal", "external_referral", "debt_release"].includes(type)) body = <DebtPanel id={id} roles={roles} onChanged={onChanged} />;
+  // SCHOLARSHIPS (client 2026-12-10): the scholarship with its schedule, letter preview and steps; it is decided above.
+  else if (type === "scholarship") body = <ScholarshipById id={id} can={canFrom(roles.roles)} decide={false} onChanged={onChanged} />;
   else body = <p className="text-sm text-foreground-600">{link ? <>The details are on the student's record: <Link to={link} className="font-semibold text-primary-700 underline">open it</Link>.</> : "No details screen for this request."}</p>;
   return <Section title={SUBJECT_LABEL[type] ?? "Record"}>{body}</Section>;
 }

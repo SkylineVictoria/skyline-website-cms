@@ -6,7 +6,7 @@ import { docxToTemplateHtml } from "@/lib/docxImport";
 import { richPlainText, sanitizeRichHtml } from "../../../../../supabase/functions/_shared/rich-html";
 import { TEMPLATE_VARIABLES } from "../../../../../supabase/functions/_shared/template-variables";
 import { SECTION_TITLES as TITLES, type Section, type Sections } from "@/lib/templateSections";
-import type { LetterVariable } from "../../../../../supabase/functions/_shared/letter-variables";
+import type { LetterGroup, LetterVariable } from "../../../../../supabase/functions/_shared/letter-variables";
 import SearchableSelect from "@/components/ui/SearchableSelect";
 const LETTER_HINT: Record<Section, string> = {
   header: "Printed at the top of every page. A two-column table with its borders off puts the logo (Insert image, or paste) on the left and the office details on the right.",
@@ -30,9 +30,10 @@ const sectionFilled = (html: string) => Boolean(richPlainText(html).trim()) || /
  * picker. A header or footer can be filled from a saved preset (the preset's HTML is copied in), saved as one, or cleared; a Word
  * document can start the body. Pictures are uploaded to template-assets and linked by URL.
  */
-export default function DocumentSections({ value, onChange, onError, letterVariables, storageImages = false, letterhead = false }: {
+export default function DocumentSections({ value, onChange, onError, letterVariables, letterGroups, storageImages = false, letterhead = false }: {
   value: Sections; onChange: (patch: Partial<Sections>) => void; onError: (message: string) => void;
   /** Offer letters: {{variable}} chips from the registry instead of [Variables]. */ letterVariables?: readonly LetterVariable[];
+  /** SCHOLARSHIPS: the variable groups offered (letterGroupsFor the template's category). */ letterGroups?: readonly LetterGroup[];
   /** Pictures go to the template-assets bucket. */ storageImages?: boolean;
   /** LETTERHEAD-ON-DOCUMENTS: "Put on letterhead" is ticked: header and footer come from the letterhead (shown, not edited). */ letterhead?: boolean;
 }) {
@@ -127,7 +128,7 @@ export default function DocumentSections({ value, onChange, onError, letterVaria
         : presetBar(s)}
       {note[s] ? <p role="status" className="text-xs text-foreground-700">{note[s]}</p> : null}
       <RichTextEditor mode="document" value={value[key]} onChange={(html) => onChange({ [key]: html })} variables={letterVariables ? undefined : TEMPLATE_VARIABLES} minHeight={s === "body" ? 360 : 140}
-        letterVariables={letterVariables} storageImages={storageImages}
+        letterVariables={letterVariables} letterGroups={letterGroups} storageImages={storageImages}
         label={`${TITLES[s]} of the template`} testId={`section-editor-${s}`} placeholder={s === "body" ? "Write the document, or start from a Word document." : `The ${s} of every page (optional). ${EMPTY_NOTE[s]}`} />
     </section>;
   };

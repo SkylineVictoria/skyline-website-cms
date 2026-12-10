@@ -62,7 +62,8 @@ export function UnmappedTokens({ template, registry, onChange }: { template: Tem
  * "Preview with sample application" and "Test with application": the letter made from the template being edited, with the sample
  * values or a chosen application's real values, and the Variable check (value and source of each variable).
  */
-export function LetterTestDialog({ template, registry, mode: initial, onClose }: { template: Template; registry: readonly LetterVariable[]; mode: "sample" | "application"; onClose: () => void }) {
+export function LetterTestDialog({ template, registry, mode: initial, sampleOnly = false, onClose }: { template: Template; registry: readonly LetterVariable[]; mode: "sample" | "application";
+  /** SCHOLARSHIPS: the scholarship letter is not filled from an application: sample values only. */ sampleOnly?: boolean; onClose: () => void }) {
   const [mode, setMode] = useState(initial);
   const [search, setSearch] = useState("");
   const [apps, setApps] = useState<Awaited<ReturnType<typeof testApplications>> | null>(null);
@@ -82,9 +83,9 @@ export function LetterTestDialog({ template, registry, mode: initial, onClose }:
   const shownValues = mode === "sample" ? sampleValues(registry) : values?.values ?? null;
 
   return (
-    <Modal open title={mode === "sample" ? "Preview with sample application" : "Test with application"} width="max-w-6xl" onClose={onClose} footer={<Button variant="outline" onClick={onClose}>Close</Button>}>
+    <Modal open title={sampleOnly ? "Preview with sample values" : mode === "sample" ? "Preview with sample application" : "Test with application"} width="max-w-6xl" onClose={onClose} footer={<Button variant="outline" onClick={onClose}>Close</Button>}>
       <div className="space-y-3" data-testid="letter-test-dialog">
-        <div className="flex flex-wrap items-center gap-2 text-sm">
+        {sampleOnly ? null : <div className="flex flex-wrap items-center gap-2 text-sm">
           <button type="button" onClick={() => setMode("sample")} className={`rounded-md px-3 py-1.5 ${mode === "sample" ? "bg-primary-500 text-background-50" : "border border-background-300"}`}>Sample application</button>
           <button type="button" onClick={() => setMode("application")} className={`rounded-md px-3 py-1.5 ${mode === "application" ? "bg-primary-500 text-background-50" : "border border-background-300"}`} data-testid="letter-test-mode-application">A real application</button>
           {mode === "application" ? <>
@@ -95,7 +96,7 @@ export function LetterTestDialog({ template, registry, mode: initial, onClose }:
               {(apps ?? []).map((a) => <option key={a.id} value={a.id}>{a.reference} · {a.studentName || "Unnamed"} ({a.status.replaceAll("_", " ")})</option>)}
             </SearchableSelect>
           </> : null}
-        </div>
+        </div>}
         {error ? <p role="alert" className="text-sm text-red-700">{error}</p> : null}
         {shownValues ? (
           <div className="grid gap-4 lg:grid-cols-[minmax(0,1fr)_380px]">

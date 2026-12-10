@@ -2,7 +2,7 @@ import { supabase } from "@/pages/admin/lib/supabase";
 import { resolveTenantSite } from "@/lib/tenantSite";
 import { ruleNumber } from "@/lib/businessRules";
 import { isTemplateAsset } from "../../supabase/functions/_shared/rich-html";
-import { expandLetterBlocks, letterKeys, letterResolver, withChargeValues, withCourseValues, type LetterValue, type LetterVariable, type ManualFill } from "../../supabase/functions/_shared/letter-variables";
+import { LETTER_GROUPS, expandLetterBlocks, letterKeys, letterResolver, withChargeValues, withCourseValues, type LetterGroup, type LetterValue, type LetterVariable, type ManualFill } from "../../supabase/functions/_shared/letter-variables";
 
 /**
  * Offer letters (LOO): the variable registry, an application's values, student offer letter templates, pictures in the template-assets
@@ -11,6 +11,16 @@ import { expandLetterBlocks, letterKeys, letterResolver, withChargeValues, withC
 
 export const LETTER_CATEGORY = "student_offer_letter";
 export const TEMPLATE_ASSETS_BUCKET = "template-assets";
+/** SCHOLARSHIPS (client 2026-12-10): the scholarship letter, edited like the offer letter, made by the server when a scholarship is approved. */
+export const SCHOLARSHIP_LETTER_CATEGORY = "scholarship_letter";
+/** Student letters: sectioned templates with {{variables}}, an Active switch and never sent for signing from Documents & Signatures. */
+export const STUDENT_LETTER_CATEGORIES: readonly string[] = [LETTER_CATEGORY, SCHOLARSHIP_LETTER_CATEGORY];
+export const isStudentLetterCategory = (category: string | null | undefined) => STUDENT_LETTER_CATEGORIES.includes(category ?? "");
+// rule-policy: technical scholarships 2026-12-10 client (SCHOLARSHIPS): which variable groups each student letter offers; no configurable value.
+const SCHOLARSHIP_GROUPS: readonly LetterGroup[] = ["Student", "Course", "Institute", "Scholarship", "Page"];
+/** The variable groups a letter's editor offers: the scholarship letter its own five, every other letter all but Scholarship. */
+export const letterGroupsFor = (category: string | null | undefined): readonly LetterGroup[] =>
+  category === SCHOLARSHIP_LETTER_CATEGORY ? SCHOLARSHIP_GROUPS : LETTER_GROUPS.filter((g) => g !== "Scholarship");
 
 async function rpc<T>(name: string, args: Record<string, unknown> = {}): Promise<T> {
   const { data, error } = await supabase.rpc(name, args);

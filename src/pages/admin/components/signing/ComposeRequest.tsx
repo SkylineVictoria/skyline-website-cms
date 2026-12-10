@@ -15,7 +15,7 @@ import { richPlainText } from "../../../../../supabase/functions/_shared/rich-ht
 import { tokenReport, variableKeys } from "../../../../../supabase/functions/_shared/template-variables";
 import OfferLetterDrawer from "@/components/shared/application-status/OfferLetterDrawer";
 import { getStudent, type ApplicationRow } from "@/pages/admin/lib/businessData";
-import { LETTER_CATEGORY } from "@/lib/offerLetters";
+import { LETTER_CATEGORY, SCHOLARSHIP_LETTER_CATEGORY } from "@/lib/offerLetters";
 import { putPdfOnLetterhead } from "@/lib/letterheadDesigner";
 import { formatPhoneValues } from "../../../../../supabase/functions/_shared/validation/phone";
 
@@ -72,7 +72,8 @@ export default function ComposeRequest({ templates, templatesLoading = false, pr
   // Emails are not signed; every other active template whose "Used for" matches the person type is offered (its current version is what
   // "create" uses). 2026-11-21: the student offer letter is offered too (it was left out, so "A student" had an empty list): it needs
   // one of the student's applications and is prepared from it below.
-  const usable = useMemo(() => templates.filter((t) => t.status === "active" && t.category !== "application_form" && t.kind !== "email" && !ONBOARDING_KEYS.has(t.system_key ?? "")
+  // SCHOLARSHIPS: the scholarship letter is made and emailed when a scholarship is approved, never sent for signing.
+  const usable = useMemo(() => templates.filter((t) => t.status === "active" && t.category !== "application_form" && t.category !== SCHOLARSHIP_LETTER_CATEGORY && t.kind !== "email" && !ONBOARDING_KEYS.has(t.system_key ?? "")
     && (!subjectType || t.audience === "any" || t.audience === subjectType)), [templates, subjectType]);
   const template = usable.find((t) => t.id === templateId);
   const fromApplication = source === "template" && !!template && needsApplication(template);

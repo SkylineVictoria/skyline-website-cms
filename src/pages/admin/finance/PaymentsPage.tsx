@@ -23,6 +23,7 @@ import AssessmentsView from "@/pages/admin/finance/payments/AssessmentsView";
 import RefundsView from "@/pages/admin/finance/payments/RefundsView";
 import DebtView from "@/pages/admin/finance/payments/DebtView";
 import ReportsView from "@/pages/admin/finance/payments/ReportsView";
+import ScholarshipsView from "@/pages/admin/finance/payments/ScholarshipsView";
 
 type Preset = "today" | "7d" | "month" | "custom" | "all";
 const PAGE_SIZE = 25;
@@ -52,6 +53,7 @@ const VIEWS = [
   { id: "instalments", label: "Instalments", icon: "ri-calendar-todo-line", description: "Payment plan instalments: what is overdue, what is due this week, and every invoice of the plans." },
   { id: "balances", label: "Balances", icon: "ri-scales-3-line", description: "What each student owes on their payment plans." },
   { id: "credit_notes", label: "Credit notes", icon: "ri-file-reduce-line", description: "Credit notes on ledger invoices and their approvals." },
+  { id: "scholarships", label: "Scholarships", icon: "ri-award-line", description: "Scholarships on payment plans: approved by the RTO Manager, then the CEO; the schedule changes and the scholarship letters." },
   { id: "fees", label: "Conditional fees", icon: "ri-price-tag-3-line", description: "The fee library, the fees raised for students, and waivers." },
   { id: "assessments", label: "Enrolment changes", icon: "ri-exchange-line", description: "Financial assessments of withdrawals, deferments, suspensions and other enrolment changes." },
   { id: "refunds", label: "Refunds", icon: "ri-refund-2-line", description: "The refund register: assessed by the RTO Manager, approved by the CEO, paid by the Accountant." },
@@ -81,7 +83,7 @@ function FinanceView({ view }: { view: Exclude<ViewId, "received" | "instalments
     <RolesPanel roles={roles} />
     {view === "approvals" ? <ApprovalsView roles={roles} /> : view === "library" ? <LibraryView roles={roles} /> : view === "credit_notes" ? <CreditNotesView roles={roles} />
       : view === "fees" ? <FeesView roles={roles} /> : view === "assessments" ? <AssessmentsView roles={roles} /> : view === "refunds" ? <RefundsView roles={roles} />
-      : view === "debt" ? <DebtView roles={roles} /> : <ReportsView roles={roles} />}
+      : view === "debt" ? <DebtView roles={roles} /> : view === "scholarships" ? <ScholarshipsView roles={roles} /> : <ReportsView roles={roles} />}
   </div>;
 }
 

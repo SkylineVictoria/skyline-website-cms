@@ -2,7 +2,7 @@ import { useEffect, useId, useRef, useState, type MouseEvent } from "react";
 import LoadingState from "@/components/ui/LoadingState";
 import { BRACKET_TOKEN, isTokenName, MAX_IMAGE_CHARS, sanitizeRichHtml } from "../../../../supabase/functions/_shared/rich-html";
 import { lookupVariable, type TemplateVariable } from "../../../../supabase/functions/_shared/template-variables";
-import { CURLY_TOKEN, LETTER_GROUPS, isBlockMarker, parseCurly, unmappedTokens, type LetterVariable } from "../../../../supabase/functions/_shared/letter-variables";
+import { CURLY_TOKEN, isBlockMarker, parseCurly, unmappedTokens, type LetterGroup, type LetterVariable } from "../../../../supabase/functions/_shared/letter-variables";
 
 /** How the block markers read in the editor. */
 const BLOCK_LABELS: Record<string, string> = {
@@ -10,7 +10,7 @@ const BLOCK_LABELS: Record<string, string> = {
   "#if multiple_courses": "▸ Only when there are several courses", "#if gst": "▸ Only when a fee line has GST",
   "#if discount": "▸ Only for a course with a discount", "/if": "◂ End of the conditional part",
 };
-import { rehostImagesIn, uploadTemplateAsset } from "@/lib/offerLetters";
+import { letterGroupsFor, rehostImagesIn, uploadTemplateAsset } from "@/lib/offerLetters";
 import SearchableSelect from "@/components/ui/SearchableSelect";
 
 /* Offer letter variables: {{key}} text is shown as a chip (edited as one piece) and saved back as the text token. */
@@ -143,6 +143,7 @@ export default function RichTextEditor({
   mode = "cms",
   variables,
   letterVariables,
+  letterGroups,
   storageImages = false,
   label = "Rich text editor",
   testId,
@@ -159,6 +160,8 @@ export default function RichTextEditor({
   variables?: readonly TemplateVariable[];
   /** Offer letters: the {{group.key}} registry; variables are inserted as chips from the "Insert variable" picker. */
   letterVariables?: readonly LetterVariable[];
+  /** SCHOLARSHIPS: the variable groups the picker offers (default: every group but Scholarship; letterGroupsFor). */
+  letterGroups?: readonly LetterGroup[];
   /** Pictures go to the template-assets bucket (inserted, pasted or dropped), never into the HTML as base64. */
   storageImages?: boolean;
   label?: string;
@@ -943,7 +946,7 @@ export default function RichTextEditor({
             <input type="search" value={varSearch} onChange={(e) => setVarSearch(e.target.value)} placeholder="Search variables" aria-label="Search variables"
               className="mb-2 h-8 w-full rounded border border-background-300 bg-background-50 px-2 text-xs focus:border-primary-400 focus:outline-none" />
             <div className="max-h-[52vh] space-y-2 overflow-y-auto pr-1">
-              {registry.length === 0 ? <LoadingState variant="list" rows={4} label="Loading variables" /> : LETTER_GROUPS.map((group) => {
+              {registry.length === 0 ? <LoadingState variant="list" rows={4} label="Loading variables" /> : (letterGroups ?? letterGroupsFor(null)).map((group) => {
                 const q = varSearch.trim().toLowerCase();
                 const list = registry.filter((v) => v.group === group && (!q || `${v.label} ${v.key} ${v.group}`.toLowerCase().includes(q)))
                   // The logo from Website Settings comes first in Institute: it is what a header needs most.

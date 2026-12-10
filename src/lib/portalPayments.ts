@@ -6,6 +6,7 @@
 import { supabase } from "@/pages/admin/lib/supabase";
 import { paymentsAction } from "@/lib/signingApi";
 import { centsToDollars } from "@/lib/financeAdmin";
+import type { StudentScholarship } from "@/lib/scholarships";
 
 export const money = (cents: number | null | undefined) => centsToDollars(cents ?? 0);
 /** A date (YYYY-MM-DD...) as DD/MM/YYYY. */
@@ -42,7 +43,9 @@ export interface PortalCharge {
 export interface PortalPlan {
   id: string; version: number; status: "active" | "completed" | "on_hold"; planName: string | null; enrolmentId: string; courseCode: string | null; courseTitle: string | null;
   paused: boolean; acknowledgedVersion: number | null; acknowledgedAt: string | null;
-  lines: { totalPayableCents: number; chargesCents: number; paidCents: number; balanceCents: number; overdueCents: number; creditCents: number };
+  lines: { totalPayableCents: number; chargesCents: number; paidCents: number; balanceCents: number; overdueCents: number; creditCents: number;
+    /** SCHOLARSHIPS (client 2026-12-10): applied scholarships and the course fee before them. */ scholarshipCents?: number; courseFeeCents?: number };
+  /** SCHOLARSHIPS: the applied scholarships of the plan (their letter is a student-visible Qualification document). */ scholarships?: StudentScholarship[];
   instalments: PortalInstalment[]; payments?: PortalPayment[]; charges: PortalCharge[]; creditNotes: PortalCreditNote[]; invoices?: PlanInvoice[];
   versions: { version: number; reason: string | null; at: string }[];
 }

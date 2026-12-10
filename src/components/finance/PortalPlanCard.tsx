@@ -6,6 +6,7 @@ import {
   INSTALMENT_STATUS, INVOICE_STATUS, METHOD_LABEL, PLAN_STATUS, ddmmyyyy, money, tsDay,
   type PortalInstalment, type PortalInvoice, type PortalPlan,
 } from "@/lib/portalPayments";
+import { minus } from "@/lib/scholarships";
 
 const link = "text-xs font-semibold text-primary-700 hover:underline disabled:opacity-50";
 export const Pill = ({ status }: { status: string }) => { const s = INSTALMENT_STATUS[status];
@@ -13,7 +14,8 @@ export const Pill = ({ status }: { status: string }) => { const s = INSTALMENT_S
 const Sub = ({ title, children }: { title: string; children: ReactNode }) => <div className="mt-4"><h3 className="font-semibold text-foreground-900">{title}</h3>{children}</div>;
 const instalmentName = (i: PortalInstalment) => (i.kind === "charge" ? i.label || "Charge" : `Instalment ${i.n}`);
 
-export interface PlanHandlers { busy: string | null; onPayEarly: (i: PortalInstalment) => void; onInvoice: (invoiceId: string) => void; onReceipt: (paymentId: string) => void }
+export interface PlanHandlers { busy: string | null; onPayEarly: (i: PortalInstalment) => void; onInvoice: (invoiceId: string) => void; onReceipt: (paymentId: string) => void;
+  /** SCHOLARSHIPS: downloads a Qualification document shown to the student (the scholarship letter). */ onDocument?: (documentId: string) => void }
 
 /** The instalments. Without handlers (agents): status only, no invoice numbers, PDFs or buttons. */
 export function PlanSchedule({ plan, h }: { plan: PortalPlan; h?: PlanHandlers }) {
@@ -55,6 +57,9 @@ export default function PortalPlanCard({ plan, initialFees, otherInvoices, h, to
   const line = (label: string, value: string, strong = false) => <div className={`flex justify-between gap-3 py-0.5 ${strong ? "font-semibold" : ""}`}><span>{label}</span><span>{value}</span></div>;
   const payments = plan.payments ?? [];
   const charges = plan.charges.filter((c) => c.status !== "reversed");
+  // SCHOLARSHIPS (client 2026-12-10): course fee, each scholarship as its own line, then the tuition payable.
+  const scholarships = (plan.scholarships ?? []).filter((s) => s.status === "applied");
+  const sch = l.scholarshipCents ?? scholarships.reduce((n, s) => n + s.amountCents, 0);
   return <section className="rounded-xl border border-background-200 bg-white p-4 text-sm" data-testid="my-payment-plan-schedule">
     <div className="flex flex-wrap items-baseline justify-between gap-2">
       <h2 className="text-base font-semibold">{[plan.courseCode, plan.courseTitle].filter(Boolean).join(" ")}</h2>
@@ -64,12 +69,18 @@ export default function PortalPlanCard({ plan, initialFees, otherInvoices, h, to
     {plan.paused ? <p className="mt-2 rounded-md bg-sky-50 p-2 text-sky-900">Payments are paused while your enrolment change is assessed. Contact Student Services if you have questions.</p>
       : plan.status === "on_hold" ? <p className="mt-2 rounded-md bg-sky-50 p-2 text-sky-900">Your plan is on hold. The due dates move when it resumes.</p> : null}
     <div className="mt-3 grid gap-x-8 sm:grid-cols-2">
-      <div>{line("Tuition (payment plan)", money(l.totalPayableCents), true)}{l.chargesCents > 0 ? line("Other charges in the plan", money(l.chargesCents)) : null}
+      <div>{scholarships.length ? <div data-testid="my-scholarship-lines">{line("Course fee", money(l.courseFeeCents ?? l.totalPayableCents + sch))}
+        {scholarships.map((s) => <div key={s.id} className="flex justify-between gap-3 py-0.5 text-emerald-800"><span>Scholarship: {s.typeLabel}{s.name ? <span className="block text-xs text-foreground-600">{s.name}</span> : null}</span><span>{minus(s.amountCents)}</span></div>)}</div> : null}
+        {line("Tuition (payment plan)", money(l.totalPayableCents), true)}{l.chargesCents > 0 ? line("Other charges in the plan", money(l.chargesCents)) : null}
         {line("Paid so far", money(l.paidCents))}</div>
       <div>{line("Still to pay", money(l.balanceCents), true)}{l.overdueCents > 0 ? <div className="flex justify-between gap-3 py-0.5 font-semibold text-red-800"><span>Overdue now</span><span>{money(l.overdueCents)}</span></div> : null}
         {l.creditCents > 0 ? line("Credit on your account", money(l.creditCents)) : null}</div>
     </div>
     <PlanSchedule plan={plan} h={h} />
+    {scholarships.length ? <Sub title="Scholarships"><ul className="mt-1 divide-y divide-background-100">{scholarships.map((s) => <li key={s.id} className="flex flex-wrap items-center justify-between gap-2 py-1.5" data-testid="my-scholarship">
+      <span>{s.name} · {s.typeLabel}<span className="block text-xs text-foreground-600">{minus(s.amountCents)}{s.appliedAt ? ` · applied ${tsDay(s.appliedAt)}` : ""}</span></span>
+      {s.letterDocumentId && h.onDocument ? <button type="button" className={link} disabled={h.busy === `doc-${s.letterDocumentId}`} onClick={() => h.onDocument!(s.letterDocumentId!)} data-testid="my-scholarship-letter">Scholarship letter</button>
+        : <span className="text-xs text-foreground-600">Letter on its way</span>}</li>)}</ul></Sub> : null}
     {initialFees.length ? <Sub title="Initial fees (not part of tuition)"><p className="text-xs text-foreground-600">Application / enrolment and material fees. They are separate from your tuition and never deducted from it.</p>
       <InvoiceRows invoices={initialFees} h={h} /></Sub> : null}
     {otherInvoices.length ? <Sub title="Other invoices"><InvoiceRows invoices={otherInvoices} h={h} /></Sub> : null}

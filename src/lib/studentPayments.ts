@@ -5,6 +5,7 @@
 import { supabase } from "@/pages/admin/lib/supabase";
 import type { ConcessionType, InstalmentStatus, PaymentMethod } from "@/lib/studentPaymentsRules";
 import type { FinanceRoles } from "@/lib/financeAdmin";
+import type { Scholarship } from "@/lib/scholarships";
 import type { LetterValue } from "../../supabase/functions/_shared/letter-variables";
 
 export interface PlanLines {
@@ -112,12 +113,15 @@ export interface StaffPlan {
   enrolmentId: string; courseId: string | null; courseCode: string | null; courseTitle: string | null; enrolmentType: string | null; qualificationStatus: string | null;
   coeNumber: string | null; courseStartDate: string | null; courseEndDate: string | null; commencementDate: string | null; upfrontChoice: boolean; createdAt: string;
   activatedAt: string | null; paused: boolean; bankTransferAllowed: boolean; acknowledgedVersion: number | null; acknowledgedAt: string | null;
-  lines: { totalPayableCents: number; gstCents: number; chargesCents: number; paidCents: number; balanceCents: number; overdueCents: number; creditCents: number; reservedCents: number };
+  lines: { totalPayableCents: number; gstCents: number; chargesCents: number; paidCents: number; balanceCents: number; overdueCents: number; creditCents: number; reservedCents: number;
+    /** SCHOLARSHIPS: the applied scholarships, and the course fee before them (total payable + scholarships). */ scholarshipCents?: number; courseFeeCents?: number };
   checks: PlanChecks | null; overdue: OverdueCase | null; instalments: StaffInstalment[]; invoices: PlanInvoice[]; payments: StaffPayment[]; charges: FeeCharge[];
   creditNotes: PlanCreditNote[];
   variations: PlanVariation[]; versions: StaffVersion[];
   planNote: string | null; planNoteBy: string | null; planNoteAt: string | null; createdBy: string | null; updatedBy: string | null; activatedBy: string | null;
   templateId: string | null; templateVersion: number | null; bankTransferReason: string | null; looReviewNeeded: boolean; issueDaysBefore: number | null;
+  /** SCHOLARSHIPS (client 2026-12-10): every scholarship of the plan (staff: all statuses). */
+  scholarships?: Scholarship[];
 }
 export interface LibraryPlanOption { id: string; name: string; version: number; amountCents: number; frequency: string; totalCents: number; instalments: number | null;
   /** PLAN-SIDE (owner 2026-12-10): coe, voe or both; the list holds only plans matching the student's side. */

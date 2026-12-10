@@ -2,6 +2,7 @@
 // difference) with the database's checks: activation needs a difference of 0 and no blocking check. The initial fees (enrolment and
 // material) are separate non-tuition fees and are never taken off the tuition.
 import type { LooTuition, PlanChecks, StaffPlan } from "@/lib/studentPayments";
+import { minus } from "@/lib/scholarships";
 import { money } from "./format";
 
 const Stat = ({ label, value, hint, tone }: { label: string; value: string; hint?: string; tone?: "ok" | "bad" }) =>
@@ -29,14 +30,27 @@ export function PlanChecksPanel({ checks, loo }: { checks: PlanChecks | null; lo
   </div>;
 }
 
-/** An active plan's money: payable, paid, balance, overdue, credit. */
+/** SCHOLARSHIPS (client 2026-12-10): course fee, each applied scholarship as its own line ("Scholarship: Merit −$2,000.00") and the total payable. */
+export function ScholarshipLines({ plan }: { plan: StaffPlan }) {
+  const applied = (plan.scholarships ?? []).filter((s) => s.status === "applied");
+  const l = plan.lines; const sch = l.scholarshipCents ?? applied.reduce((n, s) => n + s.amountCents, 0);
+  if (!applied.length && !sch) return null;
+  const line = (label: string, value: string, strong = false, key?: string) => <div key={key} className={`flex justify-between gap-3 ${strong ? "font-semibold" : ""}`}><span>{label}</span><span>{value}</span></div>;
+  return <div className="max-w-md rounded-lg border border-emerald-200 bg-emerald-50/60 p-3 text-sm" data-testid="payments-scholarship-lines">
+    {line("Course fee (tuition before scholarships)", money(l.courseFeeCents ?? l.totalPayableCents + sch))}
+    {applied.map((s) => line(`Scholarship: ${s.typeLabel}${s.name ? ` (${s.name})` : ""}`, minus(s.amountCents), false, s.id))}
+    {line("Total payable", money(l.totalPayableCents), true)}
+  </div>;
+}
+
+/** An active plan's money: payable, paid, balance, overdue, credit; with scholarships, their lines above. */
 export function PlanMoney({ plan }: { plan: StaffPlan }) {
   const l = plan.lines;
-  return <div className="grid gap-2 sm:grid-cols-5" data-testid="payments-lines">
+  return <div className="space-y-2"><ScholarshipLines plan={plan} /><div className="grid gap-2 sm:grid-cols-5" data-testid="payments-lines">
     <Stat label="Tuition payable" value={money(l.totalPayableCents)} hint={l.gstCents > 0 ? `incl. GST ${money(l.gstCents)}` : "GST-free"} />
     <Stat label="Paid (Qualification)" value={money(l.paidCents)} hint={l.chargesCents > 0 ? `Other charges ${money(l.chargesCents)}` : undefined} />
     <Stat label="Balance" value={money(l.balanceCents)} />
     <Stat label="Overdue" value={money(l.overdueCents)} tone={l.overdueCents > 0 ? "bad" : undefined} />
     <Stat label="Credit" value={money(l.creditCents)} hint={l.reservedCents > 0 ? `${money(l.reservedCents)} reserved for a refund` : undefined} />
-  </div>;
+  </div></div>;
 }

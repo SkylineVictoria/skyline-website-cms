@@ -9,6 +9,7 @@ import { useLocation, useNavigate } from "react-router-dom";
 import Drawer from "@/components/ui/Drawer";
 import { PortalModal } from "@/pages/agency/components/PortalUI";
 import FeeRequestForm from "@/components/support/FeeRequestForm";
+import { openQualificationDocument } from "@/lib/qualification";
 import PortalPlanCard, { InvoiceRows, type PlanHandlers } from "@/components/finance/PortalPlanCard";
 import {
   STAGE_LABEL, acknowledgePlan, earlyAmount, confirmMyPayment, ddmmyyyy, downloadInvoice, downloadReceipt, isInitialFees, linkCheckout, linkConfirm, money, myInvoices, myNotices,
@@ -104,7 +105,8 @@ export default function MyPayments() {
   const payEarly = (i: PortalInstalment) => { setEarly(null); void start(`early-${i.id}`, () => payInstalmentEarly(i.id, back())); };
   const pdf = async (key: string, run: () => Promise<void>) => { setBusy(key); setError(""); try { await run(); } catch (e) { setError(e instanceof Error ? e.message : "The PDF could not be made."); } finally { setBusy(null); } };
   const ack = async (p: PortalPlan) => { setBusy(`ack-${p.id}`); setError(""); try { await acknowledgePlan(p.id, p.version); await load(); } catch (e) { setError(e instanceof Error ? e.message : "Could not save."); } finally { setBusy(null); } };
-  const h: PlanHandlers = { busy, onPayEarly: setEarly, onInvoice: (id) => void pdf(`inv-${id}`, () => downloadInvoice(id)), onReceipt: (id) => void pdf(`rec-${id}`, () => downloadReceipt(id)) };
+  const h: PlanHandlers = { busy, onPayEarly: setEarly, onInvoice: (id) => void pdf(`inv-${id}`, () => downloadInvoice(id)), onReceipt: (id) => void pdf(`rec-${id}`, () => downloadReceipt(id)),
+    onDocument: (id) => void pdf(`doc-${id}`, () => openQualificationDocument(id)) };
 
   if (!data && !error) return <p className="text-sm text-foreground-600">Loading your payments…</p>;
   const plans = data?.plans ?? [];

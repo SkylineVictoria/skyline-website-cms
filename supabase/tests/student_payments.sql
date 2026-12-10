@@ -779,7 +779,8 @@ select is(jsonb_array_length(public.finance_report_admin('settings')->'warnings'
 select is((select bool_or(jsonb_array_length(x->'rows') > 0) from jsonb_array_elements(public.finance_report_admin('report', jsonb_build_object('kind', 'support', 'day', pg_temp.today()))->'sheets') x),
   true, 'REPORTS the Accountant generates the Student Support report (invoices issued)');
 select is((select string_agg(x->>'name', ',') from jsonb_array_elements(public.finance_report_admin('report', jsonb_build_object('kind', 'accountant', 'day', pg_temp.today()))->'sheets') x),
-  'Payments,Allocations,Credits,Refunds,Write-offs,Fees,Exceptions,05B Credit notes,Scholarships,05C Enrolment changes,05D Refunds,05E Bad debt,05F Conditional fees', 'REPORTS the Accountant report''s worksheets');
+  'Payments,Allocations,Credits,Refunds,Write-offs,Fees,Exceptions,05B Credit notes,Scholarships,05C Enrolment changes,05D Refunds,05E Bad debt,05F Conditional fees,ACM Commission transactions,ACM Batches,ACM Payments and recovery',
+  'REPORTS the Accountant report''s worksheets (the ACM set 20261211003000)');
 select pg_temp.as_user('a9100000-0000-0000-0000-000000000013');
 select pg_temp.put('tk', (public.portal_fee_request('hardship', 'ZZ need more time', 'ZZ lost my job', '[]'::jsonb, pg_temp.v('q3'), null)->>'id'));
 select is((select category || '|' || topic || '|' || enrolment_id::text from public.support_tickets where id = pg_temp.v('tk')), 'fees_payments|hardship|' || pg_temp.v('q3'), 'CONTACT a Fees & payments ticket with its topic');

@@ -9,9 +9,7 @@ import { Modal } from "@/pages/admin/components/ui";
 import { supabase } from "@/pages/admin/lib/supabase";
 import { toMin, useWeekAvailability, WEEK_DAYS } from "@/pages/admin/lib/weekClasses";
 import { addTrainerToCourse, courseTrainerCandidates, resolveCourse, splitTrainers, useCourseTrainers, useTrainerHours } from "@/pages/admin/lib/courseTrainers";
-import { TrainerOptions } from "@/pages/admin/lib/courseTrainersUi";
-import { courseRoomCandidates, kindOfClass, useCourseLocations } from "@/pages/admin/lib/courseLocations";
-import { RoomOptions } from "@/pages/admin/lib/courseLocationsUi";
+import { courseRoomCandidates } from "@/pages/admin/lib/courseLocations";
 
 interface Slot { date: string; start: string; end: string; rooms: string[]; trainers: string[] }
 interface Session { id: string; date: string; start: string; end: string; roomId: string | null; trainerId: string | null; unitCode: string | null; unitEnds?: string | null }
@@ -64,7 +62,6 @@ export default function RescheduleClassDialog({ sessionId, onClose, onDone }: { 
   // COURSE-LOCATIONS / AUTO-TRAINER (owner, 2026-12-08): rooms ordered by course_room_candidates and trainers split by
   // course_trainer_candidates for the picked date and time ("Free – this course" with hours, "Busy or over hours", "Other trainers").
   // rule-policy: technical auto-trainer 2026-12-08 owner (AUTO-TRAINER): picker order and warnings only; the database checks the move.
-  const courseLocs = useCourseLocations(classBatch ? { batchId: classBatch } : undefined);
   const [courseId, setCourseId] = useState<string | null>(null);
   useEffect(() => { if (classBatch) void resolveCourse({ batchId: classBatch }).then(setCourseId); }, [classBatch]);
 
@@ -137,7 +134,6 @@ export default function RescheduleClassDialog({ sessionId, onClose, onDone }: { 
   // rule-policy: technical reschedule-cascade 2026-12-03 owner (RESCHEDULE-CASCADE): one field at a time; the later fields hide and come back with only what is free; no configurable value.
   const pickDay = (fn: () => void) => { fn(); setStart(""); setRoomId(""); setTrainerId(""); setError(""); };
   const pickStart = (v: string) => { setStart(v); setRoomId(""); setTrainerId(""); setError(""); };
-  const pickRoom = (v: string) => { setRoomId(v); setTrainerId(""); setError(""); };
   // the batch's sessions in that week (the week view), the moved class shown at its new place
   const [weekRows, setWeekRows] = useState<{ id: string; date: string; start: string; end: string; roomId: string | null; trainerId: string | null }[]>([]);
   useEffect(() => {
@@ -175,6 +171,50 @@ export default function RescheduleClassDialog({ sessionId, onClose, onDone }: { 
     .sort((a, b) => (candRank.get(a.id) ?? 1e6) - (candRank.get(b.id) ?? 1e6));
   const trainersShown = trainerId && !trainerList.some((x) => x.id === trainerId) ? [...av.staff.filter((x) => x.id === trainerId), ...trainerList] : trainerList;
   const trainerBusy = trainerId ? splitTrainers(trainersShown.filter((x) => trainerList.some((y) => y.id === x.id)), courseTrainers, { all: av.staff, hours: trainerHours, classHours: minutes / 60, freeIds: cand?.trainers }).busy.find((t) => t.id === trainerId) : undefined;
+  // RESCHEDULE-CARDS (owner, 2026-12-10: "make the view like this in reschedule", the batch week's trainer / room drawer): rooms and trainers
+  // as cards, "free" in green, the class's own marked "on this class now"; the course's trainers that are not free then and the class's
+  // current trainer / room stay listed in red with why, never hidden. When a start is picked, the class's own room and trainer are kept
+  // when free, else the first free one is picked.
+  // rule-policy: technical reschedule-cards 2026-12-10 owner (RESCHEDULE-CARDS): layout and the default pick only; the database checks the move. No configurable value.
+  const confirmedIds = courseTrainers.filter((x) => x.status === "confirmed").map((x) => x.staffId);
+  const freeTrainerIds = new Set(trainerList.map((x) => x.id));
+  const freeRoomIds = new Set(roomList.map((x) => x.id));
+  const nameOfStaff = (id: string) => av.staff.find((x) => x.id === id)?.name ?? courseTrainers.find((x) => x.staffId === id)?.name ?? "Trainer";
+  type Card = { id: string; name: string; free: boolean; why: string; now: boolean; tag: string };
+  const trainerCards: Card[] = !start ? [] : (() => {
+    const ids = [...new Set([...(confirmedIds.length ? confirmedIds.filter((id) => freeTrainerIds.has(id) || av.staff.some((x) => x.id === id)) : trainerList.map((x) => x.id)), ...(s?.trainerId ? [s.trainerId] : [])])];
+    return ids.map((id) => {
+      const ct = courseTrainers.find((x) => x.staffId === id);
+      const off = !!confirmedIds.length && !confirmedIds.includes(id);
+      const left = ct?.staffStatus && ct.staffStatus !== "active";
+      const free = freeTrainerIds.has(id) && !off;
+      return { id, name: nameOfStaff(id), free, now: id === s?.trainerId, tag: shared("trainer", id) ? "shared · may be taken" : "",
+        why: left ? "no longer active" : off ? "no longer on this course" : free ? "" : "busy then" };
+    }).sort((a, b) => Number(b.free) - Number(a.free) || Number(b.now) - Number(a.now));
+  })();
+  const roomCards: Card[] = !start ? [] : (() => {
+    const list = [...roomsShown.map((r) => ({ id: r.id, name: r.name })), ...(s?.roomId && !roomsShown.some((r) => r.id === s.roomId) ? [{ id: s.roomId, name: roomInfo.get(s.roomId)?.name ?? "Room" }] : [])];
+    return list.map((r) => ({ id: r.id, name: r.name, free: freeRoomIds.has(r.id), now: r.id === s?.roomId, tag: shared("room", r.id) ? "shared · may be taken" : "", why: freeRoomIds.has(r.id) ? "" : "busy then" }))
+      .sort((a, b) => Number(b.free) - Number(a.free));
+  })();
+  const pickKey = start ? `${mode}|${date}|${weekday}|${start}|${roomCards.filter((c) => c.free).map((c) => c.id).join(",")}|${trainerCards.filter((c) => c.free).map((c) => c.id).join(",")}` : "";
+  useEffect(() => {
+    if (!pickKey) return;
+    const pick = (cards: Card[], cur: string, own: string | null | undefined) => (cards.some((c) => c.free && c.id === cur) ? cur : cards.find((c) => c.free && c.id === own)?.id ?? cards.find((c) => c.free)?.id ?? "");
+    setRoomId((cur) => pick(roomCards, cur, s?.roomId));
+    setTrainerId((cur) => pick(trainerCards, cur, s?.trainerId));
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- keyed on the start and the free rooms / trainers then
+  }, [pickKey]);
+  const cardList = (kind: "room" | "trainer", title: string, cards: Card[], value: string, onPick: (id: string) => void) => <fieldset className="space-y-1.5" data-testid={`reschedule-${kind}s`}>
+    <legend className="mb-1 text-sm font-semibold text-foreground-900">{title}</legend>
+    {cards.map((c) => <label key={c.id} className={`flex items-start gap-2 rounded-lg border px-3 py-2 text-sm ${!c.free ? "cursor-not-allowed border-red-200 bg-red-50 text-foreground-500"
+      : value === c.id ? "border-emerald-500 bg-emerald-50" : "cursor-pointer border-background-200 hover:bg-background-50"}`} data-testid={`reschedule-${kind}`}>
+      <input type="radio" name={`reschedule-${kind}`} className="mt-0.5" checked={value === c.id} disabled={!c.free} onChange={() => onPick(c.id)} />
+      <span className="min-w-0 flex-1"><b className="text-foreground-900">{c.name}</b> <span className={c.free ? "text-emerald-800" : "text-red-800"}>{c.free ? "· free" : `· ${c.why}`}</span>
+        {c.tag ? <span className="text-amber-800"> · {c.tag}</span> : null}</span>
+      {c.now ? <span className="rounded bg-sky-100 px-1.5 py-0.5 text-[10px] font-bold uppercase text-sky-800">On this class now</span> : null}</label>)}
+    {!cards.some((c) => c.free) ? <p className="text-sm text-red-800">{kind === "room" ? "No room" : "None of the course's trainers"} is free then: pick another time.</p> : null}
+  </fieldset>;
   const reasonLabel = reasons.find((r) => r.key === reason)?.label ?? reason;
   const tooLate = mode === "once" && !!s?.unitEnds && !!date && date > s.unitEnds.slice(0, 10);
   const ready = !tooLate && !!s && !!start && !!roomId && !!trainerId && (mode === "once" ? !!date && !!reason : !!reasonLabel.trim());
@@ -262,14 +302,10 @@ export default function RescheduleClassDialog({ sessionId, onClose, onDone }: { 
       </section>
 
       {start ? <section>{step(3, "Where and who", !!roomId && !!trainerId)}
-        <div className="grid gap-2 sm:grid-cols-2">
-          <label className="text-xs font-semibold text-foreground-700">Room<select className={field} value={roomId} onChange={(e) => pickRoom(e.target.value)}>
-            <option value="">{roomList.length ? "Pick a free room" : "No room free then"}</option>
-            <RoomOptions list={roomsShown} course={courseLocs} useFor={kindOfClass(classType)} extra={(r) => ({ suffix: sharedLabel("room", r.id) })} /></select></label>
-          <label className="text-xs font-semibold text-foreground-700">Trainer<select className={field} value={trainerId} disabled={!roomId} onChange={(e) => { setTrainerId(e.target.value); setError(""); void addTrainerToCourse(classBatch ? { batchId: classBatch } : undefined, e.target.value, courseTrainers); }}>
-            <option value="">{!roomId ? "Pick the room first" : trainerList.length ? "Pick a free trainer" : "No trainer free then"}</option>
-            <TrainerOptions list={trainersShown} all={av.staff} hours={trainerHours} classHours={minutes / 60} freeIds={cand?.trainers} course={courseTrainers} extra={(x) => ({ suffix: sharedLabel("trainer", x.id) })} /></select>
-            {trainerBusy ? <span className="mt-1 block text-[11px] font-normal text-amber-800" role="status"><i className="ri-alert-line mr-0.5" aria-hidden="true" />{trainerBusy.why === "over hours" ? "Over their weekly teaching hours that week." : "Busy then. You can still pick them; the save checks it."}</span> : null}</label>
+        <div className="space-y-4">
+          {cardList("trainer", "Trainer", trainerCards, trainerId, (id) => { setTrainerId(id); setError(""); void addTrainerToCourse(classBatch ? { batchId: classBatch } : undefined, id, courseTrainers); })}
+          {cardList("room", "Room", roomCards, roomId, (id) => { setRoomId(id); setError(""); })}
+          {trainerBusy ? <p className="text-[11px] text-amber-800" role="status"><i className="ri-alert-line mr-0.5" aria-hidden="true" />{trainerBusy.why === "over hours" ? "Over their weekly teaching hours that week." : "Busy then; the save checks it."}</p> : null}
         </div>
       </section> : null}
 
@@ -283,7 +319,8 @@ export default function RescheduleClassDialog({ sessionId, onClose, onDone }: { 
       {start && roomId && trainerId ? <div className="rounded-lg border border-primary-200 bg-primary-50 px-3 py-2" data-testid="reschedule-summary">
         <p className="text-[11px] font-semibold uppercase tracking-wide text-primary-700">Moves to</p>
         <p className="font-semibold text-foreground-950">{newWhen} · {clock(start)}–{clock(end)}</p>
-        <p className="truncate text-xs text-foreground-700">{roomName(roomId) ?? "—"} · {staffName(trainerId) ?? "—"} · same {minutes / 60} h</p>
+        <p className="text-xs text-foreground-700">Trainer: {trainerId === s.trainerId ? <>{staffName(trainerId) ?? "—"} (stays)</> : <><span className="line-through">{s.trainerId ? nameOfStaff(s.trainerId) : "none"}</span> → <b>{staffName(trainerId) ?? "—"}</b></>}</p>
+        <p className="text-xs text-foreground-700">Room: {roomId === s.roomId ? <>{roomName(roomId) ?? "—"} (stays)</> : <><span className="line-through">{roomName(s.roomId) ?? "none"}</span> → <b>{roomName(roomId) ?? "—"}</b></>} · same {minutes / 60} h</p>
       </div> : null}
 
       {mode === "once" && weekRows.length ? (() => {

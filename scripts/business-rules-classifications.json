@@ -6987,5 +6987,20 @@
       "fe08b2ec4a87272ba3788f3db7485efd8507cc44ec0839959ea8a9096ba17b15",
       "ffd0480f9a5590b8c691c2ab19cee991a704c014005dbf82973775fceb561a48"
     ]
+  },
+  {
+    "type": "technical",
+    "id": "reschedule-cards",
+    "reason": "RESCHEDULE-CARDS + CLASS-STAFF-FIRST (owner 2026-12-10): trainer / room cards in Reschedule a class (free or why not, on this class now, default pick of the class own when free) and the batch week showing the booked classes trainer / room. Display only; the database checks every move. No configurable value.",
+    "fingerprints": [
+      "d39cfff97183318241c633b3ca82ed809f4d09f83e5ecd0cda73b9b65a884671",
+      "9efca827ffe728ef1304a1bb651351208a67dd7642ff9af6c35fc02e9b7eeb64",
+      "4c19b7db935be8d6deac3d6ea84749f6f01a04a6330bc1203f65dcd1ee6e006f",
+      "74d3a3e419a89a59053e4cae7f28fb4d75ed9325924343f5d7c0c751dda87e66",
+      "335af0ee40a82aff3c3f2fa31465a5477be37e386625e68a3a68a8893c97d28c",
+      "2a05a868b99af8400b641c2c469cc49463dd86669e9b9cd00a0c7ea9cf07f51f",
+      "8fbf60ccc5cc15b433a0b8892800c7928a598df39880412d7662b0d21df4d9ea",
+      "b236fdacb676aa8e0a59627609a1d178e4d5f797ac4e3ab7476fa5ebc50ef491"
+    ]
   }
 ]

@@ -7,7 +7,7 @@ do $hosted_guard$ begin if (select system_identifier from pg_control_system()) =
 -- denial, the CEO's cross-agency reassignment (RTO Manager then CEO) and the client clarifications of 10 Dec (Q2 recovery authority,
 -- Q3 cycles and invoice terms, Q4 AUD, Q10 Standard 4 previous-study rule with its own UAT cases). Fixtures only; rolled back.
 -- Run: node scripts/lab/staff-lab.mjs sql
-select plan(223);
+select plan(235);
 
 create temp table t(k text primary key, v text);
 grant all on t to public;
@@ -565,7 +565,7 @@ select pg_temp.as_user(pg_temp.v('u_acct'));
 select pg_temp.put('txB', public.acm_tax_save(pg_temp.v('B'), '{"treatment": "na", "effectiveFrom": "2025-01-01", "note": "F04: not GST registered"}')->>'id');
 select public.acm_payment_reconcile(pg_temp.v('pt3'), 'Bank statement line pt3');
 select pg_temp.as_postgres();
-select is((select eligibility_status || ':' || hold_reason from pg_temp.txn('alt3')), 'held:No confirmed commission rate (CEO)', 'a draft rate (e.g. from the F04) pays nothing until the CEO confirms it');
+select is((select eligibility_status || ':' || hold_reason from pg_temp.txn('alt3')), 'held:No confirmed commission rate (CEO)', 'a draft rate change pays nothing until the CEO confirms it');
 select pg_temp.as_user(pg_temp.v('u_ceo'));
 select public.acm_rate_confirm(pg_temp.v('rvB'), null, null);
 select pg_temp.as_postgres();
@@ -836,6 +836,42 @@ select pg_temp.as_user(pg_temp.v('ua_admin'));
 select matches(pg_temp.probe('select public.acm_admin_registers()'), '^refused: Commission data is for SLIT', 'PER-T05 agency users never read the staff registers');
 select is(jsonb_typeof(public.acm_portal_templates()), 'array', 'the agency reads only its own report templates');
 select pg_temp.as_postgres();
+
+-- ================================================================================================ CEO answers (10 Dec 2026): tuition only; F04 rate / GST confirmed
+-- signed F04 / P06 fixtures: signing the onboarding row fires acm_onboarding_signed
+insert into public.agencies(id, name, code, registration_number) values
+ ('c8a00000-0000-0000-0000-000000000004', 'ZZ ACM Agency D', 'ZZ-ACM-D', 'DREG-0004'),
+ ('c8a00000-0000-0000-0000-000000000005', 'ZZ ACM Agency E', 'ZZ-ACM-E', 'EREG-0005'),
+ ('c8a00000-0000-0000-0000-000000000006', 'ZZ ACM Agency F', 'ZZ-ACM-F', 'FREG-0006');
+insert into public.agents(id, business_id, full_name, email, role, status) select ('c9b00000-0000-0000-0000-00000000000' || n)::uuid, ('c8a00000-0000-0000-0000-00000000000' || n)::uuid, 'ZZ ACM Agent ' || n, 'acm.agent' || n || '@example.test', 'agent', 'Inactive' from generate_series(4, 6) n;
+insert into hr.sign_requests(id, title, recipient_name, recipient_email, original_path, original_hash, state, created_by, reference)
+ select ('c9c00000-0000-0000-0000-00000000000' || n)::uuid, 'Agent agreement', 'ZZ ACM Agent ' || n, 'acm.agent' || n || '@example.test', 'c9c00000-0000-0000-0000-00000000000' || n || '/original.pdf', repeat('c', 64), 'sent', 'a8a00000-0000-0000-0000-000000000003', 'ZZ-ACM-ONB-' || n from generate_series(4, 6) n;
+insert into public.agency_onboarding(id, agency_id, agent_id, request_id, kind, form_pages, commission_percent, commission_gst, answers, commencement_date, expiry_date) values
+ ('c9a00000-0000-0000-0000-000000000004', 'c8a00000-0000-0000-0000-000000000004', 'c9b00000-0000-0000-0000-000000000004', 'c9c00000-0000-0000-0000-000000000004', 'business', 2, 30, 'exclusive', '{}', '2026-01-01', '2027-12-31'),
+ ('c9a00000-0000-0000-0000-000000000005', 'c8a00000-0000-0000-0000-000000000005', 'c9b00000-0000-0000-0000-000000000005', 'c9c00000-0000-0000-0000-000000000005', 'business', 2, null, null, '{}', '2026-01-01', '2027-12-31'),
+ ('c9a00000-0000-0000-0000-000000000006', 'c8a00000-0000-0000-0000-000000000006', 'c9b00000-0000-0000-0000-000000000006', 'c9c00000-0000-0000-0000-000000000006', 'business', 2, null, null, '{"agent_gst_registered": "No"}', '2026-01-01', '2027-12-31');
+update public.agency_onboarding set signed_at = '2026-01-02 10:00+11' where id::text like 'c9a00000-%';
+select is((select rv.status || ':' || rv.source || ':' || c.percent from public.acm_rate_versions rv join public.acm_rate_categories c on c.rate_version_id = rv.id and c.category = 'tuition'
+  where rv.agency_id = 'c8a00000-0000-0000-0000-000000000004'), 'confirmed:f04:30.00', 'CEO 10 Dec the signed F04 rate (30%) is seeded CONFIRMED, not a draft');
+select is((select rv.status || ':' || c.percent from public.acm_rate_versions rv join public.acm_rate_categories c on c.rate_version_id = rv.id and c.category = 'tuition'
+  where rv.agency_id = 'c8a00000-0000-0000-0000-000000000005'), 'confirmed:35.00', 'CEO 10 Dec a signed F04 without a % gets the default 35% tuition, confirmed');
+select is((select string_agg(c.category || '=' || c.enabled || '/' || c.percent, ',' order by c.category) from public.acm_rate_versions rv join public.acm_rate_categories c on c.rate_version_id = rv.id
+  where rv.agency_id = 'c8a00000-0000-0000-0000-000000000004'), 'enrolment=false/0.00,material=false/0.00,tuition=true/30.00', 'CEO 10 Dec commission on tuition only: enrolment and material off');
+select is((select status || ':' || treatment from public.acm_tax_profiles where agency_id = 'c8a00000-0000-0000-0000-000000000004'), 'verified:exclusive', 'CEO 10 Dec the F04 GST exclusive choice is seeded VERIFIED');
+select is((select status || ':' || treatment from public.acm_tax_profiles where agency_id = 'c8a00000-0000-0000-0000-000000000006'), 'verified:na', 'CEO 10 Dec an F04 "not GST registered" answer is seeded VERIFIED (no GST)');
+select is((select status from public.acm_tax_profiles where agency_id = 'c8a00000-0000-0000-0000-000000000005'), 'draft', 'a F04 without a GST choice stays pending accountant confirmation');
+select throws_ok($$insert into public.acm_rate_categories(rate_version_id, category, enabled, percent) select id, 'material', true, 5 from public.acm_rate_versions where agency_id = 'c8a00000-0000-0000-0000-000000000004'$$,
+  '23514', null, 'CEO 10 Dec material fees are never commissionable (database)');
+select pg_temp.as_user(pg_temp.v('u_ceo'));
+select matches(pg_temp.probe($$select public.acm_rate_save('c8a00000-0000-0000-0000-000000000004', '{"effectiveFrom": "2026-06-01", "reason": "x", "categories": {"tuition": {"enabled": true, "percent": 30}, "enrolment": {"enabled": true, "percent": 10}}}')$$),
+  '^refused: Commission is on tuition fees only', 'CEO 10 Dec a later rate change cannot make enrolment fees commissionable');
+select pg_temp.as_postgres();
+-- client Q3 / Q4: monthly cutoff = last calendar day; rolling 30-day reporting per agreement; first business day reminder; AUD only
+select is(public.acm_cycle('c8a00000-0000-0000-0000-000000000005', '2027-02-14')->>'end', '2027-02-28', 'Q3 monthly cycle: cutoff on the last calendar day of the month');
+insert into public.acm_agency_configs(agency_id, frequency) values ('c8a00000-0000-0000-0000-000000000004', 'rolling_30');
+select is(public.acm_cycle('c8a00000-0000-0000-0000-000000000004', '2027-02-14')->>'start', '2027-01-16', 'Q3 rolling 30-day reporting set per agreement (30 days up to the day)');
+select is(public.acm_add_business_days('2027-01-31', 1), '2027-02-01'::date, 'Q3 the preparation reminder falls on the first business day after the cutoff');
+select throws_ok($$insert into public.acm_agency_configs(agency_id, currency) values ('c8a00000-0000-0000-0000-000000000004', 'usd')$$, '23514', null, 'Q4 commissions are in AUD only (the currency field is kept)');
 
 select * from finish();
 rollback;

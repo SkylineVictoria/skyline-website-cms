@@ -1436,6 +1436,76 @@ begin
    perform pg_temp.chk('catch-up-delivery', 'leave class moves: the trainer''s classes on the leave days are listed for the wizard',
     exists (select 1 from jsonb_array_elements(hr.leave_trainer_classes(v_tr, v_today + 3, v_today + 3)) x where (x->>'id')::uuid = c3));
    perform pg_temp.chk('catch-up-delivery', 'reschedule board is refused to anonymous callers', not has_function_privilege('anon', 'public.class_reschedule_board(integer)', 'execute'));
+   -- SCHEDULE-REQUESTS (owner 2026-12-10, 20261211020000): a trainer's reschedule waits for an Admin; a student's leave is approved by an Admin
+   -- and starts their register line as Excused
+   declare c4 uuid; v_rq jsonb; v_id uuid; v_pu2 uuid; v_ab jsonb; v_reg jsonb; begin
+    insert into public.class_sessions(session_date, start_time, end_time, session_type, unit_id, status, trainer_id, unit_batch_id, intake_id, batch_id)
+     values (v_today + 5, '19:30', '23:30', 'theory', bq, 'scheduled', v_tr, ud, ia, kd) returning id into c4;
+    perform pg_temp.chk('schedule-requests', 'the request functions are refused to anonymous callers',
+     not has_function_privilege('anon', 'public.class_reschedule_submit(text,jsonb)', 'execute') and not has_function_privilege('anon', 'public.class_reschedule_decide(uuid,boolean,text,jsonb)', 'execute')
+     and not has_function_privilege('anon', 'public.class_reschedule_requests_list()', 'execute') and not has_function_privilege('anon', 'public.portal_absence_request(date,date,text,text)', 'execute')
+     and not has_function_privilege('anon', 'public.student_absence_decide(uuid,boolean,text)', 'execute') and not has_function_privilege('authenticated', 'public.student_absence_on(uuid,date)', 'execute'));
+    perform set_config('request.jwt.claims', json_build_object('sub', 'ce000000-0000-0000-0000-0000000000b1', 'role', 'authenticated')::text, true);
+    begin perform public.class_reschedule('later', jsonb_build_object('sessionId', c4, 'reason', 'trainer_sick')); v_e := 'none'; exception when others then v_e := sqlerrm; end;
+    perform pg_temp.chk('schedule-requests', 'a trainer cannot move a class directly any more', v_e like 'Your reschedule needs an Admin%', v_e);
+    begin perform public.class_reschedule_from_here(c4, 1, '09:00', null, null, 'x'); v_e := 'none'; exception when others then v_e := sqlerrm; end;
+    perform pg_temp.chk('schedule-requests', '...nor every class from here', v_e like 'Your reschedule needs an Admin%', v_e);
+    v_rq := public.class_reschedule_submit('later', jsonb_build_object('sessionId', c4, 'reason', 'trainer_sick', 'note', 'ZZ test'));
+    v_id := (v_rq->'request'->>'id')::uuid;
+    perform pg_temp.chk('schedule-requests', 'the trainer''s reschedule becomes a request; the class stays where it is',
+     (v_rq->>'requested')::boolean and (select status = 'scheduled' and not needs_reschedule from public.class_sessions where id = c4), v_rq::text);
+    begin perform public.class_reschedule_submit('later', jsonb_build_object('sessionId', c4, 'reason', 'trainer_sick')); v_e := 'none'; exception when others then v_e := sqlerrm; end;
+    perform pg_temp.chk('schedule-requests', 'one waiting request per class', v_e like 'This class already has a reschedule waiting%', v_e);
+    perform pg_temp.chk('schedule-requests', 'the trainer sees their own request, not the admin list',
+     not (public.class_reschedule_requests_list()->>'admin')::boolean and exists (select 1 from jsonb_array_elements(public.class_reschedule_requests_list()->'requests') x where (x->>'id')::uuid = v_id));
+    begin perform public.class_reschedule_decide(v_id, true); v_e := 'none'; exception when others then v_e := sqlerrm; end;
+    perform pg_temp.chk('schedule-requests', 'a trainer cannot approve', v_e like 'Only an Admin or an RTO Manager%', v_e);
+    perform set_config('request.jwt.claims', json_build_object('sub', 'ce000000-0000-0000-0000-0000000000a1', 'role', 'authenticated')::text, true);
+    perform pg_temp.chk('schedule-requests', 'the admin sees the waiting request with the class and the proposal',
+     (public.class_reschedule_requests_list()->>'admin')::boolean and exists (select 1 from jsonb_array_elements(public.class_reschedule_requests_list()->'requests') x
+       where (x->>'id')::uuid = v_id and x->>'proposal' = 'Needs a new time later' and (x->'class'->>'date')::date = v_today + 5));
+    begin perform public.class_reschedule_decide(v_id, false, ' '); v_e := 'none'; exception when others then v_e := sqlerrm; end;
+    perform pg_temp.chk('schedule-requests', 'a rejection needs a reason', v_e like 'Say why%', v_e);
+    v_rq := public.class_reschedule_decide(v_id, false, 'ZZ keep the class');
+    perform pg_temp.chk('schedule-requests', 'rejected: the class stays', v_rq->>'status' = 'rejected' and (select status = 'scheduled' from public.class_sessions where id = c4), v_rq::text);
+    perform set_config('request.jwt.claims', json_build_object('sub', 'ce000000-0000-0000-0000-0000000000b1', 'role', 'authenticated')::text, true);
+    v_id := (public.class_reschedule_submit('later', jsonb_build_object('sessionId', c4, 'reason', 'trainer_sick'))->'request'->>'id')::uuid;
+    perform set_config('request.jwt.claims', json_build_object('sub', 'ce000000-0000-0000-0000-0000000000a1', 'role', 'authenticated')::text, true);
+    v_rq := public.class_reschedule_decide(v_id, true, null);
+    perform pg_temp.chk('schedule-requests', 'approved: the reschedule runs (the class waits for a new time) and the approval flag does not stay on',
+     v_rq->>'status' = 'approved' and (select needs_reschedule from public.class_sessions where id = c4) and coalesce(current_setting('lms.reschedule_approved', true), '') = '', v_rq::text);
+    -- the student's leave
+    insert into auth.users(id, email, email_confirmed_at, raw_user_meta_data, aud, role) values ('ce000000-0000-0000-0000-0000000000c7', 'zz.ce.student7@example.test', now(), '{}', 'authenticated', 'authenticated');
+    insert into public.portal_profiles(auth_user_id, status) values ('ce000000-0000-0000-0000-0000000000c7', 'Active') returning id into v_pu2;
+    insert into public.agency_memberships(user_id, agency_id, student_id, role, status) values (v_pu2, v_agency, sm, 'student', 'Active');
+    perform set_config('request.jwt.claims', json_build_object('sub', 'ce000000-0000-0000-0000-0000000000c7', 'role', 'authenticated')::text, true);
+    begin perform public.portal_absence_request(v_today - 1, v_today, 'Sick'); v_e := 'none'; exception when others then v_e := sqlerrm; end;
+    perform pg_temp.chk('schedule-requests', 'leave is asked for from today on', v_e like 'Leave can be asked for from today on%', v_e);
+    begin perform public.portal_absence_request(v_today + 3, v_today + 3, 'Other', ''); v_e := 'none'; exception when others then v_e := sqlerrm; end;
+    perform pg_temp.chk('schedule-requests', '"Other" needs words', v_e like 'Say what the reason is%', v_e);
+    v_ab := public.portal_absence_request(v_today + 3, v_today + 3, 'Sick', 'ZZ flu');
+    perform pg_temp.chk('schedule-requests', 'the student asks for leave; it counts their class that day', v_ab->>'status' = 'pending' and (v_ab->>'classes')::int >= 1, v_ab::text);
+    begin perform public.portal_absence_request(v_today + 2, v_today + 4, 'Travel'); v_e := 'none'; exception when others then v_e := sqlerrm; end;
+    perform pg_temp.chk('schedule-requests', 'no two requests on the same days', v_e like 'You already asked for leave%', v_e);
+    perform pg_temp.chk('schedule-requests', 'the student sees their request', jsonb_array_length(public.portal_absence_info()->'requests') = 1);
+    perform set_config('request.jwt.claims', json_build_object('sub', 'ce000000-0000-0000-0000-0000000000b1', 'role', 'authenticated')::text, true);
+    begin perform public.student_absence_decide((v_ab->>'id')::uuid, true); v_e := 'none'; exception when others then v_e := sqlerrm; end;
+    perform pg_temp.chk('schedule-requests', 'a trainer cannot approve leave', v_e like 'Only an Admin or an RTO Manager%', v_e);
+    perform set_config('request.jwt.claims', json_build_object('sub', 'ce000000-0000-0000-0000-0000000000a1', 'role', 'authenticated')::text, true);
+    perform pg_temp.chk('schedule-requests', 'the admin sees the waiting leave', exists (select 1 from jsonb_array_elements(public.student_absence_requests_list()) x where x->>'id' = v_ab->>'id'));
+    v_ab := public.student_absence_decide((v_ab->>'id')::uuid, true, null);
+    v_reg := public.trainer_session_attendance(c3);
+    perform pg_temp.chk('schedule-requests', 'approved: the student''s register line starts as Excused, on leave',
+     v_ab->>'status' = 'approved' and exists (select 1 from jsonb_array_elements(v_reg->'students') x where (x->>'enrolmentId')::uuid = em and x->>'status' = 'excused' and (x->>'onLeave')::boolean), left(v_reg::text, 400));
+    perform set_config('request.jwt.claims', json_build_object('sub', 'ce000000-0000-0000-0000-0000000000c7', 'role', 'authenticated')::text, true);
+    v_ab := public.portal_absence_cancel((v_ab->>'id')::uuid);
+    perform set_config('request.jwt.claims', json_build_object('sub', 'ce000000-0000-0000-0000-0000000000a1', 'role', 'authenticated')::text, true);
+    perform pg_temp.chk('schedule-requests', 'withdrawn before it starts: the register line is not excused any more',
+     v_ab->>'status' = 'cancelled' and not exists (select 1 from jsonb_array_elements(public.trainer_session_attendance(c3)->'students') x where (x->>'enrolmentId')::uuid = em and (x->>'onLeave')::boolean));
+    delete from public.class_sessions where id = c4;
+   exception when others then perform pg_temp.chk('schedule-requests', 'scenario ran', false, sqlerrm);
+    perform set_config('request.jwt.claims', json_build_object('sub', 'ce000000-0000-0000-0000-0000000000a1', 'role', 'authenticated')::text, true);
+   end;
    -- ENROLMENT-UNIT-STATUS (owner 2026-12-02): the Qualification / Enrolment unit row shows assessment, days delivered and AVETMISS
    r := public.enrolment_unit_status(ed)->bq;
    perform pg_temp.chk('catch-up-delivery', 'enrolment unit status: assessment, days delivered (not while deferred), AVETMISS code and label',

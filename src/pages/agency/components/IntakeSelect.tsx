@@ -15,6 +15,19 @@ const intakeDates = (i: OpenIntake) => (i.fallback || !i.startDate ? i.display :
 interface WeekSlot { weekday: number; start: string; end: string; type: string | null }
 const DAY = ["", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"];
 const monthLabel = (k: string) => new Date(`${k}-01T00:00:00Z`).toLocaleDateString("en-AU", { month: "long", year: "numeric", timeZone: "UTC" });
+const SHORT = ["", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
+const hm = (t: string) => t.slice(0, 5).replace(/^0/, "");
+/** START-CARDS (owner 2026-12-10): a card's weekly days and times in one line ("Mon–Fri 7:00–11:00"; runs of days joined, other days listed). */
+function weekSummary(slots: WeekSlot[] | undefined): string {
+  if (!slots?.length) return "days and times to be confirmed";
+  const byTime = new Map<string, number[]>();
+  for (const x of slots) { const k = `${hm(x.start)}–${hm(x.end)}`; byTime.set(k, [...(byTime.get(k) ?? []), x.weekday]); }
+  return [...byTime.entries()].map(([time, days]) => {
+    const d = [...new Set(days)].sort((a, b) => a - b); const runs: string[] = [];
+    for (let i = 0; i < d.length;) { let j = i; while (j + 1 < d.length && d[j + 1] === d[j] + 1) j++; runs.push(j - i >= 2 ? `${SHORT[d[i]]}–${SHORT[d[j]]}` : d.slice(i, j + 1).map((n) => SHORT[n]).join(", ")); i = j + 1; }
+    return `${runs.join(", ")} ${time}`;
+  }).join(" · ");
+}
 const plusMonths = (k: string, n: number) => { const [y, m] = k.split("-").map(Number); const d = new Date(Date.UTC(y, m - 1 + n, 1)); return `${d.getUTCFullYear()}-${String(d.getUTCMonth() + 1).padStart(2, "0")}`; };
 
 /**
@@ -41,6 +54,8 @@ function StartCalendar({ options, value, onPick, disabled, keyOf }: { options: O
     <div className="max-h-[32rem] space-y-4 overflow-y-auto rounded-lg border border-background-200 bg-background-50 p-3" data-testid="intake-calendar">
       {months.map((m) => {
         const starts = dated.filter((d) => d.date.slice(0, 7) === m);
+        // START-CARDS (owner 2026-12-10): two intakes starting the same day show what differs (end date or "Ongoing", days and times).
+        const sameDay = new Map<string, number>(); for (const { date } of starts) sameDay.set(date, (sameDay.get(date) ?? 0) + 1);
         // One weekly table per distinct pattern in the month, with the start dates it applies to.
         const groups = new Map<string, { slots: WeekSlot[]; dates: string[] }>();
         for (const { o, date } of starts) {
@@ -62,6 +77,8 @@ function StartCalendar({ options, value, onPick, disabled, keyOf }: { options: O
                         className={`rounded-lg border-2 px-3 py-2 text-left text-sm ${on ? "border-primary-600 bg-primary-50 text-primary-900" : "border-background-300 bg-background-50 hover:border-primary-400"}`}>
                         <span className="block font-semibold">{day(date)}</span>
                         <span className="block text-xs text-foreground-600">{o.firstDay ? "Day one of the course" : [o.unitCode, o.unitName].filter(Boolean).join(" ") || "Next unit"}{o.prereqFirst ? " · missed prerequisites first" : ""}</span>
+                        {(sameDay.get(date) ?? 0) > 1 ? <span className="mt-1 block text-xs text-foreground-700" data-testid="intake-card-differs">
+                          {o.endDate ? `Ends ${day(o.endDate)}` : "Ongoing (no set end date)"} · {weekSummary((o.id && patterns?.[o.id]) || undefined)}</span> : null}
                       </button>
                     );
                   })}

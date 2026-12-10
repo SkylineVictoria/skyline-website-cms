@@ -55,6 +55,9 @@ export interface LooTuition {
 export interface PlanChecks {
   templateTotalCents: number | null; looTuitionCents: number | null; looSource: string | null; revisedTotalCents: number; differenceCents: number;
   instalments: number; errors: string[]; warnings: string[];
+  /** PLAN-QUAL-END (owner 2026-12-10, chart 05A): a draft whose last instalment is due after the Qualification end needs the RTO Manager. */
+  endApproval?: { needed: boolean; qualificationEnd: string | null; lastDue: string | null; status: "none" | "pending" | "waiting" | "approved" | "rejected" | "returned" | "changed";
+    askedBy: string | null; askedAt: string | null; decidedBy: string | null; decidedAt: string | null; comments: string | null } | null;
 }
 export interface StaffInstalment {
   id: string; n: number; seq: number; kind: "tuition" | "charge"; label: string | null; amountCents: number; dueDate: string; issueDate: string | null; payBy: string;
@@ -142,6 +145,8 @@ export const excludeRows = (planId: string, ids: string[], reason: string) => ad
 export const restoreRows = (planId: string, ids: string[]) => admin<StaffPlan>("restore", { planId, ids });
 export const writeNote = (target: { planId: string } | { instalmentId: string }, note: string) => admin<StaffPlan>("note", { ...target, note });
 export const activatePlan = (planId: string) => admin<StaffPlan>("activate", { planId });
+/** PLAN-QUAL-END: an Admin asks the RTO Manager to approve a draft that ends after the Qualification end (the approval activates it). */
+export const requestActivation = (planId: string) => admin<StaffPlan>("request_activation", { planId });
 export const discardDraft = (planId: string) => admin<{ discarded: string }>("discard_draft", { planId });
 export const proposeVariation = (planId: string, rows: PlanRowInput[], reason: string) => admin<StaffPlan>("propose", { planId, rows, reason });
 /** PAYMENT-PLAN-ROWS: a recalculation of a draft or active plan's rows (nothing saved); paid or credited rows stay, sorted by date. */

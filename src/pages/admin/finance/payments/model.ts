@@ -23,7 +23,11 @@ export interface LibraryDef { name: string; courseId: string; frequency: string;
 export interface PreviewRow { seq: number; amountCents: number; dueDate: string; issueDate: string; balance: boolean; k?: number | null; dueDays?: number; errors?: string[] }
 export interface Preview { courseFeeCents: number | null; totalCents: number | null; startDate: string; courseEndDate: string | null; rows: PreviewRow[]; instalments: number;
   errors: string[]; warnings: string[]; calcMode?: CalcMode; regularCents?: number | null; sumCents?: number; differenceCents?: number; sumMessage?: string | null;
-  rowErrors?: boolean; roundTo?: string }
+  rowErrors?: boolean; roundTo?: string;
+  /** PLAN-INTAKE-END (owner 2026-12-10): where the course end comes from (the dated intake(s) starting on the sample start, else the course length),
+   *  those intakes' ends, and the coming year's dated intakes to try. */
+  courseEndSource?: "intake" | "course" | "given"; intakeEnds?: { studyLoad: string | null; endDate: string; name: string }[];
+  intakes?: { startDate: string; sides: { studyLoad: string | null; endDate: string }[] }[] }
 /** Who changed a library plan's rows (payment_template_log). */
 export interface LibraryLogEntry { at: string; by: string | null; action: "created" | "saved" | "copied" | "total";
   detail: { calcMode?: CalcMode; before?: { seq: number; amountCents: number; dueDays: number }[] | null; after?: { seq: number; amountCents: number; dueDays: number }[];
@@ -51,7 +55,8 @@ export const APPROVAL_STATUS: Record<string, { label: string; tone: Tone }> = {
 };
 export const SUBJECT_LABEL: Record<string, string> = { plan_template: "Library plan", plan_variation: "Plan variation", credit_note: "Credit note", refund: "Refund",
   write_off: "Write-off", write_off_reversal: "Write-off reversal", debt_release: "Debt release", external_referral: "External referral", fee_type: "Fee type",
-  fee_charge: "Fee to charge", fee_waiver: "Fee waiver", fee_reversal: "Fee reversal", credit_transfer: "Credit transfer" };
+  fee_charge: "Fee to charge", fee_waiver: "Fee waiver", fee_reversal: "Fee reversal", credit_transfer: "Credit transfer",
+  plan_activation: "Plan past the Qualification end" };
 
 /** A generic status pill: a known label, else the status with its underscores as spaces. */
 export const statusOf = (map: Record<string, { label: string; tone: Tone }>, status: string | null | undefined) =>

@@ -10,6 +10,14 @@ import { day, when, type LibraryLogEntry, type Preview } from "./model";
 import { ErrorBox, Section } from "./shared";
 
 const ROW_NOTES = ["Fix the instalments marked in red."];
+const SIDE: Record<string, string> = { coe: "CoE", voe: "VoE" };
+const side = (load: string | null | undefined) => (load ? SIDE[load] ?? load : "Course");
+
+/** PLAN-INTAKE-END (owner 2026-12-10): the course end the preview checks against: each dated intake starting on the sample start, else the course length. */
+function courseEndText(p: Preview): string {
+  if (p.courseEndSource === "intake" && p.intakeEnds?.length) return ` · ${p.intakeEnds.map((e) => `${side(e.studyLoad)} intake ends ${day(e.endDate)}`).join(" · ")}`;
+  return p.courseEndDate ? ` · course ends ${day(p.courseEndDate)}${p.courseEndSource === "course" ? " (course length: no dated intake starts that day)" : ""}` : "";
+}
 
 export function LibraryRowsSection({ preview, error, start, onStart, rows, onRows, readOnly, custom, basis, amount, onAmount, count, onCount, onCalculate,
   dateChange, newRow }: {
@@ -19,8 +27,16 @@ export function LibraryRowsSection({ preview, error, start, onStart, rows, onRow
 }) {
   // the sum and the row problems are shown under the table (checked as you type); the other errors here
   const errors = (preview?.errors ?? []).filter((x) => x !== preview?.sumMessage && !ROW_NOTES.includes(x));
-  return <Section title="Instalments" actions={<label className="flex items-center gap-2 text-xs text-foreground-600">Try a course start
-    <TextInput type="date" className="!w-auto !py-1" value={start || preview?.startDate || ""} onChange={(e) => onStart(e.target.value)} data-testid="library-preview-start" /></label>}>
+  const current = start || preview?.startDate || "";
+  return <Section title="Instalments" actions={<div className="flex flex-wrap items-center gap-3 text-xs text-foreground-600">
+    {preview?.intakes?.length ? <label className="flex items-center gap-2">Try an intake
+      <select className="rounded-md border border-background-300 bg-background-50 px-2 py-1 text-xs" value={preview.intakes.some((i) => i.startDate === current) ? current : ""}
+        onChange={(e) => { if (e.target.value) onStart(e.target.value); }} data-testid="library-preview-intake">
+        <option value="">Choose…</option>
+        {preview.intakes.map((i) => <option key={i.startDate} value={i.startDate}>{day(i.startDate)} ({i.sides.map((x) => `${side(x.studyLoad)} ends ${day(x.endDate)}`).join(", ")})</option>)}
+      </select></label> : null}
+    <label className="flex items-center gap-2">Try a course start
+    <TextInput type="date" className="!w-auto !py-1" value={current} onChange={(e) => onStart(e.target.value)} data-testid="library-preview-start" /></label></div>}>
     <div className="space-y-3" data-testid="library-preview">
       <ErrorBox text={error} />
       {errors.length ? <ul role="alert" className="list-disc space-y-0.5 rounded border border-red-300 bg-red-50 py-2 pl-7 pr-3 text-sm text-red-700" data-testid="library-preview-errors">{errors.map((x) => <li key={x}>{x}</li>)}</ul> : null}
@@ -28,7 +44,7 @@ export function LibraryRowsSection({ preview, error, start, onStart, rows, onRow
       <PlanCalcBar basis={basis} custom={custom} amount={amount} onAmount={onAmount} count={count} onCount={onCount} onCalculate={onCalculate} readOnly={readOnly}
         calculatedCount={rows.length || null} summary={scheduleSummary(rows)} roundTo={preview?.roundTo} />
       {preview ? <p className="text-sm text-foreground-700">{rows.length} instalment{rows.length === 1 ? "" : "s"} · first due {day(rows[0]?.dueDate ?? preview.startDate)} (sample course start {day(start || preview.startDate)})
-        {preview.courseEndDate ? ` · course ends ${day(preview.courseEndDate)}` : ""}</p> : null}
+        {courseEndText(preview)}</p> : null}
       {!preview && !rows.length ? <p className="text-sm text-foreground-500">Fill in the plan to see its instalments.</p>
         : <PlanRowsEditor rows={rows} onChange={onRows} totalCents={preview?.totalCents ?? null} checks={{ courseStart: start || preview?.startDate || null, startCheck: "all" }}
           differenceBlocks issue="show" readOnly={readOnly} newRow={newRow} dateChange={dateChange} testId="library-rows" />}

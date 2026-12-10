@@ -8,6 +8,7 @@ import LmsUnitBatchesPage from "@/pages/admin/lms/LmsUnitBatchesPage";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { useDataChanged } from "@/lib/liveData";
 import { Modal, SidePopups } from "@/pages/admin/components/ui";
+import DeleteNotReadyDrawer from "./DeleteNotReadyDrawer";
 import Drawer from "@/components/ui/Drawer";
 import { useNavigate } from "react-router-dom";
 import LoadingState from "@/components/ui/LoadingState";
@@ -44,7 +45,7 @@ function avetmissProblem(l: Avetmiss): string | null {
 }
 // rule-policy: technical resources-group 2026-12-04 owner (RESOURCES-GROUP): display of existing data and actions; no configurable value.
 const openHours = (rows: AvailabilityRow[]) => rows.reduce((s, r) => s + (toMin(r.end) - toMin(r.start)) / 60, 0);
-type Status = "all" | "now" | "free" | "closed" | "inactive";
+type Status = "all" | "now" | "free" | "closed" | "inactive" | "notready";
 
 export default function ResourcesRoomsPage() {
   const week = useWeekClasses();
@@ -67,6 +68,8 @@ export default function ResourcesRoomsPage() {
   const [loc, setLoc] = useState<LocDraft | null>(null);
   const [board, setBoard] = useState(false);
   const [busy, setBusy] = useState(false);
+  const [deleting, setDeleting] = useState<Room[] | null>(null);
+  const [deleteError, setDeleteError] = useState("");
   // ROOM-COURSES (owner 2026-12-10: "on rooms allow to assign from there", like a trainer's courses): each room lists the courses that use it
   // (course_default_rooms) and an Admin / RTO Manager ticks courses from the room; every changed course is saved with course_rooms_set
   // (the course drawer's own save and checks: active rooms only, a running course keeps an active room).
@@ -121,10 +124,15 @@ export default function ResourcesRoomsPage() {
   const statusOf = (r: Room): Exclude<Status, "all"> => !r.isActive ? "inactive" : !hours[r.id] ? "closed" : inUse(r.id) ? "now" : "free";
   const q = search.trim().toLowerCase();
   // rule-policy: technical resources-group 2026-12-04 owner (RESOURCES-GROUP): display of existing data and actions; no configurable value.
-  const shown = rooms.filter((r) => (!place || (r.locationId ?? "") === place) && (status === "all" || statusOf(r) === status)
+  // DELETE-NOT-READY (owner 2026-12-10: "allow me to delete room trainer ... u can delete anything which is not ready"): a room without seats,
+  // a location or a course is not ready; it is shown as such and can be deleted here (one, or every not-ready room shown).
+  // rule-policy: technical delete-not-ready 2026-12-10 owner (DELETE-NOT-READY): a room is ready with seats, a location and at least one course; no configurable value.
+  const missing = (r: Room) => [!r.capacity ? "seats" : "", !r.locationId ? "location" : "", !roomCourses.some((x) => x.roomId === r.id) ? "courses" : ""].filter(Boolean);
+  const notReady = (r: Room) => missing(r).length > 0;
+  const shown = rooms.filter((r) => (!place || (r.locationId ?? "") === place) && (status === "all" || (status === "notready" ? notReady(r) : statusOf(r) === status))
     && (!q || r.name.toLowerCase().includes(q) || locName(r.locationId).toLowerCase().includes(q)));
   // rule-policy: technical resources-group 2026-12-04 owner (RESOURCES-GROUP): display of existing data and actions; no configurable value.
-  const count = (s: Exclude<Status, "all">) => rooms.filter((r) => statusOf(r) === s).length;
+  const count = (s: Exclude<Status, "all" | "notready">) => rooms.filter((r) => statusOf(r) === s).length;
   const seats = rooms.filter((r) => r.isActive).reduce((s, r) => s + (r.capacity ?? 0), 0);
   // ROOMS-UNDER-LOCATIONS: every location shows as a heading (also one without rooms yet) unless a search or status filter is on.
   const groups = [...new Set([...shown.map((r) => r.locationId ?? ""), ...(q || status !== "all" ? [] : locations.filter((l) => !place || l.id === place).map((l) => l.id))])]
@@ -192,6 +200,19 @@ export default function ResourcesRoomsPage() {
   };
   // rule-policy: technical room-seats-courses 2026-12-10 owner (ROOM-SEATS-COURSES): seats and courses of a room; the database decides; no configurable value.
   const needsSetup = (r: Room) => { setError(""); setNotice(`${r.name}: ${!r.capacity ? "enter its seats" : ""}${!r.capacity && !coursesOf(r.id).length ? " and " : ""}${!coursesOf(r.id).length ? "pick the courses that use it" : ""}, then tick Active and save.`); setOpen({ id: r.id, tab: "details" }); };
+  const deleteNotReady = async () => {
+    if (!deleting) return;
+    setBusy(true); setDeleteError("");
+    const gone: string[] = [], failed: string[] = [];
+    for (const r of deleting) {
+      const { error: e } = await supabase.from("classrooms").delete().eq("id", r.id);
+      if (e) failed.push(`${r.name}: ${e.message}`); else gone.push(r.name);
+    }
+    setBusy(false);
+    if (failed.length) setDeleteError(`${gone.length ? `Deleted: ${gone.join(", ")}. ` : ""}Not deleted: ${failed.join("; ")}`);
+    else { setDeleting(null); setNotice(`Deleted: ${gone.join(", ")}.`); }
+    if (gone.length) { if (open && gone.length && deleting.some((r) => r.id === open.id)) setOpen(null); await load(); }
+  };
   const deleteRoom = (r: Room) => {
     if (!window.confirm(`Delete the room ${r.name}? Classes booked in it will show "No room". To keep them, untick Active instead.`)) return;
     void run(() => supabase.from("classrooms").delete().eq("id", r.id), `${r.name} deleted.`, () => setOpen(null));
@@ -249,7 +270,10 @@ export default function ResourcesRoomsPage() {
       <td className="px-3 py-2 text-right tabular-nums hover:underline" onClick={go("details")} title="Seats">{r.capacity ?? (r.isActive ? <span className="text-xs font-semibold text-amber-800" data-testid="room-needs-seats">Add seats</span> : "—")}</td>
       <td className="px-3 py-2" onClick={(e) => e.stopPropagation()}><span className="flex flex-wrap items-center gap-1.5">
         {canEdit ? <RoomStatusPick name={r.name} isActive={r.isActive} capacity={r.capacity} courses={coursesOf(r.id).length} onNeedsSetup={() => needsSetup(r)} disabled={busy} onSave={(p) => setRoomStatus(r, p)} /> : null}
-        {st !== "inactive" || !canEdit ? <span className={`whitespace-nowrap rounded-full px-2 py-0.5 text-[11px] font-semibold ring-1 ${pill[0]}`}>{pill[1]}</span> : null}</span></td>
+        {st !== "inactive" || !canEdit ? <span className={`whitespace-nowrap rounded-full px-2 py-0.5 text-[11px] font-semibold ring-1 ${pill[0]}`}>{pill[1]}</span> : null}
+        {notReady(r) ? <span className="whitespace-nowrap rounded-full bg-red-50 px-2 py-0.5 text-[11px] font-semibold text-red-800 ring-1 ring-red-200" title={`Not ready: no ${missing(r).join(", no ")}`} data-testid="room-not-ready">Not ready: no {missing(r).join(", ")}</span> : null}
+        {notReady(r) && canEdit ? <button type="button" className="inline-flex items-center gap-0.5 text-xs font-semibold text-red-700 hover:underline" disabled={busy} onClick={() => setDeleting([r])} data-testid="room-delete">
+          <i className="ri-delete-bin-line" aria-hidden="true" />Delete</button> : null}</span></td>
       <td className="max-w-[16rem] px-3 py-2" onClick={(e) => e.stopPropagation()} data-testid="room-courses">{(() => {
         // rule-policy: technical room-courses 2026-12-10 owner (ROOM-COURSES): a room's courses shown and picked from Resources › Rooms; saved by course_rooms_set with its checks; no configurable value.
         const mine = coursesOf(r.id), open2 = () => { setNotice(""); setPickError(""); setPicking({ room: r, ids: mine.map((c) => c.id) }); };
@@ -288,13 +312,19 @@ export default function ResourcesRoomsPage() {
       <SearchBox value={search} onChange={setSearch} placeholder="Search rooms" />
       {/* // rule-policy: technical resources-group 2026-12-04 owner (RESOURCES-GROUP): display of existing data and actions; no configurable value. */}
       <Chips label="Room status" value={status} onChange={setStatus} options={[{ id: "all", label: "All", count: rooms.length }, { id: "now", label: "In use", count: count("now") },
-        { id: "free", label: "Free", count: count("free") }, { id: "closed", label: "No hours", count: count("closed") }, { id: "inactive", label: "Inactive", count: count("inactive") }]} />
+        { id: "free", label: "Free", count: count("free") }, { id: "closed", label: "No hours", count: count("closed") }, { id: "inactive", label: "Inactive", count: count("inactive") },
+        { id: "notready", label: "Not ready", count: rooms.filter(notReady).length }]} />
+      {canEdit && status === "notready" && shown.length ? <button type="button" className={dangerBtn} onClick={() => setDeleting(shown)} data-testid="rooms-delete-not-ready">
+        <i className="ri-delete-bin-line" aria-hidden="true" />Delete {shown.length} not ready</button> : null}
       <SearchableSelect aria-label="Location" value={place} onChange={(e) => setPlace(e.target.value)} className="rounded-xl border-0 bg-background-100 px-3 py-2 text-sm">
         <option value="">All locations</option>{locations.map((l) => <option key={l.id} value={l.id}>{l.name}</option>)}
       </SearchableSelect>
       <WeekStepper week={week} />
     </Toolbar>
 
+    {deleting ? <DeleteNotReadyDrawer noun="room" items={deleting.map((r) => ({ id: r.id, name: r.name, why: `no ${missing(r).join(", no ")}` }))}
+      goes={["The room and its course links", "Classes booked in it show \"No room\" until another room is picked", "A room from aXcelerate waits again under Import rooms from aXcelerate after the next import, and is imported only with its location, seats and courses"]}
+      busy={busy} error={deleteError} onCancel={() => { setDeleting(null); setDeleteError(""); }} onConfirm={() => void deleteNotReady()} /> : null}
     {error ? <Banner tone="error" onClose={() => setError("")}>{error}</Banner> : null}
     {notice ? <Banner tone="ok" onClose={() => setNotice("")}>{notice}</Banner> : null}
 

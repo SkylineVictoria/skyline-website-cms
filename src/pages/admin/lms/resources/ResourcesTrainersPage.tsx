@@ -13,6 +13,8 @@ import LmsUnitBatchesPage from "@/pages/admin/lms/LmsUnitBatchesPage";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { useDataChanged } from "@/lib/liveData";
 import { Modal, SidePopups } from "@/pages/admin/components/ui";
+import DeleteNotReadyDrawer from "./DeleteNotReadyDrawer";
+import { adminDeleteStaff } from "@/lib/staffApi";
 import Drawer from "@/components/ui/Drawer";
 import PersonMessageIcon from "@/pages/admin/components/PersonMessageIcon";
 import LoadingState from "@/components/ui/LoadingState";
@@ -27,7 +29,7 @@ import { Button } from "@/pages/admin/components/ui";
 import { forgetCourseTrainers, staffCoursesGet, staffCoursesSet, type StaffCourse } from "@/pages/admin/lib/courseTrainers";
 import { CoursesMultiSelect } from "@/pages/admin/lib/courseTrainersUi";
 import AxcelerateResourceImport from "@/components/axcelerate/AxcelerateResourceImport";
-import { Banner, Chips, Empty, Meter, PopupTabs, ResourceHeader, SearchBox, Toolbar, WeekPlanner, WeekStepper, classHours, clock, dayName, fmtH, nowTime, primaryBtn, ResourceTable, rowCls, surface, toMin, useWeekClasses } from "./kit";
+import { Banner, Chips, Empty, Meter, PopupTabs, ResourceHeader, SearchBox, Toolbar, WeekPlanner, WeekStepper, classHours, clock, dangerBtn, dayName, fmtH, nowTime, primaryBtn, ResourceTable, rowCls, surface, toMin, useWeekClasses } from "./kit";
 
 const TRAINER_KIND: ResourceKind = { noun: "trainer", load: trainerAvailability, save: saveTrainerAvailability, empty: "No active staff yet." };
 // TRAINERS-STATUS-HERE (owner 2026-12-09: "I don't see status drop down and still see active status without subjects"): each row has the
@@ -70,6 +72,11 @@ export default function ResourcesTrainersPage() {
   const [picking, setPicking] = useState<{ id: string; name: string; ids: string[]; suggested: string[] } | null>(null);
   const [pickBusy, setPickBusy] = useState(false);
   const [pickError, setPickError] = useState("");
+  // DELETE-NOT-READY (owner 2026-12-10: "allow me to delete room trainer ... u can delete anything which is not ready"): a trainer with no
+  // courses is not ready and can be deleted here (one, or every not-ready trainer shown); hr_admin_staff_delete decides what may go.
+  const [deleting, setDeleting] = useState<BookingTrainer[] | null>(null);
+  const [deleteBusy, setDeleteBusy] = useState(false);
+  const [deleteError, setDeleteError] = useState("");
 
   const load = useCallback(async () => {
     const list = await bookingTrainers();
@@ -97,6 +104,19 @@ export default function ResourcesTrainersPage() {
     try { await staffCoursesSet(picking.id, picking.ids, "manual"); forgetCourseTrainers(); setNotice(`Courses saved for ${picking.name}.`); setPicking(null); await load(); }
     catch (e) { setPickError(e instanceof Error ? e.message : "Not saved."); }
     finally { setPickBusy(false); }
+  };
+  const deleteNow = async () => {
+    if (!deleting) return;
+    setDeleteBusy(true); setDeleteError("");
+    const gone: string[] = [], failed: string[] = [];
+    for (const t of deleting) {
+      try { await adminDeleteStaff(t.id); gone.push(t.name); }
+      catch (e) { failed.push(`${t.name}: ${e instanceof Error ? e.message : "not deleted"}`); }
+    }
+    setDeleteBusy(false);
+    if (failed.length) setDeleteError(`${gone.length ? `Deleted: ${gone.join(", ")}. ` : ""}Not deleted: ${failed.join("; ")}`);
+    else { setDeleting(null); setNotice(`Deleted: ${gone.join(", ")}.`); }
+    if (gone.length) { forgetCourseTrainers(); await load().catch(() => undefined); }
   };
   useEffect(() => { load().catch((e) => setError(e instanceof Error ? e.message : "The trainers could not be loaded.")).finally(() => setLoading(false)); }, [load]);
   useDataChanged(() => load().catch((e) => setError(e instanceof Error ? e.message : "The trainers could not be loaded.")));
@@ -156,7 +176,9 @@ export default function ResourcesTrainersPage() {
         : <span className="text-xs font-semibold text-accent-900">Active</span>}</td>
       <td className="px-3 py-2" onClick={(e) => e.stopPropagation()} data-testid="trainer-courses">{noCourses(t.id)
         ? <span className="flex items-center gap-1.5 whitespace-nowrap"><span className="rounded-full bg-red-50 px-2 py-0.5 text-[11px] font-semibold text-red-800 ring-1 ring-red-200">No courses</span>
-          {canEdit ? <button type="button" className="text-xs font-semibold text-primary-700 underline" onClick={() => void openPick(t)}>Pick courses</button> : null}</span>
+          {canEdit ? <button type="button" className="text-xs font-semibold text-primary-700 underline" onClick={() => void openPick(t)}>Pick courses</button> : null}
+          {canEdit ? <button type="button" className="inline-flex items-center gap-0.5 text-xs font-semibold text-red-700 hover:underline" title={`Delete ${t.name} (not ready: no courses)`}
+            onClick={() => { setDeleteError(""); setDeleting([t]); }} data-testid="trainer-delete"><i className="ri-delete-bin-line" aria-hidden="true" />Delete</button> : null}</span>
         : <span className="flex items-center gap-2"><span className="flex max-w-[14rem] flex-wrap gap-x-1.5 text-xs text-foreground-700" title={confirmed(t.id).map((c) => c.code).join(", ")}>
             {/* // rule-policy: technical course-drawer 2026-12-10 owner (COURSE-DRAWER): a course code opens the course drawer; no configurable value. */}
             {mine[t.id] ? (confirmed(t.id).length ? confirmed(t.id).map((c) => <button key={c.courseId} type="button" className="font-semibold text-primary-700 hover:underline" title={`Open ${c.code} · ${c.title}`}
@@ -190,7 +212,9 @@ export default function ResourcesTrainersPage() {
       {/* // rule-policy: technical resources-group 2026-12-04 owner (RESOURCES-GROUP): display of existing data and actions; no configurable value. */}
       <Chips label="Trainer availability" value={status} onChange={setStatus} options={[{ id: "all", label: "All", count: trainers.length }, { id: "teaching", label: "Teaching", count: count("teaching") },
         { id: "free", label: "No classes", count: count("free") }, { id: "off", label: "Off", count: count("off") }, { id: "nohours", label: "No hours", count: count("nohours") },
-        { id: "nocourses", label: "No courses", count: trainers.filter((t) => noCourses(t.id)).length }]} />
+        { id: "nocourses", label: "Not ready (no courses)", count: trainers.filter((t) => noCourses(t.id)).length }]} />
+      {canEdit && status === "nocourses" && shown.length ? <button type="button" className={dangerBtn} onClick={() => { setDeleteError(""); setDeleting(shown.filter((t) => noCourses(t.id))); }} data-testid="trainers-delete-not-ready">
+        <i className="ri-delete-bin-line" aria-hidden="true" />Delete {shown.filter((t) => noCourses(t.id)).length} not ready</button> : null}
       <WeekStepper week={week} />
     </Toolbar>
 
@@ -235,6 +259,10 @@ export default function ResourcesTrainersPage() {
       {pickError ? <p role="alert" className="mb-2 rounded-md border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-700">{pickError}</p> : null}
       <CoursesMultiSelect courses={courseList} value={picking.ids} onChange={(ids) => setPicking({ ...picking, ids })} suggested={picking.suggested} disabled={pickBusy} emptyNote="None ticked: pick at least one" />
     </Modal> : null}
+    {deleting ? <DeleteNotReadyDrawer noun="trainer" items={deleting.map((t) => ({ id: t.id, name: t.name, why: "no courses" }))}
+      goes={["Their staff record, onboarding, offers, documents and employment", "Their time, leave and timesheet records, and documents they signed (files included)",
+        "Their sign-in account, unless they also use the CMS or the portal", "Classes they were on show \"No trainer\" until one is picked", "To keep someone, pick their courses or make them inactive instead"]}
+      busy={deleteBusy} error={deleteError} onCancel={() => setDeleting(null)} onConfirm={() => void deleteNow()} /> : null}
     {booking ? <Modal open title="Book a class: catch-up batches" width="max-w-6xl" onClose={() => setBooking(false)}><LmsUnitBatchesPage type="catchup" /></Modal> : null}
   </div></SidePopups>;
 }

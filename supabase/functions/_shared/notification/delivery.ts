@@ -251,6 +251,8 @@ export interface DeliveryPort {
   coeDocument?(delivery: ClaimedDelivery): Promise<CoeDocumentInfo | null>;
   /** Optional: the offer letter PDF for offer_letter_issued deliveries. Throws when it cannot be read; null when there is none. */
   offerLetter?(delivery: ClaimedDelivery): Promise<{ fileName: string; sizeBytes: number; contentBase64: string } | null>;
+  /** Optional (SCHOLARSHIPS): the stored scholarship letter of a payment_scholarship_letter delivery. Throws when it cannot be read. */
+  scholarshipLetter?(delivery: ClaimedDelivery): Promise<{ fileName: string; sizeBytes: number; contentBase64: string } | null>;
   /** Optional (PAYMENT-CHARTS): the daily finance report of a finance_report_* delivery, as finance_daily_report returns it; null when it has none. */
   financeReport?(delivery: ClaimedDelivery): Promise<{ fileName: string; sheets: { name: string; columns: string[]; rows: unknown[][] }[] } | null>;
   /** Optional: stores the signed application PDF in the portal (once per submission, lease-checked in the database). */
@@ -279,6 +281,14 @@ export async function composeBody(port: DeliveryPort, delivery: ClaimedDelivery)
     if (!letter) return { textBody: delivery.body };
     if (!(letter.sizeBytes > 0 && letter.sizeBytes <= 3 * 1024 * 1024) || !letter.contentBase64) throw new AttachmentUnavailableError("offer letter size");
     const name = /\.pdf$/i.test(letter.fileName) ? letter.fileName : `${letter.fileName || "Offer letter"}.pdf`;
+    return { textBody: delivery.body, attachments: [{ name: name.replace(/[^\w .()-]/g, "_"), contentType: "application/pdf", contentBase64: letter.contentBase64 }] };
+  }
+  // SCHOLARSHIPS: the scholarship letter email is never sent without its letter (the database queues it only once the letter is stored).
+  if (delivery.event === "payment_scholarship_letter" && port.scholarshipLetter) {
+    let letter: { fileName: string; sizeBytes: number; contentBase64: string } | null;
+    try { letter = await port.scholarshipLetter(delivery); } catch { throw new AttachmentUnavailableError("scholarship letter"); }
+    if (!letter || !(letter.sizeBytes > 0 && letter.sizeBytes <= 3 * 1024 * 1024) || !letter.contentBase64) throw new AttachmentUnavailableError("scholarship letter size");
+    const name = /\.pdf$/i.test(letter.fileName) ? letter.fileName : `${letter.fileName || "Scholarship letter"}.pdf`;
     return { textBody: delivery.body, attachments: [{ name: name.replace(/[^\w .()-]/g, "_"), contentType: "application/pdf", contentBase64: letter.contentBase64 }] };
   }
   // PAYMENT-CHARTS: the daily Student Support / Accountant reports go out as an Excel workbook. The worksheets are built here and never stored.

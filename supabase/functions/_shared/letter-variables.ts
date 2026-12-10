@@ -5,7 +5,7 @@
 import { decodeEntities } from "./hr-template.ts";
 import { formatPhone, isPhoneKey } from "./validation/phone.ts";
 
-export type LetterGroup = "Student" | "Course" | "Fees" | "Agent / Agency" | "Application" | "Institute" | "Page";
+export type LetterGroup = "Student" | "Course" | "Fees" | "Agent / Agency" | "Application" | "Institute" | "Page" | "Scholarship";
 export interface LetterVariable {
   key: string;
   group: LetterGroup;
@@ -22,7 +22,7 @@ export interface LetterVariable {
 }
 /** One application's value of a variable (application_letter_values). */
 export interface LetterValue { value: string; raw: string; source: string; missing: boolean }
-export const LETTER_GROUPS: readonly LetterGroup[] = ["Student", "Course", "Fees", "Agent / Agency", "Application", "Institute", "Page"];
+export const LETTER_GROUPS: readonly LetterGroup[] = ["Student", "Course", "Fees", "Agent / Agency", "Application", "Institute", "Page", "Scholarship"];
 export const LETTER_MODIFIERS = ["upper", "lower", "title", "raw"] as const;
 export type LetterModifier = (typeof LETTER_MODIFIERS)[number];
 

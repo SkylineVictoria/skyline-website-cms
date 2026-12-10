@@ -19,7 +19,9 @@ do $hosted_guard$ begin if (select system_identifier from pg_control_system()) =
 -- form hides an auto-created ongoing intake's start when a dated intake of the same side starts that day; "x $1,000.00 monthly".
 -- PLAN-SIDE (owner 2026-12-10, 20261210100000): a library plan is for CoE, VoE or Both; the letter / induction take the one active plan matching
 -- the student's side, and staff choose when more than one matches (offer letter choice per application course; Create plan at induction).
-select plan(263);
+-- SCHOLARSHIPS (client 2026-12-10, 20261210220000): a scholarship on a student plan (RTO Manager then CEO), applied last-first / spread / picked, credit notes
+-- on invoiced instalments, the letter stored and emailed once, the Accountant report sheet.
+select plan(296);
 create function pg_temp.fx_usi_valid() returns trigger language plpgsql as $fx$ begin
   insert into public.application_usi(application_id, usi, status, environment)
   select new.id, s.details->>'usi_number', 'valid', 'test' from public.enrollment_students s
@@ -777,7 +779,7 @@ select is(jsonb_array_length(public.finance_report_admin('settings')->'warnings'
 select is((select bool_or(jsonb_array_length(x->'rows') > 0) from jsonb_array_elements(public.finance_report_admin('report', jsonb_build_object('kind', 'support', 'day', pg_temp.today()))->'sheets') x),
   true, 'REPORTS the Accountant generates the Student Support report (invoices issued)');
 select is((select string_agg(x->>'name', ',') from jsonb_array_elements(public.finance_report_admin('report', jsonb_build_object('kind', 'accountant', 'day', pg_temp.today()))->'sheets') x),
-  'Payments,Allocations,Credits,Refunds,Write-offs,Fees,Exceptions,05B Credit notes,05C Enrolment changes,05D Refunds,05E Bad debt,05F Conditional fees', 'REPORTS the Accountant report''s worksheets');
+  'Payments,Allocations,Credits,Refunds,Write-offs,Fees,Exceptions,05B Credit notes,Scholarships,05C Enrolment changes,05D Refunds,05E Bad debt,05F Conditional fees', 'REPORTS the Accountant report''s worksheets');
 select pg_temp.as_user('a9100000-0000-0000-0000-000000000013');
 select pg_temp.put('tk', (public.portal_fee_request('hardship', 'ZZ need more time', 'ZZ lost my job', '[]'::jsonb, pg_temp.v('q3'), null)->>'id'));
 select is((select category || '|' || topic || '|' || enrolment_id::text from public.support_tickets where id = pg_temp.v('tk')), 'fees_payments|hardship|' || pg_temp.v('q3'), 'CONTACT a Fees & payments ticket with its topic');
@@ -916,5 +918,121 @@ select is((select count(*)::int from jsonb_array_elements(public.course_join_opt
   'START-CARDS the full list has both intakes starting that day (the offer letter keeps reading it)');
 select is((select string_agg(x->>'id', ',') from jsonb_array_elements(public.course_join_options('course-sp-test')) x where x->>'joinDate' = (current_date + 60)::text),
   'f9100000-0000-0000-0000-000000000001', 'START-CARDS the form shows only the dated intake for that day');
+-- SCHOLARSHIPS (client 2026-12-10, 20261210220000): approval (RTO Manager then CEO) before any change; last instalments first, spread or
+-- picked; paid / part-paid rows untouched; an invoiced unpaid instalment gets a credit note; the letter stored and emailed once; resend.
+select pg_temp.as_postgres();
+select pg_temp.put('sch_q', (select intake_enrolment_id::text from public.student_payment_plans where id = pg_temp.v('p3')));
+select public.payment_plan_issue(pg_temp.inst_n(pg_temp.v('p3'), 5));
+select pg_temp.put('sch_inv5', pg_temp.inv(pg_temp.inst_n(pg_temp.v('p3'), 5))::text);
+create function pg_temp.v_text(p_k text) returns text language sql stable as $$ select v from t where k = p_k $$;
+create function pg_temp.sch_acts(p jsonb) returns text language sql immutable as $$
+ select string_agg((r->>'action') || ':' || (r->>'reductionCents'), ',' order by (r->>'dueDate')::date, (r->>'seq')::int) from jsonb_array_elements(p->'rows') r $$;
+create function pg_temp.sch_amts(p_plan uuid) returns text language sql stable security definer as $$
+ select string_agg(amount_cents::text, ',' order by due_date, seq) from public.payment_plan_instalments where plan_id = p_plan and kind = 'tuition' and removed_at is null and excluded_at is null and stage <> 'cancelled' $$;
+select pg_temp.put('sch_before', pg_temp.sch_amts(pg_temp.v('p3')));
+select pg_temp.as_user('a9100000-0000-0000-0000-000000000001');
+select is((select (r->>'totalBeforeCents') || '|' || (r->>'totalAfterCents') || '|' || pg_temp.sch_acts(r) from (select public.payment_scholarship_admin('preview',
+    jsonb_build_object('planId', pg_temp.v('p3'), 'basis', 'amount', 'amountCents', 200000, 'applyMode', 'last_first')) r) z),
+  '812500|612500|none:0,none:0,none:0,none:0,none:0,reduce:62500,waive:137500',
+  'SCH preview, last instalments first: the last one waived, the one before reduced; paid and part-paid rows untouched');
+select is((select pg_temp.sch_acts(r) from (select public.payment_scholarship_admin('preview',
+    jsonb_build_object('planId', pg_temp.v('p3'), 'basis', 'amount', 'amountCents', 30001, 'applyMode', 'spread')) r) z),
+  'none:0,none:0,none:0,none:0,credit:10001,reduce:10000,reduce:10000',
+  'SCH preview, spread: an equal share of each unpaid instalment (the odd cent first); the invoiced one by a credit note');
+select is((select r->'errors'->>0 from (select public.payment_scholarship_admin('preview', jsonb_build_object('planId', pg_temp.v('p3'), 'basis', 'amount', 'amountCents', 10000,
+    'applyMode', 'pick', 'picked', jsonb_build_array(pg_temp.inst_n(pg_temp.v('p3'), 4)))) r) z),
+  'Pick only unpaid instalments: paid, part-paid or credited instalments are not changed.', 'SCH a part-paid instalment cannot be picked');
+select is((select r->'errors'->>0 from (select public.payment_scholarship_admin('preview', jsonb_build_object('planId', pg_temp.v('p3'), 'basis', 'amount', 'amountCents', 500000,
+    'applyMode', 'last_first')) r) z),
+  'The scholarship ($5,000.00) is more than the unpaid tuition it can reduce ($4,125.00).', 'SCH never more than the unpaid tuition');
+select pg_temp.as_user('a9100000-0000-0000-0000-000000000002');
+select is(pg_temp.probe(format($$select public.payment_scholarship_admin('submit', %L)$$, jsonb_build_object('planId', pg_temp.v('p3'), 'basis', 'amount', 'amountCents', 1000,
+  'name', 'ZZ', 'type', 'merit', 'reason', 'ZZ'))) like 'refused: %add scholarships%', true, 'SCH an Editor cannot add a scholarship');
+select pg_temp.as_user('a9100000-0000-0000-0000-000000000001');
+select pg_temp.put('sch1', (public.payment_scholarship_admin('submit', jsonb_build_object('planId', pg_temp.v('p3'), 'basis', 'percent', 'percent', 20, 'applyMode', 'spread',
+  'name', 'ZZ Merit Scholarship', 'type', 'merit', 'reason', 'ZZ top of the class')))->>'id');
+select pg_temp.as_postgres();
+select is((select x.status || '|' || x.amount_cents || '|' || (select string_agg(a.role || ':' || a.status, ',' order by a.step) from public.finance_approvals a where a.subject_type = 'scholarship' and a.subject_id = x.id)
+    || '|' || p.total_cents || '|' || (pg_temp.sch_amts(p.id) = pg_temp.v_text('sch_before'))
+  from public.payment_scholarships x join public.student_payment_plans p on p.id = x.plan_id where x.id = pg_temp.v('sch1')),
+  'pending|162500|rto_manager:pending,ceo:waiting|812500|true', 'SCH 20% of the tuition asked for: RTO Manager then CEO, and nothing changes yet');
+select pg_temp.as_user('a9100000-0000-0000-0000-000000000004');
+select is(pg_temp.probe(format($$select public.finance_approval_decide('%s', 'approve')$$, pg_temp.appr('scholarship', pg_temp.v('sch1')))), 'refused: This approval needs the RTO Manager.',
+  'SCH the CEO cannot take the RTO Manager''s step');
+select pg_temp.as_user('a9100000-0000-0000-0000-000000000003');
+select lives_ok(format($$select public.finance_approval_decide('%s', 'approve', 'ZZ agreed')$$, pg_temp.appr('scholarship', pg_temp.v('sch1'))), 'SCH the RTO Manager approves');
+select pg_temp.as_postgres();
+select is((select x.status || '|' || p.total_cents || '|' || (pg_temp.sch_amts(p.id) = pg_temp.v_text('sch_before'))
+  from public.payment_scholarships x join public.student_payment_plans p on p.id = x.plan_id where x.id = pg_temp.v('sch1')),
+  'pending|812500|true', 'SCH ...still nothing changes until the CEO approves');
+select pg_temp.put('sch_mail0', (select count(*)::text from public.notification_deliveries));
+select pg_temp.as_user('a9100000-0000-0000-0000-000000000004');
+select lives_ok(format($$select public.finance_approval_decide('%s', 'approve')$$, pg_temp.appr('scholarship', pg_temp.v('sch1'))), 'SCH the CEO approves');
+select pg_temp.as_postgres();
+select is((select x.status || '|' || p.total_cents || '|' || pg_temp.sch_amts(p.id) || '|' || x.total_after_cents || '|' || p.loo_review_needed
+  from public.payment_scholarships x join public.student_payment_plans p on p.id = x.plan_id where x.id = pg_temp.v('sch1')),
+  'applied|650000|100000,100000,100000,100000,137500,83333,83334|650000|true',
+  'SCH applied: the paid and part-paid rows as they were, the rows not invoiced reduced, the total less the scholarship');
+select is((select cn.kind || '|' || cn.amount_cents || '|' || cn.status || '|' || cn.source_type || '|' || v.balance_cents || '|' || v.total_cents
+  from public.finance_credit_notes cn join public.student_invoices v on v.id = cn.invoice_id where cn.source_id = pg_temp.v('sch1')),
+  'reduction|54167|applied|scholarship|83333|137500', 'SCH the invoiced unpaid instalment keeps its invoice and gets a credit note (05B)');
+select is((select count(*)::int from public.notification_deliveries) - pg_temp.vi('sch_mail0'), 0,
+  'SCH no plan-change or credit-note email: the scholarship letter is the student''s one email');
+select is((select count(*)::int from public.payment_plan_notices where ref = 'sch:' || pg_temp.v('sch1')), 1, 'SCH ...the approval is noticed in the portal');
+select is((select title || '|' || status from public.qualification_tasks where enrolment_id = pg_temp.v('sch_q') and event = 'fee_changed'), 'Fee changed: check PRISMS / CoE|open',
+  'SCH staff get "Fee changed: check PRISMS / CoE" (nothing changed in PRISMS)');
+select is((select (j->'lines'->>'courseFeeCents') || '|' || (j->'lines'->>'scholarshipCents') || '|' || (j->'lines'->>'totalPayableCents') || '|' || (j->'scholarships'->0->>'name')
+  from (select public.payment_plan_full_json(pg_temp.v('p3'), 'staff') j) z), '812500|162500|650000|ZZ Merit Scholarship', 'SCH the plan shows the course fee, the scholarship line and the total payable');
+select is((select jsonb_array_length(j->'scholarships') || '|' || (j->'scholarships'->0 ? 'reason')::text from (select public.payment_plan_full_json(pg_temp.v('p3'), 'student') j) z), '1|false',
+  'SCH the student sees the approved scholarship, without staff notes');
+select is((select x.letter_error like 'The letter was not asked for:%' and x.letter_document_id is null from public.payment_scholarships x where x.id = pg_temp.v('sch1')), true,
+  'SCH the letter is asked from document-signing (not configured in the lab: the reason is kept, approval stands)');
+select is((select (r->'values'->'scholarship.schedule'->>'value') like '%$833.33 (was $1,375.00)%' and (r->'values'->'scholarship.new_total'->>'value') = '$6,500.00'
+    and (r->'values'->'scholarship.amount_text'->>'value') = '$1,625.00 (20% of the tuition)'
+  from (select public.payment_scholarship_letter_data(pg_temp.v('sch1')) r) z), true, 'SCH the letter values: revised schedule, new total, amount and percentage');
+-- the letter stored by document-signing (service role): once, on the Qualification's documents, emailed once
+select pg_temp.put('sch_pdf', encode(convert_to('%PDF-1.4 ZZ scholarship letter ' || repeat('x', 200), 'UTF8'), 'base64'));
+select set_config('role', 'service_role', true);
+select is(pg_temp.probe(format($$select public.payment_scholarship_letter_store(%L, %L, 'nope')$$, pg_temp.v('sch1'), pg_temp.v_text('sch_pdf'))),
+  'refused: The letter does not match its SHA-256.', 'SCH the stored letter must match its SHA-256');
+select is((public.payment_scholarship_letter_store(pg_temp.v('sch1'), pg_temp.v_text('sch_pdf'), encode(sha256(decode(pg_temp.v_text('sch_pdf'), 'base64')), 'hex'))->>'stored'), 'true',
+  'SCH the letter is stored');
+select is((public.payment_scholarship_letter_store(pg_temp.v('sch1'), pg_temp.v_text('sch_pdf'), encode(sha256(decode(pg_temp.v_text('sch_pdf'), 'base64')), 'hex'))->>'already'), 'true',
+  'SCH ...once: a second copy is never stored');
+select pg_temp.as_postgres();
+select is((select d.kind || '|' || d.student_visible || '|' || (select count(*) from public.payment_scholarship_emails m where m.scholarship_id = x.id) || '|' ||
+    (select string_agg(n.event, ',') from public.payment_scholarship_emails m join public.notification_deliveries n on n.id = m.delivery_id where m.scholarship_id = x.id)
+  from public.payment_scholarships x join public.intake_enrolment_documents d on d.id = x.letter_document_id where x.id = pg_temp.v('sch1')),
+  'scholarship|true|1|payment_scholarship_letter', 'SCH the letter is on the Qualification''s documents (student-visible) and emailed once');
+update public.notification_deliveries set state = 'sending', lease_token = 'f9100000-0000-0000-0000-00000000c0de'
+ where id = (select delivery_id from public.payment_scholarship_emails where scholarship_id = pg_temp.v('sch1'));
+select is((select (public.notification_delivery_scholarship_letter(m.delivery_id, 'f9100000-0000-0000-0000-00000000c0de')->>'contentBase64') = pg_temp.v_text('sch_pdf')
+  from public.payment_scholarship_emails m where m.scholarship_id = pg_temp.v('sch1')), true, 'SCH the email carries the letter as its attachment');
+select pg_temp.as_user('a9100000-0000-0000-0000-000000000005');
+select lives_ok(format($$select public.payment_scholarship_admin('resend', %L)$$, jsonb_build_object('id', pg_temp.v('sch1'))), 'SCH the Accountant resends the letter');
+select pg_temp.as_postgres();
+select is((select string_agg(kind, ',' order by created_at) from public.payment_scholarship_emails where scholarship_id = pg_temp.v('sch1')), 'first,resend', 'SCH ...a second email, logged as a resend');
+-- a later variation keeps the total less the scholarship's credit note
+select pg_temp.as_user('a9100000-0000-0000-0000-000000000001');
+select lives_ok(format($$select public.student_payment_plan_admin('propose', %L)$$, jsonb_build_object('planId', pg_temp.v('p3'), 'reason', 'ZZ swap the last two',
+  'rows', (select jsonb_set(jsonb_set(j, '{5,amountCents}', j->6->'amountCents'), '{6,amountCents}', j->5->'amountCents') from (select pg_temp.rows(pg_temp.v('p3'), null, null) j) z))),
+  'SCH a later variation (two rows swapped)');
+select pg_temp.as_postgres();
+select is((select total_cents from public.student_payment_plans where id = pg_temp.v('p3')), 650000::bigint, 'SCH ...keeps the total payable less the scholarship');
+-- returned, sent again, cancelled
+select pg_temp.as_user('a9100000-0000-0000-0000-000000000001');
+select pg_temp.put('sch2', (public.payment_scholarship_admin('submit', jsonb_build_object('planId', pg_temp.v('p3'), 'basis', 'amount', 'amountCents', 50000,
+  'name', 'ZZ Early-bird', 'type', 'early_bird', 'reason', 'ZZ paid early')))->>'id');
+select pg_temp.as_user('a9100000-0000-0000-0000-000000000003');
+select lives_ok(format($$select public.finance_approval_decide('%s', 'return', 'ZZ make it $400')$$, pg_temp.appr('scholarship', pg_temp.v('sch2'))), 'SCH the RTO Manager returns one');
+select pg_temp.as_user('a9100000-0000-0000-0000-000000000001');
+select is((public.payment_scholarship_admin('submit', jsonb_build_object('id', pg_temp.v('sch2'), 'basis', 'amount', 'amountCents', 40000, 'applyMode', 'last_first',
+  'name', 'ZZ Early-bird', 'type', 'early_bird', 'reason', 'ZZ paid early')))->>'status', 'pending', 'SCH ...it is changed and sent again');
+select lives_ok(format($$select public.payment_scholarship_admin('cancel', %L)$$, jsonb_build_object('id', pg_temp.v('sch2'))), 'SCH ...and cancelled');
+select pg_temp.as_postgres();
+select is((select x.status || '|' || (select count(*) from public.finance_approvals a where a.subject_id = x.id and a.status in ('pending', 'waiting')) || '|' || p.total_cents
+  from public.payment_scholarships x join public.student_payment_plans p on p.id = x.plan_id where x.id = pg_temp.v('sch2')), 'cancelled|0|650000', 'SCH a cancelled scholarship changes nothing');
+select is((select count(*)::int from jsonb_array_elements(public.finance_daily_report(pg_temp.today(), 'accountant')->'sheets') s, jsonb_array_elements(s->'rows') r
+  where s->>'name' = 'Scholarships' and r->>3 in ('ZZ Merit Scholarship', 'ZZ Early-bird')), 2, 'SCH the Accountant report lists the scholarships');
 select * from finish();
 rollback;

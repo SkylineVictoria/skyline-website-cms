@@ -106,3 +106,42 @@ test("FEES-SAFETY: no autosave, suggestion only, no-tuition warning, guarded cou
   assert.match(courses, /Make inactive instead/);
   assert.match(courses, /p_reason: reason \|\| null/);
 });
+
+// SCHOLARSHIPS (client 2026-12-10): the default letter template uses only variables the database fills (payment_scholarship_letter_data),
+// the shared builder makes the PDF (the preview and document-signing use the same code), and the email never goes without the letter.
+test("SCHOLARSHIPS: default template variables, letter PDF, email attachment", async () => {
+  const { readFileSync } = await import("node:fs");
+  const sql = readFileSync("supabase/migrations/20261210220000_payment_scholarships.sql", "utf8");
+  const seed = sql.slice(sql.indexOf("insert into hr.sign_templates("), sql.indexOf("where not exists (select 1 from hr.sign_templates where category = 'scholarship_letter')"));
+  const used = [...new Set([...seed.matchAll(/\{\{\s*([a-z_.]+)\s*\}\}/g)].map((m) => m[1]))];
+  const scholarshipKeys = [...sql.matchAll(/^\s*\('(scholarship\.[a-z_]+)', 'Scholarship'/gm)].map((m) => m[1]);
+  assert.equal(scholarshipKeys.length, 12, "twelve Scholarship variables registered");
+  const filled = new Set([...scholarshipKeys, "student.full_name", "student.given_name", "student.family_name", "student.email", "course.code", "course.name",
+    "course.code_and_name", "course.start_date", "course.end_date", "institute.name", "page.number", "page.total"]);
+  assert.deepEqual(used.filter((k) => !filled.has(k)), [], "every variable of the default letter has a value from the database");
+  assert.match(sql, /r.source_kind = .institute. and r.key like .institute.%./, "the institute variables come from Website settings");
+  for (const k of filled) if (!k.startsWith("page.") && !k.startsWith("institute.")) assert.match(sql, new RegExp(`'${k.replace(".", "\\.")}', (jsonb_build_object|case when)`), `${k} is set by payment_scholarship_letter_data`);
+
+  const letter = await load.import<typeof import("../supabase/functions/_shared/student-letter.ts")>("../supabase/functions/_shared/student-letter.ts");
+  const variable = (key: string, format: "text" | "money" | "multiline" = "text") => ({ key, group: "Scholarship" as const, label: key, description: "", sourceKind: "record" as const,
+    source: "", format, inputType: "text" as const, required: true, editableSource: false, aliases: [], sample: "Sample" });
+  const value = (v: string) => ({ value: v, raw: v, source: "test", missing: false });
+  const source = { template: { title: "Scholarship letter", headerHtml: "<p>SLIT</p>", headerLaterHtml: null, footerHtml: "<p>Page {{page.number}} of {{page.total}}</p>",
+      bodyHtml: "<p>Dear {{student.full_name}},</p><p>{{scholarship.name}}: -{{scholarship.amount}}</p><p>{{scholarship.schedule}}</p>" },
+    registry: [variable("student.full_name"), variable("scholarship.name"), variable("scholarship.amount", "money"), variable("scholarship.schedule", "multiline"),
+      { ...variable("page.number"), group: "Page" as const }, { ...variable("page.total"), group: "Page" as const }],
+    values: { "student.full_name": value("ZZ Student"), "scholarship.name": value("ZZ Merit"), "scholarship.amount": value("$2,000.00"),
+      "scholarship.schedule": value("Mon 14 Dec 2026: $2,000.00 (paid)\nThu 14 Jan 2027: $0.00 (waived by the scholarship)") } };
+  const made = await letter.buildStudentLetterPdf(source, {});
+  assert.deepEqual(made.missing, []);
+  assert.equal(new TextDecoder().decode(made.bytes.slice(0, 5)), "%PDF-");
+  const gap = await letter.buildStudentLetterPdf({ ...source, values: { ...source.values, "scholarship.name": { ...value(""), missing: true } } }, {});
+  assert.deepEqual(gap.missing, ["scholarship.name"], "a variable without a value stops the official copy");
+
+  const d = await load.import<typeof import("../supabase/functions/_shared/notification/delivery.ts")>("../supabase/functions/_shared/notification/delivery.ts");
+  const claimed = { id: "d1", leaseToken: "l1", recipientEmail: "zz@blackhole.postmarkapp.com", subject: "Your scholarship", body: "Hello", event: "payment_scholarship_letter" } as unknown as import("../supabase/functions/_shared/notification/delivery.ts").ClaimedDelivery;
+  const port = (result: unknown) => ({ scholarshipLetter: async () => result }) as unknown as import("../supabase/functions/_shared/notification/delivery.ts").DeliveryPort;
+  const out = await d.composeBody(port({ fileName: "Scholarship letter - SK1 - ZZ Merit.pdf", sizeBytes: 9, contentBase64: "JVBERi0xLjQ=" }), claimed);
+  assert.deepEqual(out.attachments?.map((a) => [a.name, a.contentType]), [["Scholarship letter - SK1 - ZZ Merit.pdf", "application/pdf"]]);
+  await assert.rejects(() => d.composeBody(port(null), claimed), d.AttachmentUnavailableError, "no letter: the email waits");
+});

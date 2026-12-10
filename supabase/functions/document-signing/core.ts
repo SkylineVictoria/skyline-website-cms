@@ -6,6 +6,7 @@
 import { MAX_OFFER_BYTES } from "../_shared/offer-rules.ts";
 import { loadRules, ruleNumber, ruleObject, type RuleValues } from "../_shared/business-rules.ts";
 import type { Letterhead } from "../_shared/letterhead.ts";
+import type { StudentLetterSource } from "../_shared/student-letter.ts";
 import { institutionTimeZone, setInstitutionTimeZoneFrom, TIME_ZONE_RULE } from "../_shared/time-zone.ts";
 import { checkRecipients, fillHtmlVariables, fillSigningTemplate, renderSigningCodeEmail, renderSigningEmail, sampleFill, signingHtml, signingNameValid, signingToday, signingVariables, templateVariables, SIGNING_CONSENT,
   type SigningMailJob } from "../_shared/signing.ts";
@@ -275,6 +276,7 @@ const letterPdfModule = () => import("../_shared/offer-letter-pdf.ts");
 const offerPdfModule = () => import("../_shared/offer-pdf.ts");
 const signingPdfModule = () => import("../_shared/signing-pdf.ts");
 const documentPdfModule = () => import("../_shared/document-pdf.ts");
+const studentLetterModule = () => import("../_shared/student-letter.ts");
 const onboardingPdfModule = () => import("../_shared/agent-onboarding-pdf.ts");
 /** The error the CMS acts on: it uploads the two blanks shipped with the site (agent_onboarding_install) and sends again. */
 export const ONBOARDING_TEMPLATES_MISSING = "Install the agent onboarding templates first.";
@@ -705,6 +707,35 @@ export async function handleSigning(call: SigningCall, ports: SigningPorts): Pro
       const copy = fields.length ? await (await signingPdfModule()).stampDocument(signed, { reference: source.reference, title: source.title, fields, recipients: [], incremental: true }) : signed;
       const stored = await ports.serviceRpc("offer_letter_payment_copy_store", { p_letter: letterId, p_content: toBase64(copy), p_sha256: await sha256Hex(copy) }) as { stored: boolean; already?: boolean };
       return { made: stored?.stored === true, already: stored?.already === true, bytes: copy.length, marks: fields.length };
+    }
+
+    // ------------------------------------------------------------------ a scholarship letter (service role only, queued by the database on approval)
+    // SCHOLARSHIPS (client 2026-12-10): built here from the active scholarship_letter template and the values the database gives, stored
+    // once (SHA-256 checked by the database), on the Qualification's documents, then emailed to the student by the database.
+    if (action === "scholarship_letter") {
+      if (!ports.isServiceCaller || !ports.serviceRpc) throw new SigningError("Not available.", 403);
+      const scholarshipId = String(body.scholarshipId ?? "");
+      if (!UUID.test(scholarshipId)) throw new SigningError("Choose a scholarship.");
+      const source = await ports.serviceRpc("payment_scholarship_letter_source", { p_id: scholarshipId }) as StudentLetterSource & { ready: boolean; reason?: string };
+      if (!source?.ready) return { made: false, reason: source?.reason ?? "not_ready" };
+      const letter = await studentLetterModule();
+      const urls = letter.studentLetterImages(source);
+      const images = await templateAssetImages(ports, urls);
+      await Promise.all(urls.filter((url) => !images[url] && /^https:\/\//.test(url)).map(async (url) => {
+        try {
+          const response = await fetch(url, { signal: AbortSignal.timeout(8000) });
+          const bytes = response.ok ? new Uint8Array(await response.arrayBuffer()) : null;
+          if (bytes?.length && bytes.length <= 2 * 1024 * 1024) images[url] = bytes;
+        } catch { /* left out */ }
+      }));
+      const made = await letter.buildStudentLetterPdf(source, images);
+      if (made.missing.length || made.unsupported) {
+        const why = made.missing.length ? `${made.missing.map((n) => `[${n}]`).join(", ")} ${made.missing.length === 1 ? "has" : "have"} no value` : `some characters cannot be printed: "${String(made.unsupported).slice(0, 40)}"`;
+        await ports.serviceRpc("payment_scholarship_letter_failed", { p_id: scholarshipId, p_error: `The letter could not be made: ${why}.` });
+        return { made: false, reason: "incomplete" };
+      }
+      const stored = await ports.serviceRpc("payment_scholarship_letter_store", { p_id: scholarshipId, p_content: toBase64(made.bytes), p_sha256: await sha256Hex(made.bytes) }) as { stored: boolean; already?: boolean };
+      return { made: stored?.stored === true, already: stored?.already === true, bytes: made.bytes.length };
     }
 
     // ------------------------------------------------------------------ an application form's follow-up (service role only, queued by the database)

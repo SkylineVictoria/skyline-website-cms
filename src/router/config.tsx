@@ -59,7 +59,7 @@ import AgencyWorkspacePage from "@/pages/agency/workspace/page";
 
 import AdminProviders from "@/pages/admin/components/AdminProviders";
 import AdminLayout from "@/pages/admin/components/AdminLayout";
-import RequireAdmin from "@/pages/admin/components/RequireAdmin";
+import RequireAdmin, { RequireStaff } from "@/pages/admin/components/RequireAdmin";
 import AdminSetPasswordPage from "@/pages/admin/SetPasswordPage";
 import DashboardPage from "@/pages/admin/DashboardPage";
 import AdminCoursesPage from "@/pages/admin/CoursesPage";
@@ -449,7 +449,8 @@ registerDrawerRoutes("admin", [
   // ALL-DRAWERS (owner 2026-12-09)
   { path: "/admin/agencies/new", element: <RequireAdmin><AgencyNewPage /></RequireAdmin> },
   { path: "/admin/finance/payments", element: <RequireAdmin><DrawerScreen area="admin"><FinancePaymentsPage /></DrawerScreen></RequireAdmin> },
-  { path: "/admin/finance/commissions", element: <RequireAdmin><DrawerScreen area="admin"><FinanceCommissionsPage /></DrawerScreen></RequireAdmin> },
+  // ACM-004 (owner 2026-12-10): RTO Managers who are CMS Editors open commission records too; the database checks every read and action.
+  { path: "/admin/finance/commissions", element: <RequireStaff><DrawerScreen area="admin"><FinanceCommissionsPage /></DrawerScreen></RequireStaff> },
   { path: "/admin/signing/:view", element: <RequireAdmin><DrawerScreen area="admin"><AdminSigningPage /></DrawerScreen></RequireAdmin> },
   { path: "/admin/qualifications/:id", element: <RequireAdmin><QualificationsRedirect /></RequireAdmin> },
   markingRoute,

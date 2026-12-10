@@ -8146,5 +8146,36 @@
       "c432ea90052d7f4249a3ca66ae94a841efdf7ae08173191174c3a2dc0ddbd471",
       "cc4e844e52562b9cb47115b1c3beb69152382473a723dda3a5a35b214486e2da"
     ]
+  },
+  {
+    "type": "technical",
+    "id": "acm-ceo-answers",
+    "reason": "ACM CEO answers (10 Dec 2026): commission on tuition only (enrolment / material never commissionable, database trigger), the signed F04 / P06 rate (default Business Rule acm.default_commission_percent, 35%) and GST choice seeded confirmed / verified; RTO Managers who are CMS Editors open commission drawers (the database checks every read and action).",
+    "fingerprints": [
+      "a4320f9b5b7b2bb86376646ad453c555e96c5de5b1ba9924392c2866d0d997b5",
+      "7080ffeae99135b29f0503fbbbda8c9bddd010daed7b83e18d66d9b5a2cbaba6",
+      "39e3ab1df6b7d4150bca69825f17af1724f4a2b1d131019ae88b0cdd84d1fb0b",
+      "3229e94619958250eef13827b0735dfe3cfb4e4f4d7052c3e4f68713291c41f9",
+      "cdae26adb9a00076cc4f9197a461370a54186e66124e2aeca472874f8f75540e",
+      "0dd9dfda4e37c10e4a34c7b0812e426b35454925e9f7313897f2e64af7ce071f",
+      "ab7ad0793b8026d7bc2230d6ddced2df99d380056f8d438152e7d6488e1a30c8",
+      "0449909a18d71577bd4505446ecf4fe863b924e28e2c546779ac5fd48e0ec7e4",
+      "61d8f79190fefbe93f5b2a16682b56b94bcec4d89240e2d42510fa25c033b7eb",
+      "d4c40c7e1da7c5a4f388fbf83f67ebe902f3076c4d7a5f8ae20414b12d415e92",
+      "7f9f3964d4fde7dec2451a2b9c94257c35fd1543c444c796e5c7aee266fd0836",
+      "ab44357a6fbe13080ce87f4ac06c2ad1591be7189fd25f60bcccd4dbc961122a",
+      "39ec3ef697b098e8a9aaf154560e577e971c8b76d35718a5bb09472bd9a7e462",
+      "ecf38ba5bf443e9d0f72b4d8cbf15eb155ce6f051dab05cad793f479da25a892",
+      "54367cf0d3b888e095b315b630d03f50725d4e709b7198e0bbfba5ec15f48177",
+      "4800ac2a35c12dd35a423a3b362b6a1ddf4fdee32eab2d656522a7df329420d3",
+      "3de8b5ff9a40ca2348e8407d2c1159556a40f4828526f8ce2fd4f2663c636687",
+      "0dfdc9e8f95306511bdb8579dc421202cdfa7305ea52cd0197a2ebca3c65b74d",
+      "d0135648a521e7f62ae31d47c1f1e9abc3c07193c32f0c88bb9bd282f05314c7",
+      "1d2d75a3ba887486730de4757f9aafabdb662dcb5a60f5c4d31615a8ac1bf9be",
+      "58656f2a163ab4fc418e483beda8571871423a544eb88d236ed7fe2760e914f3",
+      "9f581538a95695d3fe063f1e751e064f095547222affb7249da7b380d4623c66",
+      "cbcd1178dc15268602bf62fa568463d36940129abcc5c7727d003ddad6a6834e",
+      "ecd4e0ada322858b6831c82cb3bbd0f01369a2fcd08780e7fc2f5565992469eb"
+    ]
   }
 ]

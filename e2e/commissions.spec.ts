@@ -19,7 +19,7 @@ commit;`);
 }
 const one = (out: string) => rows(out)[0];
 
-interface Seed { ceo: string; acct: string; rto: string; ceoEmail: string; acctEmail: string; agency: string; adminEmail: string; accountantEmail: string; consultantEmail: string;
+interface Seed { ceo: string; acct: string; rto: string; rtoEmail: string; cb: string; ceoEmail: string; acctEmail: string; agency: string; adminEmail: string; accountantEmail: string; consultantEmail: string;
   endedAdminEmail: string; enrolment: string; payment: string }
 let seed: Seed;
 
@@ -89,7 +89,7 @@ set session_replication_role = origin;`));
   const cb = (JSON.parse(generated).batches as Array<{ id: string; type: string; status: string }>).find((b) => b.type === "CB" && b.status === "draft")?.id;
   if (!cb) throw new Error(`no CB batch: ${generated}`);
   as(acct.id, `select public.acm_batch_submit('${cb}')`);
-  seed = { ceo: ceo.id, acct: acct.id, rto: rto.id, ceoEmail: ceo.email, acctEmail: acct.email, agency, adminEmail: admin.email, accountantEmail: accountant.email,
+  seed = { ceo: ceo.id, acct: acct.id, rto: rto.id, rtoEmail: rto.email, cb, ceoEmail: ceo.email, acctEmail: acct.email, agency, adminEmail: admin.email, accountantEmail: accountant.email,
     consultantEmail: consultant.email, endedAdminEmail: endedAdmin.email, enrolment, payment };
 });
 
@@ -107,6 +107,21 @@ test("SLIT: the Commissions page shows the agency, its rate and the batch sent f
   await shot(page, "acm-staff-batches");
   await page.goto("/admin/finance/commissions?view=agencies");
   await expect(page.getByText(`ZZ E2E ACM Agency ${tag}`).first()).toBeVisible();
+});
+
+test("RTO Manager who is a CMS Editor: opens Commissions and a batch drawer, also over another screen", async ({ page }) => {
+  await signIn(page, seed.rtoEmail);
+  await expect(page).toHaveURL(/\/admin/);
+  await page.goto("/admin/finance/commissions?view=batches");
+  await expect(page.getByTestId("acm-batches")).toContainText(/CB_/);
+  await page.getByTestId("acm-batches").getByText(/CB_/).first().click();
+  await expect(page.getByTestId("acm-batch-panel")).toBeVisible();
+  await expect(page.getByTestId("acm-batch-name")).toContainText(/CB_/);
+  // the record drawer over another screen (links from Approvals / the student record open it this way)
+  await page.goto(`/admin/finance/payments?view=approvals&drawer=${encodeURIComponent(`/admin/finance/commissions?view=batches&open=${seed.cb}`)}`);
+  await expect(page.getByTestId("acm-batch-name")).toContainText(/CB_/);
+  await expect(page).toHaveURL(/\/admin\/finance\/payments\?view=approvals&drawer=/);
+  await shot(page, "acm-rto-editor-drawer");
 });
 
 test("agency administrator: Commissions in the menu, reviews the CB and approves it (the batch locks)", async ({ page }) => {

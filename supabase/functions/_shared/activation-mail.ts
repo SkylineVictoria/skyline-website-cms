@@ -62,7 +62,8 @@ export async function sendActivationEmail(env: Env, mail: { to: string; name: st
   if (!token) return { error: "EF_POSTMARK_SERVER_TOKEN is not set" };
   const from = activationFrom(env);
   if (!from) return { error: "EF_HR_EMAIL_FROM is not set" };
-  const role = mail.role === "agency_admin" ? "the business admin agent" : mail.role === "student" ? "a student" : "an agent";
+  // ACM-004 (client 2026-12-10): the agency accountant (commissions only)
+  const role = mail.role === "agency_admin" ? "the business admin agent" : mail.role === "student" ? "a student" : mail.role === "agency_accountant" ? "the agency accountant (commissions, invoices and payments)" : "an agent";
   const where = mail.agencyName ? ` for ${mail.agencyName}` : "";
   const expires = mail.expiresAt ? new Date(mail.expiresAt).toLocaleDateString("en-AU", { day: "numeric", month: "long", year: "numeric", timeZone: institutionTimeZone() }) : "";
   const intro = `Hello ${mail.name || "there"},`;

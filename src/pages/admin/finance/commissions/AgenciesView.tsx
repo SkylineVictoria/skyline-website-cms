@@ -82,11 +82,12 @@ export function AgencyPanel({ id }: { id: string }) {
     <Box title="Commission rates (CEO)" testId="acm-rates" actions={<ActionForm label="New rate version" icon="ri-percent-line" testId="acm-rate-new" disabledWhy={needs(roles, "ceo")} fields={[
       { key: "effectiveFrom", label: "Effective from", type: "date", required: true, initial: melbourneToday() },
       { key: "scope", label: "Applies to", type: "select", options: [["new", "New enrolments from the effective date"], ["existing", "Existing and new enrolments"], ["selected", "Selected enrolments only"]] },
-      { key: "tuition", label: "Tuition %", type: "number", placeholder: "e.g. 30" }, { key: "enrolment", label: "Enrolment fee % (blank = not commissionable)", type: "number" },
-      { key: "material", label: "Materials % (blank = not commissionable)", type: "number" }, { key: "reason", label: "Reason", type: "textarea", required: true },
+      // rule-policy: technical acm-tuition-only 2026-12-10 CEO (ACM): commission is on tuition only; enrolment and material fees are never commissionable (database trigger).
+      { key: "tuition", label: "Tuition % (commission is on tuition only; enrolment and material fees are never commissionable)", type: "number", placeholder: "e.g. 35", required: true },
+      { key: "reason", label: "Reason", type: "textarea", required: true },
       { key: "evidence", label: "Evidence (agreement clause, email)" }, { key: "confirm", label: "Confirm now (payable from its effective date)", type: "checkbox" }]}
       onRun={(v) => acmDo("acm_rate_save", { p_agency: id, p_data: { effectiveFrom: str(v.effectiveFrom), scope: v.scope, reason: str(v.reason), evidence: str(v.evidence), confirm: Boolean(v.confirm),
-        categories: Object.fromEntries((["tuition", "enrolment", "material"] as const).map((c) => [c, { enabled: num(v[c]) != null, percent: pct(v[c]) }])) } })} />}>
+        categories: { tuition: { enabled: num(v.tuition) != null, percent: pct(v.tuition) } } } })} />}>
       <Grid rows={d.rates} empty="No rate: commission is held until the CEO confirms one." cols={[
         { label: "Version", render: (r) => `v${r.version}` }, { label: "Status", render: (r) => <Pill map={SIMPLE} value={r.status} /> }, { label: "From", render: (r) => day(r.effective_from) },
         { label: "Scope", render: (r) => r.scope }, { label: "Categories", render: (r) => Object.entries((r.categories ?? {}) as Record<string, { enabled: boolean; percent: number }>).filter(([, c]) => c.enabled).map(([k, c]) => `${COMPONENT[k] ?? k} ${c.percent}%`).join(", ") || "none" },

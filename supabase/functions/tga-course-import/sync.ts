@@ -1,20 +1,51 @@
 import type { SupabaseClient } from "npm:@supabase/supabase-js@2.57.4";
 import { type HoursLookup, ImportError, qualificationDetails } from "./tga.ts";
-import { unitDetails, unitSummary, type UnitSummary } from "./units.ts";
+import { unitDetails, unitSummary, type UnitDetails, type UnitSummary } from "./units.ts";
 import { checkElectives, type ElectiveUnit, groupSizes, parseElectiveRules, prerequisiteCodes } from "./packaging.ts";
 
 /** How an elective from outside the qualification's own lists is labelled on the course. */
 const IMPORTED_GROUP = "Imported";
 
-/** One unit for the Add units dialog: what it is on training.gov.au, its nominal hours and its prerequisites. */
-export async function lookupUnit(code: string, hoursLookup: HoursLookup) {
+/**
+ * TGA-UNIT-ONCE (owner, 2026-12-10: "make sure the API is called only one time to grab data from training.gov; once you grab it, store it
+ * in the db"): a unit's Training.gov.au answer (summary + details) is stored per unit code in tga_unit_content (the cache Assessments
+ * › Unit mapping already uses for the details) the first time it is read, and read from there after that; nominal hours always come
+ * fresh from tga_nominal_hours. A failed details read is not stored, so it is tried again next time. refresh = read Training.gov.au again.
+ * rule-policy: technical tga-unit-once 2026-12-10 owner (TGA-UNIT-ONCE): register data read once and stored per unit code; no configurable value.
+ */
+type UnitCache = { code: string; summary: UnitSummary | null; details: { prerequisites?: unknown } | null };
+const unitAnswer = (unit: string, summary: UnitSummary, details: { prerequisites?: unknown } | null, hours: Map<string, number>) => ({
+  ...summary, nominalHours: hours.get(unit) ?? null, prerequisites: (details?.prerequisites ?? null) as UnitDetails["prerequisites"] | null,
+  prerequisiteCodes: prerequisiteCodes(details?.prerequisites as UnitDetails["prerequisites"] | undefined, unit), detailsRead: details !== null,
+});
+
+/** One unit for the Add units dialog: what it is on training.gov.au, its nominal hours and its prerequisites (stored copy first). */
+export async function lookupUnit(code: string, hoursLookup: HoursLookup, store?: SupabaseClient, refresh = false) {
   const unit = code.trim().toUpperCase();
   if (!/^[A-Z][A-Z0-9]{4,19}$/.test(unit)) throw new ImportError("Enter a valid unit code.", 400);
+  if (store && !refresh) {
+    const { data: cached } = await store.from("tga_unit_content").select("code,summary,details").eq("code", unit).maybeSingle<UnitCache>();
+    if (cached?.summary && cached.details) {
+      const hours = await hoursLookup([unit]).catch(() => new Map<string, number>());
+      return reply({ ...unitAnswer(unit, cached.summary, cached.details, hours), cached: true });
+    }
+  }
   const summary = await unitSummary(unit).catch(() => { throw new ImportError("Training.gov.au could not be reached."); });
   if (!summary) throw new ImportError(`${unit} is not a unit of competency on Training.gov.au.`, 404);
   const [details, hours] = await Promise.all([unitDetails(unit).catch(() => null), hoursLookup([unit]).catch(() => new Map<string, number>())]);
-  return reply({ ...summary, nominalHours: hours.get(unit) ?? null, prerequisites: details?.prerequisites ?? null,
-    prerequisiteCodes: prerequisiteCodes(details?.prerequisites, unit), detailsRead: details !== null });
+  if (store && details) await store.from("tga_unit_content").upsert({ code: unit, summary, details, fetched_at: new Date().toISOString() });
+  return reply({ ...unitAnswer(unit, summary, details, hours), cached: false });
+}
+
+/** The stored lookups of many units in one call (no Training.gov.au call): the dialog then reads only the units not stored yet. */
+export async function storedLookups(codes: string[], hoursLookup: HoursLookup, store: SupabaseClient) {
+  const wanted = [...new Set(codes.map(c => c.trim().toUpperCase()).filter(c => /^[A-Z][A-Z0-9]{4,19}$/.test(c)))];
+  if (!wanted.length) return reply({ units: {} });
+  const { data, error } = await store.from("tga_unit_content").select("code,summary,details").in("code", wanted).not("summary", "is", null);
+  if (error) return reply({ units: {} });
+  const rows = ((data ?? []) as UnitCache[]).filter(row => row.summary && row.details);
+  const hours = await hoursLookup(rows.map(row => row.code)).catch(() => new Map<string, number>());
+  return reply({ units: Object.fromEntries(rows.map(row => [row.code, { ...unitAnswer(row.code, row.summary!, row.details, hours), cached: true }])) });
 }
 
 const headers = {
@@ -141,9 +172,20 @@ export async function syncCourse(db: SupabaseClient, tenantId: string | null, co
   });
 }
 
+/** TGA-UNIT-ONCE: a unit's details from tga_unit_content when stored (fresh = false), else read from Training.gov.au and stored. */
+async function storedDetails(db: SupabaseClient, code: string, fresh: boolean): Promise<UnitDetails | null> {
+  if (!fresh) {
+    const { data } = await db.from("tga_unit_content").select("details").eq("code", code).maybeSingle<{ details: UnitDetails | null }>();
+    if (data?.details && Array.isArray(data.details.elements)) return data.details;
+  }
+  const details = await unitDetails(code).catch(() => null);
+  if (details) await db.from("tga_unit_content").upsert({ code, details, fetched_at: new Date().toISOString() });
+  return details;
+}
+
 /** training.gov.au content for the given course units: tga_* columns, and elements / criteria / evidence / conditions /
  *  foundation skills in asm_unit_elements for units that have none yet (assessment mappings are never replaced). */
-export async function fillUnitContent(db: SupabaseClient, active: { id: string; code: string }[]) {
+export async function fillUnitContent(db: SupabaseClient, active: { id: string; code: string }[], fresh = true) {
   const { data: existingElements } = active.length
     ? await db.from("asm_unit_elements").select("unit_id").in("unit_id", active.map(unit => unit.id)) : { data: [] };
   const withElements = new Set(((existingElements ?? []) as { unit_id: string }[]).map(row => row.unit_id));
@@ -151,7 +193,7 @@ export async function fillUnitContent(db: SupabaseClient, active: { id: string; 
   const queue = [...active];
   await Promise.all(Array.from({ length: 6 }, async () => {
     for (let unit = queue.shift(); unit; unit = queue.shift()) {
-      const details = await unitDetails(unit.code.trim().toUpperCase()).catch(() => null);
+      const details = await storedDetails(db, unit.code.trim().toUpperCase(), fresh);
       if (!details) { detailsFailed++; continue; }
       if (!columnsMissing) {
         const { error } = await db.from("cms_course_units").update({
@@ -293,7 +335,7 @@ export async function addUnits(db: SupabaseClient, tenantId: string | null, cour
   // Units already on the course that were never read from training.gov.au (the core units a new course starts with) are read
   // too (owner, 2026-11-20: CPC30326's core units had no prerequisites, so the Weekly Calendar could not put CPCCWHS2001 first).
   const unread = [...existing.values()].filter(unit => unit.is_active && !unit.tga_synced_at && !remove.includes(unit.code.trim().toUpperCase()));
-  const content = await fillUnitContent(db, [...new Map([...activate, ...inserted, ...unread].map(unit => [unit.id, { id: unit.id, code: unit.code }])).values()]);
+  const content = await fillUnitContent(db, [...new Map([...activate, ...inserted, ...unread].map(unit => [unit.id, { id: unit.id, code: unit.code }])).values()], false);
   return reply({ courseId, code, added: inserted.length, activated: activate.length,
     alreadyOn: wanted.length + imported.length - inserted.length - activate.length, imported: summaries.size,
     rulesComplete: check.complete, removed: remove.length, ...content });

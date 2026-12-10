@@ -1,6 +1,6 @@
 import { createClient } from "npm:@supabase/supabase-js@2.57.4";
 import { coreUnits, ImportError, qualificationDetails, rtoScope, searchQualifications, selectedUnits } from "./tga.ts";
-import { addUnits, lookupUnit, syncCourse } from "./sync.ts";
+import { addUnits, lookupUnit, storedLookups, syncCourse } from "./sync.ts";
 import { unitDetails } from "./units.ts";
 
 const corsHeaders = {
@@ -117,7 +117,13 @@ Deno.serve(async req => {
     if (input.action === "unit_lookup") {
       if (!("code" in input) || typeof input.code !== "string") return json({ error: "Enter a unit code." }, 400);
       stage = "unit_lookup";
-      return await lookupUnit(input.code, hoursLookup);
+      return await lookupUnit(input.code, hoursLookup, db, "refresh" in input && input.refresh === true);
+    }
+    if (input.action === "unit_lookups") {
+      // TGA-UNIT-ONCE: the stored lookups of many units at once (no Training.gov.au call).
+      if (!("codes" in input) || !Array.isArray(input.codes) || input.codes.length > 400 || input.codes.some(code => typeof code !== "string")) return json({ error: "Choose the units." }, 400);
+      stage = "unit_lookups";
+      return await storedLookups(input.codes as string[], hoursLookup, db);
     }
     if (input.action === "add_units") {
       // `codes`: units from the qualification's own lists; `imported`: electives from elsewhere, typed by hand.

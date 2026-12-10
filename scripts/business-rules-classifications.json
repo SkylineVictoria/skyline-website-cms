@@ -6822,5 +6822,19 @@
       "d0ee62648adf714ae380ead9cabb74f4cb6347a39a4ac59a223481c3a111ce5c",
       "fa7a1a7e2ec8d0926a801e3e5b586496720fd72d829da65b7b4e641f700842d0"
     ]
+  },
+  {
+    "type": "technical",
+    "id": "tga-unit-once",
+    "reason": "TGA-UNIT-ONCE (owner 2026-12-10): Training.gov.au unit lookups and unit details are stored per unit code in tga_unit_content and read from there; the unit_lookups batch reads only stored rows (400 codes max, a request size guard). No configurable value.",
+    "fingerprints": [
+      "2c8ea4dbd795dccc6a46c95bfd8ee87a3bbbe6e1fa06e7c21de7bb3ef28f6a78",
+      "54472681590bff0974b47868b5173d02bcb2b7cd90ba4ffdf5cba337abc7f5f9",
+      "bcab55dfe34ed8ea99ae3203389ce1e9491175924901e8ba2df22c1ea62fe8bc",
+      "69beaa102950f76b6e4391797112844208fa6f33bde365665b03097edecdc8f0",
+      "b33c281e0f0522a092e19428eeb679281129ffa5a6ee1922e3e6aca10011e6ae",
+      "2430b42ab1e395b0ea2355947681be8904e6730f2f022b57c289ea55dfe41509",
+      "e077a354694d2a6a6b1783778b26c8c200aa233500d2406a681ad5e21db9f063"
+    ]
   }
 ]

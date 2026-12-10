@@ -5,7 +5,7 @@ task, under the date it carries (an entry without its own date sits under the da
 repeats of the same entry were kept once. New entries go at the top, under today's date. CLAUDE.md never carries release notes.
 
 ## 2026-12-10
-- CALENDAR-CLICK-LIKE-COHORTS (owner 2026-12-10: "make it easy clickable like cohort"): on branch ccr-20c14ad5-3xp5dk, not on main yet; frontend only.
+- CALENDAR-CLICK-LIKE-COHORTS (owner 2026-12-10: "make it easy clickable like cohort"): released 2026-12-10, main 8ee730d0; frontend only.
   - Resource calendar: clicking a booked class opens the Cohorts batch planner box drawer for that class's batch, already on "One class only" with the class, trainer and room picked; "Every <day> <part> class" is one click away; time changes go through the same reschedule step. Tentative and prerequisite classes keep the side panel only (the panel still opens behind the drawer for Register / Can't run).
   - BatchSlotPlanner gains focusClass (opens the box for that weekday and part once the boxes are loaded; a past class is not in the list, so it stays on "Every ...").
   - Checks: type-check, lint, build, offline test:* (test:e2e needs the lab, NOT RUN), AVETMISS and business rules passed. Browser check NOT RUN.

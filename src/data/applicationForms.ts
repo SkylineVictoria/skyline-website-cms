@@ -286,32 +286,8 @@ export const enrolSections: AppSection[] = [
   {
     title: "4. STUDENT IDENTIFIER (AVETMISS)",
     fields: [
-      {
-        name: "atsi",
-        label: "Are you of Aboriginal or Torres Strait Islander origin?",
-        type: "radio",
-        required: true,
-        full: true,
-        options: ["No", "Yes, Aboriginal", "Yes, Torres Strait Islander", "Yes, Aboriginal and Torres Strait Islander"],
-      },
-      {
-        name: "employment",
-        label: "Employment Status",
-        type: "select",
-        required: true,
-        full: true,
-        placeholder: "Select",
-        options: [
-          "Full-Time Employee - 01",
-          "Part-Time Employee - 02",
-          "Self-Employment Not Employing Others - 03",
-          "Self employed - employing others - 04",
-          "Employed - Unpaid Worker in Family Business - 05",
-          "Unemployed - Seeking Full-Time Work - 06",
-          "Unemployed - Seeking Part-Time Work - 07",
-          "Not Employed - Not Seeking Employment - 08",
-        ],
-      },
+      // AVETMISS-81-READINESS (owner 2026-12-09): the NCVER standard enrolment questions in their standard order and wording
+      // (language, Indigenous status, disability, school, prior education, employment); answers and their codes are unchanged.
       {
         name: "language_home",
         label: "Language Spoken at Home",
@@ -322,12 +298,20 @@ export const enrolSections: AppSection[] = [
         options: ["No, English only - 1201", "Yes, language other than English"],
       },
       {
-        name: "secondary_enrolled",
-        label: "Are you still enrolled in secondary or senior secondary education?",
+        name: "atsi",
+        label: "Are you of Aboriginal or Torres Strait Islander origin?",
         type: "radio",
         required: true,
         full: true,
-        options: ["Yes", "No"],
+        options: ["No", "Yes, Aboriginal", "Yes, Torres Strait Islander", "Yes, Aboriginal and Torres Strait Islander"],
+      },
+      {
+        name: "disability",
+        label: "Do you consider yourself to have a disability, impairment or long-term condition?",
+        type: "radio",
+        required: true,
+        full: true,
+        options: ["Yes", "No", "Not specified"],
       },
       {
         name: "school_level",
@@ -346,20 +330,42 @@ export const enrolSections: AppSection[] = [
       },
       { name: "year_completed", label: "Year Completed", type: "text", placeholder: "Select year" },
       {
+        // rule-policy: technical avetmiss-81-readiness 2026-12-09 owner (AVETMISS-81-READINESS): NCVER AVETMISS layout / standard question; no configurable value.
+        name: "secondary_enrolled",
+        // rule-policy: technical avetmiss-81-readiness 2026-12-09 owner (AVETMISS-81-READINESS): NCVER AVETMISS layout / standard question; no configurable value.
+        label: "Are you still enrolled in secondary or senior secondary education?",
+        type: "radio",
+        required: true,
+        full: true,
+        options: ["Yes", "No"],
+      },
+      {
         name: "prior_ed",
-        label: "Have you successfully completed any prior education?",
+        label: "Have you successfully completed any of the following qualifications?",
         type: "radio",
         required: true,
         full: true,
         options: ["Yes", "No", "Not specified"],
       },
       {
-        name: "disability",
-        label: "Do you have any disability that may affect your participation in the course?",
-        type: "radio",
+        name: "employment",
+        // rule-policy: technical avetmiss-81-readiness 2026-12-09 owner (AVETMISS-81-READINESS): NCVER AVETMISS layout / standard question; no configurable value.
+        label: "Employment Status",
+        type: "select",
+        // rule-policy: technical avetmiss-81-readiness 2026-12-09 owner (AVETMISS-81-READINESS): NCVER AVETMISS layout / standard question; no configurable value.
         required: true,
         full: true,
-        options: ["Yes", "No", "Not specified"],
+        placeholder: "Select",
+        options: [
+          "Full-Time Employee - 01",
+          "Part-Time Employee - 02",
+          "Self-Employment Not Employing Others - 03",
+          "Self employed - employing others - 04",
+          "Employed - Unpaid Worker in Family Business - 05",
+          "Unemployed - Seeking Full-Time Work - 06",
+          "Unemployed - Seeking Part-Time Work - 07",
+          "Not Employed - Not Seeking Employment - 08",
+        ],
       },
     ],
   },

@@ -224,15 +224,18 @@ export default function RescheduleClassDialog({ sessionId, onClose, onDone, star
   const save = async () => {
     if (!ready || !s) return;
     setBusy(true); setError("");
+    // RESCHEDULE-APPROVAL (owner 2026-12-10): both go through class_reschedule_submit; an Admin's move applies, a trainer's waits for an Admin.
     const res = mode === "once"
       // rule-policy: technical class-reschedule-from-here 2026-12-03 owner (CLASS-RESCHEDULE-FROM-HERE): reschedule one time or from here on, same hours; the database checks rooms, trainers, students and dates. No configurable value.
-      ? await supabase.rpc("class_reschedule", { p_action: "apply", p_data: { sessionId, reason, note: note.trim() || null,
+      ? await supabase.rpc("class_reschedule_submit", { p_kind: "apply", p_data: { sessionId, reason, note: note.trim() || null,
           choice: { step: "another_day", date, start, end, roomId, trainerId } } })
       // rule-policy: technical class-reschedule-from-here 2026-12-03 owner (CLASS-RESCHEDULE-FROM-HERE): the chosen move sent; the database checks it. No configurable value.
-      : await supabase.rpc("class_reschedule_from_here", { p_session: sessionId, p_weekday: weekday, p_start: start, p_room: roomId, p_trainer: trainerId,
-          p_reason: reasonLabel, p_note: note.trim() || null });
+      : await supabase.rpc("class_reschedule_submit", { p_kind: "from_here", p_data: { sessionId, weekday, start, roomId, trainerId,
+          reason: reasonLabel, note: note.trim() || null } });
     setBusy(false);
     if (res.error) { setError(`It could not be moved there: ${res.error.message.replace(/\.$/, "")}. Pick another day or time.`); return; }
+    // rule-policy: technical schedule-requests 2026-12-10 owner (RESCHEDULE-APPROVAL): a trainer's change waits for an Admin; no configurable value.
+    if ((res.data as { requested?: boolean } | null)?.requested) { onDone(`Sent to an Admin for approval: ${mode === "once" ? `${fmt(date)} ${start}–${end}` : `${WEEK_DAYS[weekday - 1]}s ${start}–${end} from here`}. The class stays where it is until then.`); return; }
     if (mode === "once") onDone(`${s.unitCode ?? "Class"} moved from ${fmt(s.date)} ${hhmm(s.start)} to ${fmt(date)} ${start}–${end}.`);
     else {
       const r = res.data as { moved: number; skipped: number; first: string; last: string };

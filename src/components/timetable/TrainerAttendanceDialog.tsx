@@ -4,7 +4,8 @@ import { supabase } from "@/pages/admin/lib/supabase";
 
 type Mark = "present" | "late" | "absent" | "excused";
 type Register = { sessionId: string; date: string; start: string; end: string; state: "new" | "draft" | "final"; canChangeFinal: boolean;
-  students: { enrolmentId: string; name: string; status: Mark | null; role?: "home" | "add_on" | "guest" | null }[];
+  // rule-policy: technical schedule-requests 2026-12-10 owner (SCHEDULE-REQUESTS / STUDENT-ABSENCE): reschedule requests and student leave shown on My schedule; server checks; no configurable value.
+  students: { enrolmentId: string; name: string; status: Mark | null; role?: "home" | "add_on" | "guest" | null; /** STUDENT-ABSENCE: approved leave that day */ onLeave?: boolean }[];
   offRegister?: { enrolmentId: string; name: string; reason: string }[] };
 const MARKS: Mark[] = ["present", "late", "absent", "excused"];
 const LABEL: Record<Mark, string> = { present: "Present", late: "Late", absent: "Absent", excused: "Excused" };
@@ -84,6 +85,7 @@ export default function TrainerAttendanceDialog({ sessionId, title, onClose, onS
                   /* // rule-policy: technical attendance-views 2026-12-02 owner (ATTENDANCE-VIEWS): attendance screens by intake, batch and unit batch; fixed, no configurable value. */
                   className="flex w-full select-none items-center justify-between gap-3 border-b border-background-100 py-3.5 text-left disabled:cursor-default">
                   <span className="min-w-0 truncate text-[15px] font-semibold text-foreground-900">{s.name}</span>
+                  {s.onLeave ? <span className="shrink-0 rounded-full bg-sky-100 px-2 py-0.5 text-2xs font-semibold text-sky-800" data-testid="register-on-leave">On leave</span> : null}
                   <span className={`min-w-[84px] rounded-full px-3 py-1 text-center text-sm font-bold ${m ? TONE[m] : "bg-background-100 text-foreground-400"}`}>{m ? LABEL[m] : "—"}</span>
                 </button></li>;
             })}</ul>}

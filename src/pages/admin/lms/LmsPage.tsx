@@ -13,6 +13,7 @@ import AvetmissUnitsReportPage from "./AvetmissUnitsReportPage";
 import AvetmissReportsPage from "./AvetmissReportsPage";
 import HoursDeliveredPage from "./HoursDeliveredPage";
 import RescheduleClassesPage from "./RescheduleClassesPage";
+import ScheduleApprovalsPage from "./ScheduleApprovalsPage";
 import ResourceCalendarPage from "./ResourceCalendarPage";
 import LmsUnitBatchesPage from "./LmsUnitBatchesPage";
 import LmsAssessmentsPage from "./LmsAssessmentsPage";
@@ -161,6 +162,8 @@ function LmsAreaPage({ area }: { area: Area | undefined }) {
   // rule-policy: technical class-delivery 2026-12-02 owner (CLASS-DELIVERY): the Hours delivered page; fixed, no configurable value.
   if (area === "hours-delivered") return <HoursDeliveredPage />;
   if (area === "reschedule") return <RescheduleClassesPage />;
+  // rule-policy: technical schedule-requests 2026-12-10 owner (SCHEDULE-REQUESTS): the Schedule approvals page; fixed, no configurable value.
+  if (area === "approvals") return <ScheduleApprovalsPage />;
   // rule-policy: technical resource-calendar 2026-12-03 owner (RESOURCE-CALENDAR): the Resource calendar page; fixed, no configurable value.
   if (area === "resource-calendar") return <ResourceCalendarPage />;
   if (area === "slot-availability") return <ResourcesAvailabilityPage />;

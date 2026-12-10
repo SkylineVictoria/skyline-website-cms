@@ -63,8 +63,15 @@ export const STEP_HELP: Record<StepType, string> = {
 };
 export const DAY = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
 
+/** RESCHEDULE-APPROVAL (owner 2026-12-10, 20261211020000): a move ("apply" / "later") goes through class_reschedule_submit: an Admin's
+ *  is applied at once ({ applied: true, ... }), a trainer's becomes a request an Admin approves ({ requested: true, request }). */
+export type RescheduleSubmitted = { requested?: boolean; applied?: boolean };
 export async function reschedule<T>(action: string, data: Record<string, unknown> = {}): Promise<T> {
-  const { data: out, error } = await supabase.rpc("class_reschedule", { p_action: action, p_data: data });
+  // rule-policy: technical schedule-requests 2026-12-10 owner (RESCHEDULE-APPROVAL): moves go through the submit function; no configurable value.
+  const move = action === "apply" || action === "later";
+  const { data: out, error } = move ? await supabase.rpc("class_reschedule_submit", { p_kind: action, p_data: data })
+    // rule-policy: technical schedule-requests 2026-12-10 owner (SCHEDULE-REQUESTS / STUDENT-ABSENCE): reschedule requests and student leave shown on My schedule; server checks; no configurable value.
+    : await supabase.rpc("class_reschedule", { p_action: action, p_data: data });
   if (error) throw new Error(isMissingDbObject(error, "class_reschedule")  // rule-policy: technical friendly-errors a missing RPC reads as an update not applied yet
     ? "Class rescheduling needs the database update CLASS-RESCHEDULE (migration 20261120211741) first." : friendlyDbError(error));  // rule-policy: technical friendly-errors other errors in plain words
   return out as T;

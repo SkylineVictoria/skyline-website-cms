@@ -44,7 +44,9 @@ export default function CantRunDialog({ sessionId, onClose, onDone }: { sessionI
   const run = async (action: "apply" | "later", choice?: Candidate) => {
     setBusy(true); setError("");
     try {
-      const out = await reschedule<{ notified: number; new?: string }>(action, { sessionId, reason, note, notify, choice });
+      const out = await reschedule<{ notified: number; new?: string; requested?: boolean }>(action, { sessionId, reason, note, notify, choice });
+      // rule-policy: technical schedule-requests 2026-12-10 owner (RESCHEDULE-APPROVAL): a trainer's change waits for an Admin; no configurable value.
+      if (out.requested) { onDone("Sent to an Admin for approval. The class stays where it is until then; you see the answer on My schedule."); return; }
       onDone(action === "later"
         ? `The class waits on Classes to reschedule.${out.notified ? ` ${out.notified} people told.` : ""}`
         : `Class rescheduled${out.new ? `: ${out.new}` : ""}.${out.notified ? ` ${out.notified} people told.` : ""}`);

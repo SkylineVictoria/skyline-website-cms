@@ -16,6 +16,9 @@ import { attendanceRate, type AttendanceCounts } from "@/pages/admin/lms/attenda
 import RescheduleClassDialog from "@/pages/admin/lms/RescheduleClassDialog";
 import MyLeave from "@/pages/staff/components/MyLeave";
 import { RequestDeferral, type DeferralInfo, type MyQualification } from "@/pages/agency/qualification/page";
+import type { AbsenceRequest, RescheduleRequest } from "@/pages/admin/lms/ScheduleApprovalsPage";
+import StudentLeaveDrawer from "@/components/timetable/StudentLeave";
+import { ABSENCE_LABEL, ABSENCE_TONE } from "@/components/timetable/absenceLabels";
 
 type Session = { id: string; date: string; start: string; end: string; type: string; status: string; batchName: string; courseName: string; courseCode: string;
   unitCode: string | null; unitName: string | null; room: string | null; campus: string | null; trainers: string; prerequisite?: boolean;
@@ -97,6 +100,9 @@ export default function ScheduleBoxes({ who }: { who: "trainer" | "student" }) {
   const [quals, setQuals] = useState<MyQualification[]>([]);
   const [deferral, setDeferral] = useState<DeferralInfo>({ reasons: [], requests: [] });
   const [notice, setNotice] = useState("");
+  const [moveReqs, setMoveReqs] = useState<RescheduleRequest[]>([]);
+  const [absence, setAbsence] = useState<{ reasons: string[]; requests: AbsenceRequest[] }>({ reasons: [], requests: [] });
+  const [absenceFrom, setAbsenceFrom] = useState<string | null>(null);
   const version = useDataVersion();
   const today = iso(new Date());
   const openId = params.get("open");
@@ -120,10 +126,13 @@ export default function ScheduleBoxes({ who }: { who: "trainer" | "student" }) {
     if (who === "trainer") {
       // rule-policy: technical attendance-views 2026-12-02 owner (ATTENDANCE-VIEWS): the trainer's own classes, read from trainer_attendance_home.
       void supabase.rpc("trainer_attendance_home").then(({ data, error: e }) => { if (live && !e) setHome(data as Home); });
+      // rule-policy: technical schedule-requests 2026-12-10 owner (SCHEDULE-REQUESTS): the trainer's own reschedule requests (last 60 days), read from class_reschedule_requests_list.
+      void supabase.rpc("class_reschedule_requests_list").then(({ data, error: e }) => { if (live && !e) setMoveReqs(((data as { admin?: boolean; requests?: RescheduleRequest[] } | null)?.admin ? [] : (data as { requests?: RescheduleRequest[] } | null)?.requests) ?? []); });
     } else {
       // rule-policy: technical attendance-views 2026-12-02 owner (ATTENDANCE-VIEWS): the student's own attendance from final registers, read from student_my_attendance.
       void supabase.rpc("student_my_attendance").then(({ data, error: e }) => { if (live && !e && data) setAtt(data as Att); });
       void supabase.rpc("student_my_learning").then(({ data, error: e }) => { if (live && !e) setPlan(((data as { courses?: PlanCourse[] } | null)?.courses) ?? []); });
+      void supabase.rpc("portal_absence_info").then(({ data, error: e }) => { if (live && !e && data) setAbsence(data as { reasons: string[]; requests: AbsenceRequest[] }); });
       void Promise.all([supabase.rpc("portal_my_qualifications"), supabase.rpc("portal_deferral_info")]).then(([q, d]) => {
         if (!live) return;
         if (!q.error) setQuals((q.data ?? []) as MyQualification[]);
@@ -168,12 +177,18 @@ export default function ScheduleBoxes({ who }: { who: "trainer" | "student" }) {
   const title = view === "month" ? cursor.toLocaleDateString("en-AU", { month: "long", year: "numeric" })
     : `${wkStart.toLocaleDateString("en-AU", { day: "numeric", month: "short" })} – ${shiftBy(wkStart, 6).toLocaleDateString("en-AU", { day: "numeric", month: "short", year: "numeric" })}`;
   const openClass = (s: Session) => setAddress({ open: s.id });
+  // rule-policy: technical schedule-requests 2026-12-10 owner (SCHEDULE-REQUESTS / STUDENT-ABSENCE): reschedule requests and student leave shown on My schedule; server checks; no configurable value.
+  const pendingMove = (s: Session) => moveReqs.find((r) => r.sessionId === s.id && r.status === "pending" && (!r.class || r.class.date === s.date)) ?? null;
+  // rule-policy: technical schedule-requests 2026-12-10 owner (STUDENT-ABSENCE): leave that covers a day (waiting or approved); no configurable value.
+  const leaveOn = (d: string) => absence.requests.find((a) => (a.status === "approved" || a.status === "pending") && a.from <= d && a.to >= d) ?? null;
 
   /** What the class card says on its right: register state (trainer) or the student's own mark. */
   const badge = (s: Session) => {
     if (cancelled(s)) return <span className={`${chip} bg-background-200 text-foreground-600`}>Cancelled</span>;
     if (who === "trainer") {
       const st = regState.get(`${s.id}|${s.date}`);
+      // rule-policy: technical schedule-requests 2026-12-10 owner (SCHEDULE-REQUESTS): a class with a reschedule waiting for an Admin; no configurable value.
+      if (s.date >= today && pendingMove(s)) return <span className={`${chip} bg-amber-100 text-amber-900`}>Move waiting for Admin</span>;
       // rule-policy: technical attendance-views 2026-12-02 owner (ATTENDANCE-VIEWS): register states new / draft / final from trainer_attendance_home; no configurable value.
       if (s.date > today) return <span className={`${chip} bg-background-100 text-foreground-700`}>Upcoming</span>;
       if (st === "final" || (s.date < today && !lateKeys.has(`${s.id}|${s.date}`))) return <span className={`${chip} bg-green-100 text-green-800`}><i className="ri-check-line" aria-hidden="true" />Register done</span>;
@@ -181,6 +196,9 @@ export default function ScheduleBoxes({ who }: { who: "trainer" | "student" }) {
     }
     const mark = marks.get(`${s.date}|${s.start}`);
     if (mark) return <span className={`${chip} ${MARK_TONE[mark]}`}>{MARK_LABEL[mark]}</span>;
+    const lv = leaveOn(s.date);
+    // rule-policy: technical schedule-requests 2026-12-10 owner (STUDENT-ABSENCE): approved leave shows On leave, a waiting one Leave asked; no configurable value.
+    if (lv) return <span className={`${chip} ${lv.status === "approved" ? "bg-sky-100 text-sky-800" : "bg-amber-100 text-amber-900"}`}>{lv.status === "approved" ? "On leave" : "Leave asked"}</span>;
     if (s.date === today) return <span className={`${chip} bg-primary-600 text-white`}>Today</span>;
     // rule-policy: technical my-schedule-boxes 2026-12-10 owner (MY-SCHEDULE-BOXES): own schedule display only; no configurable value.
     return s.date > today ? <span className={`${chip} bg-background-100 text-foreground-700`}>Upcoming</span> : <span className={`${chip} bg-background-100 text-foreground-500`}>Not marked yet</span>;
@@ -321,6 +339,18 @@ export default function ScheduleBoxes({ who }: { who: "trainer" | "student" }) {
       <h3 className="font-heading text-sm font-semibold text-red-800">Earlier registers to finish</h3>
       <ul className="mt-2 space-y-1">{home.due.map((r) => <li key={`${r.sessionId}|${r.date}`}><button type="button" onClick={() => openRow(r)} className="w-full truncate text-left text-sm text-red-800 hover:underline">{shortDay(r.date)} {r.start} · {r.unitCode}</button></li>)}</ul>
     </section> : null}
+    {moveReqs.length ? <section className="rounded-xl border border-background-200 bg-white p-4" data-testid="sched-side-moves">
+      {/* // rule-policy: technical schedule-requests 2026-12-10 owner (SCHEDULE-REQUESTS / STUDENT-ABSENCE): reschedule requests and student leave shown on My schedule; server checks; no configurable value. */}
+      <h3 className="font-heading text-sm font-semibold text-foreground-950">My reschedule requests</h3>
+      <ul className="mt-2 divide-y divide-background-100">{moveReqs.slice(0, 6).map((r) => <li key={r.id} className="py-2 text-sm">
+        <span className="block font-semibold text-foreground-900">{r.class ? `${shortDay(r.class.date)} ${r.class.start} · ${r.class.unitCode ?? ""}` : "Class"}</span>
+        <span className="block text-xs text-foreground-600">{r.proposal}</span>
+        {/* // rule-policy: technical schedule-requests 2026-12-10 owner (SCHEDULE-REQUESTS / STUDENT-ABSENCE): reschedule requests and student leave shown on My schedule; server checks; no configurable value. */}
+        <span className={`${chip} mt-1 ${ABSENCE_TONE[r.status]}`}>{MOVE_LABEL[r.status]}</span>
+        {/* // rule-policy: technical schedule-requests 2026-12-10 owner (SCHEDULE-REQUESTS / STUDENT-ABSENCE): reschedule requests and student leave shown on My schedule; server checks; no configurable value. */}
+        {r.status === "rejected" && r.decisionNote ? <span className="block text-xs text-red-700">{r.decisionNote}</span> : null}
+      </li>)}</ul>
+    </section> : null}
   </> : <>
     <section className="rounded-xl border border-background-200 bg-white p-4" data-testid="sched-side-next">
       <h3 className="font-heading text-sm font-semibold text-foreground-950">Next up</h3>
@@ -333,6 +363,14 @@ export default function ScheduleBoxes({ who }: { who: "trainer" | "student" }) {
       <h3 className="font-heading text-sm font-semibold text-foreground-950">Now studying</h3>
       <p className="mt-1 text-sm"><b>{nowUnit.code}</b> {nowUnit.name}</p><p className="text-xs text-foreground-500">{fmtDate(nowUnit.startDate)} – {fmtDate(nowUnit.endDate)}</p>
       <button type="button" onClick={() => setView("units")} className="mt-2 text-xs font-semibold text-primary-700 hover:underline">All my units ›</button>
+    </section> : null}
+    {absence.requests.length ? <section className="rounded-xl border border-background-200 bg-white p-4" data-testid="sched-side-leave">
+      <h3 className="font-heading text-sm font-semibold text-foreground-950">My leave requests</h3>
+      <ul className="mt-2 divide-y divide-background-100">{absence.requests.slice(0, 5).map((a) => <li key={a.id} className="flex items-center justify-between gap-2 py-2 text-sm">
+        <span className="min-w-0 truncate">{shortDay(a.from)}{a.to !== a.from ? ` – ${shortDay(a.to)}` : ""} · {a.reason}</span>
+        {/* // rule-policy: technical schedule-requests 2026-12-10 owner (SCHEDULE-REQUESTS / STUDENT-ABSENCE): reschedule requests and student leave shown on My schedule; server checks; no configurable value. */}
+        <span className={`${chip} shrink-0 ${ABSENCE_TONE[a.status]}`}>{ABSENCE_LABEL[a.status]}</span></li>)}</ul>
+      <button type="button" onClick={() => { setNotice(""); setAbsenceFrom(""); }} className="mt-2 text-xs font-semibold text-primary-700 hover:underline">Open or withdraw ›</button>
     </section> : null}
   </>;
 
@@ -353,7 +391,8 @@ export default function ScheduleBoxes({ who }: { who: "trainer" | "student" }) {
             {views.map(([id, label]) => <button key={id} type="button" role="tab" aria-selected={view === id} className={tab(view === id)} onClick={() => setView(id)}>{label}</button>)}
           </div>
           {who === "trainer" ? <button type="button" onClick={() => { setNotice(""); setLeaveFrom(""); }} data-testid="sched-leave" className={btn}><i className="ri-suitcase-line" aria-hidden="true" />Apply for leave</button>
-            : canDefer ? <button type="button" onClick={() => { setNotice(""); setDeferFrom(""); }} data-testid="sched-defer" className={btn}><i className="ri-pause-circle-line" aria-hidden="true" />Request a deferral</button>
+            : <button type="button" onClick={() => { setNotice(""); setAbsenceFrom(""); }} data-testid="sched-absence" className={btn}><i className="ri-suitcase-line" aria-hidden="true" />Apply for leave</button>}
+          {who === "trainer" ? null : canDefer ? <button type="button" onClick={() => { setNotice(""); setDeferFrom(""); }} data-testid="sched-defer" className={btn}><i className="ri-pause-circle-line" aria-hidden="true" />Request a deferral</button>
             : deferPending ? <span className={`${chip} bg-amber-100 text-amber-900`} data-testid="sched-defer-pending">Deferral requested · waiting for the college</span> : null}
         </div>
         {view !== "units" ? <div className="flex flex-wrap items-center gap-2">
@@ -384,7 +423,12 @@ export default function ScheduleBoxes({ who }: { who: "trainer" | "student" }) {
         regState={regState.get(`${open.id}|${open.date}`) ?? (open.date < today && !lateKeys.has(`${open.id}|${open.date}`) ? "final" : undefined)} onRegister={() => setRegister(open)} onOpen={openClass} onClose={() => setAddress({ open: null })}
         // rule-policy: technical schedule-requests 2026-12-10 owner (SCHEDULE-REQUESTS): reschedule / leave / deferral opened from My schedule; existing server checks; no configurable value.
         onReschedule={() => { setNotice(""); setMoving(open); }} onLeave={() => { setNotice(""); setLeaveFrom(open.date); }}
-        onDefer={canDefer ? () => { setNotice(""); setDeferFrom(open.date); } : undefined} deferPending={!!deferPending} /> : null}
+        onDefer={canDefer ? () => { setNotice(""); setDeferFrom(open.date); } : undefined} deferPending={!!deferPending}
+        onAbsence={() => { setNotice(""); setAbsenceFrom(open.date); }} leave={who === "student" ? leaveOn(open.date) : null} move={who === "trainer" ? pendingMove(open) : null}
+        // rule-policy: technical schedule-requests 2026-12-10 owner (SCHEDULE-REQUESTS / STUDENT-ABSENCE): reschedule requests and student leave shown on My schedule; server checks; no configurable value.
+        onWithdrawMove={async (id) => { const { error: e } = await supabase.rpc("class_reschedule_cancel", { p_request: id }); if (e) return e.message; setAddress({ open: null }); setNotice("Your reschedule request was withdrawn."); return ""; }} /> : null}
+      {absenceFrom !== null ? <StudentLeaveDrawer initialFrom={absenceFrom} today={today} reasons={absence.reasons} requests={absence.requests} onClose={() => setAbsenceFrom(null)}
+        onChanged={(msg) => { setAbsenceFrom(null); setAddress({ open: null }); setNotice(msg); }} /> : null}
       {moving ? <RescheduleClassDialog sessionId={moving.id} onClose={() => setMoving(null)} onDone={(msg) => { setMoving(null); setAddress({ open: null }); setNotice(msg); }} /> : null}
       {leaveFrom !== null ? <Drawer title="Apply for leave" onClose={() => setLeaveFrom(null)} width="wide" testId="sched-leave-drawer">
         <div className="p-4 sm:p-5">
@@ -404,11 +448,16 @@ export default function ScheduleBoxes({ who }: { who: "trainer" | "student" }) {
   );
 }
 
+// rule-policy: technical schedule-requests 2026-12-10 owner (SCHEDULE-REQUESTS / STUDENT-ABSENCE): reschedule requests and student leave shown on My schedule; server checks; no configurable value.
+const MOVE_LABEL: Record<RescheduleRequest["status"], string> = { pending: "Waiting for Admin", approved: "Approved", rejected: "Not approved", cancelled: "Withdrawn" };
+
 /** One class in a drawer over the schedule: its details, and what this person can do with it. */
 // rule-policy: technical schedule-requests 2026-12-10 owner (SCHEDULE-REQUESTS): reschedule / leave / deferral opened from My schedule; existing server checks; no configurable value.
-function ClassDrawer({ who, s, today, badgeEl, att, ahead, regState, onRegister, onOpen, onClose, onReschedule, onLeave, onDefer, deferPending }: { who: "trainer" | "student"; s: Session; today: string; badgeEl: ReactNode;
+function ClassDrawer({ who, s, today, badgeEl, att, ahead, regState, onRegister, onOpen, onClose, onReschedule, onLeave, onDefer, deferPending, onAbsence, leave, move, onWithdrawMove }: { who: "trainer" | "student"; s: Session; today: string; badgeEl: ReactNode;
   att: Att | null; ahead: Session[]; regState?: RegState; onRegister: () => void; onOpen: (s: Session) => void; onClose: () => void;
-  onReschedule: () => void; onLeave: () => void; onDefer?: () => void; deferPending: boolean }) {
+  onReschedule: () => void; onLeave: () => void; onDefer?: () => void; deferPending: boolean;
+  onAbsence: () => void; leave: AbsenceRequest | null; move: RescheduleRequest | null; onWithdrawMove: (id: string) => Promise<string> }) {
+  const [moveErr, setMoveErr] = useState("");
   const coming = !cancelled(s) && s.date >= today;
   const unit = att?.units.find((u) => u.unitCode === s.unitCode) ?? null;
   const more = ahead.filter((x) => x.unitCode && x.unitCode === s.unitCode && x.id !== s.id && !cancelled(x) && x.batchName === s.batchName).slice(0, 4);
@@ -444,14 +493,27 @@ function ClassDrawer({ who, s, today, badgeEl, att, ahead, regState, onRegister,
         {coming ? <section className="rounded-xl border border-background-200 bg-white p-4" data-testid="sched-requests">
           <h3 className="font-heading text-sm font-semibold text-foreground-950">{who === "trainer" ? "Can't run it, or away?" : "Can't come?"}</h3>
           {/* // rule-policy: technical reschedule-board 2026-12-06 owner (CLASS-NEVER-CANCELLED / RESCHEDULE-BOARD): classes only rescheduled, never cancelled; trainers and admins reschedule; no configurable value. */}
+          {who === "trainer" && move ? <div className="mt-2 rounded-md bg-amber-50 px-3 py-2 text-sm text-amber-900" data-testid="sched-move-pending">
+            <p><b>Reschedule waiting for an Admin:</b> {move.proposal}</p><p className="text-xs">The class stays where it is until an Admin approves.</p>
+            {moveErr ? <p role="alert" className="text-xs text-red-700">{moveErr}</p> : null}
+            <button type="button" onClick={() => void onWithdrawMove(move.id).then(setMoveErr)} data-testid="sched-move-withdraw" className="mt-1 text-xs font-semibold text-primary-700 hover:underline">Withdraw the request</button>
+          </div> : null}
           {who === "trainer" ? <div className="mt-2 flex flex-wrap gap-2">
-            <button type="button" onClick={onReschedule} data-testid="sched-reschedule" className="rounded-md bg-primary-600 px-3 py-1.5 text-sm font-semibold text-white hover:bg-primary-700"><i className="ri-calendar-event-line mr-1" aria-hidden="true" />Reschedule this class</button>
+            {/* // rule-policy: technical schedule-requests 2026-12-10 owner (SCHEDULE-REQUESTS / STUDENT-ABSENCE): reschedule requests and student leave shown on My schedule; server checks; no configurable value. */}
+            <button type="button" onClick={onReschedule} disabled={!!move} title={move ? "A request for this class is already waiting for an Admin" : undefined} data-testid="sched-reschedule" className="rounded-md bg-primary-600 px-3 py-1.5 text-sm font-semibold text-white hover:bg-primary-700 disabled:opacity-50"><i className="ri-calendar-event-line mr-1" aria-hidden="true" />Reschedule this class</button>
             <button type="button" onClick={onLeave} data-testid="sched-leave-day" className="rounded-md border border-background-300 bg-white px-3 py-1.5 text-sm font-semibold text-foreground-800 hover:bg-background-100"><i className="ri-suitcase-line mr-1" aria-hidden="true" />Apply for leave from this day</button>
-          </div> : onDefer ? <div className="mt-2">
+          </div> : <div className="mt-2">
+            {/* // rule-policy: technical schedule-requests 2026-12-10 owner (SCHEDULE-REQUESTS / STUDENT-ABSENCE): reschedule requests and student leave shown on My schedule; server checks; no configurable value. */}
+            {leave ? <p className={`rounded-md px-3 py-2 text-sm ${leave.status === "approved" ? "bg-sky-50 text-sky-900" : "bg-amber-50 text-amber-900"}`} data-testid="sched-leave-status">
+              {/* // rule-policy: technical schedule-requests 2026-12-10 owner (SCHEDULE-REQUESTS / STUDENT-ABSENCE): reschedule requests and student leave shown on My schedule; server checks; no configurable value. */}
+              {leave.status === "approved" ? "You are on approved leave this day: you show as excused." : "Your leave for this day is waiting for the college."}</p>
+              : <button type="button" onClick={onAbsence} data-testid="sched-absence-day" className="rounded-md bg-primary-600 px-3 py-1.5 text-sm font-semibold text-white hover:bg-primary-700"><i className="ri-suitcase-line mr-1" aria-hidden="true" />Apply for leave for this day</button>}
+          </div>}
+          {who === "trainer" ? null : onDefer ? <div className="mt-3">
             {/* // rule-policy: technical schedule-requests 2026-12-10 owner (SCHEDULE-REQUESTS): reschedule / leave / deferral opened from My schedule; existing server checks; no configurable value. */}
             <p className="text-sm text-foreground-600">For a longer break, ask for a deferral; the college approves or rejects it and you come back at the start of a unit.</p>
             <button type="button" onClick={onDefer} data-testid="sched-defer-day" className="mt-2 rounded-md border border-background-300 bg-white px-3 py-1.5 text-sm font-semibold text-foreground-800 hover:bg-background-100"><i className="ri-pause-circle-line mr-1" aria-hidden="true" />Request a deferral from this day</button>
-          </div> : <p className="mt-1 text-sm text-foreground-600">{deferPending ? "Your deferral request is waiting for the college." : "Contact the college about a break."}</p>}
+          </div> : <p className="mt-3 text-sm text-foreground-600">{deferPending ? "Your deferral request is waiting for the college." : "Contact the college about a break."}</p>}
         </section> : null}
         {who === "student" && !cancelled(s) && s.date >= today ? <button type="button" onClick={() => downloadIcs(s)} data-testid="sched-ics"
           className="inline-flex items-center gap-1 rounded-md border border-background-300 bg-white px-3 py-1.5 text-sm font-semibold text-foreground-800 hover:bg-background-100">

@@ -3,7 +3,7 @@ begin;
 do $hosted_guard$ begin if (select system_identifier from pg_control_system()) = 7692130048193495360 and coalesce(current_setting('skyline.allow_hosted', true), '') <> 'on' then raise exception 'Refusing to run a test suite on the hosted project (xcpydisstlvtvcsqnjob); set skyline.allow_hosted = on to override.'; end if; end $hosted_guard$;
 -- APPLICATION-STUDENT-SIGNS (20261125190517): agent fills, only the student (and, under 18, a parent / guardian) signs and submits.
 -- Synthetic fixtures, rolled back. Run: node scripts/lab/staff-lab.mjs sql
-select plan(282);
+select plan(296);
 
 -- Invitation settings as published on hosted (the lab has none); everything else reads the real rules.
 alter function public.business_rule_evaluate(text, text, jsonb) rename to business_rule_evaluate_t0;
@@ -16,6 +16,7 @@ language sql stable security definer set search_path to '' as $$
     else public.business_rule_evaluate_t0(p_scope_key, p_identifier, p_context) end;
 $$;
 -- Field completeness is tested elsewhere; here only who may sign.
+create temp table orig_validate as select pg_get_functiondef('public.portal_validate_submission(uuid)'::regprocedure) def;
 create or replace function public.portal_validate_submission(p_application_id uuid) returns void language sql as $$ select $$;
 
 -- Fixtures: an operational agency, its agent and admin, staff, two students (adult / under 18) with portal accounts.
@@ -45,9 +46,9 @@ insert into public.enrollment_applications(id, agency_id, assigned_agent_id, cre
  ('e5100000-0000-0000-0000-000000000002', 'a5100000-0000-0000-0000-000000000001', 'c5100000-0000-0000-0000-000000000001', 'c5100000-0000-0000-0000-000000000001',
   'd5100000-0000-0000-0000-000000000002', 'draft', '{"values":{"first_name":"Adult","last_name":"Signs","dob":"1999-04-02","agent_agency":"Signs Agency","preferred_intake":"Feb 2027","mobile":"0400000000","usi_number":"BNGH7C75FN"}}'),
  ('e5100000-0000-0000-0000-000000000003', 'a5100000-0000-0000-0000-000000000001', 'c5100000-0000-0000-0000-000000000001', 'c5100000-0000-0000-0000-000000000001',
-  'd5100000-0000-0000-0000-000000000003', 'draft', format('{"values":{"first_name":"Minor","dob":"%s"}}', (current_date - interval '16 years')::date)::jsonb),
+  'd5100000-0000-0000-0000-000000000003', 'draft', format('{"values":{"first_name":"Minor","dob":"%s","mobile":"+61412000003"}}', (current_date - interval '16 years')::date)::jsonb),
  ('e5100000-0000-0000-0000-000000000005', 'a5100000-0000-0000-0000-000000000001', 'c5100000-0000-0000-0000-000000000001', 'c5100000-0000-0000-0000-000000000001',
-  'd5100000-0000-0000-0000-000000000005', 'draft', '{"values":{"dob":"1990-01-01"}}');
+  'd5100000-0000-0000-0000-000000000005', 'draft', '{"values":{"dob":"1990-01-01","mobile":"+61412000005"}}');
 -- Fixture only: give an application's student a complete AVETMISS record (NAT00080) and a study reason, as the wizard would, so
 -- moves out of Draft / Action required pass the submit guard (enrollment_applications_avetmiss_submit, 20261126124153).
 -- Only what is missing is filled: the fixture's own names and answers win.
@@ -492,7 +493,7 @@ select lives_ok($$select public.sign_template_use_letterhead('f5100000-0000-0000
 reset role;
 update hr.sign_templates set header_html = '<p>MY OWN AGAIN</p>' where id = 'f5100000-0000-0000-0000-0000000000aa';
 select is((select header_html from hr.sign_templates where id = 'f5100000-0000-0000-0000-0000000000aa'), '<p>MY OWN AGAIN</p>', 'unticked, the header is the template''s own again');
--- STUDENT-PHONE-OPTIONAL (20261128021517): adding a student needs no mobile; the submission asks for one only if SLIT publishes the rule.
+-- STUDENT-PHONE-OPTIONAL (20261128021517): adding a student needs no mobile (APPLICATION-PHONE-REQUIRED below: the submission needs a mobile or phone).
 select pg_temp.as_user('b5100000-0000-0000-0000-000000000004');
 select lives_ok($$select public.portal_student_save(null, 'a6100000-0000-0000-0000-000000000001', 'ZZ No Phone', 'zz.nophone.one@example.test', '')$$, 'a student is added without a mobile');
 select lives_ok($$select public.portal_student_save(null, 'a6100000-0000-0000-0000-000000000001', 'ZZ No Phone Two', 'zz.nophone.two@example.test', null)$$, 'a second one too (no duplicate on an empty mobile)');
@@ -500,6 +501,51 @@ select throws_ok($$select public.portal_student_save(null, 'a6100000-0000-0000-0
 reset role;
 select is((select count(*)::int from public.enrollment_students where email like 'zz.nophone.%' and phone is null and not (details ? 'mobile')), 2, 'stored with no mobile');
 select ok((select prosrc like '%application_mobile_required'', false)%' from pg_proc where proname = 'wizard_application_progress'), 'progress: the mobile counts only when the rule is published as required');
+-- APPLICATION-PHONE-REQUIRED (owner 2026-12-10): no Send to student and no signed submit / resubmit without a mobile or phone number for
+-- the student (mobile first: answer / student "mobile", then "phone", then the student record's phone column).
+insert into auth.users(id, email, email_confirmed_at, encrypted_password) values ('b5100000-0000-0000-0000-0000000000f1', 'phone.signs@example.test', now(), 'x');
+insert into public.enrollment_students(id, agency_id, full_name, email, status) values
+ ('d5100000-0000-0000-0000-0000000000f1', 'a5100000-0000-0000-0000-000000000001', 'Phone Signs', 'phone.signs@example.test', 'Active');
+insert into public.enrollment_applications(id, agency_id, assigned_agent_id, created_by, student_id, status, student_email, data) values
+ ('e5100000-0000-0000-0000-0000000000f1', 'a5100000-0000-0000-0000-000000000001', 'c5100000-0000-0000-0000-000000000001', 'c5100000-0000-0000-0000-000000000001',
+  'd5100000-0000-0000-0000-0000000000f1', 'draft', 'phone.signs@example.test', '{"values":{"first_name":"Phone","last_name":"Signs","dob":"1996-03-03"}}');
+select pg_temp.avetmiss_ready('e5100000-0000-0000-0000-0000000000f1');
+select is(public.application_phone('e5100000-0000-0000-0000-0000000000f1'), null, 'PHONE-REQUIRED no number: application_phone is null');
+select ok((select position('public.application_phone(a.id) is null' in def) > 0 from pg_temp.orig_validate), 'PHONE-REQUIRED the Submit check (portal_validate_submission) refuses an application without a number');
+select pg_temp.as_user('b5100000-0000-0000-0000-000000000001');
+select throws_ok($$select public.portal_wizard_invite_begin('e5100000-0000-0000-0000-0000000000f1', pg_temp.hash(pg_temp.tok(41)))$$, '22023',
+  'Add the student''s mobile (or phone) number on Personal details before sending the application to the student', 'PHONE-REQUIRED Send to student refused without a number');
+reset role;
+update public.enrollment_students set details = details || '{"mobile":"+61412000041"}' where id = 'd5100000-0000-0000-0000-0000000000f1';
+select is(public.application_phone('e5100000-0000-0000-0000-0000000000f1'), '+61412000041', 'PHONE-REQUIRED a mobile is found');
+select pg_temp.as_user('b5100000-0000-0000-0000-000000000001');
+select lives_ok($$select public.portal_wizard_invite_begin('e5100000-0000-0000-0000-0000000000f1', pg_temp.hash(pg_temp.tok(41)))$$, 'PHONE-REQUIRED Send to student with a mobile');
+reset role;
+select public.portal_wizard_invite_delivered(pg_temp.inv('e5100000-0000-0000-0000-0000000000f1'), true);
+-- The number removed while the student has it: a resend still goes (the student adds it), signing does not.
+update public.enrollment_students set details = details - 'mobile' where id = 'd5100000-0000-0000-0000-0000000000f1';
+select pg_temp.as_user('b5100000-0000-0000-0000-000000000001');
+select lives_ok($$select public.portal_wizard_invite_begin('e5100000-0000-0000-0000-0000000000f1', pg_temp.hash(pg_temp.tok(42)))$$, 'PHONE-REQUIRED a resend while the student has it is not stopped');
+reset role;
+select public.portal_wizard_invite_delivered(pg_temp.inv('e5100000-0000-0000-0000-0000000000f1'), true);
+select pg_temp.as_user('b5100000-0000-0000-0000-0000000000f1');
+select is(public.portal_wizard_invite_accept(pg_temp.tok(42)), 'e5100000-0000-0000-0000-0000000000f1'::uuid, 'PHONE-REQUIRED student opens it');
+select public.portal_my_password_created();
+select throws_ok($$select public.portal_submit_v2('e5100000-0000-0000-0000-0000000000f1', pg_temp.dv('e5100000-0000-0000-0000-0000000000f1'), 'k-phone0', jsonb_build_object('signature', pg_temp.sig(), 'declarations', pg_temp.decl()))$$,
+  '22023', 'Add your mobile (or phone) number on Personal details before signing: mobile', 'PHONE-REQUIRED submit without a number refused');
+reset role;
+select is(pg_temp.status('e5100000-0000-0000-0000-0000000000f1'), 'draft', 'PHONE-REQUIRED still a draft');
+-- Phone only: a landline on the student record (no mobile anywhere).
+update public.enrollment_students set phone = '+61391251661' where id = 'd5100000-0000-0000-0000-0000000000f1';
+select is(public.application_phone('e5100000-0000-0000-0000-0000000000f1'), '+61391251661', 'PHONE-REQUIRED a phone (no mobile) is found');
+select is((select (v->'values'->'student.mobile'->>'raw') from (select public.application_letter_values('e5100000-0000-0000-0000-0000000000f1') v) x), '+61391251661',
+  'PHONE-REQUIRED offer letter {{student.mobile}} falls back to the phone');
+select pg_temp.as_user('b5100000-0000-0000-0000-0000000000f1');
+select lives_ok($$select public.portal_submit_v2('e5100000-0000-0000-0000-0000000000f1', pg_temp.dv('e5100000-0000-0000-0000-0000000000f1'), 'k-phone1', jsonb_build_object('signature', pg_temp.sig(), 'declarations', pg_temp.decl()))$$,
+  'PHONE-REQUIRED submit with a phone only');
+reset role;
+select is(pg_temp.status('e5100000-0000-0000-0000-0000000000f1'), 'submitted', 'PHONE-REQUIRED submitted with a phone only');
+select is(public.application_phone('e5100000-0000-0000-0000-000000000002'), '0400000001', 'PHONE-REQUIRED the adult (section 8) submitted with a mobile');
 -- USI-ADMIN-ONLY (owner 2026-12-01): manual Verify / Locate / Create for an Admin or RTO Manager only, never in Switch view
 select pg_temp.as_user('b5100000-0000-0000-0000-000000000001');
 select throws_ok($$select public.usi_access('e5100000-0000-0000-0000-000000000002', 'verify')$$, '42501', null, 'USI an agent cannot verify a signed application (USI-WIZARD-LOCATE: only one they can edit)');

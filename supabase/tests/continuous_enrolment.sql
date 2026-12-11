@@ -2757,7 +2757,7 @@ begin
  end;
 exception when others then perform set_config('request.jwt.claims', '', true); perform pg_temp.chk('axsides', 'scenario ran', false, sqlerrm);
 end $axsides$;
--- BATCH-AT-FIRST-STUDENT (owner 2026-12-11, 20261211250000): the course setup saves the weekly pattern only (days and times, no batch, no
+-- BATCH-AT-FIRST-STUDENT (owner 2026-12-11, 20261211260000): the course setup saves the weekly pattern only (days and times, no batch, no
 -- trainer, no room); finishing makes the intake side and no batch; the first student assigned makes the batch with the trainer and room
 -- picked then (course's Trainers / Rooms tabs only, booked on every class); a full batch leads to the next one; the PreReq batch comes with
 -- the first student who needs it; other paths wait instead of failing; empty batches are archived, batches with students untouched.

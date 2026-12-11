@@ -1307,6 +1307,13 @@ function seedSlitLetter(): string {
 /** OFFER-AUTOFILL: what the student's answers need for the SLIT letter (nothing is typed in on the letter). */
 const SLIT_STUDENT = { mobile: "+61400000000", gender: "Female", birth_country: "India", ec_name: "Em Contact", ec_phone: "+61411111111" };
 /** OFFER-AUTOFILL: the course setup the letter prints (CRICOS, duration, mode, an intake chosen on the application, the fees with a deposit). */
+/** COURSE-NEEDS-STAFF (2026-12): a course takes new students only with a confirmed active trainer and an active default room; the fixture gives it both. */
+function staffCourse(course: string) {
+  sql(`insert into hr.staff_profiles(first_name, last_name, email, status) select 'ZZ', 'E2E course trainer', 'zz.e2e.course.trainer@example.test', 'active'
+         where not exists (select 1 from hr.staff_profiles where email = 'zz.e2e.course.trainer@example.test');
+       insert into public.course_trainers(course_id, staff_id, status, source) select '${course}', p.id, 'confirmed', 'manual' from hr.staff_profiles p where p.email = 'zz.e2e.course.trainer@example.test' on conflict (course_id, staff_id) do nothing;
+       insert into public.course_default_rooms(course_id, room_id) select '${course}', k.id from public.classrooms k where k.is_active order by k.name limit 1 on conflict do nothing;`);
+}
 function completeCourseSetup(id: string, course: string, start = "2027-06-07") {
   sql(`update public.cms_courses set cricos = '0101234', duration = '52 Weeks', mode = 'Face-to-Face' where id = '${course}'`);
   const intake = sql(`insert into public.course_intakes(course_id, start_date, end_date, label) values ('${course}', '${start}', '2028-06-02', '${start.slice(0, 7)}') returning id`).split("\n")[0];
@@ -1324,6 +1331,7 @@ test("offer letter: the real SLIT letter on an application like SLIT-2026-0080 (
   const tag = person("loo-std").local.slice(-6);
   const course = `c-${tag}`, slug = `msf${tag}-certificate-iii-in-glass-and-glazing`;
   sql(`insert into public.cms_courses(id, slug, code, name, status, tga_field_of_education_code, tga_anzsco_code, tga_qualification_level) values ('${course}', '${slug}', 'MSF${tag}', 'MSF${tag} Certificate III in Glass and Glazing', 'Published', '0803', '511111', 'Certificate III')`);
+  staffCourse(course);
   const values = { title: "Miss", first_name: "Hima", middle_name: "G", last_name: "Patel", dob: "1995-03-13", nationality: "India", passport_number: "P0000000",
     au_street: "10 Example Gra", au_suburb: "Tarneit", au_state: "VIC", au_zip: "3029", preferred_intake: "December 2026" };
   const id = wfApplication(agency, "submitted", `Hima ${tag}`, { student_email: `hima.${tag}@example.test`, intake: "December 2026", data: JSON.stringify({ values }) });
@@ -1660,6 +1668,7 @@ const letterBytes = (id: string, column = "content") => Uint8Array.from(Buffer.f
 const activateNotifications = () => sql(`insert into public.notification_activation(tenant_id, note) select null, 'e2e offer signing' where not exists (select 1 from public.notification_activation where tenant_id is null and revoked_at is null)`);
 
 test("offer signing: the SLIT letter is emailed to the student with a personal link; viewed and signed without logging in (code, initials; no YES / NO since OFFER-AUTOFILL); Offer accepted with no payment on the page; the course's initial fees invoiced on the application and emailed once with the pay link (INITIAL-FEES); signed copy and certificate in Documents; the link then says Already signed", async ({ page, browser }) => {
+  test.setTimeout(240_000); // long: issue, email, code, sign, then the initial fees email
   activateNotifications();
   const admin = await createAdmin("loo-sign");
   const standard = seedSlitLetter();
@@ -1668,6 +1677,7 @@ test("offer signing: the SLIT letter is emailed to the student with a personal l
   const tag = person("loo-sign").local.slice(-6);
   const course = `c-${tag}`, slug = `msf${tag}-certificate-iii-in-glass-and-glazing`;
   sql(`insert into public.cms_courses(id, slug, code, name, status, tga_field_of_education_code, tga_anzsco_code, tga_qualification_level) values ('${course}', '${slug}', 'MSF${tag}', 'MSF${tag} Certificate III in Glass and Glazing', 'Published', '0803', '511111', 'Certificate III')`);
+  staffCourse(course);
   const values = { title: "Miss", first_name: "Hima", middle_name: "G", last_name: "Patel", dob: "1995-03-13", nationality: "India", passport_number: "P0000000",
     au_street: "10 Example Gra", au_suburb: "Tarneit", au_state: "VIC", au_zip: "3029", preferred_intake: "December 2026" };
   const student = `hima.sign.${tag}@example.test`;
@@ -1760,9 +1770,9 @@ test("offer signing: the SLIT letter is emailed to the student with a personal l
   // payment (no Stripe session) until the link is used, and one email to the student with the permanent pay link.
   await expect(visitor.getByTestId("pay-now")).toHaveCount(0);
   expect(sql(`select count(*) from public.payments p join public.enrollment_offer_letters l on p.subject_type = 'sign_request' and p.subject_id = l.signing_request_id where l.application_id = '${id}' and p.status <> 'canceled'`)).toBe("0");
-  expect(sql(`select sum(total_cents) || '|' || sum(balance_cents) || '|' || count(*) from public.student_invoices where application_id = '${id}' and initial_fee`)).toBe("300000|300000|1");
+  expect(sql(`select sum(total_cents) || '|' || sum(balance_cents) || '|' || count(*) from public.student_invoices where application_id = '${id}' and initial_fee`), "the course is stored by slug: resolved like the letter (20261211250000)").toBe("75000|75000|1");
   expect(sql(`select count(*) from public.payments where application_id = '${id}'`)).toBe("0");
-  await expect.poll(async () => { await runNotificationWorker(); return (await hrMails(student)).filter((m) => /^Your initial fees: \$3,000\.00/.test(m.subject)).length; }, { timeout: 30_000 }).toBe(1);
+  await expect.poll(async () => { await runNotificationWorker(); return (await hrMails(student)).filter((m) => /^Your initial fees: \$750\.00/.test(m.subject)).length; }, { timeout: 30_000 }).toBe(1);
   const feesMail = (await hrMails(student)).find((m) => /^Your initial fees/.test(m.subject))!;
   const payPath = feesMail.text.match(/\/pay\/[a-f0-9]{48}/)?.[0] ?? "";
   expect(payPath, "the permanent pay link").not.toBe("");

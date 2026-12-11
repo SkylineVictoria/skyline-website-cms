@@ -8987,5 +8987,23 @@
     "fingerprints": [
       "4caab5d3f837841b28343a8102ec34017c7b320e2b804f6c704a8840f1fae7a1"
     ]
+  },
+  {
+    "type": "technical",
+    "id": "usi-switch-view",
+    "reason": "USI-SWITCH-VIEW (owner 2026-12-11): one USI logic for the agent / student and their Switch view; Switch view recorded in the actor name; no configurable value.",
+    "fingerprints": [
+      "0d67619d09a12f2aa5bd0dd32c548d4bc942bf92f6a8389eafa3ef70864e0f10",
+      "f0905d530fccbf4a1eeae5c0dd31fb0a19e879e70e347e119b8077fb900c6182",
+      "8e897b7d38d58e0cf38cf3a5b9dd652537ab59a7e640185c98b1b8b5d8d04122",
+      "cf9a963f1559634b9d1a7c8c4e89d0485130016d3fe20a9029809923b24aa8e0",
+      "4760e67e5236894543df568695731048d69791689ae397a87bc166318ecc8934",
+      "6173f6ba54fc4d143aaafe0c58fb7543364a9ea6336310e950a5377650a9feeb",
+      "c33c8c5aaef21cfe57089a7661500f01afd8b868e6da07f0a731b7c250955661",
+      "f02076ea376a0315f6075617e96af7cd0c299c984a6099daa51ed98b6aa539f5",
+      "66f4fc078d0d2f0c4d75ee59bd3718046aff6f4465ebd351e146a9a5abd46a87",
+      "2c9893c6168b40f732af68c1c287aee2967fff5ee1b83fc684c7670dd2540d18",
+      "80ada4f8cb5a319fd4b3cd77a22cd4607b86f60d02f1b2b2e350afea6122cf2d"
+    ]
   }
 ]

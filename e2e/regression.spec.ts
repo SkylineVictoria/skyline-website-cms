@@ -889,6 +889,42 @@ test("logi new application: the agent uploads every document first, Logi reads t
   expect(inviteBody).toEqual({ applicationId: app, channels: ["email", "sms"] });
 });
 
+// VIEW-AS-MOVABLE (owner 2026-12-11: "make admin view at bottom movable ... need to move up"): the Switch view bar is dragged by its handle,
+// stays on screen, keeps its place after the page opens again, and moves with the arrow keys.
+test("switch view bar: dragged up by its handle, kept on screen and where it was left (VIEW-AS-MOVABLE)", async ({ page }) => {
+  const student = await createStudentLogin("viewas-move");
+  await signInThroughTheForm(page, student.email);
+  await expect(page).toHaveURL(/\/agency/);
+  // The bar shows while an admin's kept session points at this account (as Switch view leaves it).
+  await page.evaluate((id) => localStorage.setItem("skyline.viewAs", JSON.stringify({ kind: "student", adminEmail: "admin@example.test", testUserId: id, at: Date.now(), access: "x", refresh: "x" })), student.id);
+  await page.reload();
+  const bar = page.getByTestId("view-as-banner");
+  await expect(bar).toBeVisible();
+  const before = (await bar.boundingBox())!;
+  const handle = (await page.getByTestId("view-as-move").boundingBox())!;
+  await page.mouse.move(handle.x + handle.width / 2, handle.y + handle.height / 2);
+  await page.mouse.down();
+  await page.mouse.move(handle.x + handle.width / 2, handle.y - 300, { steps: 8 });
+  await page.mouse.up();
+  const moved = (await bar.boundingBox())!;
+  expect(before.y - moved.y).toBeGreaterThan(250);
+  await shot(page, "view-as-moved");
+  // never off screen: a drag far past the top stops at the edge
+  await page.mouse.move(handle.x + handle.width / 2, moved.y + handle.height / 2);
+  await page.mouse.down();
+  await page.mouse.move(handle.x + handle.width / 2, -2000, { steps: 8 });
+  await page.mouse.up();
+  const top = (await bar.boundingBox())!;
+  expect(top.y).toBeGreaterThanOrEqual(0);
+  await page.reload();
+  await expect(bar).toBeVisible();
+  expect(Math.abs((await bar.boundingBox())!.y - top.y)).toBeLessThan(4);
+  // the arrow keys move it too
+  await page.getByTestId("view-as-move").focus();
+  await page.keyboard.press("ArrowDown");
+  expect((await bar.boundingBox())!.y - top.y).toBeGreaterThan(15);
+});
+
 test("assistant everywhere: a student asks for leave and sends a question from the chat; an Admin approves the leave in their chat", async ({ page }) => {
   const student = await createStudentLogin("assist-student");
   const tag = student.local.slice(-6);

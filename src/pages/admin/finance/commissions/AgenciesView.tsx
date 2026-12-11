@@ -222,7 +222,7 @@ function agreementBadge(cur: Row | undefined): { label: string; tone: Tone } {
   switch (cur.status) {
     case "active": return { label: `Agreement active until ${until}`, tone: "success" };
     case "expiring": return { label: `Agreement expiring ${until}`, tone: "warn" };
-    case "renewal": return { label: `Renewal sent for signature, ends ${until}`, tone: "accent" };
+    case "renewal": return { label: `Renewal in progress, ends ${until}`, tone: "accent" };
     case "expired": return { label: `Agreement expired ${until}`, tone: "secondary" };
     default: return { label: `Agreement ${(AGREEMENT_STATUS[cur.status]?.label ?? say(cur.status)).toLowerCase()}`, tone: AGREEMENT_STATUS[cur.status]?.tone ?? "muted" };
   }
@@ -516,7 +516,7 @@ const HISTORY_TYPES: [string, string][] = [["", "All"], ["agreement", "Agreement
 const HISTORY_WORDS: Record<string, string> = {
   agreement_seeded: "Agreement version created from the signed P06", agreement_saved: "Agreement version recorded", agreement_activated: "Agreement version activated",
   agreement_superseded: "Agreement version superseded", agreement_not_in_force: "Agreement version set not in force", agreement_extended: "Temporary extension (CEO)",
-  agreement_extension_letter: "Extension letter sent", agreement_renewal_started: "Renewal sent for signature", agreement_renewal_cancelled: "Renewal cancelled",
+  agreement_extension_letter: "Extension letter sent", agreement_renewal_started: "Renewal started", agreement_renewal_cancelled: "Renewal cancelled",
   agreement_recovery_set: "Recovery authority set", agreement_suspended: "Agreement suspended", agreement_terminated: "Agreement terminated", agreement_active: "Agreement reinstated",
   rate_saved: "Rate version saved", rate_confirmed: "Rate confirmed (CEO)", rate_withdrawn: "Rate withdrawn", tax_saved: "GST profile saved", tax_verified: "GST choice in force",
   visibility_changed: "Portal visibility changed", business_activated: "Business set Active", business_deactivated: "Business set Inactive (paused)",

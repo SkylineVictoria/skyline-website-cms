@@ -8249,5 +8249,17 @@
       "04867696c1c7479ba107b44e0ab446fd313f658d19c7ece5a5a341a49d0bff12",
       "9ad578de1fb6d343abbb4e59ab74d752c9b450f27ddbf70cc64430de6dd06754"
     ]
+  },
+  {
+    "type": "technical",
+    "id": "prereq-start-planned",
+    "reason": "PREREQ-START-PLANNED (owner 2026-12-11): application_intake_problem accepts a planned PreReq run (prereq_plan_runs, the list course_prereq_options offers on the form) when the PreReq batch has no run yet; the start date must still follow its end. No configurable value.",
+    "fingerprints": [
+      "5d537e4872f91e27daed0963e319d2b63679f8c5bc4107b07d0ab8e8fc789fea",
+      "735333cf8183c499bc1b1be99b002a2a342bd1dbe25fe298e5c6e526b56b9197",
+      "4d4be323c7258b508caf0a58fd6dbd491d95f9dc2232efe46bdd881a9561cb2d",
+      "e3dd58950d987722fe5a70ead7fd78ee1309edbc8c82c31aa525277a3f4023a8",
+      "7f693be108a74b3eac10ef6eb6056ab56232bc90e461cd4a2fc97a2e9e912572"
+    ]
   }
 ]

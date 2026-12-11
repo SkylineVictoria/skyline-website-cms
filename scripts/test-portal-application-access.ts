@@ -1040,3 +1040,19 @@ test("ASSISTANT-EVERYWHERE: the Student and CMS assistants understand requests a
   assert.equal(subjectFrom("My offer letter is wrong. Please fix the date."), "My offer letter is wrong.");
   assert.ok(subjectFrom("x".repeat(200)).length <= 80);
 });
+
+test("LOGI-NEW-APPLICATION: after the documents are read, Logi asks only the basic answers still empty, address by its type", async () => {
+  const { missingBasics, matchCountry } = await import("../src/lib/assistant/newApplication.ts");
+  const names = (v: Record<string, unknown>) => missingBasics(v).map((a) => a.name);
+  // a read passport gave the name, date of birth, gender, nationality, passport: only the rest is asked
+  const read = { first_name: "Priya", last_name: "Shah", dob: "1998-03-14", gender: "Female", nationality: "India", passport_number: "N1234567", passport_expiry: "2031-01-01" };
+  assert.deepEqual(names(read), ["mobile", "birth_country", "address_type", "ec_name", "ec_phone"]);
+  assert.deepEqual(names({ ...read, mobile: "+61412345678", birth_country: "India", address_type: "Australian Address", ec_name: "R Shah", ec_phone: "+919876543210" }),
+    ["au_street", "au_suburb", "au_state", "au_zip"]);
+  assert.deepEqual(names({ ...read, address_type: "Overseas Address" }).filter((n) => n.startsWith("ov_")), ["ov_street", "ov_suburb", "ov_state", "ov_zip", "ov_country"]);
+  assert.equal(names({}).length, 12);
+  assert.ok(names({ first_name: "  " }).includes("first_name"));
+  assert.deepEqual(matchCountry("india", ["India", "Indonesia"]), ["India"]);
+  assert.deepEqual(matchCountry("ind", ["India", "Indonesia", "Nepal"]), ["India", "Indonesia"]);
+  assert.deepEqual(matchCountry("", ["India"]), []);
+});

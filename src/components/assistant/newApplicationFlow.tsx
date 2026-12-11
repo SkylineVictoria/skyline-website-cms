@@ -1,0 +1,213 @@
+import type { Bot, Choice } from "@/components/assistant/AssistantShell";
+import { parseDay } from "@/lib/assistant/words";
+import { countries } from "@/data/applicationForms";
+import { optionsOf } from "@/pages/agency/lib/wizardFinish";
+import { blank, isAu, matchCountry, missingBasics, type Ask, type Values } from "@/lib/assistant/newApplication";
+import { WIZARD_STEPS, wizardExtractionState } from "@/pages/agency/lib/wizardConfig";
+import { formatExtractionCandidates } from "@/pages/agency/lib/documentExtraction";
+import { classifyDocument, guessDocumentType } from "@/pages/agency/lib/bulkDocuments";
+import { openIntakes, type OpenIntake } from "@/pages/agency/lib/intakes";
+import {
+  createStudentDraft, findAgentByProfile, getApplication, listApplicationDocuments, listInstitutionCourses, pickableCourses,
+  saveWizardDraft, sendApplicationInvitation, uploadApplicationDocument, INVITE_SMS_LABEL,
+} from "@/pages/agency/lib/portalApplications";
+import { DOCUMENT_ACCEPT } from "../../../supabase/functions/_shared/validation/person";
+import { normalizePhone } from "../../../supabase/functions/_shared/validation/phone";
+
+// LOGI-NEW-APPLICATION (owner 2026-12-11: "Add student and application should first all user to upload all docs once uploaded ask
+// basic missing info only and submit app for agent"): the agent's new student and application as a chat. (1) All the student's
+// documents at once (each file's document found by document-classify, else by its name, else one tap); (2) the student's email (no
+// document holds it), which creates the student and the draft (portal_start_student_draft); (3) the files go into the application
+// through the same checked upload as the wizard and are read by the document reader, which fills empty answers; (4) only the basic
+// answers still empty are asked (name, date of birth, gender, mobile, nationality, country of birth, passport, address, emergency
+// contact), then the course and the start date; (5) "Send to the student": the agent's submit (student-application-invite). Only the
+// student signs and submits (portal_submit_v2), so the student answers the rest (AVETMISS, study, declarations) when they sign.
+// Every answer is saved as it is given (portal_wizard_save; the database checks it); the draft is also open in the wizard.
+// rule-policy: technical logi-new-application 2026-12-11 owner (LOGI-NEW-APPLICATION): the chat steps and the basic answers asked; required answers stay with the database.
+
+const READ_KEYS = new Set(["first_name", "middle_name", "last_name", "dob", "gender", "title", "nationality", "citizenship", "birth_country", "place_of_birth", "passport_number", "passport_expiry"]);
+const countryList = () => (optionsOf("nationality").length ? optionsOf("nationality") : countries);
+const DOC_STEPS = WIZARD_STEPS.filter((s) => ["passport", "visa", "english", "academic", "licence"].includes(s.id));
+const DOC_CHOICES: Choice[] = DOC_STEPS.map((s) => ({ label: s.title, value: s.id }));
+const wait = (ms: number) => new Promise((r) => setTimeout(r, ms));
+const isoDate = (v: string, today: Date) => parseDay(v, today) ?? (/^\d{4}-\d{2}-\d{2}$/.test(v.trim()) ? v.trim() : null);
+
+export function startNewApplicationFlow(bot: Bot, profileId: string | null, appPath: (id: string) => string) {
+  let files: File[] = [];
+  let applicationId = "";
+  let email = "";
+
+  const askFiles = (lead: string, more: boolean) => bot.ask({
+    prompt: <p>{lead}</p>, input: "files", accept: DOCUMENT_ACCEPT, skippable: more,
+    onFiles: async (chosen) => { if (more) await uploadAll(chosen, () => afterUpload(true)); else { files = chosen; askEmail(); } },
+    onAnswer: async () => { await afterUpload(true); },
+  });
+
+  const askEmail = () => bot.ask({
+    prompt: <p>Got {files.length} file{files.length === 1 ? "" : "s"}. What is the student&rsquo;s email? (No document has it; the student signs in with it.)</p>,
+    placeholder: "student@example.com",
+    onAnswer: async (v) => {
+      const address = v.trim().toLowerCase();
+      if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(address)) { bot.say(<p>That doesn&rsquo;t look like an email.</p>); askEmail(); return; }
+      const agent = profileId ? await findAgentByProfile(profileId).catch(() => null) : null;
+      if (!agent) { bot.say(<p>I couldn&rsquo;t find your agent record. {bot.link("/agency/applications/new?add=1", "Use the full form instead")}</p>); return; }
+      try {
+        applicationId = await createStudentDraft(address, agent.id, crypto.randomUUID());
+      } catch (e) {
+        const msg = e instanceof Error ? e.message : String(e);
+        bot.say(<p>{/already exists/i.test(msg) ? <>A student with {address} is already on record. Find them with &ldquo;student {address}&rdquo; and start their application, or type another email.</> : msg}</p>);
+        askEmail();
+        return;
+      }
+      email = address;
+      await uploadAll(files, () => afterUpload(false));
+    },
+  });
+
+  // Each file goes to the document it is (document-classify, else its name); a file neither can tell is asked with one tap after the
+  // others are in. `then` runs once every file is handled.
+  const uploadAll = async (chosen: File[], then: () => Promise<void>) => {
+    bot.say(<p data-testid="assistant-uploading">Uploading and checking {chosen.length} file{chosen.length === 1 ? "" : "s"}…</p>);
+    const unknown: File[] = [];
+    for (const file of chosen) {
+      const step = await classifyDocument(applicationId, file).then((r) => r.step).catch(() => "") || guessDocumentType(file.name);
+      if (!DOC_STEPS.some((s) => s.id === step)) { unknown.push(file); continue; }
+      await uploadOne(file, step);
+    }
+    const askOne = async (rest: File[]): Promise<void> => {
+      const [file, ...more] = rest;
+      if (!file) { await then(); return; }
+      bot.ask({ prompt: <p>Which document is <b>{file.name}</b>?</p>, input: "none", chips: DOC_CHOICES.map((c) => ({ ...c, testid: `assistant-doc-${c.value}` })), skippable: true,
+        onAnswer: async (stepId) => { if (stepId) await uploadOne(file, stepId); await askOne(more); } });
+    };
+    await askOne(unknown);
+  };
+  const uploadOne = async (file: File, stepId: string) => {
+    const step = DOC_STEPS.find((s) => s.id === stepId)!;
+    try {
+      await uploadApplicationDocument({
+        applicationId, category: step.category, file,
+        metadata: { kind: step.id, extraction: { extracted: {}, confirmed: {}, status: "queued", source: { engine: "openai-responses", parser: "document-extraction-v1", queuedAt: new Date().toISOString() } } },
+      });
+      bot.say(<p data-testid="assistant-uploaded">✓ {file.name} → {step.title}</p>);
+    } catch (e) {
+      bot.say(<p className="text-red-800" data-testid="assistant-upload-refused">{file.name} was not added: {e instanceof Error ? e.message : String(e)}</p>);
+    }
+  };
+
+  // The reader fills empty answers from the documents; wait for it (up to a minute), then ask what is still missing.
+  const afterUpload = async (again: boolean) => {
+    if (!again) {
+      bot.say(<p>Reading the documents…</p>);
+      for (let i = 0; i < 20; i++) {
+        const docs = await listApplicationDocuments(applicationId).catch(() => []);
+        if (!docs.some((d) => ["queued", "processing"].includes(wizardExtractionState(d.metadata).state))) break;
+        await wait(3000);
+      }
+    }
+    const docs = await listApplicationDocuments(applicationId).catch(() => []);
+    const has = (cat: string) => docs.some((d) => d.category === cat && d.isCurrent !== false);
+    const missingDocs = DOC_STEPS.filter((s) => s.required && s.id !== "visa" && !has(s.category)).map((s) => s.title);
+    if (missingDocs.length && !again) { askFiles(`Still missing: ${missingDocs.join(", ")}. Add them now, or skip (the student can add them when they sign).`, true); return; }
+    await askNext();
+  };
+
+  const save = async (patch: Values) => { await saveWizardDraft(applicationId, { values: patch }); };
+
+  const askNext = async (): Promise<void> => {
+    const app = await getApplication(applicationId);
+    const values = ((app?.data?.values ?? {}) as Values);
+    // Answers that follow from others, set without asking; and what the reader read on each document, for answers still empty
+    // (the reader fills them on the server too; it never replaces a given answer, nor does this).
+    const auto: Values = {};
+    const docs = await listApplicationDocuments(applicationId).catch(() => []);
+    for (const d of docs) {
+      const read = formatExtractionCandidates((d.metadata?.extraction as { extracted?: Record<string, string> } | undefined)?.extracted);
+      for (const [k, val] of Object.entries(read)) if (READ_KEYS.has(k) && blank(values[k]) && blank(auto[k]) && !blank(val)) auto[k] = val;
+    }
+    const m = { ...values, ...auto };
+    if (blank(m.confirm_email) && !blank(m.email)) auto.confirm_email = m.email;
+    if (blank(m.citizenship) && !blank(m.nationality)) auto.citizenship = m.nationality;
+    if (blank(m.title) && (m.gender === "Male" || m.gender === "Female")) auto.title = m.gender === "Male" ? "Mr" : "Ms";
+    if (blank(m.au_country) && isAu(m)) auto.au_country = "Australia";
+    // One refused value (the database checks each) must not drop the others: save one by one, keep what was accepted.
+    const kept: Values = {};
+    for (const [k, val] of Object.entries(auto)) { try { await save({ [k]: val }); kept[k] = val; } catch { /* asked below */ } }
+    const now = { ...values, ...kept };
+    const next = missingBasics(now)[0];
+    if (!next) { await askCourse(app?.courses?.[0]?.code ? now : null); return; }
+    askField(next, now);
+  };
+
+  const askField = (a: Ask, values: Values) => {
+    const today = new Date();
+    const retry = (msg: string) => { bot.say(<p>{msg}</p>); askField(a, values); };
+    const store = async (value: string) => {
+      try { await save({ [a.name]: value }); } catch (e) { retry(e instanceof Error ? e.message : String(e)); return; }
+      await askNext();
+    };
+    const prompt = <p>What is {a.label}?{a.hint ? <span className="block text-xs text-foreground-500">{a.hint}</span> : null}</p>;
+    if (a.kind === "choice") { bot.ask({ prompt, input: "none", chips: (a.options ?? []).map((o) => ({ label: o, value: o, testid: `assistant-opt-${a.name}` })), onAnswer: store }); return; }
+    if (a.kind === "country") {
+      const same = a.name === "birth_country" && !blank(values.nationality) ? [{ label: `${String(values.nationality)} (same as nationality)`, value: String(values.nationality) }] : [];
+      bot.ask({ prompt, chips: same, placeholder: "Type the country",
+        onAnswer: async (v) => {
+          const hits = matchCountry(v, countryList());
+          if (hits.length === 1) { await store(hits[0]); return; }
+          if (!hits.length) { retry(`I don't know the country "${v}". Type it again.`); return; }
+          bot.ask({ prompt: <p>Which one?</p>, input: "none", chips: hits.map((h) => ({ label: h, value: h })), onAnswer: store });
+        } });
+      return;
+    }
+    bot.ask({ prompt, placeholder: a.hint ?? "",
+      onAnswer: async (v) => {
+        if (!v.trim()) { retry("Please type it."); return; }
+        if (a.kind === "date") { const d = isoDate(v, today); if (!d) { retry("Type the date like 14/03/1998."); return; } await store(d); return; }
+        if (a.kind === "phone") { const p = normalizePhone(v.trim()); if (!p) { retry("That number doesn't look right. Add the country code if it isn't Australian, e.g. +91 98765 43210."); return; } await store(p); return; }
+        await store(v.trim());
+      } });
+  };
+
+  const askCourse = async (done: Values | null) => {
+    if (done) { await finish(); return; }
+    const courses = pickableCourses(await listInstitutionCourses());
+    if (!courses.length) { bot.say(<p>No course is open for applications right now. {bot.link(appPath(applicationId), "Open the application")}</p>); return; }
+    bot.ask({
+      prompt: <p>Which course?</p>, input: "none", chips: courses.map((c) => ({ label: `${c.code} - ${c.title}`, value: c.courseId, testid: "assistant-course" })),
+      onAnswer: async (courseId) => {
+        const course = courses.find((c) => c.courseId === courseId)!;
+        const intakes = (await openIntakes(courseId).catch(() => [] as OpenIntake[])).filter((i) => !i.prereqFirst);
+        const choose = async (i: OpenIntake | null) => {
+          await saveWizardDraft(applicationId, {
+            values: { courses_of_interest: [`${course.code} - ${course.title}`], preferred_intake: i?.display ?? "", intake_join_date: i?.joinDate ?? "" },
+            courses: [{ ...course, intakeId: i?.id ?? undefined }],
+            wizard: { courseChoice: `${course.code} - ${course.title}`, intakeChoice: i?.id ?? "", intakeLabel: i?.display ?? "", intakeJoin: i?.joinDate ?? "" },
+          });
+          await finish();
+        };
+        if (!intakes.length) { bot.say(<p>{course.code} has no start date open yet; the student or Skyline picks it later.</p>); await choose(null); return; }
+        bot.ask({ prompt: <p>Which start date?</p>, input: "none", chips: intakes.slice(0, 8).map((i, n) => ({ label: i.display, value: String(n), testid: "assistant-intake" })),
+          onAnswer: (n) => choose(intakes[Number(n)]) });
+      },
+    });
+  };
+
+  const finish = async () => {
+    const app = await getApplication(applicationId);
+    const v = ((app?.data?.values ?? {}) as Values);
+    const docs = await listApplicationDocuments(applicationId).catch(() => []);
+    bot.ask({
+      prompt: <div data-testid="assistant-app-ready"><p>Ready. <b>{[v.first_name, v.last_name].filter(Boolean).join(" ") || email}</b>
+        {app?.courses?.[0] ? ` · ${app.courses[0].code}` : ""}{v.preferred_intake ? ` · starts ${String(v.preferred_intake)}` : ""} · {docs.length} document{docs.length === 1 ? "" : "s"}.</p>
+        <p className="mt-1 text-xs text-foreground-600">Sending it asks the student to check everything, answer the rest (study and AVETMISS questions), sign and submit. {bot.link(appPath(applicationId), "Review it first")}</p></div>,
+      input: "none", chips: [{ label: "Send to the student to sign", value: "send", testid: "assistant-app-send" }],
+      onAnswer: async () => {
+        const sms = await sendApplicationInvitation(applicationId, undefined, true);
+        bot.say(<p data-testid="assistant-app-sent">Sent to {email || app?.studentEmail}. {INVITE_SMS_LABEL[sms]} {bot.link(appPath(applicationId), "Open the application")}</p>);
+      },
+    });
+  };
+
+  bot.ask({ prompt: <p>Let&rsquo;s add the student. First, upload <b>all</b> their documents at once: passport, visa (if any), English test, academic documents. I&rsquo;ll read them and only ask what&rsquo;s missing.</p>,
+    input: "files", accept: DOCUMENT_ACCEPT, onFiles: (chosen) => { files = chosen; askEmail(); }, onAnswer: () => undefined });
+}

@@ -1,6 +1,8 @@
 import type { ReactNode } from "react";
 import AssistantShell, { type Bot } from "@/components/assistant/AssistantShell";
 import { startTicketFlow } from "@/components/assistant/ticketFlow";
+import { startNewApplicationFlow } from "@/components/assistant/newApplicationFlow";
+import { usePortalAuth } from "@/pages/agency/lib/portalAuthContext";
 import { ASSISTANT_SUGGESTIONS, parseAssistantIntent, type AssistantIntent } from "@/pages/agency/lib/agentAssistant";
 import { getDashboardStats, queryApplications, searchStudents, type ApplicationListRow, type StudentPick } from "@/pages/agency/lib/portalApplications";
 import { formatDate } from "@/pages/agency/lib/portalData";
@@ -16,6 +18,7 @@ const RECORD = /^\/agency\/(applications|tickets)\/[^/]+/;
 
 export default function AgencyAssistant({ role }: { role: "agency_admin" | "agent" }) {
   const catalog = useStatusCatalog();
+  const { profile } = usePortalAuth();
   const scope = role === "agency_admin" ? "your business" : "you";
   const list = (bot: Bot, rows: ApplicationListRow[]) => (
     <ul className="mt-2 space-y-1.5">{rows.map((r) => (
@@ -42,7 +45,7 @@ export default function AgencyAssistant({ role }: { role: "agency_admin" | "agen
         return;
       case "newApplication":
         push("bot", <div><p>Which one?</p><div className="mt-2 flex flex-wrap gap-2">
-          {bot.chip("Add student and application", () => go("/agency/applications/new?add=1"), "assistant-new-with-student")}
+          {bot.chip("Add student and application", () => startNewApplicationFlow(bot, profile?.id ?? null, (id) => `/agency/applications/${id}`), "assistant-new-with-student")}
           {bot.chip("Application for a student on record", () => go("/agency/applications/new"), "assistant-new-only")}</div></div>);
         return;
       case "go":

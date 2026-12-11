@@ -821,6 +821,57 @@ test("agency assistant: an agent finds their student, sees what needs action and
   await expect(page).toHaveURL(/drawer=/);
 });
 
+test("logi new application: the agent uploads every document first, Logi reads them, asks only what is missing and sends it to the student", async ({ page }) => {
+  test.setTimeout(240_000);
+  await page.route("**/functions/v1/portal-document-extract", (route) => route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({ ok: true }) }));
+  const agency = pickerAgency("E2E logi business");
+  const agent = await pickerAgentLogin("logi-agent", agency);
+  const student = person("logi-student");
+  await signInThroughTheForm(page, agent.email);
+  await expect(page).toHaveURL(/\/agency/);
+  await page.getByTestId("assistant-open").click();
+  await page.getByTestId("assistant-input").fill("start a new application");
+  await page.getByTestId("assistant-send").click();
+  await page.getByTestId("assistant-new-with-student").click();
+  // 1. every document at once (the names say nothing: each is scanned)
+  await page.getByTestId("assistant-file-input").setInputFiles(["Passport", "English", "Academic"].map((cat, i) => ({ name: `doc-${i}-${student.local}.pdf`, mimeType: "application/pdf", buffer: pdfFor(cat) })));
+  await expect(page.getByTestId("assistant-files")).toContainText(`doc-0-${student.local}.pdf`);
+  // 2. the email (no document has it): the student and the draft are made, the files go in
+  await page.getByTestId("assistant-input").fill(student.email);
+  await page.getByTestId("assistant-send").click();
+  await expect(page.getByTestId("assistant-uploaded")).toHaveCount(3, { timeout: 90_000 });
+  const app = sql(`select a.id from public.enrollment_applications a join public.enrollment_students s on s.id = a.student_id where s.email = '${student.email}'`);
+  expect(sql(`select string_agg(category, ',' order by category) from public.enrollment_application_documents where application_id = '${app}' and is_current`)).toBe("Academic,English Test,Passport");
+  // 3. the reader read the passport: name, date of birth, nationality and passport are not asked
+  markStudentDocumentRead(app, "Passport", { first_name: "LOGI", last_name: "STUDENT", dob: "1999-04-05", passport_number: "PL1234567", passport_expiry: "2034-01-01", nationality: "India" });
+  markStudentDocumentRead(app, "English Test", { english_type: "IELTS Academic", english_score: "7.0" });
+  markStudentDocumentRead(app, "Academic", { academic_institution: "Example University" });
+  // 4. only the basic answers still empty, one at a time
+  await page.getByTestId("assistant-opt-gender").filter({ hasText: "Female" }).click({ timeout: 90_000 });
+  await page.getByTestId("assistant-input").fill("0412 345 678");
+  await page.getByTestId("assistant-send").click();
+  await page.getByTestId("assistant-choices").getByRole("button", { name: /same as nationality/ }).click();
+  await page.getByTestId("assistant-opt-address_type").filter({ hasText: "Australian Address" }).click();
+  for (const answer of ["12 Smith St", "Melbourne"]) { await page.getByTestId("assistant-input").fill(answer); await page.getByTestId("assistant-send").click(); }
+  await page.getByTestId("assistant-opt-au_state").filter({ hasText: "VIC" }).click();
+  for (const answer of ["3000", "Ravi Student", "+91 98765 43210"]) { await page.getByTestId("assistant-input").fill(answer); await page.getByTestId("assistant-send").click(); }
+  const asked = await page.getByTestId("assistant-bot").allTextContents();
+  for (const never of ["first (given) name", "date of birth", "passport number", "the nationality"]) expect(asked.join(" ")).not.toContain(never);
+  // 5. course and start date, then send to the student (the agent's submit; the student signs)
+  await page.getByTestId("assistant-course").first().click();
+  await expect(page.getByTestId("assistant-intake").first().or(page.getByTestId("assistant-app-ready"))).toBeVisible({ timeout: 30_000 });
+  if (await page.getByTestId("assistant-intake").first().isVisible()) await page.getByTestId("assistant-intake").first().click();
+  await expect(page.getByTestId("assistant-app-ready")).toContainText("LOGI STUDENT");
+  await shot(page, "logi-new-application");
+  expect(sql(`select concat_ws('|', s.details->>'first_name', s.details->>'gender', s.details->>'mobile', s.details->>'au_state', s.details->>'ec_name') from public.enrollment_students s where s.email = '${student.email}'`))
+    .toBe("LOGI|Female|+61412345678|VIC|Ravi Student");
+  expect(sql(`select count(*) from public.enrollment_application_courses where application_id = '${app}'`)).toBe("1");
+  await page.getByTestId("assistant-app-send").click();
+  await expect(page.getByTestId("assistant-app-sent").or(page.getByTestId("assistant-error"))).toBeVisible({ timeout: 60_000 });
+  await shot(page, "logi-new-application-sent");
+  await expect(page.getByTestId("assistant-app-sent")).toBeVisible();
+});
+
 test("assistant everywhere: a student asks for leave and sends a question from the chat; an Admin approves the leave in their chat", async ({ page }) => {
   const student = await createStudentLogin("assist-student");
   const tag = student.local.slice(-6);

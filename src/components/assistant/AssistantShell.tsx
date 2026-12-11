@@ -14,7 +14,10 @@ export type Step = {
   prompt: ReactNode;
   chips?: Choice[];
   /** "text" (default), "date" or "none" (chips only). */
-  input?: "text" | "date" | "none";
+  input?: "text" | "date" | "none" | "files";
+  /** input "files": the file types accepted, and what to do with the files chosen (several at once). */
+  accept?: string;
+  onFiles?: (files: File[]) => void | Promise<void>;
   placeholder?: string;
   /** Adds a Skip chip that answers "". */
   skippable?: boolean;
@@ -88,6 +91,14 @@ export default function AssistantShell({ greeting, suggestions, onText, isRecord
   };
   const submitText = () => { const q = text.trim(); if (q) answer(q, q); };
   const dateInput = step?.input === "date";
+  // Files chosen for a files step: shown as the person's answer, then handed to the step.
+  const sendFiles = (files: File[]) => {
+    const s = step;
+    if (!s?.onFiles || !files.length || busyRef.current) return;
+    push("you", <ul className="list-disc pl-4" data-testid="assistant-files">{files.map((f) => <li key={`${f.name}-${f.size}`}>{f.name}</li>)}</ul>);
+    setStep(null);
+    void run(() => s.onFiles!(files));
+  };
 
   return <>
     <button type="button" onClick={() => setOpen(true)} aria-label={`Open ${label}, the assistant`} data-testid="assistant-open"
@@ -111,7 +122,15 @@ export default function AssistantShell({ greeting, suggestions, onText, isRecord
             onClick={() => { push("you", <p>{s.label}</p>); void run(() => s.run(bot)); }}>{s.label}</button>)}</div> : null}
         <div ref={endRef} style={{ scrollMarginBottom: 96 }} />
       </div>
-      {step?.input !== "none" ? <div className="sticky bottom-0 -mx-4 mt-3 border-t border-background-200 bg-background-50 px-4 pt-3 sm:-mx-6 sm:px-6">
+      {step?.input === "files" && !busy ? <div className="sticky bottom-0 -mx-4 mt-3 border-t border-background-200 bg-background-50 px-4 pt-3 sm:-mx-6 sm:px-6">
+        <label className="flex min-h-[64px] w-full cursor-pointer items-center justify-center gap-2 rounded-lg border-2 border-dashed border-primary-300 bg-white px-3 text-sm font-semibold text-primary-800 hover:bg-primary-50"
+          onDragOver={(e) => e.preventDefault()} onDrop={(e) => { e.preventDefault(); sendFiles(Array.from(e.dataTransfer.files)); }}>
+          <i className="ri-upload-cloud-2-line text-xl" aria-hidden="true" />Choose or drop the files (all at once)
+          <input type="file" multiple accept={step.accept} className="sr-only" data-testid="assistant-file-input"
+            onChange={(e) => { sendFiles(Array.from(e.target.files ?? [])); e.target.value = ""; }} />
+        </label>
+      </div> : null}
+      {step?.input !== "none" && step?.input !== "files" ? <div className="sticky bottom-0 -mx-4 mt-3 border-t border-background-200 bg-background-50 px-4 pt-3 sm:-mx-6 sm:px-6">
         <form className="flex w-full gap-2" onSubmit={(e) => { e.preventDefault(); submitText(); }}>
           <input key={dateInput ? "date" : "text"} type={dateInput ? "date" : "text"} value={text} onChange={(e) => setText(e.target.value)} maxLength={1000}
             placeholder={step?.placeholder ?? placeholder} aria-label={step ? "Your answer" : "Ask the assistant"}

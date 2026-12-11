@@ -2762,7 +2762,7 @@ do $baf$
 declare
  v_today date := public.course_intake_today(); cF text := 'zz-ce-baf'; uP text := 'zz-ce-baf-p'; uQ text := 'zz-ce-baf-q'; cG text := 'zz-ce-bag'; uR text := 'zz-ce-bag-r';
  v_ag uuid; v_loc uuid; v_r1 uuid; v_r2 uuid; v_r3 uuid; v_r4 uuid; v_rx uuid; tr1 uuid; tr2 uuid; tr3 uuid; tr4 uuid; trx uuid; gF uuid; gG uuid; sa uuid; sb uuid; sc uuid; sd uuid; v_app uuid;
- gV uuid; bM uuid; s0 date; v_start date; p jsonb; s jsonb; r jsonb; t text; bF uuid; bP uuid; bG1 uuid; bG2 uuid; n integer; bE uuid; v_wk jsonb;
+ gV uuid; bM uuid; v_cls uuid; s0 date; v_start date; p jsonb; s jsonb; r jsonb; t text; bF uuid; bP uuid; bG1 uuid; bG2 uuid; n integer; bE uuid; v_wk jsonb;
 begin
  perform set_config('rto.carry_over_planning', 'on', true);
  perform set_config('axcelerate.importing', '', true); -- left on by the import scenarios above (it is local to a transaction)
@@ -2921,6 +2921,42 @@ begin
  perform pg_temp.chk('batch-at-first-student', 'an empty batch on file is archived; batches with students are untouched',
   (select archived_at is not null from public.intake_batches where id = bE)
   and not exists (select 1 from public.intake_batches where id in (bF, bP, bG1, bG2) and archived_at is not null), n::text);
+
+ -- STUDENT-HOLDS-RESOURCES (owner 2026-12-11): per batch: a student attached = room and trainer on every class; none = nothing
+ begin
+  update public.intake_batches set room_id = v_r3 where id = bM;
+  set constraints intake_batches_resources_need_student immediate; t := 'accepted';
+ exception when others then t := sqlerrm; end;
+ set constraints intake_batches_resources_need_student deferred;
+ perform pg_temp.chk('student-holds-resources', 'a batch with no student cannot be given a room', t like 'This batch has no student, so it holds no room or trainer.%', t);
+ begin
+  perform set_config('lms.master_sync', 'on', true);
+  insert into public.class_sessions(session_date, start_time, end_time, session_type, unit_id, status, batch_id, trainer_id, is_manual)
+   values (v_today + 40, '15:00', '17:00', 'theory', uR, 'scheduled', bM, null, true) returning id into v_cls;
+  update public.class_sessions set trainer_id = tr3, resources_manual = true where id = v_cls;
+  set constraints class_sessions_need_student immediate; t := 'accepted';
+ exception when others then t := sqlerrm; end;
+ set constraints class_sessions_need_student deferred; perform set_config('lms.master_sync', '', true);
+ perform pg_temp.chk('student-holds-resources', 'a class of a batch with no student cannot be given a trainer', t like 'This batch has no student%', t);
+ begin
+  insert into public.batch_week_times(batch_id, weekday, place, start_time, end_time, room_id) values (bM, 3, 1, '15:00', '17:00', v_r3);
+  set constraints batch_week_times_need_student immediate; t := 'accepted';
+ exception when others then t := sqlerrm; end;
+ set constraints batch_week_times_need_student deferred;
+ perform pg_temp.chk('student-holds-resources', 'a weekly class time of a batch with no student cannot hold a room', t like 'This batch has no student%', t);
+ begin
+  update public.class_sessions set trainer_id = trainer_id where batch_id = bG1 and session_date >= v_today and status <> 'cancelled';
+  set constraints class_sessions_need_student immediate; t := 'accepted';
+ exception when others then t := sqlerrm; end;
+ set constraints class_sessions_need_student deferred;
+ perform pg_temp.chk('student-holds-resources', 'a batch with a student keeps its room and trainer on every class, weeks nobody is in included', t = 'accepted'
+  and not exists (select 1 from public.class_sessions where batch_id = bG1 and session_date >= v_today and status <> 'cancelled' and (room_id is null or trainer_id is null)), t);
+ perform public.cohort_remove_member(bG2, (select e.id from public.intake_enrolments e where e.student_id = sd and e.archived_at is null limit 1), 'BAF: last student leaves');
+ set constraints batch_students_off_when_empty immediate; set constraints batch_students_off_when_empty deferred;
+ perform pg_temp.chk('student-holds-resources', 'when the last student leaves, the batch lets its room and trainer go (no class keeps them)',
+  (select not coalesce(is_active, true) and room_id is null and default_trainer_id is null from public.intake_batches where id = bG2)
+  and not exists (select 1 from public.class_sessions where batch_id = bG2 and session_date >= v_today and status <> 'cancelled' and (room_id is not null or trainer_id is not null)),
+  (select row_to_json(x)::text from (select is_active, room_id, default_trainer_id from public.intake_batches where id = bG2) x));
 exception when others then perform pg_temp.chk('batch-at-first-student', 'scenario ran', false, sqlerrm);
 end $baf$;
 

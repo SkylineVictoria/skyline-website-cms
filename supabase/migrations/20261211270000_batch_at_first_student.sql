@@ -24,6 +24,13 @@
 --     unit block with no student yet (RESOURCES-FOLLOW-STUDENTS release is gone). placement_book refuses a busy room or trainer (23P01)
 --     instead of booking with a warning; batch_soft_sync keeps the batch's room / trainer. Classes on hold now are booked again from
 --     their batch's room / trainer where free (batch_soft_sync); a class whose room or trainer is busy stays without it for staff.
+--  9. STUDENT-HOLDS-RESOURCES (owner 2026-12-11: "student can't exist without batch ... as long as a student is attached to the batch we
+--     have allocation, if not, no"): the rule is per batch. A batch with a student attached (a member, a home enrolment or an active
+--     allocation) holds its room and trainer on every class; a batch with none holds nothing. A deferred check (23514) refuses, at the end
+--     of the change, a room or trainer on a future class, a weekly class time or the batch itself while the batch has no student, so
+--     making a batch and assigning its first student in one change still works (catch-up included). When the last student leaves
+--     (batch_off_when_empty) the classes that stay and the batch let their room and trainer go. Weekly times / batches on file with no
+--     student lose theirs (the hosted probe lists them).
 -- No student record, enrolment, result or anything reportable (AVETMISS) is changed; every class of a new batch has its room from the start.
 begin;
 
@@ -248,10 +255,9 @@ do $p$
 declare d text;
 begin
  d := pg_get_functiondef(E'public.intake_roll_forward(uuid,date)'::regprocedure);
- -- rule-policy: technical batch-at-first-student 2026-12-11 owner (BATCH-AT-FIRST-STUDENT): anchors of the live intake_roll_forward (the batch's own room / trainer); no configurable value.
  d := pg_temp.baf_patch(d, E'v_room uuid; v_total integer;', E'v_room uuid; v_own boolean; v_total integer;', E'intake_roll_forward rf1');
- -- rule-policy: technical batch-at-first-student 2026-12-11 owner (BATCH-AT-FIRST-STUDENT): anchors of the live intake_roll_forward (the batch's own room / trainer); no configurable value.
  d := pg_temp.baf_patch(d, E' if r.id is null then return jsonb_build_object(''units'', 0, ''classes'', 0); end if;\n', E' if r.id is null then return jsonb_build_object(''units'', 0, ''classes'', 0); end if;\n -- BATCH-AT-FIRST-STUDENT: a batch made for its first student keeps its one trainer and room on every class\n v_own := exists (select 1 from public.lms_audit_log l where l.action = ''batch_made_for_student'' and l.entity_id = r.id::text);\n', E'intake_roll_forward rf2');
+ -- rule-policy: technical batch-at-first-student 2026-12-11 owner (BATCH-AT-FIRST-STUDENT): anchors of the live intake_roll_forward (the batch's own room / trainer); no configurable value.
  d := pg_temp.baf_patch(d, E'''scheduled'', w.room_id, w.trainer_id, r.id, v_ub);', E'''scheduled'', case when v_own then coalesce(r.room_id, w.room_id) else w.room_id end, case when v_own then coalesce(r.default_trainer_id, w.trainer_id) else w.trainer_id end, r.id, v_ub);', E'intake_roll_forward rf3');
  execute d;
 end $p$;
@@ -571,5 +577,91 @@ begin
   insert into public.lms_audit_log(action, entity, entity_id, after) values ('classes_on_hold_booked', 'cohort', null, jsonb_build_object('why', 'NO-SHARING', 'batches', v_n));
  end if;
 end $ns$;
+
+-- 9. STUDENT-HOLDS-RESOURCES: no student in the batch, no room or trainer
+create or replace function public.batch_holds_resources(p_batch uuid) returns boolean
+language sql stable security definer set search_path = public as $$
+ -- rule-policy: technical student-holds-resources 2026-12-11 owner (STUDENT-HOLDS-RESOURCES): a student attached to the batch, as batch_off_when_empty counts them; no configurable value.
+ select exists (select 1 from public.batch_students s where s.batch_id = p_batch and s.archived_at is null)
+  -- rule-policy: technical student-holds-resources 2026-12-11 owner (STUDENT-HOLDS-RESOURCES): a student attached to the batch, as batch_off_when_empty counts them; no configurable value.
+  or exists (select 1 from public.intake_enrolments e where e.home_cohort_id = p_batch and e.status in ('tentative', 'active', 'deferred', 'suspended', 'completed'))
+  -- rule-policy: technical student-holds-resources 2026-12-11 owner (STUDENT-HOLDS-RESOURCES): a student attached to the batch, as batch_off_when_empty counts them; no configurable value.
+  or exists (select 1 from public.batch_allocations a join public.intake_batch_units u on u.id = a.batch_id where u.batch_id = p_batch and a.allocation_status in ('active', 'suspended'));
+$$;
+revoke all on function public.batch_holds_resources(uuid) from public, anon;
+grant execute on function public.batch_holds_resources(uuid) to authenticated, service_role;
+
+create or replace function public.batch_resources_need_student() returns trigger
+language plpgsql security definer set search_path = public as $$
+declare v_batch uuid; v_room uuid; v_tr uuid; v_live boolean := true;
+begin
+ if coalesce(current_setting('axcelerate.importing', true), '') = 'on' then return null; end if;
+ if tg_table_name = 'class_sessions' then
+  -- rule-policy: technical batch-at-first-student 2026-12-11 owner (BATCH-AT-FIRST-STUDENT): kept from the function it replaces or the batch made with its first student; no configurable value.
+  select s.batch_id, s.room_id, s.trainer_id, s.status <> 'cancelled' and s.session_date >= public.course_intake_today()
+    into v_batch, v_room, v_tr, v_live from public.class_sessions s where s.id = new.id;
+ elsif tg_table_name = 'intake_class_times' then
+  select t.batch_id, t.room_id, t.trainer_id into v_batch, v_room, v_tr from public.intake_class_times t where t.id = new.id;
+ elsif tg_table_name = 'batch_week_times' then
+  select t.batch_id, t.room_id, t.trainer_id into v_batch, v_room, v_tr from public.batch_week_times t where t.id = new.id;
+ else
+  select b.id, b.room_id, b.default_trainer_id into v_batch, v_room, v_tr from public.intake_batches b where b.id = new.id;
+ end if;
+ if v_batch is null or not coalesce(v_live, false) or (v_room is null and v_tr is null) then return null; end if;
+ if exists (select 1 from public.intake_batches b where b.id = v_batch and b.archived_at is not null) then return null; end if;
+ if not public.batch_holds_resources(v_batch) then
+  raise exception 'This batch has no student, so it holds no room or trainer. Assign its first student and pick them in the same step.'
+   using errcode = '23514', detail = tg_table_name || ' ' || new.id::text;
+ end if;
+ return null;
+end $$;
+drop trigger if exists class_sessions_need_student on public.class_sessions;
+create constraint trigger class_sessions_need_student after insert or update of room_id, trainer_id, batch_id, status, session_date on public.class_sessions
+ deferrable initially deferred for each row execute function public.batch_resources_need_student();
+drop trigger if exists intake_class_times_need_student on public.intake_class_times;
+create constraint trigger intake_class_times_need_student after insert or update of room_id, trainer_id, batch_id on public.intake_class_times
+ deferrable initially deferred for each row execute function public.batch_resources_need_student();
+drop trigger if exists batch_week_times_need_student on public.batch_week_times;
+create constraint trigger batch_week_times_need_student after insert or update of room_id, trainer_id, batch_id on public.batch_week_times
+ deferrable initially deferred for each row execute function public.batch_resources_need_student();
+drop trigger if exists intake_batches_resources_need_student on public.intake_batches;
+create constraint trigger intake_batches_resources_need_student after insert or update of room_id, default_trainer_id on public.intake_batches
+ deferrable initially deferred for each row execute function public.batch_resources_need_student();
+
+-- batch_off_when_empty: the live definition, changed in place (each anchor must match exactly once)
+do $p$
+declare d text;
+begin
+ d := pg_get_functiondef(E'public.batch_off_when_empty(uuid)'::regprocedure);
+ -- rule-policy: technical batch-at-first-student 2026-12-11 owner (BATCH-AT-FIRST-STUDENT): kept from the function it replaces or the batch made with its first student; no configurable value.
+ d := pg_temp.baf_patch(d, E'  update public.intake_batches set is_active = false, held_at = now() where id = b.id;\n', E'  -- STUDENT-HOLDS-RESOURCES (owner 2026-12-11): a batch with no student holds no room or trainer; a class that stays (attendance or a change on it) lets them go\n  update public.class_sessions set room_id = null, trainer_id = null where batch_id = b.id and session_date >= current_date and status <> ''cancelled'' and (room_id is not null or trainer_id is not null);\n  update public.intake_batches set is_active = false, held_at = now(), room_id = null, default_trainer_id = null where id = b.id;\n', E'batch_off_when_empty he1');
+ execute d;
+end $p$;
+
+-- the batches on file with no student let their room and trainer go (classes, weekly times, the batch)
+do $hr$
+declare v_c integer; v_w integer; v_b integer; v_n integer;
+begin
+ perform set_config('lms.master_sync', 'on', true); perform set_config('lms.admin_override', 'on', true);
+ update public.class_sessions s set room_id = null, trainer_id = null from public.intake_batches b
+  -- rule-policy: technical batch-at-first-student 2026-12-11 owner (BATCH-AT-FIRST-STUDENT): kept from the function it replaces or the batch made with its first student; no configurable value.
+  where b.id = s.batch_id and b.archived_at is null and s.session_date >= public.course_intake_today() and s.status <> 'cancelled'
+    and (s.room_id is not null or s.trainer_id is not null) and not public.batch_holds_resources(b.id);
+ get diagnostics v_c = row_count;
+ update public.intake_class_times t set room_id = null, trainer_id = null from public.intake_batches b
+  where b.id = t.batch_id and b.archived_at is null and (t.room_id is not null or t.trainer_id is not null) and not public.batch_holds_resources(b.id);
+ get diagnostics v_w = row_count;
+ update public.batch_week_times t set room_id = null, trainer_id = null from public.intake_batches b
+  where b.id = t.batch_id and b.archived_at is null and (t.room_id is not null or t.trainer_id is not null) and not public.batch_holds_resources(b.id);
+ get diagnostics v_n = row_count; v_w := v_w + v_n;
+ update public.intake_batches b set room_id = null, default_trainer_id = null
+  where b.archived_at is null and (b.room_id is not null or b.default_trainer_id is not null) and not public.batch_holds_resources(b.id);
+ get diagnostics v_b = row_count;
+ perform set_config('lms.master_sync', '', true); perform set_config('lms.admin_override', '', true);
+ if v_c + v_w + v_b > 0 then
+  insert into public.lms_audit_log(action, entity, entity_id, after) values ('resources_released_no_student', 'cohort', null,
+   jsonb_build_object('why', 'STUDENT-HOLDS-RESOURCES', 'classes', v_c, 'weeklyTimes', v_w, 'batches', v_b));
+ end if;
+end $hr$;
 
 commit;

@@ -5,6 +5,7 @@ task, under the date it carries (an entry without its own date sits under the da
 repeats of the same entry were kept once. New entries go at the top, under today's date. CLAUDE.md never carries release notes.
 
 ## 2026-12-11
+- EMPTY-BATCHES-ON-HOLD (owner 2026-12-11: "till student is assigned to batch nothing is active so u deactivate those"): hosted data only, no schema change. The 24 active batches with no student (no batch_students, no home-cohort enrolment) were deactivated with the existing public.batch_set_active(id, false) (BATCH-ON-HOLD), run as a system action: 5,167 future class days moved to class_sessions_on_hold, their rooms and trainers free; past days kept; audit rows batch_deactivated. Rolled-back trial first. Only BSB80120 CoE batch (1 student) stays active. Activating a batch restores its classes (clash-checked). IMPORT-STEPS-HONEST on the work branch (112d00b4): a step is Complete only when nothing inside is missing or has a problem.
 - IMPORT-CENTRE-MENU (owner 2026-12-11: "put import center link on menu under resources"): frontend only. Learning Management › Resources now lists "Import centre" (/admin/integrations/axcelerate) after Holidays; it uses the existing menu item axcelerate_import, so it shows only when that item is enabled and the user may open it, and it is no longer listed elsewhere. AXCELERATE-STUDENT-WIZARD pushed to main (b83f4f48). src/pages/admin/lms/lmsConfig.ts.
 
 ## 2026-12-10

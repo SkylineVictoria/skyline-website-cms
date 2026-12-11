@@ -1087,6 +1087,49 @@ begin
     and (select home_cohort_id from public.intake_enrolments where id = ep) = rv2, t);
   exception when others then perform pg_temp.chk('enrol-pick-batch', 'scenario ran', false, sqlerrm);
   end;
+  -- BATCH-WAITS-FOR-STUDENTS (owner 2026-12-11, 20261211060000): a new batch waits for its first student; at commit its future classes are
+  -- held (rooms and trainers free); the first student brings them back, or is refused with the clashes when a room / trainer was taken meanwhile
+  declare wb uuid; wb2 uuid; we uuid; t2 text; v_imp text := coalesce(current_setting('axcelerate.importing', true), ''); begin
+   perform set_config('axcelerate.importing', '', true); -- a plain placement, not an aXcelerate import (which keeps the intake's home batch)
+   insert into public.intake_batches(intake_id, code, name, course_id, cohort_type, calendar, status, start_date, parallel_of)
+    values (iv, 'ZZV-W1', 'ZZ CE B VoE waiting', cB, 'regular', 'voe', 'planned', base, rv) returning id into wb;
+   insert into public.intake_batches(intake_id, code, name, course_id, cohort_type, calendar, status, start_date, parallel_of)
+    values (iv, 'ZZV-W2', 'ZZ CE B VoE waiting two', cB, 'regular', 'voe', 'planned', base, rv) returning id into wb2;
+   perform pg_temp.chk('batch-waits', 'a new batch waits for its first student and stays active for placement',
+    (select waiting_students and is_active from public.intake_batches where id = wb), null);
+   perform set_config('lms.master_sync', 'on', true);
+   insert into public.class_sessions(intake_id, batch_id, session_date, start_time, end_time, session_type, status)
+    select iv, wb, current_date + 400 + g, '06:00', '06:30', 'theory', 'scheduled' from generate_series(1, 3) g;
+   insert into public.class_sessions(intake_id, batch_id, session_date, start_time, end_time, session_type, status, room_id)
+    values (iv, wb2, current_date + 410, '06:00', '06:30', 'theory', 'scheduled', null);
+   perform set_config('lms.master_sync', '', true);
+   set constraints public.class_sessions_wait_hold immediate;
+   set constraints public.class_sessions_wait_hold deferred;
+   perform pg_temp.chk('batch-waits', 'at commit the waiting batch''s future classes are held, none books a room or trainer',
+    (select count(*) from public.class_sessions where batch_id = wb) = 0 and (select count(*) from public.class_sessions_on_hold where batch_id = wb) = 3
+    and (select count(*) from public.class_sessions where batch_id = wb2) = 0,
+    (select count(*) from public.class_sessions where batch_id = wb)::text || ' / ' || (select count(*) from public.class_sessions_on_hold where batch_id = wb)::text);
+   select id into we from public.intake_enrolments where intake_id = iv and status in ('tentative', 'active') order by id limit 1;
+   insert into public.batch_students(enrolment_id, batch_id, role, joined_on) values (we, wb, 'home', current_date);
+   perform pg_temp.chk('batch-waits', 'the first student brings the classes back (same ids) and the batch stops waiting',
+    (select not waiting_students from public.intake_batches where id = wb) and (select count(*) from public.class_sessions where batch_id = wb) = 3
+    and not exists (select 1 from public.class_sessions_on_hold where batch_id = wb),
+    coalesce(we::text, 'no enrolment') || ' waiting=' || (select waiting_students::text from public.intake_batches where id = wb) || ' sessions=' || (select count(*) from public.class_sessions where batch_id = wb)::text
+    || ' members=' || (select count(*) from public.batch_students where batch_id = wb and archived_at is null)::text);
+   -- meanwhile another class takes the held class's room / trainer: the held class is moved onto a booked class's day, time, room and trainer
+   update public.class_sessions_on_hold h set session_date = o.session_date,
+     session = h.session || jsonb_build_object('session_date', o.session_date, 'start_time', o.start_time, 'end_time', o.end_time, 'room_id', o.room_id, 'trainer_id', o.trainer_id)
+    from (select * from public.class_sessions where status = 'scheduled' and session_date >= current_date and batch_id <> wb2 and (room_id is not null or trainer_id is not null)
+          order by session_date limit 1) o
+    where h.batch_id = wb2;
+   t2 := null; begin insert into public.batch_students(enrolment_id, batch_id, role, joined_on) values (we, wb2, 'home', current_date); exception when others then t2 := sqlerrm; end;
+   perform pg_temp.chk('batch-waits', 'a room taken meanwhile refuses the first student with the clash and how to fix it; nothing changes',
+    (t2 like 'The student cannot join ZZ CE B VoE waiting two yet:%room taken%' or t2 like 'The student cannot join ZZ CE B VoE waiting two yet:%trainer busy%') and (select waiting_students from public.intake_batches where id = wb2)
+    and (select count(*) from public.class_sessions_on_hold where batch_id = wb2) = 1,
+    coalesce(t2, 'accepted'));
+   perform set_config('axcelerate.importing', v_imp, true);
+  exception when others then perform pg_temp.chk('batch-waits', 'scenario ran', false, sqlerrm);
+  end;
   update public.cms_users set rto_manager = false where id = 'zz-ce-admin';
   begin perform public.intake_enrol_student(gv, sx, null, null); t := 'accepted'; exception when invalid_parameter_value then t := 'refused'; end;
   perform pg_temp.chk('intake-enrol', 'an Admin cannot enrol a student without an application', t = 'refused', t);

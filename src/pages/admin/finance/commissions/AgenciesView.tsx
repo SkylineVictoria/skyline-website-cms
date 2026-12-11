@@ -20,6 +20,7 @@ import { AGENCY_ROLE, AGREEMENT_STATUS, BATCH_STATUS, FREQUENCY, PAYMENT_STATUS,
 import { ActionForm, Box, Details, Empty, ErrorBox, Grid, Pill, StatTiles, day, errText, melbourneToday, num, str, useAcm, type FieldSpec } from "./kit";
 import { BatchPanel, BatchTable } from "./BatchesView";
 import { needs, useRoles, type StaffRole } from "./roles";
+import { COMMISSION_ON, commissionOnLabel } from "../../../../../supabase/functions/_shared/agent-onboarding";
 
 type Row = Record<string, any>;
 type Tone = "primary" | "accent" | "secondary" | "success" | "muted" | "warn";
@@ -66,13 +67,17 @@ const agreementFields: FieldSpec[] = [
   { key: "recoveryClause", label: "Recovery clause (agreement reference)", hint: "Required for deduction / direct repayment / both." },
   { key: "note", label: "Reason (why it was signed outside Skyline)", type: "textarea", required: true, placeholder: "e.g. Signed on paper at the agent fair on 12 Nov" },
   { key: "activate", label: "Active from its start date", type: "checkbox", initial: true }];
-// rule-policy: technical acm-tuition-only 2026-12-10 CEO (ACM): commission is on tuition only; enrolment and material fees are never commissionable (database trigger).
+// rule-policy: technical acm-commission-on 2026-12-11 owner (INITIAL-FEES part 2): commission is on tuition only unless the agency agreement says "Tuition + non-tuition"
+// (enrolment and material fees at the tuition %); other fees are never commissionable (database trigger acm_tuition_only).
+const COMMISSION_ON_CHOICE: [string, string][] = COMMISSION_ON.map(([value, label]) => [value, label]);
 // the agent agreement's (F04) GST answer, set with the rate by the CEO
 const GST_CHOICE: [string, string][] = [["inclusive", "GST inclusive"], ["exclusive", "GST exclusive"], ["na", "Not GST registered"]];
-const rateFields = (confirm: boolean, gst?: string | null): FieldSpec[] => [
+const rateFields = (confirm: boolean, gst?: string | null, on?: string | null): FieldSpec[] => [
   { key: "effectiveFrom", label: "Effective from", type: "date", required: true, initial: melbourneToday() },
   { key: "scope", label: "Applies to", type: "select", options: SCOPES },
-  { key: "tuition", label: "Tuition % (commission is on tuition only)", type: "number", placeholder: "e.g. 35", required: true },
+  { key: "tuition", label: "Commission %", type: "number", placeholder: "e.g. 35", required: true },
+  { key: "commissionOn", label: "Commission on", type: "choice", options: COMMISSION_ON_CHOICE, required: true, initial: on ?? "tuition",
+    hint: "As the agency agreement says (Item 4). Tuition + non-tuition: enrolment and material fees at the same %. Other fees are never commissionable." },
   { key: "gst", label: "Commission is", type: "choice", options: GST_CHOICE, required: true, initial: gst ?? "" },
   { key: "reason", label: "Reason", type: "textarea", required: true }, { key: "evidence", label: "Evidence (agreement clause, email)" },
   { key: "confirmNow", label: "Confirm now (payable from its effective date)", type: "checkbox", initial: confirm }];
@@ -196,10 +201,10 @@ function useBusiness(id: string, enabled: boolean) {
   useDataChanged(load); // LIVE-DATA: reload when data changes
   return { data, error, reload: load };
 }
-function RateNew({ id, roles, label = "New rate version", confirm = false, variant = "outline", after, gst }: { id: string; roles: StaffRole[] | null; confirm?: boolean; gst?: string | null } & StepProps) {
-  return <ActionForm label={label} icon="ri-percent-line" variant={variant} testId="acm-rate-new" disabledWhy={after ?? needs(roles, "ceo")} fields={rateFields(confirm, gst)}
-    intro={<p className="text-xs text-foreground-600">Tuition % and the GST choice are saved together as one rate version. Withholding for overseas agents: pending the accounting firm.</p>}
-    onRun={(v) => acmDo("acm_rate_save", { p_agency: id, p_data: { effectiveFrom: str(v.effectiveFrom), scope: v.scope, reason: str(v.reason), evidence: str(v.evidence), confirm: Boolean(v.confirmNow), gst: v.gst,
+function RateNew({ id, roles, label = "New rate version", confirm = false, variant = "outline", after, gst, on }: { id: string; roles: StaffRole[] | null; confirm?: boolean; gst?: string | null; on?: string | null } & StepProps) {
+  return <ActionForm label={label} icon="ri-percent-line" variant={variant} testId="acm-rate-new" disabledWhy={after ?? needs(roles, "ceo")} fields={rateFields(confirm, gst, on)}
+    intro={<p className="text-xs text-foreground-600">The commission %, what it is on and the GST choice are saved together as one rate version. Withholding for overseas agents: pending the accounting firm.</p>}
+    onRun={(v) => acmDo("acm_rate_save", { p_agency: id, p_data: { effectiveFrom: str(v.effectiveFrom), scope: v.scope, reason: str(v.reason), evidence: str(v.evidence), confirm: Boolean(v.confirmNow), gst: v.gst, commissionOn: v.commissionOn,
       categories: { tuition: { enabled: num(v.tuition) != null, percent: num(v.tuition) ?? 0 } } } })} />;
 }
 function RateConfirm({ rate, roles, label = "Confirm", variant = "primary", after }: { rate: Row; roles: StaffRole[] | null } & StepProps) {
@@ -298,7 +303,7 @@ function Overview({ id, d, roles, onReport, onTab, onStart }: { id: string; d: R
 
 /** The GST choice of a rate version: its own (set with the rate), else the agency's verified tax profile (older rates). */
 const gstOf = (d: Row, r: Row | undefined): string | null => r?.gst_treatment ?? ((d.tax ?? []) as Row[]).find((t) => t.status === "verified" && !t.effective_to)?.treatment ?? null;
-const rateWords = (r: Row, gst: string | null) => [r.categories?.tuition?.enabled ? `Tuition ${r.categories.tuition.percent}%` : "No tuition %", gst ? TAX_TREATMENT[gst] ?? say(gst) : "GST not chosen"].join(", ");
+const rateWords = (r: Row, gst: string | null) => [r.categories?.tuition?.enabled ? `${r.categories.tuition.percent}% on ${r.commission_on === "tuition_non_tuition" ? "tuition, enrolment and material fees" : "tuition"}` : "No tuition %", gst ? TAX_TREATMENT[gst] ?? say(gst) : "GST not chosen"].join(", ");
 /** What is still missing before this agency's commission is payable: the signed agreement and the CEO's rate with its GST choice. */
 function Checklist({ id, d, roles, onTab, onStart }: { id: string; d: Row; roles: StaffRole[] | null; onTab: (t: string) => void; onStart: (s: EsignStart) => void }) {
   const cur: Row | undefined = (d.agreements ?? []).find((a: Row) => a.id === d.currentId); const rates: Row[] = d.rates ?? [];
@@ -408,15 +413,16 @@ function ExtensionLine({ d, cur, roles }: { d: Row; cur: Row; roles: StaffRole[]
 function RatesTab({ id, d, roles }: { id: string; d: Row; roles: StaffRole[] | null }) {
   const rates: Row[] = d.rates ?? [];
   const current = rates.find((r) => r.status === "confirmed");
-  return <Box title="Commission rate (CEO)" testId="acm-rates" actions={rates.length ? <RateNew id={id} roles={roles} gst={gstOf(d, current)} /> : null}>
-    <p className="text-xs text-foreground-500">Commission is on tuition only; enrolment and material fees are never commissionable. The GST choice is set with the rate, as in the agent agreement (F04).</p>
+  return <Box title="Commission rate (CEO)" testId="acm-rates" actions={rates.length ? <RateNew id={id} roles={roles} gst={gstOf(d, current)} on={current?.commission_on} /> : null}>
+    <p className="text-xs text-foreground-500">Commission is on tuition only, or on tuition, enrolment and material fees when the agency agreement says "Tuition + non-tuition"; other fees (library, custom, late, reassessment) are never commissionable. The GST choice is set with the rate, as in the agent agreement (F04).</p>
     {rates.length ? <Grid rows={rates} cols={[
       { label: "Version", render: (r) => `v${r.version}` }, { label: "Status", render: (r) => <Pill map={SIMPLE} value={r.status} /> }, { label: "From", render: (r) => day(r.effective_from) },
-      { label: "Applies to", render: (r) => say(r.scope) }, { label: "Tuition", render: (r) => r.categories?.tuition?.enabled ? `${r.categories.tuition.percent}%` : "—" },
+      { label: "Applies to", render: (r) => say(r.scope) }, { label: "Commission", render: (r) => r.categories?.tuition?.enabled ? `${r.categories.tuition.percent}%` : "—" },
+      { label: "On", render: (r) => <span data-testid="acm-rate-commission-on">{commissionOnLabel(r.commission_on)}</span> },
       { label: "GST", render: (r) => { const g = gstOf(d, r); return g ? TAX_TREATMENT[g] ?? say(g) : <span className="text-xs text-foreground-500">Not chosen</span>; } },
       { label: "Source", render: (r) => say(r.source) },
       { label: "", render: (r) => r.status === "draft" ? <span className="flex flex-wrap gap-1" onClick={(e) => e.stopPropagation()}>
-        {r.gst_treatment ? <RateConfirm rate={r} roles={roles} /> : <RateNew id={id} roles={roles} label="Set with GST" gst={gstOf(d, r)} confirm />}
+        {r.gst_treatment ? <RateConfirm rate={r} roles={roles} /> : <RateNew id={id} roles={roles} label="Set with GST" gst={gstOf(d, r)} on={r.commission_on} confirm />}
         <ActionForm label="Withdraw" disabledWhy={needs(roles, "ceo")} fields={[{ key: "reason", label: "Reason", required: true }]} onRun={(v) => acmDo("acm_rate_withdraw", { p_id: r.id, p_reason: str(v.reason) })} />
       </span> : null }]} />
       : <Empty text="No rate yet: commission is held until the CEO confirms one." action={<RateNew id={id} roles={roles} label="Set and confirm the rate" confirm variant="primary" />} />}

@@ -27,7 +27,7 @@ export default function F04PresendDialog({ agencyId, agencyName, onClose, onSent
   const { push } = useToast();
   const [opened, setOpened] = useState<PresendOpen | null>(null);
   const [error, setError] = useState("");
-  const [terms, setTerms] = useState<PresendOpen["terms"]>({ commencementDate: "", territory: "", commissionPercent: "", commissionGst: "" });
+  const [terms, setTerms] = useState<PresendOpen["terms"]>({ commencementDate: "", territory: "", commissionPercent: "", commissionGst: "", commissionOn: "tuition" });
   const [witness, setWitness] = useState<{ name: string; png: string | null }>({ name: "", png: null });
   // SLIT's signatory (2026-11-21): the sending admin by default, their saved signature when they have one (else typed), dated when sent.
   const [signatory, setSignatory] = useState<F04PrefillControls["signatory"]>({ organisation: "", name: "", position: "", savedSignature: null, signedOn: "", method: "typed", png: null, save: true });
@@ -63,7 +63,7 @@ export default function F04PresendDialog({ agencyId, agencyName, onClose, onSent
       const o = await openPresend(agencyId);
       // The merged application form + agreement blank is made ready in its own call, so Send only stamps it (CPU budget, 2026-11-20).
       void warmPresend().catch(() => undefined);
-      setOpened(o); setTerms({ ...o.terms, commissionGst: o.terms.commissionGst ?? "" }); setWitness(o.witness); setMessage(o.message);
+      setOpened(o); setTerms({ ...o.terms, commissionGst: o.terms.commissionGst ?? "", commissionOn: o.terms.commissionOn ?? "tuition" }); setWitness(o.witness); setMessage(o.message);
       // Position chips (2026-11-21): the admin's saved position selects its chip when it is one (CEO / Director / Manager / Owner), else Other with that text.
       const saved = readChoice(o.signatory.position, POSITIONS);
       // SLIT signatory and witness from Business Rules (owner 2026-11-24: Hardik Amin, CEO; witness Chanpreet Kaur) unless a draft chose someone else.
@@ -104,7 +104,7 @@ export default function F04PresendDialog({ agencyId, agencyName, onClose, onSent
     const answers = Object.fromEntries(Object.entries(answersOf(view!.fields, state)).filter(([key, value]) => !REFERENCE.test(key) && key !== "agent_acn" && key !== "agent_marn" && String(value ?? "").trim()));
     return { answers, acn: state.acn, marn: state.marn.replace(/\s/g, ""), message: message.trim(), commencementDate: terms.commencementDate, endDate: terms.endDate ?? "", territory: terms.territory.trim(),
       commissionPercent: terms.commissionPercent.trim(), witnessName: witness.name.trim(), witnessPng: witness.png,
-      commissionGst: terms.commissionGst, adminName: signatory.name.trim(), adminPosition: signatory.position.trim() };
+      commissionGst: terms.commissionGst, commissionOn: terms.commissionOn ?? "tuition", adminName: signatory.name.trim(), adminPosition: signatory.position.trim() };
   };
   // The SLIT signature as sent: the saved picture, the drawing (saved for next time when ticked), or the signatory's name typed.
   const signatureOf = (): SlitSignatureInput => signatory.method === "saved" ? { kind: "saved" } : signatory.method === "drawn" ? { kind: "drawn", png: signatory.png ?? "", save: signatory.save }

@@ -118,6 +118,8 @@ export interface SigningSubject { name: string; email: string; values: Record<st
 export interface OnboardingAgreementTerms { commencementDate: string | null; expiryDate: string | null; territory: string | null; commissionPercent: number | string | null;
   /** 2026-11-21: GST on the commission, set by SLIT staff only (null on onboardings sent before). */
   commissionGst?: "inclusive" | "exclusive" | null;
+  /** INITIAL-FEES part 2: what the commission is on (null / "tuition": tuition only). */
+  commissionOn?: "tuition" | "tuition_non_tuition" | null;
   /** 2026-11-21: SLIT's signatory, signed when SLIT sent the application (null on one sent before: added at approval). */
   slitSignatory?: OnboardingSlitSignatory | null }
 /** SLIT's signatory block on the agreement: organisation, name, position, signature (a picture or a typed name) and the date signed. */
@@ -270,6 +272,8 @@ export interface AgentAgreementSendInput {
   endDate?: string;
   /** The SLIT witness: a typed name and a DRAWN signature (never typed), or nothing (2026-11-20). */
   adminWitness?: { name: string; png: string } | null;
+  /** INITIAL-FEES part 2: what the commission is on (Item 4); empty: tuition only. */
+  commissionOn?: "tuition" | "tuition_non_tuition";
   adminSignature: { kind: "saved" } | { kind: "drawn"; png: string; save?: boolean } | { kind: "typed"; name: string };
 }
 /** Stage 3: the agreement to the agent (at References received, or earlier with a typed reason). */
@@ -301,7 +305,7 @@ export interface BusinessCreateResult { agencyId: string; businessId: string; ag
 export interface PresendField { id: string; key: string; type: string; label: string; required: boolean; page: number; value: string }
 export interface PresendOpen {
   onboardingId: string | null; agency: { id: string; name: string; abn: string | null }; contact: { id: string; name: string; email: string } | null; fields: PresendField[];
-  facts: unknown; acn: string; marn: string; message: string; terms: { commencementDate: string; endDate?: string; territory: string; commissionPercent: string; commissionGst: "" | "inclusive" | "exclusive" };
+  facts: unknown; acn: string; marn: string; message: string; terms: { commencementDate: string; endDate?: string; territory: string; commissionPercent: string; commissionGst: "" | "inclusive" | "exclusive"; commissionOn?: "tuition" | "tuition_non_tuition" };
   witness: { name: string; png: string | null }; savedAt: string | null; savedBy: string | null;
   /** The SLIT signatory block (2026-11-21): the sending admin by default; their saved signature when they have one; today's date. */
   signatory: { organisation: string; name: string; position: string; savedSignature: string | null; signedOn: string };
@@ -310,7 +314,7 @@ export interface PresendOpen {
 export type SlitSignatureInput = { kind: "saved" } | { kind: "drawn"; png: string; save?: boolean } | { kind: "typed"; name: string };
 export interface PresendData {
   answers: Record<string, string>; acn: string; marn: string; message: string; commencementDate: string; endDate?: string; territory: string; commissionPercent: string; witnessName: string; witnessPng: string | null;
-  commissionGst: "" | "inclusive" | "exclusive"; adminName: string; adminPosition: string; adminSignature?: SlitSignatureInput;
+  commissionGst: "" | "inclusive" | "exclusive"; commissionOn: "tuition" | "tuition_non_tuition"; adminName: string; adminPosition: string; adminSignature?: SlitSignatureInput;
 }
 export const openPresend = (agencyId: string) => onboardingAction<PresendOpen>({ action: "agent_onboarding_presend_open", agencyId });
 export const savePresend = (agencyId: string, data: PresendData) => onboardingAction<{ onboardingId: string; savedAt: string }>({ action: "agent_onboarding_presend_save", agencyId, data });

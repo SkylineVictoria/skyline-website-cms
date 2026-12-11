@@ -10,6 +10,8 @@ import { Card } from "@/pages/admin/components/ui";
 import { financeRpc } from "@/lib/financeAdmin";
 import { studentInvoices, type Invoice } from "@/pages/admin/lib/invoices";
 import { staffStudentPayments, type RefundRequest, type StaffStudentPayments } from "@/lib/studentPayments";
+import { staffFeeSummary, type FeeSummary } from "@/lib/feeSummary";
+import FeeSummaryCard from "./FeeSummaryCard";
 import QualificationCard from "./staff/QualificationCard";
 import { canFrom, errorText } from "./staff/format";
 
@@ -17,15 +19,17 @@ export default function StudentPaymentsTab({ studentId }: { studentId: string })
   const [data, setData] = useState<StaffStudentPayments | null>(null);
   const [invoices, setInvoices] = useState<Invoice[]>([]);
   const [refunds, setRefunds] = useState<RefundRequest[]>([]);
+  const [summary, setSummary] = useState<FeeSummary | null>(null);
   const [error, setError] = useState("");
   const load = useCallback(async () => {
     try {
-      const [d, inv, rf] = await Promise.all([
+      const [d, inv, rf, fs] = await Promise.all([
         staffStudentPayments(studentId),
         studentInvoices(studentId).then((r) => r.invoices).catch(() => [] as Invoice[]),
         financeRpc<RefundRequest[]>("finance_refund_admin", "list", { studentId }).catch(() => [] as RefundRequest[]),
+        staffFeeSummary(studentId).catch(() => null),
       ]);
-      setData(d); setInvoices(inv ?? []); setRefunds(rf ?? []); setError("");
+      setData(d); setInvoices(inv ?? []); setRefunds(rf ?? []); setSummary(fs); setError("");
     } catch (e) { setError(errorText(e, "Payments could not be loaded.")); }
   }, [studentId]);
   useEffect(() => { void load(); }, [load]);
@@ -37,6 +41,7 @@ export default function StudentPaymentsTab({ studentId }: { studentId: string })
     {can.readOnly ? <p className="rounded-md border border-background-200 bg-background-100 p-2 text-xs text-foreground-600">
       {data.roles?.switchView ? "Switch view: read only. Go back to your own account to make changes." : "Read only: changes need the Admin, RTO Manager, CEO or Accountant role."}</p> : null}
     {error ? <p role="alert" className="text-sm text-red-700">{error}</p> : null}
+    {summary ? <FeeSummaryCard summary={summary} testId="staff-fee-summary" /> : null}
     {data.qualifications.length === 0 ? <Card className="p-4 text-sm text-foreground-600">No Qualification yet: a payment plan belongs to a Qualification.</Card> : null}
     {data.qualifications.map((q) => <QualificationCard key={q.enrolmentId} q={q} studentId={studentId} can={can} feeTypes={data.feeTypes}
       invoices={invoices} refunds={refunds.filter((r) => r.enrolmentId === q.enrolmentId)} onChanged={() => void load()} />)}

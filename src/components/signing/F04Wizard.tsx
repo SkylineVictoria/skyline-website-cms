@@ -14,7 +14,7 @@ import { fieldGroup, signingAction, signingAddressSearch, signWithRetry, type Si
 import { abrDateWords, checkApplicationAnswers, F04_TITLES, printAcn, YEAR_BEFORE_ABN_HINT, yearMayPredateAbn, type AbrFacts } from "../../../supabase/functions/_shared/validation/abr";
 import { AU_STATES } from "../../../supabase/functions/_shared/validation/person";
 import { formatPhone } from "../../../supabase/functions/_shared/validation/identifiers";
-import { commissionText, correctionFlagged, expiryDate as agreementExpiry, F04_ATTACHMENTS, F04_DECLARATION_INTRO, F04_DECLARATIONS, OMARA_REGISTER_URL, printAbn, WITNESS_NAME_KEY, type F04AttachmentKind } from "../../../supabase/functions/_shared/agent-onboarding";
+import { COMMISSION_ON, commissionText, correctionFlagged, expiryDate as agreementExpiry, F04_ATTACHMENTS, F04_DECLARATION_INTRO, F04_DECLARATIONS, OMARA_REGISTER_URL, printAbn, WITNESS_NAME_KEY, type F04AttachmentKind } from "../../../supabase/functions/_shared/agent-onboarding";
 import { allDeclarations, COMPANY_KEYS, COMPANY_LABEL, COUNTRIES, declarationsState, F04_STEP, F04_STEPS as STEPS, f04Problems, f04Values, initialF04, reviewChanges, stepOfKey, visibleSteps, type F04Mode, isAustralia, keyOf, NUMBERS, POSITIONS, QUESTIONS, readChips, readChoice, choiceUnnamed, correctionDraft, correctionScope, withSignedAnswers,
   REF_PARTS, REVIEW_STEP, SERVICES, TRADING_SAME_HINT, writeChips, writeChoice, yesNo, type F04Draft } from "./f04WizardLogic";
 import { commissionSuggested } from "@/pages/agency/lib/admissionsRules";
@@ -222,6 +222,8 @@ export interface F04ReviewAgreement {
   slitWitness: F04ReviewSignature | null; agencyWitness: F04ReviewSignature | null; agencySignature: F04ReviewSignature | null;
   /** 2026-11-21: GST on the commission and SLIT's signatory (signed when SLIT sent the application). */
   commissionGst?: string | null; slitSignatory?: SlitSignatoryView | null;
+  /** INITIAL-FEES part 2: what the commission is on. */
+  commissionOn?: string | null;
 }
 /** SLIT's signatory block as shown (read-only): organisation, signature (picture or typed name), name, position, date. */
 export interface SlitSignatoryView { organisation: string; name: string; position: string; image: string | null; typed: string | null; signedOn: string | null }
@@ -250,7 +252,7 @@ const GST_OPTIONS = [["exclusive", "GST exclusive"], ["inclusive", "GST inclusiv
 
 /** The pre-send step (2026-11-20): staff fill the F04 before it goes; the agreement terms, the witness and the buttons live with the dialog. */
 export interface F04PrefillControls {
-  terms: { commencementDate: string; endDate?: string; territory: string; commissionPercent: string; commissionGst: "" | "inclusive" | "exclusive" }; onTerms: (terms: F04PrefillControls["terms"]) => void;
+  terms: { commencementDate: string; endDate?: string; territory: string; commissionPercent: string; commissionGst: "" | "inclusive" | "exclusive"; commissionOn?: "tuition" | "tuition_non_tuition" }; onTerms: (terms: F04PrefillControls["terms"]) => void;
   witness: { name: string; png: string | null }; onWitness: (witness: F04PrefillControls["witness"]) => void;
   /** SLIT's signatory (2026-11-21): the sending admin's name and position, their signature (saved / drawn / typed) and the send date. */
   signatory: { organisation: string; name: string; position: string; savedSignature: string | null; signedOn: string; method: "saved" | "drawn" | "typed"; png: string | null; save: boolean };
@@ -578,7 +580,7 @@ export default function F04Wizard({ token, view, codeCheck, onSigned, mode: mode
           <div className="min-w-0"><dt className="text-xs text-foreground-500">Commencement</dt><dd className="text-foreground-900" data-testid="f04-review-agreement-commencement">{auDay(ag.commencementDate)}</dd></div>
           <div className="min-w-0"><dt className="text-xs text-foreground-500">Ends</dt><dd className="text-foreground-900">{auDay(ag.expiryDate)}</dd></div>
           <div className="min-w-0"><dt className="text-xs text-foreground-500">Territory</dt><dd className="break-words text-foreground-900">{ag.territory || "—"}</dd></div>
-          <div className="min-w-0"><dt className="text-xs text-foreground-500">Commission</dt><dd className="text-foreground-900" data-testid="f04-review-agreement-commission">{commissionText(ag.commissionPercent, ag.commissionGst) || "—"}</dd></div>
+          <div className="min-w-0"><dt className="text-xs text-foreground-500">Commission</dt><dd className="text-foreground-900" data-testid="f04-review-agreement-commission">{commissionText(ag.commissionPercent, ag.commissionGst, ag.commissionOn) || "—"}</dd></div>
         </dl>
         <div className="mt-3 grid grid-cols-1 gap-3 sm:grid-cols-3">
           {signatureCell("Agency admin's signature", ag.agencySignature, "f04-review-agreement-signature")}
@@ -815,9 +817,17 @@ export default function F04Wizard({ token, view, codeCheck, onSigned, mode: mode
                       onChange={() => prefill.onTerms({ ...t, commissionGst: value })} className="h-4 w-4" data-testid={`f04-prefill-gst-${value}`} />{label}</label>)}</div>
                   {!t.commissionGst ? <p className="mt-1 text-xs text-amber-800" data-testid="f04-prefill-gst-missing">Choose one before sending.</p> : null}
                 </fieldset>
+                {/* INITIAL-FEES part 2 (owner 2026-12-11): what the commission is on, printed on Item 4 and seeded into the agency's rate. */}
+                <fieldset className="mt-2" data-testid="f04-prefill-commission-on">
+                  <legend className="text-label font-medium text-foreground-800">Commission on</legend>
+                  <div className="mt-1 flex flex-col gap-1">{COMMISSION_ON.map(([value, label]) =>
+                    <label key={value} className="flex cursor-pointer items-center gap-2 text-sm"><input type="radio" name="f04-prefill-commission-on" value={value} checked={(t.commissionOn ?? "tuition") === value}
+                      onChange={() => prefill.onTerms({ ...t, commissionOn: value })} className="h-4 w-4" data-testid={`f04-prefill-commission-on-${value}`} />{label}</label>)}</div>
+                  <p className="mt-1 text-xs text-foreground-500">Other fees (library, custom, late or reassessment fees) are never commissionable.</p>
+                </fieldset>
               </div>
             </div>
-            {t.commissionPercent ? <p className="text-sm text-foreground-800" data-testid="f04-prefill-commission-text">Commission printed: <strong>{commissionText(t.commissionPercent, t.commissionGst) || "—"}</strong>{t.commissionGst ? "" : " (choose GST inclusive or exclusive)"}</p> : null}
+            {t.commissionPercent ? <p className="text-sm text-foreground-800" data-testid="f04-prefill-commission-text">Commission printed: <strong>{commissionText(t.commissionPercent, t.commissionGst, t.commissionOn) || "—"}</strong>{t.commissionGst ? "" : " (choose GST inclusive or exclusive)"}</p> : null}
             <p className="text-xs text-foreground-500">The agreement runs {termYears === 1 ? "one year" : `${termYears} years`} from the commencement date.</p>
           </section>
           {(() => {
@@ -888,7 +898,7 @@ export default function F04Wizard({ token, view, codeCheck, onSigned, mode: mode
           <div><dt className="text-xs text-foreground-500">Commencement (Item 5)</dt><dd className="font-medium text-foreground-900">{auDate(terms.commencementDate)}</dd></div>
           <div><dt className="text-xs text-foreground-500">Ends</dt><dd className="font-medium text-foreground-900">{auDate(terms.expiryDate)}</dd></div>
           <div><dt className="text-xs text-foreground-500">Territory (Item 3)</dt><dd className="font-medium text-foreground-900">{terms.territory || "—"}</dd></div>
-          <div><dt className="text-xs text-foreground-500">Commission (Item 4)</dt><dd className="font-medium text-foreground-900" data-testid="f04-agreement-commission">{commissionText(terms.commissionPercent, terms.commissionGst) || "—"}</dd></div>
+          <div><dt className="text-xs text-foreground-500">Commission (Item 4)</dt><dd className="font-medium text-foreground-900" data-testid="f04-agreement-commission">{commissionText(terms.commissionPercent, terms.commissionGst, terms.commissionOn) || "—"}</dd></div>
         </dl> : null}
         {terms?.slitSignatory ? <SlitSignatoryBlock testId="f04-agreement-slit-signatory" s={terms.slitSignatory} note="Signed by SLIT before sending; it cannot be changed here." /> : null}
         {view.url ? <a href={view.url} target="_blank" rel="noreferrer" className="inline-flex items-center gap-1.5 text-sm font-semibold text-primary-700 underline underline-offset-2" data-testid="f04-agreement-read">

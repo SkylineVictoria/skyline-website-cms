@@ -3,7 +3,7 @@
 // initial fees (non-tuition, never deducted from tuition). PlanSchedule without handlers is the agents' view-only schedule.
 import type { ReactNode } from "react";
 import {
-  INSTALMENT_STATUS, INVOICE_STATUS, METHOD_LABEL, PLAN_STATUS, ddmmyyyy, money, tsDay,
+  INSTALMENT_STATUS, INVOICE_STATUS, METHOD_LABEL, PLAN_STATUS, canPayCharge, ddmmyyyy, money, tsDay,
   type PortalInstalment, type PortalInvoice, type PortalPlan,
 } from "@/lib/portalPayments";
 import { minus } from "@/lib/scholarships";
@@ -15,7 +15,8 @@ const Sub = ({ title, children }: { title: string; children: ReactNode }) => <di
 const instalmentName = (i: PortalInstalment) => (i.kind === "charge" ? i.label || "Charge" : `Instalment ${i.n}`);
 
 export interface PlanHandlers { busy: string | null; onPayEarly: (i: PortalInstalment) => void; onInvoice: (invoiceId: string) => void; onReceipt: (paymentId: string) => void;
-  /** SCHOLARSHIPS: downloads a Qualification document shown to the student (the scholarship letter). */ onDocument?: (documentId: string) => void }
+  /** SCHOLARSHIPS: downloads a Qualification document shown to the student (the scholarship letter). */ onDocument?: (documentId: string) => void;
+  /** INITIAL-FEES part 2: Pay now on a charged other fee (library or custom), its invoice's full balance. */ onPayFee?: (invoiceId: string) => void }
 
 /** The instalments. Without handlers (agents): status only, no invoice numbers, PDFs or buttons. */
 export function PlanSchedule({ plan, h }: { plan: PortalPlan; h?: PlanHandlers }) {
@@ -87,7 +88,10 @@ export default function PortalPlanCard({ plan, initialFees, otherInvoices, h, to
     {charges.length ? <Sub title="Fees charged"><ul className="mt-1 divide-y divide-background-100">{charges.map((c) => <li key={c.id} className="flex flex-wrap justify-between gap-2 py-1.5">
       <span>{c.name}{c.invoiceNumber ? <span className="ml-1 font-mono text-xs text-foreground-500">{c.invoiceNumber}</span> : null}{c.reason ? <span className="block text-xs text-foreground-600">{c.reason}</span> : null}</span>
       <span className="flex items-center gap-3"><span>{money(c.amountCents)}</span><span className="text-xs text-foreground-600">{c.status === "waived" ? "Waived" : c.waiverPending ? "Waiver being considered" : c.balanceCents === 0 ? "Paid" : "Charged"}</span>
-        {c.invoiceId ? <button type="button" className={link} disabled={h.busy === `inv-${c.invoiceId}`} onClick={() => h.onInvoice(c.invoiceId!)}>PDF</button> : null}</span></li>)}</ul></Sub> : null}
+        {c.invoiceId ? <button type="button" className={link} disabled={h.busy === `inv-${c.invoiceId}`} onClick={() => h.onInvoice(c.invoiceId!)}>PDF</button> : null}
+        {h.onPayFee && canPayCharge(c) ? <button type="button" disabled={!!h.busy} onClick={() => h.onPayFee!(c.invoiceId!)} data-testid="pay-fee"
+          className="rounded-md bg-primary-600 px-3 py-1 text-xs font-semibold text-white hover:bg-primary-700 disabled:opacity-60">
+          {h.busy === `fee-${c.invoiceId}` ? "Opening…" : `Pay now ${money(c.balanceCents)}`}</button> : null}</span></li>)}</ul></Sub> : null}
     {plan.creditNotes.length ? <Sub title="Credit notes"><ul className="mt-1 divide-y divide-background-100">{plan.creditNotes.map((c) => <li key={c.id} className="flex flex-wrap justify-between gap-2 py-1.5" data-testid="my-credit-note">
       <span>{c.number ?? "Credit note"}{c.invoiceNumber ? ` · on ${c.invoiceNumber}` : ""}{c.reason ? <span className="block text-xs text-foreground-600">{c.reason}</span> : null}</span>
       <span>-{money(c.amountCents)}{c.appliedAt ? <span className="block text-right text-xs text-foreground-600">{tsDay(c.appliedAt)}</span> : null}</span></li>)}</ul></Sub> : null}

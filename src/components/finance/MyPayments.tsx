@@ -11,9 +11,11 @@ import { PortalModal } from "@/pages/agency/components/PortalUI";
 import FeeRequestForm from "@/components/support/FeeRequestForm";
 import { openQualificationDocument } from "@/lib/qualification";
 import PortalPlanCard, { InvoiceRows, type PlanHandlers } from "@/components/finance/PortalPlanCard";
+import FeeSummaryCard from "@/components/finance/FeeSummaryCard";
+import { myFeeSummary, type FeeSummary } from "@/lib/feeSummary";
 import {
   STAGE_LABEL, acknowledgePlan, earlyAmount, confirmMyPayment, ddmmyyyy, downloadInvoice, downloadReceipt, isInitialFees, linkCheckout, linkConfirm, money, myInvoices, myNotices,
-  myPayments, needsAcknowledgement, overdueStage, payInstalmentEarly, payLinkToken, tsDay,
+  myPayments, needsAcknowledgement, overdueStage, payInstalmentEarly, payInvoiceNow, payLinkToken, tsDay,
   type MyPaymentsData, type PortalInstalment, type PortalInvoice, type PortalNotice, type PortalPlan, type PortalRequest,
 } from "@/lib/portalPayments";
 
@@ -57,6 +59,7 @@ export default function MyPayments() {
   const [data, setData] = useState<MyPaymentsData | null>(null);
   const [invoices, setInvoices] = useState<PortalInvoice[]>([]);
   const [notices, setNotices] = useState<PortalNotice[]>([]);
+  const [summary, setSummary] = useState<FeeSummary | null>(null);
   const [error, setError] = useState(""); const [info, setInfo] = useState("");
   const [busy, setBusy] = useState<string | null>(null);
   const [early, setEarly] = useState<PortalInstalment | null>(null);
@@ -64,8 +67,9 @@ export default function MyPayments() {
   const location = useLocation(); const navigate = useNavigate();
   const load = useCallback(async () => {
     try {
-      const [d, v, n] = await Promise.all([myPayments(), myInvoices().catch(() => [] as PortalInvoice[]), myNotices().catch(() => [] as PortalNotice[])]);
-      setData(d); setInvoices(v); setNotices(n); setError("");
+      const [d, v, n, fs] = await Promise.all([myPayments(), myInvoices().catch(() => [] as PortalInvoice[]), myNotices().catch(() => [] as PortalNotice[]),
+        myFeeSummary().catch(() => null)]);
+      setData(d); setInvoices(v); setNotices(n); setSummary(fs); setError("");
     } catch (e) { setError(e instanceof Error ? e.message : "Your payments could not be loaded."); }
   }, []);
   useEffect(() => { void load(); }, [load]);
@@ -103,10 +107,12 @@ export default function MyPayments() {
   };
   const payOverdue = (r: PortalRequest) => { const token = payLinkToken(r.payUrl); void start(`req-${r.id}`, () => linkCheckout(token, back({ paylink: token }))); };
   const payEarly = (i: PortalInstalment) => { setEarly(null); void start(`early-${i.id}`, () => payInstalmentEarly(i.id, back())); };
+  // INITIAL-FEES part 2: a charged library or custom fee, its invoice's full balance (the database gives the amount).
+  const payFee = (invoiceId: string) => void start(`fee-${invoiceId}`, () => payInvoiceNow(invoiceId, back()));
   const pdf = async (key: string, run: () => Promise<void>) => { setBusy(key); setError(""); try { await run(); } catch (e) { setError(e instanceof Error ? e.message : "The PDF could not be made."); } finally { setBusy(null); } };
   const ack = async (p: PortalPlan) => { setBusy(`ack-${p.id}`); setError(""); try { await acknowledgePlan(p.id, p.version); await load(); } catch (e) { setError(e instanceof Error ? e.message : "Could not save."); } finally { setBusy(null); } };
   const h: PlanHandlers = { busy, onPayEarly: setEarly, onInvoice: (id) => void pdf(`inv-${id}`, () => downloadInvoice(id)), onReceipt: (id) => void pdf(`rec-${id}`, () => downloadReceipt(id)),
-    onDocument: (id) => void pdf(`doc-${id}`, () => openQualificationDocument(id)) };
+    onDocument: (id) => void pdf(`doc-${id}`, () => openQualificationDocument(id)), onPayFee: payFee };
 
   if (!data && !error) return <p className="text-sm text-foreground-600">Loading your payments…</p>;
   const plans = data?.plans ?? [];
@@ -128,6 +134,7 @@ export default function MyPayments() {
     </div>
     {info ? <p role="status" className="rounded-lg border border-primary-200 bg-primary-50 p-3 text-sm" data-testid="payment-result">{info}</p> : null}
     {error ? <p role="alert" className="rounded-lg border border-red-300 p-3 text-sm text-red-700">{error}</p> : null}
+    {summary ? <FeeSummaryCard summary={summary} busy={busy} onPay={(d) => payFee(d.invoiceId)} testId="my-fee-summary" /> : null}
     {plans.map((p) => {
       const request = data?.requests.find((r) => r.enrolmentId === p.enrolmentId);
       const mine = loose.filter((v) => ofPlan(p, v));

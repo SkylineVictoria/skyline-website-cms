@@ -1,6 +1,7 @@
 // PAYMENT-CHARTS chart 05F (owner 2026-12-09): conditional fees. The fee library (Admins draft, RTO Manager then CEO approve, the CEO
-// deactivates); a fee is raised for a student's Qualification from the library (the amount is the library's) and approved by the RTO
-// Manager or CEO before it is charged; a charged fee is waived or reversed (charged in error) with the RTO Manager's or CEO's approval
+// deactivates); a fee is raised for a student's Qualification from the library (the amount is the library's) by the Admin or RTO Manager
+// and invoiced at once (INITIAL-FEES part 2, owner 2026-12-11; a custom fee, added on the student's Qualification, waits for the RTO
+// Manager or CEO); a charged fee is waived or reversed (charged in error) with the RTO Manager's or CEO's approval
 // (a credit note). Late payment fees are raised by the daily run at the Business Rules amounts (finance.late_fee_*), never by hand.
 // rule-policy: technical payment-charts-ui 2026-12-09 owner (PAYMENT-CHARTS): the fees screen; every rule is checked by finance_fee_admin.
 import { useDataChanged } from "@/lib/liveData";
@@ -35,11 +36,12 @@ export default function FeesView({ roles }: { roles: RoleState }) {
   const list = useLoad(() => fee<FeeList>("list"), []);
   const [which, setWhich] = useState<"charges" | "types">("charges");
   const adminWhy = whyNot(roles, roles.admin, "Admin");
+  const raiseWhy = whyNot(roles, roles.admin || roles.rto, "Admin or RTO Manager");
   // ?open= is "type:<id>", "charge:<id>", "raise", or a bare id from an approval or notice link (a fee type or a fee charge)
   const [kind, ref]: [string | null, string] = !open ? [null, ""] : open.includes(":") ? open.split(":") as [string, string] : open === "raise" ? ["raise", ""]
     : list.data ? [list.data.types.some((t) => t.id === open) ? "type" : "charge", open] : ["loading", open];
   return <div className="space-y-4" data-testid="finance-fees">
-    <p className="text-sm text-foreground-600">Conditional fees come only from the fee library. A fee raised for a student is approved by the RTO Manager or the CEO before it is charged on its own invoice; a waiver or a reversal (charged in error) is approved the same way and becomes a credit note. Late payment fees are added by the daily run at the amounts in <Link to="/admin/business-rules" className="text-primary-700 underline">Business Rules</Link> (Finance &amp; Payments › late payment fees) and are never raised by hand.</p>
+    <p className="text-sm text-foreground-600">A fee from the fee library, added for a student by the Admin or RTO Manager, is invoiced at once on its own invoice. A custom fee (added on the student's Qualification in Fees &amp; payments) is approved by the RTO Manager or the CEO before it is invoiced. A waiver or a reversal (charged in error) is approved the same way and becomes a credit note. Late payment fees are added by the daily run at the amounts in <Link to="/admin/business-rules" className="text-primary-700 underline">Business Rules</Link> (Finance &amp; Payments › late payment fees) and are never raised by hand.</p>
     <div className="flex flex-wrap items-end gap-3 rounded-lg border border-background-300 bg-background-50 p-3">
       <div className="inline-flex overflow-hidden rounded-lg border border-background-300 text-sm font-semibold" role="group" aria-label="View">
         {([["charges", "Fees raised"], ["types", "Fee library"]] as const).map(([v, label]) => <button key={v} type="button" aria-pressed={which === v} onClick={() => setWhich(v)}
@@ -48,7 +50,7 @@ export default function FeesView({ roles }: { roles: RoleState }) {
       <span className="flex-1" />
       <Button variant="outline" disabled={list.busy} onClick={() => void list.reload()}>Refresh</Button>
       {which === "types" ? <Button icon="ri-add-line" disabled={Boolean(adminWhy)} title={adminWhy ?? undefined} onClick={() => setOpen("type:new")}>New fee type</Button>
-        : <Button icon="ri-add-line" disabled={Boolean(adminWhy)} title={adminWhy ?? undefined} onClick={() => setOpen("raise")} data-testid="fee-raise">Raise a fee</Button>}
+        : <Button icon="ri-add-line" disabled={Boolean(raiseWhy)} title={raiseWhy ?? undefined} onClick={() => setOpen("raise")} data-testid="fee-raise">Add fee</Button>}
     </div>
     <ErrorBox text={list.error} />
     {!list.data ? (list.error ? null : <LoadingState variant="table" columns={6} label="Loading fees" />)
@@ -68,7 +70,7 @@ export default function FeesView({ roles }: { roles: RoleState }) {
             <td className="px-3"><Pill label={s.label} tone={s.tone} />{c.waiverPending ? <span className="block text-xs text-amber-800">waiver / reversal waiting</span> : null}</td>
             <td className="px-3">{c.invoiceNumber ?? "—"}{c.balanceCents ? <span className="block text-xs text-foreground-500">owing {centsToDollars(c.balanceCents)}</span> : null}</td></tr>; })}
         </Table>}
-    {open ? <Drawer title={kind === "type" ? "Fee type" : kind === "raise" ? "Raise a fee" : "Fee"} width="narrow" onClose={() => setOpen(null)} testId="fee-drawer">
+    {open ? <Drawer title={kind === "type" ? "Fee type" : kind === "raise" ? "Add fee" : "Fee"} width="narrow" onClose={() => setOpen(null)} testId="fee-drawer">
       {kind === "loading" ? <div className="py-4"><LoadingState label="Loading" /></div> : kind === "type" ? <FeeTypePanel id={ref} roles={roles} onOpen={setOpen} onChanged={() => void list.reload()} />
         : kind === "raise" ? <RaiseFee roles={roles} types={(list.data?.types ?? []).filter((t) => t.status === "active" && t.category !== "late_fee")} onDone={(id) => { void list.reload(); setOpen(`charge:${id}`); }} />
         : <FeeChargePanel id={ref} roles={roles} onChanged={() => void list.reload()} />}
@@ -157,20 +159,21 @@ export function FeeChargePanel({ id, roles, onChanged }: { id: string; roles: Ro
 function RaiseFee({ roles, types, onDone }: { roles: RoleState; types: FeeType[]; onDone: (id: string) => void }) {
   const [q, setQ] = useState<PickedQualification | null>(null); const [typeId, setTypeId] = useState(""); const [reason, setReason] = useState("");
   const [due, setDue] = useState(""); const [busy, setBusy] = useState(false); const [error, setError] = useState("");
-  const why = whyNot(roles, roles.admin, "Admin");
+  const why = whyNot(roles, roles.admin || roles.rto, "Admin or RTO Manager");
   const raise = async () => {
     setBusy(true); setError("");
     try { const c = await fee<FeeCharge>("raise", { feeTypeId: typeId, enrolmentId: q?.enrolmentId, reason, dueDate: due || null }); onDone(c.id); }
     catch (e) { setError(errorText(e, "The fee could not be raised.")); } finally { setBusy(false); }
   };
   return <div className="space-y-3 py-4" data-testid="fee-raise-form">
-    <p className="text-sm text-foreground-600">The fee waits for the RTO Manager's or CEO's approval; it is invoiced to the student when approved.</p>
+    <p className="text-sm text-foreground-600">A fee from the library is invoiced to the student at once (no approval) at the library's amount. A custom fee is added on the student's Qualification (Fees &amp; payments) and waits for the RTO Manager or CEO.</p>
     <QualificationPicker onPick={setQ} />
     <Field label="Fee" required><Select value={typeId} onChange={(e) => setTypeId(e.target.value)}><option value="">Choose a fee from the library</option>
       {types.map((t) => <option key={t.id} value={t.id}>{t.name} · {centsToDollars(t.amountCents)}</option>)}</Select></Field>
     <Field label="Reason" required><TextArea rows={3} value={reason} onChange={(e) => setReason(e.target.value)} /></Field>
     <Field label="Due date" hint="Empty: 14 days from today."><TextInput type="date" min={todayIso()} value={due} onChange={(e) => setDue(e.target.value)} /></Field>
     <ErrorBox text={error} />
-    <Button disabled={busy || Boolean(why) || !q || !typeId || !reason.trim()} title={why ?? undefined} onClick={() => void raise()}>{busy ? "Raising…" : "Raise for approval"}</Button>
+    <Button disabled={busy || Boolean(why) || !q || !typeId || !reason.trim()} title={why ?? undefined} onClick={() => void raise()}>{busy ? "Adding…" : "Add and invoice"}</Button>
+    {why ? <p className="text-xs text-foreground-500">{why}</p> : null}
   </div>;
 }

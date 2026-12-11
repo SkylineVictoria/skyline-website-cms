@@ -1,8 +1,10 @@
 import type { Bot, Choice } from "@/components/assistant/AssistantShell";
+import DocumentReadingState from "@/components/shared/application-form/DocumentReadingState";
 import { parseDay } from "@/lib/assistant/words";
 import { countries } from "@/data/applicationForms";
 import { optionsOf } from "@/pages/agency/lib/wizardFinish";
-import { blank, isAu, matchCountry, missingBasics, type Ask, type Values } from "@/lib/assistant/newApplication";
+import { blank, groupOf, isAu, matchCountry, missingBasics, parseAuAddress, parseOverseasAddress, questionsLeft, splitContact, type Ask, type Values } from "@/lib/assistant/newApplication";
+import { formatAddress, searchAddress, type AddressPick } from "@/lib/addressSearch";
 import { WIZARD_STEPS, wizardExtractionState } from "@/pages/agency/lib/wizardConfig";
 import { formatExtractionCandidates } from "@/pages/agency/lib/documentExtraction";
 import { classifyDocument, guessDocumentType } from "@/pages/agency/lib/bulkDocuments";
@@ -36,6 +38,28 @@ export function startNewApplicationFlow(bot: Bot, profileId: string | null, appP
   let files: File[] = [];
   let applicationId = "";
   let email = "";
+  let firstName = "";
+  let lastName = "";
+  let announced = false;
+  const manual = new Set<string>();
+  const who = (v: Values) => String(v.first_name ?? "").trim() || firstName || "the student";
+  // LOGI-NAME-FIRST (owner 2026-12-11: "We must ask student first name and last name before processing"): the name comes first, so
+  // every document is checked against the student it is for and the agent's spelling is kept (the reader fills empty answers only).
+  const NAME_OK = /^[\p{L}][\p{L}\p{M} .'’-]{0,59}$/u;
+  const askFirst = () => bot.ask({
+    prompt: <p>Let&rsquo;s add the student. What is their <b>first (given) name</b>, as on the passport?</p>, placeholder: "e.g. Priya",
+    onAnswer: (v) => { const n = v.trim(); if (!NAME_OK.test(n)) { bot.say(<p>Type the first name in letters (up to 60).</p>); askFirst(); return; } firstName = n; askLast(); },
+  });
+  const askLast = () => bot.ask({
+    prompt: <p>And their <b>last (family) name</b>?</p>, placeholder: "e.g. Sharma",
+    onAnswer: (v) => { const n = v.trim(); if (!NAME_OK.test(n)) { bot.say(<p>Type the last name in letters (up to 60).</p>); askLast(); return; } lastName = n; askStart(); },
+  });
+  const askStart = () => bot.ask({ prompt: <p>Thanks. Now upload <b>all</b> of {firstName}&rsquo;s documents at once: passport, visa (if any), English test, academic documents. I&rsquo;ll scan them and only ask what&rsquo;s missing.</p>,
+    input: "files", accept: DOCUMENT_ACCEPT, onFiles: (chosen) => { files = chosen; askEmail(); }, onAnswer: () => undefined });
+  // The scanner shown while a file is uploaded and read (the application form's own), with where it is in the batch.
+  const scanning = (label: string, file: File | null, phase: "uploading" | "processing", n?: string) => bot.working(
+    <div data-testid="assistant-scanning"><DocumentReadingState filename={label} file={file} phase={phase}
+      footer={<span>{n ? `${n} · ` : ""}Please wait, this takes a few seconds per document.</span>} /></div>);
 
   const askFiles = (lead: string, more: boolean) => bot.ask({
     prompt: <p>{lead}</p>, input: "files", accept: DOCUMENT_ACCEPT, skippable: more,
@@ -44,7 +68,7 @@ export function startNewApplicationFlow(bot: Bot, profileId: string | null, appP
   });
 
   const askEmail = () => bot.ask({
-    prompt: <p>Got {files.length} file{files.length === 1 ? "" : "s"}. What is the student&rsquo;s email? (No document has it; the student signs in with it.)</p>,
+    prompt: <p>Got {files.length} file{files.length === 1 ? "" : "s"}. What is {firstName}&rsquo;s email address? {firstName} signs in with it to check and sign the application.</p>,
     placeholder: "student@example.com",
     onAnswer: async (v) => {
       const address = v.trim().toLowerCase();
@@ -60,6 +84,9 @@ export function startNewApplicationFlow(bot: Bot, profileId: string | null, appP
         return;
       }
       email = address;
+      // the name typed first, saved before the documents are read (the reader then leaves it as typed)
+      await saveWizardDraft(applicationId, { values: { first_name: firstName, last_name: lastName } })
+        .catch((e) => bot.say(<p>I couldn&rsquo;t keep that name ({e instanceof Error ? e.message : String(e)}); I&rsquo;ll ask it again after the documents.</p>));
       await uploadAll(files, () => afterUpload(false));
     },
   });
@@ -67,9 +94,10 @@ export function startNewApplicationFlow(bot: Bot, profileId: string | null, appP
   // Each file goes to the document it is (document-classify, else its name); a file neither can tell is asked with one tap after the
   // others are in. `then` runs once every file is handled.
   const uploadAll = async (chosen: File[], then: () => Promise<void>) => {
-    bot.say(<p data-testid="assistant-uploading">Uploading and checking {chosen.length} file{chosen.length === 1 ? "" : "s"}…</p>);
+    bot.say(<p data-testid="assistant-uploading">Scanning {chosen.length} file{chosen.length === 1 ? "" : "s"}…</p>);
     const unknown: File[] = [];
-    for (const file of chosen) {
+    for (const [i, file] of chosen.entries()) {
+      scanning(file.name, file, "uploading", `File ${i + 1} of ${chosen.length}`);
       const step = await classifyDocument(applicationId, file).then((r) => r.step).catch(() => "") || guessDocumentType(file.name);
       if (!DOC_STEPS.some((s) => s.id === step)) { unknown.push(file); continue; }
       await uploadOne(file, step);
@@ -80,6 +108,7 @@ export function startNewApplicationFlow(bot: Bot, profileId: string | null, appP
       bot.ask({ prompt: <p>Which document is <b>{file.name}</b>?</p>, input: "none", chips: DOC_CHOICES.map((c) => ({ ...c, testid: `assistant-doc-${c.value}` })), skippable: true,
         onAnswer: async (stepId) => { if (stepId) await uploadOne(file, stepId); await askOne(more); } });
     };
+    bot.working(null);
     await askOne(unknown);
   };
   const uploadOne = async (file: File, stepId: string) => {
@@ -102,9 +131,12 @@ export function startNewApplicationFlow(bot: Bot, profileId: string | null, appP
       bot.say(<p>Reading the documents…</p>);
       for (let i = 0; i < 20; i++) {
         const docs = await listApplicationDocuments(applicationId).catch(() => []);
-        if (!docs.some((d) => ["queued", "processing"].includes(wizardExtractionState(d.metadata).state))) break;
+        const left = docs.filter((d) => ["queued", "processing"].includes(wizardExtractionState(d.metadata).state));
+        if (!left.length) break;
+        scanning(left.length === 1 ? "1 document" : `${left.length} documents`, null, "processing", `${docs.length - left.length} of ${docs.length} read`);
         await wait(3000);
       }
+      bot.working(null);
     }
     const docs = await listApplicationDocuments(applicationId).catch(() => []);
     const has = (cat: string) => docs.some((d) => d.category === cat && d.isCurrent !== false);
@@ -137,9 +169,76 @@ export function startNewApplicationFlow(bot: Bot, profileId: string | null, appP
     for (const [k, val] of Object.entries(auto)) { try { await save({ [k]: val }); kept[k] = val; } catch { /* asked below */ } }
     const now = { ...values, ...kept };
     const next = missingBasics(now)[0];
+    if (!announced) {
+      announced = true;
+      const left = questionsLeft(now) + (app?.courses?.[0]?.code ? 0 : 1);
+      bot.say(<p data-testid="assistant-left">{left ? <>I&rsquo;ve read the documents. Just {left} quick question{left === 1 ? "" : "s"} to finish {who(now)}&rsquo;s application.</> : <>I&rsquo;ve read the documents and have everything I need.</>}</p>);
+    }
     if (!next) { await askCourse(app?.courses?.[0]?.code ? now : null); return; }
+    const group = groupOf(next.name);
+    if (group === "au" && !manual.has("au")) { askAuAddress(now); return; }
+    if (group === "ov" && !manual.has("ov")) { askOvAddress(now); return; }
+    if (group === "ec" && !manual.has("ec") && blank(now.ec_name) && blank(now.ec_phone)) { askContact(now); return; }
     askField(next, now);
   };
+
+  // A whole address in one answer: the address search (Geoscape) offers the matches to tap; without it, the typed line is read;
+  // anything still missing is then asked part by part.
+  const askAuAddress = (values: Values) => bot.ask({
+    prompt: <p>What is {who(values)}&rsquo;s home address in Australia?<span className="block text-xs text-foreground-500">Type it in one line, e.g. 12 Smith St, Melbourne VIC 3000</span></p>,
+    placeholder: "Street, suburb, state, postcode",
+    onAnswer: async (v) => {
+      const typed = v.trim();
+      if (typed.length < 4) { bot.say(<p>Please type the address.</p>); askAuAddress(values); return; }
+      const ctl = new AbortController();
+      const timer = window.setTimeout(() => ctl.abort(), 8000);
+      const found = await searchAddress(typed, ctl.signal).catch(() => ({ kind: "unavailable" as const }));
+      window.clearTimeout(timer);
+      const picks = found.kind === "ok" ? found.suggestions.slice(0, 5) : [];
+      const parsed = parseAuAddress(typed);
+      const keep = async (parts: Record<string, string>) => {
+        try { await save(parts); } catch (e) { bot.say(<p>{e instanceof Error ? e.message : String(e)}</p>); manual.add("au"); }
+        await askNext();
+      };
+      const fromPick = (p: AddressPick) => ({ au_street: [p.line2, p.line].filter(Boolean).join(", "), au_suburb: p.suburb, au_state: p.state, au_zip: p.postcode });
+      if (picks.length) {
+        bot.ask({ prompt: <p>Which one is it?</p>, input: "none", skippable: false,
+          chips: [...picks.map((p, i) => ({ label: formatAddress(p), value: String(i), testid: "assistant-address-pick" })), { label: "None of these", value: "none", testid: "assistant-address-none" }],
+          onAnswer: async (i) => {
+            if (i !== "none") { await keep(fromPick(picks[Number(i)])); return; }
+            if (parsed) { await keep(parsed); return; }
+            manual.add("au"); await askNext();
+          } });
+        return;
+      }
+      if (parsed) { await keep(parsed); return; }
+      bot.say(<p>I couldn&rsquo;t read that as an address, so let&rsquo;s do it in parts.</p>);
+      manual.add("au"); await askNext();
+    },
+  });
+  const askOvAddress = (values: Values) => bot.ask({
+    prompt: <p>What is {who(values)}&rsquo;s home address?<span className="block text-xs text-foreground-500">Type it in one line: street, city, state, postcode, e.g. 21 MG Road, Pune, Maharashtra, 411001</span></p>,
+    placeholder: "Street, city, state, postcode",
+    onAnswer: async (v) => {
+      const parsed = parseOverseasAddress(v);
+      if (!parsed) { bot.say(<p>Let&rsquo;s do it in parts.</p>); manual.add("ov"); await askNext(); return; }
+      try { await save(parsed); } catch (e) { bot.say(<p>{e instanceof Error ? e.message : String(e)}</p>); }
+      manual.add("ov"); await askNext();
+    },
+  });
+  const askContact = (values: Values) => bot.ask({
+    prompt: <p>Who should Skyline call in an emergency for {who(values)}?<span className="block text-xs text-foreground-500">Their full name and phone, e.g. Ravi Sharma +91 98765 43210</span></p>,
+    placeholder: "Name and phone",
+    onAnswer: async (v) => {
+      const { name, phone } = splitContact(v);
+      const parts: Values = {};
+      if (name && /\p{L}/u.test(name)) parts.ec_name = name;
+      const p = phone ? normalizePhone(phone) : null;
+      if (p) parts.ec_phone = p;
+      if (Object.keys(parts).length) { try { await save(parts); } catch (e) { bot.say(<p>{e instanceof Error ? e.message : String(e)}</p>); } }
+      manual.add("ec"); await askNext();
+    },
+  });
 
   const askField = (a: Ask, values: Values) => {
     const today = new Date();
@@ -148,10 +247,10 @@ export function startNewApplicationFlow(bot: Bot, profileId: string | null, appP
       try { await save({ [a.name]: value }); } catch (e) { retry(e instanceof Error ? e.message : String(e)); return; }
       await askNext();
     };
-    const prompt = <p>{a.question ?? `What is ${a.label}?`}{a.hint ? <span className="block text-xs text-foreground-500">{a.hint}</span> : null}</p>;
-    if (a.kind === "choice") { bot.ask({ prompt, input: "none", chips: (a.options ?? []).map((o) => ({ label: o, value: o, testid: `assistant-opt-${a.name}` })), onAnswer: store }); return; }
+    const prompt = <p>{a.q ? a.q(who(values)) : a.question ?? `What is ${a.label}?`}{a.hint ? <span className="block text-xs text-foreground-500">{a.hint}</span> : null}</p>;
+    if (a.kind === "choice") { bot.ask({ prompt, input: "none", chips: (a.options ?? []).map((o) => ({ label: a.labels?.[o] ?? o, value: o, testid: `assistant-opt-${a.name}` })), onAnswer: store }); return; }
     if (a.kind === "country") {
-      const same = a.name === "birth_country" && !blank(values.nationality) ? [{ label: `${String(values.nationality)} (same as nationality)`, value: String(values.nationality) }] : [];
+      const same = (a.name === "birth_country" || a.name === "ov_country") && !blank(values.nationality) ? [{ label: `${String(values.nationality)} (same as nationality)`, value: String(values.nationality) }] : [];
       bot.ask({ prompt, chips: same, placeholder: "Type the country",
         onAnswer: async (v) => {
           const hits = matchCountry(v, countryList());
@@ -175,7 +274,7 @@ export function startNewApplicationFlow(bot: Bot, profileId: string | null, appP
     const courses = pickableCourses(await listInstitutionCourses());
     if (!courses.length) { bot.say(<p>No course is open for applications right now. {bot.link(appPath(applicationId), "Open the application")}</p>); return; }
     bot.ask({
-      prompt: <p>Which course?</p>, input: "none", chips: courses.map((c) => ({ label: `${c.code} - ${c.title}`, value: c.courseId, testid: "assistant-course" })),
+      prompt: <p>Which course is {firstName || "the student"} applying for?</p>, input: "none", chips: courses.map((c) => ({ label: `${c.code} - ${c.title}`, value: c.courseId, testid: "assistant-course" })),
       onAnswer: async (courseId) => {
         const course = courses.find((c) => c.courseId === courseId)!;
         const intakes = (await openIntakes(courseId).catch(() => [] as OpenIntake[])).filter((i) => !i.prereqFirst);
@@ -188,7 +287,7 @@ export function startNewApplicationFlow(bot: Bot, profileId: string | null, appP
           await finish();
         };
         if (!intakes.length) { bot.say(<p>{course.code} has no start date open yet; the student or Skyline picks it later.</p>); await choose(null); return; }
-        bot.ask({ prompt: <p>Which start date?</p>, input: "none", chips: intakes.slice(0, 8).map((i, n) => ({ label: i.display, value: String(n), testid: "assistant-intake" })),
+        bot.ask({ prompt: <p>When would {firstName || "the student"} like to start?</p>, input: "none", chips: intakes.slice(0, 8).map((i, n) => ({ label: i.display, value: String(n), testid: "assistant-intake" })),
           onAnswer: (n) => choose(intakes[Number(n)]) });
       },
     });
@@ -210,6 +309,5 @@ export function startNewApplicationFlow(bot: Bot, profileId: string | null, appP
     });
   };
 
-  bot.ask({ prompt: <p>Let&rsquo;s add the student. First, upload <b>all</b> their documents at once: passport, visa (if any), English test, academic documents. I&rsquo;ll read them and only ask what&rsquo;s missing.</p>,
-    input: "files", accept: DOCUMENT_ACCEPT, onFiles: (chosen) => { files = chosen; askEmail(); }, onAnswer: () => undefined });
+  askFirst();
 }

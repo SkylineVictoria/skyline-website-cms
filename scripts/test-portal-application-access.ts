@@ -1056,3 +1056,26 @@ test("LOGI-NEW-APPLICATION: after the documents are read, Logi asks only the bas
   assert.deepEqual(matchCountry("ind", ["India", "Indonesia", "Nepal"]), ["India", "Indonesia"]);
   assert.deepEqual(matchCountry("", ["India"]), []);
 });
+
+test("LOGI-QUICK-QUESTIONS: a whole address or the emergency contact is one answer; questions name the student; the count left", async () => {
+  const { parseAuAddress, parseOverseasAddress, splitContact, questionsLeft, BASIC_ASKS } = await import("../src/lib/assistant/newApplication.ts");
+  assert.deepEqual(parseAuAddress("12 Smith St, Melbourne VIC 3000"), { au_street: "12 Smith St", au_suburb: "Melbourne", au_state: "VIC", au_zip: "3000" });
+  assert.deepEqual(parseAuAddress("Unit 4/22 King Street, South Yarra, vic, 3141, Australia"), { au_street: "Unit 4/22 King Street", au_suburb: "South Yarra", au_state: "VIC", au_zip: "3141" });
+  assert.deepEqual(parseAuAddress("7 Ocean Rd Bondi Beach NSW 2026"), { au_street: "7 Ocean Rd", au_suburb: "Bondi Beach", au_state: "NSW", au_zip: "2026" });
+  assert.equal(parseAuAddress("Melbourne"), null);
+  assert.equal(parseAuAddress("12 Smith St Melbourne 3000"), null);
+  assert.deepEqual(parseOverseasAddress("21 MG Road, Pune, Maharashtra, 411001"), { ov_zip: "411001", ov_state: "Maharashtra", ov_suburb: "Pune", ov_street: "21 MG Road" });
+  assert.deepEqual(parseOverseasAddress("5 High St, London, SW1A 1AA"), { ov_zip: "SW1A 1AA", ov_suburb: "London", ov_street: "5 High St" });
+  assert.deepEqual(parseOverseasAddress("12 Lake Rd, Kathmandu"), { ov_suburb: "Kathmandu", ov_street: "12 Lake Rd" });
+  assert.equal(parseOverseasAddress("Kathmandu"), null);
+  assert.deepEqual(splitContact("Ravi Sharma +91 98765 43210"), { name: "Ravi Sharma", phone: "+91 98765 43210" });
+  assert.deepEqual(splitContact("Ravi Sharma, 0412 345 678"), { name: "Ravi Sharma", phone: "0412 345 678" });
+  assert.deepEqual(splitContact("Ravi Sharma"), { name: "Ravi Sharma", phone: "" });
+  // an address or the emergency contact counts once
+  const read = { first_name: "Priya", last_name: "Shah", dob: "1998-03-14", gender: "Female", nationality: "India", passport_number: "N1", passport_expiry: "2031-01-01" };
+  assert.equal(questionsLeft(read), 4); // mobile, birth country, where they live, emergency contact
+  assert.equal(questionsLeft({ ...read, mobile: "+61412345678", birth_country: "India", address_type: "Australian Address", ec_name: "R", ec_phone: "+919876543210" }), 1);
+  // every question is asked with the student's name, never "What is the ..."
+  for (const a of BASIC_ASKS.filter((x) => x.name !== "first_name")) { assert.ok(a.q, a.name); assert.doesNotMatch(a.q!("Priya"), /^What is the (student|nationality|gender|date)/, a.name); }
+  assert.equal(BASIC_ASKS.find((a) => a.name === "mobile")!.q!("Priya"), "What is Priya’s mobile number?");
+});

@@ -30,6 +30,8 @@ export type Bot = {
   done: () => void;
   go: (to: string) => void;
   link: (to: string, label: string, testid?: string) => ReactNode;
+  /** What the assistant is doing while a step runs (e.g. the document scanner); shown in place of "…" until the step ends or null. */
+  working: (body: ReactNode | null) => void;
   /** A chip inside a message: tapping it shows its label as the person's answer and runs the action. */
   chip: (label: string, action: () => void | Promise<void>, testid?: string) => ReactNode;
 };
@@ -56,25 +58,36 @@ export default function AssistantShell({ greeting, suggestions, onText, isRecord
   const [busy, setBusy] = useState(false);
   const busyRef = useRef(false);
   const [step, setStep] = useState<Step | null>(null);
+  const [working, setWorking] = useState<ReactNode | null>(null);
   const nextId = useRef(1);
   const endRef = useRef<HTMLDivElement | null>(null);
   const navigate = useNavigate();
 
   const push = useCallback((from: Msg["from"], body: ReactNode) => setMessages((m) => [...m, { id: nextId.current++, from, body }]), []);
-  useEffect(() => { endRef.current?.scrollIntoView({ block: "end" }); }, [messages, step]);
+  useEffect(() => { endRef.current?.scrollIntoView({ block: "end" }); }, [messages, step, working]);
+  // While a step runs, its card can grow (the scanner draws the page and ticks its stages): keep the newest line in view.
+  const listRef = useRef<HTMLDivElement | null>(null);
+  useEffect(() => {
+    const el = listRef.current;
+    if (!el || typeof ResizeObserver === "undefined") return undefined;
+    const ro = new ResizeObserver(() => { if (busyRef.current) endRef.current?.scrollIntoView({ block: "end" }); });
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, [open]);
   useEffect(() => { if (open && !messages.length) push("bot", greeting); }, [open]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const run = async (fn: () => void | Promise<void>) => {
     busyRef.current = true; setBusy(true);
     try { await fn(); }
     catch (e) { push("bot", <p className="text-red-800" data-testid="assistant-error">That did not work: {e instanceof Error ? e.message : String(e)}</p>); }
-    finally { busyRef.current = false; setBusy(false); }
+    finally { busyRef.current = false; setBusy(false); setWorking(null); }
   };
   const go = (to: string) => { if (!isRecord(to)) setOpen(false); navigate(to); };
   const bot: Bot = {
     say: (body) => push("bot", body),
     ask: (s) => { push("bot", s.prompt); setStep(s); },
     done: () => setStep(null),
+    working: (body) => setWorking(body),
     go,
     link: (to, text2, testid) => <button type="button" onClick={() => go(to)} className="font-semibold text-primary-700 underline-offset-2 hover:underline" data-testid={testid}>{text2}</button>,
     chip: (text2, action, testid) => <button type="button" className={chipClass} data-testid={testid} onClick={() => { if (busyRef.current) return; push("you", <p>{text2}</p>); setStep(null); void run(action); }}>{text2}</button>,
@@ -106,11 +119,12 @@ export default function AssistantShell({ greeting, suggestions, onText, isRecord
       <i className="ri-robot-2-line text-lg" aria-hidden="true" />{label}
     </button>
     {open ? <Drawer title={label} width="narrow" testId="assistant-drawer" onClose={() => setOpen(false)}>
-      <div className="space-y-3 text-sm" aria-live="polite">
+      <div ref={listRef} className="space-y-3 text-sm" aria-live="polite">
         {messages.map((m) => (
           <div key={m.id} className={m.from === "you" ? "ml-8 rounded-xl rounded-br-sm bg-primary-600 px-3 py-2 text-white" : "mr-4 rounded-xl rounded-bl-sm bg-background-100 px-3 py-2 text-foreground-900"}
             data-testid={m.from === "you" ? "assistant-you" : "assistant-bot"}>{m.body}</div>))}
-        {busy ? <p className="text-xs text-foreground-500" data-testid="assistant-busy">…</p> : null}
+        {busy && working ? <div className="mr-4" data-testid="assistant-working">{working}</div> : null}
+        {busy && !working ? <p className="text-xs text-foreground-500" data-testid="assistant-busy">…</p> : null}
         {!busy && step ? <div className="flex flex-wrap gap-1.5 pt-1" data-testid="assistant-choices">
           {(step.chips ?? []).map((c) => <button key={`${c.value}-${c.label}`} type="button" className={chipClass} data-testid={c.testid} onClick={() => answer(c.value, c.label)}>{c.label}</button>)}
           {step.skippable ? <button type="button" className={chipClass} data-testid="assistant-skip" onClick={() => answer("", "Skip")}>Skip</button> : null}

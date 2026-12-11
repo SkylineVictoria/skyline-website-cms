@@ -1,42 +1,12 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type ReactNode } from "react";
 import { createPortal } from "react-dom";
-import { reportFunctionFailure, supabase } from "@/pages/admin/lib/supabase";
 import { useOverlayRoot } from "@/router/recordDrawerCore";
-
-/** One Australian address as the address-search Edge Function (Geoscape) returns it. */
-export interface AddressPick { line: string; line2: string; suburb: string; state: string; postcode: string }
+import { formatAddress as format, searchAddress as lookup, type AddressPick, type AddressSearchFn } from "@/lib/addressSearch";
+export type { AddressLookup, AddressPick, AddressSearchFn } from "@/lib/addressSearch";
 
 const MIN_QUERY = 4;
 const DEBOUNCE_MS = 300;
 const LIST_MAX = 280;
-
-export type AddressLookup = { kind: "ok"; suggestions: AddressPick[] } | { kind: "unavailable" };
-/** How a search is made. The default asks the address-search function with the signed-in person's session. */
-export type AddressSearchFn = (q: string, signal: AbortSignal) => Promise<AddressLookup>;
-
-/**
- * Called directly rather than through the shared client: that client adds an x-tenant-domain header which the
- * address-search function's CORS rules do not allow. The caller's session token still authorises the request.
- */
-async function lookup(q: string, signal: AbortSignal): Promise<AddressLookup> {
-  const url = import.meta.env.VITE_PUBLIC_SUPABASE_URL as string;
-  const anon = import.meta.env.VITE_PUBLIC_SUPABASE_ANON_KEY as string;
-  const { data } = await supabase.auth.getSession();
-  const token = data.session?.access_token;
-  if (!url || !anon || !token) return { kind: "unavailable" };
-  const response = await fetch(`${url}/functions/v1/address-search`, {
-    method: "POST",
-    signal,
-    headers: { Authorization: `Bearer ${token}`, apikey: anon, "Content-Type": "application/json" },
-    body: JSON.stringify({ q }),
-  });
-  if (response.status >= 500) reportFunctionFailure("address-search", response.status, await response.clone().text().catch(() => ""), `Bearer ${token}`);
-  const body = (await response.json().catch(() => null)) as { ok?: boolean; suggestions?: AddressPick[] } | null;
-  if (!response.ok || !body?.ok || !Array.isArray(body.suggestions)) return { kind: "unavailable" };
-  return { kind: "ok", suggestions: body.suggestions };
-}
-
-const format = (pick: AddressPick) => [pick.line2, pick.line, `${pick.suburb} ${pick.state} ${pick.postcode}`].filter(Boolean).join(", ");
 
 /** The result text with the words typed so far in bold. */
 function highlight(text: string, query: string): ReactNode {

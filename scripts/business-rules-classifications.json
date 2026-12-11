@@ -8329,5 +8329,16 @@
     "fingerprints": [
       "3b6311a747552501931fed2cf9b7c2ce4c8b1c9e5ad3691b02dcc94d1962f6c6"
     ]
+  },
+  {
+    "type": "technical",
+    "id": "assign-batch-cards",
+    "reason": "ASSIGN-BATCH-CARDS (owner 2026-12-11): Assign batch shows every Regular batch with its class week (Mon-Sun, free days marked) and its next 3 starts; a batch waiting for students shows its basic calendar. Display only, no configurable value.",
+    "fingerprints": [
+      "aa1076fff16a31ae1727a594af44577c4e981d9499633ced8330e51fbcd1f98b",
+      "1c72cbcc803b74f470bae85a11728747b609c56ea52e1a2fdadf7cda20f18420",
+      "e8182605089f18e663cfe3e0af9abf702a881efd3a86dc8e2ff91cfb3f5e703a",
+      "5f0bca8ebd355d7c5374e80d254b00639810d9eb1b98b0c48f34bc9eed5472cf"
+    ]
   }
 ]

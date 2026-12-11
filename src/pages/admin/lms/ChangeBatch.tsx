@@ -2,6 +2,8 @@ import { useEffect, useState } from "react";
 import { Modal } from "@/pages/admin/components/ui";
 import LoadingState from "@/components/ui/LoadingState";
 import { supabase } from "@/pages/admin/lib/supabase";
+import Drawer from "@/components/ui/Drawer";
+import BatchSlotPlanner from "@/pages/admin/lms/BatchSlotPlanner";
 
 /** The batch a student is in now. */
 export interface BatchRef { id: string; name: string; type: string; courseCode?: string | null; calendar?: string | null }
@@ -19,12 +21,27 @@ export default function ChangeBatch({ from, student, onClose, onDone }: { from: 
   const [reason, setReason] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
+  // CONFIRM-WAITING-TIMES (owner 2026-12-11: "allow admin to confirm time for that batch and add student in it"): a waiting batch without its
+  // trainer and room opens its Session weekly timetable here (free trainer and room suggested per box); once saved it is picked for the student.
+  // rule-policy: technical confirm-waiting-times 2026-12-11 owner (CONFIRM-WAITING-TIMES): the existing slot planner and batch_week_save; the server checks the move. No configurable value.
+  const [confirmFor, setConfirmFor] = useState<ChangeOption | null>(null);
+  const [courseOf, setCourseOf] = useState<string | undefined>(undefined);
+  const [reload, setReload] = useState(0);
+  const [pending, setPending] = useState("");
+  // the batch whose times were just confirmed is picked once it can take the student
+  useEffect(() => { if (pending && opts?.some((o) => o.id === pending && o.staffReady)) { setPick(pending); setPending(""); } }, [pending, opts]);
+  const closeConfirm = () => { if (confirmFor) setPending(confirmFor.id); setConfirmFor(null); setReload((n) => n + 1); };
   useEffect(() => {
     void supabase.rpc("batch_change_options", { p_batch: from.id }).then(({ data, error: e }) => {
       if (e) { setError(e.message); setOpts([]); return; }
-      setOpts((data ?? []) as ChangeOption[]);
+      const list = (data ?? []) as ChangeOption[];
+      setOpts(list);
     });
-  }, [from.id]);
+  }, [from.id, reload]);
+  useEffect(() => {
+    if (!confirmFor) return;
+    void supabase.from("intake_batches").select("course_id").eq("id", confirmFor.id).maybeSingle().then(({ data }) => setCourseOf((data as { course_id: string | null } | null)?.course_id ?? undefined));
+  }, [confirmFor]);
   const kind = from.type === "regular" ? "Regular" : from.type === "prerequisite" ? "PreReq" : "Catch-up";
   const save = async () => {
     if (!pick || !reason.trim() || busy) return;
@@ -53,7 +70,9 @@ export default function ChangeBatch({ from, student, onClose, onDone }: { from: 
                 <span className="block text-xs text-foreground-600">{o.week ?? "The intake's class times"}{o.start ? ` · ${fmt(o.start)} – ${fmt(o.end)}` : ""}</span>
                 {/* // rule-policy: technical batch-change-student 2026-12-06 owner (BATCH-CHANGE-STUDENT): seats shown and reason asked; the server checks them. No configurable value. */}
                 <span className={`block text-xs ${full ? "font-semibold text-red-700" : "text-foreground-500"}`}>{o.filled} of {o.allowed ?? "—"} seats taken{full ? " · full" : ""}</span>
-                {noStaff ? <span className="block text-xs text-amber-900">Set its trainer and room in its Session weekly timetable (Cohorts › the batch) first; the student then wakes the batch.</span>
+                {noStaff ? <span className="mt-1 flex flex-wrap items-center gap-2 text-xs text-amber-900">Its times need a trainer and room first.
+                    <button type="button" onClick={(e) => { e.preventDefault(); setConfirmFor(o); }} data-testid="batch-change-confirm-times"
+                      className="rounded-md bg-primary-600 px-2 py-1 font-semibold text-white hover:bg-primary-700">Confirm its times</button></span>
                   : o.waiting ? <span className="block text-xs text-foreground-500">The student is its first: the batch becomes active with them.</span> : null}</span>
             </label>;
           })}</fieldset>}
@@ -68,6 +87,13 @@ export default function ChangeBatch({ from, student, onClose, onDone }: { from: 
           className="rounded-md bg-primary-600 px-3 py-1.5 font-semibold text-white hover:bg-primary-700 disabled:opacity-50">{busy ? "Moving…" : "Change batch"}</button>
       </div>
     </form>
+    {confirmFor ? <Drawer title={`Confirm times · ${confirmFor.name}`} onClose={closeConfirm} layer="z-[85]" testId="batch-change-times"
+      actions={<div className="flex items-center justify-end gap-2">
+        {opts?.find((o) => o.id === confirmFor.id)?.staffReady ? <span className="text-xs font-semibold text-emerald-800">Times confirmed: Done picks the batch for {student.name}.</span> : null}
+        <button type="button" onClick={closeConfirm} className="rounded-md bg-primary-600 px-3 py-1.5 text-sm font-semibold text-white hover:bg-primary-700">Done</button></div>}>
+      <p className="mb-3 text-sm text-foreground-700">Pick the days and times, accept or change the suggested trainer and room, then <b>Use these times</b>. Then Done, give the reason and Change batch: {student.name} becomes the batch&rsquo;s first student.</p>
+      <BatchSlotPlanner batchId={confirmFor.id} courseId={courseOf} from={confirmFor.start} onSaved={() => setReload((n) => n + 1)} />
+    </Drawer> : null}
   </Modal>;
 }
 

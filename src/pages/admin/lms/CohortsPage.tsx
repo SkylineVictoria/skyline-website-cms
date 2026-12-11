@@ -12,6 +12,7 @@ import { supabase } from "@/pages/admin/lib/supabase";
 import PhaseProgress from "@/pages/admin/lms/PhaseProgress";
 import { ImportSetupNotice } from "@/components/axcelerate/AxcelerateRecordImport";
 import BatchWeekPanel from "@/pages/admin/lms/BatchWeekPanel";
+import AssignBatchDrawer from "@/pages/admin/lms/AssignBatchDrawer";
 import BatchCalendarEditor, { type DraftDates } from "./BatchCalendarEditor";
 import CatchUpUnitEdit from "@/pages/admin/lms/CatchUpUnitEdit";
 import BatchDelivery from "@/pages/admin/lms/BatchDelivery";
@@ -826,6 +827,11 @@ export default function CohortsPage({ focusBatch, embedded }: { focusBatch?: str
           {/* // rule-policy: technical batch-on-hold 2026-12-01 owner (BATCH-ON-HOLD): hold / resume a batch nobody is in; the server checks it. */}
           <button type="button" className={act} onClick={() => setCyclesOf(c)} title="Units by cycle" data-testid="batch-cycles-open">
             <i className="ri-calendar-2-line" aria-hidden="true" />Units by cycle</button>
+          {/* // rule-policy: technical assign-batch 2026-12-11 owner (ASSIGN-BATCH): every batch list opens the Assign batch drawer (locked with students); no configurable value. */}
+          <button type="button" className={act} onClick={() => setAssignOf(c.id)} data-testid="batch-assign-open"
+            title={students ? "Students are in it: shown locked" : "Pick its days, times, trainer and room"}>
+            {/* // rule-policy: technical assign-batch 2026-12-11 owner (ASSIGN-BATCH): a batch with students opens locked; no configurable value. */}
+            <i className={students ? "ri-lock-line" : "ri-calendar-schedule-line"} aria-hidden="true" />Assign batch</button>
           {/* // rule-policy: technical batch-no-deactivate-with-students 2026-12-07 owner (BATCH-NO-DEACTIVATE-WITH-STUDENTS): a batch with a student in it is never deactivated; the database refuses it too; no configurable value. */}
           {canManage ? <button type="button" disabled={toggling === c.id || (!held && students > 0)} onClick={() => held ? void setActive(c, true) : askDeactivate(c, students)} className={held ? act : `${act} text-red-700 hover:bg-red-50`}
             title={held ? "Put its classes back" : students ? `${students} student${students === 1 ? " is" : "s are"} in it: move them to another batch first` : "Its future classes wait and its rooms and trainers are free for other batches"}>
@@ -903,6 +909,7 @@ export default function CohortsPage({ focusBatch, embedded }: { focusBatch?: str
   const [toggling, setToggling] = useState("");
   // BATCH-UNIT-CYCLES (owner, 2026-12-06): the calendar icon opens the batch's units by cycle in a drawer.
   const [cyclesOf, setCyclesOf] = useState<Cohort | null>(null);
+  const [assignOf, setAssignOf] = useState<string | null>(null);
   // BATCH-OWN-CALENDAR (owner, 2026-12-06): switch a Regular batch between the master calendar and its own (custom) calendar.
   const [calBusy, setCalBusy] = useState(false);
   const chooseOwn = async (c: Cohort, own: boolean) => {
@@ -1015,7 +1022,10 @@ export default function CohortsPage({ focusBatch, embedded }: { focusBatch?: str
         className="absolute right-2 top-2 rounded-md p-1 text-foreground-500 hover:bg-red-50 hover:text-red-700"><i className="ri-delete-bin-line" aria-hidden="true" /></button> : null}
       <button type="button" title="Units by cycle" aria-label={`Units by cycle: ${c.name}`} onClick={() => setCyclesOf(c)} data-testid="batch-cycles-icon"
         className={`absolute ${removable ? "right-9" : "right-2"} top-2 rounded-md p-1 text-foreground-500 hover:bg-primary-50 hover:text-primary-700`}><i className="ri-calendar-2-line" aria-hidden="true" /></button>
-      {canManage ? <div className="border-t border-background-200 px-3 py-1.5">
+      {canManage ? <div className="flex flex-wrap items-center gap-3 border-t border-background-200 px-3 py-1.5">
+        {/* // rule-policy: technical assign-batch 2026-12-11 owner (ASSIGN-BATCH): a batch with students opens the Assign batch drawer locked; no configurable value. */}
+        <button type="button" onClick={() => setAssignOf(c.id)} data-testid="batch-assign-card" className="text-xs font-semibold text-primary-700 hover:underline">
+          <i className={Math.max(c.members, activity[c.id]?.students ?? 0) > 0 ? "ri-lock-line mr-0.5" : "ri-calendar-schedule-line mr-0.5"} aria-hidden="true" />Assign batch</button>
         <button type="button" disabled={toggling === c.id || (!onHold && Math.max(c.members, activity[c.id]?.students ?? 0) > 0)} title={!onHold && Math.max(c.members, activity[c.id]?.students ?? 0) > 0 ? "Students are in this batch: move them to another batch first" : undefined} onClick={() => onHold ? void setActive(c, true) : askDeactivate(c, Math.max(c.members, activity[c.id]?.students ?? 0))}
           className={`text-xs font-semibold hover:underline disabled:opacity-50 ${onHold ? "text-green-700" : "text-red-700"}`}>
           {toggling === c.id ? "…" : onHold ? "Activate (put its classes back)" : "Deactivate"}</button>
@@ -1278,6 +1288,7 @@ export default function CohortsPage({ focusBatch, embedded }: { focusBatch?: str
       <Modal open={!!current} width="max-w-5xl" onClose={() => setSelected("")} title={current ? `${current.courseCode ?? ""} · ${current.name}` : ""}>
         {current ? batchPanel(current, true) : null}
       </Modal>
+      {assignOf ? <AssignBatchDrawer batchId={assignOf} onClose={() => { setAssignOf(null); void load(); }} onSaved={() => void load()} /> : null}
       {cyclesOf ? <Drawer title={`${cyclesOf.courseCode ?? ""} · ${cyclesOf.name}: units by cycle`} onClose={() => setCyclesOf(null)} testId="batch-cycles-drawer">
         <BatchUnitCycles batchId={cyclesOf.id} />
       </Drawer> : null}

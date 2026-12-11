@@ -12,6 +12,7 @@ import SearchableSelect from "@/components/ui/SearchableSelect";
 import BatchWeekPanel from "@/pages/admin/lms/BatchWeekPanel";
 import BatchDelivery from "@/pages/admin/lms/BatchDelivery";
 import BatchStudentsDialog from "@/pages/admin/lms/BatchStudentsDialog";
+import AssignBatchDrawer from "@/pages/admin/lms/AssignBatchDrawer";
 import CohortsPage from "@/pages/admin/lms/CohortsPage";
 import { supabase } from "@/pages/admin/lib/supabase";
 import { addDays, daysBetween, rto, shortDate, todayIso } from "@/pages/admin/lib/rto";
@@ -53,6 +54,7 @@ export default function ResourcesBatchesPage() {
   const [open, setOpen] = useState<{ id: string; tab: "week" | "delivered" | "settings" } | null>(null);
   const navigate = useNavigate();
   const [students, setStudents] = useState<Batch | null>(null);
+  const [assign, setAssign] = useState<string | null>(null);
   const [cohorts, setCohorts] = useState(false);
   // SOFT-HOLD-UI (owner, 2026-12-07): Tentative while every coming class of the batch is soft (no students: room and trainer not held), Booked once
   // confirmed; read from the classes of the next 93 days (resource_calendar). Batches with no coming class show neither.
@@ -102,6 +104,8 @@ export default function ResourcesBatchesPage() {
     const total = b.start && b.end ? Math.max(1, daysBetween(b.start, b.end)) : 0;
     const done = b.start && total ? Math.min(total, Math.max(0, daysBetween(b.start, today))) : 0;
     const full = s?.allowed && s.filled >= s.allowed;
+    // rule-policy: technical assign-batch 2026-12-11 owner (ASSIGN-BATCH): a batch with students opens the Assign batch drawer locked; no configurable value.
+    const assignTitle = b.members ? "Students are in it: shown locked" : "Pick its days, times, trainer and room";
     const go = (tab: "week" | "delivered" | "settings") => (e: React.MouseEvent) => { e.stopPropagation(); setOpen({ id: b.id, tab }); };
     // rule-policy: technical batches-list-drawers 2026-12-10 owner (BATCHES-LIST-DRAWERS): display of existing data and drawers; no configurable value.
     const pill = w === "upcoming" ? ["bg-sky-50 text-sky-800 ring-sky-200", "Upcoming"] : w === "finished" ? ["bg-background-100 text-foreground-600 ring-background-200", "Finished"] : ["bg-emerald-50 text-emerald-800 ring-emerald-200", "Running"];
@@ -126,6 +130,11 @@ export default function ResourcesBatchesPage() {
         onClick={(e) => { e.stopPropagation(); setStudents(b); }}>{seatText(b)}</td>
       <td className="px-3 py-2 text-right tabular-nums hover:underline" onClick={go("settings")} title="Open name and seats">{s?.seats ?? (s?.room ? `room ${s.room}` : "—")}</td>
       <td className="px-3 py-2 text-right tabular-nums hover:underline" onClick={go("delivered")} title="Open the sessions delivered">{b.classes ?? 0}</td>
+      {/* // rule-policy: technical assign-batch 2026-12-11 owner (ASSIGN-BATCH): every batch list opens the Assign batch drawer; no configurable value. */}
+      <td className="px-3 py-2 text-right" onClick={(e) => e.stopPropagation()}>
+        {/* // rule-policy: technical assign-batch 2026-12-11 owner (ASSIGN-BATCH): a batch with students opens locked; no configurable value. */}
+        <button type="button" className={`${ghostBtn} !py-1 whitespace-nowrap`} onClick={() => setAssign(b.id)} data-testid="batch-assign"
+          title={assignTitle}><i className={b.members ? "ri-lock-line" : "ri-calendar-schedule-line"} aria-hidden="true" />Assign</button></td>
     </tr>;
   };
 
@@ -158,7 +167,7 @@ export default function ResourcesBatchesPage() {
       : !rows.length ? <Empty icon="ri-stack-line" title="No batches yet" text="Batches are made from a course's cohort (intake). Use New batch to start one." />
       : !shown.length ? <Empty icon="ri-search-line" title="No batches match" text="Try another search, kind or time." />
       // rule-policy: technical batches-list-drawers 2026-12-10 owner (BATCHES-LIST-DRAWERS): display of existing data and drawers; no configurable value.
-      : <ResourceTable head={["Batch", "Kind", "Course", "Status", "Dates", "Progress", "Students", "Seats", "Classes"]} right={[6, 7, 8]}>{shown.map(row)}</ResourceTable>}
+      : <ResourceTable head={["Batch", "Kind", "Course", "Status", "Dates", "Progress", "Students", "Seats", "Classes", ""]} right={[6, 7, 8, 9]}>{shown.map(row)}</ResourceTable>}
 
     {current && open ? <Drawer title={current.name} onClose={() => { setOpen(null); void load(); }} testId="resource-batch-drawer"
       actions={<button type="button" className="text-sm font-semibold text-primary-700 hover:underline" onClick={() => navigate(`/admin/lms/batch/${current.id}`)}>Open batch</button>}>
@@ -176,6 +185,7 @@ export default function ResourcesBatchesPage() {
           onDone={async (m) => { setNotice(m); await load(); }} onError={setError} />}
     </Drawer> : null}
 
+    {assign ? <AssignBatchDrawer batchId={assign} onClose={() => { setAssign(null); void load(); }} onSaved={() => void load()} /> : null}
     {students ? <BatchStudentsDialog batchId={students.id} title={students.name} onClose={() => { setStudents(null); void load(); }} /> : null}
     {cohorts ? <Modal open title="Cohorts · new batches" width="max-w-7xl" onClose={() => { setCohorts(false); void load(); }}><CohortsPage embedded /></Modal> : null}
   </div></SidePopups>;

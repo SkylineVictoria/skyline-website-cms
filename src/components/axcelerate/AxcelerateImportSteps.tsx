@@ -5,6 +5,8 @@ import Drawer from '@/components/ui/Drawer';
 import { ghostBtn, primaryBtn } from '@/pages/admin/lms/resources/kit';
 import { AxcelerateResourceDrawer } from '@/components/axcelerate/AxcelerateResourceImport';
 import AxcelerateImportReport from '@/components/axcelerate/AxcelerateImportReport';
+import AxcelerateBatchAssign from '@/components/axcelerate/AxcelerateBatchAssign';
+import AssignBatchDrawer from '@/pages/admin/lms/AssignBatchDrawer';
 import AxcelerateStudentWizard from '@/components/axcelerate/AxcelerateStudentWizard';
 import { supabase } from '@/pages/admin/lib/supabase';
 import AxcelerateRecordImport from '@/components/axcelerate/AxcelerateRecordImport';
@@ -210,6 +212,7 @@ export default function AxcelerateImportSteps({ data, disabled, onDone }: { data
   const [wizard, setWizard] = useState<{ students: RosterEntry[]; results: Record<string, StudentResult> } | null>(null);
   const [fix, setFix] = useState<string | null>(null);
   const [rosterKey, setRosterKey] = useState(0);
+  const [assign, setAssign] = useState<string | null>(null);
 
   const loadSetup = useCallback(async () => {
     try { const list = await loadSetupCourses(); setError(''); setSetup(list); return list; }
@@ -392,7 +395,8 @@ export default function AxcelerateImportSteps({ data, disabled, onDone }: { data
       st: lock(!coursesIn ? 'lock' : batchGap.length ? 'warn' : started.length ? 'done' : 'todo'), count: started.length ? `${started.length - batchGap.length} of ${started.length} sides` : 'None yet',
       detail: batchGap.length ? `${names(batchGap.map((g) => g.key))}: batch missing` : started.length ? 'Every started side has its batches' : 'Made when students are allocated',
       action: 'Make batches',
-      body: sidesBody(<><span className="font-medium">Finish setup</span> books each finished side&rsquo;s week from its weekly calendar and makes its Regular, PreReq and Catch-up batches. A side that already has batches is left as it is.</>, batchGap) },
+      body: <div className="space-y-3">{sidesBody(<><span className="font-medium">Finish setup</span> makes each finished side&rsquo;s Regular, PreReq and Catch-up batches from its weekly calendar. A new batch books no room or trainer until its first student joins. A side that already has batches is left as it is.</>, batchGap)}
+        <AxcelerateBatchAssign courses={inCourses.map((c) => ({ id: c.courseId, code: c.code }))} onAssign={setAssign} /></div> },
     { id: 'students', icon: 'ri-graduation-cap-line', title: 'Students', what: 'Student details, Qualification, results, attendance, fees, documents',
       st: lock(!coursesIn ? 'lock' : (linked.student ?? 0) > 0 && studentTotal !== null && (linked.student ?? 0) >= studentTotal ? 'done' : 'todo'),
       // rule-policy: technical axcelerate-setup-steps 2026-12-05 owner (AXCELERATE-SETUP-STEPS): import progress and X-of-Y counts shown on the Import centre steps; read only, no configurable value.
@@ -462,6 +466,7 @@ export default function AxcelerateImportSteps({ data, disabled, onDone }: { data
     {wizard ? <AxcelerateStudentWizard key={wizard.students.map((x) => x.id).join()} students={wizard.students} initial={wizard.results}
       onClose={() => setWizard(null)} onDone={() => { done(); setRosterKey((k) => k + 1); }} onFix={(s) => setFix(s)} fixOpen={!!fix} onReport={(r) => setReport(r)} /> : null}
     {fix ? stepDrawer(fix, () => setFix(null)) : null}
+    {assign ? <AssignBatchDrawer batchId={assign} onClose={() => setAssign(null)} onSaved={done} /> : null}
     {report ? <AxcelerateImportReport run={report} onClose={() => setReport(null)} onStep={(s) => { setReport(null); setOpen(s); }} /> : null}
   </div>;
 }

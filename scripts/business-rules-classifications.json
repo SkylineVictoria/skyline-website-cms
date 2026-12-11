@@ -8261,5 +8261,23 @@
       "e3dd58950d987722fe5a70ead7fd78ee1309edbc8c82c31aa525277a3f4023a8",
       "7f693be108a74b3eac10ef6eb6056ab56232bc90e461cd4a2fc97a2e9e912572"
     ]
+  },
+  {
+    "type": "technical",
+    "id": "prereq-fit-at-sign",
+    "reason": "PREREQ-FIT-AT-SIGN (owner 2026-12-11): at Sign and submit the PreReq is set to the run of the intake side (course_prereq_options) that ends last before the chosen start date; portal_validate_submission re-created unchanged otherwise. No configurable value.",
+    "fingerprints": [
+      "da3030a733b9f46d04c1a981a43f840504eacc63ca3fdf998cadf2a6da6d3fd7",
+      "cc4ae838dd684e9c4d7165420446a427b950277b5531019729983e886de8b02b",
+      "c4e0e8d0542aa59f994ca83c3d1b93df7e511df3ff6b64a12315d495cce2835c",
+      "a2a69d3402924e1647350595a50852c5694c320a1db97fcb0cb3eba09df37e17",
+      "d9d17391feea6751e51d0326127e7c3646618be93a76543bc8a9f7fdfac0a5b2",
+      "ecf60cb7b2a5f3405ae585751d1ce8526582e6d2018ba5378a9a92c8904c2465",
+      "3420c5b6ffce8ba3ebc18ccf0e5ba36be78725da56eb31cae65f40f2373fcbe5",
+      "d88abb39e13d1aee34717d8d5c8d6cd64d6064fb8e7d00ffbaf85b7cee8b7374",
+      "39050b510d5c630328b121c120a3a0cd8d431081039a97f36f555fc3f3d1a851",
+      "db3a0776c7c45a468ef1eee473056c35a357a5f067837c81fef3216d08d61c4d",
+      "65e69e07b065d640384a31f8ff887deeef09a281bbb9b1b70dab4f44bd574d0c"
+    ]
   }
 ]

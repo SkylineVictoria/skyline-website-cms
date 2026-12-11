@@ -59,6 +59,9 @@ test.beforeAll(async () => {
   const ids = rows(sql(`
 insert into public.cms_courses(id, slug, code, name, status, mode, tga_field_of_education_code, tga_anzsco_code, tga_qualification_level)
 values ('${course}', '${course}', 'ZZE${tag.slice(0, 4).toUpperCase()}', 'ZZ E2E ACM course ${tag}', 'Published', 'Face to Face', '0403', '332211', 'Certificate III');
+-- COMMISSION-IN-PLANS: a library plan for the course with Commission eligible = Yes
+insert into public.payment_plan_templates(name, course_id, course_ids, instalments, schedule, status, commission_eligible, amount_cents, frequency)
+values ('ZZ E2E ACM library ${tag}', '${course}', array['${course}'], 2, 'months', 'active', true, 115000, 'monthly');
 set session_replication_role = replica;
 with s as (insert into public.enrollment_students(agency_id, full_name, email, residency_status) values ('${agency}', 'Zz E2e Acm ${tag}', 'acm.e2e.${tag}@example.test', 'international') returning id),
 a as (insert into public.enrollment_applications(agency_id, assigned_agent_id, student_id, student_name, student_email, status, submitted_at, reference, data)
@@ -67,22 +70,27 @@ at as (insert into public.acm_attributions(application_id, agency_id, consultant
 i as (insert into public.course_intakes(course_id, start_date, label, study_load) values ('${course}', current_date - 10, 'ZZ E2E ACM intake', 'coe') returning id),
 e as (insert into public.intake_enrolments(intake_id, student_id, application_id, course_id, enrolment_type, status, enrolled_on, course_start_date, planned_start_date, actual_start_date)
       select i.id, a.student_id, a.id, '${course}', 'CoE', 'active', current_date - 10, current_date - 10, current_date - 10, current_date - 10 from i, a returning id, student_id),
+pl as (insert into public.student_payment_plans(student_id, intake_enrolment_id, course_id, plan_name, total_cents, commencement_date, status, commission_eligible)
+      select e.student_id, e.id, '${course}', 'ZZ E2E ACM plan', 230000, current_date - 10, 'active', true from e returning id),
 v as (insert into public.student_invoices(student_id, intake_enrolment_id, course_id, invoice_number, invoice_date, due_date, currency, total_cents, paid_cents, balance_cents, source, kind)
       select e.student_id, e.id, '${course}', 'ZZE2E-${tag}', current_date - 10, current_date, 'aud', 115000, 115000, 0, 'manual', 'tuition' from e returning id, student_id, intake_enrolment_id),
 p as (insert into public.payments(subject_type, subject_id, description, amount_cents, amount_paid_cents, currency, status, paid_at, source, student_id, intake_enrolment_id, invoice_id)
       select 'other', gen_random_uuid(), 'ZZ E2E ACM receipt', 115000, 115000, 'aud', 'paid', now() - interval '1 hour', 'manual', v.student_id, v.intake_enrolment_id, v.id from v returning id, invoice_id),
-al as (insert into public.payment_allocations(payment_id, invoice_id, amount_cents) select p.id, p.invoice_id, 115000 from p returning payment_id)
+al as (insert into public.payment_allocations(payment_id, invoice_id, amount_cents) select p.id, p.invoice_id, 115000 from p returning payment_id),
+-- the student's plan: instalment 1 is the paid invoice, instalment 2 is still to come; both commission eligible (the plan's switch)
+pi as (insert into public.payment_plan_instalments(plan_id, seq, amount_cents, issue_date, due_date, invoice_id, stage, kind, commission_eligible)
+      select pl.id, k, 115000, current_date - 10 + 30 * (k - 1), current_date + 30 * (k - 1), case when k = 1 then v.id end, case when k = 1 then 'paid' else 'scheduled' end, 'tuition', true
+      from pl, v, generate_series(1, 2) k returning id)
 select (select id from e) || ',' || (select payment_id from al);
 set session_replication_role = origin;`));
   const [enrolment, payment] = ids[ids.length - 1].split(",");
   const rule = one(sql(`select id from public.acm_regulatory_rules where rule_code = 'NC-STD4-ONSHORE-TRANSFER' order by version desc limit 1`));
-  // the agreement (Admin), the 30% tuition rate (CEO), GST not applicable (Accountant), the course commissionable and the Standard 4
-  // assessment documented (RTO Manager); then the Accountant reconciles the receipt, builds the batches and sends the CB to the agency
+  // the agreement (Admin), the 30% tuition rate (CEO), GST not applicable (Accountant), the student's plan commission eligible (seeded) and the
+  // Standard 4 assessment documented (RTO Manager); then the Accountant reconciles the receipt, builds the batches and sends the CB to the agency
   as(ceo.id, `select public.acm_agreement_save('${agency}', '{"signedAt": "2025-12-01", "startDate": "2026-01-01", "endDate": "2027-12-31", "activate": true}')`);
   as(ceo.id, `select public.acm_agreement_save('${ended}', jsonb_build_object('signedAt', '2024-12-01', 'startDate', '2025-01-01', 'endDate', public.course_intake_today() - 1, 'activate', true))`);
   as(ceo.id, `select public.acm_rate_save('${agency}', '{"effectiveFrom": "2026-01-01", "reason": "E2E 30% tuition", "scope": "new", "confirm": true, "categories": {"tuition": {"enabled": true, "percent": 30}}}')`);
   as(acct.id, `select public.acm_tax_save('${agency}', '{"treatment": "na", "effectiveFrom": "2026-01-01", "verify": true, "evidence": "E2E: not registered for GST"}')`);
-  as(rto.id, `select public.acm_eligibility_set('qualification', '${course}', true, null, 'E2E course is commissionable')`);
   as(rto.id, `select public.acm_regulatory_decide('${enrolment}', '${rule}', 'not_engaged', 'No previous study with an Australian registered provider', 'E2E student declaration')`);
   as(acct.id, `select public.acm_payment_reconcile('${payment}', 'E2E bank statement line')`);
   const generated = as(acct.id, `select public.acm_batch_generate('${agency}', public.course_intake_today())`);
@@ -107,6 +115,8 @@ test("SLIT: the Commissions page shows the agency, its rate and the batch sent f
   await shot(page, "acm-staff-batches");
   await page.goto("/admin/finance/commissions?view=agencies");
   await expect(page.getByText(`ZZ E2E ACM Agency ${tag}`).first()).toBeVisible();
+  // COMMISSION-IN-PLANS: no Eligibility view in Commissions any more
+  await expect(page.getByTestId("commissions-page").getByText("Eligibility", { exact: true })).toHaveCount(0);
 });
 
 test("RTO Manager who is a CMS Editor: opens Commissions and a batch drawer, also over another screen", async ({ page }) => {
@@ -275,4 +285,42 @@ test("student record: the Commission tab shows the agency, the Standard 4 decisi
   await expect(page.getByTestId("enrolment-commission")).toContainText(`ZZ E2E ACM Agency ${tag}`);
   await expect(page.getByTestId("enrolment-std4")).toContainText(/Restriction not engaged/);
   await expect(page.getByTestId("enrolment-commission")).toContainText(/\$345\.00/);
+});
+
+// COMMISSION-IN-PLANS (owner 2026-12-11): the library plan's switch, each instalment's switch on Fees & payments, the change with its reason,
+// and the plan's and the agency's history
+test("payment plans: the library plan shows Commission eligible; the CEO turns an instalment off with a reason; both histories show it", async ({ page }) => {
+  await signIn(page, seed.ceoEmail);
+  await expect(page).toHaveURL(/\/admin/);
+  await page.goto("/admin/finance/payments?view=library");
+  const row = page.getByTestId("library-row").filter({ hasText: `ZZ E2E ACM library ${tag}` });
+  await expect(row.getByTestId("library-row-commission")).toHaveText("Eligible");
+  await row.click();
+  await expect(page.getByTestId("library-commission-yes")).toHaveAttribute("aria-checked", "true");
+  await expect(page.getByTestId("library-preview-commission")).toContainText("Commission eligible: Yes");
+  await shot(page, "acm-library-commission");
+
+  const student = sql(`select student_id from public.intake_enrolments where id = '${seed.enrolment}'`);
+  await page.goto(`/admin/students/${student}?tab=fees`);
+  const card = page.getByTestId("student-payments");
+  await expect(card.getByTestId("payments-commission-toggle")).toHaveCount(2);
+  await expect(card.getByTestId("payments-commission-state")).toHaveText(["On", "On"]);
+  await card.getByTestId("payments-commission-toggle").nth(1).click();
+  await expect(page.getByTestId("payments-commission-missing")).toHaveText("Fill in: Reason");
+  await expect(page.getByTestId("payments-dialog-submit")).toBeDisabled();
+  await page.getByTestId("payments-commission-scope-later").check();
+  await page.getByTestId("payments-commission-reason").fill("Visa status changed");
+  await page.getByTestId("payments-commission-evidence").fill("E2E Home Affairs letter");
+  await shot(page, "acm-instalment-commission-drawer");
+  await page.getByTestId("payments-dialog-submit").click();
+  await expect(card.getByTestId("payments-commission-state")).toHaveText(["On", "Off"]);
+  await card.getByTestId("payments-history").locator("summary").click();
+  await expect(card.getByTestId("payments-commission-log")).toContainText("Visa status changed");
+  await expect(card.getByTestId("payments-commission-log")).toContainText("instalment 2");
+  await shot(page, "acm-instalment-commission-off");
+
+  await page.goto(`/admin/finance/commissions?view=agencies&open=${seed.agency}&tab=users`);
+  await page.getByTestId("acm-history-type").selectOption("commission");
+  await expect(page.getByTestId("acm-agency-history")).toContainText("Commission turned off (payment plan)");
+  await expect(page.getByTestId("acm-agency-history")).toContainText("Visa status changed");
 });

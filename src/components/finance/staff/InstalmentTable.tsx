@@ -1,13 +1,31 @@
 // PAYMENT-CHARTS (owner 2026-12-09, chart 03): the plan's instalments as they stand: amount, invoice issue date, due date, status, invoice
 // number, paid and balance, with the invoice PDF, Email and Send reminder; the Accountant / Admin note of each instalment is staff only.
+// COMMISSION-IN-PLANS (owner 2026-12-11): each instalment's commission switch (staff only); the CEO / RTO Manager change it, an instalment
+// in a locked commission batch is greyed out (a variation corrects it).
 import type { StaffInstalment, StaffPlan } from "@/lib/studentPayments";
 import { Badge } from "@/pages/admin/components/ui";
 import { INSTALMENT, day, linkButton, money } from "./format";
 
-export default function InstalmentTable({ plan, busy, canRemind, canNote, onPdf, onEmail, onRemind, onNote }: {
+export default function InstalmentTable({ plan, busy, canRemind, canNote, onPdf, onEmail, onRemind, onNote, onCommission }: {
   plan: StaffPlan; busy: string | null; canRemind: boolean; canNote: boolean;
   onPdf: (i: StaffInstalment) => void; onEmail: (i: StaffInstalment) => void; onRemind: (i: StaffInstalment) => void; onNote: (i: StaffInstalment) => void;
+  onCommission?: (i: StaffInstalment) => void;
 }) {
+  const showCommission = Array.isArray(plan.commission);
+  const commission = (i: StaffInstalment) => {
+    const c = plan.commission?.find((x) => x.id === i.id);
+    if (!c) return <td className="pr-2 text-xs text-foreground-500">—</td>;
+    const why = c.locked ? `In locked commission batch ${c.batch ?? ""}: correct it with a variation (Commissions › Variations).`
+      : !plan.commissionCanChange || !onCommission ? "Only the CEO or the RTO Manager can turn commission on or off." : undefined;
+    return <td className="whitespace-nowrap pr-2">
+      <button type="button" role="switch" aria-checked={c.on} aria-label={`Commission ${c.on ? "on" : "off"}`} disabled={Boolean(why)} title={why ?? (c.on ? "Turn commission off" : "Turn commission on")}
+        onClick={() => onCommission?.(i)} data-testid="payments-commission-toggle"
+        className={`relative inline-flex h-5 w-9 shrink-0 items-center rounded-full align-middle transition ${c.on ? "bg-emerald-600" : "bg-background-300"} disabled:cursor-not-allowed disabled:opacity-50`}>
+        <span className={`inline-block h-4 w-4 rounded-full bg-white shadow transition ${c.on ? "translate-x-4" : "translate-x-0.5"}`} /></button>
+      <span className="ml-1.5 text-xs" data-testid="payments-commission-state">{c.on ? "On" : "Off"}</span>
+      {c.locked ? <span className="block text-xs text-foreground-500">locked batch {c.batch ?? ""}</span> : c.inDraft ? <span className="block text-xs text-foreground-500">draft {c.batch ?? ""}</span> : null}
+    </td>;
+  };
   const rows = plan.instalments.filter((i) => i.status !== "cancelled" || i.paidCents > 0);
   const tuition = rows.filter((i) => i.kind === "tuition" && !i.excluded);
   const excluded = rows.filter((i) => i.excluded);
@@ -23,6 +41,7 @@ export default function InstalmentTable({ plan, busy, canRemind, canNote, onPdf,
     <td className="pr-2 font-mono text-xs">{i.invoiceNumber ?? "—"}</td>
     <td className="pr-2 text-right">{i.paidCents ? money(i.paidCents) : "—"}{i.creditedCents ? <span className="block text-xs text-foreground-500">credited {money(i.creditedCents)}</span> : null}</td>
     <td className="pr-2 text-right">{i.balanceCents ? money(i.balanceCents) : "—"}</td>
+    {showCommission ? commission(i) : null}
     <td className="whitespace-nowrap text-right">
       {i.invoiceId ? <>
         <button type="button" className={`${linkButton} mr-2`} disabled={busy === `pdf-${i.id}`} onClick={() => onPdf(i)}>PDF</button>
@@ -34,19 +53,19 @@ export default function InstalmentTable({ plan, busy, canRemind, canNote, onPdf,
     </td>
   </tr>;
   const note = (i: StaffInstalment) => i.accountantNote ? <tr key={`${i.id}-note`}><td />
-    <td colSpan={8} className="pb-1.5 pr-2"><p className="rounded-md border border-amber-200 bg-amber-50 px-2 py-1 text-xs text-amber-950">
+    <td colSpan={showCommission ? 9 : 8} className="pb-1.5 pr-2"><p className="rounded-md border border-amber-200 bg-amber-50 px-2 py-1 text-xs text-amber-950">
       <span className="mr-1 rounded bg-amber-200 px-1 font-semibold uppercase tracking-wide">Staff only</span>{i.accountantNote}{i.accountantNoteBy ? <span className="text-amber-800"> · {i.accountantNoteBy}</span> : null}</p></td></tr> : null;
   const body = (list: StaffInstalment[]) => list.flatMap((i) => [line(i), note(i)]);
   if (!rows.length) return <p className="rounded-lg border border-dashed border-background-300 p-4 text-center text-sm text-foreground-600">No instalments.</p>;
   return <div className="overflow-x-auto"><table className="w-full text-sm" data-testid="payments-instalments">
     <thead className="text-left text-xs uppercase tracking-wide text-foreground-600"><tr>
       <th className="py-1.5 pr-2">#</th><th className="pr-2 text-right">Amount</th><th className="pr-2">Issue date</th><th className="pr-2">Due date</th><th className="pr-2">Status</th>
-      <th className="pr-2">Invoice</th><th className="pr-2 text-right">Paid</th><th className="pr-2 text-right">Balance</th><th /></tr></thead>
+      <th className="pr-2">Invoice</th><th className="pr-2 text-right">Paid</th><th className="pr-2 text-right">Balance</th>{showCommission ? <th className="pr-2">Commission</th> : null}<th /></tr></thead>
     <tbody>
       {body(tuition)}
-      {charges.length ? <tr><td colSpan={9} className="pt-3 text-xs font-semibold uppercase tracking-wide text-foreground-500">Other charges (non-tuition)</td></tr> : null}
+      {charges.length ? <tr><td colSpan={showCommission ? 10 : 9} className="pt-3 text-xs font-semibold uppercase tracking-wide text-foreground-500">Other charges (non-tuition)</td></tr> : null}
       {body(charges)}
-      {excluded.length ? <tr><td colSpan={9} className="pt-3 text-xs font-semibold uppercase tracking-wide text-foreground-500">Excluded (not part of the plan)</td></tr> : null}
+      {excluded.length ? <tr><td colSpan={showCommission ? 10 : 9} className="pt-3 text-xs font-semibold uppercase tracking-wide text-foreground-500">Excluded (not part of the plan)</td></tr> : null}
       {body(excluded)}
     </tbody></table></div>;
 }

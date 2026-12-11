@@ -10,7 +10,7 @@ import { RolesContext, ROLE_LABEL, type StaffRole } from "@/pages/admin/finance/
 import AgenciesView from "@/pages/admin/finance/commissions/AgenciesView";
 import BatchesView from "@/pages/admin/finance/commissions/BatchesView";
 import { ReceiptsView, TransactionsView, VariationsView } from "@/pages/admin/finance/commissions/MoneyViews";
-import { ComplianceView, EligibilityView, ReassignmentsView, RegulatoryView } from "@/pages/admin/finance/commissions/ComplianceViews";
+import { ComplianceView, ReassignmentsView, RegulatoryView } from "@/pages/admin/finance/commissions/ComplianceViews";
 import ReportsView from "@/pages/admin/finance/commissions/ReportsView";
 import SettingsView from "@/pages/admin/finance/commissions/SettingsView";
 
@@ -21,7 +21,7 @@ const VIEWS = [
   { id: "transactions", label: "Transactions", icon: "ri-list-check-2", description: "One commission transaction per reconciled payment component (enrolment, materials, tuition), with its eligibility, rate, GST and batch." },
   { id: "batches", label: "Batches", icon: "ri-stack-line", description: "Commissionable (CB) and non-commissionable (NCB) batches per agency and cycle: review, agency approval, lock, invoice, payment and reconciliation." },
   { id: "variations", label: "Variations", icon: "ri-exchange-funds-line", description: "Changes to locked commission (VAR_CB_…): refunds, corrections, clawbacks, recovery ledgers and direct repayments." },
-  { id: "eligibility", label: "Eligibility", icon: "ri-toggle-line", description: "Which Qualifications earn commission (default OFF), set by the CEO or RTO Manager, with enrolment and instalment exceptions." },
+  // COMMISSION-IN-PLANS (owner 2026-12-11): the Eligibility view moved into payment plans (library plan switch, instalment switch on Fees & payments).
   { id: "regulatory", label: "Standard 4 / 7", icon: "ri-scales-line", description: "The commission restriction rule library, assessments on hold, and documented decisions." },
   { id: "reassignments", label: "Reassignments", icon: "ri-user-shared-line", description: "Moving a student to another consultant (SLIT admin) or another agency (RTO Manager, then CEO, in Approvals)." },
   { id: "compliance", label: "Compliance", icon: "ri-shield-check-line", description: "Compliance register, risk ratings, regulatory submissions (PRISMS), information sharing, service targets, retention and the agent benefits register." },
@@ -44,7 +44,7 @@ export default function CommissionsPage() {
       <ErrorBox text={roles.error} />
       {mine ? <p className="text-xs text-foreground-500" data-testid="commission-roles">{mine.length ? `Your commission roles: ${mine.map((r) => ROLE_LABEL[r]).join(", ")}.` : "You hold no commission role: read-only."} Actions your roles cannot take are greyed out.</p> : null}
       {view === "overview" ? <Overview /> : view === "agencies" ? <AgenciesView /> : view === "receipts" ? <ReceiptsView /> : view === "transactions" ? <TransactionsView />
-        : view === "batches" ? <BatchesView /> : view === "variations" ? <VariationsView /> : view === "eligibility" ? <EligibilityView /> : view === "regulatory" ? <RegulatoryView />
+        : view === "batches" ? <BatchesView /> : view === "variations" ? <VariationsView /> : view === "regulatory" ? <RegulatoryView />
         : view === "reassignments" ? <ReassignmentsView /> : view === "compliance" ? <ComplianceView /> : view === "reports" ? <ReportsView side="staff" /> : <SettingsView />}
     </div>
   </RolesContext.Provider>;

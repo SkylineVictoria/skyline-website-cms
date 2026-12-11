@@ -23,6 +23,8 @@ export interface LibraryDef { name: string; courseId: string; frequency: string;
   feeOverrideReason: string; description: string; calcMode: CalcMode; amountCents?: number | null; instalmentCount?: number | null; rows?: CustomRow[];
   /** PLAN-SIDE (owner 2026-12-10): the students the plan is for. */
   studyLoad?: StudyLoad;
+  /** COMMISSION-IN-PLANS (owner 2026-12-11): agency commission is earned on the plan's instalments (each student's plan copies it). */
+  commissionEligible?: boolean;
   /** Only an older plan's read-only preview (new plans put the balance last). */
   balancePosition?: "first" }
 export interface PreviewRow { seq: number; amountCents: number; dueDate: string; issueDate: string; balance: boolean; k?: number | null; dueDays?: number; errors?: string[] }
@@ -34,13 +36,14 @@ export interface Preview { courseFeeCents: number | null; totalCents: number | n
   courseEndSource?: "intake" | "course" | "given"; intakeEnds?: { studyLoad: string | null; endDate: string; name: string }[];
   intakes?: { startDate: string; sides: { studyLoad: string | null; endDate: string }[] }[] }
 /** Who changed a library plan's rows (payment_template_log). */
-export interface LibraryLogEntry { at: string; by: string | null; action: "created" | "saved" | "copied" | "total";
-  detail: { calcMode?: CalcMode; before?: { seq: number; amountCents: number; dueDays: number }[] | null; after?: { seq: number; amountCents: number; dueDays: number }[];
+export interface LibraryLogEntry { at: string; by: string | null; action: "created" | "saved" | "copied" | "total" | "commission";
+  /** before / after: the rows of a save, or the Commission eligible switch of a "commission" entry (COMMISSION-IN-PLANS). */
+  detail: { calcMode?: CalcMode; before?: { seq: number; amountCents: number; dueDays: number }[] | boolean | null; after?: { seq: number; amountCents: number; dueDays: number }[] | boolean;
     kind?: string; courseFeeCents?: number | null; beforeCents?: number | null; afterCents?: number | null; reason?: string | null; beforeReason?: string | null } }
 export interface LibraryPlan { id: string; lineageId: string; version: number; previousId: string | null; name: string; status: string; courseId: string | null;
   courseCode: string | null; courseTitle: string | null; feeCents: number | null; feeOverrideCents: number | null; feeOverrideReason: string | null; totalCents: number | null;
   amountCents: number | null; frequency: string | null; customDays: number | null; balancePosition: "first" | "last" | null; issueDaysBefore: number | null; description: string | null;
-  calcMode?: CalcMode; instalmentCount?: number | null; customRows?: CustomRow[] | null; log?: LibraryLogEntry[]; studyLoad?: StudyLoad;
+  calcMode?: CalcMode; instalmentCount?: number | null; customRows?: CustomRow[] | null; log?: LibraryLogEntry[]; studyLoad?: StudyLoad; commissionEligible?: boolean;
   instalments: number; legacy: boolean; createdAt: string; createdBy: string | null; updatedAt: string | null; updatedBy: string | null; submittedAt: string | null;
   submittedBy: string | null; approvedAt: string | null; deactivatedAt: string | null; deactivatedBy: string | null; deactivationReason: string | null;
   studentPlans: number; versionStudentPlans: number; newerDraft: string | null;

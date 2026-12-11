@@ -5,7 +5,8 @@ import { useState, type ReactNode } from "react";
 import { Button, Field, Modal, Select, TextArea, TextInput } from "@/pages/admin/components/ui";
 import { financeRpc } from "@/lib/financeAdmin";
 import {
-  createPlanCharge, recordStaffPayment, setBankTransfer, uploadPaymentEvidence, writeNote, type FeeCharge, type FeeTypeOption, type StaffPlan, type StaffQualification,
+  createPlanCharge, recordStaffPayment, setBankTransfer, setInstalmentCommission, uploadPaymentEvidence, writeNote, type CommissionScope, type FeeCharge, type FeeTypeOption,
+  type StaffInstalment, type StaffPlan, type StaffQualification,
 } from "@/lib/studentPayments";
 import { centsToInput, day, errorText, money, parseMoney, today } from "./format";
 
@@ -34,6 +35,39 @@ export function NoteModal({ target, current, label, onClose, onDone }: {
     run={async () => { await writeNote(target, note); onDone(note.trim() ? "Note saved." : "Note removed."); return ""; }}>
     <p className="rounded-md border border-amber-200 bg-amber-50 p-2 text-xs text-amber-950"><strong>Staff only.</strong> Accountant and Admin notes are never shown to the student or the agent.</p>
     <Field label="Note"><TextArea rows={4} maxLength={"instalmentId" in target ? 2000 : 4000} value={note} onChange={(e) => setNote(e.target.value)} /></Field>
+  </ActionModal>;
+}
+
+/** COMMISSION-IN-PLANS (owner 2026-12-11): turn commission off (or back on) for this instalment, this and the later ones, or every unbatched one;
+ *  CEO / RTO Manager, with a required reason and optional evidence. Logged in the plan's and the agency's history. */
+const COMMISSION_SCOPE: Record<CommissionScope, string> = {
+  this: "This instalment only", later: "This and all later instalments", unbatched: "All unbatched instalments",
+};
+export function CommissionModal({ plan, instalment, onClose, onDone }: { plan: StaffPlan; instalment: StaffInstalment; onClose: () => void; onDone: Done }) {
+  const on = plan.commission?.find((x) => x.id === instalment.id)?.on ?? false; const enable = !on;
+  const [scope, setScope] = useState<CommissionScope>("this"); const [reason, setReason] = useState(""); const [evidence, setEvidence] = useState("");
+  const label = instalment.kind === "charge" ? instalment.label ?? "charge" : `instalment ${instalment.n}`;
+  const missing = reason.trim().length < 3 ? "Reason" : "";
+  return <ActionModal title={`Commission ${enable ? "on" : "off"} · ${label}`} submit={enable ? "Turn commission on" : "Turn commission off"} ready={!missing} onClose={onClose}
+    run={async () => {
+      const r = await setInstalmentCommission(instalment.id, scope, enable, reason.trim(), evidence);
+      onDone([`Commission ${enable ? "on" : "off"} for ${r.changed} instalment${r.changed === 1 ? "" : "s"}.`,
+        r.skipped.length ? `Not changed: ${r.skipped.map((s) => `instalment ${s.seq} (${s.why})`).join(", ")}.` : "",
+        r.batches.length ? `Draft commission batch recalculated: ${r.batches.map((b) => `${b.displayName}${b.status === "cancelled" ? " (nothing left: cancelled)" : ""}`).join(", ")}; it is sent to the agency again.` : ""].filter(Boolean).join(" "));
+      return "";
+    }}>
+    <p className="text-sm text-foreground-700" data-testid="payments-commission-agency">{plan.commissionAgency ? `Agency: ${plan.commissionAgency}.` : "No agency on this enrolment: no commission is paid either way."}
+      {" "}Commission is now <strong>{on ? "on" : "off"}</strong> for this {instalment.kind === "charge" ? "charge" : "instalment"}.</p>
+    <fieldset className="space-y-1.5" data-testid="payments-commission-scope"><legend className="mb-1 text-sm font-semibold text-foreground-800">Which instalments</legend>
+      {(Object.keys(COMMISSION_SCOPE) as CommissionScope[]).map((k) => <label key={k} className="flex items-center gap-2 text-sm">
+        <input type="radio" name="commission-scope" value={k} checked={scope === k} onChange={() => setScope(k)} data-testid={`payments-commission-scope-${k}`} />{COMMISSION_SCOPE[k]}</label>)}
+    </fieldset>
+    <Field label="Reason" required hint='For example "Visa status changed". Logged with your name and the time.'>
+      <TextInput value={reason} maxLength={2000} onChange={(e) => setReason(e.target.value)} data-testid="payments-commission-reason" /></Field>
+    <Field label="Evidence (optional)"><TextArea rows={2} maxLength={2000} value={evidence} onChange={(e) => setEvidence(e.target.value)} placeholder="Document, letter or check this rests on"
+      data-testid="payments-commission-evidence" /></Field>
+    <p className="text-xs text-foreground-600">Instalments already in a locked commission batch never change: a correction goes through a variation. A draft batch holding a changed instalment is recalculated and must be sent to the agency again. The Standard 4 regulatory hold (Commission tab) still applies when commission is on.</p>
+    {missing ? <p className="text-sm text-red-700" data-testid="payments-commission-missing">Fill in: {missing}</p> : null}
   </ActionModal>;
 }
 

@@ -1,7 +1,7 @@
-// ACM-FR-03/04/11, ACM-009 (client 2026-12-10, CEO 10 Dec, client Q10): commission eligibility (qualification default OFF, then enrolment,
-// then instalment; CEO / RTO Manager), the regulatory rule library and Standard 4 / 7 records, reassignments (within the agency: SLIT admin;
+// ACM-FR-11, ACM-009 (client 2026-12-10, CEO 10 Dec, client Q10): the regulatory rule library and Standard 4 / 7 records, reassignments (within the agency: SLIT admin;
 // to another agency: RTO Manager then CEO in Approvals), and the compliance registers (submissions, sharing, service targets, retention,
-// benefits). Rules stay "unverified" until the RTO Manager / CEO verifies them; nothing here invents law.
+// benefits). Rules stay "unverified" until the RTO Manager / CEO verifies them; nothing here invents law. Commission eligibility is the payment
+// plan's switch since COMMISSION-IN-PLANS (owner 2026-12-11): the library plan, then each instalment on the student's Fees & payments.
 // rule-policy: technical acm-ui 2026-12-10 client (ACM): display and forms; every rule is checked by the acm_* functions.
 import { Link } from "react-router-dom";
 import { REG_OUTCOME, acmDo, aud, say } from "@/lib/acm";
@@ -9,39 +9,11 @@ import { ActionForm, Box, ErrorBox, Grid, Note, Pill, day, melbourneToday, num, 
 import { needs, useRoles } from "./roles";
 
 type Row = Record<string, any>;  
-const ONOFF = { on: { label: "Commissionable", tone: "success" }, off: { label: "Not commissionable", tone: "muted" } } as const;
 const RULE = { unverified: { label: "Unverified", tone: "warn" }, verified: { label: "Verified", tone: "success" }, retired: { label: "Retired", tone: "muted" } } as const;
 const GENERIC = { pending: { label: "Pending", tone: "warn" }, approved: { label: "Approved", tone: "success" }, rejected: { label: "Rejected", tone: "secondary" }, returned: { label: "Returned", tone: "accent" },
   cancelled: { label: "Cancelled", tone: "muted" }, draft: { label: "Draft", tone: "muted" }, submitted: { label: "Submitted", tone: "accent" }, accepted: { label: "Accepted", tone: "success" },
   running: { label: "Running", tone: "accent" }, paused: { label: "Paused", tone: "warn" }, met: { label: "Met", tone: "success" }, breached: { label: "Missed", tone: "secondary" },
   verified: { label: "Verified", tone: "success" }, unverified: { label: "Unverified (no disposal)", tone: "warn" }, open: { label: "Open", tone: "warn" }, closed: { label: "Closed", tone: "success" } } as const;
-const reasonOptions = (reasons: Row[] | undefined): [string, string][] => [["", "—"], ...(reasons ?? []).map((r) => [r.code, `${r.code} ${r.label}`] as [string, string])];
-
-export function EligibilityView() {
-  const roles = useRoles();
-  const q = useAcm<Row[]>("acm_eligibility_list");
-  const meta = useAcm<Row>("acm_admin_queues");
-  const who = needs(roles, "ceo", "rto_manager");
-  const reasons = reasonOptions(meta.data?.reasons);
-  return <div className="space-y-3">
-    <Note>Every Qualification starts NOT commissionable. Turn it on here; an enrolment or a single instalment can be set differently. The most specific setting wins (instalment, then enrolment, then Qualification). Turning one off needs its reason (NC02-NC06).</Note>
-    <div><ActionForm label="Enrolment or instalment exception" testId="acm-eligibility-exception" disabledWhy={who} fields={[
-      { key: "scope", label: "For", type: "select", options: [["enrolment", "An enrolment (Qualification of a student)"], ["instalment", "One instalment"]] }, { key: "target", label: "Enrolment / instalment id", required: true },
-      { key: "enabled", label: "Commissionable", type: "checkbox" }, { key: "reasonCode", label: "Reason (when not commissionable)", type: "select", options: reasons },
-      { key: "reason", label: "Explanation", type: "textarea", required: true }, { key: "evidence", label: "Evidence" }, { key: "effective", label: "Effective from", type: "date", initial: melbourneToday() }]}
-      onRun={(v) => acmDo("acm_eligibility_set", { p_scope: v.scope, p_target: str(v.target), p_enabled: Boolean(v.enabled), p_reason_code: str(v.reasonCode), p_reason: str(v.reason), p_evidence: str(v.evidence), p_effective: str(v.effective) })} /></div>
-    <ErrorBox text={q.error} />
-    <Grid testId="acm-eligibility" rows={q.data} rowKey={(r) => r.courseId} empty="No Qualifications." cols={[
-      { label: "Qualification", render: (r) => <><b>{r.code}</b> {r.title}<span className="block text-xs text-foreground-500">{r.status}</span></> },
-      { label: "Commission", render: (r) => <Pill map={ONOFF} value={r.eligibility?.enabled ? "on" : "off"} /> },
-      { label: "Last change", render: (r) => r.history?.[0] ? `${day(r.history[0].set_at)} ${r.history[0].set_by_name ?? ""}${r.history[0].reason_code ? ` · ${r.history[0].reason_code}` : ""}` : "Default (off)" },
-      { label: "", render: (r) => <span onClick={(e) => e.stopPropagation()}><ActionForm label={r.eligibility?.enabled ? "Turn off" : "Turn on"} variant={r.eligibility?.enabled ? "outline" : "primary"} testId={`acm-eligibility-${r.code}`} disabledWhy={who}
-        fields={[...(r.eligibility?.enabled ? [{ key: "reasonCode", label: "Reason", type: "select" as const, options: reasons.filter(([c]) => c !== "NC01"), required: true }] : []),
-          { key: "reason", label: "Explanation", type: "textarea", required: true }, { key: "evidence", label: "Evidence" }, { key: "effective", label: "Effective from", type: "date", initial: melbourneToday() }]}
-        onRun={(v) => acmDo("acm_eligibility_set", { p_scope: "qualification", p_target: r.courseId, p_enabled: !r.eligibility?.enabled, p_reason_code: str(v.reasonCode), p_reason: str(v.reason), p_evidence: str(v.evidence), p_effective: str(v.effective) })} /></span> },
-    ]} />
-  </div>;
-}
 
 export function RegulatoryView() {
   const roles = useRoles();

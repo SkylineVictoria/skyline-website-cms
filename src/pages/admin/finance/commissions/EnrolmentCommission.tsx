@@ -55,7 +55,9 @@ export default function EnrolmentCommission({ enrolmentId }: { enrolmentId: stri
     </Box>
 
     <Box title="Commission">
-      <p className="text-sm">Eligibility: <b>{d.eligibility?.enabled ? "Commissionable" : "Not commissionable"}</b> (set on the {d.eligibility?.scope ?? "qualification"}; default off). Change it in Finance › Commissions › Eligibility.</p>
+      {/* COMMISSION-IN-PLANS (owner 2026-12-11): eligibility is the payment plan's switch; the Standard 4 hold is separate and still applies */}
+      <p className="text-sm" data-testid="acm-plan-switch">Payment plan: <b>{d.eligibility?.scope === "none" ? "no payment plan yet (commission is held until one is assigned)" : d.eligibility?.enabled ? "Commission eligible" : "Not commission eligible"}</b>
+        {d.eligibility?.scope === "none" ? "" : " (the plan's switch; each instalment can differ: see the student's Fees & payments, where the CEO or RTO Manager changes it)"}. The Standard 4 regulatory hold applies even when it is on.</p>
       <Grid rows={d.transactions} rowKey={(t) => t.transactionId} empty="No commission transactions yet (only reconciled payments create them)." cols={[{ label: "Paid", render: (t) => day(t.paidAt) },
         { label: "Fee", render: (t) => `${COMPONENT[t.feeCategory] ?? say(t.feeCategory)}${t.instalmentSeq ? ` · instalment ${t.instalmentSeq}` : ""}` }, { label: "Received", render: (t) => aud(t.gross), className: "text-right" },
         { label: "Eligibility", render: (t) => <><Pill map={ELIGIBILITY} value={t.eligibility} />{t.reasonCode ? <span className="block text-xs text-foreground-500">{t.reasonCode}</span> : null}{t.hold ? <span className="block text-xs text-amber-700">{t.hold}</span> : null}</> },

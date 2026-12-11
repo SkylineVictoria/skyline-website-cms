@@ -47,9 +47,10 @@ export function PendingVariation({ variation, can, onChanged }: { variation: Pla
 
 export default function PlanHistory({ plan, can, onDecided }: { plan: StaffPlan; can: Can; onDecided: () => void }) {
   const past = plan.variations.filter((v) => v.status !== "pending" && v.status !== "returned");
-  if (!plan.versions.length && !past.length) return null;
+  const commission = plan.commissionLog ?? [];
+  if (!plan.versions.length && !past.length && !commission.length) return null;
   return <details className="rounded-lg border border-background-200 p-2 text-sm" data-testid="payments-history">
-    <summary className="cursor-pointer font-semibold text-foreground-900">Versions and variations ({plan.versions.length} version{plan.versions.length === 1 ? "" : "s"})</summary>
+    <summary className="cursor-pointer font-semibold text-foreground-900">Versions and variations ({plan.versions.length} version{plan.versions.length === 1 ? "" : "s"}{commission.length ? `, ${commission.length} commission change${commission.length === 1 ? "" : "s"}` : ""})</summary>
     {plan.acknowledgedVersion ? <p className="mt-1 text-xs text-foreground-600">The student acknowledged version {plan.acknowledgedVersion} on {when(plan.acknowledgedAt)}.</p>
       : plan.status !== "draft" ? <p className="mt-1 text-xs text-foreground-600">The student has not acknowledged the current version yet.</p> : null}
     {plan.looReviewNeeded ? <p className="mt-1 text-xs text-amber-900">An approved variation flagged the Letter of Offer / CoE for review (a task; nothing is changed in PRISMS).</p> : null}
@@ -63,6 +64,16 @@ export default function PlanHistory({ plan, can, onDecided }: { plan: StaffPlan;
         <p><Badge tone={v.status === "applied" ? "success" : "muted"}>{statusWords(v.status)}</Badge> {money(v.totalBeforeCents)} → {money(v.totalAfterCents)} · {v.reason}
           <span className="block text-xs text-foreground-500">{v.requestedBy ?? "—"} · {when(v.createdAt)}{v.needsApproval ? " · needed approval" : " · applied at once"}{v.appliedVersion ? ` · version ${v.appliedVersion}` : ""}</span></p>
         <ApprovalSteps steps={v.approvals} can={can} onDecided={onDecided} />
+      </li>)}</ul></div> : null}
+    {/* COMMISSION-IN-PLANS (owner 2026-12-11): who turned commission on or off, when, for which instalments, old -> new, why */}
+    {commission.length ? <div className="mt-3" data-testid="payments-commission-log"><p className="font-semibold">Commission changes</p>
+      <ul className="divide-y divide-background-100">{commission.map((c, k) => <li key={`${c.at}-${k}`} className="py-1.5">
+        <p><Badge tone={c.enabled ? "success" : "muted"}>Commission {c.enabled ? "on" : "off"}</Badge> {c.instalments.map((x) => x.kind === "charge" ? "charge" : `instalment ${x.seq}`).join(", ")}
+          <span className="text-foreground-600"> (was {c.enabled ? "off" : "on"}) · {c.scope === "this" ? "this instalment only" : c.scope === "later" ? "this and all later instalments" : "all unbatched instalments"}</span></p>
+        <p className="text-foreground-700">{c.reason}</p>
+        {c.evidence ? <p className="text-xs text-foreground-600">Evidence: {c.evidence}</p> : null}
+        {c.skipped?.length ? <p className="text-xs text-foreground-600">Not changed: {c.skipped.map((x) => `instalment ${x.seq} (${x.why})`).join(", ")}</p> : null}
+        <span className="block text-xs text-foreground-500">{c.by ?? "—"}{c.role ? ` (${ROLE[c.role] ?? c.role})` : ""} · {when(c.at)}</span>
       </li>)}</ul></div> : null}
   </details>;
 }

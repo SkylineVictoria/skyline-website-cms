@@ -471,7 +471,7 @@ function VisibilityTab({ id, vis, roles }: { id: string; vis: Row; roles: StaffR
 // ---------------------------------------------------------------------------------------------------------------- Risk & compliance
 const KINDS: [string, string][] = [["review", "Review"], ["complaint", "Complaint (restricted)"], ["incident", "Incident"], ["audit", "Audit"], ["training", "Training"], ["misconduct", "Misconduct"], ["corrective_action", "Corrective action"], ["declaration", "Declaration"], ["other", "Other"]];
 // ---------------------------------------------------------------------------------------------------------------- Users
-const HISTORY_TYPES: [string, string][] = [["", "All"], ["agreement", "Agreement"], ["rate", "Rate and GST"], ["visibility", "Visibility"], ["pause", "Pauses"], ["batch", "Batches and payments"], ["other", "Other"]];
+const HISTORY_TYPES: [string, string][] = [["", "All"], ["agreement", "Agreement"], ["rate", "Rate and GST"], ["visibility", "Visibility"], ["pause", "Pauses"], ["batch", "Batches and payments"], ["commission", "Commission on / off"], ["other", "Other"]];
 const HISTORY_WORDS: Record<string, string> = {
   agreement_seeded: "Agreement version created from the signed P06", agreement_saved: "Agreement version recorded", agreement_activated: "Agreement version activated",
   agreement_superseded: "Agreement version superseded", agreement_not_in_force: "Agreement version set not in force", agreement_extended: "Temporary extension (CEO)",
@@ -479,10 +479,14 @@ const HISTORY_WORDS: Record<string, string> = {
   agreement_recovery_set: "Recovery authority set", agreement_suspended: "Agreement suspended", agreement_terminated: "Agreement terminated", agreement_active: "Agreement reinstated",
   rate_saved: "Rate version saved", rate_confirmed: "Rate confirmed (CEO)", rate_withdrawn: "Rate withdrawn", tax_saved: "GST profile saved", tax_verified: "GST choice in force",
   visibility_changed: "Portal visibility changed", business_activated: "Business set Active", business_deactivated: "Business set Inactive (paused)",
+  commission_on: "Commission turned on (payment plan)", commission_off: "Commission turned off (payment plan)", eligibility_set: "Commission eligibility set (before payment plans)",
   batch_locked: "Batch approved and locked", batch_submitted: "Batch sent for approval", batch_generated: "Batch generated", batch_disputed: "Batch disputed", batch_cancelled: "Batch cancelled",
 };
 const historyWhat = (r: Row) => { const x = (r.detail ?? {}) as Row; return [x.version ? `v${x.version}` : null, x.status ? say(x.status) : null, x.gst ? TAX_TREATMENT[x.gst] ?? say(x.gst) : null,
-  x.from ? `from ${day(x.from)}` : null, x.end ? `to ${day(x.end)}` : null, x.name ?? null].filter(Boolean).join(" · "); };
+  x.from ? `from ${day(x.from)}` : null, x.end ? `to ${day(x.end)}` : null, x.name ?? null,
+  // COMMISSION-IN-PLANS: the student, the plan and the instalments a commission switch change covered
+  x.student ?? null, x.plan ?? null, Array.isArray(x.instalments) && x.instalments.length ? `instalment${x.instalments.length === 1 ? "" : "s"} ${x.instalments.map((i: Row) => i.seq).join(", ")}` : null,
+  r.action === "commission_on" || r.action === "commission_off" ? (x.scope === "later" ? "this and all later" : x.scope === "unbatched" ? "all unbatched" : "this instalment only") : null].filter(Boolean).join(" · "); };
 function HistoryBox({ id }: { id: string }) {
   const [type, setType] = useState("");
   const q = useAcm<Row[]>("acm_agency_history", { p_agency: id, p_type: type || null });

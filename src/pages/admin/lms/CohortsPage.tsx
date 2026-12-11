@@ -16,6 +16,7 @@ import AssignBatchDrawer from "@/pages/admin/lms/AssignBatchDrawer";
 import BatchCalendarEditor, { type DraftDates } from "./BatchCalendarEditor";
 import CatchUpUnitEdit from "@/pages/admin/lms/CatchUpUnitEdit";
 import BatchDelivery from "@/pages/admin/lms/BatchDelivery";
+import { BatchNowNext, BatchStudentsPanel } from "@/pages/admin/lms/BatchRollingPanels";
 import ParallelWeekForm from "@/pages/admin/lms/ParallelWeekForm";
 import AddBatchDrawer from "@/pages/admin/lms/AddBatchDrawer";
 import BatchStudentsDialog from "@/pages/admin/lms/BatchStudentsDialog";
@@ -280,10 +281,13 @@ export default function CohortsPage({ focusBatch, embedded }: { focusBatch?: str
   };
   // SHRINK-COLUMNS (owner, 2026-12-02: "allow me to shrink all verticals"): Courses, Intakes and Batches fold to a thin strip; remembered.
   // BATCH-DETAIL-TABS (owner, 2026-12-03: "two views with a button: Session weekly timetable and Sessions delivered, not one after the other").
-  const [detailView, setDetailView] = useState<"week" | "delivered" | "calendar">(() => {
+  // ROLLING-BATCH-VIEW (owner, 2026-12-11: "In place of this make student in batch with other changes"): Now & next (Regular, rolling),
+  // Students in batch (in place of Sessions delivered, which opens from its button in a drawer), the weekly timetable and the unit calendar.
+  const [detailView, setDetailView] = useState<"now" | "students" | "week" | "calendar">(() => {
     const v = placeAtLoad.current.get("view");
-    return v === "delivered" || v === "calendar" ? v : "week";
+    return v === "students" || v === "delivered" ? "students" : v === "calendar" || v === "week" ? v : "now";
   });
+  const [deliveryOf, setDeliveryOf] = useState<{ id: string; title: string } | null>(null);
   // BATCH-STUDENTS-POPUP (owner, 2026-12-03): the student count on a batch opens its students and their enrolment view.
   const [studentsOf, setStudentsOf] = useState<{ id: string; title: string } | null>(null);
   // COHORTS-DEFAULT-VIEW (owner 2026-12-10: "make this the default view, don't open all"): the page always opens with Courses shown and the
@@ -296,10 +300,12 @@ export default function CohortsPage({ focusBatch, embedded }: { focusBatch?: str
     const next = { ...m, ...Object.fromEntries(up.map((x) => [x, v])) };
     return next;
   });
-  const strip = (label: string, open: () => void) => <div className="flex flex-col items-center gap-2 rounded-xl border border-background-200 bg-background-50 py-2 shadow-sm lg:min-h-[12rem]">
-    <button type="button" onClick={open} title={`Show ${label}`} aria-label={`Show ${label}`} className="rounded-md p-1 text-foreground-600 hover:bg-background-100"><i className="ri-arrow-right-s-line text-lg" aria-hidden="true" /></button>
-    <span className="text-[11px] font-semibold uppercase tracking-wide text-foreground-500 [writing-mode:vertical-rl]">{label}</span>
-  </div>;
+  // ROLLING-BATCH-VIEW (2026-12-11): on a phone a folded column is one short row, not a tall strip.
+  const strip = (label: string, open: () => void) => <button type="button" onClick={open} title={`Show ${label}`} aria-label={`Show ${label}`}
+    className="flex w-full flex-row items-center gap-2 rounded-xl border border-background-200 bg-background-50 px-3 py-2 text-left shadow-sm hover:bg-background-100 lg:min-h-[12rem] lg:w-auto lg:flex-col lg:px-0">
+    <i className="ri-arrow-right-s-line text-lg text-foreground-600" aria-hidden="true" />
+    <span className="text-[11px] font-semibold uppercase tracking-wide text-foreground-500 lg:[writing-mode:vertical-rl]">{label}</span>
+  </button>;
   const foldBtn = (k: "courses" | "intakes" | "batches") => <button type="button" onClick={() => shrink(k, true)} title="Shrink this column" aria-label={`Shrink ${k}`}
     className="rounded p-0.5 text-foreground-400 hover:bg-background-100 hover:text-foreground-700"><i className="ri-arrow-left-s-line" aria-hidden="true" /></button>;
   const [ready, setReady] = useState<Record<string, boolean> | null>(null);
@@ -324,7 +330,7 @@ export default function CohortsPage({ focusBatch, embedded }: { focusBatch?: str
     const side = course ? pickIntake[course] ?? (has("coe") || !has("voe") ? "coe" : "voe") : undefined;
     const grp = course && side ? cohortGroups.find((x) => x.courseId === course && x.calendar === side) : undefined;
     put("course", course || undefined); put("side", side); put("group", grp?.id); put("item", grp ? pickItem[grp.id] : undefined);
-    put("view", detailView === "week" ? undefined : detailView);
+    put("view", detailView === "now" ? undefined : detailView);
     // a one-time link (?batch=, ?newBatch=) has done its job once the admin moves on
     if (course) { q.delete("batch"); q.delete("newBatch"); q.delete("cal"); }
     const now = window.location.pathname + window.location.search + window.location.hash;
@@ -734,6 +740,8 @@ export default function CohortsPage({ focusBatch, embedded }: { focusBatch?: str
           if (!l?.c) return null;
           const c = l.c;
           const held = !!inactive[c.id];
+          // Now & next and the unit calendar are a Regular batch's; other batches open on their students
+          const view = c.type !== "regular" && (detailView === "now" || detailView === "calendar") ? (detailView === "now" ? "students" : "week") : detailView;
           const act = "inline-flex items-center gap-1 rounded-md border border-background-300 bg-background-50 px-2 py-1 text-xs font-semibold text-foreground-800 hover:bg-background-100 disabled:opacity-50";
           return <>
             <div className="mb-3 flex flex-wrap items-center gap-2">
@@ -742,7 +750,9 @@ export default function CohortsPage({ focusBatch, embedded }: { focusBatch?: str
               {/* // rule-policy: technical batch-problem-flags 2026-12-10 owner (BATCH-PROBLEM-FLAGS): display only; no configurable value. */}
               {problems.byBatch[c.id] ? <span data-testid="batch-needs-fix" className="inline-flex items-center gap-1 rounded-full bg-red-600 px-2 py-0.5 text-[11px] font-bold text-white" title="Pick a trainer / room in the week's red boxes">
                 <i className="ri-error-warning-line" aria-hidden="true" />Needs fixing: {problemText(problems.byBatch[c.id])}</span> : null}
-              <span className="text-xs text-foreground-500">{c.start ? fmt(c.start) : "—"} – {c.end ? fmt(c.end) : "—"}</span>
+              {/* // rule-policy: technical rolling-batch-view 2026-12-11 owner (ROLLING-BATCH-VIEW): a Regular batch rolls: its dates are the calendar's reach; layout only, no configurable value. */}
+              {c.type === "regular" ? <span className="text-xs text-foreground-500" data-testid="batch-rolling"><span className="mr-1 rounded-full bg-sky-100 px-2 py-0.5 text-[11px] font-semibold text-sky-900">Rolling</span>from {c.start ? fmt(c.start) : "—"} · calendar to {c.end ? fmt(c.end) : "—"}</span>
+                : <span className="text-xs text-foreground-500">{c.start ? fmt(c.start) : "—"} – {c.end ? fmt(c.end) : "—"}</span>}
               {/* // rule-policy: technical parallel-batches 2026-12-02 owner (PARALLEL-BATCHES): seats shown and edited; the server checks them when placing. No configurable value. */}
               {/* PARALLEL-BATCHES (owner, 2026-12-02): Allowed / Filled, and the batch's seats (blank: its room's capacity) */}
               <span className={`flex flex-1 flex-wrap items-center gap-2${lockCls(c)}`} inert={needsStaff(c) || undefined}>
@@ -765,6 +775,9 @@ export default function CohortsPage({ focusBatch, embedded }: { focusBatch?: str
                 {/* BATCH-DRAWER (owner 2026-12-09): the batch drawer (Overview, Students, Classes, Units, Room and trainer, History). */}
                 <Link to={`/admin/lms/batch/${c.id}`} className={act} data-testid="open-batch-drawer"><i className="ri-layout-right-line" aria-hidden="true" />Open batch</Link>
                 <button type="button" className={act} onClick={() => { setOpenTab("units"); setSelected(c.id); }} title="Units plan, students and exceptions"><i className="ri-team-line" aria-hidden="true" />Units &amp; students</button>
+                {/* // rule-policy: technical rolling-batch-view 2026-12-11 owner (ROLLING-BATCH-VIEW): read-only view of who is in the batch and its unit runs; layout only, no configurable value. */}
+                <button type="button" className={act} onClick={() => setDeliveryOf({ id: c.id, title: c.name || l.kind })} data-testid="batch-delivery-open" title="Hours delivered per unit, and classes to reschedule">
+                  <i className="ri-checkbox-circle-line" aria-hidden="true" />Classes delivered</button>
               </span>
               </span>
             </div>
@@ -779,10 +792,12 @@ export default function CohortsPage({ focusBatch, embedded }: { focusBatch?: str
             {needsStaff(c) ? null : <div className="mb-3"><BatchResourcesPanel key={c.id} batchId={c.id} canManage={canManage} cards={false} onChanged={() => setStaffTick((n) => n + 1)} /></div>}
             {/* // rule-policy: technical batch-detail-tabs 2026-12-03 owner (BATCH-DETAIL-TABS): two views of the batch behind tabs; layout only, no configurable value. */}
             <div className="mb-3 inline-flex rounded-lg border border-background-300 bg-background-100 p-0.5" role="tablist" aria-label="Batch view">
-              {([["week", "ri-calendar-schedule-line", "Session weekly timetable"], ["delivered", "ri-checkbox-circle-line", "Sessions delivered"],
+              {/* // rule-policy: technical rolling-batch-view 2026-12-11 owner (ROLLING-BATCH-VIEW): Now & next and the unit calendar for a Regular (rolling) batch; layout only, no configurable value. */}
+              {([...(c.type === "regular" ? [["now", "ri-play-circle-line", "Now & next"] as const] : []), ["students", "ri-team-line", "Students in batch"] as const,
+                ["week", "ri-calendar-schedule-line", "Session weekly timetable"] as const,
                 ...(c.type === "regular" ? [["calendar", "ri-calendar-2-line", "Unit calendar"] as const] : [])] as const).map(([id, icon, label]) =>
-                <button key={id} type="button" role="tab" aria-selected={detailView === id} onClick={() => setDetailView(id)}
-                  className={`inline-flex items-center gap-1.5 rounded-md px-3 py-1.5 text-sm font-semibold ${detailView === id ? "bg-white text-primary-800 shadow-sm" : "text-foreground-600 hover:text-foreground-900"}`}>
+                <button key={id} type="button" role="tab" aria-selected={view === id} onClick={() => setDetailView(id)}
+                  className={`inline-flex items-center gap-1.5 rounded-md px-3 py-1.5 text-sm font-semibold ${view === id ? "bg-white text-primary-800 shadow-sm" : "text-foreground-600 hover:text-foreground-900"}`}>
                   <i className={icon} aria-hidden="true" />{label}</button>)}
             </div>
             {/* BATCH-WEEK-EDIT (owner, 2026-12-02): the batch's own week; a Regular batch's can be changed (Edit week). */}
@@ -790,7 +805,10 @@ export default function CohortsPage({ focusBatch, embedded }: { focusBatch?: str
             {/* BATCH-OWN-CALENDAR (owner, 2026-12-06: "custom calendar is greyed out; let the admin fix the unit-wise schedule, the same view as
                 the master, but this batch can have its own"): the Regular batch's units by cycle in the master calendar's view; with its own
                 calendar the admin moves units and changes start / end dates (the units after it follow, as on the master). */}
-            {detailView === "calendar" && c.type === "regular" ? <section className="space-y-2" aria-label="Unit calendar" data-testid="batch-unit-calendar">
+            {/* // rule-policy: technical rolling-batch-view 2026-12-11 owner (ROLLING-BATCH-VIEW): read-only view of who is in the batch and its unit runs; layout only, no configurable value. */}
+            {view === "now" ? <BatchNowNext key={`n-${c.id}`} batchId={c.id} seats={seats[c.id]?.allowed ?? null} calendarEnd={c.end} />
+            : view === "students" ? <BatchStudentsPanel key={`s-${c.id}`} batchId={c.id} />
+            : view === "calendar" ? <section className="space-y-2" aria-label="Unit calendar" data-testid="batch-unit-calendar">
               {/* // rule-policy: technical batch-calendar-choice 2026-12-06 owner (BATCH-OWN-CALENDAR): follow the master or keep its own calendar; the server checks it. No configurable value. */}
               {/* REGULAR-FOLLOWS-MASTER (owner, 2026-12-08: "a Regular batch always follows the master; when the master dates change the batch follows;
                   no custom schedule option for now"): no calendar choice; a batch that still has its own calendar can only go back to the master. */}
@@ -801,10 +819,7 @@ export default function CohortsPage({ focusBatch, embedded }: { focusBatch?: str
               </div>
               <BatchCalendarEditor key={`${c.id}:${ownCal[c.id] ? "own" : "master"}`} batchId={c.id} canEdit={canManage && !!ownCal[c.id]} onSaved={() => void load()} />
             </section>
-            : detailView === "week" || (detailView === "calendar" && c.type !== "regular") ? <BatchWeekPanel key={c.id} batchId={c.id} canManage={canManage} end={c.end} onSaved={load} hideResources />
-            /* CLASS-DELIVERY (owner, 2026-12-02): the batch's classes delivered, day by day, with Punch in. */
-            : <section className="rounded-lg border border-background-200 p-3" aria-label="Sessions delivered">
-              <BatchDelivery key={`d-${c.id}`} batchId={c.id} /></section>}
+            : <BatchWeekPanel key={c.id} batchId={c.id} canManage={canManage} end={c.end} onSaved={load} hideResources />}
             </div>}
           </>;
         })()}
@@ -1100,6 +1115,10 @@ export default function CohortsPage({ focusBatch, embedded }: { focusBatch?: str
       {addBatchFor ? <AddBatchDrawer groupId={addBatchFor} onClose={closeAddBatch} onCreated={(made) => {
         const g = addBatchFor; closeAddBatch(); setPickItem((m) => ({ ...m, [g]: made.batchId }));
         setNotice(`${made.name} made with ${made.classes} classes, the same days and units as the first batch.`); void load(); }} /> : null}
+      {/* // rule-policy: technical rolling-batch-view 2026-12-11 owner (ROLLING-BATCH-VIEW): read-only view of who is in the batch and its unit runs; layout only, no configurable value. */}
+      {/* CLASS-DELIVERY (owner, 2026-12-02) in a drawer (ROLLING-BATCH-VIEW 2026-12-11): hours delivered per unit and classes to reschedule. */}
+      {deliveryOf ? <Drawer title={`Classes delivered · ${deliveryOf.title}`} onClose={() => setDeliveryOf(null)} testId="batch-delivery-drawer">
+        <BatchDelivery batchId={deliveryOf.id} /></Drawer> : null}
       {studentsOf ? <BatchStudentsDialog batchId={studentsOf.id} title={studentsOf.title} onClose={() => { setStudentsOf(null); void load(); }} /> : null}
       {(() => {
         const code = courses.find((c) => c.id === assignFor)?.code ?? "";

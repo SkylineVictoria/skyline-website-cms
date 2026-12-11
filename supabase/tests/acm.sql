@@ -7,7 +7,7 @@ do $hosted_guard$ begin if (select system_identifier from pg_control_system()) =
 -- denial, the CEO's cross-agency reassignment (RTO Manager then CEO) and the client clarifications of 10 Dec (Q2 recovery authority,
 -- Q3 cycles and invoice terms, Q4 AUD, Q10 Standard 4 previous-study rule with its own UAT cases). Fixtures only; rolled back.
 -- Run: node scripts/lab/staff-lab.mjs sql
-select plan(249);
+select plan(273);
 
 create temp table t(k text primary key, v text);
 grant all on t to public;
@@ -851,6 +851,12 @@ insert into public.agency_onboarding(id, agency_id, agent_id, request_id, kind, 
  ('c9a00000-0000-0000-0000-000000000005', 'c8a00000-0000-0000-0000-000000000005', 'c9b00000-0000-0000-0000-000000000005', 'c9c00000-0000-0000-0000-000000000005', 'business', 2, null, null, '{}', '2026-01-01', '2027-12-31'),
  ('c9a00000-0000-0000-0000-000000000006', 'c8a00000-0000-0000-0000-000000000006', 'c9b00000-0000-0000-0000-000000000006', 'c9c00000-0000-0000-0000-000000000006', 'business', 2, null, null, '{"agent_gst_registered": "No"}', '2026-01-01', '2027-12-31');
 update public.agency_onboarding set signed_at = '2026-01-02 10:00+11' where id::text like 'c9a00000-%';
+-- ACM-AGREEMENTS-ESIGN: the agency's own signature is not an agreement in force; the version comes when SLIT has signed too (status 'signed')
+select is((select count(*)::int from public.acm_agreements where agency_id::text like 'c8a00000-0000-0000-0000-00000000000_' and onboarding_id::text like 'c9a00000-%'), 0,
+  'ESIGN the agency signing its P06 alone makes no agreement version (SLIT has not signed)');
+update public.agency_onboarding set status = 'signed' where id::text like 'c9a00000-%';
+select is((select count(*)::int from public.acm_agreements where onboarding_id::text like 'c9a00000-%' and base_status = 'active'), 3, 'ESIGN a fully signed P06 creates and activates its agreement version');
+select is((select string_agg(distinct recovery_authority, ',') from public.acm_agreements where onboarding_id::text like 'c9a00000-%'), 'unclear', 'ESIGN the P06 (April 2026) has no recovery clause: recovery stays unclear (Business Rule)');
 select is((select rv.status || ':' || rv.source || ':' || c.percent from public.acm_rate_versions rv join public.acm_rate_categories c on c.rate_version_id = rv.id and c.category = 'tuition'
   where rv.agency_id = 'c8a00000-0000-0000-0000-000000000004'), 'confirmed:f04:30.00', 'CEO 10 Dec the signed F04 rate (30%) is seeded CONFIRMED, not a draft');
 select is((select rv.status || ':' || c.percent from public.acm_rate_versions rv join public.acm_rate_categories c on c.rate_version_id = rv.id and c.category = 'tuition'
@@ -909,6 +915,63 @@ select is((select array_agg(k order by k) from jsonb_object_keys(public.acm_agen
 select is((public.acm_agency_money('c8a00000-0000-0000-0000-000000000007')->>'waiting')::numeric, 0::numeric, 'MONEY an agency with no commission shows 0 waiting');
 select pg_temp.as_user(pg_temp.v('u_editor'));
 select matches(pg_temp.probe($$select public.acm_agency_money('c8a00000-0000-0000-0000-000000000001')$$), '^refused: Commission data is for SLIT finance roles', 'MONEY refused without a finance role');
+select pg_temp.as_postgres();
+
+-- ================================================================================================ ACM-AGREEMENTS-ESIGN (owner 2026-12-11)
+-- one pause rule: the agent portal / invitations status (agency_effective_status) is the applications check
+select is((select public.agency_effective_status(g) from public.agencies g where g.id = 'c8a00000-0000-0000-0000-000000000009'), 'Active', 'ESIGN a commission agreement counts as signed for the agency portal sign-in too');
+insert into public.business_documents(business_id, kind, file_name, storage_path, uploaded_by) select pg_temp.v('B'), 'agent_agreement', 'old-copy.pdf', pg_temp.s('B') || '/old-copy.pdf', null;
+select ok(public.acm_agency_blocked_reason(pg_temp.v('B')) like '%agreement with SLIT is terminated%', 'ESIGN one rule: a terminated agreement pauses the agency even with an uploaded copy on file');
+select is((select public.agency_effective_status(g) from public.agencies g where g.id = pg_temp.v('B')), 'Active', 'ESIGN a paused agency still signs in to its portal (students, commissions, drafts)');
+select ok((select bool_and(pg_get_functiondef(p.oid) like '%acm_agency_blocked_reason(a.agency_id)%') from pg_proc p where p.oid in ('public.portal_wizard_invite_begin'::regproc, 'public.portal_wizard_invite_accept'::regproc)),
+  'ESIGN one rule: the student invitation (send and open) checks the pause rule for drafts');
+-- one version in force
+select pg_temp.as_user(pg_temp.v('u_admin'));
+select pg_temp.put('agI2', public.acm_agreement_save('c8a00000-0000-0000-0000-000000000009', jsonb_build_object('signedAt', pg_temp.today(), 'startDate', pg_temp.today(), 'endDate', pg_temp.today() + 730, 'activate', true))->>'id');
+select pg_temp.as_postgres();
+select is((select base_status || ':' || (end_date = pg_temp.today() - 1) || ':' || (superseded_by = pg_temp.v('agI2')) from public.acm_agreements where id = pg_temp.v('agI')), 'superseded:true:true',
+  'ESIGN when a version starts the older one is superseded, its end date the day before the new start');
+select is((public.acm_current_agreement('c8a00000-0000-0000-0000-000000000009')).id, pg_temp.v('agI2'), 'ESIGN one version in force: the new one');
+select ok(exists (select 1 from public.acm_audit where action = 'agreement_superseded' and entity_id = pg_temp.s('agI')), 'ESIGN the supersede is logged');
+select pg_temp.as_user(pg_temp.v('u_admin'));
+select pg_temp.put('agI3', public.acm_agreement_save('c8a00000-0000-0000-0000-000000000009', jsonb_build_object('signedAt', pg_temp.today(), 'startDate', pg_temp.today() + 400, 'endDate', pg_temp.today() + 900, 'activate', true))->>'id');
+select pg_temp.as_postgres();
+select is((select public.acm_agreement_status(a) from public.acm_agreements a where a.id = pg_temp.v('agI2')), 'active', 'ESIGN a version starting later supersedes nothing until it starts');
+-- commission keeps its version
+select ok(exists (select 1 from public.acm_transactions where agreement_id is not null), 'ESIGN a commission transaction records the agreement version it was calculated with');
+update public.acm_transactions set agreement_id = pg_temp.v('agI2') where id = (select id from public.acm_transactions where agreement_id is not null order by created_at limit 1);
+select is((select count(*)::int from public.acm_transactions where agreement_id = pg_temp.v('agI2')), 0, 'ESIGN the recorded version never changes');
+-- renewal for signature: from the agreement in force, to the active agency admin; Cancel closes it
+insert into public.agents(id, business_id, full_name, email, role, status) values ('c9b00000-0000-0000-0000-000000000009', 'c8a00000-0000-0000-0000-000000000009', 'ZZ ACM Admin I', 'acm.admin9@example.test', 'agency_admin', 'Active');
+select pg_temp.as_user(pg_temp.v('u_admin'));
+select pg_temp.put('ren', public.acm_agreement_renewal_start('c8a00000-0000-0000-0000-000000000009')->>'onboardingId');
+select pg_temp.as_postgres();
+select is((select stage || ':' || (renewal_of_agreement = pg_temp.v('agI2')) || ':' || (commencement_date = pg_temp.today() + 731) from public.agency_onboarding where id = pg_temp.v('ren')), 'references_approved:true:true',
+  'ESIGN Send renewal for signature: a renewal of the version in force, from the day after it ends, ready for the P06');
+select pg_temp.as_user(pg_temp.v('u_admin'));
+select is(public.acm_agreement_renewal_start('c8a00000-0000-0000-0000-000000000009')->>'already', 'true', 'ESIGN a second click reuses the open renewal');
+select pg_temp.as_postgres();
+select is((select public.acm_agreement_status(a) from public.acm_agreements a where a.id = pg_temp.v('agI2')), 'renewal', 'ESIGN the agreement shows the renewal sent for signature');
+select pg_temp.as_user(pg_temp.v('u_admin'));
+select matches(pg_temp.probe(format($$select public.acm_onboarding_cancel(%L, 'no')$$, pg_temp.s('ren'))), '^refused: Give the reason', 'ESIGN Cancel needs a reason');
+select is(public.acm_onboarding_cancel(pg_temp.v('ren'), 'Sent by mistake (fixture)')->>'stage', 'cancelled', 'ESIGN Cancel closes the open renewal');
+select pg_temp.as_postgres();
+select is((select public.acm_agreement_status(a) from public.acm_agreements a where a.id = pg_temp.v('agI2')), 'active', 'ESIGN after Cancel the agreement is back to active');
+select pg_temp.as_user(pg_temp.v('u_admin'));
+select pg_temp.put('ren2', public.acm_agreement_renewal_start('c8a00000-0000-0000-0000-000000000009')->>'onboardingId');
+select pg_temp.as_postgres();
+update public.agency_onboarding set stage = 'agreement_signed', status = 'signed', signed_at = now() where id = pg_temp.v('ren2');
+select is((select a.version || ':' || a.base_status || ':' || (a.renewal_of = pg_temp.v('agI2')) || ':' || (a.start_date = pg_temp.today() + 731) from public.acm_agreements a where a.onboarding_id = pg_temp.v('ren2')),
+  '4:active:true:true', 'ESIGN the signed renewal P06 creates the next version, starting the day after the current one ends');
+select ok((select activated_at is not null from public.agency_onboarding where id = pg_temp.v('ren2')), 'ESIGN a signed renewal needs no Activate (the business is already active)');
+-- the CEO extension letter: the template is installed; only its own letter is linked
+select is((select jsonb_array_length(roles) || ':' || kind || ':' || status from hr.sign_templates where system_key = 'acm_agreement_extension_letter' and deleted_at is null), '2:text:active',
+  'ESIGN the Agreement extension letter template: the CEO signs, then the agency admin');
+select pg_temp.as_user(pg_temp.v('u_ceo'));
+select public.acm_agreement_extend(pg_temp.v('agA'), pg_temp.today() + 2000, 'Renewal being signed (fixture)', 'CEO email 11 Dec');
+select matches(pg_temp.probe(format($$select public.acm_agreement_extension_letter(%L, gen_random_uuid())$$, pg_temp.s('agA'))), '^refused: The letter is not this agency', 'ESIGN only the agency''s extension letter is linked');
+select pg_temp.as_user(pg_temp.v('u_admin'));
+select matches(pg_temp.probe(format($$select public.acm_agreement_extension_letter(%L, gen_random_uuid())$$, pg_temp.s('agA'))), '^refused: ', 'ESIGN only the CEO links the extension letter');
 select pg_temp.as_postgres();
 
 select * from finish();

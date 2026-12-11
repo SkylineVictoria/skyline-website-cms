@@ -7,7 +7,7 @@ do $hosted_guard$ begin if (select system_identifier from pg_control_system()) =
 -- denial, the CEO's cross-agency reassignment (RTO Manager then CEO) and the client clarifications of 10 Dec (Q2 recovery authority,
 -- Q3 cycles and invoice terms, Q4 AUD, Q10 Standard 4 previous-study rule with its own UAT cases). Fixtures only; rolled back.
 -- Run: node scripts/lab/staff-lab.mjs sql
-select plan(308);
+select plan(329);
 
 create temp table t(k text primary key, v text);
 grant all on t to public;
@@ -230,7 +230,7 @@ select pg_temp.as_postgres();
 select is(public.acm_agreement_status(public.acm_current_agreement(pg_temp.v('C'))), 'expired', 'UAT-001 an agreement past its end date is expired');
 select is(pg_temp.hint($$insert into public.enrollment_applications(agency_id, status, data) values ('c8a00000-0000-0000-0000-000000000003', 'draft', '{}')$$), 'agreement_blocked',
   'UAT-001 / AUT-006 an expired agreement blocks new applications from that agency (clear message)');
-select ok(public.acm_agency_blocked_reason(pg_temp.v('C')) like '%expired, so new applications cannot be submitted%', 'UAT-001 the block message says why');
+select ok(public.acm_agency_blocked_reason(pg_temp.v('C')) like 'Agreement expired on %: renewal not signed.%', 'UAT-001 the block message says why');
 select is(pg_temp.probe($$insert into public.enrollment_applications(agency_id, status, data) values ('c8a00000-0000-0000-0000-000000000001', 'draft', '{}')$$), 'accepted',
   'UAT-001 an agency with an active agreement can start applications');
 select pg_temp.as_user(pg_temp.v('u_admin'));
@@ -1132,6 +1132,79 @@ select pg_temp.put('e_hold', (select k from unnest(array['e1', 'e3', 'e4', 'e5',
 select is((public.acm_commission_switch(null, pg_temp.v('i2'))->>'enabled') || ':' || (public.acm_decide(pg_temp.v('A'), 'course-acm', pg_temp.v(pg_temp.s('e_hold')), pg_temp.v('i2'), 'tuition', 1000, pg_temp.today())->>'status'),
   'true:held', 'PLANS Standard 4: a pending assessment holds commission even with the instalment switch ON');
 select is(public.acm_commission_switch(gen_random_uuid(), null)->>'scope', 'none', 'PLANS a receipt with no payment plan yet has no switch (held until a plan is assigned)');
+
+-- ================================================================================================ AGREEMENT-PERIOD-RENEWAL (owner 2026-12-11)
+insert into public.agencies(id, name, code, registration_number, status) values
+ ('c8a00000-0000-0000-0000-0000000000b1', 'ZZ ACM Agency P (period)', 'ZZ-ACM-P', 'PREG-00B1', 'Active'),
+ ('c8a00000-0000-0000-0000-0000000000b2', 'ZZ ACM Agency Q (expired)', 'ZZ-ACM-Q', 'QREG-00B2', 'Active'),
+ ('c8a00000-0000-0000-0000-0000000000b3', 'ZZ ACM Agency R (reminder)', 'ZZ-ACM-R', 'RREG-00B3', 'Active');
+select pg_temp.as_user(pg_temp.v('u_admin'));
+select pg_temp.put('agP', public.acm_agreement_save('c8a00000-0000-0000-0000-0000000000b1', jsonb_build_object('signedAt', pg_temp.today() - 700, 'startDate', pg_temp.today() - 700, 'endDate', pg_temp.today() + 20, 'activate', true))->>'id');
+select pg_temp.put('agQ', public.acm_agreement_save('c8a00000-0000-0000-0000-0000000000b2', jsonb_build_object('signedAt', pg_temp.today() - 800, 'startDate', pg_temp.today() - 800, 'endDate', pg_temp.today() - 3, 'activate', true))->>'id');
+select pg_temp.put('agR', public.acm_agreement_save('c8a00000-0000-0000-0000-0000000000b3', jsonb_build_object('signedAt', pg_temp.today() - 600, 'startDate', pg_temp.today() - 600, 'endDate', pg_temp.today() + 30, 'activate', true))->>'id');
+select pg_temp.as_postgres();
+insert into public.agents(id, business_id, full_name, email, role, status) values
+ ('c9b00000-0000-0000-0000-0000000000b1', 'c8a00000-0000-0000-0000-0000000000b1', 'ZZ ACM Admin P', 'acm.adminp@example.test', 'agency_admin', 'Active'),
+ ('c9b00000-0000-0000-0000-0000000000b3', 'c8a00000-0000-0000-0000-0000000000b3', 'ZZ ACM Admin R', 'acm.adminr@example.test', 'agency_admin', 'Active');
+select pg_temp.as_user(pg_temp.v('u_admin'));
+-- 1. the period staff set: defaults, their own end date, checks
+select is(public.acm_agreement_period('c8a00000-0000-0000-0000-0000000000b1') - 'current' - 'termYears',
+  jsonb_build_object('startDate', pg_temp.today() + 21, 'endDate', public.agent_agreement_expiry(pg_temp.today() + 21), 'version', 2, 'renewal', false),
+  'PERIOD defaults: from the day after the current end to the day before + 2 years, the next version number');
+select is(public.acm_agreement_period_check(date '2027-01-01', null), date '2028-12-31', 'PERIOD the end defaults to the day before start + agents.agreement_term_years');
+select is(public.acm_agreement_period_check(date '2027-01-01', date '2028-06-30'), date '2028-06-30', 'PERIOD staff may set another end date');
+select matches(pg_temp.probe($$select public.acm_agreement_period_check(date '2027-01-01', date '2026-12-31')$$), '^refused: The agreement end date must be after its start date', 'PERIOD an end before the start is refused');
+select matches(pg_temp.probe($$select public.acm_agreement_period_check(date '2027-01-01', date '2037-01-02')$$), '^refused: The agreement period is at most 10 years', 'PERIOD at most 10 years');
+-- 2. Send renewal for signature: the renewal onboarding carries the default period and the version the P06 prints
+select pg_temp.put('renP', public.acm_agreement_renewal_start('c8a00000-0000-0000-0000-0000000000b1')->>'onboardingId');
+select is(public.acm_agreement_period('c8a00000-0000-0000-0000-0000000000b1')->>'renewal', 'true', 'PERIOD the open renewal''s period is what Send agreement shows');
+select pg_temp.as_postgres();
+select is((select (commencement_date = pg_temp.today() + 21) || ':' || (expiry_date = public.agent_agreement_expiry(pg_temp.today() + 21)) || ':' || agreement_version from public.agency_onboarding where id = pg_temp.v('renP')),
+  'true:true:2', 'PERIOD renewal start: start = the day after the current end, end = + 2 years, version 2');
+-- staff set the period when sending (as agency_onboarding_agreement_create stores it): from today + 25 to today + 725
+update public.agency_onboarding set stage = 'agreement_sent', commencement_date = pg_temp.today() + 25, expiry_date = pg_temp.today() + 725 where id = pg_temp.v('renP');
+select pg_temp.as_user(pg_temp.v('u_admin'));
+select is((select (o->>'version') || ':' || (o->>'startDate') || ':' || (o->>'endDate') || ':' || (o ? 'request') from (select public.acm_admin_agency('c8a00000-0000-0000-0000-0000000000b1')->'esign'->'open' o) x),
+  '2:' || (pg_temp.today() + 25) || ':' || (pg_temp.today() + 725) || ':true', 'PERIOD the Agreement tab shows the renewal out for signature with its period and version');
+select pg_temp.as_postgres();
+select is((select public.acm_agreement_status(a) from public.acm_agreements a where a.id = pg_temp.v('agP')), 'renewal', 'PERIOD while it is out for signature the agreement shows the renewal');
+-- 3. signed: the version is created with exactly the period and number the P06 printed
+update public.agency_onboarding set stage = 'agreement_signed', status = 'signed', signed_at = now() where id = pg_temp.v('renP');
+select is((select a.version || ':' || (a.start_date = pg_temp.today() + 25) || ':' || (a.end_date = pg_temp.today() + 725) || ':' || a.base_status || ':' || (a.renewal_of = pg_temp.v('agP'))
+  from public.acm_agreements a where a.onboarding_id = pg_temp.v('renP')), '2:true:true:active:true', 'PERIOD the signed renewal P06 creates version 2 with exactly its printed period');
+-- 4. until it starts the current version stays in force; it is renewed (no expiry prompt, applications open)
+select is((public.acm_current_agreement('c8a00000-0000-0000-0000-0000000000b1')).id, pg_temp.v('agP'), 'PERIOD the current version stays in force until the renewal''s start date');
+select is((select public.acm_agreement_status(a) from public.acm_agreements a where a.id = pg_temp.v('agP')), 'active', 'PERIOD renewed: no longer expiring, no Send renewal prompt');
+select is(public.acm_agency_blocked_reason('c8a00000-0000-0000-0000-0000000000b1'), null, 'PERIOD a renewed agency keeps taking applications');
+-- 5. on the start date the previous version becomes superseded (the day before)
+update public.acm_agreements set start_date = pg_temp.today() where onboarding_id = pg_temp.v('renP');
+select public.acm_supersede_due('c8a00000-0000-0000-0000-0000000000b1');
+select is((select base_status || ':' || (end_date = pg_temp.today() - 1) || ':' || (superseded_by = (select id from public.acm_agreements where onboarding_id = pg_temp.v('renP'))) from public.acm_agreements where id = pg_temp.v('agP')),
+  'superseded:true:true', 'PERIOD on the renewal''s start date the previous version is superseded');
+select is((public.acm_current_agreement('c8a00000-0000-0000-0000-0000000000b1')).version, 2, 'PERIOD version 2 is in force from its start date');
+-- 6. expired without a signed renewal: new applications pause with the date; the CEO's temporary extension is the only exception
+select is(public.acm_agency_blocked_reason('c8a00000-0000-0000-0000-0000000000b2'),
+  'Agreement expired on ' || to_char(pg_temp.today() - 3, 'DD/MM/YYYY') || ': renewal not signed. New applications cannot be submitted until the renewal is signed; drafts stay saved and existing applications stay available.',
+  'PERIOD expired without a signed renewal: "Agreement expired on <date>: renewal not signed"');
+select is(pg_temp.hint($$insert into public.enrollment_applications(agency_id, status, data) values ('c8a00000-0000-0000-0000-0000000000b2', 'draft', '{}')$$), 'agreement_blocked',
+  'PERIOD the expired agency''s new application is refused');
+select pg_temp.as_user(pg_temp.v('u_ceo'));
+select public.acm_agreement_extend(pg_temp.v('agQ'), pg_temp.today() + 30, 'Renewal sent, waiting for the signature (fixture)', 'CEO email 11 Dec');
+select pg_temp.as_postgres();
+select is(public.acm_agency_blocked_reason('c8a00000-0000-0000-0000-0000000000b2'), null, 'PERIOD the CEO''s temporary extension lets applications through until it ends');
+-- 7. the expiry reminders to SLIT staff carry the Send renewal button (the agency's Agreement tab, renewal opened)
+select public.acm_daily();
+select ok((select body like '%Send renewal: https://%/admin/finance/commissions?view=agencies&open=c8a00000-0000-0000-0000-0000000000b3&tab=agreement&renew=1' from public.acm_outbox
+  where dedupe_key = 'acm_agreement_reminder:' || pg_temp.s('agR') || ':30:slit'), 'PERIOD the 30-day reminder to SLIT has the Send renewal button');
+select ok(public.email_html_wrap(null, 'x', (select body from public.acm_outbox where dedupe_key = 'acm_agreement_reminder:' || pg_temp.s('agR') || ':30:slit')) like '%>Send renewal<%',
+  'PERIOD the email shows it as a button');
+-- 8. the printed version number is used only while it is free (an upload took it meanwhile: the next one)
+select pg_temp.as_user(pg_temp.v('u_admin'));
+select pg_temp.put('renR', public.acm_agreement_renewal_start('c8a00000-0000-0000-0000-0000000000b3')->>'onboardingId');
+select public.acm_agreement_save('c8a00000-0000-0000-0000-0000000000b3', jsonb_build_object('signedAt', pg_temp.today(), 'startDate', pg_temp.today() + 400, 'endDate', pg_temp.today() + 800, 'activate', false));
+select pg_temp.as_postgres();
+update public.agency_onboarding set stage = 'agreement_signed', status = 'signed', signed_at = now() where id = pg_temp.v('renR');
+select is((select version from public.acm_agreements where onboarding_id = pg_temp.v('renR')), 3, 'PERIOD a version number taken meanwhile is not reused: the next one');
 
 select * from finish();
 rollback;

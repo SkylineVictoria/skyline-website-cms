@@ -18,7 +18,8 @@ import { useDataVersion } from "@/lib/liveData";
 import { courseTrainersList } from "@/pages/admin/lib/courseTrainers";
 import { courseRooms } from "@/pages/admin/lib/courseStaffChoice";
 
-type Res = { id: string; name: string; free: boolean; why: string | null };
+type Res = { id: string; name: string; free: boolean; why: string | null; taken?: string };
+type Claim = { kind: "t" | "r"; id: string; weekday: number; start: string; end: string; batchId: string; batch: string };
 type Slot = { weekday: number; start: string; end: string; rooms: Res[]; trainers: Res[] };
 type BxClass = { id: string; session_date: string; start_time: string; end_time: string; trainer_id: string | null; room_id: string | null };
 const MON = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
@@ -94,7 +95,25 @@ export default function BatchSlotPlanner({ batchId, courseId, from, onSaved, onP
   const [starts, setStarts] = useState<string[]>(PARTS.map((p) => p.start));
   const [len, setLen] = useState(4);
   const [picked, setPicked] = useState<Set<string>>(new Set());
-  const [slots, setSlots] = useState<Slot[] | null>(null);
+  const [rawSlots, setSlots] = useState<Slot[] | null>(null);
+  // SHARED-NOT-FREE (owner 2026-12-11: "batch 1 has the same allocation of Aalap as batch 2 and the calendar allows picking them; it should
+  // show as shared, not free; show who else is using it; if someone else took it, it must be gone"): a trainer / room another batch has
+  // planned at that weekday and time (its week or its held classes: batch_week_claims) is not free here and says which batch has it.
+  // rule-policy: technical shared-not-free 2026-12-11 owner (SHARED-NOT-FREE): other batches' planned resources shown as taken; no configurable value.
+  const [claims, setClaims] = useState<Claim[]>([]);
+  useEffect(() => {
+    let live = true;
+    void supabase.rpc("batch_week_claims", { p_batch: batchId }).then(({ data, error: e }) => { if (live) setClaims(e ? [] : ((data as Claim[] | null) ?? [])); });
+    return () => { live = false; };
+  }, [batchId]);
+  const slots = useMemo(() => {
+    if (!rawSlots || !claims.length) return rawSlots;
+    const mark = (list: Res[], kind: "t" | "r", sl: Slot) => list.map((x) => {
+      const c = claims.find((y) => y.kind === kind && y.id === x.id && y.weekday === sl.weekday && toMin(y.start) < toMin(sl.end) && toMin(y.end) > toMin(sl.start));
+      return c ? { ...x, free: false, taken: c.batch, why: `Shared: ${c.batch} has ${kind === "t" ? "this trainer" : "this room"} ${DAYS[c.weekday - 1]} ${clock(c.start)}–${clock(c.end)}` } : x;
+    });
+    return rawSlots.map((sl) => ({ ...sl, trainers: mark(sl.trainers, "t", sl), rooms: mark(sl.rooms, "r", sl) }));
+  }, [rawSlots, claims]);
   const [checking, setChecking] = useState(false);
   const [error, setError] = useState("");
   const [saving, setSaving] = useState(false);
@@ -412,7 +431,7 @@ export default function BatchSlotPlanner({ batchId, courseId, from, onSaved, onP
           const line = (r: Res, kind: "trainer" | "room") => { const mineHere = on && assign[key(d + 1, p)]?.[kind === "trainer" ? "t" : "r"] === r.id, sugg = mineHere && suggested(key(d + 1, p), kind === "trainer" ? "t" : "r");
             return <li key={`${kind}${r.id}`} className={`flex items-start gap-1 ${mineHere ? "-mx-0.5 rounded bg-sky-100 px-0.5 ring-1 ring-sky-300" : ""}`}>
             <i className={`${kind === "trainer" ? "ri-user-star-line" : "ri-door-open-line"} mt-px ${mineHere ? "text-sky-700" : "text-foreground-500"}`} aria-hidden="true" />
-            <span className="min-w-0 flex-1"><span className={`float-right ml-1 rounded px-1 text-[9px] font-bold uppercase ${mineHere ? (sugg ? "bg-violet-600 text-white" : "bg-sky-700 text-white") : r.free ? "bg-emerald-600 text-white" : "bg-background-300 text-foreground-700"}`}>{mineHere ? (sugg ? "Suggested" : "On this class") : r.free ? "Free" : "Busy"}</span>
+            <span className="min-w-0 flex-1"><span className={`float-right ml-1 rounded px-1 text-[9px] font-bold uppercase ${mineHere ? (sugg ? "bg-violet-600 text-white" : "bg-sky-700 text-white") : r.free ? "bg-emerald-600 text-white" : r.taken ? "bg-amber-200 text-amber-950" : "bg-background-300 text-foreground-700"}`} title={r.taken ? r.why ?? "" : undefined}>{mineHere ? (sugg ? "Suggested" : "On this class") : r.free ? "Free" : r.taken ? `Shared · ${r.taken}` : "Busy"}</span>
               <span className="font-semibold">{r.name}</span>
               {!mineHere && !r.free ? <span className="block text-[10px] leading-tight text-foreground-500">{(r.why ?? "").replace(/^\d\d \w{3}: /, "")}</span> : null}</span></li>; };
           const k = key(d + 1, p), mine = on ? assign[k] : undefined, okHere = on ? boxOk(k, s) : good;

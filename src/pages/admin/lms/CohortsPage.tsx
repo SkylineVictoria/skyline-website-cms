@@ -61,7 +61,7 @@ interface EnrolStudent { studentId: string; name: string; number: string | null;
   fromAxcelerate?: { code: string; status: string | null; start: string | null }[];
   /** ASSIGN-PREFILL (owner 2026-12-02): what the student chose on their application, per course. */
   chosen?: Record<string, { calendar: "coe" | "voe" | null; start: string | null; prereq: string | null }> }
-interface EnrolStart { date: string; end?: string; units: string }
+interface EnrolStart { date: string; end?: string; units: string; target?: string }
 // rule-policy: technical intake-enrol 2026-12-01 owner (INTAKE-ENROL): data shapes of intake_enrol_options; no configurable value.
 interface EnrolSide { groupId: string; courseId: string; calendar: "coe" | "voe"; regularStarts: EnrolStart[]; prereqStarts: EnrolStart[]; hasPrereq: boolean }
 interface EnrolOptions { canDirect: boolean; students: EnrolStudent[]; sides: EnrolSide[] }
@@ -584,6 +584,22 @@ export default function CohortsPage({ focusBatch, embedded }: { focusBatch?: str
   const [assignFor, setAssignFor] = useState<string | null>(null);
   const [assignError, setAssignError] = useState("");
   const openAssign = (courseId: string) => { setAssignError(""); setAssignFor(courseId); };
+  // ASSIGN-ON-BATCH (owner 2026-12-11: "move 1 to assign to the Regular batch, saying Assign and activate; by one click a popup comes saying the
+  // student will be assigned this schedule"): the Regular batch card has the button; with one student it opens Add to batch at Confirm
+  // (the batch's week, units and PreReq), with more the student is picked first.
+  // rule-policy: technical assign-on-batch 2026-12-11 owner (ASSIGN-ON-BATCH): the existing Add to batch steps from the batch card; no configurable value.
+  const [quick, setQuick] = useState<{ batchId: string; batchName: string; courseId: string; cal: "coe" | "voe"; studentId: string | null } | null>(null);
+  const quickList = (courseId: string, cal: "coe" | "voe") => (enrolOpts?.students ?? []).filter((x) => x.courses.includes(courseId)
+    && (x.chosen?.[courseId]?.calendar ?? x.calendar) === cal && !x.missing.length);
+  const quickStart = (st: EnrolStudent, courseId: string, cal: "coe" | "voe") => {
+    const side = enrolOpts?.sides.find((x) => x.courseId === courseId && x.calendar === cal);
+    const today = new Date().toISOString().slice(0, 10);
+    const pres = side?.hasPrereq ? side.prereqStarts : [];
+    const preFor = (d: string) => pres.find((x) => x.target === d && x.date >= today);
+    const regs = (side?.regularStarts ?? []).filter((x) => x.date >= today && (!pres.length || !!preFor(x.date)));
+    const reg = regs.find((x) => x.date === st.chosen?.[courseId]?.start) ?? regs[0];
+    return { regular: reg?.date ?? null, prereq: reg ? preFor(reg.date)?.date ?? null : null };
+  };
   const intakeCard = (courseId: string, code: string, list: CohortGroup[]) => {
     const coe = list.find((x) => x.calendar === "coe"), voe = list.find((x) => x.calendar === "voe");
     const sides = [coe, voe].filter((x): x is CohortGroup => !!x);
@@ -726,6 +742,10 @@ export default function CohortsPage({ focusBatch, embedded }: { focusBatch?: str
                 <span className="block text-[11px] text-foreground-400" data-testid="batch-follows">{follows === "Its own dates" ? "Its own dates" : ownCal[c.id] ? "Own calendar" : `Follows ${follows}`}</span></span>
               <i className="ri-arrow-right-s-line text-foreground-400" aria-hidden="true" />
             </button>
+            {canManage && c.type === "regular" && quickList(courseId, cal).length ? <button type="button" data-testid="batch-assign-activate"
+              onClick={() => { const l = quickList(courseId, cal); setQuick({ batchId: c.id, batchName: c.name || kind, courseId, cal, studentId: l.length === 1 ? l[0].studentId : null }); }}
+              className="mb-1 ml-3 inline-flex items-center gap-1 rounded-full bg-amber-500 px-2.5 py-1 text-[11px] font-bold text-white hover:bg-amber-600">
+              <i className="ri-user-add-line" aria-hidden="true" />{needsStaff(c) ? "Assign and activate" : "Assign"} · {quickList(courseId, cal).length} to assign</button> : null}
             {/* // rule-policy: technical parallel-batches 2026-12-02 owner (PARALLEL-BATCHES): seats edited on the row; the server checks them. No configurable value. */}
             {/* SEATS-ON-ROW (owner, 2026-12-02: "let the user add the seat count here, with a default; when full a new Regular batch can be made"). */}
             {/* // rule-policy: technical parallel-batches 2026-12-02 owner (PARALLEL-BATCHES): seats edited on the row; the server checks them. No configurable value. */}
@@ -1138,6 +1158,16 @@ export default function CohortsPage({ focusBatch, embedded }: { focusBatch?: str
       {deliveryOf ? <Drawer title={`Classes delivered · ${deliveryOf.title}`} onClose={() => setDeliveryOf(null)} testId="batch-delivery-drawer">
         <BatchDelivery batchId={deliveryOf.id} /></Drawer> : null}
       {studentsOf ? <BatchStudentsDialog batchId={studentsOf.id} title={studentsOf.title} onClose={() => { setStudentsOf(null); void load(); }} /> : null}
+      {quick && !quick.studentId ? <Drawer title={`Assign to ${quick.batchName}`} onClose={() => setQuick(null)} testId="batch-assign-pick">
+        <p className="mb-2 text-sm text-foreground-700">Pick the student. The next window shows the schedule they will be assigned; Confirm places them.</p>
+        <ul className="space-y-1.5">{quickList(quick.courseId, quick.cal).map((st) => <li key={st.studentId}>
+          <button type="button" onClick={() => setQuick({ ...quick, studentId: st.studentId })} className="flex w-full items-center justify-between rounded-lg border border-background-200 bg-white px-3 py-2 text-left text-sm hover:border-primary-300 hover:bg-primary-50">
+            <span><b>{st.name}</b><span className="block text-xs text-foreground-500">{st.number ?? ""}</span></span><i className="ri-arrow-right-s-line" aria-hidden="true" /></button></li>)}</ul>
+      </Drawer> : null}
+      {quick?.studentId ? (() => { const st = (enrolOpts?.students ?? []).find((x) => x.studentId === quick.studentId); if (!st) return null;
+        const q = quickStart(st, quick.courseId, quick.cal), staff = batchStaff[quick.batchId];
+        return <EnrolInBatch studentId={st.studentId} open start={{ courseId: quick.courseId, regular: q.regular, batch: quick.batchId, prereq: q.prereq, room: staff?.room ?? null, trainer: staff?.trainer ?? null }}
+          onClose={() => setQuick(null)} onDone={() => { setQuick(null); setStaffTick((n) => n + 1); setNotice(`${st.name} assigned to ${quick.batchName}.`); void load(); }} />; })() : null}
       {(() => {
         const code = courses.find((c) => c.id === assignFor)?.code ?? "";
         // rule-policy: technical student-counts 2026-12-01 owner (ASSIGN-POPUP): the course's students to assign, in a popup; no configurable value.
@@ -1393,15 +1423,16 @@ function NotAssigned({ courseId, code, students, options, onEnrolled, onError, u
       // starting in the next 2 months (the next one when none does).
       // rule-policy: technical prereq-two-months 2026-12-01 owner (PREREQ-TWO-MONTHS): two months of PreReq runs offered; no configurable value.
       const allPres = side?.hasPrereq ? side.prereqStarts : [];
-      const formPre = fromForm && ch?.prereq ? allPres.find((x) => x.date === ch.prereq) : undefined;
       // ASSIGN-3-MONTHS (owner, 2026-12-02: "give me the upcoming 3 months' options"): every start in the next 3 months (the next one when none).
       const today = new Date().toISOString().slice(0, 10);
       // ASSIGN-THREE-STARTS (owner 2026-12-09: "allow 3 units to show here as start date so the admin can change it"): the next 3 starts.
-      const pres0 = allPres.filter((x) => x.date >= today).slice(0, 3);
-      const pres = formPre && !pres0.includes(formPre) ? [formPre, ...pres0].sort((a, b) => a.date.localeCompare(b.date)) : pres0;
-      const pre = pres.find((x) => x.date === p.pre) ?? formPre ?? pres[0];
-      // the Regular units start once the prerequisite units have ended
-      const regsAll = (side?.regularStarts ?? []).filter((x) => !pre?.end || x.date > pre.end);
+      // UNIT-WEEK-ALIGN (owner 2026-12-11: "PreReq batch should be set based on the regular batch: it starts the week before"): the PreReq
+      // is the run planned for the picked Regular start (whole Monday-Sunday weeks ending the Sunday before it); a Regular start too soon
+      // for its PreReq is not offered.
+      // rule-policy: technical unit-week-align 2026-12-11 owner (UNIT-WEEK-ALIGN): PreReq from the Regular start; no configurable value.
+      const needsPre = allPres.length > 0;
+      const preFor = (date?: string) => (date ? allPres.find((x) => x.target === date && x.date >= today) : undefined);
+      const regsAll = (side?.regularStarts ?? []).filter((x) => !needsPre || !!preFor(x.date));
       const formReg = ch?.start ? regsAll.find((x) => x.date === ch.start) : undefined;
       const regs0 = regsAll.filter((x) => x.date >= today).slice(0, 3);
       const regs = formReg && !regs0.includes(formReg) ? [...regs0, formReg].sort((a, b) => a.date.localeCompare(b.date)) : regs0;
@@ -1410,16 +1441,17 @@ function NotAssigned({ courseId, code, students, options, onEnrolled, onError, u
       // no students yet is waiting and shows its basic calendar (planned times, the other days free). A start of a batch picks both.
       // rule-policy: technical assign-batch-cards 2026-12-11 owner (ASSIGN-BATCH-CARDS): display and the existing Add to batch steps; no configurable value.
       const bl = side ? regBatches[side.groupId] : undefined;
-      const canWaitHere = pres.length > 0;
+      const canWaitHere = needsPre;
       const bOpts = (bl ?? []).map((b) => ({ b, waiting: !b.filled, isFull: b.allowed !== null && b.filled >= b.allowed,
         // the batch follows the master calendar: its next 3 starts are the master's (the one from the application kept), with the batch's own unit when it has it
         starts: regs.map((x) => { const u = b.upcoming.find((y) => y.start === x.date); return { start: x.date, end: u?.end ?? x.end ?? null, label: u ? [u.code, u.name].filter(Boolean).join(" ") : x.units }; }) }));
       const usable = (o: (typeof bOpts)[number]) => (o.b.active || o.waiting) && (!o.isFull || canWaitHere) && o.starts.length > 0;
       const bPick = bOpts.find((o) => o.b.id === p.batch && usable(o)) ?? bOpts.find((o) => usable(o) && o.starts.some((u) => u.start === reg?.date)) ?? bOpts.find(usable);
       const bReg = bPick ? (bPick.starts.find((u) => u.start === p.reg) ?? bPick.starts.find((u) => u.start === reg?.date) ?? bPick.starts[0]).start : undefined;
+      const pre = needsPre ? preFor(bReg ?? reg?.date) : undefined;
       const formNote = ch && (ch.start || ch.prereq || ch.calendar) ? [
         ch.calendar ? ch.calendar.toUpperCase() : "",
-        ch.prereq ? `PreReq ${day(ch.prereq)}${fromForm && !formPre ? " (no longer offered)" : ""}` : "",
+        ch.prereq ? `PreReq ${day(ch.prereq)}${fromForm && pre?.date !== ch.prereq ? " (now set from the Regular start)" : ""}` : "",
         ch.start ? `start ${day(ch.start)}${fromForm && !regs.some((x) => x.date === ch.start) ? " (no longer offered)" : ""}` : ""].filter(Boolean).join(" · ") : "";
       const set = (v: Partial<{ pre: string; reg: string; batch: string }>) => setPick((m) => ({ ...m, [st.studentId]: { ...p, ...v } }));
       // the owner (2026-12-01: "no need to put study reason here"): every missing detail, the study reason included, is completed on the student page
@@ -1448,11 +1480,7 @@ function NotAssigned({ courseId, code, students, options, onEnrolled, onError, u
         {formNote ? <p className="mt-1.5 text-xs text-foreground-600" data-testid="assign-from-form"><span className="font-semibold">From the application:</span> {formNote}</p> : null}
         <div className="mt-2 space-y-2">
           {/* // rule-policy: technical assign-next-3 2026-12-02 owner (ASSIGN-NEXT-3): the starts of the next 3 months offered, the first preselected; the server checks the order. No configurable value. */}
-          {pres.length ? <fieldset><legend className="text-xs font-semibold text-foreground-700">1. PreReq batch starts</legend>
-            <div className="mt-1 grid gap-1">{pres.map((x) => <label key={x.date} className={`flex cursor-pointer items-start gap-2 rounded-md border px-2 py-1.5 text-xs ${pre?.date === x.date ? "border-primary-400 bg-primary-50" : "border-background-200"}`}>
-              <input type="radio" name={`pre-${st.studentId}`} checked={pre?.date === x.date} onChange={() => set({ pre: x.date, reg: undefined, batch: undefined })} className="mt-0.5" />
-              <span><b>{day(x.date)}</b>{x.end ? ` – ${day(x.end)}` : ""}<span className="block text-foreground-600">{x.units}</span></span></label>)}</div></fieldset> : null}
-          <fieldset><legend className="text-xs font-semibold text-foreground-700">{pres.length ? "2. " : ""}Regular batches and their next starts{pre?.end ? <span className="font-normal text-foreground-500"> (after the PreReq ends {day(pre.end)})</span> : null}</legend>
+          <fieldset><legend className="text-xs font-semibold text-foreground-700">{needsPre ? "1. " : ""}Regular batches and their next starts{needsPre ? <span className="font-normal text-foreground-500"> (each unit Monday to Sunday)</span> : null}</legend>
             {bOpts.length ? <div className="mt-1 grid gap-2" data-testid="assign-reg-batches">{bOpts.map((o) => {
               const on = bPick?.b.id === o.b.id, ok = usable(o);
               return <div key={o.b.id} className={`rounded-md border p-2 text-xs ${on ? "border-primary-400 bg-primary-50/60" : "border-background-200"} ${ok ? "" : "opacity-50"}`} data-testid="assign-reg-batch">
@@ -1471,6 +1499,10 @@ function NotAssigned({ courseId, code, students, options, onEnrolled, onError, u
             : <div className="mt-1 grid gap-1">{regs.length ? regs.map((x) => <label key={x.date} className={`flex cursor-pointer items-start gap-2 rounded-md border px-2 py-1.5 text-xs ${reg?.date === x.date ? "border-primary-400 bg-primary-50" : "border-background-200"}`}>
               <input type="radio" name={`reg-${st.studentId}`} checked={reg?.date === x.date} onChange={() => set({ reg: x.date })} className="mt-0.5" />
               <span><b>{day(x.date)}</b><span className="block text-foreground-600">{x.units}</span></span></label>) : <p className="text-xs text-foreground-500">No start ahead.</p>}</div>}</fieldset>
+          {needsPre ? <div className="rounded-md border border-sky-200 bg-sky-50 px-2.5 py-2 text-xs text-sky-950" data-testid="assign-prereq-from-regular">
+            <p className="font-semibold">2. PreReq batch <span className="font-normal text-sky-800">(set from the Regular start: it ends the Sunday before)</span></p>
+            {pre ? <p className="mt-0.5"><b>{day(pre.date)}</b>{pre.end ? ` – ${day(pre.end)}` : ""}<span className="block text-sky-800">{pre.units}</span></p>
+              : <p className="mt-0.5 text-sky-800">Pick a Regular start above.</p>}</div> : null}
         </div>
         <div className="mt-2.5 flex flex-wrap items-center gap-2">
           {action}

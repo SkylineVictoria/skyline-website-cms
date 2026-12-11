@@ -8890,5 +8890,31 @@
       "af2140bf97c14b7d21052347d40fa354ba639f210b272999e8c6b26be7fc68fe",
       "232c6860eb75b1ac0f0a5354d907d51198e93c49a4b1b2422059ba13bb7972ce"
     ]
+  },
+  {
+    "type": "technical",
+    "id": "unit-week-align",
+    "reason": "UNIT-WEEK-ALIGN (owner 2026-12-11): units start on a Monday and end on a Sunday in the master and VoE calendar layouts; whole weeks, no configurable value.",
+    "fingerprints": [
+      "812a3c5b3e360b2e16a1706997822c89168d9c2e1dc56468257e44a4150afd40"
+    ]
+  },
+  {
+    "type": "technical",
+    "id": "shared-not-free",
+    "reason": "SHARED-NOT-FREE (owner 2026-12-11): a trainer or room another batch has planned at that weekday and time shows as Shared with that batch and is not free; display only, no configurable value.",
+    "fingerprints": [
+      "35fba65301af01268a9038c3d1cdd9c602d04bb8fb5d3d31d679cb27d1a6b516",
+      "91fc6bcd350422d66375a86158161e3b76c524a4df61b2a22ff0ca20f2a68144"
+    ]
+  },
+  {
+    "type": "technical",
+    "id": "assign-on-batch",
+    "reason": "ASSIGN-ON-BATCH (owner 2026-12-11): the Regular batch card has Assign and activate, which opens the existing Add to batch steps at Confirm with the batch schedule; no configurable value.",
+    "fingerprints": [
+      "e3b0de6a531dea3ac0da739e7dc458ba213bd21712319069321f52c75ff2a87b",
+      "4586bf2f0077067ddf72c7de78b3678e08640c32dd8c2195cd4004afbb45e053"
+    ]
   }
 ]

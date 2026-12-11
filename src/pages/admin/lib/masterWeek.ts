@@ -238,7 +238,9 @@ export function layoutMaster(start: string, units: LayoutUnit[], weekOf: (unitId
     const natural = prevEnd ? addDays(prevEnd, 1) : start;
     let from = addDays(natural, gap);
     // rule-policy: technical master-weekly-timetable 2026-12-03 owner (MASTER-WEEKLY-TIMETABLE): unit classes from hours and a weekly timetable; no configurable value.
-    while (inBreak(from)) from = addDays(from, 1);
+    // UNIT-WEEK-ALIGN (owner 2026-12-11: "every unit must start on Monday and end on Sunday"): a block starts on a Monday outside the breaks.
+    // rule-policy: technical unit-week-align 2026-12-11 owner (UNIT-WEEK-ALIGN): Monday to Sunday units; no configurable value.
+    while (inBreak(from) || isoDow(from) !== 1) from = addDays(from, 1);
     const shared = group.length > 1 || group[0].hoursWeek != null;
     const lays = shared ? blockClasses(group, from, weekOf(group[0].unitId), off, dayOf)
       // rule-policy: technical master-blocks 2026-12-04 owner (MASTER-BLOCKS): units of one block start together and share the week; no configurable value.
@@ -247,7 +249,8 @@ export function layoutMaster(start: string, units: LayoutUnit[], weekOf: (unitId
     for (const u of group) {
       const lay = lays.get(u.unitId) ?? { startDate: from, endDate: from, classes: [], planned: 0, skipped: [] };
       const weeks = weeksFor(from, lay.endDate, inBreak);
-      const unitEnd = addDays(lay.endDate, ext);
+      // UNIT-WEEK-ALIGN: the unit ends on the Sunday of its last class's week (after its extra days)
+      const last = addDays(lay.endDate, ext), unitEnd = addDays(last, (7 - isoDow(last)) % 7);
       out.set(u.unitId, { ...lay, startDate: from, endDate: unitEnd, weeks, blockStart: from, naturalStart: natural, lastClass: lay.endDate });
       if (unitEnd > end) end = unitEnd;
     }

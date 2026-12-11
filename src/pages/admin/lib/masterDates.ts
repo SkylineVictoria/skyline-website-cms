@@ -95,7 +95,11 @@ export function voeLayout(units: VoeUnit[], start: string, isBreak: IsBreak, met
   let d = start;
   for (let guard = 0; (left.length || active.length) && guard < 20000; guard++, d = shift(d, 1)) {
     if (isBreak(d)) continue;
-    for (let i = 0; i < left.length && active.length < VOE_MAX_UNITS;) {
+    // UNIT-WEEK-ALIGN (owner 2026-12-11: "every unit must start on Monday and end on Sunday"): units start on Mondays only and end on
+    // the Sunday of the week their hours are done.
+    // rule-policy: technical unit-week-align 2026-12-11 owner (UNIT-WEEK-ALIGN): Monday to Sunday units; no configurable value.
+    const monday = new Date(`${d}T00:00:00Z`).getUTCDay() === 1;
+    for (let i = 0; monday && i < left.length && active.length < VOE_MAX_UNITS;) {
       const u = left[i];
       const ready = u.needs.every(c => { const end = done.get(c); return !!end && end < d; });
       const used = method === "automatic" ? 0 : active.reduce((t, a) => t + a.unit.rate, 0);
@@ -103,7 +107,7 @@ export function voeLayout(units: VoeUnit[], start: string, isBreak: IsBreak, met
       if (ready && fits) { active.push({ unit: u, startDate: d, remaining: u.hours, days: 0, rates: new Set() }); left.splice(i, 1); }
       else i++;
     }
-    if (!active.length && left.length) {
+    if (monday && !active.length && left.length) {
       // Nothing fits (a rate above 40, or a prerequisite missing from the course): run the next unit alone so the plan always ends.
       const u = left.shift()!;
       active.push({ unit: u, startDate: d, remaining: u.hours, days: 0, rates: new Set() });
@@ -115,8 +119,9 @@ export function voeLayout(units: VoeUnit[], start: string, isBreak: IsBreak, met
       a.remaining -= rate / 7;
       if (a.remaining > 1e-9) continue;
       active.splice(active.indexOf(a), 1);
-      done.set(a.unit.code.toUpperCase(), d);
-      rows.push({ unitId: a.unit.unitId, code: a.unit.code, hours: a.unit.hours, prerequisites: a.unit.prerequisites, startDate: a.startDate, endDate: d, days: a.days, rates: [...a.rates].sort((x, y) => y - x), alongside: [] });
+      const sunday = shift(d, (7 - new Date(`${d}T00:00:00Z`).getUTCDay()) % 7);
+      done.set(a.unit.code.toUpperCase(), sunday);
+      rows.push({ unitId: a.unit.unitId, code: a.unit.code, hours: a.unit.hours, prerequisites: a.unit.prerequisites, startDate: a.startDate, endDate: sunday, days: a.days, rates: [...a.rates].sort((x, y) => y - x), alongside: [] });
     }
   }
   for (const r of rows) r.alongside = rows.filter(o => o !== r && o.startDate <= r.endDate && o.endDate >= r.startDate).map(o => o.code);

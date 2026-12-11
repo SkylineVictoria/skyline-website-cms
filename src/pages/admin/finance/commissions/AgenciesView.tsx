@@ -3,11 +3,17 @@
 // recovery ledgers and direct repayments. The agency opens in a drawer over the list (?open=<agency id>).
 // ACM-UI-CLEANUP (owner 2026-12-11): the drawer looks like the student / application drawers (header with badges, tabs, cards); a setup
 // checklist replaces the empty boxes; the new-applications state is the one server check the application form uses (acm_agency_blocked_reason).
+// ACM-AGREEMENTS-ESIGN (owner 2026-12-11): agreements come from e-signing (Send agreement / renewal for signature, through the business's
+// onboarding), one version in force (older ones superseded), the CEO's temporary extension with its letter, uploads for outside agreements.
 // rule-policy: technical acm-ui 2026-12-11 owner (ACM-UI-CLEANUP): display and forms; every rule is checked by the acm_* functions.
-import { useState, type ReactNode } from "react";
+import { useCallback, useEffect, useState, type ReactNode } from "react";
 import { useSearchParams } from "react-router-dom";
 import Drawer from "@/components/ui/Drawer";
 import { Badge, Button, Card, Field, PageHeader, SectionTabs, TextArea, Toggle } from "@/pages/admin/components/ui";
+import AgentOnboardingPanel from "@/pages/admin/components/AgentOnboardingPanel";
+import { getBusiness, uploadBusinessDocument, type BusinessDetail } from "@/pages/admin/lib/businessData";
+import { signingAction } from "@/lib/signingApi";
+import { useDataChanged } from "@/lib/liveData";
 import { AGENCY_ROLE, AGREEMENT_STATUS, BATCH_STATUS, FREQUENCY, PAYMENT_STATUS, RECOVERY, TAX_TREATMENT, acmDo, aud, say } from "@/lib/acm";
 import { ActionForm, Box, Details, Empty, ErrorBox, Grid, Pill, StatTiles, day, errText, melbourneToday, num, str, useAcm, type FieldSpec } from "./kit";
 import { BatchPanel, BatchTable } from "./BatchesView";
@@ -44,18 +50,20 @@ export default function AgenciesView() {
       { label: "Negative balance", render: (r) => Number(r.negative) ? aud(r.negative) : "", className: "text-right" },
       { label: "Risk", render: (r) => r.risk ? <Pill map={RISK} value={r.risk} /> : "" },
     ]} />
-    {open ? <Drawer title="Agency" onClose={() => setOpen(null)} testId="acm-agency-drawer"><AgencyPanel id={open} onReport={openReport} /></Drawer> : null}
+    {open ? <Drawer title="Agency" onClose={() => setOpen(null)} testId="acm-agency-drawer"><AgencyPanel id={open} onReport={openReport} initialTab={params.get("tab")} /></Drawer> : null}
   </div>;
 }
 
 // ---------------------------------------------------------------------------------------------------------------- the forms (one place)
 const recoveryOptions: [string, string][] = Object.entries(RECOVERY);
 const SCOPES: [string, string][] = [["new", "New enrolments from the effective date"], ["existing", "Existing and new enrolments"], ["selected", "Selected enrolments only"]];
+// An agreement signed outside Skyline: its signed copy is uploaded (kept with the business's documents) and the reason is kept on the version.
 const agreementFields: FieldSpec[] = [
+  { key: "file", label: "Signed copy (PDF, Word or image)", type: "file", required: true },
   { key: "signedAt", label: "Signed on", type: "date", required: true }, { key: "startDate", label: "Start date", type: "date", required: true },
   { key: "endDate", label: "End date", type: "date", required: true }, { key: "recoveryAuthority", label: "Recovery authority", type: "select", options: recoveryOptions, initial: "unclear" },
   { key: "recoveryClause", label: "Recovery clause (agreement reference)", hint: "Required for deduction / direct repayment / both." },
-  { key: "signedDocument", label: "Signed document (storage path or reference)" }, { key: "note", label: "Note", type: "textarea" },
+  { key: "note", label: "Reason (why it was signed outside Skyline)", type: "textarea", required: true, placeholder: "e.g. Signed on paper at the agent fair on 12 Nov" },
   { key: "activate", label: "Active from its start date", type: "checkbox", initial: true }];
 // rule-policy: technical acm-tuition-only 2026-12-10 CEO (ACM): commission is on tuition only; enrolment and material fees are never commissionable (database trigger).
 const rateFields = (confirm: boolean): FieldSpec[] => [
@@ -72,9 +80,87 @@ const taxFields = (verify: boolean): FieldSpec[] => [
 
 type StepProps = { label?: string; variant?: "primary" | "outline"; after?: string | null };
 function AgreementNew({ id, roles, label = "Record an agreement version", variant = "outline", after }: { id: string; roles: StaffRole[] | null } & StepProps) {
-  return <ActionForm label={label} icon="ri-file-add-line" variant={variant} testId="acm-agreement-new" disabledWhy={after ?? needs(roles, "admin", "rto_manager", "ceo")} fields={agreementFields}
-    onRun={(v) => acmDo("acm_agreement_save", { p_agency: id, p_data: { signedAt: str(v.signedAt), startDate: str(v.startDate), endDate: str(v.endDate), recoveryAuthority: v.recoveryAuthority,
-      recoveryClause: str(v.recoveryClause), signedDocument: str(v.signedDocument), note: str(v.note), activate: Boolean(v.activate) } })} />;
+  return <ActionForm label={label} icon="ri-file-add-line" variant={variant} testId="acm-agreement-new" disabledWhy={after ?? needs(roles, "admin")} fields={agreementFields}
+    intro={<p className="text-xs text-foreground-600">For an agreement signed outside Skyline (on paper, by email). Agreements signed online are recorded by themselves when the P06 is signed.</p>}
+    onRun={async (v) => {
+      const doc = await uploadBusinessDocument(id, v.file as File, "agent_agreement", str(v.note) ?? "");
+      return acmDo("acm_agreement_save", { p_agency: id, p_data: { signedAt: str(v.signedAt), startDate: str(v.startDate), endDate: str(v.endDate), recoveryAuthority: v.recoveryAuthority,
+        recoveryClause: str(v.recoveryClause), businessDocumentId: doc.id, note: str(v.note), activate: Boolean(v.activate) } });
+    }} />;
+}
+
+// ---------------------------------------------------------------------------------------------------------------- e-signing (ACM-AGREEMENTS-ESIGN)
+type EsignStart = { dialog: "presend" | "agreement"; at: number } | null;
+const OPEN_WORDS: Record<string, (o: Row) => string> = {
+  draft: (o) => `Application prepared for ${o.agent?.name ?? "the agency admin"}, not sent yet.`,
+  application_sent: (o) => o.combined ? `F04 application and P06 agreement sent ${day(o.createdAt)}: waiting for ${o.agent?.name ?? "the agency admin"} to sign.` : `F04 sent ${day(o.createdAt)}: waiting for the agency.`,
+  application_signed: () => "Signed by the agency: waiting for SLIT's review and approval.",
+  references_pending: () => "Signed by the agency: references and SLIT's review next.",
+  references_received: () => "References back: waiting for SLIT's review and approval.",
+  correction_requested: () => "Correction requested: waiting for the agency to sign again.",
+  resubmitted: () => "Corrected and signed again: waiting for SLIT's review and approval.",
+  references_approved: (o) => o.renewalOf ? `Renewal ready: send the next P06 to ${o.agent?.name ?? "the agency admin"}.` : "F04 approved: send the P06 agreement.",
+  agreement_sent: (o) => `P06 sent: waiting for ${o.agent?.name ?? "the agency admin"} to sign.`,
+};
+/** What the main e-signing action is for this agency now: send the agreement (F04 + P06), send the renewal (P06), follow the open one, or none. */
+function esignPlan(d: Row, cur: Row | undefined): { kind: "send" | "renew" | "open" | "none"; why: string | null } {
+  const admin = d.esign?.admin as Row | null | undefined;
+  if (d.esign?.open) return { kind: "open", why: null };
+  if (cur && ["expiring", "expired", "renewal"].includes(cur.status)) return { kind: "renew", why: admin?.status === "Active" ? null : "The renewal is signed by the agency admin: add or activate one on the business first." };
+  if (!cur) return { kind: "send", why: admin ? null : "Add the agency admin (point of contact) on the business first: they sign the agreement." };
+  return { kind: "none", why: null };
+}
+function SendForSignature({ id, d, cur, roles, onStart, variant = "primary", after }: { id: string; d: Row; cur: Row | undefined; roles: StaffRole[] | null; onStart: (s: EsignStart) => void } & StepProps) {
+  const [busy, setBusy] = useState(false); const [error, setError] = useState("");
+  const plan = esignPlan(d, cur);
+  if (plan.kind === "none") return null;
+  if (plan.kind === "open") return <Button size="sm" variant="outline" icon="ri-time-line" onClick={() => onStart(null)} data-testid="acm-esign-progress">See progress</Button>;
+  const why = after ?? needs(roles, "admin") ?? plan.why;
+  const go = async () => {
+    if (plan.kind === "send") { onStart({ dialog: "presend", at: Date.now() }); return; }
+    setBusy(true); setError("");
+    try { await acmDo("acm_agreement_renewal_start", { p_agency: id }); onStart({ dialog: "agreement", at: Date.now() }); } catch (e) { setError(errText(e)); } finally { setBusy(false); }
+  };
+  return <span className="inline-flex flex-col gap-1">
+    <Button size="sm" variant={variant} icon="ri-quill-pen-line" disabled={busy || Boolean(why)} title={why ?? undefined} onClick={() => void go()} data-testid="acm-esign-send">
+      {busy ? "Preparing…" : plan.kind === "renew" ? "Send renewal for signature" : "Send agreement for signature"}</Button>
+    {why ? <span className="max-w-xs text-xs text-foreground-500">{why}</span> : null}
+    {error ? <span role="alert" className="max-w-xs text-xs text-red-700">{error}</span> : null}
+  </span>;
+}
+/** The CEO's temporary extension (ACM-FR-01-02): applied on approval; the "Agreement extension letter" goes to the CEO, then the agency admin. */
+async function sendExtensionLetter(d: Row, cur: Row, until: string, reason: string) {
+  const admin = d.esign?.admin as Row; const me = d.me as Row;
+  const values: Record<string, string> = {
+    "letter.date": day(melbourneToday()), "agency.name": String(d.agency?.name ?? ""), "agency.admin_name": String(admin.name), "agency.admin_email": String(admin.email),
+    "agreement.version": String(cur.version), "agreement.start_date": day(cur.start_date), "agreement.end_date": day(cur.end_date),
+    "extension.until": day(until), "extension.reason": reason, "extension.approved_by": String(me.name ?? me.email),
+  };
+  const created = await signingAction<{ id: string }>({ action: "create", templateId: d.letterTemplateId, subjectType: "agency", subjectId: d.agency?.id, values,
+    recipients: [{ name: me.name || me.email, email: me.email, role: "ceo", label: "CEO (SLIT)", order: 1, required: true },
+      { name: admin.name, email: admin.email, role: "agency_admin", label: "Agency admin", order: 2, required: true }] });
+  await signingAction({ action: "send", id: created.id });
+  return acmDo("acm_agreement_extension_letter", { p_id: cur.id, p_request: created.id });
+}
+function extensionWhy(d: Row, roles: StaffRole[] | null): string | null {
+  return needs(roles, "ceo") ?? (!d.letterTemplateId ? "The Agreement extension letter template is missing (Signing › Templates)." : !d.esign?.admin?.email ? "Add the agency admin first: the letter goes to them."
+    : !d.me?.email ? "Your CMS user has no email address for the letter." : null);
+}
+function TemporaryExtension({ d, cur, roles }: { d: Row; cur: Row; roles: StaffRole[] | null }) {
+  return <ActionForm label="Temporary extension (CEO)" icon="ri-calendar-schedule-line" testId="acm-extension" disabledWhy={extensionWhy(d, roles)}
+    intro={<p className="text-xs text-foreground-600">The end date moves when you approve. The Agreement extension letter (SLIT letterhead) is sent for signature: you sign first, then {d.esign?.admin?.name ?? "the agency admin"} acknowledges it.</p>}
+    fields={[{ key: "until", label: "New end date", type: "date", required: true }, { key: "reason", label: "Reason", type: "textarea", required: true, placeholder: "e.g. Renewal P06 sent on 11/12/2026, waiting for the agency's signature" },
+      { key: "evidence", label: "Evidence", required: true, placeholder: "e.g. CEO email of 11/12/2026" }]}
+    confirmLabel="Approve and send the letter"
+    onRun={async (v) => { await acmDo("acm_agreement_extend", { p_id: cur.id, p_until: str(v.until), p_reason: str(v.reason), p_evidence: str(v.evidence) }); return sendExtensionLetter(d, cur, String(v.until), String(str(v.reason) ?? "")); }} />;
+}
+/** The business's onboarding (where the F04 / P06 are sent, resent, reviewed and cancelled), loaded for administrators. */
+function useBusiness(id: string, enabled: boolean) {
+  const [data, setData] = useState<BusinessDetail | null>(null); const [error, setError] = useState("");
+  const load = useCallback(async () => { if (!enabled) return; try { setData(await getBusiness(id)); setError(""); } catch (e) { setError(errText(e)); } }, [id, enabled]);
+  useEffect(() => { void load(); }, [load]);
+  useDataChanged(load); // LIVE-DATA: reload when data changes
+  return { data, error, reload: load };
 }
 function RateNew({ id, roles, label = "New rate version", confirm = false, variant = "outline", after }: { id: string; roles: StaffRole[] | null; confirm?: boolean } & StepProps) {
   return <ActionForm label={label} icon="ri-percent-line" variant={variant} testId="acm-rate-new" disabledWhy={after ?? needs(roles, "ceo")} fields={rateFields(confirm)}
@@ -112,19 +198,24 @@ function agreementBadge(cur: Row | undefined): { label: string; tone: Tone } {
   switch (cur.status) {
     case "active": return { label: `Agreement active until ${until}`, tone: "success" };
     case "expiring": return { label: `Agreement expiring ${until}`, tone: "warn" };
-    case "renewal": return { label: `Renewal in progress, extended to ${until}`, tone: "accent" };
+    case "renewal": return { label: `Renewal sent for signature, ends ${until}`, tone: "accent" };
     case "expired": return { label: `Agreement expired ${until}`, tone: "secondary" };
     default: return { label: `Agreement ${(AGREEMENT_STATUS[cur.status]?.label ?? say(cur.status)).toLowerCase()}`, tone: AGREEMENT_STATUS[cur.status]?.tone ?? "muted" };
   }
 }
 
-export function AgencyPanel({ id, onReport }: { id: string; onReport?: OpenReport }) {
+export function AgencyPanel({ id, onReport, initialTab = null }: { id: string; onReport?: OpenReport; initialTab?: string | null }) {
   const roles = useRoles();
-  const [tab, setTab] = useState("overview");
+  const [tab, setTab] = useState(() => (initialTab && TABS.some((t) => t.id === initialTab) ? initialTab : "overview"));
+  // ACM-AGREEMENTS-ESIGN: Send agreement / renewal for signature opens the Agreement tab with the onboarding's own dialog
+  const [esignStart, setEsignStart] = useState<EsignStart>(null);
+  const startEsign = (s: EsignStart) => { setTab("agreement"); setEsignStart(s); };
   const q = useAcm<Row>("acm_admin_agency", { p_agency: id });
   const d = q.data;
   if (!d) return <div className="py-4"><ErrorBox text={q.error} />{q.error ? null : <p className="text-sm text-foreground-500">Loading…</p>}</div>;
-  const ag = d.agency ?? {}; const agreements: Row[] = d.agreements ?? []; const cur = agreements[0];
+  const ag = d.agency ?? {}; const agreements: Row[] = d.agreements ?? [];
+  // the version in force (one at a time): not simply the newest, which may be a draft or start later
+  const cur = agreements.find((a) => a.id === d.currentId);
   // ACM-AGENCY-PAUSE (owner 2026-12-11, Standard 4): the applications state is the server check the wizard uses (acm_agency_blocked_reason):
   // paused when staff set the agency Inactive, or no signed agreement is in force (onboarding P06 / uploaded, or an in-force commission
   // agreement), or the commission agreement is expired / suspended / terminated. The status badge follows the same answer.
@@ -142,8 +233,8 @@ export function AgencyPanel({ id, onReport }: { id: string; onReport?: OpenRepor
       description={[ag.abn ? `ABN ${ag.abn}` : "No ABN on record", why].filter(Boolean).join(" · ")} />
     <SectionTabs tabs={TABS} active={tab} onChange={setTab} />
     <div className="space-y-4">
-      {tab === "overview" ? <Overview id={id} d={d} roles={roles} onReport={onReport} onTab={setTab} />
-        : tab === "agreement" ? <AgreementTab id={id} agreements={agreements} roles={roles} />
+      {tab === "overview" ? <Overview id={id} d={d} roles={roles} onReport={onReport} onTab={setTab} onStart={startEsign} />
+        : tab === "agreement" ? <AgreementTab id={id} d={d} roles={roles} start={esignStart} onStart={startEsign} />
         : tab === "rates" ? <RatesTab id={id} d={d} roles={roles} />
         : tab === "payments" ? <PaymentsTab id={id} d={d} roles={roles} />
         : tab === "visibility" ? <VisibilityTab key={JSON.stringify(d.visibility ?? {})} id={id} vis={d.visibility ?? {}} roles={roles} />
@@ -157,13 +248,13 @@ export function AgencyPanel({ id, onReport }: { id: string; onReport?: OpenRepor
 const reportLink = (id: string, onReport: OpenReport | undefined, code: string, title: string, from?: string) =>
   onReport ? { onOpen: () => onReport(code, { agency: id, ...(from ? { from } : {}) }), title: `Open ${code} ${title} for this agency` } : {};
 
-function Overview({ id, d, roles, onReport, onTab }: { id: string; d: Row; roles: StaffRole[] | null; onReport?: OpenReport; onTab: (t: string) => void }) {
+function Overview({ id, d, roles, onReport, onTab, onStart }: { id: string; d: Row; roles: StaffRole[] | null; onReport?: OpenReport; onTab: (t: string) => void; onStart: (s: EsignStart) => void }) {
   const money = useAcm<Row>("acm_agency_money", { p_agency: id });
   const batches = useAcm<Row[]>("acm_batches_list", { p_filters: { agencyId: id, status: "" } });
   const [batch, setBatch] = useState<string | null>(null);
   const m = money.data ?? {}; const last = m.lastBatch as Row | null | undefined;
   return <>
-    <Checklist id={id} d={d} roles={roles} onTab={onTab} />
+    <Checklist id={id} d={d} roles={roles} onTab={onTab} onStart={onStart} />
     <div data-testid="acm-agency-money"><StatTiles items={[
       { label: "Commission waiting", value: money.data ? aud(m.waiting) : "…", hint: "Earned, not yet payable", icon: "ri-hourglass-line", testId: "acm-money-waiting", ...reportLink(id, onReport, "R10", "Commission Available for Batching") },
       { label: "Payable now", value: money.data ? aud(m.payableNow) : "…", hint: "Locked batches, not yet paid", icon: "ri-bank-card-line", testId: "acm-money-payable", ...reportLink(id, onReport, "R14", "Outstanding Commission") },
@@ -183,8 +274,8 @@ function Overview({ id, d, roles, onReport, onTab }: { id: string; d: Row; roles
 }
 
 /** What is still missing before this agency's commission is payable: agreement, CEO rate, Accountant tax (each with its action, ticked when done). */
-function Checklist({ id, d, roles, onTab }: { id: string; d: Row; roles: StaffRole[] | null; onTab: (t: string) => void }) {
-  const cur: Row | undefined = (d.agreements ?? [])[0]; const rates: Row[] = d.rates ?? []; const tax: Row[] = d.tax ?? [];
+function Checklist({ id, d, roles, onTab, onStart }: { id: string; d: Row; roles: StaffRole[] | null; onTab: (t: string) => void; onStart: (s: EsignStart) => void }) {
+  const cur: Row | undefined = (d.agreements ?? []).find((a: Row) => a.id === d.currentId); const rates: Row[] = d.rates ?? []; const tax: Row[] = d.tax ?? [];
   const rate = rates.find((r) => r.status === "confirmed"); const draftRate = rates.find((r) => r.status === "draft");
   const vtax = tax.find((t) => t.status === "verified"); const draftTax = tax.find((t) => t.status === "draft");
   const tuition = (r: Row) => r.categories?.tuition?.enabled ? `Tuition ${r.categories.tuition.percent}%` : "No tuition %";
@@ -194,8 +285,10 @@ function Checklist({ id, d, roles, onTab }: { id: string; d: Row; roles: StaffRo
   // the next step is the one orange button; a later step is greyed until the one before it is done
   const look = (i: number): StepProps => (i === next ? { variant: "primary", after: null } : { variant: "outline", after: `After step ${i}` });
   const steps: { label: string; done: boolean; detail: ReactNode; action: ReactNode }[] = [
-    { label: "Record the signed agreement", done: done[0],
-      detail: cur ? `v${cur.version}, ${agreementBadge(cur).label.toLowerCase()}` : null, action: <AgreementNew id={id} roles={roles} label="Record the agreement" {...look(0)} /> },
+    // step 1 is the Agreement tab's own button (owner 2026-12-11): send the agreement (or its renewal) for signature; an open one shows its progress
+    { label: "Signed agreement (P06)", done: done[0],
+      detail: d.esign?.open ? (OPEN_WORDS[d.esign.open.stage]?.(d.esign.open) ?? null) : cur ? `v${cur.version}, ${agreementBadge(cur).label.toLowerCase()}` : null,
+      action: esignPlan(d, cur).kind === "none" ? <AgreementNew id={id} roles={roles} {...look(0)} /> : <SendForSignature id={id} d={d} cur={cur} roles={roles} onStart={onStart} {...look(0)} /> },
     { label: "CEO confirms the rate", done: done[1], detail: rate ? `v${rate.version}, ${tuition(rate)}` : draftRate ? `Draft v${draftRate.version}: ${tuition(draftRate)}` : null,
       action: draftRate ? <RateConfirm rate={draftRate} roles={roles} label="Confirm the rate" {...look(1)} /> : <RateNew id={id} roles={roles} label="Set the rate" confirm {...look(1)} /> },
     { label: "Accountant verifies the tax profile", done: done[2], detail: vtax ? TAX_TREATMENT[vtax.treatment] ?? say(vtax.treatment) : draftTax ? `Draft: ${TAX_TREATMENT[draftTax.treatment] ?? say(draftTax.treatment)}` : null,
@@ -215,27 +308,70 @@ function Checklist({ id, d, roles, onTab }: { id: string; d: Row; roles: StaffRo
 }
 
 // ---------------------------------------------------------------------------------------------------------------- Agreement
-function AgreementTab({ id, agreements, roles }: { id: string; agreements: Row[]; roles: StaffRole[] | null }) {
-  const current = agreements[0];
-  return <Box title="Agreement versions (signed P06)" testId="acm-agreements" actions={agreements.length ? <AgreementNew id={id} roles={roles} /> : null}>
-    {agreements.length ? <Grid rows={agreements} cols={[
-      { label: "Version", render: (r) => `v${r.version}` }, { label: "Status", render: (r) => <Pill map={AGREEMENT_STATUS} value={r.status} /> },
-      { label: "Signed", render: (r) => day(r.signed_at) }, { label: "Start", render: (r) => day(r.start_date) }, { label: "End", render: (r) => day(r.extension_until ?? r.end_date) },
-      { label: "Recovery", render: (r) => <>{RECOVERY[r.recovery_authority] ?? say(r.recovery_authority)}{r.recovery_clause ? <span className="block text-xs text-foreground-500">{r.recovery_clause}</span> : null}</> },
-      { label: "Source", render: (r) => r.onboarding_id ? "Signed P06" : "Recorded by SLIT" }]} />
-      : <Empty text="No signed agreement recorded yet." action={<AgreementNew id={id} roles={roles} label="Record the signed agreement" variant="primary" />} />}
-    {current ? <div className="flex flex-wrap gap-2">
-      <ActionForm label="Change status" testId="acm-agreement-status" disabledWhy={needs(roles, "admin", "rto_manager", "ceo")} fields={[
-        { key: "status", label: "Status", type: "select", options: [["suspended", "Suspended"], ["terminated", "Terminated (final)"], ["active", "Active"]] }, { key: "reason", label: "Reason", type: "textarea", required: true }]}
-        onRun={(v) => acmDo("acm_agreement_status_set", { p_id: current.id, p_status: v.status, p_reason: str(v.reason) })} />
-      <ActionForm label="Extend (renewal in progress)" disabledWhy={needs(roles, "ceo")} fields={[{ key: "until", label: "Extended until", type: "date", required: true },
-        { key: "reason", label: "Reason", type: "textarea", required: true }, { key: "evidence", label: "Evidence", required: true }]}
-        onRun={(v) => acmDo("acm_agreement_extend", { p_id: current.id, p_until: str(v.until), p_reason: str(v.reason), p_evidence: str(v.evidence) })} />
-      <ActionForm label="Set recovery authority" testId="acm-recovery-set" disabledWhy={needs(roles, "admin", "ceo")} fields={[
-        { key: "authority", label: "Recovery authority", type: "select", options: recoveryOptions, initial: current.recovery_authority }, { key: "clause", label: "Agreement clause", hint: "Required unless Unclear." }]}
-        onRun={(v) => acmDo("acm_agreement_recovery_set", { p_id: current.id, p_authority: v.authority, p_clause: str(v.clause) })} />
-    </div> : null}
-  </Box>;
+const SIGNER_STATE: Record<string, string> = { pending: "waiting for their turn", sent: "invited", viewed: "opened", signed: "signed", declined: "declined" };
+const sourceWords = (r: Row) => r.onboarding_id ? (r.renewal ? "Renewal P06 (signed online)" : "Signed P06 (signed online)") : r.business_document_id ? "Uploaded signed copy" : "Recorded by SLIT";
+
+function AgreementTab({ id, d, roles, start, onStart }: { id: string; d: Row; roles: StaffRole[] | null; start: EsignStart; onStart: (s: EsignStart) => void }) {
+  const agreements: Row[] = d.agreements ?? [];
+  const current = agreements.find((a) => a.id === d.currentId);
+  const admin = d.esign?.admin as Row | null | undefined; const open = d.esign?.open as Row | null | undefined;
+  const isAdmin = !needs(roles, "admin");
+  const business = useBusiness(id, isAdmin);
+  const renewable = current && ["expiring", "expired", "renewal"].includes(current.status);
+  const status = open ? (OPEN_WORDS[open.stage]?.(open) ?? say(open.stage))
+    : !current ? "No signed agreement. Send it for signature: the agency admin signs the F04 application and the P06 agreement once, SLIT approves, and the version is then recorded by itself (new applications un-pause)."
+    : current.status === "expired" ? `Version ${current.version} expired on ${day(current.extension_until ?? current.end_date)}: send the renewal for signature.`
+    : current.status === "expiring" ? `Version ${current.version} ends on ${day(current.extension_until ?? current.end_date)}: send the renewal for signature.`
+    : current.status === "renewal" ? `Version ${current.version} ends on ${day(current.extension_until ?? current.end_date)}; its renewal is out for signature.`
+    : `Version ${current.version} is in force until ${day(current.extension_until ?? current.end_date)}.`;
+  return <>
+    <Box title="Agreement for signature" testId="acm-esign" actions={<div className="flex flex-wrap items-start gap-2">
+      <SendForSignature id={id} d={d} cur={current} roles={roles} onStart={onStart} />
+      {renewable && current ? <TemporaryExtension d={d} cur={current} roles={roles} /> : null}
+      <AgreementNew id={id} roles={roles} />
+    </div>}>
+      <p className="text-sm text-foreground-800" data-testid="acm-esign-status">{status}</p>
+      <p className="mt-1 text-xs text-foreground-500" data-testid="acm-esign-admin">{admin
+        ? `Agency admin: ${admin.name} (${admin.email}), ${admin.login ? "signs in to the agency portal" : "no agency portal login yet (they get one when the agreement is signed)"}.`
+        : "No agency admin on this business yet: add the point of contact on the business before sending."}</p>
+      {!isAdmin ? <p className="mt-2 text-xs text-foreground-500">A CMS administrator sends agreements for signature.</p> : null}
+    </Box>
+    {isAdmin ? business.data ? <AgentOnboardingPanel business={business.data} onChanged={business.reload} start={start} embedded />
+      : <ErrorBox text={business.error} /> : null}
+    <Box title="Agreement versions" testId="acm-agreements">
+      {agreements.length ? <Grid rows={agreements} cols={[
+        { label: "Version", render: (r) => <>v{r.version}{r.id === d.currentId ? <span className="block text-xs text-foreground-500">In force</span> : null}</> },
+        { label: "Status", render: (r) => <><Pill map={AGREEMENT_STATUS} value={r.status} />{r.status === "superseded" && r.supersededVersion ? <span className="block text-xs text-foreground-500">by v{r.supersededVersion}</span> : null}
+          {r.status === "draft" && r.status_reason ? <span className="block max-w-xs text-xs text-foreground-500">{r.status_reason}</span> : null}</> },
+        { label: "Signed", render: (r) => day(r.signed_at) }, { label: "Start", render: (r) => day(r.start_date) },
+        { label: "End", render: (r) => r.extension_until ? <>Extended to {day(r.extension_until)} (CEO)<span className="block text-xs text-foreground-500">signed end {day(r.end_date)}</span></> : day(r.end_date) },
+        { label: "Recovery", render: (r) => <>{RECOVERY[r.recovery_authority] ?? say(r.recovery_authority)}{r.recovery_clause ? <span className="block text-xs text-foreground-500">{r.recovery_clause}</span> : null}</> },
+        { label: "Source", render: (r) => sourceWords(r) }]} />
+        : <Empty text="No agreement version yet: it is recorded when the P06 is signed (or when an agreement signed outside Skyline is uploaded)." />}
+      {current?.extension_until ? <ExtensionLine d={d} cur={current} roles={roles} /> : null}
+      {current ? <div className="flex flex-wrap gap-2">
+        <ActionForm label="Change status" testId="acm-agreement-status" disabledWhy={needs(roles, "admin", "rto_manager", "ceo")} fields={[
+          { key: "status", label: "Status", type: "select", options: [["suspended", "Suspended"], ["terminated", "Terminated (final)"], ["active", "Active"]] }, { key: "reason", label: "Reason", type: "textarea", required: true }]}
+          onRun={(v) => acmDo("acm_agreement_status_set", { p_id: current.id, p_status: v.status, p_reason: str(v.reason) })} />
+        {/* the recovery authority of a P06 signed online comes from the P06 (Business Rule acm.p06_recovery_authority); set it here only for outside agreements */}
+        {current.onboarding_id ? <span className="self-center text-xs text-foreground-500" data-testid="acm-recovery-from-p06">Recovery authority from the signed P06.</span>
+          : <ActionForm label="Set recovery authority" testId="acm-recovery-set" disabledWhy={needs(roles, "admin", "ceo")} fields={[
+            { key: "authority", label: "Recovery authority", type: "select", options: recoveryOptions, initial: current.recovery_authority }, { key: "clause", label: "Agreement clause", hint: "Required unless Unclear." }]}
+            onRun={(v) => acmDo("acm_agreement_recovery_set", { p_id: current.id, p_authority: v.authority, p_clause: str(v.clause) })} />}
+      </div> : null}
+    </Box>
+  </>;
+}
+
+/** "Extended to <date> (CEO)" with the extension letter's signatures; the CEO sends it again if it could not be sent with the approval. */
+function ExtensionLine({ d, cur, roles }: { d: Row; cur: Row; roles: StaffRole[] | null }) {
+  const letter = cur.extensionLetter as Row | null;
+  return <div className="rounded-md border border-background-200 bg-background-50 p-3 text-sm" data-testid="acm-extension-line">
+    <p><b>Extended to {day(cur.extension_until)} (CEO{cur.extension_by_name ? `, ${cur.extension_by_name}` : ""})</b>{cur.extension_reason ? ` · ${cur.extension_reason}` : ""}</p>
+    {letter ? <p className="mt-1 text-xs text-foreground-600" data-testid="acm-extension-letter">Extension letter {letter.reference ?? ""}: {(letter.signers as Row[] ?? []).map((s) => `${s.role === "ceo" ? "CEO" : "agency admin"} ${SIGNER_STATE[s.state] ?? say(s.state)}`).join(", ")}.</p>
+      : <div className="mt-2"><ActionForm label="Send the extension letter" icon="ri-mail-send-line" testId="acm-extension-letter-send" disabledWhy={extensionWhy(d, roles)}
+          onRun={() => sendExtensionLetter(d, cur, String(cur.extension_until), String(cur.extension_reason ?? ""))} /></div>}
+  </div>;
 }
 
 // ---------------------------------------------------------------------------------------------------------------- Rates & tax

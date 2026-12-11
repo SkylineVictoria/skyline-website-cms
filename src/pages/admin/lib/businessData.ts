@@ -342,7 +342,7 @@ export async function uploadBusinessDocument(businessId: string, file: File, kin
   const path = `${businessId}/${crypto.randomUUID()}-${safe}`;
   const { error } = await supabase.storage.from(DOCUMENT_BUCKET).upload(path, file, { contentType: BUSINESS_DOCUMENT_TYPES[extensionOf(file.name)] || file.type || undefined, upsert: false });
   if (error) throw new Error(error.message || "We could not upload this file.");
-  await call<{ id: string }>("admin_business_document_add", { p_business: businessId, p_kind: kind, p_path: path, p_name: file.name, p_size: file.size, p_reason: reason.trim() || null }, "We could not save this document.");
+  return await call<{ id: string }>("admin_business_document_add", { p_business: businessId, p_kind: kind, p_path: path, p_name: file.name, p_size: file.size, p_reason: reason.trim() || null }, "We could not save this document.");
 }
 
 export const removeBusinessDocument = (id: string) => call<{ ok: boolean }>("admin_business_document_remove", { p_id: id }, "We could not remove this document.");

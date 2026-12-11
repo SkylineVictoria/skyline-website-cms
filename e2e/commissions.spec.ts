@@ -158,10 +158,22 @@ test("agency drawer: badges, setup checklist, tabs, tiles that open the report, 
   await expect(page.getByTestId("acm-setup-step-1")).toHaveAttribute("data-done", "no");
   await expect(page.getByTestId("acm-setup-step-2")).toHaveAttribute("data-done", "no");
   // one orange button for the next step; the later steps are greyed until the one before is done
-  await expect(page.getByTestId("acm-setup-step-1").getByTestId("acm-agreement-new")).toBeEnabled();
+  // ACM-AGREEMENTS-ESIGN: step 1 is the Agreement tab's own button: the ended agreement's renewal goes to the agency admin for signature
+  await expect(page.getByTestId("acm-setup-step-1").getByTestId("acm-esign-send")).toHaveText("Send renewal for signature");
+  await expect(page.getByTestId("acm-setup-step-1").getByTestId("acm-esign-send")).toBeEnabled();
   await expect(page.getByTestId("acm-setup-step-2").getByTestId("acm-rate-new")).toBeDisabled();
   await expect(page.getByTestId("acm-setup-step-2")).toContainText("After step 1");
   await shot(page, "acm-agency-drawer-checklist");
+  // the Agreement tab: what happens next, the renewal and the CEO's temporary extension side by side, the upload for outside agreements
+  await page.getByTestId("acm-agency-panel").getByRole("button", { name: "Agreement", exact: true }).click();
+  await expect(page.getByTestId("acm-esign-status")).toContainText("expired");
+  await expect(page.getByTestId("acm-esign-admin")).toContainText("signs in to the agency portal"); // the agency admin (point of contact) receives the renewal P06
+  await expect(page.getByTestId("acm-esign").getByTestId("acm-esign-send")).toHaveText("Send renewal for signature");
+  await expect(page.getByTestId("acm-extension")).toBeDisabled(); // the CEO's own action
+  await expect(page.getByTestId("acm-esign")).toContainText("Temporary extension (CEO)");
+  await expect(page.getByTestId("acm-agreement-new")).toBeEnabled();
+  await expect(page.getByTestId("acm-recovery-set")).toBeVisible(); // recorded outside Skyline: recovery set by hand
+  await shot(page, "acm-agency-drawer-agreement");
   // a tile opens the matching report for this agency
   await page.getByTestId("acm-agency-panel").getByRole("button", { name: "Risk & compliance" }).click();
   await page.getByTestId("acm-tile-applications").click();

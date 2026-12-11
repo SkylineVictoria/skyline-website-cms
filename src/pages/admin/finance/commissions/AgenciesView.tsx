@@ -51,7 +51,7 @@ export default function AgenciesView() {
       { label: "Negative balance", render: (r) => Number(r.negative) ? aud(r.negative) : "", className: "text-right" },
       { label: "Risk", render: (r) => r.risk ? <Pill map={RISK} value={r.risk} /> : "" },
     ]} />
-    {open ? <Drawer title="Agency" onClose={() => setOpen(null)} testId="acm-agency-drawer"><AgencyPanel id={open} onReport={openReport} initialTab={params.get("tab")} /></Drawer> : null}
+    {open ? <Drawer title="Agency" onClose={() => setOpen(null)} testId="acm-agency-drawer"><AgencyPanel id={open} onReport={openReport} initialTab={params.get("tab")} renew={params.get("renew") === "1"} /></Drawer> : null}
   </div>;
 }
 
@@ -78,6 +78,9 @@ const rateFields = (confirm: boolean, gst?: string | null): FieldSpec[] => [
   { key: "confirmNow", label: "Confirm now (payable from its effective date)", type: "checkbox", initial: confirm }];
 type StepProps = { label?: string; variant?: "primary" | "outline"; after?: string | null };
 function AgreementNew({ id, roles, label = "Record an agreement version", variant = "outline", after }: { id: string; roles: StaffRole[] | null } & StepProps) {
+  // AGREEMENT-PERIOD-RENEWAL (owner 2026-12-11): uploading is the exception, behind a small link; agreements are sent for e-signing.
+  const [shown, setShown] = useState(false);
+  if (!shown) return <button type="button" className="self-center text-xs text-primary-700 underline underline-offset-2 hover:text-primary-800" onClick={() => setShown(true)} data-testid="acm-agreement-upload-link">Signed outside Skyline? Upload it instead</button>;
   return <ActionForm label={label} icon="ri-file-add-line" variant={variant} testId="acm-agreement-new" disabledWhy={after ?? needs(roles, "admin")} fields={agreementFields}
     intro={<p className="text-xs text-foreground-600">For an agreement signed outside Skyline (on paper, by email). Agreements signed online are recorded by themselves when the P06 is signed.</p>}
     onRun={async (v) => {
@@ -98,21 +101,54 @@ const OPEN_WORDS: Record<string, (o: Row) => string> = {
   correction_requested: () => "Correction requested: waiting for the agency to sign again.",
   resubmitted: () => "Corrected and signed again: waiting for SLIT's review and approval.",
   references_approved: (o) => o.renewalOf ? `Renewal ready: send the next P06 to ${o.agent?.name ?? "the agency admin"}.` : "F04 approved: send the P06 agreement.",
-  agreement_sent: (o) => `P06 sent: waiting for ${o.agent?.name ?? "the agency admin"} to sign.`,
+  agreement_sent: (o) => o.renewalOf ? `Renewal sent ${day(o.request?.sentAt ?? o.createdAt)}, waiting for signature (${o.agent?.name ?? "the agency admin"}).` : `P06 sent: waiting for ${o.agent?.name ?? "the agency admin"} to sign.`,
 };
+/** AGREEMENT-PERIOD-RENEWAL: "Version 2: 01/01/2027 to 31/12/2028" of an open renewal. */
+const periodWords = (o: Row) => (o.startDate && o.endDate ? `Version ${o.version ?? "?"}: ${day(o.startDate)} to ${day(o.endDate)}.` : "");
+function RenewalProgress({ d, roles, onStart }: { d: Row; roles: StaffRole[] | null; onStart: (s: EsignStart) => void }) {
+  const open = d.esign?.open as Row | null | undefined; const [busy, setBusy] = useState(""); const [note, setNote] = useState(""); const [error, setError] = useState("");
+  if (!open?.renewalOf) return null;
+  const why = needs(roles, "admin");
+  const req = open.request as Row | null | undefined;
+  const resend = async () => {
+    setBusy("resend"); setError(""); setNote("");
+    try { await signingAction({ action: "resend", id: req!.id, recipientId: req!.recipientId }); setNote(`Link sent again to ${open.agent?.email ?? "the agency admin"}.`); } catch (e) { setError(errText(e)); } finally { setBusy(""); }
+  };
+  return <div className="mt-2 flex flex-wrap items-center gap-2" data-testid="acm-renewal-progress">
+    {open.stage === "references_approved" ? <Button size="sm" icon="ri-quill-pen-line" disabled={Boolean(why)} title={why ?? undefined} onClick={() => onStart({ dialog: "agreement", at: Date.now() })} data-testid="acm-renewal-continue">Set the period and send</Button> : null}
+    {open.stage === "agreement_sent" && req?.recipientId ? <Button size="sm" variant="outline" icon="ri-mail-send-line" disabled={Boolean(why) || busy === "resend"} title={why ?? undefined} onClick={() => void resend()} data-testid="acm-renewal-resend">{busy === "resend" ? "Sending…" : "Resend"}</Button> : null}
+    <ActionForm label="Cancel" icon="ri-close-circle-line" testId="acm-renewal-cancel" disabledWhy={why} confirmLabel="Cancel the renewal"
+      intro={<p className="text-xs text-foreground-600">The renewal's signing link stops working and the agreement goes back to its current state. The reason is kept in the history.</p>}
+      fields={[{ key: "reason", label: "Reason", type: "textarea", required: true, placeholder: "e.g. Wrong period: sending again" }]}
+      onRun={(v) => acmDo("acm_onboarding_cancel", { p_onboarding: open.id, p_reason: str(v.reason) })} />
+    {note ? <span className="text-xs text-emerald-700">{note}</span> : null}
+    {error ? <span role="alert" className="text-xs text-red-700">{error}</span> : null}
+  </div>;
+}
 /** What the main e-signing action is for this agency now: send the agreement (F04 + P06), send the renewal (P06), follow the open one, or none. */
 function esignPlan(d: Row, cur: Row | undefined): { kind: "send" | "renew" | "open" | "none"; why: string | null } {
   const admin = d.esign?.admin as Row | null | undefined;
   if (d.esign?.open) return { kind: "open", why: null };
-  if (cur && ["expiring", "expired", "renewal"].includes(cur.status)) return { kind: "renew", why: admin?.status === "Active" ? null : "The renewal is signed by the agency admin: add or activate one on the business first." };
+  // AGREEMENT-PERIOD-RENEWAL (owner 2026-12-11): the renewal is the main action while a version is in force, unless its signed renewal waits to start
+  const renewed = cur && (d.agreements as Row[] | undefined ?? []).some((a) => a.version > cur.version && a.status === "active" && a.start_date && a.start_date > melbourneToday());
+  if (cur && renewed) return { kind: "none", why: null };
+  if (cur && ["active", "expiring", "expired", "renewal"].includes(cur.status)) return { kind: "renew", why: admin?.status === "Active" ? null : "The renewal is signed by the agency admin: add or activate one on the business first." };
   if (!cur) return { kind: "send", why: admin ? null : "Add the agency admin (point of contact) on the business first: they sign the agreement." };
   return { kind: "none", why: null };
 }
-function SendForSignature({ id, d, cur, roles, onStart, variant = "primary", after }: { id: string; d: Row; cur: Row | undefined; roles: StaffRole[] | null; onStart: (s: EsignStart) => void } & StepProps) {
+function SendForSignature({ id, d, cur, roles, onStart, variant = "primary", after, auto = false }: { id: string; d: Row; cur: Row | undefined; roles: StaffRole[] | null; onStart: (s: EsignStart) => void; auto?: boolean } & StepProps) {
   const [busy, setBusy] = useState(false); const [error, setError] = useState("");
   const plan = esignPlan(d, cur);
+  // the reminder email's "Send renewal" button opens the agency with ?renew=1: the renewal is prepared and its send step opened once
+  const [autoDone, setAutoDone] = useState(false);
+  useEffect(() => {
+    if (!auto || autoDone) return;
+    setAutoDone(true);
+    if (plan.kind === "open" && d.esign?.open?.renewalOf && d.esign.open.stage === "references_approved") onStart({ dialog: "agreement", at: Date.now() });
+    else if (plan.kind === "renew" && !plan.why && !needs(roles, "admin")) void (async () => { try { await acmDo("acm_agreement_renewal_start", { p_agency: id }); onStart({ dialog: "agreement", at: Date.now() }); } catch (e) { setError(errText(e)); } })();
+  }, [auto, autoDone, plan.kind, plan.why, d.esign, roles, id, onStart]);
   if (plan.kind === "none") return null;
-  if (plan.kind === "open") return <Button size="sm" variant="outline" icon="ri-time-line" onClick={() => onStart(null)} data-testid="acm-esign-progress">See progress</Button>;
+  if (plan.kind === "open") return d.esign?.open?.renewalOf ? null : <Button size="sm" variant="outline" icon="ri-time-line" onClick={() => onStart(null)} data-testid="acm-esign-progress">See progress</Button>;
   const why = after ?? needs(roles, "admin") ?? plan.why;
   const go = async () => {
     if (plan.kind === "send") { onStart({ dialog: "presend", at: Date.now() }); return; }
@@ -192,7 +228,7 @@ function agreementBadge(cur: Row | undefined): { label: string; tone: Tone } {
   }
 }
 
-export function AgencyPanel({ id, onReport, initialTab = null }: { id: string; onReport?: OpenReport; initialTab?: string | null }) {
+export function AgencyPanel({ id, onReport, initialTab = null, renew = false }: { id: string; onReport?: OpenReport; initialTab?: string | null; renew?: boolean }) {
   const roles = useRoles();
   const [tab, setTab] = useState(() => (initialTab && TABS.some((t) => t.id === initialTab) ? initialTab : "overview"));
   // ACM-AGREEMENTS-ESIGN: Send agreement / renewal for signature opens the Agreement tab with the onboarding's own dialog
@@ -222,7 +258,7 @@ export function AgencyPanel({ id, onReport, initialTab = null }: { id: string; o
     <SectionTabs tabs={TABS} active={tab} onChange={setTab} />
     <div className="space-y-4">
       {tab === "overview" ? <Overview id={id} d={d} roles={roles} onReport={onReport} onTab={setTab} onStart={startEsign} />
-        : tab === "agreement" ? <AgreementTab id={id} d={d} roles={roles} start={esignStart} onStart={startEsign} />
+        : tab === "agreement" ? <AgreementTab id={id} d={d} roles={roles} start={esignStart} onStart={startEsign} renew={renew} />
         : tab === "rates" ? <RatesTab id={id} d={d} roles={roles} />
         : tab === "payments" ? <PaymentsTab id={id} d={d} roles={roles} />
         : tab === "visibility" ? <VisibilityTab key={JSON.stringify(d.visibility ?? {})} id={id} vis={d.visibility ?? {}} roles={roles} />
@@ -300,26 +336,30 @@ function Checklist({ id, d, roles, onTab, onStart }: { id: string; d: Row; roles
 const SIGNER_STATE: Record<string, string> = { pending: "waiting for their turn", sent: "invited", viewed: "opened", signed: "signed", declined: "declined" };
 const sourceWords = (r: Row) => r.onboarding_id ? (r.renewal ? "Renewal P06 (signed online)" : "Signed P06 (signed online)") : r.business_document_id ? "Uploaded signed copy" : "Recorded by SLIT";
 
-function AgreementTab({ id, d, roles, start, onStart }: { id: string; d: Row; roles: StaffRole[] | null; start: EsignStart; onStart: (s: EsignStart) => void }) {
+function AgreementTab({ id, d, roles, start, onStart, renew = false }: { id: string; d: Row; roles: StaffRole[] | null; start: EsignStart; onStart: (s: EsignStart) => void; renew?: boolean }) {
   const agreements: Row[] = d.agreements ?? [];
   const current = agreements.find((a) => a.id === d.currentId);
+  // a signed renewal that has not started yet: the current version stays in force until then, then it is superseded
+  const next = current ? agreements.filter((a) => a.version > current.version && a.status === "active" && a.start_date && a.start_date > melbourneToday()).sort((a, b) => a.version - b.version)[0] : undefined;
   const admin = d.esign?.admin as Row | null | undefined; const open = d.esign?.open as Row | null | undefined;
   const isAdmin = !needs(roles, "admin");
   const business = useBusiness(id, isAdmin);
   const renewable = current && ["expiring", "expired", "renewal"].includes(current.status);
-  const status = open ? (OPEN_WORDS[open.stage]?.(open) ?? say(open.stage))
+  const status = open ? [OPEN_WORDS[open.stage]?.(open) ?? say(open.stage), open.renewalOf ? periodWords(open) : ""].filter(Boolean).join(" ")
+    : current && next ? `Renewed: version ${next.version} is signed and starts on ${day(next.start_date)} (to ${day(next.end_date)}). Version ${current.version} stays in force until then and is superseded on that day.`
     : !current ? "No signed agreement. Send it for signature: the agency admin signs the F04 application and the P06 agreement once, SLIT approves, and the version is then recorded by itself (new applications un-pause)."
-    : current.status === "expired" ? `Version ${current.version} expired on ${day(current.extension_until ?? current.end_date)}: send the renewal for signature.`
+    : current.status === "expired" ? `Agreement expired on ${day(current.extension_until ?? current.end_date)}: renewal not signed. New applications are paused until it is signed; send the renewal for signature.`
     : current.status === "expiring" ? `Version ${current.version} ends on ${day(current.extension_until ?? current.end_date)}: send the renewal for signature.`
     : current.status === "renewal" ? `Version ${current.version} ends on ${day(current.extension_until ?? current.end_date)}; its renewal is out for signature.`
     : `Version ${current.version} is in force until ${day(current.extension_until ?? current.end_date)}.`;
   return <>
     <Box title="Agreement for signature" testId="acm-esign" actions={<div className="flex flex-wrap items-start gap-2">
-      <SendForSignature id={id} d={d} cur={current} roles={roles} onStart={onStart} />
+      <SendForSignature id={id} d={d} cur={current} roles={roles} onStart={onStart} auto={renew} />
       {renewable && current ? <TemporaryExtension d={d} cur={current} roles={roles} /> : null}
       <AgreementNew id={id} roles={roles} />
     </div>}>
       <p className="text-sm text-foreground-800" data-testid="acm-esign-status">{status}</p>
+      <RenewalProgress d={d} roles={roles} onStart={onStart} />
       <p className="mt-1 text-xs text-foreground-500" data-testid="acm-esign-admin">{admin
         ? `Agency admin: ${admin.name} (${admin.email}), ${admin.login ? "signs in to the agency portal" : "no agency portal login yet (they get one when the agreement is signed)"}.`
         : "No agency admin on this business yet: add the point of contact on the business before sending."}</p>
@@ -332,7 +372,8 @@ function AgreementTab({ id, d, roles, start, onStart }: { id: string; d: Row; ro
         { label: "Version", render: (r) => <>v{r.version}{r.id === d.currentId ? <span className="block text-xs text-foreground-500">In force</span> : null}</> },
         { label: "Status", render: (r) => <><Pill map={AGREEMENT_STATUS} value={r.status} />{r.status === "superseded" && r.supersededVersion ? <span className="block text-xs text-foreground-500">by v{r.supersededVersion}</span> : null}
           {r.status === "draft" && r.status_reason ? <span className="block max-w-xs text-xs text-foreground-500">{r.status_reason}</span> : null}</> },
-        { label: "Signed", render: (r) => day(r.signed_at) }, { label: "Start", render: (r) => day(r.start_date) },
+        { label: "Signed", render: (r) => day(r.signed_at) },
+        { label: "Start", render: (r) => <>{day(r.start_date)}{r.status === "active" && r.id !== d.currentId && r.start_date > melbourneToday() ? <span className="block text-xs text-foreground-500">Starts then (renewal)</span> : null}</> },
         { label: "End", render: (r) => r.extension_until ? <>Extended to {day(r.extension_until)} (CEO)<span className="block text-xs text-foreground-500">signed end {day(r.end_date)}</span></> : day(r.end_date) },
         { label: "Recovery", render: (r) => <>{RECOVERY[r.recovery_authority] ?? say(r.recovery_authority)}{r.recovery_clause ? <span className="block text-xs text-foreground-500">{r.recovery_clause}</span> : null}</> },
         { label: "Source", render: (r) => sourceWords(r) }]} />

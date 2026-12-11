@@ -102,7 +102,7 @@ export default function F04PresendDialog({ agencyId, agencyName, onClose, onSent
 
   const dataOf = (state: F04Draft): PresendData => {
     const answers = Object.fromEntries(Object.entries(answersOf(view!.fields, state)).filter(([key, value]) => !REFERENCE.test(key) && key !== "agent_acn" && key !== "agent_marn" && String(value ?? "").trim()));
-    return { answers, acn: state.acn, marn: state.marn.replace(/\s/g, ""), message: message.trim(), commencementDate: terms.commencementDate, territory: terms.territory.trim(),
+    return { answers, acn: state.acn, marn: state.marn.replace(/\s/g, ""), message: message.trim(), commencementDate: terms.commencementDate, endDate: terms.endDate ?? "", territory: terms.territory.trim(),
       commissionPercent: terms.commissionPercent.trim(), witnessName: witness.name.trim(), witnessPng: witness.png,
       commissionGst: terms.commissionGst, adminName: signatory.name.trim(), adminPosition: signatory.position.trim() };
   };

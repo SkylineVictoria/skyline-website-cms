@@ -14,11 +14,13 @@ import { fieldGroup, signingAction, signingAddressSearch, signWithRetry, type Si
 import { abrDateWords, checkApplicationAnswers, F04_TITLES, printAcn, YEAR_BEFORE_ABN_HINT, yearMayPredateAbn, type AbrFacts } from "../../../supabase/functions/_shared/validation/abr";
 import { AU_STATES } from "../../../supabase/functions/_shared/validation/person";
 import { formatPhone } from "../../../supabase/functions/_shared/validation/identifiers";
-import { commissionText, correctionFlagged, F04_ATTACHMENTS, F04_DECLARATION_INTRO, F04_DECLARATIONS, OMARA_REGISTER_URL, printAbn, WITNESS_NAME_KEY, type F04AttachmentKind } from "../../../supabase/functions/_shared/agent-onboarding";
+import { commissionText, correctionFlagged, expiryDate as agreementExpiry, F04_ATTACHMENTS, F04_DECLARATION_INTRO, F04_DECLARATIONS, OMARA_REGISTER_URL, printAbn, WITNESS_NAME_KEY, type F04AttachmentKind } from "../../../supabase/functions/_shared/agent-onboarding";
 import { allDeclarations, COMPANY_KEYS, COMPANY_LABEL, COUNTRIES, declarationsState, F04_STEP, F04_STEPS as STEPS, f04Problems, f04Values, initialF04, reviewChanges, stepOfKey, visibleSteps, type F04Mode, isAustralia, keyOf, NUMBERS, POSITIONS, QUESTIONS, readChips, readChoice, choiceUnnamed, correctionDraft, correctionScope, withSignedAnswers,
   REF_PARTS, REVIEW_STEP, SERVICES, TRADING_SAME_HINT, writeChips, writeChoice, yesNo, type F04Draft } from "./f04WizardLogic";
 import { commissionSuggested } from "@/pages/agency/lib/admissionsRules";
 import SearchableSelect from "@/components/ui/SearchableSelect";
+/** AGREEMENT-PERIOD-RENEWAL: the default end of an agreement starting on start (Business Rules agents.agreement_term_years). */
+const agreementEnd = (start: string) => (/^\d{4}-\d{2}-\d{2}$/.test(start) ? agreementExpiry(start, Math.max(1, Math.round(ruleNumber("agents.agreement_term_years", 2)))) : "");
 
 /*
  * The Agent Application Form (F04) as a short step-by-step wizard (owner briefs 2026-11-19; round 3 "less typing, nicer finish"), built
@@ -248,7 +250,7 @@ const GST_OPTIONS = [["exclusive", "GST exclusive"], ["inclusive", "GST inclusiv
 
 /** The pre-send step (2026-11-20): staff fill the F04 before it goes; the agreement terms, the witness and the buttons live with the dialog. */
 export interface F04PrefillControls {
-  terms: { commencementDate: string; territory: string; commissionPercent: string; commissionGst: "" | "inclusive" | "exclusive" }; onTerms: (terms: F04PrefillControls["terms"]) => void;
+  terms: { commencementDate: string; endDate?: string; territory: string; commissionPercent: string; commissionGst: "" | "inclusive" | "exclusive" }; onTerms: (terms: F04PrefillControls["terms"]) => void;
   witness: { name: string; png: string | null }; onWitness: (witness: F04PrefillControls["witness"]) => void;
   /** SLIT's signatory (2026-11-21): the sending admin's name and position, their signature (saved / drawn / typed) and the send date. */
   signatory: { organisation: string; name: string; position: string; savedSignature: string | null; signedOn: string; method: "saved" | "drawn" | "typed"; png: string | null; save: boolean };
@@ -794,8 +796,14 @@ export default function F04Wizard({ token, view, codeCheck, onSigned, mode: mode
           <section className="space-y-3 border-t border-background-200 pt-5" data-testid="f04-prefill-agreement">
             <h3 className="text-sm font-semibold text-foreground-900">Education Agent Agreement (P06): the terms</h3>
             <p className="text-sm text-foreground-600">Printed on the agreement the agency admin signs together with this form (one signature on both). You sign it for SLIT below; your signature is printed when you send.</p>
-            <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
-              <WizardTextField id="f04-prefill-commencement" name="commencementDate" type="date" label="Commencement date (Item 5)" required value={t.commencementDate} onChange={(v) => prefill.onTerms({ ...t, commencementDate: v })} testId="f04-prefill-commencement" />
+            {/* AGREEMENT-PERIOD-RENEWAL (2026-12-11): the agreement period, printed on the P06 (Schedule 1, Item 1) with the version */}
+            <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+              <WizardTextField id="f04-prefill-commencement" name="commencementDate" type="date" label="Agreement period: from (Item 1)" required value={t.commencementDate}
+                onChange={(v) => prefill.onTerms({ ...t, commencementDate: v, endDate: !t.endDate || t.endDate === agreementEnd(t.commencementDate) ? agreementEnd(v) : t.endDate })} testId="f04-prefill-commencement" />
+              <WizardTextField id="f04-prefill-end" name="endDate" type="date" label="to" required value={t.endDate || agreementEnd(t.commencementDate)} onChange={(v) => prefill.onTerms({ ...t, endDate: v })} testId="f04-prefill-end" />
+            </div>
+            <p className="text-xs text-foreground-500" data-testid="f04-prefill-period-note">Default: two years from the start (Business Rules: agreement term). The P06 prints “Term: {auDate(t.commencementDate) || "start"} to {auDate(t.endDate || agreementEnd(t.commencementDate)) || "end"}” on Schedule 1, Item 1, and Item 5 (Term of Agreement) states the same period; the signed agreement starts and ends on these dates.</p>
+            <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
               <WizardTextField id="f04-prefill-territory" name="territory" label="Territory (Item 3)" required value={t.territory} maxLength={200} placeholder="e.g. India, Nepal" onChange={(v) => prefill.onTerms({ ...t, territory: v })} testId="f04-prefill-territory" />
               <div className="min-w-0">
                 <WizardTextField id="f04-prefill-commission" name="commissionPercent" label="Commission % (Item 4)" required inputMode="text" value={t.commissionPercent} maxLength={6} placeholder={commissionSuggested()} onChange={(v) => prefill.onTerms({ ...t, commissionPercent: v.replace(/[^\d.]/g, "") })} testId="f04-prefill-commission" />

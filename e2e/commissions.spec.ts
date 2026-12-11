@@ -186,13 +186,20 @@ test("agency drawer: badges, setup checklist, tabs, tiles that open the report, 
   // the Agreement tab: what happens next, the renewal and the CEO's temporary extension side by side, the upload for outside agreements
   await page.getByTestId("acm-agency-panel").getByRole("button", { name: "Agreement", exact: true }).click();
   await expect(page.getByTestId("acm-esign-status")).toContainText("expired");
+  // AGREEMENT-PERIOD-RENEWAL: expired without a signed renewal: paused, with the date
+  await expect(page.getByTestId("acm-esign-status")).toContainText(/Agreement expired on \d{2}\/\d{2}\/\d{4}: renewal not signed\. New applications are paused/);
+  await expect(page.getByTestId("acm-agency-applications")).toHaveText("New applications paused");
+  await expect(page.getByTestId("acm-agency-panel")).toContainText(/Agreement expired on \d{2}\/\d{2}\/\d{4}: renewal not signed/);
   await expect(page.getByTestId("acm-esign-admin")).toContainText("signs in to the agency portal"); // the agency admin (point of contact) receives the renewal P06
   await expect(page.getByTestId("acm-esign").getByTestId("acm-esign-send")).toHaveText("Send renewal for signature");
   await expect(page.getByTestId("acm-extension")).toBeDisabled(); // the CEO's own action
   await expect(page.getByTestId("acm-esign")).toContainText("Temporary extension (CEO)");
+  // "Record an agreement version" is behind a small link (agreements are e-signed; an upload is the exception)
+  await expect(page.getByTestId("acm-agreement-new")).toHaveCount(0);
+  await shot(page, "acm-agency-drawer-agreement");
+  await page.getByTestId("acm-agreement-upload-link").click();
   await expect(page.getByTestId("acm-agreement-new")).toBeEnabled();
   await expect(page.getByTestId("acm-recovery-set")).toBeVisible(); // recorded outside Skyline: recovery set by hand
-  await shot(page, "acm-agency-drawer-agreement");
   // a money tile opens the matching report for this agency
   await page.getByTestId("acm-agency-panel").getByRole("button", { name: "Overview" }).click();
   await page.getByTestId("acm-money-waiting").click();
@@ -269,11 +276,43 @@ test("consultant: the Agency hub has no batches, payments or bank details", asyn
   await expect(page.getByTestId("acm-batches")).toHaveCount(0);
 });
 
+test("agreement renewal: the reminder's Send renewal opens the P06 step with the period; progress, Cancel", async ({ page }) => {
+  await signIn(page, seed.acctEmail); // a CMS Admin
+  await expect(page).toHaveURL(/\/admin/);
+  // an agreement in force (not yet expiring) can be renewed early: the main action of the Agreement tab
+  await page.goto(`/admin/finance/commissions?view=agencies&open=${seed.agency}&tab=agreement`);
+  await expect(page.getByTestId("acm-esign").getByTestId("acm-esign-send")).toHaveText("Send renewal for signature");
+  await page.goto(`/admin/finance/commissions?view=agencies&open=${seed.ended}&tab=agreement&renew=1`);
+  const dialog = page.getByTestId("send-agreement-dialog");
+  await expect(dialog).toBeVisible();
+  const today = sql("select to_char(public.course_intake_today(), 'YYYY-MM-DD')").trim();
+  const end = sql("select to_char(public.agent_agreement_expiry(public.course_intake_today()), 'YYYY-MM-DD')").trim();
+  await expect(page.getByTestId("onboarding-commencement")).toHaveValue(today); // the day after the expired end, not before today
+  await expect(page.getByTestId("onboarding-end")).toHaveValue(end); // + 2 years (Business Rules)
+  await expect(page.getByTestId("onboarding-period-note")).toContainText(/Term: .* to .* · Version 2/);
+  await expect(page.getByTestId("agreement-preview")).toBeVisible();
+  await page.getByTestId("onboarding-end").fill(`${Number(today.slice(0, 4)) + 2}-12-31`);
+  await expect(page.getByTestId("onboarding-period-note")).toContainText(`to 31/12/${Number(today.slice(0, 4)) + 2}`);
+  await shot(page, "acm-renewal-send-period");
+  expect(sql(`select stage || ':' || agreement_version || ':' || (commencement_date = public.course_intake_today()) from public.agency_onboarding where agency_id = '${seed.ended}' and renewal_of_agreement is not null order by created_at desc limit 1`).trim()).toBe("references_approved:2:true");
+  await page.getByRole("dialog").filter({ has: dialog }).getByRole("button", { name: "Cancel", exact: true }).click();
+  // the Agreement tab: the prepared renewal with its period, Set the period and send, Cancel
+  await expect(page.getByTestId("acm-esign-status")).toContainText(/Renewal ready: send the next P06 to .*\. Version 2: \d{2}\/\d{2}\/\d{4} to \d{2}\/\d{2}\/\d{4}\./);
+  await expect(page.getByTestId("acm-renewal-continue")).toBeEnabled();
+  await shot(page, "acm-renewal-prepared");
+  await page.getByTestId("acm-renewal-cancel").click();
+  await page.getByTestId("acm-renewal-cancel-reason").fill("E2E: renewal prepared by mistake");
+  await page.getByTestId("acm-renewal-cancel-confirm").click();
+  await expect(page.getByTestId("acm-esign-status")).toContainText(/Agreement expired on .*: renewal not signed/);
+  expect(sql(`select stage from public.agency_onboarding where agency_id = '${seed.ended}' and renewal_of_agreement is not null order by created_at desc limit 1`).trim()).toBe("cancelled");
+});
+
 test("an agency whose agreement ended cannot start a new application (clear message)", async ({ page }) => {
   await signIn(page, seed.endedAdminEmail);
   await expect(page).toHaveURL(/\/agency/);
   await page.goto("/agency/applications/new");
   await expect(page.getByTestId("agreement-blocked")).toContainText(/paused/i);
+  await expect(page.getByTestId("agreement-blocked")).toContainText(/Agreement expired on \d{2}\/\d{2}\/\d{4}: renewal not signed/);
   await shot(page, "acm-agreement-blocked");
 });
 

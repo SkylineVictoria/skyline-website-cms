@@ -475,7 +475,12 @@ export default function BatchSlotPlanner({ batchId, courseId, from, onSaved, onP
       const pickClass = (c: BxClass) => { setBxClass(c.id); setBx({ t: onCourse("t", c.trainer_id) ? c.trainer_id! : "", r: onCourse("r", c.room_id) ? c.room_id! : "" }); };
       const pickScope = (v: "weekly" | "one") => { setBxScope(v); setBxClass(""); const a = assign[boxOf] ?? { t: "", r: "" };
         setBx({ t: onCourse("t", a.t) ? a.t : "", r: onCourse("r", a.r) ? a.r : "" }); };
+      // NO-CLASSES-WEEK (owner 2026-12-11: "Save for 0 classes"): a batch with no class booked at this time yet (a new batch waiting for its
+      // first student keeps its classes on hold) gets the trainer and room in its week (batch_week_save), so its classes get them when they come.
+      // rule-policy: technical no-classes-week 2026-12-11 owner (NO-CLASSES-WEEK): the existing batch_week_save; no configurable value.
+      const toWeek = !one && !bxClasses.length;
       const apply = async () => {
+        if (toWeek) { const as = { ...assign, [boxOf]: bx }; if (await save(as)) { setAssign(as); setBoxOf(null); } return; }
         setBxBusy(true); setError("");
         // ONLY-THIS-DAY (owner 2026-12-10: "only Monday needs to change, not daily"): "every Mon 9am" changes each upcoming Monday 9am class
         // one by one (batch_resources_set, scope class); the other days and the batch's own trainer / room are not touched.
@@ -521,7 +526,7 @@ export default function BatchSlotPlanner({ batchId, courseId, from, onSaved, onP
           <p className="mb-2 text-sm font-semibold text-foreground-900">What do you want to change?</p>
           <div className="grid gap-2 sm:grid-cols-2" data-testid="slot-drawer-scope">
             {/* // rule-policy: technical one-class-view 2026-12-10 owner (ONE-CLASS-DAY): wording of the drawer; no configurable value. */}
-            {scopeCard("weekly", "ri-repeat-line", `Every ${DAYS[wd - 1]} ${clock(starts[p])} class`, `${bxClasses.length} upcoming class${bxClasses.length === 1 ? "" : "es"} from now on; other days stay as they are.`)}
+            {scopeCard("weekly", "ri-repeat-line", `Every ${DAYS[wd - 1]} ${clock(starts[p])} class`, bxClasses.length ? `${bxClasses.length} upcoming class${bxClasses.length === 1 ? "" : "es"} from now on; other days stay as they are.` : "No class booked yet: saved in the batch's week, its classes get it when they come.")}
             {scopeCard("one", "ri-calendar-event-line", "One class only", "Pick the date; every other week stays as it is.")}
           </div>
         </div> : null}
@@ -561,7 +566,7 @@ export default function BatchSlotPlanner({ batchId, courseId, from, onSaved, onP
         </> : null}
         {!onPick && showStaff && changed && bx.t && bx.r ? <div className="mt-4 rounded-lg border border-primary-200 bg-primary-50 p-3 text-sm" data-testid="slot-drawer-summary">
           {/* // rule-policy: technical one-class-view 2026-12-10 owner (ONE-CLASS-DAY): wording of the drawer; no configurable value. */}
-          <p className="mb-1 font-semibold text-foreground-900">{one && cls ? `What changes on ${dayLabel(cls.session_date)}` : `What changes on ${bxClasses.length} ${DAYS[wd - 1]} class${bxClasses.length === 1 ? "" : "es"}`}</p>
+          <p className="mb-1 font-semibold text-foreground-900">{toWeek ? `What changes in the week (${DAYS[wd - 1]} ${clock(starts[p])})` : one && cls ? `What changes on ${dayLabel(cls.session_date)}` : `What changes on ${bxClasses.length} ${DAYS[wd - 1]} class${bxClasses.length === 1 ? "" : "es"}`}</p>
           {(["t", "r"] as const).map((k) => <p key={k} className="flex flex-wrap items-center gap-1 text-foreground-800">
             <span className="w-14 text-xs font-semibold uppercase text-foreground-500">{k === "t" ? "Trainer" : "Room"}</span>
             {bx[k] === was[k] ? <span>{nameOf(k, bx[k])} <span className="text-foreground-500">(stays)</span></span>
@@ -570,8 +575,8 @@ export default function BatchSlotPlanner({ batchId, courseId, from, onSaved, onP
         {!onPick && error ? <p role="alert" className="mt-2 text-xs font-semibold text-red-700">{error}</p> : null}
         <div className="mt-4">{onPick ? <Button icon="ri-check-line" onClick={() => setBoxOf(null)} disabled={!boxOk(boxOf, s)}>Done</Button>
           : <Button icon="ri-save-line" data-testid="slot-drawer-save" onClick={() => void apply()}
-              disabled={saving || bxBusy || !changed || !free("t", bx.t) || !free("r", bx.r) || (one && !cls) || (!one && !bxClasses.length)}>
-              {saving || bxBusy ? "Saving…" : one ? (cls ? `Save for ${dayLabel(cls.session_date)}` : "Pick a class first") : `Save for ${bxClasses.length} class${bxClasses.length === 1 ? "" : "es"}`}</Button>}</div>
+              disabled={saving || bxBusy || !changed || !free("t", bx.t) || !free("r", bx.r) || (one && !cls)}>
+              {saving || bxBusy ? "Saving…" : toWeek ? "Save to the week" : one ? (cls ? `Save for ${dayLabel(cls.session_date)}` : "Pick a class first") : `Save for ${bxClasses.length} class${bxClasses.length === 1 ? "" : "es"}`}</Button>}</div>
       </Drawer>;
     })() : null}
   </div>;

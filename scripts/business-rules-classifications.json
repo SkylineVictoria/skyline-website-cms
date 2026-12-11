@@ -8321,5 +8321,13 @@
       "95f7b8360224ec21d820604d3f76f7adaf496ac795ca17abe92570094c3db9f2",
       "00652178ff72ce52f500bcdc305eea3d34af2b87bb3d4722de7446480a139f1b"
     ]
+  },
+  {
+    "type": "technical",
+    "id": "assign-change-batch",
+    "reason": "ASSIGN-CHANGE-BATCH (owner 2026-12-11): Change batch in the student drawer refreshes the weekly grid; Add to batch keeps the Units step when there is more than one Regular batch. Display only, no configurable value.",
+    "fingerprints": [
+      "3b6311a747552501931fed2cf9b7c2ce4c8b1c9e5ad3691b02dcc94d1962f6c6"
+    ]
   }
 ]

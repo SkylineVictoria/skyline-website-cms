@@ -371,7 +371,11 @@ export default function EnrolInBatch({ studentId, onDone, onProfile, open: opene
   // out once their start is picked and, for Units, the Regular batch is chosen); the steps begin at the first one still open.
   // rule-policy: technical assign-no-repeat 2026-12-10 owner (ASSIGN-NO-REPEAT): steps already answered in Assign batch are left out; no configurable value.
   const fromAssign = !!start && start.courseId === courseId;
-  const skipStep = (k: StepKey) => fromAssign && ((k === "course" && !!st && !st.missing.length && !usiBlock) || (k === "units" && !!start?.regular && (!batches || !!regBatch)) || (k === "prereq" && !!start?.prereq)
+  // ASSIGN-CHANGE-BATCH (owner 2026-12-11: "allow to change batch for student also"): with more than one Regular batch the Units step (its
+  // batch picker) stays, so the admin can put the student in another batch than the first one picked.
+  // rule-policy: technical assign-change-batch 2026-12-11 owner (ASSIGN-CHANGE-BATCH): the Regular batch is asked when there is a choice; no configurable value.
+  const manyRegs = (batches?.regular.length ?? 0) > 1;
+  const skipStep = (k: StepKey) => fromAssign && ((k === "course" && !!st && !st.missing.length && !usiBlock) || (k === "units" && !!start?.regular && (!batches || (!!regBatch && !manyRegs))) || (k === "prereq" && !!start?.prereq)
     // PICKED-STAFF-NO-REASK (owner 2026-12-10: "we have already selected room and trainer, so it can't ask this again"): the room and
     // trainer picked in Assign batch's step 1 are used; the step shows only when something else still needs a choice.
     || (k === "resources" && !!start?.room && !!start?.trainer && !!pl.plan && !resourcesMissing(pl.plan, pl.choices)));

@@ -971,3 +971,22 @@ test("DELETE confirmations: affected students and aXcelerate records", () => {
   const sql = readFileSync(new URL("../supabase/migrations/20261205200000_delete_cleanup.sql", import.meta.url), "utf8");
   for (const key of ["''students'', v_students, ''axcelerate'', v_links", "'path', 'delete student with everything'", "x.course_id = p_root"]) assert.ok(sql.includes(key), key);
 });
+
+test("AGENCY-ASSISTANT: the agency assistant understands an agent's request and keeps only the name / email / reference to search", async () => {
+  const { parseAssistantIntent, assistantQuery, ASSISTANT_SUGGESTIONS } = await import("../src/pages/agency/lib/agentAssistant.ts");
+  const k = (t: string) => parseAssistantIntent(t).kind;
+  for (const t of ["help", "hi", "", "What can you do?"]) assert.equal(k(t), "help", t);
+  for (const t of ["What needs my action?", "anything pending", "what should i do", "urgent to do"]) assert.equal(k(t), "todo", t);
+  for (const t of ["Show my drafts", "unfinished applications"]) assert.equal(k(t), "drafts", t);
+  for (const t of ["Start a new application", "create application for Jane", "I want to apply"]) assert.equal(k(t), "newApplication", t);
+  for (const t of ["Raise a support ticket", "contact skyline about a problem"]) assert.equal(k(t), "ticket", t);
+  for (const t of ["Summary", "how many applications"]) assert.equal(k(t), "summary", t);
+  assert.deepEqual(parseAssistantIntent("upload passport"), { kind: "go", to: "/agency/documents", label: "Documents" });
+  assert.deepEqual(parseAssistantIntent("my commission"), { kind: "go", to: "/agency/commissions", label: "Commissions" });
+  assert.deepEqual(parseAssistantIntent("find student Jane Smith"), { kind: "student", query: "jane smith" });
+  assert.deepEqual(parseAssistantIntent("What is the status of application for Jane Smith?"), { kind: "application", query: "jane smith" });
+  assert.deepEqual(parseAssistantIntent("SLIT-2026-0225"), { kind: "application", query: "slit-2026-0225" });
+  assert.equal(assistantQuery("Application status"), "");
+  // every suggestion leads somewhere (never an empty search)
+  for (const s of ASSISTANT_SUGGESTIONS) { const i = parseAssistantIntent(s.text); assert.ok(i.kind !== "application" || s.label === "Application status", s.label); }
+});

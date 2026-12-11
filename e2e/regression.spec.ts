@@ -782,6 +782,36 @@ test("student picker: an agent cannot find another agency's student (only their 
   expect(data).toEqual([]);
 });
 
+// AGENCY-ASSISTANT (owner 2026-12-11): the agents' chat assistant answers from the agent's own data and opens records in drawers.
+test("agency assistant: an agent finds their student, sees what needs action and raises a ticket from the chat (own agency only)", async ({ page }) => {
+  const agency = pickerAgency("E2E assistant business");
+  const other = pickerAgency("E2E assistant other business");
+  const agent = await pickerAgentLogin("assist-agent", agency);
+  const mine = person("assist-mine");
+  const theirs = person("assist-theirs");
+  const tag = mine.local.slice(-6);
+  pickerStudent(agency, agent.agentId, `Assist${tag} Mine`, mine.email, mine.phone);
+  pickerStudent(other, null, `Assist${tag} Theirs`, theirs.email, theirs.phone);
+  await signInThroughTheForm(page, agent.email);
+  await expect(page).toHaveURL(/\/agency/);
+  await page.getByTestId("assistant-open").click();
+  await expect(page.getByTestId("assistant-drawer")).toBeVisible();
+  await expect(page.getByTestId("assistant-suggestions")).toBeVisible();
+  await page.getByTestId("assistant-input").fill(`find student Assist${tag}`);
+  await page.getByTestId("assistant-send").click();
+  await expect(page.getByTestId("assistant-student")).toHaveCount(1);
+  await expect(page.getByTestId("assistant-student")).toContainText(`Assist${tag} Mine`);
+  await page.getByTestId("assistant-suggestions").getByRole("button", { name: "What needs my action?" }).click();
+  await expect(page.getByTestId("assistant-bot").last()).toContainText(/Nothing needs your action|needs? your action|not submitted yet/);
+  await page.getByTestId("assistant-suggestions").getByRole("button", { name: "Raise a support ticket" }).click();
+  await expect(page.getByTestId("assistant-ticket")).toBeVisible();
+  await shot(page, "agency-assistant");
+  await page.getByTestId("assistant-input").fill("start a new application");
+  await page.getByTestId("assistant-send").click();
+  await page.getByTestId("assistant-new-only").click();
+  await expect(page).toHaveURL(/drawer=/);
+});
+
 test("identity email: portal Add user flags another agency's agent live, and a student login on submit (one portal role per login)", async ({ page }) => {
   const admin = person("idx-portal-admin");
   const adminId = await createAuthUser(admin.email);

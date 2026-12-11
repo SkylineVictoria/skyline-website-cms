@@ -1364,7 +1364,7 @@ test("offer letter: the real SLIT letter on an application like SLIT-2026-0080 (
   sql(`update public.enrollment_applications set data = jsonb_set(data, '{values}', (data->'values') || '${JSON.stringify(SLIT_STUDENT)}'::jsonb) where id = '${id}'`);
   await drawer.getByTestId("offer-missing-refresh").click();
   await expect(drawer.getByTestId("offer-missing")).toHaveCount(0, { timeout: 30_000 });
-  await expect(drawer.getByTestId("offer-deposit-line")).toContainText("3,000.00");
+  await expect(drawer.getByTestId("offer-deposit-line")).toContainText("$750.00 (initial fees)");
   // The orientation date is the only input: not in the past, strictly before the start date (07/06/2027).
   const orientation = drawer.getByTestId("offer-orientation");
   await orientation.fill(orientationDay(-2));
@@ -1382,7 +1382,7 @@ test("offer letter: the real SLIT letter on an application like SLIT-2026-0080 (
   await drawer.getByTestId("send-offer-letter").click();
   await expect.poll(() => sql(`select status from public.enrollment_applications where id = '${id}'`)).toBe("offer_issued");
   expect(sql(`select template_name || '|' || (select string_agg(m->>'key', ',') from jsonb_array_elements(manual_values) m) || '|' || payment_amount_cents from public.enrollment_offer_letters where application_id = '${id}'`))
-    .toBe("SLIT Letter of Offer and Written Agreement|course.orientation|300000");
+    .toBe("SLIT Letter of Offer and Written Agreement|course.orientation|75000");
   const pages = await pdfPages(Uint8Array.from(Buffer.from(sql(`select encode(content, 'base64') from public.enrollment_offer_letters where application_id = '${id}'`).replace(/\s+/g, ""), "base64")));
   expect(pages.length, "the full SLIT letter").toBeGreaterThanOrEqual(8);
   pages.forEach((text, i) => {
@@ -1408,6 +1408,7 @@ test("offer letter: a packaged application (2 courses): a course row and a fee b
     { id: `pb-${tag}`, code: `PKB${tag}`, name: "Diploma of Packaging", start: "2028-02-07", end: "2029-02-02", tuition: 16000 }];
   const intakes = courses.map((c) => {
     sql(`insert into public.cms_courses(id, slug, code, name, cricos, duration, mode, status, tga_field_of_education_code, tga_anzsco_code, tga_qualification_level) values ('${c.id}', '${c.id}', '${c.code}', '${c.name}', '0${tag}X', '52 Weeks', 'Face-to-Face', 'Published', '0803', '511111', 'Certificate III')`);
+    staffCourse(c.id);
     const intake = sql(`insert into public.course_intakes(course_id, start_date, end_date, label) values ('${c.id}', '${c.start}', '${c.end}', '${c.start.slice(0, 7)}') returning id`).split("\n")[0];
     sql(`insert into public.course_fee_setups(course_id, intake_id, tuition_fee, enrolment_fee, material_fee, deposit, orientation, hours_per_week, campus) values ('${c.id}', null, ${c.tuition}, 250, 500, 3000, 'The Monday before the start, 9:30 am', '20', 'Level 8, 310 King Street, Melbourne VIC 3000')`);
     return intake;
@@ -1444,7 +1445,7 @@ test("offer letter: a packaged application (2 courses): a course row and a fee b
   expect(all).toContain("Combined total");
   expect(all.replace(/\s+/g, ""), "the combined total (bold, so the text comes out in pieces)").toContain("AUD$31,500.00");
   expect(all.split("Initial Deposit").length - 1, "the deposit is shown once").toBe(1);
-  expect(sql(`select payment_amount_cents from public.enrollment_offer_letters where application_id = '${id}'`), "Stripe asks for the first course's deposit").toBe("300000");
+  expect(sql(`select payment_amount_cents from public.enrollment_offer_letters where application_id = '${id}'`), "the initial fees of both courses ($750 each; nothing is paid at signing)").toBe("150000");
   expect(all, "first start and last end across the courses").toContain("01/02/2027");
   expect(all).toContain("02/02/2029");
 });
@@ -1463,12 +1464,14 @@ test("offer letter: no active student template: the drawer offers Create templat
     await expect(drawer.getByTestId("offer-no-template")).toContainText("No offer letter template yet");
     await expect(drawer.getByTestId("offer-no-template")).toContainText("Sign › Templates");
     await expect(drawer.getByTestId("offer-preview-placeholder")).toBeVisible();
-    const [tab] = await Promise.all([page.context().waitForEvent("page"), drawer.getByTestId("offer-create-template").click()]);
-    await expect(tab).toHaveURL(/\/admin\/signing\/templates\?new=student_offer_letter/);
-    await expect(tab.getByTestId("letter-preview-sample")).toBeVisible();
-    await tab.close();
-    await drawer.getByTestId("offer-upload-instead").click();
-    await expect(drawer.locator("#offer-upload")).toBeAttached();
+    // Create template opens Sign › Templates with the student letter editor in the record drawer over the application (the screen stays).
+    await drawer.getByTestId("offer-create-template").click();
+    await expect(page).toHaveURL(/[?&]drawer=%2Fadmin%2Fsigning%2Ftemplates%3Fnew%3Dstudent_offer_letter|[?&]drawer=\/admin\/signing\/templates%3Fnew%3Dstudent_offer_letter/);
+    await expect(page.getByTestId("letter-preview-sample")).toBeVisible();
+    // Upload letter instead, from the issue drawer opened again.
+    await openIssueOffer(page, id);
+    await page.getByTestId("offer-letter-drawer").getByTestId("offer-upload-instead").click();
+    await expect(page.getByTestId("offer-letter-drawer").locator("#offer-upload")).toBeAttached();
   } finally {
     if (active) sql(`set session_replication_role = replica; update hr.sign_templates set status = 'active' where id in ('${active.split(",").join("','")}');`);
   }
@@ -1495,7 +1498,7 @@ test("offer letter templates: a logo inserted and pictures pasted go to template
   await dialog.getByTestId("section-tab-header").click();
   const header = dialog.getByTestId("section-editor-header");
   await header.click();
-  await page.getByRole("button", { name: "Insert image" }).click();
+  await page.getByTestId("section-header").getByRole("button", { name: "Insert image" }).click();
   await page.getByTestId("section-editor-header-image-input").setInputFiles({ name: "logo.png", mimeType: "image/png", buffer: Buffer.from(PNG_B64, "base64") });
   await expect(header.locator("img")).toHaveAttribute("src", ASSET_SRC, { timeout: 30_000 });
   // Body: pasted from Word: an embedded picture is re-hosted, one from another site is reported, the table keeps its borders and alignment,
@@ -1518,7 +1521,7 @@ test("offer letter templates: a logo inserted and pictures pasted go to template
   // Insert variable: a chip at the cursor, saved as {{course.name}}.
   await body.locator("p", { hasText: "Ref" }).click();
   await page.keyboard.press("End");
-  await page.getByTestId("letter-var-course.name").click();
+  await page.getByTestId("section-body").getByTestId("letter-var-course.name").click();
   await expect(body.locator('.var-chip[data-var="course.name"]')).toBeVisible();
   await shot(page, "loo-template-editor");
   // Save: the unmapped token is listed; the template is saved inactive.
@@ -1567,6 +1570,7 @@ test("offer letter: values from the application, course, intake and fees, read-o
   const tag = person("loo-iss").local.slice(-6);
   const course = `loo-course-${tag}`;
   sql(`insert into public.cms_courses(id, slug, code, name, status, tga_field_of_education_code, tga_anzsco_code, tga_qualification_level) values ('${course}', '${course}', 'BSB${tag}', 'Diploma of Business ${tag}', 'Published', '0803', '511111', 'Certificate III')`);
+  staffCourse(course);
   const intake = sql(`insert into public.course_intakes(course_id, start_date, end_date, label) values ('${course}', '2027-02-03', '2028-02-02', 'February 2027') returning id`).split("\n")[0];
   sql(`insert into public.course_fee_setups(course_id, intake_id, tuition_fee, enrolment_fee) values ('${course}', null, 14000, 250), ('${course}', '${intake}', 14500, null)`);
   const values = { title: "ms", first_name: "ASHA", middle_name: "rani", last_name: "o'neil", dob: "2001-04-12", nationality: "India", au_street: "1 Example St", au_suburb: "Melbourne", au_state: "VIC", au_zip: "3000" };
@@ -1585,13 +1589,13 @@ test("offer letter: values from the application, course, intake and fees, read-o
   const preview = drawer.getByTestId("offer-letter-preview");
   await expect(preview).toHaveAttribute("data-pages", /^[2-9]$/, { timeout: 30_000 });
   // OFFER-AUTOFILL: missing in the system: the passport (the application), CRICOS and the material fee (the course); no inputs; Send
-  // counts them and the initial deposit the course does not have either.
+  // counts them. The initial fees are the enrolment fee alone until the material fee is set (INITIAL-FEES: enrolment + material).
   await expect(drawer.getByTestId("offer-missing-count")).toHaveText("3");
   await expect(drawer.getByTestId("offer-missing-item")).toHaveCount(3);
   await expect(drawer.locator('[data-testid=offer-missing-item][data-key="student.passport_number"]').getByTestId("offer-missing-fix")).toHaveText("Open application");
   await expect(drawer.locator('[data-testid=offer-missing-item][data-key="fees.material"]').getByTestId("offer-missing-fix")).toHaveText("Open course setup");
-  await expect(drawer.getByTestId("offer-deposit-missing")).toBeVisible();
-  await expect(drawer.getByTestId("send-offer-letter")).toHaveText("Send (4 details missing)");
+  await expect(drawer.getByTestId("offer-deposit-line")).toContainText("$250.00");
+  await expect(drawer.getByTestId("send-offer-letter")).toHaveText("Send (3 details missing)");
   await expect(drawer.getByTestId("send-offer-letter")).toBeDisabled();
   await expect(drawer.locator('[data-testid^="letter-input-"], [data-testid^="leave-blank-"], [data-testid^="save-source-"], [data-testid=offer-conditions]'), "nothing is typed in").toHaveCount(0);
   // The values resolved from the application, the course, the intake and the fee setup.
@@ -1622,9 +1626,9 @@ test("offer letter: values from the application, course, intake and fees, read-o
   await drawer.getByLabel(/Note to issue anyway/).fill("Checked with the student");
   await drawer.getByTestId("send-offer-letter").click();
   await expect.poll(() => sql(`select status from public.enrollment_applications where id = '${id}'`)).toBe("offer_issued");
-  expect(sql(`select template_name || '|' || template_version || '|' || jsonb_array_length(manual_values) || '|' || payment_amount_cents from public.enrollment_offer_letters where application_id = '${id}'`)).toBe(`E2E LOO issue ${tag}|1|0|200000`);
+  expect(sql(`select template_name || '|' || template_version || '|' || jsonb_array_length(manual_values) || '|' || payment_amount_cents from public.enrollment_offer_letters where application_id = '${id}'`)).toBe(`E2E LOO issue ${tag}|1|0|75000`);
   const note = sql(`select note from public.enrollment_application_status_history where application_id = '${id}' and new_status = 'offer_issued'`);
-  expect(note).toContain("Initial deposit AUD 2,000.00 payable through Stripe after signing");
+  expect(note).toContain("Initial fees (enrolment and material) AUD 750.00, sent in a separate email with the pay link after signing (nothing is paid at signing)");
   expect(note).not.toContain("Filled by hand");
   // The PDF that was sent: the header and the footer with its page number on every page; the values in the text.
   const pages = await pdfPages(Uint8Array.from(Buffer.from(sql(`select encode(content, 'base64') from public.enrollment_offer_letters where application_id = '${id}'`).replace(/\s+/g, ""), "base64")));

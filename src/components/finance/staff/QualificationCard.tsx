@@ -21,6 +21,8 @@ import { ledgerInvoices } from "./ledger";
 import ScholarshipForm from "./ScholarshipForm";
 import { ScholarshipList } from "./Scholarships";
 
+const ADD_FEE_WHY = "Only the Admin or RTO Manager can add fees";
+
 type Dialog = { kind: "payment" | "bank" | "charge" | "fee" | "hold" | "refund" | "planNote" | "scholarship" } | { kind: "note" | "commission"; instalment: StaffInstalment }
   | { kind: "feeDecision"; fee: FeeCharge; mode: "waive" | "reverse" } | null;
 
@@ -60,7 +62,12 @@ export default function QualificationCard({ q, studentId, can, feeTypes, invoice
         {can.recordPayment ? <Button size="sm" icon="ri-hand-coin-line" onClick={() => setDialog({ kind: "payment" })} data-testid="payments-record">Record payment</Button> : null}
         {live && can.editDraft && plan.status !== "completed" ? <Button size="sm" variant="outline" icon="ri-bank-line" onClick={() => setDialog({ kind: "bank" })}>{plan.bankTransferAllowed ? "Bank transfer: on" : "Allow bank transfer"}</Button> : null}
         {live && can.editDraft ? <Button size="sm" variant="outline" icon="ri-file-add-line" onClick={() => setDialog({ kind: "charge" })}>Create invoice</Button> : null}
-        {can.raiseFee ? <Button size="sm" variant="outline" icon="ri-price-tag-3-line" onClick={() => setDialog({ kind: "fee" })}>Raise a fee</Button> : null}
+        {/* INITIAL-FEES part 2: Admin / RTO Manager add a library fee (invoiced at once) or a custom fee (RTO Manager / CEO approval). */}
+        <span className="inline-flex flex-col items-start">
+          <Button size="sm" variant="outline" icon="ri-price-tag-3-line" disabled={!can.raiseFee} title={can.raiseFee ? undefined : ADD_FEE_WHY}
+            onClick={() => setDialog({ kind: "fee" })} data-testid="payments-add-fee">Add fee</Button>
+          {can.raiseFee ? null : <span className="mt-0.5 text-xs text-foreground-500" data-testid="payments-add-fee-why">{ADD_FEE_WHY}</span>}
+        </span>
         {can.hold ? <Button size="sm" variant="outline" icon="ri-pause-circle-line" onClick={() => setDialog({ kind: "hold" })}>Place hold</Button> : null}
         {can.refund ? <Button size="sm" variant="outline" icon="ri-refund-2-line" onClick={() => setDialog({ kind: "refund" })}>Refund request</Button> : null}
       </div> : null}

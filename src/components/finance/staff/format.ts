@@ -33,7 +33,7 @@ export function canFrom(r: FinanceRoles | null | undefined): Can {
   const ro = !r || Boolean(r.switchView) || !(r.admin || r.rtoManager || r.ceo || r.accountant);
   const a = !ro && r!.admin, m = !ro && r!.rtoManager, c = !ro && r!.ceo, acc = !ro && r!.accountant;
   return {
-    readOnly: ro, editDraft: a, note: a || acc, propose: a || m || c, recordPayment: a || acc, remind: !ro, raiseFee: a, waiveFee: a || m || c,
+    readOnly: ro, editDraft: a, note: a || acc, propose: a || m || c, recordPayment: a || acc, remind: !ro, raiseFee: a || m, waiveFee: a || m || c,
     hold: a || m || c, refund: a || m || c,
     decide: (role: string) => !ro && (role === "rto_manager" ? m : role === "ceo" ? c : role === "rto_or_ceo" ? m || c : false),
   };

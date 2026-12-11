@@ -1,5 +1,5 @@
 // PAYMENT-CHARTS (owner 2026-12-09): the dialogs of Student › Fees & payments: staff note, exceptional payment (bank transfer or EFTPOS with
-// evidence; no cash), bank transfer by exception, a charge invoice, a conditional fee from the library, a fee waiver / reversal request,
+// evidence; no cash), bank transfer by exception, a charge invoice, a fee (from the library, invoiced at once, or custom, approved first), a fee waiver / reversal request,
 // a hold and a refund request. Each sends one call; the database checks the role and the values and its message is shown as it is.
 import { useState, type ReactNode } from "react";
 import { Button, Field, Modal, Select, TextArea, TextInput } from "@/pages/admin/components/ui";
@@ -132,18 +132,55 @@ export function ChargeModal({ plan, onClose, onDone }: { plan: StaffPlan; onClos
   </ActionModal>;
 }
 
-/** A conditional fee from the fee library (the amount is the library's, never typed); it waits for the RTO Manager or CEO. */
+/** INITIAL-FEES part 2 (owner 2026-12-11): Admin / RTO Manager add a fee to the Qualification. From the fee library: the library's amount
+ *  (never typed), invoiced at once. A custom fee: name, amount and GST typed; it waits for the RTO Manager or CEO before it is invoiced. */
+const plusDays = (iso: string, n: number) => { const d = new Date(`${iso}T00:00:00Z`); d.setUTCDate(d.getUTCDate() + n); return d.toISOString().slice(0, 10); };
 export function RaiseFeeModal({ q, feeTypes, onClose, onDone }: { q: StaffQualification; feeTypes: FeeTypeOption[]; onClose: () => void; onDone: Done }) {
-  const [feeTypeId, setFeeTypeId] = useState(""); const [reason, setReason] = useState(""); const [due, setDue] = useState("");
+  const hasLibrary = feeTypes.length > 0;
+  const [mode, setMode] = useState<"library" | "custom">(hasLibrary ? "library" : "custom");
+  const [feeTypeId, setFeeTypeId] = useState(""); const [reason, setReason] = useState(""); const [due, setDue] = useState(() => plusDays(today(), 14));
+  const [name, setName] = useState(""); const [amount, setAmount] = useState(""); const [gst, setGst] = useState<"gst_free" | "inclusive">("gst_free");
   const t = feeTypes.find((f) => f.id === feeTypeId);
-  return <ActionModal title={`Raise a fee · ${q.courseCode ?? "Qualification"}`} submit="Ask for approval" ready={Boolean(feeTypeId) && Boolean(reason.trim())} onClose={onClose}
-    run={async () => { await financeRpc("finance_fee_admin", "raise", { enrolmentId: q.enrolmentId, feeTypeId, reason: reason.trim(), dueDate: due || null }); onDone("Fee raised: it waits for the RTO Manager or CEO."); return ""; }}>
-    {feeTypes.length ? <Field label="Fee" required><Select value={feeTypeId} onChange={(e) => setFeeTypeId(e.target.value)}><option value="">Choose a fee from the library</option>
-      {feeTypes.map((f) => <option key={f.id} value={f.id}>{f.name} · {money(f.amountCents)}</option>)}</Select></Field>
-      : <p className="text-sm text-foreground-600">The fee library has no active fee (Finance › Payments › Fees).</p>}
-    {t ? <p className="text-xs text-foreground-600">Amount from the library: {money(t.amountCents)}. It is charged only once the RTO Manager or CEO approves it.</p> : null}
-    <Field label="Reason" required><TextArea rows={2} maxLength={1000} value={reason} onChange={(e) => setReason(e.target.value)} /></Field>
-    <Field label="Due date" hint="Empty: 14 days from today."><TextInput type="date" value={due} min={today()} onChange={(e) => setDue(e.target.value)} /></Field>
+  const cents = parseMoney(amount);
+  const dueOk = Boolean(due) && due >= today();
+  const ready = Boolean(reason.trim()) && dueOk && (mode === "library" ? Boolean(t) : Boolean(name.trim()) && cents !== null && cents > 0);
+  return <ActionModal title={`Add fee · ${q.courseCode ?? "Qualification"}`} submit={mode === "library" ? "Add and invoice" : "Send for approval"} ready={ready} onClose={onClose}
+    run={async () => {
+      if (mode === "library") {
+        const r = await financeRpc<FeeCharge>("finance_fee_admin", "raise", { feeTypeId, enrolmentId: q.enrolmentId, reason: reason.trim(), dueDate: due });
+        onDone(`Fee added and invoiced${r?.invoiceNumber ? `: invoice ${r.invoiceNumber}` : ""}. The student is told and can pay it in Fees & payments.`);
+      } else {
+        await financeRpc<FeeCharge>("finance_fee_admin", "raise_custom", { enrolmentId: q.enrolmentId, name: name.trim(), amountCents: cents, gst, reason: reason.trim(), dueDate: due });
+        onDone("Custom fee saved: it waits for the RTO Manager or CEO to approve it. It is invoiced to the student once approved.");
+      }
+      return "";
+    }}>
+    <fieldset className="space-y-1.5" data-testid="payments-fee-mode"><legend className="mb-1 text-sm font-semibold text-foreground-800">Which fee</legend>
+      <label className={`flex items-start gap-2 text-sm ${hasLibrary ? "" : "cursor-not-allowed opacity-50"}`}>
+        <input type="radio" name="fee-mode" value="library" className="mt-1" checked={mode === "library"} disabled={!hasLibrary} onChange={() => setMode("library")} data-testid="payments-fee-mode-library" />
+        <span>From the fee library<span className="block text-xs text-foreground-600">{hasLibrary ? "The library's amount. Invoiced to the student at once, no approval needed."
+          : "Add a fee to the fee library first (Finance › Payments › Fees)"}</span></span></label>
+      <label className="flex items-start gap-2 text-sm">
+        <input type="radio" name="fee-mode" value="custom" className="mt-1" checked={mode === "custom"} onChange={() => setMode("custom")} data-testid="payments-fee-mode-custom" />
+        <span>Custom fee<span className="block text-xs text-foreground-600">Type the name, amount and GST. The RTO Manager or CEO approves it before it is invoiced.</span></span></label>
+    </fieldset>
+    {mode === "library" ? <>
+      <Field label="Fee" required><Select value={feeTypeId} onChange={(e) => setFeeTypeId(e.target.value)} data-testid="payments-fee-type"><option value="">Choose a fee from the library</option>
+        {feeTypes.map((f) => <option key={f.id} value={f.id}>{f.name} · {money(f.amountCents)}</option>)}</Select></Field>
+      {t ? <p className="text-xs text-foreground-600">Amount from the library: <strong>{money(t.amountCents)}</strong> (not editable). It is invoiced to the student as soon as you add it.</p> : null}
+    </> : <>
+      <Field label="Fee name" required hint="For example: Replacement certificate"><TextInput value={name} maxLength={120} onChange={(e) => setName(e.target.value)} data-testid="payments-fee-name" /></Field>
+      <div className="grid gap-3 sm:grid-cols-2">
+        <Field label="Amount" required hint="Up to $100,000.00."><TextInput inputMode="decimal" value={amount} onChange={(e) => setAmount(e.target.value)} data-testid="payments-fee-amount" /></Field>
+        <Field label="GST"><Select value={gst} onChange={(e) => setGst(e.target.value as "gst_free" | "inclusive")} data-testid="payments-fee-gst">
+          <option value="gst_free">GST free</option><option value="inclusive">GST inclusive</option></Select></Field>
+      </div>
+      {cents !== null && gst === "inclusive" ? <p className="text-xs text-foreground-600">GST included: {money(Math.round(cents / 11))}</p> : null}
+      <p className="rounded-md border border-amber-200 bg-amber-50 p-2 text-xs text-amber-950">A custom fee waits for the RTO Manager or CEO to approve it. It is invoiced to the student only once approved.</p>
+    </>}
+    <Field label="Reason" required><TextArea rows={2} maxLength={1000} value={reason} onChange={(e) => setReason(e.target.value)} data-testid="payments-fee-reason" /></Field>
+    <Field label="Due date" required hint="Not in the past. 14 days from today unless you change it."><TextInput type="date" value={due} min={today()} onChange={(e) => setDue(e.target.value)} data-testid="payments-fee-due" /></Field>
+    {due && !dueOk ? <p className="text-xs text-red-700">The due date cannot be in the past.</p> : null}
   </ActionModal>;
 }
 

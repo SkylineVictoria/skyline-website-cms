@@ -444,6 +444,8 @@ async function agreementDocument(ctx: OnboardingContext, prepared: Prepared, pre
   const territory = text(ctx.body.territory, 200);
   if (!territory && !preview) throw new SigningError("Enter the territory (Item 3).");
   const commission = text(ctx.body.commissionPercent, 10).replace(/%/g, "");
+  const commissionOn = commissionOnOf(ctx.body.commissionOn);
+  const commissionGst = isCommissionGst(text(ctx.body.commissionGst, 20).toLowerCase()) ? text(ctx.body.commissionGst, 20).toLowerCase() : null;
   if ((!preview || commission) && (!/^\d{1,3}(\.\d{1,2})?$/.test(commission) || Number(commission) > 100)) throw new SigningError("Enter the commission as a percentage, for example 25.");
   const { adminName, adminPosition, adminSignature } = preview ? { adminName: text(ctx.body.adminName, 150), adminPosition: text(ctx.body.adminPosition, 150), adminSignature: "" } : await signatoryOf(ctx, prepared);
   const witness = preview ? null : await drawnWitness(ctx.body.adminWitness, ctx.body.adminWitnessName);
@@ -452,8 +454,10 @@ async function agreementDocument(ctx: OnboardingContext, prepared: Prepared, pre
   Object.assign(values, { agreement_commencement_date: period.startDate, agent_territory: territory, agent_commission_percent: commission, admin_name: adminName, admin_position: adminPosition,
     ...(preview ? {} : { admin_signed_date: isoToday(), admin_signature: adminSignature }), ...witnessValues(witness), ...periodValues(period) });
   const title = `Agent agreement: ${text(prepared.agency.name, 150)}`.slice(0, 200);
-  const built = await buildDocument(ctx, template, values, title, { extra: (placed) => agreementPeriodWords(placed, period) });
-  return { template, period, territory, commission, adminName, adminPosition, values, title, built };
+  // INITIAL-FEES part 2: Tuition + non-tuition reprints Item 4 (this P06 keeps its own GST words when no GST choice is sent)
+  const built = await buildDocument(ctx, template, values, title, { extra: (placed) => [...agreementPeriodWords(placed, period),
+    ...(commissionOn === "tuition_non_tuition" ? commissionItem4Words(placed, { commissionPercent: commission, commissionGst, commissionOn }) : [])] });
+  return { template, period, territory, commission, commissionOn, adminName, adminPosition, values, title, built };
 }
 
 /** Preview the P06 before sending (AGREEMENT-PERIOD-RENEWAL): the same document, not signed by SLIT, nothing saved or sent. */
@@ -469,7 +473,7 @@ export async function sendAgreement(ctx: OnboardingContext): Promise<Json> {
   const onboardingId = String(ctx.body.onboardingId ?? "");
   if (!UUID.test(onboardingId)) throw new SigningError("Choose an onboarding.");
   const prepared = await prepare(ctx, String(ctx.body.agencyId ?? ""), ctx.body.agentId);
-  const { template, period, territory, commission, adminName, adminPosition, values, title, built } = await agreementDocument(ctx, prepared, false);
+  const { template, period, territory, commission, commissionOn, adminName, adminPosition, values, title, built } = await agreementDocument(ctx, prepared, false);
   // The agent's witness signature is drawn, never typed (2026-11-20): no typing box for it on this (earlier-flow) agreement.
   const made = { ...built, recipient: built.recipient.filter((f) => f.key !== WITNESS_SIGNATURE_KEY) };
   const sentValues = Object.fromEntries(Object.entries(values).filter(([key]) => key !== "admin_signature"));
@@ -480,7 +484,7 @@ export async function sendAgreement(ctx: OnboardingContext): Promise<Json> {
     fields: recipientFields(made.recipient, signerRole("agreement").key), subject_type: "agent", subject_id: prepared.agent!.id, category: AGENT_ONBOARDING_DOCS.agreement.category,
     message: text(ctx.body.message, 2000) || null, edited: false, template_text: null, signing_mode: "sequential", expiry_days: template.expiryDays ?? (await onboardingRules(ctx)).expiryDays, reminder_days: template.reminderDays ?? (await onboardingRules(ctx)).reminderDays });
   const onboarding = await ctx.rpc("agency_onboarding_agreement_create", { p_onboarding: onboardingId, p_request: id, p_data: { commencement_date: period.startDate, expiry_date: period.endDate,
-    agreement_version: period.version, territory, commission_percent: commission, admin_name: adminName, admin_position: adminPosition, values: sentValues, override_reason: text(ctx.body.overrideReason, 500) || null } });
+    agreement_version: period.version, territory, commission_percent: commission, commission_on: commissionOn, admin_name: adminName, admin_position: adminPosition, values: sentValues, override_reason: text(ctx.body.overrideReason, 500) || null } });
   ctx.commit();
   return await sendRequest(ctx, id, { reference: record.reference, onboardingId, stage: onboarding.stage, override: onboarding.override === true, printed: made.printed.length, fields: made.recipient.length });
 }
@@ -575,16 +579,27 @@ interface PresendSaved {
   onboardingId: string | null; stage: string | null; openStage: string | null;
   agency: { id: string; name: string; abn: string | null; status: string }; contact: { id: string; name: string; email: string } | null;
   presend: { answers?: Record<string, string>; acn?: string; marn?: string; message?: string } | null;
-  terms: { commencementDate: string | null; expiryDate?: string | null; version?: number | null; territory: string | null; commissionPercent: number | string | null; commissionGst?: string | null } | null;
+  terms: { commencementDate: string | null; expiryDate?: string | null; version?: number | null; territory: string | null; commissionPercent: number | string | null; commissionGst?: string | null; commissionOn?: string | null } | null;
   witness: { name: string | null; png: string | null } | null; savedAt: string | null; savedBy: string | null;
   /** 2026-11-21: the SLIT signatory kept with the draft, and the organisation printed on the agreement (cms_settings.legal_name). */
   signatory?: { name: string | null; position: string | null } | null; organisation?: string | null;
+}
+type CommissionOn = "tuition" | "tuition_non_tuition";
+const isCommissionOn = (v: unknown): v is CommissionOn => v === "tuition" || v === "tuition_non_tuition";
+/** "Commission on" as sent by the CMS: empty = tuition only; anything else is refused. */
+function commissionOnOf(raw: unknown): CommissionOn {
+  const value = text(raw, 30).toLowerCase();
+  if (!value) return "tuition";
+  if (!isCommissionOn(value)) throw new SigningError("Choose what the commission is on: tuition only, or tuition and non-tuition (enrolment and material fees).");
+  return value;
 }
 interface PresendInput { answers: Record<string, string>; acn: string; marn: string; message: string; commencementDate: string; territory: string; commissionPercent: string;
   /** AGREEMENT-PERIOD-RENEWAL: the agreement end date staff set (empty: start + agents.agreement_term_years). */
   endDate: string;
   /** GST on the commission (2026-11-21): required to send; a draft may leave it empty. */
   commissionGst: "" | "inclusive" | "exclusive";
+  /** INITIAL-FEES part 2 (owner 2026-12-11): "Commission on": tuition only (default) or tuition + non-tuition (enrolment and material fees). */
+  commissionOn: CommissionOn;
   /** The SLIT signatory as Prepare application sends it (adminName, adminPosition, adminSignature: saved / drawn / typed). */
   signatory: Record<string, unknown>;
   witness: { name: string; png: string } | null }
@@ -616,12 +631,12 @@ async function presendInput(body: Record<string, unknown>, sending: boolean): Pr
   const commissionGst = (gstRaw || "") as PresendInput["commissionGst"];
   const signatory = { adminName: raw.adminName, adminPosition: raw.adminPosition, adminSignature: raw.adminSignature };
   const witness = await drawnWitness({ name: raw.witnessName, png: raw.witnessPng });
-  return { answers, acn, marn, message: text(raw.message, 2000), commencementDate, endDate, territory, commissionPercent, commissionGst, signatory, witness };
+  return { answers, acn, marn, message: text(raw.message, 2000), commencementDate, endDate, territory, commissionPercent, commissionGst, commissionOn: commissionOnOf(raw.commissionOn), signatory, witness };
 }
 async function savePresend(ctx: OnboardingContext, agencyId: string, input: PresendInput, agentId: string | null): Promise<{ onboardingId: string; savedAt: string; contact: { id: string; name: string; email: string } }> {
   return await ctx.rpc("agency_onboarding_presend_save", { p_agency: agencyId, p_data: { agentId, answers: input.answers, acn: input.acn || null, marn: input.marn || null, message: input.message || null,
     commencementDate: input.commencementDate || null, expiryDate: input.commencementDate ? input.endDate || expiryDate(input.commencementDate, (await onboardingRules(ctx)).termYears) : null, territory: input.territory, commissionPercent: input.commissionPercent || null,
-    commissionGst: input.commissionGst || null, adminName: text(input.signatory.adminName, 150) || null, adminPosition: text(input.signatory.adminPosition, 150) || null,
+    commissionGst: input.commissionGst || null, commissionOn: input.commissionOn, adminName: text(input.signatory.adminName, 150) || null, adminPosition: text(input.signatory.adminPosition, 150) || null,
     witnessName: input.witness?.name ?? null, witnessPng: input.witness?.png ?? null } });
 }
 const agencyIdOf = (body: Record<string, unknown>) => { const id = String(body.agencyId ?? ""); if (!UUID.test(id)) throw new SigningError("Choose a business."); return id; };
@@ -654,7 +669,8 @@ export async function presendOpen(ctx: OnboardingContext): Promise<Json> {
     terms: { commencementDate: saved.terms?.commencementDate ?? "", endDate: saved.terms?.expiryDate ?? "", territory: saved.terms?.territory || String(record.agent_territory ?? ""),
       commissionPercent: saved.terms?.commissionPercent != null ? String(saved.terms.commissionPercent) : String(record.agent_commission_percent ?? ""),
       // Never guessed: empty until SLIT staff choose (2026-11-21).
-      commissionGst: isCommissionGst(saved.terms?.commissionGst) ? saved.terms!.commissionGst : "" },
+      commissionGst: isCommissionGst(saved.terms?.commissionGst) ? saved.terms!.commissionGst : "",
+      commissionOn: isCommissionOn(saved.terms?.commissionOn) ? saved.terms!.commissionOn : "tuition" },
     // The SLIT signatory block (2026-11-21): the sending admin by default; the signature is given (saved / drawn / typed) when sending; the date is the send date.
     signatory: { organisation: saved.organisation || "INDOPACIFIC GLOBAL PTY LTD", name: saved.signatory?.name || prepared.admin?.name || "", position: saved.signatory?.position || prepared.admin?.position || "",
       savedSignature: prepared.admin?.signaturePng ? `data:image/png;base64,${prepared.admin.signaturePng}` : null, signedOn: isoToday() },
@@ -750,7 +766,7 @@ export async function presendWarm(ctx: OnboardingContext): Promise<Json> {
  * sent before that has none and gets it when SLIT approves (issueAgreement). The GST choice is printed with the commission (Item 4).
  */
 async function buildCombined(ctx: OnboardingContext, input: { form: OnboardingTemplate; agreement: OnboardingTemplate; values: Record<string, string>; agency: { name: string; abn: string | null };
-  terms: { commencementDate: string; territory: string; commissionPercent: string; commissionGst?: string | null; endDate?: string | null; version?: number | null };
+  terms: { commencementDate: string; territory: string; commissionPercent: string; commissionGst?: string | null; commissionOn?: string | null; endDate?: string | null; version?: number | null };
   slitWitness: { name: string; png: string } | null; agentWitness: { name: string; png: string } | null; title: string;
   slitSignatory?: SlitSignatory | null }) {
   // CPU budget (2026-11-20, 546 in production): the two blanks merged once and cached; the marks of this send are appended to that copy.
@@ -767,8 +783,7 @@ async function buildCombined(ctx: OnboardingContext, input: { form: OnboardingTe
   const { printed, recipient } = resolveFields(placed, agreementValues);
   const nameBox = placed.find((f) => f.key === WITNESS_NAME_KEY) ?? null, signatureBox = placed.find((f) => f.key === WITNESS_SIGNATURE_KEY) ?? null;
   const print: PlacedField[] = [...printed];
-  const gstWords = commissionGstWords(placed, input.terms);
-  if (gstWords) print.push(gstWords);
+  print.push(...commissionItem4Words(placed, input.terms));
   // AGREEMENT-PERIOD-RENEWAL: the period and version on Item 1 (onboardings sent before 2026-12-11 keep their document as it was)
   const periodWords = input.terms.endDate && input.terms.version ? agreementPeriodWords(placed, { startDate: input.terms.commencementDate, endDate: input.terms.endDate, version: input.terms.version }) : [];
   if (periodWords.length) { print.push(...periodWords); Object.assign(agreementValues, periodValues({ startDate: input.terms.commencementDate, endDate: input.terms.endDate!, version: Number(input.terms.version) })); }
@@ -839,6 +854,32 @@ export function commissionGstWords(placed: PlacedField[], terms: { commissionPer
   return { ...box, key: "agent_commission_gst", type: "text", role: "sender", required: false, label: "Commission GST basis",
     x: 270.49 / W, w: (561.8 - 270.49) / W, y: box.y + (boxTop - coverTop) / H, h: (coverTop - coverBottom) / H,
     value: `${word} ${ITEM4_LINE_TAIL}`, inline: { font: "Calibri", size: 9.96, baseline: ITEM4_BASELINE - coverBottom, redactFrom: ITEM4_REDACT_FROM } };
+}
+
+/**
+ * INITIAL-FEES part 2 (owner 2026-12-11): Item 4 with the agreement's "Commission on".
+ * - Tuition only (the default, and every agreement before): the blank's words with the GST choice (commissionGstWords), as before:
+ *   "Percentage of tuition fee Including GST. This applies to eligible onshore and offshore / student enrolments only and excludes
+ *   enrolment fees, material fees, and other non-tuition charges."
+ * - Tuition + non-tuition: line 1 from "Percentage of tuition fee" (after the percentage box, x 163.7 pt) reads "Percentage of tuition,
+ *   enrolment and material fees Including GST." and line 2 (baseline 431.87, from x 36.02) "This applies to eligible onshore and offshore
+ *   student enrolments only and excludes other non-tuition charges." Both lines are removed from their first words (true redaction) and
+ *   reprinted in the page's own font, so the text keeps two lines and nothing moves onto the "COMMISSION ELIGIBILITY" heading.
+ */
+export const ITEM4_TEXT_LEFT = 163.7, ITEM4_RATE_FROM = "Percentage of tuition fee", ITEM4_NEXT_BASELINE = 431.87, ITEM4_NEXT_LEFT = 36.02, ITEM4_NEXT_FROM = "student enrolments only";
+export const ITEM4_NON_TUITION_LINE2 = "This applies to eligible onshore and offshore student enrolments only and excludes other non-tuition charges.";
+export function commissionItem4Words(placed: PlacedField[], terms: { commissionPercent: string; commissionGst?: string | null; commissionOn?: string | null }): PlacedField[] {
+  if (terms.commissionOn !== "tuition_non_tuition") { const words = commissionGstWords(placed, terms); return words ? [words] : []; }
+  const box = placed.find((f) => f.key === "agent_commission_percent");
+  if (!box) return [];
+  const word = terms.commissionGst === "inclusive" ? "Including" : terms.commissionGst === "exclusive" ? "Excluding" : ITEM4_REDACT_FROM;
+  const W = 595.28, H = 841.89, boxTop = 454.28, coverTop = 453.4, coverBottom = 441.2, right = 561.8;
+  const first: PlacedField = { ...box, key: "agent_commission_basis", type: "text", role: "sender", required: false, label: "Commission on (Item 4)",
+    x: ITEM4_TEXT_LEFT / W, w: (right - ITEM4_TEXT_LEFT) / W, y: box.y + (boxTop - coverTop) / H, h: (coverTop - coverBottom) / H,
+    value: `Percentage of tuition, enrolment and material fees ${word} GST.`, inline: { font: "Calibri", size: 9.96, baseline: ITEM4_BASELINE - coverBottom, redactFrom: ITEM4_RATE_FROM } };
+  const second: PlacedField = { ...first, key: "agent_commission_scope", label: "Commission on: what is excluded (Item 4)", x: ITEM4_NEXT_LEFT / W, w: (right - ITEM4_NEXT_LEFT) / W,
+    y: first.y + (ITEM4_BASELINE - ITEM4_NEXT_BASELINE) / H, value: ITEM4_NON_TUITION_LINE2, inline: { ...first.inline!, redactFrom: ITEM4_NEXT_FROM } };
+  return [first, second];
 }
 
 /** Send to point of contact: the draft is saved, the combined request made and emailed. */
@@ -1225,7 +1266,7 @@ export async function reviewSave(ctx: OnboardingContext): Promise<Json> {
 
 interface ReviewData {
   onboardingId: string; stage: string; agency: { id: string; name: string; abn?: string | null }; contact: { id: string; name: string; email: string; role: string }; answers: Record<string, string>;
-  combined?: boolean; terms?: { commencementDate: string | null; expiryDate?: string | null; version?: number | null; territory: string | null; commissionPercent: number | string | null; commissionGst?: string | null } | null; witness?: { name: string; by: string; png?: string | null } | null; slitWitness?: { name: string; png: string | null } | null;
+  combined?: boolean; terms?: { commencementDate: string | null; expiryDate?: string | null; version?: number | null; territory: string | null; commissionPercent: number | string | null; commissionGst?: string | null; commissionOn?: string | null } | null; witness?: { name: string; by: string; png?: string | null } | null; slitWitness?: { name: string; png: string | null } | null;
   /** 2026-11-21: the SLIT signatory signed when the application was sent (null for one sent before). */
   slitSignatory?: { name: string | null; position: string | null; kind: string | null; image: string | null; typed: string | null; signedOn: string | null } | null;
 }
@@ -1253,7 +1294,7 @@ export async function correctionSend(ctx: OnboardingContext): Promise<Json> {
     ? await (async () => {
       const combined = await buildCombined(ctx, { form: template, agreement: await installedTemplate(ctx, "agreement"), values, agency: { name: review.agency.name, abn: review.agency.abn ?? null },
         terms: { commencementDate: String(review.terms!.commencementDate ?? ""), territory: String(review.terms!.territory ?? ""), commissionPercent: String(review.terms!.commissionPercent ?? ""),
-          commissionGst: review.terms!.commissionGst ?? null, endDate: review.terms!.expiryDate ?? null, version: review.terms!.version ?? null },
+          commissionGst: review.terms!.commissionGst ?? null, commissionOn: review.terms!.commissionOn ?? null, endDate: review.terms!.expiryDate ?? null, version: review.terms!.version ?? null },
         slitWitness: review.slitWitness?.png && review.slitWitness.name ? { name: review.slitWitness.name, png: review.slitWitness.png } : null,
         agentWitness: review.witness?.png && review.witness.name ? { name: review.witness.name, png: review.witness.png } : null, title, slitSignatory: storedSignatory(review.slitSignatory) });
       return { bytes: combined.bytes, fields: combined.fields };

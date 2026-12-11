@@ -16,7 +16,7 @@ import { OnboardingStatusPill } from "@/pages/admin/components/AgencyStatus";
 import { ACTIVE_STAGES, cancelOnboarding, EVENT_LABEL, openRevisionFile, type OnboardingCorrection, type OnboardingRevision, formatAuDate, listOnboarding, openOnboardingFile, onboardingFileUrl, prepareOnboarding, PROFILE_LABELS, REFEREE_LABELS, stageWords, todayIso, ONBOARDING_FILE_LABEL, APPLICATION_ATTACHMENT_LABEL, listApplicationAttachments, openApplicationAttachment, type ApplicationAttachment,
   type OnboardingFileKind, type OnboardingPrepared, type OnboardingReferee, type OnboardingRow, type OnboardingStage, type RequestSummary } from "@/pages/admin/lib/agentOnboarding";
 import type { BusinessDetail } from "@/pages/admin/lib/businessData";
-import { AGENT_ONBOARDING_FIELDS, commissionText, expiryDate as agreementExpiry, OMARA_REGISTER_URL } from "../../../../supabase/functions/_shared/agent-onboarding";
+import { AGENT_ONBOARDING_FIELDS, COMMISSION_ON, commissionText, expiryDate as agreementExpiry, OMARA_REGISTER_URL } from "../../../../supabase/functions/_shared/agent-onboarding";
 import { abrFactLines, type AbrFacts } from "../../../../supabase/functions/_shared/validation/abr";
 import { commissionProblem, commissionSuggested } from "@/pages/agency/lib/admissionsRules";
 /** Business Rules agents.onboarding_reason_min_chars: the shortest reason for an override, a decline or a signed copy (the database checks the same). */
@@ -317,7 +317,7 @@ function StagedOnboarding({ row, busy, compact = false, onOpen, onRemind, onDown
         {!compact && row.combined && row.stage === "references_approved" ? <Button size="sm" icon="ri-quill-pen-line" disabled={!!busy} onClick={onSendAgreement} data-testid="issue-agreement">Issue agreement</Button> : null}
       </div>
       {row.combined ? <div className="space-y-0.5 text-xs text-foreground-700" data-testid="agreement-combined">
-        <p>Commencement {formatAuDate(row.commencementDate)} · ends {formatAuDate(row.expiryDate)} · territory {row.territory || "—"} · commission {commissionText(row.commissionPercent, row.commissionGst) || "—"}</p>
+        <p>Commencement {formatAuDate(row.commencementDate)} · ends {formatAuDate(row.expiryDate)} · territory {row.territory || "—"} · commission {commissionText(row.commissionPercent, row.commissionGst, row.commissionOn) || "—"}</p>
         {row.signatureEvent ? <p data-testid="signature-event">Signed once by {row.signatureEvent.signer ?? row.agent.name} on {new Date(row.signatureEvent.at).toLocaleString()} (application form and agreement).</p>
           : row.stage === "application_sent" ? <p>Waiting for {row.agent.name} to sign the application form and the agreement (one signature).</p> : null}
         {row.slitWitness ? <p data-testid="slit-witness-note">SLIT witness: {row.slitWitness.name} (added before sending; drawn signature).</p> : null}
@@ -326,7 +326,7 @@ function StagedOnboarding({ row, busy, compact = false, onOpen, onRemind, onDown
       </div> : <RequestLine request={row.agreement} who={row.agent.email} busy={busy} onOpen={onOpen} onRemind={onRemind} />}
       {!row.activation && row.stage === "agreement_signed" ? <p className="text-xs font-medium text-emerald-800" data-testid="ready-to-activate-note">Signed: the business is ready to activate. Press Activate at the top of the page; the point of contact and every agent added meanwhile then get their sign-in email.</p> : null}
       {row.activation ? <p className="text-xs text-emerald-800" data-testid="activation-note">Business activated on {new Date(row.activation.at).toLocaleDateString()}{row.activation.invitationId ? `; set-password email sent (${row.activation.invitationStatus === "accepted" ? "password set, signed in" : row.activation.invitationStatus === "pending" ? "waiting for the password" : "invitation withdrawn"})` : "; the agent already signs in"}.</p> : null}
-      {row.agreement ? <p className="text-xs text-foreground-600">Commencement {formatAuDate(row.commencementDate)} · expires {formatAuDate(row.expiryDate)} · territory {row.territory || "—"} · commission {commissionText(row.commissionPercent, row.commissionGst) || "—"}{row.signedAt && row.stage === "agreement_signed" ? ` · signed ${new Date(row.signedAt).toLocaleDateString()}` : ""}</p> : null}
+      {row.agreement ? <p className="text-xs text-foreground-600">Commencement {formatAuDate(row.commencementDate)} · expires {formatAuDate(row.expiryDate)} · territory {row.territory || "—"} · commission {commissionText(row.commissionPercent, row.commissionGst, row.commissionOn) || "—"}{row.signedAt && row.stage === "agreement_signed" ? ` · signed ${new Date(row.signedAt).toLocaleDateString()}` : ""}</p> : null}
       {row.override ? <p className="rounded border border-amber-200 bg-amber-50 px-2 py-1 text-xs text-amber-900" data-testid="override-note">Sent before both references were back{row.override.by ? ` by ${row.override.by}` : ""} on {new Date(row.override.at).toLocaleDateString()}: “{row.override.reason}”</p> : null}
       <div className="flex flex-wrap gap-1.5">{row.files.agreement ? dl("agreement", ONBOARDING_FILE_LABEL.agreement) : null}</div>
     </div>
@@ -348,7 +348,7 @@ function LegacyRow({ row, busy, onOpen, onRemind, onDownload }: { row: Onboardin
       <span className="text-xs text-foreground-500">Sent as one document (application form + agreement) to {row.agent.name} ({row.agent.email}) · {new Date(row.createdAt).toLocaleDateString()} by {row.adminName || "SLIT"}</span>
       <RequestLine request={row.request} who={row.agent.email} busy={busy} onOpen={onOpen} onRemind={onRemind} />
     </div>
-    <p className="text-xs text-foreground-600">Commencement {formatAuDate(row.commencementDate)} · expires {formatAuDate(row.expiryDate)} · territory {row.territory || "—"} · commission {commissionText(row.commissionPercent, row.commissionGst) || "—"}
+    <p className="text-xs text-foreground-600">Commencement {formatAuDate(row.commencementDate)} · expires {formatAuDate(row.expiryDate)} · territory {row.territory || "—"} · commission {commissionText(row.commissionPercent, row.commissionGst, row.commissionOn) || "—"}
       {row.status === "signed" && row.signedAt ? ` · signed ${new Date(row.signedAt).toLocaleDateString()} by ${row.signerName ?? row.agent.name}` : ""}{row.status === "closed" ? ` · closed (${row.closedReason ?? "cancelled"})` : ""}</p>
     <div className="flex flex-wrap gap-1.5">{(["form", "agreement"] as const).filter((k) => row.files[k]).map((k) =>
       <Button key={k} size="sm" variant="ghost" icon="ri-file-pdf-2-line" disabled={busy === `${row.id}:${k}`} onClick={() => onDownload(row, k, ONBOARDING_FILE_LABEL[k])} data-testid={`download-${k}`}>{ONBOARDING_FILE_LABEL[k]}</Button>)}</div>
@@ -378,6 +378,8 @@ function SendAgreementDialog({ row, agencyId, agencyName, approve = false, onClo
   const changeStart = (v: string) => { setEnd((e) => (!e || e === endFor(commencement) ? endFor(v) : e)); setCommencement(v); };
   const periodProblem = !/^\d{4}-\d{2}-\d{2}$/.test(end) ? "Enter the end date." : end <= commencement ? "The end date must be after the start date." : "";
   const [territory, setTerritory] = useState(renewal ? row.territory ?? "" : ""); const [commission, setCommission] = useState(renewal && row.commissionPercent != null ? String(row.commissionPercent) : "");
+  // INITIAL-FEES part 2: what the commission is on (a renewal starts from the agreement in force)
+  const [commissionOn, setCommissionOn] = useState<"tuition" | "tuition_non_tuition">(renewal && row.commissionOn === "tuition_non_tuition" ? "tuition_non_tuition" : "tuition");
   const [adminName, setAdminName] = useState(""); const [adminPosition, setAdminPosition] = useState("");
   const [witness, setWitness] = useState(""); const [witnessPng, setWitnessPng] = useState<string | null>(null);
   const [method, setMethod] = useState<SignatureMethod>("typed"); const [png, setPng] = useState<string | null>(null); const [save, setSave] = useState(true);
@@ -405,7 +407,7 @@ function SendAgreementDialog({ row, agencyId, agencyName, approve = false, onClo
   const showPreview = async () => {
     setBusy("Preparing the preview…"); setError("");
     try {
-      const r = await previewAgentAgreement({ agencyId, onboardingId: row.id, agentId: row.agent.id, commencementDate: commencement, endDate: end, territory: territory.trim(), commissionPercent: commission.trim().replace("%", ""),
+      const r = await previewAgentAgreement({ agencyId, onboardingId: row.id, agentId: row.agent.id, commencementDate: commencement, endDate: end, territory: territory.trim(), commissionPercent: commission.trim().replace("%", ""), commissionOn,
         adminName: adminName.trim(), adminPosition: adminPosition.trim() });
       const bytes = Uint8Array.from(atob(r.pdf), (c) => c.charCodeAt(0));
       setPreview({ url: URL.createObjectURL(new Blob([bytes], { type: "application/pdf" })), page: r.page });
@@ -421,7 +423,7 @@ function SendAgreementDialog({ row, agencyId, agencyName, approve = false, onClo
     if (!ready || busy) return;
     setBusy(combined ? "Issuing the agreement…" : "Preparing the agreement…"); setError("");
     try {
-      const input: AgentAgreementSendInput = { agencyId, onboardingId: row.id, agentId: row.agent.id, commencementDate: commencement, endDate: combined ? undefined : end, territory: territory.trim(), commissionPercent: commission.trim().replace("%", ""),
+      const input: AgentAgreementSendInput = { agencyId, onboardingId: row.id, agentId: row.agent.id, commencementDate: commencement, endDate: combined ? undefined : end, territory: territory.trim(), commissionPercent: commission.trim().replace("%", ""), commissionOn,
         adminName: adminName.trim(), adminPosition: adminPosition.trim(), adminWitness: witnessPng && witness.trim() ? { name: witness.trim(), png: witnessPng } : null,
         message: message.trim() || undefined, overrideReason: override ? reason.trim() : undefined,
         adminSignature: method === "saved" ? { kind: "saved" } : method === "drawn" ? { kind: "drawn", png: png ?? "", save } : { kind: "typed", name: adminName.trim() } };
@@ -457,7 +459,7 @@ function SendAgreementDialog({ row, agencyId, agencyName, approve = false, onClo
       </div> : null}
       {error ? <p role="alert" className="rounded-md border border-red-200 bg-red-50 p-2 text-sm text-red-700">{error}</p> : null}
       {!prepared ? !error && <LoadingState variant="spinner" label="Loading the agreement" /> : <>
-        {combined ? <p className="text-sm text-foreground-700" data-testid="approve-terms">Signed terms: commencement {formatAuDate(row.commencementDate)} · ends {formatAuDate(row.expiryDate)} · territory {row.territory || "—"} · commission {commissionText(row.commissionPercent, row.commissionGst) || "—"}.</p> : <>
+        {combined ? <p className="text-sm text-foreground-700" data-testid="approve-terms">Signed terms: commencement {formatAuDate(row.commencementDate)} · ends {formatAuDate(row.expiryDate)} · territory {row.territory || "—"} · commission {commissionText(row.commissionPercent, row.commissionGst, row.commissionOn) || "—"}.</p> : <>
           <div className="grid gap-3 sm:grid-cols-3">
             <Field label="Agreement period: from" required><TextInput type="date" value={commencement} onChange={(e) => changeStart(e.target.value)} data-testid="onboarding-commencement" /></Field>
             <Field label="to" required hint={end && periodProblem ? periodProblem : undefined}><TextInput type="date" value={end} min={commencement || undefined} onChange={(e) => setEnd(e.target.value)} data-testid="onboarding-end" /></Field>
@@ -465,6 +467,13 @@ function SendAgreementDialog({ row, agencyId, agencyName, approve = false, onClo
             <Field label="Territory (Item 3)" required><TextInput value={territory} onChange={(e) => setTerritory(e.target.value)} placeholder="e.g. India, Nepal" maxLength={200} data-testid="onboarding-territory" /></Field>
             <Field label="Commission % (Item 4)" required><TextInput inputMode="decimal" value={commission} onChange={(e) => setCommission(e.target.value)} placeholder={commissionSuggested()} maxLength={6} data-testid="onboarding-commission" /></Field>
           </div>
+          <fieldset data-testid="onboarding-commission-on">
+            <legend className="text-sm font-medium text-foreground-800">Commission on (Item 4)</legend>
+            <div className="mt-1 flex flex-wrap gap-x-5 gap-y-1">{COMMISSION_ON.map(([value, label]) =>
+              <label key={value} className="flex cursor-pointer items-center gap-2 text-sm"><input type="radio" name="onboarding-commission-on" value={value} checked={commissionOn === value}
+                onChange={() => setCommissionOn(value)} className="h-4 w-4" data-testid={`onboarding-commission-on-${value}`} />{label}</label>)}</div>
+            <p className="mt-1 text-xs text-foreground-500">Printed on Item 4 and used for the agency's commission rate once signed. Other fees are never commissionable.</p>
+          </fieldset>
           <p className="text-xs text-foreground-500" data-testid="onboarding-period-note">Default: {termYears === 1 ? "one year" : `${termYears} years`} from the start{renewal ? " (a renewal starts the day after the current agreement ends)" : ""}. The P06 prints “Term: {formatAuDate(commencement)} to {formatAuDate(end)}{version ? ` · Version ${version}` : ""}” on Schedule 1, Item 1, and Item 5 (Term of Agreement) states the same period; when it is signed{version ? ` agreement version ${version}` : " the agreement version"} starts and ends on these dates{renewal ? " and the current version is superseded on the start date" : ""}.</p>
         </>}
         {presigned && row.slitSignatory ? <p className="rounded-md border border-background-200 p-3 text-sm text-foreground-700" data-testid="slit-signatory-presigned">SLIT signatory: <strong>{row.slitSignatory.name}</strong>, {row.slitSignatory.position}, signed {formatAuDate(row.slitSignatory.signedOn)} when the application was sent; already on the agreement.</p> : <>

@@ -39,7 +39,11 @@ export interface PortalCreditNote { id: string; number: string | null; amountCen
 export interface PortalCharge {
   id: string; name: string; stage: string | null; amountCents: number; dueDate: string | null; reason: string | null; status: "charged" | "waived" | "reversed";
   waiverPending: boolean; invoiceId: string | null; invoiceNumber: string | null; balanceCents: number | null;
+  /** finance_fee_charges.category (late_fee, reassessment, contractual, other) and whether it is a custom fee (INITIAL-FEES part 2). */
+  category?: string; custom?: boolean;
 }
+/** INITIAL-FEES part 2: a charged fee from the fee library or a custom fee (not a late fee: that belongs to the overdue case) with a balance is paid with Pay now. */
+export const canPayCharge = (c: PortalCharge) => c.category !== "late_fee" && c.status === "charged" && !c.waiverPending && !!c.invoiceId && (c.balanceCents ?? 0) > 0;
 export interface PortalPlan {
   id: string; version: number; status: "active" | "completed" | "on_hold"; planName: string | null; enrolmentId: string; courseCode: string | null; courseTitle: string | null;
   paused: boolean; acknowledgedVersion: number | null; acknowledgedAt: string | null;
@@ -87,6 +91,13 @@ export const earlyAmount = (i: PortalInstalment) => (i.invoiceId ? i.balanceCent
 /** Card payment of one upcoming instalment (its full amount): the Stripe Checkout address. */
 export async function payInstalmentEarly(instalmentId: string, returnUrl: string): Promise<string> {
   const r = await paymentsAction<{ url?: string }>({ action: "instalment_checkout", instalmentId, returnUrl });
+  if (!r?.url) throw new Error("The card payment could not start.");
+  return r.url;
+}
+/** INITIAL-FEES part 2: card payment of a charged library or custom fee (its invoice's full balance): the payments function's invoice_checkout,
+ *  which calls portal_invoice_payment with the student's session (the database checks the invoice and gives the amount). */
+export async function payInvoiceNow(invoiceId: string, returnUrl: string): Promise<string> {
+  const r = await paymentsAction<{ url?: string }>({ action: "invoice_checkout", invoiceId, returnUrl });
   if (!r?.url) throw new Error("The card payment could not start.");
   return r.url;
 }

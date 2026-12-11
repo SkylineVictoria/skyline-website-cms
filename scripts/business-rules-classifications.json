@@ -9005,5 +9005,20 @@
       "2c9893c6168b40f732af68c1c287aee2967fff5ee1b83fc684c7670dd2540d18",
       "80ada4f8cb5a319fd4b3cd77a22cd4607b86f60d02f1b2b2e350afea6122cf2d"
     ]
+  },
+  {
+    "type": "technical",
+    "id": "parallel-follow-master",
+    "reason": "PARALLEL-FOLLOW-MASTER (owner 2026-12-11): extra batches take their main batch unit dates and lay out their classes again; no configurable value.",
+    "fingerprints": [
+      "26dbeb7daec647598cf49e17a620a3d7427090281f3108a2e2610107d5b3743f",
+      "34701ab9816915605bf1f3dd279885c005cfe9f439cbe612a33d97c537c9ec43",
+      "528a6f93375e34576a606bb45197aa5ed91ed773fbd54a6c5bf2a2329425b7fd",
+      "528a6f93375e34576a606bb45197aa5ed91ed773fbd54a6c5bf2a2329425b7fd",
+      "ef4e92c83fdd643ffce20376ba381f83a1f98332c7b97dfeed6fd48c27a5ca67",
+      "4ae64399286ebc7cf9e4ff9c24895390cc02c83146cbbee08c28707de100312c",
+      "84f8a8e0b5984319c8f5c44badb841b70963c3faf863aba95df03d05789e66bb",
+      "f819b69e7ccbd6cd8055642bf6e23a4a9a3344c2fdde23b975113df34bc250bb"
+    ]
   }
 ]

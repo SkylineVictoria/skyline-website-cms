@@ -14,10 +14,12 @@ export interface Plan {
   prereq: { needed: boolean; units: { unitId: string; code: string; name: string; hours: number | null; done: boolean }[]; batchId: string | null; week: WeekSlot[]; weekHours: number;
     current: boolean; custom: boolean; hasCurrent: boolean; currentStart: string | null; currentEnd: string | null; start: string | null; end: string | null; target: string | null;
     defaultTarget: string | null; run: PlanUnit[]; hours: number | null; days: number | null; existing: { batchId: string; unitBatchIds: string[]; students: number } | null;
-    clash: boolean; resources: ResBlock | null };
-  regular: { batchId: string; batch: string; first: string | null; chosen: string | null; starts: { date: string; units: string }[]; waiting: boolean; current: string | null;
+    clash: boolean; resources: ResBlock | null; new?: boolean };
+  // BATCH-AT-FIRST-STUDENT (owner 2026-12-11): batchId is empty and new is set when the batch is made with this student (next: every
+  // Regular batch is full); its trainer and room are picked in the Room and trainer step.
+  regular: { batchId: string | null; new?: boolean; next?: boolean; batch: string; first: string | null; chosen: string | null; starts: { date: string; units: string }[]; waiting: boolean; current: string | null;
     locked: boolean; resources: ResBlock };
-  timeline: TimelineItem[]; warnings: string[];
+  timeline: TimelineItem[]; warnings: string[]; newBatch?: boolean; newRegular?: boolean; newPrereq?: boolean;
 }
 
 const WD = ["", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];

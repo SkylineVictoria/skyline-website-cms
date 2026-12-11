@@ -13,8 +13,6 @@ import { supabase } from "@/pages/admin/lib/supabase";
 import { friendlyDbError } from "@/pages/admin/lib/rto";
 import { Link } from "react-router-dom";
 import StudentAvetmissPanel from "@/pages/admin/components/avetmiss/StudentAvetmissPanel";
-import AddBatchDrawer, { type MadeBatch } from "@/pages/admin/lms/AddBatchDrawer";
-import { suggestionFromError } from "@/pages/admin/lib/weekSuggest";
 import EnrolAnyway from "@/pages/admin/components/EnrolAnyway";
 import { pausedRefusal } from "@/pages/admin/lib/enrolmentPause";
 import UsiPanel from "@/components/shared/application-form/UsiPanel";
@@ -324,15 +322,7 @@ export default function EnrolInBatch({ studentId, onDone, onProfile, open: opene
   // BATCH-FULL-PREREQ-HOLD (owner, 2026-12-07: "when batch is full ... warn it's full; the new batch inherits the master calendar; ask admin to
   // pick a new weekly timetable, same UI as now"): a new Regular batch from here, with its own week (ParallelWeekForm) and seats.
   // AUTO-PARALLEL-BATCH (owner 2026-12-08): "Add batch" opens the suggested extra batch (Week preview); once made it is preselected here.
-  const [addOpen, setAddOpen] = useState(false);
-  const [suggestFull, setSuggestFull] = useState(false);
-  const firstReg = batches?.regular.find((b) => !b.parallel) ?? null;
   const fullRegs = (batches?.regular ?? []).filter((b) => b.active && full(b));
-  const batchMade = (made: MadeBatch) => {
-    toast?.push(`${made.name} made with ${made.classes} classes, the same days and units as the first batch.`, "success");
-    wantPick.current = made.batchId;
-    setAddOpen(false); setSuggestFull(false); setError(""); setNote(null); setBatchKey((k) => k + 1);
-  };
 
   // STUDENT-PICKED-DATES (owner 2026-12-08): the application's PreReq / Regular dates are offered to the admin (PLACEMENT-DIALOG: "Use the student's date").
   // rule-policy: technical student-picked-dates 2026-12-08 owner (STUDENT-PICKED-DATES): the application's dates offered, the admin may change both; no configurable value.
@@ -413,7 +403,7 @@ export default function EnrolInBatch({ studentId, onDone, onProfile, open: opene
   // rule-policy: technical enrol-in-batch 2026-12-03 owner (ENROL-IN-BATCH): what blocks Enrol, as the database checks it; no configurable value.
   const why = !st ? "" : st.missing.length ? "" : usiBlock ? "Verify the student's USI first (above)." : !courseId ? "Pick the course." : noApp ? "The student needs an application for this course." : !side ? `${course?.code ?? "This course"} has no ${cal === "coe" ? "CoE" : "VoE"} batch yet.`
     // rule-policy: technical enrol-default-batch 2026-12-07 owner (ENROL-DEFAULT-BATCH): ready = active, a free seat and (Regular) a weekly timetable; layout and wording only, no configurable value.
-    : batches && !regBatch ? (batches.regular.some((b) => ready(b, true, canWait)) ? "Pick a Regular batch." : "No Regular batch with a timetable was found.")
+    : batches && !regBatch && !pl.plan?.newRegular ? (batches.regular.some((b) => ready(b, true, canWait)) ? "Pick a Regular batch." : "No Regular batch with a timetable was found.")
     // rule-policy: technical placement-dialog 2026-12-09 owner (PLACEMENT-DIALOG): what blocks Save, as placement_plan works it out; no configurable value.
     : pl.error ? "Fix the problem above." : !pl.plan ? "Working out the placement…" : pl.plan.mode === "other" ? "The student is already in another intake." : pl.plan.prereq.clash ? "Pick other PreReq dates." : !pl.plan.regular.chosen ? "No Regular start ahead." : "";
   // rule-policy: technical placement-dialog 2026-12-09 owner (PLACEMENT-DIALOG): Change course lists only the courses the student has a Qualification or application for; no configurable value.
@@ -421,7 +411,7 @@ export default function EnrolInBatch({ studentId, onDone, onProfile, open: opene
   // rule-policy: technical placement-dialog 2026-12-09 owner (PLACEMENT-DIALOG): what each step needs before Next; no configurable value.
   const nextOk = stepAt === "course" ? !!st && !st.missing.length && !usiBlock && !!side && !noApp && !!pl.plan && !pl.error && pl.plan.mode !== "other"
     : stepAt === "prereq" ? !!pl.plan && !pl.plan.prereq.clash && !pl.loading
-    : stepAt === "units" ? !!pl.plan && (!batches || !!regBatch) && !!pl.plan.regular.chosen && !pl.loading
+    : stepAt === "units" ? !!pl.plan && (!batches || !!regBatch || !!pl.plan.newRegular) && !!pl.plan.regular.chosen && !pl.loading
     : stepAt === "resources" ? !!pl.plan && !pl.loading && !resourcesMissing(pl.plan, pl.choices) : !!pl.plan && !pl.loading;
 
   const submit = async (overrideReason?: string) => {
@@ -435,7 +425,6 @@ export default function EnrolInBatch({ studentId, onDone, onProfile, open: opene
       // rule-policy: technical course-enrolment-pause 2026-12-08 owner (COURSE-ENROLMENT-PAUSE): a paused course side shows its message; an Admin may enrol anyway with a reason; no configurable value.
       if (e && pausedRefusal(e)) { setPaused(pausedRefusal(e) ?? ""); return; }
       // rule-policy: technical auto-parallel-batch 2026-12-08 owner (AUTO-PARALLEL-BATCH): a full Regular batch refused with the suggested extra batch; no configurable value.
-      if (e) setSuggestFull(suggestionFromError(e));
       setError(res.error ?? ""); return;
     }
     const r = res.data;
@@ -464,7 +453,7 @@ export default function EnrolInBatch({ studentId, onDone, onProfile, open: opene
     {/* // rule-policy: technical enrol-in-batch 2026-12-03 owner (ENROL-IN-BATCH): enrol in a Regular / PreReq batch from the student page; wording and layout only, no configurable value. */}
     {opened === undefined ? <Button icon="ri-user-add-line" onClick={() => setOpen(true)}>Enrol in batch</Button> : null}
     {/* // rule-policy: technical enrol-in-batch 2026-12-03 owner (ENROL-IN-BATCH): enrol in a Regular / PreReq batch from the student page; wording and layout only, no configurable value. */}
-    <Modal closable={!busy} open={open} title="Add to batch" width={st?.missing.length ? "max-w-4xl" : "max-w-xl"} onClose={() => { if (!busy && !view && !addOpen) setOpen(false); }}
+    <Modal closable={!busy} open={open} title="Add to batch" width={st?.missing.length ? "max-w-4xl" : "max-w-xl"} onClose={() => { if (!busy && !view) setOpen(false); }}
       footer={<div className="flex flex-wrap items-center justify-between gap-2">
         <span className="min-w-0 flex-1 text-xs text-amber-800">{done ? "" : stepAt === "confirm" || !!pl.error ? why : ""}</span>
         <div className="flex flex-wrap gap-2">
@@ -541,28 +530,20 @@ export default function EnrolInBatch({ studentId, onDone, onProfile, open: opene
             runs={side?.prereqStarts.map((x) => ({ date: x.date, end: x.end ?? null, units: x.units ?? null, target: side.regularStarts.find((u) => !x.end || u.date > x.end)?.date ?? null }))} /> : null}
           {pl.plan && stepAt === "units" ? <UnitsStep plan={pl.plan} busy={busy || pl.loading} onStart={(d) => pl.set({ regularStart: d })} studentReg={studentReg} batchPicker={<div className="space-y-2">
               {/* // rule-policy: technical enrol-default-batch 2026-12-07 owner (ENROL-DEFAULT-BATCH): ready = active, a free seat and (Regular) a weekly timetable; layout and wording only, no configurable value. */}
-              {batches && !done && !batches.regular.some((b) => ready(b, true, canWait)) ? <div className="mb-2 rounded-lg border border-amber-300 bg-amber-50 px-3 py-2 text-xs text-amber-950" data-testid="enrol-no-regular">
-                <p className="font-semibold"><i className="ri-error-warning-line mr-1 text-amber-600" aria-hidden="true" />No Regular batch with a timetable was found for {course?.code ?? "this course"} ({cal === "coe" ? "CoE" : "VoE"}).</p>
-                <p className="mt-0.5">{batches.regular.length ? "The batches below are disabled, full or have no weekly timetable: activate one that has a timetable, or create a Regular batch." : "This intake has no Regular batch yet: create one."} The start dates show once a Regular batch is ready.</p>
+              {/* BATCH-AT-FIRST-STUDENT (owner 2026-12-11): no Regular batch with a seat: the batch is made with this student, its trainer and room
+                  picked in the next step (no empty batch is made here). */}
+              {/* // rule-policy: technical batch-at-first-student 2026-12-11 owner (BATCH-AT-FIRST-STUDENT): a new batch only with its first student; wording only, no configurable value. */}
+              {pl.plan?.newRegular && !done ? <div className="mb-2 rounded-lg border border-primary-200 bg-primary-50 px-3 py-2 text-xs text-primary-900" data-testid="enrol-new-regular">
+                <p className="font-semibold"><i className="ri-add-circle-line mr-1" aria-hidden="true" />{pl.plan.regular.next ? "Every Regular batch is full: the next" : "This intake has no Regular batch yet: its first"} Regular batch is made with this student.</p>
+                <p className="mt-0.5">It follows the master calendar and the course&rsquo;s weekly class pattern; pick its trainer and room in the next step.</p>
               </div> : null}
               {/* // rule-policy: technical batch-full-prereq-hold 2026-12-07 owner (BATCH-FULL-PREREQ-HOLD): a full Regular batch is warned about; a new one inherits the master calendar and gets its own week; wording only, no configurable value. */}
               {batches && !done && fullRegs.length ? <div className="mb-2 rounded-lg border border-amber-300 bg-amber-50 px-3 py-2 text-xs text-amber-950" data-testid="enrol-regular-full">
                 <p className="font-semibold"><i className="ri-error-warning-line mr-1 text-amber-600" aria-hidden="true" />{fullRegs.map((b) => `${b.name} (${b.filled}/${b.allowed})`).join(", ")} {fullRegs.length === 1 ? "is" : "are"} full.</p>
-                <p className="mt-0.5">{canWait ? "This student does the PreReq first and holds no Regular seat until it is Competent; then they join the batch picked, or another Regular batch with a free seat. " : ""}Add a new Regular batch: it inherits the master calendar (the same class days and units) and you pick its weekly timetable, rooms and trainers.</p>
-                {firstReg && side ? <button type="button" disabled={busy || loadingBatches || !firstReg.active} onClick={() => setAddOpen(true)}
-                  title={firstReg.active ? undefined : "Activate the first Regular batch first: a new batch follows its class days"} data-testid="enrol-add-regular"
-                  className="mt-1.5 rounded-md bg-primary-600 px-2.5 py-1 font-semibold text-white hover:bg-primary-700 disabled:opacity-50"><i className="ri-add-line mr-0.5" aria-hidden="true" />Add batch</button> : null}
+                <p className="mt-0.5">{canWait ? "This student does the PreReq first and holds no Regular seat until it is Competent; then they join the batch picked, or another Regular batch with a free seat. " : ""}Otherwise the next Regular batch is made with this student, with the trainer and room you pick.</p>
+
               </div> : null}
               {batches ? <div className="mb-2"><BatchPicker kind="Regular" batches={batches.regular} picked={regBatch} onPick={setRegBatch} disabled={busy || !!done || loadingBatches} onActivate={(b) => activate(b, "Regular")} toggling={toggling} onView={setView} note={note} canWait={canWait} /></div> : <LoadingState variant="spinner" label="Loading batches" />}
-              {/* // rule-policy: technical enrol-activate-or-create 2026-12-07 owner (ENROL-ACTIVATE-OR-CREATE): Enrol in batch can activate a disabled batch or open the new-batch form for the course; the server checks both. No configurable value. */}
-              {batches && !done && !batches.regular.some((b) => ready(b, true, canWait)) ? <div className="mb-2 flex flex-wrap items-center justify-end gap-1.5 text-xs" data-testid="enrol-create-batch">
-                <span className="flex gap-1.5">
-                  {/* ALL-DRAWERS (owner 2026-12-09): the batch is created here, in the Add batch drawer, not in a new tab */}
-                  <button type="button" onClick={() => setAddOpen(true)}
-                    className="rounded-md bg-primary-600 px-2.5 py-1 font-semibold text-white hover:bg-primary-700"><i className="ri-add-line mr-0.5" aria-hidden="true" />Create a Regular batch</button>
-                  <button type="button" disabled={loadingBatches} onClick={() => { setNote(null); setBatchKey((k) => k + 1); }} className="rounded-md border border-primary-300 bg-white px-2.5 py-1 font-semibold text-primary-800 hover:bg-primary-100 disabled:opacity-50">
-                    <i className="ri-refresh-line mr-0.5" aria-hidden="true" />{loadingBatches ? "Refreshing…" : "Refresh batches"}</button></span>
-              </div> : null}
           </div>} /> : null}
           {pl.plan && stepAt === "resources" ? <ResourcesStep plan={pl.plan} busy={busy || pl.loading} choices={pl.choices} set={pl.set} /> : null}
           {pl.plan && stepAt === "confirm" ? <ConfirmStep plan={pl.plan} choices={pl.choices} courseLabel={`${course?.code ?? ""} · ${course?.name ?? ""} · ${cal === "coe" ? "CoE" : "VoE"}`} reason={reason} setReason={setReason} /> : null}
@@ -576,8 +557,7 @@ export default function EnrolInBatch({ studentId, onDone, onProfile, open: opene
         </> : null}
         {paused ? <EnrolAnyway message={paused} busy={busy} onOverride={(reason) => submit(reason)} /> : null}
         {error ? <div role="alert" className="rounded-lg border border-red-200 bg-red-50 p-3 text-red-700">{error}
-          {suggestFull && side ? <button type="button" onClick={() => setAddOpen(true)} data-testid="enrol-suggested-batch"
-            className="mt-2 block rounded-md bg-primary-600 px-2.5 py-1 text-xs font-semibold text-white hover:bg-primary-700"><i className="ri-add-line mr-0.5" aria-hidden="true" />Add batch</button> : null}</div> : null}
+</div> : null}
         {/* // rule-policy: technical enrol-in-batch 2026-12-03 owner (ENROL-IN-BATCH): enrol in a Regular / PreReq batch from the student page; wording and layout only, no configurable value. */}
         {done ? <p role="status" className="rounded-lg border border-green-200 bg-green-50 p-3 text-green-800">{done}</p> : null}
       </div>
@@ -585,6 +565,5 @@ export default function EnrolInBatch({ studentId, onDone, onProfile, open: opene
     <BatchView batch={view ? [...(batches?.regular ?? []), ...(batches?.prerequisite ?? [])].find((b) => b.id === view.id) ?? view : null} onClose={() => setView(null)} busy={!!toggling}
       onDisable={(b) => void setActive(b, false).then((okd) => { if (okd) setView(null); })} />
     {/* // rule-policy: technical auto-parallel-batch 2026-12-08 owner (AUTO-PARALLEL-BATCH): the extra Regular batch from the suggestion (Week preview); the server checks it. No configurable value. */}
-    {addOpen && side ? <AddBatchDrawer groupId={side.groupId} onClose={() => setAddOpen(false)} onCreated={batchMade} layer="z-[85]" /> : null}
   </>;
 }

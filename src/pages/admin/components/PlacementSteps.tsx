@@ -150,9 +150,13 @@ export function ResourcesStep({ plan, busy, choices, set }: { plan: Plan; busy: 
   const missing = resourcesMissing(plan, choices);
   return <section className="space-y-3" data-testid="placement-resources">
     <p className="text-xs text-foreground-600">A free room and trainer are picked from their availability; change them if you want.</p>
+    {/* // rule-policy: technical batch-at-first-student 2026-12-11 owner (BATCH-AT-FIRST-STUDENT): a new batch takes the trainer and room picked here, from the course's Trainers and Rooms tabs; wording only, no configurable value. */}
+    {plan.newBatch ? <p className="rounded-lg border border-primary-200 bg-primary-50 px-3 py-2 text-xs text-primary-900" data-testid="placement-new-batch">
+      This student&rsquo;s {plan.newRegular && plan.newPrereq ? "Regular and PreReq batches are" : plan.newPrereq ? "PreReq batch is" : "Regular batch is"} made now, with them in it{plan.regular.next ? " (every Regular batch is full)" : ""}.
+      Only the course&rsquo;s Trainers and Rooms are offered; the room and trainer are booked on every class of the new batch.</p> : null}
     {missing ? <p role="alert" className="rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-xs text-red-800" data-testid="placement-res-missing">{missing}</p> : null}
     {plan.prereq.needed && pre ? <Card>
-      <p className="mb-1.5 break-words text-sm font-semibold text-foreground-900">PreReq run · {rangeLabel(plan.prereq.start, plan.prereq.end)}</p>
+      <p className="mb-1.5 break-words text-sm font-semibold text-foreground-900">PreReq run{plan.prereq.new ? " (new PreReq batch)" : ""} · {rangeLabel(plan.prereq.start, plan.prereq.end)}</p>
       {plan.prereq.existing?.students ? <p className="mb-1.5 text-[11px] text-foreground-600">Shared with {plan.prereq.existing.students} other student{plan.prereq.existing.students === 1 ? "" : "s"}: a change applies to their classes too.</p> : null}
       <div className="grid gap-2 sm:grid-cols-2">
         <ResPick label="Room" kind="room" block={pre} value={pickOf(choices.preRoom, pre, "room")} onPick={(v) => set({ preRoom: v })} busy={busy} testid="placement-pre-room" />
@@ -161,12 +165,12 @@ export function ResourcesStep({ plan, busy, choices, set }: { plan: Plan; busy: 
       <p className="mt-1.5 text-[11px] text-foreground-500">Booked for exactly the run&rsquo;s weeks ({pre.classes} class{pre.classes === 1 ? "" : "es"} checked).</p>
     </Card> : null}
     <Card>
-      <p className="mb-1.5 break-words text-sm font-semibold text-foreground-900">Regular batch · {plan.regular.batch} · from {dayLabel(plan.regular.chosen)}</p>
+      <p className="mb-1.5 break-words text-sm font-semibold text-foreground-900">Regular batch · {plan.regular.new ? "new batch, made with this student" : plan.regular.batch} · from {dayLabel(plan.regular.chosen)}</p>
       <div className="grid gap-2 sm:grid-cols-2">
         <ResPick label="Room" kind="room" block={reg} value={pickOf(choices.regRoom, reg, "room")} onPick={(v) => set({ regRoom: v })} busy={busy} testid="placement-reg-room" />
         <ResPick label="Trainer" kind="trainer" block={reg} value={pickOf(choices.regTrainer, reg, "trainer")} onPick={(v) => set({ regTrainer: v })} busy={busy} testid="placement-reg-trainer" />
       </div>
-      <p className="mt-1.5 text-[11px] text-foreground-500">The batch&rsquo;s current room and trainer are kept when free; a change applies to the batch&rsquo;s classes from this start.</p>
+      <p className="mt-1.5 text-[11px] text-foreground-500">{plan.regular.new ? "The new batch keeps this one trainer and room for all its units (change them later from the batch)." : "The batch’s current room and trainer are kept when free; a change applies to the batch’s classes from this start."}</p>
     </Card>
   </section>;
 }
@@ -186,7 +190,7 @@ export function ConfirmStep({ plan, choices, courseLabel, reason, setReason, nee
       {row("Course", courseLabel)}
       {row("PreReq", pre.needed ? <>{prereqLine(pre)}<span className="block text-xs text-foreground-600">{pre.existing ? `Joins the existing run${pre.existing.students ? ` (${pre.existing.students} other student${pre.existing.students === 1 ? "" : "s"})` : ""}` : "A new run is made"}{pre.current ? " · unchanged" : ""}</span></> : pre.units.length ? "Done" : "None for this course")}
       {pre.needed ? row("PreReq room / trainer", `${preRoom ?? "No room free (Needs attention)"} · ${preTr ?? "No trainer free (Needs attention)"}`) : null}
-      {row("Regular", <>{reg.batch} · first unit {dayLabel(reg.chosen)}{pre.needed ? <span className="block text-xs text-foreground-600">Joins Regular only after the PreReq result and office use; if late, moves to the next unit start.</span> : null}</>)}
+      {row("Regular", <>{reg.new ? "New batch, made with this student" : reg.batch} · first unit {dayLabel(reg.chosen)}{pre.needed ? <span className="block text-xs text-foreground-600">Joins Regular only after the PreReq result and office use; if late, moves to the next unit start.</span> : null}</>)}
       {row("Regular room / trainer", `${regRoom ?? "No room free (Needs attention)"} · ${regTr ?? "No trainer free (Needs attention)"}`)}
     </dl>
     <Warnings list={plan.warnings} />

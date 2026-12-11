@@ -16,8 +16,6 @@ import WeekClassesTable from "@/pages/admin/lms/WeekClassesEditor";
 import WeekPickDialog from "@/pages/admin/lms/WeekPickDialog";
 import UnitSchedulePanel from "@/pages/admin/lms/UnitSchedulePanel";
 import BreaksStep from "@/pages/admin/lms/HolidaysStep";
-import { CourseStaffFields } from "@/pages/admin/lms/CourseDefaultStaffDialog";
-import { useCourseStaffChoice } from "@/pages/admin/lib/courseStaffChoice";
 
 type MasterRow = { unitId: string; code: string; hours: number | null; weeks: number; prerequisites: string[] };
 type Break = { label: string; startDate: string; endDate: string };
@@ -259,7 +257,7 @@ export default function QuickCalendarsSetup({ course, stepLabel, onDone, onDetai
   // WEEKLY-IS-BATCH-WEEK (owner 2026-12-08): the weekly timetables are the batch weeks, so this step finishes the setup.
   const changed = weeksDirty;
   const listKey = result ? [result.coeEnd, result.voeEnd].join("|") : "";
-  const finishLabel = changed ? "Save and finish: create the batches" : "Finish: create the batches";
+  const finishLabel = changed ? "Save and finish: make the course ready" : "Finish: make the course ready";
   const stale = !!made && (made.start !== start || (made.cycles > 0 && made.cycles !== cycles));
   const weekBlock = shownCals.some((c) => weekCheck(c.cal, weeks[c.cal] ?? []).block);
   const weekNotes = shownCals.filter((c) => { const k = weekCheck(c.cal, weeks[c.cal] ?? []); return !(weeks[c.cal] ?? []).length || !k.ok || k.missing > 0; })
@@ -291,23 +289,15 @@ export default function QuickCalendarsSetup({ course, stepLabel, onDone, onDetai
     setError("");
     try { await saveWeeks(); go(); } catch (e) { setError(e instanceof Error ? e.message : "The weekly timetables were not saved."); } finally { setBusy(""); }
   };
-  // DEFAULT-TRAINER-ROOM (owner 2026-12-09: "we don't check whether the trainer or room is free here, just create the batches; the next
-  // page asks this"): Finish saves the weekly timetables and creates the batches; the course's default trainer and room are asked after.
-  // rule-policy: technical course-room-trainer 2026-12-09 owner (DEFAULT-TRAINER-ROOM): Finish creates the batches without a trainer or room; no configurable value.
-  // STAFF-BEFORE-FINISH (owner 2026-12-09: "Finish should come in the wizard once we select trainer and room; till that time setup is not
-  // finished"): the course's default trainer and room are picked on this last screen; Finish is off until both are picked, then saves the
-  // weekly timetables and the trainer and room (linked to the course, no availability check) before the batches are made.
-  // rule-policy: technical course-room-trainer 2026-12-09 owner (STAFF-BEFORE-FINISH): Finish needs the course's default trainer and room; no configurable value.
-  const staffChoice = useCourseStaffChoice(course.id);
+  // BATCH-AT-FIRST-STUDENT (owner 2026-12-11, replaces STAFF-BEFORE-FINISH): Finish saves the weekly timetables (days and times only) and
+  // makes the course ready; no trainer or room is asked in the wizard: they are picked when a batch's first student is assigned.
+  // rule-policy: technical batch-at-first-student 2026-12-11 owner (BATCH-AT-FIRST-STUDENT): no trainer or room in the wizard; no configurable value.
   const finish = async () => {
-    if (!staffChoice.ready) { setError("Pick at least one trainer and one room for the course first: the setup finishes with them."); return; }
     setError("");
     try {
       if (weeksDirty) await saveWeeks();
-      setBusy("Saving the course's trainer and room…");
-      await staffChoice.save();
       onDone();
-    } catch (e) { setError(e instanceof Error ? e.message : "The weekly timetables or the trainer and room were not saved."); } finally { setBusy(""); }
+    } catch (e) { setError(e instanceof Error ? e.message : "The weekly timetables were not saved."); } finally { setBusy(""); }
   };
 
   const create = async (n: number = cycles, orderIds?: string[]) => {
@@ -388,8 +378,7 @@ export default function QuickCalendarsSetup({ course, stepLabel, onDone, onDetai
       {!result ? <button type="button" className="text-sm font-semibold text-primary-700 hover:underline disabled:opacity-50" disabled={!!busy} onClick={() => onDetailed(start, cycles)}>{result ? "Check or change them: CoE master calendar ›" : "Set the calendars unit by unit instead"}</button> : null}
       {weekNotes.length && !result ? <span className="text-xs text-amber-800">{weekNotes.join(" · ")}</span> : null}
       {/* // rule-policy: technical master-plan-years 2026-12-09 owner (CYCLES-THAT-FIT): wording only, no configurable value. */}
-      {result && pane === "schedule" && !staffChoice.ready ? <span className="text-xs text-amber-800">Pick the trainers and rooms to finish</span> : null}
-      {result && pane === "schedule" ? <Button icon="ri-check-line" disabled={!!busy || weekBlock || !staffChoice.ready} title={staffChoice.ready ? undefined : "Pick at least one trainer and one room for the course first"} onClick={() => void finish()}>{finishLabel}</Button>
+      {result && pane === "schedule" ? <Button icon="ri-check-line" disabled={!!busy || weekBlock} onClick={() => void finish()}>{finishLabel}</Button>
         : result && pane === OFF_PANE ? <Button icon="ri-arrow-right-line" disabled={!!busy || weekBlock} onClick={() => void finishAfterBreaks(() => setPane("schedule"))}>Next: unit schedule</Button>
         : result ? <Button icon="ri-arrow-right-line" disabled={!!busy || weekBlock || (stale && (!start || !showFit || notMonday || badCycles))} onClick={() => void (async () => { if (stale && !(await create(cycles))) return; setPane(OFF_PANE); })()}>{OFF_LABELS.next}</Button>
         : <Button icon="ri-magic-line" disabled={!!busy || !start || !showFit || notMonday || badCycles || weekBlock} onClick={() => void create()}>{busy ? "Creating…" : "Create the calendars"}</Button>}
@@ -401,7 +390,7 @@ export default function QuickCalendarsSetup({ course, stepLabel, onDone, onDetai
       {result ? <div role="status" className="rounded-lg border border-green-200 bg-green-50 p-3 text-sm text-green-800">
         <p className="font-semibold">The calendars are created from {shortDate(start)}, {cycles} cycle{cycles === 1 ? "" : "s"}.</p>
         <p>Master CoE calendar until {result.coeEnd ? shortDate(result.coeEnd) : "—"} · Master VoE calendar until {result.voeEnd ? shortDate(result.voeEnd) : "—"}{prereq?.length ? " · the PreReq calendars follow them" : ""}.</p>
-        <p className="mt-1 text-xs">Check every unit&rsquo;s dates and change them here if you need to, pick the course&rsquo;s trainers and rooms, then press Finish: the batches take the weekly timetables.</p>
+        <p className="mt-1 text-xs">Check every unit&rsquo;s dates and change them here if you need to, then press Finish: the course is made ready with its intakes. Its batches are made when the first student is assigned, with the trainer and room picked then.</p>
       </div> : null}
       {/* // rule-policy: technical master-plan-years 2026-12-09 owner (CYCLES-THAT-FIT): wording only, no configurable value. */}
       {cyclesFitNote ? <p role="status" className="rounded-lg bg-amber-50 px-3 py-2 text-xs text-amber-900">{cyclesFitNote}</p> : null}
@@ -410,11 +399,6 @@ export default function QuickCalendarsSetup({ course, stepLabel, onDone, onDetai
       {result ? <UnitSchedulePanel courseId={course.id} reloadKey={listKey} disabled={!!busy}
         onReorder={async (ids) => { let n = cycles; try { n = (await cyclesCall("get", { courseId: course.id })).cyclesPlanned || cycles; } catch { /* the cycles on screen */ } return create(n, ids); }}
         onChange={(cal) => { if (onChangeCalendar) onChangeCalendar(cal); else if (cal === "coe" || !onOpenCalendar) onDetailed(start, cycles); else onOpenCalendar(cal); }} /> : null}
-      {result ? <section className="rounded-xl border border-primary-200 bg-primary-50/40 p-4" data-testid="setup-course-staff">
-        <h3 className="text-sm font-semibold text-foreground-900">Course trainers and rooms <span className="font-normal text-red-700">(required to finish)</span></h3>
-        <p className="mt-1 text-xs text-foreground-600">Tick as many trainers and rooms as the course uses; the star marks the main one. Nothing is put on the classes now: only these trainers and rooms are offered when classes are booked.</p>
-        <div className="mt-3"><CourseStaffFields choice={staffChoice} disabled={!!busy} courseId={course.id} /></div>
-      </section> : null}
     </div> : pane === OFF_PANE ? <div className="space-y-3">
       <BreaksStep courseId={course.id} courseCode={course.code} from={start} to={[result?.coeEnd ?? "", result?.voeEnd ?? ""].sort().pop() || undefined} onChanged={(rows) => { setBreaks(rows.map((r) => ({ label: r.label, startDate: r.startDate, endDate: r.endDate }))); setOffChanged(true); }} />
       {offChanged ? <p className="rounded-lg bg-amber-50 px-3 py-2 text-xs text-amber-900">{OFF_LABELS.rebuilt}</p> : null}
@@ -446,7 +430,8 @@ export default function QuickCalendarsSetup({ course, stepLabel, onDone, onDetai
       {/* CALENDARS-NO-LOCATIONS (owner 2026-12-08): the theory / practical location pickers are not on this screen (start date and cycles
           only); they stay on the course's Locations tab. */}
       {clashes.length ? <div role="alert" className="rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-800" data-testid="week-clashes">
-        <p className="font-semibold">The batches were not made: these sessions clash with classes already booked. Change their room, trainer or time below, then press Finish again.</p>
+        {/* // rule-policy: technical batch-at-first-student 2026-12-11 owner (BATCH-AT-FIRST-STUDENT): batch made with its first student, trainer and room picked then; no configurable value. */}
+        <p className="font-semibold">The course was not made ready: change the days or times below, then press Finish again.</p>
         <ul className="mt-1 list-disc space-y-0.5 pl-5 text-xs">{clashes.map((c) => <li key={c}>{c}</li>)}</ul></div> : null}
       <div className="flex flex-wrap items-center gap-2">
         <h3 className="text-sm font-semibold text-foreground-800">Weekly timetables</h3>

@@ -157,7 +157,9 @@ export default function PrereqCalendarEditor({ course, calendar, stepLabel, next
   const save = async () => {
     if (busy || problems.length) return false;
     setBusy(true); setError(""); setNotice("");
-    const p_week = week.map((w) => ({ weekday: w.weekday, start: w.start, end: w.end, type: w.type, roomId: w.roomId || null, trainerId: w.trainerId || null }));
+    // BATCH-AT-FIRST-STUDENT (owner 2026-12-11): days and times only; the PreReq batch's trainer and room are picked with its first student.
+    // rule-policy: technical batch-at-first-student 2026-12-11 owner (BATCH-AT-FIRST-STUDENT): no trainer or room on the PreReq week; no configurable value.
+    const p_week = week.map((w) => ({ weekday: w.weekday, start: w.start, end: w.end, type: w.type, roomId: null, trainerId: null }));
     const { data, error: e } = await supabase.rpc("prereq_calendar", { p_action: "save", p_data: { courseId: course.id, calendar, week: p_week } });
     setBusy(false);
     if (e) { setError(e.message); return false; }
@@ -173,7 +175,8 @@ export default function PrereqCalendarEditor({ course, calendar, stepLabel, next
       {asBatch ? <InheritsFrom courseId={course.id} calendar={calendar} prereq /> : null}
       {error ? <p role="alert" className="rounded-lg border border-red-200 bg-red-50 p-3 text-sm text-red-700">{error}</p> : null}
       {notice ? <p role="status" className="rounded-lg border border-green-200 bg-green-50 p-3 text-sm text-green-800">{notice}</p> : null}
-      {draft ? <p className="rounded-lg border border-background-200 bg-background-100 p-3 text-xs text-foreground-700">Nothing is saved yet: this week is kept with the course setup and saved with the intakes and batches when you finish.</p> : null}
+      {/* // rule-policy: technical batch-at-first-student 2026-12-11 owner (BATCH-AT-FIRST-STUDENT): batch made with its first student, trainer and room picked then; no configurable value. */}
+      {draft ? <p className="rounded-lg border border-background-200 bg-background-100 p-3 text-xs text-foreground-700">Nothing is saved yet: this week (days and times) is kept with the course setup and saved when you finish. The PreReq batch is made when the first student who needs it is assigned, with the trainer and room picked then.</p> : null}
       <div className="flex flex-wrap items-center gap-x-6 gap-y-2">
         <span className={`rounded-full px-2 py-0.5 text-xs font-semibold ${look.chip}`}>{calendar === "coe" ? "CoE" : "VoE"} PreReq</span>
         <span className="text-sm text-foreground-800">Starts <b>{start ? shortDate(start) : "—"}</b> <span className="text-xs text-foreground-500">{asBatch ? "(the PreReq calendar's start)" : "(change a unit's start or end date below to move it)"}</span></span>
@@ -212,7 +215,7 @@ export default function PrereqCalendarEditor({ course, calendar, stepLabel, next
           <h3 className="text-sm font-bold text-foreground-950">Prerequisite batch: classes each week <span className="font-normal text-foreground-500">({weekLoad})</span></h3>
           {canEdit ? <button type="button" disabled={busy || !av.loaded} onClick={fillWeek}
             className="inline-flex items-center gap-1.5 rounded-md bg-primary-600 px-2.5 py-1 text-xs font-semibold text-white hover:bg-primary-700 disabled:opacity-50">
-            <i className="ri-magic-line" aria-hidden="true" />{av.loaded ? "Auto-fill with AI (free rooms, trainers, times)" : "Reading Bookings…"}</button> : null}
+            <i className="ri-magic-line" aria-hidden="true" />{av.loaded ? "Auto-fill with AI (free times)" : "Reading Bookings…"}</button> : null}
         </div>
         {autoNote ? <p className="mb-1 text-xs text-foreground-600">{autoNote}</p> : null}
         <WeekClassesTable week={week} onChange={(w) => { setWeek(w); setDirty(true); }} av={av} disabled={!canEdit || busy} course={{ courseId: course.id }} timesOnly />

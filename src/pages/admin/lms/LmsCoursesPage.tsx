@@ -30,8 +30,6 @@ import CourseRoomsTab from "./CourseRoomsTab";
 import CourseExtrasStep from "./CourseExtrasStep";
 import CourseEnrolmentControl from "./CourseEnrolmentControl";
 import CourseDefaultStaffDialog from "./CourseDefaultStaffDialog";
-import { courseTrainersList } from "@/pages/admin/lib/courseTrainers";
-import { courseLocationsList } from "@/pages/admin/lib/courseLocations";
 import { enrolmentTag, pauseEnrolments } from "@/pages/admin/lib/enrolmentPause";
 import { useAuth } from "@/pages/admin/lib/authContext";
 import UnitHoursEditor from "./UnitHoursEditor";
@@ -257,16 +255,17 @@ export default function LmsCoursesPage() {
   const createIntakesOnce = async (courseId: string, prereqWeeks?: { coe?: WeekRow[]; voe?: WeekRow[] }) => {
     const failed: string[] = [];
     setClashNote(null);
-    // WIZARD-TEMP (owner 2026-12-02): the PreReq batch weeks kept in the wizard are saved now, at Finish, before the intakes and batches are made.
+    // WIZARD-TEMP (owner 2026-12-02): the PreReq weeks kept in the wizard are saved now, at Finish, before the intakes are made.
+    // BATCH-AT-FIRST-STUDENT (owner 2026-12-11): days and times only; the trainer and room are picked when the first student is assigned.
     for (const cal of ["coe", "voe"] as const) {
       const w = prereqWeeks?.[cal];
       if (!w?.length) continue;
-      setOpening(`Saving the ${cal === "coe" ? "CoE" : "VoE"} PreReq batch week…`);
-      const { error: pe } = await supabase.rpc("prereq_calendar", { p_action: "save", p_data: { courseId, calendar: cal, week: w.map((x) => ({ weekday: x.weekday, start: x.start, end: x.end, type: x.type, roomId: x.roomId || null, trainerId: x.trainerId || null })) } });
+      setOpening(`Saving the ${cal === "coe" ? "CoE" : "VoE"} PreReq week…`);
+      const { error: pe } = await supabase.rpc("prereq_calendar", { p_action: "save", p_data: { courseId, calendar: cal, week: w.map((x) => ({ weekday: x.weekday, start: x.start, end: x.end, type: x.type, roomId: null, trainerId: null })) } });
       if (pe) failed.push(`${cal.toUpperCase()} PreReq week: ${pe.message}`);
     }
     for (const cal of ["coe", "voe"] as const) {
-      setOpening(`Creating the ${cal === "coe" ? "CoE" : "VoE"} intake and its batches…`);
+      setOpening(`Creating the ${cal === "coe" ? "CoE" : "VoE"} intake…`);
       const ob = await supabase.rpc("intake_onboard", { p_course: courseId, p_calendar: cal });
       if (ob.error) failed.push(`${cal.toUpperCase()}: ${ob.error.message}`);
     }
@@ -345,22 +344,13 @@ export default function LmsCoursesPage() {
       // rule-policy: technical course-go-live-report 2026-12-01 owner (COURSE-GO-LIVE-REPORT): CoE and VoE batch weeks both required; fixed, no configurable value.
       const unset = (["coe", "voe"] as const).filter(l => !weeks[l] && !course.intakes.some(i => i.status !== "closed" && (loads[i.id] ?? "coe") === l));
       if (unset.length) throw new Error(`Set the ${unset.map(l => l === "coe" ? "CoE" : "VoE").join(" and ")} batch week first (Back to the batch screen, set the days and times).`);
-      const names = course.intakes.map(i => i.customName || i.name);
-      let firstId = "";
-      for (const load of ["coe", "voe"] as const) {
-        const week = weeks[load];
-        if (!week) continue;
-        setOpening(`Booking the ${load === "coe" ? "CoE" : "VoE"} batch week and its classes…`);
-        const name = intakeDefaultName(course.course.code, load, startDate, names);
-        names.push(name);
-        const out = await rto<IntakeDetail>("intake_save", { courseId, startDate, status: "open", generate: true, wizard: true, campus: course.course.campus ?? "", name });
-        if (load === "voe") await setIntakeLoad(out.intake.id, "voe");
-        const setup = await rtoFlow<IntakeDetail & { batchId: string }>("batch_setup", { batchId: null, intakeId: out.intake.id, sessions: week.sessions, capacity: week.capacity, trainerIds: week.trainerIds });
-        await generateClassSessions(setup.batchId);
-        if (!firstId) firstId = out.intake.id;
-      }
+      // BATCH-AT-FIRST-STUDENT (owner 2026-12-11): Finish saves the course setup only. The weekly class pattern (days and times, from the
+      // weekly timetables) becomes each intake side's pattern in intake_onboard; no batch, trainer or room is made here: a batch is made when
+      // its first student is assigned, with the trainer and room picked then.
+      // rule-policy: technical batch-at-first-student 2026-12-11 owner (BATCH-AT-FIRST-STUDENT): no batches at Finish; no configurable value.
+      void startDate;
       await supabase.rpc("rto_intake_wizard", { p_action: "finish", p_data: { courseId } });
-      // INTAKE-ON-ONBOARD (owner, 2026-12-01): the CoE and VoE intakes with their Regular, Prerequisite and Catch-up batches.
+      // INTAKE-ON-ONBOARD (owner, 2026-12-01): the CoE and VoE intake sides (their batches come with the first student assigned).
       // The setup is kept if this fails (it is not undone): the intakes can be created on Cohort / Intake.
       // INTAKES-AT-FINISH (owner, 2026-12-01: "only once the wizard is finished create the intakes and batches and make the course active"):
       // this runs at the very end (after the PreReq batches when the course has them), one calendar per request (each within the time limit).
@@ -453,19 +443,6 @@ export default function LmsCoursesPage() {
       .then(result => { if (current) setDetail(result); })
       .catch(e => { if (current) setDetailError(e instanceof Error ? e.message : "Could not load course units."); })
       .finally(() => { if (current) setDetailLoading(false); });
-    return () => { current = false; };
-  }, [selectedId, reloadKey]);
-  // STAFF-BEFORE-FINISH (owner 2026-12-09: "till that time setup is not finished"): whether the course has its default trainer and room
-  // linked (null while unknown or unreadable: never counted as missing).
-  // rule-policy: technical course-room-trainer 2026-12-09 owner (STAFF-BEFORE-FINISH): the setup is finished only with the course's trainer and room; no configurable value.
-  const [staffLinked, setStaffLinked] = useState<boolean | null>(null);
-  useEffect(() => {
-    setStaffLinked(null);
-    if (!selectedId) return;
-    let current = true;
-    void Promise.all([courseTrainersList(selectedId), courseLocationsList(selectedId)])
-      .then(([t, l]) => { if (current) setStaffLinked(t.some(x => x.status === "confirmed") && [...l.theory, ...l.practical].some(x => x.status === "confirmed")); })
-      .catch(() => { if (current) setStaffLinked(null); });
     return () => { current = false; };
   }, [selectedId, reloadKey]);
   // your RTO hours per unit (accepted, or the nominal hours until accepted) give the course duration.
@@ -586,24 +563,21 @@ export default function LmsCoursesPage() {
   // COURSE-GO-LIVE-REPORT (owner 2026-12-01): the setup is done when the course is live; a VoE batch alone used to count as done, so a
   // course without its CoE batch week showed no Continue setup and stayed inactive.
   // rule-policy: technical course-go-live-report 2026-12-01 owner (COURSE-GO-LIVE-REPORT): setup done = course live; fixed, no configurable value.
-  const classesDone = !!detail?.course.isActive && (detail?.batches ?? []).some(b => b.classDays.length > 0);
-  // STAFF-BEFORE-FINISH: with its batches made, a course without its default trainer and room is still being set up (the last screen).
-  const setupStep: "units" | "hours" | "master" | "classes" | "staff" | "done" | null = !detail || detail.course.id !== selectedId || masterSaved === null ? null
+  // BATCH-AT-FIRST-STUDENT (owner 2026-12-11): Finish makes no batches, so the setup is done once the course is live (its intake sides made);
+  // the trainer and room are picked when the first student is assigned (no "Course trainer and room" step).
+  const classesDone = !!detail?.course.isActive;
+  // rule-policy: technical batch-at-first-student 2026-12-11 owner (BATCH-AT-FIRST-STUDENT): batch made with its first student, trainer and room picked then; no configurable value.
+  const setupStep: "units" | "hours" | "master" | "classes" | "done" | null = !detail || detail.course.id !== selectedId || masterSaved === null ? null
   // rule-policy: technical electives-before-hours 2026-12-10 owner (ELECTIVES-BEFORE-HOURS): the Units step stays open until the packaging rules are met; no configurable value.
-    : !units.length || electivesShort[unitKey] ? "units" : slit.some(h => !h?.confirmed) ? "hours" : !masterSaved ? "master" : !classesDone ? "classes" : staffLinked === false ? "staff" : "done";
+    : !units.length || electivesShort[unitKey] ? "units" : slit.some(h => !h?.confirmed) ? "hours" : !masterSaved ? "master" : !classesDone ? "classes" : "done";
   // rule-policy: technical units-before-hours 2026-12-08 owner (UNITS-BEFORE-HOURS): the units table and hours stay hidden while the setup is on the units step; no configurable value.
   const UNITS_PENDING_NOTE = "Choose the units first in Course setup · Units. The units and their hours show here once they are added.";
   const unitsPending = setupStep === "units" || (wizard?.courseId === selectedId && wizard?.step === "units");
   // rule-policy: technical course-wizard-extras 2026-12-08 owner (COURSE-WIZARD-EXTRAS): the setup steps are numbered of 4 (course, units, hours, fees / trainers / locations); no configurable value.
-  const SETUP_TEXT = { units: "Step 2 of 4 · Units", hours: "Step 3 of 4 · Hours", master: "CoE master calendar", classes: "Weekly timetables", staff: "Course trainer and room" } as const;
+  const SETUP_TEXT = { units: "Step 2 of 4 · Units", hours: "Step 3 of 4 · Hours", master: "CoE master calendar", classes: "Weekly timetables" } as const;
   const continueSetup = async () => {
     if (!selected || !setupStep || setupStep === "done") return;
     const courseId = selected.id;
-    // STAFF-BEFORE-FINISH: the batches exist; the setup's last screen asks the trainer and room, and its Finish completes the setup.
-    if (setupStep === "staff") {
-      if (canEdit) void acquireLock(courseId).then(ok => { if (ok) { setTab("overview"); setWizard({ courseId, step: "quick", review: true }); } }).catch(() => undefined);
-      return;
-    }
     // TGA-FIRST (owner 2026-12-01: "it didn't ask for the CoE PreReq and VoE PreReq batch screens"): a course from the aXcelerate import has no
     // training.gov.au data, so its prerequisite units are not known (no PreReq steps) and it cannot be published (no AVETMISS level,
     // field of education, ANZSCO). Fetch it once before the setup continues.
@@ -623,7 +597,7 @@ export default function LmsCoursesPage() {
       // ONE-CALENDAR-PER-REQUEST (owner 2026-12-02: "getting timed out"): CoE, then VoE, each in its own request (both at once ran past the time limit).
       let obError: { code?: string; message: string } | null = null;
       for (const cal of ["coe", "voe"] as const) {
-        setOpening(`Creating the ${cal === "coe" ? "CoE" : "VoE"} intake and its batches…`);
+        setOpening(`Creating the ${cal === "coe" ? "CoE" : "VoE"} intake…`);
         const ob = await supabase.rpc("intake_onboard", { p_course: courseId, p_calendar: cal });
         if (ob.error) { obError = ob.error; break; }
       }
@@ -662,7 +636,7 @@ export default function LmsCoursesPage() {
     ...(setupBeforeHours ? [] : [["Your RTO hours", detailLoading ? "…" : detail ? slitHours.toLocaleString() + (slitPending ? " (to review)" : "") : "—"] as [string, string]]),
   ] : [];
   /** The wizard is unfinished until both master calendars are saved and the weekly classes are booked. */
-  const wizardUnfinished = !!(canEdit && selected && detail && masterSaved !== null && (masterSaved === false || voeSaved === false || !classesDone || staffLinked === false));
+  const wizardUnfinished = !!(canEdit && selected && detail && masterSaved !== null && (masterSaved === false || voeSaved === false || !classesDone));
   // The course page shows the course and its units (owner, 2026-11-28: "no need to show weekly and daily in courses"). The weekly and
   // daily calendars are on each intake (Intakes › an intake › Weekly and daily calendars); here only while the setup wizard needs them.
   // Owner 2026-11-28: the course view shows the course and its units only (no intakes, master or weekly calendars: those are their own
@@ -887,8 +861,8 @@ export default function LmsCoursesPage() {
           : { label: "Back: weekly timetables", onClick: () => { setReloadKey(k => k + 1); void openClasses(wizard.courseId); } }}
         nextStep={wizard.step === "prereq-coe"
           ? { label: "Save and next: VoE PreReq batch", onClick: () => setWizard({ courseId: wizard.courseId, step: "prereq-voe" }) }
-          // INTAKES-AT-FINISH: the last screen creates the intakes and batches (the course goes live when everything is set).
-          : { label: "Finish: create the intakes and batches", onClick: (week) => {
+          // INTAKES-AT-FINISH: the last screen makes the course ready with its intake sides (BATCH-AT-FIRST-STUDENT: no batches).
+          : { label: "Finish: make the course ready", onClick: (week) => {
             const id = wizard.courseId;
             // FINISH-LAST-WEEK (hosted e2e 2026-12-03): the VoE PreReq week on screen is handed over with the click; `drafts` here is the copy
             // from before it, so without this the VoE PreReq week was never saved and the intakes were refused ("Save the VoE PreReq calendar").
@@ -1005,7 +979,7 @@ export default function LmsCoursesPage() {
               <div className="mt-2 flex flex-wrap gap-1.5 text-xs font-semibold">
                 <span className={"rounded-full px-2 py-0.5 " + (selected.isActive ? "bg-green-100 text-green-800" : "bg-background-200 text-foreground-600")}>{selected.isActive ? "Active" : "Inactive"}</span>
                 <span className="rounded-full bg-background-200 px-2 py-0.5 text-foreground-600">{selected.cricos ? "CRICOS Code " + selected.cricos : "No CRICOS Code"}</span>
-                {(!selected.isActive || setupStep === "staff") && setupStep && setupStep !== "done" ? <button type="button" onClick={() => continueSetup()} disabled={!canEdit || !detail}
+                {!selected.isActive && setupStep && setupStep !== "done" ? <button type="button" onClick={() => continueSetup()} disabled={!canEdit || !detail}
                   title={canEdit ? `Next: ${SETUP_TEXT[setupStep]}. Click to continue the setup.` : `Next: ${SETUP_TEXT[setupStep]}.`}
                   className="inline-flex items-center gap-1 rounded-full bg-amber-100 px-2 py-0.5 text-amber-900 hover:bg-amber-200 disabled:cursor-default disabled:hover:bg-amber-100">Setup not finished{canEdit ? <i className="ri-arrow-right-line" aria-hidden="true" /> : null}</button> : null}
               </div>

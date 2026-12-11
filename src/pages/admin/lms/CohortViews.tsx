@@ -35,7 +35,7 @@ export interface ViewsProps {
   roomNames: Record<string, string>; trainerNames: Record<string, string>;
   inactive: Record<string, boolean>;
   problems: Record<string, { noTrainer: number; noRoom: number; offTrainer: number; offRoom: number } | undefined>;
-  needsStaff: (b: ViewBatch) => boolean; ended: (b: ViewBatch) => boolean; studentsOf: (b: ViewBatch) => number;
+  ended: (b: ViewBatch) => boolean; studentsOf: (b: ViewBatch) => number;
   toAssign: (courseId: string) => number; waitingOf: (courseId: string) => { studentId: string; name: string; calendar: ViewSide; missing: string[] }[];
   catchUpNeeded: (courseId: string) => number;
   enrolTag: (courseId: string) => string;
@@ -58,13 +58,13 @@ const sideTag = (s: ViewSide | null) => s ? <span className={`rounded px-1.5 py-
 function statusOf(p: ViewsProps, b: ViewBatch) {
   // rule-policy: technical cohorts-views 2026-12-11 owner (COHORTS-VIEWS): the same status words as the Columns view; display only, no configurable value.
   if (p.ended(b)) return { label: "Finished", tone: "bg-sky-100 text-sky-800" };
-  if (p.needsStaff(b)) return { label: "Not active", tone: "bg-red-50 text-red-800 ring-1 ring-red-200" };
   if (p.inactive[b.id]) return { label: "Deactivated", tone: "bg-background-200 text-foreground-700" };
   if (p.problems[b.id]) return { label: "Needs fixing", tone: "bg-red-600 text-white" };
   const s = p.seats[b.id];
   // rule-policy: technical cohorts-views 2026-12-11 owner (COHORTS-VIEWS): Full when filled reaches allowed, as the Columns view shows it; no configurable value.
   if (b.type !== "catch_up" && s?.allowed && s.filled >= s.allowed) return { label: "Full", tone: "bg-red-100 text-red-800" };
-  return p.studentsOf(b) > 0 ? { label: "Active", tone: "bg-green-100 text-green-800" } : { label: "No students yet", tone: "bg-background-100 text-foreground-600 ring-1 ring-background-300" };
+  // BATCH-AT-FIRST-STUDENT (owner 2026-12-11): a batch is made with its first student, so there is no "No students yet" state.
+  return { label: "Active", tone: "bg-green-100 text-green-800" };
 }
 function problemText(x: { noTrainer: number; noRoom: number; offTrainer: number; offRoom: number }) {
   const out: string[] = [];
@@ -141,7 +141,7 @@ function BoardView({ p }: { p: ViewsProps }) {
         const filled = s?.filled ?? b.members, allowed = s?.allowed ?? null;
         // rule-policy: technical cohorts-views 2026-12-11 owner (COHORTS-VIEWS): display only, the same values the Columns view shows; no configurable value.
         const pct = allowed ? Math.min(100, Math.round((filled / allowed) * 100)) : 0;
-        return <article key={b.id} className={`flex flex-col gap-3 rounded-xl border bg-background-50 p-4 shadow-sm ${pr ? "border-red-300" : p.needsStaff(b) ? "border-dashed border-background-400" : "border-background-200"} ${p.inactive[b.id] ? "opacity-70" : ""}`} data-testid="cohorts-board-card">
+        return <article key={b.id} className={`flex flex-col gap-3 rounded-xl border bg-background-50 p-4 shadow-sm ${pr ? "border-red-300" : "border-background-200"} ${p.inactive[b.id] ? "opacity-70" : ""}`} data-testid="cohorts-board-card">
           <div className="flex items-center justify-between gap-2">
             <span className="flex items-center gap-1.5">{sideTag(p.sideOf(b))}<span className="text-[11px] font-bold uppercase tracking-wide text-foreground-600">{kindOf(b)}{b.type !== "regular" && b.unitCode ? ` · ${b.unitCode}` : ""}</span></span>
             <span className={`rounded-full px-2 py-0.5 text-[11px] font-semibold ${st.tone}`}>{st.label}</span>

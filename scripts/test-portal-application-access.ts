@@ -1073,9 +1073,30 @@ test("LOGI-QUICK-QUESTIONS: a whole address or the emergency contact is one answ
   assert.deepEqual(splitContact("Ravi Sharma"), { name: "Ravi Sharma", phone: "" });
   // an address or the emergency contact counts once
   const read = { first_name: "Priya", last_name: "Shah", dob: "1998-03-14", gender: "Female", nationality: "India", passport_number: "N1", passport_expiry: "2031-01-01" };
-  assert.equal(questionsLeft(read), 4); // mobile, birth country, where they live, emergency contact
-  assert.equal(questionsLeft({ ...read, mobile: "+61412345678", birth_country: "India", address_type: "Australian Address", ec_name: "R", ec_phone: "+919876543210" }), 1);
+  // basics: mobile, birth country, where they live, emergency contact; + the 10 AVETMISS / study answers (LOGI-AVETMISS)
+  assert.equal(questionsLeft(read), 14);
+  assert.equal(questionsLeft({ ...read, mobile: "+61412345678", birth_country: "India", address_type: "Australian Address", ec_name: "R", ec_phone: "+919876543210" }), 11);
   // every question is asked with the student's name, never "What is the ..."
   for (const a of BASIC_ASKS.filter((x) => x.name !== "first_name")) { assert.ok(a.q, a.name); assert.doesNotMatch(a.q!("Priya"), /^What is the (student|nationality|gender|date)/, a.name); }
   assert.equal(BASIC_ASKS.find((a) => a.name === "mobile")!.q!("Priya"), "What is Priya’s mobile number?");
+});
+
+test("LOGI-AVETMISS: every mandatory AVETMISS and study answer is asked, with its follow-ups; the school year is checked", async () => {
+  const { missingAvetmiss, schoolYearProblem, optionLabel, OTHER_LANGUAGE } = await import("../src/lib/assistant/newApplication.ts");
+  const names = (v: Record<string, unknown>) => missingAvetmiss(v).map((a) => a.name);
+  assert.deepEqual(names({}), ["language_home", "atsi", "disability", "school_level", "secondary_enrolled", "prior_ed", "employment", "study_reason", "rpl", "oshc_require"]);
+  // follow-ups: another language -> which language and English proficiency; disability Yes -> types; a school level -> its year; prior Yes -> the qualifications
+  const all = { language_home: OTHER_LANGUAGE, atsi: "No", disability: "Yes", school_level: "Year 12 or equivalent - 12", secondary_enrolled: "No", prior_ed: "Yes",
+    employment: "Full-Time Employee - 01", study_reason: "To get a job - 01", rpl: "No", oshc_require: "Yes" };
+  assert.deepEqual(names(all), ["language_other", "english_proficiency_code", "disability_types", "year_completed", "prior_education"]);
+  assert.deepEqual(names({ ...all, prior_education: "[]" }).includes("prior_education"), true);
+  assert.deepEqual(names({ ...all, language_other: "Hindi", english_proficiency_code: "1", disability_types: "11", year_completed: "2015", prior_education: JSON.stringify([{ code: "524", recognition: "I", name: "" }]) }), []);
+  // English only, no disability, never attended school, no prior qualification: nothing follows
+  assert.deepEqual(names({ ...all, language_home: "No, English only - 1201", disability: "No", school_level: "Never attended school - 02", prior_ed: "No" }), []);
+  assert.equal(schoolYearProblem("2015", "1998-03-14"), "");
+  assert.match(schoolYearProblem("15", "1998-03-14"), /4 digits/);
+  assert.match(schoolYearProblem("2001", "1998-03-14"), /before the student was 5/);
+  assert.match(schoolYearProblem(String(new Date().getFullYear() + 1), "1998-03-14"), /future/);
+  assert.equal(optionLabel("Year 12 or equivalent - 12"), "Year 12 or equivalent");
+  assert.equal(optionLabel("Yes"), "Yes");
 });

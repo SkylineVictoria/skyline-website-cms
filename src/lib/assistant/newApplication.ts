@@ -3,7 +3,12 @@
 // rule-policy: technical logi-new-application 2026-12-11 owner (LOGI-NEW-APPLICATION): the basic answers asked; required answers stay with the database.
 
 export type Values = Record<string, unknown>;
-export type Ask = { name: string; label: string; kind: "text" | "date" | "phone" | "choice" | "country"; options?: string[]; when?: (v: Values) => boolean; hint?: string; question?: string;
+export type Ask = { name: string; label: string; kind: "text" | "date" | "phone" | "choice" | "country" | "language" | "code" | "codes" | "prior" | "year";
+  options?: string[]; when?: (v: Values) => boolean; hint?: string; question?: string;
+  /** "code" / "codes": the AVETMISS code list the answer is picked from. */
+  codeSet?: string;
+  /** Still to be asked (default: the answer is blank). */
+  missing?: (v: Values) => boolean;
   /** The question as Logi asks it, with the student's first name. */
   q?: (n: string) => string;
   /** Chip labels for the options (value -> shown). */
@@ -38,6 +43,47 @@ export const BASIC_ASKS: Ask[] = [
   { name: "ec_phone", label: "the emergency contact's phone", kind: "phone", hint: "e.g. +91 98765 43210", q: () => "What is the emergency contact’s phone number?" },
 ];
 
+
+// LOGI-AVETMISS (owner 2026-12-11: "aveitmiss mandatory things it didn't ask u can't miss any mandatory stuff"): every answer the
+// application needs before the student can submit (the AVETMISS questions as avetmiss_answers_missing checks them, study reason, RPL,
+// OSHC), asked after the basics. Options come from the application form (optionsOf) unless listed here; codes from avetmiss_codes.
+export const OTHER_LANGUAGE = "Yes, language other than English";
+const otherLanguage = (v: Values) => v.language_home === OTHER_LANGUAGE;
+const priorRows = (v: unknown): unknown[] => { try { const r = typeof v === "string" ? (v.trim() ? JSON.parse(v) : []) : v; return Array.isArray(r) ? r : []; } catch { return []; } };
+// rule-policy: technical logi-avetmiss 2026-12-11 owner (LOGI-AVETMISS): the AVETMISS questions in the NCVER order; the answers and their checks stay in the database.
+export const AVETMISS_ASKS: Ask[] = [
+  { name: "language_home", label: "the language spoken at home", kind: "choice", labels: { [OTHER_LANGUAGE]: "Another language", "No, English only - 1201": "English only" }, q: (n) => `Does ${n} speak a language other than English at home?` },
+  { name: "language_other", label: "the language", kind: "language", when: otherLanguage, q: (n) => `Which language does ${n} speak at home?`, hint: "Type it, e.g. Hindi" },
+  { name: "english_proficiency_code", label: "how well they speak English", kind: "code", codeSet: "english_proficiency", when: otherLanguage, q: (n) => `How well does ${n} speak English?` },
+  { name: "atsi", label: "Aboriginal or Torres Strait Islander origin", kind: "choice", q: (n) => `Is ${n} of Aboriginal or Torres Strait Islander origin?` },
+  { name: "disability", label: "disability", kind: "choice", q: (n) => `Does ${n} have a disability, impairment or long-term condition?` },
+  { name: "disability_types", label: "the disability types", kind: "codes", codeSet: "disability_type", when: (v) => v.disability === "Yes", q: () => "Which type? Tap each one that applies, then Done." },
+  { name: "school_level", label: "the highest school level", kind: "choice", q: (n) => `What is the highest school level ${n} completed?` },
+  // rule-policy: technical logi-avetmiss 2026-12-11 owner (LOGI-AVETMISS): "Never attended school" (02) has no year, as the wizard.
+  { name: "year_completed", label: "the year that school level was completed", kind: "year", when: (v) => !blank(v.school_level) && !/ - 02$/.test(String(v.school_level)), hint: "e.g. 2015", q: () => "In which year was it completed?" },
+  { name: "secondary_enrolled", label: "still at secondary school", kind: "choice", q: (n) => `Is ${n} still enrolled in secondary (high) school?` },
+  { name: "prior_ed", label: "prior qualifications", kind: "choice", q: (n) => `Has ${n} successfully completed any qualification (certificate, diploma, degree…)?` },
+  { name: "prior_education", label: "the prior qualifications", kind: "prior", when: (v) => v.prior_ed === "Yes", missing: (v) => !priorRows(v.prior_education).length, q: (n) => `Which qualification has ${n} completed? Pick the level.` },
+  // rule-policy: technical logi-avetmiss 2026-12-11 owner (LOGI-AVETMISS): the AVETMISS questions in the NCVER order; no configurable value.
+  { name: "employment", label: "the employment status", kind: "choice", q: (n) => `What is ${n}’s employment status?` },
+  { name: "study_reason", label: "the main reason for the course", kind: "choice", q: (n) => `What is ${n}’s main reason for doing this course?` },
+  { name: "rpl", label: "RPL / credit transfer", kind: "choice", q: (n) => `Does ${n} want to apply for Recognition of Prior Learning (RPL) or Credit Transfer?` },
+  { name: "oshc_require", label: "OSHC", kind: "choice", labels: { "Already Have": "Already has cover" }, q: (n) => `Should Skyline arrange Overseas Student Health Cover (OSHC) for ${n}?` },
+];
+/** A shown option without its AVETMISS code ("Year 12 or equivalent - 12" -> "Year 12 or equivalent"). */
+export const optionLabel = (o: string) => o.replace(/ - [0-9@]{1,4}$/, "");
+/** The AVETMISS / submit answers still to ask, in asking order. */
+export function missingAvetmiss(values: Values): Ask[] {
+  return AVETMISS_ASKS.filter((a) => (!a.when || a.when(values)) && (a.missing ? a.missing(values) : blank(values[a.name])));
+}
+/** The year the highest school level was completed: 4 digits, not before the student turned 5, not in the future ("" when fine). */
+export function schoolYearProblem(typed: string, dob: unknown, now = new Date()): string {
+  if (!/^\d{4}$/.test(typed.trim())) return "Type the year in 4 digits, e.g. 2015.";
+  const y = Number(typed.trim()); const born = Number(String(dob ?? "").slice(0, 4));
+  if (y > now.getFullYear()) return "That year is in the future.";
+  if (born && y < born + 5) return `That is before the student was 5 (born ${born}).`;
+  return "";
+}
 export const blank = (v: unknown) => v === undefined || v === null || (typeof v === "string" && !v.trim()) || (Array.isArray(v) && !v.length);
 /** The basic answers still empty, in asking order (an answer that does not apply is skipped). */
 export function missingBasics(values: Values): Ask[] {
@@ -58,7 +104,7 @@ export const groupOf = (name: string): "au" | "ov" | "ec" | null =>
 /** How many questions are left, a group counting once. */
 export function questionsLeft(values: Values): number {
   const seen = new Set<string>();
-  for (const a of missingBasics(values)) seen.add(groupOf(a.name) ?? a.name);
+  for (const a of [...missingBasics(values), ...missingAvetmiss(values)]) seen.add(groupOf(a.name) ?? a.name);
   return seen.size;
 }
 /** "12 Smith St, Melbourne VIC 3000" (commas optional) as its parts; null when it does not read as an Australian address. */

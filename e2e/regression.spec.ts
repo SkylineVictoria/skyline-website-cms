@@ -863,7 +863,7 @@ test("logi new application: the agent uploads every document first, Logi reads t
   markStudentDocumentRead(app, "English Test", { english_type: "IELTS Academic", english_score: "7.0" });
   markStudentDocumentRead(app, "Academic", { academic_institution: "Example University" });
   // 4. only the basic answers still empty, worded with the student's name; the address and the emergency contact are one answer each
-  await expect(page.getByTestId("assistant-left")).toContainText("Just 6 quick questions to finish Logi’s application", { timeout: 90_000 });
+  await expect(page.getByTestId("assistant-left")).toContainText("Just 16 quick questions to finish Logi’s application", { timeout: 90_000 });
   await expect(page.getByTestId("assistant-bot").last()).toHaveText("What is Logi’s gender?");
   await page.getByTestId("assistant-opt-gender").filter({ hasText: "Female" }).click();
   await expect(page.getByTestId("assistant-bot").last()).toContainText("What is Logi’s mobile number?");
@@ -878,6 +878,37 @@ test("logi new application: the agent uploads every document first, Logi reads t
   const asked = (await page.getByTestId("assistant-bot").allTextContents()).join(" ").split("I’ve read the documents")[1] ?? "";
   expect(asked).toContain("quick questions");
   for (const never of ["first (given) name", "last (family) name", "date of birth", "passport number", "citizen of", "Which suburb", "postcode?", "emergency contact’s phone"]) expect(asked).not.toContain(never);
+  // 4b. every mandatory AVETMISS and study answer (LOGI-AVETMISS), with the follow-ups each answer needs
+  const opt = async (name: string, text: string | RegExp) => page.getByTestId(`assistant-opt-${name}`).filter({ hasText: text }).first().click();
+  await expect(page.getByTestId("assistant-bot").last()).toContainText("Does Logi speak a language other than English at home?");
+  await opt("language_home", "Another language");
+  await expect(page.getByTestId("assistant-bot").last()).toContainText("Which language does Logi speak at home?");
+  await page.getByTestId("assistant-input").fill("Hindi"); await page.getByTestId("assistant-send").click();
+  await expect(page.getByTestId("assistant-bot").last()).toContainText("How well does Logi speak English?");
+  await page.getByTestId("assistant-code-english_proficiency_code").first().click();
+  await opt("atsi", /^No$/);
+  await opt("disability", /^Yes$/);
+  await page.getByTestId("assistant-code-disability_types").first().click();
+  await page.getByTestId("assistant-codes-done").click();
+  await opt("school_level", "Year 12 or equivalent");
+  await expect(page.getByTestId("assistant-bot").last()).toContainText("In which year was it completed?");
+  await page.getByTestId("assistant-input").fill("2001"); await page.getByTestId("assistant-send").click();
+  await expect(page.getByTestId("assistant-bot").last()).toContainText("In which year was it completed?"); // 2001: before the student was 5
+  await page.getByTestId("assistant-input").fill("2016"); await page.getByTestId("assistant-send").click();
+  await opt("secondary_enrolled", /^No$/);
+  await opt("prior_ed", /^Yes$/);
+  await page.getByTestId("assistant-prior-level").first().click();
+  await page.getByTestId("assistant-prior-where").first().click();
+  await page.getByTestId("assistant-prior-done").click();
+  await page.getByTestId("assistant-opt-employment").first().click();
+  await page.getByTestId("assistant-opt-study_reason").first().click();
+  await opt("rpl", /^No$/);
+  await opt("oshc_require", /^Yes$/);
+  await expect(page.getByTestId("assistant-course").first()).toBeVisible({ timeout: 30_000 });
+  const answers = `public.application_data('${app}')->'values'`;
+  expect(sql(`select concat_ws('|', ${answers}->>'language_other', ${answers}->>'atsi', ${answers}->>'school_level', ${answers}->>'year_completed', ${answers}->>'secondary_enrolled', ${answers}->>'rpl', ${answers}->>'oshc_require')`))
+    .toBe("Hindi|No|Year 12 or equivalent - 12|2016|No|No|Yes");
+  expect(sql(`select (coalesce(${answers}->>'disability_types', '') <> '' and coalesce(${answers}->>'english_proficiency_code', '') <> '' and ${answers}->>'prior_education' like '%recognition%' and coalesce(${answers}->>'employment', '') <> '' and coalesce(${answers}->>'study_reason', '') <> '')::text`)).toBe("true");
   // 5. course and start date, then send to the student (the agent's submit; the student signs)
   await page.getByTestId("assistant-course").first().click();
   await expect(page.getByTestId("assistant-intake").first().or(page.getByTestId("assistant-app-ready"))).toBeVisible({ timeout: 30_000 });
@@ -901,6 +932,18 @@ test("logi new application: the agent uploads every document first, Logi reads t
   await shot(page, "logi-new-application-sent");
   await expect(page.getByTestId("assistant-app-sent")).toContainText(student.email);
   expect(inviteBody).toEqual({ applicationId: app, channels: ["email", "sms"] });
+  // LOGI-EMAIL-ON-FILE (owner 2026-12-11: "Chatbot didn't check email ... was already there"): the same email again is said, with the
+  // student's application, before anything is made; "Use another email" asks again and no second student or application is made
+  await page.getByTestId("assistant-input").fill("start a new application"); await page.getByTestId("assistant-send").click();
+  await page.getByTestId("assistant-new-with-student").last().click();
+  for (const answer of ["Logi", "Student"]) { await page.getByTestId("assistant-input").fill(answer); await page.getByTestId("assistant-send").click(); }
+  await page.getByTestId("assistant-file-input").setInputFiles([{ name: `again-${student.local}.pdf`, mimeType: "application/pdf", buffer: pdfFor("Passport") }]);
+  await page.getByTestId("assistant-input").fill(student.email.toUpperCase()); await page.getByTestId("assistant-send").click();
+  await expect(page.getByTestId("assistant-email-on-file")).toContainText("is already on record with 1 application", { timeout: 30_000 });
+  await shot(page, "logi-email-on-file");
+  await page.getByTestId("assistant-email-other").click();
+  await expect(page.getByTestId("assistant-bot").last()).toContainText("email address");
+  expect(sql(`select count(*) from public.enrollment_applications a join public.enrollment_students s on s.id = a.student_id where s.email = '${student.email}'`)).toBe("1");
 });
 
 // VIEW-AS-MOVABLE (owner 2026-12-11: "make admin view at bottom movable ... need to move up"): the Switch view bar is dragged by its handle,

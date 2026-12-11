@@ -8580,5 +8580,13 @@
       "9fd7b1fe39c6fd8c338fc65f975338f44cad64cee37f7361b15de91f62c5c10b",
       "d6b475aeb5a1ed597a8a34966e50fd01722307a3e972810084f93ab471a9d0d2"
     ]
+  },
+  {
+    "type": "technical",
+    "id": "one-click-confirm",
+    "reason": "ONE-CLICK-CONFIRM (owner 2026-12-11): Use these times saves the waiting batch's week and returns to Change batch with the batch picked; the button reads Times saved. Display only, no configurable value.",
+    "fingerprints": [
+      "1448a517f274b189e90ce5514d4761b3bfbe06465f745f9360bce9868d54fa74"
+    ]
   }
 ]

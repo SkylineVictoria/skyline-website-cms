@@ -238,19 +238,20 @@ export default function IntakeSelect({ id, courseId, value, onChange, onLoaded, 
   const calendarMode = loadsOffered.length > 0 && !fallbackOnly(intakes);
   const addable = canAdd && Boolean(courseId) && !loading && !state.failed && Boolean(onAdd);
   const onlyMissing = Boolean(onlyLoad && loadsOffered.length > 0 && !loadsOffered.includes(onlyLoad!));
-  const help = state.failed || (onlyMissing ? `No ${LOAD_LABEL[onlyLoad!]} intake is open for this course for ${onlyLoad === "coe" ? "student visa holders" : "this student (VoE)"}. Contact admissions.` : none ? NO_INTAKES_MESSAGE : fallback ? FALLBACK_MESSAGE : calendarMode ? (needsLoad ? "Choose CoE or VoE to see the start dates." : "Pick the date you want to start. Check the weekly timetable under each month to make sure the times suit you.") : courseId ? "The next three start dates of each intake are shown; each is when the student can start: the next units of the class running now, or day one of the next intake. Any prerequisite units missed are done first." : "The start dates of the course you choose are listed here.");
+  const help = state.failed || (onlyMissing ? `No ${LOAD_LABEL[onlyLoad!]} intake is open for this course for ${onlyLoad === "coe" ? "student visa holders" : "this student (VoE)"}. Contact admissions.` : none ? NO_INTAKES_MESSAGE : fallback ? FALLBACK_MESSAGE : calendarMode ? (needsLoad ? "Select the intake to see the start dates." : "Pick the date you want to start. Check the weekly timetable under each month to make sure the times suit you.") : courseId ? "The next three start dates of each intake are shown; each is when the student can start: the next units of the class running now, or day one of the next intake. Any prerequisite units missed are done first." : "The start dates of the course you choose are listed here.");
   return (
     <div>
       {loadsOffered.length > 0 && !fallbackOnly(intakes) ? (
         <div className="mb-2" role="radiogroup" aria-label="CoE or VoE" data-testid="intake-load">
-          <p className="mb-1 text-xs font-medium text-foreground-700">How will the student study?</p>
+          {/* INTAKE-WORDING (owner 2026-12-11: "CoE: change the name to select intake and give options"): Select intake, CoE intake / VoE intake. */}
+          <p className="mb-1 text-xs font-medium text-foreground-700">Select intake</p>
           <div className="grid grid-cols-2 gap-2">
             {(["coe", "voe"] as const).map((l) => (
               <button key={l} type="button" role="radio" aria-checked={load === l} disabled={disabled || !loadsOffered.includes(l) || (onlyLoad !== undefined && l !== onlyLoad)}
                 title={onlyLoad && l !== onlyLoad ? (onlyLoad === "coe" ? "Student visa holders study on a CoE" : "Australian / NZ citizens, permanent residents and other visa holders study on a VoE") : loadsOffered.includes(l) ? undefined : `No ${LOAD_LABEL[l]} intake is open for this course`}
                 onClick={() => { if (l !== load && prereqValue) onPrereq?.(""); setPickedLoad(l); if (selected && selected.studyLoad !== l) onChange(null); }}
                 className={`rounded-lg border-2 px-3 py-2 text-left text-sm disabled:cursor-not-allowed disabled:opacity-50 ${load === l ? "border-primary-600 bg-primary-50 font-semibold text-primary-900" : "border-background-300 hover:border-primary-400"}`}>
-                {LOAD_LABEL[l]}{onlyLoad && l !== onlyLoad ? " · not for this student" : loadsOffered.includes(l) ? "" : " · no intake open"}
+                {LOAD_LABEL[l]} intake{onlyLoad && l !== onlyLoad ? " · not for this student" : loadsOffered.includes(l) ? "" : " · no intake open"}
               </button>
             ))}
           </div>
@@ -259,7 +260,7 @@ export default function IntakeSelect({ id, courseId, value, onChange, onLoaded, 
       {calendarMode ? (needsLoad ? null : load ? <StartCalendar options={intakes.filter((i) => i.studyLoad === load && afterPre(i))} value={value} disabled={disabled} keyOf={keyOf} onPick={(o) => pick(o)} /> : null) : <SearchableSelect id={id} value={shown.some((i) => keyOf(i) === value) ? value : ""} disabled={disabled || !courseId || loading || needsLoad || (none && !addable)} aria-invalid={Boolean(error) || none}
         aria-describedby={`${id}-help`} className={className} data-testid="intake-select"
         onChange={(e) => { if (e.target.value === ADD_INTAKE_VALUE) { onAdd?.(); return; } pick(intakes.find((i) => keyOf(i) === e.target.value) ?? null); }}>
-        <option value="">{!courseId ? "Choose the course first" : loading ? "Loading intakes…" : none ? "No open intakes" : needsLoad ? "Choose CoE or VoE first" : fallback ? "Select a start month" : "Select a start date"}</option>
+        <option value="">{!courseId ? "Choose the course first" : loading ? "Loading intakes…" : none ? "No open intakes" : needsLoad ? "Select the intake first" : fallback ? "Select a start month" : "Select a start date"}</option>
         {(() => {
           const optionOf = (intake: OpenIntake) => <option key={keyOf(intake)} value={keyOf(intake)}>{intake.option ?? `${intakeDates(intake)}${intake.running ? " (running now)" : ""}`}</option>;
           const groups = [...new Set(shown.map((i) => i.id ?? i.name))];

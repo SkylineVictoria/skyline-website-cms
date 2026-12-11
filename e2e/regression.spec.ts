@@ -2,7 +2,7 @@ import { expect, test } from "@playwright/test";
 import { readFileSync } from "node:fs";
 import { zipSync } from "fflate";
 import { E2E_API_URL, E2E_ANON_KEY, E2E_MAIL_URL, E2E_PORT, E2E_SERVICE_KEY } from "./env";
-import { PASSWORD, PDF, createAdmin, createAuthUser, createStudentLogin, domSnapshot, hrMails, latestLink, linkToken, markStudentDocumentRead, offerPdf, pdfFor, person, resetRateLimits, shot, signInThroughTheForm, signOutEverywhere, signedInClient, sql, choose, selectOf } from "./support";
+import { PASSWORD, PDF, inDays, createAdmin, createAuthUser, createStudentLogin, domSnapshot, hrMails, latestLink, linkToken, markStudentDocumentRead, offerPdf, pdfFor, person, resetRateLimits, shot, signInThroughTheForm, signOutEverywhere, signedInClient, sql, choose, selectOf } from "./support";
 import { courses } from "../src/data/courses";
 
 // Existing flows must behave exactly as before: student registration, agent registration, and the admin staff invitation.
@@ -836,7 +836,10 @@ test("identity email: public student sign-up with an email that already has an a
 // ------------------------------------------------------------------ Application status workflow (20261113260000)
 // Statuses, labels and moves come from the database; Take action shows only the allowed moves; the offer letter (template or
 // upload) goes to the agent or the student; accepting it moves the application on; the backend refuses everything else.
-const wfAgency = (label: string) => sql(`insert into public.agencies(name, code, status) values ('E2E ${label}', 'E2E-' || substr(md5(random()::text), 1, 8), 'Active') returning id`).split("\n")[0];
+// ACM (2026-12-10): a new application needs the agency's signed agreement; the fixture records one (business_documents agent_agreement).
+const wfAgency = (label: string) => sql(`with g as (insert into public.agencies(name, code, status) values ('E2E ${label}', 'E2E-' || substr(md5(random()::text), 1, 8), 'Active') returning id),
+  d as (insert into public.business_documents(business_id, kind, file_name, storage_path) select id, 'agent_agreement', 'agreement.pdf', 'fixtures/e2e/' || id || '/agreement.pdf' from g)
+  select id from g`).split("\n")[0];
 // Statuses an application can be written with before the student has signed; every other status needs the student's signed
 // submission first (trigger a0_application_submitted_signed, 20261127180517) and complete AVETMISS details (avetmiss_application_submit).
 const WF_UNSIGNED = ["draft", "action_required", "rejected", "withdrawn"];
@@ -1656,7 +1659,7 @@ const offerMails = async (email: string) => (await hrMails(email)).filter((m) =>
 const letterBytes = (id: string, column = "content") => Uint8Array.from(Buffer.from(sql(`select encode(${column}, 'base64') from public.enrollment_offer_letters where application_id = '${id}' order by issued_at desc limit 1`).replace(/\s+/g, ""), "base64"));
 const activateNotifications = () => sql(`insert into public.notification_activation(tenant_id, note) select null, 'e2e offer signing' where not exists (select 1 from public.notification_activation where tenant_id is null and revoked_at is null)`);
 
-test("offer signing: the SLIT letter is emailed to the student with a personal link; viewed and signed without logging in (code, initials; no YES / NO since OFFER-AUTOFILL); Offer accepted; the deposit asked for is the course's; signed copy and certificate in Documents; the link then says Already signed", async ({ page, browser }) => {
+test("offer signing: the SLIT letter is emailed to the student with a personal link; viewed and signed without logging in (code, initials; no YES / NO since OFFER-AUTOFILL); Offer accepted with no payment on the page; the course's initial fees invoiced on the application and emailed once with the pay link (INITIAL-FEES); signed copy and certificate in Documents; the link then says Already signed", async ({ page, browser }) => {
   activateNotifications();
   const admin = await createAdmin("loo-sign");
   const standard = seedSlitLetter();
@@ -1753,8 +1756,17 @@ test("offer signing: the SLIT letter is emailed to the student with a personal l
   // Offer accepted through the applicant's path; the signed letter and certificate on the application; staff and the agent are told.
   expect(sql(`select status from public.enrollment_applications where id = '${id}'`)).toBe("offer_accepted");
   expect(sql(`select accepted_via || '|' || coalesce(prepaid_more, '-') || '|' || (signed_content is not null)::text || '|' || (certificate_content is not null)::text || '|' || (signed_sha256 = encode(sha256(signed_content), 'hex'))::text from public.enrollment_offer_letters where application_id = '${id}'`)).toBe("signing|-|true|true|true");
-  // Stripe asks for exactly the course's initial deposit (the payment row the checkout reads).
-  expect(sql(`select p.amount_cents || '|' || l.payment_amount_cents from public.payments p join public.enrollment_offer_letters l on p.subject_type = 'sign_request' and p.subject_id = l.signing_request_id where l.application_id = '${id}' and p.status <> 'canceled'`)).toBe("300000|300000");
+  // INITIAL-FEES (owner 2026-12-11): signing took no payment; the course's initial fees are an unpaid invoice on the application, with no
+  // payment (no Stripe session) until the link is used, and one email to the student with the permanent pay link.
+  await expect(visitor.getByTestId("pay-now")).toHaveCount(0);
+  expect(sql(`select count(*) from public.payments p join public.enrollment_offer_letters l on p.subject_type = 'sign_request' and p.subject_id = l.signing_request_id where l.application_id = '${id}' and p.status <> 'canceled'`)).toBe("0");
+  expect(sql(`select sum(total_cents) || '|' || sum(balance_cents) || '|' || count(*) from public.student_invoices where application_id = '${id}' and initial_fee`)).toBe("300000|300000|1");
+  expect(sql(`select count(*) from public.payments where application_id = '${id}'`)).toBe("0");
+  await expect.poll(async () => { await runNotificationWorker(); return (await hrMails(student)).filter((m) => /^Your initial fees: \$3,000\.00/.test(m.subject)).length; }, { timeout: 30_000 }).toBe(1);
+  const feesMail = (await hrMails(student)).find((m) => /^Your initial fees/.test(m.subject))!;
+  const payPath = feesMail.text.match(/\/pay\/[a-f0-9]{48}/)?.[0] ?? "";
+  expect(payPath, "the permanent pay link").not.toBe("");
+  // (the pay link page and the staff Initial fees card: the test "initial fees: ..." below)
   expect(sql(`select action_key || '|' || actor_role from public.enrollment_application_status_history where application_id = '${id}' and new_status = 'offer_accepted'`)).toBe("accept_offer|student");
   expect(sql(`select count(*) from public.admission_event_outbox where application_id = '${id}' and event = 'offer_accepted' and payload->>'via' = 'signing'`)).toBe("1");
   const events = sql(`select string_agg(e.event, ',' order by e.id) from hr.sign_events e join hr.sign_requests r on r.id = e.request_id join public.enrollment_offer_letters l on l.id = r.offer_letter_id where l.application_id = '${id}'`);
@@ -1773,6 +1785,75 @@ test("offer signing: the SLIT letter is emailed to the student with a personal l
   await expect(again.getByTestId("offer-already-signed")).toBeVisible();
   await expect(again.getByTestId("download-signed")).toBeVisible();
   expect((await signing({ action: "sign", token, name: "Hima G Patel", agreed: true, signatureKind: "typed", values: {}, documentHash: opened.body.documentHash })).status).toBe(400);
+});
+
+test("initial fees: accepted offer -> unpaid invoice on the application, one email with the pay link, no payment until Pay now; the pay link takes what is due now or more; staff split ($750 first part, $500 minimum) and record $900 by bank transfer; the CoE / VoE gate opens (INITIAL-FEES)", async ({ page, browser }) => {
+  activateNotifications();
+  const admin = await createAdmin("init-fees");
+  const agency = wfAgency("init fees");
+  const tag = person("init-fees").local.slice(-6);
+  const course = `c-if${tag}`;
+  const student = `ifees.${tag}@example.test`;
+  const id = wfApplication(agency, "submitted", `Ivy Fees ${tag}`, { student_email: student });
+  // Fixtures written with triggers off (course staff and statuses are not what this test is about); the acceptance below fires them.
+  sql(`insert into public.cms_courses(id, slug, code, name, status, tga_field_of_education_code, tga_anzsco_code, tga_qualification_level) values ('${course}', 'if${tag}-cert', 'IF${tag}', 'IF${tag} Certificate III', 'Published', '0803', '511111', 'Certificate III')`);
+  sql(`insert into public.course_fee_items(course_id, intake_id, item_type, label, amount_cents, gst_treatment) values ('${course}', null, 'enrolment', 'Enrolment fee', 50000, 'gst_free'), ('${course}', null, 'material', 'Material fee', 100000, 'gst_free')`);
+  sql(`begin; set local session_replication_role = replica;
+    insert into public.enrollment_application_courses(application_id, course_id, course_code, course_title) values ('${id}', '${course}', 'IF${tag}', 'IF${tag} Certificate III');
+    update public.enrollment_applications set status = 'offer_accepted' where id = '${id}';
+    insert into public.enrollment_offer_letters(application_id, source, recipient_kind, file_name, size_bytes, sha256, content, issued_at, payment_amount_cents, variable_values)
+      values ('${id}', 'upload', 'student', 'offer.pdf', 8, repeat('e', 64), '\\x255044462d312e34'::bytea, now(), 150000, '{}');
+    commit;`);
+  sql(`update public.enrollment_offer_letters set accepted_at = now(), accepted_via = 'signing' where application_id = '${id}'`);
+  expect(sql(`select sum(total_cents) || '|' || sum(balance_cents) || '|' || count(*) from public.student_invoices where application_id = '${id}' and initial_fee`)).toBe("150000|150000|1");
+  expect(sql(`select count(*) from public.payments where application_id = '${id}'`), "no payment (no Stripe session) before the link is used").toBe("0");
+  await expect.poll(async () => { await runNotificationWorker(); return (await hrMails(student)).filter((m) => /^Your initial fees: \$1,500\.00/.test(m.subject)).length; }, { timeout: 30_000 }).toBe(1);
+  const feesMail = (await hrMails(student)).find((m) => /^Your initial fees/.test(m.subject))!;
+  expect(feesMail.text).toContain("- Enrolment fee (IF");
+  const payPath = feesMail.text.match(/\/pay\/[a-f0-9]{48}/)?.[0] ?? "";
+  expect(payPath, "the permanent pay link").not.toBe("");
+  // The applicant's pay link: no sign-in; the full balance, or more than what is due now; less is not offered.
+  const payer = await (await browser.newContext()).newPage();
+  await payer.goto(payPath);
+  await expect(payer.getByTestId("pay-link-balance")).toHaveText("$1,500.00");
+  await expect(payer.getByTestId("pay-link-pay")).toContainText("$1,500.00");
+  await payer.getByTestId("pay-link-amount-input").fill("100");
+  await expect(payer.getByTestId("pay-link-pay"), "less than what is due now cannot be paid").toBeDisabled();
+  await shot(payer, "initial-fees-pay-link");
+  expect(sql(`select count(*) from public.payments where application_id = '${id}'`), "still no payment before Pay now").toBe("0");
+  // Staff: the application's Initial fees card.
+  await signInThroughTheForm(page, admin.email);
+  await expect(page).toHaveURL(/\/admin/);
+  await page.goto(`/admin/applications/${id}`);
+  const fees = page.getByTestId("initial-fees-card");
+  await expect(fees.getByTestId("initial-fees-state")).toHaveText("To pay");
+  await fees.getByTestId("initial-fees-split-open").click();
+  const split = page.getByTestId("initial-fees-split");
+  await split.getByTestId("initial-fees-amount").fill("400");
+  await split.getByTestId("initial-fees-date").fill(inDays(30));
+  await split.getByTestId("initial-fees-reason").fill("Agent arranged it with SLIT");
+  await split.getByTestId("initial-fees-save").click();
+  await expect(split.getByTestId("initial-fees-error")).toContainText("at least $500.00");
+  await split.getByTestId("initial-fees-amount").fill("750");
+  await split.getByTestId("initial-fees-save").click();
+  await expect(fees.getByTestId("initial-fees-state")).toHaveText("Split: waiting for the first payment");
+  expect(sql(`select (public.initial_fee_gate('${id}')->>'ok')`), "the CoE / VoE gate waits for the first part").toBe("false");
+  await payer.goto(payPath);
+  await expect(payer.getByTestId("pay-link-split")).toContainText("$750.00");
+  await expect(payer.getByTestId("pay-link-pay")).toContainText("$750.00");
+  await fees.getByTestId("initial-fees-record-open").click();
+  const record = page.getByTestId("initial-fees-record");
+  await record.getByTestId("initial-fees-amount").fill("900");
+  await record.getByTestId("initial-fees-reference").fill("BT-E2E-1");
+  await record.getByTestId("initial-fees-save").click();
+  await expect(fees.getByTestId("initial-fees-state")).toHaveText("Split: first part received");
+  await expect(fees.getByTestId("initial-fees-summary")).toContainText("To pay $600.00");
+  await fees.getByTestId("initial-fees-log-toggle").click();
+  await expect(fees.getByTestId("initial-fees-log")).toContainText("Split: first part $750.00");
+  await shot(page, "initial-fees-card");
+  expect(sql(`select (public.initial_fee_gate('${id}')->>'ok')`), "Issue CoE / VoE allowed once the first part is received").toBe("true");
+  await payer.goto(payPath);
+  await expect(payer.getByTestId("pay-link-balance")).toHaveText("$600.00");
 });
 
 test("offer signing: a resend replaces the link (the old one shows the friendly page, Request a new link tells admissions); an expired link shows the same page and nothing else, an unknown link the neutral no-longer-available page", async ({ browser }) => {

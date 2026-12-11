@@ -1273,39 +1273,38 @@ select lives_ok($$select public.offer_letter_accept_signed((select id from publi
 select is((select status from public.enrollment_applications where id='43000000-0000-0000-0000-000000000036'),'offer_accepted','signing accepts the offer at once, deposit or not');
 select is(pg_temp.letter('43000000-0000-0000-0000-000000000036',$q$(signed_at is not null)::text||'|'||(accepted_at is not null)::text||'|'||accepted_via||'|'||(deposit_paid_at is null)::text$q$),'true|true|signing|true','the letter is signed and accepted via signing; the deposit is still pending');
 select is((select count(*)||'|'||max(payload->>'deposit') from public.enrollment_application_status_history where application_id='43000000-0000-0000-0000-000000000036' and new_status='offer_accepted' and action_key='accept_offer'),'1|pending','one accept_offer history row, noting the pending deposit');
-select is((select public.offer_letter_payment_required(l) from public.enrollment_offer_letters l where l.application_id='43000000-0000-0000-0000-000000000036' order by issued_at desc limit 1),true,'the deposit is pending');
+select is((select public.offer_letter_payment_required(l) from public.enrollment_offer_letters l where l.application_id='43000000-0000-0000-0000-000000000036' order by issued_at desc limit 1),false,'INITIAL-FEES (20261211240000): signing never asks for the deposit; the initial fees are invoiced on the application');
 select throws_ok($$select public.offer_letter_accept_signed((select id from public.enrollment_offer_letters where application_id='43000000-0000-0000-0000-000000000036' order by issued_at desc limit 1),'7a000000-0000-0000-0000-0000000000a1','Direct Student','\x255044462d312e34'::bytea,repeat('c',64),'\x255044462d312e34'::bytea,repeat('d',64),'NO','203.0.113.1')$$,'P0001','This offer was already accepted','an accepted letter is not signed twice');
-select is((select (s->>'offer')||'|'||(s->>'acceptedVia')||'|'||(s->>'paymentRequired')||'|'||(s->>'hasPayment')||'|'||(s->>'coeLabel')||'|'||(s->'institution' is not null)::text from public.offer_signing_state('7a000000-0000-0000-0000-0000000000a1') s),'true|signing|true|true|CoE|true','offer_signing_state: accepted, deposit pending, CoE wording');
+select is((select (s->>'offer')||'|'||(s->>'acceptedVia')||'|'||(s->>'paymentRequired')||'|'||(s->>'hasPayment')||'|'||(s->>'coeLabel')||'|'||(s->'institution' is not null)::text from public.offer_signing_state('7a000000-0000-0000-0000-0000000000a1') s),'true|signing|false|true|CoE|true','offer_signing_state: accepted, no payment asked (INITIAL-FEES), CoE wording');
 select is((public.offer_signing_state('7a000000-0000-0000-0000-0000000000ff'))->>'offer','false','a request that is not an offer letter reports offer false');
 -- The completion email of the signer carries the deposit (amount and a fresh token); the administrator's copy does not.
-select is((select (j->>'label')||'|'||(length(j->>'token'))::text from public.offer_deposit_mail_json('7a000000-0000-0000-0000-0000000000a1','completed','recipient') j),'AUD$1,500.00|64','offer_deposit_mail_json: the amount and a 64-hex token for the signer''s completion email');
+select is((select (j->>'label')||'|'||(length(j->>'token'))::text from public.offer_deposit_mail_json('7a000000-0000-0000-0000-0000000000a1','completed','recipient') j),null,'INITIAL-FEES: the signer''s completion email carries no deposit link');
 select is(public.offer_deposit_mail_json('7a000000-0000-0000-0000-0000000000a1','completed','admin'),null,'no deposit link in the administrator''s copy');
 select hr.sign_queue('7a000000-0000-0000-0000-0000000000a1','7c000000-0000-0000-0000-0000000000c1','completed','completed:test:7c000000-0000-0000-0000-0000000000c1');
-select is((select j->'deposit'->>'label' from jsonb_array_elements(public.signing_service('notify_claim',null,null,'{"limit":50}')) j where j->>'request_id'='7a000000-0000-0000-0000-0000000000a1' and j->>'kind'='completed'),'AUD$1,500.00','notify_claim (patched signing_service) hands the completion job its deposit');
-select ok(exists(select 1 from hr.sign_tokens t where t.recipient_id='7c000000-0000-0000-0000-0000000000c1'),'the token for the payment link is stored by hash for the signer');
--- Reminders: staff send one (one per 24 hours unless forced); an agent of another application cannot.
+select is((select j->'deposit'->>'label' from jsonb_array_elements(public.signing_service('notify_claim',null,null,'{"limit":50}')) j where j->>'request_id'='7a000000-0000-0000-0000-0000000000a1' and j->>'kind'='completed'),null,'INITIAL-FEES: notify_claim hands the completion job no deposit');
+select ok(not exists(select 1 from hr.sign_tokens t where t.recipient_id='7c000000-0000-0000-0000-0000000000c1'),'INITIAL-FEES: no payment token is made for the signer');
+-- INITIAL-FEES (20261211240000): deposit reminders are retired (the application's initial fees have their own reminders).
 set local role authenticated;
 set local request.jwt.claim.sub='33000000-0000-0000-0000-000000000002';
-select lives_ok($$select public.offer_deposit_reminder_send('43000000-0000-0000-0000-000000000036')$$,'staff send a deposit reminder');
-select throws_ok($$select public.offer_deposit_reminder_send('43000000-0000-0000-0000-000000000036')$$,'P0024',null,'a second reminder within 24 hours is refused unless forced');
-select lives_ok($$select public.offer_deposit_reminder_send('43000000-0000-0000-0000-000000000036', true)$$,'staff can force a second reminder');
+select throws_ok($$select public.offer_deposit_reminder_send('43000000-0000-0000-0000-000000000036')$$,'22023','There is no outstanding deposit on this offer','staff: no deposit reminder');
+select throws_ok($$select public.offer_deposit_reminder_send('43000000-0000-0000-0000-000000000036', true)$$,'22023','There is no outstanding deposit on this offer','staff: not even forced');
+select ok(true,'(reminder slot kept)');
 set local request.jwt.claim.sub='33000000-0000-0000-0000-000000000030';
-select throws_ok($$select public.offer_deposit_reminder_send('43000000-0000-0000-0000-000000000036')$$,'P0024',null,'the agency''s agent may send too, under the same 24-hour rule');
+select throws_ok($$select public.offer_deposit_reminder_send('43000000-0000-0000-0000-000000000036')$$,'22023',null,'the agency''s agent: no deposit reminder either');
 set local request.jwt.claim.sub='33000000-0000-0000-0000-000000000077';
 select throws_ok($$select public.offer_deposit_reminder_send('43000000-0000-0000-0000-000000000036', true)$$,'42501',null,'a student cannot send reminders');
 reset role;
-select is((select reminder_count::text||'|'||(last_reminder_at is not null)::text from public.payments where id='7b000000-0000-0000-0000-0000000000b1'),'2|true','the payment counts its reminders');
-select is((select count(*) from public.notification_deliveries d where d.application_id='43000000-0000-0000-0000-000000000036' and d.event='offer_deposit_reminder' and d.recipient_email='direct.student@example.test' and d.signing)::int,2,'each reminder queues the student''s email, flagged for its personal link');
-select is((select count(*) from public.portal_audit_log where application_id='43000000-0000-0000-0000-000000000036' and action='offer_deposit_reminder')::int,2,'reminders are in the audit log');
-update public.notification_deliveries set state='sending', lease_token='7d000000-0000-0000-0000-0000000000d1' where id=(select id from public.notification_deliveries where application_id='43000000-0000-0000-0000-000000000036' and event='offer_deposit_reminder' and signing order by seq limit 1);
-select ok((select (j->>'text') like '%Pay your initial deposit: https://example.test/sign#t=%' and (j->>'html') like '%example.test/sign#t=%' from public.notification_delivery_deposit_reminder((select id from public.notification_deliveries where application_id='43000000-0000-0000-0000-000000000036' and event='offer_deposit_reminder' and signing order by seq limit 1),'7d000000-0000-0000-0000-0000000000d1','https://example.test') j),'email-sender gets the reminder text with the personal payment link');
--- Automatic reminders: every 3 days, at most 3, only when the letter''s switch is on.
+select is((select reminder_count::text||'|'||(last_reminder_at is not null)::text from public.payments where id='7b000000-0000-0000-0000-0000000000b1'),'0|false','no reminders counted');
+select is((select count(*) from public.notification_deliveries d where d.application_id='43000000-0000-0000-0000-000000000036' and d.event='offer_deposit_reminder' and d.recipient_email='direct.student@example.test' and d.signing)::int,0,'no deposit reminder email');
+select is((select count(*) from public.portal_audit_log where application_id='43000000-0000-0000-0000-000000000036' and action='offer_deposit_reminder')::int,0,'nothing in the audit log');
+select ok(not exists(select 1 from public.notification_deliveries where application_id='43000000-0000-0000-0000-000000000036' and event='offer_deposit_reminder'),'email-sender gets no deposit reminder');
+-- Automatic deposit reminders are retired too (initial_fees_reminders_tick replaces them).
 update public.enrollment_offer_letters set deposit_auto_remind=true where application_id='43000000-0000-0000-0000-000000000036';
 update public.payments set last_reminder_at=now()-interval '4 days' where id='7b000000-0000-0000-0000-0000000000b1';
-select is(public.offer_deposit_reminders_tick(),1,'the automatic reminder goes out after 3 days');
+select is(public.offer_deposit_reminders_tick(),0,'INITIAL-FEES: no automatic deposit reminder');
 select is(public.offer_deposit_reminders_tick(),0,'and not again until 3 more days');
 update public.payments set last_reminder_at=now()-interval '4 days' where id='7b000000-0000-0000-0000-0000000000b1';
-select is(public.offer_deposit_reminders_tick()::text||'|'||(select reminder_count from public.payments where id='7b000000-0000-0000-0000-0000000000b1')::text,'0|3','never more than 3 reminders');
+select is(public.offer_deposit_reminders_tick()::text||'|'||(select reminder_count from public.payments where id='7b000000-0000-0000-0000-0000000000b1')::text,'0|0','never any');
 -- The verified deposit: amount and currency must match; then deposit_paid_at, one history row, the confirmation email.
 update public.payments set status='paid', amount_cents=100000, amount_paid_cents=100000, paid_at=now() where id='7b000000-0000-0000-0000-0000000000b1';
 select lives_ok($$select public.offer_letter_deposit_paid('7a000000-0000-0000-0000-0000000000a1','7b000000-0000-0000-0000-0000000000b1')$$,'a paid amount that differs from the letter is handled without error');

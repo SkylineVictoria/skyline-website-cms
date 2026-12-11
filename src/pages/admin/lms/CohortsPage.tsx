@@ -29,6 +29,8 @@ import BatchUnitCycles from "@/pages/admin/lms/BatchUnitCycles";
 import { rto, rtoFlow, type LocationRooms, type RtoCourse, type StaffOption } from "@/pages/admin/lib/rto";
 import BatchResourcesPanel from "@/pages/admin/lms/BatchResourcesPanel";
 import BatchStaffSetup, { type StaffPick } from "@/pages/admin/lms/BatchStaffSetup";
+import CohortViews, { LayoutSwitch, type ViewBatch } from "@/pages/admin/lms/CohortViews";
+import { readLayout, saveLayout, type CohortsLayout } from "@/pages/admin/lib/cohortsLayout";
 
 type CohortType = "regular" | "prerequisite" | "catch_up";
 interface Slot { name: string; days: number[]; start: string; end: string }
@@ -303,6 +305,12 @@ export default function CohortsPage({ focusBatch, embedded }: { focusBatch?: str
     return v === "students" || v === "delivered" ? "students" : v === "calendar" ? v : "week";
   });
   const [deliveryOf, setDeliveryOf] = useState<{ id: string; title: string } | null>(null);
+  // COHORTS-VIEWS (owner 2026-12-11: "maintain current view also and add other views too"): Columns (this page as it was) stays the default;
+  // Board, Timeline and Table show the same batches another way. Kept in the address (?layout=) and remembered on this browser; in the
+  // Students list's batch drawer (focusBatch / embedded) only Columns.
+  // rule-policy: technical cohorts-views 2026-12-11 owner (COHORTS-VIEWS): which layout the page shows; layout only, no configurable value.
+  const [layout, setLayoutState] = useState<CohortsLayout>(() => readLayout(ownsAddress));
+  const setLayout = (v: CohortsLayout) => { setLayoutState(v); if (owns.current) saveLayout(v); };
   // BATCH-STUDENTS-POPUP (owner, 2026-12-03): the student count on a batch opens its students and their enrolment view.
   const [studentsOf, setStudentsOf] = useState<{ id: string; title: string } | null>(null);
   // COHORTS-DEFAULT-VIEW (owner 2026-12-10: "make this the default view, don't open all"): the page always opens with Courses shown and the
@@ -1080,6 +1088,7 @@ export default function CohortsPage({ focusBatch, embedded }: { focusBatch?: str
         <div><p className="text-xs font-semibold uppercase tracking-wide text-foreground-500">Learning Management</p>
           <h1 className="mt-1 font-heading text-3xl font-bold text-foreground-950">Cohorts</h1>
           <p className="mt-1 text-sm text-foreground-600">Pick a course to see its CoE and VoE batches.</p></div>
+        {ownsAddress ? <LayoutSwitch value={layout} onChange={setLayout} /> : null}
         {/* WARNINGS-SIGN (owner, 2026-12-02: "make a warning sign that opens all warnings; don't waste space"): one button with the count;
             it opens every warning (students waiting, setups to finish, intakes to create) in one panel. */}
         {(() => {
@@ -1208,6 +1217,29 @@ export default function CohortsPage({ focusBatch, embedded }: { focusBatch?: str
         const tagOf = (id: string) => { const c = courses.find((x) => x.id === id); return ready && ready[id] === false ? "Paused" : enrolmentTag(c?.enrolment); };
         const tagEl = (id: string) => { const t = tagOf(id); return <span data-testid={`enrol-tag-${id}`} className={"inline-flex items-center gap-1 rounded-full px-1.5 py-0.5 text-[10px] font-semibold " + (t === "Open" ? "bg-green-100 text-green-800" : t === "Paused" ? "bg-amber-100 text-amber-900" : "bg-amber-50 text-amber-800")}>
           <i className={(t === "Open" ? "ri-checkbox-circle-line" : "ri-pause-circle-line")} aria-hidden="true" />{t === "Open" ? "Enrolments open" : t === "Paused" ? "Enrolments paused" : t}</span>; };
+        // COHORTS-VIEWS: Board, Timeline and Table instead of the columns (the dialogs and drawers above stay shared).
+        if (layout !== "columns" && ownsAddress) {
+          const view = (b: ViewBatch) => rows.find((r) => r.id === b.id);
+          return <CohortViews layout={layout} courses={visible.map((x) => ({ id: x.id, code: x.code, name: x.name }))} canManage={canManage}
+            batches={rows.filter((r) => r.courseId && visible.some((x) => x.id === r.courseId) && (grouped.has(r.id) || cohortGroups.some((x) => x.parallels?.some((y) => y.id === r.id))))}
+            sideOf={(b) => b.calendar} pickCourse={g?.id ?? ""} onPickCourse={setPickCourse}
+            seats={seats} staff={batchStaff} roomNames={roomNames} trainerNames={trainerNames} inactive={inactive} problems={problems.byBatch}
+            needsStaff={(b) => { const c = view(b); return c ? needsStaff(c) : false; }} ended={(b) => endedCatchUp(b)}
+            studentsOf={(b) => Math.max(b.members, activity[b.id]?.students ?? 0)}
+            toAssign={toAssignOf}
+            waitingOf={(id) => (enrolOpts?.students ?? []).filter((x) => x.courses.includes(id)).map((x) => ({ studentId: x.studentId, name: x.name, calendar: x.calendar, missing: x.missing }))}
+            catchUpNeeded={(id) => cohortGroups.filter((x) => x.courseId === id).reduce((n, x) => n + (catchNeed[x.id]?.length ?? 0), 0)}
+            // rule-policy: technical cohorts-views 2026-12-11 owner (COHORTS-VIEWS): display only, the same values the Columns view shows; no configurable value.
+            enrolTag={(id) => { const t = tagOf(id); return t === "Open" ? "Enrolments open" : t === "Paused" ? "Enrolments paused" : t; }}
+            onAssign={openAssign}
+            onShowInColumns={(b) => {
+              const grp = cohortGroups.find((x) => Object.values(x.batches).includes(b.id) || (x.catchUps ?? []).includes(b.id) || x.parallels?.some((y) => y.id === b.id));
+              if (b.courseId) setPickCourse(b.courseId);
+              if (b.courseId && b.calendar) setPickIntake((m) => ({ ...m, [b.courseId!]: b.calendar! }));
+              if (grp) setPickItem((m) => ({ ...m, [grp.id]: b.id }));
+              setDetailView("week"); setShowAllBatches(true); setBatchQuery(""); setLayout("columns");
+            }} />;
+        }
         if (!visible.length) return <p className="rounded-xl border border-dashed border-background-300 p-6 text-sm text-foreground-500">No batches yet. A course's CoE and VoE batches are created when its setup is finished (Courses).</p>;
         const toAssign = toAssignOf(g.id);
         // rule-policy: technical course-columns 2026-12-02 owner (COURSE-COLUMNS): layout widths only; no configurable value.

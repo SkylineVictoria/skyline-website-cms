@@ -141,6 +141,8 @@ export const LMS_WORKSPACES: readonly Workspace[] = [
     { route: "/admin/lms/batches", label: "Batches" },
     // rule-policy: technical resources-group 2026-12-04 owner (RESOURCES-GROUP): display of existing data and actions; no configurable value.
     { route: "/admin/lms/holidays", label: "Holidays" },
+    // rule-policy: technical import-centre-menu 2026-12-11 owner (IMPORT-CENTRE-MENU): the aXcelerate Import centre (menu item 'axcelerate_import', its own permission) listed under Resources; fixed, no configurable value.
+    { route: "/admin/integrations/axcelerate", label: "Import centre", configured: true },
   ] },
   { id: "attendance", label: "Attendance", icon: "ri-checkbox-circle-line", route: "/admin/lms/attendance", badge: "classesToday" },
   // rule-policy: technical class-delivery 2026-12-02 owner (CLASS-DELIVERY): menu link to Hours delivered; fixed, no configurable value.

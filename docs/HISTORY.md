@@ -4,6 +4,9 @@ Release and progress log moved out of CLAUDE.md on 2026-11-27 (it was the "Curre
 task, under the date it carries (an entry without its own date sits under the date of the entry before it in the old file). Exact
 repeats of the same entry were kept once. New entries go at the top, under today's date. CLAUDE.md never carries release notes.
 
+## 2026-12-11
+- IMPORT-CENTRE-MENU (owner 2026-12-11: "put import center link on menu under resources"): frontend only. Learning Management › Resources now lists "Import centre" (/admin/integrations/axcelerate) after Holidays; it uses the existing menu item axcelerate_import, so it shows only when that item is enabled and the user may open it, and it is no longer listed elsewhere. AXCELERATE-STUDENT-WIZARD pushed to main (b83f4f48). src/pages/admin/lms/lmsConfig.ts.
+
 ## 2026-12-10
 - AXCELERATE-STUDENT-WIZARD (owner 2026-12-10: "inside student import create wizard to check one step at time and either import or fix"; "for one student and 5 both"): frontend only. Import centre › Students: "Step by step" on a student's row (one student) or for the page (up to 5 not imported). 10 steps: Student details, Side, Course, Units, Campus, Class, Rooms and trainers, Calendars, Batch seat (from the check before import, which writes nothing), then Review and import. A step shows only its problems with the fix; a fix opens the Import centre step over the wizard and the students are checked again when it closes; "Fix once for N students" for shared problems; Next moves the green students on and leaves the rest for later; Import only when all nine are green, then the import report. Step mapping in src/lib/axcelerateCheckSteps.ts.
 - AXCELERATE-LOCATIONS-AND-ROOMS pushed to main (e279052a).

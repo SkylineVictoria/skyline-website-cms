@@ -8340,5 +8340,14 @@
       "e8182605089f18e663cfe3e0af9abf702a881efd3a86dc8e2ff91cfb3f5e703a",
       "5f0bca8ebd355d7c5374e80d254b00639810d9eb1b98b0c48f34bc9eed5472cf"
     ]
+  },
+  {
+    "type": "technical",
+    "id": "waiting-batch-calendar",
+    "reason": "WAITING-BATCH-CALENDAR (owner 2026-12-11): a Regular batch waiting for its first student shows its planned week (free days marked) and next units under the Not active note. Display only, no configurable value.",
+    "fingerprints": [
+      "d956e1e2dc0ed4e4e6ebf7b92ebbd960518193370d9ac09e540ed3618cc4b2e5",
+      "c0779461537564ce991e7213038d5d53230a3a4f739ccbecc9e08d681a3da9ff"
+    ]
   }
 ]

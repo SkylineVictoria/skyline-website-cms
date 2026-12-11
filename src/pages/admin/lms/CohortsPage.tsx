@@ -804,6 +804,10 @@ export default function CohortsPage({ focusBatch, embedded }: { focusBatch?: str
               <p className="font-bold"><i className="ri-lock-line mr-1" aria-hidden="true" />Not active yet</p>
               <p className="mt-0.5 text-xs">This batch becomes active when its first student is assigned: the course&rsquo;s &ldquo;to assign&rdquo; asks for the batch&rsquo;s trainer and room first, then places the student.</p>
             </div> : null}
+            {/* WAITING-BATCH-CALENDAR (owner 2026-12-11: "a batch waiting for students: its basic free calendar should be shown, like the active
+                batch's"): a Regular batch with no student yet shows the same Session weekly timetable, free trainers and rooms per slot. */}
+            {/* // rule-policy: technical waiting-batch-calendar 2026-12-11 owner (WAITING-BATCH-CALENDAR): the existing week panel and batch_week_save; display only, no configurable value. */}
+            {needsStaff(c) && c.type === "regular" ? <BatchWeekPanel key={`w-${c.id}`} batchId={c.id} canManage={canManage} end={c.end} onSaved={load} hideResources /> : null}
             {needsStaff(c) ? null : <div>
             {needsStaff(c) ? null : <div className="mb-3"><BatchResourcesPanel key={c.id} batchId={c.id} canManage={canManage} cards={false} onChanged={() => setStaffTick((n) => n + 1)} /></div>}
             {/* // rule-policy: technical batch-detail-tabs 2026-12-03 owner (BATCH-DETAIL-TABS): two views of the batch behind tabs; layout only, no configurable value. */}

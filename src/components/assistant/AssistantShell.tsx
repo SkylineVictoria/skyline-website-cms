@@ -87,7 +87,7 @@ export default function AssistantShell({ greeting, suggestions, onText, isRecord
 
   return <>
     <button type="button" onClick={() => setOpen(true)} aria-label={`Open the ${label.toLowerCase()}`} data-testid="assistant-open"
-      className="fixed bottom-4 right-4 z-30 inline-flex min-h-[48px] items-center gap-2 rounded-full bg-primary-600 px-4 text-sm font-semibold text-white shadow-lg hover:bg-primary-700">
+      className="fixed bottom-20 right-4 z-30 inline-flex min-h-[48px] items-center gap-2 rounded-full bg-primary-600 px-4 text-sm font-semibold text-white shadow-lg hover:bg-primary-700">
       <i className="ri-robot-2-line text-lg" aria-hidden="true" />{label}
     </button>
     {open ? <Drawer title={label} width="narrow" testId="assistant-drawer" onClose={() => setOpen(false)}>

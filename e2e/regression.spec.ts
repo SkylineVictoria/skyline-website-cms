@@ -863,6 +863,8 @@ test("assistant everywhere: a student asks for leave and sends a question from t
   const admin = await createAdmin("assist-admin");
   await signInThroughTheForm(page, admin.email);
   await expect(page).toHaveURL(/\/admin/);
+  await expect(page.getByTestId("assistant-open")).toBeInViewport();
+  await shot(page, "admin-assistant-button");
   await page.getByTestId("assistant-open").click();
   await page.getByTestId("assistant-a-today").click();
   await page.getByTestId("assistant-today-leave").click();

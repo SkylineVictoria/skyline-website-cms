@@ -12,13 +12,12 @@ import InductionStatusLine from "@/components/shared/induction/InductionStatusLi
 import { formatQualificationDate, listQualifications, qualificationLabel, qualificationTone, type QualificationRow } from "@/lib/qualification";
 import { useToast } from "@/pages/admin/components/toastContext";
 import StudentStatusPick from "@/pages/admin/components/StudentStatusPick";
-import StudentLoginCell from "@/pages/admin/components/StudentLoginCell";
 import StudentTimelinePanel from "@/pages/admin/components/StudentTimelinePanel";
 import StudentStudyPanel from "@/pages/admin/components/StudentStudyPanel";
 import AttendanceSummary from "@/pages/admin/lms/AttendanceSummary";
 import StudentOffice365Panel from "@/pages/admin/components/StudentOffice365Panel";
 import StudentProgressPanel from "@/pages/admin/assessments/panels/StudentProgressPanel";
-import { AgencyStatusBadge, ApplicationStatusPills } from "@/pages/admin/components/AgencyStatus";
+import { ApplicationStatusPills } from "@/pages/admin/components/AgencyStatus";
 import ApplicationsList from "@/pages/admin/components/ApplicationsList";
 import ReAddToIntake from "@/pages/admin/components/ReAddToIntake";
 import CorrectStudentName from "@/components/students/CorrectStudentName";
@@ -27,7 +26,6 @@ import { StudentBatches } from "@/pages/admin/lms/ChangeBatch";
 import DeleteForTesting from "@/pages/admin/components/DeleteForTesting";
 import { ListMessage } from "@/pages/admin/components/ListControls";
 import { getStudent, sendStudentInvitation, studentLoginLabel, type StudentDetail } from "@/pages/admin/lib/businessData";
-import { formatDate } from "@/pages/agency/lib/portalData";
 import StudentAvetmissPanel from "@/pages/admin/components/avetmiss/StudentAvetmissPanel";
 import { supabase } from "@/pages/admin/lib/supabase";
 import AxcelerateRefreshStudent from "@/components/axcelerate/AxcelerateRefreshStudent";
@@ -40,11 +38,10 @@ import StudentPhoto from "@/components/axcelerate/StudentPhoto";
 import StudentProfilePanel from "@/components/students/StudentProfilePanel";
 import CoeExceptionsCard from "@/pages/admin/students/CoeExceptionsCard";
 import EnrolmentCommission from "@/pages/admin/finance/commissions/EnrolmentCommission";
-import { formatPhone } from "../../../supabase/functions/_shared/validation/phone";
 
 // rule-policy: technical students-one-list 2026-12-02 owner (STUDENTS-ONE-LIST): the student page's tabs; fixed layout, no configurable value.
 const STUDENT_TABS = [
-  { id: "qualification", label: "Qualification", icon: "ri-graduation-cap-line" }, { id: "profile", label: "Profile & applications", icon: "ri-user-line" },
+  { id: "qualification", label: "Qualification", icon: "ri-graduation-cap-line" }, { id: "profile", label: "Profile", icon: "ri-user-line" },
   // rule-policy: technical profile-applications-one-tab 2026-12-03 owner (PROFILE-APPLICATIONS-ONE-TAB): Profile and Applications in one tab; fixed layout, no configurable value.
   { id: "fees", label: "Payments", icon: "ri-bill-line" },
   // ACM (client 2026-12-10, Q10): the Qualification's agency attribution, previous-study facts, Standard 4 / 7 records and commission
@@ -53,6 +50,10 @@ const STUDENT_TABS = [
   { id: "documents", label: "Documents", icon: "ri-folder-line" }, { id: "progress", label: "Progress & attendance", icon: "ri-line-chart-line" },
   { id: "signing", label: "Signing", icon: "ri-quill-pen-line" }, { id: "axcelerate", label: "aXcelerate", icon: "ri-database-2-line" },
 ];
+
+// STUDENT-LEAN-VIEW: four tabs; Commission, Signing and the aXcelerate record from the More menu.
+const MAIN_TABS = ["profile", "fees", "documents", "progress"];
+const MORE_TABS = STUDENT_TABS.filter((t) => ["commission", "signing", "axcelerate"].includes(t.id));
 
 /** Students > {name} (STUDENTS-ONE-LIST): the student's Qualification / Enrolment (units, calendar, status, office use), profile, applications and the rest. */
 export default function StudentDetailPage() {
@@ -72,6 +73,7 @@ export function StudentRecord({ id, onClose }: { id: string; onClose?: () => voi
   const [studyKey, setStudyKey] = useState(0);
   const [inviting, setInviting] = useState(false);
   const [reload, setReload] = useState(0);
+  const [more, setMore] = useState(false);
   // AVETMISS-UI: the permanent student number (assigned once by the database, never editable) next to the name.
   const [studentNumber, setStudentNumber] = useState("");
   // STUDENTS-ONE-LIST: Qualification first when the student is enrolled (or a link names an enrolment), else Profile & AVETMISS.
@@ -150,13 +152,23 @@ export function StudentRecord({ id, onClose }: { id: string; onClose?: () => voi
   const onlyDrafts = drafts.length > 0 && drafts.length === student.applications.length;
   return (
     <div>
-      <nav aria-label="Breadcrumb" className="mb-3 flex flex-wrap gap-1.5 text-sm text-foreground-600">
-        {onClose ? null : <><Link to="/admin/students" className="hover:text-foreground-900">Students</Link><span aria-hidden="true">/</span></>}
+      {/* STUDENT-LEAN-VIEW (owner 2026-12-11: "show only what the admin needs here, it's a lot of garbage"): the name once (no breadcrumb in the
+          drawer), no agency sentence, one Study box (course, batches with Change batch, next class), one line for unfinished applications,
+          four tabs and a More menu (Commission, Signing, aXcelerate). */}
+      {/* // rule-policy: technical student-lean-view 2026-12-11 owner (STUDENT-LEAN-VIEW): layout only, no configurable value. */}
+      {onClose ? null : <nav aria-label="Breadcrumb" className="mb-3 flex flex-wrap gap-1.5 text-sm text-foreground-600">
+        <Link to="/admin/students" className="hover:text-foreground-900">Students</Link><span aria-hidden="true">/</span>
         <span className="text-foreground-900">{student.name || "Student"}</span>
-        <span className="text-foreground-400">· <Link to={`/admin/businesses/${student.business.id}`} className="hover:text-foreground-900">{student.business.name}</Link></span>
-      </nav>
-      <div className="flex items-start"><StudentPhoto key={`photo-${reload}`} studentId={student.id} name={student.name} /><div className="min-w-0 flex-1"><PageHeader title={student.name || "Unnamed student"} titleSuffix={<>{studentNumber ? <span className="ml-2 inline-block rounded border border-background-300 bg-background-100 px-2 py-0.5 align-middle font-mono text-xs font-medium text-foreground-700" title="Student number (permanent)" data-testid="student-number">{studentNumber}</span> : null}<span className="ml-2 inline-block align-middle"><MessagePersonButton kind="student" refId={student.id} name={student.name} size="sm" /></span><span className="ml-2 inline-block align-middle"><AxcelerateRefreshStudent studentId={student.id} onDone={() => setReload((value) => value + 1)} /></span></>}
-        description={`Student of ${student.business.name}${student.agent ? `, looked after by ${student.agent.name}` : ""}${student.selfEnrolled ? ", enrolled themselves from the website" : ""}. Sign-in: ${studentLoginLabel(student.login)}.`}
+      </nav>}
+      <div className="flex items-start"><StudentPhoto key={`photo-${reload}`} studentId={student.id} name={student.name} /><div className="min-w-0 flex-1"><PageHeader title={student.name || "Unnamed student"} titleSuffix={<>{studentNumber ? <span className="ml-2 inline-block rounded border border-background-300 bg-background-100 px-2 py-0.5 align-middle font-mono text-xs font-medium text-foreground-700" title="Student number (permanent)" data-testid="student-number">{studentNumber}</span> : null}<span className="ml-2 inline-block align-middle"><MessagePersonButton kind="student" refId={student.id} name={student.name} size="sm" /></span><span className="relative ml-2 inline-block align-middle">
+          <button type="button" onClick={() => setMore((v) => !v)} aria-expanded={more} title="More" data-testid="student-more"
+            className="rounded-md border border-background-300 bg-background-50 px-2 py-1 text-sm font-semibold text-foreground-700 hover:bg-background-100"><i className="ri-more-line" aria-hidden="true" /></button>
+          {more ? <span className="absolute left-0 top-full z-20 mt-1 flex w-56 flex-col gap-1 rounded-lg border border-background-200 bg-white p-2 text-sm font-normal shadow-lg" data-testid="student-more-menu">
+            {MORE_TABS.map((t) => <button key={t.id} type="button" onClick={() => { setTab(t.id); setMore(false); }} className="flex items-center gap-2 rounded px-2 py-1.5 text-left hover:bg-background-100">
+              <i className={t.icon} aria-hidden="true" />{t.label}</button>)}
+            <span className="border-t border-background-200 pt-1.5"><AxcelerateRefreshStudent studentId={student.id} onDone={() => setReload((value) => value + 1)} /></span>
+            <span className="px-2 text-xs text-foreground-500">Sign-in: {studentLoginLabel(student.login)}</span>
+          </span> : null}</span></>}
         actions={<>
           {/* STUDENT-STATUS-PICK (owner 2026-12-09): the student's Active / Inactive drop-down. */}
           <StudentStatusPick key={`status-${reload}`} studentId={student.id} name={student.name || "This student"}
@@ -168,12 +180,13 @@ export function StudentRecord({ id, onClose }: { id: string; onClose?: () => voi
         )}</>} /></div></div>
 
       {/* STUDENT-ONLY-ADD (owner 2026-11-27): an unfinished application is finished in Applications, not on the student page. */}
-      {drafts.length ? <div className="mb-4 space-y-2" data-testid="student-draft-applications">{drafts.map((draft) => (
-        <div key={draft.id} className="flex flex-wrap items-center justify-between gap-3 rounded-card border border-amber-200 bg-amber-50 px-4 py-3 text-sm">
-          <span className="text-foreground-800"><b>{draft.reference || "Draft application"}</b> is not finished yet. Finish it in Applications.</span>
-          <Link to={`/admin/applications/${draft.id}`} className="font-semibold text-primary-700 hover:underline">Open in Applications</Link>
-        </div>
-      ))}</div> : null}
+      {/* MOVE-CLOSES-DRAWERS: a batch change in the drawer closes it with the message */}
+      <StudyBox onMoved={(m) => { if (onClose) { push(m); onClose(); } }} quals={quals} studentId={id} studentName={student.name} agency={student.business.name} agent={student.agent?.name ?? null}
+        onOpen={(q) => { pickEnrolment(q); setTab("qualification"); }} onChanged={() => { setStudyKey((k) => k + 1); setReload((n) => n + 1); }} onProfile={() => setTab("profile")} />
+      {drafts.length ? <p className="mb-4 flex flex-wrap items-center gap-x-2 gap-y-1 rounded-card border border-amber-200 bg-amber-50 px-4 py-2 text-sm" data-testid="student-draft-applications">
+        <b className="text-foreground-800">{drafts.length} unfinished application{drafts.length === 1 ? "" : "s"}:</b>
+        {drafts.map((draft, i) => <Link key={draft.id} to={`/admin/applications/${draft.id}`} title="Open in Applications" className="font-semibold text-primary-700 hover:underline">{draft.reference || `Draft ${i + 1}`}</Link>)}
+        <span className="text-foreground-600">finish in Applications.</span></p> : null}
 
       {/* // rule-policy: technical students-one-list 2026-12-02 owner (STUDENTS-ONE-LIST): Students and Qualification / Enrolment in one list and one student page; fixed layout, no configurable value. */}
       {/* STUDENTS-ONE-LIST (owner, 2026-12-02): the student page holds the Qualification / Enrolment workspace; the rest moved into tabs. */}
@@ -185,7 +198,7 @@ export function StudentRecord({ id, onClose }: { id: string; onClose?: () => voi
           {q.courseCode ?? "Course"} · {q.label}</button>)}
       </div> : null}
       {/* // rule-policy: technical student-record-profile-first 2026-12-07 owner (STUDENT-RECORD-PROFILE-FIRST): the student record opens on Profile & applications; the Qualification and aXcelerate tabs are not shown; fixed layout, no configurable value. */}
-      <SectionTabs tabs={STUDENT_TABS.filter((t) => !["qualification", "axcelerate"].includes(t.id) || t.id === tab)} active={tab ?? ""} onChange={setTab} />
+      <SectionTabs tabs={STUDENT_TABS.filter((t) => MAIN_TABS.includes(t.id) || t.id === tab)} active={tab ?? ""} onChange={setTab} />
       {/* // rule-policy: technical students-one-list 2026-12-02 owner (STUDENTS-ONE-LIST): Students and Qualification / Enrolment in one list and one student page; fixed layout, no configurable value. */}
       {tab === "qualification" ? (enrolmentId ? <><StudentBatches key={`b-${enrolmentId}-${reload}`} enrolmentId={enrolmentId} studentName={student.name} onChanged={() => { setStudyKey((k) => k + 1); setReload((n) => n + 1); }} /><EnrolmentDetail key={`${enrolmentId}-${reload}`} id={enrolmentId} row={enrolmentRow} compact onChanged={async () => { setStudyKey((k) => k + 1); }} /></>
         : <Card className="p-5" data-testid="student-qualifications">
@@ -206,6 +219,7 @@ export function StudentRecord({ id, onClose }: { id: string; onClose?: () => voi
         {/* STUDENT-DOCUMENTS-TAB (owner, 2026-12-07): the documents the student submitted with their applications, then those from aXcelerate */}
         <PortalDocumentsPage embedded studentId={id} /><StudentImportedDocuments studentId={id} /></div> : tab === "fees" ? /* STUDENT-PAYMENTS (owner 2026-12-09): the plan, its invoices and payments; then every other invoice (aXcelerate, manual). */ <div className="space-y-6"><StudentPaymentsTab key={`p-${reload}`} studentId={id} /><StudentFeesPanel key={reload} studentId={id} /></div>
       : tab === "progress" ? <>
+        <div className="mb-4"><StudentStudyPanel key={studyKey} studentId={id} /></div>
         <StudentProgressPanel studentId={id} />
         {/* // rule-policy: technical students-one-list 2026-12-02 owner (STUDENTS-ONE-LIST): Students and Qualification / Enrolment in one list and one student page; fixed layout, no configurable value. */}
         <div className="mt-4"><Card className="p-5"><h2 className="mb-2 font-heading text-base font-semibold text-foreground-900">Attendance</h2><AttendanceSummary studentId={id} /></Card></div>
@@ -216,51 +230,6 @@ export function StudentRecord({ id, onClose }: { id: string; onClose?: () => voi
       : tab === null ? <LoadingState variant="panel" rows={5} label="Loading student" />
       : <>
       <div className="mb-4"><StudentProfilePanel key={`profile-${reload}`} studentId={id} /></div>
-      <Card className="p-5">
-          <h2 className="mb-3 font-heading text-[15px] font-semibold text-foreground-900">Student details</h2>
-          <dl className="grid gap-3 text-sm sm:grid-cols-2 lg:grid-cols-3">
-            <Row label="Email" value={student.email} />
-            {!onlyDrafts ? <>
-            <Row label="Phone" value={formatPhone(student.phone)} />
-            <Row label="Date of birth" value={student.dateOfBirth ? formatDate(student.dateOfBirth) : ""} />
-            <Row label="Passport number" value={student.passportNumber} />
-            <Row label="Nationality" value={student.nationality} />
-            {student.courseOfInterest ? <Row label="Course of interest" value={student.courseOfInterest} /> : null}
-            <div><dt className="text-xs text-foreground-500">Portal access</dt><dd><StudentLoginCell login={student.login} email={student.email} busy={inviting} onInvite={() => void invite()} /></dd></div>
-            </> : null}
-            <div><dt className="text-xs text-foreground-500">Business</dt><dd className="flex flex-wrap items-center gap-2"><Link to={`/admin/businesses/${student.business.id}`} className="text-foreground-900 hover:text-primary-700">{student.business.name}</Link><AgencyStatusBadge status={student.business.status} /></dd></div>
-            <div><dt className="text-xs text-foreground-500">Agent</dt><dd>{student.agent ? <Link to={`/admin/agents/${student.agent.id}`} className="text-foreground-900 hover:text-primary-700">{student.agent.name}</Link> : <span className="text-foreground-500">Not assigned</span>}</dd></div>
-            <Row label="First recorded" value={formatDate(student.createdAt)} />
-          </dl>
-      </Card>
-      {/* QUALIFICATION-CARD (owner, 2026-12-07: "make the qualification a card view, like the applications"): the student's Qualifications on
-          Profile & applications; Open shows its units, calendar and office use; with none, Enrol in batch. */}
-      {/* // rule-policy: technical qualification-card 2026-12-07 owner (QUALIFICATION-CARD): the student's Qualifications as a card on Profile & applications, like the Applications card; layout only, no configurable value. */}
-      <div className="mt-4" data-testid="student-qualification-card"><Card className="min-w-0">
-        <div className="flex flex-wrap items-center justify-between gap-3 border-b border-background-200 px-4 py-3">
-          <h2 className="font-heading text-base font-semibold text-foreground-900">Qualifications <span className="font-normal text-foreground-500">{quals?.length ?? 0}</span></h2>
-          {/* INDUCTION-SESSIONS (owner 2026-12-09): the induction status line */}
-          <InductionStatusLine studentId={id} />
-          {/* // rule-policy: technical qualification-card 2026-12-07 owner (QUALIFICATION-CARD): the student's Qualifications as a card on Profile & applications, like the Applications card; layout only, no configurable value. */}
-          {quals && !quals.some((q) => ["tentative", "active", "deferred", "suspended"].includes(q.status))
-            ? /* // rule-policy: technical qualification-card 2026-12-07 owner (QUALIFICATION-CARD): the student's Qualifications as a card on Profile & applications, like the Applications card; layout only, no configurable value. */ <EnrolInBatch studentId={id} onProfile={() => setTab("profile")} onDone={() => { setStudyKey((k) => k + 1); setReload((n) => n + 1); }} /> : null}
-        </div>
-        {quals === null ? <div className="p-4"><LoadingState variant="list" rows={2} label="Loading qualifications" /></div>
-          : /* // rule-policy: technical qualification-card 2026-12-07 owner (QUALIFICATION-CARD): the student's Qualifications as a card on Profile & applications, like the Applications card; layout only, no configurable value. */ !quals.length ? <ListMessage icon="ri-graduation-cap-line" title="No qualification yet" text="Enrol the student in their course's batch to start their Qualification." />
-          : <ul className="divide-y divide-background-200">{quals.map((q) => <li key={q.id} className="flex flex-wrap items-center gap-3 px-4 py-3">
-            <div className="min-w-0 flex-1">
-              <p className="text-sm"><b className="text-foreground-900">{q.courseCode ?? "Course"}</b> <span className="text-foreground-700">{q.courseName ?? ""}</span></p>
-              <p className="mt-0.5 text-xs text-foreground-600">{[q.intakeName, q.startDate ? `${formatQualificationDate(q.startDate)} – ${formatQualificationDate(q.endDate)}` : null,
-                q.coeNumber ? `CoE ${q.coeNumber}` : null, q.voeNumber ? `VoE ${q.voeNumber}` : null, q.applicationReference].filter(Boolean).join(" · ")}</p>
-            </div>
-            {/* // rule-policy: technical qualification-card 2026-12-07 owner (QUALIFICATION-CARD): the student's Qualifications as a card on Profile & applications, like the Applications card; layout only, no configurable value. */}
-            <span className={`rounded-full border px-2 py-0.5 text-xs font-semibold ${qualificationTone(q.status)}`}>{qualificationLabel(q.status)}</span>
-            {q.openTasks ? <span className="rounded-full bg-amber-100 px-2 py-0.5 text-xs font-semibold text-amber-900">{q.openTasks} to do</span> : null}
-            {/* // rule-policy: technical qualification-card 2026-12-07 owner (QUALIFICATION-CARD): the student's Qualifications as a card on Profile & applications, like the Applications card; layout only, no configurable value. */}
-            <button type="button" onClick={() => { pickEnrolment(q.id); setTab("qualification"); }} data-testid="student-qualification-open"
-              className="rounded-md border border-background-300 bg-background-50 px-2.5 py-1 text-xs font-semibold text-foreground-800 hover:bg-background-100">Open <i className="ri-arrow-right-line" aria-hidden="true" /></button>
-          </li>)}</ul>}
-      </Card></div>
       {/* PROFILE-APPLICATIONS-ONE-TAB (owner 2026-12-03): the student's applications under their details. An unfinished application
           is finished in Applications, not on the student page (STUDENT-ONLY-ADD). */}
       <div className="mt-4 scroll-mt-20" id="student-applications" data-testid="student-applications"><Card className="min-w-0">
@@ -273,7 +242,6 @@ export function StudentRecord({ id, onClose }: { id: string; onClose?: () => voi
         </Card></div>
       {/* Re-add to intake (20261123191517): after a course was deleted and created again, or to join another intake. */}
       <div className="mt-4 flex flex-wrap items-center justify-end gap-2"><CorrectStudentName studentId={id} onCorrected={() => setReload((value) => value + 1)} /><ReAddToIntake studentId={id} onDone={() => setStudyKey((k) => k + 1)} /><DeleteForTesting kind="student" id={id} label={student.name} onDeleted={() => onClose ? onClose() : navigate("/admin/students")} /></div>
-      <div className="mt-2"><StudentStudyPanel key={studyKey} studentId={id} /></div>
       <div className="mt-4 scroll-mt-20" id="student-avetmiss"><StudentAvetmissPanel studentId={id} /></div>
       <div className="mt-4"><StudentOffice365Panel studentId={id} personalEmail={student.email} /></div>
       </>}
@@ -281,6 +249,45 @@ export function StudentRecord({ id, onClose }: { id: string; onClose?: () => voi
   );
 }
 
-function Row({ label, value }: { label: string; value: string }) {
-  return <div><dt className="text-xs text-foreground-500">{label}</dt><dd className={value ? "text-foreground-900" : "text-foreground-500"}>{value || "Not recorded"}</dd></div>;
+
+/** STUDENT-LEAN-VIEW: what the admin needs first: each Qualification (course, status, dates, agency), its batches with Change batch, the next
+ *  class, and Open for its units; with none, Enrol in batch. */
+function StudyBox({ quals, studentId, studentName, agency, agent, onOpen, onChanged, onProfile, onMoved }: { onMoved?: (message: string) => void; quals: QualificationRow[] | null; studentId: string; studentName: string;
+  agency: string; agent: string | null; onOpen: (id: string) => void; onChanged: () => void; onProfile: () => void }) {
+  const [next, setNext] = useState<{ date: string; start: string; end: string; unitCode: string | null; room: string | null } | null | undefined>(undefined);
+  useEffect(() => {
+    let live = true;
+    // rule-policy: technical student-lean-view 2026-12-11 owner (STUDENT-LEAN-VIEW): the existing admin_student_schedule; display only, no configurable value.
+    const today = new Date().toISOString().slice(0, 10);
+    const to = new Date(Date.now() + 120 * 864e5).toISOString().slice(0, 10);
+    void supabase.rpc("admin_student_schedule", { p_student: studentId, p_from: today, p_to: to }).then(({ data }) => {
+      if (live) setNext(((data ?? []) as { date: string; start: string; end: string; status: string; unitCode: string | null; room: string | null }[]).find((c) => c.status !== "cancelled") ?? null);
+    });
+    return () => { live = false; };
+  }, [studentId, quals]);
+  const shown = (quals ?? []).filter((q) => !["withdrawn", "cancelled"].includes(q.status));
+  const day = (d: string) => new Date(`${d}T00:00:00Z`).toLocaleDateString("en-AU", { weekday: "short", day: "numeric", month: "short", year: "numeric", timeZone: "UTC" });
+  return <section className="mb-4 rounded-card border border-background-200 bg-white p-4" data-testid="student-study-box">
+    <div className="flex flex-wrap items-center gap-2">
+      <h2 className="font-heading text-base font-semibold text-foreground-900">Study</h2>
+      <span className="text-xs text-foreground-500">{agency}{agent ? ` · ${agent}` : ""}</span>
+      <InductionStatusLine studentId={studentId} />
+      {quals && !quals.some((q) => ["tentative", "active", "deferred", "suspended"].includes(q.status))
+        ? <span className="ml-auto"><EnrolInBatch studentId={studentId} onProfile={onProfile} onDone={onChanged} /></span> : null}
+    </div>
+    {quals === null ? <LoadingState variant="list" rows={1} label="Loading study" />
+      : !shown.length ? <p className="mt-1 text-sm text-foreground-600">Not in a batch yet.</p>
+      : shown.map((q) => <div key={q.id} className="mt-3 border-t border-background-100 pt-3 first-of-type:border-0">
+        <div className="flex flex-wrap items-center gap-2">
+          <p className="min-w-0 flex-1 text-sm"><b className="text-foreground-900">{q.courseCode ?? "Course"}</b> <span className="text-foreground-700">{q.courseName ?? ""}</span>
+            <span className="block text-xs text-foreground-600">{[q.intakeName, q.startDate ? `${formatQualificationDate(q.startDate)} – ${formatQualificationDate(q.endDate)}` : null, q.coeNumber ? `CoE ${q.coeNumber}` : null].filter(Boolean).join(" · ")}</span></p>
+          <span className={`rounded-full border px-2 py-0.5 text-xs font-semibold ${qualificationTone(q.status)}`}>{qualificationLabel(q.status)}</span>
+          {q.openTasks ? <span className="rounded-full bg-amber-100 px-2 py-0.5 text-xs font-semibold text-amber-900">{q.openTasks} to do</span> : null}
+          <button type="button" onClick={() => onOpen(q.id)} data-testid="student-qualification-open"
+            className="rounded-md border border-background-300 bg-background-50 px-2.5 py-1 text-xs font-semibold text-foreground-800 hover:bg-background-100">Units &amp; classes <i className="ri-arrow-right-line" aria-hidden="true" /></button>
+        </div>
+        <div className="mt-2"><StudentBatches enrolmentId={q.id} studentName={studentName} onChanged={onChanged} onMoved={onMoved} /></div>
+      </div>)}
+    {next ? <p className="mt-1 text-xs text-foreground-700" data-testid="student-next-class"><i className="ri-calendar-event-line mr-1" aria-hidden="true" />Next class: <b>{day(next.date)} {next.start}–{next.end}</b>{next.unitCode ? ` · ${next.unitCode}` : ""}{next.room ? ` · ${next.room}` : ""}</p> : null}
+  </section>;
 }

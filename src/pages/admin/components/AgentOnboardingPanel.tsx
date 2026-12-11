@@ -12,7 +12,7 @@ import { approveAgency, changeReferee, rejectOnboarding, sendAgentAgreement, sen
 import F04ReviewDialog from "@/pages/admin/components/F04ReviewDialog";
 import F04PresendDialog from "@/pages/admin/components/F04PresendDialog";
 import { OnboardingStatusPill } from "@/pages/admin/components/AgencyStatus";
-import { ACTIVE_STAGES, EVENT_LABEL, openRevisionFile, type OnboardingCorrection, type OnboardingRevision, formatAuDate, listOnboarding, openOnboardingFile, onboardingFileUrl, prepareOnboarding, PROFILE_LABELS, REFEREE_LABELS, stageWords, todayIso, ONBOARDING_FILE_LABEL, APPLICATION_ATTACHMENT_LABEL, listApplicationAttachments, openApplicationAttachment, type ApplicationAttachment,
+import { ACTIVE_STAGES, cancelOnboarding, EVENT_LABEL, openRevisionFile, type OnboardingCorrection, type OnboardingRevision, formatAuDate, listOnboarding, openOnboardingFile, onboardingFileUrl, prepareOnboarding, PROFILE_LABELS, REFEREE_LABELS, stageWords, todayIso, ONBOARDING_FILE_LABEL, APPLICATION_ATTACHMENT_LABEL, listApplicationAttachments, openApplicationAttachment, type ApplicationAttachment,
   type OnboardingFileKind, type OnboardingPrepared, type OnboardingReferee, type OnboardingRow, type OnboardingStage, type RequestSummary } from "@/pages/admin/lib/agentOnboarding";
 import type { BusinessDetail } from "@/pages/admin/lib/businessData";
 import { AGENT_ONBOARDING_FIELDS, commissionText, OMARA_REGISTER_URL } from "../../../../supabase/functions/_shared/agent-onboarding";
@@ -26,7 +26,11 @@ const reasonMin = () => Math.max(1, Math.round(ruleNumber("agents.onboarding_rea
  * to each referee it names; at References received (or earlier with a typed reason) the agreement (P06). Each document's status and
  * signed copy, each referee's request (reminder, change of email, a signed form received by email), the override and the history.
  */
-export default function AgentOnboardingPanel({ business, onChanged, view = "full" }: { business: BusinessDetail; onChanged: () => Promise<void>;
+export default function AgentOnboardingPanel({ business, onChanged, view = "full", start = null, embedded = false }: { business: BusinessDetail; onChanged: () => Promise<void>;
+  /** ACM-AGREEMENTS-ESIGN (owner 2026-12-11): the commission drawer opens Prepare application / Send agreement from its own button (at = a new click). */
+  start?: { dialog: "presend" | "agreement"; at: number } | null;
+  /** In the commission drawer's Agreement tab: no Prepare button (the tab has it), no agent profile card. */
+  embedded?: boolean;
   /** "documents": only the signed and reference document lists (the business page's Documents tab); "full": the onboarding without them. */
   view?: "full" | "documents" }) {
   const { push } = useToast();
@@ -43,6 +47,8 @@ export default function AgentOnboardingPanel({ business, onChanged, view = "full
   const [viewing, setViewing] = useState<ViewerDoc | null>(null);
   const [changing, setChanging] = useState<OnboardingReferee | null>(null);
   const [history, setHistory] = useState(false);
+  const [cancelling, setCancelling] = useState(false);
+  useEffect(() => { if (start) setDialog(start.dialog); }, [start]);
   const load = useCallback(async () => {
     try { setRows((await listOnboarding(business.id)).filter((r) => r.kind !== "agent")); setError(""); } catch (e) { setError(e instanceof Error ? e.message : "We could not load the onboarding documents."); }
   }, [business.id]);
@@ -132,7 +138,8 @@ export default function AgentOnboardingPanel({ business, onChanged, view = "full
           {badge}
           {rows && openForm && !business.onboarding?.readyToActivate ? <Button size="sm" variant="outline" icon="ri-mail-send-line" disabled={!!busy} onClick={() => void resendLink()} data-testid="resend-link">{busy === "resend-link" ? "Sending…" : "Resend link"}</Button> : null}
           {signedInForce && !canPrepare ? <span className="text-xs text-foreground-500" data-testid="prepare-locked">Agreement signed: a new application can be prepared when it expires.</span> : null}
-          {canPrepare ? <Button size="sm" icon="ri-edit-box-line" disabled={!!busy} onClick={() => setDialog("presend")} data-testid="prepare-application">{draft ? "Continue preparing" : "Prepare application"}</Button> : null}
+          {current ? <Button size="sm" variant="ghost" icon="ri-close-circle-line" disabled={!!busy} onClick={() => setCancelling(true)} data-testid="cancel-onboarding">Cancel</Button> : null}
+          {canPrepare && !embedded ? <Button size="sm" icon="ri-edit-box-line" disabled={!!busy} onClick={() => setDialog("presend")} data-testid="prepare-application">{draft ? "Continue preparing" : "Prepare application"}</Button> : null}
         </div>
       </div>
       {error ? <p role="alert" className="mt-2 text-sm text-red-700">{error}</p> : null}
@@ -159,7 +166,7 @@ export default function AgentOnboardingPanel({ business, onChanged, view = "full
           {e.actor ? ` · ${e.actor}` : ""}{detailWords(e.event, e.detail)}</li>)}</ol> : null}
       </div> : null}
     </Card>
-    {profile.length ? <Card className="mt-4 p-5" data-testid="agent-profile">
+    {profile.length && !embedded ? <Card className="mt-4 p-5" data-testid="agent-profile">
       <h2 className="font-heading text-base font-semibold text-foreground-950">Agent profile</h2>
       <p className="text-sm text-foreground-600">What the agent entered on the application form (prefilled next time).</p>
       <dl className="mt-3 grid grid-cols-1 gap-x-6 gap-y-1.5 text-sm sm:grid-cols-2">
@@ -178,6 +185,7 @@ export default function AgentOnboardingPanel({ business, onChanged, view = "full
     {dialog === "presend" && canPrepare ? <F04PresendDialog agencyId={business.id} agencyName={business.name} onClose={() => { closePresend(); void refresh(); }}
       onSent={async (m) => { closePresend(); push(m); await refresh(); }} /> : null}
     {dialog === "decline" && current ? <DeclineDialog row={current} onClose={() => setDialog(null)} onDeclined={async (m) => { setDialog(null); push(m); await refresh(); }} /> : null}
+    {cancelling && current ? <CancelOnboardingDialog row={current} onClose={() => setCancelling(false)} onDone={async (m) => { setCancelling(false); push(m); await refresh(); }} /> : null}
     {changing ? <ChangeRefereeDialog referee={changing} onClose={() => setChanging(null)} onDone={async (m) => { setChanging(null); push(m); await refresh(); }} /> : null}
     {openId ? <RequestDetail id={openId} onClose={() => setOpenId(null)} onChanged={() => void refresh()} /> : null}
   </>;
@@ -356,8 +364,10 @@ type SignatureMethod = "saved" | "drawn" | "typed";
 function SendAgreementDialog({ row, agencyId, agencyName, approve = false, onClose, onSent }: { row: OnboardingRow; agencyId: string; agencyName: string; approve?: boolean; onClose: () => void; onSent: (message: string) => Promise<void> }) {
   const [prepared, setPrepared] = useState<OnboardingPrepared | null>(null);
   const [error, setError] = useState(""); const [busy, setBusy] = useState("");
-  const [commencement, setCommencement] = useState(todayIso());
-  const [territory, setTerritory] = useState(""); const [commission, setCommission] = useState("");
+  // ACM-AGREEMENTS-ESIGN: a renewal starts from its own terms (the day after the current agreement ends, the last territory and %).
+  const renewal = !row.combined && row.stage === "references_approved" && !!row.commencementDate;
+  const [commencement, setCommencement] = useState(renewal ? String(row.commencementDate) : todayIso());
+  const [territory, setTerritory] = useState(renewal ? row.territory ?? "" : ""); const [commission, setCommission] = useState(renewal && row.commissionPercent != null ? String(row.commissionPercent) : "");
   const [adminName, setAdminName] = useState(""); const [adminPosition, setAdminPosition] = useState("");
   const [witness, setWitness] = useState(""); const [witnessPng, setWitnessPng] = useState<string | null>(null);
   const [method, setMethod] = useState<SignatureMethod>("typed"); const [png, setPng] = useState<string | null>(null); const [save, setSave] = useState(true);
@@ -377,7 +387,7 @@ function SendAgreementDialog({ row, agencyId, agencyName, approve = false, onClo
     prepareOnboarding(agencyId, row.agent.id).then((p) => {
       if (!live) return;
       setPrepared(p); setAdminName(p.admin.name); setAdminPosition(p.admin.position); setMethod(p.admin.signaturePng ? "saved" : "typed");
-      setTerritory(p.agency.profile.agent_territory ?? ""); setCommission(p.agency.profile.agent_commission_percent ?? "");
+      setTerritory((t) => t || (p.agency.profile.agent_territory ?? "")); setCommission((c) => c || (p.agency.profile.agent_commission_percent ?? ""));
     }).catch((e: Error) => { if (live) setError(e.message); });
     return () => { live = false; };
   }, [agencyId, row.agent.id]);
@@ -535,4 +545,23 @@ function ApplicationAttachments({ onboardingId }: { onboardingId: string }) {
     {files.map((file) => <Button key={file.kind} size="sm" variant="ghost" icon="ri-attachment-2" onClick={() => { setProblem(""); openApplicationAttachment(onboardingId, file.kind).catch((e: Error) => setProblem(e.message)); }}>{APPLICATION_ATTACHMENT_LABEL[file.kind] ?? file.kind}: {file.name}</Button>)}
     {problem ? <span className="text-xs text-red-700">{problem}</span> : null}
   </div>;
+}
+
+/** Cancel an open onboarding (ACM-AGREEMENTS-ESIGN, owner 2026-12-11): its open signing links are voided and it is closed, with the reason. */
+function CancelOnboardingDialog({ row, onClose, onDone }: { row: OnboardingRow; onClose: () => void; onDone: (message: string) => Promise<void> }) {
+  const [reason, setReason] = useState(""); const [working, setWorking] = useState(false); const [error, setError] = useState("");
+  const cancel = async () => {
+    setWorking(true); setError("");
+    try { const r = await cancelOnboarding(row.id, reason.trim()); await onDone(r.voided ? `Onboarding cancelled: ${r.voided} signing link${r.voided === 1 ? "" : "s"} voided.` : "Onboarding cancelled."); }
+    catch (e) { setError(e instanceof Error ? e.message : "That did not work."); } finally { setWorking(false); }
+  };
+  return <Modal open onClose={onClose} title="Cancel the onboarding"
+    footer={<div className="flex justify-end gap-2"><Button variant="outline" disabled={working} onClick={onClose}>Keep it</Button>
+      <Button variant="outline" icon="ri-close-circle-line" disabled={working || reason.trim().length < reasonMin()} onClick={() => void cancel()} data-testid="cancel-onboarding-confirm">{working ? "Cancelling…" : "Cancel the onboarding"}</Button></div>}>
+    <div className="space-y-3" data-testid="cancel-onboarding-dialog">
+      <p className="text-sm text-foreground-700">The links sent to {row.agent.name} ({row.agent.email}) stop working and nothing more is sent. You can send a new one afterwards.</p>
+      <Field label="Reason" required><TextArea rows={3} value={reason} onChange={(e) => setReason(e.target.value)} maxLength={500} placeholder="e.g. Sent to the wrong contact" data-testid="cancel-onboarding-reason" /></Field>
+      {error ? <p role="alert" className="text-sm text-red-700">{error}</p> : null}
+    </div>
+  </Modal>;
 }

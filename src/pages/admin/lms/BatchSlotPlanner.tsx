@@ -18,7 +18,8 @@ import { useDataVersion } from "@/lib/liveData";
 import { courseTrainersList } from "@/pages/admin/lib/courseTrainers";
 import { courseRooms } from "@/pages/admin/lib/courseStaffChoice";
 
-type Res = { id: string; name: string; free: boolean; why: string | null };
+type Res = { id: string; name: string; free: boolean; why: string | null; taken?: string };
+type Claim = { kind: "t" | "r"; id: string; weekday: number; start: string; end: string; batchId: string; batch: string };
 type Slot = { weekday: number; start: string; end: string; rooms: Res[]; trainers: Res[] };
 type BxClass = { id: string; session_date: string; start_time: string; end_time: string; trainer_id: string | null; room_id: string | null };
 const MON = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
@@ -94,7 +95,25 @@ export default function BatchSlotPlanner({ batchId, courseId, from, onSaved, onP
   const [starts, setStarts] = useState<string[]>(PARTS.map((p) => p.start));
   const [len, setLen] = useState(4);
   const [picked, setPicked] = useState<Set<string>>(new Set());
-  const [slots, setSlots] = useState<Slot[] | null>(null);
+  const [rawSlots, setSlots] = useState<Slot[] | null>(null);
+  // SHARED-NOT-FREE (owner 2026-12-11: "batch 1 has the same allocation of Aalap as batch 2 and the calendar allows picking them; it should
+  // show as shared, not free; show who else is using it; if someone else took it, it must be gone"): a trainer / room another batch has
+  // planned at that weekday and time (its week or its held classes: batch_week_claims) is not free here and says which batch has it.
+  // rule-policy: technical shared-not-free 2026-12-11 owner (SHARED-NOT-FREE): other batches' planned resources shown as taken; no configurable value.
+  const [claims, setClaims] = useState<Claim[]>([]);
+  useEffect(() => {
+    let live = true;
+    void supabase.rpc("batch_week_claims", { p_batch: batchId }).then(({ data, error: e }) => { if (live) setClaims(e ? [] : ((data as Claim[] | null) ?? [])); });
+    return () => { live = false; };
+  }, [batchId]);
+  const slots = useMemo(() => {
+    if (!rawSlots || !claims.length) return rawSlots;
+    const mark = (list: Res[], kind: "t" | "r", sl: Slot) => list.map((x) => {
+      const c = claims.find((y) => y.kind === kind && y.id === x.id && y.weekday === sl.weekday && toMin(y.start) < toMin(sl.end) && toMin(y.end) > toMin(sl.start));
+      return c ? { ...x, free: false, taken: c.batch, why: `Shared: ${c.batch} has ${kind === "t" ? "this trainer" : "this room"} ${DAYS[c.weekday - 1]} ${clock(c.start)}–${clock(c.end)}` } : x;
+    });
+    return rawSlots.map((sl) => ({ ...sl, trainers: mark(sl.trainers, "t", sl), rooms: mark(sl.rooms, "r", sl) }));
+  }, [rawSlots, claims]);
   const [checking, setChecking] = useState(false);
   const [error, setError] = useState("");
   const [saving, setSaving] = useState(false);
@@ -202,7 +221,7 @@ export default function BatchSlotPlanner({ batchId, courseId, from, onSaved, onP
       // rule-policy: technical class-staff-first 2026-12-10 owner (CLASS-STAFF-FIRST): display order of saved values; no configurable value.
       for (const x of w.sessions) { const k = key(x.weekday, partOf(x.startTime));
         as[k] = { t: top(real[k]?.t) ?? x.trainerId ?? def.default_trainer_id ?? "", r: top(real[k]?.r) ?? x.roomId ?? def.room_id ?? "" }; }
-      setPicked(k); setAssign(as);
+      setPicked(k); setAssign(as); setSavedAs(as);
       setSavedKey(keyOf(k, st, as));
     });
   }, [batchId, assignMode]);
@@ -263,9 +282,11 @@ export default function BatchSlotPlanner({ batchId, courseId, from, onSaved, onP
   [picked, slots, useT, useR]);
   const freeIn = (s: Slot | undefined, kind: "t" | "r", id: string) => !!s && !!id && (kind === "t" ? s.trainers : s.rooms).some((x) => x.id === id && x.free);
   // every picked box keeps a free trainer and room: the one picked for all if free there, else the one used most, else the first free
-  // on a running batch nothing is filled in silently: a class without a trainer or room shows red until one is picked (TRAINER-MISSING-RED)
+  // SUGGEST-FREE-STAFF (owner 2026-12-11: "show picked by AI which is available, the user can select others too, don't show red"; replaces
+  // TRAINER-MISSING-RED): on every batch a picked box with no trainer / room, or a busy one, gets a free one suggested (marked Suggested until saved).
+  // rule-policy: technical suggest-free-staff 2026-12-11 owner (SUGGEST-FREE-STAFF): suggestion only, saved by the admin; the database checks it. No configurable value.
   useEffect(() => {
-    if (!slots || !assignMode) return;
+    if (!slots) return;
     setAssign((cur) => {
       const next: Record<string, { t: string; r: string }> = {};
       const most = (kind: "t" | "r") => { const n = new Map<string, number>(); for (const v of Object.values(cur)) if (v[kind]) n.set(v[kind], (n.get(v[kind]) ?? 0) + 1); return [...n.entries()].sort((x, y) => y[1] - x[1]).map((x) => x[0]); };
@@ -277,7 +298,10 @@ export default function BatchSlotPlanner({ batchId, courseId, from, onSaved, onP
       for (const b of boxes) { const c = cur[b.k] ?? { t: "", r: "" }; next[b.k] = { t: pickFor(b.s, "t", c.t, ""), r: pickFor(b.s, "r", c.r, "") }; }
       return JSON.stringify(next) === JSON.stringify(cur) ? cur : next;
     });
-  }, [boxes, slots, assignMode]);
+  }, [boxes, slots]);
+  // what the database has: a box whose trainer / room differs from it is a suggestion not saved yet
+  const [savedAs, setSavedAs] = useState<Record<string, { t: string; r: string }>>({});
+  const suggested = (k: string, kind: "t" | "r") => !assignMode && !!assign[k]?.[kind] && assign[k]?.[kind] !== savedAs[k]?.[kind];
   const boxOk = (k: string, s: Slot | undefined) => freeIn(s, "t", assign[k]?.t ?? "") && freeIn(s, "r", assign[k]?.r ?? "");
   // STAFF-DROPDOWNS: every trainer and room of the course, with the picked boxes it is free in (or why not)
   const status = useMemo(() => {
@@ -330,7 +354,7 @@ export default function BatchSlotPlanner({ batchId, courseId, from, onSaved, onP
     const { error: e } = await supabase.rpc("batch_week_save", { p_batch: batchId, p_week: sessions });
     setSaving(false);
     if (e) { setError(e.message); return false; }
-    setSavedKey(keyOf(picked, starts, as));
+    setSavedKey(keyOf(picked, starts, as)); setSavedAs(as);
     setNotice(`Week saved: ${sessions.length} class${sessions.length === 1 ? "" : "es"} a week, ${hours} h.`);
     onSaved?.();
     return true;
@@ -377,8 +401,8 @@ export default function BatchSlotPlanner({ batchId, courseId, from, onSaved, onP
     </div> : null}
     {courseDrawer === "trainers" && courseId ? <CourseTrainersDrawer courseId={courseId} onClose={() => { setCourseDrawer(""); setLocal(null); setAgain((n) => n + 1); }} /> : null}
     {courseDrawer === "rooms" && courseId ? <CourseRoomsDrawer courseId={courseId} onClose={() => { setCourseDrawer(""); setLocal(null); setAgain((n) => n + 1); }} /> : null}
-    <p className="text-xs text-foreground-600">Click the boxes the batch should use: <span className="font-semibold text-emerald-800">green</span> = a trainer and a room are free there for 12 weeks,
-      <span className="font-semibold text-red-700"> red</span> = why not. A picked box&rsquo;s <b>Change trainer / room</b> sets that class on its own.</p>
+    <p className="text-xs text-foreground-600">Click the boxes the batch should use: <span className="font-semibold text-emerald-800">green</span> = a trainer and a room are free there for 12 weeks, grey = busy (with why).
+      Each picked box gets a free trainer and room <span className="font-semibold text-violet-700">suggested</span>; change any with <b>Change trainer / room</b>, then save.</p>
     <div className="flex flex-wrap items-center gap-3 text-xs">
       <label className="inline-flex items-center gap-1.5 font-semibold text-foreground-700">Class length
         <select value={len} onChange={(e) => setLen(Number(e.target.value))} className={sel}>{[2, 3, 4, 5, 6].map((h) => <option key={h} value={h}>{h} h</option>)}</select></label>
@@ -404,24 +428,24 @@ export default function BatchSlotPlanner({ batchId, courseId, from, onSaved, onP
           const inBatch = !!week.sessions.some((x) => x.weekday === d + 1 && partOf(x.startTime) === p);
           // ON-THIS-CLASS (owner 2026-12-10: "it shows FREE with Hardik's name and his room, which makes no sense: Hardik and Room 8.1 have this
           // class"): the trainer / room the class has is tagged On this class (blue); the others Free (green) or Busy (red) for that time.
-          const line = (r: Res, kind: "trainer" | "room") => { const mineHere = on && assign[key(d + 1, p)]?.[kind === "trainer" ? "t" : "r"] === r.id;
+          const line = (r: Res, kind: "trainer" | "room") => { const mineHere = on && assign[key(d + 1, p)]?.[kind === "trainer" ? "t" : "r"] === r.id, sugg = mineHere && suggested(key(d + 1, p), kind === "trainer" ? "t" : "r");
             return <li key={`${kind}${r.id}`} className={`flex items-start gap-1 ${mineHere ? "-mx-0.5 rounded bg-sky-100 px-0.5 ring-1 ring-sky-300" : ""}`}>
             <i className={`${kind === "trainer" ? "ri-user-star-line" : "ri-door-open-line"} mt-px ${mineHere ? "text-sky-700" : "text-foreground-500"}`} aria-hidden="true" />
-            <span className="min-w-0 flex-1"><span className={`float-right ml-1 rounded px-1 text-[9px] font-bold uppercase text-white ${mineHere ? "bg-sky-700" : r.free ? "bg-emerald-600" : "bg-red-600"}`}>{mineHere ? "On this class" : r.free ? "Free" : "Busy"}</span>
+            <span className="min-w-0 flex-1"><span className={`float-right ml-1 rounded px-1 text-[9px] font-bold uppercase ${mineHere ? (sugg ? "bg-violet-600 text-white" : "bg-sky-700 text-white") : r.free ? "bg-emerald-600 text-white" : r.taken ? "bg-amber-200 text-amber-950" : "bg-background-300 text-foreground-700"}`} title={r.taken ? r.why ?? "" : undefined}>{mineHere ? (sugg ? "Suggested" : "On this class") : r.free ? "Free" : r.taken ? `Shared · ${r.taken}` : "Busy"}</span>
               <span className="font-semibold">{r.name}</span>
-              {!mineHere && !r.free ? <span className="block text-[10px] leading-tight text-red-800">{(r.why ?? "").replace(/^\d\d \w{3}: /, "")}</span> : null}</span></li>; };
+              {!mineHere && !r.free ? <span className="block text-[10px] leading-tight text-foreground-500">{(r.why ?? "").replace(/^\d\d \w{3}: /, "")}</span> : null}</span></li>; };
           const k = key(d + 1, p), mine = on ? assign[k] : undefined, okHere = on ? boxOk(k, s) : good;
           return <td key={d} className="align-top"><div className="space-y-1">
             <button type="button" onClick={() => toggle(d + 1, p)} disabled={!s || (!good && !on) || capped} aria-pressed={on} data-testid="slot-box"
               title={good ? `Free: ${freeT.map((t) => t.name).join(", ")} · ${freeR.map((r) => r.name).join(", ")}` : why.join("\n")}
               className={`flex min-h-28 w-full flex-col gap-1 rounded-lg border p-1.5 text-left text-[11px] transition ${!s ? (on ? "border-primary-400 bg-primary-50" : "border-background-200 bg-background-50")
-                : on ? (okHere ? "border-emerald-600 bg-emerald-50 ring-2 ring-emerald-500" : "border-red-500 bg-red-50 ring-2 ring-red-400")
-                : capped ? "cursor-not-allowed border-background-200 bg-background-50 opacity-50" : good ? "border-emerald-300 bg-white hover:border-emerald-500" : "cursor-not-allowed border-red-200 bg-red-50/50"}`}>
+                : on ? (okHere ? "border-emerald-600 bg-emerald-50 ring-2 ring-emerald-500" : "border-amber-400 bg-amber-50 ring-2 ring-amber-300")
+                : capped ? "cursor-not-allowed border-background-200 bg-background-50 opacity-50" : good ? "border-emerald-300 bg-white hover:border-emerald-500" : "cursor-not-allowed border-background-200 bg-background-50 text-foreground-500"}`}>
               <span className="flex items-center justify-between gap-1">
                 <b className="text-foreground-900">{clock(starts[p])}–{clock(addH(starts[p], len))}</b>
-                {on ? <span className={`rounded px-1 text-[10px] font-bold text-white ${okHere || !s ? "bg-emerald-600" : "bg-red-600"}`}>Picked</span>
+                {on ? <span className={`rounded px-1 text-[10px] font-bold text-white ${okHere || !s ? "bg-emerald-600" : "bg-amber-600"}`}>{suggested(k, "t") || suggested(k, "r") ? "Suggested" : "Picked"}</span>
                   : capped ? <span className="rounded bg-background-200 px-1 text-[10px] font-bold text-foreground-600">Week full</span>
-                  : s ? <span className={`rounded px-1 text-[10px] font-bold ${good ? "bg-emerald-100 text-emerald-800" : "bg-red-100 text-red-800"}`}>{good ? "Free" : "No go"}</span> : null}
+                  : s ? <span className={`rounded px-1 text-[10px] font-bold ${good ? "bg-emerald-100 text-emerald-800" : "bg-background-200 text-foreground-600"}`}>{good ? "Free" : "Not free"}</span> : null}
               </span>
               {inBatch ? <span className="text-[10px] font-semibold text-primary-700"><i className="ri-calendar-check-line mr-0.5" aria-hidden="true" />In this batch now</span> : null}
               {/* TRAINER-MISSING-RED (owner 2026-12-10: "trainer missing: properly show the calendar view with the error"): a class of the batch with no trainer / room says so. */}
@@ -430,15 +454,15 @@ export default function BatchSlotPlanner({ batchId, courseId, from, onSaved, onP
                 const tOff = !!a.t && !s.trainers.some((x) => x.id === a.t), rOff = !!a.r && !s.rooms.some((x) => x.id === a.r);
                 const tBad = !a.t ? "No trainer" : tOff ? "Trainer not on this course" : !freeIn(s, "t", a.t) ? "Trainer busy" : "";
                 const rBad = !a.r ? "No room" : rOff ? "Room not on this course" : !freeIn(s, "r", a.r) ? "Room busy" : "";
-                return [tBad, rBad].filter(Boolean).map((t) => <span key={t} className="rounded bg-red-600 px-1 py-0.5 text-[10px] font-bold text-white" data-testid="slot-box-missing">
+                return [tBad, rBad].filter(Boolean).map((t) => <span key={t} className="rounded bg-amber-100 px-1 py-0.5 text-[10px] font-bold text-amber-900" data-testid="slot-box-missing">
                   <i className="ri-error-warning-line mr-0.5" aria-hidden="true" />{t}</span>); })() : null}
               {!s ? <span className="text-[10px] text-foreground-400">{checking ? "Checking…" : "Not checked yet"}</span>
-                : <ul className="space-y-0.5 text-foreground-800">{s.trainers.length ? s.trainers.map((t) => line(t, "trainer")) : <li className="text-red-800">No trainer on this course</li>}
-                  {s.rooms.length ? s.rooms.map((r) => line(r, "room")) : <li className="text-red-800">No room on this course</li>}</ul>}
-              {on && s && !good ? <span className="mt-auto font-semibold text-red-800">Click to drop</span> : null}
+                : <ul className="space-y-0.5 text-foreground-800">{s.trainers.length ? s.trainers.map((t) => line(t, "trainer")) : <li className="text-foreground-500">No trainer on this course</li>}
+                  {s.rooms.length ? s.rooms.map((r) => line(r, "room")) : <li className="text-foreground-500">No room on this course</li>}</ul>}
+              {on && s && !good ? <span className="mt-auto font-semibold text-amber-800">Click to drop</span> : null}
             </button>
             {on && s ? <button type="button" onClick={() => openBox(k)} data-testid="slot-box-change"
-              className={`flex w-full items-center justify-center gap-1 rounded-md border px-1 py-0.5 text-[11px] font-semibold ${okHere ? "border-emerald-300 bg-white text-emerald-800 hover:bg-emerald-50" : "border-red-300 bg-red-50 text-red-800"}`}>
+              className={`flex w-full items-center justify-center gap-1 rounded-md border px-1 py-0.5 text-[11px] font-semibold ${okHere ? "border-emerald-300 bg-white text-emerald-800 hover:bg-emerald-50" : "border-amber-300 bg-amber-50 text-amber-900"}`}>
               <i className="ri-edit-line" aria-hidden="true" />{okHere ? "Change trainer / room" : "Pick a free trainer / room"}</button> : null}
           </div></td>;
         })}
@@ -450,10 +474,11 @@ export default function BatchSlotPlanner({ batchId, courseId, from, onSaved, onP
       <Button icon="ri-arrow-right-line" disabled={saving || !allOk || overlap || (target != null && hours !== target)} onClick={() => void next()} data-testid="slot-next">
         {saving ? "Saving the week…" : keyOf(picked, starts, assign) !== savedKey ? "Save these times and pick the students" : "Next: pick the students"}</Button>
       {target != null && hours !== target ? <span className="text-xs text-foreground-600">Pick boxes adding up to {target} h ({week.calendar === "coe" ? "CoE" : "VoE"} week).</span>
-        : !allOk && picked.size ? <span className="text-xs text-red-700">Give every picked box a free trainer and room.</span> : null}
+        : !allOk && picked.size ? <span className="text-xs text-amber-800">Give every picked box a free trainer and room.</span> : null}
     </div> : <div className="flex flex-wrap items-center gap-2">
-      <Button icon="ri-save-line" disabled={saving || !allOk || overlap || (target != null && hours !== target)}
-        onClick={() => void save()} data-testid="slot-save">{saving ? "Saving…" : "Use these times"}</Button>
+      {/* // rule-policy: technical one-click-confirm 2026-12-11 owner (ONE-CLICK-CONFIRM): the button says when the shown week is the saved one; display only. */}
+      <Button icon={keyOf(picked, starts, assign) === savedKey && !saving ? "ri-check-line" : "ri-save-line"} disabled={saving || !allOk || overlap || (target != null && hours !== target) || keyOf(picked, starts, assign) === savedKey}
+        onClick={() => void save()} data-testid="slot-save">{saving ? "Saving…" : keyOf(picked, starts, assign) === savedKey ? "Times saved" : "Use these times"}</Button>
       {target != null && hours !== target ? <span className="text-xs text-foreground-600">Pick boxes adding up to {target} h ({week.calendar === "coe" ? "CoE" : "VoE"} week).</span> : null}
     </div>}
     {boxOf ? (() => {
@@ -463,7 +488,8 @@ export default function BatchSlotPlanner({ batchId, courseId, from, onSaved, onP
       // trainer and room picked here (both on the course and free); one no longer on the course is never kept, so a change is due then too.
       const one = !onPick && bxScope === "one", cls = one ? bxClasses.find((c) => c.id === bxClass) : undefined;
       const day = cls && dayBusy?.date === cls.session_date ? dayBusy : null;
-      const was = cls ? { t: cls.trainer_id ?? "", r: cls.room_id ?? "" } : assign[boxOf] ?? { t: "", r: "" };
+      // SUGGEST-FREE-STAFF: a suggested trainer / room is a change against what is saved
+      const was = cls ? { t: cls.trainer_id ?? "", r: cls.room_id ?? "" } : (onPick ? assign[boxOf] : savedAs[boxOf]) ?? { t: "", r: "" };
       const wasOff = !!s && ((!!was.t && !s.trainers.some((x) => x.id === was.t)) || (!!was.r && !s.rooms.some((x) => x.id === was.r)));
       const changed = !onPick && (bx.t !== was.t || bx.r !== was.r || wasOff);
       // one class: free on that date only (ONE-CLASS-DAY); every week: free for the 12 weeks
@@ -475,7 +501,12 @@ export default function BatchSlotPlanner({ batchId, courseId, from, onSaved, onP
       const pickClass = (c: BxClass) => { setBxClass(c.id); setBx({ t: onCourse("t", c.trainer_id) ? c.trainer_id! : "", r: onCourse("r", c.room_id) ? c.room_id! : "" }); };
       const pickScope = (v: "weekly" | "one") => { setBxScope(v); setBxClass(""); const a = assign[boxOf] ?? { t: "", r: "" };
         setBx({ t: onCourse("t", a.t) ? a.t : "", r: onCourse("r", a.r) ? a.r : "" }); };
+      // NO-CLASSES-WEEK (owner 2026-12-11: "Save for 0 classes"): a batch with no class booked at this time yet (a new batch waiting for its
+      // first student keeps its classes on hold) gets the trainer and room in its week (batch_week_save), so its classes get them when they come.
+      // rule-policy: technical no-classes-week 2026-12-11 owner (NO-CLASSES-WEEK): the existing batch_week_save; no configurable value.
+      const toWeek = !one && !bxClasses.length;
       const apply = async () => {
+        if (toWeek) { const as = { ...assign, [boxOf]: bx }; if (await save(as)) { setAssign(as); setBoxOf(null); } return; }
         setBxBusy(true); setError("");
         // ONLY-THIS-DAY (owner 2026-12-10: "only Monday needs to change, not daily"): "every Mon 9am" changes each upcoming Monday 9am class
         // one by one (batch_resources_set, scope class); the other days and the batch's own trainer / room are not touched.
@@ -488,7 +519,7 @@ export default function BatchSlotPlanner({ batchId, courseId, from, onSaved, onP
           changed += (data as { classes: number }).classes ?? 0;
         }
         setBxBusy(false);
-        if (bxScope === "weekly") setAssign((cur) => ({ ...cur, [boxOf]: bx })); // one class leaves the weekly box as it is
+        if (bxScope === "weekly") { setAssign((cur) => ({ ...cur, [boxOf]: bx })); setSavedAs((cur) => ({ ...cur, [boxOf]: bx })); } // one class leaves the weekly box as it is
         const c = bxClasses.find((x) => x.id === bxClass);
         setNotice(bxScope === "one" ? `${changed ? "Changed" : "No change to"} the class on ${c ? new Date(`${c.session_date}T00:00:00Z`).toLocaleDateString("en-AU", { weekday: "short", day: "numeric", month: "short", year: "numeric", timeZone: "UTC" }) : "that day"}; the other weeks stay as they are.`
           : `Changed ${changed} ${DAYS[wd - 1]} ${clock(starts[p])} class${changed === 1 ? "" : "es"}; the other days stay as they are.`);
@@ -498,10 +529,10 @@ export default function BatchSlotPlanner({ batchId, courseId, from, onSaved, onP
         <legend className="mb-1 text-sm font-semibold text-foreground-900">{title}</legend>
         {list.map((x) => { const f = freeX(kind, x), why = whyX(kind, x);
           // rule-policy: technical one-class-view 2026-12-10 owner (ONE-CLASS-DAY): display of the drawer; no configurable value.
-          return <label key={x.id} className={`flex items-start gap-2 rounded-lg border px-3 py-2 text-sm ${f === false ? "cursor-not-allowed border-red-200 bg-red-50 text-foreground-500"
+          return <label key={x.id} className={`flex items-start gap-2 rounded-lg border px-3 py-2 text-sm ${f === false ? "cursor-not-allowed border-background-200 bg-background-50 text-foreground-500"
             : f === null ? "cursor-wait border-background-200 text-foreground-500" : cur[kind] === x.id ? "border-emerald-500 bg-emerald-50" : "cursor-pointer border-background-200 hover:bg-background-50"}`} data-testid={`slot-drawer-${kind === "t" ? "trainer" : "room"}`}>
             <input type="radio" name={`${boxOf}-${kind}`} className="mt-0.5" checked={cur[kind] === x.id} disabled={f !== true} onChange={() => pickIt(kind, x.id)} />
-            <span className="min-w-0 flex-1"><b className="text-foreground-900">{x.name}</b> <span className={f ? "text-emerald-800" : f === null ? "text-foreground-500" : "text-red-800"}>{f === null ? "· checking that date…" : f ? "· free" : `· busy: ${(why ?? "").replace(/^\d\d \w{3}: /, "")}`}</span></span>
+            <span className="min-w-0 flex-1"><b className="text-foreground-900">{x.name}</b> <span className={f ? "text-emerald-800" : "text-foreground-500"}>{f === null ? "· checking that date…" : f ? "· free" : `· busy: ${(why ?? "").replace(/^\d\d \w{3}: /, "")}`}</span></span>
             {!onPick && was[kind] === x.id ? <span className="shrink-0 rounded bg-sky-100 px-1.5 text-[10px] font-bold uppercase text-sky-800">{one ? "On this class now" : "On these classes now"}</span> : null}</label>; })}
         {!list.length ? <p className="text-sm text-red-800">None on this course yet.</p> : null}
       </fieldset>;
@@ -521,7 +552,7 @@ export default function BatchSlotPlanner({ batchId, courseId, from, onSaved, onP
           <p className="mb-2 text-sm font-semibold text-foreground-900">What do you want to change?</p>
           <div className="grid gap-2 sm:grid-cols-2" data-testid="slot-drawer-scope">
             {/* // rule-policy: technical one-class-view 2026-12-10 owner (ONE-CLASS-DAY): wording of the drawer; no configurable value. */}
-            {scopeCard("weekly", "ri-repeat-line", `Every ${DAYS[wd - 1]} ${clock(starts[p])} class`, `${bxClasses.length} upcoming class${bxClasses.length === 1 ? "" : "es"} from now on; other days stay as they are.`)}
+            {scopeCard("weekly", "ri-repeat-line", `Every ${DAYS[wd - 1]} ${clock(starts[p])} class`, bxClasses.length ? `${bxClasses.length} upcoming class${bxClasses.length === 1 ? "" : "es"} from now on; other days stay as they are.` : "No class booked yet: saved in the batch's week, its classes get it when they come.")}
             {scopeCard("one", "ri-calendar-event-line", "One class only", "Pick the date; every other week stays as it is.")}
           </div>
         </div> : null}
@@ -561,7 +592,7 @@ export default function BatchSlotPlanner({ batchId, courseId, from, onSaved, onP
         </> : null}
         {!onPick && showStaff && changed && bx.t && bx.r ? <div className="mt-4 rounded-lg border border-primary-200 bg-primary-50 p-3 text-sm" data-testid="slot-drawer-summary">
           {/* // rule-policy: technical one-class-view 2026-12-10 owner (ONE-CLASS-DAY): wording of the drawer; no configurable value. */}
-          <p className="mb-1 font-semibold text-foreground-900">{one && cls ? `What changes on ${dayLabel(cls.session_date)}` : `What changes on ${bxClasses.length} ${DAYS[wd - 1]} class${bxClasses.length === 1 ? "" : "es"}`}</p>
+          <p className="mb-1 font-semibold text-foreground-900">{toWeek ? `What changes in the week (${DAYS[wd - 1]} ${clock(starts[p])})` : one && cls ? `What changes on ${dayLabel(cls.session_date)}` : `What changes on ${bxClasses.length} ${DAYS[wd - 1]} class${bxClasses.length === 1 ? "" : "es"}`}</p>
           {(["t", "r"] as const).map((k) => <p key={k} className="flex flex-wrap items-center gap-1 text-foreground-800">
             <span className="w-14 text-xs font-semibold uppercase text-foreground-500">{k === "t" ? "Trainer" : "Room"}</span>
             {bx[k] === was[k] ? <span>{nameOf(k, bx[k])} <span className="text-foreground-500">(stays)</span></span>
@@ -570,8 +601,8 @@ export default function BatchSlotPlanner({ batchId, courseId, from, onSaved, onP
         {!onPick && error ? <p role="alert" className="mt-2 text-xs font-semibold text-red-700">{error}</p> : null}
         <div className="mt-4">{onPick ? <Button icon="ri-check-line" onClick={() => setBoxOf(null)} disabled={!boxOk(boxOf, s)}>Done</Button>
           : <Button icon="ri-save-line" data-testid="slot-drawer-save" onClick={() => void apply()}
-              disabled={saving || bxBusy || !changed || !free("t", bx.t) || !free("r", bx.r) || (one && !cls) || (!one && !bxClasses.length)}>
-              {saving || bxBusy ? "Saving…" : one ? (cls ? `Save for ${dayLabel(cls.session_date)}` : "Pick a class first") : `Save for ${bxClasses.length} class${bxClasses.length === 1 ? "" : "es"}`}</Button>}</div>
+              disabled={saving || bxBusy || !changed || !free("t", bx.t) || !free("r", bx.r) || (one && !cls)}>
+              {saving || bxBusy ? "Saving…" : toWeek ? "Save to the week" : one ? (cls ? `Save for ${dayLabel(cls.session_date)}` : "Pick a class first") : `Save for ${bxClasses.length} class${bxClasses.length === 1 ? "" : "es"}`}</Button>}</div>
       </Drawer>;
     })() : null}
   </div>;

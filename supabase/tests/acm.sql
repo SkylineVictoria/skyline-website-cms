@@ -7,7 +7,7 @@ do $hosted_guard$ begin if (select system_identifier from pg_control_system()) =
 -- denial, the CEO's cross-agency reassignment (RTO Manager then CEO) and the client clarifications of 10 Dec (Q2 recovery authority,
 -- Q3 cycles and invoice terms, Q4 AUD, Q10 Standard 4 previous-study rule with its own UAT cases). Fixtures only; rolled back.
 -- Run: node scripts/lab/staff-lab.mjs sql
-select plan(235);
+select plan(308);
 
 create temp table t(k text primary key, v text);
 grant all on t to public;
@@ -136,8 +136,13 @@ select ('8ea00000-0000-0000-0000-0000000000' || lpad(k::text, 2, '0'))::uuid, '1
        case k when 1 then current_date - 200 when 4 then date '2026-03-01' else current_date - 10 end
 from generate_series(1, 9) k;
 -- E2: a plan of five tuition instalments of 1,150 (I1..I5) and an initial-fees invoice (enrolment 250, materials 750, late fee 50)
-insert into public.student_payment_plans(id, student_id, intake_enrolment_id, course_id, plan_name, total_cents, commencement_date, status)
-values ('9fa00000-0000-0000-0000-000000000002', 'e8a00000-0000-0000-0000-000000000002', '8ea00000-0000-0000-0000-000000000002', 'course-acm', 'ZZ ACM plan', 575000, current_date - 10, 'active');
+insert into public.student_payment_plans(id, student_id, intake_enrolment_id, course_id, plan_name, total_cents, commencement_date, status, commission_eligible)
+values ('9fa00000-0000-0000-0000-000000000002', 'e8a00000-0000-0000-0000-000000000002', '8ea00000-0000-0000-0000-000000000002', 'course-acm', 'ZZ ACM plan', 575000, current_date - 10, 'active', true);
+-- COMMISSION-IN-PLANS: every other student has a plan with Commission eligible = Yes (their receipts are not on an instalment: the plan's switch decides)
+insert into public.student_payment_plans(id, student_id, intake_enrolment_id, course_id, plan_name, total_cents, commencement_date, status, commission_eligible)
+select ('9fa00000-0000-0000-0000-0000000001' || lpad(k::text, 2, '0'))::uuid, ('e8a00000-0000-0000-0000-0000000000' || lpad(k::text, 2, '0'))::uuid,
+       ('8ea00000-0000-0000-0000-0000000000' || lpad(k::text, 2, '0'))::uuid, 'course-acm', 'ZZ ACM plan ' || k, 115000, current_date - 10, 'active', true
+from unnest(array[1, 3, 4, 5, 6, 7, 8, 9]) k;
 insert into public.student_invoices(id, student_id, intake_enrolment_id, course_id, invoice_number, invoice_date, due_date, currency, total_cents, paid_cents, balance_cents, source, kind)
 select ('f8a00000-0000-0000-0000-0000000000' || lpad(k::text, 2, '0'))::uuid, 'e8a00000-0000-0000-0000-000000000002', '8ea00000-0000-0000-0000-000000000002', 'course-acm',
        'ZZACM-INV-' || k, current_date - 10, current_date, 'aud', case when k = 6 then 105000 else 115000 end, case when k = 6 then 105000 else 115000 end, 0, 'manual',
@@ -149,9 +154,9 @@ insert into public.student_invoice_items(invoice_id, description, fee_type, quan
  ('f8a00000-0000-0000-0000-000000000006', 'Enrolment fee', 'enrolment', 1, 25000, 25000, 1),
  ('f8a00000-0000-0000-0000-000000000006', 'Material fee', 'materials', 1, 75000, 75000, 2),
  ('f8a00000-0000-0000-0000-000000000006', 'Late fee', 'late_fee', 1, 5000, 5000, 3);
-insert into public.payment_plan_instalments(id, plan_id, seq, amount_cents, issue_date, due_date, invoice_id, stage, kind)
+insert into public.payment_plan_instalments(id, plan_id, seq, amount_cents, issue_date, due_date, invoice_id, stage, kind, commission_eligible)
 select ('7fa00000-0000-0000-0000-0000000000' || lpad(k::text, 2, '0'))::uuid, '9fa00000-0000-0000-0000-000000000002', k, 115000, current_date - 10, current_date,
-       ('f8a00000-0000-0000-0000-0000000000' || lpad(k::text, 2, '0'))::uuid, 'paid', 'tuition'
+       ('f8a00000-0000-0000-0000-0000000000' || lpad(k::text, 2, '0'))::uuid, 'paid', 'tuition', true
 from generate_series(1, 5) k;
 -- one tuition invoice each for E1, E3 (agency B) and E4..E9 (no plan: the invoice kind decides the category)
 insert into public.student_invoices(id, student_id, intake_enrolment_id, course_id, invoice_number, invoice_date, due_date, currency, total_cents, paid_cents, balance_cents, source, kind)
@@ -266,16 +271,21 @@ select pg_temp.put('txA', public.acm_tax_save(pg_temp.v('A'), '{"treatment": "ex
   "evidence": "ABN Lookup: GST registered from 2019"}')->>'id');
 select pg_temp.as_postgres();
 select is((select status || ':' || treatment || ':' || abn from public.acm_tax_profiles where id = pg_temp.v('txA')), 'verified:exclusive:51824753556', 'UAT-008 the Accountant verified A: GST exclusive 10%');
-select is(public.acm_eligibility_for('course-acm', null, null)->>'enabled', 'false', 'UAT-004 / BR-004 a qualification is not commissionable by default (OFF)');
+-- COMMISSION-IN-PLANS (owner 2026-12-11): eligibility is the payment plan's switch (library plan -> student plan -> instalments)
+select is((select column_default from information_schema.columns where table_schema = 'public' and table_name = 'payment_plan_templates' and column_name = 'commission_eligible'), 'false',
+  'UAT-004 / BR-004 a library plan is not commission eligible unless it is set (No, as the old qualification default OFF)');
+select is((select string_agg(commission_eligible::text, ',' order by seq) from public.payment_plan_instalments where plan_id = '9fa00000-0000-0000-0000-000000000002'), 'true,true,true,true,true',
+  'UAT-004 E2''s plan has Commission eligible = Yes on every instalment');
 select pg_temp.as_user(pg_temp.v('u_acct'));
-select matches(pg_temp.probe($$select public.acm_eligibility_set('qualification', 'course-acm', true, null, 'x')$$), '^refused', 'PER the Accountant cannot change eligibility');
+select matches(pg_temp.probe(format($$select public.acm_instalment_commission_set(%L, 'this', false, 'Not commissionable')$$, pg_temp.s('i3'))), '^refused', 'PER the Accountant cannot turn commission off');
 select pg_temp.as_user(pg_temp.v('u_rto'));
-select public.acm_eligibility_set('qualification', 'course-acm', true, null, 'ACM Test Course is commissionable under the agreements');
-select matches(pg_temp.probe($$select public.acm_eligibility_set('instalment', '7fa00000-0000-0000-0000-000000000003', false, null, 'Third instalment onward')$$),
-  '^refused: Choose the non-commission reason', 'BR-005 turning commission off needs an NC reason');
-select public.acm_eligibility_set('instalment', pg_temp.s('i3'), false, 'NC04', 'Third instalment is not commissionable');
+select matches(pg_temp.probe($$select public.acm_eligibility_set('qualification', 'course-acm', true, null, 'Commissionable')$$), '^refused: Commission eligibility is set on the payment plan now',
+  'PLANS the qualification / enrolment / instalment eligibility action is retired');
+select matches(pg_temp.probe(format($$select public.acm_instalment_commission_set(%L, 'this', false, ' ')$$, pg_temp.s('i3'))), '^refused: Give the reason',
+  'BR-005 turning commission off needs a reason');
+select public.acm_instalment_commission_set(pg_temp.v('i3'), 'this', false, 'Third instalment is not commissionable');
 select pg_temp.as_postgres();
-select is(public.acm_eligibility_for('course-acm', pg_temp.v('e2'), pg_temp.v('i2'))->>'scope', 'qualification', 'UAT-004 instalment 2 inherits the qualification switch');
+select is(public.acm_eligibility_for('course-acm', pg_temp.v('e2'), pg_temp.v('i2'))->>'enabled', 'true', 'UAT-004 instalment 2 keeps the plan''s switch');
 select is(public.acm_eligibility_for('course-acm', pg_temp.v('e2'), pg_temp.v('i3'))->>'enabled', 'false', 'UAT-004 instalment 3 is switched off by the RTO Manager');
 -- Standard 4 (client Q10): international students stay on compliance hold until assessed; the RTO Manager documents E1-E3
 select is(public.acm_regulatory_outcome(pg_temp.v('e2'))->>'result', 'pending', 'Q10 unverified rule, no documented assessment: commission on compliance hold');
@@ -569,7 +579,7 @@ select is((select eligibility_status || ':' || hold_reason from pg_temp.txn('alt
 select pg_temp.as_user(pg_temp.v('u_ceo'));
 select public.acm_rate_confirm(pg_temp.v('rvB'), null, null);
 select pg_temp.as_postgres();
-select is((select eligibility_status || ':' || hold_reason from pg_temp.txn('alt3')), 'held:Tax profile pending accountant confirmation', 'tax settings stay "pending accountant confirmation" until verified');
+select is((select eligibility_status || ':' || hold_reason from pg_temp.txn('alt3')), 'held:GST choice pending: the CEO sets it with the commission rate', 'a rate without a GST choice stays held until the GST choice is set');
 select pg_temp.as_user(pg_temp.v('u_acct'));
 select public.acm_tax_verify(pg_temp.v('txB'), 'ABN Lookup: no GST registration');
 select pg_temp.as_postgres();
@@ -851,6 +861,12 @@ insert into public.agency_onboarding(id, agency_id, agent_id, request_id, kind, 
  ('c9a00000-0000-0000-0000-000000000005', 'c8a00000-0000-0000-0000-000000000005', 'c9b00000-0000-0000-0000-000000000005', 'c9c00000-0000-0000-0000-000000000005', 'business', 2, null, null, '{}', '2026-01-01', '2027-12-31'),
  ('c9a00000-0000-0000-0000-000000000006', 'c8a00000-0000-0000-0000-000000000006', 'c9b00000-0000-0000-0000-000000000006', 'c9c00000-0000-0000-0000-000000000006', 'business', 2, null, null, '{"agent_gst_registered": "No"}', '2026-01-01', '2027-12-31');
 update public.agency_onboarding set signed_at = '2026-01-02 10:00+11' where id::text like 'c9a00000-%';
+-- ACM-AGREEMENTS-ESIGN: the agency's own signature is not an agreement in force; the version comes when SLIT has signed too (status 'signed')
+select is((select count(*)::int from public.acm_agreements where agency_id::text like 'c8a00000-0000-0000-0000-00000000000_' and onboarding_id::text like 'c9a00000-%'), 0,
+  'ESIGN the agency signing its P06 alone makes no agreement version (SLIT has not signed)');
+update public.agency_onboarding set status = 'signed' where id::text like 'c9a00000-%';
+select is((select count(*)::int from public.acm_agreements where onboarding_id::text like 'c9a00000-%' and base_status = 'active'), 3, 'ESIGN a fully signed P06 creates and activates its agreement version');
+select is((select string_agg(distinct recovery_authority, ',') from public.acm_agreements where onboarding_id::text like 'c9a00000-%'), 'unclear', 'ESIGN the P06 (April 2026) has no recovery clause: recovery stays unclear (Business Rule)');
 select is((select rv.status || ':' || rv.source || ':' || c.percent from public.acm_rate_versions rv join public.acm_rate_categories c on c.rate_version_id = rv.id and c.category = 'tuition'
   where rv.agency_id = 'c8a00000-0000-0000-0000-000000000004'), 'confirmed:f04:30.00', 'CEO 10 Dec the signed F04 rate (30%) is seeded CONFIRMED, not a draft');
 select is((select rv.status || ':' || c.percent from public.acm_rate_versions rv join public.acm_rate_categories c on c.rate_version_id = rv.id and c.category = 'tuition'
@@ -872,6 +888,250 @@ insert into public.acm_agency_configs(agency_id, frequency) values ('c8a00000-00
 select is(public.acm_cycle('c8a00000-0000-0000-0000-000000000004', '2027-02-14')->>'start', '2027-01-16', 'Q3 rolling 30-day reporting set per agreement (30 days up to the day)');
 select is(public.acm_add_business_days('2027-01-31', 1), '2027-02-01'::date, 'Q3 the preparation reminder falls on the first business day after the cutoff');
 select throws_ok($$insert into public.acm_agency_configs(agency_id, currency) values ('c8a00000-0000-0000-0000-000000000004', 'usd')$$, '23514', null, 'Q4 commissions are in AUD only (the currency field is kept)');
+
+-- ACM-AGENCY-PAUSE (owner 2026-12-11, National Code Standard 4): new applications need a signed agreement in force; staff can set an agency Inactive
+insert into public.agencies(id, name, code, registration_number, status) values
+ ('c8a00000-0000-0000-0000-000000000007', 'ZZ ACM Agency G (no agreement)', 'ZZ-ACM-G', 'GREG-0007', 'Active'),
+ ('c8a00000-0000-0000-0000-000000000008', 'ZZ ACM Agency H (inactive)', 'ZZ-ACM-H', 'HREG-0008', 'Inactive'),
+ ('c8a00000-0000-0000-0000-000000000009', 'ZZ ACM Agency I (commission agreement only)', 'ZZ-ACM-I', 'IREG-0009', 'Active');
+insert into public.business_documents(business_id, kind, file_name, storage_path) values ('c8a00000-0000-0000-0000-000000000008', 'agent_agreement', 'h.pdf', 'fixtures/acm/h.pdf');
+set local session_replication_role = replica;
+insert into public.enrollment_applications(id, agency_id, student_id, status, data) select 'b8a00000-0000-0000-0000-000000000077', 'c8a00000-0000-0000-0000-000000000007', student_id, 'draft', '{}' from public.enrollment_applications where student_id is not null limit 1;
+set local session_replication_role = origin;
+select is(public.acm_agency_blocked_reason('c8a00000-0000-0000-0000-000000000007'),
+  'No signed agent agreement: SLIT must record one before new applications can be submitted. Drafts stay saved and can be submitted once it is recorded.',
+  'PAUSE no signed agreement in force: the reason says what is missing');
+select is(pg_temp.hint($$insert into public.enrollment_applications(agency_id, status, data) values ('c8a00000-0000-0000-0000-000000000007', 'draft', '{}')$$), 'agreement_blocked',
+  'PAUSE an agency without a signed agreement cannot start a new application');
+select is((select status from public.enrollment_applications where id = 'b8a00000-0000-0000-0000-000000000077'), 'draft', 'PAUSE its saved draft stays saved');
+select ok(public.acm_agency_blocked_reason('c8a00000-0000-0000-0000-000000000008') like 'This agency is inactive at SLIT%', 'PAUSE staff set the agency Inactive: paused even with an uploaded agreement');
+select is(pg_temp.hint($$insert into public.enrollment_applications(agency_id, status, data) values ('c8a00000-0000-0000-0000-000000000008', 'draft', '{}')$$), 'agreement_blocked',
+  'PAUSE an Inactive agency cannot start a new application');
+select pg_temp.as_user(pg_temp.v('u_admin'));
+select pg_temp.put('agI', public.acm_agreement_save('c8a00000-0000-0000-0000-000000000009', jsonb_build_object('signedAt', pg_temp.today() - 30, 'startDate', pg_temp.today() - 30, 'endDate', pg_temp.today() + 700, 'activate', true))->>'id');
+select pg_temp.put('agG', public.acm_agreement_save('c8a00000-0000-0000-0000-000000000007', jsonb_build_object('signedAt', pg_temp.today() - 1, 'startDate', pg_temp.today() - 1, 'endDate', pg_temp.today() + 700, 'activate', true))->>'id');
+select pg_temp.as_postgres();
+select is(public.acm_agency_blocked_reason('c8a00000-0000-0000-0000-000000000009'), null, 'PAUSE an in-force commission agreement counts as the signed agreement');
+select is(public.acm_agency_blocked_reason('c8a00000-0000-0000-0000-000000000007'), null, 'PAUSE once SLIT records the agreement the agency is open again');
+select is(pg_temp.probe($$insert into public.enrollment_applications(agency_id, status, data) values ('c8a00000-0000-0000-0000-000000000007', 'draft', '{}')$$), 'accepted',
+  'PAUSE with the agreement recorded the agency can start applications again (and submit its drafts)');
+select is(public.acm_agency_blocked_reason(null), null, 'PAUSE an application without an agency (public form) is never paused');
+select ok(coalesce((select bool_and(public.acm_agency_blocked_reason(id) is null) from public.agencies where coalesce(is_direct, false)), true), 'PAUSE direct students are never paused');
+select is(public.acm_agency_blocked_reason('c8a00000-0000-0000-0000-000000000001'), null, 'PAUSE an agency with an active agreement stays open');
+-- ACM-AGENCY-MONEY: the staff drawer's money (finance roles only)
+select pg_temp.as_user(pg_temp.v('u_acct'));
+select is((select array_agg(k order by k) from jsonb_object_keys(public.acm_agency_money('c8a00000-0000-0000-0000-000000000001')) k),
+  array['lastBatch', 'paidThisYear', 'payableNow', 'waiting', 'yearFrom'], 'MONEY waiting, payable now, paid this year and the last batch');
+select is((public.acm_agency_money('c8a00000-0000-0000-0000-000000000007')->>'waiting')::numeric, 0::numeric, 'MONEY an agency with no commission shows 0 waiting');
+select pg_temp.as_user(pg_temp.v('u_editor'));
+select matches(pg_temp.probe($$select public.acm_agency_money('c8a00000-0000-0000-0000-000000000001')$$), '^refused: Commission data is for SLIT finance roles', 'MONEY refused without a finance role');
+select pg_temp.as_postgres();
+
+-- ================================================================================================ ACM-AGREEMENTS-ESIGN (owner 2026-12-11)
+-- one pause rule: the agent portal / invitations status (agency_effective_status) is the applications check
+select is((select public.agency_effective_status(g) from public.agencies g where g.id = 'c8a00000-0000-0000-0000-000000000009'), 'Active', 'ESIGN a commission agreement counts as signed for the agency portal sign-in too');
+insert into public.business_documents(business_id, kind, file_name, storage_path, uploaded_by) select pg_temp.v('B'), 'agent_agreement', 'old-copy.pdf', pg_temp.s('B') || '/old-copy.pdf', null;
+select ok(public.acm_agency_blocked_reason(pg_temp.v('B')) like '%agreement with SLIT is terminated%', 'ESIGN one rule: a terminated agreement pauses the agency even with an uploaded copy on file');
+select is((select public.agency_effective_status(g) from public.agencies g where g.id = pg_temp.v('B')), 'Active', 'ESIGN a paused agency still signs in to its portal (students, commissions, drafts)');
+select ok((select bool_and(pg_get_functiondef(p.oid) like '%acm_agency_blocked_reason(a.agency_id)%') from pg_proc p where p.oid in ('public.portal_wizard_invite_begin'::regproc, 'public.portal_wizard_invite_accept'::regproc)),
+  'ESIGN one rule: the student invitation (send and open) checks the pause rule for drafts');
+-- one version in force
+select pg_temp.as_user(pg_temp.v('u_admin'));
+select pg_temp.put('agI2', public.acm_agreement_save('c8a00000-0000-0000-0000-000000000009', jsonb_build_object('signedAt', pg_temp.today(), 'startDate', pg_temp.today(), 'endDate', pg_temp.today() + 730, 'activate', true))->>'id');
+select pg_temp.as_postgres();
+select is((select base_status || ':' || (end_date = pg_temp.today() - 1) || ':' || (superseded_by = pg_temp.v('agI2')) from public.acm_agreements where id = pg_temp.v('agI')), 'superseded:true:true',
+  'ESIGN when a version starts the older one is superseded, its end date the day before the new start');
+select is((public.acm_current_agreement('c8a00000-0000-0000-0000-000000000009')).id, pg_temp.v('agI2'), 'ESIGN one version in force: the new one');
+select ok(exists (select 1 from public.acm_audit where action = 'agreement_superseded' and entity_id = pg_temp.s('agI')), 'ESIGN the supersede is logged');
+select pg_temp.as_user(pg_temp.v('u_admin'));
+select pg_temp.put('agI3', public.acm_agreement_save('c8a00000-0000-0000-0000-000000000009', jsonb_build_object('signedAt', pg_temp.today(), 'startDate', pg_temp.today() + 400, 'endDate', pg_temp.today() + 900, 'activate', true))->>'id');
+select pg_temp.as_postgres();
+select is((select public.acm_agreement_status(a) from public.acm_agreements a where a.id = pg_temp.v('agI2')), 'active', 'ESIGN a version starting later supersedes nothing until it starts');
+-- commission keeps its version
+select ok(exists (select 1 from public.acm_transactions where agreement_id is not null), 'ESIGN a commission transaction records the agreement version it was calculated with');
+update public.acm_transactions set agreement_id = pg_temp.v('agI2') where id = (select id from public.acm_transactions where agreement_id is not null order by created_at limit 1);
+select is((select count(*)::int from public.acm_transactions where agreement_id = pg_temp.v('agI2')), 0, 'ESIGN the recorded version never changes');
+-- renewal for signature: from the agreement in force, to the active agency admin; Cancel closes it
+insert into public.agents(id, business_id, full_name, email, role, status) values ('c9b00000-0000-0000-0000-000000000009', 'c8a00000-0000-0000-0000-000000000009', 'ZZ ACM Admin I', 'acm.admin9@example.test', 'agency_admin', 'Active');
+select pg_temp.as_user(pg_temp.v('u_admin'));
+select pg_temp.put('ren', public.acm_agreement_renewal_start('c8a00000-0000-0000-0000-000000000009')->>'onboardingId');
+select pg_temp.as_postgres();
+select is((select stage || ':' || (renewal_of_agreement = pg_temp.v('agI2')) || ':' || (commencement_date = pg_temp.today() + 731) from public.agency_onboarding where id = pg_temp.v('ren')), 'references_approved:true:true',
+  'ESIGN Send renewal for signature: a renewal of the version in force, from the day after it ends, ready for the P06');
+select pg_temp.as_user(pg_temp.v('u_admin'));
+select is(public.acm_agreement_renewal_start('c8a00000-0000-0000-0000-000000000009')->>'already', 'true', 'ESIGN a second click reuses the open renewal');
+select pg_temp.as_postgres();
+select is((select public.acm_agreement_status(a) from public.acm_agreements a where a.id = pg_temp.v('agI2')), 'renewal', 'ESIGN the agreement shows the renewal sent for signature');
+select pg_temp.as_user(pg_temp.v('u_admin'));
+select matches(pg_temp.probe(format($$select public.acm_onboarding_cancel(%L, 'no')$$, pg_temp.s('ren'))), '^refused: Give the reason', 'ESIGN Cancel needs a reason');
+select is(public.acm_onboarding_cancel(pg_temp.v('ren'), 'Sent by mistake (fixture)')->>'stage', 'cancelled', 'ESIGN Cancel closes the open renewal');
+select pg_temp.as_postgres();
+select is((select public.acm_agreement_status(a) from public.acm_agreements a where a.id = pg_temp.v('agI2')), 'active', 'ESIGN after Cancel the agreement is back to active');
+select pg_temp.as_user(pg_temp.v('u_admin'));
+select pg_temp.put('ren2', public.acm_agreement_renewal_start('c8a00000-0000-0000-0000-000000000009')->>'onboardingId');
+select pg_temp.as_postgres();
+update public.agency_onboarding set stage = 'agreement_signed', status = 'signed', signed_at = now() where id = pg_temp.v('ren2');
+select is((select a.version || ':' || a.base_status || ':' || (a.renewal_of = pg_temp.v('agI2')) || ':' || (a.start_date = pg_temp.today() + 731) from public.acm_agreements a where a.onboarding_id = pg_temp.v('ren2')),
+  '4:active:true:true', 'ESIGN the signed renewal P06 creates the next version, starting the day after the current one ends');
+select ok((select activated_at is not null from public.agency_onboarding where id = pg_temp.v('ren2')), 'ESIGN a signed renewal needs no Activate (the business is already active)');
+-- the CEO extension letter: the template is installed; only its own letter is linked
+select is((select jsonb_array_length(roles) || ':' || kind || ':' || status from hr.sign_templates where system_key = 'acm_agreement_extension_letter' and deleted_at is null), '2:text:active',
+  'ESIGN the Agreement extension letter template: the CEO signs, then the agency admin');
+select pg_temp.as_user(pg_temp.v('u_ceo'));
+select public.acm_agreement_extend(pg_temp.v('agA'), pg_temp.today() + 2000, 'Renewal being signed (fixture)', 'CEO email 11 Dec');
+select matches(pg_temp.probe(format($$select public.acm_agreement_extension_letter(%L, gen_random_uuid())$$, pg_temp.s('agA'))), '^refused: The letter is not this agency', 'ESIGN only the agency''s extension letter is linked');
+select pg_temp.as_user(pg_temp.v('u_admin'));
+select matches(pg_temp.probe(format($$select public.acm_agreement_extension_letter(%L, gen_random_uuid())$$, pg_temp.s('agA'))), '^refused: ', 'ESIGN only the CEO links the extension letter');
+select pg_temp.as_postgres();
+
+-- ================================================================================================ ACM-DRAWER-SIMPLIFY (owner 2026-12-11)
+-- the GST choice is set by the CEO with the rate (like the F04) and becomes the verified tax profile used by acm_calc
+select is((select string_agg(distinct coalesce(gst_treatment, 'none'), ',') from public.acm_rate_versions where agency_id = 'c8a00000-0000-0000-0000-000000000004' and source = 'f04'), 'exclusive', 'SIMPLIFY a rate seeded from the F04 carries its GST choice');
+select pg_temp.as_user(pg_temp.v('u_ceo'));
+select matches(pg_temp.probe($$select public.acm_rate_save('c8a00000-0000-0000-0000-000000000009', jsonb_build_object('effectiveFrom', current_date, 'reason', 'x', 'gst', 'exclusive', 'categories', '{"tuition": {"enabled": true, "percent": 30}}'::jsonb))$$),
+  '^refused: A GST-registered agency needs its ABN', 'SIMPLIFY GST inclusive / exclusive needs the agency''s ABN');
+select matches(pg_temp.probe($$select public.acm_rate_save('c8a00000-0000-0000-0000-000000000009', jsonb_build_object('effectiveFrom', current_date, 'reason', 'x', 'gst', 'maybe'))$$),
+  '^refused: Choose whether the commission is GST inclusive', 'SIMPLIFY the GST choice is one of the three F04 answers');
+select pg_temp.put('rvI', public.acm_rate_save('c8a00000-0000-0000-0000-000000000009', jsonb_build_object('effectiveFrom', pg_temp.today(), 'reason', 'Agreement: 30% tuition, not GST registered', 'gst', 'na', 'confirm', true,
+  'categories', '{"tuition": {"enabled": true, "percent": 30}}'::jsonb))->>'id');
+select pg_temp.as_postgres();
+select is((select status || ':' || source || ':' || treatment || ':' || (effective_from = pg_temp.today()) from public.acm_tax_profiles where agency_id = 'c8a00000-0000-0000-0000-000000000009' and source = 'ceo'), 'verified:ceo:na:true',
+  'SIMPLIFY confirming the rate saves its GST choice as the verified tax profile (no Accountant step)');
+select pg_temp.as_user(pg_temp.v('u_ceo'));
+select public.acm_rate_save('c8a00000-0000-0000-0000-000000000009', jsonb_build_object('effectiveFrom', pg_temp.today() + 10, 'reason', 'Same GST, 32%', 'gst', 'na', 'confirm', true, 'categories', '{"tuition": {"enabled": true, "percent": 32}}'::jsonb));
+select pg_temp.as_postgres();
+select is((select count(*)::int from public.acm_tax_profiles where agency_id = 'c8a00000-0000-0000-0000-000000000009' and source = 'ceo'), 1, 'SIMPLIFY the same GST choice adds no tax profile version');
+select pg_temp.as_user(pg_temp.v('u_ceo'));
+select public.acm_rate_save(pg_temp.v('A'), jsonb_build_object('effectiveFrom', pg_temp.today(), 'reason', 'Agency now quotes GST inclusive', 'gst', 'inclusive', 'confirm', true, 'categories', '{"tuition": {"enabled": true, "percent": 25}}'::jsonb));
+select pg_temp.as_postgres();
+select is((public.acm_tax_for(pg_temp.v('A'), pg_temp.today())).treatment || ':' || (public.acm_tax_for(pg_temp.v('A'), pg_temp.today())).abn, 'inclusive:51824753556',
+  'SIMPLIFY a changed GST choice is a new verified tax profile from the rate''s start, keeping the ABN');
+select is((select effective_to from public.acm_tax_profiles where id = pg_temp.v('txA')), pg_temp.today() - 1, 'SIMPLIFY the previous tax profile ends the day before');
+-- History (Users & logs): newest first, filterable by type, staff only
+select pg_temp.as_user(pg_temp.v('u_acct'));
+select ok((select bool_and(h->>'type' = 'rate') and count(*) >= 3 from jsonb_array_elements(public.acm_agency_history('c8a00000-0000-0000-0000-000000000009', 'rate')) h), 'SIMPLIFY History filtered by type: the rate changes');
+select ok((select count(*) filter (where h->>'type' = 'agreement') > 0 and count(*) filter (where h->>'type' = 'rate') > 0 from jsonb_array_elements(public.acm_agency_history('c8a00000-0000-0000-0000-000000000009')) h),
+  'SIMPLIFY History: agreement versions and rate changes together');
+select ok((select (public.acm_agency_history('c8a00000-0000-0000-0000-000000000009')->0->>'at') >= (public.acm_agency_history('c8a00000-0000-0000-0000-000000000009')->-1->>'at')), 'SIMPLIFY History newest first');
+select pg_temp.as_user(pg_temp.v('u_editor'));
+select matches(pg_temp.probe($$select public.acm_agency_history('c8a00000-0000-0000-0000-000000000009')$$), '^refused: Commission data is for SLIT finance roles', 'SIMPLIFY History refused without a commission role');
+select pg_temp.as_postgres();
+
+-- ================================================================================================ COMMISSION-IN-PLANS (owner 2026-12-11)
+select pg_temp.as_postgres();
+set local session_replication_role = origin;
+-- library plans with Commission eligible Yes and No; S2 has two more enrolments (EY, EN: one open plan per enrolment), a plan from each; the instalments copy the plan's switch
+set local session_replication_role = replica;
+insert into public.course_intakes(id, course_id, start_date, label, study_load) values ('1ca00000-0000-0000-0000-000000000002', 'course-acm', current_date - 10, 'ZZ ACM intake 2', 'coe'), ('1ca00000-0000-0000-0000-000000000003', 'course-acm', current_date - 9, 'ZZ ACM intake 3', 'coe');
+insert into public.intake_enrolments(id, intake_id, student_id, application_id, course_id, enrolment_type, status, enrolled_on, course_start_date, planned_start_date, actual_start_date)
+select ('8ea00000-0000-0000-0000-0000000000' || k)::uuid, ('1ca00000-0000-0000-0000-00000000000' || (k - 9))::uuid, 'e8a00000-0000-0000-0000-000000000002'::uuid,
+       'b8a00000-0000-0000-0000-000000000002'::uuid, 'course-acm', 'CoE', 'active', current_date - 10, current_date - 10, current_date - 10, current_date - 10
+from unnest(array[11, 12]) k;
+set local session_replication_role = origin;
+select pg_temp.put('ey', '8ea00000-0000-0000-0000-000000000011');
+select pg_temp.as_user(pg_temp.v('u_rto'));
+select public.acm_regulatory_decide(pg_temp.v('ey'), pg_temp.v('rule'), 'not_engaged', 'No previous study with an Australian registered provider', 'Student declaration and PRISMS check EY');
+select pg_temp.as_postgres();
+insert into public.payment_plan_templates(id, name, course_id, course_ids, instalments, schedule, status, commission_eligible) values
+ ('5fa00000-0000-0000-0000-000000000011', 'ZZ ACM library Yes', 'course-acm', array['course-acm'], 4, 'months', 'active', true),
+ ('5fa00000-0000-0000-0000-000000000012', 'ZZ ACM library No', 'course-acm', array['course-acm'], 2, 'months', 'active', false);
+insert into public.student_payment_plans(id, student_id, intake_enrolment_id, course_id, plan_name, total_cents, commencement_date, status, template_id) values
+ ('9fa00000-0000-0000-0000-000000000011', 'e8a00000-0000-0000-0000-000000000002', '8ea00000-0000-0000-0000-000000000011', 'course-acm', 'ZZ ACM plan Yes', 400000, current_date - 10, 'draft', '5fa00000-0000-0000-0000-000000000011'),
+ ('9fa00000-0000-0000-0000-000000000012', 'e8a00000-0000-0000-0000-000000000002', '8ea00000-0000-0000-0000-000000000012', 'course-acm', 'ZZ ACM plan No', 200000, current_date - 10, 'draft', '5fa00000-0000-0000-0000-000000000012');
+set local session_replication_role = replica;
+insert into public.student_invoices(id, student_id, intake_enrolment_id, course_id, invoice_number, invoice_date, due_date, currency, total_cents, paid_cents, balance_cents, source, kind)
+select ('f8a00000-0000-0000-0000-0000000003' || lpad(k::text, 2, '0'))::uuid, 'e8a00000-0000-0000-0000-000000000002', '8ea00000-0000-0000-0000-000000000011', 'course-acm',
+       'ZZACM-Y-' || k, current_date - 5, current_date, 'aud', 100000, 100000, 0, 'manual', 'tuition'
+from generate_series(1, 4) k;
+insert into public.student_invoice_items(invoice_id, description, fee_type, quantity, unit_cents, total_cents, sort)
+select ('f8a00000-0000-0000-0000-0000000003' || lpad(k::text, 2, '0'))::uuid, 'Tuition instalment ' || k, 'tuition', 1, 100000, 100000, 1 from generate_series(1, 4) k;
+insert into public.payments(id, subject_type, subject_id, description, amount_cents, amount_paid_cents, currency, status, paid_at, source, student_id, intake_enrolment_id, invoice_id)
+select ('98a00000-0000-0000-0000-0000000003' || lpad(k::text, 2, '0'))::uuid, 'other', gen_random_uuid(), 'ZZ ACM receipt Y' || k, 100000, 100000, 'aud', 'paid', now() - interval '1 hour', 'manual',
+       'e8a00000-0000-0000-0000-000000000002', '8ea00000-0000-0000-0000-000000000011', ('f8a00000-0000-0000-0000-0000000003' || lpad(k::text, 2, '0'))::uuid
+from generate_series(1, 4) k;
+insert into public.payment_allocations(id, payment_id, invoice_id, amount_cents)
+select ('5aa00000-0000-0000-0000-0000000003' || lpad(k::text, 2, '0'))::uuid, ('98a00000-0000-0000-0000-0000000003' || lpad(k::text, 2, '0'))::uuid,
+       ('f8a00000-0000-0000-0000-0000000003' || lpad(k::text, 2, '0'))::uuid, 100000
+from generate_series(1, 4) k;
+set local session_replication_role = origin;
+insert into public.payment_plan_instalments(id, plan_id, seq, amount_cents, issue_date, due_date, invoice_id, stage, kind)
+select ('7fa00000-0000-0000-0000-0000000003' || lpad(k::text, 2, '0'))::uuid, '9fa00000-0000-0000-0000-000000000011', k, 100000, current_date - 5, current_date,
+       ('f8a00000-0000-0000-0000-0000000003' || lpad(k::text, 2, '0'))::uuid, 'paid', 'tuition'
+from generate_series(1, 4) k;
+insert into public.payment_plan_instalments(id, plan_id, seq, amount_cents, issue_date, due_date, stage, kind)
+select ('7fa00000-0000-0000-0000-0000000004' || lpad(k::text, 2, '0'))::uuid, '9fa00000-0000-0000-0000-000000000012', k, 100000, current_date + 30 * k, current_date + 30 * k, 'scheduled', 'tuition'
+from generate_series(1, 2) k;
+select pg_temp.put('y' || k, '7fa00000-0000-0000-0000-0000000003' || lpad(k::text, 2, '0')) from generate_series(1, 4) k;
+select pg_temp.put('aly' || k, '5aa00000-0000-0000-0000-0000000003' || lpad(k::text, 2, '0')) from generate_series(1, 4) k;
+select pg_temp.put('py' || k, '98a00000-0000-0000-0000-0000000003' || lpad(k::text, 2, '0')) from generate_series(1, 4) k;
+select is((select p.commission_eligible::text || ':' || string_agg(i.commission_eligible::text, ',' order by i.seq) from public.student_payment_plans p
+           join public.payment_plan_instalments i on i.plan_id = p.id where p.id = '9fa00000-0000-0000-0000-000000000011' group by p.id), 'true:true,true,true,true',
+  'PLANS a student plan from a library plan with Commission eligible = Yes: the plan and every instalment are Yes');
+select is((select p.commission_eligible::text || ':' || string_agg(i.commission_eligible::text, ',' order by i.seq) from public.student_payment_plans p
+           join public.payment_plan_instalments i on i.plan_id = p.id where p.id = '9fa00000-0000-0000-0000-000000000012' group by p.id), 'false:false,false',
+  'PLANS a student plan from a library plan with Commission eligible = No: the plan and every instalment are No');
+select is(public.payment_template_json('5fa00000-0000-0000-0000-000000000011')->>'commissionEligible', 'true', 'PLANS the library plan shows its switch (preview and approvers)');
+select pg_temp.as_user(pg_temp.v('u_admin'));
+select is((public.payment_library_admin('new_version', jsonb_build_object('id', '5fa00000-0000-0000-0000-000000000011'))->>'commissionEligible'), 'true', 'PLANS a new version keeps the plan''s switch');
+-- turn off "this and all later instalments" mid-plan (RTO Manager), with a reason and evidence
+select pg_temp.as_user(pg_temp.v('u_rto'));
+select matches(pg_temp.probe(format($$select public.acm_instalment_commission_set(%L, 'sometimes', false, 'Visa status changed')$$, pg_temp.s('y2'))), '^refused: Choose "This instalment only"',
+  'PLANS the change says which instalments');
+select pg_temp.put('chg1', public.acm_instalment_commission_set(pg_temp.v('y2'), 'later', false, 'Visa status changed', 'Home Affairs letter 11/12')::text);
+select is((pg_temp.s('chg1')::jsonb->>'changed'), '3', 'PLANS "This and all later instalments" from instalment 2 changes 2, 3 and 4');
+select pg_temp.as_postgres();
+select is((select p.commission_eligible::text || ':' || string_agg(i.commission_eligible::text, ',' order by i.seq) from public.student_payment_plans p
+           join public.payment_plan_instalments i on i.plan_id = p.id where p.id = '9fa00000-0000-0000-0000-000000000011' group by p.id), 'false:true,false,false,false',
+  'PLANS instalment 1 stays on; the plan''s switch is off for the rows to come');
+select is((select count(*) || ':' || min(reason_code) || ':' || min(set_role) || ':' || min(evidence) from public.acm_eligibility where batch_ref = (pg_temp.s('chg1')::jsonb->>'changeId')::uuid),
+  '3:NC04:rto_manager:Home Affairs letter 11/12', 'PLANS R18 history: one row per instalment (NC04, who, reason, evidence)');
+select is((select x->>'scope' || ':' || (x->>'enabled') || ':' || jsonb_array_length(x->'instalments') || ':' || (x->>'reason') from jsonb_array_elements(public.payment_plan_commission_json('9fa00000-0000-0000-0000-000000000011')->'commissionLog') x limit 1),
+  'later:false:3:Visa status changed', 'PLANS the plan''s history: who, when, which instalments, old -> new');
+select pg_temp.as_user(pg_temp.v('u_rto'));
+-- S2 was reassigned to agency B earlier in the run: the change is logged for the student's current agency
+select ok(exists (select 1 from jsonb_array_elements(public.acm_agency_history(pg_temp.v('B'), 'commission')) x
+              where x->>'action' = 'commission_off' and x->'detail'->>'plan' = 'ZZ ACM plan Yes' and x->>'reason' = 'Visa status changed' and jsonb_array_length(x->'detail'->'instalments') = 3),
+  'PLANS the agency''s History lists the change (type commission: plan, instalments, reason)');
+select matches(pg_temp.probe(format($$select public.acm_instalment_commission_set(%L, 'later', false, 'Again')$$, pg_temp.s('y2'))), '^refused: Nothing to change: commission is already off',
+  'PLANS turning off what is already off changes nothing');
+-- NC04: a reconciled payment on an instalment with commission OFF goes to the NCB with zero commission
+select pg_temp.as_user(pg_temp.v('u_acct'));
+select public.acm_payment_reconcile(pg_temp.v(k), 'Bank statement line ' || k) from unnest(array['py1', 'py3']) k;
+select pg_temp.as_postgres();
+select is((select eligibility_status || ':' || reason_code || ':' || total from pg_temp.txn('aly3')), 'ineligible:NC04:0.00', 'PLANS a payment on an OFF instalment: NC04, zero commission');
+select is((select eligibility_status from pg_temp.txn('aly1')), 'eligible', 'PLANS a payment on an ON instalment earns commission');
+-- turning off while the instalment is in a draft batch recalculates the draft and resets its approval
+select pg_temp.as_user(pg_temp.v('u_acct'));
+select pg_temp.put('gy', public.acm_batch_generate(pg_temp.v('A'), pg_temp.today())::text);
+select pg_temp.as_postgres();
+select pg_temp.put('cby', (select r.batch_id::text from public.acm_reservations r where r.transaction_id = (pg_temp.txn('aly1')).id));
+select pg_temp.put('ncby', (select r.batch_id::text from public.acm_reservations r where r.transaction_id = (pg_temp.txn('aly3')).id));
+select is((select type from public.acm_batches where id = pg_temp.v('ncby')), 'NCB', 'PLANS the NC04 receipt goes to the NCB');
+select pg_temp.as_user(pg_temp.v('u_acct'));
+select public.acm_batch_submit(pg_temp.v('cby'));
+select pg_temp.as_user(pg_temp.v('u_ceo'));
+select pg_temp.put('chg2', public.acm_instalment_commission_set(pg_temp.v('y1'), 'this', false, 'Student moved to a direct enrolment')::text);
+select pg_temp.as_postgres();
+select is((select eligibility_status || ':' || reason_code || ':' || processing_status from pg_temp.txn('aly1')), 'ineligible:NC04:unbatched',
+  'PLANS turned off while in a draft CB: NC04, released from the CB for the next NCB');
+select is((select current_revision_no || ':' || status || ':' || stale from public.acm_batches where id = pg_temp.v('cby')),
+  case when (select count(*) from public.acm_batch_lines l where l.batch_id = pg_temp.v('cby') and l.revision_id = (pg_temp.rev(pg_temp.v('cby'))).id) = 0 then '2:cancelled:false' else '2:draft:false' end,
+  'PLANS the draft is recalculated at once (revision 2) and must be sent again: the approval of revision 1 no longer counts');
+select ok(not exists (select 1 from public.acm_batch_lines l where l.batch_id = pg_temp.v('cby') and l.revision_id = (pg_temp.rev(pg_temp.v('cby'))).id and l.transaction_id = (pg_temp.txn('aly1')).id),
+  'PLANS the recalculated draft no longer pays the instalment');
+select ok(exists (select 1 from public.acm_outbox where dedupe_key like 'acm_batch_stale:' || pg_temp.s('cby') || ':%' and audience = 'accountant'),
+  'PLANS the Accountant is told the draft was recalculated');
+-- an instalment in a locked commission batch can't change (a variation corrects it)
+select pg_temp.as_user(pg_temp.v('u_rto'));
+select matches(pg_temp.probe(format($$select public.acm_instalment_commission_set(%L, 'this', false, 'Late change')$$, pg_temp.s('i1'))), '^refused: Instalment 1 is in locked commission batch',
+  'PLANS an instalment in a locked batch cannot be switched: a variation corrects it');
+select pg_temp.as_postgres();
+select is((select commission_eligible::text from public.payment_plan_instalments where id = pg_temp.v('i1')), 'true', 'PLANS the locked instalment keeps its switch');
+-- the Standard 4 regulatory hold is separate: it holds commission even when the instalment's switch is ON
+select pg_temp.put('e_hold', (select k from unnest(array['e1', 'e3', 'e4', 'e5', 'e6', 'e7', 'e8', 'e9']) k where public.acm_regulatory_outcome(pg_temp.v(k))->>'result' = 'pending' limit 1));
+select is((public.acm_commission_switch(null, pg_temp.v('i2'))->>'enabled') || ':' || (public.acm_decide(pg_temp.v('A'), 'course-acm', pg_temp.v(pg_temp.s('e_hold')), pg_temp.v('i2'), 'tuition', 1000, pg_temp.today())->>'status'),
+  'true:held', 'PLANS Standard 4: a pending assessment holds commission even with the instalment switch ON');
+select is(public.acm_commission_switch(gen_random_uuid(), null)->>'scope', 'none', 'PLANS a receipt with no payment plan yet has no switch (held until a plan is assigned)');
 
 select * from finish();
 rollback;

@@ -2161,7 +2161,7 @@ export default function ApplicationWorkspace({
       : crossFieldProblems.flat()[0] ? crossFieldProblems.flat()[0].text
       : !consent.complete ? "Tick each declaration to agree to it."
       : !consent.signature ? "Draw your signature."
-      : !consent.password.valid ? "Create your password to sign."
+      : !consent.password.valid ? "Create your Skyline password (below your signature) to sign."
       : ""
     : "";
   // One-page edit of a step: name what it still needs (e.g. "Still needed: Mobile"), so an optional empty field is never taken for the reason.

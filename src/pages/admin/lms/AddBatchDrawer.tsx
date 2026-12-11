@@ -1,66 +1,47 @@
-// AUTO-PARALLEL-BATCH (owner 2026-12-08, step 6 of resource links): "Add batch" when every Regular batch of an intake side is full. The extra
-// batch is suggested by parallel_week_suggest (same class days and classes per day as the first batch; same time first, else the nearest
-// start within 3 h; another trainer; rooms and trainers checked over 8 weeks), shown in the Week preview with an editable name and seats,
-// and made by parallel_batch_add (which checks it again). Nothing is made until "Create batch".
-// rule-policy: technical auto-parallel-batch 2026-12-08 owner (AUTO-PARALLEL-BATCH): the extra batch's week suggested from the first batch and the course's links; no configurable value.
-import { useEffect, useState } from "react";
+// NEW-BATCH-FROM-SCRATCH (owner 2026-12-11: "new batch can't inherit main regular batch, we need to set it up from scratch"): "Add batch"
+// makes an extra Regular / PreReq batch of the intake side with its name and seats only: it takes the side's units (they follow the master
+// calendar) and no classes; its days, times, trainer and room are set in its Session weekly timetable (parallel_batch_add with an empty week).
+// It replaces AUTO-PARALLEL-BATCH (2026-12-08), which copied the first batch's class days.
+// rule-policy: technical new-batch-from-scratch 2026-12-11 owner (NEW-BATCH-FROM-SCRATCH): name and seats only; the week is set afterwards; no configurable value.
+import { useState } from "react";
 import Drawer from "@/components/ui/Drawer";
-import { blockProblems, parallelBatchAdd, parallelWeekSuggest, weekHours, type ParallelSuggestion, type WeekBlock } from "@/pages/admin/lib/weekSuggest";
-import WeekPreview from "./WeekPreview";
+import { parallelBatchAdd } from "@/pages/admin/lib/weekSuggest";
 
 export type MadeBatch = { batchId: string; name: string; classes: number };
 
 export default function AddBatchDrawer({ groupId, type = "regular", onClose, onCreated, layer }: { groupId: string; type?: "regular" | "prerequisite";
   onClose: () => void; onCreated: (made: MadeBatch) => void; layer?: string }) {
-  const [sugg, setSugg] = useState<ParallelSuggestion | null>(null);
-  const [blocks, setBlocks] = useState<WeekBlock[]>([]);
   const [name, setName] = useState("");
-  const [seats, setSeats] = useState("");
-  const [busy, setBusy] = useState(true);
+  const [seats, setSeats] = useState("10");
+  const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
-  useEffect(() => {
-    let live = true;
-    setBusy(true); setError("");
-    parallelWeekSuggest(groupId, type).then((s) => {
-      if (!live) return;
-      setSugg(s); setBlocks(s.blocks); setName(s.name ?? ""); setSeats(s.seats != null ? String(s.seats) : "");
-    }).catch((e) => { if (live) setError(e instanceof Error ? e.message : "The extra batch could not be suggested."); })
-      .finally(() => { if (live) setBusy(false); });
-    return () => { live = false; };
-  }, [groupId, type]);
   const seatsN = seats.trim() ? Number(seats) : null;
   const problems = [
     ...(!name.trim() ? ["Give the batch a name."] : []),
     ...(seatsN !== null && (!Number.isInteger(seatsN) || seatsN < 1) ? ["Seats must be a whole number, 1 or more."] : []),
-    ...(sugg && !blocks.length ? ["The week has no classes."] : []),
-    ...blockProblems(blocks),
   ];
   const create = async () => {
     if (busy || problems.length) return;
     setBusy(true); setError("");
-    try { onCreated(await parallelBatchAdd(groupId, type, name.trim(), seatsN, blocks)); }
+    try { onCreated(await parallelBatchAdd(groupId, type, name.trim(), seatsN, [])); }
     catch (e) { setError(e instanceof Error ? e.message : "The batch was not created."); setBusy(false); }
   };
   const field = "mt-1 w-full rounded-lg border border-background-300 bg-white px-3 py-2 text-sm font-normal";
-  return <Drawer title={`Add ${type === "regular" ? "a Regular" : "a PreReq"} batch`} onClose={() => { if (!busy || !sugg) onClose(); }} width="narrow" testId="add-batch-drawer" layer={layer}
+  return <Drawer title={`Add ${type === "regular" ? "a Regular" : "a PreReq"} batch`} onClose={() => { if (!busy) onClose(); }} width="narrow" testId="add-batch-drawer" layer={layer}
     actions={<div className="flex justify-end gap-2">
-      <button type="button" className="rounded-md border border-background-300 px-3 py-1.5 text-sm font-semibold" onClick={onClose} disabled={busy && !!sugg}>Cancel</button>
+      <button type="button" className="rounded-md border border-background-300 px-3 py-1.5 text-sm font-semibold" onClick={onClose} disabled={busy}>Cancel</button>
       <button type="button" className="rounded-md bg-primary-600 px-3 py-1.5 text-sm font-semibold text-white disabled:opacity-50" onClick={() => void create()}
-        disabled={busy || !sugg || problems.length > 0} data-testid="add-batch-create">{busy && sugg ? "Creating…" : "Create batch"}</button>
+        disabled={busy || problems.length > 0} data-testid="add-batch-create">{busy ? "Creating…" : "Create batch"}</button>
     </div>}>
-    {!sugg ? (error ? <p role="alert" className="rounded-md border border-red-200 bg-red-50 p-2 text-sm text-red-700">{error}</p>
-      : <p className="py-8 text-center text-sm text-foreground-500">Suggesting the extra batch…</p>)
-    : <div className="space-y-3">
-      <p className="text-xs text-foreground-600">Follows {sugg.sourceName}: the same class days and units, with its own rooms, trainers and times. Weekly hours {String(weekHours(blocks))}.</p>
+    <div className="space-y-3">
+      <p className="text-xs text-foreground-600">A new batch starts empty: it takes the course&rsquo;s units from the master calendar and nothing else. After Create batch, set its
+        days, times, trainer and room in its Session weekly timetable.</p>
       <div className="grid gap-2 sm:grid-cols-[1fr_8rem]">
-        <label className="text-sm font-semibold text-foreground-800">Name<input value={name} onChange={(e) => setName(e.target.value)} className={field} data-testid="add-batch-name" /></label>
-        <label className="text-sm font-semibold text-foreground-800">Seats<input type="number" min={1} inputMode="numeric" value={seats} onChange={(e) => setSeats(e.target.value)} placeholder="Room size" className={field} /></label>
+        <label className="text-sm font-semibold text-foreground-800">Name<input value={name} onChange={(e) => setName(e.target.value)} maxLength={120} className={field} data-testid="add-batch-name" /></label>
+        <label className="text-sm font-semibold text-foreground-800">Seats<input type="number" min={1} inputMode="numeric" value={seats} onChange={(e) => setSeats(e.target.value)} className={field} /></label>
       </div>
-      {sugg.checkProblem ? <p className="rounded-md border border-amber-200 bg-amber-50 p-2 text-xs text-amber-900">{sugg.checkProblem}</p> : null}
-      {sugg.unfilled.map((u, i) => <p key={i} className="rounded-md border border-red-200 bg-red-50 p-2 text-xs text-red-700">{u.reason}</p>)}
-      <WeekPreview blocks={blocks} onChange={setBlocks} courseId={sugg.courseId} seats={seatsN} disabled={busy} />
-      {problems.length ? <ul className="list-disc rounded-md border border-amber-200 bg-amber-50 py-1.5 pl-6 pr-2 text-xs text-amber-900">{problems.map((p) => <li key={p}>{p}</li>)}</ul> : null}
+      {problems.length && (name || seats !== "10") ? <ul className="list-disc rounded-md border border-amber-200 bg-amber-50 py-1.5 pl-6 pr-2 text-xs text-amber-900">{problems.map((p) => <li key={p}>{p}</li>)}</ul> : null}
       {error ? <p role="alert" className="rounded-md border border-red-200 bg-red-50 p-2 text-sm text-red-700">{error}</p> : null}
-    </div>}
+    </div>
   </Drawer>;
 }

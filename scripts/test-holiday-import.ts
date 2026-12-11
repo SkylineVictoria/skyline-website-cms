@@ -223,6 +223,11 @@ await check("VoE calendar, manual: two units at once, never over 40 h a week, pr
   assert.ok(voeWeeks(p2, "2027-02-01", isBreak).every(w => w.ok && w.total <= 40));
   // Term breaks are skipped.
   assert.ok(voeLayout([u("X", 100, 20)], "2026-12-07", isBreak, "manual").rows[0].endDate > "2027-01-17");
+  // UNIT-WEEK-ALIGN: every unit starts on a Monday and ends on a Sunday, also from a Wednesday start.
+  const dow = (iso: string) => new Date(`${iso}T00:00:00Z`).getUTCDay();
+  const wed = voeLayout([u("WHS", 20, 20), u("CA2002", 96, 20), u("CA3007", 60, 20, ["WHS"]), u("CA2011", 16, 20)], "2026-11-04", isBreak, "manual");
+  assert.ok([...plan.rows, ...p2.rows, ...wed.rows].every(r => dow(r.startDate) === 1 && dow(r.endDate) === 0), JSON.stringify(wed.rows.map(r => [r.startDate, r.endDate])));
+  assert.equal(wed.rows[0].startDate, "2026-11-09");
 });
 await check("VoE calendar, automatic: every week 40 h, one unit at 40 h or two at 20 h + 20 h", () => {
   const none = () => false;

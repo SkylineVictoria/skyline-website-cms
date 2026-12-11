@@ -60,10 +60,25 @@ interface EnrolStudent { studentId: string; name: string; number: string | null;
   fromAxcelerate?: { code: string; status: string | null; start: string | null }[];
   /** ASSIGN-PREFILL (owner 2026-12-02): what the student chose on their application, per course. */
   chosen?: Record<string, { calendar: "coe" | "voe" | null; start: string | null; prereq: string | null }> }
-interface EnrolStart { date: string; end?: string; units: string }
+interface EnrolStart { date: string; end?: string; units: string; target?: string }
 // rule-policy: technical intake-enrol 2026-12-01 owner (INTAKE-ENROL): data shapes of intake_enrol_options; no configurable value.
 interface EnrolSide { groupId: string; courseId: string; calendar: "coe" | "voe"; regularStarts: EnrolStart[]; prereqStarts: EnrolStart[]; hasPrereq: boolean }
 interface EnrolOptions { canDirect: boolean; students: EnrolStudent[]; sides: EnrolSide[] }
+// ASSIGN-BATCH-CARDS (owner 2026-12-11: "show all regular batches with their 3 upcoming units and times; a batch waiting for students shows
+// its basic free calendar"): a Regular batch of the side, as intake_enrol_batches returns it.
+// rule-policy: technical assign-batch-cards 2026-12-11 owner (ASSIGN-BATCH-CARDS): data shape of intake_enrol_batches; no configurable value.
+interface AssignRegBatch { id: string; name: string; active: boolean; filled: number; allowed: number | null; room: string | null;
+  upcoming: { code: string | null; name: string | null; start: string; end: string }[]; week: { weekday: number; startTime: string; endTime: string }[] }
+const WEEKDAYS = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
+/** A Mon–Sun strip of a batch's class times; a day without classes reads Free. */
+function WeekStrip({ week, waiting }: { week: AssignRegBatch["week"]; waiting: boolean }) {
+  // rule-policy: technical assign-batch-cards 2026-12-11 owner (ASSIGN-BATCH-CARDS): layout only, no configurable value.
+  return <div className="mt-1 grid grid-cols-7 gap-0.5 text-center text-[10px]" data-testid="assign-batch-week">{WEEKDAYS.map((d, i) => {
+    const t = [...new Set(week.filter((x) => x.weekday === i + 1).map((x) => `${x.startTime.slice(0, 5)}–${x.endTime.slice(0, 5)}`))];
+    return <div key={d} className={`rounded border px-0.5 py-1 ${t.length ? (waiting ? "border-dashed border-amber-400 bg-amber-50 text-amber-900" : "border-primary-200 bg-primary-50 text-primary-900") : "border-background-200 bg-background-50 text-foreground-400"}`}>
+      <b className="block">{d}</b>{t.length ? t.map((x) => <span key={x} className="block leading-tight">{x}</span>) : <span>Free</span>}</div>;
+  })}</div>;
+}
 interface PlanUnit { unitId: string; code: string; name: string; start: string; end: string; cycle: number | null; classDays: number | null; prerequisites: string[]; holidays: { label: string }[] }
 interface Plan { units: PlanUnit[]; missingUnits: { code: string }[]; warnings: string[]; roomClashes: { date: string; unit: string | null }[]; start: string | null; end: string | null }
 interface DetailUnit { batchId: string; unitId: string; code: string; name: string; start: string; end: string; sessions: number; status: string; trainer: string | null; current: boolean; done: boolean; fromMaster: boolean; prerequisites: string[]; holidays: string[] }
@@ -240,13 +255,13 @@ export default function CohortsPage({ focusBatch, embedded }: { focusBatch?: str
       // PARALLEL-BATCHES: another Regular / PreReq batch with its own week and seats
       const seats = pSeats.trim() ? Number(pSeats) : null;
       const { data, error: e } = await supabase.rpc("parallel_batch_add", { p_group: x.g.id, p_type: nb.type, p_name: name, p_seats: seats,
-        p_week: (pWeek ?? []).map((w) => ({ weekday: w.weekday, startTime: w.start, endTime: w.end, type: w.type, roomId: w.roomId || null, trainerId: w.trainerId || null })) });
+        p_week: [] });
       if (e) { setNb((s) => ({ ...s, busy: false, error: e.message })); return; }
       const made = data as { name: string; classes: number; batchId?: string };
       const ownError = nb.type === "regular" && nb.own && made.batchId ? await makeOwn(made.batchId) : null;
       if (nb.type === "regular" && nb.own && made.batchId && !ownError) { const id = made.batchId; setPickItem((m) => ({ ...m, [x.g.id]: id })); }
       // rule-policy: technical batch-calendar-choice 2026-12-03 owner (BATCH-CALENDAR-CHOICE): reports what was made; the server checks it. No configurable value.
-      setNewBatch(null); setNotice(`${made.name} made with ${made.classes} classes, the same days and units as the first batch.${ownError ? ` Its own calendar was not set: ${ownError}` : nb.type === "regular" && nb.own ? " It has its own calendar." : ""}`);
+      setNewBatch(null); setNotice(`${made.name} made: set its days, times, trainer and room in its Session weekly timetable.${ownError ? ` Its own calendar was not set: ${ownError}` : nb.type === "regular" && nb.own ? " It has its own calendar." : ""}`);
       await load(); return;
     }
     if (nb.type === "prerequisite") {
@@ -568,6 +583,22 @@ export default function CohortsPage({ focusBatch, embedded }: { focusBatch?: str
   const [assignFor, setAssignFor] = useState<string | null>(null);
   const [assignError, setAssignError] = useState("");
   const openAssign = (courseId: string) => { setAssignError(""); setAssignFor(courseId); };
+  // ASSIGN-ON-BATCH (owner 2026-12-11: "move 1 to assign to the Regular batch, saying Assign and activate; by one click a popup comes saying the
+  // student will be assigned this schedule"): the Regular batch card has the button; with one student it opens Add to batch at Confirm
+  // (the batch's week, units and PreReq), with more the student is picked first.
+  // rule-policy: technical assign-on-batch 2026-12-11 owner (ASSIGN-ON-BATCH): the existing Add to batch steps from the batch card; no configurable value.
+  const [quick, setQuick] = useState<{ batchId: string; batchName: string; courseId: string; cal: "coe" | "voe"; studentId: string | null } | null>(null);
+  const quickList = (courseId: string, cal: "coe" | "voe") => (enrolOpts?.students ?? []).filter((x) => x.courses.includes(courseId)
+    && (x.chosen?.[courseId]?.calendar ?? x.calendar) === cal && !x.missing.length);
+  const quickStart = (st: EnrolStudent, courseId: string, cal: "coe" | "voe") => {
+    const side = enrolOpts?.sides.find((x) => x.courseId === courseId && x.calendar === cal);
+    const today = new Date().toISOString().slice(0, 10);
+    const pres = side?.hasPrereq ? side.prereqStarts : [];
+    const preFor = (d: string) => pres.find((x) => x.target === d && x.date >= today);
+    const regs = (side?.regularStarts ?? []).filter((x) => x.date >= today && (!pres.length || !!preFor(x.date)));
+    const reg = regs.find((x) => x.date === st.chosen?.[courseId]?.start) ?? regs[0];
+    return { regular: reg?.date ?? null, prereq: reg ? preFor(reg.date)?.date ?? null : null };
+  };
   const intakeCard = (courseId: string, code: string, list: CohortGroup[]) => {
     const coe = list.find((x) => x.calendar === "coe"), voe = list.find((x) => x.calendar === "voe");
     const sides = [coe, voe].filter((x): x is CohortGroup => !!x);
@@ -710,6 +741,10 @@ export default function CohortsPage({ focusBatch, embedded }: { focusBatch?: str
                 <span className="block text-[11px] text-foreground-400" data-testid="batch-follows">{follows === "Its own dates" ? "Its own dates" : ownCal[c.id] ? "Own calendar" : `Follows ${follows}`}</span></span>
               <i className="ri-arrow-right-s-line text-foreground-400" aria-hidden="true" />
             </button>
+            {canManage && c.type === "regular" && quickList(courseId, cal).length ? <button type="button" data-testid="batch-assign-activate"
+              onClick={() => { const l = quickList(courseId, cal); setQuick({ batchId: c.id, batchName: c.name || kind, courseId, cal, studentId: l.length === 1 ? l[0].studentId : null }); }}
+              className="mb-1 ml-3 inline-flex items-center gap-1 rounded-full bg-amber-500 px-2.5 py-1 text-[11px] font-bold text-white hover:bg-amber-600">
+              <i className="ri-user-add-line" aria-hidden="true" />{needsStaff(c) ? "Assign and activate" : "Assign"} · {quickList(courseId, cal).length} to assign</button> : null}
             {/* // rule-policy: technical parallel-batches 2026-12-02 owner (PARALLEL-BATCHES): seats edited on the row; the server checks them. No configurable value. */}
             {/* SEATS-ON-ROW (owner, 2026-12-02: "let the user add the seat count here, with a default; when full a new Regular batch can be made"). */}
             {/* // rule-policy: technical parallel-batches 2026-12-02 owner (PARALLEL-BATCHES): seats edited on the row; the server checks them. No configurable value. */}
@@ -788,6 +823,10 @@ export default function CohortsPage({ focusBatch, embedded }: { focusBatch?: str
               <p className="font-bold"><i className="ri-lock-line mr-1" aria-hidden="true" />Not active yet</p>
               <p className="mt-0.5 text-xs">This batch becomes active when its first student is assigned: the course&rsquo;s &ldquo;to assign&rdquo; asks for the batch&rsquo;s trainer and room first, then places the student.</p>
             </div> : null}
+            {/* WAITING-BATCH-CALENDAR (owner 2026-12-11: "a batch waiting for students: its basic free calendar should be shown, like the active
+                batch's"): a Regular batch with no student yet shows the same Session weekly timetable, free trainers and rooms per slot. */}
+            {/* // rule-policy: technical waiting-batch-calendar 2026-12-11 owner (WAITING-BATCH-CALENDAR): the existing week panel and batch_week_save; display only, no configurable value. */}
+            {needsStaff(c) && c.type === "regular" ? <BatchWeekPanel key={`w-${c.id}`} batchId={c.id} canManage={canManage} end={c.end} onSaved={load} hideResources /> : null}
             {needsStaff(c) ? null : <div>
             {needsStaff(c) ? null : <div className="mb-3"><BatchResourcesPanel key={c.id} batchId={c.id} canManage={canManage} cards={false} onChanged={() => setStaffTick((n) => n + 1)} /></div>}
             {/* // rule-policy: technical batch-detail-tabs 2026-12-03 owner (BATCH-DETAIL-TABS): two views of the batch behind tabs; layout only, no configurable value. */}
@@ -1103,12 +1142,22 @@ export default function CohortsPage({ focusBatch, embedded }: { focusBatch?: str
       {/* Creating opens in a dialog over the page (owner, 2026-11-30: not a panel at the top). */}
       {addBatchFor ? <AddBatchDrawer groupId={addBatchFor} onClose={closeAddBatch} onCreated={(made) => {
         const g = addBatchFor; closeAddBatch(); setPickItem((m) => ({ ...m, [g]: made.batchId }));
-        setNotice(`${made.name} made with ${made.classes} classes, the same days and units as the first batch.`); void load(); }} /> : null}
+        setNotice(`${made.name} made: set its days, times, trainer and room in its Session weekly timetable.`); void load(); }} /> : null}
       {/* // rule-policy: technical rolling-batch-view 2026-12-11 owner (ROLLING-BATCH-VIEW): read-only view of who is in the batch and its unit runs; layout only, no configurable value. */}
       {/* CLASS-DELIVERY (owner, 2026-12-02) in a drawer (ROLLING-BATCH-VIEW 2026-12-11): hours delivered per unit and classes to reschedule. */}
       {deliveryOf ? <Drawer title={`Classes delivered · ${deliveryOf.title}`} onClose={() => setDeliveryOf(null)} testId="batch-delivery-drawer">
         <BatchDelivery batchId={deliveryOf.id} /></Drawer> : null}
       {studentsOf ? <BatchStudentsDialog batchId={studentsOf.id} title={studentsOf.title} onClose={() => { setStudentsOf(null); void load(); }} /> : null}
+      {quick && !quick.studentId ? <Drawer title={`Assign to ${quick.batchName}`} onClose={() => setQuick(null)} testId="batch-assign-pick">
+        <p className="mb-2 text-sm text-foreground-700">Pick the student. The next window shows the schedule they will be assigned; Confirm places them.</p>
+        <ul className="space-y-1.5">{quickList(quick.courseId, quick.cal).map((st) => <li key={st.studentId}>
+          <button type="button" onClick={() => setQuick({ ...quick, studentId: st.studentId })} className="flex w-full items-center justify-between rounded-lg border border-background-200 bg-white px-3 py-2 text-left text-sm hover:border-primary-300 hover:bg-primary-50">
+            <span><b>{st.name}</b><span className="block text-xs text-foreground-500">{st.number ?? ""}</span></span><i className="ri-arrow-right-s-line" aria-hidden="true" /></button></li>)}</ul>
+      </Drawer> : null}
+      {quick?.studentId ? (() => { const st = (enrolOpts?.students ?? []).find((x) => x.studentId === quick.studentId); if (!st) return null;
+        const q = quickStart(st, quick.courseId, quick.cal), staff = batchStaff[quick.batchId];
+        return <EnrolInBatch studentId={st.studentId} open start={{ courseId: quick.courseId, regular: q.regular, batch: quick.batchId, prereq: q.prereq, room: staff?.room ?? null, trainer: staff?.trainer ?? null }}
+          onClose={() => setQuick(null)} onDone={() => { setQuick(null); setStaffTick((n) => n + 1); setNotice(`${st.name} assigned to ${quick.batchName}.`); void load(); }} />; })() : null}
       {(() => {
         const code = courses.find((c) => c.id === assignFor)?.code ?? "";
         // rule-policy: technical student-counts 2026-12-01 owner (ASSIGN-POPUP): the course's students to assign, in a popup; no configurable value.
@@ -1271,24 +1320,17 @@ export default function CohortsPage({ focusBatch, embedded }: { focusBatch?: str
             <label className="block text-sm font-semibold text-foreground-900">Seats <span className="font-normal text-foreground-500">(10 unless you change it)</span>
               <input type="number" min={1} max={1000} value={pSeats} disabled={nb.busy} onChange={(e) => setPSeats(e.target.value)}
                 className="mt-1 w-32 rounded-md border border-background-300 bg-white px-2.5 py-1.5 text-sm font-normal" /></label>
-            {(() => {
-              // PARALLEL-SOURCE-HELD (owner, 2026-12-07: chose "activate the first batch"): a new batch copies the first batch's class days from its
-              // classes ahead; a deactivated first batch has them on hold, so it is activated here first (its held classes come back).
-              // rule-policy: technical parallel-source-held 2026-12-07 owner (PARALLEL-SOURCE-HELD): a new batch follows the first batch's classes; while the first batch is deactivated it is activated first; the server checks it. No configurable value.
-              const srcId = (nb.type === "regular" ? newBatch.regularId : newBatch.prereqId) as string;
-              const src = rows.find((r) => r.id === srcId);
-              if (inactive[srcId]) return <div className="flex flex-wrap items-center justify-between gap-2 rounded-md border border-amber-300 bg-amber-50 p-3 text-sm text-amber-950" data-testid="parallel-source-held">
-                {/* // rule-policy: technical parallel-source-held 2026-12-07 owner (PARALLEL-SOURCE-HELD): a new batch follows the first batch's classes; while the first batch is deactivated it is activated first; the server checks it. No configurable value. */}
-                <span><b>{src?.name ?? "The first batch"}</b> is deactivated: its classes are on hold, so a new batch has no class days to follow. Activate it first; then make this batch, or simply use the first one.</span>
-                <button type="button" disabled={!src || toggling === srcId} onClick={() => { if (src) void setActive(src, true); }}
-                  className="rounded-md bg-primary-600 px-3 py-1.5 font-semibold text-white hover:bg-primary-700 disabled:opacity-50">{toggling === srcId ? "Activating…" : "Activate it"}</button></div>;
-              return <ParallelWeekForm key={nb.type} sourceId={srcId} end={newBatch.end ?? null} week={pWeek} onChange={setPWeek} onProblems={setPProblems} />;
-            })()}
+            {/* NEW-BATCH-FROM-SCRATCH (owner 2026-12-11: "new batch can't inherit main regular batch, we need to set it up from scratch"): the
+                batch is made with its name and seats; its days, times, trainer and room are set in its Session weekly timetable. */}
+            {/* // rule-policy: technical new-batch-from-scratch 2026-12-11 owner (NEW-BATCH-FROM-SCRATCH): name and seats only; no configurable value. */}
+            <p className="rounded-md border border-background-200 bg-background-50 p-2.5 text-xs text-foreground-700" data-testid="new-batch-from-scratch">
+              The new batch starts empty: it takes the course&rsquo;s units from the master calendar and nothing from the first batch. After Create batch,
+              set its days, times, trainer and room in its Session weekly timetable.</p>
           </> : null}
           {nb.error ? <p role="alert" className="rounded-md border border-red-200 bg-red-50 p-2 text-sm text-red-700">{nb.error}</p> : null}
           <div className="flex justify-end gap-2">
             <button type="button" disabled={nb.busy} onClick={() => setNewBatch(null)} className="rounded-md border border-background-300 bg-background-50 px-3 py-1.5 text-sm font-semibold">Cancel</button>
-            <button type="submit" disabled={nb.busy || !nb.name.trim() || (isParallel && (!pWeek?.length || pProblems.length > 0))} className="rounded-md bg-primary-600 px-3 py-1.5 text-sm font-semibold text-white hover:bg-primary-700 disabled:opacity-50">
+            <button type="submit" disabled={nb.busy || !nb.name.trim() || false} className="rounded-md bg-primary-600 px-3 py-1.5 text-sm font-semibold text-white hover:bg-primary-700 disabled:opacity-50">
               {nb.busy ? "Creating…" : nb.type === "prerequisite" ? "Next: its classes" : "Create batch"}</button>
           </div>
         </form> : null}
@@ -1312,7 +1354,17 @@ function NotAssigned({ courseId, code, students, options, onEnrolled, onError, u
   onEnrolled: (label: string) => Promise<void>; onError: (message: string) => void;
   /** ASSIGN-SETS-STAFF: the side's Regular batches waiting for their trainer and room (step 1 here, before any student is placed). */
   unstaffed: (cal: "coe" | "voe") => { id: string; room: string | null; trainer: string | null }[]; canManage: boolean; onStaffSaved: () => void }) {
-  const [pick, setPick] = useState<Record<string, { pre?: string; reg?: string }>>({});
+  const [pick, setPick] = useState<Record<string, { pre?: string; reg?: string; batch?: string }>>({});
+  // ASSIGN-BATCH-CARDS: the Regular batches of the course's CoE / VoE sides
+  const [regBatches, setRegBatches] = useState<Record<string, AssignRegBatch[]>>({});
+  const groupKey = options.sides.filter((x) => x.courseId === courseId).map((x) => x.groupId).join(",");
+  useEffect(() => {
+    let live = true;
+    // rule-policy: technical assign-batch-cards 2026-12-11 owner (ASSIGN-BATCH-CARDS): reads the existing intake_enrol_batches; no configurable value.
+    void Promise.all(groupKey.split(",").filter(Boolean).map((g) => supabase.rpc("intake_enrol_batches", { p_group: g })
+      .then(({ data }) => [g, ((data as { regular?: AssignRegBatch[] } | null)?.regular ?? [])] as const))).then((l) => { if (live) setRegBatches(Object.fromEntries(l)); });
+    return () => { live = false; };
+  }, [groupKey]);
   const [busy, setBusy] = useState("");
   // DETAILS-BEFORE-ASSIGN (owner, 2026-12-03: "first ask these details; don't let the admin land this far; finish them before Assign batch"):
   // a student with missing details shows only step 1 (the missing items and Fill in details, which opens the fill-in dialog right here); the
@@ -1320,7 +1372,7 @@ function NotAssigned({ courseId, code, students, options, onEnrolled, onError, u
   // rule-policy: technical details-before-assign 2026-12-03 owner (DETAILS-BEFORE-ASSIGN): missing details completed before any start is shown; no configurable value.
   const [fill, setFill] = useState<EnrolStudent | null>(null);
   // ASSIGN-OPENS-STEPS (owner 2026-12-09): Assign batch opens the Add to batch steps (PreReq / Units, Room and trainer, Confirm) with the starts picked here.
-  const [steps, setSteps] = useState<{ st: EnrolStudent; pre?: string; reg?: string; pick?: StaffPick } | null>(null);
+  const [steps, setSteps] = useState<{ st: EnrolStudent; pre?: string; reg?: string; batch?: string; pick?: StaffPick } | null>(null);
   const sideOf = (cal: "coe" | "voe") => options.sides.find((x) => x.courseId === courseId && x.calendar === cal);
   // ASSIGN-SETS-STAFF: a side whose Regular batch is not active yet asks for its trainer and room first (nothing else shown until picked).
   const [staffPick, setStaffPick] = useState<Partial<Record<"coe" | "voe", StaffPick>>>({});
@@ -1360,31 +1412,44 @@ function NotAssigned({ courseId, code, students, options, onEnrolled, onError, u
       // starting in the next 2 months (the next one when none does).
       // rule-policy: technical prereq-two-months 2026-12-01 owner (PREREQ-TWO-MONTHS): two months of PreReq runs offered; no configurable value.
       const allPres = side?.hasPrereq ? side.prereqStarts : [];
-      const formPre = fromForm && ch?.prereq ? allPres.find((x) => x.date === ch.prereq) : undefined;
       // ASSIGN-3-MONTHS (owner, 2026-12-02: "give me the upcoming 3 months' options"): every start in the next 3 months (the next one when none).
       const today = new Date().toISOString().slice(0, 10);
       // ASSIGN-THREE-STARTS (owner 2026-12-09: "allow 3 units to show here as start date so the admin can change it"): the next 3 starts.
-      const pres0 = allPres.filter((x) => x.date >= today).slice(0, 3);
-      const pres = formPre && !pres0.includes(formPre) ? [formPre, ...pres0].sort((a, b) => a.date.localeCompare(b.date)) : pres0;
-      const pre = pres.find((x) => x.date === p.pre) ?? formPre ?? pres[0];
-      // the Regular units start once the prerequisite units have ended
-      const regsAll = (side?.regularStarts ?? []).filter((x) => !pre?.end || x.date > pre.end);
+      // UNIT-WEEK-ALIGN (owner 2026-12-11: "PreReq batch should be set based on the regular batch: it starts the week before"): the PreReq
+      // is the run planned for the picked Regular start (whole Monday-Sunday weeks ending the Sunday before it); a Regular start too soon
+      // for its PreReq is not offered.
+      // rule-policy: technical unit-week-align 2026-12-11 owner (UNIT-WEEK-ALIGN): PreReq from the Regular start; no configurable value.
+      const needsPre = allPres.length > 0;
+      const preFor = (date?: string) => (date ? allPres.find((x) => x.target === date && x.date >= today) : undefined);
+      const regsAll = (side?.regularStarts ?? []).filter((x) => !needsPre || !!preFor(x.date));
       const formReg = ch?.start ? regsAll.find((x) => x.date === ch.start) : undefined;
       const regs0 = regsAll.filter((x) => x.date >= today).slice(0, 3);
       const regs = formReg && !regs0.includes(formReg) ? [...regs0, formReg].sort((a, b) => a.date.localeCompare(b.date)) : regs0;
       const reg = regs.find((x) => x.date === p.reg) ?? (fromForm && ch?.start ? regs.find((x) => x.date === ch.start) : undefined) ?? regs[0];
+      // ASSIGN-BATCH-CARDS: every Regular batch with its next 3 unit starts (after the PreReq), its class times and its seats; a batch with
+      // no students yet is waiting and shows its basic calendar (planned times, the other days free). A start of a batch picks both.
+      // rule-policy: technical assign-batch-cards 2026-12-11 owner (ASSIGN-BATCH-CARDS): display and the existing Add to batch steps; no configurable value.
+      const bl = side ? regBatches[side.groupId] : undefined;
+      const canWaitHere = needsPre;
+      const bOpts = (bl ?? []).map((b) => ({ b, waiting: !b.filled, isFull: b.allowed !== null && b.filled >= b.allowed,
+        // the batch follows the master calendar: its next 3 starts are the master's (the one from the application kept), with the batch's own unit when it has it
+        starts: regs.map((x) => { const u = b.upcoming.find((y) => y.start === x.date); return { start: x.date, end: u?.end ?? x.end ?? null, label: u ? [u.code, u.name].filter(Boolean).join(" ") : x.units }; }) }));
+      const usable = (o: (typeof bOpts)[number]) => (o.b.active || o.waiting) && (!o.isFull || canWaitHere) && o.starts.length > 0;
+      const bPick = bOpts.find((o) => o.b.id === p.batch && usable(o)) ?? bOpts.find((o) => usable(o) && o.starts.some((u) => u.start === reg?.date)) ?? bOpts.find(usable);
+      const bReg = bPick ? (bPick.starts.find((u) => u.start === p.reg) ?? bPick.starts.find((u) => u.start === reg?.date) ?? bPick.starts[0]).start : undefined;
+      const pre = needsPre ? preFor(bReg ?? reg?.date) : undefined;
       const formNote = ch && (ch.start || ch.prereq || ch.calendar) ? [
         ch.calendar ? ch.calendar.toUpperCase() : "",
-        ch.prereq ? `PreReq ${day(ch.prereq)}${fromForm && !formPre ? " (no longer offered)" : ""}` : "",
+        ch.prereq ? `PreReq ${day(ch.prereq)}${fromForm && pre?.date !== ch.prereq ? " (now set from the Regular start)" : ""}` : "",
         ch.start ? `start ${day(ch.start)}${fromForm && !regs.some((x) => x.date === ch.start) ? " (no longer offered)" : ""}` : ""].filter(Boolean).join(" · ") : "";
-      const set = (v: Partial<{ pre: string; reg: string }>) => setPick((m) => ({ ...m, [st.studentId]: { ...p, ...v } }));
+      const set = (v: Partial<{ pre: string; reg: string; batch: string }>) => setPick((m) => ({ ...m, [st.studentId]: { ...p, ...v } }));
       // the owner (2026-12-01: "no need to put study reason here"): every missing detail, the study reason included, is completed on the student page
       const otherMissing = st.missing;
       const noApp = !st.applications.includes(courseId) && !options.canDirect;
       // rule-policy: technical intake-enrol 2026-12-01 owner (INTAKE-ENROL): what blocks Assign batch, as the database checks it; no configurable value.
-      const why = noApp ? "Needs an application for this course." : unstaffed(cal).length && !staffPick[cal] ? `Pick the ${cal === "coe" ? "CoE" : "VoE"} Regular batch's trainer and room first.` : !side ? `This course has no ${cal === "coe" ? "CoE" : "VoE"} batch.` : !regs.length ? "No Regular start ahead: use Keep running." : "";
+      const why = noApp ? "Needs an application for this course." : unstaffed(cal).length && !staffPick[cal] ? `Pick the ${cal === "coe" ? "CoE" : "VoE"} Regular batch's trainer and room first.` : !side ? `This course has no ${cal === "coe" ? "CoE" : "VoE"} batch.` : !regs.length ? "No Regular start ahead: use Keep running." : bOpts.length && !bPick ? "No Regular batch can take the student: add one with + Batch." : "";
       // rule-policy: technical intake-enrol 2026-12-01 owner (INTAKE-ENROL): missing details first (Complete details), then Assign batch; no configurable value.
-      const action = <button type="button" disabled={!!busy || !!why} onClick={() => { if (side) setSteps({ st, pre: pre?.date, reg: reg?.date, pick: unstaffed(cal).length ? staffPick[cal] : undefined }); }} className={btnPrimary}>{busy === st.studentId ? "Assigning…" : "Assign batch"}</button>;
+      const action = <button type="button" disabled={!!busy || !!why} onClick={() => { if (side) setSteps({ st, pre: pre?.date, reg: bReg ?? reg?.date, batch: bPick?.b.id, pick: unstaffed(cal).length ? staffPick[cal] : undefined }); }} className={btnPrimary}>{busy === st.studentId ? "Assigning…" : "Assign batch"}</button>;
       const locked = !!only && only !== st.studentId, mine = only === st.studentId;
       // rule-policy: technical one-student-at-a-time 2026-12-10 owner (ONE-STUDENT-AT-A-TIME): display only; no configurable value.
       return <li key={st.studentId} onClickCapture={() => { if (!only) setOnly(st.studentId); }} aria-disabled={locked || undefined} inert={locked || undefined} data-testid="assign-student"
@@ -1404,14 +1469,29 @@ function NotAssigned({ courseId, code, students, options, onEnrolled, onError, u
         {formNote ? <p className="mt-1.5 text-xs text-foreground-600" data-testid="assign-from-form"><span className="font-semibold">From the application:</span> {formNote}</p> : null}
         <div className="mt-2 space-y-2">
           {/* // rule-policy: technical assign-next-3 2026-12-02 owner (ASSIGN-NEXT-3): the starts of the next 3 months offered, the first preselected; the server checks the order. No configurable value. */}
-          {pres.length ? <fieldset><legend className="text-xs font-semibold text-foreground-700">1. PreReq batch starts</legend>
-            <div className="mt-1 grid gap-1">{pres.map((x) => <label key={x.date} className={`flex cursor-pointer items-start gap-2 rounded-md border px-2 py-1.5 text-xs ${pre?.date === x.date ? "border-primary-400 bg-primary-50" : "border-background-200"}`}>
-              <input type="radio" name={`pre-${st.studentId}`} checked={pre?.date === x.date} onChange={() => set({ pre: x.date, reg: undefined })} className="mt-0.5" />
-              <span><b>{day(x.date)}</b>{x.end ? ` – ${day(x.end)}` : ""}<span className="block text-foreground-600">{x.units}</span></span></label>)}</div></fieldset> : null}
-          <fieldset><legend className="text-xs font-semibold text-foreground-700">{pres.length ? "2. " : ""}Regular batch starts{pre?.end ? <span className="font-normal text-foreground-500"> (after the PreReq ends {day(pre.end)})</span> : null}</legend>
-            <div className="mt-1 grid gap-1">{regs.length ? regs.map((x) => <label key={x.date} className={`flex cursor-pointer items-start gap-2 rounded-md border px-2 py-1.5 text-xs ${reg?.date === x.date ? "border-primary-400 bg-primary-50" : "border-background-200"}`}>
+          <fieldset><legend className="text-xs font-semibold text-foreground-700">{needsPre ? "1. " : ""}Regular batches and their next starts{needsPre ? <span className="font-normal text-foreground-500"> (each unit Monday to Sunday)</span> : null}</legend>
+            {bOpts.length ? <div className="mt-1 grid gap-2" data-testid="assign-reg-batches">{bOpts.map((o) => {
+              const on = bPick?.b.id === o.b.id, ok = usable(o);
+              return <div key={o.b.id} className={`rounded-md border p-2 text-xs ${on ? "border-primary-400 bg-primary-50/60" : "border-background-200"} ${ok ? "" : "opacity-50"}`} data-testid="assign-reg-batch">
+                <p className="flex flex-wrap items-center gap-1.5"><b className="text-foreground-900">{o.b.name}</b>
+                  {o.waiting ? <span className="rounded bg-amber-100 px-1.5 py-0.5 text-[10px] font-bold text-amber-900">Waiting for students</span> : null}
+                  {!o.b.active && !o.waiting ? <span className="rounded bg-background-200 px-1.5 py-0.5 text-[10px] font-bold">Disabled</span> : null}
+                  {o.isFull ? <span className="rounded bg-red-100 px-1.5 py-0.5 text-[10px] font-bold text-red-800">Full</span> : null}
+                  <span className="ml-auto text-foreground-500">{o.b.filled}{o.b.allowed !== null ? `/${o.b.allowed}` : ""} students{o.b.room ? ` · ${o.b.room}` : ""}</span></p>
+                <WeekStrip week={o.b.week} waiting={o.waiting} />
+                {o.waiting ? <p className="mt-0.5 text-[10px] text-amber-900">{o.b.week.length ? "Planned times: trainer, room and times are fixed with the first student." : "No class times yet: every day is free until the first student is assigned."}</p> : null}
+                <div className="mt-1.5 grid gap-1">{o.starts.length ? o.starts.map((u) => <label key={u.start} className={`flex items-start gap-2 rounded border px-2 py-1 ${ok ? "cursor-pointer" : ""} ${on && bReg === u.start ? "border-primary-400 bg-white" : "border-background-200 bg-white/60"}`}>
+                  <input type="radio" name={`reg-${st.studentId}`} disabled={!ok} checked={on && bReg === u.start} onChange={() => set({ reg: u.start, batch: o.b.id })} className="mt-0.5" />
+                  <span><b>{day(u.start)}</b>{u.end ? ` – ${day(u.end)}` : ""}<span className="block text-foreground-600">{u.label}</span></span></label>)
+                  : <p className="text-foreground-500">No unit start ahead{pre?.end ? " after the PreReq" : ""}.</p>}</div>
+              </div>; })}</div>
+            : <div className="mt-1 grid gap-1">{regs.length ? regs.map((x) => <label key={x.date} className={`flex cursor-pointer items-start gap-2 rounded-md border px-2 py-1.5 text-xs ${reg?.date === x.date ? "border-primary-400 bg-primary-50" : "border-background-200"}`}>
               <input type="radio" name={`reg-${st.studentId}`} checked={reg?.date === x.date} onChange={() => set({ reg: x.date })} className="mt-0.5" />
-              <span><b>{day(x.date)}</b><span className="block text-foreground-600">{x.units}</span></span></label>) : <p className="text-xs text-foreground-500">No start ahead.</p>}</div></fieldset>
+              <span><b>{day(x.date)}</b><span className="block text-foreground-600">{x.units}</span></span></label>) : <p className="text-xs text-foreground-500">No start ahead.</p>}</div>}</fieldset>
+          {needsPre ? <div className="rounded-md border border-sky-200 bg-sky-50 px-2.5 py-2 text-xs text-sky-950" data-testid="assign-prereq-from-regular">
+            <p className="font-semibold">2. PreReq batch <span className="font-normal text-sky-800">(set from the Regular start: it ends the Sunday before)</span></p>
+            {pre ? <p className="mt-0.5"><b>{day(pre.date)}</b>{pre.end ? ` – ${day(pre.end)}` : ""}<span className="block text-sky-800">{pre.units}</span></p>
+              : <p className="mt-0.5 text-sky-800">Pick a Regular start above.</p>}</div> : null}
         </div>
         <div className="mt-2.5 flex flex-wrap items-center gap-2">
           {action}
@@ -1422,7 +1502,7 @@ function NotAssigned({ courseId, code, students, options, onEnrolled, onError, u
       </li>;
     })}</ul>
     {fill ? <EnrolInBatch studentId={fill.studentId} open onClose={() => { setFill(null); void onEnrolled(""); }} onDone={() => undefined} /> : null}
-    {steps ? <EnrolInBatch studentId={steps.st.studentId} open start={{ courseId, regular: steps.reg ?? null, prereq: steps.pre ?? null, room: steps.pick?.room ?? null, trainer: steps.pick?.trainer ?? null }}
+    {steps ? <EnrolInBatch studentId={steps.st.studentId} open start={{ courseId, regular: steps.reg ?? null, batch: steps.batch ?? null, prereq: steps.pre ?? null, room: steps.pick?.room ?? null, trainer: steps.pick?.trainer ?? null }}
       // rule-policy: technical batch-needs-staff 2026-12-10 owner (ASSIGN-SETS-STAFF): display and existing calls; no configurable value.
       onClose={() => setSteps(null)} onDone={() => { const n = steps.st.name; setSteps(null); setOnly(null); onStaffSaved(); void onEnrolled(`${n} assigned (${code}).`); }} /> : null}
     </>}

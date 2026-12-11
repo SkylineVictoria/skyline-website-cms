@@ -1,47 +1,19 @@
-// ACM-FR-03/04/11, ACM-009 (client 2026-12-10, CEO 10 Dec, client Q10): commission eligibility (qualification default OFF, then enrolment,
-// then instalment; CEO / RTO Manager), the regulatory rule library and Standard 4 / 7 records, reassignments (within the agency: SLIT admin;
+// ACM-FR-11, ACM-009 (client 2026-12-10, CEO 10 Dec, client Q10): the regulatory rule library and Standard 4 / 7 records, reassignments (within the agency: SLIT admin;
 // to another agency: RTO Manager then CEO in Approvals), and the compliance registers (submissions, sharing, service targets, retention,
-// benefits). Rules stay "unverified" until the RTO Manager / CEO verifies them; nothing here invents law.
+// benefits). Rules stay "unverified" until the RTO Manager / CEO verifies them; nothing here invents law. Commission eligibility is the payment
+// plan's switch since COMMISSION-IN-PLANS (owner 2026-12-11): the library plan, then each instalment on the student's Fees & payments.
 // rule-policy: technical acm-ui 2026-12-10 client (ACM): display and forms; every rule is checked by the acm_* functions.
 import { Link } from "react-router-dom";
-import { REG_OUTCOME, acmDo, aud } from "@/lib/acm";
+import { REG_OUTCOME, acmDo, aud, say } from "@/lib/acm";
 import { ActionForm, Box, ErrorBox, Grid, Note, Pill, day, melbourneToday, num, str, useAcm } from "./kit";
 import { needs, useRoles } from "./roles";
 
 type Row = Record<string, any>;  
-const ONOFF = { on: { label: "Commissionable", tone: "success" }, off: { label: "Not commissionable", tone: "muted" } } as const;
 const RULE = { unverified: { label: "Unverified", tone: "warn" }, verified: { label: "Verified", tone: "success" }, retired: { label: "Retired", tone: "muted" } } as const;
 const GENERIC = { pending: { label: "Pending", tone: "warn" }, approved: { label: "Approved", tone: "success" }, rejected: { label: "Rejected", tone: "secondary" }, returned: { label: "Returned", tone: "accent" },
   cancelled: { label: "Cancelled", tone: "muted" }, draft: { label: "Draft", tone: "muted" }, submitted: { label: "Submitted", tone: "accent" }, accepted: { label: "Accepted", tone: "success" },
   running: { label: "Running", tone: "accent" }, paused: { label: "Paused", tone: "warn" }, met: { label: "Met", tone: "success" }, breached: { label: "Missed", tone: "secondary" },
   verified: { label: "Verified", tone: "success" }, unverified: { label: "Unverified (no disposal)", tone: "warn" }, open: { label: "Open", tone: "warn" }, closed: { label: "Closed", tone: "success" } } as const;
-const reasonOptions = (reasons: Row[] | undefined): [string, string][] => [["", "—"], ...(reasons ?? []).map((r) => [r.code, `${r.code} ${r.label}`] as [string, string])];
-
-export function EligibilityView() {
-  const roles = useRoles();
-  const q = useAcm<Row[]>("acm_eligibility_list");
-  const meta = useAcm<Row>("acm_admin_queues");
-  const who = needs(roles, "ceo", "rto_manager");
-  const reasons = reasonOptions(meta.data?.reasons);
-  return <div className="space-y-3">
-    <Note>Every Qualification starts NOT commissionable. Turn it on here; an enrolment or a single instalment can be set differently. The most specific setting wins (instalment, then enrolment, then Qualification). Turning one off needs its reason (NC02-NC06).</Note>
-    <div><ActionForm label="Enrolment or instalment exception" testId="acm-eligibility-exception" disabledWhy={who} fields={[
-      { key: "scope", label: "For", type: "select", options: [["enrolment", "An enrolment (Qualification of a student)"], ["instalment", "One instalment"]] }, { key: "target", label: "Enrolment / instalment id", required: true },
-      { key: "enabled", label: "Commissionable", type: "checkbox" }, { key: "reasonCode", label: "Reason (when not commissionable)", type: "select", options: reasons },
-      { key: "reason", label: "Explanation", type: "textarea", required: true }, { key: "evidence", label: "Evidence" }, { key: "effective", label: "Effective from", type: "date", initial: melbourneToday() }]}
-      onRun={(v) => acmDo("acm_eligibility_set", { p_scope: v.scope, p_target: str(v.target), p_enabled: Boolean(v.enabled), p_reason_code: str(v.reasonCode), p_reason: str(v.reason), p_evidence: str(v.evidence), p_effective: str(v.effective) })} /></div>
-    <ErrorBox text={q.error} />
-    <Grid testId="acm-eligibility" rows={q.data} rowKey={(r) => r.courseId} empty="No Qualifications." cols={[
-      { label: "Qualification", render: (r) => <><b>{r.code}</b> {r.title}<span className="block text-xs text-foreground-500">{r.status}</span></> },
-      { label: "Commission", render: (r) => <Pill map={ONOFF} value={r.eligibility?.enabled ? "on" : "off"} /> },
-      { label: "Last change", render: (r) => r.history?.[0] ? `${day(r.history[0].set_at)} ${r.history[0].set_by_name ?? ""}${r.history[0].reason_code ? ` · ${r.history[0].reason_code}` : ""}` : "Default (off)" },
-      { label: "", render: (r) => <span onClick={(e) => e.stopPropagation()}><ActionForm label={r.eligibility?.enabled ? "Turn off" : "Turn on"} variant={r.eligibility?.enabled ? "outline" : "primary"} testId={`acm-eligibility-${r.code}`} disabledWhy={who}
-        fields={[...(r.eligibility?.enabled ? [{ key: "reasonCode", label: "Reason", type: "select" as const, options: reasons.filter(([c]) => c !== "NC01"), required: true }] : []),
-          { key: "reason", label: "Explanation", type: "textarea", required: true }, { key: "evidence", label: "Evidence" }, { key: "effective", label: "Effective from", type: "date", initial: melbourneToday() }]}
-        onRun={(v) => acmDo("acm_eligibility_set", { p_scope: "qualification", p_target: r.courseId, p_enabled: !r.eligibility?.enabled, p_reason_code: str(v.reasonCode), p_reason: str(v.reason), p_evidence: str(v.evidence), p_effective: str(v.effective) })} /></span> },
-    ]} />
-  </div>;
-}
 
 export function RegulatoryView() {
   const roles = useRoles();
@@ -116,7 +88,7 @@ export function ComplianceView() {
   return <div className="space-y-4">
     <ErrorBox text={q.error} />
     <Box title="Compliance register (all agencies)" testId="acm-compliance">
-      <Grid rows={d?.compliance} empty="Nothing recorded." cols={[{ label: "Agency", render: (r) => r.agencyName }, { label: "Kind", render: (r) => String(r.kind).replace(/_/g, " ") },
+      <Grid rows={d?.compliance} empty="Nothing recorded." cols={[{ label: "Agency", render: (r) => r.agencyName }, { label: "Kind", render: (r) => say(r.kind) },
         { label: "Title", render: (r) => r.title ?? "Restricted" }, { label: "Status", render: (r) => <Pill map={GENERIC} value={r.status} /> }, { label: "Due", render: (r) => day(r.due_on) },
         { label: "Owner", render: (r) => r.owner_name ?? "" }]} />
       <p className="text-xs text-foreground-500">Add entries and risk ratings on each agency (Agencies tab). Complaints are restricted by default.</p>
@@ -127,7 +99,7 @@ export function ComplianceView() {
       fields={[{ key: "kind", label: "Kind", type: "select", options: [["prisms_commission", "PRISMS: commission paid"], ["prisms_agent_details", "PRISMS: agent details"], ["tps", "TPS"], ["other", "Other"]] },
         { key: "agencyId", label: "Agency", type: "select", options: agencyOptions }, { key: "periodStart", label: "From", type: "date", required: true }, { key: "periodEnd", label: "To", type: "date", required: true }, { key: "note", label: "Note" }]}
       onRun={(v) => acmDo("acm_submission_save", { p_data: { kind: v.kind, agencyId: str(v.agencyId), periodStart: str(v.periodStart), periodEnd: str(v.periodEnd), note: str(v.note) } })} />}>
-      <Grid rows={d?.submissions} empty="No submissions." cols={[{ label: "Kind", render: (r) => String(r.kind).replace(/_/g, " ") }, { label: "Agency", render: (r) => r.agencyName ?? "All" },
+      <Grid rows={d?.submissions} empty="No submissions." cols={[{ label: "Kind", render: (r) => say(r.kind) }, { label: "Agency", render: (r) => r.agencyName ?? "All" },
         { label: "Period", render: (r) => `${day(r.period_start)} – ${day(r.period_end)}` }, { label: "Rows", render: (r) => r.rows }, { label: "Snapshot", render: (r) => <code className="text-xs">{String(r.snapshot_sha ?? "").slice(0, 12)}</code> },
         { label: "Status", render: (r) => <Pill map={GENERIC} value={r.status} /> }, { label: "Submitted", render: (r) => r.submitted_on ? `${day(r.submitted_on)} ${r.reference ?? ""}` : "" },
         { label: "", render: (r) => ["draft", "submitted"].includes(r.status) ? <span onClick={(e) => e.stopPropagation()}><ActionForm label={r.status === "draft" ? "Record as submitted" : "Record the outcome"} disabledWhy={needs(roles, "rto_manager", "ceo", "admin", "accountant")}
@@ -137,9 +109,9 @@ export function ComplianceView() {
     </Box>
 
     <Box title="Agent benefits register (paid commission)" testId="acm-benefits">
-      <Grid rows={d?.benefits} empty="No commission paid yet." cols={[{ label: "Paid", render: (r) => day(r.paidOn) }, { label: "Agency", render: (r) => r.agencyName }, { label: "Type", render: (r) => r.type },
+      <Grid rows={d?.benefits} empty="No commission paid yet." cols={[{ label: "Paid", render: (r) => day(r.paidOn) }, { label: "Agency", render: (r) => r.agencyName }, { label: "Type", render: (r) => say(r.type) },
         { label: "Description", render: (r) => r.description }, { label: "Amount", render: (r) => aud(r.amount), className: "text-right" }, { label: "GST", render: (r) => aud(r.gst), className: "text-right" },
-        { label: "Batch", render: (r) => r.batch ?? "" }, { label: "Source", render: (r) => r.source }]} />
+        { label: "Batch", render: (r) => r.batch ?? "" }, { label: "Source", render: (r) => say(r.source) }]} />
     </Box>
 
     <Box title="Information sharing with agencies" testId="acm-sharing" actions={<ActionForm label="Record an authorisation" disabledWhy={needs(roles, "admin", "rto_manager", "ceo")} fields={[
@@ -147,7 +119,7 @@ export function ComplianceView() {
       { key: "lawfulBasis", label: "Lawful basis", required: true }, { key: "evidence", label: "Consent evidence" }, { key: "startsOn", label: "From", type: "date" }, { key: "endsOn", label: "To", type: "date" }]}
       onRun={(v) => acmDo("acm_sharing_record", { p_data: { studentId: str(v.studentId), agencyId: str(v.agencyId), purpose: str(v.purpose), lawfulBasis: str(v.lawfulBasis), evidence: str(v.evidence), startsOn: str(v.startsOn), endsOn: str(v.endsOn) } })} />}>
       <Grid rows={d?.sharing} empty="None recorded." cols={[{ label: "Student", render: (r) => r.student }, { label: "Agency", render: (r) => r.agencyName }, { label: "Purpose", render: (r) => r.purpose },
-        { label: "Basis", render: (r) => r.lawful_basis }, { label: "Status", render: (r) => r.withdrawn_at ? `Withdrawn ${day(r.withdrawn_at)}` : "In force" },
+        { label: "Basis", render: (r) => say(r.lawful_basis) }, { label: "Status", render: (r) => r.withdrawn_at ? `Withdrawn ${day(r.withdrawn_at)}` : "In force" },
         { label: "", render: (r) => !r.withdrawn_at ? <span onClick={(e) => e.stopPropagation()}><ActionForm label="Withdraw" disabledWhy={needs(roles, "admin", "rto_manager", "ceo")} fields={[{ key: "reason", label: "Reason", required: true }]}
           onRun={(v) => acmDo("acm_sharing_withdraw", { p_id: r.id, p_reason: str(v.reason) })} /></span> : null }]} />
     </Box>
@@ -156,7 +128,7 @@ export function ComplianceView() {
       { key: "application", label: "Application id", required: true }, { key: "milestone", label: "Milestone", type: "select", options: [["assessment", "Application assessment"], ["loo", "Letter of Offer"], ["documents", "Document review"], ["coe_voe", "CoE / VoE"]] }]}
       onRun={(v) => acmDo("acm_sla_start", { p_application: str(v.application), p_milestone: v.milestone })} />}>
       <Grid rows={d?.sla} empty="No service targets running." cols={[{ label: "Application", render: (r) => `${r.reference ?? ""} ${r.student ?? ""}` }, { label: "Agency", render: (r) => r.agencyName ?? "" },
-        { label: "Milestone", render: (r) => r.milestone }, { label: "Due", render: (r) => day(r.due) }, { label: "Status", render: (r) => <><Pill map={GENERIC} value={r.status} />{r.pause_reason ? <span className="block text-xs text-foreground-500">{r.pause_reason}</span> : null}</> },
+        { label: "Milestone", render: (r) => say(r.milestone) }, { label: "Due", render: (r) => day(r.due) }, { label: "Status", render: (r) => <><Pill map={GENERIC} value={r.status} />{r.pause_reason ? <span className="block text-xs text-foreground-500">{r.pause_reason}</span> : null}</> },
         { label: "", render: (r) => ["running", "paused"].includes(r.status) ? <span onClick={(e) => e.stopPropagation()}><ActionForm label="Update" disabledWhy={needs(roles, "admin", "rto_manager", "ceo", "accountant")}
           fields={[{ key: "action", label: "Action", type: "select", options: r.status === "running" ? [["complete", "Done"], ["pause", "Pause (waiting for someone outside SLIT)"], ["cancel", "Cancel"]] : [["resume", "Resume"], ["complete", "Done"], ["cancel", "Cancel"]] },
             { key: "reason", label: "What SLIT is waiting for (pause)" }]} onRun={(v) => acmDo("acm_sla_update", { p_id: r.id, p_action: v.action, p_reason: str(v.reason) })} /></span> : null }]} />
@@ -174,13 +146,13 @@ export function ComplianceView() {
         fields={[{ key: "recordType", label: "Record type", required: true }, { key: "recordId", label: "Record id", required: true }, { key: "reason", label: "Reason", required: true }]}
         onRun={(v) => acmDo("acm_disposal_decide", { p_record_type: str(v.recordType), p_record_id: str(v.recordId), p_reason: str(v.reason) })} />
     </span>}>
-      <Grid rows={d?.retention} empty="No policy yet." cols={[{ label: "Record type", render: (r) => r.record_type }, { label: "Years", render: (r) => r.retention_years }, { label: "From", render: (r) => r.trigger_event ?? "" },
-        { label: "Basis", render: (r) => r.basis ?? "" }, { label: "Status", render: (r) => <Pill map={GENERIC} value={r.verification_status} /> }]} />
+      <Grid rows={d?.retention} empty="No policy yet." cols={[{ label: "Record type", render: (r) => say(r.record_type) }, { label: "Years", render: (r) => r.retention_years }, { label: "From", render: (r) => (r.trigger_event ? say(r.trigger_event) : "") },
+        { label: "Basis", render: (r) => (r.basis ? say(r.basis) : "") }, { label: "Status", render: (r) => <Pill map={GENERIC} value={r.verification_status} /> }]} />
       <Grid rows={d?.retentionHolds} empty="No holds." cols={[{ label: "Record", render: (r) => `${r.record_type} ${String(r.record_id).slice(0, 8)}` }, { label: "Reason", render: (r) => r.reason },
         { label: "Placed", render: (r) => `${day(r.placed_at)} ${r.placed_by_name ?? ""}` }, { label: "Released", render: (r) => r.released_at ? day(r.released_at) : "" },
         { label: "", render: (r) => !r.released_at ? <span onClick={(e) => e.stopPropagation()}><ActionForm label="Release" disabledWhy={needs(roles, "rto_manager", "ceo", "accountant")} fields={[{ key: "reason", label: "Reason", required: true }]}
           onRun={(v) => acmDo("acm_retention_hold", { p_data: { releaseId: r.id, reason: str(v.reason) } })} /></span> : null }]} />
-      <Grid rows={d?.disposals} empty="No disposal decisions." cols={[{ label: "Record", render: (r) => `${r.record_type} ${String(r.record_id).slice(0, 8)}` }, { label: "Decision", render: (r) => r.decision },
+      <Grid rows={d?.disposals} empty="No disposal decisions." cols={[{ label: "Record", render: (r) => `${say(r.record_type)} ${String(r.record_id).slice(0, 8)}` }, { label: "Decision", render: (r) => say(r.decision) },
         { label: "Reason", render: (r) => r.reason }, { label: "By", render: (r) => `${r.decided_by_name ?? ""} ${day(r.decided_at)}` }]} />
     </Box>
   </div>;

@@ -2,7 +2,7 @@
 // history, previous Australian study facts (Standard 4), the documented decisions, the Standard 7 transfer decision (a separate record),
 // eligibility and the commission transactions. Facts are recorded with evidence; a fact alone never clears a hold while the rule is unverified.
 // rule-policy: technical acm-ui 2026-12-10 client (ACM-009, Q10): display and forms; every rule is checked by the acm_* functions.
-import { COMPONENT, ELIGIBILITY, REG_OUTCOME, acmDo, aud } from "@/lib/acm";
+import { COMPONENT, ELIGIBILITY, REG_OUTCOME, acmDo, aud, say } from "@/lib/acm";
 import { ActionForm, Box, Details, ErrorBox, Grid, Note, Pill, day, str, useAcm } from "./kit";
 import { RegulatoryDecide } from "./ComplianceViews";
 import { RolesContext, needs, type StaffRole } from "./roles";
@@ -22,7 +22,7 @@ export default function EnrolmentCommission({ enrolmentId }: { enrolmentId: stri
   return <RolesContext.Provider value={roles}><div className="space-y-4" data-testid="enrolment-commission">
     <Box title="Agency and consultant">
       <Grid rows={d.attribution ?? []} empty="Direct student (no agency)." rowKey={(_, i) => String(i)} cols={[{ label: "Agency", render: (a) => a.agency }, { label: "Consultant", render: (a) => a.consultant ?? "" },
-        { label: "From", render: (a) => day(a.from) }, { label: "To", render: (a) => (a.to ? day(a.to) : "Current") }, { label: "How", render: (a) => a.source }]} />
+        { label: "From", render: (a) => day(a.from) }, { label: "To", render: (a) => (a.to ? day(a.to) : "Current") }, { label: "How", render: (a) => say(a.source) }]} />
     </Box>
 
     <Box title="Standard 4: previous study with an Australian provider" testId="enrolment-std4" actions={<ActionForm label="Record previous-study facts" testId="acm-prior-study" disabledWhy={who}
@@ -55,11 +55,13 @@ export default function EnrolmentCommission({ enrolmentId }: { enrolmentId: stri
     </Box>
 
     <Box title="Commission">
-      <p className="text-sm">Eligibility: <b>{d.eligibility?.enabled ? "Commissionable" : "Not commissionable"}</b> (set on the {d.eligibility?.scope ?? "qualification"}; default off). Change it in Finance › Commissions › Eligibility.</p>
+      {/* COMMISSION-IN-PLANS (owner 2026-12-11): eligibility is the payment plan's switch; the Standard 4 hold is separate and still applies */}
+      <p className="text-sm" data-testid="acm-plan-switch">Payment plan: <b>{d.eligibility?.scope === "none" ? "no payment plan yet (commission is held until one is assigned)" : d.eligibility?.enabled ? "Commission eligible" : "Not commission eligible"}</b>
+        {d.eligibility?.scope === "none" ? "" : " (the plan's switch; each instalment can differ: see the student's Fees & payments, where the CEO or RTO Manager changes it)"}. The Standard 4 regulatory hold applies even when it is on.</p>
       <Grid rows={d.transactions} rowKey={(t) => t.transactionId} empty="No commission transactions yet (only reconciled payments create them)." cols={[{ label: "Paid", render: (t) => day(t.paidAt) },
-        { label: "Fee", render: (t) => `${COMPONENT[t.feeCategory] ?? t.feeCategory}${t.instalmentSeq ? ` · instalment ${t.instalmentSeq}` : ""}` }, { label: "Received", render: (t) => aud(t.gross), className: "text-right" },
+        { label: "Fee", render: (t) => `${COMPONENT[t.feeCategory] ?? say(t.feeCategory)}${t.instalmentSeq ? ` · instalment ${t.instalmentSeq}` : ""}` }, { label: "Received", render: (t) => aud(t.gross), className: "text-right" },
         { label: "Eligibility", render: (t) => <><Pill map={ELIGIBILITY} value={t.eligibility} />{t.reasonCode ? <span className="block text-xs text-foreground-500">{t.reasonCode}</span> : null}{t.hold ? <span className="block text-xs text-amber-700">{t.hold}</span> : null}</> },
-        { label: "Commission", render: (t) => aud(t.total), className: "text-right" }, { label: "Batching", render: (t) => t.processing }]} />
+        { label: "Commission", render: (t) => aud(t.total), className: "text-right" }, { label: "Batching", render: (t) => say(t.processing) }]} />
     </Box>
   </div></RolesContext.Provider>;
 }

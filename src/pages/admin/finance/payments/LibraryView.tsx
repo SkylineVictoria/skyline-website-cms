@@ -54,12 +54,13 @@ export default function LibraryView({ roles, fixedCourseId, compact = false }: {
     <ErrorBox text={list.error} />
     {!list.data ? (list.error ? null : <LoadingState variant="table" columns={6} label="Loading the plan library" />)
       : !plans.length ? <Empty text={embedded ? "This course has no library plans yet. Add one with New plan." : "No library plans match these filters."} />
-      : <Table testId="library-table" head={["Plan", "Qualification", "Tuition", "Schedule", "Status", "Student plans", "Updated"]}>
+      : <Table testId="library-table" head={["Plan", "Qualification", "Tuition", "Schedule", "Commission", "Status", "Student plans", "Updated"]}>
         {plans.map((p) => { const s = statusOf(PLAN_STATUS, p.status); return <tr key={p.id} className={rowClass} onClick={() => setOpen(p.id)} data-testid="library-row">
           <td className="px-3 py-2"><p className="font-medium text-foreground-900">{p.name}</p><p className="text-xs text-foreground-500">Version {p.version}{p.newerDraft ? " · a new version is in progress" : ""}</p></td>
           <td className="px-3">{p.courseCode ?? "—"}<span className="block text-xs text-foreground-500" data-testid="library-row-side">{STUDY_LOAD[p.studyLoad ?? "both"]}</span></td>
           <td className="px-3 whitespace-nowrap">{centsToDollars(p.totalCents)}{p.feeOverrideCents ? <span className="block text-xs text-amber-800">differs from the course fee</span> : null}</td>
           <td className="px-3">{scheduleText(p)}</td>
+          <td className="px-3" data-testid="library-row-commission">{p.commissionEligible ? "Eligible" : "No"}</td>
           <td className="px-3"><Pill label={s.label} tone={s.tone} /></td>
           <td className="px-3">{p.studentPlans}</td>
           <td className="px-3 whitespace-nowrap">{day(p.updatedAt ?? p.createdAt)}<span className="block text-xs text-foreground-500">{p.updatedBy ?? p.createdBy ?? ""}</span></td>
@@ -72,15 +73,16 @@ export default function LibraryView({ roles, fixedCourseId, compact = false }: {
 
 /** total: the plan total as typed, or null while it follows the course's tuition fee. */
 interface Form { name: string; courseId: string; frequency: string; customDays: string; issueDays: string; total: string | null; totalReason: string;
-  description: string; calcMode: CalcMode; basis: CalcBasis; amount: string; count: string; studyLoad: StudyLoad }
+  description: string; calcMode: CalcMode; basis: CalcBasis; amount: string; count: string; studyLoad: StudyLoad; commission: boolean }
 // rule-policy: technical plan-total-editable PLAN-TOTAL-EDITABLE (owner 2026-12-10): the plan total follows the course fee until it is typed; no configurable value.
 const emptyForm = (courseId = ""): Form => ({ name: "", courseId, frequency: "monthly", customDays: "", issueDays: "", total: null, totalReason: "",
-  description: "", calcMode: "amount", basis: "amount", amount: "", count: "", studyLoad: "both" });
+  description: "", calcMode: "amount", basis: "amount", amount: "", count: "", studyLoad: "both", commission: false });
 const formOf = (p: LibraryPlan): Form => ({ name: p.name, courseId: p.courseId ?? "", frequency: p.frequency ?? "monthly",
   customDays: p.customDays != null ? String(p.customDays) : "", issueDays: p.issueDaysBefore != null ? String(p.issueDaysBefore) : "",
   total: p.feeOverrideCents != null ? centsInput(p.feeOverrideCents) : null, totalReason: p.feeOverrideReason ?? "", description: p.description ?? "",
   calcMode: p.calcMode ?? "amount", basis: p.calcMode === "count" ? "count" : "amount", amount: centsInput(p.amountCents),
-  count: p.instalmentCount != null ? String(p.instalmentCount) : p.instalments ? String(p.instalments) : "", studyLoad: p.studyLoad ?? "both" });
+  count: p.instalmentCount != null ? String(p.instalmentCount) : p.instalments ? String(p.instalments) : "", studyLoad: p.studyLoad ?? "both",
+  commission: Boolean(p.commissionEligible) });
 /** A Custom plan's saved rows as editable rows (their dates come from the sample course start). */
 const rowsOf = (p: LibraryPlan): PlanRow[] => (p.customRows ?? []).map((r) => ({ ...emptyRow("", r.amountCents), k: r.dueDays != null ? null : r.k ?? null, dueDays: r.dueDays ?? null }));
 /** A preview row as an editable row (it keeps its frequency date k when it has one). */
@@ -90,7 +92,7 @@ const defOf = (f: Form, rows: PlanRow[], legacyFirst: boolean): LibraryDef => ({
   customDays: f.frequency === "custom" && f.customDays ? Number(f.customDays) : null, issueDaysBefore: f.issueDays.trim() === "" ? null : Number(f.issueDays),
   // a total equal to the course fee is no change (the database stores none and asks no reason)
   feeOverrideCents: f.total != null ? toCents(f.total) : null, feeOverrideReason: f.total != null ? f.totalReason.trim() : "", description: f.description.trim(),
-  calcMode: f.calcMode, studyLoad: f.studyLoad,
+  calcMode: f.calcMode, studyLoad: f.studyLoad, commissionEligible: f.commission,
   ...(f.calcMode === "amount" ? { amountCents: toCents(f.amount) } : f.calcMode === "count" ? { instalmentCount: f.count.trim() ? Number(f.count) : null }
     : { rows: rows.map((r) => (r.k == null && r.dueDays != null ? { amountCents: rowCents(r) ?? 0, dueDays: r.dueDays } : { amountCents: rowCents(r) ?? 0, k: r.k ?? null })) }),
   ...(legacyFirst ? { balancePosition: "first" as const } : {}) });
@@ -189,6 +191,13 @@ export function PlanPanel({ id, roles, courses, fixedCourseId, onOpen, onClose, 
             <Field label="Students" required hint="The offer letter and the induction use the active plan for the student's side; if more than one matches, staff choose.">
               <Select value={form.studyLoad} onChange={(e) => set("studyLoad", e.target.value as StudyLoad)} data-testid="library-study-load">
                 {(Object.keys(STUDY_LOAD) as StudyLoad[]).map((k) => <option key={k} value={k}>{STUDY_LOAD[k]}</option>)}</Select></Field>
+            {/* COMMISSION-IN-PLANS (owner 2026-12-11): the plan's Commission eligible switch replaces the qualification-level eligibility in Commissions. */}
+            <Field label="Commission eligible" required hint="Yes: agency commission is earned on every instalment of the students' plans made from it (each instalment can be changed later by the CEO or RTO Manager).">
+              <div role="radiogroup" aria-label="Commission eligible" className="inline-flex overflow-hidden rounded-md border border-background-300" data-testid="library-commission">
+                {([[true, "Yes"], [false, "No"]] as const).map(([v, l]) => <button key={l} type="button" role="radio" aria-checked={form.commission === v}
+                  onClick={() => setForm((f) => ({ ...f, commission: v }))} data-testid={`library-commission-${l.toLowerCase()}`}
+                  className={`px-3 py-1.5 text-sm ${form.commission === v ? "bg-primary-600 font-semibold text-white" : "bg-background-50 text-foreground-700 hover:bg-background-100"}`}>{l}</button>)}
+              </div></Field>
             <Field label="Frequency" required><Select value={form.frequency} onChange={(e) => set("frequency", e.target.value)} data-testid="library-frequency">
               {Object.entries(FREQUENCY).map(([v, l]) => <option key={v} value={v}>{l}</option>)}</Select></Field>
             {form.frequency === "custom" ? <Field label="Days between instalments" required><TextInput type="number" min={1} max={366} value={form.customDays} onChange={(e) => set("customDays", e.target.value)} /></Field> : null}
@@ -205,7 +214,7 @@ export function PlanPanel({ id, roles, courses, fixedCourseId, onOpen, onClose, 
         </Section>
         <LibraryRowsSection preview={preview} error={previewError} start={previewStart} onStart={setPreviewStart} rows={rows} onRows={editRows}
           readOnly={!editable || saving} custom={form.calcMode === "custom"} basis={form.basis} amount={form.amount} onAmount={(v) => set("amount", v)}
-          count={form.count} onCount={(v) => set("count", v)} onCalculate={calculate} dateChange={dateChange} newRow={newRow} />
+          count={form.count} onCount={(v) => set("count", v)} onCalculate={calculate} dateChange={dateChange} newRow={newRow} commission={form.commission} />
         <ErrorBox text={error} />
         {note ? <p role="status" className="rounded border border-emerald-300 bg-emerald-50 p-2 text-sm text-emerald-900">{note}</p> : null}
         <div className="flex flex-wrap items-start gap-2" data-testid="library-actions">

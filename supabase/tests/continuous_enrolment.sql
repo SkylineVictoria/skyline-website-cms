@@ -51,7 +51,7 @@ begin
  insert into public.cms_users(id, name, email, role, status, auth_user_id, must_change_password, rto_manager)
   values ('zz-ce-od-admin', 'ZZ OD Admin', 'zz.ce.od.admin@example.test', 'Admin', 'Active', 'ce000000-0000-0000-0000-0000000000d1', false, true);
  perform set_config('request.jwt.claims', json_build_object('sub', 'ce000000-0000-0000-0000-0000000000d1', 'role', 'authenticated')::text, true);
- insert into public.agencies(code) values ('ZZOD') returning id into v_ag;
+ insert into public.agencies(code) values ('ZZOD') returning id into v_ag; insert into public.business_documents(business_id, kind, file_name, storage_path) values (v_ag, 'agent_agreement', 'fixture-agreement.pdf', 'fixtures/ce/' || v_ag || '.pdf'); -- ACM-AGENCY-PAUSE: an agency recruits only with a signed agreement (Standard 4)
  insert into public.cms_courses(id, slug, delivery_mode_identifier, predominant_delivery_mode) values (cO, cO, 'YNN', 'I');
  insert into public.cms_course_units(id, course_id, code, name, slit_hours, field_of_education_code, vet_flag) values
   (uP, cO, 'ZZODP', 'OD PreReq', 20, '080301', true), (uQ, cO, 'ZZODQ', 'OD Regular', 20, '080301', true);
@@ -203,7 +203,7 @@ begin
  insert into public.cms_users(id, name, email, role, status, auth_user_id, must_change_password, rto_manager)
   values ('zz-ce-pl-admin', 'ZZ PL Admin', 'zz.ce.pl.admin@example.test', 'Admin', 'Active', 'ce000000-0000-0000-0000-0000000000e1', false, true);
  perform set_config('request.jwt.claims', json_build_object('sub', 'ce000000-0000-0000-0000-0000000000e1', 'role', 'authenticated')::text, true);
- insert into public.agencies(code) values ('ZZPL') returning id into v_ag;
+ insert into public.agencies(code) values ('ZZPL') returning id into v_ag; insert into public.business_documents(business_id, kind, file_name, storage_path) values (v_ag, 'agent_agreement', 'fixture-agreement.pdf', 'fixtures/ce/' || v_ag || '.pdf'); -- ACM-AGENCY-PAUSE: an agency recruits only with a signed agreement (Standard 4)
  insert into public.cms_courses(id, slug, delivery_mode_identifier, predominant_delivery_mode) values (cP, cP, 'YNN', 'I');
  insert into public.cms_course_units(id, course_id, code, name, slit_hours, field_of_education_code, vet_flag) values
   (uP, cP, 'ZZPLP', 'PL PreReq', 20, '080301', true), (uQ, cP, 'ZZPLQ', 'PL Regular', 20, '080301', true);
@@ -426,7 +426,7 @@ begin
  perform set_config('rto.carry_over_planning', 'on', true); -- the app places students through its own paths; the suite inserts enrolments directly
  -- CLASS-DELIVERY: the scenarios below were written before the delivered-hours rule; it is switched on only in its own block (catch-up-delivery)
  update public.unit_delivery_settings set active_from = 'infinity';
- insert into public.agencies(code) values ('ZZCE') returning id into v_agency;
+ insert into public.agencies(code) values ('ZZCE') returning id into v_agency; insert into public.business_documents(business_id, kind, file_name, storage_path) values (v_agency, 'agent_agreement', 'fixture-agreement.pdf', 'fixtures/ce/' || v_agency || '.pdf'); -- ACM-AGENCY-PAUSE: an agency recruits only with a signed agreement (Standard 4)
  insert into public.cms_courses(id, slug, delivery_mode_identifier, predominant_delivery_mode) values (cA, cA, 'YNN', 'I'), (cB, cB, 'YNN', 'I'), (cC, cC, 'YNN', 'I');
  insert into public.cms_course_units(id, course_id, code, name, slit_hours, field_of_education_code, vet_flag) values (a1, cA, 'ZZA1', 'A one', 20, '080301', true), (a2, cA, 'ZZA2', 'A two', 20, '080301', true), (a3, cA, 'ZZA3', 'A three', 20, '080301', true), (bp, cB, 'ZZBP', 'Prerequisite P', 20, '080301', true), (bq, cB, 'ZZBQ', 'Dependent Q', 20, '080301', true), (c1, cC, 'ZZC1', 'C one', 20, '080301', true);
  insert into public.course_intakes(course_id, start_date) values (cA, base) returning id into iA;
@@ -2401,7 +2401,7 @@ begin
     language sql stable security definer set search_path to '' as $b$
     select case when p_identifier = 'testing.allow_delete_students_courses' then 'true'::jsonb
                 else public.business_rule_evaluate_del0(p_scope_key, p_identifier, p_context) end $b$$f$;
-  insert into public.agencies(name, code) values ('ZZ CE delete agency', 'ZZ-CE-DEL') returning id into v_ag;
+  insert into public.agencies(name, code) values ('ZZ CE delete agency', 'ZZ-CE-DEL') returning id into v_ag; insert into public.business_documents(business_id, kind, file_name, storage_path) values (v_ag, 'agent_agreement', 'fixture-agreement.pdf', 'fixtures/ce/' || v_ag || '.pdf'); -- ACM-AGENCY-PAUSE: an agency recruits only with a signed agreement (Standard 4)
   insert into public.cms_courses(id, slug, code, name, status) values ('zz-ce-del', 'zz-ce-del', 'ZZCEDEL', 'ZZ CE delete course', 'Draft');
   sd := pg_temp.mk_student(v_ag, 'ZZ CE Delete Course Applicant'); se := pg_temp.mk_student(v_ag, 'ZZ CE Delete Testing'); sf := pg_temp.mk_student(v_ag, 'ZZ CE Delete Everything');
   insert into public.enrollment_applications(agency_id, student_id) values (v_ag, sd) returning id into ap;
@@ -2501,7 +2501,7 @@ declare v_ag uuid; sx uuid; ap uuid; rg uuid; ix uuid; qx uuid; r jsonb; v_links
 begin
  begin
   perform set_config('rto.carry_over_planning', 'on', true);
-  insert into public.agencies(code) values ('ZZCEDCOE') returning id into v_ag;
+  insert into public.agencies(code) values ('ZZCEDCOE') returning id into v_ag; insert into public.business_documents(business_id, kind, file_name, storage_path) values (v_ag, 'agent_agreement', 'fixture-agreement.pdf', 'fixtures/ce/' || v_ag || '.pdf'); -- ACM-AGENCY-PAUSE: an agency recruits only with a signed agreement (Standard 4)
   insert into public.cms_courses(id, slug, delivery_mode_identifier, predominant_delivery_mode) values (c, c, 'YNN', 'I');
   insert into public.cms_course_units(id, course_id, code, name, slit_hours, field_of_education_code, vet_flag) values (u, c, 'ZZDCOE1', 'ZZ delete CoE unit', 20, '080301', true);
   insert into public.course_intakes(course_id, start_date, study_load) values (c, v_today, 'coe') returning id into ix;
@@ -2564,7 +2564,7 @@ declare v_ag uuid; s1 uuid; s2 uuid; s3 uuid; p1 uuid; p2 uuid; p3 uuid; r jsonb
  u1 uuid := 'ce000000-0000-0000-0000-00000000dd01'; u2 uuid := 'ce000000-0000-0000-0000-00000000dd02'; u3 uuid := 'ce000000-0000-0000-0000-00000000dd03';
 begin
  begin
-  insert into public.agencies(code) values ('ZZCELOGIN') returning id into v_ag;
+  insert into public.agencies(code) values ('ZZCELOGIN') returning id into v_ag; insert into public.business_documents(business_id, kind, file_name, storage_path) values (v_ag, 'agent_agreement', 'fixture-agreement.pdf', 'fixtures/ce/' || v_ag || '.pdf'); -- ACM-AGENCY-PAUSE: an agency recruits only with a signed agreement (Standard 4)
   insert into auth.users(id, email, email_confirmed_at, raw_user_meta_data, aud, role) values
    (u1, 'zz.ce.login1@example.test', now(), '{}', 'authenticated', 'authenticated'),
    (u2, 'zz.ce.login2@example.test', now(), '{}', 'authenticated', 'authenticated'),

@@ -4,7 +4,7 @@
 import { useState } from "react";
 import { Link } from "react-router-dom";
 import { Select } from "@/pages/admin/components/ui";
-import { COMPONENT, ELIGIBILITY, RECOVERY, VARIATION_STATUS, acmDo, aud } from "@/lib/acm";
+import { COMPONENT, ELIGIBILITY, RECOVERY, VARIATION_STATUS, acmDo, aud, say } from "@/lib/acm";
 import { ActionForm, Box, ErrorBox, Grid, Note, Pill, day, num, str, useAcm } from "./kit";
 import { needs, useRoles } from "./roles";
 
@@ -43,7 +43,7 @@ export function TransactionsView() {
       { label: "Code", render: (r) => <code className="text-xs">{r.transactionCode}</code> }, { label: "Agency", render: (r) => r.agencyName },
       { label: "Student", render: (r) => student(r.studentId, r.studentName, r.studentNumber) }, { label: "Consultant", render: (r) => r.consultantName ?? "" },
       { label: "Qualification", render: (r) => r.courseCode ?? "" },
-      { label: "Fee", render: (r) => <>{COMPONENT[r.feeCategory] ?? r.feeCategory}{r.instalmentSeq ? <span className="block text-xs text-foreground-500">instalment {r.instalmentSeq}</span> : null}</> },
+      { label: "Fee", render: (r) => <>{COMPONENT[r.feeCategory] ?? say(r.feeCategory)}{r.instalmentSeq ? <span className="block text-xs text-foreground-500">instalment {r.instalmentSeq}</span> : null}</> },
       { label: "Received", render: (r) => aud(r.gross), className: "text-right" },
       { label: "Eligibility", render: (r) => <><Pill map={ELIGIBILITY} value={r.eligibility} />{r.reasonCode ? <span className="block text-xs text-foreground-500">{r.reasonCode} {r.reasonLabel ?? ""}</span> : null}{r.hold ? <span className="block text-xs text-amber-700">{r.hold}</span> : null}</> },
       { label: "Rate", render: (r) => r.rate != null ? `${r.rate}%` : "" }, { label: "Commission", render: (r) => aud(r.exGst), className: "text-right" }, { label: "GST", render: (r) => aud(r.gst), className: "text-right" },
@@ -71,7 +71,7 @@ export function VariationsView() {
       { label: "Type", render: (v) => <>{v.type}{v.is_clawback ? <span className="block text-xs text-red-700">clawback</span> : null}</> }, { label: "Reason", render: (v) => v.reason },
       { label: "Original", render: (v) => aud(v.original_net), className: "text-right" }, { label: "Revised", render: (v) => aud(v.revised_net), className: "text-right" },
       { label: "Change (incl. GST)", render: (v) => aud(v.delta_total), className: "text-right" }, { label: "Status", render: (v) => <Pill map={VARIATION_STATUS} value={v.status} /> },
-      { label: "Recovery", render: (v) => v.ledger ? <>{RECOVERY[v.ledger.recovery_method] ?? v.ledger.status}<span className="block text-xs text-foreground-500">outstanding {aud(v.ledger.outstanding)}</span></> : "" },
+      { label: "Recovery", render: (v) => v.ledger ? <>{RECOVERY[v.ledger.recovery_method] ?? say(v.ledger.status)}<span className="block text-xs text-foreground-500">outstanding {aud(v.ledger.outstanding)}</span></> : "" },
       { label: "", render: (v) => ["proposed", "returned"].includes(v.status) ? <span onClick={(e) => e.stopPropagation()}><ActionForm label="Send for approval" testId="acm-variation-send" disabledWhy={acct}
         onRun={() => acmDo("acm_variation_send", { p_id: v.id })} /></span> : null },
     ]} />

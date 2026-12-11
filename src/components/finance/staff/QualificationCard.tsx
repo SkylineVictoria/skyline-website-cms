@@ -15,13 +15,13 @@ import OverduePanel from "./OverduePanel";
 import PlanHistory, { PendingVariation } from "./PlanHistory";
 import { PlanChecksPanel, PlanMoney } from "./PlanTotals";
 import { CreditNotesList, FeesList, InvoicesList, PaymentsList, RefundsList, Transactions } from "./LedgerLists";
-import { BankTransferModal, ChargeModal, FeeDecisionModal, HoldModal, NoteModal, RaiseFeeModal, RecordPaymentModal, RefundModal } from "./Dialogs";
+import { BankTransferModal, ChargeModal, CommissionModal, FeeDecisionModal, HoldModal, NoteModal, RaiseFeeModal, RecordPaymentModal, RefundModal } from "./Dialogs";
 import { PLAN, day, errorText, methodName, money, when, type Can } from "./format";
 import { ledgerInvoices } from "./ledger";
 import ScholarshipForm from "./ScholarshipForm";
 import { ScholarshipList } from "./Scholarships";
 
-type Dialog = { kind: "payment" | "bank" | "charge" | "fee" | "hold" | "refund" | "planNote" | "scholarship" } | { kind: "note"; instalment: StaffInstalment }
+type Dialog = { kind: "payment" | "bank" | "charge" | "fee" | "hold" | "refund" | "planNote" | "scholarship" } | { kind: "note" | "commission"; instalment: StaffInstalment }
   | { kind: "feeDecision"; fee: FeeCharge; mode: "waive" | "reverse" } | null;
 
 export default function QualificationCard({ q, studentId, can, feeTypes, invoices, refunds, onChanged }: {
@@ -87,7 +87,7 @@ export default function QualificationCard({ q, studentId, can, feeTypes, invoice
       {can.editDraft && !can.note ? null : <details className="rounded-lg border border-background-200 p-2 text-sm" open={!can.editDraft}>
         <summary className="cursor-pointer font-semibold text-foreground-900">{can.editDraft ? "Instalment notes (staff only)" : "Draft instalments"}</summary>
         <div className="mt-2"><InstalmentTable plan={plan} busy={busy} canRemind={false} canNote={can.note} onPdf={() => undefined} onEmail={() => undefined} onRemind={() => undefined}
-          onNote={(i) => setDialog({ kind: "note", instalment: i })} /></div>
+          onNote={(i) => setDialog({ kind: "note", instalment: i })} onCommission={(i) => setDialog({ kind: "commission", instalment: i })} /></div>
       </details>}
     </> : <>
       <PlanMoney plan={plan} />
@@ -98,7 +98,7 @@ export default function QualificationCard({ q, studentId, can, feeTypes, invoice
           onPdf={(i) => void act(`pdf-${i.id}`, () => downloadInvoice(i.invoiceId!), `Invoice ${i.invoiceNumber} downloaded.`)}
           onEmail={(i) => void act(`email-${i.id}`, () => emailStudentInvoice(i.invoiceId!), `Invoice ${i.invoiceNumber} emailed to the student.`)}
           onRemind={(i) => void act(`remind-${i.id}`, () => sendInstalmentReminder(i.id), "Reminder sent (portal notice and email).")}
-          onNote={(i) => setDialog({ kind: "note", instalment: i })} />}
+          onNote={(i) => setDialog({ kind: "note", instalment: i })} onCommission={(i) => setDialog({ kind: "commission", instalment: i })} />}
     </>}
 
     {plan ? <div className="rounded-lg border border-amber-200 bg-amber-50/60 p-3 text-sm" data-testid="payments-plan-note">
@@ -133,6 +133,7 @@ export default function QualificationCard({ q, studentId, can, feeTypes, invoice
     {dialog?.kind === "planNote" && plan ? <NoteModal target={{ planId: plan.id }} current={plan.planNote} label="plan" onClose={() => setDialog(null)} onDone={done} /> : null}
     {dialog?.kind === "note" ? <NoteModal target={{ instalmentId: dialog.instalment.id }} current={dialog.instalment.accountantNote}
       label={dialog.instalment.kind === "charge" ? dialog.instalment.label ?? "charge" : `instalment ${dialog.instalment.n}`} onClose={() => setDialog(null)} onDone={done} /> : null}
+    {dialog?.kind === "commission" && plan ? <CommissionModal plan={plan} instalment={dialog.instalment} onClose={() => setDialog(null)} onDone={done} /> : null}
     {dialog?.kind === "feeDecision" ? <FeeDecisionModal fee={dialog.fee} mode={dialog.mode} onClose={() => setDialog(null)} onDone={done} /> : null}
   </Card>;
 }

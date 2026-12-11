@@ -24,7 +24,7 @@ export type PickerRole = "slit_admin" | "agency_admin" | "agent";
  * students the caller may see (portal_student_search: SLIT staff every student, agency users their agency only) by name, email,
  * student ID, mobile or passport number; the last row, always there, adds a new student in a popup (a full-screen sheet on a phone).
  */
-export default function StudentPicker({ value, onChange, role, agency, profileId, disabled }: {
+export default function StudentPicker({ value, onChange, role, agency, profileId, disabled, startAdding }: {
   value: StudentPick | null;
   onChange: (student: StudentPick | null) => void;
   role: PickerRole;
@@ -32,6 +32,8 @@ export default function StudentPicker({ value, onChange, role, agency, profileId
   agency: { id: string; name: string } | null;
   profileId: string | null;
   disabled?: boolean;
+  /** ADD-STUDENT-CHOICES: open the Add new student sheet at once. */
+  startAdding?: boolean;
 }) {
   const id = useId();
   const [q, setQ] = useState("");
@@ -40,7 +42,7 @@ export default function StudentPicker({ value, onChange, role, agency, profileId
   const [loading, setLoading] = useState(false);
   const [failed, setFailed] = useState(false);
   const [active, setActive] = useState(0);
-  const [adding, setAdding] = useState<string | null>(null);
+  const [adding, setAdding] = useState<string | null>(startAdding ? "" : null);
   const boxRef = useRef<HTMLDivElement>(null);
   const typed = q.trim();
 
@@ -150,7 +152,11 @@ export default function StudentPicker({ value, onChange, role, agency, profileId
   );
 }
 
-function NewStudentSheet({ open, typed, role, agency, profileId, onClose, onSaved }: {
+// ADD-STUDENT-CHOICES (owner 2026-12-11: "need something which is just adding a student, adding a student and an application, and just an
+// application"): the Students page's New menu offers the three; Add student only saves the student record (same sheet as the picker's
+// "Add new student"); Add student and application opens the New application page with that sheet open; Application picks a student on record.
+// rule-policy: technical add-student-choices 2026-12-11 owner (ADD-STUDENT-CHOICES): entry points to existing screens; no configurable value.
+export function NewStudentSheet({ open, typed, role, agency, profileId, onClose, onSaved }: {
   open: boolean;
   typed: string;
   role: PickerRole;

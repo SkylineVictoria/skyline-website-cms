@@ -122,6 +122,10 @@ export interface StaffPlan {
   templateId: string | null; templateVersion: number | null; bankTransferReason: string | null; looReviewNeeded: boolean; issueDaysBefore: number | null;
   /** SCHOLARSHIPS (client 2026-12-10): every scholarship of the plan (staff: all statuses). */
   scholarships?: Scholarship[];
+  /** COMMISSION-IN-PLANS (owner 2026-12-11, staff only): the plan's Commission eligible switch, each instalment's switch with its commission
+   *  batch (locked = never changes), whether this user may change it (CEO / RTO Manager) and the change log. */
+  commissionEligible?: boolean; commissionCanChange?: boolean; commissionAgency?: string | null;
+  commission?: InstalmentCommission[]; commissionLog?: CommissionChange[];
 }
 export interface LibraryPlanOption { id: string; name: string; version: number; amountCents: number; frequency: string; totalCents: number; instalments: number | null;
   /** PLAN-SIDE (owner 2026-12-10): coe, voe or both; the list holds only plans matching the student's side. */
@@ -174,6 +178,16 @@ export const setBankTransfer = (planId: string, allowed: boolean, reason: string
 export const createPlanCharge = (body: { planId: string; description: string; amountCents: number; dueDate: string; gst: "gst_free" | "inclusive"; feeType: string }) =>
   admin<StaffPlan>("create_invoice", body);
 export const sendInstalmentReminder = (instalmentId: string) => admin<StaffPlan>("send_reminder", { instalmentId });
+export interface InstalmentCommission { id: string; on: boolean; locked: boolean; inDraft: boolean; batch: string | null }
+export type CommissionScope = "this" | "later" | "unbatched";
+export interface CommissionChange {
+  at: string; reason: string; by: string | null; role: string | null; scope: CommissionScope; enabled: boolean; evidence: string | null;
+  instalments: { id: string; seq: number; kind: string; dueDate: string | null; amountCents: number }[]; skipped: { id: string; seq: number; why: string }[];
+}
+/** COMMISSION-IN-PLANS: CEO / RTO Manager turn commission on or off for instalments (the database checks the role, the locks and the reason). */
+export const setInstalmentCommission = (instalmentId: string, scope: CommissionScope, enabled: boolean, reason: string, evidence: string) =>
+  call<{ changed: number; skipped: { seq: number; why: string }[]; batches: { displayName: string; status: string }[] }>("acm_instalment_commission_set",
+    { p_instalment: instalmentId, p_scope: scope, p_enabled: enabled, p_reason: reason, p_evidence: evidence.trim() || null });
 export const emailStudentInvoice = (invoiceId: string) => admin<{ emailed: boolean }>("email_invoice", { invoiceId });
 
 /** The evidence of a payment staff record (bank statement line, EFTPOS receipt), in the private finance-evidence bucket; returns its path. */

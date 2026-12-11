@@ -20,10 +20,12 @@ function courseEndText(p: Preview): string {
 }
 
 export function LibraryRowsSection({ preview, error, start, onStart, rows, onRows, readOnly, custom, basis, amount, onAmount, count, onCount, onCalculate,
-  dateChange, newRow }: {
+  dateChange, newRow, commission }: {
   preview: Preview | null; error: string; start: string; onStart: (v: string) => void; rows: PlanRow[]; onRows: (rows: PlanRow[]) => void; readOnly: boolean;
   custom: boolean; basis: CalcBasis; amount: string; onAmount: (v: string) => void; count: string; onCount: (v: string) => void; onCalculate: (b: CalcBasis) => void;
   dateChange: (row: PlanRow, date: string) => PlanRow; newRow: (last: PlanRow | undefined) => PlanRow;
+  /** COMMISSION-IN-PLANS: the plan's Commission eligible switch, shown with the instalments it applies to. */
+  commission?: boolean;
 }) {
   // the sum and the row problems are shown under the table (checked as you type); the other errors here
   const errors = (preview?.errors ?? []).filter((x) => x !== preview?.sumMessage && !ROW_NOTES.includes(x));
@@ -45,6 +47,8 @@ export function LibraryRowsSection({ preview, error, start, onStart, rows, onRow
         calculatedCount={rows.length || null} summary={scheduleSummary(rows)} roundTo={preview?.roundTo} />
       {preview ? <p className="text-sm text-foreground-700">{rows.length} instalment{rows.length === 1 ? "" : "s"} · first due {day(rows[0]?.dueDate ?? preview.startDate)} (sample course start {day(start || preview.startDate)})
         {courseEndText(preview)}</p> : null}
+      {commission !== undefined ? <p className={`text-sm ${commission ? "text-emerald-800" : "text-foreground-600"}`} data-testid="library-preview-commission">
+        Commission eligible: <strong>{commission ? "Yes" : "No"}</strong> · {commission ? "agency commission is earned on every instalment" : "no agency commission on these instalments"} (each student's plan copies this; the CEO or RTO Manager can change an instalment later).</p> : null}
       {!preview && !rows.length ? <p className="text-sm text-foreground-500">Fill in the plan to see its instalments.</p>
         : <PlanRowsEditor rows={rows} onChange={onRows} totalCents={preview?.totalCents ?? null} checks={{ courseStart: start || preview?.startDate || null, startCheck: "all" }}
           differenceBlocks issue="show" readOnly={readOnly} newRow={newRow} dateChange={dateChange} testId="library-rows" />}
@@ -53,7 +57,8 @@ export function LibraryRowsSection({ preview, error, start, onStart, rows, onRow
 }
 
 const MODE: Record<string, string> = { amount: "by amount per instalment", count: "by number of instalments", custom: "custom rows" };
-const ACTION: Record<string, string> = { created: "Created", saved: "Saved", copied: "Copied", total: "Plan total changed" };
+const ACTION: Record<string, string> = { created: "Created", saved: "Saved", copied: "Copied", total: "Plan total changed", commission: "Commission eligible changed" };
+const yesNo = (v: unknown) => (v === true ? "Yes" : v === false ? "No" : "—");
 const amounts = (rows: { amountCents: number }[] | null | undefined) => (rows?.length ? rows.map((r) => centsToDollars(r.amountCents)).join(" · ") : "—");
 
 /** The plan's change log: who saved which rows, when, and the amounts before and after (approvers see who moved what). */
@@ -67,9 +72,10 @@ export function ChangesLog({ log }: { log: LibraryLogEntry[] | undefined }) {
       {g.detail?.beforeCents != null ? centsToDollars(g.detail.beforeCents) : "—"} → {g.detail?.afterCents != null ? centsToDollars(g.detail.afterCents) : "—"}
       {g.detail?.courseFeeCents != null ? ` (course fee ${centsToDollars(g.detail.courseFeeCents)})` : ""}
       {g.detail?.reason ? <> · <span className="font-medium">Reason:</span> {g.detail.reason}</> : " · back to the course fee"}</p> : null}
-    {g.detail?.after ? <div className="mt-1 space-y-0.5 text-xs text-foreground-700">
-      {g.detail.before ? <p><span className="font-medium">Before:</span> {amounts(g.detail.before)}</p> : null}
-      <p><span className="font-medium">{g.detail.before ? "After" : "Rows"}:</span> {amounts(g.detail.after)}</p>
+    {g.action === "commission" ? <p className="mt-1 text-xs text-foreground-700" data-testid="library-commission-change">Commission eligible {yesNo(g.detail?.before)} → {yesNo(g.detail?.after)}</p> : null}
+    {g.detail && Array.isArray(g.detail.after) ? <div className="mt-1 space-y-0.5 text-xs text-foreground-700">
+      {Array.isArray(g.detail.before) ? <p><span className="font-medium">Before:</span> {amounts(g.detail.before)}</p> : null}
+      <p><span className="font-medium">{Array.isArray(g.detail.before) ? "After" : "Rows"}:</span> {amounts(g.detail.after)}</p>
     </div> : null}
   </li>)}</ul></Section>;
 }

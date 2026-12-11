@@ -116,6 +116,8 @@ async function call<T>(fn: string, params: Record<string, unknown>, fallback: st
   return data as T;
 }
 export const prepareOnboarding = (agencyId: string, agentId?: string | null) => call<OnboardingPrepared>("agency_onboarding_prepare", { p_agency: agencyId, p_agent: agentId ?? null }, "We could not prepare the onboarding documents.");
+/** ACM-AGREEMENTS-ESIGN (owner 2026-12-11): cancel an open onboarding; its open signing links are voided (administrators). */
+export const cancelOnboarding = (onboardingId: string, reason: string) => call<{ cancelled: boolean; voided: number }>("acm_onboarding_cancel", { p_onboarding: onboardingId, p_reason: reason }, "The onboarding could not be cancelled.");
 export const listOnboarding = (agencyId: string) => call<OnboardingRow[]>("agency_onboarding_list", { p_agency: agencyId }, "We could not load the onboarding documents.");
 export const onboardingFile = (id: string, kind: OnboardingFileKind) => call<{ name: string; base64: string }>("agency_onboarding_file", { p_id: id, p_kind: kind }, "The document could not be opened.");
 export const saveMySignature = (png: string | null) => call<{ saved: boolean }>("cms_user_signature_save", { p_png: png }, "The signature could not be saved.");

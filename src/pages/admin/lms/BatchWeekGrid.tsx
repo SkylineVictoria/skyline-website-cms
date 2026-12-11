@@ -16,6 +16,7 @@ export default function BatchWeekGrid({ batchId, sessions, showWeek = true }: { 
   // STUDENT-UNIT-SCHEDULE (owner 2026-12-10): a student opens a drawer with their units and day-wise classes.
   const [shown, setShown] = useState<{ id: string; name: string; number: string | null; enrolmentId: string } | null>(null);
   const live = useDataVersion();
+  const [bump, setBump] = useState(0);
   useEffect(() => {
     let on = true;
     void (async () => {
@@ -32,7 +33,7 @@ export default function BatchWeekGrid({ batchId, sessions, showWeek = true }: { 
         .map((x) => ({ id: x.id, name: x.full_name ?? "Student", number: x.student_number, enrolmentId: enrolOf.get(x.id) ?? "" })).sort((a, b) => a.name.localeCompare(b.name)));
     })();
     return () => { on = false; };
-  }, [batchId, live]);
+  }, [batchId, live, bump]);
 
   return <section className="space-y-3 rounded-lg border border-background-200 bg-white p-3" data-testid="batch-week-grid">
     {showWeek ? <div className="grid grid-cols-7 gap-1.5 text-[11px]">
@@ -54,6 +55,6 @@ export default function BatchWeekGrid({ batchId, sessions, showWeek = true }: { 
           <i className="ri-user-line" aria-hidden="true" />{s.name}{s.number ? <span className="font-normal text-foreground-500">{s.number}</span> : null}<i className="ri-calendar-schedule-line text-primary-600" aria-hidden="true" /></button></li>)}</ul>
         : <p className="text-foreground-500">No students yet.</p>}
     </div>
-    {shown ? <StudentScheduleDrawer enrolmentId={shown.enrolmentId} studentId={shown.id} name={shown.name} number={shown.number} onClose={() => setShown(null)} /> : null}
+    {shown ? <StudentScheduleDrawer enrolmentId={shown.enrolmentId} studentId={shown.id} name={shown.name} number={shown.number} onClose={() => setShown(null)} onChanged={() => setBump((n) => n + 1)} /> : null}
   </section>;
 }

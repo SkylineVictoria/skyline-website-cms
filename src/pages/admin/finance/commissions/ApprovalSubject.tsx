@@ -2,7 +2,7 @@
 // commission (authorised by the RTO Manager or CEO by type) or a move of a student to another agency (RTO Manager, then CEO) with the
 // regulatory checks that ran before the first step.
 // rule-policy: technical acm-ui 2026-12-10 client (ACM): display of database values.
-import { RECOVERY, REG_OUTCOME, VARIATION_STATUS, aud, statusOf } from "@/lib/acm";
+import { RECOVERY, REG_OUTCOME, VARIATION_STATUS, aud, statusOf, say } from "@/lib/acm";
 import { Details, ErrorBox, Pill, useAcm } from "./kit";
 
 type Row = Record<string, any>;  
@@ -16,7 +16,7 @@ export default function AcmApprovalSubject({ type, id }: { type: string; id: str
     return <Details items={[["Variation", v.code], ["Agency", v.agencyName], ["Locked batch", v.batch], ["Type", `${v.type}${v.is_clawback ? " (clawback: the batch was paid)" : ""}`],
       ["Reason", `${v.reason_code ? `${v.reason_code} ` : ""}${v.reason}`], ["Evidence", v.evidence], ["Commission (ex GST)", `${aud(v.original_net)} → ${aud(v.revised_net)}`],
       ["Change incl. GST", <b key="d">{aud(v.delta_total)} (GST {aud(v.delta_gst)})</b>], ["Status", <Pill key="s" map={VARIATION_STATUS} value={v.status} />],
-      ["Recovery", v.ledger ? `${RECOVERY[v.ledger.recovery_method] ?? v.ledger.status} · outstanding ${aud(v.ledger.outstanding)}` : "After agency approval (per the agreement)"]]} />;
+      ["Recovery", v.ledger ? `${RECOVERY[v.ledger.recovery_method] ?? say(v.ledger.status)} · outstanding ${aud(v.ledger.outstanding)}` : "After agency approval (per the agreement)"]]} />;
   }
   const r = (q.data.reassignments as Row[]).find((x) => x.id === id);
   if (!r) return <p className="text-sm">Reassignment not found.</p>;

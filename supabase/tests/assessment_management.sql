@@ -6,7 +6,7 @@ do $hosted_guard$ begin if (select system_identifier from pg_control_system()) =
 -- Assessment Management (ASM-01): tenant isolation, student ownership, trainer scope, publication permission, evidence policy,
 -- assessor-key leakage, locked attempts, history preservation, sign-off authority, audit, concurrency, tampered ids, versioning,
 -- validation, auto-check suggestions, calendar and batch reassignment. Fixtures only; rolled back. Run: node scripts/lab/staff-lab.mjs sql
-select plan(872);
+select plan(877);
 select set_config('asm.qual_sync', 'off', true); -- ASM-QUAL-ASSIGN: the batch-era fixtures below; the Qualification section at the end turns it on
 
 -- ---------------------------------------------------------------- fixtures
@@ -1605,6 +1605,16 @@ select pg_temp.as_user('a5000000-0000-0000-0000-000000000001');
 select throws_ok(format($$select public.asm_pdf_output_record('%s', '%s/office_use-%s.pdf', '%s', 'office_use')$$, pg_temp.v('ou_final'), pg_temp.v('ou_final'), repeat('b', 64), repeat('b', 64)), '42501', null, 'PDF no office-use copy before office use is done');
 select ok(public.asm_pdf_attempt(pg_temp.v('ou_final'))->'officeUse' = 'null'::jsonb, 'PDF the workbook carries no office-use page before office use');
 select pg_temp.as_postgres();
+-- BATCH-STAFF-SCOPE (owner 2026-12-11): the result's unit row falls back to the intake's default batch; office use is never refused for a batch
+-- without its trainer and room (that rule is for placing students: Regular CoE / VoE batches and batches waiting for their first student)
+select pg_temp.put('ou_batch', (select public.intake_default_batch(coalesce(u.intake_id, e.intake_id))::text from public.asm_office_use u join public.intake_enrolments e on e.student_id = u.student_id where u.id = pg_temp.v('ou') limit 1));
+select pg_temp.put('ou_cal', (select coalesce(calendar, '') from public.intake_batches where id = pg_temp.v('ou_batch')));
+select ok(public.batch_staff_ready(pg_temp.v('ou_batch')), 'STAFF a Regular batch without a CoE / VoE calendar takes students without its own trainer and room');
+select ok(public.batch_staff_ready(gen_random_uuid()), 'STAFF no batch is never refused');
+update public.intake_batches set waiting_students = true where id = pg_temp.v('ou_batch');
+select ok(not public.batch_staff_ready(pg_temp.v('ou_batch')), 'STAFF a batch waiting for its first student needs its trainer and room (CHANGE-TO-WAITING-BATCH)');
+update public.intake_batches set waiting_students = false, calendar = 'coe' where id = pg_temp.v('ou_batch');
+select ok(not public.batch_staff_ready(pg_temp.v('ou_batch')), 'STAFF a Regular CoE batch needs its trainer and room (BATCH-NEEDS-STAFF)');
 select pg_temp.put('ou_mark', (select marked_on::text from public.asm_attempts where id = pg_temp.v('ou_att')));
 select pg_temp.as_user('a5000000-0000-0000-0000-000000000001');
 select pg_temp.put('ou_start', public.unit_completion_needs(pg_temp.v('ou'))->>'firstAttemptDate');
@@ -1614,6 +1624,9 @@ select pg_temp.put('ou_res', public.asm_office_use_confirm(jsonb_build_object('o
   'dates', jsonb_build_array(jsonb_build_object('attemptId', pg_temp.v('ou_att'), 'attemptOn', pg_temp.s('ou_day'), 'markedOn', pg_temp.s('ou_mark'), 'reason', 'paper copy dated a day earlier')),
   'activity', jsonb_build_object('startDate', pg_temp.s('ou_start'), 'locationId', public.unit_completion_needs(pg_temp.v('ou'))->>'suggestedLocationId'), 'note', 'no batch for this unit'))::text);
 select pg_temp.as_postgres();
+select is((select (x.batch_id = pg_temp.v('ou_batch'))::text || ':' || public.batch_staff_ready(x.batch_id)::text from public.lms_unit_students x join public.asm_office_use u on u.student_id = x.student_id join public.asm_assessments a on a.id = u.assessment_id and a.unit_id = x.unit_id where u.id = pg_temp.v('ou')),
+  'true:false', 'STAFF office use records the unit in a Regular CoE batch without its trainer and room (a result, not a placement)');
+update public.intake_batches set calendar = nullif(pg_temp.s('ou_cal'), '') where id = pg_temp.v('ou_batch');
 select is((select status || '/' || initials || '/' || office_date::text from public.asm_office_use where id = pg_temp.v('ou')), 'done/AB/' || (now() at time zone 'Australia/Melbourne')::date::text, 'OFFICE done: initials (upper case) and the office-use date are recorded');
 select is((select in_person_confirmed::text || '/' || in_person_confirmed_by::text || '/' || (in_person_confirmed_at is not null)::text || '/' || in_person_statement from public.asm_office_use where id = pg_temp.v('ou')),
   'true/a5000000-0000-0000-0000-000000000001/true/I confirm the student was shown their result and advised of their appeal rights in person.', 'OFFICE the in-person confirmation is stored with who and when');

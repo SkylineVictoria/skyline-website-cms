@@ -40,6 +40,8 @@ end $$;
 -- PreReq length from the unit's hours and the calendar's weekly class hours on real class days; the run placed before the next Regular unit
 -- start; students with the same start share the run; an empty block holds no room or trainer; a join books one trainer and one room; a leave
 -- releases them; an Admin's choice is kept; Competent counts after office use; the Admin moves a student's PreReq.
+-- NO-SHARING (owner 2026-12-11, 20261211270000: "if someone is busy means busy"): nothing is on hold any more, so an empty block's classes
+-- are booked classes too, a class with no students can be given a room, and a leave keeps the block's room and trainer.
 do $pod$
 declare
  v_today date := public.course_intake_today(); cO text := 'zz-ce-od'; uP text := 'zz-ce-od-p'; uQ text := 'zz-ce-od-q';
@@ -96,9 +98,9 @@ begin
 
  -- an empty run holds nothing
  r3 := public.prereq_run_ensure(pq, t3);
- perform pg_temp.chk('resources-follow-students', 'an empty block holds nothing: its classes have no room or trainer',
+ perform pg_temp.chk('no-sharing', 'an empty block''s classes are booked classes, never on hold (NO-SHARING)',
   exists (select 1 from public.class_sessions where unit_batch_id = (r3->'units'->0->>'id')::uuid)
-  and not exists (select 1 from public.class_sessions where unit_batch_id = (r3->'units'->0->>'id')::uuid and (not soft or room_id is not null or trainer_id is not null)), r3::text);
+  and not exists (select 1 from public.class_sessions where unit_batch_id = (r3->'units'->0->>'id')::uuid and soft), r3::text);
 
  -- NO-AUTO-ALLOCATION (owner 2026-12-09): the automatic picks below run only with lms.auto_allocation on (off by default)
  create temp table if not exists na_def on commit drop as select pg_get_functiondef('public.auto_allocation_on()'::regprocedure) d;
@@ -141,7 +143,7 @@ begin
   (select resources_manual and trainer_id = v_trn and not soft from public.class_sessions where id = v_cls), r::text);
  begin perform public.batch_resources_set(pq, v_r2, null, 'class', null, (select id from public.class_sessions where unit_batch_id = (r3->'units'->0->>'id')::uuid limit 1));
   t := 'accepted'; exception when others then t := 'refused: ' || sqlerrm; end;
- perform pg_temp.chk('resources-follow-students', 'a class with no students cannot be given a room', t like 'refused: This class has no students%', t);
+ perform pg_temp.chk('no-sharing', 'a class with no students yet can be given a free room (NO-SHARING: nothing is on hold)', t = 'accepted', t);
  perform pg_temp.chk('resources-follow-students', 'the change dialog lists rooms and trainers with what is busy',
   jsonb_array_length(public.batch_resources_options(pq, 'batch', null, null)->'rooms') >= 2
   and jsonb_array_length(public.batch_resources_options(pq, 'batch', null, null)->'trainers') >= 2, left(public.batch_resources_options(pq, 'batch', null, null)::text, 300));
@@ -176,8 +178,9 @@ begin
  -- a leave releases: student A leaves the run, nobody is left in it
  update public.batch_allocations set allocation_status = 'released', released_at = now(), allocation_reason = 'OD test: left' where enrolment_id = ea and batch_id = v_ub and allocation_status = 'active';
  perform public.batch_soft_sync(pq);
- perform pg_temp.chk('resources-follow-students', 'when the last student leaves, the block''s room and trainer are released',
-  not exists (select 1 from public.class_sessions where unit_batch_id = v_ub and session_date >= v_today and (not soft or room_id is not null or trainer_id is not null)),
+ perform pg_temp.chk('no-sharing', 'when the last student leaves, the block keeps its room and trainer (NO-SHARING: busy means busy)',
+  exists (select 1 from public.class_sessions where unit_batch_id = v_ub and session_date >= v_today)
+  and not exists (select 1 from public.class_sessions where unit_batch_id = v_ub and session_date >= v_today and (soft or room_id is null or trainer_id is null)),
   (select string_agg(coalesce(room_id::text, '-') || '/' || coalesce(trainer_id::text, '-') || '/' || soft, ',') from public.class_sessions where unit_batch_id = v_ub));
  perform set_config('request.jwt.claims', '', true);
  perform set_config('rto.course', '', true);
@@ -313,8 +316,8 @@ end $pl$;
 
 -- BATCH-DRAWER (owner 2026-12-09, 20261209300000): the Admin's batch drawer, on the PLACEMENT-DIALOG fixtures (batches ZZPLR / ZZPLP).
 -- The batch's classes are read through batch_resources_classes (Admin / RTO Manager only); a busy room is refused, then saved with Override and
--- its reason (logged, listed in Needs attention); Book now holds a room and trainer on a class with no students (kept by batch_soft_sync until
--- Release); a unit block move shifts the later blocks; removing a student archives the membership and deletes nothing.
+-- its reason (logged, listed in Needs attention); a class with no students is a booked class (NO-SHARING, 20261211270000: Book now /
+-- Release are gone from the drawer); a unit block move shifts the later blocks; removing a student archives the membership and deletes nothing.
 do $bd$
 declare
  v_today date := public.course_intake_today(); rp uuid; pp uuid; v_r1 uuid; tr1 uuid; ea uuid; eb uuid; c record; v_o uuid; r jsonb; t text; v_ctx text;
@@ -352,23 +355,17 @@ begin
   and jsonb_array_length(public.batch_drawer(pp)->'attention'->'overrides') >= 1
   and exists (select 1 from jsonb_array_elements(public.batch_history(pp)) h where (h->>'override')::boolean and h->>'reason' = 'ZZ BD exam week, room 2 closed'), r::text);
 
- -- 3. Book now: a class with no students holds a room and trainer; batch_soft_sync keeps it until Release
+ -- 3. NO-SHARING: a class added to a block with no students is a booked class (never on hold) and batch_soft_sync keeps it so
  select x.id, x.start_date into u3, s3 from public.intake_batch_units x where x.batch_id = rp and x.status <> 'cancelled'
    and not exists (select 1 from public.batch_allocations a where a.batch_id = x.id and a.allocation_status in ('active', 'suspended')) order by x.start_date desc limit 1;
  perform set_config('lms.master_sync', 'on', true);
  insert into public.class_sessions(session_date, start_time, end_time, session_type, unit_id, status, batch_id, unit_batch_id, is_manual, soft)
   values (s3 + 1, '09:00', '13:00', 'theory', 'zz-ce-pl-q', 'scheduled', rp, u3, true, true) returning id into v_soft;
  perform set_config('lms.master_sync', '', true);
- r := public.batch_resources_hold(rp, s3, s3 + 6, v_r1, tr1, 'ZZ BD book ahead', true, false);
  perform public.batch_soft_sync(rp);
  select soft, resource_hold, room_id, trainer_id into v_hold from public.class_sessions where id = v_soft;
- perform pg_temp.chk('batch-drawer', 'Book now holds the room and trainer on a class with no students, and batch_soft_sync keeps it',
-  (r->>'saved')::boolean and not v_hold.soft and v_hold.resource_hold and v_hold.room_id = v_r1 and v_hold.trainer_id = tr1, r::text || ' / ' || row_to_json(v_hold)::text);
- r := public.batch_resources_release(rp, null, null, 'ZZ BD release');
- select soft, resource_hold, room_id, trainer_id into v_hold from public.class_sessions where id = v_soft;
- perform pg_temp.chk('batch-drawer', 'Release gives the room and trainer back (the class has no students again)',
-  (r->>'released')::int >= 1 and v_hold.soft and not v_hold.resource_hold and v_hold.room_id is null and v_hold.trainer_id is null
-  and exists (select 1 from public.lms_audit_log l where l.action = 'batch_resources_hold_released' and l.entity_id = rp::text), r::text || ' / ' || row_to_json(v_hold)::text);
+ perform pg_temp.chk('no-sharing', 'a class in a block with no students is booked (never on hold), even when written as on hold',
+  not v_hold.soft and not exists (select 1 from public.class_sessions where batch_id = rp and soft), row_to_json(v_hold)::text);
 
  -- 4. a unit block moves a week: the later blocks shift by the same days, the earlier one stays
  select x.start_date into s1 from public.intake_batch_units x where x.batch_id = rp and x.status <> 'cancelled' order by x.start_date limit 1;
@@ -2873,10 +2870,19 @@ begin
   and exists (select 1 from public.batch_students m join public.intake_enrolments e on e.id = m.enrolment_id where e.student_id = sd and m.batch_id = bG2 and m.archived_at is null)
   and not public.parallel_batch_auto_on(), left(s::text, 300));
 
- perform pg_temp.chk('batch-at-first-student', 'every class with students of a new batch has the picked room and trainer (booked; AVETMISS: a room before delivery); classes nobody is in yet stay unbooked until a student joins (RESOURCES-FOLLOW-STUDENTS)',
-  (select count(*) > 0 and bool_and(room_id = v_r1 and trainer_id = tr1) from public.class_sessions where batch_id = bG1 and status <> 'cancelled' and not soft)
-  and (select coalesce(bool_and(room_id is null), true) from public.class_sessions where batch_id in (bF, bG1) and status <> 'cancelled' and soft),
+ perform pg_temp.chk('batch-at-first-student', 'every class of a new batch has the picked room and trainer (booked; AVETMISS: a room before delivery); nothing is on hold (NO-SHARING)',
+  (select count(*) > 0 and bool_and(room_id = v_r1 and trainer_id = tr1) from public.class_sessions where batch_id = bG1 and status <> 'cancelled')
+  and not exists (select 1 from public.class_sessions where batch_id in (bF, bG1) and soft),
   (select count(*) filter (where not soft) || ' booked classes, ' || count(*) filter (where not soft and room_id is null) || ' of them without a room' from public.class_sessions where batch_id = bG1 and status <> 'cancelled'));
+ -- NO-SHARING: a busy room picked for a batch's classes is refused, not booked with a warning
+ begin
+  insert into public.booking_time_off(room_id, start_date, end_date, note)
+   select v_r2, c.session_date, c.session_date, 'ZZ BAF room closed' from public.class_sessions c where c.batch_id = bG1 and c.status <> 'cancelled' and c.session_date >= public.course_intake_today() order by c.session_date limit 1;
+  perform public.placement_book(bG1, public.course_intake_today(), null, null, v_r2, null, v_r1, tr1, null, 'BAF busy');
+  t := 'accepted';
+ exception when others then t := 'refused: ' || sqlerrm;
+ end;
+ perform pg_temp.chk('no-sharing', 'a busy room picked for a batch is refused (busy means busy), nothing booked', t like 'refused: That room is not free on %Pick another room.', t);
  -- other paths wait instead of failing
  perform pg_temp.chk('batch-at-first-student', 'the auto-place sweep runs (nobody placed while auto allocation is off)', public.rto_auto_place_sweep() = 0);
  perform pg_temp.chk('batch-at-first-student', 'an aXcelerate import into an intake with no batch waits for the first assign',
@@ -3263,6 +3269,7 @@ do $na$ declare c record; v_tr uuid; v_res jsonb; begin
   exists (select 1 from public.business_rules where identifier = 'lms.auto_allocation') and not public.auto_allocation_on());
  perform pg_temp.chk('no-auto-allocation', 'the placement sweep places nobody', public.rto_auto_place_sweep() = 0);
  perform pg_temp.chk('no-auto-allocation', 'an extra batch is not made by itself', not public.parallel_batch_auto_on());
+ perform pg_temp.chk('no-sharing', 'no class is on hold (NO-SHARING: every class keeps its room and trainer)', not exists (select 1 from public.class_sessions where soft));
  select s.id, s.batch_id into c from public.class_sessions s where s.soft and s.session_date > current_date and s.status <> 'cancelled' and s.batch_id is not null limit 1;
  if c.id is not null then
   select staff_id into v_tr from public.course_trainers where status = 'confirmed' limit 1;

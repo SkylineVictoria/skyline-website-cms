@@ -19,6 +19,11 @@
 --  6. other paths: imported_place waits ("assign the first student") instead of failing when the intake has no batch; the daily
 --     auto-place sweep already leaves a student waiting when a placement cannot be made.
 --  7. existing data: batches with students, attendance or allocations are untouched; empty ones are archived and their future classes removed.
+--  8. NO-SHARING (owner 2026-12-11: "we allow a batch only when a student is coming, so no need of sharing; if someone is busy means busy"):
+--     a class is never on hold (class_session_soft_x is always false), so every class of a batch keeps its room and trainer, even in a
+--     unit block with no student yet (RESOURCES-FOLLOW-STUDENTS release is gone). placement_book refuses a busy room or trainer (23P01)
+--     instead of booking with a warning; batch_soft_sync keeps the batch's room / trainer. Classes on hold now are booked again from
+--     their batch's room / trainer where free (batch_soft_sync); a class whose room or trainer is busy stays without it for staff.
 -- No student record, enrolment, result or anything reportable (AVETMISS) is changed; every class of a new batch has its room from the start.
 begin;
 
@@ -232,9 +237,8 @@ begin
  d := pg_get_functiondef(E'public.cohort_create(text,text,date,uuid,text,integer,uuid,text)'::regprocedure);
  d := pg_temp.baf_patch(d, E'if jsonb_array_length(v_plan->''roomClashes'') > 0 and v_reason is null then', E'if jsonb_array_length(v_plan->''roomClashes'') > 0 and v_reason is null and coalesce(current_setting(''lms.batch_room_pick'', true), '''') = '''' then -- BATCH-AT-FIRST-STUDENT: a picked room is checked on each class', E'cohort_create cc1');
  d := pg_temp.baf_patch(d, E'v_room := coalesce(s.room_id, case when v_week then', E'v_room := public.batch_pick(''room'', coalesce(s.room_id, case when v_week then', E'cohort_create cc2');
- -- rule-policy: technical batch-at-first-student 2026-12-11 owner (BATCH-AT-FIRST-STUDENT): kept from the function it replaces or the batch made with its first student; no configurable value.
+ -- rule-policy: technical batch-at-first-student 2026-12-11 owner (BATCH-AT-FIRST-STUDENT): anchors of the live cohort_create (room / trainer picks); no configurable value.
  d := pg_temp.baf_patch(d, E'and t.room_id is not null order by t.sort limit 1) end);\n v_intake', E'and t.room_id is not null order by t.sort limit 1) end));\n v_intake', E'cohort_create cc3');
- -- rule-policy: technical batch-at-first-student 2026-12-11 owner (BATCH-AT-FIRST-STUDENT): kept from the function it replaces or the batch made with its first student; no configurable value.
  d := pg_temp.baf_patch(d, E'''scheduled'', w.room_id, coalesce(p_trainer, w.trainer_id), v_cohort, v_ub);', E'''scheduled'', public.batch_pick(''room'', w.room_id), coalesce(p_trainer, public.batch_pick(''trainer'', w.trainer_id)), v_cohort, v_ub);', E'cohort_create cc4');
  execute d;
 end $p$;
@@ -244,9 +248,10 @@ do $p$
 declare d text;
 begin
  d := pg_get_functiondef(E'public.intake_roll_forward(uuid,date)'::regprocedure);
+ -- rule-policy: technical batch-at-first-student 2026-12-11 owner (BATCH-AT-FIRST-STUDENT): anchors of the live intake_roll_forward (the batch's own room / trainer); no configurable value.
  d := pg_temp.baf_patch(d, E'v_room uuid; v_total integer;', E'v_room uuid; v_own boolean; v_total integer;', E'intake_roll_forward rf1');
+ -- rule-policy: technical batch-at-first-student 2026-12-11 owner (BATCH-AT-FIRST-STUDENT): anchors of the live intake_roll_forward (the batch's own room / trainer); no configurable value.
  d := pg_temp.baf_patch(d, E' if r.id is null then return jsonb_build_object(''units'', 0, ''classes'', 0); end if;\n', E' if r.id is null then return jsonb_build_object(''units'', 0, ''classes'', 0); end if;\n -- BATCH-AT-FIRST-STUDENT: a batch made for its first student keeps its one trainer and room on every class\n v_own := exists (select 1 from public.lms_audit_log l where l.action = ''batch_made_for_student'' and l.entity_id = r.id::text);\n', E'intake_roll_forward rf2');
- -- rule-policy: technical batch-at-first-student 2026-12-11 owner (BATCH-AT-FIRST-STUDENT): kept from the function it replaces or the batch made with its first student; no configurable value.
  d := pg_temp.baf_patch(d, E'''scheduled'', w.room_id, w.trainer_id, r.id, v_ub);', E'''scheduled'', case when v_own then coalesce(r.room_id, w.room_id) else w.room_id end, case when v_own then coalesce(r.default_trainer_id, w.trainer_id) else w.trainer_id end, r.id, v_ub);', E'intake_roll_forward rf3');
  execute d;
 end $p$;
@@ -521,5 +526,50 @@ begin
 end $$;
 revoke all on function public.batches_archive_empty() from public, anon, authenticated;
 select public.batches_archive_empty();
+
+-- 8. NO-SHARING: no class is on hold; a busy room or trainer is refused
+create or replace function public.class_session_soft_x(p_batch uuid, p_unit_batch uuid, p_unit text, p_date date)
+ returns boolean language plpgsql stable security definer set search_path = public as $$
+begin
+ -- NO-SHARING (owner 2026-12-11): a batch exists only with students, so every class of it holds its room and trainer (busy means busy)
+ return false;
+end $$;
+
+-- batch_soft_sync: the live definition, changed in place (each anchor must match exactly once)
+do $p$
+declare d text;
+begin
+ d := pg_get_functiondef(E'public.batch_soft_sync(uuid)'::regprocedure);
+ d := pg_temp.baf_patch(d, E' -- The batch shows the room and trainer it uses now; none while it has no students.\n', E' -- The batch shows the room and trainer it uses now (NO-SHARING: it keeps the one it was made with while no class has one).\n', E'batch_soft_sync ns1');
+ -- rule-policy: technical no-sharing 2026-12-11 owner (NO-SHARING): anchors of the live batch_soft_sync (the batch keeps its room / trainer); no configurable value.
+ d := pg_temp.baf_patch(d, E'   room_id = (select room_id from public.class_sessions where batch_id = p_batch and not soft and status <> ''cancelled'' and session_date >= current_date and room_id is not null group by room_id order by count(*) desc limit 1),\n', E'   room_id = coalesce((select room_id from public.class_sessions where batch_id = p_batch and not soft and status <> ''cancelled'' and session_date >= current_date and room_id is not null group by room_id order by count(*) desc limit 1), ib.room_id),\n', E'batch_soft_sync ns2');
+ d := pg_temp.baf_patch(d, E'   default_trainer_id = (select trainer_id from public.class_sessions where batch_id = p_batch and not soft and status <> ''cancelled'' and session_date >= current_date and trainer_id is not null group by trainer_id order by count(*) desc limit 1)\n', E'   default_trainer_id = coalesce((select trainer_id from public.class_sessions where batch_id = p_batch and not soft and status <> ''cancelled'' and session_date >= current_date and trainer_id is not null group by trainer_id order by count(*) desc limit 1), ib.default_trainer_id)\n', E'batch_soft_sync ns3');
+ execute d;
+end $p$;
+
+-- placement_book: the live definition, changed in place (each anchor must match exactly once)
+do $p$
+declare d text;
+begin
+ d := pg_get_functiondef(E'public.placement_book(uuid,date,date,uuid[],uuid,uuid,uuid,uuid,uuid,text)'::regprocedure);
+ d := pg_temp.baf_patch(d, E'   else v_warn := v_warn || (''Room not free on '' || to_char(s.session_date, ''DD Mon'') || '' ('' || v_why || '')''); end if;\n', E'   -- NO-SHARING (owner 2026-12-11: "if someone is busy means busy"): a busy room is refused, not booked with a warning\n   else raise exception ''That room is not free on % at % (%). Pick another room.'', to_char(s.session_date, ''DD Mon YYYY''), to_char(s.start_time, ''HH24:MI''), v_why using errcode = ''23P01''; end if;\n', E'placement_book nb1');
+ d := pg_temp.baf_patch(d, E'   else v_warn := v_warn || (''Trainer not free on '' || to_char(s.session_date, ''DD Mon'') || '' ('' || v_why || '')''); end if;\n', E'   else raise exception ''That trainer is not free on % at % (%). Pick another trainer.'', to_char(s.session_date, ''DD Mon YYYY''), to_char(s.start_time, ''HH24:MI''), v_why using errcode = ''23P01''; end if;\n', E'placement_book nb2');
+ execute d;
+end $p$;
+
+-- the classes on hold now: booked again from their batch's room / trainer where free; a busy one stays without it for staff
+do $ns$
+declare b record; v_n integer := 0;
+begin
+ for b in select distinct c.batch_id from public.class_sessions c join public.intake_batches ib on ib.id = c.batch_id
+           where c.soft and ib.archived_at is null loop
+  perform public.batch_soft_sync(b.batch_id);
+  v_n := v_n + 1;
+ end loop;
+ update public.class_sessions c set soft = false where c.soft;
+ if v_n > 0 then
+  insert into public.lms_audit_log(action, entity, entity_id, after) values ('classes_on_hold_booked', 'cohort', null, jsonb_build_object('why', 'NO-SHARING', 'batches', v_n));
+ end if;
+end $ns$;
 
 commit;

@@ -369,6 +369,8 @@ export default function SigningPage() {
   // "What happens next" after signing: the offer letter (deposit, then the CoE / VoE) and the referee check; other documents need nothing more.
   const offerSteps: NextStep[] = [["ri-mail-check-line", "Our admissions team has your signed letter"],
     ...(hasPayment ? [[paid ? "ri-checkbox-circle-line" : "ri-bank-card-line", paid ? "Your initial deposit is paid" : `Pay your ${depositLabel} initial deposit below`] as NextStep] : []),
+    // INITIAL-FEES (owner 2026-12-11): signing takes no payment; the initial fees are emailed with their pay link (and show in the portal).
+    ...(!hasPayment && !paid && offerState?.paymentAmountCents ? [["ri-bank-card-line", `We email your initial fees (${depositLabel}) with a link to pay them`] as NextStep] : []),
     ["ri-file-shield-2-line", `We issue your ${coeLabel} and email it to you`]];
   const refereeSteps: NextStep[] = [["ri-mail-check-line", "SLIT has your reference"], ["ri-search-eye-line", "SLIT reviews the agent's application"], ["ri-checkbox-circle-line", "Nothing more is needed from you"]];
   return <main className={`min-h-screen bg-background-100 font-body text-foreground-900 ${hasBottomBar ? "pb-28" : "pb-10"} sm:pb-12`}>

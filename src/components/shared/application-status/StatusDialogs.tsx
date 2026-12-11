@@ -251,8 +251,9 @@ export function CoeVoeDrawer({ application, action, onClose, onDone }: { applica
             <ul className="mt-1 space-y-1 text-sm text-amber-900">{missing.map((i) => (
               <li key={i.key} data-testid={`coe-missing-${i.key}`}><i className="ri-error-warning-line mr-1" aria-hidden="true" />{i.detail}
                 {/* USI-BEFORE-PLACEMENT (owner 2026-12-07): a USI item opens the application on its USI panel (?focus=usi), in the record drawer. */}
-                {i.key !== "issued" ? <> &middot; <Link to={i.link === "usi" ? `${recordPath}?focus=usi` : recordPath} data-testid={`coe-missing-${i.key}-link`}
-                  className="font-medium text-primary-700 underline">{i.link === "usi" ? "Open the USI panel" : "Open the application"}</Link></> : null}</li>))}</ul>
+                {/* INITIAL-FEES (owner 2026-12-11): the initial-fees item opens the application on its Initial fees card (?focus=fees). */}
+                {i.key !== "issued" ? <> &middot; <Link to={i.link === "usi" ? `${recordPath}?focus=usi` : i.link === "fees" ? `${recordPath}?focus=fees` : recordPath} data-testid={`coe-missing-${i.key}-link`}
+                  className="font-medium text-primary-700 underline">{i.link === "usi" ? "Open the USI panel" : i.link === "fees" ? "Open the initial fees" : "Open the application"}</Link></> : null}</li>))}</ul>
           </div>
         ) : null}
         {check ? <p className="text-xs text-foreground-600" data-testid="coe-registration">{check.registrationNote}</p> : null}

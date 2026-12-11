@@ -97,12 +97,15 @@ export const payLinkToken = (payUrl: string) => payUrl.split("/pay/")[1]?.split(
 
 // ---------------------------------------------------------------- the permanent pay link (no sign-in; anon key + token)
 export interface LinkStatus {
-  firstName: string; courseCode: string | null; courseTitle: string | null; request: PaymentRequest | null;
+  firstName: string; courseCode?: string | null; courseTitle?: string | null; request?: PaymentRequest | null;
   lastPayment: { paidAt: string | null; amountCents: number | null; receiptNumber: string | null } | null;
+  /** INITIAL-FEES (owner 2026-12-11): an application's initial-fees link: pay the first part or more, up to the balance. */
+  kind?: "initial_fees"; reference?: string; cancelled?: boolean;
+  fees?: Omit<import("@/lib/initialFees").InitialFees, "gate" | "canManage" | "log" | "refunds">;
 }
 export const linkStatus = (token: string) => paymentsAction<LinkStatus>({ action: "link_status", token });
-export async function linkCheckout(token: string, returnUrl: string): Promise<string> {
-  const r = await paymentsAction<{ url?: string }>({ action: "link_checkout", token, returnUrl });
+export async function linkCheckout(token: string, returnUrl: string, amountCents?: number): Promise<string> {
+  const r = await paymentsAction<{ url?: string }>({ action: "link_checkout", token, returnUrl, ...(amountCents != null ? { amountCents } : {}) });
   if (!r?.url) throw new Error("The card payment could not start.");
   return r.url;
 }

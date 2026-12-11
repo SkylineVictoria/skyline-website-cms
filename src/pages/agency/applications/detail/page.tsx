@@ -23,6 +23,7 @@ import TakeActionMenu from "@/components/shared/application-status/TakeActionMen
 import Toast from "@/components/shared/application-form/Toast";
 import { useToast } from "@/components/shared/application-form/useToast";
 import { AgentMetaEditor, ApplicantStatusBanner, OfferDepositCard, OfferLettersList } from "@/pages/agency/components/ApplicationStatusPanels";
+import InitialFeesCard from "@/components/finance/InitialFeesCard";
 import {
   assignApplicationAgent,
   deleteApplicationDocument,
@@ -438,6 +439,8 @@ export default function ApplicationDetailPage() {
       {!isSlit ? <ApplicantStatusBanner application={application} history={history} onChanged={() => { void load(); setWorkspaceKey((key) => key + 1); }} /> : null}
       {/* OFFER-DEPOSIT: acceptance and deposit at a glance; staff and the agent remind, staff set the automatic reminders. */}
       <OfferDepositCard applicationId={application.id} canRemind={isSlit || role === "agent" || role === "agency_admin"} canConfigure={isSlit} refreshKey={application.status} />
+      {/* INITIAL-FEES (owner 2026-12-11): the initial fees invoiced at acceptance, pay link, split, payments, log (staff act, Admin / RTO Manager). */}
+      <InitialFeesCard applicationId={application.id} refreshKey={application.status} />
       {/* QUALIFICATION: once the application is Enrolled, its Qualification (status, dates, documents; staff open the full record). */}
       <QualificationCard applicationId={application.id} staffLink={paths.area === "cms"} refreshKey={application.status} />
 

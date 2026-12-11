@@ -479,7 +479,7 @@ export default function OfferLetterDrawer({ application, onClose, onSent, review
 
               {template && values ? (
                 <section className="rounded-lg border border-background-200 bg-background-100/60 p-3" data-testid="offer-deposit" aria-label="Initial fees">
-                  <p className="text-sm font-semibold text-foreground-950">Initial fees via Stripe</p>
+                  <p className="text-sm font-semibold text-foreground-950">Initial fees</p>
                   {/* // rule-policy: technical payment-charts 2026-12-09 owner (PAYMENT-CHARTS): initial fees = Application / Enrolment fee + Material fee per qualification, computed by the database from the course fees; fixed, no configurable value. */}
                   <p className="mt-0.5 text-xs text-foreground-600">Initial fees (enrolment and material): the Application / Enrolment fee and the Material fee from each course's fees. They are non-tuition fees, never taken off the tuition.</p>
                   <dl className="mt-2 divide-y divide-background-200 rounded-md border border-background-200 bg-background-50 text-sm" data-testid="offer-initial-fees">
@@ -494,7 +494,7 @@ export default function OfferLetterDrawer({ application, onClose, onSent, review
                     {depositOk ? <div className="flex items-center justify-between bg-background-100 px-2.5 py-1.5"><dt className="font-semibold text-foreground-950">Initial fees{feeCourses.length > 1 ? " (all courses)" : ""}</dt><dd className="font-semibold text-foreground-950">{formatMoney(depositCents!, "AUD")}</dd></div> : null}
                   </dl>
                   {depositOk
-                    ? <p className="mt-1 text-xs text-foreground-800" data-testid="offer-deposit-line">Student pays exactly <strong>{formatMoney(depositCents!, "AUD")}</strong> (initial fees{feeCourses.length > 1 ? " of every course on the offer" : ""}) by card on the signing page after signing; the offer is then marked accepted and paid, and a paid initial fees invoice is made for each qualification.</p>
+                    ? <p className="mt-1 text-xs text-foreground-800" data-testid="offer-deposit-line">Student pays <strong>{formatMoney(depositCents!, "AUD")}</strong> (initial fees{feeCourses.length > 1 ? " of every course on the offer" : ""}). Signing takes no payment: when the offer is accepted an invoice per qualification is made on the application and emailed with the pay link (Initial fees on the application: split, payments, reminders).</p>
                     : <p className="mt-1 text-xs text-amber-900" data-testid="offer-deposit-missing">No initial fees for this intake. Set the Application / Enrolment fee and the Material fee in the course's fees{inCms && values.context.courseId ? <> (<Link className="font-medium underline underline-offset-2" to={`/admin/lms/courses?course=${encodeURIComponent(values.context.courseId)}`}>Open course setup</Link>)</> : null}.</p>}
                 </section>
               ) : null}

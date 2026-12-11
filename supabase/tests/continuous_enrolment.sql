@@ -1127,6 +1127,20 @@ begin
     (t2 like 'The student cannot join ZZ CE B VoE waiting two yet:%room taken%' or t2 like 'The student cannot join ZZ CE B VoE waiting two yet:%trainer busy%') and (select waiting_students from public.intake_batches where id = wb2)
     and (select count(*) from public.class_sessions_on_hold where batch_id = wb2) = 1,
     coalesce(t2, 'accepted'));
+   -- BATCH-SLEEPS-WITHOUT-STUDENTS (20261211070000): the last student gone, the batch waits again and releases its room and trainer
+   update public.batch_students set archived_at = now() where batch_id = wb and archived_at is null;
+   set constraints public.batch_students_sleep immediate;
+   set constraints public.batch_students_sleep deferred;
+   perform pg_temp.chk('batch-sleeps', 'the last student gone: the batch waits again, its future classes are held with no room or trainer',
+    (select waiting_students and room_id is null and default_trainer_id is null from public.intake_batches where id = wb)
+    and (select count(*) from public.class_sessions where batch_id = wb) = 0
+    and (select count(*) from public.class_sessions_on_hold where batch_id = wb and session->>'room_id' is null and session->>'trainer_id' is null) = 3
+    and exists (select 1 from public.lms_audit_log where action = 'batch_no_students' and entity_id = wb::text),
+    (select count(*) from public.class_sessions where batch_id = wb)::text || ' live / ' || (select count(*) from public.class_sessions_on_hold where batch_id = wb)::text || ' held');
+   insert into public.batch_students(enrolment_id, batch_id, role, joined_on) values (we, wb, 'home', current_date);
+   perform pg_temp.chk('batch-sleeps', 'a new first student brings the classes back without a room or trainer, to be picked in the placement',
+    (select not waiting_students from public.intake_batches where id = wb)
+    and (select count(*) from public.class_sessions where batch_id = wb and room_id is null) = 3, null);
    perform set_config('axcelerate.importing', v_imp, true);
   exception when others then perform pg_temp.chk('batch-waits', 'scenario ran', false, sqlerrm);
   end;

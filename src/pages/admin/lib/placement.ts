@@ -5,7 +5,7 @@ import { friendlyDbError } from "@/pages/admin/lib/rto";
 
 export interface ResOpt { id: string; name: string; busy: number; reason: string | null; current: boolean; seats?: number | null; linked?: boolean; courseTrainer?: boolean; main?: boolean }
 export interface ResBlock { classes: number; currentRoom: string | null; currentTrainer: string | null; proposedRoom: string | null; proposedTrainer: string | null;
-  noCourseTrainer: boolean; rooms: ResOpt[]; trainers: ResOpt[] }
+  noCourseTrainer: boolean; rooms: ResOpt[]; trainers: ResOpt[]; waiting?: boolean }
 export interface PlanUnit { unitId: string; code: string; hours: number | null; days?: number; start: string; end: string; id?: string }
 export interface WeekSlot { weekday: number; start: string; end: string }
 export interface TimelineItem { kind: "prereq" | "waiting" | "regular"; code?: string; name?: string; start: string | null; end: string | null; hours?: string | number | null; note?: string }
@@ -60,9 +60,11 @@ const NONE: Choices = { prereqStart: null, regularStart: null, regularBatch: nul
 /**
  * BATCH-RESOURCES-FIXED (owner 2026-12-11: "after first time we know everything about batch so just don't allow admin to change, just notify
  * and done"): a batch (or PreReq run) that already has its room and trainer keeps them; Add to batch shows them and moves on.
+ * BATCH-SLEEPS-WITHOUT-STUDENTS (owner 2026-12-11): only once it has a student. While it waits for its first student ('waiting', from
+ * placement_plan) the room and trainer are picked in this step; with its last student gone the batch releases them and waits again.
  */
 // rule-policy: technical batch-resources-fixed 2026-12-11 owner (BATCH-RESOURCES-FIXED): a batch with its room and trainer set keeps them when a student is added; no configurable value.
-export const fixedBlock = (block: ResBlock | null | undefined) => !!(block && block.currentRoom && block.currentTrainer);
+export const fixedBlock = (block: ResBlock | null | undefined) => !!(block && !block.waiting && block.currentRoom && block.currentTrainer);
 /** The value the dialog books: the batch's own room / trainer once set, else the Admin's pick when it is still free, else the proposal. */
 export const pickOf = (picked: string | null | undefined, block: ResBlock | null | undefined, kind: "room" | "trainer") => {
   if (!block) return null;

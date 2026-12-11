@@ -8506,5 +8506,30 @@
       "5ccc9ce26d0847ffd327d08aeada120effa581d596fc4048a588f52c332455ac",
       "0e08a34a4c3aa4b41c6ceff6388cf43929cb56b8b96dda5c65352219d1bd2af3"
     ]
+  },
+  {
+    "type": "technical",
+    "id": "new-batch-from-scratch",
+    "reason": "NEW-BATCH-FROM-SCRATCH + SUGGEST-FREE-STAFF (owner 2026-12-11): an extra batch is made with name and seats only and builds its classes from its own week on its unit runs (breaks skipped, a cycle shares days in turn, as regular_batch_rebuild); the weekly timetable suggests a free trainer and room per picked box and shows busy in grey. No configurable value.",
+    "fingerprints": [
+      "4079be56fdaaeb5c53b6b105adee07c6900753223c741ecc306e1390dc394650",
+      "e2722ab311115c47359d3de8a8095dd274b8b0c7f3ff087bdb722a9575efe8fc",
+      "e4ab0f3d2a2bc5c477fdbe92e3b4d5fc0089b9bf79eb408aeb053293cef45910",
+      "5cf146a071e4329106804b4f89b4ce15cec6535236c4c364d7a1b08604fffb03",
+      "ab2ae73616f299e622c4f960ac00430e7383df120379e941a340aa5f824331c5",
+      "a269029e28cb5dc74dfc20d3e7c1057e125cc6b54a03d87db8e07c1b952f9e5e",
+      "34c8090eeebb11af6d4e9db04117fe62076f49dc11811ca804d3c178f7b4f410",
+      "0e7a6bef8d62ace6d8a9526027db26606b842090bbcb90b335bcbaec953ca3d2",
+      "d7f0466317a8383e9b3ca92da66e75112dc76e64dea83aa79c6964de6e6dd11e",
+      "ef93e913d760d188cbcb016173e729ee4acb5cae08e98ed1ec47911f1cb6bd18",
+      "4c90382a27c410b6235bbac447afc7002ad3d5a54d52acedcf0b699a8a84683e",
+      "e1a7f8ffe2b55b8f0a40a6acc90223bf61a9ba9b4a4cd09bc2763fb6470ae07c",
+      "f2a338bcd465e921dad238fd0342b2cc9ee7e1a25e63d6f692c4d2e5554ff2ab",
+      "674029d2ec1609af0bba8459345b417114624bc5d7ddc5ed595292273ce1dbc0",
+      "1fce4f39fb9367463bb147eb2587964622c936f6b13f24ec517f2f6ebd00538f",
+      "fda9e7b5999299bb0cc399d264492ce37f9ebb06af6275c5562b5ffcc37102a4",
+      "a12dc3b34760b565b08921bb5fcb899780c8f6ea0038707626b0f4a787d4b89c",
+      "0e59e0970353e91577d118da8458378cb2b2f0d4219262a49f01a24bc74d4073"
+    ]
   }
 ]

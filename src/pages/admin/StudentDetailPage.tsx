@@ -184,7 +184,7 @@ export function StudentRecord({ id, onClose }: { id: string; onClose?: () => voi
         onOpen={(q) => { pickEnrolment(q); setTab("qualification"); }} onChanged={() => { setStudyKey((k) => k + 1); setReload((n) => n + 1); }} onProfile={() => setTab("profile")} />
       {drafts.length ? <p className="mb-4 flex flex-wrap items-center gap-x-2 gap-y-1 rounded-card border border-amber-200 bg-amber-50 px-4 py-2 text-sm" data-testid="student-draft-applications">
         <b className="text-foreground-800">{drafts.length} unfinished application{drafts.length === 1 ? "" : "s"}:</b>
-        {drafts.map((draft, i) => <Link key={draft.id} to={`/admin/applications/${draft.id}`} className="font-semibold text-primary-700 hover:underline">{draft.reference || `Draft ${i + 1}`}</Link>)}
+        {drafts.map((draft, i) => <Link key={draft.id} to={`/admin/applications/${draft.id}`} title="Open in Applications" className="font-semibold text-primary-700 hover:underline">{draft.reference || `Draft ${i + 1}`}</Link>)}
         <span className="text-foreground-600">finish in Applications.</span></p> : null}
 
       {/* // rule-policy: technical students-one-list 2026-12-02 owner (STUDENTS-ONE-LIST): Students and Qualification / Enrolment in one list and one student page; fixed layout, no configurable value. */}

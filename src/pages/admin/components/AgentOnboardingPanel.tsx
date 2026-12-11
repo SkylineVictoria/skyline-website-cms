@@ -8,14 +8,15 @@ import DocumentViewer, { type ViewerDoc } from "@/pages/admin/components/Documen
 import SignaturePad from "@/components/signing/SignaturePad";
 import { ruleNumber, ruleText } from "@/lib/businessRules";
 import { useToast } from "@/pages/admin/components/toastContext";
-import { approveAgency, changeReferee, rejectOnboarding, sendAgentAgreement, sendRefereeChecks, signingAction, signingStatus, uploadRefereeForm, type AgentAgreementSendInput } from "@/lib/signingApi";
+import { approveAgency, changeReferee, getAgreementPeriod, previewAgentAgreement, rejectOnboarding, sendAgentAgreement, sendRefereeChecks, signingAction, signingStatus, uploadRefereeForm, type AgentAgreementSendInput } from "@/lib/signingApi";
+import Drawer from "@/components/ui/Drawer";
 import F04ReviewDialog from "@/pages/admin/components/F04ReviewDialog";
 import F04PresendDialog from "@/pages/admin/components/F04PresendDialog";
 import { OnboardingStatusPill } from "@/pages/admin/components/AgencyStatus";
 import { ACTIVE_STAGES, cancelOnboarding, EVENT_LABEL, openRevisionFile, type OnboardingCorrection, type OnboardingRevision, formatAuDate, listOnboarding, openOnboardingFile, onboardingFileUrl, prepareOnboarding, PROFILE_LABELS, REFEREE_LABELS, stageWords, todayIso, ONBOARDING_FILE_LABEL, APPLICATION_ATTACHMENT_LABEL, listApplicationAttachments, openApplicationAttachment, type ApplicationAttachment,
   type OnboardingFileKind, type OnboardingPrepared, type OnboardingReferee, type OnboardingRow, type OnboardingStage, type RequestSummary } from "@/pages/admin/lib/agentOnboarding";
 import type { BusinessDetail } from "@/pages/admin/lib/businessData";
-import { AGENT_ONBOARDING_FIELDS, commissionText, OMARA_REGISTER_URL } from "../../../../supabase/functions/_shared/agent-onboarding";
+import { AGENT_ONBOARDING_FIELDS, commissionText, expiryDate as agreementExpiry, OMARA_REGISTER_URL } from "../../../../supabase/functions/_shared/agent-onboarding";
 import { abrFactLines, type AbrFacts } from "../../../../supabase/functions/_shared/validation/abr";
 import { commissionProblem, commissionSuggested } from "@/pages/agency/lib/admissionsRules";
 /** Business Rules agents.onboarding_reason_min_chars: the shortest reason for an override, a decline or a signed copy (the database checks the same). */
@@ -271,7 +272,7 @@ function StagedOnboarding({ row, busy, compact = false, onOpen, onRemind, onDown
       const state = closed ? "todo" : i < index ? "done" : i === index ? "current" : "todo";
       return <li key={step.label} data-step-state={state} className={`flex items-center gap-1.5 rounded-full border px-3 py-1 text-xs ${state === "done" ? "border-emerald-300 bg-emerald-50 text-emerald-900" : state === "current" ? "border-primary-500 bg-primary-50 font-semibold text-primary-800" : "border-background-300 text-foreground-500"}`}>
         <i className={state === "done" ? "ri-checkbox-circle-fill" : state === "current" ? "ri-radio-button-line" : "ri-checkbox-blank-circle-line"} aria-hidden="true" />{step.label}</li>; })}</ol>
-    <p className="text-sm text-foreground-700"><strong>{row.activation ? "Activated" : row.label ?? (row.stage === "agreement_signed" ? "Ready to activate" : stageWords(row.stage, received, row.referees.length, "business"))}</strong> · to {row.agent.name} ({row.agent.email}) · started {new Date(row.createdAt).toLocaleDateString()}{row.adminName ? ` by ${row.adminName}` : ""}{closed && row.closedReason ? ` · ${row.closedReason}` : ""}</p>
+    <p className="text-sm text-foreground-700"><strong>{row.activation ? "Activated" : row.label ?? (row.stage === "agreement_signed" ? "Ready to activate" : stageWords(row.stage, received, row.referees.length, "business"))}</strong> · to {row.agent.name} ({row.agent.email}) · started {new Date(row.createdAt).toLocaleDateString("en-AU", { timeZone: "Australia/Melbourne", day: "2-digit", month: "2-digit", year: "numeric" })}{row.adminName ? ` by ${row.adminName}` : ""}{closed && row.closedReason ? ` · ${row.closedReason}` : ""}</p>
     <div className="space-y-1 rounded-lg border border-background-200 p-3">
       <p className="text-sm font-medium text-foreground-900">1. Agent Application Form (F04){row.combined ? " and Agent Agreement (P06), signed once" : ""}</p>
       <RequestLine request={row.application} who={row.agent.email} busy={busy} onOpen={onOpen} onRemind={onRemind} remindLabel="Resend link" />
@@ -367,6 +368,15 @@ function SendAgreementDialog({ row, agencyId, agencyName, approve = false, onClo
   // ACM-AGREEMENTS-ESIGN: a renewal starts from its own terms (the day after the current agreement ends, the last territory and %).
   const renewal = !row.combined && row.stage === "references_approved" && !!row.commencementDate;
   const [commencement, setCommencement] = useState(renewal ? String(row.commencementDate) : todayIso());
+  // AGREEMENT-PERIOD-RENEWAL (owner 2026-12-11): the agreement period (default end: the day before start + the term) and the version it creates
+  const endFor = (start: string) => (/^\d{4}-\d{2}-\d{2}$/.test(start) ? agreementExpiry(start, Math.max(1, Math.round(ruleNumber("agents.agreement_term_years", 2)))) : "");
+  const [end, setEnd] = useState(() => (renewal && row.expiryDate ? String(row.expiryDate) : endFor(renewal ? String(row.commencementDate) : todayIso())));
+  const [version, setVersion] = useState<number | null>(null);
+  const [preview, setPreview] = useState<{ url: string; page: number } | null>(null);
+  useEffect(() => { let live = true; getAgreementPeriod(agencyId).then((p) => { if (live) setVersion(p.version); }).catch(() => undefined); return () => { live = false; }; }, [agencyId]);
+  useEffect(() => () => { if (preview) URL.revokeObjectURL(preview.url); }, [preview]);
+  const changeStart = (v: string) => { setEnd((e) => (!e || e === endFor(commencement) ? endFor(v) : e)); setCommencement(v); };
+  const periodProblem = !/^\d{4}-\d{2}-\d{2}$/.test(end) ? "Enter the end date." : end <= commencement ? "The end date must be after the start date." : "";
   const [territory, setTerritory] = useState(renewal ? row.territory ?? "" : ""); const [commission, setCommission] = useState(renewal && row.commissionPercent != null ? String(row.commissionPercent) : "");
   const [adminName, setAdminName] = useState(""); const [adminPosition, setAdminPosition] = useState("");
   const [witness, setWitness] = useState(""); const [witnessPng, setWitnessPng] = useState<string | null>(null);
@@ -391,7 +401,16 @@ function SendAgreementDialog({ row, agencyId, agencyName, approve = false, onClo
     }).catch((e: Error) => { if (live) setError(e.message); });
     return () => { live = false; };
   }, [agencyId, row.agent.id]);
-  const termsReady = combined || (/^\d{4}-\d{2}-\d{2}$/.test(commencement) && territory.trim().length > 0 && !commissionProblem(commission));
+  const termsReady = combined || (/^\d{4}-\d{2}-\d{2}$/.test(commencement) && !periodProblem && territory.trim().length > 0 && !commissionProblem(commission));
+  const showPreview = async () => {
+    setBusy("Preparing the preview…"); setError("");
+    try {
+      const r = await previewAgentAgreement({ agencyId, onboardingId: row.id, agentId: row.agent.id, commencementDate: commencement, endDate: end, territory: territory.trim(), commissionPercent: commission.trim().replace("%", ""),
+        adminName: adminName.trim(), adminPosition: adminPosition.trim() });
+      const bytes = Uint8Array.from(atob(r.pdf), (c) => c.charCodeAt(0));
+      setPreview({ url: URL.createObjectURL(new Blob([bytes], { type: "application/pdf" })), page: r.page });
+    } catch (e) { setError(e instanceof Error ? e.message : "The preview could not be made."); } finally { setBusy(""); }
+  };
   const witnessPreset = combined && !!row.slitWitness;
   const witnessReady = (!witness.trim() && !witnessPng && (!slitWitnessRequired || witnessPreset)) || (witness.trim().length >= 2 && !!witnessPng);
   // 2026-11-21: SLIT signed the agreement when the application was sent: Approve issues it without asking for the signatory again.
@@ -402,7 +421,7 @@ function SendAgreementDialog({ row, agencyId, agencyName, approve = false, onClo
     if (!ready || busy) return;
     setBusy(combined ? "Issuing the agreement…" : "Preparing the agreement…"); setError("");
     try {
-      const input: AgentAgreementSendInput = { agencyId, onboardingId: row.id, agentId: row.agent.id, commencementDate: commencement, territory: territory.trim(), commissionPercent: commission.trim().replace("%", ""),
+      const input: AgentAgreementSendInput = { agencyId, onboardingId: row.id, agentId: row.agent.id, commencementDate: commencement, endDate: combined ? undefined : end, territory: territory.trim(), commissionPercent: commission.trim().replace("%", ""),
         adminName: adminName.trim(), adminPosition: adminPosition.trim(), adminWitness: witnessPng && witness.trim() ? { name: witness.trim(), png: witnessPng } : null,
         message: message.trim() || undefined, overrideReason: override ? reason.trim() : undefined,
         adminSignature: method === "saved" ? { kind: "saved" } : method === "drawn" ? { kind: "drawn", png: png ?? "", save } : { kind: "typed", name: adminName.trim() } };
@@ -423,6 +442,7 @@ function SendAgreementDialog({ row, agencyId, agencyName, approve = false, onClo
   return <Modal closable={!busy} open title={`${approving ? "Approve and activate agency" : override ? "Send agreement anyway" : "Send agreement"}: ${agencyName}`} onClose={() => { if (!busy) onClose(); }} width="max-w-2xl"
     footer={<div className="flex flex-wrap items-center justify-end gap-2">
       <Button variant="outline" disabled={!!busy} onClick={onClose}>Cancel</Button>
+      {combined ? null : <Button variant="outline" icon="ri-file-search-line" disabled={!prepared || !termsReady || !!busy} onClick={() => void showPreview()} data-testid="agreement-preview">Preview P06</Button>}
       <Button disabled={!ready || !!busy} onClick={() => void send()} data-testid={approving ? "approve-agency-confirm" : "send-agreement-confirm"}>{busy || (approving ? (combined ? "Approve, countersign and issue" : "Approve and activate agency") : override ? "Send agreement anyway" : "Send agreement for signature")}</Button>
     </div>}>
     <div className="space-y-4" data-testid="send-agreement-dialog">
@@ -439,11 +459,13 @@ function SendAgreementDialog({ row, agencyId, agencyName, approve = false, onClo
       {!prepared ? !error && <LoadingState variant="spinner" label="Loading the agreement" /> : <>
         {combined ? <p className="text-sm text-foreground-700" data-testid="approve-terms">Signed terms: commencement {formatAuDate(row.commencementDate)} · ends {formatAuDate(row.expiryDate)} · territory {row.territory || "—"} · commission {commissionText(row.commissionPercent, row.commissionGst) || "—"}.</p> : <>
           <div className="grid gap-3 sm:grid-cols-3">
-            <Field label="Commencement date (Item 5)" required><TextInput type="date" value={commencement} onChange={(e) => setCommencement(e.target.value)} data-testid="onboarding-commencement" /></Field>
+            <Field label="Agreement period: from" required><TextInput type="date" value={commencement} onChange={(e) => changeStart(e.target.value)} data-testid="onboarding-commencement" /></Field>
+            <Field label="to" required hint={end && periodProblem ? periodProblem : undefined}><TextInput type="date" value={end} min={commencement || undefined} onChange={(e) => setEnd(e.target.value)} data-testid="onboarding-end" /></Field>
+            <span className="hidden sm:block" />
             <Field label="Territory (Item 3)" required><TextInput value={territory} onChange={(e) => setTerritory(e.target.value)} placeholder="e.g. India, Nepal" maxLength={200} data-testid="onboarding-territory" /></Field>
             <Field label="Commission % (Item 4)" required><TextInput inputMode="decimal" value={commission} onChange={(e) => setCommission(e.target.value)} placeholder={commissionSuggested()} maxLength={6} data-testid="onboarding-commission" /></Field>
           </div>
-          <p className="text-xs text-foreground-500">The agreement runs {termYears === 1 ? "one year" : `${termYears} years`} from the commencement date; the expiry is recorded on the business when it is signed.</p>
+          <p className="text-xs text-foreground-500" data-testid="onboarding-period-note">Default: {termYears === 1 ? "one year" : `${termYears} years`} from the start{renewal ? " (a renewal starts the day after the current agreement ends)" : ""}. The P06 prints “Term: {formatAuDate(commencement)} to {formatAuDate(end)}{version ? ` · Version ${version}` : ""}” on Schedule 1, Item 1, and Item 5 (Term of Agreement) states the same period; when it is signed{version ? ` agreement version ${version}` : " the agreement version"} starts and ends on these dates{renewal ? " and the current version is superseded on the start date" : ""}.</p>
         </>}
         {presigned && row.slitSignatory ? <p className="rounded-md border border-background-200 p-3 text-sm text-foreground-700" data-testid="slit-signatory-presigned">SLIT signatory: <strong>{row.slitSignatory.name}</strong>, {row.slitSignatory.position}, signed {formatAuDate(row.slitSignatory.signedOn)} when the application was sent; already on the agreement.</p> : <>
         <div className="grid gap-3 sm:grid-cols-2">
@@ -469,6 +491,10 @@ function SendAgreementDialog({ row, agencyId, agencyName, approve = false, onClo
         {combined ? null : <Field label="Message to the agent" hint="Optional; goes in the email."><TextArea rows={2} value={message} onChange={(e) => setMessage(e.target.value)} maxLength={2000} /></Field>}
       </>}
     </div>
+    {preview ? <Drawer title="P06 preview (not sent)" onClose={() => setPreview(null)} testId="agreement-preview-drawer" layer="z-50">
+      <p className="mb-2 text-xs text-foreground-600">The agreement as the agency admin will receive it, without SLIT's signature. The period and version are on Schedule 1, Item 1 (page {preview.page}) and Item 5 (page {preview.page + 1}).</p>
+      <iframe title="P06 preview" src={`${preview.url}#page=${preview.page}`} className="h-[75vh] w-full rounded border border-background-200" data-testid="agreement-preview-frame" />
+    </Drawer> : null}
   </Modal>;
 }
 

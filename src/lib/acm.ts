@@ -28,7 +28,7 @@ export const isMfaError = (e: unknown) => e instanceof AcmError && e.hint === "m
 // ---------------------------------------------------------------------------------------------------------------- labels
 type Tone = "primary" | "accent" | "secondary" | "success" | "muted" | "warn";
 export const AGREEMENT_STATUS: Record<string, { label: string; tone: Tone }> = {
-  active: { label: "Active", tone: "success" }, expiring: { label: "Expiring", tone: "warn" }, renewal: { label: "Renewal sent for signature", tone: "accent" },
+  active: { label: "Active", tone: "success" }, expiring: { label: "Expiring", tone: "warn" }, renewal: { label: "Renewal in progress", tone: "accent" },
   expired: { label: "Expired", tone: "secondary" }, suspended: { label: "Suspended", tone: "secondary" }, terminated: { label: "Terminated", tone: "secondary" },
   draft: { label: "Not in force (draft)", tone: "muted" }, superseded: { label: "Superseded", tone: "muted" },
 };

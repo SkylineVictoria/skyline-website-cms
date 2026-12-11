@@ -3,7 +3,7 @@
 // checks go out when the agent has signed the form; staff are told when both referees are back). Everything goes through the Sign
 // module: PDF templates installed from the blanks, the sender's values printed, the signer's fields placed, the emailed link. The
 // database decides the stages (public.agency_onboarding_*); this module makes the PDFs and the emails. Runtime-neutral (tests mock the ports).
-import { AGENT_ONBOARDING_DOCS, AGENT_ONBOARDING_FIELDS, answerKey, composeRegistrationNumber, expiryDate, F04_RECORD_KEYS, groupOf, isPdfDate, normalizeOfficeAddress, resolveFields, signerRole, WITNESS_NAME_KEY,
+import { AGENT_ONBOARDING_DOCS, AGENT_ONBOARDING_FIELDS, answerKey, composeRegistrationNumber, expiryDate, F04_RECORD_KEYS, groupOf, isPdfDate, normalizeOfficeAddress, printDate, resolveFields, signerRole, WITNESS_NAME_KEY,
   WITNESS_SIGNATURE_KEY, F04_ATTACHMENT_MAX, yesNoDefaults, optionalAnswerGroups, relaxAnswerGroups, REQUIRED_GROUP_LABELS, commissionText, isCommissionGst, type OnboardingDoc, type PlacedField } from "../_shared/agent-onboarding.ts";
 import { loadRules, ruleBool, ruleList, ruleNumber, ruleText } from "../_shared/business-rules.ts";
 import { checkPlacesKey, DEFAULT_MATCH_PERCENT, PLACE_F04_KEYS, placeF04Values, searchPlaceCached, searchPlaces, stateCode, type PlaceDetails } from "../_shared/google-places.ts";
@@ -149,15 +149,18 @@ async function installedTemplate(ctx: OnboardingContext, which: OnboardingDoc): 
 }
 
 /** The document of one template for one send: the sender's values printed into it, the signer's fields to place. */
-async function buildDocument(ctx: OnboardingContext, template: OnboardingTemplate, values: Record<string, string>, title: string, options: { editablePrefill?: boolean } = {}) {
+async function buildDocument(ctx: OnboardingContext, template: OnboardingTemplate, values: Record<string, string>, title: string,
+  options: { editablePrefill?: boolean; extra?: (placed: PlacedField[]) => (PlacedField | null)[] } = {}) {
   const source = await ctx.fileBytes(template.sourcePath, template.sourceHash);
-  const { printed, recipient } = resolveFields(numbered(template.fields), values, options);
+  const placed = numbered(template.fields);
+  const resolved = resolveFields(placed, values, options);
+  const printed = [...resolved.printed, ...(options.extra?.(placed) ?? []).filter((f): f is PlacedField => !!f)], recipient = resolved.recipient;
   let bytes = source;
   if (printed.length) {
     const started = performance.now();
     // incremental: the prefilled values are appended to the installed blank (CPU budget, 2026-11-20); a full re-write when that is not possible.
     bytes = await (await signingPdfModule()).stampDocument(source, { reference: "", title, recipients: [], incremental: true,
-      fields: printed.map((f) => ({ recipient_id: null, type: f.type, page: f.page, x: f.x, y: f.y, w: f.w, h: f.h, value: f.value, done: true, label: f.label })) });
+      fields: printed.map((f) => ({ recipient_id: null, type: f.type, page: f.page, x: f.x, y: f.y, w: f.w, h: f.h, value: f.value, done: true, label: f.label, inline: f.inline ?? null })) });
     pdfWorkMs += performance.now() - started;
   }
   return { bytes, printed, recipient };
@@ -419,26 +422,54 @@ async function drawnWitness(raw: unknown, legacyName?: unknown): Promise<{ name:
 const SLIT_WITNESS_REQUIRED = "A SLIT witness is required on the agreement: the witness types their name and draws their signature.";
 const witnessValues = (w: { name: string; png: string } | null): Record<string, string> => w ? { admin_witness_name: w.name, admin_witness_signature: `data:image/png;base64,${w.png}` } : {};
 
+/** AGREEMENT-PERIOD-RENEWAL (owner 2026-12-11): the period staff set (end default: the day before start + agents.agreement_term_years). */
+async function agreementPeriod(ctx: OnboardingContext, agencyId: string, body: Record<string, unknown>, startKey = "commencementDate", endKey = "endDate"):
+  Promise<{ startDate: string; endDate: string; version: number }> {
+  const startDate = text(body[startKey], 10);
+  if (!isPdfDate(startDate) || Number.isNaN(Date.parse(startDate))) throw new SigningError("Enter the agreement start date.");
+  const endDate = text(body[endKey], 10) || expiryDate(startDate, (await onboardingRules(ctx)).termYears);
+  if (!isPdfDate(endDate) || Number.isNaN(Date.parse(endDate))) throw new SigningError("Enter the agreement end date.");
+  if (endDate <= startDate) throw new SigningError("The agreement end date must be after its start date.");
+  const defaults = await ctx.rpc("acm_agreement_period", { p_agency: agencyId }) as { version: number };
+  return { startDate, endDate, version: Number(defaults?.version) || 1 };
+}
+/** The P06 variables of the period: {{agreement.start_date}}, {{agreement.end_date}}, {{agreement.version}} (kept with the request's values). */
+const periodValues = (p: { startDate: string; endDate: string; version: number }): Record<string, string> =>
+  ({ "agreement.start_date": p.startDate, "agreement.end_date": p.endDate, "agreement.version": String(p.version) });
+
+/** The P06 of Send agreement, as it will be sent: the agency, Items 1 to 4, the period and version, the SLIT signatory and witness. */
+async function agreementDocument(ctx: OnboardingContext, prepared: Prepared, preview: boolean) {
+  const template = await installedTemplate(ctx, "agreement");
+  const period = await agreementPeriod(ctx, prepared.agency.id, ctx.body);
+  const territory = text(ctx.body.territory, 200);
+  if (!territory && !preview) throw new SigningError("Enter the territory (Item 3).");
+  const commission = text(ctx.body.commissionPercent, 10).replace(/%/g, "");
+  if ((!preview || commission) && (!/^\d{1,3}(\.\d{1,2})?$/.test(commission) || Number(commission) > 100)) throw new SigningError("Enter the commission as a percentage, for example 25.");
+  const { adminName, adminPosition, adminSignature } = preview ? { adminName: text(ctx.body.adminName, 150), adminPosition: text(ctx.body.adminPosition, 150), adminSignature: "" } : await signatoryOf(ctx, prepared);
+  const witness = preview ? null : await drawnWitness(ctx.body.adminWitness, ctx.body.adminWitnessName);
+  if (!preview && !witness && (await onboardingRules(ctx)).slitWitnessRequired) throw new SigningError(SLIT_WITNESS_REQUIRED);
+  const values = await recordValues(ctx, prepared);
+  Object.assign(values, { agreement_commencement_date: period.startDate, agent_territory: territory, agent_commission_percent: commission, admin_name: adminName, admin_position: adminPosition,
+    ...(preview ? {} : { admin_signed_date: isoToday(), admin_signature: adminSignature }), ...witnessValues(witness), ...periodValues(period) });
+  const title = `Agent agreement: ${text(prepared.agency.name, 150)}`.slice(0, 200);
+  const built = await buildDocument(ctx, template, values, title, { extra: (placed) => agreementPeriodWords(placed, period) });
+  return { template, period, territory, commission, adminName, adminPosition, values, title, built };
+}
+
+/** Preview the P06 before sending (AGREEMENT-PERIOD-RENEWAL): the same document, not signed by SLIT, nothing saved or sent. */
+export async function previewAgreement(ctx: OnboardingContext): Promise<Json> {
+  await ctx.admin("subject_search", null, { type: "none" });
+  const prepared = await prepare(ctx, String(ctx.body.agencyId ?? ""), ctx.body.agentId);
+  const { built, period } = await agreementDocument(ctx, prepared, true);
+  return { pdf: toBase64(built.bytes), startDate: period.startDate, endDate: period.endDate, version: period.version, page: ITEM4_PAGE };
+}
+
 /** Stage 3: the agreement (P06) to the agent, at References received or earlier with a typed reason. */
 export async function sendAgreement(ctx: OnboardingContext): Promise<Json> {
   const onboardingId = String(ctx.body.onboardingId ?? "");
   if (!UUID.test(onboardingId)) throw new SigningError("Choose an onboarding.");
   const prepared = await prepare(ctx, String(ctx.body.agencyId ?? ""), ctx.body.agentId);
-  const template = await installedTemplate(ctx, "agreement");
-  const commencement = text(ctx.body.commencementDate, 10);
-  if (!isPdfDate(commencement) || Number.isNaN(Date.parse(commencement))) throw new SigningError("Enter the commencement date.");
-  const territory = text(ctx.body.territory, 200);
-  if (!territory) throw new SigningError("Enter the territory (Item 3).");
-  const commission = text(ctx.body.commissionPercent, 10).replace(/%/g, "");
-  if (!/^\d{1,3}(\.\d{1,2})?$/.test(commission) || Number(commission) > 100) throw new SigningError("Enter the commission as a percentage, for example 25.");
-  const { adminName, adminPosition, adminSignature } = await signatoryOf(ctx, prepared);
-  const witness = await drawnWitness(ctx.body.adminWitness, ctx.body.adminWitnessName);
-  if (!witness && (await onboardingRules(ctx)).slitWitnessRequired) throw new SigningError(SLIT_WITNESS_REQUIRED);
-  const values = await recordValues(ctx, prepared);
-  Object.assign(values, { agreement_commencement_date: commencement, agent_territory: territory, agent_commission_percent: commission, admin_name: adminName, admin_position: adminPosition,
-    admin_signed_date: isoToday(), admin_signature: adminSignature, ...witnessValues(witness) });
-  const title = `Agent agreement: ${text(prepared.agency.name, 150)}`.slice(0, 200);
-  const built = await buildDocument(ctx, template, values, title);
+  const { template, period, territory, commission, adminName, adminPosition, values, title, built } = await agreementDocument(ctx, prepared, false);
   // The agent's witness signature is drawn, never typed (2026-11-20): no typing box for it on this (earlier-flow) agreement.
   const made = { ...built, recipient: built.recipient.filter((f) => f.key !== WITNESS_SIGNATURE_KEY) };
   const sentValues = Object.fromEntries(Object.entries(values).filter(([key]) => key !== "admin_signature"));
@@ -448,8 +479,8 @@ export async function sendAgreement(ctx: OnboardingContext): Promise<Json> {
   const record = await ctx.admin("create", id, { title, template_id: template.id, rendered_text: null, field_values: sentValues, original_hash: await sha256Hex(made.bytes), recipients,
     fields: recipientFields(made.recipient, signerRole("agreement").key), subject_type: "agent", subject_id: prepared.agent!.id, category: AGENT_ONBOARDING_DOCS.agreement.category,
     message: text(ctx.body.message, 2000) || null, edited: false, template_text: null, signing_mode: "sequential", expiry_days: template.expiryDays ?? (await onboardingRules(ctx)).expiryDays, reminder_days: template.reminderDays ?? (await onboardingRules(ctx)).reminderDays });
-  const onboarding = await ctx.rpc("agency_onboarding_agreement_create", { p_onboarding: onboardingId, p_request: id, p_data: { commencement_date: commencement, expiry_date: expiryDate(commencement, (await onboardingRules(ctx)).termYears),
-    territory, commission_percent: commission, admin_name: adminName, admin_position: adminPosition, values: sentValues, override_reason: text(ctx.body.overrideReason, 500) || null } });
+  const onboarding = await ctx.rpc("agency_onboarding_agreement_create", { p_onboarding: onboardingId, p_request: id, p_data: { commencement_date: period.startDate, expiry_date: period.endDate,
+    agreement_version: period.version, territory, commission_percent: commission, admin_name: adminName, admin_position: adminPosition, values: sentValues, override_reason: text(ctx.body.overrideReason, 500) || null } });
   ctx.commit();
   return await sendRequest(ctx, id, { reference: record.reference, onboardingId, stage: onboarding.stage, override: onboarding.override === true, printed: made.printed.length, fields: made.recipient.length });
 }
@@ -544,12 +575,14 @@ interface PresendSaved {
   onboardingId: string | null; stage: string | null; openStage: string | null;
   agency: { id: string; name: string; abn: string | null; status: string }; contact: { id: string; name: string; email: string } | null;
   presend: { answers?: Record<string, string>; acn?: string; marn?: string; message?: string } | null;
-  terms: { commencementDate: string | null; territory: string | null; commissionPercent: number | string | null; commissionGst?: string | null } | null;
+  terms: { commencementDate: string | null; expiryDate?: string | null; version?: number | null; territory: string | null; commissionPercent: number | string | null; commissionGst?: string | null } | null;
   witness: { name: string | null; png: string | null } | null; savedAt: string | null; savedBy: string | null;
   /** 2026-11-21: the SLIT signatory kept with the draft, and the organisation printed on the agreement (cms_settings.legal_name). */
   signatory?: { name: string | null; position: string | null } | null; organisation?: string | null;
 }
 interface PresendInput { answers: Record<string, string>; acn: string; marn: string; message: string; commencementDate: string; territory: string; commissionPercent: string;
+  /** AGREEMENT-PERIOD-RENEWAL: the agreement end date staff set (empty: start + agents.agreement_term_years). */
+  endDate: string;
   /** GST on the commission (2026-11-21): required to send; a draft may leave it empty. */
   commissionGst: "" | "inclusive" | "exclusive";
   /** The SLIT signatory as Prepare application sends it (adminName, adminPosition, adminSignature: saved / drawn / typed). */
@@ -567,6 +600,9 @@ async function presendInput(body: Record<string, unknown>, sending: boolean): Pr
     for (const [key, value] of Object.entries(raw.answers as Record<string, unknown>)) if (/^[a-z][a-z0-9_]{0,60}$/.test(key) && !REFERENCE_KEY.test(key)) answers[key] = text(value, 500);
   }
   const commencementDate = text(raw.commencementDate, 10), territory = text(raw.territory, 200), commissionPercent = text(raw.commissionPercent, 10).replace(/%/g, "");
+  const endDate = text(raw.endDate, 10);
+  if (endDate && (!isPdfDate(endDate) || Number.isNaN(Date.parse(endDate)))) throw new SigningError("Enter the agreement end date.");
+  if (endDate && commencementDate && endDate <= commencementDate) throw new SigningError("The agreement end date must be after its start date.");
   if ((sending || commencementDate) && (!isPdfDate(commencementDate) || Number.isNaN(Date.parse(commencementDate)))) throw new SigningError("Enter the agreement's commencement date (Item 5).");
   if (sending && !territory) throw new SigningError("Enter the territory (Item 3).");
   if ((sending || commissionPercent) && (!/^\d{1,3}(\.\d{1,2})?$/.test(commissionPercent) || Number(commissionPercent) > 100)) throw new SigningError("Enter the commission as a percentage, for example 25.");
@@ -580,11 +616,11 @@ async function presendInput(body: Record<string, unknown>, sending: boolean): Pr
   const commissionGst = (gstRaw || "") as PresendInput["commissionGst"];
   const signatory = { adminName: raw.adminName, adminPosition: raw.adminPosition, adminSignature: raw.adminSignature };
   const witness = await drawnWitness({ name: raw.witnessName, png: raw.witnessPng });
-  return { answers, acn, marn, message: text(raw.message, 2000), commencementDate, territory, commissionPercent, commissionGst, signatory, witness };
+  return { answers, acn, marn, message: text(raw.message, 2000), commencementDate, endDate, territory, commissionPercent, commissionGst, signatory, witness };
 }
 async function savePresend(ctx: OnboardingContext, agencyId: string, input: PresendInput, agentId: string | null): Promise<{ onboardingId: string; savedAt: string; contact: { id: string; name: string; email: string } }> {
   return await ctx.rpc("agency_onboarding_presend_save", { p_agency: agencyId, p_data: { agentId, answers: input.answers, acn: input.acn || null, marn: input.marn || null, message: input.message || null,
-    commencementDate: input.commencementDate || null, expiryDate: input.commencementDate ? expiryDate(input.commencementDate, (await onboardingRules(ctx)).termYears) : null, territory: input.territory, commissionPercent: input.commissionPercent || null,
+    commencementDate: input.commencementDate || null, expiryDate: input.commencementDate ? input.endDate || expiryDate(input.commencementDate, (await onboardingRules(ctx)).termYears) : null, territory: input.territory, commissionPercent: input.commissionPercent || null,
     commissionGst: input.commissionGst || null, adminName: text(input.signatory.adminName, 150) || null, adminPosition: text(input.signatory.adminPosition, 150) || null,
     witnessName: input.witness?.name ?? null, witnessPng: input.witness?.png ?? null } });
 }
@@ -615,7 +651,7 @@ export async function presendOpen(ctx: OnboardingContext): Promise<Json> {
     acn: saved.presend?.acn ?? acnDigits(String(answers.agent_acn ?? "")),
     // The admin's MARN picked on Add business (agencies.profile.admin_marn, 2026-11-24) until staff save another.
     marn: saved.presend?.marn ?? String((prepared.agency as { profile?: Record<string, unknown> }).profile?.admin_marn ?? "").replace(/\D/g, ""), message: saved.presend?.message ?? "",
-    terms: { commencementDate: saved.terms?.commencementDate ?? "", territory: saved.terms?.territory || String(record.agent_territory ?? ""),
+    terms: { commencementDate: saved.terms?.commencementDate ?? "", endDate: saved.terms?.expiryDate ?? "", territory: saved.terms?.territory || String(record.agent_territory ?? ""),
       commissionPercent: saved.terms?.commissionPercent != null ? String(saved.terms.commissionPercent) : String(record.agent_commission_percent ?? ""),
       // Never guessed: empty until SLIT staff choose (2026-11-21).
       commissionGst: isCommissionGst(saved.terms?.commissionGst) ? saved.terms!.commissionGst : "" },
@@ -714,7 +750,8 @@ export async function presendWarm(ctx: OnboardingContext): Promise<Json> {
  * sent before that has none and gets it when SLIT approves (issueAgreement). The GST choice is printed with the commission (Item 4).
  */
 async function buildCombined(ctx: OnboardingContext, input: { form: OnboardingTemplate; agreement: OnboardingTemplate; values: Record<string, string>; agency: { name: string; abn: string | null };
-  terms: { commencementDate: string; territory: string; commissionPercent: string; commissionGst?: string | null }; slitWitness: { name: string; png: string } | null; agentWitness: { name: string; png: string } | null; title: string;
+  terms: { commencementDate: string; territory: string; commissionPercent: string; commissionGst?: string | null; endDate?: string | null; version?: number | null };
+  slitWitness: { name: string; png: string } | null; agentWitness: { name: string; png: string } | null; title: string;
   slitSignatory?: SlitSignatory | null }) {
   // CPU budget (2026-11-20, 546 in production): the two blanks merged once and cached; the marks of this send are appended to that copy.
   const merged = await mergedBlank(ctx, input.form, input.agreement);
@@ -732,6 +769,9 @@ async function buildCombined(ctx: OnboardingContext, input: { form: OnboardingTe
   const print: PlacedField[] = [...printed];
   const gstWords = commissionGstWords(placed, input.terms);
   if (gstWords) print.push(gstWords);
+  // AGREEMENT-PERIOD-RENEWAL: the period and version on Item 1 (onboardings sent before 2026-12-11 keep their document as it was)
+  const periodWords = input.terms.endDate && input.terms.version ? agreementPeriodWords(placed, { startDate: input.terms.commencementDate, endDate: input.terms.endDate, version: input.terms.version }) : [];
+  if (periodWords.length) { print.push(...periodWords); Object.assign(agreementValues, periodValues({ startDate: input.terms.commencementDate, endDate: input.terms.endDate!, version: Number(input.terms.version) })); }
   if (input.agentWitness) {
     if (nameBox) print.push({ ...nameBox, value: input.agentWitness.name });
     if (signatureBox) print.push({ ...signatureBox, type: "signature", value: `data:image/png;base64,${input.agentWitness.png}` });
@@ -767,6 +807,29 @@ export const ITEM4_PAGE = 11, ITEM4_BASELINE = 444.11, ITEM4_REDACT_FROM = "Incl
  * 270.49 pt, the line ends at 559.3 pt; next line's baseline 431.87, the line above 456.24. Placed from the percentage box, so a shifted
  * page moves it with the box. No GST choice (sent before 2026-11-21): nothing, as before.
  */
+/**
+ * AGREEMENT-PERIOD-RENEWAL (owner 2026-12-11): the P06 has no box for the end of the term. Two lines of Schedule 1 carry the period:
+ * - Item 1 (page 11): "Term: <start> to <end> · Version <n>" after the commencement box ({{agreement.start_date}}, {{agreement.end_date}},
+ *   {{agreement.version}});
+ * - Item 5 "Term of Agreement" (page 12, the "Term" the agreement defines): its fixed sentence "This agreement shall remain valid for 2 year
+ *   after the date specified in Item 1." is replaced by the period staff set, so the body never contradicts the Term line.
+ * Both in the page's own font when it has the letters.
+ */
+export const ITEM1_BASELINE = 492.84, ITEM1_LEFT = 340, ITEM1_RIGHT = 561.8;
+export const ITEM5_BASELINE = 614.75, ITEM5_LEFT = 36.02, ITEM5_REDACT_FROM = "This agreement shall remain valid";
+export function agreementPeriodWords(placed: PlacedField[], period: { startDate: string; endDate: string; version: number | string | null }): PlacedField[] {
+  const box = placed.find((f) => f.key === "agreement_commencement_date");
+  if (!box || !isPdfDate(period.startDate) || !isPdfDate(period.endDate)) return [];
+  const W = 595.28, H = 841.89, right = 561.8;
+  const line = (page: number, left: number, baseline: number, key: string, label: string, value: string, redactFrom: string | null): PlacedField =>
+    ({ ...box, key, label, page, type: "text", role: "sender", required: false, x: left / W, w: (right - left) / W, y: (H - (baseline + 11)) / H, h: 14 / H,
+      value, inline: { font: "Calibri", size: 9.96, baseline: 3, redactFrom } });
+  const from = printDate(period.startDate), to = printDate(period.endDate), version = period.version ? ` · Version ${period.version}` : "";
+  return [line(box.page, ITEM1_LEFT, ITEM1_BASELINE, "agreement.period", "Agreement period and version", `Term: ${from} to ${to}${version}`, null),
+    line(box.page + 1, ITEM5_LEFT, ITEM5_BASELINE, "agreement.term", "Item 5: Term of Agreement",
+      `This agreement shall remain valid from ${from} to ${to}${period.version ? ` (agreement version ${period.version})` : ""}.`, ITEM5_REDACT_FROM)];
+}
+
 export function commissionGstWords(placed: PlacedField[], terms: { commissionPercent: string; commissionGst?: string | null }): PlacedField | null {
   const box = placed.find((f) => f.key === "agent_commission_percent");
   if (!box) return null;
@@ -800,7 +863,8 @@ export async function presendSend(ctx: OnboardingContext): Promise<Json> {
   // The SLIT signatory signs now (2026-11-21): the sending admin, or the name / position staff entered; saved, drawn or typed signature; today's date.
   const sig = await signatoryOf(ctx, prepared, input.signatory);
   const slitSignatory: SlitSignatory = { name: sig.adminName, position: sig.adminPosition, signature: sig.adminSignature, signedOn: isoToday() };
-  const made = await buildCombined(ctx, { form, agreement, values, agency: prepared.agency, terms: input, slitWitness: input.witness, agentWitness: null, title, slitSignatory });
+  const period = await agreementPeriod(ctx, agencyId, { commencementDate: input.commencementDate, endDate: input.endDate });
+  const made = await buildCombined(ctx, { form, agreement, values, agency: prepared.agency, terms: { ...input, endDate: period.endDate, version: period.version }, slitWitness: input.witness, agentWitness: null, title, slitSignatory });
   const recipients = checkRecipients([{ name: prepared.agent!.name, email: prepared.agent!.email, role: signerRole("form").key, label: signerRole("form").label, order: 1, required: true }]);
   const id = ctx.ports.uuid();
   await ctx.store(`${id}/original.pdf`, made.bytes);
@@ -1161,7 +1225,7 @@ export async function reviewSave(ctx: OnboardingContext): Promise<Json> {
 
 interface ReviewData {
   onboardingId: string; stage: string; agency: { id: string; name: string; abn?: string | null }; contact: { id: string; name: string; email: string; role: string }; answers: Record<string, string>;
-  combined?: boolean; terms?: { commencementDate: string | null; territory: string | null; commissionPercent: number | string | null; commissionGst?: string | null } | null; witness?: { name: string; by: string; png?: string | null } | null; slitWitness?: { name: string; png: string | null } | null;
+  combined?: boolean; terms?: { commencementDate: string | null; expiryDate?: string | null; version?: number | null; territory: string | null; commissionPercent: number | string | null; commissionGst?: string | null } | null; witness?: { name: string; by: string; png?: string | null } | null; slitWitness?: { name: string; png: string | null } | null;
   /** 2026-11-21: the SLIT signatory signed when the application was sent (null for one sent before). */
   slitSignatory?: { name: string | null; position: string | null; kind: string | null; image: string | null; typed: string | null; signedOn: string | null } | null;
 }
@@ -1189,7 +1253,7 @@ export async function correctionSend(ctx: OnboardingContext): Promise<Json> {
     ? await (async () => {
       const combined = await buildCombined(ctx, { form: template, agreement: await installedTemplate(ctx, "agreement"), values, agency: { name: review.agency.name, abn: review.agency.abn ?? null },
         terms: { commencementDate: String(review.terms!.commencementDate ?? ""), territory: String(review.terms!.territory ?? ""), commissionPercent: String(review.terms!.commissionPercent ?? ""),
-          commissionGst: review.terms!.commissionGst ?? null },
+          commissionGst: review.terms!.commissionGst ?? null, endDate: review.terms!.expiryDate ?? null, version: review.terms!.version ?? null },
         slitWitness: review.slitWitness?.png && review.slitWitness.name ? { name: review.slitWitness.name, png: review.slitWitness.png } : null,
         agentWitness: review.witness?.png && review.witness.name ? { name: review.witness.name, png: review.witness.png } : null, title, slitSignatory: storedSignatory(review.slitSignatory) });
       return { bytes: combined.bytes, fields: combined.fields };
@@ -1388,6 +1452,7 @@ export const ONBOARDING_ACTIONS: Record<string, (ctx: OnboardingContext) => Prom
   agent_onboarding_send: sendApplication,
   agent_onboarding_send_application: sendApplication,
   agent_onboarding_send_agreement: sendAgreement,
+  agent_onboarding_agreement_preview: previewAgreement,
   agent_onboarding_send_referees: sendRefereesNow,
   agent_onboarding_reject: rejectOnboarding,
   agent_onboarding_referee_change: changeReferee,

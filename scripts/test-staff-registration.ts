@@ -514,6 +514,7 @@ test("agent onboarding (staged): the form goes alone; signing it sends a prefill
       }
       if (name === "admin_business_create") return { agencyId: "30000000-0000-4000-8000-000000000002", businessId: "30000000-0000-4000-8000-000000000002", agencyName: String((args.p_agency as Record<string, unknown>).name), contactAgentId: "10000000-0000-4000-8000-000000000002" };
       if (name === "agency_onboarding_presend_save") return { onboardingId: "22000000-0000-4000-8000-000000000001", savedAt: "2026-11-20T00:00:00Z", contact: { id: (args.p_data as { agentId: string }).agentId, name: "Pat Contact", email: "zz-test-poc@blackhole.postmarkapp.com" } };
+      if (name === "acm_agreement_period") return { version: 2 };
       if (name === "agency_onboarding_agreement_create") {
         const d = args.p_data as Record<string, unknown>;
         if (state.stage !== "references_received" && !(typeof d.override_reason === "string" && d.override_reason.length >= 5)) throw { message: "Give a reason for sending the agreement before both references are back" };
@@ -646,8 +647,24 @@ test("agent onboarding (staged): the form goes alone; signing it sends a prefill
   const agreement = await call(agreementInput) as { sent: boolean; stage: string; override: boolean; id: string };
   assert.ok(agreement.sent && agreement.stage === "agreement_sent" && agreement.override === false);
   const agreementCreate = rpcs.filter(([name]) => name === "agency_onboarding_agreement_create").pop()![1].p_data as Record<string, unknown>;
-  assert.equal(agreementCreate.override_reason, null); assert.equal(agreementCreate.expiry_date, "2028-11-16");
+  assert.equal(agreementCreate.override_reason, null); assert.equal(agreementCreate.expiry_date, "2028-11-16"); assert.equal(agreementCreate.agreement_version, 2);
   const agreementText = await pdfText(stored.get(`${agreement.id}/original.pdf`)!);
+  // AGREEMENT-PERIOD-RENEWAL (2026-12-11): the period and version print on Schedule 1, Item 1 line; the request keeps the variables.
+  assert.ok(agreementText.some((t) => t.page === 11 && /Term: 17\/11\/2026 to 16\/11\/2028 . Version 2/.test(t.text)), "the P06 prints the period and version on Item 1");
+  // Item 5 "Term of Agreement" states the same period (its fixed "valid for 2 year" sentence is replaced): the body never contradicts the Term line
+  assert.ok(agreementText.some((t) => t.page === 12 && t.text.includes("This agreement shall remain valid from 17/11/2026 to 16/11/2028 (agreement version 2).")), "Item 5 states the period");
+  assert.ok(!agreementText.some((t) => t.page === 12 && t.text.includes("valid for 2 year")), "the fixed two-year sentence is gone");
+  // a period staff set: the end date they chose; an end before the start is refused; the preview builds the same P06 without sending
+  state.stage = "references_received";
+  const custom = await call({ ...agreementInput, commencementDate: "2027-01-01", endDate: "2028-12-31" }) as { sent: boolean; id: string };
+  assert.equal((rpcs.filter(([name]) => name === "agency_onboarding_agreement_create").pop()![1].p_data as Record<string, unknown>).expiry_date, "2028-12-31");
+  const customText = await pdfText(stored.get(`${custom.id}/original.pdf`)!);
+  assert.ok(customText.some((t) => t.page === 11 && /Term: 01\/01\/2027 to 31\/12\/2028 . Version 2/.test(t.text)), "the P06 prints the period staff set");
+  assert.ok(customText.some((t) => t.page === 12 && t.text.includes("remain valid from 01/01/2027 to 31/12/2028")), "Item 5 follows the period staff set");
+  await assert.rejects(call({ ...agreementInput, commencementDate: "2027-01-01", endDate: "2026-12-31" }), /end date must be after its start date/);
+  const preview = await call({ ...agreementInput, action: "agent_onboarding_agreement_preview", commencementDate: "2027-01-01", endDate: "2028-12-31" }) as { pdf: string; version: number; endDate: string };
+  assert.ok(preview.version === 2 && preview.endDate === "2028-12-31" && (await pdfText(Uint8Array.from(atob(preview.pdf), (c) => c.charCodeAt(0)))).some((t) => t.page === 11 && t.text.includes("Version 2")), "the preview is the P06 with the period");
+  state.stage = "references_received";
   assert.ok(agreementText.some((t) => t.page === 11 && t.text.includes("India")) && agreementText.some((t) => t.page === 1 && t.text.includes("Acme Education Pty Ltd")), "the agreement prints Items 3 to 5 and the agency");
   // Earlier with a reason: the override goes to the database.
   state.stage = "references_pending";
@@ -715,6 +732,7 @@ test("sign once (2026-11-20): staff pre-fill the F04 and the agreement terms; Se
         state.presend = { ...d, presend: { answers: d.answers, acn: d.acn, marn: d.marn } };
         return { onboardingId, savedAt: "2026-11-20T00:00:00Z", contact };
       }
+      if (name === "acm_agreement_period") return { version: 1 };
       if (name === "agency_onboarding_presend_send") { state.stage = "application_sent"; return { id: onboardingId, requestId: args.p_request, reference: "SLIT-2026-101", stage: "application_sent" }; }
       if (name === "agency_onboarding_prefill_record" || name === "agency_abr_facts_record") return null;
       // The merged blank cache (2026-11-20): one entry per pair of template versions; a second put is told which file is the one.

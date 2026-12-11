@@ -266,12 +266,24 @@ export const sendAgentApplication = (input: { agencyId: string; agentId?: string
 export interface AgentAgreementSendInput {
   agencyId: string; onboardingId: string; agentId?: string | null; commencementDate: string; territory: string; commissionPercent: string; adminName: string; adminPosition: string;
   adminWitnessName?: string; message?: string; overrideReason?: string;
+  /** AGREEMENT-PERIOD-RENEWAL (2026-12-11): the agreement end date (empty: start + agents.agreement_term_years). */
+  endDate?: string;
   /** The SLIT witness: a typed name and a DRAWN signature (never typed), or nothing (2026-11-20). */
   adminWitness?: { name: string; png: string } | null;
   adminSignature: { kind: "saved" } | { kind: "drawn"; png: string; save?: boolean } | { kind: "typed"; name: string };
 }
 /** Stage 3: the agreement to the agent (at References received, or earlier with a typed reason). */
 export const sendAgentAgreement = (input: AgentAgreementSendInput) => onboardingAction<AgentOnboardingSendResult>({ action: "agent_onboarding_send_agreement", ...input });
+/** AGREEMENT-PERIOD-RENEWAL: the P06 as it will be sent (not signed by SLIT, nothing saved or sent): a PDF, with the period and version printed. */
+export const previewAgentAgreement = (input: Omit<AgentAgreementSendInput, "adminSignature" | "onboardingId"> & { onboardingId?: string }) =>
+  onboardingAction<{ pdf: string; startDate: string; endDate: string; version: number; page: number }>({ action: "agent_onboarding_agreement_preview", ...input });
+/** The default agreement period (a renewal: from the day after the current end) and the version number the P06 prints. */
+export interface AgreementPeriod { startDate: string; endDate: string; version: number; renewal: boolean; termYears: number; current: { version: number; startDate: string | null; endDate: string | null } | null }
+export async function getAgreementPeriod(agencyId: string): Promise<AgreementPeriod> {
+  const { data, error } = await supabase.rpc("acm_agreement_period", { p_agency: agencyId });
+  if (error) throw new Error(error.message);
+  return data as AgreementPeriod;
+}
 /** Reject the references: the onboarding is declined (reason kept for staff), its open requests voided, the agent emailed a polite decline. */
 export const rejectOnboarding = (input: { onboardingId: string; reason: string }) => onboardingAction<{ id: string; stage: string; emailed: boolean; agent: { name: string; email: string } }>({ action: "agent_onboarding_reject", ...input });
 /**
@@ -289,7 +301,7 @@ export interface BusinessCreateResult { agencyId: string; businessId: string; ag
 export interface PresendField { id: string; key: string; type: string; label: string; required: boolean; page: number; value: string }
 export interface PresendOpen {
   onboardingId: string | null; agency: { id: string; name: string; abn: string | null }; contact: { id: string; name: string; email: string } | null; fields: PresendField[];
-  facts: unknown; acn: string; marn: string; message: string; terms: { commencementDate: string; territory: string; commissionPercent: string; commissionGst: "" | "inclusive" | "exclusive" };
+  facts: unknown; acn: string; marn: string; message: string; terms: { commencementDate: string; endDate?: string; territory: string; commissionPercent: string; commissionGst: "" | "inclusive" | "exclusive" };
   witness: { name: string; png: string | null }; savedAt: string | null; savedBy: string | null;
   /** The SLIT signatory block (2026-11-21): the sending admin by default; their saved signature when they have one; today's date. */
   signatory: { organisation: string; name: string; position: string; savedSignature: string | null; signedOn: string };
@@ -297,7 +309,7 @@ export interface PresendOpen {
 /** The SLIT signature given in Prepare application: the saved one, drawn here (optionally saved for next time), or the name typed. */
 export type SlitSignatureInput = { kind: "saved" } | { kind: "drawn"; png: string; save?: boolean } | { kind: "typed"; name: string };
 export interface PresendData {
-  answers: Record<string, string>; acn: string; marn: string; message: string; commencementDate: string; territory: string; commissionPercent: string; witnessName: string; witnessPng: string | null;
+  answers: Record<string, string>; acn: string; marn: string; message: string; commencementDate: string; endDate?: string; territory: string; commissionPercent: string; witnessName: string; witnessPng: string | null;
   commissionGst: "" | "inclusive" | "exclusive"; adminName: string; adminPosition: string; adminSignature?: SlitSignatureInput;
 }
 export const openPresend = (agencyId: string) => onboardingAction<PresendOpen>({ action: "agent_onboarding_presend_open", agencyId });

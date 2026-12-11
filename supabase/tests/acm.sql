@@ -7,7 +7,7 @@ do $hosted_guard$ begin if (select system_identifier from pg_control_system()) =
 -- denial, the CEO's cross-agency reassignment (RTO Manager then CEO) and the client clarifications of 10 Dec (Q2 recovery authority,
 -- Q3 cycles and invoice terms, Q4 AUD, Q10 Standard 4 previous-study rule with its own UAT cases). Fixtures only; rolled back.
 -- Run: node scripts/lab/staff-lab.mjs sql
-select plan(284);
+select plan(308);
 
 create temp table t(k text primary key, v text);
 grant all on t to public;
@@ -136,8 +136,13 @@ select ('8ea00000-0000-0000-0000-0000000000' || lpad(k::text, 2, '0'))::uuid, '1
        case k when 1 then current_date - 200 when 4 then date '2026-03-01' else current_date - 10 end
 from generate_series(1, 9) k;
 -- E2: a plan of five tuition instalments of 1,150 (I1..I5) and an initial-fees invoice (enrolment 250, materials 750, late fee 50)
-insert into public.student_payment_plans(id, student_id, intake_enrolment_id, course_id, plan_name, total_cents, commencement_date, status)
-values ('9fa00000-0000-0000-0000-000000000002', 'e8a00000-0000-0000-0000-000000000002', '8ea00000-0000-0000-0000-000000000002', 'course-acm', 'ZZ ACM plan', 575000, current_date - 10, 'active');
+insert into public.student_payment_plans(id, student_id, intake_enrolment_id, course_id, plan_name, total_cents, commencement_date, status, commission_eligible)
+values ('9fa00000-0000-0000-0000-000000000002', 'e8a00000-0000-0000-0000-000000000002', '8ea00000-0000-0000-0000-000000000002', 'course-acm', 'ZZ ACM plan', 575000, current_date - 10, 'active', true);
+-- COMMISSION-IN-PLANS: every other student has a plan with Commission eligible = Yes (their receipts are not on an instalment: the plan's switch decides)
+insert into public.student_payment_plans(id, student_id, intake_enrolment_id, course_id, plan_name, total_cents, commencement_date, status, commission_eligible)
+select ('9fa00000-0000-0000-0000-0000000001' || lpad(k::text, 2, '0'))::uuid, ('e8a00000-0000-0000-0000-0000000000' || lpad(k::text, 2, '0'))::uuid,
+       ('8ea00000-0000-0000-0000-0000000000' || lpad(k::text, 2, '0'))::uuid, 'course-acm', 'ZZ ACM plan ' || k, 115000, current_date - 10, 'active', true
+from unnest(array[1, 3, 4, 5, 6, 7, 8, 9]) k;
 insert into public.student_invoices(id, student_id, intake_enrolment_id, course_id, invoice_number, invoice_date, due_date, currency, total_cents, paid_cents, balance_cents, source, kind)
 select ('f8a00000-0000-0000-0000-0000000000' || lpad(k::text, 2, '0'))::uuid, 'e8a00000-0000-0000-0000-000000000002', '8ea00000-0000-0000-0000-000000000002', 'course-acm',
        'ZZACM-INV-' || k, current_date - 10, current_date, 'aud', case when k = 6 then 105000 else 115000 end, case when k = 6 then 105000 else 115000 end, 0, 'manual',
@@ -149,9 +154,9 @@ insert into public.student_invoice_items(invoice_id, description, fee_type, quan
  ('f8a00000-0000-0000-0000-000000000006', 'Enrolment fee', 'enrolment', 1, 25000, 25000, 1),
  ('f8a00000-0000-0000-0000-000000000006', 'Material fee', 'materials', 1, 75000, 75000, 2),
  ('f8a00000-0000-0000-0000-000000000006', 'Late fee', 'late_fee', 1, 5000, 5000, 3);
-insert into public.payment_plan_instalments(id, plan_id, seq, amount_cents, issue_date, due_date, invoice_id, stage, kind)
+insert into public.payment_plan_instalments(id, plan_id, seq, amount_cents, issue_date, due_date, invoice_id, stage, kind, commission_eligible)
 select ('7fa00000-0000-0000-0000-0000000000' || lpad(k::text, 2, '0'))::uuid, '9fa00000-0000-0000-0000-000000000002', k, 115000, current_date - 10, current_date,
-       ('f8a00000-0000-0000-0000-0000000000' || lpad(k::text, 2, '0'))::uuid, 'paid', 'tuition'
+       ('f8a00000-0000-0000-0000-0000000000' || lpad(k::text, 2, '0'))::uuid, 'paid', 'tuition', true
 from generate_series(1, 5) k;
 -- one tuition invoice each for E1, E3 (agency B) and E4..E9 (no plan: the invoice kind decides the category)
 insert into public.student_invoices(id, student_id, intake_enrolment_id, course_id, invoice_number, invoice_date, due_date, currency, total_cents, paid_cents, balance_cents, source, kind)
@@ -266,16 +271,21 @@ select pg_temp.put('txA', public.acm_tax_save(pg_temp.v('A'), '{"treatment": "ex
   "evidence": "ABN Lookup: GST registered from 2019"}')->>'id');
 select pg_temp.as_postgres();
 select is((select status || ':' || treatment || ':' || abn from public.acm_tax_profiles where id = pg_temp.v('txA')), 'verified:exclusive:51824753556', 'UAT-008 the Accountant verified A: GST exclusive 10%');
-select is(public.acm_eligibility_for('course-acm', null, null)->>'enabled', 'false', 'UAT-004 / BR-004 a qualification is not commissionable by default (OFF)');
+-- COMMISSION-IN-PLANS (owner 2026-12-11): eligibility is the payment plan's switch (library plan -> student plan -> instalments)
+select is((select column_default from information_schema.columns where table_schema = 'public' and table_name = 'payment_plan_templates' and column_name = 'commission_eligible'), 'false',
+  'UAT-004 / BR-004 a library plan is not commission eligible unless it is set (No, as the old qualification default OFF)');
+select is((select string_agg(commission_eligible::text, ',' order by seq) from public.payment_plan_instalments where plan_id = '9fa00000-0000-0000-0000-000000000002'), 'true,true,true,true,true',
+  'UAT-004 E2''s plan has Commission eligible = Yes on every instalment');
 select pg_temp.as_user(pg_temp.v('u_acct'));
-select matches(pg_temp.probe($$select public.acm_eligibility_set('qualification', 'course-acm', true, null, 'x')$$), '^refused', 'PER the Accountant cannot change eligibility');
+select matches(pg_temp.probe(format($$select public.acm_instalment_commission_set(%L, 'this', false, 'Not commissionable')$$, pg_temp.s('i3'))), '^refused', 'PER the Accountant cannot turn commission off');
 select pg_temp.as_user(pg_temp.v('u_rto'));
-select public.acm_eligibility_set('qualification', 'course-acm', true, null, 'ACM Test Course is commissionable under the agreements');
-select matches(pg_temp.probe($$select public.acm_eligibility_set('instalment', '7fa00000-0000-0000-0000-000000000003', false, null, 'Third instalment onward')$$),
-  '^refused: Choose the non-commission reason', 'BR-005 turning commission off needs an NC reason');
-select public.acm_eligibility_set('instalment', pg_temp.s('i3'), false, 'NC04', 'Third instalment is not commissionable');
+select matches(pg_temp.probe($$select public.acm_eligibility_set('qualification', 'course-acm', true, null, 'Commissionable')$$), '^refused: Commission eligibility is set on the payment plan now',
+  'PLANS the qualification / enrolment / instalment eligibility action is retired');
+select matches(pg_temp.probe(format($$select public.acm_instalment_commission_set(%L, 'this', false, ' ')$$, pg_temp.s('i3'))), '^refused: Give the reason',
+  'BR-005 turning commission off needs a reason');
+select public.acm_instalment_commission_set(pg_temp.v('i3'), 'this', false, 'Third instalment is not commissionable');
 select pg_temp.as_postgres();
-select is(public.acm_eligibility_for('course-acm', pg_temp.v('e2'), pg_temp.v('i2'))->>'scope', 'qualification', 'UAT-004 instalment 2 inherits the qualification switch');
+select is(public.acm_eligibility_for('course-acm', pg_temp.v('e2'), pg_temp.v('i2'))->>'enabled', 'true', 'UAT-004 instalment 2 keeps the plan''s switch');
 select is(public.acm_eligibility_for('course-acm', pg_temp.v('e2'), pg_temp.v('i3'))->>'enabled', 'false', 'UAT-004 instalment 3 is switched off by the RTO Manager');
 -- Standard 4 (client Q10): international students stay on compliance hold until assessed; the RTO Manager documents E1-E3
 select is(public.acm_regulatory_outcome(pg_temp.v('e2'))->>'result', 'pending', 'Q10 unverified rule, no documented assessment: commission on compliance hold');
@@ -1006,6 +1016,122 @@ select ok((select (public.acm_agency_history('c8a00000-0000-0000-0000-0000000000
 select pg_temp.as_user(pg_temp.v('u_editor'));
 select matches(pg_temp.probe($$select public.acm_agency_history('c8a00000-0000-0000-0000-000000000009')$$), '^refused: Commission data is for SLIT finance roles', 'SIMPLIFY History refused without a commission role');
 select pg_temp.as_postgres();
+
+-- ================================================================================================ COMMISSION-IN-PLANS (owner 2026-12-11)
+select pg_temp.as_postgres();
+set local session_replication_role = origin;
+-- library plans with Commission eligible Yes and No; S2 has two more enrolments (EY, EN: one open plan per enrolment), a plan from each; the instalments copy the plan's switch
+set local session_replication_role = replica;
+insert into public.course_intakes(id, course_id, start_date, label, study_load) values ('1ca00000-0000-0000-0000-000000000002', 'course-acm', current_date - 10, 'ZZ ACM intake 2', 'coe'), ('1ca00000-0000-0000-0000-000000000003', 'course-acm', current_date - 9, 'ZZ ACM intake 3', 'coe');
+insert into public.intake_enrolments(id, intake_id, student_id, application_id, course_id, enrolment_type, status, enrolled_on, course_start_date, planned_start_date, actual_start_date)
+select ('8ea00000-0000-0000-0000-0000000000' || k)::uuid, ('1ca00000-0000-0000-0000-00000000000' || (k - 9))::uuid, 'e8a00000-0000-0000-0000-000000000002'::uuid,
+       'b8a00000-0000-0000-0000-000000000002'::uuid, 'course-acm', 'CoE', 'active', current_date - 10, current_date - 10, current_date - 10, current_date - 10
+from unnest(array[11, 12]) k;
+set local session_replication_role = origin;
+select pg_temp.put('ey', '8ea00000-0000-0000-0000-000000000011');
+select pg_temp.as_user(pg_temp.v('u_rto'));
+select public.acm_regulatory_decide(pg_temp.v('ey'), pg_temp.v('rule'), 'not_engaged', 'No previous study with an Australian registered provider', 'Student declaration and PRISMS check EY');
+select pg_temp.as_postgres();
+insert into public.payment_plan_templates(id, name, course_id, course_ids, instalments, schedule, status, commission_eligible) values
+ ('5fa00000-0000-0000-0000-000000000011', 'ZZ ACM library Yes', 'course-acm', array['course-acm'], 4, 'months', 'active', true),
+ ('5fa00000-0000-0000-0000-000000000012', 'ZZ ACM library No', 'course-acm', array['course-acm'], 2, 'months', 'active', false);
+insert into public.student_payment_plans(id, student_id, intake_enrolment_id, course_id, plan_name, total_cents, commencement_date, status, template_id) values
+ ('9fa00000-0000-0000-0000-000000000011', 'e8a00000-0000-0000-0000-000000000002', '8ea00000-0000-0000-0000-000000000011', 'course-acm', 'ZZ ACM plan Yes', 400000, current_date - 10, 'draft', '5fa00000-0000-0000-0000-000000000011'),
+ ('9fa00000-0000-0000-0000-000000000012', 'e8a00000-0000-0000-0000-000000000002', '8ea00000-0000-0000-0000-000000000012', 'course-acm', 'ZZ ACM plan No', 200000, current_date - 10, 'draft', '5fa00000-0000-0000-0000-000000000012');
+set local session_replication_role = replica;
+insert into public.student_invoices(id, student_id, intake_enrolment_id, course_id, invoice_number, invoice_date, due_date, currency, total_cents, paid_cents, balance_cents, source, kind)
+select ('f8a00000-0000-0000-0000-0000000003' || lpad(k::text, 2, '0'))::uuid, 'e8a00000-0000-0000-0000-000000000002', '8ea00000-0000-0000-0000-000000000011', 'course-acm',
+       'ZZACM-Y-' || k, current_date - 5, current_date, 'aud', 100000, 100000, 0, 'manual', 'tuition'
+from generate_series(1, 4) k;
+insert into public.student_invoice_items(invoice_id, description, fee_type, quantity, unit_cents, total_cents, sort)
+select ('f8a00000-0000-0000-0000-0000000003' || lpad(k::text, 2, '0'))::uuid, 'Tuition instalment ' || k, 'tuition', 1, 100000, 100000, 1 from generate_series(1, 4) k;
+insert into public.payments(id, subject_type, subject_id, description, amount_cents, amount_paid_cents, currency, status, paid_at, source, student_id, intake_enrolment_id, invoice_id)
+select ('98a00000-0000-0000-0000-0000000003' || lpad(k::text, 2, '0'))::uuid, 'other', gen_random_uuid(), 'ZZ ACM receipt Y' || k, 100000, 100000, 'aud', 'paid', now() - interval '1 hour', 'manual',
+       'e8a00000-0000-0000-0000-000000000002', '8ea00000-0000-0000-0000-000000000011', ('f8a00000-0000-0000-0000-0000000003' || lpad(k::text, 2, '0'))::uuid
+from generate_series(1, 4) k;
+insert into public.payment_allocations(id, payment_id, invoice_id, amount_cents)
+select ('5aa00000-0000-0000-0000-0000000003' || lpad(k::text, 2, '0'))::uuid, ('98a00000-0000-0000-0000-0000000003' || lpad(k::text, 2, '0'))::uuid,
+       ('f8a00000-0000-0000-0000-0000000003' || lpad(k::text, 2, '0'))::uuid, 100000
+from generate_series(1, 4) k;
+set local session_replication_role = origin;
+insert into public.payment_plan_instalments(id, plan_id, seq, amount_cents, issue_date, due_date, invoice_id, stage, kind)
+select ('7fa00000-0000-0000-0000-0000000003' || lpad(k::text, 2, '0'))::uuid, '9fa00000-0000-0000-0000-000000000011', k, 100000, current_date - 5, current_date,
+       ('f8a00000-0000-0000-0000-0000000003' || lpad(k::text, 2, '0'))::uuid, 'paid', 'tuition'
+from generate_series(1, 4) k;
+insert into public.payment_plan_instalments(id, plan_id, seq, amount_cents, issue_date, due_date, stage, kind)
+select ('7fa00000-0000-0000-0000-0000000004' || lpad(k::text, 2, '0'))::uuid, '9fa00000-0000-0000-0000-000000000012', k, 100000, current_date + 30 * k, current_date + 30 * k, 'scheduled', 'tuition'
+from generate_series(1, 2) k;
+select pg_temp.put('y' || k, '7fa00000-0000-0000-0000-0000000003' || lpad(k::text, 2, '0')) from generate_series(1, 4) k;
+select pg_temp.put('aly' || k, '5aa00000-0000-0000-0000-0000000003' || lpad(k::text, 2, '0')) from generate_series(1, 4) k;
+select pg_temp.put('py' || k, '98a00000-0000-0000-0000-0000000003' || lpad(k::text, 2, '0')) from generate_series(1, 4) k;
+select is((select p.commission_eligible::text || ':' || string_agg(i.commission_eligible::text, ',' order by i.seq) from public.student_payment_plans p
+           join public.payment_plan_instalments i on i.plan_id = p.id where p.id = '9fa00000-0000-0000-0000-000000000011' group by p.id), 'true:true,true,true,true',
+  'PLANS a student plan from a library plan with Commission eligible = Yes: the plan and every instalment are Yes');
+select is((select p.commission_eligible::text || ':' || string_agg(i.commission_eligible::text, ',' order by i.seq) from public.student_payment_plans p
+           join public.payment_plan_instalments i on i.plan_id = p.id where p.id = '9fa00000-0000-0000-0000-000000000012' group by p.id), 'false:false,false',
+  'PLANS a student plan from a library plan with Commission eligible = No: the plan and every instalment are No');
+select is(public.payment_template_json('5fa00000-0000-0000-0000-000000000011')->>'commissionEligible', 'true', 'PLANS the library plan shows its switch (preview and approvers)');
+select pg_temp.as_user(pg_temp.v('u_admin'));
+select is((public.payment_library_admin('new_version', jsonb_build_object('id', '5fa00000-0000-0000-0000-000000000011'))->>'commissionEligible'), 'true', 'PLANS a new version keeps the plan''s switch');
+-- turn off "this and all later instalments" mid-plan (RTO Manager), with a reason and evidence
+select pg_temp.as_user(pg_temp.v('u_rto'));
+select matches(pg_temp.probe(format($$select public.acm_instalment_commission_set(%L, 'sometimes', false, 'Visa status changed')$$, pg_temp.s('y2'))), '^refused: Choose "This instalment only"',
+  'PLANS the change says which instalments');
+select pg_temp.put('chg1', public.acm_instalment_commission_set(pg_temp.v('y2'), 'later', false, 'Visa status changed', 'Home Affairs letter 11/12')::text);
+select is((pg_temp.s('chg1')::jsonb->>'changed'), '3', 'PLANS "This and all later instalments" from instalment 2 changes 2, 3 and 4');
+select pg_temp.as_postgres();
+select is((select p.commission_eligible::text || ':' || string_agg(i.commission_eligible::text, ',' order by i.seq) from public.student_payment_plans p
+           join public.payment_plan_instalments i on i.plan_id = p.id where p.id = '9fa00000-0000-0000-0000-000000000011' group by p.id), 'false:true,false,false,false',
+  'PLANS instalment 1 stays on; the plan''s switch is off for the rows to come');
+select is((select count(*) || ':' || min(reason_code) || ':' || min(set_role) || ':' || min(evidence) from public.acm_eligibility where batch_ref = (pg_temp.s('chg1')::jsonb->>'changeId')::uuid),
+  '3:NC04:rto_manager:Home Affairs letter 11/12', 'PLANS R18 history: one row per instalment (NC04, who, reason, evidence)');
+select is((select x->>'scope' || ':' || (x->>'enabled') || ':' || jsonb_array_length(x->'instalments') || ':' || (x->>'reason') from jsonb_array_elements(public.payment_plan_commission_json('9fa00000-0000-0000-0000-000000000011')->'commissionLog') x limit 1),
+  'later:false:3:Visa status changed', 'PLANS the plan''s history: who, when, which instalments, old -> new');
+select pg_temp.as_user(pg_temp.v('u_rto'));
+-- S2 was reassigned to agency B earlier in the run: the change is logged for the student's current agency
+select ok(exists (select 1 from jsonb_array_elements(public.acm_agency_history(pg_temp.v('B'), 'commission')) x
+              where x->>'action' = 'commission_off' and x->'detail'->>'plan' = 'ZZ ACM plan Yes' and x->>'reason' = 'Visa status changed' and jsonb_array_length(x->'detail'->'instalments') = 3),
+  'PLANS the agency''s History lists the change (type commission: plan, instalments, reason)');
+select matches(pg_temp.probe(format($$select public.acm_instalment_commission_set(%L, 'later', false, 'Again')$$, pg_temp.s('y2'))), '^refused: Nothing to change: commission is already off',
+  'PLANS turning off what is already off changes nothing');
+-- NC04: a reconciled payment on an instalment with commission OFF goes to the NCB with zero commission
+select pg_temp.as_user(pg_temp.v('u_acct'));
+select public.acm_payment_reconcile(pg_temp.v(k), 'Bank statement line ' || k) from unnest(array['py1', 'py3']) k;
+select pg_temp.as_postgres();
+select is((select eligibility_status || ':' || reason_code || ':' || total from pg_temp.txn('aly3')), 'ineligible:NC04:0.00', 'PLANS a payment on an OFF instalment: NC04, zero commission');
+select is((select eligibility_status from pg_temp.txn('aly1')), 'eligible', 'PLANS a payment on an ON instalment earns commission');
+-- turning off while the instalment is in a draft batch recalculates the draft and resets its approval
+select pg_temp.as_user(pg_temp.v('u_acct'));
+select pg_temp.put('gy', public.acm_batch_generate(pg_temp.v('A'), pg_temp.today())::text);
+select pg_temp.as_postgres();
+select pg_temp.put('cby', (select r.batch_id::text from public.acm_reservations r where r.transaction_id = (pg_temp.txn('aly1')).id));
+select pg_temp.put('ncby', (select r.batch_id::text from public.acm_reservations r where r.transaction_id = (pg_temp.txn('aly3')).id));
+select is((select type from public.acm_batches where id = pg_temp.v('ncby')), 'NCB', 'PLANS the NC04 receipt goes to the NCB');
+select pg_temp.as_user(pg_temp.v('u_acct'));
+select public.acm_batch_submit(pg_temp.v('cby'));
+select pg_temp.as_user(pg_temp.v('u_ceo'));
+select pg_temp.put('chg2', public.acm_instalment_commission_set(pg_temp.v('y1'), 'this', false, 'Student moved to a direct enrolment')::text);
+select pg_temp.as_postgres();
+select is((select eligibility_status || ':' || reason_code || ':' || processing_status from pg_temp.txn('aly1')), 'ineligible:NC04:unbatched',
+  'PLANS turned off while in a draft CB: NC04, released from the CB for the next NCB');
+select is((select current_revision_no || ':' || status || ':' || stale from public.acm_batches where id = pg_temp.v('cby')),
+  case when (select count(*) from public.acm_batch_lines l where l.batch_id = pg_temp.v('cby') and l.revision_id = (pg_temp.rev(pg_temp.v('cby'))).id) = 0 then '2:cancelled:false' else '2:draft:false' end,
+  'PLANS the draft is recalculated at once (revision 2) and must be sent again: the approval of revision 1 no longer counts');
+select ok(not exists (select 1 from public.acm_batch_lines l where l.batch_id = pg_temp.v('cby') and l.revision_id = (pg_temp.rev(pg_temp.v('cby'))).id and l.transaction_id = (pg_temp.txn('aly1')).id),
+  'PLANS the recalculated draft no longer pays the instalment');
+select ok(exists (select 1 from public.acm_outbox where dedupe_key like 'acm_batch_stale:' || pg_temp.s('cby') || ':%' and audience = 'accountant'),
+  'PLANS the Accountant is told the draft was recalculated');
+-- an instalment in a locked commission batch can't change (a variation corrects it)
+select pg_temp.as_user(pg_temp.v('u_rto'));
+select matches(pg_temp.probe(format($$select public.acm_instalment_commission_set(%L, 'this', false, 'Late change')$$, pg_temp.s('i1'))), '^refused: Instalment 1 is in locked commission batch',
+  'PLANS an instalment in a locked batch cannot be switched: a variation corrects it');
+select pg_temp.as_postgres();
+select is((select commission_eligible::text from public.payment_plan_instalments where id = pg_temp.v('i1')), 'true', 'PLANS the locked instalment keeps its switch');
+-- the Standard 4 regulatory hold is separate: it holds commission even when the instalment's switch is ON
+select pg_temp.put('e_hold', (select k from unnest(array['e1', 'e3', 'e4', 'e5', 'e6', 'e7', 'e8', 'e9']) k where public.acm_regulatory_outcome(pg_temp.v(k))->>'result' = 'pending' limit 1));
+select is((public.acm_commission_switch(null, pg_temp.v('i2'))->>'enabled') || ':' || (public.acm_decide(pg_temp.v('A'), 'course-acm', pg_temp.v(pg_temp.s('e_hold')), pg_temp.v('i2'), 'tuition', 1000, pg_temp.today())->>'status'),
+  'true:held', 'PLANS Standard 4: a pending assessment holds commission even with the instalment switch ON');
+select is(public.acm_commission_switch(gen_random_uuid(), null)->>'scope', 'none', 'PLANS a receipt with no payment plan yet has no switch (held until a plan is assigned)');
 
 select * from finish();
 rollback;

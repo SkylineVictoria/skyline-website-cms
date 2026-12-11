@@ -10,7 +10,9 @@ const fmt = (s: string | null) => (s ? new Date(s.slice(0, 10) + "T00:00:00Z").t
 // BATCH-CHANGE-STUDENT (owner, 2026-12-06: "allow admin to change his regular, prereq and catch-up batch in case the student wants custom timing,
 // anytime"): the other active batches of the same kind, course and calendar, with their class times and seats; a reason is required. The
 // units still to come move to the new batch; finished units and results stay.
-interface ChangeOption { id: string; name: string; type: string; ownCalendar: boolean; filled: number; allowed: number | null; start: string | null; end: string | null; week: string | null }
+interface ChangeOption { id: string; name: string; type: string; ownCalendar: boolean; filled: number; allowed: number | null; start: string | null; end: string | null; week: string | null;
+  /** CHANGE-TO-WAITING-BATCH (owner 2026-12-11): a batch waiting for its first student; it takes one once it has a trainer and room. */
+  waiting?: boolean; staffReady?: boolean }
 export default function ChangeBatch({ from, student, onClose, onDone }: { from: BatchRef; student: { enrolmentId: string; name: string }; onClose: () => void; onDone: (message: string) => Promise<void> }) {
   const [opts, setOpts] = useState<ChangeOption[] | null>(null);
   const [pick, setPick] = useState("");
@@ -42,13 +44,17 @@ export default function ChangeBatch({ from, student, onClose, onDone }: { from: 
         There is no other active {kind} batch for this course and calendar. Make one with <b>+ Batch</b> (Another {kind} batch, its own times), then change the batch here.</p>
         : <fieldset className="space-y-1.5"><legend className="mb-1 font-semibold text-foreground-900">New batch</legend>
           {opts.map((o) => {
-            const full = o.allowed !== null && o.filled >= o.allowed;
-            return <label key={o.id} className={`flex items-start gap-2 rounded-lg border p-2 ${pick === o.id ? "border-primary-400 bg-primary-50" : "border-background-200"} ${full ? "opacity-60" : "cursor-pointer"}`}>
-              <input type="radio" name="change-batch" className="mt-1" disabled={busy || full} checked={pick === o.id} onChange={() => setPick(o.id)} />
+            // rule-policy: technical change-to-waiting-batch 2026-12-11 owner (CHANGE-TO-WAITING-BATCH): a waiting batch without its trainer and room can't be picked yet; the server checks it. No configurable value.
+            const full = o.allowed !== null && o.filled >= o.allowed, noStaff = !!o.waiting && o.staffReady === false;
+            return <label key={o.id} className={`flex items-start gap-2 rounded-lg border p-2 ${pick === o.id ? "border-primary-400 bg-primary-50" : "border-background-200"} ${full || noStaff ? "opacity-60" : "cursor-pointer"}`}>
+              <input type="radio" name="change-batch" className="mt-1" disabled={busy || full || noStaff} checked={pick === o.id} onChange={() => setPick(o.id)} />
               <span className="min-w-0"><b>{o.name}</b>{o.ownCalendar ? <span className="ml-1.5 rounded-full bg-background-200 px-1.5 py-px text-2xs font-semibold">Own calendar</span> : null}
+                {o.waiting ? <span className="ml-1.5 rounded-full bg-amber-100 px-1.5 py-px text-2xs font-semibold text-amber-900">Waiting for students</span> : null}
                 <span className="block text-xs text-foreground-600">{o.week ?? "The intake's class times"}{o.start ? ` · ${fmt(o.start)} – ${fmt(o.end)}` : ""}</span>
                 {/* // rule-policy: technical batch-change-student 2026-12-06 owner (BATCH-CHANGE-STUDENT): seats shown and reason asked; the server checks them. No configurable value. */}
-                <span className={`block text-xs ${full ? "font-semibold text-red-700" : "text-foreground-500"}`}>{o.filled} of {o.allowed ?? "—"} seats taken{full ? " · full" : ""}</span></span>
+                <span className={`block text-xs ${full ? "font-semibold text-red-700" : "text-foreground-500"}`}>{o.filled} of {o.allowed ?? "—"} seats taken{full ? " · full" : ""}</span>
+                {noStaff ? <span className="block text-xs text-amber-900">Set its trainer and room in its Session weekly timetable (Cohorts › the batch) first; the student then wakes the batch.</span>
+                  : o.waiting ? <span className="block text-xs text-foreground-500">The student is its first: the batch becomes active with them.</span> : null}</span>
             </label>;
           })}</fieldset>}
       <label className="block font-semibold text-foreground-900" htmlFor="change-batch-reason">Reason (kept with the student's history)</label>

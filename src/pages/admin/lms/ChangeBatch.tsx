@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Modal } from "@/pages/admin/components/ui";
 import LoadingState from "@/components/ui/LoadingState";
 import { supabase } from "@/pages/admin/lib/supabase";
@@ -38,6 +38,12 @@ export default function ChangeBatch({ from, student, onClose, onDone }: { from: 
   }, [from.id, reload]);
   const picked = opts?.find((o) => o.id === pick) ?? null;
   const needTimes = !!picked?.waiting && !accepted[picked.id];
+  // REASON-HINT (owner 2026-12-11: "why?" at a greyed Change batch): once the batch (and its times) are chosen the cursor goes to the reason,
+  // and the button says what it still needs.
+  // rule-policy: technical reason-hint 2026-12-11 owner (REASON-HINT): display only; the reason stays required by the server. No configurable value.
+  const reasonRef = useRef<HTMLTextAreaElement>(null);
+  useEffect(() => { if (pick && !needTimes) reasonRef.current?.focus(); }, [pick, needTimes]);
+  const missing = !pick ? "Pick the new batch." : needTimes ? "Accept the batch's times first." : !reason.trim() ? "Type the reason to change the batch." : "";
   // the week just saved is accepted once the batch has its trainer and room on every class time
   useEffect(() => { if (savedFor && opts?.some((o) => o.id === savedFor && o.staffReady)) { setAccepted((m) => ({ ...m, [savedFor]: true })); setSavedFor(""); } }, [savedFor, opts]);
   useEffect(() => {
@@ -93,11 +99,12 @@ export default function ChangeBatch({ from, student, onClose, onDone }: { from: 
       <fieldset disabled={needTimes} className={`space-y-3 ${needTimes ? "opacity-50" : ""}`}>
       <label className="block" htmlFor="change-batch-reason">{step(picked?.waiting ? 3 : 2, "Reason (kept with the student's history)", !!reason.trim())}</label>
       {/* // rule-policy: technical batch-change-student 2026-12-06 owner (BATCH-CHANGE-STUDENT): seats shown and reason asked; the server checks them. No configurable value. */}
-      <textarea id="change-batch-reason" rows={2} maxLength={500} value={reason} disabled={busy} onChange={(e) => setReason(e.target.value)} placeholder="For example: the student asked for evening classes"
+      <textarea ref={reasonRef} id="change-batch-reason" rows={2} maxLength={500} value={reason} disabled={busy} onChange={(e) => setReason(e.target.value)} placeholder="For example: the student asked for evening classes"
         className="w-full rounded-md border border-background-300 px-3 py-2" />
       </fieldset>
       {error ? <p role="alert" className="rounded-md border border-red-200 bg-red-50 p-2 text-red-700">{error}</p> : null}
-      <div className="flex justify-end gap-2">
+      <div className="flex flex-wrap items-center justify-end gap-2">
+        {missing && !busy ? <span className="mr-auto text-xs text-amber-800" data-testid="batch-change-missing">{missing}</span> : null}
         <button type="button" disabled={busy} onClick={onClose} className="rounded-md border border-background-300 bg-background-50 px-3 py-1.5 font-semibold">Cancel</button>
         <button type="submit" disabled={busy || !pick || !reason.trim() || needTimes} data-testid="batch-change-save"
           className="rounded-md bg-primary-600 px-3 py-1.5 font-semibold text-white hover:bg-primary-700 disabled:opacity-50">{busy ? "Moving…" : "Change batch"}</button>

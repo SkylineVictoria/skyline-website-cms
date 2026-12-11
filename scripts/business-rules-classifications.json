@@ -8979,5 +8979,13 @@
       "e3b0de6a531dea3ac0da739e7dc458ba213bd21712319069321f52c75ff2a87b",
       "4586bf2f0077067ddf72c7de78b3678e08640c32dd8c2195cd4004afbb45e053"
     ]
+  },
+  {
+    "type": "technical",
+    "id": "add-student-choices",
+    "reason": "ADD-STUDENT-CHOICES (owner 2026-12-11): the agency Students page New menu offers Add student only, Add student and application, and Application only; entry points to existing screens, no configurable value.",
+    "fingerprints": [
+      "4caab5d3f837841b28343a8102ec34017c7b320e2b804f6c704a8840f1fae7a1"
+    ]
   }
 ]

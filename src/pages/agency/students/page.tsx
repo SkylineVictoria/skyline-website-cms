@@ -1,6 +1,8 @@
 import { useEffect, useState } from "react";
 import { useDataChanged } from "@/lib/liveData";
-import { Link, Navigate } from "react-router-dom";
+import { Link, Navigate, useNavigate } from "react-router-dom";
+import { NewStudentSheet } from "@/pages/agency/components/StudentPicker";
+import { useToast } from "@/pages/admin/components/toastContext";
 import { usePortalAuth } from "@/pages/agency/lib/portalAuthContext";
 import { listMyStudents, type MyStudentRow } from "@/pages/agency/lib/portalApplications";
 import { formatDate } from "@/pages/agency/lib/portalData";
@@ -18,7 +20,15 @@ const PAGE = 25;
  * who is listed (portal_my_students); the page only shows it.
  */
 export default function PortalStudentsPage() {
-  const { role, agency } = usePortalAuth();
+  const { role, agency, profile } = usePortalAuth();
+  const navigate = useNavigate();
+  const toast = useToast();
+  // ADD-STUDENT-CHOICES (owner 2026-12-11: "need something which is just adding a student, adding a student and an application, and just an
+  // application"): the Students page's New menu offers the three; Add student only saves the student record (same sheet as the picker's
+  // "Add new student"); Add student and application opens the New application page with that sheet open; Application picks a student on record.
+  // rule-policy: technical add-student-choices 2026-12-11 owner (ADD-STUDENT-CHOICES): entry points to existing screens; no configurable value.
+  const [menu, setMenu] = useState(false);
+  const [adding, setAdding] = useState(false);
   const [search, setSearch] = useState("");
   const [query, setQuery] = useState("");
   const [page, setPage] = useState(0);
@@ -63,13 +73,29 @@ export default function PortalStudentsPage() {
           ? `Every student of ${agency?.name ?? "your business"}, with their agent and their latest application.`
           : "The students you look after and their latest application. You never see another agent's students."}
         action={
-          <Link to="/agency/applications/new"
-            className="inline-flex items-center gap-2 whitespace-nowrap rounded-md bg-primary-500 px-5 py-2.5 text-sm font-semibold text-background-50 transition-colors hover:bg-primary-600">
-            <i className="ri-add-line" aria-hidden="true" /> New application
-          </Link>
+          <div className="relative">
+            <button type="button" onClick={() => setMenu((v) => !v)} aria-expanded={menu} data-testid="students-new"
+              className="inline-flex items-center gap-2 whitespace-nowrap rounded-md bg-primary-500 px-5 py-2.5 text-sm font-semibold text-background-50 transition-colors hover:bg-primary-600">
+              <i className="ri-add-line" aria-hidden="true" /> New <i className="ri-arrow-down-s-line" aria-hidden="true" />
+            </button>
+            {menu ? <div role="menu" className="absolute right-0 z-20 mt-1 w-72 overflow-hidden rounded-lg border border-background-200 bg-white text-left shadow-lg">
+              {[
+                { icon: "ri-user-add-line", label: "Add student only", hint: "Save the student; start an application later.", go: () => setAdding(true), testid: "new-student-only" },
+                { icon: "ri-file-user-line", label: "Add student and application", hint: "Add the student, then their application.", go: () => navigate("/agency/applications/new?add=1"), testid: "new-student-and-application" },
+                { icon: "ri-file-add-line", label: "Application only", hint: "For a student already on record.", go: () => navigate("/agency/applications/new"), testid: "new-application-only" },
+              ].map((x) => <button key={x.label} type="button" role="menuitem" data-testid={x.testid} onClick={() => { setMenu(false); x.go(); }}
+                className="flex w-full items-start gap-2.5 px-3.5 py-2.5 text-sm hover:bg-primary-50">
+                <i className={`${x.icon} mt-0.5 text-primary-600`} aria-hidden="true" />
+                <span><b className="block text-foreground-900">{x.label}</b><span className="text-xs text-foreground-500">{x.hint}</span></span></button>)}
+            </div> : null}
+          </div>
         }
       />
 
+      <NewStudentSheet open={adding} typed="" role={role === "slit_admin" ? "slit_admin" : role === "agency_admin" ? "agency_admin" : "agent"}
+        agency={agency ? { id: agency.id, name: agency.name } : null} profileId={profile?.id ?? null}
+        onClose={() => setAdding(false)}
+        onSaved={(st) => { setAdding(false); toast.push(`${st.name || "The student"} added. Start an application from New › Application only when ready.`, "success"); setRetry((n) => n + 1); }} />
       <div className="mt-6 flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
         <label className="relative block w-full sm:max-w-md">
           <span className="sr-only">Search students</span>

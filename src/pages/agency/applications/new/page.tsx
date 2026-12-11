@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { Link, useNavigate } from "react-router-dom";
+import { Link, useNavigate, useSearchParams } from "react-router-dom";
 import { usePortalAuth } from "@/pages/agency/lib/portalAuthContext";
 import { useToast } from "@/pages/admin/components/toastContext";
 import StudentDetailsStep, { type StudentDraft } from "@/pages/agency/components/StudentDetailsStep";
@@ -69,6 +69,9 @@ export default function NewApplicationPage() {
   const paths = useApplicationPaths();
   const { role, studentId, agency, profile, authUser, authLoading, identityLoading, reloadIdentity } = usePortalAuth();
   const navigate = useNavigate();
+  // ADD-STUDENT-CHOICES: ?add=1 (Add student and application) opens the Add new student sheet at once.
+  const [params] = useSearchParams();
+  const addFirst = params.get("add") === "1";
   // ACM (client 2026-12-10): an expired, suspended or terminated agreement pauses NEW applications from the agency (the database refuses
   // them too, acm_application_agreement_guard); the reason is shown before anything is typed.
   const [agreementBlock, setAgreementBlock] = useState<string | null>(null);
@@ -405,7 +408,7 @@ export default function NewApplicationPage() {
         <StudentDetailsStep initial={draft ?? undefined} busy={creating} error={error}
           role={role === "slit_admin" ? "slit_admin" : role === "agency_admin" ? "agency_admin" : "agent"}
           agency={agency ? { id: agency.id, name: agency.name } : null} profileId={profile?.id ?? null}
-          onContinue={(value) => void start(value)}
+          onContinue={(value) => void start(value)} startAdding={addFirst && !draft}
           cancel={<Link to={paths.list} className={secondary}>Cancel</Link>} />
       </div>
     </div>

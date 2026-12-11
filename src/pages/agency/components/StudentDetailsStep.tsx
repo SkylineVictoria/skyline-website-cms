@@ -16,7 +16,7 @@ export interface StudentDraft {
  * choose who fills out the application (No unless changed). No Mobile box: the invitation text goes to the mobile on the student
  * record, when there is one (owner 2026-11-27). Continue needs a student.
  */
-export default function StudentDetailsStep({ initial, busy, error, onContinue, cancel, role, agency, profileId }: {
+export default function StudentDetailsStep({ initial, busy, error, onContinue, cancel, role, agency, profileId, startAdding }: {
   initial?: StudentDraft;
   busy: boolean;
   error?: string;
@@ -25,6 +25,8 @@ export default function StudentDetailsStep({ initial, busy, error, onContinue, c
   role: PickerRole;
   agency: { id: string; name: string } | null;
   profileId: string | null;
+  /** ADD-STUDENT-CHOICES: open the Add new student sheet at once. */
+  startAdding?: boolean;
 }) {
   const [student, setStudent] = useState<StudentPick | null>(initial?.student ?? null);
   // Owner 2026-11-27: No (the agent / SLIT fills it) is chosen unless changed.
@@ -46,7 +48,7 @@ export default function StudentDetailsStep({ initial, busy, error, onContinue, c
       if (invite && !student.email) { setProblem("The student has no email address on record. Add it on the student's page first."); return; }
       onContinue({ student, invite, mobile: textableMobile(mobile) ? mobile : "", sendText: invite && textableMobile(mobile) });
     }}>
-      <StudentPicker value={student} onChange={pick} role={role} agency={agency} profileId={profileId} disabled={busy} />
+      <StudentPicker value={student} onChange={pick} role={role} agency={agency} profileId={profileId} disabled={busy} startAdding={startAdding} />
       <fieldset className="mt-5 space-y-2" disabled={busy}>
         <legend className="mb-2 text-sm font-medium">Do you want the student to fill out the application?</legend>
         <label className="flex items-center gap-2 text-sm"><input type="radio" name="invite" checked={invite === true} onChange={() => { setInvite(true); setProblem(""); }} /> Yes</label>

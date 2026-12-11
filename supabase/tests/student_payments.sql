@@ -24,7 +24,7 @@ do $hosted_guard$ begin if (select system_identifier from pg_control_system()) =
 -- INITIAL-FEES (owner 2026-12-11, section 12): no payment on signing; the initial fees invoiced on the application at acceptance and emailed once with the
 -- permanent pay link; split (first part, in effect once received), pay link first part or more, reminders, the Issue CoE / VoE gate and override, the
 -- same rows on the Qualification, withdrawn before the CoE: unpaid cancelled and a 05D refund request.
-select plan(341);
+select plan(342);
 create function pg_temp.fx_usi_valid() returns trigger language plpgsql as $fx$ begin
   insert into public.application_usi(application_id, usi, status, environment)
   select new.id, s.details->>'usi_number', 'valid', 'test' from public.enrollment_students s
@@ -1192,5 +1192,10 @@ select is((select count(*)::int from public.initial_fee_events where application
   'WD no reminders for a withdrawn application');
 select is(pg_temp.probe(format($$select public.initial_fee_link_payment(%L, 40000)$$, (select token from public.initial_fee_links where application_id = 'b9100000-0000-0000-0000-000000000006'))),
   'refused: This application is closed: nothing is due.', 'WD the pay link takes nothing');
+-- 20261211250000: an application course stored by the course's slug still gets its initial fees (resolved like the letter's values)
+update public.enrollment_application_courses set course_id = 'sp-test-course' where application_id = 'b9100000-0000-0000-0000-000000000005';
+select is((select string_agg(course_id || ':' || (enrol_cents + material_cents), ',') from public.initial_fee_amounts('b9100000-0000-0000-0000-000000000005')), 'course-sp-test:100000',
+  'SLUG an application course stored by slug resolves to its course and fees');
+update public.enrollment_application_courses set course_id = 'course-sp-test' where application_id = 'b9100000-0000-0000-0000-000000000005';
 select * from finish();
 rollback;

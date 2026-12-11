@@ -279,10 +279,19 @@ begin
    insert into public.lms_audit_log(action, entity, entity_id, after) values ('batch_archived_no_students', 'cohort', b.id::text, jsonb_build_object('type', b.cohort_type));
    continue;
   end if;
-  insert into public.class_sessions select (jsonb_populate_record(null::public.class_sessions, h.session)).* from public.class_sessions_on_hold h
-   where h.batch_id = b.id and h.session_date >= current_date
-   on conflict do nothing;
-  delete from public.class_sessions_on_hold where batch_id = b.id;
+  -- a batch whose classes cannot come back (e.g. the CoE 20 h week of a student of another batch of the same intake) keeps them held
+  -- (held_at stays): reported in the audit row, never forced.
+  begin
+   insert into public.class_sessions select (jsonb_populate_record(null::public.class_sessions, h.session)).* from public.class_sessions_on_hold h
+    where h.batch_id = b.id and h.session_date >= current_date
+    on conflict do nothing;
+   delete from public.class_sessions_on_hold where batch_id = b.id;
+  exception when check_violation or exclusion_violation then
+   update public.intake_batches set waiting_students = false where id = b.id;
+   insert into public.lms_audit_log(action, entity, entity_id, after) values ('batch_logic_morning_kept_held', 'cohort', b.id::text,
+    jsonb_build_object('reason', sqlerrm));
+   continue;
+  end;
   select nullif(l.before->>'room', '')::uuid, nullif(l.before->>'trainer', '')::uuid into v_room, v_trainer from public.lms_audit_log l
    -- rule-policy: technical batch-logic-morning 2026-12-11 owner (BATCH-LOGIC-MORNING): this morning's definition restored; no configurable value.
    where l.action = 'batch_no_students' and l.entity_id = b.id::text order by l.at limit 1;

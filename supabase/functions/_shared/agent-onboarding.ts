@@ -43,11 +43,15 @@ export const COMMISSION_GST = ["inclusive", "exclusive"] as const;
 export type CommissionGst = typeof COMMISSION_GST[number];
 export const isCommissionGst = (v: unknown): v is CommissionGst => typeof v === "string" && (COMMISSION_GST as readonly string[]).includes(v);
 /** "15% (GST exclusive)"; without a GST choice (onboardings sent before 2026-11-21) just "15%"; nothing at all: "". */
-export function commissionText(percent: number | string | null | undefined, gst: string | null | undefined): string {
+export function commissionText(percent: number | string | null | undefined, gst: string | null | undefined, on?: string | null): string {
   const p = percent == null ? "" : String(percent).replace(/%/g, "").trim();
   if (!p) return "";
-  return isCommissionGst(gst) ? `${p}% (GST ${gst})` : `${p}%`;
+  return (isCommissionGst(gst) ? `${p}% (GST ${gst})` : `${p}%`) + (on === "tuition_non_tuition" ? " on tuition, enrolment and material fees" : "");
 }
+/** INITIAL-FEES part 2 (owner 2026-12-11): what the commission is on (Item 4); tuition only unless the agreement says otherwise. */
+export const COMMISSION_ON = [["tuition", "Tuition only"], ["tuition_non_tuition", "Tuition + non-tuition (enrolment and material fees)"]] as const;
+export type CommissionOn = typeof COMMISSION_ON[number][0];
+export const commissionOnLabel = (on: string | null | undefined): string => on === "tuition_non_tuition" ? COMMISSION_ON[1][1] : COMMISSION_ON[0][1];
 /** The agreement runs for two years from its commencement (Item 5). */
 export const AGREEMENT_TERM_YEARS = 2;
 // The signer of the F04 and the P06 is the business's point of contact (2026-11-19); the role key stays "agent" (stored on requests and templates).

@@ -943,6 +943,27 @@ test("P06 Item 4 (2026-11-21): the GST words are redacted from the text (no copy
   const glyphs = signingPdf.toUnicodeGlyphs("1 beginbfchar\n<0003> <0020>\nendbfchar\n1 beginbfrange\n<0010> <0012> <0041>\nendbfrange");
   assert.deepEqual([signingPdf.glyphCodes(glyphs, "AB C"), signingPdf.glyphCodes(glyphs, "AZ")], ["001000110003" + "0012", null], "a missing glyph falls back to the stamp's own font");
   assert.ok(read("supabase/functions/document-signing/onboarding.ts").includes("agreement.sourceHash.slice(0, 16)}:i4r1`"), "blanks cached before the redaction are not reused");
+  // INITIAL-FEES part 2 (owner 2026-12-11): "Commission on". Tuition only keeps the words above; Tuition + non-tuition rewrites both Item 4 lines.
+  assert.deepEqual(onboardingFn.commissionItem4Words(agreement.fields, { commissionPercent: "10", commissionGst: "inclusive", commissionOn: "tuition" }).map((x: P) => x.value),
+    ["Including GST. This applies to eligible onshore and offshore"], "Commission on tuition only: Item 4 as before");
+  for (const [original, offset, label] of [[merged, formPages, "the cached blank"], [agreement.flattened, 0, "an older blank (removed at stamp time)"]] as const) {
+    const { printed } = onboarding.resolveFields(agreement.fields, { agent_commission_percent: "10" });
+    const words = onboardingFn.commissionItem4Words(agreement.fields, { commissionPercent: "10", commissionGst: "exclusive", commissionOn: "tuition_non_tuition" });
+    assert.equal(words.length, 2, "two lines reprinted");
+    const fields = [...printed, ...words].map((x: P) => ({ recipient_id: null, type: x.type, page: x.page + offset, x: x.x, y: x.y, w: x.w, h: x.h, value: x.value, done: true, label: x.label, inline: (x.inline ?? null) as never }));
+    const bytes = await signingPdf.stampDocument(original, { reference: "", title: "t", recipients: [], incremental: true, fields });
+    const text = (await pdfText(bytes)).filter((t) => t.page === offset + 11);
+    const first = text.find((t) => t.text === "Percentage of tuition, enrolment and material fees Excluding GST.");
+    assert.ok(first && Math.abs(first.y - 444.11) < 0.3 && Math.abs(first.x - 163.7) < 0.6, `${label}: line 1 after the percentage box, same baseline: ${JSON.stringify(first)}`);
+    const second = text.find((t) => t.text === onboardingFn.ITEM4_NON_TUITION_LINE2);
+    assert.ok(second && Math.abs(second.y - 431.87) < 0.3 && Math.abs(second.x - 36.02) < 0.6, `${label}: line 2 in place: ${JSON.stringify(second)}`);
+    assert.ok(!text.some((t) => t.text.includes("Percentage of tuition fee") || t.text.includes("excludes enrolment fees") || t.text.includes("Including/Excluding")),
+      `${label}: the tuition-only words are removed, not covered`);
+    assert.ok(text.some((t) => t.text === "10%"), `${label}: the percentage stays in its blank`);
+    const heading = text.find((t) => t.text.includes("COMMISSION ELIGIBILITY"));
+    assert.ok(heading && Math.abs(heading.y - 419.63) < 0.3, `${label}: nothing moves onto the heading`);
+    assert.ok(!text.some((t) => t !== first && t !== second && t.y > 425 && t.y < 441), `${label}: nothing else printed between the two lines and the heading`);
+  }
 });
 
 test("Send-back correction (2026-11-21): every signed answer loads (Yes / No from the reviewed answers), only flagged answers are checked, saved and changed; re-sign keeps the rest as signed (one flag and several)", async () => {

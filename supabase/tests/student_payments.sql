@@ -24,7 +24,8 @@ do $hosted_guard$ begin if (select system_identifier from pg_control_system()) =
 -- INITIAL-FEES (owner 2026-12-11, section 12): no payment on signing; the initial fees invoiced on the application at acceptance and emailed once with the
 -- permanent pay link; split (first part, in effect once received), pay link first part or more, reminders, the Issue CoE / VoE gate and override, the
 -- same rows on the Qualification, withdrawn before the CoE: unpaid cancelled and a 05D refund request.
-select plan(342);
+-- INITIAL-FEES part 2 (owner 11 Dec, section 8b): library fees invoiced at once, custom fees after the RTO Manager or CEO, Pay now, reminders (3 days, 24 h, 3 overdue, then a staff task), the three fee sections and dues.
+select plan(377);
 create function pg_temp.fx_usi_valid() returns trigger language plpgsql as $fx$ begin
   insert into public.application_usi(application_id, usi, status, environment)
   select new.id, s.details->>'usi_number', 'valid', 'test' from public.enrollment_students s
@@ -720,10 +721,119 @@ select pg_temp.as_user('a9100000-0000-0000-0000-000000000004');
 select lives_ok(format($$select public.finance_approval_decide('%s', 'approve')$$, pg_temp.appr('fee_type', pg_temp.v('ft'))), 'FEES the CEO approves');
 select pg_temp.as_user('a9100000-0000-0000-0000-000000000001');
 select pg_temp.put('fc', (public.finance_fee_admin('raise', jsonb_build_object('feeTypeId', pg_temp.v('ft'), 'enrolmentId', pg_temp.v('q3'), 'reason', 'ZZ resit', 'amountCents', 1))->>'id'));
-select is((select status || '|' || amount_cents from public.finance_fee_charges where id = pg_temp.v('fc')), 'pending|10000', 'FEES the library amount (no manual override); pending until approved');
-select pg_temp.as_user('a9100000-0000-0000-0000-000000000003');
-select lives_ok(format($$select public.finance_approval_decide('%s', 'approve')$$, pg_temp.appr('fee_charge', pg_temp.v('fc'))), 'FEES charged after approval');
+-- INITIAL-FEES part 2 (owner 11 Dec): a library fee is invoiced at once, with no approval
+select is((select status || '|' || amount_cents from public.finance_fee_charges where id = pg_temp.v('fc')) || '|' || (select count(*) from public.finance_approvals where subject_id = pg_temp.v('fc')),
+  'charged|10000|0', 'FEES the library amount (no manual override); invoiced at once, no approval');
 select is((select f.status || '|' || v.kind from public.finance_fee_charges f join public.student_invoices v on v.id = f.invoice_id where f.id = pg_temp.v('fc')), 'charged|reassessment', 'FEES its own ledger invoice');
+select is((select count(*)::int from public.notification_deliveries where recipient_email = 'sp.student3@example.test' and subject = 'Reassessment fee: $100.00' and body like '%Pay now%'), 1,
+  'FEES the student is told once, with Pay now');
+
+-- ---------------------------------------------------------------- 8b. other fees, the three fee sections and dues (INITIAL-FEES part 2, owner 11 Dec)
+select is(pg_temp.probe(format($$select public.finance_fee_admin('raise_custom', '{"enrolmentId": "%s", "name": "ZZ ID card", "amountCents": 2500, "dueDate": "%s"}')$$, pg_temp.v('q3'), pg_temp.today() + 3)),
+  'refused: Give the reason for the fee.', 'OTHER a custom fee needs a reason');
+select is(pg_temp.probe(format($$select public.finance_fee_admin('raise_custom', '{"enrolmentId": "%s", "name": "ZZ ID card", "amountCents": 2500, "reason": "Lost card", "dueDate": "%s"}')$$, pg_temp.v('q3'), pg_temp.today() - 1)),
+  'refused: The due date cannot be in the past.', 'OTHER the due date is not in the past');
+select is(pg_temp.probe(format($$select public.finance_fee_admin('raise_custom', '{"enrolmentId": "%s", "name": "ZZ ID card", "amountCents": 2500, "reason": "Lost card", "gst": "exclusive"}')$$, pg_temp.v('q3'))),
+  'refused: Choose GST free or GST inclusive.', 'OTHER GST free or inclusive only');
+select pg_temp.put('cf', (public.finance_fee_admin('raise_custom', jsonb_build_object('enrolmentId', pg_temp.v('q3'), 'name', 'ZZ ID card replacement', 'amountCents', 2500, 'gst', 'inclusive',
+  'reason', 'Lost card', 'dueDate', pg_temp.today() + 3))->>'id'));
+select is((select f.status || '|' || f.code || '|' || (f.fee_type_id is null) || '|' || f.gst_cents || '|' || (f.invoice_id is null) from public.finance_fee_charges f where f.id = pg_temp.v('cf')) || '|'
+          || (select role from public.finance_approvals where subject_type = 'fee_charge' and subject_id = pg_temp.v('cf') and status = 'pending'),
+  'pending|CUSTOM|true|227|true|rto_or_ceo', 'OTHER a custom fee by the Admin waits for the RTO Manager or CEO (no invoice yet)');
+select pg_temp.as_user('a9100000-0000-0000-0000-000000000002');
+select is(pg_temp.probe(format($$select public.finance_fee_admin('raise_custom', '{"enrolmentId": "%s", "name": "ZZ x", "amountCents": 100, "reason": "x"}')$$, pg_temp.v('q3'))) like 'refused: %', true,
+  'OTHER staff without the Admin or RTO Manager role cannot add a fee');
+select pg_temp.as_user('a9100000-0000-0000-0000-000000000003');
+select pg_temp.put('cf2', (public.finance_fee_admin('raise_custom', jsonb_build_object('enrolmentId', pg_temp.v('q3'), 'name', 'ZZ late enrolment', 'amountCents', 5000, 'reason', 'Late',
+  'dueDate', pg_temp.today() + 20))->>'id'));
+select is((select status from public.finance_fee_charges where id = pg_temp.v('cf2')), 'pending', 'OTHER the RTO Manager may add a custom fee (it waits for approval too)');
+select lives_ok(format($$select public.finance_approval_decide('%s', 'approve')$$, pg_temp.appr('fee_charge', pg_temp.v('cf'))), 'OTHER the RTO Manager approves the custom fee');
+select pg_temp.as_user('a9100000-0000-0000-0000-000000000004');
+select lives_ok(format($$select public.finance_approval_decide('%s', 'approve')$$, pg_temp.appr('fee_charge', pg_temp.v('cf2'))), 'OTHER the CEO approves the other one');
+select pg_temp.as_postgres();
+select is((select f.status || '|' || v.kind || '|' || v.total_cents || '|' || v.due_date from public.finance_fee_charges f join public.student_invoices v on v.id = f.invoice_id where f.id = pg_temp.v('cf')),
+  'charged|other|2500|' || (pg_temp.today() + 3), 'OTHER approved: invoiced as an Other fee with its due date');
+select is((select count(*)::int from public.notification_deliveries where recipient_email = 'sp.student3@example.test' and subject = 'ZZ ID card replacement: $25.00' and body like '%Pay now%'), 1,
+  'OTHER the student is told once, with Pay now');
+select is(public.acm_invoice_components((select invoice_id from public.finance_fee_charges where id = pg_temp.v('cf')), 2500), '[]'::jsonb, 'OTHER never commissionable');
+-- reminders: 3 days before, 24 hours before, then up to 3 overdue reminders, then a staff task; never twice
+select pg_temp.put('tick', public.other_fees_reminders_tick()::text);
+select is((select string_agg(kind || ':' || split_part(ref, ':', 4), ',') from public.payment_plan_notices where ref like 'other-fee:' || pg_temp.v('cf') || ':%'), 'fee_reminder:before_3d',
+  'REMIND 3 days before the due date');
+select pg_temp.put('tick', public.other_fees_reminders_tick()::text);
+select is((select count(*)::int from public.payment_plan_notices where ref like 'other-fee:' || pg_temp.v('cf') || ':%'), 1, 'REMIND not twice');
+select is((select count(*)::int from public.notification_deliveries where recipient_email = 'sp.student3@example.test' and event = 'payment_fee_reminder' and body ilike '%ZZ ID card replacement%'), 1,
+  'REMIND emailed');
+create function pg_temp.fee_due(p_charge uuid, p_due date) returns void language plpgsql as $f$ begin
+  perform set_config('skyline.payment_plan', 'on', true);
+  update public.student_invoices set due_date = p_due where id = (select invoice_id from public.finance_fee_charges where id = p_charge);
+  update public.finance_fee_charges set due_date = p_due where id = p_charge;
+  perform set_config('skyline.payment_plan', '', true);
+end $f$;
+select pg_temp.fee_due(pg_temp.v('cf'), pg_temp.today() + 1);
+select pg_temp.put('tick', public.other_fees_reminders_tick()::text);
+select is((select count(*)::int from public.payment_plan_notices where ref = 'other-fee:' || pg_temp.v('cf') || ':' || (pg_temp.today() + 1) || ':before_1d'), 1, 'REMIND 24 hours before');
+select pg_temp.fee_due(pg_temp.v('cf'), pg_temp.today() - 10);
+create function pg_temp.fee_overdue_round() returns void language sql as $f$
+  select public.other_fees_reminders_tick();
+  update public.payment_plan_notices set created_at = created_at - interval '30 days' where ref like 'other-fee:' || pg_temp.v('cf') || ':%';
+$f$;
+select pg_temp.put('tick', public.other_fees_reminders_tick()::text);
+select pg_temp.put('tick', public.other_fees_reminders_tick()::text);
+select is((select count(*)::int from public.payment_plan_notices where ref like 'other-fee:' || pg_temp.v('cf') || ':%:overdue%'), 1, 'REMIND overdue, then spaced (not the next day)');
+update public.payment_plan_notices set created_at = created_at - interval '30 days' where ref like 'other-fee:' || pg_temp.v('cf') || ':%';
+select pg_temp.fee_overdue_round(); select pg_temp.fee_overdue_round();
+select is((select count(*)::int from public.payment_plan_notices where ref like 'other-fee:' || pg_temp.v('cf') || ':%:overdue%') || '|'
+          || (select count(*) from public.qualification_tasks where kind = 'fee_follow_up' and event = 'other-fee:' || pg_temp.v('cf')), '3|0', 'REMIND three overdue reminders');
+select pg_temp.fee_overdue_round(); select pg_temp.fee_overdue_round();
+select is((select count(*)::int from public.payment_plan_notices where ref like 'other-fee:' || pg_temp.v('cf') || ':%:overdue%') || '|'
+          || (select string_agg(t.status || ':' || t.title || ':' || (t.enrolment_id = pg_temp.v('q3')), ',') from public.qualification_tasks t where t.kind = 'fee_follow_up' and t.event = 'other-fee:' || pg_temp.v('cf')),
+  '3|open:Fee overdue: follow up:true', 'REMIND then no fourth reminder: one staff task (Needs action), never twice');
+-- the three sections and the dues
+select is((select string_agg((x->>'key') || ':' || (x->>'balanceCents'), ',' order by x->>'key') from jsonb_array_elements(public.student_fee_summary('e9100000-0000-0000-0000-000000000013')->'sections') x
+           where x->>'key' = 'other'), 'other:' || (select sum(v.balance_cents) from public.student_invoices v join public.finance_fee_charges f on f.invoice_id = v.id where f.student_id = 'e9100000-0000-0000-0000-000000000013'),
+  'SECTIONS Other = the fee charges of the student');
+select is((select (x->>'balanceCents')::bigint from jsonb_array_elements(public.student_fee_summary('e9100000-0000-0000-0000-000000000013')->'sections') x where x->>'key' = 'tuition'),
+  (select coalesce(sum(v.balance_cents), 0)::bigint from public.student_invoices v where v.student_id = 'e9100000-0000-0000-0000-000000000013' and not v.is_void and coalesce(v.kind, 'tuition') = 'tuition'
+     and not v.initial_fee and not exists (select 1 from public.finance_fee_charges f where f.invoice_id = v.id)), 'SECTIONS Tuition = the tuition invoices only');
+select is((public.student_fee_summary('e9100000-0000-0000-0000-000000000013')->>'outstandingCents')::bigint,
+  (select sum(balance_cents)::bigint from public.student_invoices where student_id = 'e9100000-0000-0000-0000-000000000013' and not is_void), 'SECTIONS outstanding = every unpaid invoice');
+select is((select (x->>'overdue') || '|' || (x->>'otherFee') || '|' || (x->>'section') || '|' || (x->>'balanceCents') from jsonb_array_elements(public.student_fee_summary('e9100000-0000-0000-0000-000000000013')->'dues') x
+           where x->>'invoiceId' = (select invoice_id::text from public.finance_fee_charges where id = pg_temp.v('cf'))), 'true|true|other|2500', 'DUES the overdue custom fee is a due outstanding, payable online');
+select is((select (x->>'otherFee') || '|' || (x->>'section') from jsonb_array_elements(public.student_fee_summary('e9100000-0000-0000-0000-000000000013')->'dues') x
+           where x->>'invoiceId' = (select invoice_id::text from public.finance_fee_charges where id = pg_temp.v('fc'))), 'true|other', 'DUES a library fee of another category (reassessment) is an Other fee, payable online too');
+select pg_temp.put('dues13', (public.student_fee_summary('e9100000-0000-0000-0000-000000000013')->'dues')::text);
+select pg_temp.as_user('a9100000-0000-0000-0000-000000000003');
+select is(pg_temp.probe($$select public.student_fee_summary_get('e9100000-0000-0000-0000-000000000013')$$) like 'refused:%', false, 'SECTIONS finance staff (the RTO Manager) read the summary');
+select pg_temp.as_user('a9100000-0000-0000-0000-000000000013');
+select is(public.portal_my_fee_summary()->'dues', (select v::jsonb from t where k = 'dues13'), 'SECTIONS the student reads their own summary');
+select is(pg_temp.probe($$select public.student_fee_summary_get('e9100000-0000-0000-0000-000000000013')$$), 'refused: Finance staff only.', 'SECTIONS a student cannot read the staff summary');
+-- Pay now: the student pays the custom fee's stored balance by card
+select pg_temp.put('cfpay', public.portal_invoice_payment((select invoice_id from public.finance_fee_charges where id = pg_temp.v('cf')))::text);
+select pg_temp.as_postgres();
+select is((select amount_cents || '|' || fee_type || '|' || (plan_id is null) from public.payments where id = pg_temp.v('cfpay')), '2500|other|true', 'PAYNOW the fee''s full balance, fee type other');
+update public.payments set connection_id = pg_temp.v('conn') where id = pg_temp.v('cfpay');
+select public.payment_apply_stripe(pg_temp.v('conn'), 'checkout.session.completed', jsonb_build_object('id', 'cs_test_cf1', 'payment_status', 'paid', 'status', 'complete',
+  'amount_total', 2500, 'payment_intent', 'pi_test_cf1', 'metadata', jsonb_build_object('payment_id', pg_temp.v('cfpay'))));
+select is((select v.balance_cents from public.finance_fee_charges f join public.student_invoices v on v.id = f.invoice_id where f.id = pg_temp.v('cf')), 0::bigint, 'PAYNOW paid: nothing left');
+select pg_temp.put('tick', public.other_fees_reminders_tick()::text);
+select is((select t.status || '|' || t.closed_note from public.qualification_tasks t where t.kind = 'fee_follow_up' and t.event = 'other-fee:' || pg_temp.v('cf')), 'done|Paid (closed by the system)',
+  'REMIND the staff task closes itself once paid');
+select is((select count(*)::int from jsonb_array_elements(public.student_fee_summary('e9100000-0000-0000-0000-000000000013')->'dues') x
+           where x->>'invoiceId' = (select invoice_id::text from public.finance_fee_charges where id = pg_temp.v('cf'))), 0, 'DUES a paid fee is no longer due');
+select pg_temp.as_user('a9100000-0000-0000-0000-000000000013');
+select is(pg_temp.probe(format($$select public.portal_invoice_payment('%s')$$, (select invoice_id from public.finance_fee_charges where id = pg_temp.v('cf')))), 'refused: There is nothing to pay on this invoice.',
+  'PAYNOW nothing more to pay');
+-- a waiver follows 05F (one approval by the RTO Manager or CEO); Pay now waits while it is pending
+select pg_temp.as_user('a9100000-0000-0000-0000-000000000001');
+select lives_ok(format($$select public.finance_fee_admin('waive', '{"id": "%s", "reason": "ZZ goodwill"}')$$, pg_temp.v('cf2')), 'WAIVE asked');
+select pg_temp.as_user('a9100000-0000-0000-0000-000000000013');
+select is(pg_temp.probe(format($$select public.portal_invoice_payment('%s')$$, (select invoice_id from public.finance_fee_charges where id = pg_temp.v('cf2')))),
+  'refused: A waiver of this fee is waiting for a decision: pay it once it is decided.', 'PAYNOW not while a waiver is pending');
+select pg_temp.as_user('a9100000-0000-0000-0000-000000000003');
+select lives_ok(format($$select public.finance_approval_decide('%s', 'approve')$$, pg_temp.appr('fee_waiver', pg_temp.v('cf2'))), 'WAIVE the RTO Manager approves');
+select pg_temp.as_postgres();
+select is((select f.status || '|' || v.balance_cents from public.finance_fee_charges f join public.student_invoices v on v.id = f.invoice_id where f.id = pg_temp.v('cf2')), 'waived|0', 'WAIVE credited in full');
 
 -- ---------------------------------------------------------------- 9. enrolment changes (05C) and bad debt (05E)
 select pg_temp.as_user('a9100000-0000-0000-0000-000000000001');

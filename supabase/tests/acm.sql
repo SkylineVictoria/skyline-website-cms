@@ -7,7 +7,7 @@ do $hosted_guard$ begin if (select system_identifier from pg_control_system()) =
 -- denial, the CEO's cross-agency reassignment (RTO Manager then CEO) and the client clarifications of 10 Dec (Q2 recovery authority,
 -- Q3 cycles and invoice terms, Q4 AUD, Q10 Standard 4 previous-study rule with its own UAT cases). Fixtures only; rolled back.
 -- Run: node scripts/lab/staff-lab.mjs sql
-select plan(329);
+select plan(337);
 
 create temp table t(k text primary key, v text);
 grant all on t to public;
@@ -864,6 +864,8 @@ update public.agency_onboarding set signed_at = '2026-01-02 10:00+11' where id::
 -- ACM-AGREEMENTS-ESIGN: the agency's own signature is not an agreement in force; the version comes when SLIT has signed too (status 'signed')
 select is((select count(*)::int from public.acm_agreements where agency_id::text like 'c8a00000-0000-0000-0000-00000000000_' and onboarding_id::text like 'c9a00000-%'), 0,
   'ESIGN the agency signing its P06 alone makes no agreement version (SLIT has not signed)');
+-- INITIAL-FEES part 2: agency F chose "Commission on: Tuition + non-tuition" in its F04 / P06 terms
+update public.agency_onboarding set commission_on = 'tuition_non_tuition' where id = 'c9a00000-0000-0000-0000-000000000006';
 update public.agency_onboarding set status = 'signed' where id::text like 'c9a00000-%';
 select is((select count(*)::int from public.acm_agreements where onboarding_id::text like 'c9a00000-%' and base_status = 'active'), 3, 'ESIGN a fully signed P06 creates and activates its agreement version');
 select is((select string_agg(distinct recovery_authority, ',') from public.acm_agreements where onboarding_id::text like 'c9a00000-%'), 'unclear', 'ESIGN the P06 (April 2026) has no recovery clause: recovery stays unclear (Business Rule)');
@@ -873,14 +875,26 @@ select is((select rv.status || ':' || c.percent from public.acm_rate_versions rv
   where rv.agency_id = 'c8a00000-0000-0000-0000-000000000005'), 'confirmed:35.00', 'CEO 10 Dec a signed F04 without a % gets the default 35% tuition, confirmed');
 select is((select string_agg(c.category || '=' || c.enabled || '/' || c.percent, ',' order by c.category) from public.acm_rate_versions rv join public.acm_rate_categories c on c.rate_version_id = rv.id
   where rv.agency_id = 'c8a00000-0000-0000-0000-000000000004'), 'enrolment=false/0.00,material=false/0.00,tuition=true/30.00', 'CEO 10 Dec commission on tuition only: enrolment and material off');
+select is((select rv.commission_on || ':' || string_agg(c.category || '=' || c.enabled || '/' || c.percent, ',' order by c.category) from public.acm_rate_versions rv join public.acm_rate_categories c on c.rate_version_id = rv.id
+  where rv.agency_id = 'c8a00000-0000-0000-0000-000000000006' group by rv.commission_on), 'tuition_non_tuition:enrolment=true/35.00,material=true/35.00,tuition=true/35.00',
+  'COMMISSION-ON the signed agreement "Tuition + non-tuition" seeds enrolment and material at the tuition percentage');
+select is((select string_agg(distinct commission_on, ',') from public.acm_rate_versions where agency_id = 'c8a00000-0000-0000-0000-000000000004'), 'tuition', 'COMMISSION-ON no choice: tuition only');
+select throws_ok($$update public.acm_rate_versions set commission_on = 'tuition_non_tuition' where agency_id = 'c8a00000-0000-0000-0000-000000000004'$$, '23514', null,
+  'COMMISSION-ON a confirmed rate keeps its basis (a change is a new rate version)');
 select is((select status || ':' || treatment from public.acm_tax_profiles where agency_id = 'c8a00000-0000-0000-0000-000000000004'), 'verified:exclusive', 'CEO 10 Dec the F04 GST exclusive choice is seeded VERIFIED');
 select is((select status || ':' || treatment from public.acm_tax_profiles where agency_id = 'c8a00000-0000-0000-0000-000000000006'), 'verified:na', 'CEO 10 Dec an F04 "not GST registered" answer is seeded VERIFIED (no GST)');
 select is((select status from public.acm_tax_profiles where agency_id = 'c8a00000-0000-0000-0000-000000000005'), 'draft', 'a F04 without a GST choice stays pending accountant confirmation');
 select throws_ok($$insert into public.acm_rate_categories(rate_version_id, category, enabled, percent) select id, 'material', true, 5 from public.acm_rate_versions where agency_id = 'c8a00000-0000-0000-0000-000000000004'$$,
-  '23514', null, 'CEO 10 Dec material fees are never commissionable (database)');
+  '23514', null, 'COMMISSION-ON material fees are not commissionable on a tuition-only rate (database)');
 select pg_temp.as_user(pg_temp.v('u_ceo'));
-select matches(pg_temp.probe($$select public.acm_rate_save('c8a00000-0000-0000-0000-000000000004', '{"effectiveFrom": "2026-06-01", "reason": "x", "categories": {"tuition": {"enabled": true, "percent": 30}, "enrolment": {"enabled": true, "percent": 10}}}')$$),
-  '^refused: Commission is on tuition fees only', 'CEO 10 Dec a later rate change cannot make enrolment fees commissionable');
+select pg_temp.put('rvE', public.acm_rate_save('c8a00000-0000-0000-0000-000000000004', '{"effectiveFrom": "2026-06-01", "reason": "x", "categories": {"tuition": {"enabled": true, "percent": 30}, "enrolment": {"enabled": true, "percent": 10}}}')->>'id');
+select is((select string_agg(c.category || '=' || c.enabled, ',' order by c.category) from public.acm_rate_categories c where c.rate_version_id = pg_temp.v('rvE')), 'enrolment=false,material=false,tuition=true',
+  'COMMISSION-ON a new rate keeps the basis in force (tuition only): a category tick cannot make enrolment fees commissionable');
+select pg_temp.put('rvE2', public.acm_rate_save('c8a00000-0000-0000-0000-000000000004', '{"effectiveFrom": "2026-07-01", "reason": "New agreement terms", "commissionOn": "tuition_non_tuition", "categories": {"tuition": {"enabled": true, "percent": 30}}}')->>'id');
+select is((select r.commission_on || ':' || string_agg(c.category || '=' || c.enabled || '/' || c.percent, ',' order by c.category) from public.acm_rate_versions r join public.acm_rate_categories c on c.rate_version_id = r.id
+  where r.id = pg_temp.v('rvE2') group by r.commission_on), 'tuition_non_tuition:enrolment=true/30.00,material=true/30.00,tuition=true/30.00', 'COMMISSION-ON the CEO sets a new rate version on tuition + non-tuition');
+select matches(pg_temp.probe($$select public.acm_rate_save('c8a00000-0000-0000-0000-000000000004', '{"effectiveFrom": "2026-07-01", "reason": "x", "commissionOn": "all", "categories": {"tuition": {"enabled": true, "percent": 30}}}')$$),
+  '^refused: Choose the commission basis', 'COMMISSION-ON only the two choices');
 select pg_temp.as_postgres();
 -- client Q3 / Q4: monthly cutoff = last calendar day; rolling 30-day reporting per agreement; first business day reminder; AUD only
 select is(public.acm_cycle('c8a00000-0000-0000-0000-000000000005', '2027-02-14')->>'end', '2027-02-28', 'Q3 monthly cycle: cutoff on the last calendar day of the month');
@@ -970,7 +984,13 @@ select is((select public.acm_agreement_status(a) from public.acm_agreements a wh
 select pg_temp.as_user(pg_temp.v('u_admin'));
 select pg_temp.put('ren2', public.acm_agreement_renewal_start('c8a00000-0000-0000-0000-000000000009')->>'onboardingId');
 select pg_temp.as_postgres();
+select is((select coalesce(commission_on, 'none') from public.agency_onboarding where id = pg_temp.v('ren2')), 'tuition', 'COMMISSION-ON a renewal starts from the basis in force');
+update public.agency_onboarding set commission_percent = 32, commission_on = 'tuition_non_tuition' where id = pg_temp.v('ren2');
 update public.agency_onboarding set stage = 'agreement_signed', status = 'signed', signed_at = now() where id = pg_temp.v('ren2');
+select is((select r.status || ':' || r.scope || ':' || r.commission_on || ':' || (r.effective_from = pg_temp.today() + 731) || ':' || string_agg(c.category || '=' || c.percent, ',' order by c.category)
+  from public.acm_rate_versions r join public.acm_rate_categories c on c.rate_version_id = r.id where r.agency_id = 'c8a00000-0000-0000-0000-000000000009' and r.source = 'f04'
+  group by r.id), 'confirmed:new:tuition_non_tuition:true:enrolment=32.00,material=32.00,tuition=32.00',
+  'COMMISSION-ON the signed renewal of an agency without a rate seeds its first rate from the renewal terms');
 select is((select a.version || ':' || a.base_status || ':' || (a.renewal_of = pg_temp.v('agI2')) || ':' || (a.start_date = pg_temp.today() + 731) from public.acm_agreements a where a.onboarding_id = pg_temp.v('ren2')),
   '4:active:true:true', 'ESIGN the signed renewal P06 creates the next version, starting the day after the current one ends');
 select ok((select activated_at is not null from public.agency_onboarding where id = pg_temp.v('ren2')), 'ESIGN a signed renewal needs no Activate (the business is already active)');
@@ -1206,5 +1226,15 @@ select pg_temp.as_postgres();
 update public.agency_onboarding set stage = 'agreement_signed', status = 'signed', signed_at = now() where id = pg_temp.v('renR');
 select is((select version from public.acm_agreements where onboarding_id = pg_temp.v('renR')), 3, 'PERIOD a version number taken meanwhile is not reused: the next one');
 
+-- INITIAL-FEES part 2: a later signed renewal with other terms starts a new confirmed rate version (scope existing) from its start
+select pg_temp.as_user(pg_temp.v('u_admin'));
+select pg_temp.put('ren3', public.acm_agreement_renewal_start('c8a00000-0000-0000-0000-000000000009')->>'onboardingId');
+select pg_temp.as_postgres();
+update public.agency_onboarding set commission_percent = 40, commission_on = 'tuition' where id = pg_temp.v('ren3');
+update public.agency_onboarding set stage = 'agreement_signed', status = 'signed', signed_at = now() where id = pg_temp.v('ren3');
+select is((select r.status || ':' || r.scope || ':' || r.commission_on || ':' || string_agg(c.category || '=' || c.enabled || '/' || c.percent, ',' order by c.category)
+  from public.acm_rate_versions r join public.acm_rate_categories c on c.rate_version_id = r.id
+  where r.agency_id = 'c8a00000-0000-0000-0000-000000000009' and r.source = 'f04' and r.reason like 'From the signed renewal%' group by r.id), 'confirmed:existing:tuition:enrolment=false/0.00,material=false/0.00,tuition=true/40.00',
+  'COMMISSION-ON a signed renewal with other terms starts a new confirmed rate version (all enrolments) from its start');
 select * from finish();
 rollback;

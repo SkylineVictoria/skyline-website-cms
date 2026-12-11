@@ -7,7 +7,7 @@ do $hosted_guard$ begin if (select system_identifier from pg_control_system()) =
 -- denial, the CEO's cross-agency reassignment (RTO Manager then CEO) and the client clarifications of 10 Dec (Q2 recovery authority,
 -- Q3 cycles and invoice terms, Q4 AUD, Q10 Standard 4 previous-study rule with its own UAT cases). Fixtures only; rolled back.
 -- Run: node scripts/lab/staff-lab.mjs sql
-select plan(273);
+select plan(284);
 
 create temp table t(k text primary key, v text);
 grant all on t to public;
@@ -569,7 +569,7 @@ select is((select eligibility_status || ':' || hold_reason from pg_temp.txn('alt
 select pg_temp.as_user(pg_temp.v('u_ceo'));
 select public.acm_rate_confirm(pg_temp.v('rvB'), null, null);
 select pg_temp.as_postgres();
-select is((select eligibility_status || ':' || hold_reason from pg_temp.txn('alt3')), 'held:Tax profile pending accountant confirmation', 'tax settings stay "pending accountant confirmation" until verified');
+select is((select eligibility_status || ':' || hold_reason from pg_temp.txn('alt3')), 'held:GST choice pending: the CEO sets it with the commission rate', 'a rate without a GST choice stays held until the GST choice is set');
 select pg_temp.as_user(pg_temp.v('u_acct'));
 select public.acm_tax_verify(pg_temp.v('txB'), 'ABN Lookup: no GST registration');
 select pg_temp.as_postgres();
@@ -972,6 +972,39 @@ select public.acm_agreement_extend(pg_temp.v('agA'), pg_temp.today() + 2000, 'Re
 select matches(pg_temp.probe(format($$select public.acm_agreement_extension_letter(%L, gen_random_uuid())$$, pg_temp.s('agA'))), '^refused: The letter is not this agency', 'ESIGN only the agency''s extension letter is linked');
 select pg_temp.as_user(pg_temp.v('u_admin'));
 select matches(pg_temp.probe(format($$select public.acm_agreement_extension_letter(%L, gen_random_uuid())$$, pg_temp.s('agA'))), '^refused: ', 'ESIGN only the CEO links the extension letter');
+select pg_temp.as_postgres();
+
+-- ================================================================================================ ACM-DRAWER-SIMPLIFY (owner 2026-12-11)
+-- the GST choice is set by the CEO with the rate (like the F04) and becomes the verified tax profile used by acm_calc
+select is((select string_agg(distinct coalesce(gst_treatment, 'none'), ',') from public.acm_rate_versions where agency_id = 'c8a00000-0000-0000-0000-000000000004' and source = 'f04'), 'exclusive', 'SIMPLIFY a rate seeded from the F04 carries its GST choice');
+select pg_temp.as_user(pg_temp.v('u_ceo'));
+select matches(pg_temp.probe($$select public.acm_rate_save('c8a00000-0000-0000-0000-000000000009', jsonb_build_object('effectiveFrom', current_date, 'reason', 'x', 'gst', 'exclusive', 'categories', '{"tuition": {"enabled": true, "percent": 30}}'::jsonb))$$),
+  '^refused: A GST-registered agency needs its ABN', 'SIMPLIFY GST inclusive / exclusive needs the agency''s ABN');
+select matches(pg_temp.probe($$select public.acm_rate_save('c8a00000-0000-0000-0000-000000000009', jsonb_build_object('effectiveFrom', current_date, 'reason', 'x', 'gst', 'maybe'))$$),
+  '^refused: Choose whether the commission is GST inclusive', 'SIMPLIFY the GST choice is one of the three F04 answers');
+select pg_temp.put('rvI', public.acm_rate_save('c8a00000-0000-0000-0000-000000000009', jsonb_build_object('effectiveFrom', pg_temp.today(), 'reason', 'Agreement: 30% tuition, not GST registered', 'gst', 'na', 'confirm', true,
+  'categories', '{"tuition": {"enabled": true, "percent": 30}}'::jsonb))->>'id');
+select pg_temp.as_postgres();
+select is((select status || ':' || source || ':' || treatment || ':' || (effective_from = pg_temp.today()) from public.acm_tax_profiles where agency_id = 'c8a00000-0000-0000-0000-000000000009' and source = 'ceo'), 'verified:ceo:na:true',
+  'SIMPLIFY confirming the rate saves its GST choice as the verified tax profile (no Accountant step)');
+select pg_temp.as_user(pg_temp.v('u_ceo'));
+select public.acm_rate_save('c8a00000-0000-0000-0000-000000000009', jsonb_build_object('effectiveFrom', pg_temp.today() + 10, 'reason', 'Same GST, 32%', 'gst', 'na', 'confirm', true, 'categories', '{"tuition": {"enabled": true, "percent": 32}}'::jsonb));
+select pg_temp.as_postgres();
+select is((select count(*)::int from public.acm_tax_profiles where agency_id = 'c8a00000-0000-0000-0000-000000000009' and source = 'ceo'), 1, 'SIMPLIFY the same GST choice adds no tax profile version');
+select pg_temp.as_user(pg_temp.v('u_ceo'));
+select public.acm_rate_save(pg_temp.v('A'), jsonb_build_object('effectiveFrom', pg_temp.today(), 'reason', 'Agency now quotes GST inclusive', 'gst', 'inclusive', 'confirm', true, 'categories', '{"tuition": {"enabled": true, "percent": 25}}'::jsonb));
+select pg_temp.as_postgres();
+select is((public.acm_tax_for(pg_temp.v('A'), pg_temp.today())).treatment || ':' || (public.acm_tax_for(pg_temp.v('A'), pg_temp.today())).abn, 'inclusive:51824753556',
+  'SIMPLIFY a changed GST choice is a new verified tax profile from the rate''s start, keeping the ABN');
+select is((select effective_to from public.acm_tax_profiles where id = pg_temp.v('txA')), pg_temp.today() - 1, 'SIMPLIFY the previous tax profile ends the day before');
+-- History (Users & logs): newest first, filterable by type, staff only
+select pg_temp.as_user(pg_temp.v('u_acct'));
+select ok((select bool_and(h->>'type' = 'rate') and count(*) >= 3 from jsonb_array_elements(public.acm_agency_history('c8a00000-0000-0000-0000-000000000009', 'rate')) h), 'SIMPLIFY History filtered by type: the rate changes');
+select ok((select count(*) filter (where h->>'type' = 'agreement') > 0 and count(*) filter (where h->>'type' = 'rate') > 0 from jsonb_array_elements(public.acm_agency_history('c8a00000-0000-0000-0000-000000000009')) h),
+  'SIMPLIFY History: agreement versions and rate changes together');
+select ok((select (public.acm_agency_history('c8a00000-0000-0000-0000-000000000009')->0->>'at') >= (public.acm_agency_history('c8a00000-0000-0000-0000-000000000009')->-1->>'at')), 'SIMPLIFY History newest first');
+select pg_temp.as_user(pg_temp.v('u_editor'));
+select matches(pg_temp.probe($$select public.acm_agency_history('c8a00000-0000-0000-0000-000000000009')$$), '^refused: Commission data is for SLIT finance roles', 'SIMPLIFY History refused without a commission role');
 select pg_temp.as_postgres();
 
 select * from finish();

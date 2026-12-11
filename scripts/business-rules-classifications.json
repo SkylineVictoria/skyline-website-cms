@@ -8194,6 +8194,124 @@
   },
   {
     "type": "technical",
+    "id": "assign-change-batch",
+    "reason": "ASSIGN-CHANGE-BATCH (owner 2026-12-11): Change batch in the student drawer refreshes the weekly grid; Add to batch keeps the Units step when there is more than one Regular batch. Display only, no configurable value.",
+    "fingerprints": [
+      "3b6311a747552501931fed2cf9b7c2ce4c8b1c9e5ad3691b02dcc94d1962f6c6"
+    ]
+  },
+  {
+    "type": "technical",
+    "id": "assign-batch-cards",
+    "reason": "ASSIGN-BATCH-CARDS (owner 2026-12-11): Assign batch shows every Regular batch with its class week (Mon-Sun, free days marked) and its next 3 starts; a batch waiting for students shows its basic calendar. Display only, no configurable value.",
+    "fingerprints": [
+      "aa1076fff16a31ae1727a594af44577c4e981d9499633ced8330e51fbcd1f98b",
+      "1c72cbcc803b74f470bae85a11728747b609c56ea52e1a2fdadf7cda20f18420",
+      "e8182605089f18e663cfe3e0af9abf702a881efd3a86dc8e2ff91cfb3f5e703a",
+      "5f0bca8ebd355d7c5374e80d254b00639810d9eb1b98b0c48f34bc9eed5472cf"
+    ]
+  },
+  {
+    "type": "technical",
+    "id": "waiting-batch-calendar",
+    "reason": "WAITING-BATCH-CALENDAR (owner 2026-12-11): a Regular batch waiting for its first student shows its planned week (free days marked) and next units under the Not active note. Display only, no configurable value.",
+    "fingerprints": [
+      "d956e1e2dc0ed4e4e6ebf7b92ebbd960518193370d9ac09e540ed3618cc4b2e5",
+      "c0779461537564ce991e7213038d5d53230a3a4f739ccbecc9e08d681a3da9ff"
+    ]
+  },
+  {
+    "type": "technical",
+    "id": "student-lean-view",
+    "reason": "STUDENT-LEAN-VIEW (owner 2026-12-11): the student record shows the name once, a Study box (Qualifications, batches with Change batch, next class), one line for unfinished applications, four tabs and a More menu; NO-CLASSES-WEEK saves a box with no booked class into the batch week. Layout and existing calls only, no configurable value.",
+    "fingerprints": [
+      "d8a04cdc69507ed692bf92df6e7eee694dea8c7233aa332113a67d6a2419b5a8",
+      "f5fc726d77138b2b8d1b84fa79575b1a411362320b34cbe183cebbb3173b0585",
+      "e48f0b8baab254dcb7622f9cb5ab5a955864ed22be5ecdfd568cd1d9d0f0132e",
+      "bdcf2c7a65d7d6e79804b07c76fa07a65199e91d39400d7618f5caa3f8524301",
+      "6ce5a38d8bc32d118d939bf33fc97d4f4ef0cbf7ca2688e976fc47067d99dc67",
+      "5901c03852db73a2396bfa9f89309aba40cfa59a1f6d2c0f65255e0e653b1f61",
+      "fa901f1d11bff776234e2fb264620fe7d339ee71f9473c7ed09d63af1c352ea6",
+      "5ccc9ce26d0847ffd327d08aeada120effa581d596fc4048a588f52c332455ac",
+      "0e08a34a4c3aa4b41c6ceff6388cf43929cb56b8b96dda5c65352219d1bd2af3"
+    ]
+  },
+  {
+    "type": "technical",
+    "id": "new-batch-from-scratch",
+    "reason": "NEW-BATCH-FROM-SCRATCH + SUGGEST-FREE-STAFF (owner 2026-12-11): an extra batch is made with name and seats only and builds its classes from its own week on its unit runs (breaks skipped, a cycle shares days in turn, as regular_batch_rebuild); the weekly timetable suggests a free trainer and room per picked box and shows busy in grey. No configurable value.",
+    "fingerprints": [
+      "4079be56fdaaeb5c53b6b105adee07c6900753223c741ecc306e1390dc394650",
+      "e2722ab311115c47359d3de8a8095dd274b8b0c7f3ff087bdb722a9575efe8fc",
+      "e4ab0f3d2a2bc5c477fdbe92e3b4d5fc0089b9bf79eb408aeb053293cef45910",
+      "5cf146a071e4329106804b4f89b4ce15cec6535236c4c364d7a1b08604fffb03",
+      "ab2ae73616f299e622c4f960ac00430e7383df120379e941a340aa5f824331c5",
+      "a269029e28cb5dc74dfc20d3e7c1057e125cc6b54a03d87db8e07c1b952f9e5e",
+      "34c8090eeebb11af6d4e9db04117fe62076f49dc11811ca804d3c178f7b4f410",
+      "0e7a6bef8d62ace6d8a9526027db26606b842090bbcb90b335bcbaec953ca3d2",
+      "d7f0466317a8383e9b3ca92da66e75112dc76e64dea83aa79c6964de6e6dd11e",
+      "ef93e913d760d188cbcb016173e729ee4acb5cae08e98ed1ec47911f1cb6bd18",
+      "4c90382a27c410b6235bbac447afc7002ad3d5a54d52acedcf0b699a8a84683e",
+      "e1a7f8ffe2b55b8f0a40a6acc90223bf61a9ba9b4a4cd09bc2763fb6470ae07c",
+      "f2a338bcd465e921dad238fd0342b2cc9ee7e1a25e63d6f692c4d2e5554ff2ab",
+      "674029d2ec1609af0bba8459345b417114624bc5d7ddc5ed595292273ce1dbc0",
+      "1fce4f39fb9367463bb147eb2587964622c936f6b13f24ec517f2f6ebd00538f",
+      "fda9e7b5999299bb0cc399d264492ce37f9ebb06af6275c5562b5ffcc37102a4",
+      "a12dc3b34760b565b08921bb5fcb899780c8f6ea0038707626b0f4a787d4b89c",
+      "0e59e0970353e91577d118da8458378cb2b2f0d4219262a49f01a24bc74d4073",
+      "143bf798542290a9886f06d9275ae57838135d37b3a1cfc76862322cd5953249",
+      "46c0e7f4fb15c5542792c13cee39b29028b7b9a6c47ea35ad3fa22282edd7c50",
+      "5d316344f83a9ac6b96f0a75bfe7116d4d3d07061f2cbb84044afb7d18e2a2bc",
+      "bd100e0449081258cd3ec7506a48e58a65b2f1660fa9dd1f7fd03c821dd485bb",
+      "c313a5bd6580141f34e13ccf624154d4f46ecdacfcaf92e26c47be7f50977ff9",
+      "06038afcdadbf6fb5f79502e2813a90fe7f58ec833df9f9273dbe2cf3782992f",
+      "4de79deecf9b48b23b664c8372fdf7eb4c440cf1c3acba544a1b71aaccb9b2f8",
+      "d07b509ad596a4d0bfcfbe2888165084addd985e950e850447fff3b412bda1e4",
+      "cef46266f62c9c7e350288f3219ba2b0ae04a9b68a4c665c0b8cd580045fb757",
+      "8292abe9054eaa24541b4544585841fcf7aaeceb5fea9f5aa96ecef9b19723b8",
+      "5b5bc5d87101407eb456a5db60b099a127cf38377a9ce2c4baeffdeed7fb634c",
+      "81ec5549cb8f199c5078bc3235dd2f4337dc6833de2770aa7646cc3658000980",
+      "e4a9d691de5198319c27cedf00215f885dfcf0f2e7597821bbe3e1de175f3d18",
+      "3108aeea7c914d80a6f34392e2e99bab9100dae9c69cb628e03fea7c80e363d5",
+      "b1ab8997c885c351364faad40856bdda150d7c0fbffa04e357b87c00b2068b29",
+      "61d78f3938883bbb06dedc673c9eb540a1a9dbbc0b52b188fa5c947144ce1472",
+      "80f6f9dcb34f342b1151122f614a54b353f0e48c09f5f93fe20fa44b89c83728",
+      "9dc8bda4dd7b882026ed7f2e4090e1761dd982bdc66b22cad2ddb6ce79eca74a",
+      "5b3bd03ba96f2a70edba10889893fb7e80c38cac67553245553256cd88c8b5c5",
+      "3ed3572b46e5ac4a16c679c3b9a637127781cdb472989eea6ce3bb82553381d2",
+      "9d9196037190fafe20e999300d463c10fba14b0b86abe281147e81d669da6f8c",
+      "a8b240076a295da02410267cd3912a9049d5d5a28e9b472d661776b481a00b10"
+    ]
+  },
+  {
+    "type": "technical",
+    "id": "change-to-waiting-batch",
+    "reason": "CHANGE-TO-WAITING-BATCH (owner 2026-12-11): Change batch offers a Regular / PreReq batch waiting for its first student once its week has a trainer and room on every class time; the student wakes it and the batch takes its trainer and room from its week. No configurable value.",
+    "fingerprints": [
+      "d79aca32539215cbde1bb51934cc2475135fe1fdfa70c6077cb6c7ee9fa83465",
+      "4372420b82cb7231cfbe248d217478d34bdb311a0195b2e8fe662b7add04c417",
+      "50eb91f88e4c4b242460aa4d06be06aa98bb7bf674f790ab1ef7b2ac5d95169c",
+      "332157a3ff192e63acdb3495117134d70f989d47bae16238575acd7ec08f1742",
+      "c2fc63a15ed9c61b841a61e16ad05d95db4b316da9e54dd601765132acca883b",
+      "1b6ce4e41e34803145cbb523357961486e7cccdbbd72480c583036d5bc26374e",
+      "2bb639b33bf97f148c566629235e00f39eea1598689e6665850e824235e661f6",
+      "1009050f065164f460c03f3392d41487b947f01ec77e5895e2fb06337329b2ba",
+      "72408871177d3141004fd2915deb131be977704e4af057c865b0f81dc0d348b2",
+      "cbe75ee2fd08e28329e67db035221d569c56cb99ab24614a24256893e7995c6f",
+      "b927365a21539a571dc667eedcc4d618800ab5e49b157e9f95a6ff6a4638840c"
+    ]
+  },
+  {
+    "type": "technical",
+    "id": "confirm-waiting-times",
+    "reason": "CONFIRM-WAITING-TIMES (owner 2026-12-11): the Change batch window opens a waiting batch's Session weekly timetable (suggested free trainer and room) and picks the batch once its times are confirmed. Existing calls only, no configurable value.",
+    "fingerprints": [
+      "9fd7b1fe39c6fd8c338fc65f975338f44cad64cee37f7361b15de91f62c5c10b",
+      "d6b475aeb5a1ed597a8a34966e50fd01722307a3e972810084f93ab471a9d0d2"
+    ]
+  },
+  {
+    "type": "technical",
     "id": "acm-ceo-answers",
     "reason": "ACM CEO answers (10 Dec 2026): commission on tuition only (enrolment / material never commissionable, database trigger), the signed F04 / P06 rate (default Business Rule acm.default_commission_percent, 35%) and GST choice seeded confirmed / verified; RTO Managers who are CMS Editors open commission drawers (the database checks every read and action).",
     "fingerprints": [
@@ -8460,125 +8578,57 @@
       "d5d51d3e539a90d0a53d539672621e6c0dc061f7c2fa17c87c56197bebc34b5a",
       "d0a4e798dd71bde79622cdf532e2f1123a3a1019ac7d4e7c081f9847833686bd",
       "8370e62f7f895c1169909fe63c23a26829e606d21e6cc385dc54d583693b4c0e",
-      "41b5a6ca2a92d11b2db6cac8d139cebead939fd1d77376fda9d264cc0c295db5"
-    ]
-  },
-  {
-    "type": "technical",
-    "id": "assign-change-batch",
-    "reason": "ASSIGN-CHANGE-BATCH (owner 2026-12-11): Change batch in the student drawer refreshes the weekly grid; Add to batch keeps the Units step when there is more than one Regular batch. Display only, no configurable value.",
-    "fingerprints": [
-      "3b6311a747552501931fed2cf9b7c2ce4c8b1c9e5ad3691b02dcc94d1962f6c6"
-    ]
-  },
-  {
-    "type": "technical",
-    "id": "assign-batch-cards",
-    "reason": "ASSIGN-BATCH-CARDS (owner 2026-12-11): Assign batch shows every Regular batch with its class week (Mon-Sun, free days marked) and its next 3 starts; a batch waiting for students shows its basic calendar. Display only, no configurable value.",
-    "fingerprints": [
-      "aa1076fff16a31ae1727a594af44577c4e981d9499633ced8330e51fbcd1f98b",
-      "1c72cbcc803b74f470bae85a11728747b609c56ea52e1a2fdadf7cda20f18420",
-      "e8182605089f18e663cfe3e0af9abf702a881efd3a86dc8e2ff91cfb3f5e703a",
-      "5f0bca8ebd355d7c5374e80d254b00639810d9eb1b98b0c48f34bc9eed5472cf"
-    ]
-  },
-  {
-    "type": "technical",
-    "id": "waiting-batch-calendar",
-    "reason": "WAITING-BATCH-CALENDAR (owner 2026-12-11): a Regular batch waiting for its first student shows its planned week (free days marked) and next units under the Not active note. Display only, no configurable value.",
-    "fingerprints": [
-      "d956e1e2dc0ed4e4e6ebf7b92ebbd960518193370d9ac09e540ed3618cc4b2e5",
-      "c0779461537564ce991e7213038d5d53230a3a4f739ccbecc9e08d681a3da9ff"
-    ]
-  },
-  {
-    "type": "technical",
-    "id": "student-lean-view",
-    "reason": "STUDENT-LEAN-VIEW (owner 2026-12-11): the student record shows the name once, a Study box (Qualifications, batches with Change batch, next class), one line for unfinished applications, four tabs and a More menu; NO-CLASSES-WEEK saves a box with no booked class into the batch week. Layout and existing calls only, no configurable value.",
-    "fingerprints": [
-      "d8a04cdc69507ed692bf92df6e7eee694dea8c7233aa332113a67d6a2419b5a8",
-      "f5fc726d77138b2b8d1b84fa79575b1a411362320b34cbe183cebbb3173b0585",
-      "e48f0b8baab254dcb7622f9cb5ab5a955864ed22be5ecdfd568cd1d9d0f0132e",
-      "bdcf2c7a65d7d6e79804b07c76fa07a65199e91d39400d7618f5caa3f8524301",
-      "6ce5a38d8bc32d118d939bf33fc97d4f4ef0cbf7ca2688e976fc47067d99dc67",
-      "5901c03852db73a2396bfa9f89309aba40cfa59a1f6d2c0f65255e0e653b1f61",
-      "fa901f1d11bff776234e2fb264620fe7d339ee71f9473c7ed09d63af1c352ea6",
-      "5ccc9ce26d0847ffd327d08aeada120effa581d596fc4048a588f52c332455ac",
-      "0e08a34a4c3aa4b41c6ceff6388cf43929cb56b8b96dda5c65352219d1bd2af3"
-    ]
-  },
-  {
-    "type": "technical",
-    "id": "new-batch-from-scratch",
-    "reason": "NEW-BATCH-FROM-SCRATCH + SUGGEST-FREE-STAFF (owner 2026-12-11): an extra batch is made with name and seats only and builds its classes from its own week on its unit runs (breaks skipped, a cycle shares days in turn, as regular_batch_rebuild); the weekly timetable suggests a free trainer and room per picked box and shows busy in grey. No configurable value.",
-    "fingerprints": [
-      "4079be56fdaaeb5c53b6b105adee07c6900753223c741ecc306e1390dc394650",
-      "e2722ab311115c47359d3de8a8095dd274b8b0c7f3ff087bdb722a9575efe8fc",
-      "e4ab0f3d2a2bc5c477fdbe92e3b4d5fc0089b9bf79eb408aeb053293cef45910",
-      "5cf146a071e4329106804b4f89b4ce15cec6535236c4c364d7a1b08604fffb03",
-      "ab2ae73616f299e622c4f960ac00430e7383df120379e941a340aa5f824331c5",
-      "a269029e28cb5dc74dfc20d3e7c1057e125cc6b54a03d87db8e07c1b952f9e5e",
-      "34c8090eeebb11af6d4e9db04117fe62076f49dc11811ca804d3c178f7b4f410",
-      "0e7a6bef8d62ace6d8a9526027db26606b842090bbcb90b335bcbaec953ca3d2",
-      "d7f0466317a8383e9b3ca92da66e75112dc76e64dea83aa79c6964de6e6dd11e",
-      "ef93e913d760d188cbcb016173e729ee4acb5cae08e98ed1ec47911f1cb6bd18",
-      "4c90382a27c410b6235bbac447afc7002ad3d5a54d52acedcf0b699a8a84683e",
-      "e1a7f8ffe2b55b8f0a40a6acc90223bf61a9ba9b4a4cd09bc2763fb6470ae07c",
-      "f2a338bcd465e921dad238fd0342b2cc9ee7e1a25e63d6f692c4d2e5554ff2ab",
-      "674029d2ec1609af0bba8459345b417114624bc5d7ddc5ed595292273ce1dbc0",
-      "1fce4f39fb9367463bb147eb2587964622c936f6b13f24ec517f2f6ebd00538f",
-      "fda9e7b5999299bb0cc399d264492ce37f9ebb06af6275c5562b5ffcc37102a4",
-      "a12dc3b34760b565b08921bb5fcb899780c8f6ea0038707626b0f4a787d4b89c",
-      "0e59e0970353e91577d118da8458378cb2b2f0d4219262a49f01a24bc74d4073",
-      "143bf798542290a9886f06d9275ae57838135d37b3a1cfc76862322cd5953249",
-      "46c0e7f4fb15c5542792c13cee39b29028b7b9a6c47ea35ad3fa22282edd7c50",
-      "5d316344f83a9ac6b96f0a75bfe7116d4d3d07061f2cbb84044afb7d18e2a2bc",
-      "bd100e0449081258cd3ec7506a48e58a65b2f1660fa9dd1f7fd03c821dd485bb",
-      "c313a5bd6580141f34e13ccf624154d4f46ecdacfcaf92e26c47be7f50977ff9",
-      "06038afcdadbf6fb5f79502e2813a90fe7f58ec833df9f9273dbe2cf3782992f",
-      "4de79deecf9b48b23b664c8372fdf7eb4c440cf1c3acba544a1b71aaccb9b2f8",
-      "d07b509ad596a4d0bfcfbe2888165084addd985e950e850447fff3b412bda1e4",
-      "cef46266f62c9c7e350288f3219ba2b0ae04a9b68a4c665c0b8cd580045fb757",
-      "8292abe9054eaa24541b4544585841fcf7aaeceb5fea9f5aa96ecef9b19723b8",
-      "5b5bc5d87101407eb456a5db60b099a127cf38377a9ce2c4baeffdeed7fb634c",
-      "81ec5549cb8f199c5078bc3235dd2f4337dc6833de2770aa7646cc3658000980",
-      "e4a9d691de5198319c27cedf00215f885dfcf0f2e7597821bbe3e1de175f3d18",
-      "3108aeea7c914d80a6f34392e2e99bab9100dae9c69cb628e03fea7c80e363d5",
-      "b1ab8997c885c351364faad40856bdda150d7c0fbffa04e357b87c00b2068b29",
-      "61d78f3938883bbb06dedc673c9eb540a1a9dbbc0b52b188fa5c947144ce1472",
-      "80f6f9dcb34f342b1151122f614a54b353f0e48c09f5f93fe20fa44b89c83728",
-      "9dc8bda4dd7b882026ed7f2e4090e1761dd982bdc66b22cad2ddb6ce79eca74a",
-      "5b3bd03ba96f2a70edba10889893fb7e80c38cac67553245553256cd88c8b5c5",
-      "3ed3572b46e5ac4a16c679c3b9a637127781cdb472989eea6ce3bb82553381d2",
-      "9d9196037190fafe20e999300d463c10fba14b0b86abe281147e81d669da6f8c",
-      "a8b240076a295da02410267cd3912a9049d5d5a28e9b472d661776b481a00b10"
-    ]
-  },
-  {
-    "type": "technical",
-    "id": "change-to-waiting-batch",
-    "reason": "CHANGE-TO-WAITING-BATCH (owner 2026-12-11): Change batch offers a Regular / PreReq batch waiting for its first student once its week has a trainer and room on every class time; the student wakes it and the batch takes its trainer and room from its week. No configurable value.",
-    "fingerprints": [
-      "d79aca32539215cbde1bb51934cc2475135fe1fdfa70c6077cb6c7ee9fa83465",
-      "4372420b82cb7231cfbe248d217478d34bdb311a0195b2e8fe662b7add04c417",
-      "50eb91f88e4c4b242460aa4d06be06aa98bb7bf674f790ab1ef7b2ac5d95169c",
-      "332157a3ff192e63acdb3495117134d70f989d47bae16238575acd7ec08f1742",
-      "c2fc63a15ed9c61b841a61e16ad05d95db4b316da9e54dd601765132acca883b",
-      "1b6ce4e41e34803145cbb523357961486e7cccdbbd72480c583036d5bc26374e",
-      "2bb639b33bf97f148c566629235e00f39eea1598689e6665850e824235e661f6",
-      "1009050f065164f460c03f3392d41487b947f01ec77e5895e2fb06337329b2ba",
-      "72408871177d3141004fd2915deb131be977704e4af057c865b0f81dc0d348b2",
-      "cbe75ee2fd08e28329e67db035221d569c56cb99ab24614a24256893e7995c6f",
-      "b927365a21539a571dc667eedcc4d618800ab5e49b157e9f95a6ff6a4638840c"
-    ]
-  },
-  {
-    "type": "technical",
-    "id": "confirm-waiting-times",
-    "reason": "CONFIRM-WAITING-TIMES (owner 2026-12-11): the Change batch window opens a waiting batch's Session weekly timetable (suggested free trainer and room) and picks the batch once its times are confirmed. Existing calls only, no configurable value.",
-    "fingerprints": [
-      "9fd7b1fe39c6fd8c338fc65f975338f44cad64cee37f7361b15de91f62c5c10b",
-      "d6b475aeb5a1ed597a8a34966e50fd01722307a3e972810084f93ab471a9d0d2"
+      "41b5a6ca2a92d11b2db6cac8d139cebead939fd1d77376fda9d264cc0c295db5",
+      "2bd8e172302b15685acd69ec55099de5b03aab9567392296dbcf42d0c14f8347",
+      "f9aba989e52a1565972d3a6ad9d6e857fd3e831e309e8a0f3cadb0d70f17cda3",
+      "05379459abb7299427f966dff5757dd9e23807a058c95d976bdf944cfca65e0f",
+      "c2cc19f6b567f6d9a98d9e3ea891c0bd3287125d4627d39f097b5c1abff437a3",
+      "aeb4c76060dd10338b3b360ec0b68f1452c2fbbfe4f958f882d41a580e227981",
+      "58ca9b6279d97fde64cbd1b5bac3af61961c65caf4030e6bbb8a4f254d42d130",
+      "4ff3b888205bc27a15fd1923ebee377adf1b11248c0fccfb1b336618eb9e00b6",
+      "93c9bc44d5e71c678a4d690fbb39e2c4d5061bfe7aaa9084b19137bed895b850",
+      "651d025e343f246a817a48570942a948e6f14be2e272192194c5a24dee722d0c",
+      "3d2f4ed260379e45dbdb39cae9ddf901b1d05bc0fa5f99290d4a09fcf458ff36",
+      "aad40ef29047303468789eb1e08179cd4ffc4af99c1b51b27a9f830cfdb83f3e",
+      "78076f80bf467f1c76cd1afba2ccd3828135c38107f3f125449a2b8d87667f64",
+      "3a813d35f5aa1249e3fdfc24d533ee79affd1bebe389d2a93ee840e501210ef1",
+      "ec50e4b7976b584df273e6aa4ea2538452f38dde8e07a0cf0b6cf6119b282a63",
+      "6d06416bcf7f40220f63164e8bba07e5710af2aa47d1dc826bad549c92af4b2d",
+      "46ec5d1d4c8eb82698ba54387b8e67640e28679eb17f62f76f8f86730c14c7cd",
+      "cdd8fa338b618aad3e93f9ed095d07ecd94bad1468e7a677ad59f97ca8d03e43",
+      "f6b8474310418b9a4a7662adfb9920997b8ed21c675c2adcb1bf927d8ad2f958",
+      "18714d9d6c1013f4e9ff7755550d610b11aa2f8af1da867d383e44bfa66a0146",
+      "09d13036ea5b2af6d74f0ad4c37729505b446eb0262eb6839cb1ca85b18c00c3",
+      "1e58f683dbcd466d2e570ee6f998cc5f86e6daccdd5a4ef661e344fe9f18c1ca",
+      "8431764ff90287332e3c5c4789fd8fe14b2d6efd4d3f9910774406cf12fa4df0",
+      "8113d69d436cf4016ec1496a38c656cf6a1023773c70f79f8040df1c33a9ab1c",
+      "3606473c3fa70a30bd4acf4e541e58fc64f538f445a300f757a198dd4ca6b0d9",
+      "9476cf75c78b87219e705ce3853f61d0cf7c28844330913d8cd03498b120c223",
+      "8d3f8980b7e59e1dff008edb38868ef49a618af8eac978b6e3bb29fc39347ad0",
+      "266479c8fe60b2908102fa31e09a5f300d105aa31a3275dc5a0e493f7f298bd2",
+      "ed584e3b605d0a62ebd5ae6aca2266120c060f841afda56b2dad45df48630255",
+      "0fef651a0625462f943bc8b76f55aa99cefcf9dab3a91fdd16e8166eaf7d031c",
+      "41e20d7cb747a09af12e1ffe45b3cbf615716812a1f7401b536c35ef88ece731",
+      "51848df60f54de06da325ab2968cb2da6bd675e9247a1a0db3f40a8838eff8fb",
+      "4c3bd9dd00aaae2475c9dbe3f77921a3d10c3cfc2b93e3d0d1ddd2f31eddd354",
+      "5beebd700d3f14ddbdd29c4bf15c7636da6273218376363f1a93a83f0aaae42f",
+      "d04ddab97911d10a5c12d62279836bae2d13d5bbe1c4bb8bcba6056eb92035a2",
+      "bf285e0404ed9258fc78e0bb84d23cad1c36ce1c532c2ae27e8d5927c1586d36",
+      "2e8c30ece249d2ec32bf429aa4be5854612224ac500964b882c07dfbfb2b757b",
+      "8f4b4c08aa8b28e5be5dedb27b7345c8b1e155bc0c2497ad780c777933cdf058",
+      "90822b6d7158f31c4a23ece934cca916d8801773cc9c10cf3279d2cbfe126a3e",
+      "e139e3cb199e8386ca4aee45fb305d97ef742e443adf27bcf9b60e07de338e87",
+      "c3d64025cfa41c01b78b79dbadae138a6826e3b32680a587a3cb559149985dcb",
+      "f6280f0519b2b2631fb330f23300de5cbd519a3f413b3f129e92ad14ab601446",
+      "951a96351fca34906f7e8054bfa93946d4731d480ddf19c4173e8171c62653a1",
+      "3efcf71e2e90bc7c8b1e0381b0dd0ff49e8b123060bfd55de50d1156c97f45eb",
+      "93f96a5ff76fac58e1af948dd8449f722c1d564333e157ef070a916326170cfb",
+      "242150b59c179421df442edf049e346a59ccb9470af70f99753261887aaeae90",
+      "f357904bdaea15a5430218ba54c11acad4b32bd71a1a980ffbd0b1305b3144a9",
+      "681350d8bf2fbc24cf5d2d9192b5019c289a01489ae715826e05749234397b8a",
+      "36d84072a44d7573a76dc12f7331e26de0933e159a236d2b19918b4766b9f41e",
+      "349727d83ff28e2d7b36c5f5b1ed65a663acfe8f6d6d3fd1ab8851fe610ad8d8",
+      "6c55dcaab254444a771c4d06af1cd26420122401ae4d55630ccede72c3c21c13"
     ]
   },
   {

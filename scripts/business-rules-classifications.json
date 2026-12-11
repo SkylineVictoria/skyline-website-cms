@@ -8868,5 +8868,27 @@
     "fingerprints": [
       "6277462b391bda38511e40973c1a1577c09b57fae35d074934bf59ccf9c6a6b9"
     ]
+  },
+  {
+    "type": "technical",
+    "id": "parallel-week-staff",
+    "reason": "PARALLEL-WEEK-STAFF + MOVE-CLOSES-DRAWERS + REASON-HINT + TIMES-FIRST-SAME-WINDOW follow-ups (owner 2026-12-11): batch_soft_sync reads an extra batch's weekly trainer / room (batch_week_times) and frees the classes it books first also without auto allocation; a batch change closes the student drawer. No configurable value.",
+    "fingerprints": [
+      "fc7c23f81c6262c36e451d6bd8f32c296f59ccd8b0ce46605a69d611595b5688",
+      "703f0a389f2cff2b82233efe7dc1132be8b760b5c755b888f51b8c340b9abff8",
+      "8e6929f674ffac4f47e13388b2acb4aea05af9b3b1d699ead0d96650a072defb",
+      "d9188c3e89bdbe474e5659f17613b0885d9005a1fed0f15bfd44d6f8d26456cd",
+      "5cbe6b2058d9b97689334ff9849113def6f02e7f27c8ed130d7ff199b022b1b5",
+      "5fd88158f9a7f512a1cc3663e366477b0117595fde9c24ce67aa9a69f847c1b9",
+      "a86c65f3f5aaa84948f994fb1a3fc73e14cbd7e1b8a3dc447d6e108fb108f316",
+      "55ec81a285bcc288b36c58c890e299d8682cca63148bbbebd5bae16021ee464e",
+      "6550d4f02bfccb163fb67459ecbfa979e0a246bb6d787c9aeb3dd912a9a4fd56",
+      "30acc5d5f3d1cf90bd3ce25cd230253771743c24f71bde50404d1013d7b457e8",
+      "b135ce333127920084ffe0279650805d7441135103b450628409b92e926577cb",
+      "eeab92c61b7a9a2dd039a95e6ad7fe05b4dfd76b2bcb2bed6929677618a71737",
+      "209fc423d76c500dc866b5e7c10b6ee4b10368e95debeeee1eab6ee298581320",
+      "af2140bf97c14b7d21052347d40fa354ba639f210b272999e8c6b26be7fc68fe",
+      "232c6860eb75b1ac0f0a5354d907d51198e93c49a4b1b2422059ba13bb7972ce"
+    ]
   }
 ]

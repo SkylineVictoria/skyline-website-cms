@@ -180,7 +180,8 @@ export function StudentRecord({ id, onClose }: { id: string; onClose?: () => voi
         )}</>} /></div></div>
 
       {/* STUDENT-ONLY-ADD (owner 2026-11-27): an unfinished application is finished in Applications, not on the student page. */}
-      <StudyBox quals={quals} studentId={id} studentName={student.name} agency={student.business.name} agent={student.agent?.name ?? null}
+      {/* MOVE-CLOSES-DRAWERS: a batch change in the drawer closes it with the message */}
+      <StudyBox onMoved={(m) => { if (onClose) { push(m); onClose(); } }} quals={quals} studentId={id} studentName={student.name} agency={student.business.name} agent={student.agent?.name ?? null}
         onOpen={(q) => { pickEnrolment(q); setTab("qualification"); }} onChanged={() => { setStudyKey((k) => k + 1); setReload((n) => n + 1); }} onProfile={() => setTab("profile")} />
       {drafts.length ? <p className="mb-4 flex flex-wrap items-center gap-x-2 gap-y-1 rounded-card border border-amber-200 bg-amber-50 px-4 py-2 text-sm" data-testid="student-draft-applications">
         <b className="text-foreground-800">{drafts.length} unfinished application{drafts.length === 1 ? "" : "s"}:</b>
@@ -251,7 +252,7 @@ export function StudentRecord({ id, onClose }: { id: string; onClose?: () => voi
 
 /** STUDENT-LEAN-VIEW: what the admin needs first: each Qualification (course, status, dates, agency), its batches with Change batch, the next
  *  class, and Open for its units; with none, Enrol in batch. */
-function StudyBox({ quals, studentId, studentName, agency, agent, onOpen, onChanged, onProfile }: { quals: QualificationRow[] | null; studentId: string; studentName: string;
+function StudyBox({ quals, studentId, studentName, agency, agent, onOpen, onChanged, onProfile, onMoved }: { onMoved?: (message: string) => void; quals: QualificationRow[] | null; studentId: string; studentName: string;
   agency: string; agent: string | null; onOpen: (id: string) => void; onChanged: () => void; onProfile: () => void }) {
   const [next, setNext] = useState<{ date: string; start: string; end: string; unitCode: string | null; room: string | null } | null | undefined>(undefined);
   useEffect(() => {
@@ -285,7 +286,7 @@ function StudyBox({ quals, studentId, studentName, agency, agent, onOpen, onChan
           <button type="button" onClick={() => onOpen(q.id)} data-testid="student-qualification-open"
             className="rounded-md border border-background-300 bg-background-50 px-2.5 py-1 text-xs font-semibold text-foreground-800 hover:bg-background-100">Units &amp; classes <i className="ri-arrow-right-line" aria-hidden="true" /></button>
         </div>
-        <div className="mt-2"><StudentBatches enrolmentId={q.id} studentName={studentName} onChanged={onChanged} /></div>
+        <div className="mt-2"><StudentBatches enrolmentId={q.id} studentName={studentName} onChanged={onChanged} onMoved={onMoved} /></div>
       </div>)}
     {next ? <p className="mt-1 text-xs text-foreground-700" data-testid="student-next-class"><i className="ri-calendar-event-line mr-1" aria-hidden="true" />Next class: <b>{day(next.date)} {next.start}–{next.end}</b>{next.unitCode ? ` · ${next.unitCode}` : ""}{next.room ? ` · ${next.room}` : ""}</p> : null}
   </section>;

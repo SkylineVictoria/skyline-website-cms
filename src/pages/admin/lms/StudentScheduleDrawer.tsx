@@ -11,6 +11,7 @@ import { supabase } from "@/pages/admin/lib/supabase";
 import { rto, type StaffOption } from "@/pages/admin/lib/rto";
 import { toMin } from "@/pages/admin/lib/weekClasses";
 import { StudentBatches } from "@/pages/admin/lms/ChangeBatch";
+import { useToast } from "@/pages/admin/components/toastContext";
 
 type Item = { kind: "prereq" | "regular" | "catch_up" | "waiting"; unitId?: string; code?: string; name?: string; start: string | null; end: string | null;
   batch?: string; status?: string; done?: boolean; label?: string; note?: string };
@@ -35,6 +36,7 @@ const TAG: Record<Item["kind"], { label: string; tone: string }> = {
 export default function StudentScheduleDrawer({ enrolmentId, studentId, name, number, onClose, onChanged }: {
   enrolmentId: string; studentId: string; name: string; number: string | null; onClose: () => void; onChanged?: () => void;
 }) {
+  const { push } = useToast();
   const [items, setItems] = useState<Item[] | null>(null);
   const [classes, setClasses] = useState<ClassRow[]>([]);
   const [unitOfPlace, setUnitOfPlace] = useState<Record<string, string>>({});
@@ -96,7 +98,7 @@ export default function StudentScheduleDrawer({ enrolmentId, studentId, name, nu
         <Link to={`/admin/students/${studentId}`} className="text-xs font-semibold text-primary-700 hover:underline">Open the student&rsquo;s record</Link>
       </div>
       {/* // rule-policy: technical assign-change-batch 2026-12-11 owner (ASSIGN-CHANGE-BATCH): the student's batches with Change batch in the drawer; the server checks it. No configurable value. */}
-      <StudentBatches enrolmentId={enrolmentId} studentName={name} onChanged={() => { setReload((n) => n + 1); onChanged?.(); }} />
+      <StudentBatches enrolmentId={enrolmentId} studentName={name} onChanged={() => { setReload((n) => n + 1); onChanged?.(); }} onMoved={(m) => { push(m); onClose(); }} />
       {!items.length ? <p className="text-sm text-foreground-600">No units are placed for this student yet.</p> : null}
       <ol className="space-y-2" data-testid="student-schedule-units">
         {items.map((it, k) => {

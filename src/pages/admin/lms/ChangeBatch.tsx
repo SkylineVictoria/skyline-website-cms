@@ -116,7 +116,9 @@ export default function ChangeBatch({ from, student, onClose, onDone }: { from: 
 // BATCH-CHANGE-STUDENT-WINDOW (owner, 2026-12-06: "allow me to change the student's batch from the student window"): the Qualification's
 // whole-batch places (Regular, PreReq, Catch-up) with Change batch on each, above the Qualification on the student page.
 const KIND: Record<string, string> = { regular: "Regular", prerequisite: "PreReq", catch_up: "Catch-up" };
-export function StudentBatches({ enrolmentId, studentName, onChanged }: { enrolmentId: string; studentName: string; onChanged?: () => void }) {
+// MOVE-CLOSES-DRAWERS (owner 2026-12-11: "saving batch should close all drawers too"): onMoved gets the message; the caller closes its drawer.
+// rule-policy: technical move-closes-drawers 2026-12-11 owner (MOVE-CLOSES-DRAWERS): display only; no configurable value.
+export function StudentBatches({ enrolmentId, studentName, onChanged, onMoved }: { enrolmentId: string; studentName: string; onChanged?: () => void; onMoved?: (message: string) => void }) {
   const [list, setList] = useState<BatchRef[] | null>(null);
   const [changing, setChanging] = useState<BatchRef | null>(null);
   const [notice, setNotice] = useState("");
@@ -150,6 +152,6 @@ export function StudentBatches({ enrolmentId, studentName, onChanged }: { enrolm
     </div>
     {notice ? <p role="status" className="mt-2 text-xs text-green-800">{notice}</p> : null}
     {changing ? <ChangeBatch from={changing} student={{ enrolmentId, name: studentName }} onClose={() => setChanging(null)}
-      onDone={async (m) => { setChanging(null); setNotice(m); setN((x) => x + 1); onChanged?.(); }} /> : null}
+      onDone={async (m) => { setChanging(null); setNotice(m); setN((x) => x + 1); onChanged?.(); onMoved?.(m); }} /> : null}
   </div>;
 }

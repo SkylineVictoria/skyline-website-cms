@@ -7,7 +7,7 @@ do $hosted_guard$ begin if (select system_identifier from pg_control_system()) =
 -- denial, the CEO's cross-agency reassignment (RTO Manager then CEO) and the client clarifications of 10 Dec (Q2 recovery authority,
 -- Q3 cycles and invoice terms, Q4 AUD, Q10 Standard 4 previous-study rule with its own UAT cases). Fixtures only; rolled back.
 -- Run: node scripts/lab/staff-lab.mjs sql
-select plan(235);
+select plan(249);
 
 create temp table t(k text primary key, v text);
 grant all on t to public;
@@ -872,6 +872,44 @@ insert into public.acm_agency_configs(agency_id, frequency) values ('c8a00000-00
 select is(public.acm_cycle('c8a00000-0000-0000-0000-000000000004', '2027-02-14')->>'start', '2027-01-16', 'Q3 rolling 30-day reporting set per agreement (30 days up to the day)');
 select is(public.acm_add_business_days('2027-01-31', 1), '2027-02-01'::date, 'Q3 the preparation reminder falls on the first business day after the cutoff');
 select throws_ok($$insert into public.acm_agency_configs(agency_id, currency) values ('c8a00000-0000-0000-0000-000000000004', 'usd')$$, '23514', null, 'Q4 commissions are in AUD only (the currency field is kept)');
+
+-- ACM-AGENCY-PAUSE (owner 2026-12-11, National Code Standard 4): new applications need a signed agreement in force; staff can set an agency Inactive
+insert into public.agencies(id, name, code, registration_number, status) values
+ ('c8a00000-0000-0000-0000-000000000007', 'ZZ ACM Agency G (no agreement)', 'ZZ-ACM-G', 'GREG-0007', 'Active'),
+ ('c8a00000-0000-0000-0000-000000000008', 'ZZ ACM Agency H (inactive)', 'ZZ-ACM-H', 'HREG-0008', 'Inactive'),
+ ('c8a00000-0000-0000-0000-000000000009', 'ZZ ACM Agency I (commission agreement only)', 'ZZ-ACM-I', 'IREG-0009', 'Active');
+insert into public.business_documents(business_id, kind, file_name, storage_path) values ('c8a00000-0000-0000-0000-000000000008', 'agent_agreement', 'h.pdf', 'fixtures/acm/h.pdf');
+set local session_replication_role = replica;
+insert into public.enrollment_applications(id, agency_id, student_id, status, data) select 'b8a00000-0000-0000-0000-000000000077', 'c8a00000-0000-0000-0000-000000000007', student_id, 'draft', '{}' from public.enrollment_applications where student_id is not null limit 1;
+set local session_replication_role = origin;
+select is(public.acm_agency_blocked_reason('c8a00000-0000-0000-0000-000000000007'),
+  'No signed agent agreement: SLIT must record one before new applications can be submitted. Drafts stay saved and can be submitted once it is recorded.',
+  'PAUSE no signed agreement in force: the reason says what is missing');
+select is(pg_temp.hint($$insert into public.enrollment_applications(agency_id, status, data) values ('c8a00000-0000-0000-0000-000000000007', 'draft', '{}')$$), 'agreement_blocked',
+  'PAUSE an agency without a signed agreement cannot start a new application');
+select is((select status from public.enrollment_applications where id = 'b8a00000-0000-0000-0000-000000000077'), 'draft', 'PAUSE its saved draft stays saved');
+select ok(public.acm_agency_blocked_reason('c8a00000-0000-0000-0000-000000000008') like 'This agency is inactive at SLIT%', 'PAUSE staff set the agency Inactive: paused even with an uploaded agreement');
+select is(pg_temp.hint($$insert into public.enrollment_applications(agency_id, status, data) values ('c8a00000-0000-0000-0000-000000000008', 'draft', '{}')$$), 'agreement_blocked',
+  'PAUSE an Inactive agency cannot start a new application');
+select pg_temp.as_user(pg_temp.v('u_admin'));
+select pg_temp.put('agI', public.acm_agreement_save('c8a00000-0000-0000-0000-000000000009', jsonb_build_object('signedAt', pg_temp.today() - 30, 'startDate', pg_temp.today() - 30, 'endDate', pg_temp.today() + 700, 'activate', true))->>'id');
+select pg_temp.put('agG', public.acm_agreement_save('c8a00000-0000-0000-0000-000000000007', jsonb_build_object('signedAt', pg_temp.today() - 1, 'startDate', pg_temp.today() - 1, 'endDate', pg_temp.today() + 700, 'activate', true))->>'id');
+select pg_temp.as_postgres();
+select is(public.acm_agency_blocked_reason('c8a00000-0000-0000-0000-000000000009'), null, 'PAUSE an in-force commission agreement counts as the signed agreement');
+select is(public.acm_agency_blocked_reason('c8a00000-0000-0000-0000-000000000007'), null, 'PAUSE once SLIT records the agreement the agency is open again');
+select is(pg_temp.probe($$insert into public.enrollment_applications(agency_id, status, data) values ('c8a00000-0000-0000-0000-000000000007', 'draft', '{}')$$), 'accepted',
+  'PAUSE with the agreement recorded the agency can start applications again (and submit its drafts)');
+select is(public.acm_agency_blocked_reason(null), null, 'PAUSE an application without an agency (public form) is never paused');
+select ok(coalesce((select bool_and(public.acm_agency_blocked_reason(id) is null) from public.agencies where coalesce(is_direct, false)), true), 'PAUSE direct students are never paused');
+select is(public.acm_agency_blocked_reason('c8a00000-0000-0000-0000-000000000001'), null, 'PAUSE an agency with an active agreement stays open');
+-- ACM-AGENCY-MONEY: the staff drawer's money (finance roles only)
+select pg_temp.as_user(pg_temp.v('u_acct'));
+select is((select array_agg(k order by k) from jsonb_object_keys(public.acm_agency_money('c8a00000-0000-0000-0000-000000000001')) k),
+  array['lastBatch', 'paidThisYear', 'payableNow', 'waiting', 'yearFrom'], 'MONEY waiting, payable now, paid this year and the last batch');
+select is((public.acm_agency_money('c8a00000-0000-0000-0000-000000000007')->>'waiting')::numeric, 0::numeric, 'MONEY an agency with no commission shows 0 waiting');
+select pg_temp.as_user(pg_temp.v('u_editor'));
+select matches(pg_temp.probe($$select public.acm_agency_money('c8a00000-0000-0000-0000-000000000001')$$), '^refused: Commission data is for SLIT finance roles', 'MONEY refused without a finance role');
+select pg_temp.as_postgres();
 
 select * from finish();
 rollback;

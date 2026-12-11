@@ -8149,6 +8149,18 @@
   },
   {
     "type": "technical",
+    "id": "prereq-start-planned",
+    "reason": "PREREQ-START-PLANNED (owner 2026-12-11): application_intake_problem accepts a planned PreReq run (prereq_plan_runs, the list course_prereq_options offers on the form) when the PreReq batch has no run yet; the start date must still follow its end. No configurable value.",
+    "fingerprints": [
+      "5d537e4872f91e27daed0963e319d2b63679f8c5bc4107b07d0ab8e8fc789fea",
+      "735333cf8183c499bc1b1be99b002a2a342bd1dbe25fe298e5c6e526b56b9197",
+      "4d4be323c7258b508caf0a58fd6dbd491d95f9dc2232efe46bdd881a9561cb2d",
+      "e3dd58950d987722fe5a70ead7fd78ee1309edbc8c82c31aa525277a3f4023a8",
+      "7f693be108a74b3eac10ef6eb6056ab56232bc90e461cd4a2fc97a2e9e912572"
+    ]
+  },
+  {
+    "type": "technical",
     "id": "acm-ceo-answers",
     "reason": "ACM CEO answers (10 Dec 2026): commission on tuition only (enrolment / material never commissionable, database trigger), the signed F04 / P06 rate (default Business Rule acm.default_commission_percent, 35%) and GST choice seeded confirmed / verified; RTO Managers who are CMS Editors open commission drawers (the database checks every read and action).",
     "fingerprints": [
@@ -8247,19 +8259,34 @@
       "e0c7c89330e96dc450a7d6e7448206a67f0c178e67c2166c5986403fa450fcf7",
       "31b96753837c5b313aad3fa35f7ce8b279d40da09986b388f1f513c42ec2152d",
       "04867696c1c7479ba107b44e0ab446fd313f658d19c7ece5a5a341a49d0bff12",
-      "9ad578de1fb6d343abbb4e59ab74d752c9b450f27ddbf70cc64430de6dd06754"
-    ]
-  },
-  {
-    "type": "technical",
-    "id": "prereq-start-planned",
-    "reason": "PREREQ-START-PLANNED (owner 2026-12-11): application_intake_problem accepts a planned PreReq run (prereq_plan_runs, the list course_prereq_options offers on the form) when the PreReq batch has no run yet; the start date must still follow its end. No configurable value.",
-    "fingerprints": [
-      "5d537e4872f91e27daed0963e319d2b63679f8c5bc4107b07d0ab8e8fc789fea",
-      "735333cf8183c499bc1b1be99b002a2a342bd1dbe25fe298e5c6e526b56b9197",
-      "4d4be323c7258b508caf0a58fd6dbd491d95f9dc2232efe46bdd881a9561cb2d",
-      "e3dd58950d987722fe5a70ead7fd78ee1309edbc8c82c31aa525277a3f4023a8",
-      "7f693be108a74b3eac10ef6eb6056ab56232bc90e461cd4a2fc97a2e9e912572"
+      "9ad578de1fb6d343abbb4e59ab74d752c9b450f27ddbf70cc64430de6dd06754",
+      "0a7ebc4deade52b93e3aed8fd4845deca754bc5d650c187da5ac4e6144001b5b",
+      "5f876803182b84143b6edb793c170dd42831ec50981f076d5b732b064bf6c4e9",
+      "e104036adbd5500ef74167c049a00a3ca6e6353262d4aef13623536054bb3647",
+      "39d35fad6f89f66ce834f662bf788dbb8e136bed5703116d556bd8c9a016209d",
+      "8a248dc8dcbc950095fa356fa522096d4febb7dfab8b608eae5f9f108e7ef971",
+      "203804313721fc2bbc8c0b7fc702a2bb6ed7db18e93cf17d35dde165e0a8667c",
+      "4b3f34eff6f18d7f3bdbaaa90964ef33f50754e80efac046dd6e3e3cd20761ce",
+      "0495e63369bacdf24117eb4182d9ab90f54966b09a1eb8ba25267215e6562bc4",
+      "f055c75e4e862fcc660800ec899a8d94e52f959c5ccbb2ddcdf2617d934aaa13",
+      "0c3e5c7c60fa88dd3ddb257349b6c942d21b7d3d3b570771abacc10b69d3015c",
+      "72c4056b3359c4b0b6a75a6763f9fc61357b348afd9b45238a3f384688957c40",
+      "acd60233e8ab7676dd0df14a283b9eb7cc62fccc2442eba85ebf962cc6528631",
+      "fa402ed04a5a312726abc37791e39bdcf2b8be7e7747c6e82b1fc63cfc60ccb6",
+      "2faa97037e865fdf3bf564ddbd53b372bf746fe98b84c18e5c3c22c7bee6e216",
+      "52e206f0a5888b28f4013d1d99c731f6c7d3f5ed765d37c01589882f665433bd",
+      "712d26a6b00044a21cdbd6d556f7f4b6db8d7938508be3b9a9d88591bf30c36c",
+      "2c7ea2b51fdf732822b6df2c30be73677056478929cdb4af52244d82f3c21b3e",
+      "36e293a2900e79b34dd1afee3daf89b73691f59287f2051876c7c9a179b9406d",
+      "d627402e388465e66210b648bd6635c65558de4a80a3c72c6abcffdffed78655",
+      "7ee62231e4cda4c6abdd9a523466b6b6a57dc306778b8280d2f521b894275b1b",
+      "4d022bdeb30d7f4c35e336b5b7b104122b0fb957e81f7fa4c2c5323b19b63c3c",
+      "4b3b2edfcbab43e1d428151d408aa919ed5556743401c4b6352c3adeb5db26dc",
+      "0fc57ce6528a8f1543c323bf5d16c46201e147de0a318f45d233c52959e77fca",
+      "6557313dd69197d940d323438efd6eb4e63680d2239bb01c63bfa46e328a9925",
+      "28d4ed3b2086d5f8881e4dd70d6558a6bcee199d3cf3358943151ed52d43783b",
+      "d46be333a9f378587efb10fface7762f32f72c2a7425ce7a3d6637a19f55afe0",
+      "504e1f20552a448b8336357748870be5e2c7f651534aa440c6dfee91c0d11a1e"
     ]
   },
   {

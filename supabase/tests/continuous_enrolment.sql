@@ -2765,7 +2765,7 @@ do $baf$
 declare
  v_today date := public.course_intake_today(); cF text := 'zz-ce-baf'; uP text := 'zz-ce-baf-p'; uQ text := 'zz-ce-baf-q'; cG text := 'zz-ce-bag'; uR text := 'zz-ce-bag-r';
  v_ag uuid; v_loc uuid; v_r1 uuid; v_r2 uuid; v_rx uuid; tr1 uuid; tr2 uuid; trx uuid; gF uuid; gG uuid; sa uuid; sb uuid; sc uuid; sd uuid; v_app uuid;
- s0 date; v_start date; p jsonb; s jsonb; r jsonb; t text; bF uuid; bP uuid; bG1 uuid; bG2 uuid; n integer; bE uuid; v_wk jsonb;
+ gV uuid; bM uuid; s0 date; v_start date; p jsonb; s jsonb; r jsonb; t text; bF uuid; bP uuid; bG1 uuid; bG2 uuid; n integer; bE uuid; v_wk jsonb;
 begin
  perform set_config('rto.carry_over_planning', 'on', true);
  perform set_config('axcelerate.importing', '', true); -- left on by the import scenarios above (it is local to a transaction)
@@ -2893,8 +2893,15 @@ begin
  set local session_replication_role = replica; -- setup only: an empty batch as left on file before this change
  insert into public.intake_batches(intake_id, code, name, course_id, cohort_type, calendar, group_id, status, parallel_of)
   values (public.course_bridge_intake(cG, 'coe'), 'ZZE2', 'ZZ old empty', cG, 'regular', 'coe', null, 'planned', bG1) returning id into bE;
+ -- an empty main batch whose extra batch has students (BSB80120 CoE on live) stays
+ insert into public.cohort_groups(course_id, calendar, name, start_date) values (cG, 'voe', 'ZZ BAG VoE', v_today) returning id into gV;
+ insert into public.intake_batches(intake_id, code, name, course_id, cohort_type, calendar, group_id, status)
+  values (public.course_bridge_intake(cG, 'coe'), 'ZZM1', 'ZZ empty main', cG, 'regular', 'voe', gV, 'planned') returning id into bM;
+ update public.intake_batches set parallel_of = bM where id = bG2;
  set local session_replication_role = origin;
  n := public.batches_archive_empty();
+ perform pg_temp.chk('batch-at-first-student', 'an empty main batch whose extra batch has students is kept (the extra batch follows it)',
+  (select archived_at is null from public.intake_batches where id = bM), n::text);
  perform pg_temp.chk('batch-at-first-student', 'an empty batch on file is archived; batches with students are untouched',
   (select archived_at is not null from public.intake_batches where id = bE)
   and not exists (select 1 from public.intake_batches where id in (bF, bP, bG1, bG2) and archived_at is not null), n::text);

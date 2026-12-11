@@ -1205,6 +1205,8 @@ begin
    -- rule-policy: technical batch-at-first-student 2026-12-11 owner (BATCH-AT-FIRST-STUDENT): the Regular / PreReq batches of an intake side, as the guard; no configurable value.
    and coalesce(x.cohort_type, 'regular') in ('regular', 'prerequisite') and (x.group_id is not null or x.parallel_of is not null)
    and not public.batch_has_students(x.id)
+   -- a main batch whose extra (parallel) batches still run stays: they follow it (PARALLEL-FOLLOW-MASTER) and the next batch is made from it
+   and not exists (select 1 from public.intake_batches p where p.parallel_of = x.id and p.archived_at is null)
    -- rule-policy: technical batch-at-first-student 2026-12-11 owner (BATCH-AT-FIRST-STUDENT): kept from the function it replaces or the batch made with its first student; no configurable value.
    and not exists (select 1 from public.intake_enrolments e where e.home_cohort_id = x.id and e.status in ('tentative', 'active', 'deferred', 'suspended', 'completed'))
    -- rule-policy: technical batch-at-first-student 2026-12-11 owner (BATCH-AT-FIRST-STUDENT): an empty batch has no student, attendance or allocation; no configurable value.

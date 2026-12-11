@@ -8531,5 +8531,23 @@
       "a12dc3b34760b565b08921bb5fcb899780c8f6ea0038707626b0f4a787d4b89c",
       "0e59e0970353e91577d118da8458378cb2b2f0d4219262a49f01a24bc74d4073"
     ]
+  },
+  {
+    "type": "technical",
+    "id": "change-to-waiting-batch",
+    "reason": "CHANGE-TO-WAITING-BATCH (owner 2026-12-11): Change batch offers a Regular / PreReq batch waiting for its first student once its week has a trainer and room on every class time; the student wakes it and the batch takes its trainer and room from its week. No configurable value.",
+    "fingerprints": [
+      "d79aca32539215cbde1bb51934cc2475135fe1fdfa70c6077cb6c7ee9fa83465",
+      "4372420b82cb7231cfbe248d217478d34bdb311a0195b2e8fe662b7add04c417",
+      "50eb91f88e4c4b242460aa4d06be06aa98bb7bf674f790ab1ef7b2ac5d95169c",
+      "332157a3ff192e63acdb3495117134d70f989d47bae16238575acd7ec08f1742",
+      "c2fc63a15ed9c61b841a61e16ad05d95db4b316da9e54dd601765132acca883b",
+      "1b6ce4e41e34803145cbb523357961486e7cccdbbd72480c583036d5bc26374e",
+      "2bb639b33bf97f148c566629235e00f39eea1598689e6665850e824235e661f6",
+      "1009050f065164f460c03f3392d41487b947f01ec77e5895e2fb06337329b2ba",
+      "72408871177d3141004fd2915deb131be977704e4af057c865b0f81dc0d348b2",
+      "cbe75ee2fd08e28329e67db035221d569c56cb99ab24614a24256893e7995c6f",
+      "b927365a21539a571dc667eedcc4d618800ab5e49b157e9f95a6ff6a4638840c"
+    ]
   }
 ]

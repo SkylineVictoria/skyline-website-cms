@@ -10,7 +10,7 @@ import { supabase } from '@/pages/admin/lib/supabase';
 import AxcelerateRecordImport from '@/components/axcelerate/AxcelerateRecordImport';
 import AxcelerateImportButton from '@/components/axcelerate/AxcelerateImportButton';
 import AxcelerateStudentCheck from '@/components/axcelerate/AxcelerateStudentCheck';
-import { builtSides, calendarDone, courseReady, finishCourse, finishCourses, flag, loadSetupCourses, needsFinish, sideName, sideOff, sideReady,
+import { builtSides, calendarDone, courseReady, finishCourse, finishCourses, flag, loadSetupCourses, needsFinish, sideName, SIDES, sideOff, sideReady,
   type Outcome, type SetupCourse, type Side } from '@/lib/axcelerateCourseSetup';
 import { axcelerateCatalogue, ENTITY_LABEL, runAxcelerateImport, type CourseSearchResult, type ImportOverview, type ImportRun, type RosterEntry, type StudentResult } from '@/lib/axcelerateImport';
 
@@ -45,7 +45,7 @@ function SideMarks({ c, side }: { c: SetupCourse; side: Side }) {
   const name = sideName(side);
   const head = <span className="w-9 font-semibold text-foreground-700">{name}</span>;
   if (sideOff(c, side)) return <div className="flex flex-wrap items-center gap-x-3 text-xs">{head}<span className="text-foreground-500">Not offered (no students on this side)</span></div>;
-  if (!flag(c, side, 'Master')) return <div className="flex flex-wrap items-center gap-x-3 text-xs">{head}<span className="text-foreground-500">Built when its first student is imported</span></div>;
+  if (!flag(c, side, 'Master')) return <div className="flex flex-wrap items-center gap-x-3 text-xs">{head}<Mark ok={false} label="Master calendar not built" /><Mark ok={false} label="Weekly calendar not built" /></div>;
   return <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs">
     {head}
     <span className="text-foreground-500">Calendar:</span>
@@ -288,8 +288,12 @@ export default function AxcelerateImportSteps({ data, disabled, onDone }: { data
 
   const inCourses = rows.flatMap((r) => (r.sk ? [r.sk] : []));
   const started = inCourses.flatMap((c) => builtSides(c).map((s) => ({ c, s, key: `${c.code || c.name} ${sideName(s)}` })));
-  const masterGap = started.filter(({ c, s }) => c.hasPrereq && !flag(c, s, 'Prereq'));
-  const weeklyGap = started.filter(({ c, s }) => !flag(c, s, 'Weekly') || (c.hasPrereq && !flag(c, s, 'PrereqWeekly')));
+  // IMPORT-STEPS-HONEST (owner 2026-12-11: "if it's not done it can't say finished"): every offered side counts, built or not.
+  // rule-policy: technical import-steps-honest 2026-12-11 owner (IMPORT-STEPS-HONEST): a step is Complete only when nothing inside it is missing or has a problem; read only, no configurable value.
+  const offered = inCourses.flatMap((c) => SIDES.filter((s) => !sideOff(c, s)).map((s) => ({ c, s, key: `${c.code || c.name} ${sideName(s)}` })));
+  const masterGap = offered.filter(({ c, s }) => !flag(c, s, 'Master') || (c.hasPrereq && !flag(c, s, 'Prereq')));
+  const weeklyGap = offered.filter(({ c, s }) => !flag(c, s, 'Weekly') || (c.hasPrereq && !flag(c, s, 'PrereqWeekly')));
+  const trainerProblems = trainerRows.filter((r) => r.rec && r.rec.problems.length);
   const batchGap = started.filter(({ c, s }) => !flag(c, s, 'Batch') || (c.hasPrereq && !flag(c, s, 'PrereqBatch')));
   const coursesOut = rows.filter((r) => !r.sk);
   const noUnits = inCourses.filter((c) => c.units === 0);
@@ -343,9 +347,10 @@ export default function AxcelerateImportSteps({ data, disabled, onDone }: { data
         <RecordList rows={campusRows} testId="axcelerate-setup-campuses" outNote="Import campuses brings it in"
           fix={(r) => (r.problems.every((p) => p === 'No active room') ? { label: 'Add a room', to: '/admin/lms/rooms' } : { label: 'Fix on Locations', to: '/admin/staff/locations' })} /></div> },
     { id: 'courses', icon: 'ri-book-2-line', title: 'Courses and units', what: 'Course, its units and classes (the units students are enrolled in)',
-      st: lock(coursesIn > 0 && !coursesOut.length && !noUnits.length ? 'done' : coursesIn ? 'warn' : 'todo'),
+      st: lock(coursesIn > 0 && !coursesOut.length && !noUnits.length && !masterGap.length && !weeklyGap.length ? 'done' : coursesIn ? 'warn' : 'todo'),
       count: courseTotal === null && !rows.length ? (catalogueError ? 'Not read' : '…') : of(coursesIn, courseTotal),
-      detail: [coursesOut.length ? `${coursesOut.length} not in Skyline` : '', noUnits.length ? `${names(noUnits.map((c) => c.code))} ha${noUnits.length === 1 ? 's' : 've'} no units` : ''].filter(Boolean).join(' · ') || `${coursesReady} ready for students`,
+      detail: [coursesOut.length ? `${coursesOut.length} not in Skyline` : '', noUnits.length ? `${names(noUnits.map((c) => c.code))} ha${noUnits.length === 1 ? 's' : 've'} no units` : '',
+        masterGap.length || weeklyGap.length ? `${new Set([...masterGap, ...weeklyGap].map((g) => g.c.courseId)).size} without finished calendars` : ''].filter(Boolean).join(' · ') || `${coursesReady} ready for students`,
       action: 'Import courses',
       body: <div className="space-y-3">
         <p>Every course in aXcelerate is listed. <span className="font-medium">Import course</span> brings its units, classes and trainers. Each side&rsquo;s (CoE or VoE) calendars and batches are built when its first student is imported. Nothing Skyline already has is overwritten.</p>
@@ -356,12 +361,14 @@ export default function AxcelerateImportSteps({ data, disabled, onDone }: { data
           onBring={(r) => void bring([r])} onBringAll={(rs) => void bring(rs)} onFinishAll={() => void finishAll()} />
       </div> },
     { id: 'rooms', icon: 'ri-door-open-line', title: 'Rooms', what: 'Rooms classes use, with location, seats and courses',
-      st: lock(pending === null ? 'todo' : pendingRooms.length ? 'warn' : 'done'), count: pending === null ? '…' : pendingRooms.length ? `${pendingRooms.length} waiting` : 'Nothing waiting',
-      detail: pendingRooms.length ? `${names(pendingRooms.map((r) => r.name))} wait${pendingRooms.length === 1 ? 's' : ''} for location, seats and courses` : 'Every aXcelerate room is in Skyline',
+      st: lock(pending === null ? 'todo' : pendingRooms.length || campusProblems.length || campusOut.length ? 'warn' : 'done'), count: pending === null ? '…' : pendingRooms.length ? `${pendingRooms.length} waiting` : campusProblems.length || campusOut.length ? 'Locations to fix' : 'Nothing waiting',
+      detail: pendingRooms.length ? `${names(pendingRooms.map((r) => r.name))} wait${pendingRooms.length === 1 ? 's' : ''} for location, seats and courses`
+        : campusProblems.length || campusOut.length ? `${campusProblems.length + campusOut.length} location${campusProblems.length + campusOut.length === 1 ? '' : 's'} not ready (see the rooms drawer)` : 'Every aXcelerate room and location is in Skyline',
       action: 'Import rooms', body: null },
     { id: 'trainers', icon: 'ri-user-star-line', title: 'Trainers', what: 'Trainers who teach the classes, with their courses',
-      st: lock(pending === null ? 'todo' : pendingTrainers.length ? 'warn' : 'done'), count: pending === null ? '…' : pendingTrainers.length ? `${pendingTrainers.length} waiting` : 'Nothing waiting',
-      detail: pendingTrainers.length ? `${names(pendingTrainers.map((r) => r.name))} wait${pendingTrainers.length === 1 ? 's' : ''} for their courses` : `${linked.trainer ?? 0} linked to Skyline staff`,
+      st: lock(pending === null ? 'todo' : pendingTrainers.length || trainerProblems.length ? 'warn' : 'done'), count: pending === null ? '…' : pendingTrainers.length ? `${pendingTrainers.length} waiting` : trainerProblems.length ? `${trainerProblems.length} with problems` : 'Nothing waiting',
+      detail: pendingTrainers.length ? `${names(pendingTrainers.map((r) => r.name))} wait${pendingTrainers.length === 1 ? 's' : ''} for their courses`
+        : trainerProblems.length ? names(trainerProblems.map((r) => `${r.name}: ${r.rec!.problems.join(', ')}`)) : `${linked.trainer ?? 0} linked to Skyline staff`,
       action: 'Import trainers',
       body: <div className="space-y-3"><p>A trainer from aXcelerate is matched to Skyline staff by email. One with no match waits here until you import them with their courses.</p>
         <div className="flex flex-wrap gap-2">
@@ -372,18 +379,18 @@ export default function AxcelerateImportSteps({ data, disabled, onDone }: { data
         </div>
         <RecordList rows={trainerRows} testId="axcelerate-setup-trainers" fix={(r) => ({ label: 'Open staff profile', to: `/admin/staff/employees/${encodeURIComponent(r.id)}` })} /></div> },
     { id: 'master', icon: 'ri-calendar-2-line', title: 'Master calendars', what: 'Intakes, teaching weeks and breaks, per side (CoE / VoE)',
-      st: lock(!coursesIn ? 'lock' : masterGap.length ? 'warn' : 'done'), count: started.length ? `${started.length - masterGap.length} of ${started.length} sides` : 'With students',
-      detail: masterGap.length ? `${names(masterGap.map((g) => g.key))}: PreReq master calendar missing` : started.length ? 'Every started side has its master calendar' : 'Built when the first student of a side is imported',
+      st: lock(!coursesIn ? 'lock' : masterGap.length || !offered.length ? 'warn' : 'done'), count: `${offered.length - masterGap.length} of ${offered.length} sides`,
+      detail: masterGap.length ? `${names(masterGap.map((g) => g.key))}: master calendar not built` : 'Every side has its master calendar',
       action: 'Fix master calendars',
-      body: sidesBody(<>A side&rsquo;s master calendar (CoE or VoE) is built from aXcelerate when its first student is imported; a side with no students is not offered. A course with prerequisite units also needs the PreReq master calendar.</>, masterGap) },
+      body: sidesBody(<>Every side&rsquo;s master calendar (CoE and VoE) is needed; a course with prerequisite units also needs the PreReq master calendar. A red mark is not built yet.</>, masterGap) },
     { id: 'weekly', icon: 'ri-calendar-schedule-line', title: 'Weekly calendars', what: "Each day's times, unit, room and trainer, per side",
-      st: lock(!coursesIn ? 'lock' : weeklyGap.length ? 'warn' : 'done'), count: started.length ? `${started.length - weeklyGap.length} of ${started.length} sides` : 'With students',
-      detail: weeklyGap.length ? `${names(weeklyGap.map((g) => g.key))}: weekly calendar not finished` : started.length ? 'Every started side has its weekly calendar' : 'Built when the first student of a side is imported',
+      st: lock(!coursesIn ? 'lock' : weeklyGap.length || !offered.length ? 'warn' : 'done'), count: `${offered.length - weeklyGap.length} of ${offered.length} sides`,
+      detail: weeklyGap.length ? `${names(weeklyGap.map((g) => g.key))}: weekly calendar not built` : 'Every side has its weekly calendar',
       action: 'Fix weekly calendars',
       body: sidesBody(<><span className="font-medium">Finish setup</span> builds each started side&rsquo;s weekly calendar (and the PreReq one) from its aXcelerate classes. A day without a room or trainer, or a clash, is listed with its fix.</>, weeklyGap) },
     { id: 'batches', icon: 'ri-stack-line', title: 'Batches', what: 'An active Regular batch with free seats per side; PreReq when needed',
-      st: lock(!coursesIn ? 'lock' : batchGap.length ? 'warn' : 'done'), count: started.length ? `${started.length - batchGap.length} of ${started.length} sides` : 'With students',
-      detail: batchGap.length ? `${names(batchGap.map((g) => g.key))}: batch missing` : started.length ? 'Every started side has its batches' : 'Made when a side is finished',
+      st: lock(!coursesIn ? 'lock' : batchGap.length ? 'warn' : started.length ? 'done' : 'todo'), count: started.length ? `${started.length - batchGap.length} of ${started.length} sides` : 'None yet',
+      detail: batchGap.length ? `${names(batchGap.map((g) => g.key))}: batch missing` : started.length ? 'Every started side has its batches' : 'Made when students are allocated',
       action: 'Make batches',
       body: sidesBody(<><span className="font-medium">Finish setup</span> books each finished side&rsquo;s week from its weekly calendar and makes its Regular, PreReq and Catch-up batches. A side that already has batches is left as it is.</>, batchGap) },
     { id: 'students', icon: 'ri-graduation-cap-line', title: 'Students', what: 'Student details, Qualification, results, attendance, fees, documents',

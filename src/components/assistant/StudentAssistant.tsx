@@ -235,6 +235,6 @@ export default function StudentAssistant({ applicantOnly }: { applicantOnly: boo
 
   return <AssistantShell isRecord={(to) => RECORD.test(to)} suggestions={suggestions}
     placeholder={applicantOnly ? "Ask me, e.g. where is my application" : "Ask me, e.g. classes tomorrow"}
-    greeting={<p>Hi! I can do your college tasks here: classes, leave, fees, assessments, attendance and questions to the college. What do you need?</p>}
+    greeting={<p>Hi, I&rsquo;m Logi! I can do your college tasks here: classes, leave, fees, assessments, attendance and questions to the college. What do you need?</p>}
     onText={(text, bot) => answer(parseStudentIntent(text), bot)} />;
 }

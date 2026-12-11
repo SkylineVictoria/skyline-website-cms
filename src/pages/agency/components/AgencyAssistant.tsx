@@ -100,6 +100,6 @@ export default function AgencyAssistant({ role }: { role: "agency_admin" | "agen
   // rule-policy: technical agency-assistant 2026-12-11 owner (AGENCY-ASSISTANT): the assistant's suggestions; no configurable value.
   return <AssistantShell isRecord={(to) => RECORD.test(to)} placeholder="Ask me, e.g. status of Jane Smith"
     suggestions={ASSISTANT_SUGGESTIONS.map((s) => ({ label: s.label, run: (bot: Bot) => answer(parseAssistantIntent(s.text), bot) }))}
-    greeting={<p>Hi! I can help with your applications, students, documents and support. What would you like to do?</p>}
+    greeting={<p>Hi, I&rsquo;m Logi! I can help with your applications, students, documents and support. What would you like to do?</p>}
     onText={(text, bot) => answer(parseAssistantIntent(text), bot)} />;
 }

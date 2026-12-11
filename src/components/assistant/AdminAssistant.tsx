@@ -169,6 +169,6 @@ export default function AdminAssistant() {
   ];
 
   return <AssistantShell isRecord={(to) => RECORD.test(to)} suggestions={suggestions} placeholder="Ask me, e.g. Jane Smith or leave requests"
-    greeting={<p>Hi! I can find students and applications, and handle leave requests, class moves and tickets from here. What do you need?</p>}
+    greeting={<p>Hi, I&rsquo;m Logi! I can find students and applications, and handle leave requests, class moves and tickets from here. What do you need?</p>}
     onText={(text, bot) => answer(parseAdminIntent(text), bot)} />;
 }

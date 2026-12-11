@@ -78,7 +78,12 @@ export default function ChangeBatch({ from, student, onClose, onDone }: { from: 
                 {noStaff ? <span className="mt-1 flex flex-wrap items-center gap-2 text-xs text-amber-900">Its times need a trainer and room first.
                     <button type="button" onClick={(e) => { e.preventDefault(); setConfirmFor(o); }} data-testid="batch-change-confirm-times"
                       className="rounded-md bg-primary-600 px-2 py-1 font-semibold text-white hover:bg-primary-700">Confirm its times</button></span>
-                  : o.waiting ? <span className="block text-xs text-foreground-500">The student is its first: the batch becomes active with them.</span> : null}</span>
+                  // SCHEDULE-WAITING-TIMES (owner 2026-12-11: "allow me to schedule time since batch time is not scheduled"): a waiting batch's times
+                  // can be set again here before its first student joins.
+                  // rule-policy: technical schedule-waiting-times 2026-12-11 owner (SCHEDULE-WAITING-TIMES): opens the existing timetable; no configurable value.
+                  : o.waiting ? <span className="mt-1 flex flex-wrap items-center gap-2 text-xs text-foreground-500">The student is its first: the batch becomes active with them.
+                    <button type="button" onClick={(e) => { e.preventDefault(); setConfirmFor(o); }} data-testid="batch-change-schedule-times"
+                      className="rounded-md border border-primary-300 bg-white px-2 py-1 font-semibold text-primary-800 hover:bg-primary-50">Change its times</button></span> : null}</span>
             </label>;
           })}</fieldset>}
       <label className="block font-semibold text-foreground-900" htmlFor="change-batch-reason">Reason (kept with the student's history)</label>

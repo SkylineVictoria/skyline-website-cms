@@ -16,6 +16,7 @@ import CommPopup from "@/pages/admin/components/CommPopup";
 import MasterTimetableDue from "@/pages/admin/components/MasterTimetableDue";
 import TrainerOffPopup from "@/pages/admin/components/TrainerOffPopup";
 import { useTestingModeOn } from "@/lib/testingMode";
+import AdminAssistant from "@/components/assistant/AdminAssistant";
 
 /** Form and text pages read better at a set width; tables, timelines and boards use the full width. */
 const NARROW = [/^\/admin\/(settings|institution|set-password|seo|contact|navigation|footer)\/?$/, /^\/admin\/integrations\/(settings|credentials|add)\/?$/];
@@ -60,6 +61,9 @@ export default function AdminLayout() {
   }
 
   if (!user) return <Navigate to={loginUrl(location.pathname + location.search, hadSession())} replace />;
+  // ASSISTANT-EVERYWHERE (owner 2026-12-11): the CMS assistant for Admins.
+  // rule-policy: technical assistant-everywhere 2026-12-11 owner (ASSISTANT-EVERYWHERE): the CMS assistant shows for Admins; no configurable value.
+  const adminAssistant = user.role === "Admin";
 
   // Force a password rotation before any CMS content is reachable.
   if (user.mustChangePassword && location.pathname !== "/admin/set-password") {
@@ -238,6 +242,7 @@ export default function AdminLayout() {
         </div>
       </div>
       <RecordDrawer area="admin" />
+      {adminAssistant ? <AdminAssistant /> : null}
       {picking ? <ViewAsPicker kind={picking} onClose={() => setPicking(null)} /> : null}
     </div>
     </DraftProvider>

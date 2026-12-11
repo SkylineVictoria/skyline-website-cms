@@ -803,13 +803,79 @@ test("agency assistant: an agent finds their student, sees what needs action and
   await expect(page.getByTestId("assistant-student")).toContainText(`Assist${tag} Mine`);
   await page.getByTestId("assistant-suggestions").getByRole("button", { name: "What needs my action?" }).click();
   await expect(page.getByTestId("assistant-bot").last()).toContainText(/Nothing needs your action|needs? your action|not submitted yet/);
+  // ASSISTANT-EVERYWHERE: the ticket is a chat (category, student, what it is about, send), not a form
   await page.getByTestId("assistant-suggestions").getByRole("button", { name: "Raise a support ticket" }).click();
-  await expect(page.getByTestId("assistant-ticket")).toBeVisible();
+  await page.getByTestId("assistant-cat-other").click();
+  await expect(page.getByTestId("assistant-choices")).toContainText(`Assist${tag} Mine`);
+  await expect(page.getByTestId("assistant-choices")).not.toContainText(`Assist${tag} Theirs`);
+  await page.getByTestId("assistant-choices").getByRole("button", { name: `Assist${tag} Mine` }).click();
+  await page.getByTestId("assistant-input").fill(`Assistant ticket ${tag}. Please call the student.`);
+  await page.getByTestId("assistant-send").click();
+  await page.getByTestId("assistant-ticket-send").click();
+  await expect(page.getByTestId("assistant-ticket-raised")).toBeVisible();
+  expect(sql(`select t.subject || '|' || s.full_name from public.support_tickets t join public.enrollment_students s on s.id = t.student_id where t.subject = 'Assistant ticket ${tag}.'`)).toBe(`Assistant ticket ${tag}.|Assist${tag} Mine`);
   await shot(page, "agency-assistant");
   await page.getByTestId("assistant-input").fill("start a new application");
   await page.getByTestId("assistant-send").click();
   await page.getByTestId("assistant-new-only").click();
   await expect(page).toHaveURL(/drawer=/);
+});
+
+test("assistant everywhere: a student asks for leave and sends a question from the chat; an Admin approves the leave in their chat", async ({ page }) => {
+  const student = await createStudentLogin("assist-student");
+  const tag = student.local.slice(-6);
+  sql(`update public.enrollment_students set full_name = 'Leave${tag} Student' where id = '${student.student}'`);
+  // An enrolled student gets the full assistant; the Qualification read is stood in for (the leave and ticket calls are real)
+  await page.route("**/rest/v1/rpc/portal_my_qualifications", (route) => route.fulfill({ status: 200, contentType: "application/json",
+    body: JSON.stringify([{ id: crypto.randomUUID(), status: "active", label: "Active", courseCode: "E2E101", courseName: "E2E course", intakeName: null, type: null, startDate: null, endDate: null, resumeDate: null, documents: [] }]) }));
+  await signInThroughTheForm(page, student.email);
+  await expect(page).toHaveURL(/\/agency/);
+  await page.getByRole("button", { name: "I have read this notice" }).click();
+  await page.getByTestId("assistant-open").click();
+  await page.getByTestId("assistant-s-leave").click();
+  await page.getByTestId("assistant-from-1").click();
+  await page.getByTestId("assistant-to-same").click();
+  await page.getByTestId("assistant-reason-0").click();
+  await page.getByTestId("assistant-skip").click();
+  await page.getByTestId("assistant-leave-send").click();
+  await expect(page.getByTestId("assistant-leave-sent")).toBeVisible();
+  expect(sql(`select status from public.student_absence_requests where student_id = '${student.student}'`)).toBe("pending");
+  // typed day words work too, and an overlap is refused with the server's message
+  await page.getByTestId("assistant-input").fill("I'm sick tomorrow");
+  await page.getByTestId("assistant-send").click();
+  await page.getByTestId("assistant-input").fill("tomorrow");
+  await page.getByTestId("assistant-send").click();
+  await page.getByTestId("assistant-to-same").click();
+  await page.getByTestId("assistant-reason-0").click();
+  await page.getByTestId("assistant-skip").click();
+  await page.getByTestId("assistant-leave-send").click();
+  await expect(page.getByTestId("assistant-error").last()).toContainText("You already asked for leave on some of these days.");
+  await page.getByTestId("assistant-s-ticket").click();
+  await page.getByTestId("assistant-cat-course_training").click();
+  await page.getByTestId("assistant-input").fill(`Student question ${tag}. When is the next class?`);
+  await page.getByTestId("assistant-send").click();
+  await page.getByTestId("assistant-ticket-send").click();
+  await expect(page.getByTestId("assistant-ticket-raised")).toBeVisible();
+  expect(sql(`select category from public.support_tickets where subject = 'Student question ${tag}.'`)).toBe("course_training");
+  await shot(page, "student-assistant");
+  await page.unroute("**/rest/v1/rpc/portal_my_qualifications");
+  await signOutEverywhere(page);
+  const admin = await createAdmin("assist-admin");
+  await signInThroughTheForm(page, admin.email);
+  await expect(page).toHaveURL(/\/admin/);
+  await page.getByTestId("assistant-open").click();
+  await page.getByTestId("assistant-a-today").click();
+  await page.getByTestId("assistant-today-leave").click();
+  const row = page.getByTestId("assistant-leave-row").filter({ hasText: `Leave${tag} Student` });
+  await row.getByTestId("assistant-leave-approve").click();
+  await expect(page.getByTestId("assistant-decided").last()).toContainText(`Approved: Leave${tag} Student`);
+  expect(sql(`select status from public.student_absence_requests where student_id = '${student.student}'`)).toBe("approved");
+  await page.getByTestId("assistant-input").fill(`Leave${tag}`);
+  await page.getByTestId("assistant-send").click();
+  await page.getByTestId("assistant-student-open").first().click();
+  await expect(page).toHaveURL(new RegExp(`drawer=.*${student.student}`));
+  await expect(page.getByTestId("assistant-drawer")).toBeVisible();
+  await shot(page, "admin-assistant");
 });
 
 test("identity email: portal Add user flags another agency's agent live, and a student login on submit (one portal role per login)", async ({ page }) => {

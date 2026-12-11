@@ -990,3 +990,53 @@ test("AGENCY-ASSISTANT: the agency assistant understands an agent's request and 
   // every suggestion leads somewhere (never an empty search)
   for (const s of ASSISTANT_SUGGESTIONS) { const i = parseAssistantIntent(s.text); assert.ok(i.kind !== "application" || s.label === "Application status", s.label); }
 });
+
+test("ASSISTANT-EVERYWHERE: the Student and CMS assistants understand requests and day words", async () => {
+  const { parseStudentIntent, parseAdminIntent, adminQuery, parseDay, dayChips, subjectFrom } = await import("../src/lib/assistant/words.ts");
+  const s = (t: string) => parseStudentIntent(t);
+  for (const t of ["help", "hi", ""]) assert.equal(s(t).kind, "help", t);
+  for (const t of ["I'm sick on Friday", "apply for leave", "I can't come tomorrow", "day off"]) assert.equal(s(t).kind, "leave", t);
+  for (const t of ["my leave requests", "withdraw my leave"]) assert.equal(s(t).kind, "myLeave", t);
+  for (const t of ["I want a refund", "payment plan change", "need an extension to pay"]) assert.equal(s(t).kind, "feeRequest", t);
+  for (const t of ["how much do I owe", "pay my fees", "invoice"]) assert.equal(s(t).kind, "fees", t);
+  for (const t of ["what's due", "anything for me"]) assert.equal(s(t).kind, "due", t);
+  for (const t of ["my attendance"]) assert.equal(s(t).kind, "attendance", t);
+  for (const t of ["my results", "resubmit assessment"]) assert.equal(s(t).kind, "assessments", t);
+  for (const t of ["raise a ticket", "I have a problem"]) assert.equal(s(t).kind, "ticket", t);
+  assert.deepEqual(s("classes tomorrow"), { kind: "classes", when: "tomorrow" });
+  assert.deepEqual(s("when is my next class"), { kind: "classes", when: "next" });
+  assert.deepEqual(s("timetable"), { kind: "classes", when: "week" });
+  assert.deepEqual(s("defer my course"), { kind: "go", to: "/agency/qualification", label: "My Qualification" });
+  assert.equal(s("banana").kind, "unknown");
+  const a = (t: string) => parseAdminIntent(t);
+  for (const t of ["what's waiting for me", "my queue", "approvals"]) assert.equal(a(t).kind, "today", t);
+  for (const t of ["leave requests", "pending absences"]) assert.equal(a(t).kind, "leave", t);
+  for (const t of ["class moves", "reschedule requests"]) assert.equal(a(t).kind, "reschedule", t);
+  for (const t of ["open tickets"]) assert.equal(a(t).kind, "tickets", t);
+  for (const t of ["applications to review", "submitted"]) assert.equal(a(t).kind, "toReview", t);
+  assert.deepEqual(a("find student Jane Smith"), { kind: "student", query: "jane smith" });
+  assert.deepEqual(a("Jane Smith"), { kind: "student", query: "jane smith" });
+  assert.deepEqual(a("SLIT-2026-0225"), { kind: "application", query: "slit-2026-0225" });
+  assert.deepEqual(a("application for jane@x.com"), { kind: "application", query: "jane@x.com" });
+  assert.equal(adminQuery("Find a student"), "");
+  // day words, from Friday 11 Dec 2026
+  const fri = new Date(2026, 11, 11);
+  assert.equal(parseDay("today", fri), "2026-12-11");
+  assert.equal(parseDay("Tomorrow", fri), "2026-12-12");
+  assert.equal(parseDay("monday", fri), "2026-12-14");
+  assert.equal(parseDay("friday", fri), "2026-12-11");
+  assert.equal(parseDay("next friday", fri), "2026-12-18");
+  assert.equal(parseDay("18/12", fri), "2026-12-18");
+  assert.equal(parseDay("5/1", fri), "2027-01-05");
+  assert.equal(parseDay("2026-12-21", fri), "2026-12-21");
+  assert.equal(parseDay("21 Dec", fri), "2026-12-21");
+  assert.equal(parseDay("Mon 14 Dec", fri), "2026-12-14");
+  assert.equal(parseDay("31/2", fri), null);
+  assert.equal(parseDay("soon", fri), null);
+  const chips = dayChips(fri, fri);
+  assert.deepEqual(chips.slice(0, 3).map((c) => c.value), ["2026-12-11", "2026-12-12", "2026-12-14"]);
+  assert.equal(chips[0].label, "Today"); assert.equal(chips[1].label, "Tomorrow");
+  assert.equal(chips.length, 6);
+  assert.equal(subjectFrom("My offer letter is wrong. Please fix the date."), "My offer letter is wrong.");
+  assert.ok(subjectFrom("x".repeat(200)).length <= 80);
+});

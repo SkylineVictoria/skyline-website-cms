@@ -9,6 +9,7 @@ import WorkspaceShell, { type NavEntry } from "@/pages/agency/components/Workspa
 import { PaymentNoticeBanner } from "@/components/finance/PaymentNotices";
 import { PrivacyNoticeGate } from "@/components/portal/PrivacyNoticeGate";
 import AgencyAssistant from "@/pages/agency/components/AgencyAssistant";
+import StudentAssistant from "@/components/assistant/StudentAssistant";
 
 // Agency roles get a short list: the workspace holds the business profile, agents and candidates.
 // Profile, sign-out and notifications live in the header; "Add candidate" lives in the workspace.
@@ -194,6 +195,8 @@ export default function PortalLayout() {
       <RecordDrawer area="agency" />
       {/* AGENCY-ASSISTANT (owner 2026-12-11): the agents' chat assistant, a drawer over any agency screen. */}
       {role === "agency_admin" || role === "agent" ? <AgencyAssistant role={role} /> : null}
+      {/* ASSISTANT-EVERYWHERE (owner 2026-12-11): the student's assistant; an applicant gets their application and tickets only */}
+      {isStudent && enrolled !== null ? <StudentAssistant applicantOnly={applicantOnly} /> : null}
       {unsavedAsk ? <div className="fixed inset-0 z-[80] flex items-center justify-center bg-black/40 p-4" role="dialog" aria-modal="true" aria-labelledby="signout-unsaved-title" data-testid="signout-unsaved">
         <div className="w-full max-w-md rounded-xl bg-white p-5 shadow-xl">
           <h2 id="signout-unsaved-title" className="text-base font-semibold text-foreground-900">You have unsaved answers</h2>

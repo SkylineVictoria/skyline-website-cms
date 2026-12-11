@@ -21,7 +21,10 @@ do $hosted_guard$ begin if (select system_identifier from pg_control_system()) =
 -- the student's side, and staff choose when more than one matches (offer letter choice per application course; Create plan at induction).
 -- SCHOLARSHIPS (client 2026-12-10, 20261210220000): a scholarship on a student plan (RTO Manager then CEO), applied last-first / spread / picked, credit notes
 -- on invoiced instalments, the letter stored and emailed once, the Accountant report sheet.
-select plan(296);
+-- INITIAL-FEES (owner 2026-12-11, section 12): no payment on signing; the initial fees invoiced on the application at acceptance and emailed once with the
+-- permanent pay link; split (first part, in effect once received), pay link first part or more, reminders, the Issue CoE / VoE gate and override, the
+-- same rows on the Qualification, withdrawn before the CoE: unpaid cancelled and a 05D refund request.
+select plan(341);
 create function pg_temp.fx_usi_valid() returns trigger language plpgsql as $fx$ begin
   insert into public.application_usi(application_id, usi, status, environment)
   select new.id, s.details->>'usi_number', 'valid', 'test' from public.enrollment_students s
@@ -1035,5 +1038,159 @@ select is((select x.status || '|' || (select count(*) from public.finance_approv
   from public.payment_scholarships x join public.student_payment_plans p on p.id = x.plan_id where x.id = pg_temp.v('sch2')), 'cancelled|0|650000', 'SCH a cancelled scholarship changes nothing');
 select is((select count(*)::int from jsonb_array_elements(public.finance_daily_report(pg_temp.today(), 'accountant')->'sheets') s, jsonb_array_elements(s->'rows') r
   where s->>'name' = 'Scholarships' and r->>3 in ('ZZ Merit Scholarship', 'ZZ Early-bird')), 2, 'SCH the Accountant report lists the scholarships');
+-- ---------------------------------------------------------------- 12. INITIAL-FEES (owner 2026-12-11): no payment on signing; initial fees on the application,
+-- emailed once with the permanent pay link (no Stripe session until it is clicked); split (first part >= $500, in effect once received), pay link
+-- first part or more; reminders stop at zero; Issue CoE / VoE gate and override; the same rows on the Qualification; withdrawn: cancel and refund.
+select pg_temp.as_postgres();
+insert into public.enrollment_students(id, agency_id, full_name, email) values
+ ('e9100000-0000-0000-0000-000000000014', 'c9100000-0000-0000-0000-000000000001', 'Zz Pay Four', 'sp.student4@example.test'),
+ ('e9100000-0000-0000-0000-000000000015', 'c9100000-0000-0000-0000-000000000001', 'Zz Pay Five', 'sp.student5@example.test'),
+ ('e9100000-0000-0000-0000-000000000016', 'c9100000-0000-0000-0000-000000000001', 'Zz Pay Six', 'sp.student6@example.test');
+update public.enrollment_students set (sex_code, birth_country_code, home_language_code, indigenous_status_code, school_level_code, school_level_year, at_school_flag,
+  labour_force_code, disability_flag, prior_education_flag, residency_status, details) =
+  (select x.sex_code, x.birth_country_code, x.home_language_code, x.indigenous_status_code, x.school_level_code, x.school_level_year, x.at_school_flag, x.labour_force_code,
+     x.disability_flag, x.prior_education_flag, x.residency_status, x.details from public.enrollment_students x where x.id = 'e9100000-0000-0000-0000-000000000011')
+ where id in ('e9100000-0000-0000-0000-000000000014', 'e9100000-0000-0000-0000-000000000015', 'e9100000-0000-0000-0000-000000000016');
+set local session_replication_role = replica;
+insert into public.enrollment_applications(id, agency_id, student_id, student_name, student_email, status, data, reference, assigned_agent_id) values
+ ('b9100000-0000-0000-0000-000000000004', 'c9100000-0000-0000-0000-000000000001', 'e9100000-0000-0000-0000-000000000014', 'Zz Pay Four', 'sp.student4@example.test', 'offer_issued', '{"values":{"study_reason":"12"}}', 'ZZ-SP-4', 'd9100000-0000-0000-0000-000000000021'),
+ ('b9100000-0000-0000-0000-000000000005', 'c9100000-0000-0000-0000-000000000001', 'e9100000-0000-0000-0000-000000000015', 'Zz Pay Five', 'sp.student5@example.test', 'offer_issued', '{"values":{"study_reason":"12"}}', 'ZZ-SP-5', null),
+ ('b9100000-0000-0000-0000-000000000006', 'c9100000-0000-0000-0000-000000000001', 'e9100000-0000-0000-0000-000000000016', 'Zz Pay Six', 'sp.student6@example.test', 'offer_issued', '{"values":{"study_reason":"12"}}', 'ZZ-SP-6', null);
+insert into public.enrollment_application_courses(application_id, course_id, course_code, course_title, intake_id, discount_percent) values
+ ('b9100000-0000-0000-0000-000000000004', 'course-sp-two', 'SP102', 'SP Second Course', 'f9100000-0000-0000-0000-000000000003', 0),
+ ('b9100000-0000-0000-0000-000000000005', 'course-sp-test', 'SP101', 'SP Test Course', 'f9100000-0000-0000-0000-000000000001', 0),
+ ('b9100000-0000-0000-0000-000000000006', 'course-sp-test', 'SP101', 'SP Test Course', 'f9100000-0000-0000-0000-000000000001', 0);
+insert into public.enrollment_offer_letters(id, application_id, source, recipient_kind, file_name, size_bytes, sha256, content, accepted_at, accepted_via, issued_at, payment_amount_cents, variable_values) values
+ ('96100000-0000-0000-0000-000000000004', 'b9100000-0000-0000-0000-000000000004', 'upload', 'student', 'offer.pdf', 8, repeat('d', 64), '\x255044462d312e34'::bytea, null, null, now(), 125000, '{}'),
+ ('96100000-0000-0000-0000-000000000005', 'b9100000-0000-0000-0000-000000000005', 'upload', 'student', 'offer.pdf', 8, repeat('e', 64), '\x255044462d312e34'::bytea, null, null, now(), 100000, '{}'),
+ ('96100000-0000-0000-0000-000000000006', 'b9100000-0000-0000-0000-000000000006', 'upload', 'student', 'offer.pdf', 8, repeat('f', 64), '\x255044462d312e34'::bytea, null, null, now(), 100000, '{}');
+set local session_replication_role = origin;
+-- A. the offer is signed: no payment on the page; the initial fees are invoiced on the application and emailed once with the pay link
+update public.enrollment_offer_letters set accepted_at = now(), accepted_via = 'signing' where id in ('96100000-0000-0000-0000-000000000004', '96100000-0000-0000-0000-000000000005', '96100000-0000-0000-0000-000000000006');
+update public.enrollment_applications set status = 'offer_accepted' where id in ('b9100000-0000-0000-0000-000000000004', 'b9100000-0000-0000-0000-000000000005', 'b9100000-0000-0000-0000-000000000006');
+select is((select count(*)::int || ':' || min(v.total_cents) || ':' || min(v.balance_cents) || ':' || bool_and(v.intake_enrolment_id is null) || ':' || min(v.due_date - public.course_intake_today())
+  from public.student_invoices v where v.application_id = 'b9100000-0000-0000-0000-000000000004' and v.initial_fee), '1:125000:125000:true:7',
+  'INIT accepted: one unpaid initial-fees invoice on the application (1,250), due in 7 days, no Qualification yet');
+select is(public.offer_letter_payment_required(l), false, 'INIT the signing page asks for no payment') from public.enrollment_offer_letters l where l.id = '96100000-0000-0000-0000-000000000004';
+select is((select count(*)::int from public.payments where application_id = 'b9100000-0000-0000-0000-000000000004'), 0, 'INIT no payment (no Stripe session) before the link is clicked');
+select is((select string_agg(d.event || '>' || d.recipient_email, ',' order by d.event) from public.notification_deliveries d where d.application_id = 'b9100000-0000-0000-0000-000000000004' and d.event like 'initial_fees%'),
+  'initial_fees_issued>sp.student4@example.test,initial_fees_issued_agent>sp.agent@example.test', 'INIT one email to the student and one to the agent');
+select is((select (d.subject like 'Your initial fees: $1,250.00%') and d.body like '%- Enrolment fee (SP102): $250.00%- Material fee (SP102): $1,000.00%'
+  and d.body like '%Pay now: %/pay/' || (select token from public.initial_fee_links where application_id = 'b9100000-0000-0000-0000-000000000004') || '%'
+  from public.notification_deliveries d where d.application_id = 'b9100000-0000-0000-0000-000000000004' and d.event = 'initial_fees_issued'), true, 'INIT the email itemises the fees and carries the permanent pay link');
+select is((select string_agg(kind, ',' order by id) from public.initial_fee_events where application_id = 'b9100000-0000-0000-0000-000000000004'), 'issued,emailed', 'INIT logged: issued, emailed');
+-- the gate: not paid
+select is(public.initial_fee_gate('b9100000-0000-0000-0000-000000000004')->>'ok', 'false', 'GATE Issue CoE / VoE blocked while nothing is paid');
+-- B. split: Admin / RTO Manager only, first part >= $500, reason
+select pg_temp.as_user('a9100000-0000-0000-0000-000000000002');
+select is(pg_temp.probe($$select public.initial_fees_admin('b9100000-0000-0000-0000-000000000004', 'split_set', '{"firstPartCents": 75000, "remainderDueDate": "2099-01-01", "reason": "x"}')$$) like 'refused:%', true,
+  'SPLIT a CMS Editor cannot split');
+select pg_temp.as_user('a9100000-0000-0000-0000-000000000001');
+select is(pg_temp.probe(format($$select public.initial_fees_admin('b9100000-0000-0000-0000-000000000004', 'split_set', %L)$$, jsonb_build_object('firstPartCents', 40000, 'remainderDueDate', public.course_intake_today() + 30, 'reason', 'ZZ arranged'))),
+  'refused: The first part is at least $500.00 (Business Rules).', 'SPLIT the first part is at least $500');
+select is(pg_temp.probe(format($$select public.initial_fees_admin('b9100000-0000-0000-0000-000000000004', 'split_set', %L)$$, jsonb_build_object('firstPartCents', 75000, 'remainderDueDate', public.course_intake_today() + 30, 'reason', ''))),
+  'refused: Give the reason (what was arranged).', 'SPLIT a reason is required');
+select is((public.initial_fees_admin('b9100000-0000-0000-0000-000000000004', 'split_set', jsonb_build_object('firstPartCents', 75000, 'remainderDueDate', public.course_intake_today() + 30, 'reason', 'ZZ agent arranged')))->>'state',
+  'split_waiting', 'SPLIT $750 first part: waiting for the first payment');
+select pg_temp.as_postgres();
+select is((select (t->>'dueNowCents') || '|' || (t->'split'->>'remainderCents') || '|' || (public.initial_fee_gate('b9100000-0000-0000-0000-000000000004')->>'ok')
+  from public.initial_fee_totals('b9100000-0000-0000-0000-000000000004') t), '75000|50000|false', 'SPLIT $750 due now, $500 pending; the gate waits for the first part');
+select pg_temp.as_postgres();
+-- the pay link: the first part or more, up to the balance
+select pg_temp.put('tok4', (select token from public.initial_fee_links where application_id = 'b9100000-0000-0000-0000-000000000004'));
+select is((public.initial_fee_link_status((select v from t where k = 'tok4'))->'fees'->>'minPayCents') || '|' || (public.initial_fee_link_status((select v from t where k = 'tok4'))->'fees'->>'maxPayCents'),
+  '75000|125000', 'LINK accepts from the first part ($750) up to the balance ($1,250)');
+select is(pg_temp.probe(format($$select public.initial_fee_link_payment(%L, 70000)$$, (select v from t where k = 'tok4'))), 'refused: Choose an amount from $750.00 to $1,250.00.', 'LINK less than the first part is refused');
+select pg_temp.put('pay4', public.initial_fee_link_payment((select v from t where k = 'tok4'), 90000)::text);
+select is((select status || '|' || amount_cents || '|' || ledger || '|' || coalesce(intake_enrolment_id::text, 'none') from public.payments where id = pg_temp.v('pay4')), 'pending|90000|true|none',
+  'LINK the click makes one pending payment of $900 (Checkout opens for it)');
+-- Stripe pays $900
+update public.payments set status = 'paid', paid_at = now(), amount_paid_cents = 90000 where id = pg_temp.v('pay4');
+select is((select (t->>'paidCents') || '|' || (t->>'balanceCents') || '|' || (t->>'state') || '|' || (t->>'dueNowCents') from public.initial_fee_totals('b9100000-0000-0000-0000-000000000004') t),
+  '90000|35000|split|0', 'SPLIT $900 paid: balance $350, the split is in effect, nothing due now');
+select is((select (receipt_number is not null)::text from public.payments where id = pg_temp.v('pay4')), 'true', 'PAID a receipt number');
+select is(public.initial_fee_gate('b9100000-0000-0000-0000-000000000004')->>'ok', 'true', 'GATE first part received: Issue CoE / VoE allowed');
+select is((select string_agg(kind, ',' order by id) from public.initial_fee_events where application_id = 'b9100000-0000-0000-0000-000000000004'), 'issued,emailed,split_set,split_effective,paid',
+  'LOG split set, split in effect, paid');
+select is((select count(*)::int from public.notification_deliveries where application_id = 'b9100000-0000-0000-0000-000000000004' and event = 'initial_fees_paid'), 1, 'PAID the student gets a receipt email');
+-- reminders for the remainder: 3 days and 1 day before, then overdue; never twice; stop at zero
+update public.initial_fee_splits set remainder_due_date = public.course_intake_today() + 3 where application_id = 'b9100000-0000-0000-0000-000000000004' and cancelled_at is null;
+select pg_temp.put('tick', public.initial_fees_reminders_tick()::text);
+select is((select count(*)::int from public.initial_fee_events where application_id = 'b9100000-0000-0000-0000-000000000004' and kind = 'reminder' and detail->>'stage' = 'before_3d'), 1,
+  'REMIND 3 days before the remainder is due');
+select pg_temp.put('tick', public.initial_fees_reminders_tick()::text);
+select is((select count(*)::int from public.initial_fee_events where application_id = 'b9100000-0000-0000-0000-000000000004' and kind = 'reminder'), 1, 'REMIND ...only once');
+select is((select count(*)::int from public.notification_deliveries where application_id = 'b9100000-0000-0000-0000-000000000004' and event in ('initial_fees_before', 'initial_fees_before_agent')
+  and subject like 'Reminder: your initial fees of $350.00 are due%'), 2, 'REMIND the student and the agent get it ($350 still to pay)');
+update public.initial_fee_splits set remainder_due_date = public.course_intake_today() - 1 where application_id = 'b9100000-0000-0000-0000-000000000004' and cancelled_at is null;
+select pg_temp.put('tick', public.initial_fees_reminders_tick()::text);
+select pg_temp.put('tick', public.initial_fees_reminders_tick()::text);
+select is((select count(*)::int from public.initial_fee_events where application_id = 'b9100000-0000-0000-0000-000000000004' and kind = 'reminder' and detail->>'stage' = 'overdue'), 1,
+  'REMIND overdue, not again within the working-day gap');
+-- staff record the rest (bank transfer): paid in full; no more reminders
+select pg_temp.as_user('a9100000-0000-0000-0000-000000000003');
+select is(pg_temp.probe(format($$select public.initial_fees_admin('b9100000-0000-0000-0000-000000000004', 'record_received', %L)$$, jsonb_build_object('amountCents', 35000, 'method', 'bank_transfer', 'receivedOn', public.course_intake_today()))),
+  'refused: Enter the payment reference.', 'RECORD a reference is required');
+select is((public.initial_fees_admin('b9100000-0000-0000-0000-000000000004', 'record_received', jsonb_build_object('amountCents', 35000, 'method', 'bank_transfer', 'reference', 'ZZ-BT-1',
+  'receivedOn', public.course_intake_today())))->>'state', 'paid', 'RECORD the RTO Manager records $350 by bank transfer: paid in full');
+select pg_temp.as_postgres();
+update public.initial_fee_splits set remainder_due_date = public.course_intake_today() - 30 where application_id = 'b9100000-0000-0000-0000-000000000004' and cancelled_at is null;
+select pg_temp.put('tick', public.initial_fees_reminders_tick()::text);
+select is((select count(*)::int from public.initial_fee_events where application_id = 'b9100000-0000-0000-0000-000000000004' and kind = 'reminder'), 2,
+  'REMIND stop at zero');
+-- C. Issue CoE / VoE: blocked until paid; override (nothing received) logged; never when something was received
+select pg_temp.as_user('a9100000-0000-0000-0000-000000000001');
+select is((select x->>'ok' || '|' || (x->>'detail') from jsonb_array_elements(public.issue_coe_voe_check('b9100000-0000-0000-0000-000000000005')->'items') x where x->>'key' = 'initial_fees'),
+  'false|$1,000.00 of initial fees not paid yet (Fees on the application)', 'GATE the Issue drawer lists the initial fees as not paid');
+select is(pg_temp.probe($$select public.issue_coe_voe('b9100000-0000-0000-0000-000000000005', 'coe', 'E9100005', current_date, 'coe.pdf', 'JVBERi0xLjQ=', '', false)$$) like '%Initial fees: $1,000.00 of initial fees not paid yet%', true,
+  'GATE Issue CoE / VoE refused');
+select is(pg_temp.probe($$select public.initial_fees_admin('b9100000-0000-0000-0000-000000000005', 'override', '{"reason": ""}')$$), 'refused: Give the reason for issuing without any payment.', 'OVERRIDE needs a reason');
+select is((public.initial_fees_admin('b9100000-0000-0000-0000-000000000005', 'override', '{"reason": "ZZ sponsor letter received"}'))->'gate'->>'ok', 'true', 'OVERRIDE the Admin overrides: the gate opens');
+select pg_temp.as_postgres();
+select is((select actor_name || '|' || summary from public.initial_fee_events where application_id = 'b9100000-0000-0000-0000-000000000005' and kind = 'override'),
+  'SP Admin|Override: the CoE / VoE may be issued without initial fees received. ZZ sponsor letter received', 'OVERRIDE logged with who and why');
+select pg_temp.as_user('a9100000-0000-0000-0000-000000000001');
+select is(pg_temp.probe($$select public.initial_fees_admin('b9100000-0000-0000-0000-000000000004', 'override', '{"reason": "x"}')$$) like 'refused: No override is needed%', true, 'OVERRIDE not when the gate is met');
+-- the applicant / agent read their fees without the log; staff see the log
+select pg_temp.as_user('a9100000-0000-0000-0000-000000000021');
+select is((select (j->>'state') || '|' || (j ? 'log' and j->'log' = 'null'::jsonb)::text || '|' || (j->>'canManage') from public.initial_fees_get('b9100000-0000-0000-0000-000000000004') j), 'paid|true|false',
+  'PORTAL the agent sees the application''s fees (no log, no actions)');
+select pg_temp.as_user('a9100000-0000-0000-0000-000000000022');
+select is(pg_temp.probe($$select public.initial_fees_get('b9100000-0000-0000-0000-000000000004')$$) like 'refused:%', true, 'PORTAL another agency cannot read them');
+select pg_temp.as_postgres();
+-- D. the CoE / VoE: the same invoice and payments now belong to the Qualification
+update public.enrollment_applications set status = 'coe_issued' where id = 'b9100000-0000-0000-0000-000000000004';
+set local session_replication_role = replica;
+insert into public.enrollment_coe_documents(registration_id, application_id, kind, file_name, size_bytes, sha256, content, issued_at, document_number, issue_date) values
+ (gen_random_uuid(), 'b9100000-0000-0000-0000-000000000004', 'coe', 'coe.pdf', 8, repeat('a', 64), '\x255044462d312e34'::bytea, now(), 'E9100004', current_date);
+set local session_replication_role = origin;
+insert into public.application_usi(application_id, usi, status, environment) select 'b9100000-0000-0000-0000-000000000004', 'ABCDE12345', 'valid', 'test' on conflict (application_id) do nothing;
+update public.enrollment_applications set status = 'awaiting_induction' where id = 'b9100000-0000-0000-0000-000000000004';
+select pg_temp.put('q4', (select id::text from public.intake_enrolments where application_id = 'b9100000-0000-0000-0000-000000000004'));
+select is((select count(*)::int from public.student_invoices v where v.application_id = 'b9100000-0000-0000-0000-000000000004' and v.initial_fee and v.intake_enrolment_id = pg_temp.v('q4'))
+  || '|' || (select count(*)::int from public.payments y where y.application_id = 'b9100000-0000-0000-0000-000000000004' and y.intake_enrolment_id = pg_temp.v('q4')), '1|2',
+  'QUAL the same invoice and both payments now carry the Qualification');
+select is((select balance_cents || '|' || paid_cents from public.student_invoices v where v.application_id = 'b9100000-0000-0000-0000-000000000004' and v.initial_fee), '0|125000',
+  'QUAL nothing paid twice or moved (finance_allocate)');
+select is((select count(*)::int from public.initial_fee_events where application_id = 'b9100000-0000-0000-0000-000000000004' and kind = 'linked'), 1, 'QUAL logged');
+-- E. withdrawn before the CoE: $600 paid (split $500 + record) -> the unpaid $400 is cancelled, a refund request for $600
+select pg_temp.as_user('a9100000-0000-0000-0000-000000000001');
+select lives_ok($$select public.initial_fees_admin('b9100000-0000-0000-0000-000000000006', 'split_set', jsonb_build_object('firstPartCents', 50000, 'remainderDueDate', public.course_intake_today() + 20, 'reason', 'ZZ arranged'))$$,
+  'WD split');
+select lives_ok($$select public.initial_fees_admin('b9100000-0000-0000-0000-000000000006', 'record_received', jsonb_build_object('amountCents', 60000, 'method', 'eftpos', 'reference', 'ZZ-EF-1', 'receivedOn', public.course_intake_today()))$$,
+  'WD $600 received by EFTPOS');
+select pg_temp.as_postgres();
+update public.enrollment_applications set status = 'withdrawn' where id = 'b9100000-0000-0000-0000-000000000006';
+select is((select balance_cents || '|' || credited_cents || '|' || paid_cents from public.student_invoices v where v.application_id = 'b9100000-0000-0000-0000-000000000006' and v.initial_fee), '0|40000|60000',
+  'WD the unpaid $400 is cancelled (credit), the $600 paid stays recorded');
+select is((select f.status || '|' || f.requested_cents || '|' || (f.enrolment_id is null) || '|' || ((public.finance_refund_json(f.id)->>'refundableCents')) from public.finance_refunds f
+  where f.application_id = 'b9100000-0000-0000-0000-000000000006'), 'requested|60000|true|60000', 'WD a 05D refund request for the $600 (no Qualification)');
+select is((select string_agg(kind, ',' order by id) from public.initial_fee_events where application_id = 'b9100000-0000-0000-0000-000000000006'), 'issued,emailed,split_set,split_effective,received,cancelled,refund',
+  'WD logged: cancelled, refund');
+select pg_temp.put('tick', public.initial_fees_reminders_tick()::text);
+select is((select count(*)::int from public.initial_fee_events where application_id = 'b9100000-0000-0000-0000-000000000006' and kind = 'reminder'), 0,
+  'WD no reminders for a withdrawn application');
+select is(pg_temp.probe(format($$select public.initial_fee_link_payment(%L, 40000)$$, (select token from public.initial_fee_links where application_id = 'b9100000-0000-0000-0000-000000000006'))),
+  'refused: This application is closed: nothing is due.', 'WD the pay link takes nothing');
 select * from finish();
 rollback;

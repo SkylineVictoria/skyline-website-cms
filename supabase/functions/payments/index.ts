@@ -15,6 +15,8 @@
 //   link_status   {token}             the permanent pay link (no account): what is overdue now, as one combined request
 //   link_checkout {token, returnUrl}  a Stripe Checkout URL for the current request (stale sessions of replaced requests are expired first)
 //   link_confirm  {token, paymentId}  after the redirect back: re-reads that payment from Stripe and records it
+//   (INITIAL-FEES, owner 2026-12-11: an application's initial-fees link uses the same actions; link_checkout then takes {amountCents},
+//    the first part or more up to the balance, and the Checkout is created only now, never before the click)
 //   instalment_checkout {instalmentId, returnUrl}  the signed-in student pays one upcoming instalment early, its full amount only
 //   refund_execute {refundId, paymentId, amountCents}  the Accountant pays an approved refund back to the card (Stripe refund)
 //   settlement_sync {}                the daily cron (service caller): Stripe fee, net and payout of card payments; pending card refunds
@@ -263,17 +265,24 @@ Deno.serve(async (req) => {
       const token = String(body.token ?? "");
       if (ip && await rate(`paylink:${ip.replace(/[^A-Za-z0-9.:_-]/g, "").slice(0, 60) || "unknown"}`, 60)) throw new Fail("Too many requests. Please wait a few minutes and try again.", 429);
       if (!PAY_TOKEN.test(token)) throw new Fail(PAY_LINK_INVALID, 403);
+      const { data: initialLink } = await db.from("initial_fee_links").select("application_id").eq("token", token).maybeSingle();
+      const initial = !!initialLink;
       const status = async () => {
-        const r = await db.rpc("payment_link_status", { p_token: token });
+        const r = await db.rpc(initial ? "initial_fee_link_status" : "payment_link_status", { p_token: token });
         if (r.error) throw new Fail(r.error.code === "P0002" ? PAY_LINK_INVALID : "The payment details could not be loaded. Please try again.", r.error.code === "P0002" ? 403 : 500);
         return r.data as Record<string, unknown>;
       };
       if (action === "link_status") return json(await status());
       if (action === "link_confirm") {
         if (typeof body.paymentId !== "string" || !UUID.test(body.paymentId)) throw new Fail("Select a payment.");
-        const { data: link } = await db.from("payment_links").select("enrolment_id").eq("token", token).maybeSingle();
-        if (!link) throw new Fail(PAY_LINK_INVALID, 403);
-        const { data: own } = await db.from("payments").select("id").eq("id", body.paymentId).eq("intake_enrolment_id", link.enrolment_id).maybeSingle();
+        let own: { id: string } | null = null;
+        if (initial) {
+          ({ data: own } = await db.from("payments").select("id").eq("id", body.paymentId).eq("application_id", initialLink.application_id).maybeSingle());
+        } else {
+          const { data: link } = await db.from("payment_links").select("enrolment_id").eq("token", token).maybeSingle();
+          if (!link) throw new Fail(PAY_LINK_INVALID, 403);
+          ({ data: own } = await db.from("payments").select("id").eq("id", body.paymentId).eq("intake_enrolment_id", link.enrolment_id).maybeSingle());
+        }
         if (!own) throw new Fail("Payment not found.", 404);
         const p = await loadPayment("id", body.paymentId);
         const after = p ? await syncFromStripe(p) : null;
@@ -282,11 +291,17 @@ Deno.serve(async (req) => {
       // link_checkout: sessions of replaced requests are expired first, so an old amount cannot be paid any more.
       const back = returnUrlAllowed(body.returnUrl);
       if (!back) throw new Fail("Invalid return address.", 400);
-      const stale = await db.rpc("payment_link_stale_sessions", { p_token: token });
+      const amountCents = Number(body.amountCents);
+      if (initial && (!Number.isInteger(amountCents) || amountCents < 50)) throw new Fail("Choose the amount to pay.");
+      const stale = initial
+        ? await db.rpc("initial_fee_link_stale_sessions", { p_token: token, p_amount: amountCents })
+        : await db.rpc("payment_link_stale_sessions", { p_token: token });
       for (const x of (Array.isArray(stale.data) ? stale.data : []) as { connectionId: string; sessionId: string }[]) {
         try { await stripe(x.connectionId, "POST", `checkout/sessions/${encodeURIComponent(x.sessionId)}/expire`, new URLSearchParams()); } catch { /* already expired or completed */ }
       }
-      const prepared = await db.rpc("payment_link_payment", { p_token: token });
+      const prepared = initial
+        ? await db.rpc("initial_fee_link_payment", { p_token: token, p_amount: amountCents })
+        : await db.rpc("payment_link_payment", { p_token: token });
       if (prepared.error || typeof prepared.data !== "string") {
         throw new Fail(prepared.error?.code === "P0002" ? PAY_LINK_INVALID : prepared.error?.message ?? "The payment could not be started.", prepared.error?.code === "P0002" ? 403 : 409);
       }

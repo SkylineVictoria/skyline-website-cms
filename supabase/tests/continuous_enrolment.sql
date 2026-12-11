@@ -1087,6 +1087,36 @@ begin
     and (select home_cohort_id from public.intake_enrolments where id = ep) = rv2, t);
   exception when others then perform pg_temp.chk('enrol-pick-batch', 'scenario ran', false, sqlerrm);
   end;
+  -- BATCH-OFF-WHEN-EMPTY (owner 2026-12-11, 20261211230000): the last student gone, the batch is deactivated at the end of the change and
+  -- its future classes wait; a move out and back in within one change leaves it active.
+  declare ob uuid; oe uuid; v_imp text := coalesce(current_setting('axcelerate.importing', true), ''); begin
+   perform set_config('axcelerate.importing', '', true);
+   insert into public.intake_batches(intake_id, code, name, course_id, cohort_type, calendar, status, start_date, parallel_of, is_active)
+    values (iv, 'ZZV-OFF', 'ZZ CE B VoE off when empty', cB, 'regular', 'voe', 'planned', base, rv, true) returning id into ob;
+   select id into oe from public.intake_enrolments where intake_id = iv and status in ('tentative', 'active') order by id limit 1;
+   insert into public.batch_students(enrolment_id, batch_id, role, joined_on) values (oe, ob, 'home', current_date);
+   perform set_config('lms.master_sync', 'on', true);
+   insert into public.class_sessions(intake_id, batch_id, session_date, start_time, end_time, session_type, status)
+    select iv, ob, current_date + 400 + g, '06:00', '06:30', 'theory', 'scheduled' from generate_series(1, 2) g;
+   perform set_config('lms.master_sync', '', true);
+   update public.batch_students set archived_at = now() where batch_id = ob and archived_at is null;
+   insert into public.batch_students(enrolment_id, batch_id, role, joined_on) values (oe, ob, 'home', current_date);
+   set constraints public.batch_students_off_when_empty immediate;
+   set constraints public.batch_students_off_when_empty deferred;
+   perform pg_temp.chk('batch-off-when-empty', 'a student out and back in within one change: the batch stays active',
+    (select is_active from public.intake_batches where id = ob), null);
+   update public.batch_students set archived_at = now() where batch_id = ob and archived_at is null;
+   set constraints public.batch_students_off_when_empty immediate;
+   set constraints public.batch_students_off_when_empty deferred;
+   perform pg_temp.chk('batch-off-when-empty', 'the last student gone: the batch is deactivated and its future classes wait (audit batch_deactivated)',
+    (select not is_active and held_at is not null from public.intake_batches where id = ob)
+    and (select count(*) from public.class_sessions where batch_id = ob) = 0 and (select count(*) from public.class_sessions_on_hold where batch_id = ob) = 2
+    and exists (select 1 from public.lms_audit_log where action = 'batch_deactivated' and entity_id = ob::text),
+    (select is_active::text from public.intake_batches where id = ob) || ' / held ' || (select count(*) from public.class_sessions_on_hold where batch_id = ob)::text
+    || coalesce(' / ' || (select after->>'reason' from public.lms_audit_log where action = 'batch_off_when_empty_failed' and entity_id = ob::text limit 1), ''));
+   perform set_config('axcelerate.importing', v_imp, true);
+  exception when others then perform pg_temp.chk('batch-off-when-empty', 'scenario ran', false, sqlerrm);
+  end;
   update public.cms_users set rto_manager = false where id = 'zz-ce-admin';
   begin perform public.intake_enrol_student(gv, sx, null, null); t := 'accepted'; exception when invalid_parameter_value then t := 'refused'; end;
   perform pg_temp.chk('intake-enrol', 'an Admin cannot enrol a student without an application', t = 'refused', t);

@@ -119,7 +119,7 @@ export function startNewApplicationFlow(bot: Bot, profileId: string | null, appP
         // rule-policy: technical logi-new-application 2026-12-11 owner (LOGI-NEW-APPLICATION): the reader queue's own status shape, as the wizard writes it.
         metadata: { kind: step.id, extraction: { extracted: {}, confirmed: {}, status: "queued", source: { engine: "openai-responses", parser: "document-extraction-v1", queuedAt: new Date().toISOString() } } },
       });
-      bot.say(<p data-testid="assistant-uploaded">✓ {file.name} → {step.title}</p>);
+      bot.say(<p data-testid="assistant-uploaded" className="flex items-start gap-1.5"><i className="ri-checkbox-circle-fill mt-0.5 text-green-600" aria-hidden="true" /><span><span className="font-medium">{file.name}</span> <span className="text-foreground-500">→</span> {step.title}</span></p>);
     } catch (e) {
       bot.say(<p className="text-red-800" data-testid="assistant-upload-refused">{file.name} was not added: {e instanceof Error ? e.message : String(e)}</p>);
     }
@@ -301,7 +301,7 @@ export function startNewApplicationFlow(bot: Bot, profileId: string | null, appP
       prompt: <div data-testid="assistant-app-ready"><p>Ready. <b>{[v.first_name, v.last_name].filter(Boolean).join(" ") || email}</b>
         {app?.courses?.[0] ? ` · ${app.courses[0].code}` : ""}{v.preferred_intake ? ` · starts ${String(v.preferred_intake)}` : ""} · {docs.length} document{docs.length === 1 ? "" : "s"}.</p>
         <p className="mt-1 text-xs text-foreground-600">Sending it asks the student to check everything, answer the rest (study and AVETMISS questions), sign and submit. {bot.link(appPath(applicationId), "Review it first")}</p></div>,
-      input: "none", chips: [{ label: "Send to the student to sign", value: "send", testid: "assistant-app-send" }],
+      input: "none", chips: [{ label: "Send to the student to sign", value: "send", testid: "assistant-app-send", primary: true }],
       onAnswer: async () => {
         const sms = await sendApplicationInvitation(applicationId, undefined, true);
         bot.say(<p data-testid="assistant-app-sent">Sent to {email || app?.studentEmail}. {INVITE_SMS_LABEL[sms]} {bot.link(appPath(applicationId), "Open the application")}</p>);

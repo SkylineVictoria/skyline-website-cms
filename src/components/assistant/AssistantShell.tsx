@@ -8,7 +8,7 @@ import Drawer from "@/components/ui/Drawer";
 // Records open in their drawer over the screen (STAY-ON-SCREEN); a page opens behind the assistant, which then closes.
 // rule-policy: technical assistant-everywhere 2026-12-11 owner (ASSISTANT-EVERYWHERE): the shared chat drawer; no configurable value.
 
-export type Choice = { label: string; value: string; testid?: string };
+export type Choice = { label: string; value: string; testid?: string; /** The step's main action: a filled button. */ primary?: boolean };
 /** One question of a task: chips to tap and/or a short typed answer, sent to onAnswer. */
 export type Step = {
   prompt: ReactNode;
@@ -37,7 +37,25 @@ export type Bot = {
 };
 type Msg = { id: number; from: "you" | "bot"; body: ReactNode };
 
-export const chipClass = "rounded-full border border-primary-200 bg-white px-2.5 py-1 text-xs font-semibold text-primary-800 hover:bg-primary-50 disabled:opacity-50";
+// LOGI-LOOK (owner 2026-12-11: "Fix colors and ui of logi"): Logi's avatar, bubbles sized to their text (Logi on the left in white,
+// the person's answers on the right in the brand colour), chips as clear tap targets, the main action as a filled button, typing dots.
+// rule-policy: technical logi-look 2026-12-11 owner (LOGI-LOOK): tap-target sizes of the chat; no configurable value.
+export const chipClass = "inline-flex min-h-[34px] items-center rounded-full border border-primary-300 bg-white px-3 py-1 text-xs font-semibold text-primary-700 shadow-sm transition-colors hover:border-primary-500 hover:bg-primary-50 disabled:opacity-50";
+// rule-policy: technical logi-look 2026-12-11 owner (LOGI-LOOK): tap-target sizes of the chat; no configurable value.
+const primaryClass = "inline-flex min-h-[40px] items-center gap-1.5 rounded-full bg-primary-600 px-4 py-2 text-sm font-semibold text-white shadow-sm transition-colors hover:bg-primary-700 disabled:opacity-50";
+// rule-policy: technical logi-look 2026-12-11 owner (LOGI-LOOK): tap-target sizes of the chat; no configurable value.
+const quietClass = "inline-flex min-h-[34px] items-center rounded-full px-3 py-1 text-xs font-semibold text-foreground-600 transition-colors hover:bg-background-100 hover:text-foreground-900";
+// rule-policy: technical logi-look 2026-12-11 owner (LOGI-LOOK): tap-target sizes of the chat; no configurable value.
+const launcherClass = "inline-flex min-h-[48px] items-center gap-2 rounded-full bg-gradient-to-br from-primary-500 to-primary-700 py-1.5 pl-1.5 pr-4 text-sm font-semibold text-white shadow-lg ring-4 ring-white/70 transition hover:shadow-xl hover:brightness-105";
+// rule-policy: technical logi-look 2026-12-11 owner (LOGI-LOOK): tap-target sizes of the chat; no configurable value.
+const dropClass = "flex min-h-[72px] w-full cursor-pointer flex-col items-center justify-center gap-0.5 rounded-2xl border-2 border-dashed border-primary-300 bg-primary-50/40 px-3 py-2 text-sm font-semibold text-primary-800 transition-colors hover:border-primary-500 hover:bg-primary-50";
+// rule-policy: technical logi-look 2026-12-11 owner (LOGI-LOOK): tap-target sizes of the chat; no configurable value.
+const inputClass = "min-h-[44px] min-w-0 flex-1 rounded-full border border-background-300 bg-white px-4 text-sm shadow-sm outline-none transition focus:border-primary-500 focus:ring-2 focus:ring-primary-100";
+// rule-policy: technical logi-look 2026-12-11 owner (LOGI-LOOK): tap-target sizes of the chat; no configurable value.
+const sendClass = "inline-flex min-h-[44px] min-w-[44px] items-center justify-center rounded-full bg-primary-600 text-lg text-white shadow-sm transition-colors hover:bg-primary-700 disabled:bg-background-200 disabled:text-foreground-400 disabled:shadow-none";
+const Avatar = ({ size = "sm" }: { size?: "sm" | "md" }) => (
+  <span aria-hidden="true" className={`inline-flex shrink-0 items-center justify-center rounded-full bg-gradient-to-br from-primary-500 to-primary-700 text-white shadow-sm ${size === "md" ? "h-9 w-9 text-lg" : "h-7 w-7 text-sm"}`}>
+    <i className="ri-robot-2-line" /></span>);
 
 // LOGI (owner 2026-12-11: "Let's give bot name logi"): the assistant is called Logi (button, drawer title, greetings).
 // rule-policy: technical logi 2026-12-11 owner (LOGI): the assistant's name; no configurable value.
@@ -115,31 +133,42 @@ export default function AssistantShell({ greeting, suggestions, onText, isRecord
 
   return <>
     <button type="button" onClick={() => setOpen(true)} aria-label={`Open ${label}, the assistant`} data-testid="assistant-open"
-      className={`fixed ${raised ? "bottom-40" : "bottom-20"} right-4 z-30 inline-flex min-h-[48px] items-center gap-2 rounded-full bg-primary-600 px-4 text-sm font-semibold text-white shadow-lg hover:bg-primary-700`}>
-      <i className="ri-robot-2-line text-lg" aria-hidden="true" />{label}
+      className={`fixed ${raised ? "bottom-40" : "bottom-20"} right-4 z-30 ${launcherClass}`}>
+      <span className="inline-flex h-9 w-9 items-center justify-center rounded-full bg-white/20" aria-hidden="true"><i className="ri-robot-2-line text-lg" /></span>{label}
     </button>
-    {open ? <Drawer title={label} width="narrow" testId="assistant-drawer" onClose={() => setOpen(false)}>
-      <div ref={listRef} className="space-y-3 text-sm" aria-live="polite">
-        {messages.map((m) => (
-          <div key={m.id} className={m.from === "you" ? "ml-8 rounded-xl rounded-br-sm bg-primary-600 px-3 py-2 text-white" : "mr-4 rounded-xl rounded-bl-sm bg-background-100 px-3 py-2 text-foreground-900"}
-            data-testid={m.from === "you" ? "assistant-you" : "assistant-bot"}>{m.body}</div>))}
-        {busy && working ? <div className="mr-4" data-testid="assistant-working">{working}</div> : null}
-        {busy && !working ? <p className="text-xs text-foreground-500" data-testid="assistant-busy">…</p> : null}
-        {!busy && step ? <div className="flex flex-wrap gap-1.5 pt-1" data-testid="assistant-choices">
-          {(step.chips ?? []).map((c) => <button key={`${c.value}-${c.label}`} type="button" className={chipClass} data-testid={c.testid} onClick={() => answer(c.value, c.label)}>{c.label}</button>)}
-          {step.skippable ? <button type="button" className={chipClass} data-testid="assistant-skip" onClick={() => answer("", "Skip")}>Skip</button> : null}
-          <button type="button" className="rounded-full border border-background-300 bg-white px-2.5 py-1 text-xs font-semibold text-foreground-700 hover:bg-background-100" data-testid="assistant-cancel"
+    {open ? <Drawer width="narrow" testId="assistant-drawer" onClose={() => setOpen(false)}
+      title={<span className="flex items-center gap-2.5"><Avatar size="md" /><span className="leading-tight"><span className="block">{label}</span>
+        <span className="flex items-center gap-1 text-xs font-normal text-foreground-500"><span className="h-1.5 w-1.5 rounded-full bg-green-500" />Your Skyline assistant</span></span></span>}>
+      <div ref={listRef} className="-mx-4 min-h-full space-y-3 bg-background-50 px-4 pb-2 pt-4 text-sm sm:-mx-6 sm:px-6" aria-live="polite">
+        {messages.map((m, i) => m.from === "you" ? (
+          <div key={m.id} className="flex justify-end">
+            <div className="max-w-[85%] rounded-2xl rounded-br-md bg-primary-600 px-3.5 py-2 text-white shadow-sm [&_a]:text-white [&_button]:text-white" data-testid="assistant-you">{m.body}</div>
+          </div>) : (
+          <div key={m.id} className="flex items-end gap-2">
+            {messages[i + 1]?.from === "bot" ? <span className="w-7 shrink-0" /> : <Avatar />}
+            <div className="max-w-[88%] rounded-2xl rounded-bl-md border border-background-200 bg-white px-3.5 py-2 text-foreground-900 shadow-sm" data-testid="assistant-bot">{m.body}</div>
+          </div>))}
+        {busy && working ? <div className="flex items-end gap-2"><Avatar /><div className="min-w-0 flex-1" data-testid="assistant-working">{working}</div></div> : null}
+        {busy && !working ? <div className="flex items-end gap-2" data-testid="assistant-busy"><Avatar />
+          <span className="inline-flex items-center gap-1 rounded-2xl rounded-bl-md border border-background-200 bg-white px-3.5 py-3 shadow-sm" aria-label="Logi is working">
+            {[0, 150, 300].map((d) => <span key={d} className="h-1.5 w-1.5 animate-bounce rounded-full bg-primary-400 motion-reduce:animate-none" style={{ animationDelay: `${d}ms` }} />)}</span></div> : null}
+        {!busy && step ? <div className="flex flex-wrap items-center gap-1.5 pl-9 pt-1" data-testid="assistant-choices">
+          {(step.chips ?? []).map((c) => <button key={`${c.value}-${c.label}`} type="button" className={c.primary ? primaryClass : chipClass} data-testid={c.testid} onClick={() => answer(c.value, c.label)}>
+            {c.primary ? <i className="ri-send-plane-2-line" aria-hidden="true" /> : null}{c.label}</button>)}
+          {step.skippable ? <button type="button" className={quietClass} data-testid="assistant-skip" onClick={() => answer("", "Skip")}>Skip</button> : null}
+          <button type="button" className={quietClass} data-testid="assistant-cancel"
             onClick={() => { push("you", <p>Cancel</p>); setStep(null); push("bot", <p>Stopped. Nothing was sent.</p>); }}>Cancel</button>
         </div> : null}
-        {!busy && !step ? <div className="flex flex-wrap gap-1.5 pt-1" data-testid="assistant-suggestions">
+        {!busy && !step ? <div className="flex flex-wrap gap-1.5 pl-9 pt-1" data-testid="assistant-suggestions">
           {suggestions.map((s) => <button key={s.label} type="button" className={chipClass} data-testid={s.testid}
             onClick={() => { push("you", <p>{s.label}</p>); void run(() => s.run(bot)); }}>{s.label}</button>)}</div> : null}
         <div ref={endRef} style={{ scrollMarginBottom: 96 }} />
       </div>
       {step?.input === "files" && !busy ? <div className="sticky bottom-0 -mx-4 mt-3 border-t border-background-200 bg-background-50 px-4 pt-3 sm:-mx-6 sm:px-6">
-        <label className="flex min-h-[64px] w-full cursor-pointer items-center justify-center gap-2 rounded-lg border-2 border-dashed border-primary-300 bg-white px-3 text-sm font-semibold text-primary-800 hover:bg-primary-50"
+        <label className={dropClass}
           onDragOver={(e) => e.preventDefault()} onDrop={(e) => { e.preventDefault(); sendFiles(Array.from(e.dataTransfer.files)); }}>
-          <i className="ri-upload-cloud-2-line text-xl" aria-hidden="true" />Choose or drop the files (all at once)
+          <span className="inline-flex items-center gap-2"><i className="ri-upload-cloud-2-line text-xl" aria-hidden="true" />Choose or drop the files (all at once)</span>
+          <span className="text-xs font-normal text-foreground-500">PDF or photos · select several together</span>
           <input type="file" multiple accept={step.accept} className="sr-only" data-testid="assistant-file-input"
             onChange={(e) => { sendFiles(Array.from(e.target.files ?? [])); e.target.value = ""; }} />
         </label>
@@ -148,9 +177,10 @@ export default function AssistantShell({ greeting, suggestions, onText, isRecord
         <form className="flex w-full gap-2" onSubmit={(e) => { e.preventDefault(); submitText(); }}>
           <input key={dateInput ? "date" : "text"} type={dateInput ? "date" : "text"} value={text} onChange={(e) => setText(e.target.value)} maxLength={1000}
             placeholder={step?.placeholder ?? placeholder} aria-label={step ? "Your answer" : "Ask the assistant"}
-            className="min-h-[44px] min-w-0 flex-1 rounded-lg border border-background-300 px-3 text-sm" data-testid="assistant-input" />
-          <button type="submit" disabled={busy || !text.trim()} className="min-h-[44px] rounded-lg bg-primary-600 px-4 text-sm font-semibold text-white disabled:opacity-50" data-testid="assistant-send">
-            {busy ? "…" : "Send"}</button></form>
+            className={inputClass} data-testid="assistant-input" />
+          <button type="submit" disabled={busy || !text.trim()} aria-label="Send" title="Send"
+            className={sendClass} data-testid="assistant-send">
+            <i className={busy ? "ri-loader-4-line animate-spin motion-reduce:animate-none" : "ri-send-plane-2-fill"} aria-hidden="true" /></button></form>
       </div> : null}
     </Drawer> : null}
   </>;

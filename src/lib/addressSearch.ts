@@ -22,6 +22,7 @@ export async function searchAddress(q: string, signal: AbortSignal): Promise<Add
     headers: { Authorization: `Bearer ${token}`, apikey: anon, "Content-Type": "application/json" },
     body: JSON.stringify({ q }),
   });
+  // rule-policy: technical address-search 2026-12-11 owner (LOGI-QUICK-QUESTIONS): moved unchanged from AddressAutocomplete; a server fault is reported.
   if (response.status >= 500) reportFunctionFailure("address-search", response.status, await response.clone().text().catch(() => ""), `Bearer ${token}`);
   const body = (await response.json().catch(() => null)) as { ok?: boolean; suggestions?: AddressPick[] } | null;
   if (!response.ok || !body?.ok || !Array.isArray(body.suggestions)) return { kind: "unavailable" };

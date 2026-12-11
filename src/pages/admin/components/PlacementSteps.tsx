@@ -5,7 +5,7 @@ import { useEffect, useState } from "react";
 import { Modal, Button } from "@/pages/admin/components/ui";
 import LoadingState from "@/components/ui/LoadingState";
 import { supabase } from "@/pages/admin/lib/supabase";
-import { dayLabel, pickOf, prereqLine, resourcesMissing, rangeLabel, stepsFor, usePlacement, weekLabel, type Plan, type ResBlock, type StepKey } from "@/pages/admin/lib/placement";
+import { dayLabel, fixedBlock, pickOf, shownStep, prereqLine, resourcesMissing, rangeLabel, stepsFor, usePlacement, weekLabel, type Plan, type ResBlock, type StepKey } from "@/pages/admin/lib/placement";
 
 export function StepPills({ steps, at, plan, onPick }: { steps: { key: StepKey; label: string }[]; at: StepKey; plan: Plan | null; onPick: (k: StepKey) => void }) {
   const idx = steps.findIndex((s) => s.key === at);
@@ -144,6 +144,17 @@ function ResPick({ label, kind, block, value, onPick, busy, testid }: { label: s
   </div>;
 }
 
+/** BATCH-RESOURCES-FIXED: the batch's own room and trainer, shown (not changed) when a student is added. */
+function FixedRes({ block, testid }: { block: ResBlock; testid: string }) {
+  const room = block.rooms.find((o) => o.id === block.currentRoom)?.name ?? "Room set";
+  const trainer = block.trainers.find((o) => o.id === block.currentTrainer)?.name ?? "Trainer set";
+  return <div className="flex flex-wrap items-center gap-1.5 text-sm" data-testid={testid}>
+    <span className="inline-flex items-center gap-1 rounded-lg bg-white px-2.5 py-1 font-medium ring-1 ring-background-200"><i className="ri-door-open-line text-foreground-500" aria-hidden="true" />{room}</span>
+    <span className="inline-flex items-center gap-1 rounded-lg bg-white px-2.5 py-1 font-medium ring-1 ring-background-200"><i className="ri-user-star-line text-foreground-500" aria-hidden="true" />{trainer}</span>
+    <span className="text-[11px] text-foreground-500"><i className="ri-lock-line mr-0.5" aria-hidden="true" />Set for this batch; the student joins it as it is</span>
+  </div>;
+}
+
 /** Step: Room and trainer, for the PreReq run and the Regular batch separately. Only free ones can be picked; busy ones show why. */
 export function ResourcesStep({ plan, busy, choices, set }: { plan: Plan; busy: boolean; choices: ReturnType<typeof usePlacement>["choices"]; set: ReturnType<typeof usePlacement>["set"] }) {
   const pre = plan.prereq.resources, reg = plan.regular.resources;
@@ -154,19 +165,20 @@ export function ResourcesStep({ plan, busy, choices, set }: { plan: Plan; busy: 
     {plan.prereq.needed && pre ? <Card>
       <p className="mb-1.5 break-words text-sm font-semibold text-foreground-900">PreReq run · {rangeLabel(plan.prereq.start, plan.prereq.end)}</p>
       {plan.prereq.existing?.students ? <p className="mb-1.5 text-[11px] text-foreground-600">Shared with {plan.prereq.existing.students} other student{plan.prereq.existing.students === 1 ? "" : "s"}: a change applies to their classes too.</p> : null}
-      <div className="grid gap-2 sm:grid-cols-2">
+      {fixedBlock(pre) ? <FixedRes block={pre} testid="placement-pre-fixed" /> : <div className="grid gap-2 sm:grid-cols-2">
         <ResPick label="Room" kind="room" block={pre} value={pickOf(choices.preRoom, pre, "room")} onPick={(v) => set({ preRoom: v })} busy={busy} testid="placement-pre-room" />
         <ResPick label="Trainer" kind="trainer" block={pre} value={pickOf(choices.preTrainer, pre, "trainer")} onPick={(v) => set({ preTrainer: v })} busy={busy} testid="placement-pre-trainer" />
-      </div>
+      </div>}
       <p className="mt-1.5 text-[11px] text-foreground-500">Booked for exactly the run&rsquo;s weeks ({pre.classes} class{pre.classes === 1 ? "" : "es"} checked).</p>
     </Card> : null}
     <Card>
       <p className="mb-1.5 break-words text-sm font-semibold text-foreground-900">Regular batch · {plan.regular.batch} · from {dayLabel(plan.regular.chosen)}</p>
-      <div className="grid gap-2 sm:grid-cols-2">
-        <ResPick label="Room" kind="room" block={reg} value={pickOf(choices.regRoom, reg, "room")} onPick={(v) => set({ regRoom: v })} busy={busy} testid="placement-reg-room" />
-        <ResPick label="Trainer" kind="trainer" block={reg} value={pickOf(choices.regTrainer, reg, "trainer")} onPick={(v) => set({ regTrainer: v })} busy={busy} testid="placement-reg-trainer" />
-      </div>
-      <p className="mt-1.5 text-[11px] text-foreground-500">The batch&rsquo;s current room and trainer are kept when free; a change applies to the batch&rsquo;s classes from this start.</p>
+      {fixedBlock(reg) ? <FixedRes block={reg} testid="placement-reg-fixed" /> : <>
+        <div className="grid gap-2 sm:grid-cols-2">
+          <ResPick label="Room" kind="room" block={reg} value={pickOf(choices.regRoom, reg, "room")} onPick={(v) => set({ regRoom: v })} busy={busy} testid="placement-reg-room" />
+          <ResPick label="Trainer" kind="trainer" block={reg} value={pickOf(choices.regTrainer, reg, "trainer")} onPick={(v) => set({ regTrainer: v })} busy={busy} testid="placement-reg-trainer" />
+        </div>
+        <p className="mt-1.5 text-[11px] text-foreground-500">The first time sets the batch&rsquo;s room and trainer; after that every student joins with them.</p></>}
     </Card>
   </section>;
 }
@@ -185,9 +197,9 @@ export function ConfirmStep({ plan, choices, courseLabel, reason, setReason, nee
     <dl className="rounded-xl border border-background-200 px-3 py-1">
       {row("Course", courseLabel)}
       {row("PreReq", pre.needed ? <>{prereqLine(pre)}<span className="block text-xs text-foreground-600">{pre.existing ? `Joins the existing run${pre.existing.students ? ` (${pre.existing.students} other student${pre.existing.students === 1 ? "" : "s"})` : ""}` : "A new run is made"}{pre.current ? " · unchanged" : ""}</span></> : pre.units.length ? "Done" : "None for this course")}
-      {pre.needed ? row("PreReq room / trainer", `${preRoom ?? "No room free (Needs attention)"} · ${preTr ?? "No trainer free (Needs attention)"}`) : null}
+      {pre.needed ? row("PreReq room / trainer", <>{`${preRoom ?? "No room free (Needs attention)"} · ${preTr ?? "No trainer free (Needs attention)"}`}{fixedBlock(pre.resources) ? <span className="block text-xs text-foreground-600">Set for this run; the student joins it as it is</span> : null}</>) : null}
       {row("Regular", <>{reg.batch} · first unit {dayLabel(reg.chosen)}{pre.needed ? <span className="block text-xs text-foreground-600">Joins Regular only after the PreReq result and office use; if late, moves to the next unit start.</span> : null}</>)}
-      {row("Regular room / trainer", `${regRoom ?? "No room free (Needs attention)"} · ${regTr ?? "No trainer free (Needs attention)"}`)}
+      {row("Regular room / trainer", <>{`${regRoom ?? "No room free (Needs attention)"} · ${regTr ?? "No trainer free (Needs attention)"}`}{fixedBlock(reg.resources) ? <span className="block text-xs text-foreground-600" data-testid="placement-confirm-fixed">Set for this batch; the student joins it as it is</span> : null}</>)}
     </dl>
     <Warnings list={plan.warnings} />
     <label className="block text-xs font-semibold text-foreground-700">Reason / note{needReason ? "" : " (optional)"}, kept in the log
@@ -220,7 +232,7 @@ export function PlacementChangeDialog({ enrolmentId, onClose, onDone }: { enrolm
   const pl = usePlacement(ctx?.groupId ?? null, ctx?.studentId ?? "");
   const steps = stepsFor(pl.plan, false);
   const [at, setAt] = useState<StepKey>("prereq");
-  useEffect(() => { if (pl.plan && !steps.some((s) => s.key === at)) setAt(steps[0].key); }, [pl.plan, steps, at]);
+  useEffect(() => { if (pl.plan && !steps.some((s) => s.key === at)) setAt(shownStep(steps, at)); }, [pl.plan, steps, at]);
   const [reason, setReason] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");

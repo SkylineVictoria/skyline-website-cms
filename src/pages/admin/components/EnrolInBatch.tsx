@@ -18,7 +18,7 @@ import { suggestionFromError } from "@/pages/admin/lib/weekSuggest";
 import EnrolAnyway from "@/pages/admin/components/EnrolAnyway";
 import { pausedRefusal } from "@/pages/admin/lib/enrolmentPause";
 import UsiPanel from "@/components/shared/application-form/UsiPanel";
-import { usePlacement, prereqLine, resourcesMissing, stepsFor, type StepKey } from "@/pages/admin/lib/placement";
+import { usePlacement, prereqLine, resourcesMissing, shownStep, stepsFor, type StepKey } from "@/pages/admin/lib/placement";
 import { ConfirmStep, PrereqStep, ResourcesStep, StepPills, Timeline, UnitsStep } from "@/pages/admin/components/PlacementSteps";
 
 // rule-policy: technical missing-fill-in 2026-12-03 owner (MISSING-FILL-IN): the missing items kept on the Profile, not in the AVETMISS panel; wording only, no configurable value.
@@ -376,7 +376,7 @@ export default function EnrolInBatch({ studentId, onDone, onProfile, open: opene
     // trainer picked in Assign batch's step 1 are used; the step shows only when something else still needs a choice.
     || (k === "resources" && !!start?.room && !!start?.trainer && !!pl.plan && !resourcesMissing(pl.plan, pl.choices)));
   const steps = stepsFor(pl.plan, true).filter((x) => !skipStep(x.key));
-  const stepAt: StepKey = skipStep(stepRaw) && steps.length ? steps[0].key : stepRaw;
+  const stepAt: StepKey = skipStep(stepRaw) && steps.length ? steps[0].key : shownStep(steps, stepRaw);
   const stepIdx = Math.max(0, steps.findIndex((x) => x.key === stepAt));
   const [changingCourse, setChangingCourse] = useState(false);
   const [reason, setReason] = useState("");

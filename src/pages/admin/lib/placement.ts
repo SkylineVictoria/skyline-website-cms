@@ -57,9 +57,16 @@ export interface Choices { prereqStart: string | null; regularStart: string | nu
   preRoom: string | null | undefined; preTrainer: string | null | undefined; regRoom: string | null | undefined; regTrainer: string | null | undefined }
 const NONE: Choices = { prereqStart: null, regularStart: null, regularBatch: null, preRoom: undefined, preTrainer: undefined, regRoom: undefined, regTrainer: undefined };
 
-/** The value the dialog books: the Admin's pick when it is still free, else the proposal. */
+/**
+ * BATCH-RESOURCES-FIXED (owner 2026-12-11: "after first time we know everything about batch so just don't allow admin to change, just notify
+ * and done"): a batch (or PreReq run) that already has its room and trainer keeps them; Add to batch shows them and moves on.
+ */
+// rule-policy: technical batch-resources-fixed 2026-12-11 owner (BATCH-RESOURCES-FIXED): a batch with its room and trainer set keeps them when a student is added; no configurable value.
+export const fixedBlock = (block: ResBlock | null | undefined) => !!(block && block.currentRoom && block.currentTrainer);
+/** The value the dialog books: the batch's own room / trainer once set, else the Admin's pick when it is still free, else the proposal. */
 export const pickOf = (picked: string | null | undefined, block: ResBlock | null | undefined, kind: "room" | "trainer") => {
   if (!block) return null;
+  if (fixedBlock(block)) return kind === "room" ? block.currentRoom : block.currentTrainer;
   const list = kind === "room" ? block.rooms : block.trainers;
   if (picked && list.some((o) => o.id === picked && (o.busy === 0 || o.current))) return picked;
   // RES-DEFAULT-FREE (owner 2026-12-09: "let the system select the default from availability and the admin can change it, but don't throw
@@ -123,4 +130,14 @@ export const STEPS: { key: StepKey; label: string }[] = [
   { key: "course", label: "Course" }, { key: "prereq", label: "PreReq" }, { key: "units", label: "Units" }, { key: "resources", label: "Room and trainer" }, { key: "confirm", label: "Confirm" },
 ];
 /** The steps shown: PreReq is skipped when it is done (or the course has none). */
-export const stepsFor = (plan: Plan | null, withCourse: boolean) => STEPS.filter((s) => (s.key !== "course" || withCourse) && (s.key !== "prereq" || !!plan?.prereq.needed));
+export const stepsFor = (plan: Plan | null, withCourse: boolean) => STEPS.filter((s) => (s.key !== "course" || withCourse) && (s.key !== "prereq" || !!plan?.prereq.needed)
+  // BATCH-RESOURCES-FIXED: Room and trainer is skipped when every batch the student joins already has its room and trainer (shown on Confirm).
+  && (s.key !== "resources" || !plan || !resourcesFixed(plan)));
+/** The step to show: `at` when it is shown, else the next shown step after it (a skipped step moves on, never back). */
+export const shownStep = (steps: { key: StepKey }[], at: StepKey): StepKey => {
+  if (steps.some((x) => x.key === at)) return at;
+  const order = STEPS.findIndex((x) => x.key === at);
+  return (steps.find((x) => STEPS.findIndex((y) => y.key === x.key) > order) ?? steps[steps.length - 1] ?? { key: at }).key;
+};
+/** Every block the student joins already has its room and trainer. */
+export const resourcesFixed = (plan: Plan) => fixedBlock(plan.regular.resources) && (!plan.prereq.needed || !plan.prereq.resources || fixedBlock(plan.prereq.resources));

@@ -2761,7 +2761,7 @@ end $axsides$;
 do $baf$
 declare
  v_today date := public.course_intake_today(); cF text := 'zz-ce-baf'; uP text := 'zz-ce-baf-p'; uQ text := 'zz-ce-baf-q'; cG text := 'zz-ce-bag'; uR text := 'zz-ce-bag-r';
- v_ag uuid; v_loc uuid; v_r1 uuid; v_r2 uuid; v_rx uuid; tr1 uuid; tr2 uuid; trx uuid; gF uuid; gG uuid; sa uuid; sb uuid; sc uuid; sd uuid; v_app uuid;
+ v_ag uuid; v_loc uuid; v_r1 uuid; v_r2 uuid; v_r3 uuid; v_r4 uuid; v_rx uuid; tr1 uuid; tr2 uuid; tr3 uuid; tr4 uuid; trx uuid; gF uuid; gG uuid; sa uuid; sb uuid; sc uuid; sd uuid; v_app uuid;
  gV uuid; bM uuid; s0 date; v_start date; p jsonb; s jsonb; r jsonb; t text; bF uuid; bP uuid; bG1 uuid; bG2 uuid; n integer; bE uuid; v_wk jsonb;
 begin
  perform set_config('rto.carry_over_planning', 'on', true);
@@ -2780,12 +2780,18 @@ begin
  insert into public.classrooms(name, location_id, capacity) values ('ZZ BAF room 1', v_loc, 30) returning id into v_r1;
  insert into public.classrooms(name, location_id, capacity) values ('ZZ BAF room 2', v_loc, 30) returning id into v_r2;
  insert into public.classrooms(name, location_id, capacity) values ('ZZ BAF other room', v_loc, 30) returning id into v_rx;
- insert into public.course_default_rooms(course_id, room_id) values (cF, v_r1), (cF, v_r2), (cG, v_r1), (cG, v_r2) on conflict do nothing;
+ -- NO-SHARING: course G has its own rooms / trainers too (course F's batch holds room 1 and trainer 1 at the same times)
+ insert into public.classrooms(name, location_id, capacity) values ('ZZ BAF room 3', v_loc, 30) returning id into v_r3;
+ insert into public.classrooms(name, location_id, capacity) values ('ZZ BAF room 4', v_loc, 30) returning id into v_r4;
+ insert into public.course_default_rooms(course_id, room_id) values (cF, v_r1), (cF, v_r2), (cG, v_r1), (cG, v_r2), (cG, v_r3), (cG, v_r4) on conflict do nothing;
  insert into hr.staff_profiles(first_name, last_name, email, status) values ('ZZ', 'BAF Trainer', 'zz.baf.tr1@example.test', 'active') returning id into tr1;
  insert into hr.staff_profiles(first_name, last_name, email, status) values ('ZZ', 'BAF Second', 'zz.baf.tr2@example.test', 'active') returning id into tr2;
  insert into hr.staff_profiles(first_name, last_name, email, status) values ('ZZ', 'BAF Elsewhere', 'zz.baf.trx@example.test', 'active') returning id into trx;
  insert into public.course_trainers(course_id, staff_id, status, is_main, source) values (cF, tr1, 'confirmed', true, 'manual'), (cF, tr2, 'confirmed', false, 'manual'),
   (cG, tr1, 'confirmed', true, 'manual'), (cG, tr2, 'confirmed', false, 'manual');
+ insert into hr.staff_profiles(first_name, last_name, email, status) values ('ZZ', 'BAF Third', 'zz.baf.tr3@example.test', 'active') returning id into tr3;
+ insert into hr.staff_profiles(first_name, last_name, email, status) values ('ZZ', 'BAF Fourth', 'zz.baf.tr4@example.test', 'active') returning id into tr4;
+ insert into public.course_trainers(course_id, staff_id, status, is_main, source) values (cG, tr3, 'confirmed', false, 'manual'), (cG, tr4, 'confirmed', false, 'manual');
  insert into public.course_prereq_calendars(course_id, calendar, start_date, cycles, week)
   values (cF, 'coe', v_today, 1, '[{"weekday": 2, "start": "14:00", "end": "18:00", "type": "theory"}, {"weekday": 4, "start": "14:00", "end": "18:00", "type": "theory"}]');
  s0 := v_today + 14 + ((1 - extract(isodow from v_today + 14)::int + 7) % 7); -- a Monday two weeks ahead
@@ -2857,28 +2863,32 @@ begin
   and (select count(*) = 1 from public.intake_batches x where x.group_id = gF and x.cohort_type = 'prerequisite' and x.archived_at is null), left(s::text, 300));
 
  -- a full batch: the next assign makes the next batch
- s := public.placement_save(gG, sc, null, null, null, null, null, null, v_r1, tr1, 'BAF');
+ -- NO-SHARING: course F's Regular batch holds room 1 at these times (its student waits for the PreReq): busy means busy
+ begin perform public.placement_save(gG, sc, null, null, null, null, null, null, v_r1, tr3, 'BAF'); t := 'accepted'; exception when others then t := sqlerrm; end;
+ perform pg_temp.chk('no-sharing', 'a room another batch holds at the same times is refused for a new batch (nothing is shared)',
+  t like '%room is already used%' or t like 'That room is not free%', t);
+ s := public.placement_save(gG, sc, null, null, null, null, null, null, v_r3, tr3, 'BAF');
  select x.id into bG1 from public.intake_batches x where x.group_id = gG and x.cohort_type = 'regular' and x.archived_at is null;
  update public.intake_batches set capacity = 1 where id = bG1;
  p := public.placement_plan(gG, sd);
  perform pg_temp.chk('batch-at-first-student', 'with every Regular batch full the plan shows the next batch',
   (p->>'newRegular')::boolean and (p->'regular'->>'next')::boolean, left(p::text, 300));
- s := public.placement_save(gG, sd, null, null, null, null, null, null, v_r2, tr2, 'BAF');
+ s := public.placement_save(gG, sd, null, null, null, null, null, null, v_r4, tr4, 'BAF');
  select x.id into bG2 from public.intake_batches x where x.parallel_of = bG1 and x.archived_at is null;
  perform pg_temp.chk('batch-at-first-student', 'a full batch leads to the next batch on assign, with its own trainer and room',
-  bG2 is not null and (select room_id = v_r2 and default_trainer_id = tr2 from public.intake_batches where id = bG2)
+  bG2 is not null and (select room_id = v_r4 and default_trainer_id = tr4 from public.intake_batches where id = bG2)
   and exists (select 1 from public.batch_students m join public.intake_enrolments e on e.id = m.enrolment_id where e.student_id = sd and m.batch_id = bG2 and m.archived_at is null)
   and not public.parallel_batch_auto_on(), left(s::text, 300));
 
  perform pg_temp.chk('batch-at-first-student', 'every class of a new batch has the picked room and trainer (booked; AVETMISS: a room before delivery); nothing is on hold (NO-SHARING)',
-  (select count(*) > 0 and bool_and(room_id = v_r1 and trainer_id = tr1) from public.class_sessions where batch_id = bG1 and status <> 'cancelled')
+  (select count(*) > 0 and bool_and(room_id = v_r3 and trainer_id = tr3) from public.class_sessions where batch_id = bG1 and status <> 'cancelled')
   and not exists (select 1 from public.class_sessions where batch_id in (bF, bG1) and soft),
   (select count(*) filter (where not soft) || ' booked classes, ' || count(*) filter (where not soft and room_id is null) || ' of them without a room' from public.class_sessions where batch_id = bG1 and status <> 'cancelled'));
  -- NO-SHARING: a busy room picked for a batch's classes is refused, not booked with a warning
  begin
   insert into public.booking_time_off(room_id, start_date, end_date, note)
-   select v_r2, c.session_date, c.session_date, 'ZZ BAF room closed' from public.class_sessions c where c.batch_id = bG1 and c.status <> 'cancelled' and c.session_date >= public.course_intake_today() order by c.session_date limit 1;
-  perform public.placement_book(bG1, public.course_intake_today(), null, null, v_r2, null, v_r1, tr1, null, 'BAF busy');
+   select v_r4, c.session_date, c.session_date, 'ZZ BAF room closed' from public.class_sessions c where c.batch_id = bG1 and c.status <> 'cancelled' and c.session_date >= public.course_intake_today() order by c.session_date limit 1;
+  perform public.placement_book(bG1, public.course_intake_today(), null, null, v_r4, null, v_r3, tr3, null, 'BAF busy');
   t := 'accepted';
  exception when others then t := 'refused: ' || sqlerrm;
  end;

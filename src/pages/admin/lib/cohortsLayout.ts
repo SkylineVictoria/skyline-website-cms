@@ -1,0 +1,26 @@
+// COHORTS-VIEWS (owner 2026-12-11): the Cohorts page layouts (Columns, Board, Timeline, Table) and where the chosen one is kept.
+export type CohortsLayout = "columns" | "board" | "timeline" | "table";
+// rule-policy: technical cohorts-views 2026-12-11 owner (COHORTS-VIEWS): the view names offered; layout only, no configurable value.
+export const LAYOUTS: { id: CohortsLayout; label: string; icon: string }[] = [
+  { id: "columns", label: "Columns", icon: "ri-layout-column-line" },
+  { id: "board", label: "Board", icon: "ri-layout-grid-line" },
+  { id: "timeline", label: "Timeline", icon: "ri-bar-chart-horizontal-line" },
+  { id: "table", label: "Table", icon: "ri-table-line" },
+];
+const LAYOUT_KEY = "skyline.cohorts.layout";
+/** The view from the address (?layout=), else the one last used on this browser, else Columns. */
+export function readLayout(fromAddress: boolean): CohortsLayout {
+  const ok = (v: string | null): v is CohortsLayout => !!v && LAYOUTS.some((l) => l.id === v);
+  const q = fromAddress ? new URLSearchParams(window.location.search).get("layout") : null;
+  if (ok(q)) return q;
+  if (!fromAddress) return "columns";
+  try { const s = window.localStorage.getItem(LAYOUT_KEY); if (ok(s)) return s; } catch { /* storage unavailable */ }
+  return "columns";
+}
+export function saveLayout(v: CohortsLayout) {
+  try { window.localStorage.setItem(LAYOUT_KEY, v); } catch { /* storage unavailable */ }
+  const q = new URLSearchParams(window.location.search);
+  if (v === "columns") q.delete("layout"); else q.set("layout", v);
+  const next = window.location.pathname + (q.toString() ? `?${q}` : "") + window.location.hash;
+  window.history.replaceState(window.history.state, "", next);
+}

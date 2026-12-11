@@ -30,6 +30,11 @@ export default function ChangeBatch({ from, student, onClose, onDone }: { from: 
   const [pending, setPending] = useState("");
   // the batch whose times were just confirmed is picked once it can take the student
   useEffect(() => { if (pending && opts?.some((o) => o.id === pending && o.staffReady)) { setPick(pending); setPending(""); } }, [pending, opts]);
+  // ONE-CLICK-CONFIRM (owner 2026-12-11: "Use these times must be selected once the admin clicks one time"): once the saved week gives the
+  // batch its trainer and room, the timetable closes by itself and the batch is picked for the student.
+  // rule-policy: technical one-click-confirm 2026-12-11 owner (ONE-CLICK-CONFIRM): display only; no configurable value.
+  const [saved, setSaved] = useState(false);
+  useEffect(() => { if (saved && confirmFor && opts?.some((o) => o.id === confirmFor.id && o.staffReady)) { setSaved(false); setPick(confirmFor.id); setConfirmFor(null); } }, [saved, opts, confirmFor]);
   const closeConfirm = () => { if (confirmFor) setPending(confirmFor.id); setConfirmFor(null); setReload((n) => n + 1); };
   useEffect(() => {
     void supabase.rpc("batch_change_options", { p_batch: from.id }).then(({ data, error: e }) => {
@@ -91,8 +96,8 @@ export default function ChangeBatch({ from, student, onClose, onDone }: { from: 
       actions={<div className="flex items-center justify-end gap-2">
         {opts?.find((o) => o.id === confirmFor.id)?.staffReady ? <span className="text-xs font-semibold text-emerald-800">Times confirmed: Done picks the batch for {student.name}.</span> : null}
         <button type="button" onClick={closeConfirm} className="rounded-md bg-primary-600 px-3 py-1.5 text-sm font-semibold text-white hover:bg-primary-700">Done</button></div>}>
-      <p className="mb-3 text-sm text-foreground-700">Pick the days and times, accept or change the suggested trainer and room, then <b>Use these times</b>. Then Done, give the reason and Change batch: {student.name} becomes the batch&rsquo;s first student.</p>
-      <BatchSlotPlanner batchId={confirmFor.id} courseId={courseOf} from={confirmFor.start} onSaved={() => setReload((n) => n + 1)} />
+      <p className="mb-3 text-sm text-foreground-700">Pick the days and times, accept or change the suggested trainer and room, then <b>Use these times</b>: the batch is picked and you come back here to give the reason and Change batch; {student.name} becomes the batch&rsquo;s first student.</p>
+      <BatchSlotPlanner batchId={confirmFor.id} courseId={courseOf} from={confirmFor.start} onSaved={() => { setSaved(true); setReload((n) => n + 1); }} />
     </Drawer> : null}
   </Modal>;
 }

@@ -457,8 +457,9 @@ export default function BatchSlotPlanner({ batchId, courseId, from, onSaved, onP
       {target != null && hours !== target ? <span className="text-xs text-foreground-600">Pick boxes adding up to {target} h ({week.calendar === "coe" ? "CoE" : "VoE"} week).</span>
         : !allOk && picked.size ? <span className="text-xs text-amber-800">Give every picked box a free trainer and room.</span> : null}
     </div> : <div className="flex flex-wrap items-center gap-2">
-      <Button icon="ri-save-line" disabled={saving || !allOk || overlap || (target != null && hours !== target)}
-        onClick={() => void save()} data-testid="slot-save">{saving ? "Saving…" : "Use these times"}</Button>
+      {/* // rule-policy: technical one-click-confirm 2026-12-11 owner (ONE-CLICK-CONFIRM): the button says when the shown week is the saved one; display only. */}
+      <Button icon={keyOf(picked, starts, assign) === savedKey && !saving ? "ri-check-line" : "ri-save-line"} disabled={saving || !allOk || overlap || (target != null && hours !== target) || keyOf(picked, starts, assign) === savedKey}
+        onClick={() => void save()} data-testid="slot-save">{saving ? "Saving…" : keyOf(picked, starts, assign) === savedKey ? "Times saved" : "Use these times"}</Button>
       {target != null && hours !== target ? <span className="text-xs text-foreground-600">Pick boxes adding up to {target} h ({week.calendar === "coe" ? "CoE" : "VoE"} week).</span> : null}
     </div>}
     {boxOf ? (() => {

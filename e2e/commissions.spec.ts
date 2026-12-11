@@ -152,6 +152,9 @@ test("agency drawer: badges, setup checklist, tabs, tiles that open the report, 
   // a tile opens the matching report for this agency
   await page.getByTestId("acm-tile-applications").click();
   await expect(page).toHaveURL(new RegExp(`view=reports&report=R05&agency=${seed.ended}`));
+  await expect(page.getByTestId("acm-report-code")).toHaveValue("R05");
+  await page.getByTestId("acm-report-run").click();
+  await expect(page.getByTestId("acm-report-result")).toContainText("R05");
   // the CEO (allowed, like Admin and RTO Manager) switches one on, with a reason
   await signIn(page, seed.ceoEmail);
   await expect(page).toHaveURL(/\/admin/);

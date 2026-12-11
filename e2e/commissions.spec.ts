@@ -20,7 +20,7 @@ commit;`);
 const one = (out: string) => rows(out)[0];
 
 interface Seed { ceo: string; acct: string; rto: string; rtoEmail: string; cb: string; ceoEmail: string; acctEmail: string; agency: string; adminEmail: string; accountantEmail: string; consultantEmail: string;
-  endedAdminEmail: string; enrolment: string; payment: string }
+  endedAdminEmail: string; enrolment: string; payment: string; ended: string }
 let seed: Seed;
 
 async function staff(label: string, role: "Admin" | "Editor", extra: { permission?: string; rto?: boolean } = {}) {
@@ -90,7 +90,7 @@ set session_replication_role = origin;`));
   if (!cb) throw new Error(`no CB batch: ${generated}`);
   as(acct.id, `select public.acm_batch_submit('${cb}')`);
   seed = { ceo: ceo.id, acct: acct.id, rto: rto.id, rtoEmail: rto.email, cb, ceoEmail: ceo.email, acctEmail: acct.email, agency, adminEmail: admin.email, accountantEmail: accountant.email,
-    consultantEmail: consultant.email, endedAdminEmail: endedAdmin.email, enrolment, payment };
+    consultantEmail: consultant.email, endedAdminEmail: endedAdmin.email, enrolment, payment, ended };
 });
 
 async function signIn(page: Page, email: string) {
@@ -122,6 +122,48 @@ test("RTO Manager who is a CMS Editor: opens Commissions and a batch drawer, als
   await expect(page.getByTestId("acm-batch-name")).toContainText(/CB_/);
   await expect(page).toHaveURL(/\/admin\/finance\/payments\?view=approvals&drawer=/);
   await shot(page, "acm-rto-editor-drawer");
+});
+
+test("agency drawer: badges, setup checklist, tabs, tiles that open the report, visibility switches", async ({ page }) => {
+  // the Accountant (also a CMS Admin): a fully set-up agency has no checklist; all five switches start Off
+  await signIn(page, seed.acctEmail);
+  await expect(page).toHaveURL(/\/admin/);
+  await page.goto(`/admin/finance/commissions?view=agencies&open=${seed.agency}`);
+  const panel = page.getByTestId("acm-agency-panel");
+  await expect(panel.getByRole("heading", { name: `ZZ E2E ACM Agency ${tag}` })).toBeVisible();
+  await expect(page.getByTestId("acm-agency-applications")).toHaveText("New applications allowed");
+  await expect(panel).toContainText(/Agreement active until/);
+  await expect(page.getByTestId("acm-setup-checklist")).toHaveCount(0);
+  await expect(panel.getByText("Applications (last 12 months)")).toBeVisible();
+  await panel.getByRole("button", { name: "Payments" }).click();
+  await expect(page.getByTestId("acm-config")).toContainText("30 days after a valid invoice");
+  await expect(page.getByTestId("acm-config")).toContainText("AUD");
+  await panel.getByRole("button", { name: "Portal visibility" }).click();
+  await expect(panel.getByRole("switch")).toHaveCount(5);
+  for (const sw of await panel.getByRole("switch").all()) await expect(sw).toHaveAttribute("aria-checked", "false");
+  await shot(page, "acm-agency-drawer-visibility");
+  // the agency whose agreement ended: paused, with the reason, and the checklist (agreement and rate missing)
+  await page.goto(`/admin/finance/commissions?view=agencies&open=${seed.ended}`);
+  await expect(page.getByTestId("acm-agency-applications")).toHaveText("New applications paused");
+  await expect(page.getByTestId("acm-setup-checklist")).toBeVisible();
+  await expect(page.getByTestId("acm-setup-step-1")).toHaveAttribute("data-done", "no");
+  await expect(page.getByTestId("acm-setup-step-2")).toHaveAttribute("data-done", "no");
+  await shot(page, "acm-agency-drawer-checklist");
+  // a tile opens the matching report for this agency
+  await page.getByTestId("acm-tile-applications").click();
+  await expect(page).toHaveURL(new RegExp(`view=reports&report=R05&agency=${seed.ended}`));
+  // the CEO (allowed, like Admin and RTO Manager) switches one on, with a reason
+  await signIn(page, seed.ceoEmail);
+  await expect(page).toHaveURL(/\/admin/);
+  await page.goto(`/admin/finance/commissions?view=agencies&open=${seed.agency}`);
+  await page.getByTestId("acm-agency-panel").getByRole("button", { name: "Portal visibility" }).click();
+  await page.getByRole("switch", { name: "Agency admin can see students' course progress" }).click();
+  await expect(page.getByTestId("acm-visibility-save")).toBeDisabled();
+  await page.getByTestId("acm-visibility-reason").fill("E2E: agreed with the agency");
+  await page.getByTestId("acm-visibility-save").click();
+  await expect(page.getByTestId("acm-visibility-save")).toHaveCount(0);
+  await expect(page.getByRole("switch", { name: "Agency admin can see students' course progress" })).toHaveAttribute("aria-checked", "true");
+  expect(sql(`select admin_course from public.acm_visibility where agency_id = '${seed.agency}' order by id desc limit 1`)).toContain("t");
 });
 
 test("agency administrator: Commissions in the menu, reviews the CB and approves it (the batch locks)", async ({ page }) => {

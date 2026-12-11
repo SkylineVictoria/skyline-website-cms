@@ -64,13 +64,37 @@ export const THREAD_TOPICS: Record<string, string> = { commission_batch: "Commis
   compliance: "Compliance", bank_details: "Bank details", commission_general: "General commission question" };
 export const AGENCY_ROLE: Record<string, string> = { agency_admin: "Agency administrator", agency_accountant: "Agency accountant", agent: "Consultant" };
 
+// ACM-UI-CLEANUP (owner 2026-12-11: "no raw keys or lower-case codes anywhere"): every code a Commissions screen shows goes through say();
+// the names below read better than the code turned into words, anything else becomes "Sentence case" (never a raw snake_case key).
+const LABELS: Record<string, string> = {
+  aud: "AUD", f04: "Signed F04 / P06", seed_test: "Test set-up", crm: "CRM", cron: "Scheduled job", rcti: "RCTI (issued by SLIT)", supplier: "Agency invoice",
+  agency_invoice: "Agency invoice", manual_transfer: "Manual bank transfer", bank_api: "Banking API", stripe_payout: "Stripe payout", within_agency: "Within the agency",
+  cross_agency: "To another agency", rolling_30: "Rolling 30 days", half_yearly: "Half-yearly", agency_admin: "Agency administrator", agency_accountant: "Agency accountant",
+  agent: "Consultant", consultant: "Consultant", rto_manager: "RTO Manager", ceo: "CEO", accountant: "Accountant", admin: "Admin", slit_admin: "SLIT admin",
+  agency_finance: "Agency administrator and accountant", financial: "Financial users", internal: "SLIT only", agency_financial: "SLIT + agency administrator / accountant",
+  agency_all: "SLIT + all agency users (own rows)", new: "New enrolments", existing: "Existing and new enrolments", selected: "Selected enrolments",
+  full: "Full", proportional: "Proportional", engine: "Rule engine", documented: "Documented decision", rate_contract: "Rate or contract", loo: "Letter of Offer",
+  coe_voe: "CoE / VoE", prisms_agent_details: "PRISMS agent details", prisms_commission: "PRISMS commission", tps: "TPS", invoice_validated: "A valid invoice",
+  batch_locked: "The batch is locked", failed_validation: "Failed validation", already_locked: "Already locked", not_required: "Not required",
+  tuition: "Tuition", enrolment: "Enrolment fee", material: "Materials", qualification: "Qualification", instalment: "Instalment", unbatched: "Not batched",
+  reserved: "In a draft batch", final: "In a locked batch", corrective_action: "Corrective action", pending_review: "Pending review", na: "GST not applicable",
+};
+/** A code as words people read: known names first, else "Sentence case" ("pending_review" -> "Pending review", "acm_rate_version" -> "Rate version"). */
+export function say(v: unknown): string {
+  const s = String(v ?? "").trim(); if (!s) return "—";
+  if (LABELS[s]) return LABELS[s];
+  if (/^[A-Z0-9_\-]+$/.test(s) || /\s/.test(s) && /[A-Z]/.test(s[0])) return s.replace(/_/g, " ");
+  const words = s.replace(/^acm_/, "").replace(/_/g, " ").replace(/([a-z])([A-Z])/g, "$1 $2").toLowerCase();
+  return words.replace(/^./, (c) => c.toUpperCase());
+}
+
 /** $1,234.50 from a numeric (dollars) value. */
 export function aud(value: unknown): string {
   const n = typeof value === "number" ? value : Number(value ?? 0);
   return Number.isFinite(n) ? n.toLocaleString("en-AU", { style: "currency", currency: "AUD" }) : "—";
 }
 export const statusOf = (map: Record<string, { label: string; tone: Tone }>, s: unknown) =>
-  map[String(s ?? "")] ?? { label: String(s ?? "—").replace(/_/g, " ").replace(/^./, (c) => c.toUpperCase()), tone: "muted" as Tone };
+  map[String(s ?? "")] ?? { label: say(s), tone: "muted" as Tone };
 
 // ---------------------------------------------------------------------------------------------------------------- reports
 export interface AcmReport { code: string; title: string; columns: string[]; rows: (string | number | null)[][]; error?: string; id?: string; sha256?: string; createdAt?: string }

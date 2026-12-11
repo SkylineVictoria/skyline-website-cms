@@ -4,7 +4,7 @@
 // panel when the action needs it), a table, tiles and pills.
 // rule-policy: technical acm-ui 2026-12-10 client (ACM): display of database values; the database enforces every rule.
 import { useCallback, useEffect, useState, type ReactNode } from "react";
-import { Badge, Button, Field, Select, TextArea, TextInput } from "@/pages/admin/components/ui";
+import { Badge, Button, Card, Field, Select, StatCard, TextArea, TextInput } from "@/pages/admin/components/ui";
 import { useDataChanged } from "@/lib/liveData";
 import { acm, isMfaError, statusOf, type Json } from "@/lib/acm";
 import MfaStepUp from "@/components/MfaStepUp";
@@ -35,14 +35,27 @@ export function ErrorBox({ text }: { text: string }) {
 export function Note({ children, tone = "info" }: { children: ReactNode; tone?: "info" | "warn" }) {
   return <div role="status" className={`rounded border p-3 text-sm ${tone === "warn" ? "border-amber-300 bg-amber-50 text-amber-950" : "border-sky-200 bg-sky-50 text-sky-950"}`}>{children}</div>;
 }
+// ACM-UI-CLEANUP (owner 2026-12-11): sections are the app's Card with the student / application drawers' heading; tiles are its StatCard.
 export function Box({ title, children, actions, testId }: { title: string; children: ReactNode; actions?: ReactNode; testId?: string }) {
-  return <section className="space-y-3 rounded-lg border border-background-300 bg-background-50 p-4" data-testid={testId}>
-    <div className="flex flex-wrap items-center gap-2"><h3 className="flex-1 text-sm font-semibold text-foreground-900">{title}</h3>{actions}</div>{children}</section>;
+  return <section data-testid={testId}><Card className="min-w-0 space-y-3 p-5">
+    <div className="flex flex-wrap items-center gap-2"><h2 className="flex-1 font-heading text-base font-semibold text-foreground-900">{title}</h2>{actions}</div>{children}</Card></section>;
+}
+export interface Tile { label: string; value: ReactNode; hint?: string; icon?: string; onOpen?: () => void; testId?: string; title?: string }
+/** Small stat tiles (StatCard, as on the other dashboards); a tile with onOpen opens what it counts. */
+export function StatTiles({ items }: { items: Tile[] }) {
+  return <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">{items.map((t) => {
+    const card = <StatCard label={t.label} value={t.value == null || t.value === "" ? "—" : (t.value as string | number)} icon={t.icon ?? "ri-bar-chart-2-line"} hint={t.hint} />;
+    return t.onOpen ? <button key={t.label} type="button" onClick={t.onOpen} title={t.title} data-testid={t.testId}
+      className="cursor-pointer rounded-card text-left transition-shadow hover:shadow-md focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary-300">{card}</button>
+      : <div key={t.label} data-testid={t.testId}>{card}</div>;
+  })}</div>;
 }
 export function Tiles({ items }: { items: [string, ReactNode, string?][] }) {
-  return <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">{items.map(([label, value, hint]) => <div key={label} className="rounded-lg border border-background-300 bg-white p-3">
-    <p className="text-xs font-semibold uppercase tracking-wide text-foreground-500">{label}</p><p className="mt-1 text-xl font-semibold text-foreground-900">{value ?? "—"}</p>
-    {hint ? <p className="text-xs text-foreground-500">{hint}</p> : null}</div>)}</div>;
+  return <StatTiles items={items.map(([label, value, hint]) => ({ label, value, hint }))} />;
+}
+/** One short line, and at most one action, when a section has nothing yet. */
+export function Empty({ text, action, testId }: { text: string; action?: ReactNode; testId?: string }) {
+  return <div className="flex flex-wrap items-center gap-3" data-testid={testId}><p className="text-sm text-foreground-500">{text}</p>{action}</div>;
 }
 export function Details({ items }: { items: [string, ReactNode][] }) {
   return <dl className="grid gap-x-6 gap-y-2 text-sm sm:grid-cols-2">{items.map(([k, v]) => <div key={k}>
@@ -55,7 +68,7 @@ export interface Col<R> { label: string; render: (row: R) => ReactNode; classNam
 export function Grid<R = Record<string, any>>({ rows, cols, onOpen, empty = "Nothing here yet.", testId, rowKey }: { rows: R[] | null | undefined; cols: Col<R>[]; onOpen?: (row: R) => void;
   empty?: string; testId?: string; rowKey?: (row: R, i: number) => string }) {
   if (!rows) return <p className="text-sm text-foreground-500">Loading…</p>;
-  if (!rows.length) return <p className="rounded-lg border border-dashed border-background-300 p-5 text-center text-sm text-foreground-600" data-testid={testId}>{empty}</p>;
+  if (!rows.length) return <p className="text-sm text-foreground-500" data-testid={testId}>{empty}</p>;
   return <div className="overflow-x-auto rounded-md border border-background-300"><table className="w-full min-w-[720px] text-left text-sm" data-testid={testId}>
     <thead className="bg-background-100 text-xs text-foreground-600"><tr>{cols.map((c) => <th key={c.label} className="px-3 py-2">{c.label}</th>)}</tr></thead>
     <tbody>{rows.map((r, i) => <tr key={rowKey ? rowKey(r, i) : String((r as { id?: string }).id ?? i)} onClick={onOpen ? () => onOpen(r) : undefined}

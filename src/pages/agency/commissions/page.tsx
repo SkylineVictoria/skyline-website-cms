@@ -7,7 +7,7 @@ import { useSearchParams } from "react-router-dom";
 import Drawer from "@/components/ui/Drawer";
 import { SectionTabs } from "@/pages/admin/components/ui";
 import MfaStepUp from "@/components/MfaStepUp";
-import { AGENCY_ROLE, AGREEMENT_STATUS, THREAD_TOPICS, VARIATION_STATUS, acmDo, aud, openAcmDocument } from "@/lib/acm";
+import { AGENCY_ROLE, AGREEMENT_STATUS, THREAD_TOPICS, VARIATION_STATUS, acmDo, aud, openAcmDocument, say } from "@/lib/acm";
 import { ActionForm, Box, ErrorBox, Grid, Note, Pill, Tiles, day, str, useAcm } from "@/pages/admin/finance/commissions/kit";
 import { BatchPanel, BatchTable } from "@/pages/admin/finance/commissions/BatchesView";
 import ReportsView from "@/pages/admin/finance/commissions/ReportsView";
@@ -34,7 +34,7 @@ export default function AgencyCommissionsPage() {
   return <div className="space-y-4" data-testid="agency-commissions">
     <div>
       <h1 className="text-xl font-semibold text-foreground-900">{financial ? "Commissions" : "Agency hub"}</h1>
-      <p className="text-sm text-foreground-600">{h.agencyName} · {AGENCY_ROLE[h.role] ?? h.role}{h.agreement ? <> · agreement v{h.agreement.version} <Pill map={AGREEMENT_STATUS} value={h.agreement.status} /> until {day(h.agreement.endDate)}</> : null}</p>
+      <p className="text-sm text-foreground-600">{h.agencyName} · {AGENCY_ROLE[h.role] ?? say(h.role)}{h.agreement ? <> · agreement v{h.agreement.version} <Pill map={AGREEMENT_STATUS} value={h.agreement.status} /> until {day(h.agreement.endDate)}</> : null}</p>
     </div>
     {h.blockedReason ? <Note tone="warn"><b>New applications are paused:</b> {h.blockedReason} Commission already earned is still settled.</Note> : null}
     {financial && h.mfaRequired && h.aal !== "aal2" ? <MfaStepUp /> : null}
@@ -43,8 +43,8 @@ export default function AgencyCommissionsPage() {
     {view === "overview" ? financial ? <Tiles items={[["Waiting for your approval", d.awaitingApproval ?? 0], ["Locked, not yet paid", aud(d.payable)], ["Paid so far", aud(d.paid)],
       ["Invoices needed", d.invoicesNeeded ?? 0], ["Variations to review", d.variations ?? 0], ["Negative balance", aud(d.negativeBalance)]]} />
       : <Tiles items={[["Your applications", Object.values((d.applications ?? {}) as Record<string, number>).reduce((a, b) => a + b, 0)], ["Behind the service target", d.delayed ?? 0],
-        ["Agreement", AGREEMENT_STATUS[d.agreement]?.label ?? d.agreement ?? "—"]]} /> : null}
-    {view === "overview" && h.role === "agency_admin" && d.applications ? <p className="text-xs text-foreground-600">Applications by stage: {Object.entries(d.applications as Record<string, number>).map(([k, v]) => `${k.replace(/_/g, " ")} ${v}`).join(" · ") || "none"}</p> : null}
+        ["Agreement", AGREEMENT_STATUS[d.agreement]?.label ?? (d.agreement ? say(d.agreement) : "—")]]} /> : null}
+    {view === "overview" && h.role === "agency_admin" && d.applications ? <p className="text-xs text-foreground-600">Applications by stage: {Object.entries(d.applications as Record<string, number>).map(([k, v]) => `${say(k)} ${v}`).join(" · ") || "none"}</p> : null}
 
     {view === "batches" ? <div className="space-y-2">
       <Note>SLIT sends each cycle's batches for your approval. Check every line, then approve (this locks the batch for payment) or dispute a line. A non-commissionable (NCB) statement lists receipts that earn no commission, with the reason.</Note>
@@ -52,7 +52,7 @@ export default function AgencyCommissionsPage() {
     </div> : null}
 
     {view === "variations" ? <Box title="Changes to locked commission">
-      <Grid testId="agency-variations" rows={h.variations} empty="No variations." cols={[{ label: "Code", render: (v) => <b>{v.code}</b> }, { label: "Batch", render: (v) => v.batch }, { label: "Type", render: (v) => v.type },
+      <Grid testId="agency-variations" rows={h.variations} empty="No variations." cols={[{ label: "Code", render: (v) => <b>{v.code}</b> }, { label: "Batch", render: (v) => v.batch }, { label: "Type", render: (v) => say(v.type) },
         { label: "Reason", render: (v) => v.reason }, { label: "Before", render: (v) => aud(v.originalNet), className: "text-right" }, { label: "After", render: (v) => aud(v.revisedNet), className: "text-right" },
         { label: "Change incl. GST", render: (v) => aud(v.deltaTotal), className: "text-right" }, { label: "Status", render: (v) => <Pill map={VARIATION_STATUS} value={v.status} /> },
         { label: "", render: (v) => v.status === "submitted" ? <span className="flex flex-wrap gap-1" onClick={(e) => e.stopPropagation()}>
@@ -80,7 +80,7 @@ export default function AgencyCommissionsPage() {
 
     {view === "library" ? <Box title="Documents from SLIT">
       <Grid rows={h.library} empty="Nothing published yet." cols={[{ label: "Title", render: (x) => <button type="button" className="text-left text-primary-700 underline" onClick={() => void openAcmDocument(x.path)}>{x.title}</button> },
-        { label: "Category", render: (x) => x.category }, { label: "Version", render: (x) => x.version ?? "" }, { label: "Published", render: (x) => day(x.publishedAt) }, { label: "About", render: (x) => x.description ?? "" }]} />
+        { label: "Category", render: (x) => say(x.category) }, { label: "Version", render: (x) => x.version ?? "" }, { label: "Published", render: (x) => day(x.publishedAt) }, { label: "About", render: (x) => x.description ?? "" }]} />
     </Box> : null}
 
     {view === "announcements" ? <div className="space-y-3">{(h.announcements ?? []).length ? (h.announcements as Row[]).map((a) => <Box key={a.id} title={a.title}>

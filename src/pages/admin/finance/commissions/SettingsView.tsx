@@ -1,7 +1,7 @@
 // ACM-005/007 (client 2026-12-10, Q3): the system switches (CEO; RCTI, banking API and Stripe payout OFF, manual transfer ON; a switch does
 // not establish legal or provider eligibility), and the agency portal's document library and announcements.
 // rule-policy: technical acm-ui 2026-12-10 client (ACM): display and forms; every rule is checked by the acm_* functions.
-import { acmDo, openAcmDocument, uploadAcmDocument } from "@/lib/acm";
+import { acmDo, openAcmDocument, uploadAcmDocument, say } from "@/lib/acm";
 import { ActionForm, Box, Details, ErrorBox, Grid, Note, day, str, useAcm } from "./kit";
 import { needs, useRoles } from "./roles";
 
@@ -35,7 +35,7 @@ export default function SettingsView() {
       onRun={async (v) => { const path = await uploadAcmDocument("library", "library", v.file as File);
         return acmDo("acm_library_save", { p_data: { title: str(v.title), category: v.category, audience: v.audience, agencyId: str(v.agencyId), version: str(v.version), description: str(v.description), documentPath: path } }); }} />}>
       <Grid rows={regs.data?.library} empty="Nothing published." cols={[{ label: "Title", render: (d) => <button type="button" className="text-left text-primary-700 underline" onClick={() => void openAcmDocument(d.document_path)}>{d.title}</button> },
-        { label: "Category", render: (d) => d.category }, { label: "For", render: (d) => `${AUDIENCE.find(([k]) => k === d.audience)?.[1] ?? d.audience}${d.agencyName ? ` · ${d.agencyName}` : ""}` },
+        { label: "Category", render: (d) => say(d.category) }, { label: "For", render: (d) => `${AUDIENCE.find(([k]) => k === d.audience)?.[1] ?? say(d.audience)}${d.agencyName ? ` · ${d.agencyName}` : ""}` },
         { label: "Version", render: (d) => d.version ?? "" }, { label: "Published", render: (d) => day(d.published_at) }, { label: "Status", render: (d) => (d.archived_at ? `Archived ${day(d.archived_at)}` : "Published") },
         { label: "", render: (d) => !d.archived_at ? <span onClick={(e) => e.stopPropagation()}><ActionForm label="Archive" disabledWhy={needs(roles, "admin", "rto_manager", "ceo", "accountant")} onRun={() => acmDo("acm_library_save", { p_data: { archiveId: d.id } })} /></span> : null }]} />
     </Box>

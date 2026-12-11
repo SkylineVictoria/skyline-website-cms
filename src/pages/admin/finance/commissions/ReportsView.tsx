@@ -2,9 +2,10 @@
 // rows, financial reports only for the agency's administrator and accountant). Running a report makes a locked, fingerprinted snapshot:
 // the PDF, Excel and CSV are all made from that same snapshot. Saved templates; scheduled internal reports (SLIT roles only).
 // rule-policy: technical acm-ui 2026-12-10 client (ACM-006): display and forms; scope is enforced by acm_report_build.
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
+import { useSearchParams } from "react-router-dom";
 import { Button, Field, Select, TextInput } from "@/pages/admin/components/ui";
-import { acm, acmDo, downloadCsv, downloadPdf, downloadXlsx, type AcmReport, type CatalogEntry } from "@/lib/acm";
+import { acm, acmDo, downloadCsv, downloadPdf, downloadXlsx, say, type AcmReport, type CatalogEntry } from "@/lib/acm";
 import { ActionForm, Box, ErrorBox, Grid, day, errText, str, useAcm } from "./kit";
 import { needs, useRoles } from "./roles";
 
@@ -18,7 +19,10 @@ export default function ReportsView({ side }: { side: "staff" | "agency" }) {
   const own = useAcm<Row[]>(side === "agency" ? "acm_portal_templates" : null);
   const agencies = useAcm<Row[]>(side === "staff" ? "acm_admin_agencies" : null);
   const templates: Row[] = side === "staff" ? regs.data?.templates ?? [] : own.data ?? [];
-  const [code, setCode] = useState(""); const [filters, setFilters] = useState<Record<string, string>>({});
+  // ACM-UI-CLEANUP (owner 2026-12-11): a tile elsewhere opens a report already filtered (?report=R05&agency=<id>&from=YYYY-MM-DD) and runs it.
+  const [params] = useSearchParams();
+  const [code, setCode] = useState(() => params.get("report") ?? "");
+  const [filters, setFilters] = useState<Record<string, string>>(() => Object.fromEntries([["agencyId", params.get("agency") ?? ""], ["from", params.get("from") ?? ""]].filter(([, v]) => v)));
   const [snap, setSnap] = useState<AcmReport | null>(null); const [busy, setBusy] = useState(false); const [error, setError] = useState("");
   const list = catalog.data ?? [];
   const run = async (c = code, f = filters) => {
@@ -30,6 +34,8 @@ export default function ReportsView({ side }: { side: "staff" | "agency" }) {
     } catch (e) { setError(errText(e)); } finally { setBusy(false); }
   };
   const set = (k: string, v: string) => setFilters((o) => ({ ...o, [k]: v }));
+  const ranFromLink = useRef(false);
+  useEffect(() => { if (!ranFromLink.current && params.get("report")) { ranFromLink.current = true; void run(); } });
   const download = (fn: (r: AcmReport) => unknown) => { if (snap) void Promise.resolve(fn(snap)).catch((e) => setError(errText(e))); };
   return <div className="space-y-4" data-testid="acm-reports">
     <Box title="Run a report">
@@ -69,7 +75,7 @@ export default function ReportsView({ side }: { side: "staff" | "agency" }) {
         </span> }]} />
     </Box>
     {side === "staff" ? <Box title="Scheduled internal reports">
-      <Grid rows={regs.data?.schedules} empty="No schedules." cols={[{ label: "Template", render: (s) => s.template }, { label: "Every", render: (s) => s.frequency }, { label: "To", render: (s) => s.recipient_role },
+      <Grid rows={regs.data?.schedules} empty="No schedules." cols={[{ label: "Template", render: (s) => s.template }, { label: "Every", render: (s) => say(s.frequency) }, { label: "To", render: (s) => say(s.recipient_role) },
         { label: "Next run", render: (s) => day(s.next_run_on) }, { label: "Last run", render: (s) => day(s.last_run_at) }, { label: "Active", render: (s) => (s.active ? "Yes" : "No") },
         { label: "", render: (s) => <span onClick={(e) => e.stopPropagation()}><ActionForm label={s.active ? "Stop" : "Restart"} onRun={() => acmDo("acm_report_schedule_save", { p_data: { id: s.id, active: !s.active } })} /></span> }]} />
       <p className="text-xs text-foreground-500">The Accountant's daily finance report also carries the commission worksheets (Finance › Payments › Reports).</p>

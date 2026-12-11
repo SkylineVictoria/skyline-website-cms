@@ -7,7 +7,7 @@ import { useState } from "react";
 import { useSearchParams } from "react-router-dom";
 import Drawer from "@/components/ui/Drawer";
 import { Select } from "@/pages/admin/components/ui";
-import { BATCH_STATUS, COMPONENT, ELIGIBILITY, PAYMENT_STATUS, VARIATION_STATUS, acmDo, aud, openAcmDocument, uploadAcmDocument } from "@/lib/acm";
+import { BATCH_STATUS, COMPONENT, ELIGIBILITY, PAYMENT_STATUS, VARIATION_STATUS, acmDo, aud, openAcmDocument, uploadAcmDocument, say } from "@/lib/acm";
 import { ActionForm, Box, Details, ErrorBox, Grid, Note, Pill, day, melbourneToday, num, str, useAcm, errText } from "./kit";
 import { needs, useRoles } from "./roles";
 
@@ -112,7 +112,7 @@ export function BatchPanel({ id, side }: { id: string; side: "staff" | "agency" 
         { label: "Student", render: (l) => <>{l.snapshot?.studentName ?? (l.source_type === "recovery" ? "Recovery" : l.source_type === "variation" ? "Variation" : "—")}<span className="block text-xs text-foreground-500">{l.snapshot?.studentNumber ?? ""}</span></> },
         { label: "Consultant", render: (l) => l.snapshot?.consultantName ?? "" },
         { label: "Qualification", render: (l) => l.snapshot?.courseCode ?? "" },
-        { label: "Fee", render: (l) => <>{COMPONENT[l.snapshot?.feeCategory] ?? l.snapshot?.feeCategory ?? l.source_type}{l.snapshot?.instalmentSeq ? <span className="block text-xs text-foreground-500">instalment {l.snapshot.instalmentSeq}</span> : null}</> },
+        { label: "Fee", render: (l) => <>{COMPONENT[l.snapshot?.feeCategory] ?? say(l.snapshot?.feeCategory ?? l.source_type)}{l.snapshot?.instalmentSeq ? <span className="block text-xs text-foreground-500">instalment {l.snapshot.instalmentSeq}</span> : null}</> },
         { label: "Received", render: (l) => aud(l.gross_received), className: "text-right" },
         { label: "Rate", render: (l) => l.rate != null ? `${l.rate}%` : "" },
         { label: cb ? "Commission" : "Reason", render: (l) => cb ? aud(l.ex_gst) : <><b>{l.reason_code}</b> {l.snapshot?.reasonLabel ?? ""}</> },
@@ -148,7 +148,7 @@ export function BatchPanel({ id, side }: { id: string; side: "staff" | "agency" 
     {cb && b.status === "locked" ? <Box title="Holds" testId="acm-batch-holds" actions={staff ? <ActionForm label="Put on hold" disabledWhy={needs(roles, "accountant", "rto_manager", "ceo")} fields={[
       { key: "reason", label: "Reason", type: "textarea", required: true }, { key: "review", label: "Review on", type: "date", required: true }, { key: "evidence", label: "Evidence" }]}
       onRun={(v) => acmDo("acm_hold_apply", { p_batch: id, p_reason: str(v.reason), p_review: str(v.review), p_evidence: str(v.evidence) })} /> : null}>
-      <Grid rows={b.holds} empty="No hold." cols={[{ label: "Reason", render: (h) => h.reason }, { label: "Since", render: (h) => `${day(h.applied_at)} ${h.applied_by_name ?? h.system_kind ?? ""}` },
+      <Grid rows={b.holds} empty="No hold." cols={[{ label: "Reason", render: (h) => h.reason }, { label: "Since", render: (h) => `${day(h.applied_at)} ${h.applied_by_name ?? (h.system_kind ? say(h.system_kind) : "")}` },
         { label: "Review", render: (h) => day(h.review_date) }, { label: "Released", render: (h) => h.released_at ? `${day(h.released_at)} ${h.resolution ?? ""}` : "" },
         ...(staff ? [{ label: "", render: (h: Row) => !h.released_at && !h.system_kind ? <span onClick={(e) => e.stopPropagation()}><ActionForm label="Release" disabledWhy={needs(roles, "accountant", "rto_manager", "ceo")}
           fields={[{ key: "resolution", label: "Resolution", type: "textarea", required: true }]} onRun={(v) => acmDo("acm_hold_release", { p_hold: h.id, p_resolution: str(v.resolution) })} /></span> : null }] : [])]} />
@@ -165,7 +165,7 @@ export function BatchPanel({ id, side }: { id: string; side: "staff" | "agency" 
       </div> : null}
       <Grid rows={b.payments} empty="No payment yet." cols={[{ label: "Started", render: (a) => `${day(a.initiated_at)} ${a.initiated_by_name ?? ""}` }, { label: "Amount", render: (a) => aud(a.amount), className: "text-right" },
         { label: "Status", render: (a) => <Pill map={ATTEMPT} value={a.status} /> }, { label: "Paid on", render: (a) => day(a.paid_on) }, { label: "Reference", render: (a) => a.bank_reference ?? "" },
-        { label: "Evidence", render: (a) => <span className="flex flex-col gap-0.5">{(a.evidence ?? []).map((e: Row) => <button key={e.id} type="button" className="text-left text-xs text-primary-700 underline" onClick={() => openDoc(e.document_path)}>{e.evidence_type.replace(/_/g, " ")}</button>)}</span> },
+        { label: "Evidence", render: (a) => <span className="flex flex-col gap-0.5">{(a.evidence ?? []).map((e: Row) => <button key={e.id} type="button" className="text-left text-xs text-primary-700 underline" onClick={() => openDoc(e.document_path)}>{say(e.evidence_type)}</button>)}</span> },
         { label: "Reconciled", render: (a) => a.reconciliation ? `${day(a.reconciliation.settled_on)} ${a.reconciliation.settlement_reference ?? ""}` : "" },
         ...(staff ? [{ label: "", render: (a: Row) => <span className="flex flex-wrap gap-1" onClick={(e) => e.stopPropagation()}>
           {["initiated", "uncertain"].includes(a.status) ? <ActionForm label="Mark paid" testId="acm-pay-paid" disabledWhy={acct} fields={[{ key: "paidOn", label: "Paid on", type: "date", required: true, initial: melbourneToday() }, { key: "reference", label: "Bank reference", required: true }]}
@@ -191,7 +191,7 @@ export function BatchPanel({ id, side }: { id: string; side: "staff" | "agency" 
       <Grid rows={b.revisions} rowKey={(r) => r.id} cols={[{ label: "Revision", render: (r) => r.revision_no }, { label: "Payable", render: (r) => aud(r.payable_total), className: "text-right" },
         { label: "Lines", render: (r) => r.line_count }, { label: "Reason", render: (r) => r.reason ?? "" }, { label: "Made", render: (r) => `${day(r.created_at)} ${r.created_by_name ?? ""}` }]} />
       <Grid rows={b.approvals} empty="No agency decision yet." cols={[{ label: "When", render: (a) => day(a.at) }, { label: "Who", render: (a) => `${a.actor_name ?? ""} (${a.actor_role ?? ""})` },
-        { label: "Revision", render: (a) => a.revision_no }, { label: "Decision", render: (a) => String(a.decision).replace(/_/g, " ") }, { label: "Comment", render: (a) => a.comment ?? "" }]} />
+        { label: "Revision", render: (a) => a.revision_no }, { label: "Decision", render: (a) => say(a.decision) }, { label: "Comment", render: (a) => a.comment ?? "" }]} />
     </Box>
     {(b.threads ?? []).length ? <p className="text-sm">Threads: {(b.threads as Row[]).map((t) => `${t.ref} ${t.subject} (${t.status})`).join(" · ")}</p> : null}
     {!cb ? <p className="text-xs text-foreground-500">Eligibility: {Object.values(ELIGIBILITY).map((e) => e.label).join(" / ")}.</p> : null}

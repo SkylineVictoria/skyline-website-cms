@@ -4,7 +4,7 @@
 // rule-policy: technical acm-ui 2026-12-10 client (ACM): the Commissions tabs; no configurable value.
 import { useSearchParams } from "react-router-dom";
 import { PageHeader, SectionTabs } from "@/pages/admin/components/ui";
-import { aud } from "@/lib/acm";
+import { aud, say } from "@/lib/acm";
 import { ErrorBox, Tiles, useAcm, Box } from "@/pages/admin/finance/commissions/kit";
 import { RolesContext, ROLE_LABEL, type StaffRole } from "@/pages/admin/finance/commissions/roles";
 import AgenciesView from "@/pages/admin/finance/commissions/AgenciesView";
@@ -58,15 +58,15 @@ function Overview() {
   const n = (v: unknown) => (v == null ? "—" : String(v));
   return <div className="space-y-4" data-testid="commission-dashboards">
     <ErrorBox text={d1.error || d2.error || d3.error} />
-    <Box title="DASH-01 Agencies and compliance"><Tiles items={[["Active agencies", n(a.agenciesActive)], ["Agreements expiring", n(a.agreementsExpiring)], ["Agencies with an expired agreement", n(a.agreementsExpired)],
-      ["Applications (12 months)", n(a.applications12m), a.conversion12m != null ? `${n(a.conversion12m)}% converted` : undefined], ["Reviews overdue", n(a.reviewsOverdue)], ["High / critical risk", n(a.highRisk)],
+    <Box title="Agencies and compliance"><Tiles items={[["Active agencies", n(a.agenciesActive)], ["Agreements expiring", n(a.agreementsExpiring)], ["Agencies with an expired agreement", n(a.agreementsExpired)],
+      ["Applications (last 12 months)", n(a.applications12m), a.conversion12m != null ? `${n(a.conversion12m)}% converted` : undefined], ["Reviews overdue", n(a.reviewsOverdue)], ["High / critical risk", n(a.highRisk)],
       ["Outstanding commission", aud(a.outstanding)], ["Regulatory holds", n(a.regulatoryHolds)]]} /></Box>
-    <Box title="DASH-02 Commission operations"><Tiles items={[["Commissionable, not batched", aud(b.unbatchedCb)], ["Not commissionable, not batched", n(b.unbatchedNcbCount)], ["Held", n(b.held)],
+    <Box title="Commission operations"><Tiles items={[["Commissionable, not batched", aud(b.unbatchedCb)], ["Not commissionable, not batched", n(b.unbatchedNcbCount)], ["Held", n(b.held)],
       ["Draft batches", n(b.drafts), b.stale ? `${n(b.stale)} need rebuilding` : undefined], ["Waiting for agency approval", n(b.awaitingApproval)], ["Disputed", n(b.disputed)],
       ["Invoice mismatches", n(b.invoiceMismatches)], ["Ready to pay", aud(b.readyToPay)], ["Overdue", n(b.overdue)], ["Paid this month", aud(b.paidThisMonth)],
       ["Variations pending", n(b.variationsPending)], ["Negative balances", aud(b.negativeBalances)], ["Payment holds", n(b.holds)], ["Bank detail changes to verify", n(b.bankChanges)]]} /></Box>
-    <Box title="DASH-03 Admissions service"><Tiles items={[["Service targets running", n(c.slaRunning)], ["Targets missed", n(c.slaBreached)], ["Agreements expiring", n(c.agreementsExpiring)],
+    <Box title="Admissions service"><Tiles items={[["Service targets running", n(c.slaRunning)], ["Targets missed", n(c.slaBreached)], ["Agreements expiring", n(c.agreementsExpiring)],
       ["Consultant moves to approve", n(c.pendingReassignments)], ["Open commission threads", n(c.openThreads)]]} />
-      {c.stages ? <p className="text-xs text-foreground-600">Applications by stage: {Object.entries(c.stages as Record<string, number>).map(([k, v]) => `${k.replace(/_/g, " ")} ${v}`).join(" · ") || "none"}</p> : null}</Box>
+      {c.stages ? <p className="text-xs text-foreground-600">Applications by stage: {Object.entries(c.stages as Record<string, number>).map(([k, v]) => `${say(k)} ${v}`).join(" · ") || "none"}</p> : null}</Box>
   </div>;
 }

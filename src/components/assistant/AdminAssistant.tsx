@@ -168,7 +168,7 @@ export default function AdminAssistant() {
     { label: "Applications to review", run: toReview, testid: "assistant-a-review" },
   ];
 
-  return <AssistantShell isRecord={(to) => RECORD.test(to)} suggestions={suggestions} placeholder="Ask me, e.g. Jane Smith or leave requests"
+  return <AssistantShell raised isRecord={(to) => RECORD.test(to)} suggestions={suggestions} placeholder="Ask me, e.g. Jane Smith or leave requests"
     greeting={<p>Hi, I&rsquo;m Logi! I can find students and applications, and handle leave requests, class moves and tickets from here. What do you need?</p>}
     onText={(text, bot) => answer(parseAdminIntent(text), bot)} />;
 }

@@ -36,7 +36,7 @@ export const chipClass = "rounded-full border border-primary-200 bg-white px-2.5
 
 // LOGI (owner 2026-12-11: "Let's give bot name logi"): the assistant is called Logi (button, drawer title, greetings).
 // rule-policy: technical logi 2026-12-11 owner (LOGI): the assistant's name; no configurable value.
-export default function AssistantShell({ greeting, suggestions, onText, isRecord, placeholder, label = "Logi" }: {
+export default function AssistantShell({ greeting, suggestions, onText, isRecord, placeholder, label = "Logi", raised = false }: {
   greeting: ReactNode;
   suggestions: ReadonlyArray<{ label: string; run: (bot: Bot) => void | Promise<void>; testid?: string }>;
   onText: (text: string, bot: Bot) => void | Promise<void>;
@@ -44,6 +44,8 @@ export default function AssistantShell({ greeting, suggestions, onText, isRecord
   isRecord: (to: string) => boolean;
   placeholder: string;
   label?: string;
+  /** Sits higher (the CMS has more on the bottom of its screens). */
+  raised?: boolean;
 }) {
   const [open, setOpen] = useState(false);
   const [messages, setMessages] = useState<Msg[]>([]);
@@ -89,7 +91,7 @@ export default function AssistantShell({ greeting, suggestions, onText, isRecord
 
   return <>
     <button type="button" onClick={() => setOpen(true)} aria-label={`Open ${label}, the assistant`} data-testid="assistant-open"
-      className="fixed bottom-20 right-4 z-30 inline-flex min-h-[48px] items-center gap-2 rounded-full bg-primary-600 px-4 text-sm font-semibold text-white shadow-lg hover:bg-primary-700">
+      className={`fixed ${raised ? "bottom-40" : "bottom-20"} right-4 z-30 inline-flex min-h-[48px] items-center gap-2 rounded-full bg-primary-600 px-4 text-sm font-semibold text-white shadow-lg hover:bg-primary-700`}>
       <i className="ri-robot-2-line text-lg" aria-hidden="true" />{label}
     </button>
     {open ? <Drawer title={label} width="narrow" testId="assistant-drawer" onClose={() => setOpen(false)}>

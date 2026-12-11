@@ -8,7 +8,7 @@ import { useState, type ReactNode } from "react";
 import { useSearchParams } from "react-router-dom";
 import Drawer from "@/components/ui/Drawer";
 import { Badge, Button, Card, Field, PageHeader, SectionTabs, TextArea, Toggle } from "@/pages/admin/components/ui";
-import { AGENCY_ROLE, AGREEMENT_STATUS, FREQUENCY, RECOVERY, TAX_TREATMENT, acmDo, aud, say } from "@/lib/acm";
+import { AGENCY_ROLE, AGREEMENT_STATUS, BATCH_STATUS, FREQUENCY, PAYMENT_STATUS, RECOVERY, TAX_TREATMENT, acmDo, aud, say } from "@/lib/acm";
 import { ActionForm, Box, Details, Empty, ErrorBox, Grid, Pill, StatTiles, day, errText, melbourneToday, num, str, useAcm, type FieldSpec } from "./kit";
 import { BatchPanel, BatchTable } from "./BatchesView";
 import { needs, useRoles, type StaffRole } from "./roles";
@@ -70,28 +70,29 @@ const taxFields = (verify: boolean): FieldSpec[] => [
   { key: "abnVerified", label: "ABN checked on the ABN Lookup", type: "checkbox" }, { key: "evidence", label: "Evidence" }, { key: "note", label: "Note", type: "textarea" },
   { key: "verify", label: "Verify now", type: "checkbox", initial: verify }];
 
-function AgreementNew({ id, roles, label = "Record an agreement version", variant = "outline" }: { id: string; roles: StaffRole[] | null; label?: string; variant?: "primary" | "outline" }) {
-  return <ActionForm label={label} icon="ri-file-add-line" variant={variant} testId="acm-agreement-new" disabledWhy={needs(roles, "admin", "rto_manager", "ceo")} fields={agreementFields}
+type StepProps = { label?: string; variant?: "primary" | "outline"; after?: string | null };
+function AgreementNew({ id, roles, label = "Record an agreement version", variant = "outline", after }: { id: string; roles: StaffRole[] | null } & StepProps) {
+  return <ActionForm label={label} icon="ri-file-add-line" variant={variant} testId="acm-agreement-new" disabledWhy={after ?? needs(roles, "admin", "rto_manager", "ceo")} fields={agreementFields}
     onRun={(v) => acmDo("acm_agreement_save", { p_agency: id, p_data: { signedAt: str(v.signedAt), startDate: str(v.startDate), endDate: str(v.endDate), recoveryAuthority: v.recoveryAuthority,
       recoveryClause: str(v.recoveryClause), signedDocument: str(v.signedDocument), note: str(v.note), activate: Boolean(v.activate) } })} />;
 }
-function RateNew({ id, roles, label = "New rate version", confirm = false, variant = "outline" }: { id: string; roles: StaffRole[] | null; label?: string; confirm?: boolean; variant?: "primary" | "outline" }) {
-  return <ActionForm label={label} icon="ri-percent-line" variant={variant} testId="acm-rate-new" disabledWhy={needs(roles, "ceo")} fields={rateFields(confirm)}
+function RateNew({ id, roles, label = "New rate version", confirm = false, variant = "outline", after }: { id: string; roles: StaffRole[] | null; confirm?: boolean } & StepProps) {
+  return <ActionForm label={label} icon="ri-percent-line" variant={variant} testId="acm-rate-new" disabledWhy={after ?? needs(roles, "ceo")} fields={rateFields(confirm)}
     onRun={(v) => acmDo("acm_rate_save", { p_agency: id, p_data: { effectiveFrom: str(v.effectiveFrom), scope: v.scope, reason: str(v.reason), evidence: str(v.evidence), confirm: Boolean(v.confirm),
       categories: { tuition: { enabled: num(v.tuition) != null, percent: num(v.tuition) ?? 0 } } } })} />;
 }
-function RateConfirm({ rate, roles, label = "Confirm" }: { rate: Row; roles: StaffRole[] | null; label?: string }) {
-  return <ActionForm label={label} variant="primary" testId="acm-rate-confirm" disabledWhy={needs(roles, "ceo")} fields={[
+function RateConfirm({ rate, roles, label = "Confirm", variant = "primary", after }: { rate: Row; roles: StaffRole[] | null } & StepProps) {
+  return <ActionForm label={label} variant={variant} testId="acm-rate-confirm" disabledWhy={after ?? needs(roles, "ceo")} fields={[
     { key: "scope", label: "Applies to", type: "select", initial: rate.scope, options: SCOPES }, { key: "selected", label: "Selected enrolment ids (comma separated)" }]}
     onRun={(v) => acmDo("acm_rate_confirm", { p_id: rate.id, p_scope: v.scope, p_selected: String(v.selected ?? "").split(",").map((s) => s.trim()).filter(Boolean) })} />;
 }
-function TaxNew({ id, roles, label = "New tax profile", verify = false, variant = "outline" }: { id: string; roles: StaffRole[] | null; label?: string; verify?: boolean; variant?: "primary" | "outline" }) {
-  return <ActionForm label={label} icon="ri-government-line" variant={variant} testId="acm-tax-new" disabledWhy={needs(roles, "accountant")} fields={taxFields(verify)}
+function TaxNew({ id, roles, label = "New tax profile", verify = false, variant = "outline", after }: { id: string; roles: StaffRole[] | null; verify?: boolean } & StepProps) {
+  return <ActionForm label={label} icon="ri-government-line" variant={variant} testId="acm-tax-new" disabledWhy={after ?? needs(roles, "accountant")} fields={taxFields(verify)}
     onRun={(v) => acmDo("acm_tax_save", { p_agency: id, p_data: { abn: str(v.abn), treatment: v.treatment, gstRate: num(v.gstRate), effectiveFrom: str(v.effectiveFrom), abnVerified: Boolean(v.abnVerified),
       evidence: str(v.evidence), note: str(v.note), verify: Boolean(v.verify) } })} />;
 }
-function TaxVerify({ tax, roles, label = "Verify" }: { tax: Row; roles: StaffRole[] | null; label?: string }) {
-  return <ActionForm label={label} variant="primary" testId="acm-tax-verify" disabledWhy={needs(roles, "accountant")} fields={[{ key: "evidence", label: "Evidence", required: true }]}
+function TaxVerify({ tax, roles, label = "Verify", variant = "primary", after }: { tax: Row; roles: StaffRole[] | null } & StepProps) {
+  return <ActionForm label={label} variant={variant} testId="acm-tax-verify" disabledWhy={after ?? needs(roles, "accountant")} fields={[{ key: "evidence", label: "Evidence", required: true }]}
     onRun={(v) => acmDo("acm_tax_verify", { p_id: tax.id, p_evidence: str(v.evidence) })} />;
 }
 
@@ -124,15 +125,15 @@ export function AgencyPanel({ id, onReport }: { id: string; onReport?: OpenRepor
   const d = q.data;
   if (!d) return <div className="py-4"><ErrorBox text={q.error} />{q.error ? null : <p className="text-sm text-foreground-500">Loading…</p>}</div>;
   const ag = d.agency ?? {}; const agreements: Row[] = d.agreements ?? []; const cur = agreements[0];
-  // one status: a suspended or terminated agreement shows as the agency's status; else the agency's own (Active / Inactive / Onboarding)
-  const status = cur?.status === "suspended" ? "Suspended" : cur?.status === "terminated" ? "Terminated" : String(ag.status ?? "Inactive");
+  // ACM-AGENCY-PAUSE (owner 2026-12-11, Standard 4): the applications state is the server check the wizard uses (acm_agency_blocked_reason):
+  // paused when staff set the agency Inactive, or no signed agreement is in force (onboarding P06 / uploaded, or an in-force commission
+  // agreement), or the commission agreement is expired / suspended / terminated. The status badge follows the same answer.
+  const paused = Boolean(ag.blockedReason);
+  const status = cur?.status === "suspended" ? "Suspended" : cur?.status === "terminated" ? "Terminated" : ag.status === "Onboarding" ? "Onboarding" : paused ? "Inactive" : "Active";
   const statusTone: Tone = status === "Active" ? "success" : status === "Suspended" || status === "Terminated" ? "secondary" : "muted";
   const agreement = agreementBadge(cur);
-  // the same server check the application form uses (acm_agency_blocked_reason): paused only by an expired, suspended or terminated agreement
-  const paused = Boolean(ag.blockedReason);
   const why = paused ? String(ag.blockedReason)
-    : !cur ? "No signed agreement is on record: new applications go ahead, but no commission is payable until the agreement is recorded."
-    : !IN_FORCE.includes(cur.status) ? "New applications go ahead; commission is payable only while an agreement is in force." : null;
+    : !cur || !IN_FORCE.includes(cur.status) ? "Signed agent agreement on file. Record it under Agreement so commission can be paid." : null;
   return <div className="py-2" data-testid="acm-agency-panel">
     <PageHeader title={ag.name ?? "Agency"}
       titleSuffix={<span className="ml-2 inline-flex flex-wrap items-center gap-1.5 align-middle">
@@ -146,28 +147,32 @@ export function AgencyPanel({ id, onReport }: { id: string; onReport?: OpenRepor
         : tab === "rates" ? <RatesTab id={id} d={d} roles={roles} />
         : tab === "payments" ? <PaymentsTab id={id} d={d} roles={roles} />
         : tab === "visibility" ? <VisibilityTab key={JSON.stringify(d.visibility ?? {})} id={id} vis={d.visibility ?? {}} roles={roles} />
-        : tab === "risk" ? <RiskTab id={id} d={d} roles={roles} />
+        : tab === "risk" ? <RiskTab id={id} d={d} roles={roles} onReport={onReport} />
         : <UsersTab id={id} d={d} roles={roles} />}
     </div>
   </div>;
 }
 
 // ---------------------------------------------------------------------------------------------------------------- Overview
+const reportLink = (id: string, onReport: OpenReport | undefined, code: string, title: string, from?: string) =>
+  onReport ? { onOpen: () => onReport(code, { agency: id, ...(from ? { from } : {}) }), title: `Open ${code} ${title} for this agency` } : {};
+
 function Overview({ id, d, roles, onReport, onTab }: { id: string; d: Row; roles: StaffRole[] | null; onReport?: OpenReport; onTab: (t: string) => void }) {
-  const ind = (d.indicators ?? {}) as Row;
+  const money = useAcm<Row>("acm_agency_money", { p_agency: id });
   const batches = useAcm<Row[]>("acm_batches_list", { p_filters: { agencyId: id, status: "" } });
   const [batch, setBatch] = useState<string | null>(null);
-  const report = (code: string, title: string, last12 = false) => onReport ? { onOpen: () => onReport(code, { agency: id, ...(last12 ? { from: yearAgo() } : {}) }), title: `Open ${code} ${title} for this agency` } : {};
+  const m = money.data ?? {}; const last = m.lastBatch as Row | null | undefined;
   return <>
     <Checklist id={id} d={d} roles={roles} onTab={onTab} />
-    <StatTiles items={[
-      { label: "Applications (last 12 months)", value: ind.applications12m ?? 0, icon: "ri-file-list-3-line", testId: "acm-tile-applications", ...report("R05", "Student Application Status", true) },
-      { label: "Withdrawn (last 12 months)", value: ind.withdrawn12m ?? 0, icon: "ri-arrow-go-back-line", ...report("R06", "Application Conversion", true) },
-      { label: "Rejected (last 12 months)", value: ind.rejected12m ?? 0, icon: "ri-close-circle-line", ...report("R06", "Application Conversion", true) },
-      { label: "Open disputes", value: ind.openDisputes ?? 0, icon: "ri-error-warning-line", ...report("R11", "Commissionable Batch Register") },
-      { label: "Open recovery", value: aud(ind.openRecovery), icon: "ri-refund-2-line", ...report("R16", "Outstanding Negative Balances") },
-      { label: "Open complaints", value: ind.openComplaints ?? 0, icon: "ri-feedback-line", ...report("R22", "Agent Complaints and Investigations") },
-    ]} />
+    <div data-testid="acm-agency-money"><StatTiles items={[
+      { label: "Commission waiting", value: money.data ? aud(m.waiting) : "…", hint: "Earned, not yet payable", icon: "ri-hourglass-line", testId: "acm-money-waiting", ...reportLink(id, onReport, "R10", "Commission Available for Batching") },
+      { label: "Payable now", value: money.data ? aud(m.payableNow) : "…", hint: "Locked batches, not yet paid", icon: "ri-bank-card-line", testId: "acm-money-payable", ...reportLink(id, onReport, "R14", "Outstanding Commission") },
+      { label: "Paid this year", value: money.data ? aud(m.paidThisYear) : "…", hint: m.yearFrom ? `Since ${day(m.yearFrom)}` : undefined, icon: "ri-checkbox-circle-line", testId: "acm-money-paid",
+        ...reportLink(id, onReport, "R13", "Commission Payment Register", m.yearFrom ?? undefined) },
+      { label: "Last batch", value: last ? last.name : money.data ? "None yet" : "…", testId: "acm-money-last",
+        hint: last ? `${BATCH_STATUS[last.status]?.label ?? say(last.status)}${last.paymentStatus ? ` · ${PAYMENT_STATUS[last.paymentStatus]?.label ?? say(last.paymentStatus)}` : ""} · ${day(last.date)}` : undefined,
+        icon: "ri-stack-line", ...(last ? { onOpen: () => setBatch(last.id), title: "Open the batch" } : {}) },
+    ]} /><ErrorBox text={money.error} /></div>
     <Box title="Recent batches" testId="acm-agency-batches">
       {batches.data && !batches.data.length ? <Empty text="No batches yet: they are made at each cycle's cutoff (Batches › Generate batches)." />
         : <BatchTable rows={batches.data ? batches.data.slice(0, 5) : null} onOpen={(r) => setBatch(r.id)} />}
@@ -183,23 +188,27 @@ function Checklist({ id, d, roles, onTab }: { id: string; d: Row; roles: StaffRo
   const rate = rates.find((r) => r.status === "confirmed"); const draftRate = rates.find((r) => r.status === "draft");
   const vtax = tax.find((t) => t.status === "verified"); const draftTax = tax.find((t) => t.status === "draft");
   const tuition = (r: Row) => r.categories?.tuition?.enabled ? `Tuition ${r.categories.tuition.percent}%` : "No tuition %";
+  const done = [Boolean(cur && IN_FORCE.includes(cur.status)), Boolean(rate), Boolean(vtax)];
+  const next = done.indexOf(false);
+  if (next < 0) return null;
+  // the next step is the one orange button; a later step is greyed until the one before it is done
+  const look = (i: number): StepProps => (i === next ? { variant: "primary", after: null } : { variant: "outline", after: `After step ${i}` });
   const steps: { label: string; done: boolean; detail: ReactNode; action: ReactNode }[] = [
-    { label: "Record the signed agreement", done: Boolean(cur && IN_FORCE.includes(cur.status)),
-      detail: cur ? `v${cur.version}, ${agreementBadge(cur).label.toLowerCase()}` : null, action: <AgreementNew id={id} roles={roles} label="Record the signed agreement" variant="primary" /> },
-    { label: "CEO confirms the rate", done: Boolean(rate), detail: rate ? `v${rate.version}, ${tuition(rate)}` : draftRate ? `Draft v${draftRate.version}: ${tuition(draftRate)}` : null,
-      action: draftRate ? <RateConfirm rate={draftRate} roles={roles} label="Confirm the rate" /> : <RateNew id={id} roles={roles} label="Set and confirm the rate" confirm variant="primary" /> },
-    { label: "Accountant verifies the tax profile", done: Boolean(vtax), detail: vtax ? TAX_TREATMENT[vtax.treatment] ?? say(vtax.treatment) : draftTax ? `Draft: ${TAX_TREATMENT[draftTax.treatment] ?? say(draftTax.treatment)}` : null,
-      action: draftTax ? <TaxVerify tax={draftTax} roles={roles} label="Verify the tax profile" /> : <TaxNew id={id} roles={roles} label="Set and verify the tax profile" verify variant="primary" /> },
+    { label: "Record the signed agreement", done: done[0],
+      detail: cur ? `v${cur.version}, ${agreementBadge(cur).label.toLowerCase()}` : null, action: <AgreementNew id={id} roles={roles} label="Record the agreement" {...look(0)} /> },
+    { label: "CEO confirms the rate", done: done[1], detail: rate ? `v${rate.version}, ${tuition(rate)}` : draftRate ? `Draft v${draftRate.version}: ${tuition(draftRate)}` : null,
+      action: draftRate ? <RateConfirm rate={draftRate} roles={roles} label="Confirm the rate" {...look(1)} /> : <RateNew id={id} roles={roles} label="Set the rate" confirm {...look(1)} /> },
+    { label: "Accountant verifies the tax profile", done: done[2], detail: vtax ? TAX_TREATMENT[vtax.treatment] ?? say(vtax.treatment) : draftTax ? `Draft: ${TAX_TREATMENT[draftTax.treatment] ?? say(draftTax.treatment)}` : null,
+      action: draftTax ? <TaxVerify tax={draftTax} roles={roles} label="Verify the tax profile" {...look(2)} /> : <TaxNew id={id} roles={roles} label="Set the tax profile" verify {...look(2)} /> },
   ];
-  if (steps.every((s) => s.done)) return null;
   return <div data-testid="acm-setup-checklist"><Card className="p-5">
     <h2 className="mb-3 font-heading text-base font-semibold text-foreground-900">To pay commission for this agency</h2>
-    <ol className="space-y-3">{steps.map((s, i) => <li key={s.label} className="flex flex-wrap items-start gap-3" data-testid={`acm-setup-step-${i + 1}`} data-done={s.done ? "yes" : "no"}>
-      <span aria-hidden="true" className={`flex h-7 w-7 shrink-0 items-center justify-center rounded-full text-sm font-semibold ${s.done ? "bg-primary-500 text-background-50" : "bg-background-200 text-foreground-700"}`}>
+    <ol className="divide-y divide-background-200">{steps.map((s, i) => <li key={s.label} className="flex flex-wrap items-center gap-x-3 gap-y-2 py-2.5" data-testid={`acm-setup-step-${i + 1}`} data-done={s.done ? "yes" : "no"}>
+      <span aria-hidden="true" className={`flex h-7 w-7 shrink-0 items-center justify-center rounded-full text-sm font-semibold ${s.done ? "bg-primary-500 text-background-50" : i === next ? "border-2 border-primary-500 text-primary-700" : "bg-background-200 text-foreground-500"}`}>
         {s.done ? <i className="ri-check-line" /> : i + 1}</span>
-      <div className="min-w-[12rem] flex-1"><p className="text-sm font-medium text-foreground-900">{s.label}{s.done ? <span className="sr-only"> (done)</span> : null}</p>
+      <div className="min-w-0"><p className={`text-sm font-medium ${s.done || i === next ? "text-foreground-900" : "text-foreground-500"}`}>{s.label}{s.done ? <span className="sr-only"> (done)</span> : null}</p>
         {s.detail ? <p className="text-xs text-foreground-500">{s.detail}</p> : null}</div>
-      <div className="ml-10 sm:ml-0">{s.done ? <Badge tone="success">Done</Badge> : s.action}</div>
+      {s.done ? null : <div className="ml-10 sm:ml-0">{s.action}</div>}
     </li>)}</ol>
     <p className="mt-3 text-xs text-foreground-500">Until all three are done, this agency's commission is held. <button type="button" className="cursor-pointer underline" onClick={() => onTab("rates")}>See rates and tax</button></p>
   </Card></div>;
@@ -343,7 +352,16 @@ function VisibilityTab({ id, vis, roles }: { id: string; vis: Row; roles: StaffR
 
 // ---------------------------------------------------------------------------------------------------------------- Risk & compliance
 const KINDS: [string, string][] = [["review", "Review"], ["complaint", "Complaint (restricted)"], ["incident", "Incident"], ["audit", "Audit"], ["training", "Training"], ["misconduct", "Misconduct"], ["corrective_action", "Corrective action"], ["declaration", "Declaration"], ["other", "Other"]];
-function RiskTab({ id, d, roles }: { id: string; d: Row; roles: StaffRole[] | null }) {
+function RiskTab({ id, d, roles, onReport }: { id: string; d: Row; roles: StaffRole[] | null; onReport?: OpenReport }) {
+  const ind = (d.indicators ?? {}) as Row; const from = yearAgo();
+  const tiles = [
+    { label: "Applications (last 12 months)", n: Number(ind.applications12m ?? 0), value: ind.applications12m ?? 0, icon: "ri-file-list-3-line", testId: "acm-tile-applications", ...reportLink(id, onReport, "R05", "Student Application Status", from) },
+    { label: "Withdrawn (last 12 months)", n: Number(ind.withdrawn12m ?? 0), value: ind.withdrawn12m ?? 0, icon: "ri-arrow-go-back-line", ...reportLink(id, onReport, "R06", "Application Conversion", from) },
+    { label: "Rejected (last 12 months)", n: Number(ind.rejected12m ?? 0), value: ind.rejected12m ?? 0, icon: "ri-close-circle-line", ...reportLink(id, onReport, "R06", "Application Conversion", from) },
+    { label: "Open disputes", n: Number(ind.openDisputes ?? 0), value: ind.openDisputes ?? 0, icon: "ri-error-warning-line", ...reportLink(id, onReport, "R11", "Commissionable Batch Register") },
+    { label: "Open recovery", n: Number(ind.openRecovery ?? 0), value: aud(ind.openRecovery), icon: "ri-refund-2-line", ...reportLink(id, onReport, "R16", "Outstanding Negative Balances") },
+    { label: "Open complaints", n: Number(ind.openComplaints ?? 0), value: ind.openComplaints ?? 0, icon: "ri-feedback-line", ...reportLink(id, onReport, "R22", "Agent Complaints and Investigations") },
+  ].filter((t, i) => i === 0 || t.n !== 0).map(({ n: _n, ...t }) => t); // Applications always; the rest only when not 0
   const rate = <ActionForm label="Rate the risk" disabledWhy={needs(roles, "rto_manager", "ceo")} intro="A human decision: the numbers on the Overview inform it, they never set it." fields={[
     { key: "rating", label: "Rating", type: "select", options: [["low", "Low"], ["medium", "Medium"], ["high", "High"], ["critical", "Critical"]] }, { key: "rationale", label: "Rationale", type: "textarea", required: true },
     { key: "next", label: "Next review", type: "date" }]} onRun={(v) => acmDo("acm_risk_rate", { p_agency: id, p_rating: v.rating, p_rationale: str(v.rationale), p_next: str(v.next) })} />;
@@ -353,6 +371,7 @@ function RiskTab({ id, d, roles }: { id: string; d: Row; roles: StaffRole[] | nu
     onRun={(v) => acmDo("acm_compliance_save", { p_data: { agencyId: id, kind: v.kind, title: str(v.title), detail: str(v.detail), occurredOn: str(v.occurredOn), dueOn: str(v.dueOn), owner: str(v.owner), evidence: str(v.evidence) } })} />;
   const risk: Row[] = d.risk ?? []; const compliance: Row[] = d.compliance ?? [];
   return <>
+    <div data-testid="acm-risk-tiles"><StatTiles items={tiles} /></div>
     <Box title="Risk rating" testId="acm-risk" actions={risk.length ? rate : null}>
       {risk.length ? <Grid rows={risk} cols={[{ label: "Rating", render: (r) => <Pill map={RISK} value={r.rating} /> }, { label: "Rationale", render: (r) => r.rationale },
         { label: "By", render: (r) => `${r.decided_by_name ?? ""} ${day(r.decided_at)}` }, { label: "Next review", render: (r) => day(r.next_review_on) }]} />

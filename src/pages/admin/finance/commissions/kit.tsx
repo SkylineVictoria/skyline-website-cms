@@ -46,8 +46,8 @@ export function StatTiles({ items }: { items: Tile[] }) {
   return <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">{items.map((t) => {
     const card = <StatCard label={t.label} value={t.value == null || t.value === "" ? "—" : (t.value as string | number)} icon={t.icon ?? "ri-bar-chart-2-line"} hint={t.hint} />;
     return t.onOpen ? <button key={t.label} type="button" onClick={t.onOpen} title={t.title} data-testid={t.testId}
-      className="cursor-pointer rounded-card text-left transition-shadow hover:shadow-md focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary-300">{card}</button>
-      : <div key={t.label} data-testid={t.testId}>{card}</div>;
+      className="h-full cursor-pointer rounded-card text-left [&>*]:h-full transition-shadow hover:shadow-md focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary-300">{card}</button>
+      : <div key={t.label} data-testid={t.testId} className="h-full [&>*]:h-full">{card}</div>;
   })}</div>;
 }
 export function Tiles({ items }: { items: [string, ReactNode, string?][] }) {

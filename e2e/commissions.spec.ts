@@ -134,7 +134,16 @@ test("agency drawer: badges, setup checklist, tabs, tiles that open the report, 
   await expect(page.getByTestId("acm-agency-applications")).toHaveText("New applications allowed");
   await expect(panel).toContainText(/Agreement active until/);
   await expect(page.getByTestId("acm-setup-checklist")).toHaveCount(0);
-  await expect(panel.getByText("Applications (last 12 months)")).toBeVisible();
+  // Overview: the money (the CB sent for approval is waiting, not yet payable) and the last batch
+  await expect(page.getByTestId("acm-money-waiting")).toContainText("$345.00");
+  await expect(page.getByTestId("acm-money-payable")).toContainText("$0.00");
+  await expect(page.getByTestId("acm-money-last")).toContainText(/CB_/);
+  await expect(panel.getByText("Applications (last 12 months)")).toHaveCount(0);
+  await shot(page, "acm-agency-drawer-overview");
+  // Risk & compliance: Applications always, the other risk numbers only when not 0
+  await panel.getByRole("button", { name: "Risk & compliance" }).click();
+  await expect(page.getByTestId("acm-risk-tiles")).toContainText("Applications (last 12 months)");
+  await expect(page.getByTestId("acm-risk-tiles")).not.toContainText("Open complaints");
   await panel.getByRole("button", { name: "Payments" }).click();
   await expect(page.getByTestId("acm-config")).toContainText("30 days after a valid invoice");
   await expect(page.getByTestId("acm-config")).toContainText("AUD");
@@ -148,8 +157,13 @@ test("agency drawer: badges, setup checklist, tabs, tiles that open the report, 
   await expect(page.getByTestId("acm-setup-checklist")).toBeVisible();
   await expect(page.getByTestId("acm-setup-step-1")).toHaveAttribute("data-done", "no");
   await expect(page.getByTestId("acm-setup-step-2")).toHaveAttribute("data-done", "no");
+  // one orange button for the next step; the later steps are greyed until the one before is done
+  await expect(page.getByTestId("acm-setup-step-1").getByTestId("acm-agreement-new")).toBeEnabled();
+  await expect(page.getByTestId("acm-setup-step-2").getByTestId("acm-rate-new")).toBeDisabled();
+  await expect(page.getByTestId("acm-setup-step-2")).toContainText("After step 1");
   await shot(page, "acm-agency-drawer-checklist");
   // a tile opens the matching report for this agency
+  await page.getByTestId("acm-agency-panel").getByRole("button", { name: "Risk & compliance" }).click();
   await page.getByTestId("acm-tile-applications").click();
   await expect(page).toHaveURL(new RegExp(`view=reports&report=R05&agency=${seed.ended}`));
   await expect(page.getByTestId("acm-report-code")).toHaveValue("R05");

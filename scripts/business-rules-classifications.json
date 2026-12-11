@@ -8860,5 +8860,13 @@
       "0e696e5b42e603479e2afadf6e145ef32bcc49514af5a242fe15b99dbd8ec0ab",
       "81b74f3cd774fc0f013d957aefd83d893c26fa0d2788256eeafcae10886ad7c6"
     ]
+  },
+  {
+    "type": "technical",
+    "id": "times-first-same-window",
+    "reason": "TIMES-FIRST-SAME-WINDOW (owner 2026-12-11): Change batch into a batch waiting for students shows its weekly timetable in the same window; the reason and Change batch open once its times are saved or accepted; the server still checks trainer and room. Display only, no configurable value.",
+    "fingerprints": [
+      "6277462b391bda38511e40973c1a1577c09b57fae35d074934bf59ccf9c6a6b9"
+    ]
   }
 ]

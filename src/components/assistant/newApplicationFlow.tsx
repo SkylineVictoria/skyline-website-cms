@@ -87,6 +87,7 @@ export function startNewApplicationFlow(bot: Bot, profileId: string | null, appP
     try {
       await uploadApplicationDocument({
         applicationId, category: step.category, file,
+        // rule-policy: technical logi-new-application 2026-12-11 owner (LOGI-NEW-APPLICATION): the reader queue's own status shape, as the wizard writes it.
         metadata: { kind: step.id, extraction: { extracted: {}, confirmed: {}, status: "queued", source: { engine: "openai-responses", parser: "document-extraction-v1", queuedAt: new Date().toISOString() } } },
       });
       bot.say(<p data-testid="assistant-uploaded">✓ {file.name} → {step.title}</p>);
@@ -107,6 +108,7 @@ export function startNewApplicationFlow(bot: Bot, profileId: string | null, appP
     }
     const docs = await listApplicationDocuments(applicationId).catch(() => []);
     const has = (cat: string) => docs.some((d) => d.category === cat && d.isCurrent !== false);
+    // rule-policy: technical logi-new-application 2026-12-11 owner (LOGI-NEW-APPLICATION): the wizard's own required documents; a visa is optional before arrival.
     const missingDocs = DOC_STEPS.filter((s) => s.required && s.id !== "visa" && !has(s.category)).map((s) => s.title);
     if (missingDocs.length && !again) { askFiles(`Still missing: ${missingDocs.join(", ")}. Add them now, or skip (the student can add them when they sign).`, true); return; }
     await askNext();
@@ -146,7 +148,7 @@ export function startNewApplicationFlow(bot: Bot, profileId: string | null, appP
       try { await save({ [a.name]: value }); } catch (e) { retry(e instanceof Error ? e.message : String(e)); return; }
       await askNext();
     };
-    const prompt = <p>What is {a.label}?{a.hint ? <span className="block text-xs text-foreground-500">{a.hint}</span> : null}</p>;
+    const prompt = <p>{a.question ?? `What is ${a.label}?`}{a.hint ? <span className="block text-xs text-foreground-500">{a.hint}</span> : null}</p>;
     if (a.kind === "choice") { bot.ask({ prompt, input: "none", chips: (a.options ?? []).map((o) => ({ label: o, value: o, testid: `assistant-opt-${a.name}` })), onAnswer: store }); return; }
     if (a.kind === "country") {
       const same = a.name === "birth_country" && !blank(values.nationality) ? [{ label: `${String(values.nationality)} (same as nationality)`, value: String(values.nationality) }] : [];

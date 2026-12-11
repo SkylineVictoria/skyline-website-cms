@@ -3,7 +3,7 @@
 // rule-policy: technical logi-new-application 2026-12-11 owner (LOGI-NEW-APPLICATION): the basic answers asked; required answers stay with the database.
 
 export type Values = Record<string, unknown>;
-export type Ask = { name: string; label: string; kind: "text" | "date" | "phone" | "choice" | "country"; options?: string[]; when?: (v: Values) => boolean; hint?: string };
+export type Ask = { name: string; label: string; kind: "text" | "date" | "phone" | "choice" | "country"; options?: string[]; when?: (v: Values) => boolean; hint?: string; question?: string };
 
 const STATES = ["VIC", "NSW", "QLD", "WA", "SA", "TAS", "ACT", "NT"];
 export const isAu = (v: Values) => v.address_type === "Australian Address";
@@ -20,7 +20,7 @@ export const BASIC_ASKS: Ask[] = [
   { name: "birth_country", label: "the country of birth", kind: "country" },
   { name: "passport_number", label: "the passport number", kind: "text" },
   { name: "passport_expiry", label: "the passport expiry date", kind: "date" },
-  { name: "address_type", label: "where the student lives now", kind: "choice", options: ["Australian Address", "Overseas Address"] },
+  { name: "address_type", label: "where the student lives now", kind: "choice", question: "Where does the student live now?", options: ["Australian Address", "Overseas Address"] },
   { name: "au_street", label: "the street address", kind: "text", when: isAu, hint: "e.g. 12 Smith St" },
   { name: "au_suburb", label: "the suburb", kind: "text", when: isAu },
   { name: "au_state", label: "the state", kind: "choice", options: STATES, when: isAu },

@@ -826,6 +826,15 @@ test("logi new application: the agent uploads every document first, Logi reads t
   await page.route("**/functions/v1/portal-document-extract", (route) => route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({ ok: true }) }));
   const agency = pickerAgency("E2E logi business");
   const agent = await pickerAgentLogin("logi-agent", agency);
+  // A course open for applications (published, with an open intake), so Logi has one to offer.
+  const logiCourse = `logi-c-${Date.now().toString(36)}`;
+  const logiCode = `LG${Date.now().toString(36).slice(-6).toUpperCase()}`;
+  sql(`insert into public.cms_courses(id, slug, code, name, status, tga_field_of_education_code, tga_anzsco_code, tga_qualification_level) values ('${logiCourse}', '${logiCourse}', '${logiCode}', 'Logi test course', 'Published', '0803', '511111', 'Certificate III');
+    insert into public.course_intakes(course_id, start_date, label, is_active) values ('${logiCourse}', current_date + 40, null, true);
+    insert into public.cms_course_units(id, course_id, code, name) values ('${logiCourse}-u1', '${logiCourse}', 'ZZ${logiCode}', 'ZZ logi unit');
+    insert into public.course_fee_items(course_id, item_type, label, amount_cents, included_in_total, refundable) values ('${logiCourse}', 'tuition', 'Tuition', 500000, true, false);
+    update public.cms_courses set status = 'Published' where id = '${logiCourse}'`);
+  expect(sql(`select status from public.cms_courses where id = '${logiCourse}'`)).toBe("Published");
   const student = person("logi-student");
   await signInThroughTheForm(page, agent.email);
   await expect(page).toHaveURL(/\/agency/);
@@ -866,10 +875,18 @@ test("logi new application: the agent uploads every document first, Logi reads t
   expect(sql(`select concat_ws('|', s.details->>'first_name', s.details->>'gender', s.details->>'mobile', s.details->>'au_state', s.details->>'ec_name') from public.enrollment_students s where s.email = '${student.email}'`))
     .toBe("LOGI|Female|+61412345678|VIC|Ravi Student");
   expect(sql(`select count(*) from public.enrollment_application_courses where application_id = '${app}'`)).toBe("1");
+  // The lab has no published invitation settings (hosted has; application_student_signs.sql stands them in too) and tests send no email,
+  // so the invite function's reply is stood in; the request Logi makes is checked.
+  let inviteBody: { applicationId?: string; channels?: string[] } = {};
+  await page.route("**/functions/v1/student-application-invite", (route) => {
+    inviteBody = route.request().postDataJSON() ?? {};
+    return route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({ ok: true, sms: "sent" }) });
+  });
   await page.getByTestId("assistant-app-send").click();
   await expect(page.getByTestId("assistant-app-sent").or(page.getByTestId("assistant-error"))).toBeVisible({ timeout: 60_000 });
   await shot(page, "logi-new-application-sent");
-  await expect(page.getByTestId("assistant-app-sent")).toBeVisible();
+  await expect(page.getByTestId("assistant-app-sent")).toContainText(student.email);
+  expect(inviteBody).toEqual({ applicationId: app, channels: ["email", "sms"] });
 });
 
 test("assistant everywhere: a student asks for leave and sends a question from the chat; an Admin approves the leave in their chat", async ({ page }) => {

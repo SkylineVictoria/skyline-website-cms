@@ -8306,5 +8306,20 @@
       "db3a0776c7c45a468ef1eee473056c35a357a5f067837c81fef3216d08d61c4d",
       "65e69e07b065d640384a31f8ff887deeef09a281bbb9b1b70dab4f44bd574d0c"
     ]
+  },
+  {
+    "type": "technical",
+    "id": "waiting-batch-week",
+    "reason": "WAITING-BATCH-WEEK (owner 2026-12-11): regular_batch_rebuild brings a waiting batch's held classes back before rebuilding so they follow the saved week, and the three stale waiting batches are rebuilt once; re-created otherwise unchanged. No configurable value.",
+    "fingerprints": [
+      "4030fa6ec0abeefa36b0c002e603f1730067aa304aa9c5fd16873e278bb04264",
+      "602c5bd0549071dbb74e250cf0f3e5f7a95e5507489a38db935deb5c6bcd6a3d",
+      "730f2ee425e9eb01915bfd98c5ef8f346a8013058ee1a32b40fce1205d1a4bc2",
+      "fda159e4ff0ef1b66b0ed2f1ed3846d8aa69edf442414d6234d9464aefd50900",
+      "5de310f8866e5ade9e126030a1cdd1937535dbf0215b964c1b57831ba80b3185",
+      "144372906cb61c365fce78aea2a41bb204e27a4e6aa71adddf771b6d1b44a94c",
+      "95f7b8360224ec21d820604d3f76f7adaf496ac795ca17abe92570094c3db9f2",
+      "00652178ff72ce52f500bcdc305eea3d34af2b87bb3d4722de7446480a139f1b"
+    ]
   }
 ]

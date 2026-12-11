@@ -5,6 +5,8 @@
 // checklist replaces the empty boxes; the new-applications state is the one server check the application form uses (acm_agency_blocked_reason).
 // ACM-AGREEMENTS-ESIGN (owner 2026-12-11): agreements come from e-signing (Send agreement / renewal for signature, through the business's
 // onboarding), one version in force (older ones superseded), the CEO's temporary extension with its letter, uploads for outside agreements.
+// ACM-DRAWER-SIMPLIFY (owner 2026-12-11, differs from ACM-001 FR-05-02 / FR-11-02: hidden here, data and reports R20-R23 kept): the GST choice
+// is set with the rate (like the F04), no tax profile section or Accountant step, no Risk & compliance tab, "Users & logs" with the History.
 // rule-policy: technical acm-ui 2026-12-11 owner (ACM-UI-CLEANUP): display and forms; every rule is checked by the acm_* functions.
 import { useCallback, useEffect, useState, type ReactNode } from "react";
 import { useSearchParams } from "react-router-dom";
@@ -41,8 +43,7 @@ export default function AgenciesView() {
     <Grid testId="acm-agencies" rows={list.data ? rows : null} onOpen={(r) => setOpen(r.id)} empty="No agencies yet." cols={[
       { label: "Agency", render: (r) => <><b>{r.name}</b><span className="block text-xs text-foreground-500">{[r.abn, r.country].filter(Boolean).join(" · ")}</span></> },
       { label: "Agreement", render: (r) => r.agreement ? <><Pill map={AGREEMENT_STATUS} value={r.agreement.status} /><span className="block text-xs text-foreground-500">v{r.agreement.version} · ends {day(r.agreement.endDate)}</span></> : <span className="text-xs text-foreground-500">No agreement</span> },
-      { label: "Rate", render: (r) => r.rate ? <><Pill map={SIMPLE} value={r.rate.status} /><span className="block text-xs text-foreground-500">v{r.rate.version}{r.rate.tuition != null ? ` · tuition ${r.rate.tuition}%` : ""}</span></> : "—" },
-      { label: "Tax", render: (r) => r.tax ? <><Pill map={SIMPLE} value={r.tax.status} /><span className="block text-xs text-foreground-500">{TAX_TREATMENT[r.tax.treatment] ?? say(r.tax.treatment)}</span></> : "—" },
+      { label: "Commission rate", render: (r) => r.rate ? <><Pill map={SIMPLE} value={r.rate.status} /><span className="block text-xs text-foreground-500">v{r.rate.version}{r.rate.tuition != null ? ` · tuition ${r.rate.tuition}%` : ""}{r.tax && r.tax.status === "verified" ? ` · ${TAX_TREATMENT[r.tax.treatment] ?? say(r.tax.treatment)}` : ""}</span></> : "—" },
       { label: "Cycle", render: (r) => FREQUENCY[r.frequency] ?? (r.frequency ? say(r.frequency) : "Monthly (default)") },
       { label: "Not batched", render: (r) => aud(r.unbatched), className: "text-right" },
       { label: "Held", render: (r) => r.held || "", className: "text-right" },
@@ -66,18 +67,15 @@ const agreementFields: FieldSpec[] = [
   { key: "note", label: "Reason (why it was signed outside Skyline)", type: "textarea", required: true, placeholder: "e.g. Signed on paper at the agent fair on 12 Nov" },
   { key: "activate", label: "Active from its start date", type: "checkbox", initial: true }];
 // rule-policy: technical acm-tuition-only 2026-12-10 CEO (ACM): commission is on tuition only; enrolment and material fees are never commissionable (database trigger).
-const rateFields = (confirm: boolean): FieldSpec[] => [
+// the agent agreement's (F04) GST answer, set with the rate by the CEO
+const GST_CHOICE: [string, string][] = [["inclusive", "GST inclusive"], ["exclusive", "GST exclusive"], ["na", "Not GST registered"]];
+const rateFields = (confirm: boolean, gst?: string | null): FieldSpec[] => [
   { key: "effectiveFrom", label: "Effective from", type: "date", required: true, initial: melbourneToday() },
   { key: "scope", label: "Applies to", type: "select", options: SCOPES },
   { key: "tuition", label: "Tuition % (commission is on tuition only)", type: "number", placeholder: "e.g. 35", required: true },
+  { key: "gst", label: "Commission is", type: "choice", options: GST_CHOICE, required: true, initial: gst ?? "" },
   { key: "reason", label: "Reason", type: "textarea", required: true }, { key: "evidence", label: "Evidence (agreement clause, email)" },
-  { key: "confirm", label: "Confirm now (payable from its effective date)", type: "checkbox", initial: confirm }];
-const taxFields = (verify: boolean): FieldSpec[] => [
-  { key: "abn", label: "ABN (11 digits; required for GST)" }, { key: "treatment", label: "GST", type: "select", options: Object.entries(TAX_TREATMENT) },
-  { key: "gstRate", label: "GST rate %", type: "number", initial: "10" }, { key: "effectiveFrom", label: "Effective from", type: "date", required: true, initial: melbourneToday() },
-  { key: "abnVerified", label: "ABN checked on the ABN Lookup", type: "checkbox" }, { key: "evidence", label: "Evidence" }, { key: "note", label: "Note", type: "textarea" },
-  { key: "verify", label: "Verify now", type: "checkbox", initial: verify }];
-
+  { key: "confirmNow", label: "Confirm now (payable from its effective date)", type: "checkbox", initial: confirm }];
 type StepProps = { label?: string; variant?: "primary" | "outline"; after?: string | null };
 function AgreementNew({ id, roles, label = "Record an agreement version", variant = "outline", after }: { id: string; roles: StaffRole[] | null } & StepProps) {
   return <ActionForm label={label} icon="ri-file-add-line" variant={variant} testId="acm-agreement-new" disabledWhy={after ?? needs(roles, "admin")} fields={agreementFields}
@@ -162,9 +160,10 @@ function useBusiness(id: string, enabled: boolean) {
   useDataChanged(load); // LIVE-DATA: reload when data changes
   return { data, error, reload: load };
 }
-function RateNew({ id, roles, label = "New rate version", confirm = false, variant = "outline", after }: { id: string; roles: StaffRole[] | null; confirm?: boolean } & StepProps) {
-  return <ActionForm label={label} icon="ri-percent-line" variant={variant} testId="acm-rate-new" disabledWhy={after ?? needs(roles, "ceo")} fields={rateFields(confirm)}
-    onRun={(v) => acmDo("acm_rate_save", { p_agency: id, p_data: { effectiveFrom: str(v.effectiveFrom), scope: v.scope, reason: str(v.reason), evidence: str(v.evidence), confirm: Boolean(v.confirm),
+function RateNew({ id, roles, label = "New rate version", confirm = false, variant = "outline", after, gst }: { id: string; roles: StaffRole[] | null; confirm?: boolean; gst?: string | null } & StepProps) {
+  return <ActionForm label={label} icon="ri-percent-line" variant={variant} testId="acm-rate-new" disabledWhy={after ?? needs(roles, "ceo")} fields={rateFields(confirm, gst)}
+    intro={<p className="text-xs text-foreground-600">Tuition % and the GST choice are saved together as one rate version. Withholding for overseas agents: pending the accounting firm.</p>}
+    onRun={(v) => acmDo("acm_rate_save", { p_agency: id, p_data: { effectiveFrom: str(v.effectiveFrom), scope: v.scope, reason: str(v.reason), evidence: str(v.evidence), confirm: Boolean(v.confirmNow), gst: v.gst,
       categories: { tuition: { enabled: num(v.tuition) != null, percent: num(v.tuition) ?? 0 } } } })} />;
 }
 function RateConfirm({ rate, roles, label = "Confirm", variant = "primary", after }: { rate: Row; roles: StaffRole[] | null } & StepProps) {
@@ -172,22 +171,11 @@ function RateConfirm({ rate, roles, label = "Confirm", variant = "primary", afte
     { key: "scope", label: "Applies to", type: "select", initial: rate.scope, options: SCOPES }, { key: "selected", label: "Selected enrolment ids (comma separated)" }]}
     onRun={(v) => acmDo("acm_rate_confirm", { p_id: rate.id, p_scope: v.scope, p_selected: String(v.selected ?? "").split(",").map((s) => s.trim()).filter(Boolean) })} />;
 }
-function TaxNew({ id, roles, label = "New tax profile", verify = false, variant = "outline", after }: { id: string; roles: StaffRole[] | null; verify?: boolean } & StepProps) {
-  return <ActionForm label={label} icon="ri-government-line" variant={variant} testId="acm-tax-new" disabledWhy={after ?? needs(roles, "accountant")} fields={taxFields(verify)}
-    onRun={(v) => acmDo("acm_tax_save", { p_agency: id, p_data: { abn: str(v.abn), treatment: v.treatment, gstRate: num(v.gstRate), effectiveFrom: str(v.effectiveFrom), abnVerified: Boolean(v.abnVerified),
-      evidence: str(v.evidence), note: str(v.note), verify: Boolean(v.verify) } })} />;
-}
-function TaxVerify({ tax, roles, label = "Verify", variant = "primary", after }: { tax: Row; roles: StaffRole[] | null } & StepProps) {
-  return <ActionForm label={label} variant={variant} testId="acm-tax-verify" disabledWhy={after ?? needs(roles, "accountant")} fields={[{ key: "evidence", label: "Evidence", required: true }]}
-    onRun={(v) => acmDo("acm_tax_verify", { p_id: tax.id, p_evidence: str(v.evidence) })} />;
-}
-
 // ---------------------------------------------------------------------------------------------------------------- the drawer
 const TABS = [
   { id: "overview", label: "Overview", icon: "ri-dashboard-3-line" }, { id: "agreement", label: "Agreement", icon: "ri-file-paper-2-line" },
-  { id: "rates", label: "Rates & tax", icon: "ri-percent-line" }, { id: "payments", label: "Payments", icon: "ri-bank-card-line" },
-  { id: "visibility", label: "Portal visibility", icon: "ri-eye-line" }, { id: "risk", label: "Risk & compliance", icon: "ri-shield-check-line" },
-  { id: "users", label: "Users", icon: "ri-team-line" },
+  { id: "rates", label: "Commission rate", icon: "ri-percent-line" }, { id: "payments", label: "Payments", icon: "ri-bank-card-line" },
+  { id: "visibility", label: "Portal visibility", icon: "ri-eye-line" }, { id: "users", label: "Users & logs", icon: "ri-team-line" },
 ];
 const IN_FORCE = ["active", "expiring", "renewal"];
 const yearAgo = () => { const d = new Date(); d.setFullYear(d.getFullYear() - 1); return d.toLocaleDateString("en-CA", { timeZone: "Australia/Melbourne" }); };
@@ -238,7 +226,6 @@ export function AgencyPanel({ id, onReport, initialTab = null }: { id: string; o
         : tab === "rates" ? <RatesTab id={id} d={d} roles={roles} />
         : tab === "payments" ? <PaymentsTab id={id} d={d} roles={roles} />
         : tab === "visibility" ? <VisibilityTab key={JSON.stringify(d.visibility ?? {})} id={id} vis={d.visibility ?? {}} roles={roles} />
-        : tab === "risk" ? <RiskTab id={id} d={d} roles={roles} onReport={onReport} />
         : <UsersTab id={id} d={d} roles={roles} />}
     </div>
   </div>;
@@ -273,13 +260,16 @@ function Overview({ id, d, roles, onReport, onTab, onStart }: { id: string; d: R
   </>;
 }
 
-/** What is still missing before this agency's commission is payable: agreement, CEO rate, Accountant tax (each with its action, ticked when done). */
+/** The GST choice of a rate version: its own (set with the rate), else the agency's verified tax profile (older rates). */
+const gstOf = (d: Row, r: Row | undefined): string | null => r?.gst_treatment ?? ((d.tax ?? []) as Row[]).find((t) => t.status === "verified" && !t.effective_to)?.treatment ?? null;
+const rateWords = (r: Row, gst: string | null) => [r.categories?.tuition?.enabled ? `Tuition ${r.categories.tuition.percent}%` : "No tuition %", gst ? TAX_TREATMENT[gst] ?? say(gst) : "GST not chosen"].join(", ");
+/** What is still missing before this agency's commission is payable: the signed agreement and the CEO's rate with its GST choice. */
 function Checklist({ id, d, roles, onTab, onStart }: { id: string; d: Row; roles: StaffRole[] | null; onTab: (t: string) => void; onStart: (s: EsignStart) => void }) {
-  const cur: Row | undefined = (d.agreements ?? []).find((a: Row) => a.id === d.currentId); const rates: Row[] = d.rates ?? []; const tax: Row[] = d.tax ?? [];
+  const cur: Row | undefined = (d.agreements ?? []).find((a: Row) => a.id === d.currentId); const rates: Row[] = d.rates ?? [];
   const rate = rates.find((r) => r.status === "confirmed"); const draftRate = rates.find((r) => r.status === "draft");
-  const vtax = tax.find((t) => t.status === "verified"); const draftTax = tax.find((t) => t.status === "draft");
-  const tuition = (r: Row) => r.categories?.tuition?.enabled ? `Tuition ${r.categories.tuition.percent}%` : "No tuition %";
-  const done = [Boolean(cur && IN_FORCE.includes(cur.status)), Boolean(rate), Boolean(vtax)];
+  const gst = gstOf(d, rate);
+  // step 2 is done when a confirmed rate has its GST choice (set with the rate, or an older verified tax profile)
+  const done = [Boolean(cur && IN_FORCE.includes(cur.status)), Boolean(rate && gst)];
   const next = done.indexOf(false);
   if (next < 0) return null;
   // the next step is the one orange button; a later step is greyed until the one before it is done
@@ -289,10 +279,9 @@ function Checklist({ id, d, roles, onTab, onStart }: { id: string; d: Row; roles
     { label: "Signed agreement (P06)", done: done[0],
       detail: d.esign?.open ? (OPEN_WORDS[d.esign.open.stage]?.(d.esign.open) ?? null) : cur ? `v${cur.version}, ${agreementBadge(cur).label.toLowerCase()}` : null,
       action: esignPlan(d, cur).kind === "none" ? <AgreementNew id={id} roles={roles} {...look(0)} /> : <SendForSignature id={id} d={d} cur={cur} roles={roles} onStart={onStart} {...look(0)} /> },
-    { label: "CEO confirms the rate", done: done[1], detail: rate ? `v${rate.version}, ${tuition(rate)}` : draftRate ? `Draft v${draftRate.version}: ${tuition(draftRate)}` : null,
-      action: draftRate ? <RateConfirm rate={draftRate} roles={roles} label="Confirm the rate" {...look(1)} /> : <RateNew id={id} roles={roles} label="Set the rate" confirm {...look(1)} /> },
-    { label: "Accountant verifies the tax profile", done: done[2], detail: vtax ? TAX_TREATMENT[vtax.treatment] ?? say(vtax.treatment) : draftTax ? `Draft: ${TAX_TREATMENT[draftTax.treatment] ?? say(draftTax.treatment)}` : null,
-      action: draftTax ? <TaxVerify tax={draftTax} roles={roles} label="Verify the tax profile" {...look(2)} /> : <TaxNew id={id} roles={roles} label="Set the tax profile" verify {...look(2)} /> },
+    { label: "CEO confirms the rate (with GST)", done: done[1], detail: rate ? `v${rate.version}, ${rateWords(rate, gst)}` : draftRate ? `Draft v${draftRate.version}: ${rateWords(draftRate, gstOf(d, draftRate))}` : null,
+      action: draftRate && draftRate.gst_treatment ? <RateConfirm rate={draftRate} roles={roles} label="Confirm the rate" {...look(1)} />
+        : <RateNew id={id} roles={roles} label="Set the rate" confirm gst={gst} {...look(1)} /> },
   ];
   return <div data-testid="acm-setup-checklist"><Card className="p-5">
     <h2 className="mb-3 font-heading text-base font-semibold text-foreground-900">To pay commission for this agency</h2>
@@ -303,7 +292,7 @@ function Checklist({ id, d, roles, onTab, onStart }: { id: string; d: Row; roles
         {s.detail ? <p className="text-xs text-foreground-500">{s.detail}</p> : null}</div>
       {s.done ? null : <div className="ml-10 sm:ml-0">{s.action}</div>}
     </li>)}</ol>
-    <p className="mt-3 text-xs text-foreground-500">Until all three are done, this agency's commission is held. <button type="button" className="cursor-pointer underline" onClick={() => onTab("rates")}>See rates and tax</button></p>
+    <p className="mt-3 text-xs text-foreground-500">Until both are done, this agency's commission is held. <button type="button" className="cursor-pointer underline" onClick={() => onTab("rates")}>See the commission rate</button></p>
   </Card></div>;
 }
 
@@ -376,29 +365,22 @@ function ExtensionLine({ d, cur, roles }: { d: Row; cur: Row; roles: StaffRole[]
 
 // ---------------------------------------------------------------------------------------------------------------- Rates & tax
 function RatesTab({ id, d, roles }: { id: string; d: Row; roles: StaffRole[] | null }) {
-  const rates: Row[] = d.rates ?? []; const tax: Row[] = d.tax ?? [];
-  return <>
-    <Box title="Commission rate (CEO)" testId="acm-rates" actions={rates.length ? <RateNew id={id} roles={roles} /> : null}>
-      <p className="text-xs text-foreground-500">Commission is on tuition only; enrolment and material fees are never commissionable.</p>
-      {rates.length ? <Grid rows={rates} cols={[
-        { label: "Version", render: (r) => `v${r.version}` }, { label: "Status", render: (r) => <Pill map={SIMPLE} value={r.status} /> }, { label: "From", render: (r) => day(r.effective_from) },
-        { label: "Applies to", render: (r) => say(r.scope) }, { label: "Tuition", render: (r) => r.categories?.tuition?.enabled ? `${r.categories.tuition.percent}%` : "—" },
-        { label: "Source", render: (r) => say(r.source) },
-        { label: "", render: (r) => r.status === "draft" ? <span className="flex flex-wrap gap-1" onClick={(e) => e.stopPropagation()}>
-          <RateConfirm rate={r} roles={roles} />
-          <ActionForm label="Withdraw" disabledWhy={needs(roles, "ceo")} fields={[{ key: "reason", label: "Reason", required: true }]} onRun={(v) => acmDo("acm_rate_withdraw", { p_id: r.id, p_reason: str(v.reason) })} />
-        </span> : null }]} />
-        : <Empty text="No rate yet: commission is held until the CEO confirms one." action={<RateNew id={id} roles={roles} label="Set and confirm the rate" confirm variant="primary" />} />}
-    </Box>
-    <Box title="Tax profile (Accountant)" testId="acm-tax" actions={tax.length ? <TaxNew id={id} roles={roles} /> : null}>
-      {tax.length ? <><Grid rows={tax} cols={[
-        { label: "Version", render: (r) => `v${r.version}` }, { label: "Status", render: (r) => <Pill map={SIMPLE} value={r.status} /> }, { label: "GST", render: (r) => TAX_TREATMENT[r.treatment] ?? say(r.treatment) },
-        { label: "GST rate", render: (r) => `${r.gst_rate}%` }, { label: "ABN", render: (r) => r.abn ?? "—" }, { label: "From", render: (r) => day(r.effective_from) }, { label: "Source", render: (r) => say(r.source) },
-        { label: "", render: (r) => r.status === "draft" ? <span onClick={(e) => e.stopPropagation()}><TaxVerify tax={r} roles={roles} /></span> : null }]} />
-        <p className="text-xs text-foreground-500">A draft profile pays nothing until the Accountant verifies it. Withholding is pending the accounting firm.</p></>
-        : <Empty text="No tax profile yet: commission is held until the Accountant verifies one." action={<TaxNew id={id} roles={roles} label="Set and verify the tax profile" verify variant="primary" />} />}
-    </Box>
-  </>;
+  const rates: Row[] = d.rates ?? [];
+  const current = rates.find((r) => r.status === "confirmed");
+  return <Box title="Commission rate (CEO)" testId="acm-rates" actions={rates.length ? <RateNew id={id} roles={roles} gst={gstOf(d, current)} /> : null}>
+    <p className="text-xs text-foreground-500">Commission is on tuition only; enrolment and material fees are never commissionable. The GST choice is set with the rate, as in the agent agreement (F04).</p>
+    {rates.length ? <Grid rows={rates} cols={[
+      { label: "Version", render: (r) => `v${r.version}` }, { label: "Status", render: (r) => <Pill map={SIMPLE} value={r.status} /> }, { label: "From", render: (r) => day(r.effective_from) },
+      { label: "Applies to", render: (r) => say(r.scope) }, { label: "Tuition", render: (r) => r.categories?.tuition?.enabled ? `${r.categories.tuition.percent}%` : "—" },
+      { label: "GST", render: (r) => { const g = gstOf(d, r); return g ? TAX_TREATMENT[g] ?? say(g) : <span className="text-xs text-foreground-500">Not chosen</span>; } },
+      { label: "Source", render: (r) => say(r.source) },
+      { label: "", render: (r) => r.status === "draft" ? <span className="flex flex-wrap gap-1" onClick={(e) => e.stopPropagation()}>
+        {r.gst_treatment ? <RateConfirm rate={r} roles={roles} /> : <RateNew id={id} roles={roles} label="Set with GST" gst={gstOf(d, r)} confirm />}
+        <ActionForm label="Withdraw" disabledWhy={needs(roles, "ceo")} fields={[{ key: "reason", label: "Reason", required: true }]} onRun={(v) => acmDo("acm_rate_withdraw", { p_id: r.id, p_reason: str(v.reason) })} />
+      </span> : null }]} />
+      : <Empty text="No rate yet: commission is held until the CEO confirms one." action={<RateNew id={id} roles={roles} label="Set and confirm the rate" confirm variant="primary" />} />}
+    <p className="text-xs text-foreground-500" data-testid="acm-withholding-note">Withholding for overseas agents: pending the accounting firm.</p>
+  </Box>;
 }
 
 // ---------------------------------------------------------------------------------------------------------------- Payments
@@ -488,46 +470,33 @@ function VisibilityTab({ id, vis, roles }: { id: string; vis: Row; roles: StaffR
 
 // ---------------------------------------------------------------------------------------------------------------- Risk & compliance
 const KINDS: [string, string][] = [["review", "Review"], ["complaint", "Complaint (restricted)"], ["incident", "Incident"], ["audit", "Audit"], ["training", "Training"], ["misconduct", "Misconduct"], ["corrective_action", "Corrective action"], ["declaration", "Declaration"], ["other", "Other"]];
-function RiskTab({ id, d, roles, onReport }: { id: string; d: Row; roles: StaffRole[] | null; onReport?: OpenReport }) {
-  const ind = (d.indicators ?? {}) as Row; const from = yearAgo();
-  const tiles = [
-    { label: "Applications (last 12 months)", n: Number(ind.applications12m ?? 0), value: ind.applications12m ?? 0, icon: "ri-file-list-3-line", testId: "acm-tile-applications", ...reportLink(id, onReport, "R05", "Student Application Status", from) },
-    { label: "Withdrawn (last 12 months)", n: Number(ind.withdrawn12m ?? 0), value: ind.withdrawn12m ?? 0, icon: "ri-arrow-go-back-line", ...reportLink(id, onReport, "R06", "Application Conversion", from) },
-    { label: "Rejected (last 12 months)", n: Number(ind.rejected12m ?? 0), value: ind.rejected12m ?? 0, icon: "ri-close-circle-line", ...reportLink(id, onReport, "R06", "Application Conversion", from) },
-    { label: "Open disputes", n: Number(ind.openDisputes ?? 0), value: ind.openDisputes ?? 0, icon: "ri-error-warning-line", ...reportLink(id, onReport, "R11", "Commissionable Batch Register") },
-    { label: "Open recovery", n: Number(ind.openRecovery ?? 0), value: aud(ind.openRecovery), icon: "ri-refund-2-line", ...reportLink(id, onReport, "R16", "Outstanding Negative Balances") },
-    { label: "Open complaints", n: Number(ind.openComplaints ?? 0), value: ind.openComplaints ?? 0, icon: "ri-feedback-line", ...reportLink(id, onReport, "R22", "Agent Complaints and Investigations") },
-  ].filter((t, i) => i === 0 || t.n !== 0).map(({ n: _n, ...t }) => t); // Applications always; the rest only when not 0
-  const rate = <ActionForm label="Rate the risk" disabledWhy={needs(roles, "rto_manager", "ceo")} intro="A human decision: the numbers on the Overview inform it, they never set it." fields={[
-    { key: "rating", label: "Rating", type: "select", options: [["low", "Low"], ["medium", "Medium"], ["high", "High"], ["critical", "Critical"]] }, { key: "rationale", label: "Rationale", type: "textarea", required: true },
-    { key: "next", label: "Next review", type: "date" }]} onRun={(v) => acmDo("acm_risk_rate", { p_agency: id, p_rating: v.rating, p_rationale: str(v.rationale), p_next: str(v.next) })} />;
-  const add = <ActionForm label="Add to the compliance register" disabledWhy={needs(roles, "rto_manager", "ceo", "admin")} fields={[
-    { key: "kind", label: "Kind", type: "select", options: KINDS }, { key: "title", label: "Title", required: true }, { key: "detail", label: "Detail", type: "textarea" },
-    { key: "occurredOn", label: "Occurred on", type: "date" }, { key: "dueOn", label: "Due / next review", type: "date" }, { key: "owner", label: "Owner" }, { key: "evidence", label: "Evidence" }]}
-    onRun={(v) => acmDo("acm_compliance_save", { p_data: { agencyId: id, kind: v.kind, title: str(v.title), detail: str(v.detail), occurredOn: str(v.occurredOn), dueOn: str(v.dueOn), owner: str(v.owner), evidence: str(v.evidence) } })} />;
-  const risk: Row[] = d.risk ?? []; const compliance: Row[] = d.compliance ?? [];
-  return <>
-    <div data-testid="acm-risk-tiles"><StatTiles items={tiles} /></div>
-    <Box title="Risk rating" testId="acm-risk" actions={risk.length ? rate : null}>
-      {risk.length ? <Grid rows={risk} cols={[{ label: "Rating", render: (r) => <Pill map={RISK} value={r.rating} /> }, { label: "Rationale", render: (r) => r.rationale },
-        { label: "By", render: (r) => `${r.decided_by_name ?? ""} ${day(r.decided_at)}` }, { label: "Next review", render: (r) => day(r.next_review_on) }]} />
-        : <Empty text="Not rated yet." action={rate} />}
-    </Box>
-    <Box title="Compliance register" testId="acm-compliance" actions={compliance.length ? add : null}>
-      {compliance.length ? <Grid rows={compliance} cols={[{ label: "Kind", render: (r) => say(r.kind) }, { label: "Title", render: (r) => r.restricted && !r.title ? "Restricted" : r.title },
-        { label: "Status", render: (r) => <Pill map={SIMPLE} value={r.status} /> }, { label: "Due", render: (r) => day(r.due_on) },
-        { label: "", render: (r) => r.status === "open" ? <span onClick={(e) => e.stopPropagation()}><ActionForm label="Close" disabledWhy={needs(roles, "rto_manager", "ceo", "admin")} fields={[{ key: "outcome", label: "Outcome", type: "textarea", required: true }]}
-          onRun={(v) => acmDo("acm_compliance_save", { p_data: { id: r.id, status: "closed", outcome: str(v.outcome) } })} /></span> : null }]} />
-        : <Empty text="Nothing in the compliance register." action={add} />}
-    </Box>
-    <Box title="Change history (latest 100)" testId="acm-agency-audit">
-      <Grid rows={d.audit} empty="No changes recorded yet." cols={[{ label: "When", render: (r) => day(r.at) }, { label: "Who", render: (r) => `${r.actor_name ?? "System"}${r.actor_role ? ` (${say(r.actor_role)})` : ""}` },
-        { label: "What", render: (r) => say(r.action) }, { label: "Record", render: (r) => say(r.entity) }, { label: "Reason", render: (r) => r.reason ?? "" }]} />
-    </Box>
-  </>;
+// ---------------------------------------------------------------------------------------------------------------- Users
+const HISTORY_TYPES: [string, string][] = [["", "All"], ["agreement", "Agreement"], ["rate", "Rate and GST"], ["visibility", "Visibility"], ["pause", "Pauses"], ["batch", "Batches and payments"], ["other", "Other"]];
+const HISTORY_WORDS: Record<string, string> = {
+  agreement_seeded: "Agreement version created from the signed P06", agreement_saved: "Agreement version recorded", agreement_activated: "Agreement version activated",
+  agreement_superseded: "Agreement version superseded", agreement_not_in_force: "Agreement version set not in force", agreement_extended: "Temporary extension (CEO)",
+  agreement_extension_letter: "Extension letter sent", agreement_renewal_started: "Renewal sent for signature", agreement_renewal_cancelled: "Renewal cancelled",
+  agreement_recovery_set: "Recovery authority set", agreement_suspended: "Agreement suspended", agreement_terminated: "Agreement terminated", agreement_active: "Agreement reinstated",
+  rate_saved: "Rate version saved", rate_confirmed: "Rate confirmed (CEO)", rate_withdrawn: "Rate withdrawn", tax_saved: "GST profile saved", tax_verified: "GST choice in force",
+  visibility_changed: "Portal visibility changed", business_activated: "Business set Active", business_deactivated: "Business set Inactive (paused)",
+  batch_locked: "Batch approved and locked", batch_submitted: "Batch sent for approval", batch_generated: "Batch generated", batch_disputed: "Batch disputed", batch_cancelled: "Batch cancelled",
+};
+const historyWhat = (r: Row) => { const x = (r.detail ?? {}) as Row; return [x.version ? `v${x.version}` : null, x.status ? say(x.status) : null, x.gst ? TAX_TREATMENT[x.gst] ?? say(x.gst) : null,
+  x.from ? `from ${day(x.from)}` : null, x.end ? `to ${day(x.end)}` : null, x.name ?? null].filter(Boolean).join(" · "); };
+function HistoryBox({ id }: { id: string }) {
+  const [type, setType] = useState("");
+  const q = useAcm<Row[]>("acm_agency_history", { p_agency: id, p_type: type || null });
+  return <Box title="History" testId="acm-agency-history" actions={<label className="flex items-center gap-2 text-sm text-foreground-700">Show
+    <select className="rounded-md border border-background-300 bg-white px-2 py-1 text-sm" value={type} onChange={(e) => setType(e.target.value)} data-testid="acm-history-type">
+      {HISTORY_TYPES.map(([v, t]) => <option key={v} value={v}>{t}</option>)}</select></label>}>
+    <ErrorBox text={q.error} />
+    <Grid rows={q.data} empty="Nothing recorded yet." rowKey={(r) => `${r.at}-${r.action}`} cols={[
+      { label: "When", render: (r) => day(r.at) }, { label: "Who", render: (r) => <>{r.who}{r.role ? <span className="block text-xs text-foreground-500">{String(r.role).split(",").map(say).join(", ")}</span> : null}</> },
+      { label: "What changed", render: (r) => <>{HISTORY_WORDS[r.action] ?? say(r.action)}{historyWhat(r) ? <span className="block text-xs text-foreground-500">{historyWhat(r)}</span> : null}</> },
+      { label: "Reason", render: (r) => r.reason ? <span className="text-xs">{r.reason}</span> : "" }]} />
+  </Box>;
 }
 
-// ---------------------------------------------------------------------------------------------------------------- Users
 function UsersTab({ id, d, roles }: { id: string; d: Row; roles: StaffRole[] | null }) {
   return <>
     <Box title="Agency users" testId="acm-agency-users">
@@ -541,5 +510,6 @@ function UsersTab({ id, d, roles }: { id: string; d: Row; roles: StaffRole[] | n
       onRun={(v) => acmDo("acm_thread_create", { p_agency: id, p_topic: v.topic, p_subject: str(v.subject), p_body: str(v.body) })} done={() => <span className="text-xs text-emerald-700">Thread opened (Support tickets).</span>} />}>
       <p className="text-sm text-foreground-500">Threads are support tickets in the Commissions category; financial topics go only to the agency's administrator and accountant.</p>
     </Box>
+    <HistoryBox id={id} />
   </>;
 }

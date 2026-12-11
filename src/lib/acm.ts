@@ -54,7 +54,7 @@ export const RECOVERY: Record<string, string> = { deduction: "Deduction from fut
   unclear: "Unclear (pending review)" };
 export const FREQUENCY: Record<string, string> = { monthly: "Monthly (default)", weekly: "Weekly", fortnightly: "Fortnightly", quarterly: "Quarterly", half_yearly: "Half-yearly",
   annual: "Annual", custom: "Every N days", manual: "Manual", rolling_30: "Rolling 30 days" };
-export const TAX_TREATMENT: Record<string, string> = { exclusive: "GST added (exclusive)", inclusive: "GST included (inclusive)", na: "GST not applicable" };
+export const TAX_TREATMENT: Record<string, string> = { exclusive: "GST exclusive", inclusive: "GST inclusive", na: "Not GST registered" }; // the F04 wording (owner 2026-12-11)
 export const COMPONENT: Record<string, string> = { tuition: "Tuition", enrolment: "Enrolment fee", material: "Materials" };
 export const REG_OUTCOME: Record<string, { label: string; tone: Tone }> = {
   not_applicable: { label: "Not applicable", tone: "muted" }, not_engaged: { label: "Restriction not engaged", tone: "success" }, hold: { label: "Compliance hold", tone: "warn" },

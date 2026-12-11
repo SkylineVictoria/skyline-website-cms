@@ -76,7 +76,8 @@ export function Grid<R = Record<string, any>>({ rows, cols, onOpen, empty = "Not
       {cols.map((c) => <td key={c.label} className={`px-3 py-2 align-top ${c.className ?? ""}`}>{c.render(r)}</td>)}</tr>)}</tbody></table></div>;
 }
 
-export type FieldSpec = { key: string; label: string; type?: "text" | "textarea" | "date" | "number" | "select" | "checkbox" | "file"; options?: [string, string][]; required?: boolean;
+/** choice = a segmented toggle (one of `options`), e.g. the F04's GST answer next to the Tuition %. */
+export type FieldSpec = { key: string; label: string; type?: "text" | "textarea" | "date" | "number" | "select" | "checkbox" | "file" | "choice"; options?: [string, string][]; required?: boolean;
   hint?: string; placeholder?: string; initial?: string | boolean };
 export type Values = Record<string, string | boolean | File | null>;
 const initialValues = (fields: FieldSpec[]): Values => Object.fromEntries(fields.map((f) => [f.key, f.initial ?? (f.type === "checkbox" ? false : f.type === "file" ? null
@@ -118,16 +119,22 @@ export function ActionForm({ label, icon, variant = "outline", fields = [], disa
         onChange={(e) => set(e.target.files?.[0] ?? null)} data-testid={tid} />
         : f.type === "textarea" ? <TextArea rows={3} value={String(v[f.key] ?? "")} placeholder={f.placeholder} onChange={(e) => set(e.target.value)} data-testid={tid} />
         : f.type === "select" ? <Select value={String(v[f.key] ?? "")} onChange={(e) => set(e.target.value)} data-testid={tid}>{(f.options ?? []).map(([val, text]) => <option key={val} value={val}>{text}</option>)}</Select>
+        : f.type === "choice" ? <div role="radiogroup" aria-label={f.label} className="inline-flex flex-wrap overflow-hidden rounded-md border border-background-300" data-testid={tid}>
+          {(f.options ?? []).map(([val, text]) => <button key={val} type="button" role="radio" aria-checked={v[f.key] === val} onClick={() => set(val)} data-testid={tid ? `${tid}-${val}` : undefined}
+            className={`cursor-pointer px-3 py-1.5 text-sm transition-colors ${v[f.key] === val ? "bg-primary-500 font-medium text-background-50" : "bg-white text-foreground-700 hover:bg-background-100"}`}>{text}</button>)}</div>
         : <TextInput type={f.type === "date" ? "date" : "text"} inputMode={f.type === "number" ? "decimal" : undefined} value={String(v[f.key] ?? "")} placeholder={f.placeholder} onChange={(e) => set(e.target.value)} data-testid={tid} />;
       return <div key={f.key} className={f.type === "textarea" ? "sm:col-span-2" : ""}><Field label={`${f.label}${f.required ? "" : " (optional)"}`} hint={f.hint}>{body}</Field></div>;
     })}</div>
     <ErrorBox text={error} />{mfa ? <MfaStepUp compact /> : null}
     <div className="flex flex-wrap items-center gap-2">
-      <Button size="sm" variant={variant === "outline" ? "primary" : variant} disabled={busy || missing.length > 0} title={missing.length ? `Fill in: ${missing.join(", ")}` : undefined} onClick={() => void run()}
+      {/* owner 2026-12-11: clearly disabled (grey, not a faded orange block) until the required fields are filled */}
+      <Button size="sm" variant={missing.length ? "outline" : variant === "outline" ? "primary" : variant} disabled={busy || missing.length > 0}
+        className={missing.length ? "disabled:border-background-300 disabled:bg-background-100 disabled:text-foreground-400 disabled:opacity-100" : ""}
+        title={missing.length ? `Fill in: ${missing.join(", ")}` : undefined} onClick={() => void run()}
         data-testid={testId ? `${testId}-confirm` : undefined}>{busy ? "Working…" : confirmLabel ?? `Confirm: ${label}`}</Button>
       <Button size="sm" variant="ghost" onClick={() => { setOpen(false); setError(""); setMfa(false); }}>Cancel</Button>
-      {missing.length ? <span className="text-xs text-foreground-500">Fill in: {missing.join(", ")}</span> : null}
     </div>
+    {missing.length ? <p className="text-xs text-red-700" data-testid={testId ? `${testId}-missing` : undefined}>Fill in: {missing.join(", ")}</p> : null}
   </div>;
 }
 

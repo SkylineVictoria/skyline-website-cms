@@ -140,10 +140,19 @@ test("agency drawer: badges, setup checklist, tabs, tiles that open the report, 
   await expect(page.getByTestId("acm-money-last")).toContainText(/CB_/);
   await expect(panel.getByText("Applications (last 12 months)")).toHaveCount(0);
   await shot(page, "acm-agency-drawer-overview");
-  // Risk & compliance: Applications always, the other risk numbers only when not 0
-  await panel.getByRole("button", { name: "Risk & compliance" }).click();
-  await expect(page.getByTestId("acm-risk-tiles")).toContainText("Applications (last 12 months)");
-  await expect(page.getByTestId("acm-risk-tiles")).not.toContainText("Open complaints");
+  // ACM-DRAWER-SIMPLIFY: no Risk & compliance tab; "Commission rate" with the GST choice (no tax profile section); "Users & logs" with the History
+  await expect(panel.getByRole("button", { name: "Risk & compliance" })).toHaveCount(0);
+  await panel.getByRole("button", { name: "Commission rate" }).click();
+  await expect(page.getByTestId("acm-rates")).toContainText("Not GST registered");
+  await expect(page.getByTestId("acm-tax")).toHaveCount(0);
+  await expect(page.getByTestId("acm-withholding-note")).toContainText("pending the accounting firm");
+  await shot(page, "acm-agency-drawer-rate");
+  await panel.getByRole("button", { name: "Users & logs" }).click();
+  await expect(page.getByTestId("acm-agency-history")).toContainText("Rate confirmed (CEO)");
+  await page.getByTestId("acm-history-type").selectOption("agreement");
+  await expect(page.getByTestId("acm-agency-history")).toContainText("Agreement version recorded");
+  await expect(page.getByTestId("acm-agency-history")).not.toContainText("Rate confirmed (CEO)");
+  await shot(page, "acm-agency-drawer-history");
   await panel.getByRole("button", { name: "Payments" }).click();
   await expect(page.getByTestId("acm-config")).toContainText("30 days after a valid invoice");
   await expect(page.getByTestId("acm-config")).toContainText("AUD");
@@ -174,13 +183,13 @@ test("agency drawer: badges, setup checklist, tabs, tiles that open the report, 
   await expect(page.getByTestId("acm-agreement-new")).toBeEnabled();
   await expect(page.getByTestId("acm-recovery-set")).toBeVisible(); // recorded outside Skyline: recovery set by hand
   await shot(page, "acm-agency-drawer-agreement");
-  // a tile opens the matching report for this agency
-  await page.getByTestId("acm-agency-panel").getByRole("button", { name: "Risk & compliance" }).click();
-  await page.getByTestId("acm-tile-applications").click();
-  await expect(page).toHaveURL(new RegExp(`view=reports&report=R05&agency=${seed.ended}`));
-  await expect(page.getByTestId("acm-report-code")).toHaveValue("R05");
+  // a money tile opens the matching report for this agency
+  await page.getByTestId("acm-agency-panel").getByRole("button", { name: "Overview" }).click();
+  await page.getByTestId("acm-money-waiting").click();
+  await expect(page).toHaveURL(new RegExp(`view=reports&report=R10&agency=${seed.ended}`));
+  await expect(page.getByTestId("acm-report-code")).toHaveValue("R10");
   await page.getByTestId("acm-report-run").click();
-  await expect(page.getByTestId("acm-report-result")).toContainText("R05");
+  await expect(page.getByTestId("acm-report-result")).toContainText("R10");
   // the CEO (allowed, like Admin and RTO Manager) switches one on, with a reason
   await signIn(page, seed.ceoEmail);
   await expect(page).toHaveURL(/\/admin/);
@@ -193,6 +202,24 @@ test("agency drawer: badges, setup checklist, tabs, tiles that open the report, 
   await expect(page.getByTestId("acm-visibility-save")).toHaveCount(0);
   await expect(page.getByRole("switch", { name: "Agency admin can see students' course progress" })).toHaveAttribute("aria-checked", "true");
   expect(sql(`select admin_course from public.acm_visibility where agency_id = '${seed.agency}' order by id desc limit 1`)).toContain("t");
+  // the CEO sets the rate with its GST choice (like the F04): Confirm stays greyed with a red "Fill in" line until Tuition % and Reason are filled
+  await page.goto(`/admin/finance/commissions?view=agencies&open=${seed.ended}&tab=rates`);
+  await page.getByTestId("acm-rates").getByTestId("acm-rate-new").click();
+  await expect(page.getByTestId("acm-rate-new-confirm")).toBeDisabled();
+  await expect(page.getByTestId("acm-rate-new-missing")).toContainText("Tuition %");
+  await expect(page.getByTestId("acm-rate-new-missing")).toHaveCSS("color", "rgb(185, 28, 28)");
+  await page.getByTestId("acm-rate-new-tuition").fill("30");
+  await page.getByTestId("acm-rate-new-gst-exclusive").click();
+  await expect(page.getByTestId("acm-rate-new-gst-exclusive")).toHaveAttribute("aria-checked", "true");
+  await expect(page.getByTestId("acm-rate-new-confirm")).toBeDisabled();
+  await expect(page.getByTestId("acm-rate-new-missing")).toHaveText("Fill in: Reason");
+  await shot(page, "acm-agency-rate-form");
+  await page.getByTestId("acm-rate-new-gst-na").click();
+  await page.getByTestId("acm-rate-new-reason").fill("E2E: 30% tuition, not GST registered");
+  await expect(page.getByTestId("acm-rate-new-confirm")).toBeEnabled();
+  await page.getByTestId("acm-rate-new-confirm").click();
+  await expect(page.getByTestId("acm-rates")).toContainText("Not GST registered");
+  expect(sql(`select status || ':' || source || ':' || treatment from public.acm_tax_profiles where agency_id = '${seed.ended}' order by version desc limit 1`)).toBe("verified:ceo:na");
 });
 
 test("agency administrator: Commissions in the menu, reviews the CB and approves it (the batch locks)", async ({ page }) => {

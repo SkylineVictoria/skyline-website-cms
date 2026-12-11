@@ -256,13 +256,13 @@ export default function CohortsPage({ focusBatch, embedded }: { focusBatch?: str
       // PARALLEL-BATCHES: another Regular / PreReq batch with its own week and seats
       const seats = pSeats.trim() ? Number(pSeats) : null;
       const { data, error: e } = await supabase.rpc("parallel_batch_add", { p_group: x.g.id, p_type: nb.type, p_name: name, p_seats: seats,
-        p_week: (pWeek ?? []).map((w) => ({ weekday: w.weekday, startTime: w.start, endTime: w.end, type: w.type, roomId: w.roomId || null, trainerId: w.trainerId || null })) });
+        p_week: [] });
       if (e) { setNb((s) => ({ ...s, busy: false, error: e.message })); return; }
       const made = data as { name: string; classes: number; batchId?: string };
       const ownError = nb.type === "regular" && nb.own && made.batchId ? await makeOwn(made.batchId) : null;
       if (nb.type === "regular" && nb.own && made.batchId && !ownError) { const id = made.batchId; setPickItem((m) => ({ ...m, [x.g.id]: id })); }
       // rule-policy: technical batch-calendar-choice 2026-12-03 owner (BATCH-CALENDAR-CHOICE): reports what was made; the server checks it. No configurable value.
-      setNewBatch(null); setNotice(`${made.name} made with ${made.classes} classes, the same days and units as the first batch.${ownError ? ` Its own calendar was not set: ${ownError}` : nb.type === "regular" && nb.own ? " It has its own calendar." : ""}`);
+      setNewBatch(null); setNotice(`${made.name} made: set its days, times, trainer and room in its Session weekly timetable.${ownError ? ` Its own calendar was not set: ${ownError}` : nb.type === "regular" && nb.own ? " It has its own calendar." : ""}`);
       await load(); return;
     }
     if (nb.type === "prerequisite") {
@@ -1132,7 +1132,7 @@ export default function CohortsPage({ focusBatch, embedded }: { focusBatch?: str
       {/* Creating opens in a dialog over the page (owner, 2026-11-30: not a panel at the top). */}
       {addBatchFor ? <AddBatchDrawer groupId={addBatchFor} onClose={closeAddBatch} onCreated={(made) => {
         const g = addBatchFor; closeAddBatch(); setPickItem((m) => ({ ...m, [g]: made.batchId }));
-        setNotice(`${made.name} made with ${made.classes} classes, the same days and units as the first batch.`); void load(); }} /> : null}
+        setNotice(`${made.name} made: set its days, times, trainer and room in its Session weekly timetable.`); void load(); }} /> : null}
       {/* // rule-policy: technical rolling-batch-view 2026-12-11 owner (ROLLING-BATCH-VIEW): read-only view of who is in the batch and its unit runs; layout only, no configurable value. */}
       {/* CLASS-DELIVERY (owner, 2026-12-02) in a drawer (ROLLING-BATCH-VIEW 2026-12-11): hours delivered per unit and classes to reschedule. */}
       {deliveryOf ? <Drawer title={`Classes delivered · ${deliveryOf.title}`} onClose={() => setDeliveryOf(null)} testId="batch-delivery-drawer">
@@ -1300,24 +1300,17 @@ export default function CohortsPage({ focusBatch, embedded }: { focusBatch?: str
             <label className="block text-sm font-semibold text-foreground-900">Seats <span className="font-normal text-foreground-500">(10 unless you change it)</span>
               <input type="number" min={1} max={1000} value={pSeats} disabled={nb.busy} onChange={(e) => setPSeats(e.target.value)}
                 className="mt-1 w-32 rounded-md border border-background-300 bg-white px-2.5 py-1.5 text-sm font-normal" /></label>
-            {(() => {
-              // PARALLEL-SOURCE-HELD (owner, 2026-12-07: chose "activate the first batch"): a new batch copies the first batch's class days from its
-              // classes ahead; a deactivated first batch has them on hold, so it is activated here first (its held classes come back).
-              // rule-policy: technical parallel-source-held 2026-12-07 owner (PARALLEL-SOURCE-HELD): a new batch follows the first batch's classes; while the first batch is deactivated it is activated first; the server checks it. No configurable value.
-              const srcId = (nb.type === "regular" ? newBatch.regularId : newBatch.prereqId) as string;
-              const src = rows.find((r) => r.id === srcId);
-              if (inactive[srcId]) return <div className="flex flex-wrap items-center justify-between gap-2 rounded-md border border-amber-300 bg-amber-50 p-3 text-sm text-amber-950" data-testid="parallel-source-held">
-                {/* // rule-policy: technical parallel-source-held 2026-12-07 owner (PARALLEL-SOURCE-HELD): a new batch follows the first batch's classes; while the first batch is deactivated it is activated first; the server checks it. No configurable value. */}
-                <span><b>{src?.name ?? "The first batch"}</b> is deactivated: its classes are on hold, so a new batch has no class days to follow. Activate it first; then make this batch, or simply use the first one.</span>
-                <button type="button" disabled={!src || toggling === srcId} onClick={() => { if (src) void setActive(src, true); }}
-                  className="rounded-md bg-primary-600 px-3 py-1.5 font-semibold text-white hover:bg-primary-700 disabled:opacity-50">{toggling === srcId ? "Activating…" : "Activate it"}</button></div>;
-              return <ParallelWeekForm key={nb.type} sourceId={srcId} end={newBatch.end ?? null} week={pWeek} onChange={setPWeek} onProblems={setPProblems} />;
-            })()}
+            {/* NEW-BATCH-FROM-SCRATCH (owner 2026-12-11: "new batch can't inherit main regular batch, we need to set it up from scratch"): the
+                batch is made with its name and seats; its days, times, trainer and room are set in its Session weekly timetable. */}
+            {/* // rule-policy: technical new-batch-from-scratch 2026-12-11 owner (NEW-BATCH-FROM-SCRATCH): name and seats only; no configurable value. */}
+            <p className="rounded-md border border-background-200 bg-background-50 p-2.5 text-xs text-foreground-700" data-testid="new-batch-from-scratch">
+              The new batch starts empty: it takes the course&rsquo;s units from the master calendar and nothing from the first batch. After Create batch,
+              set its days, times, trainer and room in its Session weekly timetable.</p>
           </> : null}
           {nb.error ? <p role="alert" className="rounded-md border border-red-200 bg-red-50 p-2 text-sm text-red-700">{nb.error}</p> : null}
           <div className="flex justify-end gap-2">
             <button type="button" disabled={nb.busy} onClick={() => setNewBatch(null)} className="rounded-md border border-background-300 bg-background-50 px-3 py-1.5 text-sm font-semibold">Cancel</button>
-            <button type="submit" disabled={nb.busy || !nb.name.trim() || (isParallel && (!pWeek?.length || pProblems.length > 0))} className="rounded-md bg-primary-600 px-3 py-1.5 text-sm font-semibold text-white hover:bg-primary-700 disabled:opacity-50">
+            <button type="submit" disabled={nb.busy || !nb.name.trim() || false} className="rounded-md bg-primary-600 px-3 py-1.5 text-sm font-semibold text-white hover:bg-primary-700 disabled:opacity-50">
               {nb.busy ? "Creating…" : nb.type === "prerequisite" ? "Next: its classes" : "Create batch"}</button>
           </div>
         </form> : null}

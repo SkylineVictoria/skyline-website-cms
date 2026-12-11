@@ -8349,5 +8349,21 @@
       "d956e1e2dc0ed4e4e6ebf7b92ebbd960518193370d9ac09e540ed3618cc4b2e5",
       "c0779461537564ce991e7213038d5d53230a3a4f739ccbecc9e08d681a3da9ff"
     ]
+  },
+  {
+    "type": "technical",
+    "id": "student-lean-view",
+    "reason": "STUDENT-LEAN-VIEW (owner 2026-12-11): the student record shows the name once, a Study box (Qualifications, batches with Change batch, next class), one line for unfinished applications, four tabs and a More menu; NO-CLASSES-WEEK saves a box with no booked class into the batch week. Layout and existing calls only, no configurable value.",
+    "fingerprints": [
+      "d8a04cdc69507ed692bf92df6e7eee694dea8c7233aa332113a67d6a2419b5a8",
+      "f5fc726d77138b2b8d1b84fa79575b1a411362320b34cbe183cebbb3173b0585",
+      "e48f0b8baab254dcb7622f9cb5ab5a955864ed22be5ecdfd568cd1d9d0f0132e",
+      "bdcf2c7a65d7d6e79804b07c76fa07a65199e91d39400d7618f5caa3f8524301",
+      "6ce5a38d8bc32d118d939bf33fc97d4f4ef0cbf7ca2688e976fc47067d99dc67",
+      "5901c03852db73a2396bfa9f89309aba40cfa59a1f6d2c0f65255e0e653b1f61",
+      "fa901f1d11bff776234e2fb264620fe7d339ee71f9473c7ed09d63af1c352ea6",
+      "5ccc9ce26d0847ffd327d08aeada120effa581d596fc4048a588f52c332455ac",
+      "0e08a34a4c3aa4b41c6ceff6388cf43929cb56b8b96dda5c65352219d1bd2af3"
+    ]
   }
 ]

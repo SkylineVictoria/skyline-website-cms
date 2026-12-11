@@ -422,8 +422,9 @@ export function SignPasswordFields({ applicationId, onChange }: { applicationId:
       ) : null}
       {needed ? (
         <div className="space-y-2">
-          <p className="text-sm font-semibold text-foreground-900">Create your password</p>
-          <p className="text-xs text-foreground-600">You will use it to sign in to your SLIT account to follow your application.</p>
+          {/* PASSWORD-WHY (owner 2026-12-11: "ask the student properly to create a password for future study and tracking the application"). */}
+          <p className="text-sm font-semibold text-foreground-900">Create your Skyline password</p>
+          <p className="text-xs text-foreground-700">This password is yours to keep. Next time, sign in with your email and this password to track your application, and once you start, to study: your classes, assessments, results and documents, all in one place.</p>
           <div className="grid gap-3 sm:grid-cols-2">
             <label className="text-sm">Password<input type={show ? "text" : "password"} autoComplete="new-password" value={password} onChange={(e) => update(e.target.value, confirm)} className={input} data-testid="sign-password-new" /></label>
             <label className="text-sm">Confirm password<input type={show ? "text" : "password"} autoComplete="new-password" value={confirm} onChange={(e) => update(password, e.target.value)} className={input} data-testid="sign-password-confirm" /></label>

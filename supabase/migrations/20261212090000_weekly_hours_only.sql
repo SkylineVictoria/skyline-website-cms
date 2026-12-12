@@ -422,12 +422,12 @@ begin
  -- placement: the PreReq week shown is the PreReq batch's own week, else the plan's
  d := pg_get_functiondef('public.placement_plan_core(uuid, uuid, date, date, uuid, uuid)'::regprocedure);
  d := pg_temp.who_patch(d, E'select pc.week into v_week from public.course_prereq_calendars pc where pc.course_id = v_course and pc.calendar = v_cal;',
-  E'v_week := public.prereq_week_json(v_course, v_cal, v_pb); -- WEEKLY-HOURS-ONLY', 'placement plan week');
+  E'v_week := public.prereq_week_json(v_course, v_cal, v_pb); /* WEEKLY-HOURS-ONLY */', 'placement plan week');
  execute d;
  -- the Units + PreReq run drawer: the plan's week (room and trainer come with the PreReq batch)
  d := pg_get_functiondef('public.prereq_run_detail(text, text, date)'::regprocedure);
  d := pg_temp.who_patch(d, E'select week into v_week from public.course_prereq_calendars where course_id = p_course and calendar = v_side;',
-  E'v_week := public.prereq_week_json(p_course, v_side, null); -- WEEKLY-HOURS-ONLY', 'run detail week');
+  E'v_week := public.prereq_week_json(p_course, v_side, null); /* WEEKLY-HOURS-ONLY */', 'run detail week');
  execute d;
 end $do$;
 
@@ -676,7 +676,7 @@ begin
  execute d;
  -- an extra batch's week, when given, adds up to the side's hours
  d := pg_get_functiondef('public.parallel_batch_add(uuid, text, text, integer, jsonb)'::regprocedure);
- d := pg_temp.who_patch(d, E'perform public.parallel_week_check(s.id, v_week);', E'perform public.batch_week_check(s.id, v_week); -- WEEKLY-HOURS-ONLY', 'parallel add check');
+ d := pg_temp.who_patch(d, E'perform public.parallel_week_check(s.id, v_week);', E'perform public.batch_week_check(s.id, v_week); /* WEEKLY-HOURS-ONLY */', 'parallel add check');
  execute d;
  -- an extra batch lays its classes the same way
  d := pg_get_functiondef('public.parallel_batch_mirror(uuid, date)'::regprocedure);
@@ -904,7 +904,7 @@ begin
  execute d;
  d := pg_get_functiondef('public.intake_onboard(text, text)'::regprocedure);
  d := pg_temp.who_patch(d, E'perform public.course_week_pattern_sync(p_course, x) from unnest(array[''coe'', ''voe'']) x where public.course_side_offered(p_course, x);',
-  E'null; -- WEEKLY-HOURS-ONLY: no weekly pattern (class days and times are set on each batch)', 'onboard');
+  E'null; /* WEEKLY-HOURS-ONLY: no weekly pattern (class days and times are set on each batch) */', 'onboard');
  execute d;
  d := pg_get_functiondef('public.lms_dashboard()'::regprocedure);
  d := pg_temp.who_between(d, E'-- SUGGEST-WEEK: courses with running intakes whose master week is missing or has a block without a room or trainer\n',

@@ -1,6 +1,7 @@
 // Courses, units, fees, intakes (the master calendar; an intake is its class group) and classrooms. Every read and write goes through
 // public.rto_admin, which checks the role (RTO Manager edits; Admin enrols; any CMS user reads and edits website settings).
 import { supabase } from "@/pages/admin/lib/supabase";
+import { masterWeekCall, sessionsOf, weekFromSessions } from "@/pages/admin/lib/masterWeek";
 import { onRules, ruleKey, ruleList, ruleNumber, ruleObject, ruleText } from "@/lib/businessRules";
 import { dbErrorText, isMissingDbObject, userErrorMessage } from "@/lib/dbErrors";
 
@@ -443,32 +444,17 @@ export function bestIntake<T extends { id: string; batchList?: { enrolled: numbe
 }
 
 /**
- * Books a course's first CoE or VoE week when it has no cohort of that kind yet (the course wizard's Weekly class times "Book"): the
- * intake from the master calendar's start date, its week (days, times, rooms, trainers) and dated classes, under the wizard's lock;
- * nothing is left behind on failure. Used by Setup › Weekly class times and by the aXcelerate Import centre (AXCELERATE-COURSE-BATCHES).
- * The caller then calls intake_onboard, which turns the booked weeks into the intake's Regular, Prerequisite and Catch-up batches.
+ * A course's first CoE or VoE week when it has no cohort of that kind yet (Setup › Weekly class times, the aXcelerate Import centre).
+ * BATCH-AT-FIRST-STUDENT (owner 2026-12-11): the week's days and times are kept as the course's weekly class pattern (master_week), with no
+ * intake booking, batch, room or trainer; the caller then calls intake_onboard, which makes the intake side from it. Its batches are made
+ * when the first student is assigned, with the trainer and room picked then. A side that already has a weekly pattern keeps it.
  */
+// rule-policy: technical batch-at-first-student 2026-12-11 owner (BATCH-AT-FIRST-STUDENT): no batch, trainer or room when a first week is set; no configurable value.
 export async function bookFirstCohort(o: { courseId: string; courseCode: string; load: StudyLoad; start: string; campus: string; takenNames: string[];
   week: { sessions: { weekday: number; startTime: string; endTime: string; type: SessionType; roomId: string; trainerId: string }[]; capacity: string; trainerIds: string[] } }) {
-  const lock = await supabase.rpc("rto_wizard_session", { p_action: "acquire", p_data: { courseId: o.courseId } });
-  const held = lock.data as { ok?: boolean; lockedBy?: string } | null;
-  if (!lock.error && held && !held.ok) throw new Error(`${held.lockedBy ?? "Another manager"} has this course's setup open. Try again when they finish.`);
-  const discard = () => supabase.rpc("rto_intake_wizard", { p_action: "discard", p_data: { courseId: o.courseId } });
-  try {
-    await discard();
-    // rule-policy: technical axcelerate-course-batches 2026-12-05 owner (AXCELERATE-COURSE-BATCHES): the course wizard's own steps to book a first CoE / VoE week, moved here unchanged; no configurable value.
-    const out = await rto<IntakeDetail>("intake_save", { courseId: o.courseId, startDate: o.start, status: "open", generate: true, wizard: true, campus: o.campus,
-      name: intakeDefaultName(o.courseCode, o.load, o.start, o.takenNames) });
-    // rule-policy: technical axcelerate-course-batches 2026-12-05 owner (AXCELERATE-COURSE-BATCHES): the course wizard's own steps to book a first CoE / VoE week, moved here unchanged; no configurable value.
-    if (o.load === "voe") await setIntakeLoad(out.intake.id, "voe");
-    const setup = await rtoFlow<IntakeDetail & { batchId: string }>("batch_setup", { batchId: null, intakeId: out.intake.id, sessions: o.week.sessions, capacity: o.week.capacity, trainerIds: o.week.trainerIds });
-    await generateClassSessions(setup.batchId);
-    const fin = await supabase.rpc("rto_intake_wizard", { p_action: "finish", p_data: { courseId: o.courseId } });
-    if (fin.error) throw new Error(fin.error.message);
-  } catch (e) {
-    await discard();
-    throw e;
-  } finally {
-    await supabase.rpc("rto_wizard_session", { p_action: "release", p_data: { courseId: o.courseId } }).then(() => undefined, () => undefined);
-  }
+  const cur = await masterWeekCall("get", { courseId: o.courseId, calendar: o.load }).catch(() => null);
+  if (cur?.week && sessionsOf(cur.week).length) return;
+  const rows = o.week.sessions.map((s) => ({ weekday: s.weekday, start: s.startTime.slice(0, 5), end: s.endTime.slice(0, 5), type: s.type, roomId: "", trainerId: "" }));
+  // rule-policy: technical batch-at-first-student 2026-12-11 owner (BATCH-AT-FIRST-STUDENT): batch made with its first student, trainer and room picked then; no configurable value.
+  await masterWeekCall("save", { courseId: o.courseId, calendar: o.load, week: weekFromSessions(rows), units: cur?.units ?? [], days: cur?.days ?? {} });
 }

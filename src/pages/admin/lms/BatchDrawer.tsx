@@ -180,45 +180,6 @@ function UnitMoveDialog({ unit, onClose, onDone }: { unit: Unit; onClose: () => 
   </Modal>;
 }
 
-/** Book now: hold a room and trainer on weeks with no students yet (kept until Release). */
-function HoldDialog({ batch, rooms, staff, onClose, onDone }: { batch: BatchView; rooms: Pick[]; staff: Pick[]; onClose: () => void; onDone: (m: string) => void }) {
-  const empty = batch.classes.filter((c) => c.soft && !c.past);
-  const [from, setFrom] = useState(empty[0]?.date ?? batch.today);
-  const [to, setTo] = useState(empty.length ? empty[Math.min(empty.length - 1, 9)].date : addDays(batch.today, 27));
-  const [room, setRoom] = useState(batch.roomId ?? ""); const [trainer, setTrainer] = useState(batch.trainerId ?? "");
-  const [warn, setWarn] = useState<{ classes: number; warnings: string[] } | null>(null); const [override, setOverride] = useState(false);
-  const [reason, setReason] = useState(""); const [busy, setBusy] = useState(false); const [error, setError] = useState("");
-  useEffect(() => { setWarn(null); setOverride(false); }, [from, to, room, trainer]);
-  const call = async (preview: boolean) => {
-    setBusy(true); setError("");
-    const { data, error: e } = await supabase.rpc("batch_resources_hold", { p_batch: batch.id, p_from: from, p_to: to, p_room: room || null, p_trainer: trainer || null,
-      p_reason: reason.trim() || null, p_override: override, p_preview: preview });
-    setBusy(false);
-    if (e) { setError(e.message); return; }
-    const r = data as { saved: boolean; classes: number; warnings: string[] };
-    if (r.saved) { onDone(`Booked ${r.classes} class${r.classes === 1 ? "" : "es"} ahead; kept until you Release them.`); return; }
-    setWarn({ classes: r.classes, warnings: r.warnings ?? [] });
-  };
-  return <Modal open title="Book now (no students yet)" width="max-w-xl" onClose={onClose} footer={<div className="flex flex-wrap justify-end gap-2">
-    <button type="button" className={btn} onClick={onClose}>Cancel</button>
-    {!warn ? <button type="button" className={primary} disabled={busy || (!room && !trainer)} onClick={() => void call(true)} data-testid="bd-hold-check">{busy ? "Checking…" : "Check"}</button>
-      : <button type="button" className={primary} disabled={busy || !warn.classes || !reason.trim() || (!!warn.warnings.length && !override)} onClick={() => void call(false)} data-testid="bd-hold-save">{busy ? "Booking…" : "Book"}</button>}</div>}>
-    <div className="space-y-3 text-sm" data-testid="bd-hold-dialog">
-      <p className="text-foreground-700">Holds the room and trainer on this batch&rsquo;s classes that have no students yet, so nobody else takes them. Kept until Release.</p>
-      <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
-        <label className="text-xs font-semibold text-foreground-700">From<input type="date" className={inp} value={from} onChange={(e) => setFrom(e.target.value)} /></label>
-        <label className="text-xs font-semibold text-foreground-700">To<input type="date" className={inp} value={to} min={from} onChange={(e) => setTo(e.target.value)} /></label>
-        <label className="text-xs font-semibold text-foreground-700">Room<select className={inp} value={room} onChange={(e) => setRoom(e.target.value)}><option value="">Keep</option>{rooms.map((r) => <option key={r.id} value={r.id}>{r.name}</option>)}</select></label>
-        <label className="text-xs font-semibold text-foreground-700">Trainer<select className={inp} value={trainer} onChange={(e) => setTrainer(e.target.value)}><option value="">Keep</option>{staff.map((r) => <option key={r.id} value={r.id}>{r.name}</option>)}</select></label>
-      </div>
-      {warn ? <p className="text-xs text-foreground-700">{warn.classes ? `${warn.classes} class${warn.classes === 1 ? "" : "es"} with no students in these weeks.` : "No class without students in these weeks."}</p> : null}
-      <OverrideBox warnings={warn?.warnings ?? []} override={override} setOverride={setOverride} />
-      {error ? <p role="alert" className="rounded-md border border-red-200 bg-red-50 px-3 py-2 text-red-800">{error}</p> : null}
-      <label className="block text-xs font-semibold text-foreground-700">Reason (required, kept in the log)<input className={inp} value={reason} maxLength={500} onChange={(e) => setReason(e.target.value)} data-testid="bd-hold-reason" /></label>
-    </div>
-  </Modal>;
-}
-
 function EditDialog({ batch, onClose, onDone }: { batch: BatchView; onClose: () => void; onDone: (m: string) => void }) {
   const [name, setName] = useState(batch.name); const [seats, setSeats] = useState(batch.capacity ? String(batch.capacity) : "");
   const [busy, setBusy] = useState(false); const [error, setError] = useState("");
@@ -247,7 +208,7 @@ const Tile = ({ label, value, sub }: { label: string; value: ReactNode; sub?: Re
 
 type Tab = "overview" | "students" | "classes" | "units" | "resources" | "history";
 type Dialog = { kind: "edit" } | { kind: "pause" } | { kind: "active" } | { kind: "class"; cls: BatchClass | null } | { kind: "cancel"; cls: BatchClass } | { kind: "resources"; session?: string | null }
-  | { kind: "hold" } | { kind: "release" } | { kind: "unit"; unit: Unit } | { kind: "add"; studentId: string } | { kind: "move"; st: Student } | { kind: "prereq"; st: Student }
+  | { kind: "unit"; unit: Unit } | { kind: "add"; studentId: string } | { kind: "move"; st: Student } | { kind: "prereq"; st: Student }
   | { kind: "start"; st: Student } | { kind: "timeline"; st: Student } | { kind: "remove"; st: Student } | null;
 
 export function BatchDrawerBody({ batchId, initialTab = "overview", focusClass }: { batchId: string; initialTab?: Tab; focusClass?: string | null }) {
@@ -301,8 +262,7 @@ export function BatchDrawerBody({ batchId, initialTab = "overview", focusClass }
     return <li key={c.id} className={`flex flex-wrap items-start gap-x-3 gap-y-1 px-3 py-2 text-sm ${missing ? "bg-amber-50" : c.override ? "bg-orange-50" : ""}`} data-testid="bd-class-row">
       <span className="min-w-0 flex-1">
         <span className="font-semibold text-foreground-900">{fmt(c.date)} {hm(c.start)}–{hm(c.end)}</span>{c.unit ? <span className="ml-1.5 text-foreground-600">{c.unit}</span> : null}
-        <span className="block break-words text-xs text-foreground-600">{c.soft ? (c.hold ? "Booked ahead" : "No students (nothing booked)")
-          : <>{c.room ?? <b className="text-amber-900">No room free</b>} · {c.trainer ?? <b className="text-amber-900">No trainer free</b>}</>}
+        <span className="block break-words text-xs text-foreground-600">{<>{c.room ?? <b className="text-amber-900">No room free</b>} · {c.trainer ?? <b className="text-amber-900">No trainer free</b>}</>}
           {c.hold ? <span className="ml-1.5 rounded-full bg-primary-50 px-1.5 text-[11px] text-primary-800">Held</span> : null}
           {c.override ? <span className="ml-1.5 rounded-full bg-orange-100 px-1.5 text-[11px] font-semibold text-orange-900">Override</span> : null}</span>
       </span>
@@ -410,8 +370,6 @@ export function BatchDrawerBody({ batchId, initialTab = "overview", focusClass }
       </div>
       {can ? <div className="flex flex-wrap gap-2">
         <button type="button" className={primary} onClick={() => setDialog({ kind: "resources" })}>Change room / trainer</button>
-        <button type="button" className={btn} onClick={() => setDialog({ kind: "hold" })} data-testid="bd-book-now">Book now (no students yet)</button>
-        {b.classes.some((c) => c.hold && !c.past) ? <button type="button" className={btn} onClick={() => setDialog({ kind: "release" })} data-testid="bd-release">Release booking</button> : null}
       </div> : null}
       {b.attention.noRoomOrTrainer ? <div className="rounded-md border border-amber-200 bg-amber-50 p-2.5 text-xs text-amber-950" data-testid="bd-needs-attention">
         <p className="font-semibold">{b.attention.noRoomOrTrainer} class{b.attention.noRoomOrTrainer === 1 ? " has" : "es have"} students but no room or trainer (nothing was free)</p>
@@ -444,9 +402,6 @@ export function BatchDrawerBody({ batchId, initialTab = "overview", focusClass }
     {dialog?.kind === "cancel" ? <ReasonDialog title="Cancel class" danger text={`${fmt(dialog.cls.date)} ${hm(dialog.cls.start)}–${hm(dialog.cls.end)}${dialog.cls.unit ? ` · ${dialog.cls.unit}` : ""}. A class with attendance can't be cancelled.`}
       action="Cancel class" onClose={() => setDialog(null)} run={async (reason) => { const { error: e } = await supabase.rpc("batch_class_cancel", { p_session: dialog.cls.id, p_reason: reason }); if (e) return e.message; done("Class cancelled."); return null; }} /> : null}
     {dialog?.kind === "resources" ? <BatchResourcesDialog batchId={b.id} sessionId={dialog.session ?? null} onClose={() => setDialog(null)} onDone={done} /> : null}
-    {dialog?.kind === "hold" ? <HoldDialog batch={b} rooms={rooms} staff={staff} onClose={() => setDialog(null)} onDone={done} /> : null}
-    {dialog?.kind === "release" ? <ReasonDialog title="Release booking" text="The room and trainer held on classes with no students go back; a class gets them again when a student joins." action="Release"
-      onClose={() => setDialog(null)} run={async (reason) => { const { data, error: e } = await supabase.rpc("batch_resources_release", { p_batch: b.id, p_reason: reason }); if (e) return e.message; done(`Released ${(data as { released: number }).released} classes.`); return null; }} /> : null}
     {dialog?.kind === "unit" ? <UnitMoveDialog unit={dialog.unit} onClose={() => setDialog(null)} onDone={done} /> : null}
     {dialog?.kind === "add" ? <EnrolInBatch studentId={dialog.studentId} open onClose={() => { setDialog(null); setAddPick(""); void load(); }} onDone={() => { setNotice("Student placed."); void load(); }} /> : null}
     {dialog?.kind === "move" ? <ChangeBatch from={{ id: b.id, name: b.name, type: b.type, courseCode: b.courseCode, calendar: b.calendar }} student={{ enrolmentId: dialog.st.enrolmentId, name: dialog.st.name }}

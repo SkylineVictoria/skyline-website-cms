@@ -2,8 +2,12 @@
 -- "Public holidays can't be missed."). The master calendar keeps only HOURS PER WEEK; class days and times belong to each batch and are
 -- entered when the batch is made.
 --   * Weekly hours: CoE and CoE PreReq fixed (rule lms.coe_weekly_study_hours, 20); VoE per course (cms_courses.voe_weekly_hours, at most
---     rule lms.voe_weekly_study_hours, 40); VoE PreReq on course_prereq_calendars.weekly_hours (else the course's VoE hours).
---     course_weekly_hours(course, side) reads them; prereq_week_hours reads it too.
+--     rule lms.voe_weekly_study_hours, 40); VoE PreReq runs at the course's VoE hours. course_weekly_hours(course, side) reads them;
+--     prereq_week_hours reads it too.
+--   * No PreReq master calendars (owner 2026-12-12: "We don't need coe and voe prereq master calendar also because it starts just before
+--     unit start and it has its own batch"): a side with prerequisite units has PreReq runs by itself. Its course_prereq_calendars row is
+--     now internal (the switch that PreReq is on, and the unit order), made by prereq_calendar_auto (backfilled here, and whenever a master
+--     saves units); setup no longer asks for it.
 --   * Master unit length = the unit's hours (SLIT, else nominal) laid week by week from the start Monday (master_hours_last_day /
 --     master_hours_end): a weekday gives weekly hours / 5, a term-break day or a confirmed public holiday that stops classes gives nothing
 --     (a holiday takes one day's share), the unit ends on the Sunday of the week its hours are reached and the next start moves to the next
@@ -49,38 +53,26 @@ alter table public.cms_courses add column if not exists voe_weekly_hours numeric
 alter table public.cms_courses add column if not exists master_hours_rule_at timestamptz default now();
 comment on column public.cms_courses.voe_weekly_hours is 'WEEKLY-HOURS-ONLY: the VoE hours a week of this course (more than 0, at most rule lms.voe_weekly_study_hours). CoE is fixed by rule lms.coe_weekly_study_hours.';
 comment on column public.cms_courses.master_hours_rule_at is 'WEEKLY-HOURS-ONLY: when the master dates were laid by the hours rule (master_relay_apply); null = the old day-count rule until staff check the moved starts.';
-alter table public.course_prereq_calendars add column if not exists weekly_hours numeric;
-comment on column public.course_prereq_calendars.weekly_hours is 'WEEKLY-HOURS-ONLY: VoE PreReq hours a week (null = the course''s VoE hours); CoE PreReq is fixed (null).';
 comment on column public.course_prereq_calendars.week is 'RETIRED (WEEKLY-HOURS-ONLY 2026-12-12): not read; a PreReq batch has its own week (batch_week_times).';
+comment on table public.course_prereq_calendars is 'WEEKLY-HOURS-ONLY 2026-12-12: internal, made by prereq_calendar_auto: its row says a side has PreReq runs (with the unit order); no PreReq master calendar screen. start_date / cycles / week are not used for runs.';
 do $c$ begin
  alter table public.cms_courses add constraint cms_courses_voe_weekly_hours_positive check (voe_weekly_hours is null or voe_weekly_hours > 0);
- alter table public.course_prereq_calendars add constraint course_prereq_calendars_weekly_hours_positive check (weekly_hours is null or weekly_hours > 0);
 exception when duplicate_object then null; end $c$;
 
 create or replace function public.weekly_hours_guard() returns trigger language plpgsql set search_path to 'public' as $function$
 declare v_max numeric := public.rule_num('lms.voe_weekly_study_hours', 40); v numeric;
 begin
- -- rule-policy: technical weekly-hours-only 2026-12-12 owner (WEEKLY-HOURS-ONLY): VoE hours a week are more than 0 and at most the rule lms.voe_weekly_study_hours; CoE PreReq stays fixed; no configurable value here.
- if tg_table_name = 'cms_courses' then
-  v := new.voe_weekly_hours;
-  if v is not null and (tg_op = 'INSERT' or v is distinct from old.voe_weekly_hours) and (v <= 0 or v > v_max) then
-   raise exception 'VoE hours a week must be more than 0 and at most % hours.', trim_scale(v_max) using errcode = '23514';
-  end if;
- else
-  v := new.weekly_hours;
-  if v is not null and (tg_op = 'INSERT' or v is distinct from old.weekly_hours) then
-   if new.calendar <> 'voe' then raise exception 'The CoE PreReq hours a week are fixed at % hours.', trim_scale(public.rule_num('lms.coe_weekly_study_hours', 20)) using errcode = '23514'; end if;
-   if v <= 0 or v > v_max then raise exception 'VoE PreReq hours a week must be more than 0 and at most % hours.', trim_scale(v_max) using errcode = '23514'; end if;
-  end if;
+ -- rule-policy: technical weekly-hours-only 2026-12-12 owner (WEEKLY-HOURS-ONLY): VoE hours a week are more than 0 and at most the rule lms.voe_weekly_study_hours; no configurable value here.
+ v := new.voe_weekly_hours;
+ if v is not null and (tg_op = 'INSERT' or v is distinct from old.voe_weekly_hours) and (v <= 0 or v > v_max) then
+  raise exception 'VoE hours a week must be more than 0 and at most % hours.', trim_scale(v_max) using errcode = '23514';
  end if;
  return new;
 end $function$;
 drop trigger if exists weekly_hours_guard on public.cms_courses;
 create trigger weekly_hours_guard before insert or update of voe_weekly_hours on public.cms_courses for each row execute function public.weekly_hours_guard();
-drop trigger if exists weekly_hours_guard on public.course_prereq_calendars;
-create trigger weekly_hours_guard before insert or update of weekly_hours, calendar on public.course_prereq_calendars for each row execute function public.weekly_hours_guard();
 
--- backfill: each calendar's weekly total hours (the VoE weekly calendar -> the course; the VoE PreReq week -> its PreReq calendar)
+-- backfill: the VoE weekly calendar's total hours -> the course
 update public.cms_courses c set voe_weekly_hours = least(v.h, public.rule_num('lms.voe_weekly_study_hours', 40))
  from (select m.course_id, sum(case when jsonb_typeof(m.sessions) = 'array' and jsonb_array_length(m.sessions) > 0
             then (select sum(extract(epoch from ((x->>'end')::time - (x->>'start')::time)) / 3600.0) from jsonb_array_elements(m.sessions) x
@@ -88,11 +80,6 @@ update public.cms_courses c set voe_weekly_hours = least(v.h, public.rule_num('l
             else coalesce(cardinality(m.weekdays), 0) * greatest(extract(epoch from (m.end_time - m.start_time)) / 3600.0, 0) end) h
          from public.course_master_weeks m where m.calendar = 'voe' and m.unit_id is null group by m.course_id) v
  where c.id = v.course_id and v.h > 0 and c.voe_weekly_hours is null;
-update public.course_prereq_calendars pc set weekly_hours = least(v.h, public.rule_num('lms.voe_weekly_study_hours', 40))
- from (select c.course_id, sum(extract(epoch from ((w->>'end')::time - (w->>'start')::time)) / 3600.0) h
-         from public.course_prereq_calendars c, jsonb_array_elements(coalesce(c.week, '[]'::jsonb)) w
-        where c.calendar = 'voe' and (w->>'end')::time > (w->>'start')::time group by c.course_id) v
- where pc.course_id = v.course_id and pc.calendar = 'voe' and v.h > 0 and pc.weekly_hours is null;
 -- existing master dates stay on the old rule until staff check and apply the re-lay
 update public.cms_courses c set master_hours_rule_at = null
  where exists (select 1 from public.course_coe_units x where x.course_id = c.id) or exists (select 1 from public.course_voe_units x where x.course_id = c.id);
@@ -104,8 +91,7 @@ create or replace function public.course_weekly_hours(p_course text, p_side text
    when 'coe' then public.rule_num('lms.coe_weekly_study_hours', 20)
    when 'coe_prereq' then public.rule_num('lms.coe_weekly_study_hours', 20)
    when 'voe' then (select c.voe_weekly_hours from public.cms_courses c where c.id = p_course)
-   when 'voe_prereq' then coalesce((select pc.weekly_hours from public.course_prereq_calendars pc where pc.course_id = p_course and pc.calendar = 'voe'),
-                                   (select c.voe_weekly_hours from public.cms_courses c where c.id = p_course))
+   when 'voe_prereq' then (select c.voe_weekly_hours from public.cms_courses c where c.id = p_course)
  end;
 $function$;
 
@@ -280,6 +266,24 @@ end $function$;
 revoke all on function public.master_relay_preview(text), public.master_relay_apply(text) from public, anon;
 grant execute on function public.master_relay_preview(text), public.master_relay_apply(text) to authenticated, service_role;
 
+-- the course's VoE hours a week (Master VoE calendar); the master VoE dates follow it once the course is on the hours rule
+-- rule-policy: technical weekly-hours-only 2026-12-12 owner (WEEKLY-HOURS-ONLY): VoE hours a week per course, at most lms.voe_weekly_study_hours (weekly_hours_guard); no value of its own.
+create or replace function public.course_voe_hours_set(p_course text, p_hours numeric) returns jsonb
+ language plpgsql security definer set search_path to 'public' as $function$
+declare v_old numeric; v_n integer := 0;
+begin
+ if not public.batch_admin() then raise exception 'Only an Admin or RTO Manager can change the hours a week.' using errcode = '42501'; end if;
+ select voe_weekly_hours into v_old from public.cms_courses where id = p_course;
+ if not found then raise exception 'Course not found' using errcode = 'P0002'; end if;
+ if p_hours is null then raise exception 'Enter the VoE hours a week.' using errcode = '22023'; end if;
+ update public.cms_courses set voe_weekly_hours = p_hours where id = p_course;
+ if public.master_hours_rule_on(p_course) and v_old is distinct from p_hours then v_n := public.master_week_relay('voe', p_course); end if;
+ perform public.lms_audit('voe_weekly_hours_set', 'course', p_course, null, jsonb_build_object('hours', v_old), jsonb_build_object('hours', p_hours, 'moved', v_n));
+ return jsonb_build_object('hours', p_hours, 'moved', v_n);
+end $function$;
+revoke all on function public.course_voe_hours_set(text, numeric) from public, anon;
+grant execute on function public.course_voe_hours_set(text, numeric) to authenticated;
+
 -- ------------------------------------------------------------------ 3. PreReq: weekly hours plan, the batch's own week for its classes
 -- a PreReq week as prereq_run_sessions reads it: the batch's own week, else weekly hours / 5 on each weekday (the plan; times nominal)
 create or replace function public.prereq_week_json(p_course text, p_calendar text, p_batch uuid default null) returns jsonb
@@ -421,23 +425,38 @@ begin
  d := pg_temp.who_patch(d, E'select week into v_week from public.course_prereq_calendars where course_id = p_course and calendar = v_side;',
   E'v_week := public.prereq_week_json(p_course, v_side, null); -- WEEKLY-HOURS-ONLY', 'run detail week');
  execute d;
- -- the PreReq calendar keeps the hours a week (VoE may be set; CoE is fixed), no week
- d := pg_get_functiondef('public.prereq_calendar(text, jsonb)'::regprocedure);
- d := pg_temp.who_patch(d, E'v_ccode text;\n', E'v_ccode text; v_hours numeric;\n', 'prereq calendar declare');
- d := pg_temp.who_patch(d, E'''saved'', c.course_id is not null, ''week'', coalesce(c.week, ''[]''::jsonb),',
-  E'''saved'', c.course_id is not null, ''week'', ''[]''::jsonb, ''weeklyHours'', public.course_weekly_hours(v_course, k || ''_prereq''), ''fixedHours'', k = ''coe'',', 'prereq calendar get');
- d := pg_temp.who_between(d, E' v_week := coalesce(p_data->''week'', ''[]''::jsonb);\n',
-  E'  on conflict (course_id, calendar) do update set start_date = excluded.start_date, cycles = excluded.cycles, week = excluded.week, updated_at = now(), updated_by = auth.uid();\n',
-  E' -- WEEKLY-HOURS-ONLY: the PreReq calendar keeps its hours a week; class days and times are set on the PreReq batch\n'
-  || E' v_week := ''[]''::jsonb;\n'
-  || E' v_hours := case when v_cal = ''voe'' then coalesce(nullif(p_data->>''weeklyHours'', '''')::numeric, public.course_weekly_hours(v_course, ''voe_prereq'')) end;\n'
-  || E' if v_cal = ''voe'' and v_hours is null then raise exception ''Set the VoE PreReq hours a week (or the course''''s VoE hours a week first).'' using errcode = ''22023''; end if;\n'
-  || E' insert into public.course_prereq_calendars(course_id, calendar, start_date, cycles, week, weekly_hours, updated_at, updated_by)\n'
-  || E'  values (v_course, v_cal, v_start, v_cycles, ''[]''::jsonb, v_hours, now(), auth.uid())\n'
-  || E'  on conflict (course_id, calendar) do update set start_date = excluded.start_date, cycles = excluded.cycles, weekly_hours = excluded.weekly_hours, updated_at = now(), updated_by = auth.uid();\n',
-  'prereq calendar save');
- execute d;
 end $do$;
+
+-- No PreReq master calendars: a side with prerequisite units has PreReq runs by itself; its course_prereq_calendars row (the switch that
+-- PreReq is on, with the unit order) is made here, for existing courses now and whenever a master saves units.
+-- rule-policy: technical weekly-hours-only 2026-12-12 owner (WEEKLY-HOURS-ONLY): PreReq runs need no PreReq master calendar; no configurable value.
+create or replace function public.prereq_calendar_auto(p_course text) returns integer
+ language plpgsql security definer set search_path to 'public' as $function$
+declare v_side text; v_n integer := 0;
+begin
+ if p_course is null or not exists (select 1 from public.course_prereq_units(p_course)) then return 0; end if;
+ foreach v_side in array array['coe', 'voe'] loop
+  continue when exists (select 1 from public.course_prereq_calendars pc where pc.course_id = p_course and pc.calendar = v_side);
+  continue when not public.course_side_offered(p_course, v_side);
+  continue when public.master_first_start(p_course, v_side) is null;
+  insert into public.course_prereq_calendars(course_id, calendar, start_date, cycles, week, updated_at)
+   values (p_course, v_side, public.master_first_start(p_course, v_side), 1, '[]'::jsonb, now()) on conflict do nothing;
+  v_n := v_n + 1;
+ end loop;
+ return v_n;
+end $function$;
+revoke all on function public.prereq_calendar_auto(text) from public, anon, authenticated;
+
+create or replace function public.prereq_calendar_auto_trg() returns trigger language plpgsql security definer set search_path to 'public' as $function$
+begin
+ perform public.prereq_calendar_auto(x.course_id) from (select distinct n.course_id from new_rows n) x;
+ return null;
+end $function$;
+drop trigger if exists prereq_calendar_auto on public.course_coe_units;
+create trigger prereq_calendar_auto after insert on public.course_coe_units referencing new table as new_rows for each statement execute function public.prereq_calendar_auto_trg();
+drop trigger if exists prereq_calendar_auto on public.course_voe_units;
+create trigger prereq_calendar_auto after insert on public.course_voe_units referencing new table as new_rows for each statement execute function public.prereq_calendar_auto_trg();
+select public.prereq_calendar_auto(c.id) from public.cms_courses c;
 
 -- ------------------------------------------------------------------ 4. the batch's own week and its classes
 create or replace function public.batch_side(p_batch uuid) returns text
@@ -801,11 +820,10 @@ grant execute on function public.placement_save(uuid, uuid, date, date, uuid, uu
 -- ------------------------------------------------------------------ 5. setup checks ask for weekly hours, not a weekly pattern
 create or replace function public.course_setup_gaps(p_course text) returns text[]
  language plpgsql stable security definer set search_path to 'pg_catalog', 'public', 'pg_temp' as $function$
-declare v text[] := '{}'; v_cal text; v_label text; v_prereq integer; v_has boolean; v_any boolean := false;
+declare v text[] := '{}'; v_cal text; v_label text; v_has boolean; v_any boolean := false;
 begin
   -- rule-policy: technical intakes-only-after-setup 2026-12-01 owner (INTAKES-ONLY-AFTER-SETUP): every part of the course setup wizard is needed before an intake; fixed, no configurable value.
   if not exists (select 1 from public.cms_course_units u where u.course_id = p_course and u.is_active) then v := v || 'Add the units.'::text; end if;
-  select count(*) into v_prereq from public.course_prereq_units(p_course);
   foreach v_cal in array array['coe', 'voe'] loop
     continue when not public.course_side_offered(p_course, v_cal);
     v_label := case v_cal when 'coe' then 'CoE' else 'VoE' end;
@@ -817,9 +835,6 @@ begin
     -- rule-policy: technical weekly-hours-only 2026-12-12 owner (WEEKLY-HOURS-ONLY): the master keeps the hours a week (VoE set per course); class days and times are set on each batch; no configurable value.
     if public.course_weekly_hours(p_course, v_cal) is null then
       v := v || format('Set the %s hours a week (Master %s calendar).', v_label, v_label);
-    end if;
-    if v_prereq > 0 and not exists (select 1 from public.course_prereq_calendars pc where pc.course_id = p_course and pc.calendar = v_cal) then
-      v := v || format('Save the %s PreReq calendar.', v_label);
     end if;
   end loop;
   if not v_any then v := v || 'Save the Master CoE or VoE calendar.'::text; end if;
@@ -834,10 +849,6 @@ begin
                      else exists (select 1 from public.course_voe_units x where x.course_id = p_course) end) then return false; end if;
   -- WEEKLY-HOURS-ONLY: the side's hours a week (and the PreReq calendar when the course has prerequisite units); no weekly pattern
   if public.course_weekly_hours(p_course, p_cal) is null then return false; end if;
-  if exists (select 1 from public.course_prereq_units(p_course))
-     and not exists (select 1 from public.course_prereq_calendars pc where pc.course_id = p_course and pc.calendar = p_cal) then
-    return false;
-  end if;
   return true;
 end $function$;
 
@@ -915,12 +926,12 @@ begin
    v_out := v_out || jsonb_build_object('calendar', v_side, 'item', 'weekly', 'action', 'created', 'hours', v_h);
   end if;
   if not v_prereq then continue; end if;
-  -- (2) the PreReq master calendar (its hours a week)
+  -- (2) PreReq runs on this side (no PreReq master calendar: the row is internal)
   if exists (select 1 from public.course_prereq_calendars p where p.course_id = p_course and p.calendar = v_side) then
    v_out := v_out || jsonb_build_object('calendar', v_side, 'item', 'prereq', 'action', 'kept');
   else
    begin
-    perform public.prereq_calendar('save', jsonb_build_object('courseId', p_course, 'calendar', v_side));
+    perform public.prereq_calendar_auto(p_course);
     v_out := v_out || jsonb_build_object('calendar', v_side, 'item', 'prereq', 'action', 'created');
    exception when others then
     v_out := v_out || jsonb_build_object('calendar', v_side, 'item', 'prereq', 'action', 'error', 'message', sqlerrm);

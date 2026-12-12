@@ -3,9 +3,6 @@ import LoadingState from "@/components/ui/LoadingState";
 import { withoutTentative } from "@/pages/admin/lib/tentative";
 import { courseHasTuitionFee, todayIso as softToday } from "@/pages/admin/lib/rto";
 import QuickCalendarsSetup from "@/pages/admin/lms/QuickCalendarsSetup";
-import PrereqCalendarEditor from "@/pages/admin/lms/PrereqCalendarEditor";
-import type { WeekRow } from "@/pages/admin/lib/weekClasses";
-import { masterWeekCall, sessionsOf } from "@/pages/admin/lib/masterWeek";
 import AxcelerateRecordImport from "@/components/axcelerate/AxcelerateRecordImport";
 import { useImportAllowed } from "@/lib/axcelerateImport";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
@@ -37,7 +34,6 @@ import StartDateBreaksEditor from "./StartDateBreaksEditor";
 import MasterTimetableTab from "./MasterTimetableTab";
 import AddUnitsFromTga from "./AddUnitsFromTga";
 import VoeCalendarEditor, { VoeTab } from "./VoeCalendarEditor";
-import { type DraftWeek } from "@/pages/admin/components/rto/WeeklyClassBooking";
 import { useNavigate, useSearchParams } from "react-router-dom";
 import { loadCricos, lookupCricos, saveCricos } from "@/pages/admin/lib/cricos";
 import SearchableSelect from "@/components/ui/SearchableSelect";
@@ -176,15 +172,7 @@ export default function LmsCoursesPage() {
   // ?setup=1 (Cohorts › Finish setup, owner 2026-11-30): open the setup wizard at the step the course is on.
   const [autoSetup, setAutoSetup] = useState(false);
   // rule-policy: technical wizard-steps The course setup wizard steps (screens in order), including the CoE / VoE PreReq master calendars.
-  const [wizard, setWizard] = useState<{ courseId: string; step: "units" | "hours" | "extras" | "master" | "voe" | "classes" | "prereq-coe" | "prereq-voe" | "quick" | "prereqcal-coe" | "prereqcal-voe"; intakeId?: string; startDate?: string; cycles?: number; hidden?: boolean; load?: StudyLoad; review?: boolean } | null>(null);
-  // WIZARD-ORDER (owner, 2026-12-01): a course with prerequisite units gets the CoE / VoE PreReq calendars after each master calendar.
-  const [prereqOf, setPrereqOf] = useState<Record<string, boolean>>({});
-  const wizardCourse = wizard?.courseId;
-  useEffect(() => {
-    if (!wizardCourse || wizardCourse in prereqOf) return;
-    void supabase.rpc("course_prereq_units", { p_course: wizardCourse }).then(({ data }) => setPrereqOf((m) => ({ ...m, [wizardCourse]: ((data as unknown[] | null) ?? []).length > 0 })));
-  }, [wizardCourse, prereqOf]);
-  const hasPre = !!(wizardCourse && prereqOf[wizardCourse]);
+  const [wizard, setWizard] = useState<{ courseId: string; step: "units" | "hours" | "extras" | "master" | "voe" | "classes" | "quick"; intakeId?: string; startDate?: string; cycles?: number; hidden?: boolean; load?: StudyLoad; review?: boolean } | null>(null);
   // QUICK-REMEMBER (owner, 2026-12-01): the start date and cycles picked on the quick screen, per course, for the Master CoE calendar.
   const [quickPick, setQuickPick] = useState<Record<string, { start: string; cycles: number }>>({});
   const rememberPick = useCallback((courseId: string, start: string, cycles: number) =>
@@ -210,9 +198,6 @@ export default function LmsCoursesPage() {
     return () => { live = false; };
     // eslint-disable-next-line react-hooks/exhaustive-deps -- once per step 4 of a course
   }, [wizard?.step, wizard?.courseId]);
-  // One-time create (owner, 2026-11-21): NO database drafts. The CoE and VoE intakes do not exist during the wizard: the two daily timetables are kept
-  // here in the browser and Finish creates both intakes on the master calendar's start date, books their classes and opens them together.
-  const [drafts, setDrafts] = useState<{ courseId: string; coe?: DraftWeek; voe?: DraftWeek; startDate?: string; prereqCoe?: WeekRow[]; prereqVoe?: WeekRow[] } | null>(null);
   const [finishing, setFinishing] = useState(false);
   const creatingRef = useRef(false);
   // SAVE-LATER (owner 2026-12-02: "each screen: save and finish later"): the screen saves what it holds, then the wizard closes; the course
@@ -249,25 +234,17 @@ export default function LmsCoursesPage() {
   };
   /** Finish: both intakes are created now, each with its booked week and dated classes; nothing is left behind if a step fails. */
   /** The course's CoE and VoE intakes with their batches, one request per calendar; the course goes live when everything is set. */
-  const createIntakes = async (courseId: string, prereqWeeks?: { coe?: WeekRow[]; voe?: WeekRow[] }) => {
+  const createIntakes = async (courseId: string) => {
     // WIZARD-LOCK (owner 2026-12-02: "don't allow the user to click anything before it's over"): one run at a time; the overlay blocks the page.
     if (creatingRef.current) return;
     creatingRef.current = true;
     // rule-policy: technical wizard-lock 2026-12-02 owner (WIZARD-LOCK): Finish runs once at a time; fixed, no configurable value.
-    try { await createIntakesOnce(courseId, prereqWeeks); } finally { creatingRef.current = false; }
+    try { await createIntakesOnce(courseId); } finally { creatingRef.current = false; }
   };
-  const createIntakesOnce = async (courseId: string, prereqWeeks?: { coe?: WeekRow[]; voe?: WeekRow[] }) => {
+  const createIntakesOnce = async (courseId: string) => {
     const failed: string[] = [];
     setClashNote(null);
-    // WIZARD-TEMP (owner 2026-12-02): the PreReq weeks kept in the wizard are saved now, at Finish, before the intakes are made.
-    // BATCH-AT-FIRST-STUDENT (owner 2026-12-11): days and times only; the trainer and room are picked when the first student is assigned.
-    for (const cal of ["coe", "voe"] as const) {
-      const w = prereqWeeks?.[cal];
-      if (!w?.length) continue;
-      setOpening(`Saving the ${cal === "coe" ? "CoE" : "VoE"} PreReq week…`);
-      const { error: pe } = await supabase.rpc("prereq_calendar", { p_action: "save", p_data: { courseId, calendar: cal, week: w.map((x) => ({ weekday: x.weekday, start: x.start, end: x.end, type: x.type, roomId: null, trainerId: null })) } });
-      if (pe) failed.push(`${cal.toUpperCase()} PreReq week: ${pe.message}`);
-    }
+    // WEEKLY-HOURS-ONLY (owner 2026-12-12): no PreReq week is saved at Finish; each PreReq batch gets its days and times when it is made.
     // NO-INTAKE-UNTIL-STUDENT (owner 2026-12-12: "No intake until a student"): Finish makes no intake; the course goes live from its
     // master calendars and weekly timetables, and each side's intake is made when its first student is placed.
     // rule-policy: technical no-intake-until-student 2026-12-12 owner (NO-INTAKE-UNTIL-STUDENT): intake made with the first student; no configurable value.
@@ -286,89 +263,40 @@ export default function LmsCoursesPage() {
     setLiveReport({ courseId, active: !!report?.active, failed, missing: live.error ? [live.error.message] : report?.missing ?? [] });
     // STAFF-BEFORE-FINISH (replaces DEFAULT-TRAINER-ROOM's dialog after Finish): the trainer and room were picked before Finish.
   };
-  /** WEEKLY-IS-BATCH-WEEK (owner 2026-12-08: "it's already there so no need to ask the admin to enter it one more time; we have the weekly
-   *  calendar, that's the same"): after the calendars step the Regular and PreReq batches take the course's weekly timetables as they are,
-   *  and Finish runs at once; the CoE / VoE Regular Batch screens are not asked again. A side that already has an open intake keeps it. */
-  // rule-policy: technical weekly-is-batch-week 2026-12-08 owner (WEEKLY-IS-BATCH-WEEK): the batch weeks come from the weekly timetables; no configurable value.
+  /** WEEKLY-HOURS-ONLY (owner 2026-12-12: "We need hours not schedule"): Finish needs the master calendars and their hours a week only; no
+   *  weekly timetables are read and no batch week is asked here. Each Regular and PreReq batch gets its days and times when it is made with
+   *  its first student. A side that already has an open intake keeps it. */
+  // rule-policy: technical weekly-hours-only 2026-12-12 owner (WEEKLY-HOURS-ONLY): Finish from the master calendars and hours a week; no configurable value.
   const finishFromWeekly = async (courseId: string) => {
     if (opening || finishing) return;
-    setOpening("Reading the weekly timetables…");
+    setOpening("Reading the master calendars…");
     try {
       if (!await acquireLock(courseId)) { setOpening(""); return; }
-      const cals = ["coe", "voe", "coe_prereq", "voe_prereq"] as const;
-      // PREREQ-FOLLOWS-REGULAR (owner 2026-12-12): whether the course has PreReq units is read now, at Finish: the wizard's copy was read when it
-      // opened, before the units were added, and a course with PreReq units then finished without its PreReq calendars (AUR30620).
-      const preUnits = await supabase.rpc("course_prereq_units", { p_course: courseId });
-      if (preUnits.error) throw new Error(preUnits.error.message);
-      const pre = ((preUnits.data as unknown[] | null) ?? []).length > 0;
-      setPrereqOf((m) => ({ ...m, [courseId]: pre }));
-      const [course, loads, master, ...sets] = await Promise.all([rto<CourseDetail>("course_get", { courseId }),
-        loadIntakeLoads(courseId).catch(() => ({} as Record<string, StudyLoad>)),
-        supabase.rpc("rto_master_timetable", { p_action: "get", p_data: { courseId } }),
-        ...cals.map((c) => masterWeekCall("get", { courseId, calendar: c }).catch(() => null))]);
+      const master = await supabase.rpc("rto_master_timetable", { p_action: "get", p_data: { courseId } });
       const startDate = (master.data as { startDate?: string | null } | null)?.startDate ?? "";
       if (!startDate) { setOpening(""); void openClasses(courseId, "coe"); return; }
-      const rows = (k: number): WeekRow[] => {
-        const w = sets[k]?.week;
-        return w ? sessionsOf(w).filter((x) => x.start && x.end && x.end > x.start).map((x) => ({ ...x })) : [];
-      };
-      const draft = (k: number): DraftWeek | undefined => {
-        const r = rows(k);
-        return r.length ? { sessions: r.map((x) => ({ weekday: x.weekday, startTime: x.start, endTime: x.end, type: x.type, roomId: x.roomId, trainerId: x.trainerId })), capacity: "", trainerIds: [...new Set(r.map((x) => x.trainerId).filter(Boolean))] } : undefined;
-      };
-      // rule-policy: technical weekly-is-batch-week 2026-12-08 owner (WEEKLY-IS-BATCH-WEEK): the batch weeks come from the weekly timetables; no configurable value.
-      const has = (l: StudyLoad) => course.intakes.some(i => i.status !== "closed" && (loads[i.id] ?? "coe") === l);
-      // rule-policy: technical weekly-is-batch-week 2026-12-08 owner (WEEKLY-IS-BATCH-WEEK): the batch weeks come from the weekly timetables; no configurable value.
-      // PREREQ-AUTO (owner 2026-12-10: "we are supposed to create all batches automatically; correct it"): a course with PreReq units whose
-      // Weekly PreReq timetable was left empty gets that side's Regular week times (no room or trainer: nothing is allocated by itself), so
-      // its PreReq calendar is saved and the intakes and batches are made; staff change the PreReq times later if they want others.
-      // rule-policy: technical prereq-auto 2026-12-10 owner (PREREQ-AUTO): an empty PreReq week takes the Regular week's times; no configurable value.
-      // PREREQ-FOLLOWS-REGULAR (owner 2026-12-12, replaces PREREQ-AUTO's own PreReq week): the PreReq week is always the Regular week's days and times.
-      // rule-policy: technical prereq-follows-regular 2026-12-12 owner (PREREQ-FOLLOWS-REGULAR): the PreReq week is the Regular week; no configurable value.
-      const preWeek = (regular: number): WeekRow[] | undefined => !pre ? undefined
-        : rows(regular).length ? rows(regular).map((x) => ({ ...x, roomId: "", trainerId: "" })) : undefined;
-      // rule-policy: technical prereq-auto 2026-12-10 owner (PREREQ-AUTO): an empty PreReq week takes the Regular week's times; no configurable value.
-      const weeks = { coe: has("coe") ? undefined : draft(0), voe: has("voe") ? undefined : draft(1), prereqCoe: preWeek(0), prereqVoe: preWeek(1) };
       setOpening("");
-      await finishWizard(courseId, startDate, weeks);
+      await finishWizard(courseId);
     } catch (e) {
       setOpening(""); await releaseLock(); setWizard(null); setTab("overview"); void load(courseId); setReloadKey(k => k + 1);
       setLiveReport({ courseId, active: false, failed: [], missing: [e instanceof Error ? e.message : "The intakes were not created."] });
     }
   };
-  const finishWizard = async (courseId: string, startDate: string, weeks: { coe?: DraftWeek; voe?: DraftWeek; prereqCoe?: WeekRow[]; prereqVoe?: WeekRow[] }) => {
+  const finishWizard = async (courseId: string) => {
     if (finishing) return;
     setFinishing(true);
     // HOLD-SCREEN (owner, 2026-12-01: "while the intakes are created, hold the screen showing it is creating so the user does not keep clicking").
-    // RESOURCES-FOLLOW-STUDENTS (owner 2026-12-08): Finish books no room or trainer (the batches have none until students join), so the
-    // weeks are not checked against rooms and trainers here.
     setOpening("Getting ready…");
     const discard = () => supabase.rpc("rto_intake_wizard", { p_action: "discard", p_data: { courseId } });
     try {
       await discard();
-      const course = await rto<CourseDetail>("course_get", { courseId });
-      // FINISH-NEEDS-BOTH (owner 2026-12-01): the course goes live only with a CoE and a VoE batch week; one that was never set is named
-      // here instead of being skipped (it used to finish with the VoE intake only, and the course stayed inactive).
-      const loads = await loadIntakeLoads(courseId).catch(() => ({} as Record<string, StudyLoad>));
-      // rule-policy: technical course-go-live-report 2026-12-01 owner (COURSE-GO-LIVE-REPORT): CoE and VoE batch weeks both required; fixed, no configurable value.
-      const unset = (["coe", "voe"] as const).filter(l => !weeks[l] && !course.intakes.some(i => i.status !== "closed" && (loads[i.id] ?? "coe") === l));
-      if (unset.length) throw new Error(`Set the ${unset.map(l => l === "coe" ? "CoE" : "VoE").join(" and ")} batch week first (Back to the batch screen, set the days and times).`);
-      // BATCH-AT-FIRST-STUDENT (owner 2026-12-11): Finish saves the course setup only. The weekly class pattern (days and times, from the
-      // weekly timetables) becomes each intake side's pattern in intake_onboard; no batch, trainer or room is made here: a batch is made when
-      // its first student is assigned, with the trainer and room picked then.
+      // course_go_live names what is still missing (e.g. the VoE hours a week); no batch is made here (BATCH-AT-FIRST-STUDENT).
       // rule-policy: technical batch-at-first-student 2026-12-11 owner (BATCH-AT-FIRST-STUDENT): no batches at Finish; no configurable value.
-      void startDate;
       await supabase.rpc("rto_intake_wizard", { p_action: "finish", p_data: { courseId } });
-      // INTAKE-ON-ONBOARD (owner, 2026-12-01): the CoE and VoE intake sides (their batches come with the first student assigned).
-      // The setup is kept if this fails (it is not undone): the intakes can be created on Cohort / Intake.
-      // INTAKES-AT-FINISH (owner, 2026-12-01: "only once the wizard is finished create the intakes and batches and make the course active"):
-      // this runs at the very end (after the PreReq batches when the course has them), one calendar per request (each within the time limit).
-      await createIntakes(courseId, { coe: weeks.prereqCoe, voe: weeks.prereqVoe });
-      setDrafts(null);
+      await createIntakes(courseId);
     } catch (e) {
       await discard();
-      // Shown inside the timetable screen (it is open), which stays so the week can be changed.
-      throw new Error(`The intakes were not created: ${e instanceof Error ? e.message : "error"} Change the timetable and finish again; nothing was saved.`);
+      throw new Error(`The course setup was not finished: ${e instanceof Error ? e.message : "error"} Nothing was saved.`);
     } finally { setOpening(""); setFinishing(false); setReloadKey(k => k + 1); }
   };
   // Wizard lock: only one manager runs a course's wizard at a time (20261121180000). The page acquires the lock when the
@@ -804,12 +732,11 @@ export default function LmsCoursesPage() {
         backStep={{ label: "Back: hours", onClick: () => { setWizard({ courseId: wizard.courseId, step: "hours" }); setReloadKey(k => k + 1); } }}
         // BATCHES-AFTER-CALENDARS (owner, 2026-12-01: "once the calendars are created we must select the batches; no need to create the calendars again").
         // UNIT-SCHEDULE (owner 2026-12-08): Change on the unit schedule opens that calendar's editor; its Next comes back here.
-        onOpenCalendar={(cal) => { if (cal === "voe") { setWizard({ courseId: wizard.courseId, step: "voe" }); setTab("voe"); } else setWizard({ courseId: wizard.courseId, step: cal === "voe_prereq" ? "prereqcal-voe" : "prereqcal-coe" }); }}
+        onOpenCalendar={(cal) => { if (cal === "voe") { setWizard({ courseId: wizard.courseId, step: "voe" }); setTab("voe"); } else { setTab("master"); setWizard({ courseId: wizard.courseId, step: "master" }); } }}
         // REVIEW-AFTER-HOLIDAYS (owner 2026-12-09: "only allow check or change Master Calendar once they are finished, then show finish on the last page").
         startOnSchedule={!!wizard.review}
-        onChangeCalendar={(cal) => { if (cal === "coe") { setTab("master"); setWizard({ courseId: wizard.courseId, step: "master", review: true }); }
-          else if (cal === "voe") { setTab("voe"); setWizard({ courseId: wizard.courseId, step: "voe", review: true }); }
-          else setWizard({ courseId: wizard.courseId, step: cal === "voe_prereq" ? "prereqcal-voe" : "prereqcal-coe", review: true }); }}
+        onChangeCalendar={(cal) => { if (cal === "voe") { setTab("voe"); setWizard({ courseId: wizard.courseId, step: "voe", review: true }); }
+          else { setTab("master"); setWizard({ courseId: wizard.courseId, step: "master", review: true }); } }}
         onDone={() => { setReloadKey(k => k + 1); void finishFromWeekly(wizard.courseId); }} /> : null}
     {wizard?.step === "master" && !wizard.hidden && canEdit && selected?.id === wizard.courseId
       ? <StartDateBreaksEditor course={selected} stepLabel="Course setup" later={saveLater} review={!!wizard.review} initialStart={wizard.startDate ?? (quickPick[wizard.courseId]?.start || undefined)} initialCycles={wizard.cycles ?? quickPick[wizard.courseId]?.cycles}
@@ -833,39 +760,8 @@ export default function LmsCoursesPage() {
         // The last step: the wizard ends; rooms, trainers and class times are set later from the course ("Continue setup").
         // Next: the daily timetables, the CoE intake's weekly classes then the VoE intake's (owner, 2026-11-21); or finish here.
         nextStep={wizard.review ? { label: "Save and next: unit schedule", onClick: () => { setReloadKey(k => k + 1); setWizard({ courseId: wizard.courseId, step: "quick", review: true }); } }
-          : hasPre ? { label: "Save and next: CoE PreReq calendar", onClick: () => { setReloadKey(k => k + 1); setWizard({ courseId: wizard.courseId, step: "prereqcal-coe" }); } }
-          // WEEKLY-IS-BATCH-WEEK: after the calendars comes the calendars step with the weekly timetables and Finish (no batch screens).
-          : { label: "Save and next: weekly timetables", onClick: () => { setReloadKey(k => k + 1); setWizard({ courseId: wizard.courseId, step: "quick" }); } }} /> : null}
-    {(wizard?.step === "prereqcal-coe" || wizard?.step === "prereqcal-voe") && canEdit && selected?.id === wizard.courseId
-      ? <PrereqCalendarEditor key={wizard.step} course={selected} calendar={wizard.step === "prereqcal-voe" ? "voe" : "coe"} stepLabel="Course setup" mode="calendar" later={saveLater}
-        onClose={() => { setWizard(null); setReloadKey(k => k + 1); }}
-        backStep={wizard.review ? { label: "Back: unit schedule", onClick: () => { setReloadKey(k => k + 1); setWizard({ courseId: wizard.courseId, step: "quick", review: true }); } }
-          : wizard.step === "prereqcal-coe" ? { label: "Back: VoE master calendar", onClick: () => { setWizard({ courseId: wizard.courseId, step: "voe" }); setTab("voe"); } }
-          : { label: "Back: CoE PreReq calendar", onClick: () => setWizard({ courseId: wizard.courseId, step: "prereqcal-coe" }) }}
-        nextStep={wizard.review ? { label: "Next: unit schedule", onClick: () => { setReloadKey(k => k + 1); setWizard({ courseId: wizard.courseId, step: "quick", review: true }); } }
-          : wizard.step === "prereqcal-coe" ? { label: "Next: VoE PreReq calendar", onClick: () => setWizard({ courseId: wizard.courseId, step: "prereqcal-voe" }) }
-          : { label: "Next: weekly timetables", onClick: () => { setReloadKey(k => k + 1); setWizard({ courseId: wizard.courseId, step: "quick" }); } }} /> : null}
-    {(wizard?.step === "prereq-coe" || wizard?.step === "prereq-voe") && canEdit && selected?.id === wizard.courseId
-      ? <PrereqCalendarEditor key={wizard.step} course={selected} calendar={wizard.step === "prereq-voe" ? "voe" : "coe"} stepLabel="Course setup" later={saveLater}
-        onClose={() => { setWizard(null); setReloadKey(k => k + 1); }}
-        draft={{ initial: drafts?.courseId === wizard.courseId ? (wizard.step === "prereq-voe" ? drafts.prereqVoe : drafts.prereqCoe) : null,
-          onDraft: (week) => setDrafts((d) => ({ ...(d?.courseId === wizard.courseId ? d : { courseId: wizard.courseId }), [wizard.step === "prereq-voe" ? "prereqVoe" : "prereqCoe"]: week })) }}
-        reserved={drafts?.courseId === wizard.courseId ? [...[...(drafts.coe?.sessions ?? []), ...(drafts.voe?.sessions ?? [])].map((s) => ({ weekday: s.weekday, start: s.startTime.slice(0, 5), end: s.endTime.slice(0, 5), roomId: s.roomId, trainerId: s.trainerId })),
-          ...((wizard.step === "prereq-voe" ? drafts.prereqCoe : drafts.prereqVoe) ?? []).map((w) => ({ weekday: w.weekday, start: w.start, end: w.end, roomId: w.roomId, trainerId: w.trainerId }))] : []}
-        backStep={wizard.step === "prereq-voe" ? { label: "Back: CoE PreReq batch", onClick: () => setWizard({ courseId: wizard.courseId, step: "prereq-coe" }) }
-          : { label: "Back: weekly timetables", onClick: () => { setReloadKey(k => k + 1); void openClasses(wizard.courseId); } }}
-        nextStep={wizard.step === "prereq-coe"
-          ? { label: "Save and next: VoE PreReq batch", onClick: () => setWizard({ courseId: wizard.courseId, step: "prereq-voe" }) }
-          // INTAKES-AT-FINISH: the last screen makes the course ready with its intake sides (BATCH-AT-FIRST-STUDENT: no batches).
-          : { label: "Finish: make the course ready", onClick: (week) => {
-            const id = wizard.courseId;
-            // FINISH-LAST-WEEK (hosted e2e 2026-12-03): the VoE PreReq week on screen is handed over with the click; `drafts` here is the copy
-            // from before it, so without this the VoE PreReq week was never saved and the intakes were refused ("Save the VoE PreReq calendar").
-            const kept = drafts?.courseId === id ? { ...drafts, ...(week ? { prereqVoe: week } : {}) } : null;
-            if (kept?.startDate) { void finishWizard(id, kept.startDate, kept).catch((e) => window.alert(e instanceof Error ? e.message : "The intakes were not created.")); return; }
-            // The weeks were booked earlier (the wizard was resumed): only the intakes are made (with the PreReq weeks kept here).
-            void createIntakes(id, kept ? { coe: kept.prereqCoe, voe: kept.prereqVoe } : (week ? { voe: week } : undefined));
-          } }} /> : null}
+          // WEEKLY-HOURS-ONLY (owner 2026-12-12): no PreReq master calendars and no weekly timetables; next is the unit schedule and Finish.
+          : { label: "Save and next: unit schedule", onClick: () => { setReloadKey(k => k + 1); setWizard({ courseId: wizard.courseId, step: "quick" }); } }} /> : null}
     {selected ? <DangerDialog open={deleteOpen} title={`Delete ${selected.code} and everything in it?`} intro={`${selected.name}. Students and applications stay; they lose this course.`} busy={saving || deletePreview === null} error={deleteError}
       items={deletePreview === null ? ["Checking what is in this course…"] : [
         ...(deleteGuard?.needsCode ? [`This course has ${[[deleteGuard.feeLines, "fee line"], [deleteGuard.intakes, "intake"], [deleteGuard.applications, "application"]]

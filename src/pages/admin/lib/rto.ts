@@ -1,7 +1,6 @@
 // Courses, units, fees, intakes (the master calendar; an intake is its class group) and classrooms. Every read and write goes through
 // public.rto_admin, which checks the role (RTO Manager edits; Admin enrols; any CMS user reads and edits website settings).
 import { supabase } from "@/pages/admin/lib/supabase";
-import { masterWeekCall, sessionsOf, weekFromSessions } from "@/pages/admin/lib/masterWeek";
 import { onRules, ruleKey, ruleList, ruleNumber, ruleObject, ruleText } from "@/lib/businessRules";
 import { dbErrorText, isMissingDbObject, userErrorMessage } from "@/lib/dbErrors";
 
@@ -456,18 +455,21 @@ export function bestIntake<T extends { id: string; batchList?: { enrolled: numbe
 
 /**
  * A course's first CoE or VoE week when it has no cohort of that kind yet (Setup › Weekly class times, the aXcelerate Import centre).
- * BATCH-AT-FIRST-STUDENT (owner 2026-12-11): the week's days and times are kept as the course's weekly class pattern (master_week), with no
- * intake booking, batch, room or trainer; the caller then calls intake_onboard, which makes the intake side from it. Its batches are made
- * when the first student is assigned, with the trainer and room picked then. A side that already has a weekly pattern keeps it.
+ * WEEKLY-HOURS-ONLY (owner 2026-12-12: "We need hours not schedule"): only the hours a week are kept on the course (CoE fixed 20 h; VoE the
+ * week's total, at most 40 h, when the course has none yet). There is no course weekly pattern any more: class days and times are entered
+ * on each batch when it is made with its first student. The caller then calls intake_onboard.
  */
-// rule-policy: technical batch-at-first-student 2026-12-11 owner (BATCH-AT-FIRST-STUDENT): no batch, trainer or room when a first week is set; no configurable value.
+// rule-policy: technical weekly-hours-only 2026-12-12 owner (WEEKLY-HOURS-ONLY): only the hours a week are saved; at most lms.voe_weekly_study_hours (checked by the server).
 export async function bookFirstCohort(o: { courseId: string; courseCode: string; load: StudyLoad; start: string; campus: string; takenNames: string[];
   week: { sessions: { weekday: number; startTime: string; endTime: string; type: SessionType; roomId: string; trainerId: string }[]; capacity: string; trainerIds: string[] } }) {
-  const cur = await masterWeekCall("get", { courseId: o.courseId, calendar: o.load }).catch(() => null);
-  if (cur?.week && sessionsOf(cur.week).length) return;
-  const rows = o.week.sessions.map((s) => ({ weekday: s.weekday, start: s.startTime.slice(0, 5), end: s.endTime.slice(0, 5), type: s.type, roomId: "", trainerId: "" }));
-  // rule-policy: technical batch-at-first-student 2026-12-11 owner (BATCH-AT-FIRST-STUDENT): batch made with its first student, trainer and room picked then; no configurable value.
-  await masterWeekCall("save", { courseId: o.courseId, calendar: o.load, week: weekFromSessions(rows), units: cur?.units ?? [], days: cur?.days ?? {} });
+  if (o.load !== "voe") return;
+  const { data: cur } = await supabase.rpc("course_weekly_hours", { p_course: o.courseId, p_side: "voe" });
+  if (cur != null) return;
+  const mins = (t: string) => { const [h, m] = t.slice(0, 5).split(":").map(Number); return h * 60 + (m || 0); };
+  const total = o.week.sessions.reduce((n, s) => n + Math.max(0, mins(s.endTime) - mins(s.startTime)), 0) / 60;
+  const hours = Math.min(LOAD_HOURS.voe, total > 0 ? Math.round(total * 100) / 100 : LOAD_HOURS.voe);
+  const { error } = await supabase.rpc("course_voe_hours_set", { p_course: o.courseId, p_hours: hours });
+  if (error) throw new Error(friendlyDbError(error));
 }
 
 /** FEE-BEFORE-SETUP (owner 2026-12-12: "Without course fee don't allow wizard to go ahead"): whether the course has a tuition fee above 0

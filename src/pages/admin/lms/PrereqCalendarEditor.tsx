@@ -112,6 +112,10 @@ export default function PrereqCalendarEditor({ course, calendar, stepLabel, next
     return () => { live = false; };
   }, [course.id, calendar]);
 
+  // PREREQ-FOLLOWS-REGULAR (owner 2026-12-12: "Admin can't change prereq batch time it must follow unit"): the PreReq dates and order are
+  // worked out from the units and the master calendar; shown, not edited.
+  // rule-policy: technical prereq-follows-regular 2026-12-12 owner (PREREQ-FOLLOWS-REGULAR): PreReq dates follow the units; no configurable value.
+  const datesEditable = false;
   const lastEnd = rows.reduce((m, r) => (r.endDate > m ? r.endDate : m), "");
   const firstCycle = rows.filter((r) => r.cycle === 1);
   const runStart = firstCycle.reduce((m, r) => (!m || r.startDate < m ? r.startDate : m), "");
@@ -188,16 +192,16 @@ export default function PrereqCalendarEditor({ course, calendar, stepLabel, next
         <div className="overflow-x-auto rounded-lg border border-background-200">
           <table className="w-full min-w-[560px] text-left text-sm"><thead className="bg-background-100 text-xs uppercase text-foreground-500"><tr>
               {/* // rule-policy: technical prereq-dates-order 2026-12-02 owner (PREREQ-DATES-ORDER): editable PreReq unit dates and order; fixed, no configurable value. */}
-            <th className="px-2 py-1.5">#</th><th className="px-2 py-1.5">Unit</th><th className="px-2 py-1.5 text-right">Your RTO hours</th><th className="px-2 py-1.5 text-right">Weeks</th><th className="px-2 py-1.5">Start</th><th className="px-2 py-1.5">End</th>{canEdit ? <th /> : null}</tr></thead>
+            <th className="px-2 py-1.5">#</th><th className="px-2 py-1.5">Unit</th><th className="px-2 py-1.5 text-right">Your RTO hours</th><th className="px-2 py-1.5 text-right">Weeks</th><th className="px-2 py-1.5">Start</th><th className="px-2 py-1.5">End</th>{datesEditable ? <th /> : null}</tr></thead>
             <tbody>{(firstCycle.length ? firstCycle : units.map((u) => ({ ...u, hours: null, weeks: 0, startDate: "", endDate: "", cycle: 1 }))).map((r, i, all) => <tr key={r.unitId} className="border-t border-background-100">
               <td className="px-2 py-1.5 text-foreground-500">{i + 1}</td>
               <td className="px-2 py-1.5"><b>{r.code}</b> <span className="text-xs text-foreground-500">{r.name}</span></td>
               <td className="px-2 py-1.5 text-right">{r.hours ?? "—"}</td><td className="px-2 py-1.5 text-right">{r.weeks ? Number(r.weeks) : "—"}</td>
-              <td className="whitespace-nowrap px-2 py-1">{canEdit && r.startDate ? <BreakDateField label={`Start date for ${r.code}`} value={r.startDate} disabled={busy} breaks={breaks} breakNote="a unit cannot start in a term break"
+              <td className="whitespace-nowrap px-2 py-1">{datesEditable && r.startDate ? <BreakDateField label={`Start date for ${r.code}`} value={r.startDate} disabled={busy} breaks={breaks} breakNote="a unit cannot start in a term break"
                 onChange={(d) => moveUnitTo(r as PlanRow, "start", d)} /> : r.startDate ? shortDate(r.startDate) : "—"}</td>
-              <td className="whitespace-nowrap px-2 py-1">{canEdit && r.endDate ? <BreakDateField label={`End date for ${r.code}`} value={r.endDate} disabled={busy} breaks={breaks} breakNote="a unit cannot end in a term break"
+              <td className="whitespace-nowrap px-2 py-1">{datesEditable && r.endDate ? <BreakDateField label={`End date for ${r.code}`} value={r.endDate} disabled={busy} breaks={breaks} breakNote="a unit cannot end in a term break"
                 onChange={(d) => moveUnitTo(r as PlanRow, "end", d)} /> : r.endDate ? shortDate(r.endDate) : "—"}</td>
-              {canEdit ? <td className="whitespace-nowrap px-1 py-1.5 text-right">
+              {datesEditable ? <td className="whitespace-nowrap px-1 py-1.5 text-right">
                 <button type="button" disabled={busy || i === 0 || !firstCycle.length} onClick={() => moveUnit(i, -1)} aria-label={`Move ${r.code} up`} className="rounded p-1 text-foreground-700 hover:bg-background-200 disabled:opacity-30"><i className="ri-arrow-up-line" aria-hidden="true" /></button>
                 <button type="button" disabled={busy || i === all.length - 1 || !firstCycle.length} onClick={() => moveUnit(i, 1)} aria-label={`Move ${r.code} down`} className="rounded p-1 text-foreground-700 hover:bg-background-200 disabled:opacity-30"><i className="ri-arrow-down-line" aria-hidden="true" /></button>
               </td> : null}</tr>)}</tbody></table>

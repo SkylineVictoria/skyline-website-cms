@@ -299,7 +299,17 @@ export default function QuickCalendarsSetup({ course, stepLabel, onDone, onDetai
   const finish = async () => {
     setError("");
     try {
-      if (weeksDirty) await saveWeeks();
+      // EMPTY-WEEK-IS-DEFAULT (AUR30620, 2026-12-12): a weekly timetable left empty "stays Mon–Fri" as the card says, so it is saved as that
+      // default week now; before, nothing was saved and Finish stopped with "Set the CoE and VoE batch week first".
+      // rule-policy: technical empty-week-is-default 2026-12-12 owner (WEEKLY-IS-BATCH-WEEK): an empty week is the card's default week; no configurable value.
+      const unsaved = shownCals.filter((c) => !(weeks[c.cal] ?? []).length && !(weekSets[c.cal]?.week && sessionsOf(weekSets[c.cal]!.week!).length));
+      if (unsaved.length) {
+        const filled = { ...weeks };
+        // rule-policy: technical empty-week-is-default 2026-12-12 owner (WEEKLY-IS-BATCH-WEEK): an empty week is the card's default week; no configurable value.
+        for (const c of unsaved) filled[c.cal] = sessionsOf(defaultWeekFor(c.cal)).map((x) => ({ ...x, roomId: "", trainerId: "" }));
+        setWeeks(filled);
+        await saveWeeksOf(filled);
+      } else if (weeksDirty) await saveWeeks();
       onDone();
     } catch (e) { setError(e instanceof Error ? e.message : "The weekly timetables were not saved."); } finally { setBusy(""); }
   };

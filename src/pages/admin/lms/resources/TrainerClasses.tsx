@@ -21,7 +21,8 @@ export default function TrainerClasses({ classes, available, weekLabel, canEdit,
   const [cantRun, setCantRun] = useState("");
   const today = todayIso(), now = nowTime();
   const list = [...classes].sort((a, b) => (a.date + a.start).localeCompare(b.date + b.start));
-  const teaching = list.filter((c) => !c.tentative).reduce((s, c) => s + classHours(c), 0);
+  // rule-policy: technical no-sharing-left 2026-12-12 owner (NO-SHARING-LEFT): busy means busy, nothing is shared or tentative; display only, no configurable value.
+  const teaching = list.reduce((s, c) => s + classHours(c), 0);
   const days = [...new Set(list.map((c) => c.date))];
   const upcoming = (c: WeekClass) => c.date > today || (c.date === today && c.start > now);
 
@@ -45,13 +46,13 @@ export default function TrainerClasses({ classes, available, weekLabel, canEdit,
     {!list.length ? <p className="rounded-xl border border-dashed border-background-300 px-3 py-6 text-center text-sm text-foreground-600">No classes allocated in this week.</p>
       : days.map((d) => <section key={d} aria-label={dayName(d)}>
         <h3 className={`mb-1.5 text-sm font-bold ${d === today ? "text-primary-700" : "text-foreground-900"}`}>{dayName(d)}{d === today ? " · today" : ""}</h3>
-        <ul className="space-y-1.5">{list.filter((c) => c.date === d).map((c) => <li key={c.id} className={`rounded-xl border p-2.5 ${c.tentative ? "border-dashed border-amber-300 bg-amber-50/50" : "border-background-200 bg-white"}`} data-testid="trainer-class">
+        <ul className="space-y-1.5">{list.filter((c) => c.date === d).map((c) => <li key={c.id} className="rounded-xl border border-background-200 bg-white p-2.5" data-testid="trainer-class">
           <div className="flex flex-wrap items-start gap-2">
             <span className="w-24 shrink-0 text-xs font-semibold tabular-nums text-foreground-700">{clock(c.start)}–{clock(c.end)}<br /><span className="font-normal text-foreground-500">{fmtH(classHours(c))}</span></span>
             <span className="min-w-0 flex-1">
               <b className="block truncate text-foreground-950">{c.unitCode ?? c.courseCode}{c.unitName ? ` · ${c.unitName}` : ""}</b>
               <span className="block truncate text-xs text-foreground-600">{c.cohortName ?? c.batch} · {c.room ?? "No room"} · {c.students} student{c.students === 1 ? "" : "s"}</span>
-              <span className={`mt-1 inline-block rounded-full px-2 py-0.5 text-[11px] font-semibold ring-1 ${KIND_STYLE[c.kind].soft}`}>{KIND_STYLE[c.kind].label}{c.tentative ? " · pencilled" : ""}</span>
+              <span className={`mt-1 inline-block rounded-full px-2 py-0.5 text-[11px] font-semibold ring-1 ${KIND_STYLE[c.kind].chip}`}>{KIND_STYLE[c.kind].label}</span>
             </span>
           </div>
           <div className="mt-2 flex flex-wrap gap-1.5">

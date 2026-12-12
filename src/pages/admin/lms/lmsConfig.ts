@@ -61,7 +61,7 @@ export const LMS_MENU: readonly LmsMenuEntry[] = [
   // RESOURCE-CALENDAR (owner 2026-12-03): every class by room, trainer or batch, with what needs fixing.
   // rule-policy: technical resource-calendar 2026-12-03 owner (RESOURCE-CALENDAR): the Resource calendar page; fixed, no configurable value.
   { id: "resource-calendar", label: "Resource calendar", route: "/admin/lms/resource-calendar", icon: "ri-calendar-schedule-line", dependencies: [] },
-  // SLOT-STATES (owner, 2026-12-07): Resources › Availability, one room's or trainer's Booked / Shared / Free time.
+  // SLOT-STATES (owner, 2026-12-07): Resources › Availability, one room's or trainer's Booked / Free time.
   // rule-policy: technical slot-states 2026-12-07 owner (SLOT-STATES): the Availability page; fixed, no configurable value.
   { id: "slot-availability", label: "Availability", route: "/admin/lms/slot-availability", icon: "ri-layout-row-line", dependencies: [] },
   // RESOURCES-GROUP (owner, 2026-12-04): Resources › Trainers.

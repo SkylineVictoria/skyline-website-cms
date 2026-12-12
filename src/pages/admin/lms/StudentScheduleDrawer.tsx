@@ -16,7 +16,7 @@ import { useToast } from "@/pages/admin/components/toastContext";
 type Item = { kind: "prereq" | "regular" | "catch_up" | "waiting"; unitId?: string; code?: string; name?: string; start: string | null; end: string | null;
   batch?: string; status?: string; done?: boolean; label?: string; note?: string };
 type ClassRow = { id: string; unit_batch_id: string | null; unit_id: string | null; session_date: string; start_time: string; end_time: string;
-  room_id: string | null; trainer_id: string | null; soft: boolean; status: string };
+  room_id: string | null; trainer_id: string | null; status: string };
 
 const clock = (t: string) => { const m = toMin(t.slice(0, 5)); const h = Math.floor(m / 60), mm = m % 60; return `${h % 12 || 12}${mm ? `:${String(mm).padStart(2, "0")}` : ""}${h < 12 ? "am" : "pm"}`; };
 const fmt = (d: string | null) => (d ? new Date(`${d}T00:00:00`).toLocaleDateString("en-AU", { day: "numeric", month: "short", year: "numeric" }) : "—");
@@ -65,7 +65,7 @@ export default function StudentScheduleDrawer({ enrolmentId, studentId, name, nu
       ]);
       if (!live) return;
       setUnitOfPlace(Object.fromEntries(((ub.data ?? []) as { id: string; unit_id: string }[]).map((x) => [x.id, String(x.unit_id)])));
-      setClasses(((cs.data ?? []) as ClassRow[]).filter((c) => !c.soft));
+      setClasses((cs.data ?? []) as ClassRow[]);
       setRooms(Object.fromEntries(((rm.data ?? []) as { id: string; name: string }[]).map((x) => [x.id, x.name])));
       setStaff(Object.fromEntries(st.map((x) => [x.id, x.name])));
       // the unit running today opens by itself (else the next one)

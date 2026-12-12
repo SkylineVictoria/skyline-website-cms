@@ -1,4 +1,4 @@
-// AUTO-TRAINER (owner, 2026-12-08): what happened when a pencilled batch was booked because its first student joined (lms_audit_log
+// AUTO-TRAINER (owner, 2026-12-08): what happened when a batch was booked because its first student joined (lms_audit_log
 // batch_resources_confirmed), in words: "Booked when the first student joined: N classes · X rooms moved · Y trainers replaced · Z need a
 // fix", with the date of each class still to fix and a Fix link that opens that class's reschedule popup over this screen.
 // rule-policy: technical auto-trainer 2026-12-08 owner (AUTO-TRAINER): display of the audit entry; no configurable value.
@@ -19,7 +19,7 @@ export default function BatchResourcesNote({ batchId, onFixed }: { batchId: stri
   const [missing, setMissing] = useState<{ room: Set<string>; trainer: Set<string> } | null>(null);
   const load = useCallback(() => {
     void supabase.rpc("batch_resources_classes", { p_batch: batchId }).then(({ data }) => {
-      const cls = ((data as { classes?: { id: string; room_id: string | null; trainer_id: string | null; soft: boolean }[] } | null)?.classes ?? []).filter((c) => !c.soft);
+      const cls = ((data as { classes?: { id: string; room_id: string | null; trainer_id: string | null }[] } | null)?.classes ?? []);
       setMissing({ room: new Set(cls.filter((c) => !c.room_id).map((c) => c.id)), trainer: new Set(cls.filter((c) => !c.trainer_id).map((c) => c.id)) });
     });
     void supabase.from("lms_audit_log").select("at, after").eq("action", "batch_resources_confirmed").eq("entity_id", batchId).order("at", { ascending: false }).limit(1)

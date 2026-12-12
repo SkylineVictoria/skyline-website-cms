@@ -8,7 +8,6 @@ import { createPortal } from "react-dom";
 import { toMin, WEEK_DAYS, type WeekAvailability, type WeekRow } from "@/pages/admin/lib/weekClasses";
 import { type CourseRef } from "@/pages/admin/lib/courseTrainers";
 import { useCourseOnly } from "@/pages/admin/lib/courseLocations";
-import { TENTATIVE_TIP } from "@/pages/admin/lib/tentative";
 import { useOverlayRoot } from "@/router/recordDrawerCore";
 
 const BLOCKS = [
@@ -19,9 +18,6 @@ const BLOCKS = [
 const BLOCK_HOURS = 4;
 type Pick = { day: number; block: number; roomId: string; trainerId: string };
 const keyOf = (day: number, block: number) => `${day}-${block}`;
-// SHARED-COLOUR (owner 2026-12-08): a picked block whose room or trainer is pencilled (shared with a tentative class) shows in violet.
-const SHARED_ON = "data-[shared=1]:border-violet-600 data-[shared=1]:bg-violet-600";
-const SHARED_ROW = "bg-violet-50";
 
 // rule-policy: technical resources-follow-students 2026-12-08 owner (RESOURCES-FOLLOW-STUDENTS): days and times only, rooms and trainers given when students join; no configurable value.
 export default function WeekPickDialog({ av, target, kindLabel, current, onUse, onClose, course, timesOnly = false }: {
@@ -63,10 +59,6 @@ export default function WeekPickDialog({ av, target, kindLabel, current, onUse, 
   const setPick = (p: Pick, patch: Partial<Pick>) => setPicks(picks.map((x) => (x === p ? { ...x, ...patch } : x)));
   const roomOk = (p: Pick) => !!p.roomId && freeRooms(p.day, p.block).some((r) => r.id === p.roomId);
   const trainerOk = (p: Pick) => !!p.trainerId && freeStaff(p.day, p.block).some((t) => t.id === p.trainerId);
-  const span = (bi: number) => [toMin(BLOCKS[bi].start), toMin(BLOCKS[bi].end)] as const;
-  const roomShared = (day: number, bi: number, id: string) => !!id && av.pencilled("room", id, day, ...span(bi));
-  const trainerShared = (day: number, bi: number, id: string) => !!id && av.pencilled("trainer", id, day, ...span(bi));
-  const pickShared = (p: Pick) => roomShared(p.day, p.block, p.roomId) || trainerShared(p.day, p.block, p.trainerId);
   const missing = timesOnly ? 0 : picks.filter((p) => !roomOk(p) || !trainerOk(p)).length;
   const why = !av.loaded ? "Reading Bookings…" : hours < target ? `Pick ${target - hours} h more (${(target - hours) / BLOCK_HOURS} block${target - hours === BLOCK_HOURS ? "" : "s"}).` : missing ? `Pick a room and trainer for ${missing} block${missing === 1 ? "" : "s"}.` : "";
   const use = () => {
@@ -93,33 +85,31 @@ export default function WeekPickDialog({ av, target, kindLabel, current, onUse, 
               <th className="px-1 py-1 text-left align-top font-semibold text-foreground-800">{b.label}<span className="block font-normal text-foreground-500">{b.text}</span></th>
               {WEEK_DAYS.map((d, k) => {
                 const day = k + 1, on = picks.some((p) => p.day === day && p.block === bi), ok = free[keyOf(day, bi)];
-                const mine = picks.find((p) => p.day === day && p.block === bi), shared = !!mine && pickShared(mine);
                 if (!ok && !on) return <td key={d} className="p-0.5"><div className="flex h-11 items-center justify-center rounded-md bg-background-100 text-[11px] text-foreground-400" title="No room or trainer free then">Not free</div></td>;
                 return <td key={d} className="p-0.5"><button type="button" aria-pressed={on} disabled={!on && full} onClick={() => toggle(day, bi)} data-testid={`week-pick-${day}-${b.key}`}
-                  title={shared ? TENTATIVE_TIP : !on && full ? `The week already has ${target} h` : undefined} data-shared={shared ? "1" : undefined}
-                  // rule-policy: technical shared-colour 2026-12-08 owner (SHARED-COLOUR): shared picks shown in violet; display only, no configurable value.
-                  className={`${SHARED_ON} flex h-11 w-full items-center justify-center gap-1 rounded-md border text-[11px] font-semibold transition ${on ? "border-primary-600 bg-primary-600 text-white" : "border-dashed border-primary-300 bg-white text-primary-800 hover:bg-primary-50 disabled:cursor-not-allowed disabled:border-background-200 disabled:text-foreground-300"}`}>
-                  {on ? <><i className="ri-check-line" aria-hidden="true" />{BLOCK_HOURS} h</> : "+ Free"}{shared && <span aria-hidden="true">✎</span>}</button></td>;
+                  title={!on && full ? `The week already has ${target} h` : undefined}
+                  // rule-policy: technical no-sharing-left 2026-12-12 owner (NO-SHARING-LEFT): busy means busy, nothing is shared or tentative; display only, no configurable value.
+                  className={`flex h-11 w-full items-center justify-center gap-1 rounded-md border text-[11px] font-semibold transition ${on ? "border-primary-600 bg-primary-600 text-white" : "border-dashed border-primary-300 bg-white text-primary-800 hover:bg-primary-50 disabled:cursor-not-allowed disabled:border-background-200 disabled:text-foreground-300"}`}>
+                  {on ? <><i className="ri-check-line" aria-hidden="true" />{BLOCK_HOURS} h</> : "+ Free"}</button></td>;
               })}
             </tr>)}</tbody>
           </table>
           {timesOnly ? null : <p className="mt-1.5 flex flex-wrap items-center gap-3 text-[11px] text-foreground-600">
             <span className="inline-flex items-center gap-1"><span className="inline-block h-3 w-3 rounded-sm bg-primary-600" aria-hidden="true" />Picked, free</span>
-            <span className="inline-flex items-center gap-1" title={TENTATIVE_TIP}><span className="inline-block h-3 w-3 rounded-sm bg-violet-600" aria-hidden="true" />Picked, shared (pencilled in by another course, may be taken)</span>
           </p>}
         </div>}
         {picks.length && !timesOnly ? <section>
           <h3 className="mb-1.5 text-xs font-semibold uppercase tracking-wide text-foreground-500">Room and trainer of each block (this course's, free then)</h3>
           <ul className="divide-y divide-background-100 rounded-lg border border-background-200">
             {picks.map((p) => {
-              const rooms = freeRooms(p.day, p.block), staff = freeStaff(p.day, p.block), shared = pickShared(p);
-              // rule-policy: technical shared-colour 2026-12-08 owner (SHARED-COLOUR): shared picks shown in violet; display only, no configurable value.
-              return <li key={keyOf(p.day, p.block)} className={`grid items-center gap-2 px-3 py-2 sm:grid-cols-[9rem_1fr_1fr_auto] ${shared ? SHARED_ROW : ""}`} data-shared={shared ? "1" : undefined}>
-                <span className="text-sm font-semibold text-foreground-900">{WEEK_DAYS[p.day - 1]} {BLOCKS[p.block].text}{shared && <span className="block text-[11px] font-semibold text-violet-700" title={TENTATIVE_TIP}>✎ Shared · may be taken</span>}</span>
+              const rooms = freeRooms(p.day, p.block), staff = freeStaff(p.day, p.block);
+              return <li key={keyOf(p.day, p.block)} className="grid items-center gap-2 px-3 py-2 sm:grid-cols-[9rem_1fr_1fr_auto]">
+                // rule-policy: technical no-sharing-left 2026-12-12 owner (NO-SHARING-LEFT): busy means busy, nothing is shared or tentative; display only, no configurable value.
+                <span className="text-sm font-semibold text-foreground-900">{WEEK_DAYS[p.day - 1]} {BLOCKS[p.block].text}</span>
                 <select aria-label={`Room for ${WEEK_DAYS[p.day - 1]} ${BLOCKS[p.block].label}`} className={`${sel} ${roomOk(p) ? "" : "border-red-400"}`} value={roomOk(p) ? p.roomId : ""} onChange={(e) => setPick(p, { roomId: e.target.value })}>
-                  <option value="">Pick a room</option>{rooms.map((r) => <option key={r.id} value={r.id} title={roomShared(p.day, p.block, r.id) ? TENTATIVE_TIP : undefined}>{r.name}{roomShared(p.day, p.block, r.id) ? " ✎ Shared · may be taken" : ""}</option>)}</select>
+                  <option value="">Pick a room</option>{rooms.map((r) => <option key={r.id} value={r.id}>{r.name}</option>)}</select>
                 <select aria-label={`Trainer for ${WEEK_DAYS[p.day - 1]} ${BLOCKS[p.block].label}`} className={`${sel} ${trainerOk(p) ? "" : "border-red-400"}`} value={trainerOk(p) ? p.trainerId : ""} onChange={(e) => setPick(p, { trainerId: e.target.value })}>
-                  <option value="">Pick a trainer</option>{staff.map((t) => <option key={t.id} value={t.id} title={trainerShared(p.day, p.block, t.id) ? TENTATIVE_TIP : undefined}>{t.name}{trainerShared(p.day, p.block, t.id) ? " ✎ Shared · may be taken" : ""}</option>)}</select>
+                  <option value="">Pick a trainer</option>{staff.map((t) => <option key={t.id} value={t.id}>{t.name}</option>)}</select>
                 <button type="button" onClick={() => toggle(p.day, p.block)} className="text-xs font-semibold text-red-700 hover:underline">Remove</button>
               </li>;
             })}

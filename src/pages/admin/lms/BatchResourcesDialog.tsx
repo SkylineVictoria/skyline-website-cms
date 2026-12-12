@@ -45,7 +45,7 @@ export default function BatchResourcesDialog({ batchId, sessionId, title, only, 
     let live = true;
     // BATCH-DRAWER (owner 2026-12-09): through batch_resources_classes (no table access for the browser; the direct read got 403).
     supabase.rpc("batch_resources_classes", { p_batch: batchId })
-      .then(({ data }) => { if (live) setClasses((((data as { classes?: (Cls & { soft: boolean })[] } | null)?.classes) ?? []).filter((c) => !c.soft).slice(0, 400)); });
+      .then(({ data }) => { if (live) setClasses((((data as { classes?: Cls[] } | null)?.classes) ?? []).slice(0, 400)); });
     return () => { live = false; };
   }, [batchId]);
 

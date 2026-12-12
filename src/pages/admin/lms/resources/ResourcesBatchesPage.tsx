@@ -3,7 +3,7 @@
 // its sessions delivered, its students and its name and seats. New batches are made from their cohort, opened in a popup too.
 // rule-policy: technical resources-group 2026-12-04 owner (RESOURCES-GROUP): batches from cohorts_overview and the existing batch actions; no configurable value.
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { useDataChanged, useDataVersion } from "@/lib/liveData";
+import { useDataChanged } from "@/lib/liveData";
 import { Modal, SidePopups } from "@/pages/admin/components/ui";
 import Drawer from "@/components/ui/Drawer";
 import { useNavigate } from "react-router-dom";
@@ -14,8 +14,7 @@ import BatchDelivery from "@/pages/admin/lms/BatchDelivery";
 import BatchStudentsDialog from "@/pages/admin/lms/BatchStudentsDialog";
 import CohortsPage from "@/pages/admin/lms/CohortsPage";
 import { supabase } from "@/pages/admin/lib/supabase";
-import { addDays, daysBetween, rto, shortDate, todayIso } from "@/pages/admin/lib/rto";
-import { HoldBadge, loadRcClasses } from "@/pages/admin/lib/tentative";
+import { daysBetween, rto, shortDate, todayIso } from "@/pages/admin/lib/rto";
 import { Banner, Chips, Empty, Meter, PopupTabs, ResourceHeader, ResourceTable, SearchBox, Toolbar, field, ghostBtn, label, primaryBtn, rowCls } from "./kit";
 
 interface Batch {
@@ -54,20 +53,6 @@ export default function ResourcesBatchesPage() {
   const navigate = useNavigate();
   const [students, setStudents] = useState<Batch | null>(null);
   const [cohorts, setCohorts] = useState(false);
-  // SOFT-HOLD-UI (owner, 2026-12-07): Tentative while every coming class of the batch is soft (no students: room and trainer not held), Booked once
-  // confirmed; read from the classes of the next 93 days (resource_calendar). Batches with no coming class show neither.
-  // rule-policy: technical soft-hold-ui 2026-12-07 owner (SOFT-HOLD-UI): the batch badge follows the database's soft flag; no configurable value.
-  const [hold, setHold] = useState<Record<string, boolean>>({});
-  const dataVersion = useDataVersion();
-  useEffect(() => {
-    const from = todayIso();
-    void loadRcClasses(from, addDays(from, 92)).then((list) => {
-      const m: Record<string, boolean> = {};
-      for (const c of list) if (c.cohortId) m[c.cohortId] = (m[c.cohortId] ?? true) && !!c.tentative;
-      setHold(m);
-    }).catch(() => undefined);
-  }, [dataVersion]);
-
   const load = useCallback(async () => {
     const { data, error: e } = await supabase.rpc("cohorts_overview");
     if (e) throw new Error(e.message);
@@ -110,8 +95,7 @@ export default function ResourcesBatchesPage() {
         onClick={(e) => { e.stopPropagation(); navigate(`/admin/lms/batch/${b.id}`); }}>
         <span className={`h-7 w-1.5 shrink-0 rounded-full ${KIND[k].bar}`} aria-hidden="true" /><b className="max-w-[16rem] truncate text-foreground-950">{b.name}</b></button></td>
       <td className="px-3 py-2" onClick={go("week")}><span className="flex flex-wrap items-center gap-1">
-        <span className={`whitespace-nowrap rounded-full px-2 py-0.5 text-[11px] font-semibold ring-1 ${KIND[k].chip}`}>{KIND[k].label}</span>
-        {b.id in hold ? <HoldBadge tentative={hold[b.id]} /> : null}</span></td>
+        <span className={`whitespace-nowrap rounded-full px-2 py-0.5 text-[11px] font-semibold ring-1 ${KIND[k].chip}`}>{KIND[k].label}</span></span></td>
       <td className="max-w-[14rem] truncate px-3 py-2 text-xs text-foreground-700" onClick={(e) => e.stopPropagation()}>{b.courseId
         ? <button type="button" className="truncate text-left hover:underline" title={`Open the course setup: ${b.courseName ?? ""}`} onClick={() => navigate(`/admin/lms/courses?course=${encodeURIComponent(b.courseId as string)}`)}>
             <b className="text-foreground-900">{b.courseCode}</b> {b.courseName ?? ""}</button> : "No course"}</td>

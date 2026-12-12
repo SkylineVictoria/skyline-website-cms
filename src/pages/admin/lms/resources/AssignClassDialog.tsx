@@ -86,7 +86,7 @@ export default function AssignClassDialog({ staffId, name, date: firstDate, cour
                 <input type="radio" name="assign-class" className="mt-1" checked={pick?.id === c.id} onChange={() => setPick(c)} />
                 <span className="min-w-0 flex-1"><b className="block truncate">{clock(c.start)}–{clock(c.end)} · {c.unitCode ?? c.courseCode}{c.unitName ? ` ${c.unitName}` : ""}</b>
                   <span className="block truncate text-xs text-foreground-600">{c.cohortName ?? c.batch} · {c.room ?? "No room"} · {c.students} student{c.students === 1 ? "" : "s"} · {fmtH(classHours(c))}</span>
-                  <span className="mt-0.5 flex flex-wrap gap-1"><span className={`rounded-full px-1.5 text-[11px] font-semibold ring-1 ${KIND_STYLE[c.kind].soft}`}>{KIND_STYLE[c.kind].label}</span>
+                  <span className="mt-0.5 flex flex-wrap gap-1"><span className={`rounded-full px-1.5 text-[11px] font-semibold ring-1 ${KIND_STYLE[c.kind].chip}`}>{KIND_STYLE[c.kind].label}</span>
                     {c.trainers.length ? <span className="rounded-full bg-background-100 px-1.5 text-[11px] text-foreground-700">replaces {c.trainers.map((t) => t.name).join(", ")}</span>
                       : <span className="rounded-full bg-red-50 px-1.5 text-[11px] font-semibold text-red-800 ring-1 ring-red-200">No trainer</span>}</span></span>
               </label></li>)}</ul>}

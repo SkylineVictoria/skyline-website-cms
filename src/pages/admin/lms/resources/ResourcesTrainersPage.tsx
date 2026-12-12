@@ -9,7 +9,6 @@ import AssignClassDialog from "./AssignClassDialog";
 import CourseDrawer from "./CourseDrawer";
 import { asmAdmin } from "@/lib/assessment/api";
 import type { WeekClass } from "./kit";
-import LmsUnitBatchesPage from "@/pages/admin/lms/LmsUnitBatchesPage";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { useDataChanged } from "@/lib/liveData";
 import { Modal, SidePopups } from "@/pages/admin/components/ui";
@@ -65,7 +64,6 @@ export default function ResourcesTrainersPage() {
   const [courseFor, setCourseFor] = useState<{ courseId: string; trainer: { id: string; name: string } } | null>(null);
   const [assign, setAssign] = useState<{ date: string; takeOff?: WeekClass } | null>(null);
   // SLOT-STATES: "Book anyway" on a shared slot opens the catch-up batches (where a class is booked); the database confirms the trainer.
-  const [booking, setBooking] = useState(false);
   const [isTrainer, setIsTrainer] = useState<Record<string, boolean>>({});
   const [mine, setMine] = useState<Record<string, StaffCourse[]>>({});
   const [courseList, setCourseList] = useState<RtoCourse[]>([]);
@@ -141,14 +139,13 @@ export default function ResourcesTrainersPage() {
   const shown = trainers.filter((t) => (status === "all" || (status === "nocourses" ? noCourses(t.id) : statusOf(t.id) === status)) && (!q || t.name.toLowerCase().includes(q) || (t.email ?? "").toLowerCase().includes(q)));
   const count = (s: Exclude<Status, "all" | "nocourses">) => trainers.filter((t) => statusOf(t.id) === s).length;
   // rule-policy: technical resources-group 2026-12-04 owner (RESOURCES-GROUP): display of existing data and actions; no configurable value.
-  // SOFT-HOLD-UI: tentative classes hold no trainer time.
-  const teachHours = classes.filter((c) => !c.tentative).reduce((s, c) => s + classHours(c) * (c.trainers.length ? 1 : 0), 0);
+  const teachHours = classes.reduce((s, c) => s + classHours(c) * (c.trainers.length ? 1 : 0), 0);
   const noTrainer = classes.filter((c) => !c.trainers.length).length;
   const current = trainers.find((t) => t.id === open?.id) ?? null;
 
   const info = (t: BookingTrainer) => {
     // rule-policy: technical resources-group 2026-12-04 owner (RESOURCES-GROUP): display of existing data and actions; no configurable value.
-    const list = byTrainer.get(t.id) ?? [], used = list.filter((c) => !c.tentative).reduce((s, c) => s + classHours(c), 0), cap = openH(t.id);
+    const list = byTrainer.get(t.id) ?? [], used = list.reduce((s, c) => s + classHours(c), 0), cap = openH(t.id);
     const off = offNow(t.id), live = teachingNow(t.id), next = nextClass(t.id), later = nextOff(t.id);
     const st = statusOf(t.id);
     const pill = off ? ["bg-rose-50 text-rose-800 ring-rose-200", "Off today"] : live ? ["bg-primary-50 text-primary-800 ring-primary-200", "Teaching now"]
@@ -235,7 +232,7 @@ export default function ResourcesTrainersPage() {
       <PopupTabs value={open.tab} onChange={(tab) => setOpen({ ...open, tab })} tabs={[{ id: "slots", label: "Availability", icon: "ri-layout-row-line" }, { id: "classes", label: "Classes", icon: "ri-list-check-2" }, { id: "week", label: week.thisWeek ? "This week" : "That week", icon: "ri-calendar-line" },
         // rule-policy: technical resources-group 2026-12-04 owner (RESOURCES-GROUP): display of existing data and actions; no configurable value.
         { id: "hours", label: "Hours & time off", icon: "ri-time-line" }]} />
-      {open.tab === "slots" ? <AvailabilityTimeline key={current.id} kind="trainer" id={current.id} onBook={() => setBooking(true)} reload={slotsKey} onSetDay={canEdit ? setDayFor : undefined} />
+      {open.tab === "slots" ? <AvailabilityTimeline key={current.id} kind="trainer" id={current.id} reload={slotsKey} onSetDay={canEdit ? setDayFor : undefined} />
         : open.tab === "classes" ? <TrainerClasses classes={byTrainer.get(current.id) ?? []} available={openH(current.id)} weekLabel={week.label} canEdit={canEdit}
           // rule-policy: technical trainer-classes-here 2026-12-10 owner (TRAINER-CLASSES-HERE): display and existing actions; no configurable value.
           onShift={week.shift} onSetHours={() => setOpen({ ...open, tab: "hours" })} onChanged={(m) => { setNotice(m); void week.reload(); setSlotsKey((k) => k + 1); }}
@@ -263,6 +260,5 @@ export default function ResourcesTrainersPage() {
       goes={["Their staff record, onboarding, offers, documents and employment", "Their time, leave and timesheet records, and documents they signed (files included)",
         "Their sign-in account, unless they also use the CMS or the portal", "Classes they were on show \"No trainer\" until one is picked", "To keep someone, pick their courses or make them inactive instead"]}
       busy={deleteBusy} error={deleteError} onCancel={() => setDeleting(null)} onConfirm={() => void deleteNow()} /> : null}
-    {booking ? <Modal open title="Book a class: catch-up batches" width="max-w-6xl" onClose={() => setBooking(false)}><LmsUnitBatchesPage type="catchup" /></Modal> : null}
   </div></SidePopups>;
 }

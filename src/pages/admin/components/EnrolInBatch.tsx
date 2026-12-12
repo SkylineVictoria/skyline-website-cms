@@ -49,7 +49,7 @@ const weekText = (w: BatchSession[]) => {
 // ENROL-DEFAULT-BATCH (owner, 2026-12-07: "on Activate it should not run in a circle; tell the user no Regular batch with a timetable was
 // found; if one is found select it by default; with more than one show them with a small calendar icon to see its schedule and students,
 // in a drawer, not a popup; a disabled batch can't show the master calendar"): only an active Regular batch with a free seat and a weekly
-// timetable is ready to take the student; the first ready one is picked; the others wait under "Not ready" with Activate.
+// timetable is ready to take the student; the first ready one is picked; the others wait under "Not ready" (NO-SHARING-LEFT 2026-12-12: no manual Activate / Disable; the database switches a batch on and off with its students).
 // rule-policy: technical enrol-default-batch 2026-12-07 owner (ENROL-DEFAULT-BATCH): ready = active, a free seat and (Regular) a weekly timetable; layout and wording only, no configurable value.
 const hasWeek = (b: PickBatch) => b.week.length > 0;
 // rule-policy: technical enrol-default-batch 2026-12-07 owner (ENROL-DEFAULT-BATCH): ready = active, a free seat and (Regular) a weekly timetable; layout and wording only, no configurable value.
@@ -61,8 +61,8 @@ const ready = (b: PickBatch, needWeek: boolean, canWait = false) => b.active && 
 const notReady = (b: PickBatch, needWeek: boolean, canWait = false) => (!b.active ? "Disabled" : full(b) && !canWait ? "Full" : needWeek && !hasWeek(b) ? "No timetable" : "");
 type Note = { id: string; text: string; tone: "error" | "info" };
 
-function BatchPicker({ kind, batches, picked, onPick, disabled, onActivate, toggling, onView, note, canWait = false }: { kind: "Regular" | "PreReq"; batches: PickBatch[]; picked: string;
-  onPick: (id: string) => void; disabled: boolean; onActivate: (b: PickBatch) => void; toggling: string; onView: (b: PickBatch) => void; note: Note | null; canWait?: boolean }) {
+function BatchPicker({ kind, batches, picked, onPick, disabled, onView, note, canWait = false }: { kind: "Regular" | "PreReq"; batches: PickBatch[]; picked: string;
+  onPick: (id: string) => void; disabled: boolean; onView: (b: PickBatch) => void; note: Note | null; canWait?: boolean }) {
   const needWeek = kind === "Regular";
   if (!batches.length) return <p className="text-xs text-foreground-500">This intake has no {kind} batch.</p>;
   const ok = batches.filter((b) => ready(b, needWeek, canWait));
@@ -85,9 +85,6 @@ function BatchPicker({ kind, batches, picked, onPick, disabled, onActivate, togg
         <span className={`shrink-0 rounded-full px-2 py-0.5 text-[11px] font-semibold ${full(b) ? "bg-red-100 text-red-800" : "bg-background-200 text-foreground-800"}`} title="Students in this batch / seats">
           <i className="ri-group-line mr-1" aria-hidden="true" />{b.filled}{b.allowed !== null ? ` / ${b.allowed}` : ""}</span>
         {why ? <span className="shrink-0 rounded-full bg-amber-100 px-2 py-0.5 text-[11px] font-semibold text-amber-900">{why}</span> : null}
-        {/* // rule-policy: technical enrol-default-batch 2026-12-07 owner (ENROL-DEFAULT-BATCH): a disabled batch is activated from its row; layout and wording only, no configurable value. */}
-        {!b.active ? <button type="button" disabled={disabled || !!toggling} onClick={() => onActivate(b)} data-testid="enrol-batch-activate"
-          className="shrink-0 rounded-md bg-primary-600 px-2 py-1 text-xs font-semibold text-white hover:bg-primary-700 disabled:opacity-50">{toggling === b.id ? "Activating…" : "Activate"}</button> : null}
         <button type="button" onClick={() => onView(b)} title="Schedule and students" aria-label={`${b.name}: schedule and students`} data-testid="enrol-batch-view"
           className="flex h-8 w-8 shrink-0 items-center justify-center rounded-md border border-background-300 bg-white text-primary-700 hover:bg-primary-50"><i className="ri-calendar-2-line text-base" aria-hidden="true" /></button>
       </div>
@@ -111,7 +108,7 @@ interface Member { enrolmentId: string; name: string; role: string; status: stri
 const ROLE: Record<string, string> = { home: "Home batch", add_on: "Unit place", guest: "Guest" };
 
 /** ENROL-DEFAULT-BATCH: a batch's weekly timetable, next units and students, in a drawer over the Enrol in batch dialog. */
-function BatchView({ batch, onClose, onDisable, busy }: { batch: PickBatch | null; onClose: () => void; onDisable: (b: PickBatch) => void; busy: boolean }) {
+function BatchView({ batch, onClose }: { batch: PickBatch | null; onClose: () => void }) {
   const [members, setMembers] = useState<Member[] | null>(null);
   const [error, setError] = useState("");
   const id = batch?.id ?? "";
@@ -134,8 +131,6 @@ function BatchView({ batch, onClose, onDisable, busy }: { batch: PickBatch | nul
     footer={batch ? <div className="flex items-center justify-between gap-2">
       <Link to={`/admin/lms/cohorts?batch=${encodeURIComponent(batch.id)}`} target="_blank" rel="noreferrer" className="text-sm font-semibold text-primary-700 hover:underline">
         <i className="ri-external-link-line mr-1" aria-hidden="true" />Open in Cohorts</Link>
-      {/* // rule-policy: technical enrol-default-batch 2026-12-07 owner (ENROL-DEFAULT-BATCH): Disable only without students (database: batch_set_active); wording only, no configurable value. */}
-      {batch.active ? <Button variant="outline" size="sm" disabled={busy || batch.filled > 0} title={batch.filled > 0 ? "Students are in this batch: move them first" : undefined} onClick={() => onDisable(batch)}>Disable this batch</Button> : null}
     </div> : undefined}>
     {batch ? <div className="space-y-4 text-sm" data-testid="enrol-batch-drawer">
       <p className="flex flex-wrap items-center gap-2 text-xs text-foreground-700">
@@ -189,7 +184,6 @@ export default function EnrolInBatch({ studentId, onDone, onProfile, open: opene
   // ENROL-PICK-BATCH: the side's batches and the admin's pick
   const [batches, setBatches] = useState<{ regular: PickBatch[]; prerequisite: PickBatch[] } | null>(null);
   const [regBatch, setRegBatch] = useState("");
-  const [toggling, setToggling] = useState("");
   const [batchKey, setBatchKey] = useState(0);
   const [loadingBatches, setLoadingBatches] = useState(false);
   const [note, setNote] = useState<Note | null>(null);
@@ -293,29 +287,6 @@ export default function EnrolInBatch({ studentId, onDone, onProfile, open: opene
     });
     return () => { live = false; };
   }, [open, side, batchKey]);
-  const setActive = async (b: PickBatch, active: boolean) => {
-    setToggling(b.id); setError(""); setNote(null);
-    // rule-policy: technical enrol-default-batch 2026-12-07 owner (ENROL-DEFAULT-BATCH): the spinner stops after 30 s whatever the answer, so Activate never spins on; no configurable value.
-    const slow = new Promise<"slow">((r) => setTimeout(() => r("slow"), 30000));
-    const res = await Promise.race([supabase.rpc("batch_set_active", { p_batch: b.id, p_active: active }), slow]);
-    setToggling("");
-    if (res === "slow") { setNote({ id: b.id, tone: "info", text: `${b.name} is taking long to ${active ? "activate" : "disable"}. Use Refresh batches in a moment to see whether it changed.` }); return false; }
-    if (res.error) { const m = friendlyDbError(res.error); setNote({ id: b.id, tone: "error", text: `${b.name} was not ${active ? "activated" : "disabled"}: ${m}` }); toast?.push(`${b.name} was not changed: ${m}`, "error"); return false; }
-    toast?.push(`${b.name} is now ${active ? "Active" : "Disabled"}.`, "success");
-    if (active) wantPick.current = b.id;
-    setBatchKey((k) => k + 1);
-    return true;
-  };
-  // ENROL-DEFAULT-BATCH: a Regular batch without a weekly timetable is not activated (the student could not be placed in it); the admin is told
-  // that no Regular batch with a timetable was found, and where to set one up.
-  const activate = (b: PickBatch, kind: "Regular" | "PreReq") => {
-    // rule-policy: technical enrol-default-batch 2026-12-07 owner (ENROL-DEFAULT-BATCH): a Regular batch needs a weekly timetable to take a student; wording only, no configurable value.
-    if (kind === "Regular" && !hasWeek(b)) {
-      setNote({ id: b.id, tone: "info", text: `${b.name} has no weekly timetable, so the student can't be placed in it even when it is active. No Regular batch with a timetable was found${batches?.regular.some((x) => ready(x, true, canWait)) ? " apart from the ones above" : ""}: set this batch's week in Cohorts (calendar icon › Open in Cohorts), or create a Regular batch.` });
-      return;
-    }
-    void setActive(b, true);
-  };
   const course = courses.find((c) => c.id === courseId);
   const today = todayIso();
   const canWait = !!side?.hasPrereq;
@@ -543,7 +514,7 @@ export default function EnrolInBatch({ studentId, onDone, onProfile, open: opene
                 <p className="mt-0.5">{canWait ? "This student does the PreReq first and holds no Regular seat until it is Competent; then they join the batch picked, or another Regular batch with a free seat. " : ""}Otherwise the next Regular batch is made with this student, with the trainer and room you pick.</p>
 
               </div> : null}
-              {batches ? <div className="mb-2"><BatchPicker kind="Regular" batches={batches.regular} picked={regBatch} onPick={setRegBatch} disabled={busy || !!done || loadingBatches} onActivate={(b) => activate(b, "Regular")} toggling={toggling} onView={setView} note={note} canWait={canWait} /></div> : <LoadingState variant="spinner" label="Loading batches" />}
+              {batches ? <div className="mb-2"><BatchPicker kind="Regular" batches={batches.regular} picked={regBatch} onPick={setRegBatch} disabled={busy || !!done || loadingBatches} onView={setView} note={note} canWait={canWait} /></div> : <LoadingState variant="spinner" label="Loading batches" />}
           </div>} /> : null}
           {pl.plan && stepAt === "resources" ? <ResourcesStep plan={pl.plan} busy={busy || pl.loading} choices={pl.choices} set={pl.set} /> : null}
           {pl.plan && stepAt === "confirm" ? <ConfirmStep plan={pl.plan} choices={pl.choices} courseLabel={`${course?.code ?? ""} · ${course?.name ?? ""} · ${cal === "coe" ? "CoE" : "VoE"}`} reason={reason} setReason={setReason} /> : null}
@@ -562,8 +533,7 @@ export default function EnrolInBatch({ studentId, onDone, onProfile, open: opene
         {done ? <p role="status" className="rounded-lg border border-green-200 bg-green-50 p-3 text-green-800">{done}</p> : null}
       </div>
     </Modal>
-    <BatchView batch={view ? [...(batches?.regular ?? []), ...(batches?.prerequisite ?? [])].find((b) => b.id === view.id) ?? view : null} onClose={() => setView(null)} busy={!!toggling}
-      onDisable={(b) => void setActive(b, false).then((okd) => { if (okd) setView(null); })} />
+    <BatchView batch={view ? [...(batches?.regular ?? []), ...(batches?.prerequisite ?? [])].find((b) => b.id === view.id) ?? view : null} onClose={() => setView(null)} />
     {/* // rule-policy: technical auto-parallel-batch 2026-12-08 owner (AUTO-PARALLEL-BATCH): the extra Regular batch from the suggestion (Week preview); the server checks it. No configurable value. */}
   </>;
 }

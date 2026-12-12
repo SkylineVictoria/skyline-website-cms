@@ -358,7 +358,7 @@ export const OFF_LABELS = { title: "Holidays", next: "Next: holidays", rebuilt: 
 // PREREQ-SAME-ROOM (owner, 2026-12-08: "make diff time for pre req so coe regular and prereq same room same trainer diff time will do
 // the trick"): Fill with AI for a PreReq week takes 4-hour blocks (morning, afternoon, evening; weekdays first) in its regular week's rooms
 // with its regular week's trainers, at the times the regular week does not use; then the course's other rooms and trainers. Each block
-// needs the room and the trainer open then (Bookings, pencilled classes shared, the course's other weeks at other times).
+// needs the room and the trainer open then (Bookings, the course's other weeks at other times).
 // rule-policy: technical prereq-same-room 2026-12-08 owner (PREREQ-SAME-ROOM): PreReq week fill order; no configurable value.
 const PREREQ_BLOCKS = [["09:00", "13:00"], ["13:00", "17:00"], ["18:00", "22:00"]] as const;
 type FillAv = { rooms: { id: string }[]; staff: { id: string }[]; roomOpen: (id: string, wd: number, s: number, e: number) => boolean; trainerOpen: (id: string, wd: number, s: number, e: number) => boolean };

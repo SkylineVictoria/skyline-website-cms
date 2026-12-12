@@ -1,7 +1,4 @@
 import LoadingState from "@/components/ui/LoadingState";
-// rule-policy: technical soft-hold-ui 2026-12-07 owner (SOFT-HOLD-UI): tentative classes hold no room or trainer, so they count as free. No configurable value.
-import { withoutTentative } from "@/pages/admin/lib/tentative";
-import { todayIso as softToday } from "@/pages/admin/lib/rto";
 import QuickCalendarsSetup from "@/pages/admin/lms/QuickCalendarsSetup";
 import PrereqCalendarEditor from "@/pages/admin/lms/PrereqCalendarEditor";
 import type { WeekRow } from "@/pages/admin/lib/weekClasses";

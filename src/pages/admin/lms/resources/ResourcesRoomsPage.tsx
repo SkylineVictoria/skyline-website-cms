@@ -4,7 +4,6 @@
 // rule-policy: technical resources-group 2026-12-04 owner (RESOURCES-GROUP): rooms and locations from the existing tables; no configurable value.
 import RoomStatusPick from "@/pages/admin/components/RoomStatusPick";
 import AvailabilityTimeline from "./AvailabilityTimeline";
-import LmsUnitBatchesPage from "@/pages/admin/lms/LmsUnitBatchesPage";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { useDataChanged } from "@/lib/liveData";
 import { Modal, SidePopups } from "@/pages/admin/components/ui";
@@ -63,7 +62,6 @@ export default function ResourcesRoomsPage() {
   const [status, setStatus] = useState<Status>("all");
   const [open, setOpen] = useState<{ id: string; tab: "slots" | "week" | "hours" | "details" } | null>(null);
   // SLOT-STATES: "Book anyway" on a shared slot opens the catch-up batches (where a class is booked); the database confirms the room.
-  const [booking, setBooking] = useState(false);
   const [roomDraft, setRoomDraft] = useState<RoomDraft | null>(null);
   const [loc, setLoc] = useState<LocDraft | null>(null);
   const [board, setBoard] = useState(false);
@@ -259,7 +257,7 @@ export default function ResourcesRoomsPage() {
   };
   const row = (r: Room) => {
     // rule-policy: technical resources-group 2026-12-04 owner (RESOURCES-GROUP): display of existing data and actions; no configurable value.
-    const st = statusOf(r), list = byRoom.get(r.id) ?? [], used = list.filter((c) => !c.tentative).reduce((s, c) => s + classHours(c), 0), live = inUse(r.id), cap = hours[r.id] ?? 0;
+    const st = statusOf(r), list = byRoom.get(r.id) ?? [], used = list.reduce((s, c) => s + classHours(c), 0), live = inUse(r.id), cap = hours[r.id] ?? 0;
     const pill = { now: ["bg-primary-50 text-primary-800 ring-primary-200", "In use now"], free: ["bg-emerald-50 text-emerald-800 ring-emerald-200", "Free now"],
       closed: ["bg-amber-50 text-amber-900 ring-amber-200", "No open hours"], inactive: ["bg-background-100 text-foreground-600 ring-background-200", "Inactive"] }[st];
     const go = (tab: "slots" | "week" | "hours" | "details") => (e: React.MouseEvent) => { e.stopPropagation(); setOpen({ id: r.id, tab }); };
@@ -340,7 +338,7 @@ export default function ResourcesRoomsPage() {
       <PopupTabs value={open.tab} onChange={(tab) => setOpen({ ...open, tab })} tabs={[{ id: "slots", label: "Availability", icon: "ri-layout-row-line" }, { id: "week", label: week.thisWeek ? "This week" : "That week", icon: "ri-calendar-line" },
         // rule-policy: technical resources-group 2026-12-04 owner (RESOURCES-GROUP): display of existing data and actions; no configurable value.
         { id: "hours", label: "Open hours", icon: "ri-time-line" }, { id: "details", label: "Details", icon: "ri-settings-3-line" }]} />
-      {open.tab === "slots" ? <AvailabilityTimeline key={current.id} kind="room" id={current.id} onBook={() => setBooking(true)} />
+      {open.tab === "slots" ? <AvailabilityTimeline key={current.id} kind="room" id={current.id} />
         : open.tab === "week" ? <WeekPlanner monday={week.monday} classes={byRoom.get(current.id) ?? []} hours={roomAvail[current.id]?.hours ?? []} timeOff={roomAvail[current.id]?.off ?? []} show="room" />
         // rule-policy: technical resources-group 2026-12-04 owner (RESOURCES-GROUP): display of existing data and actions; no configurable value.
         : open.tab === "hours" ? <ResourceAvailability key={current.id} single kind={ROOM_KIND} canEdit={canEdit} initial={current.id}
@@ -362,7 +360,6 @@ export default function ResourcesRoomsPage() {
         </div>
       </div>
     </Drawer> : null}
-    {booking ? <Modal open title="Book a class: catch-up batches" width="max-w-6xl" onClose={() => setBooking(false)}><LmsUnitBatchesPage type="catchup" /></Modal> : null}
 
     {roomDraft ? <Modal open title="Add room" width="max-w-md" onClose={() => setRoomDraft(null)}>
       <RoomForm initial={roomDraft} locations={locations} courses={courseList} canEdit busy={busy} onSave={(d) => saveRoom(d, () => setRoomDraft(null))} />

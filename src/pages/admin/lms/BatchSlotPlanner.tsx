@@ -55,7 +55,7 @@ function busyWhy(av: Av, wd: number, start: string, end: string, batchId: string
       return `${kind === "room" ? "Not booked; open" : "Not booked; works"} ${open || "no hours"} on ${DAYS[wd - 1]}${kind === "room" ? " (change under Course rooms › Hours)" : " (change under Course trainers › Availability)"}`;
     }
     for (const b of day.blocks) for (const c of b.classes) {
-      if (c.tentative || c.batchId === batchId || toMin(c.end) <= s || toMin(c.start) >= e) continue;
+      if (c.batchId === batchId || toMin(c.end) <= s || toMin(c.start) >= e) continue;
       return `${dm(day.date)}: ${kind === "room" ? "Used by" : "Teaching"} ${c.batchName ?? "another class"} ${clock(c.start)}–${clock(c.end)}`;
     }
   }
@@ -110,7 +110,8 @@ export default function BatchSlotPlanner({ batchId, courseId, from, onSaved, onP
     if (!rawSlots || !claims.length) return rawSlots;
     const mark = (list: Res[], kind: "t" | "r", sl: Slot) => list.map((x) => {
       const c = claims.find((y) => y.kind === kind && y.id === x.id && y.weekday === sl.weekday && toMin(y.start) < toMin(sl.end) && toMin(y.end) > toMin(sl.start));
-      return c ? { ...x, free: false, taken: c.batch, why: `Shared: ${c.batch} has ${kind === "t" ? "this trainer" : "this room"} ${DAYS[c.weekday - 1]} ${clock(c.start)}–${clock(c.end)}` } : x;
+      // rule-policy: technical no-sharing-left 2026-12-12 owner (NO-SHARING-LEFT): busy means busy, nothing is shared or tentative; display only, no configurable value.
+      return c ? { ...x, free: false, taken: c.batch, why: `Taken: ${c.batch} has ${kind === "t" ? "this trainer" : "this room"} ${DAYS[c.weekday - 1]} ${clock(c.start)}–${clock(c.end)}` } : x;
     });
     return rawSlots.map((sl) => ({ ...sl, trainers: mark(sl.trainers, "t", sl), rooms: mark(sl.rooms, "r", sl) }));
   }, [rawSlots, claims]);
@@ -156,8 +157,8 @@ export default function BatchSlotPlanner({ batchId, courseId, from, onSaved, onP
     if (onPick) return;
     void supabase.rpc("batch_resources_classes", { p_batch: batchId }).then(({ data }) => {
       const [wd, p] = k.split(":").map(Number), today = new Date().toISOString().slice(0, 10);
-      const all = ((data as { classes?: (BxClass & { soft: boolean })[] } | null)?.classes ?? []);
-      setBxClasses(all.filter((c) => !c.soft && c.session_date >= today && ((new Date(`${c.session_date}T00:00:00Z`).getUTCDay() + 6) % 7) + 1 === wd && partOf(c.start_time) === p)
+      const all = ((data as { classes?: BxClass[] } | null)?.classes ?? []);
+      setBxClasses(all.filter((c) => c.session_date >= today && ((new Date(`${c.session_date}T00:00:00Z`).getUTCDay() + 6) % 7) + 1 === wd && partOf(c.start_time) === p)
         .sort((a, b) => a.session_date.localeCompare(b.session_date)));
     });
   };
@@ -198,8 +199,8 @@ export default function BatchSlotPlanner({ batchId, courseId, from, onSaved, onP
       // room in the week shows the one most of its booked classes from today actually have
       const today = new Date().toLocaleDateString("en-CA", { timeZone: "Australia/Melbourne" });
       const real: Record<string, { t: Map<string, number>; r: Map<string, number> }> = {};
-      for (const c of ((rc as { classes?: { session_date: string; start_time: string; trainer_id: string | null; room_id: string | null; soft: boolean }[] } | null)?.classes ?? [])) {
-        if (c.soft || c.session_date < today) continue;
+      for (const c of ((rc as { classes?: { session_date: string; start_time: string; trainer_id: string | null; room_id: string | null }[] } | null)?.classes ?? [])) {
+        if (c.session_date < today) continue;
         const k = key(((new Date(`${c.session_date}T00:00:00Z`).getUTCDay() + 6) % 7) + 1, partOf(c.start_time));
         const m = (real[k] ??= { t: new Map(), r: new Map() });
         if (c.trainer_id) m.t.set(c.trainer_id, (m.t.get(c.trainer_id) ?? 0) + 1);
@@ -431,7 +432,8 @@ export default function BatchSlotPlanner({ batchId, courseId, from, onSaved, onP
           const line = (r: Res, kind: "trainer" | "room") => { const mineHere = on && assign[key(d + 1, p)]?.[kind === "trainer" ? "t" : "r"] === r.id, sugg = mineHere && suggested(key(d + 1, p), kind === "trainer" ? "t" : "r");
             return <li key={`${kind}${r.id}`} className={`flex items-start gap-1 ${mineHere ? "-mx-0.5 rounded bg-sky-100 px-0.5 ring-1 ring-sky-300" : ""}`}>
             <i className={`${kind === "trainer" ? "ri-user-star-line" : "ri-door-open-line"} mt-px ${mineHere ? "text-sky-700" : "text-foreground-500"}`} aria-hidden="true" />
-            <span className="min-w-0 flex-1"><span className={`float-right ml-1 rounded px-1 text-[9px] font-bold uppercase ${mineHere ? (sugg ? "bg-violet-600 text-white" : "bg-sky-700 text-white") : r.free ? "bg-emerald-600 text-white" : r.taken ? "bg-amber-200 text-amber-950" : "bg-background-300 text-foreground-700"}`} title={r.taken ? r.why ?? "" : undefined}>{mineHere ? (sugg ? "Suggested" : "On this class") : r.free ? "Free" : r.taken ? `Shared · ${r.taken}` : "Busy"}</span>
+            {/* // rule-policy: technical no-sharing-left 2026-12-12 owner (NO-SHARING-LEFT): busy means busy, nothing is shared or tentative; display only, no configurable value. */}
+            <span className="min-w-0 flex-1"><span className={`float-right ml-1 rounded px-1 text-[9px] font-bold uppercase ${mineHere ? (sugg ? "bg-violet-600 text-white" : "bg-sky-700 text-white") : r.free ? "bg-emerald-600 text-white" : r.taken ? "bg-amber-200 text-amber-950" : "bg-background-300 text-foreground-700"}`} title={r.taken ? r.why ?? "" : undefined}>{mineHere ? (sugg ? "Suggested" : "On this class") : r.free ? "Free" : r.taken ? `Taken · ${r.taken}` : "Busy"}</span>
               <span className="font-semibold">{r.name}</span>
               {!mineHere && !r.free ? <span className="block text-[10px] leading-tight text-foreground-500">{(r.why ?? "").replace(/^\d\d \w{3}: /, "")}</span> : null}</span></li>; };
           const k = key(d + 1, p), mine = on ? assign[k] : undefined, okHere = on ? boxOk(k, s) : good;

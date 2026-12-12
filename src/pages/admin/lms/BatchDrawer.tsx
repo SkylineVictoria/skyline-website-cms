@@ -19,7 +19,7 @@ import EnrolInBatch from "@/pages/admin/components/EnrolInBatch";
 import StudentTimelineDrawer from "@/components/qualification/StudentTimeline";
 
 export type BatchClass = { id: string; date: string; start: string; end: string; unitId: string | null; unit: string | null; unitBatchId: string | null; roomId: string | null; room: string | null;
-  trainerId: string | null; trainer: string | null; soft: boolean; hold: boolean; manual: boolean; status: string; past: boolean; override: boolean };
+  trainerId: string | null; trainer: string | null; manual: boolean; status: string; past: boolean; override: boolean };
 type Unit = { id: string; unitId: string; code: string; name: string; start: string; end: string; status: string; started: boolean; students: number; classes: number };
 type Student = { enrolmentId: string; studentId: string; name: string; role: string; status: string; waitingPrereq: boolean; regularFrom: string | null; now: { code: string; start: string; end: string } | null; unitNo: number };
 type Override = { id: string; kind: string; clashes: string[]; reason: string; at: string; classes: number };
@@ -207,7 +207,7 @@ const Tile = ({ label, value, sub }: { label: string; value: ReactNode; sub?: Re
   {sub ? <p className="text-xs text-foreground-600">{sub}</p> : null}</div>;
 
 type Tab = "overview" | "students" | "classes" | "units" | "resources" | "history";
-type Dialog = { kind: "edit" } | { kind: "pause" } | { kind: "active" } | { kind: "class"; cls: BatchClass | null } | { kind: "cancel"; cls: BatchClass } | { kind: "resources"; session?: string | null }
+type Dialog = { kind: "edit" } | { kind: "pause" } | { kind: "class"; cls: BatchClass | null } | { kind: "cancel"; cls: BatchClass } | { kind: "resources"; session?: string | null }
   | { kind: "unit"; unit: Unit } | { kind: "add"; studentId: string } | { kind: "move"; st: Student } | { kind: "prereq"; st: Student }
   | { kind: "start"; st: Student } | { kind: "timeline"; st: Student } | { kind: "remove"; st: Student } | null;
 
@@ -258,17 +258,16 @@ export function BatchDrawerBody({ batchId, initialTab = "overview", focusClass }
   const statusPill = !b.active ? ["On hold", "bg-amber-100 text-amber-900"] : b.filled ? ["Running", "bg-green-100 text-green-900"] : ["No students", "bg-background-100 text-foreground-700"];
   const tabs: [Tab, string][] = [["overview", "Overview"], ["students", `Students (${b.students.length})`], ["classes", "Classes"], ["units", `Units (${b.units.length})`], ["resources", "Room and trainer"], ["history", "History"]];
   const classRow = (c: BatchClass) => {
-    const missing = !c.soft && (!c.roomId || !c.trainerId);
+    const missing = (!c.roomId || !c.trainerId);
     return <li key={c.id} className={`flex flex-wrap items-start gap-x-3 gap-y-1 px-3 py-2 text-sm ${missing ? "bg-amber-50" : c.override ? "bg-orange-50" : ""}`} data-testid="bd-class-row">
       <span className="min-w-0 flex-1">
         <span className="font-semibold text-foreground-900">{fmt(c.date)} {hm(c.start)}–{hm(c.end)}</span>{c.unit ? <span className="ml-1.5 text-foreground-600">{c.unit}</span> : null}
         <span className="block break-words text-xs text-foreground-600">{<>{c.room ?? <b className="text-amber-900">No room free</b>} · {c.trainer ?? <b className="text-amber-900">No trainer free</b>}</>}
-          {c.hold ? <span className="ml-1.5 rounded-full bg-primary-50 px-1.5 text-[11px] text-primary-800">Held</span> : null}
           {c.override ? <span className="ml-1.5 rounded-full bg-orange-100 px-1.5 text-[11px] font-semibold text-orange-900">Override</span> : null}</span>
       </span>
       {can && !c.past ? <MoreMenu testid="bd-class-menu" items={[
         { label: "Change date, time, room or trainer", onClick: () => setDialog({ kind: "class", cls: c }) },
-        { label: "Change room / trainer (with options)", onClick: () => setDialog({ kind: "resources", session: c.id }), hidden: c.soft },
+        { label: "Change room / trainer (with options)", onClick: () => setDialog({ kind: "resources", session: c.id }) },
         { label: "Cancel class", danger: true, onClick: () => setDialog({ kind: "cancel", cls: c }) },
       ]} /> : null}
     </li>;
@@ -281,7 +280,6 @@ export function BatchDrawerBody({ batchId, initialTab = "overview", focusClass }
         {can ? <span className="ml-auto"><MoreMenu label="Batch actions" testid="bd-batch-menu" items={[
           { label: "Edit name and seats", onClick: () => setDialog({ kind: "edit" }) },
           { label: "Pause enrolments for the course side", onClick: () => setDialog({ kind: "pause" }), hidden: !b.courseId || !b.calendar },
-          { label: b.active ? "Deactivate batch" : "Activate batch", danger: b.active, onClick: () => setDialog({ kind: "active" }) },
         ]} /></span> : <span className="ml-auto rounded-full bg-background-100 px-2 py-0.5 text-[11px] text-foreground-600">Read-only</span>}
       </div>
       <p className="break-words text-xs text-foreground-600">{kindLabel(b.type)} · {b.courseCode ?? "—"}{b.calendar ? ` · ${b.calendar.toUpperCase()}` : ""} · {b.code} · {fmt(b.start)} – {fmt(b.end)}
@@ -305,7 +303,6 @@ export function BatchDrawerBody({ batchId, initialTab = "overview", focusClass }
         <button type="button" className={primary} onClick={() => setDialog({ kind: "resources" })} data-testid="bd-change-resources">Change room / trainer</button>
         <button type="button" className={btn} onClick={() => setDialog({ kind: "edit" })}>Edit name and seats</button>
         {b.courseId && b.calendar ? <button type="button" className={btn} onClick={() => setDialog({ kind: "pause" })}>Pause enrolments</button> : null}
-        <button type="button" className={btn} onClick={() => setDialog({ kind: "active" })}>{b.active ? "Deactivate" : "Activate"}</button>
       </div> : null}
     </section> : null}
 
@@ -373,7 +370,8 @@ export function BatchDrawerBody({ batchId, initialTab = "overview", focusClass }
       </div> : null}
       {b.attention.noRoomOrTrainer ? <div className="rounded-md border border-amber-200 bg-amber-50 p-2.5 text-xs text-amber-950" data-testid="bd-needs-attention">
         <p className="font-semibold">{b.attention.noRoomOrTrainer} class{b.attention.noRoomOrTrainer === 1 ? " has" : "es have"} students but no room or trainer (nothing was free)</p>
-        <ul className="mt-1 divide-y divide-amber-100">{upcoming.filter((c) => !c.soft && (!c.roomId || !c.trainerId)).slice(0, 20).map(classRow)}</ul></div> : null}
+        {/* // rule-policy: technical no-sharing-left 2026-12-12 owner (NO-SHARING-LEFT): busy means busy, nothing is shared or tentative; display only, no configurable value. */}
+        <ul className="mt-1 divide-y divide-amber-100">{upcoming.filter((c) => !c.roomId || !c.trainerId).slice(0, 20).map(classRow)}</ul></div> : null}
       {b.attention.overrides.length ? <div className="space-y-2" data-testid="bd-overrides"><p className="text-sm font-semibold text-foreground-900">Saved over a clash (Override)</p>
         {b.attention.overrides.map((o) => <div key={o.id} className="rounded-md border border-orange-200 bg-orange-50 p-2.5 text-xs text-orange-950">
           <div className="flex flex-wrap items-start gap-2"><p className="min-w-0 flex-1 break-words"><b>{fmt(o.at)}</b> · {o.classes} class{o.classes === 1 ? "" : "es"} · Reason: {o.reason}</p>
@@ -395,9 +393,6 @@ export function BatchDrawerBody({ batchId, initialTab = "overview", focusClass }
     {dialog?.kind === "edit" ? <EditDialog batch={b} onClose={() => setDialog(null)} onDone={done} /> : null}
     {dialog?.kind === "pause" ? <ReasonDialog title="Pause enrolments" text={`New students can't enrol in ${b.courseCode ?? "the course"} (${(b.calendar ?? "").toUpperCase()}) until you reopen it. Students already enrolled stay.`}
       action="Pause" onClose={() => setDialog(null)} run={async (reason) => { const { error: e } = await supabase.rpc("course_enrolment_pause", { p_course: b.courseId, p_calendar: b.calendar, p_reason: reason }); if (e) return e.message; done("Enrolments paused."); return null; }} /> : null}
-    {dialog?.kind === "active" ? <ReasonDialog title={b.active ? "Deactivate batch" : "Activate batch"} danger={b.active}
-      text={b.active ? "Its future classes wait and give their rooms and trainers back. Classes with attendance stay. Nothing is deleted." : "Its waiting classes come back."}
-      action={b.active ? "Deactivate" : "Activate"} onClose={() => setDialog(null)} run={async () => { const { error: e } = await supabase.rpc("batch_set_active", { p_batch: b.id, p_active: !b.active }); if (e) return e.message; done(b.active ? "Deactivated." : "Active again."); return null; }} /> : null}
     {dialog?.kind === "class" ? <ClassDialog batch={b} cls={dialog.cls} rooms={rooms} staff={staff} onClose={() => setDialog(null)} onDone={done} /> : null}
     {dialog?.kind === "cancel" ? <ReasonDialog title="Cancel class" danger text={`${fmt(dialog.cls.date)} ${hm(dialog.cls.start)}–${hm(dialog.cls.end)}${dialog.cls.unit ? ` · ${dialog.cls.unit}` : ""}. A class with attendance can't be cancelled.`}
       action="Cancel class" onClose={() => setDialog(null)} run={async (reason) => { const { error: e } = await supabase.rpc("batch_class_cancel", { p_session: dialog.cls.id, p_reason: reason }); if (e) return e.message; done("Class cancelled."); return null; }} /> : null}

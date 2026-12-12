@@ -7,7 +7,6 @@ import { useCallback, useEffect, useState, type ReactNode } from "react";
 import { useDataChanged } from "@/lib/liveData";
 import { supabase } from "@/pages/admin/lib/supabase";
 import { addDays, mondayOf, shortDate, todayIso } from "@/pages/admin/lib/rto";
-import { TENTATIVE_BOX, TENTATIVE_TIP, TentativeTag } from "@/pages/admin/lib/tentative";
 
 /** One class of the Resource calendar (resource_calendar), the fields the Resources screens read. */
 export interface WeekClass {
@@ -15,8 +14,6 @@ export interface WeekClass {
   id: string; date: string; start: string; end: string; type: string; status: string; kind: "coe" | "voe" | "prereq" | "catch_up";
   batch: string; cohortId: string | null; cohortName: string | null; courseCode: string; unitCode: string | null; unitName: string | null;
   roomId: string | null; room: string | null; trainers: { id: string; name: string }[]; students: number; capacity: number | null;
-  /** SOFT-HOLD-UI: a class of an empty CoE / VoE batch (holds no room or trainer). */
-  tentative?: boolean;
 }
 
 export const toMin = (t: string) => { const [h, m] = t.split(":").map(Number); return h * 60 + (m || 0); };
@@ -27,11 +24,11 @@ export const dayName = (iso: string) => new Date(`${iso}T00:00:00Z`).toLocaleDat
 export const fmtH = (h: number) => `${Math.round(h * 10) / 10} h`;
 // rule-policy: technical resources-group 2026-12-04 owner (RESOURCES-GROUP): display of existing data and actions; no configurable value.
 export const nowTime = () => { const d = new Date(); return `${String(d.getHours()).padStart(2, "0")}:${String(d.getMinutes()).padStart(2, "0")}`; };
-export const KIND_STYLE: Record<WeekClass["kind"], { label: string; dot: string; soft: string }> = {
-  coe: { label: "Regular · CoE", dot: "bg-sky-500", soft: "bg-sky-50 text-sky-900 ring-sky-200" },
-  voe: { label: "Regular · VoE", dot: "bg-emerald-500", soft: "bg-emerald-50 text-emerald-900 ring-emerald-200" },
-  prereq: { label: "PreReq", dot: "bg-violet-500", soft: "bg-violet-50 text-violet-900 ring-violet-200" },
-  catch_up: { label: "Catch-up", dot: "bg-amber-500", soft: "bg-amber-50 text-amber-900 ring-amber-200" },
+export const KIND_STYLE: Record<WeekClass["kind"], { label: string; dot: string; chip: string }> = {
+  coe: { label: "Regular · CoE", dot: "bg-sky-500", chip: "bg-sky-50 text-sky-900 ring-sky-200" },
+  voe: { label: "Regular · VoE", dot: "bg-emerald-500", chip: "bg-emerald-50 text-emerald-900 ring-emerald-200" },
+  prereq: { label: "PreReq", dot: "bg-violet-500", chip: "bg-violet-50 text-violet-900 ring-violet-200" },
+  catch_up: { label: "Catch-up", dot: "bg-amber-500", chip: "bg-amber-50 text-amber-900 ring-amber-200" },
 };
 
 /** The week shown (Monday to Sunday) and its classes; `shift` moves a week. */
@@ -172,9 +169,7 @@ export function WeekPlanner({ monday, classes, hours, timeOff, show }: { monday:
     const off = timeOff.find((o) => o.start.slice(0, 10) <= date && date <= o.end.slice(0, 10));
     const open = off ? [] : merge(hours.filter((h) => h.weekday === weekday).map((h): Span => [toMin(h.start), toMin(h.end)]));
     const list = classes.filter((c) => c.date === date).sort((a, b) => a.start.localeCompare(b.start));
-    // SOFT-HOLD-UI: tentative classes hold no time (shown pencilled in, dashed); only booked classes are allocated.
-    // rule-policy: technical soft-hold-ui 2026-12-07 owner (SOFT-HOLD-UI): tentative classes are not allocated time; no configurable value.
-    const busy = merge(list.filter((c) => !c.tentative).map((c): Span => [toMin(c.start), toMin(c.end)]));
+    const busy = merge(list.map((c): Span => [toMin(c.start), toMin(c.end)]));
     const free = minus(open, busy), outside = minus(busy, open);
     return { date, off, open, list, busy, free, allocated: total(busy), freeMin: total(free), openMin: total(open), outsideMin: total(outside) };
   });
@@ -203,7 +198,6 @@ export function WeekPlanner({ monday, classes, hours, timeOff, show }: { monday:
     <div className="flex flex-wrap gap-3 text-[11px] text-foreground-600">
       <span className="inline-flex items-center gap-1.5"><span className="h-2.5 w-4 rounded-sm bg-emerald-100 ring-1 ring-emerald-300" />Free</span>
       <span className="inline-flex items-center gap-1.5"><span className="h-2.5 w-4 rounded-sm bg-primary-500" />Allocated</span>
-      <span className="inline-flex items-center gap-1.5" title={TENTATIVE_TIP}><span className={`h-2.5 w-4 rounded-sm border border-primary-500 bg-primary-100 ${TENTATIVE_BOX}`} />No students (nothing booked)</span>
       {/* // rule-policy: technical resources-group 2026-12-04 owner (WEEK-PLANNER): display of existing data; no configurable value. */}
       <span className="inline-flex items-center gap-1.5"><span className="h-2.5 w-4 rounded-sm bg-red-500" />Outside {noun} hours</span>
       <span className="inline-flex items-center gap-1.5"><span className="h-2.5 w-4 rounded-sm bg-background-200" />{show === "trainer" ? "Not available" : "Closed"}</span>
@@ -218,9 +212,9 @@ export function WeekPlanner({ monday, classes, hours, timeOff, show }: { monday:
             {ticks.map((t) => <span key={t} className="absolute inset-y-0 w-px bg-white/80" style={{ left: `${((t - lo) / span) * 100}%` }} />)}
             {d.free.map((s) => <span key={`f${s[0]}`} title={`Free ${hm(s[0])}–${hm(s[1])}`} className="absolute inset-y-0 bg-emerald-100 ring-1 ring-inset ring-emerald-300" style={pos(s)} />)}
             {/* // rule-policy: technical resources-group 2026-12-04 owner (WEEK-PLANNER): display of existing data; no configurable value. */}
-            {d.list.map((c) => { const s: Span = [toMin(c.start), toMin(c.end)]; const out = !c.tentative && minus([s], d.open).length > 0;
-              return <span key={c.id} title={`${clock(c.start)}–${clock(c.end)} · ${c.unitCode ?? c.courseCode} · ${c.cohortName ?? c.batch}${out ? ` · outside the ${noun} hours` : ""}${c.tentative ? ` · Tentative: ${TENTATIVE_TIP}` : ""}`}
-                className={`absolute inset-y-1 overflow-hidden whitespace-nowrap rounded-md px-1 text-[10px] font-semibold leading-5 ${c.tentative ? `border border-primary-500 bg-primary-100 text-primary-900 ${TENTATIVE_BOX}` : out ? "bg-red-500 text-white" : "bg-primary-500 text-white"}`} style={pos(s)}>{c.unitCode ?? c.courseCode}</span>; })}
+            {d.list.map((c) => { const s: Span = [toMin(c.start), toMin(c.end)]; const out = minus([s], d.open).length > 0;
+              return <span key={c.id} title={`${clock(c.start)}–${clock(c.end)} · ${c.unitCode ?? c.courseCode} · ${c.cohortName ?? c.batch}${out ? ` · outside the ${noun} hours` : ""}`}
+                className={`absolute inset-y-1 overflow-hidden whitespace-nowrap rounded-md px-1 text-[10px] font-semibold leading-5 ${out ? "bg-red-500 text-white" : "bg-primary-500 text-white"}`} style={pos(s)}>{c.unitCode ?? c.courseCode}</span>; })}
             {d.off ? <span className="absolute inset-0 grid place-items-center text-[11px] font-semibold text-rose-700">Time off{d.off.note ? ` · ${d.off.note}` : ""}</span> : null}
           </div>
           <p className="w-24 shrink-0 text-right text-[11px] leading-tight tabular-nums">
@@ -231,7 +225,7 @@ export function WeekPlanner({ monday, classes, hours, timeOff, show }: { monday:
         {d.list.length || d.free.length ? <div className="ml-[84px] mt-1.5 space-y-0.5 text-[11px] text-foreground-600">
           {d.list.map((c) => <p key={c.id} className="flex items-center gap-2"><span className={`h-2 w-2 shrink-0 rounded-full ${KIND_STYLE[c.kind].dot}`} />
             <span className="w-24 shrink-0 font-semibold tabular-nums text-foreground-800">{clock(c.start)}–{clock(c.end)}</span>
-            <span className={`min-w-0 truncate ${c.tentative ? "opacity-70" : ""}`}><b className="text-foreground-900">{c.unitCode ?? c.courseCode}</b> · {c.cohortName ?? c.batch} · {show === "room" ? c.trainers.map((t) => t.name).join(", ") || "No trainer" : c.room ?? "No room"}</span>{c.tentative ? <TentativeTag className="text-foreground-500" /> : null}</p>)}
+            <span className="min-w-0 truncate"><b className="text-foreground-900">{c.unitCode ?? c.courseCode}</b> · {c.cohortName ?? c.batch} · {show === "room" ? c.trainers.map((t) => t.name).join(", ") || "No trainer" : c.room ?? "No room"}</span></p>)}
           {d.free.length ? <p className="text-emerald-700"><i className="ri-checkbox-circle-line mr-1" aria-hidden="true" />Free {d.free.map((s) => `${hm(s[0])}–${hm(s[1])}`).join(", ")}</p> : null}
         </div> : null}
       </section>)}

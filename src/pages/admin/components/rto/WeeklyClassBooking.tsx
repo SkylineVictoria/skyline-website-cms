@@ -5,9 +5,6 @@
 // (rto_class_sessions_generate). A CoE intake books 20 hours a week, a VoE intake 40 (one screen each in course setup).
 // The room must be open then (Bookings › Availability) and not used by another intake; the trainer likewise; the server checks
 // again on save (intake_class_times triggers, class_sessions_no_clash).
-// rule-policy: technical soft-hold-ui 2026-12-07 owner (SOFT-HOLD-UI): tentative classes hold no room or trainer, so they count as free. No configurable value.
-import { withoutTentative } from "@/pages/admin/lib/tentative";
-import { todayIso as softToday } from "@/pages/admin/lib/rto";
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import LoadingState from "@/components/ui/LoadingState";
 import { Button, Modal } from "@/pages/admin/components/ui";
@@ -127,8 +124,7 @@ export function WeeklyClassBooking({ intakeId, courseId, load, canEdit: canEditP
         setDraftReady(true);
       }).catch(e => { if (live) setError(e instanceof Error ? e.message : "The rooms could not be read."); });
       void loadCourseNeed(courseId).then(n => { if (live) setNeed(n); }).catch(() => undefined);
-      // SOFT-HOLD-UI: times taken only by tentative classes (empty CoE / VoE batches) count as free.
-      void supabase.rpc("rto_busy_windows_from", { p_start: draft?.startDate }).then(async ({ data }) => { const m = await withoutTentative((data as BusyMap | null) ?? { trainers: {}, rooms: {} }, draft?.startDate || softToday()); if (live) setBusyWin(m); });
+      void supabase.rpc("rto_busy_windows_from", { p_start: draft?.startDate }).then(({ data }) => { if (live) setBusyWin((data as BusyMap | null) ?? { trainers: {}, rooms: {} }); });
       return () => { live = false; };
     }
     void Promise.all([rto<IntakeDetail>("intake_get", { intakeId }), rtoFlow<LocationRooms[]>("locations_rooms"), rto<StaffOption[]>("staff_list")])
@@ -140,7 +136,7 @@ export function WeeklyClassBooking({ intakeId, courseId, load, canEdit: canEditP
         setRows([1, 2, 3, 4, 5, 6, 7].flatMap(day => { const mine = saved.filter(r => r.weekday === day).sort((a, b) => a.start.localeCompare(b.start)); return mine.length ? mine : [blank(day)]; }));
       }).catch(e => { if (live) setError(e instanceof Error ? e.message : "The intake did not load."); });
     void loadCourseNeed(courseId).then(n => { if (live) setNeed(n); }).catch(() => undefined);
-    void supabase.rpc("rto_intake_busy_windows", { p_intake: intakeId }).then(async ({ data }) => { const m = await withoutTentative((data as BusyMap | null) ?? { trainers: {}, rooms: {} }, softToday()); if (live) setBusyWin(m); });
+    void supabase.rpc("rto_intake_busy_windows", { p_intake: intakeId }).then(({ data }) => { if (live) setBusyWin((data as BusyMap | null) ?? { trainers: {}, rooms: {} }); });
     return () => { live = false; };
     // eslint-disable-next-line react-hooks/exhaustive-deps -- reload only for another intake, course or start date
   }, [intakeId, courseId, draft?.startDate]);
@@ -161,7 +157,7 @@ export function WeeklyClassBooking({ intakeId, courseId, load, canEdit: canEditP
   }, [trainerKey]);
 
   const dates = detail?.intake ?? null;
-  const elsewhere = (uses: RoomUse[], weekday: number, s: number, e: number) => uses.some(u => !u.tentative && u.intakeId !== intakeId && u.weekday === weekday % 7 && toMin(u.startTime) < e && toMin(u.endTime) > s
+  const elsewhere = (uses: RoomUse[], weekday: number, s: number, e: number) => uses.some(u => u.intakeId !== intakeId && u.weekday === weekday % 7 && toMin(u.startTime) < e && toMin(u.endTime) > s
     && (!dates || ((!u.endDate || u.endDate >= dates.startDate) && (!dates.endDate || u.startDate <= dates.endDate))));
   /** Another intake's dated class (or the prerequisite class) on this weekday and time, for a trainer or a room: the booking would fail on that date. */
   const datedBusy = (list: Busy[] | undefined, weekday: number, s: number, e: number) => (list ?? []).find(w => w.weekday === weekday && toMin(w.start) < e && toMin(w.end) > s);

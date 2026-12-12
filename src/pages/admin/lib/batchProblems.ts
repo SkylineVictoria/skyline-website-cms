@@ -9,7 +9,7 @@ import { supabase } from "@/pages/admin/lib/supabase";
 import { useDataVersion } from "@/lib/liveData";
 
 export interface BatchProblem { batchId: string; courseId: string; noTrainer: number; noRoom: number; offTrainer: number; offRoom: number; first: string | null }
-type Cls = { session_date: string; room_id: string | null; trainer_id: string | null; soft: boolean; status?: string };
+type Cls = { session_date: string; room_id: string | null; trainer_id: string | null; status?: string };
 type Out = { byBatch: Record<string, BatchProblem>; byCourse: Record<string, number>; batches: number };
 
 let cache: Out = { byBatch: {}, byCourse: {}, batches: 0 };
@@ -40,7 +40,8 @@ async function refresh() {
       const { data: r, error } = await supabase.rpc("batch_resources_classes", { p_batch: b.id });
       if (error) return null;
       const okT = tOf.get(b.course_id), okR = rOf.get(b.course_id);
-      const cls = ((r as { classes?: Cls[] } | null)?.classes ?? []).filter((c) => !c.soft && c.session_date >= today && c.status !== "cancelled");
+      // rule-policy: technical no-sharing-left 2026-12-12 owner (NO-SHARING-LEFT): busy means busy, nothing is shared or tentative; display only, no configurable value.
+      const cls = ((r as { classes?: Cls[] } | null)?.classes ?? []).filter((c) => c.session_date >= today && c.status !== "cancelled");
       const p = { noTrainer: 0, noRoom: 0, offTrainer: 0, offRoom: 0 }; let first: string | null = null;
       for (const c of cls) {
         const bad = [!c.trainer_id, !!c.trainer_id && !!okT && !okT.has(c.trainer_id), !c.room_id, !!c.room_id && !!okR && !okR.has(c.room_id)];

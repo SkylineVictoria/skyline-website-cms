@@ -24,7 +24,6 @@ import BatchResourcesDialog from "@/pages/admin/lms/BatchResourcesDialog";
 import CantRunDialog from "@/pages/admin/components/rto/CantRunDialog";
 import TrainerAttendanceDialog from "@/components/timetable/TrainerAttendanceDialog";
 import LoadingState from "@/components/ui/LoadingState";
-import { TENTATIVE_BOX, TENTATIVE_TIP, TentativeTag } from "@/pages/admin/lib/tentative";
 import { courseTrainersCached, courseTrainersSet, forgetCourseTrainers } from "@/pages/admin/lib/courseTrainers";
 import { courseRooms } from "@/pages/admin/lib/courseStaffChoice";
 import CourseTrainersDrawer from "@/pages/admin/lms/CourseTrainersDrawer";
@@ -41,7 +40,7 @@ interface Cls {
   id: string; date: string; start: string; end: string; type: string; status: string; kind: Kind;
   batch: string; cohortId: string | null; cohortName: string | null; courseId?: string; courseCode: string; courseName: string;
   unitCode: string | null; unitName: string | null; roomId: string | null; room: string | null; campus: string | null;
-  trainers: { id: string; name: string }[]; students: number; capacity: number | null; attendance: string | null; needsReschedule: boolean; prerequisite?: boolean; tentative?: boolean; batchActive?: boolean;
+  trainers: { id: string; name: string }[]; students: number; capacity: number | null; attendance: string | null; needsReschedule: boolean; prerequisite?: boolean; batchActive?: boolean;
   studentList?: { id: string; name: string; email: string | null }[];
 }
 type View = "rooms" | "trainers" | "batches";
@@ -75,9 +74,7 @@ const dayLabel = (iso: string, long = false) => new Date(`${iso}T00:00:00Z`).toL
 const isoDow = (iso: string) => { const d = new Date(`${iso}T00:00:00Z`).getUTCDay(); return d; };
 const monthStart = (iso: string) => `${iso.slice(0, 7)}-01`;
 const monthEnd = (iso: string) => { const d = new Date(`${monthStart(iso)}T00:00:00Z`); d.setUTCMonth(d.getUTCMonth() + 1); d.setUTCDate(0); return d.toISOString().slice(0, 10); };
-// SOFT-HOLD-UI: a tentative class holds no room or trainer, so it never clashes.
-// rule-policy: technical soft-hold-ui 2026-12-07 owner (SOFT-HOLD-UI): tentative classes are not clashes; no configurable value.
-const overlap = (a: Cls, b: Cls) => a.id !== b.id && !a.tentative && !b.tentative && a.date === b.date && a.start < b.end && b.start < a.end;
+const overlap = (a: Cls, b: Cls) => a.id !== b.id && a.date === b.date && a.start < b.end && b.start < a.end;
 const live = (c: Cls) => c.status !== "cancelled";
 const realId = (c: Cls) => !c.prerequisite && !c.id.startsWith("prereq:");
 /** CALENDAR-FILTERS: the place and filters are kept in the address (?span=&date=&layout=&loc=&course=&trainer=&room=&q=), so a refresh keeps them. */
@@ -104,7 +101,7 @@ export default function ResourceCalendarPage() {
   const [course, setCourse] = useState(() => urlAt("course") ?? "");
   // CALENDAR-FILTERS (owner 2026-12-10: "add filters so it's easy to move"; "no need to show all batch types"): one row (search, location,
   // course, trainer, room, problems, Clear, More); every batch type always shows (its colour tells it apart); More holds the time of day,
-  // the free counts and tentative classes.
+  // and the free counts.
   // rule-policy: technical calendar-filters 2026-12-10 owner (CALENDAR-FILTERS): which classes show; display only, no configurable value.
   const kinds: Record<Kind, boolean> = { coe: true, voe: true, prereq: true, catch_up: true };
   const [q, setQ] = useState(() => urlAt("q") ?? "");
@@ -113,8 +110,6 @@ export default function ResourceCalendarPage() {
   const [parts, setParts] = useState<boolean[]>([true, true, true]);
   const [onlyProblems, setOnlyProblems] = useState(false);
   const [showFree, setShowFree] = useState(true);
-  // SOFT-HOLD-UI (owner, 2026-12-07): "Show tentative classes" (on by default).
-  const [showTentative, setShowTentative] = useState(true);
   const [selected, setSelected] = useState<string | null>(null);
   const [freeSlot, setFreeSlot] = useState<{ row: string; date: string; period: number } | null>(null);
   // rule-policy: technical prereq-on-demand 2026-12-09 owner (RESOURCES-FOLLOW-STUDENTS + PREREQ-ON-DEMAND): the calendar's dialogs, incl. room / trainer (batch_resources_set).
@@ -183,7 +178,7 @@ export default function ResourceCalendarPage() {
   const courses = useMemo(() => [...new Map(all.map((c) => [c.courseCode, c.courseName])).entries()].sort(), [all]);
   const roomCampus = useMemo(() => new Map(locations.flatMap((l) => l.rooms.map((r) => [r.id, l.name] as const))), [locations]);
   const ql = q.trim().toLowerCase();
-  const shown = all.filter((c) => kinds[c.kind] && (showTentative || !c.tentative) && (!course || c.courseCode === course) && parts[periodOf(c.start)]
+  const shown = all.filter((c) => kinds[c.kind] && (!course || c.courseCode === course) && parts[periodOf(c.start)]
     && (!trainerF || c.trainers.some((t) => t.id === trainerF)) && (!roomF || c.roomId === roomF)
     && (!ql || [c.unitCode, c.unitName, c.courseCode, c.courseName, c.cohortName, c.batch, c.room, ...c.trainers.map((t) => t.name)].some((v) => (v ?? "").toLowerCase().includes(ql))) && (!location || roomCampus.get(c.roomId ?? "") === location));
 
@@ -191,7 +186,6 @@ export default function ResourceCalendarPage() {
   const problems = useMemo(() => {
     const out: Problem[] = [];
     for (const c of shown) {
-      if (c.tentative) continue;
       const roomClash = c.roomId ? shown.find((o) => o.roomId === c.roomId && overlap(c, o)) : undefined;
       const trainerClash = c.trainers.length ? shown.find((o) => overlap(c, o) && o.trainers.some((t) => c.trainers.some((x) => x.id === t.id))) : undefined;
       if (roomClash && c.id < roomClash.id) out.push({ key: `rc${c.id}`, cls: c, tone: "red", fix: "reschedule", title: `Room clash: ${c.room} has ${roomClash.unitCode ?? roomClash.batch} at the same time` });
@@ -217,21 +211,18 @@ export default function ResourceCalendarPage() {
   const visible = onlyProblems ? shown.filter((c) => problemIds.has(c.id)) : shown;
 
   // Rows: rooms under their location; active trainers (teaching in this range first); batches under their course.
-  // Classes with no students yet hold no room or trainer: one row of their own at the end, apart from booked classes missing one.
-  const TENT = "tentative";
   const rows = useMemo(() => {
-    const tent = visible.some((c) => c.tentative) ? [{ group: "No students yet", items: [{ id: TENT, name: "Classes with no students", sub: "no room or trainer until a student joins" }] }] : [];
     if (view === "rooms") {
       const list = locations.filter((l) => !location || l.name === location).map((l) => ({ group: l.name, items: l.rooms.filter((r) => r.isActive).map((r) => ({ id: r.id, name: r.name, sub: r.capacity ? `holds ${r.capacity}` : "" })) }));
-      const none = visible.some((c) => !c.tentative && !c.roomId) ? [{ group: "Needs a room", items: [{ id: "", name: "No room", sub: "booked class" }] }] : [];
-      return [...none, ...list, ...tent].filter((g) => g.items.length);
+      const none = visible.some((c) => !c.roomId) ? [{ group: "Needs a room", items: [{ id: "", name: "No room", sub: "booked class" }] }] : [];
+      return [...none, ...list].filter((g) => g.items.length);
     }
     if (view === "trainers") {
       const used = new Set(visible.flatMap((c) => c.trainers.map((t) => t.id)));
       const teaching = staff.filter((s) => used.has(s.id)).map((s) => ({ id: s.id, name: s.name, sub: "" }));
       const free = onlyProblems ? [] : staff.filter((s) => s.isTrainer && !used.has(s.id)).map((s) => ({ id: s.id, name: s.name, sub: "no classes" }));
-      const none = visible.some((c) => !c.tentative && !c.trainers.length) ? [{ group: "Needs a trainer", items: [{ id: "", name: "No trainer", sub: "booked class" }] }] : [];
-      return [...none, { group: "Teaching", items: teaching }, { group: "Free trainers", items: free }, ...tent].filter((g) => g.items.length);
+      const none = visible.some((c) => !c.trainers.length) ? [{ group: "Needs a trainer", items: [{ id: "", name: "No trainer", sub: "booked class" }] }] : [];
+      return [...none, { group: "Teaching", items: teaching }, { group: "Free trainers", items: free }].filter((g) => g.items.length);
     }
     const groups = new Map<string, Map<string, { id: string; name: string; sub: string }>>();
     for (const c of visible) {
@@ -243,7 +234,7 @@ export default function ResourceCalendarPage() {
     return [...groups.entries()].sort(([a], [b]) => a.localeCompare(b)).map(([g, m]) => ({ group: g, items: [...m.values()].sort((a, b) => a.sub.localeCompare(b.sub) || a.name.localeCompare(b.name)) }));
   }, [view, locations, location, staff, visible, onlyProblems]);
   const inRow = (rowId: string, c: Cls) => view === "batches" ? (c.cohortId ?? `${c.kind}:${c.batch}`) === rowId
-    : c.tentative ? rowId === TENT : rowId === TENT ? false : view === "rooms" ? (c.roomId ?? "") === rowId : (rowId ? c.trainers.some((t) => t.id === rowId) : !c.trainers.length);
+    : view === "rooms" ? (c.roomId ?? "") === rowId : (rowId ? c.trainers.some((t) => t.id === rowId) : !c.trainers.length);
   const cellClasses = useMemo(() => {
     const m = new Map<string, Cls[]>();
     for (const c of visible) for (const g of rows) for (const r of g.items) if (inRow(r.id, c)) {
@@ -255,13 +246,13 @@ export default function ResourceCalendarPage() {
   }, [visible, rows, view]);
 
   // Summary
-  const sessions = shown.filter((c) => !c.tentative).length;
-  const roomHours = shown.filter((c) => c.roomId && !c.tentative).reduce((n, c) => n + hrs(c), 0);
+  const sessions = shown.length;
+  // rule-policy: technical no-sharing-left 2026-12-12 owner (NO-SHARING-LEFT): busy means busy, nothing is shared or tentative; display only, no configurable value.
+  const roomHours = shown.filter((c) => c.roomId).reduce((n, c) => n + hrs(c), 0);
   const roomCount = locations.reduce((n, l) => n + l.rooms.filter((r) => r.isActive && (!location || l.name === location)).length, 0);
   // rule-policy: technical resource-calendar 2026-12-03 owner (RESOURCE-CALENDAR): room use counted over a 7am-10pm teaching day (lms.class_suggestion_hours' default); display only.
   const roomUse = roomCount ? Math.round((roomHours / (roomCount * days.length * 15)) * 100) : 0;
-  const trainerHours = shown.filter((c) => !c.tentative).reduce((n, c) => n + hrs(c) * Math.max(1, c.trainers.length), 0);
-  const tentativeCount = all.filter((c) => c.tentative && kinds[c.kind] && (!course || c.courseCode === course)).length;
+  const trainerHours = shown.reduce((n, c) => n + hrs(c) * Math.max(1, c.trainers.length), 0);
   // rule-policy: technical resource-calendar-requests 2026-12-10 owner (RESOURCE-CALENDAR-REQUESTS): clashes and time off only; requests have their own count; no configurable value.
   const clashes = problems.filter((p) => p.tone === "red" && !p.chip).length;
   const noTrainer = problems.filter((p) => p.title === "No trainer").length;
@@ -309,22 +300,22 @@ export default function ResourceCalendarPage() {
     const red = problems.find((p) => p.cls.id === c.id && p.tone === "red"), bad = !!red, warn = problemIds.has(c.id), on = selected === c.id;
     // rule-policy: technical calendar-look-like-cohorts 2026-12-10 owner (CALENDAR-LOOK-LIKE-COHORTS): layout only; no configurable value.
     const chip = c.status === "cancelled" ? ["Cancelled", "bg-background-200 text-foreground-600"] : bad ? [red?.chip ?? "Clash", "bg-red-600 text-white"] : warn ? ["Check", "bg-amber-500 text-white"]
-      : c.tentative ? null : ["Booked", "bg-emerald-100 text-emerald-800"];
-    return <button key={c.id} type="button" onClick={() => { const next = !on; pick(next ? c.id : null); if (next && realId(c) && c.cohortId && !c.tentative) setPopup({ kind: "class_box", cls: c }); }} data-testid="rc-class"
-      title={`${c.unitCode ?? ""} ${c.courseCode} ${c.cohortName ?? c.batch} · ${clock(c.start)}–${clock(c.end)} · ${c.room ?? "No room"} · ${c.trainers.map((t) => t.name).join(", ") || "No trainer"}${c.tentative ? `\nTentative: ${TENTATIVE_TIP}` : ""}`}
+      : ["Booked", "bg-emerald-100 text-emerald-800"];
+    return <button key={c.id} type="button" onClick={() => { const next = !on; pick(next ? c.id : null); if (next && realId(c) && c.cohortId) setPopup({ kind: "class_box", cls: c }); }} data-testid="rc-class"
+      title={`${c.unitCode ?? ""} ${c.courseCode} ${c.cohortName ?? c.batch} · ${clock(c.start)}–${clock(c.end)} · ${c.room ?? "No room"} · ${c.trainers.map((t) => t.name).join(", ") || "No trainer"}`}
       // rule-policy: technical calendar-look-like-cohorts 2026-12-10 owner (CALENDAR-LOOK-LIKE-COHORTS): layout only; no configurable value.
-      className={`flex w-full flex-col gap-0.5 rounded-lg border border-l-4 p-1.5 text-left text-[11px] leading-tight transition hover:shadow-sm ${KIND[c.kind].tone} ${c.tentative ? TENTATIVE_BOX : ""}
-        ${bad ? "ring-2 ring-red-400" : ""} ${on ? "ring-2 ring-primary-500" : ""}`} data-tentative={c.tentative ? "true" : undefined}>
+      className={`flex w-full flex-col gap-0.5 rounded-lg border border-l-4 p-1.5 text-left text-[11px] leading-tight transition hover:shadow-sm ${KIND[c.kind].tone}
+        ${bad ? "ring-2 ring-red-400" : ""} ${on ? "ring-2 ring-primary-500" : ""}`}>
       <span className="flex items-center justify-between gap-1">
         <b className="text-foreground-900">{clock(c.start)}–{clock(c.end)}</b>
-        {c.tentative ? <TentativeTag /> : chip ? <span className={`rounded px-1 text-[10px] font-bold ${chip[1]}`}>{chip[0]}</span> : null}
+        {chip ? <span className={`rounded px-1 text-[10px] font-bold ${chip[1]}`}>{chip[0]}</span> : null}
       </span>
       <span className="truncate font-semibold">{c.unitCode ?? c.courseCode} · {c.cohortName ?? c.batch}</span>
       {layout === "boxes" || view !== "trainers" ? <span className={`flex min-w-0 items-center gap-1 ${c.trainers.length ? "text-foreground-800" : ""}`}><i className="ri-user-star-line text-foreground-500" aria-hidden="true" />
-        {c.trainers.length ? <span className="truncate">{c.trainers.map((t) => t.name).join(", ")}</span> : c.tentative ? <span className="text-foreground-500">Given when a student joins</span>
+        {c.trainers.length ? <span className="truncate">{c.trainers.map((t) => t.name).join(", ")}</span>
           : <span className="rounded bg-red-600 px-1 text-[10px] font-bold text-white">No trainer</span>}</span> : null}
       {layout === "boxes" || view !== "rooms" ? <span className="flex min-w-0 items-center gap-1 text-foreground-800"><i className="ri-door-open-line text-foreground-500" aria-hidden="true" />
-        {c.room ? <span className="truncate">{c.room}</span> : c.tentative ? <span className="text-foreground-500">Given when a student joins</span>
+        {c.room ? <span className="truncate">{c.room}</span>
           : <span className="rounded bg-red-600 px-1 text-[10px] font-bold text-white">No room</span>}</span> : null}
       {/* // rule-policy: technical calendar-look-like-cohorts 2026-12-10 owner (CALENDAR-LOOK-LIKE-COHORTS): layout only; no configurable value. */}
       <span className="flex items-center gap-1 text-foreground-600"><i className="ri-group-line" aria-hidden="true" />{c.students}{c.capacity ? ` of ${c.capacity}` : ""}</span>
@@ -333,7 +324,7 @@ export default function ResourceCalendarPage() {
   const cell = (rowId: string, date: string, p: number) => {
     const list = cellClasses.get(`${rowId}|${date}|${p}`) ?? [];
     if (list.length) return <div className="space-y-0.5">{list.map(box)}</div>;
-    if (!showFree || view === "batches" || !rowId || rowId === TENT) return <div className="h-9 rounded-lg bg-background-50" />;
+    if (!showFree || view === "batches" || !rowId) return <div className="h-9 rounded-lg bg-background-50" />;
     const on = freeSlot?.row === rowId && freeSlot.date === date && freeSlot.period === p;
     return <button type="button" onClick={() => { setSelected(null); setFreeSlot(on ? null : { row: rowId, date, period: p }); }}
       className={`flex h-9 w-full items-center justify-between rounded-lg border border-dashed px-1.5 text-[10px] ${on ? "border-emerald-500 bg-emerald-50 text-emerald-800" : "border-background-200 bg-white text-foreground-400 hover:border-emerald-400 hover:text-emerald-700"}`}>
@@ -343,7 +334,7 @@ export default function ResourceCalendarPage() {
   // A row's name opens its room's or trainer's hours and time off, or its batch's week.
   const rowButton = (r: { id: string; name: string }) => {
     const batch = view === "batches" && /^[0-9a-f-]{36}$/.test(r.id);
-    if (!r.id || r.id === TENT || (view === "batches" && !batch)) return r.name;
+    if (!r.id || (view === "batches" && !batch)) return r.name;
     return <button type="button" className="text-left hover:text-primary-700 hover:underline" title={batch ? "Open the batch's week" : "Hours and time off"}
       onClick={() => setPopup(batch ? { kind: "batch", id: r.id, name: r.name } : { kind: "hours", noun: view === "rooms" ? "room" : "trainer", id: r.id, name: r.name })}>{r.name}</button>;
   };
@@ -374,7 +365,7 @@ export default function ResourceCalendarPage() {
               return <button key={pp.label} type="button" onClick={() => setPopup({ kind: "slot", date: d, period: p })} data-testid="rc-month-part"
                 className={`flex items-center gap-1 rounded-md px-1.5 py-0.5 text-left hover:bg-primary-50 ${inP.some((c) => problemIds.has(c.id)) ? "bg-amber-50" : "bg-background-100"}`}>
                 <b className="w-16 font-semibold text-foreground-700">{pp.label}</b>
-                {inP.slice(0, 4).map((c) => <span key={c.id} className={`h-2 w-2 rounded-full border ${KIND[c.kind].chip} ${c.tentative ? TENTATIVE_BOX : ""}`} />)}
+                {inP.slice(0, 4).map((c) => <span key={c.id} className={`h-2 w-2 rounded-full border ${KIND[c.kind].chip}`} />)}
                 <span className="ml-auto font-semibold">{inP.length}</span></button>; })}
           </div>;
         })}</div></div>;
@@ -453,7 +444,7 @@ export default function ResourceCalendarPage() {
         <i className="ri-error-warning-line mr-1" aria-hidden="true" />{problemIds.size} problem{problemIds.size === 1 ? "" : "s"}</button>
       {filtered ? <button type="button" onClick={clearFilters} className="font-semibold text-primary-700 hover:underline" data-testid="rc-clear">Clear</button> : null}
       <button type="button" onClick={() => setPopup({ kind: "more" })} className="ml-auto rounded-lg border border-background-300 bg-white px-3 py-1.5 font-semibold text-foreground-700" data-testid="rc-more">
-        <i className="ri-settings-3-line mr-1" aria-hidden="true" />More{!showFree || !showTentative || parts.some((x) => !x) ? <span className="ml-1 inline-block h-2 w-2 rounded-full bg-primary-600" /> : null}</button>
+        <i className="ri-settings-3-line mr-1" aria-hidden="true" />More{!showFree || parts.some((x) => !x) ? <span className="ml-1 inline-block h-2 w-2 rounded-full bg-primary-600" /> : null}</button>
     </div>
     {notice ? <p role="status" className="rounded-lg border border-green-200 bg-green-50 px-3 py-2 text-sm text-green-800">{notice} <button type="button" className="ml-2 text-xs underline" onClick={() => setNotice("")}>Close</button></p> : null}
     {error ? <p role="alert" className="rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-700">{error}</p> : null}
@@ -523,7 +514,7 @@ export default function ResourceCalendarPage() {
       <BatchSlotPlanner batchId={popup.cls.cohortId} courseId={popup.cls.courseId} from={null} onSaved={load} focusClass={{ id: popup.cls.id, date: popup.cls.date, start: popup.cls.start }} /></Modal> : null}
     {popup?.kind === "slot" ? <Modal open title={`${dayLabel(popup.date, true)} · ${PERIODS[popup.period].label}`} width="max-w-2xl" onClose={() => setPopup(null)}>
       <SlotDrawer list={inSlot(popup.date, popup.period)} free={slotFree(all, staff, locations, hours, popup.date, popup.period, location)} problems={problems} waiting={waitingList}
-        onClass={(c) => { pick(c.id); if (realId(c) && c.cohortId && !c.tentative) setPopup({ kind: "class_box", cls: c }); else setPopup(null); }}
+        onClass={(c) => { pick(c.id); if (realId(c) && c.cohortId) setPopup({ kind: "class_box", cls: c }); else setPopup(null); }}
         // rule-policy: technical calendar-boxes 2026-12-10 owner (CALENDAR-BOXES): layout only; no configurable value.
         onCantRun={(c) => setDialog({ kind: "cant_run", cls: c })} onMove={(c) => setDialog({ kind: "reschedule", cls: c })} onCatchUp={() => setPopup({ kind: "catch_up" })} onChanged={(msg) => { if (msg) setNotice(msg); void load(); }} /></Modal> : null}
     {popup?.kind === "more" ? <Modal open title="More filters" width="max-w-md" onClose={() => setPopup(null)}>
@@ -532,10 +523,9 @@ export default function ResourceCalendarPage() {
           {PERIODS.map((pp, i) => <label key={pp.label} className="mb-1 flex items-center gap-2 rounded-lg border border-background-200 px-3 py-2"><input type="checkbox" checked={parts[i]}
             onChange={(e) => setParts((v) => v.map((x, j) => (j === i ? e.target.checked : x)))} /><b>{pp.label}</b><span className="text-xs text-foreground-500">{PART_TEXT[i]}</span></label>)}</div>
         <div><p className="mb-1 text-[11px] font-bold uppercase tracking-wide text-foreground-500">Show</p>
-          <label className="mb-1 flex items-center gap-2 rounded-lg border border-background-200 px-3 py-2"><input type="checkbox" checked={showFree} onChange={(e) => setShowFree(e.target.checked)} />Free rooms and trainers on each box</label>
-          <label className="flex items-center gap-2 rounded-lg border border-background-200 px-3 py-2" title={TENTATIVE_TIP}><input type="checkbox" checked={showTentative} onChange={(e) => setShowTentative(e.target.checked)} data-testid="rc-show-tentative" />Tentative classes <span className="text-xs text-foreground-500">(no students yet)</span></label></div>
+          <label className="flex items-center gap-2 rounded-lg border border-background-200 px-3 py-2"><input type="checkbox" checked={showFree} onChange={(e) => setShowFree(e.target.checked)} />Free rooms and trainers on each box</label></div>
         <div className="flex gap-2 border-t border-background-200 pt-3"><button type="button" onClick={() => setPopup(null)} className={`${btn} bg-primary-600 text-white hover:bg-primary-700`}>Done</button>
-          <button type="button" onClick={() => { setParts([true, true, true]); setShowFree(true); setShowTentative(true); }} className={`${btn} border border-background-300 hover:bg-background-100`}>Reset</button></div>
+          <button type="button" onClick={() => { setParts([true, true, true]); setShowFree(true); }} className={`${btn} border border-background-300 hover:bg-background-100`}>Reset</button></div>
       </div></Modal> : null}
     {popup?.kind === "student" ? <Modal open title={popup.name} width="max-w-4xl" onClose={() => setPopup(null)}><StudentProfilePanel studentId={popup.id} editable={false} /></Modal> : null}
     {popup?.kind === "hours" ? <HoursPopup noun={popup.noun} id={popup.id} onClose={hoursClosed} /> : null}
@@ -585,8 +575,7 @@ function ClassPanel({ c, problems, onClose, onAction, onPopup, onRequests }: { c
   const row = (k: string, v: React.ReactNode) => <><dt className="text-foreground-500">{k}</dt><dd className="min-w-0 text-foreground-950">{v}</dd></>;
   return <div className="rounded-xl border-2 border-primary-300 bg-white" data-testid="rc-panel">
     <div className="flex items-start justify-between gap-2 border-b border-background-200 px-3 py-2">
-      <div className="min-w-0"><p className="flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-wide text-primary-700">{KIND[c.kind].label} · {c.type}{c.tentative ? <TentativeTag className="text-foreground-600" /> : realId(c) ? <span className="rounded-full bg-green-50 px-1.5 text-[10px] normal-case text-green-800" data-testid="rc-panel-booked">Booked</span> : null}</p>
-        {c.tentative ? <p className="mt-0.5 text-xs text-foreground-600" data-testid="rc-panel-tentative">{TENTATIVE_TIP}</p> : null}
+      <div className="min-w-0"><p className="flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-wide text-primary-700">{KIND[c.kind].label} · {c.type}{realId(c) ? <span className="rounded-full bg-green-50 px-1.5 text-[10px] normal-case text-green-800" data-testid="rc-panel-booked">Booked</span> : null}</p>
         <p className="font-semibold text-foreground-950">{c.unitCode ?? c.courseCode} · {dayLabel(c.date)} · {clock(c.start)}–{clock(c.end)}</p>
         <p className="truncate text-xs text-foreground-500">{c.courseCode} · {c.cohortName ?? c.batch} · {Math.round(hrs(c) * 100) / 100} h</p></div>
       <button type="button" aria-label="Close" onClick={onClose} className="text-foreground-400 hover:text-foreground-700"><i className="ri-close-line text-lg" /></button>
@@ -612,8 +601,8 @@ function ClassPanel({ c, problems, onClose, onAction, onPopup, onRequests }: { c
         <button type="button" onClick={() => onAction("register")} disabled={c.date > todayIso() || !c.unitCode} title={c.date > todayIso() ? "The register opens on the day" : ""} className={`${btn} border border-background-300 hover:bg-background-100`}><i className="ri-checkbox-circle-line" />Register</button>
         <button type="button" disabled={!c.cohortId} onClick={() => c.cohortId && onPopup({ kind: "batch", id: c.cohortId, name: `${c.courseCode} · ${c.cohortName ?? c.batch}` })} className={`${btn} border border-background-300 hover:bg-background-100`}><i className="ri-team-line" />Batch week</button>
         <button type="button" onClick={() => onAction("cant_run")} className={`${btn} border border-red-200 text-red-700 hover:bg-red-50`}><i className="ri-calendar-close-line" />Can&rsquo;t run…</button>
-        {/* RESOURCES-FOLLOW-STUDENTS (owner 2026-12-09): the same room / trainer dialog as the batch page; a class with no students books nothing. */}
-        <button type="button" disabled={!c.cohortId || c.tentative} title={c.tentative ? "No students: a room and trainer are given when a student joins" : ""} onClick={() => onAction("resources")} data-testid="rc-resources"
+        {/* RESOURCES-FOLLOW-STUDENTS (owner 2026-12-09): the same room / trainer dialog as the batch page. */}
+        <button type="button" disabled={!c.cohortId} onClick={() => onAction("resources")} data-testid="rc-resources"
           className={`${btn} col-span-2 border border-primary-300 bg-primary-50 text-primary-800 hover:bg-primary-100 disabled:opacity-50`}><i className="ri-door-open-line" />Room / trainer…</button>
         {/* BATCH-DRAWER (owner 2026-12-09): the class's actions in the batch drawer (date, time, room, trainer, cancel; Override with a reason). */}
         {c.cohortId ? <Link to={`/admin/lms/batch/${c.cohortId}?tab=classes&class=${c.id}`} data-testid="rc-class-actions"
@@ -627,10 +616,10 @@ function ClassPanel({ c, problems, onClose, onAction, onPopup, onRequests }: { c
 const PART_TEXT = ["before 12pm", "12pm – 5pm", "after 5pm"];
 type Free = { rooms: { id: string; name: string; free: boolean; by?: string; capacity?: number | null }[]; trainers: { id: string; name: string; free: boolean; by?: string }[] };
 // rule-policy: technical calendar-boxes 2026-12-10 owner (CALENDAR-BOXES): layout only; the free / busy marks are display, the moves are checked by the server. No configurable value.
-/** Rooms and trainers free or busy in that day's part (a cancelled or tentative class holds nothing; a trainer off or outside their Bookings hours is busy). */
+/** Rooms and trainers free or busy in that day's part (a cancelled class holds nothing; a trainer off or outside their Bookings hours is busy). */
 function slotFree(all: Cls[], staff: StaffOption[], locations: LocationRooms[], hours: Record<string, { avail: AvailabilityRow[]; off: TimeOffRow[] }>, date: string, period: number, location: string): Free {
   const lo = PERIODS[period].from, hi = PERIODS[period + 1]?.from ?? 24 * 60, wd = isoDow(date);
-  const busy = all.filter((c) => live(c) && !c.tentative && c.date === date && toMin(c.start) < hi && toMin(c.end) > lo);
+  const busy = all.filter((c) => live(c) && c.date === date && toMin(c.start) < hi && toMin(c.end) > lo);
   const what = (c: Cls) => `${c.unitCode ?? c.courseCode} · ${c.cohortName ?? c.batch} ${clock(c.start)}`;
   const offWhy = (id: string) => { const h = hours[id]; if (!h) return "";
     if (h.off.some((o) => o.start.slice(0, 10) <= date && date <= o.end.slice(0, 10))) return "Time off";
@@ -677,7 +666,7 @@ function SlotDrawer({ list, free, problems, waiting, onClass, onCantRun, onMove,
   const courseOpts = useMemo(() => { const ids = new Set(here.map((c) => c.id));
     return [...here.map((c) => ({ id: c.id, label: `${c.code} (a class here)` })), ...(allCourses ?? []).filter((c) => !ids.has(c.id)).map((c) => ({ id: c.id, label: `${c.code} ${c.name}` }))]; }, [here, allCourses]);
   const openMode = (m: "batch" | "trainer" | "room") => { setMode(mode === m ? null : m); setPc(here[0]?.id ?? ""); setGrp(""); setErr(""); };
-  const noTrainer = list.find((c) => !c.tentative && !c.trainers.length && c.courseId);
+  const noTrainer = list.find((c) => !c.trainers.length && c.courseId);
   const addToCourse = async (t: Free["trainers"][number], c: Cls) => {
     setBusy(t.id); setErr("");
     try { await courseTrainersSet(c.courseId!, t.id, "confirmed"); forgetCourseTrainers(c.courseId!); setAdded({ name: t.name, cls: c }); setVersion((v) => v + 1); onChanged(); }
@@ -716,9 +705,9 @@ function SlotDrawer({ list, free, problems, waiting, onClass, onCantRun, onMove,
       {list.map((c) => { const pr = problems.filter((x) => x.cls.id === c.id), red = pr.some((x) => x.tone === "red");
         return <li key={c.id} className={`flex flex-wrap items-center justify-between gap-2 rounded-lg border border-l-4 px-2 py-1.5 ${KIND[c.kind].tone} ${red ? "ring-1 ring-red-400" : ""}`}>
           <button type="button" onClick={() => onClass(c)} className="min-w-0 flex-1 text-left">
-            <b className="block text-foreground-950">{clock(c.start)}–{clock(c.end)} · {c.unitCode ?? c.courseCode} · {c.cohortName ?? c.batch}{c.tentative ? <TentativeTag className="ml-1" /> : null}</b>
-            <span className="flex flex-wrap gap-x-2 text-xs text-foreground-700"><span><i className="ri-user-star-line mr-0.5" aria-hidden="true" />{c.trainers.map((t) => t.name).join(", ") || (c.tentative ? "Given when a student joins" : "No trainer")}</span>
-              <span><i className="ri-door-open-line mr-0.5" aria-hidden="true" />{c.room ?? (c.tentative ? "Given when a student joins" : "No room")}</span>
+            <b className="block text-foreground-950">{clock(c.start)}–{clock(c.end)} · {c.unitCode ?? c.courseCode} · {c.cohortName ?? c.batch}</b>
+            <span className="flex flex-wrap gap-x-2 text-xs text-foreground-700"><span><i className="ri-user-star-line mr-0.5" aria-hidden="true" />{c.trainers.map((t) => t.name).join(", ") || "No trainer"}</span>
+              <span><i className="ri-door-open-line mr-0.5" aria-hidden="true" />{c.room ?? "No room"}</span>
               <span><i className="ri-group-line mr-0.5" aria-hidden="true" />{c.students}{c.capacity ? ` of ${c.capacity}` : ""}</span></span>
             {pr.length ? <span className="mt-0.5 block text-[11px] font-semibold text-red-700">{pr.map((x) => x.title).join(" · ")}</span> : null}</button>
           <span className="flex gap-1">
@@ -791,7 +780,7 @@ function MonthGrid({ days, rows, visible, inRow, problemIds, onDay, rowButton }:
         <td className="sticky left-0 z-10 truncate bg-white px-2 py-1 text-xs font-semibold text-foreground-900">{rowButton(r)}</td>
         {days.map((d) => { const list = visible.filter((c) => c.date === d && inRow(r.id, c)); const bad = list.some((c) => problemIds.has(c.id));
           return <td key={d} className="border-l border-background-100 p-0.5 text-center">{list.length ? <button type="button" onClick={() => onDay(d)} title={`${list.length} class${list.length === 1 ? "" : "es"}`}
-            className={`flex w-full flex-wrap justify-center gap-0.5 rounded py-0.5 ${bad ? "ring-1 ring-red-400" : ""}`}>{list.slice(0, 3).map((c) => <span key={c.id} title={c.tentative ? `Tentative: ${TENTATIVE_TIP}` : undefined} className={`h-2 w-2 rounded-full border ${KIND[c.kind].chip} ${c.tentative ? TENTATIVE_BOX : ""}`} />)}{list.length > 3 ? <span>+{list.length - 3}</span> : null}</button> : null}</td>; })}
+            className={`flex w-full flex-wrap justify-center gap-0.5 rounded py-0.5 ${bad ? "ring-1 ring-red-400" : ""}`}>{list.slice(0, 3).map((c) => <span key={c.id} className={`h-2 w-2 rounded-full border ${KIND[c.kind].chip}`} />)}{list.length > 3 ? <span>+{list.length - 3}</span> : null}</button> : null}</td>; })}
       </tr>)])}</tbody>
   </table>;
 }

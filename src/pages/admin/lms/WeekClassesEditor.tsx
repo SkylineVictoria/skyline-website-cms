@@ -7,8 +7,6 @@
 // days across (Mon–Sun) and Morning / Afternoon / Evening down, one box per session; tapping a box opens that session alone (Day, Type,
 // Time, Location, Trainer, in the ROW-CASCADE order); an empty slot adds a session there. On a phone the grid turns round (days down).
 // One date's sessions (hideDay) stay a list.
-// rule-policy: technical soft-hold-ui 2026-12-07 owner (SOFT-HOLD-UI): a tentative class is free; marked "pencilled in", never blocking. No configurable value.
-import { TENTATIVE_TIP } from "@/pages/admin/lib/tentative";
 import { addTrainerToCourse, splitTrainers, useCourseTrainers, useTrainerHours, type CourseRef } from "@/pages/admin/lib/courseTrainers";
 import { TrainerOptions } from "@/pages/admin/lib/courseTrainersUi";
 import { orderRooms, useCourseLocations, kindOfClass } from "@/pages/admin/lib/courseLocations";
@@ -27,9 +25,7 @@ const DEFAULT_MINUTES = 240;
 export interface SessionLabel { room?: string | null; trainer?: string | null; unit?: string | null }
 const KIND: Record<string, string> = { theory: "Theory", practical: "Practical", assessment: "Assessment" };
 const KIND_TONE: Record<string, string> = { theory: "border-sky-300 bg-sky-50", practical: "border-emerald-300 bg-emerald-50", assessment: "border-amber-300 bg-amber-50" };
-// SHARED-COLOUR (owner 2026-12-08): a box whose picked room or trainer is pencilled (shared) shows in violet, dashed.
 const TIMES_ONLY_NOTE = "The room and trainer are given when students join the batch.";
-const SHARED_TONE = { borderStyle: "dashed", borderColor: "#a78bfa", backgroundColor: "#f5f3ff" } as const;
 // rule-policy: technical session-week-periods 2026-12-03 owner (SESSION-WEEK-GRID): Morning before 12:00, Afternoon to 17:00, Evening from 17:00 place a box on the grid; display only. No configurable value.
 const PERIODS = [{ key: "morning", label: "Morning", from: 0, start: "09:00" }, { key: "afternoon", label: "Afternoon", from: 12 * 60, start: "13:00" }, { key: "evening", label: "Evening", from: 17 * 60, start: "18:00" }];
 const periodOf = (w: WeekRow) => { const m = w.start ? toMin(w.start) : 0; return m >= PERIODS[2].from ? 2 : m >= PERIODS[1].from ? 1 : 0; };
@@ -159,12 +155,8 @@ export default function WeekClassesTable({ week, onChange, av, disabled = false,
           // Only free times, rooms and trainers are listed (SESSION-AUTO-FIT); a picked one that is not free is picked again.
           const starts = av.startTimes({ ...w, roomId: "", trainerId: "" }, i), ends = w.start ? av.endTimes({ ...w, roomId: "", trainerId: "" }, i) : [];
           const s = w.start ? toMin(w.start) : -1, e = w.end ? toMin(w.end) : -1, timed = s >= 0 && e > s;
-          const freeRooms = av.rooms.filter((r) => !timed || av.roomFree(r.id, i, w.weekday, s, e))
-            // SLOT-STATES: Free options first, Shared (pencilled) after.
-            .sort((a, b) => Number(timed && av.pencilled("room", a.id, w.weekday, s, e)) - Number(timed && av.pencilled("room", b.id, w.weekday, s, e)));
-          const freeStaff = av.staff.filter((t) => !timed || av.trainerFree(t.id, i, w.weekday, s, e))
-            // SLOT-STATES: Free options first, Shared (pencilled) after.
-            .sort((a, b) => Number(timed && av.pencilled("trainer", a.id, w.weekday, s, e)) - Number(timed && av.pencilled("trainer", b.id, w.weekday, s, e)));
+          const freeRooms = av.rooms.filter((r) => !timed || av.roomFree(r.id, i, w.weekday, s, e));
+          const freeStaff = av.staff.filter((t) => !timed || av.trainerFree(t.id, i, w.weekday, s, e));
           const withCurrent = (list: string[], v: string) => (v && !list.includes(v) && !autoFit ? [v, ...list] : list);
           return <>
             <td className="px-2 py-1"><select aria-label="Start time" disabled={disabled} className={cell} value={w.start} onChange={(ev) => setRow(i, { start: ev.target.value })}>
@@ -172,9 +164,10 @@ export default function WeekClassesTable({ week, onChange, av, disabled = false,
             <td className="px-2 py-1"><select aria-label="End time" className={cell} value={w.end} disabled={disabled || !w.start} onChange={(ev) => setRow(i, { end: ev.target.value })}>
               <option value="">—</option>{withCurrent(ends, w.end).map((t) => <option key={t} value={t}>{t}</option>)}</select></td>
             {timesOnly ? null : <><td className="px-2 py-1"><select aria-label="Room" disabled={disabled || !w.end} className={cell} value={w.roomId} onChange={(ev) => setRow(i, { roomId: ev.target.value })}><option value="">{!w.end ? "—" : freeRooms.length ? "Pick a room" : "No room free then"}</option>
-              <RoomOptions list={freeRooms} course={courseLocs} useFor={kindOfClass(w.type)} extra={(r) => timed && av.pencilled("room", r.id, w.weekday, s, e) ? { title: TENTATIVE_TIP, suffix: " ✎ Shared · may be taken" } : {}} /></select></td>
+              <RoomOptions list={freeRooms} course={courseLocs} useFor={kindOfClass(w.type)} /></select></td>
             <td className="px-2 py-1"><select aria-label="Trainer" disabled={disabled || !w.roomId} className={cell} value={w.trainerId} onChange={(ev) => { setRow(i, { trainerId: ev.target.value }); void addTrainerToCourse(course, ev.target.value, courseTrainers); }}><option value="">{!w.roomId ? "—" : freeStaff.length ? "Pick a trainer" : "No trainer free then"}</option>
-              <TrainerOptions list={freeStaff} all={av.staff} hours={trainerHours} classHours={timed ? (e - s) / 60 : 0} course={courseTrainers} extra={(t) => timed && av.pencilled("trainer", t.id, w.weekday, s, e) ? { title: TENTATIVE_TIP, suffix: " ✎ Shared · may be taken" } : {}} /></select>{trWarn(w, freeStaff, timed ? (e - s) / 60 : 0)}</td></>}
+              {/* // rule-policy: technical no-sharing-left 2026-12-12 owner (NO-SHARING-LEFT): busy means busy, nothing is shared or tentative; display only, no configurable value. */}
+              <TrainerOptions list={freeStaff} all={av.staff} hours={trainerHours} classHours={timed ? (e - s) / 60 : 0} course={courseTrainers} /></select>{trWarn(w, freeStaff, timed ? (e - s) / 60 : 0)}</td></>}
           </>;
         })()}
         <td className="px-2 py-1 text-right">{week.length > 1 && !disabled ? <button type="button" aria-label="Remove this class" className="text-red-700 hover:underline" onClick={() => onChange(week.filter((_, k) => k !== i))}>✕</button> : null}</td>
@@ -205,17 +198,12 @@ export default function WeekClassesTable({ week, onChange, av, disabled = false,
   };
   const box = (w: WeekRow, i: number) => {
     const sel = open === i, lab = labels?.(i);
-    const bs = toMin(w.start), be = toMin(w.end), timedBox = be > bs;
-    const sharedRoom = timedBox && !!w.roomId && av.pencilled("room", w.roomId, w.weekday, bs, be);
-    const sharedTrainer = timedBox && !!w.trainerId && av.pencilled("trainer", w.trainerId, w.weekday, bs, be);
-    const shared = !timesOnly && (sharedRoom || sharedTrainer);
-    return <button key={i} type="button" onClick={() => show(i)} aria-expanded={sel} data-testid="week-session-box" data-shared={shared ? "1" : undefined} title={shared ? TENTATIVE_TIP : undefined} style={shared ? SHARED_TONE : undefined}
+    return <button key={i} type="button" onClick={() => show(i)} aria-expanded={sel} data-testid="week-session-box"
       className={`w-full rounded-md border px-1.5 py-1 text-left text-[11px] leading-tight shadow-sm transition ${KIND_TONE[w.type] ?? "border-background-300 bg-background-50"} ${sel ? "ring-2 ring-primary-500" : "hover:ring-1 hover:ring-primary-300"}`}>
       <span className="block font-semibold text-foreground-900">{clock(w.start)}–{clock(w.end)}</span>
       <span className="block truncate text-foreground-700">{lab?.unit ?? KIND[w.type] ?? w.type}</span>
-      {timesOnly ? null : <><span className={`block truncate ${roomName(w, i) ? "text-foreground-600" : editable ? "font-semibold text-red-700" : "text-foreground-600"}`}>{roomName(w, i) ?? (editable ? "Pick a room" : "No room")}{sharedRoom ? " ✎" : ""}</span>
-      <span className={`block truncate ${trainerName(w, i) ? "text-foreground-600" : editable ? "font-semibold text-red-700" : "text-foreground-600"}`}>{trainerName(w, i) ?? (editable ? "Pick a trainer" : "No trainer")}{sharedTrainer ? " ✎" : ""}</span></>}
-      {shared && <span className="mt-0.5 block font-semibold text-violet-700">✎ Shared · may be taken</span>}
+      {timesOnly ? null : <><span className={`block truncate ${roomName(w, i) ? "text-foreground-600" : editable ? "font-semibold text-red-700" : "text-foreground-600"}`}>{roomName(w, i) ?? (editable ? "Pick a room" : "No room")}</span>
+      <span className={`block truncate ${trainerName(w, i) ? "text-foreground-600" : editable ? "font-semibold text-red-700" : "text-foreground-600"}`}>{trainerName(w, i) ?? (editable ? "Pick a trainer" : "No trainer")}</span></>}
     </button>;
   };
   const slot = (day: number, p: number) => {
@@ -254,12 +242,8 @@ export default function WeekClassesTable({ week, onChange, av, disabled = false,
     // Only free times, rooms and trainers are listed (SESSION-AUTO-FIT); a change clears the fields after it (ROW-CASCADE).
     const starts = av.startTimes({ ...w, roomId: "", trainerId: "" }, i), ends = w.start ? av.endTimes({ ...w, roomId: "", trainerId: "" }, i) : [];
     const s = w.start ? toMin(w.start) : -1, e = w.end ? toMin(w.end) : -1, timed = s >= 0 && e > s;
-    const freeRooms = av.rooms.filter((r) => !timed || av.roomFree(r.id, i, w.weekday, s, e))
-            // SLOT-STATES: Free options first, Shared (pencilled) after.
-            .sort((a, b) => Number(timed && av.pencilled("room", a.id, w.weekday, s, e)) - Number(timed && av.pencilled("room", b.id, w.weekday, s, e)));
-    const freeStaff = av.staff.filter((t) => !timed || av.trainerFree(t.id, i, w.weekday, s, e))
-            // SLOT-STATES: Free options first, Shared (pencilled) after.
-            .sort((a, b) => Number(timed && av.pencilled("trainer", a.id, w.weekday, s, e)) - Number(timed && av.pencilled("trainer", b.id, w.weekday, s, e)));
+    const freeRooms = av.rooms.filter((r) => !timed || av.roomFree(r.id, i, w.weekday, s, e));
+    const freeStaff = av.staff.filter((t) => !timed || av.trainerFree(t.id, i, w.weekday, s, e));
     const withCurrent = (list: string[], v: string) => (v && !list.includes(v) && !autoFit ? [v, ...list] : list);
     const field = (label: string, el: ReactNode) => <label className="block text-xs font-semibold text-foreground-700">{label}<span className="mt-1 block font-normal">{el}</span></label>;
     const freeDays = WEEK_DAYS.map((_, k) => k + 1).filter((d) => d === w.weekday || av.startTimes({ ...w, weekday: d, start: "", end: "", roomId: "", trainerId: "" }, i).length > 0);
@@ -284,7 +268,6 @@ export default function WeekClassesTable({ week, onChange, av, disabled = false,
     ];
     const classLen = timed ? (e - s) / 60 : 0;
     const trHint = pickHint("trainer", freeStaff.length, w.trainerId, trainerWhyNow);
-    const trExtra = (t: { id: string }) => (av.pencilled("trainer", t.id, w.weekday, s, e) ? { title: TENTATIVE_TIP, suffix: " ✎ Shared · may be taken" } : {});
     const patch = (p: Partial<WeekRow>) => onChange(week.map((r, k) => (k === i ? { ...r, ...p } : r)));
     const current = step ?? steps.find((x) => !x.shown)?.key ?? null;
     const at = current ? steps.findIndex((x) => x.key === current) : steps.length;
@@ -301,10 +284,10 @@ export default function WeekClassesTable({ week, onChange, av, disabled = false,
         : <div className="sm:col-span-2 grid gap-3 sm:grid-cols-2">
           {field("Room", <><select aria-label="Room" className={input} value={w.roomId} onChange={(ev) => patch({ roomId: ev.target.value })}><option value="">{freeRooms.length ? "Pick a room" : "No room free then"}</option>
             {w.roomId && roomWhyNow ? <option value={w.roomId} disabled>{roomName(w, i) ?? "Room"} · {roomWhyNow}</option> : null}
-            <RoomOptions list={freeRooms} course={courseLocs} useFor={kindOfClass(w.type)} extra={(r) => timed && av.pencilled("room", r.id, w.weekday, s, e) ? { title: TENTATIVE_TIP, suffix: " ✎ Shared · may be taken" } : {}} /></select>{pickHint("room", freeRooms.length, w.roomId, roomWhyNow)}</>)}
+            <RoomOptions list={freeRooms} course={courseLocs} useFor={kindOfClass(w.type)} /></select>{pickHint("room", freeRooms.length, w.roomId, roomWhyNow)}</>)}
           {field("Trainer", <><select aria-label="Trainer" className={input} value={w.trainerId} onChange={(ev) => { patch({ trainerId: ev.target.value }); void addTrainerToCourse(course, ev.target.value, courseTrainers); }}><option value="">{freeStaff.length ? "Pick a trainer" : "No trainer free then"}</option>
             {w.trainerId && trainerWhyNow && !freeStaff.some((t) => t.id === w.trainerId) ? <option value={w.trainerId} disabled>{trainerName(w, i) ?? "Trainer"} · {trainerWhyNow}</option> : null}
-            <TrainerOptions list={freeStaff} all={av.staff} hours={trainerHours} classHours={classLen} course={courseTrainers} onlyFree extra={trExtra} /></select>{trWarn(w, freeStaff, classLen)}{trHint}</>)}
+            <TrainerOptions list={freeStaff} all={av.staff} hours={trainerHours} classHours={classLen} course={courseTrainers} onlyFree /></select>{trWarn(w, freeStaff, classLen)}{trHint}</>)}
         </div>}
       </div> : null}
       <div className="flex items-center gap-2">

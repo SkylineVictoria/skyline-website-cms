@@ -5,8 +5,9 @@ import { supabase } from "@/pages/admin/lib/supabase";
 import type { MasterCalendar, WeekSession } from "@/pages/admin/lib/masterWeek";
 
 export type BlockType = "theory" | "practical" | "assessment";
-/** free: nothing in the way; shared: only pencilled classes of empty batches; clash: booked classes on some dates; changed: picked by hand. */
-export type BlockStatus = "free" | "shared" | "clash" | "changed";
+/** free: nothing in the way; clash: booked classes on some dates; changed: picked by hand. */
+// rule-policy: technical no-sharing-left 2026-12-12 owner (NO-SHARING-LEFT): busy means busy, nothing is shared or tentative; display only, no configurable value.
+export type BlockStatus = "free" | "clash" | "changed";
 export interface WeekBlock {
   key: string; weekday: number; start: string; end: string; type: BlockType;
   roomId: string; roomName: string; trainerId: string; trainerName: string;
@@ -35,7 +36,8 @@ let seq = 0;
 const toBlock = (r: RawBlock): WeekBlock => ({
   key: `b${++seq}`, weekday: Number(r.weekday), start: (r.start ?? r.startTime ?? "").slice(0, 5), end: (r.end ?? r.endTime ?? "").slice(0, 5),
   type: (r.type === "practical" || r.type === "assessment" ? r.type : "theory"), roomId: r.roomId ?? "", roomName: r.roomName ?? "",
-  trainerId: r.trainerId ?? "", trainerName: r.trainerName ?? "", status: (r.status === "shared" || r.status === "clash" ? r.status : "free") as BlockStatus,
+  // rule-policy: technical no-sharing-left 2026-12-12 owner (NO-SHARING-LEFT): busy means busy, nothing is shared or tentative; display only, no configurable value.
+  trainerId: r.trainerId ?? "", trainerName: r.trainerName ?? "", status: (r.status === "clash" ? "clash" : "free") as BlockStatus,
   clashDates: r.clashDates ?? [] });
 const toUnfilled = (u: RawUnfilled): Unfilled => ({ weekday: u.weekday ?? null, start: (u.start ?? u.startTime ?? null)?.slice(0, 5) ?? null, reason: u.reason });
 

@@ -6,7 +6,6 @@ import { Button, Modal, Select } from "@/pages/admin/components/ui";
 import { addDays, mondayOf, shortDate, timeRange, todayIso } from "@/pages/admin/lib/rto";
 import CantRunDialog from "@/pages/admin/components/rto/CantRunDialog";
 import TrainerAttendanceDialog from "@/components/timetable/TrainerAttendanceDialog";
-import { TENTATIVE_BOX, TENTATIVE_TIP, TentativeTag } from "@/pages/admin/lib/tentative";
 import { courseColour, loadCalendar, loadClassStudents, overlaps, trainerNames, type CalClass, type CalFilter, type CalPeople, type ClassStudent } from "./calendarData";
 
 type View = "month" | "week" | "day";
@@ -70,9 +69,9 @@ export default function ClassCalendar({ people, fixed = {}, showFilters = true, 
   });
 
   const card = (c: CalClass, compact = false) => (
-    <button key={c.id} type="button" onClick={() => setOpen(c)} title={clash.get(c.id) ?? `${c.courseCode} ${c.batch} · ${c.unitCode ?? ""} ${c.unitName ?? ""}${c.tentative ? `\nNo students: ${TENTATIVE_TIP}` : ""}`}
-      className={`block w-full rounded-md border px-2 py-1 text-left text-xs ${courseColour(c.courseId)} ${c.prerequisite ? "border-dashed" : ""} ${c.tentative ? TENTATIVE_BOX : ""} ${clash.has(c.id) ? "ring-2 ring-red-500" : ""}`}>
-      <span className="font-semibold">{timeRange(c.start, c.end)}</span> · {c.courseCode} {c.batch}{c.tentative ? <> <TentativeTag /></> : null}
+    <button key={c.id} type="button" onClick={() => setOpen(c)} title={clash.get(c.id) ?? `${c.courseCode} ${c.batch} · ${c.unitCode ?? ""} ${c.unitName ?? ""}`}
+      className={`block w-full rounded-md border px-2 py-1 text-left text-xs ${courseColour(c.courseId)} ${c.prerequisite ? "border-dashed" : ""} ${clash.has(c.id) ? "ring-2 ring-red-500" : ""}`}>
+      <span className="font-semibold">{timeRange(c.start, c.end)}</span> · {c.courseCode} {c.batch}
       {compact ? (c.unitCode ? <span className="block truncate opacity-80">{c.unitCode}</span> : null) : <>
         <span className="block truncate">{c.unitCode} {c.unitName}</span>
         <span className="block truncate opacity-80">{c.room ?? "No room"} · {trainerNames(c)} · {c.students} student{c.students === 1 ? "" : "s"}</span>
@@ -129,10 +128,10 @@ export default function ClassCalendar({ people, fixed = {}, showFilters = true, 
                 {lay(byDay.get(d) ?? []).map(({ c, lane, lanes }) => {
                   const top = ((mins(c.start) - first * 60) / 60) * HOUR; const height = Math.max(22, ((mins(c.end) - mins(c.start)) / 60) * HOUR - 2);
                   return (
-                    <button key={c.id} type="button" onClick={() => setOpen(c)} title={clash.get(c.id) ?? `${timeRange(c.start, c.end)} · ${c.courseCode} ${c.batch} · ${c.unitCode ?? ""} ${c.unitName ?? ""}${c.tentative ? `\nNo students: ${TENTATIVE_TIP}` : ""}`}
-                      className={`absolute z-10 flex flex-col justify-start overflow-hidden rounded-md border px-1.5 py-1 text-left text-xs leading-tight shadow-sm ${courseColour(c.courseId)} ${c.prerequisite ? "border-dashed" : ""} ${c.tentative ? TENTATIVE_BOX : ""} ${clash.has(c.id) ? "ring-2 ring-red-500" : ""}`}
+                    <button key={c.id} type="button" onClick={() => setOpen(c)} title={clash.get(c.id) ?? `${timeRange(c.start, c.end)} · ${c.courseCode} ${c.batch} · ${c.unitCode ?? ""} ${c.unitName ?? ""}`}
+                      className={`absolute z-10 flex flex-col justify-start overflow-hidden rounded-md border px-1.5 py-1 text-left text-xs leading-tight shadow-sm ${courseColour(c.courseId)} ${c.prerequisite ? "border-dashed" : ""} ${clash.has(c.id) ? "ring-2 ring-red-500" : ""}`}
                       style={{ top, height, left: `calc(${(lane / lanes) * 100}% + 2px)`, width: `calc(${100 / lanes}% - 4px)` }}>
-                      <span className="flex items-center gap-1 font-semibold">{timeRange(c.start, c.end)}{c.tentative ? <TentativeTag /> : null}</span>
+                      <span className="flex items-center gap-1 font-semibold">{timeRange(c.start, c.end)}</span>
                       <span className="block truncate">{c.courseCode} {c.batch}{c.unitCode ? ` · ${c.unitCode}` : ""}</span>
                       {height > 64 ? <span className="block truncate opacity-80">{c.room ?? "No room"} · {trainerNames(c)}</span> : null}
                       {height > 84 ? <span className="block truncate opacity-80">{c.students} student{c.students === 1 ? "" : "s"}{days.length === 1 && c.unitName ? ` · ${c.unitName}` : ""}</span> : null}
@@ -247,7 +246,6 @@ export function ClassDetails({ c, clash, onClose, onChanged }: { c: CalClass; cl
         <Link to={`/admin/lms/intakes#${c.intakeId}`} className="rounded-md bg-primary-500 px-3 py-1.5 text-sm font-semibold text-white hover:bg-primary-600">Open intake</Link></>}
       </div>}>
       {clash ? <p role="alert" className="mb-3 rounded-lg border border-red-200 bg-red-50 p-2 text-sm text-red-700">Clash: {clash}</p> : null}
-      {c.tentative ? <p className="mb-3 flex items-center gap-2 rounded-lg border border-dashed border-background-400 bg-background-50 p-2 text-sm text-foreground-700" data-testid="class-tentative"><TentativeTag />{TENTATIVE_TIP}</p> : null}
       <dl className="grid gap-3 sm:grid-cols-3">
         {row("Time", `${timeRange(c.start, c.end)} (${c.type})`)}
         {row("Unit", c.unitCode ? `${c.unitCode} ${c.unitName ?? ""}` : "—")}

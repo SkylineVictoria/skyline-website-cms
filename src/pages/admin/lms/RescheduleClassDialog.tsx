@@ -157,14 +157,8 @@ export default function RescheduleClassDialog({ sessionId, onClose, onDone, star
   }, [s, day, sessionId]);
   // rule-policy: technical class-reschedule-from-here 2026-12-03 owner (CLASS-RESCHEDULE-FROM-HERE): rooms and trainers marked free from Bookings; the database checks again. No configurable value.
   const named = <T extends { id: string; name: string }>(ids: string[], all: T[], fallback: string) => ids.map((id) => all.find((x) => x.id === id) ?? { id, name: fallback });
-  const roomList0 = !start ? [] : mode === "once" ? named(slotAt(start)?.rooms ?? [], av.rooms, "Room") : av.loaded ? freeRooms(start) : [];
-  const trainerList0 = !start ? [] : mode === "once" ? named(slotAt(start)?.trainers ?? [], av.staff, "Trainer") : av.loaded ? freeTrainers(start) : [];
-  // SLOT-STATES (owner, 2026-12-07): a room / trainer with only a pencilled (no students) class then is Shared: selectable, tagged, after the free ones.
-  // rule-policy: technical slot-states 2026-12-07 owner (SLOT-STATES): Shared options tagged "may be taken", Free first; no configurable value.
-  const shared = (kind: "room" | "trainer", id: string) => !!start && av.pencilled(kind, id, wd, toMin(start), toMin(start) + minutes);
-  const sharedLabel = (kind: "room" | "trainer", id: string) => (shared(kind, id) ? " ✎ Shared · may be taken" : "");
-  const roomList = [...roomList0].sort((a, b) => Number(shared("room", a.id)) - Number(shared("room", b.id)));
-  const trainerList = [...trainerList0].sort((a, b) => Number(shared("trainer", a.id)) - Number(shared("trainer", b.id)));
+  const roomList = !start ? [] : mode === "once" ? named(slotAt(start)?.rooms ?? [], av.rooms, "Room") : av.loaded ? freeRooms(start) : [];
+  const trainerList = !start ? [] : mode === "once" ? named(slotAt(start)?.trainers ?? [], av.staff, "Trainer") : av.loaded ? freeTrainers(start) : [];
   // Rooms with their location (for the course's rooms first), in course_room_candidates order when the date is known.
   const roomInfo = new Map(av.rooms.map((r) => [r.id, r]));
   const candRank = new Map((cand?.rooms ?? []).map((id, k) => [id, k]));
@@ -182,7 +176,7 @@ export default function RescheduleClassDialog({ sessionId, onClose, onDone, star
   const freeTrainerIds = new Set(trainerList.map((x) => x.id));
   const freeRoomIds = new Set(roomList.map((x) => x.id));
   const nameOfStaff = (id: string) => av.staff.find((x) => x.id === id)?.name ?? courseTrainers.find((x) => x.staffId === id)?.name ?? "Trainer";
-  type Card = { id: string; name: string; free: boolean; why: string; now: boolean; tag: string };
+  type Card = { id: string; name: string; free: boolean; why: string; now: boolean };
   const trainerCards: Card[] = !start ? [] : (() => {
     const ids = [...new Set([...(confirmedIds.length ? confirmedIds.filter((id) => freeTrainerIds.has(id) || av.staff.some((x) => x.id === id)) : trainerList.map((x) => x.id)), ...(s?.trainerId ? [s.trainerId] : [])])];
     return ids.map((id) => {
@@ -190,13 +184,13 @@ export default function RescheduleClassDialog({ sessionId, onClose, onDone, star
       const off = !!confirmedIds.length && !confirmedIds.includes(id);
       const left = ct?.staffStatus && ct.staffStatus !== "active";
       const free = freeTrainerIds.has(id) && !off;
-      return { id, name: nameOfStaff(id), free, now: id === s?.trainerId, tag: shared("trainer", id) ? "shared · may be taken" : "",
+      return { id, name: nameOfStaff(id), free, now: id === s?.trainerId,
         why: left ? "no longer active" : off ? "no longer on this course" : free ? "" : "busy then" };
     }).sort((a, b) => Number(b.free) - Number(a.free) || Number(b.now) - Number(a.now));
   })();
   const roomCards: Card[] = !start ? [] : (() => {
     const list = [...roomsShown.map((r) => ({ id: r.id, name: r.name })), ...(s?.roomId && !roomsShown.some((r) => r.id === s.roomId) ? [{ id: s.roomId, name: roomInfo.get(s.roomId)?.name ?? "Room" }] : [])];
-    return list.map((r) => ({ id: r.id, name: r.name, free: freeRoomIds.has(r.id), now: r.id === s?.roomId, tag: shared("room", r.id) ? "shared · may be taken" : "", why: freeRoomIds.has(r.id) ? "" : "busy then" }))
+    return list.map((r) => ({ id: r.id, name: r.name, free: freeRoomIds.has(r.id), now: r.id === s?.roomId, why: freeRoomIds.has(r.id) ? "" : "busy then" }))
       .sort((a, b) => Number(b.free) - Number(a.free));
   })();
   const pickKey = start ? `${mode}|${date}|${weekday}|${start}|${roomCards.filter((c) => c.free).map((c) => c.id).join(",")}|${trainerCards.filter((c) => c.free).map((c) => c.id).join(",")}` : "";
@@ -213,7 +207,7 @@ export default function RescheduleClassDialog({ sessionId, onClose, onDone, star
       : value === c.id ? "border-emerald-500 bg-emerald-50" : "cursor-pointer border-background-200 hover:bg-background-50"}`} data-testid={`reschedule-${kind}`}>
       <input type="radio" name={`reschedule-${kind}`} className="mt-0.5" checked={value === c.id} disabled={!c.free} onChange={() => onPick(c.id)} />
       <span className="min-w-0 flex-1"><b className="text-foreground-900">{c.name}</b> <span className={c.free ? "text-emerald-800" : "text-red-800"}>{c.free ? "· free" : `· ${c.why}`}</span>
-        {c.tag ? <span className="text-amber-800"> · {c.tag}</span> : null}</span>
+</span>
       {c.now ? <span className="rounded bg-sky-100 px-1.5 py-0.5 text-[10px] font-bold uppercase text-sky-800">On this class now</span> : null}</label>)}
     {!cards.some((c) => c.free) ? <p className="text-sm text-red-800">{kind === "room" ? "No room" : "None of the course's trainers"} is free then: pick another time.</p> : null}
   </fieldset>;

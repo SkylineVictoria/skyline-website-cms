@@ -1,5 +1,5 @@
 // SUGGEST-WEEK + AUTO-PARALLEL-BATCH (owner 2026-12-08): one Week preview for the suggested master week and an extra batch's week.
-// Mobile first: a list grouped by day; each block shows its time, kind, room, trainer and status (Free / Shared · may be taken / Clash with
+// Mobile first: a list grouped by day; each block shows its time, kind, room, trainer and status (Free / Clash with
 // dates). Time, room and trainer are edited in place (rooms and trainers from course_room_candidates / course_trainer_candidates for the
 // block's next date) and a block can be removed. Blocks without a room or trainer show why; they are fixed or removed before saving.
 // rule-policy: technical suggest-week 2026-12-08 owner (SUGGEST-WEEK): suggestion of rooms, trainers and times from the course's links; no configurable value.
@@ -18,7 +18,6 @@ export function StatusTag({ block }: { block: WeekBlock }) {
   if (!block.roomId || !block.trainerId) return <span className="rounded-full border border-red-300 bg-red-50 px-2 py-0.5 text-2xs font-semibold text-red-700">Not filled</span>;
   if (block.status === "clash") return <span className="rounded-full border border-red-300 bg-red-50 px-2 py-0.5 text-2xs font-semibold text-red-700"
     title={block.clashDates.join(", ")}>Clash{block.clashDates.length ? ` · ${block.clashDates.slice(0, 3).map(shortDate).join(", ")}${block.clashDates.length > 3 ? "…" : ""}` : ""}</span>;
-  if (block.status === "shared") return <span className="rounded-full border border-dashed border-amber-400 bg-amber-50 px-2 py-0.5 text-2xs font-semibold text-amber-800">Shared · may be taken</span>;
   if (block.status === "changed") return <span className="rounded-full border border-background-300 bg-background-100 px-2 py-0.5 text-2xs font-semibold text-foreground-700">Changed by you</span>;
   return <span className="rounded-full border border-emerald-300 bg-emerald-50 px-2 py-0.5 text-2xs font-semibold text-emerald-800">Free</span>;
 }
@@ -93,7 +92,6 @@ export default function WeekPreview({ blocks, onChange, courseId, from = null, s
   return <div className="space-y-3" data-testid="week-preview">
     <p className="flex flex-wrap gap-x-3 gap-y-1 text-2xs text-foreground-600">
       <span><b className="text-emerald-700">Free</b>: nothing booked then</span>
-      <span><b className="text-amber-800">Shared · may be taken</b>: only pencilled classes of empty batches</span>
       <span><b className="text-red-700">Clash</b>: booked classes on the dates shown</span>
     </p>
     {days.map((d) => <section key={d} aria-label={DAY_NAMES[d - 1]}>

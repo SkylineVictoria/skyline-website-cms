@@ -10,7 +10,7 @@ import { supabase } from "@/pages/admin/lib/supabase";
 import { rto, rtoFlow, type LocationRooms, type StaffOption } from "@/pages/admin/lib/rto";
 import BatchResourcesDialog from "@/pages/admin/lms/BatchResourcesDialog";
 
-type Cls = { id: string; session_date: string; start_time: string; end_time: string; room_id: string | null; trainer_id: string | null; soft: boolean; status: string };
+type Cls = { id: string; session_date: string; start_time: string; end_time: string; room_id: string | null; trainer_id: string | null; status: string };
 
 const fmt = (d: string) => new Date(`${d}T00:00:00`).toLocaleDateString("en-AU", { weekday: "short", day: "numeric", month: "short", year: "numeric" });
 const hm = (t: string) => t.slice(0, 5);
@@ -39,10 +39,10 @@ export default function BatchResourcesPanel({ batchId, canManage, onChanged, car
     }
     const { data } = await supabase.rpc("batch_drawer", { p_batch: batchId });
     const d = data as { roomId: string | null; trainerId: string | null; calendar: string | null;
-      classes: { id: string; date: string; start: string; end: string; roomId: string | null; trainerId: string | null; soft: boolean; status: string; past: boolean }[] } | null;
+      classes: { id: string; date: string; start: string; end: string; roomId: string | null; trainerId: string | null; status: string; past: boolean }[] } | null;
     setBatch({ room_id: d?.roomId ?? null, default_trainer_id: d?.trainerId ?? null, calendar: d?.calendar ?? null });
     setClasses((d?.classes ?? []).filter((c) => !c.past && c.status === "scheduled" && c.date >= today())
-      .map((c) => ({ id: c.id, session_date: c.date, start_time: c.start, end_time: c.end, room_id: c.roomId, trainer_id: c.trainerId, soft: c.soft, status: c.status })));
+      .map((c) => ({ id: c.id, session_date: c.date, start_time: c.start, end_time: c.end, room_id: c.roomId, trainer_id: c.trainerId, status: c.status })));
   }, [batchId, canManage]);
   useEffect(() => { void load(); }, [load]);
   useDataChanged(load); // LIVE-DATA: reload when data changes
@@ -53,7 +53,7 @@ export default function BatchResourcesPanel({ batchId, canManage, onChanged, car
 
   const roomName = (id: string | null) => (id ? rooms.find((r) => r.id === id)?.name ?? "A room" : null);
   const trainerName = (id: string | null) => (id ? staff.find((t) => t.id === id)?.name ?? "A trainer" : null);
-  const booked = useMemo(() => (classes ?? []).filter((c) => !c.soft), [classes]);
+  const booked = useMemo(() => classes ?? [], [classes]);
   const attention = booked.filter((c) => !c.room_id || !c.trainer_id);
   if (!classes || !batch) return null;
   const nowRoom = roomName(batch.room_id), nowTrainer = trainerName(batch.default_trainer_id);
@@ -62,7 +62,7 @@ export default function BatchResourcesPanel({ batchId, canManage, onChanged, car
   if (!cards && !attention.length && !notice && !open && !fixing) return null;
   return <section className="space-y-2 rounded-lg border border-background-200 bg-white p-3" data-testid="batch-resources-panel">
     {/* BATCH-STAFF-SIMPLE (owner 2026-12-09: "put Change next to trainer and also room so it's easy to change"): each line has its own Change. */}
-    {!cards ? null : !booked.length ? <span className="inline-block rounded-full bg-background-100 px-2.5 py-0.5 text-xs font-semibold text-foreground-600" data-testid="batch-no-students">No students yet: trainer and room are given when the first student joins</span>
+    {!cards ? null : !booked.length ? <span className="inline-block rounded-full bg-background-100 px-2.5 py-0.5 text-xs font-semibold text-foreground-600" data-testid="batch-no-students">No trainer or room yet: given when an Active or Deferred student is in the batch</span>
       // STAFF-CARDS (owner 2026-12-10: "make the UI a little better for the trainer / room and Change"): two cards side by side.
       : <div className="grid gap-2 sm:grid-cols-2">
         {([["trainer", "ri-user-star-line", "Trainer", nowTrainer], ["room", "ri-door-open-line", "Room", nowRoom]] as const).map(([k, icon, lbl, val]) =>

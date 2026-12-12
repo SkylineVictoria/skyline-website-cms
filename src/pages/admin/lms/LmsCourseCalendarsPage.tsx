@@ -12,6 +12,7 @@ import MasterTimetableTab from "./MasterTimetableTab";
 import MasterClassesSection from "./MasterClassesSection";
 import { VoeTab } from "./VoeCalendarEditor";
 import { DailyTimetableTab } from "./CourseWeeklyTimetable";
+import UnitsPrereqTab from "./UnitsPrereqTab";
 import { useImportAllowed } from "@/lib/axcelerateImport";
 
 /**
@@ -21,6 +22,8 @@ import { useImportAllowed } from "@/lib/axcelerateImport";
  * ?course=<id> (and ?load=coe|voe) opens a course directly.
  */
 const CALENDARS = [{ load: "coe", label: "CoE", hours: 20 }, { load: "voe", label: "VoE", hours: 40 }, { load: "coe-prereq", label: "CoE PreReq", hours: 20 }, { load: "voe-prereq", label: "VoE PreReq", hours: 40 }];
+// UNITS-PREREQ-TAB (owner 2026-12-12): the fifth entry, shown only for a course with prerequisite units.
+const UNITS_PREREQ = { load: "units-prereq", label: "Units + PreReq", hours: null as number | null };
 
 export default function LmsCourseCalendarsPage({ kind }: { kind: "master" | "weekly" | "classes" }) {
   const [params, setParams] = useSearchParams();
@@ -36,6 +39,7 @@ export default function LmsCourseCalendarsPage({ kind }: { kind: "master" | "wee
   // MASTER-CALENDAR-IMPORT-LINK (owner, 2026-12-05: "put the link on the master pages: import"): the aXcelerate calendar import, on this page.
   const axAllowed = useImportAllowed();
   const dataVersion = useDataVersion();
+  const [hasPrereq, setHasPrereq] = useState(false);
 
   useEffect(() => {
     let live = true;
@@ -61,6 +65,12 @@ export default function LmsCourseCalendarsPage({ kind }: { kind: "master" | "wee
       .then(([d, l]) => { if (live) { setDetail(d); setLoads(l); } }).catch((e) => { if (live) setError(e instanceof Error ? e.message : "The course could not be loaded."); });
     return () => { live = false; };
   }, [courseId, kind, reloadKey, dataVersion]);
+  useEffect(() => {
+    if (!courseId || kind !== "master") { setHasPrereq(false); return; }
+    let live = true;
+    void supabase.rpc("course_prereq_units", { p_course: courseId }).then(({ data }) => { if (live) setHasPrereq(((data as unknown[] | null) ?? []).length > 0); });
+    return () => { live = false; };
+  }, [courseId, kind, dataVersion]);
   // a new course or screen starts from the loading state; a reload after a change keeps the panel on screen
   useEffect(() => { setDetail(null); setLoads(null); }, [courseId, kind]);
 
@@ -72,7 +82,8 @@ export default function LmsCourseCalendarsPage({ kind }: { kind: "master" | "wee
   const prereq: "coe" | "voe" | null = loadParam === "coe-prereq" || loadParam === "voe-prereq" ? (loadParam.slice(0, 3) as "coe" | "voe") : null;
   // CALENDAR-SWITCH-GONE (owner, 2026-12-01): the menu chooses the calendar (Master CoE / VoE / CoE PreReq / VoE PreReq, CoE / VoE batches);
   // the page has no CoE / VoE switch of its own.
-  const calName = `${(prereq ?? load) === "voe" ? "VoE" : "CoE"}${prereq ? " PreReq" : ""}`;
+  const unitsTab = kind === "master" && loadParam === "units-prereq" && hasPrereq;
+  const calName = unitsTab ? "Units + PreReq" : `${(prereq ?? load) === "voe" ? "VoE" : "CoE"}${prereq ? " PreReq" : ""}`;
   const title = kind === "master" ? "Master calendars" : kind === "classes" ? `${calName} batches` : `Weekly ${calName} calendar`;
 
   return <div className="mx-auto max-w-[1500px] space-y-5 pb-12">
@@ -113,16 +124,17 @@ export default function LmsCourseCalendarsPage({ kind }: { kind: "master" | "wee
         which combines master and weekly"): the four calendars of the course in one column; the chosen one shows its week, then its units. */}
     {/* // rule-policy: technical master-calendars-one-page 2026-12-04 owner (MASTER-CALENDARS-ONE-PAGE): one page for the four master calendars; no configurable value. */}
     {kind === "master" ? <nav aria-label="Calendars" className="rounded-2xl border border-background-200 bg-background-50 p-1.5 shadow-sm" data-testid="master-calendar-names">
-      {CALENDARS.map((c) => { const on = c.load === (prereq ? `${prereq}-prereq` : load);
+      {[...CALENDARS, ...(hasPrereq ? [UNITS_PREREQ] : [])].map((c) => { const on = unitsTab ? c.load === "units-prereq" : c.load === (prereq ? `${prereq}-prereq` : load);
         return <button key={c.load} type="button" aria-current={on ? "page" : undefined} onClick={() => setParams((p) => { p.set("load", c.load); return p; }, { replace: true })}
           className={`flex w-full items-center justify-between rounded-lg px-3 py-2.5 text-left text-sm ${on ? "bg-primary-50 font-semibold text-primary-700 shadow-[inset_3px_0_0_var(--tw-shadow-color)] shadow-primary-600" : "font-medium text-foreground-800 hover:bg-background-100"}`}>
-          {c.label}<span className="text-xs font-medium text-foreground-500">{c.hours} h</span></button>; })}
+          {c.label}{c.hours ? <span className="text-xs font-medium text-foreground-500">{c.hours} h</span> : null}</button>; })}
     </nav> : null}
     <section className="min-w-0 rounded-2xl border border-background-200 bg-background-50 p-5 shadow-sm">
       {kind === "master" ? <h2 className="mb-4 font-heading text-lg font-bold text-foreground-950">{calName}</h2> : null}
       {/* // rule-policy: technical master-weekly-timetable 2026-12-03 owner (MASTER-WEEKLY-TIMETABLE): the weekly timetable on the VoE and PreReq master calendars; no configurable value. */}
       {/* // rule-policy: technical weekly-calendars 2026-12-03 owner (WEEKLY-CALENDARS): the weekly timetable of each master calendar on its own page; no configurable value. */}
       {kind === "weekly" ? <MasterClassesSection key={course.id + ":wk:" + (prereq ?? load)} courseId={course.id} calendar={prereq ? (prereq === "coe" ? "coe_prereq" : "voe_prereq") : load} weekOnly />
+        : unitsTab ? <UnitsPrereqTab key={course.id + ":units-prereq"} course={course} />
         : kind === "master" && prereq ? <div className="space-y-4"><MasterClassesSection key={course.id + ":mc:" + prereq} courseId={course.id} calendar={prereq === "coe" ? "coe_prereq" : "voe_prereq"} />
         <PrereqCalendarEditor key={course.id + ":" + prereq} course={course} calendar={prereq} inline mode="calendar" /></div>
         : kind === "classes" && prereq ? <PrereqCalendarEditor key={course.id + ":b:" + prereq} course={course} calendar={prereq} inline mode="batch" />

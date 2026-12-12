@@ -3,7 +3,7 @@
 -- Units + PreReq tab alike:
 --   * hours needed = the prerequisite units' SLIT hours (else nominal hours), in unit order (course_prereq_calendars.unit_order, then sort);
 --   * a class is a session of course_prereq_calendars.week on a teaching day: not in a term break of the course, not a confirmed public
---     holiday (rto_is_teaching_day with rto.course set);
+--     holiday (the rto_is_teaching_day rule for the course, read once per run);
 --   * the run starts on the LATEST Monday from which, counting classes forward, the hours are reached on a day before the Regular unit
 --     start minus lms.prereq_buffer_days;
 --   * classes stop as soon as the hours are reached (no filling of the rest of the week, no rounding of a unit to whole weeks); units run
@@ -27,14 +27,18 @@ create or replace function public.prereq_run_sessions(p_course text, p_calendar 
  returns table(seq integer, session_date date, start_time time, end_time time, hours numeric, session_type text, sort integer, unit_id text, code text, unit_hours numeric)
  language plpgsql stable security definer set search_path to 'public', 'hr' as $function$
 #variable_conflict use_column
-declare v_week jsonb; v_units jsonb; v_need numeric := 0; v_rc text; d date; v_last date; v_acc numeric; v_first date; v_mon date; k integer;
+declare v_week jsonb; v_units jsonb; v_need numeric := 0; d date; v_last date; v_acc numeric; v_first date; v_mon date; k integer;
  w record; u integer := 0; v_unit_acc numeric := 0; v_cum numeric := 0; v_n integer := 0; v_total numeric;
+ v_dayh numeric[] := array[0, 0, 0, 0, 0, 0, 0]::numeric[]; v_off date[]; v_lo date; v_hi date; v_anchor date;
 begin
  select pc.week into v_week from public.course_prereq_calendars pc where pc.course_id = p_course and pc.calendar = lower(p_calendar);
  if v_week is null or jsonb_typeof(v_week) <> 'array' or (p_before is null and p_from is null) then return; end if;
- select coalesce(sum(extract(epoch from ((x->>'end')::time - (x->>'start')::time)) / 3600.0), 0) into v_total
-   from jsonb_array_elements(v_week) x where (x->>'weekday') ~ '^[1-7]$' and (x->>'end')::time > (x->>'start')::time;
- if v_total <= 0 then return; end if;
+ for w in select (x->>'weekday')::int wd, extract(epoch from ((x->>'end')::time - (x->>'start')::time)) / 3600.0 h
+            from jsonb_array_elements(v_week) x where (x->>'weekday') ~ '^[1-7]$' and (x->>'end')::time > (x->>'start')::time loop
+  v_dayh[w.wd] := v_dayh[w.wd] + w.h;
+ end loop;
+ select sum(x) into v_total from unnest(v_dayh) x;
+ if coalesce(v_total, 0) <= 0 then return; end if;
  -- rule-policy: technical prereq-exact-hours 2026-12-12 owner (PREREQ-EXACT-HOURS): a unit's hours are its SLIT hours, else nominal hours (a unit with neither counts its weeks of the PreReq week); no configurable value.
  select coalesce(jsonb_agg(jsonb_build_object('sort', p.sort, 'unitId', p.unit_id, 'code', cu.code,
           'hours', greatest(coalesce(cu.slit_hours, cu.nominal_hours, p.weeks * v_total), 0.5))
@@ -42,8 +46,18 @@ begin
    into v_units from public.course_prereq_units(p_course) p join public.cms_course_units cu on cu.id = p.unit_id;
  if jsonb_array_length(v_units) = 0 then return; end if;
  select sum((x->>'hours')::numeric) into v_need from jsonb_array_elements(v_units) x;
- v_rc := coalesce(current_setting('rto.course', true), '');
- perform set_config('rto.course', p_course, true); -- rto_is_teaching_day: this course's term breaks and the confirmed public holidays
+ -- the days with no class, read once (the rto_is_teaching_day rule for this course: its term breaks, the confirmed public holidays that stop
+ -- classes, less the holidays this course teaches on)
+ -- rule-policy: technical prereq-exact-hours 2026-12-12 owner (PREREQ-EXACT-HOURS): the window (about four years each way) only bounds the read; no configurable value.
+ v_anchor := coalesce(p_from, p_before); v_lo := v_anchor - 1500; v_hi := v_anchor + 1500;
+ select coalesce(array_agg(distinct x), '{}') into v_off from (
+   select h.holiday_date x from hr.public_holidays h
+    where h.holiday_date between v_lo and v_hi and h.status = 'confirmed'
+      and (not h.is_optional or public.rule_bool('lms.optional_holidays_stop_classes', false))
+      and not exists (select 1 from public.course_holiday_teaching t where t.holiday_date = h.holiday_date and t.course_id = p_course)
+   union all
+   select g::date from public.academic_breaks b, generate_series(greatest(b.start_date, v_lo), least(b.end_date, v_hi), interval '1 day') g
+    where (b.course_id is null or b.course_id = p_course) and b.end_date >= v_lo and b.start_date <= v_hi) y;
  if p_from is not null then
   v_mon := public.week_monday_on_or_after(p_from);
  else
@@ -51,24 +65,17 @@ begin
   -- rule-policy: technical prereq-exact-hours 2026-12-12 owner (PREREQ-EXACT-HOURS): the gap before the unit start is the rule lms.prereq_buffer_days; no configurable value here.
   v_last := p_before - 1 - greatest(0, coalesce(public.rule_num('lms.prereq_buffer_days', 0), 0))::int;
   d := v_last; v_acc := 0; k := 0;
-  -- rule-policy: technical prereq-exact-hours 2026-12-12 owner (PREREQ-EXACT-HOURS): the loop limit (about four years of days) only stops a calendar with no classes; no configurable value.
-  while v_acc < v_need and k < 1500 loop
-   k := k + 1;
-   if public.rto_is_teaching_day(d) then
-    select v_acc + coalesce(sum(extract(epoch from ((x->>'end')::time - (x->>'start')::time)) / 3600.0), 0) into v_acc
-      from jsonb_array_elements(v_week) x where (x->>'weekday') ~ '^[1-7]$' and (x->>'weekday')::int = extract(isodow from d)::int and (x->>'end')::time > (x->>'start')::time;
-    v_first := d;
-   end if;
+  while v_acc < v_need and d >= v_lo loop
+   if v_dayh[extract(isodow from d)::int] > 0 and not (d = any(v_off)) then v_acc := v_acc + v_dayh[extract(isodow from d)::int]; v_first := d; end if;
    d := d - 1;
   end loop;
-  if v_acc < v_need then perform set_config('rto.course', v_rc, true); return; end if;
+  if v_acc < v_need then return; end if;
   v_mon := v_first - (extract(isodow from v_first)::int - 1);
  end if;
  -- forwards from the Monday: each class in order until the hours are reached; units back to back
- d := v_mon; k := 0;
- while v_cum < v_need and k < 1500 loop
-  k := k + 1;
-  if public.rto_is_teaching_day(d) then
+ d := v_mon;
+ while v_cum < v_need and d <= v_hi loop
+  if v_dayh[extract(isodow from d)::int] > 0 and not (d = any(v_off)) then
    for w in select (x->>'start')::time s, (x->>'end')::time e, coalesce(nullif(x->>'type', ''), 'theory') t,
                    extract(epoch from ((x->>'end')::time - (x->>'start')::time)) / 3600.0 h
               from jsonb_array_elements(v_week) x
@@ -84,7 +91,6 @@ begin
   end if;
   d := d + 1;
  end loop;
- perform set_config('rto.course', v_rc, true);
 end $function$;
 
 -- per unit, as before (first and last class of each unit; class_days = its class days)

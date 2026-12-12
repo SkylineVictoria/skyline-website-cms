@@ -1776,6 +1776,38 @@ do $wh$ declare r jsonb; v_e text; ses jsonb; begin
  perform set_config('request.jwt.claims', '', true);
 exception when others then perform pg_temp.chk('weekly-hours', 'scenario ran', false, sqlerrm);
 end $wh$;
+-- PREREQ-FOLLOWS-REGULAR (owner 2026-12-12, 20261212030000): the CoE / VoE PreReq weeks are the Weekly CoE / VoE timetable, on every path
+do $pf$ declare r jsonb; v_reg jsonb := '[{"weekday":1,"start":"07:00","end":"11:00","type":"theory"},{"weekday":2,"start":"07:00","end":"11:00","type":"theory"},{"weekday":3,"start":"07:00","end":"11:00","type":"theory"},{"weekday":4,"start":"07:00","end":"11:00","type":"theory"},{"weekday":5,"start":"07:00","end":"11:00","type":"practical"}]';
+ v_other jsonb := '[{"weekday":1,"start":"13:00","end":"17:00","type":"theory"},{"weekday":2,"start":"13:00","end":"17:00","type":"theory"},{"weekday":3,"start":"13:00","end":"17:00","type":"theory"},{"weekday":4,"start":"13:00","end":"17:00","type":"theory"},{"weekday":5,"start":"13:00","end":"17:00","type":"theory"}]';
+ v_pre jsonb; begin
+ perform set_config('request.jwt.claims', json_build_object('sub', 'ce000000-0000-0000-0000-0000000000a1', 'role', 'authenticated')::text, true);
+ insert into public.cms_courses(id, slug, code, name, status) values ('zz-ce-pf', 'zz-ce-pf', 'ZZCEPF', 'ZZ CE prereq follows', 'Draft');
+ insert into public.cms_course_units(id, course_id, code, name, slit_hours, field_of_education_code, vet_flag) values
+  ('zz-ce-pf-p', 'zz-ce-pf', 'ZZPFP', 'PF prerequisite', 20, '080301', true), ('zz-ce-pf-q', 'zz-ce-pf', 'ZZPFQ', 'PF dependent', 20, '080301', true);
+ insert into public.unit_prerequisite_links(unit_id, prerequisite_unit_id) values ('zz-ce-pf-q', 'zz-ce-pf-p');
+ perform pg_temp.chk('prereq-follows', 'the fixture course has a prerequisite unit', exists (select 1 from public.course_prereq_units('zz-ce-pf')), 'no prereq units');
+ r := public.master_week('save', jsonb_build_object('courseId', 'zz-ce-pf', 'calendar', 'coe', 'week', jsonb_build_object('sessions', v_reg)));
+ select w.sessions into v_pre from public.course_master_weeks w where w.course_id = 'zz-ce-pf' and w.calendar = 'coe_prereq' and w.unit_id is null;
+ perform pg_temp.chk('prereq-follows', 'saving the Weekly CoE timetable writes the Weekly CoE PreReq timetable with the same days, times and types',
+  v_pre = public.prereq_week_of('zz-ce-pf', 'coe') and jsonb_array_length(v_pre) = 5 and v_pre->4->>'type' = 'practical' and v_pre->0->>'start' = '07:00', coalesce(v_pre::text, 'none'));
+ r := public.master_week('save', jsonb_build_object('courseId', 'zz-ce-pf', 'calendar', 'coe_prereq', 'week', jsonb_build_object('sessions', v_other)));
+ select w.sessions into v_pre from public.course_master_weeks w where w.course_id = 'zz-ce-pf' and w.calendar = 'coe_prereq' and w.unit_id is null;
+ perform pg_temp.chk('prereq-follows', 'a different CoE PreReq week saved directly is given the Weekly CoE week instead', v_pre->0->>'start' = '07:00', coalesce(v_pre::text, 'none'));
+ insert into public.course_prereq_calendars(course_id, calendar, start_date, cycles, week) values ('zz-ce-pf', 'coe', current_date, 1, v_other);
+ perform pg_temp.chk('prereq-follows', 'a CoE PreReq calendar week written any other way is the Weekly CoE week',
+  (select week from public.course_prereq_calendars where course_id = 'zz-ce-pf' and calendar = 'coe') = public.prereq_week_of('zz-ce-pf', 'coe'), 'differs');
+ r := public.master_week('save', jsonb_build_object('courseId', 'zz-ce-pf', 'calendar', 'coe', 'week', jsonb_build_object('sessions', v_other)));
+ perform pg_temp.chk('prereq-follows', 'changing the Weekly CoE timetable moves the CoE PreReq calendar week and timetable with it',
+  (select week->0->>'start' from public.course_prereq_calendars where course_id = 'zz-ce-pf' and calendar = 'coe') = '13:00'
+  and (select sessions->0->>'start' from public.course_master_weeks where course_id = 'zz-ce-pf' and calendar = 'coe_prereq' and unit_id is null) = '13:00', 'not moved');
+ perform pg_temp.chk('prereq-follows', 'the VoE side is not touched by a CoE change',
+  not exists (select 1 from public.course_master_weeks where course_id = 'zz-ce-pf' and calendar = 'voe_prereq'), 'voe_prereq written');
+ perform pg_temp.chk('prereq-follows', 'the PreReq weeks hold no room or trainer',
+  not exists (select 1 from public.course_master_weeks w cross join lateral jsonb_array_elements(w.sessions) s where w.course_id = 'zz-ce-pf' and w.calendar = 'coe_prereq'
+   and (w.room_id is not null or w.trainer_id is not null or s->>'roomId' is not null or s->>'trainerId' is not null)), 'resource kept');
+ perform set_config('request.jwt.claims', '', true);
+exception when others then perform pg_temp.chk('prereq-follows', 'scenario ran', false, sqlerrm);
+end $pf$;
 -- RESOURCE-CALENDAR (owner 2026-12-03, 20261203220000): every class of a date range with its batch kind, read only
 do $rc$ declare r jsonb; v_e text; n int; begin
  perform set_config('request.jwt.claims', json_build_object('sub', 'ce000000-0000-0000-0000-0000000000a1', 'role', 'authenticated')::text, true);

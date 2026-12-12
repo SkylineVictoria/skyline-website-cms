@@ -125,6 +125,9 @@ export default function MasterClassesSection({ courseId, calendar, weekOnly = fa
 
   if (!units) return error ? <p role="alert" className="text-sm text-red-700">{error}</p> : <LoadingState variant="table" rows={4} columns={6} label="Loading the weekly timetable" />;
   const disabled = !canEdit || busy;
+  // PREREQ-FOLLOWS-REGULAR (owner 2026-12-12): a PreReq weekly timetable is the Weekly CoE / VoE timetable; it is shown, not set, here.
+  // rule-policy: technical prereq-follows-regular 2026-12-12 owner (PREREQ-FOLLOWS-REGULAR): the PreReq week is the Regular week; no configurable value.
+  const follows = calendar === "coe_prereq" ? "CoE" : calendar === "voe_prereq" ? "VoE" : "";
   const dayUnit = dayOpen ? units.find((u) => u.unitId === dayOpen.unitId) : undefined;
   const dayLay = dayOpen ? layout.get(dayOpen.unitId) : undefined;
   const sameDow = (a: string, b: string) => new Date(a + "T00:00:00Z").getUTCDay() === new Date(b + "T00:00:00Z").getUTCDay();
@@ -136,8 +139,11 @@ export default function MasterClassesSection({ courseId, calendar, weekOnly = fa
       calendarDates={[...new Set<string>([...layout.values()].flatMap((l) => l.classes.map((c: { date: string }) => c.date)).filter((d: string) => sameDow(d, dayOpen.date)))]}
       onApply={(dates, sessions) => { setDayClasses((cur) => { const out = { ...cur }; for (const d of dates) { if (sessions) out[d] = sessions; else delete out[d]; } return out; }); touch(); }}
       onClose={() => setDayOpen(null)} /> : null}
-    <MasterWeekBar week={week} onChange={(w) => { setWeek(w); touch(); }} rooms={rooms} staff={staff} disabled={disabled} target={weeklyTarget(calendar)} voe={isVoe(calendar)}
-      action={canEdit ? <SuggestWeekButton courseId={courseId} calendar={calendar} disabled={busy || dirty} onSaved={(set) => { setWeek(set.week ?? defaultWeekFor(calendar)); setDayClasses(set.days ?? {}); setDirty(false); setNotice("Suggested week saved."); }} /> : null} />
+    {follows ? <p className="rounded-lg border border-sky-200 bg-sky-50 px-3 py-2 text-sm text-sky-900" data-testid="prereq-week-follows">This week follows the Weekly {follows} timetable
+      (same days, times and class types); change it there.</p> : null}
+    {/* // rule-policy: technical prereq-follows-regular 2026-12-12 owner (PREREQ-FOLLOWS-REGULAR): the PreReq week is the Regular week; no configurable value. */}
+    <MasterWeekBar week={week} onChange={(w) => { setWeek(w); touch(); }} rooms={rooms} staff={staff} disabled={disabled || !!follows} target={weeklyTarget(calendar)} voe={isVoe(calendar)}
+      action={canEdit && !follows ? <SuggestWeekButton courseId={courseId} calendar={calendar} disabled={busy || dirty} onSaved={(set) => { setWeek(set.week ?? defaultWeekFor(calendar)); setDayClasses(set.days ?? {}); setDirty(false); setNotice("Suggested week saved."); }} /> : null} />
     {error ? <p role="alert" className="rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-700">{error}</p> : null}
     {/* // rule-policy: technical master-day-classes 2026-12-03 owner (MASTER-DAY-CLASSES): class days from hours, a weekly timetable and changed days; no configurable value. */}
     {notice ? <p role="status" className="rounded-lg border border-green-200 bg-green-50 px-3 py-2 text-sm text-green-800">{notice}</p> : null}

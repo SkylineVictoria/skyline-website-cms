@@ -291,6 +291,12 @@ export default function LmsCoursesPage() {
     try {
       if (!await acquireLock(courseId)) { setOpening(""); return; }
       const cals = ["coe", "voe", "coe_prereq", "voe_prereq"] as const;
+      // PREREQ-FOLLOWS-REGULAR (owner 2026-12-12): whether the course has PreReq units is read now, at Finish: the wizard's copy was read when it
+      // opened, before the units were added, and a course with PreReq units then finished without its PreReq calendars (AUR30620).
+      const preUnits = await supabase.rpc("course_prereq_units", { p_course: courseId });
+      if (preUnits.error) throw new Error(preUnits.error.message);
+      const pre = ((preUnits.data as unknown[] | null) ?? []).length > 0;
+      setPrereqOf((m) => ({ ...m, [courseId]: pre }));
       const [course, loads, master, ...sets] = await Promise.all([rto<CourseDetail>("course_get", { courseId }),
         loadIntakeLoads(courseId).catch(() => ({} as Record<string, StudyLoad>)),
         supabase.rpc("rto_master_timetable", { p_action: "get", p_data: { courseId } }),
@@ -307,16 +313,17 @@ export default function LmsCoursesPage() {
       };
       // rule-policy: technical weekly-is-batch-week 2026-12-08 owner (WEEKLY-IS-BATCH-WEEK): the batch weeks come from the weekly timetables; no configurable value.
       const has = (l: StudyLoad) => course.intakes.some(i => i.status !== "closed" && (loads[i.id] ?? "coe") === l);
-      const pre = prereqOf[courseId] !== false;
       // rule-policy: technical weekly-is-batch-week 2026-12-08 owner (WEEKLY-IS-BATCH-WEEK): the batch weeks come from the weekly timetables; no configurable value.
       // PREREQ-AUTO (owner 2026-12-10: "we are supposed to create all batches automatically; correct it"): a course with PreReq units whose
       // Weekly PreReq timetable was left empty gets that side's Regular week times (no room or trainer: nothing is allocated by itself), so
       // its PreReq calendar is saved and the intakes and batches are made; staff change the PreReq times later if they want others.
       // rule-policy: technical prereq-auto 2026-12-10 owner (PREREQ-AUTO): an empty PreReq week takes the Regular week's times; no configurable value.
-      const preWeek = (k: number, regular: number): WeekRow[] | undefined => !pre ? undefined
-        : rows(k).length ? rows(k) : rows(regular).length ? rows(regular).map((x) => ({ ...x, roomId: "", trainerId: "" })) : undefined;
+      // PREREQ-FOLLOWS-REGULAR (owner 2026-12-12, replaces PREREQ-AUTO's own PreReq week): the PreReq week is always the Regular week's days and times.
+      // rule-policy: technical prereq-follows-regular 2026-12-12 owner (PREREQ-FOLLOWS-REGULAR): the PreReq week is the Regular week; no configurable value.
+      const preWeek = (regular: number): WeekRow[] | undefined => !pre ? undefined
+        : rows(regular).length ? rows(regular).map((x) => ({ ...x, roomId: "", trainerId: "" })) : undefined;
       // rule-policy: technical prereq-auto 2026-12-10 owner (PREREQ-AUTO): an empty PreReq week takes the Regular week's times; no configurable value.
-      const weeks = { coe: has("coe") ? undefined : draft(0), voe: has("voe") ? undefined : draft(1), prereqCoe: preWeek(2, 0), prereqVoe: preWeek(3, 1) };
+      const weeks = { coe: has("coe") ? undefined : draft(0), voe: has("voe") ? undefined : draft(1), prereqCoe: preWeek(0), prereqVoe: preWeek(1) };
       setOpening("");
       await finishWizard(courseId, startDate, weeks);
     } catch (e) {

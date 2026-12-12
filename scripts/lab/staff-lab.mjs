@@ -153,6 +153,17 @@ begin
  insert into hr.staff_applications(profile_id) values (v_profile);
 end $$;
 `,
+  // 20261209363000 (PASSWORD-SIX) publishes its version from current_date (the database's UTC date) and reads it back on the Melbourne
+  // date, while the rules' first versions (20261121002517) start on the Melbourne date. On hosted those start on 21 Nov 2026; in a fresh
+  // lab built between 13:00 and 24:00 UTC they start "tomorrow" (UTC) and win the read-back, so the replay failed. LAB ONLY: start them
+  // no later than the UTC date, as on hosted (the applied migration is never edited).
+  "20261209362959_lab_shim_password_rule_start.sql": `update public.business_rule_versions v
+   set starts_on = current_date, definition = jsonb_set(v.definition, '{starts_on}', to_jsonb(to_char(current_date, 'YYYY-MM-DD')))
+  from public.business_rules r
+ -- rule-policy: technical lab-replay-dates 2026-12-12 lab only: dates the two password rules' seed versions as on hosted; no rule value changes.
+ where r.id = v.rule_id and r.scope_key = '' and r.identifier in ('auth.password_min_students_agents', 'auth.password_min_staff')
+   and v.state = 'published' and v.starts_on > current_date;
+`,
   // LAB FIXTURE (onboarding wizard): bank details saved in plain text before 20261112090000, so the replay proves the migration
   // encrypts what is already there and empties the plain columns.
   "20261112085959_lab_fixture_plain_bank.sql": `insert into hr.employee_bank(profile_id, account_name, bsb, account_number, bank_name)

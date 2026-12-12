@@ -40,6 +40,8 @@ end $$;
 -- PreReq length from the unit's hours and the calendar's weekly class hours on real class days; the run placed before the next Regular unit
 -- start; students with the same start share the run; an empty block holds no room or trainer; a join books one trainer and one room; a leave
 -- releases them; an Admin's choice is kept; Competent counts after office use; the Admin moves a student's PreReq.
+-- NO-SHARING (owner 2026-12-11, 20261211270000: "if someone is busy means busy"): nothing is on hold any more, so an empty block's classes
+-- are booked classes too, a class with no students can be given a room, and a leave keeps the block's room and trainer.
 do $pod$
 declare
  v_today date := public.course_intake_today(); cO text := 'zz-ce-od'; uP text := 'zz-ce-od-p'; uQ text := 'zz-ce-od-q';
@@ -96,9 +98,9 @@ begin
 
  -- an empty run holds nothing
  r3 := public.prereq_run_ensure(pq, t3);
- perform pg_temp.chk('resources-follow-students', 'an empty block holds nothing: its classes have no room or trainer',
+ perform pg_temp.chk('no-sharing', 'an empty block''s classes are booked classes, never on hold (NO-SHARING)',
   exists (select 1 from public.class_sessions where unit_batch_id = (r3->'units'->0->>'id')::uuid)
-  and not exists (select 1 from public.class_sessions where unit_batch_id = (r3->'units'->0->>'id')::uuid and (not soft or room_id is not null or trainer_id is not null)), r3::text);
+  and not exists (select 1 from public.class_sessions where unit_batch_id = (r3->'units'->0->>'id')::uuid and soft), r3::text);
 
  -- NO-AUTO-ALLOCATION (owner 2026-12-09): the automatic picks below run only with lms.auto_allocation on (off by default)
  create temp table if not exists na_def on commit drop as select pg_get_functiondef('public.auto_allocation_on()'::regprocedure) d;
@@ -109,6 +111,11 @@ begin
   values (sa, iq, cO, 'tentative', 'Domestic', '01', v_today, v_today) returning id into ea;
  insert into public.intake_enrolments(student_id, intake_id, course_id, status, enrolment_type, study_reason_code, planned_start_date, enrolled_on)
   values (sb, iq, cO, 'tentative', 'Domestic', '01', v_today, v_today) returning id into eb;
+ -- ACTIVE-OR-DEFERRED (owner 2026-12-11, strict): only an In Progress or Deferred student is placed in a batch; setup only: the two are
+ -- In Progress without the start-of-study triggers (the intake's Enrol below places them)
+ set local session_replication_role = replica;
+ update public.intake_enrolments set status = 'active' where id in (ea, eb);
+ set local session_replication_role = origin;
  -- as the intake's Enrol does: what the scheduler gave on creation is released, the intake places the student
  update public.batch_allocations set allocation_status = 'released', released_at = now() where enrolment_id in (ea, eb) and allocation_status = 'active';
  r := public.cohort_add_member(rq, ea, 'home', null, 'OD test');
@@ -141,7 +148,7 @@ begin
   (select resources_manual and trainer_id = v_trn and not soft from public.class_sessions where id = v_cls), r::text);
  begin perform public.batch_resources_set(pq, v_r2, null, 'class', null, (select id from public.class_sessions where unit_batch_id = (r3->'units'->0->>'id')::uuid limit 1));
   t := 'accepted'; exception when others then t := 'refused: ' || sqlerrm; end;
- perform pg_temp.chk('resources-follow-students', 'a class with no students cannot be given a room', t like 'refused: This class has no students%', t);
+ perform pg_temp.chk('no-sharing', 'a class with no students yet can be given a free room (NO-SHARING: nothing is on hold)', t = 'accepted', t);
  perform pg_temp.chk('resources-follow-students', 'the change dialog lists rooms and trainers with what is busy',
   jsonb_array_length(public.batch_resources_options(pq, 'batch', null, null)->'rooms') >= 2
   and jsonb_array_length(public.batch_resources_options(pq, 'batch', null, null)->'trainers') >= 2, left(public.batch_resources_options(pq, 'batch', null, null)::text, 300));
@@ -176,8 +183,9 @@ begin
  -- a leave releases: student A leaves the run, nobody is left in it
  update public.batch_allocations set allocation_status = 'released', released_at = now(), allocation_reason = 'OD test: left' where enrolment_id = ea and batch_id = v_ub and allocation_status = 'active';
  perform public.batch_soft_sync(pq);
- perform pg_temp.chk('resources-follow-students', 'when the last student leaves, the block''s room and trainer are released',
-  not exists (select 1 from public.class_sessions where unit_batch_id = v_ub and session_date >= v_today and (not soft or room_id is not null or trainer_id is not null)),
+ perform pg_temp.chk('no-sharing', 'when the last student leaves, the block keeps its room and trainer (NO-SHARING: busy means busy)',
+  exists (select 1 from public.class_sessions where unit_batch_id = v_ub and session_date >= v_today)
+  and not exists (select 1 from public.class_sessions where unit_batch_id = v_ub and session_date >= v_today and (soft or room_id is null or trainer_id is null)),
   (select string_agg(coalesce(room_id::text, '-') || '/' || coalesce(trainer_id::text, '-') || '/' || soft, ',') from public.class_sessions where unit_batch_id = v_ub));
  perform set_config('request.jwt.claims', '', true);
  perform set_config('rto.course', '', true);
@@ -313,8 +321,8 @@ end $pl$;
 
 -- BATCH-DRAWER (owner 2026-12-09, 20261209300000): the Admin's batch drawer, on the PLACEMENT-DIALOG fixtures (batches ZZPLR / ZZPLP).
 -- The batch's classes are read through batch_resources_classes (Admin / RTO Manager only); a busy room is refused, then saved with Override and
--- its reason (logged, listed in Needs attention); Book now holds a room and trainer on a class with no students (kept by batch_soft_sync until
--- Release); a unit block move shifts the later blocks; removing a student archives the membership and deletes nothing.
+-- its reason (logged, listed in Needs attention); a class with no students is a booked class (NO-SHARING, 20261211270000: Book now /
+-- Release are gone from the drawer); a unit block move shifts the later blocks; removing a student archives the membership and deletes nothing.
 do $bd$
 declare
  v_today date := public.course_intake_today(); rp uuid; pp uuid; v_r1 uuid; tr1 uuid; ea uuid; eb uuid; c record; v_o uuid; r jsonb; t text; v_ctx text;
@@ -352,23 +360,17 @@ begin
   and jsonb_array_length(public.batch_drawer(pp)->'attention'->'overrides') >= 1
   and exists (select 1 from jsonb_array_elements(public.batch_history(pp)) h where (h->>'override')::boolean and h->>'reason' = 'ZZ BD exam week, room 2 closed'), r::text);
 
- -- 3. Book now: a class with no students holds a room and trainer; batch_soft_sync keeps it until Release
+ -- 3. NO-SHARING: a class added to a block with no students is a booked class (never on hold) and batch_soft_sync keeps it so
  select x.id, x.start_date into u3, s3 from public.intake_batch_units x where x.batch_id = rp and x.status <> 'cancelled'
    and not exists (select 1 from public.batch_allocations a where a.batch_id = x.id and a.allocation_status in ('active', 'suspended')) order by x.start_date desc limit 1;
  perform set_config('lms.master_sync', 'on', true);
  insert into public.class_sessions(session_date, start_time, end_time, session_type, unit_id, status, batch_id, unit_batch_id, is_manual, soft)
   values (s3 + 1, '09:00', '13:00', 'theory', 'zz-ce-pl-q', 'scheduled', rp, u3, true, true) returning id into v_soft;
  perform set_config('lms.master_sync', '', true);
- r := public.batch_resources_hold(rp, s3, s3 + 6, v_r1, tr1, 'ZZ BD book ahead', true, false);
  perform public.batch_soft_sync(rp);
  select soft, resource_hold, room_id, trainer_id into v_hold from public.class_sessions where id = v_soft;
- perform pg_temp.chk('batch-drawer', 'Book now holds the room and trainer on a class with no students, and batch_soft_sync keeps it',
-  (r->>'saved')::boolean and not v_hold.soft and v_hold.resource_hold and v_hold.room_id = v_r1 and v_hold.trainer_id = tr1, r::text || ' / ' || row_to_json(v_hold)::text);
- r := public.batch_resources_release(rp, null, null, 'ZZ BD release');
- select soft, resource_hold, room_id, trainer_id into v_hold from public.class_sessions where id = v_soft;
- perform pg_temp.chk('batch-drawer', 'Release gives the room and trainer back (the class has no students again)',
-  (r->>'released')::int >= 1 and v_hold.soft and not v_hold.resource_hold and v_hold.room_id is null and v_hold.trainer_id is null
-  and exists (select 1 from public.lms_audit_log l where l.action = 'batch_resources_hold_released' and l.entity_id = rp::text), r::text || ' / ' || row_to_json(v_hold)::text);
+ perform pg_temp.chk('no-sharing', 'a class in a block with no students is booked (never on hold), even when written as on hold',
+  not v_hold.soft and not exists (select 1 from public.class_sessions where batch_id = rp and soft), row_to_json(v_hold)::text);
 
  -- 4. a unit block moves a week: the later blocks shift by the same days, the earlier one stays
  select x.start_date into s1 from public.intake_batch_units x where x.batch_id = rp and x.status <> 'cancelled' order by x.start_date limit 1;
@@ -2377,7 +2379,7 @@ begin
  perform public.axcelerate_calendar_request(c);
  r := public.axcelerate_import_class(v_conn, v_run, a1, rec, c, units, null, null);
  perform pg_temp.chk('axcal2', 'requested: the class is still skipped (the setup is not finished) and says what is missing',
-  r->>'action' = 'skipped' and r->>'reason' like 'The course setup is not finished: Save the CoE batch week%Its students wait%' and (r->'calendars'->>'coe')::boolean and (r->'calendars'->>'voe')::boolean, r::text);
+  r->>'action' = 'skipped' and r->>'reason' like 'The course setup is not finished: Save the CoE weekly class pattern%Its students wait%' and (r->'calendars'->>'coe')::boolean and (r->'calendars'->>'voe')::boolean, r::text);
  select count(*) filter (where k = 'coe') as coe, count(*) filter (where k = 'voe') as voe, max(cy) filter (where k = 'coe') as cyc, max(e) filter (where k = 'coe') as e
    into m from (select 'coe' k, cycle cy, end_date e from public.course_coe_units where course_id = c union all select 'voe', cycle, end_date from public.course_voe_units where course_id = c) z;
  -- 2 cycles before aXcelerate's class (to 24 months back), its class, and 2 more to reach 2 years ahead: 5 cycles of 6 units
@@ -2387,7 +2389,8 @@ begin
   m::text);
  perform pg_temp.chk('axcal2', 'aXcelerate''s class keeps its own unit dates (cycle 3)',
   (select min(start_date) from public.course_coe_units where course_id = c and cycle = 3) = v_first
-  and (select max(end_date) from public.course_coe_units where course_id = c and cycle = 3) = v_first + 6 * 56 - 1);
+  and (select max(end_date) from public.course_coe_units where course_id = c and cycle = 3) = v_first + 6 * 56 - 1,
+  (select min(start_date) || ' – ' || max(end_date) from public.course_coe_units where course_id = c and cycle = 3) || ' first ' || v_first);
  -- the VoE class of the same course: the calendars exist, nothing is overwritten
  select updated_at into v_stamp from public.course_coe_timetables where course_id = c;
  r := public.axcelerate_import_class(v_conn, v_run, a1, rec || jsonb_build_object('INSTANCEID', '990781', 'NAME', 'ZZ CAL2 class_VoE'), c, units, null, null);
@@ -2756,6 +2759,231 @@ begin
  end;
 exception when others then perform set_config('request.jwt.claims', '', true); perform pg_temp.chk('axsides', 'scenario ran', false, sqlerrm);
 end $axsides$;
+-- BATCH-AT-FIRST-STUDENT (owner 2026-12-11, 20261211260000): the course setup saves the weekly pattern only (days and times, no batch, no
+-- trainer, no room); finishing makes the intake side and no batch; the first student assigned makes the batch with the trainer and room
+-- picked then (course's Trainers / Rooms tabs only, booked on every class); a full batch leads to the next one; the PreReq batch comes with
+-- the first student who needs it; other paths wait instead of failing; empty batches are archived, batches with students untouched.
+do $baf$
+declare
+ v_today date := public.course_intake_today(); cF text := 'zz-ce-baf'; uP text := 'zz-ce-baf-p'; uQ text := 'zz-ce-baf-q'; cG text := 'zz-ce-bag'; uR text := 'zz-ce-bag-r';
+ v_ag uuid; v_loc uuid; v_r1 uuid; v_r2 uuid; v_r3 uuid; v_r4 uuid; v_rx uuid; tr1 uuid; tr2 uuid; tr3 uuid; tr4 uuid; trx uuid; gF uuid; gG uuid; sa uuid; sb uuid; sc uuid; sd uuid; v_app uuid;
+ gV uuid; bM uuid; v_cls uuid; v_e uuid; t2 text; t3 text; s0 date; v_start date; p jsonb; s jsonb; r jsonb; t text; bF uuid; bP uuid; bG1 uuid; bG2 uuid; n integer; bE uuid; v_wk jsonb;
+begin
+ perform set_config('rto.carry_over_planning', 'on', true);
+ perform set_config('axcelerate.importing', '', true); -- left on by the import scenarios above (it is local to a transaction)
+ insert into auth.users(id, email, email_confirmed_at, raw_user_meta_data, aud, role) values ('ce000000-0000-0000-0000-0000000000f1', 'zz.ce.baf.admin@example.test', now(), '{}', 'authenticated', 'authenticated');
+ insert into public.cms_users(id, name, email, role, status, auth_user_id, must_change_password, rto_manager)
+  values ('zz-ce-baf-admin', 'ZZ BAF Admin', 'zz.ce.baf.admin@example.test', 'Admin', 'Active', 'ce000000-0000-0000-0000-0000000000f1', false, true);
+ perform set_config('request.jwt.claims', json_build_object('sub', 'ce000000-0000-0000-0000-0000000000f1', 'role', 'authenticated')::text, true);
+ insert into public.agencies(code) values ('ZZBAF') returning id into v_ag; insert into public.business_documents(business_id, kind, file_name, storage_path) values (v_ag, 'agent_agreement', 'fixture-agreement.pdf', 'fixtures/ce/' || v_ag || '.pdf'); -- ACM-AGENCY-PAUSE
+ insert into public.cms_courses(id, slug, delivery_mode_identifier, predominant_delivery_mode) values (cF, cF, 'YNN', 'I'), (cG, cG, 'YNN', 'I');
+ insert into public.cms_course_units(id, course_id, code, name, slit_hours, field_of_education_code, vet_flag) values
+  (uP, cF, 'ZZBAFP', 'BAF PreReq', 20, '080301', true), (uQ, cF, 'ZZBAFQ', 'BAF Regular', 20, '080301', true), (uR, cG, 'ZZBAGR', 'BAG Regular', 20, '080301', true);
+ insert into public.unit_prerequisite_links(unit_id, prerequisite_unit_id, requirement_type) values (uQ, uP, 'foundation');
+ update public.cms_course_units set prerequisite_ids = array[uP] where id = uQ;
+ insert into public.locations(name, kind, address, suburb, postcode, state_code, avetmiss_location_id) values ('ZZ BAF campus', 'theory', '1 Test St', 'Melbourne', '3000', '02', 'ZZBAF1') returning id into v_loc;
+ insert into public.classrooms(name, location_id, capacity) values ('ZZ BAF room 1', v_loc, 30) returning id into v_r1;
+ insert into public.classrooms(name, location_id, capacity) values ('ZZ BAF room 2', v_loc, 30) returning id into v_r2;
+ insert into public.classrooms(name, location_id, capacity) values ('ZZ BAF other room', v_loc, 30) returning id into v_rx;
+ -- NO-SHARING: course G has its own rooms / trainers too (course F's batch holds room 1 and trainer 1 at the same times)
+ insert into public.classrooms(name, location_id, capacity) values ('ZZ BAF room 3', v_loc, 30) returning id into v_r3;
+ insert into public.classrooms(name, location_id, capacity) values ('ZZ BAF room 4', v_loc, 30) returning id into v_r4;
+ insert into public.course_default_rooms(course_id, room_id) values (cF, v_r1), (cF, v_r2), (cG, v_r1), (cG, v_r2), (cG, v_r3), (cG, v_r4) on conflict do nothing;
+ insert into hr.staff_profiles(first_name, last_name, email, status) values ('ZZ', 'BAF Trainer', 'zz.baf.tr1@example.test', 'active') returning id into tr1;
+ insert into hr.staff_profiles(first_name, last_name, email, status) values ('ZZ', 'BAF Second', 'zz.baf.tr2@example.test', 'active') returning id into tr2;
+ insert into hr.staff_profiles(first_name, last_name, email, status) values ('ZZ', 'BAF Elsewhere', 'zz.baf.trx@example.test', 'active') returning id into trx;
+ insert into public.course_trainers(course_id, staff_id, status, is_main, source) values (cF, tr1, 'confirmed', true, 'manual'), (cF, tr2, 'confirmed', false, 'manual'),
+  (cG, tr1, 'confirmed', true, 'manual'), (cG, tr2, 'confirmed', false, 'manual');
+ insert into hr.staff_profiles(first_name, last_name, email, status) values ('ZZ', 'BAF Third', 'zz.baf.tr3@example.test', 'active') returning id into tr3;
+ insert into hr.staff_profiles(first_name, last_name, email, status) values ('ZZ', 'BAF Fourth', 'zz.baf.tr4@example.test', 'active') returning id into tr4;
+ insert into public.course_trainers(course_id, staff_id, status, is_main, source) values (cG, tr3, 'confirmed', false, 'manual'), (cG, tr4, 'confirmed', false, 'manual');
+ insert into public.course_prereq_calendars(course_id, calendar, start_date, cycles, week)
+  values (cF, 'coe', v_today, 1, '[{"weekday": 2, "start": "14:00", "end": "18:00", "type": "theory"}, {"weekday": 4, "start": "14:00", "end": "18:00", "type": "theory"}]');
+ s0 := v_today + 14 + ((1 - extract(isodow from v_today + 14)::int + 7) % 7); -- a Monday two weeks ahead
+ -- the course setup: master calendars and the weekly pattern, days and times only
+ v_wk := '{"sessions": [' || (select string_agg(format('{"weekday": %s, "start": "09:00", "end": "13:00", "type": "theory"}', d), ', ') from generate_series(1, 5) d) || ']}'; -- 20 h (CoE)
+ r := public.rto_master_timetable('save', jsonb_build_object('courseId', cF, 'startDate', s0, 'rows', jsonb_build_array(jsonb_build_object('unitId', uQ, 'weeks', 2))));
+ r := public.rto_master_timetable('save', jsonb_build_object('courseId', cG, 'startDate', s0, 'rows', jsonb_build_array(jsonb_build_object('unitId', uR, 'weeks', 2))));
+ r := public.rto_master_cycles('set', jsonb_build_object('courseId', cF, 'cycles', 20)); -- planned well past the course lock (lms.master_plan_lock_months)
+ r := public.rto_master_cycles('set', jsonb_build_object('courseId', cG, 'cycles', 20));
+ r := public.master_week('save', jsonb_build_object('courseId', cF, 'calendar', 'coe', 'week', v_wk));
+ r := public.master_week('save', jsonb_build_object('courseId', cG, 'calendar', 'coe', 'week', v_wk));
+ n := public.course_week_pattern_sync(cF, 'coe'); perform public.course_week_pattern_sync(cG, 'coe');
+ perform pg_temp.chk('batch-at-first-student', 'the weekly pattern is saved with no batch, no trainer and no room',
+  n = 5 and (select count(*) = 5 and bool_and(t.batch_id is null and t.room_id is null and t.trainer_id is null) from public.intake_class_times t
+   where t.intake_id = coalesce(public.cohort_week_intake(cF, 'coe'), public.course_bridge_intake(cF, 'coe'))), n::text);
+ perform pg_temp.chk('batch-at-first-student', 'the course setup gaps ask for no trainer and no room',
+  not exists (select 1 from unnest(public.course_setup_gaps(cF)) g where g ilike '%trainer%' or g ilike '%room%'), array_to_string(public.course_setup_gaps(cF), ' | '));
+ v_start := public.cohort_next_start(cF, 'coe');
+ r := public.cohort_group_create(cF, 'coe', v_start, 'ZZ BAF intake'); gF := (r->>'groupId')::uuid;
+ r := public.cohort_group_create(cG, 'coe', public.cohort_next_start(cG, 'coe'), 'ZZ BAG intake'); gG := (r->>'groupId')::uuid;
+ perform pg_temp.chk('batch-at-first-student', 'finishing makes the intake side and no batch (wizard finish / intake_onboard path)',
+  gF is not null and r->>'regularId' is null and not exists (select 1 from public.intake_batches x where x.course_id in (cF, cG) and x.archived_at is null)
+  and pg_get_functiondef('public.intake_onboard(text, text)'::regprocedure) like '%course_week_pattern_sync%', r::text);
+ perform pg_temp.chk('batch-at-first-student', 'Cohorts shows the intake side with its next possible start',
+  exists (select 1 from jsonb_array_elements(public.cohort_groups_overview()) x where (x->>'id')::uuid = gF and (x->>'nextStart')::date = v_start));
+ sa := pg_temp.mk_student(v_ag, 'ZZ BAF Student A'); sb := pg_temp.mk_student(v_ag, 'ZZ BAF Student B');
+ sc := pg_temp.mk_student(v_ag, 'ZZ BAF Student C'); sd := pg_temp.mk_student(v_ag, 'ZZ BAF Student D');
+ update public.enrollment_students set details = details || '{"study_reason": "01"}', residency_status = 'international' where id in (sa, sb, sc, sd);
+ perform set_config('request.jwt.claims', '', true);
+ insert into public.enrollment_applications(agency_id, student_id) values (v_ag, sa) returning id into v_app; insert into public.enrollment_application_courses(application_id, course_id) values (v_app, cF);
+ insert into public.enrollment_applications(agency_id, student_id) values (v_ag, sb) returning id into v_app; insert into public.enrollment_application_courses(application_id, course_id) values (v_app, cF);
+ insert into public.enrollment_applications(agency_id, student_id) values (v_ag, sc) returning id into v_app; insert into public.enrollment_application_courses(application_id, course_id) values (v_app, cG);
+ insert into public.enrollment_applications(agency_id, student_id) values (v_ag, sd) returning id into v_app; insert into public.enrollment_application_courses(application_id, course_id) values (v_app, cG);
+ perform set_config('request.jwt.claims', json_build_object('sub', 'ce000000-0000-0000-0000-0000000000f1', 'role', 'authenticated')::text, true);
+
+ -- the first student: the plan shows the new batches, nothing is made by looking
+ p := public.placement_plan(gF, sa);
+ perform pg_temp.chk('batch-at-first-student', 'the plan for the first student shows a new Regular and a new PreReq batch, and makes none',
+  (p->>'newRegular')::boolean and (p->>'newPrereq')::boolean and p->'regular'->>'batchId' is null
+  and not exists (select 1 from public.intake_batches x where x.course_id = cF and x.archived_at is null), left(p::text, 400));
+ begin perform public.placement_save(gF, sa, null, null, null, null, null, null, null, null, 'BAF'); t := 'accepted'; exception when others then t := sqlerrm; end;
+ perform pg_temp.chk('batch-at-first-student', 'without a trainer and a room the new batch is not made', t like 'Pick the trainer and the room%', t);
+ begin perform public.placement_save(gF, sa, null, null, null, null, v_r2, tr2, v_r1, trx, 'BAF'); t := 'accepted'; exception when others then t := sqlerrm; end;
+ perform pg_temp.chk('batch-at-first-student', 'a trainer not on the course''s Trainers tab is refused', t like 'That trainer is not on this course%', t);
+ begin perform public.placement_save(gF, sa, null, null, null, null, v_r2, tr2, v_rx, tr1, 'BAF'); t := 'accepted'; exception when others then t := sqlerrm; end;
+ perform pg_temp.chk('batch-at-first-student', 'a room not on the course''s Rooms tab is refused', t like 'That room is not on this course%', t);
+ s := public.placement_save(gF, sa, null, null, null, null, v_r2, tr2, v_r1, tr1, 'BAF');
+ select x.id into bF from public.intake_batches x where x.group_id = gF and x.cohort_type = 'regular' and x.archived_at is null;
+ select x.id into bP from public.intake_batches x where x.group_id = gF and x.cohort_type = 'prerequisite' and x.archived_at is null;
+ perform pg_temp.chk('batch-at-first-student', 'the first assign makes the Regular batch with the picked trainer and room, from the chosen unit start',
+  s->'batchesMade' ? 'regular' and (select room_id = v_r1 and default_trainer_id = tr1 from public.intake_batches where id = bF)
+  and (select min(start_date) >= v_start from public.intake_batch_units where batch_id = bF),
+  (select coalesce(room_id::text, 'no room') || ' ' || coalesce(default_trainer_id::text, 'no trainer') from public.intake_batches where id = bF)
+  || ' first unit ' || coalesce((select min(start_date)::text from public.intake_batch_units where batch_id = bF), '-') || ' start ' || v_start || ' made ' || coalesce(s->>'batchesMade', '-'));
+ perform pg_temp.chk('batch-at-first-student', 'the PreReq batch is made with the first student who needs it, with its own trainer and room',
+  s->'batchesMade' ? 'prerequisite' and (select room_id = v_r2 and default_trainer_id = tr2 from public.intake_batches where id = bP)
+  and exists (select 1 from public.lms_unit_students u where u.student_id = sa and u.unit_id = uP and u.batch_id = bP)
+  and not exists (select 1 from public.class_sessions c where c.batch_id = bP and c.status <> 'cancelled' and c.room_id is null));
+ perform pg_temp.chk('batch-at-first-student', 'the student waits for the PreReq before the regular units',
+  exists (select 1 from public.batch_students m join public.intake_enrolments e on e.id = m.enrolment_id where e.student_id = sa and m.batch_id = bF and m.waiting_prereq and m.archived_at is null));
+ perform pg_temp.chk('batch-at-first-student', 'both new batches hold the student, as the no-empty-batch guard needs at commit',
+  exists (select 1 from public.batch_students m where m.batch_id = bF and m.archived_at is null)
+  and (exists (select 1 from public.batch_students m where m.batch_id = bP and m.archived_at is null)
+   or exists (select 1 from public.batch_allocations a join public.intake_batch_units u on u.id = a.batch_id where u.batch_id = bP and a.allocation_status = 'active')));
+ -- a later student who needs the PreReq joins the same PreReq batch
+ s := public.placement_save(gF, sb, null, null, bF, bP, null, null, null, null, 'BAF');
+ perform pg_temp.chk('batch-at-first-student', 'a later student joins the PreReq batch made for the first one (no new batch)',
+  jsonb_array_length(coalesce(s->'batchesMade', '[]')) = 0 and exists (select 1 from public.lms_unit_students u where u.student_id = sb and u.unit_id = uP and u.batch_id = bP)
+  and (select count(*) = 1 from public.intake_batches x where x.group_id = gF and x.cohort_type = 'prerequisite' and x.archived_at is null), left(s::text, 300));
+
+ -- a full batch: the next assign makes the next batch
+ -- NO-SHARING: course F's Regular batch holds room 1 at these times (its student waits for the PreReq): busy means busy
+ begin perform public.placement_save(gG, sc, null, null, null, null, null, null, v_r1, tr3, 'BAF'); t := 'accepted'; exception when others then t := sqlerrm; end;
+ perform pg_temp.chk('no-sharing', 'a room another batch holds at the same times is refused for a new batch (nothing is shared)',
+  t like '%room is already used%' or t like 'That room is not free%', t);
+ s := public.placement_save(gG, sc, null, null, null, null, null, null, v_r3, tr3, 'BAF');
+ select x.id into bG1 from public.intake_batches x where x.group_id = gG and x.cohort_type = 'regular' and x.archived_at is null;
+ update public.intake_batches set capacity = 1 where id = bG1;
+ p := public.placement_plan(gG, sd);
+ perform pg_temp.chk('batch-at-first-student', 'with every Regular batch full the plan shows the next batch',
+  (p->>'newRegular')::boolean and (p->'regular'->>'next')::boolean, left(p::text, 300));
+ s := public.placement_save(gG, sd, null, null, null, null, null, null, v_r4, tr4, 'BAF');
+ select x.id into bG2 from public.intake_batches x where x.parallel_of = bG1 and x.archived_at is null;
+ perform pg_temp.chk('batch-at-first-student', 'a full batch leads to the next batch on assign, with its own trainer and room',
+  bG2 is not null and (select room_id = v_r4 and default_trainer_id = tr4 from public.intake_batches where id = bG2)
+  and exists (select 1 from public.batch_students m join public.intake_enrolments e on e.id = m.enrolment_id where e.student_id = sd and m.batch_id = bG2 and m.archived_at is null)
+  and not public.parallel_batch_auto_on(), left(s::text, 300));
+
+ perform pg_temp.chk('batch-at-first-student', 'every class of a new batch has the picked room and trainer (booked; AVETMISS: a room before delivery); nothing is on hold (NO-SHARING)',
+  (select count(*) > 0 and bool_and(room_id = v_r3 and trainer_id = tr3) from public.class_sessions where batch_id = bG1 and status <> 'cancelled')
+  and not exists (select 1 from public.class_sessions where batch_id in (bF, bG1) and soft),
+  (select count(*) filter (where not soft) || ' booked classes, ' || count(*) filter (where not soft and room_id is null) || ' of them without a room' from public.class_sessions where batch_id = bG1 and status <> 'cancelled'));
+ -- NO-SHARING: a busy room picked for a batch's classes is refused, not booked with a warning
+ begin
+  insert into public.booking_time_off(room_id, start_date, end_date, note)
+   select v_r4, c.session_date, c.session_date, 'ZZ BAF room closed' from public.class_sessions c where c.batch_id = bG1 and c.status <> 'cancelled' and c.session_date >= public.course_intake_today() order by c.session_date limit 1;
+  perform public.placement_book(bG1, public.course_intake_today(), null, null, v_r4, null, v_r3, tr3, null, 'BAF busy');
+  t := 'accepted';
+ exception when others then t := 'refused: ' || sqlerrm;
+ end;
+ perform pg_temp.chk('no-sharing', 'a busy room picked for a batch is refused (busy means busy), nothing booked', t like 'refused: That room is not free on %Pick another room.', t);
+ -- other paths wait instead of failing
+ perform pg_temp.chk('batch-at-first-student', 'the auto-place sweep runs (nobody placed while auto allocation is off)', public.rto_auto_place_sweep() = 0);
+ perform pg_temp.chk('batch-at-first-student', 'an aXcelerate import into an intake with no batch waits for the first assign',
+  pg_get_functiondef('public.imported_place(uuid)'::regprocedure) like '%This intake has no batch yet%');
+
+ -- the guard and the archive of empty batches
+ begin
+  insert into public.intake_batches(intake_id, code, name, course_id, cohort_type, calendar, status, parallel_of)
+   values (public.course_bridge_intake(cG, 'coe'), 'ZZE1', 'ZZ empty', cG, 'regular', 'coe', 'planned', bG1);
+  set constraints intake_batches_need_student immediate; t := 'accepted';
+ exception when others then t := sqlerrm; end;
+ set constraints intake_batches_need_student deferred;
+ perform pg_temp.chk('batch-at-first-student', 'a batch with nobody in it is refused', t like 'A batch is made only with an Active or Deferred student in it%', t);
+ set local session_replication_role = replica; -- setup only: an empty batch as left on file before this change
+ insert into public.intake_batches(intake_id, code, name, course_id, cohort_type, calendar, group_id, status, parallel_of)
+  values (public.course_bridge_intake(cG, 'coe'), 'ZZE2', 'ZZ old empty', cG, 'regular', 'coe', null, 'planned', bG1) returning id into bE;
+ -- an empty main batch whose extra batch has students (BSB80120 CoE on live) stays
+ insert into public.cohort_groups(course_id, calendar, name, start_date) values (cG, 'voe', 'ZZ BAG VoE', v_today) returning id into gV;
+ insert into public.intake_batches(intake_id, code, name, course_id, cohort_type, calendar, group_id, status)
+  values (public.course_bridge_intake(cG, 'coe'), 'ZZM1', 'ZZ empty main', cG, 'regular', 'voe', gV, 'planned') returning id into bM;
+ update public.intake_batches set parallel_of = bM where id = bG2;
+ set local session_replication_role = origin;
+ n := public.batches_archive_empty();
+ perform pg_temp.chk('batch-at-first-student', 'an empty main batch whose extra batch has students is kept (the extra batch follows it)',
+  (select archived_at is null from public.intake_batches where id = bM), n::text);
+ perform pg_temp.chk('batch-at-first-student', 'an empty batch on file is archived; batches with students are untouched',
+  (select archived_at is not null from public.intake_batches where id = bE)
+  and not exists (select 1 from public.intake_batches where id in (bF, bP, bG1, bG2) and archived_at is not null), n::text);
+
+ -- STUDENT-HOLDS-RESOURCES (owner 2026-12-11): per batch: a student attached = room and trainer on every class; none = nothing
+ begin
+  update public.intake_batches set room_id = v_r3 where id = bM;
+  set constraints intake_batches_resources_need_student immediate; t := 'accepted';
+ exception when others then t := sqlerrm; end;
+ set constraints intake_batches_resources_need_student deferred;
+ perform pg_temp.chk('student-holds-resources', 'a batch with no student cannot be given a room', t like 'This batch has no student, so it holds no room or trainer.%', t);
+ begin
+  perform set_config('lms.master_sync', 'on', true);
+  insert into public.class_sessions(session_date, start_time, end_time, session_type, unit_id, status, batch_id, trainer_id, is_manual)
+   values (v_today + 40, '15:00', '17:00', 'theory', uR, 'scheduled', bM, null, true) returning id into v_cls;
+  update public.class_sessions set trainer_id = tr3, resources_manual = true where id = v_cls;
+  set constraints class_sessions_need_student immediate; t := 'accepted';
+ exception when others then t := sqlerrm; end;
+ set constraints class_sessions_need_student deferred; perform set_config('lms.master_sync', '', true);
+ perform pg_temp.chk('student-holds-resources', 'a class of a batch with no student cannot be given a trainer', t like 'This batch has no student%', t);
+ begin
+  insert into public.batch_week_times(batch_id, weekday, place, start_time, end_time, room_id) values (bM, 3, 1, '15:00', '17:00', v_r3);
+  set constraints batch_week_times_need_student immediate; t := 'accepted';
+ exception when others then t := sqlerrm; end;
+ set constraints batch_week_times_need_student deferred;
+ perform pg_temp.chk('student-holds-resources', 'a weekly class time of a batch with no student cannot hold a room', t like 'This batch has no student%', t);
+ begin
+  update public.class_sessions set trainer_id = trainer_id where batch_id = bG1 and session_date >= v_today and status <> 'cancelled';
+  set constraints class_sessions_need_student immediate; t := 'accepted';
+ exception when others then t := sqlerrm; end;
+ set constraints class_sessions_need_student deferred;
+ perform pg_temp.chk('student-holds-resources', 'a batch with a student keeps its room and trainer on every class, weeks nobody is in included', t = 'accepted'
+  and not exists (select 1 from public.class_sessions where batch_id = bG1 and session_date >= v_today and status <> 'cancelled' and (room_id is null or trainer_id is null)), t);
+ -- ACTIVE-OR-DEFERRED (owner 2026-12-11: "only 2 status"): only an Active or Deferred student holds the batch's room and trainer, and
+ -- only they can be put in a batch (tried in a block that is undone, so the scenario below still has its student)
+ v_e := (select e.id from public.intake_enrolments e where e.student_id = sd and e.archived_at is null limit 1);
+ begin
+  update public.intake_enrolments set status = 'suspended', status_reason = 'BAF: suspended', resume_date = v_today + 60 where id = v_e;
+  set constraints intake_enrolments_off_when_empty immediate; set constraints intake_enrolments_off_when_empty deferred;
+  t2 := (select json_build_object('active', coalesce(is_active, true), 'room', room_id, 'trainer', default_trainer_id,
+          'classes', (select count(*) from public.class_sessions c where c.batch_id = bG2 and c.session_date >= v_today and c.status <> 'cancelled' and (c.room_id is not null or c.trainer_id is not null)))::text
+          from public.intake_batches where id = bG2);
+  begin
+   insert into public.batch_students(enrolment_id, batch_id, role, joined_on) values (v_e, bM, 'add_on', v_today);
+   set constraints batch_students_need_live_student immediate; t3 := 'accepted';
+  exception when others then t3 := sqlerrm; end;
+  set constraints batch_students_need_live_student deferred;
+  raise exception 'BAF-UNDO';
+ exception when others then if sqlerrm <> 'BAF-UNDO' then t2 := coalesce(t2, sqlerrm); end if; end;
+ perform pg_temp.chk('active-or-deferred', 'a batch whose only student is Suspended lets its room and trainer go and stays on (the student keeps their place)',
+  t2 like '{"active" : true, "room" : null, "trainer" : null, "classes" : 0}', t2);
+ perform pg_temp.chk('active-or-deferred', 'a Suspended student cannot be put in a batch', t3 like 'Only an Active or Deferred student can be put in a batch%', t3);
+ perform public.cohort_remove_member(bG2, (select e.id from public.intake_enrolments e where e.student_id = sd and e.archived_at is null limit 1), 'BAF: last student leaves');
+ set constraints batch_students_off_when_empty immediate; set constraints batch_students_off_when_empty deferred;
+ perform pg_temp.chk('student-holds-resources', 'when the last student leaves, the batch lets its room and trainer go (no class keeps them)',
+  (select not coalesce(is_active, true) and room_id is null and default_trainer_id is null from public.intake_batches where id = bG2)
+  and not exists (select 1 from public.class_sessions where batch_id = bG2 and session_date >= v_today and status <> 'cancelled' and (room_id is not null or trainer_id is not null)),
+  (select row_to_json(x)::text from (select is_active, room_id, default_trainer_id from public.intake_batches where id = bG2) x));
+exception when others then perform pg_temp.chk('batch-at-first-student', 'scenario ran', false, sqlerrm);
+end $baf$;
+
 -- CE-TAP (owner 2026-12-03): TAP lines the suite runner counts (staff-lab.mjs sql: "1..N", "ok", "not ok"); a NOT RUN scenario is a
 -- "#" line, outside the plan, so it is reported but never counted as passed or failed.
 create temp table ce_tap as
@@ -3111,6 +3339,7 @@ do $na$ declare c record; v_tr uuid; v_res jsonb; begin
   exists (select 1 from public.business_rules where identifier = 'lms.auto_allocation') and not public.auto_allocation_on());
  perform pg_temp.chk('no-auto-allocation', 'the placement sweep places nobody', public.rto_auto_place_sweep() = 0);
  perform pg_temp.chk('no-auto-allocation', 'an extra batch is not made by itself', not public.parallel_batch_auto_on());
+ perform pg_temp.chk('no-sharing', 'no class is on hold (NO-SHARING: every class keeps its room and trainer)', not exists (select 1 from public.class_sessions where soft));
  select s.id, s.batch_id into c from public.class_sessions s where s.soft and s.session_date > current_date and s.status <> 'cancelled' and s.batch_id is not null limit 1;
  if c.id is not null then
   select staff_id into v_tr from public.course_trainers where status = 'confirmed' limit 1;

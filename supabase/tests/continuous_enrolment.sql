@@ -360,17 +360,24 @@ begin
   and jsonb_array_length(public.batch_drawer(pp)->'attention'->'overrides') >= 1
   and exists (select 1 from jsonb_array_elements(public.batch_history(pp)) h where (h->>'override')::boolean and h->>'reason' = 'ZZ BD exam week, room 2 closed'), r::text);
 
- -- 3. NO-SHARING: a class added to a block with no students is a booked class (never on hold) and batch_soft_sync keeps it so
+ -- 3. NO-SHARING-LEFT (owner 2026-12-12): a class can never be written as on hold / shared (constraint class_sessions_no_sharing)
  select x.id, x.start_date into u3, s3 from public.intake_batch_units x where x.batch_id = rp and x.status <> 'cancelled'
    and not exists (select 1 from public.batch_allocations a where a.batch_id = x.id and a.allocation_status in ('active', 'suspended')) order by x.start_date desc limit 1;
  perform set_config('lms.master_sync', 'on', true);
- insert into public.class_sessions(session_date, start_time, end_time, session_type, unit_id, status, batch_id, unit_batch_id, is_manual, soft)
-  values (s3 + 1, '09:00', '13:00', 'theory', 'zz-ce-pl-q', 'scheduled', rp, u3, true, true) returning id into v_soft;
+ begin
+  insert into public.class_sessions(session_date, start_time, end_time, session_type, unit_id, status, batch_id, unit_batch_id, is_manual, soft)
+   values (s3 + 1, '09:00', '13:00', 'theory', 'zz-ce-pl-q', 'scheduled', rp, u3, true, true);
+  t := 'accepted';
+ exception when check_violation then t := 'refused: ' || sqlerrm; end;
+ perform pg_temp.chk('no-sharing', 'a class written as on hold / shared is refused (sharing is gone)', t like 'refused:%class_sessions_no_sharing%', t);
+ insert into public.class_sessions(session_date, start_time, end_time, session_type, unit_id, status, batch_id, unit_batch_id, is_manual)
+  values (s3 + 1, '09:00', '13:00', 'theory', 'zz-ce-pl-q', 'scheduled', rp, u3, true) returning id into v_soft;
  perform set_config('lms.master_sync', '', true);
  perform public.batch_soft_sync(rp);
  select soft, resource_hold, room_id, trainer_id into v_hold from public.class_sessions where id = v_soft;
- perform pg_temp.chk('no-sharing', 'a class in a block with no students is booked (never on hold), even when written as on hold',
-  not v_hold.soft and not exists (select 1 from public.class_sessions where batch_id = rp and soft), row_to_json(v_hold)::text);
+ perform pg_temp.chk('no-sharing', 'a class in a block with no students is booked (never on hold)',
+  not v_hold.soft and not exists (select 1 from public.class_sessions where soft)
+  and not exists (select 1 from pg_trigger where tgname in ('class_sessions_0_soft', 'class_sessions_z_soft_strip', 'zz_soft_hold')), row_to_json(v_hold)::text);
 
  -- 4. a unit block moves a week: the later blocks shift by the same days, the earlier one stays
  select x.start_date into s1 from public.intake_batch_units x where x.batch_id = rp and x.status <> 'cancelled' order by x.start_date limit 1;
@@ -2972,8 +2979,8 @@ begin
   set constraints batch_students_need_live_student deferred;
   raise exception 'BAF-UNDO';
  exception when others then if sqlerrm <> 'BAF-UNDO' then t2 := coalesce(t2, sqlerrm); end if; end;
- perform pg_temp.chk('active-or-deferred', 'a batch whose only student is Suspended lets its room and trainer go and stays on (the student keeps their place)',
-  t2 like '{"active" : true, "room" : null, "trainer" : null, "classes" : 0}', t2);
+ perform pg_temp.chk('active-or-deferred', 'a batch whose only student is Suspended: the student leaves it (rule 4), it lets its room and trainer go and turns off',
+  t2 like '{"active" : false, "room" : null, "trainer" : null, "classes" : 0}', t2);
  perform pg_temp.chk('active-or-deferred', 'a Suspended student cannot be put in a batch', t3 like 'Only an Active or Deferred student can be put in a batch%', t3);
  perform public.cohort_remove_member(bG2, (select e.id from public.intake_enrolments e where e.student_id = sd and e.archived_at is null limit 1), 'BAF: last student leaves');
  set constraints batch_students_off_when_empty immediate; set constraints batch_students_off_when_empty deferred;
@@ -2981,6 +2988,155 @@ begin
   (select not coalesce(is_active, true) and room_id is null and default_trainer_id is null from public.intake_batches where id = bG2)
   and not exists (select 1 from public.class_sessions where batch_id = bG2 and session_date >= v_today and status <> 'cancelled' and (room_id is not null or trainer_id is not null)),
   (select row_to_json(x)::text from (select is_active, room_id, default_trainer_id from public.intake_batches where id = bG2) x));
+
+ -- RESOURCES-ONLY-WITH-LIVE-STUDENT (owner 2026-12-12): a room or trainer is booked only through a batch with an In Progress or Deferred
+ -- student; every case below runs in a block that is undone, so the next one starts from the same state (bG1: student C, room 3, trainer 3).
+ declare
+  eC uuid := (select e.id from public.intake_enrolments e where e.student_id = sc and e.archived_at is null limit 1);
+  cl record; v_ok boolean; v_st text; v_res text := '';
+ begin
+  select c.* into cl from public.class_sessions c where c.batch_id = bG1 and c.status <> 'cancelled' and c.session_date >= v_today order by c.session_date limit 1;
+  -- 1. rows with no batch hold no room or trainer: a weekly time, a course master week, an intake unit (a class row always gets its
+  --    intake's batch from a0_batch_fill, so it falls under the batch check)
+  begin
+   update public.intake_class_times set trainer_id = tr3 where id = (select x.id from public.intake_class_times x where x.batch_id is null and x.intake_id = cl.intake_id limit 1);
+   set constraints intake_class_times_need_student immediate; t := 'accepted';
+  exception when others then t := sqlerrm; end;
+  set constraints intake_class_times_need_student deferred;
+  begin
+   update public.course_master_weeks set room_id = v_r3 where id = (select w.id from public.course_master_weeks w where w.course_id = cG limit 1);
+   set constraints course_master_weeks_need_student immediate; t2 := 'accepted';
+  exception when others then t2 := sqlerrm; end;
+  set constraints course_master_weeks_need_student deferred;
+  begin
+   update public.intake_units set trainer_id = tr3 where id = (select u.id from public.intake_units u where u.archived_at is null and coalesce(u.end_date, v_today) >= v_today limit 1);
+   set constraints intake_units_need_student immediate; t3 := 'accepted';
+  exception when others then t3 := sqlerrm; end;
+  set constraints intake_units_need_student deferred;
+  perform pg_temp.chk('live-student-only', 'a weekly time, master week or intake unit with no batch cannot hold a room or trainer',
+   t like '%has no batch.' and t2 like '%has no batch.' and t3 like '%has no batch.', t || ' | ' || t2 || ' | ' || t3);
+  -- 2. the generators write a room only for a batch with such a student
+  perform pg_temp.chk('live-student-only', 'the class generators copy no room from a weekly time without a live batch',
+   pg_get_functiondef('public.rto_class_sessions_generate'::regproc) like '%case when s.batch_id is not null and public.batch_holds_resources(s.batch_id) then s.room_id end%'
+   and pg_get_functiondef('public.course_master_classes'::regproc) like '%case when s.batch_id is not null and public.batch_holds_resources(s.batch_id) then s.room_id end%'
+   and pg_get_functiondef('public.intake_default_batch'::regproc) not like '%i.classroom_id%');
+  -- 3. the intake's own room makes no room busy
+  begin
+   update public.course_intakes set classroom_id = v_rx where id = cl.intake_id;
+   perform set_config('lms.master_sync', 'on', true); perform set_config('lms.admin_override', 'on', true);
+   update public.class_sessions set room_id = null where id = cl.id;
+   v_ok := public.room_free_x(v_rx, cl.session_date, cl.start_time, cl.end_time) and public.room_busy_reason(v_rx, cl.session_date, cl.start_time, cl.end_time) is null;
+   raise exception 'RO-UNDO';
+  exception when others then if sqlerrm <> 'RO-UNDO' then v_ok := false; t := sqlerrm; end if; end;
+  perform set_config('lms.master_sync', '', true); perform set_config('lms.admin_override', '', true);
+  perform pg_temp.chk('live-student-only', 'a class with no room of its own does not make the intake''s classroom busy', coalesce(v_ok, false), t);
+  -- 4. the import has no bypass: a batch whose only student is Completed (or Tentative) books nothing
+  begin
+   perform set_config('axcelerate.importing', 'on', true);
+   update public.intake_enrolments set status = 'tentative' where id = (select e.id from public.intake_enrolments e where e.student_id = sd and e.archived_at is null limit 1);
+   insert into public.batch_students(enrolment_id, batch_id, role, joined_on) select e.id, bG2, 'add_on', v_today from public.intake_enrolments e where e.student_id = sd and e.archived_at is null limit 1;
+   update public.intake_batches set room_id = v_r4, default_trainer_id = tr4 where id = bG2;
+   set constraints intake_batches_resources_need_student immediate; t := 'accepted';
+  exception when others then t := sqlerrm; end;
+  set constraints intake_batches_resources_need_student deferred; perform set_config('axcelerate.importing', '', true);
+  perform pg_temp.chk('live-student-only', 'an import of a Tentative / Completed student books nothing (no import bypass)',
+   t like 'This batch has no student%' and pg_get_functiondef('public.axcelerate_import_class'::regproc) like '%if not public.batch_holds_resources(v_batch) then%batch_release_resources(v_batch)%', t);
+  -- 5. deleting the student's last allocation releases the batch
+  begin
+   set local session_replication_role = replica; -- leave only the allocation as C's link to bG1
+   update public.batch_students set archived_at = now(), archive_reason = 'RO' where enrolment_id = eC and batch_id = bG1;
+   update public.intake_enrolments set home_cohort_id = null where id = eC;
+   update public.batch_allocations set allocation_status = 'released', released_at = now() where enrolment_id = eC and allocation_status in ('active', 'suspended');
+   insert into public.batch_allocations(enrolment_id, unit_id, batch_id, allocation_status)
+    select eC, u.unit_id, u.id, 'active' from public.intake_batch_units u where u.batch_id = bG1 and u.status <> 'cancelled' order by u.start_date limit 1
+    returning id into v_cls;
+   set local session_replication_role = origin;
+   v_st := public.batch_holds_resources(bG1)::text;
+   perform set_config('skyline.purging_student', sc::text, true); -- an allocation is deleted only when a student is purged
+   delete from public.batch_allocations where id = v_cls;
+   perform set_config('skyline.purging_student', '', true);
+   set constraints batch_allocations_off_when_empty immediate; set constraints batch_allocations_off_when_empty deferred;
+   t := v_st || ' ' || (select json_build_object('active', is_active, 'room', room_id, 'trainer', default_trainer_id)::text from public.intake_batches where id = bG1)
+     || ' classes with a room ' || (select count(*) from public.class_sessions c where c.batch_id = bG1 and c.session_date >= v_today and c.room_id is not null);
+   raise exception 'RO-UNDO';
+  exception when others then if sqlerrm <> 'RO-UNDO' then t := sqlerrm; end if; end;
+  perform pg_temp.chk('live-student-only', 'deleting the last allocation releases the batch and turns it off',
+   t like 'true {"active" : false, "room" : null, "trainer" : null} classes with a room 0', t);
+  -- 6. a release that fails stops the status change
+  begin
+   create function public.zz_ro_fail() returns trigger language plpgsql as $f$ begin raise exception 'ZZ release blocked'; end $f$;
+   create trigger zz_ro_fail before update of room_id on public.class_sessions for each row when (new.room_id is null and old.room_id is not null) execute function public.zz_ro_fail();
+   begin
+    update public.intake_enrolments set status = 'suspended', resume_date = v_today + 30, status_reason = 'RO fail' where id = eC; t := 'accepted';
+   exception when others then t := sqlerrm; end;
+   t2 := (select status from public.intake_enrolments where id = eC);
+   raise exception 'RO-UNDO';
+  exception when others then if sqlerrm <> 'RO-UNDO' then t := sqlerrm; end if; end;
+  perform pg_temp.chk('live-student-only', 'a release that cannot be done refuses the status change (no failure row only)',
+   t like 'Batch % could not let its room and trainer go, so this change is not saved: ZZ release blocked' and t2 = 'active'
+   and not exists (select 1 from public.lms_audit_log where action = 'batch_off_when_empty_failed' and entity_id = bG1::text), t || ' / ' || coalesce(t2, '-'));
+  -- 7. an archived batch holds nothing and is not busy
+  begin
+   update public.intake_batches set archived_at = now() where id = bG1;
+   v_ok := not exists (select 1 from public.class_sessions c where c.batch_id = bG1 and c.session_date >= v_today and (c.room_id is not null or c.trainer_id is not null))
+     and public.room_free_x(v_r3, cl.session_date, cl.start_time, cl.end_time) and public.trainer_busy_reason(tr3, cl.session_date, cl.start_time, cl.end_time) is distinct from 'Teaching%';
+   begin
+    update public.class_sessions set room_id = v_r3 where id = cl.id;
+    set constraints class_sessions_need_student immediate; t := 'accepted';
+   exception when others then t := sqlerrm; end;
+   set constraints class_sessions_need_student deferred;
+   raise exception 'RO-UNDO';
+  exception when others then if sqlerrm <> 'RO-UNDO' then v_ok := false; t := sqlerrm; end if; end;
+  perform pg_temp.chk('live-student-only', 'an archived batch lets its rooms and trainers go, is not busy, and cannot be given one',
+   coalesce(v_ok, false) and t like 'This batch is archived%', t);
+  -- 8. each status that is not In Progress / Deferred takes the student out, and their batch (C is the last one) releases and turns off
+  foreach v_st in array array['tentative', 'suspended', 'withdrawn', 'completed'] loop
+   begin
+    if v_st = 'completed' then -- Completed needs every unit's result: the move itself is not under test (undone with the block)
+     create or replace function public.qualification_units(p_enrolment uuid) returns table(unit_id text, code text, name text, start_date date, end_date date,
+       assessment text, assessment_on date, avetmiss_outcome text, has_result boolean) language sql stable as $q$ select 'x', 'x', 'x', null::date, null::date, null, null::date, '20', true $q$;
+    elsif v_st = 'withdrawn' then -- Cancelling needs the submitted application
+     set local session_replication_role = replica; -- the student's own signed submission is not under test
+     update public.enrollment_applications set status = 'submitted', submitted_at = now(), submitted_by = 'ce000000-0000-0000-0000-0000000000f1' where student_id = sc;
+     set local session_replication_role = origin;
+    end if;
+    update public.intake_enrolments set status = v_st, status_reason = 'RO ' || v_st, resume_date = case when v_st = 'suspended' then v_today + 30 end,
+           withdrawn_on = case when v_st = 'withdrawn' then v_today end where id = eC;
+    set constraints intake_enrolments_off_when_empty immediate; set constraints intake_enrolments_off_when_empty deferred;
+    t := v_st || ':' || concat_ws('/',
+      case when exists (select 1 from public.batch_students s where s.enrolment_id = eC and s.archived_at is null) then 'still placed' end,
+      case when (select home_cohort_id is not null from public.intake_enrolments where id = eC) then 'home kept' end,
+      case when exists (select 1 from public.batch_allocations a where a.enrolment_id = eC and a.allocation_status in ('active', 'suspended')) then 'allocation open' end,
+      case when (select coalesce(is_active, true) or room_id is not null or default_trainer_id is not null from public.intake_batches where id = bG1) then 'batch on' end,
+      case when exists (select 1 from public.class_sessions c where c.batch_id = bG1 and c.session_date >= v_today and (c.room_id is not null or c.trainer_id is not null)) then 'class booked' end,
+      case when (select status from public.intake_enrolments where id = eC) <> v_st then 'status ' || (select status from public.intake_enrolments where id = eC) end);
+    raise exception 'RO-UNDO';
+   exception when others then if sqlerrm <> 'RO-UNDO' then t := v_st || ':' || sqlerrm; end if; end;
+   v_res := v_res || t || ' ';
+  end loop;
+  perform pg_temp.chk('live-student-only', 'Tentative, Suspended, Cancelled and Completed each take the student out of the batch and release it (last student)',
+   v_res = 'tentative: suspended: withdrawn: completed: ', v_res);
+  -- 9. Deferred counts like In Progress
+  begin
+   update public.intake_enrolments set status = 'deferred', status_reason = 'RO deferred', resume_date = v_today + 30 where id = eC;
+   set constraints intake_enrolments_off_when_empty immediate; set constraints intake_enrolments_off_when_empty deferred;
+   v_ok := (select coalesce(is_active, true) and room_id = v_r3 and default_trainer_id = tr3 from public.intake_batches where id = bG1)
+     and exists (select 1 from public.batch_students s where s.enrolment_id = eC and s.batch_id = bG1 and s.archived_at is null)
+     and exists (select 1 from public.class_sessions c where c.id = cl.id and c.room_id = v_r3);
+   raise exception 'RO-UNDO';
+  exception when others then if sqlerrm <> 'RO-UNDO' then v_ok := false; t := sqlerrm; end if; end;
+  perform pg_temp.chk('live-student-only', 'a batch whose only student is Deferred keeps its room, trainer and classes', coalesce(v_ok, false), t);
+  -- 10. booking with the first student in one change, and a Deferred student's catch-up, still pass the commit-time check
+  begin
+   update public.intake_enrolments set status = 'deferred', status_reason = 'RO deferred', resume_date = v_today + 30 where id = eC;
+   update public.class_sessions set trainer_id = tr3, room_id = v_r3 where id = cl.id;
+   set constraints class_sessions_need_student immediate; t := 'accepted';
+   raise exception 'RO-UNDO';
+  exception when others then if sqlerrm <> 'RO-UNDO' then t := sqlerrm; end if; end;
+  set constraints class_sessions_need_student deferred;
+  perform pg_temp.chk('live-student-only', 'the first student booked with the batch passes at commit, and a Deferred student''s batch can still be booked',
+   t = 'accepted' and (select room_id = v_r1 and default_trainer_id = tr1 from public.intake_batches where id = bF), t);
+ end;
 exception when others then perform pg_temp.chk('batch-at-first-student', 'scenario ran', false, sqlerrm);
 end $baf$;
 

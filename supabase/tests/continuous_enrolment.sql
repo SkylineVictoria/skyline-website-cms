@@ -3389,6 +3389,61 @@ begin
 exception when others then perform pg_temp.chk('course-live-without-intake', 'scenario ran', false, sqlerrm);
 end $clwi$;
 
+-- NO-INTAKE-UNTIL-STUDENT (owner 2026-12-12: "No intake until a student"): a set-up course goes live and is offered with no intake;
+-- the side's intake is made when its first student is placed.
+do $niu$
+declare
+ v_today date := public.course_intake_today(); cN text := 'zz-ce-niu'; uN text := 'zz-ce-niu-u'; s0 date; r jsonb; v_wk jsonb; g1 uuid; g2 uuid; v_side jsonb;
+ v_ag uuid; v_st uuid; v_week uuid; t text;
+begin
+ perform set_config('axcelerate.importing', '', true);
+ insert into auth.users(id, email, email_confirmed_at, raw_user_meta_data, aud, role) values ('ce000000-0000-0000-0000-0000000000f9', 'zz.ce.niu.admin@example.test', now(), '{}', 'authenticated', 'authenticated');
+ insert into public.cms_users(id, name, email, role, status, auth_user_id, must_change_password, rto_manager)
+  values ('zz-ce-niu-admin', 'ZZ NIU Admin', 'zz.ce.niu.admin@example.test', 'Admin', 'Active', 'ce000000-0000-0000-0000-0000000000f9', false, true);
+ perform set_config('request.jwt.claims', json_build_object('sub', 'ce000000-0000-0000-0000-0000000000f9', 'role', 'authenticated')::text, true);
+ insert into public.agencies(code) values ('ZZNIU') returning id into v_ag;
+ insert into public.business_documents(business_id, kind, file_name, storage_path) values (v_ag, 'agent_agreement', 'fixture-agreement.pdf', 'fixtures/ce/' || v_ag || '.pdf');
+ insert into public.cms_courses(id, slug, delivery_mode_identifier, predominant_delivery_mode) values (cN, cN, 'YNN', 'I');
+ insert into public.cms_course_units(id, course_id, code, name, slit_hours, field_of_education_code, vet_flag) values (uN, cN, 'ZZNIU', 'NIU Regular', 20, '080301', true);
+ s0 := v_today + 14 + ((1 - extract(isodow from v_today + 14)::int + 7) % 7);
+ v_wk := '{"sessions": [' || (select string_agg(format('{"weekday": %s, "start": "09:00", "end": "13:00", "type": "theory"}', d), ', ') from generate_series(1, 5) d) || ']}';
+ r := public.rto_master_timetable('save', jsonb_build_object('courseId', cN, 'startDate', s0, 'rows', jsonb_build_array(jsonb_build_object('unitId', uN, 'weeks', 2))));
+ r := public.rto_master_cycles('set', jsonb_build_object('courseId', cN, 'cycles', 20));
+ r := public.master_week('save', jsonb_build_object('courseId', cN, 'calendar', 'coe', 'week', v_wk));
+ insert into public.course_calendar_sides_off(course_id, calendar, reason) values (cN, 'voe', 'ZZ test: CoE only') on conflict do nothing; -- CoE only here
+ r := public.course_go_live(cN);
+ perform pg_temp.chk('no-intake-until-student', 'go-live asks for no intake (and syncs the weekly pattern itself)',
+  not exists (select 1 from jsonb_array_elements_text(r->'missing') m where m ilike '%intake%') and not exists (select 1 from jsonb_array_elements_text(r->'missing') m where m ilike '%CoE weekly class pattern%'), r::text);
+ perform pg_temp.chk('fee-before-setup', 'go-live names the missing tuition fee',
+  exists (select 1 from jsonb_array_elements_text(r->'missing') m where m ilike 'Add the tuition fee%') and not (r->>'active')::boolean, r::text);
+ perform pg_temp.chk('no-intake-until-student', 'the set-up CoE side counts as complete without an intake',
+  public.course_side_setup_complete(cN, 'coe') and not exists (select 1 from public.cohort_groups g where g.course_id = cN) and 'coe' = any(public.course_ready_sides(cN)));
+ select x into v_side from jsonb_array_elements(public.intake_enrol_options()->'sides') x where x->>'courseId' = cN and x->>'calendar' = 'coe';
+ perform pg_temp.chk('no-intake-until-student', 'Enrol in batch offers the side with no intake yet and the master calendar starts',
+  v_side is not null and v_side->>'groupId' is null and jsonb_array_length(v_side->'regularStarts') > 0, coalesce(v_side::text, 'no side'));
+ g1 := public.course_side_group(cN, 'coe'); g2 := public.course_side_group(cN, 'coe');
+ perform pg_temp.chk('no-intake-until-student', 'the intake is made once, when a student is being placed (same intake the second time)',
+  g1 is not null and g1 = g2 and (select count(*) from public.cohort_groups g where g.course_id = cN and g.archived_at is null) = 1, coalesce(g1::text, 'null'));
+ select x into v_side from jsonb_array_elements(public.intake_enrol_options()->'sides') x where x->>'courseId' = cN and x->>'calendar' = 'coe';
+ perform pg_temp.chk('no-intake-until-student', 'after that the side is listed once, with its intake',
+  (v_side->>'groupId')::uuid = g1 and (select count(*) from jsonb_array_elements(public.intake_enrol_options()->'sides') x where x->>'courseId' = cN) = 1);
+ -- the placement path makes the intake when there is none
+ update public.cohort_groups set archived_at = now() where course_id = cN;
+ v_week := public.cohort_week_intake(cN, 'coe');
+ v_st := pg_temp.mk_student(v_ag, 'ZZ NIU Student');
+ update public.enrollment_students set details = details || '{"study_reason": "01"}', residency_status = 'international' where id = v_st;
+ begin
+  perform public.rto_staff_place(v_week, v_st, 'CoE', s0, 'NIU test');
+  t := 'placed';
+ exception when others then t := sqlerrm;
+ end;
+ perform pg_temp.chk('no-intake-until-student', 'placing the first student makes the side''s intake',
+  exists (select 1 from public.cohort_groups g where g.course_id = cN and g.calendar = 'coe' and g.archived_at is null), t);
+ perform pg_temp.chk('no-intake-until-student', 'every placement path goes through the intake maker (rto_place_core)',
+  pg_get_functiondef('public.rto_place_core(uuid, uuid, text, date)'::regprocedure) like '%course_side_group%');
+exception when others then perform pg_temp.chk('no-intake-until-student', 'scenario ran', false, sqlerrm);
+end $niu$;
+
 do $report$ begin if current_setting('skyline.suite_report', true) = 'raise' then
   raise exception 'SUITE passed=% failed=% :: %', (select count(*) filter (where ok) from ce_results), (select count(*) filter (where not ok) from ce_results),
    (select coalesce(string_agg(scenario || ':' || name || coalesce(' [' || detail || ']', ''), ' | ' order by n) filter (where not ok), 'none') from ce_results);

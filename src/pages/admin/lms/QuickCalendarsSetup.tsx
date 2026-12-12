@@ -253,7 +253,11 @@ export default function QuickCalendarsSetup({ course, stepLabel, onDone, onDetai
   }, [start, rows, cycles, badCycles, isBreakDay]);
 
   const pairRows = (cal: MasterCalendar): WeekRow[] => { const r = REGULAR_OF[cal]; return r ? weeks[r] ?? [] : []; };
-  const shownCals = WEEK_CALS.filter((c) => !c.pre || !!prereq?.length);
+  // PREREQ-FOLLOWS-REGULAR (owner 2026-12-12: "coe pre req and coe weekly prereq must follow coe weekly calender and voe master calender"):
+  // the PreReq weeks are not set here: the database gives each PreReq week its Regular week (days, times and type) when that is saved.
+  // rule-policy: technical prereq-follows-regular 2026-12-12 owner (PREREQ-FOLLOWS-REGULAR): the PreReq week is the Regular week; no configurable value.
+  const shownCals = WEEK_CALS.filter((c) => !c.pre);
+  const hasPrereq = !!prereq?.length;
   // WEEKLY-IS-BATCH-WEEK (owner 2026-12-08): the weekly timetables are the batch weeks, so this step finishes the setup.
   const changed = weeksDirty;
   const listKey = result ? [result.coeEnd, result.voeEnd].join("|") : "";
@@ -274,6 +278,14 @@ export default function QuickCalendarsSetup({ course, stepLabel, onDone, onDetai
       setBusy(`Saving the ${c.name}…`);
       const saved = await masterWeekCall("save", { courseId: course.id, calendar: c.cal, week: weekFromSessions(rows), units: set?.units ?? [], days: set?.days ?? {} });
       setWeekSets((m) => ({ ...m, [c.cal]: saved }));
+      // PREREQ-FOLLOWS-REGULAR (owner 2026-12-12): the PreReq weekly timetable is saved as the same days, times and types.
+      const pc = c.cal === "coe" ? "coe_prereq" : c.cal === "voe" ? "voe_prereq" : null;
+      if (pc && hasPrereq && !weekSets[pc]?.missing) {
+        // rule-policy: technical prereq-follows-regular 2026-12-12 owner (PREREQ-FOLLOWS-REGULAR): the PreReq week is the Regular week; no configurable value.
+        const pre = rows.map((x) => ({ ...x, roomId: "", trainerId: "" }));
+        const savedPre = await masterWeekCall("save", { courseId: course.id, calendar: pc, week: weekFromSessions(pre), units: weekSets[pc]?.units ?? [], days: weekSets[pc]?.days ?? {} });
+        setWeekSets((m) => ({ ...m, [pc]: savedPre }));
+      }
     }
     setWeeksDirty(false);
   };
@@ -295,7 +307,17 @@ export default function QuickCalendarsSetup({ course, stepLabel, onDone, onDetai
   const finish = async () => {
     setError("");
     try {
-      if (weeksDirty) await saveWeeks();
+      // EMPTY-WEEK-IS-DEFAULT (AUR30620, 2026-12-12): a weekly timetable left empty "stays Mon–Fri" as the card says, so it is saved as that
+      // default week now; before, nothing was saved and Finish stopped with "Set the CoE and VoE batch week first".
+      // rule-policy: technical empty-week-is-default 2026-12-12 owner (WEEKLY-IS-BATCH-WEEK): an empty week is the card's default week; no configurable value.
+      const unsaved = shownCals.filter((c) => !(weeks[c.cal] ?? []).length && !(weekSets[c.cal]?.week && sessionsOf(weekSets[c.cal]!.week!).length));
+      if (unsaved.length) {
+        const filled = { ...weeks };
+        // rule-policy: technical empty-week-is-default 2026-12-12 owner (WEEKLY-IS-BATCH-WEEK): an empty week is the card's default week; no configurable value.
+        for (const c of unsaved) filled[c.cal] = sessionsOf(defaultWeekFor(c.cal)).map((x) => ({ ...x, roomId: "", trainerId: "" }));
+        setWeeks(filled);
+        await saveWeeksOf(filled);
+      } else if (weeksDirty) await saveWeeks();
       onDone();
     } catch (e) { setError(e instanceof Error ? e.message : "The weekly timetables were not saved."); } finally { setBusy(""); }
   };
@@ -437,12 +459,15 @@ export default function QuickCalendarsSetup({ course, stepLabel, onDone, onDetai
         <h3 className="text-sm font-semibold text-foreground-800">Weekly timetables</h3>
         <span className="text-xs text-foreground-500">CoE {fmtH(weeklyTarget("coe"))} h · VoE {fmtH(weeklyTarget("voe"))} h a week</span>
         <button type="button" disabled={!!busy || !start || fillQueue.length > 0} onClick={() => setFillQueue(shownCals.map((c) => c.cal))} title={start ? "Lay out the week's hours" : "Pick the start date first"}
-          className="ml-auto inline-flex items-center gap-1 rounded-md bg-primary-600 px-3 py-1.5 text-xs font-semibold text-white hover:bg-primary-700 disabled:opacity-50"><i className="ri-magic-line" aria-hidden="true" />{fillQueue.length ? "Filling…" : `Fill all ${shownCals.length === 4 ? "four" : "two"} with AI`}</button>
+          className="ml-auto inline-flex items-center gap-1 rounded-md bg-primary-600 px-3 py-1.5 text-xs font-semibold text-white hover:bg-primary-700 disabled:opacity-50"><i className="ri-magic-line" aria-hidden="true" />{fillQueue.length ? "Filling…" : "Fill both with AI"}</button>
       </div>
       <div className="space-y-2">{shownCals.map((c) => <WeekCard key={c.cal} courseId={course.id} cal={c.cal} name={c.name} rows={weeks[c.cal] ?? []} disabled={!!busy}
         onChange={(w) => { setWeeks((m) => ({ ...m, [c.cal]: w })); setWeeksDirty(true); }} open={openCal === c.cal} onToggle={() => setOpenCal((o) => (o === c.cal ? "" : c.cal))}
         from={start} reserved={reservedFor(c.cal)} fillNow={fillQueue[0] === c.cal} onFilled={() => setFillQueue((q) => q.slice(1))}
         regular={pairRows(c.cal)} />)}</div>
+      {/* // rule-policy: technical prereq-follows-regular 2026-12-12 owner (PREREQ-FOLLOWS-REGULAR): the PreReq week is the Regular week; no configurable value. */}
+      {hasPrereq ? <p className="rounded-md bg-sky-50 px-3 py-2 text-xs text-sky-900" data-testid="prereq-follows-note">The CoE PreReq and VoE PreReq weeks follow the
+        Weekly CoE and Weekly VoE timetables (same days, times and class types); their dates follow the CoE and VoE master calendars.</p> : null}
       {notMonday ? <p role="alert" className="text-sm font-semibold text-red-700">Pick a Monday.</p> : null}
       {cyclesProblem ? <p role="alert" className="text-sm font-semibold text-red-700">{cyclesProblem}</p> : null}
       {busy ? <p role="status" className="text-sm text-foreground-600">{busy}</p> : null}

@@ -11,7 +11,8 @@ import { BreakDateField } from "@/pages/admin/components/rto/BreakDatePicker";
 import WeekClassesTable from "@/pages/admin/lms/WeekClassesEditor";
 import InheritsFrom from "@/pages/admin/lms/InheritsFrom";
 import { Link } from "react-router-dom";
-import { autoWeek, timesOnlyAvailability, useWeekAvailability, weekHours, weekProblems, type Reserved, type WeekRow } from "@/pages/admin/lib/weekClasses";
+import { timesOnlyAvailability, useWeekAvailability, weekHours, type Reserved, type WeekRow } from "@/pages/admin/lib/weekClasses";
+import { masterWeekCall, sessionsOf } from "@/pages/admin/lib/masterWeek";
 
 type Calendar = "coe" | "voe";
 type PlanRow = { cycle: number; unitId: string; code: string; name: string; hours: number | null; weeks: number; startDate: string; endDate: string };
@@ -77,6 +78,7 @@ export default function PrereqCalendarEditor({ course, calendar, stepLabel, next
     setNotice(`Saved.${r.runsMade || r.runsCancelled ? ` The ${calendar.toUpperCase()} PreReq batch follows it: ${r.runsMade} run(s) made again from the new dates (runs with students or already started stay).` : ""}`);
   }, [course.id, calendar]);
   const [savedAt, setSavedAt] = useState(false);
+  const [regular, setRegular] = useState<WeekRow[] | null>(null);
   const [otherWeek, setOtherWeek] = useState<Reserved[]>([]);
   const [dirty, setDirty] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -93,14 +95,27 @@ export default function PrereqCalendarEditor({ course, calendar, stepLabel, next
       const s = d[calendar];
       if (s) { setStart(s.startDate ?? ""); setEnd(s.endDate ?? ""); setCycles(s.cycles ?? 0); setRows(s.rows ?? []); }
       if (s?.saved) { setWeek(s.week?.length ? s.week : blankWeek()); setSavedAt(true); }
-      if (draft?.initial?.length) { setWeek(draft.initial); setAutoDone(true); }
+      // PREREQ-FOLLOWS-REGULAR (owner 2026-12-12): the PreReq week is the Weekly CoE / VoE timetable (days, times and type), read here.
+      // rule-policy: technical prereq-follows-regular 2026-12-12 owner (PREREQ-FOLLOWS-REGULAR): the PreReq week is the Regular week; no configurable value.
+      void masterWeekCall("get", { courseId: course.id, calendar }).catch(() => null).then((set) => {
+        if (!live) return;
+        const reg: WeekRow[] = set?.week ? sessionsOf(set.week).filter((x) => x.start && x.end && x.end > x.start).map((x) => ({ ...x, roomId: "", trainerId: "" })) : [];
+        setRegular(reg);
+        if (!reg.length) return;
+        const same = JSON.stringify((s?.week ?? []).map((x) => [x.weekday, x.start, x.end, x.type ?? "theory"])) === JSON.stringify(reg.map((x) => [x.weekday, x.start, x.end, x.type ?? "theory"]));
+        setWeek(reg);
+        if (!s?.saved || !same) setDirty(true);
+      });
       // The other PreReq batch's saved week (not booked as classes yet): its rooms and trainers are taken too.
       setOtherWeek((d[calendar === "coe" ? "voe" : "coe"]?.week ?? []).map((w) => ({ weekday: w.weekday, start: w.start, end: w.end, roomId: w.roomId, trainerId: w.trainerId })));
     });
     return () => { live = false; };
-    // eslint-disable-next-line react-hooks/exhaustive-deps -- the kept week is read once, when the step opens
   }, [course.id, calendar]);
 
+  // PREREQ-FOLLOWS-REGULAR (owner 2026-12-12: "Admin can't change prereq batch time it must follow unit"): the PreReq dates and order are
+  // worked out from the units and the master calendar; shown, not edited.
+  // rule-policy: technical prereq-follows-regular 2026-12-12 owner (PREREQ-FOLLOWS-REGULAR): PreReq dates follow the units; no configurable value.
+  const datesEditable = false;
   const lastEnd = rows.reduce((m, r) => (r.endDate > m ? r.endDate : m), "");
   const firstCycle = rows.filter((r) => r.cycle === 1);
   const runStart = firstCycle.reduce((m, r) => (!m || r.startDate < m ? r.startDate : m), "");
@@ -129,29 +144,14 @@ export default function PrereqCalendarEditor({ course, calendar, stepLabel, next
   // rule-policy: technical prereq-pace The PreReq week aims at the calendar's weekly study load: CoE 20, VoE lms.voe_weekly_study_hours (40).
   const target = calendar === "voe" ? 40 : 20;
   const weekLoad = `${weekHours(week)} of ${target} h a week`;
-  const [autoNote, setAutoNote] = useState("");
-  const fillWeek = () => {
-    const w = autoWeek(av, target).map((x) => ({ ...x, roomId: "", trainerId: "" }));
-    if (!w.length) { setAutoNote("The week could not be laid out: set it by hand."); return; }
-    setWeek(w); setDirty(true);
-    const h = weekHours(w);
-    // rule-policy: technical prereq-pace Says how much of the weekly study load the auto-filled week reaches.
-    setAutoNote(h < target ? `Filled ${h} of ${target} hours a week: not enough is free. Check the rest by hand.` : `Laid out the week's hours (${h} hours a week). Check it and save.`);
-  };
-  const [autoDone, setAutoDone] = useState(false);
-  useEffect(() => {
-    if (!asBatch || autoDone || savedAt || units === null || !units.length || !av.loaded || !canEdit) return;
-    setAutoDone(true); fillWeek();
-    // eslint-disable-next-line react-hooks/exhaustive-deps -- fills once, when Bookings are read and the week was never saved
-  }, [asBatch, autoDone, savedAt, units, av.loaded, canEdit]);
   const problems = useMemo(() => {
     const out: string[] = [];
     if (!start) out.push(`Save the ${calendar === "coe" ? "CoE" : "VoE"} master calendar first: this calendar follows its cycles.`);
-    out.push(...weekProblems(week, av, true));
+    if (regular !== null && !regular.length) out.push(`Set the Weekly ${calendar === "coe" ? "CoE" : "VoE"} timetable first: the PreReq week follows it.`);
     // rule-policy: technical week-hours-exact 2026-12-03 owner (WEEK-HOURS-EXACT): a CoE week (Regular and PreReq) is exactly lms.coe_weekly_study_hours (20) h, a VoE week exactly lms.voe_weekly_study_hours (40) h; no value of its own.
     if (week.length && Math.abs(weekHours(week) - target) > 0.01) out.push(`A ${calendar === "voe" ? "VoE" : "CoE"} PreReq week is ${target} h: this one has ${weekHours(week)} h.`);
     return out;
-  }, [start, week, av, calendar, target]);
+  }, [start, week, regular, calendar, target]);
 
   /** Saves the calendar; true when saved. */
   const save = async () => {
@@ -192,16 +192,16 @@ export default function PrereqCalendarEditor({ course, calendar, stepLabel, next
         <div className="overflow-x-auto rounded-lg border border-background-200">
           <table className="w-full min-w-[560px] text-left text-sm"><thead className="bg-background-100 text-xs uppercase text-foreground-500"><tr>
               {/* // rule-policy: technical prereq-dates-order 2026-12-02 owner (PREREQ-DATES-ORDER): editable PreReq unit dates and order; fixed, no configurable value. */}
-            <th className="px-2 py-1.5">#</th><th className="px-2 py-1.5">Unit</th><th className="px-2 py-1.5 text-right">Your RTO hours</th><th className="px-2 py-1.5 text-right">Weeks</th><th className="px-2 py-1.5">Start</th><th className="px-2 py-1.5">End</th>{canEdit ? <th /> : null}</tr></thead>
+            <th className="px-2 py-1.5">#</th><th className="px-2 py-1.5">Unit</th><th className="px-2 py-1.5 text-right">Your RTO hours</th><th className="px-2 py-1.5 text-right">Weeks</th><th className="px-2 py-1.5">Start</th><th className="px-2 py-1.5">End</th>{datesEditable ? <th /> : null}</tr></thead>
             <tbody>{(firstCycle.length ? firstCycle : units.map((u) => ({ ...u, hours: null, weeks: 0, startDate: "", endDate: "", cycle: 1 }))).map((r, i, all) => <tr key={r.unitId} className="border-t border-background-100">
               <td className="px-2 py-1.5 text-foreground-500">{i + 1}</td>
               <td className="px-2 py-1.5"><b>{r.code}</b> <span className="text-xs text-foreground-500">{r.name}</span></td>
               <td className="px-2 py-1.5 text-right">{r.hours ?? "—"}</td><td className="px-2 py-1.5 text-right">{r.weeks ? Number(r.weeks) : "—"}</td>
-              <td className="whitespace-nowrap px-2 py-1">{canEdit && r.startDate ? <BreakDateField label={`Start date for ${r.code}`} value={r.startDate} disabled={busy} breaks={breaks} breakNote="a unit cannot start in a term break"
+              <td className="whitespace-nowrap px-2 py-1">{datesEditable && r.startDate ? <BreakDateField label={`Start date for ${r.code}`} value={r.startDate} disabled={busy} breaks={breaks} breakNote="a unit cannot start in a term break"
                 onChange={(d) => moveUnitTo(r as PlanRow, "start", d)} /> : r.startDate ? shortDate(r.startDate) : "—"}</td>
-              <td className="whitespace-nowrap px-2 py-1">{canEdit && r.endDate ? <BreakDateField label={`End date for ${r.code}`} value={r.endDate} disabled={busy} breaks={breaks} breakNote="a unit cannot end in a term break"
+              <td className="whitespace-nowrap px-2 py-1">{datesEditable && r.endDate ? <BreakDateField label={`End date for ${r.code}`} value={r.endDate} disabled={busy} breaks={breaks} breakNote="a unit cannot end in a term break"
                 onChange={(d) => moveUnitTo(r as PlanRow, "end", d)} /> : r.endDate ? shortDate(r.endDate) : "—"}</td>
-              {canEdit ? <td className="whitespace-nowrap px-1 py-1.5 text-right">
+              {datesEditable ? <td className="whitespace-nowrap px-1 py-1.5 text-right">
                 <button type="button" disabled={busy || i === 0 || !firstCycle.length} onClick={() => moveUnit(i, -1)} aria-label={`Move ${r.code} up`} className="rounded p-1 text-foreground-700 hover:bg-background-200 disabled:opacity-30"><i className="ri-arrow-up-line" aria-hidden="true" /></button>
                 <button type="button" disabled={busy || i === all.length - 1 || !firstCycle.length} onClick={() => moveUnit(i, 1)} aria-label={`Move ${r.code} down`} className="rounded p-1 text-foreground-700 hover:bg-background-200 disabled:opacity-30"><i className="ri-arrow-down-line" aria-hidden="true" /></button>
               </td> : null}</tr>)}</tbody></table>
@@ -213,12 +213,11 @@ export default function PrereqCalendarEditor({ course, calendar, stepLabel, next
       <section>
         <div className="mb-1 flex flex-wrap items-center justify-between gap-2">
           <h3 className="text-sm font-bold text-foreground-950">Prerequisite batch: classes each week <span className="font-normal text-foreground-500">({weekLoad})</span></h3>
-          {canEdit ? <button type="button" disabled={busy || !av.loaded} onClick={fillWeek}
-            className="inline-flex items-center gap-1.5 rounded-md bg-primary-600 px-2.5 py-1 text-xs font-semibold text-white hover:bg-primary-700 disabled:opacity-50">
-            <i className="ri-magic-line" aria-hidden="true" />{av.loaded ? "Auto-fill with AI (free times)" : "Reading Bookings…"}</button> : null}
         </div>
-        {autoNote ? <p className="mb-1 text-xs text-foreground-600">{autoNote}</p> : null}
-        <WeekClassesTable week={week} onChange={(w) => { setWeek(w); setDirty(true); }} av={av} disabled={!canEdit || busy} course={{ courseId: course.id }} timesOnly />
+        {/* // rule-policy: technical prereq-follows-regular 2026-12-12 owner (PREREQ-FOLLOWS-REGULAR): the PreReq week is the Regular week; no configurable value. */}
+        <p className="mb-1 rounded-md bg-sky-50 px-3 py-2 text-xs text-sky-900" data-testid="prereq-week-follows">This week follows the Weekly {calendar === "coe" ? "CoE" : "VoE"} timetable
+          (same days, times and class types); change it there.</p>
+        <WeekClassesTable week={week} onChange={() => undefined} av={av} disabled course={{ courseId: course.id }} timesOnly />
       </section>
       {problems.length && (dirty || !savedAt) ? <ul className="list-disc rounded-lg bg-amber-50 p-3 pl-7 text-sm text-amber-900">{problems.map((p) => <li key={p}>{p}</li>)}</ul> : null}
       </>}

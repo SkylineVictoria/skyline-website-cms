@@ -238,7 +238,8 @@ export default function UnitSchedulePanel({ courseId, reloadKey, onChange, onReo
 
     {pres.length ? <div className="grid gap-3 sm:grid-cols-2">{pres.map((c) => { const all = data.pre[c] ?? []; const first = Math.min(...all.map((x) => x.cycle)); const ls = all.filter((l) => l.cycle === first); return <div key={c} className="rounded-xl border border-background-200 bg-white px-4 py-3">
       <div className="mb-1.5 flex items-center gap-2"><h4 className="text-sm font-semibold text-foreground-900">{NAMES[c]}</h4>
-        <button type="button" disabled={busy} onClick={() => onChange(c)} data-testid={`unit-schedule-change-${c}`} className={changeBtn + " ml-auto"}><i className="ri-pencil-line" aria-hidden="true" />Change</button></div>
+        {/* // rule-policy: technical prereq-follows-regular 2026-12-12 owner (PREREQ-FOLLOWS-REGULAR): "Admin can't change prereq batch time"; no configurable value. */}
+        <span className="ml-auto text-xs text-foreground-500" data-testid={`unit-schedule-follows-${c}`}>Follows the units</span></div>
       <ul className="space-y-1 text-sm">{ls.map((l, i) => <li key={`${l.code}-${i}`} className="flex flex-wrap items-center gap-x-2"><b className="font-semibold">{l.code}</b><span className="text-foreground-700">{shortDate(l.startDate)} → {shortDate(l.endDate)}</span></li>)}</ul>
     </div>; })}</div> : null}
   </section>;

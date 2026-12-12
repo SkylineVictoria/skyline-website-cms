@@ -10,7 +10,7 @@ import { supabase } from "@/pages/admin/lib/supabase";
 import { rtoFlow, shortDate, type LocationRooms } from "@/pages/admin/lib/rto";
 import { CyclesUnavailable, MAX_YEARS, cyclesCall, maxCyclesFor as cyclesThatFit, planTill, rollCourseIntakes } from "@/pages/admin/lib/masterCycles";
 import { VOE_MAX_HOURS, VOE_MAX_UNITS, voeLayout, type VoeUnit } from "@/pages/admin/lib/masterDates";
-import { OFF_LABELS, OFF_PANE, prereqFill, defaultWeekFor, masterWeekCall, sessionsOf, weekFromSessions, weeklyTarget, type MasterCalendar, type MasterWeekSet } from "@/pages/admin/lib/masterWeek";
+import { OFF_LABELS, OFF_PANE, prereqFill, masterWeekCall, sessionsOf, weekFromSessions, weeklyTarget, type MasterCalendar, type MasterWeekSet } from "@/pages/admin/lib/masterWeek";
 import { autoWeek, sessionsOverlap, timesOnlyAvailability, toMin, useWeekAvailability, type Reserved, type WeekRow } from "@/pages/admin/lib/weekClasses";
 import WeekClassesTable from "@/pages/admin/lms/WeekClassesEditor";
 import WeekPickDialog from "@/pages/admin/lms/WeekPickDialog";
@@ -79,6 +79,13 @@ const REGULAR_OF: Partial<Record<MasterCalendar, MasterCalendar>> = { coe_prereq
 const NONE_MISSING = 0;
 /** RESOURCES-FOLLOW-STUDENTS: a week laid out by Fill with AI or Pick the week keeps its days and times only. */
 const timesOf = (w: WeekRow[]) => w.map((x) => ({ ...x, roomId: "", trainerId: "" }));
+// COE-VOE-APART (owner 2026-12-12: "For coe and voe when ai is picking time don't use same time for coe and for voe"): Fill with AI and an
+// empty card at Finish lay a week out only at times the other weekly timetable does not use.
+// rule-policy: technical coe-voe-apart 2026-12-12 owner (COE-VOE-APART): AI never puts the CoE and VoE weeks at the same times; no configurable value.
+const asAvoid = (list: Reserved[]): WeekRow[] => list.map((x) => ({ weekday: x.weekday, start: x.start, end: x.end, type: "theory", roomId: "", trainerId: "" }));
+// rule-policy: technical coe-voe-apart 2026-12-12 owner (COE-VOE-APART): AI never puts the CoE and VoE weeks at the same times; no configurable value.
+const aiTimesWeek = (cal: MasterCalendar, avoid: WeekRow[]): WeekRow[] =>
+  timesOf(autoWeek(timesOnlyAvailability({} as Parameters<typeof timesOnlyAvailability>[0], [], avoid), weeklyTarget(cal)));
 const weekCheck = (cal: MasterCalendar, w: WeekRow[]) => {
   const h = weekHrs(w), target = weeklyTarget(cal);
   const missing = NONE_MISSING;
@@ -110,7 +117,9 @@ function WeekCard({ cal, name, rows, onChange, open, onToggle, from, reserved, f
   };
   // RESOURCES-FOLLOW-STUDENTS: Fill with AI lays out the week's hours (a PreReq week around its regular week's times).
   const prereq = cal === "coe_prereq" || cal === "voe_prereq";
-  const aiWeek = () => timesOf(prereq ? prereqFill(timesOnlyAvailability(bookings, [], regular), regular, chk.target) : autoWeek(av, chk.target));
+  // COE-VOE-APART: a Regular week is laid out around the other Regular week's times (reserved).
+  // rule-policy: technical coe-voe-apart 2026-12-12 owner (COE-VOE-APART): AI never puts the CoE and VoE weeks at the same times; no configurable value.
+  const aiWeek = () => timesOf(prereq ? prereqFill(timesOnlyAvailability(bookings, [], regular), regular, chk.target) : autoWeek(timesOnlyAvailability(bookings, rows, asAvoid(reserved)), chk.target));
   const fill = () => { onChange(aiWeek()); };
   const leftMin = Math.max(0, Math.round((chk.target - chk.h) * 60));
   const fullNote = leftMin <= 0 ? `This week already has its ${fmtH(chk.target)} h. Shorten or remove a session to add another.` : "";
@@ -136,7 +145,7 @@ function WeekCard({ cal, name, rows, onChange, open, onToggle, from, reserved, f
     {picking ? <WeekPickDialog av={av} target={chk.target} kindLabel={isVoeCal(cal) ? "VoE" : "CoE"} current={rows} course={{ courseId }} timesOnly onClose={() => setPicking(false)}
       onUse={(next) => { setCapMsg(""); onChange(timesOf(next)); setPicking(false); if (!open) onToggle(); }} /> : null}
     {open ? <div className="border-t border-background-200 p-2.5">
-      {!rows.length ? <p className="mb-2 rounded-md bg-sky-50 px-3 py-2 text-xs text-sky-900">Empty: tap + on a day, or <b>Fill with AI</b>. Left empty, it stays Mon–Fri {defaultWeekFor(cal).start}–{defaultWeekFor(cal).end}.</p> : null}
+      {!rows.length ? <p className="mb-2 rounded-md bg-sky-50 px-3 py-2 text-xs text-sky-900">Empty: tap + on a day, or <b>Fill with AI</b>. Left empty, AI fills it at Finish, at times the other weekly timetable does not use.</p> : null}
       {chk.block && !chk.ok ? <p role="alert" className="mb-2 rounded-md bg-red-50 px-3 py-2 text-xs text-red-800">A {isVoeCal(cal) ? "VoE" : "CoE"} week is {fmtH(chk.target)} h: this one has {fmtH(chk.h)} h. {chk.h > chk.target ? "Shorten or remove" : "Lengthen or add"} a session to save.</p> : null}
       {rows.length && chk.missing ? <p role="alert" className="mb-2 rounded-md bg-red-50 px-3 py-2 text-xs text-red-800" data-testid={`week-missing-${cal}`}>{chk.missing} session{chk.missing === 1 ? " has" : "s have"} no room or trainer yet. Tap a session marked in red and pick them.</p> : null}
       {capMsg ? <p role="alert" className="mb-2 rounded-md bg-amber-50 px-3 py-2 text-xs text-amber-900" data-testid={`week-cap-${cal}`}>{capMsg}</p> : null}
@@ -318,8 +327,9 @@ export default function QuickCalendarsSetup({ course, stepLabel, onDone, onDetai
       const unsaved = shownCals.filter((c) => !(weeks[c.cal] ?? []).length && !(weekSets[c.cal]?.week && sessionsOf(weekSets[c.cal]!.week!).length));
       if (unsaved.length) {
         const filled = { ...weeks };
-        // rule-policy: technical empty-week-is-default 2026-12-12 owner (WEEKLY-IS-BATCH-WEEK): an empty week is the card's default week; no configurable value.
-        for (const c of unsaved) filled[c.cal] = sessionsOf(defaultWeekFor(c.cal)).map((x) => ({ ...x, roomId: "", trainerId: "" }));
+        // COE-VOE-APART: an empty card is laid out by AI around the other weekly timetable's times (no longer Mon–Fri from 09:00 for both).
+        // rule-policy: technical coe-voe-apart 2026-12-12 owner (COE-VOE-APART): AI never puts the CoE and VoE weeks at the same times; no configurable value.
+        for (const c of unsaved) filled[c.cal] = aiTimesWeek(c.cal, shownCals.filter((o) => o.cal !== c.cal).flatMap((o) => filled[o.cal] ?? []));
         setWeeks(filled);
         await saveWeeksOf(filled);
       } else if (weeksDirty) await saveWeeks();

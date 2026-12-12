@@ -327,6 +327,16 @@ export interface UnitHours {
 }
 export type HoursSplit = { slitHours: number; theoryHours: number; practicalHours: number; assessmentHours: number };
 /** The suggested split: 40% theory, 40% practical, the remaining 20% assessment, in whole hours that add up exactly. */
+// NOMINAL-TO-20S (owner 2026-12-12: "convert to nearest 20 40 60 80 100 120 with diff of 20, for no nominal enter 20 hrs"): the RTO hours
+// suggested for a unit are its nominal hours rounded to the nearest 20 (a tie goes up: 30 -> 40), at least 20; no nominal hours -> 20.
+// rule-policy: technical nominal-to-20s 2026-12-12 owner (NOMINAL-TO-20S): suggested RTO hours step and minimum; no configurable value.
+const RTO_HOURS_STEP = 20;
+export function defaultRtoHours(nominalHours: number | null | undefined): number {
+  const n = Number(nominalHours);
+  // rule-policy: technical nominal-to-20s 2026-12-12 owner (NOMINAL-TO-20S): RTO hours from nominal hours rounded to the nearest 20, 20 when none; no configurable value.
+  if (nominalHours === null || nominalHours === undefined || !Number.isFinite(n) || n <= 0) return RTO_HOURS_STEP;
+  return Math.max(RTO_HOURS_STEP, Math.floor(n / RTO_HOURS_STEP + 0.5) * RTO_HOURS_STEP);
+}
 export function suggestHours(slitHours: number): HoursSplit {
   const total = Math.max(0, Math.round(slitHours));
   const split = ruleObject("lms.unit_hours_split", { theoryPercent: 40, practicalPercent: 40, assessmentPercent: 20 });
@@ -350,7 +360,8 @@ export function shownHours(saved: UnitHours | undefined, nominalHours: number | 
     return { slitHours: saved.slitHours, theoryHours: saved.theoryHours ?? 0, practicalHours: saved.practicalHours ?? 0,
       assessmentHours: saved.assessmentHours ?? 0, confirmed: true };
   }
-  return nominalHours === null ? null : { ...suggestHours(nominalHours), confirmed: false };
+  // rule-policy: technical nominal-to-20s 2026-12-12 owner (NOMINAL-TO-20S): RTO hours from nominal hours rounded to the nearest 20, 20 when none; no configurable value.
+  return { ...suggestHours(defaultRtoHours(nominalHours)), confirmed: false };
 }
 export async function loadUnitHours(courseId: string): Promise<UnitHours[]> {
   const { data, error } = await supabase.rpc("rto_unit_hours_list", { p_course_id: courseId });

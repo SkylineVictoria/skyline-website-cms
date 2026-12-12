@@ -6,7 +6,7 @@ import BulkUploadDialog from "./BulkUploadDialog";
 import UnitResourcesPanel from "./UnitResourcesPanel";
 import UnitContentPanel from "./UnitContentPanel";
 import UnitAssessmentsPanel from "./UnitAssessmentsPanel";
-import { HOURS_PER_WEEK, loadUnitHours, rto, saveUnitHours, shownHours, suggestHours, weeksForHours, type CourseDetail, type HoursSplit, type RtoCourse, type RtoUnit, type UnitHours } from "@/pages/admin/lib/rto";
+import { defaultRtoHours, HOURS_PER_WEEK, loadUnitHours, rto, saveUnitHours, shownHours, suggestHours, weeksForHours, type CourseDetail, type HoursSplit, type RtoCourse, type RtoUnit, type UnitHours } from "@/pages/admin/lib/rto";
 import AddUnitsFromTga from "./AddUnitsFromTga";
 import UnitHoursEditor from "./UnitHoursEditor";
 import { supabase } from "@/pages/admin/lib/supabase";
@@ -242,7 +242,7 @@ export default function LmsUnitsPage({ embeddedCourseId }: { embeddedCourseId?: 
     try {
       const weeks = new Map<string, number>();
       for (const u of pending) {
-        const saved = await saveUnitHours(u.id as string, suggestHours(u.nominalHours as number));
+        const saved = await saveUnitHours(u.id as string, suggestHours(defaultRtoHours(u.nominalHours)));
         setHours(old => ({ ...old, [saved.unitId]: saved }));
         weeks.set(saved.unitId, weeksForHours(saved.slitHours ?? 0));
       }
@@ -385,8 +385,9 @@ export default function LmsUnitsPage({ embeddedCourseId }: { embeddedCourseId?: 
                   onChange={e => { const v = e.target.value; setHoursDraft(v === "" ? null : suggestHours(Number(v))); }} /></label>
               <div className="block text-xs font-medium text-foreground-500">Nominal hours (Training.gov.au)
                 <div className="mt-1 flex gap-2"><input readOnly tabIndex={-1} className={readOnlyClass} value={draft.nominalHours ?? "—"} />
-                  {canEdit && draft.nominalHours !== null ? <button type="button" title={`Set your RTO hours to the nominal hours and split them ${splitText(" / ")}`}
-                    onClick={() => setHoursDraft(suggestHours(draft.nominalHours as number))}
+                  {/* // rule-policy: technical nominal-to-20s 2026-12-12 owner (NOMINAL-TO-20S): RTO hours from nominal hours rounded to the nearest 20, 20 when none; no configurable value. */}
+                  {canEdit && draft.nominalHours !== null ? <button type="button" title={`Set your RTO hours to the nominal hours rounded to the nearest 20 and split them ${splitText(" / ")}`}
+                    onClick={() => setHoursDraft(suggestHours(defaultRtoHours(draft.nominalHours)))}
                     className="shrink-0 rounded-lg border border-background-300 px-2 text-xs font-semibold text-foreground-800 hover:bg-background-100">Use</button> : null}</div></div>
               <label className="block text-xs font-medium text-foreground-500">Duration ({HOURS_PER_WEEK} hrs a week)
                 <input readOnly tabIndex={-1} className={readOnlyClass + " mt-1"}

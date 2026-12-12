@@ -3,6 +3,7 @@ import { createBrowserRouter, Outlet, useNavigate, type NavigateFunction } from 
 import routes from "./config";
 import RouteErrorFallback from "@/components/base/RouteErrorFallback";
 import { installRecordDrawers } from "./recordDrawerCore";
+import { installVersionSwitch } from "@/lib/appVersion";
 
 let navigateResolver: (navigate: ReturnType<typeof useNavigate>) => void;
 
@@ -34,3 +35,6 @@ export const appRouter = createBrowserRouter([{ element: createElement(RouterShe
 
 // STAY-ON-SCREEN: links and navigate() to a record open it in a drawer over the screen (src/router/recordDrawer.tsx)
 installRecordDrawers(appRouter);
+
+// NEW-VERSION-ON-NAVIGATION: an open tab loads the newest release on its next move to another screen (src/lib/appVersion.ts)
+installVersionSwitch(appRouter, __BASE_PATH__);

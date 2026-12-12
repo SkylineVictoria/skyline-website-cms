@@ -4,7 +4,7 @@
 import LoadingState from "@/components/ui/LoadingState";
 import { useEffect, useMemo, useState, type ComponentProps } from "react";
 import { Button, Modal } from "@/pages/admin/components/ui";
-import { HOURS_PER_WEEK, loadUnitHours, roundWeeks, rto, saveUnitHours, shownHours, suggestHours, weeksForHours, type CourseDetail, type HoursSplit, type RtoCourse, type RtoUnit, type UnitHours } from "@/pages/admin/lib/rto";
+import { defaultRtoHours, HOURS_PER_WEEK, loadUnitHours, roundWeeks, rto, saveUnitHours, shownHours, suggestHours, weeksForHours, type CourseDetail, type HoursSplit, type RtoCourse, type RtoUnit, type UnitHours } from "@/pages/admin/lib/rto";
 
 type Row = HoursSplit & { unit: RtoUnit; accepted: boolean; touched: boolean };
 const PARTS = [["theoryHours", "Theory"], ["practicalHours", "Practical"], ["assessmentHours", "Assessment"]] as const;
@@ -49,9 +49,14 @@ export default function UnitHoursEditor({ course, onClose, onSaved, stepLabel, n
         const byId = new Map(hours.map(h => [h.unitId, h]));
         setDetail(d);
         setRows(d.units.filter(u => u.isActive && u.id).map(u => {
-          const shown = shownHours(byId.get(u.id as string), u.nominalHours) ?? suggestHours(0);
-          return { unit: u, slitHours: shown.slitHours, theoryHours: shown.theoryHours, practicalHours: shown.practicalHours,
-            assessmentHours: shown.assessmentHours, accepted: !!byId.get(u.id as string)?.confirmedAt, touched: false };
+          // rule-policy: technical nominal-to-20s 2026-12-12 owner (NOMINAL-TO-20S): RTO hours from nominal hours rounded to the nearest 20, 20 when none; no configurable value.
+          const shown = shownHours(byId.get(u.id as string), u.nominalHours) ?? { ...suggestHours(defaultRtoHours(u.nominalHours)), confirmed: false };
+          // NOMINAL-TO-20S: hours saved as the raw nominal hours (e.g. 10 or 25) are moved to the nearest 20 here; Save stores them.
+          const rounded = defaultRtoHours(u.nominalHours);
+          const raw = shown.confirmed && u.nominalHours !== null && shown.slitHours === u.nominalHours && shown.slitHours !== rounded;
+          const use = raw ? suggestHours(rounded) : shown;
+          return { unit: u, slitHours: use.slitHours, theoryHours: use.theoryHours, practicalHours: use.practicalHours,
+            assessmentHours: use.assessmentHours, accepted: !!byId.get(u.id as string)?.confirmedAt, touched: raw };
         }));
       })
       .catch(e => { if (live) setError(e instanceof Error ? e.message : "The units could not be loaded."); });
@@ -65,8 +70,9 @@ export default function UnitHoursEditor({ course, onClose, onSaved, stepLabel, n
   const toAccept = rows.filter(r => !r.accepted || r.touched).length;
   const weeks = useMemo(() => roundWeeks(total / HOURS_PER_WEEK), [total]);
 
-  const fillFromNominal = () => setRows(list => list.map(r => (r.accepted || r.unit.nominalHours === null ? r
-    : { ...r, ...suggestHours(r.unit.nominalHours), touched: true })));
+  // NOMINAL-TO-20S: every unit from its nominal hours rounded to the nearest 20 (no nominal hours: 20); staff can change any row after.
+  // rule-policy: technical nominal-to-20s 2026-12-12 owner (NOMINAL-TO-20S): RTO hours from nominal hours rounded to the nearest 20, 20 when none; no configurable value.
+  const fillFromNominal = () => setRows(list => list.map(r => ({ ...r, ...suggestHours(defaultRtoHours(r.unit.nominalHours)), touched: true })));
 
   const save = async (goNext = true) => {
     if (busy || bad.length || !detail || !rows.length) return;
@@ -106,9 +112,11 @@ export default function UnitHoursEditor({ course, onClose, onSaved, stepLabel, n
     {saved ? <p role="status" className="mb-3 rounded-lg border border-green-200 bg-green-50 p-3 text-sm text-green-800">Hours saved for every unit. Each unit's duration now follows its RTO hours.</p> : null}
     {!detail && !error ? <LoadingState variant="table" rows={5} columns={4} label="Loading the units" /> : detail ? <div className="space-y-3">
       <div className="flex flex-wrap items-center justify-between gap-2">
-        <p className="text-sm text-foreground-600">{nextStep ? "Hours are required for every unit before the dates can be set. " : ""}Enter your RTO hours for each unit; theory, practical and assessment are suggested 40 / 40 / 20 and can be changed. They must add up to your RTO hours.</p>
+        {/* // rule-policy: technical nominal-to-20s 2026-12-12 owner (NOMINAL-TO-20S): RTO hours from nominal hours rounded to the nearest 20, 20 when none; no configurable value. */}
+        <p className="text-sm text-foreground-600">{nextStep ? "Hours are required for every unit before the dates can be set. " : ""}Your RTO hours start at the nominal hours rounded to the nearest 20 (20 when there are none) and can be changed; theory, practical and assessment are suggested 40 / 40 / 20 and can be changed. They must add up to your RTO hours.</p>
         <button type="button" disabled={busy} onClick={fillFromNominal} className="rounded-lg border border-primary-300 bg-primary-50 px-3 py-1.5 text-sm font-semibold text-primary-800 hover:bg-primary-100">
-          Fill empty units from nominal hours</button>
+          {/* // rule-policy: technical nominal-to-20s 2026-12-12 owner (NOMINAL-TO-20S): RTO hours from nominal hours rounded to the nearest 20, 20 when none; no configurable value. */}
+          Set every unit from nominal hours (nearest 20)</button>
       </div>
       {bad.length ? <p role="alert" className="text-sm font-semibold text-red-700">{bad.length} unit{bad.length === 1 ? "" : "s"} need fixing: your RTO hours above 0, and theory + practical + assessment equal to them.</p> : null}
       <div className="max-h-[55vh] overflow-auto rounded-lg border border-background-200">

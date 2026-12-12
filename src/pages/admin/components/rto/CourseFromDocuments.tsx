@@ -13,7 +13,7 @@ import { supabase } from "@/pages/admin/lib/supabase";
 import { autoPickElectives, checkElectives, groupSizes, parseElectiveRules, type ElectiveUnit } from "../../../../../supabase/functions/tga-course-import/packaging";
 import { bulkAdmin, categories, categoryLabel, type BulkPolicy, type Category } from "@/pages/admin/lib/bulkResources";
 import { sendUnitFile } from "@/pages/admin/lms/unitFileUpload";
-import { loadUnitHours, rto, saveUnitHours, suggestHours, weeksForHours, type CourseDetail, type RtoCourse } from "@/pages/admin/lib/rto";
+import { defaultRtoHours, loadUnitHours, rto, saveUnitHours, suggestHours, weeksForHours, type CourseDetail, type RtoCourse } from "@/pages/admin/lib/rto";
 import SearchableSelect from "@/components/ui/SearchableSelect";
 
 interface Review {
@@ -306,7 +306,8 @@ export default function CourseFromDocuments({ open, courses, onClose, onCreated 
     if (todo.some(u => u.nominalHours === null)) return false;
     const weeks = new Map<string, number>();
     for (let i = 0; i < todo.length; i += 6) {
-      const done = await Promise.all(todo.slice(i, i + 6).map(u => saveUnitHours(u.id as string, suggestHours(u.nominalHours as number))));
+      // rule-policy: technical nominal-to-20s 2026-12-12 owner (NOMINAL-TO-20S): RTO hours from nominal hours rounded to the nearest 20, 20 when none; no configurable value.
+      const done = await Promise.all(todo.slice(i, i + 6).map(u => saveUnitHours(u.id as string, suggestHours(defaultRtoHours(u.nominalHours)))));
       for (const out of done) weeks.set(out.unitId, weeksForHours(out.slitHours ?? 0));
     }
     if (weeks.size) await rto("units_save", { courseId, units: detail.units.map(u => (u.id && weeks.has(u.id) ? { ...u, defaultWeeks: weeks.get(u.id) } : u)) });

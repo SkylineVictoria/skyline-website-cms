@@ -3,7 +3,7 @@
 // repeats automatically, so the user only inputs 2 values"). One step: the start date (a Monday) and the cycles; it saves the CoE master
 // calendar (units in the course order, your RTO hours / 20 a week) with its cycles and the VoE master calendar (automatic allocation, same start,
 // same cycles). The CoE and VoE PreReq calendars follow those cycles by themselves (a run of the prerequisite units at each cycle's start).
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { Button, Modal } from "@/pages/admin/components/ui";
 import { BreakDateField } from "@/pages/admin/components/rto/BreakDatePicker";
 import { supabase } from "@/pages/admin/lib/supabase";
@@ -165,6 +165,9 @@ export default function QuickCalendarsSetup({ course, stepLabel, onDone, onDetai
   const [weeksDirty, setWeeksDirty] = useState(false);
   const [openCal, setOpenCal] = useState<MasterCalendar | "">(""); // WEEKS-FOLDED (owner 2026-12-09): both weekly cards start folded
   const [fillQueue, setFillQueue] = useState<MasterCalendar[]>([]);
+  // rule-policy: technical ai-fills-by-default 2026-12-12 owner (AI-FILLS-BY-DEFAULT): empty weekly timetables are filled by AI once; no configurable value.
+  const [weeksLoaded, setWeeksLoaded] = useState(false);
+  const autoFilled = useRef(false);
   // A timetable whose Bookings cannot be read (no rooms or trainers yet) does not hold "Fill all" up for ever.
   useEffect(() => { if (!fillQueue.length) return; const t = window.setTimeout(() => setFillQueue([]), 20000); return () => window.clearTimeout(t); }, [fillQueue]);
   useEffect(() => {
@@ -173,6 +176,7 @@ export default function QuickCalendarsSetup({ course, stepLabel, onDone, onDetai
       if (!live) return;
       setWeekSets(Object.fromEntries(WEEK_CALS.map((c, i) => [c.cal, sets[i] ?? undefined])));
       setWeeks(Object.fromEntries(WEEK_CALS.map((c, i) => [c.cal, sets[i]?.week ? sessionsOf(sets[i]!.week!).map((x) => ({ ...x })) : []])));
+      setWeeksLoaded(true);
     });
     return () => { live = false; };
   }, [course.id]);
@@ -258,6 +262,15 @@ export default function QuickCalendarsSetup({ course, stepLabel, onDone, onDetai
   // rule-policy: technical prereq-follows-regular 2026-12-12 owner (PREREQ-FOLLOWS-REGULAR): the PreReq week is the Regular week; no configurable value.
   const shownCals = WEEK_CALS.filter((c) => !c.pre);
   const hasPrereq = !!prereq?.length;
+  // AI-FILLS-BY-DEFAULT (owner 2026-12-12: "Default let ai selected values, admin can change it but let ai fill it up"): when the step opens,
+  // every weekly timetable not saved yet is laid out by Fill with AI (once, after the start date is known); staff change it as they like.
+  // rule-policy: technical ai-fills-by-default 2026-12-12 owner (AI-FILLS-BY-DEFAULT): empty weekly timetables are filled by AI once; no configurable value.
+  useEffect(() => {
+    if (autoFilled.current || !weeksLoaded || !start || fillQueue.length) return;
+    autoFilled.current = true;
+    const empty = shownCals.filter((c) => !(weeks[c.cal] ?? []).length).map((c) => c.cal);
+    if (empty.length) setFillQueue(empty);
+  }, [weeksLoaded, start, fillQueue.length, shownCals, weeks]);
   // WEEKLY-IS-BATCH-WEEK (owner 2026-12-08): the weekly timetables are the batch weeks, so this step finishes the setup.
   const changed = weeksDirty;
   const listKey = result ? [result.coeEnd, result.voeEnd].join("|") : "";

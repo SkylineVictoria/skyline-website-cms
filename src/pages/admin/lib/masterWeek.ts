@@ -4,7 +4,6 @@
 // reached: term breaks and public holidays are skipped and the last class is cut short so the total is exactly the unit's hours. The unit
 // ends on its last class; the next unit starts the day after. Stored by public.master_week (migration 20261203180000).
 // rule-policy: technical master-weekly-timetable 2026-12-03 owner (MASTER-WEEKLY-TIMETABLE): classes laid out from hours and a weekly timetable; no configurable value.
-import { supabase } from "@/pages/admin/lib/supabase";
 import { COE_HOURS, VOE_MAX_HOURS } from "@/pages/admin/lib/masterDates";
 
 export type MasterCalendar = "coe" | "voe" | "coe_prereq" | "voe_prereq";
@@ -19,7 +18,6 @@ export interface WeekSession { weekday: number; start: string; end: string; type
  *  sessions in place of the weekly timetable (an empty list = no class that day). */
 // rule-policy: technical master-day-classes 2026-12-03 owner (MASTER-DAY-CLASSES): class days from hours, a weekly timetable and changed days; no configurable value.
 export interface DaySession { kind: "theory" | "practical" | "assessment"; start: string; end: string; roomId: string; trainerId: string; /** VoE: the unit it is for (two units can share a day). */ unitId?: string }
-export interface MasterWeekSet { canEdit: boolean; week: MasterWeek | null; units: (MasterWeek & { unitId: string })[]; days: Record<string, DaySession[]>; missing?: boolean }
 // rule-policy: technical master-day-classes 2026-12-03 owner (MASTER-DAY-CLASSES): class days from hours, a weekly timetable and changed days; no configurable value.
 export interface MasterClass { date: string; start: string; end: string; hours: number; last: boolean; kind: DaySession["kind"]; roomId: string; trainerId: string; edited: boolean }
 export interface UnitLayout { startDate: string; endDate: string; classes: MasterClass[]; planned: number; skipped: { date: string; why: string }[] }
@@ -107,106 +105,7 @@ export function unitClasses(hours: number, from: string, w: MasterWeek, off: (da
   return { startDate: classes[0]?.date ?? from, endDate, classes, planned: classes.reduce((n, c) => n + c.hours, 0), skipped: skipped.filter((s) => s.date <= endDate) };
 }
 
-/**
- * VOE-DAY-SCHEDULE (owner, 2026-12-03: "the old VoE calendar was right: add the day-wise schedule only"). A unit's classes day by day at the
- * pace its calendar already gives it: on each weekday (Mon–Fri) not in a term break or a public holiday, `slot` says when it starts and how many
- * hours it has that day (its hours a week over five days); until its hours are reached, the last class cut short. Nothing is saved.
- */
-// rule-policy: technical voe-day-schedule 2026-12-03 owner (VOE-DAY-SCHEDULE): the VoE calendar's units shown day by day at their own pace; no configurable value.
-export function paceClasses(hours: number, from: string, slot: (date: string) => { start: string; hours: number } | null, off: (date: string) => string | null,
-  dayOf: (date: string) => DaySession[] | undefined = () => undefined): UnitLayout {
-  const classes: MasterClass[] = []; const skipped: { date: string; why: string }[] = [];
-  // rule-policy: technical voe-day-schedule 2026-12-03 owner (VOE-DAY-SCHEDULE): the VoE units shown day by day from 09:00 at their own pace; no configurable value.
-  let left = Math.round(hours * 60);
-  let d = from;
-  // rule-policy: technical voe-day-schedule 2026-12-03 owner (VOE-DAY-SCHEDULE): the VoE calendar's units shown day by day at their own pace; no configurable value.
-  for (let guard = 0; left > 0 && guard < 3700; guard++, d = addDays(d, 1)) {
-    // rule-policy: technical master-day-classes 2026-12-03 owner (MASTER-DAY-CLASSES): a class day edited on its own; no configurable value.
-    const own = dayOf(d);
-    if (own) {
-      for (const x of [...own].sort((a, b) => a.start.localeCompare(b.start))) {
-        if (left <= 0) break;
-        const m = Math.min(left, Math.max(0, toMin(x.end) - toMin(x.start)));
-        if (!m) continue;
-        left -= m;
-        // rule-policy: technical master-day-classes 2026-12-03 owner (MASTER-DAY-CLASSES): a VoE class day edited on its own, saved at once; no configurable value.
-        classes.push({ date: d, start: x.start, end: hhmm(toMin(x.start) + m), hours: m / 60, last: left === 0, kind: x.kind, roomId: x.roomId, trainerId: x.trainerId, edited: true });
-      }
-      if (!own.length && isoDow(d) <= 5) skipped.push({ date: d, why: "No class (changed)" });
-      continue;
-    }
-    if (isoDow(d) > 5) continue;
-    const why = off(d);
-    if (why) { skipped.push({ date: d, why }); continue; }
-    // rule-policy: technical voe-day-schedule 2026-12-03 owner (VOE-DAY-SCHEDULE): the VoE units shown day by day from 09:00 at their own pace; no configurable value.
-    const s = slot(d);
-    if (!s || !(s.hours > 0)) continue;
-    // rule-policy: technical voe-day-schedule 2026-12-03 owner (VOE-DAY-SCHEDULE): the VoE units shown day by day from 09:00 at their own pace; no configurable value.
-    const mins = Math.min(left, Math.round(s.hours * 60));
-    left -= mins;
-    // rule-policy: technical voe-day-schedule 2026-12-03 owner (VOE-DAY-SCHEDULE): the VoE units shown day by day from 09:00 at their own pace; no configurable value.
-    classes.push({ date: d, start: s.start, end: hhmm(toMin(s.start) + mins), hours: mins / 60, last: left === 0, kind: "theory", roomId: "", trainerId: "", edited: false });
-  }
-  const endDate = classes.length ? classes[classes.length - 1].date : from;
-  // rule-policy: technical voe-day-schedule 2026-12-03 owner (VOE-DAY-SCHEDULE): the VoE units shown day by day from 09:00 at their own pace; no configurable value.
-  return { startDate: classes[0]?.date ?? from, endDate, classes, planned: classes.reduce((n, c) => n + c.hours, 0), skipped: skipped.filter((x) => x.date <= endDate) };
-}
-/**
- * VOE-FROM-WEEKLY (owner, 2026-12-03: "make master VoE use the weekly VoE calendar for the daily schedule"): a unit's classes day by day from
- * the sessions `segs` gives it on each date (null = not a class day for it), any day of the week; dates in a term break or a public holiday
- * are skipped; until its hours are reached, the last class cut short. A date changed on its own (dayOf) keeps its own sessions.
- */
-// rule-policy: technical voe-from-weekly 2026-12-03 owner (VOE-FROM-WEEKLY): VoE units laid out from the Weekly VoE calendar's sessions; no configurable value.
-export function sessionClasses(hours: number, from: string, segs: (date: string) => DaySession[] | null, off: (date: string) => string | null,
-  dayOf: (date: string) => DaySession[] | undefined = () => undefined): UnitLayout {
-  const classes: MasterClass[] = []; const skipped: { date: string; why: string }[] = [];
-  let left = Math.round(hours * 60);
-  let d = from;
-  for (let guard = 0; left > 0 && guard < 3700; guard++, d = addDays(d, 1)) {
-    const own = dayOf(d);
-    const list = own ?? segs(d);
-    if (!list) continue;
-    if (!own) { const why = off(d); if (why) { skipped.push({ date: d, why }); continue; } }
-    if (own && !own.length) { skipped.push({ date: d, why: "No class (changed)" }); continue; }
-    for (const x of [...list].sort((a, b) => a.start.localeCompare(b.start))) {
-      if (left <= 0) break;
-      const m = Math.min(left, sessionMinutes(x));
-      if (!m) continue;
-      left -= m;
-      classes.push({ date: d, start: x.start, end: hhmm(toMin(x.start) + m), hours: m / 60, last: left === 0, kind: x.kind, roomId: x.roomId, trainerId: x.trainerId, edited: !!own });
-    }
-  }
-  const endDate = classes.length ? classes[classes.length - 1].date : from;
-  return { startDate: classes[0]?.date ?? from, endDate, classes, planned: classes.reduce((n, c) => n + c.hours, 0), skipped: skipped.filter((x) => x.date <= endDate) };
-}
 
-/**
- * VOE-FROM-WEEKLY: a date's sessions of the Weekly VoE calendar shared by the units running that day, in order: each unit takes its hours a
- * week over the week's hours of the day's class time (one unit at 40 h takes all of it, two at 20 h take half each), the sessions cut where
- * one unit's share ends and the next begins.
- */
-// rule-policy: technical voe-from-weekly 2026-12-03 owner (VOE-FROM-WEEKLY): the day's weekly sessions shared by the units by their hours a week; no configurable value.
-export function shareDay(week: MasterWeek, weekday: number, units: { key: string; rate: number }[]): Map<string, DaySession[]> {
-  const out = new Map<string, DaySession[]>();
-  const day = sessionsOf(week).filter((x) => x.weekday === weekday && sessionMinutes(x) > 0).sort((a, b) => a.start.localeCompare(b.start));
-  const total = day.reduce((n, x) => n + sessionMinutes(x), 0);
-  const per = Math.max(weekHoursOf(week), units.reduce((n, u) => n + u.rate, 0));
-  if (!total || !(per > 0)) return out;
-  let si = 0, used = 0;
-  for (const u of units) {
-    let want = Math.round((total * u.rate) / per);
-    const mine: DaySession[] = [];
-    while (want > 0 && si < day.length) {
-      const x = day[si], take = Math.min(want, sessionMinutes(x) - used);
-      const start = hhmm(toMin(x.start) + used);
-      mine.push({ kind: x.type, start, end: hhmm(toMin(start) + take), roomId: x.roomId, trainerId: x.trainerId });
-      want -= take; used += take;
-      if (used >= sessionMinutes(x)) { si++; used = 0; }
-    }
-    if (mine.length) out.set(u.key, mine);
-  }
-  return out;
-}
 
 // rule-policy: technical voe-day-schedule 2026-12-03 owner (VOE-DAY-SCHEDULE): the VoE units shown day by day from 09:00 at their own pace; no configurable value.
 export const timeAfter = (start: string, hours: number) => hhmm(toMin(start) + Math.round(hours * 60));
@@ -330,23 +229,6 @@ export function blockClasses(units: LayoutUnit[], from: string, w: MasterWeek, o
     out.set(u.unitId, { startDate: c[0]?.date ?? from, endDate, classes: c, planned: c.reduce((n, k) => n + k.hours, 0), skipped: skipped.filter((x) => x.date <= endDate) });
   }
   return out;
-}
-
-// rule-policy: technical master-weekly-timetable 2026-12-03 owner (MASTER-WEEKLY-TIMETABLE): unit classes from hours and a weekly timetable; no configurable value.
-export async function masterWeekCall(action: "get" | "save", data: Record<string, unknown>): Promise<MasterWeekSet> {
-  const { data: out, error } = await supabase.rpc("master_week", { p_action: action, p_data: data });
-  if (error) {
-    // Not released to this database yet: the screen works with the starting timetable, nothing is stored.
-    // rule-policy: technical master-day-classes 2026-12-03 owner (MASTER-DAY-CLASSES): class days from hours, a weekly timetable and changed days; no configurable value.
-    if (error.code === "PGRST202" || /master_week/.test(error.message) && /not find|does not exist/i.test(error.message)) return { canEdit: false, week: null, units: [], days: {}, missing: true };
-    throw new Error(error.message);
-  }
-  const set = out as MasterWeekSet;
-  const norm = (w: MasterWeek) => ({ ...w, roomId: w.roomId ?? "", trainerId: w.trainerId ?? "",
-    sessions: Array.isArray(w.sessions) && w.sessions.length ? w.sessions.map((x) => ({ ...x, roomId: x.roomId ?? "", trainerId: x.trainerId ?? "" })) : undefined });
-  // rule-policy: technical master-day-classes 2026-12-03 owner (MASTER-DAY-CLASSES): class days from hours, a weekly timetable and changed days; no configurable value.
-  const days = Object.fromEntries(Object.entries(set.days ?? {}).map(([d, list]) => [d, (list ?? []).map((s) => ({ ...s, roomId: s.roomId ?? "", trainerId: s.trainerId ?? "", unitId: s.unitId ?? undefined }))]));
-  return { canEdit: set.canEdit, week: set.week ? norm(set.week) : null, units: (set.units ?? []).map((u) => ({ ...norm(u), unitId: u.unitId })), days };
 }
 
 // HOLIDAYS-STEP (owner, 2026-12-08): the course setup step after the weekly timetables (labels used by QuickCalendarsSetup).

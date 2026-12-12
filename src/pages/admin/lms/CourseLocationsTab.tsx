@@ -3,7 +3,6 @@
 // under "Removed" with Restore; Add location lists the matching kind first and warns when the kind differs (still allowed).
 // rule-policy: technical course-locations 2026-12-08 owner (COURSE-LOCATIONS): display and course_locations_set calls; no configurable value.
 import { useCallback, useEffect, useState } from "react";
-import MasterResourcesPanel from "@/pages/admin/lms/MasterResourcesPanel";
 import LoadingState from "@/components/ui/LoadingState";
 import { rtoFlow, shortDate, type LocationRooms } from "@/pages/admin/lib/rto";
 import { SourceBadge, SuggestedTag } from "@/pages/admin/lib/courseTrainersUi";
@@ -101,7 +100,6 @@ export default function CourseLocationsTab({ courseId, canEdit, onChanged, compa
   return <div className="space-y-4" data-testid="course-locations">
     {compact ? (toReview ? <p className="text-xs font-semibold text-amber-900">{toReview} to review.</p> : null) : <p className="text-sm text-foreground-600">Where this course's classes are held. Suggested ones come from aXcelerate and Skyline class history; confirm the right ones and star the main one.{toReview ? <b className="text-amber-900"> {toReview} to review.</b> : null}</p>}
     {error ? <p role="alert" className="rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-700">{error}</p> : null}
-    <MasterResourcesPanel courseId={courseId} kind="room" canEdit={canEdit} onChanged={() => { load(); onChanged?.(); }} />
     {warning ? <p role="status" className="rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-sm text-amber-900">{warning}</p> : null}
     <Section useFor="theory" title="Theory and assessment" rows={data.theory} locations={active} canEdit={canEdit} busy={busy} onSet={(...a) => void set(...a)} />
     <Section useFor="practical" title="Practical" rows={data.practical} locations={active} canEdit={canEdit} busy={busy} onSet={(...a) => void set(...a)}

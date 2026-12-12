@@ -1,11 +1,11 @@
 // NEW-BATCH-FROM-SCRATCH (owner 2026-12-11: "new batch can't inherit main regular batch, we need to set it up from scratch"): "Add batch"
 // makes an extra Regular / PreReq batch of the intake side with its name and seats only: it takes the side's units (they follow the master
-// calendar) and no classes; its days, times, trainer and room are set in its Session weekly timetable (parallel_batch_add with an empty week).
+// calendar) and no classes; its days and times (exactly the side's hours a week, WEEKLY-HOURS-ONLY), trainer and room are set in its week afterwards (parallel_batch_add with an empty week).
 // It replaces AUTO-PARALLEL-BATCH (2026-12-08), which copied the first batch's class days.
 // rule-policy: technical new-batch-from-scratch 2026-12-11 owner (NEW-BATCH-FROM-SCRATCH): name and seats only; the week is set afterwards; no configurable value.
 import { useState } from "react";
 import Drawer from "@/components/ui/Drawer";
-import { parallelBatchAdd } from "@/pages/admin/lib/weekSuggest";
+import { supabase } from "@/pages/admin/lib/supabase";
 
 export type MadeBatch = { batchId: string; name: string; classes: number };
 
@@ -23,7 +23,11 @@ export default function AddBatchDrawer({ groupId, type = "regular", onClose, onC
   const create = async () => {
     if (busy || problems.length) return;
     setBusy(true); setError("");
-    try { onCreated(await parallelBatchAdd(groupId, type, name.trim(), seatsN, [])); }
+    try {
+      const { data, error: e } = await supabase.rpc("parallel_batch_add", { p_group: groupId, p_type: type, p_name: name.trim(), p_seats: seatsN, p_week: [] });
+      if (e) throw new Error(e.message);
+      onCreated(data as MadeBatch);
+    }
     catch (e) { setError(e instanceof Error ? e.message : "The batch was not created."); setBusy(false); }
   };
   const field = "mt-1 w-full rounded-lg border border-background-300 bg-white px-3 py-2 text-sm font-normal";

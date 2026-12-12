@@ -105,7 +105,8 @@ export function usePlacement(groupId: string | null, studentId: string, prereqBa
     });
   }, [groupId, studentId, prereqBatch, choices.prereqStart, choices.regularStart, choices.regularBatch]);
   const set = useCallback((patch: Partial<Choices>) => setChoices((c) => ({ ...c, ...patch })), []);
-  const save = useCallback(async (reason: string, overrideReason?: string) => {
+  /** weeks: the class days and times of a batch made with this student (WEEKLY-HOURS-ONLY), else null. */
+  const save = useCallback(async (reason: string, overrideReason?: string, weeks?: { regular: unknown[] | null; prereq: unknown[] | null }) => {
     if (!plan || !groupId) return { error: "Nothing to save yet." } as const;
     const { data, error: e } = await supabase.rpc("placement_save", {
       p_group: groupId, p_student: studentId, p_prereq_start: choices.prereqStart, p_regular_start: plan.regular.chosen,
@@ -113,7 +114,8 @@ export function usePlacement(groupId: string | null, studentId: string, prereqBa
       p_prereq_room: plan.prereq.needed ? pickOf(choices.preRoom, plan.prereq.resources, "room") : null,
       p_prereq_trainer: plan.prereq.needed ? pickOf(choices.preTrainer, plan.prereq.resources, "trainer") : null,
       p_regular_room: pickOf(choices.regRoom, plan.regular.resources, "room"), p_regular_trainer: pickOf(choices.regTrainer, plan.regular.resources, "trainer"),
-      p_reason: reason || null, ...(overrideReason ? { p_override_reason: overrideReason } : {}) });
+      p_reason: reason || null, ...(overrideReason ? { p_override_reason: overrideReason } : {}),
+      ...(weeks?.regular?.length ? { p_regular_week: weeks.regular } : {}), ...(weeks?.prereq?.length ? { p_prereq_week: weeks.prereq } : {}) });
     if (e) return { error: friendlyDbError(e), raw: e } as const;
     return { data: data as { enrolmentId: string; mode: string; prerequisite?: number; regular?: number; nextCycle?: number; waitingPrereq?: boolean;
       regularStart: string | null; moved?: number; warnings?: string[] } } as const;

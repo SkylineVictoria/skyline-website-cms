@@ -14,22 +14,20 @@ import { supabase } from "@/pages/admin/lib/supabase";
 // OPEN-WITHOUT-PREREQ (owner 2026-12-09: "Open should be activated after the wizard, why still greyed out"): a course with no prerequisite
 // units has no PreReq batch, so it needs only a Regular and a Catch-up batch to open.
 // COURSE-ROOM-TRAINER (owner 2026-12-09: "before the course is active it must have one trainer and one room, so there is no orphan batch"):
-// a side opens only when every class of its weekly timetable has a trainer and a room, and the course has a linked trainer and location.
-// rule-policy: technical course-room-trainer 2026-12-09 owner (COURSE-ROOM-TRAINER): Open needs a trainer and a room on every weekly class and a linked trainer and location; no configurable value.
-type Kinds = Record<Side, Set<string>> & { sides?: Set<string>; noPrereq?: boolean; staffed?: Record<Side, boolean>; linked?: { trainer: boolean; room: boolean } };
-async function staffing(courseId: string): Promise<Pick<Kinds, "staffed" | "linked">> {
-  const [coe, voe, t, l, gap] = await Promise.all([
-    masterWeekCall("get", { courseId, calendar: "coe" }).catch(() => null),
-    masterWeekCall("get", { courseId, calendar: "voe" }).catch(() => null),
+// a side opens only when the course has a linked trainer and location (WEEKLY-HOURS-ONLY 2026-12-12: no course weekly classes any more;
+// each batch gets its trainer and room when it is made).
+// rule-policy: technical course-room-trainer 2026-12-09 owner (COURSE-ROOM-TRAINER): Open needs a linked trainer and location; no configurable value.
+type Kinds = Record<Side, Set<string>> & { sides?: Set<string>; noPrereq?: boolean; linked?: { trainer: boolean; room: boolean } };
+async function staffing(courseId: string): Promise<Pick<Kinds, "linked">> {
+  const [t, l, gap] = await Promise.all([
     courseTrainersList(courseId).catch(() => null),
     courseLocationsList(courseId).catch(() => null),
     // COURSE-NEEDS-STAFF (owner 2026-12-10): the database's own check, an active trainer and an active room; null when it cannot be read
     supabase.rpc("course_staff_gap", { p_course: courseId }).then(({ data, error }) => (error ? null : { gap: (data as string | null) ?? null })),
   ]);
-  const ok = (w: MasterWeekSet | null) => { const ss = w?.week ? sessionsOf(w.week) : []; return ss.length > 0 && ss.every((x) => !!x.roomId && !!x.trainerId); };
   // rule-policy: technical course-needs-staff 2026-12-10 owner (COURSE-NEEDS-STAFF): Open needs an active trainer and an active room; no configurable value.
-  if (gap) return { staffed: { coe: ok(coe), voe: ok(voe) }, linked: { trainer: gap.gap !== "trainer", room: gap.gap !== "room" } };
-  return { staffed: { coe: ok(coe), voe: ok(voe) },
+  if (gap) return { linked: { trainer: gap.gap !== "trainer", room: gap.gap !== "room" } };
+  return {
     linked: { trainer: t === null || t.some((x) => x.status === "confirmed"), room: l === null || [...l.theory, ...l.practical].some((x) => x.status === "confirmed") } };
 }
 async function batchKinds(courseId: string): Promise<Kinds> {
@@ -54,7 +52,6 @@ async function batchKinds(courseId: string): Promise<Kinds> {
   }
   return out;
 }
-import { masterWeekCall, sessionsOf, type MasterWeekSet } from "@/pages/admin/lib/masterWeek";
 import { courseTrainersList } from "@/pages/admin/lib/courseTrainers";
 import { courseLocationsList } from "@/pages/admin/lib/courseLocations";
 import { OPEN_STATE, SIDE_LABEL, enrolmentLabel, pauseBanner, pauseEnrolments, pausedSides, reopenEnrolments, type EnrolmentState, type Side } from "@/pages/admin/lib/enrolmentPause";

@@ -792,6 +792,25 @@ $function$;
 revoke all on function public.batch_week_copy_options(text, text) from public, anon;
 grant execute on function public.batch_week_copy_options(text, text) to authenticated, service_role;
 
+-- a new cohort from Cohorts: its Regular batch's week entered on the form (exactly the side's hours), used when the batch is made
+create or replace function public.cohort_group_create_week(p_course text, p_calendar text, p_start date, p_name text, p_capacity integer,
+  p_override_reason text, p_week jsonb) returns jsonb
+ language plpgsql security definer set search_path to 'public' as $function$
+declare v jsonb;
+begin
+ if not public.batch_admin() then raise exception 'Only an Admin or RTO Manager can create cohorts.' using errcode = '42501'; end if;
+ if p_week is null or jsonb_typeof(p_week) <> 'array' or jsonb_array_length(p_week) = 0 then
+  raise exception 'Enter the Regular batch''s class days and times.' using errcode = '22023';
+ end if;
+ perform public.batch_week_check_side(public.course_resolve_id(p_course), lower(p_calendar), p_week);
+ perform set_config('lms.new_batch_week_regular', p_week::text, true);
+ v := public.cohort_group_create(p_course, p_calendar, p_start, p_name, p_capacity, p_override_reason);
+ perform set_config('lms.new_batch_week_regular', '', true);
+ return v;
+end $function$;
+revoke all on function public.cohort_group_create_week(text, text, date, text, integer, text, jsonb) from public, anon;
+grant execute on function public.cohort_group_create_week(text, text, date, text, integer, text, jsonb) to authenticated, service_role;
+
 -- placement: the new batch's week entered with the first student (p_regular_week / p_prereq_week: [{weekday, startTime, endTime, type}])
 alter function public.placement_save(uuid, uuid, date, date, uuid, uuid, uuid, uuid, uuid, uuid, text, text) rename to placement_save_picked;
 revoke all on function public.placement_save_picked(uuid, uuid, date, date, uuid, uuid, uuid, uuid, uuid, uuid, text, text) from public, anon, authenticated;

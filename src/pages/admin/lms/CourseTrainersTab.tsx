@@ -2,7 +2,6 @@
 // untick = removed, Dismiss drops a suggestion (from class history); one confirmed trainer is the main trainer (star). The database checks every change (course_trainers_set) and the nightly refresh never undoes it.
 // rule-policy: technical course-trainers 2026-12-08 owner (COURSE-TRAINERS): display and course_trainers_set calls; no configurable value.
 import { useCallback, useEffect, useState } from "react";
-import MasterResourcesPanel from "@/pages/admin/lms/MasterResourcesPanel";
 import LoadingState from "@/components/ui/LoadingState";
 import CourseTrainersDrawer from "@/pages/admin/lms/CourseTrainersDrawer";
 import { rto, shortDate, type StaffOption } from "@/pages/admin/lib/rto";
@@ -84,7 +83,6 @@ export default function CourseTrainersTab({ courseId, canEdit, onChanged, compac
     {canEdit ? <button type="button" onClick={() => setAdding(true)} data-testid="course-trainers-add"
       className="inline-flex items-center gap-1.5 rounded-lg bg-primary-600 px-3 py-1.5 text-xs font-semibold text-white hover:bg-primary-700"><i className="ri-user-add-line" aria-hidden="true" />Add or remove trainers</button> : null}
     {adding ? <CourseTrainersDrawer courseId={courseId} onClose={() => setAdding(false)} onChanged={() => { load(); onChanged?.(); }} /> : null}
-    <MasterResourcesPanel courseId={courseId} kind="trainer" canEdit={canEdit} onChanged={() => { load(); onChanged?.(); }} />
     <div className="rounded-xl border border-background-300 bg-white" data-testid="course-trainer-picker">
       <label className="relative block border-b border-background-200"><span className="sr-only">Search trainers</span>
         <i className="ri-search-line absolute left-3 top-2.5 text-foreground-400" aria-hidden="true" />

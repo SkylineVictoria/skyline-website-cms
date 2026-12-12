@@ -148,7 +148,8 @@ function LmsAreaPage({ area }: { area: Area | undefined }) {
   if (area === "term-breaks") return <Navigate to="/admin/lms/holidays" replace />;
   if (area === "cohorts") return <CohortsPage />;
   if (area === "setup-course-master") return <SetupCourseMasterPage />;
-  if (area === "setup-slots") return <LmsCourseCalendarsPage key="classes" kind="classes" />;
+  // WEEKLY-HOURS-ONLY (owner 2026-12-12): no course weekly class times; each batch keeps its own days and times (Cohorts).
+  if (area === "setup-slots") return <Navigate to="/admin/lms/cohorts" replace />;
   if (area === "setup-compliance") return <SetupCompliancePage />;
   if (area === "locations") return <Navigate to="/admin/lms/rooms" replace />;
   // Course timetable templates are gone (owner, 2026-11-19): a timetable is made in Create timetable.

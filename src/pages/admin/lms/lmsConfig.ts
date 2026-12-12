@@ -22,14 +22,12 @@ export const LMS_MENU: readonly LmsMenuEntry[] = [
   { id: "units", label: "Units", route: "/admin/lms/units", icon: "ri-stack-line", dependencies: ["course"] },
   // Owner 2026-11-28: each course's master calendar (cycles and unit dates) and weekly calendar (its intakes' week) as their own screens.
   { id: "master-calendar", label: "Master calendars (CoE / VoE)", route: "/admin/lms/master-calendar", icon: "ri-calendar-schedule-line", dependencies: ["course"] },
-  { id: "weekly-calendar", label: "Weekly calendar", route: "/admin/lms/weekly-calendar", icon: "ri-calendar-line", dependencies: ["course"] },
   // CONTINUOUS-ENROLMENT 6 F1 (owner 2026-11-29: "hide completely now"): the Intakes and intake Batches screens are gone from the menu;
   // their addresses open Unit batches (LmsPage).
   // Continuous enrolment (phase 4): batches of one unit each (prerequisite, regular, catch-up) and each student's units, batches and scheduling exceptions.
   { id: "master-timetable", label: "Master calendar", route: "/admin/lms/master-timetable", icon: "ri-calendar-schedule-line", dependencies: ["course"] },
   // LMS-RESTRUCTURE phase 1: Setup (below the workspaces). Holidays and Rooms reuse the term-breaks and locations screens.
   { id: "setup-course-master", label: "Course master", route: "/admin/lms/setup-course-master", icon: "ri-list-ordered", dependencies: ["course"] },
-  { id: "setup-slots", label: "Weekly class times", route: "/admin/lms/setup-slots", icon: "ri-time-line", dependencies: [] },
   // RESOURCES-GROUP (owner, 2026-12-04): Holidays and Rooms are Resources screens.
   // rule-policy: technical resources-group 2026-12-04 owner (RESOURCES-GROUP): display of existing data and actions; no configurable value.
   { id: "setup-holidays", label: "Holidays", route: "/admin/lms/holidays", icon: "ri-sun-line", dependencies: [] },
@@ -114,12 +112,7 @@ export const LMS_WORKSPACES: readonly Workspace[] = [
     // remove Calendars"): each batch lists the master calendar it inherits under it.
     // MASTER-CALENDARS-MENU (owner, 2026-12-02: "remove the 4 calendars under the batches; one Master calendars drop-down with them under it").
     // RESOURCES-GROUP (owner, 2026-12-04: "move ... Batches" under Resources): the batch pages leave the Cohorts menu (their addresses still open).
-    { route: "/admin/lms/setup-slots?load=coe", label: "CoE batches", hidden: true },
-    { route: "/admin/lms/setup-slots?load=voe", label: "VoE batches", hidden: true },
-    { route: "/admin/lms/setup-slots?load=coe-prereq", label: "CoE PreReq batches", hidden: true },
-    { route: "/admin/lms/setup-slots?load=voe-prereq", label: "VoE PreReq batches", hidden: true },
     { route: "/admin/lms/unit-batches?type=catchup", label: "Catch-up batches", hidden: true },
-    { route: "/admin/lms/setup-slots", label: "Batches", hidden: true },
     { route: "/admin/lms/unit-batches", label: "Unit batches", hidden: true },
   ] },
   // rule-policy: technical simple-menu Link to the existing holiday calendar (term breaks and public holidays), on its own (BATCH-CALENDARS).

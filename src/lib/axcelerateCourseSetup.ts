@@ -1,13 +1,11 @@
 // AXCELERATE-COURSE-SIDES (owner, 2026-12-05: "merge student and calendar: while bringing a student, spin up his calendar and weekly
 // schedule and create the batch that way; no separate calendar import"). The student import builds the master calendar of the side
 // the student's class names (CoE or VoE). This library finishes each course afterwards, in the admin's session: the weekly and PreReq
-// calendars (axcelerate_course_weeks), the batch week booked from the weekly calendar, the Regular / PreReq / Catch-up batches
+// hours and PreReq runs (axcelerate_course_weeks; WEEKLY-HOURS-ONLY: no weekly class times), the Regular / PreReq / Catch-up batches
 // (intake_onboard), then the waiting students are placed and the ones whose Qualification waited are imported again. Only the sides a
 // course offers are built; nothing Skyline already has is overwritten.
 import { useCallback, useState } from 'react';
 import { supabase } from '@/pages/admin/lib/supabase';
-import { bookFirstCohort, loadIntakeLoads, rto, type CourseDetail } from '@/pages/admin/lib/rto';
-import { masterWeekCall, sessionsOf } from '@/pages/admin/lib/masterWeek';
 import { runAxcelerateImport, type ImportRun } from '@/lib/axcelerateImport';
 
 export type Side = 'coe' | 'voe';
@@ -41,33 +39,13 @@ export async function loadSetupCourses(): Promise<SetupCourse[]> {
   return (data ?? []) as SetupCourse[];
 }
 
-const ITEM: Record<string, string> = { master: 'master calendar', weekly: 'weekly calendar', prereq: 'PreReq master calendar', prereqWeekly: 'PreReq weekly calendar' };
-const weeklyLink = (c: SetupCourse, side: Side) => ({ label: `Open the ${sideName(side)} weekly calendar`, to: `/admin/lms/master-calendar?course=${encodeURIComponent(c.courseId)}&load=${side}` });
-const bookingLink = (c: SetupCourse, side: Side) => ({ label: `Open ${sideName(side)} weekly class times`, to: `/admin/lms/courses?course=${encodeURIComponent(c.courseId)}&setup=1` });
-
-/**
- * A week the server refused to book, in plain words with its fix: a trainer or room clash (23P01 from the class clash check) names the
- * other class; the fix is another trainer / room or other times on that weekday of the weekly calendar.
- */
-export function bookingProblem(name: string, message: string, link: Problem['link']): Problem {
-  const day = /on (\d{1,2} \w{3} \d{4})/.exec(message)?.[1];
-  const [dd, mon, yyyy] = (day ?? '').split(' ');
-  const month = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'].indexOf(mon ?? '');
-  const weekday = day && month >= 0 ? new Date(Date.UTC(Number(yyyy), month, Number(dd))).toLocaleDateString('en-AU', { weekday: 'long', timeZone: 'UTC' }) : '';
-  const when = day ? ` (${weekday ? `${weekday}s, first on ${day}` : day})` : '';
-  // rule-policy: technical axcelerate-course-batches 2026-12-05 owner (AXCELERATE-COURSE-BATCHES): a trainer or a room cannot be in two classes at once; the clash is explained with its fix; no configurable value.
-  if (/already teaches/i.test(message)) return { what: `${name} week not booked, trainer clash: ${message}`,
-    fix: `In the ${name} weekly calendar, choose another trainer for that day${when}, or move the class to times when this trainer is free. Save it, then press Finish setup again.`, link };
-  // rule-policy: technical axcelerate-course-batches 2026-12-05 owner (AXCELERATE-COURSE-BATCHES): a trainer or a room cannot be in two classes at once; the clash is explained with its fix; no configurable value.
-  if (/room is already used/i.test(message)) return { what: `${name} week not booked, room clash: ${message}`,
-    fix: `In the ${name} weekly calendar, choose another room for that day${when}, or move the class to times when the room is free. Save it, then press Finish setup again.`, link };
-  // rule-policy: technical axcelerate-course-sides 2026-12-05 owner (AXCELERATE-COURSE-SIDES): the student import finishes the courses of the sides its students need; wording and flow only, no configurable value.
-  return { what: `${name} week not booked: ${message}`, fix: `Check the ${name} weekly calendar (days, times, rooms, trainers), save it, then press Finish setup again.`, link };
-}
+const ITEM: Record<string, string> = { master: 'master calendar', weekly: 'hours a week', prereq: 'PreReq runs', prereqWeekly: 'PreReq hours' };
+const weeklyLink = (c: SetupCourse, side: Side) => ({ label: `Open the ${sideName(side)} master calendar`, to: `/admin/lms/master-calendar?course=${encodeURIComponent(c.courseId)}&load=${side}` });
+const bookingLink = (c: SetupCourse, side: Side) => ({ label: `Open the ${sideName(side)} course setup`, to: `/admin/lms/courses?course=${encodeURIComponent(c.courseId)}&setup=1` });
 
 /**
  * AXCELERATE-COURSE-BATCHES (owner, 2026-12-05: "batches didn't get created with import"): each started side whose calendar is finished
- * and that has no batches gets its week booked from its weekly calendar (days, times, rooms, trainers; the course wizard's own steps),
+ * and that has no batches (its master calendar has a start date; WEEKLY-HOURS-ONLY: no week to book),
  * then intake_onboard creates its Regular, Prerequisite and Catch-up batches. A side that already has batches is left as it is.
  */
 export async function makeBatches(c: SetupCourse, say: (t: string) => void): Promise<{ parts: string[]; problems: Problem[] }> {
@@ -76,29 +54,16 @@ export async function makeBatches(c: SetupCourse, say: (t: string) => void): Pro
   const label = c.code || c.name;
   const todo = builtSides(c).filter((s) => calendarDone(c, s) && !flag(c, s, 'Batch'));
   if (!todo.length) return { parts, problems };
-  const [detail, loads] = await Promise.all([rto<CourseDetail>('course_get', { courseId: c.courseId }), loadIntakeLoads(c.courseId).catch(() => ({} as Record<string, Side>))]);
-  const taken = detail.intakes.map((i) => i.customName || i.name);
   const booked: Side[] = [];
   for (const side of todo) {
     const name = sideName(side);
-    const wk = await supabase.rpc('cohort_week', { p_course: c.courseId, p_calendar: side });
-    if (((wk.data as { times?: unknown[] } | null)?.times?.length ?? 0) > 0) { booked.push(side); continue; }
-    // rule-policy: technical axcelerate-course-batches 2026-12-05 owner (AXCELERATE-COURSE-BATCHES): a side's open cohort is booked in place on Weekly class times, never a second one; no configurable value.
-    if (detail.intakes.some((i) => i.status !== 'closed' && (loads[i.id] ?? 'coe') === side)) { problems.push({ what: `${name}: the course already has an open ${name} intake whose week is not booked.`, fix: `Book its week (days, times, rooms, trainers) on the course's ${name} weekly class times, then press Finish setup again.`, link: bookingLink(c, side) }); continue; }
-    say(`${label}: booking the ${name} week…`);
+    // WEEKLY-HOURS-ONLY (owner 2026-12-12): no course weekly class times to book; a side needs its master calendar (hours a week only),
+    // and each batch gets its own days and times when it is made with its first student.
+    // rule-policy: technical weekly-hours-only 2026-12-12 owner (WEEKLY-HOURS-ONLY): a side is ready with its master start; no configurable value.
     const master = await supabase.rpc(side === 'coe' ? 'rto_master_timetable' : 'rto_voe_calendar', { p_action: 'get', p_data: { courseId: c.courseId } });
     const start = (master.data as { startDate?: string | null } | null)?.startDate ?? null;
-    if (!start) { problems.push({ what: `${name}: the master calendar has no start date, so its week cannot be booked.`, fix: `Open the ${name} master calendar, set its start date and save it, then press Finish setup again.`, link: weeklyLink(c, side) }); continue; }
-    const set = await masterWeekCall('get', { courseId: c.courseId, calendar: side });
-    const sessions = set.week ? sessionsOf(set.week) : [];
-    if (!sessions.length || sessions.some((x) => !x.roomId || !x.trainerId)) { problems.push({ what: `${name}: some classes of the ${name} weekly calendar have no room or no trainer.`, fix: `Give every class of the ${name} weekly calendar a room and a trainer and save it, then press Finish setup again.`, link: weeklyLink(c, side) }); continue; }
-    try {
-      await bookFirstCohort({ courseId: c.courseId, courseCode: c.code, load: side, start, campus: detail.course.campus ?? '', takenNames: taken,
-        week: { sessions: sessions.map((x) => ({ weekday: x.weekday, startTime: x.start, endTime: x.end, type: x.type, roomId: x.roomId, trainerId: x.trainerId })), capacity: '',
-          trainerIds: [...new Set(sessions.map((x) => x.trainerId))] } });
-      parts.push(`${name} week booked from ${start}`);
-      booked.push(side);
-    } catch (e) { problems.push(bookingProblem(name, e instanceof Error ? e.message : 'The week could not be booked.', weeklyLink(c, side))); }
+    if (!start) { problems.push({ what: `${name}: the master calendar has no start date.`, fix: `Open the ${name} master calendar, set its start date and save it, then press Finish setup again.`, link: weeklyLink(c, side) }); continue; }
+    booked.push(side);
   }
   for (const side of booked) {
     const name = sideName(side);
@@ -109,7 +74,7 @@ export async function makeBatches(c: SetupCourse, say: (t: string) => void): Pro
       // rule-policy: technical axcelerate-course-batches 2026-12-05 owner (AXCELERATE-COURSE-BATCHES): no intake before the side's setup is finished (55000); the steps still to do are listed; no configurable value.
       problems.push({ what: `${name} batches not created: ${ob.error.message}`, fix: ob.error.code === '55000' ? 'Finish the steps listed, then press Finish setup again.' : 'Fix what the message says, then press Finish setup again.', link: bookingLink(c, side) });
     } else if (r?.created?.length) parts.push(`${name} Regular${c.hasPrereq ? ', PreReq' : ''} and Catch-up batches created`);
-    else if (r?.skipped?.length) problems.push({ what: `${name} batches not created: ${r.skipped.map((x) => x.reason).join(', ')}.`, fix: 'Book the week on the course\'s weekly class times, then press Finish setup again.', link: bookingLink(c, side) });
+    else if (r?.skipped?.length) problems.push({ what: `${name} batches not created: ${r.skipped.map((x) => x.reason).join(', ')}.`, fix: 'Fix what the message says, then press Finish setup again.', link: bookingLink(c, side) });
   }
   return { parts, problems };
 }

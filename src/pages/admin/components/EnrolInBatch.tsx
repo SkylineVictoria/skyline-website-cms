@@ -18,6 +18,9 @@ import { pausedRefusal } from "@/pages/admin/lib/enrolmentPause";
 import UsiPanel from "@/components/shared/application-form/UsiPanel";
 import { usePlacement, prereqLine, resourcesMissing, stepsFor, type StepKey } from "@/pages/admin/lib/placement";
 import { ConfirmStep, PrereqStep, ResourcesStep, StepPills, Timeline, UnitsStep } from "@/pages/admin/components/PlacementSteps";
+import NewBatchWeek from "@/pages/admin/lms/NewBatchWeek";
+import { useSideHours, weekJson, weekShort } from "@/pages/admin/lib/batchWeek";
+import type { WeekRow } from "@/pages/admin/lib/weekClasses";
 
 // rule-policy: technical missing-fill-in 2026-12-03 owner (MISSING-FILL-IN): the missing items kept on the Profile, not in the AVETMISS panel; wording only, no configurable value.
 const PROFILE_ONLY = ["name", "date of birth", "street", "suburb", "postcode", "state", "residency"];
@@ -380,6 +383,16 @@ export default function EnrolInBatch({ studentId, onDone, onProfile, open: opene
   const otherPreWaiting = !!preKey && (preOther?.key !== preKey || !preOther.batch);
   const pl = usePlacement(open && side && !otherPreWaiting ? groupId : null, studentId, otherPreBatch);
   const { set: plSet } = pl;
+  // WEEKLY-HOURS-ONLY (owner 2026-12-12): a batch made with this student gets its own class days and times here, exactly the side's hours.
+  // rule-policy: technical weekly-hours-only 2026-12-12 owner (WEEKLY-HOURS-ONLY): a new batch's week entered with its first student; no configurable value.
+  const [regWeek, setRegWeek] = useState<WeekRow[]>([]);
+  const [preWeek, setPreWeek] = useState<WeekRow[]>([]);
+  useEffect(() => { setRegWeek([]); }, [courseId, cal]);
+  useEffect(() => { setPreWeek([]); }, [courseId, preCal]);
+  const regHours = useSideHours(courseId || null, pl.plan?.newRegular ? cal : null);
+  const preHours = useSideHours(courseId || null, pl.plan?.newPrereq ? (`${preCal}_prereq` as const) : null);
+  const regWeekShort = pl.plan?.newRegular ? weekShort(regWeek, regHours) : "";
+  const preWeekShort = pl.plan?.newPrereq ? weekShort(preWeek, preHours) : "";
   useEffect(() => { plSet({ regularBatch: regBatch || null }); }, [regBatch, plSet]);
   const usedStudentReg = useRef("");
   useEffect(() => {
@@ -459,15 +472,15 @@ export default function EnrolInBatch({ studentId, onDone, onProfile, open: opene
   const studentCourses = courses.filter((c) => (st?.courses ?? []).includes(c.id) && !!options?.sides.some((x) => x.courseId === c.id && (((st?.chosen?.[c.id]?.calendar) || st?.calendar) === "voe" || x.calendar === ((st?.chosen?.[c.id]?.calendar) || st?.calendar))));
   // rule-policy: technical placement-dialog 2026-12-09 owner (PLACEMENT-DIALOG): what each step needs before Next; no configurable value.
   const nextOk = stepAt === "course" ? !!st && !st.missing.length && !usiBlock && !!side && !noApp && !!pl.plan && !pl.error && pl.plan.mode !== "other"
-    : stepAt === "prereq" ? !!pl.plan && !pl.plan.prereq.clash && !pl.loading
-    : stepAt === "units" ? !!pl.plan && (!batches || !!regBatch || !!pl.plan.newRegular) && !!pl.plan.regular.chosen && !pl.loading
+    : stepAt === "prereq" ? !!pl.plan && !pl.plan.prereq.clash && !pl.loading && !preWeekShort
+    : stepAt === "units" ? !!pl.plan && (!batches || !!regBatch || !!pl.plan.newRegular) && !!pl.plan.regular.chosen && !pl.loading && !regWeekShort
     : stepAt === "resources" ? !!pl.plan && !pl.loading && !resourcesMissing(pl.plan, pl.choices) : !!pl.plan && !pl.loading;
 
   const submit = async (overrideReason?: string) => {
     if (!st || !side || why || st.missing.length || !pl.plan) return;
     setBusy(true); setError(""); setPaused("");
     // rule-policy: technical placement-dialog 2026-12-09 owner (PLACEMENT-DIALOG): one Save makes / joins the PreReq run, places the student and books the room / trainer; no configurable value.
-    const res = await pl.save(reason.trim(), overrideReason);
+    const res = await pl.save(reason.trim(), overrideReason, { regular: pl.plan.newRegular ? weekJson(regWeek) : null, prereq: pl.plan.newPrereq ? weekJson(preWeek) : null });
     setBusy(false);
     if ("error" in res) {
       const e = "raw" in res ? res.raw : null;
@@ -586,6 +599,9 @@ export default function EnrolInBatch({ studentId, onDone, onProfile, open: opene
           {stepAt !== "course" && pl.loading && !pl.plan ? <LoadingState variant="spinner" label="Working out the placement" /> : null}
           {pl.error && !st.missing.length && side ? <p role="alert" className="rounded-lg border border-red-200 bg-red-50 p-3 text-red-700" data-testid="placement-error">{pl.error}</p> : null}
           {pl.plan && pl.plan.mode === "other" ? <p role="alert" className="rounded-lg border border-amber-300 bg-amber-50 p-3 text-amber-950">The student is already in another intake ({pl.plan.otherIntake ?? ""}): change it from their Qualification (Change placement).</p> : null}
+          {pl.plan?.newPrereq && stepAt === "prereq" && !done && courseId ? <div className="space-y-2 rounded-lg border border-primary-200 bg-primary-50/40 p-3" data-testid="enrol-new-prereq">
+            <p className="text-xs text-primary-900"><b>The {preCal === "coe" ? "CoE" : "VoE"} PreReq batch is made with this student.</b> Enter its class days and times (exactly the PreReq hours a week); its run ends before the Regular unit start.</p>
+            <NewBatchWeek courseId={courseId} side={`${preCal}_prereq`} week={preWeek} onChange={setPreWeek} disabled={busy} from={pl.plan.prereq.start ?? ""} testId="enrol-new-prereq-week" /></div> : null}
           {pl.plan && stepAt === "prereq" ? <PrereqStep plan={pl.plan} busy={busy || pl.loading} onStart={(d) => pl.set({ prereqStart: d })} studentPre={studentPre}
             runs={side?.prereqStarts.map((x) => ({ date: x.date, end: x.end ?? null, units: x.units ?? null, target: side.regularStarts.find((u) => !x.end || u.date > x.end)?.date ?? null }))} /> : null}
           {pl.plan && stepAt === "units" ? <UnitsStep plan={pl.plan} busy={busy || pl.loading} onStart={(d) => pl.set({ regularStart: d })} studentReg={studentReg} batchPicker={<div className="space-y-2">
@@ -595,8 +611,9 @@ export default function EnrolInBatch({ studentId, onDone, onProfile, open: opene
               {/* // rule-policy: technical batch-at-first-student 2026-12-11 owner (BATCH-AT-FIRST-STUDENT): a new batch only with its first student; wording only, no configurable value. */}
               {pl.plan?.newRegular && !done ? <div className="mb-2 rounded-lg border border-primary-200 bg-primary-50 px-3 py-2 text-xs text-primary-900" data-testid="enrol-new-regular">
                 <p className="font-semibold"><i className="ri-add-circle-line mr-1" aria-hidden="true" />{pl.plan.regular.next ? "Every Regular batch is full: the next" : "This intake has no Regular batch yet: its first"} Regular batch is made with this student.</p>
-                <p className="mt-0.5">It follows the master calendar and the course&rsquo;s weekly class pattern; pick its trainer and room in the next step.</p>
+                <p className="mt-0.5">It follows the master calendar&rsquo;s unit dates. Enter its class days and times below (exactly the {cal === "coe" ? "CoE" : "VoE"} hours a week); pick its trainer and room in the next step.</p>
               </div> : null}
+              {pl.plan?.newRegular && !done && courseId ? <NewBatchWeek courseId={courseId} side={cal} week={regWeek} onChange={setRegWeek} disabled={busy} from={pl.plan.regular.chosen ?? ""} testId="enrol-new-regular-week" /> : null}
               {/* // rule-policy: technical batch-full-prereq-hold 2026-12-07 owner (BATCH-FULL-PREREQ-HOLD): a full Regular batch is warned about; a new one inherits the master calendar and gets its own week; wording only, no configurable value. */}
               {batches && !done && fullRegs.length ? <div className="mb-2 rounded-lg border border-amber-300 bg-amber-50 px-3 py-2 text-xs text-amber-950" data-testid="enrol-regular-full">
                 <p className="font-semibold"><i className="ri-error-warning-line mr-1 text-amber-600" aria-hidden="true" />{fullRegs.map((b) => `${b.name} (${b.filled}/${b.allowed})`).join(", ")} {fullRegs.length === 1 ? "is" : "are"} full.</p>

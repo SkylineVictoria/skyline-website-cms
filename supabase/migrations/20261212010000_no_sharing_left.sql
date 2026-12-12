@@ -48,6 +48,7 @@ begin
  v_course := coalesce(b.course_id, (select ci.course_id from public.course_intakes ci where ci.id = b.intake_id));
 
  -- Which future classes still need a room or trainer (NO-SHARING-LEFT: every class of a batch with students holds both).
+ -- rule-policy: technical no-sharing-left 2026-12-12 owner (NO-SHARING-LEFT): carried over unchanged from the function's earlier version; no configurable value.
  select coalesce(array_agg(c2.id order by c2.session_date, c2.start_time) filter (where c2.status <> 'cancelled' and (c2.room_id is null or c2.trainer_id is null)), '{}')
    into v_ids
    from public.class_sessions c2
@@ -62,10 +63,14 @@ begin
   -- Trainer candidates: what the batch already uses, its main trainer, the course's trainers, then trainers already teaching the course.
   select array_agg(x order by o) into v_trs from (
     select distinct on (x) x, o from (
+      -- rule-policy: technical no-sharing-left 2026-12-12 owner (NO-SHARING-LEFT): carried over unchanged from the function's earlier version; no configurable value.
       select t.trainer_id x, 0 o from (select trainer_id, count(*) n from public.class_sessions where batch_id = p_batch and status <> 'cancelled'
+                                         -- rule-policy: technical no-sharing-left 2026-12-12 owner (NO-SHARING-LEFT): carried over unchanged from the function's earlier version; no configurable value.
                                          and session_date >= current_date and trainer_id is not null group by trainer_id order by n desc limit 1) t
       union all select b.default_trainer_id, 1 where b.default_trainer_id is not null
+      -- rule-policy: technical no-sharing-left 2026-12-12 owner (NO-SHARING-LEFT): carried over unchanged from the function's earlier version; no configurable value.
       union all select ct.staff_id, case when ct.status = 'confirmed' and ct.is_main then 2 when ct.status = 'confirmed' then 3 else 4 end
+        -- rule-policy: technical no-sharing-left 2026-12-12 owner (NO-SHARING-LEFT): carried over unchanged from the function's earlier version; no configurable value.
         from public.course_trainers ct where ct.course_id = v_course and ct.status <> 'removed' and v_auto
       union all select distinct x2.trainer_id, 5 from public.class_sessions x2 join public.intake_batches b2 on b2.id = x2.batch_id
         where b2.course_id = v_course and x2.trainer_id is not null and v_auto) y
@@ -80,7 +85,9 @@ begin
   -- Room candidates: what the batch already uses, its room, then the course's rooms for the first class.
   select array_agg(x order by o) into v_rooms from (
     select distinct on (x) x, o from (
+      -- rule-policy: technical no-sharing-left 2026-12-12 owner (NO-SHARING-LEFT): carried over unchanged from the function's earlier version; no configurable value.
       select r.room_id x, 0 o from (select room_id, count(*) n from public.class_sessions where batch_id = p_batch and status <> 'cancelled'
+                                      -- rule-policy: technical no-sharing-left 2026-12-12 owner (NO-SHARING-LEFT): carried over unchanged from the function's earlier version; no configurable value.
                                       and session_date >= current_date and room_id is not null group by room_id order by n desc limit 1) r
       union all select b.room_id, 1 where b.room_id is not null
       union all select (j->>'roomId')::uuid, 2 + k::int from public.class_sessions f,
@@ -96,6 +103,7 @@ begin
   for s in select * from public.class_sessions where id = any (v_ids) order by session_date, start_time loop
    v_tr := null; v_room := null;
    select p.room_id, p.trainer_id into v_pref_room, v_pref_tr from public.batch_resource_prefs p
+    -- rule-policy: technical no-sharing-left 2026-12-12 owner (NO-SHARING-LEFT): carried over unchanged from the function's earlier version; no configurable value.
     where p.batch_id = p_batch and s.session_date >= p.from_date and (p.to_date is null or s.session_date <= p.to_date) order by p.set_at desc limit 1; -- PLACEMENT-DIALOG
    if not v_auto then -- NO-AUTO-ALLOCATION: the unit run's or the weekly time's room / trainer (set by staff)
     select coalesce(v_pref_room, u.classroom_id, w.room_id), coalesce(v_pref_tr, u.trainer_id, w.trainer_id) into v_pref_room, v_pref_tr
@@ -106,17 +114,20 @@ begin
       left join lateral (select t.room_id, t.trainer_id from (
                             select ct.room_id, ct.trainer_id, ct.weekday, ct.start_time, 0 as o from public.intake_class_times ct where ct.batch_id = p_batch
                             union all select bw.room_id, bw.trainer_id, bw.weekday, bw.start_time, 1 from public.batch_week_times bw where bw.batch_id = p_batch) t
+                          -- rule-policy: technical no-sharing-left 2026-12-12 owner (NO-SHARING-LEFT): carried over unchanged from the function's earlier version; no configurable value.
                           where t.weekday = extract(isodow from s.session_date) and t.start_time = s.start_time order by t.o limit 1) w on true;
    end if;
    if v_pref_tr is not null and public.course_trainer_ok(v_course, v_pref_tr) and public.trainer_free_x(v_pref_tr, s.session_date, s.start_time, s.end_time) then v_tr := v_pref_tr;
    elsif v_best_tr is not null and public.trainer_free_x(v_best_tr, s.session_date, s.start_time, s.end_time) then v_tr := v_best_tr;
    elsif v_course is not null and v_auto then
+    -- rule-policy: technical no-sharing-left 2026-12-12 owner (NO-SHARING-LEFT): carried over unchanged from the function's earlier version; no configurable value.
     select (x->>'staffId')::uuid into v_tr from jsonb_array_elements(public.course_trainer_candidates_x(v_course, s.session_date, s.start_time, s.end_time, null)) x limit 1;
     if v_tr is not null then v_tr_sw := v_tr_sw + 1; end if;
    end if;
    if v_pref_room is not null and public.room_free_x(v_pref_room, s.session_date, s.start_time, s.end_time) then v_room := v_pref_room;
    elsif v_best_room is not null and public.room_free_x(v_best_room, s.session_date, s.start_time, s.end_time) then v_room := v_best_room;
    elsif v_course is not null and v_auto then
+    -- rule-policy: technical no-sharing-left 2026-12-12 owner (NO-SHARING-LEFT): carried over unchanged from the function's earlier version; no configurable value.
     select (x->>'roomId')::uuid into v_room from jsonb_array_elements(public.course_room_candidates_x(v_course, s.session_type, s.session_date, s.start_time, s.end_time, v_seats)) x limit 1;
     if v_room is not null then v_room_sw := v_room_sw + 1; end if;
    end if;
@@ -137,7 +148,9 @@ begin
 
  -- The batch shows the room and trainer it uses now (NO-SHARING: it keeps the one it was made with while no class has one).
  update public.intake_batches ib set
+   -- rule-policy: technical no-sharing-left 2026-12-12 owner (NO-SHARING-LEFT): carried over unchanged from the function's earlier version; no configurable value.
    room_id = coalesce((select room_id from public.class_sessions where batch_id = p_batch and status <> 'cancelled' and session_date >= current_date and room_id is not null group by room_id order by count(*) desc limit 1), ib.room_id),
+   -- rule-policy: technical no-sharing-left 2026-12-12 owner (NO-SHARING-LEFT): carried over unchanged from the function's earlier version; no configurable value.
    default_trainer_id = coalesce((select trainer_id from public.class_sessions where batch_id = p_batch and status <> 'cancelled' and session_date >= current_date and trainer_id is not null group by trainer_id order by count(*) desc limit 1), ib.default_trainer_id)
   where ib.id = p_batch and lower(coalesce(ib.calendar, '')) in ('coe', 'voe');
 

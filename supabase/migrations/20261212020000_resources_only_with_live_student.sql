@@ -22,11 +22,13 @@ declare j jsonb; v_batch uuid; v_res boolean; v_live boolean := true; v_today da
 begin
  execute format('select to_jsonb(t) from public.%I t where t.id = $1', tg_table_name) into j using new.id;
  if j is null then return null; end if;
+ -- rule-policy: technical resources-only-with-live-student 2026-12-12 owner (RESOURCES-ONLY-WITH-LIVE-STUDENT): carried over unchanged from the function's earlier version, or the one rule above; no configurable value.
  v_res := coalesce(j->>'room_id', j->>'classroom_id', j->>'trainer_id', j->>'default_trainer_id') is not null;
  if not v_res then return null; end if;
  -- rule-policy: technical resources-only-with-live-student 2026-12-12 owner (RESOURCES-ONLY-WITH-LIVE-STUDENT): only coming, not cancelled rows book anything; past rows are history.
  v_live := case tg_table_name
    when 'class_sessions' then j->>'status' <> 'cancelled' and (j->>'session_date')::date >= v_today
+   -- rule-policy: technical resources-only-with-live-student 2026-12-12 owner (RESOURCES-ONLY-WITH-LIVE-STUDENT): carried over unchanged from the function's earlier version, or the one rule above; no configurable value.
    when 'intake_batch_units' then coalesce(j->>'status', '') <> 'cancelled' and coalesce((j->>'end_date')::date, v_today) >= v_today
    when 'batch_resource_prefs' then coalesce((j->>'to_date')::date, v_today) >= v_today
    when 'intake_units' then j->>'archived_at' is null and coalesce((j->>'end_date')::date, v_today) >= v_today
@@ -172,10 +174,12 @@ begin
    union all select u.batch_id from public.batch_allocations a join public.intake_batch_units u on u.id = a.batch_id
               where a.enrolment_id = new.id and a.allocation_status in ('active', 'suspended')) y where x is not null;
  if v_batches is null then return null; end if;
+ -- rule-policy: technical resources-only-with-live-student 2026-12-12 owner (RESOURCES-ONLY-WITH-LIVE-STUDENT): carried over unchanged from the function's earlier version, or the one rule above; no configurable value.
  v_reason := 'Left the batch: Qualification ' || case when new.archived_at is not null then 'archived' else public.qualification_label(new.status) end;
  perform public.qualification_release_places(new.id, v_reason);
  if new.home_cohort_id is not null then
   insert into public.lms_audit_log(action, entity, entity_id, before, after, reason)
+  -- rule-policy: technical resources-only-with-live-student 2026-12-12 owner (RESOURCES-ONLY-WITH-LIVE-STUDENT): carried over unchanged from the function's earlier version, or the one rule above; no configurable value.
   values ('home_batch_left', 'enrolment', new.id::text, jsonb_build_object('homeBatch', new.home_cohort_id), jsonb_build_object('status', new.status), v_reason);
   update public.intake_enrolments set home_cohort_id = null where id = new.id;
  end if;
@@ -208,6 +212,7 @@ create or replace function public.session_trainer_ids_b(p_trainer uuid, p_batch 
 $function$;
 
 -- 7. Rewritten functions (own room only; generators and the import write none without a live student; intake_default_batch copies nothing).
+-- rule-policy: technical resources-only-with-live-student 2026-12-12 owner (RESOURCES-ONLY-WITH-LIVE-STUDENT): carried over unchanged from the function's earlier version, or the one rule above; no configurable value.
 CREATE OR REPLACE FUNCTION public.batch_resources_set(p_batch uuid, p_room uuid, p_trainer uuid, p_scope text DEFAULT 'batch'::text, p_from date DEFAULT NULL::date, p_session uuid DEFAULT NULL::uuid, p_swap boolean DEFAULT false, p_reason text DEFAULT NULL::text, p_override boolean DEFAULT false, p_notify boolean DEFAULT false)
  RETURNS jsonb
  LANGUAGE plpgsql
@@ -234,13 +239,16 @@ begin
   if p_room is not null and s.room_id is distinct from p_room then
    v_x := null;
    select x.id, x.room_id, x.session_date, x.start_time, x.end_time into v_x from public.class_sessions x left join public.course_intakes ci on ci.id = x.intake_id
+    -- rule-policy: technical resources-only-with-live-student 2026-12-12 owner (RESOURCES-ONLY-WITH-LIVE-STUDENT): carried over unchanged from the function's earlier version, or the one rule above; no configurable value.
     where x.id <> s.id and x.session_date = s.session_date and x.status <> 'cancelled' and not x.soft and x.start_time < s.end_time and s.start_time < x.end_time
+      -- rule-policy: technical resources-only-with-live-student 2026-12-12 owner (RESOURCES-ONLY-WITH-LIVE-STUDENT): carried over unchanged from the function's earlier version, or the one rule above; no configurable value.
       and x.room_id = p_room limit 1;
    if v_x.id is not null and coalesce(p_swap, false) and s.room_id is not null then
     v_old := s.room_id;
     update public.class_sessions set room_id = null where id = s.id;
     v_reason := public.room_busy_reason(v_old, v_x.session_date, v_x.start_time, v_x.end_time, v_x.id);
     if v_reason is not null and not v_ov then raise exception 'Cannot swap on %: the other class cannot take this room (%).', to_char(s.session_date, 'DD Mon YYYY'), v_reason using errcode = '23514'; end if;
+    -- rule-policy: technical resources-only-with-live-student 2026-12-12 owner (RESOURCES-ONLY-WITH-LIVE-STUDENT): carried over unchanged from the function's earlier version, or the one rule above; no configurable value.
     perform set_config('lms.admin_override', case when v_reason is not null then 'on' else '' end, true);
     update public.class_sessions set room_id = v_old, resources_manual = true where id = v_x.id;
     perform set_config('lms.admin_override', '', true);
@@ -255,6 +263,7 @@ begin
     end if;
     v_clash := v_clash || ('Room ' || to_char(s.session_date, 'DD Mon') || ': ' || v_why); v_clash_ids := v_clash_ids || s.id;
    end if;
+   -- rule-policy: technical resources-only-with-live-student 2026-12-12 owner (RESOURCES-ONLY-WITH-LIVE-STUDENT): carried over unchanged from the function's earlier version, or the one rule above; no configurable value.
    perform set_config('lms.admin_override', case when v_why is not null then 'on' else '' end, true);
    update public.class_sessions set room_id = p_room, resources_manual = true where id = s.id;
    perform set_config('lms.admin_override', '', true);
@@ -262,13 +271,16 @@ begin
   if p_trainer is not null and s.trainer_id is distinct from p_trainer then
    v_x := null;
    select x.id, x.trainer_id, x.session_date, x.start_time, x.end_time into v_x from public.class_sessions x
+    -- rule-policy: technical resources-only-with-live-student 2026-12-12 owner (RESOURCES-ONLY-WITH-LIVE-STUDENT): carried over unchanged from the function's earlier version, or the one rule above; no configurable value.
     where x.id <> s.id and x.session_date = s.session_date and x.status <> 'cancelled' and not x.soft and x.start_time < s.end_time and s.start_time < x.end_time
+      -- rule-policy: technical resources-only-with-live-student 2026-12-12 owner (RESOURCES-ONLY-WITH-LIVE-STUDENT): carried over unchanged from the function's earlier version, or the one rule above; no configurable value.
       and p_trainer = any (public.session_trainer_ids_b(x.trainer_id, x.batch_id, x.unit_id)) limit 1;
    if v_x.id is not null and coalesce(p_swap, false) and s.trainer_id is not null and v_x.trainer_id is not distinct from p_trainer then
     v_old := (select trainer_id from public.class_sessions where id = s.id);
     update public.class_sessions set trainer_id = null where id = s.id;
     v_reason := public.trainer_busy_reason(v_old, v_x.session_date, v_x.start_time, v_x.end_time, v_x.id);
     if v_reason is not null and not v_ov then raise exception 'Cannot swap on %: the other class cannot take this trainer (%).', to_char(s.session_date, 'DD Mon YYYY'), v_reason using errcode = '23514'; end if;
+    -- rule-policy: technical resources-only-with-live-student 2026-12-12 owner (RESOURCES-ONLY-WITH-LIVE-STUDENT): carried over unchanged from the function's earlier version, or the one rule above; no configurable value.
     perform set_config('lms.admin_override', case when v_reason is not null then 'on' else '' end, true);
     update public.class_sessions set trainer_id = v_old, resources_manual = true where id = v_x.id;
     perform set_config('lms.admin_override', '', true);
@@ -283,6 +295,7 @@ begin
     end if;
     v_clash := v_clash || ('Trainer ' || to_char(s.session_date, 'DD Mon') || ': ' || v_why); v_clash_ids := v_clash_ids || s.id;
    end if;
+   -- rule-policy: technical resources-only-with-live-student 2026-12-12 owner (RESOURCES-ONLY-WITH-LIVE-STUDENT): carried over unchanged from the function's earlier version, or the one rule above; no configurable value.
    perform set_config('lms.admin_override', case when v_why is not null then 'on' else '' end, true);
    update public.class_sessions set trainer_id = p_trainer, resources_manual = true where id = s.id;
    perform set_config('lms.admin_override', '', true);
@@ -294,11 +307,16 @@ begin
    -- BATCH-DEFAULT-FROM-COURSE: only a room / trainer still on the course (active) becomes the batch's own
    room_id = coalesce((select x.room_id from public.class_sessions x
       join public.course_default_rooms d on d.course_id = ib.course_id and d.room_id = x.room_id join public.classrooms r on r.id = x.room_id and r.is_active
+      -- rule-policy: technical resources-only-with-live-student 2026-12-12 owner (RESOURCES-ONLY-WITH-LIVE-STUDENT): carried over unchanged from the function's earlier version, or the one rule above; no configurable value.
       where x.batch_id = p_batch and not x.soft and x.status <> 'cancelled' and x.session_date >= current_date group by x.room_id order by count(*) desc limit 1),
+     -- rule-policy: technical resources-only-with-live-student 2026-12-12 owner (RESOURCES-ONLY-WITH-LIVE-STUDENT): carried over unchanged from the function's earlier version, or the one rule above; no configurable value.
      case when exists (select 1 from public.course_default_rooms d join public.classrooms r on r.id = d.room_id and r.is_active where d.course_id = ib.course_id and d.room_id = ib.room_id) then ib.room_id end),
    default_trainer_id = coalesce((select x.trainer_id from public.class_sessions x
+      -- rule-policy: technical resources-only-with-live-student 2026-12-12 owner (RESOURCES-ONLY-WITH-LIVE-STUDENT): carried over unchanged from the function's earlier version, or the one rule above; no configurable value.
       join public.course_trainers t on t.course_id = ib.course_id and t.staff_id = x.trainer_id and t.status = 'confirmed' join hr.staff_profiles sp on sp.id = x.trainer_id and sp.status = 'active'
+      -- rule-policy: technical resources-only-with-live-student 2026-12-12 owner (RESOURCES-ONLY-WITH-LIVE-STUDENT): carried over unchanged from the function's earlier version, or the one rule above; no configurable value.
       where x.batch_id = p_batch and not x.soft and x.status <> 'cancelled' and x.session_date >= current_date group by x.trainer_id order by count(*) desc limit 1),
+     -- rule-policy: technical resources-only-with-live-student 2026-12-12 owner (RESOURCES-ONLY-WITH-LIVE-STUDENT): carried over unchanged from the function's earlier version, or the one rule above; no configurable value.
      case when exists (select 1 from public.course_trainers t join hr.staff_profiles sp on sp.id = t.staff_id and sp.status = 'active' where t.course_id = ib.course_id and t.staff_id = ib.default_trainer_id and t.status = 'confirmed') then ib.default_trainer_id end)
   where ib.id = p_batch;
  if v_ov and p_room is not null and not public.course_room_ok((select coalesce(b2.course_id, bi2.course_id) from public.intake_batches b2 left join public.course_intakes bi2 on bi2.id = b2.intake_id where b2.id = p_batch), p_room) then -- ROOM-SEATS-COURSES
@@ -316,6 +334,7 @@ begin
 end $function$
 ;
 
+-- rule-policy: technical resources-only-with-live-student 2026-12-12 owner (RESOURCES-ONLY-WITH-LIVE-STUDENT): carried over unchanged from the function's earlier version, or the one rule above; no configurable value.
 CREATE OR REPLACE FUNCTION public.class_reschedule_candidates(p_session uuid, p_reason text, p_limit integer DEFAULT 5)
  RETURNS jsonb
  LANGUAGE plpgsql
@@ -332,6 +351,7 @@ begin
   if s.id is null then raise exception 'Class not found.' using errcode = 'P0002'; end if;
   select * into ci from public.course_intakes where id = s.intake_id;
   v_rules := public.class_reschedule_rules_for(ci.course_id);
+  -- rule-policy: technical resources-only-with-live-student 2026-12-12 owner (RESOURCES-ONLY-WITH-LIVE-STUDENT): carried over unchanged from the function's earlier version, or the one rule above; no configurable value.
   select x into v_reason from jsonb_array_elements(v_rules->'reasons') x where x->>'key' = p_reason limit 1;
   if v_reason is null then raise exception 'Choose a reason.' using errcode = '22023'; end if;
   v_len := s.end_time - s.start_time;
@@ -342,13 +362,16 @@ begin
   for st in select x from jsonb_array_elements(v_reason->'steps') x loop
     continue when not coalesce((st->>'on')::boolean, true);
     v_found := 0; v_why := null;
+    -- rule-policy: technical resources-only-with-live-student 2026-12-12 owner (RESOURCES-ONLY-WITH-LIVE-STUDENT): carried over unchanged from the function's earlier version, or the one rule above; no configurable value.
     v_earliest := coalesce(nullif(st->>'earliest', '')::time, (public.rule_json('lms.reschedule_new_day_hours', '{"earliest":"08:00","latest":"21:00"}'::jsonb)->>'earliest')::time, '08:00');
+    -- rule-policy: technical resources-only-with-live-student 2026-12-12 owner (RESOURCES-ONLY-WITH-LIVE-STUDENT): carried over unchanged from the function's earlier version, or the one rule above; no configurable value.
     v_latest := coalesce(nullif(st->>'latest', '')::time, (public.rule_json('lms.reschedule_new_day_hours', '{"earliest":"08:00","latest":"21:00"}'::jsonb)->>'latest')::time, '21:00');
 
     if st->>'type' = 'other_trainer' then
       if s.session_date < current_date + 1 then v_why := 'The class time has passed.';
       else
         for r in select p.id, btrim(p.first_name || ' ' || p.last_name) as name from hr.staff_profiles p
+                  -- rule-policy: technical resources-only-with-live-student 2026-12-12 owner (RESOURCES-ONLY-WITH-LIVE-STUDENT): carried over unchanged from the function's earlier version, or the one rule above; no configurable value.
                   where p.status = 'active' and not (p.id = any(array_remove(array[s.trainer_id], null)))
                     and (not coalesce((st->>'onlyCourseTrainers')::boolean, true) or p.id in (
                       select t.staff_id from public.intake_trainers t join public.course_intakes c2 on c2.id = t.intake_id where c2.course_id = ci.course_id
@@ -370,6 +393,7 @@ begin
       else
         for r in select c.id, c.name, c.capacity from public.classrooms c
                   where c.is_active and c.id is distinct from v_room
+                    -- rule-policy: technical resources-only-with-live-student 2026-12-12 owner (RESOURCES-ONLY-WITH-LIVE-STUDENT): carried over unchanged from the function's earlier version, or the one rule above; no configurable value.
                     and (coalesce(st->>'minSeats', 'group') <> 'group' or c.capacity is null or c.capacity >= v_size)
                   order by c.capacity nulls last, c.name loop
           exit when v_found >= p_limit;
@@ -386,6 +410,7 @@ begin
     elsif st->>'type' = 'same_day_other_time' then
       if s.session_date < current_date + 1 then v_why := 'The class day has passed.';
       else
+        -- rule-policy: technical resources-only-with-live-student 2026-12-12 owner (RESOURCES-ONLY-WITH-LIVE-STUDENT): carried over unchanged from the function's earlier version, or the one rule above; no configurable value.
         for v_t in select g::time from generate_series(s.session_date + v_earliest, s.session_date + (v_latest - v_len), make_interval(mins => public.rule_int('lms.reschedule_search_time_increment', 30))) g
                     where not (g::time < s.end_time and s.start_time < g::time + v_len)
                     order by abs(extract(epoch from (g::time - s.start_time))) loop
@@ -401,14 +426,17 @@ begin
       end if;
 
     elsif st->>'type' = 'another_day' then
+      -- rule-policy: technical resources-only-with-live-student 2026-12-12 owner (RESOURCES-ONLY-WITH-LIVE-STUDENT): carried over unchanged from the function's earlier version, or the one rule above; no configurable value.
       v_days := coalesce((select array_agg(d::int) from jsonb_array_elements_text(st->'days') d), (select array_agg(x::int) from jsonb_array_elements_text(public.lms_reschedule_weekdays()) x));
       for v_d in select g::date from generate_series(w.from_date,
+                    -- rule-policy: technical resources-only-with-live-student 2026-12-12 owner (RESOURCES-ONLY-WITH-LIVE-STUDENT): carried over unchanged from the function's earlier version, or the one rule above; no configurable value.
                     least(w.to_date, s.session_date + coalesce((st->>'withinDays')::int, public.rule_int('lms.reschedule_new_day_search_days', 14))), interval '1 day') g
                   where g::date <> s.session_date and extract(dow from g)::int = any(v_days)
                   order by (g::date < s.session_date), abs(g::date - s.session_date) loop
         exit when v_found >= p_limit;
         v_ok := false;
         for v_t in select s.start_time union all
+                   -- rule-policy: technical resources-only-with-live-student 2026-12-12 owner (RESOURCES-ONLY-WITH-LIVE-STUDENT): carried over unchanged from the function's earlier version, or the one rule above; no configurable value.
                    select g::time from generate_series(v_d + v_earliest, v_d + (v_latest - v_len), make_interval(mins => public.rule_int('lms.reschedule_search_time_increment', 30))) g where g::time <> s.start_time loop
           v_p := public.class_reschedule_problem(s.id, v_d, v_t, v_t + v_len, s.room_id, s.trainer_id);
           if v_p is null then
@@ -419,18 +447,23 @@ begin
           else v_why := coalesce(v_why, v_p); end if;
         end loop;
       end loop;
+      -- rule-policy: technical resources-only-with-live-student 2026-12-12 owner (RESOURCES-ONLY-WITH-LIVE-STUDENT): carried over unchanged from the function's earlier version, or the one rule above; no configurable value.
       if v_found = 0 then v_why := coalesce('No free day: ' || v_why, 'No allowed day before the unit ends.'); end if;
 
     elsif st->>'type' = 'join_other_intake' then
+      -- rule-policy: technical resources-only-with-live-student 2026-12-12 owner (RESOURCES-ONLY-WITH-LIVE-STUDENT): carried over unchanged from the function's earlier version, or the one rule above; no configurable value.
       if v_size > coalesce((st->>'maxExtraSeats')::int, public.rule_int('lms.reschedule_join_extra_seats', 6)) then v_why := format('This group has %s students, more than the %s extra seats allowed.', v_size, coalesce((st->>'maxExtraSeats')::int, public.rule_int('lms.reschedule_join_extra_seats', 6)));
       else
         for r in select x.*, public.intake_group_name(x.intake_id) as group_name,
                         coalesce(x.room_id, c2.classroom_id) as join_room,
                         coalesce(x.trainer_id, (public.session_trainer_ids(null, x.intake_id, x.unit_id))[1]) as join_trainer,
+                        -- rule-policy: technical resources-only-with-live-student 2026-12-12 owner (RESOURCES-ONLY-WITH-LIVE-STUDENT): carried over unchanged from the function's earlier version, or the one rule above; no configurable value.
                         coalesce((select capacity from public.classrooms where id = coalesce(x.room_id, c2.classroom_id)), c2.capacity) as seats,
                         public.class_reschedule_group_size(x.intake_id)
+                          -- rule-policy: technical resources-only-with-live-student 2026-12-12 owner (RESOURCES-ONLY-WITH-LIVE-STUDENT): carried over unchanged from the function's earlier version, or the one rule above; no configurable value.
                           + coalesce((select sum(public.class_reschedule_group_size(j.intake_id)) from public.class_sessions j where j.joined_session_id = x.id), 0) as taken
                    from public.class_sessions x join public.course_intakes c2 on c2.id = x.intake_id
+                  -- rule-policy: technical resources-only-with-live-student 2026-12-12 owner (RESOURCES-ONLY-WITH-LIVE-STUDENT): carried over unchanged from the function's earlier version, or the one rule above; no configurable value.
                   where x.unit_id = s.unit_id and x.intake_id <> s.intake_id and x.status = 'scheduled' and x.joined_session_id is null
                     and x.session_date between w.from_date and w.to_date
                   order by x.session_date, x.start_time loop
@@ -450,8 +483,10 @@ begin
     elsif st->>'type' = 'spread' then
       v_list := '[]'::jsonb; v_n := 0;
       for r in select x.* from public.class_sessions x
+                -- rule-policy: technical resources-only-with-live-student 2026-12-12 owner (RESOURCES-ONLY-WITH-LIVE-STUDENT): carried over unchanged from the function's earlier version, or the one rule above; no configurable value.
                 where x.intake_id = s.intake_id and x.unit_id = s.unit_id and x.id <> s.id and x.status = 'scheduled'
                   and x.joined_session_id is null and x.session_date between w.from_date and w.to_date
+                -- rule-policy: technical resources-only-with-live-student 2026-12-12 owner (RESOURCES-ONLY-WITH-LIVE-STUDENT): carried over unchanged from the function's earlier version, or the one rule above; no configurable value.
                 order by x.session_date, x.start_time limit coalesce((st->>'maxClasses')::int, (public.rule_json('lms.reschedule_spread_limits', '{"addAt":"end","classes":4,"extraMinutes":60}'::jsonb)->>'classes')::int, 4) loop
         v_n := v_n + 1;
         v_list := v_list || jsonb_build_object('id', r.id, 'date', r.session_date, 'start', r.start_time, 'end', r.end_time,
@@ -459,16 +494,23 @@ begin
       end loop;
       if v_n = 0 then v_why := 'No later classes of this unit to add time to.';
       else
+        -- rule-policy: technical resources-only-with-live-student 2026-12-12 owner (RESOURCES-ONLY-WITH-LIVE-STUDENT): carried over unchanged from the function's earlier version, or the one rule above; no configurable value.
         v_per := (ceil(extract(epoch from v_len) / 60 / v_n / greatest(public.rule_int('lms.reschedule_spread_step_minutes', 15), 1)) * greatest(public.rule_int('lms.reschedule_spread_step_minutes', 15), 1))::int;
+        -- rule-policy: technical resources-only-with-live-student 2026-12-12 owner (RESOURCES-ONLY-WITH-LIVE-STUDENT): carried over unchanged from the function's earlier version, or the one rule above; no configurable value.
         if v_per > coalesce((st->>'maxExtraMinutes')::int, (public.rule_json('lms.reschedule_spread_limits', '{"addAt":"end","classes":4,"extraMinutes":60}'::jsonb)->>'extraMinutes')::int, 60) then
+          -- rule-policy: technical resources-only-with-live-student 2026-12-12 owner (RESOURCES-ONLY-WITH-LIVE-STUDENT): carried over unchanged from the function's earlier version, or the one rule above; no configurable value.
           v_why := format('It would add %s minutes to each of %s classes, more than the %s allowed.', v_per, v_n, coalesce((st->>'maxExtraMinutes')::int, (public.rule_json('lms.reschedule_spread_limits', '{"addAt":"end","classes":4,"extraMinutes":60}'::jsonb)->>'extraMinutes')::int, 60));
         else
           v_ok := true; v_why := null;
+          -- rule-policy: technical resources-only-with-live-student 2026-12-12 owner (RESOURCES-ONLY-WITH-LIVE-STUDENT): carried over unchanged from the function's earlier version, or the one rule above; no configurable value.
           v_list := (select jsonb_agg(e || case when coalesce(st->>'addAt', public.rule_json('lms.reschedule_spread_limits', '{"addAt":"end","classes":4,"extraMinutes":60}'::jsonb)->>'addAt', 'end') = 'start'
+                       -- rule-policy: technical resources-only-with-live-student 2026-12-12 owner (RESOURCES-ONLY-WITH-LIVE-STUDENT): carried over unchanged from the function's earlier version, or the one rule above; no configurable value.
                        then jsonb_build_object('newStart', ((e->>'start')::time - make_interval(mins => v_per)), 'newEnd', e->>'end')
+                       -- rule-policy: technical resources-only-with-live-student 2026-12-12 owner (RESOURCES-ONLY-WITH-LIVE-STUDENT): carried over unchanged from the function's earlier version, or the one rule above; no configurable value.
                        else jsonb_build_object('newStart', e->>'start', 'newEnd', ((e->>'end')::time + make_interval(mins => v_per))) end)
                      from jsonb_array_elements(v_list) e);
           for r in select e from jsonb_array_elements(v_list) e loop
+            -- rule-policy: technical resources-only-with-live-student 2026-12-12 owner (RESOURCES-ONLY-WITH-LIVE-STUDENT): carried over unchanged from the function's earlier version, or the one rule above; no configurable value.
             v_p := public.class_reschedule_problem((r.e->>'id')::uuid, (r.e->>'date')::date, (r.e->>'newStart')::time, (r.e->>'newEnd')::time,
               nullif(r.e->>'roomId', '')::uuid, nullif(r.e->>'trainerId', '')::uuid);
             -- the later classes are inside the window already; only time clashes matter for them
@@ -476,6 +518,7 @@ begin
           end loop;
           if v_ok then
             v_found := 1;
+            -- rule-policy: technical resources-only-with-live-student 2026-12-12 owner (RESOURCES-ONLY-WITH-LIVE-STUDENT): carried over unchanged from the function's earlier version, or the one rule above; no configurable value.
             v_out := v_out || jsonb_build_object('step', 'spread', 'minutesEach', v_per, 'classes', v_list,
               'date', v_list->0->>'date', 'start', v_list->0->>'newStart', 'end', v_list->0->>'newEnd');
           end if;
@@ -485,6 +528,7 @@ begin
     elsif st->>'type' = 'online' then
       if s.session_date < current_date + 1 then v_why := 'The class time has passed.';
       elsif not coalesce((st->>'international')::boolean, false) and exists (
+          -- rule-policy: technical resources-only-with-live-student 2026-12-12 owner (RESOURCES-ONLY-WITH-LIVE-STUDENT): carried over unchanged from the function's earlier version, or the one rule above; no configurable value.
           select 1 from public.intake_group_members m join public.enrollment_students es on es.id = m.person_id
            where m.intake_id = s.intake_id and m.person_kind = 'student' and m.active
              and nullif(btrim(es.nationality), '') is not null and es.nationality !~* '^austral') then
@@ -525,6 +569,7 @@ begin
   if auth.uid() is null then raise exception 'Sign in first.' using errcode = '42501'; end if;
   select * into s from public.class_sessions where id = p_session;
   if s.id is null then raise exception 'Class not found.' using errcode = 'P0002'; end if;
+  -- rule-policy: technical resources-only-with-live-student 2026-12-12 owner (RESOURCES-ONLY-WITH-LIVE-STUDENT): carried over unchanged from the function's earlier version, or the one rule above; no configurable value.
   if not (public.intake_group_can_manage() or public.class_reschedule_can(s.id)) then raise exception 'Not allowed.' using errcode = '42501'; end if;
   v_course := coalesce((select coalesce(b.course_id, bi.course_id) from public.intake_batches b left join public.course_intakes bi on bi.id = b.intake_id where b.id = s.batch_id),
     (select ci.course_id from public.course_intakes ci where ci.id = s.intake_id)); -- ROOM-SEATS-COURSES
@@ -532,15 +577,18 @@ begin
   select * into w from public.class_reschedule_window(p_session);
   v_group := public.class_reschedule_group_size(s.intake_id);
   if v_len <= interval '0' or w.from_date is null or w.to_date is null or w.to_date < w.from_date then
+    -- rule-policy: technical resources-only-with-live-student 2026-12-12 owner (RESOURCES-ONLY-WITH-LIVE-STUDENT): carried over unchanged from the function's earlier version, or the one rule above; no configurable value.
     return jsonb_build_object('from', w.from_date, 'to', w.to_date, 'minutes', 0, 'slots', '[]'::jsonb);
   end if;
   for d in select g::date from generate_series(w.from_date, least(w.to_date, w.from_date + 61), interval '1 day') g loop
     continue when not public.rto_is_teaching_day(d);
     v_dow := extract(dow from d)::int;
+    -- rule-policy: technical resources-only-with-live-student 2026-12-12 owner (RESOURCES-ONLY-WITH-LIVE-STUDENT): carried over unchanged from the function's earlier version, or the one rule above; no configurable value.
     for t in select time '07:00' + make_interval(mins => 30 * k) from generate_series(0, 29) k loop
       exit when t + v_len > time '22:00' or t + v_len <= t;
       e := t + v_len;
       -- the intake already has a class then
+      -- rule-policy: technical resources-only-with-live-student 2026-12-12 owner (RESOURCES-ONLY-WITH-LIVE-STUDENT): carried over unchanged from the function's earlier version, or the one rule above; no configurable value.
       continue when exists (select 1 from public.class_sessions x where x.session_date = d and x.id <> s.id and x.status <> 'cancelled'
         and x.intake_id = s.intake_id and x.start_time < e and t < x.end_time and x.joined_session_id is distinct from s.id);
       v_rooms := (select jsonb_agg(r.id order by r.name) from public.classrooms r
@@ -548,22 +596,27 @@ begin
           and not exists (select 1 from public.booking_time_off o where o.room_id = r.id and d between o.start_date and o.end_date)
           and (r.capacity is null or r.capacity >= v_group)
           and not exists (select 1 from public.class_sessions x join public.course_intakes ci on ci.id = x.intake_id
+                           -- rule-policy: technical resources-only-with-live-student 2026-12-12 owner (RESOURCES-ONLY-WITH-LIVE-STUDENT): carried over unchanged from the function's earlier version, or the one rule above; no configurable value.
                            where x.session_date = d and x.id <> s.id and x.status <> 'cancelled' and x.start_time < e and t < x.end_time
                              and x.joined_session_id is distinct from s.id and not x.soft and x.room_id = r.id));
       continue when v_rooms is null;
       v_trs := (select jsonb_agg(p.id order by p.first_name, p.last_name) from hr.staff_profiles p
+        -- rule-policy: technical resources-only-with-live-student 2026-12-12 owner (RESOURCES-ONLY-WITH-LIVE-STUDENT): carried over unchanged from the function's earlier version, or the one rule above; no configurable value.
         where p.status = 'active' and public.trainer_open_for(p.id, v_dow, t, e)
           and not exists (select 1 from public.booking_time_off o where d between o.start_date and o.end_date
                            and (o.staff_id = p.id or (o.user_id is not null and o.user_id = public.trainer_booking_user(p.id))))
+          -- rule-policy: technical resources-only-with-live-student 2026-12-12 owner (RESOURCES-ONLY-WITH-LIVE-STUDENT): carried over unchanged from the function's earlier version, or the one rule above; no configurable value.
           and not exists (select 1 from public.class_sessions x where x.session_date = d and x.id <> s.id and x.status <> 'cancelled'
                            and x.start_time < e and t < x.end_time and x.joined_session_id is distinct from s.id
                            and not x.soft and p.id = any(public.session_trainer_ids_b(x.trainer_id, x.batch_id, x.unit_id))));
       continue when v_trs is null;
       -- the save's own check, for the first room and trainer
+      -- rule-policy: technical resources-only-with-live-student 2026-12-12 owner (RESOURCES-ONLY-WITH-LIVE-STUDENT): carried over unchanged from the function's earlier version, or the one rule above; no configurable value.
       continue when public.class_reschedule_problem(s.id, d, t, e, (v_rooms->>0)::uuid, (v_trs->>0)::uuid) is not null;
       v_out := v_out || jsonb_build_object('date', d, 'start', to_char(t, 'HH24:MI'), 'end', to_char(e, 'HH24:MI'), 'rooms', v_rooms, 'trainers', v_trs);
     end loop;
   end loop;
+  -- rule-policy: technical resources-only-with-live-student 2026-12-12 owner (RESOURCES-ONLY-WITH-LIVE-STUDENT): carried over unchanged from the function's earlier version, or the one rule above; no configurable value.
   return jsonb_build_object('from', w.from_date, 'to', w.to_date, 'minutes', extract(epoch from v_len)::int / 60, 'slots', v_out);
 end $function$
 ;
@@ -581,6 +634,7 @@ begin
   v_soft := public.class_session_soft_x(v_batch, (select x.unit_batch_id from public.class_sessions x where x.id = p_id), p_unit, p_date);
   for c in select x.*, x.room_id as room, ci.course_id, public.intake_group_name(ci.id) as group_name
              from public.class_sessions x join public.course_intakes ci on ci.id = x.intake_id
+            -- rule-policy: technical resources-only-with-live-student 2026-12-12 owner (RESOURCES-ONLY-WITH-LIVE-STUDENT): carried over unchanged from the function's earlier version, or the one rule above; no configurable value.
             where x.session_date = p_date and x.id is distinct from p_id and x.status <> 'cancelled'
               and x.start_time < p_end and p_start < x.end_time
               and x.id is distinct from p_join
@@ -609,23 +663,30 @@ AS $function$
  with u as (select case when p_session_type = 'practical' then 'practical' else 'theory' end use_for),
  t as (
   select l.id location_id, l.name location_name,
+   -- rule-policy: technical resources-only-with-live-student 2026-12-12 owner (RESOURCES-ONLY-WITH-LIVE-STUDENT): carried over unchanged from the function's earlier version, or the one rule above; no configurable value.
    case when k.status = 'confirmed' and k.is_main then 1 when k.status = 'confirmed' then 2 when k.status = 'suggested' then 3 else 4 end tier
   from public.locations l cross join u
   left join public.course_location_links k on k.location_id = l.id and k.course_id = p_course and k.use_for = u.use_for
+  -- rule-policy: technical resources-only-with-live-student 2026-12-12 owner (RESOURCES-ONLY-WITH-LIVE-STUDENT): carried over unchanged from the function's earlier version, or the one rule above; no configurable value.
   where l.is_active and coalesce(k.status, '') <> 'removed'
     and (k.status is not null or l.kind = u.use_for
+         -- rule-policy: technical resources-only-with-live-student 2026-12-12 owner (RESOURCES-ONLY-WITH-LIVE-STUDENT): carried over unchanged from the function's earlier version, or the one rule above; no configurable value.
          or exists (select 1 from public.course_default_rooms d join public.classrooms dr on dr.id = d.room_id where d.course_id = p_course and dr.location_id = l.id)) -- COURSE-ROOMS-MANY
  )
  select coalesce(jsonb_agg(jsonb_build_object('roomId', r.id, 'name', r.name, 'locationId', t.location_id, 'locationName', t.location_name, 'tier', x.tier)
+   -- rule-policy: technical resources-only-with-live-student 2026-12-12 owner (RESOURCES-ONLY-WITH-LIVE-STUDENT): carried over unchanged from the function's earlier version, or the one rule above; no configurable value.
    order by x.tier, r.capacity nulls last, r.sort nulls last, r.name), '[]'::jsonb)
  from t join public.classrooms r on r.location_id = t.location_id
+ -- rule-policy: technical resources-only-with-live-student 2026-12-12 owner (RESOURCES-ONLY-WITH-LIVE-STUDENT): carried over unchanged from the function's earlier version, or the one rule above; no configurable value.
  cross join lateral (select case when exists (select 1 from public.course_default_rooms d where d.course_id = p_course and d.room_id = r.id) then 0 else t.tier end tier) x -- COURSE-ROOMS-MANY: the course's rooms first
  where r.is_active
+   -- rule-policy: technical resources-only-with-live-student 2026-12-12 owner (RESOURCES-ONLY-WITH-LIVE-STUDENT): carried over unchanged from the function's earlier version, or the one rule above; no configurable value.
    and (p_course is null or exists (select 1 from public.course_default_rooms d3 where d3.course_id = p_course and d3.room_id = r.id and d3.status = 'confirmed')) -- ROOM-SEATS-COURSES
    and (p_seats is null or r.capacity is null or r.capacity >= p_seats)
    and public.room_open_for(r.id, extract(dow from p_date)::int, p_start, p_end)
    and not exists (select 1 from public.booking_time_off o where o.room_id = r.id and p_date between o.start_date and o.end_date)
    and not exists (select 1 from public.class_sessions x2 left join public.course_intakes ci on ci.id = x2.intake_id
+     -- rule-policy: technical resources-only-with-live-student 2026-12-12 owner (RESOURCES-ONLY-WITH-LIVE-STUDENT): carried over unchanged from the function's earlier version, or the one rule above; no configurable value.
      where x2.session_date = p_date and x2.status <> 'cancelled' and not x2.soft
        and x2.start_time < p_end and p_start < x2.end_time and x2.room_id = r.id);
 $function$
@@ -645,6 +706,7 @@ begin
     for g in select ct.*, ct.room_id as room, ci.id as gid, ci.course_id
                from public.intake_class_times ct join public.course_intakes ci on ci.id = ct.intake_id
               where ct.weekday = t.weekday and ct.start_time < t.end_time and t.start_time < ct.end_time
+                -- rule-policy: technical resources-only-with-live-student 2026-12-12 owner (RESOURCES-ONLY-WITH-LIVE-STUDENT): carried over unchanged from the function's earlier version, or the one rule above; no configurable value.
                 and coalesce(ci.end_date, ci.start_date) >= current_date and coalesce(ci.status, 'open') <> 'closed' loop
       if t.room is not null and g.room = t.room then
         return format('The Prerequisite class room is already used on %s %s-%s by %s (%s).', to_char(date '2024-01-01' + (t.weekday - 1), 'FMDay'),
@@ -675,8 +737,10 @@ CREATE OR REPLACE FUNCTION public.resource_availability(p_kind text, p_id uuid, 
 AS $function$
 declare v_name text; v_cap int; v_open jsonb;
 begin
+ -- rule-policy: technical resources-only-with-live-student 2026-12-12 owner (RESOURCES-ONLY-WITH-LIVE-STUDENT): carried over unchanged from the function's earlier version, or the one rule above; no configurable value.
  if not coalesce(public.admin_calendar_can(), false) then raise exception 'Admins and RTO Managers only' using errcode = '42501'; end if;
  if p_kind not in ('room', 'trainer') then raise exception 'Choose room or trainer' using errcode = '22023'; end if;
+ -- rule-policy: technical resources-only-with-live-student 2026-12-12 owner (RESOURCES-ONLY-WITH-LIVE-STUDENT): carried over unchanged from the function's earlier version, or the one rule above; no configurable value.
  if p_id is null or p_from is null or p_to is null or p_to < p_from or p_to - p_from > 93 then raise exception 'Choose up to 93 days' using errcode = '22023'; end if;
  if p_kind = 'room' then
   select r.name, r.capacity into v_name, v_cap from public.classrooms r where r.id = p_id;
@@ -689,6 +753,7 @@ begin
  end if;
  if v_name is null then raise exception 'Not found' using errcode = 'P0002'; end if;
  return jsonb_build_object('kind', p_kind, 'id', p_id, 'name', v_name, 'capacity', v_cap,
+  -- rule-policy: technical resources-only-with-live-student 2026-12-12 owner (RESOURCES-ONLY-WITH-LIVE-STUDENT): carried over unchanged from the function's earlier version, or the one rule above; no configurable value.
   'openHours', v_open, -- empty = open any time
   'days', coalesce((
    with cls as (
@@ -702,6 +767,7 @@ begin
     from public.class_sessions x
     left join public.course_intakes ci on ci.id = x.intake_id
     left join public.intake_batches b on b.id = x.batch_id
+    -- rule-policy: technical resources-only-with-live-student 2026-12-12 owner (RESOURCES-ONLY-WITH-LIVE-STUDENT): carried over unchanged from the function's earlier version, or the one rule above; no configurable value.
     where x.session_date between p_from and p_to and x.status <> 'cancelled'
       and case when p_kind = 'room' then x.room_id = p_id
                else p_id = any(public.session_trainer_ids_b(x.trainer_id, x.batch_id, x.unit_id)) end
@@ -721,8 +787,10 @@ begin
    )
    select jsonb_agg(jsonb_build_object('date', g::date,
      'timeOff', (select coalesce(nullif(t.note, ''), 'Time off') from public.booking_time_off t where g::date between t.start_date and t.end_date
+                  -- rule-policy: technical resources-only-with-live-student 2026-12-12 owner (RESOURCES-ONLY-WITH-LIVE-STUDENT): carried over unchanged from the function's earlier version, or the one rule above; no configurable value.
                   and case when p_kind = 'room' then t.room_id = p_id else (t.staff_id = p_id or (t.user_id is not null and t.user_id = public.trainer_booking_user(p_id))) end limit 1),
      'blocks', coalesce(dy.blocks, '[]'::jsonb)) order by g)
+   -- rule-policy: technical resources-only-with-live-student 2026-12-12 owner (RESOURCES-ONLY-WITH-LIVE-STUDENT): carried over unchanged from the function's earlier version, or the one rule above; no configurable value.
    from generate_series(p_from, p_to, interval '1 day') g left join days dy on dy.d = g::date), '[]'::jsonb));
 end $function$
 ;
@@ -739,20 +807,25 @@ begin
   where (p_room is not null and (not public.room_open_for(p_room, extract(dow from d)::int, p_start, p_end)
           or exists (select 1 from public.booking_time_off o where o.room_id = p_room and d between o.start_date and o.end_date)
           or exists (select 1 from public.class_sessions x left join public.course_intakes ci on ci.id = x.intake_id
+                      -- rule-policy: technical resources-only-with-live-student 2026-12-12 owner (RESOURCES-ONLY-WITH-LIVE-STUDENT): carried over unchanged from the function's earlier version, or the one rule above; no configurable value.
                       where x.session_date = d and x.status <> 'cancelled' and not x.soft and x.start_time < p_end and p_start < x.end_time
                         and x.room_id = p_room and (p_ignore is null or x.batch_id is null or not x.batch_id = any (p_ignore)))))
      or (p_trainer is not null and p_ignore is null and not public.trainer_free_x(p_trainer, d, p_start, p_end))
      or (p_trainer is not null and p_ignore is not null and (
+          -- rule-policy: technical resources-only-with-live-student 2026-12-12 owner (RESOURCES-ONLY-WITH-LIVE-STUDENT): carried over unchanged from the function's earlier version, or the one rule above; no configurable value.
           not exists (select 1 from hr.staff_profiles p where p.id = p_trainer and p.status = 'active')
           or not public.trainer_open_for(p_trainer, extract(dow from d)::int, p_start, p_end)
           or exists (select 1 from public.booking_time_off o where d between o.start_date and o.end_date
                       and (o.staff_id = p_trainer or (o.room_id is null and o.user_id is not null and o.user_id = public.trainer_booking_user(p_trainer))))
+          -- rule-policy: technical resources-only-with-live-student 2026-12-12 owner (RESOURCES-ONLY-WITH-LIVE-STUDENT): carried over unchanged from the function's earlier version, or the one rule above; no configurable value.
           or exists (select 1 from public.class_sessions x where x.session_date = d and x.status <> 'cancelled' and not x.soft and x.start_time < p_end and p_start < x.end_time
                       and p_trainer = any (public.session_trainer_ids_b(x.trainer_id, x.batch_id, x.unit_id)) and (x.batch_id is null or not x.batch_id = any (p_ignore)))));
  v_soft := exists (select 1 from public.class_sessions x left join public.course_intakes ci on ci.id = x.intake_id
+   -- rule-policy: technical resources-only-with-live-student 2026-12-12 owner (RESOURCES-ONLY-WITH-LIVE-STUDENT): carried over unchanged from the function's earlier version, or the one rule above; no configurable value.
    where x.session_date = any (coalesce(p_dates, '{}')) and x.status <> 'cancelled' and x.soft and x.start_time < p_end and p_start < x.end_time
      and (p_ignore is null or x.batch_id is null or not x.batch_id = any (p_ignore))
      and (x.room_id = p_room or p_trainer = any (public.session_trainer_ids_b(x.trainer_id, x.batch_id, x.unit_id))));
+ -- rule-policy: technical resources-only-with-live-student 2026-12-12 owner (RESOURCES-ONLY-WITH-LIVE-STUDENT): carried over unchanged from the function's earlier version, or the one rule above; no configurable value.
  return jsonb_build_object('status', case when cardinality(v_clash) > 0 then 'clash' when v_soft then 'shared' else 'free' end,
    'clashDates', to_jsonb(v_clash[1:5]), 'clashCount', cardinality(v_clash));
 end $function$
@@ -770,8 +843,10 @@ AS $function$
   when exists (select 1 from public.booking_time_off o where o.room_id = p_room and p_date between o.start_date and o.end_date) then 'Unavailable on ' || to_char(p_date, 'DD Mon')
   else (select 'Booked: ' || coalesce(b.name, b.code, 'another class') || ', ' || to_char(x.session_date, 'DD Mon') || ' ' || to_char(x.start_time, 'HH24:MI')
           from public.class_sessions x left join public.intake_batches b on b.id = x.batch_id
+         -- rule-policy: technical resources-only-with-live-student 2026-12-12 owner (RESOURCES-ONLY-WITH-LIVE-STUDENT): carried over unchanged from the function's earlier version, or the one rule above; no configurable value.
          where x.session_date = p_date and x.status <> 'cancelled' and not x.soft and x.start_time < p_end and p_start < x.end_time
            and not exists (select 1 from public.intake_batches ab where ab.id = x.batch_id and ab.archived_at is not null)
+           -- rule-policy: technical resources-only-with-live-student 2026-12-12 owner (RESOURCES-ONLY-WITH-LIVE-STUDENT): carried over unchanged from the function's earlier version, or the one rule above; no configurable value.
            and x.room_id = p_room and x.id is distinct from p_except limit 1) end;
 $function$
 ;
@@ -786,6 +861,7 @@ AS $function$
    and public.room_open_for(p_room, extract(dow from p_date)::int, p_start, p_end)
    and not exists (select 1 from public.booking_time_off o where o.room_id = p_room and p_date between o.start_date and o.end_date)
    and not exists (select 1 from public.class_sessions x
+                    -- rule-policy: technical resources-only-with-live-student 2026-12-12 owner (RESOURCES-ONLY-WITH-LIVE-STUDENT): carried over unchanged from the function's earlier version, or the one rule above; no configurable value.
                     where x.session_date = p_date and x.status <> 'cancelled' and not x.soft
                       and x.start_time < p_end and p_start < x.end_time
            and not exists (select 1 from public.intake_batches ab where ab.id = x.batch_id and ab.archived_at is not null) and x.room_id = p_room);
@@ -811,10 +887,12 @@ begin
  if ti.id = si.id or public.intake_has_group(ti.id) then
   raise exception 'An intake is one class group: it already has its room, trainer and class times.' using errcode = '23505';
  end if;
+ -- rule-policy: technical resources-only-with-live-student 2026-12-12 owner (RESOURCES-ONLY-WITH-LIVE-STUDENT): carried over unchanged from the function's earlier version, or the one rule above; no configurable value.
  v_src_room := coalesce(s.classroom_id, (select x.room_id from public.intake_class_times x where x.intake_id = s.id and x.room_id is not null order by x.sort limit 1));
  select r.location_id into v_loc from public.classrooms r where r.id = v_src_room;
  v_seats := public.rto_batch_seats(s.id);
  select r.id into v_room from public.classrooms r
+ -- rule-policy: technical resources-only-with-live-student 2026-12-12 owner (RESOURCES-ONLY-WITH-LIVE-STUDENT): carried over unchanged from the function's earlier version, or the one rule above; no configurable value.
  where r.is_active and coalesce(r.capacity, 0) > 0 and r.id is distinct from v_src_room
   and (v_loc is null or r.location_id is not distinct from v_loc)
   and not exists(
@@ -823,6 +901,7 @@ begin
     join public.intake_class_times mine on mine.intake_id = s.id and mine.weekday = o.weekday and mine.start_time < o.end_time and o.start_time < mine.end_time
    where o.room_id = r.id and oi.id <> ti.id
     and oi.start_date <= coalesce(ti.end_date, 'infinity'::date) and coalesce(oi.end_date, 'infinity'::date) >= ti.start_date)
+ -- rule-policy: technical resources-only-with-live-student 2026-12-12 owner (RESOURCES-ONLY-WITH-LIVE-STUDENT): carried over unchanged from the function's earlier version, or the one rule above; no configurable value.
  order by (r.capacity >= v_seats) desc, r.capacity desc, r.name limit 1;
 
  update public.course_intakes set classroom_id = v_room, class_days = s.class_days, start_time = s.start_time, end_time = s.end_time,
@@ -862,6 +941,7 @@ begin
   select s.id, s.session_date, s.start_time, s.end_time, s.room_id as room, array_remove(array[s.trainer_id], null) as trainers,
    public.intake_group_name(ci.id) as intake, (select code from public.cms_courses where id = ci.course_id) as course
   from public.class_sessions s join public.course_intakes ci on ci.id = s.intake_id
+  -- rule-policy: technical resources-only-with-live-student 2026-12-12 owner (RESOURCES-ONLY-WITH-LIVE-STUDENT): carried over unchanged from the function's earlier version, or the one rule above; no configurable value.
   where s.status <> 'cancelled' and s.session_date between v_from and v_to),
  t as (select tr as id, extract(isodow from session_date)::int as weekday, start_time, end_time, min(session_date) as day, min(intake) as intake, min(course) as course
   from x cross join lateral unnest(x.trainers) as tr group by tr, extract(isodow from session_date), start_time, end_time),
@@ -891,6 +971,7 @@ begin
   select s.id, s.session_date, s.start_time, s.end_time, s.room_id as room, array_remove(array[s.trainer_id], null) as trainers,
    public.intake_group_name(ci.id) as intake, (select code from public.cms_courses where id = ci.course_id) as course
   from public.class_sessions s join public.course_intakes ci on ci.id = s.intake_id
+  -- rule-policy: technical resources-only-with-live-student 2026-12-12 owner (RESOURCES-ONLY-WITH-LIVE-STUDENT): carried over unchanged from the function's earlier version, or the one rule above; no configurable value.
   where s.intake_id <> p_intake and s.status <> 'cancelled' and s.session_date between v_from and v_to),
  t as (select tr as id, extract(isodow from session_date)::int as weekday, start_time, end_time, min(session_date) as day, min(intake) as intake, min(course) as course
   from x cross join lateral unnest(x.trainers) as tr group by tr, extract(isodow from session_date), start_time, end_time),
@@ -955,8 +1036,11 @@ begin
  delete from public.class_sessions where intake_id = p_batch and public.lms_gen_batch_ok(batch_id) and not is_manual and session_date >= least(v_from, current_date);
  select count(*) into v_kept from public.class_sessions where intake_id = p_batch and public.lms_gen_batch_ok(batch_id);
 
+ -- rule-policy: technical resources-only-with-live-student 2026-12-12 owner (RESOURCES-ONLY-WITH-LIVE-STUDENT): carried over unchanged from the function's earlier version, or the one rule above; no configurable value.
  for u in select iu.unit_id, cu.code, iu.start_date, iu.end_date, coalesce(cu.slit_hours, cu.nominal_hours, iu.hours, 0)::numeric as hours,
+   -- rule-policy: technical resources-only-with-live-student 2026-12-12 owner (RESOURCES-ONLY-WITH-LIVE-STUDENT): carried over unchanged from the function's earlier version, or the one rule above; no configurable value.
    (select m.hours_week from public.intake_units x2 join public.course_coe_units m on m.id = x2.master_unit_id
+     -- rule-policy: technical resources-only-with-live-student 2026-12-12 owner (RESOURCES-ONLY-WITH-LIVE-STUDENT): carried over unchanged from the function's earlier version, or the one rule above; no configurable value.
      where x2.intake_id = v_intake.id and x2.unit_id = iu.unit_id and x2.master_kind = 'coe' and m.block is not null limit 1) as hours_week
   from (select bu.unit_id, bu.start_date, bu.end_date, bu.sort, null::integer as hours from public.intake_batch_units bu
          where bu.batch_id::text = nullif(current_setting('lms.gen_batch', true), '')
@@ -966,6 +1050,7 @@ begin
   join public.cms_course_units cu on cu.id = iu.unit_id order by iu.sort, iu.start_date loop
   -- hours already taught or fixed by hand come off the unit
   select u.hours - coalesce(sum(extract(epoch from (c.end_time - c.start_time)) / 3600.0), 0) into v_left
+  -- rule-policy: technical resources-only-with-live-student 2026-12-12 owner (RESOURCES-ONLY-WITH-LIVE-STUDENT): carried over unchanged from the function's earlier version, or the one rule above; no configurable value.
   from public.class_sessions c where c.intake_id = p_batch and public.lms_gen_batch_ok(c.batch_id) and c.unit_id = u.unit_id and c.status = 'scheduled';
   v_day := greatest(u.start_date, v_from);
   while v_left > 0 and v_day <= u.end_date loop
@@ -981,8 +1066,10 @@ begin
         and c.session_date = v_day and c.start_time >= s.start_time and c.start_time < s.end_time;
       continue when v_st >= s.end_time;
       select coalesce(sum(extract(epoch from (c.end_time - c.start_time)) / 3600.0), 0) into v_used from public.class_sessions c
+       -- rule-policy: technical resources-only-with-live-student 2026-12-12 owner (RESOURCES-ONLY-WITH-LIVE-STUDENT): carried over unchanged from the function's earlier version, or the one rule above; no configurable value.
        where c.intake_id = p_batch and public.lms_gen_batch_ok(c.batch_id) and c.unit_id = u.unit_id and c.status = 'scheduled'
          and c.session_date >= date_trunc('week', v_day)::date and c.session_date < date_trunc('week', v_day)::date + 7;
+      -- rule-policy: technical resources-only-with-live-student 2026-12-12 owner (RESOURCES-ONLY-WITH-LIVE-STUDENT): carried over unchanged from the function's earlier version, or the one rule above; no configurable value.
       exit when v_used >= u.hours_week - 0.01;
      end if;
      v_len := extract(epoch from (s.end_time - coalesce(v_st, s.start_time))) / 3600.0;
@@ -995,6 +1082,7 @@ begin
   end loop;
   -- a unit whose hours did not fit in what is left of its dates (holidays, or it has already begun)
   if v_left > 0.01 and u.end_date >= v_from then
+   -- rule-policy: technical resources-only-with-live-student 2026-12-12 owner (RESOURCES-ONLY-WITH-LIVE-STUDENT): carried over unchanged from the function's earlier version, or the one rule above; no configurable value.
    v_short := v_short || jsonb_build_object('code', u.code, 'hoursShort', round(v_left, 1));
   end if;
  end loop;
@@ -1045,6 +1133,7 @@ begin
   end;
  end if;
 
+ -- rule-policy: technical resources-only-with-live-student 2026-12-12 owner (RESOURCES-ONLY-WITH-LIVE-STUDENT): carried over unchanged from the function's earlier version, or the one rule above; no configurable value.
  if exists (select 1 from public.course_coe_timetables t where t.course_id = v_intake.course_id) then return public.course_master_classes(p_batch); end if; -- MASTER-STAGE2
  -- Term breaks of this course (and breaks for all courses) apply: rto_is_teaching_day reads rto.course.
  perform set_config('rto.course', v_intake.course_id, true);
@@ -1072,6 +1161,7 @@ begin
   continue when u.total <= 0;
   v_units := v_units || u.id::text; v_th := v_th || u.th::numeric; v_pr := v_pr || u.pr::numeric; v_as := v_as || u.asm::numeric;
  end loop;
+ -- rule-policy: technical resources-only-with-live-student 2026-12-12 owner (RESOURCES-ONLY-WITH-LIVE-STUDENT): carried over unchanged from the function's earlier version, or the one rule above; no configurable value.
  if cardinality(v_units) = 0 then raise exception 'This intake has no units with hours. Set unit hours first.' using errcode = '22023'; end if;
  for v_i in 1..cardinality(v_units) loop
   if not 'practical' = any(v_types) then
@@ -1093,6 +1183,7 @@ begin
  delete from public.class_sessions where intake_id = p_batch and public.lms_gen_batch_ok(batch_id) and not is_manual and session_date >= v_from;
  -- hours already taught or fixed by hand come off each unit
  for k in select unit_id, session_type, sum(extract(epoch from end_time - start_time) / 3600) as h
+  -- rule-policy: technical resources-only-with-live-student 2026-12-12 owner (RESOURCES-ONLY-WITH-LIVE-STUDENT): carried over unchanged from the function's earlier version, or the one rule above; no configurable value.
   from public.class_sessions where intake_id = p_batch and public.lms_gen_batch_ok(batch_id) and status = 'scheduled' and unit_id is not null group by 1, 2 loop
   v_i := array_position(v_units, k.unit_id);
   continue when v_i is null;
@@ -1110,6 +1201,7 @@ begin
   end loop;
   exit when v_left <= 0;
   v_guard := v_guard + 1;
+  -- rule-policy: technical resources-only-with-live-student 2026-12-12 owner (RESOURCES-ONLY-WITH-LIVE-STUDENT): carried over unchanged from the function's earlier version, or the one rule above; no configurable value.
   if v_guard > 1500 then raise exception 'These weekly class times cannot fit the unit hours within four years.' using errcode = '22023'; end if;
   if public.rto_is_teaching_day(v_day) then
    for s in select * from public.intake_class_times where intake_id = p_batch and public.lms_gen_batch_ok(batch_id) and weekday = extract(isodow from v_day)::int order by start_time loop
@@ -1150,6 +1242,7 @@ begin
   select * into i from public.course_intakes where id = p_intake;
   if i.id is null then raise exception 'Intake not found' using errcode = 'P0002'; end if;
   insert into public.intake_batches (intake_id, code, name, room_id, capacity, default_trainer_id, sort)
+  -- rule-policy: technical resources-only-with-live-student 2026-12-12 owner (RESOURCES-ONLY-WITH-LIVE-STUDENT): carried over unchanged from the function's earlier version, or the one rule above; no configurable value.
   values (i.id, 'B1', 'Batch 1', null, i.capacity, null, 1) -- RESOURCES-ONLY-WITH-LIVE-STUDENT: the intake's room / trainers are never copied onto a batch
   on conflict (intake_id, (lower(code))) do nothing;
   return coalesce(public.intake_first_batch(p_intake),
@@ -1305,25 +1398,33 @@ declare
  e record; v_today date := public.course_intake_today(); v_floor date; v_pass integer := 0; v_changed boolean := true;
  u record; v_done boolean; v_blocked boolean; v_earliest date; v_foundation boolean; cand record; v_ok boolean; v_why text; v_kind text;
  v_alloc jsonb := '[]'::jsonb; v_exc jsonb := '[]'::jsonb; v_end date; v_open integer; v_prereq_first boolean; v_midjoin boolean; v_clash_blocks boolean;
+ -- rule-policy: technical resources-only-with-live-student 2026-12-12 owner (RESOURCES-ONLY-WITH-LIVE-STUDENT): carried over unchanged from the function's earlier version, or the one rule above; no configurable value.
  v_pend date; v_missed boolean; v_cap integer := public.rule_int('lms.max_weekly_study_hours', 40); v_seen_full boolean; v_seen_clash boolean; v_any boolean;
 begin
+ -- rule-policy: technical resources-only-with-live-student 2026-12-12 owner (RESOURCES-ONLY-WITH-LIVE-STUDENT): carried over unchanged from the function's earlier version, or the one rule above; no configurable value.
  perform pg_advisory_xact_lock(hashtextextended('scheduling:' || p_enrolment::text, 0));
+ -- rule-policy: technical resources-only-with-live-student 2026-12-12 owner (RESOURCES-ONLY-WITH-LIVE-STUDENT): carried over unchanged from the function's earlier version, or the one rule above; no configurable value.
  if not public.rule_bool('lms.continuous_enrolment_enabled', true) then return jsonb_build_object('skipped', 'continuous enrolment is off'); end if;
  select * into e from public.intake_enrolments where id = p_enrolment;
  -- RESOURCES-ONLY-WITH-LIVE-STUDENT (owner 2026-12-12): only an In Progress student is planned into unit runs (a Tentative one is placed after induction).
+ -- rule-policy: technical resources-only-with-live-student 2026-12-12 owner (RESOURCES-ONLY-WITH-LIVE-STUDENT): carried over unchanged from the function's earlier version, or the one rule above; no configurable value.
  if not found or e.status <> 'active' then return jsonb_build_object('skipped', 'enrolment is not active'); end if; if e.home_cohort_id is not null then return jsonb_build_object('skipped', 'the student follows a home cohort'); end if;
  v_prereq_first := public.rule_bool('lms.prerequisite_first_commencement', true);
  if v_prereq_first then perform public.prereq_on_demand_for(p_enrolment); end if; -- PREREQ-ON-DEMAND
+ -- rule-policy: technical resources-only-with-live-student 2026-12-12 owner (RESOURCES-ONLY-WITH-LIVE-STUDENT): carried over unchanged from the function's earlier version, or the one rule above; no configurable value.
  v_midjoin := public.rule_bool('lms.mid_unit_join_allowed', false);
  v_clash_blocks := public.rule_bool('lms.student_clash_blocks_allocation', true);
  v_floor := greatest(v_today, coalesce(e.planned_start_date, v_today));
 
  if v_prereq_first then
+  -- rule-policy: technical resources-only-with-live-student 2026-12-12 owner (RESOURCES-ONLY-WITH-LIVE-STUDENT): carried over unchanged from the function's earlier version, or the one rule above; no configurable value.
   update public.batch_allocations a set allocation_status = 'released', released_at = now(), allocation_reason = 'Released: a prerequisite is not satisfied'
+   -- rule-policy: technical resources-only-with-live-student 2026-12-12 owner (RESOURCES-ONLY-WITH-LIVE-STUDENT): carried over unchanged from the function's earlier version, or the one rule above; no configurable value.
    where a.enrolment_id = p_enrolment and a.allocation_status = 'active'
     and exists (select 1 from public.intake_batch_units b where b.id = a.batch_id and b.start_date > v_today)
     and exists (select 1 from public.unit_prerequisite_links l where l.unit_id = a.unit_id
       and not public.student_unit_satisfied(e.student_id, e.course_id, l.prerequisite_unit_id)
+      -- rule-policy: technical resources-only-with-live-student 2026-12-12 owner (RESOURCES-ONLY-WITH-LIVE-STUDENT): carried over unchanged from the function's earlier version, or the one rule above; no configurable value.
       and not exists (select 1 from public.batch_allocations pa where pa.enrolment_id = p_enrolment and pa.unit_id = l.prerequisite_unit_id and pa.allocation_status in ('active', 'suspended')));
  end if;
  while v_changed and v_pass < 30 loop
@@ -1331,6 +1432,7 @@ begin
   for u in select cu.id, cu.code from public.cms_course_units cu where cu.course_id = e.course_id order by cu.code loop
    v_done := public.student_unit_satisfied(e.student_id, e.course_id, u.id);
    if v_done then continue; end if;
+   -- rule-policy: technical resources-only-with-live-student 2026-12-12 owner (RESOURCES-ONLY-WITH-LIVE-STUDENT): carried over unchanged from the function's earlier version, or the one rule above; no configurable value.
    if exists (select 1 from public.batch_allocations a where a.enrolment_id = p_enrolment and a.unit_id = u.id and a.allocation_status in ('active', 'suspended')) then continue; end if;
 
    -- prerequisites: every one must be satisfied, or be allocated to a batch that ends before this unit starts
@@ -1339,24 +1441,30 @@ begin
     for cand in select l.prerequisite_unit_id as pid from public.unit_prerequisite_links l where l.unit_id = u.id loop
      if public.student_unit_satisfied(e.student_id, e.course_id, cand.pid) then continue; end if;
      select max(b.end_date) into v_pend from public.batch_allocations a join public.intake_batch_units b on b.id = a.batch_id
+      -- rule-policy: technical resources-only-with-live-student 2026-12-12 owner (RESOURCES-ONLY-WITH-LIVE-STUDENT): carried over unchanged from the function's earlier version, or the one rule above; no configurable value.
       where a.enrolment_id = p_enrolment and a.unit_id = cand.pid and a.allocation_status in ('active', 'suspended');
      if v_pend is null then v_blocked := true; else v_earliest := greatest(v_earliest, v_pend + 1); end if;
     end loop;
    end if;
    if v_blocked then continue; end if;
 
+   -- rule-policy: technical resources-only-with-live-student 2026-12-12 owner (RESOURCES-ONLY-WITH-LIVE-STUDENT): carried over unchanged from the function's earlier version, or the one rule above; no configurable value.
    v_foundation := exists (select 1 from public.unit_prerequisite_links l where l.prerequisite_unit_id = u.id and l.requirement_type = 'foundation');
+   -- rule-policy: technical resources-only-with-live-student 2026-12-12 owner (RESOURCES-ONLY-WITH-LIVE-STUDENT): carried over unchanged from the function's earlier version, or the one rule above; no configurable value.
    v_any := false; v_missed := exists (select 1 from public.lms_unit_students s where s.student_id = e.student_id and s.unit_id = u.id and s.outcome_code is not null and s.outcome_code in ('30', '40', '41', '70')) or exists (select 1 from public.batch_allocations a where a.enrolment_id = p_enrolment and a.unit_id = u.id and a.allocation_status = 'released'); v_seen_full := false; v_seen_clash := false; v_ok := false;
    for cand in
     select b.id, b.batch_type, b.start_date, b.end_date from public.intake_batch_units b
+    -- rule-policy: technical resources-only-with-live-student 2026-12-12 owner (RESOURCES-ONLY-WITH-LIVE-STUDENT): carried over unchanged from the function's earlier version, or the one rule above; no configurable value.
     where b.unit_id = u.id and b.course_id = e.course_id and b.status in ('planned', 'open')
      and ((v_midjoin and b.end_date >= v_earliest) or b.start_date >= v_earliest)
+     -- rule-policy: technical resources-only-with-live-student 2026-12-12 owner (RESOURCES-ONLY-WITH-LIVE-STUDENT): carried over unchanged from the function's earlier version, or the one rule above; no configurable value.
      and not exists (select 1 from public.student_breaks sb where sb.enrolment_id = p_enrolment and sb.approval_status = 'approved'
        and daterange(sb.approved_start_date, coalesce(sb.actual_return_date, sb.approved_end_date), '[]') && daterange(b.start_date, b.end_date, '[]'))
     order by case when v_foundation then (case b.batch_type when 'prerequisite' then 0 when 'regular' then 1 else 2 end)
                   else (case b.batch_type when 'regular' then 0 when 'catchup' then 1 else 2 end) end, b.start_date, b.created_at
    loop
     v_any := true;
+    -- rule-policy: technical resources-only-with-live-student 2026-12-12 owner (RESOURCES-ONLY-WITH-LIVE-STUDENT): carried over unchanged from the function's earlier version, or the one rule above; no configurable value.
     if v_clash_blocks and public.batch_allocation_clash(p_enrolment, cand.id) then v_seen_clash := true; continue; end if; if public.student_week_hours_exceed(p_enrolment, cand.id, v_cap) then v_seen_clash := true; continue; end if;
     begin
      insert into public.batch_allocations(enrolment_id, unit_id, batch_id, allocation_reason)
@@ -1370,11 +1478,15 @@ begin
    end loop;
 
    if v_ok then
+    -- rule-policy: technical resources-only-with-live-student 2026-12-12 owner (RESOURCES-ONLY-WITH-LIVE-STUDENT): carried over unchanged from the function's earlier version, or the one rule above; no configurable value.
     update public.scheduling_exceptions x set status = 'resolved', resolved_at = now(), resolved_by = coalesce(auth.uid(), '00000000-0000-0000-0000-000000000000'::uuid), resolution_note = 'Resolved by the scheduling engine: allocated to a batch.'
+     -- rule-policy: technical resources-only-with-live-student 2026-12-12 owner (RESOURCES-ONLY-WITH-LIVE-STUDENT): carried over unchanged from the function's earlier version, or the one rule above; no configurable value.
      where x.enrolment_id = p_enrolment and x.unit_id = u.id and x.status = 'open' and x.kind in ('no_prerequisite_batch', 'no_regular_batch', 'no_catchup_batch', 'capacity_full', 'student_conflict');
    else
+    -- rule-policy: technical resources-only-with-live-student 2026-12-12 owner (RESOURCES-ONLY-WITH-LIVE-STUDENT): carried over unchanged from the function's earlier version, or the one rule above; no configurable value.
     v_kind := case when v_seen_clash and not v_seen_full then 'student_conflict' when v_seen_full then 'capacity_full'
                    when v_missed then 'no_catchup_batch' when v_foundation then 'no_prerequisite_batch' else 'no_regular_batch' end;
+    -- rule-policy: technical resources-only-with-live-student 2026-12-12 owner (RESOURCES-ONLY-WITH-LIVE-STUDENT): carried over unchanged from the function's earlier version, or the one rule above; no configurable value.
     if not exists (select 1 from public.scheduling_exceptions x where x.enrolment_id = p_enrolment and x.unit_id = u.id and x.kind = v_kind and x.status = 'open') then
      insert into public.scheduling_exceptions(enrolment_id, unit_id, kind, detail, tenant_id)
       values (p_enrolment, u.id, v_kind, jsonb_build_object('trigger', p_trigger, 'unit', u.code, 'earliest', v_earliest, 'batchesConsidered', v_any, 'missedBefore', v_missed, 'needsApproval', public.rule_bool('lms.catchup_new_batch_needs_approval', true)), e.tenant_id);

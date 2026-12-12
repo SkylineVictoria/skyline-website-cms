@@ -1,7 +1,7 @@
 import LoadingState from "@/components/ui/LoadingState";
 // rule-policy: technical soft-hold-ui 2026-12-07 owner (SOFT-HOLD-UI): tentative classes hold no room or trainer, so they count as free. No configurable value.
 import { withoutTentative } from "@/pages/admin/lib/tentative";
-import { todayIso as softToday } from "@/pages/admin/lib/rto";
+import { courseHasTuitionFee, todayIso as softToday } from "@/pages/admin/lib/rto";
 import QuickCalendarsSetup from "@/pages/admin/lms/QuickCalendarsSetup";
 import PrereqCalendarEditor from "@/pages/admin/lms/PrereqCalendarEditor";
 import type { WeekRow } from "@/pages/admin/lib/weekClasses";
@@ -133,6 +133,8 @@ export default function LmsCoursesPage() {
   const [detail, setDetail] = useState<CourseDetail | null>(null);
   /** Whether the selected course's master calendar (wizard step 4) is saved; null while unknown. */
   const [masterSaved, setMasterSaved] = useState<boolean | null>(null);
+  // FEE-BEFORE-SETUP (owner 2026-12-12: "Without course fee don't allow wizard to go ahead"): the calendars wait for a tuition fee.
+  const [hasFee, setHasFee] = useState<boolean | null>(null);
   // Whether the course's VoE master calendar is saved (null: not read yet, or not available on this database).
   const [voeSaved, setVoeSaved] = useState<boolean | null>(null);
   const [unitHours, setUnitHours] = useState<Record<string, UnitHours>>({});
@@ -240,6 +242,8 @@ export default function LmsCoursesPage() {
     if (opening) return;
     try {
       if (!await acquireLock(courseId)) return; // another manager's wizard session holds the course
+      // FEE-BEFORE-SETUP: without a tuition fee the setup goes back to its Fees step.
+      if (await courseHasTuitionFee(courseId) === false) { setWizard({ courseId, step: "extras" }); return; }
       setWizard({ courseId, step: "quick" });
     } catch (e) { setDetailError(e instanceof Error ? e.message : "The course could not be opened."); }
   };
@@ -264,11 +268,9 @@ export default function LmsCoursesPage() {
       const { error: pe } = await supabase.rpc("prereq_calendar", { p_action: "save", p_data: { courseId, calendar: cal, week: w.map((x) => ({ weekday: x.weekday, start: x.start, end: x.end, type: x.type, roomId: null, trainerId: null })) } });
       if (pe) failed.push(`${cal.toUpperCase()} PreReq week: ${pe.message}`);
     }
-    for (const cal of ["coe", "voe"] as const) {
-      setOpening(`Creating the ${cal === "coe" ? "CoE" : "VoE"} intake…`);
-      const ob = await supabase.rpc("intake_onboard", { p_course: courseId, p_calendar: cal });
-      if (ob.error) failed.push(`${cal.toUpperCase()}: ${ob.error.message}`);
-    }
+    // NO-INTAKE-UNTIL-STUDENT (owner 2026-12-12: "No intake until a student"): Finish makes no intake; the course goes live from its
+    // master calendars and weekly timetables, and each side's intake is made when its first student is placed.
+    // rule-policy: technical no-intake-until-student 2026-12-12 owner (NO-INTAKE-UNTIL-STUDENT): intake made with the first student; no configurable value.
     setOpening("Checking that the course can go live…");
     const live = await supabase.rpc("course_go_live", { p_course: courseId });
     setOpening("");
@@ -426,6 +428,8 @@ export default function LmsCoursesPage() {
     let live = true;
     void supabase.rpc("rto_master_timetable", { p_action: "get", p_data: { courseId: selectedId } })
       .then(({ data }) => { if (live) setMasterSaved(!!(data as { saved?: boolean } | null)?.saved); });
+    setHasFee(null);
+    void courseHasTuitionFee(selectedId).then((f) => { if (live) setHasFee(f); });
     setVoeSaved(null);
     void supabase.rpc("rto_voe_calendar", { p_action: "get", p_data: { courseId: selectedId } })
       .then(({ data, error }) => { if (live && !error) setVoeSaved(!!(data as { saved?: boolean } | null)?.saved); });
@@ -574,14 +578,15 @@ export default function LmsCoursesPage() {
   // the trainer and room are picked when the first student is assigned (no "Course trainer and room" step).
   const classesDone = !!detail?.course.isActive;
   // rule-policy: technical batch-at-first-student 2026-12-11 owner (BATCH-AT-FIRST-STUDENT): batch made with its first student, trainer and room picked then; no configurable value.
-  const setupStep: "units" | "hours" | "master" | "classes" | "done" | null = !detail || detail.course.id !== selectedId || masterSaved === null ? null
+  // rule-policy: technical fee-before-setup 2026-12-12 owner (FEE-BEFORE-SETUP): no calendars before a tuition fee; no configurable value.
+  const setupStep: "units" | "hours" | "fees" | "master" | "classes" | "done" | null = !detail || detail.course.id !== selectedId || masterSaved === null || hasFee === null ? null
   // rule-policy: technical electives-before-hours 2026-12-10 owner (ELECTIVES-BEFORE-HOURS): the Units step stays open until the packaging rules are met; no configurable value.
-    : !units.length || electivesShort[unitKey] ? "units" : slit.some(h => !h?.confirmed) ? "hours" : !masterSaved ? "master" : !classesDone ? "classes" : "done";
+    : !units.length || electivesShort[unitKey] ? "units" : slit.some(h => !h?.confirmed) ? "hours" : !hasFee && !detail.course.isActive ? "fees" : !masterSaved ? "master" : !classesDone ? "classes" : "done";
   // rule-policy: technical units-before-hours 2026-12-08 owner (UNITS-BEFORE-HOURS): the units table and hours stay hidden while the setup is on the units step; no configurable value.
   const UNITS_PENDING_NOTE = "Choose the units first in Course setup · Units. The units and their hours show here once they are added.";
   const unitsPending = setupStep === "units" || (wizard?.courseId === selectedId && wizard?.step === "units");
   // rule-policy: technical course-wizard-extras 2026-12-08 owner (COURSE-WIZARD-EXTRAS): the setup steps are numbered of 4 (course, units, hours, fees / trainers / locations); no configurable value.
-  const SETUP_TEXT = { units: "Step 2 of 4 · Units", hours: "Step 3 of 4 · Hours", master: "CoE master calendar", classes: "Weekly timetables" } as const;
+  const SETUP_TEXT = { units: "Step 2 of 4 · Units", hours: "Step 3 of 4 · Hours", fees: "Step 4 of 4 · Fees (the tuition fee)", master: "CoE master calendar", classes: "Weekly timetables" } as const;
   const continueSetup = async () => {
     if (!selected || !setupStep || setupStep === "done") return;
     const courseId = selected.id;
@@ -598,30 +603,13 @@ export default function LmsCoursesPage() {
       const report = (live.data ?? null) as { active?: boolean; missing?: string[] } | null;
       if (report?.active) { setLiveReport({ courseId, active: true, missing: [], failed: [] }); setReloadKey(k => k + 1); void load(courseId); return; }
     }
-    // NO-LOOP (owner 2026-12-02: "the wizard finishes and runs in a loop, it never reaches the batch pages"): when the weeks are set and only the
-    // intakes and batches are missing, they are made now; a refusal is shown here instead of starting the wizard again.
-    if (setupStep === "classes" && canEdit) {
-      // ONE-CALENDAR-PER-REQUEST (owner 2026-12-02: "getting timed out"): CoE, then VoE, each in its own request (both at once ran past the time limit).
-      let obError: { code?: string; message: string } | null = null;
-      for (const cal of ["coe", "voe"] as const) {
-        setOpening(`Creating the ${cal === "coe" ? "CoE" : "VoE"} intake…`);
-        const ob = await supabase.rpc("intake_onboard", { p_course: courseId, p_calendar: cal });
-        if (ob.error) { obError = ob.error; break; }
-      }
-      setOpening("");
-      if (obError && obError.code !== "55000") { fixClashes(courseId, [obError.message]); return; }
-      if (!obError) {
-        const live = await supabase.rpc("course_go_live", { p_course: courseId });
-        const report = (live.data ?? null) as { active?: boolean; missing?: string[] } | null;
-        if (report?.active) { setLiveReport({ courseId, active: true, missing: [], failed: [] }); setReloadKey(k => k + 1); void load(courseId); return; }
-      }
-    }
+    // NO-LOOP / NO-INTAKE-UNTIL-STUDENT (owner 2026-12-12): no intake is made here; the go-live check above says what is still missing.
     // Weekly classes: the CoE intake's screen first (then VoE).
     if (setupStep === "classes") { void openClasses(courseId, "coe"); return; }
     void acquireLock(courseId).then(ok => {
       if (!ok) return;
       // QUICK-CALENDARS (owner, 2026-12-01): the master calendars start with the two-value screen (start date, cycles).
-      setWizard({ courseId, step: setupStep === "master" ? "quick" : setupStep });
+      setWizard({ courseId, step: setupStep === "master" ? "quick" : setupStep === "fees" ? "extras" : setupStep });
     }).catch(() => undefined);
   };
   useEffect(() => {

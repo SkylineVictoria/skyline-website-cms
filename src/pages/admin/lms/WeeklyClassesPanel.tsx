@@ -44,12 +44,9 @@ export default function WeeklyClassesPanel({ course, detail, loads, load, canEdi
     } catch (e) {
       throw new Error(`The ${load === "coe" ? "CoE" : "VoE"} cohort was not created: ${e instanceof Error ? e.message : "error"} Nothing was saved; change the week and book again.`);
     }
-    // INTAKE-ON-ONBOARD (owner, 2026-12-01): the week is booked: the course's intake for it (Regular, Prerequisite, Catch-up batches).
-    // The booked week is kept if this fails; the intake can be created on Cohort / Intake.
-    const ob = await supabase.rpc("intake_onboard", { p_course: course.id });
+    // NO-INTAKE-UNTIL-STUDENT (owner 2026-12-12; replaces INTAKE-ON-ONBOARD): the week is booked; the intake comes with the first student.
+    // rule-policy: technical no-intake-until-student 2026-12-12 owner (NO-INTAKE-UNTIL-STUDENT): intake made with the first student; no configurable value.
     onChanged();
-    // INTAKES-ONLY-AFTER-SETUP (owner 2026-12-01): until the whole setup is finished no intake is made (55000); the week stays booked.
-    if (ob.error && ob.error.code !== "55000") throw new Error(`The week is saved, but the intake was not created: ${ob.error.message} Create it on Cohorts.`);
   };
 
   const header = <div className={`flex flex-wrap items-center gap-x-4 gap-y-2 rounded-xl border px-4 py-3 ${look.box}`}>

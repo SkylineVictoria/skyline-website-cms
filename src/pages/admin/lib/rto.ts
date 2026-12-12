@@ -469,3 +469,12 @@ export async function bookFirstCohort(o: { courseId: string; courseCode: string;
   // rule-policy: technical batch-at-first-student 2026-12-11 owner (BATCH-AT-FIRST-STUDENT): batch made with its first student, trainer and room picked then; no configurable value.
   await masterWeekCall("save", { courseId: o.courseId, calendar: o.load, week: weekFromSessions(rows), units: cur?.units ?? [], days: cur?.days ?? {} });
 }
+
+/** FEE-BEFORE-SETUP (owner 2026-12-12: "Without course fee don't allow wizard to go ahead"): whether the course has a tuition fee above 0
+ *  (the course price, or a CoE / VoE price of its own). Null when it could not be read. */
+// rule-policy: technical fee-before-setup 2026-12-12 owner (FEE-BEFORE-SETUP): the setup waits for a tuition fee; no configurable value.
+export async function courseHasTuitionFee(courseId: string): Promise<boolean | null> {
+  const { count, error } = await supabase.from("course_fee_items").select("course_id", { count: "exact", head: true })
+    .eq("course_id", courseId).eq("item_type", "tuition").gt("amount_cents", 0);
+  return error ? null : (count ?? 0) > 0;
+}

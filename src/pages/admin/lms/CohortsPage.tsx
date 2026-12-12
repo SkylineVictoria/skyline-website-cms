@@ -63,7 +63,7 @@ interface EnrolStudent { studentId: string; name: string; number: string | null;
   chosen?: Record<string, { calendar: "coe" | "voe" | null; start: string | null; prereq: string | null }> }
 interface EnrolStart { date: string; end?: string; units: string; target?: string }
 // rule-policy: technical intake-enrol 2026-12-01 owner (INTAKE-ENROL): data shapes of intake_enrol_options; no configurable value.
-interface EnrolSide { groupId: string; courseId: string; calendar: "coe" | "voe"; regularStarts: EnrolStart[]; prereqStarts: EnrolStart[]; hasPrereq: boolean }
+interface EnrolSide { groupId: string | null; courseId: string; calendar: "coe" | "voe"; regularStarts: EnrolStart[]; prereqStarts: EnrolStart[]; hasPrereq: boolean }
 interface EnrolOptions { canDirect: boolean; students: EnrolStudent[]; sides: EnrolSide[] }
 // ASSIGN-BATCH-CARDS (owner 2026-12-11: "show all regular batches with their 3 upcoming units and times; a batch waiting for students shows
 // its basic free calendar"): a Regular batch of the side, as intake_enrol_batches returns it.
@@ -1282,7 +1282,7 @@ function NotAssigned({ courseId, code, students, options, onEnrolled, onError }:
       // ASSIGN-BATCH-CARDS: every Regular batch with its next 3 unit starts (after the PreReq), its class times and its seats; a batch with
       // no students yet is waiting and shows its basic calendar (planned times, the other days free). A start of a batch picks both.
       // rule-policy: technical assign-batch-cards 2026-12-11 owner (ASSIGN-BATCH-CARDS): display and the existing Add to batch steps; no configurable value.
-      const bl = side ? regBatches[side.groupId] : undefined;
+      const bl = side?.groupId ? regBatches[side.groupId] : undefined;
       const canWaitHere = needsPre;
       const bOpts = (bl ?? []).map((b) => ({ b, waiting: !b.filled, isFull: b.allowed !== null && b.filled >= b.allowed,
         // the batch follows the master calendar: its next 3 starts are the master's (the one from the application kept), with the batch's own unit when it has it

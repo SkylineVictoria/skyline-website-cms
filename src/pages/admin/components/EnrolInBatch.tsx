@@ -23,7 +23,7 @@ import { ConfirmStep, PrereqStep, ResourcesStep, StepPills, Timeline, UnitsStep 
 const PROFILE_ONLY = ["name", "date of birth", "street", "suburb", "postcode", "state", "residency"];
 
 interface Start { date: string; end?: string; units: string }
-interface Side { groupId: string; courseId: string; calendar: "coe" | "voe"; regularStarts: Start[]; prereqStarts: Start[]; hasPrereq: boolean }
+interface Side { groupId: string | null; courseId: string; calendar: "coe" | "voe"; regularStarts: Start[]; prereqStarts: Start[]; hasPrereq: boolean }
 interface Student { studentId: string; calendar: "coe" | "voe"; courses: string[]; applications: string[]; missing: string[];
   chosen?: Record<string, { calendar: "coe" | "voe" | null; start: string | null; prereq: string | null }> }
 interface Options { canDirect: boolean; students: Student[]; sides: Side[] }
@@ -270,12 +270,31 @@ export default function EnrolInBatch({ studentId, onDone, onProfile, open: opene
   }, [open, studentId]);
   const cal = (courseId && st?.chosen?.[courseId]?.calendar) || st?.calendar || "voe";
   const side = options?.sides.find((s) => s.courseId === courseId && s.calendar === cal);
+  // NO-INTAKE-UNTIL-STUDENT (owner 2026-12-12: "No intake until a student"): a set-up course side has no intake until its first student;
+  // it is made here (course_side_group) once a student is being placed on it.
+  // rule-policy: technical no-intake-until-student 2026-12-12 owner (NO-INTAKE-UNTIL-STUDENT): intake made with the first student; no configurable value.
+  const [madeGroup, setMadeGroup] = useState<Record<string, string>>({});
+  const sideKey = side ? `${side.courseId}|${side.calendar}` : "";
+  const groupId = side ? side.groupId ?? madeGroup[sideKey] ?? null : null;
   useEffect(() => {
-    if (!open || !side) { setBatches(null); return; }
+    if (!open || !side || side.groupId || madeGroup[sideKey]) return;
+    let live = true;
+    setLoadingBatches(true);
+    void supabase.rpc("course_side_group", { p_course: side.courseId, p_cal: side.calendar }).then(({ data, error: e }) => {
+      if (!live) return;
+      setLoadingBatches(false);
+      if (e) { setError(friendlyDbError(e)); return; }
+      if (!data) { setError("This course's intake cannot be made yet: finish the course setup (master calendar and weekly timetable) first."); return; }
+      setMadeGroup((m) => ({ ...m, [sideKey]: data as string }));
+    });
+    return () => { live = false; };
+  }, [open, side, sideKey, madeGroup]);
+  useEffect(() => {
+    if (!open || !side || !groupId) { setBatches(null); return; }
     let live = true;
     // rule-policy: technical enrol-pick-batch 2026-12-05 owner (ENROL-PICK-BATCH): the admin picks the Regular / PreReq batch; Disabled only without students (database); wording and layout only, no configurable value.
     setLoadingBatches(true);
-    void supabase.rpc("intake_enrol_batches", { p_group: side.groupId }).then(({ data, error: e }) => {
+    void supabase.rpc("intake_enrol_batches", { p_group: groupId }).then(({ data, error: e }) => {
       if (!live) return;
       setLoadingBatches(false);
       if (e) { setError(friendlyDbError(e)); return; }
@@ -292,7 +311,7 @@ export default function EnrolInBatch({ studentId, onDone, onProfile, open: opene
       wantPick.current = "";
     });
     return () => { live = false; };
-  }, [open, side, batchKey]);
+  }, [open, side, groupId, batchKey]);
   const setActive = async (b: PickBatch, active: boolean) => {
     setToggling(b.id); setError(""); setNote(null);
     // rule-policy: technical enrol-default-batch 2026-12-07 owner (ENROL-DEFAULT-BATCH): the spinner stops after 30 s whatever the answer, so Activate never spins on; no configurable value.
@@ -329,7 +348,7 @@ export default function EnrolInBatch({ studentId, onDone, onProfile, open: opene
   const studentPre = (courseId && st?.chosen?.[courseId]?.prereq) || "", studentReg = (courseId && st?.chosen?.[courseId]?.start) || "";
   // PLACEMENT-DIALOG (owner 2026-12-09): course, PreReq (one run, proposed or the admin's dates), units (first start after the PreReq, later only),
   // room and trainer (PreReq run and Regular batch), confirm. placement_plan works it out; placement_save makes / joins the run and places.
-  const pl = usePlacement(open && side ? side.groupId : null, studentId);
+  const pl = usePlacement(open && side ? groupId : null, studentId);
   const { set: plSet } = pl;
   useEffect(() => { plSet({ regularBatch: regBatch || null }); }, [regBatch, plSet]);
   const usedStudentReg = useRef("");

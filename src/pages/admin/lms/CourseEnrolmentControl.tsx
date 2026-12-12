@@ -42,7 +42,10 @@ async function batchKinds(courseId: string): Promise<Kinds> {
   // The course's live intakes (cohort_groups, one per CoE / VoE calendar) and their live batches.
   const { data: groups } = await supabase.from("cohort_groups").select("id, calendar").eq("course_id", courseId).is("archived_at", null);
   const side = new Map(((groups ?? []) as { id: string; calendar: string | null }[]).map((g) => [g.id, (g.calendar ?? "").toLowerCase()]));
-  out.sides = new Set(side.values());
+  // NO-INTAKE-UNTIL-STUDENT (owner 2026-12-12): a side may open once it is set up; its intake is made with the first student.
+  // rule-policy: technical no-intake-until-student 2026-12-12 owner (NO-INTAKE-UNTIL-STUDENT): a set-up side may open; no configurable value.
+  const { data: ready } = await supabase.rpc("course_ready_sides", { p_course: courseId });
+  out.sides = new Set([...side.values(), ...((ready ?? []) as string[])]);
   if (!side.size) return out;
   const { data: batches } = await supabase.from("intake_batches").select("group_id, cohort_type, is_active, archived_at").in("group_id", [...side.keys()]);
   for (const b of (batches ?? []) as { group_id: string; cohort_type: string | null; is_active: boolean | null; archived_at: string | null }[]) {
@@ -72,7 +75,7 @@ export default function CourseEnrolmentControl({ courseId, status, state, isAdmi
   // Why a side cannot open yet ("" = it may).
   const notReady = (k: Side): string => {
     if (setupDone === false) return "the course setup is not finished";
-    if (kinds && !kinds.sides?.has(k)) return "it has no intake yet";
+    if (kinds && !kinds.sides?.has(k)) return "its master calendar or weekly timetable is not set up yet";
     // rule-policy: technical course-needs-staff 2026-12-10 owner (COURSE-NEEDS-STAFF): Open needs an active trainer and an active room; no configurable value.
     if (kinds?.linked && (!kinds.linked.trainer || !kinds.linked.room)) return `the course has no active ${!kinds.linked.trainer ? "trainer" : "room"} (Choose the default trainer and room)`;
     return "";

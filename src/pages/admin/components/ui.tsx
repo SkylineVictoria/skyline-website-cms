@@ -385,6 +385,7 @@ export function Modal({
   keepOpen = false,
   sheet = false,
   closable = true,
+  busy,
 }: {
   open: boolean;
   title: string;
@@ -400,6 +401,8 @@ export function Modal({
   sheet?: boolean;
   /** false: no X (a wizard step that must be finished before it can be left). */
   closable?: boolean;
+  /** BUSY-COVER: while it is working, the body and footer are covered (text: what it is doing), so nothing in it can be clicked. */
+  busy?: string | boolean;
 }) {
   const overlayRoot = useOverlayRoot();
   // ALL-DRAWERS (owner 2026-12-10: "drawers plz no popups"): every Modal of the app slides in from the right as a drawer; the centred
@@ -407,11 +410,11 @@ export function Modal({
   // rule-policy: technical all-drawers 2026-12-10 owner (ALL-DRAWERS): every dialog is a right-side drawer; no configurable value.
   void sheet;
   useEffect(() => {
-    if (!open || !closable) return;
+    if (!open || !closable || busy) return;
     const onKey = (e: KeyboardEvent) => { if (e.key === "Escape") onClose(); };
     document.addEventListener("keydown", onKey);
     return () => document.removeEventListener("keydown", onKey);
-  }, [open, closable, onClose]);
+  }, [open, closable, onClose, busy]);
   if (!open) return null;
   return createPortal(
     <div className="fixed inset-0 z-[80]" role="presentation">
@@ -421,17 +424,33 @@ export function Modal({
         <div className="flex shrink-0 items-center justify-between border-b border-background-200 px-5 py-3.5">
           <h2 className="font-heading text-base font-semibold text-foreground-950">{title}</h2>
           {/* DRAWER-CLOSE-BUTTON (owner, 2026-12-07: "check all drawers and insert a cancel button"): a plain Close button on the right */}
-          {closable ? <button type="button" onClick={onClose} aria-label="Close" title="Close (Esc)"
+          {closable && !busy ? <button type="button" onClick={onClose} aria-label="Close" title="Close (Esc)"
             className="inline-flex h-9 items-center gap-1 rounded-lg border border-background-300 bg-white px-2.5 text-sm font-semibold text-foreground-700 hover:bg-background-100 cursor-pointer">
             <i className="ri-close-line text-lg" aria-hidden="true" />Close
           </button> : null}
         </div>
-        <div className={fill ? "flex min-h-0 flex-1 flex-col overflow-hidden px-5 py-4" : "min-h-0 flex-1 overflow-y-auto px-5 py-4"}>{children}</div>
-        {footer ? <div className="flex shrink-0 justify-end gap-2 border-t border-background-200 px-5 py-3.5">{footer}</div> : null}
+        <div className="relative flex min-h-0 flex-1 flex-col" aria-busy={busy ? true : undefined}>
+          <div className={fill ? "flex min-h-0 flex-1 flex-col overflow-hidden px-5 py-4" : "min-h-0 flex-1 overflow-y-auto px-5 py-4"}>{children}</div>
+          {footer ? <div className="flex shrink-0 justify-end gap-2 border-t border-background-200 px-5 py-3.5">{footer}</div> : null}
+          {busy ? <BusyCover label={busy} /> : null}
+        </div>
       </div>
     </div>,
     overlayRoot,
   );
+}
+
+// BUSY-COVER (owner 2026-12-12: "When it's processing it must hide other things so user don't click"): while a drawer saves or builds,
+// its content and buttons are hidden behind this cover with what is happening; it lifts when the work ends (or fails, with the error shown).
+// rule-policy: technical busy-cover 2026-12-12 owner (BUSY-COVER): a drawer that is working is covered; no configurable value.
+export function BusyCover({ label }: { label: string | boolean }) {
+  // rule-policy: technical busy-cover 2026-12-12 owner (BUSY-COVER): a drawer that is working is covered; no configurable value.
+  return <div className="absolute inset-0 z-30 flex cursor-wait flex-col items-center justify-center gap-3 bg-background-50/95 px-6 text-center"
+    role="status" aria-live="polite" data-testid="busy-cover" onClick={(e) => e.stopPropagation()}>
+    <i className="ri-loader-4-line animate-spin text-4xl text-primary-600" aria-hidden="true" />
+    <p className="text-base font-semibold text-foreground-950">{typeof label === "string" && label ? label : "Working on it…"}</p>
+    <p className="text-sm text-foreground-600">This takes a moment. The screen comes back when it is done.</p>
+  </div>;
 }
 
 export function ConfirmDialog({

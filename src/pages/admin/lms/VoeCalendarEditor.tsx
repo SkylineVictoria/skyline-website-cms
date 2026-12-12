@@ -391,7 +391,7 @@ export default function VoeCalendarEditor({ course, stepLabel, onClose, nextStep
   </>;
   // Save at the top, like the CoE calendar (owner, 2026-11-30).
   if (inline) return <div className="space-y-4"><div className="border-b border-background-200 pb-3">{footer}</div>{body}</div>;
-  return <Modal open keepOpen={!!stepLabel} closable={!stepLabel || !!exitLater} title={`${stepLabel ? stepLabel + " · " : ""}VoE master calendar · ${course.code}`} width="max-w-5xl" onClose={() => { if (stepLabel && exitLater) exitLater(); else onClose(); }} footer={footer}>
+  return <Modal open busy={busy} keepOpen={!!stepLabel} closable={(!stepLabel || !!exitLater) && !busy} title={`${stepLabel ? stepLabel + " · " : ""}VoE master calendar · ${course.code}`} width="max-w-5xl" onClose={() => { if (stepLabel && exitLater) exitLater(); else onClose(); }} footer={footer}>
     {body}
   </Modal>;
 }

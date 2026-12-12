@@ -227,7 +227,7 @@ export default function StartDateBreaksEditor({ course, stepLabel, onClose, next
 
   // SETUP-CLOSE-X (owner, 2026-12-09: "add a cancel icon to the popup, it should save and exit"): the X does what Save and finish later does.
   const exitLater = later ? () => void (async () => { if (!saved && !blocked) await save(false); later(); })() : undefined;
-  return <Modal closable={(!stepLabel || !!exitLater) && !busy} open keepOpen={!!stepLabel} title={`${stepLabel ? stepLabel + " · " : ""}CoE master calendar · ${course.code}`} width="max-w-5xl" onClose={() => { if (busy) return; if (stepLabel && exitLater) exitLater(); else onClose(); }}
+  return <Modal busy={busy} closable={(!stepLabel || !!exitLater) && !busy} open keepOpen={!!stepLabel} title={`${stepLabel ? stepLabel + " · " : ""}CoE master calendar · ${course.code}`} width="max-w-5xl" onClose={() => { if (busy) return; if (stepLabel && exitLater) exitLater(); else onClose(); }}
     footer={<div className="flex flex-wrap items-center justify-between gap-3">
       <span className="text-sm text-foreground-700">{start ? <><b>Starts {shortDate(start)}</b> · one cycle of {order.length} units, {weeksLabel(totalWeeks)} classroom weeks, then the units start again · {cycles} cycle{cycles === 1 ? "" : "s"}</> : "Enter the start date to see the dates."}</span>
       <div className="flex gap-2">

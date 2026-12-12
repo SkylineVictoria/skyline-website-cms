@@ -3560,6 +3560,23 @@ do $na$ declare c record; v_tr uuid; v_res jsonb; begin
 exception when others then perform pg_temp.chk('no-auto-allocation', 'scenario ran', false, sqlerrm);
 end $na$;
 
+-- COURSE-LIVE-WITHOUT-INTAKE (owner 2026-12-12): a course with active units goes live without an open intake.
+do $clwi$
+declare v_course text;
+begin
+ perform pg_temp.chk('course-live-without-intake', 'the rule "Publishing a course needs an open intake" reads No',
+  not public.rule_bool('lms.course_publish_needs_intake', true));
+ select u.course_id into v_course from public.cms_course_units u where u.is_active group by u.course_id limit 1;
+ if v_course is not null then
+  update public.course_intakes set status = 'closed' where course_id = v_course;
+  perform pg_temp.chk('course-live-without-intake', 'a course with active units and no open intake has nothing stopping it going live',
+   public.cms_course_ready_problem(v_course) is null, public.cms_course_ready_problem(v_course));
+ end if;
+ perform pg_temp.chk('course-live-without-intake', 'a course without units is still stopped',
+  public.cms_course_ready_problem('zz-no-such-course') = 'it has no units yet');
+exception when others then perform pg_temp.chk('course-live-without-intake', 'scenario ran', false, sqlerrm);
+end $clwi$;
+
 do $report$ begin if current_setting('skyline.suite_report', true) = 'raise' then
   raise exception 'SUITE passed=% failed=% :: %', (select count(*) filter (where ok) from ce_results), (select count(*) filter (where not ok) from ce_results),
    (select coalesce(string_agg(scenario || ':' || name || coalesce(' [' || detail || ']', ''), ' | ' order by n) filter (where not ok), 'none') from ce_results);

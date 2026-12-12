@@ -1224,10 +1224,20 @@ begin
    values (cB, 'coe', v_today - 14, 1, '[{"weekday": 1, "start": "09:00", "end": "13:00", "type": "theory"}]');
   update public.course_coe_units set end_date = v_today + 400 where course_id = cB; -- the course is not locked (its master runs on)
   select array_agg(distinct r.start_date order by r.start_date) into v_starts from public.prereq_master_rows_auto(cB, 'coe') r;
-  -- PREREQ-ON-DEMAND (20261209100000): a run's length comes from the calendar's weekly class hours (20 hours at 4 a week = 5 weeks)
-  perform pg_temp.chk('prereq-rolling', 'the PreReq master rolls: runs back to back from its start to the master end, each as long as its hours need',
-   cardinality(v_starts) >= 4 and v_starts[1] = v_today - 14 and v_starts[2] = v_today + 21 and v_starts[3] = v_today + 56
-   and (select bool_and(extract(isodow from x) = extract(isodow from v_today - 14)) from unnest(v_starts) x), array_to_string(v_starts[1:4], ','));
+  -- PREREQ-BEFORE-UNIT-START (owner 2026-12-12, 20261212040000, replaces PREREQ-ROLLING's runs from the start date): every PreReq run is
+  -- placed backwards so it ends before a Regular unit start (the latest such run), on the master's start weekday, and runs never overlap.
+  perform pg_temp.chk('prereq-before-unit', 'every PreReq run ends before a Regular unit start, in the week before it, and starts on the master start weekday',
+   exists (select 1 from public.prereq_master_rows_auto(cB, 'coe'))
+   and not exists (select 1 from (select r.cycle, min(r.start_date) s, max(r.end_date) e from public.prereq_master_rows_auto(cB, 'coe') r group by r.cycle) x
+     where extract(isodow from x.s) <> extract(isodow from public.master_first_start(cB, 'coe'))
+        or not exists (select 1 from public.course_coe_units u where u.course_id = cB and u.start_date > x.e and u.start_date <= x.e + 7)),
+   (select string_agg(x.s || '..' || x.e, ', ' order by x.s) from (select min(r.start_date) s, max(r.end_date) e from public.prereq_master_rows_auto(cB, 'coe') r group by r.cycle) x)
+   || ' | units ' || (select string_agg(distinct u.start_date::text, ',') from public.course_coe_units u where u.course_id = cB));
+  perform pg_temp.chk('prereq-before-unit', 'the first PreReq run is finished before the first Regular unit starts, and runs never overlap',
+   (select max(r.end_date) from public.prereq_master_rows_auto(cB, 'coe') r where r.cycle = 1) < public.master_first_start(cB, 'coe')
+   and not exists (select 1 from (select r.cycle, min(r.start_date) s, max(r.end_date) e from public.prereq_master_rows_auto(cB, 'coe') r group by r.cycle) a
+     join (select r.cycle, min(r.start_date) s, max(r.end_date) e from public.prereq_master_rows_auto(cB, 'coe') r group by r.cycle) b on b.cycle = a.cycle + 1 where b.s <= a.e),
+   'first run ends ' || coalesce((select max(r.end_date)::text from public.prereq_master_rows_auto(cB, 'coe') r where r.cycle = 1), '-') || ', master starts ' || coalesce(public.master_first_start(cB, 'coe')::text, '-'));
   insert into public.course_intakes(course_id, start_date, study_load) values (cB, v_today, 'coe') returning id into iq;
   insert into public.cohort_groups(course_id, calendar, name, start_date) values (cB, 'coe', 'ZZ CE B rolling', v_today) returning id into gq;
   insert into public.intake_batches(intake_id, code, name, course_id, cohort_type, calendar, group_id, status, start_date)

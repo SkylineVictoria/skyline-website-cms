@@ -19,7 +19,7 @@ const SHORT = ["", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
 const hm = (t: string) => t.slice(0, 5).replace(/^0/, "");
 /** START-CARDS (owner 2026-12-10): a card's weekly days and times in one line ("Mon–Fri 7:00–11:00"; runs of days joined, other days listed). */
 function weekSummary(slots: WeekSlot[] | undefined): string {
-  if (!slots?.length) return "days and times to be confirmed";
+  if (!slots?.length) return "class times confirmed when you are placed in a class";
   const byTime = new Map<string, number[]>();
   for (const x of slots) { const k = `${hm(x.start)}–${hm(x.end)}`; byTime.set(k, [...(byTime.get(k) ?? []), x.weekday]); }
   return [...byTime.entries()].map(([time, days]) => {
@@ -35,7 +35,10 @@ const plusMonths = (k: string, n: number) => { const [y, m] = k.split("-").map(N
  * can start, with the unit that starts, and below them the weekly timetable (days and times) so the student can check the timing suits them. The only
  * choice is the start date. Intake names are never shown.
  */
-function StartCalendar({ options, value, onPick, disabled, keyOf }: { options: OpenIntake[]; value: string; onPick: (o: OpenIntake) => void; disabled?: boolean; keyOf: (o: OpenIntake) => string }) {
+// WEEKLY-HOURS-ONLY (owner 2026-12-12: "We need hours not schedule"): the form shows the hours a week (CoE 20, VoE the course's hours); class
+// days and times only when the student's class (batch) already has them, else "Class times are confirmed when you are placed in a class".
+// rule-policy: technical weekly-hours-only 2026-12-12 owner (WEEKLY-HOURS-ONLY): hours a week shown; class times only from an existing batch; no configurable value.
+function StartCalendar({ options, value, onPick, disabled, keyOf, hours }: { options: OpenIntake[]; value: string; onPick: (o: OpenIntake) => void; disabled?: boolean; keyOf: (o: OpenIntake) => string; hours?: number | null }) {
   const [patterns, setPatterns] = useState<Record<string, WeekSlot[]> | null>(null);
   const ids = [...new Set(options.map((o) => o.id).filter((x): x is string => !!x))];
   const idsKey = ids.join(",");
@@ -52,6 +55,8 @@ function StartCalendar({ options, value, onPick, disabled, keyOf }: { options: O
   const months = Array.from({ length: 12 }, (_, i) => plusMonths(first, i));
   return (
     <div className="max-h-[32rem] space-y-4 overflow-y-auto rounded-lg border border-background-200 bg-background-50 p-3" data-testid="intake-calendar">
+      {hours ? <p className="text-sm font-semibold text-foreground-800" data-testid="intake-hours-a-week">{hours} hours a week</p> : null}
+      {patterns && !Object.values(patterns).some((x) => x.length) ? <p className="text-xs text-foreground-600" data-testid="intake-times-later">Class times are confirmed when you are placed in a class.</p> : null}
       {months.map((m) => {
         const starts = dated.filter((d) => d.date.slice(0, 7) === m);
         // START-CARDS (owner 2026-12-10): two intakes starting the same day show what differs (end date or "Ongoing", days and times).
@@ -179,6 +184,15 @@ export default function IntakeSelect({ id, courseId, value, onChange, onLoaded, 
     return () => { live = false; };
     // eslint-disable-next-line react-hooks/exhaustive-deps -- only when the course changes
   }, [courseId]);
+  const [weekHoursMap, setWeekHoursMap] = useState<Record<string, number | null>>({});
+  useEffect(() => {
+    if (!courseId) { setWeekHoursMap({}); return; }
+    let live = true;
+    // rule-policy: technical weekly-hours-only 2026-12-12 owner (WEEKLY-HOURS-ONLY): the hours a week of each study type, shown on the start calendar; no configurable value.
+    void Promise.all((["coe", "voe"] as const).map((l) => supabase.rpc("course_weekly_hours", { p_course: courseId, p_side: l }).then(({ data, error: e }) => [l, e || data == null ? null : Number(data)] as const)))
+      .then((pairs) => { if (live) setWeekHoursMap(Object.fromEntries(pairs)); });
+    return () => { live = false; };
+  }, [courseId]);
   const [pickedLoad, setPickedLoad] = useState<"coe" | "voe" | null>(null);
   const [state, setState] = useState<{ course: string; intakes: OpenIntake[] | null; failed: string }>({ course: "", intakes: null, failed: "" });
   useEffect(() => {
@@ -202,6 +216,7 @@ export default function IntakeSelect({ id, courseId, value, onChange, onLoaded, 
   // CoE or VoE is asked (chosen to start with only for an international student: CoE); a kind with no intake is shown but cannot be picked.
   const load = onlyLoad ? (loadsOffered.includes(onlyLoad) ? onlyLoad : null)
     : pickedLoad ?? selected?.studyLoad ?? (defaultLoad && loadsOffered.includes(defaultLoad) ? defaultLoad : null);
+  const weekHoursFor = load ? weekHoursMap[load] ?? null : null;
   // A start of the other kind saved earlier (before the residency answer) is cleared.
   useEffect(() => {
     if (onlyLoad && selected?.studyLoad && selected.studyLoad !== onlyLoad) onChange(null);
@@ -257,7 +272,7 @@ export default function IntakeSelect({ id, courseId, value, onChange, onLoaded, 
           </div>
         </div>
       ) : null}
-      {calendarMode ? (needsLoad ? null : load ? <StartCalendar options={intakes.filter((i) => i.studyLoad === load && afterPre(i))} value={value} disabled={disabled} keyOf={keyOf} onPick={(o) => pick(o)} /> : null) : <SearchableSelect id={id} value={shown.some((i) => keyOf(i) === value) ? value : ""} disabled={disabled || !courseId || loading || needsLoad || (none && !addable)} aria-invalid={Boolean(error) || none}
+      {calendarMode ? (needsLoad ? null : load ? <StartCalendar options={intakes.filter((i) => i.studyLoad === load && afterPre(i))} value={value} disabled={disabled} keyOf={keyOf} onPick={(o) => pick(o)} hours={weekHoursFor} /> : null) : <SearchableSelect id={id} value={shown.some((i) => keyOf(i) === value) ? value : ""} disabled={disabled || !courseId || loading || needsLoad || (none && !addable)} aria-invalid={Boolean(error) || none}
         aria-describedby={`${id}-help`} className={className} data-testid="intake-select"
         onChange={(e) => { if (e.target.value === ADD_INTAKE_VALUE) { onAdd?.(); return; } pick(intakes.find((i) => keyOf(i) === e.target.value) ?? null); }}>
         <option value="">{!courseId ? "Choose the course first" : loading ? "Loading intakes…" : none ? "No open intakes" : needsLoad ? "Select the intake first" : fallback ? "Select a start month" : "Select a start date"}</option>

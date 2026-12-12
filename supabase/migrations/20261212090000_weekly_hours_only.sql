@@ -792,6 +792,22 @@ $function$;
 revoke all on function public.batch_week_copy_options(text, text) from public, anon;
 grant execute on function public.batch_week_copy_options(text, text) to authenticated, service_role;
 
+-- the enrolment form's class times: only an existing Regular batch's own week (none: "Class times are confirmed when you are placed in a class")
+create or replace function public.intake_week_pattern(p_intakes uuid[]) returns jsonb
+ language plpgsql stable security definer set search_path to 'public' as $function$
+begin
+ if auth.uid() is null then raise exception 'Sign in first.' using errcode = '42501'; end if;
+ -- rule-policy: technical weekly-hours-only 2026-12-12 owner (WEEKLY-HOURS-ONLY): class times shown only from the intake's Regular batch; no configurable value.
+ return coalesce((select jsonb_object_agg(i.id::text, coalesce((
+     select jsonb_agg(jsonb_build_object('weekday', t.weekday, 'start', to_char(t.start_time, 'HH24:MI'), 'end', to_char(t.end_time, 'HH24:MI'), 'type', t.session_type)
+            order by t.weekday, t.start_time)
+       from public.batch_week_times t
+      where t.batch_id = (select b.id from public.intake_batches b where b.intake_id = i.id and b.cohort_type = 'regular' and b.archived_at is null
+                            and coalesce(b.is_active, true) and exists (select 1 from public.batch_week_times x where x.batch_id = b.id)
+                          order by b.parallel_of nulls first, b.created_at limit 1)), '[]'::jsonb))
+  from public.course_intakes i where i.id = any(p_intakes) and i.id in (select public.course_intake_offered(i.course_id))), '{}'::jsonb);
+end $function$;
+
 -- a new cohort from Cohorts: its Regular batch's week entered on the form (exactly the side's hours), used when the batch is made
 create or replace function public.cohort_group_create_week(p_course text, p_calendar text, p_start date, p_name text, p_capacity integer,
   p_override_reason text, p_week jsonb) returns jsonb
@@ -899,7 +915,7 @@ begin
   || E'        from public.cms_courses c\n'
   || E'       where c.voe_weekly_hours is null and exists (select 1 from public.course_voe_units x where x.course_id = c.id) and public.course_side_offered(c.id, ''voe'')) z;\n'
   || E'    if v_n > 0 then items := items || jsonb_build_object(''key'', ''noWeeklyHours'', ''level'', ''soon'', ''count'', v_n, ''title'', ''Courses without VoE hours a week'',\n'
-  || E'      ''detail'', ''Set the VoE hours a week in the Master VoE calendar.'', ''sample'', v_s, ''action'', ''Open course'', ''to'', ''/admin/lms/courses''); end if;\n', 'dashboard');
+  || E'      ''detail'', ''Set the VoE hours a week in the Master VoE calendar.'', ''sample'', v_s, ''action'', ''Open the VoE calendar'', ''to'', ''/admin/lms/master-calendar?load=voe''); end if;\n', 'dashboard');
  execute d;
  d := pg_get_functiondef('public.axcelerate_setup_courses()'::regprocedure);
  d := pg_temp.who_patch(d, E'exists (select 1 from public.course_master_weeks m where m.course_id = c.id and m.calendar = ''coe'' and m.unit_id is null)', E'true', 'ax coe weekly');

@@ -16,7 +16,7 @@ import { Modal } from "@/pages/admin/components/ui";
 import { timesOnlyAvailability, toMin, useWeekAvailability, weekHours, weekProblems, WEEK_DAYS, type Reserved, type WeekRow } from "@/pages/admin/lib/weekClasses";
 
 interface WeekSession { weekday: number; startTime: string; endTime: string; type: WeekRow["type"]; roomId: string | null; room: string | null; trainerId: string | null; trainer: string | null; unitCode?: string }
-interface BatchWeek { batchId: string; type: string; editable: boolean; active: boolean; calendar: "coe" | "voe" | null; sessions: WeekSession[] }
+interface BatchWeek { batchId: string; type: string; editable: boolean; active: boolean; calendar: "coe" | "voe" | null; weeklyHours?: number | null; sessions: WeekSession[] }
 
 const KIND: Record<string, string> = { theory: "Theory", practical: "Practical", assessment: "Assessment" };
 const clock = (t: string) => { const m = toMin(t); const h = Math.floor(m / 60), mm = m % 60; return `${h % 12 || 12}${mm ? `:${String(mm).padStart(2, "0")}` : ""} ${h < 12 ? "am" : "pm"}`; };
@@ -79,7 +79,8 @@ export default function BatchWeekPanel({ batchId, canManage, end, onSaved, hideR
   const bookings = useWeekAvailability(draft ?? [], draft ? from : "", end ?? "", [], own);
   const av = timesOnlyAvailability(bookings, draft ?? []);
   const problems = draft ? weekProblems(draft, av, true) : [];
-  const target = data?.calendar ? LOAD_HOURS[data.calendar] : null;
+  // WEEKLY-HOURS-ONLY (owner 2026-12-12): a Regular or PreReq batch's week adds up to exactly its side's hours (batch_week_get weeklyHours).
+  const target = data?.weeklyHours != null ? Number(data.weeklyHours) : data?.calendar ? LOAD_HOURS[data.calendar] : null;
 
   const save = async () => {
     if (!draft) return;
@@ -95,11 +96,12 @@ export default function BatchWeekPanel({ batchId, canManage, end, onSaved, hideR
 
   if (!data) return error ? <p role="alert" className="text-sm text-red-700">{error}</p> : <LoadingState variant="table" rows={4} columns={6} label="Loading the week" />;
   const total = (draft ? weekHours(draft) : data.sessions.reduce((n, s) => n + hoursOf(s), 0));
-  const perUnit = data.type !== "regular";
+  const perUnit = data.type === "catch_up";
   // COE-WEEK-CAP (owner, 2026-12-04: "we can't allow 24 hrs at all anywhere for a CoE week"): a CoE week over 20 h is shown red and is not saved
   // (the database refuses it too, intake_class_times_coe_cap).
   // rule-policy: technical coe-week-cap 2026-12-04 owner (COE-WEEK-CAP): a CoE week is lms.coe_weekly_study_hours (20) h at most; checked again by the database.
-  const over = data.calendar === "coe" && target != null && total > target + 0.001;
+  const over = target != null && total > target + 0.001;
+  const off = !perUnit && target != null && Math.abs(total - target) > 0.01;
   return <div className="space-y-3">
     {!hideResources && (data.calendar === "coe" || data.calendar === "voe") ? <BatchResourcesPanel batchId={batchId} canManage={canManage} onChanged={() => { void load(); void onSaved?.(); }} /> : null}
     {planner ? <>
@@ -110,7 +112,7 @@ export default function BatchWeekPanel({ batchId, canManage, end, onSaved, hideR
     {planner ? null : <>
     <div className="flex flex-wrap items-center gap-x-4 gap-y-2 rounded-lg border border-background-200 bg-background-100/60 px-3 py-2 text-sm">
       {/* // rule-policy: technical batch-week-detail 2026-12-02 owner (BATCH-WEEK-DETAIL): the week's hours, shown only; the server checks what the master needs. */}
-      {!perUnit ? <span className={over ? "font-semibold text-red-700" : total === target ? "font-semibold text-green-800" : "font-semibold text-foreground-900"}>{Math.round(total * 100) / 100} h a week{target ? ` (${data.calendar === "coe" ? `CoE ${target} h at most` : `VoE ${target} h`})` : ""}{over ? ` · ${total - target} h too many: take classes off before saving` : ""}</span>
+      {!perUnit ? <span className={over ? "font-semibold text-red-700" : total === target ? "font-semibold text-green-800" : "font-semibold text-foreground-900"}>{Math.round(total * 100) / 100} h a week{target != null ? ` (exactly ${target} h)` : ""}{over ? ` · ${Math.round((total - target) * 100) / 100} h too many` : off ? ` · ${Math.round((target - total) * 100) / 100} h short` : ""}</span>
         : <span className="text-foreground-700">This batch&rsquo;s classes are set per unit; this is their weekly pattern.</span>}
       {canManage && data.editable && !draft ? <button type="button" disabled={!data.active} title={data.active ? "Change days, times, rooms and trainers; add or remove classes" : "Resume the batch first"}
         onClick={() => { setNotice(""); setError(""); setDraft(data.sessions.map((s) => ({ weekday: s.weekday, start: s.startTime, end: s.endTime, type: s.type, roomId: s.roomId ?? "", trainerId: s.trainerId ?? "" }))); }}
@@ -145,14 +147,14 @@ export default function BatchWeekPanel({ batchId, canManage, end, onSaved, hideR
         </section>;
       })}
     </div> : draft ? <>
-      <p className="rounded-lg border border-amber-200 bg-amber-50 p-2.5 text-xs text-amber-900">Changing this week changes the course&rsquo;s {data.calendar === "voe" ? "VoE" : "CoE"} week: the Regular batch&rsquo;s classes are laid out again from tomorrow. Today&rsquo;s and past classes, hand-changed ones and attendance stay.</p>
+      <p className="rounded-lg border border-amber-200 bg-amber-50 p-2.5 text-xs text-amber-900">Changing this week changes this batch only: its classes are laid out again from tomorrow inside the master unit dates (no class in a term break or on a public holiday). Today&rsquo;s and past classes, hand-changed ones and attendance stay.</p>
       {/* // rule-policy: technical week-no-hours-no-add 2026-12-07 owner (WEEK-NO-HOURS-NO-ADD): + is off when the CoE week has no hours left (COE-WEEK-CAP); no configurable value. */}
       <WeekClassesTable course={{ batchId }} week={draft} onChange={setDraft} av={av} disabled={saving} timesOnly
-        noAdd={data.calendar === "coe" && target != null && total >= target - 0.001 ? `No hours left: a CoE week is ${target} h at most and this week has ${Math.round(total * 100) / 100} h. Shorten or remove a session first.` : ""} />
+        noAdd={target != null && total >= target - 0.001 ? `No hours left: this week needs exactly ${target} h and has ${Math.round(total * 100) / 100} h. Shorten or remove a session first.` : ""} />
       {problems.length ? <ul className="list-disc rounded-lg border border-amber-200 bg-amber-50 py-2 pl-8 pr-3 text-xs text-amber-900">{problems.map((p) => <li key={p}>{p}</li>)}</ul> : null}
       <div className="flex flex-wrap items-center justify-end gap-2">
         <button type="button" disabled={saving} onClick={() => { setDraft(editsHere && data ? fromSaved(data) : null); setError(""); }} className="rounded-md border border-background-300 bg-background-50 px-3 py-1.5 text-sm font-semibold text-foreground-800 hover:bg-background-100">{editsHere ? "Undo changes" : "Cancel"}</button>
-        <button type="button" disabled={saving || !draft.length || problems.length > 0 || over} title={over ? `A CoE week is ${target} h at most` : undefined} onClick={() => void save()}
+        <button type="button" disabled={saving || !draft.length || problems.length > 0 || over || (!perUnit && target != null && Math.abs(weekHours(draft) - target) > 0.01)} title={target != null ? `The week must add up to exactly ${target} h` : undefined} onClick={() => void save()}
           className="rounded-md bg-primary-600 px-3 py-1.5 text-sm font-semibold text-white hover:bg-primary-700 disabled:opacity-50">{saving ? "Saving…" : "Save the week"}</button>
       </div>
     </> : <>

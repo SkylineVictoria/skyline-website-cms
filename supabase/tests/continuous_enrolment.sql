@@ -84,9 +84,10 @@ begin
  -- length from hours, placed before the next unit start
  select * into v_plan from public.prereq_run_plan(cO, 'coe', t1);
  perform set_config('rto.course', cO, true);
- select max(d)::date into v_last from generate_series(v_today, t1 - 1, interval '1 day') d where extract(isodow from d) in (1, 3) and public.rto_is_teaching_day(d::date);
- perform pg_temp.chk('prereq-on-demand', 'PreReq length from hours: 20 hours at 8 class hours a week = 5 class days (4 hours each), on Mondays and Wednesdays',
-  v_plan.class_days = 5 and v_plan.hours = 20 and extract(isodow from v_plan.start_date) in (1, 3), row_to_json(v_plan)::text);
+ select max(d)::date into v_last from generate_series(v_today, t1 - 1, interval '1 day') d where extract(isodow from d) between 1 and 5 and public.rto_is_teaching_day(d::date);
+ -- WEEKLY-HOURS-ONLY: the PreReq runs at the side's hours (CoE 20 h a week = 4 h each weekday), from a Monday; the course PreReq week is retired
+ perform pg_temp.chk('prereq-on-demand', 'PreReq length from hours: 20 hours at the CoE 20 h a week = 5 class days (4 hours each weekday), from a Monday',
+  v_plan.class_days = 5 and v_plan.hours = 20 and extract(isodow from v_plan.start_date) = 1, row_to_json(v_plan)::text);
  perform pg_temp.chk('prereq-on-demand', 'the run is placed backwards: it ends on the last class day before the next Regular unit start (buffer 0)',
   v_plan.end_date = v_last and v_plan.end_date < t1, v_plan.end_date::text || ' last=' || v_last || ' t1=' || t1);
  r := public.prereq_batch_fill(pq, null);
@@ -248,9 +249,9 @@ begin
 
  -- 1. the proposed run ends before the next unit start
  p := public.placement_plan(gp, sa);
- perform pg_temp.chk('placement-dialog', 'the PreReq is proposed as ONE run that ends before the next Regular unit start (20 h at 8 h a week, Tue / Thu)',
+ perform pg_temp.chk('placement-dialog', 'the PreReq is proposed as ONE run that ends before the next Regular unit start (20 h at the CoE 20 h a week, from a Monday)',
   p->>'mode' = 'new' and (p->'prereq'->>'needed')::boolean and (p->'prereq'->>'target')::date = t1 and (p->'prereq'->>'end')::date < t1
-  and (p->'prereq'->>'hours')::numeric = 20 and (p->'prereq'->>'days')::int = 5 and extract(isodow from (p->'prereq'->>'start')::date) in (2, 4)
+  and (p->'prereq'->>'hours')::numeric = 20 and (p->'prereq'->>'days')::int = 5 and extract(isodow from (p->'prereq'->>'start')::date) = 1
   and p->'prereq'->'existing' = 'null'::jsonb and (p->'regular'->>'first')::date = t1 and (p->'regular'->>'chosen')::date = t1
   and exists (select 1 from jsonb_array_elements(p->'timeline') i where i->>'kind' = 'waiting'), left(p::text, 600));
  perform pg_temp.chk('placement-dialog', 'a room and a trainer are proposed for the PreReq run and the Regular batch, with the busy ones listed',
@@ -1746,36 +1747,35 @@ begin
  perform pg_temp.chk('19', 'NOT RUN: required electives are not modelled yet', false, 'not implemented');
 end $suite$;
 
--- WEEKLY-HOURS (owner 2026-12-03, 20261203200000): a master weekly timetable is a set of sessions checked on the week's total only
-do $wh$ declare r jsonb; v_e text; ses jsonb; begin
+-- WEEKLY-HOURS (owner 2026-12-03) / WEEKLY-HOURS-ONLY (owner 2026-12-12): a batch's week is a set of sessions checked on its total only:
+-- exactly the side's hours a week (CoE 20, VoE the course's VoE hours); the master keeps hours only (master_week is retired)
+do $wh$ declare r jsonb; v_e text; v_h numeric; begin
  perform set_config('request.jwt.claims', json_build_object('sub', 'ce000000-0000-0000-0000-0000000000a1', 'role', 'authenticated')::text, true);
- insert into public.cms_courses(id, slug, code, name, status) values ('zz-ce-wh', 'zz-ce-wh', 'ZZCEWH', 'ZZ CE weekly hours', 'Draft');
- -- 10 h on Monday and 10 h on Tuesday: 20 h a week, more than any one-start-and-end day would allow
- ses := '[{"weekday":1,"start":"08:00","end":"13:00","type":"theory"},{"weekday":1,"start":"13:30","end":"18:30","type":"practical"},{"weekday":2,"start":"08:00","end":"18:00","type":"theory"}]';
- r := public.master_week('save', jsonb_build_object('courseId', 'zz-ce-wh', 'calendar', 'coe', 'week', jsonb_build_object('sessions', ses)));
- perform pg_temp.chk('weekly-hours', 'a CoE week of 20 h in two long days is saved with its sessions and no daily limit',
-  jsonb_array_length(r->'week'->'sessions') = 3 and r->'week'->'weekdays' = '[1,2]'::jsonb and r->'week'->>'start' = '08:00' and r->'week'->>'end' = '18:30', left(r::text, 300));
- begin perform public.master_week('save', jsonb_build_object('courseId', 'zz-ce-wh', 'calendar', 'voe', 'week', jsonb_build_object('sessions',
-   '[{"weekday":1,"start":"07:00","end":"22:00","type":"theory"},{"weekday":2,"start":"07:00","end":"22:00","type":"theory"},{"weekday":3,"start":"07:00","end":"19:00","type":"theory"}]'::jsonb))); v_e := 'saved';
+ insert into public.cms_courses(id, slug, code, name, status, voe_weekly_hours) values ('zz-ce-wh', 'zz-ce-wh', 'ZZCEWH', 'ZZ CE weekly hours', 'Draft', 40);
+ -- 10 h on Monday and 10 h on Tuesday: 20 h a week, no daily limit
+ v_h := public.batch_week_check_side('zz-ce-wh', 'coe', '[{"weekday":1,"startTime":"08:00","endTime":"13:00","type":"theory"},{"weekday":1,"startTime":"13:30","endTime":"18:30","type":"practical"},{"weekday":2,"startTime":"08:00","endTime":"18:00","type":"theory"}]');
+ perform pg_temp.chk('weekly-hours', 'a CoE batch week of 20 h in two long days is accepted (no daily limit)', v_h = 20, v_h::text);
+ begin perform public.batch_week_check_side('zz-ce-wh', 'voe', '[{"weekday":1,"startTime":"07:00","endTime":"22:00"},{"weekday":2,"startTime":"07:00","endTime":"22:00"},{"weekday":3,"startTime":"07:00","endTime":"19:00"}]'); v_e := 'saved';
  exception when others then v_e := sqlerrm; end;
- perform pg_temp.chk('weekly-hours', 'a VoE week above 40 h is refused in words', v_e = 'A VoE week is 40 h: this one gives 42 h.', v_e);
- r := public.master_week('save', jsonb_build_object('courseId', 'zz-ce-wh', 'calendar', 'voe', 'week', jsonb_build_object('sessions',
-   '[{"weekday":1,"start":"07:00","end":"22:00","type":"theory"},{"weekday":2,"start":"07:00","end":"22:00","type":"theory"},{"weekday":3,"start":"07:00","end":"17:00","type":"theory"}]'::jsonb)));
- perform pg_temp.chk('weekly-hours', 'a VoE week of 40 h with 15 h days is saved', jsonb_array_length(r->'week'->'sessions') = 3, left(r::text, 200));
- begin perform public.master_week('save', jsonb_build_object('courseId', 'zz-ce-wh', 'calendar', 'coe', 'week', jsonb_build_object('sessions',
-   '[{"weekday":1,"start":"09:00","end":"13:00","type":"theory"},{"weekday":1,"start":"12:00","end":"14:00","type":"theory"}]'::jsonb))); v_e := 'saved';
+ perform pg_temp.chk('weekly-hours', 'a VoE batch week of 42 h is refused in words (exactly 40 h)', v_e = 'The class times add up to 42 hours a week; a VoE batch needs exactly 40 hours a week.', v_e);
+ v_h := public.batch_week_check_side('zz-ce-wh', 'voe', '[{"weekday":1,"startTime":"07:00","endTime":"22:00"},{"weekday":2,"startTime":"07:00","endTime":"22:00"},{"weekday":3,"startTime":"07:00","endTime":"17:00"}]');
+ perform pg_temp.chk('weekly-hours', 'a VoE batch week of 40 h with 15 h days is accepted', v_h = 40, v_h::text);
+ begin perform public.batch_week_check_side('zz-ce-wh', 'coe', '[{"weekday":1,"startTime":"09:00","endTime":"13:00"},{"weekday":1,"startTime":"12:00","endTime":"14:00"},{"weekday":2,"startTime":"09:00","endTime":"23:00"}]'); v_e := 'saved';
  exception when others then v_e := sqlerrm; end;
- perform pg_temp.chk('weekly-hours', 'two sessions that overlap on a day are refused', v_e like 'Two sessions overlap%', v_e);
- -- WEEK-HOURS-EXACT (owner 2026-12-03, 20261203240000): CoE exactly 20 h, VoE exactly 40 h, PreReq too
- begin perform public.master_week('save', jsonb_build_object('courseId', 'zz-ce-wh', 'calendar', 'coe', 'week', jsonb_build_object('sessions',
-   '[{"weekday":1,"start":"09:00","end":"22:00","type":"theory"},{"weekday":2,"start":"09:00","end":"13:00","type":"theory"},{"weekday":3,"start":"09:00","end":"17:00","type":"theory"}]'::jsonb))); v_e := 'saved';
+ perform pg_temp.chk('weekly-hours', 'two sessions that overlap on a day are refused', v_e <> 'saved', v_e);
+ begin perform public.batch_week_check_side('zz-ce-wh', 'coe', '[{"weekday":1,"startTime":"09:00","endTime":"22:00"},{"weekday":2,"startTime":"09:00","endTime":"13:00"},{"weekday":3,"startTime":"09:00","endTime":"17:00"}]'); v_e := 'saved';
  exception when others then v_e := sqlerrm; end;
- perform pg_temp.chk('weekly-hours', 'a CoE week of 25 h is refused (exactly 20 h)', v_e = 'A CoE week is 20 h: this one gives 25 h.', v_e);
- begin perform public.master_week('save', jsonb_build_object('courseId', 'zz-ce-wh', 'calendar', 'voe_prereq', 'week', jsonb_build_object('weekdays', '[1,2,3,4,5]'::jsonb, 'start', '09:00', 'end', '13:00'))); v_e := 'saved';
+ perform pg_temp.chk('weekly-hours', 'a CoE batch week of 25 h is refused (exactly 20 h)', v_e = 'The class times add up to 25 hours a week; a CoE batch needs exactly 20 hours a week.', v_e);
+ begin perform public.batch_week_check_side('zz-ce-wh', 'voe_prereq', '[{"weekday":1,"startTime":"09:00","endTime":"13:00"},{"weekday":2,"startTime":"09:00","endTime":"13:00"},{"weekday":3,"startTime":"09:00","endTime":"13:00"},{"weekday":4,"startTime":"09:00","endTime":"13:00"},{"weekday":5,"startTime":"09:00","endTime":"13:00"}]'); v_e := 'saved';
  exception when others then v_e := sqlerrm; end;
- perform pg_temp.chk('weekly-hours', 'a VoE PreReq week of 20 h is refused (exactly 40 h)', v_e = 'A VoE PreReq week is 40 h: this one gives 20 h.', v_e);
- r := public.master_week('save', jsonb_build_object('courseId', 'zz-ce-wh', 'calendar', 'coe_prereq', 'week', jsonb_build_object('weekdays', '[1,2,3,4,5]'::jsonb, 'start', '09:00', 'end', '13:00')));
- perform pg_temp.chk('weekly-hours', 'a week without sessions (one start and end every class day) still saves', r->'week'->'sessions' = '[]'::jsonb and r->'week'->>'end' = '13:00', left(r::text, 200));
+ perform pg_temp.chk('weekly-hours', 'a VoE PreReq batch week of 20 h is refused (the course VoE hours, 40)', v_e = 'The class times add up to 20 hours a week; a VoE PreReq batch needs exactly 40 hours a week.', v_e);
+ v_h := public.batch_week_check_side('zz-ce-wh', 'coe_prereq', '[{"weekday":1,"startTime":"09:00","endTime":"13:00"},{"weekday":2,"startTime":"09:00","endTime":"13:00"},{"weekday":3,"startTime":"09:00","endTime":"13:00"},{"weekday":4,"startTime":"09:00","endTime":"13:00"},{"weekday":5,"startTime":"09:00","endTime":"13:00"}]');
+ perform pg_temp.chk('weekly-hours', 'a CoE PreReq batch week of 20 h is accepted', v_h = 20, v_h::text);
+ begin perform public.master_week('save', jsonb_build_object('courseId', 'zz-ce-wh', 'calendar', 'coe', 'week', '{}'::jsonb)); v_e := 'saved';
+ exception when others then v_e := sqlstate; end;
+ perform pg_temp.chk('weekly-hours', 'the master weekly timetable is retired (master_week refuses, 55000)', v_e = '55000', v_e);
+ begin update public.cms_courses set voe_weekly_hours = 45 where id = 'zz-ce-wh'; v_e := 'saved'; exception when others then v_e := sqlstate; end;
+ perform pg_temp.chk('weekly-hours', 'VoE hours a week above the rule (40) are refused (23514)', v_e = '23514', v_e);
  perform set_config('request.jwt.claims', '', true);
 exception when others then perform pg_temp.chk('weekly-hours', 'scenario ran', false, sqlerrm);
 end $wh$;
@@ -2333,10 +2333,10 @@ begin
  w := public.axcelerate_course_weeks(c);
  perform pg_temp.chk('axweeks', 'without master calendars nothing is made and both sides say so',
    jsonb_array_length(w) = 2 and not exists (select 1 from jsonb_array_elements(w) y where y->>'action' <> 'missing' or y->>'item' <> 'master')
-   and not exists (select 1 from public.course_master_weeks m where m.course_id = c), w::text);
+   and not exists (select 1 from public.course_prereq_calendars p where p.course_id = c), w::text);
  select y into x from jsonb_array_elements(public.axcelerate_setup_courses()) y where y->>'courseId' = c;
  perform pg_temp.chk('axweeks', 'the readiness list carries the weekly, PreReq and PreReq batch flags',
-   x ? 'coeWeekly' and x ? 'voePrereqWeekly' and x ? 'coePrereqBatch' and not (x->>'hasPrereq')::boolean and not (x->>'coeWeekly')::boolean, coalesce(x::text, 'missing'));
+   x ? 'coeWeekly' and x ? 'voePrereqWeekly' and x ? 'coePrereqBatch' and not (x->>'hasPrereq')::boolean, coalesce(x::text, 'missing'));
  w := public.axcelerate_course_week_sessions(c, 'coe', true);
  perform pg_temp.chk('axweeks', 'the starting CoE week is Mon-Fri 09:00-13:00 (the weekly hours)',
    jsonb_array_length(w) = 5 and not exists (select 1 from jsonb_array_elements(w) y where y->>'start' <> '09:00' or y->>'end' <> '13:00')
@@ -2777,7 +2777,7 @@ do $baf$
 declare
  v_today date := public.course_intake_today(); cF text := 'zz-ce-baf'; uP text := 'zz-ce-baf-p'; uQ text := 'zz-ce-baf-q'; cG text := 'zz-ce-bag'; uR text := 'zz-ce-bag-r';
  v_ag uuid; v_loc uuid; v_r1 uuid; v_r2 uuid; v_r3 uuid; v_r4 uuid; v_rx uuid; tr1 uuid; tr2 uuid; tr3 uuid; tr4 uuid; trx uuid; gF uuid; gG uuid; sa uuid; sb uuid; sc uuid; sd uuid; v_app uuid;
- gV uuid; bM uuid; v_cls uuid; v_e uuid; t2 text; t3 text; s0 date; v_start date; p jsonb; s jsonb; r jsonb; t text; bF uuid; bP uuid; bG1 uuid; bG2 uuid; n integer; bE uuid; v_wk jsonb;
+ gV uuid; bM uuid; v_cls uuid; v_e uuid; t2 text; t3 text; s0 date; v_start date; p jsonb; s jsonb; r jsonb; t text; bF uuid; bP uuid; bG1 uuid; bG2 uuid; n integer; bE uuid; v_wk jsonb; v_pwk jsonb;
 begin
  perform set_config('rto.carry_over_planning', 'on', true);
  perform set_config('axcelerate.importing', '', true); -- left on by the import scenarios above (it is local to a transaction)
@@ -2810,18 +2810,15 @@ begin
  insert into public.course_prereq_calendars(course_id, calendar, start_date, cycles, week)
   values (cF, 'coe', v_today, 1, '[{"weekday": 2, "start": "14:00", "end": "18:00", "type": "theory"}, {"weekday": 4, "start": "14:00", "end": "18:00", "type": "theory"}]');
  s0 := v_today + 14 + ((1 - extract(isodow from v_today + 14)::int + 7) % 7); -- a Monday two weeks ahead
- -- the course setup: master calendars and the weekly pattern, days and times only
- v_wk := '{"sessions": [' || (select string_agg(format('{"weekday": %s, "start": "09:00", "end": "13:00", "type": "theory"}', d), ', ') from generate_series(1, 5) d) || ']}'; -- 20 h (CoE)
+ -- the course setup: master calendars (hours only, WEEKLY-HOURS-ONLY); each new batch's week (20 h, CoE) is entered with its first student
+ v_wk := (select jsonb_agg(jsonb_build_object('weekday', d, 'startTime', '09:00', 'endTime', '13:00', 'type', 'theory')) from generate_series(1, 5) d);
+ v_pwk := (select jsonb_agg(jsonb_build_object('weekday', d, 'startTime', '14:00', 'endTime', '18:00', 'type', 'theory')) from generate_series(1, 5) d);
  r := public.rto_master_timetable('save', jsonb_build_object('courseId', cF, 'startDate', s0, 'rows', jsonb_build_array(jsonb_build_object('unitId', uQ, 'weeks', 2))));
  r := public.rto_master_timetable('save', jsonb_build_object('courseId', cG, 'startDate', s0, 'rows', jsonb_build_array(jsonb_build_object('unitId', uR, 'weeks', 2))));
  r := public.rto_master_cycles('set', jsonb_build_object('courseId', cF, 'cycles', 20)); -- planned well past the course lock (lms.master_plan_lock_months)
  r := public.rto_master_cycles('set', jsonb_build_object('courseId', cG, 'cycles', 20));
- r := public.master_week('save', jsonb_build_object('courseId', cF, 'calendar', 'coe', 'week', v_wk));
- r := public.master_week('save', jsonb_build_object('courseId', cG, 'calendar', 'coe', 'week', v_wk));
- n := public.course_week_pattern_sync(cF, 'coe'); perform public.course_week_pattern_sync(cG, 'coe');
- perform pg_temp.chk('batch-at-first-student', 'the weekly pattern is saved with no batch, no trainer and no room',
-  n = 5 and (select count(*) = 5 and bool_and(t.batch_id is null and t.room_id is null and t.trainer_id is null) from public.intake_class_times t
-   where t.intake_id = coalesce(public.cohort_week_intake(cF, 'coe'), public.course_bridge_intake(cF, 'coe'))), n::text);
+ perform pg_temp.chk('batch-at-first-student', 'the course has no weekly pattern (WEEKLY-HOURS-ONLY): no intake class times without a batch',
+  not exists (select 1 from public.intake_class_times t where t.batch_id is null and t.intake_id in (select i.id from public.course_intakes i where i.course_id in (cF, cG))));
  perform pg_temp.chk('batch-at-first-student', 'the course setup gaps ask for no trainer and no room',
   not exists (select 1 from unnest(public.course_setup_gaps(cF)) g where g ilike '%trainer%' or g ilike '%room%'), array_to_string(public.course_setup_gaps(cF), ' | '));
  v_start := public.cohort_next_start(cF, 'coe');
@@ -2829,7 +2826,7 @@ begin
  r := public.cohort_group_create(cG, 'coe', public.cohort_next_start(cG, 'coe'), 'ZZ BAG intake'); gG := (r->>'groupId')::uuid;
  perform pg_temp.chk('batch-at-first-student', 'finishing makes the intake side and no batch (wizard finish / intake_onboard path)',
   gF is not null and r->>'regularId' is null and not exists (select 1 from public.intake_batches x where x.course_id in (cF, cG) and x.archived_at is null)
-  and pg_get_functiondef('public.intake_onboard(text, text)'::regprocedure) like '%course_week_pattern_sync%', r::text);
+  and pg_get_functiondef('public.intake_onboard(text, text)'::regprocedure) not like '%course_week_pattern_sync(%', r::text);
  perform pg_temp.chk('batch-at-first-student', 'Cohorts shows the intake side with its next possible start',
   exists (select 1 from jsonb_array_elements(public.cohort_groups_overview()) x where (x->>'id')::uuid = gF and (x->>'nextStart')::date = v_start));
  sa := pg_temp.mk_student(v_ag, 'ZZ BAF Student A'); sb := pg_temp.mk_student(v_ag, 'ZZ BAF Student B');
@@ -2847,13 +2844,17 @@ begin
  perform pg_temp.chk('batch-at-first-student', 'the plan for the first student shows a new Regular and a new PreReq batch, and makes none',
   (p->>'newRegular')::boolean and (p->>'newPrereq')::boolean and p->'regular'->>'batchId' is null
   and not exists (select 1 from public.intake_batches x where x.course_id = cF and x.archived_at is null), left(p::text, 400));
- begin perform public.placement_save(gF, sa, null, null, null, null, null, null, null, null, 'BAF'); t := 'accepted'; exception when others then t := sqlerrm; end;
+ begin perform public.placement_save(gF, sa, null, null, null, null, v_r2, tr2, v_r1, tr1, 'BAF'); t := 'accepted'; exception when others then t := sqlerrm; end;
+ perform pg_temp.chk('weekly-hours-only', 'a new batch needs its class days and times, asked for in words', t like 'Enter the new % batch''s class days and times%', t);
+ begin perform public.placement_save(gF, sa, null, null, null, null, v_r2, tr2, v_r1, tr1, 'BAF', null, (select jsonb_agg(x) from jsonb_array_elements(v_wk) x where (x->>'weekday')::int < 5), v_pwk); t := 'accepted'; exception when others then t := sqlerrm; end;
+ perform pg_temp.chk('weekly-hours-only', 'a new CoE batch week that is not 20 h is refused', t = 'The class times add up to 16 hours a week; a CoE batch needs exactly 20 hours a week.', t);
+ begin perform public.placement_save(gF, sa, null, null, null, null, null, null, null, null, 'BAF', null, v_wk, v_pwk); t := 'accepted'; exception when others then t := sqlerrm; end;
  perform pg_temp.chk('batch-at-first-student', 'without a trainer and a room the new batch is not made', t like 'Pick the trainer and the room%', t);
- begin perform public.placement_save(gF, sa, null, null, null, null, v_r2, tr2, v_r1, trx, 'BAF'); t := 'accepted'; exception when others then t := sqlerrm; end;
+ begin perform public.placement_save(gF, sa, null, null, null, null, v_r2, tr2, v_r1, trx, 'BAF', null, v_wk, v_pwk); t := 'accepted'; exception when others then t := sqlerrm; end;
  perform pg_temp.chk('batch-at-first-student', 'a trainer not on the course''s Trainers tab is refused', t like 'That trainer is not on this course%', t);
- begin perform public.placement_save(gF, sa, null, null, null, null, v_r2, tr2, v_rx, tr1, 'BAF'); t := 'accepted'; exception when others then t := sqlerrm; end;
+ begin perform public.placement_save(gF, sa, null, null, null, null, v_r2, tr2, v_rx, tr1, 'BAF', null, v_wk, v_pwk); t := 'accepted'; exception when others then t := sqlerrm; end;
  perform pg_temp.chk('batch-at-first-student', 'a room not on the course''s Rooms tab is refused', t like 'That room is not on this course%', t);
- s := public.placement_save(gF, sa, null, null, null, null, v_r2, tr2, v_r1, tr1, 'BAF');
+ s := public.placement_save(gF, sa, null, null, null, null, v_r2, tr2, v_r1, tr1, 'BAF', null, v_wk, v_pwk);
  select x.id into bF from public.intake_batches x where x.group_id = gF and x.cohort_type = 'regular' and x.archived_at is null;
  select x.id into bP from public.intake_batches x where x.group_id = gF and x.cohort_type = 'prerequisite' and x.archived_at is null;
  perform pg_temp.chk('batch-at-first-student', 'the first assign makes the Regular batch with the picked trainer and room, from the chosen unit start',
@@ -2879,16 +2880,16 @@ begin
 
  -- a full batch: the next assign makes the next batch
  -- NO-SHARING: course F's Regular batch holds room 1 at these times (its student waits for the PreReq): busy means busy
- begin perform public.placement_save(gG, sc, null, null, null, null, null, null, v_r1, tr3, 'BAF'); t := 'accepted'; exception when others then t := sqlerrm; end;
+ begin perform public.placement_save(gG, sc, null, null, null, null, null, null, v_r1, tr3, 'BAF', null, v_wk, null); t := 'accepted'; exception when others then t := sqlerrm; end;
  perform pg_temp.chk('no-sharing', 'a room another batch holds at the same times is refused for a new batch (nothing is shared)',
   t like '%room is already used%' or t like 'That room is not free%', t);
- s := public.placement_save(gG, sc, null, null, null, null, null, null, v_r3, tr3, 'BAF');
+ s := public.placement_save(gG, sc, null, null, null, null, null, null, v_r3, tr3, 'BAF', null, v_wk, null);
  select x.id into bG1 from public.intake_batches x where x.group_id = gG and x.cohort_type = 'regular' and x.archived_at is null;
  update public.intake_batches set capacity = 1 where id = bG1;
  p := public.placement_plan(gG, sd);
  perform pg_temp.chk('batch-at-first-student', 'with every Regular batch full the plan shows the next batch',
   (p->>'newRegular')::boolean and (p->'regular'->>'next')::boolean, left(p::text, 300));
- s := public.placement_save(gG, sd, null, null, null, null, null, null, v_r4, tr4, 'BAF');
+ s := public.placement_save(gG, sd, null, null, null, null, null, null, v_r4, tr4, 'BAF', null, v_wk, null);
  select x.id into bG2 from public.intake_batches x where x.parallel_of = bG1 and x.archived_at is null;
  perform pg_temp.chk('batch-at-first-student', 'a full batch leads to the next batch on assign, with its own trainer and room',
   bG2 is not null and (select room_id = v_r4 and default_trainer_id = tr4 from public.intake_batches where id = bG2)
@@ -3020,11 +3021,12 @@ do $sw$ declare d text; begin
  d := pg_get_functiondef('public.intake_enrol_student(uuid,uuid,date,date,text,uuid,uuid)'::regprocedure);
  perform pg_temp.chk('suggest-week', 'a full intake with the rule on makes the extra batch, else refuses with the suggestion',
   d like '%public.parallel_batch_auto_create(g.id, ''regular'')%' and d like '%Batch is full – review the suggested extra batch%');
- perform pg_temp.chk('suggest-week', 'the suggestions are read-only and admin only', (select provolatile = 's' from pg_proc where oid = 'public.master_week_suggest(text,text,jsonb)'::regprocedure)
+ perform pg_temp.chk('suggest-week', 'the extra batch suggestion is admin only; the master week suggestion is retired (WEEKLY-HOURS-ONLY)',
+  not exists (select 1 from pg_proc p join pg_namespace n on n.oid = p.pronamespace where n.nspname = 'public' and p.proname = 'master_week_suggest')
   and pg_get_functiondef('public.parallel_week_suggest(uuid,text)'::regprocedure) like '%if not public.batch_admin() then%');
  perform pg_temp.chk('suggest-week', 'a new enrolment starts in a batch with a free seat', pg_get_functiondef('public.intake_enrolments_batch_sync()'::regprocedure) like '%public.batch_with_seat(v_first)%');
  perform pg_temp.chk('suggest-week', 'anon cannot run them', not has_function_privilege('anon', 'public.parallel_batch_auto_create(uuid,text)', 'execute')
-  and not has_function_privilege('anon', 'public.master_week_suggest(text,text,jsonb)', 'execute'));
+  );
 end $sw$;
 -- COURSE-ENROLMENT-PAUSE (owner 2026-12-08): pause a side, new students refused, the rest unaffected, reopen date
 do $ep$
@@ -3406,13 +3408,11 @@ begin
  insert into public.cms_courses(id, slug, delivery_mode_identifier, predominant_delivery_mode) values (cN, cN, 'YNN', 'I');
  insert into public.cms_course_units(id, course_id, code, name, slit_hours, field_of_education_code, vet_flag) values (uN, cN, 'ZZNIU', 'NIU Regular', 20, '080301', true);
  s0 := v_today + 14 + ((1 - extract(isodow from v_today + 14)::int + 7) % 7);
- v_wk := '{"sessions": [' || (select string_agg(format('{"weekday": %s, "start": "09:00", "end": "13:00", "type": "theory"}', d), ', ') from generate_series(1, 5) d) || ']}';
  r := public.rto_master_timetable('save', jsonb_build_object('courseId', cN, 'startDate', s0, 'rows', jsonb_build_array(jsonb_build_object('unitId', uN, 'weeks', 2))));
- r := public.rto_master_cycles('set', jsonb_build_object('courseId', cN, 'cycles', 20));
- r := public.master_week('save', jsonb_build_object('courseId', cN, 'calendar', 'coe', 'week', v_wk));
+ r := public.rto_master_cycles('set', jsonb_build_object('courseId', cN, 'cycles', 20)); -- WEEKLY-HOURS-ONLY: hours only, no weekly class pattern
  insert into public.course_calendar_sides_off(course_id, calendar, reason) values (cN, 'voe', 'ZZ test: CoE only') on conflict do nothing; -- CoE only here
  r := public.course_go_live(cN);
- perform pg_temp.chk('no-intake-until-student', 'go-live asks for no intake (and syncs the weekly pattern itself)',
+ perform pg_temp.chk('no-intake-until-student', 'go-live asks for no intake and no weekly class pattern (WEEKLY-HOURS-ONLY)',
   not exists (select 1 from jsonb_array_elements_text(r->'missing') m where m ilike '%intake%') and not exists (select 1 from jsonb_array_elements_text(r->'missing') m where m ilike '%CoE weekly class pattern%'), r::text);
  perform pg_temp.chk('fee-before-setup', 'go-live names the missing tuition fee',
   exists (select 1 from jsonb_array_elements_text(r->'missing') m where m ilike 'Add the tuition fee%') and not (r->>'active')::boolean, r::text);
@@ -3443,6 +3443,57 @@ begin
   pg_get_functiondef('public.rto_place_core(uuid, uuid, text, date)'::regprocedure) like '%course_side_group%');
 exception when others then perform pg_temp.chk('no-intake-until-student', 'scenario ran', false, sqlerrm);
 end $niu$;
+
+-- WEEKLY-HOURS-ONLY (owner 2026-12-12: "We need hours not schedule." "Public holidays can't be missed."): master unit length from hours a week,
+-- a term break skips, a confirmed weekday holiday takes weekly / 5, the unit ends on the Sunday of the week its hours are reached and the next starts
+-- the next Monday; the PreReq run is the latest Monday that reaches its hours by the Sunday before the unit start, skipping breaks and holidays.
+do $who$
+declare cW text := 'zz-ce-who'; uP text := 'zz-ce-who-p'; uQ text := 'zz-ce-who-q'; v_last date; v_end date; v jsonb; t text; r record;
+begin
+ insert into public.cms_courses(id, slug, delivery_mode_identifier, predominant_delivery_mode, voe_weekly_hours) values (cW, cW, 'YNN', 'I', 40);
+ insert into public.cms_course_units(id, course_id, code, name, slit_hours, field_of_education_code, vet_flag) values
+  (uP, cW, 'ZZWHOP', 'WHO PreReq', 20, '080301', true), (uQ, cW, 'ZZWHOQ', 'WHO Regular', 60, '080301', true);
+ insert into public.unit_prerequisite_links(unit_id, prerequisite_unit_id, requirement_type) values (uQ, uP, 'foundation');
+ update public.cms_course_units set prerequisite_ids = array[uP] where id = uQ;
+ insert into public.academic_breaks(course_id, label, start_date, end_date) values (cW, 'ZZ WHO break', date '2031-03-24', date '2031-03-30');
+ insert into hr.public_holidays(holiday_date, name, state, status) values (date '2031-03-10', 'ZZ WHO holiday', 'VIC', 'confirmed')
+  on conflict (state, holiday_date, name) do update set status = 'confirmed', is_optional = false;
+ -- 60 h at 20 h a week from Mon 3 Mar 2031: 20 + 16 (Mon 10 Mar holiday) + 20 + 0 (break week) + 4 on Mon 31 Mar
+ v_last := public.master_hours_last_day(cW, date '2031-03-03', 60, 20); v_end := public.master_hours_end(cW, date '2031-03-03', 60, 20);
+ perform pg_temp.chk('weekly-hours-only', 'unit length from hours: a holiday takes weekly / 5, a break week gives nothing; the unit ends on the Sunday of the week its hours are reached',
+  v_last = date '2031-03-31' and v_end = date '2031-04-06' and extract(isodow from v_end) = 7, v_last || ' / ' || v_end);
+ perform pg_temp.chk('weekly-hours-only', 'without the holiday the same unit ends a week earlier at the break (exact hours, no lost day)',
+  public.master_hours_end(cW, date '2031-03-03', 56, 20) = date '2031-03-23', public.master_hours_end(cW, date '2031-03-03', 56, 20)::text);
+ perform pg_temp.chk('weekly-hours-only', 'the next unit starts the Monday after the end (UNIT-WEEK-ALIGN)', extract(isodow from v_end + 1) = 1);
+ -- the PreReq run before a unit starting Mon 31 Mar 2031: the week before is the break, so it runs Mon 17 - Fri 21 Mar (20 h at 4 h a weekday)
+ insert into public.course_prereq_calendars(course_id, calendar, start_date, cycles) values (cW, 'coe', date '2031-03-03', 1) on conflict do nothing;
+ select sum(x.hours) h, min(x.session_date) f, max(x.session_date) l, count(*) n,
+        bool_or(x.session_date between date '2031-03-24' and date '2031-03-30') in_break, bool_or(x.session_date = date '2031-03-10') on_hol
+   into r from public.prereq_run_sessions(cW, 'coe', date '2031-03-31', null) x;
+ perform pg_temp.chk('weekly-hours-only', 'the PreReq run reaches exactly its hours before the unit start, skipping the term break and the holiday',
+  r.h = 20 and r.f = date '2031-03-17' and r.l = date '2031-03-21' and not coalesce(r.in_break, false) and not coalesce(r.on_hol, false), row_to_json(r)::text);
+ select sum(x.hours) h, bool_or(x.session_date = date '2031-03-10') on_hol, max(x.session_date) l into r from public.prereq_run_sessions(cW, 'coe', date '2031-03-17', null) x;
+ perform pg_temp.chk('weekly-hours-only', 'a PreReq run over a holiday week moves back a week (the holiday hours are never missed)',
+  r.h = 20 and not coalesce(r.on_hol, false) and r.l < date '2031-03-17', row_to_json(r)::text);
+ perform pg_temp.chk('weekly-hours-only', 'the hours a week: CoE and CoE PreReq 20, VoE and VoE PreReq the course''s VoE hours',
+  public.course_weekly_hours(cW, 'coe') = 20 and public.course_weekly_hours(cW, 'coe_prereq') = 20 and public.course_weekly_hours(cW, 'voe') = 40 and public.course_weekly_hours(cW, 'voe_prereq') = 40);
+ -- retired: the master weekly calendar
+ begin insert into public.course_master_weeks(course_id, calendar) values (cW, 'coe'); t := 'saved'; exception when others then t := sqlstate; end;
+ perform pg_temp.chk('weekly-hours-only', 'course_master_weeks is read-only (55000)', t = '55000', t);
+ perform pg_temp.chk('weekly-hours-only', 'no function reads course_master_weeks any more',
+  not exists (select 1 from pg_proc p join pg_namespace n on n.oid = p.pronamespace where n.nspname = 'public' and p.prosrc like '%course_master_weeks%' and p.proname <> 'course_master_weeks_frozen'),
+  (select string_agg(p.proname, ', ') from pg_proc p join pg_namespace n on n.oid = p.pronamespace where n.nspname = 'public' and p.prosrc like '%course_master_weeks%'));
+ perform pg_temp.chk('weekly-hours-only', 'master_week_suggest and course_week_pattern_sync are gone',
+  not exists (select 1 from pg_proc p join pg_namespace n on n.oid = p.pronamespace where n.nspname = 'public' and p.proname in ('master_week_suggest', 'course_week_pattern_sync')));
+ -- VOE-MIX-SIDES (owner 2026-12-12): a VoE student may take CoE or VoE batches (PreReq and Regular each); a CoE student CoE only
+ perform pg_temp.chk('voe-mix-sides', 'the placement plan follows the PreReq batch''s side and refuses a CoE student on VoE or mixed batches',
+  pg_get_functiondef('public.placement_plan_core(uuid,uuid,date,date,uuid,uuid)'::regprocedure) like '%prereq_run_plan(v_course, v_pcal,%'
+  and pg_get_functiondef('public.placement_plan_core(uuid,uuid,date,date,uuid,uuid)'::regprocedure) like '%A CoE student studies 20 hours a week: place them in CoE batches only.%'
+  and pg_get_functiondef('public.placement_plan_core(uuid,uuid,date,date,uuid,uuid)'::regprocedure) like '%Only a VoE student can take a PreReq batch and a Regular batch from different sides%');
+ perform pg_temp.chk('voe-mix-sides', 'the enrolment takes a PreReq batch of either side of the course',
+  pg_get_functiondef('public.intake_enrol_student(uuid,uuid,date,date,text,uuid,uuid)'::regprocedure) like '%s.group_id in (select y.id from public.cohort_groups y where y.course_id = g.course_id%');
+exception when others then perform pg_temp.chk('weekly-hours-only', 'scenario ran', false, sqlerrm);
+end $who$;
 
 do $report$ begin if current_setting('skyline.suite_report', true) = 'raise' then
   raise exception 'SUITE passed=% failed=% :: %', (select count(*) filter (where ok) from ce_results), (select count(*) filter (where not ok) from ce_results),

@@ -367,7 +367,7 @@ async function up() {
 
   console.log(`Starting a fresh lab stack in ${WORK} (this replays every migration)...`);
   const start = supabase(["start", "-x", EXCLUDE]);
-  if (start.code !== 0) { console.error(start.out.split(/\r?\n/).slice(-40).join("\n")); throw new Error("supabase start failed"); }
+  if (start.code !== 0) { const lines = start.out.split(/\r?\n/); console.error([...lines.filter((l) => /ERROR|SQLSTATE|Applying migration/.test(l)).slice(-12), "...", ...lines.slice(-40)].join("\n")); throw new Error("supabase start failed"); }
   const status = supabase(["status", "-o", "env"]);
   const env = Object.fromEntries([...status.out.matchAll(/^([A-Z_]+)="?([^"\r\n]*)"?$/gm)].map((m) => [m[1], m[2]]));
   const lab = { apiUrl: env.API_URL, anonKey: env.ANON_KEY, serviceKey: env.SERVICE_ROLE_KEY, mailUrl: env.INBUCKET_URL || env.MAILPIT_URL || `http://127.0.0.1:${PORTS.mail}`, dbContainer: DB_CONTAINER, site: SITE };

@@ -435,7 +435,7 @@ export default function AddUnitsFromTga({ course, units, onClose, onDone, nextSt
     </div>;
   };
 
-  return <Modal open keepOpen={!!stepLabel} closable={!busy} title={`${stepLabel ? stepLabel + " · " : ""}Add units · ${course.code}`} width="max-w-4xl" onClose={() => { if (busy) return; if (stepLabel && later) later(); else onClose(); }}
+  return <Modal open busy={busy && "Saving the units…"} keepOpen={!!stepLabel} closable={!busy} title={`${stepLabel ? stepLabel + " · " : ""}Add units · ${course.code}`} width="max-w-4xl" onClose={() => { if (busy) return; if (stepLabel && later) later(); else onClose(); }}
     footer={result ? <div className="flex justify-end gap-2">{backStep ? <Button variant="outline" icon="ri-arrow-left-line" onClick={backStep.onClick}>{backStep.label}</Button> : null}{later ? <Button variant="outline" icon="ri-time-line" onClick={later}>Save and finish later</Button> : null}{nextStep && result.rulesComplete !== false
         ? <Button icon="ri-calendar-event-line" onClick={nextStep.onClick}>{nextStep.label}</Button>
         : stepLabel ? <Button variant="outline" onClick={() => setResult(null)}>Choose more units</Button> : <Button onClick={onClose}>Close</Button>}</div>

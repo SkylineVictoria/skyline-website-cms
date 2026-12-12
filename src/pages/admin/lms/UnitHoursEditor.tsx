@@ -3,7 +3,7 @@
 // Used from Courses > Units ("Edit all hours") and as step 3 of the new course wizard.
 import LoadingState from "@/components/ui/LoadingState";
 import { useEffect, useMemo, useState, type ComponentProps } from "react";
-import { Button, Modal } from "@/pages/admin/components/ui";
+import { BusyCover, Button, Modal } from "@/pages/admin/components/ui";
 import { defaultRtoHours, HOURS_PER_WEEK, loadUnitHours, roundWeeks, rto, saveUnitHours, shownHours, suggestHours, weeksForHours, type CourseDetail, type HoursSplit, type RtoCourse, type RtoUnit, type UnitHours } from "@/pages/admin/lib/rto";
 
 type Row = HoursSplit & { unit: RtoUnit; accepted: boolean; touched: boolean };
@@ -13,7 +13,8 @@ const num = (v: string) => (v.trim() === "" ? 0 : Math.max(0, Math.round(Number(
 /** The editor in a popup, or inline in the page (a course's Units tab, owner 2026-11-30): the same table, checks and Save. */
 function Frame({ inline, footer, children, ...modal }: ComponentProps<typeof Modal> & { inline: boolean }) {
   if (!inline) return <Modal {...modal} footer={footer}>{children}</Modal>;
-  return <section aria-label={modal.title} className="mt-3 rounded-lg border border-primary-200 bg-background-50">
+  return <section aria-label={modal.title} className="relative mt-3 rounded-lg border border-primary-200 bg-background-50">
+    {modal.busy ? <BusyCover label={modal.busy} /> : null}
     <div className="px-4 py-3">{children}</div>
     <div className="sticky bottom-0 flex justify-end border-t border-background-200 bg-background-50 px-4 py-3">{footer}</div>
   </section>;
@@ -97,7 +98,8 @@ export default function UnitHoursEditor({ course, onClose, onSaved, stepLabel, n
   const cell = "w-20 rounded-md border border-background-300 bg-background-50 px-2 py-1 text-right text-sm";
   // SETUP-CLOSE-X (owner, 2026-12-09: "add a cancel icon to the popup, it should save and exit"): the X does what Save and finish later does.
   const exitLater = later ? () => void (async () => { if (!bad.length && rows.length && toAccept) await save(false); later(); })() : undefined;
-  return <Frame inline={inline} open keepOpen={!!stepLabel} closable={(!stepLabel || !!exitLater) && !busy} title={`${stepLabel ? stepLabel + " · " : ""}Unit hours · ${course.code}`} width="max-w-5xl" onClose={() => { if (busy) return; if (stepLabel) exitLater?.(); else onClose(); }}
+  // rule-policy: technical busy-cover 2026-12-12 owner (BUSY-COVER): a drawer that is working is covered; no configurable value.
+  return <Frame inline={inline} busy={busy && "Saving the hours…"} open keepOpen={!!stepLabel} closable={(!stepLabel || !!exitLater) && !busy} title={`${stepLabel ? stepLabel + " · " : ""}Unit hours · ${course.code}`} width="max-w-5xl" onClose={() => { if (busy) return; if (stepLabel) exitLater?.(); else onClose(); }}
     footer={<div className="flex flex-wrap items-center justify-between gap-3">
       <span className="text-sm text-foreground-700"><b>{total.toLocaleString()} RTO hours</b> · about {weeks} weeks at {HOURS_PER_WEEK} hours a week (CoE)</span>
       <div className="flex gap-2">

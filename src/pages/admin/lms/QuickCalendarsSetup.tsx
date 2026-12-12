@@ -164,6 +164,8 @@ export default function QuickCalendarsSetup({ course, stepLabel, onDone, onDetai
   // PREREQ-REQUIRED (owner 2026-12-10: "if training.gov.au says prereq, we must finish the prereq; we can't give this option to the user"):
   // the "No PreReq batch" switch (PREREQ-BATCH-OFF) is gone; a course whose units list a prerequisite always has its PreReq batch.
   const [busy, setBusy] = useState("");
+  // BUSY-COVER: the Holidays pane's own work (reading Victoria, saving or removing a holiday) covers the step too.
+  const [holidaysBusy, setHolidaysBusy] = useState("");
   // HOLIDAYS-STEP (owner 2026-12-08): after the weekly timetables, a clean step for the course's holidays; the calendars are rebuilt around
   // any change before the batches are made.
   const [pane, setPane] = useState<"main" | typeof OFF_PANE | "schedule">(startOnSchedule ? "schedule" : "main");
@@ -422,7 +424,8 @@ export default function QuickCalendarsSetup({ course, stepLabel, onDone, onDetai
     </div>
   </div>;
 
-  return <Modal open keepOpen closable={(!stepLabel || !!exitLater) && !busy} title={`${stepLabel ? stepLabel + " · " : ""}${pane === OFF_PANE ? OFF_LABELS.title : pane === "schedule" ? "Unit schedule" : "Calendars"} · ${course.code}`} width={pane === OFF_PANE ? "max-w-2xl" : "max-w-5xl"} onClose={() => { if (busy) return; if (stepLabel && exitLater) void exitLater(); else onClose(); }} footer={footer}>
+  // rule-policy: technical busy-cover 2026-12-12 owner (BUSY-COVER): a drawer that is working is covered; no configurable value.
+  return <Modal open busy={busy || holidaysBusy} keepOpen closable={(!stepLabel || !!exitLater) && !busy && !holidaysBusy} title={`${stepLabel ? stepLabel + " · " : ""}${pane === OFF_PANE ? OFF_LABELS.title : pane === "schedule" ? "Unit schedule" : "Calendars"} · ${course.code}`} width={pane === OFF_PANE ? "max-w-2xl" : "max-w-5xl"} onClose={() => { if (busy) return; if (stepLabel && exitLater) void exitLater(); else onClose(); }} footer={footer}>
     {pane === "schedule" ? <div className="space-y-4">
       {result ? <div role="status" className="rounded-lg border border-green-200 bg-green-50 p-3 text-sm text-green-800">
         <p className="font-semibold">The calendars are created from {shortDate(start)}, {cycles} cycle{cycles === 1 ? "" : "s"}.</p>
@@ -437,7 +440,8 @@ export default function QuickCalendarsSetup({ course, stepLabel, onDone, onDetai
         onReorder={async (ids) => { let n = cycles; try { n = (await cyclesCall("get", { courseId: course.id })).cyclesPlanned || cycles; } catch { /* the cycles on screen */ } return create(n, ids); }}
         onChange={(cal) => { if (onChangeCalendar) onChangeCalendar(cal); else if (cal === "coe" || !onOpenCalendar) onDetailed(start, cycles); else onOpenCalendar(cal); }} /> : null}
     </div> : pane === OFF_PANE ? <div className="space-y-3">
-      <BreaksStep courseId={course.id} courseCode={course.code} from={start} to={[result?.coeEnd ?? "", result?.voeEnd ?? ""].sort().pop() || undefined} onChanged={(rows) => { setBreaks(rows.map((r) => ({ label: r.label, startDate: r.startDate, endDate: r.endDate }))); setOffChanged(true); }} />
+      {/* // rule-policy: technical busy-cover 2026-12-12 owner (BUSY-COVER): a drawer that is working is covered; no configurable value. */}
+      <BreaksStep onBusy={setHolidaysBusy} courseId={course.id} courseCode={course.code} from={start} to={[result?.coeEnd ?? "", result?.voeEnd ?? ""].sort().pop() || undefined} onChanged={(rows) => { setBreaks(rows.map((r) => ({ label: r.label, startDate: r.startDate, endDate: r.endDate }))); setOffChanged(true); }} />
       {offChanged ? <p className="rounded-lg bg-amber-50 px-3 py-2 text-xs text-amber-900">{OFF_LABELS.rebuilt}</p> : null}
       {/* // rule-policy: technical master-plan-years 2026-12-09 owner (CYCLES-THAT-FIT): wording only, no configurable value. */}
       {cyclesFitNote ? <p role="status" className="rounded-lg bg-amber-50 px-3 py-2 text-xs text-amber-900">{cyclesFitNote}</p> : null}

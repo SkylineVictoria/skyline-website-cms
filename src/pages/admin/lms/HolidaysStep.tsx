@@ -17,10 +17,12 @@ const inputCls = "w-full rounded-lg border border-background-300 bg-white px-3 p
 const days = (a: string, b: string) => Math.round((Date.parse(b + "T00:00:00Z") - Date.parse(a + "T00:00:00Z")) / 86400000) + 1;
 const later = (iso: string, years: number) => `${Number(iso.slice(0, 4)) + years}${iso.slice(4)}`;
 
-export default function HolidaysStep({ courseId, courseCode, from, to: planEnd, onChanged }: {
+export default function HolidaysStep({ courseId, courseCode, from, to: planEnd, onChanged, onBusy }: {
   courseId: string; courseCode: string; from: string;
   /** HOLIDAYS-WHOLE-PLAN: the last day of the course's calendars (every cycle); the Victorian school holidays are filled up to it. */ to?: string;
   onChanged: (rows: HolidayRow[]) => void;
+  /** BUSY-COVER: what this pane is doing ("" when idle), so the step's drawer covers its content and buttons meanwhile. */
+  onBusy?: (label: string) => void;
 }) {
   const [rows, setRows] = useState<HolidayRow[] | null>(null);
   const [publicDays, setPublicDays] = useState<{ id: string; date: string; name: string }[]>([]);
@@ -53,6 +55,8 @@ export default function HolidaysStep({ courseId, courseCode, from, to: planEnd, 
   // holidays" adds the ones still missing; a break already covering those days is not added again.
   // rule-policy: technical holidays-from-victoria 2026-12-09 owner (HOLIDAYS-FROM-VICTORIA): the Victorian school holidays saved per course; no configurable value.
   const [vicBusy, setVicBusy] = useState(false);
+  useEffect(() => { onBusy?.(vicBusy ? "Reading the Victorian school holidays…" : busy ? "Saving the holidays…" : ""); }, [vicBusy, busy, onBusy]);
+  useEffect(() => () => onBusy?.(""), [onBusy]);
   const [vicNote, setVicNote] = useState("");
   const autoTried = useRef("");
   // HOLIDAYS-WHOLE-PLAN (owner 2026-12-09: "it can't stop at 28, it needs to fill the whole cycles"): up to a year past the calendars' end

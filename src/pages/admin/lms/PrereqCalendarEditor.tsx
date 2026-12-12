@@ -242,5 +242,5 @@ export default function PrereqCalendarEditor({ course, calendar, stepLabel, next
   </div>;
 
   if (inline) return <div className="space-y-4">{asBatch ? footer : null}{body}</div>;
-  return <Modal open keepOpen={!!stepLabel} closable={(!stepLabel || !!exitLater) && !busy} title={`${stepLabel ? stepLabel + " · " : ""}${asBatch ? `${calendar === "coe" ? "CoE" : "VoE"} PreReq batch` : look.name} · ${course.code}`} width="max-w-5xl" onClose={() => { if (busy) return; if (stepLabel && exitLater) exitLater(); else onClose?.(); }} footer={footer}>{body}</Modal>;
+  return <Modal open busy={busy} keepOpen={!!stepLabel} closable={(!stepLabel || !!exitLater) && !busy} title={`${stepLabel ? stepLabel + " · " : ""}${asBatch ? `${calendar === "coe" ? "CoE" : "VoE"} PreReq batch` : look.name} · ${course.code}`} width="max-w-5xl" onClose={() => { if (busy) return; if (stepLabel && exitLater) exitLater(); else onClose?.(); }} footer={footer}>{body}</Modal>;
 }

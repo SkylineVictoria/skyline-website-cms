@@ -28,6 +28,10 @@
 --   * Retired: course_master_weeks (frozen read-only, no reads; drop later), master_week writes, master_week_suggest,
 --     course_week_pattern_sync, the intake weekly pattern rows (intake_class_times with batch_id null; existing batches get that week as
 --     their own first), the weekly-pattern checks of course_setup_gaps / course_side_setup_complete / course_go_live / lms_dashboard.
+--   * VOE-MIX-SIDES (owner 2026-12-12: "VoE student has option to select CoE PreReq and CoE batches because they can do up to 40 hrs"):
+--     a VoE student may take the PreReq batch of either side of the course and the Regular batch of either side (the placement's intake
+--     group is the Regular side; p_prereq_batch may be a PreReq batch of the other side's group). A CoE student stays on CoE batches only;
+--     mixing sides needs a VoE student (student_study_calendar). The PreReq run follows the PreReq batch's side.
 -- No enrolment, result, attendance or AVETMISS data changes.
 -- rule-policy: technical weekly-hours-only 2026-12-12 owner (WEEKLY-HOURS-ONLY): the master keeps hours a week, each batch its own days and times; no configurable value beyond lms.coe_weekly_study_hours / lms.voe_weekly_study_hours / lms.prereq_buffer_days.
 
@@ -958,7 +962,7 @@ end $function$;
 drop trigger if exists a_weekly_hours_only_frozen on public.course_master_weeks;
 create trigger a_weekly_hours_only_frozen before insert or update on public.course_master_weeks for each row execute function public.course_master_weeks_frozen();
 revoke insert, update on public.course_master_weeks from anon, authenticated;
-comment on table public.course_master_weeks is 'RETIRED (WEEKLY-HOURS-ONLY 2026-12-12): read-only and not read by any screen or function; the hours a week are on cms_courses.voe_weekly_hours / course_prereq_calendars.weekly_hours, class days and times on batch_week_times. To be dropped later.';
+comment on table public.course_master_weeks is 'RETIRED (WEEKLY-HOURS-ONLY 2026-12-12): read-only and not read by any screen or function; the hours a week come from course_weekly_hours (rule 20 h for CoE, cms_courses.voe_weekly_hours for VoE), class days and times on batch_week_times. To be dropped later.';
 
 -- the intake weekly pattern: existing Regular batches keep that week as their own, then the pattern rows go (classes stay as they are)
 do $do$
@@ -978,4 +982,69 @@ begin
  perform set_config('rto.carry_over_planning', '', true);
  perform set_config('rto.auto_place', '', true);
  perform set_config('lms.master_sync', '', true);
+end $do$;
+
+-- ============================================================================================================
+-- 7. VOE-MIX-SIDES: a VoE student may take CoE or VoE batches, the PreReq and the Regular side chosen separately
+-- rule-policy: technical voe-mix-sides 2026-12-12 owner (VOE-MIX-SIDES): a VoE student (up to the VoE hours a week) may join CoE or VoE batches, PreReq and Regular each; a CoE student CoE only; no configurable value.
+-- ============================================================================================================
+create or replace function public.student_study_calendar(p_student uuid, p_course text) returns text
+ language sql stable security definer set search_path to 'public' as $function$
+ -- the student's own study load for the course: the current enrolment's intake, else the latest application's intake
+ select coalesce(
+  (select lower(ci.study_load) from public.intake_enrolments e join public.course_intakes ci on ci.id = e.intake_id
+    where e.student_id = p_student and e.course_id = p_course and e.archived_at is null and e.status in ('tentative', 'active', 'deferred', 'suspended')
+    order by e.status_changed_at desc nulls last limit 1),
+  (select lower(ci.study_load) from public.enrollment_applications a join public.enrollment_application_courses ac on ac.application_id = a.id
+     join public.course_intakes ci on ci.id = ac.intake_id
+    where a.student_id = p_student and ac.course_id = p_course order by a.created_at desc limit 1));
+$function$;
+revoke all on function public.student_study_calendar(uuid, text) from public, anon;
+grant execute on function public.student_study_calendar(uuid, text) to authenticated, service_role;
+
+do $do$
+declare d text;
+begin
+ d := pg_get_functiondef('public.placement_plan_core(uuid, uuid, date, date, uuid, uuid)'::regprocedure);
+ d := pg_temp.who_patch(d, 'declare g public.cohort_groups; v_cal text;', 'declare g public.cohort_groups; v_cal text; v_pcal text; v_pg uuid; v_scal text;', 'mix declare');
+ d := pg_temp.who_patch(d,
+  E'   (select x.id from public.intake_batches x where x.group_id = g.id and x.cohort_type = ''prerequisite'' and x.archived_at is null order by x.sort, x.code limit 1));\n',
+  E'   (select x.id from public.intake_batches x where x.group_id = g.id and x.cohort_type = ''prerequisite'' and x.archived_at is null order by x.sort, x.code limit 1));\n'
+  || E' -- VOE-MIX-SIDES: the PreReq batch may be on the other side of the course; the run follows its side\n'
+  || E' if v_pb is not null then\n'
+  || E'  select coalesce(x.group_id, (select y.group_id from public.intake_batches y where y.id = x.parallel_of)) into v_pg from public.intake_batches x where x.id = v_pb;\n'
+  || E'  select lower(coalesce(y.calendar, ''coe'')) into v_pcal from public.cohort_groups y where y.id = v_pg and y.course_id = v_course and y.archived_at is null;\n'
+  || E'  if v_pcal is null then raise exception ''The PreReq batch is not one of this course''''s batches.'' using errcode = ''22023''; end if;\n'
+  || E' end if;\n'
+  || E' v_pcal := coalesce(v_pcal, v_cal); v_pg := coalesce(v_pg, g.id);\n'
+  || E' v_scal := public.student_study_calendar(p_student, v_course);\n'
+  || E' if coalesce(v_scal, v_cal) = ''coe'' and (v_cal = ''voe'' or v_pcal = ''voe'') then\n'
+  || E'  raise exception ''A CoE student studies 20 hours a week: place them in CoE batches only.'' using errcode = ''23514'';\n'
+  || E' end if;\n'
+  || E' if v_pcal <> v_cal and coalesce(v_scal, '''') <> ''voe'' then\n'
+  || E'  raise exception ''Only a VoE student can take a PreReq batch and a Regular batch from different sides (CoE / VoE).'' using errcode = ''23514'';\n'
+  || E' end if;\n', 'mix side');
+ d := pg_temp.who_patch(d, 'public.prereq_week_json(v_course, v_cal, v_pb)', 'public.prereq_week_json(v_course, v_pcal, v_pb)', 'mix week');
+ d := replace(d, 'public.prereq_run_plan(v_course, v_cal,', 'public.prereq_run_plan(v_course, v_pcal,');
+ d := replace(d, 'public.prereq_run_plan_from(v_course, v_cal,', 'public.prereq_run_plan_from(v_course, v_pcal,');
+ d := pg_temp.who_patch(d, 'public.prereq_week_hours(v_course, v_cal)', 'public.prereq_week_hours(v_course, v_pcal)', 'mix hours');
+ d := pg_temp.who_patch(d, 'where (x.group_id = g.id or x.parallel_of in (select y.id from public.intake_batches y where y.group_id = g.id)) and x.cohort_type = ''prerequisite''',
+  'where (x.group_id = v_pg or x.parallel_of in (select y.id from public.intake_batches y where y.group_id = v_pg)) and x.cohort_type = ''prerequisite''', 'mix alt');
+ d := pg_temp.who_patch(d, E'''prereq'', jsonb_build_object(''needed'', v_need,', E'''prereq'', jsonb_build_object(''needed'', v_need, ''calendar'', v_pcal, ''groupId'', v_pg,', 'mix out');
+ if strpos(d, 'v_course, v_cal, p_prereq_start') > 0 or strpos(d, 'prereq_run_plan(v_course, v_cal,') > 0 then raise exception 'VOE-MIX-SIDES: a PreReq plan call still on the Regular side'; end if;
+ execute d;
+
+ -- the enrolment: the chosen PreReq batch may be a PreReq batch of either side of the course
+ d := pg_get_functiondef('public.intake_enrol_student(uuid, uuid, date, date, text, uuid, uuid)'::regprocedure);
+ d := pg_temp.who_patch(d, 'join public.intake_batches s on s.group_id = g.id and s.cohort_type = ''prerequisite''',
+  'join public.intake_batches s on s.group_id in (select y.id from public.cohort_groups y where y.course_id = g.course_id and y.archived_at is null) and s.cohort_type = ''prerequisite''', 'mix enrol batch');
+ d := pg_temp.who_patch(d, 'where pb.group_id = g.id and pb.cohort_type = ''prerequisite''',
+  'where (pb.group_id = g.id or pb.id = p_prereq_batch or pb.parallel_of = p_prereq_batch) and pb.cohort_type = ''prerequisite''', 'mix enrol order');
+ execute d;
+
+ -- placement_save: a new PreReq batch week is checked against the PreReq batch's own side
+ d := pg_get_functiondef('public.placement_save(uuid, uuid, date, date, uuid, uuid, uuid, uuid, uuid, uuid, text, text, jsonb, jsonb)'::regprocedure);
+ d := pg_temp.who_patch(d, 'perform public.batch_week_check_side(g.course_id, lower(g.calendar) || ''_prereq'', p_prereq_week);',
+  'perform public.batch_week_check_side(g.course_id, coalesce(public.batch_side(p_prereq_batch), lower(g.calendar) || ''_prereq''), p_prereq_week);', 'mix save week');
+ execute d;
 end $do$;

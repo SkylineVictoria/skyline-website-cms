@@ -84,31 +84,32 @@ export function resourcesMissing(plan: Plan, choices: Choices): string {
   return out.length ? `${out.join("; ")}. Pick another start date, or free a room / trainer (Bookings, Availability), then come back.` : "";
 }
 
-export function usePlacement(groupId: string | null, studentId: string) {
+/** prereqBatch: a PreReq batch of the other side of the course (VOE-MIX-SIDES, a VoE student), else null for the intake's own. */
+export function usePlacement(groupId: string | null, studentId: string, prereqBatch: string | null = null) {
   const [plan, setPlan] = useState<Plan | null>(null);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState("");
   const [choices, setChoices] = useState<Choices>(NONE);
   const seq = useRef(0);
-  useEffect(() => { setChoices(NONE); setPlan(null); }, [groupId, studentId]);
+  useEffect(() => { setChoices(NONE); setPlan(null); }, [groupId, studentId, prereqBatch]);
   useEffect(() => {
     if (!groupId) return;
     const n = ++seq.current;
     setLoading(true); setError("");
     void supabase.rpc("placement_plan", { p_group: groupId, p_student: studentId, p_prereq_start: choices.prereqStart, p_regular_start: choices.regularStart,
-      p_regular_batch: choices.regularBatch, p_prereq_batch: null }).then(({ data, error: e }) => {
+      p_regular_batch: choices.regularBatch, p_prereq_batch: prereqBatch }).then(({ data, error: e }) => {
       if (n !== seq.current) return;
       setLoading(false);
       if (e) { setError(friendlyDbError(e)); return; }
       setPlan(data as Plan);
     });
-  }, [groupId, studentId, choices.prereqStart, choices.regularStart, choices.regularBatch]);
+  }, [groupId, studentId, prereqBatch, choices.prereqStart, choices.regularStart, choices.regularBatch]);
   const set = useCallback((patch: Partial<Choices>) => setChoices((c) => ({ ...c, ...patch })), []);
   const save = useCallback(async (reason: string, overrideReason?: string) => {
     if (!plan || !groupId) return { error: "Nothing to save yet." } as const;
     const { data, error: e } = await supabase.rpc("placement_save", {
       p_group: groupId, p_student: studentId, p_prereq_start: choices.prereqStart, p_regular_start: plan.regular.chosen,
-      p_regular_batch: choices.regularBatch ?? plan.regular.batchId, p_prereq_batch: null,
+      p_regular_batch: choices.regularBatch ?? plan.regular.batchId, p_prereq_batch: prereqBatch,
       p_prereq_room: plan.prereq.needed ? pickOf(choices.preRoom, plan.prereq.resources, "room") : null,
       p_prereq_trainer: plan.prereq.needed ? pickOf(choices.preTrainer, plan.prereq.resources, "trainer") : null,
       p_regular_room: pickOf(choices.regRoom, plan.regular.resources, "room"), p_regular_trainer: pickOf(choices.regTrainer, plan.regular.resources, "trainer"),
@@ -116,7 +117,7 @@ export function usePlacement(groupId: string | null, studentId: string) {
     if (e) return { error: friendlyDbError(e), raw: e } as const;
     return { data: data as { enrolmentId: string; mode: string; prerequisite?: number; regular?: number; nextCycle?: number; waitingPrereq?: boolean;
       regularStart: string | null; moved?: number; warnings?: string[] } } as const;
-  }, [plan, groupId, studentId, choices]);
+  }, [plan, groupId, studentId, prereqBatch, choices]);
   return { plan, loading, error, choices, set, save };
 }
 

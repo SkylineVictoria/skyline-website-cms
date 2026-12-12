@@ -268,7 +268,17 @@ export default function EnrolInBatch({ studentId, onDone, onProfile, open: opene
       });
     return () => { live = false; };
   }, [open, studentId]);
-  const cal = (courseId && st?.chosen?.[courseId]?.calendar) || st?.calendar || "voe";
+  const stCal = (courseId && st?.chosen?.[courseId]?.calendar) || st?.calendar || "voe";
+  // VOE-MIX-SIDES (owner 2026-12-12: "VoE student has option to select CoE PreReq and CoE batches because they can do up to 40 hrs"):
+  // a VoE student picks the Regular side and the PreReq side (CoE or VoE) separately; a CoE student stays on CoE.
+  // rule-policy: technical voe-mix-sides 2026-12-12 owner (VOE-MIX-SIDES): a VoE student may take CoE or VoE batches; a CoE student CoE only; no configurable value.
+  const isVoe = stCal === "voe";
+  const [regSide, setRegSide] = useState<"coe" | "voe" | null>(null);
+  const [preSide, setPreSide] = useState<"coe" | "voe" | null>(null);
+  useEffect(() => { setRegSide(null); setPreSide(null); }, [courseId, studentId]);
+  const cal: "coe" | "voe" = isVoe ? (regSide ?? "voe") : stCal;
+  const sideOn = (c: "coe" | "voe") => !!options?.sides.some((s) => s.courseId === courseId && s.calendar === c);
+  const preCal: "coe" | "voe" = isVoe ? (preSide ?? cal) : cal;
   const side = options?.sides.find((s) => s.courseId === courseId && s.calendar === cal);
   // NO-INTAKE-UNTIL-STUDENT (owner 2026-12-12: "No intake until a student"): a set-up course side has no intake until its first student;
   // it is made here (course_side_group) once a student is being placed on it.
@@ -348,7 +358,27 @@ export default function EnrolInBatch({ studentId, onDone, onProfile, open: opene
   const studentPre = (courseId && st?.chosen?.[courseId]?.prereq) || "", studentReg = (courseId && st?.chosen?.[courseId]?.start) || "";
   // PLACEMENT-DIALOG (owner 2026-12-09): course, PreReq (one run, proposed or the admin's dates), units (first start after the PreReq, later only),
   // room and trainer (PreReq run and Regular batch), confirm. placement_plan works it out; placement_save makes / joins the run and places.
-  const pl = usePlacement(open && side ? groupId : null, studentId);
+  // VOE-MIX-SIDES: a PreReq side other than the Regular side uses a ready PreReq batch of that side's intake.
+  const [preOther, setPreOther] = useState<{ key: string; batch: string | null; note: string } | null>(null);
+  const preKey = preCal !== cal && courseId ? `${courseId}|${preCal}` : "";
+  useEffect(() => {
+    if (!open || !preKey) { setPreOther(null); return; }
+    let live = true;
+    void (async () => {
+      const g = await supabase.rpc("course_side_group", { p_course: courseId, p_cal: preCal });
+      if (!live) return;
+      if (g.error || !g.data) { setPreOther({ key: preKey, batch: null, note: g.error ? friendlyDbError(g.error) : `The ${preCal === "coe" ? "CoE" : "VoE"} side of this course is not set up yet.` }); return; }
+      const b = await supabase.rpc("intake_enrol_batches", { p_group: g.data as string });
+      if (!live) return;
+      const list = ((b.data as { prerequisite?: PickBatch[] } | null)?.prerequisite ?? []).filter((x) => ready(x, false));
+      setPreOther({ key: preKey, batch: list[0]?.id ?? null,
+        note: list.length ? "" : `No ${preCal === "coe" ? "CoE" : "VoE"} PreReq batch can take the student yet (active, with a free seat): add or activate one in Cohorts, or keep the ${cal === "coe" ? "CoE" : "VoE"} PreReq.` });
+    })();
+    return () => { live = false; };
+  }, [open, preKey, courseId, preCal, cal]);
+  const otherPreBatch = preKey && preOther?.key === preKey ? preOther.batch : null;
+  const otherPreWaiting = !!preKey && (preOther?.key !== preKey || !preOther.batch);
+  const pl = usePlacement(open && side && !otherPreWaiting ? groupId : null, studentId, otherPreBatch);
   const { set: plSet } = pl;
   useEffect(() => { plSet({ regularBatch: regBatch || null }); }, [regBatch, plSet]);
   const usedStudentReg = useRef("");
@@ -426,7 +456,7 @@ export default function EnrolInBatch({ studentId, onDone, onProfile, open: opene
     // rule-policy: technical placement-dialog 2026-12-09 owner (PLACEMENT-DIALOG): what blocks Save, as placement_plan works it out; no configurable value.
     : pl.error ? "Fix the problem above." : !pl.plan ? "Working out the placement…" : pl.plan.mode === "other" ? "The student is already in another intake." : pl.plan.prereq.clash ? "Pick other PreReq dates." : !pl.plan.regular.chosen ? "No Regular start ahead." : "";
   // rule-policy: technical placement-dialog 2026-12-09 owner (PLACEMENT-DIALOG): Change course lists only the courses the student has a Qualification or application for; no configurable value.
-  const studentCourses = courses.filter((c) => (st?.courses ?? []).includes(c.id) && !!options?.sides.some((x) => x.courseId === c.id && x.calendar === ((st?.chosen?.[c.id]?.calendar) || st?.calendar)));
+  const studentCourses = courses.filter((c) => (st?.courses ?? []).includes(c.id) && !!options?.sides.some((x) => x.courseId === c.id && (((st?.chosen?.[c.id]?.calendar) || st?.calendar) === "voe" || x.calendar === ((st?.chosen?.[c.id]?.calendar) || st?.calendar))));
   // rule-policy: technical placement-dialog 2026-12-09 owner (PLACEMENT-DIALOG): what each step needs before Next; no configurable value.
   const nextOk = stepAt === "course" ? !!st && !st.missing.length && !usiBlock && !!side && !noApp && !!pl.plan && !pl.error && pl.plan.mode !== "other"
     : stepAt === "prereq" ? !!pl.plan && !pl.plan.prereq.clash && !pl.loading
@@ -458,7 +488,7 @@ export default function EnrolInBatch({ studentId, onDone, onProfile, open: opene
     }
     const warn = r.warnings?.length ? ` ${r.warnings.join(" ")}` : "";
     // rule-policy: technical batch-full-prereq-hold 2026-12-07 owner (BATCH-FULL-PREREQ-HOLD): the PreReq first; the Regular batch is joined once it is Competent; wording only, no configurable value.
-    const msg = r.waitingPrereq ? `Placed in the ${course?.code ?? ""} ${cal === "coe" ? "CoE" : "VoE"} PreReq (${prereqLine(pl.plan.prereq)}). Joins Regular from ${day(r.regularStart ?? "")} only after the PreReq result and office use; if late, the next unit start.${warn}${activated}`
+    const msg = r.waitingPrereq ? `Placed in the ${course?.code ?? ""} ${preCal === "coe" ? "CoE" : "VoE"} PreReq (${prereqLine(pl.plan.prereq)}). Joins Regular from ${day(r.regularStart ?? "")} only after the PreReq result and office use; if late, the next unit start.${warn}${activated}`
       : `Placed in the ${course?.code ?? ""} ${cal === "coe" ? "CoE" : "VoE"} batch: ${r.prerequisite ? `${r.prerequisite} PreReq unit${r.prerequisite === 1 ? "" : "s"}, then ` : ""}${n} Regular unit${n === 1 ? "" : "s"} from ${day(r.regularStart ?? "")}.${warn}${activated}`;
     // ENROL-CLOSE-ON-DONE (owner, 2026-12-03: "close the popup once finished"): the dialog closes and the result shows as a message.
     // rule-policy: technical enrol-close-on-done 2026-12-03 owner (ENROL-CLOSE-ON-DONE): the dialog closes after enrolling; no configurable value.
@@ -501,10 +531,21 @@ export default function EnrolInBatch({ studentId, onDone, onProfile, open: opene
               <select aria-label="Course" value={courseId} disabled={busy || !!done} onChange={(e) => { setCourseId(e.target.value); setChangingCourse(false); }}
                 className="w-full rounded-lg border border-background-300 bg-white px-3 py-2 text-sm">
                 <option value="">Pick the course…</option>
-                {(studentCourses.length ? studentCourses : options?.canDirect ? courses.filter((c) => options?.sides.some((s) => s.courseId === c.id && s.calendar === cal)) : []).map((c) => <option key={c.id} value={c.id}>{c.code} · {c.name}</option>)}
+                {(studentCourses.length ? studentCourses : options?.canDirect ? courses.filter((c) => options?.sides.some((s) => s.courseId === c.id && (isVoe || s.calendar === cal))) : []).map((c) => <option key={c.id} value={c.id}>{c.code} · {c.name}</option>)}
               </select>
               {!studentCourses.length ? <p className="mt-1 text-xs text-foreground-500">The student has no Qualification or application naming a course. {calBadge}</p> : null}</>}
             <p className="mt-1.5 text-[11px] text-foreground-500">Only the courses the student already has a Qualification or application for. A new course goes through Request a change or a new application.</p>
+            {/* // rule-policy: technical voe-mix-sides 2026-12-12 owner (VOE-MIX-SIDES): a VoE student may take CoE or VoE batches, PreReq and Regular each; no configurable value. */}
+            {courseId && isVoe ? <div className="mt-2 space-y-1.5 rounded-lg border border-background-200 bg-background-50 p-2.5" data-testid="placement-sides">
+              <p className="text-[11px] text-foreground-600">A VoE student studies up to the VoE hours a week, so they can join CoE or VoE batches.</p>
+              {([["Regular batch", cal, (v: "coe" | "voe") => { setRegSide(v); setPreSide((p) => p ?? cal); }], ...(side?.hasPrereq || pl.plan?.prereq.needed ? [["PreReq batch", preCal, (v: "coe" | "voe") => setPreSide(v)]] as const : [])] as const).map(([label, value, onPick]) =>
+                <div key={label} className="flex flex-wrap items-center gap-2"><span className="w-28 text-xs font-semibold text-foreground-800">{label}</span>
+                  {(["coe", "voe"] as const).map((v) => { const off = !sideOn(v); return <button key={v} type="button" disabled={busy || !!done || off} aria-pressed={value === v}
+                    title={off ? `The ${v === "coe" ? "CoE" : "VoE"} side of this course is not set up yet.` : undefined} onClick={() => onPick(v)} data-testid={`placement-side-${label.startsWith("Reg") ? "regular" : "prereq"}-${v}`}
+                    className={`rounded-md border px-2.5 py-1 text-xs font-semibold disabled:cursor-not-allowed disabled:opacity-40 ${value === v ? (v === "coe" ? "border-primary-600 bg-primary-600 text-white" : "border-sky-700 bg-sky-700 text-white") : "border-background-300 bg-white text-foreground-800 hover:bg-background-100"}`}>{v === "coe" ? "CoE" : "VoE"}</button>; })}
+                </div>)}
+              {preKey && preOther?.key === preKey && preOther.note ? <p role="status" className="text-xs text-amber-800">{preOther.note}</p> : null}
+            </div> : null}
           </div>
           {/* MISSING-FILL-IN (owner, 2026-12-03: "instead of a warning, show every missing item and let the admin fill them in, then assign the batch"):
               the student's AVETMISS details are edited right here; after each save the list is checked again and Enrol in batch appears once it is empty. */}

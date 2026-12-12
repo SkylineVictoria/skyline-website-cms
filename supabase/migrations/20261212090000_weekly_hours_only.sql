@@ -524,7 +524,7 @@ begin
  perform set_config('lms.bulk_classes', 'on', true);
  -- the planned classes from v_from go (hand-changed, cancelled and attended ones stay)
  delete from public.class_sessions c where c.batch_id = b.id and c.session_date >= v_from and c.status = 'scheduled' and not coalesce(c.is_manual, false)
-   and not exists (select 1 from public.lms_attendance_register a where a.session_id = c.id);
+   and not exists (select 1 from public.lms_attendance_register a where a.unit_batch_id = c.unit_batch_id and a.class_date = c.session_date);
  -- the units still to run, with the hours each still needs (its hours less the classes it keeps)
  -- rule-policy: technical weekly-hours-only 2026-12-12 owner (WEEKLY-HOURS-ONLY): a unit's hours are its SLIT hours, else nominal hours; its rate is its master hours a week (CoE hours_week, VoE lane rate), else the side's; no configurable value.
  select array_agg(z.id order by z.ord), array_agg(z.unit_id order by z.ord), array_agg(z.code order by z.ord),
@@ -592,8 +592,8 @@ begin
   where x.id = any(v_ub);
  perform set_config('lms.master_sync', v_sync, true); perform set_config('lms.bulk_classes', v_bulk, true);
  -- a unit that does not get its hours inside its dates
- select string_agg(format('%s is %s hours short (%s – %s)', v_code[i], trim_scale(round(v_left[i], 1)), to_char(v_s[i], 'DD Mon YYYY'), to_char(v_e[i], 'DD Mon YYYY')), '; ')
-   into v_short from generate_series(1, n) i where not v_free[i] and v_left[i] > 0.01;
+ select string_agg(format('%s is %s hours short (%s – %s)', v_code[q.j], trim_scale(round(v_left[q.j], 1)), to_char(v_s[q.j], 'DD Mon YYYY'), to_char(v_e[q.j], 'DD Mon YYYY')), '; ')
+   into v_short from generate_series(1, n) q(j) where not v_free[q.j] and v_left[q.j] > 0.01;
  if v_short is not null then
   if v_strict then
    raise exception 'The batch''s class times do not give every unit its hours inside its dates: %. Add class times or move the unit in the master calendar.', v_short

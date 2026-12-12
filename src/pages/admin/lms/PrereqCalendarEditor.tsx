@@ -179,10 +179,10 @@ export default function PrereqCalendarEditor({ course, calendar, stepLabel, next
       {draft ? <p className="rounded-lg border border-background-200 bg-background-100 p-3 text-xs text-foreground-700">Nothing is saved yet: this week (days and times) is kept with the course setup and saved when you finish. The PreReq batch is made when the first student who needs it is assigned, with the trainer and room picked then.</p> : null}
       <div className="flex flex-wrap items-center gap-x-6 gap-y-2">
         <span className={`rounded-full px-2 py-0.5 text-xs font-semibold ${look.chip}`}>{calendar === "coe" ? "CoE" : "VoE"} PreReq</span>
-        <span className="text-sm text-foreground-800">Starts <b>{start ? shortDate(start) : "—"}</b> <span className="text-xs text-foreground-500">{asBatch ? "(the PreReq calendar's start)" : "(change a unit's start or end date below to move it)"}</span></span>
+        <span className="text-sm text-foreground-800">Starts <b>{(runStart || start) ? shortDate(runStart || start) : "—"}</b> <span className="text-xs text-foreground-500">{asBatch ? "(the PreReq calendar's start)" : "(each run ends before a Regular unit starts)"}</span></span>
         <span className="text-sm text-foreground-800">Ends <b>{end ? shortDate(end) : "—"}</b> <span className="text-xs text-foreground-500">(the master calendar's end)</span></span>
         {/* // rule-policy: technical prereq-rolling 2026-12-01 owner (PREREQ-ROLLING): "the prereq batch is rolling, like the regular timetable"; runs back to back; no configurable value. */}
-        <span className="text-sm text-foreground-800"><b>{cycles}</b> run{cycles === 1 ? "" : "s"} <span className="text-xs text-foreground-500">(rolling: a new run {nextRuns.length > 1 ? `every ${Math.round((Date.parse(nextRuns[1]) - Date.parse(nextRuns[0])) / 86400000)} days` : "back to back"}, students join any run)</span></span>
+        <span className="text-sm text-foreground-800"><b>{cycles}</b> run{cycles === 1 ? "" : "s"} <span className="text-xs text-foreground-500">(each run ends before a Regular unit starts; students join any run)</span></span>
         {nextRuns.length ? <span className="text-xs text-foreground-600">Next runs: {nextRuns.slice(0, 4).map((d) => shortDate(d)).join(" · ")}</span> : null}
         <span className="text-xs text-foreground-500">Prerequisite units only, back to back ({look.pace}).</span>
       </div>

@@ -152,15 +152,31 @@ function ResPick({ label, kind, block, value, onPick, busy, testid, showBusy }: 
   </div>;
 }
 
-/** The class times of a batch as chips ("Mon 9am–1pm"). */
-const WD = ["", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
+// WEEK-VIEW-HERE (owner 2026-12-13: "add weekly view like we did yesterday monday... Vs morning ...."): each batch card shows its week as the
+// Mon-Sun x Morning / Afternoon / Evening grid; a box with a class shows its time and the trainer and room picked for it.
+// rule-policy: technical week-view-here 2026-12-13 owner (WEEK-VIEW-HERE): display only; no configurable value.
+const WD = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
+const PARTS = ["Morning", "Afternoon", "Evening"];
 const clock12 = (t: string) => { const [h, m] = t.split(":").map(Number); return `${h % 12 || 12}${m ? `:${String(m).padStart(2, "0")}` : ""}${h < 12 ? "am" : "pm"}`; };
-const WeekChips = ({ week }: { week: { weekday: number; start: string; end: string }[] | undefined }) => week?.length
-  ? <div className="flex flex-wrap gap-1.5">{week.map((w, i) => <span key={i} className="rounded-md bg-background-100 px-2 py-0.5 text-xs font-semibold text-foreground-800">{WD[w.weekday]} {clock12(w.start)}–{clock12(w.end)}</span>)}</div> : null;
+const partOf = (t: string) => { const [h] = t.split(":").map(Number); return h < 12 ? 0 : h < 17 ? 1 : 2; };
+type WeekSlot = { weekday: number; start: string; end: string };
+function WeekView({ week, trainer, room, testid }: { week: WeekSlot[] | undefined; trainer: string | null; room: string | null; testid: string }) {
+  if (!week?.length) return <p className="text-xs text-foreground-500">Class times are set with the batch.</p>;
+  return <div className="overflow-x-auto" data-testid={testid}><table className="w-full min-w-[520px] table-fixed border-separate border-spacing-0.5 text-[11px]">
+    <thead><tr><th className="w-16" />{WD.map((d) => <th key={d} className="pb-0.5 text-center font-semibold uppercase text-foreground-500">{d}</th>)}</tr></thead>
+    <tbody>{PARTS.map((part, p) => <tr key={part}>
+      <th className="pr-1 text-left font-semibold text-foreground-600">{part}</th>
+      {WD.map((_d, d) => { const c = week.filter((w) => w.weekday === d + 1 && partOf(w.start) === p);
+        return <td key={d} className={`h-14 rounded-md align-top ${c.length ? "border border-emerald-500 bg-emerald-50 p-1" : "bg-background-50"}`}>
+          {c.map((w, k) => <div key={k} className="leading-tight"><b className="block text-foreground-900">{clock12(w.start)}–{clock12(w.end)}</b>
+            {trainer ? <span className="block truncate text-foreground-700" title={trainer}>{trainer}</span> : <span className="block text-amber-800">No trainer</span>}
+            {room ? <span className="block truncate text-foreground-700" title={room}>{room}</span> : <span className="block text-amber-800">No room</span>}</div>)}</td>; })}
+    </tr>)}</tbody></table></div>;
+}
 
 /** Step: Room and trainer, one card per batch (PreReq run, Regular batch). Only free ones are listed; busy ones fold away with why. */
 export function ResourcesStep({ plan, busy, choices, set, weeks }: { plan: Plan; busy: boolean; choices: ReturnType<typeof usePlacement>["choices"]; set: ReturnType<typeof usePlacement>["set"];
-  weeks?: { regular?: { weekday: number; start: string; end: string }[]; prereq?: { weekday: number; start: string; end: string }[] } }) {
+  weeks?: { regular?: WeekSlot[]; prereq?: WeekSlot[] } }) {
   const pre = plan.prereq.resources, reg = plan.regular.resources;
   const missing = resourcesMissing(plan, choices);
   const [showBusy, setShowBusy] = useState(false);
@@ -171,14 +187,14 @@ export function ResourcesStep({ plan, busy, choices, set, weeks }: { plan: Plan;
     {missing ? <p role="alert" className="rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-xs text-red-800" data-testid="placement-res-missing">{missing}</p> : null}
     {plan.prereq.needed && pre ? <div className={card}>
       <p className="break-words text-sm font-bold text-foreground-950">PreReq{plan.prereq.new ? " · new batch" : ""} · {rangeLabel(plan.prereq.start, plan.prereq.end)}</p>
-      <WeekChips week={weeks?.prereq?.length ? weeks.prereq : plan.prereq.week} />
+      <WeekView week={weeks?.prereq?.length ? weeks.prereq : plan.prereq.week} trainer={nameOf(pre, "trainer", pickOf(choices.preTrainer, pre, "trainer"))} room={nameOf(pre, "room", pickOf(choices.preRoom, pre, "room"))} testid="placement-pre-week" />
       {plan.prereq.existing?.students ? <p className="text-[11px] text-foreground-600">Shared with {plan.prereq.existing.students} other student{plan.prereq.existing.students === 1 ? "" : "s"}: a change applies to their classes too.</p> : null}
       <ResPick label="Trainer" kind="trainer" block={pre} value={pickOf(choices.preTrainer, pre, "trainer")} onPick={(v) => set({ preTrainer: v })} busy={busy} testid="placement-pre-trainer" showBusy={showBusy} />
       <ResPick label="Room" kind="room" block={pre} value={pickOf(choices.preRoom, pre, "room")} onPick={(v) => set({ preRoom: v })} busy={busy} testid="placement-pre-room" showBusy={showBusy} />
     </div> : null}
     <div className={card}>
       <p className="break-words text-sm font-bold text-foreground-950">{plan.calendar === "voe" ? "VoE" : "CoE"} Regular{plan.regular.new ? " · new batch" : ` · ${plan.regular.batch}`} · from {dayLabel(plan.regular.chosen)}</p>
-      <WeekChips week={weeks?.regular} />
+      <WeekView week={weeks?.regular} trainer={nameOf(reg, "trainer", pickOf(choices.regTrainer, reg, "trainer"))} room={nameOf(reg, "room", pickOf(choices.regRoom, reg, "room"))} testid="placement-reg-week" />
       <ResPick label="Trainer" kind="trainer" block={reg} value={pickOf(choices.regTrainer, reg, "trainer")} onPick={(v) => set({ regTrainer: v })} busy={busy} testid="placement-reg-trainer" showBusy={showBusy} />
       <ResPick label="Room" kind="room" block={reg} value={pickOf(choices.regRoom, reg, "room")} onPick={(v) => set({ regRoom: v })} busy={busy} testid="placement-reg-room" showBusy={showBusy} />
       {plan.regular.new ? <p className="text-[11px] text-foreground-500">{reg.grid ? "Free in every picked box for 12 weeks. " : ""}The batch keeps this trainer and room for all its units; practical classes use the course&rsquo;s practical rooms.</p> : null}

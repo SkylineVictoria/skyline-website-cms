@@ -72,7 +72,8 @@ export default function CourseEnrolmentControl({ courseId, status, state, isAdmi
   // Why a side cannot open yet ("" = it may).
   const notReady = (k: Side): string => {
     if (setupDone === false) return "the course setup is not finished";
-    if (kinds && !kinds.sides?.has(k)) return "its master calendar or weekly timetable is not set up yet";
+    // rule-policy: technical weekly-hours-only 2026-12-13 owner (WEEKLY-HOURS-ONLY): wording only, the master keeps hours a week; no configurable value.
+    if (kinds && !kinds.sides?.has(k)) return "its master calendar or hours a week are not set up yet";
     // rule-policy: technical course-needs-staff 2026-12-10 owner (COURSE-NEEDS-STAFF): Open needs an active trainer and an active room; no configurable value.
     if (kinds?.linked && (!kinds.linked.trainer || !kinds.linked.room)) return `the course has no active ${!kinds.linked.trainer ? "trainer" : "room"} (Choose the default trainer and room)`;
     return "";

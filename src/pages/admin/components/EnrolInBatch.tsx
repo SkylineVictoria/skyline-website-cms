@@ -297,7 +297,8 @@ export default function EnrolInBatch({ studentId, onDone, onProfile, open: opene
       if (!live) return;
       setLoadingBatches(false);
       if (e) { setError(friendlyDbError(e)); return; }
-      if (!data) { setError("This course's intake cannot be made yet: finish the course setup (master calendar and weekly timetable) first."); return; }
+      // rule-policy: technical weekly-hours-only 2026-12-13 owner (WEEKLY-HOURS-ONLY): wording only, the master keeps hours a week; no configurable value.
+      if (!data) { setError("This course's intake cannot be made yet: finish the course setup (master calendar and its hours a week) first."); return; }
       setMadeGroup((m) => ({ ...m, [sideKey]: data as string }));
     });
     return () => { live = false; };

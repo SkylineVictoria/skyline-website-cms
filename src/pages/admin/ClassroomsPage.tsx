@@ -11,7 +11,7 @@ import { rto, rtoFlow, type LocationRooms, type Room } from "@/pages/admin/lib/r
 export default function ClassroomsPage() {
   return (
     <div>
-      <PageHeader title="Rooms" description="The rooms intakes meet in, by location. An intake picks its rooms in its weekly timetable." />
+      <PageHeader title="Rooms" description="The rooms intakes meet in, by location. Each batch picks its rooms in its own week of classes." />
       <RoomsManager />
     </div>
   );

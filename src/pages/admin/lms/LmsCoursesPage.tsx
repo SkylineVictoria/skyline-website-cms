@@ -514,7 +514,7 @@ export default function LmsCoursesPage() {
   const UNITS_PENDING_NOTE = "Choose the units first in Course setup · Units. The units and their hours show here once they are added.";
   const unitsPending = setupStep === "units" || (wizard?.courseId === selectedId && wizard?.step === "units");
   // rule-policy: technical course-wizard-extras 2026-12-08 owner (COURSE-WIZARD-EXTRAS): the setup steps are numbered of 4 (course, units, hours, fees / trainers / locations); no configurable value.
-  const SETUP_TEXT = { units: "Step 2 of 4 · Units", hours: "Step 3 of 4 · Hours", fees: "Step 4 of 4 · Fees (the tuition fee)", master: "CoE master calendar", classes: "Weekly timetables" } as const;
+  const SETUP_TEXT = { units: "Step 2 of 4 · Units", hours: "Step 3 of 4 · Hours", fees: "Step 4 of 4 · Fees (the tuition fee)", master: "CoE master calendar", classes: "Unit schedule and Finish" } as const;
   const continueSetup = async () => {
     if (!selected || !setupStep || setupStep === "done") return;
     const courseId = selected.id;
@@ -532,7 +532,7 @@ export default function LmsCoursesPage() {
       if (report?.active) { setLiveReport({ courseId, active: true, missing: [], failed: [] }); setReloadKey(k => k + 1); void load(courseId); return; }
     }
     // NO-LOOP / NO-INTAKE-UNTIL-STUDENT (owner 2026-12-12): no intake is made here; the go-live check above says what is still missing.
-    // Weekly classes: the CoE intake's screen first (then VoE).
+    // WEEKLY-HOURS-ONLY: no weekly timetables; the unit schedule and Finish (class days and times are set on each batch).
     if (setupStep === "classes") { void openClasses(courseId, "coe"); return; }
     void acquireLock(courseId).then(ok => {
       if (!ok) return;
@@ -617,7 +617,7 @@ export default function LmsCoursesPage() {
       </div>}>
       <p className="text-sm text-foreground-800">The course and its unit hours are saved. You can't use <b>{courses.find(c => c.id === finishAsk)?.code ?? "this course"}</b> until its intakes are created, which needs:</p>
       <ul className="mt-2 list-disc space-y-0.5 pl-6 text-sm text-foreground-800">
-        <li>CoE master calendar</li><li>VoE master calendar</li><li>CoE and VoE weekly timetables</li><li>CoE and VoE PreReq batches, when the course has prerequisite units</li>
+        <li>CoE master calendar</li><li>VoE master calendar (its hours a week)</li><li>The unit schedule</li>
       </ul>
       <p className="mt-2 text-sm text-foreground-600">Continue now, or save and finish later with Continue setup on the course.</p>
     </Modal>

@@ -241,7 +241,7 @@ export function ClassDetails({ c, clash, onClose, onChanged }: { c: CalClass; cl
   return (
     <Modal open title={`${c.courseCode} ${c.batch} · ${shortDate(c.date)}`} onClose={onClose} width="max-w-2xl"
       footer={<div className="flex flex-wrap justify-end gap-2">
-        {c.prerequisite ? <Link to="/admin/lms/courses" className="rounded-md bg-primary-500 px-3 py-1.5 text-sm font-semibold text-white hover:bg-primary-600">Open course › Weekly TimeTable › Late joiners' class</Link> : <>
+        {c.prerequisite ? <Link to="/admin/lms/courses" className="rounded-md bg-primary-500 px-3 py-1.5 text-sm font-semibold text-white hover:bg-primary-600">Open the course</Link> : <>
         {canMark ? <Button size="sm" icon="ri-checkbox-circle-line" onClick={() => setMarking(true)}>{c.attendance === "final" ? "Open register" : "Take register"}</Button> : null}
         <Button variant="outline" size="sm" icon="ri-calendar-close-line" onClick={() => setCantRun(true)}>Can't run…</Button>
         <Link to={`/admin/lms/intakes#${c.intakeId}`} className="rounded-md bg-primary-500 px-3 py-1.5 text-sm font-semibold text-white hover:bg-primary-600">Open intake</Link></>}

@@ -20,7 +20,7 @@ returns jsonb language sql stable security definer set search_path to 'public' a
      where c.session_id = p_session and c.kind in ('moved', 'trainer', 'room')
   )
   select jsonb_build_object(
-    'movedFrom', (select x.od from ch x where x.od is not null and x.nd is not null and x.od <> x.nd and x.od <> p_date order by x.at limit 1),
+    'movedFrom', nullif((select x.od from ch x where x.od is not null and x.nd is not null and x.od <> x.nd order by x.at limit 1), p_date),
     'swapped', case when bool_or(rm) and bool_or(tr) then 'both' when bool_or(rm) then 'room' when bool_or(tr) then 'trainer' end)
     from ch;
 $$;

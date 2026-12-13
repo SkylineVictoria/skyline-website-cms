@@ -3586,6 +3586,11 @@ begin
  select min(x.session_date) f, max(x.session_date) l into r from public.prereq_run_sessions(cW, 'coe', date '2031-03-17', null) x;
  perform pg_temp.chk('prereq-right-before', 'the PreReq run ends on the last teaching day before the unit start (Fri 14 Mar 2031) and starts on Fri 7 Mar',
   r.l = date '2031-03-14' and r.f = date '2031-03-07', row_to_json(r)::text);
+ -- PREREQ-FROM-NO-SNAP (owner 2026-12-13): the same run laid forwards from its own first day (Fri 7 Mar) is the same run (no Monday snap
+ -- to Mon 10 Mar, the holiday, which pushed it past the unit start)
+ select min(x.session_date) f, max(x.session_date) l, sum(x.hours) h into r from public.prereq_run_sessions(cW, 'coe', null, date '2031-03-07') x;
+ perform pg_temp.chk('prereq-from-no-snap', 'a run laid from the master run''s first day keeps its dates (Fri 7 - Fri 14 Mar 2031, ends before the unit start)',
+  r.f = date '2031-03-07' and r.l = date '2031-03-14' and r.h = 20, row_to_json(r)::text);
  -- PREREQ-START-EDIT (owner 2026-12-13: "allow prereq date to be changed from here"): an Admin picks the day a PreReq run starts for one
  -- unit start; the checks refuse a day without a class, a holiday, a run that would not end before the unit start; reason required
  perform set_config('request.jwt.claims', json_build_object('sub', 'ce000000-0000-0000-0000-0000000000d1', 'role', 'authenticated')::text, true);

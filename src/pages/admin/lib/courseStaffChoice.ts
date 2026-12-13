@@ -22,10 +22,18 @@ export type CourseStaffChoice = { staff: StaffOption[] | null; rooms: CourseRoom
 
 // The rooms picked for the course (course_default_rooms, one row per room, one main); null = not readable.
 const roomListeners = new Set<() => void>();
-export async function courseRooms(courseId: string): Promise<{ roomId: string; isMain: boolean }[] | null> {
-  const { data, error } = await supabase.from("course_default_rooms").select("room_id, is_main").eq("course_id", courseId);
+export type RoomUse = "theory" | "practical" | "both";
+export async function courseRooms(courseId: string): Promise<{ roomId: string; isMain: boolean; use: RoomUse }[] | null> {
+  const { data, error } = await supabase.from("course_default_rooms").select("room_id, is_main, use_for").eq("course_id", courseId);
   if (error) return null;
-  return ((data ?? []) as { room_id: string; is_main: boolean }[]).map((r) => ({ roomId: r.room_id, isMain: !!r.is_main }));
+  return ((data ?? []) as { room_id: string; is_main: boolean; use_for: RoomUse | null }[]).map((r) => ({ roomId: r.room_id, isMain: !!r.is_main, use: r.use_for ?? "theory" }));
+}
+// ROOM-USE-BOTH (owner 2026-12-13): one room's use for the course (theory, practical, both; both false = taken off), course_room_use_set.
+// rule-policy: technical room-use-both 2026-12-13 owner (ROOM-USE-BOTH): a course room is used for theory, practical or both; no configurable value.
+export async function courseRoomUseSet(courseId: string, roomId: string, theory: boolean, practical: boolean): Promise<void> {
+  const { error } = await supabase.rpc("course_room_use_set", { p_course: courseId, p_room: roomId, p_theory: theory, p_practical: practical });
+  if (error) throw new Error(error.message);
+  roomListeners.forEach((f) => f());
 }
 /** The course's main room (kept for callers that need one). */
 export async function courseDefaultRoom(courseId: string): Promise<string | null> {

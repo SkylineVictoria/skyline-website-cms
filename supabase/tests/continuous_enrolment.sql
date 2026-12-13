@@ -289,8 +289,11 @@ begin
  -- 3. changed dates are checked
  begin perform public.placement_plan(gp, sb, v_today - 1); t := 'accepted'; exception when others then t := 'refused: ' || sqlerrm; end;
  perform pg_temp.chk('placement-dialog', 'a PreReq start before today is refused', t like 'refused: The PreReq can start today%', t);
- begin perform public.placement_save(gp, sb, t1 - 7, null, rp, null, null, null, null, null, 'PL test'); t := 'accepted'; exception when others then t := 'refused: ' || sqlerrm; end;
- perform pg_temp.chk('placement-dialog', 'dates that overlap another run of the PreReq batch at the same class times are refused', t like 'refused: These PreReq dates overlap%', t);
+ -- WEEKLY-HOURS-ONLY: at the CoE PreReq 20 hours a week a 20-hour run is one week, so the week before t1 is the existing run itself: it is
+ -- offered to join (never a second run at the same class times), with no clash
+ p := public.placement_plan(gp, sb, t1 - 7);
+ perform pg_temp.chk('placement-dialog', 'a start inside an existing run of the PreReq batch joins that run (no second run at the same class times)',
+  p->'prereq'->'existing' is not null and jsonb_typeof(p->'prereq'->'existing') = 'object' and not coalesce((p->'prereq'->>'clash')::boolean, false), left((p->'prereq')::text, 600));
  v_start := t1;
  p := public.placement_plan(gp, sb, v_start);
  perform pg_temp.chk('placement-dialog', 'a start that runs past the next unit start: the end is worked out, the overlap is warned about and the following unit start is used',

@@ -6,6 +6,8 @@ import App from './App.tsx'
 import { loadBusinessRules } from './lib/businessRules'
 import { expireDrafts } from './lib/assessment/autosave'
 import { signOutForLink } from './lib/linkSignOut'
+import { startAutoUpdate } from './lib/autoUpdate'
+import { appRouter } from './router'
 
 void loadBusinessRules()
 // assessment answers left in this browser (sign-in expired, tab closed) are kept 7 days at most
@@ -21,6 +23,9 @@ window.addEventListener('vite:preloadError', (event) => {
   window.location.reload()
 })
 window.addEventListener('load', () => { window.setTimeout(() => sessionStorage.removeItem('skyline-reloaded-for-release'), 10000) })
+
+// AUTO-SWITCH (owner 2026-12-13): an open tab switches to a new release on the next move to another screen (src/lib/autoUpdate.ts).
+startAutoUpdate((fn) => { appRouter.subscribe((state) => fn(state.location.pathname)) })
 
 // LINK-SIGNS-OUT (owner 2026-12-09): a page opened from an emailed link starts signed out (src/lib/linkSignOut.ts).
 void signOutForLink().catch(() => undefined).finally(() => {

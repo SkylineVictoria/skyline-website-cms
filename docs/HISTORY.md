@@ -6,6 +6,10 @@ repeats of the same entry were kept once. New entries go at the top, under today
 
 ## 2026-12-13
 
+### AUTO-SWITCH (frontend only)
+- An open tab now picks up a new release by itself (src/lib/autoUpdate.ts, started in src/main.tsx): it checks the live index.html every 5 minutes and when the tab comes back, and loads the new release on the next move to another screen, or when the tab comes back with no drawer or dialog open. Opening a drawer, working in one or typing is never interrupted; at most one switch a minute.
+- Checked on a local build: same release, no switch; new release, switched. Checks: type-check, lint, build, offline test:*, business rules, AVETMISS pass.
+
 ### SIMPLE-PREREQ (frontend only)
 - Add to batch / Change placement, PreReq step: no PreReq dates to pick any more (owner: "it's for all prereq"). It shows the system's run (the same for every PreReq student), whether it joins an existing run, and its schedule; the student's PreReq date is no longer applied, the run choices and Change dates are gone.
 - Checks: type-check, lint, build, offline test:*, business rules, AVETMISS pass.

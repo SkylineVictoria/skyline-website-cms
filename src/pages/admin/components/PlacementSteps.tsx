@@ -43,7 +43,7 @@ export function PrereqStep({ plan, week, schedule }: { plan: Plan;
         {/* // rule-policy: technical placement-dialog 2026-12-09 owner (PLACEMENT-DIALOG): a run with the same dates is joined; wording only, no configurable value. */}
         <i className="ri-group-line mr-1" aria-hidden="true" />{p.existing.students ? `Joins the run · ${p.existing.students} other student${p.existing.students === 1 ? "" : "s"}` : "Joins the run"}</p> : null}
     </Card>
-    <Warnings list={plan.warnings} />
+    {/* MASTER-WEEK (owner 2026-12-13: "don't show errors"): the run is the master calendar's, so no date warnings here. */}
     {schedule}
     {p.units.some((u) => u.done) ? <p className="text-xs text-foreground-600">Already finished: {p.units.filter((u) => u.done).map((u) => u.code).join(", ")} (not booked again).</p> : null}
   </section>;

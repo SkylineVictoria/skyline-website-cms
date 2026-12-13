@@ -1,8 +1,8 @@
 -- ROOM-USE-BOTH (owner, 2026-12-13: "Practical should show all open rooms with practical and theory one room can be used for both plz make ui
 -- proper"): each room a course uses says what the course uses it for: theory, practical or both (course_default_rooms.use_for). The course's
 -- Rooms drawer lists every open room under Theory and under Practical; a room ticked under both is "both".
---   * use_for: 'theory' | 'practical' | 'both'; a new row without one takes its location's kind (practical location = practical, else theory),
---     as before; existing rows are filled the same way;
+--   * use_for: 'theory' | 'practical' | 'both' (default theory); a row added by any other path takes its location's kind (practical location =
+--     practical, else theory), as before; existing rows are filled the same way;
 --   * course_room_use_set(p_course, p_room, p_theory, p_practical): one room's use for the course (both false = the room is taken off; the
 --     existing guards stay: a course with students keeps an active room); an inactive room cannot be added; logged (lms_audit);
 --   * the room's location is linked to the course for each use (course_location_links theory / practical), as course_rooms_set did by kind;
@@ -21,7 +21,8 @@ create or replace function public.course_default_rooms_use_default() returns tri
 as $$
 begin
  -- rule-policy: technical room-use-both 2026-12-13 owner (ROOM-USE-BOTH): a room added without a use takes its location's kind; no configurable value.
- if new.use_for is null then
+ -- (course_room_use_set sets the use on purpose, lms.room_use_explicit; every other insert takes the location's kind, as before)
+ if coalesce(current_setting('lms.room_use_explicit', true), '') <> 'on' or new.use_for is null then
   new.use_for := coalesce((select case when l.kind = 'practical' then 'practical' else 'theory' end
                             from public.classrooms r left join public.locations l on l.id = r.location_id where r.id = new.room_id), 'theory');
  end if;
@@ -31,6 +32,7 @@ drop trigger if exists a_course_default_rooms_use_default on public.course_defau
 create trigger a_course_default_rooms_use_default before insert on public.course_default_rooms
  for each row execute function public.course_default_rooms_use_default();
 
+alter table public.course_default_rooms alter column use_for set default 'theory';
 alter table public.course_default_rooms alter column use_for set not null;
 alter table public.course_default_rooms drop constraint if exists course_default_rooms_use_for_check;
 alter table public.course_default_rooms add constraint course_default_rooms_use_for_check check (use_for in ('theory', 'practical', 'both'));
@@ -79,9 +81,11 @@ begin
    raise exception 'This room is inactive: activate it first.' using errcode = '22023';
   end if;
   v_main := not exists (select 1 from public.course_default_rooms where course_id = p_course and is_main);
+  perform set_config('lms.room_use_explicit', 'on', true);
   insert into public.course_default_rooms(course_id, room_id, is_main, set_by, set_at, status, source, updated_by, use_for)
    values (p_course, p_room, v_main, auth.uid(), clock_timestamp(), 'confirmed', 'manual', auth.uid(), v_use)
    on conflict (course_id, room_id) do update set use_for = excluded.use_for, status = 'confirmed';
+  perform set_config('lms.room_use_explicit', '', true);
  end if;
  perform public.lms_audit('course_room_use_set', 'course', p_course, null, jsonb_build_object('room', p_room, 'use', v_before),
    jsonb_build_object('room', p_room, 'use', v_use));

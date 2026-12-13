@@ -6,6 +6,10 @@ repeats of the same entry were kept once. New entries go at the top, under today
 
 ## 2026-12-13
 
+### STAFF-PLACE-NO-AGREEMENT (migration 20261213200000, APPLIED on hosted) + FIXED-REG-START (frontend)
+- Owner: "Staff placement allowed"; "It's fine allow this student as staff direct enrollment". Add to batch for a student not on the course makes a staff 'direct enrolment' draft (rto_direct_application) under the student's agent; Aussizz Group (18 aXcelerate students) has no signed agreement, so acm_application_agreement_guard refused it ("No signed agent agreement..."). The guard now lets CMS staff (cms_is_staff, not a portal user) make or move 'direct enrolment' and 'axcelerate' applications; agent-started applications keep the National Code Standard 4 block. acm.sql: 3 new cases, lab 340/340; other suites as the known list. Hosted: rolled-back probe (non-staff still blocked), applied, history row (md5 7e5b1822...), 1050 = repo 1050.
+- FIXED-REG-START (owner: "Still I can see selection of unit which is no good"): Add to batch › Units shows "First Regular unit: <date> · <unit>" (the first unit start after the PreReq, or the student's own pick); no start dropdown, no "Use it" card.
+
 ### WEEKEND-DAYS (frontend only)
 - Owner: "Saturday Sunday we can't loose" (chosen: pickable, same cap). New Regular / PreReq batch grid (Add to batch): Sat and Sun can be tapped like any day; the week still starts from the master's Mon-Fri and the hours a week stay capped (CoE 20 h, VoE 40 h), so a full week says "drop a day first" and a weekend day takes a weekday's place. The database already accepts weekend batch days (batch_week_times weekday 1-7; prereq_run_sessions reads the batch's own week). Harness check: full Mon-Fri week refuses Sat; dropping Mon and picking Sat gives Tue-Sat.
 

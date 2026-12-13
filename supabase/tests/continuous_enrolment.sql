@@ -367,7 +367,9 @@ begin
   and exists (select 1 from jsonb_array_elements(public.batch_history(pp)) h where (h->>'override')::boolean and h->>'reason' = 'ZZ BD exam week, room 2 closed'), r::text);
 
  -- 2b. BATCH-CLASS-TAGS: a moved class shows the date it was moved from; a new trainer shows as swapped
- r := public.batch_class_edit(c.id, c.session_date + 1, c.start_time, c.end_time, v_r1, c.trainer_id, 'ZZ BD moved a day', true, false, false);
+ select min(g::date) into s1 from generate_series(c.session_date + 1, c.session_date + 60, interval '1 day') g
+  where not exists (select 1 from public.class_sessions x where x.batch_id = pp and x.session_date = g::date and x.start_time = c.start_time);
+ r := public.batch_class_edit(c.id, s1, c.start_time, c.end_time, v_r1, c.trainer_id, 'ZZ BD moved a day', true, false, false);
  perform pg_temp.chk('batch-class-tags', 'a class moved a day carries movedFrom = its old date and no swap',
   (select (x->'tag'->>'movedFrom')::date = c.session_date and x->'tag'->'swapped' = 'null'::jsonb
      from jsonb_array_elements(public.batch_drawer(pp)->'classes') x where (x->>'id')::uuid = c.id), r::text);

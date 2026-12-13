@@ -7,7 +7,7 @@ do $hosted_guard$ begin if (select system_identifier from pg_control_system()) =
 -- denial, the CEO's cross-agency reassignment (RTO Manager then CEO) and the client clarifications of 10 Dec (Q2 recovery authority,
 -- Q3 cycles and invoice terms, Q4 AUD, Q10 Standard 4 previous-study rule with its own UAT cases). Fixtures only; rolled back.
 -- Run: node scripts/lab/staff-lab.mjs sql
-select plan(337);
+select plan(340);
 
 create temp table t(k text primary key, v text);
 grant all on t to public;
@@ -918,6 +918,15 @@ select is(public.acm_agency_blocked_reason('c8a00000-0000-0000-0000-000000000007
 select is(pg_temp.hint($$insert into public.enrollment_applications(agency_id, status, data) values ('c8a00000-0000-0000-0000-000000000007', 'draft', '{}')$$), 'agreement_blocked',
   'PAUSE an agency without a signed agreement cannot start a new application');
 select is((select status from public.enrollment_applications where id = 'b8a00000-0000-0000-0000-000000000077'), 'draft', 'PAUSE its saved draft stays saved');
+-- STAFF-PLACE-NO-AGREEMENT (owner 2026-12-13): CMS staff placing a student (direct enrolment draft) or importing from aXcelerate is not blocked
+select pg_temp.as_user(pg_temp.v('u_admin'));
+select lives_ok($$insert into public.enrollment_applications(agency_id, status, source, data) values ('c8a00000-0000-0000-0000-000000000007', 'draft', 'direct enrolment', '{"source": "direct enrolment"}')$$,
+  'STAFF-PLACE-NO-AGREEMENT staff direct enrolment draft for an agency without an agreement is made');
+select lives_ok($$insert into public.enrollment_applications(agency_id, status, source, data) values ('c8a00000-0000-0000-0000-000000000007', 'draft', 'axcelerate', '{}')$$,
+  'STAFF-PLACE-NO-AGREEMENT staff aXcelerate draft for an agency without an agreement is made');
+select pg_temp.as_postgres();
+select is(pg_temp.hint($$insert into public.enrollment_applications(agency_id, status, source, data) values ('c8a00000-0000-0000-0000-000000000007', 'draft', 'direct enrolment', '{}')$$), 'agreement_blocked',
+  'STAFF-PLACE-NO-AGREEMENT without a CMS staff login the block stays');
 select ok(public.acm_agency_blocked_reason('c8a00000-0000-0000-0000-000000000008') like 'This agency is inactive at SLIT%', 'PAUSE staff set the agency Inactive: paused even with an uploaded agreement');
 select is(pg_temp.hint($$insert into public.enrollment_applications(agency_id, status, data) values ('c8a00000-0000-0000-0000-000000000008', 'draft', '{}')$$), 'agreement_blocked',
   'PAUSE an Inactive agency cannot start a new application');

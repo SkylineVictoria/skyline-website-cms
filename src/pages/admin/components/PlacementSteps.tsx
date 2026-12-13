@@ -83,17 +83,14 @@ export function UnitsStep({ plan, busy, onStart, batchPicker, studentReg, schedu
   const r = plan.regular;
   const offered = !!studentReg && r.starts.some((x) => x.date === studentReg);
   return <section className="space-y-2" data-testid="placement-units">
-    {!r.locked ? <StudentPick label="Regular start" date={studentReg} inUse={!!studentReg && r.chosen === studentReg} usable={offered} busy={busy} onUse={() => studentReg && onStart(studentReg)} /> : null}
     {batchPicker}
+    {/* FIXED-REG-START (owner 2026-12-13: "Still I can see selection of unit which is no good"): no start picker; the first Regular unit is the
+        first unit start after the PreReq (or the next unit start), or the student's own pick when it is one of those starts (set by the dialog). */}
+    {/* // rule-policy: technical fixed-reg-start 2026-12-13 owner (FIXED-REG-START): the Regular start is shown, not picked; no configurable value. */}
     {r.locked ? <Card tone="warn"><p className="text-xs">The Regular units have already started ({dayLabel(r.current)}): the start unit can&rsquo;t change here. Move single units from the student&rsquo;s timeline.</p></Card>
-      : <div>
-        <label className="text-xs font-semibold text-foreground-700" htmlFor="placement-reg-start">First Regular unit starts on</label>
-        <select id="placement-reg-start" value={r.chosen ?? ""} disabled={busy || !r.starts.length} onChange={(e) => onStart(e.target.value)}
-          className="mt-1 block w-full rounded-lg border border-background-300 bg-white px-3 py-2 text-sm" data-testid="placement-reg-start">
-          {r.starts.map((s) => <option key={s.date} value={s.date}>{dayLabel(s.date)}{s.units ? ` · ${s.units}` : ""}{s.date === studentReg ? " · student's pick" : ""}</option>)}
-        </select>
-        <p className="mt-1 text-[11px] text-foreground-500">{plan.prereq.needed ? `${dayLabel(r.first)} is the first unit start after the PreReq ends; you may pick a later start, never an earlier one or mid-unit.` : `${dayLabel(r.first)} is the next unit start; you may pick a later start, never mid-unit.`}</p>
-      </div>}
+      : (() => { const at = r.chosen ?? r.first; const s = r.starts.find((x) => x.date === at);
+        return <p className="rounded-lg border border-background-200 bg-background-50 px-3 py-2 text-sm text-foreground-800" data-testid="placement-reg-start">
+          First Regular unit: <b className="text-foreground-950">{at ? dayLabel(at) : "no unit start found"}</b>{s?.units ? ` · ${s.units}` : ""}{at && at === studentReg ? " (student's pick)" : ""}</p>; })()}
     {plan.prereq.needed ? <p className="rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-xs text-amber-950" data-testid="placement-join-note">
       <i className="ri-time-line mr-1" aria-hidden="true" />Joins Regular only after the PreReq result and office use; if late, moves to the next unit start.</p> : null}
     {schedule}

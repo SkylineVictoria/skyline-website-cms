@@ -74,14 +74,15 @@ export default function CourseEnrolmentControl({ courseId, status, state, isAdmi
     if (setupDone === false) return "the course setup is not finished";
     // rule-policy: technical weekly-hours-only 2026-12-13 owner (WEEKLY-HOURS-ONLY): wording only, the master keeps hours a week; no configurable value.
     if (kinds && !kinds.sides?.has(k)) return "its master calendar or hours a week are not set up yet";
-    // rule-policy: technical course-needs-staff 2026-12-10 owner (COURSE-NEEDS-STAFF): Open needs an active trainer and an active room; no configurable value.
-    if (kinds?.linked && (!kinds.linked.trainer || !kinds.linked.room)) return `the course has no active ${!kinds.linked.trainer ? "trainer" : "room"} (Choose the default trainer and room)`;
+    // OPEN-WITHOUT-COURSE-STAFF (owner 2026-12-13: "Don't stop to make it active after wizard is finished"): no course-level trainer or room
+    // is needed to open (each batch gets its own with its first student; database 20261213120000).
     return "";
   };
   const blocked = { coe: notReady("coe"), voe: notReady("voe") };
   // COURSE-STAFF-PANEL (owner 2026-12-09): a side held back only by its trainer / room gets a link to the course setup's last screen.
   // rule-policy: technical course-room-trainer 2026-12-09 owner (COURSE-ROOM-TRAINER): a link to the trainer and room on the setup's last screen; no configurable value.
-  const needsStaff = setupDone !== false && !!kinds && !!kinds.linked && (!kinds.linked.trainer || !kinds.linked.room);
+  // rule-policy: technical open-without-course-staff 2026-12-13 owner (OPEN-WITHOUT-COURSE-STAFF): no course-level trainer / room needed to open; no configurable value.
+  const needsStaff = false;
   // PAUSED-MEANS-PAUSED (owner 2026-12-09: "if it is paused then move it to paused, don't confuse the user"): a side that is not ready
   // (setup unfinished, a batch missing, no trainer / room) shows Paused, the same as the header says.
   // rule-policy: technical paused-means-paused 2026-12-09 owner (PAUSED-MEANS-PAUSED): a side not ready shows Paused; no configurable value.

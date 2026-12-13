@@ -6,6 +6,10 @@ repeats of the same entry were kept once. New entries go at the top, under today
 
 ## 2026-12-13
 
+### PREREQ-FIXED-DAYS (migration 20261213190000; replaces PREREQ-MONDAY-FIRST)
+- Owner rule: daily class hours never change (CoE 4 h, VoE 8 h); a PreReq run ends on the last teaching day before the Regular unit start (less lms.prereq_buffer_days) and starts on the day needed, mid-week if need be; when the hours don't make whole days the first day is the part day (VoE 60 h: a 4 h first day). prereq_run_sessions gives the same run backwards (master calendar) and forwards (placement, new PreReq batch): the forward Monday snap and the Monday-first start are both gone. Admin-set starts kept; hosted had no PreReq batch to re-lay.
+- Hosted probe (rolled back), AUR30620 CoE: unit 5 Oct 26 -> Fri 11 Sep - Fri 2 Oct 26; 15 Feb 27 -> Fri 18 Dec 26 - Fri 12 Feb 27; 22 Mar 27 -> Fri 26 Feb - Fri 19 Mar 27; 22 Nov 27 -> Fri 29 Oct - Fri 19 Nov 27; VoE 15 Feb 27 -> Wed 3 Feb (4 h) - Fri 12 Feb 27; forwards = backwards in every case. Tests: continuous_enrolment prereq-fixed-days (CoE mid-week over a holiday week, VoE part day first, both directions).
+
 ### VOE-WEEK-CAP (migration 20261213180000)
 - Owner: "for coe up to 20 hr in week, for voe up to 40". CoE already uses lms.coe_weekly_study_hours (20) everywhere, and a CoE student's week is capped at 20 h (COE-WEEK-CAP). A course's VoE hours a week (cms_courses.voe_weekly_hours) had no ceiling: now a value above lms.voe_weekly_study_hours (40) is refused on write (trigger cms_courses_voe_hours_cap, 23514); stored rows are not re-checked (hosted's one course has 40).
 

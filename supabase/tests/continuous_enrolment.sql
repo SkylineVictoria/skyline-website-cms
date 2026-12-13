@@ -3581,15 +3581,27 @@ begin
  select sum(x.hours) h, bool_or(x.session_date = date '2031-03-10') on_hol, max(x.session_date) l into r from public.prereq_run_sessions(cW, 'coe', date '2031-03-17', null) x;
  perform pg_temp.chk('weekly-hours-only', 'a PreReq run over a holiday week starts a day earlier (the holiday hours are never missed)',
   r.h = 20 and not coalesce(r.on_hol, false) and r.l < date '2031-03-17', row_to_json(r)::text);
- -- PREREQ-MONDAY-FIRST (owner 2026-12-13: "Monday is priority not date"; replaces PREREQ-RIGHT-BEFORE's exact first day): the run over
- -- the holiday week (first needed day Fri 7 Mar 2031) starts on that week's Monday, Mon 3 Mar, and ends Fri 7 Mar, before the unit start
- select min(x.session_date) f, max(x.session_date) l into r from public.prereq_run_sessions(cW, 'coe', date '2031-03-17', null) x;
- perform pg_temp.chk('prereq-monday-first', 'the PreReq run starts on a Monday (Mon 3 Mar 2031) and ends before the unit start (Fri 7 Mar)',
-  r.f = date '2031-03-03' and r.l = date '2031-03-07', row_to_json(r)::text);
- -- the same run laid forwards from its own first day (placement, a new PreReq batch) is the same run
- select min(x.session_date) f, max(x.session_date) l, sum(x.hours) h into r from public.prereq_run_sessions(cW, 'coe', null, date '2031-03-03') x;
- perform pg_temp.chk('prereq-monday-first', 'a run laid from the master run''s Monday keeps its dates (Mon 3 - Fri 7 Mar 2031)',
-  r.f = date '2031-03-03' and r.l = date '2031-03-07' and r.h = 20, row_to_json(r)::text);
+ -- PREREQ-FIXED-DAYS (owner 2026-12-13; replaces PREREQ-MONDAY-FIRST): the run ends on the last teaching day before the unit start and
+ -- starts on the day needed (mid-week if need be), with fixed daily hours (CoE 4 h); over the holiday week (Mon 10 Mar 2031) it runs
+ -- Fri 7 - Fri 14 Mar, and laid forwards from Fri 7 Mar it is the same run
+ select min(x.session_date) f, max(x.session_date) l, sum(x.hours) h, max(x.hours) mx into r from public.prereq_run_sessions(cW, 'coe', date '2031-03-17', null) x;
+ perform pg_temp.chk('prereq-fixed-days', 'CoE: the run ends on the last teaching day before the unit start (Fri 14 Mar 2031), starting mid-week on Fri 7 Mar, 4 h a day',
+  r.f = date '2031-03-07' and r.l = date '2031-03-14' and r.h = 20 and r.mx = 4, row_to_json(r)::text);
+ select min(x.session_date) f, max(x.session_date) l, sum(x.hours) h into r from public.prereq_run_sessions(cW, 'coe', null, date '2031-03-07') x;
+ perform pg_temp.chk('prereq-fixed-days', 'CoE: laid forwards from Fri 7 Mar (placement, a new PreReq batch) it is the same run (no Monday snap)',
+  r.f = date '2031-03-07' and r.l = date '2031-03-14' and r.h = 20, row_to_json(r)::text);
+ -- VoE 8 h a day: 20 h = 2.5 days, the FIRST day is the half day (Wed 12 Mar 4 h, Thu 13 and Fri 14 Mar 8 h), both ways
+ insert into public.course_prereq_calendars(course_id, calendar, start_date, cycles) values (cW, 'voe', date '2031-03-03', 1) on conflict do nothing;
+ select min(x.session_date) f, max(x.session_date) l, sum(x.hours) h,
+        (select y.hours from public.prereq_run_sessions(cW, 'voe', date '2031-03-17', null) y order by y.seq limit 1) first_h,
+        (select y.hours from public.prereq_run_sessions(cW, 'voe', date '2031-03-17', null) y order by y.seq desc limit 1) last_h
+   into r from public.prereq_run_sessions(cW, 'voe', date '2031-03-17', null) x;
+ perform pg_temp.chk('prereq-fixed-days', 'VoE: 2.5 days, the first day is the 4 h part day and the run ends with a full day before the unit start',
+  r.f = date '2031-03-12' and r.l = date '2031-03-14' and r.h = 20 and r.first_h = 4 and r.last_h = 8, row_to_json(r)::text);
+ select min(x.session_date) f, max(x.session_date) l, sum(x.hours) h, (select y.hours from public.prereq_run_sessions(cW, 'voe', null, date '2031-03-12') y order by y.seq limit 1) first_h
+   into r from public.prereq_run_sessions(cW, 'voe', null, date '2031-03-12') x;
+ perform pg_temp.chk('prereq-fixed-days', 'VoE: laid forwards from Wed 12 Mar it is the same run (part day first)',
+  r.f = date '2031-03-12' and r.l = date '2031-03-14' and r.h = 20 and r.first_h = 4, row_to_json(r)::text);
  -- PREREQ-START-EDIT (owner 2026-12-13: "allow prereq date to be changed from here"): an Admin picks the day a PreReq run starts for one
  -- unit start; the checks refuse a day without a class, a holiday, a run that would not end before the unit start; reason required
  perform set_config('request.jwt.claims', json_build_object('sub', 'ce000000-0000-0000-0000-0000000000d1', 'role', 'authenticated')::text, true);

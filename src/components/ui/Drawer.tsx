@@ -4,6 +4,7 @@
 // so a reload or a shared link reopens the drawer. The Students panel (STUDENT-PANEL) is the first of these.
 // rule-policy: technical stay-on-screen 2026-12-04 owner (STAY-ON-SCREEN): records open in a drawer over the screen; fixed layout, no configurable value.
 import { useEffect, useRef, useState, type ReactNode } from "react";
+import { holdPullToRefresh } from "@/lib/pullToRefresh";
 
 /** Open drawers, newest last: Esc closes only the top one (a record drawer can open over a screen's own drawer). */
 const openDrawers: object[] = [];
@@ -30,6 +31,7 @@ export default function Drawer({ title, onClose, children, actions, width = "wid
     closeButton.current?.focus({ preventScroll: true });
     const overflow = document.body.style.overflow;
     document.body.style.overflow = "hidden";
+    const releasePull = holdPullToRefresh();
     const key = (e: KeyboardEvent) => {
       // keys inside a field or a dialog opened from the drawer stay with them
       if (openDrawers[openDrawers.length - 1] !== me) return;
@@ -37,7 +39,7 @@ export default function Drawer({ title, onClose, children, actions, width = "wid
       if (e.key === "Escape") { e.preventDefault(); close.current(); }
     };
     window.addEventListener("keydown", key);
-    return () => { openDrawers.splice(openDrawers.indexOf(me), 1); window.cancelAnimationFrame(frame); document.body.style.overflow = overflow; window.removeEventListener("keydown", key); };
+    return () => { openDrawers.splice(openDrawers.indexOf(me), 1); window.cancelAnimationFrame(frame); document.body.style.overflow = overflow; releasePull(); window.removeEventListener("keydown", key); };
   }, []);
   return <div className={`fixed inset-0 ${layer}`} data-testid={`${testId}-layer`}>
     {/* // rule-policy: technical drawer-close-fix 2026-12-07 owner (DRAWER-CLOSE-FIX): close with no arguments, a click event is not a message for the screen; no configurable value. */}

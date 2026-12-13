@@ -1,4 +1,5 @@
 import { useOverlayRoot } from "@/router/recordDrawerCore";
+import { holdPullToRefresh } from "@/lib/pullToRefresh";
 import LoadingState, { BrandLoader, type LoadingVariant } from "@/components/ui/LoadingState";
 import { Toast, ToastAction, ToastContext, useToast } from "./toastContext";
 import { ModalSideContext } from "./sidePopups";
@@ -422,6 +423,8 @@ export function Modal({
     keepOpenShown += 1;
     return () => { keepOpenShown -= 1; keepOpenClosedAt = Date.now(); };
   }, [open, keepOpen]);
+  // NO-PULL-RELOAD: no pull-to-refresh under an open dialog (a swipe in it reloaded the app and lost the wizard).
+  useEffect(() => (open ? holdPullToRefresh() : undefined), [open]);
   useEffect(() => {
     if (!open || !closable || busy) return;
     const onKey = (e: KeyboardEvent) => { if (e.key === "Escape") onClose(); };
@@ -443,7 +446,7 @@ export function Modal({
           </button> : null}
         </div>
         <div className="relative flex min-h-0 flex-1 flex-col" aria-busy={busy ? true : undefined}>
-          <div className={fill ? "flex min-h-0 flex-1 flex-col overflow-hidden px-5 py-4" : "min-h-0 flex-1 overflow-y-auto px-5 py-4"}>{children}</div>
+          <div className={fill ? "flex min-h-0 flex-1 flex-col overflow-hidden px-5 py-4" : "min-h-0 flex-1 overflow-y-auto overscroll-contain px-5 py-4"}>{children}</div>
           {footer ? <div className="flex shrink-0 justify-end gap-2 border-t border-background-200 px-5 py-3.5">{footer}</div> : null}
           {busy ? <BusyCover label={busy} /> : null}
         </div>

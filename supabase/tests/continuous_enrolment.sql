@@ -3438,7 +3438,7 @@ begin
  begin
   perform public.rto_staff_place(v_week, v_st, 'CoE', s0, 'NIU test');
   t := 'placed';
- exception when others then t := sqlerrm;
+ exception when others then t := sqlerrm || ' (intake ' || coalesce(v_week::text, 'none') || ', study load ' || coalesce((select study_load from public.course_intakes where id = v_week), 'blank') || ')';
  end;
  perform pg_temp.chk('no-intake-until-student', 'placing the first student makes the side''s intake',
   exists (select 1 from public.cohort_groups g where g.course_id = cN and g.calendar = 'coe' and g.archived_at is null), t);

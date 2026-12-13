@@ -1086,7 +1086,10 @@ export default function CohortsPage({ focusBatch, embedded }: { focusBatch?: str
           <div className="grid gap-4 lg:grid-cols-[minmax(180px,210px)_minmax(0,1fr)] lg:items-start">
           <div className="rounded-xl border border-background-200 bg-background-50 p-2 shadow-sm"><LoadingState variant="list" rows={5} label="Loading courses" /></div>
           <div className="rounded-xl border border-background-200 bg-background-50 p-4 shadow-sm"><LoadingState variant="panel" rows={4} label="Loading cohorts" /></div></div></div>;
-        const visible = groups.filter((g) => cohortGroups.some((x) => x.courseId === g.id) && !(ready && ready[g.id] === false));
+        // COHORTS-SHOW-FINISHED (owner 2026-12-13: "We already finished setup for one"): a course whose setup is finished is listed even before
+        // its intake exists (NO-INTAKE-UNTIL-STUDENT: the intake and its first batch are made with the first student placed).
+        // rule-policy: technical cohorts-show-finished 2026-12-13 owner (COHORTS-SHOW-FINISHED): a finished course is listed without batches; no configurable value.
+        const visible = groups.filter((g) => (cohortGroups.some((x) => x.courseId === g.id) || ready?.[g.id] === true) && !(ready && ready[g.id] === false));
         const q = courseQuery.trim().toLowerCase();
         const listed = q ? visible.filter((g) => `${g.code} ${g.name}`.toLowerCase().includes(q)) : visible;
         const g = visible.find((x) => x.id === pickCourse) ?? visible[0];
@@ -1125,7 +1128,7 @@ export default function CohortsPage({ focusBatch, embedded }: { focusBatch?: str
               setDetailView("week"); setShowAllBatches(true); setBatchQuery(""); setLayout("columns");
             }} />;
         }
-        if (!visible.length) return <p className="rounded-xl border border-dashed border-background-300 p-6 text-sm text-foreground-500">No batches yet. A course's CoE and VoE batches are created when its setup is finished (Courses).</p>;
+        if (!visible.length) return <p className="rounded-xl border border-dashed border-background-300 p-6 text-sm text-foreground-500">No course is ready yet. A course shows here once its setup is finished (Courses); its CoE and VoE batches are made when the first student is placed.</p>;
         const toAssign = toAssignOf(g.id);
         // rule-policy: technical course-columns 2026-12-02 owner (COURSE-COLUMNS): layout widths only; no configurable value.
         // rule-policy: technical shrink-columns 2026-12-02 owner (SHRINK-COLUMNS): column widths only; no configurable value.
@@ -1184,7 +1187,7 @@ export default function CohortsPage({ focusBatch, embedded }: { focusBatch?: str
                       {canManage ? <Link to={`/admin/lms/courses?course=${encodeURIComponent(g.id)}&setup=1`} className="mt-2 inline-flex rounded-md bg-primary-600 px-2.5 py-1 font-semibold text-white hover:bg-primary-700">Finish setup</Link> : null}
                     </div> : null}
                     {regular.length ? intakeCard(g.id, g.code, regular) : null}
-                    {!regular.length ? <p className="rounded-md border border-dashed border-background-300 p-3 text-xs text-foreground-500">No batches yet. Finishing the course setup creates them; or press + Cohort: the CoE and VoE batches start on their master calendar's first day and keep running from there.</p> : null}
+                    {!regular.length ? <p className="rounded-md border border-dashed border-background-300 p-3 text-xs text-foreground-500">No students placed yet. The CoE and VoE batches are made when the first student is placed (students to assign, then Enrol in batch); each batch gets its trainer and room then.</p> : null}
                   </div>
                   {/* NO-ORPHANS (owner, 2026-12-01: "remove Students from aXcelerate and Older batches; no orphan entries"): only a warning
                       while imported students still wait to be placed in the intake. */}

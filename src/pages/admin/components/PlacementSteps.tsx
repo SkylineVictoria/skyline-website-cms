@@ -160,7 +160,7 @@ const PARTS = ["Morning", "Afternoon", "Evening"];
 const clock12 = (t: string) => { const [h, m] = t.split(":").map(Number); return `${h % 12 || 12}${m ? `:${String(m).padStart(2, "0")}` : ""}${h < 12 ? "am" : "pm"}`; };
 const partOf = (t: string) => { const [h] = t.split(":").map(Number); return h < 12 ? 0 : h < 17 ? 1 : 2; };
 type WeekSlot = { weekday: number; start: string; end: string };
-function WeekView({ week, trainer, room, testid }: { week: WeekSlot[] | undefined; trainer: string | null; room: string | null; testid: string }) {
+function WeekView({ week, trainer, room, testid, block }: { week: WeekSlot[] | undefined; trainer: string | null; room: string | null; testid: string; block?: ResBlock | null }) {
   if (!week?.length) return <p className="text-xs text-foreground-500">Class times are set with the batch.</p>;
   return <div className="overflow-x-auto" data-testid={testid}><table className="w-full min-w-[520px] table-fixed border-separate border-spacing-0.5 text-[11px]">
     <thead><tr><th className="w-16" />{WD.map((d) => <th key={d} className="pb-0.5 text-center font-semibold uppercase text-foreground-500">{d}</th>)}</tr></thead>
@@ -168,9 +168,10 @@ function WeekView({ week, trainer, room, testid }: { week: WeekSlot[] | undefine
       <th className="pr-1 text-left font-semibold text-foreground-600">{part}</th>
       {WD.map((_d, d) => { const c = week.filter((w) => w.weekday === d + 1 && partOf(w.start) === p);
         return <td key={d} className={`h-14 rounded-md align-top ${c.length ? "border border-emerald-500 bg-emerald-50 p-1" : "bg-background-50"}`}>
-          {c.map((w, k) => <div key={k} className="leading-tight"><b className="block text-foreground-900">{clock12(w.start)}–{clock12(w.end)}</b>
-            {trainer ? <span className="block truncate text-foreground-700" title={trainer}>{trainer}</span> : <span className="block text-amber-800">No trainer</span>}
-            {room ? <span className="block truncate text-foreground-700" title={room}>{room}</span> : <span className="block text-amber-800">No room</span>}</div>)}</td>; })}
+          {c.map((w, k) => { const tr = w.trainerId ? nameOf(block, "trainer", w.trainerId) : trainer, rm = w.roomId ? nameOf(block, "room", w.roomId) : room;
+            return <div key={k} className="leading-tight"><b className="block text-foreground-900">{clock12(w.start)}–{clock12(w.end)}</b>
+            {tr ? <span className="block truncate text-foreground-700" title={tr}>{tr}</span> : <span className="block text-amber-800">No trainer</span>}
+            {rm ? <span className="block truncate text-foreground-700" title={rm}>{rm}</span> : <span className="block text-amber-800">No room</span>}</div>; })}</td>; })}
     </tr>)}</tbody></table></div>;
 }
 
@@ -183,21 +184,26 @@ export function ResourcesStep({ plan, busy, choices, set, weeks }: { plan: Plan;
   const busyCount = (b: ResBlock | null | undefined) => (b ? [...b.rooms, ...b.trainers].filter((o) => o.busy > 0 && !o.current).length : 0);
   const nBusy = busyCount(plan.prereq.needed ? pre : null) + busyCount(reg);
   const card = "space-y-2.5 rounded-xl border border-background-200 bg-white p-3";
+  // DAY-STAFF (owner 2026-12-13): a new batch's trainer and room were picked per day on its week grid; shown above, changed there (Back).
+  // rule-policy: technical day-staff 2026-12-13 owner (DAY-STAFF): wording only; no configurable value.
+  const perDayNote = <p className="rounded-md bg-background-50 px-2 py-1.5 text-[11px] text-foreground-600" data-testid="placement-per-day">Each day keeps the trainer and room picked for it on the week grid (go Back to change them).</p>;
   return <section className="space-y-3" data-testid="placement-resources">
     {missing ? <p role="alert" className="rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-xs text-red-800" data-testid="placement-res-missing">{missing}</p> : null}
     {plan.prereq.needed && pre ? <div className={card}>
       <p className="break-words text-sm font-bold text-foreground-950">PreReq{plan.prereq.new ? " · new batch" : ""} · {rangeLabel(plan.prereq.start, plan.prereq.end)}</p>
-      <WeekView week={weeks?.prereq?.length ? weeks.prereq : plan.prereq.week} trainer={nameOf(pre, "trainer", pickOf(choices.preTrainer, pre, "trainer"))} room={nameOf(pre, "room", pickOf(choices.preRoom, pre, "room"))} testid="placement-pre-week" />
+      <WeekView week={weeks?.prereq?.length ? weeks.prereq : plan.prereq.week} trainer={nameOf(pre, "trainer", pickOf(choices.preTrainer, pre, "trainer"))} room={nameOf(pre, "room", pickOf(choices.preRoom, pre, "room"))} testid="placement-pre-week" block={pre} />
       {plan.prereq.existing?.students ? <p className="text-[11px] text-foreground-600">Shared with {plan.prereq.existing.students} other student{plan.prereq.existing.students === 1 ? "" : "s"}: a change applies to their classes too.</p> : null}
+      {pre.perDay ? perDayNote : <>
       <ResPick label="Trainer" kind="trainer" block={pre} value={pickOf(choices.preTrainer, pre, "trainer")} onPick={(v) => set({ preTrainer: v })} busy={busy} testid="placement-pre-trainer" showBusy={showBusy} />
-      <ResPick label="Room" kind="room" block={pre} value={pickOf(choices.preRoom, pre, "room")} onPick={(v) => set({ preRoom: v })} busy={busy} testid="placement-pre-room" showBusy={showBusy} />
+      <ResPick label="Room" kind="room" block={pre} value={pickOf(choices.preRoom, pre, "room")} onPick={(v) => set({ preRoom: v })} busy={busy} testid="placement-pre-room" showBusy={showBusy} /></>}
     </div> : null}
     <div className={card}>
       <p className="break-words text-sm font-bold text-foreground-950">{plan.calendar === "voe" ? "VoE" : "CoE"} Regular{plan.regular.new ? " · new batch" : ` · ${plan.regular.batch}`} · from {dayLabel(plan.regular.chosen)}</p>
-      <WeekView week={weeks?.regular} trainer={nameOf(reg, "trainer", pickOf(choices.regTrainer, reg, "trainer"))} room={nameOf(reg, "room", pickOf(choices.regRoom, reg, "room"))} testid="placement-reg-week" />
+      <WeekView week={weeks?.regular} trainer={nameOf(reg, "trainer", pickOf(choices.regTrainer, reg, "trainer"))} room={nameOf(reg, "room", pickOf(choices.regRoom, reg, "room"))} testid="placement-reg-week" block={reg} />
+      {reg.perDay ? perDayNote : <>
       <ResPick label="Trainer" kind="trainer" block={reg} value={pickOf(choices.regTrainer, reg, "trainer")} onPick={(v) => set({ regTrainer: v })} busy={busy} testid="placement-reg-trainer" showBusy={showBusy} />
-      <ResPick label="Room" kind="room" block={reg} value={pickOf(choices.regRoom, reg, "room")} onPick={(v) => set({ regRoom: v })} busy={busy} testid="placement-reg-room" showBusy={showBusy} />
-      {plan.regular.new ? <p className="text-[11px] text-foreground-500">{reg.grid ? "Free in every picked box for 12 weeks. " : ""}The batch keeps this trainer and room for all its units; practical classes use the course&rsquo;s practical rooms.</p> : null}
+      <ResPick label="Room" kind="room" block={reg} value={pickOf(choices.regRoom, reg, "room")} onPick={(v) => set({ regRoom: v })} busy={busy} testid="placement-reg-room" showBusy={showBusy} /></>}
+      {plan.regular.new && !reg.perDay ? <p className="text-[11px] text-foreground-500">{reg.grid ? "Free in every picked box for 12 weeks. " : ""}The batch keeps this trainer and room for all its units; practical classes use the course&rsquo;s practical rooms.</p> : null}
     </div>
     {nBusy ? <button type="button" onClick={() => setShowBusy((v) => !v)} className="text-xs font-semibold text-primary-700 hover:underline" data-testid="placement-show-busy">
       {showBusy ? "Hide busy ones" : `Show busy ones (${nBusy}) and why`}</button> : null}
@@ -212,15 +218,17 @@ export function ConfirmStep({ plan, choices, courseLabel, reason, setReason, nee
   reason: string; setReason: (v: string) => void; needReason?: boolean }) {
   const pre = plan.prereq, reg = plan.regular;
   const preRoom = nameOf(pre.resources, "room", pickOf(choices.preRoom, pre.resources, "room")), preTr = nameOf(pre.resources, "trainer", pickOf(choices.preTrainer, pre.resources, "trainer"));
+  // DAY-STAFF: per day, as picked on the week grid
+  const perDay = (b: ResBlock) => `Per day: ${b.trainers.map((o) => o.name).join(", ")} · ${b.rooms.map((o) => o.name).join(", ")}`;
   const regRoom = nameOf(reg.resources, "room", pickOf(choices.regRoom, reg.resources, "room")), regTr = nameOf(reg.resources, "trainer", pickOf(choices.regTrainer, reg.resources, "trainer"));
   const row = (k: string, v: React.ReactNode) => <div className="flex flex-wrap gap-x-2 border-t border-background-200 py-1.5 first:border-t-0"><dt className="w-28 shrink-0 text-xs font-semibold text-foreground-500">{k}</dt><dd className="min-w-0 flex-1 break-words text-sm text-foreground-900">{v}</dd></div>;
   return <section className="space-y-3" data-testid="placement-confirm">
     <dl className="rounded-xl border border-background-200 px-3 py-1">
       {row("Course", courseLabel)}
       {row("PreReq", pre.needed ? <>{prereqLine(pre)}<span className="block text-xs text-foreground-600">{pre.existing ? `Joins the existing run${pre.existing.students ? ` (${pre.existing.students} other student${pre.existing.students === 1 ? "" : "s"})` : ""}` : "A new run is made"}{pre.current ? " · unchanged" : ""}</span></> : pre.units.length ? "Done" : "None for this course")}
-      {pre.needed ? row("PreReq room / trainer", `${preRoom ?? "No room free (Needs attention)"} · ${preTr ?? "No trainer free (Needs attention)"}`) : null}
+      {pre.needed ? row("PreReq room / trainer", pre.resources?.perDay ? perDay(pre.resources) : `${preRoom ?? "No room free (Needs attention)"} · ${preTr ?? "No trainer free (Needs attention)"}`) : null}
       {row("Regular", <>{reg.new ? "New batch, made with this student" : reg.batch} · first unit {dayLabel(reg.chosen)}{pre.needed ? <span className="block text-xs text-foreground-600">Joins Regular only after the PreReq result and office use; if late, moves to the next unit start.</span> : null}</>)}
-      {row("Regular room / trainer", `${regRoom ?? "No room free (Needs attention)"} · ${regTr ?? "No trainer free (Needs attention)"}`)}
+      {row("Regular room / trainer", reg.resources?.perDay ? perDay(reg.resources) : `${regRoom ?? "No room free (Needs attention)"} · ${regTr ?? "No trainer free (Needs attention)"}`)}
     </dl>
     <Warnings list={plan.warnings} />
     <label className="block text-xs font-semibold text-foreground-700">Reason / note{needReason ? "" : " (optional)"}, kept in the log

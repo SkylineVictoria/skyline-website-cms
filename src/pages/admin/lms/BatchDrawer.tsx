@@ -17,9 +17,11 @@ import PrereqMoveDialog from "@/pages/admin/lms/PrereqMoveDialog";
 import { PlacementChangeDialog } from "@/pages/admin/components/PlacementSteps";
 import EnrolInBatch from "@/pages/admin/components/EnrolInBatch";
 import StudentTimelineDrawer from "@/components/qualification/StudentTimeline";
+import RescheduleClassDialog from "@/pages/admin/lms/RescheduleClassDialog";
 
 export type BatchClass = { id: string; date: string; start: string; end: string; unitId: string | null; unit: string | null; unitBatchId: string | null; roomId: string | null; room: string | null;
-  trainerId: string | null; trainer: string | null; soft: boolean; hold: boolean; manual: boolean; status: string; past: boolean; override: boolean };
+  trainerId: string | null; trainer: string | null; soft: boolean; hold: boolean; manual: boolean; status: string; past: boolean; override: boolean;
+  tag?: { movedFrom: string | null; swapped: "room" | "trainer" | "both" | null } | null };
 type Unit = { id: string; unitId: string; code: string; name: string; start: string; end: string; status: string; started: boolean; students: number; classes: number };
 type Student = { enrolmentId: string; studentId: string; name: string; role: string; status: string; waitingPrereq: boolean; regularFrom: string | null; now: { code: string; start: string; end: string } | null; unitNo: number };
 type Override = { id: string; kind: string; clashes: string[]; reason: string; at: string; classes: number };
@@ -202,21 +204,199 @@ function EditDialog({ batch, onClose, onDone }: { batch: BatchView; onClose: () 
   </Modal>;
 }
 
+// BATCH-RESCHEDULE (owner, 2026-12-13: "need easy way to reschedule"; mockup approved: Calendar and List, one Reschedule drawer).
+// rule-policy: technical batch-reschedule 2026-12-13 owner (BATCH-RESCHEDULE): Calendar / List of the batch's classes, tap or drag a class, one Reschedule drawer (this class only / from this class on / shift the whole batch); the database checks and refuses. No configurable value.
+const isoDow = (d: string) => { const x = new Date(`${d}T00:00:00Z`).getUTCDay(); return x === 0 ? 7 : x; };
+const dayShort = (d: string) => new Date(`${d}T00:00:00`).toLocaleDateString("en-AU", { weekday: "short", day: "numeric", month: "short" });
+const clk = (t: string | null | undefined, ampm = true) => { if (!t) return ""; const [h, m] = t.split(":").map(Number); return `${h % 12 || 12}${m ? `:${String(m).padStart(2, "0")}` : ""}${ampm ? (h < 12 ? "am" : "pm") : ""}`; };
+const initials = (n: string | null) => (n ?? "").split(/\s+/).filter(Boolean).slice(0, 2).map((w) => w[0]).join("").toUpperCase();
+type Scope = "once" | "from" | "shift";
+
+/** The small tags on a class: where it was moved from, a swapped room / trainer. */
+export function ClassTags({ c }: { c: BatchClass }) {
+  const sw = c.tag?.swapped;
+  return <>
+    {c.tag?.movedFrom ? <span className="ml-1.5 inline-block whitespace-nowrap rounded-full bg-violet-100 px-1.5 text-[11px] font-semibold text-violet-800" data-testid="bd-tag-moved">Moved from {dayShort(c.tag.movedFrom)}</span> : null}
+    {sw ? <span className="ml-1.5 inline-block whitespace-nowrap rounded-full bg-amber-100 px-1.5 text-[11px] font-semibold text-amber-900" data-testid="bd-tag-swapped">{sw === "room" ? "Room swapped" : sw === "trainer" ? "Trainer swapped" : "Room and trainer swapped"}</span> : null}
+  </>;
+}
+
+/** Month calendar of the batch's coming classes: tap a class for its actions, drag it to another day to move it. */
+function ClassMonth({ classes, type, today, can, picked, onPick, onDropDay }: { classes: BatchClass[]; type: string; today: string; can: boolean; picked: string | null;
+  onPick: (c: BatchClass) => void; onDropDay: (c: BatchClass, date: string) => void }) {
+  const months = useMemo(() => [...new Set(classes.map((c) => c.date.slice(0, 7)))].sort(), [classes]);
+  const [mi, setMi] = useState(0);
+  const [over, setOver] = useState<string | null>(null);
+  const i = Math.min(mi, Math.max(0, months.length - 1));
+  const ym = months[i] ?? today.slice(0, 7);
+  const first = `${ym}-01`; const gridStart = addDays(first, 1 - isoDow(first));
+  const lastDay = addDays(addDays(first, 32).slice(0, 7) + "-01", -1); const gridEnd = addDays(lastDay, 7 - isoDow(lastDay));
+  const days: string[] = []; for (let d = gridStart; d <= gridEnd; d = addDays(d, 1)) days.push(d);
+  const byDay = new Map<string, BatchClass[]>(); for (const c of classes) byDay.set(c.date, [...(byDay.get(c.date) ?? []), c]);
+  const label = new Date(`${first}T00:00:00`).toLocaleDateString("en-AU", { month: "long", year: "numeric" });
+  const inMonthCount = classes.filter((c) => c.date.startsWith(ym)).length;
+  const dot = (cl: string, t: string) => <span className="inline-flex items-center gap-1"><span className={`h-2 w-2 rounded-full ${cl}`} aria-hidden="true" />{t}</span>;
+  return <div className="rounded-xl border border-background-200 bg-white p-2.5 shadow-sm sm:p-3" data-testid="bd-class-month">
+    <div className="flex items-center gap-2">
+      <div className="min-w-0 flex-1"><p className="text-base font-semibold text-foreground-950">{label}</p>
+        <p className="text-[11px] text-foreground-500">{inMonthCount} class{inMonthCount === 1 ? "" : "es"} this month</p></div>
+      <button type="button" className="h-8 w-8 rounded-full border border-background-200 text-foreground-700 hover:bg-background-50 disabled:opacity-30" disabled={i === 0} onClick={() => setMi(i - 1)} aria-label="Previous month"><i className="ri-arrow-left-s-line" aria-hidden="true" /></button>
+      <button type="button" className="h-8 w-8 rounded-full border border-background-200 text-foreground-700 hover:bg-background-50 disabled:opacity-30" disabled={i >= months.length - 1} onClick={() => setMi(i + 1)} aria-label="Next month"><i className="ri-arrow-right-s-line" aria-hidden="true" /></button>
+    </div>
+    <div className="mt-2 flex flex-wrap gap-x-3 gap-y-1 text-[11px] text-foreground-600">
+      {dot(type === "prerequisite" ? "bg-primary-500" : "bg-green-500", type === "prerequisite" ? "PreReq class" : "Class")}{dot("bg-violet-500", "Moved")}{dot("bg-amber-500", "Needs room / trainer")}{dot("bg-foreground-300", "Held")}
+    </div>
+    <div className="mt-2 grid grid-cols-7 gap-1">
+      {["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"].map((d, k) => <p key={d} className={`pb-0.5 text-center text-[10px] font-semibold uppercase tracking-wide ${k > 4 ? "text-foreground-400" : "text-foreground-500"}`}>{d.slice(0, 1)}<span className="hidden sm:inline">{d.slice(1)}</span></p>)}
+      {days.map((d) => { const cs = byDay.get(d) ?? []; const inMonth = d.startsWith(ym); const canDrop = can && d >= today; const wknd = isoDow(d) > 5;
+        return <div key={d} className={`flex min-h-[4.25rem] min-w-0 flex-col rounded-lg border p-1 transition-colors ${over === d ? "border-violet-400 bg-violet-50" : cs.length ? "border-background-200 bg-white" : wknd ? "border-transparent bg-background-50" : "border-background-100 bg-background-50/60"} ${inMonth ? "" : "opacity-40"}`}
+          onDragOver={canDrop ? (e) => { e.preventDefault(); setOver(d); } : undefined} onDragLeave={() => setOver((o) => (o === d ? null : o))}
+          onDrop={canDrop ? (e) => { e.preventDefault(); setOver(null); const c = classes.find((x) => x.id === e.dataTransfer.getData("text/plain")); if (c && c.date !== d) onDropDay(c, d); } : undefined}>
+          <span className={`mb-0.5 inline-flex h-5 w-5 items-center justify-center self-start rounded-full text-[10px] font-semibold ${d === today ? "bg-primary-600 text-white" : "text-foreground-700"}`}>{Number(d.slice(8))}</span>
+          {cs.map((c) => { const needs = !c.soft && (!c.roomId || !c.trainerId);
+            const look = c.hold ? "border-foreground-300 bg-background-100 text-foreground-500" : c.tag?.movedFrom ? "border-violet-500 bg-violet-50 text-violet-800" : needs ? "border-amber-500 bg-amber-50 text-amber-900"
+              : type === "prerequisite" ? "border-primary-500 bg-primary-50 text-primary-800" : "border-green-500 bg-green-50 text-green-900";
+            return <button key={c.id} type="button" draggable={can} onDragStart={(e) => e.dataTransfer.setData("text/plain", c.id)} onClick={() => onPick(c)} data-testid="bd-month-class"
+              title={`${fmt(c.date)} ${hm(c.start)}–${hm(c.end)} · ${c.unit ?? ""} · ${c.trainer ?? "No trainer"} · ${c.room ?? "No room"}`}
+              className={`mt-0.5 block w-full min-w-0 rounded border-l-[3px] px-1 py-0.5 text-left leading-tight shadow-sm ${look} ${picked === c.id ? "ring-2 ring-primary-600 ring-offset-1" : ""}`}>
+              <span className="block truncate text-[10px] font-semibold">{clk(c.start, false)}–{clk(c.end, false)}</span>
+              <span className="block truncate text-[9px] opacity-80">{initials(c.trainer) || "—"}</span></button>; })}
+        </div>; })}
+    </div>
+    <p className="mt-2 text-[11px] text-foreground-500">{can ? "Tap a class for its actions, or drag it to another day." : "Tap a class to see it."}</p>
+  </div>;
+}
+
+/** One Reschedule drawer: this class only, from this class on, or shift the whole batch. */
+function RescheduleDrawer({ batch, cls, scope: scope0, date0, rooms, staff, onClose, onDone, onFromHere }: { batch: BatchView; cls: BatchClass; scope: Scope; date0?: string;
+  rooms: Pick[]; staff: Pick[]; onClose: () => void; onDone: (m: string) => void; onFromHere: (sessionId: string) => void }) {
+  const [scope, setScope] = useState<Scope>(scope0);
+  const [date, setDate] = useState(date0 ?? cls.date);
+  const [start, setStart] = useState(hm(cls.start)); const [end, setEnd] = useState(hm(cls.end));
+  const [room, setRoom] = useState(cls.roomId ?? ""); const [trainer, setTrainer] = useState(cls.trainerId ?? "");
+  const [reason, setReason] = useState(""); const [notify, setNotify] = useState(true);
+  const [warn, setWarn] = useState<string[] | null>(null); const [override, setOverride] = useState(false);
+  const [busy, setBusy] = useState(false); const [error, setError] = useState("");
+  // from this class on: which weekly class moves (the first coming class on that weekday)
+  const upcoming = batch.classes.filter((c) => !c.past && !c.soft);
+  const weekdays = [...new Set(upcoming.map((c) => isoDow(c.date)))].sort();
+  const [fromDay, setFromDay] = useState(isoDow(cls.date));
+  const fromCls = upcoming.find((c) => isoDow(c.date) === fromDay && c.date >= cls.date) ?? upcoming.find((c) => isoDow(c.date) === fromDay);
+  // shift: the unit of this class when it has not started, else the next one that has not (a started unit can't move)
+  const units = [...batch.units].sort((a, z) => a.start.localeCompare(z.start));
+  const shiftUnit = units.find((u) => !u.started && u.end >= cls.date);
+  const [n, setN] = useState(1); const [per, setPer] = useState<"weeks" | "days">("weeks");
+  const [blocks, setBlocks] = useState<{ code: string; from: string; to: string; newFrom: string; newTo: string; students: number }[]>([]);
+  const days = per === "weeks" ? n * 7 : n;
+  const once = { date, start, end, room, trainer };
+  useEffect(() => { setWarn(null); setOverride(false); setError(""); }, [scope, date, start, end, room, trainer, n, per]);
+  // the check runs by itself as the fields change (a green line, or the clashes with Override)
+  useEffect(() => {
+    if (scope === "from") return;
+    if (scope === "once" && (!date || !start || !end || end <= start)) return;
+    if (scope === "shift" && (!shiftUnit || !n)) return;
+    let live = true;
+    const t = window.setTimeout(async () => {
+      const { data, error: e } = scope === "once"
+        ? await supabase.rpc("batch_class_edit", { p_session: cls.id, p_date: date, p_start: start, p_end: end, p_room: room || null, p_trainer: trainer || null, p_reason: null, p_override: false, p_preview: true, p_notify: false })
+        : await supabase.rpc("batch_unit_move", { p_unit_batch: shiftUnit!.id, p_start: addDays(shiftUnit!.start, days), p_reason: null, p_override: false, p_preview: true });
+      if (!live) return;
+      if (e) { setError(e.message); setWarn(null); return; }
+      const r = data as Saved & { blocks?: typeof blocks };
+      setWarn(r.warnings ?? []); setBlocks(r.blocks ?? []);
+    }, 350);
+    return () => { live = false; window.clearTimeout(t); };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [scope, JSON.stringify(once), n, per, cls.id, shiftUnit?.id]);
+  const save = async () => {
+    setBusy(true); setError("");
+    const { data, error: e } = scope === "once"
+      ? await supabase.rpc("batch_class_edit", { p_session: cls.id, p_date: date, p_start: start, p_end: end, p_room: room || null, p_trainer: trainer || null, p_reason: reason.trim(), p_override: override, p_preview: false, p_notify: notify })
+      : await supabase.rpc("batch_unit_move", { p_unit_batch: shiftUnit!.id, p_start: addDays(shiftUnit!.start, days), p_reason: reason.trim(), p_override: override, p_preview: false });
+    setBusy(false);
+    if (e) { setError(e.message); return; }
+    const r = data as Saved;
+    if (!r.saved) { setWarn(r.warnings ?? []); return; }
+    const logged = r.warnings?.length ? " (override logged)" : "";
+    onDone(scope === "once" ? `Class moved to ${fmt(date)} ${start}–${end}${logged}.` : `Batch shifted ${n} ${per === "weeks" ? (n === 1 ? "week" : "weeks") : (n === 1 ? "day" : "days")} later from ${blocks[0]?.code ?? "the unit"}${logged}.`);
+  };
+  const roomName = rooms.find((r) => r.id === room)?.name ?? (room === cls.roomId ? cls.room : null); const trainerName = staff.find((s) => s.id === trainer)?.name ?? (trainer === cls.trainerId ? cls.trainer : null);
+  const freeText = trainer && room ? `${trainerName ?? "The trainer"} and ${roomName ?? "the room"} are free` : trainer ? `${trainerName ?? "The trainer"} is free (no room set)`
+    : room ? `${roomName ?? "The room"} is free (no trainer set)` : "No clash (no room or trainer set)";
+  const canSave = scope !== "from" && warn !== null && !!reason.trim() && (!warn.length || override) && !busy;
+  const card = (id: Scope, title: string, sub: string, disabled?: string) => <button type="button" role="radio" aria-checked={scope === id} disabled={!!disabled} onClick={() => setScope(id)} data-testid={`bd-scope-${id}`}
+    className={`flex w-full items-start gap-2 rounded-lg border px-3 py-2 text-left text-sm disabled:opacity-50 ${scope === id ? "border-primary-500 bg-primary-50" : "border-background-300 bg-white"}`}>
+    <span className={`mt-0.5 h-4 w-4 shrink-0 rounded-full border-2 ${scope === id ? "border-[5px] border-primary-600" : "border-foreground-300"}`} aria-hidden="true" />
+    <span className="min-w-0"><b className="block text-foreground-900">{title}</b><span className="block text-xs text-foreground-600">{disabled ?? sub}</span></span></button>;
+  return <Modal open title="Reschedule" width="max-w-xl" onClose={onClose} footer={<div className="flex flex-wrap justify-end gap-2">
+    <button type="button" className={btn} onClick={onClose}>Cancel</button>
+    {scope === "from" ? <button type="button" className={primary} disabled={!fromCls} onClick={() => fromCls && onFromHere(fromCls.id)} data-testid="bd-resched-continue">Continue</button>
+      : <button type="button" className={primary} disabled={!canSave} onClick={() => void save()} data-testid="bd-resched-save">{busy ? "Saving…" : "Save"}</button>}</div>}>
+    <div className="space-y-3 text-sm" data-testid="bd-resched">
+      <p className="text-xs text-foreground-600">{fmt(cls.date)} · {clk(cls.start)}–{clk(cls.end)}{cls.unit ? ` · ${cls.unit}` : ""}</p>
+      <div className="space-y-1.5" role="radiogroup" aria-label="What changes">
+        <p className="text-[11px] font-semibold uppercase tracking-wide text-foreground-500">What changes</p>
+        {card("once", "This class only", "Move it, or give it another trainer / room")}
+        {card("from", "From this class on", `New weekly days, time, trainer or room from ${dayShort(cls.date)}`)}
+        {card("shift", "Shift the whole batch", "Every class and unit later by days or weeks", shiftUnit ? undefined : "Every unit has started: a started unit can't move. Move single classes instead.")}
+      </div>
+      {scope === "once" ? <>
+        <div className="grid grid-cols-1 gap-2 sm:grid-cols-3">
+          <label className="text-xs font-semibold text-foreground-700">Date<input type="date" className={inp} value={date} min={batch.today} onChange={(e) => setDate(e.target.value)} data-testid="bd-resched-date" /></label>
+          <label className="text-xs font-semibold text-foreground-700">Start<input type="time" className={inp} value={start} onChange={(e) => setStart(e.target.value)} /></label>
+          <label className="text-xs font-semibold text-foreground-700">End<input type="time" className={inp} value={end} onChange={(e) => setEnd(e.target.value)} /></label>
+        </div>
+        <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+          <label className="text-xs font-semibold text-foreground-700">Trainer<select className={inp} value={trainer} onChange={(e) => setTrainer(e.target.value)}><option value="">No trainer</option>
+            {cls.trainerId && !staff.some((x) => x.id === cls.trainerId) ? <option value={cls.trainerId}>{cls.trainer ?? "Current trainer"}</option> : null}
+            {staff.map((r) => <option key={r.id} value={r.id}>{r.name}</option>)}</select></label>
+          <label className="text-xs font-semibold text-foreground-700">Room<select className={inp} value={room} onChange={(e) => setRoom(e.target.value)}><option value="">No room</option>
+            {cls.roomId && !rooms.some((x) => x.id === cls.roomId) ? <option value={cls.roomId}>{cls.room ?? "Current room"}</option> : null}
+            {rooms.map((r) => <option key={r.id} value={r.id}>{r.name}</option>)}</select></label>
+        </div>
+        {warn === null && !error ? <p className="text-xs text-foreground-500">Checking…</p> : null}
+        {warn && !warn.length ? <p className="rounded-md bg-green-50 px-2.5 py-1.5 text-xs text-green-900" role="status" data-testid="bd-resched-free">{freeText} on {fmt(date)}, {clk(start)}–{clk(end)}.</p> : null}
+        <label className="flex items-start gap-2 text-xs text-foreground-700"><input type="checkbox" className="mt-0.5" checked={notify} onChange={(e) => setNotify(e.target.checked)} />Tell the students (kept with the change)</label>
+      </> : null}
+      {scope === "from" ? <div className="space-y-2">
+        <p className="text-xs font-semibold text-foreground-700">Which weekly class moves?</p>
+        <div className="flex flex-wrap gap-1.5">{weekdays.map((d) => <button key={d} type="button" aria-pressed={fromDay === d} onClick={() => setFromDay(d)}
+          className={`rounded-md border px-3 py-1.5 text-xs font-semibold ${fromDay === d ? "border-green-600 bg-green-600 text-white" : "border-background-300 bg-white text-foreground-700"}`}>{DAYS[d]}</button>)}</div>
+        <p className="text-xs text-foreground-600">{fromCls ? <>From {fmt(fromCls.date)} every {DAYS[fromDay]} class moves to the weekday, time, trainer and room you pick next. The week keeps its hours; the database checks rooms, trainers, holidays and unit dates.</> : "No coming class on that day."}</p>
+      </div> : null}
+      {scope === "shift" && shiftUnit ? <div className="space-y-2">
+        <div className="flex items-end gap-2">
+          <label className="text-xs font-semibold text-foreground-700">Later by<input type="number" min={1} max={52} className={`${inp} w-20`} value={n} onChange={(e) => setN(Math.max(1, Math.min(52, Number(e.target.value) || 1)))} data-testid="bd-shift-n" /></label>
+          <select className={`${inp} w-28`} value={per} onChange={(e) => setPer(e.target.value as "weeks" | "days")} aria-label="Days or weeks"><option value="weeks">weeks</option><option value="days">days</option></select>
+        </div>
+        <p className="text-xs text-foreground-600">From {shiftUnit.code} ({fmt(shiftUnit.start)}) every unit and its classes move {days} days later; units that have started stay.</p>
+        {blocks.length ? <ul className="divide-y divide-background-100 rounded-md border border-background-200 bg-white text-xs">{blocks.map((x) => <li key={x.code + x.from} className="px-2.5 py-1.5">
+          <b>{x.code}</b> {short(x.from)}–{short(x.to)} → <b>{short(x.newFrom)}–{short(x.newTo)}</b>{x.students ? ` · ${x.students} student${x.students === 1 ? "" : "s"}` : ""}</li>)}</ul> : null}
+        {warn && !warn.length ? <p className="rounded-md bg-green-50 px-2.5 py-1.5 text-xs text-green-900" role="status">No clash: rooms, trainers and dates are free.</p> : null}
+      </div> : null}
+      {scope !== "from" ? <OverrideBox warnings={warn ?? []} override={override} setOverride={setOverride} /> : null}
+      {error ? <p role="alert" className="rounded-md border border-red-200 bg-red-50 px-3 py-2 text-red-800">{error}</p> : null}
+      {scope !== "from" ? <label className="block text-xs font-semibold text-foreground-700">Reason (required, kept in the log)<input className={inp} value={reason} maxLength={500} onChange={(e) => setReason(e.target.value)} data-testid="bd-resched-reason" /></label> : null}
+    </div>
+  </Modal>;
+}
+
 const Tile = ({ label, value, sub }: { label: string; value: ReactNode; sub?: ReactNode }) => <div className="min-w-0 rounded-lg border border-background-200 bg-white p-3">
   <p className="text-[11px] font-semibold uppercase tracking-wide text-foreground-500">{label}</p><p className="mt-0.5 break-words text-lg font-semibold text-foreground-950">{value}</p>
   {sub ? <p className="text-xs text-foreground-600">{sub}</p> : null}</div>;
 
 type Tab = "overview" | "students" | "classes" | "units" | "resources" | "history";
-type Dialog = { kind: "edit" } | { kind: "pause" } | { kind: "active" } | { kind: "class"; cls: BatchClass | null } | { kind: "cancel"; cls: BatchClass } | { kind: "resources"; session?: string | null }
+type Dialog = { kind: "edit" } | { kind: "pause" } | { kind: "active" } | { kind: "class"; cls: BatchClass | null } | { kind: "resources"; session?: string | null }
   | { kind: "unit"; unit: Unit } | { kind: "add"; studentId: string } | { kind: "move"; st: Student } | { kind: "prereq"; st: Student }
-  | { kind: "start"; st: Student } | { kind: "timeline"; st: Student } | { kind: "remove"; st: Student } | null;
+  | { kind: "start"; st: Student } | { kind: "timeline"; st: Student } | { kind: "remove"; st: Student }
+  | { kind: "resched"; cls: BatchClass; scope: Scope; date?: string } | { kind: "fromHere"; sessionId: string } | null;
 
 export function BatchDrawerBody({ batchId, initialTab = "overview", focusClass }: { batchId: string; initialTab?: Tab; focusClass?: string | null }) {
   const [b, setB] = useState<BatchView | null>(null);
   const [error, setError] = useState(""); const [notice, setNotice] = useState("");
   const [tab, setTab] = useState<Tab>(initialTab);
-  const [view, setView] = useState<"list" | "week">("list");
-  const [weekOf, setWeekOf] = useState(0);
+  const [view, setView] = useState<"calendar" | "list">("calendar");
+  const [picked, setPicked] = useState<string | null>(null);
   const [history, setHistory] = useState<History[] | null>(null);
   const [rooms, setRooms] = useState<Pick[]>([]); const [staff, setStaff] = useState<Pick[]>([]);
   const [dialog, setDialog] = useState<Dialog>(null);
@@ -240,15 +420,12 @@ export function BatchDrawerBody({ batchId, initialTab = "overview", focusClass }
   useEffect(() => {
     if (!focusClass || !b) return;
     const c = b.classes.find((x) => x.id === focusClass);
-    if (c && b.canManage) { setTab("classes"); setDialog({ kind: "class", cls: c }); }
+    if (c && b.canManage) { setTab("classes"); setDialog({ kind: "resched", cls: c, scope: "once" }); }
   }, [focusClass, b]);
   const done = (m: string) => { setDialog(null); setNotice(m); void load(); };
   const upcoming = useMemo(() => (b?.classes ?? []).filter((c) => !c.past), [b]);
-  const weeks = useMemo(() => {
-    const m = new Map<string, BatchClass[]>();
-    for (const c of upcoming) { const d = new Date(`${c.date}T00:00:00Z`); const dow = d.getUTCDay() || 7; const k = addDays(c.date, 1 - dow); m.set(k, [...(m.get(k) ?? []), c]); }
-    return [...m.entries()].sort(([a], [z]) => a.localeCompare(z));
-  }, [upcoming]);
+  const pickedClass = upcoming.find((c) => c.id === picked) ?? null;
+  const firstClass = upcoming.find((c) => !c.soft) ?? upcoming[0] ?? null;
 
   if (error && !b) return <p role="alert" className="m-4 rounded-md border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-800">{error}</p>;
   if (!b) return <LoadingState variant="table" rows={4} columns={3} label="Loading the batch" />;
@@ -264,13 +441,10 @@ export function BatchDrawerBody({ batchId, initialTab = "overview", focusClass }
         <span className="font-semibold text-foreground-900">{fmt(c.date)} {hm(c.start)}–{hm(c.end)}</span>{c.unit ? <span className="ml-1.5 text-foreground-600">{c.unit}</span> : null}
         <span className="block break-words text-xs text-foreground-600">{<>{c.room ?? <b className="text-amber-900">No room free</b>} · {c.trainer ?? <b className="text-amber-900">No trainer free</b>}</>}
           {c.hold ? <span className="ml-1.5 rounded-full bg-primary-50 px-1.5 text-[11px] text-primary-800">Held</span> : null}
-          {c.override ? <span className="ml-1.5 rounded-full bg-orange-100 px-1.5 text-[11px] font-semibold text-orange-900">Override</span> : null}</span>
+          {c.override ? <span className="ml-1.5 rounded-full bg-orange-100 px-1.5 text-[11px] font-semibold text-orange-900">Override</span> : null}<ClassTags c={c} /></span>
       </span>
-      {can && !c.past ? <MoreMenu testid="bd-class-menu" items={[
-        { label: "Change date, time, room or trainer", onClick: () => setDialog({ kind: "class", cls: c }) },
-        { label: "Change room / trainer (with options)", onClick: () => setDialog({ kind: "resources", session: c.id }), hidden: c.soft },
-        { label: "Cancel class", danger: true, onClick: () => setDialog({ kind: "cancel", cls: c }) },
-      ]} /> : null}
+      {can && !c.past ? <button type="button" className="shrink-0 rounded-md border border-primary-500 bg-white px-2.5 py-1 text-xs font-semibold text-primary-700 hover:bg-primary-50"
+        onClick={() => setDialog({ kind: "resched", cls: c, scope: "once" })} data-testid="bd-class-reschedule">Reschedule</button> : null}
     </li>;
   };
   return <div className="min-w-0 space-y-3 p-3 sm:p-4" data-testid="batch-drawer">
@@ -335,24 +509,35 @@ export function BatchDrawerBody({ batchId, initialTab = "overview", focusClass }
     {tab === "classes" ? <section className="space-y-2">
       <div className="flex flex-wrap items-center gap-2">
         <div className="inline-flex rounded-md border border-background-300 bg-background-100 p-0.5" role="tablist" aria-label="Classes view">
-          {(["list", "week"] as const).map((v) => <button key={v} type="button" role="tab" aria-selected={view === v} onClick={() => setView(v)}
-            className={`rounded px-3 py-1 text-xs font-semibold ${view === v ? "bg-white text-primary-800 shadow-sm" : "text-foreground-600"}`}>{v === "list" ? "List" : "Week"}</button>)}</div>
+          {(["calendar", "list"] as const).map((v) => <button key={v} type="button" role="tab" aria-selected={view === v} onClick={() => setView(v)} data-testid={`bd-view-${v}`}
+            className={`rounded px-3 py-1 text-xs font-semibold ${view === v ? "bg-white text-primary-800 shadow-sm" : "text-foreground-600"}`}>{v === "list" ? "List" : "Calendar"}</button>)}</div>
         {b.attention.noRoomOrTrainer ? <span className="rounded-full bg-amber-100 px-2 py-0.5 text-xs font-semibold text-amber-900">{b.attention.noRoomOrTrainer} without room or trainer</span> : null}
-        {can ? <button type="button" className={`${btn} ml-auto`} onClick={() => setDialog({ kind: "class", cls: null })} data-testid="bd-extra-class">+ Extra class</button> : null}
       </div>
+      {can && firstClass ? <div className="flex flex-wrap gap-2">
+        <button type="button" className={btn} onClick={() => setDialog({ kind: "resched", cls: firstClass, scope: "from" })} data-testid="bd-change-days"><i className="ri-calendar-schedule-line" aria-hidden="true" />Change weekly days</button>
+        <button type="button" className={btn} onClick={() => setDialog({ kind: "resched", cls: firstClass, scope: "shift" })} data-testid="bd-shift-batch"><i className="ri-arrow-right-double-line" aria-hidden="true" />Shift batch</button>
+        <button type="button" className={`${btn} ml-auto`} onClick={() => setDialog({ kind: "class", cls: null })} data-testid="bd-extra-class">+ Extra class</button>
+      </div> : can ? <button type="button" className={btn} onClick={() => setDialog({ kind: "class", cls: null })} data-testid="bd-extra-class">+ Extra class</button> : null}
       {!upcoming.length ? <p className="text-sm text-foreground-500">No upcoming classes.</p> : view === "list"
         ? <ul className="divide-y divide-background-100 rounded-lg border border-background-200 bg-white">{upcoming.slice(0, 200).map(classRow)}</ul>
-        : (() => {
-          const i = Math.min(weekOf, weeks.length - 1); const [mon, list] = weeks[i];
-          return <div className="space-y-2">
-            <div className="flex items-center gap-2 text-sm"><button type="button" className={btn} disabled={i === 0} onClick={() => setWeekOf(i - 1)} aria-label="Previous week">‹</button>
-              <span className="font-semibold">Week of {fmt(mon)}</span><button type="button" className={btn} disabled={i >= weeks.length - 1} onClick={() => setWeekOf(i + 1)} aria-label="Next week">›</button></div>
-            <div className="grid grid-cols-1 gap-2 sm:grid-cols-5">{[0, 1, 2, 3, 4, 5, 6].map((d) => { const day = addDays(mon, d); const cs = list.filter((c) => c.date === day);
-              if (d > 4 && !cs.length) return null;
-              return <div key={day} className="min-w-0 rounded-md border border-background-200 bg-white"><p className="border-b border-background-100 px-2 py-1 text-xs font-semibold text-foreground-700">{fmt(day)}</p>
-                <ul className="divide-y divide-background-100">{cs.length ? cs.map(classRow) : <li className="px-2 py-2 text-xs text-foreground-400">No class</li>}</ul></div>; })}</div>
-          </div>;
-        })()}
+        : <>
+          <ClassMonth classes={upcoming} type={b.type} today={b.today} can={can} picked={picked} onPick={(c) => setPicked((p) => (p === c.id ? null : c.id))}
+            onDropDay={(c, d) => { setPicked(c.id); setDialog({ kind: "resched", cls: c, scope: "once", date: d }); }} />
+          {pickedClass ? <div className="rounded-t-2xl border border-background-200 bg-white p-3 shadow-[0_-8px_24px_rgba(0,0,0,0.08)]" data-testid="bd-class-sheet">
+            <div className="flex items-start gap-2"><div className="min-w-0 flex-1">
+              <p className="font-semibold text-foreground-900">{fmt(pickedClass.date)} · {clk(pickedClass.start)}–{clk(pickedClass.end)}<ClassTags c={pickedClass} /></p>
+              <p className="break-words text-xs text-foreground-600">{pickedClass.unit ?? "No unit"} · {pickedClass.trainer ?? "No trainer"} · {pickedClass.room ?? "No room"}</p></div>
+              <button type="button" className="text-foreground-500" aria-label="Close" onClick={() => setPicked(null)}><i className="ri-close-line" aria-hidden="true" /></button></div>
+            {can ? <div className="mt-2 grid grid-cols-3 gap-1.5">
+              {/* // rule-policy: technical batch-reschedule 2026-12-13 owner (BATCH-RESCHEDULE): "Cancel is not allowed only reschedule": a class is moved, never cancelled, from the batch screen. No configurable value. */}
+              {([["ri-drag-move-2-line", "Move", () => setDialog({ kind: "resched", cls: pickedClass, scope: "once" })],
+                ["ri-swap-line", "Swap trainer / room", () => setDialog({ kind: "resched", cls: pickedClass, scope: "once" })],
+                ["ri-repeat-line", "From here on", () => setDialog({ kind: "resched", cls: pickedClass, scope: "from" })]] as [string, string, () => void][]).map(([icon, label, go]) =>
+                <button key={label} type="button" onClick={go} data-testid="bd-sheet-action" className="rounded-lg border border-background-200 px-1 py-2 text-center text-[11px] font-semibold text-foreground-800 hover:bg-background-50">
+                  <i className={`${icon} block text-xl text-primary-600`} aria-hidden="true" />{label}</button>)}
+            </div> : null}
+          </div> : null}
+        </>}
     </section> : null}
 
     {tab === "units" ? <section className="space-y-2">
@@ -399,8 +584,9 @@ export function BatchDrawerBody({ batchId, initialTab = "overview", focusClass }
       text={b.active ? "Its future classes wait and give their rooms and trainers back. Classes with attendance stay. Nothing is deleted." : "Its waiting classes come back."}
       action={b.active ? "Deactivate" : "Activate"} onClose={() => setDialog(null)} run={async () => { const { error: e } = await supabase.rpc("batch_set_active", { p_batch: b.id, p_active: !b.active }); if (e) return e.message; done(b.active ? "Deactivated." : "Active again."); return null; }} /> : null}
     {dialog?.kind === "class" ? <ClassDialog batch={b} cls={dialog.cls} rooms={rooms} staff={staff} onClose={() => setDialog(null)} onDone={done} /> : null}
-    {dialog?.kind === "cancel" ? <ReasonDialog title="Cancel class" danger text={`${fmt(dialog.cls.date)} ${hm(dialog.cls.start)}–${hm(dialog.cls.end)}${dialog.cls.unit ? ` · ${dialog.cls.unit}` : ""}. A class with attendance can't be cancelled.`}
-      action="Cancel class" onClose={() => setDialog(null)} run={async (reason) => { const { error: e } = await supabase.rpc("batch_class_cancel", { p_session: dialog.cls.id, p_reason: reason }); if (e) return e.message; done("Class cancelled."); return null; }} /> : null}
+    {dialog?.kind === "resched" ? <RescheduleDrawer batch={b} cls={dialog.cls} scope={dialog.scope} date0={dialog.date} rooms={rooms} staff={staff} onClose={() => setDialog(null)}
+      onDone={(m) => { setPicked(null); done(m); }} onFromHere={(id) => setDialog({ kind: "fromHere", sessionId: id })} /> : null}
+    {dialog?.kind === "fromHere" ? <RescheduleClassDialog sessionId={dialog.sessionId} startMode="from_here" onClose={() => setDialog(null)} onDone={(m) => { setPicked(null); done(m); }} /> : null}
     {dialog?.kind === "resources" ? <BatchResourcesDialog batchId={b.id} sessionId={dialog.session ?? null} onClose={() => setDialog(null)} onDone={done} /> : null}
     {dialog?.kind === "unit" ? <UnitMoveDialog unit={dialog.unit} onClose={() => setDialog(null)} onDone={done} /> : null}
     {dialog?.kind === "add" ? <EnrolInBatch studentId={dialog.studentId} open onClose={() => { setDialog(null); setAddPick(""); void load(); }} onDone={() => { setNotice("Student placed."); void load(); }} /> : null}

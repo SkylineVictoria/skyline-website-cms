@@ -6,6 +6,11 @@ repeats of the same entry were kept once. New entries go at the top, under today
 
 ## 2026-12-13
 
+### BATCH-RESCHEDULE + BATCH-CLASS-TAGS (migration 20261213240000, APPLIED on hosted; frontend in the next push)
+- Owner: "need easy way to reschedule" (mockup approved), "Cancel is not allowed only reschedule", "Still calender make it nice". Batch drawer Classes tab: Calendar (month, tap a class for Move / Swap trainer / room / From here on, drag to another day) and List (one Reschedule button); no Cancel class on this screen.
+- One Reschedule drawer: This class only (batch_class_edit, checked as the fields change, Override + reason), From this class on (pick the weekday, then RescheduleClassDialog from_here), Shift the whole batch (batch_unit_move on the first unit not started, by days / weeks, blocks previewed; greyed when every unit has started). Top buttons Change weekly days / Shift batch.
+- Migration: batch_class_tag(session, date) reads lms_audit_log class_changed + class_session_changes; batch_drawer classes gain tag {movedFrom, swapped} ("Moved from Thu 18 Feb", "Room swapped"). Read-only. continuous_enrolment.sql +2 checks (batch-class-tags), lab 637/638 (the known catch-up-edit); full lab only the known failures. Hosted probe (rolled back): 495 classes read, drawer patched. Hosted max 20261213240000, 1054 = repo.
+
 ### CLAIMS-BY-DATES (migration 20261213230000, APPLIED on hosted)
 - Owner: "Why it's shared". batch_week_claims marked a trainer / room "Shared" when another batch used the same weekday and time, ignoring dates (the PreReq run 18 Dec 26-12 Feb 27 and the Regular batch from 15 Feb 27 never meet). Another batch now counts only when its dates overlap this batch's planned / open units (from today; a batch without units: from today, open-ended); classes on hold count on their own date. continuous_enrolment 635/636 (+2 claims-by-dates; the known 222). Hosted probe (rolled back): Regular 10 -> 0 claims, PreReq 10 -> 0. Applied, history row (md5 a51dfbbe...), 1053 = repo 1053.
 

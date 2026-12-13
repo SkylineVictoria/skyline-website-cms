@@ -920,6 +920,7 @@ select is(pg_temp.hint($$insert into public.enrollment_applications(agency_id, s
 select is((select status from public.enrollment_applications where id = 'b8a00000-0000-0000-0000-000000000077'), 'draft', 'PAUSE its saved draft stays saved');
 -- STAFF-PLACE-NO-AGREEMENT (owner 2026-12-13): CMS staff placing a student (direct enrolment draft) or importing from aXcelerate is not blocked
 select pg_temp.as_user(pg_temp.v('u_admin'));
+select set_config('role', 'postgres', true); -- the admin's login inside a security-definer path (rto_direct_application, aXcelerate import)
 select lives_ok($$insert into public.enrollment_applications(agency_id, status, source, data) values ('c8a00000-0000-0000-0000-000000000007', 'draft', 'direct enrolment', '{"source": "direct enrolment"}')$$,
   'STAFF-PLACE-NO-AGREEMENT staff direct enrolment draft for an agency without an agreement is made');
 select lives_ok($$insert into public.enrollment_applications(agency_id, status, source, data) values ('c8a00000-0000-0000-0000-000000000007', 'draft', 'axcelerate', '{}')$$,

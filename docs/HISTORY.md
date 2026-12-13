@@ -6,10 +6,9 @@ repeats of the same entry were kept once. New entries go at the top, under today
 
 ## 2026-12-13
 
-### PREREQ-FROM-NO-SNAP (migration 20261213170000 + frontend)
-- Owner: "Only weeks need to be taken from master so it can't go beyond regular unit start date, nothing else." A PreReq run laid from a chosen day (prereq_run_sessions with p_from) snapped to the next Monday: the master run Fri 18 Dec 2026 - Fri 12 Feb 2027 became 25 Jan - Mon 15 Feb (the unit start), hence the warnings. Now it starts on the day given, so the master calendar's run keeps its weeks. Hosted probe (rolled back): from 18 Dec = 18 Dec - 12 Feb, same as the master run.
-- Frontend: the new PreReq batch's week is free again (any days incl. Sat/Sun, any times; the MASTER-WEEK lock is undone); only the run's weeks come from the master calendar.
-- Lab (all suites, run 49118886315): known failures only, plus qualification 99/105 and qualification_brief 175/184 failing on the Melbourne date rollover (cancel effective-date checks vs 14 Dec 2026), unrelated; continuous_enrolment 629/630 (known 222) with the new prereq-from-no-snap case passing.
+### PREREQ-MONDAY-FIRST (migration 20261213170000 + frontend)
+- Owner: "Monday is priority not date"; "U can push back but must finish before". The master calendar's PreReq run (counted back from the Regular unit start) started on the exact first day needed (Fri 18 Dec 2026), while a run laid from that day (Add to batch, a new PreReq batch) moved to the next Monday (Mon 21 Dec, the break) and ran into the unit start (Mon 15 Feb), hence the warnings. Now the master run starts on the Monday of its first needed day's week (Mon 14 Dec 2026 - Mon 8 Feb 2027 before 15 Feb), so both agree and the run finishes before the unit start. Replaces PREREQ-RIGHT-BEFORE's exact-day start; an Admin-set start (PREREQ-START-EDIT) is kept.
+- Frontend: the new PreReq batch's week is free again (any days incl. Sat/Sun, any times; the MASTER-WEEK lock undone); only the run's weeks come from the master calendar.
 
 ### MASTER-WEEK (frontend only)
 - Add to batch, PreReq step: a student with no PreReq run gets the master calendar's next run (the first planned run from today, ending the week before a unit start), not a worked-out date that can run into the Regular start; the date warnings are no longer shown on this step.

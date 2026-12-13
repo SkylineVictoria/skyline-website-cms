@@ -23,7 +23,11 @@ interface Data {
   coeStart: string | null; coe: CoeRow[]; coeLast: string | null; coeCycles: number | null;
   voe: VoeRow[]; voeMethod: string; voeStart: string | null; voeCycles: number | null;
   pre: Partial<Record<"coe_prereq" | "voe_prereq", PreLine[]>>; breaks: Brk[];
+  /** Every Regular unit start of the whole plan, per side (the start a PreReq run is laid before). */
+  starts: { coe: string[]; voe: string[] };
 }
+/** A date with its weekday, e.g. "Mon 30 Nov 2026". */
+const dayDate = (d: string) => new Date(d + "T00:00:00Z").toLocaleDateString("en-AU", { weekday: "short", day: "numeric", month: "short", year: "numeric", timeZone: "UTC" }).replace(",", "");
 /** The PreReq lines grouped into runs (one per cycle number of prereq_master_rows_auto), in date order. */
 function runsOf(lines: PreLine[]) {
   const by = new Map<number, PreLine[]>();
@@ -39,7 +43,7 @@ const weeks = (a: string, b: string) => Math.round((dayDiff(a, b) + 1) / 7 * 10)
 const today = () => new Date().toISOString().slice(0, 10);
 
 async function loadAll(courseId: string): Promise<Data> {
-  const [m, v, p, b, last, cyc] = await Promise.all([
+  const [m, v, p, b, last, cyc, cs, vs] = await Promise.all([
     supabase.rpc("rto_master_timetable", { p_action: "get", p_data: { courseId } }),
     supabase.rpc("rto_voe_calendar", { p_action: "get", p_data: { courseId } }),
     supabase.rpc("prereq_calendar", { p_action: "get", p_data: { courseId } }),
@@ -47,7 +51,10 @@ async function loadAll(courseId: string): Promise<Data> {
     // ROLLING-SPAN (owner 2026-12-09: "this is a rolling calendar, the end date is the last date of the last cycle"): the whole plan's end.
     supabase.rpc("master_last_end", { p_course: courseId, p_calendar: "coe" }),
     cyclesCall("get", { courseId }).then((x) => x.cyclesPlanned || null).catch(() => null),
+    supabase.from("course_coe_units").select("start_date").eq("course_id", courseId).not("start_date", "is", null),
+    supabase.from("course_voe_units").select("start_date").eq("course_id", courseId).not("start_date", "is", null),
   ]);
+  const startsOf = (r: { data: unknown }) => [...new Set(((r.data ?? []) as { start_date: string }[]).map((x) => x.start_date))].sort();
   if (m.error) throw new Error(m.error.message);
   const master = (m.data ?? { rows: [] }) as { startDate?: string | null; rows: CoeRow[] };
   const voe = (v.error ? null : v.data) as { method?: string | null; startDate?: string | null; cyclesPlanned?: number | null; rows?: VoeRow[] } | null;
@@ -56,6 +63,7 @@ async function loadAll(courseId: string): Promise<Data> {
     coeStart: master.startDate ?? null, coe: master.rows ?? [], coeLast: (last.data as string | null) ?? null, coeCycles: cyc,
     voe: (voe?.rows ?? []).map((r) => ({ ...r, cycle: r.cycle ?? 1, rates: r.rates ?? [] })), voeMethod: voe?.method ?? "automatic", voeStart: voe?.startDate ?? null, voeCycles: voe?.cyclesPlanned ?? null,
     pre: { coe_prereq: pre?.coe?.rows ?? [], voe_prereq: pre?.voe?.rows ?? [] },
+    starts: { coe: startsOf(cs), voe: startsOf(vs) },
     breaks: ((b.data ?? []) as { id: string; label: string; start_date: string; end_date: string }[]).map((x) => ({ id: x.id, label: x.label, startDate: x.start_date, endDate: x.end_date })),
   };
 }
@@ -257,9 +265,10 @@ export default function UnitSchedulePanel({ courseId, reloadKey, onChange, onReo
       <div className="mb-1.5 flex items-center gap-2"><h4 className="text-sm font-semibold text-foreground-900">{NAMES[c]}</h4>
         {/* // rule-policy: technical prereq-follows-regular 2026-12-12 owner (PREREQ-FOLLOWS-REGULAR): "Admin can't change prereq batch time"; no configurable value. */}
         <span className="ml-auto text-xs text-foreground-500" data-testid={`unit-schedule-follows-${c}`}>Follows the units</span></div>
-      <ul className="space-y-2 text-sm">{list.map((r) => { const movedRun = !!before && !before.has(r.key); return <li key={r.key} data-testid={`unit-schedule-run-${c}`} className={"rounded-lg px-2 py-1.5 " + (movedRun ? "bg-green-50 ring-1 ring-green-200" : "bg-background-50")}>
-        <div className="flex flex-wrap items-center gap-x-2 text-xs font-semibold text-foreground-800">{shortDate(r.start)} → {shortDate(r.end)}{movedRun ? <span className="rounded-full bg-green-100 px-2 py-0.5 text-[11px] text-green-800" data-testid="unit-schedule-run-moved">Moved</span> : null}</div>
-        {r.lines.map((l, i) => <div key={`${l.code}-${i}`} className="flex flex-wrap items-center gap-x-2 text-xs"><b className="font-semibold">{l.code}</b><span className="text-foreground-700">{shortDate(l.startDate)} → {shortDate(l.endDate)}</span></div>)}
+      <ul className="space-y-2 text-sm">{list.map((r) => { const movedRun = !!before && !before.has(r.key); const target = (c === "coe_prereq" ? data.starts.coe : data.starts.voe).find((d) => d > r.end); return <li key={r.key} data-testid={`unit-schedule-run-${c}`} className={"rounded-lg px-2 py-1.5 " + (movedRun ? "bg-green-50 ring-1 ring-green-200" : "bg-background-50")}>
+        <div className="flex flex-wrap items-center gap-x-2 text-xs font-semibold text-foreground-800">{dayDate(r.start)} → {dayDate(r.end)}{movedRun ? <span className="rounded-full bg-green-100 px-2 py-0.5 text-[11px] text-green-800" data-testid="unit-schedule-run-moved">Moved</span> : null}</div>
+        {target ? <div className="text-[11px] font-medium text-green-800" data-testid="unit-schedule-run-before"><i className="ri-check-line mr-0.5" aria-hidden="true" />Finishes before the unit start on {dayDate(target)}</div> : null}
+        {r.lines.map((l, i) => <div key={`${l.code}-${i}`} className="flex flex-wrap items-center gap-x-2 text-xs"><b className="font-semibold">{l.code}</b><span className="text-foreground-700">{dayDate(l.startDate)} → {dayDate(l.endDate)}</span></div>)}
       </li>; })}</ul>
       {runs.length > list.length ? <p className="mt-1.5 text-[11px] text-foreground-500">{runs.length} runs in the plan; {ahead.length > list.length ? `${ahead.length - list.length} more to come.` : "the earlier ones are finished."}</p> : null}
     </div>; })}</div> : null}

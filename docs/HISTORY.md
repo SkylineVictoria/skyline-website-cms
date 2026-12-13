@@ -6,6 +6,13 @@ repeats of the same entry were kept once. New entries go at the top, under today
 
 ## 2026-12-13
 
+### VOE-WEEK-CAP (migration 20261213180000)
+- Owner: "for coe up to 20 hr in week, for voe up to 40". CoE already uses lms.coe_weekly_study_hours (20) everywhere, and a CoE student's week is capped at 20 h (COE-WEEK-CAP). A course's VoE hours a week (cms_courses.voe_weekly_hours) had no ceiling: now a value above lms.voe_weekly_study_hours (40) is refused on write (trigger cms_courses_voe_hours_cap, 23514); stored rows are not re-checked (hosted's one course has 40).
+
+### PREREQ-MONDAY-FIRST (migration 20261213170000 + frontend)
+- Owner: "Monday is priority not date"; "U can push back but must finish before". The master calendar's PreReq run (counted back from the Regular unit start) started on the exact first day needed (Fri 18 Dec 2026), while a run laid from that day (Add to batch, a new PreReq batch) moved to the next Monday (Mon 21 Dec, the break) and ran into the unit start (Mon 15 Feb), hence the warnings. Now the master run starts on the Monday of its first needed day's week (Mon 14 Dec 2026 - Mon 8 Feb 2027 before 15 Feb), so both agree and the run finishes before the unit start. Replaces PREREQ-RIGHT-BEFORE's exact-day start; an Admin-set start (PREREQ-START-EDIT) is kept.
+- Frontend: the new PreReq batch's week is free again (any days incl. Sat/Sun, any times; the MASTER-WEEK lock undone); only the run's weeks come from the master calendar.
+
 ### MASTER-WEEK (frontend only)
 - Add to batch, PreReq step: a student with no PreReq run gets the master calendar's next run (the first planned run from today, ending the week before a unit start), not a worked-out date that can run into the Regular start; the date warnings are no longer shown on this step.
 - A new PreReq batch's week is the master calendar's (days, times, class length fixed; other boxes greyed); the admin only taps a trainer and a room per day.

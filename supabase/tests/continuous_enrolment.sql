@@ -3581,11 +3581,15 @@ begin
  select sum(x.hours) h, bool_or(x.session_date = date '2031-03-10') on_hol, max(x.session_date) l into r from public.prereq_run_sessions(cW, 'coe', date '2031-03-17', null) x;
  perform pg_temp.chk('weekly-hours-only', 'a PreReq run over a holiday week starts a day earlier (the holiday hours are never missed)',
   r.h = 20 and not coalesce(r.on_hol, false) and r.l < date '2031-03-17', row_to_json(r)::text);
- -- PREREQ-RIGHT-BEFORE (owner 2026-12-13): no Monday snap: the run over the holiday week ends on the last teaching day before the unit start
- -- (Fri 14 Mar 2031), starting on Fri 7 Mar, instead of running Mon 3 - Fri 7 Mar and leaving a free week
+ -- PREREQ-MONDAY-FIRST (owner 2026-12-13: "Monday is priority not date"; replaces PREREQ-RIGHT-BEFORE's exact first day): the run over
+ -- the holiday week (first needed day Fri 7 Mar 2031) starts on that week's Monday, Mon 3 Mar, and ends Fri 7 Mar, before the unit start
  select min(x.session_date) f, max(x.session_date) l into r from public.prereq_run_sessions(cW, 'coe', date '2031-03-17', null) x;
- perform pg_temp.chk('prereq-right-before', 'the PreReq run ends on the last teaching day before the unit start (Fri 14 Mar 2031) and starts on Fri 7 Mar',
-  r.l = date '2031-03-14' and r.f = date '2031-03-07', row_to_json(r)::text);
+ perform pg_temp.chk('prereq-monday-first', 'the PreReq run starts on a Monday (Mon 3 Mar 2031) and ends before the unit start (Fri 7 Mar)',
+  r.f = date '2031-03-03' and r.l = date '2031-03-07', row_to_json(r)::text);
+ -- the same run laid forwards from its own first day (placement, a new PreReq batch) is the same run
+ select min(x.session_date) f, max(x.session_date) l, sum(x.hours) h into r from public.prereq_run_sessions(cW, 'coe', null, date '2031-03-03') x;
+ perform pg_temp.chk('prereq-monday-first', 'a run laid from the master run''s Monday keeps its dates (Mon 3 - Fri 7 Mar 2031)',
+  r.f = date '2031-03-03' and r.l = date '2031-03-07' and r.h = 20, row_to_json(r)::text);
  -- PREREQ-START-EDIT (owner 2026-12-13: "allow prereq date to be changed from here"): an Admin picks the day a PreReq run starts for one
  -- unit start; the checks refuse a day without a class, a holiday, a run that would not end before the unit start; reason required
  perform set_config('request.jwt.claims', json_build_object('sub', 'ce000000-0000-0000-0000-0000000000d1', 'role', 'authenticated')::text, true);
@@ -3596,7 +3600,7 @@ begin
  perform pg_temp.chk('prereq-start-edit', 'the check shows the automatic run, ending before the unit start, with a day calendar',
   (v->>'ok')::boolean and (v->'run'->>'start') = (v->'auto'->>'start') and (v->'run'->>'end')::date < v_end and jsonb_array_length(v->'days') >= 7
   and exists (select 1 from jsonb_array_elements(v->'days') x where (x->>'holiday') = 'ZZ WHO holiday'), left(v::text, 400));
- v := public.prereq_run_start_check(cW, 'coe', v_end, (v->'auto'->>'start')::date - 6);
+ v := public.prereq_run_start_check(cW, 'coe', v_end, date '2031-03-01'); -- a Saturday
  perform pg_temp.chk('prereq-start-edit', 'a weekend day is refused (no PreReq class)', not (v->>'ok')::boolean and (v->'problems'->>0) like '%has no PreReq class%', v->>'problems');
  v := public.prereq_run_start_check(cW, 'coe', v_end, date '2031-03-10');
  perform pg_temp.chk('prereq-start-edit', 'a public holiday is refused', not (v->>'ok')::boolean and (v->>'problems') like '%ZZ WHO holiday (public holiday)%', v->>'problems');
@@ -3623,6 +3627,11 @@ begin
  perform pg_temp.chk('prereq-start-edit', 'only an Admin or RTO Manager can change PreReq dates (42501)', t = '42501', t);
  perform pg_temp.chk('weekly-hours-only', 'the hours a week: CoE and CoE PreReq 20, VoE and VoE PreReq the course''s VoE hours',
   public.course_weekly_hours(cW, 'coe') = 20 and public.course_weekly_hours(cW, 'coe_prereq') = 20 and public.course_weekly_hours(cW, 'voe') = 40 and public.course_weekly_hours(cW, 'voe_prereq') = 40);
+ -- VOE-WEEK-CAP (owner 2026-12-13: "for voe up to 40"): a course's VoE hours a week above lms.voe_weekly_study_hours (40) are refused
+ begin update public.cms_courses set voe_weekly_hours = 41 where id = cW; t := 'saved'; exception when others then t := sqlstate; end;
+ perform pg_temp.chk('voe-week-cap', 'VoE hours a week above 40 are refused (23514)', t = '23514' and public.course_weekly_hours(cW, 'voe') = 40, t);
+ update public.cms_courses set voe_weekly_hours = 40 where id = cW;
+ perform pg_temp.chk('voe-week-cap', 'VoE hours a week of 40 are kept', public.course_weekly_hours(cW, 'voe') = 40);
  -- retired: the master weekly calendar
  begin insert into public.course_master_weeks(course_id, calendar) values (cW, 'coe'); t := 'saved'; exception when others then t := sqlstate; end;
  perform pg_temp.chk('weekly-hours-only', 'course_master_weeks is read-only (55000)', t = '55000', t);

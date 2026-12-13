@@ -3627,6 +3627,11 @@ begin
  perform pg_temp.chk('prereq-start-edit', 'only an Admin or RTO Manager can change PreReq dates (42501)', t = '42501', t);
  perform pg_temp.chk('weekly-hours-only', 'the hours a week: CoE and CoE PreReq 20, VoE and VoE PreReq the course''s VoE hours',
   public.course_weekly_hours(cW, 'coe') = 20 and public.course_weekly_hours(cW, 'coe_prereq') = 20 and public.course_weekly_hours(cW, 'voe') = 40 and public.course_weekly_hours(cW, 'voe_prereq') = 40);
+ -- VOE-WEEK-CAP (owner 2026-12-13: "for voe up to 40"): a course's VoE hours a week above lms.voe_weekly_study_hours (40) are refused
+ begin update public.cms_courses set voe_weekly_hours = 41 where id = cW; t := 'saved'; exception when others then t := sqlstate; end;
+ perform pg_temp.chk('voe-week-cap', 'VoE hours a week above 40 are refused (23514)', t = '23514' and public.course_weekly_hours(cW, 'voe') = 40, t);
+ update public.cms_courses set voe_weekly_hours = 40 where id = cW;
+ perform pg_temp.chk('voe-week-cap', 'VoE hours a week of 40 are kept', public.course_weekly_hours(cW, 'voe') = 40);
  -- retired: the master weekly calendar
  begin insert into public.course_master_weeks(course_id, calendar) values (cW, 'coe'); t := 'saved'; exception when others then t := sqlstate; end;
  perform pg_temp.chk('weekly-hours-only', 'course_master_weeks is read-only (55000)', t = '55000', t);

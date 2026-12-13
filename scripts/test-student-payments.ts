@@ -89,16 +89,17 @@ test("next due date: a month after the last, on the plan's day", () => {
   assert.equal(r.nextDueDate([row(1, "2027-01-31")], 31, "2026-12-09"), "2027-02-28");
   assert.equal(r.nextDueDate([], null, "2026-12-09"), "2026-12-09");
 });
-// FEES-SAFETY (owner 2026-12-10): course fees never save on their own (a person presses Save fees; the suggested fees only fill the
-// boxes), a course without tuition shows the warning, and deleting a course with fee lines / intakes / applications needs its code typed,
-// a reason (logged) and offers "Make inactive instead". Source checks; the database side is supabase/tests/continuous_enrolment.sql.
-test("FEES-SAFETY: no autosave, suggestion only, no-tuition warning, guarded course delete", async () => {
+// FEES-SAFETY (owner 2026-12-10) with FEES-SAVE-AS-TYPED (owner 2026-12-13: "remove save fees"): a typed fee saves on its own once
+// typing stops and the amount is valid (no Save fees button), a course without tuition shows the warning, and deleting a course with fee
+// lines / intakes / applications needs its code typed, a reason (logged) and offers "Make inactive instead". Source checks; the database
+// side is supabase/tests/continuous_enrolment.sql.
+test("FEES-SAFETY: save as typed (valid amounts only), no-tuition warning, guarded course delete", async () => {
   const { readFileSync } = await import("node:fs");
   const fees = readFileSync("src/pages/admin/CourseFeesPage.tsx", "utf8");
-  assert.ok(!/setTimeout\(/.test(fees), "the fees editor has no timer that saves");
+  assert.match(fees, /if \(!dirty \|\| !valid \|\| busy \|\| !canEdit\) return;/, "only a valid typed amount saves on its own");
+  assert.ok(!/"Save fees"/.test(fees), "no Save fees button");
   assert.match(fees, /NO_TUITION_WARNING = "No tuition fee set: offer letters and payment plans will show \$0"/);
   assert.match(fees, /Use suggested fees/);
-  assert.match(fees, />\{busy \? "Saving…" : "Save fees"\}</);
   assert.equal((fees.match(/rto\("fees_save"/g) ?? []).length, 1, "one save call, in save()");
   const courses = readFileSync("src/pages/admin/lms/LmsCoursesPage.tsx", "utf8");
   assert.match(courses, /confirmWord=\{deleteGuard\?\.needsCode \? deleteGuard\.code : undefined\}/);

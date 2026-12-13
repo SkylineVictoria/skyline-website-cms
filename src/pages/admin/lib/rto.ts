@@ -476,42 +476,27 @@ export async function bookFirstCohort(o: { courseId: string; courseCode: string;
  *  (the course price, or a CoE / VoE price of its own). Null when it could not be read. */
 // rule-policy: technical fee-before-setup 2026-12-12 owner (FEE-BEFORE-SETUP): the setup waits for a tuition fee; no configurable value.
 /**
- * DEFAULT-FEES (owner 2026-12-13: "in fees insert default fees ... so user don't get stopped in wizard"): a course with no tuition fee gets
- * default fees saved for it, which staff change on the Fees tab. Tuition = the course's RTO hours at the hourly rate of the other courses'
- * tuition fees (their median), else the rule's rate, rounded to $100; the non-tuition fees are the suggested fees (finance.course_fee_suggestions).
- * Lines the course already has stay as they are. Worked out here from the course data (no AI provider is called).
+ * DEFAULT-FEES (owner 2026-12-13: "in fees insert default fees ... so user don't get stopped in wizard"; "Insert 10k default"): a course
+ * with no tuition fee gets default fees saved for it, which staff change on the Fees tab: tuition $10,000 and the suggested non-tuition
+ * fees (finance.course_fee_suggestions). Lines the course already has stay as they are. No AI provider is called.
  */
-// rule-policy: technical default-fees 2026-12-13 owner (DEFAULT-FEES): default tuition from the other courses' hourly rate, else finance.course_fee_suggestions tuitionPerHour; no configurable value here.
-export async function fillDefaultFees(courseId: string): Promise<{ tuitionCents: number; rateCents: number; hours: number; basis: string } | null> {
-  const [own, others, units] = await Promise.all([
-    supabase.from("course_fee_items").select("item_type,label,amount_cents,included_in_total,refundable,gst_treatment").eq("course_id", courseId).is("intake_id", null).order("sort"),
-    supabase.from("course_fee_items").select("course_id,amount_cents").eq("item_type", "tuition").gt("amount_cents", 0).is("intake_id", null).neq("course_id", courseId),
-    supabase.from("cms_course_units").select("course_id,slit_hours,nominal_hours,is_active").eq("is_active", true),
-  ]);
-  if (own.error || others.error || units.error) throw new Error((own.error ?? others.error ?? units.error)?.message ?? "The fees could not be read.");
-  const hoursOf = new Map<string, number>();
-  for (const u of (units.data ?? []) as { course_id: string; slit_hours: number | null; nominal_hours: number | null }[])
-    hoursOf.set(u.course_id, (hoursOf.get(u.course_id) ?? 0) + (Number(u.slit_hours ?? u.nominal_hours) || 0));
-  const hours = hoursOf.get(courseId) ?? 0;
-  const rates = ((others.data ?? []) as { course_id: string; amount_cents: number }[])
-    .filter(r => (hoursOf.get(r.course_id) ?? 0) > 0).map(r => Number(r.amount_cents) / (hoursOf.get(r.course_id) ?? 1)).sort((a, b) => a - b);
-  const median = rates.length ? rates[Math.floor((rates.length - 1) / 2)] : 0;
-  const ruleRate = Math.round(Number((feeSuggestions() as Record<string, unknown>).tuitionPerHour ?? 9) * 100);
-  const rateCents = Math.round(median > 0 ? median : ruleRate);
-  if (!(hours > 0) || !(rateCents > 0)) return null;
-  const tuitionCents = Math.max(10000, Math.round((hours * rateCents) / 10000) * 10000);
+// rule-policy: technical default-fees 2026-12-13 owner (DEFAULT-FEES): the default tuition is the owner's $10,000; no configurable value here.
+export const DEFAULT_TUITION_CENTS = 1_000_000;
+export async function fillDefaultFees(courseId: string): Promise<{ tuitionCents: number } | null> {
+  const own = await supabase.from("course_fee_items").select("item_type,label,amount_cents,included_in_total,refundable,gst_treatment").eq("course_id", courseId).is("intake_id", null).order("sort");
+  if (own.error) throw new Error(own.error.message);
   const items: FeeItem[] = ((own.data ?? []) as { item_type: FeeType; label: string; amount_cents: number; included_in_total: boolean | null; refundable: boolean | null; gst_treatment: GstTreatment }[])
     .map(r => ({ type: r.item_type, label: r.label, amountCents: Number(r.amount_cents) || 0, includedInTotal: r.included_in_total ?? undefined, refundable: r.refundable ?? undefined, gstTreatment: r.gst_treatment }));
   if (items.some(i => i.type === "tuition" && i.amountCents > 0)) return null;
   const rest = items.filter(i => i.type !== "tuition");
   const label = (t: FeeType) => FEE_TYPES.find(x => x.id === t)?.label ?? t;
-  const add: FeeItem[] = [{ type: "tuition", label: label("tuition"), amountCents: tuitionCents }];
+  const add: FeeItem[] = [{ type: "tuition", label: label("tuition"), amountCents: DEFAULT_TUITION_CENTS }];
   for (const t of ["application", "registration", "material"] as FeeType[]) {
     const cents = DEFAULT_FEE_CENTS[t] ?? 0;
     if (cents > 0 && !rest.some(i => i.type === t || (t === "application" && i.type === "enrolment"))) add.push({ type: t, label: label(t), amountCents: cents });
   }
   await rto("fees_save", { courseId, items: [...rest, ...add] });
-  return { tuitionCents, rateCents, hours, basis: median > 0 ? `the other courses' rate of ${money(rateCents)} an hour` : `${money(rateCents)} an hour` };
+  return { tuitionCents: DEFAULT_TUITION_CENTS };
 }
 
 export async function courseHasTuitionFee(courseId: string): Promise<boolean | null> {

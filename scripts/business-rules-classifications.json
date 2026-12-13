@@ -10087,7 +10087,7 @@
   {
     "type": "technical",
     "id": "default-fees-hours",
-    "reason": "DEFAULT-FEES / DEFAULT-HOURS / PREREQ-RUNS-SHOWN (owner 2026-12-13): default fee lines from the other courses' hourly tuition and the rule finance.course_fee_suggestions, the fixed CoE 20 / VoE 40 hours a week (rules lms.coe_weekly_study_hours / lms.voe_weekly_study_hours) and the PreReq runs list; no new configurable value.",
+    "reason": "DEFAULT-FEES / DEFAULT-HOURS / PREREQ-RUNS-SHOWN (owner 2026-12-13): default fee lines (tuition $10,000 by the owner, non-tuition from the rule finance.course_fee_suggestions), fees saved as typed, the fixed CoE 20 / VoE 40 hours a week (rules lms.coe_weekly_study_hours / lms.voe_weekly_study_hours) and the PreReq runs list; no new configurable value.",
     "fingerprints": [
       "1227f27995d05a41fd58cc81044dcff784a059d8d72b25349eafb19f902cb8b1",
       "13c205df02305cac6f9d8b7f1bd861c0e6aa2093e3b16c0a44e84adb2729e21b",
@@ -10100,9 +10100,12 @@
       "7886e94762f275bad90fa1e97e4e8337e2d40e84b2642fd17aa8edb113f16385",
       "7cf927b13fff7d8f73d7672b8776a151da5d8c798cf275abfc4075f8273ee8e9",
       "a6112dcf47d4aa2f4009f1835b63a7841746b12b2c2f2b245bedf0fa53ff1b94",
+      "aae1ccaebb33294b61b83b25108f6d305a4e684bb812567f62677c44a0376186",
       "b61de563d0eee022313425907d74c02675176580a6787b6dc7dccdb91962dd78",
       "bdbcc93b0c3efa280886d37dbd3474282ca805c55117ae929d7445178e11354d",
+      "c601bd93f2634aa9cabf75fefebcb5488cec1882073807bd73fc3f034f547117",
       "cbca4779ddb95413453d8d6253b98e043763fb405f7c3440ea8e920a5a60a17d",
+      "dbaadd6fccab823caedd10e99f22beb9e3887ee6c7a2e038a01953b554a8134d",
       "e03e74b13aa292b4ac4b764f909c6d61ccc33c2746764fb2749134d7450745fb",
       "ec31fe806423ddc45e2ed8eae4fe26b3979961b53a0d84cfb345bdfaf19941dc",
       "f955d340510181c490d147d6095231806a4b3a5913eee32c6a399d94706cb74b",

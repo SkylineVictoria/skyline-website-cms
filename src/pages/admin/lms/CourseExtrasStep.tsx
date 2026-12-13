@@ -16,7 +16,7 @@ import PaymentOptions from "@/pages/admin/finance/CourseInstalments";
 // they teach) and rooms from Locations; a batch gets its room and trainer when students join.
 type Part = "fees" | "payments";
 const PARTS: { id: Part; label: string; icon: string; hint: string }[] = [
-  { id: "fees", label: "Fees", icon: "ri-money-dollar-circle-line", hint: "Type the tuition fee and the non-tuition fees; they save on their own." },
+  { id: "fees", label: "Fees", icon: "ri-money-dollar-circle-line", hint: "Type the tuition fee and the non-tuition fees." },
   // COURSE-PAYMENT-OPTIONS (owner 2026-12-08): right after Fees, the course's payment options (instalment plans) the admin offers students.
   { id: "payments", label: "Payments", icon: "ri-bank-card-line", hint: "Non-tuition fees are paid with the offer letter. Add a plan for the tuition fee." },
 ];
@@ -42,7 +42,7 @@ export default function CourseExtrasStep({ courseId, courseCode, stepLabel, onCl
     if (hasFee !== false || tried.current) return;
     tried.current = true;
     void fillDefaultFees(courseId).then((r) => {
-      if (r) setFilled(`Default fees filled in: tuition ${money(r.tuitionCents)} (${r.hours} hours at ${r.basis}) and the usual non-tuition fees. Change any of them below.`);
+      if (r) setFilled(`Default fees filled in: tuition ${money(r.tuitionCents)} and the usual non-tuition fees. Change any of them below; they save as you type.`);
       readFee();
     }).catch((e: unknown) => setFillError(e instanceof Error ? e.message : "The default fees were not saved."));
   }, [hasFee, courseId, readFee]);

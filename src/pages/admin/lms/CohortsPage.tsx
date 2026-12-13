@@ -891,6 +891,7 @@ export default function CohortsPage({ focusBatch, embedded }: { focusBatch?: str
     if (window.confirm(`Deactivate ${c.name}? Nobody is in it. Its future classes wait and its rooms and trainers are free for other batches.`)) void setActive(c, false);
   };
   // PARALLEL-BATCHES (owner, 2026-12-02: "always show Allowed / Filled"): seats per batch (its own, else its room's capacity) and students in it
+  const [waiting, setWaiting] = useState<Record<string, number>>({});
   const [seats, setSeats] = useState<Record<string, { allowed: number | null; filled: number; seats: number | null; room: number | null }>>({});
   const [seatEdit, setSeatEdit] = useState<{ id: string; value: string } | null>(null);
   // SOFT-HOLD-UI (owner, 2026-12-07): Tentative while every coming class of a batch is soft (no students: room and trainer not held), Booked
@@ -909,11 +910,18 @@ export default function CohortsPage({ focusBatch, embedded }: { focusBatch?: str
     if (!ids.length) { setSeats({}); return; }
     const { data } = await supabase.rpc("batch_seats", { p_batches: ids });
     if (data) setSeats(data as typeof seats);
+    // WAITING-SHOWN (owner 2026-12-13: "We assigned student to regular and prereq why it's showing only prereq"): students placed in a
+    // Regular batch who wait for their PreReq hold no seat yet; the card names them beside the seats.
+    // rule-policy: technical waiting-shown 2026-12-13 owner (WAITING-SHOWN): display of existing data; no configurable value.
+    const { data: w } = await supabase.from("batch_students").select("batch_id").in("batch_id", ids).eq("waiting_prereq", true).is("archived_at", null);
+    const n: Record<string, number> = {};
+    for (const r of (w ?? []) as { batch_id: string }[]) n[r.batch_id] = (n[r.batch_id] ?? 0) + 1;
+    setWaiting(n);
   }, []);
   // rule-policy: technical parallel-batches 2026-12-02 owner (PARALLEL-BATCHES): Allowed / Filled shown; the server checks seats when placing. No configurable value.
   const seatText = (id: string, members: number) => { const s = seats[id]; const f = s?.filled ?? members;
     const a = s?.allowed ?? 10;
-    return `${f} / ${a} seats${f >= a ? " · full" : ""}`; };
+    return `${f} / ${a} seats${f >= a ? " · full" : ""}${waiting[id] ? ` · ${waiting[id]} waiting for PreReq` : ""}`; };
   const saveSeats = async () => {
     if (!seatEdit) return;
     const v = seatEdit.value.trim();

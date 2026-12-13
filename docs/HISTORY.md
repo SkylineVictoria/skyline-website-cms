@@ -6,6 +6,11 @@ repeats of the same entry were kept once. New entries go at the top, under today
 
 ## 2026-12-13
 
+### PREREQ-FROM-NO-SNAP (migration 20261213170000 + frontend)
+- Owner: "Only weeks need to be taken from master so it can't go beyond regular unit start date, nothing else." A PreReq run laid from a chosen day (prereq_run_sessions with p_from) snapped to the next Monday: the master run Fri 18 Dec 2026 - Fri 12 Feb 2027 became 25 Jan - Mon 15 Feb (the unit start), hence the warnings. Now it starts on the day given, so the master calendar's run keeps its weeks. Hosted probe (rolled back): from 18 Dec = 18 Dec - 12 Feb, same as the master run.
+- Frontend: the new PreReq batch's week is free again (any days incl. Sat/Sun, any times; the MASTER-WEEK lock is undone); only the run's weeks come from the master calendar.
+- Lab (all suites, run 49118886315): known failures only, plus qualification 99/105 and qualification_brief 175/184 failing on the Melbourne date rollover (cancel effective-date checks vs 14 Dec 2026), unrelated; continuous_enrolment 629/630 (known 222) with the new prereq-from-no-snap case passing.
+
 ### MASTER-WEEK (frontend only)
 - Add to batch, PreReq step: a student with no PreReq run gets the master calendar's next run (the first planned run from today, ending the week before a unit start), not a worked-out date that can run into the Regular start; the date warnings are no longer shown on this step.
 - A new PreReq batch's week is the master calendar's (days, times, class length fixed; other boxes greyed); the admin only taps a trainer and a room per day.

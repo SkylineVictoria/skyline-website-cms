@@ -605,11 +605,13 @@ export default function EnrolInBatch({ studentId, onDone, onProfile, open: opene
           {stepAt !== "course" && pl.loading && !pl.plan ? <LoadingState variant="spinner" label="Working out the placement" /> : null}
           {pl.error && !st.missing.length && side ? <p role="alert" className="rounded-lg border border-red-200 bg-red-50 p-3 text-red-700" data-testid="placement-error">{pl.error}</p> : null}
           {pl.plan && pl.plan.mode === "other" ? <p role="alert" className="rounded-lg border border-amber-300 bg-amber-50 p-3 text-amber-950">The student is already in another intake ({pl.plan.otherIntake ?? ""}): change it from their Qualification (Change placement).</p> : null}
+          {pl.plan && stepAt === "prereq" ? <PrereqStep plan={pl.plan} week={pl.plan.newPrereq && preWeek.length ? preWeek : undefined} busy={busy || pl.loading} onStart={(d) => pl.set({ prereqStart: d })} studentPre={studentPre}
+            runs={side?.prereqStarts.map((x) => ({ date: x.date, end: x.end ?? null, units: x.units ?? null, target: side.regularStarts.find((u) => !x.end || u.date > x.end)?.date ?? null }))} /> : null}
+          {/* PREREQ-LIKE-REGULAR (owner 2026-12-13: "Prereq also need to be setup like regular make sure it's free at that time also"): the run
+              (dates) first, then its week grid checked from the run's start. */}
           {pl.plan?.newPrereq && stepAt === "prereq" && !done && courseId ? <div className="space-y-2 rounded-lg border border-primary-200 bg-primary-50/40 p-3" data-testid="enrol-new-prereq">
             <p className="text-sm font-semibold text-primary-900"><i className="ri-add-circle-line mr-1" aria-hidden="true" />New {preCal === "coe" ? "CoE" : "VoE"} PreReq batch</p>
             <NewBatchSlotGrid courseId={courseId} side={`${preCal}_prereq`} week={preWeek} onChange={setPreWeek} onStaff={preStaff} disabled={busy} from={pl.plan.prereq.start ?? ""} testId="enrol-new-prereq-week" /></div> : null}
-          {pl.plan && stepAt === "prereq" ? <PrereqStep plan={pl.plan} busy={busy || pl.loading} onStart={(d) => pl.set({ prereqStart: d })} studentPre={studentPre}
-            runs={side?.prereqStarts.map((x) => ({ date: x.date, end: x.end ?? null, units: x.units ?? null, target: side.regularStarts.find((u) => !x.end || u.date > x.end)?.date ?? null }))} /> : null}
           {pl.plan && stepAt === "units" ? <UnitsStep plan={pl.plan} busy={busy || pl.loading} onStart={(d) => pl.set({ regularStart: d })} studentReg={studentReg} batchPicker={<div className="space-y-2">
               {/* // rule-policy: technical enrol-default-batch 2026-12-07 owner (ENROL-DEFAULT-BATCH): ready = active, a free seat and (Regular) a weekly timetable; layout and wording only, no configurable value. */}
               {/* BATCH-AT-FIRST-STUDENT (owner 2026-12-11): no Regular batch with a seat: the batch is made with this student, its trainer and room

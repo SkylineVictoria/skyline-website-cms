@@ -26,7 +26,9 @@ export const Warnings = ({ list }: { list: string[] }) => list.length ? <div cla
   <p key={i} className="break-words rounded-lg border border-amber-300 bg-amber-50 px-3 py-2 text-xs text-amber-950"><i className="ri-error-warning-line mr-1 text-amber-600" aria-hidden="true" />{w}</p>)}</div> : null;
 
 /** Step: PreReq. One proposed run (or the run the student is in); Change dates picks any start, the end is worked out. */
-export function PrereqStep({ plan, busy, onStart, studentPre, runs }: { plan: Plan; busy: boolean; onStart: (d: string | null) => void; studentPre?: string;
+export function PrereqStep({ plan, busy, onStart, studentPre, runs, week }: { plan: Plan; busy: boolean; onStart: (d: string | null) => void; studentPre?: string;
+  /** PREREQ-LIKE-REGULAR: a new PreReq batch's week picked on its grid (shown instead of the plan's nominal week). */
+  week?: { weekday: number; start: string; end: string }[];
   /** PREREQ-WEEK-BEFORE (owner 2026-12-09: "only allow the week before a unit start; show the upcoming 3 unit dates"): the planned PreReq runs, each ending before a unit start. */
   runs?: { date: string; end?: string | null; units?: string | null; target?: string | null }[] }) {
   const p = plan.prereq;
@@ -42,7 +44,7 @@ export function PrereqStep({ plan, busy, onStart, studentPre, runs }: { plan: Pl
     <StudentPick label="PreReq start" date={studentPre} inUse={usingStudent} usable={!!studentPre && studentPre >= plan.today && (!runs || choices.some((x) => x.date === studentPre))} busy={busy} onUse={() => studentPre && onStart(studentPre)} />
     <Card tone="info">
       <p className="text-[11px] font-semibold uppercase tracking-wide text-foreground-500">PreReq run · <span className="normal-case tracking-normal">{p.current ? "current" : usingStudent ? "the student's date" : p.custom ? "your date" : "proposed"}</span></p>
-      <p className="mt-1 break-words text-sm font-semibold text-foreground-950" data-testid="placement-prereq-line">{prereqLine(p)}</p>
+      <p className="mt-1 break-words text-sm font-semibold text-foreground-950" data-testid="placement-prereq-line">{prereqLine(week?.length ? { ...p, week } : p)}</p>
       {p.run.length > 1 ? <ul className="mt-1 space-y-0.5 text-xs text-foreground-700">{p.run.map((u) => <li key={u.unitId} className="break-words"><b>{u.code}</b> · {rangeLabel(u.start, u.end)}{u.hours ? ` · ${u.hours} h` : ""}{u.days ? ` · ${u.days} class days` : ""}</li>)}</ul> : null}
       <p className="mt-1.5 flex flex-wrap gap-1.5 text-xs">
         {p.existing ? <span className="rounded-full bg-green-100 px-2 py-0.5 font-semibold text-green-800" data-testid="placement-prereq-join">

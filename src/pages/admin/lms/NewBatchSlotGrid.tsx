@@ -82,7 +82,7 @@ export default function NewBatchSlotGrid({ courseId, side, week, onChange, onSta
   // a box is a class of the batch once it has both (placement_save keeps each day's trainer and room).
   const [tPick, setTPick] = useState<Record<string, string>>(init?.t ?? {});
   const [rPick, setRPick] = useState<Record<string, string>>(init?.r ?? {});
-  const picked = useMemo(() => Object.keys(tPick).filter((k) => rPick[k]), [tPick, rPick]);
+  const both = useMemo(() => Object.keys(tPick).filter((k) => rPick[k]), [tPick, rPick]);
   const union = useMemo(() => [...new Set([...Object.keys(tPick), ...Object.keys(rPick)])], [tPick, rPick]);
   const [answer, setAnswer] = useState<Answer | null>(null);
   const [error, setError] = useState("");
@@ -113,6 +113,12 @@ export default function NewBatchSlotGrid({ courseId, side, week, onChange, onSta
     for (const s of answer?.slots ?? []) { const p = starts.indexOf(s.start); if (p >= 0) m.set(key(s.weekday, p), s); }
     return (k: string) => m.get(k);
   }, [answer, starts]);
+  // PREREQ-LIKE-REGULAR (owner 2026-12-13: "make sure it's free at that time also"): a box whose trainer or room is busy at the dates now
+  // checked (e.g. another PreReq run picked) is not a class until it is changed.
+  // rule-policy: technical prereq-like-regular 2026-12-13 owner (PREREQ-LIKE-REGULAR): only free boxes count; no configurable value.
+  const busyPicked = useMemo(() => both.filter((k) => { const sl = at(k); return !!sl && (!sl.trainers.find((o) => o.id === tPick[k])?.free || !sl.rooms.find((o) => o.id === rPick[k])?.free); }),
+    [both, at, tPick, rPick]);
+  const picked = useMemo(() => both.filter((k) => !busyPicked.includes(k)), [both, busyPicked]);
 
   // the picked boxes are the batch's week (theory classes; practical hours are booked on the batch's practical classes later)
   useEffect(() => {
@@ -175,7 +181,7 @@ export default function NewBatchSlotGrid({ courseId, side, week, onChange, onSta
   // step 2: the week grid
   return <div className="space-y-2" data-testid={testId}>
     {/* CLEAR-INFO (owner 2026-12-13: "clear unwanted info"): one short line; the legend under the grid explains the colours. */}
-    <p className="text-xs text-foreground-600">Tap a trainer and a room for each class day.</p>
+    <p className="text-xs text-foreground-600">Tap a trainer and a room for each class day{answer.from ? <> (free for every class from <b>{new Date(`${answer.from}T00:00:00Z`).toLocaleDateString("en-AU", { day: "numeric", month: "short", year: "numeric", timeZone: "UTC" })}</b>)</> : null}.</p>
     <div className="flex flex-wrap items-center gap-2 text-xs">
       <label className="inline-flex items-center gap-1.5 font-semibold text-foreground-700">Class length
         <select value={len} disabled={disabled} onChange={(e) => { lenSet.current = true; setLen(Number(e.target.value)); }} className={sel} data-testid={`${testId}-len`}>
@@ -245,8 +251,10 @@ export default function NewBatchSlotGrid({ courseId, side, week, onChange, onSta
           <span><i className="ri-check-line rounded bg-emerald-600 px-0.5 text-white" aria-hidden="true" /> free: tap to pick</span>
           <span><i className="ri-checkbox-circle-fill rounded bg-primary-600 px-0.5 text-white" aria-hidden="true" /> picked (tap again to drop)</span>
           <span><i className="ri-close-line rounded bg-red-600 px-0.5 text-white" aria-hidden="true" /> busy (tap to see why)</span></p>
-        {union.filter((k) => !picked.includes(k)).length ? <p className="mt-2 rounded-md border border-amber-300 bg-amber-50 px-2 py-1.5 text-xs text-amber-950" data-testid={`${testId}-half`}>
-          {union.filter((k) => !picked.includes(k)).map((k) => { const [wd, p] = k.split(":").map(Number); return `${DAYS[wd - 1]} ${PARTS[p].label.toLowerCase()} needs a ${tPick[k] ? "room" : "trainer"}`; }).join(" · ")}: tap one in its column.</p> : null}
+        {union.filter((k) => !both.includes(k)).length ? <p className="mt-2 rounded-md border border-amber-300 bg-amber-50 px-2 py-1.5 text-xs text-amber-950" data-testid={`${testId}-half`}>
+          {union.filter((k) => !both.includes(k)).map((k) => { const [wd, p] = k.split(":").map(Number); return `${DAYS[wd - 1]} ${PARTS[p].label.toLowerCase()} needs a ${tPick[k] ? "room" : "trainer"}`; }).join(" · ")}: tap one in its column.</p> : null}
+        {busyPicked.length ? <p className="mt-2 rounded-md border border-red-200 bg-red-50 px-2 py-1.5 text-xs text-red-800" data-testid={`${testId}-busy-picked`}>
+          {busyPicked.map((k) => { const [wd, p] = k.split(":").map(Number); return `${DAYS[wd - 1]} ${PARTS[p].label.toLowerCase()}`; }).join(", ")}: the trainer or room picked is busy at these dates; tap another.</p> : null}
         {picked.length ? <ul className="mt-2 space-y-0.5 rounded-md border border-emerald-200 bg-emerald-50 px-2 py-1.5 text-xs text-emerald-900" data-testid={`${testId}-picked`}>
           {[...picked].sort((x, y) => Number(x.split(":")[0]) - Number(y.split(":")[0]) || Number(x.split(":")[1]) - Number(y.split(":")[1])).map((k) => { const [wd, p] = k.split(":").map(Number);
             return <li key={k}><b>{DAYS[wd - 1]} {PARTS[p].label.toLowerCase()}</b> · {resName.get(tPick[k]) ?? "Trainer"} · {resName.get(rPick[k]) ?? "Room"}</li>; })}</ul> : null}

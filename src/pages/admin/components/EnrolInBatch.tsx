@@ -21,6 +21,13 @@ import { ConfirmStep, PrereqStep, ResourcesStep, StepPills, Timeline, UnitsStep 
 import NewBatchSlotGrid from "@/pages/admin/lms/NewBatchSlotGrid";
 import { useSideHours, weekJsonWithStaff, weekShort } from "@/pages/admin/lib/batchWeek";
 import type { WeekRow } from "@/pages/admin/lib/weekClasses";
+import PlacementSchedule, { type SchedUnit, type SchedWeekRow } from "@/pages/admin/components/PlacementSchedule";
+
+/** SCHEDULE-VIEW: a trainer / room name from a ResBlock (its day choices first). */
+const staffName = (block: ResBlock | null | undefined, kind: "trainers" | "rooms", id: string | null | undefined) =>
+  !id || !block ? null : (block.days?.flatMap((d) => d[kind]).find((o) => o.id === id)?.name ?? block[kind].find((o) => o.id === id)?.name ?? null);
+const namedWeek = (rows: WeekRow[], block: ResBlock | null | undefined): SchedWeekRow[] =>
+  rows.map((r) => ({ weekday: r.weekday, start: r.start, end: r.end, trainer: staffName(block, "trainers", r.trainerId), room: staffName(block, "rooms", r.roomId) }));
 
 // rule-policy: technical missing-fill-in 2026-12-03 owner (MISSING-FILL-IN): the missing items kept on the Profile, not in the AVETMISS panel; wording only, no configurable value.
 const PROFILE_ONLY = ["name", "date of birth", "street", "suburb", "postcode", "state", "residency"];
@@ -394,6 +401,21 @@ export default function EnrolInBatch({ studentId, onDone, onProfile, open: opene
   useEffect(() => { setPreWeek([]); }, [courseId, preCal]);
   const regHours = useSideHours(courseId || null, pl.plan?.newRegular ? cal : null);
   const preHours = useSideHours(courseId || null, pl.plan?.newPrereq ? (`${preCal}_prereq` as const) : null);
+  // SCHEDULE-VIEW (owner 2026-12-13): the week and every class date of the PreReq run and of the Regular batch's upcoming units.
+  const preSched = useMemo<{ week: SchedWeekRow[]; units: SchedUnit[] } | null>(() => {
+    const p = pl.plan?.prereq;
+    if (!p?.needed) return null;
+    const week = pl.plan?.newPrereq ? namedWeek(preWeek, p.resources) : (p.week ?? []).map((w) => ({ weekday: Number(w.weekday), start: w.start, end: w.end }));
+    return { week, units: p.run.map((u) => ({ code: u.code, start: u.start, end: u.end, hours: u.hours })) };
+  }, [pl.plan, preWeek]);
+  const regSched = useMemo<{ week: SchedWeekRow[]; units: SchedUnit[] } | null>(() => {
+    if (!pl.plan) return null;
+    const b = batches?.regular.find((x) => x.id === (regBatch || pl.plan?.regular.batchId));
+    const week = pl.plan.newRegular ? namedWeek(regWeek, pl.plan.regular.resources)
+      : (b?.week ?? []).map((w) => ({ weekday: Number(w.weekday), start: w.startTime, end: w.endTime, trainer: w.trainer ?? null, room: w.room ?? null }));
+    const units = pl.plan.timeline.filter((t) => t.kind === "regular" && !!t.code).map((t) => ({ code: t.code as string, name: t.name ?? null, start: t.start, end: t.end, hours: t.hours ?? null }));
+    return { week, units };
+  }, [pl.plan, regWeek, batches, regBatch]);
   const regWeekShort = pl.plan?.newRegular ? weekShort(regWeek, regHours) : "";
   const preWeekShort = pl.plan?.newPrereq ? weekShort(preWeek, preHours) : "";
   useEffect(() => { plSet({ regularBatch: regBatch || null }); }, [regBatch, plSet]);
@@ -606,13 +628,17 @@ export default function EnrolInBatch({ studentId, onDone, onProfile, open: opene
           {pl.error && !st.missing.length && side ? <p role="alert" className="rounded-lg border border-red-200 bg-red-50 p-3 text-red-700" data-testid="placement-error">{pl.error}</p> : null}
           {pl.plan && pl.plan.mode === "other" ? <p role="alert" className="rounded-lg border border-amber-300 bg-amber-50 p-3 text-amber-950">The student is already in another intake ({pl.plan.otherIntake ?? ""}): change it from their Qualification (Change placement).</p> : null}
           {pl.plan && stepAt === "prereq" ? <PrereqStep plan={pl.plan} week={pl.plan.newPrereq && preWeek.length ? preWeek : undefined} busy={busy || pl.loading} onStart={(d) => pl.set({ prereqStart: d })} studentPre={studentPre}
+            schedule={preSched && courseId && !pl.plan.newPrereq ? <PlacementSchedule courseId={courseId} week={preSched.week} units={preSched.units} prereq title="PreReq schedule" testId="prereq-schedule" open /> : undefined}
             runs={side?.prereqStarts.map((x) => ({ date: x.date, end: x.end ?? null, units: x.units ?? null, target: side.regularStarts.find((u) => !x.end || u.date > x.end)?.date ?? null }))} /> : null}
           {/* PREREQ-LIKE-REGULAR (owner 2026-12-13: "Prereq also need to be setup like regular make sure it's free at that time also"): the run
               (dates) first, then its week grid checked from the run's start. */}
           {pl.plan?.newPrereq && stepAt === "prereq" && !done && courseId ? <div className="space-y-2 rounded-lg border border-primary-200 bg-primary-50/40 p-3" data-testid="enrol-new-prereq">
             <p className="text-sm font-semibold text-primary-900"><i className="ri-add-circle-line mr-1" aria-hidden="true" />New {preCal === "coe" ? "CoE" : "VoE"} PreReq batch</p>
             <NewBatchSlotGrid courseId={courseId} side={`${preCal}_prereq`} week={preWeek} onChange={setPreWeek} onStaff={preStaff} disabled={busy} from={pl.plan.prereq.start ?? ""} testId="enrol-new-prereq-week" /></div> : null}
-          {pl.plan && stepAt === "units" ? <UnitsStep plan={pl.plan} busy={busy || pl.loading} onStart={(d) => pl.set({ regularStart: d })} studentReg={studentReg} batchPicker={<div className="space-y-2">
+          {pl.plan?.newPrereq && stepAt === "prereq" && preSched && courseId ? <PlacementSchedule courseId={courseId} week={preSched.week} units={preSched.units} prereq title="PreReq schedule" testId="prereq-schedule" open /> : null}
+          {pl.plan && stepAt === "units" ? <UnitsStep plan={pl.plan} busy={busy || pl.loading} onStart={(d) => pl.set({ regularStart: d })} studentReg={studentReg}
+            schedule={regSched && courseId ? <PlacementSchedule courseId={courseId} week={regSched.week} units={regSched.units} prereq={false} title={`Regular schedule${pl.plan.newRegular ? " · new batch" : ""}`} testId="regular-schedule" /> : undefined}
+            batchPicker={<div className="space-y-2">
               {/* // rule-policy: technical enrol-default-batch 2026-12-07 owner (ENROL-DEFAULT-BATCH): ready = active, a free seat and (Regular) a weekly timetable; layout and wording only, no configurable value. */}
               {/* BATCH-AT-FIRST-STUDENT (owner 2026-12-11): no Regular batch with a seat: the batch is made with this student, its trainer and room
                   picked in the next step (no empty batch is made here). */}

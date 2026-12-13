@@ -6,6 +6,11 @@ repeats of the same entry were kept once. New entries go at the top, under today
 
 ## 2026-12-13
 
+### SCHEDULE-VIEW (frontend only)
+- Add to batch, PreReq step: the grey tags that looked like buttons are gone (joining a run is one plain line); under the run choices a PreReq schedule shows the week (days, times, trainer, room) and every class date per unit, laid like batch_lay_classes (term breaks and holidays from course_off_days skipped, units back to back); hours that don't fit the dates are flagged.
+- Units step: the same Regular schedule (the batch's week and the upcoming units, each with its class dates on Show dates); the whole timeline folds under one line.
+- New src/pages/admin/components/PlacementSchedule.tsx. Checks: type-check, lint, build, offline test:*, business rules, AVETMISS pass; mock-browser render checked.
+
 ### PREREQ-LIKE-REGULAR (frontend only)
 - New PreReq in Enrol in batch: the run's dates come first, then the same per-box trainer/room grid as Regular, checked free for every class from the run's start; the run card shows the picked days and times.
 - A picked box whose trainer or room is busy at those dates no longer counts (red line names it), so Next waits until a free one is tapped.

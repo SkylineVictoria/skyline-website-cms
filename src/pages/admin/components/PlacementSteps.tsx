@@ -26,7 +26,9 @@ export const Warnings = ({ list }: { list: string[] }) => list.length ? <div cla
   <p key={i} className="break-words rounded-lg border border-amber-300 bg-amber-50 px-3 py-2 text-xs text-amber-950"><i className="ri-error-warning-line mr-1 text-amber-600" aria-hidden="true" />{w}</p>)}</div> : null;
 
 /** Step: PreReq. One proposed run (or the run the student is in); Change dates picks any start, the end is worked out. */
-export function PrereqStep({ plan, busy, onStart, studentPre, runs, week }: { plan: Plan; busy: boolean; onStart: (d: string | null) => void; studentPre?: string;
+export function PrereqStep({ plan, busy, onStart, studentPre, runs, week, schedule }: { plan: Plan; busy: boolean; onStart: (d: string | null) => void; studentPre?: string;
+  /** SCHEDULE-VIEW: the run's week and every class date (PlacementSchedule), under the run choices. */
+  schedule?: React.ReactNode;
   /** PREREQ-LIKE-REGULAR: a new PreReq batch's week picked on its grid (shown instead of the plan's nominal week). */
   week?: { weekday: number; start: string; end: string }[];
   /** PREREQ-WEEK-BEFORE (owner 2026-12-09: "only allow the week before a unit start; show the upcoming 3 unit dates"): the planned PreReq runs, each ending before a unit start. */
@@ -45,15 +47,10 @@ export function PrereqStep({ plan, busy, onStart, studentPre, runs, week }: { pl
     <Card tone="info">
       <p className="text-[11px] font-semibold uppercase tracking-wide text-foreground-500">PreReq run · <span className="normal-case tracking-normal">{p.current ? "current" : usingStudent ? "the student's date" : p.custom ? "your date" : "proposed"}</span></p>
       <p className="mt-1 break-words text-sm font-semibold text-foreground-950" data-testid="placement-prereq-line">{prereqLine(week?.length ? { ...p, week } : p)}</p>
-      {p.run.length > 1 ? <ul className="mt-1 space-y-0.5 text-xs text-foreground-700">{p.run.map((u) => <li key={u.unitId} className="break-words"><b>{u.code}</b> · {rangeLabel(u.start, u.end)}{u.hours ? ` · ${u.hours} h` : ""}{u.days ? ` · ${u.days} class days` : ""}</li>)}</ul> : null}
-      <p className="mt-1.5 flex flex-wrap gap-1.5 text-xs">
-        {p.existing ? <span className="rounded-full bg-green-100 px-2 py-0.5 font-semibold text-green-800" data-testid="placement-prereq-join">
-          {/* // rule-policy: technical placement-dialog 2026-12-09 owner (PLACEMENT-DIALOG): a run with the same dates is joined; wording only, no configurable value. */}
-          {p.existing.students ? `Joins the existing run · ${p.existing.students} other student${p.existing.students === 1 ? "" : "s"}` : "Joins the existing run"}</span>
-          : <span className="rounded-full bg-background-200 px-2 py-0.5 font-semibold text-foreground-800">New run, made on Save</span>}
-        {p.target ? <span className="rounded-full bg-background-200 px-2 py-0.5 text-foreground-800">Ends before the unit start of {dayLabel(p.target)}{plan.buffer ? ` (less ${plan.buffer} days)` : ""}</span> : null}
-        {p.weekHours ? <span className="rounded-full bg-background-200 px-2 py-0.5 text-foreground-800">{p.weekHours} class hours a week</span> : null}
-      </p>
+      {/* SCHEDULE-VIEW (owner 2026-12-13: "not clickable should be disappeared"): no tags; the join is one plain line, the dates are in the schedule below. */}
+      {p.existing ? <p className="mt-1 text-xs text-green-800" data-testid="placement-prereq-join">
+        {/* // rule-policy: technical placement-dialog 2026-12-09 owner (PLACEMENT-DIALOG): a run with the same dates is joined; wording only, no configurable value. */}
+        <i className="ri-group-line mr-1" aria-hidden="true" />{p.existing.students ? `Joins the existing run · ${p.existing.students} other student${p.existing.students === 1 ? "" : "s"}` : "Joins the existing run"}</p> : null}
     </Card>
     <Warnings list={plan.warnings} />
     {runs ? <fieldset className="space-y-1.5" data-testid="placement-prereq-choices">
@@ -75,6 +72,7 @@ export function PrereqStep({ plan, busy, onStart, studentPre, runs, week }: { pl
       <Button size="sm" variant="outline" icon="ri-calendar-event-line" disabled={busy} onClick={() => setEditing(true)} data-testid="placement-change-dates">Change dates</Button>
       {p.custom ? <Button size="sm" variant="ghost" disabled={busy} onClick={() => onStart(null)}>{p.hasCurrent ? "Keep the current run" : "Use the proposed run"}</Button> : null}
     </div>}
+    {schedule}
     {p.units.some((u) => u.done) ? <p className="text-xs text-foreground-600">Already finished: {p.units.filter((u) => u.done).map((u) => u.code).join(", ")} (not booked again).</p> : null}
   </section>;
 }
@@ -107,7 +105,9 @@ export function Timeline({ plan }: { plan: Plan }) {
 }
 
 /** Step: Units. The first Regular unit start after the PreReq; a later start only. */
-export function UnitsStep({ plan, busy, onStart, batchPicker, studentReg }: { plan: Plan; busy: boolean; onStart: (d: string) => void; batchPicker?: React.ReactNode; studentReg?: string }) {
+export function UnitsStep({ plan, busy, onStart, batchPicker, studentReg, schedule }: { plan: Plan; busy: boolean; onStart: (d: string) => void; batchPicker?: React.ReactNode; studentReg?: string;
+  /** SCHEDULE-VIEW: the Regular batch's week and the upcoming units with every class date. */
+  schedule?: React.ReactNode }) {
   const r = plan.regular;
   const offered = !!studentReg && r.starts.some((x) => x.date === studentReg);
   return <section className="space-y-2" data-testid="placement-units">
@@ -124,8 +124,10 @@ export function UnitsStep({ plan, busy, onStart, batchPicker, studentReg }: { pl
       </div>}
     {plan.prereq.needed ? <p className="rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-xs text-amber-950" data-testid="placement-join-note">
       <i className="ri-time-line mr-1" aria-hidden="true" />Joins Regular only after the PreReq result and office use; if late, moves to the next unit start.</p> : null}
-    <h4 className="pt-1 text-xs font-semibold uppercase tracking-wide text-foreground-500">Timeline</h4>
-    <Timeline plan={plan} />
+    {schedule}
+    <details className="rounded-lg border border-background-200 px-2.5 py-1.5" data-testid="placement-timeline-box">
+      <summary className="cursor-pointer text-xs font-semibold text-foreground-700">Whole timeline (PreReq, waiting, units)</summary>
+      <div className="mt-1.5"><Timeline plan={plan} /></div></details>
   </section>;
 }
 

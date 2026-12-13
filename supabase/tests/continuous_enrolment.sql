@@ -3091,6 +3091,24 @@ begin
    and not has_function_privilege('anon', 'public.master_unit_move(text,text,date,date,text,boolean,date)', 'execute'));
 end $mue$;
 
+-- STAFF-FIRST-GRID (owner 2026-12-13, 20261213140000): course_slot_check answers the week grid of a batch that does not exist yet.
+do $sfg$
+declare c text; v jsonb; t text;
+begin
+ select x.id into c from public.cms_courses x where exists (select 1 from public.course_trainers t where t.course_id = x.id and t.status = 'confirmed') order by x.id limit 1;
+ if c is null then perform pg_temp.chk('staff-first-grid', 'NOT RUN: no course with a confirmed trainer in the fixtures', true); return; end if;
+ v := public.course_slot_check(c, null, '[{"weekday":1,"start":"09:00","end":"13:00"},{"weekday":3,"start":"18:00","end":"22:00"}]'::jsonb);
+ perform pg_temp.chk('staff-first-grid', 'every box lists the course''s trainers and rooms, free or with why, and the staff counts',
+   jsonb_array_length(v->'slots') = 2 and (v->'staff'->>'trainers')::int >= 1
+   and jsonb_array_length(v->'slots'->0->'trainers') = (v->'staff'->>'trainers')::int
+   and jsonb_array_length(v->'slots'->0->'rooms') = (v->'staff'->>'theoryRooms')::int + (v->'staff'->>'practicalRooms')::int
+   and not exists (select 1 from jsonb_array_elements(v->'slots'->0->'trainers') x where not (x->>'free')::boolean and x->>'why' is null)
+   and (v->>'from')::date >= public.course_intake_today() - 1, v::text);
+ begin perform public.course_slot_check(c, null, '[{"weekday":8,"start":"09:00","end":"13:00"}]'::jsonb); t := 'accepted'; exception when others then t := sqlerrm; end;
+ perform pg_temp.chk('staff-first-grid', 'a box without a weekday 1-7 is refused', t like 'A time box needs%', t);
+ perform pg_temp.chk('staff-first-grid', 'anon cannot call it', not has_function_privilege('anon', 'public.course_slot_check(text,date,jsonb)', 'execute'));
+end $sfg$;
+
 -- COURSE-DEFAULT-ROOM (owner 2026-12-09): the course's default room is the exact room the Admin picked; only an Admin / RTO Manager sets it, logged.
 do $cdr$
 declare v_c text; v_r1 uuid; v_r2 uuid; v_off uuid; t text; v_n integer;

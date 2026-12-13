@@ -448,7 +448,10 @@ export default function AddUnitsFromTga({ course, units, onClose, onDone, nextSt
           <Button variant="outline" disabled={busy} onClick={onClose}>Cancel</Button>
           {later ? <Button variant="outline" icon="ri-time-line" disabled={busy} onClick={later}>Save and finish later</Button> : null}
           {/* Back here from a later step with the units already added: go on without changes. */}
-          {nextStep && !manualMode && !orderDirty && units.length && !count && !removing.size && !picking && !choosing ? <Button variant="outline" disabled={busy} onClick={nextStep.onClick}>{nextStep.label} (no changes)</Button> : null}
+          {/* NO-SKIP-ELECTIVES (owner 2026-12-13: "prereqs will be always there how did it get missed"): this button let a course with only
+              its core units go on to hours, fees and the unit schedule; it is grey (whyGrey says how many) until every packaging rule is met. */}
+          {/* rule-policy: technical no-skip-electives 2026-12-13 owner (NO-SKIP-ELECTIVES): no way past Units before the packaging rules are met; no configurable value. */}
+          {nextStep && !manualMode && !orderDirty && units.length && !count && !removing.size && !picking && !choosing ? <Button variant="outline" disabled={busy || rulesUnmet} onClick={nextStep.onClick}>{nextStep.label} (no changes)</Button> : null}
           <Button disabled={primaryBlocked} title={prereqBlocked ? "Add the prerequisites of the units you picked first" : undefined} onClick={() => void add()}>{busy ? (changes ? "Adding… (fetching unit content)" : "Saving the order…") : !changes ? `Save order${nextStep ? " and continue" : ""}` : removing.size ? `Save changes (${count ? `add ${count}, ` : ""}remove ${removing.size})` : `Add ${count} unit${count === 1 ? "" : "s"}${nextStep ? " and continue" : ""}`}</Button></div>
       </div>}>
     {error ? <p role="alert" className="mb-3 rounded-lg border border-red-200 bg-red-50 p-3 text-sm text-red-700">{error}</p> : null}

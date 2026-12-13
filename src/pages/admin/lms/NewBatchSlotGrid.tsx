@@ -110,7 +110,10 @@ export default function NewBatchSlotGrid({ courseId, side, week, onChange, onSta
   // TAP-TO-ASSIGN (owner 2026-12-13: "Allow me to click trainer and room to assign plz not class"): the trainer and room tapped.
   const [why, setWhy] = useState("");
   const [byHand, setByHand] = useState(!!week.length && !init && !masterDays);
-  const dayOk = (k: string) => !masterDays || (k.endsWith(":0") && Number(k.split(":")[0]) <= 5);
+  // WEEKEND-DAYS (owner 2026-12-13: "Saturday Sunday we can't lose"; "Pickable, same 20 h cap"): Sat and Sun can be picked in place of a
+  // weekday; the hours a week stay capped (CoE 20 h, VoE 40 h), so a weekend day means dropping another day first.
+  // rule-policy: technical weekend-days 2026-12-13 owner (WEEKEND-DAYS): any day Mon-Sun within the hours a week; no configurable value.
+  const dayOk = (k: string) => !masterDays || k.endsWith(":0");
 
   useEffect(() => {
     let live = true;
@@ -200,7 +203,8 @@ export default function NewBatchSlotGrid({ courseId, side, week, onChange, onSta
   // step 2: the week grid
   return <div className="space-y-2" data-testid={testId}>
     {/* CLEAR-INFO (owner 2026-12-13: "clear unwanted info"): one short line; the legend under the grid explains the colours. */}
-    <p className="text-xs text-foreground-600">{masterDays ? `Mon–Fri, ${len} h a day, as the master calendar. Pick the class time, then ` : "Tap "}{masterDays ? "a trainer and a room for each day" : "a trainer and a room for each class day"}{answer.from ? <> (free for every class from <b>{new Date(`${answer.from}T00:00:00Z`).toLocaleDateString("en-AU", { day: "numeric", month: "short", year: "numeric", timeZone: "UTC" })}</b>)</> : null}.</p>
+    {/* // rule-policy: technical weekend-days 2026-12-13 owner (WEEKEND-DAYS): hint wording; the hours a week come from the course; no configurable value. */}
+    <p className="text-xs text-foreground-600">{masterDays ? `Mon–Fri, ${len} h a day, as the master calendar (Sat or Sun can take a weekday\u2019s place). Pick the class time, then ` : "Tap "}{masterDays ? "a trainer and a room for each day" : "a trainer and a room for each class day"}{answer.from ? <> (free for every class from <b>{new Date(`${answer.from}T00:00:00Z`).toLocaleDateString("en-AU", { day: "numeric", month: "short", year: "numeric", timeZone: "UTC" })}</b>)</> : null}.</p>
     <div className="flex flex-wrap items-center gap-2 text-xs">
       {masterDays ? null : <label className="inline-flex items-center gap-1.5 font-semibold text-foreground-700">Class length
         <select value={len} disabled={disabled} onChange={(e) => { lenSet.current = true; setLen(Number(e.target.value)); }} className={sel} data-testid={`${testId}-len`}>

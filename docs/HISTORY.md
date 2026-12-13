@@ -6,6 +6,9 @@ repeats of the same entry were kept once. New entries go at the top, under today
 
 ## 2026-12-13
 
+### WEEKEND-DAYS (frontend only)
+- Owner: "Saturday Sunday we can't loose" (chosen: pickable, same cap). New Regular / PreReq batch grid (Add to batch): Sat and Sun can be tapped like any day; the week still starts from the master's Mon-Fri and the hours a week stay capped (CoE 20 h, VoE 40 h), so a full week says "drop a day first" and a weekend day takes a weekday's place. The database already accepts weekend batch days (batch_week_times weekday 1-7; prereq_run_sessions reads the batch's own week). Harness check: full Mon-Fri week refuses Sat; dropping Mon and picking Sat gives Tue-Sat.
+
 ### MASTER-DAYS (frontend only)
 - Owner: "Regular and prereq batches we can't ask user to change days because it's fixed already with master calendar, only weekly schedule". Add to batch, new Regular and new PreReq batch grid: the days are Mon-Fri at the hours a week / 5 (CoE 4 h, VoE 8 h), as the master calendar (PREREQ-FIXED-DAYS); class length, the morning / afternoon / evening tabs, Sat/Sun and "Type the times instead" are gone; only the class time and each day's trainer and room are picked.
 - Checks: type-check, lint, build, offline test:*, business rules, AVETMISS pass; mock-browser grid check.

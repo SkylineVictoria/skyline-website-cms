@@ -3050,6 +3050,25 @@ begin
   delete from public.course_enrolment_pauses where course_id = c and reason = 'Suite';
  end if;
 end $ep$;
+-- OPEN-WITHOUT-COURSE-STAFF (owner 2026-12-13, 20261213120000): a course without a course-level trainer / room takes new students; no auto-pause
+do $ows$
+declare c text; v_gap text; v_ok boolean; v_nopause boolean; v_err text;
+begin
+ select id into c from public.cms_courses where public.course_staff_gap(id) is null order by id limit 1;
+ -- inside a block that is undone at its end: the course loses its trainers, so it has a staff gap
+ begin
+  delete from public.course_trainers where course_id = c;
+  v_gap := public.course_staff_gap(c);
+  begin perform public.course_enrolment_guard(c, 'coe', gen_random_uuid(), null, 'enrol'); v_ok := true;
+  exception when others then v_ok := false; v_err := sqlerrm; end;
+  v_nopause := not exists (select 1 from public.course_enrolment_pauses where course_id = c and reopened_at is null);
+  raise exception 'ows-undo';
+ exception when others then if sqlerrm <> 'ows-undo' then v_err := coalesce(v_err, sqlerrm); end if;
+ end;
+ perform pg_temp.chk('open-without-staff', 'a course with no trainer takes a new student', v_gap = 'trainer' and v_ok, c || ' gap ' || coalesce(v_gap, 'none') || coalesce(' ' || v_err, ''));
+ perform pg_temp.chk('open-without-staff', 'losing its trainer does not pause the course', v_nopause
+   and not exists (select 1 from pg_trigger where tgname in ('course_trainers_needs_staff', 'course_default_rooms_needs_staff', 'staff_profiles_needs_staff', 'classrooms_needs_staff')));
+end $ows$;
 
 -- COURSE-DEFAULT-ROOM (owner 2026-12-09): the course's default room is the exact room the Admin picked; only an Admin / RTO Manager sets it, logged.
 do $cdr$

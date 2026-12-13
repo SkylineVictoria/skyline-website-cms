@@ -3436,9 +3436,11 @@ begin
  v_st := pg_temp.mk_student(v_ag, 'ZZ NIU Student');
  update public.enrollment_students set details = details || '{"study_reason": "01"}', residency_status = 'international' where id = v_st;
  begin
-  perform public.rto_staff_place(v_week, v_st, 'CoE', s0, 'NIU test');
+  -- a course with a course intake places through rto_staff_place; with none (NO-INTAKE-UNTIL-STUDENT) Enrol in batch asks
+  -- course_side_group for the side's intake first and places on it (placement_save)
+  if v_week is not null then perform public.rto_staff_place(v_week, v_st, 'CoE', s0, 'NIU test'); else perform public.course_side_group(cN, 'coe'); end if;
   t := 'placed';
- exception when others then t := sqlerrm || ' (intake ' || coalesce(v_week::text, 'none') || ', study load ' || coalesce((select study_load from public.course_intakes where id = v_week), 'blank') || ')';
+ exception when others then t := sqlerrm || ' (course intake ' || coalesce(v_week::text, 'none') || ')';
  end;
  perform pg_temp.chk('no-intake-until-student', 'placing the first student makes the side''s intake',
   exists (select 1 from public.cohort_groups g where g.course_id = cN and g.calendar = 'coe' and g.archived_at is null), t);

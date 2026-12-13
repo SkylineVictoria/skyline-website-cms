@@ -3485,6 +3485,7 @@ begin
  -- PREREQ-START-EDIT (owner 2026-12-13: "allow prereq date to be changed from here"): an Admin picks the day a PreReq run starts for one
  -- unit start; the checks refuse a day without a class, a holiday, a run that would not end before the unit start; reason required
  perform set_config('request.jwt.claims', json_build_object('sub', 'ce000000-0000-0000-0000-0000000000d1', 'role', 'authenticated')::text, true);
+ insert into public.course_coe_timetables(course_id, start_date) values (cW, date '2031-03-17') on conflict do nothing;
  insert into public.course_coe_units(course_id, cycle, unit_id, weeks, sort, start_date, end_date) values (cW, 1, uQ, 1, 1, date '2031-03-17', date '2031-03-23');
  select min(m.start_date) into v_end from public.master_side_rows(cW, 'coe') m;
  v := public.prereq_run_start_check(cW, 'coe', v_end, null);

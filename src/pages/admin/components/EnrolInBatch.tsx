@@ -427,6 +427,15 @@ export default function EnrolInBatch({ studentId, onDone, onProfile, open: opene
     if (pl.plan.regular.starts.some((x) => x.date === studentReg) && studentReg !== pl.plan.regular.chosen) plSet({ regularStart: studentReg });
   }, [pl.plan, studentReg, courseId, plSet]);
   // SIMPLE-PREREQ (owner 2026-12-13): the PreReq run is the system's, the same for every PreReq student; the student's PreReq date is not applied.
+  // MASTER-WEEK (owner 2026-12-13: "Prereq has to follow the master calendar always and can't run into the Regular start"): a student with no
+  // PreReq run yet gets the master calendar's next run (it ends the week before a unit start).
+  // rule-policy: technical master-week 2026-12-13 owner (MASTER-WEEK): the first planned PreReq run from today; no configurable value.
+  const masterRun = side?.prereqStarts.find((x) => !!pl.plan && x.date >= pl.plan.today)?.date ?? null;
+  useEffect(() => {
+    const p = pl.plan?.prereq;
+    if (!p || !p.needed || p.current || p.hasCurrent || !masterRun || pl.choices.prereqStart === masterRun || (!!start?.prereq && start.courseId === courseId)) return;
+    plSet({ prereqStart: masterRun });
+  }, [pl.plan, masterRun, pl.choices.prereqStart, plSet, start, courseId]);
   const [stepRaw, setStepAt] = useState<StepKey>("course");
   const usedStart = useRef("");
   useEffect(() => {
@@ -625,7 +634,7 @@ export default function EnrolInBatch({ studentId, onDone, onProfile, open: opene
               (dates) first, then its week grid checked from the run's start. */}
           {pl.plan?.newPrereq && stepAt === "prereq" && !done && courseId ? <div className="space-y-2 rounded-lg border border-primary-200 bg-primary-50/40 p-3" data-testid="enrol-new-prereq">
             <p className="text-sm font-semibold text-primary-900"><i className="ri-add-circle-line mr-1" aria-hidden="true" />New {preCal === "coe" ? "CoE" : "VoE"} PreReq batch</p>
-            <NewBatchSlotGrid courseId={courseId} side={`${preCal}_prereq`} week={preWeek} onChange={setPreWeek} onStaff={preStaff} disabled={busy} from={pl.plan.prereq.start ?? ""} testId="enrol-new-prereq-week" /></div> : null}
+            <NewBatchSlotGrid courseId={courseId} side={`${preCal}_prereq`} week={preWeek} onChange={setPreWeek} onStaff={preStaff} disabled={busy} from={pl.plan.prereq.start ?? ""} testId="enrol-new-prereq-week" fixed={pl.plan.prereq.week} /></div> : null}
           {pl.plan?.newPrereq && stepAt === "prereq" && preSched && courseId ? <PlacementSchedule courseId={courseId} week={preSched.week} units={preSched.units} prereq title="PreReq schedule" testId="prereq-schedule" open /> : null}
           {pl.plan && stepAt === "units" ? <UnitsStep plan={pl.plan} busy={busy || pl.loading} onStart={(d) => pl.set({ regularStart: d })} studentReg={studentReg}
             schedule={regSched && courseId ? <PlacementSchedule courseId={courseId} week={regSched.week} units={regSched.units} prereq={false} title={`Regular schedule${pl.plan.newRegular ? " · new batch" : ""}`} testId="regular-schedule" /> : undefined}

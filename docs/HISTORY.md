@@ -6,6 +6,11 @@ repeats of the same entry were kept once. New entries go at the top, under today
 
 ## 2026-12-13
 
+### MASTER-WEEK (frontend only)
+- Add to batch, PreReq step: a student with no PreReq run gets the master calendar's next run (the first planned run from today, ending the week before a unit start), not a worked-out date that can run into the Regular start; the date warnings are no longer shown on this step.
+- A new PreReq batch's week is the master calendar's (days, times, class length fixed; other boxes greyed); the admin only taps a trainer and a room per day.
+- Checks: type-check, lint, build, offline test:*, business rules, AVETMISS pass; mock-browser grid check.
+
 ### AUTO-SWITCH (frontend only)
 - An open tab now picks up a new release by itself (src/lib/autoUpdate.ts, started in src/main.tsx): it checks the live index.html every 5 minutes and when the tab comes back, and loads the new release on the next move to another screen, or when the tab comes back with no drawer or dialog open. Opening a drawer, working in one or typing is never interrupted; at most one switch a minute.
 - Checked on a local build: same release, no switch; new release, switched. Checks: type-check, lint, build, offline test:*, business rules, AVETMISS pass.

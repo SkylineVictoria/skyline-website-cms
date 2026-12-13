@@ -19,7 +19,7 @@ import UsiPanel from "@/components/shared/application-form/UsiPanel";
 import { usePlacement, prereqLine, resourcesMissing, stepsFor, type ResBlock, type StepKey } from "@/pages/admin/lib/placement";
 import { ConfirmStep, PrereqStep, ResourcesStep, StepPills, Timeline, UnitsStep } from "@/pages/admin/components/PlacementSteps";
 import NewBatchSlotGrid from "@/pages/admin/lms/NewBatchSlotGrid";
-import { useSideHours, weekJson, weekShort } from "@/pages/admin/lib/batchWeek";
+import { useSideHours, weekJsonWithStaff, weekShort } from "@/pages/admin/lib/batchWeek";
 import type { WeekRow } from "@/pages/admin/lib/weekClasses";
 
 // rule-policy: technical missing-fill-in 2026-12-03 owner (MISSING-FILL-IN): the missing items kept on the Profile, not in the AVETMISS panel; wording only, no configurable value.
@@ -486,7 +486,7 @@ export default function EnrolInBatch({ studentId, onDone, onProfile, open: opene
     if (!st || !side || why || st.missing.length || !pl.plan) return;
     setBusy(true); setError(""); setPaused("");
     // rule-policy: technical placement-dialog 2026-12-09 owner (PLACEMENT-DIALOG): one Save makes / joins the PreReq run, places the student and books the room / trainer; no configurable value.
-    const res = await pl.save(reason.trim(), overrideReason, { regular: pl.plan.newRegular ? weekJson(regWeek) : null, prereq: pl.plan.newPrereq ? weekJson(preWeek) : null });
+    const res = await pl.save(reason.trim(), overrideReason, { regular: pl.plan.newRegular ? weekJsonWithStaff(regWeek) : null, prereq: pl.plan.newPrereq ? weekJsonWithStaff(preWeek) : null });
     setBusy(false);
     if ("error" in res) {
       const e = "raw" in res ? res.raw : null;

@@ -8,6 +8,9 @@ export type BatchSide = "coe" | "voe" | "coe_prereq" | "voe_prereq";
 
 /** The week as placement_save / cohort_group_create_week take it. */
 export const weekJson = (week: WeekRow[]) => week.map((w) => ({ weekday: w.weekday, startTime: w.start, endTime: w.end, type: w.type }));
+// DAY-STAFF (owner 2026-12-13): a batch made with its first student sends each day's own trainer and room with its week (placement_save).
+export const weekJsonWithStaff = (week: WeekRow[]) => week.map((w) => ({ weekday: w.weekday, startTime: w.start, endTime: w.end, type: w.type,
+  ...(w.roomId ? { roomId: w.roomId } : {}), ...(w.trainerId ? { trainerId: w.trainerId } : {}) }));
 /** Why the week cannot be used yet ("" when it adds up to exactly the hours). */
 export const weekShort = (week: WeekRow[], hours: number | null) => {
   if (!week.length) return "Enter the class days and times.";

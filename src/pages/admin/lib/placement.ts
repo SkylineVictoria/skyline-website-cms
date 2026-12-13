@@ -7,9 +7,11 @@ export interface ResOpt { id: string; name: string; busy: number; reason: string
 export interface ResBlock { classes: number; currentRoom: string | null; currentTrainer: string | null; proposedRoom: string | null; proposedTrainer: string | null;
   noCourseTrainer: boolean; rooms: ResOpt[]; trainers: ResOpt[];
   /** STAFF-FIRST-GRID: worked out on the new batch's week grid (free = free in every picked box for 12 weeks). */
-  grid?: boolean }
+  grid?: boolean;
+  /** DAY-STAFF: each class day has its own trainer and room, picked on the week grid. */
+  perDay?: boolean }
 export interface PlanUnit { unitId: string; code: string; hours: number | null; days?: number; start: string; end: string; id?: string }
-export interface WeekSlot { weekday: number; start: string; end: string }
+export interface WeekSlot { weekday: number; start: string; end: string; roomId?: string; trainerId?: string }
 export interface TimelineItem { kind: "prereq" | "waiting" | "regular"; code?: string; name?: string; start: string | null; end: string | null; hours?: string | number | null; note?: string }
 export interface Plan {
   mode: "new" | "change" | "other"; groupId: string; courseId: string; calendar: "coe" | "voe"; enrolmentId: string | null; today: string; buffer: number; otherIntake: string | null;

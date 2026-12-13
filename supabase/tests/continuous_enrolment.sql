@@ -3032,21 +3032,21 @@ do $sw$ declare d text; begin
 end $sw$;
 -- COURSE-ENROLMENT-PAUSE (owner 2026-12-08): pause a side, new students refused, the rest unaffected, reopen date
 do $ep$
-declare c text; ok boolean;
+declare c text; ok boolean; v_n integer;
 begin
  perform pg_temp.chk('enrolment-pause', 'one open pause per course side', exists (select 1 from pg_indexes where indexname = 'course_enrolment_pauses_open'));
  perform pg_temp.chk('enrolment-pause', 'the guards are wired (submit, course, new Qualification)', (select count(*) from pg_trigger where tgname in ('a000_enrolment_pause_submit', 'a000_enrolment_pause_course', 'zz0_enrolment_pause')) = 3);
  perform pg_temp.chk('enrolment-pause', 'anon cannot pause, reopen or call the guard', not has_function_privilege('anon', 'public.course_enrolment_pause(text,text,text,date)', 'execute')
    and not has_function_privilege('anon', 'public.course_enrolment_reopen(text,text)', 'execute') and not has_function_privilege('authenticated', 'public.course_enrolment_guard(text,text,uuid,uuid,text)', 'execute'));
- select id into c from public.cms_courses order by id limit 1;
+ select id into c from public.cms_courses where public.course_staff_gap(id) is null order by id limit 1; -- no staff gap, so the reopen is not held back
  if c is not null then
   insert into public.course_enrolment_pauses(course_id, calendar, reason, reopen_on) values (c, 'coe', 'Suite', current_date - 1);
   perform pg_temp.chk('enrolment-pause', 'paused CoE is closed, VoE stays open', not public.course_enrolment_open(c, 'coe') and public.course_enrolment_open(c, 'voe') and public.course_enrolment_open(c, null));
   begin perform public.course_enrolment_guard(c, 'coe', gen_random_uuid(), null, 'enrol'); ok := false;
   exception when others then ok := sqlerrm like 'Not taking new enrolments right now%'; end;
   perform pg_temp.chk('enrolment-pause', 'a new student is refused with the message', ok);
-  perform pg_temp.chk('enrolment-pause', 'the reopen date reopens through the daily job', public.course_enrolment_reopen_due() >= 1 and public.course_enrolment_open(c, 'coe'),
-   'DIAG course ' || c || ' gap ' || coalesce(public.course_staff_gap(c), 'none') || ' today ' || public.course_enrolment_today() || ' pauses ' || (select coalesce(json_agg(row_to_json(p))::text, '[]') from public.course_enrolment_pauses p where p.course_id = c));
+  v_n := public.course_enrolment_reopen_due(); -- its own statement: a later statement sees what it reopened
+  perform pg_temp.chk('enrolment-pause', 'the reopen date reopens through the daily job', v_n >= 1 and public.course_enrolment_open(c, 'coe'), c || ' reopened ' || v_n);
   delete from public.course_enrolment_pauses where course_id = c and reason = 'Suite';
  end if;
 end $ep$;
@@ -3109,9 +3109,9 @@ begin
  insert into public.course_intakes(course_id, start_date, study_load) values (v_c, current_date + 30, 'coe') returning id into v_i;
  insert into public.intake_batches(intake_id, code, name, course_id, cohort_type, calendar, status, start_date)
   values (v_i, 'ZZCTO', 'ZZ CTO batch', v_c, 'catch_up', 'coe', 'planned', current_date + 30) returning id into v_b;
- insert into public.class_sessions(session_date, start_time, end_time, session_type, unit_id, status, intake_id, trainer_id)
-  values (current_date + 31, '09:00', '13:00', 'theory', v_u, 'scheduled', v_i, v_tr) returning id into v_s;
- perform pg_temp.chk('course-trainers-only', 'a confirmed course trainer can be put on the course''s class', (select trainer_id from public.class_sessions where id = v_s) = v_tr, 'DIAG ' || (select row_to_json(x)::text from (select trainer_id, room_id, status, batch_id, intake_id from public.class_sessions where id = v_s) x) || ' tr ' || v_tr);
+ insert into public.class_sessions(session_date, start_time, end_time, session_type, unit_id, status, intake_id, trainer_id, resources_manual)
+  values (current_date + 31, '09:00', '13:00', 'theory', v_u, 'scheduled', v_i, v_tr, true) returning id into v_s; -- an Admin's pick (NO-AUTO-ALLOCATION strips a lone pick otherwise)
+ perform pg_temp.chk('course-trainers-only', 'a confirmed course trainer can be put on the course''s class', (select trainer_id from public.class_sessions where id = v_s) = v_tr, v_tr::text);
  begin update public.class_sessions set trainer_id = v_other where id = v_s; t := 'accepted'; exception when others then t := 'refused: ' || sqlerrm; end;
  perform pg_temp.chk('course-trainers-only', 'a trainer not linked (only suggested) is refused on the class', t like 'refused: ZZ CTO Other is not a trainer of%', t);
  begin update public.intake_batches set default_trainer_id = v_other where id = v_b; t := 'accepted'; exception when others then t := 'refused: ' || sqlerrm; end;
@@ -3213,9 +3213,9 @@ begin
  update public.classrooms set is_active = true where id = v_other; -- an active room of no course (as before this change)
  set local session_replication_role = origin;
  select id into v_i from public.course_intakes where course_id = v_c order by start_date limit 1;
- insert into public.class_sessions(session_date, start_time, end_time, session_type, unit_id, status, intake_id, room_id)
-  values (current_date + 33, '06:00', '06:30', 'theory', v_u, 'scheduled', v_i, v_new) returning id into v_s;
- perform pg_temp.chk('room-seats-courses', 'a room linked to the course is accepted on its class', (select room_id from public.class_sessions where id = v_s) = v_new, 'DIAG ' || (select row_to_json(x)::text from (select trainer_id, room_id, status, intake_id from public.class_sessions where id = v_s) x) || ' new ' || v_new || ' intake ' || coalesce(v_i::text, 'null'));
+ insert into public.class_sessions(session_date, start_time, end_time, session_type, unit_id, status, intake_id, room_id, resources_manual)
+  values (current_date + 33, '06:00', '06:30', 'theory', v_u, 'scheduled', v_i, v_new, true) returning id into v_s; -- an Admin's pick (NO-AUTO-ALLOCATION strips a lone pick otherwise)
+ perform pg_temp.chk('room-seats-courses', 'a room linked to the course is accepted on its class', (select room_id from public.class_sessions where id = v_s) = v_new, v_new::text);
  begin update public.class_sessions set room_id = v_other where id = v_s; t := 'accepted'; exception when others then t := 'refused: ' || sqlerrm; end;
  perform pg_temp.chk('room-seats-courses', 'a room not linked to the course is refused on the class', t like 'refused: ZZ RSC other is not a room of%', t);
  perform pg_temp.chk('room-seats-courses', 'automatic placement offers the course''s rooms only',
@@ -3424,12 +3424,9 @@ begin
  select x into v_side from jsonb_array_elements(public.intake_enrol_options()->'sides') x where x->>'courseId' = cN and x->>'calendar' = 'coe';
  perform pg_temp.chk('no-intake-until-student', 'Enrol in batch offers the side with no intake yet and the master calendar starts',
   v_side is not null and v_side->>'groupId' is null and jsonb_array_length(v_side->'regularStarts') > 0, coalesce(v_side::text, 'no side'));
- begin perform set_config('lms.side_group_ensure', 'on', true); perform public.intake_onboard(cN, 'coe'); raise exception 'DIAG onboard ok'; exception when others then t := 'DIAG ' || sqlstate || ' ' || sqlerrm; end;
- perform set_config('lms.side_group_ensure', '', true);
- t := t || ' offered ' || public.course_side_offered(cN, 'coe') || ' first ' || coalesce(public.master_first_start(cN, 'coe')::text, 'null');
  g1 := public.course_side_group(cN, 'coe'); g2 := public.course_side_group(cN, 'coe');
  perform pg_temp.chk('no-intake-until-student', 'the intake is made once, when a student is being placed (same intake the second time)',
-  g1 is not null and g1 = g2 and (select count(*) from public.cohort_groups g where g.course_id = cN and g.archived_at is null) = 1, coalesce(g1::text, 'null') || ' ' || t);
+  g1 is not null and g1 = g2 and (select count(*) from public.cohort_groups g where g.course_id = cN and g.archived_at is null) = 1, coalesce(g1::text, 'null'));
  select x into v_side from jsonb_array_elements(public.intake_enrol_options()->'sides') x where x->>'courseId' = cN and x->>'calendar' = 'coe';
  perform pg_temp.chk('no-intake-until-student', 'after that the side is listed once, with its intake',
   (v_side->>'groupId')::uuid = g1 and (select count(*) from jsonb_array_elements(public.intake_enrol_options()->'sides') x where x->>'courseId' = cN) = 1);

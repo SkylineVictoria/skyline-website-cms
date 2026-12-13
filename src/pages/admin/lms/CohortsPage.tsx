@@ -570,6 +570,14 @@ export default function CohortsPage({ focusBatch, embedded }: { focusBatch?: str
     const name = cal === "coe" ? "CoE" : "VoE";
     const catchUps = g ? (g.catchUps ?? (g.batches.catch_up ? [g.batches.catch_up] : [])).map((id) => rows.find((r) => r.id === id)).filter((x): x is Cohort => !!x) : [];
     const parallelOf = (x: CohortGroup, t: CohortType) => (x.parallels ?? []).filter((p) => p.type === t).map((p) => rows.find((r) => r.id === p.id)).filter((r): r is Cohort => !!r);
+    // PREREQ-IS-ENROL-START (owner 2026-12-13: "We do have it enrollment also show start of prereq since that's start right"): a student of a
+    // course with PreReq units starts with the PreReq, so the intake shows its first PreReq start as the enrolment start (the Regular start beside it).
+    // rule-policy: technical prereq-is-enrol-start 2026-12-13 owner (PREREQ-IS-ENROL-START): display only; the first PreReq start before the Regular start; no configurable value.
+    const enrolStart = (x: CohortGroup): string | null => {
+      if (!hasPrereq[courseId]) return null;
+      const first = [batchOf(x, "prerequisite"), ...parallelOf(x, "prerequisite")].map((c) => c?.start ?? "").filter(Boolean).sort()[0];
+      return first && first < x.start ? first : null;
+    };
     const lines: { c: Cohort | undefined; kind: string; follows: string }[] = g ? [
       { c: batchOf(g, "regular"), kind: "Regular", follows: `Master ${name} calendar` },
       ...parallelOf(g, "regular").map((c) => ({ c, kind: "Regular", follows: `Master ${name} calendar · own room and times` })),
@@ -601,7 +609,7 @@ export default function CohortsPage({ focusBatch, embedded }: { focusBatch?: str
           const n = x?.homeStudents ?? 0;
           return <li key={side} className="relative"><button type="button" aria-current={side === cal ? "true" : undefined} disabled={!!locked && side !== cal} title={locked && side !== cal ? "Only this batch's CoE / VoE can be shown here" : undefined} onClick={() => setPickIntake((m) => ({ ...m, [courseId]: side }))} className={`${on(side === cal, side)} ${locked && side !== cal ? "cursor-not-allowed opacity-40" : ""}`}>
             <span className="flex items-center gap-1.5">{tag(side)}<span className="text-sm font-semibold text-foreground-950">{code}</span></span>
-            <span className="mt-0.5 text-[11px] leading-tight text-foreground-500">{x ? <>{fmt(x.start)}<br />{n} student{n === 1 ? "" : "s"}</> : "Not set up yet"}</span>
+            <span className="mt-0.5 text-[11px] leading-tight text-foreground-500">{x ? <>{enrolStart(x) ? <span data-testid="intake-enrol-start"><span className="font-semibold text-foreground-700">Starts {fmt(enrolStart(x))}</span> (PreReq)<br />Regular {fmt(x.start)}</span> : fmt(x.start)}<br />{n} student{n === 1 ? "" : "s"}</> : "Not set up yet"}</span>
           </button></li>;
         })}</ul>
         {canManage ? <div className="flex flex-col items-start gap-1 border-t border-background-200 px-2 py-2 text-[11px]">

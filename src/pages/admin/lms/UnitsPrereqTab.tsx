@@ -521,11 +521,11 @@ function MoveDrawer({ courseId, side, row, view, onClose }: { courseId: string; 
       {!unchanged && check?.ok ? <p className="flex items-center gap-2 rounded-lg bg-green-50 px-3 py-2.5 font-semibold text-green-800"><i className="ri-check-line text-lg" aria-hidden="true" />
         The new dates pass every check{check.prereqEnd ? `; the PreReq ends ${fmt(check.prereqEnd)}, before ${codes} starts` : ""}.</p> : null}
       <fieldset className="space-y-2 rounded-xl border border-background-200 p-4">
-        <legend className="px-1 font-semibold">Later units in this cycle</legend>
+        <legend className="px-1 font-semibold">Later units</legend>
         <label className="flex items-start gap-2.5"><input type="radio" name="move-mode" checked={mode === "this"} onChange={() => setMode("this")} className="mt-1 h-4 w-4 accent-primary-500" />
           <span><b>Move only this unit</b><br /><span className="text-foreground-600">The later units keep their dates.</span></span></label>
         <label className="flex items-start gap-2.5"><input type="radio" name="move-mode" checked={mode === "later"} onChange={() => setMode("later")} className="mt-1 h-4 w-4 accent-primary-500" />
-          <span><b>Move this unit and every later unit in the cycle by the same weeks</b><br /><span className="text-foreground-600">Their PreReq runs are laid again too; term-break weeks are skipped as the master calendar does.</span></span></label>
+          <span><b>Move this unit and every later unit (later cycles too)</b><br /><span className="text-foreground-600">Their PreReq runs are laid again too; term-break weeks are skipped as the master calendar does.</span></span></label>
       </fieldset>
       <section className="space-y-2">
         <h3 className="font-semibold text-foreground-900">What changes</h3>

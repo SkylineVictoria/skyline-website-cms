@@ -159,7 +159,7 @@ const WD = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
 const PARTS = ["Morning", "Afternoon", "Evening"];
 const clock12 = (t: string) => { const [h, m] = t.split(":").map(Number); return `${h % 12 || 12}${m ? `:${String(m).padStart(2, "0")}` : ""}${h < 12 ? "am" : "pm"}`; };
 const partOf = (t: string) => { const [h] = t.split(":").map(Number); return h < 12 ? 0 : h < 17 ? 1 : 2; };
-type WeekSlot = { weekday: number; start: string; end: string };
+type WeekSlot = { weekday: number; start: string; end: string; roomId?: string; trainerId?: string };
 function WeekView({ week, trainer, room, testid, block }: { week: WeekSlot[] | undefined; trainer: string | null; room: string | null; testid: string; block?: ResBlock | null }) {
   if (!week?.length) return <p className="text-xs text-foreground-500">Class times are set with the batch.</p>;
   return <div className="overflow-x-auto" data-testid={testid}><table className="w-full min-w-[520px] table-fixed border-separate border-spacing-0.5 text-[11px]">

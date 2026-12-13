@@ -426,15 +426,7 @@ export default function EnrolInBatch({ studentId, onDone, onProfile, open: opene
     usedStudentReg.current = `${courseId}|${studentReg}`;
     if (pl.plan.regular.starts.some((x) => x.date === studentReg) && studentReg !== pl.plan.regular.chosen) plSet({ regularStart: studentReg });
   }, [pl.plan, studentReg, courseId, plSet]);
-  const usedStudentPre = useRef("");
-  useEffect(() => {
-    // PICKED-CLEAR (owner 2026-12-09): the student's PreReq start is used first when the student needs the PreReq and has no run yet.
-    if (!pl.plan || !studentPre || usedStudentPre.current === `${courseId}|${studentPre}`) return;
-    usedStudentPre.current = `${courseId}|${studentPre}`;
-    const p = pl.plan.prereq;
-    const offered = !side || side.prereqStarts.some((x) => x.date === studentPre);
-    if (p.needed && !p.current && !p.hasCurrent && offered && studentPre >= pl.plan.today && studentPre !== p.start) plSet({ prereqStart: studentPre });
-  }, [pl.plan, studentPre, courseId, plSet, side]);
+  // SIMPLE-PREREQ (owner 2026-12-13): the PreReq run is the system's, the same for every PreReq student; the student's PreReq date is not applied.
   const [stepRaw, setStepAt] = useState<StepKey>("course");
   const usedStart = useRef("");
   useEffect(() => {
@@ -627,9 +619,8 @@ export default function EnrolInBatch({ studentId, onDone, onProfile, open: opene
           {stepAt !== "course" && pl.loading && !pl.plan ? <LoadingState variant="spinner" label="Working out the placement" /> : null}
           {pl.error && !st.missing.length && side ? <p role="alert" className="rounded-lg border border-red-200 bg-red-50 p-3 text-red-700" data-testid="placement-error">{pl.error}</p> : null}
           {pl.plan && pl.plan.mode === "other" ? <p role="alert" className="rounded-lg border border-amber-300 bg-amber-50 p-3 text-amber-950">The student is already in another intake ({pl.plan.otherIntake ?? ""}): change it from their Qualification (Change placement).</p> : null}
-          {pl.plan && stepAt === "prereq" ? <PrereqStep plan={pl.plan} week={pl.plan.newPrereq && preWeek.length ? preWeek : undefined} busy={busy || pl.loading} onStart={(d) => pl.set({ prereqStart: d })} studentPre={studentPre}
-            schedule={preSched && courseId && !pl.plan.newPrereq ? <PlacementSchedule courseId={courseId} week={preSched.week} units={preSched.units} prereq title="PreReq schedule" testId="prereq-schedule" open /> : undefined}
-            runs={side?.prereqStarts.map((x) => ({ date: x.date, end: x.end ?? null, units: x.units ?? null, target: side.regularStarts.find((u) => !x.end || u.date > x.end)?.date ?? null }))} /> : null}
+          {pl.plan && stepAt === "prereq" ? <PrereqStep plan={pl.plan} week={pl.plan.newPrereq && preWeek.length ? preWeek : undefined}
+            schedule={preSched && courseId && !pl.plan.newPrereq ? <PlacementSchedule courseId={courseId} week={preSched.week} units={preSched.units} prereq title="PreReq schedule" testId="prereq-schedule" open /> : undefined} /> : null}
           {/* PREREQ-LIKE-REGULAR (owner 2026-12-13: "Prereq also need to be setup like regular make sure it's free at that time also"): the run
               (dates) first, then its week grid checked from the run's start. */}
           {pl.plan?.newPrereq && stepAt === "prereq" && !done && courseId ? <div className="space-y-2 rounded-lg border border-primary-200 bg-primary-50/40 p-3" data-testid="enrol-new-prereq">

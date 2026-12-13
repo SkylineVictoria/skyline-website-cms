@@ -6,6 +6,10 @@ repeats of the same entry were kept once. New entries go at the top, under today
 
 ## 2026-12-13
 
+### SIMPLE-PREREQ (frontend only)
+- Add to batch / Change placement, PreReq step: no PreReq dates to pick any more (owner: "it's for all prereq"). It shows the system's run (the same for every PreReq student), whether it joins an existing run, and its schedule; the student's PreReq date is no longer applied, the run choices and Change dates are gone.
+- Checks: type-check, lint, build, offline test:*, business rules, AVETMISS pass.
+
 ### SCHEDULE-VIEW (frontend only)
 - Add to batch, PreReq step: the grey tags that looked like buttons are gone (joining a run is one plain line); under the run choices a PreReq schedule shows the week (days, times, trainer, room) and every class date per unit, laid like batch_lay_classes (term breaks and holidays from course_off_days skipped, units back to back); hours that don't fit the dates are flagged.
 - Units step: the same Regular schedule (the batch's week and the upcoming units, each with its class dates on Show dates); the whole timeline folds under one line.

@@ -3007,16 +3007,6 @@ begin
 exception when others then perform pg_temp.chk('batch-at-first-student', 'scenario ran', false, sqlerrm);
 end $baf$;
 
--- CE-TAP (owner 2026-12-03): TAP lines the suite runner counts (staff-lab.mjs sql: "1..N", "ok", "not ok"); a NOT RUN scenario is a
--- "#" line, outside the plan, so it is reported but never counted as passed or failed.
-create temp table ce_tap as
- select row_number() over (order by n) as k, r.* from ce_results r where r.name not like 'NOT RUN:%';
-select '1..' || count(*) from ce_tap;
-select case when ok then 'ok ' else 'not ok ' end || k || ' - ' || scenario || ': ' || name
-       || case when not ok and detail is not null then E'\n# ' || replace(left(detail, 300), E'\n', ' ') else '' end
-  from ce_tap order by k;
-select '# ' || scenario || ': ' || name || coalesce(' (' || detail || ')', '') from ce_results where name like 'NOT RUN:%' order by n;
-select '# passed ' || count(*) filter (where ok) || ', failed ' || count(*) filter (where not ok) || ' of ' || count(*) from ce_tap;
 -- BATCH-CHANGE-STUDENT (owner 2026-12-06, 20261206060000): an Admin moves a student to another batch of the same kind, course and calendar.
 do $bc$ declare d text; begin
  d := pg_get_functiondef('public.batch_change_student(uuid,uuid,uuid,text)'::regprocedure);
@@ -3042,20 +3032,21 @@ do $sw$ declare d text; begin
 end $sw$;
 -- COURSE-ENROLMENT-PAUSE (owner 2026-12-08): pause a side, new students refused, the rest unaffected, reopen date
 do $ep$
-declare c text; ok boolean;
+declare c text; ok boolean; v_n integer;
 begin
  perform pg_temp.chk('enrolment-pause', 'one open pause per course side', exists (select 1 from pg_indexes where indexname = 'course_enrolment_pauses_open'));
  perform pg_temp.chk('enrolment-pause', 'the guards are wired (submit, course, new Qualification)', (select count(*) from pg_trigger where tgname in ('a000_enrolment_pause_submit', 'a000_enrolment_pause_course', 'zz0_enrolment_pause')) = 3);
  perform pg_temp.chk('enrolment-pause', 'anon cannot pause, reopen or call the guard', not has_function_privilege('anon', 'public.course_enrolment_pause(text,text,text,date)', 'execute')
    and not has_function_privilege('anon', 'public.course_enrolment_reopen(text,text)', 'execute') and not has_function_privilege('authenticated', 'public.course_enrolment_guard(text,text,uuid,uuid,text)', 'execute'));
- select id into c from public.cms_courses order by id limit 1;
+ select id into c from public.cms_courses where public.course_staff_gap(id) is null order by id limit 1; -- no staff gap, so the reopen is not held back
  if c is not null then
   insert into public.course_enrolment_pauses(course_id, calendar, reason, reopen_on) values (c, 'coe', 'Suite', current_date - 1);
   perform pg_temp.chk('enrolment-pause', 'paused CoE is closed, VoE stays open', not public.course_enrolment_open(c, 'coe') and public.course_enrolment_open(c, 'voe') and public.course_enrolment_open(c, null));
   begin perform public.course_enrolment_guard(c, 'coe', gen_random_uuid(), null, 'enrol'); ok := false;
   exception when others then ok := sqlerrm like 'Not taking new enrolments right now%'; end;
   perform pg_temp.chk('enrolment-pause', 'a new student is refused with the message', ok);
-  perform pg_temp.chk('enrolment-pause', 'the reopen date reopens through the daily job', public.course_enrolment_reopen_due() >= 1 and public.course_enrolment_open(c, 'coe'));
+  v_n := public.course_enrolment_reopen_due(); -- its own statement: a later statement sees what it reopened
+  perform pg_temp.chk('enrolment-pause', 'the reopen date reopens through the daily job', v_n >= 1 and public.course_enrolment_open(c, 'coe'), c || ' reopened ' || v_n);
   delete from public.course_enrolment_pauses where course_id = c and reason = 'Suite';
  end if;
 end $ep$;
@@ -3118,9 +3109,9 @@ begin
  insert into public.course_intakes(course_id, start_date, study_load) values (v_c, current_date + 30, 'coe') returning id into v_i;
  insert into public.intake_batches(intake_id, code, name, course_id, cohort_type, calendar, status, start_date)
   values (v_i, 'ZZCTO', 'ZZ CTO batch', v_c, 'catch_up', 'coe', 'planned', current_date + 30) returning id into v_b;
- insert into public.class_sessions(session_date, start_time, end_time, session_type, unit_id, status, intake_id, trainer_id)
-  values (current_date + 31, '09:00', '13:00', 'theory', v_u, 'scheduled', v_i, v_tr) returning id into v_s;
- perform pg_temp.chk('course-trainers-only', 'a confirmed course trainer can be put on the course''s class', (select trainer_id from public.class_sessions where id = v_s) = v_tr);
+ insert into public.class_sessions(session_date, start_time, end_time, session_type, unit_id, status, intake_id, trainer_id, resources_manual)
+  values (current_date + 31, '09:00', '13:00', 'theory', v_u, 'scheduled', v_i, v_tr, true) returning id into v_s; -- an Admin's pick (NO-AUTO-ALLOCATION strips a lone pick otherwise)
+ perform pg_temp.chk('course-trainers-only', 'a confirmed course trainer can be put on the course''s class', (select trainer_id from public.class_sessions where id = v_s) = v_tr, v_tr::text);
  begin update public.class_sessions set trainer_id = v_other where id = v_s; t := 'accepted'; exception when others then t := 'refused: ' || sqlerrm; end;
  perform pg_temp.chk('course-trainers-only', 'a trainer not linked (only suggested) is refused on the class', t like 'refused: ZZ CTO Other is not a trainer of%', t);
  begin update public.intake_batches set default_trainer_id = v_other where id = v_b; t := 'accepted'; exception when others then t := 'refused: ' || sqlerrm; end;
@@ -3222,9 +3213,9 @@ begin
  update public.classrooms set is_active = true where id = v_other; -- an active room of no course (as before this change)
  set local session_replication_role = origin;
  select id into v_i from public.course_intakes where course_id = v_c order by start_date limit 1;
- insert into public.class_sessions(session_date, start_time, end_time, session_type, unit_id, status, intake_id, room_id)
-  values (current_date + 33, '06:00', '06:30', 'theory', v_u, 'scheduled', v_i, v_new) returning id into v_s;
- perform pg_temp.chk('room-seats-courses', 'a room linked to the course is accepted on its class', (select room_id from public.class_sessions where id = v_s) = v_new);
+ insert into public.class_sessions(session_date, start_time, end_time, session_type, unit_id, status, intake_id, room_id, resources_manual)
+  values (current_date + 33, '06:00', '06:30', 'theory', v_u, 'scheduled', v_i, v_new, true) returning id into v_s; -- an Admin's pick (NO-AUTO-ALLOCATION strips a lone pick otherwise)
+ perform pg_temp.chk('room-seats-courses', 'a room linked to the course is accepted on its class', (select room_id from public.class_sessions where id = v_s) = v_new, v_new::text);
  begin update public.class_sessions set room_id = v_other where id = v_s; t := 'accepted'; exception when others then t := 'refused: ' || sqlerrm; end;
  perform pg_temp.chk('room-seats-courses', 'a room not linked to the course is refused on the class', t like 'refused: ZZ RSC other is not a room of%', t);
  perform pg_temp.chk('room-seats-courses', 'automatic placement offers the course''s rooms only',
@@ -3445,9 +3436,11 @@ begin
  v_st := pg_temp.mk_student(v_ag, 'ZZ NIU Student');
  update public.enrollment_students set details = details || '{"study_reason": "01"}', residency_status = 'international' where id = v_st;
  begin
-  perform public.rto_staff_place(v_week, v_st, 'CoE', s0, 'NIU test');
+  -- a course with a course intake places through rto_staff_place; with none (NO-INTAKE-UNTIL-STUDENT) Enrol in batch asks
+  -- course_side_group for the side's intake first and places on it (placement_save)
+  if v_week is not null then perform public.rto_staff_place(v_week, v_st, 'CoE', s0, 'NIU test'); else perform public.course_side_group(cN, 'coe'); end if;
   t := 'placed';
- exception when others then t := sqlerrm;
+ exception when others then t := sqlerrm || ' (course intake ' || coalesce(v_week::text, 'none') || ')';
  end;
  perform pg_temp.chk('no-intake-until-student', 'placing the first student makes the side''s intake',
   exists (select 1 from public.cohort_groups g where g.course_id = cN and g.calendar = 'coe' and g.archived_at is null), t);
@@ -3546,6 +3539,17 @@ begin
   pg_get_functiondef('public.intake_enrol_student(uuid,uuid,date,date,text,uuid,uuid)'::regprocedure) like '%s.group_id in (select y.id from public.cohort_groups y where y.course_id = g.course_id%');
 exception when others then perform pg_temp.chk('weekly-hours-only', 'scenario ran', false, sqlerrm);
 end $who$;
+
+-- CE-TAP (owner 2026-12-03; at the end of the file since 2026-12-13 so every scenario counts): TAP lines the suite runner counts (staff-lab.mjs sql: "1..N", "ok", "not ok"); a NOT RUN scenario is a
+-- "#" line, outside the plan, so it is reported but never counted as passed or failed.
+create temp table ce_tap as
+ select row_number() over (order by n) as k, r.* from ce_results r where r.name not like 'NOT RUN:%';
+select '1..' || count(*) from ce_tap;
+select case when ok then 'ok ' else 'not ok ' end || k || ' - ' || scenario || ': ' || name
+       || case when not ok and detail is not null then E'\n# ' || replace(left(detail, 300), E'\n', ' ') else '' end
+  from ce_tap order by k;
+select '# ' || scenario || ': ' || name || coalesce(' (' || detail || ')', '') from ce_results where name like 'NOT RUN:%' order by n;
+select '# passed ' || count(*) filter (where ok) || ', failed ' || count(*) filter (where not ok) || ' of ' || count(*) from ce_tap;
 
 do $report$ begin if current_setting('skyline.suite_report', true) = 'raise' then
   raise exception 'SUITE passed=% failed=% :: %', (select count(*) filter (where ok) from ce_results), (select count(*) filter (where not ok) from ce_results),

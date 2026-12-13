@@ -487,6 +487,14 @@ export default function LmsCoursesPage() {
       setElectivesShort(m => ({ ...m, [key]: !checkElectives(rules, mine).complete }));
     }).catch(() => setElectivesShort(m => ({ ...m, [key]: false })));
   }, [unitKey, detail, units, electivesShort]);
+  // NO-SKIP-ELECTIVES (owner 2026-12-13: "don't allow to move further"): while a course in setup is short of the electives its packaging
+  // rules need, every later setup screen (hours, fees, calendars, Unit schedule), however it was opened, goes back to Units.
+  // rule-policy: technical no-skip-electives 2026-12-13 owner (NO-SKIP-ELECTIVES): no setup step after Units before the packaging rules are met; no configurable value.
+  const unitsShort = !!detail && !detail.course.isActive && electivesShort[unitKey] === true;
+  useEffect(() => {
+    if (!unitsShort || !detail || wizard?.courseId !== detail.course.id || wizard.step === "units") return;
+    setWizard({ courseId: detail.course.id, step: "units" });
+  }, [unitsShort, detail, wizard]);
   const slit = units.map(u => shownHours(u.id ? unitHours[u.id] : undefined, u.nominalHours));
   const slitHours = slit.reduce((sum, h) => sum + (h?.slitHours ?? 0), 0);
   const slitPending = slit.some(h => h && !h.confirmed);

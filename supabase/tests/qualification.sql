@@ -6,7 +6,7 @@ do $hosted_guard$ begin if (select system_identifier from pg_control_system()) =
 -- Enrolled application through the placement path (tentative, CoE copied), In Progress sets the application Active, no Active by hand,
 -- Admin undo, paused attendance, the portal view without notes, the daily start and no-show. Fixtures only; rolled back.
 -- Run: node scripts/lab/staff-lab.mjs sql
-select plan(105);
+select plan(108);
 -- USI-VERIFIED-PLACEMENT (20261207240000): these fixture students come through an application, so (as for a real student) the USI their
 -- record holds counts as verified by the USI Registry: each fixture application gets a valid application_usi row for that USI.
 create function pg_temp.fx_usi_valid() returns trigger language plpgsql as $fx$ begin
@@ -266,6 +266,22 @@ select is(pg_temp.try($$select public.rto_staff_place('f6000000-0000-0000-0000-0
 select pg_temp.as_postgres();
 select is((select a.source from public.intake_enrolments e join public.enrollment_applications a on a.id = e.application_id where e.student_id = 'e6000000-0000-0000-0000-000000000014'),
   'direct enrolment', 'gate 10: the Qualification is linked to a new direct application, not the rejected one');
+-- STAFF-PLACED-ACTIVE (owner 2026-12-13): an aXcelerate student's own draft (no course yet) takes the course and becomes Active when staff place them
+insert into public.enrollment_students(id, agency_id, full_name, email) values
+ ('e6000000-0000-0000-0000-000000000015', 'c6000000-0000-0000-0000-000000000001', 'Zz Quark', 'q.student5@example.test');
+update public.enrollment_students set sex_code = 'M', birth_country_code = '1101', home_language_code = '1201', indigenous_status_code = '4',
+  school_level_code = '12', school_level_year = '2017', at_school_flag = 'N', labour_force_code = '01', disability_flag = 'N', prior_education_flag = 'N',
+  details = coalesce(details, '{}'::jsonb) || jsonb_build_object('first_name', 'Zz', 'last_name', 'Quark')
+    || '{"dob": "2000-01-01", "usi_number": "ABCDE12345", "au_street": "1 Test St", "au_suburb": "Melbourne", "au_zip": "3000", "au_state": "VIC"}'::jsonb
+ where id = 'e6000000-0000-0000-0000-000000000015';
+insert into public.enrollment_applications(id, agency_id, student_id, student_name, student_email, status, source, data, reference)
+values ('a7000000-0000-0000-0000-000000000006', 'c6000000-0000-0000-0000-000000000001', 'e6000000-0000-0000-0000-000000000015', 'Zz Quark', 'q.student5@example.test', 'draft', 'axcelerate', '{"values": {"study_reason": "12"}}', 'ZZ-Q-6');
+select pg_temp.as_user('a6000000-0000-0000-0000-000000000001');
+select is(pg_temp.try($$select public.rto_staff_place('f6000000-0000-0000-0000-000000000001', 'e6000000-0000-0000-0000-000000000015', 'CoE', current_date, 'aXcelerate student')$$), 'ok', 'STAFF-PLACED-ACTIVE the aXcelerate student is placed');
+select pg_temp.as_postgres();
+select is((select application_id from public.intake_enrolments where student_id = 'e6000000-0000-0000-0000-000000000015'), 'a7000000-0000-0000-0000-000000000006'::uuid,
+  'STAFF-PLACED-ACTIVE the Qualification uses the student''s aXcelerate application (no second draft)');
+select is((select status from public.enrollment_applications where id = 'a7000000-0000-0000-0000-000000000006'), 'active', 'STAFF-PLACED-ACTIVE the aXcelerate application is Active');
 
 -- ---------------------------------------------------------------- MONITORING (20261128010517)
 -- gate 9: the resume date has come -> Resume or extend

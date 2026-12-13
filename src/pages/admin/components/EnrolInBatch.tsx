@@ -421,7 +421,8 @@ export default function EnrolInBatch({ studentId, onDone, onProfile, open: opene
     plSet({ ...(start.prereq ? { prereqStart: start.prereq } : {}), ...(start.regular && pl.plan.regular.starts.some((x) => x.date === start.regular) ? { regularStart: start.regular } : {}),
       // ASSIGN-SETS-STAFF: the Regular batch's trainer and room picked in Assign batch's step 1 (they become the batch's own with this placement)
       ...(start.room ? { regRoom: start.room } : {}), ...(start.trainer ? { regTrainer: start.trainer } : {}) });
-    setStepAt(pl.plan.prereq.needed && !start.prereq ? "prereq" : start.regular ? "resources" : "units");
+    // CREATE-OR-ASSIGN (owner 2026-12-13): a batch made with this student opens on its week (the trainer / rooms check and the grid)
+    setStepAt(pl.plan.prereq.needed && (!start.prereq || pl.plan.newPrereq) ? "prereq" : pl.plan.newRegular ? "units" : start.regular ? "resources" : "units");
   }, [start, pl.plan, courseId, studentId, plSet]);
   useEffect(() => { if (open && !start) setStepAt("course"); }, [open, courseId, start]);
   // ASSIGN-NO-REPEAT (owner 2026-12-10: "already selected batch so it can't ask the same again; also course name is a waste"): opened from
@@ -433,7 +434,9 @@ export default function EnrolInBatch({ studentId, onDone, onProfile, open: opene
   // batch picker) stays, so the admin can put the student in another batch than the first one picked.
   // rule-policy: technical assign-change-batch 2026-12-11 owner (ASSIGN-CHANGE-BATCH): the Regular batch is asked when there is a choice; no configurable value.
   const manyRegs = (batches?.regular.length ?? 0) > 1;
-  const skipStep = (k: StepKey) => fromAssign && ((k === "course" && !!st && !st.missing.length && !usiBlock) || (k === "units" && !!start?.regular && (!batches || (!!regBatch && (!manyRegs || regBatch === start?.batch)))) || (k === "prereq" && !!start?.prereq)
+  // CREATE-OR-ASSIGN (owner 2026-12-13): the Units / PreReq step of a batch made with this student is never left out (its week is picked there).
+  // rule-policy: technical create-or-assign 2026-12-13 owner (CREATE-OR-ASSIGN): a new batch's week step always shows; no configurable value.
+  const skipStep = (k: StepKey) => fromAssign && ((k === "course" && !!st && !st.missing.length && !usiBlock) || (k === "units" && !pl.plan?.newRegular && !!start?.regular && (!batches || (!!regBatch && (!manyRegs || regBatch === start?.batch)))) || (k === "prereq" && !pl.plan?.newPrereq && !!start?.prereq)
     // PICKED-STAFF-NO-REASK (owner 2026-12-10: "we have already selected room and trainer, so it can't ask this again"): the room and
     // trainer picked in Assign batch's step 1 are used; the step shows only when something else still needs a choice.
     || (k === "resources" && !!start?.room && !!start?.trainer && !!pl.plan && !resourcesMissing(pl.plan, pl.choices)));

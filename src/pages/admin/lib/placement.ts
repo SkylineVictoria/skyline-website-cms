@@ -9,7 +9,11 @@ export interface ResBlock { classes: number; currentRoom: string | null; current
   /** STAFF-FIRST-GRID: worked out on the new batch's week grid (free = free in every picked box for 12 weeks). */
   grid?: boolean;
   /** DAY-STAFF: each class day has its own trainer and room, picked on the week grid. */
-  perDay?: boolean }
+  perDay?: boolean;
+  /** DAY-STAFF-EDIT: each class day's trainers and rooms, free or busy (with why), for the Room and trainer step. */
+  days?: DayOpts[] }
+export interface DayOpt { id: string; name: string; free: boolean; why: string | null }
+export interface DayOpts { weekday: number; start: string; trainers: DayOpt[]; rooms: DayOpt[] }
 export interface PlanUnit { unitId: string; code: string; hours: number | null; days?: number; start: string; end: string; id?: string }
 export interface WeekSlot { weekday: number; start: string; end: string; roomId?: string; trainerId?: string }
 export interface TimelineItem { kind: "prereq" | "waiting" | "regular"; code?: string; name?: string; start: string | null; end: string | null; hours?: string | number | null; note?: string }

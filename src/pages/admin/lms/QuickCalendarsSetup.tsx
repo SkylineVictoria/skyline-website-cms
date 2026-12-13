@@ -255,7 +255,8 @@ export default function QuickCalendarsSetup({ course, stepLabel, onDone, onDetai
       {result && pane === "schedule" ? <Button icon="ri-check-line" disabled={!!busy || voeBad} onClick={() => void finish()}>{finishLabel}</Button>
         : result && pane === OFF_PANE ? <Button icon="ri-arrow-right-line" disabled={!!busy || voeBad} onClick={() => void finishAfterBreaks(() => setPane("schedule"))}>Next: unit schedule</Button>
         : result ? <Button icon="ri-arrow-right-line" disabled={!!busy || voeBad || (stale && (!start || !showFit || notMonday || badCycles))} onClick={() => void (async () => { if (stale && !(await create(cycles))) return; setPane(OFF_PANE); })()}>{OFF_LABELS.next}</Button>
-        : <Button icon="ri-magic-line" disabled={!!busy || !start || !showFit || notMonday || badCycles || voeBad} onClick={() => void create()}>{busy ? "Creating…" : "Create the calendars"}</Button>}
+        // ONE-CLICK-HOLIDAYS (owner 2026-12-13: "before holidays it asks me to click 2 times"): creating the calendars goes straight on to Holidays.
+        : <Button icon="ri-magic-line" disabled={!!busy || !start || !showFit || notMonday || badCycles || voeBad} onClick={() => void (async () => { if (await create()) setPane(OFF_PANE); })()}>{busy ? "Creating…" : "Create the calendars"}</Button>}
     </div>
   </div>;
 

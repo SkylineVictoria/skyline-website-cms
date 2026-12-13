@@ -745,3 +745,8 @@
 @media (prefers-reduced-motion: reduce) {
   .skel-shimmer, .loader-orbit, .loader-orbit-slow, .loader-breathe, .loader-dot, .loader-tip, .loader-bar { animation: none; }
 }
+
+/* STEP-SWAP (owner 2026-12-13: "transiting between screens is not smooth"): the next wizard step fades in place instead of sliding in again. */
+@keyframes step-swap-in { from { opacity: 0.4; } to { opacity: 1; } }
+.step-swap-in { animation: step-swap-in 180ms ease-out both; }
+@media (prefers-reduced-motion: reduce) { .step-swap-in { animation: none; } }

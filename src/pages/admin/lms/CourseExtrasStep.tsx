@@ -38,11 +38,13 @@ export default function CourseExtrasStep({ courseId, courseCode, stepLabel, onCl
   const [filled, setFilled] = useState("");
   const [fillError, setFillError] = useState("");
   const tried = useRef(false);
+  const [feesKey, setFeesKey] = useState(0);
   useEffect(() => {
     if (hasFee !== false || tried.current) return;
     tried.current = true;
     void fillDefaultFees(courseId).then((r) => {
       if (r) setFilled(`Default fees filled in: tuition ${money(r.tuitionCents)} and the usual non-tuition fees. Change any of them below; they save as you type.`);
+      setFeesKey((k) => k + 1); // the fee boxes load again with the filled-in fees (a focused box would otherwise wait for its blur)
       readFee();
     }).catch((e: unknown) => setFillError(e instanceof Error ? e.message : "The default fees were not saved."));
   }, [hasFee, courseId, readFee]);
@@ -70,7 +72,7 @@ export default function CourseExtrasStep({ courseId, courseCode, stepLabel, onCl
       {filled ? <p role="status" data-testid="extras-default-fees" className="rounded-md border border-green-200 bg-green-50 px-3 py-2 text-sm text-green-800">{filled}</p> : null}
       {fillError ? <p role="alert" className="rounded-md border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-700">{fillError}</p> : null}
       <div role="tabpanel">
-        {part === "fees" ? <CourseFeesPage courseId={courseId} />
+        {part === "fees" ? (hasFee === false && !filled && !fillError ? <p role="status" className="text-sm text-foreground-500">Filling in the default fees…</p> : <CourseFeesPage key={feesKey} courseId={courseId} />)
           : <PaymentOptions fixedCourseId={courseId} compact />}
       </div>
     </div>

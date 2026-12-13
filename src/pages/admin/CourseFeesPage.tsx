@@ -80,11 +80,18 @@ function CoursePriceEditor({ courseId, items: saved, canEdit, onSaved }: { cours
   const tuition = sum(now, ["tuition"]) ?? 0;
   const nonTuition = sum(now, NON_TUITION) ?? 0;
   const save = async () => {
-    const next = build();
-    if (typeof next === "string") { setError(next); return; }
+    if (typeof build() === "string") { setError(build() as string); return; }
     const sent = typed;
     setBusy(true); setError("");
     try {
+      // the typed boxes go onto the lines as saved now (read again), never onto an older copy on screen: lines saved elsewhere meanwhile stay
+      const fresh = await supabase.from("course_fee_items").select("item_type,label,amount_cents,included_in_total,refundable,gst_treatment").eq("course_id", courseId).is("intake_id", null).order("sort");
+      if (fresh.error) throw new Error(fresh.error.message);
+      let next: FeeItem[] = ((fresh.data ?? []) as Omit<FeeRow, "course_id" | "intake_id">[]).map(r => ({ type: r.item_type, label: r.label, amountCents: Number(r.amount_cents) || 0, includedInTotal: r.included_in_total ?? undefined, refundable: r.refundable ?? undefined, gstTreatment: r.gst_treatment }));
+      for (const box of BOXES) {
+        if (sent[box.key] === undefined) continue;
+        next = withAmount(next, box.types, (sent[box.key] ?? "").trim() === "" ? 0 : (toCents(sent[box.key] ?? "") ?? 0));
+      }
       await rto("fees_save", { courseId, items: next });
       setItems(next);
       setTyped(t => Object.fromEntries(Object.entries(t).filter(([k, v]) => v !== sent[k as BoxKey])));

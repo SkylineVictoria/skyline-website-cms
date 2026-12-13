@@ -11,6 +11,7 @@
 // rule-policy: technical unit-schedule 2026-12-09 owner (SCHEDULE-DATES): editing of saved calendar dates; no configurable value.
 import { useEffect, useMemo, useRef, useState, type DragEvent } from "react";
 import { supabase } from "@/pages/admin/lib/supabase";
+import LoadingState from "@/components/ui/LoadingState";
 import { shortDate } from "@/pages/admin/lib/rto";
 import { CyclesUnavailable, cyclesCall, rollCourseIntakes } from "@/pages/admin/lib/masterCycles";
 import type { MasterCalendar } from "@/pages/admin/lib/masterWeek";
@@ -106,7 +107,7 @@ export default function UnitSchedulePanel({ courseId, reloadKey, onChange, onReo
   }, [data]);
 
   if (error) return <p role="alert" className="text-sm text-red-700">The unit schedule could not be read: {error}</p>;
-  if (!data) return <p className="text-sm text-foreground-500" role="status">Reading the unit schedule…</p>;
+  if (!data) return <LoadingState variant="spinner" label="Reading the unit schedule" tips={["Laying out the Master CoE…", "Lining up the Master VoE units…", "Working out the PreReq runs…", "Skipping term breaks and public holidays…", "Almost there…"]} />;
 
   const coe = data.coe.filter((r) => r.startDate && r.endDate);
   const unitOf = new Map(data.coe.map((r) => [r.unitId, r]));
@@ -275,11 +276,15 @@ function PrereqRuns({ pres, data, prevRuns, shownRuns }: { pres: ("coe_prereq" |
   }
   const runs = runsOf(data.pre[c] ?? []);
   const t = today();
-  const ahead = runs.filter((r) => r.end >= t);
-  const base = ahead.length ? ahead : runs.slice(-1);
-  const list = all ? runs : base.slice(0, 6);
   const before = prevRuns[c];
   const starts = c === "coe_prereq" ? data.starts.coe : data.starts.voe;
+  // PREREQ-BY-START (owner 2026-12-13: "VoE calendar not finished before start date"): one row per Regular unit start with the PreReq run
+  // its students take, the last run that ends before it, so a run that begins on another unit's start day is not read as late.
+  const rowsAll = starts.map((d) => ({ d, run: [...runs].reverse().find((r) => r.end < d) ?? null })).filter((x) => x.run);
+  const ahead = rowsAll.filter((x) => x.d >= t);
+  const base = ahead.length ? ahead : rowsAll.slice(-1);
+  const list = all ? rowsAll : base.slice(0, 6);
+  const gap = (a: string, b: string) => Math.round((Date.parse(b) - Date.parse(a)) / 86400000) - 1;
   return <div className="rounded-xl border border-background-200 bg-white" data-testid="unit-schedule-prereq">
     <div className="flex flex-wrap items-center gap-2 border-b border-background-200 px-4 py-2.5">
       <h3 className="text-sm font-semibold text-foreground-900">PreReq runs</h3>
@@ -290,19 +295,21 @@ function PrereqRuns({ pres, data, prevRuns, shownRuns }: { pres: ("coe_prereq" |
       {/* // rule-policy: technical prereq-follows-regular 2026-12-12 owner (PREREQ-FOLLOWS-REGULAR): "Admin can't change prereq batch time"; no configurable value. */}
       <span className="ml-auto text-xs text-foreground-500" data-testid={`unit-schedule-follows-${c}`}>Follows the {c === "coe_prereq" ? "Master CoE" : "Master VoE"} units</span>
     </div>
-    <p className="px-4 pt-2 text-xs text-foreground-500" data-testid="unit-schedule-prereq-note">Each unit start has its own PreReq run, finished before it: change a unit&rsquo;s dates above and its PreReq run moves with it.</p>
+    <p className="px-4 pt-2 text-xs text-foreground-500" data-testid="unit-schedule-prereq-note">Each Regular unit start and the PreReq run its students take, finished before the start. Change a unit&rsquo;s dates above and its PreReq run moves with it.</p>
     {!list.length ? <p className="px-4 py-4 text-sm text-foreground-500">No {NAMES[c]} runs yet.</p> : <>
-      <div className="hidden grid-cols-[1.1fr_1.5fr_1fr] gap-3 px-4 pt-2 text-[11px] font-semibold uppercase tracking-wide text-foreground-500 sm:grid"><span>PreReq run</span><span>Units</span><span>Before the unit start</span></div>
-      <ul className="divide-y divide-background-100">{list.map((r) => { const movedRun = !!before && !before.has(r.key); const target = starts.find((d) => d > r.end);
-        return <li key={r.key} data-testid={`unit-schedule-run-${c}`} className={"grid gap-1.5 px-4 py-2.5 sm:grid-cols-[1.1fr_1.5fr_1fr] sm:gap-3 " + (movedRun ? "bg-green-50" : "")}>
-          <div className="text-sm font-semibold text-foreground-900">{dayDate(r.start)}<span className="block text-xs font-normal text-foreground-600">to {dayDate(r.end)}</span>
-            {movedRun ? <span className="mt-0.5 inline-block rounded-full bg-green-100 px-2 py-0.5 text-[11px] font-semibold text-green-800" data-testid="unit-schedule-run-moved">Moved</span> : null}</div>
-          <div className="space-y-0.5">{r.lines.map((l, i) => <div key={`${l.code}-${i}`} className="text-xs"><b className="font-semibold text-foreground-900">{l.code}</b> <span className="text-foreground-700">{dayDate(l.startDate)} → {dayDate(l.endDate)}</span></div>)}</div>
-          <div className="text-xs">{target ? <span className="font-medium text-green-800" data-testid="unit-schedule-run-before"><i className="ri-check-line mr-0.5" aria-hidden="true" /><span className="sm:hidden">Before the unit start </span>{dayDate(target)}</span> : <span className="text-foreground-500">No later unit start</span>}</div>
+      <div className="hidden grid-cols-[1fr_1.6fr_0.9fr] gap-3 px-4 pt-2 text-[11px] font-semibold uppercase tracking-wide text-foreground-500 sm:grid"><span>Unit start</span><span>PreReq run</span><span>Finished</span></div>
+      <ul className="divide-y divide-background-100">{list.map(({ d, run: r }) => { if (!r) return null; const movedRun = !!before && !before.has(r.key); const free = gap(r.end, d);
+        return <li key={d} data-testid={`unit-schedule-run-${c}`} className={"grid gap-1.5 px-4 py-2.5 sm:grid-cols-[1fr_1.6fr_0.9fr] sm:gap-3 " + (movedRun ? "bg-green-50" : "")}>
+          <div className="text-sm font-semibold text-foreground-900"><span className="text-[11px] font-medium uppercase tracking-wide text-foreground-500 sm:hidden">Unit start </span>{dayDate(d)}</div>
+          <div>
+            <div className="text-xs font-semibold text-foreground-800">{dayDate(r.start)} → {dayDate(r.end)}{movedRun ? <span className="ml-1.5 rounded-full bg-green-100 px-2 py-0.5 text-[11px] text-green-800" data-testid="unit-schedule-run-moved">Moved</span> : null}</div>
+            <div className="mt-0.5 space-y-0.5">{r.lines.map((l, i) => <div key={`${l.code}-${i}`} className="text-xs"><b className="font-semibold text-foreground-900">{l.code}</b> <span className="text-foreground-700">{dayDate(l.startDate)} → {dayDate(l.endDate)}</span></div>)}</div>
+          </div>
+          <div className="text-xs"><span className="inline-flex items-center gap-1 rounded-full bg-green-50 px-2 py-0.5 font-semibold text-green-800 ring-1 ring-green-200" data-testid="unit-schedule-run-before"><i className="ri-check-line" aria-hidden="true" />{free <= 0 ? "The day before" : `${free} day${free === 1 ? "" : "s"} before`}</span></div>
         </li>; })}</ul>
       <div className="flex flex-wrap items-center gap-2 border-t border-background-100 px-4 py-2 text-xs text-foreground-500">
-        <span>{runs.length} run{runs.length === 1 ? "" : "s"} in the plan{!all && ahead.length > list.length ? `, ${ahead.length - list.length} more to come` : ""}.</span>
-        {runs.length > list.length || all ? <button type="button" onClick={() => setAll((a) => !a)} className="ml-auto font-semibold text-primary-700 hover:underline">{all ? "Show the next runs only" : "Show all runs"}</button> : null}
+        <span>{rowsAll.length} unit start{rowsAll.length === 1 ? "" : "s"} · {runs.length} PreReq run{runs.length === 1 ? "" : "s"} in the plan (a run can serve more than one start).</span>
+        {rowsAll.length > list.length || all ? <button type="button" onClick={() => setAll((a) => !a)} className="ml-auto font-semibold text-primary-700 hover:underline">{all ? "Show the next starts only" : "Show all starts"}</button> : null}
       </div>
     </>}
   </div>;

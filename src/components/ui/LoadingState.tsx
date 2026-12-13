@@ -18,12 +18,44 @@ function useDelayedShow(delay = LOADING_DELAY_MS): boolean {
   return show;
 }
 
-const bar = "motion-safe:animate-pulse rounded-md bg-background-200";
+// LOADER-JOY (owner 2026-12-13: "make it look attractive so user enjoy waiting"): the bars shimmer (index.css .skel-shimmer) instead of pulsing.
+const bar = "skel-shimmer rounded-md bg-background-200";
 // Varied widths so the rows read as text, not stripes.
 const WIDTHS = ["w-3/4", "w-1/2", "w-2/3", "w-5/6", "w-3/5", "w-4/5"];
 
 function Spinner({ className = "" }: { className?: string }) {
   return <i className={`ri-loader-4-line animate-spin text-primary-600 ${className}`} aria-hidden="true" />;
+}
+
+/** A friendly message every few seconds while a longer wait goes on. */
+// rule-policy: technical loader-joy 2026-12-13 owner (LOADER-JOY): the tips change every 2.4 s; no configurable value.
+const TIPS = ["Getting things ready…", "Fetching the latest details…", "Lining everything up…", "Almost there…", "Putting on the finishing touches…"];
+function useTip(tips: string[]): string {
+  const [i, setI] = useState(0);
+  useEffect(() => {
+    if (tips.length < 2) return;
+    const t = window.setInterval(() => setI((x) => (x + 1) % tips.length), 2400);
+    return () => window.clearInterval(t);
+  }, [tips.length]);
+  return tips[i % Math.max(1, tips.length)] ?? "";
+}
+
+/** The brand loader: a gradient ring, a slower counter ring, a breathing centre, three dots and a sliding bar under the words. */
+function BrandLoader({ label, tips }: { label: string; tips: string[] }) {
+  const tip = useTip(tips);
+  return <div className="flex flex-col items-center gap-3 py-6 text-center" aria-hidden="true">
+    <div className="relative h-14 w-14">
+      <span className="loader-orbit absolute inset-0 rounded-full" style={{ background: "conic-gradient(from 0deg, transparent 0deg, oklch(var(--primary-500)) 300deg, transparent 360deg)", WebkitMask: "radial-gradient(farthest-side, transparent calc(100% - 5px), #000 calc(100% - 4px))", mask: "radial-gradient(farthest-side, transparent calc(100% - 5px), #000 calc(100% - 4px))" }} />
+      <span className="loader-orbit-slow absolute inset-2 rounded-full border-2 border-dashed border-primary-200" />
+      <span className="loader-breathe absolute inset-[18px] rounded-full bg-primary-500/90 shadow-lg shadow-primary-500/40" />
+    </div>
+    <div className="space-y-1">
+      <p className="text-sm font-semibold text-foreground-800">{label}</p>
+      <p key={tip} className="loader-tip text-xs text-foreground-500">{tip}</p>
+    </div>
+    <span className="flex gap-1.5">{[0, 1, 2].map((d) => <span key={d} className="loader-dot h-1.5 w-1.5 rounded-full bg-primary-500" style={{ animationDelay: `${d * 0.15}s` }} />)}</span>
+    <span className="relative block h-1 w-40 overflow-hidden rounded-full bg-primary-100"><span className="loader-bar absolute inset-y-0 left-0 w-2/5 rounded-full bg-gradient-to-r from-primary-300 via-primary-500 to-primary-300" /></span>
+  </div>;
 }
 
 export interface LoadingStateProps {
@@ -37,13 +69,15 @@ export interface LoadingStateProps {
   columns?: number;
   /** Read by screen readers; shown beside the spinner variants. */
   label?: string;
+  /** spinner: friendly messages shown in turn under the label while the wait goes on (default: general ones). */
+  tips?: string[];
   /** Milliseconds before anything shows (default 200; 0 = at once). */
   delay?: number;
   className?: string;
 }
 
 // rule-policy: technical loading-states 2026-12-03 owner (LOADING-STATES): loading skeleton or error while data loads; no configurable value.
-export default function LoadingState({ variant = "panel", rows, columns = 4, label = "Loading", delay = LOADING_DELAY_MS, className = "" }: LoadingStateProps) {
+export default function LoadingState({ variant = "panel", rows, columns = 4, label = "Loading", tips = TIPS, delay = LOADING_DELAY_MS, className = "" }: LoadingStateProps) {
   const show = useDelayedShow(delay);
   const sr = <span className="sr-only">{label}</span>;
 
@@ -56,8 +90,8 @@ export default function LoadingState({ variant = "panel", rows, columns = 4, lab
   }
   if (variant === "spinner") {
     // rule-policy: technical loading-states 2026-12-03 owner (LOADING-STATES): loading skeleton or error while data loads; no configurable value.
-    return <div role="status" aria-live="polite" aria-busy="true" className={`flex min-h-[64px] items-center justify-center gap-2.5 py-4 text-sm text-foreground-600 ${className}`}>
-      {show ? <><Spinner className="text-lg" />{label}</> : sr}
+    return <div role="status" aria-live="polite" aria-busy="true" className={`flex min-h-[64px] items-center justify-center ${className}`}>
+      {sr}{show ? <BrandLoader label={label} tips={tips} /> : null}
     </div>;
   }
 

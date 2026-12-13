@@ -10,6 +10,7 @@ import { useDataChanged } from "@/lib/liveData";
 import { courseHasTuitionFee, fillDefaultFees, money } from "@/pages/admin/lib/rto";
 import { Button, Modal } from "@/pages/admin/components/ui";
 import CourseFeesPage from "@/pages/admin/CourseFeesPage";
+import LoadingState from "@/components/ui/LoadingState";
 import PaymentOptions from "@/pages/admin/finance/CourseInstalments";
 
 // RESOURCES-FOLLOW-STUDENTS (owner 2026-12-08): this step is fees and payments only. Trainers come from staff onboarding (the courses
@@ -72,7 +73,7 @@ export default function CourseExtrasStep({ courseId, courseCode, stepLabel, onCl
       {filled ? <p role="status" data-testid="extras-default-fees" className="rounded-md border border-green-200 bg-green-50 px-3 py-2 text-sm text-green-800">{filled}</p> : null}
       {fillError ? <p role="alert" className="rounded-md border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-700">{fillError}</p> : null}
       <div role="tabpanel">
-        {part === "fees" ? (hasFee === false && !filled && !fillError ? <p role="status" className="text-sm text-foreground-500">Filling in the default fees…</p> : <CourseFeesPage key={feesKey} courseId={courseId} />)
+        {part === "fees" ? (hasFee === false && !filled && !fillError ? <LoadingState variant="spinner" label="Filling in the default fees" tips={["Adding the $10,000 tuition fee…", "Adding the application and material fees…", "Almost there…"]} /> : <CourseFeesPage key={feesKey} courseId={courseId} />)
           : <PaymentOptions fixedCourseId={courseId} compact />}
       </div>
     </div>

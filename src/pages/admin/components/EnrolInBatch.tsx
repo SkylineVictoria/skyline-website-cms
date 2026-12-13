@@ -4,7 +4,7 @@
 // popup (intake_enrol_options / intake_enrol_student): the student's calendar (CoE / VoE) is known, the course comes from their
 // application or aXcelerate qualification, and only Regular / PreReq batch starts are offered.
 import BatchWeekCalendar from "@/pages/admin/components/BatchWeekCalendar";
-import { useContext, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
 import { Drawer } from "@/pages/admin/components/rto/shared";
 import { ToastContext } from "@/pages/admin/components/toastContext";
 import LoadingState from "@/components/ui/LoadingState";
@@ -16,9 +16,9 @@ import StudentAvetmissPanel from "@/pages/admin/components/avetmiss/StudentAvetm
 import EnrolAnyway from "@/pages/admin/components/EnrolAnyway";
 import { pausedRefusal } from "@/pages/admin/lib/enrolmentPause";
 import UsiPanel from "@/components/shared/application-form/UsiPanel";
-import { usePlacement, prereqLine, resourcesMissing, stepsFor, type StepKey } from "@/pages/admin/lib/placement";
+import { usePlacement, prereqLine, resourcesMissing, stepsFor, type ResBlock, type StepKey } from "@/pages/admin/lib/placement";
 import { ConfirmStep, PrereqStep, ResourcesStep, StepPills, Timeline, UnitsStep } from "@/pages/admin/components/PlacementSteps";
-import NewBatchWeek from "@/pages/admin/lms/NewBatchWeek";
+import NewBatchSlotGrid from "@/pages/admin/lms/NewBatchSlotGrid";
 import { useSideHours, weekJson, weekShort } from "@/pages/admin/lib/batchWeek";
 import type { WeekRow } from "@/pages/admin/lib/weekClasses";
 
@@ -383,7 +383,9 @@ export default function EnrolInBatch({ studentId, onDone, onProfile, open: opene
   const otherPreBatch = preKey && preOther?.key === preKey ? preOther.batch : null;
   const otherPreWaiting = !!preKey && (preOther?.key !== preKey || !preOther.batch);
   const pl = usePlacement(open && side && !otherPreWaiting ? groupId : null, studentId, otherPreBatch);
-  const { set: plSet } = pl;
+  const { set: plSet, setGrid: plSetGrid } = pl;
+  const regStaff = useCallback((b: ResBlock | null) => plSetGrid("regular", b), [plSetGrid]);
+  const preStaff = useCallback((b: ResBlock | null) => plSetGrid("prereq", b), [plSetGrid]);
   // WEEKLY-HOURS-ONLY (owner 2026-12-12): a batch made with this student gets its own class days and times here, exactly the side's hours.
   // rule-policy: technical weekly-hours-only 2026-12-12 owner (WEEKLY-HOURS-ONLY): a new batch's week entered with its first student; no configurable value.
   const [regWeek, setRegWeek] = useState<WeekRow[]>([]);
@@ -601,8 +603,8 @@ export default function EnrolInBatch({ studentId, onDone, onProfile, open: opene
           {pl.error && !st.missing.length && side ? <p role="alert" className="rounded-lg border border-red-200 bg-red-50 p-3 text-red-700" data-testid="placement-error">{pl.error}</p> : null}
           {pl.plan && pl.plan.mode === "other" ? <p role="alert" className="rounded-lg border border-amber-300 bg-amber-50 p-3 text-amber-950">The student is already in another intake ({pl.plan.otherIntake ?? ""}): change it from their Qualification (Change placement).</p> : null}
           {pl.plan?.newPrereq && stepAt === "prereq" && !done && courseId ? <div className="space-y-2 rounded-lg border border-primary-200 bg-primary-50/40 p-3" data-testid="enrol-new-prereq">
-            <p className="text-xs text-primary-900"><b>The {preCal === "coe" ? "CoE" : "VoE"} PreReq batch is made with this student.</b> Enter its class days and times (exactly the PreReq hours a week); its run ends before the Regular unit start.</p>
-            <NewBatchWeek courseId={courseId} side={`${preCal}_prereq`} week={preWeek} onChange={setPreWeek} disabled={busy} from={pl.plan.prereq.start ?? ""} testId="enrol-new-prereq-week" /></div> : null}
+            <p className="text-xs text-primary-900"><b>The {preCal === "coe" ? "CoE" : "VoE"} PreReq batch is made with this student.</b> Add the course&rsquo;s trainer and rooms if asked, then pick its class times on the week grid (exactly the PreReq hours a week); its run ends before the Regular unit start.</p>
+            <NewBatchSlotGrid courseId={courseId} side={`${preCal}_prereq`} week={preWeek} onChange={setPreWeek} onStaff={preStaff} disabled={busy} from={pl.plan.prereq.start ?? ""} testId="enrol-new-prereq-week" /></div> : null}
           {pl.plan && stepAt === "prereq" ? <PrereqStep plan={pl.plan} busy={busy || pl.loading} onStart={(d) => pl.set({ prereqStart: d })} studentPre={studentPre}
             runs={side?.prereqStarts.map((x) => ({ date: x.date, end: x.end ?? null, units: x.units ?? null, target: side.regularStarts.find((u) => !x.end || u.date > x.end)?.date ?? null }))} /> : null}
           {pl.plan && stepAt === "units" ? <UnitsStep plan={pl.plan} busy={busy || pl.loading} onStart={(d) => pl.set({ regularStart: d })} studentReg={studentReg} batchPicker={<div className="space-y-2">
@@ -612,9 +614,9 @@ export default function EnrolInBatch({ studentId, onDone, onProfile, open: opene
               {/* // rule-policy: technical batch-at-first-student 2026-12-11 owner (BATCH-AT-FIRST-STUDENT): a new batch only with its first student; wording only, no configurable value. */}
               {pl.plan?.newRegular && !done ? <div className="mb-2 rounded-lg border border-primary-200 bg-primary-50 px-3 py-2 text-xs text-primary-900" data-testid="enrol-new-regular">
                 <p className="font-semibold"><i className="ri-add-circle-line mr-1" aria-hidden="true" />{pl.plan.regular.next ? "Every Regular batch is full: the next" : "This intake has no Regular batch yet: its first"} Regular batch is made with this student.</p>
-                <p className="mt-0.5">It follows the master calendar&rsquo;s unit dates. Enter its class days and times below (exactly the {cal === "coe" ? "CoE" : "VoE"} hours a week); pick its trainer and room in the next step.</p>
+                <p className="mt-0.5">It follows the master calendar&rsquo;s unit dates. Add the course&rsquo;s trainer and rooms if asked, then pick its class times on the week grid below (exactly the {cal === "coe" ? "CoE" : "VoE"} hours a week); the trainer and room free in every picked box are offered in the next step.</p>
               </div> : null}
-              {pl.plan?.newRegular && !done && courseId ? <NewBatchWeek courseId={courseId} side={cal} week={regWeek} onChange={setRegWeek} disabled={busy} from={pl.plan.regular.chosen ?? ""} testId="enrol-new-regular-week" /> : null}
+              {pl.plan?.newRegular && !done && courseId ? <NewBatchSlotGrid courseId={courseId} side={cal} week={regWeek} onChange={setRegWeek} onStaff={regStaff} disabled={busy} from={pl.plan.regular.chosen ?? ""} testId="enrol-new-regular-week" /> : null}
               {/* // rule-policy: technical batch-full-prereq-hold 2026-12-07 owner (BATCH-FULL-PREREQ-HOLD): a full Regular batch is warned about; a new one inherits the master calendar and gets its own week; wording only, no configurable value. */}
               {batches && !done && fullRegs.length ? <div className="mb-2 rounded-lg border border-amber-300 bg-amber-50 px-3 py-2 text-xs text-amber-950" data-testid="enrol-regular-full">
                 <p className="font-semibold"><i className="ri-error-warning-line mr-1 text-amber-600" aria-hidden="true" />{fullRegs.map((b) => `${b.name} (${b.filled}/${b.allowed})`).join(", ")} {fullRegs.length === 1 ? "is" : "are"} full.</p>

@@ -162,7 +162,8 @@ export function ResourcesStep({ plan, busy, choices, set }: { plan: Plan; busy: 
         <ResPick label="Room" kind="room" block={pre} value={pickOf(choices.preRoom, pre, "room")} onPick={(v) => set({ preRoom: v })} busy={busy} testid="placement-pre-room" />
         <ResPick label="Trainer" kind="trainer" block={pre} value={pickOf(choices.preTrainer, pre, "trainer")} onPick={(v) => set({ preTrainer: v })} busy={busy} testid="placement-pre-trainer" />
       </div>
-      <p className="mt-1.5 text-[11px] text-foreground-500">Booked for exactly the run&rsquo;s weeks ({pre.classes} class{pre.classes === 1 ? "" : "es"} checked).</p>
+      {/* // rule-policy: technical staff-first-grid 2026-12-13 owner (STAFF-FIRST-GRID): a new batch's trainer and room come from its week grid; wording only, no configurable value. */}
+      <p className="mt-1.5 text-[11px] text-foreground-500">{pre.grid ? `Free in every box picked on the week grid (${pre.classes} box${pre.classes === 1 ? "" : "es"}, 12 weeks checked).` : <>Booked for exactly the run&rsquo;s weeks ({pre.classes} class{pre.classes === 1 ? "" : "es"} checked).</>}</p>
     </Card> : null}
     <Card>
       <p className="mb-1.5 break-words text-sm font-semibold text-foreground-900">Regular batch · {plan.regular.new ? "new batch, made with this student" : plan.regular.batch} · from {dayLabel(plan.regular.chosen)}</p>
@@ -170,7 +171,7 @@ export function ResourcesStep({ plan, busy, choices, set }: { plan: Plan; busy: 
         <ResPick label="Room" kind="room" block={reg} value={pickOf(choices.regRoom, reg, "room")} onPick={(v) => set({ regRoom: v })} busy={busy} testid="placement-reg-room" />
         <ResPick label="Trainer" kind="trainer" block={reg} value={pickOf(choices.regTrainer, reg, "trainer")} onPick={(v) => set({ regTrainer: v })} busy={busy} testid="placement-reg-trainer" />
       </div>
-      <p className="mt-1.5 text-[11px] text-foreground-500">{plan.regular.new ? "The new batch keeps this one trainer and room for all its units (change them later from the batch)." : "The batch’s current room and trainer are kept when free; a change applies to the batch’s classes from this start."}</p>
+      <p className="mt-1.5 text-[11px] text-foreground-500">{plan.regular.new ? `${reg.grid ? "Free in every box picked on the week grid (12 weeks checked). " : ""}The new batch keeps this one trainer and room for all its units (change them later from the batch).` : "The batch’s current room and trainer are kept when free; a change applies to the batch’s classes from this start."}</p>
     </Card>
   </section>;
 }

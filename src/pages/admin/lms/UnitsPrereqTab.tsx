@@ -365,6 +365,10 @@ const SW = 34; // px per week on the mini timeline
 function MoveDrawer({ courseId, side, row, view, onClose }: { courseId: string; side: "coe" | "voe"; row: Row; view: View; onClose: () => void }) {
   const orig = toN(row.start);
   const [us, setUs] = useState(orig);
+  // MASTER-UNIT-END (owner 2026-12-13: "Allow unit start or end date to be changed"): a chosen end (null = laid by its hours); it moves
+  // with the start, and the server refuses an end before the unit's hours are covered.
+  // rule-policy: technical master-unit-end 2026-12-13 owner (MASTER-UNIT-END): a unit's end can be moved later, never below its hours; no configurable value.
+  const [endAt, setEndAt] = useState<number | null>(null);
   const [mode, setMode] = useState<"this" | "later">("this");
   const [notify, setNotify] = useState(true);
   const [check, setCheck] = useState<Check | null>(null);
@@ -381,21 +385,21 @@ function MoveDrawer({ courseId, side, row, view, onClose }: { courseId: string; 
   const pickable = useCallback((n: number) => isoDow(n) === 0 && n > today && !breakOf(n) && holOf(n)?.status !== "confirmed", [today, breakOf, holOf]);
   // rule-policy: technical units-prereq-tab 2026-12-12 owner (UNITS-PREREQ-TAB): the panel moves within a year either way; the server checks every move; no configurable value.
   const clamp = (n: number) => Math.min(orig + 52 * 7, Math.max(orig - 52 * 7, n));
-  const move = (n: number) => { setUs(clamp(mondayOf(n))); setDone(""); };
+  const move = (n: number) => { const next = clamp(mondayOf(n)); setEndAt((e) => (e == null ? e : e + (next - us))); setUs(next); setDone(""); };
 
   // the server's check (and the PreReq laid by the rule), shown live
   useEffect(() => {
     let live = true;
     setChecking(true);
     const t = window.setTimeout(() => {
-      void supabase.rpc("master_unit_move_check", { p_course: courseId, p_side: side, p_start: row.start, p_new: toS(us), p_mode: mode }).then(({ data, error: e }) => {
+      void supabase.rpc("master_unit_move_check", { p_course: courseId, p_side: side, p_start: row.start, p_new: toS(us), p_mode: mode, p_new_end: endAt == null ? null : toS(endAt) }).then(({ data, error: e }) => {
         if (!live) return;
         setChecking(false);
         if (e) { setError(e.message); setCheck(null); } else { setError(""); setCheck(data as Check); }
       });
     }, 250);
     return () => { live = false; window.clearTimeout(t); };
-  }, [courseId, side, row.start, us, mode]);
+  }, [courseId, side, row.start, us, mode, endAt]);
   useEffect(() => { const d = dt(us); const m = Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), 1) / DAY; setMonthAt((a) => (m < a || m >= a + 85 ? Date.UTC(d.getUTCFullYear(), d.getUTCMonth() - 1, 1) / DAY : a)); }, [us]);
 
   const shiftW = Math.round((us - orig) / 7);
@@ -403,12 +407,12 @@ function MoveDrawer({ courseId, side, row, view, onClose }: { courseId: string; 
   const newEnd = mine.length ? toS(Math.max(...mine.map((u) => toN(u.newEnd)))) : toS(toN(row.end) + (us - orig));
   const preS = check?.prereqStart ? toN(check.prereqStart) : null;
   const preE = check?.prereqEnd ? toN(check.prereqEnd) : null;
-  const unchanged = us === orig;
+  const unchanged = us === orig && (endAt == null || endAt === toN(row.end));
   const canSave = !!check?.ok && !unchanged && !checking && !saving;
 
   const save = async () => {
     setSaving(true); setError("");
-    const { data, error: e } = await supabase.rpc("master_unit_move", { p_course: courseId, p_side: side, p_start: row.start, p_new: toS(us), p_mode: mode, p_notify: notify && (check?.students ?? 0) > 0 });
+    const { data, error: e } = await supabase.rpc("master_unit_move", { p_course: courseId, p_side: side, p_start: row.start, p_new: toS(us), p_mode: mode, p_notify: notify && (check?.students ?? 0) > 0, p_new_end: endAt == null ? null : toS(endAt) });
     setSaving(false);
     if (e) { setError(e.message); return; }
     const r = data as { moved: number; emails: number };
@@ -431,7 +435,7 @@ function MoveDrawer({ courseId, side, row, view, onClose }: { courseId: string; 
   return <Drawer title={`Change dates: ${codes}`} onClose={onClose} width="wide" testId="master-move-drawer"
     actions={<div className="flex w-full flex-wrap items-center justify-end gap-2">
       <button type="button" className={`${btn} min-h-11 text-sm`} onClick={onClose}>Cancel</button>
-      <button type="button" className={btnPrimary} disabled={!canSave} onClick={() => void save()}>{saving ? "Saving…" : unchanged ? "Pick a new start" : checking ? "Checking…" : `Save new dates`}</button>
+      <button type="button" className={btnPrimary} disabled={!canSave} onClick={() => void save()}>{saving ? "Saving…" : unchanged ? "Pick a new start or end" : checking ? "Checking…" : `Save new dates`}</button>
     </div>}>
     <div className="space-y-5 text-sm">
       <p className="text-foreground-600"><span className="font-semibold text-foreground-900">{side === "coe" ? "CoE" : "VoE"} · Cycle {row.cycle}.</span> Pick the Monday {codes} starts. The PreReq is never edited by hand: it is laid again from the new start (only its hours, ending before the unit starts).</p>
@@ -497,6 +501,14 @@ function MoveDrawer({ courseId, side, row, view, onClose }: { courseId: string; 
               </div>
             </div>; })}
         </div>
+      </section>
+      <section aria-label={`${codes} end`} className="flex flex-wrap items-end gap-3 rounded-xl border border-background-200 p-4">
+        <label className="text-sm font-semibold text-foreground-900">End date
+          <input type="date" value={endAt == null ? newEnd : toS(endAt)} min={toS(us)} data-testid="master-move-end"
+            onChange={(e) => { if (e.target.value) { setEndAt(toN(e.target.value)); setDone(""); } }}
+            className="mt-1 block h-11 rounded-lg border border-background-300 bg-background-50 px-2 font-normal" /></label>
+        {endAt != null ? <button type="button" className={`${btn} min-h-11`} onClick={() => setEndAt(null)}>Back to the end its hours need</button> : null}
+        <p className="basis-full text-xs text-foreground-600">Later than its hours need = more time for {codes}. It cannot end earlier than its hours need. With &ldquo;Move this unit and every later unit&rdquo; the later units and their PreReq runs move too.</p>
       </section>
       <div className="grid gap-3 sm:grid-cols-2">
         <Fact label={`${codes}, new dates`} value={fmtRange(toS(us), newEnd)} />

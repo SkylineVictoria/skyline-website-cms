@@ -33,7 +33,7 @@ const sel = "rounded-md border border-background-300 bg-white px-1.5 py-1 text-x
 /** The trainer / room block for the Room and trainer step (DAY-STAFF): the trainers and rooms tapped on the boxes (each free in its own box);
  *  the batch's own trainer and room are the ones tapped most; each class keeps its box's (placement_save). */
 function dayBlock(picked: string[], at: (k: string) => Slot | undefined, tPick: Record<string, string>, rPick: Record<string, string>): ResBlock | null {
-  if (!picked.length) return null;
+  if (!picked.length || picked.some((k) => !at(k))) return null;
   const list = (pick: Record<string, string>, of: (s: Slot) => Res[]) => {
     const count = new Map<string, number>();
     for (const k of picked) count.set(pick[k], (count.get(pick[k]) ?? 0) + 1);
@@ -43,7 +43,10 @@ function dayBlock(picked: string[], at: (k: string) => Slot | undefined, tPick: 
   };
   const trainers = list(tPick, (s) => s.trainers), rooms = list(rPick, (s) => s.rooms);
   return { classes: picked.length, currentRoom: null, currentTrainer: null, proposedRoom: rooms[0]?.id ?? null, proposedTrainer: trainers[0]?.id ?? null,
-    noCourseTrainer: !trainers.length, rooms, trainers, grid: true, perDay: true };
+    noCourseTrainer: !trainers.length, rooms, trainers, grid: true, perDay: true,
+    // DAY-STAFF-EDIT: every picked box's choices, for changing a day in the Room and trainer step
+    days: picked.map((k) => { const s = at(k) as Slot; const o = (r: Res) => ({ id: r.id, name: r.name, free: r.free, why: r.why });
+      return { weekday: s.weekday, start: s.start, trainers: s.trainers.map(o), rooms: s.rooms.filter((r) => r.kind !== "practical").map(o) }; }) };
 }
 
 export default function NewBatchSlotGrid({ courseId, side, week, onChange, onStaff, disabled = false, from = "", testId = "new-batch-grid" }: {
@@ -171,8 +174,8 @@ export default function NewBatchSlotGrid({ courseId, side, week, onChange, onSta
   const resName = new Map<string, string>((answer.slots ?? []).flatMap((x) => [...x.trainers, ...x.rooms].map((o) => [o.id, o.name] as [string, string])));
   // step 2: the week grid
   return <div className="space-y-2" data-testid={testId}>
-    <p className="text-xs text-foreground-600">Tap a trainer&rsquo;s green tick and a room&rsquo;s green tick for each class day; a day counts once it has both (free there for 12 weeks
-      {answer.from ? ` from ${new Date(`${answer.from}T00:00:00Z`).toLocaleDateString("en-AU", { day: "numeric", month: "short", year: "numeric", timeZone: "UTC" })}` : ""}). Tap a red cross to see why it is busy.</p>
+    {/* CLEAR-INFO (owner 2026-12-13: "clear unwanted info"): one short line; the legend under the grid explains the colours. */}
+    <p className="text-xs text-foreground-600">Tap a trainer and a room for each class day.</p>
     <div className="flex flex-wrap items-center gap-2 text-xs">
       <label className="inline-flex items-center gap-1.5 font-semibold text-foreground-700">Class length
         <select value={len} disabled={disabled} onChange={(e) => { lenSet.current = true; setLen(Number(e.target.value)); }} className={sel} data-testid={`${testId}-len`}>
@@ -251,7 +254,6 @@ export default function NewBatchSlotGrid({ courseId, side, week, onChange, onSta
       </div>;
     })()}
     {error ? <p role="alert" className="text-xs font-semibold text-red-700">{error}</p> : null}
-    {hours != null && total !== hours ? <p className="text-xs text-foreground-600">Pick days with a trainer and a room adding up to {hours} h a week.</p> : null}
     <button type="button" onClick={() => setByHand(true)} disabled={disabled} className="text-xs font-semibold text-primary-700 hover:underline" data-testid={`${testId}-by-hand`}>
       <i className="ri-edit-line mr-1" aria-hidden="true" />Type the times instead (other lengths or times)</button>
     {drawers}

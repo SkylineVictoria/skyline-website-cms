@@ -3492,6 +3492,41 @@ begin
  select min(x.session_date) f, max(x.session_date) l into r from public.prereq_run_sessions(cW, 'coe', date '2031-03-17', null) x;
  perform pg_temp.chk('prereq-right-before', 'the PreReq run ends on the last teaching day before the unit start (Fri 14 Mar 2031) and starts on Fri 7 Mar',
   r.l = date '2031-03-14' and r.f = date '2031-03-07', row_to_json(r)::text);
+ -- PREREQ-START-EDIT (owner 2026-12-13: "allow prereq date to be changed from here"): an Admin picks the day a PreReq run starts for one
+ -- unit start; the checks refuse a day without a class, a holiday, a run that would not end before the unit start; reason required
+ perform set_config('request.jwt.claims', json_build_object('sub', 'ce000000-0000-0000-0000-0000000000d1', 'role', 'authenticated')::text, true);
+ insert into public.course_coe_timetables(course_id, start_date) values (cW, date '2031-03-17') on conflict do nothing;
+ insert into public.course_coe_units(course_id, cycle, unit_id, weeks, sort, start_date, end_date) values (cW, 1, uQ, 1, 1, date '2031-03-17', date '2031-03-23');
+ select min(m.start_date) into v_end from public.master_side_rows(cW, 'coe') m;
+ v := public.prereq_run_start_check(cW, 'coe', v_end, null);
+ perform pg_temp.chk('prereq-start-edit', 'the check shows the automatic run, ending before the unit start, with a day calendar',
+  (v->>'ok')::boolean and (v->'run'->>'start') = (v->'auto'->>'start') and (v->'run'->>'end')::date < v_end and jsonb_array_length(v->'days') >= 7
+  and exists (select 1 from jsonb_array_elements(v->'days') x where (x->>'holiday') = 'ZZ WHO holiday'), left(v::text, 400));
+ v := public.prereq_run_start_check(cW, 'coe', v_end, (v->'auto'->>'start')::date - 6);
+ perform pg_temp.chk('prereq-start-edit', 'a weekend day is refused (no PreReq class)', not (v->>'ok')::boolean and (v->'problems'->>0) like '%has no PreReq class%', v->>'problems');
+ v := public.prereq_run_start_check(cW, 'coe', v_end, date '2031-03-10');
+ perform pg_temp.chk('prereq-start-edit', 'a public holiday is refused', not (v->>'ok')::boolean and (v->>'problems') like '%ZZ WHO holiday (public holiday)%', v->>'problems');
+ v := public.prereq_run_start_check(cW, 'coe', v_end, v_end - 3);
+ perform pg_temp.chk('prereq-start-edit', 'a run that would not end before the unit start is refused', not (v->>'ok')::boolean and (v->>'problems') like '%not before the unit start%', v->>'problems');
+ begin perform public.prereq_run_start_set(cW, 'coe', v_end, date '2031-02-28', ' '); t := 'saved'; exception when others then t := sqlstate; end;
+ perform pg_temp.chk('prereq-start-edit', 'a change without a reason is refused (23514)', t = '23514', t);
+ v := public.prereq_run_start_set(cW, 'coe', v_end, date '2031-02-28', 'ZZ earlier start');
+ select min(x.session_date) f, max(x.session_date) l, sum(x.hours) h into r from public.prereq_run_sessions(cW, 'coe', v_end, null) x;
+ perform pg_temp.chk('prereq-start-edit', 'the chosen day is kept and the rule lays the run forwards from it (same hours)',
+  (v->>'saved')::boolean and r.f = date '2031-02-28' and r.h = 20 and r.l < v_end
+  and exists (select 1 from public.prereq_run_starts s where s.course_id = cW and s.calendar = 'coe' and s.unit_start = v_end and s.reason = 'ZZ earlier start')
+  and exists (select 1 from public.lms_audit_log a where a.action = 'prereq_run_start_set' and a.entity_id = cW), row_to_json(r)::text);
+ v := public.prereq_run_start_set(cW, 'coe', v_end, null, 'ZZ back to automatic');
+ select min(x.session_date) f into r from public.prereq_run_sessions(cW, 'coe', v_end, null) x;
+ perform pg_temp.chk('prereq-start-edit', 'back to automatic: the row goes and the run is the automatic one again',
+  not exists (select 1 from public.prereq_run_starts s where s.course_id = cW and s.unit_start = v_end) and r.f = (v->'auto'->>'start')::date, row_to_json(r)::text);
+ perform public.prereq_run_start_set(cW, 'coe', v_end, date '2031-02-28', 'ZZ again');
+ delete from public.course_coe_units where course_id = cW;
+ perform pg_temp.chk('prereq-start-edit', 'a chosen day goes when its unit start leaves the master calendar',
+  not exists (select 1 from public.prereq_run_starts s where s.course_id = cW));
+ perform set_config('request.jwt.claims', '', true);
+ begin perform public.prereq_run_start_set(cW, 'coe', date '2031-03-17', date '2031-02-28', 'ZZ not admin'); t := 'saved'; exception when others then t := sqlstate; end;
+ perform pg_temp.chk('prereq-start-edit', 'only an Admin or RTO Manager can change PreReq dates (42501)', t = '42501', t);
  perform pg_temp.chk('weekly-hours-only', 'the hours a week: CoE and CoE PreReq 20, VoE and VoE PreReq the course''s VoE hours',
   public.course_weekly_hours(cW, 'coe') = 20 and public.course_weekly_hours(cW, 'coe_prereq') = 20 and public.course_weekly_hours(cW, 'voe') = 40 and public.course_weekly_hours(cW, 'voe_prereq') = 40);
  -- retired: the master weekly calendar

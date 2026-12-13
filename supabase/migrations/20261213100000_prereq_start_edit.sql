@@ -32,6 +32,7 @@ alter table public.prereq_run_starts enable row level security;
 create policy prereq_run_starts_staff_read on public.prereq_run_starts for select to authenticated using (coalesce(public.cms_is_staff(), false));
 revoke all on public.prereq_run_starts from anon;
 revoke insert, update, delete on public.prereq_run_starts from authenticated;
+select public.admin_view_attach('public.prereq_run_starts');
 
 -- a chosen start goes when its unit start leaves the master calendar (moved or removed)
 create or replace function public.prereq_run_starts_follow() returns trigger

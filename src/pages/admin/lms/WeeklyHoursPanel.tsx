@@ -3,7 +3,7 @@
 // This panel shows (and for VoE sets) the hours a week, and offers to re-lay the master dates with the holiday rule: every unit gets its
 // full hours, a public holiday or term-break day takes that day's share, and every moved start is listed for staff to check before saving.
 // rule-policy: technical weekly-hours-only 2026-12-12 owner (WEEKLY-HOURS-ONLY): hours a week and the master re-lay; limits from lms.coe_weekly_study_hours / lms.voe_weekly_study_hours.
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { supabase } from "@/pages/admin/lib/supabase";
 import { useDataChanged } from "@/lib/liveData";
 import { LOAD_HOURS, shortDate } from "@/pages/admin/lib/rto";
@@ -14,7 +14,6 @@ interface Preview { applied: boolean; moved: Moved[]; canApply: boolean; holiday
 
 export default function WeeklyHoursPanel({ courseId, side }: { courseId: string; side: "coe" | "voe" }) {
   const [hours, setHours] = useState<number | null>(null);
-  const [draft, setDraft] = useState("");
   // the server checks the limit (lms.voe_weekly_study_hours); this is the same default for the form
   const max = LOAD_HOURS.voe;
   const [preview, setPreview] = useState<Preview | null>(null);
@@ -30,23 +29,21 @@ export default function WeeklyHoursPanel({ courseId, side }: { courseId: string;
     ]);
     if (h.error || p.error) { setError((h.error ?? p.error)?.message ?? "The hours a week could not be loaded."); return; }
     const value = h.data == null ? null : Number(h.data);
-    setHours(value); setDraft(value == null ? "" : String(value)); setPreview(p.data as Preview);
+    setHours(value); setPreview(p.data as Preview);
     setError("");
   }, [courseId, side]);
   useEffect(() => { void load(); }, [load]);
   useDataChanged(load);
 
-  const saveHours = async () => {
-    const value = Number(draft);
-    if (!(value > 0) || value > max) { setError(`VoE hours a week must be more than 0 and at most ${max} hours.`); return; }
-    setBusy(true); setError(""); setNotice("");
-    const { data, error: e } = await supabase.rpc("course_voe_hours_set", { p_course: courseId, p_hours: value });
-    setBusy(false);
-    if (e) { setError(e.message); return; }
-    const moved = Number((data as { moved?: number } | null)?.moved ?? 0);
-    setNotice(`VoE hours a week saved: ${value} h.${moved ? ` ${moved} master unit date${moved === 1 ? "" : "s"} moved to match.` : ""}`);
-    await load();
-  };
+  // DEFAULT-HOURS (owner 2026-12-13: "Don't ask user for coe hours we all know coe is upto 20 hrs and voe is upto 40 hrs"): the hours are
+  // not asked; a course without its VoE hours gets the rule's 40 h saved once (Admin / RTO Manager).
+  // rule-policy: technical default-hours 2026-12-13 owner (DEFAULT-HOURS): VoE hours a week = lms.voe_weekly_study_hours, not asked; no configurable value.
+  const filling = useRef(false);
+  useEffect(() => {
+    if (side !== "voe" || hours !== null || !preview?.canApply || filling.current) return;
+    filling.current = true;
+    void supabase.rpc("course_voe_hours_set", { p_course: courseId, p_hours: max }).then(({ error: e }) => { if (e) setError(e.message); else void load(); });
+  }, [side, hours, preview, courseId, max, load]);
   const apply = async () => {
     setBusy(true); setError(""); setNotice("");
     const { data, error: e } = await supabase.rpc("master_relay_apply", { p_course: courseId });
@@ -63,18 +60,9 @@ export default function WeeklyHoursPanel({ courseId, side }: { courseId: string;
   return <div className="space-y-2 rounded-lg border border-background-200 bg-background-100/60 p-3 text-sm" data-testid="weekly-hours-panel">
     <div className="flex flex-wrap items-center gap-3">
       <span className="font-semibold text-foreground-900">Hours a week</span>
-      {side === "coe" ? <span><b>{hours ?? 20} h</b> <span className="text-foreground-500">(CoE, fixed)</span></span>
-        : <label className="inline-flex items-center gap-2">
-          <input type="number" min={0.5} max={max} step={0.5} value={draft} disabled={!canEdit || busy} aria-label="VoE hours a week"
-            onChange={(e) => setDraft(e.target.value)} className="w-20 rounded-lg border border-background-300 bg-white px-2 py-1 text-sm" />
-          <span className="text-foreground-500">h (VoE, at most {max} h)</span>
-          <button type="button" disabled={!canEdit || busy || draft === "" || Number(draft) === hours} onClick={() => void saveHours()}
-            title={canEdit ? undefined : "Only an Admin or RTO Manager can change the hours a week."}
-            className="rounded-lg bg-primary-600 px-3 py-1 text-sm font-semibold text-white hover:bg-primary-700 disabled:opacity-50">Save</button>
-        </label>}
+      <span><b>{hours ?? (side === "coe" ? 20 : max)} h</b> <span className="text-foreground-500">({side === "coe" ? "CoE" : "VoE"}, up to {side === "coe" ? 20 : max} h)</span></span>
       <span className="text-xs text-foreground-500">Class days and times are set on each batch.</span>
     </div>
-    {side === "voe" && hours == null ? <p className="text-xs font-semibold text-amber-800">Set the VoE hours a week: the VoE unit lengths and batches follow it.</p> : null}
     {preview && preview.holidaysUntil ? <p className="text-xs text-foreground-600">Public holidays are loaded until {shortDate(preview.holidaysUntil)}: unit dates after that may still move when the next year&rsquo;s holidays are added.</p>
       : preview ? <p className="text-xs font-semibold text-amber-800">No public holidays are loaded: unit dates may still move once they are.</p> : null}
     {preview?.review.length ? <p className="text-xs font-semibold text-amber-800">Holidays still to confirm (not counted yet): {preview.review.map((r) => `${r.name} ${shortDate(r.date)}`).join(", ")}.</p> : null}

@@ -5,9 +5,9 @@
 // EXTRAS-TABS (owner 2026-12-08: "seems clutter, fix the view of adding fees, trainer and room"): one part at a time in tabs.
 // EXTRAS-TIDY (owner 2026-12-08: "fees, trainers and location screen seems clutter, fix it"): a short title, labelled step chips, one short
 // hint, no repeated intros inside the parts, and a light footer (Back steps through the parts, then to Hours).
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { useDataChanged } from "@/lib/liveData";
-import { courseHasTuitionFee } from "@/pages/admin/lib/rto";
+import { courseHasTuitionFee, fillDefaultFees, money } from "@/pages/admin/lib/rto";
 import { Button, Modal } from "@/pages/admin/components/ui";
 import CourseFeesPage from "@/pages/admin/CourseFeesPage";
 import PaymentOptions from "@/pages/admin/finance/CourseInstalments";
@@ -32,9 +32,23 @@ export default function CourseExtrasStep({ courseId, courseCode, stepLabel, onCl
   const [hasFee, setHasFee] = useState<boolean | null>(null);
   const readFee = useCallback(() => { void courseHasTuitionFee(courseId).then(setHasFee); }, [courseId]);
   useEffect(readFee, [readFee]);
+  // DEFAULT-FEES (owner 2026-12-13: "insert default fees ... so user don't get stopped in wizard"): a course with no tuition fee gets the
+  // default fees saved once when this step opens; staff change them here or on the Fees tab.
+  // rule-policy: technical default-fees 2026-12-13 owner (DEFAULT-FEES): default fees saved when the step opens without a tuition fee; no configurable value.
+  const [filled, setFilled] = useState("");
+  const [fillError, setFillError] = useState("");
+  const tried = useRef(false);
+  useEffect(() => {
+    if (hasFee !== false || tried.current) return;
+    tried.current = true;
+    void fillDefaultFees(courseId).then((r) => {
+      if (r) setFilled(`Default fees filled in: tuition ${money(r.tuitionCents)} (${r.hours} hours at ${r.basis}) and the usual non-tuition fees. Change any of them below.`);
+      readFee();
+    }).catch((e: unknown) => setFillError(e instanceof Error ? e.message : "The default fees were not saved."));
+  }, [hasFee, courseId, readFee]);
   useDataChanged(readFee);
   const feeMissing = hasFee !== true;
-  const feeHint = hasFee === null ? "Checking the tuition fee…" : "Add the tuition fee (above $0) to go on.";
+  const feeHint = hasFee === null ? "Checking the tuition fee…" : !tried.current || (!filled && !fillError) ? "Filling in the default fees…" : "Add the tuition fee (above $0) to go on.";
   const nextPart = PARTS[at + 1], prevPart = PARTS[at - 1];
   return <Modal open keepOpen closable title={`${stepLabel} · ${courseCode}`} width="max-w-4xl" onClose={later ?? onClose}
     footer={<div className="flex items-center gap-2">
@@ -53,6 +67,8 @@ export default function CourseExtrasStep({ courseId, courseCode, stepLabel, onCl
           <span>{p.label}</span></button>)}
       </div>
       <p className="text-xs text-foreground-500"><i className={`${PARTS[at].icon} mr-1 text-primary-600`} aria-hidden="true" />{PARTS[at].hint} It saves on its own; change it later on the course page.</p>
+      {filled ? <p role="status" data-testid="extras-default-fees" className="rounded-md border border-green-200 bg-green-50 px-3 py-2 text-sm text-green-800">{filled}</p> : null}
+      {fillError ? <p role="alert" className="rounded-md border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-700">{fillError}</p> : null}
       <div role="tabpanel">
         {part === "fees" ? <CourseFeesPage courseId={courseId} />
           : <PaymentOptions fixedCourseId={courseId} compact />}

@@ -63,12 +63,8 @@ export default function QuickCalendarsSetup({ course, stepLabel, onDone, onDetai
   // any change before the batches are made.
   const [pane, setPane] = useState<"main" | typeof OFF_PANE | "schedule">(startOnSchedule ? "schedule" : "main");
   const [offChanged, setOffChanged] = useState(false);
-  const [voeHours, setVoeHours] = useState<string>("");
-  useEffect(() => {
-    let live = true;
-    void supabase.rpc("course_weekly_hours", { p_course: course.id, p_side: "voe" }).then(({ data }) => { if (live) setVoeHours(String(data ?? VOE_MAX_HOURS)); });
-    return () => { live = false; };
-  }, [course.id]);
+  // DEFAULT-HOURS (owner 2026-12-13: "Don't ask user for coe hours ... coe is upto 20 hrs and voe is upto 40 hrs"): not asked; VoE = the rule's 40 h.
+  const voeHours = String(VOE_MAX_HOURS);
   const voeNum = Number(voeHours);
   const voeBad = !(voeNum > 0) || voeNum > VOE_MAX_HOURS;
   const [error, setError] = useState("");
@@ -255,7 +251,6 @@ export default function QuickCalendarsSetup({ course, stepLabel, onDone, onDetai
       {/* REVIEW-CALENDARS (owner, 2026-12-01: "after the AI screen I can't open the master calendars; allow each screen going back"). */}
       {/* CHECK-AFTER-HOLIDAYS (owner, 2026-12-09: "remove this and move it after Holidays"): once the calendars exist, the master-calendar link shows on the holidays screen only. */}
       {!result ? <button type="button" className="text-sm font-semibold text-primary-700 hover:underline disabled:opacity-50" disabled={!!busy} onClick={() => onDetailed(start, cycles)}>{result ? "Check or change them: CoE master calendar ›" : "Set the calendars unit by unit instead"}</button> : null}
-      {voeBad && !result ? <span className="text-xs text-amber-800">Enter the VoE hours a week (up to {VOE_MAX_HOURS} h)</span> : null}
       {/* // rule-policy: technical master-plan-years 2026-12-09 owner (CYCLES-THAT-FIT): wording only, no configurable value. */}
       {result && pane === "schedule" ? <Button icon="ri-check-line" disabled={!!busy || voeBad} onClick={() => void finish()}>{finishLabel}</Button>
         : result && pane === OFF_PANE ? <Button icon="ri-arrow-right-line" disabled={!!busy || voeBad} onClick={() => void finishAfterBreaks(() => setPane("schedule"))}>Next: unit schedule</Button>
@@ -314,16 +309,6 @@ export default function QuickCalendarsSetup({ course, stepLabel, onDone, onDetai
         {/* // rule-policy: technical batch-at-first-student 2026-12-11 owner (BATCH-AT-FIRST-STUDENT): batch made with its first student, trainer and room picked then; no configurable value. */}
         <p className="font-semibold">The course was not made ready: change the days or times below, then press Finish again.</p>
         <ul className="mt-1 list-disc space-y-0.5 pl-5 text-xs">{clashes.map((c) => <li key={c}>{c}</li>)}</ul></div> : null}
-      <div className="rounded-xl border border-background-200 bg-white p-4" data-testid="setup-weekly-hours">
-        <h3 className="text-sm font-semibold text-foreground-800">Hours a week</h3>
-        <div className="mt-2 flex flex-wrap items-end gap-6 text-sm">
-          <p><span className="block text-[11px] font-semibold uppercase tracking-wide text-foreground-500">CoE</span><b>{fmtH(weeklyTarget("coe"))} h</b> <span className="text-xs text-foreground-500">fixed</span></p>
-          <label className="font-semibold text-foreground-800"><span className="block text-[11px] uppercase tracking-wide text-foreground-500">VoE</span>
-            <input type="number" min={0.5} max={VOE_MAX_HOURS} step={0.5} value={voeHours} disabled={!!busy} aria-label="VoE hours a week" onChange={(e) => setVoeHours(e.target.value)}
-              className="w-20 rounded-lg border border-background-300 bg-white px-2 py-1.5 text-sm font-normal" /> <span className="text-xs font-normal text-foreground-500">h, at most {VOE_MAX_HOURS}</span></label>
-        </div>
-        <p className="mt-2 text-xs text-foreground-500">Each unit is laid week by week by its hours; a public holiday or term-break day takes that day&rsquo;s share, so every unit still gets its full hours. Class days and times are entered on each batch when it is made with its first student{hasPrereq ? "; a PreReq run starts just before its unit, in its own batch" : ""}.</p>
-      </div>
       {notMonday ? <p role="alert" className="text-sm font-semibold text-red-700">Pick a Monday.</p> : null}
       {cyclesProblem ? <p role="alert" className="text-sm font-semibold text-red-700">{cyclesProblem}</p> : null}
       {busy ? <p role="status" className="text-sm text-foreground-600">{busy}</p> : null}

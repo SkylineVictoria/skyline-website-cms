@@ -9,7 +9,7 @@
 // extension days, laid out again by the database; VoE: the later units shift by the same days). Term breaks sit between the units by date,
 // and VoE units whose dates overlap are shown as one "running together" group. Both lists show the current cycle.
 // rule-policy: technical unit-schedule 2026-12-09 owner (SCHEDULE-DATES): editing of saved calendar dates; no configurable value.
-import { useEffect, useMemo, useState, type DragEvent } from "react";
+import { useEffect, useMemo, useRef, useState, type DragEvent } from "react";
 import { supabase } from "@/pages/admin/lib/supabase";
 import { shortDate } from "@/pages/admin/lib/rto";
 import { CyclesUnavailable, cyclesCall, rollCourseIntakes } from "@/pages/admin/lib/masterCycles";
@@ -23,6 +23,13 @@ interface Data {
   coeStart: string | null; coe: CoeRow[]; coeLast: string | null; coeCycles: number | null;
   voe: VoeRow[]; voeMethod: string; voeStart: string | null; voeCycles: number | null;
   pre: Partial<Record<"coe_prereq" | "voe_prereq", PreLine[]>>; breaks: Brk[];
+}
+/** The PreReq lines grouped into runs (one per cycle number of prereq_master_rows_auto), in date order. */
+function runsOf(lines: PreLine[]) {
+  const by = new Map<number, PreLine[]>();
+  for (const l of lines) by.set(l.cycle, [...(by.get(l.cycle) ?? []), l]);
+  return [...by.values()].map((ls) => { const start = ls.reduce((m, x) => (x.startDate < m ? x.startDate : m), ls[0].startDate); const end = ls.reduce((m, x) => (x.endDate > m ? x.endDate : m), "");
+    return { key: `${start}|${end}`, start, end, lines: [...ls].sort((a, b) => a.startDate.localeCompare(b.startDate)) }; }).sort((a, b) => a.start.localeCompare(b.start));
 }
 const NAMES: Record<MasterCalendar, string> = { coe: "Master CoE", voe: "Master VoE", coe_prereq: "CoE PreReq", voe_prereq: "VoE PreReq" };
 const ms = (d: string) => Date.parse(d + "T00:00:00Z");
@@ -69,6 +76,10 @@ export default function UnitSchedulePanel({ courseId, reloadKey, onChange, onReo
   const [over, setOver] = useState<string | null>(null);
   const [saving, setSaving] = useState("");
   const [mine, setMine] = useState(0);
+  // PREREQ-RUNS-SHOWN (owner 2026-12-13: "changing unit schedule is not changing prereq schedule"): the PreReq runs before the last
+  // reload, so a run that moved after a date change is marked; the list shows the runs still to come, not only the first one.
+  const prevRuns = useRef<Record<string, Set<string>>>({});
+  const shownRuns = useRef<Record<string, Set<string>>>({});
   // SCHEDULE-FOLD (owner 2026-12-09: "make CoE and VoE master expandable"): each list folds to one line; stacked, Master VoE under Master CoE.
   const [open, setOpen] = useState<{ coe: boolean; voe: boolean }>({ coe: false, voe: false });
   useEffect(() => {
@@ -236,11 +247,21 @@ export default function UnitSchedulePanel({ courseId, reloadKey, onChange, onReo
       </div>
     </div>
 
-    {pres.length ? <div className="grid gap-3 sm:grid-cols-2">{pres.map((c) => { const all = data.pre[c] ?? []; const first = Math.min(...all.map((x) => x.cycle)); const ls = all.filter((l) => l.cycle === first); return <div key={c} className="rounded-xl border border-background-200 bg-white px-4 py-3">
+    {pres.length ? <p className="text-xs text-foreground-500" data-testid="unit-schedule-prereq-note">Each unit start has its own PreReq run, laid before it: change a unit&rsquo;s dates above and the PreReq run before it moves with it.</p> : null}
+    {pres.length ? <div className="grid gap-3 sm:grid-cols-2">{pres.map((c) => { const runs = runsOf(data.pre[c] ?? []); const t = today(); const ahead = runs.filter((r) => r.end >= t);
+      // rule-policy: technical prereq-runs-shown 2026-12-13 owner (PREREQ-RUNS-SHOWN): the next few runs shown, the rest counted; no configurable value.
+      const list = (ahead.length ? ahead : runs.slice(-1)).slice(0, 4); const before = prevRuns.current[c]; const now = new Set(runs.map((r) => r.key));
+      if (shownRuns.current[c] && [...shownRuns.current[c]].join("|") !== [...now].join("|")) prevRuns.current[c] = shownRuns.current[c];
+      shownRuns.current[c] = now;
+      return <div key={c} className="rounded-xl border border-background-200 bg-white px-4 py-3">
       <div className="mb-1.5 flex items-center gap-2"><h4 className="text-sm font-semibold text-foreground-900">{NAMES[c]}</h4>
         {/* // rule-policy: technical prereq-follows-regular 2026-12-12 owner (PREREQ-FOLLOWS-REGULAR): "Admin can't change prereq batch time"; no configurable value. */}
         <span className="ml-auto text-xs text-foreground-500" data-testid={`unit-schedule-follows-${c}`}>Follows the units</span></div>
-      <ul className="space-y-1 text-sm">{ls.map((l, i) => <li key={`${l.code}-${i}`} className="flex flex-wrap items-center gap-x-2"><b className="font-semibold">{l.code}</b><span className="text-foreground-700">{shortDate(l.startDate)} → {shortDate(l.endDate)}</span></li>)}</ul>
+      <ul className="space-y-2 text-sm">{list.map((r) => { const movedRun = !!before && !before.has(r.key); return <li key={r.key} data-testid={`unit-schedule-run-${c}`} className={"rounded-lg px-2 py-1.5 " + (movedRun ? "bg-green-50 ring-1 ring-green-200" : "bg-background-50")}>
+        <div className="flex flex-wrap items-center gap-x-2 text-xs font-semibold text-foreground-800">{shortDate(r.start)} → {shortDate(r.end)}{movedRun ? <span className="rounded-full bg-green-100 px-2 py-0.5 text-[11px] text-green-800" data-testid="unit-schedule-run-moved">Moved</span> : null}</div>
+        {r.lines.map((l, i) => <div key={`${l.code}-${i}`} className="flex flex-wrap items-center gap-x-2 text-xs"><b className="font-semibold">{l.code}</b><span className="text-foreground-700">{shortDate(l.startDate)} → {shortDate(l.endDate)}</span></div>)}
+      </li>; })}</ul>
+      {runs.length > list.length ? <p className="mt-1.5 text-[11px] text-foreground-500">{runs.length} runs in the plan; {ahead.length > list.length ? `${ahead.length - list.length} more to come.` : "the earlier ones are finished."}</p> : null}
     </div>; })}</div> : null}
   </section>;
 }

@@ -40,9 +40,30 @@ function useTip(tips: string[]): string {
   return tips[i % Math.max(1, tips.length)] ?? "";
 }
 
+/** Messages that fit what is being done, picked from the words of the label (wizard steps: plan, calendars, fees, units, saving). */
+// rule-policy: technical loader-joy 2026-12-13 owner (LOADER-JOY): which friendly messages go with a wait, from its label; no configurable value.
+function tipsFor(label: string): string[] {
+  const l = label.toLowerCase();
+  if (/plan|cycle|master|calendar|relay|lay|fit/.test(l)) return ["Placing every unit week by week…", "Skipping term breaks and public holidays…", "Laying the PreReq runs before each start…", "Checking every cycle fits…", "Almost there…"];
+  if (/holiday|break/.test(l)) return ["Reading the school terms…", "Marking the public holidays…", "Moving units around the breaks…", "Almost there…"];
+  if (/fee|payment|instal/.test(l)) return ["Working out the fees…", "Lining up the payment plan…", "Almost there…"];
+  if (/unit|hours|training\.gov|qualification|import/.test(l)) return ["Reading the units…", "Adding up the hours…", "Checking the prerequisites…", "Almost there…"];
+  if (/live|ready|finish|check/.test(l)) return ["Checking every step is done…", "Getting the course ready for students…", "Almost there…"];
+  if (/sav|updat/.test(l)) return ["Saving your changes…", "Updating everything that depends on them…", "Almost there…"];
+  return TIPS;
+}
+
+/** Seconds since the wait began, shown once it passes a few seconds so a long wait still shows progress. */
+function useElapsed(): number {
+  const [n, setN] = useState(0);
+  useEffect(() => { const t = window.setInterval(() => setN((x) => x + 1), 1000); return () => window.clearInterval(t); }, []);
+  return n;
+}
+
 /** The brand loader: a gradient ring, a slower counter ring, a breathing centre, three dots and a sliding bar under the words. */
-function BrandLoader({ label, tips }: { label: string; tips: string[] }) {
-  const tip = useTip(tips);
+export function BrandLoader({ label, tips, note }: { label: string; tips?: string[]; note?: string }) {
+  const tip = useTip(tips ?? tipsFor(label));
+  const secs = useElapsed();
   return <div className="flex flex-col items-center gap-3 py-6 text-center" aria-hidden="true">
     <div className="relative h-14 w-14">
       <span className="loader-orbit absolute inset-0 rounded-full" style={{ background: "conic-gradient(from 0deg, transparent 0deg, oklch(var(--primary-500)) 300deg, transparent 360deg)", WebkitMask: "radial-gradient(farthest-side, transparent calc(100% - 5px), #000 calc(100% - 4px))", mask: "radial-gradient(farthest-side, transparent calc(100% - 5px), #000 calc(100% - 4px))" }} />
@@ -52,9 +73,11 @@ function BrandLoader({ label, tips }: { label: string; tips: string[] }) {
     <div className="space-y-1">
       <p className="text-sm font-semibold text-foreground-800">{label}</p>
       <p key={tip} className="loader-tip text-xs text-foreground-500">{tip}</p>
+      {note ? <p className="text-xs text-foreground-400">{note}</p> : null}
     </div>
     <span className="flex gap-1.5">{[0, 1, 2].map((d) => <span key={d} className="loader-dot h-1.5 w-1.5 rounded-full bg-primary-500" style={{ animationDelay: `${d * 0.15}s` }} />)}</span>
     <span className="relative block h-1 w-40 overflow-hidden rounded-full bg-primary-100"><span className="loader-bar absolute inset-y-0 left-0 w-2/5 rounded-full bg-gradient-to-r from-primary-300 via-primary-500 to-primary-300" /></span>
+    {secs >= 3 ? <span className="text-[11px] tabular-nums text-foreground-400">{secs} s</span> : null}
   </div>;
 }
 
@@ -77,7 +100,7 @@ export interface LoadingStateProps {
 }
 
 // rule-policy: technical loading-states 2026-12-03 owner (LOADING-STATES): loading skeleton or error while data loads; no configurable value.
-export default function LoadingState({ variant = "panel", rows, columns = 4, label = "Loading", tips = TIPS, delay = LOADING_DELAY_MS, className = "" }: LoadingStateProps) {
+export default function LoadingState({ variant = "panel", rows, columns = 4, label = "Loading", tips, delay = LOADING_DELAY_MS, className = "" }: LoadingStateProps) {
   const show = useDelayedShow(delay);
   const sr = <span className="sr-only">{label}</span>;
 

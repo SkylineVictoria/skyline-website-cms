@@ -1,5 +1,5 @@
 import { useOverlayRoot } from "@/router/recordDrawerCore";
-import LoadingState, { type LoadingVariant } from "@/components/ui/LoadingState";
+import LoadingState, { BrandLoader, type LoadingVariant } from "@/components/ui/LoadingState";
 import { Toast, ToastAction, ToastContext, useToast } from "./toastContext";
 import { ModalSideContext } from "./sidePopups";
 import {
@@ -445,11 +445,11 @@ export function Modal({
 // rule-policy: technical busy-cover 2026-12-12 owner (BUSY-COVER): a drawer that is working is covered; no configurable value.
 export function BusyCover({ label }: { label: string | boolean }) {
   // rule-policy: technical busy-cover 2026-12-12 owner (BUSY-COVER): a drawer that is working is covered; no configurable value.
-  return <div className="absolute inset-0 z-30 flex cursor-wait flex-col items-center justify-center gap-3 bg-background-50/95 px-6 text-center"
+  return <div className="modal-backdrop-in absolute inset-0 z-30 flex cursor-wait flex-col items-center justify-center gap-3 bg-background-50/95 px-6 text-center backdrop-blur-sm"
     role="status" aria-live="polite" data-testid="busy-cover" onClick={(e) => e.stopPropagation()}>
-    <i className="ri-loader-4-line animate-spin text-4xl text-primary-600" aria-hidden="true" />
-    <p className="text-base font-semibold text-foreground-950">{typeof label === "string" && label ? label : "Working on it…"}</p>
-    <p className="text-sm text-foreground-600">This takes a moment. The screen comes back when it is done.</p>
+    {/* LOADER-JOY (owner 2026-12-13: "put proper loaders on whole wizard"): the brand loader with messages that fit the work and a timer */}
+    <span className="sr-only">{typeof label === "string" && label ? label : "Working on it…"}</span>
+    <BrandLoader label={(typeof label === "string" && label ? label : "Working on it…").replace(/…$/, "")} note="The screen comes back when it is done." />
   </div>;
 }
 

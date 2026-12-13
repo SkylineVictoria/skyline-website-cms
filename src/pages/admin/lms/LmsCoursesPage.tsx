@@ -1,4 +1,4 @@
-import LoadingState from "@/components/ui/LoadingState";
+import LoadingState, { BrandLoader } from "@/components/ui/LoadingState";
 // rule-policy: technical soft-hold-ui 2026-12-07 owner (SOFT-HOLD-UI): tentative classes hold no room or trainer, so they count as free. No configurable value.
 import { withoutTentative } from "@/pages/admin/lib/tentative";
 import { courseHasTuitionFee, todayIso as softToday } from "@/pages/admin/lib/rto";
@@ -675,12 +675,10 @@ export default function LmsCoursesPage() {
           </ul>
         </>}
     </Modal>
-    {opening ? <div className="fixed inset-0 z-[200] flex cursor-wait items-center justify-center bg-black/40" role="alertdialog" aria-modal="true" aria-busy="true" aria-label={opening}
+    {opening ? <div className="modal-backdrop-in fixed inset-0 z-[200] flex cursor-wait items-center justify-center bg-black/40 backdrop-blur-sm" role="alertdialog" aria-modal="true" aria-busy="true" aria-label={opening}
       onClickCapture={(e) => { e.stopPropagation(); e.preventDefault(); }} onKeyDownCapture={(e) => { e.stopPropagation(); e.preventDefault(); }}>
-      <div className="w-[min(92vw,26rem)] rounded-xl bg-white p-5 text-center shadow-2xl">
-        <i className="ri-loader-4-line block animate-spin text-4xl text-primary-600" aria-hidden="true" />
-        <p className="mt-3 text-base font-semibold text-foreground-950">{opening}</p>
-        <p className="mt-1 text-sm text-foreground-600">Please wait: this can take a little while. Don't close the page or click again.</p>
+      <div className="modal-in w-[min(92vw,26rem)] rounded-2xl bg-white p-5 text-center shadow-2xl">
+        <BrandLoader label={opening.replace(/…$/, "")} note="Please wait here; no need to click again." />
       </div>
     </div> : null}
     {crmImport && canEdit ? <AxcelerateRecordImport kind="courses" startOpen onClose={() => setCrmImport(false)} onDone={() => setReloadKey(k => k + 1)} /> : null}

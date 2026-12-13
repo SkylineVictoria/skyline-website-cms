@@ -1,6 +1,7 @@
 // Add Unit: pick core and elective units from the course's current Training.gov.au release, or add an elective from
 // outside the qualification by its code. The selection is checked against the official packaging rules (the same check
 // the server runs before saving), and a unit's prerequisites can be read from training.gov.au.
+import { BrandLoader } from "@/components/ui/LoadingState";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { ruleText } from "@/lib/businessRules";
 import { Button, Modal } from "@/pages/admin/components/ui";
@@ -458,7 +459,7 @@ export default function AddUnitsFromTga({ course, units, onClose, onDone, nextSt
       <p>Training.gov.au content saved for {result.detailsSynced} units; elements, criteria and evidence for {result.elementsAdded}.</p>
       {result.rulesComplete === false ? <p className="text-amber-700">The electives on the course do not yet meet every packaging rule. Add the remaining units when ready.</p> : null}
       {result.detailsFailed ? <p className="text-amber-700">{result.detailsFailed} units could not be read from training.gov.au; use Sync on the course later.</p> : null}
-    </div> : !release && !error ? <p className="text-sm text-foreground-500">Reading {course.code} from Training.gov.au…</p> : release ? <div className="relative space-y-4">
+    </div> : !release && !error ? <div role="status" aria-live="polite"><BrandLoader label={`Reading ${course.code} from Training.gov.au`} tips={["Reading the qualification…", "Fetching the core and elective units…", "Checking the packaging rules…", "Almost there…"]} /></div> : release ? <div className="relative space-y-4">
       {choosing ? <div role="dialog" aria-label="How to select the electives" className="absolute inset-0 z-20 flex min-h-[320px] flex-col items-center justify-start gap-4 rounded-lg bg-background-50/95 px-4 pt-12 text-center backdrop-blur-sm">
         <p className="font-heading text-lg font-bold text-foreground-950">How do you want to select the elective units?</p>
         <p className="max-w-md text-sm text-foreground-600">Core units are added either way.{rules?.required ? ` ${release.code} needs ${rules.required} electives.` : ""}</p>

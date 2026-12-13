@@ -1,5 +1,6 @@
 import { useEffect, useState, type FormEvent, type ReactNode } from "react";
 import { supabase } from "@/pages/admin/lib/supabase";
+import { BrandLoader } from "@/components/ui/LoadingState";
 import { invokeTga, saveRegisterSnapshot } from "@/pages/admin/lib/tga";
 import UnitTgaList from "./UnitTgaList";
 import type { RtoUnit } from "@/pages/admin/lib/rto";
@@ -143,8 +144,7 @@ export function TrainingGovOverview({ courseId, courseCode, units }: { courseId:
   const heading = (icon: string, text: string, extra?: ReactNode) => <h3 className="flex items-center gap-2 border-b border-background-200 px-4 py-3 font-heading text-sm font-semibold text-foreground-900">
     <i className={icon + " text-primary-600"} aria-hidden="true" />{text}{extra}</h3>;
   if (!state || state.code !== code) return <div role="status" className="flex flex-col items-center gap-3 rounded-xl border border-background-200 bg-background-50 px-4 py-12 text-center">
-    <span className="h-8 w-8 animate-spin rounded-full border-2 border-primary-200 border-t-primary-600" aria-hidden="true" />
-    <span className="text-sm text-foreground-600">Loading {code} from Training.gov.au…</span></div>;
+    <BrandLoader label={`Loading ${code} from Training.gov.au`} tips={["Reading the qualification…", "Fetching its units…", "Adding up the nominal hours…", "Checking the prerequisites…", "Almost there…"]} /></div>;
   if (!state.review) return <div className="flex flex-col items-center gap-3 rounded-xl border border-background-200 bg-background-50 px-4 py-12 text-center">
     <span className="flex h-12 w-12 items-center justify-center rounded-2xl bg-primary-50 text-2xl text-primary-600"><i className="ri-government-line" aria-hidden="true" /></span>
     <span className="text-sm text-foreground-700">Training.gov.au did not answer in time.</span>

@@ -3007,16 +3007,6 @@ begin
 exception when others then perform pg_temp.chk('batch-at-first-student', 'scenario ran', false, sqlerrm);
 end $baf$;
 
--- CE-TAP (owner 2026-12-03): TAP lines the suite runner counts (staff-lab.mjs sql: "1..N", "ok", "not ok"); a NOT RUN scenario is a
--- "#" line, outside the plan, so it is reported but never counted as passed or failed.
-create temp table ce_tap as
- select row_number() over (order by n) as k, r.* from ce_results r where r.name not like 'NOT RUN:%';
-select '1..' || count(*) from ce_tap;
-select case when ok then 'ok ' else 'not ok ' end || k || ' - ' || scenario || ': ' || name
-       || case when not ok and detail is not null then E'\n# ' || replace(left(detail, 300), E'\n', ' ') else '' end
-  from ce_tap order by k;
-select '# ' || scenario || ': ' || name || coalesce(' (' || detail || ')', '') from ce_results where name like 'NOT RUN:%' order by n;
-select '# passed ' || count(*) filter (where ok) || ', failed ' || count(*) filter (where not ok) || ' of ' || count(*) from ce_tap;
 -- BATCH-CHANGE-STUDENT (owner 2026-12-06, 20261206060000): an Admin moves a student to another batch of the same kind, course and calendar.
 do $bc$ declare d text; begin
  d := pg_get_functiondef('public.batch_change_student(uuid,uuid,uuid,text)'::regprocedure);
@@ -3545,6 +3535,17 @@ begin
   pg_get_functiondef('public.intake_enrol_student(uuid,uuid,date,date,text,uuid,uuid)'::regprocedure) like '%s.group_id in (select y.id from public.cohort_groups y where y.course_id = g.course_id%');
 exception when others then perform pg_temp.chk('weekly-hours-only', 'scenario ran', false, sqlerrm);
 end $who$;
+
+-- CE-TAP (owner 2026-12-03; at the end of the file since 2026-12-13 so every scenario counts): TAP lines the suite runner counts (staff-lab.mjs sql: "1..N", "ok", "not ok"); a NOT RUN scenario is a
+-- "#" line, outside the plan, so it is reported but never counted as passed or failed.
+create temp table ce_tap as
+ select row_number() over (order by n) as k, r.* from ce_results r where r.name not like 'NOT RUN:%';
+select '1..' || count(*) from ce_tap;
+select case when ok then 'ok ' else 'not ok ' end || k || ' - ' || scenario || ': ' || name
+       || case when not ok and detail is not null then E'\n# ' || replace(left(detail, 300), E'\n', ' ') else '' end
+  from ce_tap order by k;
+select '# ' || scenario || ': ' || name || coalesce(' (' || detail || ')', '') from ce_results where name like 'NOT RUN:%' order by n;
+select '# passed ' || count(*) filter (where ok) || ', failed ' || count(*) filter (where not ok) || ' of ' || count(*) from ce_tap;
 
 do $report$ begin if current_setting('skyline.suite_report', true) = 'raise' then
   raise exception 'SUITE passed=% failed=% :: %', (select count(*) filter (where ok) from ce_results), (select count(*) filter (where not ok) from ce_results),

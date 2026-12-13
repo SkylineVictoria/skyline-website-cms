@@ -127,52 +127,64 @@ export function UnitsStep({ plan, busy, onStart, batchPicker, studentReg }: { pl
   </section>;
 }
 
-function ResPick({ label, kind, block, value, onPick, busy, testid }: { label: string; kind: "room" | "trainer"; block: ResBlock; value: string | null; onPick: (v: string | null) => void; busy: boolean; testid: string }) {
+// ROOM-TRAINER-TIDY (owner 2026-12-13: "assign trainer and room look clutter"): one line per pick (label, the free choices only, a Free tag);
+// busy ones and why fold under "Show busy ones" on the card.
+// rule-policy: technical room-trainer-tidy 2026-12-13 owner (ROOM-TRAINER-TIDY): layout only; the same picks and checks; no configurable value.
+function ResPick({ label, kind, block, value, onPick, busy, testid, showBusy }: { label: string; kind: "room" | "trainer"; block: ResBlock; value: string | null; onPick: (v: string | null) => void; busy: boolean; testid: string; showBusy: boolean }) {
   const list = kind === "room" ? block.rooms : block.trainers;
-  const none = kind === "room" ? "No room free – will show in Needs attention" : "No trainer free – will show in Needs attention";
+  const free = (o: ResBlock["rooms"][number]) => o.busy === 0 || o.current;
+  const shown = list.filter((o) => free(o) || showBusy || o.id === value);
+  const none = kind === "room" ? "No room free" : "No trainer free";
   return <div className="min-w-0">
-    <label className="text-xs font-semibold text-foreground-700">{label}
-      <select value={value ?? ""} disabled={busy || !block.classes} onChange={(e) => onPick(e.target.value || null)} data-testid={testid}
-        className="mt-1 block w-full rounded-lg border border-background-300 bg-white px-2.5 py-2 text-sm font-normal">
+    <div className="grid grid-cols-[4.5rem_minmax(0,1fr)_auto] items-center gap-2">
+      <span className="text-xs font-semibold text-foreground-600">{label}</span>
+      <select value={value ?? ""} aria-label={label} disabled={busy || !block.classes} onChange={(e) => onPick(e.target.value || null)} data-testid={testid}
+        className="block w-full min-w-0 rounded-lg border border-background-300 bg-white px-2.5 py-2 text-sm font-semibold">
         {!value ? <option value="" disabled>{block.classes ? none : "Chosen when the first class is set"}</option> : null}
-        {list.map((o) => <option key={o.id} value={o.id} disabled={o.busy > 0 && !o.current}>
-          {o.name}{o.current ? " · current" : ""}{kind === "trainer" && o.courseTrainer ? "" : kind === "trainer" ? " · not a course trainer" : o.seats ? ` · ${o.seats} seats` : ""}{o.busy > 0 && !o.current ? ` — busy: ${o.reason ?? `${o.busy} classes`}` : ""}</option>)}
-      </select></label>
-    {value ? <p className="mt-1 break-words text-[11px] text-foreground-600 sm:hidden" data-testid={`${testid}-full`}>{list.find((o) => o.id === value)?.name}</p> : null}
-    {!value && block.classes ? <p className="mt-1 text-[11px] font-semibold text-amber-800"><i className="ri-error-warning-line mr-1" aria-hidden="true" />{none}</p> : null}
-    {kind === "trainer" && block.noCourseTrainer ? <p className="mt-1 text-[11px] text-amber-800">This course has no trainer yet (Staff › a staff member › Courses they teach).</p> : null}
+        {shown.map((o) => <option key={o.id} value={o.id} disabled={!free(o)}>
+          {o.name}{o.current ? " · current" : ""}{kind === "trainer" && !o.courseTrainer ? " · not a course trainer" : kind === "room" && o.seats ? ` · ${o.seats} seats` : ""}{!free(o) ? ` — busy: ${o.reason ?? `${o.busy} classes`}` : ""}</option>)}
+      </select>
+      {value ? <span className="rounded bg-emerald-100 px-1.5 py-0.5 text-[11px] font-bold text-emerald-800">Free</span>
+        : block.classes ? <span className="rounded bg-amber-100 px-1.5 py-0.5 text-[11px] font-bold text-amber-900">None</span> : <span />}
+    </div>
+    {!value && block.classes ? <p className="mt-1 pl-[5rem] text-[11px] font-semibold text-amber-800">{none} at these times: pick another start or free one (Bookings, Availability).</p> : null}
+    {kind === "trainer" && block.noCourseTrainer ? <p className="mt-1 pl-[5rem] text-[11px] text-amber-800">This course has no trainer yet (Courses › Trainers).</p> : null}
   </div>;
 }
 
-/** Step: Room and trainer, for the PreReq run and the Regular batch separately. Only free ones can be picked; busy ones show why. */
-export function ResourcesStep({ plan, busy, choices, set }: { plan: Plan; busy: boolean; choices: ReturnType<typeof usePlacement>["choices"]; set: ReturnType<typeof usePlacement>["set"] }) {
+/** The class times of a batch as chips ("Mon 9am–1pm"). */
+const WD = ["", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
+const clock12 = (t: string) => { const [h, m] = t.split(":").map(Number); return `${h % 12 || 12}${m ? `:${String(m).padStart(2, "0")}` : ""}${h < 12 ? "am" : "pm"}`; };
+const WeekChips = ({ week }: { week: { weekday: number; start: string; end: string }[] | undefined }) => week?.length
+  ? <div className="flex flex-wrap gap-1.5">{week.map((w, i) => <span key={i} className="rounded-md bg-background-100 px-2 py-0.5 text-xs font-semibold text-foreground-800">{WD[w.weekday]} {clock12(w.start)}–{clock12(w.end)}</span>)}</div> : null;
+
+/** Step: Room and trainer, one card per batch (PreReq run, Regular batch). Only free ones are listed; busy ones fold away with why. */
+export function ResourcesStep({ plan, busy, choices, set, weeks }: { plan: Plan; busy: boolean; choices: ReturnType<typeof usePlacement>["choices"]; set: ReturnType<typeof usePlacement>["set"];
+  weeks?: { regular?: { weekday: number; start: string; end: string }[]; prereq?: { weekday: number; start: string; end: string }[] } }) {
   const pre = plan.prereq.resources, reg = plan.regular.resources;
   const missing = resourcesMissing(plan, choices);
+  const [showBusy, setShowBusy] = useState(false);
+  const busyCount = (b: ResBlock | null | undefined) => (b ? [...b.rooms, ...b.trainers].filter((o) => o.busy > 0 && !o.current).length : 0);
+  const nBusy = busyCount(plan.prereq.needed ? pre : null) + busyCount(reg);
+  const card = "space-y-2.5 rounded-xl border border-background-200 bg-white p-3";
   return <section className="space-y-3" data-testid="placement-resources">
-    <p className="text-xs text-foreground-600">A free room and trainer are picked from their availability; change them if you want.</p>
-    {/* // rule-policy: technical batch-at-first-student 2026-12-11 owner (BATCH-AT-FIRST-STUDENT): a new batch takes the trainer and room picked here, from the course's Trainers and Rooms tabs; wording only, no configurable value. */}
-    {plan.newBatch ? <p className="rounded-lg border border-primary-200 bg-primary-50 px-3 py-2 text-xs text-primary-900" data-testid="placement-new-batch">
-      This student&rsquo;s {plan.newRegular && plan.newPrereq ? "Regular and PreReq batches are" : plan.newPrereq ? "PreReq batch is" : "Regular batch is"} made now, with them in it{plan.regular.next ? " (every Regular batch is full)" : ""}.
-      Only the course&rsquo;s Trainers and Rooms are offered; the room and trainer are booked on every class of the new batch.</p> : null}
     {missing ? <p role="alert" className="rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-xs text-red-800" data-testid="placement-res-missing">{missing}</p> : null}
-    {plan.prereq.needed && pre ? <Card>
-      <p className="mb-1.5 break-words text-sm font-semibold text-foreground-900">PreReq run{plan.prereq.new ? " (new PreReq batch)" : ""} · {rangeLabel(plan.prereq.start, plan.prereq.end)}</p>
-      {plan.prereq.existing?.students ? <p className="mb-1.5 text-[11px] text-foreground-600">Shared with {plan.prereq.existing.students} other student{plan.prereq.existing.students === 1 ? "" : "s"}: a change applies to their classes too.</p> : null}
-      <div className="grid gap-2 sm:grid-cols-2">
-        <ResPick label="Room" kind="room" block={pre} value={pickOf(choices.preRoom, pre, "room")} onPick={(v) => set({ preRoom: v })} busy={busy} testid="placement-pre-room" />
-        <ResPick label="Trainer" kind="trainer" block={pre} value={pickOf(choices.preTrainer, pre, "trainer")} onPick={(v) => set({ preTrainer: v })} busy={busy} testid="placement-pre-trainer" />
-      </div>
-      {/* // rule-policy: technical staff-first-grid 2026-12-13 owner (STAFF-FIRST-GRID): a new batch's trainer and room come from its week grid; wording only, no configurable value. */}
-      <p className="mt-1.5 text-[11px] text-foreground-500">{pre.grid ? `Free in every box picked on the week grid (${pre.classes} box${pre.classes === 1 ? "" : "es"}, 12 weeks checked).` : <>Booked for exactly the run&rsquo;s weeks ({pre.classes} class{pre.classes === 1 ? "" : "es"} checked).</>}</p>
-    </Card> : null}
-    <Card>
-      <p className="mb-1.5 break-words text-sm font-semibold text-foreground-900">Regular batch · {plan.regular.new ? "new batch, made with this student" : plan.regular.batch} · from {dayLabel(plan.regular.chosen)}</p>
-      <div className="grid gap-2 sm:grid-cols-2">
-        <ResPick label="Room" kind="room" block={reg} value={pickOf(choices.regRoom, reg, "room")} onPick={(v) => set({ regRoom: v })} busy={busy} testid="placement-reg-room" />
-        <ResPick label="Trainer" kind="trainer" block={reg} value={pickOf(choices.regTrainer, reg, "trainer")} onPick={(v) => set({ regTrainer: v })} busy={busy} testid="placement-reg-trainer" />
-      </div>
-      <p className="mt-1.5 text-[11px] text-foreground-500">{plan.regular.new ? `${reg.grid ? "Free in every box picked on the week grid (12 weeks checked). " : ""}The new batch keeps this one trainer and room for all its units (change them later from the batch).` : "The batch’s current room and trainer are kept when free; a change applies to the batch’s classes from this start."}</p>
-    </Card>
+    {plan.prereq.needed && pre ? <div className={card}>
+      <p className="break-words text-sm font-bold text-foreground-950">PreReq{plan.prereq.new ? " · new batch" : ""} · {rangeLabel(plan.prereq.start, plan.prereq.end)}</p>
+      <WeekChips week={weeks?.prereq?.length ? weeks.prereq : plan.prereq.week} />
+      {plan.prereq.existing?.students ? <p className="text-[11px] text-foreground-600">Shared with {plan.prereq.existing.students} other student{plan.prereq.existing.students === 1 ? "" : "s"}: a change applies to their classes too.</p> : null}
+      <ResPick label="Trainer" kind="trainer" block={pre} value={pickOf(choices.preTrainer, pre, "trainer")} onPick={(v) => set({ preTrainer: v })} busy={busy} testid="placement-pre-trainer" showBusy={showBusy} />
+      <ResPick label="Room" kind="room" block={pre} value={pickOf(choices.preRoom, pre, "room")} onPick={(v) => set({ preRoom: v })} busy={busy} testid="placement-pre-room" showBusy={showBusy} />
+    </div> : null}
+    <div className={card}>
+      <p className="break-words text-sm font-bold text-foreground-950">{plan.calendar === "voe" ? "VoE" : "CoE"} Regular{plan.regular.new ? " · new batch" : ` · ${plan.regular.batch}`} · from {dayLabel(plan.regular.chosen)}</p>
+      <WeekChips week={weeks?.regular} />
+      <ResPick label="Trainer" kind="trainer" block={reg} value={pickOf(choices.regTrainer, reg, "trainer")} onPick={(v) => set({ regTrainer: v })} busy={busy} testid="placement-reg-trainer" showBusy={showBusy} />
+      <ResPick label="Room" kind="room" block={reg} value={pickOf(choices.regRoom, reg, "room")} onPick={(v) => set({ regRoom: v })} busy={busy} testid="placement-reg-room" showBusy={showBusy} />
+      {plan.regular.new ? <p className="text-[11px] text-foreground-500">{reg.grid ? "Free in every picked box for 12 weeks. " : ""}The batch keeps this trainer and room for all its units; practical classes use the course&rsquo;s practical rooms.</p> : null}
+    </div>
+    {nBusy ? <button type="button" onClick={() => setShowBusy((v) => !v)} className="text-xs font-semibold text-primary-700 hover:underline" data-testid="placement-show-busy">
+      {showBusy ? "Hide busy ones" : `Show busy ones (${nBusy}) and why`}</button> : null}
   </section>;
 }
 

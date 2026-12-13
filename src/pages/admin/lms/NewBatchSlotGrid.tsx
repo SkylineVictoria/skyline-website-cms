@@ -17,7 +17,7 @@ import NewBatchWeek from "@/pages/admin/lms/NewBatchWeek";
 import CourseTrainersDrawer from "@/pages/admin/lms/CourseTrainersDrawer";
 import CourseRoomsDrawer from "@/pages/admin/lms/CourseRoomsDrawer";
 
-type Res = { id: string; name: string; free: boolean; why: string | null; kind?: "theory" | "practical" };
+type Res = { id: string; name: string; free: boolean; why: string | null; kind?: "theory" | "practical"; use?: "theory" | "practical" | "both" };
 type Slot = { weekday: number; start: string; end: string; rooms: Res[]; trainers: Res[] };
 type Answer = { from: string; slots: Slot[]; staff: { trainers: number; theoryRooms: number; practicalRooms: number; practicalHours: boolean } };
 
@@ -111,8 +111,8 @@ export default function NewBatchSlotGrid({ courseId, side, week, onChange, onSta
   const st = answer?.staff;
   const needs = st ? [
     ...(st.trainers ? [] : [{ k: "trainers" as const, text: "A trainer for this course", hint: "Course trainers: tick who teaches it." }]),
-    ...(st.theoryRooms ? [] : [{ k: "rooms" as const, text: "A theory room", hint: "Course rooms: a room at a theory location." }]),
-    ...(st.practicalHours && !st.practicalRooms ? [{ k: "rooms" as const, text: "A practical room (its units have practical hours)", hint: "Course rooms: a room at a practical location." }] : []),
+    ...(st.theoryRooms ? [] : [{ k: "rooms" as const, text: "A theory room", hint: "Course rooms › Theory: tick a room." }]),
+    ...(st.practicalHours && !st.practicalRooms ? [{ k: "rooms" as const, text: "A practical room (its units have practical hours)", hint: "Course rooms › Practical: tick a room (a theory room can be used for both)." }] : []),
   ] : [];
   const total = picked.length * len;
   const overlap = starts.some((s, i) => i < 2 && toMin(addH(s, len)) > toMin(starts[i + 1]));
@@ -128,24 +128,25 @@ export default function NewBatchSlotGrid({ courseId, side, week, onChange, onSta
     {error ? <p role="alert" className="text-xs font-semibold text-red-700">{error}</p> : <p className="text-xs text-foreground-500">Checking the course&rsquo;s trainers and rooms…</p>}
   </div>;
 
-  // step 1: the course's trainer and rooms
-  if (needs.length) return <div className="space-y-2 rounded-lg border border-amber-300 bg-amber-50 p-3 text-amber-950" data-testid={`${testId}-staff`}>
-    <p className="text-sm font-semibold"><i className="ri-error-warning-line mr-1 text-amber-600" aria-hidden="true" />First add this course&rsquo;s trainer and rooms</p>
-    <p className="text-xs">The new batch&rsquo;s week is picked from who and what is free, so the course needs them first. Next stays grey until all are added.</p>
-    <ul className="space-y-1.5">
-      {[{ k: "trainers" as const, text: "A trainer for this course", done: !!st?.trainers },
-        { k: "rooms" as const, text: "A theory room", done: !!st?.theoryRooms },
-        ...(st?.practicalHours ? [{ k: "rooms" as const, text: "A practical room (its units have practical hours)", done: !!st.practicalRooms }] : [])].map((x) =>
-        <li key={x.text} className="flex flex-wrap items-center gap-2 text-xs">
-          <i className={x.done ? "ri-checkbox-circle-fill text-emerald-600" : "ri-close-circle-line text-amber-700"} aria-hidden="true" />
-          <span className={x.done ? "text-foreground-700" : "font-semibold"}>{x.text}</span>
-          {x.done ? <span className="text-emerald-800">added</span> : <button type="button" disabled={disabled} onClick={() => setDrawer(x.k)} data-testid={`${testId}-add-${x.k}`}
-            className="inline-flex items-center gap-1 rounded-lg border border-background-300 bg-white px-2.5 py-1 font-semibold text-foreground-800 shadow-sm hover:border-primary-300 hover:text-primary-800 disabled:opacity-50">
-            <i className={x.k === "trainers" ? "ri-user-add-line" : "ri-door-open-line"} aria-hidden="true" />{x.k === "trainers" ? "Add course trainer" : "Add course room"}</button>}
-          {!x.done ? <span className="w-full pl-5 text-[11px] text-amber-900">{needs.find((n) => n.text === x.text)?.hint}</span> : null}
+  // step 1: the course's trainer and rooms (ROOM-USE-BOTH layout, owner 2026-12-13: one line each, names shown, Add / Change)
+  const first = answer.slots[0];
+  const names = (l: Res[] | undefined) => (l ?? []).map((x) => x.name).join(", ");
+  const theoryRooms = first?.rooms.filter((r) => r.use !== "practical"), practicalRooms = first?.rooms.filter((r) => r.use === "practical" || r.use === "both");
+  if (needs.length) return <div className="space-y-2" data-testid={`${testId}-staff`}>
+    <p className="text-sm text-foreground-700">This batch is new, so the course needs its trainer and rooms first. Next stays grey until every line has a tick.</p>
+    <ul className="space-y-2">
+      {[{ k: "trainers" as const, text: "Trainer", done: !!st?.trainers, who: names(first?.trainers), hint: needs.find((n) => n.k === "trainers")?.hint },
+        { k: "rooms" as const, text: "Theory room", done: !!st?.theoryRooms, who: names(theoryRooms), hint: "Course rooms › Theory: tick a room." },
+        ...(st?.practicalHours ? [{ k: "rooms" as const, text: "Practical room", done: !!st.practicalRooms, who: names(practicalRooms), hint: "Course rooms › Practical: tick a room (a theory room can be used for both)." }] : [])].map((x) =>
+        <li key={x.text} className={`flex items-center gap-3 rounded-xl border px-3 py-2.5 ${x.done ? "border-background-200 bg-white" : "border-primary-300 bg-primary-50"}`} data-testid={`${testId}-need`}>
+          <span className={`flex h-6 w-6 shrink-0 items-center justify-center rounded-full text-xs font-bold ${x.done ? "bg-emerald-600 text-white" : "border-2 border-primary-600 text-primary-700"}`} aria-hidden="true">{x.done ? "✓" : "!"}</span>
+          <span className="min-w-0 flex-1"><span className="block text-sm font-semibold text-foreground-950">{x.text}</span>
+            <span className="block truncate text-xs text-foreground-600">{x.done ? x.who || "Added" : x.hint}</span></span>
+          <button type="button" disabled={disabled} onClick={() => setDrawer(x.k)} data-testid={`${testId}-add-${x.k}`}
+            className={`shrink-0 rounded-lg px-3 py-1.5 text-xs font-semibold disabled:opacity-50 ${x.done ? "border border-background-300 bg-white text-foreground-800 hover:bg-background-100" : "bg-primary-600 text-white hover:bg-primary-700"}`}>{x.done ? "Change" : "Add"}</button>
         </li>)}
     </ul>
-    {checking ? <p className="text-[11px] text-amber-900">Checking again…</p> : null}
+    {checking ? <p className="text-xs text-foreground-500">Checking again…</p> : null}
     {drawers}
   </div>;
 

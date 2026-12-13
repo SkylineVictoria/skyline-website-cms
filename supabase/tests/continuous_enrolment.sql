@@ -3109,6 +3109,33 @@ begin
  perform pg_temp.chk('staff-first-grid', 'anon cannot call it', not has_function_privilege('anon', 'public.course_slot_check(text,date,jsonb)', 'execute'));
 end $sfg$;
 
+-- ROOM-USE-BOTH (owner 2026-12-13, 20261213150000): a course room is used for theory, practical or both; course_slot_check counts by use.
+do $rub$
+declare c text; r1 uuid; v jsonb; t text;
+begin
+ perform set_config('request.jwt.claims', json_build_object('sub', 'ce000000-0000-0000-0000-0000000000e1', 'role', 'authenticated')::text, true);
+ select x.id into c from public.cms_courses x order by x.id limit 1;
+ select id into r1 from public.classrooms where is_active order by name limit 1;
+ perform public.course_room_use_set(c, r1, true, true);
+ perform pg_temp.chk('room-use-both', 'a room ticked for theory and practical is "both" and its location is linked for both uses',
+   (select use_for from public.course_default_rooms where course_id = c and room_id = r1) = 'both'
+   and (select count(distinct k.use_for) from public.course_location_links k join public.classrooms r on r.location_id = k.location_id
+        where r.id = r1 and k.course_id = c and k.status = 'confirmed') = 2);
+ v := public.course_slot_check(c, null, '[]'::jsonb);
+ perform pg_temp.chk('room-use-both', 'course_slot_check counts a "both" room as a theory and a practical room',
+   (v->'staff'->>'theoryRooms')::int >= 1 and (v->'staff'->>'practicalRooms')::int >= 1, v::text);
+ perform public.course_room_use_set(c, r1, false, true);
+ perform pg_temp.chk('room-use-both', 'unticking theory leaves it practical only',
+   (select use_for from public.course_default_rooms where course_id = c and room_id = r1) = 'practical');
+ begin perform public.course_room_use_set(c, r1, true, false); t := 'ok'; exception when others then t := sqlerrm; end;
+ perform pg_temp.chk('room-use-both', 'the use is one of theory, practical, both', t = 'ok'
+   and (select use_for from public.course_default_rooms where course_id = c and room_id = r1) = 'theory', t);
+ perform set_config('request.jwt.claims', '', true);
+ begin perform public.course_room_use_set(c, r1, true, true); t := 'accepted'; exception when others then t := sqlerrm; end;
+ perform pg_temp.chk('room-use-both', 'only an Admin / RTO Manager sets it, anon cannot call it', t like 'Admins and RTO Managers only%'
+   and not has_function_privilege('anon', 'public.course_room_use_set(text,uuid,boolean,boolean)', 'execute'), t);
+end $rub$;
+
 -- COURSE-DEFAULT-ROOM (owner 2026-12-09): the course's default room is the exact room the Admin picked; only an Admin / RTO Manager sets it, logged.
 do $cdr$
 declare v_c text; v_r1 uuid; v_r2 uuid; v_off uuid; t text; v_n integer;

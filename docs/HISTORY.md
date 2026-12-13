@@ -6,6 +6,9 @@ repeats of the same entry were kept once. New entries go at the top, under today
 
 ## 2026-12-13
 
+### CLAIMS-BY-DATES (migration 20261213230000, APPLIED on hosted)
+- Owner: "Why it's shared". batch_week_claims marked a trainer / room "Shared" when another batch used the same weekday and time, ignoring dates (the PreReq run 18 Dec 26-12 Feb 27 and the Regular batch from 15 Feb 27 never meet). Another batch now counts only when its dates overlap this batch's planned / open units (from today; a batch without units: from today, open-ended); classes on hold count on their own date. continuous_enrolment 635/636 (+2 claims-by-dates; the known 222). Hosted probe (rolled back): Regular 10 -> 0 claims, PreReq 10 -> 0. Applied, history row (md5 a51dfbbe...), 1053 = repo 1053.
+
 ### ANMOL-LINK-ACTIVE (migration 20261213220000, APPLIED on hosted, data fix)
 - Owner: "Yes link Anmol and make him active". Anmol Chand (placed before STAFF-PLACED-ACTIVE) now has his Qualification linked to his aXcelerate application SLIT-2026-0243 (course added via rto_direct_application) and the application is Active (qualification_move_application, one status history row). Only acm_application_agreement_guard was off for that one update (a migration has no staff login); it is back on (checked). No-op on any other database. Lab: acm 340/340, qualification 102/108 (known 6). Hosted: rolled-back probe, applied, history row (md5 7f2e7c18...), 1052 = repo 1052. His older aXcelerate draft SLIT-2026-0224 stays a draft.
 

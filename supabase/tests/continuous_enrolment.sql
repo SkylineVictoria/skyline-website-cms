@@ -68,7 +68,8 @@ begin
  insert into public.course_trainers(course_id, staff_id, status, is_main, source) values (cO, tr1, 'confirmed', true, 'manual'), (cO, tr2, 'confirmed', false, 'manual');
  -- the PreReq calendar: Monday and Wednesday 09:00-13:00 = 8 class hours a week
  insert into public.course_prereq_calendars(course_id, calendar, start_date, cycles, week)
-  values (cO, 'coe', v_today, 1, '[{"weekday": 1, "start": "09:00", "end": "13:00", "type": "theory"}, {"weekday": 3, "start": "09:00", "end": "13:00", "type": "theory"}]');
+  values (cO, 'coe', v_today, 1, '[{"weekday": 1, "start": "09:00", "end": "13:00", "type": "theory"}, {"weekday": 3, "start": "09:00", "end": "13:00", "type": "theory"}]')
+  on conflict (course_id, calendar) do update set start_date = excluded.start_date, cycles = excluded.cycles, week = excluded.week; -- WEEKLY-HOURS-ONLY: prereq_calendar_auto may have made the row
  t1 := v_today + 42 + ((1 - extract(isodow from v_today + 42)::int + 7) % 7); t2 := t1 + 28; t3 := t1 + 56; -- Regular unit starts (Mondays)
  insert into public.course_intakes(course_id, start_date, study_load) values (cO, v_today, 'coe') returning id into iq;
  insert into public.cohort_groups(course_id, calendar, name, start_date) values (cO, 'coe', 'ZZ OD intake', v_today) returning id into gq;
@@ -226,7 +227,8 @@ begin
  insert into hr.staff_profiles(first_name, last_name, email, status) values ('ZZ', 'PL Second', 'zz.pl.tr2@example.test', 'active') returning id into tr2;
  insert into public.course_trainers(course_id, staff_id, status, is_main, source) values (cP, tr1, 'confirmed', true, 'manual'), (cP, tr2, 'confirmed', false, 'manual');
  insert into public.course_prereq_calendars(course_id, calendar, start_date, cycles, week)
-  values (cP, 'coe', v_today, 1, '[{"weekday": 2, "start": "09:00", "end": "13:00", "type": "theory"}, {"weekday": 4, "start": "09:00", "end": "13:00", "type": "theory"}]');
+  values (cP, 'coe', v_today, 1, '[{"weekday": 2, "start": "09:00", "end": "13:00", "type": "theory"}, {"weekday": 4, "start": "09:00", "end": "13:00", "type": "theory"}]')
+  on conflict (course_id, calendar) do update set start_date = excluded.start_date, cycles = excluded.cycles, week = excluded.week; -- WEEKLY-HOURS-ONLY: prereq_calendar_auto may have made the row
  t1 := v_today + 42 + ((1 - extract(isodow from v_today + 42)::int + 7) % 7); t2 := t1 + 28; t3 := t1 + 56;
  insert into public.course_intakes(course_id, start_date, study_load) values (cP, v_today, 'coe') returning id into ip;
  insert into public.cohort_groups(course_id, calendar, name, start_date) values (cP, 'coe', 'ZZ PL intake', v_today) returning id into gp;
@@ -1222,8 +1224,11 @@ begin
  -- master cycle), and a PreReq batch takes only runs from today.
  declare v_starts date[]; gq uuid; iq uuid; pq uuid; v_fill jsonb; begin
   insert into public.course_prereq_calendars(course_id, calendar, start_date, cycles, week)
-   values (cB, 'coe', v_today - 14, 1, '[{"weekday": 1, "start": "09:00", "end": "13:00", "type": "theory"}]');
+   values (cB, 'coe', v_today - 14, 1, '[{"weekday": 1, "start": "09:00", "end": "13:00", "type": "theory"}]')
+  on conflict (course_id, calendar) do update set start_date = excluded.start_date, cycles = excluded.cycles, week = excluded.week; -- WEEKLY-HOURS-ONLY: prereq_calendar_auto may have made the row
+  perform set_config('lms.week_relay', 'on', true); -- WEEKLY-HOURS-ONLY: a fixture date, not laid again by hours
   update public.course_coe_units set end_date = v_today + 400 where course_id = cB; -- the course is not locked (its master runs on)
+  perform set_config('lms.week_relay', '', true);
   select array_agg(distinct r.start_date order by r.start_date) into v_starts from public.prereq_master_rows_auto(cB, 'coe') r;
   -- PREREQ-BEFORE-UNIT-START (owner 2026-12-12, 20261212040000, replaces PREREQ-ROLLING's runs from the start date): every PreReq run is
   -- placed backwards so it ends before a Regular unit start (the latest such run), on the master's start weekday, and runs never overlap.
@@ -1259,8 +1264,9 @@ begin
    and not exists (select 1 from public.intake_batch_units where batch_id = pq and status <> 'cancelled'),
    'made=' || coalesce(v_fill->>'runsMade', '-') || ' start=' || coalesce((select start_date::text from public.course_prereq_calendars where course_id = cB and calendar = 'coe'), '-')
    || ' runs=' || (select count(*) from public.intake_batch_units where batch_id = pq and status <> 'cancelled'));
-  perform pg_temp.chk('prereq-dates', 'a PreReq calendar without a week of classes keeps the course setup unfinished',
-   position('jsonb_array_length(pc.week) > 0' in pg_get_functiondef('public.course_setup_gaps(text)'::regprocedure)) > 0);
+  -- WEEKLY-HOURS-ONLY (owner 2026-12-12): no PreReq master calendar to set up; a PreReq batch has its own week, so the setup no longer asks for one
+  perform pg_temp.chk('prereq-dates', 'the course setup does not ask for a PreReq week of classes (WEEKLY-HOURS-ONLY)',
+   position('jsonb_array_length(pc.week) > 0' in pg_get_functiondef('public.course_setup_gaps(text)'::regprocedure)) = 0);
  end;
  -- ATTENDANCE-VIEWS (20261202010000): attendance follows the intake side, its batches and unit batches; the trainer sees their day and what is
  -- left to finish; the student sees their own marks.
@@ -1663,6 +1669,8 @@ begin
   insert into public.intake_class_times(intake_id, batch_id, weekday, slot, start_time, end_time, session_type)
    values (fi, fb, 1, 'am', '09:00', '13:00', 'theory'), (fi, fb, 3, 'am', '09:00', '13:00', 'theory');
   set local session_replication_role = origin;
+  -- WEEKLY-HOURS-ONLY: the batch's own week (exactly the CoE 20 hours), Monday to Friday 09:00-13:00
+  perform public.batch_week_set(fb, '[{"weekday":1,"startTime":"09:00","endTime":"13:00","type":"theory"},{"weekday":2,"startTime":"09:00","endTime":"13:00","type":"theory"},{"weekday":3,"startTime":"09:00","endTime":"13:00","type":"theory"},{"weekday":4,"startTime":"09:00","endTime":"13:00","type":"theory"},{"weekday":5,"startTime":"09:00","endTime":"13:00","type":"theory"}]');
   perform set_config('lms.master_sync', 'on', true);
   insert into public.intake_batch_units(batch_id, unit_id, batch_type, course_id, start_date, end_date, coe_schedule_id, cycle)
    select fb, unit_id, 'regular', fc, start_date, end_date, id, cycle from public.course_coe_units where id = fm returning id into fu;
@@ -2389,7 +2397,7 @@ begin
  perform public.axcelerate_calendar_request(c);
  r := public.axcelerate_import_class(v_conn, v_run, a1, rec, c, units, null, null);
  perform pg_temp.chk('axcal2', 'requested: the class is still skipped (the setup is not finished) and says what is missing',
-  r->>'action' = 'skipped' and r->>'reason' like 'The course setup is not finished: Save the CoE weekly class pattern%Its students wait%' and (r->'calendars'->>'coe')::boolean and (r->'calendars'->>'voe')::boolean, r::text);
+  r->>'action' = 'skipped' and r->>'reason' like 'The course setup is not finished: %Its students wait%' and r->>'reason' not like '%weekly class pattern%' and (r->'calendars'->>'coe')::boolean and (r->'calendars'->>'voe')::boolean, r::text);
  select count(*) filter (where k = 'coe') as coe, count(*) filter (where k = 'voe') as voe, max(cy) filter (where k = 'coe') as cyc, max(e) filter (where k = 'coe') as e
    into m from (select 'coe' k, cycle cy, end_date e from public.course_coe_units where course_id = c union all select 'voe', cycle, end_date from public.course_voe_units where course_id = c) z;
  -- 2 cycles before aXcelerate's class (to 24 months back), its class, and 2 more to reach 2 years ahead: 5 cycles of 6 units
@@ -2808,7 +2816,8 @@ begin
  insert into hr.staff_profiles(first_name, last_name, email, status) values ('ZZ', 'BAF Fourth', 'zz.baf.tr4@example.test', 'active') returning id into tr4;
  insert into public.course_trainers(course_id, staff_id, status, is_main, source) values (cG, tr3, 'confirmed', false, 'manual'), (cG, tr4, 'confirmed', false, 'manual');
  insert into public.course_prereq_calendars(course_id, calendar, start_date, cycles, week)
-  values (cF, 'coe', v_today, 1, '[{"weekday": 2, "start": "14:00", "end": "18:00", "type": "theory"}, {"weekday": 4, "start": "14:00", "end": "18:00", "type": "theory"}]');
+  values (cF, 'coe', v_today, 1, '[{"weekday": 2, "start": "14:00", "end": "18:00", "type": "theory"}, {"weekday": 4, "start": "14:00", "end": "18:00", "type": "theory"}]')
+  on conflict (course_id, calendar) do update set start_date = excluded.start_date, cycles = excluded.cycles, week = excluded.week; -- WEEKLY-HOURS-ONLY: prereq_calendar_auto may have made the row
  s0 := v_today + 14 + ((1 - extract(isodow from v_today + 14)::int + 7) % 7); -- a Monday two weeks ahead
  -- the course setup: master calendars (hours only, WEEKLY-HOURS-ONLY); each new batch's week (20 h, CoE) is entered with its first student
  v_wk := (select jsonb_agg(jsonb_build_object('weekday', d, 'startTime', '09:00', 'endTime', '13:00', 'type', 'theory')) from generate_series(1, 5) d);

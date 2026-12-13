@@ -792,6 +792,51 @@ $function$;
 revoke all on function public.batch_week_copy_options(text, text) from public, anon;
 grant execute on function public.batch_week_copy_options(text, text) to authenticated, service_role;
 
+-- aXcelerate's calendars keep aXcelerate's own unit dates: no re-lay while they are built, and a course whose master is built from aXcelerate
+-- stays on the old rule (master_hours_rule_at null) until staff check and apply the re-lay by hours (master_relay_preview / _apply)
+-- rule-policy: technical weekly-hours-only 2026-12-12 owner (WEEKLY-HOURS-ONLY): imported class dates are existing data; no configurable value.
+do $do$
+declare f record; v_core text; a record;
+begin
+ for f in select * from (values
+   ('axcelerate_class_calendar', 'p_connection uuid, p_run uuid, p_actor uuid, p_course text, p_class text, p_units jsonb, p_kind text', 'uuid, uuid, uuid, text, text, jsonb, text', 'text', '$1, $2, $3, $4, $5, $6, $7', '$4'),
+   ('axcelerate_course_calendars', 'p_connection uuid, p_run uuid, p_actor uuid, p_course text, p_class text, p_units jsonb', 'uuid, uuid, uuid, text, text, jsonb', 'text', '$1, $2, $3, $4, $5, $6', '$4'),
+   ('axcelerate_calendars_extend', 'p_course text default null', 'text', 'integer', '$1', '$1')) x(fn, args, types, res, pass, course) loop
+  v_core := f.fn || '_core';
+  execute format('alter function public.%I(%s) rename to %I', f.fn, f.types, v_core);
+  execute format('create function public.%I(%s) returns %s language plpgsql security definer set search_path to ''public'' as $w$
+declare v %s; v_was text := coalesce(current_setting(''lms.week_relay'', true), ''''); v_had boolean;
+begin
+ v_had := %s is null or exists (select 1 from public.course_coe_units m where m.course_id = %s) or exists (select 1 from public.course_voe_units m where m.course_id = %s);
+ perform set_config(''lms.week_relay'', ''on'', true); /* WEEKLY-HOURS-ONLY: aXcelerate''s own unit dates */
+ v := public.%I(%s);
+ perform set_config(''lms.week_relay'', v_was, true);
+ if not v_had and (exists (select 1 from public.course_coe_units m where m.course_id = %s) or exists (select 1 from public.course_voe_units m where m.course_id = %s)) then
+  update public.cms_courses set master_hours_rule_at = null where id = %s;
+ end if;
+ return v;
+end $w$', f.fn, f.args, f.res, f.res, f.course, f.course, f.course, v_core, f.pass, f.course, f.course, f.course);
+  for a in select (aclexplode(p.proacl)).* from pg_proc p where p.oid = ('public.' || v_core || '(' || f.types || ')')::regprocedure loop
+   if a.privilege_type = 'EXECUTE' and a.grantee <> 0 then
+    execute format('grant execute on function public.%I(%s) to %s', f.fn, f.types, a.grantee::regrole::text);
+   end if;
+  end loop;
+  execute format('revoke all on function public.%I(%s) from public', f.fn, f.types);
+  execute format('revoke all on function public.%I(%s) from public, anon, authenticated', v_core, f.types);
+ end loop;
+end $do$;
+
+-- master_follow_apply (20261211200000): its loop record p hid the alias p of the extra-batch query ("record p has no field id"), so a
+-- master change failed for a batch with extra batches; the query's alias is renamed.
+do $do$
+declare d text;
+begin
+ d := pg_get_functiondef('public.master_follow_apply()'::regprocedure);
+ d := pg_temp.who_patch(d, E'public.parallel_follow_source(p.id) from public.intake_batches p where p.parallel_of = v_b and p.archived_at is null',
+  E'public.parallel_follow_source(xb.id) from public.intake_batches xb where xb.parallel_of = v_b and xb.archived_at is null', 'follow extra batches');
+ execute d;
+end $do$;
+
 -- the enrolment form's class times: only an existing Regular batch's own week (none: "Class times are confirmed when you are placed in a class")
 create or replace function public.intake_week_pattern(p_intakes uuid[]) returns jsonb
  language plpgsql stable security definer set search_path to 'public' as $function$

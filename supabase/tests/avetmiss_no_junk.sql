@@ -4,7 +4,7 @@ do $hosted_guard$ begin if (select system_identifier from pg_control_system()) =
 -- AVETMISS-NO-JUNK (20261127050517): application answers are checked on every write (changed answers only, blanks pass, old answers
 -- kept), and every AVETMISS column has a guard. The installed trigger function is exercised on a scratch copy of the table, so no real
 -- application is touched. Rolled back. Run: node scripts/lab/staff-lab.mjs sql
-select plan(32);
+select plan(34);
 
 -- Every AVETMISS code column has a foreign key, a check or a validating trigger: a new column added without one fails here.
 select is((select count(*)::int from public.avetmiss_guard_gaps()), 0, 'no AVETMISS column without a guard');
@@ -93,6 +93,11 @@ select is((select count(*)::int from public.avetmiss_guard_gaps() where table_na
 -- COURSE-REGISTER-ONCE (20261204010000): the stored Training.gov.au answer on cms_courses is a copy of the register, not an AVETMISS
 -- field, and leaves no guard gap on the NAT source table.
 select is((select count(*)::int from public.avetmiss_guard_gaps() where table_name = 'cms_courses'), 0, 'the stored Training.gov.au copy leaves no AVETMISS guard gap on courses');
+-- WEEKLY-HOURS-ONLY (20261212090000): the course's VoE hours a week and the hours-rule date on cms_courses are planning data, not AVETMISS
+-- fields: no guard gap, and the VoE hours keep their check (above 0, at most the rule lms.voe_weekly_study_hours).
+select is((select count(*)::int from public.avetmiss_guard_gaps() where table_name = 'cms_courses'), 0, 'the VoE hours a week leave no AVETMISS guard gap on courses');
+select ok(exists (select 1 from pg_constraint k where k.conrelid = 'public.cms_courses'::regclass and k.contype = 'c' and pg_get_constraintdef(k.oid) ~ 'voe_weekly_hours'),
+  'the VoE hours a week have a check on courses');
 -- VIEW-AS-GUARD (owner 2026-12-01): every table of public and hr logs writes made in Switch view with the real admin (admin_view_attach)
 select is((select count(*)::int from pg_class c join pg_namespace s on s.oid = c.relnamespace where s.nspname in ('public', 'hr') and c.relkind in ('r', 'p') and not c.relispartition
     and c.relname not in ('admin_view_writes', 'admin_view_events')

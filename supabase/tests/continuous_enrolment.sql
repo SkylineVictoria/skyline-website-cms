@@ -366,6 +366,17 @@ begin
   and jsonb_array_length(public.batch_drawer(pp)->'attention'->'overrides') >= 1
   and exists (select 1 from jsonb_array_elements(public.batch_history(pp)) h where (h->>'override')::boolean and h->>'reason' = 'ZZ BD exam week, room 2 closed'), r::text);
 
+ -- 2b. BATCH-CLASS-TAGS: a moved class shows the date it was moved from; a new trainer shows as swapped
+ r := public.batch_class_edit(c.id, c.session_date + 1, c.start_time, c.end_time, v_r1, c.trainer_id, 'ZZ BD moved a day', true, false, false);
+ perform pg_temp.chk('batch-class-tags', 'a class moved a day carries movedFrom = its old date and no swap',
+  (select (x->'tag'->>'movedFrom')::date = c.session_date and x->'tag'->'swapped' = 'null'::jsonb
+     from jsonb_array_elements(public.batch_drawer(pp)->'classes') x where (x->>'id')::uuid = c.id), r::text);
+ r := public.batch_class_edit(c.id, c.session_date, c.start_time, c.end_time, v_r1, null, 'ZZ BD back, no trainer', true, false, false);
+ perform pg_temp.chk('batch-class-tags', 'moved back to its date: no movedFrom; the trainer change shows as swapped trainer (when it had one)',
+  (select x->'tag'->'movedFrom' = 'null'::jsonb and (c.trainer_id is null or x->'tag'->>'swapped' = 'trainer')
+     from jsonb_array_elements(public.batch_drawer(pp)->'classes') x where (x->>'id')::uuid = c.id)
+  and not has_function_privilege('authenticated', 'public.batch_class_tag(uuid, date)', 'execute'), r::text);
+
  -- 3. NO-SHARING: a class added to a block with no students is a booked class (never on hold) and batch_soft_sync keeps it so
  select x.id, x.start_date into u3, s3 from public.intake_batch_units x where x.batch_id = rp and x.status <> 'cancelled'
    and not exists (select 1 from public.batch_allocations a where a.batch_id = x.id and a.allocation_status in ('active', 'suspended')) order by x.start_date desc limit 1;

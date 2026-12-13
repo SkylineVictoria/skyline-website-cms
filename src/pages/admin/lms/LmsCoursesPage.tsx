@@ -222,14 +222,16 @@ export default function LmsCoursesPage() {
   const [opening, setOpening] = useState("");
   // NO-REGULAR-BATCH-SCREEN (owner 2026-12-08: "We can't open this at all nor voe batch one too just delete it"): the CoE / VoE Regular
   // Batch screens are gone from Course setup; every way to them opens the weekly timetables (the batch weeks come from them at Finish).
-  const openClasses = async (courseId: string, _load?: StudyLoad) => {
+  // rule-policy: technical no-silent-go-live 2026-12-13 owner (NO-SILENT-GO-LIVE): continuing at the last step opens the Unit schedule; no configurable value.
+  const openClasses = async (courseId: string, _load?: StudyLoad, schedule = false) => {
     void _load;
     if (opening) return;
     try {
       if (!await acquireLock(courseId)) return; // another manager's wizard session holds the course
       // FEE-BEFORE-SETUP: without a tuition fee the setup goes back to its Fees step.
       if (await courseHasTuitionFee(courseId) === false) { setWizard({ courseId, step: "extras" }); return; }
-      setWizard({ courseId, step: "quick" });
+      // rule-policy: technical no-silent-go-live 2026-12-13 owner (NO-SILENT-GO-LIVE): the Unit schedule with its Finish; no configurable value.
+      setWizard(schedule ? { courseId, step: "quick", review: true } : { courseId, step: "quick" });
     } catch (e) { setDetailError(e instanceof Error ? e.message : "The course could not be opened."); }
   };
   /** Finish: both intakes are created now, each with its booked week and dated classes; nothing is left behind if a step fails. */
@@ -525,15 +527,12 @@ export default function LmsCoursesPage() {
       setOpening("Fetching the course from training.gov.au (units, prerequisites, AVETMISS codes)…");
       try { await sync(); } finally { setOpening(""); }
     }
-    // Everything may already be in place (only the go-live was refused before): try it first and say what is still missing.
-    if (setupStep === "classes" && canEdit) {
-      const live = await supabase.rpc("course_go_live", { p_course: courseId });
-      const report = (live.data ?? null) as { active?: boolean; missing?: string[] } | null;
-      if (report?.active) { setLiveReport({ courseId, active: true, missing: [], failed: [] }); setReloadKey(k => k + 1); void load(courseId); return; }
-    }
+    // NO-SILENT-GO-LIVE (owner 2026-12-13: "making live and close wizard which is wrong"): continuing the setup never makes the course live
+    // by itself; at the last step it reopens the Unit schedule and the course goes live only from its Finish.
+    // rule-policy: technical no-silent-go-live 2026-12-13 owner (NO-SILENT-GO-LIVE): only Finish makes the course live; no configurable value.
     // NO-LOOP / NO-INTAKE-UNTIL-STUDENT (owner 2026-12-12): no intake is made here; the go-live check above says what is still missing.
     // WEEKLY-HOURS-ONLY: no weekly timetables; the unit schedule and Finish (class days and times are set on each batch).
-    if (setupStep === "classes") { void openClasses(courseId, "coe"); return; }
+    if (setupStep === "classes") { void openClasses(courseId, "coe", true); return; }
     void acquireLock(courseId).then(ok => {
       if (!ok) return;
       // QUICK-CALENDARS (owner, 2026-12-01): the master calendars start with the two-value screen (start date, cycles).

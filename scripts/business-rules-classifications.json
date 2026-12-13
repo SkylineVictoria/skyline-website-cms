@@ -10154,5 +10154,30 @@
       "fb053250496b61c09448ea1c897752d2586cea8ca90fccae262206c8599be58b",
       "fc01d98bb3512f0029253d8e1b8748eb8d27617eccb4697554732bf1c116ef04"
     ]
+  },
+  {
+    "type": "technical",
+    "id": "prereq-start-edit",
+    "reason": "PREREQ-START-EDIT (owner 2026-12-13): an Admin / RTO Manager picks the day a PreReq run starts for one Regular unit start (prereq_run_starts, prereq_run_start_check / _set: class day, not a holiday or break, ends before the unit start, reason, audit); the PreReq drawer calendar of class days, weekends, holidays and term breaks; no new configurable value.",
+    "fingerprints": [
+      "01155b6ea30a996e700824b7a472aef67beef73a391cae272f7d472045b7787e",
+      "09568bc694173cb849d564193a8c6e249fe57b87fbcad0c401d29f8ff3bdb109",
+      "192675eb2a575f2e89895c547f1ca060c21d26c1a3f8eff72272f1979b405d2a",
+      "2814a3c9205f5e6abe652d52e99eabb6a522a528bcea70fdc03f9fc5b24dbf6c",
+      "43e749c6c7a7be5cab97756195b26c8d03056603c4c1e26d333f219580d3a32d",
+      "4bff8a7a24784decd7fe35d62559f743fe38c98d48449164d87e1d3876b7a98f",
+      "4c39bd5c86b753f15630fd6ec5f9bcf1fa7919defdba7f56aa296cc330ddd01d",
+      "4f99a53228e357ea5e31e923c6fc324db5ecd28e97df96a915c5ee961e113bf6",
+      "747e97140f2041b08936173ecb034142f849075c7799125996a0f2d36e61b93a",
+      "77e57db133e8db2683376def087831c229ff9877500d9f2fba67482280f4ee46",
+      "8cd1431f64a14943e49d1791dc9a8d9965ed375d3f03da9c93791ab73734f12b",
+      "9545366ab0cf0cb0059593dace732bddfccc74314fec9e7e76b8c047217469a4",
+      "b49a1287db82f24df5a11215c19dc8d2bee280820e81200a326424a49176fc6f",
+      "c195079060e17ce77618f3fc739884e729fc1d33bf58f12a2dfa0072eae76717",
+      "e241f365a34c695249c1c545f2ed716c893dbc70a79321e76a57e3bf4371c115",
+      "f1bdf4356a13b02163990a46e17f3bec236c4c81b2a6fd42b8dc44d469eb02e1",
+      "f8a85b92350abf745feb3ba2e76eddfd359bed9f712c4974467b0b4921678dae",
+      "fa2057113af88a2ed77d4e648dccb36cab55053e8e4a64ad142f0d05f155e931"
+    ]
   }
 ]

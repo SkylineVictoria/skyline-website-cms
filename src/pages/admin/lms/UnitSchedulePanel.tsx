@@ -12,6 +12,7 @@
 import { useEffect, useMemo, useRef, useState, type DragEvent } from "react";
 import { supabase } from "@/pages/admin/lib/supabase";
 import LoadingState from "@/components/ui/LoadingState";
+import PrereqStartDrawer from "@/pages/admin/lms/PrereqStartDrawer";
 import { shortDate } from "@/pages/admin/lib/rto";
 import { CyclesUnavailable, cyclesCall, rollCourseIntakes } from "@/pages/admin/lib/masterCycles";
 import type { MasterCalendar } from "@/pages/admin/lib/masterWeek";
@@ -274,6 +275,10 @@ function PrereqRuns({ pres, courseId, reloadKey }: { pres: ("coe_prereq" | "voe_
   const [cycle, setCycle] = useState<number | null>(null);
   const [rows, setRows] = useState<PreRow[] | null>(null);
   const [off, setOff] = useState<OffInfo>({ breaks: [], holidays: [] });
+  // PREREQ-START-EDIT: the run opened in the edit drawer, the starts chosen by hand, and a reload after a save
+  const [editing, setEditing] = useState<string | null>(null);
+  const [chosen, setChosen] = useState<Record<string, string>>({});
+  const [bump, setBump] = useState(0);
   const [error, setError] = useState("");
   const prev = useRef<Record<string, string>>({});
   const [moved, setMoved] = useState<Set<string>>(new Set());
@@ -308,7 +313,14 @@ function PrereqRuns({ pres, courseId, reloadKey }: { pres: ("coe_prereq" | "voe_
       setRows(got);
     });
     return () => { live = false; };
-  }, [courseId, side, cycle, reloadKey]);
+  }, [courseId, side, cycle, reloadKey, bump]);
+  useEffect(() => {
+    let live = true;
+    void supabase.from("prereq_run_starts").select("unit_start, run_start").eq("course_id", courseId).eq("calendar", side).then(({ data: d }) => {
+      if (live) setChosen(Object.fromEntries(((d ?? []) as { unit_start: string; run_start: string }[]).map((x) => [x.unit_start, x.run_start])));
+    });
+    return () => { live = false; };
+  }, [courseId, side, reloadKey, bump]);
   const between = (a: string, b: string) => { const out: number[] = []; for (let n = Date.parse(a) + 86400000; n < Date.parse(b); n += 86400000) out.push(new Date(n).getUTCDay()); return out; };
   const gapLabel = (end: string, start: string) => {
     const days = between(end, start);
@@ -340,7 +352,7 @@ function PrereqRuns({ pres, courseId, reloadKey }: { pres: ("coe_prereq" | "voe_
             {idx === 0 && cycle === cycles?.[0]?.cycle ? <span className="ml-1.5 rounded-full bg-primary-50 px-2 py-0.5 text-[11px] font-semibold text-primary-800 ring-1 ring-primary-200">First start</span> : r.started ? <span className="ml-1.5 text-[11px] font-normal text-foreground-500">(started)</span> : null}
             <span className="block text-[11px] font-normal text-foreground-500">{r.units.map((u) => u.code).join(", ")}</span></div>
           {r.run ? <div>
-            <div className="text-xs font-semibold text-foreground-800">{dayDate(r.run.start)} → {dayDate(r.run.end)}{isMoved ? <span className="ml-1.5 rounded-full bg-green-100 px-2 py-0.5 text-[11px] text-green-800" data-testid="unit-schedule-run-moved">Moved</span> : null}</div>
+            <div className="text-xs font-semibold text-foreground-800">{dayDate(r.run.start)} → {dayDate(r.run.end)}{chosen[r.start] ? <span className="ml-1.5 rounded-full bg-primary-50 px-2 py-0.5 text-[11px] text-primary-800 ring-1 ring-primary-200" data-testid="unit-schedule-run-chosen">Start set by hand</span> : null}{isMoved ? <span className="ml-1.5 rounded-full bg-green-100 px-2 py-0.5 text-[11px] text-green-800" data-testid="unit-schedule-run-moved">Moved</span> : null}</div>
             <div className="mt-0.5 space-y-0.5">{r.run.units.map((l, i) => <div key={`${l.code}-${i}`} className="text-xs"><b className="font-semibold text-foreground-900">{l.code}</b> <span className="text-foreground-700">{dayDate(l.start)} → {dayDate(l.end)}</span></div>)}</div>
           </div> : <div className="text-xs font-semibold text-red-700">No room for the PreReq before this start</div>}
           <div className="space-y-1 text-xs">{r.run ? (() => { const why = prereqWhy(r.run, r.start, off); return <>
@@ -349,8 +361,13 @@ function PrereqRuns({ pres, courseId, reloadKey }: { pres: ("coe_prereq" | "voe_
           </>; })() : null}
             {r.run ? <span className="inline-flex items-center gap-1 rounded-full bg-green-50 px-2 py-0.5 font-semibold text-green-800 ring-1 ring-green-200" data-testid="unit-schedule-run-before"><i className="ri-check-line" aria-hidden="true" />{gapLabel(r.run.end, r.start)}</span> : null}
             {r.freeNote ? <span className="block text-foreground-500">across the {r.freeNote}</span> : null}
+            {r.run && r.run.end >= r.start ? <span className="block font-semibold text-red-700">Ends on or after the unit start</span> : null}
+            <button type="button" onClick={() => setEditing(r.start)} data-testid="unit-schedule-run-edit"
+              className="mt-1 inline-flex min-h-9 items-center gap-1 rounded-lg border border-background-300 bg-white px-2.5 text-xs font-semibold text-foreground-800 hover:bg-background-100">
+              <i className="ri-calendar-event-line" aria-hidden="true" />Edit dates · days off</button>
             {r.problems.filter((x) => x.level === "red").map((x, i) => <span key={i} className="block font-semibold text-red-700">{x.text}</span>)}</div>
         </li>; })}</ul>
     </>}
+    {editing ? <PrereqStartDrawer courseId={courseId} side={side} unitStart={editing} onClose={() => setEditing(null)} onSaved={() => setBump((n) => n + 1)} /> : null}
   </div>;
 }

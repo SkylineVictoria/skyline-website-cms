@@ -24,18 +24,9 @@ interface Data {
   coeStart: string | null; coe: CoeRow[]; coeLast: string | null; coeCycles: number | null;
   voe: VoeRow[]; voeMethod: string; voeStart: string | null; voeCycles: number | null;
   pre: Partial<Record<"coe_prereq" | "voe_prereq", PreLine[]>>; breaks: Brk[];
-  /** Every Regular unit start of the whole plan, per side (the start a PreReq run is laid before). */
-  starts: { coe: string[]; voe: string[] };
 }
 /** A date with its weekday, e.g. "Mon 30 Nov 2026". */
 const dayDate = (d: string) => new Date(d + "T00:00:00Z").toLocaleDateString("en-AU", { weekday: "short", day: "numeric", month: "short", year: "numeric", timeZone: "UTC" }).replace(",", "");
-/** The PreReq lines grouped into runs (one per cycle number of prereq_master_rows_auto), in date order. */
-function runsOf(lines: PreLine[]) {
-  const by = new Map<number, PreLine[]>();
-  for (const l of lines) by.set(l.cycle, [...(by.get(l.cycle) ?? []), l]);
-  return [...by.values()].map((ls) => { const start = ls.reduce((m, x) => (x.startDate < m ? x.startDate : m), ls[0].startDate); const end = ls.reduce((m, x) => (x.endDate > m ? x.endDate : m), "");
-    return { key: `${start}|${end}`, start, end, lines: [...ls].sort((a, b) => a.startDate.localeCompare(b.startDate)) }; }).sort((a, b) => a.start.localeCompare(b.start));
-}
 const NAMES: Record<MasterCalendar, string> = { coe: "Master CoE", voe: "Master VoE", coe_prereq: "CoE PreReq", voe_prereq: "VoE PreReq" };
 const ms = (d: string) => Date.parse(d + "T00:00:00Z");
 const dayDiff = (a: string, b: string) => Math.round((ms(b) - ms(a)) / 86400000);
@@ -44,7 +35,7 @@ const weeks = (a: string, b: string) => Math.round((dayDiff(a, b) + 1) / 7 * 10)
 const today = () => new Date().toISOString().slice(0, 10);
 
 async function loadAll(courseId: string): Promise<Data> {
-  const [m, v, p, b, last, cyc, cs, vs] = await Promise.all([
+  const [m, v, p, b, last, cyc] = await Promise.all([
     supabase.rpc("rto_master_timetable", { p_action: "get", p_data: { courseId } }),
     supabase.rpc("rto_voe_calendar", { p_action: "get", p_data: { courseId } }),
     supabase.rpc("prereq_calendar", { p_action: "get", p_data: { courseId } }),
@@ -52,10 +43,7 @@ async function loadAll(courseId: string): Promise<Data> {
     // ROLLING-SPAN (owner 2026-12-09: "this is a rolling calendar, the end date is the last date of the last cycle"): the whole plan's end.
     supabase.rpc("master_last_end", { p_course: courseId, p_calendar: "coe" }),
     cyclesCall("get", { courseId }).then((x) => x.cyclesPlanned || null).catch(() => null),
-    supabase.from("course_coe_units").select("start_date").eq("course_id", courseId).not("start_date", "is", null),
-    supabase.from("course_voe_units").select("start_date").eq("course_id", courseId).not("start_date", "is", null),
   ]);
-  const startsOf = (r: { data: unknown }) => [...new Set(((r.data ?? []) as { start_date: string }[]).map((x) => x.start_date))].sort();
   if (m.error) throw new Error(m.error.message);
   const master = (m.data ?? { rows: [] }) as { startDate?: string | null; rows: CoeRow[] };
   const voe = (v.error ? null : v.data) as { method?: string | null; startDate?: string | null; cyclesPlanned?: number | null; rows?: VoeRow[] } | null;
@@ -64,7 +52,6 @@ async function loadAll(courseId: string): Promise<Data> {
     coeStart: master.startDate ?? null, coe: master.rows ?? [], coeLast: (last.data as string | null) ?? null, coeCycles: cyc,
     voe: (voe?.rows ?? []).map((r) => ({ ...r, cycle: r.cycle ?? 1, rates: r.rates ?? [] })), voeMethod: voe?.method ?? "automatic", voeStart: voe?.startDate ?? null, voeCycles: voe?.cyclesPlanned ?? null,
     pre: { coe_prereq: pre?.coe?.rows ?? [], voe_prereq: pre?.voe?.rows ?? [] },
-    starts: { coe: startsOf(cs), voe: startsOf(vs) },
     breaks: ((b.data ?? []) as { id: string; label: string; start_date: string; end_date: string }[]).map((x) => ({ id: x.id, label: x.label, startDate: x.start_date, endDate: x.end_date })),
   };
 }
@@ -85,10 +72,6 @@ export default function UnitSchedulePanel({ courseId, reloadKey, onChange, onReo
   const [over, setOver] = useState<string | null>(null);
   const [saving, setSaving] = useState("");
   const [mine, setMine] = useState(0);
-  // PREREQ-RUNS-SHOWN (owner 2026-12-13: "changing unit schedule is not changing prereq schedule"): the PreReq runs before the last
-  // reload, so a run that moved after a date change is marked; the list shows the runs still to come, not only the first one.
-  const prevRuns = useRef<Record<string, Set<string>>>({});
-  const shownRuns = useRef<Record<string, Set<string>>>({});
   // SCHEDULE-FOLD (owner 2026-12-09: "make CoE and VoE master expandable"): each list folds to one line; stacked, Master VoE under Master CoE.
   const [open, setOpen] = useState<{ coe: boolean; voe: boolean }>({ coe: false, voe: false });
   useEffect(() => {
@@ -256,61 +239,95 @@ export default function UnitSchedulePanel({ courseId, reloadKey, onChange, onReo
       </div>
     </div>
 
-    {pres.length ? <PrereqRuns pres={pres} data={data} prevRuns={prevRuns.current} shownRuns={shownRuns.current} /> : null}
+    {pres.length ? <PrereqRuns pres={pres} courseId={courseId} reloadKey={mine} /> : null}
   </section>;
 }
 
-// PREREQ-VIEW (owner 2026-12-13: "show with proper view so it doesn't create problems in VoE; allow to choose CoE PreReq or VoE PreReq in
-// view"): one PreReq calendar at a time, picked with a CoE PreReq / VoE PreReq switch; each run in a row with its weekday dates, its units
-// and the unit start it finishes before.
-// rule-policy: technical prereq-view 2026-12-13 owner (PREREQ-VIEW): the next six runs shown, Show all for the rest; no configurable value.
-function PrereqRuns({ pres, data, prevRuns, shownRuns }: { pres: ("coe_prereq" | "voe_prereq")[]; data: Data; prevRuns: Record<string, Set<string>>; shownRuns: Record<string, Set<string>> }) {
+// PREREQ-VIEW (owner 2026-12-13: "allow to choose CoE PreReq or VoE PreReq in view"): one PreReq calendar at a time, picked with a switch.
+// PREREQ-OWN-RUN (owner 2026-12-13: "you can't finish 13, 20 days before, finish without breaks, students don't like breaks"): every Regular
+// unit start has its own PreReq run, laid by the rule to finish right before it (master_units_prereq, the Units + PreReq tab's rows), not
+// an earlier run shared with other starts. One cycle at a time (cycle picker); the gap shows "Right before" when only a weekend is between.
+// rule-policy: technical prereq-own-run 2026-12-13 owner (PREREQ-OWN-RUN): the runs read per unit start; no configurable value.
+interface PreRow { start: string; end: string; cycle: number; started: boolean; units: { code: string }[];
+  run: { start: string; end: string; units: { code: string; start: string; end: string }[] } | null; freeNote: string | null; problems: { level: string; text: string }[] }
+function PrereqRuns({ pres, courseId, reloadKey }: { pres: ("coe_prereq" | "voe_prereq")[]; courseId: string; reloadKey: number }) {
   const [pick, setPick] = useState<"coe_prereq" | "voe_prereq" | null>(null);
-  const [all, setAll] = useState(false);
   const c = pick && pres.includes(pick) ? pick : pres[0];
-  // moved runs are tracked for both calendars, whichever is shown
-  for (const k of pres) {
-    const now = new Set(runsOf(data.pre[k] ?? []).map((r) => r.key));
-    if (shownRuns[k] && [...shownRuns[k]].join("|") !== [...now].join("|")) prevRuns[k] = shownRuns[k];
-    shownRuns[k] = now;
-  }
-  const runs = runsOf(data.pre[c] ?? []);
-  const t = today();
-  const before = prevRuns[c];
-  const starts = c === "coe_prereq" ? data.starts.coe : data.starts.voe;
-  // PREREQ-BY-START (owner 2026-12-13: "VoE calendar not finished before start date"): one row per Regular unit start with the PreReq run
-  // its students take, the last run that ends before it, so a run that begins on another unit's start day is not read as late.
-  const rowsAll = starts.map((d) => ({ d, run: [...runs].reverse().find((r) => r.end < d) ?? null })).filter((x) => x.run);
-  // PREREQ-FROM-FIRST (owner 2026-12-13: "CoE and VoE both start on 5th Oct, the PreReq must be finished by 5th Oct"): the list starts at
-  // the plan's first unit start, not at today; starts already past are marked.
-  const list = all ? rowsAll : rowsAll.slice(0, 6);
-  const gap = (a: string, b: string) => Math.round((Date.parse(b) - Date.parse(a)) / 86400000) - 1;
+  const side = c === "coe_prereq" ? "coe" : "voe";
+  const [cycles, setCycles] = useState<{ cycle: number; start: string; end: string }[] | null>(null);
+  const [cycle, setCycle] = useState<number | null>(null);
+  const [rows, setRows] = useState<PreRow[] | null>(null);
+  const [error, setError] = useState("");
+  const prev = useRef<Record<string, string>>({});
+  const [moved, setMoved] = useState<Set<string>>(new Set());
+  useEffect(() => {
+    let live = true;
+    setCycles(null); setRows(null); setError("");
+    void supabase.rpc("master_units_prereq", { p_course: courseId, p_side: side, p_cycle: -1 }).then(({ data: d, error: e }) => {
+      if (!live) return;
+      if (e) { setError(e.message); return; }
+      const list = ((d as { cycles?: { cycle: number; start: string; end: string }[] }).cycles ?? []);
+      setCycles(list);
+      setCycle((cur) => (cur != null && list.some((x) => x.cycle === cur) ? cur : list[0]?.cycle ?? null));
+    });
+    return () => { live = false; };
+  }, [courseId, side, reloadKey]);
+  useEffect(() => {
+    if (cycle == null) return;
+    let live = true;
+    setRows(null);
+    void supabase.rpc("master_units_prereq", { p_course: courseId, p_side: side, p_cycle: cycle }).then(({ data: d, error: e }) => {
+      if (!live) return;
+      if (e) { setError(e.message); return; }
+      const got = ((d as { rows?: PreRow[] }).rows ?? []);
+      // a unit start whose run changed since the last read is marked Moved
+      const key = (r: PreRow) => `${side}|${r.start}`;
+      const val = (r: PreRow) => (r.run ? `${r.run.start}|${r.run.end}` : "");
+      const changed = new Set(got.filter((r) => prev.current[key(r)] !== undefined && prev.current[key(r)] !== val(r)).map((r) => r.start));
+      for (const r of got) prev.current[key(r)] = val(r);
+      setMoved(changed);
+      setRows(got);
+    });
+    return () => { live = false; };
+  }, [courseId, side, cycle, reloadKey]);
+  const between = (a: string, b: string) => { const out: number[] = []; for (let n = Date.parse(a) + 86400000; n < Date.parse(b); n += 86400000) out.push(new Date(n).getUTCDay()); return out; };
+  const gapLabel = (end: string, start: string) => {
+    const days = between(end, start);
+    if (!days.length) return "The day before";
+    if (days.every((w) => w === 0 || w === 6)) return "Right before (weekend between)";
+    return `${days.length} days before`;
+  };
   return <div className="rounded-xl border border-background-200 bg-white" data-testid="unit-schedule-prereq">
     <div className="flex flex-wrap items-center gap-2 border-b border-background-200 px-4 py-2.5">
       <h3 className="text-sm font-semibold text-foreground-900">PreReq runs</h3>
       {pres.length > 1 ? <div role="group" aria-label="PreReq calendar" className="flex overflow-hidden rounded-lg border border-background-300">
-        {pres.map((k) => <button key={k} type="button" aria-pressed={c === k} onClick={() => { setPick(k); setAll(false); }} data-testid={`unit-schedule-pick-${k}`}
+        {pres.map((k) => <button key={k} type="button" aria-pressed={c === k} onClick={() => { setPick(k); setCycle(null); }} data-testid={`unit-schedule-pick-${k}`}
           className={"min-h-9 px-3 text-xs font-semibold " + (c === k ? "bg-foreground-900 text-background-50" : "bg-white text-foreground-700 hover:bg-background-100")}>{NAMES[k]}</button>)}
       </div> : <span className="text-xs font-semibold text-foreground-700">{NAMES[c]}</span>}
+      {cycles && cycles.length > 1 ? <select aria-label="Cycle" value={cycle ?? ""} onChange={(e) => setCycle(Number(e.target.value))} className="min-h-9 rounded-lg border border-background-300 bg-white px-2 text-xs font-semibold text-foreground-800">
+        {cycles.map((x) => <option key={x.cycle} value={x.cycle}>Cycle {x.cycle} · {shortDate(x.start)} – {shortDate(x.end)}</option>)}
+      </select> : null}
       {/* // rule-policy: technical prereq-follows-regular 2026-12-12 owner (PREREQ-FOLLOWS-REGULAR): "Admin can't change prereq batch time"; no configurable value. */}
-      <span className="ml-auto text-xs text-foreground-500" data-testid={`unit-schedule-follows-${c}`}>Follows the {c === "coe_prereq" ? "Master CoE" : "Master VoE"} units</span>
+      <span className="ml-auto text-xs text-foreground-500" data-testid={`unit-schedule-follows-${c}`}>Follows the {side === "coe" ? "Master CoE" : "Master VoE"} units</span>
     </div>
-    <p className="px-4 pt-2 text-xs text-foreground-500" data-testid="unit-schedule-prereq-note">Each Regular unit start and the PreReq run its students take, finished before the start. Change a unit&rsquo;s dates above and its PreReq run moves with it.</p>
-    {!list.length ? <p className="px-4 py-4 text-sm text-foreground-500">No {NAMES[c]} runs yet.</p> : <>
+    <p className="px-4 pt-2 text-xs text-foreground-500" data-testid="unit-schedule-prereq-note">Every Regular unit start has its own PreReq run, finished right before it (term breaks and public holidays are skipped). Change a unit&rsquo;s dates above and its PreReq run moves with it.</p>
+    {error ? <p role="alert" className="mx-4 my-3 rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-700">{error}</p>
+      : !rows ? <LoadingState variant="spinner" label={`Laying the ${NAMES[c]} runs`} tips={["Counting each PreReq unit's hours…", "Working back from each unit start…", "Skipping term breaks and public holidays…", "Almost there…"]} />
+      : !rows.length ? <p className="px-4 py-4 text-sm text-foreground-500">No unit starts in this cycle.</p> : <>
       <div className="hidden grid-cols-[1fr_1.6fr_0.9fr] gap-3 px-4 pt-2 text-[11px] font-semibold uppercase tracking-wide text-foreground-500 sm:grid"><span>Unit start</span><span>PreReq run</span><span>Finished</span></div>
-      <ul className="divide-y divide-background-100">{list.map(({ d, run: r }) => { if (!r) return null; const movedRun = !!before && !before.has(r.key); const free = gap(r.end, d);
-        return <li key={d} data-testid={`unit-schedule-run-${c}`} className={"grid gap-1.5 px-4 py-2.5 sm:grid-cols-[1fr_1.6fr_0.9fr] sm:gap-3 " + (movedRun ? "bg-green-50" : "")}>
-          <div className="text-sm font-semibold text-foreground-900"><span className="text-[11px] font-medium uppercase tracking-wide text-foreground-500 sm:hidden">Unit start </span>{dayDate(d)}{d === rowsAll[0]?.d ? <span className="ml-1.5 rounded-full bg-primary-50 px-2 py-0.5 text-[11px] font-semibold text-primary-800 ring-1 ring-primary-200">First start</span> : d < t ? <span className="ml-1.5 text-[11px] font-normal text-foreground-500">(started)</span> : null}</div>
-          <div>
-            <div className="text-xs font-semibold text-foreground-800">{dayDate(r.start)} → {dayDate(r.end)}{movedRun ? <span className="ml-1.5 rounded-full bg-green-100 px-2 py-0.5 text-[11px] text-green-800" data-testid="unit-schedule-run-moved">Moved</span> : null}</div>
-            <div className="mt-0.5 space-y-0.5">{r.lines.map((l, i) => <div key={`${l.code}-${i}`} className="text-xs"><b className="font-semibold text-foreground-900">{l.code}</b> <span className="text-foreground-700">{dayDate(l.startDate)} → {dayDate(l.endDate)}</span></div>)}</div>
-          </div>
-          <div className="text-xs"><span className="inline-flex items-center gap-1 rounded-full bg-green-50 px-2 py-0.5 font-semibold text-green-800 ring-1 ring-green-200" data-testid="unit-schedule-run-before"><i className="ri-check-line" aria-hidden="true" />{free <= 0 ? "The day before" : `${free} day${free === 1 ? "" : "s"} before`}</span></div>
+      <ul className="divide-y divide-background-100">{rows.map((r, idx) => { const isMoved = moved.has(r.start);
+        return <li key={r.start} data-testid={`unit-schedule-run-${c}`} className={"grid gap-1.5 px-4 py-2.5 sm:grid-cols-[1fr_1.6fr_0.9fr] sm:gap-3 " + (isMoved ? "bg-green-50" : "")}>
+          <div className="text-sm font-semibold text-foreground-900"><span className="text-[11px] font-medium uppercase tracking-wide text-foreground-500 sm:hidden">Unit start </span>{dayDate(r.start)}
+            {idx === 0 && cycle === cycles?.[0]?.cycle ? <span className="ml-1.5 rounded-full bg-primary-50 px-2 py-0.5 text-[11px] font-semibold text-primary-800 ring-1 ring-primary-200">First start</span> : r.started ? <span className="ml-1.5 text-[11px] font-normal text-foreground-500">(started)</span> : null}
+            <span className="block text-[11px] font-normal text-foreground-500">{r.units.map((u) => u.code).join(", ")}</span></div>
+          {r.run ? <div>
+            <div className="text-xs font-semibold text-foreground-800">{dayDate(r.run.start)} → {dayDate(r.run.end)}{isMoved ? <span className="ml-1.5 rounded-full bg-green-100 px-2 py-0.5 text-[11px] text-green-800" data-testid="unit-schedule-run-moved">Moved</span> : null}</div>
+            <div className="mt-0.5 space-y-0.5">{r.run.units.map((l, i) => <div key={`${l.code}-${i}`} className="text-xs"><b className="font-semibold text-foreground-900">{l.code}</b> <span className="text-foreground-700">{dayDate(l.start)} → {dayDate(l.end)}</span></div>)}</div>
+          </div> : <div className="text-xs font-semibold text-red-700">No room for the PreReq before this start</div>}
+          <div className="space-y-1 text-xs">{r.run ? <span className="inline-flex items-center gap-1 rounded-full bg-green-50 px-2 py-0.5 font-semibold text-green-800 ring-1 ring-green-200" data-testid="unit-schedule-run-before"><i className="ri-check-line" aria-hidden="true" />{gapLabel(r.run.end, r.start)}</span> : null}
+            {r.freeNote ? <span className="block text-foreground-500">across the {r.freeNote}</span> : null}
+            {r.problems.filter((x) => x.level === "red").map((x, i) => <span key={i} className="block font-semibold text-red-700">{x.text}</span>)}</div>
         </li>; })}</ul>
-      <div className="flex flex-wrap items-center gap-2 border-t border-background-100 px-4 py-2 text-xs text-foreground-500">
-        <span>{all || rowsAll.length <= list.length ? "" : `Showing the first ${list.length} of `}{rowsAll.length} unit start{rowsAll.length === 1 ? "" : "s"} · {runs.length} PreReq run{runs.length === 1 ? "" : "s"} in the plan (a run can serve more than one start).</span>
-        {rowsAll.length > list.length || all ? <button type="button" onClick={() => setAll((a) => !a)} className="ml-auto font-semibold text-primary-700 hover:underline">{all ? "Show the first starts only" : "Show all starts"}</button> : null}
-      </div>
     </>}
   </div>;
 }

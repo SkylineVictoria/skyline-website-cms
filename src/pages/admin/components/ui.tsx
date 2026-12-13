@@ -374,6 +374,10 @@ export function SidePopups({ children }: { children: ReactNode }) {
 }
 
 
+/** STEP-SWAP: wizard steps on screen now, and when the last one closed (a following step fades in instead of sliding). */
+let keepOpenShown = 0;
+let keepOpenClosedAt = 0;
+
 export function Modal({
   open,
   title,
@@ -409,6 +413,15 @@ export function Modal({
   // dialog is gone (a SidePopups block still marks screens shown inside one, see useSidePopups).
   // rule-policy: technical all-drawers 2026-12-10 owner (ALL-DRAWERS): every dialog is a right-side drawer; no configurable value.
   void sheet;
+  // STEP-SWAP (owner 2026-12-13: "transiting between screens is not smooth"): a wizard step (keepOpen) that opens while another one is
+  // still on screen, or right after it closed, does not slide in again; its content fades in place, with no backdrop flash.
+  // rule-policy: technical step-swap 2026-12-13 owner (STEP-SWAP): how a following wizard step appears; no configurable value.
+  const [swap] = useState(() => !!keepOpen && (keepOpenShown > 0 || Date.now() - keepOpenClosedAt < 600));
+  useEffect(() => {
+    if (!open || !keepOpen) return;
+    keepOpenShown += 1;
+    return () => { keepOpenShown -= 1; keepOpenClosedAt = Date.now(); };
+  }, [open, keepOpen]);
   useEffect(() => {
     if (!open || !closable || busy) return;
     const onKey = (e: KeyboardEvent) => { if (e.key === "Escape") onClose(); };
@@ -418,9 +431,9 @@ export function Modal({
   if (!open) return null;
   return createPortal(
     <div className="fixed inset-0 z-[80]" role="presentation">
-      <div className="drawer-backdrop absolute inset-0 bg-foreground-950/30" onClick={keepOpen ? undefined : onClose} aria-hidden="true" />
+      <div className={`${swap ? "" : "drawer-backdrop "}absolute inset-0 bg-foreground-950/30`} onClick={keepOpen ? undefined : onClose} aria-hidden="true" />
       <div role="dialog" aria-modal="true" aria-label={title} data-testid="side-popup"
-        className={`drawer-panel absolute inset-y-0 right-0 flex w-full ${width} flex-col border-l border-background-200 bg-background-50 shadow-xl`}>
+        className={`${swap ? "step-swap-in" : "drawer-panel"} absolute inset-y-0 right-0 flex w-full ${width} flex-col border-l border-background-200 bg-background-50 shadow-xl`}>
         <div className="flex shrink-0 items-center justify-between border-b border-background-200 px-5 py-3.5">
           <h2 className="font-heading text-base font-semibold text-foreground-950">{title}</h2>
           {/* DRAWER-CLOSE-BUTTON (owner, 2026-12-07: "check all drawers and insert a cancel button"): a plain Close button on the right */}

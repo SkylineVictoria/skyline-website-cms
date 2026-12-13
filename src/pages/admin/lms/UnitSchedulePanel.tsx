@@ -281,9 +281,9 @@ function PrereqRuns({ pres, data, prevRuns, shownRuns }: { pres: ("coe_prereq" |
   // PREREQ-BY-START (owner 2026-12-13: "VoE calendar not finished before start date"): one row per Regular unit start with the PreReq run
   // its students take, the last run that ends before it, so a run that begins on another unit's start day is not read as late.
   const rowsAll = starts.map((d) => ({ d, run: [...runs].reverse().find((r) => r.end < d) ?? null })).filter((x) => x.run);
-  const ahead = rowsAll.filter((x) => x.d >= t);
-  const base = ahead.length ? ahead : rowsAll.slice(-1);
-  const list = all ? rowsAll : base.slice(0, 6);
+  // PREREQ-FROM-FIRST (owner 2026-12-13: "CoE and VoE both start on 5th Oct, the PreReq must be finished by 5th Oct"): the list starts at
+  // the plan's first unit start, not at today; starts already past are marked.
+  const list = all ? rowsAll : rowsAll.slice(0, 6);
   const gap = (a: string, b: string) => Math.round((Date.parse(b) - Date.parse(a)) / 86400000) - 1;
   return <div className="rounded-xl border border-background-200 bg-white" data-testid="unit-schedule-prereq">
     <div className="flex flex-wrap items-center gap-2 border-b border-background-200 px-4 py-2.5">
@@ -300,7 +300,7 @@ function PrereqRuns({ pres, data, prevRuns, shownRuns }: { pres: ("coe_prereq" |
       <div className="hidden grid-cols-[1fr_1.6fr_0.9fr] gap-3 px-4 pt-2 text-[11px] font-semibold uppercase tracking-wide text-foreground-500 sm:grid"><span>Unit start</span><span>PreReq run</span><span>Finished</span></div>
       <ul className="divide-y divide-background-100">{list.map(({ d, run: r }) => { if (!r) return null; const movedRun = !!before && !before.has(r.key); const free = gap(r.end, d);
         return <li key={d} data-testid={`unit-schedule-run-${c}`} className={"grid gap-1.5 px-4 py-2.5 sm:grid-cols-[1fr_1.6fr_0.9fr] sm:gap-3 " + (movedRun ? "bg-green-50" : "")}>
-          <div className="text-sm font-semibold text-foreground-900"><span className="text-[11px] font-medium uppercase tracking-wide text-foreground-500 sm:hidden">Unit start </span>{dayDate(d)}</div>
+          <div className="text-sm font-semibold text-foreground-900"><span className="text-[11px] font-medium uppercase tracking-wide text-foreground-500 sm:hidden">Unit start </span>{dayDate(d)}{d === rowsAll[0]?.d ? <span className="ml-1.5 rounded-full bg-primary-50 px-2 py-0.5 text-[11px] font-semibold text-primary-800 ring-1 ring-primary-200">First start</span> : d < t ? <span className="ml-1.5 text-[11px] font-normal text-foreground-500">(started)</span> : null}</div>
           <div>
             <div className="text-xs font-semibold text-foreground-800">{dayDate(r.start)} → {dayDate(r.end)}{movedRun ? <span className="ml-1.5 rounded-full bg-green-100 px-2 py-0.5 text-[11px] text-green-800" data-testid="unit-schedule-run-moved">Moved</span> : null}</div>
             <div className="mt-0.5 space-y-0.5">{r.lines.map((l, i) => <div key={`${l.code}-${i}`} className="text-xs"><b className="font-semibold text-foreground-900">{l.code}</b> <span className="text-foreground-700">{dayDate(l.startDate)} → {dayDate(l.endDate)}</span></div>)}</div>
@@ -308,8 +308,8 @@ function PrereqRuns({ pres, data, prevRuns, shownRuns }: { pres: ("coe_prereq" |
           <div className="text-xs"><span className="inline-flex items-center gap-1 rounded-full bg-green-50 px-2 py-0.5 font-semibold text-green-800 ring-1 ring-green-200" data-testid="unit-schedule-run-before"><i className="ri-check-line" aria-hidden="true" />{free <= 0 ? "The day before" : `${free} day${free === 1 ? "" : "s"} before`}</span></div>
         </li>; })}</ul>
       <div className="flex flex-wrap items-center gap-2 border-t border-background-100 px-4 py-2 text-xs text-foreground-500">
-        <span>{rowsAll.length} unit start{rowsAll.length === 1 ? "" : "s"} · {runs.length} PreReq run{runs.length === 1 ? "" : "s"} in the plan (a run can serve more than one start).</span>
-        {rowsAll.length > list.length || all ? <button type="button" onClick={() => setAll((a) => !a)} className="ml-auto font-semibold text-primary-700 hover:underline">{all ? "Show the next starts only" : "Show all starts"}</button> : null}
+        <span>{all || rowsAll.length <= list.length ? "" : `Showing the first ${list.length} of `}{rowsAll.length} unit start{rowsAll.length === 1 ? "" : "s"} · {runs.length} PreReq run{runs.length === 1 ? "" : "s"} in the plan (a run can serve more than one start).</span>
+        {rowsAll.length > list.length || all ? <button type="button" onClick={() => setAll((a) => !a)} className="ml-auto font-semibold text-primary-700 hover:underline">{all ? "Show the first starts only" : "Show all starts"}</button> : null}
       </div>
     </>}
   </div>;

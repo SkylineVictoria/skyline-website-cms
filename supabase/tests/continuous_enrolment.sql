@@ -3069,6 +3069,27 @@ begin
  perform pg_temp.chk('open-without-staff', 'losing its trainer does not pause the course', v_nopause
    and not exists (select 1 from pg_trigger where tgname in ('course_trainers_needs_staff', 'course_default_rooms_needs_staff', 'staff_profiles_needs_staff', 'classrooms_needs_staff')));
 end $ows$;
+-- MASTER-UNIT-END (owner 2026-12-13, 20261213130000): a unit's end can be moved later (later units follow), never before its hours
+do $mue$
+declare c text; r record; v jsonb; w jsonb; v_min date;
+begin
+ select m.*, x.id as course_id into r from public.cms_courses x cross join lateral public.master_side_rows(x.id, 'coe') m
+  where m.start_date > public.course_intake_today() + 30 order by m.start_date limit 1;
+ if r.id is null then perform pg_temp.chk('master-unit-end', 'NOT RUN: no future Master CoE unit in the fixtures', true); return; end if;
+ c := r.course_id;
+ v_min := public.master_row_end('coe', r.id, r.start_date);
+ v := public.master_unit_move_check(c, 'coe', r.start_date, r.start_date, 'this', v_min - 1);
+ perform pg_temp.chk('master-unit-end', 'an end before the unit''s hours are covered is refused',
+   not (v->>'ok')::boolean and (v->'problems')::text like '%needs its hours%', (v->'problems')::text);
+ w := public.master_unit_move_check(c, 'coe', r.start_date, r.start_date, 'later', v_min + 14);
+ perform pg_temp.chk('master-unit-end', 'a later end is laid on the unit and the later units move with it',
+   exists (select 1 from jsonb_array_elements(w->'units') u where (u->>'id')::uuid = r.id and (u->>'newEnd')::date = v_min + 14)
+   and not exists (select 1 from jsonb_array_elements(w->'units') u where (u->>'id')::uuid <> r.id and (u->>'newStart')::date < (u->>'oldStart')::date),
+   c || ' ' || r.code || ' ' || (w->'problems')::text);
+ perform pg_temp.chk('master-unit-end', 'the old signatures are gone (one function each)',
+   (select count(*) from pg_proc where proname = 'master_unit_move_check') = 1 and (select count(*) from pg_proc where proname = 'master_unit_move') = 1
+   and not has_function_privilege('anon', 'public.master_unit_move(text,text,date,date,text,boolean,date)', 'execute'));
+end $mue$;
 
 -- COURSE-DEFAULT-ROOM (owner 2026-12-09): the course's default room is the exact room the Admin picked; only an Admin / RTO Manager sets it, logged.
 do $cdr$

@@ -25,53 +25,25 @@ const Card = ({ children, tone = "plain" }: { children: React.ReactNode; tone?: 
 export const Warnings = ({ list }: { list: string[] }) => list.length ? <div className="space-y-1" role="status">{list.map((w, i) =>
   <p key={i} className="break-words rounded-lg border border-amber-300 bg-amber-50 px-3 py-2 text-xs text-amber-950"><i className="ri-error-warning-line mr-1 text-amber-600" aria-hidden="true" />{w}</p>)}</div> : null;
 
-/** Step: PreReq. One proposed run (or the run the student is in); Change dates picks any start, the end is worked out. */
-export function PrereqStep({ plan, busy, onStart, studentPre, runs, week, schedule }: { plan: Plan; busy: boolean; onStart: (d: string | null) => void; studentPre?: string;
-  /** SCHEDULE-VIEW: the run's week and every class date (PlacementSchedule), under the run choices. */
-  schedule?: React.ReactNode;
+/** Step: PreReq. SIMPLE-PREREQ (owner 2026-12-13: "it's for all prereq so don't give user prereq dates and make it complicated"): the PreReq run
+ * is the same for every PreReq student, worked out by the system (the run right before the next unit start); no dates to pick here, only
+ * the run and its schedule. */
+// rule-policy: technical simple-prereq 2026-12-13 owner (SIMPLE-PREREQ): the system's PreReq run only; no date choice; layout only, no configurable value.
+export function PrereqStep({ plan, week, schedule }: { plan: Plan;
   /** PREREQ-LIKE-REGULAR: a new PreReq batch's week picked on its grid (shown instead of the plan's nominal week). */
   week?: { weekday: number; start: string; end: string }[];
-  /** PREREQ-WEEK-BEFORE (owner 2026-12-09: "only allow the week before a unit start; show the upcoming 3 unit dates"): the planned PreReq runs, each ending before a unit start. */
-  runs?: { date: string; end?: string | null; units?: string | null; target?: string | null }[] }) {
+  /** SCHEDULE-VIEW: the run's week and every class date (PlacementSchedule). */
+  schedule?: React.ReactNode }) {
   const p = plan.prereq;
-  const [editing, setEditing] = useState(false);
-  const [date, setDate] = useState(p.start ?? plan.today);
-  useEffect(() => { setDate(p.start ?? plan.today); }, [p.start, plan.today]);
-  // PICKED-CLEAR (owner 2026-12-09: "allow admin to see what the student picked and change it; clear UI, no clutter"): the student's date on
-  // top (in use, or Use it), the run below with one source tag, Change dates to pick another.
-  const usingStudent = !!studentPre && p.start === studentPre;
-  // The next 3 planned runs (one per upcoming unit start) from today.
-  const choices = (runs ?? []).filter((x) => x.date >= plan.today).slice(0, 3);
   return <section className="space-y-2" data-testid="placement-prereq">
-    <StudentPick label="PreReq start" date={studentPre} inUse={usingStudent} usable={!!studentPre && studentPre >= plan.today && (!runs || choices.some((x) => x.date === studentPre))} busy={busy} onUse={() => studentPre && onStart(studentPre)} />
     <Card tone="info">
-      <p className="text-[11px] font-semibold uppercase tracking-wide text-foreground-500">PreReq run · <span className="normal-case tracking-normal">{p.current ? "current" : usingStudent ? "the student's date" : p.custom ? "your date" : "proposed"}</span></p>
+      <p className="text-[11px] font-semibold uppercase tracking-wide text-foreground-500">PreReq run · <span className="normal-case tracking-normal">{p.current ? "the student's run" : "for every PreReq student"}</span></p>
       <p className="mt-1 break-words text-sm font-semibold text-foreground-950" data-testid="placement-prereq-line">{prereqLine(week?.length ? { ...p, week } : p)}</p>
-      {/* SCHEDULE-VIEW (owner 2026-12-13: "not clickable should be disappeared"): no tags; the join is one plain line, the dates are in the schedule below. */}
       {p.existing ? <p className="mt-1 text-xs text-green-800" data-testid="placement-prereq-join">
         {/* // rule-policy: technical placement-dialog 2026-12-09 owner (PLACEMENT-DIALOG): a run with the same dates is joined; wording only, no configurable value. */}
-        <i className="ri-group-line mr-1" aria-hidden="true" />{p.existing.students ? `Joins the existing run · ${p.existing.students} other student${p.existing.students === 1 ? "" : "s"}` : "Joins the existing run"}</p> : null}
+        <i className="ri-group-line mr-1" aria-hidden="true" />{p.existing.students ? `Joins the run · ${p.existing.students} other student${p.existing.students === 1 ? "" : "s"}` : "Joins the run"}</p> : null}
     </Card>
     <Warnings list={plan.warnings} />
-    {runs ? <fieldset className="space-y-1.5" data-testid="placement-prereq-choices">
-      <legend className="text-xs font-semibold text-foreground-700">Pick the PreReq run: each ends the week before a unit start</legend>
-      {choices.map((x) => { const on = p.start === x.date; return <label key={x.date} className={"flex cursor-pointer flex-wrap items-center gap-x-2 gap-y-0.5 rounded-lg border px-3 py-2 text-sm " + (on ? "border-primary-500 bg-primary-50" : "border-background-200 hover:bg-background-50")}>
-        <input type="radio" name="prereq-run" checked={on} disabled={busy} onChange={() => onStart(x.date)} className="accent-primary-600" />
-        <b className="text-foreground-950">{rangeLabel(x.date, x.end ?? x.date)}</b>
-        {x.target ? <span className="text-xs text-foreground-600">→ unit starts {dayLabel(x.target)}</span> : null}
-        {x.date === studentPre ? <span className="rounded-full bg-background-200 px-2 py-0.5 text-[11px] font-semibold text-foreground-700">student&rsquo;s pick</span> : null}
-      </label>; })}
-      {!choices.length ? <p className="text-xs text-amber-800">No PreReq run is planned before the next unit starts.</p> : null}
-      {p.custom && !choices.some((x) => x.date === p.start) ? <Button size="sm" variant="ghost" disabled={busy} onClick={() => onStart(null)}>{p.hasCurrent ? "Keep the current run" : "Use the proposed run"}</Button> : null}
-    </fieldset> : editing ? <div className="flex flex-wrap items-end gap-2 rounded-lg border border-background-200 p-2.5">
-      <label className="text-xs font-semibold text-foreground-700">PreReq starts on
-        <input type="date" min={plan.today} value={date} onChange={(e) => setDate(e.target.value)} disabled={busy} className="mt-1 block rounded-lg border border-background-300 px-2 py-1.5 text-sm" /></label>
-      <Button size="sm" disabled={busy || !date || date < plan.today} onClick={() => { onStart(date); setEditing(false); }}>Work out the end</Button>
-      <Button size="sm" variant="outline" disabled={busy} onClick={() => setEditing(false)}>Cancel</Button>
-    </div> : <div className="flex flex-wrap gap-2">
-      <Button size="sm" variant="outline" icon="ri-calendar-event-line" disabled={busy} onClick={() => setEditing(true)} data-testid="placement-change-dates">Change dates</Button>
-      {p.custom ? <Button size="sm" variant="ghost" disabled={busy} onClick={() => onStart(null)}>{p.hasCurrent ? "Keep the current run" : "Use the proposed run"}</Button> : null}
-    </div>}
     {schedule}
     {p.units.some((u) => u.done) ? <p className="text-xs text-foreground-600">Already finished: {p.units.filter((u) => u.done).map((u) => u.code).join(", ")} (not booked again).</p> : null}
   </section>;
@@ -321,7 +293,7 @@ export function PlacementChangeDialog({ enrolmentId, onClose, onDone }: { enrolm
       {plan ? <StepPills steps={steps} at={at} plan={plan} onPick={setAt} /> : null}
       {pl.loading && !plan ? <LoadingState variant="spinner" label="Working out the placement" /> : null}
       {pl.error ? <p role="alert" className="rounded-lg border border-red-200 bg-red-50 p-3 text-red-700">{pl.error}</p> : null}
-      {plan && at === "prereq" ? <PrereqStep plan={plan} busy={busy || pl.loading} onStart={(d) => pl.set({ prereqStart: d })} /> : null}
+      {plan && at === "prereq" ? <PrereqStep plan={plan} /> : null}
       {plan && at === "units" ? <UnitsStep plan={plan} busy={busy || pl.loading} onStart={(d) => pl.set({ regularStart: d })} /> : null}
       {plan && at === "resources" ? <ResourcesStep plan={plan} busy={busy || pl.loading} choices={pl.choices} set={pl.set} /> : null}
       {plan && at === "confirm" ? <ConfirmStep plan={plan} choices={pl.choices} courseLabel={ctx?.course ?? ""} reason={reason} setReason={setReason} needReason /> : null}

@@ -1,11 +1,13 @@
 // PLACEMENT-DIALOG (owner 2026-12-09): the student "Add to batch" placement, on placement_plan / placement_save (20261209200000).
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { supabase } from "@/pages/admin/lib/supabase";
 import { friendlyDbError } from "@/pages/admin/lib/rto";
 
 export interface ResOpt { id: string; name: string; busy: number; reason: string | null; current: boolean; seats?: number | null; linked?: boolean; courseTrainer?: boolean; main?: boolean }
 export interface ResBlock { classes: number; currentRoom: string | null; currentTrainer: string | null; proposedRoom: string | null; proposedTrainer: string | null;
-  noCourseTrainer: boolean; rooms: ResOpt[]; trainers: ResOpt[] }
+  noCourseTrainer: boolean; rooms: ResOpt[]; trainers: ResOpt[];
+  /** STAFF-FIRST-GRID: worked out on the new batch's week grid (free = free in every picked box for 12 weeks). */
+  grid?: boolean }
 export interface PlanUnit { unitId: string; code: string; hours: number | null; days?: number; start: string; end: string; id?: string }
 export interface WeekSlot { weekday: number; start: string; end: string }
 export interface TimelineItem { kind: "prereq" | "waiting" | "regular"; code?: string; name?: string; start: string | null; end: string | null; hours?: string | number | null; note?: string }
@@ -91,7 +93,11 @@ export function usePlacement(groupId: string | null, studentId: string, prereqBa
   const [error, setError] = useState("");
   const [choices, setChoices] = useState<Choices>(NONE);
   const seq = useRef(0);
-  useEffect(() => { setChoices(NONE); setPlan(null); }, [groupId, studentId, prereqBatch]);
+  // STAFF-FIRST-GRID (owner 2026-12-13): a batch made with this student takes its trainer / room block from its week grid (free in every
+  // picked box), not from the preview batch's default times.
+  // rule-policy: technical staff-first-grid 2026-12-13 owner (STAFF-FIRST-GRID): a new batch's trainer and room come from its week grid; no configurable value.
+  const [grid, setGridAt] = useState<{ regular: ResBlock | null; prereq: ResBlock | null }>({ regular: null, prereq: null });
+  useEffect(() => { setChoices(NONE); setPlan(null); setGridAt({ regular: null, prereq: null }); }, [groupId, studentId, prereqBatch]);
   useEffect(() => {
     if (!groupId) return;
     const n = ++seq.current;
@@ -105,22 +111,28 @@ export function usePlacement(groupId: string | null, studentId: string, prereqBa
     });
   }, [groupId, studentId, prereqBatch, choices.prereqStart, choices.regularStart, choices.regularBatch]);
   const set = useCallback((patch: Partial<Choices>) => setChoices((c) => ({ ...c, ...patch })), []);
+  const setGrid = useCallback((which: "regular" | "prereq", block: ResBlock | null) => setGridAt((g) => (g[which] === block ? g : { ...g, [which]: block })), []);
+  const shown = useMemo<Plan | null>(() => !plan ? null : {
+    ...plan,
+    regular: plan.regular.new && grid.regular ? { ...plan.regular, resources: grid.regular } : plan.regular,
+    prereq: plan.prereq.new && grid.prereq ? { ...plan.prereq, resources: grid.prereq } : plan.prereq,
+  }, [plan, grid]);
   /** weeks: the class days and times of a batch made with this student (WEEKLY-HOURS-ONLY), else null. */
   const save = useCallback(async (reason: string, overrideReason?: string, weeks?: { regular: unknown[] | null; prereq: unknown[] | null }) => {
-    if (!plan || !groupId) return { error: "Nothing to save yet." } as const;
+    if (!shown || !groupId) return { error: "Nothing to save yet." } as const;
     const { data, error: e } = await supabase.rpc("placement_save", {
-      p_group: groupId, p_student: studentId, p_prereq_start: choices.prereqStart, p_regular_start: plan.regular.chosen,
-      p_regular_batch: choices.regularBatch ?? plan.regular.batchId, p_prereq_batch: prereqBatch,
-      p_prereq_room: plan.prereq.needed ? pickOf(choices.preRoom, plan.prereq.resources, "room") : null,
-      p_prereq_trainer: plan.prereq.needed ? pickOf(choices.preTrainer, plan.prereq.resources, "trainer") : null,
-      p_regular_room: pickOf(choices.regRoom, plan.regular.resources, "room"), p_regular_trainer: pickOf(choices.regTrainer, plan.regular.resources, "trainer"),
+      p_group: groupId, p_student: studentId, p_prereq_start: choices.prereqStart, p_regular_start: shown.regular.chosen,
+      p_regular_batch: choices.regularBatch ?? shown.regular.batchId, p_prereq_batch: prereqBatch,
+      p_prereq_room: shown.prereq.needed ? pickOf(choices.preRoom, shown.prereq.resources, "room") : null,
+      p_prereq_trainer: shown.prereq.needed ? pickOf(choices.preTrainer, shown.prereq.resources, "trainer") : null,
+      p_regular_room: pickOf(choices.regRoom, shown.regular.resources, "room"), p_regular_trainer: pickOf(choices.regTrainer, shown.regular.resources, "trainer"),
       p_reason: reason || null, ...(overrideReason ? { p_override_reason: overrideReason } : {}),
       ...(weeks?.regular?.length ? { p_regular_week: weeks.regular } : {}), ...(weeks?.prereq?.length ? { p_prereq_week: weeks.prereq } : {}) });
     if (e) return { error: friendlyDbError(e), raw: e } as const;
     return { data: data as { enrolmentId: string; mode: string; prerequisite?: number; regular?: number; nextCycle?: number; waitingPrereq?: boolean;
       regularStart: string | null; moved?: number; warnings?: string[] } } as const;
-  }, [plan, groupId, studentId, prereqBatch, choices]);
-  return { plan, loading, error, choices, set, save };
+  }, [shown, groupId, studentId, prereqBatch, choices]);
+  return { plan: shown, loading, error, choices, set, save, setGrid };
 }
 
 export type StepKey = "course" | "prereq" | "units" | "resources" | "confirm";

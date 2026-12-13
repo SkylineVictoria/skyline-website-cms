@@ -3485,8 +3485,13 @@ begin
  perform pg_temp.chk('weekly-hours-only', 'the PreReq run reaches exactly its hours before the unit start, skipping the term break and the holiday',
   r.h = 20 and r.f = date '2031-03-17' and r.l = date '2031-03-21' and not coalesce(r.in_break, false) and not coalesce(r.on_hol, false), row_to_json(r)::text);
  select sum(x.hours) h, bool_or(x.session_date = date '2031-03-10') on_hol, max(x.session_date) l into r from public.prereq_run_sessions(cW, 'coe', date '2031-03-17', null) x;
- perform pg_temp.chk('weekly-hours-only', 'a PreReq run over a holiday week moves back a week (the holiday hours are never missed)',
+ perform pg_temp.chk('weekly-hours-only', 'a PreReq run over a holiday week starts a day earlier (the holiday hours are never missed)',
   r.h = 20 and not coalesce(r.on_hol, false) and r.l < date '2031-03-17', row_to_json(r)::text);
+ -- PREREQ-RIGHT-BEFORE (owner 2026-12-13): no Monday snap: the run over the holiday week ends on the last teaching day before the unit start
+ -- (Fri 14 Mar 2031), starting on Fri 7 Mar, instead of running Mon 3 - Fri 7 Mar and leaving a free week
+ select min(x.session_date) f, max(x.session_date) l into r from public.prereq_run_sessions(cW, 'coe', date '2031-03-17', null) x;
+ perform pg_temp.chk('prereq-right-before', 'the PreReq run ends on the last teaching day before the unit start (Fri 14 Mar 2031) and starts on Fri 7 Mar',
+  r.l = date '2031-03-14' and r.f = date '2031-03-07', row_to_json(r)::text);
  perform pg_temp.chk('weekly-hours-only', 'the hours a week: CoE and CoE PreReq 20, VoE and VoE PreReq the course''s VoE hours',
   public.course_weekly_hours(cW, 'coe') = 20 and public.course_weekly_hours(cW, 'coe_prereq') = 20 and public.course_weekly_hours(cW, 'voe') = 40 and public.course_weekly_hours(cW, 'voe_prereq') = 40);
  -- retired: the master weekly calendar

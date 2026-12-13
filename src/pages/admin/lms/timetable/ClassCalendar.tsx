@@ -4,6 +4,7 @@ import { useEffect, useMemo, useState } from "react";
 import { Link } from "react-router-dom";
 import { Button, Modal, Select } from "@/pages/admin/components/ui";
 import { addDays, mondayOf, shortDate, timeRange, todayIso } from "@/pages/admin/lib/rto";
+import BatchResourcesDialog from "@/pages/admin/lms/BatchResourcesDialog";
 import CantRunDialog from "@/pages/admin/components/rto/CantRunDialog";
 import TrainerAttendanceDialog from "@/components/timetable/TrainerAttendanceDialog";
 import { TENTATIVE_BOX, TENTATIVE_TIP, TentativeTag } from "@/pages/admin/lib/tentative";
@@ -222,6 +223,8 @@ export function ClassDetails({ c, clash, onClose, onChanged }: { c: CalClass; cl
   const [students, setStudents] = useState<ClassStudent[] | null>(null);
   const [cantRun, setCantRun] = useState(false);
   const [marking, setMarking] = useState(false);
+  // EASY-CHANGE (owner 2026-12-13): Change next to the room and the trainer opens the simple change drawer for this class.
+  const [change, setChange] = useState<null | "trainer" | "room">(null);
   const [saved, setSaved] = useState(false);
   const [error, setError] = useState("");
   useEffect(() => {
@@ -237,12 +240,21 @@ export function ClassDetails({ c, clash, onClose, onChanged }: { c: CalClass; cl
     onClose={() => (saved ? onChanged() : setMarking(false))} onSaved={() => setSaved(true)} />;
   const canMark = !c.prerequisite && !!c.unitCode && c.status !== "cancelled" && c.date <= todayIso();
   if (cantRun) return <CantRunDialog sessionId={c.id} onClose={() => setCantRun(false)} onDone={(msg) => { window.alert(msg); onChanged(); }} />;
+  // rule-policy: technical easy-change 2026-12-13 owner (EASY-CHANGE): a class with students and a batch can change its trainer / room; the database checks; no configurable value.
+  const canChange = !c.prerequisite && !c.tentative && !!c.batchId && c.status !== "cancelled";
+  if (change) return <BatchResourcesDialog batchId={c.batchId} sessionId={c.id} sessionDate={c.date} only={change} title={`Change trainer or room · ${c.courseCode} ${c.batch} · ${shortDate(c.date)}`}
+    onClose={() => setChange(null)} onDone={() => onChanged()} />;
+  const changeRow = (label: string, value: string, what: "trainer" | "room") => <div><dt className="text-xs text-foreground-500">{label}</dt>
+    <dd className="flex flex-wrap items-center gap-2 text-sm font-medium text-foreground-950">{value}
+      {canChange ? <button type="button" onClick={() => setChange(what)} data-testid={`class-change-${what}`}
+        className="rounded-md border border-primary-300 bg-primary-50 px-2 py-0.5 text-xs font-semibold text-primary-800 hover:bg-primary-100"><i className="ri-pencil-line mr-0.5" aria-hidden="true" />Change</button> : null}</dd></div>;
   const row = (label: string, value: string) => <div><dt className="text-xs text-foreground-500">{label}</dt><dd className="text-sm font-medium text-foreground-950">{value}</dd></div>;
   return (
     <Modal open title={`${c.courseCode} ${c.batch} · ${shortDate(c.date)}`} onClose={onClose} width="max-w-2xl"
       footer={<div className="flex flex-wrap justify-end gap-2">
         {c.prerequisite ? <Link to="/admin/lms/courses" className="rounded-md bg-primary-500 px-3 py-1.5 text-sm font-semibold text-white hover:bg-primary-600">Open the course</Link> : <>
         {canMark ? <Button size="sm" icon="ri-checkbox-circle-line" onClick={() => setMarking(true)}>{c.attendance === "final" ? "Open register" : "Take register"}</Button> : null}
+        {canChange ? <Button variant="outline" size="sm" icon="ri-user-settings-line" onClick={() => setChange("trainer")}>Change trainer / room</Button> : null}
         <Button variant="outline" size="sm" icon="ri-calendar-close-line" onClick={() => setCantRun(true)}>Can't run…</Button>
         <Link to={`/admin/lms/intakes#${c.intakeId}`} className="rounded-md bg-primary-500 px-3 py-1.5 text-sm font-semibold text-white hover:bg-primary-600">Open intake</Link></>}
       </div>}>
@@ -253,8 +265,8 @@ export function ClassDetails({ c, clash, onClose, onChanged }: { c: CalClass; cl
         {row("Unit", c.unitCode ? `${c.unitCode} ${c.unitName ?? ""}` : "—")}
         {row("Course", `${c.courseCode} ${c.courseName}`)}
         {row("Intake", c.prerequisite ? "Prerequisite class (late joiners)" : `${shortDate(c.intakeStart)} – ${shortDate(c.intakeEnd)}`)}
-        {row("Room", c.room ? `${c.campus ? c.campus + " · " : ""}${c.room}` : "No room")}
-        {row("Trainer", trainerNames(c))}
+        {changeRow("Room", c.room ? `${c.campus ? c.campus + " · " : ""}${c.room}` : "No room", "room")}
+        {changeRow("Trainer", trainerNames(c), "trainer")}
         {row("Attendance", c.attendance ? (c.attendance === "final" ? "Final register" : `Register ${c.attendance}`) : c.date <= todayIso() ? "Not marked yet" : "Not due yet")}
       </dl>
       <h4 className="mb-2 mt-4 text-sm font-semibold text-foreground-900">Students in this class {students ? `(${students.length})` : ""}</h4>

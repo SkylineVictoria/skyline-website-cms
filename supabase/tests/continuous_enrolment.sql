@@ -2866,7 +2866,13 @@ begin
  perform pg_temp.chk('batch-at-first-student', 'a trainer not on the course''s Trainers tab is refused', t like 'That trainer is not on this course%', t);
  begin perform public.placement_save(gF, sa, null, null, null, null, v_r2, tr2, v_rx, tr1, 'BAF', null, v_wk, v_pwk); t := 'accepted'; exception when others then t := sqlerrm; end;
  perform pg_temp.chk('batch-at-first-student', 'a room not on the course''s Rooms tab is refused', t like 'That room is not on this course%', t);
- s := public.placement_save(gF, sa, null, null, null, null, v_r2, tr2, v_r1, tr1, 'BAF', null, v_wk, v_pwk);
+ -- DAY-STAFF (owner 2026-12-13: "Every change is independent here"): a day's own trainer and room; one not on the course is refused
+ begin perform public.placement_save(gF, sa, null, null, null, null, v_r2, tr2, v_r1, tr1, 'BAF', null,
+   (select jsonb_agg(case when (x->>'weekday')::int = 5 then x || jsonb_build_object('trainerId', trx) else x end) from jsonb_array_elements(v_wk) x), v_pwk);
+   t := 'accepted'; exception when others then t := sqlerrm; end;
+ perform pg_temp.chk('day-staff', 'a day''s trainer not on the course''s Trainers tab is refused', t like 'That trainer is not on this course%', t);
+ s := public.placement_save(gF, sa, null, null, null, null, v_r2, tr2, v_r1, tr1, 'BAF', null,
+   (select jsonb_agg(case when (x->>'weekday')::int = 5 then x || jsonb_build_object('trainerId', tr2, 'roomId', v_r2) else x end) from jsonb_array_elements(v_wk) x), v_pwk);
  select x.id into bF from public.intake_batches x where x.group_id = gF and x.cohort_type = 'regular' and x.archived_at is null;
  select x.id into bP from public.intake_batches x where x.group_id = gF and x.cohort_type = 'prerequisite' and x.archived_at is null;
  perform pg_temp.chk('batch-at-first-student', 'the first assign makes the Regular batch with the picked trainer and room, from the chosen unit start',
@@ -2874,6 +2880,12 @@ begin
   and (select min(start_date) >= v_start from public.intake_batch_units where batch_id = bF),
   (select coalesce(room_id::text, 'no room') || ' ' || coalesce(default_trainer_id::text, 'no trainer') from public.intake_batches where id = bF)
   || ' first unit ' || coalesce((select min(start_date)::text from public.intake_batch_units where batch_id = bF), '-') || ' start ' || v_start || ' made ' || coalesce(s->>'batchesMade', '-'));
+ perform pg_temp.chk('day-staff', 'the new batch keeps Friday''s own trainer and room (week row and classes); the other days get the batch''s',
+  (select t.trainer_id = tr2 and t.room_id = v_r2 from public.batch_week_times t where t.batch_id = bF and t.weekday = 5)
+  and exists (select 1 from public.class_sessions c where c.batch_id = bF and c.status <> 'cancelled')
+  and not exists (select 1 from public.class_sessions c where c.batch_id = bF and c.status <> 'cancelled' and extract(isodow from c.session_date) = 5 and (c.trainer_id <> tr2 or c.room_id <> v_r2))
+  and not exists (select 1 from public.class_sessions c where c.batch_id = bF and c.status <> 'cancelled' and extract(isodow from c.session_date) < 5 and (c.trainer_id <> tr1 or c.room_id <> v_r1)),
+  (select string_agg(distinct extract(isodow from c.session_date) || ':' || coalesce(c.trainer_id::text, '-') || '/' || coalesce(c.room_id::text, '-'), ' ') from public.class_sessions c where c.batch_id = bF));
  perform pg_temp.chk('batch-at-first-student', 'the PreReq batch is made with the first student who needs it, with its own trainer and room',
   s->'batchesMade' ? 'prerequisite' and (select room_id = v_r2 and default_trainer_id = tr2 from public.intake_batches where id = bP)
   and exists (select 1 from public.lms_unit_students u where u.student_id = sa and u.unit_id = uP and u.batch_id = bP)

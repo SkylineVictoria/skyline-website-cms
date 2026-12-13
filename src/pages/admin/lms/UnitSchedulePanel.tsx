@@ -249,7 +249,23 @@ export default function UnitSchedulePanel({ courseId, reloadKey, onChange, onReo
 // an earlier run shared with other starts. One cycle at a time (cycle picker); the gap shows "Right before" when only a weekend is between.
 // rule-policy: technical prereq-own-run 2026-12-13 owner (PREREQ-OWN-RUN): the runs read per unit start; no configurable value.
 interface PreRow { start: string; end: string; cycle: number; started: boolean; units: { code: string }[];
-  run: { start: string; end: string; units: { code: string; start: string; end: string }[] } | null; freeNote: string | null; problems: { level: string; text: string }[] }
+  run: { start: string; end: string; hours?: number; classDays?: number; units: { code: string; start: string; end: string }[] } | null; freeNote: string | null; problems: { level: string; text: string }[] }
+interface OffInfo { breaks: { label: string; start: string; end: string }[]; holidays: { date: string; name: string; status: string }[] }
+// PREREQ-WHY (owner 2026-12-13: "show why it's taking this long"): under each run, the term breaks and public holidays that pause it or
+// sit between its last class and the unit start, read from the same calendar the rule skips (master_units_prereq breaks / holidays).
+// rule-policy: technical prereq-why 2026-12-13 owner (PREREQ-WHY): explanation only; no configurable value.
+function prereqWhy(run: { start: string; end: string }, start: string, off: OffInfo): { pause: string[]; gap: string[] } {
+  const day = 86400000; const iso = (n: number) => new Date(n).toISOString().slice(0, 10);
+  const weekdays = (a: string, b: string) => { const out: string[] = []; for (let n = Date.parse(a) + day; n < Date.parse(b); n += day) { const w = new Date(n).getUTCDay(); if (w !== 0 && w !== 6) out.push(iso(n)); } return out; };
+  const explain = (days: string[], others: boolean) => {
+    const out: string[] = []; const left = new Set(days);
+    for (const b of off.breaks) { const hit = days.filter((d) => d >= b.start && d <= b.end); if (!hit.length) continue; hit.forEach((d) => left.delete(d)); out.push(`${b.label} (${dayDate(b.start)} – ${dayDate(b.end)})`); }
+    for (const h of off.holidays) { if (h.status !== "confirmed" || !left.has(h.date)) continue; left.delete(h.date); out.push(`${h.name} (${dayDate(h.date)})`); }
+    if (others && left.size) out.push(`${left.size} weekday${left.size === 1 ? "" : "s"} with no class in the PreReq week`);
+    return out;
+  };
+  return { pause: explain(weekdays(run.start, run.end), false), gap: explain(weekdays(run.end, start), true) };
+}
 function PrereqRuns({ pres, courseId, reloadKey }: { pres: ("coe_prereq" | "voe_prereq")[]; courseId: string; reloadKey: number }) {
   const [pick, setPick] = useState<"coe_prereq" | "voe_prereq" | null>(null);
   const c = pick && pres.includes(pick) ? pick : pres[0];
@@ -257,6 +273,7 @@ function PrereqRuns({ pres, courseId, reloadKey }: { pres: ("coe_prereq" | "voe_
   const [cycles, setCycles] = useState<{ cycle: number; start: string; end: string }[] | null>(null);
   const [cycle, setCycle] = useState<number | null>(null);
   const [rows, setRows] = useState<PreRow[] | null>(null);
+  const [off, setOff] = useState<OffInfo>({ breaks: [], holidays: [] });
   const [error, setError] = useState("");
   const prev = useRef<Record<string, string>>({});
   const [moved, setMoved] = useState<Set<string>>(new Set());
@@ -280,6 +297,8 @@ function PrereqRuns({ pres, courseId, reloadKey }: { pres: ("coe_prereq" | "voe_
       if (!live) return;
       if (e) { setError(e.message); return; }
       const got = ((d as { rows?: PreRow[] }).rows ?? []);
+      const o = d as Partial<OffInfo>;
+      setOff({ breaks: o.breaks ?? [], holidays: o.holidays ?? [] });
       // a unit start whose run changed since the last read is marked Moved
       const key = (r: PreRow) => `${side}|${r.start}`;
       const val = (r: PreRow) => (r.run ? `${r.run.start}|${r.run.end}` : "");
@@ -324,7 +343,11 @@ function PrereqRuns({ pres, courseId, reloadKey }: { pres: ("coe_prereq" | "voe_
             <div className="text-xs font-semibold text-foreground-800">{dayDate(r.run.start)} → {dayDate(r.run.end)}{isMoved ? <span className="ml-1.5 rounded-full bg-green-100 px-2 py-0.5 text-[11px] text-green-800" data-testid="unit-schedule-run-moved">Moved</span> : null}</div>
             <div className="mt-0.5 space-y-0.5">{r.run.units.map((l, i) => <div key={`${l.code}-${i}`} className="text-xs"><b className="font-semibold text-foreground-900">{l.code}</b> <span className="text-foreground-700">{dayDate(l.start)} → {dayDate(l.end)}</span></div>)}</div>
           </div> : <div className="text-xs font-semibold text-red-700">No room for the PreReq before this start</div>}
-          <div className="space-y-1 text-xs">{r.run ? <span className="inline-flex items-center gap-1 rounded-full bg-green-50 px-2 py-0.5 font-semibold text-green-800 ring-1 ring-green-200" data-testid="unit-schedule-run-before"><i className="ri-check-line" aria-hidden="true" />{gapLabel(r.run.end, r.start)}</span> : null}
+          <div className="space-y-1 text-xs">{r.run ? (() => { const why = prereqWhy(r.run, r.start, off); return <>
+            {why.gap.length ? <span className="block text-foreground-600" data-testid="unit-schedule-run-why-gap"><b className="font-semibold">Why the gap:</b> no classes on {why.gap.join(", ")}</span> : null}
+            {why.pause.length ? <span className="block text-amber-800" data-testid="unit-schedule-run-why-pause"><b className="font-semibold">Paused for:</b> {why.pause.join(", ")}{r.run.hours ? ` (${Math.round(r.run.hours * 10) / 10} h over ${r.run.classDays ?? "?"} class days)` : ""}</span> : null}
+          </>; })() : null}
+            {r.run ? <span className="inline-flex items-center gap-1 rounded-full bg-green-50 px-2 py-0.5 font-semibold text-green-800 ring-1 ring-green-200" data-testid="unit-schedule-run-before"><i className="ri-check-line" aria-hidden="true" />{gapLabel(r.run.end, r.start)}</span> : null}
             {r.freeNote ? <span className="block text-foreground-500">across the {r.freeNote}</span> : null}
             {r.problems.filter((x) => x.level === "red").map((x, i) => <span key={i} className="block font-semibold text-red-700">{x.text}</span>)}</div>
         </li>; })}</ul>

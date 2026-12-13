@@ -3662,6 +3662,29 @@ begin
 exception when others then perform pg_temp.chk('weekly-hours-only', 'scenario ran', false, sqlerrm);
 end $who$;
 
+-- CLAIMS-BY-DATES (owner 2026-12-13: "Why it's shared"): a batch shares a trainer / room only with batches whose dates overlap
+do $cbd$
+declare v_today date := (now() at time zone public.institution_tz())::date; v_int uuid; v_course text; v_unit text; v_tr uuid := gen_random_uuid();
+  bA uuid := gen_random_uuid(); bB uuid := gen_random_uuid(); bC uuid := gen_random_uuid(); v jsonb;
+begin
+ select b.intake_id, u.course_id, u.unit_id into v_int, v_course, v_unit from public.intake_batches b join public.intake_batch_units u on u.batch_id = b.id limit 1;
+ set local session_replication_role = replica; -- fixture rows only
+ insert into public.intake_batches(id, intake_id, code, name) values (bA, v_int, 'ZZ-CBD-A', 'ZZ CBD A'), (bB, v_int, 'ZZ-CBD-B', 'ZZ CBD B'), (bC, v_int, 'ZZ-CBD-C', 'ZZ CBD C');
+ insert into public.intake_batch_units(batch_id, unit_id, course_id, start_date, end_date, status) values
+  (bA, v_unit, v_course, v_today + 10, v_today + 50, 'planned'),   -- this batch
+  (bB, v_unit, v_course, v_today + 60, v_today + 100, 'planned'),  -- after it: never meets
+  (bC, v_unit, v_course, v_today + 40, v_today + 70, 'planned');   -- overlaps it
+ insert into public.batch_week_times(batch_id, weekday, place, start_time, end_time, trainer_id) values
+  (bA, 2, 1, '09:00', '13:00', v_tr), (bB, 2, 1, '09:00', '13:00', v_tr), (bC, 2, 1, '09:00', '13:00', v_tr);
+ set local session_replication_role = origin;
+ perform set_config('request.jwt.claims', json_build_object('sub', 'ce000000-0000-0000-0000-0000000000e1', 'role', 'authenticated')::text, true);
+ v := public.batch_week_claims(bA);
+ perform set_config('request.jwt.claims', '', true);
+ perform pg_temp.chk('claims-by-dates', 'a batch whose dates overlap shares the trainer', exists (select 1 from jsonb_array_elements(v) x where x->>'batchId' = bC::text), v::text);
+ perform pg_temp.chk('claims-by-dates', 'a batch that runs after this one does not', not exists (select 1 from jsonb_array_elements(v) x where x->>'batchId' = bB::text), v::text);
+exception when others then perform pg_temp.chk('claims-by-dates', 'scenario ran', false, sqlerrm);
+end $cbd$;
+
 -- CE-TAP (owner 2026-12-03; at the end of the file since 2026-12-13 so every scenario counts): TAP lines the suite runner counts (staff-lab.mjs sql: "1..N", "ok", "not ok"); a NOT RUN scenario is a
 -- "#" line, outside the plan, so it is reported but never counted as passed or failed.
 create temp table ce_tap as

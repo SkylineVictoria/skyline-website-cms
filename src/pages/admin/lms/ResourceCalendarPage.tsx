@@ -118,7 +118,7 @@ export default function ResourceCalendarPage() {
   const [selected, setSelected] = useState<string | null>(null);
   const [freeSlot, setFreeSlot] = useState<{ row: string; date: string; period: number } | null>(null);
   // rule-policy: technical prereq-on-demand 2026-12-09 owner (RESOURCES-FOLLOW-STUDENTS + PREREQ-ON-DEMAND): the calendar's dialogs, incl. room / trainer (batch_resources_set).
-  const [dialog, setDialog] = useState<null | { kind: "reschedule" | "cant_run" | "register" | "resources"; cls: Cls }>(null);
+  const [dialog, setDialog] = useState<null | { kind: "reschedule" | "cant_run" | "register" | "resources"; cls: Cls; only?: "trainer" | "room" }>(null);
   // RESOURCE-CALENDAR-POPUPS (owner, 2026-12-03: "don't move users to other screens, use popups"; "popups coming from the side, a single
   // page"): a batch's week, a student, the catch-up batches and every dialog slide in from the right (SidePopups); nothing leaves the page.
   // rule-policy: technical resource-calendar-popups 2026-12-03 owner (RESOURCE-CALENDAR-POPUPS): popups instead of links; no configurable value.
@@ -487,7 +487,7 @@ export default function ResourceCalendarPage() {
       </div>
 
       <div className="space-y-3" ref={panelRef}>
-        {sel ? <ClassPanel c={sel} problems={problems.filter((p) => p.cls.id === sel.id)} onClose={() => pick(null)} onAction={(kind) => setDialog({ kind, cls: sel })} onPopup={setPopup} onRequests={() => setRequestsOpen(true)} /> : null}
+        {sel ? <ClassPanel c={sel} problems={problems.filter((p) => p.cls.id === sel.id)} onClose={() => pick(null)} onAction={(kind, only) => setDialog({ kind, cls: sel, only })} onPopup={setPopup} onRequests={() => setRequestsOpen(true)} /> : null}
         {freeSlot ? <FreePanel slot={freeSlot} view={view} all={all} staff={staff} locations={locations} hours={hours} onClose={() => setFreeSlot(null)} onPopup={setPopup}
           waiting={problems.filter((p) => p.fix === "cant_run").map((p) => p.cls)} onMove={(c) => { setFreeSlot(null); pick(c.id); setDialog({ kind: "reschedule", cls: c }); }} /> : null}
         <div className="rounded-xl border border-background-200 bg-white">
@@ -562,7 +562,7 @@ export default function ResourceCalendarPage() {
     </Drawer> : null}
     {dialog?.kind === "reschedule" ? <RescheduleClassDialog sessionId={dialog.cls.id} onClose={() => setDialog(null)} onDone={done} /> : null}
     {dialog?.kind === "cant_run" ? <CantRunDialog sessionId={dialog.cls.id} onClose={() => setDialog(null)} onDone={done} /> : null}
-    {dialog?.kind === "resources" && dialog.cls.cohortId ? <BatchResourcesDialog batchId={dialog.cls.cohortId} sessionId={dialog.cls.id}
+    {dialog?.kind === "resources" && dialog.cls.cohortId ? <BatchResourcesDialog batchId={dialog.cls.cohortId} sessionId={dialog.cls.id} sessionDate={dialog.cls.date} only={dialog.only}
       title={`Room / trainer · ${dialog.cls.courseCode} ${dialog.cls.cohortName ?? dialog.cls.batch}`} onClose={() => setDialog(null)} onDone={done} /> : null}
     {dialog?.kind === "register" ? <TrainerAttendanceDialog sessionId={dialog.cls.id} title={`${dayLabel(dialog.cls.date)} ${clock(dialog.cls.start)}–${clock(dialog.cls.end)} · ${dialog.cls.unitCode ?? ""} · ${dialog.cls.courseCode} ${dialog.cls.cohortName ?? dialog.cls.batch}`}
       onClose={() => { setDialog(null); void load(); }} onSaved={() => undefined} side /> : null}
@@ -570,7 +570,7 @@ export default function ResourceCalendarPage() {
 }
 
 // rule-policy: technical prereq-on-demand 2026-12-09 owner (RESOURCES-FOLLOW-STUDENTS + PREREQ-ON-DEMAND): the class panel opens the room / trainer dialog; batch_resources_set holds the rules.
-function ClassPanel({ c, problems, onClose, onAction, onPopup, onRequests }: { c: Cls; problems: Problem[]; onClose: () => void; onAction: (k: "reschedule" | "cant_run" | "register" | "resources") => void; onPopup: (p: Popup) => void; onRequests: () => void }) {
+function ClassPanel({ c, problems, onClose, onAction, onPopup, onRequests }: { c: Cls; problems: Problem[]; onClose: () => void; onAction: (k: "reschedule" | "cant_run" | "register" | "resources", only?: "trainer" | "room") => void; onPopup: (p: Popup) => void; onRequests: () => void }) {
   const [students, setStudents] = useState<ClassStudent[] | null>(null);
   const [showStudents, setShowStudents] = useState(false);
   useEffect(() => { setStudents(null); setShowStudents(false); }, [c.id]);
@@ -583,6 +583,11 @@ function ClassPanel({ c, problems, onClose, onAction, onPopup, onRequests }: { c
   }, [showStudents, students, c]);
   const real = realId(c);
   const row = (k: string, v: React.ReactNode) => <><dt className="text-foreground-500">{k}</dt><dd className="min-w-0 text-foreground-950">{v}</dd></>;
+  // EASY-CHANGE (owner 2026-12-13): a Change button beside the room and the trainer opens the simple change drawer on that tab.
+  // rule-policy: technical easy-change 2026-12-13 owner (EASY-CHANGE): shown for a class with a batch and students; the database checks; no configurable value.
+  const canChange = !!c.cohortId && !c.tentative;
+  const change = (what: "trainer" | "room") => canChange ? <button type="button" onClick={() => onAction("resources", what)} data-testid={`rc-change-${what}`}
+    className="ml-2 rounded border border-primary-300 bg-primary-50 px-1.5 py-0.5 text-[11px] font-semibold text-primary-800 hover:bg-primary-100">Change</button> : null;
   return <div className="rounded-xl border-2 border-primary-300 bg-white" data-testid="rc-panel">
     <div className="flex items-start justify-between gap-2 border-b border-background-200 px-3 py-2">
       <div className="min-w-0"><p className="flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-wide text-primary-700">{KIND[c.kind].label} · {c.type}{c.tentative ? <TentativeTag className="text-foreground-600" /> : realId(c) ? <span className="rounded-full bg-green-50 px-1.5 text-[10px] normal-case text-green-800" data-testid="rc-panel-booked">Booked</span> : null}</p>
@@ -595,9 +600,9 @@ function ClassPanel({ c, problems, onClose, onAction, onPopup, onRequests }: { c
       {problems.some((p) => p.fix === "requests") ? <li><button type="button" onClick={onRequests} data-testid="rc-panel-requests" className="font-semibold text-primary-700 hover:underline">Review the requests ›</button></li> : null}</ul> : null}
     <dl className="grid grid-cols-[4.5rem_1fr] gap-x-2 gap-y-1 px-3 py-2 text-sm">
       {row("Unit", c.unitName ?? "—")}
-      {row("Room", c.room ? <button type="button" title="Hours and time off" className="text-left hover:text-primary-700 hover:underline" onClick={() => c.roomId && onPopup({ kind: "hours", noun: "room", id: c.roomId, name: c.room ?? "" })}>{c.room}{c.campus ? ` · ${c.campus}` : ""}</button> : <span className="text-amber-800">No room</span>)}
+      {row("Room", <>{c.room ? <button type="button" title="Hours and time off" className="text-left hover:text-primary-700 hover:underline" onClick={() => c.roomId && onPopup({ kind: "hours", noun: "room", id: c.roomId, name: c.room ?? "" })}>{c.room}{c.campus ? ` · ${c.campus}` : ""}</button> : <span className="text-amber-800">No room</span>}{change("room")}</>)}
       {row("Trainer", c.trainers.length ? <span className="flex flex-wrap gap-x-2">{c.trainers.map((t) => <button key={t.id} type="button" title="Hours and time off" className="text-left hover:text-primary-700 hover:underline"
-        onClick={() => onPopup({ kind: "hours", noun: "trainer", id: t.id, name: t.name })}>{t.name}</button>)}</span> : <span className="text-amber-800">No trainer</span>)}
+        onClick={() => onPopup({ kind: "hours", noun: "trainer", id: t.id, name: t.name })}>{t.name}</button>)}{change("trainer")}</span> : <span className="text-amber-800">No trainer{change("trainer")}</span>)}
       {row("Students", <button type="button" disabled={!c.students} onClick={() => setShowStudents((v) => !v)} className="text-left font-semibold text-primary-700 hover:underline disabled:text-foreground-950 disabled:no-underline">
         {c.students}{c.capacity ? ` of ${c.capacity}` : ""}{c.students ? (showStudents ? " · hide" : " · show") : ""}</button>)}
       {row("Register", c.attendance ? (c.attendance === "final" ? "Final" : c.attendance) : c.date <= todayIso() ? "Not marked yet" : "Not due yet")}

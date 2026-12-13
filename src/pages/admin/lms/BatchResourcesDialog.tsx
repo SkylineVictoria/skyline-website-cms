@@ -22,11 +22,13 @@ const hm = (t: string) => t.slice(0, 5);
 /** A busy option that Swap can still take: it is booked by another class (not closed, on leave or too small). */
 const swappable = (o: Opt) => !!o.reason && /^(Booked|Teaching):/.test(o.reason);
 
-export default function BatchResourcesDialog({ batchId, sessionId, title, only, onClose, onDone }: {
-  batchId: string; sessionId?: string | null; title?: string; only?: "trainer" | "room"; onClose: () => void; onDone: (message: string) => void;
+export default function BatchResourcesDialog({ batchId, sessionId, sessionDate, title, only, onClose, onDone }: {
+  batchId: string; sessionId?: string | null; sessionDate?: string | null; title?: string; only?: "trainer" | "room"; onClose: () => void; onDone: (message: string) => void;
 }) {
   const [scope, setScope] = useState<Scope>(sessionId ? "class" : "batch");
   const [from, setFrom] = useState(today());
+  // EASY-CHANGE (owner 2026-12-13: "simple solution dumb people can change room and trainers"): the tab opened (trainer or room).
+  const [tab, setTab] = useState<"trainer" | "room">(only ?? "trainer");
   const [one, setOne] = useState(sessionId ?? "");
   const [classes, setClasses] = useState<Cls[]>([]);
   const [roomId, setRoomId] = useState("");
@@ -87,74 +89,109 @@ export default function BatchResourcesDialog({ batchId, sessionId, title, only, 
     onDone(`Changed ${r.classes} class${r.classes === 1 ? "" : "es"}${r.swaps?.length ? `, swapped with ${r.swaps.length}` : ""}${r.override ? " (override logged; listed in Needs attention)" : ""}.`);
   };
 
-  const sel = "w-full rounded-md border border-background-300 bg-white px-2 py-2 text-sm";
+  // EASY-CHANGE (owner 2026-12-13: "Allow to change trainer room from calendar still not easy to change plz make it simple solution dumb
+  // people can change room and trainers"): what is there now on top, two tabs (Trainer / Room), the free ones as big buttons to tap (this
+  // course's first; busy ones folded with why), then "Which classes?" as three buttons, and one Save that says what changes. Swap, Override
+  // and the reason are under More options. The database (batch_resources_options / batch_resources_set) still decides and checks everything.
+  // rule-policy: technical easy-change 2026-12-13 owner (EASY-CHANGE): layout only; the database decides what is free; no configurable value.
+  const field = "w-full rounded-md border border-background-300 bg-white px-2 py-2 text-sm";
   const mine = (o: Opt) => !!(o.current || (o.courseRoom ?? o.linked) || o.courseTrainer);
-  const label = (o: Opt) => `${o.name}${o.current ? " (now)" : ""}${!o.current && ((o.courseRoom ?? o.linked) || o.courseTrainer) ? " · this course" : ""}${outside(o) ? " · not this course" : ""}${o.seats ? ` · ${o.seats} seats` : ""}`
-    + (o.current || !o.busy ? "" : ` · busy${opts && opts.classes > 1 ? ` ${o.busy}/${opts.classes}` : ""}${swap && swappable(o) ? " (swap)" : override ? " (override)" : ""}`);
-  // rule-policy: technical prereq-on-demand 2026-12-09 owner (RESOURCES-FOLLOW-STUDENTS + PREREQ-ON-DEMAND): choices from batch_resources_options; the server refuses clashes.
-  const pick = (items: Opt[], picked: string, setPicked: (id: string) => void, noun: "trainer" | "room") => {
-    const free = items.filter(usable), busyOnes = items.filter((o) => !usable(o));
-    const ours = free.filter(mine), others = free.filter((o) => !mine(o));
-    const why = items.find((o) => o.id === picked);
-    return <label className="block text-xs font-semibold text-foreground-700" data-testid={`resources-${noun}-list`}>{noun === "trainer" ? "Trainer" : "Room"}
-      <select className={sel} value={picked} onChange={(e) => setPicked(e.target.value)} data-testid={`resources-${noun}`}>
-        {!picked ? <option value="">Pick a {noun}</option> : null}
-        {ours.length ? <optgroup label="This course">{ours.map((o) => <option key={o.id} value={o.id}>{label(o)}</option>)}</optgroup> : null}
-        {others.length ? <optgroup label={`Other ${noun}s (free)`}>{others.map((o) => <option key={o.id} value={o.id}>{label(o)}</option>)}</optgroup> : null}
-        {busyOnes.length ? <optgroup label={noun === "room" ? "Busy or not this course's (tick Override below)" : "Busy (tick Override below)"}>{busyOnes.map((o) => <option key={o.id} value={o.id} disabled>{label(o)}</option>)}</optgroup> : null}
-      </select>
-      {why && !why.current && why.busy > 0 ? <span className="mt-0.5 block font-normal text-amber-800">{why.reason ?? "Busy"}</span> : null}
-    </label>;
-  };
-
+  const items = tab === "trainer" ? opts?.trainers ?? [] : opts?.rooms ?? [];
+  const picked = tab === "trainer" ? trainerId : roomId;
+  const setPicked = tab === "trainer" ? setTrainerId : setRoomId;
+  const free = items.filter((o) => o.current || usable(o)).sort((a, b) => Number(b.current) - Number(a.current) || Number(mine(b)) - Number(mine(a)) || a.name.localeCompare(b.name));
+  const busyOnes = items.filter((o) => !o.current && !usable(o));
+  const curName = (list: Opt[] | undefined) => list?.find((o) => o.current)?.name ?? "None";
+  const pickedName = (list: Opt[] | undefined, id: string) => list?.find((o) => o.id === id)?.name ?? "";
+  const changes = [trainerChanged ? `Trainer: ${curName(opts?.trainers)} → ${pickedName(opts?.trainers, trainerId)}` : "", roomChanged ? `Room: ${curName(opts?.rooms)} → ${pickedName(opts?.rooms, roomId)}` : ""].filter(Boolean);
   const classLabel = useMemo(() => classes.find((c) => c.id === one), [classes, one]);
-  return <Modal open title={title ?? (only === "trainer" ? "Change trainer" : only === "room" ? "Change room" : "Change trainer / room")} width="max-w-lg" onClose={onClose}
+  const thisClass = sessionId ? classes.find((c) => c.id === sessionId) : undefined;
+  const scopeBtn = (v: Scope, text: string, sub: string) => <button key={v} type="button" aria-pressed={scope === v} onClick={() => { setScope(v); const d = sessionDate ?? thisClass?.session_date; if (v === "from" && d) setFrom(d > today() ? d : today()); }} data-testid={`resources-scope-${v}`}
+    className={`rounded-lg border px-3 py-2 text-left text-sm ${scope === v ? "border-primary-500 bg-primary-50 font-semibold text-primary-800 ring-1 ring-primary-500" : "border-background-300 bg-white text-foreground-800 hover:bg-background-50"}`}>
+    {text}<span className="block text-xs font-normal text-foreground-500">{sub}</span></button>;
+
+  return <Modal open title={title ?? "Change trainer or room"} width="max-w-lg" onClose={onClose}
     footer={<div className="flex flex-wrap items-center gap-2">
-      <span className="min-w-0 flex-1 text-xs text-foreground-600">{opts && (roomChanged || trainerChanged) ? `${opts.classes} class${opts.classes === 1 ? "" : "es"} will change.` : opts && !opts.noStudents ? `Pick a different ${only ?? "trainer or room"} to save.` : ""}</span>
-      <button type="button" onClick={onClose} className="rounded-md border border-background-300 px-3 py-1.5 text-sm">Cancel</button>
+      <span className="min-w-0 flex-1 text-xs text-foreground-600" data-testid="resources-summary">{changes.length && opts ? <>{changes.join(" · ")}<br />{opts.classes} class{opts.classes === 1 ? "" : "es"}</> : "Tap a new trainer or room."}</span>
+      <button type="button" onClick={onClose} className="rounded-md border border-background-300 px-3 py-2 text-sm">Cancel</button>
       <button type="button" disabled={!ready || busy} onClick={() => void apply()} data-testid="resources-apply"
-        className="rounded-md bg-primary-600 px-3 py-1.5 text-sm font-semibold text-white hover:bg-primary-700 disabled:opacity-50">{busy ? "Saving…" : "Save"}</button>
+        className="rounded-md bg-primary-600 px-4 py-2 text-sm font-semibold text-white hover:bg-primary-700 disabled:opacity-50">{busy ? "Saving…" : "Save change"}</button>
     </div>}>
-    <div className="space-y-3" data-testid="batch-resources-dialog">
+    <div className="space-y-4" data-testid="batch-resources-dialog">
       {error ? <p role="alert" className="rounded-md border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-800">{error}</p> : null}
-      {!opts && !error ? <p className="text-sm text-foreground-500">{scope === "class" && !one ? "Pick a class below." : "Checking what is free…"}</p> : null}
-      {opts?.noStudents ? <p className="rounded-md border border-background-200 bg-background-50 px-3 py-2 text-sm text-foreground-700" data-testid="resources-no-students">
-        No students in {scope === "class" ? "this class" : "these classes"}: a trainer and room are given when a student joins.</p> : null}
-      {opts && opts.noCourseTrainer ? <p className="rounded-md border border-amber-200 bg-amber-50 px-3 py-2 text-xs text-amber-900" data-testid="resources-no-course-trainer">
-        <i className="ri-alert-line mr-1" aria-hidden="true" />No trainer is linked to this course: link trainers in Staff onboarding or on the course page.</p> : null}
-      {opts && opts.noCourseRoom && only !== "trainer" ? <p className="rounded-md border border-amber-200 bg-amber-50 px-3 py-2 text-xs text-amber-900" data-testid="resources-no-course-room">
-        <i className="ri-alert-line mr-1" aria-hidden="true" />No active room is linked to this course: add the course to a room (Resources › Rooms › Courses) or tick Override.</p> : null}
-      {opts && !opts.noStudents ? <div className={`grid gap-3 ${only ? "" : "sm:grid-cols-2"}`}>
-        {only !== "room" ? pick(opts.trainers, trainerId, setTrainerId, "trainer") : null}
-        {only !== "trainer" ? pick(opts.rooms, roomId, setRoomId, "room") : null}
+      {opts ? <div className="grid grid-cols-2 gap-2 rounded-lg border border-background-200 bg-background-50 p-3 text-sm" data-testid="resources-now">
+        <div><span className="block text-xs text-foreground-500">Trainer now</span><span className="font-semibold text-foreground-950">{curName(opts.trainers)}</span></div>
+        <div><span className="block text-xs text-foreground-500">Room now</span><span className="font-semibold text-foreground-950">{curName(opts.rooms)}</span></div>
       </div> : null}
-      {needsOverride ? <label className="block text-xs font-semibold text-foreground-700">Reason for the override <span className="text-red-700">(required)</span>
-        {/* // rule-policy: technical room-seats-courses 2026-12-10 owner (ROOM-SEATS-COURSES): seats and courses of a room; the database decides; no configurable value. */}
-        <input className={sel} value={reason} maxLength={500} onChange={(e) => setReason(e.target.value)} placeholder={roomPick && outside(roomPick) ? "Why this course uses a room that is not its own" : "Why the clash is accepted"} data-testid="resources-reason" /></label> : null}
-      {/* BATCH-STAFF-OPTIONS-OPEN (owner 2026-12-09: "always have this open so the user knows he has to pick"): the options are always shown. */}
-      <div className="rounded-md border border-background-200 px-3 py-2">
-        <div className="space-y-2">
-          <div className="grid gap-2 sm:grid-cols-2">
-            <label className="text-xs font-semibold text-foreground-700">For<select className={sel} value={scope} onChange={(e) => setScope(e.target.value as Scope)}>
-              <option value="batch">The whole batch</option><option value="from">From a date</option><option value="class">One class</option></select></label>
-            {scope === "from" ? <label className="text-xs font-semibold text-foreground-700">From<input type="date" className={sel} value={from} min={today()} onChange={(e) => setFrom(e.target.value)} /></label>
-              : scope === "class" ? <label className="text-xs font-semibold text-foreground-700">Class<select className={sel} value={one} onChange={(e) => setOne(e.target.value)}>
-                <option value="">Pick a class</option>
-                {one && !classLabel ? <option value={one}>This class</option> : null}
-                {classes.map((c) => <option key={c.id} value={c.id}>{fmt(c.session_date)} {hm(c.start_time)}–{hm(c.end_time)}</option>)}</select></label> : null}
-          </div>
-          <label className="flex items-start gap-2 text-xs text-foreground-700"><input type="checkbox" className="mt-0.5" checked={swap} onChange={(e) => setSwap(e.target.checked)} />
-            <span>Swap: one booked by another class at that time can be picked; that class gets this batch&rsquo;s one.</span></label>
-          {/* // rule-policy: technical batch-drawer 2026-12-09 owner (BATCH-DRAWER): Override lets a busy one be picked; the server logs the clashes with the reason. */}
-          <label className="flex items-start gap-2 text-xs text-foreground-700"><input type="checkbox" className="mt-0.5" checked={override} onChange={(e) => setOverride(e.target.checked)} data-testid="resources-override" />
-            <span>Override: pick a busy one, or a room that is not this course&rsquo;s, anyway (saved with your reason and shown under Needs attention).</span></label>
-          <label className="flex items-start gap-2 text-xs text-foreground-700"><input type="checkbox" className="mt-0.5" checked={notify} onChange={(e) => setNotify(e.target.checked)} data-testid="resources-notify" />
-            <span>Tell the students</span></label>
-          {/* // rule-policy: technical prereq-on-demand 2026-12-09 owner (RESOURCES-FOLLOW-STUDENTS + PREREQ-ON-DEMAND): the reason is passed to batch_resources_set and logged. */}
-          {!needsOverride ? <label className="block text-xs font-semibold text-foreground-700">Reason (optional, kept in the log)
-            <input className={sel} value={reason} maxLength={500} onChange={(e) => setReason(e.target.value)} data-testid="resources-reason" /></label> : null}
+
+      <div>
+        <p className="mb-1.5 text-sm font-semibold text-foreground-900">1. What do you want to change?</p>
+        <div className="grid grid-cols-2 gap-2">
+          {(["trainer", "room"] as const).map((t) => <button key={t} type="button" aria-pressed={tab === t} onClick={() => setTab(t)} data-testid={`resources-tab-${t}`}
+            className={`flex items-center justify-center gap-1.5 rounded-lg border px-3 py-2.5 text-sm font-semibold ${tab === t ? "border-primary-500 bg-primary-600 text-white" : "border-background-300 bg-white text-foreground-800 hover:bg-background-50"}`}>
+            <i className={t === "trainer" ? "ri-user-line" : "ri-door-open-line"} aria-hidden="true" />{t === "trainer" ? "Trainer" : "Room"}
+            {(t === "trainer" ? trainerChanged : roomChanged) ? <i className="ri-check-line" aria-hidden="true" /> : null}</button>)}
         </div>
       </div>
+
+      <div>
+        <p className="mb-1.5 text-sm font-semibold text-foreground-900">2. Tap the new {tab}</p>
+        {!opts && !error ? <p className="text-sm text-foreground-500">{scope === "class" && !one ? "Pick a class below first." : "Checking who and what is free…"}</p> : null}
+        {opts?.noStudents ? <p className="rounded-md border border-background-200 bg-background-50 px-3 py-2 text-sm text-foreground-700" data-testid="resources-no-students">
+          No students in {scope === "class" ? "this class" : "these classes"}: a trainer and room are given when a student joins.</p> : null}
+        {opts && opts.noCourseTrainer && tab === "trainer" ? <p className="mb-2 rounded-md border border-amber-200 bg-amber-50 px-3 py-2 text-xs text-amber-900" data-testid="resources-no-course-trainer">
+          <i className="ri-alert-line mr-1" aria-hidden="true" />No trainer is linked to this course: link trainers in Staff onboarding or on the course page.</p> : null}
+        {opts && opts.noCourseRoom && tab === "room" ? <p className="mb-2 rounded-md border border-amber-200 bg-amber-50 px-3 py-2 text-xs text-amber-900" data-testid="resources-no-course-room">
+          <i className="ri-alert-line mr-1" aria-hidden="true" />No active room is linked to this course: add one in the course&rsquo;s Rooms, or use More options › Override.</p> : null}
+        {opts && !opts.noStudents ? <ul className="space-y-1.5" data-testid={`resources-${tab}-list`}>
+          {free.map((o) => { const on = picked === o.id; return <li key={o.id}>
+            <button type="button" onClick={() => setPicked(o.id)} aria-pressed={on} data-testid={`resources-${tab}-option`}
+              className={`flex w-full items-center gap-3 rounded-lg border px-3 py-2.5 text-left text-sm ${on ? "border-primary-500 bg-primary-50 ring-1 ring-primary-500" : "border-background-300 bg-white hover:bg-background-50"}`}>
+              <i className={`${on ? "ri-radio-button-fill text-primary-600" : "ri-checkbox-blank-circle-line text-foreground-400"} text-lg`} aria-hidden="true" />
+              <span className="min-w-0 flex-1"><span className="block truncate font-semibold text-foreground-950">{o.name}</span>
+                <span className="block text-xs text-foreground-500">{[o.current ? "Now" : "", mine(o) && !o.current ? "This course" : "", outside(o) ? "Not this course's room" : "", o.seats ? `${o.seats} seats` : "", o.busy && !o.current ? `busy ${o.busy}/${opts.classes} (${swap && swappable(o) ? "swap" : "override"})` : ""].filter(Boolean).join(" · ")}</span></span>
+              {o.current ? <span className="rounded-full bg-background-200 px-2 py-0.5 text-xs font-semibold text-foreground-700">Now</span>
+                : !o.busy ? <span className="rounded-full bg-green-100 px-2 py-0.5 text-xs font-semibold text-green-800">Free</span> : null}
+            </button></li>; })}
+          {free.length <= 1 ? <li className="rounded-lg border border-dashed border-background-300 px-3 py-2 text-sm text-foreground-600">No other {tab} is free for {opts.classes === 1 ? "this class" : "these classes"}.</li> : null}
+        </ul> : null}
+        {opts && !opts.noStudents && busyOnes.length ? <details className="mt-2 text-xs text-foreground-600">
+          <summary className="cursor-pointer font-semibold">Busy {tab}s ({busyOnes.length}) and why</summary>
+          <ul className="mt-1 space-y-0.5">{busyOnes.map((o) => <li key={o.id} className="flex justify-between gap-2 rounded px-2 py-1 text-foreground-500"><span className="truncate">{o.name}</span><span className="shrink-0">{outside(o) && !o.busy ? "Not this course's" : o.reason ?? "Busy"}</span></li>)}</ul>
+        </details> : null}
+      </div>
+
+      <div>
+        <p className="mb-1.5 text-sm font-semibold text-foreground-900">3. Which classes?</p>
+        <div className={"grid gap-2 sm:grid-cols-3"}>
+          {sessionId ? scopeBtn("class", "Only this class", thisClass ? `${fmt(thisClass.session_date)}` : "Just this one") : scopeBtn("class", "One class", "Pick it below")}
+          {scopeBtn("from", sessionId ? "This and later" : "From a date", sessionId ? "Every class from this one" : `From ${fmt(from)}`)}
+          {scopeBtn("batch", "Whole batch", "Every class of the batch")}
+        </div>
+        {scope === "from" ? <label className="mt-2 block text-xs font-semibold text-foreground-700">From<input type="date" className={field} value={from} min={today()} onChange={(e) => setFrom(e.target.value)} /></label>
+          : scope === "class" && !sessionId ? <label className="mt-2 block text-xs font-semibold text-foreground-700">Class<select className={field} value={one} onChange={(e) => setOne(e.target.value)}>
+            <option value="">Pick a class</option>
+            {one && !classLabel ? <option value={one}>This class</option> : null}
+            {classes.map((c) => <option key={c.id} value={c.id}>{fmt(c.session_date)} {hm(c.start_time)}–{hm(c.end_time)}</option>)}</select></label> : null}
+      </div>
+
+      <label className="flex items-center gap-2 text-sm text-foreground-800"><input type="checkbox" checked={notify} onChange={(e) => setNotify(e.target.checked)} data-testid="resources-notify" />Tell the students</label>
+      {needsOverride ? <label className="block text-xs font-semibold text-foreground-700">Reason for the override <span className="text-red-700">(required)</span>
+        {/* // rule-policy: technical room-seats-courses 2026-12-10 owner (ROOM-SEATS-COURSES): seats and courses of a room; the database decides; no configurable value. */}
+        <input className={field} value={reason} maxLength={500} onChange={(e) => setReason(e.target.value)} placeholder={roomPick && outside(roomPick) ? "Why this course uses a room that is not its own" : "Why the clash is accepted"} data-testid="resources-reason" /></label> : null}
+      <details className="rounded-md border border-background-200 px-3 py-2 text-xs text-foreground-700" open={swap || override}>
+        <summary className="cursor-pointer font-semibold">More options</summary>
+        <div className="mt-2 space-y-2">
+          <label className="flex items-start gap-2"><input type="checkbox" className="mt-0.5" checked={swap} onChange={(e) => setSwap(e.target.checked)} />
+            <span>Swap: pick one booked by another class at that time; that class gets this batch&rsquo;s one.</span></label>
+          {/* // rule-policy: technical batch-drawer 2026-12-09 owner (BATCH-DRAWER): Override lets a busy one be picked; the server logs the clashes with the reason. */}
+          <label className="flex items-start gap-2"><input type="checkbox" className="mt-0.5" checked={override} onChange={(e) => setOverride(e.target.checked)} data-testid="resources-override" />
+            <span>Override: pick a busy one, or a room that is not this course&rsquo;s, anyway (saved with your reason and shown under Needs attention).</span></label>
+          {/* // rule-policy: technical prereq-on-demand 2026-12-09 owner (RESOURCES-FOLLOW-STUDENTS + PREREQ-ON-DEMAND): the reason is passed to batch_resources_set and logged. */}
+          {!needsOverride ? <label className="block font-semibold">Reason (optional, kept in the log)
+            <input className={field} value={reason} maxLength={500} onChange={(e) => setReason(e.target.value)} data-testid="resources-reason" /></label> : null}
+        </div>
+      </details>
     </div>
   </Modal>;
 }

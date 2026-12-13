@@ -634,7 +634,7 @@ export default function EnrolInBatch({ studentId, onDone, onProfile, open: opene
               (dates) first, then its week grid checked from the run's start. */}
           {pl.plan?.newPrereq && stepAt === "prereq" && !done && courseId ? <div className="space-y-2 rounded-lg border border-primary-200 bg-primary-50/40 p-3" data-testid="enrol-new-prereq">
             <p className="text-sm font-semibold text-primary-900"><i className="ri-add-circle-line mr-1" aria-hidden="true" />New {preCal === "coe" ? "CoE" : "VoE"} PreReq batch</p>
-            <NewBatchSlotGrid courseId={courseId} side={`${preCal}_prereq`} week={preWeek} onChange={setPreWeek} onStaff={preStaff} disabled={busy} from={pl.plan.prereq.start ?? ""} testId="enrol-new-prereq-week"/></div> : null}
+            <NewBatchSlotGrid courseId={courseId} side={`${preCal}_prereq`} week={preWeek} onChange={setPreWeek} onStaff={preStaff} disabled={busy} from={pl.plan.prereq.start ?? ""} testId="enrol-new-prereq-week" masterDays /></div> : null}
           {pl.plan?.newPrereq && stepAt === "prereq" && preSched && courseId ? <PlacementSchedule courseId={courseId} week={preSched.week} units={preSched.units} prereq title="PreReq schedule" testId="prereq-schedule" open /> : null}
           {pl.plan && stepAt === "units" ? <UnitsStep plan={pl.plan} busy={busy || pl.loading} onStart={(d) => pl.set({ regularStart: d })} studentReg={studentReg}
             schedule={regSched && courseId ? <PlacementSchedule courseId={courseId} week={regSched.week} units={regSched.units} prereq={false} title={`Regular schedule${pl.plan.newRegular ? " · new batch" : ""}`} testId="regular-schedule" /> : undefined}
@@ -646,7 +646,7 @@ export default function EnrolInBatch({ studentId, onDone, onProfile, open: opene
               {pl.plan?.newRegular && !done ? <div className="mb-2 rounded-lg border border-primary-200 bg-primary-50 px-3 py-2 text-xs text-primary-900" data-testid="enrol-new-regular">
                 <p className="font-semibold"><i className="ri-add-circle-line mr-1" aria-hidden="true" />New {cal === "coe" ? "CoE" : "VoE"} Regular batch{pl.plan.regular.next ? " (every batch is full)" : ""}</p>
               </div> : null}
-              {pl.plan?.newRegular && !done && courseId ? <NewBatchSlotGrid courseId={courseId} side={cal} week={regWeek} onChange={setRegWeek} onStaff={regStaff} disabled={busy} from={pl.plan.regular.chosen ?? ""} testId="enrol-new-regular-week" /> : null}
+              {pl.plan?.newRegular && !done && courseId ? <NewBatchSlotGrid courseId={courseId} side={cal} week={regWeek} onChange={setRegWeek} onStaff={regStaff} disabled={busy} from={pl.plan.regular.chosen ?? ""} testId="enrol-new-regular-week" masterDays /> : null}
               {/* // rule-policy: technical batch-full-prereq-hold 2026-12-07 owner (BATCH-FULL-PREREQ-HOLD): a full Regular batch is warned about; a new one inherits the master calendar and gets its own week; wording only, no configurable value. */}
               {batches && !done && fullRegs.length ? <div className="mb-2 rounded-lg border border-amber-300 bg-amber-50 px-3 py-2 text-xs text-amber-950" data-testid="enrol-regular-full">
                 <p className="font-semibold"><i className="ri-error-warning-line mr-1 text-amber-600" aria-hidden="true" />{fullRegs.map((b) => `${b.name} (${b.filled}/${b.allowed})`).join(", ")} {fullRegs.length === 1 ? "is" : "are"} full.</p>

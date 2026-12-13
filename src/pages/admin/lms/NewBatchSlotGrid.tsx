@@ -49,13 +49,26 @@ function dayBlock(picked: string[], at: (k: string) => Slot | undefined, tPick: 
       return { weekday: s.weekday, start: s.start, trainers: s.trainers.map(o), rooms: s.rooms.filter((r) => r.kind !== "practical").map(o) }; }) };
 }
 
-export default function NewBatchSlotGrid({ courseId, side, week, onChange, onStaff, disabled = false, from = "", testId = "new-batch-grid" }: {
+export default function NewBatchSlotGrid({ courseId, side, week, onChange, onStaff, disabled = false, from = "", testId = "new-batch-grid", masterDays = false }: {
   courseId: string; side: BatchSide; week: WeekRow[]; onChange: (next: WeekRow[]) => void; onStaff: (block: ResBlock | null) => void;
-  disabled?: boolean; from?: string; testId?: string }) {
+  disabled?: boolean; from?: string; testId?: string;
+  /** MASTER-DAYS (owner 2026-12-13: "Regular and prereq batches we can't ask user to change days because it's fixed already with master
+   *  calendar, only weekly schedule"): the class days are the master calendar's (Mon-Fri, the hours a week / 5 each: CoE 4 h, VoE 8 h);
+   *  only the class time and each day's trainer and room are picked. */
+  masterDays?: boolean }) {
   const hours = useSideHours(courseId, side);
   const version = useDataVersion();
   // coming back to this step keeps the boxes picked before (the parent holds the week)
   const init = useMemo(() => {
+    if (masterDays) {
+      // rule-policy: technical master-days 2026-12-13 owner (MASTER-DAYS): Mon-Fri at one class time; no configurable value.
+      if (!week.length) return null;
+      const st: string[] = PARTS.map((p) => p.start);
+      st[0] = week[0].start;
+      return { len: (toMin(week[0].end) - toMin(week[0].start)) / 60, starts: st, picked: week.map((w) => key(w.weekday, 0)),
+        t: Object.fromEntries(week.filter((w) => w.trainerId).map((w) => [key(w.weekday, 0), w.trainerId])) as Record<string, string>,
+        r: Object.fromEntries(week.filter((w) => w.roomId).map((w) => [key(w.weekday, 0), w.roomId])) as Record<string, string> };
+    }
     const lens = [...new Set(week.map((w) => (toMin(w.end) - toMin(w.start)) / 60))];
     if (!week.length || lens.length !== 1 || !LENS.includes(lens[0])) return null;
     const part = (t: string) => (toMin(t) < 12 * 60 ? 0 : toMin(t) < 17 * 60 ? 1 : 2);
@@ -70,10 +83,13 @@ export default function NewBatchSlotGrid({ courseId, side, week, onChange, onSta
   const [len, setLen] = useState(init?.len ?? 4);
   const lenSet = useRef(!!init);
   useEffect(() => {
+    // MASTER-DAYS: a day is the hours a week / 5 (CoE 4 h, VoE 8 h)
+    if (masterDays) { if (hours != null && hours > 0) setLen(hours / 5); return; }
     // a class length that divides the week's hours (CoE 20 h = 5 boxes of 4 h)
     if (lenSet.current || hours == null) return;
     lenSet.current = true;
     setLen([4, 5, 3, 6, 2].find((h) => hours % h === 0) ?? 4);
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- masterDays is fixed for the grid's life
   }, [hours]);
   const [starts, setStarts] = useState<string[]>(init?.starts ?? PARTS.map((p) => p.start));
   // TRAINER-ROOM-APART (owner 2026-12-13: "Trainer and room r separate don't connect with each other plz"): the trainer's days and the
@@ -93,7 +109,8 @@ export default function NewBatchSlotGrid({ courseId, side, week, onChange, onSta
   const [part, setPart] = useState(0);
   // TAP-TO-ASSIGN (owner 2026-12-13: "Allow me to click trainer and room to assign plz not class"): the trainer and room tapped.
   const [why, setWhy] = useState("");
-  const [byHand, setByHand] = useState(!!week.length && !init);
+  const [byHand, setByHand] = useState(!!week.length && !init && !masterDays);
+  const dayOk = (k: string) => !masterDays || (k.endsWith(":0") && Number(k.split(":")[0]) <= 5);
 
   useEffect(() => {
     let live = true;
@@ -118,7 +135,9 @@ export default function NewBatchSlotGrid({ courseId, side, week, onChange, onSta
   // rule-policy: technical prereq-like-regular 2026-12-13 owner (PREREQ-LIKE-REGULAR): only free boxes count; no configurable value.
   const busyPicked = useMemo(() => both.filter((k) => { const sl = at(k); return !!sl && (!sl.trainers.find((o) => o.id === tPick[k])?.free || !sl.rooms.find((o) => o.id === rPick[k])?.free); }),
     [both, at, tPick, rPick]);
-  const picked = useMemo(() => both.filter((k) => !busyPicked.includes(k)), [both, busyPicked]);
+  const picked = useMemo(() => both.filter((k) => !busyPicked.includes(k) && dayOk(k)),
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- dayOk only reads masterDays
+    [both, busyPicked]);
 
   // the picked boxes are the batch's week (theory classes; practical hours are booked on the batch's practical classes later)
   useEffect(() => {
@@ -137,7 +156,7 @@ export default function NewBatchSlotGrid({ courseId, side, week, onChange, onSta
     ...(st.practicalHours && !st.practicalRooms ? [{ k: "rooms" as const, text: "A practical room (its units have practical hours)", hint: "Course rooms › Practical: tick a room (a theory room can be used for both)." }] : []),
   ] : [];
   const total = picked.length * len;
-  const overlap = starts.some((s, i) => i < 2 && toMin(addH(s, len)) > toMin(starts[i + 1]));
+  const overlap = !masterDays && starts.some((s, i) => i < 2 && toMin(addH(s, len)) > toMin(starts[i + 1]));
   const good = (s: Slot | undefined) => !!s && s.trainers.some((t) => t.free) && s.rooms.some((r) => r.kind !== "practical" && r.free);
   const closeDrawer = () => { setDrawer(""); setAgain((n) => n + 1); };
   const drawers = <>
@@ -181,11 +200,11 @@ export default function NewBatchSlotGrid({ courseId, side, week, onChange, onSta
   // step 2: the week grid
   return <div className="space-y-2" data-testid={testId}>
     {/* CLEAR-INFO (owner 2026-12-13: "clear unwanted info"): one short line; the legend under the grid explains the colours. */}
-    <p className="text-xs text-foreground-600">Tap a trainer and a room for each class day{answer.from ? <> (free for every class from <b>{new Date(`${answer.from}T00:00:00Z`).toLocaleDateString("en-AU", { day: "numeric", month: "short", year: "numeric", timeZone: "UTC" })}</b>)</> : null}.</p>
+    <p className="text-xs text-foreground-600">{masterDays ? `Mon–Fri, ${len} h a day, as the master calendar. Pick the class time, then ` : "Tap "}{masterDays ? "a trainer and a room for each day" : "a trainer and a room for each class day"}{answer.from ? <> (free for every class from <b>{new Date(`${answer.from}T00:00:00Z`).toLocaleDateString("en-AU", { day: "numeric", month: "short", year: "numeric", timeZone: "UTC" })}</b>)</> : null}.</p>
     <div className="flex flex-wrap items-center gap-2 text-xs">
-      <label className="inline-flex items-center gap-1.5 font-semibold text-foreground-700">Class length
+      {masterDays ? null : <label className="inline-flex items-center gap-1.5 font-semibold text-foreground-700">Class length
         <select value={len} disabled={disabled} onChange={(e) => { lenSet.current = true; setLen(Number(e.target.value)); }} className={sel} data-testid={`${testId}-len`}>
-          {LENS.map((h) => <option key={h} value={h}>{h} h</option>)}</select></label>
+          {LENS.map((h) => <option key={h} value={h}>{h} h</option>)}</select></label>}
       <button type="button" onClick={() => setDrawer("trainers")} className="inline-flex items-center gap-1 rounded-lg border border-background-300 bg-white px-2 py-1 font-semibold text-foreground-800 shadow-sm hover:border-primary-300 hover:text-primary-800">
         <i className="ri-user-add-line" aria-hidden="true" />Course trainers</button>
       <button type="button" onClick={() => setDrawer("rooms")} className="inline-flex items-center gap-1 rounded-lg border border-background-300 bg-white px-2 py-1 font-semibold text-foreground-800 shadow-sm hover:border-primary-300 hover:text-primary-800">
@@ -198,12 +217,12 @@ export default function NewBatchSlotGrid({ courseId, side, week, onChange, onSta
     {/* RESOURCE-MATRIX (owner 2026-12-13: "Still see these full view change it to this correct icons", with a Morning availability matrix:
         trainers and rooms as rows, M-S as columns, green tick / red cross): one part of the day at a time; the top row picks the days. */}
     <div className="flex flex-wrap items-center gap-2" role="tablist" aria-label="Part of the day">
-      {PARTS.map((pt, p) => { const n = union.filter((k) => k.endsWith(`:${p}`)).length; return <button key={pt.label} type="button" role="tab" aria-selected={part === p} onClick={() => { setPart(p); setWhy(""); }}
+      {PARTS.map((pt, p) => { if (masterDays) return null; const n = union.filter((k) => k.endsWith(`:${p}`)).length; return <button key={pt.label} type="button" role="tab" aria-selected={part === p} onClick={() => { setPart(p); setWhy(""); }}
         data-testid={`${testId}-part`} className={`rounded-full border px-3 py-1 text-xs font-semibold ${part === p ? "border-primary-500 bg-primary-600 text-white" : "border-background-300 bg-white text-foreground-800 hover:bg-background-50"}`}>
         {pt.label}{n ? <span className={`ml-1 rounded-full px-1.5 ${part === p ? "bg-white/25" : "bg-emerald-100 text-emerald-800"}`}>{n}</span> : null}</button>; })}
-      <label className="inline-flex items-center gap-1 text-xs font-semibold text-foreground-700">Time
+      <label className="inline-flex items-center gap-1 text-xs font-semibold text-foreground-700">{masterDays ? "Class time" : "Time"}
         <select value={starts[part]} disabled={disabled} onChange={(e) => setStarts((x) => x.map((v, i) => (i === part ? e.target.value : v)))} className={sel} aria-label={`${PARTS[part].label} start`}>
-          {TIMES.map((t) => <option key={t} value={t}>{clock(t)}–{clock(addH(t, len))}</option>)}</select></label>
+          {TIMES.filter((t) => !masterDays || toMin(t) + len * 60 <= 22 * 60).map((t) => <option key={t} value={t}>{clock(t)}–{clock(addH(t, len))}</option>)}</select></label>
     </div>
     {(() => {
       const slots = DAYS.map((_d, d) => at(key(d + 1, part)));
@@ -214,13 +233,14 @@ export default function NewBatchSlotGrid({ courseId, side, week, onChange, onSta
       const tap = (kind: "t" | "r", id: string, d: number) => {
         const k = key(d + 1, part), pick = kind === "t" ? tPick : rPick, setPick = kind === "t" ? setTPick : setRPick;
         setWhy("");
+        if (!dayOk(k)) return;
         if (pick[k] === id) { const n = { ...pick }; delete n[k]; setPick(n); return; }
         if (!union.includes(k) && hours != null && (union.length + 1) * len > hours) { setWhy(`The week is full (${hours} h): drop a day first.`); return; }
         setPick({ ...pick, [k]: id });
       };
       const cell = (r: Res | undefined, name: string, d: number, kind: "t" | "r") => {
         const k = key(d + 1, part), on = picked.includes(k);
-        if (!r) return <td key={d} className="p-0.5"><span className="flex h-9 items-center justify-center rounded-md bg-background-100 text-foreground-400">·</span></td>;
+        if (!r || !dayOk(k)) return <td key={d} className="p-0.5"><span className="flex h-9 items-center justify-center rounded-md bg-background-100 text-foreground-400">·</span></td>;
         const chosen = (kind === "t" ? tPick : rPick)[k] === r.id;
         if (!r.free) return <td key={d} className={`p-0.5 ${on ? "bg-emerald-50" : ""}`}><button type="button" onClick={() => setWhy(`${name}, ${DAYS[d]}: ${r.why ?? "busy"}`)} title={r.why ?? "Busy"}
           aria-label={`${name} ${DAYS[d]} busy`} data-testid={`${testId}-cell`} className="flex h-9 w-full items-center justify-center rounded-md bg-red-600 text-base font-bold text-white">
@@ -233,7 +253,7 @@ export default function NewBatchSlotGrid({ courseId, side, week, onChange, onSta
       return <div className="overflow-x-auto rounded-lg border border-background-200 bg-white p-2">
         <table className="w-full min-w-[320px] table-fixed border-separate border-spacing-0 text-xs">
           <colgroup><col className="w-24 sm:w-36" />{DAYS.map((d) => <col key={d} />)}</colgroup>
-          <thead><tr><th className="pb-1 text-left font-semibold text-foreground-500">{PARTS[part].label}</th>
+          <thead><tr><th className="pb-1 text-left font-semibold text-foreground-500">{masterDays ? clock(starts[part]) : PARTS[part].label}</th>
             {DAYS.map((d, i) => { const k = key(i + 1, part), on = picked.includes(k), half = !on && union.includes(k); return <th key={d} className={`pb-1 text-center font-semibold ${on ? "rounded-t-md bg-emerald-50 text-emerald-800" : half ? "text-amber-700" : "text-foreground-500"}`} title={half ? (tPick[k] ? "Needs a room" : "Needs a trainer") : undefined}>{d.slice(0, 1)}<span className="hidden sm:inline">{d.slice(1)}</span>{on ? <i className="ri-check-line block text-emerald-700" aria-hidden="true" /> : half ? <i className="ri-error-warning-line block text-amber-600" aria-hidden="true" /> : null}</th>; })}</tr>
             </thead>
           <tbody>
@@ -252,18 +272,18 @@ export default function NewBatchSlotGrid({ courseId, side, week, onChange, onSta
           <span><i className="ri-checkbox-circle-fill rounded bg-primary-600 px-0.5 text-white" aria-hidden="true" /> picked (tap again to drop)</span>
           <span><i className="ri-close-line rounded bg-red-600 px-0.5 text-white" aria-hidden="true" /> busy (tap to see why)</span></p>
         {union.filter((k) => !both.includes(k)).length ? <p className="mt-2 rounded-md border border-amber-300 bg-amber-50 px-2 py-1.5 text-xs text-amber-950" data-testid={`${testId}-half`}>
-          {union.filter((k) => !both.includes(k)).map((k) => { const [wd, p] = k.split(":").map(Number); return `${DAYS[wd - 1]} ${PARTS[p].label.toLowerCase()} needs a ${tPick[k] ? "room" : "trainer"}`; }).join(" · ")}: tap one in its column.</p> : null}
+          {union.filter((k) => !both.includes(k)).map((k) => { const [wd, p] = k.split(":").map(Number); return `${DAYS[wd - 1]} ${(masterDays ? clock(starts[p]) : PARTS[p].label.toLowerCase())} needs a ${tPick[k] ? "room" : "trainer"}`; }).join(" · ")}: tap one in its column.</p> : null}
         {busyPicked.length ? <p className="mt-2 rounded-md border border-red-200 bg-red-50 px-2 py-1.5 text-xs text-red-800" data-testid={`${testId}-busy-picked`}>
-          {busyPicked.map((k) => { const [wd, p] = k.split(":").map(Number); return `${DAYS[wd - 1]} ${PARTS[p].label.toLowerCase()}`; }).join(", ")}: the trainer or room picked is busy at these dates; tap another.</p> : null}
+          {busyPicked.map((k) => { const [wd, p] = k.split(":").map(Number); return `${DAYS[wd - 1]} ${(masterDays ? clock(starts[p]) : PARTS[p].label.toLowerCase())}`; }).join(", ")}: the trainer or room picked is busy at these dates; tap another.</p> : null}
         {picked.length ? <ul className="mt-2 space-y-0.5 rounded-md border border-emerald-200 bg-emerald-50 px-2 py-1.5 text-xs text-emerald-900" data-testid={`${testId}-picked`}>
           {[...picked].sort((x, y) => Number(x.split(":")[0]) - Number(y.split(":")[0]) || Number(x.split(":")[1]) - Number(y.split(":")[1])).map((k) => { const [wd, p] = k.split(":").map(Number);
-            return <li key={k}><b>{DAYS[wd - 1]} {PARTS[p].label.toLowerCase()}</b> · {resName.get(tPick[k]) ?? "Trainer"} · {resName.get(rPick[k]) ?? "Room"}</li>; })}</ul> : null}
+            return <li key={k}><b>{DAYS[wd - 1]} {(masterDays ? clock(starts[p]) : PARTS[p].label.toLowerCase())}</b> · {resName.get(tPick[k]) ?? "Trainer"} · {resName.get(rPick[k]) ?? "Room"}</li>; })}</ul> : null}
         {why ? <p className="mt-1 rounded-md border border-red-200 bg-red-50 px-2 py-1 text-xs text-red-800" data-testid={`${testId}-why`}>{why}</p> : null}
       </div>;
     })()}
     {error ? <p role="alert" className="text-xs font-semibold text-red-700">{error}</p> : null}
-    <button type="button" onClick={() => setByHand(true)} disabled={disabled} className="text-xs font-semibold text-primary-700 hover:underline" data-testid={`${testId}-by-hand`}>
-      <i className="ri-edit-line mr-1" aria-hidden="true" />Type the times instead (other lengths or times)</button>
+    {masterDays ? null : <button type="button" onClick={() => setByHand(true)} disabled={disabled} className="text-xs font-semibold text-primary-700 hover:underline" data-testid={`${testId}-by-hand`}>
+      <i className="ri-edit-line mr-1" aria-hidden="true" />Type the times instead (other lengths or times)</button>}
     {drawers}
   </div>;
 }

@@ -273,7 +273,7 @@ export default function EnrolInBatch({ studentId, onDone, onProfile, open: opene
   useEffect(() => {
     if (!open) return;
     let live = true;
-    void supabase.from("enrollment_applications").select("id, status, reference, created_at, preferred:data->>preferred_batch_id, enrollment_application_courses(course_id)").eq("student_id", studentId)
+    void supabase.from("enrollment_applications").select("id, status, reference, created_at, preferred:data->>preferred_batch_id, enrollment_application_courses!enrollment_application_courses_application_id_fkey(course_id)").eq("student_id", studentId)
       .order("created_at", { ascending: false }).then(({ data }) => {
         if (live) setApps(((data ?? []) as { id: string; status: string; reference: string | null; preferred: string | null; enrollment_application_courses: { course_id: string }[] | null }[])
           .map((a) => ({ id: a.id, status: a.status, reference: a.reference, preferred: a.preferred, courses: (a.enrollment_application_courses ?? []).map((c) => c.course_id) })));

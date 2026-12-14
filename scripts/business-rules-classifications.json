@@ -10693,7 +10693,8 @@
     "id": "who-starts-when",
     "reason": "WHO-STARTS-WHEN: shows placement_plan dates per PreReq start; display only",
     "fingerprints": [
-      "54fd9368cd266c8895af37e540cd5ac74087ba0f4790c66178610f59ddd63ba0"
+      "54fd9368cd266c8895af37e540cd5ac74087ba0f4790c66178610f59ddd63ba0",
+      "1a06a0c138835c87ae97d0b291b0125a5bd63d6d45be43f58ba80a789e324e2c"
     ]
   }
 ]

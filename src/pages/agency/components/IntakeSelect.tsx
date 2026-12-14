@@ -57,15 +57,22 @@ function StartCalendar({ options, value, onPick, disabled, keyOf, hours, prereqS
     .sort((x, y) => x.date.localeCompare(y.date) || x.regular.localeCompare(y.regular))
     // each PreReq start once (owner 2026-12-14: "show 18th dec and next prereq dates"): with the earliest Regular start after it
     .filter((x, i, all) => !x.pre || all.findIndex((y) => y.pre === x.pre && y.o.studyLoad === x.o.studyLoad) === i);
-  if (dated.length === 0) return <p className="text-sm text-foreground-500">No start dates are published for this study type yet.</p>;
-  const first = dated[0].date.slice(0, 7);
-  const months = Array.from({ length: 12 }, (_, i) => plusMonths(first, i));
+  // PREREQ-NEXT-THREE (owner 2026-12-14: "U can show next 3 start dates and let agent student or staff pick one"): the next three PreReq
+  // starts are offered (and a saved one later than those stays shown).
+  // rule-policy: technical prereq-next-three 2026-12-14 owner (PREREQ-NEXT-THREE): three PreReq start cards; no configurable value.
+  const preShown = new Set(dated.filter((x) => x.pre).slice(0, 3).map((x) => x.pre));
+  const datedShown = dated.filter((x) => !x.pre || preShown.has(x.pre) || keyOf(x.o) === value);
+  if (datedShown.length === 0) return <p className="text-sm text-foreground-500">No start dates are published for this study type yet.</p>;
+  const first = datedShown[0].date.slice(0, 7);
+  const lastMonth = datedShown.reduce((m, x) => (x.date.slice(0, 7) > m ? x.date.slice(0, 7) : m), first);
+  // no empty months after the last start shown
+  const months = Array.from({ length: 12 }, (_, i) => plusMonths(first, i)).filter((m) => m <= lastMonth);
   return (
     <div className="max-h-[32rem] space-y-4 overflow-y-auto rounded-lg border border-background-200 bg-background-50 p-3" data-testid="intake-calendar">
       {hours ? <p className="text-sm font-semibold text-foreground-800" data-testid="intake-hours-a-week">{hours} hours a week</p> : null}
       {patterns && !Object.values(patterns).some((x) => x.length) ? <p className="text-xs text-foreground-600" data-testid="intake-times-later">Class times are confirmed when you are placed in a class.</p> : null}
       {months.map((m) => {
-        const starts = dated.filter((d) => d.date.slice(0, 7) === m);
+        const starts = datedShown.filter((d) => d.date.slice(0, 7) === m);
         // START-CARDS (owner 2026-12-10): two intakes starting the same day show what differs (end date or "Ongoing", days and times).
         const sameDay = new Map<string, number>(); for (const { date } of starts) sameDay.set(date, (sameDay.get(date) ?? 0) + 1);
         // One weekly table per distinct pattern in the month, with the start dates it applies to.

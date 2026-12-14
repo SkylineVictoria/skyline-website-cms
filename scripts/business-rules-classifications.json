@@ -10977,5 +10977,21 @@
       "011c4ccf79147163652c635546a72b43ca7189ae13a3ba3c9fba1170aa877ad8",
       "fb865c3e98aa8f0d29cf3967af0d169efe5db8218ec323293ccda86cd51898e0"
     ]
+  },
+  {
+    "type": "technical",
+    "id": "backup-extra-staff",
+    "reason": "owner 2026-12-14 BACKUP-EXTRA-STAFF / NO-RESOURCES-STEP: every holiday week only, add a day or extra hours, extra hours taught by the extended class's trainer and room, no Room and trainer step; the database checks; no configurable value.",
+    "fingerprints": [
+      "3d0d78b46167c8e5c7726b07107157350d071174c2d2b91082efe85d73646319",
+      "01b47f768be3f37e3f59ded86f6a0036cecc7800825a048431cf9d89d24bbf0e",
+      "d733b634926c24c6fc083ca14e9799a9d605ac87abf3d55493b021b469c81f91",
+      "4e97768589ebdf7fd07d6f8c1fe65b20a3f4ab6b977d0001d371f59a3cf87d8d",
+      "e84d24ce1857d9a514eac35b82bfc217757765e171e242db7019c7fd90f27653",
+      "2a6a6dea836727e8a3bbe16972afff006ece64a3071bd1ba8d1902c05be5452e",
+      "0148e4e87b438bfc270baa63d825b6cad7b83ff43204aea68afcee10e218b228",
+      "484ad187498e49aef3e154b47ab4ecfe96ae6c6ccf07d2e557f5a818c5d1da21",
+      "e0aa6cd7a985fba93a4d44649db6e071e3056c0c7cf0bd9701aa6ac612fba955"
+    ]
   }
 ]

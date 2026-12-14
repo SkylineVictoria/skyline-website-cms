@@ -3995,6 +3995,11 @@ begin
   v_h = 20 and not exists (select 1 from public.class_sessions c where c.batch_id = bR and c.status <> 'cancelled' and extract(isodow from c.session_date) > 5)
   and exists (select 1 from public.class_sessions c where c.batch_id = bR and c.is_manual and c.session_date = v_rs and c.start_time = '18:00'),
   coalesce(v_h::text, 'null') || ' ' || (select string_agg(c.session_date || ' ' || c.start_time || '-' || c.end_time, ', ' order by c.session_date) from public.class_sessions c where c.batch_id = bR and c.is_manual));
+ -- BACKUP-EXTRA-STAFF: the extra hours are taught by the trainer, in the room, of the class they extend
+ perform pg_temp.chk('prereq-backup-rule', 'Extra hours: the trainer and room of the Monday class they extend',
+  exists (select 1 from public.class_sessions x join public.class_sessions c on c.batch_id = x.batch_id and c.session_date = x.session_date and c.end_time = x.start_time and not c.is_manual
+          where x.batch_id = bR and x.is_manual and x.session_date = v_rs and x.trainer_id is not distinct from c.trainer_id and x.room_id is not distinct from c.room_id and x.trainer_id is not null),
+  (select string_agg(x.start_time || ' ' || coalesce(x.trainer_id::text, '-') || ' ' || coalesce(x.room_id::text, '-'), ', ') from public.class_sessions x where x.batch_id = bR and x.session_date = v_rs));
  begin
   s := public.placement_save_backup(g, sb, null, null, null, null, null, null, null, null, 'PRB', null, null, null, '[]'::jsonb, jsonb_build_object('regular', jsonb_build_object('how', 'hours', 'extra', 6)));
   perform pg_temp.chk('prereq-backup-rule', 'Extra hours: more than 4 a day is refused', false, 'saved');

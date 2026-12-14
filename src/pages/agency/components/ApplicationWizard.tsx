@@ -68,6 +68,7 @@ import { inSwitchView } from "@/lib/viewAs";
 import { logAdminAccess } from "@/pages/agency/lib/applicationPdf";
 
 import { portalScopeCacheKey } from "@/lib/portalScope";
+import { switchIfNewRelease } from "@/lib/autoUpdate";
 import { normalizePhone, phoneProblem } from "../../../../supabase/functions/_shared/validation/phone";
 
 interface Props {
@@ -773,7 +774,11 @@ export default function ApplicationWizard({ applicationId, agencyName, onFinish,
     // A step not needed (the visa step for a domestic or offshore student) is passed over in the direction of travel.
     if (skipStep(ALL_STEPS[next]) && next !== step) next = Math.max(0, Math.min(next + (next > step ? 1 : -1), LAST_STEP));
     pendingWizard.current = { ...pendingWizard.current, activeStep: ALL_STEPS[next]?.id, completedSteps: [...completedSteps.current] };
-    if (await persist()) setStep(next);
+    if (!(await persist())) return;
+    // NEXT-SWITCH: the draft is saved; a tab on an older release loads the latest one on the next screen (address and step kept).
+    try { window.localStorage.setItem(wizardStepKey(applicationId), String(next)); } catch { /* storage unavailable */ }
+    if (await switchIfNewRelease()) return;
+    setStep(next);
   };
 
   /**

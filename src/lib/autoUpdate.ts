@@ -8,6 +8,14 @@ const KEY = "skyline-auto-switch";
 
 const scriptOf = (html: string) => html.match(/\/assets\/index-[\w-]+\.js/)?.[0] ?? null;
 
+let checkNow: (() => Promise<boolean>) | null = null;
+
+/** NEXT-SWITCH (owner 2026-12-14: "Can't u make api call when next is pressed"): a screen that has just saved its work (the application
+ * wizard's Next) asks for the latest release; with a newer one it loads it at once (the address and saved step are kept) and answers true. */
+export function switchIfNewRelease(): Promise<boolean> {
+  return checkNow ? checkNow() : Promise.resolve(false);
+}
+
 export function startAutoUpdate(subscribe: (fn: (pathname: string) => void) => void): void {
   if (import.meta.env.DEV || typeof window === "undefined") return;
   const mine = scriptOf(document.documentElement.outerHTML);
@@ -22,11 +30,13 @@ export function startAutoUpdate(subscribe: (fn: (pathname: string) => void) => v
       if (res.ok) { const live = scriptOf(await res.text()); if (live && live !== mine) stale = true; }
     } catch { /* offline: try again later */ } finally { busy = false; }
   };
-  const switchNow = () => {
+  const switchNow = (): boolean => {
     // a guard so a broken release can't loop: at most one switch a minute
-    try { const last = Number(sessionStorage.getItem(KEY) || 0); if (Date.now() - last < 60000) return; sessionStorage.setItem(KEY, String(Date.now())); } catch { /* storage blocked: switch anyway */ }
+    try { const last = Number(sessionStorage.getItem(KEY) || 0); if (Date.now() - last < 60000) return false; sessionStorage.setItem(KEY, String(Date.now())); } catch { /* storage blocked: switch anyway */ }
     window.location.reload();
+    return true;
   };
+  checkNow = async () => { await check(); return stale && switchNow(); };
   const somethingOpen = () => !!document.querySelector("[role=dialog], [data-drawer]");
   window.setInterval(() => { void check(); }, CHECK_MS);
   document.addEventListener("visibilitychange", () => {

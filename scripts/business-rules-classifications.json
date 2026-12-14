@@ -10715,5 +10715,16 @@
       "530e29d847a188bdf083056cc09f96893f7b1afd3160c62783a13f218e65e3a7",
       "01eb259285564370755d6eaeda3a2b46705367d6efb2b07ca2280c8cd931dc97"
     ]
+  },
+  {
+    "type": "technical",
+    "id": "backup-classes",
+    "reason": "BACKUP-CLASSES: backup hours step; the database checks",
+    "fingerprints": [
+      "9ebb535a20df7c740c36ab5ec55004247c597fe959fd2f7c2ded7b969db374ed",
+      "ccba03dddec442c00ccf06ed890bb0ff32a611c8f39cd2a55285c8739bac4181",
+      "8d3a6f6cf177aeff1432cb253e7cbb840e7a98cf06be04dff3dc26e084dc8dd1",
+      "49c1304c141b6774621fbddce0fdcb7b3ed26605a01ad717cf74735125ec9c3a"
+    ]
   }
 ]

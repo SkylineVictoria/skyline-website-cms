@@ -124,26 +124,47 @@ export function usePlacement(groupId: string | null, studentId: string, prereqBa
     prereq: plan.prereq.new && grid.prereq ? { ...plan.prereq, resources: grid.prereq } : plan.prereq,
   }, [plan, grid]);
   /** weeks: the class days and times of a batch made with this student (WEEKLY-HOURS-ONLY), else null. */
-  const save = useCallback(async (reason: string, overrideReason?: string, weeks?: { regular: unknown[] | null; prereq: unknown[] | null }) => {
-    if (!shown || !groupId) return { error: "Nothing to save yet." } as const;
-    const { data, error: e } = await supabase.rpc("placement_save", {
+  // BACKUP-CLASSES (owner 2026-12-14): the same choices go to placement_save_backup (with the backup classes) and to its trial run
+  // placement_hours_check, which lists the units the weekly class times leave short.
+  const args = useCallback((reason: string, overrideReason?: string, weeks?: { regular: unknown[] | null; prereq: unknown[] | null }) => !shown || !groupId ? null : ({
       p_group: groupId, p_student: studentId, p_prereq_start: choices.prereqStart, p_regular_start: shown.regular.chosen,
       p_regular_batch: choices.regularBatch ?? shown.regular.batchId, p_prereq_batch: prereqBatch,
       p_prereq_room: shown.prereq.needed ? pickOf(choices.preRoom, shown.prereq.resources, "room") : null,
       p_prereq_trainer: shown.prereq.needed ? pickOf(choices.preTrainer, shown.prereq.resources, "trainer") : null,
       p_regular_room: pickOf(choices.regRoom, shown.regular.resources, "room"), p_regular_trainer: pickOf(choices.regTrainer, shown.regular.resources, "trainer"),
       p_reason: reason || null, ...(overrideReason ? { p_override_reason: overrideReason } : {}),
-      ...(weeks?.regular?.length ? { p_regular_week: weeks.regular } : {}), ...(weeks?.prereq?.length ? { p_prereq_week: weeks.prereq } : {}) });
+      ...(weeks?.regular?.length ? { p_regular_week: weeks.regular } : {}), ...(weeks?.prereq?.length ? { p_prereq_week: weeks.prereq } : {}) }), [shown, groupId, studentId, prereqBatch, choices]);
+  const check = useCallback(async (weeks: { regular: unknown[] | null; prereq: unknown[] | null }, backup: BackupClass[], overrideReason?: string) => {
+    const a = args("", overrideReason, weeks);
+    if (!a) return { error: "Nothing to check yet.", short: [] as ShortUnit[] };
+    const { data, error: e } = await supabase.rpc("placement_hours_check", { ...a, p_backup: backup });
+    if (e) return { error: friendlyDbError(e), short: [] as ShortUnit[] };
+    const r = data as { error: string | null; short: ShortUnit[] };
+    return { error: r.error ? friendlyDbError({ message: r.error }) : "", short: r.short ?? [] };
+  }, [args]);
+  const save = useCallback(async (reason: string, overrideReason?: string, weeks?: { regular: unknown[] | null; prereq: unknown[] | null }, backup?: BackupClass[]) => {
+    const a = args(reason, overrideReason, weeks);
+    if (!a) return { error: "Nothing to save yet." } as const;
+    const { data, error: e } = backup?.length ? await supabase.rpc("placement_save_backup", { ...a, p_backup: backup }) : await supabase.rpc("placement_save", a);
     if (e) return { error: friendlyDbError(e), raw: e } as const;
     return { data: data as { enrolmentId: string; mode: string; prerequisite?: number; regular?: number; nextCycle?: number; waitingPrereq?: boolean;
       regularStart: string | null; moved?: number; warnings?: string[] } } as const;
-  }, [shown, groupId, studentId, prereqBatch, choices]);
-  return { plan: shown, loading, error, choices, set, save, setGrid };
+  }, [args]);
+  return { plan: shown, loading, error, choices, set, save, check, setGrid };
 }
 
-export type StepKey = "course" | "prereq" | "units" | "resources" | "confirm";
+/** BACKUP-CLASSES: a unit the weekly class times leave short, and a backup class given for it. */
+export interface ShortUnit { type: "regular" | "prerequisite"; code: string; hours: number; from: string; to: string; offDays: string[] }
+export interface BackupClass { code: string; date: string; start: string; end: string; trainerId: string; roomId: string }
+export const BACKUP_BLOCK_H = 4;
+/** Every short unit has enough backup classes (4 h each) with a day, trainer and room. */
+export const backupCovered = (short: ShortUnit[], value: BackupClass[]) => short.every((u) => {
+  const rows = value.filter((b) => b.code === u.code);
+  return rows.every((b) => b.date && b.trainerId && b.roomId) && rows.length * BACKUP_BLOCK_H >= u.hours;
+});
+export type StepKey = "course" | "prereq" | "units" | "resources" | "backup" | "confirm";
 export const STEPS: { key: StepKey; label: string }[] = [
-  { key: "course", label: "Course" }, { key: "prereq", label: "PreReq" }, { key: "units", label: "Units" }, { key: "resources", label: "Room and trainer" }, { key: "confirm", label: "Confirm" },
+  { key: "course", label: "Course" }, { key: "prereq", label: "PreReq" }, { key: "units", label: "Units" }, { key: "resources", label: "Room and trainer" }, { key: "backup", label: "Backup hours" }, { key: "confirm", label: "Confirm" },
 ];
 /** The steps shown: PreReq is skipped when it is done (or the course has none). */
 export const stepsFor = (plan: Plan | null, withCourse: boolean) => STEPS.filter((s) => (s.key !== "course" || withCourse) && (s.key !== "prereq" || !!plan?.prereq.needed));

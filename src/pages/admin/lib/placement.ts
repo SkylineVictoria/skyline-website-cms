@@ -158,7 +158,8 @@ export function usePlacement(groupId: string | null, studentId: string, prereqBa
 }
 
 /** BACKUP-CLASSES: a unit the weekly class times leave short, and a backup class given for it. */
-export interface ShortUnit { type: "regular" | "prerequisite"; code: string; hours: number; from: string; to: string; offDays: string[] }
+// rule-policy: technical backup-public-holidays-only Keep eligible holiday dates separate from dates closed to classes.
+export interface ShortUnit { type: "regular" | "prerequisite"; code: string; hours: number; from: string; to: string; offDays: string[]; holidayDays: string[] }
 /** PREREQ-BACKUP-HOURS (owner 2026-12-14): the PreReq run's real hours from the trial run: need, the classes its weekly times give
  * (planned, after holidays) and the backup classes given; from / to are its Monday-Sunday weeks. */
 export interface PrereqRunHours { start: string; end: string; from: string; to: string; need: number; planned: number; backup: number;
@@ -207,7 +208,7 @@ const dayHours = (rows: ClassRow[], weekday: number) => rows.filter((r) => r.wee
 /** The weeks of a side that lose class days: Monday, lost days and lost hours. */
 export function lostWeeks(units: ShortUnit[], rows: ClassRow[]) {
   const wds = new Set(rows.map((r) => r.weekday));
-  const days = [...new Set(units.flatMap((u) => u.offDays.filter((d) => d >= u.from && d <= u.to && wds.has(wdOf(d)))))].sort();
+  const days = [...new Set(units.flatMap((u) => (u.holidayDays ?? []).filter((d) => d >= u.from && d <= u.to && wds.has(wdOf(d)))))].sort();
   const weeks = [...new Set(days.map(mondayOf))].sort();
   return weeks.map((w) => { const lost = days.filter((d) => d >= w && d <= addDays(w, 6)); return { w, lost, hours: lost.reduce((t, d) => t + dayHours(rows, wdOf(d)), 0) }; });
 }
@@ -237,9 +238,10 @@ export function rulePreview(units: ShortUnit[], rows: ClassRow[], rule: BackupRu
   });
 }
 /** BACKUP-CYCLES (owner 2026-12-14): one master calendar cycle still to finish, with its days that have no class (backup_cycle_weeks). */
-export interface CycleOff { cycle: number; from: string; to: string; offDays: string[] }
-/** The cycle as a short unit of a side, so lostWeeks / rulePreview show its holiday weeks. */
-export const cycleUnit = (c: CycleOff, side: "regular" | "prerequisite"): ShortUnit => ({ type: side, code: `Cycle ${c.cycle}`, hours: 0, from: c.from, to: c.to, offDays: c.offDays });
+// rule-policy: technical backup-public-holidays-only Cycle previews use the same two date sets as placement.
+export interface CycleOff { cycle: number; from: string; to: string; offDays: string[]; holidayDays: string[] }
+// rule-policy: technical backup-public-holidays-only Use the same date sets in both previews.
+export const cycleUnit = (c: CycleOff, side: "regular" | "prerequisite"): ShortUnit => ({ type: side, code: `Cycle ${c.cycle}`, hours: 0, from: c.from, to: c.to, offDays: c.offDays, holidayDays: c.holidayDays });
 /** Add a day: how many blocks are needed = the most class days a holiday week loses (this placement's weeks and every upcoming cycle's). */
 export const blocksNeeded = (weeks: { lost: string[] }[]) => weeks.reduce((m, w) => Math.max(m, w.lost.length), 0);
 /** Spare blocks allowed on top when the admin asks for them (used when a picked block itself falls on a holiday). */
@@ -250,7 +252,10 @@ export function backupReady(short: ShortUnit[], value: BackupClass[], mode: Reco
   const covered = (list: ShortUnit[]) => list.every((u) => backupHoursOf(value, u.code) >= u.hours - 0.001);
   return (["prerequisite", "regular"] as const).every((side) => {
     const list = short.filter((u) => backupSide(u) === side);
-    return !list.length || (mode[side] === "all" ? ruleOn(rule[side]) && rulePreview(list, rows[side], rule[side], today).every((w) => w.left <= 0) : covered(list));
+    if (!list.length) return true;
+    if (mode[side] !== "all") return covered(list);
+    const preview = rulePreview(list, rows[side], rule[side], today);
+    return ruleOn(rule[side]) && preview.length > 0 && preview.every((w) => w.left <= 0);
   });
 }
 

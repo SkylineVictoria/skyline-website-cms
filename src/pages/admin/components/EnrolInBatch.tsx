@@ -645,7 +645,7 @@ export default function EnrolInBatch({ studentId, onDone, onProfile, open: opene
             <ul className="mt-1 list-disc space-y-0.5 pl-4">
               <li><b>Master calendar</b>: which units run, in what order, their start and end dates and hours a week. It is set on the course and is not changed here.</li>
               <li><b>Weekly time</b>: the only thing entered here, for the Regular batch and the PreReq batch: the days and class times each week (with room and trainer).</li>
-              <li><b>Backup hours</b>: when a public holiday or break falls on a class day, that week loses class hours. Backup makes them up, either by adding a class on another day or by extra hours after class on the class days left that week, so every unit still gets its hours inside its master dates.</li>
+              <li><b>Backup hours</b>: when a public holiday falls on a scheduled class day, that week loses class hours. Backup makes them up, either by adding a class on another day or by extra hours after class on the class days left that week, so every unit still gets its hours inside its master dates.</li>
             </ul></div> : null}
           {stepAt === "course" ? <>
           <div className="rounded-xl border border-background-200 bg-background-50 p-3" data-testid="placement-course">

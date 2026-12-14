@@ -1,5 +1,5 @@
 // BACKUP-CLASSES (owner 2026-12-14: "lets ask here for backup hrs when needed"; "u can create new screen and ask"): the Add to batch step
-// "Backup hours". A unit the weekly class times leave short (a public holiday or break on a class day) gets backup classes here.
+// "Backup hours". A unit the weekly class times leave short (a public holiday on a class day) gets backup classes here.
 // PREREQ-BACKUP-RULE (owner 2026-12-14: "in backup give me same view as other prereq and regular weekly"; "if one day is missing 2 day or
 // 3 days"; "Ask same for regular batch also"; "Allow backup with two option adding day or extra hrs"; then "Make logic proper plz without
 // trainer who will be assigned extending hrs show who will be extended. remove one week at time plz"): for the PreReq and the Regular batch,
@@ -14,7 +14,7 @@
 import { useCallback, useEffect, useState } from "react";
 import { useDataChanged } from "@/lib/liveData";
 import { supabase } from "@/pages/admin/lib/supabase";
-import { addDays, blocksNeeded, cycleUnit, EXTRA_HOURS, lostWeeks, overlaps, rulePreview, SPARE_BLOCKS, type BackupHow, type BackupRule, type ClassRow, type CycleOff,
+import { addDays, blocksNeeded, cycleUnit, EXTRA_HOURS, overlaps, rulePreview, SPARE_BLOCKS, type BackupHow, type BackupRule, type ClassRow, type CycleOff,
   type ShortUnit, backupSide as sideOf } from "@/pages/admin/lib/placement";
 
 type Side = "regular" | "prerequisite";
@@ -96,10 +96,11 @@ export default function BackupHoursStep({ short, rule, onRule, classRows, staff,
 
   return <section className="space-y-3" data-testid="placement-backup">
     <div className="space-y-1.5 rounded-lg border border-amber-300 bg-amber-50 px-3 py-2 text-xs text-amber-950" data-testid="placement-backup-explain">
-      <p><b>What is this?</b> The batch follows the master calendar, so some weeks lose a class day to a public holiday or a term break. The students still need those hours. A <b>backup</b> is the class that makes them up in the same week.</p>
+      <p><b>What is this?</b> A <b>backup</b> makes up class hours lost to a public holiday in the same week. Term breaks follow the master calendar.</p>
       <p><b>Choose one way, once.</b> It is kept on the batch and used for every holiday week from now on, in this cycle and the next ones:</p>
       <ul className="list-disc space-y-0.5 pl-4">
-        <li><b>Add a day</b>: a 4-hour block on a day with no class. You pick the blocks in order; <b>1</b> is used first. A week that loses one day uses block 1, a week that loses two days uses blocks 1 and 2. If a block itself falls on a holiday, the next number is used. The batch&rsquo;s own trainer and room take it.</li>
+        {/* // rule-policy: technical backup-public-holidays-only Closed calendar dates are skipped when previewing a backup slot. */}
+        <li><b>Add a day</b>: a 4-hour block on a day with no class. You pick the blocks in order; <b>1</b> is used first. A week that loses one day uses block 1, a week that loses two days uses blocks 1 and 2. If a block falls on a holiday or during a term break, the next block is tried. The batch&rsquo;s own trainer and room take it.</li>
         <li><b>Extra hours</b>: the class days left in that week run longer, straight after the class, until the lost hours are made up. The trainer and room of that class take them.</li>
       </ul>
       <p><b>Example:</b> classes Mon–Fri 9:00–13:00 and Australia Day falls on Tuesday. With Add a day and block 1 = Saturday morning, that week gets Saturday 9:00–13:00 instead. With 1 h extra hours, Mon, Wed, Thu and Fri each run to 14:00.</p>
@@ -112,17 +113,24 @@ export default function BackupHoursStep({ short, rule, onRule, classRows, staff,
       const preview = rulePreview(units, rows, r, today);
       // only weeks not over yet
       const upcoming = (cycles ?? []).map((c) => ({ c, weeks: rulePreview([cycleUnit(c, side)], rows, r, today).filter((w) => addDays(w.w, 6) >= today) }));
-      const need = Math.max(1, blocksNeeded([...lostWeeks(units, rows), ...upcoming.flatMap((x) => x.weeks)]));
+      // rule-policy: technical backup-public-holidays-only Count only weeks with eligible holiday losses.
+      const need = Math.max(1, blocksNeeded([...preview, ...upcoming.flatMap((x) => x.weeks)]));
       const max = need + (spare[side] ? SPARE_BLOCKS : 0);
       const start = starts[side];
       const mine = (start && upcoming.find((x) => x.c.from <= start && x.c.to >= start)?.c.cycle) || null;
       const shown = upcoming.find((x) => x.c.cycle === (cyclePick[side] ?? mine ?? upcoming[0]?.c.cycle)) ?? null;
       const pill = (on: boolean) => `flex cursor-pointer items-center gap-1.5 rounded-full border px-3 py-1.5 font-semibold ${on ? "border-primary-500 bg-primary-50 text-primary-800" : "border-background-300 text-foreground-700"}`;
+      const summary = <p className="flex flex-wrap items-center gap-1.5 text-sm">
+        <span className={`rounded px-1.5 text-[11px] font-semibold ${side === "prerequisite" ? "bg-sky-100 text-sky-900" : "bg-primary-100 text-primary-900"}`}>{side === "prerequisite" ? "PreReq" : "Regular"}</span>
+        {units.map((u) => <span key={u.code} className="text-foreground-800"><b>{u.code}</b> {u.hours} h short</span>)}
+      </p>;
+      if (!preview.length) return <div key={side} className="space-y-2 rounded-xl border border-background-200 bg-white p-3" data-testid="placement-backup-side">
+        {summary}
+        {/* // rule-policy: technical backup-public-holidays-only The server still requires all scheduled unit hours. */}
+        <p role="alert" className="text-xs text-amber-900">These hours are outside the public holiday backup rule. Go back and adjust the batch schedule.</p>
+      </div>;
       return <div key={side} className="space-y-2 rounded-xl border border-background-200 bg-white p-3" data-testid="placement-backup-side">
-        <p className="flex flex-wrap items-center gap-1.5 text-sm">
-          <span className={`rounded px-1.5 text-[11px] font-semibold ${side === "prerequisite" ? "bg-sky-100 text-sky-900" : "bg-primary-100 text-primary-900"}`}>{side === "prerequisite" ? "PreReq" : "Regular"}</span>
-          {units.map((u) => <span key={u.code} className="text-foreground-800"><b>{u.code}</b> {u.hours} h short</span>)}
-        </p>
+        {summary}
         <p className="text-xs text-foreground-700">Used for every holiday week of {side === "prerequisite" ? "this run and the PreReq batch's later runs" : "this Regular batch, as long as it runs"}.</p>
         <fieldset className="flex flex-wrap gap-2 text-xs" data-testid="placement-backup-how">
           <legend className="sr-only">Make up the lost hours by</legend>
@@ -143,7 +151,7 @@ export default function BackupHoursStep({ short, rule, onRule, classRows, staff,
           {ruleGrid(side, rows, max)}
           <label className="flex items-center gap-1.5 text-xs text-foreground-700">
             <input type="checkbox" checked={spare[side]} onChange={(e) => setSpare((x) => ({ ...x, [side]: e.target.checked }))} className="accent-primary-600" data-testid="placement-backup-spare" />
-            Allow {SPARE_BLOCKS} spare blocks (used only when a picked block falls on a holiday)</label></>}
+            Allow {SPARE_BLOCKS} spare blocks (used when an earlier block is unavailable)</label></>}
         <p className="text-xs font-semibold text-foreground-800">This placement</p>
         <ul className="space-y-1 text-xs" data-testid="placement-backup-weeks">{preview.map((wk) => weekItem(side, how, wk, "placement-backup-week"))}</ul>
         <div className="space-y-1.5 border-t border-background-200 pt-2" data-testid="placement-backup-cycles">
@@ -156,7 +164,8 @@ export default function BackupHoursStep({ short, rule, onRule, classRows, staff,
           {cycleErr ? <p role="alert" className="text-xs text-red-800">{cycleErr}</p>
             : cycles === null ? <p className="text-xs text-foreground-500">Loading the cycles…</p>
             : !upcoming.length ? <p className="text-xs text-foreground-600">The master calendar has no upcoming cycle.</p>
-            : !shown?.weeks.length ? <p className="text-xs text-foreground-600">No class day is lost in cycle {shown?.c.cycle}: no backups needed.</p>
+            // rule-policy: technical backup-public-holidays-only The preview uses eligible public holiday class days.
+            : !shown?.weeks.length ? <p className="text-xs text-foreground-600">No scheduled class days fall on a public holiday in cycle {shown?.c.cycle}.</p>
             : <>
               <p className="text-xs text-foreground-600">With the choice above, each holiday week of cycle {shown.c.cycle} gets{side === "prerequisite" ? " (when a PreReq run is on that week)" : ""}:</p>
               <ul className="space-y-1 text-xs" data-testid="placement-backup-cycle-weeks">{shown.weeks.map((wk) => weekItem(side, how, wk, "placement-backup-cycle-week"))}</ul></>}

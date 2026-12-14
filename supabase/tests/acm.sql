@@ -7,7 +7,7 @@ do $hosted_guard$ begin if (select system_identifier from pg_control_system()) =
 -- denial, the CEO's cross-agency reassignment (RTO Manager then CEO) and the client clarifications of 10 Dec (Q2 recovery authority,
 -- Q3 cycles and invoice terms, Q4 AUD, Q10 Standard 4 previous-study rule with its own UAT cases). Fixtures only; rolled back.
 -- Run: node scripts/lab/staff-lab.mjs sql
-select plan(340);
+select plan(345);
 
 create temp table t(k text primary key, v text);
 grant all on t to public;
@@ -283,8 +283,25 @@ select matches(pg_temp.probe($$select public.acm_eligibility_set('qualification'
   'PLANS the qualification / enrolment / instalment eligibility action is retired');
 select matches(pg_temp.probe(format($$select public.acm_instalment_commission_set(%L, 'this', false, ' ')$$, pg_temp.s('i3'))), '^refused: Give the reason',
   'BR-005 turning commission off needs a reason');
-select public.acm_instalment_commission_set(pg_temp.v('i3'), 'this', false, 'Third instalment is not commissionable');
+-- CEO-PLAN-CHANGES (client 2026-12-14): the RTO Manager's switch is a request; nothing changes until the CEO approves; one change waits per plan
+select pg_temp.put('rq_i3', public.acm_instalment_commission_set(pg_temp.v('i3'), 'this', false, 'Third instalment is not commissionable')->>'requestId');
 select pg_temp.as_postgres();
+select is((select status || ':' || kind from public.payment_plan_change_requests where id = pg_temp.v('rq_i3')) || ':' ||
+          (select commission_eligible::text from public.payment_plan_instalments where id = pg_temp.v('i3')) || ':' ||
+          (select string_agg(role || '/' || status, ',') from public.finance_approvals where subject_type = 'plan_change' and subject_id = pg_temp.v('rq_i3')),
+  'pending:commission:true:ceo/pending', 'CEO-PLAN-CHANGES the RTO Manager''s switch waits for the CEO: instalment 3 still earns commission');
+select pg_temp.as_user(pg_temp.v('u_rto'));
+select matches(pg_temp.probe(format($$select public.acm_instalment_commission_set(%L, 'this', false, 'Second request')$$, pg_temp.s('i2'))),
+  '^refused: A change to this plan is already waiting for the CEO \(commission change', 'CEO-PLAN-CHANGES one change waits per plan');
+select matches(pg_temp.probe(format($$select public.finance_approval_decide('%s', 'approve')$$, (select id from public.finance_approvals where subject_type = 'plan_change'
+  and subject_id = pg_temp.v('rq_i3') and status = 'pending'))), '^refused: This approval needs the CEO', 'CEO-PLAN-CHANGES the RTO Manager cannot approve the request');
+select pg_temp.as_user(pg_temp.v('u_ceo'), 'aal2');
+select lives_ok(format($$select public.finance_approval_decide('%s', 'approve')$$, (select id from public.finance_approvals where subject_type = 'plan_change'
+  and subject_id = pg_temp.v('rq_i3') and status = 'pending')), 'CEO-PLAN-CHANGES the CEO approves the commission change');
+select pg_temp.as_postgres();
+select is((select status || ':' || (result ? 'changeId')::text from public.payment_plan_change_requests where id = pg_temp.v('rq_i3')) || ':' ||
+          (select string_agg(action, ',' order by id) from public.payment_plan_audit where plan_id = '9fa00000-0000-0000-0000-000000000002' and detail->>'kind' = 'commission'),
+  'applied:true:change_requested,change_approved', 'CEO-PLAN-CHANGES applied on approval; the plan log has the request and the CEO''s approval');
 select is(public.acm_eligibility_for('course-acm', pg_temp.v('e2'), pg_temp.v('i2'))->>'enabled', 'true', 'UAT-004 instalment 2 keeps the plan''s switch');
 select is(public.acm_eligibility_for('course-acm', pg_temp.v('e2'), pg_temp.v('i3'))->>'enabled', 'false', 'UAT-004 instalment 3 is switched off by the RTO Manager');
 -- Standard 4 (client Q10): international students stay on compliance hold until assessed; the RTO Manager documents E1-E3
@@ -1107,14 +1124,18 @@ select is((public.payment_library_admin('new_version', jsonb_build_object('id', 
 select pg_temp.as_user(pg_temp.v('u_rto'));
 select matches(pg_temp.probe(format($$select public.acm_instalment_commission_set(%L, 'sometimes', false, 'Visa status changed')$$, pg_temp.s('y2'))), '^refused: Choose "This instalment only"',
   'PLANS the change says which instalments');
-select pg_temp.put('chg1', public.acm_instalment_commission_set(pg_temp.v('y2'), 'later', false, 'Visa status changed', 'Home Affairs letter 11/12')::text);
+select pg_temp.put('rq_y2', public.acm_instalment_commission_set(pg_temp.v('y2'), 'later', false, 'Visa status changed', 'Home Affairs letter 11/12')->>'requestId');
+select pg_temp.as_user(pg_temp.v('u_ceo'), 'aal2');
+select public.finance_approval_decide((select id from public.finance_approvals where subject_type = 'plan_change' and subject_id = pg_temp.v('rq_y2') and status = 'pending'), 'approve');
+select pg_temp.as_postgres();
+select pg_temp.put('chg1', (select result::text from public.payment_plan_change_requests where id = pg_temp.v('rq_y2')));
 select is((pg_temp.s('chg1')::jsonb->>'changed'), '3', 'PLANS "This and all later instalments" from instalment 2 changes 2, 3 and 4');
 select pg_temp.as_postgres();
 select is((select p.commission_eligible::text || ':' || string_agg(i.commission_eligible::text, ',' order by i.seq) from public.student_payment_plans p
            join public.payment_plan_instalments i on i.plan_id = p.id where p.id = '9fa00000-0000-0000-0000-000000000011' group by p.id), 'false:true,false,false,false',
   'PLANS instalment 1 stays on; the plan''s switch is off for the rows to come');
 select is((select count(*) || ':' || min(reason_code) || ':' || min(set_role) || ':' || min(evidence) from public.acm_eligibility where batch_ref = (pg_temp.s('chg1')::jsonb->>'changeId')::uuid),
-  '3:NC04:rto_manager:Home Affairs letter 11/12', 'PLANS R18 history: one row per instalment (NC04, who, reason, evidence)');
+  '3:NC04:ceo:Home Affairs letter 11/12', 'PLANS R18 history: one row per instalment (NC04, who: the CEO who approved the RTO Manager''s request, reason, evidence)');
 select is((select x->>'scope' || ':' || (x->>'enabled') || ':' || jsonb_array_length(x->'instalments') || ':' || (x->>'reason') from jsonb_array_elements(public.payment_plan_commission_json('9fa00000-0000-0000-0000-000000000011')->'commissionLog') x limit 1),
   'later:false:3:Visa status changed', 'PLANS the plan''s history: who, when, which instalments, old -> new');
 select pg_temp.as_user(pg_temp.v('u_rto'));

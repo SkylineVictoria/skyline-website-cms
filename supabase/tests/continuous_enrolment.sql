@@ -4110,6 +4110,10 @@ begin
   (select sum(x.hours) from public.prereq_run_sessions(cP, 'coe', s0, null) x where x.code = 'ZZUWH1') = 16
   and not exists (select 1 from public.prereq_run_sessions(cP, 'coe', s0, null) x where x.session_date = v_hol or (x.code = 'ZZUWH1' and x.session_date > v_run0 + 6))
   and (select sum(x.hours) from public.prereq_run_sessions(cP, 'coe', s0, null) x where x.code = 'ZZUWH2' and x.session_date between v_run0 + 7 and v_run0 + 13) = 20, v_txt);
+ -- PREREQ-SHORT-WEEKS-FIX (20261214240000): only the run's own holiday week that leaves a unit short is listed (not breaks, not whole weeks)
+ r := public.prereq_run_short_weeks(cP, 'coe', s0);
+ perform pg_temp.chk('unit-week-hours', 'short weeks: only week 1, 4 h of ZZUWH1, the holiday day',
+  jsonb_array_length(r) = 1 and (r->0->>'week')::date = v_run0 and (r->0->>'hours')::numeric = 4 and r->0->'days' = jsonb_build_array(v_hol) and r->0->'units' = '["ZZUWH1"]'::jsonb, r::text);
  -- no free slot that week (the rule's only slot is the holiday itself): the unit stays short and is listed; the next week does not change
  r := public.placement_hours_check(g, sa, null, null, null, null, v_r2, tr2, v_r1, tr1, 'UWH', null, v_wk, v_pwk, '[]'::jsonb,
    jsonb_build_object('prerequisite', jsonb_build_object('slots', jsonb_build_array(jsonb_build_object('weekday', 2, 'start', '14:00', 'end', '18:00')))));
@@ -4127,6 +4131,11 @@ begin
   (select count(*) from public.class_sessions c join public.intake_batch_units u on u.id = c.unit_batch_id where c.batch_id = bP and c.is_manual and c.status <> 'cancelled') = 4
   and not exists (select 1 from public.class_sessions c join public.intake_batch_units u on u.id = c.unit_batch_id where c.batch_id = bP and c.is_manual and c.status <> 'cancelled'
                    and (u.unit_id <> u1 or c.start_time <> '13:00' or c.end_time <> '14:00' or c.session_date not in (v_run0, v_run0 + 2, v_run0 + 3, v_run0 + 4))), coalesce(v_txt, 'no classes'));
+ -- PREREQ-RUN-HOURS (20261214240000): Confirm reads a laid run's real hours: 56 h of classes + 4 h backup = 60 h, the backup on ZZUWH1
+ r := public.prereq_run_hours((select array_agg(u.id) from public.intake_batch_units u where u.batch_id = bP and u.status <> 'cancelled'));
+ perform pg_temp.chk('unit-week-hours', 'run hours: 56 h of classes + 4 h backup of 60 h, the backup is ZZUWH1''s',
+  (r->>'need')::numeric = 60 and (r->>'planned')::numeric = 56 and (r->>'backup')::numeric = 4
+  and exists (select 1 from jsonb_array_elements(r->'units') x where x->>'code' = 'ZZUWH1' and (x->>'planned')::numeric = 16 and (x->>'backup')::numeric = 4), r::text);
  perform pg_temp.chk('unit-week-hours', 'CoE: every unit starts Monday, ends Sunday, has its 20 h, and no class lies outside its dates',
   (select count(*) from public.intake_batch_units u where u.batch_id = bP and u.status <> 'cancelled') = 3
   and not exists (select 1 from public.intake_batch_units u where u.batch_id = bP and u.status <> 'cancelled'

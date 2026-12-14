@@ -11097,5 +11097,19 @@
       "11bef37aafda7ae4d63d0e4fb04898d327115c50052d9dbeb2cbc110e2632519",
       "b20cc6b0ffafe6bd6cb74b98129aa42b3a7fda6606847eb5f93e5dc6b56f482b"
     ]
+  },
+  {
+    "type": "technical",
+    "id": "prereq-small-fixes",
+    "reason": "FIX-PACK 2026-12-14 part 4 (owner): prereq_run_short_weeks lists only holiday weeks inside the run that leave a unit short; prereq_run_hours reads a laid run's class and backup hours for Confirm; the weekly picker keeps its fixed 9am / 1pm / 5pm rows; no configurable value.",
+    "fingerprints": [
+      "40ad24dc0d9b861694019136743bbe226ac82ee3d2dda1b9f5b32b08543949fb",
+      "1d46f7001e4e67d8bb1cc8c6d4aa353a70f62d120a4747387ce55b5daae9502d",
+      "23f1fcffd9fe6df5c6560bc8444ee57fa5c6b35ba34fa50559143929b9b095a6",
+      "cca6b160329b0f83af284fa09c516048aa585beb534f0fbfaedceaf250b671de",
+      "af2a3b0f1475341f1bd8d5b77cb26a3fd212241f51fa1edcbe62e205ae049e7d",
+      "f3de7bb0c0a23cf747d53f7d1a6c5aa1816283647652a3f38103e30d379407a9",
+      "e1d7fa0297d0888138b50cdc3d4e8cfb8021b6740ca82e26c38300ed259ae881"
+    ]
   }
 ]

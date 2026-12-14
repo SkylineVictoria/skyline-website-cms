@@ -270,6 +270,25 @@ export default function NewBatchSlotGrid({ courseId, side, week, onChange, onSta
       // day at once (Morning, Afternoon, Evening), each with its trainers and rooms as rows, Mon-Sun across; a green tick is free (tap to pick),
       // a red cross is busy (tap for why); a block is booked once it has a trainer and a room.
       // rule-policy: technical tick-rows 2026-12-14 owner (TICK-ROWS): picking only; the database checks the save; no configurable value.
+      // SHEET-ROWS (owner 2026-12-14: "looks good but add morning, afternoon and evening like attached"): as the printed timetable, each room
+      // (then each trainer) has a Timeslot column with Morning / Afternoon / Evening rows, Mon-Sun across.
+      // rule-policy: technical sheet-rows 2026-12-14 owner (SHEET-ROWS): layout only; the database checks the save; no configurable value.
+      const sheetRows = () => {
+        const all = [0, 1, 2].flatMap((pp) => slotsOf(pp)).filter(Boolean) as Slot[];
+        const uniq = (list: Res[]) => [...new Map(list.map((x) => [x.id, x])).values()];
+        const rooms = uniq(all.flatMap((sl) => sl.rooms.filter((r) => r.kind !== "practical"))), trainers = uniq(all.flatMap((sl) => sl.trainers));
+        const group = (title: string, list: Res[], kind: "t" | "r") => [
+          <tr key={`g${kind}`}><td colSpan={9} className="pt-2"><span className="block rounded bg-foreground-800 px-2 py-1 font-semibold text-white">{title}</span></td></tr>,
+          ...(list.length ? list.flatMap((x) => [0, 1, 2].map((pp) => { const slots = slotsOf(pp);
+            return <tr key={`${kind}${x.id}${pp}`}>
+              {pp === 0 ? <th rowSpan={3} className="truncate border-b border-background-200 py-0.5 pr-1 text-left align-middle font-semibold text-foreground-900" title={x.name}>{x.name}</th> : null}
+              <td className={`whitespace-nowrap px-1 py-0.5 text-[11px] text-foreground-600 ${pp === 2 ? "border-b border-background-200" : ""}`}>{PARTS[pp].label}<span className="block text-[10px] text-foreground-400">{clock(starts[pp])}–{clock(addH(starts[pp], len))}</span></td>
+              {DAYS.map((_d, d) => cell((kind === "t" ? slots[d]?.trainers : slots[d]?.rooms)?.find((y) => y.id === x.id), x.name, d, kind, pp))}
+            </tr>; }))
+            : [<tr key={`n${kind}`}><td colSpan={9} className="px-2 py-1 text-foreground-500">{checking ? "Checking…" : kind === "t" ? "No trainer" : "No theory room"}</td></tr>]),
+        ];
+        return [...group("Rooms", rooms, "r"), ...group("Trainers", trainers, "t")];
+      };
       const section = (pp: number) => {
         const slots = slotsOf(pp), first = slots.find(Boolean);
         const trainers = first?.trainers ?? [], rooms = (first?.rooms ?? []).filter((r) => r.kind !== "practical");
@@ -291,12 +310,12 @@ export default function NewBatchSlotGrid({ courseId, side, week, onChange, onSta
           <i className="ri-error-warning-fill mt-0.5 text-red-600" aria-hidden="true" /><span className="flex-1">{why}</span>
           <button type="button" onClick={() => setWhy("")} aria-label="Close" className="text-red-700 hover:text-red-900"><i className="ri-close-line" aria-hidden="true" /></button></p> : null}
         <table className="w-full min-w-[320px] table-fixed border-separate border-spacing-0 text-xs">
-          <colgroup><col className="w-24 sm:w-36" />{DAYS.map((d) => <col key={d} />)}</colgroup>
-          <thead><tr><th className="pb-1 text-left font-semibold text-foreground-500">{masterDays ? "Block" : PARTS[part].label}</th>
+          <colgroup><col className="w-24 sm:w-32" />{masterDays ? <col className="w-20" /> : null}{DAYS.map((d) => <col key={d} />)}</colgroup>
+          <thead><tr><th className="pb-1 text-left font-semibold text-foreground-500">{masterDays ? "Room / trainer" : PARTS[part].label}</th>{masterDays ? <th className="pb-1 text-left font-semibold text-foreground-500">Timeslot</th> : null}
             {DAYS.map((d, i) => { const ks = shownParts.map((pp) => key(i + 1, pp)), on = ks.some((k) => picked.includes(k)), half = !on && ks.some((k) => union.includes(k)), k = ks.find((x) => union.includes(x)) ?? ks[0]; return <th key={d} className={`pb-1 text-center font-semibold ${on ? "rounded-t-md bg-emerald-50 text-emerald-800" : half ? "text-amber-700" : "text-foreground-500"}`} title={half ? (tPick[k] ? "Needs a room" : "Needs a trainer") : undefined}>{d.slice(0, 1)}<span className="hidden sm:inline">{d.slice(1)}</span>{on ? <i className="ri-check-line block text-emerald-700" aria-hidden="true" /> : half ? <i className="ri-error-warning-line block text-amber-600" aria-hidden="true" /> : null}</th>; })}</tr>
             </thead>
           <tbody>
-            {shownParts.flatMap((pp) => section(pp))}
+            {masterDays ? sheetRows() : shownParts.flatMap((pp) => section(pp))}
           </tbody>
         </table>
         <p className="mt-2 flex flex-wrap items-center gap-x-3 gap-y-1 text-[11px] text-foreground-600">

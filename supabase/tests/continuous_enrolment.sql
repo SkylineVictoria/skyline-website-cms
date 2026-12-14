@@ -89,8 +89,8 @@ begin
  -- WEEKLY-HOURS-ONLY: the PreReq runs at the side's hours (CoE 20 h a week = 4 h each weekday), from a Monday; the course PreReq week is retired
  perform pg_temp.chk('prereq-on-demand', 'PreReq length from hours: 20 hours at the CoE 20 h a week = 5 class days (4 hours each weekday), from a Monday',
   v_plan.class_days = 5 and v_plan.hours = 20 and extract(isodow from v_plan.start_date) = 1, row_to_json(v_plan)::text);
- perform pg_temp.chk('prereq-on-demand', 'the run is placed backwards: it ends on the last class day before the next Regular unit start (buffer 0)',
-  v_plan.end_date = v_last and v_plan.end_date < t1, v_plan.end_date::text || ' last=' || v_last || ' t1=' || t1);
+ perform pg_temp.chk('prereq-on-demand', 'the run is placed backwards: it ends on the Sunday of the week of the last class day before the next Regular unit start (buffer 0; UNIT-WEEK-HOURS)',
+  v_plan.end_date = public.week_monday(v_last) + 6 and v_plan.end_date < t1, v_plan.end_date::text || ' last=' || v_last || ' t1=' || t1);
  r := public.prereq_batch_fill(pq, null);
  perform pg_temp.chk('prereq-on-demand', 'no pre-made runs: filling the PreReq batch makes none',
   (r->>'units')::int = 0 and (r->>'onDemand')::boolean and not exists (select 1 from public.intake_batch_units where batch_id = pq), r::text);
@@ -3447,7 +3447,9 @@ end $axr$;
 do $ip$ declare c record; v_past uuid; v_course text; begin
  select s.id, s.room_id, s.trainer_id into c from public.class_sessions s join public.classrooms r on r.id = s.room_id
   where s.session_date > current_date + 1 and s.status <> 'cancelled' and s.trainer_id is not null and r.is_active
-    and public.trainer_last_for(s.trainer_id) is null and public.room_last_for(r.id) is null limit 1; -- not the last trainer / room of a course with students
+    and public.trainer_last_for(s.trainer_id) is null and public.room_last_for(r.id) is null
+    and exists (select 1 from public.intake_batches b where b.id = s.batch_id and b.cohort_type = 'prerequisite') -- a PreReq class (a Regular batch's can't be copied by hand)
+  order by s.session_date, s.start_time, s.id limit 1; -- not the last trainer / room of a course with students
  if c.id is null then perform pg_temp.chk('inactive-pulled', 'a future class with a room and a trainer exists', false, 'none in the fixtures'); return; end if;
  -- a past class in the same room keeps it
  insert into public.class_sessions select (jsonb_populate_record(null::public.class_sessions,
@@ -3626,29 +3628,29 @@ begin
  perform pg_temp.chk('weekly-hours-only', 'the PreReq run reaches exactly its hours before the unit start, skipping the term break and the holiday',
   r.h = 20 and r.f = date '2031-03-17' and r.l = date '2031-03-21' and not coalesce(r.in_break, false) and not coalesce(r.on_hol, false), row_to_json(r)::text);
  select sum(x.hours) h, bool_or(x.session_date = date '2031-03-10') on_hol, max(x.session_date) l into r from public.prereq_run_sessions(cW, 'coe', date '2031-03-17', null) x;
- perform pg_temp.chk('weekly-hours-only', 'a PreReq run over a holiday week starts a day earlier (the holiday hours are never missed)',
-  r.h = 20 and not coalesce(r.on_hol, false) and r.l < date '2031-03-17', row_to_json(r)::text);
+ perform pg_temp.chk('weekly-hours-only', 'UNIT-WEEK-HOURS: a PreReq run over a holiday week stays in its week (16 h of classes, the holiday''s 4 h made up by backups, never on the holiday)',
+  r.h = 16 and not coalesce(r.on_hol, false) and r.l = date '2031-03-14', row_to_json(r)::text);
  -- PREREQ-FIXED-DAYS (owner 2026-12-13; replaces PREREQ-MONDAY-FIRST): the run ends on the last teaching day before the unit start and
  -- starts on the day needed (mid-week if need be), with fixed daily hours (CoE 4 h); over the holiday week (Mon 10 Mar 2031) it runs
  -- Fri 7 - Fri 14 Mar, and laid forwards from Fri 7 Mar it is the same run
  select min(x.session_date) f, max(x.session_date) l, sum(x.hours) h, max(x.hours) mx into r from public.prereq_run_sessions(cW, 'coe', date '2031-03-17', null) x;
- perform pg_temp.chk('prereq-fixed-days', 'CoE: the run ends on the last teaching day before the unit start (Fri 14 Mar 2031), starting mid-week on Fri 7 Mar, 4 h a day',
-  r.f = date '2031-03-07' and r.l = date '2031-03-14' and r.h = 20 and r.mx = 4, row_to_json(r)::text);
+ perform pg_temp.chk('prereq-fixed-days', 'CoE (UNIT-WEEK-HOURS): the run is the week Mon 10 - Sun 16 Mar 2031 before the unit start, 4 h a day, the holiday Monday lost (not moved)',
+  r.f = date '2031-03-11' and r.l = date '2031-03-14' and r.h = 16 and r.mx = 4, row_to_json(r)::text);
  select min(x.session_date) f, max(x.session_date) l, sum(x.hours) h into r from public.prereq_run_sessions(cW, 'coe', null, date '2031-03-07') x;
- perform pg_temp.chk('prereq-fixed-days', 'CoE: laid forwards from Fri 7 Mar (placement, a new PreReq batch) it is the same run (no Monday snap)',
-  r.f = date '2031-03-07' and r.l = date '2031-03-14' and r.h = 20, row_to_json(r)::text);
+ perform pg_temp.chk('prereq-fixed-days', 'CoE (UNIT-WEEK-HOURS): laid forwards from Fri 7 Mar it starts the next Monday: the same run',
+  r.f = date '2031-03-11' and r.l = date '2031-03-14' and r.h = 16, row_to_json(r)::text);
  -- VoE 8 h a day: 20 h = 2.5 days, the FIRST day is the half day (Wed 12 Mar 4 h, Thu 13 and Fri 14 Mar 8 h), both ways
  insert into public.course_prereq_calendars(course_id, calendar, start_date, cycles) values (cW, 'voe', date '2031-03-03', 1) on conflict do nothing;
  select min(x.session_date) f, max(x.session_date) l, sum(x.hours) h,
         (select y.hours from public.prereq_run_sessions(cW, 'voe', date '2031-03-17', null) y order by y.seq limit 1) first_h,
         (select y.hours from public.prereq_run_sessions(cW, 'voe', date '2031-03-17', null) y order by y.seq desc limit 1) last_h
    into r from public.prereq_run_sessions(cW, 'voe', date '2031-03-17', null) x;
- perform pg_temp.chk('prereq-fixed-days', 'VoE: 2.5 days, the first day is the 4 h part day and the run ends with a full day before the unit start',
-  r.f = date '2031-03-12' and r.l = date '2031-03-14' and r.h = 20 and r.first_h = 4 and r.last_h = 8, row_to_json(r)::text);
+ perform pg_temp.chk('prereq-fixed-days', 'VoE (UNIT-WEEK-HOURS): one 20 h unit takes its lane (4 h of the 8 h day) for the week before the unit start; the holiday Monday lost',
+  r.f = date '2031-03-11' and r.l = date '2031-03-14' and r.h = 16 and r.first_h = 4 and r.last_h = 4, row_to_json(r)::text);
  select min(x.session_date) f, max(x.session_date) l, sum(x.hours) h, (select y.hours from public.prereq_run_sessions(cW, 'voe', null, date '2031-03-12') y order by y.seq limit 1) first_h
    into r from public.prereq_run_sessions(cW, 'voe', null, date '2031-03-12') x;
- perform pg_temp.chk('prereq-fixed-days', 'VoE: laid forwards from Wed 12 Mar it is the same run (part day first)',
-  r.f = date '2031-03-12' and r.l = date '2031-03-14' and r.h = 20 and r.first_h = 4, row_to_json(r)::text);
+ perform pg_temp.chk('prereq-fixed-days', 'VoE (UNIT-WEEK-HOURS): laid forwards from Wed 12 Mar it starts Mon 17 Mar, 4 h a day for the week',
+  r.f = date '2031-03-17' and r.l = date '2031-03-21' and r.h = 20 and r.first_h = 4, row_to_json(r)::text);
  -- PREREQ-START-EDIT (owner 2026-12-13: "allow prereq date to be changed from here"): an Admin picks the day a PreReq run starts for one
  -- unit start; the checks refuse a day without a class, a holiday, a run that would not end before the unit start; reason required
  perform set_config('request.jwt.claims', json_build_object('sub', 'ce000000-0000-0000-0000-0000000000d1', 'role', 'authenticated')::text, true);
@@ -3669,8 +3671,8 @@ begin
  perform pg_temp.chk('prereq-start-edit', 'a change without a reason is refused (23514)', t = '23514', t);
  v := public.prereq_run_start_set(cW, 'coe', v_end, date '2031-02-28', 'ZZ earlier start');
  select min(x.session_date) f, max(x.session_date) l, sum(x.hours) h into r from public.prereq_run_sessions(cW, 'coe', v_end, null) x;
- perform pg_temp.chk('prereq-start-edit', 'the chosen day is kept and the rule lays the run forwards from it (same hours)',
-  (v->>'saved')::boolean and r.f = date '2031-02-28' and r.h = 20 and r.l < v_end
+ perform pg_temp.chk('prereq-start-edit', 'the chosen day is kept and the rule lays the run forwards from the Monday on or after it (UNIT-WEEK-HOURS; same hours)',
+  (v->>'saved')::boolean and r.f = date '2031-03-03' and r.h = 20 and r.l < v_end
   and exists (select 1 from public.prereq_run_starts s where s.course_id = cW and s.calendar = 'coe' and s.unit_start = v_end and s.reason = 'ZZ earlier start')
   and exists (select 1 from public.lms_audit_log a where a.action = 'prereq_run_start_set' and a.entity_id = cW), row_to_json(r)::text);
  v := public.prereq_run_start_set(cW, 'coe', v_end, null, 'ZZ back to automatic');
@@ -3776,8 +3778,8 @@ begin
    and not has_function_privilege('authenticated', 'public.application_course_closed(uuid,text,jsonb)', 'execute'));
 end $sdc$;
 -- PREREQ-BACKUP-HOURS (owner 2026-12-14, 20261214150000; hosted bug on AUR30620 CoE): a PreReq run that loses a class day to a public holiday
--- leaves its last unit short (3 units of 20 h, Mon-Fri 09:00-13:00, the Tuesday of the first week a holiday: 20 + 20 + 16 h). The Backup hours
--- check lists that unit (4 h, with the run's Monday-Sunday weeks and their off days); a backup class on the Saturday of the first week clears
+-- leaves the unit of that week short (UNIT-WEEK-HOURS: 3 units of 20 h, Mon-Fri 09:00-13:00, the Tuesday of the first week a holiday: 16 + 20 + 20 h).
+-- The Backup hours check lists that unit (4 h, with its own Monday-Sunday week and its off days); a backup class on the Saturday of the first week clears
 -- it, is saved with the batch as a class of that unit with its own trainer and room, and carries the Backup tag with the holiday's name.
 do $pbh$
 declare
@@ -3832,37 +3834,40 @@ begin
  p := public.placement_plan(g, sa);
  perform pg_temp.chk('prereq-backup-hours', 'the PreReq run keeps its Monday-Sunday weeks over the holiday (3 units, 60 h needed)',
   (p->>'newPrereq')::boolean and jsonb_array_length(p->'prereq'->'run') = 3 and (p->'prereq'->>'start')::date = v_run0, left(p::text, 300));
- -- 1. the check lists the short PreReq unit: the last one, 4 h, with the run's weeks and the holiday as an off day
+ -- 1. the check lists the short PreReq unit: the one of the holiday's week (UNIT-WEEK-HOURS), 4 h, with its own week and the holiday as an off day
  r := public.placement_hours_check(g, sa, null, null, null, null, v_r2, tr2, v_r1, tr1, 'PBH', null, v_wk, v_pwk, '[]'::jsonb);
- perform pg_temp.chk('prereq-backup-hours', 'the Backup hours check lists the short PreReq unit (ZZPBH3, 4 h) with the run''s Monday-Sunday weeks and the holiday',
-  r->>'error' is null and jsonb_array_length(r->'short') = 1 and r->'short'->0->>'type' = 'prerequisite' and r->'short'->0->>'code' = 'ZZPBH3'
-  and (r->'short'->0->>'hours')::numeric = 4 and (r->'short'->0->>'from')::date = v_run0 and extract(isodow from (r->'short'->0->>'to')::date) = 7
+ perform pg_temp.chk('prereq-backup-hours', 'the Backup hours check lists the short PreReq unit (ZZPBH1, 4 h) with the run''s Monday-Sunday weeks and the holiday',
+  r->>'error' is null and jsonb_array_length(r->'short') = 1 and r->'short'->0->>'type' = 'prerequisite' and r->'short'->0->>'code' = 'ZZPBH1'
+  and (r->'short'->0->>'hours')::numeric = 4 and (r->'short'->0->>'from')::date = v_run0 and (r->'short'->0->>'to')::date = v_run0 + 6
   and (r->'short'->0->'offDays') ? v_hol::text, left(r::text, 500));
  perform pg_temp.chk('prereq-backup-hours', 'Confirm gets the run''s real hours: 56 h of classes for 60 h needed, no backup yet',
   (r->'prereqRun'->>'need')::numeric = 60 and (r->'prereqRun'->>'planned')::numeric = 56 and (r->'prereqRun'->>'backup')::numeric = 0, r->>'prereqRun');
  perform pg_temp.chk('prereq-backup-hours', 'the check is a trial: nothing is left behind',
   not exists (select 1 from public.intake_batches x where x.group_id = g and x.archived_at is null));
  -- 2. a backup class on the Saturday of the first week clears it
- v_bk := jsonb_build_array(jsonb_build_object('code', 'ZZPBH3', 'date', v_sat, 'start', '09:00', 'end', '13:00', 'trainerId', tr3, 'roomId', v_r3));
+ v_bk := jsonb_build_array(jsonb_build_object('code', 'ZZPBH1', 'date', v_sat, 'start', '09:00', 'end', '13:00', 'trainerId', tr3, 'roomId', v_r3));
  r := public.placement_hours_check(g, sa, null, null, null, null, v_r2, tr2, v_r1, tr1, 'PBH', null, v_wk, v_pwk, v_bk);
  perform pg_temp.chk('prereq-backup-hours', 'a 4 h backup class on the Saturday of the first week clears the short unit (56 h + 4 h backup = 60 h)',
   r->>'error' is null and jsonb_array_length(r->'short') = 0 and (r->'prereqRun'->>'planned')::numeric = 56 and (r->'prereqRun'->>'backup')::numeric = 4, left(r::text, 500));
  r := public.placement_hours_check(g, sa, null, null, null, null, v_r2, tr2, v_r1, tr1, 'PBH', null, v_wk, v_pwk,
-   jsonb_build_array(jsonb_build_object('code', 'ZZPBH3', 'date', v_run0 - 2, 'start', '09:00', 'end', '13:00', 'trainerId', tr3, 'roomId', v_r3)));
- perform pg_temp.chk('prereq-backup-hours', 'a backup class outside the run''s weeks is refused', coalesce(r->>'error', '') like '%pick a day inside the PreReq run%', r->>'error');
+   jsonb_build_array(jsonb_build_object('code', 'ZZPBH1', 'date', v_run0 - 2, 'start', '09:00', 'end', '13:00', 'trainerId', tr3, 'roomId', v_r3)));
+ perform pg_temp.chk('prereq-backup-hours', 'a backup class outside the run''s weeks is refused', coalesce(r->>'error', '') like '%pick a day inside its own weeks%', r->>'error');
  r := public.placement_hours_check(g, sa, null, null, null, null, v_r2, tr2, v_r1, tr1, 'PBH', null, v_wk, v_pwk,
-   jsonb_build_array(jsonb_build_object('code', 'ZZPBH3', 'date', v_hol, 'start', '09:00', 'end', '13:00', 'trainerId', tr3, 'roomId', v_r3)));
+   jsonb_build_array(jsonb_build_object('code', 'ZZPBH3', 'date', v_sat, 'start', '09:00', 'end', '13:00', 'trainerId', tr3, 'roomId', v_r3)));
+ perform pg_temp.chk('prereq-backup-hours', 'UNIT-WEEK-HOURS: a backup class for a unit outside its own week (ZZPBH3 in week 1) is refused', coalesce(r->>'error', '') like '%pick a day inside its own weeks%', r->>'error');
+ r := public.placement_hours_check(g, sa, null, null, null, null, v_r2, tr2, v_r1, tr1, 'PBH', null, v_wk, v_pwk,
+   jsonb_build_array(jsonb_build_object('code', 'ZZPBH1', 'date', v_hol, 'start', '09:00', 'end', '13:00', 'trainerId', tr3, 'roomId', v_r3)));
  perform pg_temp.chk('prereq-backup-hours', 'a backup class on the holiday itself is refused', coalesce(r->>'error', '') like '%public holiday or break%', r->>'error');
- -- 3. saved with the batch: a class of ZZPBH3 with its own trainer and room, the unit at its 20 h, the Backup tag names the holiday
+ -- 3. saved with the batch: a class of ZZPBH1 with its own trainer and room, the unit at its 20 h, the Backup tag names the holiday
  s := public.placement_save_backup(g, sa, null, null, null, null, v_r2, tr2, v_r1, tr1, 'PBH', null, v_wk, v_pwk, v_bk);
  select x.id into bP from public.intake_batches x where x.group_id = g and x.cohort_type = 'prerequisite' and x.archived_at is null;
  select c.id, c.trainer_id, c.room_id, c.is_manual, cu.code into v_cls from public.class_sessions c join public.cms_course_units cu on cu.id = c.unit_id
   where c.batch_id = bP and c.session_date = v_sat and c.status <> 'cancelled';
- perform pg_temp.chk('prereq-backup-hours', 'the backup class is saved as a one-off class of ZZPBH3 with its own trainer and room (not the batch''s)',
-  v_cls.id is not null and v_cls.code = 'ZZPBH3' and v_cls.is_manual and v_cls.trainer_id = tr3 and v_cls.room_id = v_r3, row_to_json(v_cls)::text);
+ perform pg_temp.chk('prereq-backup-hours', 'the backup class is saved as a one-off class of ZZPBH1 with its own trainer and room (not the batch''s)',
+  v_cls.id is not null and v_cls.code = 'ZZPBH1' and v_cls.is_manual and v_cls.trainer_id = tr3 and v_cls.room_id = v_r3, row_to_json(v_cls)::text);
  select sum(extract(epoch from (c.end_time - c.start_time)) / 3600.0) into v_h from public.class_sessions c join public.intake_batch_units u on u.id = c.unit_batch_id
-  where u.batch_id = bP and u.unit_id = u3 and c.status <> 'cancelled';
- perform pg_temp.chk('prereq-backup-hours', 'ZZPBH3 has its 20 h of classes in the run', v_h = 20, v_h::text);
+  where u.batch_id = bP and u.unit_id = u1 and c.status <> 'cancelled';
+ perform pg_temp.chk('prereq-backup-hours', 'ZZPBH1 has its 20 h of classes in the run', v_h = 20, v_h::text);
  perform pg_temp.chk('prereq-backup-hours', 'the class carries the Backup tag with the holiday it makes up for',
   public.batch_class_tag(v_cls.id, v_sat)->>'backup' = 'ZZ PBH Day', public.batch_class_tag(v_cls.id, v_sat)::text);
  perform pg_temp.chk('prereq-backup-hours', 'the weekly classes keep the batch''s trainer and room',
@@ -4038,6 +4043,151 @@ begin
  perform set_config('request.jwt.claims', '', true);
 exception when others then perform pg_temp.chk('prereq-backup-rule', 'scenario ran', false, sqlerrm);
 end $prb$;
+
+-- UNIT-WEEK-HOURS (owner FIX-PACK 2026-12-14, part 1, 20261214220000): every PreReq unit runs in its own Monday-Sunday weeks; hours lost to a
+-- public holiday are made up in THAT week for the unit(s) running that week, from the batch's backup rule, never spilled to the next week.
+-- CoE (the hosted P1 shape: 3 units of 20 h, Mon-Fri 09:00-13:00, the Tuesday of week 1 a holiday - Australia Day 2027 while it is ahead):
+-- the first unit has 16 h that week and the extra-hour rule makes 13:00-14:00 Mon / Wed / Thu / Fri its own; the next units start Mondays.
+-- VoE (40 h, two units side by side, Labour Day Mon 8 Mar 2027 while it is ahead): 4 h per unit on Saturday, both units end Sunday; the
+-- half-load second week uses its free afternoon first.
+do $uwh$
+declare
+ v_today date := public.course_intake_today(); cP text := 'zz-ce-uwh'; u1 text := 'zz-ce-uwh-1'; u2 text := 'zz-ce-uwh-2'; u3 text := 'zz-ce-uwh-3'; uQ text := 'zz-ce-uwh-q';
+ cV text := 'zz-ce-uwv'; v1 text := 'zz-ce-uwv-1'; v2 text := 'zz-ce-uwv-2'; v3 text := 'zz-ce-uwv-3'; vQ text := 'zz-ce-uwv-q';
+ v_ag uuid; v_loc uuid; v_r1 uuid; v_r2 uuid; tr1 uuid; tr2 uuid; g uuid; sa uuid; v_app uuid; s0 date; v_start date; p jsonb; r jsonb; s jsonb;
+ v_wk jsonb; v_pwk jsonb; v_run0 date; v_hol date; bP uuid; v_h numeric; v_txt text; v_m date; iq uuid; gq uuid; pq uuid; v_units jsonb := '[]'::jsonb; rr record; v_ub uuid;
+begin
+ perform set_config('rto.carry_over_planning', 'on', true);
+ perform set_config('axcelerate.importing', '', true);
+ insert into auth.users(id, email, email_confirmed_at, raw_user_meta_data, aud, role) values ('ce000000-0000-0000-0000-0000000000dd', 'zz.ce.uwh.admin@example.test', now(), '{}', 'authenticated', 'authenticated');
+ insert into public.cms_users(id, name, email, role, status, auth_user_id, must_change_password, rto_manager)
+  values ('zz-ce-uwh-admin', 'ZZ UWH Admin', 'zz.ce.uwh.admin@example.test', 'Admin', 'Active', 'ce000000-0000-0000-0000-0000000000dd', false, true);
+ perform set_config('request.jwt.claims', json_build_object('sub', 'ce000000-0000-0000-0000-0000000000dd', 'role', 'authenticated')::text, true);
+ insert into public.agencies(code) values ('ZZUWH') returning id into v_ag; insert into public.business_documents(business_id, kind, file_name, storage_path) values (v_ag, 'agent_agreement', 'fixture-agreement.pdf', 'fixtures/ce/' || v_ag || '.pdf');
+ insert into public.cms_courses(id, slug, delivery_mode_identifier, predominant_delivery_mode) values (cP, cP, 'YNN', 'I');
+ insert into public.cms_course_units(id, course_id, code, name, slit_hours, field_of_education_code, vet_flag) values
+  (u1, cP, 'ZZUWH1', 'UWH PreReq 1', 20, '080301', true), (u2, cP, 'ZZUWH2', 'UWH PreReq 2', 20, '080301', true), (u3, cP, 'ZZUWH3', 'UWH PreReq 3', 20, '080301', true),
+  (uQ, cP, 'ZZUWHQ', 'UWH Regular', 20, '080301', true);
+ insert into public.unit_prerequisite_links(unit_id, prerequisite_unit_id, requirement_type) values (uQ, u1, 'foundation'), (uQ, u2, 'foundation'), (uQ, u3, 'foundation');
+ update public.cms_course_units set prerequisite_ids = array[u1, u2, u3] where id = uQ;
+ insert into public.locations(name, kind, address, suburb, postcode, state_code, avetmiss_location_id) values ('ZZ UWH campus', 'theory', '1 Test St', 'Melbourne', '3000', '02', 'ZZUWH1') returning id into v_loc;
+ insert into public.classrooms(name, location_id, capacity) values ('ZZ UWH room 1', v_loc, 30) returning id into v_r1;
+ insert into public.classrooms(name, location_id, capacity) values ('ZZ UWH room 2', v_loc, 30) returning id into v_r2;
+ insert into public.course_default_rooms(course_id, room_id) values (cP, v_r1), (cP, v_r2) on conflict do nothing;
+ insert into hr.staff_profiles(first_name, last_name, email, status) values ('ZZ', 'UWH Trainer', 'zz.uwh.tr1@example.test', 'active') returning id into tr1;
+ insert into hr.staff_profiles(first_name, last_name, email, status) values ('ZZ', 'UWH PreReq', 'zz.uwh.tr2@example.test', 'active') returning id into tr2;
+ insert into public.course_trainers(course_id, staff_id, status, is_main, source) values (cP, tr1, 'confirmed', true, 'manual'), (cP, tr2, 'confirmed', false, 'manual');
+ insert into public.course_prereq_calendars(course_id, calendar, start_date, cycles, week)
+  values (cP, 'coe', v_today, 1, (select jsonb_agg(jsonb_build_object('weekday', d, 'start', '09:00', 'end', '13:00', 'type', 'theory')) from generate_series(1, 5) d))
+  on conflict (course_id, calendar) do update set start_date = excluded.start_date, cycles = excluded.cycles, week = excluded.week;
+ -- the hosted P1 shape on a Monday in 2036 (no other fixture's breaks: 'ZZ CE closed' sits on 23-25 Jan 2027 in this file's transaction)
+ s0 := greatest(date '2036-02-18', v_today + 42 + ((1 - extract(isodow from v_today + 42)::int + 7) % 7));
+ v_wk := (select jsonb_agg(jsonb_build_object('weekday', d, 'startTime', '14:00', 'endTime', '18:00', 'type', 'theory')) from generate_series(1, 5) d);
+ v_pwk := (select jsonb_agg(jsonb_build_object('weekday', d, 'startTime', '09:00', 'endTime', '13:00', 'type', 'theory')) from generate_series(1, 5) d);
+ r := public.rto_master_timetable('save', jsonb_build_object('courseId', cP, 'startDate', s0, 'rows', jsonb_build_array(jsonb_build_object('unitId', uQ, 'weeks', 2))));
+ r := public.rto_master_cycles('set', jsonb_build_object('courseId', cP, 'cycles', 20));
+ v_start := public.cohort_next_start(cP, 'coe');
+ r := public.cohort_group_create(cP, 'coe', v_start, 'ZZ UWH intake'); g := (r->>'groupId')::uuid;
+ sa := pg_temp.mk_student(v_ag, 'ZZ UWH Student A');
+ update public.enrollment_students set details = details || '{"study_reason": "01"}', residency_status = 'international' where id = sa;
+ perform set_config('request.jwt.claims', '', true);
+ insert into public.enrollment_applications(agency_id, student_id) values (v_ag, sa) returning id into v_app; insert into public.enrollment_application_courses(application_id, course_id) values (v_app, cP);
+ perform set_config('request.jwt.claims', json_build_object('sub', 'ce000000-0000-0000-0000-0000000000dd', 'role', 'authenticated')::text, true);
+ v_run0 := public.week_monday(s0) - 21; v_hol := v_run0 + 1; -- the Tuesday of week 1 (Australia Day, Tue 26 Jan 2027, on P1)
+ insert into hr.public_holidays(holiday_date, name, state, status) values (v_hol, case when v_hol = date '2027-01-26' then 'Australia Day' else 'ZZ UWH Day' end, 'VIC', 'confirmed')
+  on conflict (state, holiday_date, name) do update set status = 'confirmed', is_optional = false;
+ -- the plan: three units, each its own Monday-Sunday week, back to back from the Monday three weeks before the Regular start
+ select jsonb_agg(jsonb_build_object('code', x.code, 'start', x.start_date, 'end', x.end_date) order by x.start_date) into r from public.prereq_run_plan(cP, 'coe', s0) x;
+ perform pg_temp.chk('unit-week-hours', 'CoE: each unit has its own Monday-Sunday week (P1: 25-31 Jan, 1-7 Feb, 8-14 Feb 2027); the next unit''s Monday never moves',
+  jsonb_array_length(r) = 3 and (r->0->>'code') = 'ZZUWH1' and (r->0->>'start')::date = v_run0 and (r->0->>'end')::date = v_run0 + 6
+  and (r->1->>'start')::date = v_run0 + 7 and (r->1->>'end')::date = v_run0 + 13 and (r->2->>'start')::date = v_run0 + 14 and (r->2->>'end')::date = v_run0 + 20, r::text);
+ select string_agg(x.code || ' ' || to_char(x.session_date, 'Dy DD') || ' ' || trim_scale(x.hours), ', ' order by x.seq) into v_txt from public.prereq_run_sessions(cP, 'coe', s0, null) x;
+ perform pg_temp.chk('unit-week-hours', 'CoE: the holiday''s 4 h are lost in week 1 (16 h of ZZUWH1, nothing on the holiday, nothing spilled to week 2)',
+  (select sum(x.hours) from public.prereq_run_sessions(cP, 'coe', s0, null) x where x.code = 'ZZUWH1') = 16
+  and not exists (select 1 from public.prereq_run_sessions(cP, 'coe', s0, null) x where x.session_date = v_hol or (x.code = 'ZZUWH1' and x.session_date > v_run0 + 6))
+  and (select sum(x.hours) from public.prereq_run_sessions(cP, 'coe', s0, null) x where x.code = 'ZZUWH2' and x.session_date between v_run0 + 7 and v_run0 + 13) = 20, v_txt);
+ -- no free slot that week (the rule's only slot is the holiday itself): the unit stays short and is listed; the next week does not change
+ r := public.placement_hours_check(g, sa, null, null, null, null, v_r2, tr2, v_r1, tr1, 'UWH', null, v_wk, v_pwk, '[]'::jsonb,
+   jsonb_build_object('prerequisite', jsonb_build_object('slots', jsonb_build_array(jsonb_build_object('weekday', 2, 'start', '14:00', 'end', '18:00')))));
+ perform pg_temp.chk('unit-week-hours', 'no free slot in the holiday week: ZZUWH1 is listed 4 h short for its own week; ZZUWH2 keeps its 20 h in week 2',
+  r->>'error' is null and (select count(*) from jsonb_array_elements(r->'short') x where x->>'code' like 'ZZUWH%') = 1
+  and exists (select 1 from jsonb_array_elements(r->'short') x where x->>'code' = 'ZZUWH1' and (x->>'hours')::numeric = 4 and (x->>'from')::date = v_run0 and (x->>'to')::date = v_run0 + 6)
+  and exists (select 1 from jsonb_array_elements(r->'prereqRun'->'units') x where x->>'code' = 'ZZUWH2' and (x->>'planned')::numeric = 20 and (x->>'backup')::numeric = 0), left(r::text, 600));
+ -- the batch's rule, 1 extra hour after each class: the 4 h go to ZZUWH1 that week, 13:00-14:00 Mon / Wed / Thu / Fri (the P1 fix)
+ s := public.placement_save_backup(g, sa, null, null, null, null, v_r2, tr2, v_r1, tr1, 'UWH', null, v_wk, v_pwk, '[]'::jsonb,
+   jsonb_build_object('prerequisite', jsonb_build_object('how', 'hours', 'extra', 1)));
+ select x.id into bP from public.intake_batches x where x.group_id = g and x.cohort_type = 'prerequisite' and x.archived_at is null;
+ select string_agg(cu.code || ' ' || to_char(c.session_date, 'Dy DD Mon') || ' ' || to_char(c.start_time, 'HH24:MI') || '-' || to_char(c.end_time, 'HH24:MI') || case when c.is_manual then ' B' else '' end, ', ' order by c.session_date, c.start_time)
+   into v_txt from public.class_sessions c join public.cms_course_units cu on cu.id = c.unit_id where c.batch_id = bP and c.status <> 'cancelled';
+ perform pg_temp.chk('unit-week-hours', 'CoE: the extra hours are ZZUWH1''s, 13:00-14:00 on Mon / Wed / Thu / Fri of the holiday week (4 h = the hours lost)',
+  (select count(*) from public.class_sessions c join public.intake_batch_units u on u.id = c.unit_batch_id where c.batch_id = bP and c.is_manual and c.status <> 'cancelled') = 4
+  and not exists (select 1 from public.class_sessions c join public.intake_batch_units u on u.id = c.unit_batch_id where c.batch_id = bP and c.is_manual and c.status <> 'cancelled'
+                   and (u.unit_id <> u1 or c.start_time <> '13:00' or c.end_time <> '14:00' or c.session_date not in (v_run0, v_run0 + 2, v_run0 + 3, v_run0 + 4))), coalesce(v_txt, 'no classes'));
+ perform pg_temp.chk('unit-week-hours', 'CoE: every unit starts Monday, ends Sunday, has its 20 h, and no class lies outside its dates',
+  (select count(*) from public.intake_batch_units u where u.batch_id = bP and u.status <> 'cancelled') = 3
+  and not exists (select 1 from public.intake_batch_units u where u.batch_id = bP and u.status <> 'cancelled'
+                   and (extract(isodow from u.start_date) <> 1 or extract(isodow from u.end_date) <> 7
+                        or (select coalesce(sum(extract(epoch from (c.end_time - c.start_time)) / 3600.0), 0) from public.class_sessions c where c.unit_batch_id = u.id and c.status <> 'cancelled') <> 20))
+  and not exists (select 1 from public.class_sessions c join public.intake_batch_units u on u.id = c.unit_batch_id where c.batch_id = bP and c.status <> 'cancelled'
+                   and c.session_date not between u.start_date and u.end_date), coalesce(v_txt, 'no classes'));
+
+ -- VoE: 40 h a week, two units side by side (09:00-13:00 and 13:30-17:30), Labour Day on the first Monday
+ v_m := case when date '2027-03-08' - 7 >= v_today then date '2027-03-08' else greatest(date '2036-03-03', public.week_monday(v_today + 14)) end;
+ insert into hr.public_holidays(holiday_date, name, state, status) values (v_m, case when v_m = date '2027-03-08' then 'Labour Day' else 'ZZ UWV Day' end, 'VIC', 'confirmed'),
+   (v_m + 9, 'ZZ UWV week 2 day', 'VIC', 'confirmed')
+  on conflict (state, holiday_date, name) do update set status = 'confirmed', is_optional = false;
+ insert into public.cms_courses(id, slug, delivery_mode_identifier, predominant_delivery_mode, voe_weekly_hours) values (cV, cV, 'YNN', 'I', 40);
+ insert into public.cms_course_units(id, course_id, code, name, slit_hours, field_of_education_code, vet_flag) values
+  (v1, cV, 'ZZUWV1', 'UWV PreReq 1', 20, '080301', true), (v2, cV, 'ZZUWV2', 'UWV PreReq 2', 20, '080301', true), (v3, cV, 'ZZUWV3', 'UWV PreReq 3', 20, '080301', true),
+  (vQ, cV, 'ZZUWVQ', 'UWV Regular', 20, '080301', true);
+ insert into public.unit_prerequisite_links(unit_id, prerequisite_unit_id, requirement_type) values (vQ, v1, 'foundation'), (vQ, v2, 'foundation'), (vQ, v3, 'foundation');
+ update public.cms_course_units set prerequisite_ids = array[v1, v2, v3] where id = vQ;
+ insert into public.course_prereq_calendars(course_id, calendar, start_date, cycles) values (cV, 'voe', v_today, 1)
+  on conflict (course_id, calendar) do update set start_date = excluded.start_date;
+ insert into public.course_intakes(course_id, start_date, study_load) values (cV, v_today, 'voe') returning id into iq;
+ insert into public.cohort_groups(course_id, calendar, name, start_date) values (cV, 'voe', 'ZZ UWV intake', v_today) returning id into gq;
+ insert into public.intake_batches(intake_id, code, name, course_id, cohort_type, calendar, group_id, status, start_date)
+  values (iq, 'ZZUWVP', 'ZZ UWV PreReq', cV, 'prerequisite', 'voe', gq, 'planned', v_m) returning id into pq;
+ insert into public.batch_week_times(batch_id, weekday, place, start_time, end_time, session_type)
+  select pq, d, t.pl, t.s, t.e, 'theory' from generate_series(1, 5) d, (values (1, time '09:00', time '13:00'), (2, time '13:30', time '17:30')) t(pl, s, e);
+ perform set_config('lms.prereq_week_batch', pq::text, true);
+ perform set_config('lms.master_sync', 'on', true);
+ for rr in select * from public.prereq_run_plan_from(cV, 'voe', v_m) x order by x.start_date, x.code loop
+  insert into public.intake_batch_units(batch_id, unit_id, batch_type, course_id, start_date, end_date, capacity, cycle)
+   values (pq, rr.unit_id, 'prerequisite', cV, rr.start_date, rr.end_date, 10, 1) returning id into v_ub;
+  insert into public.class_sessions(session_date, start_time, end_time, session_type, unit_id, status, batch_id, unit_batch_id, intake_id)
+   select x.session_date, x.start_time, x.end_time, x.session_type, rr.unit_id, 'scheduled', pq, v_ub, iq from public.prereq_run_sessions(cV, 'voe', null, v_m) x where x.unit_id = rr.unit_id;
+  v_units := v_units || jsonb_build_object('id', v_ub, 'unitId', rr.unit_id, 'code', rr.code, 'start', rr.start_date, 'end', rr.end_date, 'hours', rr.hours);
+ end loop;
+ perform set_config('lms.master_sync', '', true);
+ select string_agg(cu.code || ' ' || to_char(c.session_date, 'Dy DD') || ' ' || to_char(c.start_time, 'HH24:MI') || '-' || to_char(c.end_time, 'HH24:MI'), ', ' order by c.session_date, c.start_time)
+   into v_txt from public.class_sessions c join public.cms_course_units cu on cu.id = c.unit_id where c.batch_id = pq;
+ perform pg_temp.chk('unit-week-hours', 'VoE: units 1 and 2 side by side in week 1 (09:00-13:00 / 13:30-17:30, 16 h each: Labour Day lost), unit 3 alone in week 2; all Monday-Sunday',
+  (select count(*) from public.intake_batch_units u where u.batch_id = pq and u.start_date = v_m and u.end_date = v_m + 6) = 2
+  and exists (select 1 from public.intake_batch_units u where u.batch_id = pq and u.unit_id = v3 and u.start_date = v_m + 7 and u.end_date = v_m + 13)
+  and (select sum(extract(epoch from (c.end_time - c.start_time)) / 3600.0) from public.class_sessions c where c.batch_id = pq and c.unit_id = v1 and c.start_time = '09:00' and c.end_time = '13:00') = 16
+  and (select sum(extract(epoch from (c.end_time - c.start_time)) / 3600.0) from public.class_sessions c where c.batch_id = pq and c.unit_id = v2 and c.start_time = '13:30' and c.end_time = '17:30') = 16
+  and not exists (select 1 from public.class_sessions c where c.batch_id = pq and c.session_date in (v_m, v_m + 9)), coalesce(v_txt, 'no classes'));
+ -- the rule: two Saturday blocks (one per unit)
+ perform set_config('lms.backup_rule_pre', jsonb_build_object('slots', jsonb_build_array(jsonb_build_object('weekday', 6, 'start', '09:00', 'end', '13:00'),
+   jsonb_build_object('weekday', 6, 'start', '13:30', 'end', '17:30')))::text, true);
+ perform public.prereq_run_backup_add(pq, v_units);
+ perform set_config('lms.backup_rule_pre', '', true);
+ perform set_config('lms.prereq_week_batch', '', true);
+ select string_agg(cu.code || ' ' || to_char(c.session_date, 'Dy DD') || ' ' || to_char(c.start_time, 'HH24:MI') || '-' || to_char(c.end_time, 'HH24:MI'), ', ' order by c.session_date, c.start_time)
+   into v_txt from public.class_sessions c join public.cms_course_units cu on cu.id = c.unit_id where c.batch_id = pq and c.is_manual;
+ perform pg_temp.chk('unit-week-hours', 'VoE Labour Day week: 4 h per unit on the Saturday (unit 1 09:00-13:00, unit 2 13:30-17:30); both units end Sunday with 20 h',
+  exists (select 1 from public.class_sessions c where c.batch_id = pq and c.is_manual and c.unit_id = v1 and c.session_date = v_m + 5 and c.start_time = '09:00' and c.end_time = '13:00')
+  and exists (select 1 from public.class_sessions c where c.batch_id = pq and c.is_manual and c.unit_id = v2 and c.session_date = v_m + 5 and c.start_time = '13:30' and c.end_time = '17:30')
+  and not exists (select 1 from public.intake_batch_units u where u.batch_id = pq and u.unit_id in (v1, v2) and (u.end_date <> v_m + 6
+        or (select sum(extract(epoch from (c.end_time - c.start_time)) / 3600.0) from public.class_sessions c where c.unit_batch_id = u.id) <> 20)), coalesce(v_txt, 'no backups'));
+ perform pg_temp.chk('unit-week-hours', 'VoE half-load week 2: unit 3''s lost 4 h use the free afternoon of that week first (Mon 13:30-17:30), not a Saturday',
+  exists (select 1 from public.class_sessions c where c.batch_id = pq and c.is_manual and c.unit_id = v3 and c.session_date = v_m + 7 and c.start_time = '13:30' and c.end_time = '17:30')
+  and (select sum(extract(epoch from (c.end_time - c.start_time)) / 3600.0) from public.class_sessions c where c.batch_id = pq and c.unit_id = v3) = 20
+  and not exists (select 1 from public.class_sessions c where c.batch_id = pq and c.unit_id = v3 and c.session_date > v_m + 13), coalesce(v_txt, 'no backups'));
+ perform set_config('request.jwt.claims', '', true);
+exception when others then perform pg_temp.chk('unit-week-hours', 'scenario ran', false, sqlerrm);
+end $uwh$;
 
 -- CE-TAP (owner 2026-12-03; at the end of the file since 2026-12-13 so every scenario counts): TAP lines the suite runner counts (staff-lab.mjs sql: "1..N", "ok", "not ok"); a NOT RUN scenario is a
 -- "#" line, outside the plan, so it is reported but never counted as passed or failed.

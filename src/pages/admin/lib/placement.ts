@@ -137,11 +137,11 @@ export function usePlacement(groupId: string | null, studentId: string, prereqBa
   const check = useCallback(async (weeks: { regular: unknown[] | null; prereq: unknown[] | null }, backup: BackupClass[], overrideReason?: string) => {
     // the trial is undone, so it passes a paused course side (the real save still asks for Enrol anyway)
     const a = args("", overrideReason || "Backup hours check (trial run, undone)", weeks);
-    if (!a) return { error: "Nothing to check yet.", short: [] as ShortUnit[] };
+    if (!a) return { error: "Nothing to check yet.", short: [] as ShortUnit[], prereqRun: null };
     const { data, error: e } = await supabase.rpc("placement_hours_check", { ...a, p_backup: backup });
-    if (e) return { error: friendlyDbError(e), short: [] as ShortUnit[] };
-    const r = data as { error: string | null; short: ShortUnit[] };
-    return { error: r.error ? friendlyDbError({ message: r.error }) : "", short: r.short ?? [] };
+    if (e) return { error: friendlyDbError(e), short: [] as ShortUnit[], prereqRun: null };
+    const r = data as { error: string | null; short: ShortUnit[]; prereqRun?: PrereqRunHours | null };
+    return { error: r.error ? friendlyDbError({ message: r.error }) : "", short: r.short ?? [], prereqRun: r.prereqRun ?? null };
   }, [args]);
   const save = useCallback(async (reason: string, overrideReason?: string, weeks?: { regular: unknown[] | null; prereq: unknown[] | null }, backup?: BackupClass[]) => {
     const a = args(reason, overrideReason, weeks);
@@ -156,6 +156,10 @@ export function usePlacement(groupId: string | null, studentId: string, prereqBa
 
 /** BACKUP-CLASSES: a unit the weekly class times leave short, and a backup class given for it. */
 export interface ShortUnit { type: "regular" | "prerequisite"; code: string; hours: number; from: string; to: string; offDays: string[] }
+/** PREREQ-BACKUP-HOURS (owner 2026-12-14): the PreReq run's real hours from the trial run: need, the classes its weekly times give
+ * (planned, after holidays) and the backup classes given; from / to are its Monday-Sunday weeks. */
+export interface PrereqRunHours { start: string; end: string; from: string; to: string; need: number; planned: number; backup: number;
+  units: { code: string; need: number; planned: number; backup: number }[] }
 export interface BackupClass { code: string; date: string; start: string; end: string; trainerId: string; roomId: string }
 export const BACKUP_BLOCK_H = 4;
 /** Every short unit has enough backup classes (4 h each) with a day, trainer and room. */

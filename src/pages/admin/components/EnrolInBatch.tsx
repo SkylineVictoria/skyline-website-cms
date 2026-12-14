@@ -20,7 +20,7 @@ import { usePlacement, prereqLine, resourcesMissing, stepsFor, type ResBlock, ty
 import { ConfirmStep, PrereqStep, ResourcesStep, StepPills, Timeline, UnitsStep } from "@/pages/admin/components/PlacementSteps";
 import NewBatchSlotGrid from "@/pages/admin/lms/NewBatchSlotGrid";
 import BackupHoursStep from "@/pages/admin/components/BackupHoursStep";
-import { backupCovered, type BackupClass, type ShortUnit } from "@/pages/admin/lib/placement";
+import { backupCovered, type BackupClass, type PrereqRunHours, type ShortUnit } from "@/pages/admin/lib/placement";
 import { useSideHours, weekJsonWithStaff, weekShort } from "@/pages/admin/lib/batchWeek";
 import type { WeekRow } from "@/pages/admin/lib/weekClasses";
 import PlacementSchedule, { type SchedUnit, type SchedWeekRow } from "@/pages/admin/components/PlacementSchedule";
@@ -466,16 +466,19 @@ export default function EnrolInBatch({ studentId, onDone, onProfile, open: opene
   const [backups, setBackups] = useState<BackupClass[]>([]);
   const [bkChecking, setBkChecking] = useState(false);
   const [checkErr, setCheckErr] = useState("");
-  useEffect(() => { if (open) { setShort(null); setBackups([]); setCheckErr(""); } }, [open]);
+  // PREREQ-BACKUP-HOURS (owner 2026-12-14): the PreReq run's real hours from the trial run, shown on Confirm.
+  const [preRun, setPreRun] = useState<PrereqRunHours | null>(null);
+  useEffect(() => { if (open) { setShort(null); setBackups([]); setCheckErr(""); setPreRun(null); } }, [open]);
   // CREATE-OR-ASSIGN (owner 2026-12-13): the Units / PreReq step of a batch made with this student is never left out (its week is picked there).
   // rule-policy: technical create-or-assign 2026-12-13 owner (CREATE-OR-ASSIGN): a new batch's week step always shows; no configurable value.
   const skipStep = (k: StepKey) => fromAssign && ((k === "course" && !!st && !st.missing.length && !usiBlock) || (k === "units" && !pl.plan?.newRegular && !!start?.regular && (!batches || (!!regBatch && (!manyRegs || regBatch === start?.batch)))) || (k === "prereq" && !pl.plan?.newPrereq && !!start?.prereq)
     // PICKED-STAFF-NO-REASK (owner 2026-12-10: "we have already selected room and trainer, so it can't ask this again"): the room and
     // trainer picked in Assign batch's step 1 are used; the step shows only when something else still needs a choice.
-    || (k === "resources" && !!start?.room && !!start?.trainer && !!pl.plan && !resourcesMissing(pl.plan, pl.choices)))
-    // BACKUP-CLASSES: the Backup hours step shows only when the trial run found a short unit
-    || (k === "backup" && !short?.length);
-  const steps = stepsFor(pl.plan, true).filter((x) => !skipStep(x.key) || (x.key === "backup" && stepRaw === "backup" && !!short?.length));
+    || (k === "resources" && !!start?.room && !!start?.trainer && !!pl.plan && !resourcesMissing(pl.plan, pl.choices)));
+  // PREREQ-BACKUP-HOURS (owner 2026-12-14): the Backup hours step is always in the step bar; greyed "None needed" once the check passed.
+  // rule-policy: technical prereq-backup-hours 2026-12-14 owner (PREREQ-BACKUP-HOURS): Backup hours always shown, greyed when nothing is short; no configurable value.
+  const steps = stepsFor(pl.plan, true).filter((x) => !skipStep(x.key));
+  const backupIdle = !!short && !short.length;
   const stepAt: StepKey = skipStep(stepRaw) && steps.length ? steps[0].key : stepRaw;
   const stepIdx = Math.max(0, steps.findIndex((x) => x.key === stepAt));
   const [changingCourse, setChangingCourse] = useState(false);
@@ -520,11 +523,15 @@ export default function EnrolInBatch({ studentId, onDone, onProfile, open: opene
   const weeksNow = () => ({ regular: pl.plan?.newRegular ? weekJsonWithStaff(regWeek) : null, prereq: pl.plan?.newPrereq ? weekJsonWithStaff(preWeek) : null });
   const goNext = async () => {
     const nextKey = steps[stepIdx + 1]?.key;
-    const newBatch = !!pl.plan && (pl.plan.newRegular || pl.plan.newPrereq);
-    if (!newBatch || (nextKey !== "backup" && nextKey !== "confirm" && stepAt !== "backup")) { if (nextKey) setStepAt(nextKey); return; }
+    // PREREQ-BACKUP-HOURS: a PreReq run the student joins (new or existing) is checked too: its classes are laid by the PreReq run itself,
+    // so a holiday in it leaves its last unit short; the trial run lists it for backup classes.
+    const needCheck = !!pl.plan && (pl.plan.newRegular || pl.plan.newPrereq || (pl.plan.prereq.needed && !pl.plan.prereq.current));
+    if (!needCheck && nextKey === "backup") { setShort([]); setStepAt("confirm"); return; }
+    if (!needCheck || (nextKey !== "backup" && nextKey !== "confirm" && stepAt !== "backup")) { if (nextKey) setStepAt(nextKey); return; }
     setBkChecking(true); setCheckErr("");
     const r = await pl.check(weeksNow(), backups);
     setBkChecking(false);
+    setPreRun(r.prereqRun);
     if (r.error) { setCheckErr(r.error); if (stepAt !== "backup") { setShort(r.short); setStepAt("confirm"); } return; }
     if (r.short.length) { setShort(r.short); setStepAt("backup"); return; }
     if (stepAt !== "backup") setShort([]);
@@ -543,6 +550,7 @@ export default function EnrolInBatch({ studentId, onDone, onProfile, open: opene
       // BACKUP-CLASSES: a unit left short at save (any path) opens the Backup hours step with every short unit
       if (/hours short/.test(e?.message ?? res.error ?? "")) {
         const c = await pl.check(weeksNow(), backups, overrideReason);
+        setPreRun(c.prereqRun);
         if (c.short.length) { setShort(c.short); setStepAt("backup"); return; }
       }
       // rule-policy: technical auto-parallel-batch 2026-12-08 owner (AUTO-PARALLEL-BATCH): a full Regular batch refused with the suggested extra batch; no configurable value.
@@ -579,7 +587,7 @@ export default function EnrolInBatch({ studentId, onDone, onProfile, open: opene
         <span className="min-w-0 flex-1 text-xs text-amber-800">{done ? "" : stepAt === "confirm" || !!pl.error ? why : ""}</span>
         <div className="flex flex-wrap gap-2">
           {/* // rule-policy: technical placement-dialog 2026-12-09 owner (PLACEMENT-DIALOG): Back / Next between the steps, Save on Confirm; wording only, no configurable value. */}
-          <Button variant="outline" disabled={busy} onClick={() => (stepIdx > 0 && !done ? setStepAt(steps[stepIdx - 1].key) : setOpen(false))}>{done ? "Close" : stepIdx > 0 ? "Back" : "Cancel"}</Button>
+          <Button variant="outline" disabled={busy} onClick={() => (stepIdx > 0 && !done ? setStepAt(steps[stepIdx - (steps[stepIdx - 1].key === "backup" && backupIdle && stepIdx > 1 ? 2 : 1)].key) : setOpen(false))}>{done ? "Close" : stepIdx > 0 ? "Back" : "Cancel"}</Button>
           {done || !st || st.missing.length ? null : stepAt === "confirm"
             ? <Button disabled={busy || !!why || pl.loading || (!!pl.plan && !!resourcesMissing(pl.plan, pl.choices))} title={pl.plan ? resourcesMissing(pl.plan, pl.choices) || undefined : undefined} onClick={() => void submit()} data-testid="placement-save">{busy ? "Saving…" : pl.plan?.newBatch ? "Create batch and assign" : "Save placement"}</Button>
             : <Button disabled={busy || bkChecking || !nextOk || (stepAt === "backup" && !!short && !backupCovered(short, backups))} onClick={() => void goNext()} data-testid="placement-next">{bkChecking ? "Checking…" : "Next"}</Button>}
@@ -590,7 +598,7 @@ export default function EnrolInBatch({ studentId, onDone, onProfile, open: opene
         {options === null && !error ? <LoadingState variant="spinner" label="Loading batches" /> : null}
         {options && !st ? <p className="rounded-lg border border-background-200 bg-background-100 p-3 text-foreground-700">Nothing to place: this student has no course waiting for a batch. Either they are already in a batch (change it from the Qualification tab or the batch's Students tab), or every Qualification they have is withdrawn or completed.</p> : null}
         {st ? <>
-          {side && !st.missing.length ? <StepPills steps={steps} at={stepAt} plan={pl.plan} onPick={setStepAt} /> : null}
+          {side && !st.missing.length ? <StepPills steps={steps} at={stepAt} plan={pl.plan} onPick={setStepAt} idle={backupIdle ? { backup: "None needed" } : undefined} /> : null}
           {stepAt === "course" ? <>
           <div className="rounded-xl border border-background-200 bg-background-50 p-3" data-testid="placement-course">
             <p className="mb-1 flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-wide text-foreground-500"><i className="ri-book-2-line" aria-hidden="true" />Course</p>
@@ -695,7 +703,7 @@ export default function EnrolInBatch({ studentId, onDone, onProfile, open: opene
             {backups.map((b, i) => <p key={i}><b>{b.code}</b> · {day(b.date)} {b.start}–{b.end} · {pl.plan?.regular.resources?.trainers.concat(pl.plan?.prereq.resources?.trainers ?? []).find((t) => t.id === b.trainerId)?.name ?? ""} · {pl.plan?.regular.resources?.rooms.concat(pl.plan?.prereq.resources?.rooms ?? []).find((r) => r.id === b.roomId)?.name ?? ""}</p>)}
             <p className="mt-1 text-foreground-600">Saved as one-off classes of their unit (Batch › classes), counted in its hours.</p></section> : null}
           {pl.plan && stepAt === "confirm" && checkErr ? <p role="alert" className="rounded-lg border border-red-200 bg-red-50 p-3 text-xs text-red-800">{checkErr}</p> : null}
-          {pl.plan && stepAt === "confirm" ? <ConfirmStep plan={pl.plan} choices={pl.choices} courseLabel={`${course?.code ?? ""} · ${course?.name ?? ""} · ${cal === "coe" ? "CoE" : "VoE"}`} reason={reason} setReason={setReason} /> : null}
+          {pl.plan && stepAt === "confirm" ? <ConfirmStep plan={pl.plan} choices={pl.choices} courseLabel={`${course?.code ?? ""} · ${course?.name ?? ""} · ${cal === "coe" ? "CoE" : "VoE"}`} reason={reason} setReason={setReason} prereqRun={preRun} /> : null}
           {pl.loading && pl.plan && stepAt !== "course" ? <p className="text-xs text-foreground-500">Working it out again…</p> : null}
           {pl.plan && stepAt === "confirm" && pl.plan.regular.batchId ? <BatchWeekCalendar batchId={pl.plan.regular.batchId} courseId={courseId}
             courseLabel={`${course?.code ?? ""} · ${course?.name ?? ""} · ${cal === "coe" ? "CoE" : "VoE"}`} room={pl.choices.regRoom || null} trainer={pl.choices.regTrainer || null} /> : null}

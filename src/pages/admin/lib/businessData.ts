@@ -295,7 +295,9 @@ export async function deleteStudentEverything(id: string): Promise<{ application
 async function deleteStudentForce(id: string): Promise<{ applicationsDeleted: number; applicationIds: string[] }> {
   const preview = await studentDeletePreview(id).catch(() => null);
   const applicationIds = (preview?.applications ?? []).map((a) => a.id);
+  // rule-policy: technical student-delete-force 2026-12-14 owner ("allow me to delete"): the full delete when the normal one is refused; Admin only in the database; no configurable value.
   const done = await call<{ counts?: Record<string, number> }>("admin_delete_student", { p_student: id, p_confirm: "DELETE", p_dry: false }, "We could not delete this student.");
+  // rule-policy: technical student-delete-force 2026-12-14 owner ("allow me to delete"): counts as the database returns them; no configurable value.
   const counts = done.counts ?? {};
   return { applicationsDeleted: counts["enrollment_applications"] ?? counts["public.enrollment_applications"] ?? applicationIds.length, applicationIds };
 }

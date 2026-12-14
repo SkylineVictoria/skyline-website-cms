@@ -21,7 +21,9 @@ import { BatchClassesView, ClassRow, OverrideBox } from "@/pages/admin/lms/Batch
 
 export type BatchClass = { id: string; date: string; start: string; end: string; unitId: string | null; unit: string | null; unitBatchId: string | null; roomId: string | null; room: string | null;
   trainerId: string | null; trainer: string | null; soft: boolean; hold: boolean; manual: boolean; status: string; past: boolean; override: boolean;
-  tag?: { movedFrom: string | null; swapped: "room" | "trainer" | "both" | null } | null };
+  tag?: { movedFrom: string | null; swapped: "room" | "trainer" | "both" | null;
+    /** PREREQ-BACKUP-HOURS: a backup class (Add to batch): the holidays it makes up for ("" when none named); absent otherwise. */
+    backup?: string | null } | null };
 type Unit = { id: string; unitId: string; code: string; name: string; start: string; end: string; status: string; started: boolean; students: number; classes: number };
 type Student = { enrolmentId: string; studentId: string; name: string; role: string; status: string; waitingPrereq: boolean; regularFrom: string | null; now: { code: string; start: string; end: string } | null; unitNo: number };
 type Override = { id: string; kind: string; clashes: string[]; reason: string; at: string; classes: number };

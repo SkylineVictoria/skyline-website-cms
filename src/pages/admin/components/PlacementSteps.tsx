@@ -5,15 +5,19 @@ import { useEffect, useState } from "react";
 import { Modal, Button } from "@/pages/admin/components/ui";
 import LoadingState from "@/components/ui/LoadingState";
 import { supabase } from "@/pages/admin/lib/supabase";
-import { dayLabel, pickOf, prereqLine, resourcesMissing, rangeLabel, stepsFor, usePlacement, weekLabel, type DayOpt, type Plan, type ResBlock, type StepKey } from "@/pages/admin/lib/placement";
+import { dayLabel, pickOf, prereqLine, resourcesMissing, rangeLabel, stepsFor, usePlacement, weekLabel, type DayOpt, type Plan, type PrereqRunHours, type ResBlock, type StepKey } from "@/pages/admin/lib/placement";
 
-export function StepPills({ steps, at, plan, onPick }: { steps: { key: StepKey; label: string }[]; at: StepKey; plan: Plan | null; onPick: (k: StepKey) => void }) {
+export function StepPills({ steps, at, plan, onPick, idle }: { steps: { key: StepKey; label: string }[]; at: StepKey; plan: Plan | null; onPick: (k: StepKey) => void;
+  /** PREREQ-BACKUP-HOURS (owner 2026-12-14): steps shown greyed with a note and not clickable (Backup hours: "None needed"). */
+  idle?: Partial<Record<StepKey, string>> }) {
   const idx = steps.findIndex((s) => s.key === at);
   return <ol className="flex flex-wrap items-center gap-1.5" data-testid="placement-steps">
     {steps.map((s, i) => <li key={s.key}>
-      <button type="button" onClick={() => i <= idx && onPick(s.key)} disabled={i > idx}
-        className={`flex items-center gap-1.5 rounded-full border px-2.5 py-1 text-xs font-semibold ${s.key === at ? "border-primary-500 bg-primary-600 text-white" : i < idx ? "border-primary-200 bg-primary-50 text-primary-800" : "border-background-300 bg-white text-foreground-500"}`}>
-        <span className={`flex h-4 w-4 items-center justify-center rounded-full text-[10px] ${s.key === at ? "bg-white text-primary-700" : "bg-background-200 text-foreground-700"}`}>{i + 1}</span>{s.label}</button>
+      <button type="button" onClick={() => i <= idx && !idle?.[s.key] && onPick(s.key)} disabled={i > idx || !!idle?.[s.key]} data-testid={`placement-step-${s.key}`}
+        title={idle?.[s.key] ? `${s.label}: ${idle[s.key]}` : undefined}
+        className={`flex items-center gap-1.5 rounded-full border px-2.5 py-1 text-xs font-semibold ${idle?.[s.key] && s.key !== at ? "border-dashed border-background-300 bg-background-50 text-foreground-400" : s.key === at ? "border-primary-500 bg-primary-600 text-white" : i < idx ? "border-primary-200 bg-primary-50 text-primary-800" : "border-background-300 bg-white text-foreground-500"}`}>
+        <span className={`flex h-4 w-4 items-center justify-center rounded-full text-[10px] ${s.key === at ? "bg-white text-primary-700" : "bg-background-200 text-foreground-700"}`}>{i + 1}</span>{s.label}
+        {idle?.[s.key] && s.key !== at ? <span className="font-normal">· {idle[s.key]}</span> : null}</button>
     </li>)}
     {plan && !plan.prereq.needed && plan.prereq.units.length ? <li><span className="flex items-center gap-1 rounded-full bg-green-100 px-2.5 py-1 text-xs font-semibold text-green-800" data-testid="placement-prereq-done">
       <i className="ri-check-line" aria-hidden="true" />PreReq done</span></li> : null}
@@ -228,9 +232,21 @@ const dayName = (block: ResBlock | null | undefined, kind: "trainers" | "rooms",
 const nameOf = (block: ResBlock | null | undefined, kind: "room" | "trainer", id: string | null) =>
   !id ? null : ((kind === "room" ? block?.rooms : block?.trainers) ?? []).find((o) => o.id === id)?.name ?? null;
 
+/** PREREQ-BACKUP-HOURS (owner 2026-12-14): the run's scheduled hours (its weekly times, after holidays) and the backup classes that make up the rest. */
+// rule-policy: technical prereq-backup-hours 2026-12-14 owner (PREREQ-BACKUP-HOURS): real run hours on Confirm; display only, no configurable value.
+function PrereqRunHoursLine({ run }: { run: PrereqRunHours }) {
+  const total = Number(run.planned) + Number(run.backup), ok = total >= Number(run.need);
+  // rule-policy: technical prereq-backup-hours 2026-12-14 owner (PREREQ-BACKUP-HOURS): amber when the run's classes and backups fall short; display only, no configurable value.
+  return <span className={`block text-xs ${ok ? "text-foreground-600" : "font-semibold text-amber-800"}`} data-testid="confirm-prereq-hours">
+    {Number(run.planned)} h of classes{Number(run.backup) ? ` + ${Number(run.backup)} h backup = ${total} h` : ""} of {Number(run.need)} h needed
+    {run.units.filter((u) => Number(u.backup) || Number(u.planned) < Number(u.need)).map((u) => ` · ${u.code} ${Number(u.planned)} h${Number(u.backup) ? ` + ${Number(u.backup)} h backup` : ""} of ${Number(u.need)} h`).join("")}</span>;
+}
+
 /** Step: Confirm. One summary of what Save does. */
-export function ConfirmStep({ plan, choices, courseLabel, reason, setReason, needReason }: { plan: Plan; choices: ReturnType<typeof usePlacement>["choices"]; courseLabel: string;
-  reason: string; setReason: (v: string) => void; needReason?: boolean }) {
+export function ConfirmStep({ plan, choices, courseLabel, reason, setReason, needReason, prereqRun }: { plan: Plan; choices: ReturnType<typeof usePlacement>["choices"]; courseLabel: string;
+  reason: string; setReason: (v: string) => void; needReason?: boolean;
+  /** PREREQ-BACKUP-HOURS: the run's real hours from the trial run (classes after holidays + backup classes). */
+  prereqRun?: PrereqRunHours | null }) {
   const pre = plan.prereq, reg = plan.regular;
   const preRoom = nameOf(pre.resources, "room", pickOf(choices.preRoom, pre.resources, "room")), preTr = nameOf(pre.resources, "trainer", pickOf(choices.preTrainer, pre.resources, "trainer"));
   // DAY-STAFF: per day, as picked on the week grid
@@ -240,7 +256,8 @@ export function ConfirmStep({ plan, choices, courseLabel, reason, setReason, nee
   return <section className="space-y-3" data-testid="placement-confirm">
     <dl className="rounded-xl border border-background-200 px-3 py-1">
       {row("Course", courseLabel)}
-      {row("PreReq", pre.needed ? <>{prereqLine(pre)}<span className="block text-xs text-foreground-600">{pre.existing ? `Joins the existing run${pre.existing.students ? ` (${pre.existing.students} other student${pre.existing.students === 1 ? "" : "s"})` : ""}` : "A new run is made"}{pre.current ? " · unchanged" : ""}</span></> : pre.units.length ? "Done" : "None for this course")}
+      {/* // rule-policy: technical prereq-backup-hours 2026-12-14 owner (PREREQ-BACKUP-HOURS): the run's real hours replace the plan's; display only, no configurable value. */}
+      {row("PreReq", pre.needed ? <>{prereqLine(prereqRun ? { ...pre, hours: prereqRun.planned } : pre)}{prereqRun ? <PrereqRunHoursLine run={prereqRun} /> : null}<span className="block text-xs text-foreground-600">{pre.existing ? `Joins the existing run${pre.existing.students ? ` (${pre.existing.students} other student${pre.existing.students === 1 ? "" : "s"})` : ""}` : "A new run is made"}{pre.current ? " · unchanged" : ""}</span></> : pre.units.length ? "Done" : "None for this course")}
       {pre.needed ? row("PreReq room / trainer", pre.resources?.perDay ? perDay(pre.resources) : `${preRoom ?? "No room free (Needs attention)"} · ${preTr ?? "No trainer free (Needs attention)"}`) : null}
       {row("Regular", <>{reg.new ? "New batch, made with this student" : reg.batch} · first unit {dayLabel(reg.chosen)}{pre.needed ? <span className="block text-xs text-foreground-600">Joins Regular only after the PreReq result and office use; if late, moves to the next unit start.</span> : null}</>)}
       {row("Regular room / trainer", reg.resources?.perDay ? perDay(reg.resources) : `${regRoom ?? "No room free (Needs attention)"} · ${regTr ?? "No trainer free (Needs attention)"}`)}

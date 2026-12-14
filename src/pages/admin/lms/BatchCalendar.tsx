@@ -47,6 +47,8 @@ export function ClassTags({ c }: { c: BatchClass }) {
   const sw = c.tag?.swapped;
   return <>
     {c.tag?.movedFrom ? <span className="ml-1.5 inline-block whitespace-nowrap rounded-full bg-violet-100 px-1.5 text-[11px] font-semibold text-violet-800" data-testid="bd-tag-moved">Moved from {dayShort(c.tag.movedFrom)}</span> : null}
+    {/* // rule-policy: technical prereq-backup-hours 2026-12-14 owner (PREREQ-BACKUP-HOURS): a backup class is tagged with the holiday it makes up for; display only, no configurable value. */}
+    {typeof c.tag?.backup === "string" ? <span className="ml-1.5 inline-block rounded-full bg-emerald-100 px-1.5 text-[11px] font-semibold text-emerald-800" data-testid="bd-tag-backup">Backup{c.tag.backup ? ` · ${c.tag.backup}` : ""}</span> : null}
     {sw ? <span className="ml-1.5 inline-block whitespace-nowrap rounded-full bg-amber-100 px-1.5 text-[11px] font-semibold text-amber-900" data-testid="bd-tag-swapped">{sw === "room" ? "Room swapped" : sw === "trainer" ? "Trainer swapped" : "Room and trainer swapped"}</span> : null}
   </>;
 }

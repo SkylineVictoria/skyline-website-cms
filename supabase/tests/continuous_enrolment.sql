@@ -4144,6 +4144,81 @@ begin
   and not exists (select 1 from public.class_sessions c join public.intake_batch_units u on u.id = c.unit_batch_id where c.batch_id = bP and c.status <> 'cancelled'
                    and c.session_date not between u.start_date and u.end_date), coalesce(v_txt, 'no classes'));
 
+ -- CONTINUOUS-BATCHES: confirm a holiday on a live, laid run. The saved rule is used only in the affected week.
+ declare
+  v_next_before jsonb;
+  v_saved jsonb := (select backup_rule from public.intake_batches where id = bP);
+  v_sat jsonb := '{"slots":[{"weekday":6,"start":"09:00","end":"13:00"}]}';
+  v_late date := v_run0 + 8;
+  v_blocked date := v_late;
+  v_later date := v_run0 + 42;
+  v_later_run jsonb;
+  v_attended public.class_sessions;
+  v_regular public.class_sessions;
+ begin
+  select jsonb_agg(to_jsonb(c) order by c.id) into v_next_before
+    from public.class_sessions c where c.batch_id = bP and c.session_date between v_run0 + 14 and v_run0 + 20;
+  insert into hr.public_holidays(holiday_date, name, state, status) values (v_late, 'ZZ later confirmation', 'VIC', 'review');
+  update hr.public_holidays set status = 'confirmed' where holiday_date = v_late and name = 'ZZ later confirmation';
+  r := public.batch_backup_hours(bP);
+  perform pg_temp.chk('continuous-backups', 'late confirmation cancels the laid class and books four hours in the same week',
+    exists (select 1 from public.class_sessions c where c.batch_id = bP and c.unit_id = u2 and c.session_date = v_late and c.status = 'cancelled')
+    and exists (select 1 from jsonb_array_elements(r) x where x->>'code' = 'ZZUWH2' and (x->>'week')::date = v_run0 + 7
+      and (x->>'lost')::numeric = 4 and (x->>'booked')::numeric = 4 and (x->>'short')::numeric = 0)
+    and v_next_before = (select jsonb_agg(to_jsonb(c) order by c.id) from public.class_sessions c
+      where c.batch_id = bP and c.session_date between v_run0 + 14 and v_run0 + 20), r::text);
+
+  delete from hr.public_holidays where holiday_date = v_late and name = 'ZZ later confirmation';
+  update public.intake_batches set backup_rule = '{"slots":[{"weekday":2,"start":"09:00","end":"13:00"}]}' where id = bP;
+  select jsonb_agg(to_jsonb(c) order by c.id) into v_next_before
+    from public.class_sessions c where c.batch_id = bP and c.session_date between v_run0 + 14 and v_run0 + 20;
+  insert into hr.public_holidays(holiday_date, name, state, status) values (v_blocked, 'ZZ no backup slot', 'VIC', 'confirmed');
+  r := public.batch_backup_hours(bP);
+  perform pg_temp.chk('continuous-backups', 'no free slot leaves a four-hour shortage and keeps the next week unchanged',
+    exists (select 1 from jsonb_array_elements(r) x where x->>'code' = 'ZZUWH2' and (x->>'short')::numeric = 4)
+    and exists (select 1 from public.lms_audit_log a where a.entity_id = bP::text and a.action = 'batch_hours_short'
+      and a.reason = format('ZZUWH2 is 4 hours short (%s – %s)', to_char(v_run0 + 7, 'DD Mon YYYY'), to_char(v_run0 + 13, 'DD Mon YYYY')))
+    and v_next_before is not null and v_next_before = (select jsonb_agg(to_jsonb(c) order by c.id) from public.class_sessions c
+      where c.batch_id = bP and c.session_date between v_run0 + 14 and v_run0 + 20), r::text);
+  delete from hr.public_holidays where holiday_date = v_blocked and name = 'ZZ no backup slot';
+  perform pg_temp.chk('continuous-backups', 'withdrawn holiday restores its future class if the original time is free',
+    exists (select 1 from public.class_sessions c where c.batch_id = bP and c.unit_id = u2 and c.session_date = v_blocked and c.status = 'scheduled'));
+
+  update public.intake_batches set backup_rule = v_sat where id = bP;
+  insert into hr.public_holidays(holiday_date, name, state, status) values (v_later + 1, 'ZZ later run holiday', 'VIC', 'confirmed');
+  perform set_config('lms.prereq_week_batch', bP::text, true);
+  v_later_run := public.prereq_run_ensure_from_core(bP, v_later);
+  perform set_config('lms.prereq_week_batch', '', true);
+  perform pg_temp.chk('continuous-backups', 'later run on an existing batch inherits the saved Saturday rule',
+    (v_later_run->>'made')::int = 3 and exists (select 1 from public.class_sessions c where c.batch_id = bP and c.unit_id = u1
+      and c.session_date = v_later + 5 and c.is_manual and c.status = 'scheduled' and c.start_time = '09:00' and c.end_time = '13:00'),
+    v_later_run::text);
+  update public.intake_batches set backup_rule = v_saved where id = bP;
+  select c.* into strict v_attended from public.class_sessions c
+   where c.batch_id = bP and c.unit_id = u3 and c.session_date = v_run0 + 16 and c.status = 'scheduled';
+  insert into public.lms_attendance_register(batch_id, intake_id, unit_batch_id, class_date, state)
+   values (bP, v_attended.intake_id, v_attended.unit_batch_id, v_attended.session_date, 'draft');
+  insert into hr.public_holidays(holiday_date, name, state, status) values (v_attended.session_date, 'ZZ attended holiday', 'VIC', 'confirmed');
+  perform pg_temp.chk('continuous-backups', 'a holiday confirmation preserves a class with attendance and creates no shortage for it',
+    (select status = 'scheduled' from public.class_sessions where id = v_attended.id)
+    and not exists (select 1 from public.batch_backup_week_units(bP, v_run0 + 14, v_run0 + 20)));
+
+  select c.* into strict v_regular from public.class_sessions c join public.intake_batches ib on ib.id = c.batch_id
+   where ib.group_id = g and ib.cohort_type = 'regular' and c.status = 'scheduled' and c.unit_id = uQ
+   order by c.session_date, c.start_time limit 1;
+  update public.intake_batches set backup_rule = '{"how":"hours","extra":1}' where id = v_regular.batch_id;
+  insert into hr.public_holidays(holiday_date, name, state, status) values (v_regular.session_date, 'ZZ Regular holiday', 'VIC', 'confirmed');
+  r := public.batch_backup_hours(v_regular.batch_id);
+  perform pg_temp.chk('continuous-backups', 'a Regular class lost after laying is cancelled and its hours are accounted for in that same week',
+    (select status = 'cancelled' from public.class_sessions where id = v_regular.id)
+    and exists (select 1 from jsonb_array_elements(r) x where x->>'unitBatch' = v_regular.unit_batch_id::text
+     and (x->>'week')::date = public.week_monday(v_regular.session_date)
+     and (x->>'short')::numeric + (x->>'booked')::numeric = extract(epoch from (v_regular.end_time - v_regular.start_time)) / 3600), r::text);
+
+ exception when others then
+  perform pg_temp.chk('continuous-backups', 'holiday reconciliation scenario ran', false, sqlerrm);
+ end;
+
  -- PREREQ-ONCE (owner FIX-PACK 2026-12-14, part 2, 20261214230000): the student in this run waits for the result; the PreReq is never offered
  -- again for a unit they are in, except after Not Yet Competent or an Admin override; 52 (RPL not granted) is not done
  r := public.student_prereq_state(sa, cP, u1);
@@ -4218,10 +4293,9 @@ begin
   and (select sum(extract(epoch from (c.end_time - c.start_time)) / 3600.0) from public.class_sessions c where c.batch_id = pq and c.unit_id = v2 and c.start_time = '13:30' and c.end_time = '17:30') = 16
   and not exists (select 1 from public.class_sessions c where c.batch_id = pq and c.session_date in (v_m, v_m + 9)), coalesce(v_txt, 'no classes'));
  -- the rule: two Saturday blocks (one per unit)
- perform set_config('lms.backup_rule_pre', jsonb_build_object('slots', jsonb_build_array(jsonb_build_object('weekday', 6, 'start', '09:00', 'end', '13:00'),
-   jsonb_build_object('weekday', 6, 'start', '13:30', 'end', '17:30')))::text, true);
+ update public.intake_batches set backup_rule = jsonb_build_object('slots', jsonb_build_array(
+   jsonb_build_object('weekday', 6, 'start', '09:00', 'end', '13:00'), jsonb_build_object('weekday', 6, 'start', '13:30', 'end', '17:30'))) where id = pq;
  perform public.prereq_run_backup_add(pq, v_units);
- perform set_config('lms.backup_rule_pre', '', true);
  perform set_config('lms.prereq_week_batch', '', true);
  select string_agg(cu.code || ' ' || to_char(c.session_date, 'Dy DD') || ' ' || to_char(c.start_time, 'HH24:MI') || '-' || to_char(c.end_time, 'HH24:MI'), ', ' order by c.session_date, c.start_time)
    into v_txt from public.class_sessions c join public.cms_course_units cu on cu.id = c.unit_id where c.batch_id = pq and c.is_manual;

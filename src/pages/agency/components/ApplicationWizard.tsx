@@ -1625,8 +1625,9 @@ export default function ApplicationWizard({ applicationId, agencyName, onFinish,
 
   return (
     <WizardShell
-      title={"New application"}
-      subtitle={confirmMode ? `Your agent has filled this in. Check every screen from the passport to the end and press Next to confirm it, then sign. ${agencyName}` : `Upload the documents, answer a few questions and submit. ${agencyName}`}
+      // rule-policy: technical wizard-stays 2026-12-14 owner (WIZARD-STAYS): clear wording (whose enrollment form, which agent, saved where left); no configurable value.
+      title={studentFullName ? `Enrollment form: ${studentFullName}` : "Enrollment form"}
+      subtitle={`${confirmMode ? "Your agent has filled this in. Check every screen from the passport to the end and press Next to confirm it, then sign." : "Upload the documents, answer a few questions and submit. Everything is saved as you go and opens where you left off."}${agencyName ? ` Agent: ${agencyName}` : ""}`}
       onClose={() => void leaveDraft()}
       closeLabel="Save and close the wizard"
       stepper={

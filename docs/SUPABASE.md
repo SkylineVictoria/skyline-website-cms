@@ -2056,7 +2056,7 @@ skyline_private.reserve_student_application_invite and public.portal_guardian_re
 - `portal_save_draft_v2`: a course already on the application is kept while it is active, even when not in `portal_course_options`.
 - `enrollment_application_consents.ticked_at` / `tick_method` (individual / agree_all): sent per declaration as `declarations.__ticks.<key> = { at, via }`, read by `skyline_private.record_declarations` (student sign and `portal_guardian_sign`); the Edge Function passes `declarations` through unchanged.
 
-## Backup choice per batch (PREREQ-BACKUP-RULE, 2026-12-14: migration 20261214160000, lab only until released)
+## Backup choice per batch (PREREQ-BACKUP-RULE, 2026-12-14: migration 20261214160000, applied hosted)
 - `intake_batches.backup_rule`: `{how: 'day', slots: [{weekday, start, end}]}` (add a class on another day, slots in order) or `{how: 'hours', extra}` (0.25-4 h more right after the class on each class day left that week). `backup_rule_on(rule)`, `backup_week_slots(rule, batch, monday)`.
 - PreReq: `prereq_run_backup_add` fills each Mon-Sun week's lost class hours from the rule (setting `lms.backup_rule_pre`, saved on the batch, else the batch's). Regular: `batch_lay_classes` does the same for a unit left short (setting `lms.backup_rule_reg`), with the batch's room / trainer; future rule-made backups (audit `backup_class_added` with `rule: true`) are removed and made again on every lay.
 - `placement_save_backup` / `placement_hours_check` take `p_backup_rule {prerequisite?, regular?}` (a side left out keeps the batch's choice; `{slots: []}` clears it); an existing Regular batch whose choice changed is laid again (lenient). The check returns `rules {prerequisite, regular}`.

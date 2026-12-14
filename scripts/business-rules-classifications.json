@@ -10221,5 +10221,22 @@
       "015a595394da68ade816653be981d98f4c7fd9e8739f9305a6dd0e7b6302d1cf",
       "189882693f03fc72fac68d39f89c554d04ac117e6870083b28464c7f2540dda9"
     ]
+  },
+  {
+    "type": "technical",
+    "id": "master-starts-no-intake",
+    "reason": "MASTER-STARTS-NO-INTAKE (owner 2026-12-14): a set-up, open side with no intake is offered from its master calendar (course list, starts, PreReq runs, submit check); existing logic of the replaced functions kept; no configurable value.",
+    "fingerprints": [
+      "a3455b4d9102611294a0980441c201fa33360fee8eb426aa6bedce0164ef9c56",
+      "65f2fab6a3ad0bbcc4d845b6c57e4e6449e2f626bf0e39d19ebfc2a7f8b53e13",
+      "9978c244f34a6c1f3a4ea728baa05245b4e7b5e4b54b0c244f5be331ef16fceb",
+      "924378af270b2aa157222ee7938c3a18b1bef93355198fe3a2de6ed1a352151a",
+      "e169a8a85cf746e0ba906d6dfe162ae275300af6aba7a99a773277948e574832",
+      "11a02fb70883ba2aa18c2b026a1846f140ae7e20d9a8a9f6ae759d867d198648",
+      "9d01844a817d4732083c1ace6ea2990de19d360740d817122843a09a29ade627",
+      "d61d3b0625b59b831c59d0a16392888d4b665edf95b580d0f1a4dccbad1ee581",
+      "924378af270b2aa157222ee7938c3a18b1bef93355198fe3a2de6ed1a352151a",
+      "1e418d217bf56f7527adf81f3e7de53c223ea1858d7da2097bf33dde543cb7fc"
+    ]
   }
 ]

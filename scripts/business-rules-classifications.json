@@ -10697,5 +10697,13 @@
       "1a06a0c138835c87ae97d0b291b0125a5bd63d6d45be43f58ba80a789e324e2c",
       "a6e6394b9b0927b9801b62ff493f89cc2508aa157fa58089948071c554ba502e"
     ]
+  },
+  {
+    "type": "technical",
+    "id": "prereq-regular-pairs",
+    "reason": "PREREQ-REGULAR-PAIRS: display of PreReq batch with its Regular start",
+    "fingerprints": [
+      "8db4edea4385f534b7a30c8d62ded146228a982fde0e1fba4c42a69652212146"
+    ]
   }
 ]

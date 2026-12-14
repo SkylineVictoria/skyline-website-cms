@@ -1242,84 +1242,24 @@ export default function CohortsPage({ focusBatch, embedded }: { focusBatch?: str
  * there; when details are missing it becomes Complete details (opens the student) with what is missing in one line. */
 // BATCH-AT-FIRST-STUDENT (owner 2026-12-11, replaces ASSIGN-SETS-STAFF): no trainer / room step here; when the student's batch is new,
 // the Add to batch steps ask for its trainer and room (Room and trainer).
-/** PREREQ-RUN-PICK: one PreReq run (an existing batch or a new one) with its units as radio rows; a unit's start is the student's PreReq start. */
-/** WHO-STARTS-WHEN: what the database plans for a PreReq start (placement_plan): the PreReq dates and the Regular start after it, or why not. */
-interface StartInfo { preStart: string | null; preEnd: string | null; regular: string | null; regularUnits: string; problem: string; then?: { code: string; start: string; end: string; run: string }[] }
-function PreRunCard({ courseId, calendar, run, later, regularStarts, batch, picked, selected, name, onPick, day, info, onInfo }: { later: EnrolStart[]; regularStarts: EnrolStart[]; courseId: string; calendar: "coe" | "voe"; run: EnrolStart; batch?: AssignRegBatch; selected: boolean;
-  picked?: string; name: string; onPick: (d: string) => void; day: (d: string) => string;
-  info: Record<string, StartInfo>; onInfo: (d: string, x: StartInfo) => void }) {
-  const [units, setUnits] = useState<{ code: string; start: string; end: string }[] | null>(null);
-  useEffect(() => {
-    let live = true;
-    // rule-policy: technical prereq-run-pick 2026-12-14 owner (PREREQ-RUN-PICK): reads the run's unit dates (prereq_run_plan); no configurable value.
-    if (run.target) void supabase.rpc("prereq_run_plan", { p_course: courseId, p_calendar: calendar, p_before: run.target }).then(({ data }) => {
-      if (live) setUnits(((data ?? []) as { code: string; start_date: string; end_date: string }[]).map((u) => ({ code: u.code, start: u.start_date, end: u.end_date })));
-    });
-    return () => { live = false; };
-  }, [courseId, calendar, run.target]);
-  const rows = units?.length ? units : run.units.split(",").map((c) => c.trim()).filter(Boolean).map((c, i) => ({ code: c, start: i === 0 ? run.date : "", end: "" }));
-  const on = selected; // runs can overlap: only the run picked is on
-  // WHO-STARTS-WHEN (owner 2026-12-14: "show prereq and regular together who is starting when for each selection"): every start shows the
-  // PreReq dates and the Regular start after it. From the run's first unit: the whole run, then the Regular start it was planned for. From a
-  // later unit: that unit to the end of the run, then the units before it in the next run that starts after this one ends; the Regular start
-  // is the first one after that. Worked out here from the runs (the database checks the start when the batch is assigned).
-  // rule-policy: technical who-starts-when 2026-12-14 owner (WHO-STARTS-WHEN): display of the runs' dates; the server checks; no configurable value.
-  // ROLLING-PREREQ (owner 2026-12-14, drawing: a unit missed is taken in the next PreReq batch that runs it): from the unit picked, each next
-  // unit is the earliest one still needed starting on or after the day the last one ends, in this or any later run.
-  const [pool, setPool] = useState<{ code: string; start: string; end: string; run: string }[] | null>(null);
-  const laterKey = later.map((x) => x.target ?? "").join(",");
-  useEffect(() => {
-    let live = true;
-    setPool(null);
-    const targets = laterKey.split(",").filter(Boolean);
-    void Promise.all(targets.map((t) => supabase.rpc("prereq_run_plan", { p_course: courseId, p_calendar: calendar, p_before: t })
-      .then(({ data }) => { const rs = (data ?? []) as { code: string; start_date: string; end_date: string }[]; const runAt = rs.map((u) => u.start_date).sort()[0] ?? t;
-        return rs.map((u) => ({ code: u.code, start: u.start_date, end: u.end_date, run: runAt })); })))
-      .then((l) => { if (live) setPool(l.flat()); });
-    return () => { live = false; };
-  }, [courseId, calendar, laterKey]);
-  const regAfter = (d: string | null | undefined) => (d ? regularStarts.find((x) => x.date > d) : undefined);
-  const calc = (i: number): StartInfo | null => {
-    const u = rows[i];
-    if (!u?.start || !u.end) return null;
-    if (i === 0) {
-      const runEnd = rows[rows.length - 1]?.end || run.end || null;
-      const r = regularStarts.find((x) => x.date === run.target) ?? regAfter(runEnd);
-      return { preStart: run.date, preEnd: runEnd, regular: r?.date ?? null, regularUnits: r?.units ?? "", problem: "" };
-    }
-    if (!pool) return null;
-    const all = [...rows.filter((x) => x.start && x.end).map((x) => ({ ...x, run: run.date })), ...pool];
-    const need = new Set(rows.map((x) => x.code)); need.delete(u.code);
-    let end = u.end; const then: { code: string; start: string; end: string; run: string }[] = [{ ...u, run: run.date }];
-    while (need.size) {
-      const next = all.filter((x) => need.has(x.code) && x.start >= end).sort((p, q) => p.start.localeCompare(q.start))[0];
-      if (!next) return { preStart: u.start, preEnd: null, regular: null, regularUnits: "", problem: `No later PreReq batch runs ${[...need].join(", ")}.` };
-      need.delete(next.code); end = next.end; then.push(next);
-    }
-    const r = regAfter(end);
-    return { preStart: u.start, preEnd: end, regular: r?.date ?? null, regularUnits: r?.units ?? "", problem: "", then };
-  };
-  const calcKey = rows.map((_u, i) => JSON.stringify(calc(i))).join("|");
-  useEffect(() => { rows.forEach((u, i) => { const x = calc(i); if (u.start && x) onInfo(u.start, x); }); },
-    // calcKey holds every value calc reads
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-    [calcKey]);
-  const when = (d: string) => { const x = info[d]; if (!d || !x) return d ? <span className="block text-[11px] text-foreground-400">Working out the dates…</span> : null;
-    return x.problem ? <span className="block text-[11px] text-red-700">{x.problem}</span>
-      : <span className="mt-0.5 block text-[11px] text-foreground-700">{x.then && x.then.length > 1 ? [...new Set(x.then.map((t) => t.run))].map((r, k) => <span key={r} className="mb-0.5 block text-sky-900" data-testid="assign-prereq-batch-line">
-          <span className="rounded bg-sky-100 px-1 font-semibold">PreReq batch {k + 1}</span> from {day(r)}: {x.then!.filter((t) => t.run === r).map((t) => `${t.code} ${day(t.start)} – ${day(t.end)}`).join(" · ")}</span>) : null}<span className="rounded bg-sky-100 px-1 font-semibold text-sky-900">PreReq</span> {x.preStart ? day(x.preStart) : "—"}{x.preEnd ? ` – ${day(x.preEnd)}` : ""}
-        {"  "}<span className="rounded bg-primary-100 px-1 font-semibold text-primary-900">Regular</span> {x.regular ? `from ${day(x.regular)}` : "no start after it"}{x.regularUnits ? ` · ${x.regularUnits}` : ""}</span>; };
-  const nameOf = (code: string) => batch?.upcoming.find((u) => u.code === code)?.name ?? "";
-  return <div className={`rounded border px-2 py-1.5 ${on ? "border-sky-400 bg-white" : "border-sky-100 bg-white/60"}`} data-testid="assign-prereq-run">
-    <label className="flex cursor-pointer flex-wrap items-center gap-1.5"><input type="radio" name={`${name}-run`} checked={on} onChange={() => onPick(run.date)} />
+/** PREREQ-REGULAR-PAIRS (owner 2026-12-14: "first radio button with prereq batch and its sub as regular batch with dates; second radio button with
+ * another prereq batch, its sub as next regular unit; third ... third regular unit"): one choice = a PreReq batch (its dates and units) with,
+ * under it, the Regular start that follows it (date and unit). */
+function PreRegularPair({ run, regular, batch, selected, name, onPick, day }: { run: EnrolStart; regular?: EnrolStart; batch?: AssignRegBatch; selected: boolean;
+  name: string; onPick: () => void; day: (d: string) => string }) {
+  return <label className={`block cursor-pointer rounded border px-2 py-1.5 ${selected ? "border-sky-400 bg-white" : "border-sky-100 bg-white/60"}`} data-testid="assign-prereq-pair">
+    <span className="flex flex-wrap items-center gap-1.5"><input type="radio" name={name} checked={selected} onChange={onPick} />
+      <span className="rounded bg-sky-100 px-1 text-[11px] font-semibold text-sky-900">PreReq</span>
       <b className="text-sm text-foreground-900">{day(run.date)}</b><span className="text-sky-800">{run.end ? `to ${day(run.end)}` : ""}</span>
       <span className="font-semibold text-foreground-800">· {batch ? batch.name : "PreReq batch"}</span>
-      {batch ? <span className="ml-auto text-foreground-500">{batch.filled}{batch.allowed !== null ? `/${batch.allowed}` : ""} students{batch.room ? ` · ${batch.room}` : ""}</span> : null}</label>
-    <div className="mt-1 ml-5 grid gap-0.5">{rows.map((u) => <label key={u.code} className={`flex items-start gap-2 rounded border px-1.5 py-0.5 ${u.start ? "cursor-pointer" : "opacity-60"} ${on && picked === u.start ? "border-sky-400 bg-sky-50" : "border-sky-100"}`}>
-      <input type="radio" name={name} disabled={!u.start || !!info[u.start]?.problem} checked={on && picked === u.start} onChange={() => onPick(u.start)} className="mt-0.5" />
-      <span><b>{u.code}</b> {nameOf(u.code)}{u.start ? <span className="block text-sky-800">{day(u.start)}{u.end ? ` – ${day(u.end)}` : ""}</span> : null}{when(u.start)}</span></label>)}</div>
-  </div>;
+      {batch ? <span className="ml-auto text-foreground-500">{batch.filled}{batch.allowed !== null ? `/${batch.allowed}` : ""} students</span> : null}</span>
+    <span className="ml-5 block text-sky-800">{run.units}</span>
+    <span className="ml-5 mt-1 flex flex-wrap items-center gap-1.5 rounded border border-primary-100 bg-primary-50/50 px-1.5 py-1">
+      <span className="rounded bg-primary-100 px-1 text-[11px] font-semibold text-primary-900">Regular</span>
+      {regular ? <><b>{day(regular.date)}</b>{regular.end ? <span>to {day(regular.end)}</span> : null}<span className="text-foreground-600">· {regular.units}</span></> : <span className="text-foreground-500">No Regular start after it.</span>}</span>
+  </label>;
 }
+
 
 function NotAssigned({ courseId, code, students, options, onEnrolled, onError }: { courseId: string; code: string; students: EnrolStudent[]; options: EnrolOptions;
   onEnrolled: (label: string) => Promise<void>; onError: (message: string) => void }) {
@@ -1327,7 +1267,6 @@ function NotAssigned({ courseId, code, students, options, onEnrolled, onError }:
   // ASSIGN-BATCH-CARDS: the Regular batches of the course's CoE / VoE sides
   const [regBatches, setRegBatches] = useState<Record<string, AssignRegBatch[]>>({});
   const [preBatches, setPreBatches] = useState<Record<string, AssignRegBatch[]>>({});
-  const [startInfo, setStartInfo] = useState<Record<string, Record<string, StartInfo>>>({});
   const groupKey = options.sides.filter((x) => x.courseId === courseId).map((x) => x.groupId).join(",");
   // ASSIGN-AFTER-CREATE (owner 2026-12-14: "second student should be getting assign only not create becasue we are not creating new batch"):
   // the batches are read again after every assign / close, so the batch made with the first student is offered (Assign batch) to the next.
@@ -1400,12 +1339,12 @@ function NotAssigned({ courseId, code, students, options, onEnrolled, onError }:
       // ONE-PREREQ-RUN (owner 2026-12-14: "remove unwanted things and move above"): only the next PreReq batch is listed; a later unit's row shows
       // the units it still needs from the later batches ("Then ...").
       // rule-policy: technical one-prereq-run 2026-12-14 owner (ONE-PREREQ-RUN): display only; no configurable value.
-      const preRuns = needsPre ? allPres.filter((x) => x.date >= today).slice(0, 1) : [];
+      // rule-policy: technical prereq-regular-pairs 2026-12-14 owner (PREREQ-REGULAR-PAIRS): the next 3 PreReq batches, each with its Regular start; no configurable value.
+      const preRuns = needsPre ? allPres.filter((x) => x.date >= today).slice(0, 3) : [];
       const inRun = (d: string | undefined, x: EnrolStart) => !!d && d >= x.date && d <= (x.end ?? x.date);
       const selRun = preRuns.find((x) => x.date === p.run && inRun(p.pre, x)) ?? preRuns.find((x) => inRun(p.pre, x)) ?? (ch?.start ? preRuns.find((x) => x.target === ch.start) : undefined) ?? preRuns[0];
-      const preAt = selRun ? (inRun(p.pre, selRun) ? p.pre : selRun.date) : undefined;
-      const plannedReg = preAt ? startInfo[st.studentId]?.[preAt]?.regular ?? null : null;
-      const regFrom = plannedReg ?? selRun?.target ?? null;
+      const preAt = selRun?.date;
+      const regFrom = selRun?.target ?? null;
       const regsAll = (side?.regularStarts ?? []).filter((x) => !needsPre || (!!regFrom && x.date >= regFrom));
       const formReg = ch?.start ? regsAll.find((x) => x.date === ch.start) : undefined;
       const regs0 = regsAll.filter((x) => x.date >= today).slice(0, 3);
@@ -1463,15 +1402,11 @@ function NotAssigned({ courseId, code, students, options, onEnrolled, onError }:
         <div className="mt-2 space-y-2">
           {/* // rule-policy: technical assign-next-3 2026-12-02 owner (ASSIGN-NEXT-3): the starts of the next 3 months offered, the first preselected; the server checks the order. No configurable value. */}
           {needsPre ? <div className="rounded-md border border-sky-200 bg-sky-50 px-2.5 py-2 text-xs text-sky-950" data-testid="assign-prereq-from-regular">
-            <p className="font-semibold">1. PreReq start <span className="font-normal text-sky-800">(pick the start date; the unit under it is where the student starts)</span></p>
-            {/* PREREQ-RUN-PICK (owner 2026-12-14: "allow selections of 3 prereq batches and sub category as unit selection", picked "Join at that unit"):
-                up to 3 PreReq batches ending before the Regular start (the closest last), each with its units as rows; the unit picked is the
-                student's PreReq start (the steps that follow plan the PreReq from that day and show it before saving). */}
-            {/* // rule-policy: technical prereq-run-pick 2026-12-14 owner (PREREQ-RUN-PICK): choice of start only; the server plans and checks the PreReq; no configurable value. */}
-            {preRuns.length ? <div className="mt-1 grid gap-1.5">{preRuns.map((run) => <PreRunCard key={run.date} courseId={courseId} calendar={cal} run={run}
-              batch={side?.groupId ? (preBatches[side.groupId] ?? []).find((b) => b.start === run.date) : undefined} picked={preAt} selected={selRun?.date === run.date} name={`pre-${st.studentId}`}
-              onPick={(d) => set({ pre: d, run: run.date })} day={day} later={allPres.filter((x) => x.date > run.date).slice(0, 4)} regularStarts={side?.regularStarts ?? []} info={startInfo[st.studentId] ?? {}}
-              onInfo={(d, x) => setStartInfo((m) => ({ ...m, [st.studentId]: { ...(m[st.studentId] ?? {}), [d]: x } }))} />)}</div>
+            <p className="font-semibold">1. PreReq batch and the Regular start after it</p>
+            {preRuns.length ? <div className="mt-1 grid gap-1.5">{preRuns.map((run) => <PreRegularPair key={run.date} run={run} day={day} name={`pre-${st.studentId}`}
+              regular={(side?.regularStarts ?? []).find((x) => x.date === run.target)} selected={selRun?.date === run.date}
+              batch={side?.groupId ? (preBatches[side.groupId] ?? []).find((b) => b.start === run.date) : undefined}
+              onPick={() => set({ pre: run.date, run: run.date, reg: run.target })} />)}</div>
               : <p className="mt-0.5 text-sky-800">No PreReq start ahead.</p>}</div> : null}
           {/* ASSIGN-NOT-CREATE (owner 2026-12-14: "we are just assigning to batch we are not creating new"): with a PreReq and no Regular batch yet,
               no Regular choice or line is shown (owner: "remove this"): each PreReq start already shows its Regular start. */}

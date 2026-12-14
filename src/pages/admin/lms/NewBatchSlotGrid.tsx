@@ -155,10 +155,14 @@ export default function NewBatchSlotGrid({ courseId, side, week, onChange, onSta
   // the picked boxes are the batch's week (theory classes; practical hours are booked on the batch's practical classes later)
   useEffect(() => {
     if (byHand) return;
+    // BLOCK-NEEDS-BOTH (owner 2026-12-14: "we need to assign each block with trainer in room vs trainer than only validation is passed"):
+    // while a block has only a room or only a trainer, or a pick is busy, the week is not given (Next stays blocked; the note says what is missing).
+    // rule-policy: technical block-needs-both 2026-12-14 owner (BLOCK-NEEDS-BOTH): every started block needs a trainer and a room; no configurable value.
+    if (union.some((k) => !both.includes(k)) || busyPicked.length) { onChange([]); return; }
     onChange(picked.map((k) => { const [wd, p] = k.split(":").map(Number); return { weekday: wd, start: starts[p], end: addH(starts[p], len), type: "theory" as const, roomId: rPick[k] ?? "", trainerId: tPick[k] ?? "" }; })
       .sort((a, b) => a.weekday - b.weekday || toMin(a.start) - toMin(b.start)));
     // eslint-disable-next-line react-hooks/exhaustive-deps -- onChange is the parent's setter
-  }, [picked, starts, len, byHand, tPick, rPick]);
+  }, [picked, starts, len, byHand, tPick, rPick, union, both, busyPicked]);
   const block = useMemo(() => (byHand || !answer ? null : dayBlock(picked, at, tPick, rPick)), [answer, picked, at, byHand, tPick, rPick]);
   useEffect(() => { onStaff(block); }, [block, onStaff]);
 
@@ -256,14 +260,14 @@ export default function NewBatchSlotGrid({ courseId, side, week, onChange, onSta
       const label = (pp: number) => (masterDays ? `${PARTS[pp].label} ${clock(starts[pp])}–${clock(addH(starts[pp], len))}` : PARTS[pp].label);
       const cell = (r: Res | undefined, name: string, d: number, kind: "t" | "r", pp: number) => {
         const k = key(d + 1, pp), on = picked.includes(k);
-        if (!r || !dayOk(k)) return <td key={d} className="p-0.5"><span className="flex h-9 items-center justify-center rounded-md bg-background-100 text-foreground-400">·</span></td>;
+        if (!r || !dayOk(k)) return <td key={d} className="p-0.5"><span className="flex h-7 items-center justify-center rounded-md bg-background-100 text-foreground-400">·</span></td>;
         const chosen = (kind === "t" ? tPick : rPick)[k] === r.id;
         if (!r.free) return <td key={d} className={`p-0.5 ${on ? "bg-emerald-50" : ""}`}><button type="button" onClick={() => setWhy(`${name}, ${DAYS[d]} ${label(pp)}: ${r.why ?? "busy at this time"}`)} title={r.why ?? "Busy"}
-          aria-label={`${name} ${DAYS[d]} busy`} data-testid={`${testId}-cell`} className="flex h-9 w-full items-center justify-center rounded-md bg-red-600 text-base font-bold text-white">
+          aria-label={`${name} ${DAYS[d]} busy`} data-testid={`${testId}-cell`} className="flex h-7 w-full items-center justify-center rounded-md bg-red-600 text-base font-bold text-white">
           <i className="ri-close-line" aria-hidden="true" /></button></td>;
         return <td key={d} className={`p-0.5 ${on ? "bg-emerald-50" : ""}`}><button type="button" disabled={disabled} onClick={() => tap(kind, r.id, d, pp)} aria-pressed={chosen}
           title={chosen ? `${name} picked for ${DAYS[d]} ${label(pp)}: tap to drop` : `Tap to pick ${name} on ${DAYS[d]} ${label(pp)}`} aria-label={`${name} ${DAYS[d]} ${label(pp)} ${chosen ? "picked" : "free"}`} data-testid={`${testId}-cell`}
-          className={`flex h-9 w-full items-center justify-center rounded-md text-base font-bold ${chosen ? "bg-primary-600 text-white ring-2 ring-primary-300 ring-offset-1" : "bg-emerald-600 text-white hover:bg-emerald-700"}`}>
+          className={`flex h-7 w-full items-center justify-center rounded-md text-base font-bold ${chosen ? "bg-primary-600 text-white ring-2 ring-primary-300 ring-offset-1" : "bg-emerald-600 text-white hover:bg-emerald-700"}`}>
           <i className={chosen ? "ri-checkbox-circle-fill" : "ri-check-line"} aria-hidden="true" /></button></td>;
       };
       // TICK-ROWS (owner 2026-12-14: "no i need tick yes and cancel which is available", picked "Rooms + trainers rows"): every block of the

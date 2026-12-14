@@ -10406,5 +10406,13 @@
       "e2c5546291795a2cb69f42311d70089b612b8e33485f34d1d5a5a416f5102d2c",
       "4795d78de4d1becee799c1bccd79c1e847c161bdc667bd08eab2f7b5b3348850"
     ]
+  },
+  {
+    "type": "technical",
+    "id": "block-needs-both",
+    "reason": "BLOCK-NEEDS-BOTH (owner 2026-12-14): a started block needs a trainer and a room before the week is valid; wider Add to batch drawer; display and validation only, no configurable value.",
+    "fingerprints": [
+      "4e087210337e4db32a6229bfea61c5206353f1da17ac2c48abbd1377df63415a"
+    ]
   }
 ]

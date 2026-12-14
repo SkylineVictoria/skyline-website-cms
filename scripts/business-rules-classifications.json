@@ -10746,7 +10746,11 @@
       "285c869004905859a62b8270cb6a38c19d3914cbc6757c102634469b0993bccc",
       "a4018ab6004262e4f07207b6e842c034d2ba5d0929deb4725080236b94e3353f",
       "6db3a936ec523045deec36a4838235cc5bab65411c393c4841c59bd2ce57f629",
-      "eac543554ee3f2c947008e566e041cf796d152a2e6714b59b5ca0bb91e99c956"
+      "eac543554ee3f2c947008e566e041cf796d152a2e6714b59b5ca0bb91e99c956",
+      "835df221fdf756e0b3e5faf14d5136e7c9681a76f1c376825a72ccd548d4fdbc",
+      "7c4354c1c314f03189ea57bdebcf0f936a16d92ab42456ddcfd73824242500b6",
+      "f6ce735b55372b41f6ee35d5f3f06811ac7d26c8820e3856f1b3d7bb44e24a5b",
+      "05c7814d7f8137f5e3f702f3b316aad08e697f30dcd066b653d6d1c33dc18c5a"
     ]
   },
   {
@@ -10764,6 +10768,23 @@
     "reason": "MISSING-FILL-IN: see the rule-policy note above the line",
     "fingerprints": [
       "4b6a2125947976460885b87540edfb068efab929459197182b15a5f32f0f94c0"
+    ]
+  },
+  {
+    "type": "technical",
+    "id": "batch-full-prereq-hold",
+    "reason": "BATCH-FULL-PREREQ-HOLD: see the rule-policy note above the line",
+    "fingerprints": [
+      "0aba7f3b29b74c6eb906af455645615529a90b98da59d731f28c48d3ac202925",
+      "9b6f2e22b42e76073d16249eec185826b1470a563eaed2a84673195851cb0689"
+    ]
+  },
+  {
+    "type": "technical",
+    "id": "staff-first-grid",
+    "reason": "STAFF-FIRST-GRID: see the rule-policy note above the line",
+    "fingerprints": [
+      "fbf7a59a1692df34d56b87816a12c35e81abcd43866051eae1966a4ea7bdf737"
     ]
   }
 ]

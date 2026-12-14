@@ -17,7 +17,8 @@ const daysIn = (u: ShortUnit, today: string) => {
   return out;
 };
 
-export default function BackupHoursStep({ short, value, onChange, staff, today, checking, error }: { short: ShortUnit[]; value: BackupClass[];
+export default function BackupHoursStep({ short, value, onChange, staff, today, checking, error, weekdays }: { short: ShortUnit[]; value: BackupClass[];
+  weekdays: Record<"regular" | "prerequisite", number[]>;
   onChange: (v: BackupClass[]) => void; staff: Record<"regular" | "prerequisite", { trainers: ResOpt[]; rooms: ResOpt[]; trainer: string; room: string }>;
   today: string; checking: boolean; error: string }) {
   const sel = "block w-full min-w-0 rounded-lg border border-background-300 bg-white px-2 py-1.5 text-sm";
@@ -35,10 +36,14 @@ export default function BackupHoursStep({ short, value, onChange, staff, today, 
     {units.map((u) => {
       const rows = rowsOf(u.code), got = rows.length * BLOCK_H, ok = got >= u.hours, s = staff[u.type === "prerequisite" ? "prerequisite" : "regular"];
       const days = daysIn(u, today);
+      // where the hours go: class days of the week that fall on a holiday / break inside the unit's dates
+      const wd = weekdays[u.type === "prerequisite" ? "prerequisite" : "regular"];
+      const lost = u.offDays.filter((d) => d >= u.from && d <= u.to && wd.includes(((new Date(`${d}T00:00:00Z`).getUTCDay() + 6) % 7) + 1));
       return <div key={`${u.type}${u.code}`} className={`space-y-2 rounded-xl border p-3 ${ok ? "border-emerald-300 bg-emerald-50/40" : "border-amber-300 bg-white"}`} data-testid="placement-backup-unit">
         <p className="flex flex-wrap items-center gap-1.5 text-sm"><span className={`rounded px-1.5 text-[11px] font-semibold ${u.type === "prerequisite" ? "bg-sky-100 text-sky-900" : "bg-primary-100 text-primary-900"}`}>{u.type === "prerequisite" ? "PreReq" : "Regular"}</span>
           <b className="text-foreground-950">{u.code}</b><span className="text-foreground-700">· {u.hours} h short · {day(u.from)} – {day(u.to)}</span>
           <span className={`ml-auto rounded-full px-2 py-0.5 text-xs font-bold ${ok ? "bg-emerald-100 text-emerald-800" : "bg-amber-100 text-amber-900"}`}>{got} of {u.hours} h</span></p>
+        <p className="text-xs text-foreground-700" data-testid="placement-backup-lost">{lost.length ? <>Classes lost to public holidays / breaks: <b>{lost.map(day).join(", ")}</b></> : "The weekly class times give it fewer hours than it needs inside its dates."}</p>
         {rows.map(({ b, i }) => <div key={i} className="grid grid-cols-[minmax(0,1.3fr)_minmax(0,1fr)_minmax(0,1fr)_minmax(0,1fr)_auto] items-center gap-1.5" data-testid="placement-backup-row">
           <select className={sel} value={b.date} aria-label="Day" onChange={(e) => setRow(i, { date: e.target.value })}>
             {!b.date ? <option value="">Pick a day</option> : null}{days.map((d) => <option key={d} value={d}>{day(d)}</option>)}</select>

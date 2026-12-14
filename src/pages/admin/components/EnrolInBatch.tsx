@@ -540,6 +540,11 @@ export default function EnrolInBatch({ studentId, onDone, onProfile, open: opene
       const e = "raw" in res ? res.raw : null;
       // rule-policy: technical course-enrolment-pause 2026-12-08 owner (COURSE-ENROLMENT-PAUSE): a paused course side shows its message; an Admin may enrol anyway with a reason; no configurable value.
       if (e && pausedRefusal(e)) { setPaused(pausedRefusal(e) ?? ""); return; }
+      // BACKUP-CLASSES: a unit left short at save (any path) opens the Backup hours step with every short unit
+      if (/hours short/.test(e?.message ?? res.error ?? "")) {
+        const c = await pl.check(weeksNow(), backups, overrideReason);
+        if (c.short.length) { setShort(c.short); setStepAt("backup"); return; }
+      }
       // rule-policy: technical auto-parallel-batch 2026-12-08 owner (AUTO-PARALLEL-BATCH): a full Regular batch refused with the suggested extra batch; no configurable value.
       setError(res.error ?? ""); return;
     }
@@ -682,9 +687,13 @@ export default function EnrolInBatch({ studentId, onDone, onProfile, open: opene
           </div>} /> : null}
           {pl.plan && stepAt === "resources" ? <ResourcesStep plan={pl.plan} busy={busy || pl.loading} choices={pl.choices} set={pl.set} weeks={{ regular: pl.plan.newRegular ? regWeek : batches?.regular.find((b) => b.id === (regBatch || pl.plan?.regular.batchId))?.week.map((w) => ({ weekday: w.weekday, start: w.startTime.slice(0, 5), end: w.endTime.slice(0, 5) })), prereq: pl.plan.newPrereq ? preWeek : undefined }}
             onDay={(side, weekday, start, kind, id) => (side === "regular" ? setRegWeek : setPreWeek)((w) => w.map((r) => (r.weekday === weekday && r.start === start ? { ...r, [kind]: id } : r)))} /> : null}
-          {pl.plan && stepAt === "backup" && short ? <BackupHoursStep short={short} value={backups} onChange={setBackups} today={pl.plan.today} checking={bkChecking} error={checkErr}
+          {pl.plan && stepAt === "backup" && short ? <BackupHoursStep weekdays={{ regular: regWeek.map((w) => w.weekday), prerequisite: preWeek.map((w) => w.weekday) }} short={short} value={backups} onChange={setBackups} today={pl.plan.today} checking={bkChecking} error={checkErr}
             staff={{ regular: { trainers: pl.plan.regular.resources?.trainers ?? [], rooms: pl.plan.regular.resources?.rooms ?? [], trainer: regWeek.find((w) => w.trainerId)?.trainerId ?? "", room: regWeek.find((w) => w.roomId)?.roomId ?? "" },
               prerequisite: { trainers: pl.plan.prereq.resources?.trainers ?? [], rooms: pl.plan.prereq.resources?.rooms ?? [], trainer: preWeek.find((w) => w.trainerId)?.trainerId ?? "", room: preWeek.find((w) => w.roomId)?.roomId ?? "" } }} /> : null}
+          {pl.plan && stepAt === "confirm" && backups.length ? <section className="rounded-xl border border-emerald-200 bg-emerald-50/50 p-3 text-xs" data-testid="confirm-backups">
+            <p className="mb-1 text-sm font-bold text-foreground-950">Backup classes ({backups.length})</p>
+            {backups.map((b, i) => <p key={i}><b>{b.code}</b> · {day(b.date)} {b.start}–{b.end} · {pl.plan?.regular.resources?.trainers.concat(pl.plan?.prereq.resources?.trainers ?? []).find((t) => t.id === b.trainerId)?.name ?? ""} · {pl.plan?.regular.resources?.rooms.concat(pl.plan?.prereq.resources?.rooms ?? []).find((r) => r.id === b.roomId)?.name ?? ""}</p>)}
+            <p className="mt-1 text-foreground-600">Saved as one-off classes of their unit (Batch › classes), counted in its hours.</p></section> : null}
           {pl.plan && stepAt === "confirm" && checkErr ? <p role="alert" className="rounded-lg border border-red-200 bg-red-50 p-3 text-xs text-red-800">{checkErr}</p> : null}
           {pl.plan && stepAt === "confirm" ? <ConfirmStep plan={pl.plan} choices={pl.choices} courseLabel={`${course?.code ?? ""} · ${course?.name ?? ""} · ${cal === "coe" ? "CoE" : "VoE"}`} reason={reason} setReason={setReason} /> : null}
           {pl.loading && pl.plan && stepAt !== "course" ? <p className="text-xs text-foreground-500">Working it out again…</p> : null}

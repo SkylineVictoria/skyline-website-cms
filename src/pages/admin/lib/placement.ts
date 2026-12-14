@@ -135,7 +135,8 @@ export function usePlacement(groupId: string | null, studentId: string, prereqBa
       p_reason: reason || null, ...(overrideReason ? { p_override_reason: overrideReason } : {}),
       ...(weeks?.regular?.length ? { p_regular_week: weeks.regular } : {}), ...(weeks?.prereq?.length ? { p_prereq_week: weeks.prereq } : {}) }), [shown, groupId, studentId, prereqBatch, choices]);
   const check = useCallback(async (weeks: { regular: unknown[] | null; prereq: unknown[] | null }, backup: BackupClass[], overrideReason?: string) => {
-    const a = args("", overrideReason, weeks);
+    // the trial is undone, so it passes a paused course side (the real save still asks for Enrol anyway)
+    const a = args("", overrideReason || "Backup hours check (trial run, undone)", weeks);
     if (!a) return { error: "Nothing to check yet.", short: [] as ShortUnit[] };
     const { data, error: e } = await supabase.rpc("placement_hours_check", { ...a, p_backup: backup });
     if (e) return { error: friendlyDbError(e), short: [] as ShortUnit[] };

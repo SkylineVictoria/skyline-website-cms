@@ -70,7 +70,11 @@ function StartCalendar({ options, value, onPick, disabled, keyOf, hours, prereqS
         const sameDay = new Map<string, number>(); for (const { date } of starts) sameDay.set(date, (sameDay.get(date) ?? 0) + 1);
         // One weekly table per distinct pattern in the month, with the start dates it applies to.
         const groups = new Map<string, { slots: WeekSlot[]; dates: string[] }>();
-        for (const { o, date } of starts) {
+        // PREREQ-NO-DAYS (owner 2026-12-14: "Don't show days for batch because it's possible prereq has diff days than regular and also batch is
+        // not there yet"): a PreReq-first start shows no weekly timetable or days.
+        // rule-policy: technical prereq-no-days 2026-12-14 owner (PREREQ-NO-DAYS): display only; no configurable value.
+        for (const { o, date, pre } of starts) {
+          if (pre) continue;
           const slots = (o.id && patterns?.[o.id]) || [];
           const k = JSON.stringify(slots.map((x) => [x.weekday, x.start, x.end]));
           const g = groups.get(k) ?? { slots, dates: [] };
@@ -88,9 +92,10 @@ function StartCalendar({ options, value, onPick, disabled, keyOf, hours, prereqS
                       <button key={keyOf(o)} type="button" role="radio" aria-checked={on} disabled={disabled} onClick={() => onPick(o)}
                         className={`rounded-lg border-2 px-3 py-2 text-left text-sm ${on ? "border-primary-600 bg-primary-50 text-primary-900" : "border-background-300 bg-background-50 hover:border-primary-400"}`}>
                         <span className="block font-semibold">{day(date)}</span>
-                        {pre ? <span className="block text-xs text-foreground-600" data-testid="intake-card-prereq">PreReq units first · Regular classes from {day(regular)}</span> : null}
+                        {/* // rule-policy: technical prereq-no-days 2026-12-14 owner (PREREQ-NO-DAYS): display only; no configurable value. */}
+                        {pre ? <span className="block text-xs text-foreground-600" data-testid="intake-card-prereq">PreReq units first · Regular classes from {day(regular)} · class days are confirmed when the student is placed</span> : null}
                         <span className={`block text-xs text-foreground-600 ${pre ? "hidden" : ""}`}>{o.firstDay ? "Day one of the course" : [o.unitCode, o.unitName].filter(Boolean).join(" ") || "Next unit"}{o.prereqFirst ? " · missed prerequisites first" : ""}</span>
-                        {(sameDay.get(date) ?? 0) > 1 ? <span className="mt-1 block text-xs text-foreground-700" data-testid="intake-card-differs">
+                        {!pre && (sameDay.get(date) ?? 0) > 1 ? <span className="mt-1 block text-xs text-foreground-700" data-testid="intake-card-differs">
                           {o.endDate ? `Ends ${day(o.endDate)}` : "Ongoing (no set end date)"} · {weekSummary((o.id && patterns?.[o.id]) || undefined)}</span> : null}
                       </button>
                     );

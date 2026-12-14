@@ -3883,6 +3883,7 @@ declare
  v_today date := public.course_intake_today(); cP text := 'zz-ce-prb'; u1 text := 'zz-ce-prb-1'; u2 text := 'zz-ce-prb-2'; u3 text := 'zz-ce-prb-3'; uQ text := 'zz-ce-prb-q';
  v_ag uuid; v_loc uuid; v_r1 uuid; v_r2 uuid; v_r3 uuid; tr1 uuid; tr2 uuid; tr3 uuid; g uuid; sa uuid; sb uuid; v_app uuid; s0 date; v_start date;
  p jsonb; r jsonb; s jsonb; t text; v_rule jsonb; v_n integer; v_wk jsonb; v_pwk jsonb; v_run0 date; v_hol date; v_sat date; v_bk jsonb; bP uuid; v_cls record; v_h numeric;
+ bR uuid; v_rs date; v_rrule jsonb; v_h0 numeric;
 begin
  perform set_config('rto.carry_over_planning', 'on', true);
  perform set_config('axcelerate.importing', '', true);
@@ -3934,16 +3935,16 @@ begin
  perform pg_temp.chk('prereq-backup-rule', 'without backups the run has 44 h of classes for 60 h (1 + 3 class days lost)',
   (r->'prereqRun'->>'need')::numeric = 60 and (r->'prereqRun'->>'planned')::numeric = 44 and (r->'prereqRun'->>'backup')::numeric = 0 and jsonb_array_length(r->'short') >= 1, left(r::text, 400));
  -- 3 slots: week 3 has only Sun 09-13 free (Sat is a holiday): 8 h stay short and are listed
- r := public.placement_hours_check(g, sa, null, null, null, null, v_r2, tr2, v_r1, tr1, 'PRB', null, v_wk, v_pwk, '[]'::jsonb, v_rule);
+ r := public.placement_hours_check(g, sa, null, null, null, null, v_r2, tr2, v_r1, tr1, 'PRB', null, v_wk, v_pwk, '[]'::jsonb, jsonb_build_object('prerequisite', v_rule));
  perform pg_temp.chk('prereq-backup-rule', 'with 3 slots every week is filled except what week 3 cannot fit (its Saturday is a holiday): 8 h still listed',
   r->>'error' is null and (r->'prereqRun'->>'backup')::numeric = 8 and (select sum((x->>'hours')::numeric) from jsonb_array_elements(r->'short') x) = 8
   and r->'prereqRun'->'rule' = v_rule, left(r::text, 600));
  -- 5 slots: week 3 uses Sun twice and Fri evening; every unit has its hours
  v_rule := jsonb_build_object('slots', (v_rule->'slots') || jsonb_build_array(jsonb_build_object('weekday', 7, 'start', '13:00', 'end', '17:00'), jsonb_build_object('weekday', 5, 'start', '17:00', 'end', '21:00')));
- r := public.placement_hours_check(g, sa, null, null, null, null, v_r2, tr2, v_r1, tr1, 'PRB', null, v_wk, v_pwk, '[]'::jsonb, v_rule);
+ r := public.placement_hours_check(g, sa, null, null, null, null, v_r2, tr2, v_r1, tr1, 'PRB', null, v_wk, v_pwk, '[]'::jsonb, jsonb_build_object('prerequisite', v_rule));
  perform pg_temp.chk('prereq-backup-rule', 'with 5 slots every holiday week is made up (4 + 12 h = 16 h of backups): nothing short',
   r->>'error' is null and jsonb_array_length(r->'short') = 0 and (r->'prereqRun'->>'planned')::numeric = 44 and (r->'prereqRun'->>'backup')::numeric = 16, left(r::text, 600));
- s := public.placement_save_backup(g, sa, null, null, null, null, v_r2, tr2, v_r1, tr1, 'PRB', null, v_wk, v_pwk, '[]'::jsonb, v_rule);
+ s := public.placement_save_backup(g, sa, null, null, null, null, v_r2, tr2, v_r1, tr1, 'PRB', null, v_wk, v_pwk, '[]'::jsonb, jsonb_build_object('prerequisite', v_rule));
  select x.id into bP from public.intake_batches x where x.group_id = g and x.cohort_type = 'prerequisite' and x.archived_at is null;
  perform pg_temp.chk('prereq-backup-rule', 'the slots are kept on the PreReq batch (its later runs use them)', (select backup_rule from public.intake_batches where id = bP) = v_rule);
  select count(*) into v_n from public.class_sessions c where c.batch_id = bP and c.is_manual and c.status <> 'cancelled';
@@ -3960,6 +3961,48 @@ begin
   public.batch_class_tag(v_cls.id, v_run0 + 20)->>'backup' like '%ZZ PRB Day%', public.batch_class_tag(v_cls.id, v_run0 + 20)::text);
  r := public.placement_hours_check(g, sb, null, null, null, null, null, null, null, null, 'PRB', null, null, null, '[]'::jsonb);
  perform pg_temp.chk('prereq-backup-rule', 'the next student joining the run needs no backup hours', r->>'error' is null and jsonb_array_length(r->'short') = 0, left(r::text, 400));
+ -- Regular (owner 2026-12-14 "ask same for regular batch also"): two holidays in the Regular unit's first week; the Regular slots make the hours up
+ select x.id into bR from public.intake_batches x where x.group_id = g and x.cohort_type <> 'prerequisite' and x.archived_at is null limit 1;
+ select min(u.start_date) into v_rs from public.intake_batch_units u where u.batch_id = bR and u.status <> 'cancelled';
+ v_rs := v_rs - (extract(isodow from v_rs)::int - 1);
+ insert into hr.public_holidays(holiday_date, name, state, status)
+  select d, 'ZZ PRB Reg Day ' || to_char(d, 'DD Mon'), 'VIC', 'confirmed' from unnest(array[v_rs + 1, v_rs + 2]) d
+  on conflict (state, holiday_date, name) do update set status = 'confirmed', is_optional = false;
+ perform public.batch_lay_classes(bR, null, false);
+ select coalesce(sum(extract(epoch from (c.end_time - c.start_time)) / 3600.0), 0) into v_h0 from public.class_sessions c where c.batch_id = bR and c.status <> 'cancelled';
+ v_rrule := jsonb_build_object('slots', jsonb_build_array(jsonb_build_object('weekday', 6, 'start', '09:00', 'end', '13:00'), jsonb_build_object('weekday', 6, 'start', '13:00', 'end', '17:00')));
+ r := public.placement_hours_check(g, sb, null, null, null, null, null, null, null, null, 'PRB', null, null, null, '[]'::jsonb, jsonb_build_object('regular', v_rrule));
+ perform pg_temp.chk('prereq-backup-rule', 'Regular: the trial with the slots returns them (its short list also holds the lay above: one transaction, one now())', r->>'error' is null and r->'rules'->'regular' = v_rrule, coalesce(left(r::text, 400), 'no result'));
+ s := public.placement_save_backup(g, sb, null, null, null, null, null, null, null, null, 'PRB', null, null, null, '[]'::jsonb, jsonb_build_object('regular', v_rrule));
+ perform pg_temp.chk('prereq-backup-rule', 'Regular: the slots are kept on the Regular batch', (select backup_rule from public.intake_batches where id = bR) = v_rrule);
+ select sum(extract(epoch from (c.end_time - c.start_time)) / 3600.0) into v_h from public.class_sessions c where c.batch_id = bR and c.status <> 'cancelled';
+ perform pg_temp.chk('prereq-backup-rule', 'Regular: the holidays left the unit short and the Saturday slots make its 20 h up',
+  v_h0 < 20 and v_h = 20 and exists (select 1 from public.class_sessions c where c.batch_id = bR and c.is_manual and c.session_date = v_rs + 5 and c.start_time = '09:00'),
+  v_h0::text || ' -> ' || coalesce(v_h::text, 'null'));
+ perform pg_temp.chk('prereq-backup-rule', 'Regular: the backups get the batch''s trainer and room, and are logged',
+  not exists (select 1 from public.class_sessions c join public.intake_batches x on x.id = c.batch_id where c.batch_id = bR and c.is_manual
+               and (c.trainer_id is distinct from x.default_trainer_id or c.room_id is distinct from x.room_id))
+  and exists (select 1 from public.class_sessions c where c.batch_id = bR and c.is_manual));
+ r := public.placement_hours_check(g, sb, null, null, null, null, null, null, null, null, 'PRB', null, null, null, '[]'::jsonb);
+ perform pg_temp.chk('prereq-backup-rule', 'Regular: the check now returns the saved slots', r->'rules'->'regular' = v_rrule, coalesce(left(r::text, 400), 'no result'));
+ -- the other option, extra hours (owner 2026-12-14 "Allow backup with two option adding day or extra hrs"): one more hour after each class
+ -- day left in the holiday week (Mon, Thu, Fri: up to 4 h each, only what the week lost); the Saturday backups are replaced
+ v_rrule := jsonb_build_object('how', 'hours', 'extra', 4);
+ s := public.placement_save_backup(g, sb, null, null, null, null, null, null, null, null, 'PRB', null, null, null, '[]'::jsonb, jsonb_build_object('regular', v_rrule));
+ perform pg_temp.chk('prereq-backup-rule', 'Extra hours: the choice is kept on the Regular batch', (select backup_rule from public.intake_batches where id = bR) = v_rrule);
+ select sum(extract(epoch from (c.end_time - c.start_time)) / 3600.0) into v_h from public.class_sessions c where c.batch_id = bR and c.status <> 'cancelled';
+ perform pg_temp.chk('prereq-backup-rule', 'Extra hours: the unit has its 20 h, the Saturday backups are gone, extra hours straight after the Monday class of the holiday week',
+  v_h = 20 and not exists (select 1 from public.class_sessions c where c.batch_id = bR and c.status <> 'cancelled' and extract(isodow from c.session_date) > 5)
+  and exists (select 1 from public.class_sessions c where c.batch_id = bR and c.is_manual and c.session_date = v_rs and c.start_time = '18:00'),
+  coalesce(v_h::text, 'null') || ' ' || (select string_agg(c.session_date || ' ' || c.start_time || '-' || c.end_time, ', ' order by c.session_date) from public.class_sessions c where c.batch_id = bR and c.is_manual));
+ begin
+  s := public.placement_save_backup(g, sb, null, null, null, null, null, null, null, null, 'PRB', null, null, null, '[]'::jsonb, jsonb_build_object('regular', jsonb_build_object('how', 'hours', 'extra', 6)));
+  perform pg_temp.chk('prereq-backup-rule', 'Extra hours: more than 4 a day is refused', false, 'saved');
+ exception when sqlstate '22023' then perform pg_temp.chk('prereq-backup-rule', 'Extra hours: more than 4 a day is refused', sqlerrm like 'Extra hours%', sqlerrm);
+ end;
+ perform public.batch_lay_classes(bR, null, false);
+ select sum(extract(epoch from (c.end_time - c.start_time)) / 3600.0) into v_h from public.class_sessions c where c.batch_id = bR and c.status <> 'cancelled';
+ perform pg_temp.chk('prereq-backup-rule', 'Regular: laying the batch again keeps 20 h (no doubled backups)', v_h = 20, coalesce(v_h::text, 'null'));
  perform set_config('request.jwt.claims', '', true);
 exception when others then perform pg_temp.chk('prereq-backup-rule', 'scenario ran', false, sqlerrm);
 end $prb$;

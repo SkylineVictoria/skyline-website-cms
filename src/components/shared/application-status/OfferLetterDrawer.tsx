@@ -9,7 +9,7 @@ import { FORM_LABEL } from "@/components/shared/application-form/Field";
 import LetterPreview, { VariableCheck, type BuiltLetter } from "@/components/shared/offer-letter/LetterPreview";
 import RichTextEditor from "@/pages/admin/components/RichTextEditor";
 import {
-  applicationCourses, coursePlanOptions, courseMeta, expandFor, setCoursePlan, issueTemplateLetter, letterValues, loadLetterRegistry, loadLetterTemplates, loadOfferConditions, saveOfferConditions, setCourseDiscount, toBase64,
+  applicationCourses, coursePlanOptions, courseMeta, expandFor, setCoursePlan, issueTemplateLetter, letterValues, loadLetterRegistry, loadLetterTemplates, loadOfferConditions, saveOfferConditions, toBase64,
   type ApplicationCourse, type CoursePlanChoice, type LetterTemplate, type LetterValues, type OfferDepositInput,
 } from "@/lib/offerLetters";
 import {
@@ -19,7 +19,9 @@ import {
 import { formatMoney } from "@/lib/signingApi";
 import { institutionToday } from "@/lib/timeZone";
 import { useRecordDrawerClosed } from "@/router/recordDrawerCore";
-import { offerDiscountRange, offerLetterMaxMib } from "@/pages/agency/lib/admissionsRules";
+import { offerLetterMaxMib } from "@/pages/agency/lib/admissionsRules";
+import OfferTuitionPanel from "./OfferTuitionPanel";
+import { tuitionAwaiting, type OfferTuition } from "@/lib/offerTuition";
 import { CcAgent } from "./CcAgent";
 import { sendCc, useCcDefault } from "@/lib/ccAgent";
 import { saveOfferSigningLayout } from "@/lib/offerSigningLayout";
@@ -89,11 +91,12 @@ export default function OfferLetterDrawer({ application, onClose, onSent, review
   // CC: the agent (or the agency's main email) gets a copy, on by default; recorded in the status history.
   const cc = useCcDefault(application.id);
   const [ccOn, setCcOn] = useState(true);
-  // The application's course rows, for the discount each one carries into the letter (saved on the application with application_course_discount_set).
+  // The application's course rows (payment plan choice per course). OFFER-TUITION (owner 2026-12-14): the tuition of each course
+  // (standard, agency scholarship, promo code, CEO-approved manual tuition) replaces the percentage discount for new offers.
   const [appCourses, setAppCourses] = useState<ApplicationCourse[] | null>(null);
   const [planChoices, setPlanChoices] = useState<CoursePlanChoice[]>([]);
-  const [discountOpen, setDiscountOpen] = useState(false);
-  const [discountDraft, setDiscountDraft] = useState<Record<string, string>>({});
+  const [tuition, setTuition] = useState<OfferTuition | null>(null);
+  const awaitingCeo = tuitionAwaiting(tuition);
   // Offer conditions: kept on the application (portal_offer_conditions_set), changed here behind "Change conditions"; empty prints "Nil".
   const [conditions, setConditions] = useState("");
   const [conditionsDraft, setConditionsDraft] = useState<string | null>(null);
@@ -131,22 +134,6 @@ export default function OfferLetterDrawer({ application, onClose, onSent, review
   const courseRowFor = (course: Record<string, LetterValue>, n: number): ApplicationCourse | undefined => {
     const id = String(courseMeta(course)._courseId ?? "");
     return appCourses?.find((r) => r.id === id || r.courseId === id) ?? appCourses?.[n];
-  };
-  const saveDiscount = async (row: ApplicationCourse) => {
-    const typed = discountDraft[row.id];
-    if (typed === undefined) return;
-    const percent = Number(typed);
-    const range = offerDiscountRange(); // Business Rules finance.offer_discount_range (0 to 100 % today); the database checks it too.
-    if (!typed.trim() || !Number.isFinite(percent) || percent < range.min || percent > range.max) { setError(`Enter a discount between ${range.min} and ${range.max} percent.`); return; }
-    if (Math.abs(percent - row.discountPercent) < 0.001) { setDiscountDraft((d) => { const next = { ...d }; delete next[row.id]; return next; }); return; }
-    setBusy(`discount-${row.id}`); setError("");
-    try {
-      await setCourseDiscount(row.id, percent);
-      const [rows, next] = await Promise.all([applicationCourses(application.id), letterValues(application.id)]);
-      setAppCourses(rows); setValues(next); setLetter(null);
-      setDiscountDraft((d) => { const draft = { ...d }; delete draft[row.id]; return draft; });
-    } catch (e) { setError(e instanceof Error ? e.message : "The discount could not be saved."); }
-    finally { setBusy(""); }
   };
   /** Keep the selected template if it is still available. */
   function reloadTemplates() {
@@ -248,8 +235,8 @@ export default function OfferLetterDrawer({ application, onClose, onSent, review
   // Open review problems (validation errors) block the letter unless an admin overrides them with a note.
   const needsOverride = mismatch || reviewIssues > 0;
   const fileName = `Offer letter ${application.reference || application.studentName}.pdf`.replace(/[\\/:*?"<>|]+/g, " ");
-  const templateReady = Boolean(template && letter && values && registry) && blocking.length === 0 && !orientationProblem && depositOk && conditionsDraft === null;
-  const ready = Boolean(recipient?.email) && (!needsOverride || override.trim().length > 0) && !busy && (mode === "template" ? templateReady : Boolean(file));
+  const templateReady = Boolean(template && letter && values && registry) && blocking.length === 0 && !orientationProblem && depositOk && conditionsDraft === null && awaitingCeo === 0;
+  const ready = Boolean(recipient?.email) && (!needsOverride || override.trim().length > 0) && !busy && awaitingCeo === 0 && (mode === "template" ? templateReady : Boolean(file));
 
   const send = async (overrideReason?: string) => {
     if (!ready) return;
@@ -278,7 +265,7 @@ export default function OfferLetterDrawer({ application, onClose, onSent, review
     }
   };
   const waiting = blocking.length + (orientationProblem ? 1 : 0) + (depositOk || blocking.some((b) => b.key === "fees.deposit") ? 0 : 1);
-  const sendLabel = mode === "template" && waiting ? `Send (${waiting} ${waiting === 1 ? "detail" : "details"} missing)` : "Send offer letter";
+  const sendLabel = awaitingCeo ? "Send (tuition awaiting CEO approval)" : mode === "template" && waiting ? `Send (${waiting} ${waiting === 1 ? "detail" : "details"} missing)` : "Send offer letter";
 
   return (
     <ActionDrawer title="Issue offer letter" testId="offer-letter-drawer" wide={mode === "template"}
@@ -398,9 +385,8 @@ export default function OfferLetterDrawer({ application, onClose, onSent, review
                 <section className="rounded-lg border border-background-200 bg-background-100/60 p-3" data-testid="offer-courses" aria-label="Courses and fees">
                   <div className="flex flex-wrap items-center justify-between gap-2">
                     <p className="text-sm font-semibold text-foreground-950">Courses and fees</p>
-                    {appCourses?.length ? <button type="button" onClick={() => setDiscountOpen((v) => !v)} className="text-xs font-medium text-foreground-700 underline underline-offset-2" data-testid="offer-discount-toggle">{discountOpen ? "Done" : "Change discount"}</button> : null}
                   </div>
-                  <p className="mb-2 mt-0.5 text-xs text-foreground-600">From the course's fees for the application's intake{inCms && values.context.courseId ? <> · <Link className="font-medium underline underline-offset-2" to={`/admin/lms/courses?course=${encodeURIComponent(values.context.courseId)}`} data-testid="offer-fees-link">Open course setup</Link></> : null}. A discount is taken off the tuition and printed only when there is one.</p>
+                  <p className="mb-2 mt-0.5 text-xs text-foreground-600">From the course's fees for the application's intake{inCms && values.context.courseId ? <> · <Link className="font-medium underline underline-offset-2" to={`/admin/lms/courses?course=${encodeURIComponent(values.context.courseId)}`} data-testid="offer-fees-link">Open course setup</Link></> : null}. The tuition of each course is set below: standard, the agency's scholarship, a promo code or a manual tuition the CEO approves.</p>
                   <ul className="space-y-2">
                     {values.courses.map((course, n) => {
                       const meta = courseMeta(course);
@@ -424,21 +410,11 @@ export default function OfferLetterDrawer({ application, onClose, onSent, review
                                 {pc.options.map((o) => <option key={o.id} value={o.id}>{o.name} v{o.version} ({o.studyLoad === "both" ? "CoE and VoE" : o.studyLoad === "coe" ? "CoE" : "VoE"}{o.instalments ? `, ${o.instalments} instalments` : ""})</option>)}
                               </select></label>;
                           })()}
-                          {discountOpen && row ? (
-                            <label className="flex items-center gap-1.5 text-xs text-foreground-700">Discount %
-                              <input type="number" min={offerDiscountRange().min} max={offerDiscountRange().max} step={0.5} inputMode="decimal" disabled={busy.startsWith("discount")} data-testid={`course-discount-${n}`}
-                                value={discountDraft[row.id] ?? String(row.discountPercent)}
-                                onChange={(e) => setDiscountDraft((d) => ({ ...d, [row.id]: e.target.value }))}
-                                onBlur={() => void saveDiscount(row)}
-                                onKeyDown={(e) => { if (e.key === "Enter") (e.target as HTMLInputElement).blur(); }}
-                                className="w-20 rounded-lg border border-background-300 bg-background-50 px-2 py-1 text-sm focus:border-primary-500 focus:outline-none" />
-                            </label>
-                          ) : null}
-                          {busy === `discount-${row?.id}` ? <i className="ri-loader-4-line animate-spin text-foreground-500" aria-label="Saving" /> : null}
                         </li>
                       );
                     })}
                   </ul>
+                  <OfferTuitionPanel applicationId={application.id} onChanged={(t) => { setTuition(t); void letterValues(application.id).then((next) => { setValues(next); setLetter(null); }, () => undefined); }} />
                   {feeKeys.length ? (
                     <dl className="mt-2 divide-y divide-background-200 rounded-md border border-background-200 bg-background-50 text-sm" data-testid="offer-fees">
                       {feeKeys.map((key) => {

@@ -4,10 +4,12 @@
 // PAYMENT-PLAN-ROWS (owner 2026-12-09): "Calculate by" amount or number of instalments, rows dragged / moved / edited directly (then
 // Custom), the totals against the LOO tuition under the table: a difference or a row problem blocks Save and Activate.
 // PLAN-QUAL-END (owner 2026-12-10, chart 05A): a draft whose last instalment is due after the Qualification end is not activated by the Admin:
-// "Ask the RTO Manager" sends it for approval (Finance › Approvals) and the approval activates it, for the schedule that was asked.
+// "Ask for approval" sends it (Finance › Approvals) and the approval activates it, for the schedule that was asked.
+// OFFER-TUITION (owner 2026-12-14): the draft is made at the signed offer's tuition (the last instalments cut first; $0 rows removed with
+// "Remove $0 instalments"); a draft whose total differs from the offer's tuition is activated only after the CEO approves it.
 import { useMemo, useState } from "react";
 import { Button, ConfirmDialog, Select } from "@/pages/admin/components/ui";
-import { activatePlan, discardDraft, draftPlan, requestActivation, saveDraft, type LibraryPlanOption, type StaffPlan } from "@/lib/studentPayments";
+import { activatePlan, discardDraft, draftPlan, removeZeroRows, requestActivation, saveDraft, type LibraryPlanOption, type StaffPlan } from "@/lib/studentPayments";
 import PlanRowsEditor from "../PlanRowsEditor";
 import PlanCalcBar from "../PlanCalcBar";
 import { assessRows, scheduleSummary } from "../planRows";
@@ -39,15 +41,19 @@ export default function DraftEditor({ plan, templates, can, onChanged }: {
   const saveWhy = !dirty ? "Nothing to save." : a.block;
   const ea = plan.checks?.endApproval ?? null;
   const needsRto = Boolean(ea?.needed) && ea?.status !== "approved";
-  const blockWhy = dirty ? "Save the draft first." : a.block ?? plan.checks?.errors[0]
-    ?? (plan.checks && plan.checks.differenceCents !== 0 ? "The instalments must add up to the agreed Letter of Offer tuition." : null);
-  const activateWhy = blockWhy ?? (needsRto ? "The last instalment is due after the Qualification end: ask the RTO Manager (the approval activates the plan)." : null);
-  const askWhy = blockWhy ?? (ea?.status === "pending" || ea?.status === "waiting" ? "Already waiting for the RTO Manager." : null);
+  const zeroRows = plan.checks?.zeroRows ?? 0;
+  const pastEnd = ea?.pastEnd ?? (ea?.needed && !ea?.tuitionDiffers);
+  const approver = pastEnd && ea?.tuitionDiffers ? "the RTO Manager, then the CEO" : ea?.tuitionDiffers ? "the CEO" : "the RTO Manager";
+  const why = [pastEnd && ea ? `the last instalment (${day(ea.lastDue)}) is due after the Qualification end (${day(ea.qualificationEnd)})` : null,
+    ea?.tuitionDiffers ? `the total (${money(ea.planCents ?? null)}) differs from the signed offer's tuition (${money(ea.offerCents ?? null)})` : null].filter(Boolean).join("; ");
+  const blockWhy = dirty ? "Save the draft first." : a.block ?? plan.checks?.errors[0] ?? null;
+  const activateWhy = blockWhy ?? (needsRto ? `This plan needs approval: ask for it (the approval activates the plan).` : null);
+  const askWhy = blockWhy ?? (ea?.status === "pending" || ea?.status === "waiting" ? "Already waiting for approval." : null);
   const endNote = !needsRto || !ea ? null : ea.status === "pending" || ea.status === "waiting"
-    ? `Waiting for the RTO Manager's approval${ea.askedBy ? ` (asked by ${ea.askedBy}, ${when(ea.askedAt)})` : ""}: the approval activates the plan.`
-    : ea.status === "changed" ? "The draft changed after the RTO Manager was asked: ask again for this schedule."
-    : ea.status === "rejected" || ea.status === "returned" ? `The RTO Manager ${ea.status === "rejected" ? "rejected" : "returned"} it${ea.decidedBy ? ` (${ea.decidedBy})` : ""}${ea.comments ? `: “${ea.comments}”` : ""}. Change the plan or ask again.`
-    : "The RTO Manager approves this plan before it is activated (chart 05A); the approval activates it.";
+    ? `Waiting for ${approver}${ea.askedBy ? ` (asked by ${ea.askedBy}, ${when(ea.askedAt)})` : ""}: the approval activates the plan.`
+    : ea.status === "changed" ? "The draft changed after approval was asked: ask again for this schedule."
+    : ea.status === "rejected" || ea.status === "returned" ? `It was ${ea.status === "rejected" ? "rejected" : "returned"}${ea.decidedBy ? ` (${ea.decidedBy})` : ""}${ea.comments ? `: “${ea.comments}”` : ""}. Change the plan or ask again.`
+    : `${approver.charAt(0).toUpperCase()}${approver.slice(1)} approves this plan before it is activated; the approval activates it.`;
 
   return <div className="space-y-3 rounded-lg border border-primary-200 bg-primary-50/30 p-3" data-testid="payments-draft-editor">
     <div className="flex flex-wrap items-center justify-between gap-2">
@@ -67,17 +73,22 @@ export default function DraftEditor({ plan, templates, can, onChanged }: {
     {coe ? <label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={upfront} disabled={!editable} onChange={(e) => setUpfront(e.target.checked)} />
       Student chose to pay more than 50% of tuition before the course starts (ESOS, CoE students only by their choice)</label> : null}
     {needsRto && ea ? <p className="rounded-md border border-amber-300 bg-amber-50 p-2 text-sm text-amber-900" data-testid="payments-end-approval">
-      The last instalment ({day(ea.lastDue)}) is due after the Qualification end ({day(ea.qualificationEnd)}). {endNote}</p> : null}
+      This plan needs approval: {why}. {endNote}</p> : null}
+    {zeroRows > 0 ? <div className="flex flex-wrap items-center gap-2 rounded-md border border-background-200 bg-background-50 p-2 text-sm" data-testid="payments-zero-rows">
+      <span>{zeroRows} instalment{zeroRows === 1 ? " is" : "s are"} {money(0)} after fitting the plan to the offer tuition.</span>
+      <Button size="sm" variant="outline" disabled={!can.removeZero || dirty || Boolean(busy)} title={!can.removeZero ? "An Admin, the RTO Manager or the CEO removes them" : dirty ? "Save the draft first." : undefined}
+        onClick={() => void run("zero", () => removeZeroRows(plan.id), "$0 instalments removed.")} data-testid="payments-remove-zero">{busy === "zero" ? "Removing…" : "Remove $0 instalments"}</Button>
+    </div> : null}
     {error ? <p role="alert" className="rounded-md border border-red-200 p-2 text-sm text-red-700">{error}</p> : null}
     {editable ? <div className="flex flex-wrap gap-2">
       <Button onClick={() => void run("save", () => saveDraft(plan.id, toInput(rows, true), coe ? upfront : undefined), "Draft saved.")} disabled={Boolean(saveWhy) || Boolean(busy)}
         title={saveWhy ?? undefined} data-testid="payments-draft-save">{busy === "save" ? "Saving…" : "Save draft"}</Button>
       <Button variant="secondary" icon="ri-checkbox-circle-line" onClick={() => void run("activate", () => activatePlan(plan.id), "Plan activated: the student is told and the due invoices are issued.")}
         disabled={Boolean(activateWhy) || Boolean(busy)} data-testid="payments-activate" title={activateWhy ?? undefined}>{busy === "activate" ? "Activating…" : "Activate plan"}</Button>
-      {needsRto ? <Button variant="outline" icon="ri-shield-check-line" onClick={() => void run("ask", () => requestActivation(plan.id), "Sent to the RTO Manager: the approval activates the plan.")}
-        disabled={Boolean(askWhy) || Boolean(busy)} title={askWhy ?? undefined} data-testid="payments-ask-rto">{busy === "ask" ? "Sending…" : "Ask the RTO Manager"}</Button> : null}
+      {needsRto ? <Button variant="outline" icon="ri-shield-check-line" onClick={() => void run("ask", () => requestActivation(plan.id), `Sent to ${approver}: the approval activates the plan.`)}
+        disabled={Boolean(askWhy) || Boolean(busy)} title={askWhy ?? undefined} data-testid="payments-ask-rto">{busy === "ask" ? "Sending…" : "Ask for approval"}</Button> : null}
       <Button variant="ghost" onClick={() => setDiscarding(true)} disabled={Boolean(busy)}>Discard draft</Button>
-      <p className="w-full text-xs text-foreground-500">Activate is available once the draft is saved, the difference is {money(0)} and no check above blocks it. Removing a row deletes it from the draft; waiving keeps it, greyed, with its reason.</p>
+      <p className="w-full text-xs text-foreground-500">Activate is available once the draft is saved and no check above blocks it (a total other than the signed offer's tuition needs the CEO). Removing a row deletes it from the draft; waiving keeps it, greyed, with its reason.</p>
     </div> : <p className="text-xs text-foreground-500">Only an Admin edits or activates a draft plan.</p>}
     <ConfirmDialog open={discarding} title="Discard the draft plan?" message="The draft and its rows are removed. The Qualification then has no plan until one is created again."
       confirmLabel="Discard draft" onCancel={() => setDiscarding(false)} onConfirm={() => { setDiscarding(false); void run("discard", () => discardDraft(plan.id), "Draft discarded."); }} />

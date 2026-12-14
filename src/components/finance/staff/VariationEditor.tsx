@@ -5,6 +5,8 @@
 // credit note does that). The database decides; the screen only previews which route applies.
 // CEO-PLAN-CHANGES (client 2026-12-14): replaces the routes above: every change to an active plan waits for the CEO alone (no change applies
 // at once, no RTO Manager step); nothing changes until the CEO approves, and one change waits per plan at a time.
+// OFFER-TUITION (owner 2026-12-14, answer 3) narrows it: a change that keeps the total (moves, splits, merges, dates, rebalancing) is applied at
+// once and logged; a change of the total, or a last due date after the Qualification end, waits for the CEO.
 // PAYMENT-PLAN-ROWS (owner 2026-12-09): "Calculate by" (the current total over the unpaid rows), rows dragged / moved / edited directly,
 // waived rows; a different total is a warning with its approval route, not a block. Rows are sent in date order.
 import { useMemo, useState } from "react";
@@ -35,7 +37,9 @@ export default function VariationEditor({ plan, templates, onCancel, onDone }: {
   const after = a.sum;
   const kept = rows.filter((r) => !r.excluded);
   const later = kept.some((r) => r.originalDue && r.dueDate > r.originalDue) || (kept.map((r) => r.dueDate).sort().pop() ?? "") > lastBefore;
-  const route = after === null ? "" : `Needs the CEO's approval${after < before ? " (the total goes down)" : after > before ? " (the total goes up)" : later ? " (a due date moves later or the schedule gets longer)" : ""}. Nothing changes until the CEO approves.`;
+  const totalChanges = after !== null && after !== before;
+  const route = after === null ? "" : totalChanges ? `Needs the CEO's approval (the total goes ${after < before ? "down" : "up"}). Nothing changes until the CEO approves.`
+    : `Same total: applied at once and logged${later ? " (a last due date after the Qualification end still needs the CEO)" : ""}.`;
   const selected = rows.filter((r) => r.selected && !r.locked && !r.excluded);
   const edit = (next: Row[]) => { setRows(next); calc.markCustom(); };
 
@@ -88,7 +92,8 @@ export default function VariationEditor({ plan, templates, onCancel, onDone }: {
       <p className="font-semibold text-foreground-900">How a change is applied</p>
       <ul className="mt-1 list-disc space-y-0.5 pl-4">
         <li>Move amounts between instalments (drag a row or use the arrows), add, split, combine or waive instalments, or change a due date.</li>
-        <li>Every change to an active plan goes to the CEO for approval. Until the CEO approves, the current schedule, invoices and commission stay as they are.</li>
+        <li>A change that keeps the total (moving amounts or dates, splitting, combining, removing $0 rows) is applied at once and logged.</li>
+        <li>A change of the total, or a last due date after the Qualification end, goes to the CEO; until the CEO approves, the current schedule, invoices and commission stay as they are.</li>
         <li>Paid or part-paid instalments cannot change (use a credit note). One change waits for the CEO at a time.</li>
       </ul>
     </div>
@@ -113,7 +118,7 @@ export default function VariationEditor({ plan, templates, onCancel, onDone }: {
     <Field label="Reason for the change" required hint="Kept in the plan's history and shown to the approver."><TextArea rows={2} maxLength={1000} value={reason} onChange={(e) => setReason(e.target.value)} data-testid="payments-variation-reason" /></Field>
     {error ? <p role="alert" className="rounded-md border border-red-200 p-2 text-sm text-red-700">{error}</p> : null}
     <div className="flex gap-2">
-      <Button onClick={() => void submit()} disabled={Boolean(block) || Boolean(busy)} title={block ?? undefined} data-testid="payments-variation-submit">{busy === "propose" ? "Sending…" : "Send to the CEO"}</Button>
+      <Button onClick={() => void submit()} disabled={Boolean(block) || Boolean(busy)} title={block ?? undefined} data-testid="payments-variation-submit">{busy === "propose" ? "Sending…" : totalChanges ? "Send to the CEO" : "Apply change"}</Button>
       <Button variant="outline" onClick={onCancel} disabled={busy === "propose"}>Cancel</Button>
     </div>
   </div>;

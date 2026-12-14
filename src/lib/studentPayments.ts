@@ -56,8 +56,11 @@ export interface LooTuition {
 export interface PlanChecks {
   templateTotalCents: number | null; looTuitionCents: number | null; looSource: string | null; revisedTotalCents: number; differenceCents: number;
   instalments: number; errors: string[]; warnings: string[];
-  /** PLAN-QUAL-END (owner 2026-12-10, chart 05A): a draft whose last instalment is due after the Qualification end needs the RTO Manager. */
-  endApproval?: { needed: boolean; qualificationEnd: string | null; lastDue: string | null; status: "none" | "pending" | "waiting" | "approved" | "rejected" | "returned" | "changed";
+  /** PLAN-QUAL-END (owner 2026-12-10, chart 05A): a draft whose last instalment is due after the Qualification end needs the RTO Manager;
+   *  OFFER-TUITION (owner 2026-12-14): a draft whose total differs from the signed offer's tuition needs the CEO. */
+  zeroRows?: number;
+  endApproval?: { needed: boolean; pastEnd?: boolean; tuitionDiffers?: boolean; planCents?: number | null; offerCents?: number | null; roles?: string[];
+    qualificationEnd: string | null; lastDue: string | null; status: "none" | "pending" | "waiting" | "approved" | "rejected" | "returned" | "changed";
     askedBy: string | null; askedAt: string | null; decidedBy: string | null; decidedAt: string | null; comments: string | null } | null;
 }
 export interface StaffInstalment {
@@ -166,6 +169,12 @@ export const writeNote = (target: { planId: string } | { instalmentId: string },
 export const activatePlan = (planId: string) => admin<StaffPlan>("activate", { planId });
 /** PLAN-QUAL-END: an Admin asks the RTO Manager to approve a draft that ends after the Qualification end (the approval activates it). */
 export const requestActivation = (planId: string) => admin<StaffPlan>("request_activation", { planId });
+/** OFFER-TUITION: an Admin / RTO Manager / CEO removes a draft's $0 instalments (left by fitting the plan to the offer tuition); logged. */
+export async function removeZeroRows(planId: string): Promise<StaffPlan> {
+  const r = await supabase.rpc("payment_plan_remove_zero", { p_plan: planId });
+  if (r.error) throw new Error(r.error.message);
+  return r.data as StaffPlan;
+}
 export const discardDraft = (planId: string) => admin<{ discarded: string }>("discard_draft", { planId });
 export const proposeVariation = (planId: string, rows: PlanRowInput[], reason: string) => admin<StaffPlan>("propose", { planId, rows, reason });
 /** PAYMENT-PLAN-ROWS: a recalculation of a draft or active plan's rows (nothing saved); paid or credited rows stay, sorted by date. */

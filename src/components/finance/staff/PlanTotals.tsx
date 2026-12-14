@@ -19,10 +19,14 @@ export function PlanChecksPanel({ checks, loo }: { checks: PlanChecks | null; lo
   return <div className="space-y-2" data-testid="payments-checks">
     <div className="grid gap-2 sm:grid-cols-4">
       <Stat label="Library plan total" value={checks.templateTotalCents != null ? money(checks.templateTotalCents) : "—"} />
-      <Stat label="Agreed LOO tuition" value={checks.looTuitionCents != null ? money(checks.looTuitionCents) : "—"} hint={checks.looSource ?? loo?.source ?? undefined} />
+      <Stat label="Signed offer tuition" value={checks.looTuitionCents != null ? money(checks.looTuitionCents) : "—"} hint={checks.looSource ?? loo?.source ?? undefined} />
       <Stat label="Revised total" value={money(checks.revisedTotalCents)} hint={`${checks.instalments} instalment${checks.instalments === 1 ? "" : "s"}`} />
-      <Stat label="Difference" value={money(diff)} tone={diff === 0 ? "ok" : "bad"} hint={diff === 0 ? "Matches the Letter of Offer" : diff > 0 ? "More than the LOO" : "Less than the LOO"} />
+      <Stat label="Difference" value={money(diff)} tone={diff === 0 ? "ok" : "bad"} hint={diff === 0 ? "Matches the signed offer" : `${diff > 0 ? "More" : "Less"} than the signed offer: the CEO approves it`} />
     </div>
+    {checks.templateTotalCents != null && checks.looTuitionCents != null && checks.templateTotalCents !== checks.looTuitionCents ? (
+      <p className="text-xs text-foreground-600" data-testid="payments-offer-fit">
+        Library plan {money(checks.templateTotalCents)}, signed offer {money(checks.looTuitionCents)}: difference {money(checks.looTuitionCents - checks.templateTotalCents)}, taken from the last instalments first.
+        Source: {checks.looSource ?? loo?.source ?? "standard tuition"}.</p>) : null}
     {checks.errors.length ? <ul className="space-y-1 rounded-md border border-red-200 bg-red-50/60 p-2 text-sm text-red-800" data-testid="payments-check-errors">
       {checks.errors.map((e) => <li key={e} className="flex gap-1.5"><i className="ri-close-circle-line mt-0.5" aria-hidden="true" />{e}</li>)}</ul> : null}
     {checks.warnings.length ? <ul className="space-y-1 rounded-md border border-amber-200 bg-amber-50 p-2 text-sm text-amber-900">

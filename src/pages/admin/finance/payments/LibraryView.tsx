@@ -195,7 +195,7 @@ export function PlanPanel({ id, roles, courses, fixedCourseId, onOpen, onClose, 
               <Select value={form.studyLoad} onChange={(e) => set("studyLoad", e.target.value as StudyLoad)} data-testid="library-study-load">
                 {(Object.keys(STUDY_LOAD) as StudyLoad[]).map((k) => <option key={k} value={k}>{STUDY_LOAD[k]}</option>)}</Select></Field>
             {/* COMMISSION-IN-PLANS (owner 2026-12-11): the plan's Commission eligible switch replaces the qualification-level eligibility in Commissions. */}
-            <Field label="Commission eligible" required hint="Yes: agency commission is earned on every instalment of the students' plans made from it (each instalment can be changed later by the CEO or RTO Manager).">
+            <Field label="Commission eligible" required hint="Yes: agency commission is earned on every instalment of the students' plans made from it (after activation an instalment's amount or date can be changed while the total stays the same; a change of the total needs the CEO).">
               <div role="radiogroup" aria-label="Commission eligible" className="inline-flex overflow-hidden rounded-md border border-background-300" data-testid="library-commission">
                 {([[true, "Yes"], [false, "No"]] as const).map(([v, l]) => <button key={l} type="button" role="radio" aria-checked={form.commission === v}
                   onClick={() => setForm((f) => ({ ...f, commission: v }))} data-testid={`library-commission-${l.toLowerCase()}`}

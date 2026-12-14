@@ -179,13 +179,18 @@ export const ruleOut = (r: BackupRule): BackupRule => (r.how === "hours" ? { how
 export const ruleOn = (r: BackupRule | null | undefined) => !!r && (r.how === "hours" ? (r.extra ?? 0) > 0 : r.slots.length > 0);
 export interface BackupClass { code: string; date: string; start: string; end: string; trainerId: string; roomId: string }
 export const BACKUP_BLOCK_H = 4;
+const hhmm = (t: string) => { const [h, m] = t.slice(0, 5).split(":").map(Number); return h * 60 + (m || 0); };
+/** Hours of one backup class (a 4 h block, or the extra hours after a class). */
+export const backupHours = (b: { start: string; end: string }) => Math.max(0, hhmm(b.end) - hhmm(b.start)) / 60;
+/** Hours of backup classes given for a unit. */
+export const backupHoursOf = (value: BackupClass[], code: string) => value.filter((b) => b.code === code).reduce((t, b) => t + backupHours(b), 0);
 /** Every short unit has enough backup classes (4 h each) with a day, trainer and room. */
 export const backupCovered = (short: ShortUnit[], value: BackupClass[]) => short.every((u) => {
   const rows = value.filter((b) => b.code === u.code);
-  return rows.every((b) => b.date && b.trainerId && b.roomId) && rows.length * BACKUP_BLOCK_H >= u.hours;
+  return rows.every((b) => b.date && b.trainerId && b.roomId) && backupHoursOf(value, u.code) >= u.hours;
 });
 // PREREQ-BACKUP-RULE (owner 2026-12-14): the Backup hours grid helpers (weeks that lose class days, what the slots give each week).
-export type ClassRow = { weekday: number; start: string; end: string };
+export type ClassRow = { weekday: number; start: string; end: string; trainerId?: string; roomId?: string };
 /** PREREQ-BACKUP-RULE: backups for every holiday week (the choice kept on the batch) or one week at a time. */
 export type BackupMode = "all" | "one";
 const hmMin = (t: string) => { const [h, m] = t.split(":").map(Number); return h * 60 + (m || 0); };
@@ -208,7 +213,7 @@ export function lostWeeks(units: ShortUnit[], rows: ClassRow[]) {
 }
 const hm = (m: number) => `${String(Math.floor(m / 60)).padStart(2, "0")}:${String(m % 60).padStart(2, "0")}`;
 /** Extra hours: one slot right after the last class of each class day of the week (not past 23:59), as the database makes them. */
-const extraSlots = (rows: ClassRow[], extra: number) => [...new Set(rows.map((r) => r.weekday))].sort((a, b) => a - b).flatMap((wd) => {
+export const extraSlots = (rows: ClassRow[], extra: number) => [...new Set(rows.map((r) => r.weekday))].sort((a, b) => a - b).flatMap((wd) => {
   const end = Math.max(...rows.filter((r) => r.weekday === wd).map((r) => hmMin(r.end.slice(0, 5))));
   return end + extra * 60 <= 23 * 60 + 59 ? [{ weekday: wd, start: hm(end), end: hm(end + extra * 60), extra: true }] : [];
 });
@@ -234,7 +239,7 @@ export function rulePreview(units: ShortUnit[], rows: ClassRow[], rule: BackupRu
 /** Next is allowed: per side, every short unit is covered (one at a time), or every holiday week is filled by the choice (every holiday week). */
 export function backupReady(short: ShortUnit[], value: BackupClass[], mode: Record<"regular" | "prerequisite", BackupMode>, rule: Record<"regular" | "prerequisite", BackupRule>,
   rows: Record<"regular" | "prerequisite", ClassRow[]>, today: string) {
-  const covered = (list: ShortUnit[]) => list.every((u) => value.filter((b) => b.code === u.code).length * BACKUP_BLOCK_H >= u.hours);
+  const covered = (list: ShortUnit[]) => list.every((u) => backupHoursOf(value, u.code) >= u.hours - 0.001);
   return (["prerequisite", "regular"] as const).every((side) => {
     const list = short.filter((u) => backupSide(u) === side);
     return !list.length || (mode[side] === "all" ? ruleOn(rule[side]) && rulePreview(list, rows[side], rule[side], today).every((w) => w.left <= 0) : covered(list));

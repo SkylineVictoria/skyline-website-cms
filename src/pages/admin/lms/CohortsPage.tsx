@@ -1381,7 +1381,7 @@ function NotAssigned({ courseId, code, students, options, onEnrolled, onError }:
       const why = noApp ? "Needs an application for this course." : !side ? `This course has no ${cal === "coe" ? "CoE" : "VoE"} batch.` : !regs.length ? "No Regular start ahead: use Keep running." : "";
       // rule-policy: technical intake-enrol 2026-12-01 owner (INTAKE-ENROL): missing details first (Complete details), then Assign batch; no configurable value.
       const action = <button type="button" disabled={!!busy || !!why} onClick={() => { if (side) setSteps({ st, pre: preAt, reg: regAt, batch: createNew ? undefined : bPick?.b.id }); }} className={btnPrimary}
-        data-testid={createNew ? "assign-create" : "assign-existing"}>{busy === st.studentId ? "Assigning…" : "Assign batch"}</button>;
+        data-testid={createNew ? "assign-create" : "assign-existing"}>{busy === st.studentId ? "Assigning…" : createNew ? "Create batch and assign" : "Assign batch"}</button>;
       const locked = !!only && only !== st.studentId, mine = only === st.studentId;
       // rule-policy: technical one-student-at-a-time 2026-12-10 owner (ONE-STUDENT-AT-A-TIME): display only; no configurable value.
       return <li key={st.studentId} onClickCapture={() => { if (!only) setOnly(st.studentId); }} aria-disabled={locked || undefined} inert={locked || undefined} data-testid="assign-student"

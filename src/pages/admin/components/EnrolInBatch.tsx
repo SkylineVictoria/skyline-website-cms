@@ -551,7 +551,7 @@ export default function EnrolInBatch({ studentId, onDone, onProfile, open: opene
           {/* // rule-policy: technical placement-dialog 2026-12-09 owner (PLACEMENT-DIALOG): Back / Next between the steps, Save on Confirm; wording only, no configurable value. */}
           <Button variant="outline" disabled={busy} onClick={() => (stepIdx > 0 && !done ? setStepAt(steps[stepIdx - 1].key) : setOpen(false))}>{done ? "Close" : stepIdx > 0 ? "Back" : "Cancel"}</Button>
           {done || !st || st.missing.length ? null : stepAt === "confirm"
-            ? <Button disabled={busy || !!why || pl.loading || (!!pl.plan && !!resourcesMissing(pl.plan, pl.choices))} title={pl.plan ? resourcesMissing(pl.plan, pl.choices) || undefined : undefined} onClick={() => void submit()} data-testid="placement-save">{busy ? "Saving…" : pl.plan?.newBatch ? "Assign batch" : "Save placement"}</Button>
+            ? <Button disabled={busy || !!why || pl.loading || (!!pl.plan && !!resourcesMissing(pl.plan, pl.choices))} title={pl.plan ? resourcesMissing(pl.plan, pl.choices) || undefined : undefined} onClick={() => void submit()} data-testid="placement-save">{busy ? "Saving…" : pl.plan?.newBatch ? "Create batch and assign" : "Save placement"}</Button>
             : <Button disabled={busy || !nextOk} onClick={() => setStepAt(steps[stepIdx + 1].key)} data-testid="placement-next">Next</Button>}
         </div>
       </div>}>

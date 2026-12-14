@@ -6,6 +6,9 @@ repeats of the same entry were kept once. New entries go at the top, under today
 
 ## 2026-12-14
 
+### PREREQ-NO-DAYS (frontend only)
+- Owner: "Don't show days for batch because it's possible prereq has diff days than regular and also batch is not there yet". A PreReq-first start card (IntakeSelect StartCalendar) shows no weekly timetable or days; the card says "class days are confirmed when the student is placed". Regular start cards unchanged.
+
 ### NEXT-SWITCH (frontend only)
 - Owner: "Can't u make api call when next is pressed" (a phone tab on an older release still showed 15 Feb). src/lib/autoUpdate.ts switchIfNewRelease(): the application wizard's Next, after the draft is saved, checks the live release; on a newer one it loads it at once on the same address, at the next step (the step is saved first; New application resumes its draft). At most one switch a minute (the AUTO-SWITCH guard). Hosted data checked: AUR30620 CoE gives 18 Dec 2026 and 8 Feb 2027 cards with the current code.
 

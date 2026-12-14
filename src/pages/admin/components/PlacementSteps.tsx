@@ -35,6 +35,17 @@ export function PrereqStep({ plan, week, schedule }: { plan: Plan;
   /** SCHEDULE-VIEW: the run's week and every class date (PlacementSchedule). */
   schedule?: React.ReactNode }) {
   const p = plan.prereq;
+  // PREREQ-WHOLE-WEEKS (owner 2026-12-14: "if long week end comes we need add hours or block for that one week"; picked "Extra block, I
+  // pick"): the run's weeks that lose class hours to a holiday are listed; staff add a block that week (Batch > Add class).
+  // rule-policy: technical prereq-whole-weeks 2026-12-14 owner (PREREQ-WHOLE-WEEKS): short weeks shown, the block is added by staff; no configurable value.
+  const [short, setShort] = useState<{ week: string; hours: number; days: string[] }[]>([]);
+  useEffect(() => {
+    if (!p.target || !plan.courseId) { setShort([]); return; }
+    let live = true;
+    void supabase.rpc("prereq_run_short_weeks", { p_course: plan.courseId, p_calendar: plan.calendar, p_before: p.target })
+      .then(({ data, error }) => { if (live) setShort(error ? [] : ((data ?? []) as { week: string; hours: number; days: string[] }[])); });
+    return () => { live = false; };
+  }, [plan.courseId, plan.calendar, p.target]);
   return <section className="space-y-2" data-testid="placement-prereq">
     <Card tone="info">
       <p className="text-[11px] font-semibold uppercase tracking-wide text-foreground-500">PreReq run · <span className="normal-case tracking-normal">{p.current ? "the student's run" : "for every PreReq student"}</span></p>
@@ -43,6 +54,9 @@ export function PrereqStep({ plan, week, schedule }: { plan: Plan;
         {/* // rule-policy: technical placement-dialog 2026-12-09 owner (PLACEMENT-DIALOG): a run with the same dates is joined; wording only, no configurable value. */}
         <i className="ri-group-line mr-1" aria-hidden="true" />{p.existing.students ? `Joins the run · ${p.existing.students} other student${p.existing.students === 1 ? "" : "s"}` : "Joins the run"}</p> : null}
     </Card>
+    {short.length ? <Card tone="warn"><p className="text-xs font-semibold text-amber-950" data-testid="placement-prereq-short">
+      {short.map((w) => `Week of ${dayLabel(w.week)}: ${w.hours} h short (holiday ${w.days.map((d) => dayLabel(d)).join(", ")})`).join(" · ")}</p>
+      <p className="mt-0.5 text-xs text-amber-900">Add a block in that week once the batch is made (Batch › Add class), so the PreReq ends on its Sunday.</p></Card> : null}
     {/* MASTER-WEEK (owner 2026-12-13: "don't show errors"): the run is the master calendar's, so no date warnings here. */}
     {schedule}
     {p.units.some((u) => u.done) ? <p className="text-xs text-foreground-600">Already finished: {p.units.filter((u) => u.done).map((u) => u.code).join(", ")} (not booked again).</p> : null}

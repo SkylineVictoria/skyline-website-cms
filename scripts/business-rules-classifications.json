@@ -10414,5 +10414,31 @@
     "fingerprints": [
       "4e087210337e4db32a6229bfea61c5206353f1da17ac2c48abbd1377df63415a"
     ]
+  },
+  {
+    "type": "technical",
+    "id": "prereq-whole-weeks",
+    "reason": "PREREQ-WHOLE-WEEKS + HELD-BLOCKS (owner 2026-12-14): PreReq runs are whole Mon-Sun weeks, holiday-short weeks listed for staff to add a block; PreReq runs offered before the PreReq batch exists; the new PreReq batch picks are taken in the Regular grid; existing logic of the replaced functions kept; no configurable value.",
+    "fingerprints": [
+      "73ffb7dc29dbc74f2f311455ef877164c2f38df2df26138a977159d164118af3",
+      "ecbc2a2a97b8ed9834ee9b3b305f9e92c2bf910dfe17f177f1336daa0ea352d1",
+      "df657009725570c057beb7e4bd923bf410d5f727befa0e8f8916d08d3fd5e391",
+      "2ce76136b5b7a2153f1c40a67fb84291719984e5ebbb2690d423fb2335e42cf9",
+      "b9123bd682b9c31d45a50c8ec0660b6f302996ab880be8626d244033e3af20ab",
+      "18155d521a7500f1cda6841fbd78225fb8f06053f7362de50c685b9bbb2dd43e",
+      "2fe189025a0dbef6046019ded95af47e89006a910a5d952b96c833b94c9193af",
+      "2b42613a6b0885d60cbb90f952abfac6c63cbc1b0ed4d089d04117b7f9014bea",
+      "ad3129d1d7872670c38d74b700460443ada2cfbf34379e0c3e8f5110ffff974c",
+      "7ad259d51848b182ff40653cc11178386f9bf10d3d903ef84d9ad7beebc938bc",
+      "9cefe9e2fce8d961e7a90adffc3cedc90868154eb119a9dd501911967b0e54bf",
+      "fb73a28c6715de25635c14104f6a7c814ec184f896dd0747c8c1fc0e430e5aa5",
+      "51713699779a74269cdbe17283c7f9221eb04483cfc3183a366232b8f56e7fcc",
+      "f2517f3f88e95bb927a90db69c0dd63c5d98175f2d86dac61cbe8349a308523a",
+      "a286e47bb24fce09996b451ecc302cf55f7edd1e4ac217263f43e63ece6c7c16",
+      "d7ef64b1a252e08f1275305d6660a7ae58a1b32e5866e401ae81d72b90de26a7",
+      "8dcae287ad7a91e2055aa29170c445ba78b2f7e8bbaf12638e60277f32e67370",
+      "9add7b21f179ad9faaee47c06f5d990d5a1ea4843b3f1e46d742157d6db9765b",
+      "63d5776e317cc8e3e12b7e4c2486f4ba6787911aad7a0f75a832e89816777af8"
+    ]
   }
 ]

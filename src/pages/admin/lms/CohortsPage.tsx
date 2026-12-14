@@ -1244,7 +1244,7 @@ export default function CohortsPage({ focusBatch, embedded }: { focusBatch?: str
 // the Add to batch steps ask for its trainer and room (Room and trainer).
 /** PREREQ-RUN-PICK: one PreReq run (an existing batch or a new one) with its units as radio rows; a unit's start is the student's PreReq start. */
 /** WHO-STARTS-WHEN: what the database plans for a PreReq start (placement_plan): the PreReq dates and the Regular start after it, or why not. */
-interface StartInfo { preStart: string | null; preEnd: string | null; regular: string | null; regularUnits: string; problem: string; then?: { code: string; start: string; end: string }[] }
+interface StartInfo { preStart: string | null; preEnd: string | null; regular: string | null; regularUnits: string; problem: string; then?: { code: string; start: string; end: string; run: string }[] }
 function PreRunCard({ courseId, calendar, run, later, regularStarts, batch, picked, selected, name, onPick, day, info, onInfo }: { later: EnrolStart[]; regularStarts: EnrolStart[]; courseId: string; calendar: "coe" | "voe"; run: EnrolStart; batch?: AssignRegBatch; selected: boolean;
   picked?: string; name: string; onPick: (d: string) => void; day: (d: string) => string;
   info: Record<string, StartInfo>; onInfo: (d: string, x: StartInfo) => void }) {
@@ -1266,14 +1266,15 @@ function PreRunCard({ courseId, calendar, run, later, regularStarts, batch, pick
   // rule-policy: technical who-starts-when 2026-12-14 owner (WHO-STARTS-WHEN): display of the runs' dates; the server checks; no configurable value.
   // ROLLING-PREREQ (owner 2026-12-14, drawing: a unit missed is taken in the next PreReq batch that runs it): from the unit picked, each next
   // unit is the earliest one still needed starting on or after the day the last one ends, in this or any later run.
-  const [pool, setPool] = useState<{ code: string; start: string; end: string }[] | null>(null);
+  const [pool, setPool] = useState<{ code: string; start: string; end: string; run: string }[] | null>(null);
   const laterKey = later.map((x) => x.target ?? "").join(",");
   useEffect(() => {
     let live = true;
     setPool(null);
     const targets = laterKey.split(",").filter(Boolean);
     void Promise.all(targets.map((t) => supabase.rpc("prereq_run_plan", { p_course: courseId, p_calendar: calendar, p_before: t })
-      .then(({ data }) => ((data ?? []) as { code: string; start_date: string; end_date: string }[]).map((u) => ({ code: u.code, start: u.start_date, end: u.end_date })))))
+      .then(({ data }) => { const rs = (data ?? []) as { code: string; start_date: string; end_date: string }[]; const runAt = rs.map((u) => u.start_date).sort()[0] ?? t;
+        return rs.map((u) => ({ code: u.code, start: u.start_date, end: u.end_date, run: runAt })); })))
       .then((l) => { if (live) setPool(l.flat()); });
     return () => { live = false; };
   }, [courseId, calendar, laterKey]);
@@ -1287,9 +1288,9 @@ function PreRunCard({ courseId, calendar, run, later, regularStarts, batch, pick
       return { preStart: run.date, preEnd: runEnd, regular: r?.date ?? null, regularUnits: r?.units ?? "", problem: "" };
     }
     if (!pool) return null;
-    const all = [...rows.filter((x) => x.start && x.end), ...pool];
+    const all = [...rows.filter((x) => x.start && x.end).map((x) => ({ ...x, run: run.date })), ...pool];
     const need = new Set(rows.map((x) => x.code)); need.delete(u.code);
-    let end = u.end; const then: { code: string; start: string; end: string }[] = [];
+    let end = u.end; const then: { code: string; start: string; end: string; run: string }[] = [{ ...u, run: run.date }];
     while (need.size) {
       const next = all.filter((x) => need.has(x.code) && x.start >= end).sort((p, q) => p.start.localeCompare(q.start))[0];
       if (!next) return { preStart: u.start, preEnd: null, regular: null, regularUnits: "", problem: `No later PreReq batch runs ${[...need].join(", ")}.` };
@@ -1305,7 +1306,8 @@ function PreRunCard({ courseId, calendar, run, later, regularStarts, batch, pick
     [calcKey]);
   const when = (d: string) => { const x = info[d]; if (!d || !x) return d ? <span className="block text-[11px] text-foreground-400">Working out the dates…</span> : null;
     return x.problem ? <span className="block text-[11px] text-red-700">{x.problem}</span>
-      : <span className="mt-0.5 block text-[11px] text-foreground-700">{x.then?.length ? <span className="mb-0.5 block text-sky-900">Then {x.then.map((t) => `${t.code} ${day(t.start)} – ${day(t.end)}`).join(" · ")}</span> : null}<span className="rounded bg-sky-100 px-1 font-semibold text-sky-900">PreReq</span> {x.preStart ? day(x.preStart) : "—"}{x.preEnd ? ` – ${day(x.preEnd)}` : ""}
+      : <span className="mt-0.5 block text-[11px] text-foreground-700">{x.then && x.then.length > 1 ? [...new Set(x.then.map((t) => t.run))].map((r, k) => <span key={r} className="mb-0.5 block text-sky-900" data-testid="assign-prereq-batch-line">
+          <span className="rounded bg-sky-100 px-1 font-semibold">PreReq batch {k + 1}</span> from {day(r)}: {x.then!.filter((t) => t.run === r).map((t) => `${t.code} ${day(t.start)} – ${day(t.end)}`).join(" · ")}</span>) : null}<span className="rounded bg-sky-100 px-1 font-semibold text-sky-900">PreReq</span> {x.preStart ? day(x.preStart) : "—"}{x.preEnd ? ` – ${day(x.preEnd)}` : ""}
         {"  "}<span className="rounded bg-primary-100 px-1 font-semibold text-primary-900">Regular</span> {x.regular ? `from ${day(x.regular)}` : "no start after it"}{x.regularUnits ? ` · ${x.regularUnits}` : ""}</span>; };
   const nameOf = (code: string) => batch?.upcoming.find((u) => u.code === code)?.name ?? "";
   return <div className={`rounded border px-2 py-1.5 ${on ? "border-sky-400 bg-white" : "border-sky-100 bg-white/60"}`} data-testid="assign-prereq-run">

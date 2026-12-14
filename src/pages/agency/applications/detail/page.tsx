@@ -15,6 +15,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { carryPreviousDocuments } from "@/lib/validatedDocumentUpload";
 
 import { Link, Navigate, useNavigate, useParams, useSearchParams } from "react-router-dom";
+import { useCloseRecordDrawer } from "@/router/recordDrawerCore";
 import { usePortalAuth } from "@/pages/agency/lib/portalAuthContext";
 import { formatDate } from "@/pages/agency/lib/portalData";
 import { isEditableStatus, statusInfo, useApplicationStatuses } from "@/lib/applicationStatuses";
@@ -90,6 +91,10 @@ export default function ApplicationDetailPage() {
   const { id = "" } = useParams();
   const paths = useApplicationPaths();
   const navigate = useNavigate();
+  // WIZARD-STAYS (owner 2026-12-14: "drawer is changing size after closing wizard; it's opening diff screens once wizard is finished"):
+  // in a record drawer, closing or finishing the draft's wizard closes the drawer and leaves the screen under it as it was.
+  // rule-policy: technical wizard-stays 2026-12-14 owner (WIZARD-STAYS): layout only; no configurable value.
+  const closeDrawer = useCloseRecordDrawer();
   const { role, profile, agency } = usePortalAuth();
   // APPLICATION-STUDENT-SIGNS: who has the application (the database enforces it; this keeps the screens in step).
   const { handoff, loaded: handoffLoaded, reload: reloadHandoff } = useHandoff(id);
@@ -219,6 +224,7 @@ export default function ApplicationDetailPage() {
 
   const handleWizardFinish = async () => {
     closeWizard();
+    if (closeDrawer) { closeDrawer(); return; }
     // Once submitted, it goes to the review queue: staff and agents see it in the applications list, a student in theirs.
     if (application && application.status === "draft") { navigate(paths.list, { replace: true }); return; }
     setTab("form");
@@ -329,7 +335,7 @@ export default function ApplicationDetailPage() {
           onDeleted={(message) => { closeWizard(); toast.show(message); navigate(paths.list, { replace: true }); }} />
         {wizardOpen ? <ApplicationWizard key={`${application.id}:${carryKey}`} applicationId={application.id}
           agencyName={application.agencyName || agency?.name || ""}
-          onFinish={() => void handleWizardFinish()} onCancel={() => { closeWizard(); void load(); }} /> : null}
+          onFinish={() => void handleWizardFinish()} onCancel={() => { closeWizard(); if (closeDrawer) closeDrawer(); else void load(); }} /> : null}
         <Toast message={toast.message} onDismiss={toast.dismiss} />
       </div>
     );

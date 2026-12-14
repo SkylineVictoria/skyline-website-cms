@@ -6,6 +6,9 @@ repeats of the same entry were kept once. New entries go at the top, under today
 
 ## 2026-12-14
 
+### WIZARD-STAYS (frontend only)
+- Owner: "use clear wording student and enrollment form ... drawer is changing size after closing wizard; it's opening diff screens once wizard is finished ... next time it opens where we left". Application detail page in a record drawer (e.g. a draft opened from Students): closing or finishing the wizard now closes the drawer and leaves the screen under it as it was (no Finish Application panel, no jump to the Applications list); as a full page it behaves as before. Wizard title "Enrollment form: <student>" (was "New application"), subtitle says progress is saved and opens where left, "Agent: <name>". Students list: "Enrollment form not finished" / "Enrollment form submitted, no batch yet" / "No enrollment form yet" (was "from the Enrollment Form" / "no Enrollment Form"). The step already resumes from the server-saved activeStep. e2e/regression.spec.ts heading updated (NOT RUN, needs local Supabase).
+
 ### PREREQ-NO-DAYS (frontend only)
 - Owner: "Don't show days for batch because it's possible prereq has diff days than regular and also batch is not there yet". A PreReq-first start card (IntakeSelect StartCalendar) shows no weekly timetable or days; the card says "class days are confirmed when the student is placed". Regular start cards unchanged.
 

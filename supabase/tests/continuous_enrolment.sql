@@ -3732,6 +3732,50 @@ begin
 exception when others then perform pg_temp.chk('claims-by-dates', 'scenario ran', false, sqlerrm);
 end $cbd$;
 
+-- SIGN-SENT-DRAFT-COURSE (owner 2026-12-14, 20261214140000): an application already made is signed while its course is Draft (hidden on the
+-- website); only a withdrawn (Inactive), deleted or paused course refuses it, with its own message
+do $sdc$
+declare c text; v_ag uuid; s uuid; v_app uuid; v_draft text; v_draft_intake text; v_paused text; v_paused_intake text; v_inactive text; v_inactive_intake text;
+  v_gone text; v_err text;
+begin
+ select id into c from public.cms_courses where is_active and public.course_enrolment_open(id, 'coe') order by id limit 1;
+ if c is null then perform pg_temp.chk('sign-draft-course', 'NOT RUN: no active course in the fixtures', true); return; end if;
+ -- inside a block that is undone at its end
+ begin
+  update public.cms_courses set status = 'Draft' where id = c;
+  insert into public.agencies(code) values ('ZZSDC') returning id into v_ag;
+  insert into public.business_documents(business_id, kind, file_name, storage_path) values (v_ag, 'agent_agreement', 'fixture-agreement.pdf', 'fixtures/ce/' || v_ag || '.pdf');
+  s := pg_temp.mk_student(v_ag, 'ZZ SDC Student');
+  perform set_config('request.jwt.claims', '', true);
+  insert into public.enrollment_applications(agency_id, student_id, data) values (v_ag, s, '{"values": {"preferred_intake": "CoE intake · starts 1 Mar 2027"}}') returning id into v_app;
+  insert into public.enrollment_application_courses(application_id, course_id) values (v_app, c);
+  v_draft := coalesce(public.application_course_closed(v_app, c, public.application_values(v_app)), 'open');
+  v_draft_intake := coalesce(public.application_intake_problem(v_app), 'none');
+  insert into public.course_enrolment_pauses(course_id, calendar, reason) values (c, 'coe', 'Suite SDC');
+  v_paused := public.application_course_closed(v_app, c, public.application_values(v_app));
+  v_paused_intake := public.application_intake_problem(v_app);
+  delete from public.course_enrolment_pauses where course_id = c and reason = 'Suite SDC';
+  update public.cms_courses set is_active = false where id = c;
+  v_inactive := public.application_course_closed(v_app, c, public.application_values(v_app));
+  v_inactive_intake := public.application_intake_problem(v_app);
+  v_gone := public.application_course_closed(v_app, 'zz-no-such-course', '{}'::jsonb);
+  raise exception 'sdc-undo';
+ exception when others then if sqlerrm <> 'sdc-undo' then v_err := sqlerrm; end if;
+ end;
+ perform pg_temp.chk('sign-draft-course', 'a Draft (hidden) course does not stop an application already made', v_err is null and v_draft = 'open'
+   and v_draft_intake not like 'This course is not open for applications%', c || ' ' || coalesce(v_err, v_draft || ' / ' || v_draft_intake));
+ perform pg_temp.chk('sign-draft-course', 'a paused side refuses it with the pause message',
+   v_paused like 'Not taking new enrolments right now (CoE): Suite SDC.%' and v_paused_intake = v_paused, coalesce(v_paused, 'null') || ' / ' || coalesce(v_paused_intake, 'null'));
+ perform pg_temp.chk('sign-draft-course', 'a withdrawn (Inactive) course refuses it',
+   v_inactive like 'This course has been withdrawn%' and v_inactive_intake = v_inactive, coalesce(v_inactive, 'null'));
+ perform pg_temp.chk('sign-draft-course', 'a deleted course refuses it', v_gone like 'This course is no longer offered%', v_gone);
+ perform pg_temp.chk('sign-draft-course', 'the Published checks are gone from signing; new applications still need Published',
+   pg_get_functiondef('public.portal_validate_submission(uuid)'::regprocedure) not like '%status=''Published''%'
+   and pg_get_functiondef('public.application_intake_problem(uuid)'::regprocedure) not like '%status = ''Published''%'
+   and pg_get_functiondef('public.portal_course_options()'::regprocedure) like '%''Published''%'
+   and not has_function_privilege('authenticated', 'public.application_course_closed(uuid,text,jsonb)', 'execute'));
+end $sdc$;
+
 -- CE-TAP (owner 2026-12-03; at the end of the file since 2026-12-13 so every scenario counts): TAP lines the suite runner counts (staff-lab.mjs sql: "1..N", "ok", "not ok"); a NOT RUN scenario is a
 -- "#" line, outside the plan, so it is reported but never counted as passed or failed.
 create temp table ce_tap as

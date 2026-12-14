@@ -1021,7 +1021,8 @@ insert into public.cms_course_units(id, course_id, code, name, field_of_educatio
  ('int-unit-a', 'int-course-a', 'INTU1', 'Intake unit A', '040325', true, 80, 80, 32, 32, 16), ('int-unit-b', 'int-course-b', 'INTU2', 'Intake unit B', '040325', true, 80, 80, 32, 32, 16);
 -- a course goes live only with a tuition fee (TUITION-BEFORE-LIVE, 20261210160000)
 insert into public.course_fee_items(course_id, item_type, label, amount_cents) values ('int-course-a', 'tuition', 'Tuition', 1000000), ('int-course-b', 'tuition', 'Tuition', 1000000);
-update public.cms_courses set status = 'Published' where id in ('int-course-a', 'int-course-b');
+-- an operational course is Published and Active (the insert made it Draft and Inactive until its fees were set); SIGN-SENT-DRAFT-COURSE (20261214140000) refuses an Inactive (withdrawn) course at submission
+update public.cms_courses set status = 'Published', is_active = true where id in ('int-course-a', 'int-course-b');
 set local role authenticated;
 set local request.jwt.claim.sub = '33000000-0000-0000-0000-000000000002';
 select throws_ok(format($$select public.course_intakes_admin('save', 'int-course-a', null, '{"startDate":"%s"}')$$, current_date + 60), '42501', 'Intakes are created only by the course wizard.', 'INT-01: staff cannot add an intake outside the course wizard (20261121160000)');
@@ -1094,7 +1095,7 @@ reset role;
 insert into public.cms_courses(id, slug, code, name, status, tga_field_of_education_code, tga_anzsco_code, tga_qualification_level) values ('int-course-c', 'int-course-c', 'INTC1', 'Intake course C', 'Published', '0803', '511111', 'Certificate III');
 -- a course Published before COURSE-PUBLISH-NEEDS-INTAKE (20261119152917; past rows are not re-checked): the fallback months still apply to it
 set local session_replication_role = replica;
-update public.cms_courses set status = 'Published' where id = 'int-course-c';
+update public.cms_courses set status = 'Published', is_active = true where id = 'int-course-c'; -- operational (SIGN-SENT-DRAFT-COURSE refuses an Inactive course)
 set local session_replication_role = origin;
 insert into public.enrollment_applications(id, reference, agency_id, assigned_agent_id, status, data, student_id) values
  ('43000000-0000-0000-0000-0000000000a2', 'APP-INT-0002', '13000000-0000-0000-0000-0000000000a1', '23000000-0000-0000-0000-0000000000a1', 'draft', '{}', '73000000-0000-0000-0000-0000000000a1');

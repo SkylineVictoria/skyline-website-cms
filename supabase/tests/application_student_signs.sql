@@ -3,7 +3,7 @@ begin;
 do $hosted_guard$ begin if (select system_identifier from pg_control_system()) = 7692130048193495360 and coalesce(current_setting('skyline.allow_hosted', true), '') <> 'on' then raise exception 'Refusing to run a test suite on the hosted project (xcpydisstlvtvcsqnjob); set skyline.allow_hosted = on to override.'; end if; end $hosted_guard$;
 -- APPLICATION-STUDENT-SIGNS (20261125190517): agent fills, only the student (and, under 18, a parent / guardian) signs and submits.
 -- Synthetic fixtures, rolled back. Run: node scripts/lab/staff-lab.mjs sql
-select plan(300);
+select plan(302);
 
 -- Invitation settings as published on hosted (the lab has none); everything else reads the real rules.
 alter function public.business_rule_evaluate(text, text, jsonb) rename to business_rule_evaluate_t0;
@@ -930,5 +930,19 @@ reset role;
 select is((select (details ->> 'first_name') || '|' || (details ->> 'middle_name') || '|' || (details ->> 'last_name') from public.enrollment_students where id = 'd5100000-0000-0000-0000-00000000000d')
   || '|' || (select detail ->> 'reason' from public.portal_audit_log where action = 'student_name_corrected' and target_id = 'd5100000-0000-0000-0000-00000000000d'),
   'Meera|Devi|Zzrao-Iyer|USI Registry match (the name on the USI account)', 'NAME-AUTO first / family name verified, Devi kept as Middle name, logged as a name correction');
+-- AGREE-ALL-TICKS (owner 2026-12-14, 20261214140000): each declaration is its own consent row with when and how it was ticked
+reset role;
+create temp table tick_ids as select skyline_private.record_declarations('e5100000-0000-0000-0000-000000000002',
+    pg_temp.decl() || jsonb_build_object('__ticks', jsonb_build_object(
+      'esos_written_agreement', jsonb_build_object('at', clock_timestamp() - interval '2 minutes', 'via', 'agree_all'),
+      'ncver_privacy_declaration', jsonb_build_object('at', clock_timestamp() - interval '2 minutes', 'via', 'agree_all'),
+      'usi_permission', jsonb_build_object('at', clock_timestamp() + interval '1 day', 'via', 'staff'))),
+    'student', 'b5100000-0000-0000-0000-000000000002', 'Adult Signs', null, null) ids;
+select is((select string_agg(c.declaration_key || ':' || coalesce(c.tick_method, '-') || ':' || (c.ticked_at is not null)::text || ':' || c.signer_role, ',' order by c.declaration_key)
+  from public.enrollment_application_consents c where c.id in (select (x #>> '{}')::uuid from tick_ids, jsonb_array_elements(tick_ids.ids) x)),
+  'esos_written_agreement:agree_all:true:student,ncver_privacy_declaration:agree_all:true:student,usi_permission:-:false:student',
+  'AGREE-ALL-TICKS each declaration its own row, by the student, with its time and agree_all; a future time or unknown method is not kept');
+select throws_ok($$insert into public.enrollment_application_consents(application_id, method, declaration_key, signer_role, tick_method)
+  values ('e5100000-0000-0000-0000-000000000002', 'electronic', 'usi_permission', 'student', 'staff')$$, '23514', null, 'AGREE-ALL-TICKS only individual / agree_all is stored');
 select * from finish();
 rollback;

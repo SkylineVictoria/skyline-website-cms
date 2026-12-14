@@ -10786,5 +10786,35 @@
     "fingerprints": [
       "fbf7a59a1692df34d56b87816a12c35e81abcd43866051eae1966a4ea7bdf737"
     ]
+  },
+  {
+    "type": "technical",
+    "id": "sign-sent-draft-course",
+    "reason": "SIGN-SENT-DRAFT-COURSE + AGREE-ALL-TICKS (20261214140000): function bodies copied from hosted (application_intake_problem, portal_validate_submission, portal_save_draft_v2, record_declarations) with the Published checks replaced by application_course_closed (deleted / withdrawn / paused course) and the tick time / method stored; no configurable value",
+    "fingerprints": [
+      "d1437f9b0b5f971d4f7ecb9d40ff56c0a61d8ac3d2519fc4d3f11021aa31bbf3",
+      "203f6b5b02c23fb5addba64cb4e224944bcde82562447e6ff15db9f98e0c54a6",
+      "b7a89cdfdcec05f6616a74fe18b8e85515fbb128d0aa38464ea1fe6d3e321f9c",
+      "fe24e7cf987c1610d3ceb09cc49eb065134f9e28445b0142e0854259d6f947d0",
+      "9b144f6292a765b6f254dd3a8e79e40c771e2e96c01a09664d1cfaa009902047",
+      "28a270829da3e7936cd09078244d42323466ad9781e0f5174d03fffbc1a6b845",
+      "6f6926ac833635dca4c867d8c41b17347e7c24d5cf14fc0d0440041c67da0f45",
+      "4c3e106d394f9a239faf3b1237f615740fe3521b7f24ccd44f2f944bd49888a9",
+      "d93303b4c5bd7b1ade5cb14cc8ee42a892e9793118c6c9cbd474efdf1d4c5370",
+      "41398c57c438d83bbad67564a64070e7af462db12c6fc302fa9c4fa0304bfb8e",
+      "3ecd3bcc1727893ca14a66f1c12efed3956d97c39961897e31977d2f80d0384b",
+      "db30a08bc4ae9006181814c551578694a1a42fb361e85e660b15ee7ac44deb8b",
+      "a9dba389d7244460388d5cce85eea2ef24e04abf1e7c9abc223c1191395b87f3",
+      "9459197a56335ce980229b66e0702fa24e96e74d22158f14840d1fbd49e1cdf1",
+      "3cb2dbcb9c68f4faa3541803a418d0ee4abcec60cf3787ad3fbaa53afe0ebc93",
+      "8452ec4cb6ce4362ee7083a1c4e94fbf80a615f238ddb4357f6fe446be213050",
+      "4399d0a5bb19f2fbeeabd9185ca417db6980a672731d76ab7982e8eed436bfdd",
+      "95bd4c5a1bdce89b8d36e0a8df54a051e5baf42195ed32325508c2ad00230574",
+      "ae6b99fa4f206edfb9325d6533e4c21494176c623408f996daa5360b5ba3c01b",
+      "e00bacf17fb4ec22ead696fb31ef7cc5aaa218049896ace0e1fbabccb2541f5c",
+      "e7f4ae2d4bd40a44fea697d51a4aecef8adbe1ec1a9b58cf16000bd772dba41e",
+      "abd738cabafaf8a0bb9128beee0ab9732ad6521e0b4703043e08f0f4002a8349",
+      "d5e7f41a6ceee1dde6df7d17bf951d2646934ca662b97198d41f03bdb46a7bee"
+    ]
   }
 ]

@@ -11016,5 +11016,16 @@
       "b90bf18198fb9bd3340a0a7c222dda46e851e8dc28831326ab0244c40ce621c1",
       "1889467904fe5f4ec5be55c6fb55961165769969d38fa59aa37529477bfb710e"
     ]
+  },
+  {
+    "type": "technical",
+    "id": "assign-new-or-existing",
+    "reason": "ASSIGN-NEW-OR-EXISTING (owner 2026-12-14): per-student choice new / existing batch on the Assign batch card, the batch schedule list; display and the admin's choice, the database places",
+    "fingerprints": [
+      "1321ee2c644dde51d37f1234f128f12ac16125f089e1c6c7c2a34fc519c85964",
+      "2579e52336bea780db45548b347eb792b18431cd0f485f68e8ad70066e2c39fb",
+      "56eec57853939c10cc9d46eb05297ba91f833c5b48469a6c5a83d14d53b72b20",
+      "caa07ea0171fc28aad82fe331300be14889c5724068dcf8d239f80509c8d0fbf"
+    ]
   }
 ]

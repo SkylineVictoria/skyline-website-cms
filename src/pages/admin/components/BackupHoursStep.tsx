@@ -1,92 +1,126 @@
-// BACKUP-CLASSES (owner 2026-12-14: "lets ask here for backup hrs when needed"; "when we are taking hrs for room and trainer we ask for
-// backup class hrs so no issue and we settle down those hrs"; "u can create new screen and ask"): the Add to batch step "Backup hours".
-// A unit the weekly class times leave short (a public holiday or break on a class day) gets backup classes here: a day inside its dates
-// (holidays and breaks left out), a 4 h block, its trainer and room. They are saved with the batch as one-off classes of that unit.
-// rule-policy: technical backup-classes 2026-12-14 owner (BACKUP-CLASSES): 4 h blocks as the week grid; the database checks each class; no configurable value.
-import type { BackupClass, ResOpt, ShortUnit } from "@/pages/admin/lib/placement";
+// BACKUP-CLASSES (owner 2026-12-14: "lets ask here for backup hrs when needed"; "u can create new screen and ask"): the Add to batch step
+// "Backup hours". A unit the weekly class times leave short (a public holiday or break on a class day) gets backup classes here.
+// PREREQ-BACKUP-RULE (owner 2026-12-14: "Remove room and trainer and in backup give me same view as other prereq and regular weekly and ask
+// for apply this for all upcoming holiday weeks or one at time"; "if one day is missing 2 day or 3 days"): the same day x block grid as the
+// weekly class picker, no room / trainer (the batch's own are used). PreReq: "Every holiday week" = backup slots kept on the PreReq batch and
+// used, in order, for every week of its runs that loses class days (this run and later ones); "One week at a time" = a grid per holiday week.
+// rule-policy: technical prereq-backup-rule 2026-12-14 owner (PREREQ-BACKUP-RULE): 4 h blocks as the week grid; the database checks each class; no configurable value.
+import { addDays, BACKUP_BLOCK_H as BLOCK_H, backupSide as sideOf, lostWeeks, mondayOf, overlaps, rulePreview, type BackupClass, type BackupMode, type BackupRule, type ClassRow, type ShortUnit } from "@/pages/admin/lib/placement";
 
+type Side = "regular" | "prerequisite";
 const BLOCKS = [{ label: "Morning", start: "09:00", end: "13:00" }, { label: "Afternoon", start: "13:00", end: "17:00" }, { label: "Evening", start: "17:00", end: "21:00" }];
-import { BACKUP_BLOCK_H as BLOCK_H } from "@/pages/admin/lib/placement";
-const day = (d: string) => new Date(`${d}T00:00:00Z`).toLocaleDateString("en-AU", { weekday: "short", day: "numeric", month: "short", year: "numeric", timeZone: "UTC" });
-const daysIn = (u: ShortUnit, today: string) => {
-  const out: string[] = [];
-  for (let t = Date.parse(`${u.from}T00:00:00Z`); t <= Date.parse(`${u.to}T00:00:00Z`); t += 86400000) {
-    const d = new Date(t).toISOString().slice(0, 10);
-    if (d >= today && !u.offDays.includes(d)) out.push(d);
-  }
-  return out;
-};
-
-const iso = (t: number) => new Date(t).toISOString().slice(0, 10);
-const mondayOf = (d: string) => { const t = Date.parse(`${d}T00:00:00Z`); return iso(t - ((new Date(t).getUTCDay() + 6) % 7) * 86400000); };
-const addDays = (d: string, n: number) => iso(Date.parse(`${d}T00:00:00Z`) + n * 86400000);
+const WD = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
 const shortDay = (d: string) => new Date(`${d}T00:00:00Z`).toLocaleDateString("en-AU", { weekday: "short", day: "numeric", month: "short", timeZone: "UTC" });
 
-export default function BackupHoursStep({ short, value, onChange, staff, today, checking, error, weekdays, dayHours }: { short: ShortUnit[]; value: BackupClass[];
-  weekdays: Record<"regular" | "prerequisite", number[]>;
-  /** PREREQ-BACKUP-WEEKS: class hours of one class day (the week's hours / its days), to show the hours a week lost. */
-  dayHours?: Record<"regular" | "prerequisite", number>;
-  onChange: (v: BackupClass[]) => void; staff: Record<"regular" | "prerequisite", { trainers: ResOpt[]; rooms: ResOpt[]; trainer: string; room: string }>;
+export default function BackupHoursStep({ short, value, onChange, mode, onMode, rule, onRule, classRows, staff, today, checking, error }: {
+  short: ShortUnit[]; value: BackupClass[]; onChange: (v: BackupClass[]) => void;
+  mode: BackupMode; onMode: (m: BackupMode) => void; rule: BackupRule; onRule: (r: BackupRule) => void;
+  /** the weekly class times of each side (class cells are not offered) */
+  classRows: Record<Side, ClassRow[]>;
+  /** the batch's trainer / room per side, used for one-off backups (none is asked) */
+  staff: Record<Side, { trainer: string; room: string }>;
   today: string; checking: boolean; error: string }) {
-  const sel = "block w-full min-w-0 rounded-lg border border-background-300 bg-white px-2 py-1.5 text-sm";
-  const units = short.filter((u, i) => short.findIndex((x) => x.code === u.code && x.type === u.type) === i);
-  const wkH = (u: ShortUnit) => dayHours?.[u.type === "prerequisite" ? "prerequisite" : "regular"] || BLOCK_H;
-  const rowsOf = (code: string) => value.map((b, i) => ({ b, i })).filter((x) => x.b.code === code);
-  const setRow = (i: number, patch: Partial<BackupClass>) => onChange(value.map((b, k) => (k === i ? { ...b, ...patch } : b)));
-  const add = (u: ShortUnit, date?: string) => {
-    const s = staff[u.type === "prerequisite" ? "prerequisite" : "regular"];
-    onChange([...value, { code: u.code, date: date ?? daysIn(u, today)[0] ?? "", start: BLOCKS[0].start, end: BLOCKS[0].end, trainerId: s.trainer, roomId: s.room }]);
+  const sides = (["prerequisite", "regular"] as Side[]).filter((s) => short.some((u) => sideOf(u) === s));
+  const cell = "flex h-9 w-full items-center justify-center rounded-md border text-[10px] font-semibold";
+
+  // a dated grid of one week: tap a free block to add a backup for the first unit still short, tap again to remove it
+  const weekGrid = (side: Side, units: ShortUnit[], w: string) => {
+    const rows = classRows[side];
+    const off = new Set(units.flatMap((u) => u.offDays));
+    const toggle = (date: string, b: { start: string; end: string }) => {
+      const i = value.findIndex((x) => x.date === date && x.start === b.start && units.some((u) => u.code === x.code));
+      if (i >= 0) { onChange(value.filter((_x, k) => k !== i)); return; }
+      const inRange = units.filter((u) => date >= u.from && date <= u.to);
+      const u = inRange.find((x) => value.filter((y) => y.code === x.code).length * BLOCK_H < x.hours) ?? inRange[0];
+      if (!u) return;
+      onChange([...value, { code: u.code, date, start: b.start, end: b.end, trainerId: staff[side].trainer, roomId: staff[side].room }]);
+    };
+    return <div className="grid grid-cols-[4.5rem_repeat(7,minmax(0,1fr))] gap-1" data-testid="placement-backup-grid">
+      <span />
+      {WD.map((d, i) => { const date = addDays(w, i); return <span key={d} className={`text-center text-[10px] font-semibold ${off.has(date) ? "text-amber-700" : "text-foreground-600"}`}>{d}<br />{date.slice(8)}</span>; })}
+      {BLOCKS.map((b) => <div key={b.start} className="contents">
+        <span className="self-center text-[10px] font-semibold text-foreground-600">{b.label}<br /><span className="font-normal">{b.start}–{b.end}</span></span>
+        {WD.map((_d, i) => {
+          const date = addDays(w, i), wd = i + 1;
+          const picked = value.find((x) => x.date === date && x.start === b.start && units.some((u) => u.code === x.code));
+          const inRange = units.some((u) => date >= u.from && date <= u.to);
+          const why = off.has(date) ? "Holiday" : overlaps(rows, wd, b) ? "Class" : date < today || !inRange ? "–" : "";
+          return <button key={wd} type="button" disabled={!!why && !picked} onClick={() => toggle(date, b)} data-testid="placement-backup-cell"
+            title={why === "Holiday" ? "Public holiday or break" : why === "Class" ? "A class of the batch" : picked ? `Backup: ${picked.code} (tap to remove)` : "Add a backup class here"}
+            className={`${cell} ${picked ? "border-emerald-500 bg-emerald-500 text-white" : why === "Holiday" ? "border-amber-200 bg-amber-50 text-amber-700" : why === "Class" ? "border-background-200 bg-background-100 text-foreground-400" : why ? "border-background-100 bg-background-50 text-foreground-300" : "border-background-300 bg-white text-foreground-400 hover:border-primary-400"}`}>
+            {picked ? <i className="ri-check-line text-sm" aria-hidden="true" /> : why === "Holiday" ? <i className="ri-calendar-close-line text-sm" aria-hidden="true" /> : why === "Class" ? <i className="ri-book-open-line text-sm" aria-hidden="true" /> : why ? "" : "+"}
+            <span className="sr-only">{picked ? `Backup ${picked.code}` : why || "Free"}</span></button>;
+        })}
+      </div>)}
+    </div>;
   };
+
+  // the slots grid (no dates): tap blocks in the order they should be used; class blocks are not offered
+  const ruleGrid = (rows: ClassRow[]) => {
+    const at = (wd: number, b: { start: string }) => rule.slots.findIndex((s) => s.weekday === wd && s.start === b.start);
+    const toggle = (wd: number, b: { start: string; end: string }) => {
+      const i = at(wd, b);
+      onRule({ slots: i >= 0 ? rule.slots.filter((_s, k) => k !== i) : [...rule.slots, { weekday: wd, start: b.start, end: b.end }] });
+    };
+    return <div className="grid grid-cols-[4.5rem_repeat(7,minmax(0,1fr))] gap-1" data-testid="placement-backup-rule-grid">
+      <span />{WD.map((d) => <span key={d} className="text-center text-[10px] font-semibold text-foreground-600">{d}</span>)}
+      {BLOCKS.map((b) => <div key={b.start} className="contents">
+        <span className="self-center text-[10px] font-semibold text-foreground-600">{b.label}<br /><span className="font-normal">{b.start}–{b.end}</span></span>
+        {WD.map((_d, i) => {
+          const wd = i + 1, k = at(wd, b), isClass = overlaps(rows, wd, b);
+          return <button key={wd} type="button" disabled={isClass} onClick={() => toggle(wd, b)} data-testid="placement-backup-slot"
+            title={isClass ? "A class of the batch" : k >= 0 ? `Backup slot ${k + 1} (tap to remove)` : "Use this block for backups"}
+            className={`${cell} ${k >= 0 ? "border-emerald-500 bg-emerald-500 text-white" : isClass ? "border-background-200 bg-background-100 text-foreground-400" : "border-background-300 bg-white text-foreground-400 hover:border-primary-400"}`}>
+            {k >= 0 ? k + 1 : isClass ? <i className="ri-book-open-line text-sm" aria-hidden="true" /> : "+"}<span className="sr-only">{isClass ? "Class" : ""}</span></button>;
+        })}
+      </div>)}
+    </div>;
+  };
+
   return <section className="space-y-3" data-testid="placement-backup">
     <p className="rounded-lg border border-amber-300 bg-amber-50 px-3 py-2 text-xs text-amber-950">
-      Some units lose class days to public holidays or breaks. Add backup classes so each unit still gets its hours; Next stays grey until every unit is covered.</p>
+      Some units lose class days to public holidays or breaks. Pick backup blocks so each unit still gets its hours; the batch&rsquo;s own trainer and room are used. Next stays grey until every unit is covered.
+      <span className="mt-1 block text-[11px]"><i className="ri-calendar-close-line" aria-hidden="true" /> holiday / break · <i className="ri-book-open-line" aria-hidden="true" /> a class of the batch · <i className="ri-check-line" aria-hidden="true" /> backup</span></p>
     {error ? <p role="alert" className="rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-xs text-red-800">{error}</p> : null}
-    {units.map((u) => {
-      const rows = rowsOf(u.code), got = rows.length * BLOCK_H, ok = got >= u.hours, s = staff[u.type === "prerequisite" ? "prerequisite" : "regular"];
-      const days = daysIn(u, today);
-      // where the hours go: class days of the week that fall on a holiday / break inside the unit's dates
-      const wd = weekdays[u.type === "prerequisite" ? "prerequisite" : "regular"];
-      const lost = u.offDays.filter((d) => d >= u.from && d <= u.to && wd.includes(((new Date(`${d}T00:00:00Z`).getUTCDay() + 6) % 7) + 1));
-      const rowEl = ({ b, i }: { b: BackupClass; i: number }) => <div key={i} className="grid grid-cols-[minmax(0,1.3fr)_minmax(0,1fr)_minmax(0,1fr)_minmax(0,1fr)_auto] items-center gap-1.5" data-testid="placement-backup-row">
-          <select className={sel} value={b.date} aria-label="Day" onChange={(e) => setRow(i, { date: e.target.value })}>
-            {!b.date ? <option value="">Pick a day</option> : null}{days.map((d) => <option key={d} value={d}>{day(d)}</option>)}</select>
-          <select className={sel} value={b.start} aria-label="Block" onChange={(e) => { const k = BLOCKS.find((x) => x.start === e.target.value) ?? BLOCKS[0]; setRow(i, { start: k.start, end: k.end }); }}>
-            {BLOCKS.map((k) => <option key={k.start} value={k.start}>{k.label} {k.start}–{k.end}</option>)}</select>
-          <select className={sel} value={b.trainerId} aria-label="Trainer" onChange={(e) => setRow(i, { trainerId: e.target.value })}>
-            {!b.trainerId ? <option value="">Trainer</option> : null}{s.trainers.map((t) => <option key={t.id} value={t.id}>{t.name}</option>)}</select>
-          <select className={sel} value={b.roomId} aria-label="Room" onChange={(e) => setRow(i, { roomId: e.target.value })}>
-            {!b.roomId ? <option value="">Room</option> : null}{s.rooms.map((r) => <option key={r.id} value={r.id}>{r.name}</option>)}</select>
-          <button type="button" onClick={() => onChange(value.filter((_x, k) => k !== i))} className="rounded p-1 text-foreground-500 hover:bg-background-100" aria-label="Remove this backup class">
-            <i className="ri-close-line" aria-hidden="true" /></button>
-        </div>;
-      // the weeks that changed: a class day lost, or a backup class in it
-      const weeks = [...new Set([...lost, ...rows.map((x) => x.b.date).filter(Boolean)].map(mondayOf))].sort();
-      return <div key={`${u.type}${u.code}`} className={`space-y-2 rounded-xl border p-3 ${ok ? "border-emerald-300 bg-emerald-50/40" : "border-amber-300 bg-white"}`} data-testid="placement-backup-unit">
-        <p className="flex flex-wrap items-center gap-1.5 text-sm"><span className={`rounded px-1.5 text-[11px] font-semibold ${u.type === "prerequisite" ? "bg-sky-100 text-sky-900" : "bg-primary-100 text-primary-900"}`}>{u.type === "prerequisite" ? "PreReq" : "Regular"}</span>
-          <b className="text-foreground-950">{u.code}</b><span className="text-foreground-700">· {u.hours} h short · {day(u.from)} – {day(u.to)}</span>
-          <span className={`ml-auto rounded-full px-2 py-0.5 text-xs font-bold ${ok ? "bg-emerald-100 text-emerald-800" : "bg-amber-100 text-amber-900"}`}>{got} of {u.hours} h</span></p>
-        <p className="text-xs text-foreground-700" data-testid="placement-backup-lost">{lost.length ? <>Classes lost to public holidays / breaks: <b>{lost.map(day).join(", ")}</b></> : "The weekly class times give it fewer hours than it needs inside its dates."}</p>
-        {/* PREREQ-BACKUP-WEEKS (owner 2026-12-14: "show all weeks where change happened so admin can change here"): each Monday-Sunday week
-            that loses a class day or holds a backup class, with its backups; a backup can be added, moved or removed in its week. */}
-        {/* // rule-policy: technical prereq-backup-weeks 2026-12-14 owner (PREREQ-BACKUP-WEEKS): changed weeks listed with their backups; the database checks each class; no configurable value. */}
-        <div className="space-y-2" data-testid="placement-backup-weeks">
-          {weeks.map((w) => {
-            const wLost = lost.filter((d) => d >= w && d <= addDays(w, 6)), wRows = rows.filter((x) => x.b.date >= w && x.b.date <= addDays(w, 6));
-            const wDays = days.filter((d) => d >= w && d <= addDays(w, 6));
-            return <div key={w} className="rounded-lg border border-background-200 bg-white p-2" data-testid="placement-backup-week">
-              <p className="flex flex-wrap items-center gap-x-2 gap-y-1 text-xs"><b className="text-foreground-900">Week {shortDay(w)} – {shortDay(addDays(w, 6))}</b>
-                {wLost.length ? <span className="rounded-full bg-amber-100 px-2 font-semibold text-amber-900">Lost {wLost.map(shortDay).join(", ")} ({wLost.length * wkH(u)} h)</span> : null}
-                {wRows.length ? <span className="rounded-full bg-emerald-100 px-2 font-semibold text-emerald-800">Backup {wRows.length * BLOCK_H} h</span> : null}
-                <button type="button" disabled={!wDays.length} onClick={() => add(u, wDays[0])} className="ml-auto font-semibold text-primary-700 hover:underline disabled:opacity-50" data-testid="placement-backup-week-add">
-                  <i className="ri-add-line mr-0.5" aria-hidden="true" />{wDays.length ? "Add a backup this week" : "No free day this week"}</button></p>
-              {wRows.length ? <div className="mt-2 space-y-1.5">{wRows.map(rowEl)}</div> : null}
-            </div>; })}
-          {rows.filter((x) => !x.b.date).map(rowEl)}
-        </div>
-        <button type="button" disabled={!days.length} onClick={() => add(u)} className="text-xs font-semibold text-primary-700 hover:underline disabled:opacity-50" data-testid="placement-backup-add">
-          <i className="ri-add-line mr-0.5" aria-hidden="true" />{days.length ? "Add a backup class" : "No class day left inside its dates"}</button>
-      </div>; })}
+    {sides.map((side) => {
+      const units = short.filter((u) => sideOf(u) === side), rows = classRows[side];
+      const weeks = lostWeeks(units, rows);
+      const allMode = side === "prerequisite" && mode === "all";
+      const preview = allMode ? rulePreview(units, rows, rule, today) : [];
+      return <div key={side} className="space-y-2 rounded-xl border border-background-200 bg-white p-3" data-testid="placement-backup-side">
+        <p className="flex flex-wrap items-center gap-1.5 text-sm">
+          <span className={`rounded px-1.5 text-[11px] font-semibold ${side === "prerequisite" ? "bg-sky-100 text-sky-900" : "bg-primary-100 text-primary-900"}`}>{side === "prerequisite" ? "PreReq" : "Regular"}</span>
+          {units.map((u) => { const got = allMode ? 0 : value.filter((b) => b.code === u.code).length * BLOCK_H;
+            return <span key={u.code} className="text-foreground-800"><b>{u.code}</b> {u.hours} h short{allMode ? "" : ` · ${Math.min(got, u.hours)} of ${u.hours} h picked`}</span>; })}
+        </p>
+        {side === "prerequisite" ? <fieldset className="flex flex-wrap gap-2 text-xs" data-testid="placement-backup-mode">
+          <legend className="sr-only">Apply the backup blocks to</legend>
+          {([["all", "Every holiday week (this run and the batch's later runs)"], ["one", "One week at a time"]] as [BackupMode, string][]).map(([m, label]) =>
+            <label key={m} className={`flex cursor-pointer items-center gap-1.5 rounded-full border px-3 py-1.5 font-semibold ${mode === m ? "border-primary-500 bg-primary-50 text-primary-800" : "border-background-300 text-foreground-700"}`}>
+              <input type="radio" name="backup-mode" checked={mode === m} onChange={() => onMode(m)} className="accent-primary-600" />{label}</label>)}
+        </fieldset> : null}
+        {allMode ? <>
+          <p className="text-xs text-foreground-700">Tap the blocks to use, in order (1 first). Each week that loses class days takes as many as it lost (1, 2 or 3 days); a block on a holiday is skipped and the next one used. Kept on the PreReq batch for its later runs.</p>
+          {ruleGrid(rows)}
+          <ul className="space-y-1 text-xs" data-testid="placement-backup-weeks">
+            {preview.map((wk) => <li key={wk.w} className={`rounded-lg border px-2 py-1.5 ${wk.left > 0 ? "border-amber-300 bg-amber-50" : "border-emerald-200 bg-emerald-50/60"}`} data-testid="placement-backup-week">
+              <b>Week {shortDay(wk.w)} – {shortDay(addDays(wk.w, 6))}</b> · lost {wk.lost.map(shortDay).join(", ")} ({wk.hours} h)
+              {wk.picks.length ? <> → {wk.picks.map((p) => `${shortDay(p.date)} ${p.start}–${p.end}`).join(", ")}</> : null}
+              {wk.left > 0 ? <span className="font-semibold text-amber-900"> · {wk.left} h still to place: add more blocks</span> : null}</li>)}
+          </ul>
+        </> : <div className="space-y-2" data-testid="placement-backup-weeks">
+          {weeks.map((wk) => <div key={wk.w} className="rounded-lg border border-background-200 p-2" data-testid="placement-backup-week">
+            <p className="mb-1.5 flex flex-wrap items-center gap-x-2 gap-y-1 text-xs"><b className="text-foreground-900">Week {shortDay(wk.w)} – {shortDay(addDays(wk.w, 6))}</b>
+              <span className="rounded-full bg-amber-100 px-2 font-semibold text-amber-900">Lost {wk.lost.map(shortDay).join(", ")} ({wk.hours} h)</span>
+              {(() => { const n = value.filter((b) => b.date >= wk.w && b.date <= addDays(wk.w, 6) && units.some((u) => u.code === b.code)).length;
+                return n ? <span className="rounded-full bg-emerald-100 px-2 font-semibold text-emerald-800">Backup {n * BLOCK_H} h</span> : null; })()}</p>
+            {weekGrid(side, units, wk.w)}
+          </div>)}
+          {!weeks.length ? <p className="text-xs text-foreground-700">The weekly class times give it fewer hours than it needs inside its dates: pick blocks below.</p> : null}
+          {!weeks.length ? units.slice(0, 1).map((u) => <div key={u.code}>{weekGrid(side, units, mondayOf(u.from > today ? u.from : today))}</div>) : null}
+        </div>}
+      </div>;
+    })}
     {checking ? <p className="text-xs text-foreground-500">Checking the hours…</p> : null}
   </section>;
 }
-

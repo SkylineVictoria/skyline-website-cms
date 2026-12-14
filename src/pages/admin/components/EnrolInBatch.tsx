@@ -20,9 +20,9 @@ import { usePlacement, prereqLine, resourcesMissing, stepsFor, type ResBlock, ty
 import { ConfirmStep, PrereqStep, ResourcesStep, StepPills, Timeline, UnitsStep } from "@/pages/admin/components/PlacementSteps";
 import NewBatchSlotGrid from "@/pages/admin/lms/NewBatchSlotGrid";
 import BackupHoursStep from "@/pages/admin/components/BackupHoursStep";
-import { backupCovered, type BackupClass, type PrereqRunHours, type ShortUnit } from "@/pages/admin/lib/placement";
+import { backupReady, pickOf, type BackupClass, type BackupMode, type BackupRule, type PrereqRunHours, type ShortUnit } from "@/pages/admin/lib/placement";
 import { useSideHours, weekJsonWithStaff, weekShort } from "@/pages/admin/lib/batchWeek";
-import { toMin, type WeekRow } from "@/pages/admin/lib/weekClasses";
+import type { WeekRow } from "@/pages/admin/lib/weekClasses";
 import PlacementSchedule, { type SchedUnit, type SchedWeekRow } from "@/pages/admin/components/PlacementSchedule";
 
 /** SCHEDULE-VIEW: a trainer / room name from a ResBlock (its day choices first). */
@@ -468,7 +468,10 @@ export default function EnrolInBatch({ studentId, onDone, onProfile, open: opene
   const [checkErr, setCheckErr] = useState("");
   // PREREQ-BACKUP-HOURS (owner 2026-12-14): the PreReq run's real hours from the trial run, shown on Confirm.
   const [preRun, setPreRun] = useState<PrereqRunHours | null>(null);
-  useEffect(() => { if (open) { setShort(null); setBackups([]); setCheckErr(""); setPreRun(null); } }, [open]);
+  // PREREQ-BACKUP-RULE (owner 2026-12-14): PreReq backups for every holiday week (slots kept on the batch) or one week at a time.
+  const [backupMode, setBackupMode] = useState<BackupMode>("all");
+  const [backupRule, setBackupRule] = useState<BackupRule>({ slots: [] });
+  useEffect(() => { if (open) { setShort(null); setBackups([]); setCheckErr(""); setPreRun(null); setBackupMode("all"); setBackupRule({ slots: [] }); } }, [open]);
   // CREATE-OR-ASSIGN (owner 2026-12-13): the Units / PreReq step of a batch made with this student is never left out (its week is picked there).
   // rule-policy: technical create-or-assign 2026-12-13 owner (CREATE-OR-ASSIGN): a new batch's week step always shows; no configurable value.
   const skipStep = (k: StepKey) => fromAssign && ((k === "course" && !!st && !st.missing.length && !usiBlock) || (k === "units" && !pl.plan?.newRegular && !!start?.regular && (!batches || (!!regBatch && (!manyRegs || regBatch === start?.batch)))) || (k === "prereq" && !pl.plan?.newPrereq && !!start?.prereq)
@@ -520,12 +523,14 @@ export default function EnrolInBatch({ studentId, onDone, onProfile, open: opene
     : stepAt === "units" ? !!pl.plan && (!batches || !!regBatch || !!pl.plan.newRegular) && !!pl.plan.regular.chosen && !pl.loading && !regWeekShort
     : stepAt === "resources" ? !!pl.plan && !pl.loading && !resourcesMissing(pl.plan, pl.choices) : !!pl.plan && !pl.loading;
 
-  // PREREQ-BACKUP-WEEKS: class hours of one class day of a week (to show the hours a week lost to a holiday)
-  const perDayH = (w: { weekday: number; start: string; end: string }[]) => {
-    const h = w.reduce((t, r) => t + Math.max(0, toMin(r.end) - toMin(r.start)) / 60, 0);
-    const n = new Set(w.map((r) => r.weekday)).size;
-    return n ? Math.round((h / n) * 10) / 10 : 0;
-  };
+  // PREREQ-BACKUP-RULE: the slots sent (every holiday week), or {slots: []} to drop a batch's slots when one week at a time is picked
+  const ruleNow = (): BackupRule | null => (backupMode === "all" ? (backupRule.slots.length ? backupRule : null) : preRun?.rule ? { slots: [] } : null);
+  const backupsNow = () => backups.filter((b) => backupMode === "one" || !short?.some((u) => u.code === b.code && u.type === "prerequisite"));
+  const classRows = () => ({
+    prerequisite: (preWeek.length ? preWeek : (pl.plan?.prereq.week ?? [])).map((w) => ({ weekday: w.weekday, start: w.start, end: w.end })),
+    regular: regWeek.length ? regWeek.map((w) => ({ weekday: w.weekday, start: w.start, end: w.end }))
+      : (batches?.regular.find((b) => b.id === (regBatch || pl.plan?.regular.batchId))?.week ?? []).map((w) => ({ weekday: w.weekday, start: w.startTime.slice(0, 5), end: w.endTime.slice(0, 5) })),
+  });
   const weeksNow = () => ({ regular: pl.plan?.newRegular ? weekJsonWithStaff(regWeek) : null, prereq: pl.plan?.newPrereq ? weekJsonWithStaff(preWeek) : null });
   const goNext = async () => {
     const nextKey = steps[stepIdx + 1]?.key;
@@ -535,9 +540,11 @@ export default function EnrolInBatch({ studentId, onDone, onProfile, open: opene
     if (!needCheck && nextKey === "backup") { setShort([]); setStepAt("confirm"); return; }
     if (!needCheck || (nextKey !== "backup" && nextKey !== "confirm" && stepAt !== "backup")) { if (nextKey) setStepAt(nextKey); return; }
     setBkChecking(true); setCheckErr("");
-    const r = await pl.check(weeksNow(), backups);
+    const r = await pl.check(weeksNow(), backupsNow(), undefined, ruleNow());
     setBkChecking(false);
     setPreRun(r.prereqRun);
+    // the PreReq batch already has backup slots: they are shown (and were used by the check)
+    if (r.prereqRun?.rule?.slots.length && !backupRule.slots.length) { setBackupRule(r.prereqRun.rule); setBackupMode("all"); }
     if (r.error) { setCheckErr(r.error); if (stepAt !== "backup") { setShort(r.short); setStepAt("confirm"); } return; }
     if (r.short.length) { setShort(r.short); setStepAt("backup"); return; }
     if (stepAt !== "backup") setShort([]);
@@ -547,7 +554,7 @@ export default function EnrolInBatch({ studentId, onDone, onProfile, open: opene
     if (!st || !side || why || st.missing.length || !pl.plan) return;
     setBusy(true); setError(""); setPaused("");
     // rule-policy: technical placement-dialog 2026-12-09 owner (PLACEMENT-DIALOG): one Save makes / joins the PreReq run, places the student and books the room / trainer; no configurable value.
-    const res = await pl.save(reason.trim(), overrideReason, weeksNow(), backups.filter((b) => short?.some((u) => u.code === b.code)));
+    const res = await pl.save(reason.trim(), overrideReason, weeksNow(), backupsNow().filter((b) => short?.some((u) => u.code === b.code)), ruleNow());
     setBusy(false);
     if ("error" in res) {
       const e = "raw" in res ? res.raw : null;
@@ -555,7 +562,7 @@ export default function EnrolInBatch({ studentId, onDone, onProfile, open: opene
       if (e && pausedRefusal(e)) { setPaused(pausedRefusal(e) ?? ""); return; }
       // BACKUP-CLASSES: a unit left short at save (any path) opens the Backup hours step with every short unit
       if (/hours short/.test(e?.message ?? res.error ?? "")) {
-        const c = await pl.check(weeksNow(), backups, overrideReason);
+        const c = await pl.check(weeksNow(), backupsNow(), overrideReason, ruleNow());
         setPreRun(c.prereqRun);
         if (c.short.length) { setShort(c.short); setStepAt("backup"); return; }
       }
@@ -596,7 +603,7 @@ export default function EnrolInBatch({ studentId, onDone, onProfile, open: opene
           <Button variant="outline" disabled={busy} onClick={() => (stepIdx > 0 && !done ? setStepAt(steps[stepIdx - (steps[stepIdx - 1].key === "backup" && backupIdle && stepIdx > 1 ? 2 : 1)].key) : setOpen(false))}>{done ? "Close" : stepIdx > 0 ? "Back" : "Cancel"}</Button>
           {done || !st || st.missing.length ? null : stepAt === "confirm"
             ? <Button disabled={busy || !!why || pl.loading || (!!pl.plan && !!resourcesMissing(pl.plan, pl.choices))} title={pl.plan ? resourcesMissing(pl.plan, pl.choices) || undefined : undefined} onClick={() => void submit()} data-testid="placement-save">{busy ? "Saving…" : pl.plan?.newBatch ? "Create batch and assign" : "Save placement"}</Button>
-            : <Button disabled={busy || bkChecking || !nextOk || (stepAt === "backup" && !!short && !backupCovered(short, backups))} onClick={() => void goNext()} data-testid="placement-next">{bkChecking ? "Checking…" : "Next"}</Button>}
+            : <Button disabled={busy || bkChecking || !nextOk || (stepAt === "backup" && !!short && !!pl.plan && !backupReady(short, backups, backupMode, backupRule, classRows(), pl.plan.today))} onClick={() => void goNext()} data-testid="placement-next">{bkChecking ? "Checking…" : "Next"}</Button>}
         </div>
       </div>}>
       {/* // rule-policy: technical enrol-in-batch 2026-12-03 owner (ENROL-IN-BATCH): enrol in a Regular / PreReq batch from the student page; wording and layout only, no configurable value. */}
@@ -701,13 +708,17 @@ export default function EnrolInBatch({ studentId, onDone, onProfile, open: opene
           </div>} /> : null}
           {pl.plan && stepAt === "resources" ? <ResourcesStep plan={pl.plan} busy={busy || pl.loading} choices={pl.choices} set={pl.set} weeks={{ regular: pl.plan.newRegular ? regWeek : batches?.regular.find((b) => b.id === (regBatch || pl.plan?.regular.batchId))?.week.map((w) => ({ weekday: w.weekday, start: w.startTime.slice(0, 5), end: w.endTime.slice(0, 5) })), prereq: pl.plan.newPrereq ? preWeek : undefined }}
             onDay={(side, weekday, start, kind, id) => (side === "regular" ? setRegWeek : setPreWeek)((w) => w.map((r) => (r.weekday === weekday && r.start === start ? { ...r, [kind]: id } : r)))} /> : null}
-          {pl.plan && stepAt === "backup" && short ? <BackupHoursStep weekdays={{ regular: regWeek.map((w) => w.weekday), prerequisite: preWeek.map((w) => w.weekday) }} dayHours={{ regular: perDayH(regWeek), prerequisite: perDayH(preWeek) }} short={short} value={backups} onChange={setBackups} today={pl.plan.today} checking={bkChecking} error={checkErr}
-            staff={{ regular: { trainers: pl.plan.regular.resources?.trainers ?? [], rooms: pl.plan.regular.resources?.rooms ?? [], trainer: regWeek.find((w) => w.trainerId)?.trainerId ?? "", room: regWeek.find((w) => w.roomId)?.roomId ?? "" },
-              prerequisite: { trainers: pl.plan.prereq.resources?.trainers ?? [], rooms: pl.plan.prereq.resources?.rooms ?? [], trainer: preWeek.find((w) => w.trainerId)?.trainerId ?? "", room: preWeek.find((w) => w.roomId)?.roomId ?? "" } }} /> : null}
-          {pl.plan && stepAt === "confirm" && backups.length ? <section className="rounded-xl border border-emerald-200 bg-emerald-50/50 p-3 text-xs" data-testid="confirm-backups">
-            <p className="mb-1 text-sm font-bold text-foreground-950">Backup classes ({backups.length})</p>
-            {backups.map((b, i) => <p key={i}><b>{b.code}</b> · {day(b.date)} {b.start}–{b.end} · {pl.plan?.regular.resources?.trainers.concat(pl.plan?.prereq.resources?.trainers ?? []).find((t) => t.id === b.trainerId)?.name ?? ""} · {pl.plan?.regular.resources?.rooms.concat(pl.plan?.prereq.resources?.rooms ?? []).find((r) => r.id === b.roomId)?.name ?? ""}</p>)}
-            <p className="mt-1 text-foreground-600">Saved as one-off classes of their unit (Batch › classes), counted in its hours.</p></section> : null}
+          {pl.plan && stepAt === "backup" && short ? <BackupHoursStep short={short} value={backups} onChange={setBackups} mode={backupMode} onMode={setBackupMode} rule={backupRule} onRule={setBackupRule}
+            classRows={classRows()} today={pl.plan.today} checking={bkChecking} error={checkErr}
+            staff={{ regular: { trainer: regWeek.find((w) => w.trainerId)?.trainerId || pickOf(pl.choices.regTrainer, pl.plan.regular.resources, "trainer") || pl.plan.regular.resources?.trainers[0]?.id || "",
+                room: regWeek.find((w) => w.roomId)?.roomId || pickOf(pl.choices.regRoom, pl.plan.regular.resources, "room") || pl.plan.regular.resources?.rooms[0]?.id || "" },
+              prerequisite: { trainer: preWeek.find((w) => w.trainerId)?.trainerId || pickOf(pl.choices.preTrainer, pl.plan.prereq.resources, "trainer") || pl.plan.prereq.resources?.trainers[0]?.id || "",
+                room: preWeek.find((w) => w.roomId)?.roomId || pickOf(pl.choices.preRoom, pl.plan.prereq.resources, "room") || pl.plan.prereq.resources?.rooms[0]?.id || "" } }} /> : null}
+          {pl.plan && stepAt === "confirm" && (backupsNow().length || ruleNow()?.slots.length) ? <section className="rounded-xl border border-emerald-200 bg-emerald-50/50 p-3 text-xs" data-testid="confirm-backups">
+            <p className="mb-1 text-sm font-bold text-foreground-950">Backup hours</p>
+            {ruleNow()?.slots.length ? <p data-testid="confirm-backup-rule">PreReq, every holiday week (this run and the batch&rsquo;s later runs): {ruleNow()?.slots.map((x, i) => `${i + 1}. ${["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"][x.weekday - 1]} ${x.start}–${x.end}`).join(" · ")}</p> : null}
+            {backupsNow().map((b, i) => <p key={i}><b>{b.code}</b> · {day(b.date)} {b.start}–{b.end}</p>)}
+            <p className="mt-1 text-foreground-600">Saved as one-off classes of their unit with the batch&rsquo;s trainer and room, counted in its hours (tag &ldquo;Backup&rdquo; on the batch calendar).</p></section> : null}
           {pl.plan && stepAt === "confirm" && checkErr ? <p role="alert" className="rounded-lg border border-red-200 bg-red-50 p-3 text-xs text-red-800">{checkErr}</p> : null}
           {pl.plan && stepAt === "confirm" ? <ConfirmStep plan={pl.plan} choices={pl.choices} courseLabel={`${course?.code ?? ""} · ${course?.name ?? ""} · ${cal === "coe" ? "CoE" : "VoE"}`} reason={reason} setReason={setReason} prereqRun={preRun} /> : null}
           {pl.loading && pl.plan && stepAt !== "course" ? <p className="text-xs text-foreground-500">Working it out again…</p> : null}

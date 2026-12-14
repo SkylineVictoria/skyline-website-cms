@@ -10687,5 +10687,13 @@
     "fingerprints": [
       "1d8faec23d0153c18c19ecba3d4cd1c88e7421fc0190ec235645ce77a2ce9130"
     ]
+  },
+  {
+    "type": "technical",
+    "id": "who-starts-when",
+    "reason": "WHO-STARTS-WHEN: shows placement_plan dates per PreReq start; display only",
+    "fingerprints": [
+      "54fd9368cd266c8895af37e540cd5ac74087ba0f4790c66178610f59ddd63ba0"
+    ]
   }
 ]

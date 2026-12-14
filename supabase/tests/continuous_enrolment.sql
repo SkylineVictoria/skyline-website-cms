@@ -4000,6 +4000,14 @@ begin
   exists (select 1 from public.class_sessions x join public.class_sessions c on c.batch_id = x.batch_id and c.session_date = x.session_date and c.end_time = x.start_time and not c.is_manual
           where x.batch_id = bR and x.is_manual and x.session_date = v_rs and x.trainer_id is not distinct from c.trainer_id and x.room_id is not distinct from c.room_id and x.trainer_id is not null),
   (select string_agg(x.start_time || ' ' || coalesce(x.trainer_id::text, '-') || ' ' || coalesce(x.room_id::text, '-'), ', ') from public.class_sessions x where x.batch_id = bR and x.session_date = v_rs));
+ -- BACKUP-CYCLES: the master calendar's cycles still to finish, each with its no-class days (the Backup hours step's cycle dropdown)
+ r := public.backup_cycle_weeks(cP, 'coe');
+ perform pg_temp.chk('prereq-backup-rule', 'Cycles: one row per master calendar cycle not over yet, with its no-class days (incl. the test holiday)',
+  jsonb_array_length(r) > 0
+  and jsonb_array_length(r) = (select count(*) from (select m.cycle from public.master_side_rows(cP, 'coe') m group by m.cycle having max(m.end_date) >= v_today) x)
+  and not exists (select 1 from jsonb_array_elements(r) e where e->'offDays' <> to_jsonb(coalesce(public.course_off_days(cP, (e->>'from')::date, (e->>'to')::date), '{}'::date[])))
+  and not exists (select 1 from jsonb_array_elements(r) e where v_hol between (e->>'from')::date and (e->>'to')::date and not (e->'offDays') ? v_hol::text),
+  left(r::text, 400));
  begin
   s := public.placement_save_backup(g, sb, null, null, null, null, null, null, null, null, 'PRB', null, null, null, '[]'::jsonb, jsonb_build_object('regular', jsonb_build_object('how', 'hours', 'extra', 6)));
   perform pg_temp.chk('prereq-backup-rule', 'Extra hours: more than 4 a day is refused', false, 'saved');

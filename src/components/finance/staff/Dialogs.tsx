@@ -39,7 +39,8 @@ export function NoteModal({ target, current, label, onClose, onDone }: {
 }
 
 /** COMMISSION-IN-PLANS (owner 2026-12-11): turn commission off (or back on) for this instalment, this and the later ones, or every unbatched one;
- *  CEO / RTO Manager, with a required reason and optional evidence. Logged in the plan's and the agency's history. */
+ *  CEO / RTO Manager, with a required reason and optional evidence. Logged in the plan's and the agency's history.
+ *  CEO-PLAN-CHANGES (client 2026-12-14): the CEO's switch applies at once; the RTO Manager's is sent to the CEO and applies when approved. */
 const COMMISSION_SCOPE: Record<CommissionScope, string> = {
   this: "This instalment only", later: "This and all later instalments", unbatched: "All unbatched instalments",
 };
@@ -51,6 +52,7 @@ export function CommissionModal({ plan, instalment, onClose, onDone }: { plan: S
   return <ActionModal title={`Commission ${enable ? "on" : "off"} · ${label}`} submit={enable ? "Turn commission on" : "Turn commission off"} ready={!missing} onClose={onClose}
     run={async () => {
       const r = await setInstalmentCommission(instalment.id, scope, enable, reason.trim(), evidence);
+      if (r.requested) { onDone(`Sent to the CEO for approval: commission stays ${on ? "on" : "off"} until the CEO approves.`); return ""; }
       onDone([`Commission ${enable ? "on" : "off"} for ${r.changed} instalment${r.changed === 1 ? "" : "s"}.`,
         r.skipped.length ? `Not changed: ${r.skipped.map((s) => `instalment ${s.seq} (${s.why})`).join(", ")}.` : "",
         r.batches.length ? `Draft commission batch recalculated: ${r.batches.map((b) => `${b.displayName}${b.status === "cancelled" ? " (nothing left: cancelled)" : ""}`).join(", ")}; it is sent to the agency again.` : ""].filter(Boolean).join(" "));
@@ -120,7 +122,8 @@ export function ChargeModal({ plan, onClose, onDone }: { plan: StaffPlan; onClos
   const [gst, setGst] = useState<"gst_free" | "inclusive">("gst_free"); const [feeType, setFeeType] = useState("other");
   const cents = parseMoney(amount);
   return <ActionModal title="Create invoice for a charge" submit="Create invoice" ready={Boolean(description.trim()) && cents !== null && cents >= 50 && Boolean(due)} onClose={onClose}
-    run={async () => { await createPlanCharge({ planId: plan.id, description: description.trim(), amountCents: cents!, dueDate: due, gst, feeType }); onDone("Invoice created."); return ""; }}>
+    run={async () => { const r = await createPlanCharge({ planId: plan.id, description: description.trim(), amountCents: cents!, dueDate: due, gst, feeType });
+      onDone(r.requested ? "Charge sent to the CEO for approval: it is added and invoiced when the CEO approves." : "Invoice created."); return ""; }}>
     <Field label="What it is for" required hint="For example: Replacement ID card"><TextInput value={description} maxLength={200} onChange={(e) => setDescription(e.target.value)} /></Field>
     <div className="grid gap-3 sm:grid-cols-2">
       <Field label="Amount" required><TextInput inputMode="decimal" value={amount} onChange={(e) => setAmount(e.target.value)} /></Field>

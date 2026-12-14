@@ -1,7 +1,8 @@
 // PAYMENT-CHARTS (owner 2026-12-09, chart 03): the plan's instalments as they stand: amount, invoice issue date, due date, status, invoice
 // number, paid and balance, with the invoice PDF, Email and Send reminder; the Accountant / Admin note of each instalment is staff only.
 // COMMISSION-IN-PLANS (owner 2026-12-11): each instalment's commission switch (staff only); the CEO / RTO Manager change it, an instalment
-// in a locked commission batch is greyed out (a variation corrects it).
+// in a locked commission batch is greyed out (a variation corrects it). CEO-PLAN-CHANGES (client 2026-12-14): the CEO's switch applies at
+// once, the RTO Manager's waits for the CEO; greyed out while another change to the plan waits for the CEO.
 import type { StaffInstalment, StaffPlan } from "@/lib/studentPayments";
 import { Badge } from "@/pages/admin/components/ui";
 import { INSTALMENT, day, linkButton, money } from "./format";
@@ -17,7 +18,8 @@ export default function InstalmentTable({ plan, busy, canRemind, canNote, onPdf,
     const c = plan.commission?.find((x) => x.id === i.id);
     if (!c) return <td className="pr-2 text-xs text-foreground-500">—</td>;
     const why = c.locked ? `In locked commission batch ${c.batch ?? ""}: correct it with a variation (Commissions › Variations).`
-      : !plan.commissionCanChange || !onCommission ? "Only the CEO or the RTO Manager can turn commission on or off." : undefined;
+      : !plan.commissionCanChange || !onCommission ? "Only the CEO (or the RTO Manager, with the CEO's approval) can turn commission on or off."
+      : plan.pendingChange ? `A change waits for the CEO (${plan.pendingChange.label.toLowerCase()}): the switch opens when the CEO decides.` : undefined;
     return <td className="whitespace-nowrap pr-2">
       <button type="button" role="switch" aria-checked={c.on} aria-label={`Commission ${c.on ? "on" : "off"}`} disabled={Boolean(why)} title={why ?? (c.on ? "Turn commission off" : "Turn commission on")}
         onClick={() => onCommission?.(i)} data-testid="payments-commission-toggle"

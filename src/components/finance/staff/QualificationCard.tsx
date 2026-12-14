@@ -5,7 +5,7 @@ import { useState } from "react";
 import { Badge, Button, Card } from "@/pages/admin/components/ui";
 import type { Invoice } from "@/pages/admin/lib/invoices";
 import {
-  downloadInvoice, emailStudentInvoice, sendInstalmentReminder, type FeeCharge, type FeeTypeOption, type RefundRequest, type StaffInstalment, type StaffQualification,
+  cancelPlanChange, downloadInvoice, emailStudentInvoice, sendInstalmentReminder, type FeeCharge, type FeeTypeOption, type RefundRequest, type StaffInstalment, type StaffQualification,
 } from "@/lib/studentPayments";
 import CreatePlan from "./CreatePlan";
 import DraftEditor from "./DraftEditor";
@@ -41,6 +41,9 @@ export default function QualificationCard({ q, studentId, can, feeTypes, invoice
   const ps = plan ? PLAN[plan.status] ?? { label: plan.status, tone: "muted" as const } : null;
   const live = plan && ["active", "on_hold", "completed"].includes(plan.status);
   const pending = plan?.variations.find((v) => v.status === "pending" || v.status === "returned") ?? null;
+  // CEO-PLAN-CHANGES (client 2026-12-14): one change waits for the CEO per plan; the other change buttons are greyed out until the CEO decides.
+  const waiting = plan?.pendingChange ?? null;
+  const waitWhy = waiting ? `A change waits for the CEO (${waiting.label.toLowerCase()}): new changes open when the CEO decides.` : undefined;
   const loo = q.loo;
   // With a plan: the plan's own invoices of this Qualification (with their kind); without one, the student's invoices of the same course.
   const ledger = ledgerInvoices(plan?.invoices, invoices, q.courseId);
@@ -57,11 +60,11 @@ export default function QualificationCard({ q, studentId, can, feeTypes, invoice
           plan ? `${plan.planName} · version ${plan.version}` : "", plan?.activatedAt ? `activated ${day(plan.activatedAt)}${plan.activatedBy ? ` by ${plan.activatedBy}` : ""}` : ""].filter(Boolean).join(" · ")}</p>
       </div>
       {!can.readOnly && !proposing ? <div className="flex flex-wrap gap-2">
-        {live && can.propose && !pending ? <Button size="sm" variant="outline" icon="ri-edit-line" onClick={() => setProposing(true)} data-testid="payments-propose">Propose change</Button> : null}
-        {plan && ["active", "on_hold"].includes(plan.status) && can.propose ? <Button size="sm" variant="outline" icon="ri-award-line" onClick={() => setDialog({ kind: "scholarship" })} data-testid="payments-add-scholarship">Add scholarship</Button> : null}
+        {live && can.propose && !pending ? <Button size="sm" variant="outline" icon="ri-edit-line" onClick={() => setProposing(true)} disabled={Boolean(waiting)} title={waitWhy} data-testid="payments-propose">Propose change</Button> : null}
+        {plan && ["active", "on_hold"].includes(plan.status) && can.propose ? <Button size="sm" variant="outline" icon="ri-award-line" onClick={() => setDialog({ kind: "scholarship" })} disabled={Boolean(waiting)} title={waitWhy} data-testid="payments-add-scholarship">Add scholarship</Button> : null}
         {can.recordPayment ? <Button size="sm" icon="ri-hand-coin-line" onClick={() => setDialog({ kind: "payment" })} data-testid="payments-record">Record payment</Button> : null}
         {live && can.editDraft && plan.status !== "completed" ? <Button size="sm" variant="outline" icon="ri-bank-line" onClick={() => setDialog({ kind: "bank" })}>{plan.bankTransferAllowed ? "Bank transfer: on" : "Allow bank transfer"}</Button> : null}
-        {live && can.editDraft ? <Button size="sm" variant="outline" icon="ri-file-add-line" onClick={() => setDialog({ kind: "charge" })}>Create invoice</Button> : null}
+        {live && can.editDraft ? <Button size="sm" variant="outline" icon="ri-file-add-line" onClick={() => setDialog({ kind: "charge" })} disabled={Boolean(waiting)} title={waitWhy}>Create invoice</Button> : null}
         {/* INITIAL-FEES part 2: Admin / RTO Manager add a library fee (invoiced at once) or a custom fee (RTO Manager / CEO approval). */}
         <span className="inline-flex flex-col items-start">
           <Button size="sm" variant="outline" icon="ri-price-tag-3-line" disabled={!can.raiseFee} title={can.raiseFee ? undefined : ADD_FEE_WHY}
@@ -73,6 +76,12 @@ export default function QualificationCard({ q, studentId, can, feeTypes, invoice
       </div> : null}
     </div>
     {message ? <p role="status" className="rounded-md bg-primary-50 p-2 text-sm text-primary-800">{message}</p> : null}
+    {waiting ? <div className="flex flex-wrap items-center justify-between gap-2 rounded-md border border-amber-200 bg-amber-50 p-2 text-sm text-amber-900" data-testid="payments-waiting-ceo">
+      <p><span className="font-semibold">Waiting for the CEO: {waiting.label}</span>{waiting.summary ? ` · ${waiting.summary}` : ""}
+        {` · asked by ${waiting.requestedBy ?? "staff"}, ${when(waiting.requestedAt)}. Nothing changes until the CEO approves; other changes open after the decision.`}</p>
+      {(waiting.kind === "commission" || waiting.kind === "charge") && !can.readOnly ? <Button size="sm" variant="outline" disabled={busy === "cancel-change"}
+        onClick={() => void act("cancel-change", () => cancelPlanChange(waiting.id), "Request cancelled.")} data-testid="payments-cancel-change">Cancel request</Button> : null}
+    </div> : null}
     {error ? <p role="alert" className="rounded-md border border-red-200 p-2 text-sm text-red-700">{error}</p> : null}
 
     <div className="rounded-lg border border-background-200 bg-background-100/60 p-3 text-sm" data-testid="payments-loo">
@@ -131,7 +140,7 @@ export default function QualificationCard({ q, studentId, can, feeTypes, invoice
 
     {dialog?.kind === "payment" ? <RecordPaymentModal q={q} studentId={studentId} onClose={() => setDialog(null)} onDone={done} /> : null}
     {dialog?.kind === "scholarship" && plan ? <ScholarshipForm planId={plan.id} enrolmentId={q.enrolmentId} title={q.courseCode ?? "Qualification"} onClose={() => setDialog(null)}
-      onDone={() => done("Scholarship sent for approval: the RTO Manager decides first, then the CEO. The plan changes when the CEO approves.")} /> : null}
+      onDone={() => done("Scholarship sent to the CEO for approval. The plan changes only when the CEO approves.")} /> : null}
     {dialog?.kind === "bank" && plan ?<BankTransferModal plan={plan} onClose={() => setDialog(null)} onDone={done} /> : null}
     {dialog?.kind === "charge" && plan ? <ChargeModal plan={plan} onClose={() => setDialog(null)} onDone={done} /> : null}
     {dialog?.kind === "fee" ? <RaiseFeeModal q={q} feeTypes={feeTypes} onClose={() => setDialog(null)} onDone={done} /> : null}

@@ -17,7 +17,7 @@ export default function ScholarshipsView({ roles }: { roles: RoleState }) {
   const list = useLoad(() => listScholarships(status), [status]);
   const can = useMemo(() => canFrom(roles.roles), [roles.roles]);
   return <div className="space-y-4" data-testid="finance-scholarships">
-    <p className="text-sm text-foreground-600">Scholarships reduce a student's unpaid tuition on their payment plan. They are added on the student's Fees &amp; payments, approved by the RTO Manager and then the CEO, and applied when the CEO approves: unpaid instalments are reduced or waived, invoiced ones get a credit note, and the student is emailed the scholarship letter.</p>
+    <p className="text-sm text-foreground-600">Scholarships reduce a student's unpaid tuition on their payment plan. They are added on the student's Fees &amp; payments, approved by the CEO, and applied when the CEO approves: unpaid instalments are reduced or waived, invoiced ones get a credit note, and the student is emailed the scholarship letter.</p>
     <div className="flex flex-wrap items-end gap-3 rounded-lg border border-background-300 bg-background-50 p-3">
       <Field label="Status"><Select value={status} onChange={(e) => setStatus(e.target.value)} data-testid="scholarships-status">
         <option value="">All</option>{Object.entries(SCHOLARSHIP_STATUS).map(([v, s]) => <option key={v} value={v}>{s.label}</option>)}</Select></Field>

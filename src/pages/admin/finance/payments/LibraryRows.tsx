@@ -48,7 +48,7 @@ export function LibraryRowsSection({ preview, error, start, onStart, rows, onRow
       {preview ? <p className="text-sm text-foreground-700">{rows.length} instalment{rows.length === 1 ? "" : "s"} · first due {day(rows[0]?.dueDate ?? preview.startDate)} (sample course start {day(start || preview.startDate)})
         {courseEndText(preview)}</p> : null}
       {commission !== undefined ? <p className={`text-sm ${commission ? "text-emerald-800" : "text-foreground-600"}`} data-testid="library-preview-commission">
-        Commission eligible: <strong>{commission ? "Yes" : "No"}</strong> · {commission ? "agency commission is earned on every instalment" : "no agency commission on these instalments"} (each student's plan copies this; the CEO or RTO Manager can change an instalment later).</p> : null}
+        Commission eligible: <strong>{commission ? "Yes" : "No"}</strong> · {commission ? "agency commission is earned on every instalment" : "no agency commission on these instalments"} (each student's plan copies this; an instalment can be changed later with the CEO's approval).</p> : null}
       {!preview && !rows.length ? <p className="text-sm text-foreground-500">Fill in the plan to see its instalments.</p>
         : <PlanRowsEditor rows={rows} onChange={onRows} totalCents={preview?.totalCents ?? null} checks={{ courseStart: start || preview?.startDate || null, startCheck: "all" }}
           differenceBlocks issue="show" readOnly={readOnly} newRow={newRow} dateChange={dateChange} testId="library-rows" />}

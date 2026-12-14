@@ -64,7 +64,7 @@ export const APPROVAL_STATUS: Record<string, { label: string; tone: Tone }> = {
 export const SUBJECT_LABEL: Record<string, string> = { plan_template: "Library plan", plan_variation: "Plan variation", credit_note: "Credit note", refund: "Refund",
   write_off: "Write-off", write_off_reversal: "Write-off reversal", debt_release: "Debt release", external_referral: "External referral", fee_type: "Fee type",
   fee_charge: "Fee to charge", fee_waiver: "Fee waiver", fee_reversal: "Fee reversal", credit_transfer: "Credit transfer",
-  plan_activation: "Plan past the Qualification end", scholarship: "Scholarship",
+  plan_activation: "Plan past the Qualification end", scholarship: "Scholarship", plan_change: "Plan change (commission or charge)",
   // ACM (client 2026-12-10): commission variations and moves of a student to another agency
   acm_variation: "Commission variation", acm_reassignment: "Move to another agency" };
 

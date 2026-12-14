@@ -12,6 +12,9 @@ import SearchableSelect from "@/components/ui/SearchableSelect";
 type Unit = { code: string; name: string; outcome: string | null; date: string | null; how?: string | null; avetmiss?: string | null };
 type Row = { enrolmentId: string; studentId: string; studentName: string; enrolmentStatus: string; enrolmentType?: string; enrolledOn?: string; units: Unit[]; completions: Completion[] };
 
+/** CERT-DUES (client 2026-12-14): what the student owes; the database refuses a certificate or statement while anything is owed. */
+type Dues = { totalCents: number; items: { label: string; amountCents: number; dueDate: string | null }[] };
+const aud = (cents: number) => (cents / 100).toLocaleString("en-AU", { style: "currency", currency: "AUD" });
 const select = "w-full rounded-lg border border-background-300 bg-background-50 px-3 py-2 text-sm";
 const btn = "rounded-md border border-background-300 px-2.5 py-1 text-xs font-semibold text-foreground-800 hover:bg-background-100 disabled:opacity-50";
 
@@ -25,6 +28,7 @@ export default function LmsCompletionPage() {
   const [busy, setBusy] = useState("");
   const [error, setError] = useState("");
   const [message, setMessage] = useState("");
+  const [dues, setDues] = useState<Record<string, Dues>>({});
 
   const dataVersion = useDataVersion();
   useEffect(() => {
@@ -34,7 +38,11 @@ export default function LmsCompletionPage() {
   const load = useCallback(async () => {
     if (!courseId) { setRows([]); return; }
     const { data, error: e } = await supabase.rpc("course_completion_list_course", { p_course: courseId });
-    if (e) setError(e.message); else setRows((data ?? []) as Row[]);
+    if (e) { setError(e.message); return; }
+    const list = (data ?? []) as Row[];
+    setRows(list);
+    const { data: owed } = await supabase.rpc("course_completion_dues", { p_enrolments: list.map((x) => x.enrolmentId) });
+    setDues((owed ?? {}) as Record<string, Dues>);
   }, [courseId]);
   useEffect(() => { setRows(null); void load(); }, [load]);
   useDataChanged(load);
@@ -97,11 +105,22 @@ export default function LmsCompletionPage() {
                           <Link to={`/certificate/${x.id}`} target="_blank" className="font-semibold text-primary-700 hover:underline">{x.kind === "certificate" ? "Certificate" : "Statement"} {x.certificateNo}</Link>
                           <button type="button" className={btn} disabled={!!busy} onClick={() => void revoke(r, x)}>Revoke</button>
                         </div>)) : <span className="text-xs text-foreground-500">None</span>}</td>
-                      <td className="px-3 py-2"><div className="flex flex-wrap gap-2">
+                      <td className="px-3 py-2">{(() => {
+                        // rule-policy: technical cert-dues CERT-DUES (client 2026-12-14): nothing may be owed when an award is issued; no configurable value.
+                        const owed = (dues[r.enrolmentId]?.totalCents ?? 0) > 0 ? dues[r.enrolmentId] : null;
+                        const owedWhy = owed ? `Fees owed: ${aud(owed.totalCents)}. Clear them in Fees & payments first.` : "";
+                        return <><div className="flex flex-wrap gap-2">
                         {/* // rule-policy: technical continuous-enrolment-6-3 2026-11-29 owner (CONTINUOUS-ENROLMENT 6.3): a certificate needs every unit achieved; fixed, no configurable value. */}
-                        <button type="button" className={btn} disabled={!!busy || !all || has("certificate") || r.enrolmentStatus === "withdrawn"} title={all ? "" : "Every unit must be achieved"} onClick={() => void issue(r, "certificate")}>{busy === r.enrolmentId + "certificate" ? "Issuing…" : "Issue certificate"}</button>
-                        <button type="button" className={btn} disabled={!!busy || c === 0 || has("statement") || r.enrolmentStatus === "withdrawn"} onClick={() => void issue(r, "statement")}>{busy === r.enrolmentId + "statement" ? "Issuing…" : "Statement of attainment"}</button>
-                      </div></td>
+                        <button type="button" className={btn} disabled={!!busy || !all || has("certificate") || r.enrolmentStatus === "withdrawn" || !!owed} title={!all ? "Every unit must be achieved" : owedWhy} onClick={() => void issue(r, "certificate")}>{busy === r.enrolmentId + "certificate" ? "Issuing…" : "Issue certificate"}</button>
+                        <button type="button" className={btn} disabled={!!busy || c === 0 || has("statement") || r.enrolmentStatus === "withdrawn" || !!owed} title={owedWhy} onClick={() => void issue(r, "statement")}>{busy === r.enrolmentId + "statement" ? "Issuing…" : "Statement of attainment"}</button>
+                      </div>
+                      {owed ? <div className="mt-1 max-w-xs text-xs text-amber-800" data-testid="completion-dues">
+                        <p className="font-semibold">Fees owed {aud(owed.totalCents)}: no certificate or statement until they are cleared.</p>
+                        <ul className="list-disc pl-4">{owed.items.slice(0, 5).map((x, k) => <li key={k}>{x.label} {aud(x.amountCents)}{x.dueDate ? ` due ${new Date(`${x.dueDate}T00:00:00`).toLocaleDateString("en-AU")}` : ""}</li>)}
+                          {owed.items.length > 5 ? <li>and {owed.items.length - 5} more</li> : null}</ul>
+                        <Link to={`/admin/students/${r.studentId}?tab=payments`} className="font-semibold text-primary-700 hover:underline">Open Fees &amp; payments</Link>
+                      </div> : null}</>;
+                      })()}</td>
                     </tr>
                   );
                 })}</tbody>

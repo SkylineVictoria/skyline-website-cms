@@ -126,6 +126,13 @@ export interface StaffPlan {
    *  batch (locked = never changes), whether this user may change it (CEO / RTO Manager) and the change log. */
   commissionEligible?: boolean; commissionCanChange?: boolean; commissionAgency?: string | null;
   commission?: InstalmentCommission[]; commissionLog?: CommissionChange[];
+  /** CEO-PLAN-CHANGES (client 2026-12-14, staff only): the change waiting for the CEO (one per plan); nothing changes until the CEO approves. */
+  pendingChange?: PendingPlanChange | null;
+  /** Set when a charge was sent to the CEO instead of being added. */
+  requested?: boolean;
+}
+export interface PendingPlanChange {
+  kind: "variation" | "scholarship" | "commission" | "charge"; id: string; label: string; summary: string | null; requestedBy: string | null; requestedAt: string;
 }
 export interface LibraryPlanOption { id: string; name: string; version: number; amountCents: number; frequency: string; totalCents: number; instalments: number | null;
   /** PLAN-SIDE (owner 2026-12-10): coe, voe or both; the list holds only plans matching the student's side. */
@@ -186,8 +193,10 @@ export interface CommissionChange {
 }
 /** COMMISSION-IN-PLANS: CEO / RTO Manager turn commission on or off for instalments (the database checks the role, the locks and the reason). */
 export const setInstalmentCommission = (instalmentId: string, scope: CommissionScope, enabled: boolean, reason: string, evidence: string) =>
-  call<{ changed: number; skipped: { seq: number; why: string }[]; batches: { displayName: string; status: string }[] }>("acm_instalment_commission_set",
+  call<{ changed: number; skipped: { seq: number; why: string }[]; batches: { displayName: string; status: string }[]; requested?: boolean }>("acm_instalment_commission_set",
     { p_instalment: instalmentId, p_scope: scope, p_enabled: enabled, p_reason: reason, p_evidence: evidence.trim() || null });
+/** CEO-PLAN-CHANGES (client 2026-12-14): cancels a commission / charge request still waiting for the CEO. */
+export const cancelPlanChange = (requestId: string) => call<StaffPlan>("payment_plan_change_cancel", { p_id: requestId });
 export const emailStudentInvoice = (invoiceId: string) => admin<{ emailed: boolean }>("email_invoice", { invoiceId });
 
 /** The evidence of a payment staff record (bank statement line, EFTPOS receipt), in the private finance-evidence bucket; returns its path. */

@@ -94,7 +94,7 @@ export function ScholarshipPanel({ s, can, decide = true, onChanged }: { s: Scho
     {error ? <p role="alert" className="text-red-700">{error}</p> : null}
     {letter ? <LetterPreviewModal id={s.id} onClose={() => setLetter(false)} /> : null}
     {editing ? <ScholarshipForm planId={s.planId} enrolmentId={s.enrolmentId} title={s.courseCode ?? "Qualification"} existing={s} onClose={() => setEditing(false)}
-      onDone={(next) => { setEditing(false); onChanged(next, "Scholarship sent for approval again: the RTO Manager decides first."); }} /> : null}
+      onDone={(next) => { setEditing(false); onChanged(next, "Scholarship sent to the CEO for approval again."); }} /> : null}
   </div>;
 }
 

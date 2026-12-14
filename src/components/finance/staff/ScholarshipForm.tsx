@@ -1,6 +1,6 @@
 // SCHOLARSHIPS (client 2026-12-10): Add scholarship on a Qualification's active plan (or change a returned one and send it again): amount
 // or percentage of the course fee, name, type, reason, optional evidence and how it is applied; a live preview of the new schedule (the
-// database's own calculation, debounced) shows what happens to each instalment. "Send for approval" asks the RTO Manager, then the CEO.
+// database's own calculation, debounced) shows what happens to each instalment. "Send for approval" asks the CEO (CEO-PLAN-CHANGES, client 2026-12-14: the CEO alone).
 import { useEffect, useState } from "react";
 import { Badge, Button, Field, Modal, Select, TextArea, TextInput } from "@/pages/admin/components/ui";
 import {
@@ -88,7 +88,7 @@ export default function ScholarshipForm({ planId, enrolmentId, title, existing, 
     footer={<><Button variant="outline" onClick={onClose}>Cancel</Button>
       <Button icon="ri-send-plane-line" disabled={busy || !ready} onClick={() => void send()} data-testid="scholarship-submit">{busy ? "Sending…" : "Send for approval"}</Button></>}>
     <div className="space-y-3" data-testid="scholarship-form">
-      <p className="text-sm text-foreground-700">The RTO Manager approves it first, then the CEO. The plan changes only when the CEO approves; the student is then sent the scholarship letter.</p>
+      <p className="text-sm text-foreground-700">The CEO approves it. The plan changes only when the CEO approves; the student is then sent the scholarship letter.</p>
       {existing?.status === "returned" ? <p className="rounded-md border border-amber-200 bg-amber-50 p-2 text-sm text-amber-950">Returned for changes. Change what was asked, then send it again.</p> : null}
       <div className="grid gap-3 sm:grid-cols-3">
         <Field label="Scholarship as"><Select value={basis} onChange={(e) => setBasis(e.target.value as ScholarshipBasis)} data-testid="scholarship-basis">

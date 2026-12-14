@@ -29,7 +29,7 @@ export default function CreditNotesView({ roles }: { roles: RoleState }) {
   const list = useLoad(() => cn<CreditNote[]>("list", { status }), [status]);
   const newWhy = whyNot(roles, roles.admin, "Admin");
   return <div className="space-y-4" data-testid="finance-credit-notes">
-    <p className="text-sm text-foreground-600">Credit notes reduce what a ledger invoice asks for. Admins draft and submit them; a correction or a conditional fee waiver is approved by the RTO Manager or the CEO, a reduction or a refund credit by the CEO. A credit note is applied to the invoice when it is approved; what was already paid becomes the Qualification's credit.</p>
+    <p className="text-sm text-foreground-600">Credit notes reduce what a ledger invoice asks for. Admins draft and submit them; a correction or a conditional fee waiver is approved by the RTO Manager or the CEO (by the CEO alone on an invoice of a payment plan instalment), a reduction or a refund credit by the CEO. A credit note is applied to the invoice when it is approved; what was already paid becomes the Qualification's credit.</p>
     <div className="flex flex-wrap items-end gap-3 rounded-lg border border-background-300 bg-background-50 p-3">
       <Field label="Status"><Select value={status} onChange={(e) => setStatus(e.target.value)}><option value="">All</option>{Object.entries(CN_STATUS).map(([v, s]) => <option key={v} value={v}>{s.label}</option>)}</Select></Field>
       <span className="flex-1" />

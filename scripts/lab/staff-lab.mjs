@@ -2606,7 +2606,7 @@ function sqlSuites() {
     const bad = (out.match(/^not ok /gm) ?? []).length;
     const errors = (out.match(/^(psql:.*)?ERROR:/gm) ?? []).length;
     console.log(`${bad || errors || String(okCount) !== plan ? "FAIL" : "PASS"} ${file}: ${okCount}/${plan}${bad ? `, ${bad} not ok` : ""}${errors ? `, ${errors} errors` : ""}`);
-    if (bad || errors || String(okCount) !== plan) { failures++; for (const line of out.split(/\r?\n/).filter((l) => /^not ok|ERROR/.test(l)).slice(0, 5)) console.log(`     ${line}`); }
+    if (bad || errors || String(okCount) !== plan) { failures++; for (const line of out.split(/\r?\n/).filter((l) => /^not ok|ERROR|^# /.test(l)).slice(0, 40)) console.log(`     ${line}`); }
   }
 }
 

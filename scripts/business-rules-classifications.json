@@ -10679,5 +10679,13 @@
       "b03b07d111a32d2746839dcc05e6b62f9380d3568a62c14feb56d7b11a2b3b62",
       "fa70b031e19b4b5d70dbd1e2b5b66fe639d032005de9f80d9617cace02eb62fd"
     ]
+  },
+  {
+    "type": "technical",
+    "id": "prereq-first",
+    "reason": "PREREQ-FIRST: PreReq start is step 1, display only",
+    "fingerprints": [
+      "1d8faec23d0153c18c19ecba3d4cd1c88e7421fc0190ec235645ce77a2ce9130"
+    ]
   }
 ]

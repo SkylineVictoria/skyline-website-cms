@@ -6,6 +6,9 @@ repeats of the same entry were kept once. New entries go at the top, under today
 
 ## 2026-12-14
 
+### PREREQ-ALL-RUNS + PREREQ-NEXT-THREE
+- Owner: "We do have start date for all prereqs because it's attach to unit so why it's not showing", then "U can show next 3 start dates and let agent student or staff pick one". Migration 20261214010000_prereq_all_runs.sql: course_prereq_options returns every planned PreReq run (prereq_plan_runs, up to 24 a side), replacing PREREQ-TWO-MONTHS (runs of the next 2 months only; AUR30620 CoE had 2 of 24). Test continuous_enrolment.sql "prereq-all-runs". Frontend (IntakeSelect StartCalendar): the next three PreReq start cards (a saved later one stays shown), no empty months after the last card. Hosted probe (rolled back): AUR30620 24 runs, anon can execute.
+
 ### WIZARD-STAYS (frontend only)
 - Owner: "use clear wording student and enrollment form ... drawer is changing size after closing wizard; it's opening diff screens once wizard is finished ... next time it opens where we left". Application detail page in a record drawer (e.g. a draft opened from Students): closing or finishing the wizard now closes the drawer and leaves the screen under it as it was (no Finish Application panel, no jump to the Applications list); as a full page it behaves as before. Wizard title "Enrollment form: <student>" (was "New application"), subtitle says progress is saved and opens where left, "Agent: <name>". Students list: "Enrollment form not finished" / "Enrollment form submitted, no batch yet" / "No enrollment form yet" (was "from the Enrollment Form" / "no Enrollment Form"). The step already resumes from the server-saved activeStep. e2e/regression.spec.ts heading updated (NOT RUN, needs local Supabase).
 

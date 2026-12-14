@@ -20,7 +20,7 @@ import { usePlacement, prereqLine, resourcesMissing, stepsFor, type ResBlock, ty
 import { ConfirmStep, PrereqStep, ResourcesStep, StepPills, Timeline, UnitsStep } from "@/pages/admin/components/PlacementSteps";
 import NewBatchSlotGrid from "@/pages/admin/lms/NewBatchSlotGrid";
 import BackupHoursStep from "@/pages/admin/components/BackupHoursStep";
-import { backupReady, pickOf, type BackupClass, type BackupMode, type BackupRule, type PrereqRunHours, type ShortUnit } from "@/pages/admin/lib/placement";
+import { backupReady, pickOf, ruleOn, ruleOut, type BackupClass, type BackupMode, type BackupRule, type BackupRules, type PrereqRunHours, type ShortUnit } from "@/pages/admin/lib/placement";
 import { useSideHours, weekJsonWithStaff, weekShort } from "@/pages/admin/lib/batchWeek";
 import type { WeekRow } from "@/pages/admin/lib/weekClasses";
 import PlacementSchedule, { type SchedUnit, type SchedWeekRow } from "@/pages/admin/components/PlacementSchedule";
@@ -468,10 +468,13 @@ export default function EnrolInBatch({ studentId, onDone, onProfile, open: opene
   const [checkErr, setCheckErr] = useState("");
   // PREREQ-BACKUP-HOURS (owner 2026-12-14): the PreReq run's real hours from the trial run, shown on Confirm.
   const [preRun, setPreRun] = useState<PrereqRunHours | null>(null);
-  // PREREQ-BACKUP-RULE (owner 2026-12-14): PreReq backups for every holiday week (slots kept on the batch) or one week at a time.
-  const [backupMode, setBackupMode] = useState<BackupMode>("all");
-  const [backupRule, setBackupRule] = useState<BackupRule>({ slots: [] });
-  useEffect(() => { if (open) { setShort(null); setBackups([]); setCheckErr(""); setPreRun(null); setBackupMode("all"); setBackupRule({ slots: [] }); } }, [open]);
+  // PREREQ-BACKUP-RULE (owner 2026-12-14): backups for every holiday week (the choice kept on the batch: add a day, or extra hours) or one
+  // week at a time, for the PreReq and the Regular batch ("Ask same for regular batch also"; "two option adding day or extra hrs").
+  const NO_RULE: BackupRule = { how: "day", slots: [] };
+  const [backupMode, setBackupMode] = useState<Record<"prerequisite" | "regular", BackupMode>>({ prerequisite: "all", regular: "all" });
+  const [backupRule, setBackupRule] = useState<Record<"prerequisite" | "regular", BackupRule>>({ prerequisite: NO_RULE, regular: NO_RULE });
+  const [savedRules, setSavedRules] = useState<BackupRules>({});
+  useEffect(() => { if (open) { setShort(null); setBackups([]); setCheckErr(""); setPreRun(null); setBackupMode({ prerequisite: "all", regular: "all" }); setBackupRule({ prerequisite: { how: "day", slots: [] }, regular: { how: "day", slots: [] } }); setSavedRules({}); } }, [open]);
   // CREATE-OR-ASSIGN (owner 2026-12-13): the Units / PreReq step of a batch made with this student is never left out (its week is picked there).
   // rule-policy: technical create-or-assign 2026-12-13 owner (CREATE-OR-ASSIGN): a new batch's week step always shows; no configurable value.
   const skipStep = (k: StepKey) => fromAssign && ((k === "course" && !!st && !st.missing.length && !usiBlock) || (k === "units" && !pl.plan?.newRegular && !!start?.regular && (!batches || (!!regBatch && (!manyRegs || regBatch === start?.batch)))) || (k === "prereq" && !pl.plan?.newPrereq && !!start?.prereq)
@@ -523,9 +526,16 @@ export default function EnrolInBatch({ studentId, onDone, onProfile, open: opene
     : stepAt === "units" ? !!pl.plan && (!batches || !!regBatch || !!pl.plan.newRegular) && !!pl.plan.regular.chosen && !pl.loading && !regWeekShort
     : stepAt === "resources" ? !!pl.plan && !pl.loading && !resourcesMissing(pl.plan, pl.choices) : !!pl.plan && !pl.loading;
 
-  // PREREQ-BACKUP-RULE: the slots sent (every holiday week), or {slots: []} to drop a batch's slots when one week at a time is picked
-  const ruleNow = (): BackupRule | null => (backupMode === "all" ? (backupRule.slots.length ? backupRule : null) : preRun?.rule ? { slots: [] } : null);
-  const backupsNow = () => backups.filter((b) => backupMode === "one" || !short?.some((u) => u.code === b.code && u.type === "prerequisite"));
+  // PREREQ-BACKUP-RULE: per side, the choice sent (every holiday week), or {slots: []} to drop a batch's choice when one week at a time is picked
+  const ruleNow = (): BackupRules | null => {
+    const out: BackupRules = {};
+    for (const side of ["prerequisite", "regular"] as const) {
+      if (backupMode[side] === "all" && ruleOn(backupRule[side])) out[side] = ruleOut(backupRule[side]);
+      else if (backupMode[side] === "one" && savedRules[side]) out[side] = { how: "day", slots: [] };
+    }
+    return out.prerequisite || out.regular ? out : null;
+  };
+  const backupsNow = () => backups.filter((b) => !short?.some((u) => u.code === b.code && backupMode[u.type === "prerequisite" ? "prerequisite" : "regular"] === "all"));
   const classRows = () => ({
     prerequisite: (preWeek.length ? preWeek : (pl.plan?.prereq.week ?? [])).map((w) => ({ weekday: w.weekday, start: w.start, end: w.end })),
     regular: regWeek.length ? regWeek.map((w) => ({ weekday: w.weekday, start: w.start, end: w.end }))
@@ -543,8 +553,12 @@ export default function EnrolInBatch({ studentId, onDone, onProfile, open: opene
     const r = await pl.check(weeksNow(), backupsNow(), undefined, ruleNow());
     setBkChecking(false);
     setPreRun(r.prereqRun);
-    // the PreReq batch already has backup slots: they are shown (and were used by the check)
-    if (r.prereqRun?.rule?.slots.length && !backupRule.slots.length) { setBackupRule(r.prereqRun.rule); setBackupMode("all"); }
+    // a batch that already has its backup choice: it is shown (and was used by the check)
+    setSavedRules(r.rules);
+    for (const side of ["prerequisite", "regular"] as const) {
+      const got = r.rules[side];
+      if (got && ruleOn(got) && !ruleOn(backupRule[side])) { setBackupRule((x) => ({ ...x, [side]: { how: got.how ?? "day", slots: got.slots ?? [], extra: got.extra } })); setBackupMode((x) => ({ ...x, [side]: "all" })); }
+    }
     if (r.error) { setCheckErr(r.error); if (stepAt !== "backup") { setShort(r.short); setStepAt("confirm"); } return; }
     if (r.short.length) { setShort(r.short); setStepAt("backup"); return; }
     if (stepAt !== "backup") setShort([]);
@@ -612,6 +626,16 @@ export default function EnrolInBatch({ studentId, onDone, onProfile, open: opene
         {options && !st ? <p className="rounded-lg border border-background-200 bg-background-100 p-3 text-foreground-700">Nothing to place: this student has no course waiting for a batch. Either they are already in a batch (change it from the Qualification tab or the batch's Students tab), or every Qualification they have is withdrawn or completed.</p> : null}
         {st ? <>
           {side && !st.missing.length ? <StepPills steps={steps} at={stepAt} plan={pl.plan} onPick={setStepAt} idle={backupIdle ? { backup: "None needed" } : undefined} /> : null}
+          {/* MASTER-CALENDAR-NOTE (owner 2026-12-14: "put wording on main page that this batch is following master calendar for schedule and we are
+              only inserting weekly time for regular batch and prereq batch and backup also explain meaning on top"). */}
+          {/* // rule-policy: technical master-calendar-note 2026-12-14 owner (MASTER-CALENDAR-NOTE): wording only, no configurable value. */}
+          {side && !st.missing.length ? <div className="rounded-lg border border-sky-200 bg-sky-50 px-3 py-2 text-xs text-sky-950" data-testid="placement-master-note">
+            <p className="font-semibold"><i className="ri-calendar-schedule-line" aria-hidden="true" /> This batch follows the course&rsquo;s master calendar for its schedule</p>
+            <ul className="mt-1 list-disc space-y-0.5 pl-4">
+              <li><b>Master calendar</b>: which units run, in what order, their start and end dates and hours a week. It is set on the course and is not changed here.</li>
+              <li><b>Weekly time</b>: the only thing entered here, for the Regular batch and the PreReq batch: the days and class times each week (with room and trainer).</li>
+              <li><b>Backup hours</b>: when a public holiday or break falls on a class day, that week loses class hours. Backup makes them up, either by adding a class on another day or by extra hours after class on the class days left that week, so every unit still gets its hours inside its master dates.</li>
+            </ul></div> : null}
           {stepAt === "course" ? <>
           <div className="rounded-xl border border-background-200 bg-background-50 p-3" data-testid="placement-course">
             <p className="mb-1 flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-wide text-foreground-500"><i className="ri-book-2-line" aria-hidden="true" />Course</p>
@@ -708,15 +732,18 @@ export default function EnrolInBatch({ studentId, onDone, onProfile, open: opene
           </div>} /> : null}
           {pl.plan && stepAt === "resources" ? <ResourcesStep plan={pl.plan} busy={busy || pl.loading} choices={pl.choices} set={pl.set} weeks={{ regular: pl.plan.newRegular ? regWeek : batches?.regular.find((b) => b.id === (regBatch || pl.plan?.regular.batchId))?.week.map((w) => ({ weekday: w.weekday, start: w.startTime.slice(0, 5), end: w.endTime.slice(0, 5) })), prereq: pl.plan.newPrereq ? preWeek : undefined }}
             onDay={(side, weekday, start, kind, id) => (side === "regular" ? setRegWeek : setPreWeek)((w) => w.map((r) => (r.weekday === weekday && r.start === start ? { ...r, [kind]: id } : r)))} /> : null}
-          {pl.plan && stepAt === "backup" && short ? <BackupHoursStep short={short} value={backups} onChange={setBackups} mode={backupMode} onMode={setBackupMode} rule={backupRule} onRule={setBackupRule}
+          {pl.plan && stepAt === "backup" && short ? <BackupHoursStep short={short} value={backups} onChange={setBackups} mode={backupMode} onMode={(side, m) => setBackupMode((x) => ({ ...x, [side]: m }))} rule={backupRule} onRule={(side, r) => setBackupRule((x) => ({ ...x, [side]: r }))}
             classRows={classRows()} today={pl.plan.today} checking={bkChecking} error={checkErr}
             staff={{ regular: { trainer: regWeek.find((w) => w.trainerId)?.trainerId || pickOf(pl.choices.regTrainer, pl.plan.regular.resources, "trainer") || pl.plan.regular.resources?.trainers[0]?.id || "",
                 room: regWeek.find((w) => w.roomId)?.roomId || pickOf(pl.choices.regRoom, pl.plan.regular.resources, "room") || pl.plan.regular.resources?.rooms[0]?.id || "" },
               prerequisite: { trainer: preWeek.find((w) => w.trainerId)?.trainerId || pickOf(pl.choices.preTrainer, pl.plan.prereq.resources, "trainer") || pl.plan.prereq.resources?.trainers[0]?.id || "",
                 room: preWeek.find((w) => w.roomId)?.roomId || pickOf(pl.choices.preRoom, pl.plan.prereq.resources, "room") || pl.plan.prereq.resources?.rooms[0]?.id || "" } }} /> : null}
-          {pl.plan && stepAt === "confirm" && (backupsNow().length || ruleNow()?.slots.length) ? <section className="rounded-xl border border-emerald-200 bg-emerald-50/50 p-3 text-xs" data-testid="confirm-backups">
+          {pl.plan && stepAt === "confirm" && (backupsNow().length || ruleOn(ruleNow()?.prerequisite) || ruleOn(ruleNow()?.regular)) ? <section className="rounded-xl border border-emerald-200 bg-emerald-50/50 p-3 text-xs" data-testid="confirm-backups">
             <p className="mb-1 text-sm font-bold text-foreground-950">Backup hours</p>
-            {ruleNow()?.slots.length ? <p data-testid="confirm-backup-rule">PreReq, every holiday week (this run and the batch&rsquo;s later runs): {ruleNow()?.slots.map((x, i) => `${i + 1}. ${["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"][x.weekday - 1]} ${x.start}–${x.end}`).join(" · ")}</p> : null}
+            {(["prerequisite", "regular"] as const).map((side) => { const r = ruleNow()?.[side];
+              return r && ruleOn(r) ? <p key={side} data-testid="confirm-backup-rule">{side === "prerequisite" ? "PreReq, every holiday week (this run and the batch\u2019s later runs)" : "Regular, every holiday week"}:{" "}
+                {r.how === "hours" ? `up to ${r.extra} h extra after the class on each class day left that week`
+                  : r.slots.map((x, i) => `${i + 1}. ${["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"][x.weekday - 1]} ${x.start}–${x.end}`).join(" · ")}</p> : null; })}
             {backupsNow().map((b, i) => <p key={i}><b>{b.code}</b> · {day(b.date)} {b.start}–{b.end}</p>)}
             <p className="mt-1 text-foreground-600">Saved as one-off classes of their unit with the batch&rsquo;s trainer and room, counted in its hours (tag &ldquo;Backup&rdquo; on the batch calendar).</p></section> : null}
           {pl.plan && stepAt === "confirm" && checkErr ? <p role="alert" className="rounded-lg border border-red-200 bg-red-50 p-3 text-xs text-red-800">{checkErr}</p> : null}

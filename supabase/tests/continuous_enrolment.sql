@@ -3881,7 +3881,7 @@ end $pbh$;
 do $prb$
 declare
  v_today date := public.course_intake_today(); cP text := 'zz-ce-prb'; u1 text := 'zz-ce-prb-1'; u2 text := 'zz-ce-prb-2'; u3 text := 'zz-ce-prb-3'; uQ text := 'zz-ce-prb-q';
- v_ag uuid; v_loc uuid; v_r1 uuid; v_r2 uuid; v_r3 uuid; tr1 uuid; tr2 uuid; tr3 uuid; g uuid; sa uuid; sb uuid; v_app uuid; s0 date; v_start date;
+ v_ag uuid; v_loc uuid; v_r1 uuid; v_r2 uuid; v_r3 uuid; tr1 uuid; tr2 uuid; tr3 uuid; g uuid; sa uuid; sb uuid; sc uuid; v_app uuid; s0 date; v_start date;
  p jsonb; r jsonb; s jsonb; t text; v_rule jsonb; v_n integer; v_wk jsonb; v_pwk jsonb; v_run0 date; v_hol date; v_sat date; v_bk jsonb; bP uuid; v_cls record; v_h numeric;
  bR uuid; v_rs date; v_rrule jsonb; v_h0 numeric;
 begin
@@ -4016,6 +4016,25 @@ begin
  perform public.batch_lay_classes(bR, null, false);
  select sum(extract(epoch from (c.end_time - c.start_time)) / 3600.0) into v_h from public.class_sessions c where c.batch_id = bR and c.status <> 'cancelled';
  perform pg_temp.chk('prereq-backup-rule', 'Regular: laying the batch again keeps 20 h (no doubled backups)', v_h = 20, coalesce(v_h::text, 'null'));
+ -- ASSIGN-NEW-OR-EXISTING (owner 2026-12-14 "do you want to create new batch or assign to existing batch"): a third student, the Regular batch
+ -- still has seats, and the admin asks for a new batch (the id 00000000-...): the plan says new, the save makes the next Regular batch
+ perform set_config('request.jwt.claims', '', true);
+ sc := pg_temp.mk_student(v_ag, 'ZZ PRB Student C');
+ update public.enrollment_students set details = details || '{"study_reason": "01"}', residency_status = 'international' where id = sc;
+ insert into public.enrollment_applications(agency_id, student_id) values (v_ag, sc) returning id into v_app; insert into public.enrollment_application_courses(application_id, course_id) values (v_app, cP);
+ perform set_config('request.jwt.claims', json_build_object('sub', 'ce000000-0000-0000-0000-0000000000cc', 'role', 'authenticated')::text, true);
+ p := public.placement_plan(g, sc);
+ perform pg_temp.chk('prereq-backup-rule', 'New or existing: without the choice the student goes into the batch with a seat', coalesce((p->>'newRegular')::boolean, false) = false, left(p::text, 300));
+ p := public.placement_plan(g, sc, null, null, '00000000-0000-0000-0000-000000000000'::uuid, null);
+ perform pg_temp.chk('prereq-backup-rule', 'New or existing: asked for a new batch, the plan makes a new Regular batch', (p->>'newRegular')::boolean and (p->'regular'->>'new')::boolean, left(p::text, 300));
+ s := public.placement_save_backup(g, sc, null, null, '00000000-0000-0000-0000-000000000000'::uuid, null, v_r2, tr2, v_r3, tr3, 'PRB', null, v_wk, null, '[]'::jsonb,
+   jsonb_build_object('regular', jsonb_build_object('how', 'hours', 'extra', 4)));
+ perform pg_temp.chk('prereq-backup-rule', 'New or existing: the save makes the next Regular batch (not the one with a seat) and books the student in it',
+  exists (select 1 from public.batch_students m join public.intake_enrolments e on e.id = m.enrolment_id join public.intake_batches b on b.id = m.batch_id
+           where e.student_id = sc and m.archived_at is null and b.cohort_type = 'regular' and b.id <> bR and b.parallel_of = bR and b.default_trainer_id = tr3)
+  and (select count(*) from public.intake_batches x where x.cohort_type = 'regular' and (x.id = bR or x.parallel_of = bR) and x.archived_at is null) = 2,
+  left(s::text, 300) || ' / ' || coalesce((select string_agg(b.id || ' ' || b.cohort_type || ' ' || coalesce(b.parallel_of::text, '-'), ', ') from public.batch_students m join public.intake_enrolments e on e.id = m.enrolment_id join public.intake_batches b on b.id = m.batch_id where e.student_id = sc), 'no batch'));
+ perform set_config('lms.new_regular_batch', '', true);
  perform set_config('request.jwt.claims', '', true);
 exception when others then perform pg_temp.chk('prereq-backup-rule', 'scenario ran', false, sqlerrm);
 end $prb$;

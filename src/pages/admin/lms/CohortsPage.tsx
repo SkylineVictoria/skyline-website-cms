@@ -1244,7 +1244,7 @@ export default function CohortsPage({ focusBatch, embedded }: { focusBatch?: str
 // the Add to batch steps ask for its trainer and room (Room and trainer).
 /** PREREQ-RUN-PICK: one PreReq run (an existing batch or a new one) with its units as radio rows; a unit's start is the student's PreReq start. */
 /** WHO-STARTS-WHEN: what the database plans for a PreReq start (placement_plan): the PreReq dates and the Regular start after it, or why not. */
-interface StartInfo { preStart: string | null; preEnd: string | null; regular: string | null; regularUnits: string; problem: string }
+interface StartInfo { preStart: string | null; preEnd: string | null; regular: string | null; regularUnits: string; problem: string; then?: { code: string; start: string; end: string }[] }
 function PreRunCard({ courseId, calendar, run, later, regularStarts, batch, picked, selected, name, onPick, day, info, onInfo }: { later: EnrolStart[]; regularStarts: EnrolStart[]; courseId: string; calendar: "coe" | "voe"; run: EnrolStart; batch?: AssignRegBatch; selected: boolean;
   picked?: string; name: string; onPick: (d: string) => void; day: (d: string) => string;
   info: Record<string, StartInfo>; onInfo: (d: string, x: StartInfo) => void }) {
@@ -1289,14 +1289,14 @@ function PreRunCard({ courseId, calendar, run, later, regularStarts, batch, pick
     if (!pool) return null;
     const all = [...rows.filter((x) => x.start && x.end), ...pool];
     const need = new Set(rows.map((x) => x.code)); need.delete(u.code);
-    let end = u.end;
+    let end = u.end; const then: { code: string; start: string; end: string }[] = [];
     while (need.size) {
       const next = all.filter((x) => need.has(x.code) && x.start >= end).sort((p, q) => p.start.localeCompare(q.start))[0];
       if (!next) return { preStart: u.start, preEnd: null, regular: null, regularUnits: "", problem: `No later PreReq batch runs ${[...need].join(", ")}.` };
-      need.delete(next.code); end = next.end;
+      need.delete(next.code); end = next.end; then.push(next);
     }
     const r = regAfter(end);
-    return { preStart: u.start, preEnd: end, regular: r?.date ?? null, regularUnits: r?.units ?? "", problem: "" };
+    return { preStart: u.start, preEnd: end, regular: r?.date ?? null, regularUnits: r?.units ?? "", problem: "", then };
   };
   const calcKey = rows.map((_u, i) => JSON.stringify(calc(i))).join("|");
   useEffect(() => { rows.forEach((u, i) => { const x = calc(i); if (u.start && x) onInfo(u.start, x); }); },
@@ -1305,7 +1305,7 @@ function PreRunCard({ courseId, calendar, run, later, regularStarts, batch, pick
     [calcKey]);
   const when = (d: string) => { const x = info[d]; if (!d || !x) return d ? <span className="block text-[11px] text-foreground-400">Working out the dates…</span> : null;
     return x.problem ? <span className="block text-[11px] text-red-700">{x.problem}</span>
-      : <span className="mt-0.5 block text-[11px] text-foreground-700"><span className="rounded bg-sky-100 px-1 font-semibold text-sky-900">PreReq</span> {x.preStart ? day(x.preStart) : "—"}{x.preEnd ? ` – ${day(x.preEnd)}` : ""}
+      : <span className="mt-0.5 block text-[11px] text-foreground-700">{x.then?.length ? <span className="mb-0.5 block text-sky-900">Then {x.then.map((t) => `${t.code} ${day(t.start)} – ${day(t.end)}`).join(" · ")}</span> : null}<span className="rounded bg-sky-100 px-1 font-semibold text-sky-900">PreReq</span> {x.preStart ? day(x.preStart) : "—"}{x.preEnd ? ` – ${day(x.preEnd)}` : ""}
         {"  "}<span className="rounded bg-primary-100 px-1 font-semibold text-primary-900">Regular</span> {x.regular ? `from ${day(x.regular)}` : "no start after it"}{x.regularUnits ? ` · ${x.regularUnits}` : ""}</span>; };
   const nameOf = (code: string) => batch?.upcoming.find((u) => u.code === code)?.name ?? "";
   return <div className={`rounded border px-2 py-1.5 ${on ? "border-sky-400 bg-white" : "border-sky-100 bg-white/60"}`} data-testid="assign-prereq-run">
@@ -1395,7 +1395,10 @@ function NotAssigned({ courseId, code, students, options, onEnrolled, onError }:
       // PREREQ-FIRST (owner 2026-12-14: "need to show Prereq as main start date and its sub category as unit"): with a PreReq, its start is
       // step 1 (the next 3 runs, each with its units under it) and the Regular starts offered are those after the run picked.
       // rule-policy: technical prereq-first 2026-12-14 owner (PREREQ-FIRST): order of the choices; the server checks the dates; no configurable value.
-      const preRuns = needsPre ? allPres.filter((x) => x.date >= today).slice(0, 3) : [];
+      // ONE-PREREQ-RUN (owner 2026-12-14: "remove unwanted things and move above"): only the next PreReq batch is listed; a later unit's row shows
+      // the units it still needs from the later batches ("Then ...").
+      // rule-policy: technical one-prereq-run 2026-12-14 owner (ONE-PREREQ-RUN): display only; no configurable value.
+      const preRuns = needsPre ? allPres.filter((x) => x.date >= today).slice(0, 1) : [];
       const inRun = (d: string | undefined, x: EnrolStart) => !!d && d >= x.date && d <= (x.end ?? x.date);
       const selRun = preRuns.find((x) => x.date === p.run && inRun(p.pre, x)) ?? preRuns.find((x) => inRun(p.pre, x)) ?? (ch?.start ? preRuns.find((x) => x.target === ch.start) : undefined) ?? preRuns[0];
       const preAt = selRun ? (inRun(p.pre, selRun) ? p.pre : selRun.date) : undefined;

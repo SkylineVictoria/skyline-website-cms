@@ -12,6 +12,7 @@ import { OTHER_LANGUAGE } from "@/pages/agency/lib/wizardConfig";
 import { PriorEducationInput } from "@/pages/admin/components/avetmiss/AvetmissInputs";
 import { parseCodeList, parsePriorEducation, serializeCodeList, serializePriorEducation } from "@/pages/admin/components/avetmiss/avetmissValues";
 import { DeclarationTicks } from "@/pages/agency/components/ApplicationHandoff";
+import type { DeclarationTick } from "@/pages/agency/lib/handoff";
 import { formatPhone } from "../../../../supabase/functions/_shared/validation/phone";
 
 const PERSONAL_LABELS: Record<string, string> = {
@@ -48,7 +49,7 @@ export default function WizardFinishSteps({ question, answers, errors, onChange,
   /** The issuing country read from the passport scan ("" when the scan gave none). */
   passportCountry?: string;
   /** APPLICATION-STUDENT-SIGNS: the student's ticked declarations ({ key: hash of the text shown }, complete when all ticked). */
-  onDeclarations?: (ticked: Record<string, string>, complete: boolean) => void;
+  onDeclarations?: (ticked: Record<string, string>, complete: boolean, ticks: Record<string, DeclarationTick>) => void;
   /** Shown under the summary (the student's Request a change). */
   extraActions?: ReactNode;
   /** Shown under the declarations (a guest student's Create your password). */
@@ -294,7 +295,7 @@ export default function WizardFinishSteps({ question, answers, errors, onChange,
           {studentRole ? (
             <div className="space-y-2">
               <p className={LABEL}>Read and sign</p>
-              <DeclarationTicks who="student" onChange={(ticked, complete) => onDeclarations?.(ticked, complete)} />
+              <DeclarationTicks who="student" onChange={(ticked, complete, ticks) => onDeclarations?.(ticked, complete, ticks)} />
               {signExtras}
               <p className="text-xs text-foreground-600">Signed electronically as <strong className="font-medium text-foreground-900">{v("declaration_name") || summary.name || "you"}</strong> on {v("declaration_date") || new Date().toISOString().slice(0, 10)}.
                 If you are under 18, a parent or guardian signs next.</p>

@@ -9,6 +9,7 @@ import { formatStoredValue } from "../../../../supabase/functions/_shared/valida
 import { EXPIRY_FIELDS, expiryLabel, expiryTone, expiryTooltip, getDocumentExpiryStatus, type ExpiryDocument } from "@/pages/agency/lib/documentExpiry";
 import "@/pages/agency/lib/admissionsRules"; // Business Rules: expiry warning months, English result validity
 import { DeclarationTicks, SignPasswordFields, type SignPassword } from "@/pages/agency/components/ApplicationHandoff";
+import type { DeclarationTick } from "@/pages/agency/lib/handoff";
 import DrawSignature from "@/pages/agency/components/DrawSignature";
 import SwitchViewSignStatus from "@/components/assessment/SwitchViewSignStatus";
 import { inSwitchView } from "@/lib/viewAs";
@@ -25,6 +26,8 @@ import { qualificationDetail, qualificationTitle, submittedQualifications, type 
 /** APPLICATION-STUDENT-SIGNS: the student's ticked declarations ({ key: hash of the exact text shown }); complete when all ticked. */
 export interface ConsentState {
   declarations: Record<string, string>;
+  /** AGREE-ALL-TICKS: when and how each declaration was ticked. */
+  ticks?: Record<string, DeclarationTick>;
   complete: boolean;
   /** A guest student's new password, created at the signature (needed false when the account already has one). */
   password: SignPassword;
@@ -228,7 +231,7 @@ export default function ApplicationReview({
         <fieldset className="mt-4 space-y-2">
           <legend className="text-sm font-semibold text-foreground-900">Read and sign</legend>
           {/* SIGN-KEEP (owner, 2026-12-07: "if you are moving, the checkboxes which are selected and the signature shouldn't be lost") */}
-          <DeclarationTicks who="student" initial={consent.declarations} onChange={(declarations, complete) => onConsentChange({ declarations, complete })} />
+          <DeclarationTicks who="student" initial={consent.declarations} initialTicks={consent.ticks} onChange={(declarations, complete, ticks) => onConsentChange({ declarations, complete, ticks })} />
           <DrawSignature initial={consent.signature} onChange={(signature) => onConsentChange({ signature })} />
           <SignPasswordFields applicationId={application.id} onChange={(password) => onConsentChange({ password })} />
           <p className="text-xs text-foreground-500">Your signature is recorded with the exact text above, the date and time, and this device. If you are under 18, a parent or guardian signs next.</p>

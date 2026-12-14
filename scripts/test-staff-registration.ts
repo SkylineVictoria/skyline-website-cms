@@ -5323,7 +5323,7 @@ test("Agent fills, student signs (2026-11-25, 20261125190517): only the student 
   const workspace = read("src/pages/agency/components/ApplicationWorkspace.tsx");
   assert.ok(!workspace.includes("uploadConsentDocument(") && workspace.includes("await sendApplicationInvitation(application.id);"));
   const wizard = read("src/pages/agency/components/ApplicationWizard.tsx");
-  assert.ok(!wizard.includes('method: "electronic", confirmed: true, authorised: true') && wizard.includes("declarationConsent(declarationsRef.current.ticked, signatureRef.current)"));
+  assert.ok(!wizard.includes('method: "electronic", confirmed: true, authorised: true') && wizard.includes("declarationConsent(declarationsRef.current.ticked, signatureRef.current, declarationsRef.current.ticks)"));
   assert.ok(read("src/router/config.tsx").includes('{ path: "/guardian-sign", element: <GuardianSignPage /> }'));
   // The lab suite proves the behaviour (agent / admin / staff refused, locks, take back, change request, diff, guardian, expired links).
   assert.ok(Number(/select plan\((\d+)\);/.exec(read("supabase/tests/application_student_signs.sql"))?.[1] ?? 0) >= 96, "the suite keeps at least its 96 checks (it grows with later features)");

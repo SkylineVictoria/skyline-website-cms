@@ -61,7 +61,7 @@ import { PortalError, PortalLoading } from "@/pages/agency/components/PortalUI";
 import { usePortalAuth } from "@/pages/agency/lib/portalAuthContext";
 import { GuardianRequestForm, RequestChangeButton, SignPasswordFields, StudentHandoffNotice, type SignPassword } from "@/pages/agency/components/ApplicationHandoff";
 import { useHandoff } from "@/pages/agency/lib/handoff";
-import { declarationConsent, saveSignPassword } from "@/pages/agency/lib/handoff";
+import { declarationConsent, saveSignPassword, type DeclarationTick } from "@/pages/agency/lib/handoff";
 import DrawSignature from "@/pages/agency/components/DrawSignature";
 import SwitchViewSignStatus from "@/components/assessment/SwitchViewSignStatus";
 import { inSwitchView } from "@/lib/viewAs";
@@ -291,7 +291,7 @@ export default function ApplicationWizard({ applicationId, agencyName, onFinish,
   // SWITCH-VIEW-READ-ONLY (owner 2026-12-02): an admin in Switch view as the student sees no signature pad and no Sign button.
   const switchView = signsHere && inSwitchView();
   const studentLocked = signsHere && Boolean(handoff?.state);
-  const declarationsRef = useRef<{ ticked: Record<string, string>; complete: boolean }>({ ticked: {}, complete: false });
+  const declarationsRef = useRef<{ ticked: Record<string, string>; complete: boolean; ticks?: Record<string, DeclarationTick> }>({ ticked: {}, complete: false });
   // A student who opened the application from the link alone creates the password at the signature (owner, 2026-11-26).
   const signPasswordRef = useRef<SignPassword>({ needed: false, password: "", valid: true });
   // APPLICATION-DRAWN-SIGNATURE: the student draws their signature on the last screen.
@@ -659,7 +659,7 @@ export default function ApplicationWizard({ applicationId, agencyName, onFinish,
         return;
       }
       await saveSignPassword(signPasswordRef.current);
-      const receipt = await submitApplication(applicationId, declarationConsent(declarationsRef.current.ticked, signatureRef.current));
+      const receipt = await submitApplication(applicationId, declarationConsent(declarationsRef.current.ticked, signatureRef.current, declarationsRef.current.ticks));
       try { window.localStorage.removeItem(wizardStepKey(applicationId)); } catch { /* storage unavailable */ }
       if (receipt.waitingGuardian) { setWaitingGuardian(true); void reloadHandoff(); return; }
       setSubmittedRef(receipt.reference || application?.reference || "Submitted");
@@ -1514,7 +1514,7 @@ export default function ApplicationWizard({ applicationId, agencyName, onFinish,
             {finishScreen ? (
               <WizardFinishSteps question={question} answers={answers} errors={answerErrors} onChange={setAnswer} onAddress={pickAddress} summary={summary} version={hydrated} passportCountry={passportCountry} international={kind === "international"}
                 studentRole={role === "student"} onEdit={(id) => { const at = WIZARD_QUESTIONS.findIndex((item) => item.id === id); if (at >= 0) void goTo(DOC_STEPS + at); }}
-                onDeclarations={(ticked, complete) => { declarationsRef.current = { ticked, complete }; if (complete) setAnswerErrors((prev) => ({ ...prev, declaration_read: "" })); }}
+                onDeclarations={(ticked, complete, ticks) => { declarationsRef.current = { ticked, complete, ticks }; if (complete) setAnswerErrors((prev) => ({ ...prev, declaration_read: "" })); }}
                 signExtras={switchView ? <SwitchViewSignStatus /> : signsHere ? <>
                   <DrawSignature onChange={(png) => { signatureRef.current = png; if (png) setAnswerErrors((prev) => ({ ...prev, declaration_read: "" })); }} />
                   <SignPasswordFields applicationId={applicationId} onChange={(value) => { signPasswordRef.current = value; }} />

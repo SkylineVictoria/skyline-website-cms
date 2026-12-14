@@ -1,9 +1,9 @@
-import { useEffect, useState, type ChangeEvent } from "react";
+import { useEffect, useRef, useState, type ChangeEvent } from "react";
 import { Button, Modal } from "@/pages/admin/components/ui";
 import LoadingState from "@/components/ui/LoadingState";
 import {
   getDeclarations, getHandoffDiff, requestApplicationChange, sendGuardianRequest, takeBackApplication,
-  HANDOFF_EVENT_LABEL, HANDOFF_STATE_LABEL, type Declaration, type Handoff, type HandoffDiff,
+  HANDOFF_EVENT_LABEL, HANDOFF_STATE_LABEL, type Declaration, type DeclarationTick, type Handoff, type HandoffDiff,
 } from "@/pages/agency/lib/handoff";
 import { INVITE_SMS_LABEL, sendApplicationInvitation } from "@/pages/agency/lib/portalApplications";
 import { pendingContact, sendContactCode, signingPasswordNeeded, verifyContactCode } from "@/pages/agency/lib/handoff";
@@ -14,33 +14,62 @@ import { PhoneInput } from "@/components/feature/applicationInputs";
 const when = (value: string | null | undefined) => (value ? new Date(value).toLocaleString() : "—");
 
 /**
- * The declarations the student (or the parent / guardian) reads and ticks one by one. The texts come from the server, and what is
- * recorded is the hash of the exact text shown (onChange gets { key: hash } of the ticked ones; complete when every one is ticked).
+ * The declarations the student (or the parent / guardian) reads and ticks. The texts come from the server, and what is recorded is the
+ * hash of the exact text shown (onChange gets { key: hash } of the ticked ones; complete when every one is ticked) and, per declaration,
+ * when it was ticked and how (AGREE-ALL-TICKS: its own box or "I agree to all"). Nothing is ticked when the page opens.
  */
-export function DeclarationTicks({ who, onChange, declarations: given, initial }: {
+export function DeclarationTicks({ who, onChange, declarations: given, initial, initialTicks }: {
   who: "student" | "guardian";
-  onChange: (ticked: Record<string, string>, complete: boolean) => void;
+  onChange: (ticked: Record<string, string>, complete: boolean, ticks: Record<string, DeclarationTick>) => void;
   declarations?: Declaration[];
   /** SIGN-KEEP (owner, 2026-12-07): the ticks already made, kept when the student goes to a step and comes back to sign. */
   initial?: Record<string, string>;
+  initialTicks?: Record<string, DeclarationTick>;
 }) {
   const [declarations, setDeclarations] = useState<Declaration[]>(given ?? []);
   const [ticked, setTicked] = useState<Record<string, string>>(() => ({ ...(initial ?? {}) }));
+  const [ticks, setTicks] = useState<Record<string, DeclarationTick>>(() => ({ ...(initialTicks ?? {}) }));
   const [error, setError] = useState("");
+  const allRef = useRef<HTMLInputElement>(null);
   useEffect(() => {
     if (given) { setDeclarations(given); return; }
     getDeclarations().then(setDeclarations, () => setError("The declarations could not be loaded. Reload the page."));
   }, [given]);
+  const tickedCount = declarations.filter((d) => ticked[d.key]).length;
+  const allTicked = declarations.length > 0 && tickedCount === declarations.length;
+  // AGREE-ALL-TICKS (owner 2026-12-14): the top box shows "some ticked" while only part of the declarations are ticked.
+  // rule-policy: technical agree-all-ticks 2026-12-14 owner (AGREE-ALL-TICKS): the top box is ticked when every declaration is; no configurable value.
+  useEffect(() => { if (allRef.current) allRef.current.indeterminate = tickedCount > 0 && !allTicked; }, [tickedCount, allTicked]);
+  const publish = (next: Record<string, string>, nextTicks: Record<string, DeclarationTick>) => {
+    setTicked(next); setTicks(nextTicks);
+    onChange(next, declarations.length > 0 && declarations.every((x) => next[x.key]), nextTicks);
+  };
   const toggle = (d: Declaration, on: boolean) => {
-    const next = { ...ticked };
-    if (on) next[d.key] = d.hash; else delete next[d.key];
-    setTicked(next);
-    onChange(next, declarations.length > 0 && declarations.every((x) => next[x.key]));
+    const next = { ...ticked }; const nextTicks = { ...ticks };
+    if (on) { next[d.key] = d.hash; nextTicks[d.key] = { at: new Date().toISOString(), via: "individual" }; }
+    else { delete next[d.key]; delete nextTicks[d.key]; }
+    publish(next, nextTicks);
+  };
+  // "I agree to all": ticks every declaration not ticked yet (recorded as agree_all; one already ticked keeps its own time), or unticks all.
+  const toggleAll = (on: boolean) => {
+    if (!on) { publish({}, {}); return; }
+    const at = new Date().toISOString();
+    const next = { ...ticked }; const nextTicks = { ...ticks };
+    for (const d of declarations) if (!next[d.key]) { next[d.key] = d.hash; nextTicks[d.key] = { at, via: "agree_all" }; }
+    publish(next, nextTicks);
   };
   if (error) return <p role="alert" className="text-sm text-red-800">{error}</p>;
   if (!declarations.length) return <LoadingState variant="list" rows={3} label="Loading the declarations" />;
   return (
     <div className="space-y-3" data-testid="declaration-ticks">
+      <label className="flex items-start gap-3 rounded-lg border border-primary-200 bg-primary-50/70 p-4 text-sm text-foreground-950">
+        <input ref={allRef} type="checkbox" checked={allTicked} onChange={(e) => toggleAll(e.target.checked)}
+          className="mt-0.5 h-5 w-5 shrink-0 accent-primary-500" data-testid="declaration-agree-all" />
+        <span>
+          <span className="block font-semibold">{who === "student" ? "I have read and agree to all the declarations below." : "As the parent or guardian, I have read and agree to all the declarations below for the student."}</span>
+          <span className="mt-0.5 block text-xs text-foreground-600">This ticks each one below; each is recorded separately. You can untick any of them. {tickedCount} of {declarations.length} ticked.</span>
+        </span>
+      </label>
       {declarations.map((d) => (
         <div key={d.key} className="rounded-lg border border-background-200 bg-background-50 p-4">
           <p className="font-heading text-sm font-semibold text-foreground-950">{d.title}</p>

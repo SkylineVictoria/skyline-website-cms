@@ -2,7 +2,7 @@ import { useEffect, useState } from "react";
 import LoadingState from "@/components/ui/LoadingState";
 import { Button } from "@/pages/admin/components/ui";
 import { DeclarationTicks } from "@/pages/agency/components/ApplicationHandoff";
-import { guardianOpen, guardianSendCode, guardianSign, guardianVerify, type GuardianView } from "@/pages/agency/lib/handoff";
+import { guardianOpen, guardianSendCode, guardianSign, guardianVerify, type DeclarationTick, type GuardianView } from "@/pages/agency/lib/handoff";
 
 const TOKEN = /^[A-Za-z0-9_-]{43}$/;
 const STORE = "slit-guardian-sign";
@@ -17,7 +17,7 @@ export default function GuardianSignPage() {
   const [step, setStep] = useState<"loading" | "invalid" | "code" | "sign" | "done">("loading");
   const [codeSent, setCodeSent] = useState(false);
   const [code, setCode] = useState("");
-  const [ticked, setTicked] = useState<{ value: Record<string, string>; complete: boolean }>({ value: {}, complete: false });
+  const [ticked, setTicked] = useState<{ value: Record<string, string>; complete: boolean; ticks?: Record<string, DeclarationTick> }>({ value: {}, complete: false });
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
 
@@ -44,7 +44,7 @@ export default function GuardianSignPage() {
     if (!result.ok) throw new Error(result.error ?? "That code is not right.");
     setStep("sign");
   });
-  const sign = () => run(async () => { await guardianSign(token, ticked.value); setStep("done"); try { sessionStorage.removeItem(STORE); } catch { /* ignore */ } });
+  const sign = () => run(async () => { await guardianSign(token, ticked.value, ticked.ticks); setStep("done"); try { sessionStorage.removeItem(STORE); } catch { /* ignore */ } });
 
   return (
     <main className="flex min-h-screen items-start justify-center bg-background-100 px-4 py-10">
@@ -75,7 +75,7 @@ export default function GuardianSignPage() {
         ) : null}
         {step === "sign" && view ? (
           <div className="space-y-4">
-            <DeclarationTicks who="guardian" declarations={view.declarations} onChange={(value, complete) => setTicked({ value, complete })} />
+            <DeclarationTicks who="guardian" declarations={view.declarations} onChange={(value, complete, ticks) => setTicked({ value, complete, ticks })} />
             <p className="text-xs text-foreground-600">Signed electronically as {view.guardianName} ({view.relationship}). Your name, verified email, the date and time, this device and the exact text above are recorded.</p>
             <Button disabled={busy || !ticked.complete} onClick={() => void sign()} data-testid="guardian-sign-button">{busy ? "Signing…" : "Sign and submit the application"}</Button>
           </div>

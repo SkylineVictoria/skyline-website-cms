@@ -8,6 +8,8 @@ import { supabase } from "@/pages/admin/lib/supabase";
 export type HandoffState = "with_agent" | "with_student" | "change_requested" | "waiting_guardian" | "submitted";
 
 export interface Declaration { key: string; title: string; body: string; version: string; hash: string }
+/** AGREE-ALL-TICKS: when a declaration box was ticked (ISO time) and how: its own box or "I agree to all". */
+export interface DeclarationTick { at: string; via: "individual" | "agree_all" }
 export interface HandoffEvent { event: string; at: string; actorRole: string; actorName: string; detail: Record<string, unknown> }
 export interface Handoff {
   state: HandoffState | null;
@@ -41,9 +43,14 @@ export const takeBackApplication = (applicationId: string) => rpc<{ state: Hando
 export const requestApplicationChange = (applicationId: string, note: string) =>
   rpc<{ state: HandoffState }>("portal_application_request_change", { p_application: applicationId, p_note: note });
 
-/** The ticked declarations as the server records them: { key: hash of the exact text shown }. */
-export const declarationConsent = (ticked: Record<string, string>, signature?: string | null) =>
-  ({ declarations: ticked, ...(signature ? { signature } : {}) });
+/** The ticked declarations as the server records them: { key: hash of the exact text shown }, plus __ticks { key: { at, via } } (AGREE-ALL-TICKS). */
+export const declarationConsent = (ticked: Record<string, string>, signature?: string | null, ticks?: Record<string, DeclarationTick>) =>
+  ({ declarations: withTicks(ticked, ticks), ...(signature ? { signature } : {}) });
+
+export const withTicks = (ticked: Record<string, string>, ticks?: Record<string, DeclarationTick>) => {
+  const kept = Object.fromEntries(Object.entries(ticks ?? {}).filter(([key]) => ticked[key]));
+  return Object.keys(kept).length ? { ...ticked, __ticks: kept } : { ...ticked };
+};
 
 async function invokeInvite<T>(body: Record<string, unknown>, fallback: string): Promise<T> {
   const { data, error } = await supabase.functions.invoke("student-application-invite", { body });
@@ -66,8 +73,8 @@ export interface GuardianView {
 export const guardianOpen = (token: string) => invokeInvite<GuardianView>({ action: "guardian_open", token }, "This link is invalid, expired, or no longer available.");
 export const guardianSendCode = (token: string) => invokeInvite<{ ok: true }>({ action: "guardian_code", token }, "A code could not be sent. Try again in a minute.");
 export const guardianVerify = (token: string, code: string) => invokeInvite<{ ok: boolean; error?: string }>({ action: "guardian_verify", token, code }, "The code could not be checked.");
-export const guardianSign = (token: string, declarations: Record<string, string>) =>
-  invokeInvite<{ ok: true }>({ action: "guardian_sign", token, declarations }, "The signature could not be saved. Try again.");
+export const guardianSign = (token: string, declarations: Record<string, string>, ticks?: Record<string, DeclarationTick>) =>
+  invokeInvite<{ ok: true }>({ action: "guardian_sign", token, declarations: withTicks(declarations, ticks) }, "The signature could not be saved. Try again.");
 
 /** Plain words for the timeline. */
 export const HANDOFF_EVENT_LABEL: Record<string, string> = {

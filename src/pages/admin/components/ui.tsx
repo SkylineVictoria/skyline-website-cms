@@ -434,7 +434,7 @@ export function Modal({
   if (!open) return null;
   return createPortal(
     <div className="fixed inset-0 z-[80]" role="presentation">
-      <div className={`${swap ? "" : "drawer-backdrop "}absolute inset-0 bg-foreground-950/30`} onClick={keepOpen ? undefined : onClose} aria-hidden="true" />
+      <div className={`${swap ? "" : "drawer-backdrop "}absolute inset-0 bg-foreground-950/55 backdrop-blur-[3px]`} onClick={keepOpen ? undefined : onClose} aria-hidden="true" />
       <div role="dialog" aria-modal="true" aria-label={title} data-testid="side-popup"
         className={`${swap ? "step-swap-in" : "drawer-panel"} absolute inset-y-0 right-0 flex w-full ${width} flex-col border-l border-background-200 bg-background-50 shadow-xl`}>
         <div className="flex shrink-0 items-center justify-between border-b border-background-200 px-5 py-3.5">

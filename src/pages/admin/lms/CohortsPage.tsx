@@ -1257,7 +1257,8 @@ function NotAssigned({ courseId, code, students, options, onEnrolled, onError }:
     void Promise.all(groupKey.split(",").filter(Boolean).map((g) => supabase.rpc("intake_enrol_batches", { p_group: g })
       .then(({ data }) => [g, ((data as { regular?: AssignRegBatch[] } | null)?.regular ?? [])] as const))).then(async (l) => {
       // BOOKED-NOT-WAITING (owner 2026-12-14: "we already booked one student so cant show waiting for students"): a student booked into the
-      // Regular batch and held until their PreReq ends counts as booked (the seat count itself still leaves them out, as before).
+      // Regular batch and held until their PreReq ends shows as booked ("0/10 students · 1 booked, joins after PreReq"): owner, same day: "before
+      // finishing prereq we cant start regular batch", so they are not counted in the batch until the PreReq is finished.
       // rule-policy: technical booked-not-waiting 2026-12-14 owner (BOOKED-NOT-WAITING): display only; no configurable value.
       const ids = l.flatMap(([, b]) => b.map((x) => x.id));
       const { data: w } = ids.length ? await supabase.from("batch_students").select("batch_id").in("batch_id", ids).eq("waiting_prereq", true).is("archived_at", null) : { data: [] };
@@ -1375,7 +1376,7 @@ function NotAssigned({ courseId, code, students, options, onEnrolled, onError }:
                   {o.waiting ? <span className="rounded bg-amber-100 px-1.5 py-0.5 text-[10px] font-bold text-amber-900">Waiting for students</span> : null}
                   {!o.b.active && !o.waiting ? <span className="rounded bg-background-200 px-1.5 py-0.5 text-[10px] font-bold">Disabled</span> : null}
                   {o.isFull ? <span className="rounded bg-red-100 px-1.5 py-0.5 text-[10px] font-bold text-red-800">Full</span> : null}
-                  <span className="ml-auto text-foreground-500">{o.b.filled + (o.b.booked ?? 0)}{o.b.allowed !== null ? `/${o.b.allowed}` : ""} students{o.b.booked ? ` (${o.b.booked} after PreReq)` : ""}{o.b.room ? ` · ${o.b.room}` : ""}</span></p>
+                  <span className="ml-auto text-foreground-500">{o.b.filled}{o.b.allowed !== null ? `/${o.b.allowed}` : ""} students{o.b.booked ? ` · ${o.b.booked} booked, joins after PreReq` : ""}{o.b.room ? ` · ${o.b.room}` : ""}</span></p>
                 <WeekStrip week={o.b.week} waiting={o.waiting} />
                 {o.waiting ? <p className="mt-0.5 text-[10px] text-amber-900">{o.b.week.length ? "Planned times: trainer, room and times are fixed with the first student." : "No class times yet: every day is free until the first student is assigned."}</p> : null}
                 <div className="mt-1.5 grid gap-1">{o.starts.length ? o.starts.map((u) => <label key={u.start} className={`flex items-start gap-2 rounded border px-2 py-1 ${ok ? "cursor-pointer" : ""} ${on && bReg === u.start ? "border-primary-400 bg-white" : "border-background-200 bg-white/60"}`}>

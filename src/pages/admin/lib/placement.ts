@@ -134,19 +134,19 @@ export function usePlacement(groupId: string | null, studentId: string, prereqBa
       p_regular_room: pickOf(choices.regRoom, shown.regular.resources, "room"), p_regular_trainer: pickOf(choices.regTrainer, shown.regular.resources, "trainer"),
       p_reason: reason || null, ...(overrideReason ? { p_override_reason: overrideReason } : {}),
       ...(weeks?.regular?.length ? { p_regular_week: weeks.regular } : {}), ...(weeks?.prereq?.length ? { p_prereq_week: weeks.prereq } : {}) }), [shown, groupId, studentId, prereqBatch, choices]);
-  const check = useCallback(async (weeks: { regular: unknown[] | null; prereq: unknown[] | null }, backup: BackupClass[], overrideReason?: string) => {
+  const check = useCallback(async (weeks: { regular: unknown[] | null; prereq: unknown[] | null }, backup: BackupClass[], overrideReason?: string, rule?: BackupRule | null) => {
     // the trial is undone, so it passes a paused course side (the real save still asks for Enrol anyway)
     const a = args("", overrideReason || "Backup hours check (trial run, undone)", weeks);
     if (!a) return { error: "Nothing to check yet.", short: [] as ShortUnit[], prereqRun: null };
-    const { data, error: e } = await supabase.rpc("placement_hours_check", { ...a, p_backup: backup });
+    const { data, error: e } = await supabase.rpc("placement_hours_check", { ...a, p_backup: backup, ...(rule ? { p_backup_rule: rule } : {}) });
     if (e) return { error: friendlyDbError(e), short: [] as ShortUnit[], prereqRun: null };
     const r = data as { error: string | null; short: ShortUnit[]; prereqRun?: PrereqRunHours | null };
     return { error: r.error ? friendlyDbError({ message: r.error }) : "", short: r.short ?? [], prereqRun: r.prereqRun ?? null };
   }, [args]);
-  const save = useCallback(async (reason: string, overrideReason?: string, weeks?: { regular: unknown[] | null; prereq: unknown[] | null }, backup?: BackupClass[]) => {
+  const save = useCallback(async (reason: string, overrideReason?: string, weeks?: { regular: unknown[] | null; prereq: unknown[] | null }, backup?: BackupClass[], rule?: BackupRule | null) => {
     const a = args(reason, overrideReason, weeks);
     if (!a) return { error: "Nothing to save yet." } as const;
-    const { data, error: e } = backup?.length ? await supabase.rpc("placement_save_backup", { ...a, p_backup: backup }) : await supabase.rpc("placement_save", a);
+    const { data, error: e } = backup?.length || rule ? await supabase.rpc("placement_save_backup", { ...a, p_backup: backup ?? [], ...(rule ? { p_backup_rule: rule } : {}) }) : await supabase.rpc("placement_save", a);
     if (e) return { error: friendlyDbError(e), raw: e } as const;
     return { data: data as { enrolmentId: string; mode: string; prerequisite?: number; regular?: number; nextCycle?: number; waitingPrereq?: boolean;
       regularStart: string | null; moved?: number; warnings?: string[] } } as const;
@@ -159,7 +159,11 @@ export interface ShortUnit { type: "regular" | "prerequisite"; code: string; hou
 /** PREREQ-BACKUP-HOURS (owner 2026-12-14): the PreReq run's real hours from the trial run: need, the classes its weekly times give
  * (planned, after holidays) and the backup classes given; from / to are its Monday-Sunday weeks. */
 export interface PrereqRunHours { start: string; end: string; from: string; to: string; need: number; planned: number; backup: number;
-  units: { code: string; need: number; planned: number; backup: number }[] }
+  units: { code: string; need: number; planned: number; backup: number }[];
+  /** PREREQ-BACKUP-RULE: the PreReq batch's backup slots (used for every holiday week of its runs), when it has them. */
+  rule?: BackupRule | null }
+/** PREREQ-BACKUP-RULE (owner 2026-12-14): backup slots of a PreReq batch, in the order they are used (weekday 1 = Monday ... 7 = Sunday). */
+export interface BackupRule { slots: { weekday: number; start: string; end: string }[] }
 export interface BackupClass { code: string; date: string; start: string; end: string; trainerId: string; roomId: string }
 export const BACKUP_BLOCK_H = 4;
 /** Every short unit has enough backup classes (4 h each) with a day, trainer and room. */
@@ -167,6 +171,52 @@ export const backupCovered = (short: ShortUnit[], value: BackupClass[]) => short
   const rows = value.filter((b) => b.code === u.code);
   return rows.every((b) => b.date && b.trainerId && b.roomId) && rows.length * BACKUP_BLOCK_H >= u.hours;
 });
+// PREREQ-BACKUP-RULE (owner 2026-12-14): the Backup hours grid helpers (weeks that lose class days, what the slots give each week).
+export type ClassRow = { weekday: number; start: string; end: string };
+/** PREREQ-BACKUP-RULE: PreReq backups for every holiday week (slots on the batch) or one week at a time. */
+export type BackupMode = "all" | "one";
+const hmMin = (t: string) => { const [h, m] = t.split(":").map(Number); return h * 60 + (m || 0); };
+const iso = (t: number) => new Date(t).toISOString().slice(0, 10);
+export const addDays = (d: string, n: number) => iso(Date.parse(`${d}T00:00:00Z`) + n * 86400000);
+const wdOf = (d: string) => ((new Date(`${d}T00:00:00Z`).getUTCDay() + 6) % 7) + 1;
+export const mondayOf = (d: string) => addDays(d, 1 - wdOf(d));
+export const backupSide = (u: ShortUnit): "regular" | "prerequisite" => (u.type === "prerequisite" ? "prerequisite" : "regular");
+export const overlaps = (rows: ClassRow[], weekday: number, b: { start: string; end: string }) =>
+  rows.some((r) => r.weekday === weekday && hmMin(r.start.slice(0, 5)) < hmMin(b.end) && hmMin(r.end.slice(0, 5)) > hmMin(b.start));
+/** Class hours of one weekday of the weekly times. */
+const dayHours = (rows: ClassRow[], weekday: number) => rows.filter((r) => r.weekday === weekday).reduce((t, r) => t + Math.max(0, hmMin(r.end.slice(0, 5)) - hmMin(r.start.slice(0, 5))) / 60, 0);
+
+/** The weeks of a side that lose class days: Monday, lost days and lost hours. */
+export function lostWeeks(units: ShortUnit[], rows: ClassRow[]) {
+  const wds = new Set(rows.map((r) => r.weekday));
+  const days = [...new Set(units.flatMap((u) => u.offDays.filter((d) => d >= u.from && d <= u.to && wds.has(wdOf(d)))))].sort();
+  const weeks = [...new Set(days.map(mondayOf))].sort();
+  return weeks.map((w) => { const lost = days.filter((d) => d >= w && d <= addDays(w, 6)); return { w, lost, hours: lost.reduce((t, d) => t + dayHours(rows, wdOf(d)), 0) }; });
+}
+/** PREREQ-BACKUP-RULE: what the slots give each holiday week (as the database lays them: in order, off days and class times skipped). */
+export function rulePreview(units: ShortUnit[], rows: ClassRow[], rule: BackupRule, today: string) {
+  const off = new Set(units.flatMap((u) => u.offDays));
+  return lostWeeks(units, rows).map((wk) => {
+    const picks: { date: string; start: string; end: string }[] = [];
+    let left = wk.hours;
+    for (const s of rule.slots) {
+      if (left <= 0) break;
+      const date = addDays(wk.w, s.weekday - 1);
+      if (off.has(date) || date < today || overlaps(rows, s.weekday, s)) continue;
+      picks.push({ date, start: s.start, end: s.end });
+      left -= (hmMin(s.end) - hmMin(s.start)) / 60;
+    }
+    return { ...wk, picks, left: Math.max(0, left) };
+  });
+}
+/** Next is allowed: every short unit is covered (one at a time), or every holiday week is filled by the slots (every holiday week). */
+export function backupReady(short: ShortUnit[], value: BackupClass[], mode: BackupMode, rule: BackupRule, rows: Record<"regular" | "prerequisite", ClassRow[]>, today: string) {
+  const pre = short.filter((u) => backupSide(u) === "prerequisite"), reg = short.filter((u) => backupSide(u) === "regular");
+  const covered = (list: ShortUnit[]) => list.every((u) => value.filter((b) => b.code === u.code).length * BACKUP_BLOCK_H >= u.hours);
+  const preOk = !pre.length || (mode === "all" ? rule.slots.length > 0 && rulePreview(pre, rows.prerequisite, rule, today).every((w) => w.left <= 0) : covered(pre));
+  return preOk && covered(reg);
+}
+
 export type StepKey = "course" | "prereq" | "units" | "resources" | "backup" | "confirm";
 export const STEPS: { key: StepKey; label: string }[] = [
   { key: "course", label: "Course" }, { key: "prereq", label: "PreReq" }, { key: "units", label: "Units" }, { key: "resources", label: "Room and trainer" }, { key: "backup", label: "Backup hours" }, { key: "confirm", label: "Confirm" },

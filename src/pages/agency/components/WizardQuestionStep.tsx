@@ -14,7 +14,7 @@ import { avetmissOptions, useAvetmissCodes } from "@/lib/avetmissCodes";
  * error line and the emergency contact fields are the shared wizard components (also used by staff onboarding).
  */
 // rule-policy: technical usi-wizard-locate USI-WIZARD-LOCATE (owner 2026-12-08): wizard USI step (permission first, automatic search, Is this yours?, automatic Verify); copied USI checks, wording and states only, limits stay in usi_limits(); no configurable value.
-export default function WizardQuestionStep({ question, answers, errors, courseOptions, courseIdOf, onChange, onIntake, onIntakesLoaded, canAddIntake = false, onAddIntake, intakeReload = 0, applicationId, onGoTo, onSave, defaultLoad, onlyLoad, lockedNote }: {
+export default function WizardQuestionStep({ shownStart, question, answers, errors, courseOptions, courseIdOf, onChange, onIntake, onIntakesLoaded, canAddIntake = false, onAddIntake, intakeReload = 0, applicationId, onGoTo, onSave, defaultLoad, onlyLoad, lockedNote }: {
   question: WizardQuestion;
   answers: Record<string, string>;
   errors: Record<string, string>;
@@ -22,6 +22,8 @@ export default function WizardQuestionStep({ question, answers, errors, courseOp
   courseOptions: string[] | null;
   /** The course id behind a label (the intakes are listed per course). */
   courseIdOf: (label: string) => string | null;
+  /** PREREQ-START-SHOWN (owner 2026-12-14): the Start date to show (the PreReq start when no Regular batch runs yet). */
+  shownStart?: { text: string; prereq: boolean };
   onChange: (name: string, value: string) => void;
   /** The chosen intake (INT-01); the parent records its id and label. */
   onIntake: (intake: OpenIntake | null) => void;
@@ -103,7 +105,7 @@ export default function WizardQuestionStep({ question, answers, errors, courseOp
         <div className="space-y-3" data-testid="wizard-course-locked">
           <dl className="grid grid-cols-[auto_1fr] gap-x-3 gap-y-1.5 rounded-lg border border-background-200 bg-background-100/60 p-4 text-sm">
             <dt className="text-foreground-500">Course</dt><dd className="font-medium text-foreground-900">{answers.course || "—"}</dd>
-            <dt className="text-foreground-500">Start date</dt><dd className="font-medium text-foreground-900">{answers.preferred_intake || "—"}</dd>
+            <dt className="text-foreground-500">Start date</dt><dd className="font-medium text-foreground-900" data-testid="wizard-start-shown">{(shownStart?.text ?? answers.preferred_intake) || "—"}</dd>
           </dl>
           <p className="text-xs text-foreground-600"><i className="ri-lock-line" aria-hidden="true" /> Your agent set the agency, course, intake and fees. {lockedNote}</p>
         </div>
@@ -125,6 +127,8 @@ export default function WizardQuestionStep({ question, answers, errors, courseOp
               className={INPUT} onChange={onIntake} onLoaded={onIntakesLoaded} canAdd={canAddIntake} onAdd={onAddIntake} reloadToken={intakeReload} defaultLoad={defaultLoad} onlyLoad={onlyLoad}
               prereqValue={answers.prereq_join_date ?? ""} onPrereq={(date) => onChange("prereq_join_date", date)}
               batchValue={answers.preferred_batch_id ?? ""} onBatch={(batchId) => onChange("preferred_batch_id", batchId)} />
+            {/* // rule-policy: technical prereq-start-shown 2026-12-14 owner (PREREQ-START-SHOWN): display only; no configurable value. */}
+            {shownStart?.prereq ? <p className="mt-1.5 rounded-md bg-primary-50 px-2.5 py-1.5 text-xs text-primary-900" data-testid="wizard-start-prereq">Your start date: <b>{shownStart.text}</b></p> : null}
             <FieldError text={errors.preferred_intake} />
           </div>
         </div>

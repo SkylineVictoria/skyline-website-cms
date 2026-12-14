@@ -1,3 +1,4 @@
+import { useShownStart } from "@/pages/agency/lib/shownStart";
 import BulkDocumentUpload, { DocumentModeChoice } from "./BulkDocumentUpload";
 import { classifyDocument } from "@/pages/agency/lib/bulkDocuments";
 import { ruleBool, ruleNumber } from "@/lib/businessRules";
@@ -1002,6 +1003,8 @@ export default function ApplicationWizard({ applicationId, agencyName, onFinish,
     if (created) { setIntake(created); pendingIntake.current = null; }
   };
   const currentCourseId = answers.course ? courseIdOf(answers.course) : null;
+  // PREREQ-START-SHOWN (owner 2026-12-14): the Start date shown is the PreReq start when no Regular batch runs from the Regular start yet.
+  const shownStart = useShownStart(currentCourseId, answers.preferred_intake ?? "", answers.intake_join_date ?? "", answers.prereq_join_date ?? "");
 
   /**
    * WIZARD-FULL: the new screens start from the draft as it is now (the passport, licence and academic files were read into it
@@ -1494,7 +1497,7 @@ export default function ApplicationWizard({ applicationId, agencyName, onFinish,
       const summary: FinishSummary = {
         name: [answers.first_name, answers.middle_name, answers.last_name].filter(Boolean).join(" "),
         course: answers.course ?? "",
-        intake: answers.preferred_intake ?? "",
+        intake: shownStart.text,
         documents: [...new Set(documents.filter((doc) => !dismissed.has(doc.id)).map((doc) => doc.category))],
       };
       const neededHere = Object.values(answerErrors).filter(Boolean).length;
@@ -1513,7 +1516,7 @@ export default function ApplicationWizard({ applicationId, agencyName, onFinish,
                 </> : null}
                 extraActions={studentLocked ? <RequestChangeButton applicationId={applicationId} onDone={() => void reloadHandoff()} label="Something your agent set is wrong? Request a change" /> : null} />
             ) : (
-              <WizardQuestionStep question={question} answers={answers} errors={answerErrors} courseOptions={courseLabels} courseIdOf={courseIdOf} onChange={setAnswer}
+              <WizardQuestionStep shownStart={shownStart} question={question} answers={answers} errors={answerErrors} courseOptions={courseLabels} courseIdOf={courseIdOf} onChange={setAnswer}
                 onIntake={setIntake} onIntakesLoaded={intakesLoaded} intakeReload={intakeReload} applicationId={applicationId} onSave={saveForUsi}
                 onGoTo={(id) => { const at = WIZARD_QUESTIONS.findIndex((item) => item.id === id); if (at >= 0) void goTo(DOC_STEPS + at); }}
                 defaultLoad={studyLoad || (kind === "international" ? "coe" : undefined)}

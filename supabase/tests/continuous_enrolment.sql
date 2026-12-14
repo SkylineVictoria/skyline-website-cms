@@ -4016,6 +4016,16 @@ begin
  perform public.batch_lay_classes(bR, null, false);
  select sum(extract(epoch from (c.end_time - c.start_time)) / 3600.0) into v_h from public.class_sessions c where c.batch_id = bR and c.status <> 'cancelled';
  perform pg_temp.chk('prereq-backup-rule', 'Regular: laying the batch again keeps 20 h (no doubled backups)', v_h = 20, coalesce(v_h::text, 'null'));
+ -- BACKUP-NO-BREAKS (owner 2026-12-14 "term break don't need"): the same holiday week inside a term break gets no backup classes
+ insert into public.academic_breaks(course_id, label, start_date, end_date) values (cP, 'ZZ PRB term break', v_rs, v_rs + 6);
+ perform public.batch_lay_classes(bR, null, false);
+ perform pg_temp.chk('prereq-backup-rule', 'Term break: a holiday week inside a term break gets no backup classes',
+  not exists (select 1 from public.class_sessions c where c.batch_id = bR and c.is_manual and c.status <> 'cancelled' and c.session_date between v_rs and v_rs + 6),
+  (select string_agg(c.session_date || ' ' || c.start_time, ', ') from public.class_sessions c where c.batch_id = bR and c.is_manual and c.status <> 'cancelled'));
+ r := public.backup_cycle_weeks(cP, 'coe');
+ perform pg_temp.chk('prereq-backup-rule', 'Term break: the cycles list its days as breakDays',
+  exists (select 1 from jsonb_array_elements(r) e where (e->'breakDays') ? v_rs::text) and (select public.backup_break_days(cP, v_rs, v_rs + 6)) @> array[v_rs + 1], left(r::text, 300));
+ delete from public.academic_breaks where course_id = cP and label = 'ZZ PRB term break';
  perform set_config('request.jwt.claims', '', true);
 exception when others then perform pg_temp.chk('prereq-backup-rule', 'scenario ran', false, sqlerrm);
 end $prb$;

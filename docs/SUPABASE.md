@@ -2061,6 +2061,7 @@ skyline_private.reserve_student_application_invite and public.portal_guardian_re
 - PreReq: `prereq_run_backup_add` fills each Mon-Sun week's lost class hours from the rule (setting `lms.backup_rule_pre`, saved on the batch, else the batch's). Regular: `batch_lay_classes` does the same for a unit left short (setting `lms.backup_rule_reg`), with the batch's room / trainer; future rule-made backups (audit `backup_class_added` with `rule: true`) are removed and made again on every lay.
 - BACKUP-EXTRA-STAFF (20261214170000): an extra-hours slot carries the extended class's `trainerId` / `roomId`; the PreReq backup keeps them (resources_manual), the Regular one uses them before `batch_pick`.
 - BACKUP-CYCLES (20261214180000): `backup_cycle_weeks(course, calendar)` (read-only, authenticated): the master calendar's cycles not over yet, `[{cycle, from, to, offDays}]` (`course_off_days` per cycle), for the Backup hours step's cycle dropdown.
+- BACKUP-NO-BREAKS (20261214190000): term-break days (academic_breaks) are not lost hours for backups (prereq_run_backup_add, batch_lay_classes); `backup_break_days(course, lo, hi)` (read-only, authenticated) and `backup_cycle_weeks` `breakDays`.
 - `placement_save_backup` / `placement_hours_check` take `p_backup_rule {prerequisite?, regular?}` (a side left out keeps the batch's choice; `{slots: []}` clears it); an existing Regular batch whose choice changed is laid again (lenient). The check returns `rules {prerequisite, regular}`.
 
 ## PreReq backup hours (PREREQ-BACKUP-HOURS, 2026-12-14: migration 20261214150000)

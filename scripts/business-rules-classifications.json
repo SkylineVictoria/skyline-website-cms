@@ -10705,5 +10705,15 @@
     "fingerprints": [
       "8db4edea4385f534b7a30c8d62ded146228a982fde0e1fba4c42a69652212146"
     ]
+  },
+  {
+    "type": "technical",
+    "id": "room-then-trainer",
+    "reason": "ROOM-THEN-TRAINER: picking order only",
+    "fingerprints": [
+      "40c766ec16fe9efb73cf8a190bf6ee687b471ec012a0d4cc7213cf2007e309f0",
+      "530e29d847a188bdf083056cc09f96893f7b1afd3160c62783a13f218e65e3a7",
+      "01eb259285564370755d6eaeda3a2b46705367d6efb2b07ca2280c8cd931dc97"
+    ]
   }
 ]

@@ -180,15 +180,14 @@ export function ResourcesStep({ plan, busy, choices, set, weeks, onDay }: { plan
   // rule-policy: technical day-staff-edit 2026-12-13 owner (DAY-STAFF-EDIT): free ones only; the database checks the save; no configurable value.
   const dayRows = (side: "regular" | "prereq", block: ResBlock, week: WeekSlot[] | undefined) => {
     const rows = [...(week ?? [])].sort((a, b) => a.weekday - b.weekday || a.start.localeCompare(b.start));
+    // DAY-STAFF-READONLY (owner 2026-12-14: "show good looking screen not editable plz"): the trainer and room of each class day were picked
+    // on the week grid; here they are shown, not changed (Back to change them).
+    // rule-policy: technical day-staff-readonly 2026-12-14 owner (DAY-STAFF-READONLY): display only; no configurable value.
     const pickOne = (r: WeekSlot, kind: "trainerId" | "roomId", list: DayOpt[]) => {
       const v = r[kind] ?? "";
-      const shown = list.filter((o) => o.free || o.id === v || showBusy);
-      return <select value={v} aria-label={`${WD[r.weekday - 1]} ${kind === "trainerId" ? "trainer" : "room"}`} disabled={busy || !onDay} data-testid={`placement-day-${kind === "trainerId" ? "trainer" : "room"}`}
-        onChange={(e) => e.target.value && onDay?.(side, r.weekday, r.start, kind, e.target.value)}
-        className="block w-full min-w-0 rounded-lg border border-background-300 bg-white px-2 py-1.5 text-sm font-semibold">
-        {!v ? <option value="" disabled>Pick</option> : null}
-        {shown.map((o) => <option key={o.id} value={o.id} disabled={!o.free && o.id !== v}>{o.name}{!o.free ? ` — busy: ${o.why ?? "busy"}` : ""}</option>)}
-      </select>;
+      const nm = list.find((o) => o.id === v)?.name;
+      return <span className={`flex min-w-0 items-center gap-1.5 truncate rounded-lg px-2 py-1.5 text-sm font-semibold ${nm ? "bg-background-50 text-foreground-900" : "bg-red-50 text-red-800"}`} data-testid={`placement-day-${kind === "trainerId" ? "trainer" : "room"}`}>
+        <i className={`${kind === "trainerId" ? "ri-user-3-line" : "ri-door-line"} text-foreground-500`} aria-hidden="true" />{nm ?? "Not picked"}</span>;
     };
     return <div className="space-y-1.5" data-testid={`placement-${side}-days`}>
       <div className="grid grid-cols-[5.5rem_minmax(0,1fr)_minmax(0,1fr)] gap-1.5 text-[11px] font-semibold uppercase tracking-wide text-foreground-500"><span>Day</span><span>Trainer</span><span>Room</span></div>

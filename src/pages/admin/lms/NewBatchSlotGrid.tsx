@@ -107,6 +107,12 @@ export default function NewBatchSlotGrid({ courseId, side, week, onChange, onSta
   const [rPick, setRPick] = useState<Record<string, string>>(init?.r ?? {});
   const both = useMemo(() => Object.keys(tPick).filter((k) => rPick[k]), [tPick, rPick]);
   const union = useMemo(() => [...new Set([...Object.keys(tPick), ...Object.keys(rPick)])], [tPick, rPick]);
+  // ROOM-THEN-TRAINER: in the room sheet a trainer picked for a block with no room is let go (rooms are picked first).
+  useEffect(() => {
+    if (!masterDays) return;
+    const stale = Object.keys(tPick).filter((k) => !rPick[k]);
+    if (stale.length) setTPick((t) => Object.fromEntries(Object.entries(t).filter(([k]) => !!rPick[k])));
+  }, [masterDays, tPick, rPick]);
   const [answer, setAnswer] = useState<Answer | null>(null);
   const [error, setError] = useState("");
   const [checking, setChecking] = useState(false);
@@ -262,9 +268,12 @@ export default function NewBatchSlotGrid({ courseId, side, week, onChange, onSta
         const k = key(d + 1, pp), pick = kind === "t" ? tPick : rPick, setPick = kind === "t" ? setTPick : setRPick;
         setWhy("");
         if (!dayOk(k)) return;
-        if (pick[k] === id) { const n = { ...pick }; delete n[k]; setPick(n); return; }
+        // ROOM-THEN-TRAINER: dropping a block's room drops its trainer too; the week's blocks are the ones with a room (a trainer alone is no block).
+        if (pick[k] === id) { const n = { ...pick }; delete n[k]; setPick(n); if (masterDays && kind === "r" && tPick[k]) { const t = { ...tPick }; delete t[k]; setTPick(t); } return; }
         if (pick[k]) return;
-        if (!union.includes(k) && hours != null && (union.length + 1) * len > hours) { setWhy(`The week is full (${hours} h): drop a block first.`); return; }
+        if (masterDays && kind === "t" && !rPick[k]) { setWhy("Pick a room for this block first."); return; }
+        const blocks = masterDays ? Object.keys(rPick) : union;
+        if (!blocks.includes(k) && hours != null && (blocks.length + 1) * len > hours) { setWhy(`The week is full (${hours} h): drop a block first.`); return; }
         setPick({ ...pick, [k]: id });
       };
       const label = (pp: number) => (masterDays ? `${PARTS[pp].label} ${clock(starts[pp])}–${clock(addH(starts[pp], len))}` : PARTS[pp].label);
@@ -279,6 +288,13 @@ export default function NewBatchSlotGrid({ courseId, side, week, onChange, onSta
         // trainer (or room), the other trainers' (rooms') boxes for that block are greyed out until the pick is tapped again to drop it.
         // rule-policy: technical one-per-block 2026-12-14 owner (ONE-PER-BLOCK): picking only; the database checks the save; no configurable value.
         const taken = (kind === "t" ? tPick : rPick)[k];
+        // ROOM-THEN-TRAINER (owner 2026-12-14: "once u pick up block on first part second part only show boxes which are clickable rest grayed out"):
+        // in the room sheet the rooms are picked first; a trainer box is clickable only for a block that already has its room.
+        // rule-policy: technical room-then-trainer 2026-12-14 owner (ROOM-THEN-TRAINER): picking order only; the database checks the save; no configurable value.
+        if (masterDays && kind === "t" && !rPick[k] && !chosen) return <td key={d} className={`p-0.5 ${on ? "bg-emerald-50" : ""}`}><button type="button" disabled
+          title="Pick a room for this block first" aria-label={`${name} ${DAYS[d]} ${label(pp)} needs a room first`} data-testid={`${testId}-cell`}
+          className="flex h-7 w-full cursor-not-allowed items-center justify-center rounded-md bg-background-200 text-base font-bold text-foreground-400">
+          <i className="ri-check-line" aria-hidden="true" /></button></td>;
         if (taken && !chosen) return <td key={d} className={`p-0.5 ${on ? "bg-emerald-50" : ""}`}><button type="button" disabled
           title={`This block already has its ${kind === "t" ? "trainer" : "room"}: tap the picked one to drop it`} aria-label={`${name} ${DAYS[d]} ${label(pp)} locked`} data-testid={`${testId}-cell`}
           className="flex h-7 w-full cursor-not-allowed items-center justify-center rounded-md bg-background-200 text-base font-bold text-foreground-400">

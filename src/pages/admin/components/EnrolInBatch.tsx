@@ -744,7 +744,8 @@ export default function EnrolInBatch({ studentId, onDone, onProfile, open: opene
           {pl.plan && stepAt === "resources" ? <ResourcesStep plan={pl.plan} busy={busy || pl.loading} choices={pl.choices} set={pl.set} weeks={{ regular: pl.plan.newRegular ? regWeek : batches?.regular.find((b) => b.id === (regBatch || pl.plan?.regular.batchId))?.week.map((w) => ({ weekday: w.weekday, start: w.startTime.slice(0, 5), end: w.endTime.slice(0, 5) })), prereq: pl.plan.newPrereq ? preWeek : undefined }}
             onDay={(side, weekday, start, kind, id) => (side === "regular" ? setRegWeek : setPreWeek)((w) => w.map((r) => (r.weekday === weekday && r.start === start ? { ...r, [kind]: id } : r)))} /> : null}
           {pl.plan && stepAt === "backup" && short ? <BackupHoursStep short={short} nameOf={staffName} rule={backupRule} onRule={(side, r) => setBackupRule((x) => ({ ...x, [side]: r }))}
-            classRows={classRows()} today={pl.plan.today} checking={bkChecking} error={checkErr}
+            classRows={classRows()} today={pl.plan.today} checking={bkChecking} error={checkErr} course={pl.plan.courseId} calendar={pl.plan.calendar}
+            starts={{ prerequisite: pl.plan.prereq.start, regular: pl.choices.regularStart ?? pl.plan.regular.chosen ?? pl.plan.regular.first }}
             staff={{ regular: { trainer: regWeek.find((w) => w.trainerId)?.trainerId || pickOf(pl.choices.regTrainer, pl.plan.regular.resources, "trainer") || pl.plan.regular.resources?.trainers[0]?.id || "",
                 room: regWeek.find((w) => w.roomId)?.roomId || pickOf(pl.choices.regRoom, pl.plan.regular.resources, "room") || pl.plan.regular.resources?.rooms[0]?.id || "" },
               prerequisite: { trainer: preWeek.find((w) => w.trainerId)?.trainerId || pickOf(pl.choices.preTrainer, pl.plan.prereq.resources, "trainer") || pl.plan.prereq.resources?.trainers[0]?.id || "",

@@ -10993,5 +10993,28 @@
       "484ad187498e49aef3e154b47ab4ecfe96ae6c6ccf07d2e557f5a818c5d1da21",
       "e0aa6cd7a985fba93a4d44649db6e071e3056c0c7cf0bd9701aa6ac612fba955"
     ]
+  },
+  {
+    "type": "technical",
+    "id": "backup-cycles",
+    "reason": "BACKUP-CYCLES (owner 2026-12-14): Backup hours explanation, blocks needed = the most class days one holiday week loses (+2 spares when ticked), upcoming cycles' holiday weeks from backup_cycle_weeks; display only, the database lays the classes",
+    "fingerprints": [
+      "846b6670c36e5905d0ea2060a67d2d16490fce959a054357c510db3411d0a766",
+      "004a2ebd3d882a2bd652e0acb4c673b7c50324e8de6473dddd8a792539fdab9d",
+      "dfb992538793b343097800b9e2f0895a7d8b4ee69b973d97fdbb8966d3f056a2",
+      "76e92ebfbbbdbe943e25139a195a870db4cc049f2d7dc2f4c291e84744613279",
+      "c52055596e44c5e5c3a17d11290fea5558bfc4a7eabf14a694827151e5e868c5",
+      "93f436cc043420c39bed9f12684d436d3743e5209bba8d74ce0c8bc3aa534c53",
+      "2d5c919f82fdefdafa76505e06619b8a28b5af138b5a3006645b46bbbf8becce",
+      "3e24d7f25787fd32ef04be4835578638a505ed9853a7778adeb3782eaa597262",
+      "da1cd5863eb57deed41c6527f54ce12620c35f7e4918f7a51fbb0d012a37d349",
+      "73fe815021a5036316eb1630c9647d759643dd2b3bc0fa601ff7173c8b34dfad",
+      "dbfc52b980ae99a846c452b0417a3635b2b224428e56b6515972b8fb240aeafc",
+      "8ff968ff58b1f434568c1d3847a22f6c34f06a825b1d2b77e7ad4d791a1c1f8e",
+      "32ada6c4f67351bb4cd4aebeaf3af9988256a7a33e9b5454c44edcf803f8871b",
+      "a6cd1a9f8a257e67f8ca3b47d69b6b0918cc66102e8fabc696d579ef307c40ef",
+      "b90bf18198fb9bd3340a0a7c222dda46e851e8dc28831326ab0244c40ce621c1",
+      "1889467904fe5f4ec5be55c6fb55961165769969d38fa59aa37529477bfb710e"
+    ]
   }
 ]

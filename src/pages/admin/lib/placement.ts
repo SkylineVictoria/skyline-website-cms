@@ -236,6 +236,14 @@ export function rulePreview(units: ShortUnit[], rows: ClassRow[], rule: BackupRu
     return { ...wk, picks, left: Math.max(0, left) };
   });
 }
+/** BACKUP-CYCLES (owner 2026-12-14): one master calendar cycle still to finish, with its days that have no class (backup_cycle_weeks). */
+export interface CycleOff { cycle: number; from: string; to: string; offDays: string[] }
+/** The cycle as a short unit of a side, so lostWeeks / rulePreview show its holiday weeks. */
+export const cycleUnit = (c: CycleOff, side: "regular" | "prerequisite"): ShortUnit => ({ type: side, code: `Cycle ${c.cycle}`, hours: 0, from: c.from, to: c.to, offDays: c.offDays });
+/** Add a day: how many blocks are needed = the most class days a holiday week loses (this placement's weeks and every upcoming cycle's). */
+export const blocksNeeded = (weeks: { lost: string[] }[]) => weeks.reduce((m, w) => Math.max(m, w.lost.length), 0);
+/** Spare blocks allowed on top when the admin asks for them (used when a picked block itself falls on a holiday). */
+export const SPARE_BLOCKS = 2;
 /** Next is allowed: per side, every short unit is covered (one at a time), or every holiday week is filled by the choice (every holiday week). */
 export function backupReady(short: ShortUnit[], value: BackupClass[], mode: Record<"regular" | "prerequisite", BackupMode>, rule: Record<"regular" | "prerequisite", BackupRule>,
   rows: Record<"regular" | "prerequisite", ClassRow[]>, today: string) {

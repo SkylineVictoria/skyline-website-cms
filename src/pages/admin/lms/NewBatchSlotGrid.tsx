@@ -24,6 +24,9 @@ type Answer = { from: string; slots: Slot[]; staff: { trainers: number; theoryRo
 const DAYS = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
 const PARTS = [{ label: "Morning", start: "09:00" }, { label: "Afternoon", start: "13:00" }, { label: "Evening", start: "18:00" }] as const;
 const TIMES = Array.from({ length: 33 }, (_, i) => `${String(6 + Math.floor(i / 2)).padStart(2, "0")}:${i % 2 ? "30" : "00"}`); // 06:00 .. 22:00
+// FOUR-HOUR-BLOCKS: the three blocks of a day in the new-batch grid (master-days mode)
+// rule-policy: technical four-hour-blocks 2026-12-14 owner (FOUR-HOUR-BLOCKS): fixed 4 h blocks 9am, 1pm, 5pm; no configurable value.
+const BLOCK_STARTS = ["09:00", "13:00", "17:00"] as const;
 const addH = (t: string, h: number) => { const m = toMin(t) + h * 60; return `${String(Math.floor(m / 60)).padStart(2, "0")}:${String(m % 60).padStart(2, "0")}`; };
 const clock = (t: string) => { const m = toMin(t); const h = Math.floor(m / 60), mm = m % 60; return `${h % 12 || 12}${mm ? `:${String(mm).padStart(2, "0")}` : ""}${h < 12 ? "am" : "pm"}`; };
 const key = (wd: number, p: number) => `${wd}:${p}`;
@@ -84,14 +87,15 @@ export default function NewBatchSlotGrid({ courseId, side, week, onChange, onSta
   const lenSet = useRef(!!init);
   useEffect(() => {
     // MASTER-DAYS: a day is the hours a week / 5 (CoE 4 h, VoE 8 h)
-    if (masterDays) { if (hours != null && hours > 0) setLen(hours / 5); return; }
+    // FOUR-HOUR-BLOCKS (owner 2026-12-14: "Fixed 4 h blocks"): Morning 9am-1pm, Afternoon 1pm-5pm, Evening 5pm-9pm
+    if (masterDays) { setLen(4); return; }
     // a class length that divides the week's hours (CoE 20 h = 5 boxes of 4 h)
     if (lenSet.current || hours == null) return;
     lenSet.current = true;
     setLen([4, 5, 3, 6, 2].find((h) => hours % h === 0) ?? 4);
     // eslint-disable-next-line react-hooks/exhaustive-deps -- masterDays is fixed for the grid's life
   }, [hours]);
-  const [starts, setStarts] = useState<string[]>(init?.starts ?? PARTS.map((p) => p.start));
+  const [starts, setStarts] = useState<string[]>(init?.starts ?? (masterDays ? [...BLOCK_STARTS] : PARTS.map((p) => p.start)));
   // TRAINER-ROOM-APART (owner 2026-12-13: "Trainer and room r separate don't connect with each other plz"): the trainer's days and the
   // room's days are tapped separately; a day is a class of the batch once it has both (one trainer and one room for the batch).
   // DAY-STAFF (owner 2026-12-13: "Every change is independent here plz"): each box has its own trainer and its own room, tapped separately;
@@ -119,7 +123,7 @@ export default function NewBatchSlotGrid({ courseId, side, week, onChange, onSta
   // timing will be 8hr, 8hr and 4 hr"): a day can hold two classes (Class 1 and Class 2), each with its own trainer and room (the same or
   // another); the hours a week stay as they are (CoE 20 h = 8 + 8 + 4). The database already takes several classes a day and refuses overlaps.
   // rule-policy: technical eight-hour-days 2026-12-14 owner (EIGHT-HOUR-DAYS): up to two classes a day within the hours a week; no configurable value.
-  const dayOk = (k: string) => !masterDays || !k.endsWith(":2");
+  const dayOk = (k: string) => k !== "";
 
   useEffect(() => {
     let live = true;
@@ -145,7 +149,7 @@ export default function NewBatchSlotGrid({ courseId, side, week, onChange, onSta
   const busyPicked = useMemo(() => both.filter((k) => { const sl = at(k); return !!sl && (!sl.trainers.find((o) => o.id === tPick[k])?.free || !sl.rooms.find((o) => o.id === rPick[k])?.free); }),
     [both, at, tPick, rPick]);
   const picked = useMemo(() => both.filter((k) => !busyPicked.includes(k) && dayOk(k)),
-    // eslint-disable-next-line react-hooks/exhaustive-deps -- dayOk only reads masterDays
+     
     [both, busyPicked]);
 
   // the picked boxes are the batch's week (theory classes; practical hours are booked on the batch's practical classes later)
@@ -165,8 +169,7 @@ export default function NewBatchSlotGrid({ courseId, side, week, onChange, onSta
     ...(st.practicalHours && !st.practicalRooms ? [{ k: "rooms" as const, text: "A practical room (its units have practical hours)", hint: "Course rooms › Practical: tick a room (a theory room can be used for both)." }] : []),
   ] : [];
   const total = picked.length * len;
-  const overlap = masterDays ? toMin(addH(starts[0], len)) > toMin(starts[1]) && toMin(addH(starts[1], len)) > toMin(starts[0])
-    : starts.some((s, i) => i < 2 && toMin(addH(s, len)) > toMin(starts[i + 1]));
+  const overlap = !masterDays && starts.some((s, i) => i < 2 && toMin(addH(s, len)) > toMin(starts[i + 1]));
   const good = (s: Slot | undefined) => !!s && s.trainers.some((t) => t.free) && s.rooms.some((r) => r.kind !== "practical" && r.free);
   const closeDrawer = () => { setDrawer(""); setAgain((n) => n + 1); };
   const drawers = <>
@@ -211,7 +214,7 @@ export default function NewBatchSlotGrid({ courseId, side, week, onChange, onSta
   return <div className="space-y-2" data-testid={testId}>
     {/* CLEAR-INFO (owner 2026-12-13: "clear unwanted info"): one short line; the legend under the grid explains the colours. */}
     {/* // rule-policy: technical weekend-days 2026-12-13 owner (WEEKEND-DAYS): hint wording; the hours a week come from the course; no configurable value. */}
-    <p className="text-xs text-foreground-600">{masterDays ? `Up to two ${len} h classes a day (an 8 h day is Class 1 + Class 2, e.g. 8 h, 8 h and 4 h)${hours != null ? `, ${hours} h a week` : ""}, any day Mon–Sun. Pick each class time, then ` : "Tap "}{masterDays ? "a trainer and a room for each day" : "a trainer and a room for each class day"}{answer.from ? <> (free for every class from <b>{new Date(`${answer.from}T00:00:00Z`).toLocaleDateString("en-AU", { day: "numeric", month: "short", year: "numeric", timeZone: "UTC" })}</b>)</> : null}.</p>
+    <p className="text-xs text-foreground-600">{masterDays ? `4 h blocks, any day Mon–Sun, several a day (an 8 h day is two blocks; 8 h + 8 h + 4 h = 20 h)${hours != null ? `, ${hours} h a week` : ""}. Tap a free block to book it` : "Tap "}{masterDays ? " with a free trainer and room" : "a trainer and a room for each class day"}{answer.from ? <> (free for every class from <b>{new Date(`${answer.from}T00:00:00Z`).toLocaleDateString("en-AU", { day: "numeric", month: "short", year: "numeric", timeZone: "UTC" })}</b>)</> : null}.</p>
     <div className="flex flex-wrap items-center gap-2 text-xs">
       {masterDays ? null : <label className="inline-flex items-center gap-1.5 font-semibold text-foreground-700">Class length
         <select value={len} disabled={disabled} onChange={(e) => { lenSet.current = true; setLen(Number(e.target.value)); }} className={sel} data-testid={`${testId}-len`}>
@@ -228,71 +231,134 @@ export default function NewBatchSlotGrid({ courseId, side, week, onChange, onSta
     {/* RESOURCE-MATRIX (owner 2026-12-13: "Still see these full view change it to this correct icons", with a Morning availability matrix:
         trainers and rooms as rows, M-S as columns, green tick / red cross): one part of the day at a time; the top row picks the days. */}
     <div className="flex flex-wrap items-center gap-2" role="tablist" aria-label="Part of the day">
-      {PARTS.map((pt, p) => { if (masterDays && p === 2) return null; const n = union.filter((k) => k.endsWith(`:${p}`)).length; return <button key={pt.label} type="button" role="tab" aria-selected={part === p} onClick={() => { setPart(p); setWhy(""); }}
+      {PARTS.map((pt, p) => { if (masterDays) return null; const n = union.filter((k) => k.endsWith(`:${p}`)).length; return <button key={pt.label} type="button" role="tab" aria-selected={part === p} onClick={() => { setPart(p); setWhy(""); }}
         data-testid={`${testId}-part`} className={`rounded-full border px-3 py-1 text-xs font-semibold ${part === p ? "border-primary-500 bg-primary-600 text-white" : "border-background-300 bg-white text-foreground-800 hover:bg-background-50"}`}>
         {masterDays ? `Class ${p + 1}${p ? " (8 h day)" : ""}` : pt.label}{n ? <span className={`ml-1 rounded-full px-1.5 ${part === p ? "bg-white/25" : "bg-emerald-100 text-emerald-800"}`}>{n}</span> : null}</button>; })}
-      <label className="inline-flex items-center gap-1 text-xs font-semibold text-foreground-700">{masterDays ? `Class ${part + 1} time` : "Time"}
+      {masterDays ? null : <label className="inline-flex items-center gap-1 text-xs font-semibold text-foreground-700">Time
         <select value={starts[part]} disabled={disabled} onChange={(e) => setStarts((x) => x.map((v, i) => (i === part ? e.target.value : v)))} className={sel} aria-label={`${PARTS[part].label} start`}>
-          {TIMES.filter((t) => !masterDays || toMin(t) + len * 60 <= 22 * 60).map((t) => <option key={t} value={t}>{clock(t)}–{clock(addH(t, len))}</option>)}</select></label>
+          {TIMES.map((t) => <option key={t} value={t}>{clock(t)}–{clock(addH(t, len))}</option>)}</select></label>}
     </div>
     {(() => {
-      const slots = DAYS.map((_d, d) => at(key(d + 1, part)));
-      const first = slots.find(Boolean);
-      const trainers = first?.trainers ?? [], rooms = (first?.rooms ?? []).filter((r) => r.kind !== "practical");
+      // FOUR-HOUR-BLOCKS (owner 2026-12-14: "need something like this ... u r not allowing same day 2 block daily dont add one more click"):
+      // in master-days mode every block of the day is shown at once (Morning, Afternoon, Evening down, Mon-Sun across), like the timetable.
+      const shownParts = masterDays ? [0, 1, 2] : [part];
+      const slotsOf = (pp: number) => DAYS.map((_d, d) => at(key(d + 1, pp)));
       // rule-policy: technical tap-to-assign 2026-12-13 owner (TAP-TO-ASSIGN): tapping a free trainer / room picks that day with it; the database checks the save; no configurable value.
       // rule-policy: technical day-staff 2026-12-13 owner (DAY-STAFF): each box's trainer and room are tapped on their own; the database checks the save; no configurable value.
-      const tap = (kind: "t" | "r", id: string, d: number) => {
-        const k = key(d + 1, part), pick = kind === "t" ? tPick : rPick, setPick = kind === "t" ? setTPick : setRPick;
+      const tap = (kind: "t" | "r", id: string, d: number, pp: number) => {
+        const k = key(d + 1, pp), pick = kind === "t" ? tPick : rPick, setPick = kind === "t" ? setTPick : setRPick;
         setWhy("");
         if (!dayOk(k)) return;
         if (pick[k] === id) { const n = { ...pick }; delete n[k]; setPick(n); return; }
-        if (!union.includes(k) && hours != null && (union.length + 1) * len > hours) { setWhy(`The week is full (${hours} h): drop a day first.`); return; }
+        if (!union.includes(k) && hours != null && (union.length + 1) * len > hours) { setWhy(`The week is full (${hours} h): drop a block first.`); return; }
         setPick({ ...pick, [k]: id });
       };
-      const cell = (r: Res | undefined, name: string, d: number, kind: "t" | "r") => {
-        const k = key(d + 1, part), on = picked.includes(k);
+      const label = (pp: number) => (masterDays ? `${PARTS[pp].label} ${clock(starts[pp])}–${clock(addH(starts[pp], len))}` : PARTS[pp].label);
+      const cell = (r: Res | undefined, name: string, d: number, kind: "t" | "r", pp: number) => {
+        const k = key(d + 1, pp), on = picked.includes(k);
         if (!r || !dayOk(k)) return <td key={d} className="p-0.5"><span className="flex h-9 items-center justify-center rounded-md bg-background-100 text-foreground-400">·</span></td>;
         const chosen = (kind === "t" ? tPick : rPick)[k] === r.id;
-        if (!r.free) return <td key={d} className={`p-0.5 ${on ? "bg-emerald-50" : ""}`}><button type="button" onClick={() => setWhy(`${name}, ${DAYS[d]}: ${r.why ?? "busy at this time"}`)} title={r.why ?? "Busy"}
+        if (!r.free) return <td key={d} className={`p-0.5 ${on ? "bg-emerald-50" : ""}`}><button type="button" onClick={() => setWhy(`${name}, ${DAYS[d]} ${label(pp)}: ${r.why ?? "busy at this time"}`)} title={r.why ?? "Busy"}
           aria-label={`${name} ${DAYS[d]} busy`} data-testid={`${testId}-cell`} className="flex h-9 w-full items-center justify-center rounded-md bg-red-600 text-base font-bold text-white">
           <i className="ri-close-line" aria-hidden="true" /></button></td>;
-        return <td key={d} className={`p-0.5 ${on ? "bg-emerald-50" : ""}`}><button type="button" disabled={disabled} onClick={() => tap(kind, r.id, d)} aria-pressed={chosen}
-          title={chosen ? `${name} picked for ${DAYS[d]}: tap to drop` : `Tap to pick ${name} on ${DAYS[d]}`} aria-label={`${name} ${DAYS[d]} ${chosen ? "picked" : "free"}`} data-testid={`${testId}-cell`}
+        return <td key={d} className={`p-0.5 ${on ? "bg-emerald-50" : ""}`}><button type="button" disabled={disabled} onClick={() => tap(kind, r.id, d, pp)} aria-pressed={chosen}
+          title={chosen ? `${name} picked for ${DAYS[d]} ${label(pp)}: tap to drop` : `Tap to pick ${name} on ${DAYS[d]} ${label(pp)}`} aria-label={`${name} ${DAYS[d]} ${label(pp)} ${chosen ? "picked" : "free"}`} data-testid={`${testId}-cell`}
           className={`flex h-9 w-full items-center justify-center rounded-md text-base font-bold ${chosen ? "bg-primary-600 text-white ring-2 ring-primary-300 ring-offset-1" : "bg-emerald-600 text-white hover:bg-emerald-700"}`}>
           <i className={chosen ? "ri-checkbox-circle-fill" : "ri-check-line"} aria-hidden="true" /></button></td>;
+      };
+      // BLOCK-CELLS (owner 2026-12-14: "still 3 diff columns"): one cell per day and block, as the timetable. Tapping a free block books it
+      // with a free trainer and room (the ones used most so far first); a booked block shows its trainer and room to change, and Remove.
+      // rule-policy: technical block-cells 2026-12-14 owner (BLOCK-CELLS): one tap books a block; the database checks the save; no configurable value.
+      const most = (pick: Record<string, string>) => { const c = new Map<string, number>(); for (const v of Object.values(pick)) c.set(v, (c.get(v) ?? 0) + 1); return [...c.entries()].sort((x, y) => y[1] - x[1]).map(([id]) => id); };
+      const choose = (list: Res[], pref: string[]) => pref.map((id) => list.find((r) => r.id === id && r.free)).find(Boolean) ?? list.find((r) => r.free);
+      const theory = (sl: Slot) => sl.rooms.filter((r) => r.kind !== "practical");
+      const busyText = (list: Res[]) => list.map((x) => `${x.name}: ${x.why ?? "busy"}`).join("; ");
+      const drop = (k: string) => { const t = { ...tPick }, r = { ...rPick }; delete t[k]; delete r[k]; setTPick(t); setRPick(r); };
+      const book = (d: number, pp: number) => {
+        const k = key(d + 1, pp), sl = at(k);
+        setWhy("");
+        if (!sl) return;
+        if (hours != null && (union.filter((x) => x !== k).length + 1) * len > hours) { setWhy(`The week is full (${hours} h): remove a block first.`); return; }
+        const t = choose(sl.trainers, most(tPick)), r = choose(theory(sl), most(rPick));
+        if (!t || !r) { setWhy(`${DAYS[d]} ${label(pp)}: ${!t ? `no trainer is free (${busyText(sl.trainers)})` : `no room is free (${busyText(theory(sl))})`}`); return; }
+        setTPick({ ...tPick, [k]: t.id }); setRPick({ ...rPick, [k]: r.id });
+      };
+      const small = "w-full rounded border-0 bg-white px-1 py-0.5 text-[11px] text-foreground-900";
+      const blockTable = <table className="w-full min-w-[520px] table-fixed border-collapse text-xs" data-testid={`${testId}-blocks`}>
+        <colgroup><col className="w-24" />{DAYS.map((d) => <col key={d} />)}</colgroup>
+        <thead><tr className="bg-foreground-800 text-white">
+          <th className="border border-foreground-600 px-2 py-1.5 text-left font-semibold">Block</th>
+          {DAYS.map((d, i) => { const n = [0, 1, 2].filter((pp) => picked.includes(key(i + 1, pp))).length;
+            return <th key={d} className="border border-foreground-600 px-1 py-1.5 text-center font-semibold">{d}{n ? <span className="block text-[10px] font-normal text-emerald-200">{n * len} h</span> : null}</th>; })}
+        </tr></thead>
+        <tbody>{[0, 1, 2].map((pp) => <tr key={pp} className="align-top">
+          <th className="border border-background-300 bg-background-50 px-2 py-1.5 text-left font-semibold text-foreground-800">{PARTS[pp].label}<span className="block text-[10px] font-normal text-foreground-500">{clock(starts[pp])}–{clock(addH(starts[pp], len))}</span></th>
+          {DAYS.map((_d, d) => {
+            const k = key(d + 1, pp), sl = at(k);
+            if (!sl) return <td key={d} className="border border-background-300 p-0.5"><span className="flex h-14 items-center justify-center text-foreground-400">{checking ? "…" : "·"}</span></td>;
+            if (union.includes(k)) {
+              const bad = busyPicked.includes(k);
+              return <td key={d} className="border border-background-300 p-0.5"><div className={`space-y-0.5 rounded-md p-1 ${bad ? "bg-red-600" : "bg-primary-600"}`} data-testid={`${testId}-booked`}>
+                <select value={tPick[k] ?? ""} disabled={disabled} onChange={(e) => setTPick({ ...tPick, [k]: e.target.value })} className={small} aria-label={`Trainer ${DAYS[d]} ${label(pp)}`}>
+                  {tPick[k] ? null : <option value="">Trainer…</option>}
+                  {sl.trainers.map((x) => <option key={x.id} value={x.id} disabled={!x.free}>{x.name}{x.free ? "" : " (busy)"}</option>)}</select>
+                <select value={rPick[k] ?? ""} disabled={disabled} onChange={(e) => setRPick({ ...rPick, [k]: e.target.value })} className={small} aria-label={`Room ${DAYS[d]} ${label(pp)}`}>
+                  {rPick[k] ? null : <option value="">Room…</option>}
+                  {theory(sl).map((x) => <option key={x.id} value={x.id} disabled={!x.free}>{x.name}{x.free ? "" : " (busy)"}</option>)}</select>
+                <button type="button" disabled={disabled} onClick={() => drop(k)} className="block w-full text-center text-[10px] font-semibold text-white underline">Remove</button>
+              </div></td>;
+            }
+            const freeT = sl.trainers.some((x) => x.free), freeR = theory(sl).some((x) => x.free);
+            if (!freeT || !freeR) return <td key={d} className="border border-background-300 p-0.5"><button type="button" onClick={() => setWhy(`${DAYS[d]} ${label(pp)}: ${!freeT ? `no trainer is free (${busyText(sl.trainers)})` : `no room is free (${busyText(theory(sl))})`}`)}
+              className="flex h-14 w-full flex-col items-center justify-center rounded-md bg-red-600 text-[11px] font-semibold text-white" data-testid={`${testId}-busy`}><i className="ri-close-line text-base" aria-hidden="true" />Busy</button></td>;
+            return <td key={d} className="border border-background-300 p-0.5"><button type="button" disabled={disabled} onClick={() => book(d, pp)} data-testid={`${testId}-free`}
+              className="flex h-14 w-full flex-col items-center justify-center rounded-md bg-emerald-600 text-[11px] font-semibold text-white hover:bg-emerald-700"><i className="ri-add-line text-base" aria-hidden="true" />Free</button></td>;
+          })}
+        </tr>)}</tbody>
+      </table>;
+      const section = (pp: number) => {
+        const slots = slotsOf(pp), first = slots.find(Boolean);
+        const trainers = first?.trainers ?? [], rooms = (first?.rooms ?? []).filter((r) => r.kind !== "practical");
+        return [
+          ...(masterDays ? [<tr key={`h${pp}`}><td colSpan={8} className="pt-3"><span className="block rounded bg-foreground-800 px-2 py-1 font-semibold text-white" data-testid={`${testId}-block`}>{label(pp)}</span></td></tr>] : []),
+          <tr key={`th${pp}`}><td colSpan={8} className="pt-1"><span className="block rounded bg-background-100 px-2 py-0.5 font-semibold text-foreground-700">Trainers</span></td></tr>,
+          ...(trainers.length ? trainers.map((t) => <tr key={`t${pp}${t.id}`}><th className="truncate py-0.5 pr-1 text-left font-medium text-foreground-900" title={t.name}>{t.name}</th>
+            {DAYS.map((_d, d) => cell(slots[d]?.trainers.find((x) => x.id === t.id), t.name, d, "t", pp))}</tr>)
+            : [<tr key={`tn${pp}`}><td colSpan={8} className="px-2 py-1 text-foreground-500">{checking ? "Checking…" : "No trainer"}</td></tr>]),
+          <tr key={`rh${pp}`}><td colSpan={8} className="pt-1"><span className="block rounded bg-background-100 px-2 py-0.5 font-semibold text-foreground-700">Rooms</span></td></tr>,
+          ...(rooms.length ? rooms.map((r) => <tr key={`r${pp}${r.id}`}><th className="truncate py-0.5 pr-1 text-left font-medium text-foreground-900" title={r.name}>{r.name}</th>
+            {DAYS.map((_d, d) => cell(slots[d]?.rooms.find((x) => x.id === r.id), r.name, d, "r", pp))}</tr>)
+            : [<tr key={`rn${pp}`}><td colSpan={8} className="px-2 py-1 text-foreground-500">{checking ? "Checking…" : "No theory room"}</td></tr>]),
+        ];
       };
       return <div className="overflow-x-auto rounded-lg border border-background-200 bg-white p-2">
         {/* BUSY-WHY-IN-VIEW (owner 2026-12-14: "why its not showing"): the busy reason shows above the grid, where the tap was, not under it. */}
         {why ? <p ref={whyRef} role="status" className="mb-2 flex items-start gap-1.5 rounded-md border border-red-300 bg-red-50 px-2 py-1.5 text-xs font-semibold text-red-800" data-testid={`${testId}-why`}>
           <i className="ri-error-warning-fill mt-0.5 text-red-600" aria-hidden="true" /><span className="flex-1">{why}</span>
           <button type="button" onClick={() => setWhy("")} aria-label="Close" className="text-red-700 hover:text-red-900"><i className="ri-close-line" aria-hidden="true" /></button></p> : null}
-        <table className="w-full min-w-[320px] table-fixed border-separate border-spacing-0 text-xs">
+        {masterDays ? blockTable : <table className="w-full min-w-[320px] table-fixed border-separate border-spacing-0 text-xs">
           <colgroup><col className="w-24 sm:w-36" />{DAYS.map((d) => <col key={d} />)}</colgroup>
-          <thead><tr><th className="pb-1 text-left font-semibold text-foreground-500">{masterDays ? clock(starts[part]) : PARTS[part].label}</th>
-            {DAYS.map((d, i) => { const k = key(i + 1, part), on = picked.includes(k), half = !on && union.includes(k); return <th key={d} className={`pb-1 text-center font-semibold ${on ? "rounded-t-md bg-emerald-50 text-emerald-800" : half ? "text-amber-700" : "text-foreground-500"}`} title={half ? (tPick[k] ? "Needs a room" : "Needs a trainer") : undefined}>{d.slice(0, 1)}<span className="hidden sm:inline">{d.slice(1)}</span>{on ? <i className="ri-check-line block text-emerald-700" aria-hidden="true" /> : half ? <i className="ri-error-warning-line block text-amber-600" aria-hidden="true" /> : null}</th>; })}</tr>
+          <thead><tr><th className="pb-1 text-left font-semibold text-foreground-500">{masterDays ? "Block" : PARTS[part].label}</th>
+            {DAYS.map((d, i) => { const ks = shownParts.map((pp) => key(i + 1, pp)), on = ks.some((k) => picked.includes(k)), half = !on && ks.some((k) => union.includes(k)), k = ks.find((x) => union.includes(x)) ?? ks[0]; return <th key={d} className={`pb-1 text-center font-semibold ${on ? "rounded-t-md bg-emerald-50 text-emerald-800" : half ? "text-amber-700" : "text-foreground-500"}`} title={half ? (tPick[k] ? "Needs a room" : "Needs a trainer") : undefined}>{d.slice(0, 1)}<span className="hidden sm:inline">{d.slice(1)}</span>{on ? <i className="ri-check-line block text-emerald-700" aria-hidden="true" /> : half ? <i className="ri-error-warning-line block text-amber-600" aria-hidden="true" /> : null}</th>; })}</tr>
             </thead>
           <tbody>
-            <tr><td colSpan={8} className="pt-2"><span className="block rounded bg-background-100 px-2 py-1 font-semibold text-foreground-800">Trainers</span></td></tr>
-            {trainers.length ? trainers.map((t) => <tr key={`t${t.id}`}><th className="truncate py-0.5 pr-1 text-left font-medium text-foreground-900" title={t.name}>{t.name}</th>
-              {DAYS.map((_d, d) => cell(slots[d]?.trainers.find((x) => x.id === t.id), t.name, d, "t"))}</tr>)
-              : <tr><td colSpan={8} className="px-2 py-1 text-foreground-500">{checking ? "Checking…" : "No trainer"}</td></tr>}
-            <tr><td colSpan={8} className="pt-2"><span className="block rounded bg-background-100 px-2 py-1 font-semibold text-foreground-800">Rooms</span></td></tr>
-            {rooms.length ? rooms.map((r) => <tr key={`r${r.id}`}><th className="truncate py-0.5 pr-1 text-left font-medium text-foreground-900" title={r.name}>{r.name}</th>
-              {DAYS.map((_d, d) => cell(slots[d]?.rooms.find((x) => x.id === r.id), r.name, d, "r"))}</tr>)
-              : <tr><td colSpan={8} className="px-2 py-1 text-foreground-500">{checking ? "Checking…" : "No theory room"}</td></tr>}
+            {shownParts.flatMap((pp) => section(pp))}
           </tbody>
-        </table>
-        <p className="mt-2 flex flex-wrap items-center gap-x-3 gap-y-1 text-[11px] text-foreground-600">
+        </table>}
+        {masterDays ? <p className="mt-2 flex flex-wrap items-center gap-x-3 gap-y-1 text-[11px] text-foreground-600">
+          <span><i className="ri-add-line rounded bg-emerald-600 px-0.5 text-white" aria-hidden="true" /> free: tap to book (trainer and room set for you)</span>
+          <span><span className="inline-block h-2.5 w-2.5 rounded-sm bg-primary-600 align-middle" /> booked: change the trainer or room in the block</span>
+          <span><i className="ri-close-line rounded bg-red-600 px-0.5 text-white" aria-hidden="true" /> busy (tap to see why)</span></p> : <p className="mt-2 flex flex-wrap items-center gap-x-3 gap-y-1 text-[11px] text-foreground-600">
           <span><i className="ri-check-line rounded bg-emerald-600 px-0.5 text-white" aria-hidden="true" /> free: tap to pick</span>
           <span><i className="ri-checkbox-circle-fill rounded bg-primary-600 px-0.5 text-white" aria-hidden="true" /> picked (tap again to drop)</span>
-          <span><i className="ri-close-line rounded bg-red-600 px-0.5 text-white" aria-hidden="true" /> busy (tap to see why)</span></p>
+          <span><i className="ri-close-line rounded bg-red-600 px-0.5 text-white" aria-hidden="true" /> busy (tap to see why)</span></p>}
         {union.filter((k) => !both.includes(k)).length ? <p className="mt-2 rounded-md border border-amber-300 bg-amber-50 px-2 py-1.5 text-xs text-amber-950" data-testid={`${testId}-half`}>
-          {union.filter((k) => !both.includes(k)).map((k) => { const [wd, p] = k.split(":").map(Number); return `${DAYS[wd - 1]} ${(masterDays ? clock(starts[p]) : PARTS[p].label.toLowerCase())} needs a ${tPick[k] ? "room" : "trainer"}`; }).join(" · ")}: tap one in its column.</p> : null}
+          {union.filter((k) => !both.includes(k)).map((k) => { const [wd, p] = k.split(":").map(Number); return `${DAYS[wd - 1]} ${(masterDays ? label(p) : PARTS[p].label.toLowerCase())} needs a ${tPick[k] ? "room" : "trainer"}`; }).join(" · ")}: tap one in its column.</p> : null}
         {busyPicked.length ? <p className="mt-2 rounded-md border border-red-200 bg-red-50 px-2 py-1.5 text-xs text-red-800" data-testid={`${testId}-busy-picked`}>
-          {busyPicked.map((k) => { const [wd, p] = k.split(":").map(Number); return `${DAYS[wd - 1]} ${(masterDays ? clock(starts[p]) : PARTS[p].label.toLowerCase())}`; }).join(", ")}: the trainer or room picked is busy at these dates; tap another.</p> : null}
+          {busyPicked.map((k) => { const [wd, p] = k.split(":").map(Number); return `${DAYS[wd - 1]} ${(masterDays ? label(p) : PARTS[p].label.toLowerCase())}`; }).join(", ")}: the trainer or room picked is busy at these dates; tap another.</p> : null}
         {picked.length ? <ul className="mt-2 space-y-0.5 rounded-md border border-emerald-200 bg-emerald-50 px-2 py-1.5 text-xs text-emerald-900" data-testid={`${testId}-picked`}>
           {[...picked].sort((x, y) => Number(x.split(":")[0]) - Number(y.split(":")[0]) || Number(x.split(":")[1]) - Number(y.split(":")[1])).map((k) => { const [wd, p] = k.split(":").map(Number);
-            return <li key={k}><b>{DAYS[wd - 1]} {(masterDays ? clock(starts[p]) : PARTS[p].label.toLowerCase())}</b> · {resName.get(tPick[k]) ?? "Trainer"} · {resName.get(rPick[k]) ?? "Room"}</li>; })}</ul> : null}
+            return <li key={k}><b>{DAYS[wd - 1]} {(masterDays ? label(p) : PARTS[p].label.toLowerCase())}</b> · {resName.get(tPick[k]) ?? "Trainer"} · {resName.get(rPick[k]) ?? "Room"}</li>; })}</ul> : null}
       </div>;
     })()}
     {error ? <p role="alert" className="text-xs font-semibold text-red-700">{error}</p> : null}

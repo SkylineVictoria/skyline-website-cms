@@ -54,7 +54,9 @@ function StartCalendar({ options, value, onPick, disabled, keyOf, hours, prereqS
     // eslint-disable-next-line react-hooks/exhaustive-deps -- reload when the set of intakes changes
   }, [idsKey]);
   const dated = options.filter((o) => o.joinDate || o.startDate).map((o) => { const regular = (o.joinDate ?? o.startDate) as string; const pre = prereqStart?.(o) ?? null; return { o, date: pre ?? regular, regular, pre }; })
-    .sort((x, y) => x.date.localeCompare(y.date));
+    .sort((x, y) => x.date.localeCompare(y.date) || x.regular.localeCompare(y.regular))
+    // each PreReq start once (owner 2026-12-14: "show 18th dec and next prereq dates"): with the earliest Regular start after it
+    .filter((x, i, all) => !x.pre || all.findIndex((y) => y.pre === x.pre && y.o.studyLoad === x.o.studyLoad) === i);
   if (dated.length === 0) return <p className="text-sm text-foreground-500">No start dates are published for this study type yet.</p>;
   const first = dated[0].date.slice(0, 7);
   const months = Array.from({ length: 12 }, (_, i) => plusMonths(first, i));

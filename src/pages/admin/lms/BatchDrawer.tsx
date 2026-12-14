@@ -33,6 +33,12 @@ export type BatchView = {
   trainerId: string | null; trainer: string | null; week: { weekday: number; start: string; end: string }[]; classes: BatchClass[]; upcoming: number; units: Unit[]; students: Student[];
   candidates: { studentId: string; name: string }[]; attention: { noRoomOrTrainer: number; overrides: Override[] };
 };
+type BackupWeek = {
+  unitBatch: string; code: string; week: string; days: string[]; lost: number; booked: number; short: number;
+  suggestedDate: string | null;
+  classes: { id: string; date: string; start: string; end: string; trainer: string | null; room: string | null }[];
+};
+type BackupPick = BackupWeek & { suggestedDate: string };
 type History = { id: number; at: string; action: string; entity: string; reason: string | null; before: Record<string, unknown> | null; after: Record<string, unknown> | null; override: boolean; who: string | null };
 type Saved = { saved: boolean; warnings: string[] };
 
@@ -86,15 +92,24 @@ function ReasonDialog({ title, text, action, danger, onClose, run }: { title: st
 
 type Pick = { id: string; name: string };
 /** Change one class (date, times, room, trainer) or add an extra class: preview first, then Override with a reason when it clashes. */
-function ClassDialog({ batch, cls, rooms, staff, onClose, onDone }: { batch: BatchView; cls: BatchClass | null; rooms: Pick[]; staff: Pick[]; onClose: () => void; onDone: (m: string) => void }) {
+function ClassDialog({ batch, cls, backup, rooms, staff, onClose, onDone }: { batch: BatchView; cls: BatchClass | null; backup?: BackupPick; rooms: Pick[]; staff: Pick[]; onClose: () => void; onDone: (m: string) => void }) {
   const units = batch.units.filter((u) => u.end >= batch.today);
-  const [unitBatch, setUnitBatch] = useState(cls?.unitBatchId ?? units[0]?.id ?? "");
-  const [date, setDate] = useState(cls?.date ?? batch.today);
-  const [start, setStart] = useState(hm(cls?.start) || "09:00");
-  const [end, setEnd] = useState(hm(cls?.end) || "13:00");
-  const [room, setRoom] = useState(cls?.roomId ?? batch.roomId ?? "");
-  const [trainer, setTrainer] = useState(cls?.trainerId ?? batch.trainerId ?? "");
-  const [reason, setReason] = useState(""); const [notify, setNotify] = useState(false);
+  const [unitBatch, setUnitBatch] = useState(backup?.unitBatch ?? cls?.unitBatchId ?? units[0]?.id ?? "");
+  const [date, setDate] = useState(backup?.suggestedDate ?? cls?.date ?? batch.today);
+  // rule-policy: technical continuous-backups 2026-12-14 owner: propose editable backup times after the day's last class.
+  const lastClass = backup ? batch.classes.filter((c) => c.date === backup.suggestedDate && c.status !== "cancelled")
+    .sort((a, b) => b.end.localeCompare(a.end))[0] : undefined;
+  const suggestedStart = hm(lastClass?.end) || "09:00";
+  // rule-policy: technical continuous-backups 2026-12-14 owner: The batch drawer reads the same-week hours and uses the existing Extra class drawer for booking.
+  const [hour, minute] = suggestedStart.split(":").map(Number);
+  const endMinute = Math.min(23 * 60 + 59, hour * 60 + minute + Math.round((backup?.short ?? 0) * 60));
+  // rule-policy: technical continuous-backups 2026-12-14 owner: The batch drawer reads the same-week hours and uses the existing Extra class drawer for booking.
+  const suggestedEnd = `${String(Math.floor(endMinute / 60)).padStart(2, "0")}:${String(endMinute % 60).padStart(2, "0")}`;
+  const [start, setStart] = useState(hm(cls?.start) || suggestedStart);
+  const [end, setEnd] = useState(backup ? suggestedEnd : hm(cls?.end) || "13:00");
+  const [room, setRoom] = useState(cls?.roomId ?? lastClass?.roomId ?? batch.roomId ?? "");
+  const [trainer, setTrainer] = useState(cls?.trainerId ?? lastClass?.trainerId ?? batch.trainerId ?? "");
+  const [reason, setReason] = useState(backup ? `Public holiday backup for ${backup.code}, week of ${short(backup.week)}` : ""); const [notify, setNotify] = useState(false);
   const [warn, setWarn] = useState<string[] | null>(null); const [override, setOverride] = useState(false);
   const [busy, setBusy] = useState(false); const [error, setError] = useState("");
   useEffect(() => { setWarn(null); setOverride(false); }, [unitBatch, date, start, end, room, trainer]);
@@ -102,7 +117,12 @@ function ClassDialog({ batch, cls, rooms, staff, onClose, onDone }: { batch: Bat
     setBusy(true); setError("");
     const args = { p_date: date, p_start: start, p_end: end, p_room: room || null, p_trainer: trainer || null, p_reason: reason.trim() || null, p_override: override, p_preview: preview };
     const { data, error: e } = cls ? await supabase.rpc("batch_class_edit", { p_session: cls.id, ...args, p_notify: notify })
-      : await supabase.rpc("batch_class_add", { p_batch: batch.id, p_unit_batch: unitBatch, ...args });
+      : backup
+        ? await supabase.rpc("batch_holiday_backup_add", {
+          p_batch: batch.id, p_unit_batch: unitBatch, p_week: backup.week, p_date: date, p_start: start, p_end: end,
+          p_room: args.p_room, p_trainer: args.p_trainer, p_reason: args.p_reason, p_preview: preview,
+        })
+        : await supabase.rpc("batch_class_add", { p_batch: batch.id, p_unit_batch: unitBatch, ...args });
     setBusy(false);
     if (e) { setError(e.message); return; }
     const r = data as Saved;
@@ -110,13 +130,17 @@ function ClassDialog({ batch, cls, rooms, staff, onClose, onDone }: { batch: Bat
     if (r.saved) onDone(cls ? `Class on ${fmt(date)} changed${r.warnings.length ? " (override logged)" : ""}.` : `Extra class added on ${fmt(date)}${r.warnings.length ? " (override logged)" : ""}.`);
   };
   const checked = warn !== null;
-  const canSave = checked && !!reason.trim() && (!warn.length || override);
+  const canSave = checked && !!reason.trim() && (!warn.length || (!backup && override));
   return <Modal open title={cls ? `Change class · ${fmt(cls.date)}` : "Extra class"} width="max-w-xl" onClose={onClose} footer={<div className="flex flex-wrap justify-end gap-2">
     <button type="button" className={btn} onClick={onClose}>Cancel</button>
     {!checked ? <button type="button" className={primary} disabled={busy || !date || !start || !end || (!cls && !unitBatch)} onClick={() => void call(true)} data-testid="bd-class-check">{busy ? "Checking…" : "Check"}</button>
       : <button type="button" className={primary} disabled={busy || !canSave} onClick={() => void call(false)} data-testid="bd-class-save">{busy ? "Saving…" : "Save"}</button>}</div>}>
     <div className="space-y-3 text-sm" data-testid="bd-class-dialog">
-      {!cls ? <label className="block text-xs font-semibold text-foreground-700">Unit<select className={inp} value={unitBatch} onChange={(e) => setUnitBatch(e.target.value)}>
+      {/*
+        // rule-policy: technical continuous-backups 2026-12-14 owner: show the selected unit and week while entering a backup.
+      */}
+      {backup ? <p className="text-foreground-700">{backup.code} · {backup.short} h short · {short(backup.week)} – {short(addDays(backup.week, 6))}</p> : null}
+      {!cls && !backup ? <label className="block text-xs font-semibold text-foreground-700">Unit<select className={inp} value={unitBatch} onChange={(e) => setUnitBatch(e.target.value)}>
         {units.map((u) => <option key={u.id} value={u.id}>{u.code} · {short(u.start)} – {short(u.end)}</option>)}</select></label> : null}
       <div className="grid grid-cols-1 gap-2 sm:grid-cols-3">
         <label className="text-xs font-semibold text-foreground-700">Date<input type="date" className={inp} value={date} onChange={(e) => setDate(e.target.value)} /></label>
@@ -130,7 +154,8 @@ function ClassDialog({ batch, cls, rooms, staff, onClose, onDone }: { batch: Bat
           {staff.map((r) => <option key={r.id} value={r.id}>{r.name}</option>)}</select></label>
       </div>
       {checked && !warn.length ? <p className="rounded-md bg-green-50 px-2.5 py-1.5 text-xs text-green-900" role="status">No clash: the room, trainer and date are free.</p> : null}
-      <OverrideBox warnings={warn ?? []} override={override} setOverride={setOverride} />
+      {backup ? warn?.length ? <p role="alert" className="text-amber-900">{warn.join(" ")} Choose another time or resource to save the backup.</p> : null
+        : <OverrideBox warnings={warn ?? []} override={override} setOverride={setOverride} />}
       {error ? <p role="alert" className="rounded-md border border-red-200 bg-red-50 px-3 py-2 text-red-800">{error}</p> : null}
       {cls ? <label className="flex items-start gap-2 text-xs text-foreground-700"><input type="checkbox" className="mt-0.5" checked={notify} onChange={(e) => setNotify(e.target.checked)} />Tell the students (kept with the change)</label> : null}
       <label className="block text-xs font-semibold text-foreground-700">Reason (required, kept in the log)<input className={inp} value={reason} maxLength={500} onChange={(e) => setReason(e.target.value)} data-testid="bd-class-reason" /></label>
@@ -199,13 +224,15 @@ const Tile = ({ label, value, sub }: { label: string; value: ReactNode; sub?: Re
   <p className="text-[11px] font-semibold uppercase tracking-wide text-foreground-500">{label}</p><p className="mt-0.5 break-words text-lg font-semibold text-foreground-950">{value}</p>
   {sub ? <p className="text-xs text-foreground-600">{sub}</p> : null}</div>;
 
-type Tab = "overview" | "students" | "classes" | "units" | "resources" | "history";
-type Dialog = { kind: "edit" } | { kind: "pause" } | { kind: "active" } | { kind: "class"; cls: BatchClass | null } | { kind: "resources"; session?: string | null }
+type Tab = "overview" | "students" | "classes" | "units" | "resources" | "history" | "backup";
+type Dialog = { kind: "edit" } | { kind: "pause" } | { kind: "active" } | { kind: "class"; cls: BatchClass | null; backup?: BackupPick } | { kind: "resources"; session?: string | null }
   | { kind: "unit"; unit: Unit } | { kind: "add"; studentId: string } | { kind: "move"; st: Student } | { kind: "prereq"; st: Student }
   | { kind: "start"; st: Student } | { kind: "timeline"; st: Student } | { kind: "remove"; st: Student } | null;
 
 export function BatchDrawerBody({ batchId, initialTab = "overview", focusClass }: { batchId: string; initialTab?: Tab; focusClass?: string | null }) {
   const [b, setB] = useState<BatchView | null>(null);
+  const [backupWeeks, setBackupWeeks] = useState<BackupWeek[]>([]);
+  const [backupError, setBackupError] = useState("");
   const [error, setError] = useState(""); const [notice, setNotice] = useState("");
   const [tab, setTab] = useState<Tab>(initialTab);
   const [history, setHistory] = useState<History[] | null>(null);
@@ -215,7 +242,13 @@ export function BatchDrawerBody({ batchId, initialTab = "overview", focusClass }
   const [focus, setFocus] = useState<string | null>(focusClass ?? null);
   const [addPick, setAddPick] = useState("");
   const load = useCallback(async () => {
-    const { data, error: e } = await supabase.rpc("batch_drawer", { p_batch: batchId });
+    const [{ data, error: e }, backups] = await Promise.all([
+      supabase.rpc("batch_drawer", { p_batch: batchId }),
+      // rule-policy: technical continuous-backups 2026-12-14 owner: The batch drawer reads the same-week hours and uses the existing Extra class drawer for booking.
+      supabase.rpc("batch_backup_hours", { p_batch: batchId }),
+    ]);
+    setBackupError(backups.error?.message ?? "");
+    if (!backups.error) setBackupWeeks((backups.data as BackupWeek[]) ?? []);
     if (e) { setError(e.message); return; }
     setB(data as BatchView); setError("");
   }, [batchId]);
@@ -239,7 +272,8 @@ export function BatchDrawerBody({ batchId, initialTab = "overview", focusClass }
   const attentionCount = b.attention.noRoomOrTrainer + b.attention.overrides.length;
   const weekText = b.week.map((w) => `${DAYS[w.weekday]} ${hm(w.start)}–${hm(w.end)}`).join(", ");
   const statusPill = !b.active ? ["On hold", "bg-amber-100 text-amber-900"] : b.filled ? ["Running", "bg-green-100 text-green-900"] : ["No students", "bg-background-100 text-foreground-700"];
-  const tabs: [Tab, string][] = [["overview", "Overview"], ["students", `Students (${b.students.length})`], ["classes", "Classes"], ["units", `Units (${b.units.length})`], ["resources", "Room and trainer"], ["history", "History"]];
+  // rule-policy: technical continuous-backups 2026-12-14 owner: The batch drawer reads the same-week hours and uses the existing Extra class drawer for booking.
+  const tabs: [Tab, string][] = [["overview", "Overview"], ["students", `Students (${b.students.length})`], ["classes", "Classes"], ["backup", "Backup hours"], ["units", `Units (${b.units.length})`], ["resources", "Room and trainer"], ["history", "History"]];
   // rule-policy: technical batch-reschedule 2026-12-14 owner (BATCH-RESCHEDULE): calendar layout and the shared Reschedule drawer; the database checks. No configurable value.
   const classRow = (c: BatchClass) => <ClassRow key={c.id} c={c} can={can} onReschedule={() => { setTab("classes"); setFocus(`${c.id}#${Date.now()}`); }} />;
   return <div className="min-w-0 space-y-3 p-3 sm:p-4" data-testid="batch-drawer">
@@ -276,6 +310,47 @@ export function BatchDrawerBody({ batchId, initialTab = "overview", focusClass }
         {b.courseId && b.calendar ? <button type="button" className={btn} onClick={() => setDialog({ kind: "pause" })}>Pause enrolments</button> : null}
         <button type="button" className={btn} onClick={() => setDialog({ kind: "active" })}>{b.active ? "Deactivate" : "Activate"}</button>
       </div> : null}
+    </section> : null}
+
+    {/*
+      // rule-policy: technical continuous-backups 2026-12-14 owner: show hours lost in each teaching week with no empty task rows.
+    */}
+    {tab === "backup" ? <section className="space-y-3" aria-label="Backup hours">
+      {backupError ? <p role="alert" className="text-sm text-red-800">{backupError}</p> : null}
+      {/*
+        // rule-policy: technical continuous-backups 2026-12-14 owner: describe an empty holiday schedule.
+      */}
+      {!backupError && !backupWeeks.length && <p className="text-sm text-foreground-600">No teaching hours lost to public holidays.</p>}
+      {backupWeeks.map((week) => {
+        // rule-policy: technical continuous-backups 2026-12-14 owner: enable backup only for a running batch with short hours and a teaching date.
+        const blocked = !can ? "Ask an Admin or RTO Manager to book the backup."
+          : !b.active ? "Activate the batch to book a backup."
+          : !b.students.length ? "Assign a student to the batch to book a backup."
+          : !week.suggestedDate ? "This week has no remaining teaching dates for the unit." : "";
+        return <article key={`${week.unitBatch}-${week.week}`} className="space-y-2 rounded-lg border border-background-200 bg-white p-3 text-sm">
+          <div className="flex flex-wrap items-start justify-between gap-2">
+            <div>
+              {/*
+                // rule-policy: technical continuous-backups 2026-12-14 owner: The batch drawer reads the same-week hours and uses the existing Extra class drawer for booking.
+              */}
+              <h3 className="font-semibold">{short(week.week)} – {fmt(addDays(week.week, 6))} · {week.code}</h3>
+              {/*
+                // rule-policy: technical continuous-backups 2026-12-14 owner: The batch drawer reads the same-week hours and uses the existing Extra class drawer for booking.
+              */}
+              <p className="text-xs text-foreground-600">Holiday {week.days.map(short).join(", ")} · {week.lost} h lost · {week.booked} h booked
+                {week.short > 0 ? <strong className="text-amber-800"> · {week.short} h short</strong> : null}</p>
+            </div>
+            {week.short > 0 ? <button type="button" className={btn} disabled={!!blocked} onClick={() => {
+              if (week.suggestedDate) setDialog({ kind: "class", cls: null, backup: { ...week, suggestedDate: week.suggestedDate } });
+            }}>Add backup</button> : null}
+          </div>
+          {blocked && week.short > 0 ? <p className="text-xs text-foreground-600">{blocked}</p> : null}
+          {week.classes.length ? <ul className="divide-y divide-background-100 text-xs">
+            {week.classes.map((c) => <li key={c.id} className="py-1.5">{fmt(c.date)} · {hm(c.start)}–{hm(c.end)}
+              {" · "}{c.trainer || "No trainer"} · {c.room || "No room"}</li>)}
+          </ul> : null}
+        </article>;
+      })}
     </section> : null}
 
     {tab === "students" ? <section className="space-y-2">
@@ -347,7 +422,7 @@ export function BatchDrawerBody({ batchId, initialTab = "overview", focusClass }
     {dialog?.kind === "active" ? <ReasonDialog title={b.active ? "Deactivate batch" : "Activate batch"} danger={b.active}
       text={b.active ? "Its future classes wait and give their rooms and trainers back. Classes with attendance stay. Nothing is deleted." : "Its waiting classes come back."}
       action={b.active ? "Deactivate" : "Activate"} onClose={() => setDialog(null)} run={async () => { const { error: e } = await supabase.rpc("batch_set_active", { p_batch: b.id, p_active: !b.active }); if (e) return e.message; done(b.active ? "Deactivated." : "Active again."); return null; }} /> : null}
-    {dialog?.kind === "class" ? <ClassDialog batch={b} cls={dialog.cls} rooms={rooms} staff={staff} onClose={() => setDialog(null)} onDone={done} /> : null}
+    {dialog?.kind === "class" ? <ClassDialog batch={b} cls={dialog.cls} backup={dialog.backup} rooms={rooms} staff={staff} onClose={() => setDialog(null)} onDone={done} /> : null}
     {dialog?.kind === "resources" ? <BatchResourcesDialog batchId={b.id} sessionId={dialog.session ?? null} onClose={() => setDialog(null)} onDone={done} /> : null}
     {dialog?.kind === "unit" ? <UnitMoveDialog unit={dialog.unit} onClose={() => setDialog(null)} onDone={done} /> : null}
     {dialog?.kind === "add" ? <EnrolInBatch studentId={dialog.studentId} open onClose={() => { setDialog(null); setAddPick(""); void load(); }} onDone={() => { setNotice("Student placed."); void load(); }} /> : null}

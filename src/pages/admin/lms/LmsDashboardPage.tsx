@@ -9,6 +9,7 @@ import { supabase } from "@/pages/admin/lib/supabase";
 // fixed; urgent first, then to do soon, then good news; today's classes. Rows with nothing to do are not shown.
 type Level = "urgent" | "soon" | "info";
 type Item = { key: string; level: Level; count: number; title: string; detail: string; sample: string[]; action: string; to: string };
+type BackupTask = { batchId: string; name: string; week: string; code: string; short: number };
 type TodayClass = { start: string; end: string; unit: string; unitName: string; course: string; load: string; trainer: string | null; room: string | null; students: number; attendance: boolean };
 type Dashboard = { generatedAt: string; admin: boolean; items: Item[]; today: TodayClass[]; summary: { courses: number; liveCourses: number } };
 
@@ -59,18 +60,29 @@ function Group({ level, items }: { level: Level; items: Item[] }) {
 export default function LmsDashboardPage() {
   const [data, setData] = useState<Dashboard | null>(null);
   const [error, setError] = useState("");
-  const [busy, setBusy] = useState(false);
+  const [backupTasks, setBackupTasks] = useState<BackupTask[]>([]);
   const load = useCallback(async () => {
-    setBusy(true); setError("");
-    const { data: d, error: e } = await supabase.rpc("lms_dashboard");
-    setBusy(false);
-    if (e) { setError(e.message); return; }
-    setData(d as Dashboard);
+    setError("");
+    const [dashboard, backups] = await Promise.all([supabase.rpc("lms_dashboard"), supabase.rpc("lms_backup_tasks")]);
+    if (dashboard.error) { setError(dashboard.error.message); return; }
+    setData(dashboard.data as Dashboard);
+    if (backups.error) setError(backups.error.message);
+    else setBackupTasks((backups.data as BackupTask[]) ?? []);
   }, []);
   useEffect(() => { void load(); }, [load]);
   useDataChanged(load); // LIVE-DATA: reload when data changes
 
-  const items = data?.items ?? [];
+  // rule-policy: technical continuous-backups 2026-12-14 owner: upcoming shortages link to the batch's Backup hours drawer.
+  const backupItems: Item[] = backupTasks.map((task) => ({
+    key: `backup-${task.batchId}-${task.week}-${task.code}`,
+    level: "soon",
+    // rule-policy: technical continuous-backups 2026-12-14 owner: Show the upcoming holiday shortage and open its batch in a drawer.
+    title: `${task.name} · Backup hours`,
+    detail: `${task.code} is ${task.short} h short in the week of ${new Date(`${task.week}T00:00:00`).toLocaleDateString("en-AU", { day: "numeric", month: "short", year: "numeric" })}.`,
+    count: 1, sample: [], action: "Open batch",
+    to: `/admin/lms/batch/${task.batchId}?tab=backup`,
+  }));
+  const items = [...(data?.items ?? []), ...backupItems];
   const by = (l: Level) => items.filter((i) => i.level === l);
   const urgent = by("urgent"), soon = by("soon"), info = by("info");
   const tile = (label: string, value: string, tone: string) => (
@@ -85,8 +97,6 @@ export default function LmsDashboardPage() {
           <p className="text-sm text-foreground-600">What needs doing in courses, classes and students: most urgent first.
             {data ? ` Updated ${new Date(data.generatedAt).toLocaleTimeString("en-AU", { hour: "numeric", minute: "2-digit" })}.` : ""}</p>
         </div>
-        <button type="button" onClick={() => void load()} disabled={busy} className="inline-flex items-center gap-1.5 rounded-md border border-background-300 bg-white px-3 py-1.5 text-sm font-semibold text-foreground-800 hover:bg-background-100 disabled:opacity-60">
-          <i className={`ri-refresh-line ${busy ? "animate-spin" : ""}`} aria-hidden="true" /> Refresh</button>
       </header>
       {error ? <p role="alert" className="rounded-lg border border-red-200 bg-red-50 p-3 text-sm text-red-700">{error}</p> : null}
       {!data && !error ? <LoadingState variant="page" label="Checking everything" /> : null}

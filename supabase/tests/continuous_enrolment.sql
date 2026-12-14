@@ -3874,6 +3874,96 @@ begin
 exception when others then perform pg_temp.chk('prereq-backup-hours', 'scenario ran', false, sqlerrm);
 end $pbh$;
 
+-- PREREQ-BACKUP-RULE (owner 2026-12-14, 20261214160000: "apply this for all upcoming holiday weeks"; "if one day is missing 2 day or 3 days";
+-- "let this batch run as long as there is student in it"): the batch's backup slots fill every holiday week of its PreReq run. 3 units of
+-- 20 h, Mon-Fri 09:00-13:00; week 1 loses Tue, week 3 Mon + Tue + Wed (4 + 12 = 16 h lost, 44 h laid). Slots in order: Sat 09-13,
+-- Sat 13-17, Sun 09-13, Sun 13-17, Fri 17-21; week 3's Saturday is a holiday too, so it uses Sun twice and Fri evening.
+do $prb$
+declare
+ v_today date := public.course_intake_today(); cP text := 'zz-ce-prb'; u1 text := 'zz-ce-prb-1'; u2 text := 'zz-ce-prb-2'; u3 text := 'zz-ce-prb-3'; uQ text := 'zz-ce-prb-q';
+ v_ag uuid; v_loc uuid; v_r1 uuid; v_r2 uuid; v_r3 uuid; tr1 uuid; tr2 uuid; tr3 uuid; g uuid; sa uuid; sb uuid; v_app uuid; s0 date; v_start date;
+ p jsonb; r jsonb; s jsonb; t text; v_rule jsonb; v_n integer; v_wk jsonb; v_pwk jsonb; v_run0 date; v_hol date; v_sat date; v_bk jsonb; bP uuid; v_cls record; v_h numeric;
+begin
+ perform set_config('rto.carry_over_planning', 'on', true);
+ perform set_config('axcelerate.importing', '', true);
+ insert into auth.users(id, email, email_confirmed_at, raw_user_meta_data, aud, role) values ('ce000000-0000-0000-0000-0000000000cc', 'zz.ce.prb.admin@example.test', now(), '{}', 'authenticated', 'authenticated');
+ insert into public.cms_users(id, name, email, role, status, auth_user_id, must_change_password, rto_manager)
+  values ('zz-ce-prb-admin', 'ZZ PRB Admin', 'zz.ce.prb.admin@example.test', 'Admin', 'Active', 'ce000000-0000-0000-0000-0000000000cc', false, true);
+ perform set_config('request.jwt.claims', json_build_object('sub', 'ce000000-0000-0000-0000-0000000000cc', 'role', 'authenticated')::text, true);
+ insert into public.agencies(code) values ('ZZPRB') returning id into v_ag; insert into public.business_documents(business_id, kind, file_name, storage_path) values (v_ag, 'agent_agreement', 'fixture-agreement.pdf', 'fixtures/ce/' || v_ag || '.pdf');
+ insert into public.cms_courses(id, slug, delivery_mode_identifier, predominant_delivery_mode) values (cP, cP, 'YNN', 'I');
+ insert into public.cms_course_units(id, course_id, code, name, slit_hours, field_of_education_code, vet_flag) values
+  (u1, cP, 'ZZPRB1', 'PRB PreReq 1', 20, '080301', true), (u2, cP, 'ZZPRB2', 'PRB PreReq 2', 20, '080301', true), (u3, cP, 'ZZPRB3', 'PRB PreReq 3', 20, '080301', true),
+  (uQ, cP, 'ZZPRBQ', 'PRB Regular', 20, '080301', true);
+ insert into public.unit_prerequisite_links(unit_id, prerequisite_unit_id, requirement_type) values (uQ, u1, 'foundation'), (uQ, u2, 'foundation'), (uQ, u3, 'foundation');
+ update public.cms_course_units set prerequisite_ids = array[u1, u2, u3] where id = uQ;
+ insert into public.locations(name, kind, address, suburb, postcode, state_code, avetmiss_location_id) values ('ZZ PRB campus', 'theory', '1 Test St', 'Melbourne', '3000', '02', 'ZZPRB1') returning id into v_loc;
+ insert into public.classrooms(name, location_id, capacity) values ('ZZ PRB room 1', v_loc, 30) returning id into v_r1;
+ insert into public.classrooms(name, location_id, capacity) values ('ZZ PRB room 2', v_loc, 30) returning id into v_r2;
+ insert into public.classrooms(name, location_id, capacity) values ('ZZ PRB backup room', v_loc, 30) returning id into v_r3;
+ insert into public.course_default_rooms(course_id, room_id) values (cP, v_r1), (cP, v_r2), (cP, v_r3) on conflict do nothing;
+ insert into hr.staff_profiles(first_name, last_name, email, status) values ('ZZ', 'PRB Trainer', 'zz.prb.tr1@example.test', 'active') returning id into tr1;
+ insert into hr.staff_profiles(first_name, last_name, email, status) values ('ZZ', 'PRB PreReq', 'zz.prb.tr2@example.test', 'active') returning id into tr2;
+ insert into hr.staff_profiles(first_name, last_name, email, status) values ('ZZ', 'PRB Backup', 'zz.prb.tr3@example.test', 'active') returning id into tr3;
+ insert into public.course_trainers(course_id, staff_id, status, is_main, source) values (cP, tr1, 'confirmed', true, 'manual'), (cP, tr2, 'confirmed', false, 'manual'), (cP, tr3, 'confirmed', false, 'manual');
+ insert into public.course_prereq_calendars(course_id, calendar, start_date, cycles, week)
+  values (cP, 'coe', v_today, 1, (select jsonb_agg(jsonb_build_object('weekday', d, 'start', '09:00', 'end', '13:00', 'type', 'theory')) from generate_series(1, 5) d))
+  on conflict (course_id, calendar) do update set start_date = excluded.start_date, cycles = excluded.cycles, week = excluded.week;
+ s0 := greatest(date '2034-05-01', v_today + 42 + ((1 - extract(isodow from v_today + 42)::int + 7) % 7)); -- a Monday in 2034 (no other fixture's breaks or holidays): room for a 3-week PreReq run before it
+ v_wk := (select jsonb_agg(jsonb_build_object('weekday', d, 'startTime', '14:00', 'endTime', '18:00', 'type', 'theory')) from generate_series(1, 5) d);
+ v_pwk := (select jsonb_agg(jsonb_build_object('weekday', d, 'startTime', '09:00', 'endTime', '13:00', 'type', 'theory')) from generate_series(1, 5) d);
+ r := public.rto_master_timetable('save', jsonb_build_object('courseId', cP, 'startDate', s0, 'rows', jsonb_build_array(jsonb_build_object('unitId', uQ, 'weeks', 2))));
+ r := public.rto_master_cycles('set', jsonb_build_object('courseId', cP, 'cycles', 20));
+ v_start := public.cohort_next_start(cP, 'coe');
+ r := public.cohort_group_create(cP, 'coe', v_start, 'ZZ PRB intake'); g := (r->>'groupId')::uuid;
+ sa := pg_temp.mk_student(v_ag, 'ZZ PRB Student A'); sb := pg_temp.mk_student(v_ag, 'ZZ PRB Student B');
+ update public.enrollment_students set details = details || '{"study_reason": "01"}', residency_status = 'international' where id in (sa, sb);
+ perform set_config('request.jwt.claims', '', true);
+ insert into public.enrollment_applications(agency_id, student_id) values (v_ag, sa) returning id into v_app; insert into public.enrollment_application_courses(application_id, course_id) values (v_app, cP);
+ insert into public.enrollment_applications(agency_id, student_id) values (v_ag, sb) returning id into v_app; insert into public.enrollment_application_courses(application_id, course_id) values (v_app, cP);
+ perform set_config('request.jwt.claims', json_build_object('sub', 'ce000000-0000-0000-0000-0000000000cc', 'role', 'authenticated')::text, true);
+ -- the run the plan picks; week 1 loses 1 class day, week 3 loses 3 (and its Saturday)
+ p := public.placement_plan(g, sa);
+ v_run0 := (p->'prereq'->>'start')::date; v_run0 := v_run0 - (extract(isodow from v_run0)::int - 1);
+ insert into hr.public_holidays(holiday_date, name, state, status)
+  select d, 'ZZ PRB Day ' || to_char(d, 'DD Mon'), 'VIC', 'confirmed' from unnest(array[v_run0 + 1, v_run0 + 14, v_run0 + 15, v_run0 + 16, v_run0 + 19]) d
+  on conflict (state, holiday_date, name) do update set status = 'confirmed', is_optional = false;
+ v_rule := jsonb_build_object('slots', jsonb_build_array(jsonb_build_object('weekday', 6, 'start', '09:00', 'end', '13:00'), jsonb_build_object('weekday', 6, 'start', '13:00', 'end', '17:00'),
+   jsonb_build_object('weekday', 7, 'start', '09:00', 'end', '13:00')));
+ r := public.placement_hours_check(g, sa, null, null, null, null, v_r2, tr2, v_r1, tr1, 'PRB', null, v_wk, v_pwk, '[]'::jsonb);
+ perform pg_temp.chk('prereq-backup-rule', 'without backups the run has 44 h of classes for 60 h (1 + 3 class days lost)',
+  (r->'prereqRun'->>'need')::numeric = 60 and (r->'prereqRun'->>'planned')::numeric = 44 and (r->'prereqRun'->>'backup')::numeric = 0 and jsonb_array_length(r->'short') >= 1, left(r::text, 400));
+ -- 3 slots: week 3 has only Sun 09-13 free (Sat is a holiday): 8 h stay short and are listed
+ r := public.placement_hours_check(g, sa, null, null, null, null, v_r2, tr2, v_r1, tr1, 'PRB', null, v_wk, v_pwk, '[]'::jsonb, v_rule);
+ perform pg_temp.chk('prereq-backup-rule', 'with 3 slots every week is filled except what week 3 cannot fit (its Saturday is a holiday): 8 h still listed',
+  r->>'error' is null and (r->'prereqRun'->>'backup')::numeric = 8 and (select sum((x->>'hours')::numeric) from jsonb_array_elements(r->'short') x) = 8
+  and r->'prereqRun'->'rule' = v_rule, left(r::text, 600));
+ -- 5 slots: week 3 uses Sun twice and Fri evening; every unit has its hours
+ v_rule := jsonb_build_object('slots', (v_rule->'slots') || jsonb_build_array(jsonb_build_object('weekday', 7, 'start', '13:00', 'end', '17:00'), jsonb_build_object('weekday', 5, 'start', '17:00', 'end', '21:00')));
+ r := public.placement_hours_check(g, sa, null, null, null, null, v_r2, tr2, v_r1, tr1, 'PRB', null, v_wk, v_pwk, '[]'::jsonb, v_rule);
+ perform pg_temp.chk('prereq-backup-rule', 'with 5 slots every holiday week is made up (4 + 12 h = 16 h of backups): nothing short',
+  r->>'error' is null and jsonb_array_length(r->'short') = 0 and (r->'prereqRun'->>'planned')::numeric = 44 and (r->'prereqRun'->>'backup')::numeric = 16, left(r::text, 600));
+ s := public.placement_save_backup(g, sa, null, null, null, null, v_r2, tr2, v_r1, tr1, 'PRB', null, v_wk, v_pwk, '[]'::jsonb, v_rule);
+ select x.id into bP from public.intake_batches x where x.group_id = g and x.cohort_type = 'prerequisite' and x.archived_at is null;
+ perform pg_temp.chk('prereq-backup-rule', 'the slots are kept on the PreReq batch (its later runs use them)', (select backup_rule from public.intake_batches where id = bP) = v_rule);
+ select count(*) into v_n from public.class_sessions c where c.batch_id = bP and c.is_manual and c.status <> 'cancelled';
+ perform pg_temp.chk('prereq-backup-rule', 'four backup classes: week 1 Sat morning, week 3 Sun morning + afternoon + Fri evening (none on its holiday Saturday)',
+  v_n = 4 and exists (select 1 from public.class_sessions c where c.batch_id = bP and c.is_manual and c.session_date = v_run0 + 5 and c.start_time = '09:00')
+  and exists (select 1 from public.class_sessions c where c.batch_id = bP and c.is_manual and c.session_date = v_run0 + 18 and c.start_time = '17:00')
+  and not exists (select 1 from public.class_sessions c where c.batch_id = bP and c.is_manual and c.session_date = v_run0 + 19), v_n::text);
+ perform pg_temp.chk('prereq-backup-rule', 'the backups get the batch''s own trainer and room (none picked for them)',
+  not exists (select 1 from public.class_sessions c where c.batch_id = bP and c.status <> 'cancelled' and (c.trainer_id is distinct from tr2 or c.room_id is distinct from v_r2)));
+ select sum(extract(epoch from (c.end_time - c.start_time)) / 3600.0) into v_h from public.class_sessions c where c.batch_id = bP and c.status <> 'cancelled';
+ perform pg_temp.chk('prereq-backup-rule', 'the run has its 60 h', v_h = 60, v_h::text);
+ select c.id into v_cls from public.class_sessions c where c.batch_id = bP and c.is_manual and c.session_date = v_run0 + 20 and c.start_time = '09:00';
+ perform pg_temp.chk('prereq-backup-rule', 'a week 3 backup carries the Backup tag with that week''s holidays',
+  public.batch_class_tag(v_cls.id, v_run0 + 20)->>'backup' like '%ZZ PRB Day%', public.batch_class_tag(v_cls.id, v_run0 + 20)::text);
+ r := public.placement_hours_check(g, sb, null, null, null, null, null, null, null, null, 'PRB', null, null, null, '[]'::jsonb);
+ perform pg_temp.chk('prereq-backup-rule', 'the next student joining the run needs no backup hours', r->>'error' is null and jsonb_array_length(r->'short') = 0, left(r::text, 400));
+ perform set_config('request.jwt.claims', '', true);
+exception when others then perform pg_temp.chk('prereq-backup-rule', 'scenario ran', false, sqlerrm);
+end $prb$;
+
 -- CE-TAP (owner 2026-12-03; at the end of the file since 2026-12-13 so every scenario counts): TAP lines the suite runner counts (staff-lab.mjs sql: "1..N", "ok", "not ok"); a NOT RUN scenario is a
 -- "#" line, outside the plan, so it is reported but never counted as passed or failed.
 create temp table ce_tap as

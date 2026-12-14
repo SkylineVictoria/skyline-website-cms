@@ -19,5 +19,6 @@ export function useShownStart(courseId: string | null, regularLabel: string, joi
     return () => { live = false; };
   }, [courseId, joinDate, prereqDate]);
   if (!prereqDate || hasRegular) return { text: regularLabel, prereq: false };
-  return { text: `${day(prereqDate)} (PreReq units first${regularLabel ? `; Regular classes from ${regularLabel}` : ""})`, prereq: true };
+  // START-RADIOS (owner 2026-12-14: "dont mention prereq wording at all"): the first day only.
+  return { text: day(prereqDate), prereq: true };
 }

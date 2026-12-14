@@ -36,7 +36,8 @@ export default function WizardShell({ variant = "modal", title, subtitle, icon =
   const dialogRef = useRef<HTMLDivElement>(null);
   useModalIsolation(variant === "modal" ? dialogRef : null);
   const card = (
-    <div className={`${variant === "modal" ? "relative my-auto" : "relative mx-auto"} w-full ${wide ? "max-w-5xl" : "max-w-3xl"} rounded-xl border border-background-200 bg-background-50 transition-[max-width] duration-200`}>
+    // DRAWERS-ONLY (owner 2026-12-14: "dont show popups plz drawers only everywhere in application"): the modal wizard is a full-height drawer from the right.
+    <div className={variant === "modal" ? `absolute inset-y-0 right-0 flex w-full flex-col bg-background-50 shadow-2xl ${wide ? "max-w-5xl" : "max-w-3xl"} drawer-panel` : `relative mx-auto w-full ${wide ? "max-w-5xl" : "max-w-3xl"} rounded-xl border border-background-200 bg-background-50 transition-[max-width] duration-200`}>
       {/* Header */}
       <div className="flex items-start justify-between gap-4 border-b border-background-200 p-5 md:p-6">
         <div className="flex items-start gap-3">
@@ -67,7 +68,7 @@ export default function WizardShell({ variant = "modal", title, subtitle, icon =
       {stepper}
 
       {/* Body */}
-      <div className={variant === "modal" ? `${wide ? "max-h-[72vh]" : "max-h-[62vh]"} overflow-y-auto p-5 md:p-6` : "p-5 md:p-6"}>{children}</div>
+      <div className={variant === "modal" ? "min-h-0 flex-1 overflow-y-auto overscroll-contain p-5 md:p-6" : "p-5 md:p-6"}>{children}</div>
 
       {/* Footer (none when there is nothing to put in it: a done page) */}
       {footerStart == null && footerEnd == null ? null : <div className={stickyFooter
@@ -84,7 +85,7 @@ export default function WizardShell({ variant = "modal", title, subtitle, icon =
   if (variant === "page") return <section aria-labelledby="wizard-title" data-testid="wizard-shell">{card}</section>;
   return (
     <div
-      className="fixed inset-0 z-[80] flex items-start justify-center overflow-y-auto bg-foreground-950/55 p-3 backdrop-blur-sm sm:items-center sm:p-4"
+      className="fixed inset-0 z-[80] bg-foreground-950/55 backdrop-blur-[3px]"
       ref={dialogRef}
       role="dialog"
       aria-modal="true"

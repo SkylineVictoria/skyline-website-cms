@@ -115,7 +115,7 @@ export default function NewAssessmentDialog({ courseId = "", unitId = "", course
   };
 
   return (
-    <div className="fixed inset-0 z-[80] flex items-center justify-center p-4">
+    <div className="popup-drawer fixed inset-0 z-[80] flex items-center justify-center p-4">
       <div className="absolute inset-0 bg-foreground-950/40" onClick={busy || reading ? undefined : onClose} aria-hidden="true" />
       <div className="relative w-full max-w-lg rounded-card border border-background-200 bg-background-50 shadow-xl" role="dialog" aria-modal="true" aria-label="Add assessment">
         <div className="border-b border-background-200 px-5 py-3.5"><h2 className="font-heading text-base font-semibold text-foreground-950">Add assessment</h2>

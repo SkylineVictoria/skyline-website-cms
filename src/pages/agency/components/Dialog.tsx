@@ -36,7 +36,7 @@ export function Dialog({ open, title, description, busy = false, onClose, childr
 
   if (!open) return null;
   return (
-    <div className="fixed inset-0 z-[80] flex items-center justify-center p-4">
+    <div className="popup-drawer fixed inset-0 z-[80] flex items-center justify-center p-4">
       <div className="absolute inset-0 bg-foreground-950/40" onClick={() => { if (!busy) onClose(); }} aria-hidden="true" />
       <div ref={panel} role="dialog" aria-modal="true" aria-labelledby={titleId} aria-describedby={description ? descId : undefined} tabIndex={-1}
         className="relative z-10 max-h-[90vh] w-full max-w-lg overflow-y-auto rounded-card border border-background-200 bg-background-50 p-6 shadow-xl focus:outline-none">

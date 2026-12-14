@@ -85,7 +85,7 @@ export default function CommPopup() {
         {unread > 0 ? <span className="absolute -right-1.5 -top-1.5 rounded-full bg-primary-500 px-1.5 text-2xs font-semibold text-white">{unread}</span> : null}
       </button>
       {open ? (
-        <div className="fixed inset-0 z-[900] flex items-center justify-center bg-foreground-950/40 p-2 sm:p-6" onMouseDown={(e) => { if (e.target === e.currentTarget) close(); }}>
+        <div className="popup-drawer fixed inset-0 z-[900] flex items-center justify-center bg-foreground-950/40 p-2 sm:p-6" onMouseDown={(e) => { if (e.target === e.currentTarget) close(); }}>
         <section role="dialog" aria-modal="true" aria-label="Messages" data-testid="comm-popup"
           className="flex h-[min(720px,calc(100vh-1rem))] w-full max-w-2xl flex-col overflow-hidden rounded-xl border border-background-200 bg-background-50 shadow-2xl">
           <div className="flex items-center justify-between gap-2 border-b border-background-200 bg-background-100 px-3 py-2">

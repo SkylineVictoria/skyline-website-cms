@@ -62,7 +62,7 @@ export default function TrainerAttendanceDialog({ sessionId, title, onClose, onS
   };
 
   return (
-    <div className={side ? "fixed inset-0 z-[80] bg-foreground-950/30" : "fixed inset-0 z-[60] flex items-end justify-center bg-black/50 sm:items-center sm:p-3"} onClick={onClose}>
+    <div className={side ? "fixed inset-0 z-[80] bg-foreground-950/30" : "popup-drawer fixed inset-0 z-[60] flex items-end justify-center bg-black/50 sm:items-center sm:p-3"} onClick={onClose}>
       {/* // rule-policy: technical attendance-views 2026-12-02 owner (ATTENDANCE-VIEWS): attendance screens by intake, batch and unit batch; fixed, no configurable value. */}
       <section role="dialog" aria-modal="true" aria-label="Attendance" onClick={(e) => e.stopPropagation()}
         className={side ? "drawer-panel absolute inset-y-0 right-0 flex w-full max-w-md flex-col border-l border-background-200 bg-white shadow-2xl" : "flex h-[92dvh] w-full max-w-md flex-col rounded-t-3xl bg-white shadow-2xl sm:h-auto sm:max-h-[90dvh] sm:rounded-3xl"}>

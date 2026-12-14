@@ -19,7 +19,7 @@ export default function DocumentPreviewModal({ url, filename, onClose, onDownloa
   const isPdf = lower.endsWith(".pdf");
   const isImage = /\.(png|jpe?g|gif|webp|bmp)$/.test(lower);
   return (
-    <div className="fixed inset-0 z-[90] flex items-center justify-center bg-foreground-950/60 p-3 sm:p-6" onClick={onClose} data-testid="document-preview">
+    <div className="popup-drawer fixed inset-0 z-[90] flex items-center justify-center bg-foreground-950/60 p-3 sm:p-6" onClick={onClose} data-testid="document-preview">
       <div role="dialog" aria-modal="true" aria-label={`Preview of ${filename}`} onClick={(e) => e.stopPropagation()}
         className="flex h-full max-h-[92vh] w-full max-w-5xl flex-col overflow-hidden rounded-card bg-background-50 shadow-xl">
         <div className="flex items-center justify-between gap-3 border-b border-background-200 px-4 py-3">

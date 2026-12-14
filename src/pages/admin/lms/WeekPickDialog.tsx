@@ -74,7 +74,7 @@ export default function WeekPickDialog({ av, target, kindLabel, current, onUse, 
     onUse(picks.map((p) => ({ weekday: p.day, start: BLOCKS[p.block].start, end: BLOCKS[p.block].end, type: "theory" as const, roomId: p.roomId, trainerId: p.trainerId })));
   };
   const sel = "w-full rounded-md border border-background-300 bg-white px-2 py-1 text-xs";
-  return createPortal(<div className="fixed inset-0 z-[85] flex items-end justify-center bg-black/40 sm:items-center sm:p-4" onClick={onClose}>
+  return createPortal(<div className="popup-drawer fixed inset-0 z-[85] flex items-end justify-center bg-black/40 sm:items-center sm:p-4" onClick={onClose}>
     <div role="dialog" aria-modal="true" aria-label={`Pick the ${kindLabel} week`} data-testid="week-pick-dialog" onClick={(e) => e.stopPropagation()}
       className="flex max-h-[92vh] w-full flex-col overflow-hidden rounded-t-2xl bg-white shadow-xl sm:max-w-3xl sm:rounded-2xl">
       <header className="flex items-center gap-2 border-b border-background-200 px-4 py-3">

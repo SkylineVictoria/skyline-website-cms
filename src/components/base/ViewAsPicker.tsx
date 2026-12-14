@@ -80,7 +80,7 @@ export default function ViewAsPicker({ kind, onClose }: { kind: ViewKind; onClos
       .catch(e => { setBusy(""); setError(e instanceof Error ? e.message : "The sign-in failed."); });
   };
 
-  return <div className="fixed inset-0 z-[60] flex items-start justify-center bg-black/40 p-4 pt-[10vh]" onClick={() => { if (!busy) onClose(); }}>
+  return <div className="popup-drawer fixed inset-0 z-[60] flex items-start justify-center bg-black/40 p-4 pt-[10vh]" onClick={() => { if (!busy) onClose(); }}>
     <div role="dialog" aria-modal="true" aria-label={`Sign in as ${article} ${label}`} className="w-full max-w-lg rounded-2xl bg-background-50 p-5 shadow-xl" onClick={e => e.stopPropagation()}>
       <div className="flex items-start justify-between gap-3">
         <div>

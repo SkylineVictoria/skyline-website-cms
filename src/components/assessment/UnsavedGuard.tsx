@@ -19,7 +19,7 @@ export default function UnsavedGuard({ when, message }: { when: boolean; message
   useEffect(() => { if (blocker.state === "blocked" && !when) blocker.proceed(); }, [blocker, when]);
   if (blocker.state !== "blocked") return null;
   return (
-    <div className="fixed inset-0 z-[60] flex items-center justify-center bg-black/40 p-4" role="dialog" aria-modal="true" aria-labelledby="unsaved-title" data-testid="unsaved-dialog">
+    <div className="popup-drawer fixed inset-0 z-[60] flex items-center justify-center bg-black/40 p-4" role="dialog" aria-modal="true" aria-labelledby="unsaved-title" data-testid="unsaved-dialog">
       <div className="w-full max-w-md rounded-xl bg-white p-5 shadow-xl">
         <h2 id="unsaved-title" className="text-base font-semibold text-foreground-900">Your latest answers are not saved yet</h2>
         <p className="mt-2 text-sm text-foreground-700">{message}</p>

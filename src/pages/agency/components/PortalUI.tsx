@@ -129,7 +129,7 @@ export function PortalModal({
   if (!open) return null;
 
   return (
-    <div className="fixed inset-0 z-[80] flex items-center justify-center p-4">
+    <div className="popup-drawer fixed inset-0 z-[80] flex items-center justify-center p-4">
       <div className="absolute inset-0 bg-foreground-950/40" onClick={onClose} aria-hidden="true" />
       <div
         role="dialog"

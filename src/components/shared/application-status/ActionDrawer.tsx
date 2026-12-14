@@ -72,7 +72,7 @@ export function ConfirmDialog({ title, body, confirmLabel, tone = "primary", bus
     return () => document.removeEventListener("keydown", onKey);
   }, [busy, onClose]);
   return createPortal(
-    <div className="fixed inset-0 z-[90] flex items-center justify-center bg-foreground-950/40 p-4" role="presentation" onClick={() => { if (!busy) onClose(); }}>
+    <div className="popup-drawer fixed inset-0 z-[90] flex items-center justify-center bg-foreground-950/40 p-4" role="presentation" onClick={() => { if (!busy) onClose(); }}>
       <div role="alertdialog" aria-modal="true" aria-label={title} onClick={(event) => event.stopPropagation()} className="open-in w-full max-w-sm rounded-xl border border-background-200 bg-background-50 p-5 shadow-xl">
         <h2 className="font-heading text-base font-semibold text-foreground-950">{title}</h2>
         {body ? <div className="mt-1.5 text-sm text-foreground-600">{body}</div> : null}

@@ -101,7 +101,7 @@ export default function EnglishAlternative({ ausStudy, cambridge, onAusStudy, on
 export function EnglishNotMetDialog({ open, onBack }: { open: boolean; onBack: () => void }) {
   if (!open) return null;
   return (
-    <div className="fixed inset-0 z-[90] flex items-center justify-center bg-foreground-950/50 p-4" role="alertdialog" aria-modal="true" aria-labelledby="english-not-met-title" aria-describedby="english-not-met-text" data-testid="english-not-met">
+    <div className="popup-drawer fixed inset-0 z-[90] flex items-center justify-center bg-foreground-950/50 p-4" role="alertdialog" aria-modal="true" aria-labelledby="english-not-met-title" aria-describedby="english-not-met-text" data-testid="english-not-met">
       <div className="w-full max-w-md rounded-lg bg-background-50 p-6 shadow-xl">
         <span className="flex h-11 w-11 items-center justify-center rounded-full bg-primary-50 text-xl text-primary-700">
           <i className="ri-error-warning-line" aria-hidden="true" />

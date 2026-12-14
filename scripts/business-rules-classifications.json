@@ -10330,5 +10330,14 @@
       "f4585a2efc68fb29dfc98f209fa3d3fccc913ab88b2d7f70e05ae12ac9f6918c",
       "ffc8e6c51a790826a74e237ca6b15afc1317f45ca542de358f85400f13f2a403"
     ]
+  },
+  {
+    "type": "technical",
+    "id": "drawers-only-start-radios",
+    "reason": "DRAWERS-ONLY / START-RADIOS (owner 2026-12-14): popups shown as drawers; start dates as a radio list of the next three, no PreReq wording; display only, no configurable value.",
+    "fingerprints": [
+      "1b2c79507b245c956720555baf8d9bd9aa4156f036a11ada67ce0035dacff85e",
+      "f68534e25f6b00cb24566ddf484c114c0665b20de64ccc498a6833efc5b35191"
+    ]
   }
 ]

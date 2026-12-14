@@ -642,6 +642,13 @@
 .drawer-backdrop { animation: fade-in 250ms ease-out both; }
 .drawer-panel { animation: drawer-in-up 250ms cubic-bezier(0.22, 1, 0.36, 1) both; }
 @media (min-width: 640px) { .drawer-panel { animation-name: drawer-in-right; } }
+/* DRAWERS-ONLY (owner 2026-12-14: "dont show popups plz drawers only everywhere in application"): a popup's container with
+   popup-drawer shows its card as a full-height drawer from the right over the dimmed screen (an absolute backdrop child stays as it is). */
+.popup-drawer { display: flex !important; align-items: stretch !important; justify-content: flex-end !important; padding: 0 !important;
+  overflow: hidden !important; background-color: rgb(12 10 9 / 0.55); backdrop-filter: blur(3px); }
+.popup-drawer > :not(.absolute) { height: 100% !important; max-height: none !important; width: 100%; margin: 0 !important;
+  border-radius: 0 !important; overflow-y: auto !important; overscroll-behavior: contain; box-shadow: 0 25px 50px -12px rgb(0 0 0 / 0.25);
+  animation: drawer-in-right 250ms cubic-bezier(0.22, 1, 0.36, 1) both; }
 /* The website and its forms: 16px fields on phones (no zoom on focus); the CMS keeps its own sizes. */
 @media (max-width: 767px) {
   :is(input:not([type="checkbox"], [type="radio"], [type="range"], [type="color"], [type="file"]), select, textarea):not([data-density] *) { font-size: 1rem; }

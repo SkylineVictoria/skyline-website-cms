@@ -36,7 +36,7 @@ export default function DeleteForTesting({ kind, id, label, onDeleted }: { kind:
   return (
     <>
       <button onClick={() => void start()} className="rounded-md border border-red-300 px-3 py-2 text-sm font-semibold text-red-700 hover:bg-red-50">Delete {kind} (testing)</button>
-      {open ? <div role="dialog" aria-modal="true" aria-label={`Delete ${kind}`} className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4">
+      {open ? <div role="dialog" aria-modal="true" aria-label={`Delete ${kind}`} className="popup-drawer fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4">
         <div className="max-h-[90vh] w-full max-w-lg overflow-y-auto rounded-xl bg-background-50 p-5 shadow-xl">
           <h2 className="font-heading text-lg font-bold text-foreground-950">Delete {label}?</h2>
           <p className="mt-1 text-sm text-red-700">This permanently deletes the {kind} and everything linked to it. It cannot be undone. Testing only.</p>

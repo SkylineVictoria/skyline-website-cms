@@ -24,7 +24,7 @@ export function PrivacyNoticeGate() {
     setBusy(false);
     if (e) setError(e.message); else setNotice({ needed: false });
   };
-  return <div className="fixed inset-0 z-[70] flex items-center justify-center bg-black/40 p-4" role="dialog" aria-modal="true" aria-labelledby="privacy-notice-title" data-testid="privacy-notice">
+  return <div className="popup-drawer fixed inset-0 z-[70] flex items-center justify-center bg-black/40 p-4" role="dialog" aria-modal="true" aria-labelledby="privacy-notice-title" data-testid="privacy-notice">
     <div className="flex max-h-[90vh] w-full max-w-2xl flex-col rounded-xl bg-white shadow-xl">
       <h2 id="privacy-notice-title" className="border-b border-background-200 px-5 py-4 text-base font-semibold text-foreground-900">{notice.title || "Privacy notice"}</h2>
       <div className="overflow-y-auto whitespace-pre-line px-5 py-4 text-sm text-foreground-700">{notice.body}</div>

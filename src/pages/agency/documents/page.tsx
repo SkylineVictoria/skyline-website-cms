@@ -103,7 +103,7 @@ export default function PortalDocumentsPage({ embedded = false, studentId }: { e
           })}</tbody>
         </ResponsiveTable></div> : null}
       </div>
-      {viewing ? <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-3 sm:p-6" onClick={() => setViewing(null)}>
+      {viewing ? <div className="popup-drawer fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-3 sm:p-6" onClick={() => setViewing(null)}>
         <div role="dialog" aria-modal="true" aria-label={`Preview of ${viewing.doc.filename}`} className="flex max-h-full w-full max-w-4xl flex-col overflow-hidden rounded-xl bg-background-50 shadow-xl" onClick={(e) => e.stopPropagation()}>
           <div className="flex items-center justify-between gap-3 border-b border-background-200 px-4 py-3">
             <p className="min-w-0 truncate text-sm font-semibold">{viewing.doc.filename}</p>

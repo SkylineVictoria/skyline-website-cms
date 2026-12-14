@@ -40,7 +40,7 @@ function Modal({ title, busy, onClose, children, footer, testId }: { title: stri
     return () => { document.removeEventListener("keydown", onKey); opener?.focus?.(); };
   }, []);
   return createPortal(
-    <div className="modal-backdrop-in fixed inset-0 z-[90] flex items-center justify-center bg-foreground-950/40 p-4" role="presentation" onClick={() => { if (!busy) onClose(); }}>
+    <div className="popup-drawer modal-backdrop-in fixed inset-0 z-[90] flex items-center justify-center bg-foreground-950/40 p-4" role="presentation" onClick={() => { if (!busy) onClose(); }}>
       <div ref={panel} role="dialog" aria-modal="true" aria-label={title} data-testid={testId} onClick={(e) => e.stopPropagation()}
         className="modal-in w-full max-w-md rounded-xl border border-background-200 bg-background-50 shadow-xl">
         <div className="border-b border-background-200 px-5 py-3.5"><h2 className="font-heading text-base font-semibold text-foreground-950">{title}</h2></div>

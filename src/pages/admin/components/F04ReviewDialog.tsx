@@ -54,7 +54,7 @@ export default function F04ReviewDialog({ onboardingId, agencyName, onClose, onD
     commissionGst: review.terms?.commissionGst ?? null, commissionOn: review.terms?.commissionOn ?? null, slitSignatory: review.slitSignatory ?? null,
   } : null;
 
-  if (error) return <div className="fixed inset-0 z-[80] flex items-center justify-center bg-foreground-950/55 p-4" role="dialog" aria-modal="true">
+  if (error) return <div className="popup-drawer fixed inset-0 z-[80] flex items-center justify-center bg-foreground-950/55 p-4" role="dialog" aria-modal="true">
     <div className="max-w-md rounded-xl bg-background-50 p-5 text-sm"><p role="alert" className="text-red-700">{error}</p>
       <button type="button" className="mt-3 rounded-md border border-background-300 px-3 py-1.5" onClick={onClose}>Close</button></div></div>;
   if (!review || !view) return <div className="fixed inset-0 z-[80] flex items-center justify-center bg-foreground-950/55" role="status"><span className="rounded-md bg-background-50 px-4 py-2 text-sm">Opening the application…</span></div>;

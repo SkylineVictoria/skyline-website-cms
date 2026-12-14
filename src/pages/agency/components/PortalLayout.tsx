@@ -197,7 +197,7 @@ export default function PortalLayout() {
       {role === "agency_admin" || role === "agent" ? <AgencyAssistant role={role} /> : null}
       {/* ASSISTANT-EVERYWHERE (owner 2026-12-11): the student's assistant; an applicant gets their application and tickets only */}
       {isStudent && enrolled !== null ? <StudentAssistant applicantOnly={applicantOnly} /> : null}
-      {unsavedAsk ? <div className="fixed inset-0 z-[80] flex items-center justify-center bg-black/40 p-4" role="dialog" aria-modal="true" aria-labelledby="signout-unsaved-title" data-testid="signout-unsaved">
+      {unsavedAsk ? <div className="popup-drawer fixed inset-0 z-[80] flex items-center justify-center bg-black/40 p-4" role="dialog" aria-modal="true" aria-labelledby="signout-unsaved-title" data-testid="signout-unsaved">
         <div className="w-full max-w-md rounded-xl bg-white p-5 shadow-xl">
           <h2 id="signout-unsaved-title" className="text-base font-semibold text-foreground-900">You have unsaved answers</h2>
           <p className="mt-2 text-sm text-foreground-700">You have unsaved answers. Reconnect to save them, or they'll be lost when you sign out.</p>

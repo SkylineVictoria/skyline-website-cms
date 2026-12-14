@@ -335,7 +335,7 @@ export default function WeekClassesTable({ week, onChange, av, disabled = false,
     </div>
     {/* SESSION-POPUP (owner, 2026-12-04: "open popups, not a card, with easy modification based on selection, don't open all"): the
         session opens in a popup over the grid, one field at a time (ONE-FIELD-AT-A-TIME); Esc or a tap outside closes it. */}
-    {open !== null && open < week.length ? createPortal(<div className="fixed inset-0 z-[85] flex items-end justify-center bg-black/40 p-0 sm:items-center sm:p-4" onClick={() => setOpen(null)}>
+    {open !== null && open < week.length ? createPortal(<div className="popup-drawer fixed inset-0 z-[85] flex items-end justify-center bg-black/40 p-0 sm:items-center sm:p-4" onClick={() => setOpen(null)}>
       <div role="dialog" aria-modal="true" aria-label={`Session ${open + 1}`} className="max-h-[90vh] w-full overflow-auto rounded-t-2xl bg-background-50 shadow-xl sm:max-w-lg sm:rounded-2xl" onClick={(ev) => ev.stopPropagation()}>{editor()}</div>
     </div>, overlayRoot) : null}
     {editable && !week.length ? <p className="text-xs text-foreground-500">Tap + in a day&rsquo;s morning, afternoon or evening to add a session.</p> : null}

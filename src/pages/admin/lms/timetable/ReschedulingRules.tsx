@@ -239,7 +239,7 @@ function TryOnClass({ reasons, dirty, onClose }: { reasons: Reason[]; dirty: boo
     catch (e) { setError(e instanceof Error ? e.message : "Did not run."); } finally { setBusy(false); }
   };
   return (
-    <div className="fixed inset-0 z-[80] flex items-center justify-center bg-foreground-950/40 p-4" onClick={onClose}>
+    <div className="popup-drawer fixed inset-0 z-[80] flex items-center justify-center bg-foreground-950/40 p-4" onClick={onClose}>
       <div role="dialog" aria-modal="true" aria-label="Try the rules on a class" className="max-h-[90vh] w-full max-w-lg overflow-y-auto rounded-2xl bg-background-50 p-5 shadow-xl" onClick={(e) => e.stopPropagation()}>
         <div className="flex items-start justify-between"><h3 className="font-heading text-lg font-semibold">Try the rules on a class</h3>
           <button type="button" aria-label="Close" onClick={onClose} className="rounded p-1 hover:bg-background-100"><i className="ri-close-line text-lg" aria-hidden="true" /></button></div>

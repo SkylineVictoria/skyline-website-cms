@@ -268,7 +268,7 @@ export default function WizardDocumentStep({ step, docs, pending, dismissed, onP
 
       {preview ? (
         <div
-          className="fixed inset-0 z-[110] flex items-center justify-center bg-foreground-950/60 p-4"
+          className="popup-drawer fixed inset-0 z-[110] flex items-center justify-center bg-foreground-950/60 p-4"
           role="dialog"
           aria-modal="true"
           aria-label={`Viewing ${preview.doc.filename}`}
@@ -298,7 +298,7 @@ export default function WizardDocumentStep({ step, docs, pending, dismissed, onP
       ) : null}
 
       {deleteCandidate ? (
-        <div className="fixed inset-0 z-[100] flex items-center justify-center bg-foreground-950/50 p-4" role="dialog" aria-modal="true">
+        <div className="popup-drawer fixed inset-0 z-[100] flex items-center justify-center bg-foreground-950/50 p-4" role="dialog" aria-modal="true">
           <div className="w-full max-w-md rounded-lg bg-background-50 p-5 shadow-xl">
             <h3 className="font-heading font-bold text-foreground-950">Delete document?</h3>
             <p className="mt-2 text-sm text-foreground-600">

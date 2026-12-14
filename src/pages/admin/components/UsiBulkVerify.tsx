@@ -44,7 +44,7 @@ export default function UsiBulkVerify() {
         <i className="ri-shield-check-line" aria-hidden="true" />Bulk verify USIs
       </button>
       {open ? (
-        <div className="fixed inset-0 z-50 flex items-start justify-center overflow-y-auto bg-black/40 p-4" role="dialog" aria-modal="true" aria-label="Bulk verify USIs">
+        <div className="popup-drawer fixed inset-0 z-50 flex items-start justify-center overflow-y-auto bg-black/40 p-4" role="dialog" aria-modal="true" aria-label="Bulk verify USIs">
           <div className="mt-10 w-full max-w-3xl rounded-lg bg-background-50 p-4 shadow-xl" data-testid="usi-bulk">
             <div className="flex items-center gap-2">
               <h2 className="text-base font-semibold text-foreground-900">Bulk verify USIs</h2>

@@ -235,7 +235,7 @@ export default function ClassTimetable({ who }: { who: "student" | "trainer" }) 
         </ol> : null}
       </>}
 
-      {open ? <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4" onClick={() => setOpen(null)}>
+      {open ? <div className="popup-drawer fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4" onClick={() => setOpen(null)}>
         <div role="dialog" aria-modal="true" aria-label="Class details" className="w-full max-w-md rounded-xl bg-white p-5 shadow-xl" onClick={(e) => e.stopPropagation()}>
           <p className="text-xs font-semibold uppercase tracking-wide text-foreground-500">{dayLabel(parse(open.date))} · {open.start} – {open.end}</p>
           <h3 className="mt-1 font-heading text-lg font-bold text-foreground-950">{open.unitCode ? `${open.unitCode} ${open.unitName ?? ""}` : open.courseName}</h3>

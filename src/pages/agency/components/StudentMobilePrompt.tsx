@@ -34,7 +34,7 @@ export default function StudentMobilePrompt({ onSignOut }: { onSignOut: () => vo
   };
 
   return (
-    <div className="fixed inset-0 z-[95] flex items-center justify-center bg-foreground-950/50 p-4" role="dialog" aria-modal="true" aria-labelledby="student-mobile-title" data-testid="student-mobile-prompt">
+    <div className="popup-drawer fixed inset-0 z-[95] flex items-center justify-center bg-foreground-950/50 p-4" role="dialog" aria-modal="true" aria-labelledby="student-mobile-title" data-testid="student-mobile-prompt">
       <form onSubmit={(event) => void save(event)} noValidate className="w-full max-w-md rounded-lg bg-background-50 p-6 shadow-xl">
         <span className="flex h-11 w-11 items-center justify-center rounded-full bg-primary-50 text-xl text-primary-700">
           <i className="ri-smartphone-line" aria-hidden="true" />

@@ -556,7 +556,7 @@ export function ReturnWizard({ enrolmentId, studentName, studentId, coe, expecte
   // RETURN-REJOIN-FIRST (owner, 2026-12-04): Rejoin comes before the catch-up plan, so the catch-up is planned around the student's own classes
   const STEPS = ["Return date", "Gap check", "Rejoin", "Catch-up plan"];
   return (
-    <div className="fixed inset-0 z-[60] flex items-center justify-center bg-black/50 p-3" onClick={onClose}>
+    <div className="popup-drawer fixed inset-0 z-[60] flex items-center justify-center bg-black/50 p-3" onClick={onClose}>
       <section role="dialog" aria-modal="true" aria-label="Return wizard" className="flex max-h-full w-full max-w-5xl flex-col rounded-2xl bg-white shadow-2xl" onClick={(e) => e.stopPropagation()}>
         <header className="flex items-start justify-between gap-3 border-b border-background-200 p-4">
           <div><h2 className="font-heading text-lg font-bold text-foreground-950">Return: {studentName}</h2>

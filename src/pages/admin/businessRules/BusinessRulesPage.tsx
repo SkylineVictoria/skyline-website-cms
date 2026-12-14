@@ -205,7 +205,7 @@ function RuleWorkspace() {
       </p>
     </div>}
 
-    {ready && editor && <div className="fixed inset-0 z-[80] flex items-start justify-center overflow-y-auto bg-foreground-950/40 p-4" onClick={closeEditor}>
+    {ready && editor && <div className="popup-drawer fixed inset-0 z-[80] flex items-start justify-center overflow-y-auto bg-foreground-950/40 p-4" onClick={closeEditor}>
       <div className="my-6 w-full max-w-xl" onClick={e => e.stopPropagation()}>
         {current && version && awaitingIntegration(current) ? <Card className="space-y-3 p-4">
           <div className="flex items-center justify-between gap-2"><h2 className="font-bold">{version.definition.name}</h2><Button size="sm" variant="ghost" onClick={closeEditor}>Close</Button></div>

@@ -57,75 +57,53 @@ function StartCalendar({ options, value, onPick, disabled, keyOf, hours, prereqS
     .sort((x, y) => x.date.localeCompare(y.date) || x.regular.localeCompare(y.regular))
     // each PreReq start once (owner 2026-12-14: "show 18th dec and next prereq dates"): with the earliest Regular start after it
     .filter((x, i, all) => !x.pre || all.findIndex((y) => y.pre === x.pre && y.o.studyLoad === x.o.studyLoad) === i);
-  // PREREQ-NEXT-THREE (owner 2026-12-14: "U can show next 3 start dates and let agent student or staff pick one"): the next three PreReq
-  // starts are offered (and a saved one later than those stays shown).
-  // rule-policy: technical prereq-next-three 2026-12-14 owner (PREREQ-NEXT-THREE): three PreReq start cards; no configurable value.
-  const preShown = new Set(dated.filter((x) => x.pre).slice(0, 3).map((x) => x.pre));
-  const datedShown = dated.filter((x) => !x.pre || preShown.has(x.pre) || keyOf(x.o) === value);
+  // START-RADIOS (owner 2026-12-14: "show radio button with all dont mention prereq wording at all"): the start dates are one radio
+  // button in one list, the date only (a start that begins with prerequisite units shows that first day); no PreReq wording.
+  // rule-policy: technical start-radios 2026-12-14 owner (START-RADIOS): display only; every start the database offers; no configurable value.
+  // START-NEXT-THREE (owner 2026-12-14: "give only upcoming 3 not these many options"): the next three starts, and a saved later one stays shown.
+  const datedShown = dated.filter((x, i) => i < 3 || keyOf(x.o) === value);
   if (datedShown.length === 0) return <p className="text-sm text-foreground-500">No start dates are published for this study type yet.</p>;
-  const first = datedShown[0].date.slice(0, 7);
-  const lastMonth = datedShown.reduce((m, x) => (x.date.slice(0, 7) > m ? x.date.slice(0, 7) : m), first);
-  // no empty months after the last start shown
-  const months = Array.from({ length: 12 }, (_, i) => plusMonths(first, i)).filter((m) => m <= lastMonth);
+  const groups = new Map<string, { slots: WeekSlot[]; dates: string[] }>();
+  for (const { o, date, pre } of datedShown) {
+    if (pre) continue;
+    const slots = (o.id && patterns?.[o.id]) || [];
+    if (!slots.length) continue;
+    const k = JSON.stringify(slots.map((x) => [x.weekday, x.start, x.end]));
+    const g = groups.get(k) ?? { slots, dates: [] };
+    g.dates.push(day(date)); groups.set(k, g);
+  }
   return (
-    <div className="max-h-[32rem] space-y-4 overflow-y-auto rounded-lg border border-background-200 bg-background-50 p-3" data-testid="intake-calendar">
+    <div className="max-h-[32rem] space-y-2 overflow-y-auto rounded-lg border border-background-200 bg-background-50 p-3" data-testid="intake-calendar">
       {hours ? <p className="text-sm font-semibold text-foreground-800" data-testid="intake-hours-a-week">{hours} hours a week</p> : null}
       {patterns && !Object.values(patterns).some((x) => x.length) ? <p className="text-xs text-foreground-600" data-testid="intake-times-later">Class times are confirmed when you are placed in a class.</p> : null}
-      {months.map((m) => {
-        const starts = datedShown.filter((d) => d.date.slice(0, 7) === m);
-        // START-CARDS (owner 2026-12-10): two intakes starting the same day show what differs (end date or "Ongoing", days and times).
-        const sameDay = new Map<string, number>(); for (const { date } of starts) sameDay.set(date, (sameDay.get(date) ?? 0) + 1);
-        // One weekly table per distinct pattern in the month, with the start dates it applies to.
-        const groups = new Map<string, { slots: WeekSlot[]; dates: string[] }>();
-        // PREREQ-NO-DAYS (owner 2026-12-14: "Don't show days for batch because it's possible prereq has diff days than regular and also batch is
-        // not there yet"): a PreReq-first start shows no weekly timetable or days.
-        // rule-policy: technical prereq-no-days 2026-12-14 owner (PREREQ-NO-DAYS): display only; no configurable value.
-        for (const { o, date, pre } of starts) {
-          if (pre) continue;
-          const slots = (o.id && patterns?.[o.id]) || [];
-          const k = JSON.stringify(slots.map((x) => [x.weekday, x.start, x.end]));
-          const g = groups.get(k) ?? { slots, dates: [] };
-          g.dates.push(day(date)); groups.set(k, g);
-        }
-        return (
-          <section key={m} aria-label={monthLabel(m)}>
-            <h4 className="mb-1.5 text-sm font-semibold text-foreground-800">{monthLabel(m)}</h4>
-            {starts.length === 0 ? <p className="text-xs text-foreground-400">No start dates this month.</p> : (
-              <>
-                <div className="grid gap-2 sm:grid-cols-2" role="radiogroup" aria-label={`Start dates in ${monthLabel(m)}`}>
-                  {starts.map(({ o, date, regular, pre }) => {
-                    const on = keyOf(o) === value;
-                    return (
-                      <button key={keyOf(o)} type="button" role="radio" aria-checked={on} disabled={disabled} onClick={() => onPick(o)}
-                        className={`rounded-lg border-2 px-3 py-2 text-left text-sm ${on ? "border-primary-600 bg-primary-50 text-primary-900" : "border-background-300 bg-background-50 hover:border-primary-400"}`}>
-                        <span className="block font-semibold">{day(date)}</span>
-                        {/* // rule-policy: technical prereq-no-days 2026-12-14 owner (PREREQ-NO-DAYS): display only; no configurable value. */}
-                        {pre ? <span className="block text-xs text-foreground-600" data-testid="intake-card-prereq">PreReq units first · Regular classes from {day(regular)} · class days are confirmed when the student is placed</span> : null}
-                        <span className={`block text-xs text-foreground-600 ${pre ? "hidden" : ""}`}>{o.firstDay ? "Day one of the course" : [o.unitCode, o.unitName].filter(Boolean).join(" ") || "Next unit"}{o.prereqFirst ? " · missed prerequisites first" : ""}</span>
-                        {!pre && (sameDay.get(date) ?? 0) > 1 ? <span className="mt-1 block text-xs text-foreground-700" data-testid="intake-card-differs">
-                          {o.endDate ? `Ends ${day(o.endDate)}` : "Ongoing (no set end date)"} · {weekSummary((o.id && patterns?.[o.id]) || undefined)}</span> : null}
-                      </button>
-                    );
-                  })}
-                </div>
-                {[...groups.values()].map((g, i) => g.slots.length === 0 ? null : (
-                  <div key={i} className="mt-2 overflow-x-auto">
-                    <p className="mb-1 text-xs text-foreground-500">Weekly timetable{groups.size > 1 ? ` for the start on ${g.dates.join(", ")}` : ""}</p>
-                    <table className="w-full min-w-[18rem] border-collapse text-left text-xs">
-                      <thead><tr className="text-foreground-500"><th className="border-b border-background-200 py-1 pr-3 font-medium">Day</th><th className="border-b border-background-200 py-1 pr-3 font-medium">Time</th><th className="border-b border-background-200 py-1 font-medium">Class</th></tr></thead>
-                      <tbody>
-                        {g.slots.map((x, j) => (
-                          <tr key={j} className="text-foreground-700"><td className="border-b border-background-100 py-1 pr-3">{DAY[x.weekday] ?? ""}</td><td className="border-b border-background-100 py-1 pr-3">{x.start} – {x.end}</td><td className="border-b border-background-100 py-1 capitalize">{x.type ?? ""}</td></tr>
-                        ))}
-                      </tbody>
-                    </table>
-                  </div>
-                ))}
-              </>
-            )}
-          </section>
-        );
-      })}
+      <div className="divide-y divide-background-200 rounded-lg border border-background-200 bg-white" role="radiogroup" aria-label="Start date">
+        {datedShown.map(({ o, date, pre }) => {
+          const on = keyOf(o) === value;
+          const note = pre ? "" : o.firstDay ? "Day one of the course" : [o.unitCode, o.unitName].filter(Boolean).join(" ");
+          return (
+            <label key={keyOf(o)} className={`flex cursor-pointer items-center gap-3 px-3 py-2.5 text-sm ${on ? "bg-primary-50 text-primary-900" : "hover:bg-background-100"} ${disabled ? "cursor-not-allowed opacity-60" : ""}`} data-testid="intake-start-option">
+              <input type="radio" name="intake-start" className="h-4 w-4 accent-primary-600" checked={on} disabled={disabled} onChange={() => onPick(o)} />
+              <span className="min-w-0">
+                <span className="block font-semibold">{day(date)}</span>
+                {note ? <span className="block text-xs text-foreground-600">{note}</span> : null}
+              </span>
+            </label>
+          );
+        })}
+      </div>
+      {[...groups.values()].map((g, i) => (
+        <div key={i} className="mt-2 overflow-x-auto">
+          <p className="mb-1 text-xs text-foreground-500">Weekly timetable{groups.size > 1 ? ` for the start on ${g.dates.join(", ")}` : ""}</p>
+          <table className="w-full min-w-[18rem] border-collapse text-left text-xs">
+            <thead><tr className="text-foreground-500"><th className="border-b border-background-200 py-1 pr-3 font-medium">Day</th><th className="border-b border-background-200 py-1 pr-3 font-medium">Time</th><th className="border-b border-background-200 py-1 font-medium">Class</th></tr></thead>
+            <tbody>
+              {g.slots.map((x, j) => (
+                <tr key={j} className="text-foreground-700"><td className="border-b border-background-100 py-1 pr-3">{DAY[x.weekday] ?? ""}</td><td className="border-b border-background-100 py-1 pr-3">{x.start} – {x.end}</td><td className="border-b border-background-100 py-1 capitalize">{x.type ?? ""}</td></tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      ))}
     </div>
   );
 }
@@ -286,7 +264,7 @@ export default function IntakeSelect({ id, courseId, value, onChange, onLoaded, 
   const calendarMode = loadsOffered.length > 0 && !fallbackOnly(intakes);
   const addable = canAdd && Boolean(courseId) && !loading && !state.failed && Boolean(onAdd);
   const onlyMissing = Boolean(onlyLoad && loadsOffered.length > 0 && !loadsOffered.includes(onlyLoad!));
-  const help = state.failed || (onlyMissing ? `No ${LOAD_LABEL[onlyLoad!]} intake is open for this course for ${onlyLoad === "coe" ? "student visa holders" : "this student (VoE)"}. Contact admissions.` : none ? NO_INTAKES_MESSAGE : fallback ? FALLBACK_MESSAGE : calendarMode ? (needsLoad ? "Select the intake to see the start dates." : "Pick the date you want to start. Check the weekly timetable under each month to make sure the times suit you.") : courseId ? "The next three start dates of each intake are shown; each is when the student can start: the next units of the class running now, or day one of the next intake. Any prerequisite units missed are done first." : "The start dates of the course you choose are listed here.");
+  const help = state.failed || (onlyMissing ? `No ${LOAD_LABEL[onlyLoad!]} intake is open for this course for ${onlyLoad === "coe" ? "student visa holders" : "this student (VoE)"}. Contact admissions.` : none ? NO_INTAKES_MESSAGE : fallback ? FALLBACK_MESSAGE : calendarMode ? (needsLoad ? "Select the intake to see the start dates." : "Pick the start date.") : courseId ? "The next three start dates of each intake are shown; each is when the student can start: the next units of the class running now, or day one of the next intake. Any prerequisite units missed are done first." : "The start dates of the course you choose are listed here.");
   return (
     <div>
       {loadsOffered.length > 0 && !fallbackOnly(intakes) ? (
@@ -317,12 +295,6 @@ export default function IntakeSelect({ id, courseId, value, onChange, onLoaded, 
         })()}
         {addable ? <option value={ADD_INTAKE_VALUE} data-testid="intake-add-option">+ Add new intake…</option> : null}
       </SearchableSelect>}
-      {runs.length > 0 && !fallbackOnly(intakes) ? (
-        <p className="mt-1.5 text-xs text-foreground-600" data-testid="intake-prereq">
-          {pre && selected ? <>PreReq batch: <span className="font-semibold">{day(pre.date)} – {day(pre.end)}</span> · {pre.units}. Set for you: it ends just before the start date.</>
-            : "This course starts with its PreReq units. Pick the start date: the PreReq batch that ends just before it is set for you."}
-        </p>
-      ) : null}
       {onBatch && courseId && calendarMode && selected && load && (selected.joinDate ?? selected.startDate) ? <BatchPick id={id} courseId={courseId} load={load} join={(selected.joinDate ?? selected.startDate) as string} value={batchValue} onPick={onBatch} disabled={disabled} /> : null}
       <p id={`${id}-help`} className={`mt-1 text-xs ${none || state.failed ? "text-primary-700" : "text-foreground-500"}`} role={none || state.failed ? "alert" : undefined} data-testid="intake-help">
         {help}

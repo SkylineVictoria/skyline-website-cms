@@ -20,7 +20,7 @@ import { usePlacement, prereqLine, resourcesMissing, stepsFor, type ResBlock, ty
 import { ConfirmStep, PrereqStep, ResourcesStep, StepPills, Timeline, UnitsStep } from "@/pages/admin/components/PlacementSteps";
 import NewBatchSlotGrid from "@/pages/admin/lms/NewBatchSlotGrid";
 import BackupHoursStep from "@/pages/admin/components/BackupHoursStep";
-import { backupReady, pickOf, ruleOn, ruleOut, type BackupClass, type BackupMode, type BackupRule, type BackupRules, type PrereqRunHours, type ShortUnit } from "@/pages/admin/lib/placement";
+import { backupReady, NEW_BATCH, pickOf, ruleOn, ruleOut, type BackupClass, type BackupMode, type BackupRule, type BackupRules, type PrereqRunHours, type ShortUnit } from "@/pages/admin/lib/placement";
 import { useSideHours, weekJsonWithStaff, weekShort } from "@/pages/admin/lib/batchWeek";
 import type { WeekRow } from "@/pages/admin/lib/weekClasses";
 import PlacementSchedule, { type SchedUnit, type SchedWeekRow } from "@/pages/admin/components/PlacementSchedule";
@@ -186,7 +186,9 @@ export default function EnrolInBatch({ studentId, onDone, onProfile, open: opene
    *  course and the picked starts already chosen; the dialog opens on the step after Course. */
   start?: { courseId: string; regular?: string | null; prereq?: string | null; room?: string | null; trainer?: string | null;
     /** ASSIGN-BATCH-CARDS (owner 2026-12-11): the Regular batch picked on the Assign batch card. */
-    batch?: string | null };
+    batch?: string | null;
+    /** ASSIGN-NEW-OR-EXISTING (owner 2026-12-14): the admin chose "Create a new batch" (a new Regular batch even while one has a seat). */
+    newBatch?: boolean };
   /** IMPORTED-ADD-TO-BATCH: kept for callers; since ENROL-SETS-ACTIVE every student is added with a warning and the application set to Active. */
   imported?: boolean;
   /** Opened from outside (the Students list's Assign batch): no button of its own; onClose when it closes. */
@@ -420,7 +422,8 @@ export default function EnrolInBatch({ studentId, onDone, onProfile, open: opene
   }, [pl.plan, regWeek, batches, regBatch]);
   const regWeekShort = pl.plan?.newRegular ? weekShort(regWeek, regHours) : "";
   const preWeekShort = pl.plan?.newPrereq ? weekShort(preWeek, preHours) : "";
-  useEffect(() => { plSet({ regularBatch: regBatch || null }); }, [regBatch, plSet]);
+  const wantNew = !!start?.newBatch;
+  useEffect(() => { plSet({ regularBatch: wantNew ? NEW_BATCH : regBatch || null }); }, [regBatch, plSet, wantNew]);
   const usedStudentReg = useRef("");
   useEffect(() => {
     // rule-policy: technical student-picked-dates 2026-12-08 owner (STUDENT-PICKED-DATES): the student's Regular start preselected when it is offered; no configurable value.
@@ -734,12 +737,12 @@ export default function EnrolInBatch({ studentId, onDone, onProfile, open: opene
               </div> : null}
               {pl.plan?.newRegular && !done && courseId ? <NewBatchSlotGrid courseId={courseId} side={cal} held={pl.plan?.newPrereq ? preWeek : []} heldBy="the new PreReq batch" week={regWeek} onChange={setRegWeek} onStaff={regStaff} disabled={busy} from={pl.plan.regular.chosen ?? ""} testId="enrol-new-regular-week" masterDays /> : null}
               {/* // rule-policy: technical batch-full-prereq-hold 2026-12-07 owner (BATCH-FULL-PREREQ-HOLD): a full Regular batch is warned about; a new one inherits the master calendar and gets its own week; wording only, no configurable value. */}
-              {batches && !done && fullRegs.length ? <div className="mb-2 rounded-lg border border-amber-300 bg-amber-50 px-3 py-2 text-xs text-amber-950" data-testid="enrol-regular-full">
+              {batches && !done && !wantNew && fullRegs.length ? <div className="mb-2 rounded-lg border border-amber-300 bg-amber-50 px-3 py-2 text-xs text-amber-950" data-testid="enrol-regular-full">
                 <p className="font-semibold"><i className="ri-error-warning-line mr-1 text-amber-600" aria-hidden="true" />{fullRegs.map((b) => `${b.name} (${b.filled}/${b.allowed})`).join(", ")} {fullRegs.length === 1 ? "is" : "are"} full.</p>
                 <p className="mt-0.5">{canWait ? "This student does the PreReq first and holds no Regular seat until it is Competent; then they join the batch picked, or another Regular batch with a free seat. " : ""}Otherwise the next Regular batch is made with this student, with the trainer and room you pick.</p>
 
               </div> : null}
-              {batches ? <div className="mb-2"><BatchPicker kind="Regular" batches={batches.regular} picked={regBatch} onPick={setRegBatch} disabled={busy || !!done || loadingBatches} onActivate={(b) => activate(b, "Regular")} toggling={toggling} onView={setView} note={note} canWait={canWait} /></div> : <LoadingState variant="spinner" label="Loading batches" />}
+              {wantNew ? null : batches ? <div className="mb-2"><BatchPicker kind="Regular" batches={batches.regular} picked={regBatch} onPick={setRegBatch} disabled={busy || !!done || loadingBatches} onActivate={(b) => activate(b, "Regular")} toggling={toggling} onView={setView} note={note} canWait={canWait} /></div> : <LoadingState variant="spinner" label="Loading batches" />}
           </div>} /> : null}
           {pl.plan && stepAt === "resources" ? <ResourcesStep plan={pl.plan} busy={busy || pl.loading} choices={pl.choices} set={pl.set} weeks={{ regular: pl.plan.newRegular ? regWeek : batches?.regular.find((b) => b.id === (regBatch || pl.plan?.regular.batchId))?.week.map((w) => ({ weekday: w.weekday, start: w.startTime.slice(0, 5), end: w.endTime.slice(0, 5) })), prereq: pl.plan.newPrereq ? preWeek : undefined }}
             onDay={(side, weekday, start, kind, id) => (side === "regular" ? setRegWeek : setPreWeek)((w) => w.map((r) => (r.weekday === weekday && r.start === start ? { ...r, [kind]: id } : r)))} /> : null}

@@ -63,6 +63,9 @@ const hoursText = (h: number | string | null | undefined) => (h === null || h ==
 /** "CPCCWHS2001 · Mon 14 – Fri 18 Dec 2026 · 20 h · Mon–Fri 09:00–13:00" */
 export const prereqLine = (p: Plan["prereq"]) => [p.run.map((u) => u.code).join(", "), rangeLabel(p.start, p.end), hoursText(p.hours), weekLabel(p.week)].filter(Boolean).join(" · ");
 
+/** ASSIGN-NEW-OR-EXISTING (owner 2026-12-14): the Regular batch id meaning "make a new Regular batch for this student" (the database makes the next
+ * batch even while an existing one has a seat). */
+export const NEW_BATCH = "00000000-0000-0000-0000-000000000000";
 export interface Choices { prereqStart: string | null; regularStart: string | null; regularBatch: string | null;
   preRoom: string | null | undefined; preTrainer: string | null | undefined; regRoom: string | null | undefined; regTrainer: string | null | undefined }
 const NONE: Choices = { prereqStart: null, regularStart: null, regularBatch: null, preRoom: undefined, preTrainer: undefined, regRoom: undefined, regTrainer: undefined };

@@ -4,7 +4,7 @@ import DocumentReadingState from "@/components/shared/application-form/DocumentR
 import { parseDay } from "@/lib/assistant/words";
 import { countries } from "@/data/applicationForms";
 import { optionsOf } from "@/pages/agency/lib/wizardFinish";
-import { AVETMISS_ASKS, BASIC_ASKS, blank, groupOf, isAu, matchCountry, missingAvetmiss, missingBasics, optionLabel, parseAuAddress, parseOverseasAddress, questionsLeft, schoolYearProblem, splitContact, type Ask, type Values } from "@/lib/assistant/newApplication";
+import { AVETMISS_ASKS, BASIC_ASKS, auAddressProblem, blank, groupOf, isAu, matchCountry, missingAvetmiss, missingBasics, optionLabel, parseAuAddress, parseOverseasAddress, questionsLeft, schoolYearProblem, splitContact, type Ask, type Values } from "@/lib/assistant/newApplication";
 import { avetmissMissingField } from "@/pages/agency/lib/wizardFinish";
 import { loadAvetmissCodes, type AvetmissCode } from "@/lib/avetmissCodes";
 import { formatAddress, searchAddress, type AddressPick } from "@/lib/addressSearch";
@@ -17,7 +17,7 @@ import {
   saveWizardDraft, sendApplicationInvitation, uploadApplicationDocument, INVITE_SMS_LABEL,
 } from "@/pages/agency/lib/portalApplications";
 import { DOCUMENT_ACCEPT } from "../../../supabase/functions/_shared/validation/person";
-import { normalizePhone } from "../../../supabase/functions/_shared/validation/phone";
+import { normalizePhone, phoneProblem } from "../../../supabase/functions/_shared/validation/phone";
 
 // LOGI-NEW-APPLICATION (owner 2026-12-11: "Add student and application should first all user to upload all docs once uploaded ask
 // basic missing info only and submit app for agent"): the agent's new student and application as a chat. (1) the student's email
@@ -220,7 +220,9 @@ export function startNewApplicationFlow(bot: Bot, profileId: string | null, appP
   const askAuAddress = (values: Values) => bot.ask({
     prompt: <p>What is {who(values)}&rsquo;s home address in Australia?<span className="block text-xs text-foreground-500">Type it in one line, e.g. 12 Smith St, Melbourne VIC 3000</span></p>,
     placeholder: "Street, suburb, state, postcode",
+    chips: [{ label: "Answer it part by part", value: "\u0000parts", testid: "assistant-address-parts" }],
     onAnswer: async (v) => {
+      if (v === "\u0000parts") { manual.add("au"); await askNext(); return; }
       const typed = v.trim();
       if (typed.length < 4) { bot.say(<p>Please type the address.</p>); askAuAddress(values); return; }
       const ctl = new AbortController();
@@ -239,14 +241,15 @@ export function startNewApplicationFlow(bot: Bot, profileId: string | null, appP
           chips: [...picks.map((p, i) => ({ label: formatAddress(p), value: String(i), testid: "assistant-address-pick" })), { label: "None of these", value: "none", testid: "assistant-address-none" }],
           onAnswer: async (i) => {
             if (i !== "none") { await keep(fromPick(picks[Number(i)])); return; }
-            if (parsed) { await keep(parsed); return; }
-            manual.add("au"); await askNext();
+            const bad = auAddressProblem(typed);
+            if (!bad && parsed) { await keep(parsed); return; }
+            bot.say(<p data-testid="assistant-address-problem">{bad}</p>); askAuAddress(values);
           } });
         return;
       }
-      if (parsed) { await keep(parsed); return; }
-      bot.say(<p>I couldn&rsquo;t read that as an address, so let&rsquo;s do it in parts.</p>);
-      manual.add("au"); await askNext();
+      const bad = auAddressProblem(typed);
+      if (!bad && parsed) { await keep(parsed); return; }
+      bot.say(<p data-testid="assistant-address-problem">{bad}</p>); askAuAddress(values);
     },
   });
   const askOvAddress = (values: Values) => bot.ask({
@@ -267,7 +270,7 @@ export function startNewApplicationFlow(bot: Bot, profileId: string | null, appP
       const parts: Values = {};
       if (name && /\p{L}/u.test(name)) parts.ec_name = name;
       const p = phone ? normalizePhone(phone) : null;
-      if (p) parts.ec_phone = p;
+      if (p) parts.ec_phone = p; else if (phone) bot.say(<p>{phoneProblem(phone, "any")}</p>);
       if (Object.keys(parts).length) { try { await save(parts); } catch (e) { bot.say(<p>{e instanceof Error ? e.message : String(e)}</p>); } }
       manual.add("ec"); await askNext();
     },
@@ -307,8 +310,18 @@ export function startNewApplicationFlow(bot: Bot, profileId: string | null, appP
     bot.ask({ prompt, placeholder: a.hint ?? "",
       onAnswer: async (v) => {
         if (!v.trim()) { retry("Please type it."); return; }
+        // rule-policy: technical logi-checks 2026-12-14 owner (LOGI-CHECKS): each typed answer is checked before it is saved; no configurable value.
+        const bad = a.check?.(v, values);
+        if (bad) { retry(bad); return; }
         if (a.kind === "date") { const d = isoDate(v, today); if (!d) { retry("Type the date like 14/03/1998."); return; } await store(d); return; }
-        if (a.kind === "phone") { const p = normalizePhone(v.trim()); if (!p) { retry("That number doesn't look right. Add the country code if it isn't Australian, e.g. +91 98765 43210."); return; } await store(p); return; }
+        if (a.kind === "phone") {
+          // rule-policy: technical logi-checks 2026-12-14 owner (LOGI-CHECKS: "put proper validation for phone number"): the student's mobile must be a mobile (the shared phone check); no configurable value.
+          const kind = a.name === "mobile" ? "mobile" : "any";
+          const bad = phoneProblem(v.trim(), kind);
+          const p = bad ? null : normalizePhone(v.trim());
+          if (!p) { retry(bad || "That number doesn't look right. Add the country code if it isn't Australian, e.g. +91 98765 43210."); return; }
+          await store(p); return;
+        }
         await store(v.trim());
       } });
   };

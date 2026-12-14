@@ -1060,6 +1060,20 @@ test("LOGI-NEW-APPLICATION: after the documents are read, Logi asks only the bas
 test("LOGI-QUICK-QUESTIONS: a whole address or the emergency contact is one answer; questions name the student; the count left", async () => {
   const { parseAuAddress, parseOverseasAddress, splitContact, questionsLeft, BASIC_ASKS } = await import("../src/lib/assistant/newApplication.ts");
   assert.deepEqual(parseAuAddress("12 Smith St, Melbourne VIC 3000"), { au_street: "12 Smith St", au_suburb: "Melbourne", au_state: "VIC", au_zip: "3000" });
+  // LOGI-CHECKS: a one-line address needs number, street, suburb, state and a postcode of that state
+  const { auAddressProblem, auPostcodeProblem, auStreetProblem } = await import("../src/lib/assistant/newApplication.ts");
+  assert.equal(auAddressProblem("34 Kings St, Melbourne VIC 3000"), "");
+  assert.equal(auAddressProblem("Unit 4/12 Smith St, Carlton VIC 3053"), "");
+  assert.match(auAddressProblem("34 kings st"), /needs the suburb, the state and the 4-digit postcode/);
+  assert.match(auAddressProblem("Kings St, Melbourne VIC 3000"), /needs the street number\. /);
+  assert.match(auAddressProblem("34 Kings St Melbourne VIC 2000"), /2000 is not a VIC postcode/);
+  assert.equal(auPostcodeProblem("0800", "NT"), "");
+  assert.match(auPostcodeProblem("300"), /4 digits/);
+  assert.match(auStreetProblem("Smith St"), /street number/);
+  const { phoneProblem } = await import("../supabase/functions/_shared/validation/phone.ts");
+  assert.equal(phoneProblem("0412 123 123", "mobile"), "");
+  assert.match(phoneProblem("03 9876 5432", "mobile"), /valid mobile/);
+  assert.match(phoneProblem("123", "mobile"), /country code/);
   assert.deepEqual(parseAuAddress("Unit 4/22 King Street, South Yarra, vic, 3141, Australia"), { au_street: "Unit 4/22 King Street", au_suburb: "South Yarra", au_state: "VIC", au_zip: "3141" });
   assert.deepEqual(parseAuAddress("7 Ocean Rd Bondi Beach NSW 2026"), { au_street: "7 Ocean Rd", au_suburb: "Bondi Beach", au_state: "NSW", au_zip: "2026" });
   assert.equal(parseAuAddress("Melbourne"), null);

@@ -12,7 +12,9 @@ export type Ask = { name: string; label: string; kind: "text" | "date" | "phone"
   /** The question as Logi asks it, with the student's first name. */
   q?: (n: string) => string;
   /** Chip labels for the options (value -> shown). */
-  labels?: Record<string, string> };
+  labels?: Record<string, string>;
+  /** "" when the typed answer is acceptable, otherwise what to say (LOGI-CHECKS). */
+  check?: (text: string, v: Values) => string };
 
 const STATES = ["VIC", "NSW", "QLD", "WA", "SA", "TAS", "ACT", "NT"];
 export const isAu = (v: Values) => v.address_type === "Australian Address";
@@ -30,10 +32,10 @@ export const BASIC_ASKS: Ask[] = [
   { name: "passport_number", label: "the passport number", kind: "text", q: (n) => `What is ${n}’s passport number?` },
   { name: "passport_expiry", label: "the passport expiry date", kind: "date", hint: "e.g. 21/08/2031", q: (n) => `When does ${n}’s passport expire?` },
   { name: "address_type", label: "where the student lives now", kind: "choice", options: ["Australian Address", "Overseas Address"], labels: { "Australian Address": "In Australia", "Overseas Address": "Overseas" }, q: (n) => `Where does ${n} live right now?` },
-  { name: "au_street", label: "the street address", kind: "text", when: isAu, hint: "e.g. 12 Smith St", q: (n) => `What is ${n}’s street address (number and street)?` },
-  { name: "au_suburb", label: "the suburb", kind: "text", when: isAu, q: () => "Which suburb?" },
+  { name: "au_street", label: "the street address", kind: "text", when: isAu, hint: "e.g. 12 Smith St", check: auStreetProblem, q: (n) => `What is ${n}’s street address (number and street)?` },
+  { name: "au_suburb", label: "the suburb", kind: "text", when: isAu, hint: "e.g. Melbourne", check: (t) => (/^[\p{L}][\p{L} .'-]{1,59}$/u.test(t.trim()) ? "" : "Type the suburb in letters, e.g. Melbourne."), q: () => "Which suburb?" },
   { name: "au_state", label: "the state", kind: "choice", options: STATES, when: isAu, q: () => "Which state?" },
-  { name: "au_zip", label: "the postcode", kind: "text", when: isAu, q: () => "What is the postcode?" },
+  { name: "au_zip", label: "the postcode", kind: "text", when: isAu, hint: "4 digits, e.g. 3000", check: (t, v) => auPostcodeProblem(t, String(v.au_state ?? "")), q: () => "What is the postcode?" },
   { name: "ov_street", label: "the street address", kind: "text", when: isOverseas, q: (n) => `What is ${n}’s street address?` },
   { name: "ov_suburb", label: "the city or town", kind: "text", when: isOverseas, q: () => "Which city or town?" },
   { name: "ov_state", label: "the state or province", kind: "text", when: isOverseas, q: () => "Which state or province?" },
@@ -106,6 +108,41 @@ export function questionsLeft(values: Values): number {
   const seen = new Set<string>();
   for (const a of [...missingBasics(values), ...missingAvetmiss(values)]) seen.add(groupOf(a.name) ?? a.name);
   return seen.size;
+}
+// LOGI-CHECKS (owner 2026-12-14: "insert proper validation to get home address"): an Australian address needs a street number and
+// name, a suburb, a state and a 4-digit postcode of that state; what is missing is said and the address asked again.
+// rule-policy: technical logi-checks 2026-12-14 owner (LOGI-CHECKS): Australia Post postcode ranges per state; fixed data, no configurable value.
+const POSTCODES: Record<string, Array<[number, number]>> = {
+  NSW: [[1000, 2599], [2619, 2899], [2921, 2999]], ACT: [[200, 299], [2600, 2618], [2900, 2920]], VIC: [[3000, 3999], [8000, 8999]],
+  QLD: [[4000, 4999], [9000, 9999]], SA: [[5000, 5999]], WA: [[6000, 6999]], TAS: [[7000, 7999]], NT: [[800, 999]],
+};
+/** "" when the postcode is 4 digits and (when the state is known) one of that state's; otherwise what to say. */
+export function auPostcodeProblem(zip: string, state = ""): string {
+  const z = zip.trim();
+  if (!/^\d{4}$/.test(z)) return "An Australian postcode is 4 digits, e.g. 3000.";
+  const ranges = POSTCODES[state.toUpperCase()];
+  if (ranges && !ranges.some(([lo, hi]) => Number(z) >= lo && Number(z) <= hi)) return `${z} is not a ${state.toUpperCase()} postcode. Check the postcode or the state.`;
+  return "";
+}
+/** "" when the street has a number and a street name ("12 Smith St", "Unit 4/12 Smith St"); otherwise what to say. */
+export function auStreetProblem(street: string): string {
+  const t = street.trim();
+  if (!/\d/.test(t)) return "Add the street number, e.g. 12 Smith St.";
+  if (!/\p{L}{2,}/u.test(t.replace(/^(unit|apt|apartment|flat|level|lvl|shop|suite)\b/i, ""))) return "Add the street name, e.g. 12 Smith St.";
+  return "";
+}
+/** What a one-line Australian address still lacks ("" when it reads as a whole address of a matching state and postcode). */
+export function auAddressProblem(text: string): string {
+  const t = text.trim();
+  const parsed = parseAuAddress(t);
+  if (parsed) return auStreetProblem(parsed.au_street) || auPostcodeProblem(parsed.au_zip, parsed.au_state);
+  const lacks: string[] = [];
+  if (!/\d/.test(t.split(/[,]/)[0] ?? t)) lacks.push("the street number");
+  // the suburb cannot be told apart from the street without the state and postcode after it, so all three are asked together
+  const ends = /\b(VIC|NSW|QLD|WA|SA|TAS|ACT|NT),?\s+\d{4}$/i.test(t.replace(/,?\s*Australia$/i, ""));
+  if (!ends || !lacks.length) lacks.push("the suburb", "the state", "the 4-digit postcode");
+  const list = lacks.length > 1 ? `${lacks.slice(0, -1).join(", ")} and ${lacks[lacks.length - 1]}` : lacks[0];
+  return `That address needs ${list}. Type the whole address, e.g. 12 Smith St, Melbourne VIC 3000.`;
 }
 /** "12 Smith St, Melbourne VIC 3000" (commas optional) as its parts; null when it does not read as an Australian address. */
 export function parseAuAddress(text: string): { au_street: string; au_suburb: string; au_state: string; au_zip: string } | null {

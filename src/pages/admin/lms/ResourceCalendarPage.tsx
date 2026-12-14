@@ -397,7 +397,7 @@ export default function ResourceCalendarPage() {
         <th className="w-44 border border-foreground-600 px-2 py-1.5 text-left font-semibold">Classroom</th>
         <th className="w-20 border border-foreground-600 px-2 py-1.5 text-left font-semibold">Timeslot</th>
         {days.map((d) => <th key={d} className={`border border-foreground-600 px-2 py-1.5 text-left font-semibold ${d === todayIso() ? "bg-primary-600" : ""}`}>
-          <button type="button" className="hover:underline" onClick={() => { setAnchor(d); setSpan("day"); }}>{dayLabel(d)}</button></th>)}
+          <button type="button" className="text-left hover:underline" onClick={() => { setAnchor(d); setSpan("day"); }}>{new Date(`${d}T00:00:00Z`).toLocaleDateString("en-AU", { weekday: "long", timeZone: "UTC" })}<span className="block text-[10px] font-normal opacity-80">{new Date(`${d}T00:00:00Z`).toLocaleDateString("en-AU", { day: "numeric", month: "short", timeZone: "UTC" })}</span></button></th>)}
       </tr></thead>
       <tbody>
         {roomRows.map((r) => shownParts.map((x, k) => <tr key={`${r.group}|${r.id}|${x.i}`} className="align-top">

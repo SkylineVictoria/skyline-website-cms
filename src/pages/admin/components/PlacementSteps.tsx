@@ -44,12 +44,12 @@ export function PrereqStep({ plan, week, schedule, studentId }: { plan: Plan; st
   // PREREQ-WHOLE-WEEKS (owner 2026-12-14: "if long week end comes we need add hours or block for that one week"; picked "Extra block, I
   // pick"): the run's weeks that lose class hours to a holiday are listed; staff add a block that week (Batch > Add class).
   // rule-policy: technical prereq-whole-weeks 2026-12-14 owner (PREREQ-WHOLE-WEEKS): short weeks shown, the block is added by staff; no configurable value.
-  const [short, setShort] = useState<{ week: string; hours: number; days: string[] }[]>([]);
+  const [short, setShort] = useState<{ week: string; hours: number; days: string[]; units?: string[] }[]>([]);
   useEffect(() => {
     if (!p.target || !plan.courseId) { setShort([]); return; }
     let live = true;
     void supabase.rpc("prereq_run_short_weeks", { p_course: plan.courseId, p_calendar: plan.calendar, p_before: p.target })
-      .then(({ data, error }) => { if (live) setShort(error ? [] : ((data ?? []) as { week: string; hours: number; days: string[] }[])); });
+      .then(({ data, error }) => { if (live) setShort(error ? [] : ((data ?? []) as { week: string; hours: number; days: string[]; units?: string[] }[])); });
     return () => { live = false; };
   }, [plan.courseId, plan.calendar, p.target]);
   return <section className="space-y-2" data-testid="placement-prereq">
@@ -61,7 +61,7 @@ export function PrereqStep({ plan, week, schedule, studentId }: { plan: Plan; st
         <i className="ri-group-line mr-1" aria-hidden="true" />{p.existing.students ? `Joins the run · ${p.existing.students} other student${p.existing.students === 1 ? "" : "s"}` : "Joins the run"}</p> : null}
     </Card>
     {short.length ? <Card tone="warn"><p className="text-xs font-semibold text-amber-950" data-testid="placement-prereq-short">
-      {short.map((w) => `Week of ${dayLabel(w.week)}: ${w.hours} h short (holiday ${w.days.map((d) => dayLabel(d)).join(", ")})`).join(" · ")}</p>
+      {short.map((w) => `Week of ${dayLabel(w.week)}: ${w.units?.length ? `${w.units.join(", ")} ` : ""}${w.hours} h short (holiday ${w.days.map((d) => dayLabel(d)).join(", ")})`).join(" · ")}</p>
       <p className="mt-0.5 text-xs text-amber-900">Add a block in that week once the batch is made (Batch › Add class), so the PreReq ends on its Sunday.</p></Card> : null}
     {/* MASTER-WEEK (owner 2026-12-13: "don't show errors"): the run is the master calendar's, so no date warnings here. */}
     {schedule}
@@ -294,6 +294,18 @@ export function ConfirmStep({ plan, choices, courseLabel, reason, setReason, nee
   /** PREREQ-BACKUP-HOURS: the run's real hours from the trial run (classes after holidays + backup classes). */
   prereqRun?: PrereqRunHours | null }) {
   const pre = plan.prereq, reg = plan.regular;
+  // PREREQ-RUN-HOURS (owner FIX-PACK 2026-12-14: "Confirm: show the run's real scheduled hours and the backups that make up the total"): a run
+  // already laid (the student's own run, or one joined without a trial run) shows its laid class and backup hours.
+  // rule-policy: technical prereq-run-hours 2026-12-14 owner (FIX-PACK 2026-12-14): read only; no configurable value.
+  const runIds = [...new Set([...(pre.existing?.unitBatchIds ?? []), ...pre.run.map((u) => u.id ?? "")].filter(Boolean))].sort().join(",");
+  const [laid, setLaid] = useState<PrereqRunHours | null>(null);
+  useEffect(() => {
+    if (prereqRun || !runIds) { setLaid(null); return; }
+    let live = true;
+    void supabase.rpc("prereq_run_hours", { p_unit_batches: runIds.split(",") }).then(({ data, error }) => { if (live) setLaid(error ? null : (data as PrereqRunHours | null)); });
+    return () => { live = false; };
+  }, [prereqRun, runIds]);
+  const runHours = prereqRun ?? laid;
   const preRoom = nameOf(pre.resources, "room", pickOf(choices.preRoom, pre.resources, "room")), preTr = nameOf(pre.resources, "trainer", pickOf(choices.preTrainer, pre.resources, "trainer"));
   // DAY-STAFF: per day, as picked on the week grid
   const perDay = (_b: ResBlock) => "Its own trainer and room on each class day (as set in Room and trainer)";
@@ -303,7 +315,7 @@ export function ConfirmStep({ plan, choices, courseLabel, reason, setReason, nee
     <dl className="rounded-xl border border-background-200 px-3 py-1">
       {row("Course", courseLabel)}
       {/* // rule-policy: technical prereq-backup-hours 2026-12-14 owner (PREREQ-BACKUP-HOURS): the run's real hours replace the plan's; display only, no configurable value. */}
-      {row("PreReq", pre.needed ? <>{prereqLine(prereqRun ? { ...pre, hours: prereqRun.planned } : pre)}{prereqRun ? <PrereqRunHoursLine run={prereqRun} /> : null}<span className="block text-xs text-foreground-600">{pre.existing ? `Joins the existing run${pre.existing.students ? ` (${pre.existing.students} other student${pre.existing.students === 1 ? "" : "s"})` : ""}` : "A new run is made"}{pre.current ? " · unchanged" : ""}</span></> : pre.units.length ? (pre.units.some((u) => u.state === "pending") ? "Result pending (kept in the student's run)" : "Done") : "None for this course")}
+      {row("PreReq", pre.needed ? <>{prereqLine(runHours ? { ...pre, hours: runHours.planned } : pre)}{runHours ? <PrereqRunHoursLine run={runHours} /> : null}<span className="block text-xs text-foreground-600">{pre.existing ? `Joins the existing run${pre.existing.students ? ` (${pre.existing.students} other student${pre.existing.students === 1 ? "" : "s"})` : ""}` : "A new run is made"}{pre.current ? " · unchanged" : ""}</span></> : pre.units.length ? (pre.units.some((u) => u.state === "pending") ? <>Result pending (kept in the student's run){runHours ? <PrereqRunHoursLine run={runHours} /> : null}</> : "Done") : "None for this course")}
       {pre.units.length ? <div className="py-1.5"><PrereqUnitStates plan={plan} studentId={studentId} /></div> : null}
       {pre.needed ? row("PreReq room / trainer", pre.resources?.perDay ? perDay(pre.resources) : `${preRoom ?? "No room free (Needs attention)"} · ${preTr ?? "No trainer free (Needs attention)"}`) : null}
       {row("Regular", <>{reg.new ? "New batch, made with this student" : reg.batch} · first unit {dayLabel(reg.chosen)}{pre.needed ? <span className="block text-xs text-foreground-600">Joins Regular only after the PreReq result and office use; if late, moves to the next unit start.</span> : null}</>)}

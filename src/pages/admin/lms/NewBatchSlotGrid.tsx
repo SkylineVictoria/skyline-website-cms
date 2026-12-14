@@ -69,11 +69,13 @@ export default function NewBatchSlotGrid({ courseId, side, week, onChange, onSta
     if (masterDays) {
       // rule-policy: technical master-days 2026-12-13 owner (MASTER-DAYS): Mon-Fri at one class time; no configurable value.
       if (!week.length) return null;
-      const st: string[] = PARTS.map((p) => p.start);
-      st[0] = week[0].start;
-      return { len: (toMin(week[0].end) - toMin(week[0].start)) / 60, starts: st, picked: week.map((w) => key(w.weekday, 0)),
-        t: Object.fromEntries(week.filter((w) => w.trainerId).map((w) => [key(w.weekday, 0), w.trainerId])) as Record<string, string>,
-        r: Object.fromEntries(week.filter((w) => w.roomId).map((w) => [key(w.weekday, 0), w.roomId])) as Record<string, string> };
+      // FIX-PACK 2026-12-14 (owner: the "Morning" row showed "1pm–5pm", same as Afternoon): the rows keep the fixed blocks 9am / 1pm / 5pm;
+      // each class sits in the block its start time falls in (an afternoon batch is ticked in the Afternoon row, Morning stays 9am–1pm).
+      // rule-policy: technical four-hour-blocks 2026-12-14 owner (FIX-PACK 2026-12-14): the fixed blocks; display only, no configurable value.
+      const blk = (s: string) => (toMin(s) < toMin(BLOCK_STARTS[1]) ? 0 : toMin(s) < toMin(BLOCK_STARTS[2]) ? 1 : 2);
+      return { len: (toMin(week[0].end) - toMin(week[0].start)) / 60, starts: [...BLOCK_STARTS] as string[], picked: week.map((w) => key(w.weekday, blk(w.start))),
+        t: Object.fromEntries(week.filter((w) => w.trainerId).map((w) => [key(w.weekday, blk(w.start)), w.trainerId])) as Record<string, string>,
+        r: Object.fromEntries(week.filter((w) => w.roomId).map((w) => [key(w.weekday, blk(w.start)), w.roomId])) as Record<string, string> };
     }
     const lens = [...new Set(week.map((w) => (toMin(w.end) - toMin(w.start)) / 60))];
     if (!week.length || lens.length !== 1 || !LENS.includes(lens[0])) return null;

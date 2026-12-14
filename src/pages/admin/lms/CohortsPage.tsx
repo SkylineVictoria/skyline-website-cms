@@ -12,6 +12,7 @@ import { supabase } from "@/pages/admin/lib/supabase";
 import PhaseProgress from "@/pages/admin/lms/PhaseProgress";
 import { ImportSetupNotice } from "@/components/axcelerate/AxcelerateRecordImport";
 import BatchWeekPanel from "@/pages/admin/lms/BatchWeekPanel";
+import { BatchClassesPanel } from "@/pages/admin/lms/BatchCalendar";
 import BatchCalendarEditor, { type DraftDates } from "./BatchCalendarEditor";
 import CatchUpUnitEdit from "@/pages/admin/lms/CatchUpUnitEdit";
 import BatchDelivery from "@/pages/admin/lms/BatchDelivery";
@@ -216,9 +217,10 @@ export default function CohortsPage({ focusBatch, embedded }: { focusBatch?: str
   // ROLLING-BATCH-VIEW (owner, 2026-12-11: "In place of this make student in batch with other changes"): the weekly timetable (first, default),
   // Students in batch (in place of Sessions delivered, which opens from its button in a drawer) and the unit calendar.
   // (owner 2026-12-11: "Now next making no sense remove it also and make session weekly timetable default and first on screen")
-  const [detailView, setDetailView] = useState<"students" | "week" | "calendar">(() => {
+  // BATCH-RESCHEDULE (owner 2026-12-14: "build calendar on Cohorts"): the batch's classes calendar is the first view.
+  const [detailView, setDetailView] = useState<"classes" | "students" | "week" | "calendar">(() => {
     const v = placeAtLoad.current.get("view");
-    return v === "students" || v === "delivered" ? "students" : v === "calendar" ? v : "week";
+    return v === "students" || v === "delivered" ? "students" : v === "calendar" || v === "week" ? v : "classes";
   });
   const [deliveryOf, setDeliveryOf] = useState<{ id: string; title: string } | null>(null);
   // COHORTS-VIEWS (owner 2026-12-11: "maintain current view also and add other views too"): Columns (this page as it was) stays the default;
@@ -269,7 +271,7 @@ export default function CohortsPage({ focusBatch, embedded }: { focusBatch?: str
     const side = course ? pickIntake[course] ?? (has("coe") || !has("voe") ? "coe" : "voe") : undefined;
     const grp = course && side ? cohortGroups.find((x) => x.courseId === course && x.calendar === side) : undefined;
     put("course", course || undefined); put("side", side); put("group", grp?.id); put("item", grp ? pickItem[grp.id] : undefined);
-    put("view", detailView === "week" ? undefined : detailView);
+    put("view", detailView === "classes" ? undefined : detailView);
     // a one-time link (?batch=, ?newBatch=) has done its job once the admin moves on
     if (course) { q.delete("batch"); q.delete("newBatch"); q.delete("cal"); }
     const now = window.location.pathname + window.location.search + window.location.hash;
@@ -771,7 +773,7 @@ export default function CohortsPage({ focusBatch, embedded }: { focusBatch?: str
             {/* // rule-policy: technical batch-detail-tabs 2026-12-03 owner (BATCH-DETAIL-TABS): two views of the batch behind tabs; layout only, no configurable value. */}
             <div className="mb-3 inline-flex rounded-lg border border-background-300 bg-background-100 p-0.5" role="tablist" aria-label="Batch view">
               {/* // rule-policy: technical rolling-batch-view 2026-12-11 owner (ROLLING-BATCH-VIEW): weekly timetable first, students, unit calendar for a Regular batch; layout only, no configurable value. */}
-              {([["week", "ri-calendar-schedule-line", "Session weekly timetable"] as const, ["students", "ri-team-line", "Students in batch"] as const,
+              {([["classes", "ri-calendar-event-line", "Classes calendar"] as const, ["week", "ri-calendar-schedule-line", "Weekly timetable"] as const, ["students", "ri-team-line", "Students in batch"] as const,
                 ...(c.type === "regular" ? [["calendar", "ri-calendar-2-line", "Unit calendar"] as const] : [])] as const).map(([id, icon, label]) =>
                 <button key={id} type="button" role="tab" aria-selected={view === id} onClick={() => setDetailView(id)}
                   className={`inline-flex items-center gap-1.5 rounded-md px-3 py-1.5 text-sm font-semibold ${view === id ? "bg-white text-primary-800 shadow-sm" : "text-foreground-600 hover:text-foreground-900"}`}>
@@ -783,7 +785,8 @@ export default function CohortsPage({ focusBatch, embedded }: { focusBatch?: str
                 the master, but this batch can have its own"): the Regular batch's units by cycle in the master calendar's view; with its own
                 calendar the admin moves units and changes start / end dates (the units after it follow, as on the master). */}
             {/* // rule-policy: technical rolling-batch-view 2026-12-11 owner (ROLLING-BATCH-VIEW): read-only view of who is in the batch and its unit runs; layout only, no configurable value. */}
-            {view === "students" ? <BatchStudentsPanel key={`s-${c.id}`} batchId={c.id} />
+            {view === "classes" ? <BatchClassesPanel key={`c-${c.id}`} batchId={c.id} />
+            : view === "students" ? <BatchStudentsPanel key={`s-${c.id}`} batchId={c.id} />
             : view === "calendar" ? <section className="space-y-2" aria-label="Unit calendar" data-testid="batch-unit-calendar">
               {/* // rule-policy: technical batch-calendar-choice 2026-12-06 owner (BATCH-OWN-CALENDAR): follow the master or keep its own calendar; the server checks it. No configurable value. */}
               {/* REGULAR-FOLLOWS-MASTER (owner, 2026-12-08: "a Regular batch always follows the master; when the master dates change the batch follows;
@@ -1141,7 +1144,7 @@ export default function CohortsPage({ focusBatch, embedded }: { focusBatch?: str
               if (b.courseId) setPickCourse(b.courseId);
               if (b.courseId && b.calendar) setPickIntake((m) => ({ ...m, [b.courseId!]: b.calendar! }));
               if (grp) setPickItem((m) => ({ ...m, [grp.id]: b.id }));
-              setDetailView("week"); setShowAllBatches(true); setBatchQuery(""); setLayout("columns");
+              setDetailView("classes"); setShowAllBatches(true); setBatchQuery(""); setLayout("columns");
             }} />;
         }
         if (!visible.length) return <p className="rounded-xl border border-dashed border-background-300 p-6 text-sm text-foreground-500">No course is ready yet. A course shows here once its setup is finished (Courses); its CoE and VoE batches are made when the first student is placed.</p>;

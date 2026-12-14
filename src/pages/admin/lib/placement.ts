@@ -144,8 +144,17 @@ export function usePlacement(groupId: string | null, studentId: string, prereqBa
     const rules: BackupRules = {};
     if (r.rules?.prerequisite) rules.prerequisite = r.rules.prerequisite;
     if (r.rules?.regular) rules.regular = r.rules.regular;
-    return { error: r.error ? friendlyDbError({ message: r.error }) : "", short: r.short ?? [], prereqRun: r.prereqRun ?? null, rules };
-  }, [args]);
+    // BACKUP-NO-BREAKS (owner 2026-12-14 "term break don't need"): the term-break days in these units' dates are not lost days
+    let shortList: ShortUnit[] = r.short ?? [];
+    if (shortList.length && shown) {
+      const lo = shortList.reduce((m, u) => (u.from < m ? u.from : m), shortList[0].from), hi = shortList.reduce((m, u) => (u.to > m ? u.to : m), shortList[0].to);
+      const { data: br, error: be } = await supabase.rpc("backup_break_days", { p_course: shown.courseId, p_lo: lo, p_hi: hi });
+      if (be) return { error: friendlyDbError(be), short: [] as ShortUnit[], prereqRun: null, rules: {} as BackupRules };
+      const breaks = (br as string[] | null) ?? [];
+      shortList = shortList.map((u) => ({ ...u, breakDays: breaks.filter((d) => d >= u.from && d <= u.to) }));
+    }
+    return { error: r.error ? friendlyDbError({ message: r.error }) : "", short: shortList, prereqRun: r.prereqRun ?? null, rules };
+  }, [args, shown]);
   const save = useCallback(async (reason: string, overrideReason?: string, weeks?: { regular: unknown[] | null; prereq: unknown[] | null }, backup?: BackupClass[], rule?: BackupRules | null) => {
     const a = args(reason, overrideReason, weeks);
     if (!a) return { error: "Nothing to save yet." } as const;
@@ -158,7 +167,9 @@ export function usePlacement(groupId: string | null, studentId: string, prereqBa
 }
 
 /** BACKUP-CLASSES: a unit the weekly class times leave short, and a backup class given for it. */
-export interface ShortUnit { type: "regular" | "prerequisite"; code: string; hours: number; from: string; to: string; offDays: string[] }
+export interface ShortUnit { type: "regular" | "prerequisite"; code: string; hours: number; from: string; to: string; offDays: string[];
+  /** BACKUP-NO-BREAKS: the term-break days among offDays (no backup is made for them; a backup never lands on one either) */
+  breakDays?: string[] }
 /** PREREQ-BACKUP-HOURS (owner 2026-12-14): the PreReq run's real hours from the trial run: need, the classes its weekly times give
  * (planned, after holidays) and the backup classes given; from / to are its Monday-Sunday weeks. */
 export interface PrereqRunHours { start: string; end: string; from: string; to: string; need: number; planned: number; backup: number;
@@ -207,7 +218,7 @@ const dayHours = (rows: ClassRow[], weekday: number) => rows.filter((r) => r.wee
 /** The weeks of a side that lose class days: Monday, lost days and lost hours. */
 export function lostWeeks(units: ShortUnit[], rows: ClassRow[]) {
   const wds = new Set(rows.map((r) => r.weekday));
-  const days = [...new Set(units.flatMap((u) => u.offDays.filter((d) => d >= u.from && d <= u.to && wds.has(wdOf(d)))))].sort();
+  const days = [...new Set(units.flatMap((u) => u.offDays.filter((d) => d >= u.from && d <= u.to && wds.has(wdOf(d)) && !u.breakDays?.includes(d))))].sort();
   const weeks = [...new Set(days.map(mondayOf))].sort();
   return weeks.map((w) => { const lost = days.filter((d) => d >= w && d <= addDays(w, 6)); return { w, lost, hours: lost.reduce((t, d) => t + dayHours(rows, wdOf(d)), 0) }; });
 }
@@ -237,9 +248,9 @@ export function rulePreview(units: ShortUnit[], rows: ClassRow[], rule: BackupRu
   });
 }
 /** BACKUP-CYCLES (owner 2026-12-14): one master calendar cycle still to finish, with its days that have no class (backup_cycle_weeks). */
-export interface CycleOff { cycle: number; from: string; to: string; offDays: string[] }
+export interface CycleOff { cycle: number; from: string; to: string; offDays: string[]; breakDays?: string[] }
 /** The cycle as a short unit of a side, so lostWeeks / rulePreview show its holiday weeks. */
-export const cycleUnit = (c: CycleOff, side: "regular" | "prerequisite"): ShortUnit => ({ type: side, code: `Cycle ${c.cycle}`, hours: 0, from: c.from, to: c.to, offDays: c.offDays });
+export const cycleUnit = (c: CycleOff, side: "regular" | "prerequisite"): ShortUnit => ({ type: side, code: `Cycle ${c.cycle}`, hours: 0, from: c.from, to: c.to, offDays: c.offDays, breakDays: c.breakDays ?? [] });
 /** Add a day: how many blocks are needed = the most class days a holiday week loses (this placement's weeks and every upcoming cycle's). */
 export const blocksNeeded = (weeks: { lost: string[] }[]) => weeks.reduce((m, w) => Math.max(m, w.lost.length), 0);
 /** Spare blocks allowed on top when the admin asks for them (used when a picked block itself falls on a holiday). */
@@ -250,7 +261,8 @@ export function backupReady(short: ShortUnit[], value: BackupClass[], mode: Reco
   const covered = (list: ShortUnit[]) => list.every((u) => backupHoursOf(value, u.code) >= u.hours - 0.001);
   return (["prerequisite", "regular"] as const).every((side) => {
     const list = short.filter((u) => backupSide(u) === side);
-    return !list.length || (mode[side] === "all" ? ruleOn(rule[side]) && rulePreview(list, rows[side], rule[side], today).every((w) => w.left <= 0) : covered(list));
+    // BACKUP-NO-BREAKS: nothing to make up when no public holiday takes a class day (term-break weeks need no backup)
+    return !list.length || !lostWeeks(list, rows[side]).length || (mode[side] === "all" ? ruleOn(rule[side]) && rulePreview(list, rows[side], rule[side], today).every((w) => w.left <= 0) : covered(list));
   });
 }
 

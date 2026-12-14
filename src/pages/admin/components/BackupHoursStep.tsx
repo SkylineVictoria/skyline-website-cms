@@ -10,6 +10,7 @@
 // weeks based on cycles and show cycle numbers in drop down"; and yes to "limit the picks to the most days any holiday week loses, with
 // spares only when you ask"): a plain explanation with an example, Add a day takes only as many blocks as the worst holiday week needs
 // (plus spares when ticked), and the bottom shows each upcoming master calendar cycle's holiday weeks and what they get (cycle dropdown).
+// BACKUP-NO-BREAKS (owner 2026-12-14 "term break don't need"): term-break days are not lost days (no backups for them).
 // rule-policy: technical prereq-backup-rule 2026-12-14 owner (PREREQ-BACKUP-RULE): 4 h blocks as the week grid; the database checks each class; no configurable value.
 import { useCallback, useEffect, useState } from "react";
 import { useDataChanged } from "@/lib/liveData";
@@ -96,7 +97,7 @@ export default function BackupHoursStep({ short, rule, onRule, classRows, staff,
 
   return <section className="space-y-3" data-testid="placement-backup">
     <div className="space-y-1.5 rounded-lg border border-amber-300 bg-amber-50 px-3 py-2 text-xs text-amber-950" data-testid="placement-backup-explain">
-      <p><b>What is this?</b> The batch follows the master calendar, so some weeks lose a class day to a public holiday or a term break. The students still need those hours. A <b>backup</b> is the class that makes them up in the same week.</p>
+      <p><b>What is this?</b> The batch follows the master calendar, so some weeks lose a class day to a public holiday. The students still need those hours. A <b>backup</b> is the class that makes them up in the same week. Term breaks are planned time off: they get no backups.</p>
       <p><b>Choose one way, once.</b> It is kept on the batch and used for every holiday week from now on, in this cycle and the next ones:</p>
       <ul className="list-disc space-y-0.5 pl-4">
         <li><b>Add a day</b>: a 4-hour block on a day with no class. You pick the blocks in order; <b>1</b> is used first. A week that loses one day uses block 1, a week that loses two days uses blocks 1 and 2. If a block itself falls on a holiday, the next number is used. The batch&rsquo;s own trainer and room take it.</li>
@@ -145,20 +146,21 @@ export default function BackupHoursStep({ short, rule, onRule, classRows, staff,
             <input type="checkbox" checked={spare[side]} onChange={(e) => setSpare((x) => ({ ...x, [side]: e.target.checked }))} className="accent-primary-600" data-testid="placement-backup-spare" />
             Allow {SPARE_BLOCKS} spare blocks (used only when a picked block falls on a holiday)</label></>}
         <p className="text-xs font-semibold text-foreground-800">This placement</p>
-        <ul className="space-y-1 text-xs" data-testid="placement-backup-weeks">{preview.map((wk) => weekItem(side, how, wk, "placement-backup-week"))}</ul>
+        {preview.length ? <ul className="space-y-1 text-xs" data-testid="placement-backup-weeks">{preview.map((wk) => weekItem(side, how, wk, "placement-backup-week"))}</ul>
+          : <p className="text-xs text-foreground-600" data-testid="placement-backup-none">No public holiday takes a class day here (term breaks need no backup): nothing to make up, Next is open.</p>}
         <div className="space-y-1.5 border-t border-background-200 pt-2" data-testid="placement-backup-cycles">
           <label className="flex flex-wrap items-center gap-2 text-xs font-semibold text-foreground-800">
-            Upcoming holiday weeks in
+            Upcoming public-holiday weeks in
             <select value={shown?.c.cycle ?? ""} onChange={(e) => setCyclePick((x) => ({ ...x, [side]: Number(e.target.value) }))} disabled={!upcoming.length}
               className="max-w-full rounded-md border border-background-300 px-2 py-1 text-xs font-semibold" data-testid="placement-backup-cycle">
-              {upcoming.map(({ c, weeks }) => <option key={c.cycle} value={c.cycle}>Cycle {c.cycle} ({longDay(c.from)} – {longDay(c.to)}){c.cycle === mine ? ", this student" : ""} · {weeks.length} holiday week{weeks.length === 1 ? "" : "s"}</option>)}
+              {upcoming.map(({ c, weeks }) => <option key={c.cycle} value={c.cycle}>Cycle {c.cycle}{c.cycle === mine ? " (this student)" : ""} · {weeks.length} wk</option>)}
             </select></label>
           {cycleErr ? <p role="alert" className="text-xs text-red-800">{cycleErr}</p>
             : cycles === null ? <p className="text-xs text-foreground-500">Loading the cycles…</p>
             : !upcoming.length ? <p className="text-xs text-foreground-600">The master calendar has no upcoming cycle.</p>
-            : !shown?.weeks.length ? <p className="text-xs text-foreground-600">No class day is lost in cycle {shown?.c.cycle}: no backups needed.</p>
+            : !shown?.weeks.length ? <p className="text-xs text-foreground-600">No public holiday takes a class day in cycle {shown?.c.cycle} (term breaks need no backup): no backups needed.</p>
             : <>
-              <p className="text-xs text-foreground-600">With the choice above, each holiday week of cycle {shown.c.cycle} gets{side === "prerequisite" ? " (when a PreReq run is on that week)" : ""}:</p>
+              <p className="text-xs text-foreground-600">Cycle {shown.c.cycle} runs {longDay(shown.c.from)} – {longDay(shown.c.to)}. With the choice above, each public-holiday week of it gets{side === "prerequisite" ? " (when a PreReq run is on that week)" : ""}:</p>
               <ul className="space-y-1 text-xs" data-testid="placement-backup-cycle-weeks">{shown.weeks.map((wk) => weekItem(side, how, wk, "placement-backup-cycle-week"))}</ul></>}
         </div>
       </div>;

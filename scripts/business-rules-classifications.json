@@ -11016,5 +11016,26 @@
       "b90bf18198fb9bd3340a0a7c222dda46e851e8dc28831326ab0244c40ce621c1",
       "1889467904fe5f4ec5be55c6fb55961165769969d38fa59aa37529477bfb710e"
     ]
+  },
+  {
+    "type": "technical",
+    "id": "backup-no-breaks",
+    "reason": "BACKUP-NO-BREAKS (owner 2026-12-14 'term break don't need'): term-break days are not lost days in the Backup hours step; display / readiness only, the database lays the classes",
+    "fingerprints": [
+      "f84b03ba33d077afed9157482f91c3ad97a46861b18ec4552d109330bfe9f08f",
+      "84562f4a13c684bfb06c7772422501c6f3ebd959e7e00becf4c3fcb8d626e9e4",
+      "710d4ca804610282e255626ed6001fa701e2f015cc0921ccaae5ba18c42d2cfa",
+      "800797d8ec922c43113904280690293a60b6b8e45add16c4e32a849df2870aa9",
+      "d5be224708b1180016b7fa701c10bbf15a3591ce89458f0dc4224530f48467df"
+    ]
+  },
+  {
+    "type": "technical",
+    "id": "backup-no-breaks-2",
+    "reason": "BACKUP-NO-BREAKS: cycle dropdown labels; display only",
+    "fingerprints": [
+      "06cf504d2ba2836c716c743931dac78ad0fd90a31e05d758c9aa68ef0e427d87",
+      "d6d61d9555c0e5f0e5d52d4c383a5f512d8f7ed09d2230d16631ca95ed2de743"
+    ]
   }
 ]

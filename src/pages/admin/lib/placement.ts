@@ -134,16 +134,19 @@ export function usePlacement(groupId: string | null, studentId: string, prereqBa
       p_regular_room: pickOf(choices.regRoom, shown.regular.resources, "room"), p_regular_trainer: pickOf(choices.regTrainer, shown.regular.resources, "trainer"),
       p_reason: reason || null, ...(overrideReason ? { p_override_reason: overrideReason } : {}),
       ...(weeks?.regular?.length ? { p_regular_week: weeks.regular } : {}), ...(weeks?.prereq?.length ? { p_prereq_week: weeks.prereq } : {}) }), [shown, groupId, studentId, prereqBatch, choices]);
-  const check = useCallback(async (weeks: { regular: unknown[] | null; prereq: unknown[] | null }, backup: BackupClass[], overrideReason?: string, rule?: BackupRule | null) => {
+  const check = useCallback(async (weeks: { regular: unknown[] | null; prereq: unknown[] | null }, backup: BackupClass[], overrideReason?: string, rule?: BackupRules | null) => {
     // the trial is undone, so it passes a paused course side (the real save still asks for Enrol anyway)
     const a = args("", overrideReason || "Backup hours check (trial run, undone)", weeks);
-    if (!a) return { error: "Nothing to check yet.", short: [] as ShortUnit[], prereqRun: null };
+    if (!a) return { error: "Nothing to check yet.", short: [] as ShortUnit[], prereqRun: null, rules: {} as BackupRules };
     const { data, error: e } = await supabase.rpc("placement_hours_check", { ...a, p_backup: backup, ...(rule ? { p_backup_rule: rule } : {}) });
-    if (e) return { error: friendlyDbError(e), short: [] as ShortUnit[], prereqRun: null };
-    const r = data as { error: string | null; short: ShortUnit[]; prereqRun?: PrereqRunHours | null };
-    return { error: r.error ? friendlyDbError({ message: r.error }) : "", short: r.short ?? [], prereqRun: r.prereqRun ?? null };
+    if (e) return { error: friendlyDbError(e), short: [] as ShortUnit[], prereqRun: null, rules: {} as BackupRules };
+    const r = data as { error: string | null; short: ShortUnit[]; prereqRun?: PrereqRunHours | null; rules?: { prerequisite?: BackupRule | null; regular?: BackupRule | null } | null };
+    const rules: BackupRules = {};
+    if (r.rules?.prerequisite) rules.prerequisite = r.rules.prerequisite;
+    if (r.rules?.regular) rules.regular = r.rules.regular;
+    return { error: r.error ? friendlyDbError({ message: r.error }) : "", short: r.short ?? [], prereqRun: r.prereqRun ?? null, rules };
   }, [args]);
-  const save = useCallback(async (reason: string, overrideReason?: string, weeks?: { regular: unknown[] | null; prereq: unknown[] | null }, backup?: BackupClass[], rule?: BackupRule | null) => {
+  const save = useCallback(async (reason: string, overrideReason?: string, weeks?: { regular: unknown[] | null; prereq: unknown[] | null }, backup?: BackupClass[], rule?: BackupRules | null) => {
     const a = args(reason, overrideReason, weeks);
     if (!a) return { error: "Nothing to save yet." } as const;
     const { data, error: e } = backup?.length || rule ? await supabase.rpc("placement_save_backup", { ...a, p_backup: backup ?? [], ...(rule ? { p_backup_rule: rule } : {}) }) : await supabase.rpc("placement_save", a);
@@ -162,8 +165,18 @@ export interface PrereqRunHours { start: string; end: string; from: string; to: 
   units: { code: string; need: number; planned: number; backup: number }[];
   /** PREREQ-BACKUP-RULE: the PreReq batch's backup slots (used for every holiday week of its runs), when it has them. */
   rule?: BackupRule | null }
-/** PREREQ-BACKUP-RULE (owner 2026-12-14): backup slots of a PreReq batch, in the order they are used (weekday 1 = Monday ... 7 = Sunday). */
-export interface BackupRule { slots: { weekday: number; start: string; end: string }[] }
+/** PREREQ-BACKUP-RULE (owner 2026-12-14): how a PreReq / Regular batch makes up a week that loses class days: "day" = add a class on
+ * another day (the slots, in the order they are used; weekday 1 = Monday ... 7 = Sunday); "hours" = extra hours (at most `extra` a class
+ * day) right after the class on each class day left that week ("Allow backup with two option adding day or extra hrs"). */
+export interface BackupRule { how?: BackupHow; slots: { weekday: number; start: string; end: string }[]; extra?: number }
+export type BackupHow = "day" | "hours";
+/** The backup choice per side sent with the check / save: a side left out keeps its batch's choice; {slots: []} clears it. */
+export type BackupRules = { prerequisite?: BackupRule; regular?: BackupRule };
+export const EXTRA_HOURS = [0.5, 1, 1.5, 2, 3, 4];
+/** The rule as the database stores it (only the fields of its kind). */
+export const ruleOut = (r: BackupRule): BackupRule => (r.how === "hours" ? { how: "hours", slots: [], extra: r.extra ?? 1 } : { how: "day", slots: r.slots });
+/** The rule adds something: slots given, or extra hours. */
+export const ruleOn = (r: BackupRule | null | undefined) => !!r && (r.how === "hours" ? (r.extra ?? 0) > 0 : r.slots.length > 0);
 export interface BackupClass { code: string; date: string; start: string; end: string; trainerId: string; roomId: string }
 export const BACKUP_BLOCK_H = 4;
 /** Every short unit has enough backup classes (4 h each) with a day, trainer and room. */
@@ -173,7 +186,7 @@ export const backupCovered = (short: ShortUnit[], value: BackupClass[]) => short
 });
 // PREREQ-BACKUP-RULE (owner 2026-12-14): the Backup hours grid helpers (weeks that lose class days, what the slots give each week).
 export type ClassRow = { weekday: number; start: string; end: string };
-/** PREREQ-BACKUP-RULE: PreReq backups for every holiday week (slots on the batch) or one week at a time. */
+/** PREREQ-BACKUP-RULE: backups for every holiday week (the choice kept on the batch) or one week at a time. */
 export type BackupMode = "all" | "one";
 const hmMin = (t: string) => { const [h, m] = t.split(":").map(Number); return h * 60 + (m || 0); };
 const iso = (t: number) => new Date(t).toISOString().slice(0, 10);
@@ -193,28 +206,39 @@ export function lostWeeks(units: ShortUnit[], rows: ClassRow[]) {
   const weeks = [...new Set(days.map(mondayOf))].sort();
   return weeks.map((w) => { const lost = days.filter((d) => d >= w && d <= addDays(w, 6)); return { w, lost, hours: lost.reduce((t, d) => t + dayHours(rows, wdOf(d)), 0) }; });
 }
-/** PREREQ-BACKUP-RULE: what the slots give each holiday week (as the database lays them: in order, off days and class times skipped). */
+const hm = (m: number) => `${String(Math.floor(m / 60)).padStart(2, "0")}:${String(m % 60).padStart(2, "0")}`;
+/** Extra hours: one slot right after the last class of each class day of the week (not past 23:59), as the database makes them. */
+const extraSlots = (rows: ClassRow[], extra: number) => [...new Set(rows.map((r) => r.weekday))].sort((a, b) => a - b).flatMap((wd) => {
+  const end = Math.max(...rows.filter((r) => r.weekday === wd).map((r) => hmMin(r.end.slice(0, 5))));
+  return end + extra * 60 <= 23 * 60 + 59 ? [{ weekday: wd, start: hm(end), end: hm(end + extra * 60), extra: true }] : [];
+});
+/** PREREQ-BACKUP-RULE: what the choice gives each holiday week (as the database lays it: in order, off days and class times skipped;
+ * extra hours only what the week lost). */
 export function rulePreview(units: ShortUnit[], rows: ClassRow[], rule: BackupRule, today: string) {
   const off = new Set(units.flatMap((u) => u.offDays));
+  const slots: { weekday: number; start: string; end: string; extra?: boolean }[] = rule.how === "hours" ? extraSlots(rows, rule.extra ?? 0) : rule.slots;
   return lostWeeks(units, rows).map((wk) => {
     const picks: { date: string; start: string; end: string }[] = [];
     let left = wk.hours;
-    for (const s of rule.slots) {
+    for (const s0 of slots) {
+      const s = s0.extra ? { ...s0, end: hm(Math.min(hmMin(s0.end), hmMin(s0.start) + Math.ceil(left * 4) * 15)) } : s0;
       if (left <= 0) break;
       const date = addDays(wk.w, s.weekday - 1);
-      if (off.has(date) || date < today || overlaps(rows, s.weekday, s)) continue;
+      if (off.has(date) || date < today || (!s.extra && overlaps(rows, s.weekday, s))) continue;
       picks.push({ date, start: s.start, end: s.end });
       left -= (hmMin(s.end) - hmMin(s.start)) / 60;
     }
     return { ...wk, picks, left: Math.max(0, left) };
   });
 }
-/** Next is allowed: every short unit is covered (one at a time), or every holiday week is filled by the slots (every holiday week). */
-export function backupReady(short: ShortUnit[], value: BackupClass[], mode: BackupMode, rule: BackupRule, rows: Record<"regular" | "prerequisite", ClassRow[]>, today: string) {
-  const pre = short.filter((u) => backupSide(u) === "prerequisite"), reg = short.filter((u) => backupSide(u) === "regular");
+/** Next is allowed: per side, every short unit is covered (one at a time), or every holiday week is filled by the choice (every holiday week). */
+export function backupReady(short: ShortUnit[], value: BackupClass[], mode: Record<"regular" | "prerequisite", BackupMode>, rule: Record<"regular" | "prerequisite", BackupRule>,
+  rows: Record<"regular" | "prerequisite", ClassRow[]>, today: string) {
   const covered = (list: ShortUnit[]) => list.every((u) => value.filter((b) => b.code === u.code).length * BACKUP_BLOCK_H >= u.hours);
-  const preOk = !pre.length || (mode === "all" ? rule.slots.length > 0 && rulePreview(pre, rows.prerequisite, rule, today).every((w) => w.left <= 0) : covered(pre));
-  return preOk && covered(reg);
+  return (["prerequisite", "regular"] as const).every((side) => {
+    const list = short.filter((u) => backupSide(u) === side);
+    return !list.length || (mode[side] === "all" ? ruleOn(rule[side]) && rulePreview(list, rows[side], rule[side], today).every((w) => w.left <= 0) : covered(list));
+  });
 }
 
 export type StepKey = "course" | "prereq" | "units" | "resources" | "backup" | "confirm";

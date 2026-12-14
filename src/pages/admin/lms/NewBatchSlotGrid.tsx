@@ -263,6 +263,7 @@ export default function NewBatchSlotGrid({ courseId, side, week, onChange, onSta
         setWhy("");
         if (!dayOk(k)) return;
         if (pick[k] === id) { const n = { ...pick }; delete n[k]; setPick(n); return; }
+        if (pick[k]) return;
         if (!union.includes(k) && hours != null && (union.length + 1) * len > hours) { setWhy(`The week is full (${hours} h): drop a block first.`); return; }
         setPick({ ...pick, [k]: id });
       };
@@ -274,6 +275,14 @@ export default function NewBatchSlotGrid({ courseId, side, week, onChange, onSta
         if (!r.free) return <td key={d} className={`p-0.5 ${on ? "bg-emerald-50" : ""}`}><button type="button" onClick={() => setWhy(`${name}, ${DAYS[d]} ${label(pp)}: ${r.why ?? "busy at this time"}`)} title={r.why ?? "Busy"}
           aria-label={`${name} ${DAYS[d]} busy`} data-testid={`${testId}-cell`} className="flex h-7 w-full items-center justify-center rounded-md bg-red-600 text-base font-bold text-white">
           <i className="ri-close-line" aria-hidden="true" /></button></td>;
+        // ONE-PER-BLOCK (owner 2026-12-14: "once u click boxes dont allow other boxes of trainers to be clicked"): once a block has its
+        // trainer (or room), the other trainers' (rooms') boxes for that block are greyed out until the pick is tapped again to drop it.
+        // rule-policy: technical one-per-block 2026-12-14 owner (ONE-PER-BLOCK): picking only; the database checks the save; no configurable value.
+        const taken = (kind === "t" ? tPick : rPick)[k];
+        if (taken && !chosen) return <td key={d} className={`p-0.5 ${on ? "bg-emerald-50" : ""}`}><button type="button" disabled
+          title={`This block already has its ${kind === "t" ? "trainer" : "room"}: tap the picked one to drop it`} aria-label={`${name} ${DAYS[d]} ${label(pp)} locked`} data-testid={`${testId}-cell`}
+          className="flex h-7 w-full cursor-not-allowed items-center justify-center rounded-md bg-background-200 text-base font-bold text-foreground-400">
+          <i className="ri-check-line" aria-hidden="true" /></button></td>;
         return <td key={d} className={`p-0.5 ${on ? "bg-emerald-50" : ""}`}><button type="button" disabled={disabled} onClick={() => tap(kind, r.id, d, pp)} aria-pressed={chosen}
           title={chosen ? `${name} picked for ${DAYS[d]} ${label(pp)}: tap to drop` : `Tap to pick ${name} on ${DAYS[d]} ${label(pp)}`} aria-label={`${name} ${DAYS[d]} ${label(pp)} ${chosen ? "picked" : "free"}`} data-testid={`${testId}-cell`}
           className={`flex h-7 w-full items-center justify-center rounded-md text-base font-bold ${chosen ? "bg-primary-600 text-white ring-2 ring-primary-300 ring-offset-1" : "bg-emerald-600 text-white hover:bg-emerald-700"}`}>

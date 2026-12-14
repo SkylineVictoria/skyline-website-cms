@@ -10440,5 +10440,14 @@
       "9add7b21f179ad9faaee47c06f5d990d5a1ea4843b3f1e46d742157d6db9765b",
       "63d5776e317cc8e3e12b7e4c2486f4ba6787911aad7a0f75a832e89816777af8"
     ]
+  },
+  {
+    "type": "technical",
+    "id": "one-per-block",
+    "reason": "ONE-PER-BLOCK: grey out other trainers/rooms once a block has its pick; picking only, the database checks the save",
+    "fingerprints": [
+      "b6304883d21fc99bc25a720ede0a88f85f283cce92ba934ffe0d3332ecc0dcb2",
+      "5326c804bd1ff5bfa3619fe52b2c94b53767f867789d02d4b4d0dfb953a03f32"
+    ]
   }
 ]

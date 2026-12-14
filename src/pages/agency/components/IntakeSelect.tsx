@@ -38,7 +38,11 @@ const plusMonths = (k: string, n: number) => { const [y, m] = k.split("-").map(N
 // WEEKLY-HOURS-ONLY (owner 2026-12-12: "We need hours not schedule"): the form shows the hours a week (CoE 20, VoE the course's hours); class
 // days and times only when the student's class (batch) already has them, else "Class times are confirmed when you are placed in a class".
 // rule-policy: technical weekly-hours-only 2026-12-12 owner (WEEKLY-HOURS-ONLY): hours a week shown; class times only from an existing batch; no configurable value.
-function StartCalendar({ options, value, onPick, disabled, keyOf, hours }: { options: OpenIntake[]; value: string; onPick: (o: OpenIntake) => void; disabled?: boolean; keyOf: (o: OpenIntake) => string; hours?: number | null }) {
+// PREREQ-START-SHOWN (owner 2026-12-14: "Still see 15 feb u can't show"): a start whose student begins with a PreReq batch and that has no Regular
+// batch yet shows the PreReq start as its date (filed under that month), with the Regular start after it.
+// rule-policy: technical prereq-start-shown 2026-12-14 owner (PREREQ-START-SHOWN): display only; the runs and batches come from the database. No configurable value.
+function StartCalendar({ options, value, onPick, disabled, keyOf, hours, prereqStart }: { options: OpenIntake[]; value: string; onPick: (o: OpenIntake) => void; disabled?: boolean; keyOf: (o: OpenIntake) => string; hours?: number | null;
+  prereqStart?: (o: OpenIntake) => string | null }) {
   const [patterns, setPatterns] = useState<Record<string, WeekSlot[]> | null>(null);
   const ids = [...new Set(options.map((o) => o.id).filter((x): x is string => !!x))];
   const idsKey = ids.join(",");
@@ -49,7 +53,8 @@ function StartCalendar({ options, value, onPick, disabled, keyOf, hours }: { opt
     return () => { live = false; };
     // eslint-disable-next-line react-hooks/exhaustive-deps -- reload when the set of intakes changes
   }, [idsKey]);
-  const dated = options.filter((o) => o.joinDate || o.startDate).map((o) => ({ o, date: (o.joinDate ?? o.startDate) as string })).sort((x, y) => x.date.localeCompare(y.date));
+  const dated = options.filter((o) => o.joinDate || o.startDate).map((o) => { const regular = (o.joinDate ?? o.startDate) as string; const pre = prereqStart?.(o) ?? null; return { o, date: pre ?? regular, regular, pre }; })
+    .sort((x, y) => x.date.localeCompare(y.date));
   if (dated.length === 0) return <p className="text-sm text-foreground-500">No start dates are published for this study type yet.</p>;
   const first = dated[0].date.slice(0, 7);
   const months = Array.from({ length: 12 }, (_, i) => plusMonths(first, i));
@@ -75,13 +80,14 @@ function StartCalendar({ options, value, onPick, disabled, keyOf, hours }: { opt
             {starts.length === 0 ? <p className="text-xs text-foreground-400">No start dates this month.</p> : (
               <>
                 <div className="grid gap-2 sm:grid-cols-2" role="radiogroup" aria-label={`Start dates in ${monthLabel(m)}`}>
-                  {starts.map(({ o, date }) => {
+                  {starts.map(({ o, date, regular, pre }) => {
                     const on = keyOf(o) === value;
                     return (
                       <button key={keyOf(o)} type="button" role="radio" aria-checked={on} disabled={disabled} onClick={() => onPick(o)}
                         className={`rounded-lg border-2 px-3 py-2 text-left text-sm ${on ? "border-primary-600 bg-primary-50 text-primary-900" : "border-background-300 bg-background-50 hover:border-primary-400"}`}>
                         <span className="block font-semibold">{day(date)}</span>
-                        <span className="block text-xs text-foreground-600">{o.firstDay ? "Day one of the course" : [o.unitCode, o.unitName].filter(Boolean).join(" ") || "Next unit"}{o.prereqFirst ? " · missed prerequisites first" : ""}</span>
+                        {pre ? <span className="block text-xs text-foreground-600" data-testid="intake-card-prereq">PreReq units first · Regular classes from {day(regular)}</span> : null}
+                        <span className={`block text-xs text-foreground-600 ${pre ? "hidden" : ""}`}>{o.firstDay ? "Day one of the course" : [o.unitCode, o.unitName].filter(Boolean).join(" ") || "Next unit"}{o.prereqFirst ? " · missed prerequisites first" : ""}</span>
                         {(sameDay.get(date) ?? 0) > 1 ? <span className="mt-1 block text-xs text-foreground-700" data-testid="intake-card-differs">
                           {o.endDate ? `Ends ${day(o.endDate)}` : "Ongoing (no set end date)"} · {weekSummary((o.id && patterns?.[o.id]) || undefined)}</span> : null}
                       </button>
@@ -232,6 +238,19 @@ export default function IntakeSelect({ id, courseId, value, onChange, onLoaded, 
     .sort((a, b) => b.end.localeCompare(a.end) || b.date.localeCompare(a.date))[0];
   const pre = runs.find((r) => r.date === prereqValue);
   const afterPre = (i: OpenIntake) => runs.length === 0 || Boolean(fitFor(i));
+  // PREREQ-START-SHOWN: which Regular starts have a Regular batch running from them (course_batch_choices); the others show their PreReq start.
+  const [withBatch, setWithBatch] = useState<Record<string, boolean>>({});
+  const joinsKey = load && courseId && runs.length ? [...new Set(intakes.filter((i) => i.studyLoad === load).map((i) => i.joinDate ?? i.startDate).filter(Boolean))].sort().join(",") : "";
+  useEffect(() => {
+    if (!joinsKey || !courseId || !load) { setWithBatch({}); return; }
+    let live = true;
+    const joins = joinsKey.split(",");
+    void Promise.all(joins.map((j) => supabase.rpc("course_batch_choices", { p_course: courseId, p_load: load, p_join: j })
+      .then(({ data, error: e }) => [j, !e && Array.isArray(data) && data.length > 0] as const)))
+      .then((pairs) => { if (live) setWithBatch(Object.fromEntries(pairs)); });
+    return () => { live = false; };
+  }, [joinsKey, courseId, load]);
+  const prereqStart = (i: OpenIntake) => { const j = i.joinDate ?? i.startDate; if (!j || withBatch[j] !== false) return null; return fitFor(i)?.date ?? null; };
   const pick = (i: OpenIntake | null) => { onChange(i); if (onPrereq) onPrereq(i ? fitFor(i)?.date ?? "" : ""); };
   // A saved start keeps its PreReq in step (a draft saved with a PreReq after its start is corrected, or the start cleared when no run fits).
   useEffect(() => {
@@ -272,7 +291,7 @@ export default function IntakeSelect({ id, courseId, value, onChange, onLoaded, 
           </div>
         </div>
       ) : null}
-      {calendarMode ? (needsLoad ? null : load ? <StartCalendar options={intakes.filter((i) => i.studyLoad === load && afterPre(i))} value={value} disabled={disabled} keyOf={keyOf} onPick={(o) => pick(o)} hours={weekHoursFor} /> : null) : <SearchableSelect id={id} value={shown.some((i) => keyOf(i) === value) ? value : ""} disabled={disabled || !courseId || loading || needsLoad || (none && !addable)} aria-invalid={Boolean(error) || none}
+      {calendarMode ? (needsLoad ? null : load ? <StartCalendar options={intakes.filter((i) => i.studyLoad === load && afterPre(i))} value={value} disabled={disabled} keyOf={keyOf} onPick={(o) => pick(o)} hours={weekHoursFor} prereqStart={prereqStart} /> : null) : <SearchableSelect id={id} value={shown.some((i) => keyOf(i) === value) ? value : ""} disabled={disabled || !courseId || loading || needsLoad || (none && !addable)} aria-invalid={Boolean(error) || none}
         aria-describedby={`${id}-help`} className={className} data-testid="intake-select"
         onChange={(e) => { if (e.target.value === ADD_INTAKE_VALUE) { onAdd?.(); return; } pick(intakes.find((i) => keyOf(i) === e.target.value) ?? null); }}>
         <option value="">{!courseId ? "Choose the course first" : loading ? "Loading intakes…" : none ? "No open intakes" : needsLoad ? "Select the intake first" : fallback ? "Select a start month" : "Select a start date"}</option>

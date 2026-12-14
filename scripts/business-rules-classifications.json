@@ -10494,5 +10494,34 @@
       "3b08ba3e824c2c2c393f7a98b2ff9cb9d968d7168d8b2af1fec762f6031a36e8",
       "de0d4b49e1cdf6cb8f1c0bab7a21ed1c6c2a4f2e4719d790ee3eeb5f904d47b8"
     ]
+  },
+  {
+    "type": "technical",
+    "id": "offer-master-start",
+    "reason": "OFFER-MASTER-START (owner 2026-12-14): offer letter start / end date and hours per week from the chosen master calendar start when there is no intake yet; application_letter_course restated from hosted with that change only; no configurable value.",
+    "fingerprints": [
+      "98772bab5cf236da4a50583baae9536dbf9b2a44c6e2c173f41106faf2bd1787",
+      "e169904faf06aca77e50d17291bf3e6d5fcc49eb36873daf0953cdc95b59e370",
+      "63c591857af40b0a7ca7f07ddaffa581a9d8d7910eac07cd1c4c343754cb2a75",
+      "24ad72db6b2c9cf131708c7f7eeb25d7818e1dbc99502143c0641b1e02565ddf",
+      "e747fe157ab3339f9d693e7d6491b10765b0d016577a179f87796fbeacfc486c",
+      "7d7e07e52ff5af7fd16d7fea239d5c1b28c0a9e1287cf8b0a359cf22590a86e3",
+      "7c86c0a326c32d246a0555c234b7a9b0230be7bc5ea59b15c2eb603c506afe31",
+      "ff24afb0fce230cb85dc5665dc5a6a50db1bfef78a5f463147144d4509e5ed23",
+      "f03b4d829e2d36aab3591faf663147f88d886df7a244ac120a33d4bfe938d488",
+      "9420e7352ac7526d9b39e17ee13f1c24826537bca32beba2da5bf2ff8351e0fb",
+      "328ec62fc6d6bdf18ec5d9822e4a0cfd9d1a98096542013b21e09f1b53ff083e",
+      "edd16d03c69e93e77ad953ed02fd77cf8b75308cdf4d6c06199b577505fd4993",
+      "dc0c3b88ba4836921336fc8cfc67f50f9cec205ce3f1575645bc1a3c56452030",
+      "bca8eb8e637366d6b44df294e327131da19d45e496cf0f3409f384915dcd534e",
+      "3cb38ca2737c34a53a48ddbbc2875a471cb67cb505bf9ee9885b6f7036a87c3a",
+      "a6b7ca7d5af1b63c2e07603a59ffffdb30d31ffb1d98bbeeb9fd5a41b2cc06ea",
+      "d3613545197f0a7e28c58e28de03199c6bb21fcbcd8f8dfce2e294fed3901e7a",
+      "662d9feaf91022c5fd1bd485c685e8b31222254cb63abd74a0c9806f37299a18",
+      "c14da0aa1f866c64c40c668fea4ab58f11d4255477b36615baf5b88fa010ff02",
+      "74935f4f33903f06083b9481d746d944be1ac3a901883afd6c0702b3ca7c2e60",
+      "627bd16ebdd9180ef1479079bcebac8918bac9e1fbe4800cf88a50974343b1af",
+      "792bd714311cccb398bea8ea3640237377c97bf851acb48c5a8354f168ede8b0"
+    ]
   }
 ]

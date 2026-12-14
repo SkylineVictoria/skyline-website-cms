@@ -3522,7 +3522,7 @@ end $clwi$;
 do $niu$
 declare
  v_today date := public.course_intake_today(); cN text := 'zz-ce-niu'; uN text := 'zz-ce-niu-u'; s0 date; r jsonb; v_wk jsonb; g1 uuid; g2 uuid; v_side jsonb;
- v_ag uuid; v_st uuid; v_week uuid; t text;
+ v_ag uuid; v_st uuid; v_week uuid; t text; v_oapp uuid; v_ost uuid; v_lv jsonb; v_disp text; v_mend date;
 begin
  perform set_config('axcelerate.importing', '', true);
  insert into auth.users(id, email, email_confirmed_at, raw_user_meta_data, aud, role) values ('ce000000-0000-0000-0000-0000000000f9', 'zz.ce.niu.admin@example.test', now(), '{}', 'authenticated', 'authenticated');
@@ -3544,6 +3544,31 @@ begin
   exists (select 1 from jsonb_array_elements_text(r->'missing') m where m ilike 'Add the tuition fee%') and not (r->>'active')::boolean, r::text);
  perform pg_temp.chk('no-intake-until-student', 'the set-up CoE side counts as complete without an intake',
   public.course_side_setup_complete(cN, 'coe') and not exists (select 1 from public.cohort_groups g where g.course_id = cN) and 'coe' = any(public.course_ready_sides(cN)));
+ -- OFFER-MASTER-START (owner 2026-12-14): an application on a master start of a side with no intake yet gets its offer start date, end date
+ -- and hours per week from that start (no intake is made by reading them)
+ v_disp := coalesce((select x->>'display' from jsonb_array_elements(public.course_master_join_options(cN)) x where (x->>'joinDate')::date = s0 and x->>'studyLoad' = 'coe' limit 1),
+   format('CoE intake · starts %s', to_char(s0, 'FMDD Mon YYYY')));
+ v_ost := pg_temp.mk_student(v_ag, 'ZZ NIU Offer');
+ perform set_config('request.jwt.claims', '', true); -- the fixture application is made as the database, not through the portal
+ insert into public.enrollment_applications(agency_id, student_id, data) values (v_ag, v_ost, jsonb_build_object('values', jsonb_build_object('intake_join_date', s0::text, 'preferred_intake', v_disp))) returning id into v_oapp;
+ insert into public.enrollment_application_courses(application_id, course_id) values (v_oapp, cN);
+ perform set_config('request.jwt.claims', json_build_object('sub', 'ce000000-0000-0000-0000-0000000000f9', 'role', 'authenticated')::text, true);
+ v_lv := public.application_letter_values(v_oapp);
+ select s0 + (max(u.end_date) - min(u.start_date)) into v_mend from public.course_coe_units u where u.course_id = cN
+  and u.cycle = (select x.cycle from public.course_coe_units x where x.course_id = cN and x.end_date >= s0 order by x.start_date limit 1);
+ perform pg_temp.chk('offer-master-start', 'no intake yet: the offer start date is the chosen master start',
+  v_lv->'values'->'course.start_date'->>'raw' = s0::text and v_lv->'values'->'offer.first_start_date'->>'raw' = s0::text, left(coalesce(v_lv->'values'->>'course.start_date', 'null'), 300));
+ perform pg_temp.chk('offer-master-start', 'no intake yet: the offer end date is that start + the course length on the CoE master',
+  v_mend is not null and v_lv->'values'->'course.end_date'->>'raw' = v_mend::text and not (v_lv->'values'->'course.end_date'->>'missing')::boolean,
+  coalesce(v_mend::text, 'no master end') || ' | ' || left(coalesce(v_lv->'values'->>'course.end_date', 'null'), 300));
+ perform pg_temp.chk('offer-master-start', 'no intake yet: hours per week are the CoE side''s weekly study hours',
+  v_lv->'values'->'course.hours_per_week'->>'raw' = trim_scale(public.rule_num('lms.coe_weekly_study_hours', 20))::text, left(coalesce(v_lv->'values'->>'course.hours_per_week', 'null'), 300));
+ perform pg_temp.chk('offer-master-start', 'reading the offer values makes no intake', not exists (select 1 from public.cohort_groups g where g.course_id = cN)
+  and not exists (select 1 from public.course_intakes i where i.course_id = cN));
+ update public.enrollment_applications set data = jsonb_build_object('values', jsonb_build_object('intake_join_date', s0::text, 'preferred_intake', 'March 2027')) where id = v_oapp;
+ v_lv := public.application_letter_values(v_oapp);
+ perform pg_temp.chk('offer-master-start', 'a start month that is not a master start (fallback) still leaves the dates to be filled',
+  (v_lv->'values'->'course.start_date'->>'missing')::boolean and (v_lv->'values'->'course.hours_per_week'->>'missing')::boolean, left(coalesce(v_lv->'values'->>'course.start_date', 'null'), 300));
  select x into v_side from jsonb_array_elements(public.intake_enrol_options()->'sides') x where x->>'courseId' = cN and x->>'calendar' = 'coe';
  perform pg_temp.chk('no-intake-until-student', 'Enrol in batch offers the side with no intake yet and the master calendar starts',
   v_side is not null and v_side->>'groupId' is null and jsonb_array_length(v_side->'regularStarts') > 0, coalesce(v_side::text, 'no side'));

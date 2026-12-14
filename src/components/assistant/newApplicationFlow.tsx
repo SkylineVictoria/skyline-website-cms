@@ -20,9 +20,10 @@ import { DOCUMENT_ACCEPT } from "../../../supabase/functions/_shared/validation/
 import { normalizePhone } from "../../../supabase/functions/_shared/validation/phone";
 
 // LOGI-NEW-APPLICATION (owner 2026-12-11: "Add student and application should first all user to upload all docs once uploaded ask
-// basic missing info only and submit app for agent"): the agent's new student and application as a chat. (1) All the student's
-// documents at once (each file's document found by document-classify, else by its name, else one tap); (2) the student's email (no
-// document holds it), which creates the student and the draft (portal_start_student_draft); (3) the files go into the application
+// basic missing info only and submit app for agent"): the agent's new student and application as a chat. (1) the student's email
+// right after the name (LOGI-EMAIL-FIRST, owner 2026-12-14: "we must first ask email than docs"), which creates the student and the
+// draft (portal_start_student_draft); (2) all the documents at once (each file's document found by document-classify, else by its
+// name, else one tap); (3) the files go into the application
 // through the same checked upload as the wizard and are read by the document reader, which fills empty answers; (4) only the basic
 // answers still empty are asked (name, date of birth, gender, mobile, nationality, country of birth, passport, address, emergency
 // contact), then the course and the start date; (5) "Send to the student": the agent's submit (student-application-invite). Only the
@@ -62,10 +63,10 @@ export function startNewApplicationFlow(bot: Bot, profileId: string | null, appP
   });
   const askLast = () => bot.ask({
     prompt: <p>And their <b>last (family) name</b>?</p>, placeholder: "e.g. Sharma",
-    onAnswer: (v) => { const n = v.trim(); if (!NAME_OK.test(n)) { bot.say(<p>Type the last name in letters (up to 60).</p>); askLast(); return; } lastName = n; askStart(); },
+    onAnswer: (v) => { const n = v.trim(); if (!NAME_OK.test(n)) { bot.say(<p>Type the last name in letters (up to 60).</p>); askLast(); return; } lastName = n; askEmail(); },
   });
   const askStart = () => bot.ask({ prompt: <p>Thanks. Now upload <b>all</b> of {firstName}&rsquo;s documents at once: passport, visa (if any), English test, academic documents. I&rsquo;ll scan them and only ask what&rsquo;s missing.</p>,
-    input: "files", accept: DOCUMENT_ACCEPT, onFiles: (chosen) => { files = chosen; askEmail(); }, onAnswer: () => undefined });
+    input: "files", accept: DOCUMENT_ACCEPT, onFiles: async (chosen) => { files = chosen; await uploadAll(files, () => afterUpload(false)); }, onAnswer: () => undefined });
   // The scanner shown while a file is uploaded and read (the application form's own), with where it is in the batch.
   const scanning = (label: string, file: File | null, phase: "uploading" | "processing", n?: string) => bot.working(
     <div data-testid="assistant-scanning"><DocumentReadingState filename={label} file={file} phase={phase}
@@ -73,12 +74,12 @@ export function startNewApplicationFlow(bot: Bot, profileId: string | null, appP
 
   const askFiles = (lead: string, more: boolean) => bot.ask({
     prompt: <p>{lead}</p>, input: "files", accept: DOCUMENT_ACCEPT, skippable: more,
-    onFiles: async (chosen) => { if (more) await uploadAll(chosen, () => afterUpload(true)); else { files = chosen; askEmail(); } },
+    onFiles: async (chosen) => { await uploadAll(chosen, () => afterUpload(more)); },
     onAnswer: async () => { await afterUpload(true); },
   });
 
   const askEmail = () => bot.ask({
-    prompt: <p>Got {files.length} file{files.length === 1 ? "" : "s"}. What is {firstName}&rsquo;s email address? {firstName} signs in with it to check and sign the application.</p>,
+    prompt: <p>What is {firstName}&rsquo;s email address? {firstName} signs in with it to check and sign the application.</p>,
     placeholder: "student@example.com",
     onAnswer: (v) => takeEmail(v),
   });
@@ -120,7 +121,7 @@ export function startNewApplicationFlow(bot: Bot, profileId: string | null, appP
       // the name typed first, saved before the documents are read (the reader then leaves it as typed)
       await saveWizardDraft(applicationId, { values: { first_name: firstName, last_name: lastName } })
         .catch((e) => bot.say(<p>I couldn&rsquo;t keep that name ({e instanceof Error ? e.message : String(e)}); I&rsquo;ll ask it again after the documents.</p>));
-      await uploadAll(files, () => afterUpload(false));
+      askStart();
   };
 
   // Each file goes to the document it is (document-classify, else its name); a file neither can tell is asked with one tap after the

@@ -295,6 +295,10 @@ begin
   exists (select 1 from public.batch_allocations a where a.enrolment_id = eb and a.batch_id = v_ub and a.allocation_status = 'active')
   and (select count(*) from public.intake_batch_units where batch_id = pp) = 1, s::text);
 
+ -- PREREQ-ONCE (20261214230000): student B is in the run with the result pending: other PreReq dates are refused until an Admin override
+ begin perform public.placement_plan(gp, sb, t1 + 14); t := 'accepted'; exception when others then t := 'refused: ' || sqlerrm; end;
+ perform pg_temp.chk('placement-dialog', 'PREREQ-ONCE: other PreReq dates for a student in a run with the result pending are refused', t like 'refused: This student is already in a PreReq run%', t);
+ perform public.prereq_rerun_allow(sb, cP, uP, 'PL test: later dates');
  -- 3. changed dates are checked
  begin perform public.placement_plan(gp, sb, v_today - 1); t := 'accepted'; exception when others then t := 'refused: ' || sqlerrm; end;
  perform pg_temp.chk('placement-dialog', 'a PreReq start before today is refused', t like 'refused: The PreReq can start today%', t);
@@ -4055,7 +4059,7 @@ declare
  v_today date := public.course_intake_today(); cP text := 'zz-ce-uwh'; u1 text := 'zz-ce-uwh-1'; u2 text := 'zz-ce-uwh-2'; u3 text := 'zz-ce-uwh-3'; uQ text := 'zz-ce-uwh-q';
  cV text := 'zz-ce-uwv'; v1 text := 'zz-ce-uwv-1'; v2 text := 'zz-ce-uwv-2'; v3 text := 'zz-ce-uwv-3'; vQ text := 'zz-ce-uwv-q';
  v_ag uuid; v_loc uuid; v_r1 uuid; v_r2 uuid; tr1 uuid; tr2 uuid; g uuid; sa uuid; v_app uuid; s0 date; v_start date; p jsonb; r jsonb; s jsonb;
- v_wk jsonb; v_pwk jsonb; v_run0 date; v_hol date; bP uuid; v_h numeric; v_txt text; v_m date; iq uuid; gq uuid; pq uuid; v_units jsonb := '[]'::jsonb; rr record; v_ub uuid;
+ v_wk jsonb; v_pwk jsonb; v_run0 date; v_hol date; bP uuid; v_h numeric; v_txt text; t text; v_m date; iq uuid; gq uuid; pq uuid; v_units jsonb := '[]'::jsonb; rr record; v_ub uuid;
 begin
  perform set_config('rto.carry_over_planning', 'on', true);
  perform set_config('axcelerate.importing', '', true);
@@ -4130,6 +4134,42 @@ begin
                         or (select coalesce(sum(extract(epoch from (c.end_time - c.start_time)) / 3600.0), 0) from public.class_sessions c where c.unit_batch_id = u.id and c.status <> 'cancelled') <> 20))
   and not exists (select 1 from public.class_sessions c join public.intake_batch_units u on u.id = c.unit_batch_id where c.batch_id = bP and c.status <> 'cancelled'
                    and c.session_date not between u.start_date and u.end_date), coalesce(v_txt, 'no classes'));
+
+ -- PREREQ-ONCE (owner FIX-PACK 2026-12-14, part 2, 20261214230000): the student in this run waits for the result; the PreReq is never offered
+ -- again for a unit they are in, except after Not Yet Competent or an Admin override; 52 (RPL not granted) is not done
+ r := public.student_prereq_state(sa, cP, u1);
+ perform pg_temp.chk('prereq-once', 'in the run with the result pending: "In <batch> – result pending"', r->>'state' = 'pending' and r->>'label' like 'In % – result pending', r::text);
+ p := public.placement_plan(g, sa);
+ perform pg_temp.chk('prereq-once', 're-placement: no PreReq offered (every unit pending in its run), the Regular start after the run',
+  not (p->'prereq'->>'needed')::boolean and not exists (select 1 from jsonb_array_elements(p->'prereq'->'units') u where u->>'state' <> 'pending')
+  and (p->'regular'->>'first')::date > v_run0 + 20, left(p::text, 500));
+ begin
+  p := public.placement_plan(g, sa, v_run0 + 70);
+  perform pg_temp.chk('prereq-once', 'another PreReq start for a pending student is refused', false, 'planned');
+ exception when sqlstate '23514' then perform pg_temp.chk('prereq-once', 'another PreReq start for a pending student is refused', sqlerrm like '%already in a PreReq run%', sqlerrm);
+ end;
+ perform set_config('lms.admin_override', 'on', true);
+ update public.lms_unit_students set outcome_code = '52', outcome_manual = true, actual_start_date = v_today - 7, actual_end_date = v_today - 1 where student_id = sa and unit_id = u1;
+ perform pg_temp.chk('prereq-once', '52 (RPL not granted) is not done', not public.student_unit_satisfied(sa, cP, u1), (select outcome_code from public.lms_unit_students where student_id = sa and unit_id = u1));
+ update public.lms_unit_students set outcome_code = '51' where student_id = sa and unit_id = u1;
+ perform pg_temp.chk('prereq-once', '51 (RPL granted) is done: "Done (RPL)"', public.student_prereq_state(sa, cP, u1)->>'label' = 'Done (RPL)', public.student_prereq_state(sa, cP, u1)::text);
+ update public.lms_unit_students set outcome_code = '60' where student_id = sa and unit_id = u1;
+ perform pg_temp.chk('prereq-once', '60 (credit transfer) is done: "Done (CT)"', public.student_prereq_state(sa, cP, u1)->>'label' = 'Done (CT)', public.student_prereq_state(sa, cP, u1)::text);
+ update public.lms_unit_students set outcome_code = '20' where student_id = sa and unit_id = u1;
+ perform pg_temp.chk('prereq-once', '20 with office use done is done: "Done (C)"', public.student_prereq_state(sa, cP, u1)->>'label' = 'Done (C)', public.student_prereq_state(sa, cP, u1)::text);
+ update public.lms_unit_students set outcome_code = '61' where student_id = sa and unit_id = u1;
+ perform pg_temp.chk('prereq-once', '61 (superseded) without a Competent superseding unit is not done', not public.student_unit_satisfied(sa, cP, u1));
+ update public.lms_unit_students set outcome_code = '30' where student_id = sa and unit_id = u1;
+ perform set_config('lms.admin_override', '', true);
+ p := public.placement_plan(g, sa);
+ perform pg_temp.chk('prereq-once', 'Not Yet Competent: the PreReq is offered again for that unit only',
+  (p->'prereq'->>'needed')::boolean and exists (select 1 from jsonb_array_elements(p->'prereq'->'units') u where u->>'unitId' = u1 and u->>'state' = 'needed')
+  and exists (select 1 from jsonb_array_elements(p->'prereq'->'units') u where u->>'unitId' = u2 and u->>'state' = 'pending'), left(p::text, 500));
+ begin perform public.prereq_rerun_allow(sa, cP, u2, ' '); t := 'saved'; exception when others then t := sqlstate; end;
+ perform pg_temp.chk('prereq-once', 'an override without a reason is refused (23514)', t = '23514', t);
+ r := public.prereq_rerun_allow(sa, cP, u2, 'ZZ missed the run');
+ perform pg_temp.chk('prereq-once', 'an Admin override with a reason makes the unit needed again, logged',
+  r->>'state' = 'needed' and exists (select 1 from public.lms_audit_log l where l.action = 'prereq_rerun_allowed' and l.entity_id = sa::text), r::text);
 
  -- VoE: 40 h a week, two units side by side (09:00-13:00 and 13:30-17:30), Labour Day on the first Monday
  v_m := case when date '2027-03-08' - 7 >= v_today then date '2027-03-08' else greatest(date '2036-03-03', public.week_monday(v_today + 14)) end;

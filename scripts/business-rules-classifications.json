@@ -11080,5 +11080,22 @@
       "93155eabb5fa1ee578f9a70a9b96d02301e3740359906c122e1cfaa38e7081cf",
       "4ca65795251a9b654cfee598874db906c177164b36376450937e58f865653719"
     ]
+  },
+  {
+    "type": "technical",
+    "id": "prereq-once",
+    "reason": "PREREQ-ONCE (owner FIX-PACK 2026-12-14, part 2): a PreReq unit is done (20 with office use done, 51, 60, 61 when the superseding unit is C), pending in its run, or needed; another run only after NYC or an Admin override with a reason; no configurable value.",
+    "fingerprints": [
+      "84f6e5954b6174024d087886fd49ab6b7b1e0c4cca80ec52cd75621545631989",
+      "0df989610f76d87ada164e7af6417ee9a4f3f426207bf745051e1b4327168694",
+      "14faaa5260bf3afdc83afc75f98fc14559058d2727546667e676885235c4e02f",
+      "9ebc928caa6bf2f916df657cf960f9d990a65e647f25ab6ff6a2c82e516750a9",
+      "183cadc76fc6902cde2cd8cd05360ece58936d183b9710e57c98ed2a39b612f9",
+      "9bdcde5fc43e21ab37fe45364edfe92223b5624d5c04a6f217ee848cac8f99e7",
+      "4c806f6b6d0d3142804120404fb2cf84a3a6dedd0ccbadbf9098789975d1b0f3",
+      "58beeedbc675b0b221e3b57c03e57cfa331a780805380ed07dae18e2e7639a67",
+      "11bef37aafda7ae4d63d0e4fb04898d327115c50052d9dbeb2cbc110e2632519",
+      "b20cc6b0ffafe6bd6cb74b98129aa42b3a7fda6606847eb5f93e5dc6b56f482b"
+    ]
   }
 ]

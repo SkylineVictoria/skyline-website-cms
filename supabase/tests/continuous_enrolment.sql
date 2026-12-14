@@ -3775,7 +3775,7 @@ begin
    and pg_get_functiondef('public.portal_course_options()'::regprocedure) like '%''Published''%'
    and not has_function_privilege('authenticated', 'public.application_course_closed(uuid,text,jsonb)', 'execute'));
 end $sdc$;
--- PREREQ-BACKUP-HOURS (owner 2026-12-14, 20261214140000; hosted bug on AUR30620 CoE): a PreReq run that loses a class day to a public holiday
+-- PREREQ-BACKUP-HOURS (owner 2026-12-14, 20261214150000; hosted bug on AUR30620 CoE): a PreReq run that loses a class day to a public holiday
 -- leaves its last unit short (3 units of 20 h, Mon-Fri 09:00-13:00, the Tuesday of the first week a holiday: 20 + 20 + 16 h). The Backup hours
 -- check lists that unit (4 h, with the run's Monday-Sunday weeks and their off days); a backup class on the Saturday of the first week clears
 -- it, is saved with the batch as a class of that unit with its own trainer and room, and carries the Backup tag with the holiday's name.

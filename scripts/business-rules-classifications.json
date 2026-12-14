@@ -10853,5 +10853,24 @@
       "7b632cb57de7434b677f895648a7b2eea573192820bba8fe16dd5fce04e6fb45",
       "888182c6c3df058d30f659f482d814adcf9de4a6db6259642f182b7e2ad63d6f"
     ]
+  },
+  {
+    "type": "technical",
+    "id": "prereq-backup-weeks",
+    "reason": "PREREQ-BACKUP-HOURS / PREREQ-BACKUP-WEEKS: Backup hours step, weeks and real run hours; display only, the database checks",
+    "fingerprints": [
+      "952fda2b7a3e340de89ce61de593bf0224feb0166da53acce0f9c24cca10d73a",
+      "3b50ae9e83dce17f4f9b0ad5107982fecb51c2dfcd27a24f5e5dc07d2201fc67",
+      "cb9f7f820a0fb43719bfa242eb1b67fc0219087ce5711d178b47db5bd9e6ac1f",
+      "37c395e249a4d33cb3840000178e9aaa34d1a1f250a6a47b151e1ccc75436074",
+      "519afb20fca90cc2fa407fe37fa07e3a9bc2870bcd884ff3ee74eff99825c8e1",
+      "978e34afaf4de02afe99f9ae9f3a3d574309354ab59945bf7708bd76d3a5e934",
+      "b437f5df71ec46d2008e7b2d070810d2315c6f199da89c275c083ed8c7b51b3c",
+      "ef06af4d2b71a54d9c8c31713027951558d8c8d5ca8a8afa337ad0329a360982",
+      "42a01e3e42f6155fa2cc9a0efb352bcb111a9e41fee2d6d68d7b50d3c3db1758",
+      "4e597c1868212fea3d36d8f7cf662a128c7802a1ab06bed98d08f6ecf4b0a6f9",
+      "d962b3687bc1900d3c3b35331f8be783db0e5ef19dca06c6ab7f38fd2ff88639",
+      "73d4d8218f7ad3bcc23a8c678278e62ace5f1aa44cbae7b3936cc9e813d69242"
+    ]
   }
 ]

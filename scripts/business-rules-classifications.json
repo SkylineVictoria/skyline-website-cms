@@ -10348,5 +10348,19 @@
       "c6e7bdec5220f8ed4ee41c44898e47c13206c5959cb9883a5b209e26768d4805",
       "13b9085ebdb03178eb057b73cd4e9db170a8ffd5b88099cdce4a7afeea32a0b2"
     ]
+  },
+  {
+    "type": "technical",
+    "id": "eight-hour-days",
+    "reason": "EIGHT-HOUR-DAYS + BUSY-WHY-IN-VIEW (owner 2026-12-14): up to two classes a day in the new-batch grid within the hours a week; the busy reason shown above the grid; no configurable value.",
+    "fingerprints": [
+      "0e4efe43a3a2a5eb5c8584c6e1337b347570dc17470555f609f42509a2a49c79",
+      "b5a42f19a234269a0e6287e080fd441af06eafe0d7985b58512655d506dcf1d5",
+      "aac5bbef0729535827e54aed7ef93f86f572b2d659ac710148f6d04d0e57aa5d",
+      "5e420985b2460abc4eea4402a5054f5f8d9b384b0add3185b3b0c20620608d1b",
+      "2133b285e4804003172e7b66c1195c9b8f74bb8e438f1ad7aa39305ed2092ba9",
+      "6d2f66ba9b972ac3716b5f660efa1af0b3defbc5352fd3fd121426b7ea13f8cd",
+      "303be09c5388c87e2c0fd6101656d515a31bc9e4d97aa047ff7682047efbd18c"
+    ]
   }
 ]

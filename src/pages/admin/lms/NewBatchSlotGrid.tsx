@@ -109,11 +109,17 @@ export default function NewBatchSlotGrid({ courseId, side, week, onChange, onSta
   const [part, setPart] = useState(0);
   // TAP-TO-ASSIGN (owner 2026-12-13: "Allow me to click trainer and room to assign plz not class"): the trainer and room tapped.
   const [why, setWhy] = useState("");
+  const whyRef = useRef<HTMLParagraphElement>(null);
+  useEffect(() => { if (why) whyRef.current?.scrollIntoView({ behavior: "smooth", block: "nearest" }); }, [why]);
   const [byHand, setByHand] = useState(!!week.length && !init && !masterDays);
   // WEEKEND-DAYS (owner 2026-12-13: "Saturday Sunday we can't lose"; "Pickable, same 20 h cap"): Sat and Sun can be picked in place of a
   // weekday; the hours a week stay capped (CoE 20 h, VoE 40 h), so a weekend day means dropping another day first.
   // rule-policy: technical weekend-days 2026-12-13 owner (WEEKEND-DAYS): any day Mon-Sun within the hours a week; no configurable value.
-  const dayOk = (k: string) => !masterDays || k.endsWith(":0");
+  // EIGHT-HOUR-DAYS (owner 2026-12-14: "i should be giving option to book 8 hrs per day also in same room or diff room also"; "my mostly
+  // timing will be 8hr, 8hr and 4 hr"): a day can hold two classes (Class 1 and Class 2), each with its own trainer and room (the same or
+  // another); the hours a week stay as they are (CoE 20 h = 8 + 8 + 4). The database already takes several classes a day and refuses overlaps.
+  // rule-policy: technical eight-hour-days 2026-12-14 owner (EIGHT-HOUR-DAYS): up to two classes a day within the hours a week; no configurable value.
+  const dayOk = (k: string) => !masterDays || !k.endsWith(":2");
 
   useEffect(() => {
     let live = true;
@@ -159,7 +165,8 @@ export default function NewBatchSlotGrid({ courseId, side, week, onChange, onSta
     ...(st.practicalHours && !st.practicalRooms ? [{ k: "rooms" as const, text: "A practical room (its units have practical hours)", hint: "Course rooms › Practical: tick a room (a theory room can be used for both)." }] : []),
   ] : [];
   const total = picked.length * len;
-  const overlap = !masterDays && starts.some((s, i) => i < 2 && toMin(addH(s, len)) > toMin(starts[i + 1]));
+  const overlap = masterDays ? toMin(addH(starts[0], len)) > toMin(starts[1]) && toMin(addH(starts[1], len)) > toMin(starts[0])
+    : starts.some((s, i) => i < 2 && toMin(addH(s, len)) > toMin(starts[i + 1]));
   const good = (s: Slot | undefined) => !!s && s.trainers.some((t) => t.free) && s.rooms.some((r) => r.kind !== "practical" && r.free);
   const closeDrawer = () => { setDrawer(""); setAgain((n) => n + 1); };
   const drawers = <>
@@ -204,7 +211,7 @@ export default function NewBatchSlotGrid({ courseId, side, week, onChange, onSta
   return <div className="space-y-2" data-testid={testId}>
     {/* CLEAR-INFO (owner 2026-12-13: "clear unwanted info"): one short line; the legend under the grid explains the colours. */}
     {/* // rule-policy: technical weekend-days 2026-12-13 owner (WEEKEND-DAYS): hint wording; the hours a week come from the course; no configurable value. */}
-    <p className="text-xs text-foreground-600">{masterDays ? `Mon–Fri, ${len} h a day, as the master calendar (Sat or Sun can take a weekday\u2019s place). Pick the class time, then ` : "Tap "}{masterDays ? "a trainer and a room for each day" : "a trainer and a room for each class day"}{answer.from ? <> (free for every class from <b>{new Date(`${answer.from}T00:00:00Z`).toLocaleDateString("en-AU", { day: "numeric", month: "short", year: "numeric", timeZone: "UTC" })}</b>)</> : null}.</p>
+    <p className="text-xs text-foreground-600">{masterDays ? `Up to two ${len} h classes a day (an 8 h day is Class 1 + Class 2, e.g. 8 h, 8 h and 4 h)${hours != null ? `, ${hours} h a week` : ""}, any day Mon–Sun. Pick each class time, then ` : "Tap "}{masterDays ? "a trainer and a room for each day" : "a trainer and a room for each class day"}{answer.from ? <> (free for every class from <b>{new Date(`${answer.from}T00:00:00Z`).toLocaleDateString("en-AU", { day: "numeric", month: "short", year: "numeric", timeZone: "UTC" })}</b>)</> : null}.</p>
     <div className="flex flex-wrap items-center gap-2 text-xs">
       {masterDays ? null : <label className="inline-flex items-center gap-1.5 font-semibold text-foreground-700">Class length
         <select value={len} disabled={disabled} onChange={(e) => { lenSet.current = true; setLen(Number(e.target.value)); }} className={sel} data-testid={`${testId}-len`}>
@@ -217,14 +224,14 @@ export default function NewBatchSlotGrid({ courseId, side, week, onChange, onSta
       <span className={`ml-auto rounded-full px-2.5 py-0.5 font-bold ${hours != null && total === hours ? "bg-emerald-100 text-emerald-800" : hours != null && total > hours ? "bg-red-100 text-red-800" : "bg-background-100 text-foreground-800"}`} data-testid={`${testId}-hours`}>
         {total} h a week{hours != null ? ` of ${hours} h` : ""}</span>
     </div>
-    {overlap ? <p className="text-xs font-semibold text-amber-800">Two parts of the day overlap with this class length: move a start time.</p> : null}
+    {overlap ? <p className="text-xs font-semibold text-amber-800">{masterDays ? "Class 1 and Class 2 overlap: move a class time." : "Two parts of the day overlap with this class length: move a start time."}</p> : null}
     {/* RESOURCE-MATRIX (owner 2026-12-13: "Still see these full view change it to this correct icons", with a Morning availability matrix:
         trainers and rooms as rows, M-S as columns, green tick / red cross): one part of the day at a time; the top row picks the days. */}
     <div className="flex flex-wrap items-center gap-2" role="tablist" aria-label="Part of the day">
-      {PARTS.map((pt, p) => { if (masterDays) return null; const n = union.filter((k) => k.endsWith(`:${p}`)).length; return <button key={pt.label} type="button" role="tab" aria-selected={part === p} onClick={() => { setPart(p); setWhy(""); }}
+      {PARTS.map((pt, p) => { if (masterDays && p === 2) return null; const n = union.filter((k) => k.endsWith(`:${p}`)).length; return <button key={pt.label} type="button" role="tab" aria-selected={part === p} onClick={() => { setPart(p); setWhy(""); }}
         data-testid={`${testId}-part`} className={`rounded-full border px-3 py-1 text-xs font-semibold ${part === p ? "border-primary-500 bg-primary-600 text-white" : "border-background-300 bg-white text-foreground-800 hover:bg-background-50"}`}>
-        {pt.label}{n ? <span className={`ml-1 rounded-full px-1.5 ${part === p ? "bg-white/25" : "bg-emerald-100 text-emerald-800"}`}>{n}</span> : null}</button>; })}
-      <label className="inline-flex items-center gap-1 text-xs font-semibold text-foreground-700">{masterDays ? "Class time" : "Time"}
+        {masterDays ? `Class ${p + 1}${p ? " (8 h day)" : ""}` : pt.label}{n ? <span className={`ml-1 rounded-full px-1.5 ${part === p ? "bg-white/25" : "bg-emerald-100 text-emerald-800"}`}>{n}</span> : null}</button>; })}
+      <label className="inline-flex items-center gap-1 text-xs font-semibold text-foreground-700">{masterDays ? `Class ${part + 1} time` : "Time"}
         <select value={starts[part]} disabled={disabled} onChange={(e) => setStarts((x) => x.map((v, i) => (i === part ? e.target.value : v)))} className={sel} aria-label={`${PARTS[part].label} start`}>
           {TIMES.filter((t) => !masterDays || toMin(t) + len * 60 <= 22 * 60).map((t) => <option key={t} value={t}>{clock(t)}–{clock(addH(t, len))}</option>)}</select></label>
     </div>
@@ -246,7 +253,7 @@ export default function NewBatchSlotGrid({ courseId, side, week, onChange, onSta
         const k = key(d + 1, part), on = picked.includes(k);
         if (!r || !dayOk(k)) return <td key={d} className="p-0.5"><span className="flex h-9 items-center justify-center rounded-md bg-background-100 text-foreground-400">·</span></td>;
         const chosen = (kind === "t" ? tPick : rPick)[k] === r.id;
-        if (!r.free) return <td key={d} className={`p-0.5 ${on ? "bg-emerald-50" : ""}`}><button type="button" onClick={() => setWhy(`${name}, ${DAYS[d]}: ${r.why ?? "busy"}`)} title={r.why ?? "Busy"}
+        if (!r.free) return <td key={d} className={`p-0.5 ${on ? "bg-emerald-50" : ""}`}><button type="button" onClick={() => setWhy(`${name}, ${DAYS[d]}: ${r.why ?? "busy at this time"}`)} title={r.why ?? "Busy"}
           aria-label={`${name} ${DAYS[d]} busy`} data-testid={`${testId}-cell`} className="flex h-9 w-full items-center justify-center rounded-md bg-red-600 text-base font-bold text-white">
           <i className="ri-close-line" aria-hidden="true" /></button></td>;
         return <td key={d} className={`p-0.5 ${on ? "bg-emerald-50" : ""}`}><button type="button" disabled={disabled} onClick={() => tap(kind, r.id, d)} aria-pressed={chosen}
@@ -255,6 +262,10 @@ export default function NewBatchSlotGrid({ courseId, side, week, onChange, onSta
           <i className={chosen ? "ri-checkbox-circle-fill" : "ri-check-line"} aria-hidden="true" /></button></td>;
       };
       return <div className="overflow-x-auto rounded-lg border border-background-200 bg-white p-2">
+        {/* BUSY-WHY-IN-VIEW (owner 2026-12-14: "why its not showing"): the busy reason shows above the grid, where the tap was, not under it. */}
+        {why ? <p ref={whyRef} role="status" className="mb-2 flex items-start gap-1.5 rounded-md border border-red-300 bg-red-50 px-2 py-1.5 text-xs font-semibold text-red-800" data-testid={`${testId}-why`}>
+          <i className="ri-error-warning-fill mt-0.5 text-red-600" aria-hidden="true" /><span className="flex-1">{why}</span>
+          <button type="button" onClick={() => setWhy("")} aria-label="Close" className="text-red-700 hover:text-red-900"><i className="ri-close-line" aria-hidden="true" /></button></p> : null}
         <table className="w-full min-w-[320px] table-fixed border-separate border-spacing-0 text-xs">
           <colgroup><col className="w-24 sm:w-36" />{DAYS.map((d) => <col key={d} />)}</colgroup>
           <thead><tr><th className="pb-1 text-left font-semibold text-foreground-500">{masterDays ? clock(starts[part]) : PARTS[part].label}</th>
@@ -282,7 +293,6 @@ export default function NewBatchSlotGrid({ courseId, side, week, onChange, onSta
         {picked.length ? <ul className="mt-2 space-y-0.5 rounded-md border border-emerald-200 bg-emerald-50 px-2 py-1.5 text-xs text-emerald-900" data-testid={`${testId}-picked`}>
           {[...picked].sort((x, y) => Number(x.split(":")[0]) - Number(y.split(":")[0]) || Number(x.split(":")[1]) - Number(y.split(":")[1])).map((k) => { const [wd, p] = k.split(":").map(Number);
             return <li key={k}><b>{DAYS[wd - 1]} {(masterDays ? clock(starts[p]) : PARTS[p].label.toLowerCase())}</b> · {resName.get(tPick[k]) ?? "Trainer"} · {resName.get(rPick[k]) ?? "Room"}</li>; })}</ul> : null}
-        {why ? <p className="mt-1 rounded-md border border-red-200 bg-red-50 px-2 py-1 text-xs text-red-800" data-testid={`${testId}-why`}>{why}</p> : null}
       </div>;
     })()}
     {error ? <p role="alert" className="text-xs font-semibold text-red-700">{error}</p> : null}

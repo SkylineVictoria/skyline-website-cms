@@ -6,6 +6,7 @@ import { Button, Modal, Select } from "@/pages/admin/components/ui";
 import { addDays, mondayOf, shortDate, timeRange, todayIso } from "@/pages/admin/lib/rto";
 import BatchResourcesDialog from "@/pages/admin/lms/BatchResourcesDialog";
 import CantRunDialog from "@/pages/admin/components/rto/CantRunDialog";
+import { ClassRescheduleDrawer } from "@/pages/admin/lms/BatchCalendar";
 import TrainerAttendanceDialog from "@/components/timetable/TrainerAttendanceDialog";
 import { TENTATIVE_BOX, TENTATIVE_TIP, TentativeTag } from "@/pages/admin/lib/tentative";
 import { courseColour, loadCalendar, loadClassStudents, overlaps, trainerNames, type CalClass, type CalFilter, type CalPeople, type ClassStudent } from "./calendarData";
@@ -13,6 +14,8 @@ import { courseColour, loadCalendar, loadClassStudents, overlaps, trainerNames, 
 type View = "month" | "week" | "day";
 const DAY_NAMES = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
 const longDay = (iso: string) => new Date(`${iso}T00:00:00Z`).toLocaleDateString("en-AU", { weekday: "long", day: "numeric", month: "long", year: "numeric", timeZone: "UTC" });
+/** A short clock for a phone's month cell: 9, 1:30. */
+const ck = (t: string) => { const h = Number(t.slice(0, 2)); const m = t.slice(3, 5); return `${h % 12 || 12}${m !== "00" ? `:${m}` : ""}`; };
 const monthTitle = (iso: string) => new Date(`${iso}T00:00:00Z`).toLocaleDateString("en-AU", { month: "long", year: "numeric", timeZone: "UTC" });
 
 /** The classes in a clash: the same trainer or the same room in two classes at once. */
@@ -192,21 +195,31 @@ export default function ClassCalendar({ people, fixed = {}, showFilters = true, 
       {error ? <p role="alert" className="rounded-lg border border-red-200 bg-red-50 p-3 text-sm text-red-700">{error}</p> : null}
 
       {view === "month" ? (
-        <div className="overflow-x-auto"><div className="grid min-w-[760px] grid-cols-7 overflow-hidden rounded-lg border border-background-200">
-          {DAY_NAMES.map((d) => <div key={d} className="border-b border-background-200 bg-background-100 px-2 py-1 text-xs font-semibold text-foreground-600">{d}</div>)}
-          {Array.from({ length: 42 }, (_, n) => addDays(range.from, n)).map((d) => {
-            const list = byDay.get(d) ?? [];
-            const other = d.slice(0, 7) !== anchor.slice(0, 7);
-            return (
-              <div key={d} className={`min-h-[110px] border-b border-r border-background-200 p-1 ${other ? "bg-background-100/60" : "bg-background-50"}`}>
-                <button type="button" onClick={() => { setAnchor(d); setView("day"); }}
-                  className={`mb-1 rounded px-1 text-xs font-semibold ${d === todayIso() ? "bg-primary-500 text-white" : other ? "text-foreground-400" : "text-foreground-700"}`}>{Number(d.slice(8))}</button>
-                <div className="space-y-0.5">{list.slice(0, 3).map((c) => card(c, true))}
-                  {list.length > 3 ? <button type="button" className="text-xs font-semibold text-primary-700" onClick={() => { setAnchor(d); setView("day"); }}>+{list.length - 3} more</button> : null}</div>
-              </div>
-            );
-          })}
-        </div></div>
+        <div className="rounded-xl border border-background-200 bg-white p-2 shadow-sm sm:p-3" data-testid="tt-month">
+          <div className="grid grid-cols-7 gap-1">
+            {DAY_NAMES.map((d, k) => <div key={d} className={`pb-0.5 text-center text-[10px] font-semibold uppercase tracking-wide ${k > 4 ? "text-foreground-400" : "text-foreground-500"}`}>{d.slice(0, 1)}<span className="hidden sm:inline">{d.slice(1)}</span></div>)}
+            {/* // rule-policy: technical batch-reschedule 2026-12-14 owner (BATCH-RESCHEDULE): calendar layout and the shared Reschedule drawer; the database checks. No configurable value. */}
+            {Array.from({ length: 42 }, (_, n) => addDays(range.from, n)).map((d) => {
+              const list = byDay.get(d) ?? [];
+              const other = d.slice(0, 7) !== anchor.slice(0, 7);
+              const wknd = (new Date(`${d}T00:00:00Z`).getUTCDay() + 6) % 7 > 4;
+              return (
+                <div key={d} className={`flex min-h-[4.5rem] min-w-0 flex-col rounded-lg border p-1 sm:min-h-[6.5rem] ${list.length ? "border-background-200 bg-white" : wknd ? "border-transparent bg-background-50" : "border-background-100 bg-background-50/60"} ${other ? "opacity-40" : ""}`}>
+                  <button type="button" onClick={() => { setAnchor(d); setView("day"); }}
+                    className={`mb-0.5 inline-flex h-5 w-5 items-center justify-center self-start rounded-full text-[10px] font-semibold ${d === todayIso() ? "bg-primary-600 text-white" : "text-foreground-700 hover:bg-background-100"}`}>{Number(d.slice(8))}</button>
+                  <div className="space-y-0.5">{list.slice(0, 3).map((c) => (
+                    <button key={c.id} type="button" onClick={() => setOpen(c)} title={clash.get(c.id) ?? `${timeRange(c.start, c.end)} · ${c.courseCode} ${c.batch} · ${c.unitCode ?? ""} · ${c.room ?? "No room"} · ${trainerNames(c)}`}
+                      className={`block w-full min-w-0 rounded border-l-[3px] px-1 py-0.5 text-left leading-tight shadow-sm ${courseColour(c.courseId)} ${c.prerequisite ? "border-dashed" : ""} ${c.tentative ? TENTATIVE_BOX : ""} ${clash.has(c.id) ? "ring-2 ring-red-500" : ""}`}>
+                      <span className="block truncate text-[10px] font-semibold sm:hidden">{ck(c.start)}–{ck(c.end)}</span>
+                      <span className="hidden truncate text-[10px] font-semibold sm:block">{timeRange(c.start, c.end)}</span>
+                      <span className="hidden truncate text-[9px] opacity-80 sm:block">{c.courseCode}{c.unitCode ? ` · ${c.unitCode}` : ""}</span>
+                    </button>))}
+                    {list.length > 3 ? <button type="button" className="block w-full truncate text-left text-[10px] font-semibold text-primary-700" onClick={() => { setAnchor(d); setView("day"); }}>+{list.length - 3} more</button> : null}</div>
+                </div>
+              );
+            })}
+          </div>
+        </div>
       ) : view === "week" ? timeGrid(Array.from({ length: 7 }, (_, n) => addDays(range.from, n))) : (
         <div className="space-y-2">
           {classes && !(byDay.get(anchor) ?? []).length ? <p className="rounded-lg border border-dashed border-background-300 p-6 text-center text-sm text-foreground-500">No classes on this day.</p> : timeGrid([anchor])}
@@ -225,6 +238,8 @@ export function ClassDetails({ c, clash, onClose, onChanged }: { c: CalClass; cl
   const [marking, setMarking] = useState(false);
   // EASY-CHANGE (owner 2026-12-13): Change next to the room and the trainer opens the simple change drawer for this class.
   const [change, setChange] = useState<null | "trainer" | "room">(null);
+  // BATCH-RESCHEDULE (owner 2026-12-14: "build calendar on ... timetable"): the same Reschedule drawer as the batch's calendar.
+  const [resched, setResched] = useState(false);
   const [saved, setSaved] = useState(false);
   const [error, setError] = useState("");
   useEffect(() => {
@@ -242,6 +257,9 @@ export function ClassDetails({ c, clash, onClose, onChanged }: { c: CalClass; cl
   if (cantRun) return <CantRunDialog sessionId={c.id} onClose={() => setCantRun(false)} onDone={(msg) => { window.alert(msg); onChanged(); }} />;
   // rule-policy: technical easy-change 2026-12-13 owner (EASY-CHANGE): a class with students and a batch can change its trainer / room; the database checks; no configurable value.
   const canChange = !c.prerequisite && !c.tentative && !!c.batchId && c.status !== "cancelled";
+  // rule-policy: technical batch-reschedule 2026-12-14 owner (BATCH-RESCHEDULE): a class of a batch is rescheduled through the shared drawer; the database checks. No configurable value.
+  const canResched = !c.tentative && !!c.batchId && c.status !== "cancelled" && c.date >= todayIso();
+  if (resched) return <ClassRescheduleDrawer batchId={c.batchId} sessionId={c.id} onClose={() => setResched(false)} onDone={() => onChanged()} />;
   if (change) return <BatchResourcesDialog batchId={c.batchId} sessionId={c.id} sessionDate={c.date} only={change} title={`Change trainer or room · ${c.courseCode} ${c.batch} · ${shortDate(c.date)}`}
     onClose={() => setChange(null)} onDone={() => onChanged()} />;
   const changeRow = (label: string, value: string, what: "trainer" | "room") => <div><dt className="text-xs text-foreground-500">{label}</dt>
@@ -252,6 +270,8 @@ export function ClassDetails({ c, clash, onClose, onChanged }: { c: CalClass; cl
   return (
     <Modal open title={`${c.courseCode} ${c.batch} · ${shortDate(c.date)}`} onClose={onClose} width="max-w-2xl"
       footer={<div className="flex flex-wrap justify-end gap-2">
+        {/* // rule-policy: technical batch-reschedule 2026-12-14 owner (BATCH-RESCHEDULE): calendar layout and the shared Reschedule drawer; the database checks. No configurable value. */}
+        {canResched ? <Button size="sm" icon="ri-calendar-event-line" onClick={() => setResched(true)} data-testid="class-reschedule">Reschedule</Button> : null}
         {c.prerequisite ? <Link to="/admin/lms/courses" className="rounded-md bg-primary-500 px-3 py-1.5 text-sm font-semibold text-white hover:bg-primary-600">Open the course</Link> : <>
         {canMark ? <Button size="sm" icon="ri-checkbox-circle-line" onClick={() => setMarking(true)}>{c.attendance === "final" ? "Open register" : "Take register"}</Button> : null}
         {canChange ? <Button variant="outline" size="sm" icon="ri-user-settings-line" onClick={() => setChange("trainer")}>Change trainer / room</Button> : null}

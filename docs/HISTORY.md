@@ -4,6 +4,12 @@ Release and progress log moved out of CLAUDE.md on 2026-11-27 (it was the "Curre
 task, under the date it carries (an entry without its own date sits under the date of the entry before it in the old file). Exact
 repeats of the same entry were kept once. New entries go at the top, under today's date. CLAUDE.md never carries release notes.
 
+## 2026-12-14
+
+### BATCH-CALENDAR-EVERYWHERE (frontend only)
+- Owner: "Go ahead and build calendar on Cohorts and timetable" ("fix everywhere catchup prereq all"). The batch calendar, tap sheet and Reschedule drawer moved to src/pages/admin/lms/BatchCalendar.tsx (BatchClassesView, BatchClassesPanel, ClassRescheduleDrawer; rooms / staff hook in src/pages/admin/lib/roomsStaff.ts) and are used by the batch drawer, a new first tab "Classes calendar" on every Cohorts batch (Regular, PreReq, Catch-up; ?view= unset), and the Timetable (class details: Reschedule; month view in rounded cells that fit a phone). No Cancel class on these screens. No migration.
+- Open: the owner sees the batch drawer's calendar appear and go away; not reproduced with test data (full app, record drawer, Cohorts); waiting for the address and a screenshot.
+
 ## 2026-12-13
 
 ### BATCH-RESCHEDULE + BATCH-CLASS-TAGS (migration 20261213240000, APPLIED on hosted; frontend in the next push)

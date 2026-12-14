@@ -22,7 +22,7 @@ import NewBatchSlotGrid from "@/pages/admin/lms/NewBatchSlotGrid";
 import BackupHoursStep from "@/pages/admin/components/BackupHoursStep";
 import { backupCovered, type BackupClass, type PrereqRunHours, type ShortUnit } from "@/pages/admin/lib/placement";
 import { useSideHours, weekJsonWithStaff, weekShort } from "@/pages/admin/lib/batchWeek";
-import type { WeekRow } from "@/pages/admin/lib/weekClasses";
+import { toMin, type WeekRow } from "@/pages/admin/lib/weekClasses";
 import PlacementSchedule, { type SchedUnit, type SchedWeekRow } from "@/pages/admin/components/PlacementSchedule";
 
 /** SCHEDULE-VIEW: a trainer / room name from a ResBlock (its day choices first). */
@@ -520,6 +520,12 @@ export default function EnrolInBatch({ studentId, onDone, onProfile, open: opene
     : stepAt === "units" ? !!pl.plan && (!batches || !!regBatch || !!pl.plan.newRegular) && !!pl.plan.regular.chosen && !pl.loading && !regWeekShort
     : stepAt === "resources" ? !!pl.plan && !pl.loading && !resourcesMissing(pl.plan, pl.choices) : !!pl.plan && !pl.loading;
 
+  // PREREQ-BACKUP-WEEKS: class hours of one class day of a week (to show the hours a week lost to a holiday)
+  const perDayH = (w: { weekday: number; start: string; end: string }[]) => {
+    const h = w.reduce((t, r) => t + Math.max(0, toMin(r.end) - toMin(r.start)) / 60, 0);
+    const n = new Set(w.map((r) => r.weekday)).size;
+    return n ? Math.round((h / n) * 10) / 10 : 0;
+  };
   const weeksNow = () => ({ regular: pl.plan?.newRegular ? weekJsonWithStaff(regWeek) : null, prereq: pl.plan?.newPrereq ? weekJsonWithStaff(preWeek) : null });
   const goNext = async () => {
     const nextKey = steps[stepIdx + 1]?.key;
@@ -695,7 +701,7 @@ export default function EnrolInBatch({ studentId, onDone, onProfile, open: opene
           </div>} /> : null}
           {pl.plan && stepAt === "resources" ? <ResourcesStep plan={pl.plan} busy={busy || pl.loading} choices={pl.choices} set={pl.set} weeks={{ regular: pl.plan.newRegular ? regWeek : batches?.regular.find((b) => b.id === (regBatch || pl.plan?.regular.batchId))?.week.map((w) => ({ weekday: w.weekday, start: w.startTime.slice(0, 5), end: w.endTime.slice(0, 5) })), prereq: pl.plan.newPrereq ? preWeek : undefined }}
             onDay={(side, weekday, start, kind, id) => (side === "regular" ? setRegWeek : setPreWeek)((w) => w.map((r) => (r.weekday === weekday && r.start === start ? { ...r, [kind]: id } : r)))} /> : null}
-          {pl.plan && stepAt === "backup" && short ? <BackupHoursStep weekdays={{ regular: regWeek.map((w) => w.weekday), prerequisite: preWeek.map((w) => w.weekday) }} short={short} value={backups} onChange={setBackups} today={pl.plan.today} checking={bkChecking} error={checkErr}
+          {pl.plan && stepAt === "backup" && short ? <BackupHoursStep weekdays={{ regular: regWeek.map((w) => w.weekday), prerequisite: preWeek.map((w) => w.weekday) }} dayHours={{ regular: perDayH(regWeek), prerequisite: perDayH(preWeek) }} short={short} value={backups} onChange={setBackups} today={pl.plan.today} checking={bkChecking} error={checkErr}
             staff={{ regular: { trainers: pl.plan.regular.resources?.trainers ?? [], rooms: pl.plan.regular.resources?.rooms ?? [], trainer: regWeek.find((w) => w.trainerId)?.trainerId ?? "", room: regWeek.find((w) => w.roomId)?.roomId ?? "" },
               prerequisite: { trainers: pl.plan.prereq.resources?.trainers ?? [], rooms: pl.plan.prereq.resources?.rooms ?? [], trainer: preWeek.find((w) => w.trainerId)?.trainerId ?? "", room: preWeek.find((w) => w.roomId)?.roomId ?? "" } }} /> : null}
           {pl.plan && stepAt === "confirm" && backups.length ? <section className="rounded-xl border border-emerald-200 bg-emerald-50/50 p-3 text-xs" data-testid="confirm-backups">

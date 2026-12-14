@@ -10449,5 +10449,21 @@
       "b6304883d21fc99bc25a720ede0a88f85f283cce92ba934ffe0d3332ecc0dcb2",
       "5326c804bd1ff5bfa3619fe52b2c94b53767f867789d02d4b4d0dfb953a03f32"
     ]
+  },
+  {
+    "type": "technical",
+    "id": "booked-not-waiting",
+    "reason": "BOOKED-NOT-WAITING: a student held for PreReq counts as booked on the card; display only",
+    "fingerprints": [
+      "e6248f980eea14211cdc86ef34066e78f7a9063ae0396219c276b1c87d54caf6"
+    ]
+  },
+  {
+    "type": "technical",
+    "id": "assign-after-create",
+    "reason": "ASSIGN-AFTER-CREATE: batches re-read after each assign; display only",
+    "fingerprints": [
+      "12b21899c3a04e35507936534b223c4b4058d208566e78edff9ff738beeafe9b"
+    ]
   }
 ]

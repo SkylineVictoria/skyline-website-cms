@@ -1,6 +1,7 @@
 // PAYMENT-CHARTS chart 02 (owner 2026-12-09): the payment plan library, per Qualification (course). A plan is the course's tuition (or an
 // override with a reason) split into instalments at a frequency, the first due on the course start, each issued N days before it is due.
-// Draft -> RTO Manager -> CEO -> active; returned plans are edited and resubmitted; an active plan changes through a new version; the CEO
+// PLAN-NO-APPROVAL (owner 2026-12-14: "dont put approval flow in creating course plz"): Draft -> Save and activate -> active, no RTO Manager /
+// CEO approval; an active plan changes through a new version, which replaces it once activated; the CEO
 // deactivates. Student plans are copies and never change with the library.
 // PLAN-TOTAL-EDITABLE (owner 2026-12-10): "Course tuition" is the plan total, typed directly: it starts from the course's tuition fee; a
 // different total shows "Course fee · Plan total · Difference" and needs a reason (logged, shown to the approvers). LMS course fees never change.
@@ -20,7 +21,7 @@ import { FREQUENCY, PLAN_STATUS, centsInput, day, errorText, statusOf, toCents, 
 import { ApprovalTrail, CommentAction, ConfirmAction, Details, Empty, ErrorBox, MoneyInput, Pill, RunButton, Section, Table, WarnBox, rowClass } from "./shared";
 import { ChangesLog, LibraryRowsSection } from "./LibraryRows";
 
-const STATUS_FILTERS = [["", "All"], ["active", "Active"], ["pending", "Waiting for approval"], ["draft", "Drafts"], ["returned", "Returned"], ["rejected", "Rejected"], ["inactive", "Inactive"]] as const;
+const STATUS_FILTERS = [["", "All"], ["active", "Active"], ["draft", "Drafts"], ["returned", "Returned"], ["rejected", "Rejected"], ["inactive", "Inactive"]] as const;
 const lib = <T,>(action: string, data: Record<string, unknown> = {}) => financeRpc<T>("payment_library_admin", action, data);
 const courseLabel = (c: { code: string | null; name?: string | null; title?: string | null } | null | undefined) => (c ? [c.code, c.name ?? c.title].filter(Boolean).join(" ") : "—");
 const scheduleText = (p: { amountCents: number | null; frequency: string | null; customDays: number | null; instalments: number; calcMode?: CalcMode }) => {
@@ -41,7 +42,7 @@ export default function LibraryView({ roles, fixedCourseId, compact = false }: {
   const plans = list.data?.plans ?? [];
   const newWhy = whyNot(roles, roles.admin, "Admin");
   return <div className="space-y-4" data-testid="finance-library">
-    {!compact ? <p className="text-sm text-foreground-600">Each Qualification's payment plans. A plan spreads the course tuition into instalments (by an amount per instalment or a number of instalments, the balance last, or rows edited by hand), the first due on the course start date. Admins draft and submit; the RTO Manager and then the CEO approve; only active plans are offered to students. Student plans are copies: changing the library never changes a student's plan.</p> : null}
+    {!compact ? <p className="text-sm text-foreground-600">Each Qualification's payment plans. A plan spreads the course tuition into instalments (by an amount per instalment or a number of instalments, the balance last, or rows edited by hand), the first due on the course start date. Admins draft a plan and activate it (no approval step); only active plans are offered to students. Student plans are copies: changing the library never changes a student's plan.</p> : null}
     <div className="flex flex-wrap items-end gap-3 rounded-lg border border-background-300 bg-background-50 p-3">
       <Field label="Status"><Select value={status} onChange={(e) => setStatus(e.target.value)} data-testid="library-status">
         {STATUS_FILTERS.map(([v, l]) => <option key={v} value={v}>{l}{list.data?.counts ? ` (${list.data.counts[v || "all"] ?? 0})` : ""}</option>)}</Select></Field>
@@ -161,7 +162,7 @@ export function PlanPanel({ id, roles, courses, fixedCourseId, onOpen, onClose, 
     try {
       let p = await lib<LibraryPlan>("save", { id: isNew ? null : id, plan: def });
       if (submit) p = await lib<LibraryPlan>("submit", { id: p.id });
-      await after(p, submit ? "Submitted: the RTO Manager is asked to approve it." : "Saved as a draft.");
+      await after(p, submit ? "Saved and active: it is offered to students now." : "Saved as a draft.");
     } catch (e) { setError(errorText(e, "The plan could not be saved.")); } finally { setSaving(false); }
   };
   const course = courses.find((c) => c.id === form.courseId);
@@ -206,12 +207,12 @@ export function PlanPanel({ id, roles, courses, fixedCourseId, onOpen, onClose, 
             {totalDiffers ? <div className="space-y-2 sm:col-span-2" data-testid="library-total-differs">
               <p className="rounded border border-amber-300 bg-amber-50 px-3 py-2 text-sm text-amber-900">Course fee {centsToDollars(courseFee ?? 0)} · Plan total {centsToDollars(typedTotal ?? 0)} · Difference {difference > 0 ? "+" : difference < 0 ? "-" : ""}{centsToDollars(Math.abs(difference))}</p>
               {/* // rule-policy: technical plan-total-editable PLAN-TOTAL-EDITABLE (owner 2026-12-10): a different total needs a reason, checked by the database; no configurable value. */}
-              <Field label="Reason for the different total" required hint="Logged with your name and shown to the approvers."><TextInput value={form.totalReason} maxLength={1000} onChange={(e) => set("totalReason", e.target.value)} data-testid="library-total-reason" /></Field>
+              <Field label="Reason for the different total" required hint="Logged with your name."><TextInput value={form.totalReason} maxLength={1000} onChange={(e) => set("totalReason", e.target.value)} data-testid="library-total-reason" /></Field>
             </div> : null}
             <div className="sm:col-span-2"><Field label="Description (optional)"><TextArea rows={2} value={form.description} maxLength={2000} onChange={(e) => set("description", e.target.value)} /></Field></div>
           </fieldset>
           {!editable && plan && ["draft", "returned"].includes(plan.status) ? <p className="text-xs text-foreground-500">{adminWhy ?? "Read-only."}</p> : null}
-          {!editable && plan && !["draft", "returned"].includes(plan.status) ? <p className="text-xs text-foreground-500">This plan is {status?.label.toLowerCase()}: it is not edited. {plan.status === "active" ? "Make a new version to change it; this one stays in use until the new version is approved." : ""}</p> : null}
+          {!editable && plan && !["draft", "returned"].includes(plan.status) ? <p className="text-xs text-foreground-500">This plan is {status?.label.toLowerCase()}: it is not edited. {plan.status === "active" ? "Make a new version to change it; this one stays in use until the new version is activated." : ""}</p> : null}
         </Section>
         <LibraryRowsSection preview={preview} error={previewError} start={previewStart} onStart={setPreviewStart} rows={rows} onRows={editRows}
           readOnly={!editable || saving} custom={form.calcMode === "custom"} basis={form.basis} amount={form.amount} onAmount={(v) => set("amount", v)}
@@ -219,13 +220,13 @@ export function PlanPanel({ id, roles, courses, fixedCourseId, onOpen, onClose, 
         <ErrorBox text={error} />
         {note ? <p role="status" className="rounded border border-emerald-300 bg-emerald-50 p-2 text-sm text-emerald-900">{note}</p> : null}
         <div className="flex flex-wrap items-start gap-2" data-testid="library-actions">
-          {isNew || ["draft", "returned"].includes(plan?.status ?? "") ? <>
+          {isNew || ["draft", "returned", "pending_rto", "pending_ceo"].includes(plan?.status ?? "") ? <>
             <Button variant="outline" disabled={saving || !editable || Boolean(rowsWhy)} title={adminWhy ?? rowsWhy ?? undefined} onClick={() => void save(false)} data-testid="library-save">{saving ? "Saving…" : isNew ? "Create draft" : "Save draft"}</Button>
-            <Button disabled={saving || !editable || Boolean(rowsWhy) || Boolean(preview?.errors.length)} title={adminWhy ?? rowsWhy ?? (preview?.errors.length ? "Fix the errors in the instalments first." : undefined)} onClick={() => void save(true)} data-testid="library-submit">Submit for approval</Button>
+            <Button disabled={saving || !editable || Boolean(rowsWhy) || Boolean(preview?.errors.length)} title={adminWhy ?? rowsWhy ?? (preview?.errors.length ? "Fix the errors in the instalments first." : undefined)} onClick={() => void save(true)} data-testid="library-submit">Save and activate</Button>
           </> : null}
           {plan ? <>
             {plan.status === "active" && !plan.newerDraft ? <RunButton label="New version" icon="ri-git-branch-line" disabledWhy={adminWhy} testId="library-new-version"
-              onRun={async () => after(await lib<LibraryPlan>("new_version", { id: plan.id }), "A new draft version was made. The active version stays in use until it is approved.")} /> : null}
+              onRun={async () => after(await lib<LibraryPlan>("new_version", { id: plan.id }), "A new draft version was made. The active version stays in use until this one is activated.")} /> : null}
             {plan.newerDraft ? <Button size="sm" variant="outline" onClick={() => onOpen(plan.newerDraft)}>Open the version in progress</Button> : null}
             <CommentAction label="Duplicate" icon="ri-file-copy-line" required={false} prompt="Name of the copy (optional)" placeholder={`${plan.name} (copy)`} disabledWhy={adminWhy} testId="library-duplicate"
               onRun={async (name) => after(await lib<LibraryPlan>("duplicate", { id: plan.id, name }), "Copied as a new draft plan.")} />
@@ -238,17 +239,17 @@ export function PlanPanel({ id, roles, courses, fixedCourseId, onOpen, onClose, 
           </> : null}
         </div>
         {plan ? <>
-          <Section title="Approvals"><ApprovalTrail steps={plan.approvals} /></Section>
+          {plan.approvals?.length ? <Section title="Approvals (before 14 Dec 2026)"><ApprovalTrail steps={plan.approvals} /></Section> : null}
           <ChangesLog log={plan.log} />
           <Section title="Record">
             <Details items={[["Created", `${when(plan.createdAt)}${plan.createdBy ? ` by ${plan.createdBy}` : ""}`], ["Last changed", plan.updatedAt ? `${when(plan.updatedAt)}${plan.updatedBy ? ` by ${plan.updatedBy}` : ""}` : "—"],
-              ["Submitted", plan.submittedAt ? `${when(plan.submittedAt)}${plan.submittedBy ? ` by ${plan.submittedBy}` : ""}` : "—"], ["Approved", when(plan.approvedAt)],
+              ["Submitted", plan.submittedAt ? `${when(plan.submittedAt)}${plan.submittedBy ? ` by ${plan.submittedBy}` : ""}` : "—"], ["Activated", when(plan.approvedAt)],
               ["Deactivated", plan.deactivatedAt ? `${when(plan.deactivatedAt)} by ${plan.deactivatedBy ?? "—"}${plan.deactivationReason ? `: ${plan.deactivationReason}` : ""}` : "—"],
               ["Student plans made from it", `${plan.versionStudentPlans} from this version · ${plan.studentPlans} from all versions (each student keeps their own copy)`]]} />
           </Section>
           {plan.versions && plan.versions.length > 1 ? <Section title="Versions"><ul className="space-y-1 text-sm">{plan.versions.map((v) => { const s = statusOf(PLAN_STATUS, v.status); return <li key={v.id} className="flex items-center gap-2">
             <button type="button" className={`text-primary-700 hover:underline ${v.id === plan.id ? "font-semibold" : ""}`} onClick={() => onOpen(v.id)} disabled={v.id === plan.id}>Version {v.version}</button>
-            <Pill label={s.label} tone={s.tone} /><span className="text-xs text-foreground-500">{v.approvedAt ? `approved ${day(v.approvedAt)}` : ""}</span></li>; })}</ul></Section> : null}
+            <Pill label={s.label} tone={s.tone} /><span className="text-xs text-foreground-500">{v.approvedAt ? `activated ${day(v.approvedAt)}` : ""}</span></li>; })}</ul></Section> : null}
         </> : null}
       </> : null}
     </div>;

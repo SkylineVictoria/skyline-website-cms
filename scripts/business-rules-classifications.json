@@ -10455,7 +10455,8 @@
     "id": "booked-not-waiting",
     "reason": "BOOKED-NOT-WAITING: a student held for PreReq counts as booked on the card; display only",
     "fingerprints": [
-      "e6248f980eea14211cdc86ef34066e78f7a9063ae0396219c276b1c87d54caf6"
+      "e6248f980eea14211cdc86ef34066e78f7a9063ae0396219c276b1c87d54caf6",
+      "4573650adba0293edd05fd42c0c386cae05e8b76b9e732e517e72d068fb69bd5"
     ]
   },
   {
@@ -10464,6 +10465,21 @@
     "reason": "ASSIGN-AFTER-CREATE: batches re-read after each assign; display only",
     "fingerprints": [
       "12b21899c3a04e35507936534b223c4b4058d208566e78edff9ff738beeafe9b"
+    ]
+  },
+  {
+    "type": "technical",
+    "id": "plan-no-approval",
+    "reason": "PLAN-NO-APPROVAL: library plans are active once saved and activated; the database enforces it",
+    "fingerprints": [
+      "d1ac0e1e4d9a078953f72bac6820727781a122b517fe115db56808653beff302",
+      "b4a8a369f44278cd73a252c3b22622fb630b9e03e7ccfc9949d7fbe23a06ca4a",
+      "b66eae173422ab6065f0d6161cab2175fd40d9e1dd4bf13bc6d088e3fb7854e9",
+      "5e66935f229d229f9e90d62b94183f9e9e3d4fe9947fa926e1df39aad8e916c1",
+      "d8a5b64bb4aaad5838f4cc7a12af2aa0791be3fb5b151276d58767693ce8933d",
+      "11e535b0715a46fe28565f566554906b6b025f9e689ae3c19e62e0fc2fbd09da",
+      "dee413a33336078d9d71f47ee8327fa9c33525b4174cac4bef861c4228770961",
+      "7d1cefdeffd4eb45eb62e60c2f81960e58d833d78daf3553a4b58385c8de5e9e"
     ]
   }
 ]

@@ -223,11 +223,11 @@ select is((select string_agg(x->>'dueDate', ',' order by (x->>'seq')::int) from 
   '2027-03-01,2027-03-15', 'LIBRARY live preview: the first due on the start date, then the frequency (4,500 balance first, 5,000)');
 select pg_temp.put('lib1', (public.payment_library_admin('save', '{"plan": {"name": "SP monthly 1,000", "courseId": "course-sp-test", "amountCents": 100000, "frequency": "monthly", "balancePosition": "last", "issueDaysBefore": 15}}')->>'id'));
 select is((select status || '|' || instalments || '|' || fee_cents from public.payment_plan_templates where id = pg_temp.v('lib1')), 'draft|10|950000', 'LIBRARY the Admin saves a draft: fee from the course, 10 instalments');
-select lives_ok(format($$select public.payment_library_admin('submit', '{"id": "%s"}')$$, pg_temp.v('lib1')), 'LIBRARY submitted');
-select is((select status from public.payment_plan_templates where id = pg_temp.v('lib1')) || '|' || (select string_agg(role || ':' || status, ',' order by step) from public.finance_approvals where subject_id = pg_temp.v('lib1')),
-  'pending_rto|rto_manager:pending,ceo:waiting', 'LIBRARY Admin -> RTO Manager -> CEO');
-select is((select summary like '%: SP101 (CoE and VoE), 10 x $1,000.00 monthly' from public.finance_approvals where subject_id = pg_temp.v('lib1') and step = 1), true,
-  'INTAKE-END the approval summary reads "10 x $1,000.00 monthly" (space before the frequency); PLAN-SIDE it names the side');
+select lives_ok(format($$select public.payment_library_admin('submit', '{"id": "%s"}')$$, pg_temp.v('lib1')), 'LIBRARY saved and activated');
+select is((select status from public.payment_plan_templates where id = pg_temp.v('lib1')) || '|' || coalesce((select string_agg(role || ':' || status, ',' order by step) from public.finance_approvals where subject_id = pg_temp.v('lib1') and status in ('pending', 'waiting')), 'none'),
+  'active|none', 'PLAN-NO-APPROVAL the plan is active at once: no RTO Manager / CEO step');
+select is((select approved_at is not null and submitted_by_name is not null from public.payment_plan_templates where id = pg_temp.v('lib1')), true,
+  'PLAN-NO-APPROVAL who activated it and when are kept');
 select is((select (x->>'courseEndSource') || '|' || (x->>'courseEndDate' = (current_date + 420)::text) || '|' || (x->'warnings'->>0 like 'The last instalment (%) is due after the end of the CoE intake starting %')
            from (select public.payment_library_admin('preview', jsonb_build_object('plan', jsonb_build_object('name', 'X', 'courseId', 'course-sp-test', 'amountCents', 30000, 'frequency', 'monthly'),
              'startDate', current_date + 60)) x) y), 'intake|true|true', 'INTAKE-END the preview ends at the dated intake starting that day, and warns per intake');
@@ -238,23 +238,21 @@ select is((select x->>'courseEndSource' from (select public.payment_library_admi
 select is((select count(*)::int from jsonb_array_elements(public.payment_library_admin('preview', jsonb_build_object('plan', jsonb_build_object('name', 'X', 'courseId', 'course-sp-test',
              'amountCents', 100000, 'frequency', 'monthly'), 'startDate', current_date + 5))->'intakes') i, jsonb_array_elements(i->'sides') sd
            where i->>'startDate' = (current_date + 60)::text and sd->>'studyLoad' = 'coe' and sd->>'endDate' = (current_date + 420)::text), 1, 'INTAKE-END the coming dated intakes are offered to try');
-select is((select count(*)::int from public.notification_deliveries where recipient_email = 'sp.rto@example.test' and event = 'finance_approval_plan_template' and body like '%/admin/finance/payments?view=library&plan=%'), 1,
-  'LIBRARY the RTO Manager is emailed a link to the approval');
-select is(pg_temp.probe(format($$select public.finance_approval_decide('%s', 'approve')$$, pg_temp.appr('plan_template', pg_temp.v('lib1')))), 'refused: This approval needs the RTO Manager.',
-  'APPROVAL an Admin who is not the RTO Manager cannot decide the RTO Manager step');
+select is((select count(*)::int from public.notification_deliveries where event = 'finance_approval_plan_template'), 0,
+  'PLAN-NO-APPROVAL no approval email is sent');
+select is(pg_temp.probe(format($$select public.payment_library_admin('submit', '{"id": "%s"}')$$, pg_temp.v('lib1'))), 'refused: This plan is already active.',
+  'PLAN-NO-APPROVAL an active plan is not activated twice');
 select pg_temp.as_user('a9100000-0000-0000-0000-000000000003');
 select is(pg_temp.probe(format($$select public.payment_library_admin('save', '{"id": "%s", "plan": {"name": "Y", "courseId": "course-sp-test", "amountCents": 100000, "frequency": "monthly"}}')$$, pg_temp.v('lib1'))),
   'refused: Only the Admin can edit library plans.', 'LIBRARY only Admins draft');
-select is(pg_temp.probe(format($$select public.finance_approval_decide('%s', 'reject')$$, pg_temp.appr('plan_template', pg_temp.v('lib1')))), 'refused: Enter a comment for the person who asked.',
-  'APPROVAL rejecting or returning needs a comment');
-select lives_ok(format($$select public.finance_approval_decide('%s', 'approve', 'Looks right')$$, pg_temp.appr('plan_template', pg_temp.v('lib1'))), 'LIBRARY the RTO Manager approves');
-select is((select status from public.payment_plan_templates where id = pg_temp.v('lib1')) || '|' || (select decided_by_name || '|' || decided_role from public.finance_approvals where subject_id = pg_temp.v('lib1') and step = 1),
-  'pending_ceo|SP Rto|rto_manager', 'APPROVAL the name and the role acted as are kept; next the CEO');
-select is(pg_temp.probe(format($$select public.finance_approval_decide('%s', 'approve')$$, pg_temp.appr('plan_template', pg_temp.v('lib1')))), 'refused: This approval needs the CEO.',
-  'APPROVAL the RTO Manager cannot decide the CEO step');
+select is(pg_temp.probe(format($$select public.payment_library_admin('submit', '{"id": "%s"}')$$, pg_temp.v('lib1'))) like 'refused:%', true,
+  'PLAN-NO-APPROVAL only the Admin activates library plans');
+select is((select count(*)::int from public.finance_approvals where subject_type = 'plan_template' and subject_id = pg_temp.v('lib1')), 0, 'PLAN-NO-APPROVAL no approval rows are made');
+select is(public.payment_template_json(pg_temp.v('lib1'))->>'status', 'active', 'PLAN-NO-APPROVAL the plan reads active');
+select is((public.payment_template_json(pg_temp.v('lib1'))->>'approvedAt') is not null, true, 'PLAN-NO-APPROVAL the activation time is shown');
 select pg_temp.as_user('a9100000-0000-0000-0000-000000000004');
-select lives_ok(format($$select public.finance_approval_decide('%s', 'approve')$$, pg_temp.appr('plan_template', pg_temp.v('lib1'))), 'LIBRARY the CEO approves');
-select is((select status || '|' || active from public.payment_plan_templates where id = pg_temp.v('lib1')), 'active|true', 'LIBRARY active once the CEO approves');
+select is(pg_temp.probe(format($$select public.payment_library_admin('submit', '{"id": "%s"}')$$, pg_temp.v('lib1'))) like 'refused:%', true, 'PLAN-NO-APPROVAL the CEO does not activate either (Admin only)');
+select is((select status || '|' || active from public.payment_plan_templates where id = pg_temp.v('lib1')), 'active|true', 'LIBRARY active once activated');
 -- PLAN-SIDE: CoE / VoE / Both plans and the plan a student's letter / induction takes
 select is(public.payment_template_json(pg_temp.v('lib1'))->>'studyLoad', 'both', 'SIDE a plan saved without a side is for Both');
 select pg_temp.as_postgres();
@@ -270,7 +268,7 @@ select pg_temp.put('libc', (public.payment_library_admin('save', '{"plan": {"nam
 select pg_temp.put('libv', (public.payment_library_admin('save', '{"plan": {"name": "SP VoE 3", "courseId": "course-sp-test", "calcMode": "count", "instalmentCount": 3, "frequency": "monthly", "studyLoad": "voe"}}')->>'id'));
 select is((select string_agg(study_load, ',' order by name) from public.payment_plan_templates where id in (pg_temp.v('libc'), pg_temp.v('libv'))), 'coe,voe', 'SIDE the side is saved');
 select lives_ok(format($$select public.payment_library_admin('submit', '{"id": "%s"}')$$, pg_temp.v('libc')), 'SIDE the CoE plan is submitted');
-select is((select summary like '%: SP101 (CoE students), %' from public.finance_approvals where subject_id = pg_temp.v('libc') and step = 1), true, 'SIDE ...the approvers see "CoE students"');
+select is((select status from public.payment_plan_templates where id = pg_temp.v('libc')), 'active', 'SIDE ...and is active at once');
 select is((public.payment_library_admin('new_version', jsonb_build_object('id', pg_temp.v('lib1')))->>'studyLoad'), 'both', 'SIDE a new version keeps the side');
 select pg_temp.as_postgres();
 update public.finance_approvals set status = 'cancelled' where subject_id = pg_temp.v('libc') and status in ('pending', 'waiting');
@@ -308,10 +306,10 @@ select pg_temp.as_user('a9100000-0000-0000-0000-000000000001');
 select pg_temp.as_user('a9100000-0000-0000-0000-000000000001');
 select pg_temp.put('lib2', (public.payment_library_admin('duplicate', jsonb_build_object('id', pg_temp.v('lib1'), 'name', 'SP fortnightly'))->>'id'));
 select is((public.payment_template_json(pg_temp.v('lib2'), true)->'preview'->'warnings'->>0) like 'A similar plan exists for this course%', true, 'LIBRARY warning: a similar plan');
-select lives_ok(format($$select public.payment_library_admin('submit', '{"id": "%s"}')$$, pg_temp.v('lib2')), 'LIBRARY the duplicate is submitted');
+select is((select status from public.payment_plan_templates where id = pg_temp.v('lib2')), 'draft', 'LIBRARY the duplicate is a draft');
 select pg_temp.as_user('a9100000-0000-0000-0000-000000000003');
-select lives_ok(format($$select public.finance_approval_decide('%s', 'return', 'Make it fortnightly')$$, pg_temp.appr('plan_template', pg_temp.v('lib2'))), 'LIBRARY returned to the Admin');
-select is((select status from public.payment_plan_templates where id = pg_temp.v('lib2')), 'returned', 'LIBRARY status Returned (editable again)');
+select is((select count(*)::int from public.finance_approvals where subject_id = pg_temp.v('lib2')), 0, 'LIBRARY a draft has no approvals');
+select is((select status from public.payment_plan_templates where id = pg_temp.v('lib2')), 'draft', 'LIBRARY the draft stays editable');
 select pg_temp.as_user('a9100000-0000-0000-0000-000000000001');
 select lives_ok(format($$select public.payment_library_admin('delete', '{"id": "%s"}')$$, pg_temp.v('lib2')), 'LIBRARY an unused draft / returned plan can be deleted');
 select is(pg_temp.probe(format($$select public.payment_library_admin('delete', '{"id": "%s"}')$$, pg_temp.v('lib1'))) like 'refused:%', true, 'LIBRARY an active plan cannot be deleted');

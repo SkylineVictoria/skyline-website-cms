@@ -97,6 +97,15 @@ begin
  perform pg_temp.chk('prereq-on-demand', 'the form offers the planned run for the next Regular unit start',
   exists (select 1 from jsonb_array_elements(public.course_prereq_options(cO)) x where x->>'studyLoad' = 'coe' and (x->>'end')::date = v_plan.end_date and (x->>'date')::date = v_plan.start_date),
   left(public.course_prereq_options(cO)::text, 300));
+ -- PREREQ-ALL-RUNS (owner 2026-12-14): every planned run is offered, not only those of the next 2 months
+ perform pg_temp.chk('prereq-all-runs', 'the form offers every planned PreReq run (prereq_plan_runs), however far ahead',
+  (select count(*) from jsonb_array_elements(public.course_prereq_options(cO)) x where x->>'studyLoad' = 'coe')
+   = (select count(distinct p.d) from public.cohort_groups g
+        join lateral (select b.id from public.intake_batches b where b.group_id = g.id and b.cohort_type = 'regular' and b.archived_at is null order by b.start_date limit 1) rb on true
+        cross join lateral public.prereq_plan_runs(g.course_id, g.calendar, rb.id, 24) p
+       where g.course_id = public.course_resolve_id(cO) and g.archived_at is null and lower(g.calendar) = 'coe'
+         and exists (select 1 from public.intake_batches b where b.group_id = g.id and b.cohort_type = 'prerequisite' and b.archived_at is null)),
+  left(public.course_prereq_options(cO)::text, 300));
 
  -- an empty run holds nothing
  r3 := public.prereq_run_ensure(pq, t3);

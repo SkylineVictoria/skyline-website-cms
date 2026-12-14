@@ -5,6 +5,8 @@ import { useEffect, useState } from "react";
 import { Modal, Button } from "@/pages/admin/components/ui";
 import LoadingState from "@/components/ui/LoadingState";
 import { supabase } from "@/pages/admin/lib/supabase";
+import { friendlyDbError, rto } from "@/pages/admin/lib/rto";
+import { announceDataChanged } from "@/lib/liveData";
 import { dayLabel, pickOf, prereqLine, resourcesMissing, rangeLabel, stepsFor, usePlacement, weekLabel, type DayOpt, type Plan, type PrereqRunHours, type ResBlock, type StepKey } from "@/pages/admin/lib/placement";
 
 export function StepPills({ steps, at, plan, onPick, idle }: { steps: { key: StepKey; label: string }[]; at: StepKey; plan: Plan | null; onPick: (k: StepKey) => void;
@@ -20,7 +22,7 @@ export function StepPills({ steps, at, plan, onPick, idle }: { steps: { key: Ste
         {idle?.[s.key] && s.key !== at ? <span className="font-normal">· {idle[s.key]}</span> : null}</button>
     </li>)}
     {plan && !plan.prereq.needed && plan.prereq.units.length ? <li><span className="flex items-center gap-1 rounded-full bg-green-100 px-2.5 py-1 text-xs font-semibold text-green-800" data-testid="placement-prereq-done">
-      <i className="ri-check-line" aria-hidden="true" />PreReq done</span></li> : null}
+      <i className="ri-check-line" aria-hidden="true" />{plan.prereq.units.some((u) => u.state === "pending") ? "PreReq result pending" : "PreReq done"}</span></li> : null}
   </ol>;
 }
 
@@ -33,7 +35,7 @@ export const Warnings = ({ list }: { list: string[] }) => list.length ? <div cla
  * is the same for every PreReq student, worked out by the system (the run right before the next unit start); no dates to pick here, only
  * the run and its schedule. */
 // rule-policy: technical simple-prereq 2026-12-13 owner (SIMPLE-PREREQ): the system's PreReq run only; no date choice; layout only, no configurable value.
-export function PrereqStep({ plan, week, schedule }: { plan: Plan;
+export function PrereqStep({ plan, week, schedule, studentId }: { plan: Plan; studentId?: string;
   /** PREREQ-LIKE-REGULAR: a new PreReq batch's week picked on its grid (shown instead of the plan's nominal week). */
   week?: { weekday: number; start: string; end: string }[];
   /** SCHEDULE-VIEW: the run's week and every class date (PlacementSchedule). */
@@ -63,8 +65,52 @@ export function PrereqStep({ plan, week, schedule }: { plan: Plan;
       <p className="mt-0.5 text-xs text-amber-900">Add a block in that week once the batch is made (Batch › Add class), so the PreReq ends on its Sunday.</p></Card> : null}
     {/* MASTER-WEEK (owner 2026-12-13: "don't show errors"): the run is the master calendar's, so no date warnings here. */}
     {schedule}
-    {p.units.some((u) => u.done) ? <p className="text-xs text-foreground-600">Already finished: {p.units.filter((u) => u.done).map((u) => u.code).join(", ")} (not booked again).</p> : null}
+    {p.units.some((u) => (u.state ?? (u.done ? "done" : "needed")) !== "needed") ? <PrereqUnitStates plan={plan} studentId={studentId} /> : null}
   </section>;
+}
+
+/** PREREQ-ONCE (owner 2026-12-14, 20261214230000): per PreReq unit "Done (C / RPL / CT)", "In <run> – result pending" or "Needed". A student
+ * in a run keeps it and waits for the result; an Admin / RTO Manager can allow another run for a pending unit, with a reason (logged). */
+// rule-policy: technical prereq-once 2026-12-14 owner (PREREQ-ONCE): states from student_prereq_state; the override is prereq_rerun_allow; no configurable value.
+export function PrereqUnitStates({ plan, studentId }: { plan: Plan; studentId?: string }) {
+  const units = plan.prereq.units;
+  const [admin, setAdmin] = useState(false);
+  const [open, setOpen] = useState<string | null>(null);
+  const [why, setWhy] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [err, setErr] = useState("");
+  useEffect(() => { void rto<{ rtoManager: boolean; admin: boolean }>("me").then((me) => setAdmin(me.rtoManager || me.admin)).catch(() => undefined); }, []);
+  if (!units.length) return null;
+  const allow = async (unitId: string) => {
+    if (!studentId) return;
+    setBusy(true); setErr("");
+    const { error } = await supabase.rpc("prereq_rerun_allow", { p_student: studentId, p_course: plan.courseId, p_unit: unitId, p_reason: why.trim() });
+    setBusy(false);
+    if (error) { setErr(friendlyDbError(error)); return; }
+    setOpen(null); setWhy(""); announceDataChanged();
+  };
+  const tone = (s?: string) => s === "done" ? "bg-green-100 text-green-800" : s === "pending" ? "bg-amber-100 text-amber-900" : "bg-primary-100 text-primary-900";
+  return <ul className="space-y-1.5" data-testid="placement-prereq-units">
+    {units.map((u) => { const st = u.state ?? (u.done ? "done" : "needed"); return <li key={u.unitId} className="rounded-lg border border-background-200 bg-white px-3 py-2" data-testid="placement-prereq-unit" data-state={st}>
+      <div className="flex flex-wrap items-center gap-2">
+        <span className="text-sm font-semibold text-foreground-950">{u.code}</span>
+        <span className="min-w-0 flex-1 truncate text-xs text-foreground-600">{u.name}</span>
+        <span className={`rounded-full px-2 py-0.5 text-xs font-semibold ${tone(st)}`}>{u.label ?? (st === "done" ? "Done" : "Needed")}</span>
+        {st === "pending" && studentId ? <button type="button" disabled={!admin || busy} onClick={() => { setOpen(open === u.unitId ? null : u.unitId); setWhy(""); setErr(""); }}
+          title={admin ? undefined : "Only an Admin or RTO Manager can allow another PreReq run"} data-testid="placement-prereq-rerun"
+          className="text-xs font-semibold text-primary-700 hover:underline disabled:cursor-not-allowed disabled:text-foreground-400 disabled:no-underline">Allow another run</button> : null}
+      </div>
+      {st === "pending" ? <p className="mt-0.5 text-xs text-foreground-600">Kept in this run; the student waits for the result{u.pendingEnd ? ` (run ends ${dayLabel(u.pendingEnd)})` : ""}. Another PreReq only after Not Yet Competent{admin ? " or with your reason below" : " or an Admin override"}.</p> : null}
+      {open === u.unitId ? <div className="mt-2 space-y-1">
+        <label className="block text-xs font-semibold text-foreground-700">Reason, kept in the log
+          <input value={why} onChange={(e) => setWhy(e.target.value)} maxLength={500} className="mt-1 block w-full rounded-lg border border-background-300 px-3 py-2 text-sm font-normal" data-testid="placement-prereq-rerun-reason" /></label>
+        {err ? <p role="alert" className="text-xs text-red-700">{err}</p> : null}
+        <div className="flex gap-2"><Button size="sm" disabled={busy || why.trim().length < 3} onClick={() => void allow(u.unitId)}>Allow another PreReq run</Button>
+          <Button size="sm" variant="outline" disabled={busy} onClick={() => setOpen(null)}>Cancel</Button></div>
+        {why.trim().length < 3 ? <p className="text-xs text-foreground-500">Type a reason (at least 3 characters) to allow it.</p> : null}
+      </div> : null}
+    </li>; })}
+  </ul>;
 }
 
 /** The date the student picked on the application: shown first, marked when it is in use, else one Use it button. */
@@ -243,7 +289,7 @@ function PrereqRunHoursLine({ run }: { run: PrereqRunHours }) {
 }
 
 /** Step: Confirm. One summary of what Save does. */
-export function ConfirmStep({ plan, choices, courseLabel, reason, setReason, needReason, prereqRun }: { plan: Plan; choices: ReturnType<typeof usePlacement>["choices"]; courseLabel: string;
+export function ConfirmStep({ plan, choices, courseLabel, reason, setReason, needReason, prereqRun, studentId }: { plan: Plan; choices: ReturnType<typeof usePlacement>["choices"]; courseLabel: string; studentId?: string;
   reason: string; setReason: (v: string) => void; needReason?: boolean;
   /** PREREQ-BACKUP-HOURS: the run's real hours from the trial run (classes after holidays + backup classes). */
   prereqRun?: PrereqRunHours | null }) {
@@ -257,7 +303,8 @@ export function ConfirmStep({ plan, choices, courseLabel, reason, setReason, nee
     <dl className="rounded-xl border border-background-200 px-3 py-1">
       {row("Course", courseLabel)}
       {/* // rule-policy: technical prereq-backup-hours 2026-12-14 owner (PREREQ-BACKUP-HOURS): the run's real hours replace the plan's; display only, no configurable value. */}
-      {row("PreReq", pre.needed ? <>{prereqLine(prereqRun ? { ...pre, hours: prereqRun.planned } : pre)}{prereqRun ? <PrereqRunHoursLine run={prereqRun} /> : null}<span className="block text-xs text-foreground-600">{pre.existing ? `Joins the existing run${pre.existing.students ? ` (${pre.existing.students} other student${pre.existing.students === 1 ? "" : "s"})` : ""}` : "A new run is made"}{pre.current ? " · unchanged" : ""}</span></> : pre.units.length ? "Done" : "None for this course")}
+      {row("PreReq", pre.needed ? <>{prereqLine(prereqRun ? { ...pre, hours: prereqRun.planned } : pre)}{prereqRun ? <PrereqRunHoursLine run={prereqRun} /> : null}<span className="block text-xs text-foreground-600">{pre.existing ? `Joins the existing run${pre.existing.students ? ` (${pre.existing.students} other student${pre.existing.students === 1 ? "" : "s"})` : ""}` : "A new run is made"}{pre.current ? " · unchanged" : ""}</span></> : pre.units.length ? (pre.units.some((u) => u.state === "pending") ? "Result pending (kept in the student's run)" : "Done") : "None for this course")}
+      {pre.units.length ? <div className="py-1.5"><PrereqUnitStates plan={plan} studentId={studentId} /></div> : null}
       {pre.needed ? row("PreReq room / trainer", pre.resources?.perDay ? perDay(pre.resources) : `${preRoom ?? "No room free (Needs attention)"} · ${preTr ?? "No trainer free (Needs attention)"}`) : null}
       {row("Regular", <>{reg.new ? "New batch, made with this student" : reg.batch} · first unit {dayLabel(reg.chosen)}{pre.needed ? <span className="block text-xs text-foreground-600">Joins Regular only after the PreReq result and office use; if late, moves to the next unit start.</span> : null}</>)}
       {row("Regular room / trainer", reg.resources?.perDay ? perDay(reg.resources) : `${regRoom ?? "No room free (Needs attention)"} · ${regTr ?? "No trainer free (Needs attention)"}`)}
@@ -320,10 +367,10 @@ export function PlacementChangeDialog({ enrolmentId, onClose, onDone }: { enrolm
       {plan ? <StepPills steps={steps} at={at} plan={plan} onPick={setAt} /> : null}
       {pl.loading && !plan ? <LoadingState variant="spinner" label="Working out the placement" /> : null}
       {pl.error ? <p role="alert" className="rounded-lg border border-red-200 bg-red-50 p-3 text-red-700">{pl.error}</p> : null}
-      {plan && at === "prereq" ? <PrereqStep plan={plan} /> : null}
+      {plan && at === "prereq" ? <PrereqStep plan={plan} studentId={ctx?.studentId} /> : null}
       {plan && at === "units" ? <UnitsStep plan={plan} busy={busy || pl.loading} onStart={(d) => pl.set({ regularStart: d })} /> : null}
       {plan && at === "resources" ? <ResourcesStep plan={plan} busy={busy || pl.loading} choices={pl.choices} set={pl.set} /> : null}
-      {plan && at === "confirm" ? <ConfirmStep plan={plan} choices={pl.choices} courseLabel={ctx?.course ?? ""} reason={reason} setReason={setReason} needReason /> : null}
+      {plan && at === "confirm" ? <ConfirmStep plan={plan} choices={pl.choices} courseLabel={ctx?.course ?? ""} reason={reason} setReason={setReason} needReason studentId={ctx?.studentId} /> : null}
       {pl.loading && plan ? <p className="text-xs text-foreground-500">Working it out again…</p> : null}
       {error ? <p role="alert" className="rounded-lg border border-red-200 bg-red-50 p-3 text-red-700">{error}</p> : null}
     </div>

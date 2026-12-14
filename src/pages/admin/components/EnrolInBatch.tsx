@@ -717,7 +717,7 @@ export default function EnrolInBatch({ studentId, onDone, onProfile, open: opene
           {stepAt !== "course" && pl.loading && !pl.plan ? <LoadingState variant="spinner" label="Working out the placement" /> : null}
           {pl.error && !st.missing.length && side ? <p role="alert" className="rounded-lg border border-red-200 bg-red-50 p-3 text-red-700" data-testid="placement-error">{pl.error}</p> : null}
           {pl.plan && pl.plan.mode === "other" ? <p role="alert" className="rounded-lg border border-amber-300 bg-amber-50 p-3 text-amber-950">The student is already in another intake ({pl.plan.otherIntake ?? ""}): change it from their Qualification (Change placement).</p> : null}
-          {pl.plan && stepAt === "prereq" ? <PrereqStep plan={pl.plan} week={pl.plan.newPrereq && preWeek.length ? preWeek : undefined}
+          {pl.plan && stepAt === "prereq" ? <PrereqStep plan={pl.plan} studentId={studentId} week={pl.plan.newPrereq && preWeek.length ? preWeek : undefined}
             schedule={preSched && courseId && !pl.plan.newPrereq ? <PlacementSchedule courseId={courseId} week={preSched.week} units={preSched.units} prereq title="PreReq schedule" testId="prereq-schedule" open /> : undefined} /> : null}
           {/* PREREQ-LIKE-REGULAR (owner 2026-12-13: "Prereq also need to be setup like regular make sure it's free at that time also"): the run
               (dates) first, then its week grid checked from the run's start. */}
@@ -763,7 +763,7 @@ export default function EnrolInBatch({ studentId, onDone, onProfile, open: opene
             <p className="mt-1 text-foreground-600">Saved as one-off classes of their unit with the batch&rsquo;s trainer and room, counted in its hours (tag &ldquo;Backup&rdquo; on the batch calendar).</p></section> : null}
           {pl.plan && stepAt === "confirm" && resourcesMissing(pl.plan, pl.choices) ? <p role="alert" className="rounded-lg border border-red-200 bg-red-50 p-3 text-xs text-red-800" data-testid="placement-resources-missing">{resourcesMissing(pl.plan, pl.choices)}</p> : null}
           {pl.plan && stepAt === "confirm" && checkErr ? <p role="alert" className="rounded-lg border border-red-200 bg-red-50 p-3 text-xs text-red-800">{checkErr}</p> : null}
-          {pl.plan && stepAt === "confirm" ? <ConfirmStep plan={pl.plan} choices={pl.choices} courseLabel={`${course?.code ?? ""} · ${course?.name ?? ""} · ${cal === "coe" ? "CoE" : "VoE"}`} reason={reason} setReason={setReason} prereqRun={preRun} /> : null}
+          {pl.plan && stepAt === "confirm" ? <ConfirmStep plan={pl.plan} choices={pl.choices} courseLabel={`${course?.code ?? ""} · ${course?.name ?? ""} · ${cal === "coe" ? "CoE" : "VoE"}`} reason={reason} setReason={setReason} prereqRun={preRun} studentId={studentId} /> : null}
           {pl.loading && pl.plan && stepAt !== "course" ? <p className="text-xs text-foreground-500">Working it out again…</p> : null}
           {pl.plan && stepAt === "confirm" && pl.plan.regular.batchId ? <BatchWeekCalendar batchId={pl.plan.regular.batchId} courseId={courseId}
             courseLabel={`${course?.code ?? ""} · ${course?.name ?? ""} · ${cal === "coe" ? "CoE" : "VoE"}`} room={pl.choices.regRoom || null} trainer={pl.choices.regTrainer || null} /> : null}

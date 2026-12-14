@@ -2,6 +2,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { supabase } from "@/pages/admin/lib/supabase";
 import { friendlyDbError } from "@/pages/admin/lib/rto";
+import { useDataVersion } from "@/lib/liveData";
 
 export interface ResOpt { id: string; name: string; busy: number; reason: string | null; current: boolean; seats?: number | null; linked?: boolean; courseTrainer?: boolean; main?: boolean }
 export interface ResBlock { classes: number; currentRoom: string | null; currentTrainer: string | null; proposedRoom: string | null; proposedTrainer: string | null;
@@ -17,9 +18,12 @@ export interface DayOpts { weekday: number; start: string; trainers: DayOpt[]; r
 export interface PlanUnit { unitId: string; code: string; hours: number | null; days?: number; start: string; end: string; id?: string }
 export interface WeekSlot { weekday: number; start: string; end: string; roomId?: string; trainerId?: string }
 export interface TimelineItem { kind: "prereq" | "waiting" | "regular"; code?: string; name?: string; start: string | null; end: string | null; hours?: string | number | null; note?: string }
+/** PREREQ-ONCE (owner 2026-12-14, 20261214230000): per PreReq unit, "Done (C / RPL / CT)", "In <run> – result pending" (kept, never offered
+ * again until Not Yet Competent or an Admin override) or "Needed". */
+export interface PrereqUnitState { unitId: string; code: string; name: string; hours: number | null; done: boolean; state?: "done" | "pending" | "needed"; label?: string; pendingEnd?: string | null }
 export interface Plan {
   mode: "new" | "change" | "other"; groupId: string; courseId: string; calendar: "coe" | "voe"; enrolmentId: string | null; today: string; buffer: number; otherIntake: string | null;
-  prereq: { needed: boolean; units: { unitId: string; code: string; name: string; hours: number | null; done: boolean }[]; batchId: string | null; week: WeekSlot[]; weekHours: number;
+  prereq: { needed: boolean; units: PrereqUnitState[]; batchId: string | null; week: WeekSlot[]; weekHours: number;
     current: boolean; custom: boolean; hasCurrent: boolean; currentStart: string | null; currentEnd: string | null; start: string | null; end: string | null; target: string | null;
     defaultTarget: string | null; run: PlanUnit[]; hours: number | null; days: number | null; existing: { batchId: string; unitBatchIds: string[]; students: number } | null;
     clash: boolean; resources: ResBlock | null; new?: boolean };
@@ -107,6 +111,7 @@ export function usePlacement(groupId: string | null, studentId: string, prereqBa
   // rule-policy: technical staff-first-grid 2026-12-13 owner (STAFF-FIRST-GRID): a new batch's trainer and room come from its week grid; no configurable value.
   const [grid, setGridAt] = useState<{ regular: ResBlock | null; prereq: ResBlock | null }>({ regular: null, prereq: null });
   useEffect(() => { setChoices(NONE); setPlan(null); setGridAt({ regular: null, prereq: null }); }, [groupId, studentId, prereqBatch]);
+  const version = useDataVersion();
   useEffect(() => {
     if (!groupId) return;
     const n = ++seq.current;
@@ -118,7 +123,7 @@ export function usePlacement(groupId: string | null, studentId: string, prereqBa
       if (e) { setError(friendlyDbError(e)); return; }
       setPlan(data as Plan);
     });
-  }, [groupId, studentId, prereqBatch, choices.prereqStart, choices.regularStart, choices.regularBatch]);
+  }, [groupId, studentId, prereqBatch, choices.prereqStart, choices.regularStart, choices.regularBatch, version]);
   const set = useCallback((patch: Partial<Choices>) => setChoices((c) => ({ ...c, ...patch })), []);
   const setGrid = useCallback((which: "regular" | "prereq", block: ResBlock | null) => setGridAt((g) => (g[which] === block ? g : { ...g, [which]: block })), []);
   const shown = useMemo<Plan | null>(() => !plan ? null : {

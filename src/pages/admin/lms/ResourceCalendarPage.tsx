@@ -68,6 +68,15 @@ const KIND: Record<Kind, { label: string; tone: string; chip: string }> = {
 // rule-policy: technical resource-calendar 2026-12-03 owner (RESOURCE-CALENDAR): Morning before 12:00, Afternoon to 17:00, Evening after (as the weekly grids); display only.
 const PERIODS = [{ label: "Morning", short: "AM", from: 0 }, { label: "Afternoon", short: "PM", from: 12 * 60 }, { label: "Evening", short: "Eve", from: 17 * 60 }];
 const toMin = (t: string) => { const [h, m] = t.split(":").map(Number); return h * 60 + (m || 0); };
+// ROOM-TIMETABLE (owner 2026-12-14: "need to add room on first column and make it look like calender i have attached", the printed SKYLINE
+// TIMETABLE): rooms down the side (with their location), Morning / Afternoon / Evening per room, days across; each class reads
+// "CODE - batch (trainer) (start to end)" in its course's colour.
+// rule-policy: technical room-timetable 2026-12-14 owner (ROOM-TIMETABLE): layout and colours only; no configurable value.
+const COURSE_TONES = ["bg-sky-200 text-sky-950", "bg-emerald-200 text-emerald-950", "bg-amber-200 text-amber-950", "bg-violet-200 text-violet-950",
+  "bg-rose-200 text-rose-950", "bg-lime-200 text-lime-950", "bg-cyan-200 text-cyan-950", "bg-orange-200 text-orange-950", "bg-fuchsia-200 text-fuchsia-950",
+  "bg-teal-200 text-teal-950", "bg-indigo-200 text-indigo-950", "bg-yellow-200 text-yellow-950"];
+const toneOf = (code: string) => { let h = 0; for (const ch of code) h = (h * 31 + ch.charCodeAt(0)) >>> 0; return COURSE_TONES[h % COURSE_TONES.length]; };
+const ampm = (t: string) => { const [h, m] = t.slice(0, 5).split(":").map(Number); return `${((h + 11) % 12) + 1}:${String(m).padStart(2, "0")} ${h < 12 ? "AM" : "PM"}`; };
 const periodOf = (t: string) => (toMin(t) >= PERIODS[2].from ? 2 : toMin(t) >= PERIODS[1].from ? 1 : 0);
 const clock = (t: string) => { const m = toMin(t); const h = Math.floor(m / 60), mm = m % 60; return `${h % 12 || 12}${mm ? `:${String(mm).padStart(2, "0")}` : ""}${h < 12 ? "am" : "pm"}`; };
 const hrs = (c: { start: string; end: string }) => (toMin(c.end) - toMin(c.start)) / 60;
@@ -93,7 +102,7 @@ export default function ResourceCalendarPage() {
   // open as the Cohorts planner's grid, days across and Morning / Afternoon / Evening down; each box holds that time's classes and opens a
   // drawer that manages it (its classes, rooms and trainers free or busy, classes waiting for a new time). "By resource" keeps the rows.
   // rule-policy: technical calendar-boxes 2026-12-10 owner (CALENDAR-BOXES): layout only; the free / busy marks are display, the moves are checked by the server. No configurable value.
-  const [layout, setLayout] = useState<"boxes" | "rows">(() => (urlAt("layout") === "rows" ? "rows" : "boxes"));
+  const [layout, setLayout] = useState<"timetable" | "boxes" | "rows">(() => { const v = urlAt("layout"); return v === "rows" || v === "boxes" ? v : "timetable"; });
   const [anchor, setAnchor] = useState(() => { const v = urlAt("date") ?? ""; return /^\d{4}-\d{2}-\d{2}$/.test(v) ? v : todayIso(); });
   const [classes, setClasses] = useState<Cls[] | null>(null);
   const [error, setError] = useState("");
@@ -285,7 +294,7 @@ export default function ResourceCalendarPage() {
   useEffect(() => {
     const u = new URLSearchParams(window.location.search);
     const put = (k: string, v: string) => { if (v) u.set(k, v); else u.delete(k); };
-    put("span", span); put("date", anchor === todayIso() ? "" : anchor); put("layout", layout === "rows" ? "rows" : ""); put("loc", location); put("course", course);
+    put("span", span); put("date", anchor === todayIso() ? "" : anchor); put("layout", layout === "timetable" ? "" : layout); put("loc", location); put("course", course);
     put("trainer", trainerF); put("room", roomF); put("q", q.trim());
     const next = `${window.location.pathname}${u.toString() ? `?${u}` : ""}${window.location.hash}`;
     if (next !== `${window.location.pathname}${window.location.search}${window.location.hash}`) window.history.replaceState(window.history.state, "", next);
@@ -379,6 +388,41 @@ export default function ResourceCalendarPage() {
           </div>;
         })}</div></div>;
   };
+  // ROOM-TIMETABLE: the printed timetable's layout (see COURSE_TONES)
+  const timetable = () => {
+    const roomRows = rows.flatMap((g) => g.items.map((r) => ({ ...r, group: g.group, address: locations.find((l) => l.name === g.group)?.address ?? "" })));
+    const shownParts = PERIODS.map((x, i) => ({ ...x, i })).filter((x) => parts[x.i]);
+    return <table className={`w-full table-fixed border-collapse text-[11px] ${span === "week" ? "min-w-[1150px]" : "min-w-[520px]"}`} data-testid="rc-timetable">
+      <thead><tr className="bg-foreground-800 text-white">
+        <th className="w-44 border border-foreground-600 px-2 py-1.5 text-left font-semibold">Classroom</th>
+        <th className="w-20 border border-foreground-600 px-2 py-1.5 text-left font-semibold">Timeslot</th>
+        {days.map((d) => <th key={d} className={`border border-foreground-600 px-2 py-1.5 text-left font-semibold ${d === todayIso() ? "bg-primary-600" : ""}`}>
+          <button type="button" className="hover:underline" onClick={() => { setAnchor(d); setSpan("day"); }}>{dayLabel(d)}</button></th>)}
+      </tr></thead>
+      <tbody>
+        {roomRows.map((r) => shownParts.map((x, k) => <tr key={`${r.group}|${r.id}|${x.i}`} className="align-top">
+          {k === 0 ? <td rowSpan={shownParts.length} className="border border-background-300 bg-background-50 px-2 py-1.5 align-middle">
+            <p className="text-xs font-semibold text-foreground-950">{rowButton(r)}</p>
+            <p className="text-[10px] leading-snug text-foreground-500">{r.group}{r.address ? ` (${r.address})` : ""}</p>
+            {r.sub ? <p className="text-[10px] text-foreground-400">{r.sub}</p> : null}</td> : null}
+          <td className="border border-background-300 px-2 py-1.5 text-foreground-600">{x.label}</td>
+          {days.map((d) => {
+            const list = (cellClasses.get(`${r.id}|${d}|${x.i}`) ?? []).slice().sort((a, b) => a.start.localeCompare(b.start));
+            return <td key={d} className={`border border-background-300 p-0.5 ${d === todayIso() ? "bg-primary-50/40" : ""}`}>
+              {list.length ? list.map((c) => <button key={c.id} type="button" onClick={() => pick(c.id)} data-testid="rc-tt-class"
+                title={[c.unitCode && `${c.unitCode} ${c.unitName ?? ""}`, `${c.students} student${c.students === 1 ? "" : "s"}`, c.tentative ? "no students yet" : ""].filter(Boolean).join(" · ")}
+                className={`mb-0.5 block w-full rounded px-1.5 py-1 text-left leading-snug ${toneOf(c.courseCode)} ${c.tentative ? "border border-dashed border-foreground-500 opacity-80" : ""} ${problemIds.has(c.id) ? "ring-2 ring-red-500" : ""} ${selected === c.id ? "ring-2 ring-primary-600" : ""}`}>
+                <span className="font-semibold">{c.courseCode} - {c.cohortName ?? c.batch}</span>{" "}
+                ({c.trainers.length ? c.trainers.map((t) => t.name.split(" ")[0]).join(", ") : "no trainer"}) ({ampm(c.start)} to {ampm(c.end)})
+              </button>) : <button type="button" aria-label={`Free: ${r.name}, ${dayLabel(d)}, ${x.label}`} onClick={() => setFreeSlot({ row: r.id, date: d, period: x.i })}
+                className="block min-h-[2.25rem] w-full rounded hover:bg-background-100" />}
+            </td>;
+          })}
+        </tr>))}
+        {!roomRows.length ? <tr><td colSpan={days.length + 2} className="p-6 text-sm text-foreground-500">Nothing to show for these filters.</td></tr> : null}
+      </tbody>
+    </table>;
+  };
   const boxGrid = () => <table className={`w-full table-fixed border-separate border-spacing-1 text-xs ${span === "week" ? "min-w-[1050px]" : "min-w-[360px]"}`} data-testid="rc-boxes">
     {/* // rule-policy: technical calendar-boxes 2026-12-10 owner (CALENDAR-BOXES): layout only; no configurable value. */}
     <thead><tr><th className="w-24" />{days.map((d) => <th key={d} className={`rounded-md py-1 text-center font-semibold uppercase tracking-wide ${d === todayIso() ? "bg-primary-600 text-white" : "text-foreground-500"}`}>
@@ -417,7 +461,7 @@ export default function ResourceCalendarPage() {
           <span className="min-w-[9rem] px-1 text-center font-semibold">{rangeText}</span>
           <button type="button" aria-label="Later" onClick={() => go(1)} className="px-2 py-1.5"><i className="ri-arrow-right-s-line" /></button></div>
         <button type="button" onClick={() => setAnchor(todayIso())} className="rounded-lg border border-background-300 bg-white px-3 py-1.5 font-semibold">Today</button>
-        {seg(layout, setLayout, [["boxes", "Boxes"], ["rows", "By resource"]])}
+        {seg(layout, (v: "timetable" | "boxes" | "rows") => { setLayout(v); if (v === "timetable") setView("rooms"); }, [["timetable", "Timetable"], ["boxes", "Boxes"], ["rows", "By resource"]])}
         {layout === "rows" ? seg(view, setView, [["rooms", "Rooms"], ["trainers", "Trainers"], ["batches", "Batches"]]) : null}
         {seg(span, setSpan, [["day", "Day"], ["week", "Week"], ["month", "Month"]])}
         <button type="button" onClick={() => setPopup({ kind: "hours", noun: view === "rooms" ? "room" : "trainer", id: null, name: "" })} className="rounded-lg border border-background-300 bg-white px-3 py-1.5 font-semibold"><i className="ri-time-line" /> Hours &amp; time off</button>
@@ -461,8 +505,8 @@ export default function ResourceCalendarPage() {
     <div className="grid gap-3 lg:grid-cols-[minmax(0,1fr)_330px]">
       <div className="min-w-0 overflow-x-auto rounded-xl border border-background-200 bg-white">
         {/* // rule-policy: technical loading-states 2026-12-03 owner (LOADING-STATES): loading skeleton while the classes load; no configurable value. */}
-        {classes === null ? <div className="p-3"><LoadingState variant="table" rows={6} columns={8} label="Loading the classes" /></div> : span === "month" && layout === "boxes" ? monthBoxes() : span === "month" ? <MonthGrid days={days} rows={rows} visible={visible} inRow={inRow} problemIds={problemIds} rowButton={rowButton}
-          onDay={(d) => { setAnchor(d); setSpan("day"); }} /> : layout === "boxes" ? boxGrid() :
+        {classes === null ? <div className="p-3"><LoadingState variant="table" rows={6} columns={8} label="Loading the classes" /></div> : span === "month" && layout !== "rows" ? monthBoxes() : span === "month" ? <MonthGrid days={days} rows={rows} visible={visible} inRow={inRow} problemIds={problemIds} rowButton={rowButton}
+          onDay={(d) => { setAnchor(d); setSpan("day"); }} /> : layout === "timetable" ? timetable() : layout === "boxes" ? boxGrid() :
         <table className={`w-full border-separate border-spacing-1 ${span === "week" ? "min-w-[1050px]" : "min-w-[560px]"} table-fixed`}>
           <thead><tr>
             <th className="sticky left-0 z-10 w-36 bg-white px-2 py-1.5 text-left text-[10px] font-normal text-foreground-400">{span === "week" ? "Morning · Afternoon · Evening, top to bottom" : ""}</th>

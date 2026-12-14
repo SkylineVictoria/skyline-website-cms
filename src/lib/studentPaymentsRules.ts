@@ -115,5 +115,11 @@ export function nextDueDate(rows: readonly EditRow[], anchorDay: number | null, 
 /** What the change means for the concession line: the course amount (after discount and deposit) less the total payable. */
 export const concessionFor = (maxCents: number, totalCents: number) => Math.max(maxCents - totalCents, 0);
 
+/** OVERDUE-PART-PAID (client 2026-12-14): the label of an overdue instalment that has a part payment is "Overdue (partially paid)".
+ *  Display only: the status stays "overdue", so filters, totals and Pay now are unchanged. */
+// rule-policy: technical overdue-part-paid OVERDUE-PART-PAID (client 2026-12-14): a display label only (overdue with any amount paid); no configurable value.
+export const overdueLabel = (status: string, label: string, paidCents: number | null | undefined) =>
+  status === "overdue" && (paidCents ?? 0) > 0 ? "Overdue (partially paid)" : label;
+
 /** Pay now is offered on an instalment that is due, overdue or partly paid (an upcoming one is paid when it comes due). */
 export const canPayNow = (status: string, balanceCents: number) => balanceCents >= 50 && ["due", "overdue", "partially_paid"].includes(status);

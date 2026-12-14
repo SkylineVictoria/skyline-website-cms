@@ -5,6 +5,7 @@ task, under the date it carries (an entry without its own date sits under the da
 repeats of the same entry were kept once. New entries go at the top, under today's date. CLAUDE.md never carries release notes.
 
 ## 2026-12-14
+- OVERDUE-PART-PAID (client 2026-12-14): frontend only, no migration or function. An overdue instalment that has a part payment is labelled "Overdue (partially paid)" on the staff instalment table (Student › Fees & payments), the student's plan card (portal Fees & payments) and Finance › Payments › Instalments; the status stays "overdue", so filters, totals and Pay now are unchanged (overdueLabel in src/lib/studentPaymentsRules.ts; test:student-payments covers it). Highest hosted and local migration unchanged.
 - PLAN-ISSUE-DAYS (client 2026-12-14): frontend only, no migration or function. The payment plan library drawer (create and edit) no longer shows "Issue days before the due date"; every save sends no per-plan value, so invoices follow the Business Rules value finance.plan_issue_days_before (column and rule kept). Hosted data first: the two library plans holding 15 (Automotive10k v1, Glass and Glazing v1; test data, owner go) set to null in one checked transaction; no plan holds its own value; hosted had 0 student plans. Note: a student plan made from a library plan stores the rule's value at that moment (payment_plan_rows_from_template), so a later rule change only affects new plans. Commit 9d73def2, Vercel deployment completed. Highest hosted and local migration unchanged.
 
 ### PREREQ-ALL-RUNS + PREREQ-NEXT-THREE

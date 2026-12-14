@@ -5,7 +5,7 @@ import { Link } from "react-router-dom";
 import { Badge, Field, Select, TextInput } from "@/pages/admin/components/ui";
 import LoadingState from "@/components/ui/LoadingState";
 import { financeBalances, financeInstalments, type FinanceInstalments, type InstalmentView, type StudentBalanceRow } from "@/lib/studentPayments";
-import { INSTALMENT_STATUS, money } from "@/lib/studentPaymentsRules";
+import { INSTALMENT_STATUS, money, overdueLabel } from "@/lib/studentPaymentsRules";
 
 const day = (value: string | null | undefined) => (value ? new Date(`${value.slice(0, 10)}T00:00:00`).toLocaleDateString("en-AU", { dateStyle: "medium" }) : "—");
 const PAGE = 50;
@@ -59,7 +59,8 @@ export function InstalmentsView() {
             {r.studentNumber ? <span className="block text-xs text-foreground-500">{r.studentNumber}</span> : null}</td>
           <td className="pr-3">{r.courseCode ?? "—"}</td><td className="pr-3">{r.kind === "charge" ? r.label : r.n}</td><td className="pr-3">{day(r.dueDate)}</td>
           <td className="pr-3 text-right">{money(r.amountCents)}</td><td className="pr-3 text-right">{r.balanceCents ? money(r.balanceCents) : "—"}</td>
-          <td className="pr-3"><Badge tone={st?.tone ?? "muted"}>{st?.label ?? r.status}</Badge></td><td className="pr-3 font-mono text-xs">{r.invoiceNumber ?? "—"}</td>
+          {/* // rule-policy: technical overdue-part-paid OVERDUE-PART-PAID (client 2026-12-14): a display label only (overdue with any amount paid); no configurable value. */}
+          <td className="pr-3"><Badge tone={st?.tone ?? "muted"}>{overdueLabel(r.status, st?.label ?? r.status, r.paidCents)}</Badge></td><td className="pr-3 font-mono text-xs">{r.invoiceNumber ?? "—"}</td>
         </tr>; })}</tbody></table></div>}
     {data && data.total > PAGE ? <div className="flex items-center justify-between text-sm">
       <span>{offset + 1}–{Math.min(offset + PAGE, data.total)} of {data.total}</span>

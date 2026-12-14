@@ -76,6 +76,10 @@ test("CoE 50% up front: deposit + instalments due before the course start agains
 });
 test("statuses and Pay now", () => {
   assert.deepEqual(Object.keys(r.INSTALMENT_STATUS).map(r.statusLabel), ["Upcoming", "Due", "Overdue", "Partially paid", "Paid", "Waived", "On hold", "Cancelled"]);
+  assert.equal(r.overdueLabel("overdue", "Overdue", 30000), "Overdue (partially paid)", "OVERDUE-PART-PAID: overdue with a part payment");
+  assert.equal(r.overdueLabel("overdue", "Overdue", 0), "Overdue", "overdue, nothing paid");
+  assert.equal(r.overdueLabel("partially_paid", "Partially paid", 30000), "Partially paid", "not overdue yet: unchanged");
+  assert.equal(r.overdueLabel("paid", "Paid", 100000), "Paid");
   assert.equal(r.canPayNow("due", 100000), true);
   assert.equal(r.canPayNow("overdue", 100000), true);
   assert.equal(r.canPayNow("partially_paid", 30000), true);

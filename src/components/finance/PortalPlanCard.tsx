@@ -7,10 +7,12 @@ import {
   type PortalInstalment, type PortalInvoice, type PortalPlan,
 } from "@/lib/portalPayments";
 import { minus } from "@/lib/scholarships";
+import { overdueLabel } from "@/lib/studentPaymentsRules";
 
 const link = "text-xs font-semibold text-primary-700 hover:underline disabled:opacity-50";
-export const Pill = ({ status }: { status: string }) => { const s = INSTALMENT_STATUS[status];
-  return <span className={`inline-block rounded-full px-2 py-0.5 text-xs font-semibold ${s?.cls ?? "bg-background-200 text-foreground-700"}`}>{s?.label ?? status}</span>; };
+// rule-policy: technical overdue-part-paid OVERDUE-PART-PAID (client 2026-12-14): a display label only (overdue with any amount paid); no configurable value.
+export const Pill = ({ status, paidCents }: { status: string; paidCents?: number | null }) => { const s = INSTALMENT_STATUS[status];
+  return <span className={`inline-block rounded-full px-2 py-0.5 text-xs font-semibold ${s?.cls ?? "bg-background-200 text-foreground-700"}`}>{overdueLabel(status, s?.label ?? status, paidCents)}</span>; };
 const Sub = ({ title, children }: { title: string; children: ReactNode }) => <div className="mt-4"><h3 className="font-semibold text-foreground-900">{title}</h3>{children}</div>;
 const instalmentName = (i: PortalInstalment) => (i.kind === "charge" ? i.label || "Charge" : `Instalment ${i.n}`);
 
@@ -29,7 +31,8 @@ export function PlanSchedule({ plan, h }: { plan: PortalPlan; h?: PlanHandlers }
       <td className="py-1.5 pr-2">{instalmentName(i)}{h && i.invoiceNumber ? <span className="block font-mono text-xs text-foreground-500">{i.invoiceNumber}</span> : null}</td>
       <td className="pr-2">{ddmmyyyy(i.payBy)}</td><td className="pr-2 text-right">{money(i.amountCents)}</td>
       {h ? <td className="pr-2 text-right">{i.paidCents ? money(i.paidCents) : "—"}</td> : null}
-      <td className="pr-2"><Pill status={i.status} /></td>
+      {/* // rule-policy: technical overdue-part-paid OVERDUE-PART-PAID (client 2026-12-14): a display label only (overdue with any amount paid); no configurable value. */}
+      <td className="pr-2"><Pill status={i.status} paidCents={i.paidCents} /></td>
       {h ? <td className="whitespace-nowrap py-1 text-right">
         {i.invoiceId ? <button type="button" className={`${link} mr-3`} disabled={h.busy === `inv-${i.invoiceId}`} onClick={() => h.onInvoice(i.invoiceId!)}>Invoice PDF</button> : null}
         {i.canPayEarly && i.status !== "overdue" ? <button type="button" disabled={!!h.busy} onClick={() => h.onPayEarly(i)} data-testid="pay-early"

@@ -5,6 +5,7 @@
 import type { StaffInstalment, StaffPlan } from "@/lib/studentPayments";
 import { Badge } from "@/pages/admin/components/ui";
 import { INSTALMENT, day, linkButton, money } from "./format";
+import { overdueLabel } from "@/lib/studentPaymentsRules";
 
 export default function InstalmentTable({ plan, busy, canRemind, canNote, onPdf, onEmail, onRemind, onNote, onCommission }: {
   plan: StaffPlan; busy: string | null; canRemind: boolean; canNote: boolean;
@@ -36,7 +37,8 @@ export default function InstalmentTable({ plan, busy, canRemind, canNote, onPdf,
     <td className="pr-2 text-right">{money(i.amountCents)}</td>
     <td className="pr-2">{day(i.issueDate)}{i.issuedEarly ? <span className="block text-xs text-foreground-500">issued early (credit)</span> : null}</td>
     <td className="pr-2">{day(i.payBy)}{i.payBy !== i.dueDate ? <span className="block text-xs text-foreground-500">was {day(i.dueDate)}</span> : null}</td>
-    <td className="pr-2"><Badge tone={INSTALMENT[i.status]?.tone ?? "muted"}>{INSTALMENT[i.status]?.label ?? i.status}</Badge>
+    {/* // rule-policy: technical overdue-part-paid OVERDUE-PART-PAID (client 2026-12-14): a display label only (overdue with any amount paid); no configurable value. */}
+    <td className="pr-2"><Badge tone={INSTALMENT[i.status]?.tone ?? "muted"}>{overdueLabel(i.status, INSTALMENT[i.status]?.label ?? i.status, i.paidCents)}</Badge>
       {i.excluded && i.excludeReason ? <span className="block text-xs">{i.excludeReason}{i.excludedBy ? ` · ${i.excludedBy}` : ""}</span> : null}</td>
     <td className="pr-2 font-mono text-xs">{i.invoiceNumber ?? "—"}</td>
     <td className="pr-2 text-right">{i.paidCents ? money(i.paidCents) : "—"}{i.creditedCents ? <span className="block text-xs text-foreground-500">credited {money(i.creditedCents)}</span> : null}</td>

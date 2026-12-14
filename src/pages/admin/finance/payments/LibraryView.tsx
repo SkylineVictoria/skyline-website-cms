@@ -122,7 +122,11 @@ export function PlanPanel({ id, roles, courses, fixedCourseId, onOpen, onClose, 
   }, [id, isNew]);
   useEffect(() => { void load(); }, [load]);
   useDataChanged(load); // LIVE-DATA: reload when data changes
-  const editable = Boolean((isNew || (plan && ["draft", "returned"].includes(plan.status))) && roles.admin);
+  // EDIT-ACTIVE-PLAN (owner 2026-12-14: "Save and activate should save it" on an active plan): an active plan (with no version in progress) is
+  // edited in place; Save and activate makes its next version with the changes and activates it (the old version stays on its student plans).
+  // rule-policy: technical edit-active-plan 2026-12-14 owner (EDIT-ACTIVE-PLAN): new_version + save + submit; the database checks each step; no configurable value.
+  const activeEdit = Boolean(plan && plan.status === "active" && !plan.newerDraft);
+  const editable = Boolean((isNew || activeEdit || (plan && ["draft", "returned", "pending_rto", "pending_ceo"].includes(plan.status))) && roles.admin);
   // an older plan with its balance first keeps showing it that way until it is edited (a save puts the balance last)
   const legacyFirst = !editable && plan?.balancePosition === "first" && (plan.calcMode ?? "amount") === "amount";
   const def = useMemo(() => defOf(form, customRows, legacyFirst), [form, customRows, legacyFirst]);
@@ -160,7 +164,8 @@ export function PlanPanel({ id, roles, courses, fixedCourseId, onOpen, onClose, 
   const save = async (submit: boolean) => {
     setSaving(true); setError(""); setNote("");
     try {
-      let p = await lib<LibraryPlan>("save", { id: isNew ? null : id, plan: def });
+      const target = activeEdit && plan ? (await lib<LibraryPlan>("new_version", { id: plan.id })).id : isNew ? null : id;
+      let p = await lib<LibraryPlan>("save", { id: target, plan: def });
       if (submit) p = await lib<LibraryPlan>("submit", { id: p.id });
       await after(p, submit ? "Saved and active: it is offered to students now." : "Saved as a draft.");
     } catch (e) { setError(errorText(e, "The plan could not be saved.")); } finally { setSaving(false); }
@@ -220,8 +225,8 @@ export function PlanPanel({ id, roles, courses, fixedCourseId, onOpen, onClose, 
         <ErrorBox text={error} />
         {note ? <p role="status" className="rounded border border-emerald-300 bg-emerald-50 p-2 text-sm text-emerald-900">{note}</p> : null}
         <div className="flex flex-wrap items-start gap-2" data-testid="library-actions">
-          {isNew || ["draft", "returned", "pending_rto", "pending_ceo"].includes(plan?.status ?? "") ? <>
-            <Button variant="outline" disabled={saving || !editable || Boolean(rowsWhy)} title={adminWhy ?? rowsWhy ?? undefined} onClick={() => void save(false)} data-testid="library-save">{saving ? "Saving…" : isNew ? "Create draft" : "Save draft"}</Button>
+          {isNew || activeEdit || ["draft", "returned", "pending_rto", "pending_ceo"].includes(plan?.status ?? "") ? <>
+            {activeEdit ? null : <Button variant="outline" disabled={saving || !editable || Boolean(rowsWhy)} title={adminWhy ?? rowsWhy ?? undefined} onClick={() => void save(false)} data-testid="library-save">{saving ? "Saving…" : isNew ? "Create draft" : "Save draft"}</Button>}
             <Button disabled={saving || !editable || Boolean(rowsWhy) || Boolean(preview?.errors.length)} title={adminWhy ?? rowsWhy ?? (preview?.errors.length ? "Fix the errors in the instalments first." : undefined)} onClick={() => void save(true)} data-testid="library-submit">Save and activate</Button>
           </> : null}
           {plan ? <>

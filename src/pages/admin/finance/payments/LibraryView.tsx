@@ -72,13 +72,13 @@ export default function LibraryView({ roles, fixedCourseId, compact = false }: {
 }
 
 /** total: the plan total as typed, or null while it follows the course's tuition fee. */
-interface Form { name: string; courseId: string; frequency: string; customDays: string; issueDays: string; total: string | null; totalReason: string;
+interface Form { name: string; courseId: string; frequency: string; customDays: string; total: string | null; totalReason: string;
   description: string; calcMode: CalcMode; basis: CalcBasis; amount: string; count: string; studyLoad: StudyLoad; commission: boolean }
 // rule-policy: technical plan-total-editable PLAN-TOTAL-EDITABLE (owner 2026-12-10): the plan total follows the course fee until it is typed; no configurable value.
-const emptyForm = (courseId = ""): Form => ({ name: "", courseId, frequency: "monthly", customDays: "", issueDays: "", total: null, totalReason: "",
+const emptyForm = (courseId = ""): Form => ({ name: "", courseId, frequency: "monthly", customDays: "", total: null, totalReason: "",
   description: "", calcMode: "amount", basis: "amount", amount: "", count: "", studyLoad: "both", commission: false });
 const formOf = (p: LibraryPlan): Form => ({ name: p.name, courseId: p.courseId ?? "", frequency: p.frequency ?? "monthly",
-  customDays: p.customDays != null ? String(p.customDays) : "", issueDays: p.issueDaysBefore != null ? String(p.issueDaysBefore) : "",
+  customDays: p.customDays != null ? String(p.customDays) : "",
   total: p.feeOverrideCents != null ? centsInput(p.feeOverrideCents) : null, totalReason: p.feeOverrideReason ?? "", description: p.description ?? "",
   calcMode: p.calcMode ?? "amount", basis: p.calcMode === "count" ? "count" : "amount", amount: centsInput(p.amountCents),
   count: p.instalmentCount != null ? String(p.instalmentCount) : p.instalments ? String(p.instalments) : "", studyLoad: p.studyLoad ?? "both",
@@ -89,7 +89,8 @@ const rowsOf = (p: LibraryPlan): PlanRow[] => (p.customRows ?? []).map((r) => ({
 const fromPreview = (r: PreviewRow): PlanRow => ({ ...emptyRow(r.dueDate, r.amountCents), key: `p-${r.seq}`, issueDate: r.issueDate, balance: r.balance,
   k: r.k ?? null, dueDays: r.k == null ? r.dueDays ?? null : null });
 const defOf = (f: Form, rows: PlanRow[], legacyFirst: boolean): LibraryDef => ({ name: f.name.trim(), courseId: f.courseId, frequency: f.frequency,
-  customDays: f.frequency === "custom" && f.customDays ? Number(f.customDays) : null, issueDaysBefore: f.issueDays.trim() === "" ? null : Number(f.issueDays),
+  // rule-policy: technical plan-issue-days PLAN-ISSUE-DAYS (client 2026-12-14): no per-plan issue days; every plan follows the Business Rules value finance.plan_issue_days_before.
+  customDays: f.frequency === "custom" && f.customDays ? Number(f.customDays) : null, issueDaysBefore: null,
   // a total equal to the course fee is no change (the database stores none and asks no reason)
   feeOverrideCents: f.total != null ? toCents(f.total) : null, feeOverrideReason: f.total != null ? f.totalReason.trim() : "", description: f.description.trim(),
   calcMode: f.calcMode, studyLoad: f.studyLoad, commissionEligible: f.commission,
@@ -139,8 +140,9 @@ export function PlanPanel({ id, roles, courses, fixedCourseId, onOpen, onClose, 
   // the rows: calculated by the database's preview, or (Custom) this form's own rows dated from the sample course start as you type
   const start = previewStart || preview?.startDate || "";
   const customDays = form.frequency === "custom" && form.customDays ? Number(form.customDays) : null;
-  const issueDays = form.issueDays.trim() !== "" && Number.isFinite(Number(form.issueDays)) ? Number(form.issueDays)
-    : preview?.rows[0] ? daysBetween(preview.rows[0].issueDate, preview.rows[0].dueDate) : 15;
+  // the issue days come from the Business Rules value (the database's preview); 15 until the preview has loaded
+  // rule-policy: technical plan-issue-days PLAN-ISSUE-DAYS (client 2026-12-14): 15 only dates the rows until the database preview (finance.plan_issue_days_before) loads; no configurable value.
+  const issueDays = preview?.rows[0] ? daysBetween(preview.rows[0].issueDate, preview.rows[0].dueDate) : 15;
   const rows = useMemo(() => (form.calcMode !== "custom" ? (preview?.rows ?? []).map(fromPreview) : customRows.map((r) => {
     const due = !start ? r.dueDate : r.k != null ? freqDate(start, form.frequency, customDays, r.k) : r.dueDays != null ? addDays(start, r.dueDays) : r.dueDate;
     return { ...r, dueDate: due, issueDate: due ? addDays(due, -issueDays) : "" };
@@ -201,7 +203,6 @@ export function PlanPanel({ id, roles, courses, fixedCourseId, onOpen, onClose, 
             <Field label="Frequency" required><Select value={form.frequency} onChange={(e) => set("frequency", e.target.value)} data-testid="library-frequency">
               {Object.entries(FREQUENCY).map(([v, l]) => <option key={v} value={v}>{l}</option>)}</Select></Field>
             {form.frequency === "custom" ? <Field label="Days between instalments" required><TextInput type="number" min={1} max={366} value={form.customDays} onChange={(e) => set("customDays", e.target.value)} /></Field> : null}
-            <Field label="Issue days before the due date" hint="Empty: the Business Rules value (finance.plan_issue_days_before, 15)."><TextInput type="number" min={0} max={120} value={form.issueDays} placeholder="15" onChange={(e) => set("issueDays", e.target.value)} /></Field>
             {totalDiffers ? <div className="space-y-2 sm:col-span-2" data-testid="library-total-differs">
               <p className="rounded border border-amber-300 bg-amber-50 px-3 py-2 text-sm text-amber-900">Course fee {centsToDollars(courseFee ?? 0)} · Plan total {centsToDollars(typedTotal ?? 0)} · Difference {difference > 0 ? "+" : difference < 0 ? "-" : ""}{centsToDollars(Math.abs(difference))}</p>
               {/* // rule-policy: technical plan-total-editable PLAN-TOTAL-EDITABLE (owner 2026-12-10): a different total needs a reason, checked by the database; no configurable value. */}

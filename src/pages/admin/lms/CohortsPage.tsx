@@ -23,6 +23,7 @@ import BatchStudentsDialog from "@/pages/admin/lms/BatchStudentsDialog";
 import CohortStudentSearch, { type SearchBatch } from "@/pages/admin/lms/CohortStudentSearch";
 import SessionPlanner from "@/pages/admin/lms/SessionPlanner";
 import EnrolInBatch from "@/pages/admin/components/EnrolInBatch";
+import NewRegularBatchDrawer, { type MasterStart } from "@/pages/admin/lms/NewRegularBatchDrawer";
 import Drawer from "@/components/ui/Drawer";
 import { HoldBadge, loadRcClasses } from "@/pages/admin/lib/tentative";
 import ChangeBatch from "@/pages/admin/lms/ChangeBatch";
@@ -514,6 +515,9 @@ export default function CohortsPage({ focusBatch, embedded }: { focusBatch?: str
   // student will be assigned this schedule"): the Regular batch card has the button; with one student it opens Add to batch at Confirm
   // (the batch's week, units and PreReq), with more the student is picked first.
   // rule-policy: technical assign-on-batch 2026-12-11 owner (ASSIGN-ON-BATCH): the existing Add to batch steps from the batch card; no configurable value.
+  // REGULAR-NAMES-MANUAL (owner 2026-12-15): "+ Regular batch" makes a Regular batch by hand on the master calendar.
+  // rule-policy: technical regular-names-manual 2026-12-15 owner (REGULAR-NAMES-MANUAL): drawer state only; no configurable value.
+  const [newReg, setNewReg] = useState<{ groupId: string; courseId: string; cal: "coe" | "voe"; nextName: string; first: boolean; starts: MasterStart[]; beside?: { name: string; start: string | null; end: string | null } } | null>(null);
   const [quick, setQuick] = useState<{ batchId: string; batchName: string; courseId: string; cal: "coe" | "voe"; studentId: string | null } | null>(null);
   const quickList = (courseId: string, cal: "coe" | "voe") => (enrolOpts?.students ?? []).filter((x) => x.courses.includes(courseId)
     && (x.chosen?.[courseId]?.calendar ?? x.calendar) === cal && !x.missing.length);
@@ -631,6 +635,18 @@ export default function CohortsPage({ focusBatch, embedded }: { focusBatch?: str
             {/* // rule-policy: technical batch-at-first-student 2026-12-11 owner (BATCH-AT-FIRST-STUDENT): the next batch comes with the next student; no configurable value. */}
             {canManage && g && hasRegular && !freeSeats.length && quickList(courseId, cal).length ? <button type="button" onClick={() => setAddBatchFor(g.id)} data-testid="add-batch" title="Every Regular batch is full: assign the next student and their batch is made"
               className="rounded-md bg-primary-600 px-2 py-0.5 text-[11px] font-semibold normal-case text-white hover:bg-primary-700">Add batch</button> : null}
+            {/* // rule-policy: technical regular-names-manual 2026-12-15 owner (REGULAR-NAMES-MANUAL): a Regular batch made by hand on the master calendar; no configurable value. */}
+            {canManage && g ? <button type="button" data-testid="new-regular-batch" title="Make a Regular batch now, before any student: dates from the master calendar, you pick the time, trainer and room"
+              onClick={() => {
+                const regs = lines.filter((l) => l.c && l.c.type === "regular");
+                const first = batchOf(g, "regular");
+                const today = new Date().toISOString().slice(0, 10);
+                const side = enrolOpts?.sides.find((x) => x.courseId === courseId && x.calendar === cal);
+                setNewReg({ groupId: g.id, courseId, cal, nextName: `R${regs.length + 1} (Regular)`, first: !first,
+                  starts: (side?.regularStarts ?? []).filter((x) => x.date >= today).map((x) => ({ date: x.date, end: x.end, units: x.units })),
+                  beside: first ? { name: first.name || "R1 (Regular)", start: first.start ?? null, end: first.end ?? null } : undefined });
+              }}
+              className="rounded-md border border-primary-300 bg-white px-2 py-0.5 text-[11px] font-semibold normal-case text-primary-700 hover:bg-primary-50"><i className="ri-add-line" aria-hidden="true" />Regular batch</button> : null}
             {foldBtn("batches")}</span></div>
         {g ? (() => {
           // rule-policy: technical batch-deactivate 2026-12-06 owner (BATCH-DEACTIVATE): Active hides deactivated and finished batches; All shows them. No configurable value.
@@ -667,7 +683,7 @@ export default function CohortsPage({ focusBatch, embedded }: { focusBatch?: str
             <button type="button" aria-current={item === c.id ? "true" : undefined} onClick={() => setPickItem((m) => ({ ...m, [g.id]: c.id }))}
               className={`flex w-full items-center gap-2 rounded-lg px-3 py-2.5 text-left ${item === c.id ? (cal === "coe" ? "bg-primary-50 ring-1 ring-primary-200" : "bg-sky-50 ring-1 ring-sky-200") : "hover:bg-background-100"} ${inactive[c.id] ? "opacity-60" : ""}`}>
               <span className="min-w-0 flex-1">
-                <span className="flex items-center justify-between gap-2"><span className="truncate text-sm font-semibold text-foreground-950">{kind}{c.type !== "regular" && c.unitCode ? ` · ${c.unitCode}` : ""}</span>
+                <span className="flex items-center justify-between gap-2"><span className="truncate text-sm font-semibold text-foreground-950">{c.type === "regular" && c.name ? c.name : kind}{c.type !== "regular" && c.unitCode ? ` · ${c.unitCode}` : ""}</span>
                   {/* // rule-policy: technical batch-deactivate 2026-12-06 owner (BATCH-DEACTIVATE): room for the status drop-down; layout only. */}
                   {canManage && !endedCatchUp(c) ? <span className="w-[104px] shrink-0" aria-hidden="true" /> : <span className="mr-7"><StatusChip students={studentsOf(c)} held={!!inactive[c.id]} ended={endedCatchUp(c)} /></span>}</span>
                 <span className="flex items-center gap-1.5 text-xs text-foreground-500">{c.start ? fmt(c.start) : "—"} – {c.end ? fmt(c.end) : "—"}{c.id in hold ? <HoldBadge tentative={hold[c.id]} /> : null}</span>
@@ -686,7 +702,7 @@ export default function CohortsPage({ focusBatch, embedded }: { focusBatch?: str
                     className="cursor-pointer text-primary-700 underline decoration-dotted underline-offset-2 hover:text-primary-900">
                     <i className="ri-team-line mr-0.5" aria-hidden="true" />{c.type === "catch_up" ? `${c.members} student${c.members === 1 ? "" : "s"}` : seatText(c.id, c.members)}</span>
                     : c.type === "catch_up" ? "0 students" : seatText(c.id, c.members)}</span>
-                {c.name ? <span className="block truncate text-[11px] text-foreground-500">{c.name}</span> : null}
+                {c.name && c.type !== "regular" ? <span className="block truncate text-[11px] text-foreground-500">{c.name}</span> : null}
                 <span className="block text-[11px] text-foreground-400" data-testid="batch-follows">{follows === "Its own dates" ? "Its own dates" : ownCal[c.id] ? "Own calendar" : `Follows ${follows}`}</span></span>
               <i className="ri-arrow-right-s-line text-foreground-400" aria-hidden="true" />
             </button>
@@ -1061,6 +1077,8 @@ export default function CohortsPage({ focusBatch, embedded }: { focusBatch?: str
       {deliveryOf ? <Drawer title={`Classes delivered · ${deliveryOf.title}`} onClose={() => setDeliveryOf(null)} testId="batch-delivery-drawer">
         <BatchDelivery batchId={deliveryOf.id} /></Drawer> : null}
       {studentsOf ? <BatchStudentsDialog batchId={studentsOf.id} title={studentsOf.title} onClose={() => { setStudentsOf(null); void load(); }} /> : null}
+      {newReg ? <NewRegularBatchDrawer {...newReg} onClose={() => setNewReg(null)}
+        onMade={(name) => { setNewReg(null); setNotice(`${name} was made on the master calendar with its trainer and room. Assign students to it from its card.`); void load(); }} /> : null}
       {quick && !quick.studentId ? <Drawer title={`Assign to ${quick.batchName}`} onClose={() => setQuick(null)} testId="batch-assign-pick">
         <p className="mb-2 text-sm text-foreground-700">Pick the student. The next window shows the schedule they will be assigned; Confirm places them.</p>
         <ul className="space-y-1.5">{quickList(quick.courseId, quick.cal).map((st) => <li key={st.studentId}>

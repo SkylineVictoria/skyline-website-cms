@@ -11478,5 +11478,15 @@
       "5e2d2c9e6057a58f4f228965f0b40a0cdf24f559cb4cbe9490215b1c6b802313",
       "5bc9f0e5f5068d4492f990938bb0ac8202b39a9d34fc144b061a66f235eabc03"
     ]
+  },
+  {
+    "type": "technical",
+    "id": "easy-reschedule",
+    "reason": "EASY-RESCHEDULE: display of class_reschedule_free",
+    "fingerprints": [
+      "8cedf57e88138eba3050b9d074556ceeb3e7d6b3e51abd17efbf95438745e6c2",
+      "7b83f9942ab4003e7d03000e32284770995566e48e05384e00c02a9ba816c604",
+      "3c8c320a1e379365ba4951ce5633bd5de0331a297891fa945b2645fcdf68d484"
+    ]
   }
 ]

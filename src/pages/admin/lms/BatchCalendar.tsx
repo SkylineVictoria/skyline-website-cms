@@ -133,7 +133,6 @@ export function RescheduleDrawer({ batch, cls, scope: scope0, date0, rooms, staf
   // the block picked (its own first); tap a day with both free to move the class there. From this class on: the weekdays the same way.
   // rule-policy: technical own-pair-month 2026-12-15 owner (OWN-PAIR-MONTH): display of class_reschedule_free; the save's own checks decide; no configurable value.
   const [ym, setYm] = useState((date0 ?? own.date).slice(0, 7));
-  const [vb, setVb] = useState(blkOfT(own.start));
   const [wd, setWd] = useState(0); const [blk, setBlk] = useState(-1);
   // RESCHEDULE-BLOCKS (owner 2026-12-15: "its not right"): the class's own unit dates (from tomorrow) are the window; the free Morning /
   // Afternoon / Evening blocks are read for the month shown (This class only) or 62 days from the class (From this class on), from
@@ -231,17 +230,26 @@ export function RescheduleDrawer({ batch, cls, scope: scope0, date0, rooms, staf
     <select className={inp} value={v} onChange={(e) => set(e.target.value)}>{ids.length ? null : <option value="">None free</option>}
       {ids.map((id) => <option key={id} value={id}>{nameOf(list, id)}</option>)}</select></label>;
   const inWin = (d: string) => d >= win.from && d <= win.to;
-  const roomTag = (n: string | null) => (n ?? "").replace(/^room\s*/i, "").slice(0, 6) || "Room";
-  const pill = (ok: boolean, tag: string, who: string) => <span title={`${who}: ${ok ? "free" : "busy"}`}
-    className={`rounded border px-1 text-[10px] font-bold leading-tight ${ok ? "border-emerald-300 bg-emerald-100 text-emerald-800" : "border-red-300 bg-red-100 text-red-700"}`}>{tag}</span>;
-  const pills = (trOk: boolean, rmOk: boolean) => <span className="mt-auto flex flex-wrap gap-0.5 pt-0.5">
-    {own.trainer ? pill(trOk, initials(cls.trainer) || "T", cls.trainer ?? "Its trainer") : null}{own.room ? pill(rmOk, roomTag(cls.room), cls.room ?? "Its room") : null}</span>;
-  const blockPick = <div className="flex flex-wrap items-center gap-2 text-xs"><span className="font-semibold text-foreground-700">Free at</span>
-    <div className="inline-flex overflow-hidden rounded-md border border-background-300">{BLK_NAMES.map((label, i) => <button key={label} type="button" aria-pressed={vb === i} onClick={() => setVb(i)}
-      className={`px-2 py-1 text-[11px] font-semibold ${vb === i ? "bg-primary-600 text-white" : "bg-white text-foreground-700 hover:bg-background-100"}`}>{label} <span className="font-normal">{BLOCKS[i].time}</span></button>)}</div>
-    <span className="inline-flex items-center gap-1"><span className="h-2.5 w-2.5 rounded-sm border border-emerald-300 bg-emerald-100" aria-hidden="true" />Free</span>
-    <span className="inline-flex items-center gap-1"><span className="h-2.5 w-2.5 rounded-sm border border-red-300 bg-red-100" aria-hidden="true" />Busy</span></div>;
+  // EASY-RESCHEDULE (owner 2026-12-15: "not understanding how do i reschedule properly"): no hidden "Free at" switch: every day shows its
+  // three times (9am / 1pm / 5pm), green = the class's own trainer and room are both free then (tap to pick), grey = busy (hover says who);
+  // numbered steps: 1 pick a new day and time, 2 why, 3 Save.
+  // rule-policy: technical easy-reschedule 2026-12-15 owner (EASY-RESCHEDULE): display of class_reschedule_free; the save's own checks decide; no configurable value.
+  const who = `${cls.trainer ?? "its trainer"} and ${cls.room ?? "its room"}`;
+  const busyWho = (trOk: boolean, rmOk: boolean) => [!trOk && own.trainer ? cls.trainer ?? "Its trainer" : "", !rmOk && own.room ? cls.room ?? "Its room" : ""].filter(Boolean).join(" and ") || "Not available";
+  const chip = (label: string, state: "free" | "busy" | "now" | "on", title: string, onPick?: () => void) => {
+    const look = state === "on" ? "border-primary-600 bg-primary-600 text-white" : state === "now" ? "border-foreground-700 bg-foreground-700 text-white"
+      : state === "free" ? "border-emerald-500 bg-emerald-500 text-white hover:bg-emerald-600" : "border-background-200 bg-background-100 text-foreground-300";
+    return onPick && (state === "free" || state === "on") ? <button key={label} type="button" onClick={onPick} title={title} data-testid="bd-own-time" className={`block w-full rounded border px-0.5 text-[10px] font-bold leading-4 ${look}`}>{label}</button>
+      : <span key={label} title={title} className={`block w-full rounded border px-0.5 text-center text-[10px] font-semibold leading-4 ${look}`}>{state === "now" ? "Now" : label}</span>;
+  };
+  const T3 = ["9am", "1pm", "5pm"];
   const monthDays: string[] = []; for (let d = mStart; d <= mEnd; d = addDays(d, 1)) monthDays.push(d);
+  const step = (n: number, t: string) => <p className="flex items-center gap-1.5 text-xs font-semibold text-foreground-800"><span className="flex h-5 w-5 items-center justify-center rounded-full bg-primary-600 text-[11px] text-white">{n}</span>{t}</p>;
+  const key3 = <p className="flex flex-wrap items-center gap-x-3 gap-y-1 text-[11px] text-foreground-600">
+    <span className="inline-flex items-center gap-1"><span className="h-3 w-5 rounded bg-emerald-500" aria-hidden="true" />free: tap it</span>
+    <span className="inline-flex items-center gap-1"><span className="h-3 w-5 rounded border border-background-200 bg-background-100" aria-hidden="true" />busy</span>
+    <span className="inline-flex items-center gap-1"><span className="h-3 w-5 rounded bg-foreground-700" aria-hidden="true" />where it is now</span>
+    <span className="inline-flex items-center gap-1"><span className="h-3 w-5 rounded bg-primary-600" aria-hidden="true" />your pick</span></p>;
   const monthView = <div className="rounded-lg border border-background-200 bg-white p-2" data-testid="bd-own-month">
     <div className="mb-1 flex items-center justify-between">
       <button type="button" className={btn} aria-label="Previous month" disabled={mFirst <= win.from.slice(0, 7) + "-01"} onClick={() => setYm(addDays(mFirst, -1).slice(0, 7))}><i className="ri-arrow-left-s-line" aria-hidden="true" /></button>
@@ -249,39 +257,41 @@ export function RescheduleDrawer({ batch, cls, scope: scope0, date0, rooms, staf
       <button type="button" className={btn} aria-label="Next month" disabled={mLast >= win.to} onClick={() => setYm(addDays(mLast, 1).slice(0, 7))}><i className="ri-arrow-right-s-line" aria-hidden="true" /></button></div>
     <div className="grid grid-cols-7 gap-1">
       {[1, 2, 3, 4, 5, 6, 7].map((w) => <p key={w} className="pb-0.5 text-center text-[10px] font-semibold uppercase tracking-wide text-foreground-500">{DAYS[w]}</p>)}
-      {monthDays.map((d) => { const inM = d.startsWith(ym), x = (byDate.get(d) ?? []).find((y) => blkOfT(y.start) === vb);
-        const trOk = !!x && (!own.trainer || x.trainers.includes(own.trainer)), rmOk = !!x && (!own.room || x.rooms.includes(own.room));
-        const now = d === own.date, on = changedOnce && d === date && !!x && x.start === start, can = inM && inWin(d) && !now && trOk && rmOk;
-        const base = "flex min-h-[3.5rem] min-w-0 flex-col rounded-lg border p-1 text-left";
-        if (!inM || !inWin(d)) return <div key={d} className={`${base} border-transparent bg-background-50 ${inM ? "" : "opacity-40"}`}><span className="text-[10px] text-foreground-400">{Number(d.slice(8))}</span></div>;
-        const body = <><span className="flex items-center justify-between text-[10px] font-semibold text-foreground-700">{Number(d.slice(8))}{now ? <span className="rounded bg-foreground-700 px-1 text-[9px] text-white">Now</span> : on ? <span className="rounded bg-primary-600 px-1 text-[9px] text-white">New</span> : null}</span>
-          {now ? null : pills(trOk, rmOk)}</>;
-        return can ? <button key={d} type="button" onClick={() => pickBlock(d, x!)} data-testid="bd-own-day" title={`${fmt(d)} ${BLK_NAMES[vb]}: free`}
-          className={`${base} ${on ? "border-primary-500 bg-primary-50 ring-2 ring-primary-300" : "border-background-200 bg-white hover:border-emerald-400 hover:bg-emerald-50"}`}>{body}</button>
-          : <div key={d} title={now ? "Where the class is now" : `${fmt(d)} ${BLK_NAMES[vb]}: busy`} className={`${base} ${now ? "border-foreground-300 bg-background-100" : "border-background-100 bg-white"}`}>{body}</div>; })}
+      {monthDays.map((d) => { const inM = d.startsWith(ym);
+        if (!inM || !inWin(d)) return <div key={d} className={`min-h-[4.25rem] rounded-lg bg-background-50 p-1 ${inM ? "" : "opacity-40"}`}><span className="text-[10px] text-foreground-400">{Number(d.slice(8))}</span></div>;
+        return <div key={d} className="flex min-h-[4.25rem] min-w-0 flex-col gap-0.5 rounded-lg border border-background-200 bg-white p-1">
+          <span className="text-[10px] font-semibold text-foreground-700">{Number(d.slice(8))}</span>
+          {[0, 1, 2].map((b) => { const x = (byDate.get(d) ?? []).find((y) => blkOfT(y.start) === b);
+            const trOk = !!x && (!own.trainer || x.trainers.includes(own.trainer)), rmOk = !!x && (!own.room || x.rooms.includes(own.room));
+            const now = d === own.date && blkOfT(own.start) === b, on = changedOnce && d === date && !!x && x.start === start;
+            return chip(T3[b], now ? "now" : on ? "on" : trOk && rmOk ? "free" : "busy",
+              now ? "Where the class is now" : trOk && rmOk ? `${fmt(d)} ${BLK_NAMES[b]}: ${who} free — tap to move it here` : `${fmt(d)} ${BLK_NAMES[b]}: ${busyWho(trOk, rmOk)} busy`,
+              x && trOk && rmOk && !now ? () => pickBlock(d, x) : undefined); })}
+        </div>; })}
     </div>
-    <p className="mt-1 text-[11px] text-foreground-600">{cls.trainer ?? "Its trainer"} and {cls.room ?? "its room"} at the time picked: tap a day with both green to move the class there.</p>
   </div>;
   const weeklyView = <div className="rounded-lg border border-background-200 bg-white p-2" data-testid="bd-own-weekly">
-    <div className="grid grid-cols-7 gap-1">{[1, 2, 3, 4, 5, 6, 7].map((w) => { const x = weeklyAt(w, vb);
-      const trOk = !!x && x.trWeeks === x.all, rmOk = !!x && x.roomWeeks === x.all, now = isoDow(own.date) === w && blkOfT(own.start) === vb, on = wd === w && blk === vb && !!x;
-      const can = !!x && !now && trOk && rmOk, base = "flex min-h-[3.5rem] min-w-0 flex-col rounded-lg border p-1 text-left";
-      const body = <><span className="flex items-center justify-between text-[11px] font-semibold text-foreground-800">{DAYS[w]}{now ? <span className="rounded bg-foreground-700 px-1 text-[9px] text-white">Now</span> : on ? <span className="rounded bg-primary-600 px-1 text-[9px] text-white">New</span> : null}</span>
-        {now ? null : pills(trOk, rmOk)}</>;
-      return can ? <button key={w} type="button" onClick={() => { setWd(w); setBlk(vb); pickWeekly(x!); setOther(false); }} data-testid="bd-own-weekday" title={`Every ${DAYS[w]} ${BLK_NAMES[vb]}: free every week`}
-        className={`${base} ${on ? "border-primary-500 bg-primary-50 ring-2 ring-primary-300" : "border-background-200 bg-white hover:border-emerald-400 hover:bg-emerald-50"}`}>{body}</button>
-        : <div key={w} title={now ? "Its weekly class now" : x ? `Busy in ${x.all - Math.min(x.trWeeks, x.roomWeeks)} of ${x.all} weeks` : "Busy"} className={`${base} ${now ? "border-foreground-300 bg-background-100" : "border-background-100 bg-white"}`}>{body}</div>; })}</div>
-    <p className="mt-1 text-[11px] text-foreground-600">Every week from {dayShort(cls.date)}: green = {cls.trainer ?? "its trainer"} / {cls.room ?? "its room"} free every week. Tap a weekday with both green.</p>
+    <div className="grid grid-cols-7 gap-1">{[1, 2, 3, 4, 5, 6, 7].map((w) => <div key={w} className="flex min-w-0 flex-col gap-0.5 rounded-lg border border-background-200 p-1">
+      <span className="text-center text-[11px] font-semibold text-foreground-800">{DAYS[w]}</span>
+      {[0, 1, 2].map((b) => { const x = weeklyAt(w, b), trOk = !!x && x.trWeeks === x.all, rmOk = !!x && x.roomWeeks === x.all;
+        const now = isoDow(own.date) === w && blkOfT(own.start) === b && !(wd === w && blk === b), on = wd === w && blk === b && !!x;
+        return chip(T3[b], now ? "now" : on ? "on" : trOk && rmOk ? "free" : "busy",
+          now ? "Its weekly class now" : trOk && rmOk ? `Every ${DAYS[w]} ${BLK_NAMES[b]}: ${who} free every week — tap to move it here` : x ? `Every ${DAYS[w]} ${BLK_NAMES[b]}: busy in ${x.all - Math.min(x.trWeeks, x.roomWeeks)} of ${x.all} weeks` : `Every ${DAYS[w]} ${BLK_NAMES[b]}: busy`,
+          x && trOk && rmOk && !now ? () => { setWd(w); setBlk(b); pickWeekly(x); setOther(false); } : undefined); })}
+    </div>)}</div>
   </div>;
+  const missing = busy ? "" : scope === "once" ? (!changedOnce ? "Pick a new day and time (step 1)." : warn === null ? "Checking…" : warn.length && !override ? "Clash: tick Override or pick another time." : !reason.trim() ? "Say why (step 2)." : "")
+    : !wSel ? "Pick a new weekday and time (step 1)." : !reason.trim() ? "Say why (step 2)." : "";
   return <Modal open title="Reschedule" width="max-w-xl" onClose={onClose} footer={<div className="flex flex-wrap justify-end gap-2">
     <button type="button" className={btn} onClick={onClose}>Cancel</button>
-    <button type="button" className={primary} disabled={!canSave} onClick={() => void save()} data-testid="bd-resched-save">{busy ? "Saving…" : "Save"}</button></div>}>
+    {missing ? <span className="mr-auto self-center text-xs text-foreground-500">{missing}</span> : null}
+    <button type="button" className={primary} disabled={!canSave} onClick={() => void save()} data-testid="bd-resched-save">{busy ? "Saving…" : "3. Save"}</button></div>}>
     <div className="space-y-3 text-sm" data-testid="bd-resched">
       <p className="text-xs text-foreground-600"><b className="text-foreground-900">{fmt(cls.date)} · {clk(cls.start)}–{clk(cls.end)}</b>{cls.unit ? ` · ${cls.unit}` : ""} · {cls.room ?? "No room"} · {cls.trainer ?? "No trainer"}</p>
       <div className="flex flex-col gap-1.5 sm:flex-row" role="radiogroup" aria-label="What changes">
         {radio("once", "This class only", "Pick a free day")}{radio("from", "From this class on", `Every week from ${dayShort(cls.date)}`)}</div>
       {slots === null ? <p className="text-xs text-foreground-500">Reading the free days…</p> : scope === "once" ? <>
-        {blockPick}{monthView}
+        {step(1, `Pick a new day and time (${who} both free)`)}{key3}{monthView}
         {!slots.length ? <p className="text-xs text-amber-800">Nothing free this month within the unit&rsquo;s dates: try another month.</p> : null}
         {changedOnce && slot ? <>
           <p className="rounded-md bg-primary-50 px-2.5 py-1.5 text-xs text-primary-950">Now {fmt(own.date)} {clk(own.start)} <i className="ri-arrow-right-line mx-1" aria-hidden="true" /><b>{fmt(date)} {clk(start)}–{clk(end)}</b> · {nameOf(staff, trainer)} · {nameOf(rooms, room)}</p>
@@ -293,7 +303,7 @@ export function RescheduleDrawer({ batch, cls, scope: scope0, date0, rooms, staf
           <label className="flex items-start gap-2 text-xs text-foreground-700"><input type="checkbox" className="mt-0.5" checked={notify} onChange={(e) => setNotify(e.target.checked)} />Tell the students (kept with the change)</label>
         </> : null}
       </> : <>
-        {blockPick}{weeklyView}
+        {step(1, `Pick a new weekday and time (${who} free every week)`)}{key3}{weeklyView}
         {wSel ? <p className="rounded-md bg-primary-50 px-2.5 py-1.5 text-xs text-primary-950">Every {DAYS[isoDow(own.date)]} {clk(own.start)} <i className="ri-arrow-right-line mx-1" aria-hidden="true" /><b>every {DAYS[wd]} {clk(start)}–{clk(end)}</b> · {nameOf(staff, trainer)} · {nameOf(rooms, room)}</p> : null}
         {wSel ? (other ? <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">{picks("Trainer", staff, wSel.trainers, trainer, setTrainer)}{picks("Room", rooms, wSel.rooms, room, setRoom)}</div>
           : <button type="button" className="text-xs font-semibold text-primary-700 hover:underline" onClick={() => setOther(true)}>Use another trainer or room</button>) : null}
@@ -301,7 +311,8 @@ export function RescheduleDrawer({ batch, cls, scope: scope0, date0, rooms, staf
         {wSel ? <p className="text-xs text-foreground-600">The database checks rooms, trainers, students, holidays and unit dates when you save; a class on a holiday or break stays where it is.</p> : null}
       </>}
       {error ? <p role="alert" className="rounded-md border border-red-200 bg-red-50 px-3 py-2 text-red-800">{error}</p> : null}
-      <label className="block text-xs font-semibold text-foreground-700">Reason (required, kept in the log)<input className={inp} value={reason} maxLength={500} onChange={(e) => setReason(e.target.value)} data-testid="bd-resched-reason" /></label>
+      {step(2, "Why (kept in the log)")}
+      <ReasonPick reason={reason} setReason={setReason} />
     </div>
   </Modal>;
 }

@@ -3,6 +3,7 @@
 // student is placed in (active allocations), and a batch opens on the Cohorts page with one click. Read only; the database decides what staff see.
 // rule-policy: technical cohort-student-search 2026-12-04 owner (COHORT-STUDENT-SEARCH): search and links only; no configurable value.
 import { useEffect, useState } from "react";
+import { createPortal } from "react-dom";
 import { supabase } from "@/pages/admin/lib/supabase";
 import { listQualifications, type QualificationRow } from "@/lib/qualification";
 
@@ -50,13 +51,23 @@ export default function CohortStudentSearch({ batches, onOpen }: { batches: Sear
     return () => { live = false; window.clearTimeout(t); };
   }, [query, batches]);
 
-  return <section className="rounded-xl border border-background-200 bg-background-50 p-3 shadow-sm" data-testid="cohort-student-search">
+  // HEADER-SLOT (owner 2026-12-15: "move up"): in the admin top bar when it has the slot (results drop down under it); else its own card.
+  // rule-policy: technical cohort-student-search 2026-12-15 owner (HEADER-SLOT): placement only; no configurable value.
+  const [slot, setSlot] = useState<HTMLElement | null>(null);
+  useEffect(() => { setSlot(document.getElementById("admin-header-slot")); }, []);
+  const top = !!slot && window.matchMedia("(min-width: 768px)").matches;
+  const box = <section className={top ? "relative" : "rounded-xl border border-background-200 bg-background-50 p-3 shadow-sm"} data-testid="cohort-student-search">
     <label className="relative block">
       <span className="sr-only">Find a student</span>
       <i className="ri-search-line pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-foreground-500" aria-hidden="true" />
       <input type="search" value={query} onChange={(e) => setQuery(e.target.value)} placeholder="Find a student by name, student number or course…"
-        className="w-full rounded-lg border border-background-300 bg-white py-2 pl-9 pr-3 text-sm focus:border-primary-500 focus:outline-none focus:ring-2 focus:ring-primary-400/40" />
+        className={`w-full rounded-lg border border-background-300 bg-white ${top ? "py-1.5" : "py-2"} pl-9 pr-3 text-sm focus:border-primary-500 focus:outline-none focus:ring-2 focus:ring-primary-400/40`} />
     </label>
+    {top && (busy || error || hits) ? <div className="absolute left-0 right-0 top-full z-50 mt-1 max-h-[70vh] overflow-y-auto rounded-lg border border-background-200 bg-background-50 p-2 shadow-xl">{results()}</div> : top ? null : results()}
+  </section>;
+  return top && slot ? createPortal(box, slot) : box;
+  function results() {
+    return <>
     {busy ? <p className="mt-2 text-xs text-foreground-500">Searching…</p> : null}
     {error ? <p role="alert" className="mt-2 text-sm text-red-700">{error}</p> : null}
     {hits && !busy ? (hits.length ? <ul className="mt-2 divide-y divide-background-200 overflow-hidden rounded-lg border border-background-200 bg-white">
@@ -73,5 +84,6 @@ export default function CohortStudentSearch({ batches, onOpen }: { batches: Sear
         </span>
       </li>)}
     </ul> : <p className="mt-2 text-sm text-foreground-500">No student matches “{query.trim()}”.</p>) : null}
-  </section>;
+    </>;
+  }
 }

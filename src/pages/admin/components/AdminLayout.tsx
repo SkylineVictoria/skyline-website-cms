@@ -145,6 +145,8 @@ export default function AdminLayout() {
                 <span>{data.settings.shortName} content management</span>
               </div>
             </div>
+            {/* HEADER-SLOT (owner 2026-12-15: "move up"): a page may put its search here (Cohorts: find a student), so its content starts higher. */}
+            <div id="admin-header-slot" className="mx-3 hidden min-w-0 max-w-xl flex-1 md:block" />
 
             <div className="relative flex items-center gap-2">
               {user.role === "Admin" ? <><ManageRulesLink /><CommPopup /></> : null}

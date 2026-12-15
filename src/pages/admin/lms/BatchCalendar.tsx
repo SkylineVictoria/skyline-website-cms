@@ -114,35 +114,39 @@ export function ClassMonth({ classes, type, today, can, picked, onPick, onDropDa
 type FreeSlot = { date: string; start: string; end: string; rooms: string[]; trainers: string[] };
 const blkOfT = (t: string) => { const h = Number(t.slice(0, 2)); return h < 12 ? 0 : h < 17 ? 1 : 2; };
 const BLK_NAMES = ["Morning", "Afternoon", "Evening"];
-const monthKey = (d: string) => d.slice(0, 7);
-const monthAdd = (ym: string, n: number) => { const [y, m] = ym.split("-").map(Number); const x = new Date(Date.UTC(y, m - 1 + n, 1)); return x.toISOString().slice(0, 7); };
-const monthDays = (ym: string) => { const [y, m] = ym.split("-").map(Number); const first = new Date(Date.UTC(y, m - 1, 1)); const lead = (first.getUTCDay() + 6) % 7;
-  const n = new Date(Date.UTC(y, m, 0)).getUTCDate(); const out: (string | null)[] = Array.from({ length: lead }, () => null);
-  for (let i = 1; i <= n; i++) out.push(`${ym}-${String(i).padStart(2, "0")}`); while (out.length % 7) out.push(null); return out; };
+const mondayOf = (d: string) => addDays(d.slice(0, 10), 1 - isoDow(d.slice(0, 10)));
 const common = (lists: string[][]) => lists.length ? lists.reduce((a, l) => a.filter((x) => l.includes(x))) : [];
 
 export function RescheduleDrawer({ batch, cls, scope: scope0, date0, rooms, staff, onClose, onDone }: { batch: BatchView; cls: BatchClass; scope: Scope; date0?: string;
   rooms: Pick[]; staff: Pick[]; onClose: () => void; onDone: (m: string) => void; onFromHere?: (sessionId: string) => void }) {
   const [scope, setScope] = useState<"once" | "from">(scope0 === "from" ? "from" : "once");
-  const [slots, setSlots] = useState<FreeSlot[] | null>(null);
-  const [win, setWin] = useState<{ from: string; to: string } | null>(null);
-  useEffect(() => {
-    let live = true; setSlots(null);
-    void supabase.rpc("class_reschedule_slots", { p_session: cls.id }).then(({ data, error: e }) => {
-      if (!live) return;
-      if (e) { setError(e.message); setSlots([]); return; }
-      const r = (data ?? {}) as { from?: string; to?: string; slots?: FreeSlot[] };
-      setSlots(r.slots ?? []); // the database reads 62 days from the window's start at most: show the same span
-      if (r.from && r.to) { const f = r.from.slice(0, 10), t = r.to.slice(0, 10), cap = addDays(f, 61); setWin({ from: f, to: t < cap ? t : cap }); } else setWin(null);
-    });
-    return () => { live = false; };
-  }, [cls.id]);
   const own = { date: cls.date.slice(0, 10), start: hm(cls.start), end: hm(cls.end), room: cls.roomId ?? "", trainer: cls.trainerId ?? "" };
   const [date, setDate] = useState(date0 ?? own.date);
   const [start, setStart] = useState(own.start); const [end, setEnd] = useState(own.end);
   const [room, setRoom] = useState(own.room); const [trainer, setTrainer] = useState(own.trainer);
-  const [month, setMonth] = useState(monthKey(date0 ?? own.date));
+  const [week, setWeek] = useState(mondayOf(date0 ?? own.date));
   const [wd, setWd] = useState(0); const [blk, setBlk] = useState(-1);
+  // RESCHEDULE-BLOCKS (owner 2026-12-15: "its not right"): the class's own unit dates (from tomorrow) are the window; the free Morning /
+  // Afternoon / Evening blocks are read for the month shown (This class only) or 62 days from the class (From this class on), from
+  // class_reschedule_free (class_reschedule_slots' checks at 9am, 1pm, 5pm).
+  const unitOf = batch.units.find((u) => u.id === cls.unitBatchId) ?? null;
+  const tomorrow = addDays(batch.today, 1);
+  const win = useMemo(() => { const f = unitOf?.start ?? addDays(own.date, -28), t = unitOf?.end ?? addDays(own.date, 28);
+    return { from: f > tomorrow ? f : tomorrow, to: t }; }, [unitOf?.start, unitOf?.end, own.date, tomorrow]);
+  const q = scope === "once"
+    ? (() => { const wf = week, wt = addDays(week, 6); return { from: wf > win.from ? wf : win.from, to: wt < win.to ? wt : win.to }; })()
+    : { from: own.date > tomorrow ? own.date : tomorrow, to: addDays(own.date > tomorrow ? own.date : tomorrow, 61) };
+  const [slots, setSlots] = useState<FreeSlot[] | null>(null);
+  useEffect(() => {
+    let live = true; setSlots(null);
+    if (q.to < q.from) { setSlots([]); return; }
+    void supabase.rpc("class_reschedule_free", { p_session: cls.id, p_from: q.from, p_to: q.to }).then(({ data, error: e }) => {
+      if (!live) return;
+      if (e) { setError(e.message); setSlots([]); return; }
+      setSlots(((data ?? {}) as { slots?: FreeSlot[] }).slots ?? []);
+    });
+    return () => { live = false; };
+  }, [cls.id, q.from, q.to]);
   const [reason, setReason] = useState(""); const [notify, setNotify] = useState(true);
   const [warn, setWarn] = useState<string[] | null>(null); const [override, setOverride] = useState(false);
   const [busy, setBusy] = useState(false); const [error, setError] = useState("");
@@ -150,21 +154,27 @@ export function RescheduleDrawer({ batch, cls, scope: scope0, date0, rooms, staf
   const daySlots = byDate.get(date) ?? [];
   const slot = daySlots.find((s) => s.start === start) ?? null;
   // a day / start picked: keep the class's own room and trainer when free then, else the first free one
-  const pickStart = (s: FreeSlot) => { setStart(s.start); setEnd(s.end); setRoom(s.rooms.includes(room) ? room : s.rooms[0] ?? ""); setTrainer(s.trainers.includes(trainer) ? trainer : s.trainers[0] ?? ""); };
-  const pickDay = (d: string) => { setDate(d); const l = byDate.get(d) ?? []; const s = l.find((x) => x.start === start) ?? l.find((x) => x.start === own.start) ?? l[0]; if (s) pickStart(s); };
+  // SAME-PAIR-CALENDAR (owner 2026-12-15: "ask for same trainor and room view with availability so its easy to reschedule"): each day of the
+  // month shows Morning / Afternoon / Evening: green = its own trainer and room are both free then, light = free only with another trainer
+  // or room, ✕ = not available; one tap picks the day and block and keeps its trainer and room; the lists show only when needed.
+  // rule-policy: technical same-pair-calendar 2026-12-15 owner (SAME-PAIR-CALENDAR): display of class_reschedule_free; no configurable value.
+  const ownOk = (x: FreeSlot) => (!own.room || x.rooms.includes(own.room)) && (!own.trainer || x.trainers.includes(own.trainer));
+  const [other, setOther] = useState(false);
+  const pickBlock = (d: string, x: FreeSlot) => { setDate(d); setStart(x.start); setEnd(x.end);
+    const ok = ownOk(x); setOther(!ok);
+    setRoom(ok ? own.room : x.rooms.includes(room) ? room : x.rooms[0] ?? ""); setTrainer(ok ? own.trainer : x.trainers.includes(trainer) ? trainer : x.trainers[0] ?? ""); };
   // weekly: per weekday and block, the dates free (a start free on that date) out of that weekday's dates in the window
-  const wdDates = useMemo(() => { const m = new Map<number, string[]>(); if (!win) return m;
-    for (let d = own.date > win.from ? own.date : win.from; d <= win.to; d = addDays(d, 1)) { const k = isoDow(d); m.set(k, [...(m.get(k) ?? []), d]); } return m;
-  }, [win, own.date]);
-  const cell = (w: number, b: number) => { const ds = new Set((slots ?? []).filter((s) => isoDow(s.date.slice(0, 10)) === w && blkOfT(s.start) === b && s.date.slice(0, 10) >= own.date).map((s) => s.date.slice(0, 10)));
-    return { free: ds.size, all: (wdDates.get(w) ?? []).length }; };
-  const wStarts = useMemo(() => { if (!wd || blk < 0) return [];
-    const m = new Map<string, FreeSlot[]>(); for (const s of slots ?? []) if (isoDow(s.date.slice(0, 10)) === wd && blkOfT(s.start) === blk && s.date.slice(0, 10) >= own.date) m.set(s.start, [...(m.get(s.start) ?? []), s]);
-    return [...m.entries()].sort((a, z) => a[0].localeCompare(z[0])).map(([st, l]) => ({ start: st, end: l[0].end, weeks: l.length, rooms: common(l.map((x) => x.rooms)), trainers: common(l.map((x) => x.trainers)) }));
-  }, [slots, wd, blk, own.date]);
-  const wSel = wStarts.find((s) => s.start === start) ?? null;
-  const pickWeekly = (s: (typeof wStarts)[number]) => { setStart(s.start); setEnd(s.end); setRoom(s.rooms.includes(room) ? room : s.rooms[0] ?? ""); setTrainer(s.trainers.includes(trainer) ? trainer : s.trainers[0] ?? ""); };
-  const switchScope = (x: "once" | "from") => { setScope(x); setStart(own.start); setEnd(own.end); setRoom(own.room); setTrainer(own.trainer); setDate(own.date); setWd(0); setBlk(-1); };
+  const wdDates = useMemo(() => { const m = new Map<number, string[]>();
+    for (let d = q.from; d <= q.to; d = addDays(d, 1)) { const k = isoDow(d); m.set(k, [...(m.get(k) ?? []), d]); } return m;
+  }, [q.from, q.to]);
+  // a weekday + block from this class on: the block's start on every date of that weekday read, the rooms / trainers free on all of them
+  const weeklyAt = (w: number, b: number) => { const l = (slots ?? []).filter((x) => isoDow(x.date.slice(0, 10)) === w && blkOfT(x.start) === b && x.date.slice(0, 10) >= own.date);
+    if (!l.length) return null;
+    return { start: l[0].start, end: l[0].end, weeks: l.length, all: (wdDates.get(w) ?? []).length, rooms: common(l.map((x) => x.rooms)), trainers: common(l.map((x) => x.trainers)),
+      roomWeeks: l.filter((x) => !own.room || x.rooms.includes(own.room)).length, trWeeks: l.filter((x) => !own.trainer || x.trainers.includes(own.trainer)).length }; };
+  const wSel = wd && blk >= 0 ? weeklyAt(wd, blk) : null;
+  const pickWeekly = (s: NonNullable<ReturnType<typeof weeklyAt>>) => { setStart(s.start); setEnd(s.end); setRoom(s.rooms.includes(room) ? room : s.rooms[0] ?? ""); setTrainer(s.trainers.includes(trainer) ? trainer : s.trainers[0] ?? ""); };
+  const switchScope = (x: "once" | "from") => { setScope(x); setStart(own.start); setEnd(own.end); setRoom(own.room); setTrainer(own.trainer); setDate(own.date); setWd(0); setBlk(-1); setOther(false); };
   const changedOnce = scope === "once" && (date !== own.date || start !== own.start || room !== own.room || trainer !== own.trainer);
   useEffect(() => { setWarn(null); setOverride(false); setError(""); }, [scope, date, start, end, room, trainer]);
   useEffect(() => {
@@ -206,8 +216,36 @@ export function RescheduleDrawer({ batch, cls, scope: scope0, date0, rooms, staf
   const picks = (label: string, list: Pick[], ids: string[], v: string, set: (x: string) => void) => <label className="text-xs font-semibold text-foreground-700">{label} (free then)
     <select className={inp} value={v} onChange={(e) => set(e.target.value)}>{ids.length ? null : <option value="">None free</option>}
       {ids.map((id) => <option key={id} value={id}>{nameOf(list, id)}</option>)}</select></label>;
-  const chip = (on: boolean) => `rounded-full border px-2.5 py-1 text-xs font-semibold ${on ? "border-primary-600 bg-primary-600 text-white" : "border-background-300 bg-white text-foreground-800 hover:bg-background-100"}`;
-  const inWin = (d: string) => !!win && d >= win.from && d <= win.to && d >= batch.today;
+  const inWin = (d: string) => d >= win.from && d <= win.to;
+  // PAIR-GRID (owner 2026-12-15: "i m saying use this view to reschedule plz"): the Week view's layout (Room / Trainer rows x Morning /
+  // Afternoon / Evening x Mon-Sun) with the class's own room and trainer: ✓ free, ✕ busy, "Now" = where it is; tap a cell to move it there.
+  // rule-policy: technical pair-grid 2026-12-15 owner (PAIR-GRID): display of class_reschedule_free; no configurable value.
+  type PCell = { out: boolean; any: boolean; roomOk: boolean; trOk: boolean; on: boolean; now: boolean; rSub?: string; tSub?: string; title: string };
+  const pairGrid = (head: (w: number) => ReactNode, cellOf: (w: number, b: number) => PCell, onCell: (w: number, b: number) => void) => {
+    const rows: { k: "r" | "t"; bar: string; name: string }[] = [{ k: "r", bar: "Room", name: cls.room ?? "No room" }, { k: "t", bar: "Trainer", name: cls.trainer ?? "No trainer" }];
+    return <table className="w-full min-w-[520px] table-fixed border-separate border-spacing-0 text-xs">
+      <colgroup><col className="w-20" /><col className="w-16" />{[1, 2, 3, 4, 5, 6, 7].map((w) => <col key={w} />)}</colgroup>
+      <thead><tr><th className="pb-1 text-left font-semibold text-foreground-500">Room / trainer</th><th className="pb-1 text-left font-semibold text-foreground-500">Timeslot</th>
+        {[1, 2, 3, 4, 5, 6, 7].map((w) => <th key={w} className="pb-1 text-center font-semibold text-foreground-500">{head(w)}</th>)}</tr></thead>
+      <tbody>{rows.flatMap((r) => [<tr key={`bar${r.k}`}><td colSpan={9} className="pt-1.5"><span className="block rounded bg-foreground-800 px-2 py-1 font-semibold text-white">{r.bar}</span></td></tr>,
+        ...[0, 1, 2].map((b) => <tr key={`${r.k}${b}`}>
+          {b === 0 ? <th rowSpan={3} className="truncate border-b border-background-200 pr-1 text-left align-middle font-semibold text-foreground-900" title={r.name}>{r.name}</th> : null}
+          <td className={`py-0.5 pr-1 text-foreground-700 ${b === 2 ? "border-b border-background-200" : ""}`}>{BLOCKS[b].label}<span className="block text-[10px] text-foreground-400">{BLOCKS[b].time}</span></td>
+          {[1, 2, 3, 4, 5, 6, 7].map((w) => { const c = cellOf(w, b), ok = r.k === "r" ? c.roomOk : c.trOk, sub = r.k === "r" ? c.rSub : c.tSub, edge = b === 2 ? "border-b border-background-200" : "";
+            if (c.out) return <td key={w} className={`p-0.5 ${edge}`}><span className="flex h-7 items-center justify-center rounded-md bg-background-50 text-foreground-200">·</span></td>;
+            if (!c.any) return <td key={w} className={`p-0.5 ${edge}`}><span title={`${c.title}: not available`} className="flex h-7 items-center justify-center rounded-md bg-background-100 text-red-300"><i className="ri-close-line" aria-hidden="true" /></span></td>;
+            return <td key={w} className={`p-0.5 ${edge}`}><button type="button" aria-pressed={c.on} onClick={() => onCell(w, b)} data-testid="bd-pair-cell"
+              title={`${c.title}: ${r.name} ${ok ? "free" : "busy"}${c.now ? " (its class now)" : ""}`}
+              className={`flex h-7 w-full items-center justify-center gap-0.5 rounded-md text-[11px] font-bold ${c.on ? "bg-primary-600 text-white ring-2 ring-primary-300" : c.now ? "bg-foreground-700 text-white" : ok ? "bg-emerald-600 text-white hover:bg-emerald-700" : "bg-red-100 text-red-700 hover:bg-red-200"}`}>
+              {c.now && !c.on ? "Now" : <i className={ok ? "ri-check-line text-sm" : "ri-close-line text-sm"} aria-hidden="true" />}{sub ? <span className="text-[9px] font-normal">{sub}</span> : null}</button></td>; })}
+        </tr>)])}</tbody>
+    </table>; };
+  const onceCell = (w: number, b: number): PCell => { const d = addDays(week, w - 1), x = (byDate.get(d) ?? []).find((y) => blkOfT(y.start) === b);
+    return { out: !inWin(d), any: !!x, roomOk: !!x && (!own.room || x.rooms.includes(own.room)), trOk: !!x && (!own.trainer || x.trainers.includes(own.trainer)),
+      on: d === date && !!x && x.start === start && changedOnce, now: d === own.date && blkOfT(own.start) === b, title: `${fmt(d)} ${BLK_NAMES[b]}` }; };
+  const weeklyCell = (w: number, b: number): PCell => { const x = weeklyAt(w, b);
+    return { out: false, any: !!x, roomOk: !!x && x.roomWeeks === x.all, trOk: !!x && x.trWeeks === x.all, on: wd === w && blk === b,
+      now: isoDow(own.date) === w && blkOfT(own.start) === b, rSub: x ? `${x.roomWeeks}/${x.all}` : undefined, tSub: x ? `${x.trWeeks}/${x.all}` : undefined, title: `Every ${DAYS[w]} ${BLK_NAMES[b]}` }; };
   return <Modal open title="Reschedule" width="max-w-xl" onClose={onClose} footer={<div className="flex flex-wrap justify-end gap-2">
     <button type="button" className={btn} onClick={onClose}>Cancel</button>
     <button type="button" className={primary} disabled={!canSave} onClick={() => void save()} data-testid="bd-resched-save">{busy ? "Saving…" : "Save"}</button></div>}>
@@ -216,54 +254,34 @@ export function RescheduleDrawer({ batch, cls, scope: scope0, date0, rooms, staf
       <div className="flex flex-col gap-1.5 sm:flex-row" role="radiogroup" aria-label="What changes">
         {radio("once", "This class only", "Pick a free day")}{radio("from", "From this class on", `Every week from ${dayShort(cls.date)}`)}</div>
       {slots === null ? <p className="text-xs text-foreground-500">Reading the free days…</p> : scope === "once" ? <>
-        <div className="rounded-lg border border-background-200 bg-white p-2" data-testid="bd-free-month">
+        <div className="overflow-x-auto rounded-lg border border-background-200 bg-white p-2" data-testid="bd-pair-week">
           <div className="mb-1 flex items-center justify-between">
-            <button type="button" className={btn} aria-label="Previous month" disabled={!!win && month <= monthKey(win.from)} onClick={() => setMonth(monthAdd(month, -1))}><i className="ri-arrow-left-s-line" aria-hidden="true" /></button>
-            <b className="text-sm text-foreground-900">{new Date(`${month}-01T00:00:00`).toLocaleDateString("en-AU", { month: "long", year: "numeric" })}</b>
-            <button type="button" className={btn} aria-label="Next month" disabled={!!win && month >= monthKey(win.to)} onClick={() => setMonth(monthAdd(month, 1))}><i className="ri-arrow-right-s-line" aria-hidden="true" /></button></div>
-          <div className="grid grid-cols-7 gap-1 text-center text-[11px]">
-            {DAYS.slice(1).map((d) => <span key={d} className="font-semibold text-foreground-500">{d}</span>)}
-            {monthDays(month).map((d, i) => { if (!d) return <span key={i} />;
-              const l = byDate.get(d) ?? [], ok = l.length > 0, same = l.some((s) => s.start === own.start), on = d === date, isOwn = d === own.date, inside = inWin(d);
-              if (!ok) return <span key={d} title={inside ? "Not available" : "Outside the unit's dates"} className={`flex h-11 flex-col items-center justify-center rounded-md ${inside ? "bg-background-100 text-foreground-400" : "text-foreground-300"} ${isOwn ? "ring-2 ring-primary-300" : ""}`}>
-                {Number(d.slice(8))}{inside ? <i className="ri-close-line text-red-400" aria-hidden="true" /> : null}</span>;
-              return <button key={d} type="button" onClick={() => pickDay(d)} aria-pressed={on} data-testid="bd-free-day"
-                title={same ? `Free at its time (${clk(own.start)})` : "Free at other times"}
-                className={`flex h-11 flex-col items-center justify-center rounded-md font-semibold ${on ? "bg-primary-600 text-white ring-2 ring-primary-300" : same ? "bg-emerald-600 text-white hover:bg-emerald-700" : "bg-emerald-100 text-emerald-900 hover:bg-emerald-200"} ${isOwn && !on ? "ring-2 ring-primary-400" : ""}`}>
-                {Number(d.slice(8))}<i className="ri-check-line" aria-hidden="true" /></button>; })}
-          </div>
-          <p className="mt-1.5 flex flex-wrap gap-x-3 gap-y-0.5 text-[11px] text-foreground-600">
-            <span><span className="mr-1 inline-block h-2.5 w-2.5 rounded-sm bg-emerald-600" />Free at its time</span>
-            <span><span className="mr-1 inline-block h-2.5 w-2.5 rounded-sm bg-emerald-100" />Free at other times</span>
-            <span><i className="ri-close-line text-red-400" aria-hidden="true" /> Not available</span><span><span className="mr-1 inline-block h-2.5 w-2.5 rounded-sm ring-2 ring-primary-400" />Its day now</span></p>
+            <button type="button" className={btn} aria-label="Previous week" disabled={week <= mondayOf(win.from)} onClick={() => setWeek(addDays(week, -7))}><i className="ri-arrow-left-s-line" aria-hidden="true" /></button>
+            <b className="text-sm text-foreground-900">Week of {fmt(week)}</b>
+            <button type="button" className={btn} aria-label="Next week" disabled={week >= mondayOf(win.to)} onClick={() => setWeek(addDays(week, 7))}><i className="ri-arrow-right-s-line" aria-hidden="true" /></button></div>
+          {pairGrid((w) => <>{DAYS[w]}<span className="block text-[10px] font-normal">{short(addDays(week, w - 1))}</span></>, onceCell,
+            (w, b) => { const d = addDays(week, w - 1), x = (byDate.get(d) ?? []).find((y) => blkOfT(y.start) === b); if (x) pickBlock(d, x); })}
+          <p className="mt-1 text-[11px] text-foreground-600">Its room and trainer: ✓ free, ✕ busy; Now = the class today. Tap a time where both are ✓ to move it there (a ✕ one lets you pick another room or trainer). Grey ✕ = not available; · = outside the unit&rsquo;s dates.</p>
         </div>
-        {!slots.length ? <p className="text-xs text-amber-800">No free day for this class within its unit's dates.</p> : daySlots.length ? <>
-          <div><p className="text-xs font-semibold text-foreground-700">Free times on {fmt(date)}</p>
-            {[0, 1, 2].map((b) => { const l = daySlots.filter((s) => blkOfT(s.start) === b); return l.length ? <div key={b} className="mt-1 flex flex-wrap items-center gap-1">
-              <span className="w-20 text-[11px] text-foreground-500">{BLK_NAMES[b]}</span>{l.map((s) => <button key={s.start} type="button" className={chip(s.start === start)} onClick={() => pickStart(s)}>{clk(s.start)}–{clk(s.end)}</button>)}</div> : null; })}</div>
-          {slot ? <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">{picks("Trainer", staff, slot.trainers, trainer, setTrainer)}{picks("Room", rooms, slot.rooms, room, setRoom)}</div> : null}
-          {changedOnce && slot ? <p className="rounded-md bg-primary-50 px-2.5 py-1.5 text-xs text-primary-950">Now {fmt(own.date)} {clk(own.start)} <i className="ri-arrow-right-line mx-1" aria-hidden="true" /><b>{fmt(date)} {clk(start)}–{clk(end)}</b> · {nameOf(rooms, room)} · {nameOf(staff, trainer)}</p> : null}
-          {changedOnce && warn && !warn.length ? <p className="rounded-md bg-green-50 px-2.5 py-1.5 text-xs text-green-900" role="status" data-testid="bd-resched-free"><i className="ri-check-line mr-1" aria-hidden="true" />No clash: ready to save.</p> : null}
+        {!slots.length ? <p className="text-xs text-amber-800">Nothing free this week within the unit&rsquo;s dates: try another week.</p> : null}
+        {changedOnce && slot ? <>
+          <p className="rounded-md bg-primary-50 px-2.5 py-1.5 text-xs text-primary-950">Now {fmt(own.date)} {clk(own.start)} <i className="ri-arrow-right-line mx-1" aria-hidden="true" /><b>{fmt(date)} {clk(start)}–{clk(end)}</b> · {nameOf(staff, trainer)} · {nameOf(rooms, room)}</p>
+          {!ownOk(slot) ? <p className="text-xs text-amber-800">{cls.trainer ?? "Its trainer"} or {cls.room ?? "its room"} is not free then: pick who and where below.</p> : null}
+          {other || !ownOk(slot) ? <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">{picks("Trainer", staff, slot.trainers, trainer, setTrainer)}{picks("Room", rooms, slot.rooms, room, setRoom)}</div>
+            : <button type="button" className="text-xs font-semibold text-primary-700 hover:underline" onClick={() => setOther(true)}>Use another trainer or room</button>}
+          {warn && !warn.length ? <p className="rounded-md bg-green-50 px-2.5 py-1.5 text-xs text-green-900" role="status" data-testid="bd-resched-free"><i className="ri-check-line mr-1" aria-hidden="true" />No clash: ready to save.</p> : null}
           <OverrideBox warnings={warn ?? []} override={override} setOverride={setOverride} />
           <label className="flex items-start gap-2 text-xs text-foreground-700"><input type="checkbox" className="mt-0.5" checked={notify} onChange={(e) => setNotify(e.target.checked)} />Tell the students (kept with the change)</label>
-        </> : <p className="text-xs text-foreground-500">Tap a green day.</p>}
+        </> : slots.length ? <p className="text-xs text-foreground-500">Tap a ✓ time to move the class there.</p> : null}
       </> : <>
-        <div className="overflow-x-auto rounded-lg border border-background-200 bg-white p-2" data-testid="bd-free-weekly">
-          <table className="w-full table-fixed border-separate border-spacing-1 text-xs">
-            <thead><tr><th className="w-20" />{[1, 2, 3, 4, 5, 6, 7].map((w) => <th key={w} className="font-semibold text-foreground-500">{DAYS[w]}</th>)}</tr></thead>
-            <tbody>{[0, 1, 2].map((b) => <tr key={b}><th className="text-left font-semibold text-foreground-700">{BLK_NAMES[b]}</th>
-              {[1, 2, 3, 4, 5, 6, 7].map((w) => { const c = cell(w, b), on = wd === w && blk === b, isOwn = isoDow(own.date) === w && blkOfT(own.start) === b;
-                if (!c.free) return <td key={w}><span title="Not available" className={`flex h-10 items-center justify-center rounded-md bg-background-100 text-red-400 ${isOwn ? "ring-2 ring-primary-400" : ""}`}><i className="ri-close-line" aria-hidden="true" /></span></td>;
-                const full = c.free >= c.all;
-                return <td key={w}><button type="button" aria-pressed={on} onClick={() => { setWd(w); setBlk(b); setStart(""); }} title={`${c.free} of ${c.all} weeks free`}
-                  className={`flex h-10 w-full flex-col items-center justify-center rounded-md font-semibold ${on ? "bg-primary-600 text-white" : full ? "bg-emerald-600 text-white hover:bg-emerald-700" : "bg-emerald-100 text-emerald-900 hover:bg-emerald-200"} ${isOwn && !on ? "ring-2 ring-primary-400" : ""}`}>
-                  <i className="ri-check-line" aria-hidden="true" /><span className="text-[10px] font-normal">{c.free}/{c.all} wk</span></button></td>; })}</tr>)}</tbody>
-          </table>
-          <p className="mt-1 text-[11px] text-foreground-600">✓ = free that weekday (dark: every week to the unit's end; light: some weeks, the others stay where they are). ✕ = not available. Ringed = its weekly class now.</p>
+        <div className="overflow-x-auto rounded-lg border border-background-200 bg-white p-2" data-testid="bd-pair-weekly">
+          {pairGrid((w) => DAYS[w], weeklyCell, (w, b) => { const x = weeklyAt(w, b); if (!x) return; setWd(w); setBlk(b); pickWeekly(x);
+            setOther(!(x.roomWeeks === x.all && x.trWeeks === x.all)); })}
+          <p className="mt-1 text-[11px] text-foreground-600">Every week from {dayShort(cls.date)}: its room and trainer free in n of the weeks read (✓ = every week). Tap a time to move its weekly class there.</p>
         </div>
-        {wd && blk >= 0 ? <div><p className="text-xs font-semibold text-foreground-700">Every {DAYS[wd]} from {dayShort(cls.date)}: start</p>
-          <div className="mt-1 flex flex-wrap gap-1">{wStarts.map((s) => <button key={s.start} type="button" className={chip(s.start === start)} onClick={() => pickWeekly(s)}>{clk(s.start)}–{clk(s.end)} <span className="font-normal">· {s.weeks} wk</span></button>)}</div></div> : <p className="text-xs text-foreground-500">Tap a ✓ for its weekday and time.</p>}
-        {wSel ? <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">{picks("Trainer", staff, wSel.trainers, trainer, setTrainer)}{picks("Room", rooms, wSel.rooms, room, setRoom)}</div> : null}
+        {wSel ? <p className="rounded-md bg-primary-50 px-2.5 py-1.5 text-xs text-primary-950">Every {DAYS[isoDow(own.date)]} {clk(own.start)} <i className="ri-arrow-right-line mx-1" aria-hidden="true" /><b>every {DAYS[wd]} {clk(start)}–{clk(end)}</b> · {nameOf(staff, trainer)} · {nameOf(rooms, room)}</p> : <p className="text-xs text-foreground-500">Tap a ✓ time.</p>}
+        {wSel ? (other ? <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">{picks("Trainer", staff, wSel.trainers, trainer, setTrainer)}{picks("Room", rooms, wSel.rooms, room, setRoom)}</div>
+          : <button type="button" className="text-xs font-semibold text-primary-700 hover:underline" onClick={() => setOther(true)}>Use another trainer or room</button>) : null}
         {wSel && (!wSel.rooms.length || !wSel.trainers.length) ? <p className="text-xs text-amber-800">No {wSel.rooms.length ? "trainer" : "room"} is free every one of those weeks: pick another start.</p> : null}
         {wSel ? <p className="text-xs text-foreground-600">The database checks rooms, trainers, students, holidays and unit dates when you save; a class on a holiday or break stays where it is.</p> : null}
       </>}

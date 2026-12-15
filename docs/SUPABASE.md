@@ -2071,6 +2071,7 @@ skyline_private.reserve_student_application_invite and public.portal_guardian_re
 - CATCH-UP-CREATE (20261215110000): `catch_up_batch_create(p_group, p_week)` (authenticated, Admin / RTO Manager): a Catch-up batch with its week, trainer and room, no units, C<n> (Catch-up), made_manually, deactivated.
 - RESOURCES-SET-FAST (20261215120000): batch_resources_set defers the course trainer / location refresh (lms.links_defer) and refreshes once at the end for the courses touched (whole-batch changes were timing out).
 - BATCH-BACKUPS (20261215130000): table batch_backups (batch_id + staff_id or room_id, RPC-only); batch_backup_list(p_batch) -> {trainers, rooms}; batch_backup_set(p_batch, p_kind trainer|room, p_id, p_on) (Admin / RTO Manager, logged). A list only: no booking, no access.
+- RESCHEDULE-BLOCKS (20261215140000): class_reschedule_free(p_session, p_from, p_to) -> {from, to, minutes, slots[{date, start, end, rooms, trainers}]}: class_reschedule_slots' checks over the range asked (from tomorrow, 62 days at most) at 9am / 1pm / 5pm only.
 - `placement_save_backup` / `placement_hours_check` take `p_backup_rule {prerequisite?, regular?}` (a side left out keeps the batch's choice; `{slots: []}` clears it); an existing Regular batch whose choice changed is laid again (lenient). The check returns `rules {prerequisite, regular}`.
 
 ## PreReq backup hours (PREREQ-BACKUP-HOURS, 2026-12-14: migration 20261214150000)

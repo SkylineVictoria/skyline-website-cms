@@ -3623,6 +3623,25 @@ begin
    coalesce(public.student_course_start(v_oapp, cN)::text, 'null') || ' ' || left(coalesce(v_lv->'values'->>'course.start_date', 'null'), 200));
   perform pg_temp.chk('student-course-start', 'before an enrolment the shared start is the application''s planned start',
    public.enrolment_application_start(v_oapp, cN) = s0 and public.student_course_start(v_oapp, 'zz-ce-no-such-course') is null);
+  -- STUDENT-COURSE-END (owner 2026-12-15): the end is one pass through the master calendar (each unit once) from the chosen start; the letter
+  -- and the shared source read the enrolment's end; CRICOS weeks are a check (warning), never a source
+  perform pg_temp.chk('student-course-end', 'the enrolment ends on one pass through the master calendar from the chosen start (each unit once, all inside it)',
+   (select e.course_end_date = public.course_pass_end(cN, 'coe', s0, null) and e.course_end_date >= s0
+      and not exists (select 1 from (select distinct u.unit_id from public.course_coe_units u where u.course_id = cN) u
+                       where not exists (select 1 from public.course_coe_units m where m.course_id = cN and m.unit_id = u.unit_id and m.start_date >= s0 and m.end_date <= e.course_end_date))
+      from public.intake_enrolments e where e.id = v_oe),
+   (select coalesce(course_end_date::text, 'null') from public.intake_enrolments where id = v_oe) || ' pass ' || coalesce(public.course_pass_end(cN, 'coe', s0, null)::text, 'null'));
+  perform pg_temp.chk('student-course-end', 'the offer letter end and the shared end are the enrolment''s end',
+   v_lv->'values'->'course.end_date'->>'raw' = (select course_end_date::text from public.intake_enrolments where id = v_oe)
+   and public.student_course_end(v_oapp, cN) = (select course_end_date from public.intake_enrolments where id = v_oe),
+   left(coalesce(v_lv->'values'->>'course.end_date', 'null'), 200));
+  perform pg_temp.chk('student-course-end', 'CRICOS weeks not set or different: the calendar check warns and changes no date',
+   public.course_calendar_check(cN, 'coe')->>'warning' like 'Calendar runs % weeks, CRICOS says not set'
+   and (select course_end_date from public.intake_enrolments where id = v_oe) = public.course_pass_end(cN, 'coe', s0, null),
+   public.course_calendar_check(cN, 'coe')::text);
+  update public.cms_courses set cricos_duration_weeks = (public.course_calendar_check(cN, 'coe')->>'calendarWeeks')::int where id = cN;
+  perform pg_temp.chk('student-course-end', 'CRICOS weeks equal to the calendar span: no warning', (public.course_calendar_check(cN, 'coe')->>'match')::boolean
+   and public.course_calendar_check(cN, 'coe')->>'warning' is null, public.course_calendar_check(cN, 'coe')::text);
   perform pg_temp.chk('enrolment-course-start', 'a placement, release or move of a unit allocation sets the course start again (first class)',
    exists (select 1 from pg_trigger where tgname = 'zy_course_start' and tgrelid = 'public.batch_allocations'::regclass)
    and public.enrolment_first_class(v_oe) is null);

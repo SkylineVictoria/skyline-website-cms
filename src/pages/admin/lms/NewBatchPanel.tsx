@@ -133,8 +133,7 @@ export default function NewBatchPanel({ spec, tag, onClose, onMade }: { spec: Ne
       {tag}<span className="font-semibold text-foreground-950">Create batch · {ownName}</span>
       <span className="ml-auto flex gap-2">
         <button type="button" onClick={onClose} className="rounded-md border border-background-300 bg-background-50 px-3 py-1 text-xs font-semibold text-foreground-800 hover:bg-background-100">Cancel</button>
-        <button type="button" disabled={busy || !!why} onClick={() => void save()} data-testid="new-batch-save" title={why}
-          className="rounded-md bg-primary-600 px-3 py-1 text-xs font-semibold text-white hover:bg-primary-700 disabled:cursor-not-allowed disabled:opacity-50">{busy ? "Making the batch…" : `Make ${ownName}`}</button></span>
+        {busy ? <span className="inline-flex items-center gap-1 text-xs font-semibold text-primary-700" role="status"><i className="ri-loader-4-line animate-spin" aria-hidden="true" />Making {ownName}…</span> : null}</span>
     </div>
     <div className="space-y-4">
       <div>
@@ -202,7 +201,13 @@ export default function NewBatchPanel({ spec, tag, onClose, onMade }: { spec: Ne
         </div>
       </div>}
       {popup === "main" ? <Modal open keepOpen width="max-w-5xl" title={`${ownName}: class time, trainer and room`} onClose={() => setPopup("")}
-        footer={<button type="button" onClick={() => setPopup("")} disabled={!!short || noStaff} className="rounded-md bg-primary-600 px-3 py-1.5 text-sm font-semibold text-white disabled:opacity-50">Use this calendar</button>}>
+        footer={<div className="flex flex-wrap items-center justify-end gap-2">
+          {/* AUTO-MAKE (owner 2026-12-15: "plz remove click button plz it should be save automatically"): no separate Make button; Save on the
+              calendar makes the batch at once when everything is picked (else it says what is missing). */}
+          {/* // rule-policy: technical auto-make 2026-12-15 owner (AUTO-MAKE): the same create calls; the database checks; no configurable value. */}
+          {why ? <span className="text-xs text-amber-800">{why}</span> : null}
+          <button type="button" onClick={() => { setPopup(""); void save(); }} disabled={!!why || busy} data-testid="new-batch-save" title={why || `Make ${ownName} now`}
+            className="rounded-md bg-primary-600 px-3 py-1.5 text-sm font-semibold text-white hover:bg-primary-700 disabled:cursor-not-allowed disabled:opacity-50">{busy ? "Saving…" : "Save"}</button></div>}>
         {grid(!isReg)}
         {mainWeek.length && (short || noStaff) ? <p className="mt-1 text-xs text-amber-800">{short || "Pick a trainer and a room for every class."}</p> : null}
       </Modal> : null}

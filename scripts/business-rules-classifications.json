@@ -11469,5 +11469,14 @@
       "a4f6560dd16783b4a0f1ddff57ff034d38cb3ce45efde26a929e827b9ffd76fd",
       "8e13225801fb5f9291d42cf4deb72164b61513f68705fb08f9238bfeea2a1201"
     ]
+  },
+  {
+    "type": "technical",
+    "id": "auto-make",
+    "reason": "AUTO-MAKE: the same create calls",
+    "fingerprints": [
+      "5e2d2c9e6057a58f4f228965f0b40a0cdf24f559cb4cbe9490215b1c6b802313",
+      "5bc9f0e5f5068d4492f990938bb0ac8202b39a9d34fc144b061a66f235eabc03"
+    ]
   }
 ]

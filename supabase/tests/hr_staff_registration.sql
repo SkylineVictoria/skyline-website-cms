@@ -1187,7 +1187,7 @@ select ok(not has_function_privilege('authenticated','public.signing_service(tex
 select ok(not has_table_privilege('authenticated','hr.sign_requests','select') and not has_table_privilege('authenticated','hr.sign_recipients','select')
  and not has_table_privilege('authenticated','hr.sign_tokens','select') and not has_table_privilege('authenticated','hr.sign_fields','select'), 'signing tables are private');
 select is((select public from storage.buckets where id = 'signing-documents'), false, 'the signing bucket is private');
-select is((select active from cron.job where jobname = 'signing-notifications'), false, 'the reminder job is created inactive');
+select is((select active from cron.job where jobname = 'queue-retry'), false, 'the reminder job (queue-retry since INSTANT-WORKERS) is created inactive');
 select set_config('request.jwt.claim.sub','a0000000-0000-0000-0000-000000000004',true);
 select set_config('request.jwt.claims','{"sub":"a0000000-0000-0000-0000-000000000004","role":"authenticated"}',true);
 select lives_ok($$select public.signing_admin('create','d0000000-0000-0000-0000-000000000001',jsonb_build_object('title','Fixture','original_hash',repeat('a',64),'signing_mode','sequential',

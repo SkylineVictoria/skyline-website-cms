@@ -2250,8 +2250,9 @@ begin
  -- a course that has both masters is not offered and cannot be requested (kept)
  u := 'zz-ce-axcal-u1'; insert into public.cms_course_units(id, course_id, code, name, is_active) values (u, c, 'ZZAXU1', 'ZZ unit', true);
  insert into public.course_coe_timetables(course_id, start_date) values (c, current_date); insert into public.course_voe_calendars(course_id, method, start_date) values (c, 'manual', current_date);
- insert into public.course_coe_units(course_id, cycle, unit_id, weeks, sort, start_date, end_date) values (c, 1, u, 1, 1, current_date, current_date + 6);
- insert into public.course_voe_units(course_id, cycle, unit_id, sort, rates, start_date, end_date) values (c, 1, u, 1, array[20]::numeric[], current_date, current_date + 6);
+ -- master units run Monday to Sunday (UNIT-WEEK-GUARD)
+ insert into public.course_coe_units(course_id, cycle, unit_id, weeks, sort, start_date, end_date) values (c, 1, u, 1, 1, date_trunc('week', current_date)::date, date_trunc('week', current_date)::date + 6);
+ insert into public.course_voe_units(course_id, cycle, unit_id, sort, rates, start_date, end_date) values (c, 1, u, 1, array[20]::numeric[], date_trunc('week', current_date)::date, date_trunc('week', current_date)::date + 6);
  l := public.axcelerate_calendar_courses();
  perform pg_temp.chk('axcal', 'a course with both master calendars is not offered', not exists (select 1 from jsonb_array_elements(l) x where x->>'courseId' = c));
  begin r := public.axcelerate_calendar_request(c); perform pg_temp.chk('axcal', 'a course with both master calendars asks for nothing (kept)', r->'requested' = '[]'::jsonb, r::text);
@@ -4334,6 +4335,29 @@ select case when ok then 'ok ' else 'not ok ' end || k || ' - ' || scenario || '
   from ce_tap order by k;
 select '# ' || scenario || ': ' || name || coalesce(' (' || detail || ')', '') from ce_results where name like 'NOT RUN:%' order by n;
 select '# passed ' || count(*) filter (where ok) || ', failed ' || count(*) filter (where not ok) || ' of ' || count(*) from ce_tap;
+
+-- UNIT-WEEK-GUARD (owner 2026-12-15): Regular / PreReq batch units and master calendar units run Monday to Sunday.
+do $uwg$
+declare r record; t text;
+begin
+ perform set_config('axcelerate.importing', '', true);
+ select id, start_date into r from public.course_coe_units where extract(isodow from start_date) = 1 limit 1;
+ begin update public.course_coe_units set start_date = r.start_date + 1 where id = r.id; t := 'accepted';
+ exception when check_violation then t := sqlerrm; end;
+ perform pg_temp.chk('unit-week-guard', 'a CoE master unit starting on a Tuesday is refused', t like 'A CoE master calendar unit starts on a Monday%', t);
+ select id, end_date into r from public.course_voe_units where extract(isodow from end_date) = 7 limit 1;
+ begin update public.course_voe_units set end_date = r.end_date + 1 where id = r.id; t := 'accepted';
+ exception when check_violation then t := sqlerrm; end;
+ perform pg_temp.chk('unit-week-guard', 'a VoE master unit running into the next week is refused', t like 'A VoE master calendar unit ends on a Sunday%', t);
+ select u.id, u.start_date, b.cohort_type into r from public.intake_batch_units u join public.intake_batches b on b.id = u.batch_id where b.cohort_type in ('regular', 'prerequisite') limit 1;
+ begin update public.intake_batch_units set start_date = r.start_date + 2 where id = r.id; t := 'accepted';
+ exception when check_violation then t := sqlerrm; end;
+ perform pg_temp.chk('unit-week-guard', 'a Regular / PreReq batch unit starting mid-week is refused', r.id is null or t like 'A % batch unit starts on a Monday%', coalesce(t, 'no batch unit'));
+ begin update public.intake_batch_units set status = status where id = r.id; t := 'accepted';
+ exception when check_violation then t := sqlerrm; end;
+ perform pg_temp.chk('unit-week-guard', 'saving a unit without changing its dates still works', t = 'accepted', t);
+exception when others then perform pg_temp.chk('unit-week-guard', 'scenario ran', false, sqlerrm);
+end $uwg$;
 
 do $report$ begin if current_setting('skyline.suite_report', true) = 'raise' then
   raise exception 'SUITE passed=% failed=% :: %', (select count(*) filter (where ok) from ce_results), (select count(*) filter (where not ok) from ce_results),

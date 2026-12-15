@@ -2,7 +2,7 @@
 begin;
 -- Hosted guard: test suites run on a local stack only (set skyline.allow_hosted = on in the session to override; see scripts/lab/hosted-guard.mjs).
 do $hosted_guard$ begin if (select system_identifier from pg_control_system()) = 7692130048193495360 and coalesce(current_setting('skyline.allow_hosted', true), '') <> 'on' then raise exception 'Refusing to run a test suite on the hosted project (xcpydisstlvtvcsqnjob); set skyline.allow_hosted = on to override.'; end if; end $hosted_guard$;
-select plan(1076);
+select plan(1085);
 insert into public.agencies(id,name,code) values ('13000000-0000-0000-0000-000000000001','Positive A','P2-POS-A'),('13000000-0000-0000-0000-000000000002','Positive B','P2-POS-B');
 -- fixture (migration 20261117220000): an uploaded signed agreement makes the Active fixture businesses operational
 insert into public.business_documents(business_id, kind, file_name, storage_path) select a.id, 'agent_agreement', 'fixture-agreement.pdf', 'fixtures/' || a.id::text || '/agreement.pdf' from public.agencies a where a.status = 'Active' and not coalesce(a.is_direct, false) and a.agreement_status = 'none' and not exists (select 1 from public.business_documents d where d.business_id = a.id);
@@ -204,11 +204,35 @@ reset role;
 -- Migration 88: notification-delivery scheduler (pg_cron + pg_net, key from Vault at run time).
 reset role;
 select has_function('public','notification_dispatch_worker',array[]::text[],'the dispatcher function exists');
-select is((select count(*)::int from cron.job where jobname='notification-delivery-worker'),1,'exactly one notification-delivery cron job exists');
-select is((select schedule||'|'||active::text from cron.job where jobname='notification-delivery-worker'),'* * * * *|false','the job runs every minute but is inactive until the owner activates it (migration 90)');
-select is((select command from cron.job where jobname='notification-delivery-worker'),'select public.notification_dispatch_worker();','the job command is only the dispatcher call (no key, no header)');
+-- INSTANT-WORKERS (20261215040000): the polling job became queue-retry (delayed work only); new work starts its worker at once.
+select is((select count(*)::int from cron.job where jobname='queue-retry'),1,'exactly one queue-retry cron job exists');
+select is((select schedule||'|'||active::text from cron.job where jobname='queue-retry'),'*/5 * * * *|false','queue-retry runs every 5 minutes and is inactive until the owner activates it, like the job it replaced');
+select is((select command from cron.job where jobname='queue-retry'),'select public.queue_retry_tick();','the job command is only the retry tick (no key, no header)');
 select ok((select prosrc !~ 'eyJ' and prosrc ~ 'vault.decrypted_secrets' and prosrc ~ 'notification_service_role_key' from pg_proc where proname='notification_dispatch_worker'),'the dispatcher reads the key from Vault and embeds no key material');
 select is(public.notification_dispatch_worker(),null,'without the Vault secret the dispatcher makes no request');
+select is((select count(*)::int from cron.job where jobname in ('notification-delivery-worker','support-ticket-mail','acm-outbox','portal-document-extraction-worker',
+  'public-assistant-index-worker','lms-bulk-resource-worker','signing-notifications','usi-reverify','unit-foe-fill','intake-groups')),0,'the ten polling jobs are gone (INSTANT-WORKERS)');
+select ok(not has_function_privilege('authenticated','public.queue_retry_tick()','execute') and not has_function_privilege('anon','public.queue_retry_tick()','execute')
+  and not has_function_privilege('authenticated','public.queue_kick()','execute'),'browsers cannot run the queue starter or the retry tick');
+create temp table iw_base as select (select count(*) from public.cron_http_calls where job='notification-delivery-worker') n, (select count(*) from public.cron_http_calls where job='support-ticket-mail') m;
+do $iw$ begin perform vault.create_secret('lab-only-not-a-key','notification_service_role_key'); end $iw$;
+insert into public.notification_deliveries(recipient_email,event,template_source,subject,body) values ('zz-iw1@blackhole.postmarkapp.com','finance_zz_instant','default','ZZ instant','ZZ');
+select is((select count(*)::int from public.cron_http_calls where job in ('notification-delivery-worker','support-ticket-mail')) - (select (n+m)::int from iw_base),0,'while queue-retry is switched off a new delivery starts no worker (one off switch)');
+do $iw$ begin perform cron.alter_job((select jobid from cron.job where jobname='queue-retry'), active := true); end $iw$;
+insert into public.notification_deliveries(recipient_email,event,template_source,subject,body) values ('zz-iw2@blackhole.postmarkapp.com','finance_zz_instant','default','ZZ instant','ZZ');
+select is((select count(*)::int from public.cron_http_calls where job='notification-delivery-worker') - (select n::int from iw_base),1,'switched on: a new delivery starts the delivery worker at once (sent only on commit; this suite rolls back)');
+select is((select count(*)::int from public.cron_http_calls where job='support-ticket-mail') - (select m::int from iw_base),1,'and starts the mail sender at once');
+insert into public.notification_deliveries(recipient_email,event,template_source,subject,body) values ('zz-iw3@blackhole.postmarkapp.com','finance_zz_instant','default','ZZ instant','ZZ');
+select is((select count(*)::int from public.cron_http_calls where job='notification-delivery-worker') - (select n::int from iw_base),1,'a second delivery while the first call has no answer yet starts nothing more (no pile-up)');
+insert into public.acm_outbox(dedupe_key,event,audience,subject,body) values ('zz-iw-acm','zz_instant','consultant','ZZ','ZZ');
+select is((select status from public.acm_outbox where dedupe_key='zz-iw-acm'),'suppressed','a finance outbox row is handled at once (no recipient: suppressed without waiting for a job)');
+select is(public.queue_retry_tick()->'failed','[]'::jsonb,'the retry tick runs all eleven parts (deposit reminders included) and nothing fails in a quiet lab');
+do $iw$ begin perform cron.alter_job((select jobid from cron.job where jobname='queue-retry'), active := false); delete from vault.secrets where name='notification_service_role_key'; end $iw$;
+-- AXCELERATE-CALENDAR-GRANTS (20261215050000): the aXcelerate calendar writers are not callable from the API.
+select ok(not has_function_privilege('anon','public.axcelerate_calendars_extend(text)','execute') and not has_function_privilege('authenticated','public.axcelerate_calendars_extend(text)','execute')
+  and not has_function_privilege('anon','public.axcelerate_class_calendar(uuid,uuid,uuid,text,text,jsonb,text)','execute') and not has_function_privilege('authenticated','public.axcelerate_class_calendar(uuid,uuid,uuid,text,text,jsonb,text)','execute')
+  and not has_function_privilege('anon','public.axcelerate_course_calendars(uuid,uuid,uuid,text,text,jsonb)','execute') and not has_function_privilege('authenticated','public.axcelerate_course_calendars(uuid,uuid,uuid,text,text,jsonb)','execute'),
+  'nobody can call the aXcelerate calendar writers from the API (signed in or not)');
 set local role authenticated;
 select throws_ok($$select public.notification_dispatch_worker()$$,'42501',null,'signed-in users cannot run the dispatcher');
 reset role;

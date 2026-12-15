@@ -3599,6 +3599,27 @@ begin
  end;
  perform pg_temp.chk('no-intake-until-student', 'placing the first student makes the side''s intake',
   exists (select 1 from public.cohort_groups g where g.course_id = cN and g.calendar = 'coe' and g.archived_at is null), t);
+ -- ENROLMENT-COURSE-START (owner 2026-12-15): an enrolment made from an application on an ongoing intake starts on the application's start
+ -- (PreReq join date, else join date), never on the enrolment day; enrolment_sync_course_start sets it again (first class, else the application)
+ declare v_oi uuid; v_oe uuid; v_res text;
+ begin
+  v_oi := coalesce((select e.intake_id from public.intake_enrolments e where e.student_id = v_st limit 1), (select i.id from public.course_intakes i where i.course_id = cN and i.ongoing order by i.created_at desc limit 1));
+  if v_oi is null then insert into public.course_intakes(course_id, start_date, ongoing, study_load, name) values (cN, s0, true, 'coe', 'ZZ CE ongoing') returning id into v_oi; end if;
+  update public.enrollment_students set details = details || '{"study_reason": "01"}', residency_status = 'international' where id = v_ost;
+  insert into public.intake_enrolments(intake_id, student_id, enrolment_type, status, enrolled_on, application_id)
+   values (v_oi, v_ost, 'CoE', 'active', public.course_intake_today(), v_oapp) returning id into v_oe;
+  perform pg_temp.chk('enrolment-course-start', 'an enrolment from an application starts on the application''s join date, not the enrolment day',
+   (select course_start_date = s0 and enrolled_on = public.course_intake_today() from public.intake_enrolments where id = v_oe),
+   coalesce(v_oi::text, 'no ongoing intake') || ' ' || (select coalesce(course_start_date::text, 'null') from public.intake_enrolments where id = v_oe));
+  update public.intake_enrolments set course_start_date = enrolled_on where id = v_oe;
+  perform public.enrolment_sync_course_start(v_oe);
+  perform pg_temp.chk('enrolment-course-start', 'an enrolment-day start (rows made before the fix) is set again to the application''s start (no class yet)',
+   (select course_start_date = s0 from public.intake_enrolments where id = v_oe), (select course_start_date::text from public.intake_enrolments where id = v_oe) || ' app ' || coalesce(public.enrolment_application_start(v_oapp, null)::text, 'null'));
+  perform pg_temp.chk('enrolment-course-start', 'a placement, release or move of a unit allocation sets the course start again (first class)',
+   exists (select 1 from pg_trigger where tgname = 'zy_course_start' and tgrelid = 'public.batch_allocations'::regclass)
+   and public.enrolment_first_class(v_oe) is null);
+ exception when others then perform pg_temp.chk('enrolment-course-start', 'scenario ran', false, sqlerrm || ' (intake ' || coalesce(v_oi::text, 'none') || ', ongoing ' || coalesce((select ongoing::text from public.course_intakes where id = v_oi), '-') || ')');
+ end;
  perform pg_temp.chk('no-intake-until-student', 'every placement path goes through the intake maker (rto_place_core)',
   pg_get_functiondef('public.rto_place_core(uuid, uuid, text, date)'::regprocedure) like '%course_side_group%');
 exception when others then perform pg_temp.chk('no-intake-until-student', 'scenario ran', false, sqlerrm);

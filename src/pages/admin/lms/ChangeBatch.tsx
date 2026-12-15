@@ -36,6 +36,23 @@ export default function ChangeBatch({ from, student, onClose, onDone }: { from: 
       setOpts((data ?? []) as ChangeOption[]);
     });
   }, [from.id, reload]);
+  // MOVE-TO-DEACTIVATED (owner 2026-12-15: "allow me to change batch and make inactive batch to active plz"): the deactivated batches of the
+  // same kind, course and calendar are listed too; picking one activates it (batch_set_active) and then moves the student (batch_change_student).
+  // rule-policy: technical move-to-deactivated 2026-12-15 owner (MOVE-TO-DEACTIVATED): the existing activate and change calls; the database checks both; no configurable value.
+  const [offOpts, setOffOpts] = useState<{ id: string; name: string }[]>([]);
+  useEffect(() => { let live = true;
+    void (async () => {
+      const { data: f } = await supabase.from("intake_batches").select("course_id, calendar, cohort_type").eq("id", from.id).maybeSingle();
+      const row = f as { course_id: string | null; calendar: string | null; cohort_type: string | null } | null;
+      if (!row?.course_id) return;
+      let qy = supabase.from("intake_batches").select("id, name, code").eq("course_id", row.course_id).eq("is_active", false).is("archived_at", null).neq("id", from.id);
+      if (row.cohort_type) qy = qy.eq("cohort_type", row.cohort_type);
+      if (row.calendar) qy = qy.eq("calendar", row.calendar);
+      const { data } = await qy.order("name");
+      if (live) setOffOpts(((data ?? []) as { id: string; name: string | null; code: string | null }[]).map((x) => ({ id: x.id, name: x.name ?? x.code ?? "A batch" })));
+    })();
+    return () => { live = false; }; }, [from.id, reload]);
+  const pickedOff = offOpts.find((o) => o.id === pick) ?? null;
   const picked = opts?.find((o) => o.id === pick) ?? null;
   const needTimes = !!picked?.waiting && !accepted[picked.id];
   // REASON-HINT (owner 2026-12-11: "why?" at a greyed Change batch): once the batch (and its times) are chosen the cursor goes to the reason,
@@ -54,10 +71,14 @@ export default function ChangeBatch({ from, student, onClose, onDone }: { from: 
   const save = async () => {
     if (!pick || !reason.trim() || busy || needTimes) return;
     setBusy(true); setError("");
+    if (pickedOff) {
+      const a = await supabase.rpc("batch_set_active", { p_batch: pickedOff.id, p_active: true });
+      if (a.error) { setBusy(false); setError(`${pickedOff.name} could not be activated: ${a.error.message}`); return; }
+    }
     // rule-policy: technical batch-change-student 2026-12-06 owner (BATCH-CHANGE-STUDENT): the student's batch changed to another of the same kind, with a reason; the server checks it.
     const { data, error: e } = await supabase.rpc("batch_change_student", { p_enrolment: student.enrolmentId, p_from: from.id, p_to: pick, p_reason: reason.trim() });
     setBusy(false);
-    if (e) { setError(e.message); return; }
+    if (e) { setError(pickedOff ? `${pickedOff.name} is now active, but the student was not moved: ${e.message}` : e.message); if (pickedOff) setReload((n) => n + 1); return; }
     const r = data as { to: string; units: number };
     await onDone(`${student.name} moved to ${r.to}: ${r.units} unit${r.units === 1 ? "" : "s"} still to come moved with them.`);
   };
@@ -67,7 +88,7 @@ export default function ChangeBatch({ from, student, onClose, onDone }: { from: 
       {/* // rule-policy: technical batch-change-student 2026-12-06 owner (BATCH-CHANGE-STUDENT): what moves and what stays; the server checks it. No configurable value. */}
     <form className="space-y-3 text-sm" data-testid="batch-change-form" onSubmit={(e) => { e.preventDefault(); void save(); }}>
       <p className="text-foreground-700">Now in <b>{from.name}</b>. Pick another {kind} batch of {from.courseCode ?? "this course"} {from.calendar ? from.calendar.toUpperCase() : ""}: the units still to come move with the student; finished units and results stay.</p>
-      {!opts ? <LoadingState variant="panel" rows={3} label="Loading the batches" /> : !opts.length ? <p className="rounded-md border border-amber-300 bg-amber-50 p-2 text-amber-900">
+      {!opts ? <LoadingState variant="panel" rows={3} label="Loading the batches" /> : !opts.length && !offOpts.length ? <p className="rounded-md border border-amber-300 bg-amber-50 p-2 text-amber-900">
         There is no other active {kind} batch for this course and calendar. Make one with <b>+ Batch</b> (Another {kind} batch, its own times), then change the batch here.</p>
         : <fieldset className="space-y-1.5"><legend className="mb-1">{step(1, "New batch", !!pick)}</legend>
           {opts.map((o) => {
@@ -81,7 +102,11 @@ export default function ChangeBatch({ from, student, onClose, onDone }: { from: 
                 <span className={`block text-xs ${full ? "font-semibold text-red-700" : "text-foreground-500"}`}>{o.filled} of {o.allowed ?? "—"} seats taken{full ? " · full" : ""}</span>
                 {o.waiting ? <span className="block text-xs text-foreground-500">No student yet: pick it, then confirm its times; the student becomes its first and the batch active.</span> : null}</span>
             </label>;
-          })}</fieldset>}
+          })}
+          {offOpts.map((o) => <label key={o.id} className={`flex cursor-pointer items-start gap-2 rounded-lg border p-2 ${pick === o.id ? "border-primary-400 bg-primary-50" : "border-dashed border-background-300"}`} data-testid="batch-change-off">
+            <input type="radio" name="change-batch" className="mt-1" disabled={busy} checked={pick === o.id} onChange={() => setPick(o.id)} />
+            <span className="min-w-0"><b>{o.name}</b><span className="ml-1.5 rounded-full bg-background-200 px-1.5 py-px text-2xs font-semibold text-foreground-700">Deactivated</span>
+              <span className="block text-xs text-foreground-600">Picking it activates {o.name} and moves the student into it when you save.</span></span></label>)}</fieldset>}
       {picked?.waiting ? <section className="space-y-2 rounded-lg border border-background-200 p-3" data-testid="batch-change-times">
         {step(2, `Times of ${picked.name}`, !needTimes)}
         {needTimes ? <>
@@ -107,7 +132,7 @@ export default function ChangeBatch({ from, student, onClose, onDone }: { from: 
         {missing && !busy ? <span className="mr-auto text-xs text-amber-800" data-testid="batch-change-missing">{missing}</span> : null}
         <button type="button" disabled={busy} onClick={onClose} className="rounded-md border border-background-300 bg-background-50 px-3 py-1.5 font-semibold">Cancel</button>
         <button type="submit" disabled={busy || !pick || !reason.trim() || needTimes} data-testid="batch-change-save"
-          className="rounded-md bg-primary-600 px-3 py-1.5 font-semibold text-white hover:bg-primary-700 disabled:opacity-50">{busy ? "Moving…" : "Change batch"}</button>
+          className="rounded-md bg-primary-600 px-3 py-1.5 font-semibold text-white hover:bg-primary-700 disabled:opacity-50">{busy ? "Moving…" : pickedOff ? `Activate ${pickedOff.name} and move` : "Change batch"}</button>
       </div>
     </form>
   </Modal>;

@@ -1384,15 +1384,22 @@ function NotAssigned({ courseId, code, students, options, onEnrolled, onError }:
       // the units it still needs from the later batches ("Then ...").
       // rule-policy: technical one-prereq-run 2026-12-14 owner (ONE-PREREQ-RUN): display only; no configurable value.
       // rule-policy: technical prereq-regular-pairs 2026-12-14 owner (PREREQ-REGULAR-PAIRS): the next 3 PreReq batches, each with its Regular start; no configurable value.
-      const preRuns = needsPre ? allPres.filter((x) => x.date >= today).slice(0, 3) : [];
       const inRun = (d: string | undefined, x: EnrolStart) => !!d && d >= x.date && d <= (x.end ?? x.date);
+      // START-FIXED (owner 2026-12-15: "we already have start date selected by student it cant be changed so dont ask to change"): the start
+      // the student chose on the application (and its PreReq) is fixed while it is still ahead: shown, not offered as a choice. Without one,
+      // or once it has passed, the next starts are offered as before.
+      // rule-policy: technical start-fixed 2026-12-15 owner (START-FIXED): the application's start is kept; the server checks the dates; no configurable value.
+      const fixedReg = ch?.start && ch.start > today ? (side?.regularStarts ?? []).find((x) => x.date === ch.start) ?? { date: ch.start, units: "" } : undefined;
+      const fixedRun = fixedReg && needsPre ? allPres.find((x) => x.target === fixedReg.date) ?? allPres.find((x) => inRun(ch?.prereq ?? undefined, x)) : undefined;
+      const fixed = !!fixedReg && (!needsPre || !!fixedRun);
+      const preRuns = fixed ? (fixedRun ? [fixedRun] : []) : needsPre ? allPres.filter((x) => x.date >= today).slice(0, 3) : [];
       const selRun = preRuns.find((x) => x.date === p.run && inRun(p.pre, x)) ?? preRuns.find((x) => inRun(p.pre, x)) ?? (ch?.start ? preRuns.find((x) => x.target === ch.start) : undefined) ?? preRuns[0];
       const preAt = selRun?.date;
       const regFrom = selRun?.target ?? null;
       const regsAll = (side?.regularStarts ?? []).filter((x) => !needsPre || (!!regFrom && x.date >= regFrom));
       const formReg = ch?.start ? regsAll.find((x) => x.date === ch.start) : undefined;
       const regs0 = regsAll.filter((x) => x.date >= today).slice(0, 3);
-      const regs = formReg && !regs0.includes(formReg) ? [...regs0, formReg].sort((a, b) => a.date.localeCompare(b.date)) : regs0;
+      const regs = fixed && fixedReg ? [fixedReg] : formReg && !regs0.includes(formReg) ? [...regs0, formReg].sort((a, b) => a.date.localeCompare(b.date)) : regs0;
       const reg = regs.find((x) => x.date === p.reg) ?? (fromForm && ch?.start ? regs.find((x) => x.date === ch.start) : undefined) ?? regs[0];
       // ASSIGN-BATCH-CARDS: every Regular batch with its next 3 unit starts (after the PreReq), its class times and its seats; a batch with
       // no students yet is waiting and shows its basic calendar (planned times, the other days free). A start of a batch picks both.
@@ -1444,8 +1451,25 @@ function NotAssigned({ courseId, code, students, options, onEnrolled, onError }:
           <button type="button" onClick={() => setFill(st)} className="mt-2 w-full rounded-md bg-amber-600 px-3 py-2 text-sm font-semibold text-white hover:bg-amber-700">Fill in details</button>
           <p className="mt-1.5 text-xs text-foreground-600">The start dates and Assign batch show once every detail is in.</p>
         </div> : <>
-        {formNote ? <p className="mt-1.5 text-xs text-foreground-600" data-testid="assign-from-form"><span className="font-semibold">From the application:</span> {formNote}</p> : null}
-        <fieldset className="mt-2 grid gap-1.5 sm:grid-cols-2" data-testid="assign-mode">
+        {formNote && !fixed ? <p className="mt-1.5 text-xs text-foreground-600" data-testid="assign-from-form"><span className="font-semibold">From the application:</span> {formNote}</p> : null}
+        {fixed && fixedReg ? <div className="mt-2 rounded-lg border border-background-200 bg-background-50 p-2.5 text-xs" data-testid="assign-start-fixed">
+          <p className="flex items-center gap-1.5 font-semibold text-foreground-800"><i className="ri-lock-line text-foreground-500" aria-hidden="true" />Start dates chosen on the application</p>
+          <ol className="mt-1.5 space-y-1.5">
+            {fixedRun ? <li className="flex items-start gap-2 rounded-md border border-sky-200 bg-white px-2 py-1.5">
+              <span className="mt-0.5 rounded bg-sky-100 px-1.5 text-[11px] font-semibold text-sky-900">PreReq</span>
+              <span className="min-w-0 flex-1"><b className="text-sm text-foreground-900">{day(fixedRun.date)}</b>{fixedRun.end ? <span className="text-foreground-600"> to {day(fixedRun.end)}</span> : null}
+                <span className="block text-foreground-600">{fixedRun.units}</span></span>
+              {(() => { const pb = side?.groupId ? (preBatches[side.groupId] ?? []).find((b) => b.start === fixedRun.date) : undefined;
+                return <span className="shrink-0 text-right text-foreground-500">{pb ? <><b className="block text-foreground-800">{pb.name}</b>{pb.filled}{pb.allowed !== null ? `/${pb.allowed}` : ""} students</> : "PreReq batch"}</span>; })()}</li> : null}
+            <li className="flex items-start gap-2 rounded-md border border-primary-200 bg-white px-2 py-1.5">
+              <span className="mt-0.5 rounded bg-primary-100 px-1.5 text-[11px] font-semibold text-primary-900">Regular</span>
+              <span className="min-w-0 flex-1"><b className="text-sm text-foreground-900">{day(fixedReg.date)}</b>{fixedReg.end ? <span className="text-foreground-600"> to {day(fixedReg.end)}</span> : null}
+                {fixedReg.units ? <span className="block text-foreground-600">{fixedReg.units}</span> : null}</span></li>
+          </ol>
+        </div> : null}
+        {!canExisting ? <p className="mt-2 flex items-start gap-1.5 rounded-md border border-primary-200 bg-primary-50 px-2.5 py-2 text-xs text-primary-900" data-testid="assign-mode-new-only">
+          <i className="ri-add-circle-line mt-0.5" aria-hidden="true" /><span><b>A new Regular batch</b> is made with this student{bOpts.length ? ` (no ${cal === "coe" ? "CoE" : "VoE"} batch has a seat)` : " (the first student of this course)"}. You pick its trainer, room and class times next.</span></p>
+        : <fieldset className="mt-2 grid gap-1.5 sm:grid-cols-2" data-testid="assign-mode">
           <legend className="mb-1 text-xs font-semibold text-foreground-800">Place this student in</legend>
           {([["existing", "An existing batch", canExisting ? `${bOpts.filter(usable).length} batch${bOpts.filter(usable).length === 1 ? "" : "es"} can take this student: pick one and see its schedule.` : bOpts.length ? "No batch can take this student (full or not active)." : "No batch yet: the first student makes it."],
              ["new", "A new batch", "A new Regular batch for this student: you pick its trainer, room and class times next."]] as ["existing" | "new", string, string][]).map(([m, label, help]) => {
@@ -1454,10 +1478,10 @@ function NotAssigned({ courseId, code, students, options, onEnrolled, onError }:
               <input type="radio" name={`mode-${st.studentId}`} disabled={off} checked={mode === m} onChange={() => setModes((x) => ({ ...x, [st.studentId]: m }))} className="mt-0.5" />
               <span><b className="text-sm text-foreground-900">{label}</b><span className="block text-foreground-600">{help}</span></span></label>;
           })}
-        </fieldset>
-        <div className="mt-2 space-y-2">
+        </fieldset>}
+        {fixed && createNew ? null : <div className="mt-2 space-y-2">
           {/* // rule-policy: technical assign-next-3 2026-12-02 owner (ASSIGN-NEXT-3): the starts of the next 3 months offered, the first preselected; the server checks the order. No configurable value. */}
-          {needsPre ? <div className="rounded-md border border-sky-200 bg-sky-50 px-2.5 py-2 text-xs text-sky-950" data-testid="assign-prereq-from-regular">
+          {needsPre && !fixed ? <div className="rounded-md border border-sky-200 bg-sky-50 px-2.5 py-2 text-xs text-sky-950" data-testid="assign-prereq-from-regular">
             <p className="font-semibold">1. PreReq batch and the Regular start after it</p>
             {preRuns.length ? <div className="mt-1 grid gap-1.5">{preRuns.map((run) => <PreRegularPair key={run.date} run={run} day={day} name={`pre-${st.studentId}`}
               regular={(side?.regularStarts ?? []).find((x) => x.date === run.target)} selected={selRun?.date === run.date}
@@ -1467,7 +1491,7 @@ function NotAssigned({ courseId, code, students, options, onEnrolled, onError }:
           {/* ASSIGN-NOT-CREATE (owner 2026-12-14: "we are just assigning to batch we are not creating new"): with a PreReq and no Regular batch yet,
               no Regular choice or line is shown (owner: "remove this"): each PreReq start already shows its Regular start. */}
           {/* // rule-policy: technical assign-not-create 2026-12-14 owner (ASSIGN-NOT-CREATE): display only; the server checks the dates; no configurable value. */}
-          {needsPre && createNew ? null : <fieldset><legend className="text-xs font-semibold text-foreground-700">{needsPre ? "2. " : ""}{createNew ? "Regular start" : "Regular batches and their next starts"}{needsPre ? <span className="font-normal text-foreground-500"> (after the PreReq; each unit Monday to Sunday)</span> : null}</legend>
+          {needsPre && createNew ? null : <fieldset><legend className="text-xs font-semibold text-foreground-700">{fixed ? (createNew ? "Regular start" : "Pick the Regular batch for this start") : <>{needsPre ? "2. " : ""}{createNew ? "Regular start" : "Regular batches and their next starts"}</>}{needsPre && !fixed ?<span className="font-normal text-foreground-500"> (after the PreReq; each unit Monday to Sunday)</span> : null}</legend>
             {createNew ? <p className="mt-1 rounded-md border border-primary-200 bg-primary-50 px-2 py-1.5 text-xs text-primary-900" data-testid="assign-create-note">
               <i className="ri-add-circle-line mr-1" aria-hidden="true" />{canExisting ? "A new Regular batch is made for this student." : bOpts.length ? `No ${cal === "coe" ? "CoE" : "VoE"} Regular batch can take this student.` : ""} The trainer, rooms and class times are picked next.</p> : null}
             {!createNew ? <div className="mt-1 grid gap-2" data-testid="assign-reg-batches">{bOpts.map((o) => {
@@ -1491,7 +1515,7 @@ function NotAssigned({ courseId, code, students, options, onEnrolled, onError }:
             : <div className="mt-1 grid gap-1">{regs.length ? regs.map((x) => <label key={x.date} className={`flex cursor-pointer items-start gap-2 rounded-md border px-2 py-1.5 text-xs ${reg?.date === x.date ? "border-primary-400 bg-primary-50" : "border-background-200"}`}>
               <input type="radio" name={`reg-${st.studentId}`} checked={reg?.date === x.date} onChange={() => set({ reg: x.date })} className="mt-0.5" />
               <span><b>{day(x.date)}</b><span className="block text-foreground-600">{x.units}</span></span></label>) : <p className="text-xs text-foreground-500">No start ahead.</p>}</div>}</fieldset>}
-        </div>
+        </div>}
         <div className="mt-2.5 flex flex-wrap items-center gap-2">
           {action}
           {why ? <span className="text-xs text-amber-900">{why}</span> : null}

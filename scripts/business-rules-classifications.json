@@ -11394,5 +11394,13 @@
       "efe37de6d18fcc58f71798f7395c14d00943a96f397ad497aff84139d7720806",
       "32cf2af6698344b8e7c317e01f6e290cef618e1b59f0ac6929dbe4bb9e17767e"
     ]
+  },
+  {
+    "type": "technical",
+    "id": "start-fixed",
+    "reason": "START-FIXED: see the rule-policy note in NotAssigned",
+    "fingerprints": [
+      "1f71cabeb879e0cd6e5ffa8179f6fd50c20e0826903d825a6fb6f7ecc156efe7"
+    ]
   }
 ]

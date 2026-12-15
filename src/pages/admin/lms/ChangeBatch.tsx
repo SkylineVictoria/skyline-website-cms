@@ -4,6 +4,7 @@ import LoadingState from "@/components/ui/LoadingState";
 import { supabase } from "@/pages/admin/lib/supabase";
 import BatchSlotPlanner from "@/pages/admin/lms/BatchSlotPlanner";
 import { useRoomsStaff } from "@/pages/admin/lib/roomsStaff";
+import { WeekMini } from "@/pages/admin/lms/NewBatchPanel";
 
 /** The batch a student is in now. */
 export interface BatchRef { id: string; name: string; type: string; courseCode?: string | null; calendar?: string | null }
@@ -43,6 +44,7 @@ export default function ChangeBatch({ from, student, onClose, onDone }: { from: 
   // OFF-WEEK + OFF-DELETE (owner 2026-12-15: "show weekly schedule of Deactivated batches too also allow to delete deactivated batch too"):
   // each deactivated batch shows its weekly class times (day, time, trainer, room) and its dates, and has Delete (asked first; cohort_delete
   // refuses a batch with students, attendance or a Regular batch using it).
+  // rule-policy: technical off-week-calendar 2026-12-15 owner (OFF-WEEK-CALENDAR): a deactivated batch's week as the Mon–Sun boxes (WeekMini); display only.
   // rule-policy: technical off-week-delete 2026-12-15 owner (OFF-WEEK-DELETE): display and the existing cohort_delete; no configurable value.
   type OffWeek = { weekday: number; start_time: string; end_time: string; room_id: string | null; trainer_id: string | null };
   const [offOpts, setOffOpts] = useState<{ id: string; name: string; week: OffWeek[]; start: string | null; end: string | null }[]>([]);
@@ -69,14 +71,7 @@ export default function ChangeBatch({ from, student, onClose, onDone }: { from: 
     })();
     return () => { live = false; }; }, [from.id, reload]);
   const pickedOff = offOpts.find((o) => o.id === pick) ?? null;
-  const WD = ["", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
-  const tm = (t: string) => { const [h, m] = t.split(":").map(Number); return `${h % 12 || 12}${m ? `:${String(m).padStart(2, "0")}` : ""}${h < 12 ? "am" : "pm"}`; };
   const nm = (list: { id: string; name: string }[], id: string | null) => (id ? list.find((x) => x.id === id)?.name ?? "" : "");
-  // the same time, trainer and room on several days shows once: "Mon, Tue, Wed 5pm–9pm · Gourav Gupta · Room 8.1"
-  const weekLines = (w: OffWeek[]) => { const m = new Map<string, number[]>();
-    for (const r of w) { const k = `${r.start_time.slice(0, 5)}|${r.end_time.slice(0, 5)}|${r.trainer_id ?? ""}|${r.room_id ?? ""}`; m.set(k, [...(m.get(k) ?? []), r.weekday]); }
-    return [...m.entries()].map(([k, days]) => { const [a, b, t, r] = k.split("|");
-      return [`${[...new Set(days)].map((d) => WD[d]).join(", ")} ${tm(a)}–${tm(b)}`, nm(staffList, t) || (t ? "a trainer" : "no trainer"), nm(roomList, r) || (r ? "a room" : "no room")].join(" · "); }); };
   const deleteOff = async (id: string) => {
     setDelBusy(true); setError("");
     const { error: e } = await supabase.rpc("cohort_delete", { p_cohort: id });
@@ -138,7 +133,8 @@ export default function ChangeBatch({ from, student, onClose, onDone }: { from: 
           {offOpts.map((o) => <label key={o.id} className={`flex cursor-pointer items-start gap-2 rounded-lg border p-2 ${pick === o.id ? "border-primary-400 bg-primary-50" : "border-dashed border-background-300"}`} data-testid="batch-change-off">
             <input type="radio" name="change-batch" className="mt-1" disabled={busy} checked={pick === o.id} onChange={() => setPick(o.id)} />
             <span className="min-w-0"><b>{o.name}</b><span className="ml-1.5 rounded-full bg-background-200 px-1.5 py-px text-2xs font-semibold text-foreground-700">Deactivated</span>
-              <span className="mt-0.5 block text-xs text-foreground-700" data-testid="batch-change-off-week">{o.week.length ? weekLines(o.week).map((l) => <span key={l} className="block">{l}</span>) : "No class times yet"}</span>
+              <span className="mt-0.5 block" data-testid="batch-change-off-week"><WeekMini empty="No class times yet" rows={o.week.map((r) => ({ wd: r.weekday, start: r.start_time.slice(0, 5), end: r.end_time.slice(0, 5),
+                room: nm(roomList, r.room_id) || null, trainer: nm(staffList, r.trainer_id) || null }))} /></span>
               {o.start ? <span className="block text-xs text-foreground-500">{fmt(o.start)} – {fmt(o.end)}</span> : null}
               <span className="block text-xs text-foreground-600">Picking it activates {o.name} and moves the student into it when you save.</span>
               {delOff === o.id ? <span className="mt-1 flex flex-wrap items-center gap-2 rounded-md border border-red-200 bg-red-50 px-2 py-1 text-xs text-red-900" role="alert">Delete {o.name}? Its planned classes go with it.

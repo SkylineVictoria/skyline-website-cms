@@ -11501,5 +11501,13 @@
       "e56e499c627f29d4907ea8fee2422158672c0e2a9b4b1e7d16378da1c029c827",
       "3f0335e0d6c23962d37f69da56cdf910f2246e2e65c61f62dea00a2028cb018e"
     ]
+  },
+  {
+    "type": "technical",
+    "id": "off-week-calendar",
+    "reason": "OFF-WEEK-CALENDAR: a deactivated batch's week shown as Mon–Sun boxes; display only",
+    "fingerprints": [
+      "037c67c6de1f9ff78c88df9981efa7d4d611fb4bedca6b2f1e92530e6c9d942f"
+    ]
   }
 ]

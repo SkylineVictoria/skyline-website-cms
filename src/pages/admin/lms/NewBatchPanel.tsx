@@ -47,7 +47,7 @@ export function WeekMini({ rows, empty = "No classes ahead" }: { rows: MiniRow[]
       return <div key={d} className={`min-w-0 rounded border px-0.5 py-0.5 ${day.length ? "border-emerald-300 bg-emerald-50" : "border-background-200 bg-background-50"}`}>
         <p className={`text-center font-semibold ${day.length ? "text-emerald-900" : "text-foreground-400"}`}>{d}</p>
         {day.map((r) => <p key={r.start} className="truncate text-center text-foreground-800" title={[`${clk(r.start)}–${clk(r.end)}`, r.type === "practical" ? "Practical" : null, r.room, r.trainer].filter(Boolean).join(" · ")}>
-          {clk(r.start)}–{clk(r.end)}{r.type === "practical" ? " P" : ""}{r.room ? <span className="block truncate text-foreground-500">{r.room}</span> : null}</p>)}
+          {clk(r.start)}–{clk(r.end)}{r.type === "practical" ? " P" : ""}{r.room ? <span className="block truncate text-foreground-500">{r.room}</span> : null}{r.trainer ? <span className="block truncate text-foreground-500">{r.trainer}</span> : null}</p>)}
       </div>; })}
   </div>;
 }

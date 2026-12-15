@@ -11355,5 +11355,21 @@
       "09608f0ac793e77beed89d16d4946e36ca77ef84f40af36065c2ab0b2fda2155",
       "c5380bdfd7ce720d8591ff0f5c0a6ccf13d21ad3f4d4812b9f1c2041cf3770c1"
     ]
+  },
+  {
+    "type": "technical",
+    "id": "cricos-site",
+    "reason": "CRICOS-SITE: see the rule-policy note above the line",
+    "fingerprints": [
+      "16cd45b4367966a159f544a839d6f8c0ea4b7c7bafd55ebb4a7a6d2efe57b095",
+      "b12965bf182016f067a176b6d3d56634c9b3e05a3ab435bbdf00134857e21fc5",
+      "ce4cf7d8adbd201abf12a2504d0cb69115643a3acc85a140eef4ed8298a1f27a",
+      "96391d6486ffe785abdc51ee69ebfd7557d35c927faa5520f0043818325d359c",
+      "949ccaf2c1a07d1e16d4056327d94c160d5d10c70bf48750660714b0082392a5",
+      "487f3fb8fd9a444fee2ed302c6d4371bb3c72d1b07be4376979e01e4422f257b",
+      "6fa592c0edd8c6073053edcc99355f4bd3228e772c9e17127a98e12f0e84e99d",
+      "1342610c558b046c4a456e8e4fa27267d3db9ea466c15d56577ffd16cbfabb61",
+      "9832634b8517263e6f8370ae54a447289361da6fd0736d2902a054203e3b129b"
+    ]
   }
 ]

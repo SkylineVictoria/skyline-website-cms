@@ -609,9 +609,9 @@ function mState(av: MAv | undefined, byDate: Map<string, MAv["days"][number]> | 
   if (shared) return { s: "shared", why: `Pencilled in: ${shared.batchName ?? "another batch"} ${clk(shared.start)}–${clk(shared.end)}` };
   return { s: "free", why: "Free" };
 }
-function MonthAvailability({ b, classes, can, backups, picked, onPick, onDropDay, onResources }: { b: BatchView; classes: BatchClass[]; can: boolean;
+function MonthAvailability({ b, classes, can, backups, picked, onPick, onDropDay, onResources, onRemoveBackup }: { b: BatchView; classes: BatchClass[]; can: boolean;
   backups: { trainers: { id: string; name: string }[]; rooms: { id: string; name: string }[] }; picked: string | null;
-  onPick: (c: BatchClass) => void; onDropDay: (c: BatchClass, date: string) => void; onResources?: (only: "room" | "trainer") => void }) {
+  onPick: (c: BatchClass) => void; onDropDay: (c: BatchClass, date: string) => void; onResources?: (only: "room" | "trainer") => void; onRemoveBackup?: (kind: "trainer" | "room", id: string, name: string) => void }) {
   const live = useMemo(() => classes.filter((c) => c.status !== "cancelled"), [classes]);
   const [cands, setCands] = useState<{ trainers: { id: string; name: string }[]; rooms: { id: string; name: string }[] }>({ trainers: [], rooms: [] });
   useEffect(() => { let on = true;
@@ -658,7 +658,9 @@ function MonthAvailability({ b, classes, can, backups, picked, onPick, onDropDay
   const legend = (kind: MRes["kind"]) => <div className="flex flex-wrap items-center gap-1.5">
     <span className="w-16 font-semibold text-foreground-700">{kind === "trainer" ? "Trainers" : "Rooms"}</span>
     {res.filter((r) => r.kind === kind).map((r) => <span key={r.id} className="inline-flex items-center gap-1 rounded-full border border-background-200 bg-white px-1.5 py-0.5">
-      <b className="rounded bg-background-100 px-0.5 text-[10px]">{resTag(r)}</b>{r.name}<span className="text-foreground-400">· {role(r)}</span></span>)}
+      <b className="rounded bg-background-100 px-0.5 text-[10px]">{resTag(r)}</b>{r.name}<span className="text-foreground-400">· {role(r)}</span>
+      {r.role === "backup" && onRemoveBackup ? <button type="button" onClick={() => onRemoveBackup(r.kind, r.id, r.name)} aria-label={`Remove ${r.name} from the backups`} title="Remove from the backups" data-testid="bd-month-backup-remove"
+        className="ml-0.5 text-foreground-400 hover:text-red-700"><i className="ri-close-line" aria-hidden="true" /></button> : null}</span>)}
     {onResources ? <button type="button" onClick={() => onResources(kind)} data-testid={`bd-month-change-${kind}`} className="inline-flex items-center gap-0.5 rounded-full border border-dashed border-primary-400 px-2 py-0.5 font-semibold text-primary-700 hover:bg-primary-50">
       <i className="ri-arrow-left-right-line" aria-hidden="true" />Add / change {kind}</button> : null}</div>;
   const dayCls = day ? live.filter((c) => c.date === day) : [];
@@ -720,6 +722,10 @@ export function BatchClassesView({ b, rooms, staff, onDone, extra, focusClass }:
   const bkSet = (d: unknown) => { const x = (d ?? {}) as { trainers?: Bk[]; rooms?: Bk[] }; setBackups({ trainers: x.trainers ?? [], rooms: x.rooms ?? [] }); };
   // the database functions missing (migration 20261215130000 not applied): "+ Add" greyed with why, no misleading empty list
   const [bkMissing, setBkMissing] = useState(false);
+  // BACKUP-REMOVE (owner 2026-12-15: "allow me to delete trainer and room also from backup"): ✕ on a backup (the row above the calendar and the
+  // Month legend) asks first in a drawer, then takes it off the list (batch_backup_set off; classes keep their room / trainer).
+  // rule-policy: technical backup-remove 2026-12-15 owner (BACKUP-REMOVE): confirm then batch_backup_set; no configurable value.
+  const [rmBk, setRmBk] = useState<{ kind: "trainer" | "room"; id: string; name: string } | null>(null);
   const missingFn = (e: { code?: string; message?: string } | null) => !!e && (e.code === "PGRST202" || e.code === "42883" || /could not find the function|does not exist/i.test(e.message ?? ""));
   useEffect(() => { let live = true; void supabase.rpc("batch_backup_list", { p_batch: b.id }).then(({ data, error: e }) => { if (!live) return; setBkMissing(missingFn(e)); if (data) bkSet(data); }); return () => { live = false; }; }, [b.id]); // eslint-disable-line react-hooks/exhaustive-deps -- bkSet only sets state
   useEffect(() => { if (!addBackup) return; let live = true; setCands(null);
@@ -731,15 +737,15 @@ export function BatchClassesView({ b, rooms, staff, onDone, extra, focusClass }:
     setBBusy(true); setBErr("");
     const { data, error: e } = await supabase.rpc("batch_backup_set", { p_batch: b.id, p_kind: kind, p_id: id, p_on: on });
     setBBusy(false);
-    if (e) { setBErr(e.message); return; }
-    bkSet(data); setAddBackup(null); setBq("");
+    if (e) { setBErr(e.message); return false; }
+    bkSet(data); setAddBackup(null); setBq(""); return true;
   };
   const bkGroup = (kind: "trainer" | "room") => { const list = kind === "trainer" ? backups.trainers : backups.rooms;
     return <span className="inline-flex flex-wrap items-center gap-1" data-testid={`bd-backup-${kind}s`}>
       <span className="font-semibold text-foreground-700">Backup {kind}s</span>
       {list.map((x) => <span key={x.id} className="inline-flex items-center gap-1 rounded-full border border-background-300 bg-white px-2 py-0.5 font-semibold text-foreground-800">
         <i className={`${kind === "trainer" ? "ri-user-shared-line" : "ri-door-open-line"} text-foreground-500`} aria-hidden="true" />{x.name}{x.active ? null : <span className="font-normal text-amber-800">(not active)</span>}
-        {can ? <button type="button" disabled={bBusy} onClick={() => void backupSet(kind, x.id, false)} aria-label={`Remove ${x.name}`} className="text-foreground-400 hover:text-red-700"><i className="ri-close-line" aria-hidden="true" /></button> : null}</span>)}
+        {can ? <button type="button" disabled={bBusy} onClick={() => setRmBk({ kind, id: x.id, name: x.name })} aria-label={`Remove ${x.name}`} className="text-foreground-400 hover:text-red-700"><i className="ri-close-line" aria-hidden="true" /></button> : null}</span>)}
       {!list.length && !can ? <span className="text-foreground-500">None</span> : null}
       {can ? <button type="button" onClick={() => setAddBackup(kind)} disabled={bkMissing} title={bkMissing ? "Backups need a database update that is not released yet." : undefined} data-testid={`bd-backup-add-${kind}`} className="disabled:cursor-not-allowed disabled:opacity-50 inline-flex items-center gap-0.5 rounded-full border border-dashed border-primary-400 px-2 py-0.5 font-semibold text-primary-700 hover:bg-primary-50">
         <i className="ri-add-line" aria-hidden="true" />Add</button> : null}</span>; };
@@ -759,7 +765,7 @@ export function BatchClassesView({ b, rooms, staff, onDone, extra, focusClass }:
         {(["month", "list", ...(can ? ["reschedule" as const] : [])] as const).map((v) => <button key={v} type="button" role="tab" aria-selected={view === v} onClick={() => setView(v)} data-testid={`bd-view-${v}`}
           className={`rounded px-3 py-1 text-xs font-semibold ${view === v ? "bg-white text-primary-800 shadow-sm" : "text-foreground-600"}`}>{v === "list" ? "List" : v === "reschedule" ? "Reschedule" : "Month"}</button>)}</div>
       <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs">{bkGroup("trainer")}{bkGroup("room")}
-        {bErr && !addBackup ? <span role="alert" className="text-red-700">{bErr}</span> : null}</div>
+        {bErr && !addBackup && !rmBk ? <span role="alert" className="text-red-700">{bErr}</span> : null}</div>
       {b.attention.noRoomOrTrainer ? <span className="rounded-full bg-amber-100 px-2 py-0.5 text-xs font-semibold text-amber-900">{b.attention.noRoomOrTrainer} without room or trainer</span> : null}
       {/* PANEL-DECLUTTER (owner 2026-12-15: "its opening something which is not making any sence"): no Change weekly days / Shift batch here;
           a class's sheet (tap a tick, then a date) has Move, Swap trainer / room and From here on. */}
@@ -773,7 +779,7 @@ export function BatchClassesView({ b, rooms, staff, onDone, extra, focusClass }:
       : <MonthAvailability b={b} classes={upcoming} can={can} backups={backups} picked={picked}
           onPick={(c) => { setPicked(c.id); if (can) setDialog({ kind: "resched", cls: c, scope: "once" }); }}
           onDropDay={(c, d) => { setPicked(c.id); setDialog({ kind: "resched", cls: c, scope: "once", date: d }); }}
-          onResources={can ? (only) => setRes({ only }) : undefined} />}
+          onResources={can ? (only) => setRes({ only }) : undefined} onRemoveBackup={can ? (kind, id, name) => setRmBk({ kind, id, name }) : undefined} />}
     {dialog?.kind === "resched" ? <RescheduleDrawer batch={b} cls={dialog.cls} scope={dialog.scope} date0={dialog.date} rooms={rooms} staff={staff} onClose={() => setDialog(null)}
       onDone={done} onFromHere={(id) => setDialog({ kind: "fromHere", sessionId: id })} /> : null}
     {addBackup ? <Modal open title={`Add a backup ${addBackup}`} onClose={() => { setAddBackup(null); setBq(""); setBErr(""); }}>
@@ -788,6 +794,16 @@ export function BatchClassesView({ b, rooms, staff, onDone, extra, focusClass }:
         <ul className="max-h-[60vh] space-y-1 overflow-y-auto">{(addBackup === "trainer" ? cands?.trainers ?? [] : cands?.rooms ?? []).filter((x) => x.name.toLowerCase().includes(bq.trim().toLowerCase())).map((x) =>
           <li key={x.id}><button type="button" disabled={bBusy} onClick={() => void backupSet(addBackup, x.id, true)} className="flex w-full items-center gap-2 rounded-lg border border-background-300 bg-white px-3 py-2 text-left hover:bg-background-50 disabled:opacity-50">
             <i className={`${addBackup === "trainer" ? "ri-user-add-line" : "ri-door-open-line"} text-primary-600`} aria-hidden="true" /><span className="font-semibold text-foreground-900">{x.name}</span></button></li>)}</ul>
+      </div>
+    </Modal> : null}
+    {rmBk ? <Modal open title={`Remove a backup ${rmBk.kind}`} onClose={() => { setRmBk(null); setBErr(""); }} footer={<div className="flex flex-wrap justify-end gap-2">
+      <button type="button" className={btn} onClick={() => { setRmBk(null); setBErr(""); }}>Cancel</button>
+      <button type="button" disabled={bBusy} data-testid="bd-backup-remove-yes" onClick={() => { const x = rmBk; void backupSet(x.kind, x.id, false).then((ok) => { if (ok) setRmBk(null); }); }}
+        className="inline-flex items-center gap-1 rounded-md bg-red-600 px-3 py-1.5 text-sm font-semibold text-white hover:bg-red-700 disabled:opacity-50">{bBusy ? "Removing…" : `Yes, remove ${rmBk.name}`}</button></div>}>
+      <div className="space-y-2 text-sm" data-testid="bd-backup-remove">
+        <p className="text-foreground-800">Remove <b>{rmBk.name}</b> from this batch&rsquo;s backup {rmBk.kind}s?</p>
+        <p className="text-xs text-foreground-600">Only the backup list changes. Classes that already have {rmBk.kind === "trainer" ? "this trainer" : "this room"} keep {rmBk.kind === "trainer" ? "them" : "it"}; change those with Add / change {rmBk.kind}. You can add {rmBk.kind === "trainer" ? "them" : "it"} back any time.</p>
+        {bErr ? <p role="alert" className="text-xs text-red-700">{bErr}</p> : null}
       </div>
     </Modal> : null}
     {res ? <BatchResourcesDialog batchId={b.id} sessionId={res.c?.id ?? null} sessionDate={res.c?.date ?? null} only={res.only} onClose={() => setRes(null)} onDone={(m) => { setRes(null); done(m); }} /> : null}

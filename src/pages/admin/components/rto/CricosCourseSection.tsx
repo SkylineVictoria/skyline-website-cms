@@ -5,7 +5,7 @@ import { Button, Card, Modal, TextInput, Toggle } from "@/pages/admin/components
 import { supabase } from "@/pages/admin/lib/supabase";
 import {
   ALL_FIELDS, CODE_FIELD, CODE_PATTERN, CRICOS_SECTIONS, LOCATION_FIELDS, LOCATIONS_KEY, diffWithLookup, display, editedFields,
-  emptyFields, emptyLocation, labelOf, listProviderCourses, loadCricos, lookupCricos, saveCricos, siteProviderCode,
+  emptyFields, emptyLocation, labelOf, loadCricos, lookupCricos, lookupCricosByQualification, saveCricos, siteProviderCode,
   type CricosField, type CricosLocation, type CricosLookup, type CricosRecord, type CricosValue, type DiffRow,
 } from "@/pages/admin/lib/cricos";
 
@@ -77,14 +77,14 @@ export default function CricosCourseSection({ courseId, readOnly = false, onSave
     setLookupError(""); setNotice(""); setFetching(true);
     let found = "";
     try {
-      const [{ data }, provider] = await Promise.all([supabase.from("cms_courses").select("code").eq("id", courseId).maybeSingle<{ code: string | null }>(), siteProviderCode()]);
+      const [{ data }, provider] = await Promise.all([supabase.from("cms_courses").select("code, name").eq("id", courseId).maybeSingle<{ code: string | null; name: string | null }>(), siteProviderCode()]);
       const vet = (data?.code ?? "").trim().toUpperCase();
-      const hit = (await listProviderCourses(provider)).filter(row => (row.vet_national_code ?? "").toUpperCase() === vet)
-        .sort((a, b) => Number(a.expired) - Number(b.expired))[0];
-      if (!hit) { setLookupError(`${vet || "This course"} is not on the CRICOS register under provider ${provider}. If it has a CRICOS course code, type it and fetch.`); return; }
-      found = hit.cricos_course_code;
+      // CRICOS-SITE: read from the CRICOS register itself by provider + qualification code
+      const lookup = await lookupCricosByQualification(provider, vet, data?.name);
+      found = String(lookup.fields.cricos_course_code ?? "");
+      if (!found) { setLookupError(`${vet || "This course"} has no CRICOS course code on the register.`); return; }
       setCode(found); setField(CODE_FIELD.key, found);
-    } catch (e) { setLookupError(e instanceof Error ? e.message : "The CRICOS register could not be read."); }
+    } catch (e) { setLookupError(e instanceof Error ? `${e.message} If it has a CRICOS course code, type it and fetch.` : "The CRICOS register could not be read."); }
     finally { setFetching(false); }
     if (found) await fetchCricos(found);
   }

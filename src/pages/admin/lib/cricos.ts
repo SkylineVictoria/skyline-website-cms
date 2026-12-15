@@ -151,6 +151,14 @@ export async function lookupCricos(code: string): Promise<CricosLookup> {
   return data;
 }
 
+/** CRICOS-SITE (owner 2026-12-15): the provider's course with this qualification code, read from the CRICOS register itself
+ *  (cricos-lookup { provider_code, vet_code }; the course name only speeds it up). */
+export async function lookupCricosByQualification(providerCode: string, vetCode: string, courseName?: string | null): Promise<CricosLookup> {
+  const { data, error } = await supabase.functions.invoke<CricosLookup>("cricos-lookup", { body: { provider_code: providerCode, vet_code: vetCode, course_name: courseName ?? null } });
+  if (error || !data) throw new Error(await errorText(error, "Could not contact the CRICOS lookup service."));
+  return data;
+}
+
 export async function saveCricos(courseId: string | null, record: CricosRecord): Promise<string> {
   const fields = Object.fromEntries(ALL_FIELDS.map(field => [field.key, norm(field.kind, record.fields[field.key])]));
   const { data, error } = await supabase.rpc("rto_course_cricos_save", {

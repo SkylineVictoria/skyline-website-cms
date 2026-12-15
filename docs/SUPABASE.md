@@ -102,7 +102,7 @@ Notification email needs only EF_NOTIFICATION_EMAIL_ENABLED and EF_POSTMARK_SERV
 
 ## Continuous batch holiday backups (20261214250000)
 
-Public holiday edits reconcile each affected week on a running batch using the batch’s saved backup rule. The batch drawer reads `batch_backup_hours`, and the existing Extra class drawer books through `batch_holiday_backup_add`. The daily `lms-backup-short-weeks` job stores a four-week task list. The LMS dashboard reads `lms_backup_tasks`, which checks current shortfalls so newly booked classes clear their task immediately.
+Public holiday edits reconcile each affected week on a running batch using the batch’s saved backup rule. The batch drawer reads `batch_backup_hours`, and the existing Extra class drawer books through `batch_holiday_backup_add`. `20261215010000_no_backup_scan_job` removed the backup scan. The LMS dashboard reads current shortfalls through `lms_backup_tasks`. `20261215020000_edit_weekend_backup_rule` exposes the saved rule, its booked classes and the remaining hours in the batch drawer. Admin edits apply the rule to future holiday weeks in the laid timetable.
 
 ## Batches release their room and trainer without students (BATCH-SLEEPS-WITHOUT-STUDENTS, owner 2026-12-11; migration `20261211070000_batch_sleeps_without_students`, APPLIED on hosted with history row; no Edge Function change)
 - `batch_sleep(batch)` (definer, not granted): when a batch has no student (`batch_has_students`), it waits again: future classes without attendance / changes go to `class_sessions_on_hold` with `room_id` / `trainer_id` null, `intake_batches.room_id` / `default_trainer_id` are cleared, audit `batch_no_students` (before = released room / trainer).

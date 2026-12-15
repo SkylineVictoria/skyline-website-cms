@@ -11111,5 +11111,11 @@
       "f3de7bb0c0a23cf747d53f7d1a6c5aa1816283647652a3f38103e30d379407a9",
       "e1d7fa0297d0888138b50cdc3d4e8cfb8021b6740ca82e26c38300ed259ae881"
     ]
+  },
+  {
+    "type": "technical",
+    "id": "no-backup-job",
+    "reason": "Unschedule the existing backup scan at the owner's direction. The recovered migration is kept byte-for-byte as applied on hosted.",
+    "fingerprints": ["4d05d46891adeadf24dfaa3b62ad67fee3aa79e48095671f339c78c5c11f2d1b"]
   }
 ]

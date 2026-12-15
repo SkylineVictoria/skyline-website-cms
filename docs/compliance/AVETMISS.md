@@ -14,7 +14,7 @@ AI agents are in `CLAUDE.md` ("AVETMISS compliance" and "AVETMISS rules"); this 
 Sources: ncver.edu.au release 8.1 page and VET Information Standard pages (checked 2026-11-26). Never invent a requirement:
 mark anything not verified against the official text as "to verify".
 
-Holiday backup scheduling (20261214250000) changes class sessions and logs each cancellation or booking. It preserves attendance and the locked reporting periods enforced by `avetmiss_period_locked`. Unit dates, activity dates and NAT fields stay as recorded.
+Holiday backup scheduling (20261214250000) changes class sessions and logs each cancellation or booking. It preserves attendance and the locked reporting periods enforced by `avetmiss_period_locked`. Unit dates, activity dates and NAT fields stay as recorded. Editing the saved backup rule (20261215020000) applies the same controls to existing future holiday weeks and keeps bookings with attendance.
 
 ## Register (requirement -> data -> enforcement -> test)
 Status: DONE = enforced in the database and tested; PARTIAL = enforced but not against the full official list; OPEN = not yet.

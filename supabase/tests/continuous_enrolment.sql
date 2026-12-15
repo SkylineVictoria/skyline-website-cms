@@ -4168,6 +4168,18 @@ begin
     and v_next_before = (select jsonb_agg(to_jsonb(c) order by c.id) from public.class_sessions c
       where c.batch_id = bP and c.session_date between v_run0 + 14 and v_run0 + 20), r::text);
 
+  perform public.batch_backup_rule_save(bP, v_sat);
+  r := public.batch_backup_settings(bP);
+  perform pg_temp.chk('weekend-backup-rule', 'changing the saved rule replans the laid holiday week on Saturday and identifies the booking',
+    r->'rule'->'slots' = v_sat->'slots'
+    and exists (select 1 from jsonb_array_elements(r->'weeks') w cross join lateral jsonb_array_elements(w->'classes') c
+      where w->>'code' = 'ZZUWH2' and (c->>'date')::date = v_run0 + 12 and (c->>'ruleApplied')::boolean)
+    and (select count(*) from public.class_sessions c where c.batch_id = bP and c.unit_id = u2 and c.is_manual and c.status = 'scheduled') = 1,
+    (select w::text from jsonb_array_elements(r->'weeks') w where w->>'code' = 'ZZUWH2'));
+  perform pg_temp.chk('weekend-backup-rule', 'the dashboard has no scheduled backup scan',
+    not exists (select 1 from cron.job where jobname = 'lms-backup-short-weeks')
+    and to_regprocedure('public.batch_backup_tasks_scan()') is null);
+
   delete from hr.public_holidays where holiday_date = v_late and name = 'ZZ later confirmation';
   update public.intake_batches set backup_rule = '{"slots":[{"weekday":2,"start":"09:00","end":"13:00"}]}' where id = bP;
   select jsonb_agg(to_jsonb(c) order by c.id) into v_next_before

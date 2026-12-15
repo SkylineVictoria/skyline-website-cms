@@ -9,6 +9,7 @@ import { Modal } from "@/pages/admin/components/ui";
 import LoadingState from "@/components/ui/LoadingState";
 import { useDataChanged } from "@/lib/liveData";
 import RescheduleClassDialog from "@/pages/admin/lms/RescheduleClassDialog";
+import BatchResourcesDialog from "@/pages/admin/lms/BatchResourcesDialog";
 import type { BatchClass, BatchView } from "@/pages/admin/lms/BatchDrawer";
 
 import type { Pick } from "@/pages/admin/lib/roomsStaff";
@@ -299,7 +300,12 @@ const BLOCKS = [{ label: "Morning", time: "9am–1pm" }, { label: "Afternoon", t
 const blockOf = (t: string) => { const [h] = t.split(":").map(Number); return h < 13 ? 0 : h < 17 ? 1 : 2; };
 const weekdayOf = (d: string) => { const x = new Date(`${d.slice(0, 10)}T00:00:00Z`).getUTCDay(); return x === 0 ? 7 : x; };
 type Sel = { wd: number; blk: number; kind: "r" | "t"; id: string; name: string };
-export function ClassWeekTicks({ classes, picked, onPick }: { classes: BatchClass[]; picked: string | null; onPick: (c: BatchClass | null) => void }) {
+// WEEK-ADD-CHANGE (owner 2026-12-15: "allow me to add Room and Trainer from here and also change from here"): the Rooms / Trainers bars have
+// "+ Add / change", each row's name changes that room / trainer, and a tick's dates drawer changes them from a date or for one class; all
+// through BatchResourcesDialog (batch_resources_options / _set: only free ones, all or nothing, logged).
+// rule-policy: technical week-add-change 2026-12-15 owner (WEEK-ADD-CHANGE): opens the existing resources drawer; no configurable value.
+export function ClassWeekTicks({ classes, picked, onPick, onResources }: { classes: BatchClass[]; picked: string | null; onPick: (c: BatchClass | null) => void;
+  onResources?: (only: "room" | "trainer", c?: BatchClass) => void }) {
   const [sel, setSel] = useState<Sel | null>(null);
   const live = useMemo(() => classes.filter((c) => c.status !== "cancelled"), [classes]);
   const at = (c: BatchClass) => `${weekdayOf(c.date)}:${blockOf(c.start)}`;
@@ -318,9 +324,13 @@ export function ClassWeekTicks({ classes, picked, onPick }: { classes: BatchClas
   const missing = live.filter((c) => !c.roomId || !c.trainerId).length;
   const group = (title: string, kind: "r" | "t") => {
     const list = rows(kind);
-    return [<tr key={`g${kind}`}><td colSpan={9} className="pt-2"><span className="block rounded bg-foreground-800 px-2 py-1 font-semibold text-white">{title}</span></td></tr>,
+    return [<tr key={`g${kind}`}><td colSpan={9} className="pt-2"><span className="flex items-center justify-between rounded bg-foreground-800 px-2 py-1 font-semibold text-white">{title}
+        {onResources ? <button type="button" onClick={() => onResources(kind === "r" ? "room" : "trainer")} data-testid={`bd-week-add-${kind}`}
+          className="inline-flex items-center gap-1 rounded bg-white/15 px-2 py-0.5 text-[11px] font-semibold hover:bg-white/25"><i className="ri-add-line" aria-hidden="true" />{kind === "r" ? "Add / change room" : "Add / change trainer"}</button> : null}</span></td></tr>,
       ...(list.length ? list.flatMap(([id, e]) => BLOCKS.map((bk, p) => <tr key={`${kind}${id}${p}`}>
-        {p === 0 ? <th rowSpan={3} className="truncate border-b border-background-200 py-0.5 pr-1 text-left align-middle font-semibold text-foreground-900" title={e.name}>{e.name}</th> : null}
+        {p === 0 ? <th rowSpan={3} className="truncate border-b border-background-200 py-0.5 pr-1 text-left align-middle font-semibold text-foreground-900" title={e.name}>{e.name}
+          {onResources ? <button type="button" onClick={() => onResources(kind === "r" ? "room" : "trainer")} className="mt-0.5 flex items-center gap-0.5 text-[11px] font-semibold text-primary-700 hover:underline">
+            <i className="ri-arrow-left-right-line" aria-hidden="true" />Change</button> : null}</th> : null}
         <td className={`py-0.5 pr-1 text-foreground-700 ${p === 2 ? "border-b border-background-200" : ""}`}>{bk.label}<span className="block text-[10px] text-foreground-400">{bk.time}</span></td>
         {[1, 2, 3, 4, 5, 6, 7].map((wd) => {
           const k = `${wd}:${p}`, n = e.n.get(k) ?? 0, all = total.get(k) ?? 0, on = sel?.kind === kind && sel.id === id && sel.wd === wd && sel.blk === p;
@@ -332,7 +342,8 @@ export function ClassWeekTicks({ classes, picked, onPick }: { classes: BatchClas
             className={`flex h-7 w-full items-center justify-center gap-0.5 rounded-md text-base font-bold text-white ${on ? "bg-emerald-800 ring-2 ring-emerald-300" : n < all ? "bg-emerald-400" : "bg-emerald-600"} hover:bg-emerald-700`}>
             <i className="ri-check-line" aria-hidden="true" />{n < all ? <span className="text-[10px]">{n}</span> : null}</button></td>;
         })}</tr>))
-        : [<tr key={`n${kind}`}><td colSpan={9} className="px-2 py-1 text-foreground-500">{kind === "r" ? "No room" : "No trainer"}</td></tr>])];
+        : [<tr key={`n${kind}`}><td colSpan={9} className="px-2 py-1 text-foreground-500">{kind === "r" ? "No room" : "No trainer"}
+          {onResources ? <button type="button" onClick={() => onResources(kind === "r" ? "room" : "trainer")} className="ml-2 font-semibold text-primary-700 hover:underline">+ Add {kind === "r" ? "a room" : "a trainer"}</button> : null}</td></tr>])];
   };
   return <div className="space-y-2" data-testid="bd-week-ticks">
     <div className="overflow-x-auto rounded-lg border border-background-200 bg-white p-2">
@@ -351,6 +362,9 @@ export function ClassWeekTicks({ classes, picked, onPick }: { classes: BatchClas
       <div className="flex flex-wrap gap-1.5">{dates.map((c) => <button key={c.id} type="button" onClick={() => { setSel(null); onPick(c); }} aria-pressed={picked === c.id}
         className={`rounded-full border px-2.5 py-1 text-xs font-semibold ${picked === c.id ? "border-primary-500 bg-primary-600 text-white" : "border-background-300 bg-white text-foreground-800 hover:bg-background-100"}`}>
         {short(c.date)} · {clk(c.start)}–{clk(c.end)}</button>)}</div>
+      {onResources && dates[0] ? <div className="mt-3 flex flex-wrap gap-2 border-t border-background-200 pt-3">
+        <button type="button" className={btn} onClick={() => { setSel(null); onResources(sel.kind === "r" ? "room" : "trainer", dates[0]); }}><i className="ri-arrow-left-right-line" aria-hidden="true" />
+          Change {sel.kind === "r" ? "room" : "trainer"} (from {short(dates[0].date)} or one class)</button></div> : null}
     </div></Modal> : null}
   </div>;
 }
@@ -517,6 +531,7 @@ export function BatchClassesView({ b, rooms, staff, onDone, extra, focusClass }:
   const [view, setView] = useState<"week" | "list" | "reschedule">("week");
   const [picked, setPicked] = useState<string | null>(null);
   const [dialog, setDialog] = useState<Dlg>(null);
+  const [res, setRes] = useState<{ only: "room" | "trainer"; c?: BatchClass } | null>(null);
   const can = b.canManage;
   const upcoming = useMemo(() => b.classes.filter((c) => !c.past), [b]);
   const firstClass = upcoming.find((c) => !c.soft) ?? upcoming[0] ?? null;
@@ -544,10 +559,12 @@ export function BatchClassesView({ b, rooms, staff, onDone, extra, focusClass }:
       ? <ul className="divide-y divide-background-100 rounded-lg border border-background-200 bg-white">{upcoming.slice(0, 200).map((c) =>
           <ClassRow key={c.id} c={c} can={can} onReschedule={(x) => setDialog({ kind: "resched", cls: x, scope: "once" })} />)}</ul>
       : <>
-        <ClassWeekTicks classes={upcoming} picked={picked} onPick={(c) => { setPicked(c?.id ?? null); if (c && can) setDialog({ kind: "resched", cls: c, scope: "once" }); }} />
+        <ClassWeekTicks classes={upcoming} picked={picked} onPick={(c) => { setPicked(c?.id ?? null); if (c && can) setDialog({ kind: "resched", cls: c, scope: "once" }); }}
+          onResources={can ? (only, c) => setRes({ only, c }) : undefined} />
       </>}
     {dialog?.kind === "resched" ? <RescheduleDrawer batch={b} cls={dialog.cls} scope={dialog.scope} date0={dialog.date} rooms={rooms} staff={staff} onClose={() => setDialog(null)}
       onDone={done} onFromHere={(id) => setDialog({ kind: "fromHere", sessionId: id })} /> : null}
+    {res ? <BatchResourcesDialog batchId={b.id} sessionId={res.c?.id ?? null} sessionDate={res.c?.date ?? null} only={res.only} onClose={() => setRes(null)} onDone={(m) => { setRes(null); done(m); }} /> : null}
     {dialog?.kind === "fromHere" ? <RescheduleClassDialog sessionId={dialog.sessionId} startMode="from_here" onClose={() => setDialog(null)} onDone={done} /> : null}
   </section>;
 }

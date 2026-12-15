@@ -4,7 +4,7 @@ do $hosted_guard$ begin if (select system_identifier from pg_control_system()) =
 -- AVETMISS-AUDIT (20261127070517): the full audit runs read-only and reports by rule; an assessment result applies to exactly one unit
 -- enrolment, otherwise it waits in avetmiss_outcome_reconcile; the AVETMISS guards cannot be dropped silently. Rolled back.
 -- Run: node scripts/lab/staff-lab.mjs sql
-select plan(31);
+select plan(36);
 
 select lives_ok($$select count(*) from public.avetmiss_full_audit()$$, 'the full audit runs');
 select ok((select bool_and(severity in ('critical', 'warning')) from public.avetmiss_full_audit()) is not false, 'every finding has a severity');
@@ -88,5 +88,14 @@ reset role;
 select set_config('request.jwt.claims', '', true);
 select is((select count(*)::int from public.axcelerate_links where axcelerate_id in ('zz-aud-stale', 'zz-aud-live')), 2, 'the audit changes no link');
 
+-- AXCELERATE-STALE-ARCHIVE (20261215240000): stale links move whole to the archive; live links stay; browsers cannot run it.
+select throws_ok($$select public.axcelerate_stale_links_archive(' ')$$, '22023', 'Give the reason the links are archived.', 'archiving needs a reason');
+select is(public.axcelerate_stale_links_archive('ZZ audit test', 'unit_result') >= 1, true, 'the stale unit-result links are archived');
+select ok(not exists (select 1 from public.axcelerate_links where axcelerate_id = 'zz-aud-stale')
+  and exists (select 1 from public.axcelerate_links where axcelerate_id = 'zz-aud-live'), 'the stale link leaves the live links; the link to a record that exists stays');
+select is((select raw->>'NAME' || '/' || target_table || '/' || archived_reason from public.axcelerate_links_archive where axcelerate_id = 'zz-aud-stale'),
+  'ZZ gone unit/public.lms_unit_students/ZZ audit test', 'the archive keeps the whole link (aXcelerate data, target) and the reason');
+select ok(not has_function_privilege('authenticated', 'public.axcelerate_stale_links_archive(text, text)', 'execute')
+  and not has_table_privilege('authenticated', 'public.axcelerate_links_archive', 'select'), 'browsers cannot run the archiving or read the archive');
 select * from finish();
 rollback;

@@ -42,6 +42,10 @@ export default function BatchResourcesDialog({ batchId, sessionId, sessionDate, 
   const [opts, setOpts] = useState<Options | null>(null);
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
+  // CHANGE-CONFIRM (owner 2026-12-15: "its grayed out and it must show proper popup what its going to do same with ROOM too"): a greyed Save says
+  // why next to it, and Save opens a popup listing what changes (old -> new), which classes, swap / override / tell the students; Yes saves.
+  // rule-policy: technical change-confirm 2026-12-15 owner (CHANGE-CONFIRM): a confirmation of the same batch_resources_set call; no configurable value.
+  const [confirm, setConfirm] = useState(false);
 
   useEffect(() => {
     let live = true;
@@ -83,7 +87,7 @@ export default function BatchResourcesDialog({ batchId, sessionId, sessionDate, 
       p_scope: scope, p_from: scope === "from" ? from : null, p_session: scope === "class" ? one : null, p_swap: swap, p_reason: reason.trim() || null,
       p_override: needsOverride, p_notify: notify,
     });
-    setBusy(false);
+    setBusy(false); setConfirm(false);
     if (e) { setError(e.message); return; }
     const r = data as { classes: number; swaps: unknown[]; override?: boolean };
     onDone(`Changed ${r.classes} class${r.classes === 1 ? "" : "es"}${r.swaps?.length ? `, swapped with ${r.swaps.length}` : ""}${r.override ? " (override logged; listed in Needs attention)" : ""}.`);
@@ -104,6 +108,15 @@ export default function BatchResourcesDialog({ batchId, sessionId, sessionDate, 
   const curName = (list: Opt[] | undefined) => list?.find((o) => o.current)?.name ?? "None";
   const pickedName = (list: Opt[] | undefined, id: string) => list?.find((o) => o.id === id)?.name ?? "";
   const changes = [trainerChanged ? `Trainer: ${curName(opts?.trainers)} → ${pickedName(opts?.trainers, trainerId)}` : "", roomChanged ? `Room: ${curName(opts?.rooms)} → ${pickedName(opts?.rooms, roomId)}` : ""].filter(Boolean);
+  const busyPick = tab === "trainer" ? trainerPick : roomPick;
+  const blocker = !opts ? (error ? "" : scope === "class" && !one ? "Pick the class first (3. Which classes?)." : "Checking who and what is free…")
+    : opts.noStudents ? "No students in these classes yet: a trainer and room are given when a student joins."
+    : !roomChanged && !trainerChanged ? `${curName(tab === "trainer" ? opts.trainers : opts.rooms)} is the ${tab} now: tap another ${tab} above${tab === "trainer" ? " (or Room to change the room)" : " (or Trainer to change the trainer)"}.`
+    : busyPick && !busyPick.current && !usable(busyPick) ? `${busyPick.name} is busy: tick Swap or Override under More options.`
+    : needsOverride && !reason.trim() ? "Write the reason for the override." : "";
+  const scopeText = !opts ? "" : scope === "batch" ? `every coming class of the batch (${opts.classes} class${opts.classes === 1 ? "" : "es"})`
+    : scope === "from" ? `${opts.classes} class${opts.classes === 1 ? "" : "es"} from ${fmt(from)} on`
+    : (() => { const c = classes.find((x) => x.id === one); return c ? `only the class on ${fmt(c.session_date)}, ${hm(c.start_time)}–${hm(c.end_time)}` : "only this class"; })();
   const classLabel = useMemo(() => classes.find((c) => c.id === one), [classes, one]);
   const thisClass = sessionId ? classes.find((c) => c.id === sessionId) : undefined;
   const scopeBtn = (v: Scope, text: string, sub: string) => <button key={v} type="button" aria-pressed={scope === v} onClick={() => { setScope(v); const d = sessionDate ?? thisClass?.session_date; if (v === "from" && d) setFrom(d > today() ? d : today()); }} data-testid={`resources-scope-${v}`}
@@ -112,9 +125,9 @@ export default function BatchResourcesDialog({ batchId, sessionId, sessionDate, 
 
   return <Modal open title={title ?? "Change trainer or room"} width="max-w-lg" onClose={onClose}
     footer={<div className="flex flex-wrap items-center gap-2">
-      <span className="min-w-0 flex-1 text-xs text-foreground-600" data-testid="resources-summary">{changes.length && opts ? <>{changes.join(" · ")}<br />{opts.classes} class{opts.classes === 1 ? "" : "es"}</> : "Tap a new trainer or room."}</span>
+      <span className="min-w-0 flex-1 text-xs text-foreground-600" data-testid="resources-summary">{ready ? <>{changes.join(" · ")}<br />{opts?.classes} class{opts?.classes === 1 ? "" : "es"}</> : blocker ? <span className="font-semibold text-amber-800"><i className="ri-information-line mr-1" aria-hidden="true" />{blocker}</span> : null}</span>
       <button type="button" onClick={onClose} className="rounded-md border border-background-300 px-3 py-2 text-sm">Cancel</button>
-      <button type="button" disabled={!ready || busy} onClick={() => void apply()} data-testid="resources-apply"
+      <button type="button" disabled={!ready || busy} onClick={() => setConfirm(true)} data-testid="resources-apply"
         className="rounded-md bg-primary-600 px-4 py-2 text-sm font-semibold text-white hover:bg-primary-700 disabled:opacity-50">{busy ? "Saving…" : "Save change"}</button>
     </div>}>
     <div className="space-y-4" data-testid="batch-resources-dialog">
@@ -193,5 +206,25 @@ export default function BatchResourcesDialog({ batchId, sessionId, sessionDate, 
         </div>
       </details>
     </div>
+    {confirm && opts ? <Modal open title={`Change the ${what === "both" ? "trainer and room" : what}?`} width="max-w-md" onClose={() => !busy && setConfirm(false)}
+      footer={<div className="flex justify-end gap-2">
+        <button type="button" disabled={busy} onClick={() => setConfirm(false)} className="rounded-md border border-background-300 px-3 py-2 text-sm">Back</button>
+        <button type="button" disabled={busy} onClick={() => void apply()} data-testid="resources-confirm"
+          className="rounded-md bg-primary-600 px-4 py-2 text-sm font-semibold text-white hover:bg-primary-700 disabled:opacity-50">{busy ? "Saving…" : `Yes, change ${scope === "class" ? "this class" : `${opts.classes} class${opts.classes === 1 ? "" : "es"}`}`}</button></div>}>
+      <div className="space-y-3 text-sm text-foreground-800" data-testid="resources-confirm-box">
+        <ul className="space-y-1.5">
+          {trainerChanged ? <li className="rounded-lg border border-background-200 bg-white px-3 py-2"><i className="ri-user-line mr-1.5 text-foreground-500" aria-hidden="true" />Trainer: <b>{curName(opts.trainers)}</b><i className="ri-arrow-right-line mx-1.5" aria-hidden="true" /><b className="text-primary-800">{pickedName(opts.trainers, trainerId)}</b></li> : null}
+          {roomChanged ? <li className="rounded-lg border border-background-200 bg-white px-3 py-2"><i className="ri-door-open-line mr-1.5 text-foreground-500" aria-hidden="true" />Room: <b>{curName(opts.rooms)}</b><i className="ri-arrow-right-line mx-1.5" aria-hidden="true" /><b className="text-primary-800">{pickedName(opts.rooms, roomId)}</b></li> : null}
+        </ul>
+        <p><b>Which classes:</b> {scopeText}.</p>
+        <ul className="list-disc space-y-1 pl-5 text-xs text-foreground-700">
+          {swap ? <li>Swap: a class that holds the new {what === "room" ? "room" : what === "trainer" ? "trainer" : "trainer or room"} at the same time gets this batch&rsquo;s one.</li> : null}
+          {needsOverride ? <li className="text-amber-800">Override: saved even though it clashes; logged with your reason (&ldquo;{reason.trim()}&rdquo;) and shown under Needs attention.</li> : null}
+          <li>{notify ? "The students are told about the change." : "The students are not told."}</li>
+          <li>Every class is checked again when you save: all of them change, or none.</li>
+        </ul>
+        {error ? <p role="alert" className="rounded-md border border-red-200 bg-red-50 px-3 py-2 text-red-800">{error}</p> : null}
+      </div>
+    </Modal> : null}
   </Modal>;
 }

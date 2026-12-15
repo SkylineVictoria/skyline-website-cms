@@ -32,10 +32,15 @@ const clock = (t: string) => { const m = toMin(t); const h = Math.floor(m / 60),
 const key = (wd: number, p: number) => `${wd}:${p}`;
 const LENS = [2, 3, 4, 5, 6];
 const sel = "rounded-md border border-background-300 bg-white px-1.5 py-1 text-xs font-normal";
+// DAY-KIND (owner 2026-12-15: "insert thory or practical drop down"): each day of the week grid is Theory or Practical; a practical day's
+// classes are practical and take a practical room (or one the course uses for both), a theory day's a theory room.
+// rule-policy: technical day-kind 2026-12-15 owner (DAY-KIND): the room fits the day's kind; the database checks the save; no configurable value.
+type Kind = "theory" | "practical";
+const fits = (r: Res, t: Kind) => (t === "practical" ? r.kind === "practical" || r.use === "practical" || r.use === "both" : r.kind !== "practical");
 
 /** The trainer / room block for the Room and trainer step (DAY-STAFF): the trainers and rooms tapped on the boxes (each free in its own box);
  *  the batch's own trainer and room are the ones tapped most; each class keeps its box's (placement_save). */
-function dayBlock(picked: string[], at: (k: string) => Slot | undefined, tPick: Record<string, string>, rPick: Record<string, string>): ResBlock | null {
+function dayBlock(picked: string[], at: (k: string) => Slot | undefined, tPick: Record<string, string>, rPick: Record<string, string>, kindOf: (wd: number) => Kind = () => "theory"): ResBlock | null {
   if (!picked.length || picked.some((k) => !at(k))) return null;
   const list = (pick: Record<string, string>, of: (s: Slot) => Res[]) => {
     const count = new Map<string, number>();
@@ -49,7 +54,7 @@ function dayBlock(picked: string[], at: (k: string) => Slot | undefined, tPick: 
     noCourseTrainer: !trainers.length, rooms, trainers, grid: true, perDay: true,
     // DAY-STAFF-EDIT: every picked box's choices, for changing a day in the Room and trainer step
     days: picked.map((k) => { const s = at(k) as Slot; const o = (r: Res) => ({ id: r.id, name: r.name, free: r.free, why: r.why });
-      return { weekday: s.weekday, start: s.start, trainers: s.trainers.map(o), rooms: s.rooms.filter((r) => r.kind !== "practical").map(o) }; }) };
+      return { weekday: s.weekday, start: s.start, trainers: s.trainers.map(o), rooms: s.rooms.filter((r) => fits(r, kindOf(s.weekday))).map(o) }; }) };
 }
 
 export default function NewBatchSlotGrid({ courseId, side, week, onChange, onStaff, disabled = false, from = "", testId = "new-batch-grid", masterDays = false, held = [], heldBy = "" }: {
@@ -107,6 +112,7 @@ export default function NewBatchSlotGrid({ courseId, side, week, onChange, onSta
   // a box is a class of the batch once it has both (placement_save keeps each day's trainer and room).
   const [tPick, setTPick] = useState<Record<string, string>>(init?.t ?? {});
   const [rPick, setRPick] = useState<Record<string, string>>(init?.r ?? {});
+  const [dayKind, setDayKind] = useState<Record<number, Kind>>(() => Object.fromEntries(week.map((w) => [w.weekday, w.type === "practical" ? "practical" : "theory"])));
   const both = useMemo(() => Object.keys(tPick).filter((k) => rPick[k]), [tPick, rPick]);
   const union = useMemo(() => [...new Set([...Object.keys(tPick), ...Object.keys(rPick)])], [tPick, rPick]);
   // ROOM-THEN-TRAINER: in the room sheet a trainer picked for a block with no room is let go (rooms are picked first).
@@ -176,11 +182,11 @@ export default function NewBatchSlotGrid({ courseId, side, week, onChange, onSta
     // while a block has only a room or only a trainer, or a pick is busy, the week is not given (Next stays blocked; the note says what is missing).
     // rule-policy: technical block-needs-both 2026-12-14 owner (BLOCK-NEEDS-BOTH): every started block needs a trainer and a room; no configurable value.
     if (union.some((k) => !both.includes(k)) || busyPicked.length) { onChange([]); return; }
-    onChange(picked.map((k) => { const [wd, p] = k.split(":").map(Number); return { weekday: wd, start: starts[p], end: addH(starts[p], len), type: "theory" as const, roomId: rPick[k] ?? "", trainerId: tPick[k] ?? "" }; })
+    onChange(picked.map((k) => { const [wd, p] = k.split(":").map(Number); return { weekday: wd, start: starts[p], end: addH(starts[p], len), type: dayKind[wd] ?? "theory", roomId: rPick[k] ?? "", trainerId: tPick[k] ?? "" }; })
       .sort((a, b) => a.weekday - b.weekday || toMin(a.start) - toMin(b.start)));
     // eslint-disable-next-line react-hooks/exhaustive-deps -- onChange is the parent's setter
-  }, [picked, starts, len, byHand, tPick, rPick, union, both, busyPicked]);
-  const block = useMemo(() => (byHand || !answer ? null : dayBlock(picked, at, tPick, rPick)), [answer, picked, at, byHand, tPick, rPick]);
+  }, [picked, starts, len, byHand, tPick, rPick, union, both, busyPicked, dayKind]);
+  const block = useMemo(() => (byHand || !answer ? null : dayBlock(picked, at, tPick, rPick, (wd) => dayKind[wd] ?? "theory")), [answer, picked, at, byHand, tPick, rPick, dayKind]);
   useEffect(() => { onStaff(block); }, [block, onStaff]);
 
   const st = answer?.staff;
@@ -283,6 +289,8 @@ export default function NewBatchSlotGrid({ courseId, side, week, onChange, onSta
         const k = key(d + 1, pp), on = picked.includes(k);
         if (!r || !dayOk(k)) return <td key={d} className="p-0.5"><span className="flex h-7 items-center justify-center rounded-md bg-background-100 text-foreground-400">·</span></td>;
         const chosen = (kind === "t" ? tPick : rPick)[k] === r.id;
+        if (kind === "r" && !fits(r, dayKind[d + 1] ?? "theory")) return <td key={d} className="p-0.5"><span title={dayKind[d + 1] === "practical" ? "Not a practical room" : "A practical room: set the day to Practical"}
+          className="flex h-7 items-center justify-center rounded-md bg-background-100 text-[10px] text-foreground-400">{dayKind[d + 1] === "practical" ? "Theory" : "Practical"}</span></td>;
         if (!r.free) return <td key={d} className={`p-0.5 ${on ? "bg-emerald-50" : ""}`}><button type="button" onClick={() => setWhy(`${name}, ${DAYS[d]} ${label(pp)}: ${r.why ?? "busy at this time"}`)} title={r.why ?? "Busy"}
           aria-label={`${name} ${DAYS[d]} busy`} data-testid={`${testId}-cell`} className="flex h-7 w-full items-center justify-center rounded-md bg-red-600 text-base font-bold text-white">
           <i className="ri-close-line" aria-hidden="true" /></button></td>;
@@ -316,7 +324,7 @@ export default function NewBatchSlotGrid({ courseId, side, week, onChange, onSta
       const sheetRows = () => {
         const all = [0, 1, 2].flatMap((pp) => slotsOf(pp)).filter(Boolean) as Slot[];
         const uniq = (list: Res[]) => [...new Map(list.map((x) => [x.id, x])).values()];
-        const rooms = uniq(all.flatMap((sl) => sl.rooms.filter((r) => r.kind !== "practical"))), trainers = uniq(all.flatMap((sl) => sl.trainers));
+        const rooms = uniq(all.flatMap((sl) => sl.rooms.filter((r) => fits(r, "theory") || Object.values(dayKind).includes("practical") && fits(r, "practical")))), trainers = uniq(all.flatMap((sl) => sl.trainers));
         const group = (title: string, list: Res[], kind: "t" | "r") => [
           <tr key={`g${kind}`}><td colSpan={9} className="pt-2"><span className="block rounded bg-foreground-800 px-2 py-1 font-semibold text-white">{title}</span></td></tr>,
           ...(list.length ? list.flatMap((x) => [0, 1, 2].map((pp) => { const slots = slotsOf(pp);
@@ -353,6 +361,17 @@ export default function NewBatchSlotGrid({ courseId, side, week, onChange, onSta
           <colgroup><col className="w-24 sm:w-32" />{masterDays ? <col className="w-20" /> : null}{DAYS.map((d) => <col key={d} />)}</colgroup>
           <thead><tr><th className="pb-1 text-left font-semibold text-foreground-500">{masterDays ? "Room / trainer" : PARTS[part].label}</th>{masterDays ? <th className="pb-1 text-left font-semibold text-foreground-500">Timeslot</th> : null}
             {DAYS.map((d, i) => { const ks = shownParts.map((pp) => key(i + 1, pp)), on = ks.some((k) => picked.includes(k)), half = !on && ks.some((k) => union.includes(k)), k = ks.find((x) => union.includes(x)) ?? ks[0]; return <th key={d} className={`pb-1 text-center font-semibold ${on ? "rounded-t-md bg-emerald-50 text-emerald-800" : half ? "text-amber-700" : "text-foreground-500"}`} title={half ? (tPick[k] ? "Needs a room" : "Needs a trainer") : undefined}>{d.slice(0, 1)}<span className="hidden sm:inline">{d.slice(1)}</span>{on ? <i className="ri-check-line block text-emerald-700" aria-hidden="true" /> : half ? <i className="ri-error-warning-line block text-amber-600" aria-hidden="true" /> : null}</th>; })}</tr>
+            {masterDays ? <tr data-testid={`${testId}-kinds`}><th className="pb-1 text-left text-[11px] font-medium text-foreground-500">Theory / Practical</th><th />
+              {DAYS.map((d, i) => <th key={d} className="px-0.5 pb-1"><select value={dayKind[i + 1] ?? "theory"} disabled={disabled} aria-label={`${d}: theory or practical`}
+                onChange={(e) => {
+                  // a room that does not fit the new kind is let go on that day (and the trainer picked with it)
+                  const t = e.target.value as Kind, wd = i + 1;
+                  const drop = Object.keys(rPick).filter((k) => Number(k.split(":")[0]) === wd && !(at(k)?.rooms.find((r) => r.id === rPick[k]) && fits(at(k)!.rooms.find((r) => r.id === rPick[k])!, t)));
+                  if (drop.length) { setRPick((m) => Object.fromEntries(Object.entries(m).filter(([k]) => !drop.includes(k)))); setTPick((m) => Object.fromEntries(Object.entries(m).filter(([k]) => !drop.includes(k)))); }
+                  setDayKind((m) => ({ ...m, [wd]: t }));
+                }}
+                className={`w-full rounded-md border px-0.5 py-0.5 text-[11px] font-semibold ${dayKind[i + 1] === "practical" ? "border-amber-400 bg-amber-50 text-amber-900" : "border-background-300 bg-white text-foreground-700"}`}>
+                <option value="theory">Theory</option><option value="practical">Practical</option></select></th>)}</tr> : null}
             </thead>
           <tbody>
             {masterDays ? sheetRows() : shownParts.flatMap((pp) => section(pp))}

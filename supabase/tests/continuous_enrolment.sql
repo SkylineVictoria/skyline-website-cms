@@ -3615,6 +3615,14 @@ begin
   perform public.enrolment_sync_course_start(v_oe);
   perform pg_temp.chk('enrolment-course-start', 'an enrolment-day start (rows made before the fix) is set again to the application''s start (no class yet)',
    (select course_start_date = s0 from public.intake_enrolments where id = v_oe), (select course_start_date::text from public.intake_enrolments where id = v_oe) || ' app ' || coalesce(public.enrolment_application_start(v_oapp, null)::text, 'null'));
+  -- STUDENT-COURSE-START (owner 2026-12-15): the offer letter's start, its first start (the orientation limit) and the shared source are the enrolment's start
+  update public.intake_enrolments set course_start_date = s0 - 7 where id = v_oe;
+  v_lv := public.application_letter_values(v_oapp);
+  perform pg_temp.chk('student-course-start', 'the offer letter start, its first start (orientation limit) and the shared source are the enrolment''s first class',
+   public.student_course_start(v_oapp, cN) = s0 - 7 and v_lv->'values'->'course.start_date'->>'raw' = (s0 - 7)::text and v_lv->'values'->'offer.first_start_date'->>'raw' = (s0 - 7)::text,
+   coalesce(public.student_course_start(v_oapp, cN)::text, 'null') || ' ' || left(coalesce(v_lv->'values'->>'course.start_date', 'null'), 200));
+  perform pg_temp.chk('student-course-start', 'before an enrolment the shared start is the application''s planned start',
+   public.enrolment_application_start(v_oapp, cN) = s0 and public.student_course_start(v_oapp, 'zz-ce-no-such-course') is null);
   perform pg_temp.chk('enrolment-course-start', 'a placement, release or move of a unit allocation sets the course start again (first class)',
    exists (select 1 from pg_trigger where tgname = 'zy_course_start' and tgrelid = 'public.batch_allocations'::regclass)
    and public.enrolment_first_class(v_oe) is null);

@@ -11193,5 +11193,22 @@
       "3c7920b669f3455e0f0966c6f3898f7e65b19aed4afe03448247cc3458a4c946",
       "e1c0fd12d8f9e96045c4f9d3271fef1f8e1eed4c7cc8a62a8c209c6ce02c53e2"
     ]
+  },
+  {
+    "type": "technical",
+    "id": "quick-class-edit",
+    "reason": "QUICK-CLASS-EDIT: see the rule-policy note above the line",
+    "fingerprints": [
+      "2c6b7d2b8c0e340e80b0c201666f2e65e8237f94b767af65e9adb528015376b8",
+      "4fc9b165e4ee9b47fc9e899bc992d61c56cc08c1eb69da36601d69c98999dc27"
+    ]
+  },
+  {
+    "type": "technical",
+    "id": "rolling-batch-view",
+    "reason": "ROLLING-BATCH-VIEW: see the rule-policy note above the line",
+    "fingerprints": [
+      "07fdde70182d239c19612dbab30376e75581a582f67f4bcaa1cd81d443838e52"
+    ]
   }
 ]

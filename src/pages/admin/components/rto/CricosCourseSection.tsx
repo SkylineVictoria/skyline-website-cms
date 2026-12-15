@@ -2,9 +2,10 @@
 // Read-only mode shows the same sections. Training.gov.au data (units, packaging rules) is a separate panel.
 import { useEffect, useMemo, useState } from "react";
 import { Button, Card, Modal, TextInput, Toggle } from "@/pages/admin/components/ui";
+import { supabase } from "@/pages/admin/lib/supabase";
 import {
   ALL_FIELDS, CODE_FIELD, CODE_PATTERN, CRICOS_SECTIONS, LOCATION_FIELDS, LOCATIONS_KEY, diffWithLookup, display, editedFields,
-  emptyFields, emptyLocation, labelOf, loadCricos, lookupCricos, saveCricos,
+  emptyFields, emptyLocation, labelOf, listProviderCourses, loadCricos, lookupCricos, saveCricos, siteProviderCode,
   type CricosField, type CricosLocation, type CricosLookup, type CricosRecord, type CricosValue, type DiffRow,
 } from "@/pages/admin/lib/cricos";
 
@@ -68,8 +69,28 @@ export default function CricosCourseSection({ courseId, readOnly = false, onSave
     ...r, locations: r.locations.map((row, i) => i === index ? { ...row, [key]: key === "location_name" ? value : value || null } : row),
   }));
 
-  async function fetchCricos() {
-    const wanted = code.trim().toUpperCase();
+  // CRICOS-AFTER-TGA (owner 2026-12-15: "this is also grayed out"): with no CRICOS course code typed, "Find on CRICOS" looks the course up
+  // on the register by the Settings provider code and the course's qualification code (VET national code), then fetches it as before.
+  // rule-policy: technical cricos-after-tga 2026-12-15 owner (CRICOS-AFTER-TGA): register lookup by provider + qualification code; no configurable value.
+  async function findCricos() {
+    if (!courseId) return;
+    setLookupError(""); setNotice(""); setFetching(true);
+    let found = "";
+    try {
+      const [{ data }, provider] = await Promise.all([supabase.from("cms_courses").select("code").eq("id", courseId).maybeSingle<{ code: string | null }>(), siteProviderCode()]);
+      const vet = (data?.code ?? "").trim().toUpperCase();
+      const hit = (await listProviderCourses(provider)).filter(row => (row.vet_national_code ?? "").toUpperCase() === vet)
+        .sort((a, b) => Number(a.expired) - Number(b.expired))[0];
+      if (!hit) { setLookupError(`${vet || "This course"} is not on the CRICOS register under provider ${provider}. If it has a CRICOS course code, type it and fetch.`); return; }
+      found = hit.cricos_course_code;
+      setCode(found); setField(CODE_FIELD.key, found);
+    } catch (e) { setLookupError(e instanceof Error ? e.message : "The CRICOS register could not be read."); }
+    finally { setFetching(false); }
+    if (found) await fetchCricos(found);
+  }
+
+  async function fetchCricos(given?: string) {
+    const wanted = (given ?? code).trim().toUpperCase();
     setCode(wanted); setLookupError(""); setNotice("");
     if (!CODE_PATTERN.test(wanted)) { setLookupError("A CRICOS course code is six digits and a letter, e.g. 112739C."); return; }
     setFetching(true);
@@ -178,8 +199,9 @@ export default function CricosCourseSection({ courseId, readOnly = false, onSave
             onChange={e => { const next = e.target.value.toUpperCase(); setCode(next); setField(CODE_FIELD.key, next || null); }}
             onKeyDown={e => { if (e.key === "Enter") { e.preventDefault(); void fetchCricos(); } }} />
         </label>
-        <Button variant="outline" icon={fetching ? "ri-loader-4-line animate-spin" : "ri-download-cloud-2-line"} disabled={busy || !code.trim()} onClick={() => void fetchCricos()}>
-          {fetching ? "Fetching…" : "Fetch from CRICOS"}</Button>
+        <Button variant="outline" icon={fetching ? "ri-loader-4-line animate-spin" : code.trim() ? "ri-download-cloud-2-line" : "ri-search-line"} disabled={busy || (!code.trim() && !courseId)}
+          onClick={() => void (code.trim() ? fetchCricos() : findCricos())}>
+          {fetching ? "Fetching…" : code.trim() ? "Fetch from CRICOS" : "Find on CRICOS"}</Button>
       </div>}
     {lookupError ? <p role="alert" className="mt-2 text-sm text-red-700">{lookupError}</p> : null}
     {warnings.length ? <ul className="mt-2 space-y-1 rounded-lg border border-amber-200 bg-amber-50 p-3 text-sm text-amber-800">{warnings.map(w => <li key={w}>⚠ {w}</li>)}</ul> : null}

@@ -190,6 +190,8 @@ export async function listProviderCourses(providerCode: string): Promise<Provide
   const filters = encodeURIComponent(JSON.stringify({ "CRICOS Provider Code": providerCode }));
   const response = await fetch(`https://data.gov.au/data/api/3/action/datastore_search?resource_id=${CRICOS_COURSES_RESOURCE}&limit=1000&filters=${filters}`)
     .catch(() => { throw new Error("The CRICOS register (data.gov.au) did not respond."); });
+  // CRICOS-AFTER-TGA (owner 2026-12-15): data.gov.au answers 503 with a maintenance page while it is down
+  if (response.status === 503) throw new Error("The CRICOS register (data.gov.au) is down for maintenance: try again later.");
   const body = await response.json().catch(() => null) as { success?: boolean; result?: { records?: Record<string, unknown>[] } } | null;
   if (!response.ok || !body?.success || !Array.isArray(body.result?.records)) throw new Error("The CRICOS register could not be read.");
   return body.result.records.map(row => ({

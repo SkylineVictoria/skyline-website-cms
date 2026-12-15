@@ -2,6 +2,7 @@ import { useEffect, useState, type FormEvent, type ReactNode } from "react";
 import { supabase } from "@/pages/admin/lib/supabase";
 import { BrandLoader } from "@/components/ui/LoadingState";
 import { invokeTga, saveRegisterSnapshot } from "@/pages/admin/lib/tga";
+import { loadCricos, lookupCricos, saveCricos } from "@/pages/admin/lib/cricos";
 import UnitTgaList from "./UnitTgaList";
 import type { RtoUnit } from "@/pages/admin/lib/rto";
 
@@ -128,13 +129,33 @@ export function TrainingGovOverview({ courseId, courseCode, units }: { courseId:
     })();
     return () => { live = false; };
   }, [code, courseId, attempt]);
+  // CRICOS-AFTER-TGA (owner 2026-12-15: "after this we need to call CRICOS also and grab data from it"): after Training.gov.au, the
+  // CRICOS register answer (provider code + qualification code) is used: a course with no CRICOS details gets the register's full entry
+  // saved (cricos-lookup + rto_course_cricos_save, as Sync CRICOS courses does); one that has them is left for the CRICOS section's review.
+  // rule-policy: technical cricos-after-tga 2026-12-15 owner (CRICOS-AFTER-TGA): fills empty CRICOS details only; no configurable value.
+  const cricosStep = async (review: Review): Promise<string> => {
+    const source = review.sources.find(item => item.name === "CRICOS register");
+    if (source && !source.ok) return /503/.test(source.detail) ? "The CRICOS register (data.gov.au) is down for maintenance: refresh again later." : `The CRICOS register did not answer (${source.detail || "error"}).`;
+    const c = review.cricos;
+    if (!c) return "";
+    if (!c.registered || !c.courseCode) return `Not on the CRICOS register under provider ${c.providerCode}.`;
+    try {
+      const record = await loadCricos(courseId);
+      if (record.fields.cricos_course_code) return `CRICOS ${c.courseCode}: already on the course (Edit › CRICOS register to compare).`;
+      const lookup = await lookupCricos(c.courseCode);
+      await saveCricos(courseId, { fields: { ...lookup.fields, cricos_course_code: c.courseCode }, locations: lookup.locations, snapshot: lookup.snapshot, fetchedAt: lookup.fetched_at, edited: [] });
+      return `CRICOS ${c.courseCode} details saved from the CRICOS register.`;
+    } catch (cause) { return cause instanceof Error ? `CRICOS: ${cause.message}` : "CRICOS details could not be saved."; }
+  };
   const refreshNow = async () => {
     setRefresh({ busy: true, note: "" });
     try {
       const review = await loadReview(code);
       const savedAt = await saveRegisterSnapshot(courseId, "tga", review);
       setState({ code, review, savedAt });
-      setRefresh({ busy: false, note: "Updated from Training.gov.au." });
+      setRefresh({ busy: true, note: "Updated from Training.gov.au. Checking CRICOS…" });
+      const cricos = await cricosStep(review);
+      setRefresh({ busy: false, note: ["Updated from Training.gov.au.", cricos].filter(Boolean).join(" ") });
     } catch {
       setRefresh({ busy: false, note: "Training.gov.au did not answer; the saved copy is shown." });
     }

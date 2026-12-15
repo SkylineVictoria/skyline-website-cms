@@ -3,7 +3,7 @@ begin;
 do $hosted_guard$ begin if (select system_identifier from pg_control_system()) = 7692130048193495360 and coalesce(current_setting('skyline.allow_hosted', true), '') <> 'on' then raise exception 'Refusing to run a test suite on the hosted project (xcpydisstlvtvcsqnjob); set skyline.allow_hosted = on to override.'; end if; end $hosted_guard$;
 -- AVETMISS-NAT (20261127060517): the NAT files build from the database's own data and a valid set passes the checker; every kind of
 -- break (code, required field, cross-file link, outcome date) is reported. Rolled back. Run: node scripts/lab/staff-lab.mjs sql
-select plan(45);
+select plan(47);
 
 -- The NAT files build from this database (every file present, JSON arrays).
 select ok((select bool_and(public.avetmiss_nat_build() ? f) from unnest(array['NAT00010','NAT00020','NAT00030','NAT00060','NAT00080',
@@ -160,6 +160,11 @@ select throws_ok($$update public.cms_settings set avetmiss_postcode = null, avet
   'Enter the 4-digit postcode: NCVER needs it in NAT00010.', 'a save that leaves the postcode out is refused');
 select lives_ok($$update public.cms_settings set avetmiss_contact_email = null, avetmiss_contact_phone = null where id = (select id from nor_row)$$,
   'phone and email stay optional (NAT00010 checks only the contact name)');
+-- NAT-ORG-INSERT-DEFAULT (20261215290000): a settings row with no AVETMISS details typed in (only the column default type 91) is saved;
+-- one with a detail typed in is checked.
+select lives_ok($$insert into public.cms_settings(id, name) values (30001, 'ZZ website only')$$, 'a settings row with no AVETMISS details (only the default organisation type) is saved');
+select throws_ok($$insert into public.cms_settings(id, name, avetmiss_toid) values (30002, 'ZZ part', 'ZZ2')$$, '23514',
+  'Enter the training organisation legal name: NCVER needs it in NAT00010.', 'a settings row with an AVETMISS detail typed in is checked');
 select lives_ok($$update public.cms_settings s set abn = s.abn where id = (select id from nor_row)$$,
   'a save that does not touch the AVETMISS details is not checked');
 select * from finish();

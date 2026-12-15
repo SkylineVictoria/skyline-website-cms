@@ -1143,9 +1143,10 @@ begin
    update public.batch_students set archived_at = now() where batch_id = ob and archived_at is null;
    set constraints public.batch_students_off_when_empty immediate;
    set constraints public.batch_students_off_when_empty deferred;
-   perform pg_temp.chk('batch-off-when-empty', 'the last student gone: the batch is deactivated and its future classes wait (audit batch_deactivated)',
-    (select not is_active and held_at is not null from public.intake_batches where id = ob)
-    and (select count(*) from public.class_sessions where batch_id = ob) = 0 and (select count(*) from public.class_sessions_on_hold where batch_id = ob) = 2
+   -- OFF-BATCH-KEEPS-ROOMS (20261215200000): the classes stay on the timetable (none on hold); EMPTY-BATCH-SOFT (220000): holding nothing
+   perform pg_temp.chk('batch-off-when-empty', 'the last student gone: the batch is deactivated, its future classes stay on the timetable (audit batch_deactivated)',
+    (select not is_active from public.intake_batches where id = ob)
+    and (select count(*) from public.class_sessions where batch_id = ob) = 2 and (select count(*) from public.class_sessions_on_hold where batch_id = ob) = 0
     and exists (select 1 from public.lms_audit_log where action = 'batch_deactivated' and entity_id = ob::text),
     (select is_active::text from public.intake_batches where id = ob) || ' / held ' || (select count(*) from public.class_sessions_on_hold where batch_id = ob)::text
     || coalesce(' / ' || (select after->>'reason' from public.lms_audit_log where action = 'batch_off_when_empty_failed' and entity_id = ob::text limit 1), ''));
@@ -3492,7 +3493,12 @@ do $na$ declare c record; v_tr uuid; v_res jsonb; begin
   exists (select 1 from public.business_rules where identifier = 'lms.auto_allocation') and not public.auto_allocation_on());
  perform pg_temp.chk('no-auto-allocation', 'the placement sweep places nobody', public.rto_auto_place_sweep() = 0);
  perform pg_temp.chk('no-auto-allocation', 'an extra batch is not made by itself', not public.parallel_batch_auto_on());
- perform pg_temp.chk('no-sharing', 'no class is on hold (NO-SHARING: every class keeps its room and trainer)', not exists (select 1 from public.class_sessions where soft));
+ -- EMPTY-BATCH-SOFT (20261215220000): only a batch with no student has classes holding nothing (soft)
+ perform pg_temp.chk('no-sharing', 'no class with students is on hold (NO-SHARING: every class keeps its room and trainer)',
+  not exists (select 1 from public.class_sessions s where s.soft and s.batch_id is not null
+               and exists (select 1 from public.batch_students m join public.intake_enrolments e on e.id = m.enrolment_id
+                            where m.batch_id = s.batch_id and m.archived_at is null and e.status in ('active', 'deferred'))),
+  (select string_agg(distinct b.code, ', ') from public.class_sessions s join public.intake_batches b on b.id = s.batch_id where s.soft));
  select s.id, s.batch_id into c from public.class_sessions s where s.soft and s.session_date > current_date and s.status <> 'cancelled' and s.batch_id is not null limit 1;
  if c.id is not null then
   select staff_id into v_tr from public.course_trainers where status = 'confirmed' limit 1;
@@ -3501,8 +3507,10 @@ do $na$ declare c record; v_tr uuid; v_res jsonb; begin
   perform set_config('lms.admin_override', '', true);
   perform pg_temp.chk('no-auto-allocation', 'a class with no students keeps no trainer even when one is set on it', (select trainer_id from public.class_sessions where id = c.id) is null);
  end if;
- select s.id, s.batch_id, s.trainer_id into c from public.class_sessions s
-  where not s.soft and s.session_date > current_date and s.status <> 'cancelled' and s.batch_id is not null and s.trainer_id is not null limit 1;
+ -- a class whose trainer is its batch's own (a class with another trainer set by hand follows its batch once resources_manual is off)
+ select s.id, s.batch_id, s.trainer_id into c from public.class_sessions s join public.intake_batches b on b.id = s.batch_id
+  where not s.soft and s.session_date > current_date and s.status <> 'cancelled' and s.trainer_id is not null
+    and s.trainer_id is not distinct from coalesce(b.default_trainer_id, s.trainer_id) order by s.session_date, s.id limit 1;
  if c.id is not null then
   perform set_config('lms.admin_override', 'on', true);
   update public.class_sessions set room_id = null, resources_manual = false where id = c.id;
@@ -4381,6 +4389,106 @@ begin
  update public.intake_batches set archived_at = now() where id = pq; -- PREREQ-CHAIN: a scheduling fixture with no Regular batch after it; a PreReq batch is never left on its own
 exception when others then perform pg_temp.chk('unit-week-hours', 'scenario ran', false, sqlerrm);
 end $uwh$;
+
+-- ONE-PASS + MASTER-CALENDAR-LINK (owner 2026-12-15, 20261215280000): each batch place holds the student's one pass (pass_from / pass_to
+-- from their own unit runs, kept up to date), the seat and whole-batch classes only for that pass, and the explicit master calendar.
+do $onepass$
+declare
+ v_today date := public.course_intake_today(); cH text := 'zz-ce-op'; uP text := 'zz-ce-op-p'; uQ text := 'zz-ce-op-q'; uR text := 'zz-ce-op-r';
+ v_ag uuid; iq uuid; iv uuid; gq uuid; gv uuid; rq uuid; rv uuid; pq uuid; t1 date; sa uuid; sb uuid; ea uuid; eb uuid; n1 integer; n2 integer;
+ c_in uuid; c_out uuid; r jsonb; t text; v_imp text;
+begin
+ v_imp := coalesce(current_setting('axcelerate.importing', true), ''); perform set_config('axcelerate.importing', '', true);
+ perform set_config('rto.carry_over_planning', 'on', true);
+ perform set_config('request.jwt.claims', json_build_object('sub', 'ce000000-0000-0000-0000-0000000000d1', 'role', 'authenticated')::text, true);
+ insert into public.agencies(code) values ('ZZOP') returning id into v_ag;
+ insert into public.business_documents(business_id, kind, file_name, storage_path) values (v_ag, 'agent_agreement', 'fixture-agreement.pdf', 'fixtures/ce/' || v_ag || '.pdf');
+ insert into public.cms_courses(id, slug, delivery_mode_identifier, predominant_delivery_mode) values (cH, cH, 'YNN', 'I');
+ insert into public.cms_course_units(id, course_id, code, name, slit_hours, field_of_education_code, vet_flag) values
+  (uP, cH, 'ZZOPP', 'OP PreReq', 20, '080301', true), (uQ, cH, 'ZZOPQ', 'OP Regular one', 20, '080301', true), (uR, cH, 'ZZOPR', 'OP Regular two', 20, '080301', true);
+ insert into public.unit_prerequisite_links(unit_id, prerequisite_unit_id, requirement_type) values (uQ, uP, 'foundation');
+ update public.cms_course_units set prerequisite_ids = array[uP] where id = uQ;
+ insert into public.course_prereq_calendars(course_id, calendar, start_date, cycles, week)
+  values (cH, 'coe', v_today, 1, '[{"weekday": 1, "start": "09:00", "end": "13:00", "type": "theory"}, {"weekday": 3, "start": "09:00", "end": "13:00", "type": "theory"}]')
+  on conflict (course_id, calendar) do update set start_date = excluded.start_date, cycles = excluded.cycles, week = excluded.week;
+ t1 := v_today + 42 + ((1 - extract(isodow from v_today + 42)::int + 7) % 7); -- a Monday
+ insert into public.course_intakes(course_id, start_date, study_load) values (cH, v_today, 'coe') returning id into iq;
+ insert into public.course_intakes(course_id, start_date, study_load) values (cH, v_today, 'voe') returning id into iv;
+ insert into public.cohort_groups(course_id, calendar, name, start_date) values (cH, 'coe', 'ZZ OP CoE', v_today) returning id into gq;
+ insert into public.cohort_groups(course_id, calendar, name, start_date) values (cH, 'voe', 'ZZ OP VoE', v_today) returning id into gv;
+ insert into public.intake_batches(intake_id, code, name, course_id, cohort_type, calendar, group_id, status, start_date)
+  values (iq, 'ZZOPP1', 'ZZ OP PreReq', cH, 'prerequisite', 'coe', gq, 'planned', v_today) returning id into pq;
+ insert into public.intake_batches(intake_id, code, name, course_id, cohort_type, calendar, group_id, status, start_date, prereq_batch_id)
+  values (iq, 'ZZOPR1', 'ZZ OP Regular', cH, 'regular', 'coe', gq, 'planned', t1, pq) returning id into rq;
+ insert into public.intake_batches(intake_id, code, name, course_id, cohort_type, calendar, group_id, status, start_date)
+  values (iv, 'ZZOPV1', 'ZZ OP VoE Regular', cH, 'regular', 'voe', gv, 'planned', t1) returning id into rv;
+ perform set_config('lms.master_sync', 'on', true);
+ insert into public.intake_batch_units(batch_id, unit_id, batch_type, course_id, start_date, end_date, capacity, cycle) values (rq, uQ, 'regular', cH, t1, t1 + 20, 10, 1);
+ insert into public.intake_batch_units(batch_id, unit_id, batch_type, course_id, start_date, end_date, capacity, cycle) values (rq, uR, 'regular', cH, t1 + 28, t1 + 48, 10, 1);
+ -- two whole-batch classes (no unit): one inside the student's pass, one after it
+ insert into public.class_sessions(intake_id, batch_id, session_date, start_time, end_time, session_type, status)
+  values (iq, rq, t1 + 9, '06:00', '06:30', 'theory', 'scheduled') returning id into c_in;
+ insert into public.class_sessions(intake_id, batch_id, session_date, start_time, end_time, session_type, status)
+  values (iq, rq, t1 + 63, '06:00', '06:30', 'theory', 'scheduled') returning id into c_out;
+ perform set_config('lms.master_sync', '', true);
+ sa := pg_temp.mk_student(v_ag, 'ZZ OP Student A'); sb := pg_temp.mk_student(v_ag, 'ZZ OP Student B');
+ insert into public.intake_enrolments(student_id, intake_id, course_id, status, enrolment_type, study_reason_code, planned_start_date, enrolled_on)
+  values (sa, iq, cH, 'tentative', 'Domestic', '01', v_today, v_today) returning id into ea;
+ insert into public.intake_enrolments(student_id, intake_id, course_id, status, enrolment_type, study_reason_code, planned_start_date, enrolled_on)
+  values (sb, iv, cH, 'tentative', 'Domestic', '01', v_today, v_today) returning id into eb;
+ perform pg_temp.chk('master-calendar-link', 'a new Qualification stores the master calendar of its intake side (CoE / VoE), and its side reads it',
+  (select master_calendar from public.intake_enrolments where id = ea) = 'coe' and public.enrolment_side(ea) = 'coe'
+  and (select master_calendar from public.intake_enrolments where id = eb) = 'voe' and public.enrolment_side(eb) = 'voe');
+ set local session_replication_role = replica;
+ update public.intake_enrolments set status = 'active' where id in (ea, eb);
+ set local session_replication_role = origin;
+ update public.batch_allocations set allocation_status = 'released', released_at = now() where enrolment_id in (ea, eb) and allocation_status = 'active';
+
+ n1 := public.batch_filled(rq);
+ r := public.cohort_add_member(rq, ea, 'home', null, 'OP test');
+ perform pg_temp.chk('one-pass', 'each batch place holds the student''s one pass: the first and last class of their own units there',
+  (select pass_from = t1 and pass_to = t1 + 48 from public.batch_students where enrolment_id = ea and batch_id = rq and unit_id is null and archived_at is null)
+  and (select pass_from is not null and pass_to < t1 from public.batch_students where enrolment_id = ea and batch_id = pq and unit_id is null and archived_at is null),
+  (select string_agg(batch_id || ' ' || coalesce(pass_from::text, '-') || '..' || coalesce(pass_to::text, '-'), '; ') from public.batch_students where enrolment_id = ea and archived_at is null)
+  || ' ' || r::text);
+ perform pg_temp.chk('one-pass', 'each unit is placed once (one open allocation per unit)',
+  not exists (select 1 from public.batch_allocations where enrolment_id = ea and allocation_status in ('active', 'suspended') group by unit_id having count(*) > 1));
+ -- the pass follows the units: Regular two released, the pass ends with Regular one
+ update public.batch_allocations a set allocation_status = 'released', released_at = now() from public.intake_batch_units u
+  where u.id = a.batch_id and a.enrolment_id = ea and a.unit_id = uR and a.allocation_status = 'active';
+ perform pg_temp.chk('one-pass', 'the pass follows the student''s units (a unit released: the pass ends with the last one left)',
+  (select pass_to from public.batch_students where enrolment_id = ea and batch_id = rq and unit_id is null and archived_at is null) = t1 + 20,
+  (select coalesce(pass_to::text, '-') from public.batch_students where enrolment_id = ea and batch_id = rq and unit_id is null and archived_at is null));
+ -- whole-batch classes list the member only on a day of their pass
+ r := public.admin_class_session_students(c_in);
+ t := public.admin_class_session_students(c_out)::text;
+ perform pg_temp.chk('one-pass', 'a whole-batch class lists the member on a day of their pass, not after it',
+  r::text like '%ZZ OP Student A%' and t not like '%ZZ OP Student A%', left(r::text, 200) || ' / ' || left(t, 200));
+ -- the seat is held for the pass only
+ n2 := public.batch_filled(rq);
+ -- a pass that has ended (its units released here to stand for runs that are over): no seat
+ update public.batch_allocations a set allocation_status = 'released', released_at = now() from public.intake_batch_units u
+  where u.id = a.batch_id and a.enrolment_id = ea and u.batch_id = rq and a.allocation_status = 'active';
+ update public.batch_students set pass_from = current_date - 30, pass_to = current_date - 1 where enrolment_id = ea and batch_id = rq and unit_id is null and archived_at is null;
+ perform pg_temp.chk('one-pass', 'a member holds the seat during their pass and not after it (batch_filled)',
+  n2 = n1 + 1 and public.batch_filled(rq) = n1, n1 || ' / ' || n2 || ' / ' || public.batch_filled(rq));
+ perform public.enrolment_pass_window_set(ea);
+ -- the explicit master calendar: a VoE batch is not the home of a CoE student (any write)
+ begin
+  insert into public.batch_students(enrolment_id, batch_id, role, joined_on) values (ea, rv, 'home', current_date);
+  t := 'accepted';
+ exception when check_violation then t := sqlerrm; end;
+ perform pg_temp.chk('master-calendar-link', 'a home Regular batch of the other master calendar is refused, whoever writes it',
+  t = 'This student follows the COE master calendar: choose a COE batch as the home batch.', t);
+ -- a move to an intake of the other side takes its master calendar
+ update public.intake_enrolments set intake_id = iv where id = ea;
+ perform pg_temp.chk('master-calendar-link', 'a Qualification moved to an intake of the other side follows that side''s master calendar',
+  (select master_calendar from public.intake_enrolments where id = ea) = 'voe');
+ perform set_config('axcelerate.importing', v_imp, true);
+exception when others then
+ get stacked diagnostics t = pg_exception_context;
+ perform pg_temp.chk('one-pass', 'scenario ran', false, sqlerrm || ' @ ' || left(t, 300)); perform set_config('axcelerate.importing', v_imp, true);
+end $onepass$;
 
 -- CE-TAP (owner 2026-12-03; at the end of the file since 2026-12-13 so every scenario counts): TAP lines the suite runner counts (staff-lab.mjs sql: "1..N", "ok", "not ok"); a NOT RUN scenario is a
 -- "#" line, outside the plan, so it is reported but never counted as passed or failed.

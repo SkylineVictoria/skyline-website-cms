@@ -8,7 +8,7 @@ do $hosted_guard$ begin if (select system_identifier from pg_control_system()) =
 -- on unit enrolments and attempts, and the portal view. The released placement path (auto at Enrolled) is kept; no student_type column
 -- or student_qualifications view (owner).
 -- Fixtures only; rolled back. Run: node scripts/lab/staff-lab.mjs sql
-select plan(184);
+select plan(188);
 -- USI-VERIFIED-PLACEMENT (20261207240000): these fixture students come through an application, so (as for a real student) the USI their
 -- record holds counts as verified by the USI Registry: each fixture application gets a valid application_usi row for that USI.
 create function pg_temp.fx_usi_valid() returns trigger language plpgsql as $fx$ begin
@@ -419,7 +419,16 @@ insert into hr.staff_profiles(id, auth_user_id, first_name, last_name, email, st
 select pg_temp.as_user('a8000000-0000-0000-0000-000000000001');
 select ok(pg_temp.probe($$select public.induction_session_start('78000000-0000-0000-0000-000000000001', null, now() - interval '1 minute')$$) like 'refused: Choose an end time%',
   'SESSIONS a session ends in the future');
-select pg_temp.put('s1', public.induction_session_start('78000000-0000-0000-0000-000000000001', '78000000-0000-0000-0000-000000000002', now() + interval '2 hours')->>'id');
+-- INDUCTION-EXPECTED (20261215250000): the students ticked for the session are stored with it; only students Awaiting induction
+select ok(pg_temp.probe($$select public.induction_session_start('78000000-0000-0000-0000-000000000001', null, now() + interval '2 hours', array['00000000-0000-0000-0000-0000000000ff']::uuid[])$$) like 'refused: Only students Awaiting induction can be ticked%',
+  'EXPECTED a student who is not Awaiting induction cannot be ticked for a session');
+select pg_temp.put('s1', public.induction_session_start('78000000-0000-0000-0000-000000000001', '78000000-0000-0000-0000-000000000002', now() + interval '2 hours',
+  array['b8000000-0000-0000-0000-000000000006', 'b8000000-0000-0000-0000-000000000010']::uuid[])->>'id');
+select is((select string_agg((x->>'applicationId') || ':' || (x->>'joined'), ',' order by x->>'applicationId') from jsonb_array_elements(public.induction_session_live(pg_temp.v('s1'))->'expected') x),
+  'b8000000-0000-0000-0000-000000000006:false,b8000000-0000-0000-0000-000000000010:false', 'EXPECTED the ticked students come with the session, none joined yet');
+select pg_temp.as_postgres();
+select is((select count(*)::int from public.induction_session_expected where session_id = pg_temp.v('s1')), 2, 'EXPECTED stored in the database with the session (any computer, the classroom screen)');
+select pg_temp.as_user('a8000000-0000-0000-0000-000000000001');
 select is((select (x->>'open') || '|' || (x->>'token' ~ '^[0-9a-f]{24}$')::text || '|' || (x->>'code' ~ '^[A-HJ-NP-Z2-9]{6}$')::text from (select public.induction_session_token(pg_temp.v('s1')) x) y),
   'true|true|true', 'SESSIONS the screen gets a 24-character token and a 6-character code');
 select ok(exists (select 1 from public.portal_audit_log where action = 'induction_session_started' and target_id = pg_temp.v('s1')::text), 'SESSIONS starting is in the audit log');
@@ -516,6 +525,8 @@ select is(pg_temp.sign_with('b8000000-0000-0000-0000-000000000010', 'Zz Tara Twe
 select pg_temp.as_user('a8000000-0000-0000-0000-000000000001');
 select is((select string_agg(s->>'status', ',' order by s->>'name') from jsonb_array_elements(public.induction_session_live(pg_temp.v('s1'))->'students') s), 'signed,signed',
   'SESSIONS the live list shows who signed');
+select is((select string_agg(x->>'joined', ',') from jsonb_array_elements(public.induction_session_live(pg_temp.v('s1'))->'expected') x), 'true,true',
+  'EXPECTED both ticked students have joined (no one left in "Not joined yet")');
 select pg_temp.put('r1', public.induction_session_end(pg_temp.v('s1'))::text);
 select is((select string_agg((x->>'name') || ':' || (x->>'origin'), ',' order by x->>'name') from jsonb_array_elements((select v from t where k = 'r1')::jsonb->'review') x),
   'Zz Anna Six:this,Zz Tara Twenty:this', 'SESSIONS End session: the review lists everyone who signed in it');

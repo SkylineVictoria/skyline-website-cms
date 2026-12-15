@@ -11520,5 +11520,55 @@
       "ac2d56a31df21366e4ec418b9608e937e573da8e882af5ba0fdb51057ba67439",
       "d55aad3777f6a55a84ec14c36affdf5b50bae71f24f6fbf5f7adeb4a09c52c00"
     ]
+  },
+  {
+    "type": "technical",
+    "id": "migration-md5-guard",
+    "reason": "A migration refuses to run when a function it replaces changed since it was written (md5 guard); not an operational rule.",
+    "fingerprints": [
+      "c3ae35c745475bac1ad5dc1ee0d4d9dff228633b235242dfdb16869d66b27721",
+      "904ee9ef59666bc9d2220d9630d9ca1dede8239cb3f437de188c2523c79ddbe3",
+      "4670bbbb9dbe6368e408001b34b31db3912da96a894f7791bb23f81abff2cb38",
+      "44ae6c281cde1eb5320d5917432cf636c316caf45251d1600c173149a0315a9b"
+    ]
+  },
+  {
+    "type": "security",
+    "id": "copied-access-check",
+    "reason": "Role checks copied unchanged from the function body a migration recreates (Reviewer / Admin access).",
+    "fingerprints": [
+      "1a566458e3f0b919ac8c59b65cf16197d98bc3a593f371b8a5ae10b544bb14f5",
+      "944bd318ade9d315819ea7e1c51e4a270c403c2dd3f2b02b5c45e7eb1e2e4fb5"
+    ]
+  },
+  {
+    "type": "technical",
+    "id": "one-pass",
+    "reason": "ONE-PASS + MASTER-CALENDAR-LINK (owner 2026-12-15): pass dates from the student's own unit runs, the CoE / VoE master calendar link and the copied roster / seat bodies; scheduling links, no configurable value.",
+    "fingerprints": [
+      "e86c0aed1cc0d18fc64b1ed724983b7cd7fecca4a1370e897f3e7215ca18473d",
+      "c56eda10e78ef6976feb257e29a1c4713fbebd062f54fa3d7df53d35c1501fe4",
+      "724b7badcb9363ed86a285b007122d1af1b1e26ea285866d5e15e17d6fecdd3b",
+      "c4887fad246c435abb22977d4a5bc7f0ef5fa8cb05595499f19fa6d21503f6be",
+      "cec877e8bcd129a395344eae901e1cc6d5c06f29c868e33aab2cc910379385bb",
+      "c2ba3ffa0f68b8f8b6038af9e204e27d35d785d557bea4861f67ea2c9419e303",
+      "de34b46a280bb2a21faa5bae90bdad2ee0c6b05bf308df186e9e615043010c8a",
+      "379316493ec52b7cf30e62aa0cccc0f3a0c45b9c6468efdc770edab2c36de30d",
+      "84e2ea29bd907553f7e61d7480c62dd977e10497dedbb79d6df24d9e56ccf11f",
+      "aab74da7555dbe925d3c6ee7b79b1f5063a32628d192ff246dfa6a13ac9a36cf",
+      "27cc90fd5d3a63a53e957aace9cd73d84d8b9b25948e0337200d3ebbdc8f42e5",
+      "827a88e952b13beae7c5a8429c2d0c4602b9f258c8573ebb47d6a655b1e3f885",
+      "e3bc71b7610aa13248014e1171cecd62b0bcdf3b6767a5996f882b4215dabe51",
+      "ce3958715c400e5e4e35800647dcc8e238fc8f5c340e2ad5f6b3165642da7d7f"
+    ]
+  },
+  {
+    "type": "technical",
+    "id": "induction-expected",
+    "reason": "INDUCTION-EXPECTED (owner 2026-12-15): only Awaiting-induction applications the caller can reach are stored as a session's expected students; no configurable value.",
+    "fingerprints": [
+      "3a7fd19cd4f61e5e3953b6735c3ae7e40dcf7fc6515a70c9fce33069ba6fc6f7",
+      "3f3aa271435f8506d43dfa374a91830e51967731c73fbb20d44e9790660ee71e"
+    ]
   }
 ]

@@ -3,6 +3,7 @@ import { Modal } from "@/pages/admin/components/ui";
 import LoadingState from "@/components/ui/LoadingState";
 import { supabase } from "@/pages/admin/lib/supabase";
 import BatchSlotPlanner from "@/pages/admin/lms/BatchSlotPlanner";
+import { useRoomsStaff } from "@/pages/admin/lib/roomsStaff";
 
 /** The batch a student is in now. */
 export interface BatchRef { id: string; name: string; type: string; courseCode?: string | null; calendar?: string | null }
@@ -39,7 +40,14 @@ export default function ChangeBatch({ from, student, onClose, onDone }: { from: 
   // MOVE-TO-DEACTIVATED (owner 2026-12-15: "allow me to change batch and make inactive batch to active plz"): the deactivated batches of the
   // same kind, course and calendar are listed too; picking one activates it (batch_set_active) and then moves the student (batch_change_student).
   // rule-policy: technical move-to-deactivated 2026-12-15 owner (MOVE-TO-DEACTIVATED): the existing activate and change calls; the database checks both; no configurable value.
-  const [offOpts, setOffOpts] = useState<{ id: string; name: string }[]>([]);
+  // OFF-WEEK + OFF-DELETE (owner 2026-12-15: "show weekly schedule of Deactivated batches too also allow to delete deactivated batch too"):
+  // each deactivated batch shows its weekly class times (day, time, trainer, room) and its dates, and has Delete (asked first; cohort_delete
+  // refuses a batch with students, attendance or a Regular batch using it).
+  // rule-policy: technical off-week-delete 2026-12-15 owner (OFF-WEEK-DELETE): display and the existing cohort_delete; no configurable value.
+  type OffWeek = { weekday: number; start_time: string; end_time: string; room_id: string | null; trainer_id: string | null };
+  const [offOpts, setOffOpts] = useState<{ id: string; name: string; week: OffWeek[]; start: string | null; end: string | null }[]>([]);
+  const { rooms: roomList, staff: staffList } = useRoomsStaff();
+  const [delOff, setDelOff] = useState<string | null>(null); const [delBusy, setDelBusy] = useState(false);
   useEffect(() => { let live = true;
     void (async () => {
       const { data: f } = await supabase.from("intake_batches").select("course_id, calendar, cohort_type").eq("id", from.id).maybeSingle();
@@ -49,10 +57,34 @@ export default function ChangeBatch({ from, student, onClose, onDone }: { from: 
       if (row.cohort_type) qy = qy.eq("cohort_type", row.cohort_type);
       if (row.calendar) qy = qy.eq("calendar", row.calendar);
       const { data } = await qy.order("name");
-      if (live) setOffOpts(((data ?? []) as { id: string; name: string | null; code: string | null }[]).map((x) => ({ id: x.id, name: x.name ?? x.code ?? "A batch" })));
+      const list = (data ?? []) as { id: string; name: string | null; code: string | null }[];
+      const ids = list.map((x) => x.id);
+      const [{ data: wk }, { data: un }] = ids.length ? await Promise.all([
+        supabase.from("batch_week_times").select("batch_id, weekday, start_time, end_time, room_id, trainer_id").in("batch_id", ids),
+        supabase.from("intake_batch_units").select("batch_id, start_date, end_date").in("batch_id", ids)]) : [{ data: [] }, { data: [] }];
+      const weeks = (wk ?? []) as (OffWeek & { batch_id: string })[], units = (un ?? []) as { batch_id: string; start_date: string | null; end_date: string | null }[];
+      if (live) setOffOpts(list.map((x) => { const u = units.filter((y) => y.batch_id === x.id);
+        return { id: x.id, name: x.name ?? x.code ?? "A batch", week: weeks.filter((y) => y.batch_id === x.id).sort((a, z) => a.weekday - z.weekday || a.start_time.localeCompare(z.start_time)),
+          start: u.map((y) => y.start_date ?? "").filter(Boolean).sort()[0] ?? null, end: u.map((y) => y.end_date ?? "").filter(Boolean).sort().slice(-1)[0] ?? null }; }));
     })();
     return () => { live = false; }; }, [from.id, reload]);
   const pickedOff = offOpts.find((o) => o.id === pick) ?? null;
+  const WD = ["", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
+  const tm = (t: string) => { const [h, m] = t.split(":").map(Number); return `${h % 12 || 12}${m ? `:${String(m).padStart(2, "0")}` : ""}${h < 12 ? "am" : "pm"}`; };
+  const nm = (list: { id: string; name: string }[], id: string | null) => (id ? list.find((x) => x.id === id)?.name ?? "" : "");
+  // the same time, trainer and room on several days shows once: "Mon, Tue, Wed 5pm–9pm · Gourav Gupta · Room 8.1"
+  const weekLines = (w: OffWeek[]) => { const m = new Map<string, number[]>();
+    for (const r of w) { const k = `${r.start_time.slice(0, 5)}|${r.end_time.slice(0, 5)}|${r.trainer_id ?? ""}|${r.room_id ?? ""}`; m.set(k, [...(m.get(k) ?? []), r.weekday]); }
+    return [...m.entries()].map(([k, days]) => { const [a, b, t, r] = k.split("|");
+      return [`${[...new Set(days)].map((d) => WD[d]).join(", ")} ${tm(a)}–${tm(b)}`, nm(staffList, t) || (t ? "a trainer" : "no trainer"), nm(roomList, r) || (r ? "a room" : "no room")].join(" · "); }); };
+  const deleteOff = async (id: string) => {
+    setDelBusy(true); setError("");
+    const { error: e } = await supabase.rpc("cohort_delete", { p_cohort: id });
+    setDelBusy(false); setDelOff(null);
+    if (e) { setError(e.message); return; }
+    if (pick === id) setPick("");
+    setReload((n) => n + 1);
+  };
   const picked = opts?.find((o) => o.id === pick) ?? null;
   const needTimes = !!picked?.waiting && !accepted[picked.id];
   // REASON-HINT (owner 2026-12-11: "why?" at a greyed Change batch): once the batch (and its times) are chosen the cursor goes to the reason,
@@ -106,7 +138,14 @@ export default function ChangeBatch({ from, student, onClose, onDone }: { from: 
           {offOpts.map((o) => <label key={o.id} className={`flex cursor-pointer items-start gap-2 rounded-lg border p-2 ${pick === o.id ? "border-primary-400 bg-primary-50" : "border-dashed border-background-300"}`} data-testid="batch-change-off">
             <input type="radio" name="change-batch" className="mt-1" disabled={busy} checked={pick === o.id} onChange={() => setPick(o.id)} />
             <span className="min-w-0"><b>{o.name}</b><span className="ml-1.5 rounded-full bg-background-200 px-1.5 py-px text-2xs font-semibold text-foreground-700">Deactivated</span>
-              <span className="block text-xs text-foreground-600">Picking it activates {o.name} and moves the student into it when you save.</span></span></label>)}</fieldset>}
+              <span className="mt-0.5 block text-xs text-foreground-700" data-testid="batch-change-off-week">{o.week.length ? weekLines(o.week).map((l) => <span key={l} className="block">{l}</span>) : "No class times yet"}</span>
+              {o.start ? <span className="block text-xs text-foreground-500">{fmt(o.start)} – {fmt(o.end)}</span> : null}
+              <span className="block text-xs text-foreground-600">Picking it activates {o.name} and moves the student into it when you save.</span>
+              {delOff === o.id ? <span className="mt-1 flex flex-wrap items-center gap-2 rounded-md border border-red-200 bg-red-50 px-2 py-1 text-xs text-red-900" role="alert">Delete {o.name}? Its planned classes go with it.
+                <button type="button" disabled={delBusy} onClick={(e) => { e.preventDefault(); void deleteOff(o.id); }} className="rounded bg-red-600 px-2 py-0.5 font-semibold text-white hover:bg-red-700 disabled:opacity-50">{delBusy ? "Deleting…" : "Yes, delete"}</button>
+                <button type="button" onClick={(e) => { e.preventDefault(); setDelOff(null); }} className="font-semibold underline">No</button></span>
+                : <button type="button" disabled={busy} onClick={(e) => { e.preventDefault(); setDelOff(o.id); }} data-testid="batch-change-off-delete"
+                  className="mt-1 inline-flex items-center gap-1 text-xs font-semibold text-foreground-500 hover:text-red-700"><i className="ri-delete-bin-line" aria-hidden="true" />Delete {o.name}</button>}</span></label>)}</fieldset>}
       {picked?.waiting ? <section className="space-y-2 rounded-lg border border-background-200 p-3" data-testid="batch-change-times">
         {step(2, `Times of ${picked.name}`, !needTimes)}
         {needTimes ? <>

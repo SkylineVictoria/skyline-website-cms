@@ -2,7 +2,7 @@
 // and timetable"): a batch's classes as a month Calendar or a List, a tap sheet (Move / Swap trainer / room / From here on) and one Reschedule
 // drawer (this class only / from this class on / shift the whole batch). Used by the batch drawer, the Cohorts batch view and the Timetable.
 // rule-policy: technical batch-reschedule 2026-12-14 owner (BATCH-RESCHEDULE): shared calendar and Reschedule drawer; the database checks and refuses. No configurable value.
-import { useCallback, useEffect, useMemo, useState, type ReactNode } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { supabase } from "@/pages/admin/lib/supabase";
 import { useRoomsStaff } from "@/pages/admin/lib/roomsStaff";
 import { Modal } from "@/pages/admin/components/ui";
@@ -54,10 +54,12 @@ export function ClassTags({ c }: { c: BatchClass }) {
 }
 
 /** Month calendar of the batch's coming classes: tap a class for its actions, drag it to another day to move it. */
-export function ClassMonth({ classes, type, today, can, picked, onPick, onDropDay }: { classes: BatchClass[]; type: string; today: string; can: boolean; picked: string | null;
-  onPick: (c: BatchClass) => void; onDropDay: (c: BatchClass, date: string) => void }) {
+export function ClassMonth({ classes, type, today, can, picked, onPick, onDropDay, onDay, target, hint }: { classes: BatchClass[]; type: string; today: string; can: boolean; picked: string | null;
+  onPick: (c: BatchClass) => void; onDropDay: (c: BatchClass, date: string) => void;
+  /** RESCHEDULE-CALENDAR: a tap on a day (not on a class) picks it as the new date; target = the new date picked (shown on the calendar). */
+  onDay?: (date: string) => void; target?: string | null; hint?: string }) {
   const months = useMemo(() => [...new Set(classes.map((c) => c.date.slice(0, 7)))].sort(), [classes]);
-  const [mi, setMi] = useState(0);
+  const [mi, setMi] = useState(() => { const f = classes.find((c) => c.id === picked)?.date.slice(0, 7); const k = f ? [...new Set(classes.map((c) => c.date.slice(0, 7)))].sort().indexOf(f) : 0; return Math.max(0, k); });
   const [over, setOver] = useState<string | null>(null);
   const i = Math.min(mi, Math.max(0, months.length - 1));
   const ym = months[i] ?? today.slice(0, 7);
@@ -83,7 +85,8 @@ export function ClassMonth({ classes, type, today, can, picked, onPick, onDropDa
       {days.map((d) => { const cs = byDay.get(d) ?? []; const inMonth = d.startsWith(ym); const canDrop = can && d >= today; const wknd = isoDow(d) > 5;
         return <div key={d} className={`flex min-h-[4.25rem] min-w-0 flex-col rounded-lg border p-1 transition-colors ${over === d ? "border-violet-400 bg-violet-50" : cs.length ? "border-background-200 bg-white" : wknd ? "border-transparent bg-background-50" : "border-background-100 bg-background-50/60"} ${inMonth ? "" : "opacity-40"}`}
           onDragOver={canDrop ? (e) => { e.preventDefault(); setOver(d); } : undefined} onDragLeave={() => setOver((o) => (o === d ? null : o))}
-          onDrop={canDrop ? (e) => { e.preventDefault(); setOver(null); const c = classes.find((x) => x.id === e.dataTransfer.getData("text/plain")); if (c && c.date !== d) onDropDay(c, d); } : undefined}>
+          onDrop={canDrop ? (e) => { e.preventDefault(); setOver(null); const c = classes.find((x) => x.id === e.dataTransfer.getData("text/plain")); if (c && c.date !== d) onDropDay(c, d); } : undefined}
+          onClick={onDay && canDrop ? () => onDay(d) : undefined} role={onDay && canDrop ? "button" : undefined}>
           <span className={`mb-0.5 inline-flex h-5 w-5 items-center justify-center self-start rounded-full text-[10px] font-semibold ${d === today ? "bg-primary-600 text-white" : "text-foreground-700"}`}>{Number(d.slice(8))}</span>
           {cs.map((c) => { const needs = !c.soft && (!c.roomId || !c.trainerId);
             const look = c.hold ? "border-foreground-300 bg-background-100 text-foreground-500" : c.tag?.movedFrom ? "border-violet-500 bg-violet-50 text-violet-800" : needs ? "border-amber-500 bg-amber-50 text-amber-900"
@@ -93,9 +96,10 @@ export function ClassMonth({ classes, type, today, can, picked, onPick, onDropDa
               className={`mt-0.5 block w-full min-w-0 rounded border-l-[3px] px-1 py-0.5 text-left leading-tight shadow-sm ${look} ${picked === c.id ? "ring-2 ring-primary-600 ring-offset-1" : ""}`}>
               <span className="block truncate text-[10px] font-semibold">{clk(c.start, false)}–{clk(c.end, false)}</span>
               <span className="block truncate text-[9px] opacity-80">{initials(c.trainer) || "—"}</span></button>; })}
+          {target === d ? <span className="mt-0.5 block rounded border border-dashed border-primary-500 bg-primary-50 px-1 py-0.5 text-center text-[10px] font-semibold text-primary-800">New date</span> : null}
         </div>; })}
     </div>
-    <p className="mt-2 text-[11px] text-foreground-500">{can ? "Tap a class for its actions, or drag it to another day." : "Tap a class to see it."}</p>
+    <p className="mt-2 text-[11px] text-foreground-500">{hint ?? (can ? "Tap a class for its actions, or drag it to another day." : "Tap a class to see it.")}</p>
   </div>;
 }
 
@@ -361,7 +365,10 @@ export function RescheduleView({ b, rooms, staff, onDone, startClass }: { b: Bat
   const fromCls = fromList.find((c) => c.id === fromId) ?? fromList[0] ?? null;
   const [def, setDef] = useState<Def | null>(null);
   const [date, setDate] = useState("");
-  useEffect(() => { if (kind === "one" && cls) { setDef({ wd: isoDow(cls.date), start: hm(cls.start), end: hm(cls.end), room: cls.roomId ?? "", trainer: cls.trainerId ?? "" }); setDate(cls.date.slice(0, 10)); } }, [kind, cls?.id]); // eslint-disable-line react-hooks/exhaustive-deps
+  // RESCHEDULE-CALENDAR (owner 2026-12-15: "give me calender view so easily user can change"): One class is picked and moved on the month
+  // calendar (tap the class, then the new day; or drag it there); a drop sets the class and its new date together.
+  const dropTo = useRef<string | null>(null);
+  useEffect(() => { if (kind === "one" && cls) { setDef({ wd: isoDow(cls.date), start: hm(cls.start), end: hm(cls.end), room: cls.roomId ?? "", trainer: cls.trainerId ?? "" }); setDate(dropTo.current ?? cls.date.slice(0, 10)); dropTo.current = null; } }, [kind, cls?.id]); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => { if (kind === "weekly" && wrow) { setDef({ wd: wrow.wd, start: wrow.start, end: wrow.end, room: wrow.room, trainer: wrow.trainer }); setFromId(""); } }, [kind, wrow?.k]); // eslint-disable-line react-hooks/exhaustive-deps
   const units = [...b.units].sort((a, z) => a.start.localeCompare(z.start));
   const shiftUnit = units.find((u) => !u.started && u.end >= b.today);
@@ -421,12 +428,14 @@ export function RescheduleView({ b, rooms, staff, onDone, startClass }: { b: Bat
     <div role="tablist" aria-label="What to change" className="flex overflow-hidden rounded-lg border border-background-300">
       {tab("one", "One class", "ri-calendar-event-line")}{tab("weekly", "Every week from a date", "ri-repeat-line")}{tab("batch", "Whole batch", "ri-arrow-right-double-line")}</div>
     {kind === "one" ? <>
-      <label className="block text-xs font-semibold text-foreground-700">Class
-        <select className="mt-0.5 w-full rounded-md border border-background-300 bg-white px-2 py-1.5 text-sm" value={clsId} onChange={(e) => setClsId(e.target.value)}>
-          {upcoming.slice(0, 300).map((c) => <option key={c.id} value={c.id}>{fmt(c.date)} · {clk(c.start)}–{clk(c.end)} · {c.unit ?? "No unit"} · {c.room ?? "No room"} · {c.trainer ?? "No trainer"}</option>)}</select></label>
+      <ClassMonth classes={upcoming} type={b.type} today={b.today} can picked={clsId} target={cls && date !== cls.date.slice(0, 10) ? date : null}
+        onPick={(c) => setClsId(c.id)} onDay={(d) => setDate(d)}
+        onDropDay={(c, d) => { if (c.id === clsId) setDate(d); else { dropTo.current = d; setClsId(c.id); } }}
+        hint="Tap a class to pick it, then tap the day to move it to (or drag it there). Change its time, room or trainer below." />
       {cls && def ? <>
-        <p className="text-xs font-semibold text-foreground-700">Change it to</p>
-        <label className="block max-w-[12rem] text-xs font-semibold text-foreground-700">Date<input type="date" value={date} onChange={(e) => setDate(e.target.value)} className="mt-0.5 w-full rounded-md border border-background-300 bg-white px-2 py-1.5 text-sm" /></label>
+        <p className="rounded-lg border border-primary-200 bg-primary-50 px-3 py-2 text-sm text-primary-950">
+          <b>{fmt(cls.date)} · {clk(cls.start)}–{clk(cls.end)}</b> · {cls.unit ?? "No unit"} · {cls.room ?? "No room"} · {cls.trainer ?? "No trainer"}
+          {changedOne ? <> <i className="ri-arrow-right-line mx-1" aria-hidden="true" /><b>{fmt(date)} · {clk(def.start)}–{clk(def.end)}</b> · {name(rooms, def.room)} · {name(staff, def.trainer)}</> : null}</p>
         <DefEditor def={def} set={setDef} rooms={rooms} staff={staff} day="none" /></> : null}
     </> : kind === "weekly" ? <>
       <div className="text-xs font-semibold text-foreground-700">Weekly class

@@ -55,8 +55,10 @@ export function ClassTags({ c }: { c: BatchClass }) {
 }
 
 /** Month calendar of the batch's coming classes: tap a class for its actions, drag it to another day to move it. */
-export function ClassMonth({ classes, type, today, can, picked, onPick, onDropDay, onDay, target, hint }: { classes: BatchClass[]; type: string; today: string; can: boolean; picked: string | null;
+export function ClassMonth({ classes, type, today, can, picked, onPick, onDropDay, onDay, target, hint, dayExtra, onRange }: { classes: BatchClass[]; type: string; today: string; can: boolean; picked: string | null;
   onPick: (c: BatchClass) => void; onDropDay: (c: BatchClass, date: string) => void;
+  /** MONTH-AVAILABILITY: more under a day (who is free), and the dates the month shows (first and last cell). */
+  dayExtra?: (date: string) => ReactNode; onRange?: (from: string, to: string) => void;
   /** RESCHEDULE-CALENDAR: a tap on a day (not on a class) picks it as the new date; target = the new date picked (shown on the calendar). */
   onDay?: (date: string) => void; target?: string | null; hint?: string }) {
   const months = useMemo(() => [...new Set(classes.map((c) => c.date.slice(0, 7)))].sort(), [classes]);
@@ -67,6 +69,7 @@ export function ClassMonth({ classes, type, today, can, picked, onPick, onDropDa
   const first = `${ym}-01`; const gridStart = addDays(first, 1 - isoDow(first));
   const lastDay = addDays(addDays(first, 32).slice(0, 7) + "-01", -1); const gridEnd = addDays(lastDay, 7 - isoDow(lastDay));
   const days: string[] = []; for (let d = gridStart; d <= gridEnd; d = addDays(d, 1)) days.push(d);
+  useEffect(() => { onRange?.(gridStart, gridEnd); }, [gridStart, gridEnd]); // eslint-disable-line react-hooks/exhaustive-deps -- tells the parent when the month changes
   const byDay = new Map<string, BatchClass[]>(); for (const c of classes) byDay.set(c.date, [...(byDay.get(c.date) ?? []), c]);
   const label = new Date(`${first}T00:00:00`).toLocaleDateString("en-AU", { month: "long", year: "numeric" });
   const inMonthCount = classes.filter((c) => c.date.startsWith(ym)).length;
@@ -92,11 +95,12 @@ export function ClassMonth({ classes, type, today, can, picked, onPick, onDropDa
           {cs.map((c) => { const needs = !c.soft && (!c.roomId || !c.trainerId);
             const look = c.hold ? "border-foreground-300 bg-background-100 text-foreground-500" : c.tag?.movedFrom ? "border-violet-500 bg-violet-50 text-violet-800" : needs ? "border-amber-500 bg-amber-50 text-amber-900"
               : type === "prerequisite" ? "border-primary-500 bg-primary-50 text-primary-800" : "border-green-500 bg-green-50 text-green-900";
-            return <button key={c.id} type="button" draggable={can} onDragStart={(e) => e.dataTransfer.setData("text/plain", c.id)} onClick={() => onPick(c)} data-testid="bd-month-class"
+            return <button key={c.id} type="button" draggable={can} onDragStart={(e) => e.dataTransfer.setData("text/plain", c.id)} onClick={(e) => { e.stopPropagation(); onPick(c); }} data-testid="bd-month-class"
               title={`${fmt(c.date)} ${hm(c.start)}–${hm(c.end)} · ${c.unit ?? ""} · ${c.trainer ?? "No trainer"} · ${c.room ?? "No room"}`}
               className={`mt-0.5 block w-full min-w-0 rounded border-l-[3px] px-1 py-0.5 text-left leading-tight shadow-sm ${look} ${picked === c.id ? "ring-2 ring-primary-600 ring-offset-1" : ""}`}>
               <span className="block truncate text-[10px] font-semibold">{clk(c.start, false)}–{clk(c.end, false)}</span>
               <span className="block truncate text-[9px] opacity-80">{initials(c.trainer) || "—"}</span></button>; })}
+          {dayExtra && inMonth ? dayExtra(d) : null}
           {target === d ? <span className="mt-0.5 block rounded border border-dashed border-primary-500 bg-primary-50 px-1 py-0.5 text-center text-[10px] font-semibold text-primary-800">New date</span> : null}
         </div>; })}
     </div>
@@ -545,8 +549,136 @@ export function RescheduleView({ b, rooms, staff, onDone, startClass }: { b: Bat
   </div>;
 }
 
+// MONTH-AVAILABILITY (owner 2026-12-15: "show month view inplace of weekly vew with all trainer and rooms available so its easy to
+// reschedule"): the Classes tab opens on a month of the batch's coming classes; under each day every trainer and room of the course (the
+// batch's own, its backups, the course's confirmed ones) is a small badge: green = free, red = another batch's class, amber = only pencilled
+// in (a batch with no students), blue = this batch, grey = time off / closed, for the block picked (Morning / Afternoon / Evening). Tap a
+// class to reschedule it (the Reschedule drawer), drag it to a day (opens on that date), tap a day for who is free all day.
+// rule-policy: technical month-availability 2026-12-15 owner (MONTH-AVAILABILITY): display of resource_availability; the save's own checks decide. No configurable value.
+type MAvClass = { start: string; end: string; batchId: string | null; batchName: string | null; tentative: boolean };
+type MAv = { openHours: { weekday: number; start: string; end: string }[]; days: { date: string; timeOff: string | null; blocks: { classes: MAvClass[] }[] }[] };
+type MRes = { kind: "trainer" | "room"; id: string; name: string; role: "batch" | "backup" | "course" };
+type MSt = { s: "free" | "busy" | "shared" | "own" | "off"; why: string };
+const M_BLOCKS = [["Morning", "09:00", "13:00"], ["Afternoon", "13:00", "17:00"], ["Evening", "17:00", "21:00"]] as const;
+const M_LOOK: Record<MSt["s"], string> = { free: "bg-emerald-100 text-emerald-800 border-emerald-300", busy: "bg-red-100 text-red-700 border-red-300 line-through",
+  shared: "bg-amber-100 text-amber-900 border-amber-300", own: "bg-primary-100 text-primary-800 border-primary-300", off: "bg-background-100 text-foreground-400 border-background-200" };
+const M_WORD: Record<MSt["s"], string> = { free: "Free", busy: "Busy", shared: "Pencilled in", own: "This batch", off: "Not available" };
+const resTag = (r: MRes) => r.kind === "trainer" ? initials(r.name) || "?" : r.name.replace(/^room\s*/i, "").slice(0, 6) || "?";
+function mState(av: MAv | undefined, byDate: Map<string, MAv["days"][number]> | undefined, date: string, start: string, end: string, batchId: string, kind: MRes["kind"]): MSt | null {
+  if (!av) return null;
+  const s = toM(start), e = toM(end), day = byDate?.get(date);
+  if (day && day.timeOff !== null) return { s: "off", why: day.timeOff || "Time off" };
+  const sun0 = new Date(`${date}T00:00:00Z`).getUTCDay();
+  if (av.openHours.length && !av.openHours.some((h) => h.weekday === sun0 && toM(h.start) <= s && toM(h.end) >= e)) {
+    const open = av.openHours.filter((h) => h.weekday === sun0).map((h) => `${clk(h.start)}–${clk(h.end)}`).join(", ");
+    return { s: "off", why: kind === "room" ? `Open ${open || "no hours"} that day` : `Works ${open || "no hours"} that day` };
+  }
+  let mine = false, shared: MAvClass | null = null;
+  for (const b of day?.blocks ?? []) for (const c of b.classes) {
+    if (toM(c.end) <= s || toM(c.start) >= e) continue;
+    if (c.batchId === batchId) { mine = true; continue; }
+    if (!c.tentative) return { s: "busy", why: `${c.batchName ?? "Another class"} ${clk(c.start)}–${clk(c.end)}` };
+    shared = shared ?? c;
+  }
+  if (mine) return { s: "own", why: "This batch's class" };
+  if (shared) return { s: "shared", why: `Pencilled in: ${shared.batchName ?? "another batch"} ${clk(shared.start)}–${clk(shared.end)}` };
+  return { s: "free", why: "Free" };
+}
+function MonthAvailability({ b, classes, can, backups, picked, onPick, onDropDay, onResources }: { b: BatchView; classes: BatchClass[]; can: boolean;
+  backups: { trainers: { id: string; name: string }[]; rooms: { id: string; name: string }[] }; picked: string | null;
+  onPick: (c: BatchClass) => void; onDropDay: (c: BatchClass, date: string) => void; onResources?: (only: "room" | "trainer") => void }) {
+  const live = useMemo(() => classes.filter((c) => c.status !== "cancelled"), [classes]);
+  const [cands, setCands] = useState<{ trainers: { id: string; name: string }[]; rooms: { id: string; name: string }[] }>({ trainers: [], rooms: [] });
+  useEffect(() => { let on = true;
+    void supabase.rpc("batch_backup_candidates", { p_batch: b.id }).then(({ data, error: e }) => { if (!on || e) return;
+      const x = (data ?? {}) as { trainers?: { id: string; name: string }[]; rooms?: { id: string; name: string }[] }; setCands({ trainers: x.trainers ?? [], rooms: x.rooms ?? [] }); });
+    return () => { on = false; }; }, [b.id]);
+  // the batch's own (its classes and its default), then its backups, then the course's other confirmed trainers / rooms
+  const res = useMemo(() => {
+    const out: MRes[] = []; const seen = new Set<string>();
+    const add = (kind: MRes["kind"], id: string | null, name: string | null, role: MRes["role"]) => { if (!id || seen.has(kind + id)) return; seen.add(kind + id); out.push({ kind, id, name: name ?? (kind === "room" ? "A room" : "A trainer"), role }); };
+    add("trainer", b.trainerId, b.trainer, "batch"); for (const c of live) add("trainer", c.trainerId, c.trainer, "batch");
+    for (const x of backups.trainers) add("trainer", x.id, x.name, "backup"); for (const x of cands.trainers) add("trainer", x.id, x.name, "course");
+    add("room", b.roomId, b.room, "batch"); for (const c of live) add("room", c.roomId, c.room, "batch");
+    for (const x of backups.rooms) add("room", x.id, x.name, "backup"); for (const x of cands.rooms) add("room", x.id, x.name, "course");
+    return out;
+  }, [b.trainerId, b.trainer, b.roomId, b.room, live, backups, cands]);
+  // the block shown under the days: the batch's usual one at first; the class's usual length
+  const usual = useMemo(() => { const n = [0, 0, 0]; const len = new Map<number, number>();
+    for (const c of live) { n[blkOfT(c.start)]++; const l = toM(c.end) - toM(c.start); if (l > 0) len.set(l, (len.get(l) ?? 0) + 1); }
+    return { blk: n.indexOf(Math.max(...n)), len: Math.min(240, [...len.entries()].sort((a, z) => z[1] - a[1])[0]?.[0] ?? 240) }; }, [live]);
+  const [blk, setBlk] = useState(usual.blk);
+  const bStart = M_BLOCKS[blk][1], bEnd = fromM(toM(bStart) + usual.len);
+  const [range, setRange] = useState<[string, string] | null>(null);
+  const [avs, setAvs] = useState<Map<string, MAv>>(new Map()); const [avErr, setAvErr] = useState(""); const [loading, setLoading] = useState(false);
+  const from = range ? (range[0] > b.today ? range[0] : addDays(b.today, 1)) : null, to = range?.[1] ?? null;
+  const resKey = res.map((r) => r.kind + r.id).join(",");
+  useEffect(() => {
+    if (!from || !to || from > to || !res.length) { setAvs(new Map()); return; }
+    let on = true; setLoading(true); setAvErr("");
+    void Promise.all(res.map(async (r) => { const { data, error: e } = await supabase.rpc("resource_availability", { p_kind: r.kind, p_id: r.id, p_from: from, p_to: to });
+      if (e) throw new Error(e.message); return [r.kind + r.id, data as MAv] as const; }))
+      .then((list) => { if (on) setAvs(new Map(list)); }, (e: Error) => { if (on) { setAvs(new Map()); setAvErr(e.message); } })
+      .finally(() => { if (on) setLoading(false); });
+    return () => { on = false; };
+  }, [from, to, resKey]); // eslint-disable-line react-hooks/exhaustive-deps -- res is keyed by resKey
+  const byDate = useMemo(() => { const m = new Map<string, Map<string, MAv["days"][number]>>(); for (const [k, av] of avs) m.set(k, new Map(av.days.map((d) => [d.date, d]))); return m; }, [avs]);
+  const st = (r: MRes, date: string, s = bStart, e = bEnd) => mState(avs.get(r.kind + r.id), byDate.get(r.kind + r.id), date, s, e, b.id, r.kind);
+  const [day, setDay] = useState<string | null>(null);
+  const badge = (r: MRes, x: MSt) => <span key={r.kind + r.id} title={`${r.name}: ${M_WORD[x.s]}${x.s === "free" ? "" : ` (${x.why})`}`} className={`rounded border px-0.5 text-[9px] font-bold leading-tight ${M_LOOK[x.s]}`}>{resTag(r)}</span>;
+  const dayExtra = (d: string) => { if (d <= b.today || !avs.size) return null;
+    const row = (kind: MRes["kind"]) => res.filter((r) => r.kind === kind).map((r) => { const x = st(r, d); return x ? badge(r, x) : null; });
+    return <span className="mt-auto flex flex-col gap-0.5 pt-0.5" data-testid="bd-month-avail"><span className="flex flex-wrap gap-0.5">{row("trainer")}</span><span className="flex flex-wrap gap-0.5">{row("room")}</span></span>; };
+  const role = (r: MRes) => r.role === "batch" ? "this batch" : r.role === "backup" ? "backup" : "course";
+  const legend = (kind: MRes["kind"]) => <div className="flex flex-wrap items-center gap-1.5">
+    <span className="w-16 font-semibold text-foreground-700">{kind === "trainer" ? "Trainers" : "Rooms"}</span>
+    {res.filter((r) => r.kind === kind).map((r) => <span key={r.id} className="inline-flex items-center gap-1 rounded-full border border-background-200 bg-white px-1.5 py-0.5">
+      <b className="rounded bg-background-100 px-0.5 text-[10px]">{resTag(r)}</b>{r.name}<span className="text-foreground-400">· {role(r)}</span></span>)}
+    {onResources ? <button type="button" onClick={() => onResources(kind)} data-testid={`bd-month-change-${kind}`} className="inline-flex items-center gap-0.5 rounded-full border border-dashed border-primary-400 px-2 py-0.5 font-semibold text-primary-700 hover:bg-primary-50">
+      <i className="ri-arrow-left-right-line" aria-hidden="true" />Add / change {kind}</button> : null}</div>;
+  const dayCls = day ? live.filter((c) => c.date === day) : [];
+  const [moveId, setMoveId] = useState("");
+  return <div className="space-y-2" data-testid="bd-month-availability">
+    <div className="space-y-1.5 rounded-lg border border-background-200 bg-background-50 p-2 text-xs">
+      {legend("trainer")}{legend("room")}
+      <div className="flex flex-wrap items-center gap-2 pt-0.5">
+        <span className="font-semibold text-foreground-700">Free at</span>
+        <div className="inline-flex overflow-hidden rounded-md border border-background-300">{M_BLOCKS.map(([label, a], i) => <button key={label} type="button" aria-pressed={blk === i} onClick={() => setBlk(i)}
+          className={`px-2 py-1 text-[11px] font-semibold ${blk === i ? "bg-primary-600 text-white" : "bg-white text-foreground-700 hover:bg-background-100"}`}>{label} <span className="font-normal">{clk(a)}–{clk(fromM(toM(a) + usual.len))}</span></button>)}</div>
+        {(["free", "busy", "shared", "own", "off"] as const).map((k) => <span key={k} className="inline-flex items-center gap-1"><span className={`h-2.5 w-2.5 rounded-sm border ${M_LOOK[k]}`} aria-hidden="true" />{M_WORD[k]}</span>)}
+        {loading ? <span className="text-foreground-500">Reading who is free…</span> : null}
+      </div>
+      {avErr ? <p role="alert" className="text-red-700">Who is free could not be read: {avErr}</p> : null}
+    </div>
+    <ClassMonth classes={live} type={b.type} today={b.today} can={can} picked={picked} onPick={onPick} onDropDay={onDropDay}
+      onDay={(d) => { setDay(d); setMoveId(""); }} dayExtra={dayExtra} onRange={(f, t) => setRange((o) => (o && o[0] === f && o[1] === t ? o : [f, t]))}
+      hint={can ? "Tap a class to reschedule it, drag it to a day with its trainer and room free, or tap a day to see who is free all day." : "Tap a day to see who is free."} />
+    {day ? <Modal open title={`Who is free · ${fmt(day)}`} onClose={() => setDay(null)}>
+      <div className="space-y-3 text-sm" data-testid="bd-month-day">
+        {dayCls.length ? <div><p className="text-xs font-semibold text-foreground-700">This batch that day</p>
+          <ul className="mt-1 space-y-1">{dayCls.map((c) => <li key={c.id}><button type="button" onClick={() => { setDay(null); onPick(c); }} className="flex w-full items-center gap-2 rounded-lg border border-background-300 bg-white px-3 py-2 text-left text-xs hover:bg-background-50">
+            <b>{clk(c.start)}–{clk(c.end)}</b><span className="min-w-0 flex-1 truncate">{c.unit ?? ""} · {c.trainer ?? "No trainer"} · {c.room ?? "No room"}</span>{can ? <span className="font-semibold text-primary-700">Reschedule</span> : null}</button></li>)}</ul></div> : null}
+        <div className="overflow-x-auto"><table className="w-full min-w-[420px] text-xs">
+          <thead><tr><th className="pb-1 text-left font-semibold text-foreground-500">Trainer / room</th>{M_BLOCKS.map(([label, a]) => <th key={label} className="pb-1 text-center font-semibold text-foreground-500">{label}<span className="block font-normal">{clk(a)}–{clk(fromM(toM(a) + usual.len))}</span></th>)}</tr></thead>
+          <tbody>{res.map((r) => <tr key={r.kind + r.id} className="border-t border-background-100">
+            <th className="py-1 pr-2 text-left font-semibold text-foreground-900"><i className={`${r.kind === "trainer" ? "ri-user-line" : "ri-door-open-line"} mr-1 text-foreground-400`} aria-hidden="true" />{r.name}<span className="block text-[10px] font-normal text-foreground-500">{role(r)}</span></th>
+            {M_BLOCKS.map(([label, a]) => { const x = st(r, day, a, fromM(toM(a) + usual.len));
+              return <td key={label} className="p-0.5 text-center">{x ? <span title={x.why} className={`flex min-h-7 flex-col items-center justify-center rounded-md border px-1 text-[10px] font-semibold ${M_LOOK[x.s].replace(" line-through", "")}`}>
+                {x.s === "free" ? <i className="ri-check-line text-base" aria-hidden="true" /> : M_WORD[x.s]}{x.s !== "free" && x.s !== "own" ? <span className="block truncate font-normal">{x.why}</span> : null}</span> : <span className="text-foreground-300">·</span>}</td>; })}</tr>)}</tbody>
+        </table></div>
+        {!avs.size ? <p className="text-xs text-foreground-500">{avErr ? `Who is free could not be read: ${avErr}` : "Reading who is free…"}</p> : null}
+        {can && day > b.today ? <div className="flex flex-wrap items-end gap-2 border-t border-background-200 pt-3">
+          <label className="min-w-0 flex-1 text-xs font-semibold text-foreground-700">Move a class to this day
+            <select className={inp} value={moveId} onChange={(e) => setMoveId(e.target.value)}><option value="">Pick a class</option>
+              {live.filter((c) => c.date !== day && c.date > b.today).slice(0, 150).map((c) => <option key={c.id} value={c.id}>{fmt(c.date)} {clk(c.start)}–{clk(c.end)} · {c.unit ?? ""}</option>)}</select></label>
+          <button type="button" className={primary} disabled={!moveId} onClick={() => { const c = live.find((x) => x.id === moveId); if (!c) return; const d = day; setDay(null); onDropDay(c, d); }}>Move here…</button></div> : null}
+      </div>
+    </Modal> : null}
+  </div>;
+}
+
 export function BatchClassesView({ b, rooms, staff, onDone, extra, focusClass }: { b: BatchView; rooms: Pick[]; staff: Pick[]; onDone: (m: string) => void; extra?: ReactNode; focusClass?: string | null }) {
-  const [view, setView] = useState<"week" | "list" | "reschedule">("week");
+  const [view, setView] = useState<"month" | "list" | "reschedule">("month");
   const [picked, setPicked] = useState<string | null>(null);
   const [dialog, setDialog] = useState<Dlg>(null);
   const [res, setRes] = useState<{ only: "room" | "trainer"; c?: BatchClass } | null>(null);
@@ -599,8 +731,8 @@ export function BatchClassesView({ b, rooms, staff, onDone, extra, focusClass }:
   return <section className="space-y-2" data-testid="batch-classes">
     <div className="flex flex-wrap items-center gap-2">
       <div className="inline-flex rounded-md border border-background-300 bg-background-100 p-0.5" role="tablist" aria-label="Classes view">
-        {(["week", "list", ...(can ? ["reschedule" as const] : [])] as const).map((v) => <button key={v} type="button" role="tab" aria-selected={view === v} onClick={() => setView(v)} data-testid={`bd-view-${v}`}
-          className={`rounded px-3 py-1 text-xs font-semibold ${view === v ? "bg-white text-primary-800 shadow-sm" : "text-foreground-600"}`}>{v === "list" ? "List" : v === "reschedule" ? "Reschedule" : "Week"}</button>)}</div>
+        {(["month", "list", ...(can ? ["reschedule" as const] : [])] as const).map((v) => <button key={v} type="button" role="tab" aria-selected={view === v} onClick={() => setView(v)} data-testid={`bd-view-${v}`}
+          className={`rounded px-3 py-1 text-xs font-semibold ${view === v ? "bg-white text-primary-800 shadow-sm" : "text-foreground-600"}`}>{v === "list" ? "List" : v === "reschedule" ? "Reschedule" : "Month"}</button>)}</div>
       <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs">{bkGroup("trainer")}{bkGroup("room")}
         {bErr && !addBackup ? <span role="alert" className="text-red-700">{bErr}</span> : null}</div>
       {b.attention.noRoomOrTrainer ? <span className="rounded-full bg-amber-100 px-2 py-0.5 text-xs font-semibold text-amber-900">{b.attention.noRoomOrTrainer} without room or trainer</span> : null}
@@ -613,10 +745,10 @@ export function BatchClassesView({ b, rooms, staff, onDone, extra, focusClass }:
       : view === "list"
       ? <ul className="divide-y divide-background-100 rounded-lg border border-background-200 bg-white">{upcoming.slice(0, 200).map((c) =>
           <ClassRow key={c.id} c={c} can={can} onReschedule={(x) => setDialog({ kind: "resched", cls: x, scope: "once" })} />)}</ul>
-      : <>
-        <ClassWeekTicks classes={upcoming} picked={picked} onPick={(c) => { setPicked(c?.id ?? null); if (c && can) setDialog({ kind: "resched", cls: c, scope: "once" }); }}
-          onResources={can ? (only, c) => setRes({ only, c }) : undefined} />
-      </>}
+      : <MonthAvailability b={b} classes={upcoming} can={can} backups={backups} picked={picked}
+          onPick={(c) => { setPicked(c.id); if (can) setDialog({ kind: "resched", cls: c, scope: "once" }); }}
+          onDropDay={(c, d) => { setPicked(c.id); setDialog({ kind: "resched", cls: c, scope: "once", date: d }); }}
+          onResources={can ? (only) => setRes({ only }) : undefined} />}
     {dialog?.kind === "resched" ? <RescheduleDrawer batch={b} cls={dialog.cls} scope={dialog.scope} date0={dialog.date} rooms={rooms} staff={staff} onClose={() => setDialog(null)}
       onDone={done} onFromHere={(id) => setDialog({ kind: "fromHere", sessionId: id })} /> : null}
     {addBackup ? <Modal open title={`Add a backup ${addBackup}`} onClose={() => { setAddBackup(null); setBq(""); setBErr(""); }}>

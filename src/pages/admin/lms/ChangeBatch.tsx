@@ -81,13 +81,28 @@ export default function ChangeBatch({ from, student, onClose, onDone }: { from: 
     setReload((n) => n + 1);
   };
   const picked = opts?.find((o) => o.id === pick) ?? null;
+  // OFF-BATCH-TIMES (owner 2026-12-15, on R1 with "480 classes have students but no room or trainer" after a move: "manage state properly
+  // so this doesnt happen"): a deactivated batch whose week has no trainer or room (let go when its last student left) is not moved into
+  // straight away: Activate it first (it then waits for students, as any empty batch), and its times, trainer and room are picked in the
+  // same slot planner as a waiting batch; only then Change batch opens. So no student lands on classes without a trainer and room.
+  // rule-policy: technical off-batch-times 2026-12-15 owner (OFF-BATCH-TIMES): batch_set_active and the existing waiting-batch steps; no configurable value.
+  const offNoStaff = !!pickedOff && pickedOff.week.length > 0 && pickedOff.week.some((w) => !w.room_id || !w.trainer_id);
+  const [activating, setActivating] = useState(false);
+  const activateFirst = async () => {
+    if (!pickedOff) return;
+    setActivating(true); setError("");
+    const a = await supabase.rpc("batch_set_active", { p_batch: pickedOff.id, p_active: true });
+    setActivating(false);
+    if (a.error) { setError(`${pickedOff.name}: ${a.error.message}`); return; }
+    setReload((n) => n + 1); // it comes back as an active batch waiting for students: its times step opens below
+  };
   const needTimes = !!picked?.waiting && !accepted[picked.id];
   // REASON-HINT (owner 2026-12-11: "why?" at a greyed Change batch): once the batch (and its times) are chosen the cursor goes to the reason,
   // and the button says what it still needs.
   // rule-policy: technical reason-hint 2026-12-11 owner (REASON-HINT): display only; the reason stays required by the server. No configurable value.
   const reasonRef = useRef<HTMLTextAreaElement>(null);
   useEffect(() => { if (pick && !needTimes) reasonRef.current?.focus(); }, [pick, needTimes]);
-  const missing = !pick ? "Pick the new batch." : needTimes ? "Accept the batch's times first." : !reason.trim() ? "Type the reason to change the batch." : "";
+  const missing = !pick ? "Pick the new batch." : offNoStaff ? `Activate ${pickedOff?.name ?? "the batch"} and pick its trainer and room first.` : needTimes ? "Accept the batch's times first." : !reason.trim() ? "Type the reason to change the batch." : "";
   // the week just saved is accepted once the batch has its trainer and room on every class time
   useEffect(() => { if (savedFor && opts?.some((o) => o.id === savedFor && o.staffReady)) { setAccepted((m) => ({ ...m, [savedFor]: true })); setSavedFor(""); } }, [savedFor, opts]);
   useEffect(() => {
@@ -96,7 +111,7 @@ export default function ChangeBatch({ from, student, onClose, onDone }: { from: 
   }, [picked?.id, picked?.waiting]);
   const kind = from.type === "regular" ? "Regular" : from.type === "prerequisite" ? "PreReq" : "Catch-up";
   const save = async () => {
-    if (!pick || !reason.trim() || busy || needTimes) return;
+    if (!pick || !reason.trim() || busy || needTimes || offNoStaff) return;
     setBusy(true); setError("");
     if (pickedOff) {
       const a = await supabase.rpc("batch_set_active", { p_batch: pickedOff.id, p_active: true });
@@ -142,6 +157,12 @@ export default function ChangeBatch({ from, student, onClose, onDone }: { from: 
                 <button type="button" onClick={(e) => { e.preventDefault(); setDelOff(null); }} className="font-semibold underline">No</button></span>
                 : <button type="button" disabled={busy} onClick={(e) => { e.preventDefault(); setDelOff(o.id); }} data-testid="batch-change-off-delete"
                   className="mt-1 inline-flex items-center gap-1 text-xs font-semibold text-foreground-500 hover:text-red-700"><i className="ri-delete-bin-line" aria-hidden="true" />Delete {o.name}</button>}</span></label>)}</fieldset>}
+      {offNoStaff && pickedOff ? <section className="space-y-2 rounded-lg border border-amber-300 bg-amber-50 p-3 text-xs text-amber-950" data-testid="batch-change-off-nostaff">
+        {step(2, `Trainer and room of ${pickedOff.name}`, false)}
+        <p>{pickedOff.name} has no trainer or room (they were let go when its last student left). Activate it, then pick its times, trainer and room here before the student moves in.</p>
+        <button type="button" disabled={activating || busy} onClick={() => void activateFirst()} data-testid="batch-change-off-activate"
+          className="rounded-md bg-primary-600 px-3 py-1.5 font-semibold text-white hover:bg-primary-700 disabled:opacity-50">{activating ? `Activating ${pickedOff.name}…` : `Activate ${pickedOff.name} and pick its times`}</button>
+      </section> : null}
       {picked?.waiting ? <section className="space-y-2 rounded-lg border border-background-200 p-3" data-testid="batch-change-times">
         {step(2, `Times of ${picked.name}`, !needTimes)}
         {needTimes ? <>
@@ -157,7 +178,7 @@ export default function ChangeBatch({ from, student, onClose, onDone }: { from: 
             <button type="button" onClick={() => setAccepted((m) => ({ ...m, [picked.id]: false }))} className="ml-auto font-semibold underline">Change times</button></p>}
       </section> : null}
       <fieldset disabled={needTimes} className={`space-y-3 ${needTimes ? "opacity-50" : ""}`}>
-      <label className="block" htmlFor="change-batch-reason">{step(picked?.waiting ? 3 : 2, "Reason (kept with the student's history)", !!reason.trim())}</label>
+      <label className="block" htmlFor="change-batch-reason">{step(picked?.waiting || offNoStaff ? 3 : 2, "Reason (kept with the student's history)", !!reason.trim())}</label>
       {/* // rule-policy: technical batch-change-student 2026-12-06 owner (BATCH-CHANGE-STUDENT): seats shown and reason asked; the server checks them. No configurable value. */}
       <textarea ref={reasonRef} id="change-batch-reason" rows={2} maxLength={500} value={reason} disabled={busy} onChange={(e) => setReason(e.target.value)} placeholder="For example: the student asked for evening classes"
         className="w-full rounded-md border border-background-300 px-3 py-2" />
@@ -166,7 +187,7 @@ export default function ChangeBatch({ from, student, onClose, onDone }: { from: 
       <div className="flex flex-wrap items-center justify-end gap-2">
         {missing && !busy ? <span className="mr-auto text-xs text-amber-800" data-testid="batch-change-missing">{missing}</span> : null}
         <button type="button" disabled={busy} onClick={onClose} className="rounded-md border border-background-300 bg-background-50 px-3 py-1.5 font-semibold">Cancel</button>
-        <button type="submit" disabled={busy || !pick || !reason.trim() || needTimes} data-testid="batch-change-save"
+        <button type="submit" disabled={busy || !pick || !reason.trim() || needTimes || offNoStaff} data-testid="batch-change-save"
           className="rounded-md bg-primary-600 px-3 py-1.5 font-semibold text-white hover:bg-primary-700 disabled:opacity-50">{busy ? "Moving…" : pickedOff ? `Activate ${pickedOff.name} and move` : "Change batch"}</button>
       </div>
     </form>

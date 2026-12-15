@@ -6,6 +6,11 @@ repeats of the same entry were kept once. New entries go at the top, under today
 
 ## 2026-12-15
 
+### EMPTY-BATCH-SOFT + OFF-BATCH-TIMES (released)
+- R1 (Regular) AUR30620 showed "480 classes have students but no room or trainer" / Needs fixing while empty: its last student left at 09:36, batch_off_when_empty let the trainer and room go (STUDENT-HOLDS-RESOURCES) but, since OFF-BATCH-KEEPS-ROOMS, left the classes booked. Migration 20261215220000_empty_batch_soft (applied hosted with history row, 1094; probe rolled back): those classes are made soft (holding nothing); R1 480/480 soft now.
+- Change batch: a deactivated batch without trainer / room shows Activate <batch> and pick its times; it then opens the waiting-batch slot planner (times, trainer, room) before the student moves, so no student lands on classes without them (probe: moving straight in booked only 7 of 480).
+- Hosted also has 20261215210000_student_course_end from another session, not on main yet.
+
 ### OFF-BATCH-KEEPS-ROOMS + ASK-TRAINER-FIRST + NO-WHOLE-BATCH-TAB + JOIN-OR-NEW-REGULAR (released)
 - Migration 20261215200000_off_batch_keeps_rooms: Deactivate (Admin or last student gone) no longer takes classes off the timetable; the batch keeps its rooms and trainers (STUDENT-HOLDS-RESOURCES unchanged). Activating a batch still on hold lists how many classes clash. Probe on hosted (rolled back, R2/R3 briefly un-archived): R3 480 classes back, deactivate kept 480, R2 refused with 292 clashes.
 - Reschedule drawer: first Same trainer or Different (pick), then the month of free days for both This class only and From this class on (a day = that weekday and time every week). Classes › Whole batch tab removed. Cohorts / Change batch wording: classes stay booked.

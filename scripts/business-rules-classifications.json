@@ -11426,5 +11426,13 @@
       "7c3a2ca89dc81f063b845daf9c1b300cb1592689c8af30fa5d2a6b709244b884",
       "94022f8aa89653af0b9ab8a6a2f91e55082293337a982bb7c20322f6eddf30fa"
     ]
+  },
+  {
+    "type": "technical",
+    "id": "batch-delete-always",
+    "reason": "BATCH-DELETE-ALWAYS: see the rule-policy note on the batch card",
+    "fingerprints": [
+      "4d05b6f6b77344a91537ca237c2ace12a4d46b8495182161ca99d2d773049b8a"
+    ]
   }
 ]

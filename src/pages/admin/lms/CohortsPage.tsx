@@ -344,13 +344,14 @@ export default function CohortsPage({ focusBatch, embedded }: { focusBatch?: str
     setStaffTick((t) => t + 1);
   });
   const current = rows.find((r) => r.id === selected) ?? null;
-  const remove = async (c: Cohort) => {
+  const remove = async (c: Cohort): Promise<string> => {
     setError(""); setNotice("");
     const { error: e } = await supabase.rpc("cohort_delete", { p_cohort: c.id });
-    if (e) { setError(e.message); return; }
+    if (e) return e.message;
     if (selected === c.id) setSelected("");
     setNotice(`${c.name} was removed.`);
     await load();
+    return "";
   };
   // Every course, with its batches; courses that have batches first.
   const groups = useMemo(() => {
@@ -692,9 +693,12 @@ export default function CohortsPage({ focusBatch, embedded }: { focusBatch?: str
               {/* DELETE-BATCH (owner 2026-12-15: "Allow me to delete batches"): an empty batch is removed from its card (cohort_delete: nobody in it,
                   no attendance, not a PreReq batch a Regular batch still uses; its unused classes go with it). */}
               {/* // rule-policy: technical regular-with-prereq 2026-12-15 owner (DELETE-BATCH): only an empty batch; the database checks it; no configurable value. */}
-              {canManage && !studentsOf(c) ? <button type="button" title="Delete this batch (nobody is in it)" aria-label={`Delete ${c.name || kind}`} data-testid="batch-delete-icon"
-                onClick={() => { if (window.confirm(`Delete ${c.name || kind}? Nobody is in it; its classes are removed with it.`)) void remove(c); }}
-                className="rounded-md p-1 text-foreground-400 hover:bg-red-50 hover:text-red-700"><i className="ri-delete-bin-line" aria-hidden="true" /></button> : null}
+              {/* BATCH-DELETE-ALWAYS (owner 2026-12-15: "allow me to delete batch too"): the bin is on every batch; with students in it, it is greyed
+                  and says why (the database keeps a batch with students, placements or attendance); otherwise a drawer confirms first. */}
+              {/* // rule-policy: technical batch-delete-always 2026-12-15 owner (BATCH-DELETE-ALWAYS): cohort_delete decides; no configurable value. */}
+              {canManage ? <button type="button" disabled={!!studentsOf(c)} title={studentsOf(c) ? `${studentsOf(c)} student${studentsOf(c) === 1 ? " is" : "s are"} in this batch (booked or enrolled): move or remove them first, then delete it.` : "Delete this batch"}
+                aria-label={`Delete ${c.name || kind}`} data-testid="batch-delete-icon" onClick={() => { setDelErr(""); setDelOf({ c, kind }); }}
+                className="rounded-md p-1 text-foreground-400 hover:bg-red-50 hover:text-red-700 disabled:cursor-not-allowed disabled:opacity-40 disabled:hover:bg-transparent disabled:hover:text-foreground-400"><i className="ri-delete-bin-line" aria-hidden="true" /></button> : null}
               {/* // rule-policy: technical batch-own-calendar 2026-12-06 owner (BATCH-OWN-CALENDAR): units by cycle and the batch's own calendar; layout only, the server checks dates. */}
               {canManage && !endedCatchUp(c) ? statusSelect(c, studentsOf(c), true) : null}</span>
             <button type="button" aria-current={item === c.id ? "true" : undefined} onClick={() => setPickItem((m) => ({ ...m, [g.id]: c.id }))}
@@ -864,7 +868,7 @@ export default function CohortsPage({ focusBatch, embedded }: { focusBatch?: str
             title={held ? "Put its classes back" : students ? `${students} student${students === 1 ? " is" : "s are"} in it: move them to another batch first` : "Its future classes wait and its rooms and trainers are free for other batches"}>
             <i className={held ? "ri-play-circle-line" : "ri-pause-circle-line"} aria-hidden="true" />{toggling === c.id ? "…" : held ? "Activate" : "Deactivate"}</button> : null}
           {canManage && !c.members ? <button type="button" className={`${act} text-red-700 hover:bg-red-50`}
-            onClick={() => { if (window.confirm(`Remove ${c.name}? Nobody is in it; its classes are removed with it.`)) { leave(); void remove(c); } }}>
+            onClick={() => { if (window.confirm(`Remove ${c.name}? Nobody is in it; its classes are removed with it.`)) { leave(); void remove(c).then((m) => { if (m) setError(m); }); } }}>
             <i className="ri-delete-bin-line" aria-hidden="true" />Remove</button> : null}
         </span>
       </div>
@@ -900,6 +904,7 @@ export default function CohortsPage({ focusBatch, embedded }: { focusBatch?: str
   const [toggling, setToggling] = useState("");
   // BATCH-UNIT-CYCLES (owner, 2026-12-06): the calendar icon opens the batch's units by cycle in a drawer.
   const [cyclesOf, setCyclesOf] = useState<Cohort | null>(null);
+  const [delOf, setDelOf] = useState<{ c: Cohort; kind: string } | null>(null); const [delErr, setDelErr] = useState(""); const [delBusy, setDelBusy] = useState(false);
   // BATCH-OWN-CALENDAR (owner, 2026-12-06): switch a Regular batch between the master calendar and its own (custom) calendar.
   const [calBusy, setCalBusy] = useState(false);
   const chooseOwn = async (c: Cohort, own: boolean) => {
@@ -1016,7 +1021,7 @@ export default function CohortsPage({ focusBatch, embedded }: { focusBatch?: str
         </p>
       </button>
       {removable ? <button type="button" title="Remove" aria-label={`Remove ${c.name}`}
-        onClick={() => { if (window.confirm(c.type === "regular" ? `Remove the ${c.courseCode ?? ""} ${coe ? "CoE" : "VoE"} cohort ${c.name}? Nobody is in it; its ${c.classes ?? 0} classes are removed with it.` : `Remove ${c.name}? Nobody is in it; its classes are removed with it.`)) void remove(c); }}
+        onClick={() => { if (window.confirm(c.type === "regular" ? `Remove the ${c.courseCode ?? ""} ${coe ? "CoE" : "VoE"} cohort ${c.name}? Nobody is in it; its ${c.classes ?? 0} classes are removed with it.` : `Remove ${c.name}? Nobody is in it; its classes are removed with it.`)) void remove(c).then((m) => { if (m) setError(m); }); }}
         className="absolute right-2 top-2 rounded-md p-1 text-foreground-500 hover:bg-red-50 hover:text-red-700"><i className="ri-delete-bin-line" aria-hidden="true" /></button> : null}
       <button type="button" title="Units by cycle" aria-label={`Units by cycle: ${c.name}`} onClick={() => setCyclesOf(c)} data-testid="batch-cycles-icon"
         className={`absolute ${removable ? "right-9" : "right-2"} top-2 rounded-md p-1 text-foreground-500 hover:bg-primary-50 hover:text-primary-700`}><i className="ri-calendar-2-line" aria-hidden="true" /></button>
@@ -1265,6 +1270,17 @@ export default function CohortsPage({ focusBatch, embedded }: { focusBatch?: str
       <Modal open={!!current} width="max-w-5xl" onClose={() => setSelected("")} title={current ? `${current.courseCode ?? ""} · ${current.name}` : ""}>
         {current ? batchPanel(current, true) : null}
       </Modal>
+      {delOf ? <Modal open title={`Delete ${delOf.c.name || delOf.kind}`} onClose={() => setDelOf(null)} footer={<div className="flex flex-wrap justify-end gap-2">
+        <button type="button" onClick={() => setDelOf(null)} className="rounded-md border border-background-300 bg-white px-3 py-1.5 text-sm font-semibold text-foreground-800 hover:bg-background-50">Cancel</button>
+        <button type="button" disabled={delBusy} data-testid="batch-delete-yes" onClick={() => { setDelBusy(true); setDelErr(""); void remove(delOf.c).then((m) => { setDelBusy(false); if (m) setDelErr(m); else setDelOf(null); }); }}
+          className="rounded-md bg-red-600 px-3 py-1.5 text-sm font-semibold text-white hover:bg-red-700 disabled:opacity-50">{delBusy ? "Deleting…" : `Yes, delete ${delOf.c.name || delOf.kind}`}</button></div>}>
+        <div className="space-y-2 text-sm" data-testid="batch-delete-confirm">
+          <p className="text-foreground-800">Delete <b>{delOf.c.name || delOf.kind}</b>{delOf.c.courseCode ? ` (${delOf.c.courseCode})` : ""}?</p>
+          <ul className="list-disc space-y-0.5 pl-5 text-xs text-foreground-600"><li>Nobody is in it; its planned classes, units, rooms and trainers are removed with it.</li>
+            <li>The database keeps it instead if it has attendance, or if a Regular batch still uses it as its PreReq (it says so here).</li><li>This cannot be undone.</li></ul>
+          {delErr ? <p role="alert" className="rounded-md border border-red-200 bg-red-50 px-3 py-2 text-xs text-red-800">{delErr}</p> : null}
+        </div>
+      </Modal> : null}
       {cyclesOf ? <Drawer title={`${cyclesOf.courseCode ?? ""} · ${cyclesOf.name}: units by cycle`} onClose={() => setCyclesOf(null)} testId="batch-cycles-drawer">
         <BatchUnitCycles batchId={cyclesOf.id} />
       </Drawer> : null}

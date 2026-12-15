@@ -585,9 +585,12 @@ type MAv = { openHours: { weekday: number; start: string; end: string }[]; days:
 type MRes = { kind: "trainer" | "room"; id: string; name: string; role: "batch" | "backup" | "course" };
 type MSt = { s: "free" | "busy" | "shared" | "own" | "off"; why: string };
 const M_BLOCKS = [["Morning", "09:00", "13:00"], ["Afternoon", "13:00", "17:00"], ["Evening", "17:00", "21:00"]] as const;
-const M_LOOK: Record<MSt["s"], string> = { free: "bg-emerald-100 text-emerald-800 border-emerald-300", busy: "bg-red-100 text-red-700 border-red-300 line-through",
-  shared: "bg-amber-100 text-amber-900 border-amber-300", own: "bg-primary-100 text-primary-800 border-primary-300", off: "bg-background-100 text-foreground-400 border-background-200" };
-const M_WORD: Record<MSt["s"], string> = { free: "Free", busy: "Busy", shared: "Pencilled in", own: "This batch", off: "Not available" };
+// FREE-OR-BUSY (owner 2026-12-15: "only free or busy plz"): two looks only: green Free, red Busy (another batch, pencilled in, this batch's
+// own class, time off or closed); the reason stays in the hover text and the day drawer.
+// rule-policy: technical free-or-busy 2026-12-15 owner (FREE-OR-BUSY): display only; no configurable value.
+const M_FREE = "bg-emerald-100 text-emerald-800 border-emerald-300", M_BUSY = "bg-red-100 text-red-700 border-red-300";
+const M_LOOK: Record<MSt["s"], string> = { free: M_FREE, busy: M_BUSY, shared: M_BUSY, own: M_BUSY, off: M_BUSY };
+const M_WORD: Record<MSt["s"], string> = { free: "Free", busy: "Busy", shared: "Busy", own: "Busy", off: "Busy" };
 const resTag = (r: MRes) => r.kind === "trainer" ? initials(r.name) || "?" : r.name.replace(/^room\s*/i, "").slice(0, 6) || "?";
 function mState(av: MAv | undefined, byDate: Map<string, MAv["days"][number]> | undefined, date: string, start: string, end: string, batchId: string, kind: MRes["kind"]): MSt | null {
   if (!av) return null;
@@ -628,6 +631,14 @@ function MonthAvailability({ b, classes, can, backups, picked, onPick, onDropDay
     for (const x of backups.rooms) add("room", x.id, x.name, "backup"); for (const x of cands.rooms) add("room", x.id, x.name, "course");
     return out;
   }, [b.trainerId, b.trainer, b.roomId, b.room, live, backups, cands]);
+  // MONTH-HIDE (owner 2026-12-15: "allow me to delete rooms and trainer too"; chose: hide from this view): a course trainer / room (not the
+  // batch's own, not a backup) can be hidden from this batch's Month view; kept in this browser per batch; nothing changes on the course.
+  // rule-policy: technical month-hide 2026-12-15 owner (MONTH-HIDE): a view preference only; no configurable value.
+  const hideKey = `skyline.monthHidden.${b.id}`;
+  const [hidden, setHidden] = useState<Set<string>>(() => { try { return new Set(JSON.parse(window.localStorage.getItem(hideKey) ?? "[]") as string[]); } catch { return new Set(); } });
+  const setHide = (k: string, on: boolean) => setHidden((h) => { const n = new Set(h); if (on) n.add(k); else n.delete(k); try { window.localStorage.setItem(hideKey, JSON.stringify([...n])); } catch { /* storage off: this visit only */ } return n; });
+  const shown = useMemo(() => res.filter((r) => r.role !== "course" || !hidden.has(r.kind + r.id)), [res, hidden]);
+  const hiddenList = res.filter((r) => r.role === "course" && hidden.has(r.kind + r.id));
   // the block shown under the days: the batch's usual one at first; the class's usual length
   const usual = useMemo(() => { const n = [0, 0, 0]; const len = new Map<number, number>();
     for (const c of live) { n[blkOfT(c.start)]++; const l = toM(c.end) - toM(c.start); if (l > 0) len.set(l, (len.get(l) ?? 0) + 1); }
@@ -637,11 +648,11 @@ function MonthAvailability({ b, classes, can, backups, picked, onPick, onDropDay
   const [range, setRange] = useState<[string, string] | null>(null);
   const [avs, setAvs] = useState<Map<string, MAv>>(new Map()); const [avErr, setAvErr] = useState(""); const [loading, setLoading] = useState(false);
   const from = range ? (range[0] > b.today ? range[0] : addDays(b.today, 1)) : null, to = range?.[1] ?? null;
-  const resKey = res.map((r) => r.kind + r.id).join(",");
+  const resKey = shown.map((r) => r.kind + r.id).join(",");
   useEffect(() => {
-    if (!from || !to || from > to || !res.length) { setAvs(new Map()); return; }
+    if (!from || !to || from > to || !shown.length) { setAvs(new Map()); return; }
     let on = true; setLoading(true); setAvErr("");
-    void Promise.all(res.map(async (r) => { const { data, error: e } = await supabase.rpc("resource_availability", { p_kind: r.kind, p_id: r.id, p_from: from, p_to: to });
+    void Promise.all(shown.map(async (r) => { const { data, error: e } = await supabase.rpc("resource_availability", { p_kind: r.kind, p_id: r.id, p_from: from, p_to: to });
       if (e) throw new Error(e.message); return [r.kind + r.id, data as MAv] as const; }))
       .then((list) => { if (on) setAvs(new Map(list)); }, (e: Error) => { if (on) { setAvs(new Map()); setAvErr(e.message); } })
       .finally(() => { if (on) setLoading(false); });
@@ -652,17 +663,22 @@ function MonthAvailability({ b, classes, can, backups, picked, onPick, onDropDay
   const [day, setDay] = useState<string | null>(null);
   const badge = (r: MRes, x: MSt) => <span key={r.kind + r.id} title={`${r.name}: ${M_WORD[x.s]}${x.s === "free" ? "" : ` (${x.why})`}`} className={`rounded border px-0.5 text-[9px] font-bold leading-tight ${M_LOOK[x.s]}`}>{resTag(r)}</span>;
   const dayExtra = (d: string) => { if (d <= b.today || !avs.size) return null;
-    const row = (kind: MRes["kind"]) => res.filter((r) => r.kind === kind).map((r) => { const x = st(r, d); return x ? badge(r, x) : null; });
+    const row = (kind: MRes["kind"]) => shown.filter((r) => r.kind === kind).map((r) => { const x = st(r, d); return x ? badge(r, x) : null; });
     return <span className="mt-auto flex flex-col gap-0.5 pt-0.5" data-testid="bd-month-avail"><span className="flex flex-wrap gap-0.5">{row("trainer")}</span><span className="flex flex-wrap gap-0.5">{row("room")}</span></span>; };
   const role = (r: MRes) => r.role === "batch" ? "this batch" : r.role === "backup" ? "backup" : "course";
   const legend = (kind: MRes["kind"]) => <div className="flex flex-wrap items-center gap-1.5">
     <span className="w-16 font-semibold text-foreground-700">{kind === "trainer" ? "Trainers" : "Rooms"}</span>
-    {res.filter((r) => r.kind === kind).map((r) => <span key={r.id} className="inline-flex items-center gap-1 rounded-full border border-background-200 bg-white px-1.5 py-0.5">
+    {shown.filter((r) => r.kind === kind).map((r) => <span key={r.id} className="inline-flex items-center gap-1 rounded-full border border-background-200 bg-white px-1.5 py-0.5">
       <b className="rounded bg-background-100 px-0.5 text-[10px]">{resTag(r)}</b>{r.name}<span className="text-foreground-400">· {role(r)}</span>
+      {r.role === "course" ? <button type="button" onClick={() => setHide(r.kind + r.id, true)} aria-label={`Hide ${r.name} from this view`} title="Hide from this view (nothing changes on the course)" data-testid="bd-month-hide"
+        className="ml-0.5 text-foreground-400 hover:text-red-700"><i className="ri-close-line" aria-hidden="true" /></button> : null}
       {r.role === "backup" && onRemoveBackup ? <button type="button" onClick={() => onRemoveBackup(r.kind, r.id, r.name)} aria-label={`Remove ${r.name} from the backups`} title="Remove from the backups" data-testid="bd-month-backup-remove"
         className="ml-0.5 text-foreground-400 hover:text-red-700"><i className="ri-close-line" aria-hidden="true" /></button> : null}</span>)}
     {onResources ? <button type="button" onClick={() => onResources(kind)} data-testid={`bd-month-change-${kind}`} className="inline-flex items-center gap-0.5 rounded-full border border-dashed border-primary-400 px-2 py-0.5 font-semibold text-primary-700 hover:bg-primary-50">
-      <i className="ri-arrow-left-right-line" aria-hidden="true" />Add / change {kind}</button> : null}</div>;
+      <i className="ri-arrow-left-right-line" aria-hidden="true" />Add / change {kind}</button> : null}
+    {hiddenList.some((r) => r.kind === kind) ? <button type="button" onClick={() => hiddenList.filter((r) => r.kind === kind).forEach((r) => setHide(r.kind + r.id, false))} data-testid={`bd-month-unhide-${kind}`}
+      title={hiddenList.filter((r) => r.kind === kind).map((r) => r.name).join(", ")} className="font-semibold text-primary-700 hover:underline">
+      Show {hiddenList.filter((r) => r.kind === kind).length} hidden</button> : null}</div>;
   const dayCls = day ? live.filter((c) => c.date === day) : [];
   const [moveId, setMoveId] = useState("");
   return <div className="space-y-2" data-testid="bd-month-availability">
@@ -672,7 +688,7 @@ function MonthAvailability({ b, classes, can, backups, picked, onPick, onDropDay
         <span className="font-semibold text-foreground-700">Free at</span>
         <div className="inline-flex overflow-hidden rounded-md border border-background-300">{M_BLOCKS.map(([label, a], i) => <button key={label} type="button" aria-pressed={blk === i} onClick={() => setBlk(i)}
           className={`px-2 py-1 text-[11px] font-semibold ${blk === i ? "bg-primary-600 text-white" : "bg-white text-foreground-700 hover:bg-background-100"}`}>{label} <span className="font-normal">{clk(a)}–{clk(fromM(toM(a) + usual.len))}</span></button>)}</div>
-        {(["free", "busy", "shared", "own", "off"] as const).map((k) => <span key={k} className="inline-flex items-center gap-1"><span className={`h-2.5 w-2.5 rounded-sm border ${M_LOOK[k]}`} aria-hidden="true" />{M_WORD[k]}</span>)}
+        {(["free", "busy"] as const).map((k) => <span key={k} className="inline-flex items-center gap-1"><span className={`h-2.5 w-2.5 rounded-sm border ${M_LOOK[k]}`} aria-hidden="true" />{M_WORD[k]}</span>)}
         {loading ? <span className="text-foreground-500">Reading who is free…</span> : null}
       </div>
       {avErr ? <p role="alert" className="text-red-700">Who is free could not be read: {avErr}</p> : null}
@@ -690,8 +706,8 @@ function MonthAvailability({ b, classes, can, backups, picked, onPick, onDropDay
           <tbody>{res.map((r) => <tr key={r.kind + r.id} className="border-t border-background-100">
             <th className="py-1 pr-2 text-left font-semibold text-foreground-900"><i className={`${r.kind === "trainer" ? "ri-user-line" : "ri-door-open-line"} mr-1 text-foreground-400`} aria-hidden="true" />{r.name}<span className="block text-[10px] font-normal text-foreground-500">{role(r)}</span></th>
             {M_BLOCKS.map(([label, a]) => { const x = st(r, day, a, fromM(toM(a) + usual.len));
-              return <td key={label} className="p-0.5 text-center">{x ? <span title={x.why} className={`flex min-h-7 flex-col items-center justify-center rounded-md border px-1 text-[10px] font-semibold ${M_LOOK[x.s].replace(" line-through", "")}`}>
-                {x.s === "free" ? <i className="ri-check-line text-base" aria-hidden="true" /> : M_WORD[x.s]}{x.s !== "free" && x.s !== "own" ? <span className="block truncate font-normal">{x.why}</span> : null}</span> : <span className="text-foreground-300">·</span>}</td>; })}</tr>)}</tbody>
+              return <td key={label} className="p-0.5 text-center">{x ? <span title={x.why} className={`flex min-h-7 flex-col items-center justify-center rounded-md border px-1 text-[10px] font-semibold ${M_LOOK[x.s]}`}>
+                {x.s === "free" ? <i className="ri-check-line text-base" aria-hidden="true" /> : M_WORD[x.s]}{x.s !== "free" ? <span className="block truncate font-normal">{x.why}</span> : null}</span> : <span className="text-foreground-300">·</span>}</td>; })}</tr>)}</tbody>
         </table></div>
         {!avs.size ? <p className="text-xs text-foreground-500">{avErr ? `Who is free could not be read: ${avErr}` : "Reading who is free…"}</p> : null}
         {can && day > b.today ? <div className="flex flex-wrap items-end gap-2 border-t border-background-200 pt-3">

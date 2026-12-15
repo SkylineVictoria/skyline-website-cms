@@ -1917,15 +1917,6 @@ const signing = async (body: Record<string, unknown>) => {
   const response = await fetch(`${E2E_API_URL}/functions/v1/document-signing`, { method: "POST", headers: { Authorization: `Bearer ${E2E_ANON_KEY}`, apikey: E2E_ANON_KEY, "Content-Type": "application/json" }, body: JSON.stringify(body) });
   return { status: response.status, body: await response.json() as Record<string, unknown> };
 };
-async function codeFromMail(email: string, before: number): Promise<string> {
-  let code = "";
-  await expect.poll(async () => {
-    const mails = (await hrMails(email)).filter((m) => m.subject === "Your signing code");
-    code = mails.length > before ? (mails.at(-1)!.text.match(/^(\d{6})$/m)?.[1] ?? "") : "";
-    return code;
-  }, { timeout: 20_000 }).toMatch(/^\d{6}$/);
-  return code;
-}
 const offerMails = async (email: string) => (await hrMails(email)).filter((m) => /^Offer letter for application/.test(m.subject));
 const letterBytes = (id: string, column = "content") => Uint8Array.from(Buffer.from(sql(`select encode(${column}, 'base64') from public.enrollment_offer_letters where application_id = '${id}' order by issued_at desc limit 1`).replace(/\s+/g, ""), "base64"));
 const activateNotifications = () => sql(`insert into public.notification_activation(tenant_id, note) select null, 'e2e offer signing' where not exists (select 1 from public.notification_activation where tenant_id is null and revoked_at is null)`);
@@ -2004,27 +1995,20 @@ test("offer signing: the SLIT letter is emailed to the student with a personal l
   await expect(visitor.getByTestId("offer-summary")).toContainText(reference);
   await expect(visitor.getByTestId("offer-summary")).toContainText("Hima");
   await shot(visitor, "offer-sign-open");
-  // Signing needs the code: without it the server refuses.
-  const unverified = await signing({ action: "sign", token, name: "Hima G Patel", agreed: true, signatureKind: "typed", values: {}, documentHash: opened.body.documentHash });
-  expect(unverified.status).toBe(400);
-  // A wrong code counts down; a second code within a minute is refused.
+  // OFFER-SIGN-NO-CODE (owner 2026-12-15): the offer letter is signed from the link alone; no email code step, no code email.
+  expect(opened.body.requireCode, "no email code for an offer letter").toBe(false);
   const before = (await hrMails(student)).filter((m) => m.subject === "Your signing code").length;
   await expect(visitor.getByTestId("offer-choices"), "no pay-more answer on the signing page").toHaveCount(0);
+  await expect(visitor.getByTestId("send-code")).toHaveCount(0);
+  await expect(visitor.getByTestId("code-check")).toHaveCount(0);
+  expect(String((await signing({ action: "code_send", token })).body.error), "the code action is refused for an offer letter").toMatch(/No code is needed/);
   await visitor.getByTestId("consent").check();
-  await visitor.getByTestId("send-code").click();
-  const code = await codeFromMail(student, before);
-  expect(String((await signing({ action: "code_send", token })).body.error)).toMatch(/Wait a minute/);
-  await visitor.getByTestId("code-input").fill(code === "000000" ? "111111" : "000000");
-  await visitor.getByTestId("verify-code").click();
-  await expect(visitor.getByTestId("code-check")).toContainText("4 attempts left");
-  await visitor.getByTestId("code-input").fill(code);
-  await visitor.getByTestId("verify-code").click();
-  await expect(visitor.getByTestId("code-verified")).toBeVisible();
   await shot(visitor, "offer-sign-ready");
   await visitor.getByTestId("sign-submit").click();
   await expect(visitor.getByTestId("offer-signed")).toBeVisible({ timeout: 60_000 });
   await expect(visitor.getByTestId("download-signed")).toHaveText(/Download signed copy/);
   await shot(visitor, "offer-sign-done");
+  expect((await hrMails(student)).filter((m) => m.subject === "Your signing code").length, "no code email was sent").toBe(before);
 
   // Offer accepted through the applicant's path; the signed letter and certificate on the application; staff and the agent are told.
   expect(sql(`select status from public.enrollment_applications where id = '${id}'`)).toBe("offer_accepted");

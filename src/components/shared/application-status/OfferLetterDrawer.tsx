@@ -386,7 +386,7 @@ export default function OfferLetterDrawer({ application, onClose, onSent, review
                   <div className="flex flex-wrap items-center justify-between gap-2">
                     <p className="text-sm font-semibold text-foreground-950">Courses and fees</p>
                   </div>
-                  <p className="mb-2 mt-0.5 text-xs text-foreground-600">From the course's fees for the application's intake{inCms && values.context.courseId ? <> · <Link className="font-medium underline underline-offset-2" to={`/admin/lms/courses?course=${encodeURIComponent(values.context.courseId)}`} data-testid="offer-fees-link">Open course setup</Link></> : null}. The tuition of each course is set below: standard, the agency's scholarship, a promo code or a manual tuition the CEO approves.</p>
+                  <p className="mb-2 mt-0.5 text-xs text-foreground-600">From the course's fees for the application's intake{inCms && values.context.courseId ? <> · <Link className="font-medium underline underline-offset-2" to={`/admin/lms/courses?course=${encodeURIComponent(values.context.courseId)}`} data-testid="offer-fees-link">Open course setup</Link></> : null}. Read-only: the tuition and fees come unchanged from the course and its payment plan.</p>
                   <ul className="space-y-2">
                     {values.courses.map((course, n) => {
                       const meta = courseMeta(course);

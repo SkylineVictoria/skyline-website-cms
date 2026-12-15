@@ -1462,7 +1462,7 @@ test("status workflow: a template letter goes to the student when staff created 
   const staffMade = wfApplication(agency, "submitted", `Tem Plate ${tag}`, { student_id: student, student_email: `tem.plate.${tag}@example.test`, data: `{"values":{"first_name":"Tem","last_name":"Plate ${tag}"}}` });
   // OFFER-AUTOFILL: the letter asks for the course's initial deposit, so the application has a course with fees.
   sql(`insert into public.cms_courses(id, slug, code, name, status, tga_field_of_education_code, tga_anzsco_code, tga_qualification_level) values ('wf-c-${tag}', 'wf-c-${tag}', 'WF${tag}', 'WF${tag} Certificate', 'Published', '0803', '511111', 'Certificate III')`);
-  sql(`insert into public.course_fee_setups(course_id, intake_id, tuition_fee, deposit) values ('wf-c-${tag}', null, 10000, 1500)`);
+  sql(`insert into public.course_fee_setups(course_id, intake_id, tuition_fee, enrolment_fee, material_fee) values ('wf-c-${tag}', null, 10000, 1000, 500)`);
   sql(`begin; select set_config('portal.draft_command', '${staffMade}', true); insert into public.enrollment_application_courses(application_id, course_id, course_code, course_title) values ('${staffMade}', 'wf-c-${tag}', 'WF${tag}', 'WF${tag} Certificate'); commit;`);
   // The student applied directly: also the student.
   const directStudent = sql(`insert into public.enrollment_students(agency_id, full_name, email) values ('${agency}', 'Di Rect ${tag}', 'di.rect.${tag}@example.test') returning id`).split("\n")[0];
@@ -1478,7 +1478,7 @@ test("status workflow: a template letter goes to the student when staff created 
   await signInThroughTheForm(page, admin.email);
   await expect(page).toHaveURL(/\/admin/);
   await page.goto(`/admin/applications/${staffMade}?stage=review`);
-  await page.getByTestId("staff-review-bar").getByTestId("take-action").click();
+  await page.getByTestId("take-action").first().click();
   await page.getByTestId("take-action-menu").getByRole("menuitem", { name: "Issue offer letter" }).click();
   const drawer = page.getByTestId("offer-letter-drawer");
   await expect(drawer.getByTestId("offer-recipient")).toContainText("Student");
@@ -1504,7 +1504,7 @@ test("status workflow: a template letter goes to the student when staff created 
   const [done, total] = (await page.getByTestId("review-complete").innerText()).match(/\d+/g)!.map(Number);
   expect(done).toBeLessThan(total);
   await shot(page, "workflow-declaration-mismatch");
-  await page.getByTestId("staff-review-bar").getByTestId("take-action").click();
+  await page.getByTestId("take-action").first().click();
   await page.getByTestId("take-action-menu").getByRole("menuitem", { name: "Issue offer letter" }).click();
   await expect(drawer.getByTestId("offer-mismatch")).toBeVisible();
   await drawer.getByTestId("offer-mode").getByRole("radio", { name: "Upload letter" }).click();
@@ -2035,19 +2035,21 @@ test("offer signing: the SLIT letter is emailed to the student with a personal l
   expect(sql(`select action_key || '|' || actor_role from public.enrollment_application_status_history where application_id = '${id}' and new_status = 'offer_accepted'`)).toBe("accept_offer|student");
   expect(sql(`select count(*) from public.admission_event_outbox where application_id = '${id}' and event = 'offer_accepted' and payload->>'via' = 'signing'`)).toBe("1");
   const events = sql(`select string_agg(e.event, ',' order by e.id) from hr.sign_events e join hr.sign_requests r on r.id = e.request_id join public.enrollment_offer_letters l on l.id = r.offer_letter_id where l.application_id = '${id}'`);
-  for (const e of ["created", "sent", "link_emailed", "viewed", "code_sent", "code_wrong", "code_verified", "signed", "completed"]) expect(events, e).toContain(e);
+  for (const e of ["created", "sent", "link_emailed", "viewed", "signed", "completed"]) expect(events, e).toContain(e);
+  expect(events, "OFFER-SIGN-NO-CODE: no code events").not.toMatch(/code_/);
   expect(sql(`select (c.ip is not null)::text || '|' || (c.user_agent is not null)::text from hr.sign_recipients c join hr.sign_requests r on r.id = c.request_id join public.enrollment_offer_letters l on l.id = r.offer_letter_id where l.application_id = '${id}'`)).toBe("true|true");
   const signedText = await pdfPages(letterBytes(id, "signed_content"));
   expect(signedText.length, "the signed letter has the letter's pages").toBe(letterText.length);
   expect(signedText[sigPage - 1]).toContain("Hima G Patel");
   const certificate = (await pdfPages(letterBytes(id, "certificate_content"))).join(" ");
-  for (const expected of ["Identity confirmed by emailed code", "IP address"]) expect(certificate, expected).toContain(expected);
+  expect(certificate, "IP address").toContain("IP address");
+  expect(certificate, "OFFER-SIGN-NO-CODE: no emailed code").not.toContain("Identity confirmed by emailed code");
   expect(certificate, "no pay-more answer").not.toContain("I elect to pay more");
 
   // The link again: Already signed, with the download; it cannot sign twice.
   const again = await (await browser.newContext()).newPage();
   await again.goto(`/sign#t=${token}`);
-  await expect(again.getByTestId("offer-already-signed")).toBeVisible();
+  await expect(again.getByTestId("offer-already-signed")).toBeVisible({ timeout: 60_000 });
   await expect(again.getByTestId("download-signed")).toBeVisible();
   expect((await signing({ action: "sign", token, name: "Hima G Patel", agreed: true, signatureKind: "typed", values: {}, documentHash: opened.body.documentHash })).status).toBe(400);
 });

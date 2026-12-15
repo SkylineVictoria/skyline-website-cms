@@ -489,7 +489,11 @@ export default function EnrolInBatch({ studentId, onDone, onProfile, open: opene
   // PREREQ-BACKUP-HOURS (owner 2026-12-14): the Backup hours step is always in the step bar; greyed "None needed" once the check passed.
   // rule-policy: technical prereq-backup-hours 2026-12-14 owner (PREREQ-BACKUP-HOURS): Backup hours always shown, greyed when nothing is short; no configurable value.
   const steps = stepsFor(pl.plan, true).filter((x) => !skipStep(x.key));
-  const backupIdle = !!short && !short.length;
+  // rule-policy: technical weekend-backup-rule 2026-12-15 owner: choose the recurring backup slots whenever a new timetable is created.
+  const newBackupSides = (["prerequisite", "regular"] as const).filter((side) =>
+    side === "prerequisite" ? pl.plan?.newPrereq : pl.plan?.newRegular);
+  const backupConfigured = newBackupSides.every((side) => ruleOn(backupRule[side]));
+  const backupIdle = !!short && !short.length && !newBackupSides.length;
   const stepAt: StepKey = skipStep(stepRaw) && steps.length ? steps[0].key : stepRaw;
   const stepIdx = Math.max(0, steps.findIndex((x) => x.key === stepAt));
   const [changingCourse, setChangingCourse] = useState(false);
@@ -570,7 +574,10 @@ export default function EnrolInBatch({ studentId, onDone, onProfile, open: opene
       if (got && ruleOn(got) && !ruleOn(backupRule[side])) { setBackupRule((x) => ({ ...x, [side]: { how: got.how ?? "day", slots: got.slots ?? [], extra: got.extra } })); }
     }
     if (r.error) { setCheckErr(r.error); if (stepAt !== "backup" || short === null) { setShort(r.short); setStepAt("confirm"); } return; }
-    if (r.short.length) { setShort(r.short); setStepAt("backup"); return; }
+    // rule-policy: technical weekend-backup-rule 2026-12-15 owner: open the backup setup for a new timetable even when the first run has no public holiday.
+    if (r.short.length || (newBackupSides.length && (stepAt !== "backup" || short === null))) {
+      setShort(r.short); setStepAt("backup"); return;
+    }
     if (stepAt !== "backup" || short === null) setShort([]);
     setStepAt("confirm");
   };
@@ -579,7 +586,7 @@ export default function EnrolInBatch({ studentId, onDone, onProfile, open: opene
     if (open && stepAt === "backup" && short === null && !bkChecking && pl.plan && !pl.loading) void goNext();
   }, [open, stepAt, short, bkChecking, pl.plan, pl.loading]); // eslint-disable-line react-hooks/exhaustive-deps
   const submit = async (overrideReason?: string) => {
-    if (!st || !side || why || st.missing.length || !pl.plan) return;
+    if (!st || !side || why || st.missing.length || !pl.plan || !backupConfigured) return;
     setBusy(true); setError(""); setPaused("");
     // rule-policy: technical placement-dialog 2026-12-09 owner (PLACEMENT-DIALOG): one Save makes / joins the PreReq run, places the student and books the room / trainer; no configurable value.
     const res = await pl.save(reason.trim(), overrideReason, weeksNow(), backupsNow().filter((b) => short?.some((u) => u.code === b.code)), ruleNow());
@@ -625,13 +632,14 @@ export default function EnrolInBatch({ studentId, onDone, onProfile, open: opene
     {/* // rule-policy: technical enrol-in-batch 2026-12-03 owner (ENROL-IN-BATCH): enrol in a Regular / PreReq batch from the student page; wording and layout only, no configurable value. */}
     <Modal closable={!busy} open={open} title="Add to batch" width={st?.missing.length ? "max-w-4xl" : "max-w-3xl"} onClose={() => { if (!busy && !view) setOpen(false); }}
       footer={<div className="flex flex-wrap items-center justify-between gap-2">
-        <span className="min-w-0 flex-1 text-xs text-amber-800">{done ? "" : stepAt === "confirm" || !!pl.error ? why : ""}</span>
+        {/* // rule-policy: technical weekend-backup-rule 2026-12-15 owner: Explain what unlocks the next step for a new timetable. */}
+        <span className="min-w-0 flex-1 text-xs text-amber-800">{done ? "" : !backupConfigured && (stepAt === "backup" || stepAt === "confirm") ? "Choose weekend blocks or extra hours for each new batch." : stepAt === "confirm" || !!pl.error ? why : ""}</span>
         <div className="flex flex-wrap gap-2">
           {/* // rule-policy: technical placement-dialog 2026-12-09 owner (PLACEMENT-DIALOG): Back / Next between the steps, Save on Confirm; wording only, no configurable value. */}
           <Button variant="outline" disabled={busy} onClick={() => (stepIdx > 0 && !done ? setStepAt(steps[stepIdx - (steps[stepIdx - 1].key === "backup" && backupIdle && stepIdx > 1 ? 2 : 1)].key) : setOpen(false))}>{done ? "Close" : stepIdx > 0 ? "Back" : "Cancel"}</Button>
           {done || !st || st.missing.length ? null : stepAt === "confirm"
-            ? <Button disabled={busy || !!why || pl.loading || (!!pl.plan && !!resourcesMissing(pl.plan, pl.choices))} title={pl.plan ? resourcesMissing(pl.plan, pl.choices) || undefined : undefined} onClick={() => void submit()} data-testid="placement-save">{busy ? "Saving…" : pl.plan?.newBatch ? "Create batch and assign" : "Save placement"}</Button>
-            : <Button disabled={busy || bkChecking || !nextOk || (stepAt === "backup" && !!short && !!pl.plan && !backupReady(short, backups, backupMode, backupRule, classRows(), pl.plan.today))} onClick={() => void goNext()} data-testid="placement-next">{bkChecking ? "Checking…" : "Next"}</Button>}
+            ? <Button disabled={busy || !!why || !backupConfigured || pl.loading || (!!pl.plan && !!resourcesMissing(pl.plan, pl.choices))} title={pl.plan ? resourcesMissing(pl.plan, pl.choices) || undefined : undefined} onClick={() => void submit()} data-testid="placement-save">{busy ? "Saving…" : pl.plan?.newBatch ? "Create batch and assign" : "Save placement"}</Button>
+            : <Button disabled={busy || bkChecking || !nextOk || (stepAt === "backup" && (!backupConfigured || (!!short && !!pl.plan && !backupReady(short, backups, backupMode, backupRule, classRows(), pl.plan.today))))} onClick={() => void goNext()} data-testid="placement-next">{bkChecking ? "Checking…" : "Next"}</Button>}
         </div>
       </div>}>
       {/* // rule-policy: technical enrol-in-batch 2026-12-03 owner (ENROL-IN-BATCH): enrol in a Regular / PreReq batch from the student page; wording and layout only, no configurable value. */}
@@ -746,7 +754,8 @@ export default function EnrolInBatch({ studentId, onDone, onProfile, open: opene
           </div>} /> : null}
           {pl.plan && stepAt === "resources" ? <ResourcesStep plan={pl.plan} busy={busy || pl.loading} choices={pl.choices} set={pl.set} weeks={{ regular: pl.plan.newRegular ? regWeek : batches?.regular.find((b) => b.id === (regBatch || pl.plan?.regular.batchId))?.week.map((w) => ({ weekday: w.weekday, start: w.startTime.slice(0, 5), end: w.endTime.slice(0, 5) })), prereq: pl.plan.newPrereq ? preWeek : undefined }}
             onDay={(side, weekday, start, kind, id) => (side === "regular" ? setRegWeek : setPreWeek)((w) => w.map((r) => (r.weekday === weekday && r.start === start ? { ...r, [kind]: id } : r)))} /> : null}
-          {pl.plan && stepAt === "backup" && short ? <BackupHoursStep short={short} nameOf={staffName} rule={backupRule} onRule={(side, r) => setBackupRule((x) => ({ ...x, [side]: r }))}
+          {/* // rule-policy: technical weekend-backup-rule 2026-12-15 owner: Show the backup setup for new timetables and placements with holiday losses. */}
+          {pl.plan && stepAt === "backup" && short ? <BackupHoursStep short={short} configure={newBackupSides} nameOf={staffName} rule={backupRule} onRule={(side, r) => setBackupRule((x) => ({ ...x, [side]: r }))}
             classRows={classRows()} today={pl.plan.today} checking={bkChecking} error={checkErr} course={pl.plan.courseId} calendar={pl.plan.calendar}
             starts={{ prerequisite: pl.plan.prereq.start, regular: pl.choices.regularStart ?? pl.plan.regular.chosen ?? pl.plan.regular.first }}
             staff={{ regular: { trainer: regWeek.find((w) => w.trainerId)?.trainerId || pickOf(pl.choices.regTrainer, pl.plan.regular.resources, "trainer") || pl.plan.regular.resources?.trainers[0]?.id || "",

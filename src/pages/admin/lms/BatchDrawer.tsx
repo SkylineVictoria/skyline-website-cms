@@ -16,6 +16,8 @@ import ChangeBatch from "@/pages/admin/lms/ChangeBatch";
 import PrereqMoveDialog from "@/pages/admin/lms/PrereqMoveDialog";
 import { PlacementChangeDialog } from "@/pages/admin/components/PlacementSteps";
 import EnrolInBatch from "@/pages/admin/components/EnrolInBatch";
+import { BackupWeekendSlots } from "@/pages/admin/components/BackupHoursStep";
+import { EXTRA_HOURS, ruleOn, ruleOut, type BackupRule, type ClassRow as WeeklyClassRow } from "@/pages/admin/lib/placement";
 import StudentTimelineDrawer from "@/components/qualification/StudentTimeline";
 import { BatchClassesView, ClassRow, OverrideBox } from "@/pages/admin/lms/BatchCalendar";
 
@@ -36,8 +38,9 @@ export type BatchView = {
 type BackupWeek = {
   unitBatch: string; code: string; week: string; days: string[]; lost: number; booked: number; short: number;
   suggestedDate: string | null;
-  classes: { id: string; date: string; start: string; end: string; trainer: string | null; room: string | null }[];
+  classes: { id: string; date: string; start: string; end: string; trainer: string | null; room: string | null; ruleApplied: boolean }[];
 };
+type BackupSettings = { rule: BackupRule | null; weeks: BackupWeek[]; weeklyClasses: WeeklyClassRow[] };
 type BackupPick = BackupWeek & { suggestedDate: string };
 type History = { id: number; at: string; action: string; entity: string; reason: string | null; before: Record<string, unknown> | null; after: Record<string, unknown> | null; override: boolean; who: string | null };
 type Saved = { saved: boolean; warnings: string[] };
@@ -224,14 +227,59 @@ const Tile = ({ label, value, sub }: { label: string; value: ReactNode; sub?: Re
   <p className="text-[11px] font-semibold uppercase tracking-wide text-foreground-500">{label}</p><p className="mt-0.5 break-words text-lg font-semibold text-foreground-950">{value}</p>
   {sub ? <p className="text-xs text-foreground-600">{sub}</p> : null}</div>;
 
+function BackupRuleDialog({ batchId, settings, onClose, onDone }: {
+  batchId: string; settings: BackupSettings; onClose: () => void; onDone: (message: string) => void;
+}) {
+  const [rule, setRule] = useState<BackupRule>(settings.rule ?? { how: "day", slots: [] });
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+  const save = async () => {
+    setBusy(true);
+    setError("");
+    const { error: failure } = await supabase.rpc("batch_backup_rule_save", { p_batch: batchId, p_rule: ruleOn(rule) ? ruleOut(rule) : null });
+    setBusy(false);
+    if (failure) setError(failure.message);
+    else onDone("Backup rule saved. Review the booked classes and remaining hours below.");
+  };
+  const how = rule.how ?? "day";
+  // rule-policy: technical weekend-backup-rule 2026-12-15 owner: Keep the saved hours selectable with the existing options.
+  const extraOptions = [...new Set([...EXTRA_HOURS, rule.extra ?? 1])].sort((a, b) => a - b);
+  return <Modal open title="Edit backup rule" width="max-w-xl" closable={!busy} onClose={onClose} footer={<div className="flex justify-end gap-2">
+    <button type="button" className={btn} onClick={onClose} disabled={busy}>Cancel</button>
+    <button type="button" className={primary} onClick={() => void save()} disabled={busy}>{busy ? "Saving…" : "Save and apply"}</button>
+  </div>}>
+    <div className="space-y-3 text-sm">
+      <p>Choose the order to try the backup blocks. They apply in every teaching week that loses class hours to a public holiday.</p>
+      {/* // rule-policy: technical weekend-backup-rule 2026-12-15 owner: Explain the scope of a recurring rule edit. */}
+      <p className="text-xs text-foreground-600">Saving applies the rule to future backup bookings on this timetable. Classes entered by staff and classes with attendance are kept.</p>
+      {/* // rule-policy: technical weekend-backup-rule 2026-12-15 owner: Use either the batch weekend blocks or the existing extra-hours rule. */}
+      <label className="block text-xs font-semibold">Backup method
+        <select className={inp} value={how} onChange={(e) => setRule({ ...rule, how: e.target.value === "hours" ? "hours" : "day", extra: rule.extra ?? 1 })}>
+          {/* // rule-policy: technical weekend-backup-rule 2026-12-15 owner: retain the existing two ways to make up hours. */}
+          <option value="day">Weekend blocks</option><option value="hours">Extra hours after class</option>
+        </select>
+      </label>
+      {how === "day" ? <BackupWeekendSlots rule={rule} onRule={setRule} rows={settings.weeklyClasses} max={Number.POSITIVE_INFINITY} />
+        // rule-policy: technical weekend-backup-rule 2026-12-15 owner: Keep extra hours editable for batches using that mode.
+        : <label className="block text-xs font-semibold">Maximum extra time per class day
+          <select className={inp} value={rule.extra ?? 1} onChange={(e) => setRule({ ...rule, extra: Number(e.target.value) })}>
+            {extraOptions.map((h) => <option key={h} value={h}>{h} h</option>)}
+          </select>
+        </label>}
+      {error ? <p role="alert" className="text-red-800">{error}</p> : null}
+    </div>
+  </Modal>;
+}
+
 type Tab = "overview" | "students" | "classes" | "units" | "resources" | "history" | "backup";
-type Dialog = { kind: "edit" } | { kind: "pause" } | { kind: "active" } | { kind: "class"; cls: BatchClass | null; backup?: BackupPick } | { kind: "resources"; session?: string | null }
+type Dialog = { kind: "edit" } | { kind: "backup-rule" } | { kind: "pause" } | { kind: "active" } | { kind: "class"; cls: BatchClass | null; backup?: BackupPick } | { kind: "resources"; session?: string | null }
   | { kind: "unit"; unit: Unit } | { kind: "add"; studentId: string } | { kind: "move"; st: Student } | { kind: "prereq"; st: Student }
   | { kind: "start"; st: Student } | { kind: "timeline"; st: Student } | { kind: "remove"; st: Student } | null;
 
 export function BatchDrawerBody({ batchId, initialTab = "overview", focusClass }: { batchId: string; initialTab?: Tab; focusClass?: string | null }) {
   const [b, setB] = useState<BatchView | null>(null);
-  const [backupWeeks, setBackupWeeks] = useState<BackupWeek[]>([]);
+  const [backupSettings, setBackupSettings] = useState<BackupSettings | null>(null);
+  const backupWeeks = backupSettings?.weeks ?? [];
   const [backupError, setBackupError] = useState("");
   const [error, setError] = useState(""); const [notice, setNotice] = useState("");
   const [tab, setTab] = useState<Tab>(initialTab);
@@ -245,10 +293,10 @@ export function BatchDrawerBody({ batchId, initialTab = "overview", focusClass }
     const [{ data, error: e }, backups] = await Promise.all([
       supabase.rpc("batch_drawer", { p_batch: batchId }),
       // rule-policy: technical continuous-backups 2026-12-14 owner: The batch drawer reads the same-week hours and uses the existing Extra class drawer for booking.
-      supabase.rpc("batch_backup_hours", { p_batch: batchId }),
+      supabase.rpc("batch_backup_settings", { p_batch: batchId }),
     ]);
     setBackupError(backups.error?.message ?? "");
-    if (!backups.error) setBackupWeeks((backups.data as BackupWeek[]) ?? []);
+    if (!backups.error) setBackupSettings(backups.data as BackupSettings | null);
     if (e) { setError(e.message); return; }
     setB(data as BatchView); setError("");
   }, [batchId]);
@@ -269,6 +317,8 @@ export function BatchDrawerBody({ batchId, initialTab = "overview", focusClass }
   if (error && !b) return <p role="alert" className="m-4 rounded-md border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-800">{error}</p>;
   if (!b) return <LoadingState variant="table" rows={4} columns={3} label="Loading the batch" />;
   const can = b.canManage;
+  // rule-policy: technical weekend-backup-rule 2026-12-15 owner: recurring backup rules belong to Regular and PreReq timetables.
+  const canConfigureBackup = b.type === "regular" || b.type === "prerequisite";
   const attentionCount = b.attention.noRoomOrTrainer + b.attention.overrides.length;
   const weekText = b.week.map((w) => `${DAYS[w.weekday]} ${hm(w.start)}–${hm(w.end)}`).join(", ");
   const statusPill = !b.active ? ["On hold", "bg-amber-100 text-amber-900"] : b.filled ? ["Running", "bg-green-100 text-green-900"] : ["No students", "bg-background-100 text-foreground-700"];
@@ -316,11 +366,24 @@ export function BatchDrawerBody({ batchId, initialTab = "overview", focusClass }
       // rule-policy: technical continuous-backups 2026-12-14 owner: show hours lost in each teaching week with no empty task rows.
     */}
     {tab === "backup" ? <section className="space-y-3" aria-label="Backup hours">
+      {canConfigureBackup && backupSettings ? <div className="flex flex-wrap items-start justify-between gap-2 rounded-lg border border-background-200 bg-white p-3 text-sm">
+        <div>
+          <h3 className="font-semibold">Batch backup rule</h3>
+          {/* // rule-policy: technical weekend-backup-rule 2026-12-15 owner: Display the batch rule that was saved for future holiday weeks. */}
+          {backupSettings.rule?.how === "hours" ? <p>Up to {backupSettings.rule.extra} h extra after class</p>
+            : backupSettings.rule?.slots.length ? <ol className="list-decimal pl-5 text-xs text-foreground-700">
+              {/* // rule-policy: technical weekend-backup-rule 2026-12-15 owner: List weekend blocks in the order the scheduler tries them. */}
+              {backupSettings.rule.slots.map((slot) => <li key={`${slot.weekday}-${slot.start}`}>{DAYS[slot.weekday]} {hm(slot.start)}–{hm(slot.end)}</li>)}
+            </ol> : <p className="text-xs text-foreground-600">Choose blocks for future holiday weeks.</p>}
+        </div>
+        <button type="button" disabled={!can} title={can ? undefined : "An Admin or RTO Manager can edit the backup rule."}
+          className={btn} onClick={() => setDialog({ kind: "backup-rule" })}>Edit backup rule</button>
+      </div> : null}
       {backupError ? <p role="alert" className="text-sm text-red-800">{backupError}</p> : null}
       {/*
         // rule-policy: technical continuous-backups 2026-12-14 owner: describe an empty holiday schedule.
       */}
-      {!backupError && !backupWeeks.length && <p className="text-sm text-foreground-600">No teaching hours lost to public holidays.</p>}
+      {backupSettings && !backupError && !backupWeeks.length && <p className="text-sm text-foreground-600">No teaching hours lost to public holidays.</p>}
       {backupWeeks.map((week) => {
         // rule-policy: technical continuous-backups 2026-12-14 owner: enable backup only for a running batch with short hours and a teaching date.
         const blocked = !can ? "Ask an Admin or RTO Manager to book the backup."
@@ -347,7 +410,8 @@ export function BatchDrawerBody({ batchId, initialTab = "overview", focusClass }
           {blocked && week.short > 0 ? <p className="text-xs text-foreground-600">{blocked}</p> : null}
           {week.classes.length ? <ul className="divide-y divide-background-100 text-xs">
             {week.classes.map((c) => <li key={c.id} className="py-1.5">{fmt(c.date)} · {hm(c.start)}–{hm(c.end)}
-              {" · "}{c.trainer || "No trainer"} · {c.room || "No room"}</li>)}
+              {" · "}{c.trainer || "No trainer"} · {c.room || "No room"}
+              {c.ruleApplied ? <span className="ml-2 text-primary-800">Saved rule</span> : null}</li>)}
           </ul> : null}
         </article>;
       })}
@@ -416,6 +480,7 @@ export function BatchDrawerBody({ batchId, initialTab = "overview", focusClass }
         </li>)}</ul>}
     </section> : null}
 
+    {dialog?.kind === "backup-rule" && backupSettings ? <BackupRuleDialog batchId={b.id} settings={backupSettings} onClose={() => setDialog(null)} onDone={done} /> : null}
     {dialog?.kind === "edit" ? <EditDialog batch={b} onClose={() => setDialog(null)} onDone={done} /> : null}
     {dialog?.kind === "pause" ? <ReasonDialog title="Pause enrolments" text={`New students can't enrol in ${b.courseCode ?? "the course"} (${(b.calendar ?? "").toUpperCase()}) until you reopen it. Students already enrolled stay.`}
       action="Pause" onClose={() => setDialog(null)} run={async (reason) => { const { error: e } = await supabase.rpc("course_enrolment_pause", { p_course: b.courseId, p_calendar: b.calendar, p_reason: reason }); if (e) return e.message; done("Enrolments paused."); return null; }} /> : null}

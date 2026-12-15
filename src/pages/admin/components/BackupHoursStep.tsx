@@ -24,8 +24,40 @@ const shortDay = (d: string) => new Date(`${d}T00:00:00Z`).toLocaleDateString("e
 const longDay = (d: string) => new Date(`${d}T00:00:00Z`).toLocaleDateString("en-AU", { day: "numeric", month: "short", year: "numeric", timeZone: "UTC" });
 const wdOf = (d: string) => ((new Date(`${d}T00:00:00Z`).getUTCDay() + 6) % 7) + 1;
 
-export default function BackupHoursStep({ short, rule, onRule, classRows, staff, nameOf, today, checking, error, course, calendar, starts }: {
-  short: ShortUnit[]; rule: Record<Side, BackupRule>; onRule: (side: Side, r: BackupRule) => void;
+// rule-policy: technical weekend-backup-rule 2026-12-15 owner: offer weekend blocks and keep any already saved weekday slots editable.
+export function BackupWeekendSlots({ rule: r, onRule, rows, max }: {
+  rule: BackupRule; onRule: (rule: BackupRule) => void; rows: ClassRow[]; max: number;
+}) {
+  // rule-policy: technical weekend-backup-rule 2026-12-15 owner: Keep Saturday and Sunday visible and display any configured legacy weekdays.
+  const days = [6, 7, ...new Set(r.slots.map((slot) => slot.weekday).filter((day) => day < 6))];
+  const cell = "flex h-9 w-full items-center justify-center rounded-md border text-[10px] font-semibold";
+  const at = (wd: number, b: { start: string }) => r.slots.findIndex((s) => s.weekday === wd && s.start.slice(0, 5) === b.start);
+  const full = r.slots.length >= max;
+  const toggle = (wd: number, b: { start: string; end: string }) => {
+    const i = at(wd, b);
+    if (i < 0 && full) return;
+    onRule({ ...r, slots: i >= 0 ? r.slots.filter((_s, k) => k !== i) : [...r.slots, { weekday: wd, start: b.start, end: b.end }] });
+  };
+  // rule-policy: technical weekend-backup-rule 2026-12-15 owner: keep the weekend choices visible on narrow screens.
+  return <div className="grid gap-1" style={{ gridTemplateColumns: `4.5rem repeat(${days.length}, minmax(0, 1fr))` }} data-testid="placement-backup-rule-grid">
+    <span />{days.map((d) => <span key={d} className="text-center text-[10px] font-semibold text-foreground-600">{WD[d - 1]}</span>)}
+    {BLOCKS.map((b) => <div key={b.start} className="contents">
+      <span className="self-center text-[10px] font-semibold text-foreground-600">{b.label}<br /><span className="font-normal">{b.start}–{b.end}</span></span>
+      {days.map((wd) => {
+        // rule-policy: technical weekend-backup-rule 2026-12-15 owner: existing choices can be removed, even when the batch now teaches at that time.
+        const k = at(wd, b), isClass = overlaps(rows, wd, b), locked = k < 0 && (full || wd < 6);
+        // rule-policy: technical weekend-backup-rule 2026-12-15 owner: Enable selected slots for removal and keep timetable clashes disabled.
+        return <button key={wd} type="button" disabled={k < 0 && (isClass || locked)} onClick={() => toggle(wd, b)} aria-label={`${WD[wd - 1]} ${b.label}`} aria-pressed={k >= 0} data-testid="placement-backup-slot"
+          title={k >= 0 ? `Backup block ${k + 1} (tap to remove)` : isClass ? "A class of the batch" : wd < 6 ? "Choose Saturday or Sunday" : locked ? "Remove a selected block to choose another." : "Use this block for backups"}
+          className={`${cell} ${k >= 0 ? "border-emerald-500 bg-emerald-500 text-white" : isClass ? "border-background-200 bg-background-100 text-foreground-400" : locked ? "border-background-200 bg-background-50 text-foreground-300" : "border-background-300 bg-white text-foreground-400 hover:border-primary-400"}`}>
+          {k >= 0 ? k + 1 : isClass ? <i className="ri-book-open-line text-sm" aria-hidden="true" /> : locked ? "" : "+"}<span className="sr-only">{isClass ? "Class" : ""}</span></button>;
+      })}
+    </div>)}
+  </div>;
+}
+
+export default function BackupHoursStep({ short, configure, rule, onRule, classRows, staff, nameOf, today, checking, error, course, calendar, starts }: {
+  short: ShortUnit[]; configure: Side[]; rule: Record<Side, BackupRule>; onRule: (side: Side, r: BackupRule) => void;
   /** the weekly class times of each side, with each class day's trainer and room when known */
   classRows: Record<Side, ClassRow[]>;
   /** the batch's own trainer / room per side (an added day) */
@@ -36,8 +68,7 @@ export default function BackupHoursStep({ short, rule, onRule, classRows, staff,
   course: string; calendar: string;
   /** where this student starts on each side (marks that cycle in the dropdown) */
   starts: Record<Side, string | null> }) {
-  const sides = (["prerequisite", "regular"] as Side[]).filter((s) => short.some((u) => sideOf(u) === s));
-  const cell = "flex h-9 w-full items-center justify-center rounded-md border text-[10px] font-semibold";
+  const sides = (["prerequisite", "regular"] as Side[]).filter((s) => configure.includes(s) || short.some((u) => sideOf(u) === s));
 
   // the master calendar's cycles still to finish, with their no-class days
   const [cycles, setCycles] = useState<CycleOff[] | null>(null);
@@ -61,31 +92,6 @@ export default function BackupHoursStep({ short, rule, onRule, classRows, staff,
     return `${nameOf("trainer", t)} · ${nameOf("room", rm)}`;
   };
 
-  // the slots grid (no dates): tap blocks in the order they should be used; class blocks are not offered; no more than `max` blocks
-  const ruleGrid = (side: Side, rows: ClassRow[], max: number) => {
-    const r = rule[side];
-    const at = (wd: number, b: { start: string }) => r.slots.findIndex((s) => s.weekday === wd && s.start === b.start);
-    const full = r.slots.length >= max;
-    const toggle = (wd: number, b: { start: string; end: string }) => {
-      const i = at(wd, b);
-      if (i < 0 && full) return;
-      onRule(side, { ...r, slots: i >= 0 ? r.slots.filter((_s, k) => k !== i) : [...r.slots, { weekday: wd, start: b.start, end: b.end }] });
-    };
-    return <div className="grid grid-cols-[4.5rem_repeat(7,minmax(0,1fr))] gap-1" data-testid="placement-backup-rule-grid">
-      <span />{WD.map((d) => <span key={d} className="text-center text-[10px] font-semibold text-foreground-600">{d}</span>)}
-      {BLOCKS.map((b) => <div key={b.start} className="contents">
-        <span className="self-center text-[10px] font-semibold text-foreground-600">{b.label}<br /><span className="font-normal">{b.start}–{b.end}</span></span>
-        {WD.map((_d, i) => {
-          const wd = i + 1, k = at(wd, b), isClass = overlaps(rows, wd, b), locked = !isClass && k < 0 && full;
-          return <button key={wd} type="button" disabled={isClass || locked} onClick={() => toggle(wd, b)} data-testid="placement-backup-slot"
-            title={isClass ? "A class of the batch" : k >= 0 ? `Backup block ${k + 1} (tap to remove)` : locked ? `Enough blocks picked (${max}). Tap a numbered block to remove it first.` : "Use this block for backups"}
-            className={`${cell} ${k >= 0 ? "border-emerald-500 bg-emerald-500 text-white" : isClass ? "border-background-200 bg-background-100 text-foreground-400" : locked ? "border-background-200 bg-background-50 text-foreground-300" : "border-background-300 bg-white text-foreground-400 hover:border-primary-400"}`}>
-            {k >= 0 ? k + 1 : isClass ? <i className="ri-book-open-line text-sm" aria-hidden="true" /> : locked ? "" : "+"}<span className="sr-only">{isClass ? "Class" : ""}</span></button>;
-        })}
-      </div>)}
-    </div>;
-  };
-
   // one holiday week and what it gets
   const weekItem = (side: Side, how: BackupHow, wk: ReturnType<typeof rulePreview>[number], testid: string) =>
     <li key={wk.w} className={`rounded-lg border px-2 py-1.5 ${wk.left > 0 ? "border-amber-300 bg-amber-50" : "border-emerald-200 bg-emerald-50/60"}`} data-testid={testid}>
@@ -100,10 +106,11 @@ export default function BackupHoursStep({ short, rule, onRule, classRows, staff,
       <p><b>Choose one way, once.</b> It is kept on the batch and used for every holiday week from now on, in this cycle and the next ones:</p>
       <ul className="list-disc space-y-0.5 pl-4">
         {/* // rule-policy: technical backup-public-holidays-only Closed calendar dates are skipped when previewing a backup slot. */}
-        <li><b>Add a day</b>: a 4-hour block on a day with no class. You pick the blocks in order; <b>1</b> is used first. A week that loses one day uses block 1, a week that loses two days uses blocks 1 and 2. If a block falls on a holiday or during a term break, the next block is tried. The batch&rsquo;s own trainer and room take it.</li>
+        <li><b>Weekend blocks</b>: choose Saturday or Sunday blocks once for the timetable. You pick the blocks in order; <b>1</b> is used first. A week that loses one day uses block 1, a week that loses two days uses blocks 1 and 2. If a block falls on a holiday or during a term break, the next block is tried. The batch&rsquo;s own trainer and room take it.</li>
         <li><b>Extra hours</b>: the class days left in that week run longer, straight after the class, until the lost hours are made up. The trainer and room of that class take them.</li>
       </ul>
-      <p><b>Example:</b> classes Mon–Fri 9:00–13:00 and Australia Day falls on Tuesday. With Add a day and block 1 = Saturday morning, that week gets Saturday 9:00–13:00 instead. With 1 h extra hours, Mon, Wed, Thu and Fri each run to 14:00.</p>
+      {/* // rule-policy: technical weekend-backup-rule 2026-12-15 owner: Show a same-week example using a Saturday block. */}
+      <p><b>Example:</b> classes Mon–Fri 9:00–13:00 and Australia Day falls on Tuesday. With Saturday morning selected first, that week gets Saturday 9:00–13:00 instead. With 1 h extra hours, Mon, Wed, Thu and Fri each run to 14:00.</p>
       <p className="text-[11px]"><i className="ri-book-open-line" aria-hidden="true" /> a class of the batch (cannot be picked) · green number = a backup block and its order. Next stays grey until every holiday week of this placement is covered.</p>
     </div>
     {error ? <p role="alert" className="rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-xs text-red-800">{error}</p> : null}
@@ -114,8 +121,8 @@ export default function BackupHoursStep({ short, rule, onRule, classRows, staff,
       // only weeks not over yet
       const upcoming = (cycles ?? []).map((c) => ({ c, weeks: rulePreview([cycleUnit(c, side)], rows, r, today).filter((w) => addDays(w.w, 6) >= today) }));
       // rule-policy: technical backup-public-holidays-only Count only weeks with eligible holiday losses.
-      const need = Math.max(1, blocksNeeded([...preview, ...upcoming.flatMap((x) => x.weeks)]));
-      const max = need + (spare[side] ? SPARE_BLOCKS : 0);
+      const need = blocksNeeded([...preview, ...upcoming.flatMap((x) => x.weeks)]);
+      const max = need ? need + (spare[side] ? SPARE_BLOCKS : 0) : Number.POSITIVE_INFINITY;
       const start = starts[side];
       const mine = (start && upcoming.find((x) => x.c.from <= start && x.c.to >= start)?.c.cycle) || null;
       const shown = upcoming.find((x) => x.c.cycle === (cyclePick[side] ?? mine ?? upcoming[0]?.c.cycle)) ?? null;
@@ -124,7 +131,7 @@ export default function BackupHoursStep({ short, rule, onRule, classRows, staff,
         <span className={`rounded px-1.5 text-[11px] font-semibold ${side === "prerequisite" ? "bg-sky-100 text-sky-900" : "bg-primary-100 text-primary-900"}`}>{side === "prerequisite" ? "PreReq" : "Regular"}</span>
         {units.map((u) => <span key={u.code} className="text-foreground-800"><b>{u.code}</b> {u.hours} h short</span>)}
       </p>;
-      if (!preview.length) return <div key={side} className="space-y-2 rounded-xl border border-background-200 bg-white p-3" data-testid="placement-backup-side">
+      if (units.length && !preview.length) return <div key={side} className="space-y-2 rounded-xl border border-background-200 bg-white p-3" data-testid="placement-backup-side">
         {summary}
         {/* // rule-policy: technical backup-public-holidays-only The server still requires all scheduled unit hours. */}
         <p role="alert" className="text-xs text-amber-900">These hours are outside the public holiday backup rule. Go back and adjust the batch schedule.</p>
@@ -134,7 +141,8 @@ export default function BackupHoursStep({ short, rule, onRule, classRows, staff,
         <p className="text-xs text-foreground-700">Used for every holiday week of {side === "prerequisite" ? "this run and the PreReq batch's later runs" : "this Regular batch, as long as it runs"}.</p>
         <fieldset className="flex flex-wrap gap-2 text-xs" data-testid="placement-backup-how">
           <legend className="sr-only">Make up the lost hours by</legend>
-          {([["day", "Add a day"], ["hours", "Extra hours on the class days"]] as [BackupHow, string][]).map(([h, label]) =>
+          {/* // rule-policy: technical weekend-backup-rule 2026-12-15 owner: Expose weekend bookings and existing extra-hours scheduling. */}
+          {([["day", "Weekend blocks"], ["hours", "Extra hours on the class days"]] as [BackupHow, string][]).map(([h, label]) =>
             <label key={h} className={pill(how === h)}>
               <input type="radio" name={`backup-how-${side}`} checked={how === h} onChange={() => onRule(side, { ...r, how: h, extra: r.extra ?? 1 })} className="accent-primary-600" />{label}</label>)}
         </fieldset>
@@ -146,14 +154,16 @@ export default function BackupHoursStep({ short, rule, onRule, classRows, staff,
           more a class day, straight after the class, on the class days left in a holiday week (only the hours that week lost). The trainer and room of that class take them.
         </label> : <>
           <p className="text-xs text-foreground-700" data-testid="placement-backup-need">
-            Pick <b>{need} block{need === 1 ? "" : "s"}</b>: the most class days one holiday week loses{cycles ? " (this placement and the upcoming cycles)" : ""} is {need}. Tap them in the order to use (1 first); tap a number to remove it.{" "}
+            {need ? <>Pick <b>{need} block{need === 1 ? "" : "s"}</b> for the busiest holiday week. </> : null}
+            Pick the Saturday or Sunday blocks in the order to use them. Tap a number to remove it.{" "}
             {r.slots.length > max ? <b className="text-amber-900">Remove {r.slots.length - max} block{r.slots.length - max === 1 ? "" : "s"}: only {max} are used.</b> : null}</p>
-          {ruleGrid(side, rows, max)}
-          <label className="flex items-center gap-1.5 text-xs text-foreground-700">
+          <BackupWeekendSlots rule={r} onRule={(choice) => onRule(side, choice)} rows={rows} max={max} />
+          {need ? <label className="flex items-center gap-1.5 text-xs text-foreground-700">
             <input type="checkbox" checked={spare[side]} onChange={(e) => setSpare((x) => ({ ...x, [side]: e.target.checked }))} className="accent-primary-600" data-testid="placement-backup-spare" />
-            Allow {SPARE_BLOCKS} spare blocks (used when an earlier block is unavailable)</label></>}
-        <p className="text-xs font-semibold text-foreground-800">This placement</p>
-        <ul className="space-y-1 text-xs" data-testid="placement-backup-weeks">{preview.map((wk) => weekItem(side, how, wk, "placement-backup-week"))}</ul>
+            Allow {SPARE_BLOCKS} spare blocks (used when an earlier block is unavailable)</label> : null}</>}
+        {preview.length ? <><p className="text-xs font-semibold text-foreground-800">This placement</p>
+          {/* // rule-policy: technical weekend-backup-rule 2026-12-15 owner: Show how the recurring rule is used in the current placement. */}
+          <ul className="space-y-1 text-xs" data-testid="placement-backup-weeks">{preview.map((wk) => weekItem(side, how, wk, "placement-backup-week"))}</ul></> : null}
         <div className="space-y-1.5 border-t border-background-200 pt-2" data-testid="placement-backup-cycles">
           <label className="flex flex-wrap items-center gap-2 text-xs font-semibold text-foreground-800">
             Upcoming holiday weeks in

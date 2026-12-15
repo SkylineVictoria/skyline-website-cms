@@ -1,6 +1,7 @@
 // ROLLING-BATCH-VIEW (owner, 2026-12-11: "This is rolling batch too so this view is not making any sense"; "In place of this make student in
 // batch with other changes"): a Regular batch is rolling (students join at any unit start and finish at different times), so its detail shows
 // "Students in batch" (in place of Sessions delivered, which opens from its own button in a drawer); Now & next removed (owner 2026-12-11). Read only: cohort_detail and the unit places.
+import ChangeBatch, { type BatchRef } from "@/pages/admin/lms/ChangeBatch";
 import LoadingState from "@/components/ui/LoadingState";
 import { useCallback, useEffect, useState } from "react";
 import { Link } from "react-router-dom";
@@ -51,14 +52,20 @@ function useBatchDetail(batchId: string) {
 }
 
 /** Students in batch: who is in it now, how they are in it, and the unit they are on; a name opens the student's record. */
-export function BatchStudentsPanel({ batchId }: { batchId: string }) {
+// QUICK-CLASS-EDIT (owner 2026-12-15: "for one class one batch move student all with ease"): each student has Move (to another batch of the
+// same kind: ChangeBatch, the units still to come move; finished units and results stay).
+// rule-policy: technical quick-class-edit 2026-12-15 owner (QUICK-CLASS-EDIT): the existing batch change, one tap from the student; no configurable value.
+export function BatchStudentsPanel({ batchId, batch, canManage = false }: { batchId: string; batch?: BatchRef; canManage?: boolean }) {
   const { runs, members, studentOf, error } = useBatchDetail(batchId);
   const [q, setQ] = useState("");
+  const [moving, setMoving] = useState<{ enrolmentId: string; name: string } | null>(null);
+  const [moved, setMoved] = useState("");
   if (!runs) return error ? <p role="alert" className="text-sm text-red-700">{error}</p> : <LoadingState variant="list" rows={5} label="Loading the students" />;
   const now = runs.filter((r) => r.current);
   const shown = members.filter((m) => !q.trim() || m.name.toLowerCase().includes(q.trim().toLowerCase()));
   return <div className="space-y-2 text-sm" data-testid="batch-students-panel">
     {error ? <p role="alert" className="rounded-lg bg-red-50 p-2 text-sm text-red-700">{error}</p> : null}
+    {moved ? <p role="status" className="rounded-lg bg-emerald-50 p-2 text-sm text-emerald-800">{moved}</p> : null}
     <div className="flex flex-wrap items-center gap-2">
       <span className="text-xs font-semibold text-foreground-700">{members.length} student{members.length === 1 ? "" : "s"} in this batch</span>
       {members.length > 6 ? <input type="search" value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search students…" aria-label="Search students"
@@ -80,7 +87,11 @@ export function BatchStudentsPanel({ batchId }: { batchId: string }) {
           <span className={`${tag} bg-background-100 text-foreground-800`}>{STATUS[m.status] ?? m.status}</span>
           {m.onBreak ? <span className={`${tag} bg-amber-100 text-amber-900`}>On a break</span> : null}
           {m.waitingPrereq ? <span className={`${tag} bg-sky-100 text-sky-900`}>Waiting for PreReq</span> : null}
+          {canManage && batch ? <button type="button" onClick={() => setMoving({ enrolmentId: m.enrolmentId, name: m.name })} data-testid="batch-student-move"
+            className="inline-flex items-center gap-1 rounded-md border border-background-300 bg-white px-2 py-0.5 text-xs font-semibold text-foreground-800 hover:bg-background-100">
+            <i className="ri-arrow-left-right-line" aria-hidden="true" />Move</button> : null}
         </li>;
       })}</ul>}
+    {moving && batch ? <ChangeBatch from={batch} student={moving} onClose={() => setMoving(null)} onDone={async (m) => { setMoving(null); setMoved(m); }} /> : null}
   </div>;
 }

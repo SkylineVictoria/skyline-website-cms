@@ -295,6 +295,84 @@ export function ClassWeekTicks({ classes, picked, onPick }: { classes: BatchClas
   </div>;
 }
 
+// QUICK-CLASS-EDIT (owner 2026-12-15: "Allow me to move, Swap trainer without this many clicks give me ui"; "for one class one batch move student
+// all with ease"): the class picked in the week opens one card: new date, Morning / Afternoon / Evening, trainer and room, checked as they change
+// (batch_class_edit preview), a one-tap reason and Save. "From here on" and "Shift the whole batch" are one tap from the same card.
+// rule-policy: technical quick-class-edit 2026-12-15 owner (QUICK-CLASS-EDIT): the same batch_class_edit save and checks as the Reschedule drawer; no configurable value.
+const QUICK_BLOCKS = [["Morning", "09:00", "13:00"], ["Afternoon", "13:00", "17:00"], ["Evening", "17:00", "21:00"]] as const;
+const REASONS = ["Trainer away", "Room not free", "Public holiday", "Student request"];
+function QuickClassEdit({ cls, rooms, staff, onDone, onClose, onFromHere, onShift }: { cls: BatchClass; rooms: Pick[]; staff: Pick[]; onDone: (m: string) => void; onClose: () => void;
+  onFromHere: () => void; onShift: () => void }) {
+  const len = (Number(hm(cls.end).slice(0, 2)) * 60 + Number(hm(cls.end).slice(3))) - (Number(hm(cls.start).slice(0, 2)) * 60 + Number(hm(cls.start).slice(3)));
+  const [date, setDate] = useState(cls.date.slice(0, 10));
+  const [start, setStart] = useState(hm(cls.start)); const [end, setEnd] = useState(hm(cls.end));
+  const [room, setRoom] = useState(cls.roomId ?? ""); const [trainer, setTrainer] = useState(cls.trainerId ?? "");
+  const [reason, setReason] = useState(""); const [notify, setNotify] = useState(true);
+  const [warn, setWarn] = useState<string[] | null>(null); const [override, setOverride] = useState(false);
+  const [busy, setBusy] = useState(false); const [error, setError] = useState("");
+  const changed = date !== cls.date.slice(0, 10) || start !== hm(cls.start) || end !== hm(cls.end) || room !== (cls.roomId ?? "") || trainer !== (cls.trainerId ?? "");
+  useEffect(() => { setWarn(null); setOverride(false); setError("");
+    if (!changed || !date || end <= start) return;
+    let live = true;
+    const t = window.setTimeout(async () => {
+      const { data, error: e } = await supabase.rpc("batch_class_edit", { p_session: cls.id, p_date: date, p_start: start, p_end: end, p_room: room || null, p_trainer: trainer || null, p_reason: null, p_override: false, p_preview: true, p_notify: false });
+      if (!live) return;
+      if (e) { setError(e.message); return; }
+      setWarn(((data ?? {}) as Saved).warnings ?? []);
+    }, 300);
+    return () => { live = false; window.clearTimeout(t); };
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- runs as the fields change
+  }, [date, start, end, room, trainer]);
+  const pickBlock = (st: string) => { const m = Number(st.slice(0, 2)) * 60 + len; setStart(st); setEnd(`${String(Math.floor(m / 60)).padStart(2, "0")}:${String(m % 60).padStart(2, "0")}`); };
+  const save = async () => {
+    setBusy(true); setError("");
+    const { data, error: e } = await supabase.rpc("batch_class_edit", { p_session: cls.id, p_date: date, p_start: start, p_end: end, p_room: room || null, p_trainer: trainer || null, p_reason: reason.trim(), p_override: override, p_preview: false, p_notify: notify });
+    setBusy(false);
+    if (e) { setError(e.message); return; }
+    const r = (data ?? {}) as Saved;
+    if (!r.saved) { setWarn(r.warnings ?? []); return; }
+    onDone(`${fmt(cls.date)} class changed${date !== cls.date.slice(0, 10) ? ` to ${fmt(date)}` : ""}${r.warnings?.length ? " (override logged)" : ""}.`);
+  };
+  const sel = "mt-0.5 w-full min-w-0 rounded-md border border-background-300 bg-white px-2 py-1.5 text-sm";
+  const blk = QUICK_BLOCKS.findIndex(([, a, b]) => start >= a && start < b);
+  return <div className="rounded-2xl border border-primary-200 bg-white p-3 shadow-[0_-8px_24px_rgba(0,0,0,0.08)]" data-testid="bd-quick-edit">
+    <div className="flex items-start gap-2"><div className="min-w-0 flex-1">
+      <p className="font-semibold text-foreground-900">{fmt(cls.date)} · {clk(cls.start)}–{clk(cls.end)}<ClassTags c={cls} /></p>
+      <p className="break-words text-xs text-foreground-600">{cls.unit ?? "No unit"} · {cls.trainer ?? "No trainer"} · {cls.room ?? "No room"}</p></div>
+      <button type="button" className="text-foreground-500" aria-label="Close" onClick={onClose}><i className="ri-close-line" aria-hidden="true" /></button></div>
+    <div className="mt-2 grid gap-2 sm:grid-cols-[10rem_1fr]">
+      <label className="text-xs font-semibold text-foreground-700">Date<input type="date" className={sel} value={date} onChange={(e) => setDate(e.target.value)} /></label>
+      <div className="text-xs font-semibold text-foreground-700">Time
+        <div className="mt-0.5 inline-flex w-full overflow-hidden rounded-md border border-background-300">{QUICK_BLOCKS.map(([label, a], i) =>
+          <button key={label} type="button" onClick={() => pickBlock(a)} aria-pressed={blk === i}
+            className={`flex-1 px-2 py-1.5 text-xs font-semibold ${blk === i ? "bg-primary-600 text-white" : "bg-white text-foreground-700 hover:bg-background-100"}`}>{label}<span className="block text-[10px] font-normal">{clk(a)}</span></button>)}</div></div>
+    </div>
+    <div className="mt-2 grid gap-2 sm:grid-cols-2">
+      <label className="text-xs font-semibold text-foreground-700">Trainer<select className={sel} value={trainer} onChange={(e) => setTrainer(e.target.value)}><option value="">No trainer</option>
+        {staff.map((r) => <option key={r.id} value={r.id}>{r.name}</option>)}</select></label>
+      <label className="text-xs font-semibold text-foreground-700">Room<select className={sel} value={room} onChange={(e) => setRoom(e.target.value)}><option value="">No room</option>
+        {rooms.map((r) => <option key={r.id} value={r.id}>{r.name}</option>)}</select></label>
+    </div>
+    {changed && warn ? (warn.length ? <OverrideBox warnings={warn} override={override} setOverride={setOverride} />
+      : <p className="mt-2 rounded-md bg-emerald-50 px-2 py-1 text-xs font-semibold text-emerald-800"><i className="ri-check-line mr-1" aria-hidden="true" />Free then: ready to save.</p>) : null}
+    {changed ? <div className="mt-2">
+      <p className="text-xs font-semibold text-foreground-700">Why</p>
+      <div className="mt-0.5 flex flex-wrap gap-1">{REASONS.map((r) => <button key={r} type="button" onClick={() => setReason(r)} aria-pressed={reason === r}
+        className={`rounded-full border px-2 py-0.5 text-[11px] font-semibold ${reason === r ? "border-primary-500 bg-primary-600 text-white" : "border-background-300 bg-white text-foreground-700 hover:bg-background-100"}`}>{r}</button>)}
+        <input value={REASONS.includes(reason) ? "" : reason} onChange={(e) => setReason(e.target.value)} maxLength={500} placeholder="or type a reason" className="min-w-[10rem] flex-1 rounded-md border border-background-300 px-2 py-0.5 text-xs" /></div>
+      <label className="mt-1 flex items-center gap-1.5 text-[11px] text-foreground-600"><input type="checkbox" checked={notify} onChange={(e) => setNotify(e.target.checked)} />Tell the students</label>
+    </div> : null}
+    {error ? <p role="alert" className="mt-2 text-xs text-red-700">{error}</p> : null}
+    <div className="mt-2 flex flex-wrap items-center gap-2">
+      <button type="button" disabled={!changed || busy || warn === null || !reason.trim() || (!!warn?.length && !override)} onClick={() => void save()} data-testid="bd-quick-save"
+        title={!changed ? "Change the date, time, trainer or room first" : !reason.trim() ? "Pick or type a reason" : ""}
+        className="inline-flex items-center gap-1 rounded-md bg-primary-600 px-3 py-1.5 text-sm font-semibold text-white hover:bg-primary-700 disabled:opacity-50">{busy ? "Saving…" : "Save this class"}</button>
+      <button type="button" onClick={onFromHere} className={btn}><i className="ri-repeat-line" aria-hidden="true" />From here on</button>
+      <button type="button" onClick={onShift} className={btn}><i className="ri-arrow-right-double-line" aria-hidden="true" />Shift the whole batch</button>
+    </div>
+  </div>;
+}
+
 export function BatchClassesView({ b, rooms, staff, onDone, extra, focusClass }: { b: BatchView; rooms: Pick[]; staff: Pick[]; onDone: (m: string) => void; extra?: ReactNode; focusClass?: string | null }) {
   const [view, setView] = useState<"week" | "list">("week");
   const [picked, setPicked] = useState<string | null>(null);
@@ -326,19 +404,8 @@ export function BatchClassesView({ b, rooms, staff, onDone, extra, focusClass }:
           <ClassRow key={c.id} c={c} can={can} onReschedule={(x) => setDialog({ kind: "resched", cls: x, scope: "once" })} />)}</ul>
       : <>
         <ClassWeekTicks classes={upcoming} picked={picked} onPick={(c) => setPicked(c?.id ?? null)} />
-        {pickedClass ? <div className="rounded-2xl border border-background-200 bg-white p-3 shadow-[0_-8px_24px_rgba(0,0,0,0.08)]" data-testid="bd-class-sheet">
-          <div className="flex items-start gap-2"><div className="min-w-0 flex-1">
-            <p className="font-semibold text-foreground-900">{fmt(pickedClass.date)} · {clk(pickedClass.start)}–{clk(pickedClass.end)}<ClassTags c={pickedClass} /></p>
-            <p className="break-words text-xs text-foreground-600">{pickedClass.unit ?? "No unit"} · {pickedClass.trainer ?? "No trainer"} · {pickedClass.room ?? "No room"}</p></div>
-            <button type="button" className="text-foreground-500" aria-label="Close" onClick={() => setPicked(null)}><i className="ri-close-line" aria-hidden="true" /></button></div>
-          {can ? <div className="mt-2 grid grid-cols-3 gap-1.5">
-            {/* // rule-policy: technical batch-reschedule 2026-12-13 owner (BATCH-RESCHEDULE): "Cancel is not allowed only reschedule": a class is moved, never cancelled, from these screens. No configurable value. */}
-            {([["ri-drag-move-2-line", "Move", "once"], ["ri-swap-line", "Swap trainer / room", "once"], ["ri-repeat-line", "From here on", "from"]] as [string, string, Scope][]).map(([icon, label, scope]) =>
-              <button key={label} type="button" onClick={() => setDialog({ kind: "resched", cls: pickedClass, scope })} data-testid="bd-sheet-action"
-                className="rounded-lg border border-background-200 px-1 py-2 text-center text-[11px] font-semibold text-foreground-800 hover:bg-background-50">
-                <i className={`${icon} block text-xl text-primary-600`} aria-hidden="true" />{label}</button>)}
-          </div> : null}
-        </div> : null}
+        {pickedClass && can ? <QuickClassEdit key={pickedClass.id} cls={pickedClass} rooms={rooms} staff={staff} onClose={() => setPicked(null)} onDone={done}
+          onFromHere={() => setDialog({ kind: "resched", cls: pickedClass, scope: "from" })} onShift={() => setDialog({ kind: "resched", cls: pickedClass, scope: "shift" })} /> : null}
       </>}
     {dialog?.kind === "resched" ? <RescheduleDrawer batch={b} cls={dialog.cls} scope={dialog.scope} date0={dialog.date} rooms={rooms} staff={staff} onClose={() => setDialog(null)}
       onDone={done} onFromHere={(id) => setDialog({ kind: "fromHere", sessionId: id })} /> : null}

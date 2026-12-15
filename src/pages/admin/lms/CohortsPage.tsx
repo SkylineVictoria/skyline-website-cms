@@ -823,7 +823,8 @@ export default function CohortsPage({ focusBatch, embedded }: { focusBatch?: str
                 calendar the admin moves units and changes start / end dates (the units after it follow, as on the master). */}
             {/* // rule-policy: technical rolling-batch-view 2026-12-11 owner (ROLLING-BATCH-VIEW): read-only view of who is in the batch and its unit runs; layout only, no configurable value. */}
             {view === "classes" ? <BatchClassesPanel key={`c-${c.id}`} batchId={c.id} />
-            : view === "students" ? <BatchStudentsPanel key={`s-${c.id}`} batchId={c.id} />
+            : view === "students" ? <BatchStudentsPanel key={`s-${c.id}`} batchId={c.id} canManage={canManage}
+              batch={{ id: c.id, name: c.name || l.kind, type: c.type, courseCode: c.courseCode ?? null, calendar: c.calendar ?? null }} />
             : view === "calendar" ? <section className="space-y-2" aria-label="Unit calendar" data-testid="batch-unit-calendar">
               {/* // rule-policy: technical batch-calendar-choice 2026-12-06 owner (BATCH-OWN-CALENDAR): follow the master or keep its own calendar; the server checks it. No configurable value. */}
               {/* REGULAR-FOLLOWS-MASTER (owner, 2026-12-08: "a Regular batch always follows the master; when the master dates change the batch follows;

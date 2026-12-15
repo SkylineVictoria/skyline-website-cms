@@ -43,6 +43,17 @@ export default function CricosCourseSection({ courseId, readOnly = false, onSave
   const [warnings, setWarnings] = useState<string[]>([]);
   const [notice, setNotice] = useState("");
   const [review, setReview] = useState<{ lookup: CricosLookup; rows: DiffRow[]; take: Record<string, boolean> } | null>(null);
+  // STUDENT-COURSE-END (owner 2026-12-15): CRICOS weeks are a check, not a source: the CoE calendar's span (one pass, PreReq weeks included)
+  // against the CRICOS duration; a difference is shown, no date is changed.
+  // rule-policy: technical student-course-end 2026-12-15 owner (STUDENT-COURSE-END): display only; no configurable value.
+  const [calendarCheck, setCalendarCheck] = useState<{ calendarWeeks: number | null; cricosWeeks: number | null; warning: string | null } | null>(null);
+  useEffect(() => {
+    let live = true;
+    setCalendarCheck(null);
+    if (!courseId) return;
+    void supabase.rpc("course_calendar_check", { p_course: courseId, p_side: "coe" }).then(({ data }) => { if (live && data) setCalendarCheck(data as typeof calendarCheck); });
+    return () => { live = false; };
+  }, [courseId, saved]);
 
   useEffect(() => {
     let live = true;
@@ -184,6 +195,8 @@ export default function CricosCourseSection({ courseId, readOnly = false, onSave
       <div>
         <h3 className="font-heading text-lg font-semibold text-foreground-950">CRICOS register</h3>
         <p className="text-xs text-foreground-500">{record.fetchedAt ? `Last fetched from CRICOS: ${when(record.fetchedAt)}` : "Not fetched from CRICOS yet."}</p>
+        {/* // rule-policy: technical student-course-end 2026-12-15 owner (STUDENT-COURSE-END): display only; no configurable value. */}
+        {calendarCheck?.warning ? <p className="mt-1 flex items-start gap-1 text-xs font-medium text-amber-900" data-testid="cricos-weeks-warning"><i className="ri-error-warning-line" aria-hidden="true" />{calendarCheck.warning}. Course dates follow the CoE calendar (PreReq weeks included); CRICOS weeks are only checked.</p> : null}
       </div>
       {!readOnly ? <div className="flex items-center gap-2 text-xs text-foreground-500">
         {dirty ? <span className="font-semibold text-amber-700">Unsaved changes</span> : null}

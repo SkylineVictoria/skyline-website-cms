@@ -393,10 +393,19 @@ export default function OfferLetterDrawer({ application, onClose, onSent, review
                       const row = courseRowFor(course, n);
                       const title = String(meta._title ?? course["course.name"]?.value ?? `Course ${n + 1}`);
                       const percent = course["fees.discount_percent"]?.value;
+                      // STUDENT-COURSE-END (owner 2026-12-15): CRICOS weeks are a check, never a source: the student's calendar span (first class,
+                      // PreReq included, to the last class) against the course's CRICOS duration.
+                      // rule-policy: technical student-course-end 2026-12-15 owner (STUDENT-COURSE-END): display only; no configurable value.
+                      const calWeeks = typeof meta._calendarWeeks === "number" ? meta._calendarWeeks : null;
+                      const cricosWeeks = typeof meta._cricosWeeks === "number" ? meta._cricosWeeks : null;
+                      // rule-policy: technical student-course-end 2026-12-15 owner (STUDENT-COURSE-END): display only; no configurable value.
+                      const weeksWarning = calWeeks != null && calWeeks !== cricosWeeks ? `Calendar runs ${calWeeks} weeks, CRICOS says ${cricosWeeks ?? "not set"}` : "";
                       return (
                         <li key={row?.id ?? n} className="flex flex-wrap items-center gap-2 rounded-md border border-background-200 bg-background-50 px-2.5 py-2" data-testid="offer-course" data-discount={row?.discountPercent ?? 0}>
                           <div className="min-w-0 flex-1">
                             <p className="truncate text-sm font-medium text-foreground-900">{title}</p>
+                            {/* // rule-policy: technical student-course-end 2026-12-15 owner (STUDENT-COURSE-END): display only; no configurable value. */}
+                            {weeksWarning ? <p className="mt-0.5 flex items-start gap-1 text-xs text-amber-900" data-testid="offer-weeks-warning"><i className="ri-error-warning-line" aria-hidden="true" />{weeksWarning}. The dates follow the calendar; check the course's CRICOS duration.</p> : null}
                             <p className="text-xs text-foreground-600">Total {course["fees.total"]?.value || "not set"}{meta._discount === true ? <span className="ml-1 rounded-full bg-emerald-100 px-1.5 py-0.5 text-2xs font-semibold text-emerald-800" data-testid="offer-course-discount">{percent || `${row?.discountPercent ?? 0}%`} discount</span> : null}</p>
                           </div>
                           {(() => {

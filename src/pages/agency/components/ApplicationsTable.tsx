@@ -11,6 +11,8 @@ import { PortalAuthContext } from "@/pages/agency/lib/portalAuthContext";
 import { actionsFor, currentStatuses, useApplicationStatuses } from "@/lib/applicationStatuses";
 import StatusBadge from "@/components/shared/application-status/StatusBadge";
 import TakeActionMenu from "@/components/shared/application-status/TakeActionMenu";
+import InitialPaymentLine from "@/components/finance/InitialPaymentLine";
+import { initialPaymentGate, initialPaymentLines, type InitialPaymentLine as PaymentLine } from "@/lib/initialFees";
 import Toast from "@/components/shared/application-form/Toast";
 import { useToast } from "@/components/shared/application-form/useToast";
 import SearchableSelect from "@/components/ui/SearchableSelect";
@@ -146,6 +148,14 @@ export default function ApplicationsTable({
   const toast = useToast();
   // Statuses changed here, shown at once and undone if the database refuses the change.
   const [statusOverride, setStatusOverride] = useState<Record<string, string>>({});
+  // INITIAL-PAYMENT-CHOICE (owner 2026-12-15): "Initial payment pending / received" under the status, one call for the rows shown.
+  const [payLines, setPayLines] = useState<Record<string, PaymentLine>>({});
+  const rowIds = rows.map((r) => r.id).join(",");
+  useEffect(() => {
+    let live = true;
+    void initialPaymentLines(rowIds ? rowIds.split(",") : []).then((lines) => { if (live) setPayLines(lines); }, () => undefined);
+    return () => { live = false; };
+  }, [rowIds, retry]);
   // DRAFT-DELETE (owner 2026-11-27): students, agents, business admin agents and SLIT admins delete a draft from the list (drafts
   // only; portal-application-delete checks the caller may edit it). A submitted application is withdrawn instead.
   const canDeleteDrafts = true; // students delete their own drafts too (owner 2026-11-27)
@@ -344,7 +354,13 @@ export default function ApplicationsTable({
                         {row.agentName || <span className="text-foreground-400">Unassigned</span>}
                       </td>
                       <td data-label="Status" className="px-3 py-3">
-                        <StatusBadge status={row.status} />
+                        {/* APPLICATION-STATUS-SELECT (owner 2026-12-15): staff change the status here (the next step, Withdrawn, Inactive). */}
+                        {isStaff ? <TakeActionMenu variant="select" initialPayment={initialPaymentGate(payLines[row.id])}
+                          application={{ id: row.id, status: row.status, reference: row.reference, studentName: row.studentName, studentId: null,
+                            course: row.courses[0] ? { title: row.courses[0].title, code: row.courses[0].code } : null, intake: row.intake }}
+                          onStatus={(next) => setStatusOverride((prev) => ({ ...prev, [row.id]: next }))}
+                          onResult={(message, _ok, action) => toast.show(message, action, action ? 5000 : undefined)} /> : <StatusBadge status={row.status} />}
+                        <InitialPaymentLine line={payLines[row.id]} />
                       </td>
                       <td data-label="Progress" className="px-3 py-3">
                         <div className="flex flex-wrap items-center gap-1">

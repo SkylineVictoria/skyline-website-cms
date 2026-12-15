@@ -25,6 +25,9 @@ import Toast from "@/components/shared/application-form/Toast";
 import { useToast } from "@/components/shared/application-form/useToast";
 import { AgentMetaEditor, ApplicantStatusBanner, OfferDepositCard, OfferLettersList } from "@/pages/agency/components/ApplicationStatusPanels";
 import InitialFeesCard from "@/components/finance/InitialFeesCard";
+import InitialPaymentLine from "@/components/finance/InitialPaymentLine";
+import { initialPaymentGate, initialPaymentLines, type InitialPaymentLine as PaymentLine } from "@/lib/initialFees";
+import { useDataVersion } from "@/lib/liveData";
 import {
   assignApplicationAgent,
   deleteApplicationDocument,
@@ -100,6 +103,17 @@ export default function ApplicationDetailPage() {
   const { handoff, loaded: handoffLoaded, reload: reloadHandoff } = useHandoff(id);
 
   const [application, setApplication] = useState<ApplicationDetail | null>(null);
+  // INITIAL-PAYMENT-CHOICE (owner 2026-12-15): the initial payment line under the status, and the Issue CoE / VoE step it gates.
+  const [payLine, setPayLine] = useState<PaymentLine | null>(null);
+  const dataVersion = useDataVersion();
+  const appIdForLine = application?.id ?? "";
+  const appStatusForLine = application?.status ?? "";
+  useEffect(() => {
+    let live = true;
+    if (!appIdForLine) return undefined;
+    void initialPaymentLines([appIdForLine]).then((lines) => { if (live) setPayLine(lines[appIdForLine] ?? null); }, () => undefined);
+    return () => { live = false; };
+  }, [appIdForLine, appStatusForLine, dataVersion]);
   const [history, setHistory] = useState<StatusHistoryRow[]>([]);
   const [documents, setDocuments] = useState<DocumentRow[]>([]);
   const [agents, setAgents] = useState<AgentOption[]>([]);
@@ -377,7 +391,13 @@ export default function ApplicationDetailPage() {
           <h1 className="min-w-0 font-heading text-xl font-bold text-foreground-950 md:text-2xl">
             {application.studentName || "New application"}
           </h1>
-          <StatusBadge status={application.status} />
+          {/* APPLICATION-STATUS-SELECT (owner 2026-12-15): staff change the status here (the next step, Withdrawn, Inactive); others see the badge. */}
+          {isSlit ? <TakeActionMenu variant="select" initialPayment={initialPaymentGate(payLine ?? undefined)} onStatus={() => undefined} onDone={() => void load()} reviewIssues={reviewIssues}
+            onResult={(message, _ok, action) => toast.show(message, action, action ? 5000 : undefined)}
+            application={{ id: application.id, status: application.status, reference: application.reference, studentName: application.studentName, studentId: application.studentId,
+              course: application.courses[0] ? { title: application.courses[0].title, code: application.courses[0].code } : null, intake: application.intake }} />
+            : <StatusBadge status={application.status} />}
+          <InitialPaymentLine line={payLine ?? undefined} className="" />
           {application.isTest ? (
             <span className="rounded-full bg-accent-100 px-2.5 py-1 text-2xs font-semibold uppercase text-accent-900">Test data</span>
           ) : null}

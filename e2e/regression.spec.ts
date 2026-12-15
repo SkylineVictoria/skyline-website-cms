@@ -2054,7 +2054,7 @@ test("offer signing: the SLIT letter is emailed to the student with a personal l
   expect((await signing({ action: "sign", token, name: "Hima G Patel", agreed: true, signatureKind: "typed", values: {}, documentHash: opened.body.documentHash })).status).toBe(400);
 });
 
-test("initial fees: accepted offer -> unpaid invoice on the application, one email with the pay link, no payment until Pay now; the pay link takes what is due now or more; staff split ($750 first part, $500 minimum) and record $900 by bank transfer; the CoE / VoE gate opens (INITIAL-FEES)", async ({ page, browser }) => {
+test("initial payment: accepted offer -> one email with the pay link; the student picks full (preselected) or a part from $500; staff see one line, the status dropdown waits for $500 before Issue CoE / VoE, record $900 -> Partial", async ({ page, browser }) => {
   activateNotifications();
   const admin = await createAdmin("init-fees");
   const agency = wfAgency("init fees");
@@ -2079,46 +2079,48 @@ test("initial fees: accepted offer -> unpaid invoice on the application, one ema
   expect(feesMail.text).toContain("- Enrolment fee (IF");
   const payPath = feesMail.text.match(/\/pay\/[a-f0-9]{48}/)?.[0] ?? "";
   expect(payPath, "the permanent pay link").not.toBe("");
-  // The applicant's pay link: no sign-in; the full balance, or more than what is due now; less is not offered.
+  // The applicant's pay link: no sign-in; full preselected, or a part from $500; less is not offered.
   const payer = await (await browser.newContext()).newPage();
   await payer.goto(payPath);
   await expect(payer.getByTestId("pay-link-balance")).toHaveText("$1,500.00");
+  await expect(payer.getByTestId("pay-link-full")).toBeChecked();
   await expect(payer.getByTestId("pay-link-pay")).toContainText("$1,500.00");
+  await expect(payer.getByTestId("pay-link-later")).toHaveText("$0.00");
+  await payer.getByTestId("pay-link-part").check();
   await payer.getByTestId("pay-link-amount-input").fill("100");
-  await expect(payer.getByTestId("pay-link-pay"), "less than what is due now cannot be paid").toBeDisabled();
-  await shot(payer, "initial-fees-pay-link");
+  await expect(payer.getByTestId("pay-link-pay"), "less than $500 cannot be paid").toBeDisabled();
+  await payer.getByTestId("pay-link-amount-input").fill("600");
+  await expect(payer.getByTestId("pay-link-pay")).toContainText("$600.00");
+  await expect(payer.getByTestId("pay-link-now")).toHaveText("$600.00");
+  await expect(payer.getByTestId("pay-link-later")).toHaveText("$900.00");
+  await shot(payer, "initial-payment-pay-link");
   expect(sql(`select count(*) from public.payments where application_id = '${id}'`), "still no payment before Pay now").toBe("0");
-  // Staff: the application's Initial fees card.
+  // Staff: one line on the application, the status dropdown and the line under the status.
   await signInThroughTheForm(page, admin.email);
   await expect(page).toHaveURL(/\/admin/);
   await page.goto(`/admin/applications/${id}`);
   const fees = page.getByTestId("initial-fees-card");
-  await expect(fees.getByTestId("initial-fees-state")).toHaveText("To pay");
-  await fees.getByTestId("initial-fees-split-open").click();
-  const split = page.getByTestId("initial-fees-split");
-  await split.getByTestId("initial-fees-amount").fill("400");
-  await split.getByTestId("initial-fees-date").fill(inDays(30));
-  await split.getByTestId("initial-fees-reason").fill("Agent arranged it with SLIT");
-  await split.getByTestId("initial-fees-save").click();
-  await expect(split.getByTestId("initial-fees-error")).toContainText("at least $500.00");
-  await split.getByTestId("initial-fees-amount").fill("750");
-  await split.getByTestId("initial-fees-save").click();
-  await expect(fees.getByTestId("initial-fees-state")).toHaveText("Split: waiting for the first payment");
-  expect(sql(`select (public.initial_fee_gate('${id}')->>'ok')`), "the CoE / VoE gate waits for the first part").toBe("false");
-  await payer.goto(payPath);
-  await expect(payer.getByTestId("pay-link-split")).toContainText("$750.00");
-  await expect(payer.getByTestId("pay-link-pay")).toContainText("$750.00");
-  await fees.getByTestId("initial-fees-record-open").click();
+  await expect(fees.getByTestId("initial-fees-state")).toHaveText("Pending");
+  await expect(page.getByTestId("initial-payment-line").first()).toHaveText("Initial payment pending");
+  await expect(page.getByTestId("status-select").first(), "Issue CoE / VoE is greyed out until $500 is received").toBeVisible();
+  await expect(page.getByTestId("status-select-blocked").first()).toContainText("$500.00");
+  await expect(page.getByTestId("initial-fees-split-open")).toHaveCount(0);
+  expect(sql(`select (public.initial_fee_gate('${id}')->>'ok')`), "the CoE / VoE gate waits for $500").toBe("false");
+  await fees.getByTestId("initial-fees-details").click();
+  const drawer = page.getByTestId("initial-fees-drawer");
+  await drawer.getByTestId("initial-fees-record-open").click();
   const record = page.getByTestId("initial-fees-record");
   await record.getByTestId("initial-fees-amount").fill("900");
   await record.getByTestId("initial-fees-reference").fill("BT-E2E-1");
   await record.getByTestId("initial-fees-save").click();
-  await expect(fees.getByTestId("initial-fees-state")).toHaveText("Split: first part received");
-  await expect(fees.getByTestId("initial-fees-summary")).toContainText("To pay $600.00");
-  await fees.getByTestId("initial-fees-log-toggle").click();
-  await expect(fees.getByTestId("initial-fees-log")).toContainText("Split: first part $750.00");
-  await shot(page, "initial-fees-card");
-  expect(sql(`select (public.initial_fee_gate('${id}')->>'ok')`), "Issue CoE / VoE allowed once the first part is received").toBe("true");
+  await expect(drawer.getByTestId("initial-fees-note")).toContainText("$900.00");
+  await expect(drawer.getByTestId("initial-fees-log")).toContainText("Payment recorded");
+  await shot(page, "initial-payment-drawer");
+  await page.keyboard.press("Escape");
+  await expect(fees.getByTestId("initial-fees-state")).toHaveText("Partial ($900.00 of $1,500.00)");
+  await expect(page.getByTestId("initial-payment-line").first()).toHaveText("Initial payment received · Partial");
+  await expect(page.getByTestId("status-select-blocked")).toHaveCount(0);
+  expect(sql(`select (public.initial_fee_gate('${id}')->>'ok')`), "Issue CoE / VoE allowed once $500 is received").toBe("true");
   await payer.goto(payPath);
   await expect(payer.getByTestId("pay-link-balance")).toHaveText("$600.00");
 });

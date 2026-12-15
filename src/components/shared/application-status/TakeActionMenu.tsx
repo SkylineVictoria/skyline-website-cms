@@ -2,7 +2,7 @@ import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { ConfirmDialog } from "./ActionDrawer";
 import OfferLetterDrawer, { type OfferApplication } from "./OfferLetterDrawer";
-import { FinalBadge, StatusConfigError } from "./StatusBadge";
+import StatusBadge, { FinalBadge, StatusConfigError } from "./StatusBadge";
 import { CoeVoeDrawer, EnrolDialog, ReasonDialog, RecordInductionDrawer, type StatusResult } from "./StatusDialogs";
 import EnrolMailboxDialog from "./EnrolMailboxDialog";
 import ActivateInIntakeDialog from "./ActivateInIntakeDialog";
@@ -14,8 +14,13 @@ import { CcAgent } from "./CcAgent";
 import { sendCc, useCcDefault } from "@/lib/ccAgent";
 import { prepareOfferResend } from "@/lib/offerSigningLayout";
 import { useOverlayRoot } from "@/router/recordDrawerCore";
+import { setStudentStatus } from "@/pages/admin/lib/businessData";
+import { supabase } from "@/pages/admin/lib/supabase";
+import { announceDataChanged } from "@/lib/liveData";
 
-type Variant = "menu" | "row";
+type Variant = "menu" | "row" | "select";
+/** The application's initial payment for the Issue CoE / VoE step (application_initial_payments): greyed out with the reason until it is met. */
+export interface InitialPaymentGate { ok: boolean; reason: string }
 
 /**
  * The staff actions of one application, from the database's transitions for the current status and the user's role
@@ -24,7 +29,7 @@ type Variant = "menu" | "row";
  * offer letter and Issue CoE / VoE open a right-side drawer; Enrol and the moves that need a reason a small dialog; the rest a confirm.
  * After a change the badge updates at once (onStatus) and a toast says so, with Undo for a change made with a reason.
  */
-export default function TakeActionMenu({ application, onStatus, onDone, onResult, variant = "menu", align = "right", size = "sm", reviewIssues = 0 }: {
+export default function TakeActionMenu({ application, onStatus, onDone, onResult, variant = "menu", align = "right", size = "sm", reviewIssues = 0, initialPayment = null }: {
   application: OfferApplication & { status: string };
   /** The status to show now; the previous one again after Undo. */
   onStatus?: (status: string) => void;
@@ -36,6 +41,8 @@ export default function TakeActionMenu({ application, onStatus, onDone, onResult
   size?: "sm" | "md";
   /** Review problems still open (validation errors): Issue offer letter then needs an override note. */
   reviewIssues?: number;
+  /** select: the Issue CoE / VoE step waits for the initial payment (null = no initial fees, nothing to wait for). */
+  initialPayment?: InitialPaymentGate | null;
 }) {
   const overlayRoot = useOverlayRoot();
   const workflow = useApplicationStatuses();
@@ -71,6 +78,32 @@ export default function TakeActionMenu({ application, onStatus, onDone, onResult
   const manual = actions.some(isManual) ? statusMoves(workflow, application.status).filter((a) => a.to !== "active" || a.kind === "induction") : [];
   const [mailbox, setMailbox] = useState(false);
   const dialogApp = { id: application.id, reference: application.reference, studentName: application.studentName };
+  // APPLICATION-STATUS-SELECT (owner 2026-12-15, "like the Students page"): the status as a dropdown that runs actions. Only the next step
+  // in the linear flow (the forward actions to the nearest later status: Issue offer letter / Issue CoE / VoE open their drawers), plus
+  // Withdrawn and Inactive (switch the student off, as on the Students page); no earlier or disabled statuses. Issue CoE / VoE waits,
+  // greyed out with the reason, until the initial payment's minimum is received (the database checks again).
+  // rule-policy: technical application-status-select 2026-12-15 owner (APPLICATION-STATUS-SELECT): status keys and wording only, no configurable value.
+  const [inactive, setInactive] = useState(false);
+  const here = statusInfo(workflow, application.status);
+  const forward = actions.filter((a) => !isManual(a) && a.tone !== "danger" && a.to && statusInfo(workflow, a.to).sort > here.sort);
+  const nextSort = Math.min(...forward.map((a) => statusInfo(workflow, a.to ?? "").sort));
+  const nextSteps = forward.filter((a) => statusInfo(workflow, a.to ?? "").sort === nextSort);
+  const withdraw = actions.find((a) => a.to === "withdrawn" && !isManual(a)) ?? actions.find((a) => a.to === "withdrawn");
+  const blockedReason = (a: StatusAction) => a.kind === "coe" && initialPayment && !initialPayment.ok ? initialPayment.reason : "";
+  const canSwitchOff = workflow.ready && !here.final;
+  const switchOff = async () => {
+    setBusy(true); setError("");
+    try {
+      const { data, error: readError } = await supabase.from("enrollment_applications").select("student_id").eq("id", application.id).maybeSingle();
+      const studentId = application.studentId ?? (data as { student_id?: string | null } | null)?.student_id ?? null;
+      if (readError || !studentId) throw new Error("This application has no student record to switch off.");
+      await setStudentStatus(studentId, "Inactive");
+      announceDataChanged();
+      setInactive(false);
+      onResult?.(`${application.studentName || "The student"} is now Inactive: their applications are locked.`, true); onDone?.();
+    } catch (e) { setError(e instanceof Error ? e.message : "The student could not be switched off."); }
+    finally { setBusy(false); }
+  };
 
   useEffect(() => {
     if (!open) return undefined;
@@ -114,7 +147,8 @@ export default function TakeActionMenu({ application, onStatus, onDone, onResult
 
   if (workflow.error) return <StatusConfigError compact />;
   if (!workflow.ready) return <span className="inline-block h-8 w-20 animate-pulse rounded-lg bg-background-100" aria-label="Loading actions" />;
-  if (!actions.length) {
+  if (variant === "select" && !nextSteps.length && !withdraw && !canSwitchOff) return <StatusBadge status={application.status} />;
+  if (!actions.length && variant !== "select") {
     return statusInfo(workflow, application.status).final ? <FinalBadge />
       : <span className="cursor-default px-2 text-sm text-foreground-400" title="No action available for your role" aria-label="No action available for your role" data-testid="no-action">—</span>;
   }
@@ -197,7 +231,22 @@ export default function TakeActionMenu({ application, onStatus, onDone, onResult
           <i className={`${primary.icon || "ri-arrow-right-line"} text-base leading-none`} aria-hidden="true" />
         </button>
       ) : null}
-      {listed.length || manual.length ? (
+      {variant === "select" ? (
+        <span className="inline-flex flex-col items-start gap-0.5">
+          <select value="" data-testid="status-select" aria-label={`Status: ${here.label}. Choose the next step`}
+            onChange={(e) => { const v = e.target.value; e.target.value = ""; if (v === "__inactive") { setError(""); setInactive(true); return; }
+              const a = [...nextSteps, ...(withdraw ? [withdraw] : [])].find((x) => x.action === v); if (a && !blockedReason(a)) choose(a); }}
+            className="h-8 max-w-[14rem] cursor-pointer rounded-full border px-2.5 text-xs font-medium focus:outline-none focus:ring-2 focus:ring-primary-400/40"
+            style={{ borderColor: here.color ?? "#64748b", color: here.color ?? "#334155", background: "transparent" }}>
+            <option value="" disabled>{here.label}</option>
+            {nextSteps.map((a) => <option key={a.action} value={a.action} disabled={!!blockedReason(a)}>{a.label}{blockedReason(a) ? ` (${blockedReason(a)})` : ""}</option>)}
+            {withdraw ? <option value={withdraw.action}>{statusInfo(workflow, "withdrawn").label}</option> : null}
+            {canSwitchOff ? <option value="__inactive">Inactive (switch off student)</option> : null}
+          </select>
+          {nextSteps.some((a) => blockedReason(a)) ? <span className="text-2xs text-amber-800" data-testid="status-select-blocked">
+            <i className="ri-lock-line mr-0.5" aria-hidden="true" />{nextSteps.map(blockedReason).find(Boolean)}</span> : null}
+        </span>
+      ) : listed.length || manual.length ? (
         variant === "row" ? (
           <button ref={buttonRef} type="button" aria-haspopup="menu" aria-expanded={open} onClick={toggle} data-testid="take-action" title="More actions" aria-label="More actions"
             className="flex h-8 w-8 cursor-pointer items-center justify-center rounded-lg text-foreground-600 transition-colors hover:bg-background-100 hover:text-foreground-900">
@@ -238,6 +287,12 @@ export default function TakeActionMenu({ application, onStatus, onDone, onResult
         </div>
       ), overlayRoot) : null}
 
+      {inactive ? (
+        <ConfirmDialog title="Switch off this student?" confirmLabel="Switch off" tone="danger" busy={busy} onClose={() => { if (!busy) setInactive(false); }} onConfirm={() => void switchOff()}
+          body={`${application.studentName || "The student"} becomes Inactive: all of their applications are locked until the student is switched on again (Students).`}>
+          {error ? <p className="mt-2 text-sm text-red-700" role="alert">{error}</p> : null}
+        </ConfirmDialog>
+      ) : null}
       {active?.kind === "offer_letter" ? (
         <OfferLetterDrawer application={application} reviewIssues={reviewIssues} onClose={close}
           onSent={() => { const to = active.to; setActive(null); if (to) onStatus?.(to); onResult?.("Offer letter sent.", true); onDone?.(); }} />

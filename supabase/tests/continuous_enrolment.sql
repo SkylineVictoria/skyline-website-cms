@@ -140,10 +140,10 @@ begin
  perform pg_temp.chk('prereq-on-demand', 'the student''s PreReq unit row points to the PreReq batch and the run''s dates',
   exists (select 1 from public.lms_unit_students s where s.student_id = sa and s.unit_id = uP and s.batch_id = pq and s.assigned_start_date = v_plan.start_date),
   (select string_agg(coalesce(s.batch_id::text, '-') || '@' || coalesce(s.assigned_start_date::text, '-'), ',') from public.lms_unit_students s where s.student_id = sa and s.unit_id = uP));
- perform pg_temp.chk('prereq-on-demand', 'the student waits in the Regular batch (no Regular unit yet) and the timeline shows Waiting for PreReq result until the unit start',
-  exists (select 1 from public.batch_students s where s.enrolment_id = ea and s.batch_id = rq and s.waiting_prereq and s.archived_at is null)
-  and not exists (select 1 from public.batch_allocations a where a.enrolment_id = ea and a.unit_id = uQ and a.allocation_status = 'active')
-  and exists (select 1 from jsonb_array_elements(public.student_timeline(ea)->'items') i where i->>'kind' = 'waiting' and (i->>'end')::date = t1),
+ perform pg_temp.chk('prereq-on-demand', 'PREREQ-CHAIN: the Regular unit is placed with the PreReq, straight after the run; the Regular batch follows the PreReq batch; no waiting row',
+  not exists (select 1 from public.batch_students w where w.enrolment_id = ea and w.waiting_prereq)
+  and exists (select 1 from public.batch_allocations a join public.intake_batch_units u on u.id = a.batch_id where a.enrolment_id = ea and a.unit_id = uQ and a.allocation_status = 'active' and u.batch_id = rq and u.start_date > v_plan.end_date)
+  and (select prereq_batch_id from public.intake_batches where id = rq) = pq,
   public.student_timeline(ea)::text);
  perform pg_temp.chk('resources-follow-students', 'a join books one trainer and one room for all the run''s classes',
   not exists (select 1 from public.class_sessions where unit_batch_id = v_ub and (soft or room_id is null or trainer_id is null))
@@ -180,19 +180,18 @@ begin
  insert into public.asm_unit_outcomes(student_id, unit_id, outcome, signed_by, signed_role, signed_name, intake_id)
   values (sb, uP, 'C', 'ce000000-0000-0000-0000-0000000000d1', 'admin', 'ZZ OD Admin', iq) returning id into v_o;
  perform public.asm_outcome_apply(v_o, true);
- perform pg_temp.chk('prereq-on-demand', 'Competent without office use does not finish the PreReq (the student keeps waiting)',
-  not public.student_unit_satisfied(sb, cO, uP)
-  and exists (select 1 from public.batch_students s where s.enrolment_id = eb and s.waiting_prereq and s.archived_at is null),
+ perform pg_temp.chk('prereq-on-demand', 'Competent without office use does not finish the PreReq (PREREQ-CHAIN: the Regular units stay placed, no waiting row)',
+  not public.student_unit_satisfied(sb, cO, uP) and not exists (select 1 from public.batch_students w where w.enrolment_id = eb and w.waiting_prereq),
   (select string_agg(status, ',') from public.asm_office_use where outcome_id = v_o));
  update public.asm_office_use set status = 'done', done_at = now() where outcome_id = v_o;
  perform public.prereq_hold_release_for(sb);
- perform pg_temp.chk('prereq-on-demand', 'office use done: the PreReq is finished and the student joins the Regular batch at the next unit start',
+ perform pg_temp.chk('prereq-on-demand', 'office use done: the PreReq is finished; the Regular unit stays at the unit start after the moved PreReq run (PREREQ-CHAIN)',
   public.student_unit_satisfied(sb, cO, uP)
-  and exists (select 1 from public.batch_allocations a join public.intake_batch_units u on u.id = a.batch_id where a.enrolment_id = eb and a.unit_id = uQ and a.allocation_status = 'active' and u.start_date = t1),
+  and exists (select 1 from public.batch_allocations a join public.intake_batch_units u on u.id = a.batch_id where a.enrolment_id = eb and a.unit_id = uQ and a.allocation_status = 'active' and u.start_date = t2),
   (select string_agg(a.unit_id || '@' || u.start_date, ',') from public.batch_allocations a join public.intake_batch_units u on u.id = a.batch_id where a.enrolment_id = eb and a.allocation_status = 'active'));
 
- -- a leave releases: student A leaves the run, nobody is left in it
- update public.batch_allocations set allocation_status = 'released', released_at = now(), allocation_reason = 'OD test: left' where enrolment_id = ea and batch_id = v_ub and allocation_status = 'active';
+ -- a leave releases: student A leaves the run, nobody is left in it (PREREQ-CHAIN: leaving the PreReq batch takes the Regular batch with it)
+ perform public.cohort_remove_member(pq, ea, 'OD test: left');
  perform public.batch_soft_sync(pq);
  perform pg_temp.chk('no-sharing', 'when the last student leaves, the block keeps its room and trainer (NO-SHARING: busy means busy)',
   exists (select 1 from public.class_sessions where unit_batch_id = v_ub and session_date >= v_today)
@@ -274,9 +273,10 @@ begin
  ea := (s->>'enrolmentId')::uuid;
  select a.batch_id into v_ub from public.batch_allocations a where a.enrolment_id = ea and a.unit_id = uP and a.allocation_status = 'active';
  perform public.batch_soft_sync(pp);
- perform pg_temp.chk('placement-dialog', 'saved: the run is made, the student is in it, waits for the Regular start chosen, and the PreReq row points to the PreReq batch',
+ perform pg_temp.chk('placement-dialog', 'saved: the run is made, the student is in it, the Regular units are placed from the Regular start chosen (PREREQ-CHAIN), and the PreReq row points to the PreReq batch',
   (select start_date = (p->'prereq'->>'start')::date and end_date = (p->'prereq'->>'end')::date from public.intake_batch_units where id = v_ub)
-  and exists (select 1 from public.batch_students m where m.enrolment_id = ea and m.batch_id = rp and m.waiting_prereq and m.regular_from = t1 and m.archived_at is null)
+  and exists (select 1 from public.batch_allocations a join public.intake_batch_units x on x.id = a.batch_id where a.enrolment_id = ea and x.batch_id = rp and x.start_date = t1 and a.allocation_status = 'active')
+  and (select prereq_batch_id from public.intake_batches where id = rp) = pp and not exists (select 1 from public.batch_students w where w.enrolment_id = ea and w.waiting_prereq)
   and exists (select 1 from public.lms_unit_students u where u.student_id = sa and u.unit_id = uP and u.batch_id = pp)
   and exists (select 1 from public.lms_audit_log l where l.action = 'placement_saved' and l.entity_id = ea::text), s::text);
  perform pg_temp.chk('placement-dialog', 'the room and trainer chosen in the dialog are booked for the run''s classes and kept by the automatic assigner',
@@ -318,9 +318,10 @@ begin
  -- reopened from the student page: student B's PreReq moves to the new dates, the Regular start moves on
  s := public.placement_save(gp, sb, v_start, null, rp, pp, null, null, null, null, 'PL test: later dates');
  select a.batch_id into v_ub2 from public.batch_allocations a where a.enrolment_id = eb and a.unit_id = uP and a.allocation_status = 'active';
- perform pg_temp.chk('placement-dialog', 'reopened: the student''s PreReq moves to the run from the new start and waits for the following unit start',
+ perform pg_temp.chk('placement-dialog', 'reopened: the student''s PreReq moves to the run from the new start and the Regular units start at the following unit start (PREREQ-CHAIN)',
   s->>'mode' = 'change' and v_ub2 <> v_ub and (select start_date >= v_start and end_date >= t1 from public.intake_batch_units where id = v_ub2)
-  and exists (select 1 from public.batch_students m where m.enrolment_id = eb and m.waiting_prereq and m.regular_from = t2 and m.archived_at is null)
+  and exists (select 1 from public.batch_allocations a join public.intake_batch_units x on x.id = a.batch_id where a.enrolment_id = eb and x.batch_id = rp and x.start_date = t2 and a.allocation_status = 'active')
+  and not exists (select 1 from public.batch_allocations a join public.intake_batch_units x on x.id = a.batch_id where a.enrolment_id = eb and x.batch_id = rp and x.start_date < t2 and a.allocation_status = 'active')
   and exists (select 1 from public.batch_allocations a where a.enrolment_id = ea and a.batch_id = v_ub and a.allocation_status = 'active'), s::text);
  -- reopened for a student already in the Regular units (not waiting): the start unit moves to a later unit start, not yet locked
  update public.batch_students set waiting_prereq = false where enrolment_id = ea and unit_id is null and archived_at is null;
@@ -873,19 +874,19 @@ begin
   -- BATCH-FULL-PREREQ-HOLD / PREREQ-FIRST-ON-START (20261207310000 / 20261209010000): with the PreReq not finished the student waits in the
   -- Regular batch (no seat, no Regular class); the Regular units are placed once the PreReq is done. (The screen's placement_save stores
   -- the chosen Regular start on the waiting place; intake_enrol_student alone does not.)
-  perform pg_temp.chk('intake-enrol', 'PreReq first: the Regular unit waits in the Regular batch (no Regular class yet)',
-   (res->>'waitingPrereq')::boolean
-   and not exists (select 1 from public.batch_allocations a where a.enrolment_id = ev and a.allocation_status = 'active' and a.unit_id = bq)
-   and exists (select 1 from public.batch_students m where m.enrolment_id = ev and m.batch_id = rv and m.waiting_prereq and m.archived_at is null),
+  perform pg_temp.chk('intake-enrol', 'PREREQ-CHAIN: the Regular unit is placed in the Regular batch with the PreReq, from the chosen Regular start; no waiting row',
+   not coalesce((res->>'waitingPrereq')::boolean, false) and not exists (select 1 from public.batch_students w where w.enrolment_id = ev and w.waiting_prereq)
+   and exists (select 1 from public.batch_allocations a join public.intake_batch_units u on u.id = a.batch_id where a.enrolment_id = ev and a.allocation_status = 'active' and a.unit_id = bq and u.batch_id = rv and u.start_date >= base + 60)
+   and (select prereq_batch_id from public.intake_batches where id = rv) is not null,
    (select string_agg(m.batch_id || ' waiting ' || m.waiting_prereq || ' from ' || coalesce(m.regular_from::text, '-'), '; ') from public.batch_students m where m.enrolment_id = ev and m.archived_at is null));
   -- the first starts: each unit once, in its first run from the chosen start (not moved on to a later cycle's run)
   perform set_config('rto.carry_over_planning', '', true);
   res := public.intake_enrol_student(gv, sx2, base + 20, base);
   perform set_config('rto.carry_over_planning', 'on', true);
-  perform pg_temp.chk('intake-enrol', 'the first PreReq start is kept (placed once, in its first run); the Regular units wait (PreReq first)',
+  perform pg_temp.chk('intake-enrol', 'the first PreReq start is kept (placed once, in its first run); the Regular unit follows it (PREREQ-CHAIN)',
    (select string_agg(a.unit_id || '@' || (u.start_date - base), ',' order by u.start_date) from public.batch_allocations a join public.intake_batch_units u on u.id = a.batch_id
-     where a.enrolment_id = (res->>'enrolmentId')::uuid and a.allocation_status = 'active') = bp || '@0'
-   and exists (select 1 from public.batch_students m where m.enrolment_id = (res->>'enrolmentId')::uuid and m.waiting_prereq and m.archived_at is null),
+     where a.enrolment_id = (res->>'enrolmentId')::uuid and a.allocation_status = 'active') = bp || '@0,' || bq || '@20'
+   and not exists (select 1 from public.batch_students w where w.enrolment_id = (res->>'enrolmentId')::uuid and w.waiting_prereq),
    (select string_agg(a.unit_id || '@' || (u.start_date - base), ',' order by u.start_date) from public.batch_allocations a join public.intake_batch_units u on u.id = a.batch_id
      where a.enrolment_id = (res->>'enrolmentId')::uuid and a.allocation_status = 'active'));
   -- ENROL-SETS-ACTIVE (owner 2026-12-05): after Enrol in batch the screen sets the student's draft application to Active (Set to Active move, Admin)
@@ -929,8 +930,8 @@ begin
     o3::text || ' ' || (select course_start_date::text from public.intake_enrolments where id = ea));
    v_alloc := (select string_agg(a.unit_id || '@' || (u.start_date - base), ',' order by u.start_date) from public.batch_allocations a join public.intake_batch_units u on u.id = a.batch_id
                 where a.enrolment_id = ea and a.allocation_status = 'active');
-   perform pg_temp.chk('ax-start', 'the placement is unchanged: the PreReq from its chosen start, the Regular units waiting (PreReq first)',
-    v_alloc = bp || '@0' and exists (select 1 from public.batch_students m where m.enrolment_id = ea and m.waiting_prereq and m.archived_at is null), v_alloc);
+   perform pg_temp.chk('ax-start', 'the placement is unchanged: the PreReq from its chosen start, the Regular unit straight after it (PREREQ-CHAIN)',
+    v_alloc = bp || '@0,' || bq || '@20' and not exists (select 1 from public.batch_students w where w.enrolment_id = ea and w.waiting_prereq), v_alloc);
    perform pg_temp.chk('ax-start', 'the aXcelerate link (its old Qualification gone) now points at the new Qualification',
     (select target_id from public.axcelerate_links where id = al) = ea::text);
    insert into public.axcelerate_import_runs(connection_id, mode, entities, status) values (v_conn3, 'page', array['qualification'], 'done') returning id into v_run3;
@@ -1065,8 +1066,8 @@ begin
   declare rv2 uuid; rv3 uuid; pv2 uuid; sp uuid; ep uuid; lst jsonb; r2 jsonb; begin
    insert into public.intake_batches(intake_id, code, name, course_id, cohort_type, calendar, status, start_date, parallel_of)
     values (iv, 'ZZV-2', 'ZZ CE B VoE second', cB, 'regular', 'voe', 'planned', base, rv) returning id into rv2;
-   insert into public.intake_batches(intake_id, code, name, course_id, cohort_type, calendar, status, start_date, parallel_of)
-    values (iv, 'ZZV-3', 'ZZ CE B VoE third', cB, 'regular', 'voe', 'planned', base, rv) returning id into rv3;
+   insert into public.intake_batches(intake_id, code, name, course_id, cohort_type, calendar, status, start_date, parallel_of, prereq_batch_id) -- PREREQ-CHAIN: follows the PreReq batch
+    values (iv, 'ZZV-3', 'ZZ CE B VoE third', cB, 'regular', 'voe', 'planned', base, rv, pv) returning id into rv3;
    insert into public.intake_batches(intake_id, code, name, course_id, cohort_type, calendar, status, start_date, parallel_of)
     values (iv, 'ZZP-2', 'ZZ CE B PreReq second', cB, 'prerequisite', 'voe', 'planned', base, pv) returning id into pv2;
    insert into public.intake_batch_units(batch_id, unit_id, batch_type, course_id, start_date, end_date, capacity, cycle)
@@ -1092,11 +1093,11 @@ begin
    r2 := public.intake_enrol_student(gv, sp, base + 20, base, null, rv2, pv2);
    perform set_config('rto.carry_over_planning', 'on', true);
    ep := (r2->>'enrolmentId')::uuid;
-   perform pg_temp.chk('enrol-pick-batch', 'the picked Regular batch is the home batch (waiting, PreReq first), the picked PreReq batch holds the PreReq units',
+   perform pg_temp.chk('enrol-pick-batch', 'the picked Regular batch is the home batch, the picked PreReq batch holds the PreReq units, the Regular units follow (PREREQ-CHAIN)',
     (select home_cohort_id from public.intake_enrolments where id = ep) = rv2
     and exists (select 1 from public.batch_allocations a join public.intake_batch_units u on u.id = a.batch_id where a.enrolment_id = ep and a.allocation_status = 'active' and u.batch_id = pv2)
-    and exists (select 1 from public.batch_students m where m.enrolment_id = ep and m.batch_id = rv2 and m.waiting_prereq and m.archived_at is null)
-    and not exists (select 1 from public.batch_allocations a join public.intake_batch_units u on u.id = a.batch_id where a.enrolment_id = ep and a.allocation_status = 'active' and u.batch_id = rv2), r2::text);
+    and not exists (select 1 from public.batch_students w where w.enrolment_id = ep and w.waiting_prereq) and (select prereq_batch_id from public.intake_batches where id = rv2) = pv2
+    and exists (select 1 from public.batch_allocations a join public.intake_batch_units u on u.id = a.batch_id where a.enrolment_id = ep and a.allocation_status = 'active' and u.batch_id = rv2), r2::text);
    perform pg_temp.chk('enrol-pick-batch', 'one whole Regular and one whole PreReq batch row (the intake''s default batch row was closed as a move)',
     (select count(*) from public.batch_students s join public.intake_batches b on b.id = s.batch_id where s.enrolment_id = ep and s.unit_id is null and s.archived_at is null and s.left_on is null and b.cohort_type = 'regular') = 1
     and (select count(*) from public.batch_students s join public.intake_batches b on b.id = s.batch_id where s.enrolment_id = ep and s.unit_id is null and s.archived_at is null and s.left_on is null and b.cohort_type = 'prerequisite') = 1,
@@ -1179,20 +1180,20 @@ begin
    perform set_config('request.jwt.claims', json_build_object('sub', gen_random_uuid(), 'role', 'authenticated')::text, true);
    update public.intake_enrolments set status = 'active' where id = epf;
    perform set_config('request.jwt.claims', coalesce(t, ''), true);
-   perform pg_temp.chk('prereq-first', 'it starts in the PreReq batch, the Regular batch is a waiting place (its home batch)',
-    exists (select 1 from public.batch_students s where s.enrolment_id = epf and s.batch_id = pv and s.role = 'add_on' and not s.waiting_prereq and s.archived_at is null)
+   perform pg_temp.chk('prereq-first', 'it starts in the PreReq batch with the Regular batch that follows it as its home batch (PREREQ-CHAIN: no waiting row)',
+    exists (select 1 from public.batch_students s where s.enrolment_id = epf and s.batch_id = pv and s.role = 'add_on' and s.archived_at is null)
     and exists (select 1 from public.batch_students s join public.intake_batches b on b.id = s.batch_id where s.enrolment_id = epf and b.cohort_type = 'regular'
-                 and s.waiting_prereq and s.archived_at is null and b.id = (select home_cohort_id from public.intake_enrolments where id = epf))
-    and not exists (select 1 from public.batch_students s join public.intake_batches b on b.id = s.batch_id where s.enrolment_id = epf and b.cohort_type = 'regular'
-                     and not s.waiting_prereq and s.archived_at is null),
+                 and s.archived_at is null and b.id = (select home_cohort_id from public.intake_enrolments where id = epf) and b.prereq_batch_id = pv)
+    and not exists (select 1 from public.batch_students w where w.enrolment_id = epf and w.waiting_prereq),
     (select string_agg(b.code || ':' || s.role || ':' || s.waiting_prereq::text, ',') from public.batch_students s join public.intake_batches b on b.id = s.batch_id where s.enrolment_id = epf and s.archived_at is null));
    perform pg_temp.chk('prereq-first', 'the PreReq unit is placed in the PreReq batch; the Regular unit given on confirmation is released',
     exists (select 1 from public.batch_allocations a join public.intake_batch_units u on u.id = a.batch_id where a.enrolment_id = epf and a.unit_id = bp and u.batch_id = pv and a.allocation_status = 'active')
     and (select allocation_status || '|' || allocation_reason from public.batch_allocations where enrolment_id = epf and batch_id = v_q) like 'released|Released: PreReq first%',
     (select string_agg(unit_id || ':' || allocation_status, ',') from public.batch_allocations where enrolment_id = epf));
-   perform pg_temp.chk('prereq-first', 'while waiting the student is in no Regular class (the waiting place gives no unit batch)',
-    public.enrolment_unit_batch(epf, bq) is distinct from rv and not public.enrolment_in_session(epf, rv, bq) and not public.enrolment_in_session(epf, rv, null)
-    and public.enrolment_unit_batch(epf, bp) = pv, coalesce(public.enrolment_unit_batch(epf, bq)::text, '-') || ' rv ' || rv::text || ' pv ' || pv::text);
+   perform pg_temp.chk('prereq-first', 'PREREQ-CHAIN: the Regular unit is placed again in the Regular batch, after the PreReq run',
+    public.enrolment_unit_batch(epf, bp) = pv and public.prereq_chain_problem(epf) is null
+    and exists (select 1 from public.batch_allocations a join public.intake_batch_units u on u.id = a.batch_id join public.intake_batch_units p on p.batch_id = pv and p.unit_id = bp
+                 where a.enrolment_id = epf and a.unit_id = bq and a.allocation_status = 'active' and u.start_date > p.end_date), coalesce(public.enrolment_unit_batch(epf, bq)::text, '-') || ' rv ' || rv::text || ' pv ' || pv::text);
    update public.intake_batches set sort = v_sort where id = rv;
   exception when others then perform pg_temp.chk('prereq-first', 'scenario ran', false, sqlerrm);
   end;
@@ -1249,6 +1250,7 @@ begin
  update public.cms_course_units set prerequisite_ids = array[a1] where id = a2;
  perform pg_temp.chk('prereq-only-prereq', 'a unit that becomes a prerequisite leaves the CoE master', (select array_agg(unit_id) from public.course_coe_units where course_id = cA) = array[a2],
   (select string_agg(unit_id, ',') from public.course_coe_units where course_id = cA));
+ update public.cms_course_units set prerequisite_ids = '{}' where id = a2; -- PREREQ-CHAIN: cA's students were placed as a course without PreReq units; it stays one
  -- PREREQ-ROLLING (20261201250000): the PreReq master runs the prerequisite units run after run on the start's weekday (not once per
  -- master cycle), and a PreReq batch takes only runs from today.
  declare v_starts date[]; gq uuid; iq uuid; pq uuid; v_fill jsonb; begin
@@ -1371,6 +1373,10 @@ begin
   perform pg_temp.chk('attendance-views', 'the student sees their own mark (late counts as attended), the next class and the PreReq unit',
    (v_me->'counts'->>'late')::int = 1 and (v_me->'counts'->>'classes')::int = 1 and (v_me->'next'->>'date')::date between v_today and v_today + 1
    and v_me->'units'->0->>'type' = 'prerequisite' and (v_me->'units'->0->>'attended')::int = 1 and v_me->'units'->0->'classes'->0->>'mark' = 'late', left(v_me::text, 300));
+  perform set_config('request.jwt.claims', '', true);
+  -- PREREQ-CHAIN: the attendance fixture moved the PreReq unit by hand (no Regular unit after it); take the student out of the chain again
+  perform set_config('request.jwt.claims', json_build_object('sub', 'ce000000-0000-0000-0000-0000000000a1', 'role', 'authenticated')::text, true);
+  perform public.cohort_remove_member(pa, ea, 'attendance test done');
   perform set_config('request.jwt.claims', '', true);
   -- CATCH-UP-EDIT (owner 2026-12-02): a catch-up unit's dates and weekly classes change; held classes stay, the new ones follow the week
   declare kc uuid; uc uuid; wd int := extract(isodow from v_today + 2)::int; v_wk jsonb; v_held uuid; v_exp int; v_e text; v_end date; begin
@@ -2917,8 +2923,10 @@ begin
   s->'batchesMade' ? 'prerequisite' and (select room_id = v_r2 and default_trainer_id = tr2 from public.intake_batches where id = bP)
   and exists (select 1 from public.lms_unit_students u where u.student_id = sa and u.unit_id = uP and u.batch_id = bP)
   and not exists (select 1 from public.class_sessions c where c.batch_id = bP and c.status <> 'cancelled' and c.room_id is null));
- perform pg_temp.chk('batch-at-first-student', 'the student waits for the PreReq before the regular units',
-  exists (select 1 from public.batch_students m join public.intake_enrolments e on e.id = m.enrolment_id where e.student_id = sa and m.batch_id = bF and m.waiting_prereq and m.archived_at is null));
+ perform pg_temp.chk('batch-at-first-student', 'PREREQ-CHAIN: the Regular units are placed after the PreReq, the Regular batch follows the PreReq batch, no waiting row',
+  exists (select 1 from public.batch_students m join public.intake_enrolments e on e.id = m.enrolment_id where e.student_id = sa and m.batch_id = bF and not m.waiting_prereq and m.archived_at is null)
+  and (select prereq_batch_id from public.intake_batches where id = bF) = bP
+  and (select public.prereq_chain_problem(e.id) is null from public.intake_enrolments e where e.student_id = sa and e.archived_at is null limit 1));
  perform pg_temp.chk('batch-at-first-student', 'both new batches hold the student, as the no-empty-batch guard needs at commit',
   exists (select 1 from public.batch_students m where m.batch_id = bF and m.archived_at is null)
   and (exists (select 1 from public.batch_students m where m.batch_id = bP and m.archived_at is null)
@@ -3048,7 +3056,7 @@ end $baf$;
 
 -- BATCH-CHANGE-STUDENT (owner 2026-12-06, 20261206060000): an Admin moves a student to another batch of the same kind, course and calendar.
 do $bc$ declare d text; begin
- d := pg_get_functiondef('public.batch_change_student(uuid,uuid,uuid,text)'::regprocedure);
+ d := pg_get_functiondef('public.batch_change_student(uuid,uuid,uuid,text)'::regprocedure) || pg_get_functiondef('public.batch_change_student_core(uuid,uuid,uuid,text)'::regprocedure); -- OFF-BATCH-KEEPS-ROOMS split it
  perform pg_temp.chk('batch-change', 'batch_change_student is security definer and admin only',
   (select prosecdef from pg_proc where oid = 'public.batch_change_student(uuid,uuid,uuid,text)'::regprocedure) and d like '%if not public.batch_admin() then%');
  perform pg_temp.chk('batch-change', 'a reason is required', d like '%Give a reason for the change of batch.%');
@@ -4370,6 +4378,7 @@ begin
   and (select sum(extract(epoch from (c.end_time - c.start_time)) / 3600.0) from public.class_sessions c where c.batch_id = pq and c.unit_id = v3) = 20
   and not exists (select 1 from public.class_sessions c where c.batch_id = pq and c.unit_id = v3 and c.session_date > v_m + 13), coalesce(v_txt, 'no backups'));
  perform set_config('request.jwt.claims', '', true);
+ update public.intake_batches set archived_at = now() where id = pq; -- PREREQ-CHAIN: a scheduling fixture with no Regular batch after it; a PreReq batch is never left on its own
 exception when others then perform pg_temp.chk('unit-week-hours', 'scenario ran', false, sqlerrm);
 end $uwh$;
 
@@ -4505,6 +4514,99 @@ begin
 exception when others then perform pg_temp.chk('system-tick', 'scenario ran', false, sqlerrm);
 end $stk$;
 
+-- PREREQ-CHAIN (owner 2026-12-15, 20261215250000): a PreReq batch is never on its own: it comes with the Regular batch that follows it.
+-- Last scenario of the suite (its first check flushes the deferred guard for every scenario above). On the PLACEMENT-DIALOG fixtures (ZZPLR follows ZZPLP): a successful placement makes the full chain; PreReq only, Regular only and a
+-- move that breaks the chain are refused when the transaction commits (the deferred guard, made immediate here); waiting_prereq never stays.
+do $pc$
+declare
+ v_today date := public.course_intake_today(); rp uuid; pp uuid; pp2 uuid; gp uuid; sc uuid; ec uuid; v_app uuid; v_ag uuid; s jsonb; t text; v_pre_end date; v_ctx text;
+begin
+ perform set_config('rto.carry_over_planning', 'on', true);
+ select id, group_id into rp, gp from public.intake_batches where code = 'ZZPLR'; select id into pp from public.intake_batches where code = 'ZZPLP';
+ select id into v_ag from public.agencies where code = 'ZZPL';
+ begin set constraints zz_prereq_chain immediate; t := 'ok'; exception when others then t := sqlerrm || ' || all: ' || coalesce((select string_agg(x.problem, ' / ') from public.prereq_chain_problems() x), '-'); end;
+ set constraints zz_prereq_chain deferred;
+ perform pg_temp.chk('prereq-chain', 'every placement made by the scenarios above keeps the chain (the deferred guard passes)', t = 'ok', t);
+ sc := pg_temp.mk_student(v_ag, 'ZZ PL Student C');
+ update public.enrollment_students set details = details || '{"study_reason": "01"}', residency_status = 'international' where id = sc;
+ perform set_config('request.jwt.claims', '', true);
+ insert into public.enrollment_applications(agency_id, student_id) values (v_ag, sc) returning id into v_app;
+ insert into public.enrollment_application_courses(application_id, course_id) values (v_app, (select course_id from public.cohort_groups where id = gp));
+ perform set_config('request.jwt.claims', json_build_object('sub', 'ce000000-0000-0000-0000-0000000000e1', 'role', 'authenticated')::text, true);
+
+ -- 1. a placement makes the full chain in one step
+ s := public.placement_save(gp, sc, null, null, rp, pp, null, null, null, null, 'PC test');
+ ec := (s->>'enrolmentId')::uuid;
+ begin set constraints zz_prereq_chain immediate; t := 'ok'; exception when others then t := sqlerrm; end;
+ set constraints zz_prereq_chain deferred;
+ select max(u.end_date) into v_pre_end from public.batch_allocations a join public.intake_batch_units u on u.id = a.batch_id where a.enrolment_id = ec and u.batch_id = pp and a.allocation_status = 'active';
+ perform pg_temp.chk('prereq-chain', 'a placement makes the full chain: PreReq batch, the Regular batch that follows it as home, the Regular units straight after the PreReq',
+  t = 'ok' and v_pre_end is not null and public.prereq_chain_problem(ec) is null
+  and exists (select 1 from public.batch_students m where m.enrolment_id = ec and m.batch_id = pp and m.archived_at is null and m.unit_id is null)
+  and (select home_cohort_id from public.intake_enrolments where id = ec) = rp and (select prereq_batch_id from public.intake_batches where id = rp) = pp
+  and (select min(u.start_date) from public.batch_allocations a join public.intake_batch_units u on u.id = a.batch_id where a.enrolment_id = ec and u.batch_id = rp and a.allocation_status = 'active') > v_pre_end
+  and not exists (select 1 from public.batch_students m where m.enrolment_id = ec and m.waiting_prereq), coalesce(t, '') || ' ' || s::text);
+
+ -- 2. PreReq only: the Regular batch and its units taken away
+ begin
+  update public.batch_students set archived_at = now(), archive_reason = 'PC test' where enrolment_id = ec and batch_id = rp and archived_at is null;
+  update public.batch_allocations a set allocation_status = 'released', released_at = now(), allocation_reason = 'PC test'
+   from public.intake_batch_units u where u.id = a.batch_id and u.batch_id = rp and a.enrolment_id = ec and a.allocation_status = 'active';
+  set constraints zz_prereq_chain immediate; t := 'accepted';
+  raise exception 'PC-UNDO';
+ exception when others then if sqlerrm <> 'PC-UNDO' then t := sqlerrm; end if; end;
+ set constraints zz_prereq_chain deferred;
+ perform pg_temp.chk('prereq-chain', 'a PreReq-only placement is refused (23514)', t like '%is in ZZ PL PreReq without the Regular batch that follows it%', t);
+
+ -- 3. Regular only: the PreReq batch and its units taken away (the PreReq is not done)
+ begin
+  update public.batch_students set archived_at = now(), archive_reason = 'PC test' where enrolment_id = ec and batch_id = pp and archived_at is null;
+  update public.batch_allocations a set allocation_status = 'released', released_at = now(), allocation_reason = 'PC test'
+   from public.intake_batch_units u where u.id = a.batch_id and u.batch_id = pp and a.enrolment_id = ec and a.allocation_status = 'active';
+  set constraints zz_prereq_chain immediate; t := 'accepted';
+  raise exception 'PC-UNDO';
+ exception when others then if sqlerrm <> 'PC-UNDO' then t := sqlerrm; end if; end;
+ set constraints zz_prereq_chain deferred;
+ perform pg_temp.chk('prereq-chain', 'a Regular-only placement (course with a PreReq) is refused (23514)', t like '%is in ZZ PL Regular without its PreReq batch%', t);
+ begin
+  perform public.cohort_add_member(rp, ec, 'home', null, 'PC test'); -- already home: a system placement carries on
+  t := 'accepted';
+ exception when others then t := sqlerrm; end;
+
+ -- 4. a move that breaks the chain: the Regular batch made to follow another PreReq batch; a PreReq move with no Regular batch after it
+ perform set_config('lms.master_sync', 'on', true);
+ insert into public.intake_batches(intake_id, code, name, course_id, cohort_type, calendar, parallel_of, status, start_date, is_active)
+  select intake_id, 'ZZPLP2', 'ZZ PL PreReq 2', course_id, 'prerequisite', calendar, pp, 'planned', start_date, true from public.intake_batches where id = pp returning id into pp2;
+ insert into public.intake_batch_units(batch_id, unit_id, batch_type, course_id, start_date, end_date, capacity, cycle)
+  select pp2, u.unit_id, 'prerequisite', u.course_id, u.start_date, u.end_date, 10, u.cycle from public.batch_allocations a join public.intake_batch_units u on u.id = a.batch_id
+   where a.enrolment_id = ec and u.batch_id = pp and a.allocation_status = 'active';
+ perform set_config('lms.master_sync', '', true);
+ begin
+  update public.intake_batches set prereq_batch_id = pp2 where id = rp;
+  set constraints zz_prereq_chain immediate; t := 'accepted';
+  raise exception 'PC-UNDO';
+ exception when others then if sqlerrm <> 'PC-UNDO' then t := sqlerrm; end if; end;
+ set constraints zz_prereq_chain deferred;
+ perform pg_temp.chk('prereq-chain', 'a change that leaves the student''s Regular batch following another PreReq batch is refused (23514)',
+  t like '%ZZ PL Regular follows ZZ PL PreReq 2, but%does ZZ PL PreReq: move the whole chain%', t);
+ begin perform public.batch_change_student(ec, pp, pp2, 'PC test'); t := 'accepted'; exception when others then t := sqlerrm; end;
+ perform pg_temp.chk('prereq-chain', 'a PreReq move with no Regular batch following the new PreReq batch is refused with the reason',
+  t like 'No Regular batch follows ZZ PL PreReq 2 with the student''s Regular units ahead%', t);
+ begin
+  update public.batch_students set waiting_prereq = true where enrolment_id = ec and batch_id = rp and archived_at is null;
+  t := (select string_agg(waiting_prereq::text, ',') from public.batch_students where enrolment_id = ec and archived_at is null);
+ exception when others then t := sqlerrm; end;
+ perform pg_temp.chk('prereq-chain', 'waiting_prereq never stays set', t = 'false,false', t);
+ perform pg_temp.chk('prereq-chain', 'the guard runs for every placement path and browsers cannot call the chain helpers',
+  (select count(*) from pg_trigger where tgname = 'zz_prereq_chain' and tgdeferrable and tginitdeferred) = 4
+  and not has_function_privilege('authenticated', 'public.prereq_chain_fill(uuid)', 'execute') and not has_function_privilege('anon', 'public.prereq_chain_problems()', 'execute'));
+ update public.intake_batch_units set status = 'cancelled' where batch_id = pp2;
+ update public.intake_batches set archived_at = now() where id = pp2;
+ perform set_config('request.jwt.claims', '', true);
+exception when others then
+ get stacked diagnostics v_ctx = pg_exception_context;
+ perform pg_temp.chk('prereq-chain', 'scenario ran', false, sqlerrm || ' / ' || left(v_ctx, 400));
+end $pc$;
 do $report$ begin if current_setting('skyline.suite_report', true) = 'raise' then
   raise exception 'SUITE passed=% failed=% :: %', (select count(*) filter (where ok) from ce_results), (select count(*) filter (where not ok) from ce_results),
    (select coalesce(string_agg(scenario || ':' || name || coalesce(' [' || detail || ']', ''), ' | ' order by n) filter (where not ok), 'none') from ce_results);

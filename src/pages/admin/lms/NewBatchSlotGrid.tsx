@@ -296,8 +296,10 @@ export default function NewBatchSlotGrid({ courseId, side, week, onChange, onSta
         const chosen = (kind === "t" ? tPick : rPick)[k] === r.id;
         if (kind === "r" && !fits(r, dayKind[d + 1] ?? "theory")) return <td key={d} className="p-0.5"><span title={dayKind[d + 1] === "practical" ? "Not a practical room" : "A practical room: set the day to Practical"}
           className="flex h-7 items-center justify-center rounded-md bg-background-100 text-[10px] text-foreground-400">{dayKind[d + 1] === "practical" ? "Theory" : "Practical"}</span></td>;
+        // BUSY-GREY (owner 2026-12-15: "make it look grayed out ... red cancel too hard color"): a busy box is a soft grey ✕ (tap still says why).
+        // rule-policy: technical busy-grey 2026-12-15 owner (BUSY-GREY): colour only; no configurable value.
         if (!r.free) return <td key={d} className={`p-0.5 ${on ? "bg-emerald-50" : ""}`}><button type="button" onClick={() => setWhy(`${name}, ${DAYS[d]} ${label(pp)}: ${r.why ?? "busy at this time"}`)} title={r.why ?? "Busy"}
-          aria-label={`${name} ${DAYS[d]} busy`} data-testid={`${testId}-cell`} className="flex h-7 w-full items-center justify-center rounded-md bg-red-600 text-base font-bold text-white">
+          aria-label={`${name} ${DAYS[d]} busy`} data-testid={`${testId}-cell`} className="flex h-7 w-full items-center justify-center rounded-md border border-background-200 bg-background-100 text-base text-foreground-300 hover:text-foreground-500">
           <i className="ri-close-line" aria-hidden="true" /></button></td>;
         // ONE-PER-BLOCK (owner 2026-12-14: "once u click boxes dont allow other boxes of trainers to be clicked"): once a block has its
         // trainer (or room), the other trainers' (rooms') boxes for that block are greyed out until the pick is tapped again to drop it.
@@ -397,7 +399,7 @@ export default function NewBatchSlotGrid({ courseId, side, week, onChange, onSta
         <p className="mt-2 flex flex-wrap items-center gap-x-3 gap-y-1 text-[11px] text-foreground-600">
           <span><i className="ri-check-line rounded bg-emerald-600 px-0.5 text-white" aria-hidden="true" /> free: tap to pick</span>
           <span><i className="ri-checkbox-circle-fill rounded bg-primary-600 px-0.5 text-white" aria-hidden="true" /> picked (tap again to drop)</span>
-          <span><i className="ri-close-line rounded bg-red-600 px-0.5 text-white" aria-hidden="true" /> busy (tap to see why)</span></p>
+          <span><i className="ri-close-line rounded border border-background-200 bg-background-100 px-0.5 text-foreground-400" aria-hidden="true" /> busy (tap to see why)</span></p>
         {union.filter((k) => !both.includes(k)).length ? <p className="mt-2 rounded-md border border-amber-300 bg-amber-50 px-2 py-1.5 text-xs text-amber-950" data-testid={`${testId}-half`}>
           {union.filter((k) => !both.includes(k)).map((k) => { const [wd, p] = k.split(":").map(Number); return `${DAYS[wd - 1]} ${(masterDays ? label(p) : PARTS[p].label.toLowerCase())} needs a ${tPick[k] ? "room" : "trainer"}`; }).join(" · ")}: tap one in its column.</p> : null}
         {busyPicked.length ? <p className="mt-2 rounded-md border border-red-200 bg-red-50 px-2 py-1.5 text-xs text-red-800" data-testid={`${testId}-busy-picked`}>

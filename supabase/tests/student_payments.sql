@@ -42,6 +42,11 @@ create function pg_temp.as_user(p uuid) returns void language plpgsql as $$
 begin perform set_config('role', 'authenticated', true); perform set_config('request.jwt.claim.sub', p::text, true); end $$;
 create function pg_temp.as_postgres() returns void language plpgsql as $$
 begin perform set_config('role', 'postgres', true); perform set_config('request.jwt.claim.sub', '', true); end $$;
+-- INDUCTION-ONLY-PATH (2026-12-15): Record induction is retired; a finished induction (the session's confirmation / a staff-screen signature)
+-- runs skyline_private.induction_record, called here as that path does (the caller's claims stay).
+create function pg_temp.induct(p_app uuid, p_on date, p_note text) returns jsonb language sql security definer set search_path = public as $$
+  select skyline_private.induction_record(p_app, p_on, p_note, auth.uid(), 'ZZ staff', 'slit_admin') $$;
+grant execute on function pg_temp.induct(uuid, date, text) to authenticated;
 create function pg_temp.probe(p_sql text) returns text language plpgsql as $$
 begin
  begin execute p_sql; raise exception 'SP_PROBE_ACCEPTED';
@@ -334,7 +339,7 @@ insert into public.enrollment_offer_letters(id, application_id, source, recipien
 values ('96100000-0000-0000-0000-000000000003', 'b9100000-0000-0000-0000-000000000003', 'upload', 'student', 'offer.pdf', 8, repeat('c', 64), '\x255044462d312e34'::bytea, null, 'signing', '99100000-0000-0000-0000-000000000003', now(), '{}', 225000);
 set local session_replication_role = origin;
 select pg_temp.as_user('a9100000-0000-0000-0000-000000000001');
-select is(pg_temp.probe($$select public.application_record_induction('b9100000-0000-0000-0000-000000000003', public.course_intake_today(), 'ZZ induction')$$) like '%No accepted Letter of Offer.%', true,
+select is(pg_temp.probe($$select pg_temp.induct('b9100000-0000-0000-0000-000000000003', public.course_intake_today(), 'ZZ induction')$$) like '%No accepted Letter of Offer.%', true,
   'GATE induction refused without an accepted Letter of Offer');
 -- the letter as issued: its plans recorded; accepted; the initial fees (1,000 + 1,250) paid after signing
 select pg_temp.as_postgres();
@@ -431,7 +436,7 @@ select is((select status || '|' || total_cents from public.student_payment_plans
   'PLAN active; no invoice before its issue date');
 select is(pg_temp.probe(format($$select public.student_payment_plan_admin('draft', '{"enrolmentId": "%s", "templateId": "%s"}')$$, pg_temp.v('q1'), pg_temp.v('lib1'))),
   'refused: This Qualification already has a payment plan: change it with a variation.', 'PLAN reused, never duplicated');
-select lives_ok($$select public.application_record_induction('b9100000-0000-0000-0000-000000000001', public.course_intake_today(), 'ZZ induction')$$, 'GATE induction with the Admin''s active plan matching the LOO');
+select lives_ok($$select pg_temp.induct('b9100000-0000-0000-0000-000000000001', public.course_intake_today(), 'ZZ induction')$$, 'GATE induction with the Admin''s active plan matching the LOO');
 select pg_temp.put('lib1v2', (public.payment_library_admin('new_version', jsonb_build_object('id', pg_temp.v('lib1')))->>'id'));
 select lives_ok(format($$select public.payment_library_admin('save', %L)$$, jsonb_build_object('id', pg_temp.v('lib1v2'), 'plan', jsonb_build_object('name', 'SP monthly 1,000', 'courseId', 'course-sp-test',
   'amountCents', 50000, 'frequency', 'weekly'))), 'LIBRARY version 2 drafted');
@@ -452,7 +457,7 @@ select is(pg_temp.amts(pg_temp.v('p2')) || '|' || (select count(*) from public.p
     and exclude_reason like '$0 after fitting%') || '|' || (select count(*) from public.payment_plan_audit where plan_id = pg_temp.v('p2') and action in ('fitted_to_offer', 'zero_removed')),
   '1000,1000,1000,1000,1000,1000,1000,1000,550|1|2',
   'OFFER-TUITION an Admin removes the $0 instalment (no approval, logged)');
-select lives_ok($$select public.application_record_induction('b9100000-0000-0000-0000-000000000002', public.course_intake_today(), 'ZZ induction')$$, 'GATE induction activates the fitted draft');
+select lives_ok($$select pg_temp.induct('b9100000-0000-0000-0000-000000000002', public.course_intake_today(), 'ZZ induction')$$, 'GATE induction activates the fitted draft');
 select is((select status || '|' || total_cents from public.student_payment_plans where id = pg_temp.v('p2')), 'active|855000', 'PLAN student 2 active at 8,550');
 select is((select count(*)::int from public.payment_allocations a where a.payment_id = '97100000-0000-0000-0000-000000000002'), 0, 'DEPOSIT the initial payment is never deducted from tuition');
 
@@ -466,12 +471,12 @@ select lives_ok(format($$select public.student_payment_plan_admin('record_paymen
 select pg_temp.as_postgres();
 update public.intake_enrolments set coe_number = null where id = pg_temp.v('q3');
 select pg_temp.as_user('a9100000-0000-0000-0000-000000000001');
-select is(pg_temp.probe($$select public.application_record_induction('b9100000-0000-0000-0000-000000000003', public.course_intake_today(), 'ZZ induction')$$) like '%No CoE number on the Qualification.%', true,
+select is(pg_temp.probe($$select pg_temp.induct('b9100000-0000-0000-0000-000000000003', public.course_intake_today(), 'ZZ induction')$$) like '%No CoE number on the Qualification.%', true,
   'GATE refused without the CoE');
 select pg_temp.as_postgres();
 update public.intake_enrolments set coe_number = 'E9100003' where id = pg_temp.v('q3');
 select pg_temp.as_user('a9100000-0000-0000-0000-000000000001');
-select lives_ok($$select public.application_record_induction('b9100000-0000-0000-0000-000000000003', public.course_intake_today(), 'ZZ induction')$$, 'GATE induction makes the plans from the letter''s plans');
+select lives_ok($$select pg_temp.induct('b9100000-0000-0000-0000-000000000003', public.course_intake_today(), 'ZZ induction')$$, 'GATE induction makes the plans from the letter''s plans');
 select pg_temp.put('p3', (select id::text from public.student_payment_plans where intake_enrolment_id = pg_temp.v('q3') and status = 'active'));
 select pg_temp.put('p3b', (select id::text from public.student_payment_plans where intake_enrolment_id = pg_temp.v('q3b') and status = 'active'));
 select is((select template_id::text from public.student_payment_plans where id = pg_temp.v('p3')) || '|' || (select template_id::text from public.student_payment_plans where id = pg_temp.v('p3b')),

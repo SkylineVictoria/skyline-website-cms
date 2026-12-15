@@ -11538,7 +11538,8 @@
     "reason": "Role checks copied unchanged from the function body a migration recreates (Reviewer / Admin access).",
     "fingerprints": [
       "1a566458e3f0b919ac8c59b65cf16197d98bc3a593f371b8a5ae10b544bb14f5",
-      "944bd318ade9d315819ea7e1c51e4a270c403c2dd3f2b02b5c45e7eb1e2e4fb5"
+      "944bd318ade9d315819ea7e1c51e4a270c403c2dd3f2b02b5c45e7eb1e2e4fb5",
+      "1738c6b29324073ea945ede49cd92f978c8076b98d5d4c2c02d21826a37af4d6"
     ]
   },
   {
@@ -11569,6 +11570,76 @@
     "fingerprints": [
       "3a7fd19cd4f61e5e3953b6735c3ae7e40dcf7fc6515a70c9fce33069ba6fc6f7",
       "3f3aa271435f8506d43dfa374a91830e51967731c73fbb20d44e9790660ee71e"
+    ]
+  },
+  {
+    "type": "technical",
+    "id": "induction-only-path",
+    "reason": "INDUCTION-ONLY-PATH (owner 2026-12-15): Awaiting induction moves on to Active only through the finished induction; the workflow row turned off, its check, and the induction bodies recreated with their existing checks unchanged; no configurable value.",
+    "fingerprints": [
+      "4f18d6c70efe3352a3895da556be970a62834a12237669eef1dd1d58a69be282",
+      "337a406a1bc76824f9c0f1a0b4189ba4ca32d5659a5c10de431d7cc0f60c560f",
+      "4d2d2335d00c46ca2dd0959b3dfa16bd86fd07c6f4d81ec197b53faf78412dd7",
+      "1bfcacb52968e10032532b8ac0000a7d29b16ef5b1468cfcfd1468361be7b6c3",
+      "fdea068a0398da9fd4eecb63ad6a117c130d2d87d6290e3081e6dd31359c0133",
+      "2e3305872a2fac0d16b8ba3b1a5d42b5a31a80294113c98ac2f5047bced5a728",
+      "5da9464362fa97dd79f77c62fa07a491b5a2636f079425e9b638cccfffd0df47",
+      "fab110ebb7f8d35a669dde2549f3cf749bfd6217211e4fb9bd1d14f3d9003b8b",
+      "74e273b6a59dc89bc50ed2cdfbbd2f7ae30a3eacfa114bd2b5408421c215c5e3",
+      "cb55ac42bdf618c717f72888c430830617254b547fd2b5af408797e77e8bd7ca",
+      "ae2bb0fcd3eab59c4b0d4502c16bbddcaf0f5a0951b533b5d2f5ec06c3151ace",
+      "a15b5e1f3be93a2f63b638dde55978219d53b3ea5b8413176242d3be253b42f5",
+      "d619f38d15ead77103b31c428d60736d390ee11f0c88682ab562903e41772f4c",
+      "fc314f91123cc2285dd77f2e9b1111d4306926efda8c5d81bf0fc03de3511fad",
+      "99ab0297fe0927cea3db00ae3cc2dac3d19317c03c40aa2fed6c28c7d0e55345",
+      "97d02546a47714dfbeeef928cc6cc35f7469a33bb572b2c8608a074ee0a91e04",
+      "ab0a7d25f36435fb785ff6daf515ba62206c1e3aa875187e5101ac8ed25938b2",
+      "b5f609cccf276c41580a9ae53f8de729d6337704717068b2e1d5c03bcb0f4f39",
+      "398f1a1273238d25e10f2c6a183884c257d674ca12ad8cb4e39a279730679b11",
+      "2714a0099e83594ad46140ae1b8ae55350eb020ad6694c188a50996a82440d81",
+      "712760bcc6bc1a563f67341838e431e1a598f207add512118473535225c16d56"
+    ]
+  },
+  {
+    "type": "technical",
+    "id": "induction-no-place",
+    "reason": "INDUCTION-NO-PLACE (owner 2026-12-15): no campus / room on induction sessions; 12-hour time display and picker; no configurable value.",
+    "fingerprints": [
+      "883cb1a77e52ad133b2c47351fe4ca8001a4812c36b68d61dfd21083ba1b941d",
+      "2f89dec1d406bd5c79f20bb21cf25f7be5840772415769588faee66119a4d25b",
+      "a0fa13082856abc9b5955cae47cd1b5faf391bacd3676d09bc4e4e4f617f2ace",
+      "bf94fcd2f6b8b660432cec6fe84a2fc5921fa37204aa255f4f2f99051966a650",
+      "81da3a0825e1f36a43c264b973d2c6fd384568d66bc14f11b743b13b9a70949f",
+      "59bd372ee70fd08e1febd7079ca9dc291f2604914f23668b5334ed4c2144383e",
+      "c130881aee7ba91e3e68ffc3e7205c310682c1e56fafaac5297efed95cbdec3f",
+      "8fc333a7745c03bc1c90cc9b5d324863fc28bb1e7042c353931f44a43f221235",
+      "3bcdd88293d161583e961ed9cf98c1e35b95137b5084a18203ffec70b42277c2",
+      "481c9972945c5961a83312305159acae21095563ea7837a817098fa6a9e12cc5"
+    ]
+  },
+  {
+    "type": "technical",
+    "id": "application-status-declutter",
+    "reason": "APPLICATION-STATUS-DECLUTTER (owner 2026-12-15): the status as one small badge with its menu, the initial payment icon, completion only for drafts; layout and wording only, no configurable value.",
+    "fingerprints": [
+      "79c284dc11372b180a73a9880e0f4ee55411c6dc3a2786c90aa43085f2338504",
+      "c460835b8aa4525c7ef666912b4d37c4c04ac7da1f1cee3e910b6a54f0e16834",
+      "75b873f396cf51a2c125784a2bd664bb07e6a1b61c0b01d9a471c8fae11c6438",
+      "ed338c4bf4dd5d829ad6cc6039e9e33b556024a4836e5da4c7f21ddfe4ee0535",
+      "fda9b8c8782806ac6d4c805dfec335165b0fcdb08f21b9eeed577e0654e31ca8",
+      "9a571c4eeb0636e177ce3944bd8fffae9d53f566bec42c5536ae983a2520330f",
+      "ea0846d254ea2f2677fbc5f984240d317483d56bd9beaafce4fbc1fbe95133eb",
+      "02fec31968032ec99ef43ea49f19dddbd9c50041e8418c270d8bf2266aa6a2bb",
+      "c057d46e39cfcd38e258fbb739081dc34411557daff87db2b3c767cbf3766ac7",
+      "60902394c30b6a6ae2fd43f6ec720b795d845be71d0ffc4c53447347f3f2445a",
+      "e881541c7aaa8bdde49b4a3e196cc9ef5a419da3c280d7567f3e7cde09866a6e",
+      "27c967398524d71b5fd57d632366851a0ae1790461909e6ec25d7b492ff116c7",
+      "c59498610d86437c1730531d301cf583431fdd7a4a380ec2694c84a9bd4d5dda",
+      "f19f67157db11dabe0be6ab66a799abd9c73af9f1e4408112ee6ba9c9b6ef224",
+      "eea652e5ecd7ef746676cab990ac5add9e67f98fcfc18e8c128bd717bb8bda84",
+      "a088954d246e4eef5a1dee7dd43538c9362b3582806a37336960ef2aa9354622",
+      "0234c779f93a56824a258bad960766d20784ac9e7b6c255da5a9fa5cb462548c",
+      "a79ac421292be25764cb8d254796f3ec3b6267bc50fab141f0294d5e0681659f"
     ]
   }
 ]

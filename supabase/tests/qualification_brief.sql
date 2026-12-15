@@ -8,7 +8,7 @@ do $hosted_guard$ begin if (select system_identifier from pg_control_system()) =
 -- on unit enrolments and attempts, and the portal view. The released placement path (auto at Enrolled) is kept; no student_type column
 -- or student_qualifications view (owner).
 -- Fixtures only; rolled back. Run: node scripts/lab/staff-lab.mjs sql
-select plan(188);
+select plan(192);
 -- USI-VERIFIED-PLACEMENT (20261207240000): these fixture students come through an application, so (as for a real student) the USI their
 -- record holds counts as verified by the USI Registry: each fixture application gets a valid application_usi row for that USI.
 create function pg_temp.fx_usi_valid() returns trigger language plpgsql as $fx$ begin
@@ -28,6 +28,11 @@ begin perform set_config('role', 'authenticated', true); perform set_config('req
 create function pg_temp.as_postgres() returns void language plpgsql as $$
 begin perform set_config('role', 'postgres', true); perform set_config('request.jwt.claim.sub', '', true); end $$;
 -- runs a statement and always rolls it back: 'accepted' or 'refused: <message>' (a probe never changes the state of later checks)
+-- INDUCTION-ONLY-PATH (2026-12-15): Record induction is retired; a finished induction (the session's confirmation / a staff-screen signature)
+-- runs skyline_private.induction_record, called here as that path does (the caller's claims stay).
+create function pg_temp.induct(p_app uuid, p_on date, p_note text) returns jsonb language sql security definer set search_path = public as $$
+  select skyline_private.induction_record(p_app, p_on, p_note, auth.uid(), 'ZZ staff', 'slit_admin') $$;
+grant execute on function pg_temp.induct(uuid, date, text) to authenticated;
 create function pg_temp.probe(p_sql text) returns text language plpgsql as $$
 begin
  begin execute p_sql; raise exception 'QBRIEF_PROBE_ACCEPTED';
@@ -297,10 +302,22 @@ update public.intake_enrolments set course_start_date = public.course_intake_tod
 select is((select status from public.intake_enrolments where id = pg_temp.v('q4')) || '|' || public.qualification_start_due(null)::text || '|' || (select status from public.intake_enrolments where id = pg_temp.v('q4')),
   'tentative|0|tentative', 'INDUCTION Awaiting induction: the Qualification stays Tentative though its intake started (the daily start skips it)');
 select pg_temp.as_user('a8000000-0000-0000-0000-000000000001');
-select throws_ok($$select public.application_record_induction('b8000000-0000-0000-0000-000000000004', public.course_intake_today() + 1, null)$$,
-  '22023', 'The induction date cannot be in the future.', 'INDUCTION a future induction date is refused');
-select is(public.application_record_induction('b8000000-0000-0000-0000-000000000004', public.course_intake_today() - 2, 'ZZ induction')->>'status', 'active',
-  'INDUCTION Record induction makes the application Active');
+select throws_ok($$select public.application_record_induction('b8000000-0000-0000-0000-000000000004', public.course_intake_today() - 2, null)$$,
+  '22023', 'Record induction is retired: the student becomes Active when their induction session is finished (Students › Induction).', 'INDUCTION-ONLY-PATH Record induction is retired');
+select throws_ok($$select public.change_application_status('b8000000-0000-0000-0000-000000000004', 'set_active', '{}'::jsonb)$$,
+  '22023', NULL, 'INDUCTION-ONLY-PATH no manual Awaiting induction -> Active (the transition is off)');
+select pg_temp.as_postgres();
+select throws_ok($$update public.application_status_transitions set is_active = true where from_status = 'awaiting_induction' and to_status = 'active'$$,
+  '23514', NULL, 'INDUCTION-ONLY-PATH the Awaiting induction -> Active transition cannot be turned on again');
+select throws_ok($$select set_config('application.manual_active', 'on', true); update public.enrollment_applications set status = 'active' where id = 'b8000000-0000-0000-0000-000000000004'$$,
+  '22023', 'An application Awaiting induction becomes Active when the student''s induction session is finished (Students › Induction).',
+  'INDUCTION-ONLY-PATH a direct manual move to Active is refused');
+select throws_ok($$update public.enrollment_applications set status = 'completed' where id = 'b8000000-0000-0000-0000-000000000004'$$,
+  '23514', 'An application becomes Completed by itself when its Qualification is Completed.', 'INDUCTION-ONLY-PATH a direct move to Completed is refused');
+select set_config('application.manual_active', '', true);
+select pg_temp.as_user('a8000000-0000-0000-0000-000000000001');
+select is(pg_temp.induct('b8000000-0000-0000-0000-000000000004', public.course_intake_today() - 2, 'ZZ induction')->>'status', 'active',
+  'INDUCTION finishing the induction makes the application Active');
 select is((select e.status || '|' || (select h.effective_on from public.intake_enrolment_status_history h where h.enrolment_id = e.id and h.to_status = 'active')::text
            from public.intake_enrolments e where e.id = pg_temp.v('q4')), 'active|' || (public.course_intake_today() - 2)::text,
   'INDUCTION the Qualification is In Progress from the later of the induction date and its start date');
@@ -464,8 +481,8 @@ delete from public.induction_session_attempts where user_id = 'a8000000-0000-000
 -- the previous token is still accepted (30 seconds' grace); the student gets a pass
 select pg_temp.as_user('a8000000-0000-0000-0000-000000000016');
 select pg_temp.put('j16', public.induction_session_join(pg_temp.v('s1'), (select v from t where k = 'prev'))::text);
-select is((select (j->>'ok') || '|' || (j->>'applicationId') || '|' || (j->>'campus') || '|' || (char_length(j->>'pass') = 36)::text from (select (select v from t where k = 'j16')::jsonb j) x),
-  'true|b8000000-0000-0000-0000-000000000006|ZZ QB Campus|true', 'SESSIONS the previous token is accepted (grace): the student gets a signing pass for their application');
+select is((select (j->>'ok') || '|' || (j->>'applicationId') || '|' || coalesce(j->>'campus', '-') || '|' || (char_length(j->>'pass') = 36)::text from (select (select v from t where k = 'j16')::jsonb j) x),
+  'true|b8000000-0000-0000-0000-000000000006|-|true', 'SESSIONS the previous token is accepted (grace): the student gets a signing pass for their application');
 -- staff and other students cannot use it
 select pg_temp.as_user('a8000000-0000-0000-0000-000000000001');
 select is(public.induction_session_join(pg_temp.v('s1'), (select v from t where k = 'now'))->>'ok', 'false', 'SESSIONS staff cannot scan in for a student');
@@ -537,10 +554,10 @@ select ok(pg_temp.probe(format($$select public.induction_session_confirm('%s', '
 select is(public.induction_session_confirm(pg_temp.v('s1'), 'b8000000-0000-0000-0000-000000000006', true, pg_temp.office_pdf())->>'status', 'active', 'SESSIONS Confirm all present: a ticked student is inducted, the application Active');
 select is(public.induction_session_absent(pg_temp.v('s1'), 'b8000000-0000-0000-0000-000000000010', null)->>'status', 'not_present', 'SESSIONS an unticked student is noted as not present');
 select pg_temp.as_postgres();
-select is((select i.method || '|' || (i.session_id = pg_temp.v('s1'))::text || '|' || (i.witness_user = 'a8000000-0000-0000-0000-000000000001')::text || '|' || i.witness_name || '|' || i.witness_role || '|' || i.campus || '|' || i.room
-                  || '|' || (i.inducted_on = public.course_intake_today())::text || '|' || (i.note like 'Completed in person at ZZ QB Campus, ZZ QB Room 1, witnessed by QB Admin (Admin, RTO Manager), %')::text
+select is((select i.method || '|' || (i.session_id = pg_temp.v('s1'))::text || '|' || (i.witness_user = 'a8000000-0000-0000-0000-000000000001')::text || '|' || i.witness_name || '|' || i.witness_role || '|' || coalesce(i.campus, '-') || '|' || coalesce(i.room, '-')
+                  || '|' || (i.inducted_on = public.course_intake_today())::text || '|' || (i.note like 'Completed in person, witnessed by QB Admin (Admin, RTO Manager), %')::text
            from public.application_inductions i where i.application_id = 'b8000000-0000-0000-0000-000000000006'),
-  'session|true|true|QB Admin|Admin, RTO Manager|ZZ QB Campus|ZZ QB Room 1|true|true', 'SESSIONS the induction is recorded: method session, the session, witness with their role, campus / room, date');
+  'session|true|true|QB Admin|Admin, RTO Manager|-|-|true|true', 'SESSIONS the induction is recorded: method session, the session, witness with their role, no campus / room (INDUCTION-NO-PLACE), date');
 select is((select count(*)::int from public.application_inductions where application_id = 'b8000000-0000-0000-0000-000000000010'), 0, 'SESSIONS Confirm all present records only the ticked students');
 select is((select e.status || '|' || (select h.effective_on from public.intake_enrolment_status_history h where h.enrolment_id = e.id and h.to_status = 'active')::text
            from public.intake_enrolments e where e.id = pg_temp.v('q6')), 'active|' || public.course_intake_today()::text,
@@ -705,7 +722,7 @@ select ok((select f->>'placementProblem' from (select public.induction_form('b80
 select pg_temp.as_postgres();
 drop trigger zz_refuse_start on public.intake_enrolments;
 select pg_temp.as_user('a8000000-0000-0000-0000-000000000001');
-select is((select (r->>'status') || '|' || (r->>'placementPending') from (select public.application_record_induction('b8000000-0000-0000-0000-000000000009', public.course_intake_today(), 'placement fixed') r) x),
+select is((select (r->>'status') || '|' || (r->>'placementPending') from (select pg_temp.induct('b8000000-0000-0000-0000-000000000009', public.course_intake_today(), 'placement fixed') r) x),
   'active|false', 'PLACEMENT Record induction again starts the Qualification once the placement works');
 select pg_temp.as_postgres();
 select is((select string_agg(status, ',') from public.qualification_tasks where application_id = 'b8000000-0000-0000-0000-000000000009' and kind = 'induction_placement'), 'done',
@@ -748,9 +765,9 @@ create function pg_temp.sign_device(p_witness boolean) returns jsonb language sq
 select ok(pg_temp.probe('select pg_temp.sign_device(false)') like 'refused: Only the student can sign%', 'DEVICE without the in-person witness tick staff cannot sign it');
 select is(pg_temp.sign_device(true)->>'status', 'active', 'DEVICE witnessed in person on the staff device: recorded at once, the application Active');
 select pg_temp.as_postgres();
-select is((select i.method || '|' || (i.witness_user = 'a8000000-0000-0000-0000-000000000001')::text || '|' || i.witness_role || '|' || i.campus || '|' || s.method || '|' || (s.device_staff = 'a8000000-0000-0000-0000-000000000001')::text
+select is((select i.method || '|' || (i.witness_user = 'a8000000-0000-0000-0000-000000000001')::text || '|' || i.witness_role || '|' || coalesce(i.campus, '-') || '|' || s.method || '|' || (s.device_staff = 'a8000000-0000-0000-0000-000000000001')::text
            from public.application_inductions i join public.application_induction_submissions s on s.application_id = i.application_id
-           where i.application_id = 'b8000000-0000-0000-0000-000000000011'), 'device|true|Admin, RTO Manager|ZZ QB Campus|device|true', 'DEVICE stored as signed on the staff device, witnessed by that staff member');
+           where i.application_id = 'b8000000-0000-0000-0000-000000000011'), 'device|true|Admin, RTO Manager|-|device|true', 'DEVICE stored as signed on the staff device, witnessed by that staff member');
 -- STUDENT START LOGS (20261209310000): the batch steps of a student's start log through lms_audit inside the system chain;
 -- a student calling lms_audit directly is still refused
 select pg_temp.as_user('a8000000-0000-0000-0000-000000000019');

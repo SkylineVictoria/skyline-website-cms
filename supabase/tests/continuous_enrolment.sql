@@ -4602,6 +4602,50 @@ begin
   and not has_function_privilege('authenticated', 'public.prereq_chain_fill(uuid)', 'execute') and not has_function_privilege('anon', 'public.prereq_chain_problems()', 'execute'));
  update public.intake_batch_units set status = 'cancelled' where batch_id = pp2;
  update public.intake_batches set archived_at = now() where id = pp2;
+ -- 5. PREREQ-CHAIN-DELETE (20261215260000): a PreReq batch made alone is refused; a Regular batch deleted directly is refused while its PreReq batch would be
+ -- left alone (deleting both in one step passes); a PreReq batch is not deleted while its Regular batch is live
+ begin
+  insert into public.intake_batches(intake_id, code, name, course_id, cohort_type, calendar, parallel_of, status, start_date, is_active)
+   select intake_id, 'ZZPLP3', 'ZZ PL PreReq 3', course_id, 'prerequisite', calendar, pp, 'planned', start_date, true from public.intake_batches where id = pp;
+  set constraints zz_prereq_chain immediate; t := 'accepted';
+  raise exception 'PC-UNDO';
+ exception when others then if sqlerrm <> 'PC-UNDO' then t := sqlerrm; end if; end;
+ set constraints zz_prereq_chain deferred;
+ perform pg_temp.chk('prereq-chain', 'a PreReq batch made on its own is refused (23514)', t like 'ZZ PL PreReq 3 is not followed by a Regular batch%', t);
+ begin
+  insert into public.intake_batches(intake_id, code, name, course_id, cohort_type, calendar, parallel_of, status, start_date, is_active)
+   select intake_id, 'ZZPLP3', 'ZZ PL PreReq 3', course_id, 'prerequisite', calendar, pp, 'planned', start_date, true from public.intake_batches where id = pp returning id into pp2;
+  insert into public.intake_batches(intake_id, code, name, course_id, cohort_type, calendar, parallel_of, prereq_batch_id, status, start_date, is_active)
+   select intake_id, 'ZZPLR3', 'ZZ PL Regular 3', course_id, 'regular', calendar, rp, pp2, 'planned', start_date, true from public.intake_batches where id = rp;
+  set constraints zz_prereq_chain immediate; set constraints zz_prereq_chain deferred;
+  begin
+   delete from public.intake_batches where code = 'ZZPLR3';
+   set constraints zz_prereq_chain_delete immediate; t := 'accepted';
+   raise exception 'PC-UNDO';
+  exception when others then if sqlerrm <> 'PC-UNDO' then t := sqlerrm; end if; end;
+  set constraints zz_prereq_chain_delete deferred;
+  s := jsonb_build_object('reg', t);
+  begin
+   delete from public.intake_batches where id = pp2;
+   set constraints zz_prereq_chain immediate; t := 'accepted';
+   raise exception 'PC-UNDO';
+  exception when others then if sqlerrm <> 'PC-UNDO' then t := sqlerrm; end if; end;
+  set constraints zz_prereq_chain deferred;
+  s := s || jsonb_build_object('pre', t);
+  begin
+   delete from public.intake_batches where code in ('ZZPLR3', 'ZZPLP3');
+   set constraints zz_prereq_chain, zz_prereq_chain_delete immediate; t := 'accepted';
+   raise exception 'PC-UNDO';
+  exception when others then if sqlerrm <> 'PC-UNDO' then t := sqlerrm; end if; end;
+  set constraints zz_prereq_chain, zz_prereq_chain_delete deferred;
+  s := s || jsonb_build_object('both', t);
+  raise exception 'PC-UNDO';
+ exception when others then if sqlerrm <> 'PC-UNDO' then s := jsonb_build_object('ran', sqlerrm); end if; end;
+ perform pg_temp.chk('prereq-chain', 'a Regular batch deleted directly while its PreReq batch would be left alone is refused (23514)',
+  s->>'reg' like 'ZZ PL Regular 3 cannot be deleted on its own: its PreReq batch ZZ PL PreReq 3 would be left without a Regular batch%', s::text);
+ perform pg_temp.chk('prereq-chain', 'a PreReq batch is not deleted while its Regular batch is live (23514)',
+  s->>'pre' like 'The PreReq batch of ZZ PL Regular 3 cannot be deleted while ZZ PL Regular 3 is live%', s::text);
+ perform pg_temp.chk('prereq-chain', 'deleting the Regular batch and its PreReq batch in one step passes (as an intake purge does)', s->>'both' = 'accepted', s::text);
  perform set_config('request.jwt.claims', '', true);
 exception when others then
  get stacked diagnostics v_ctx = pg_exception_context;

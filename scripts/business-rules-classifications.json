@@ -11151,5 +11151,16 @@
       "9a939d5f734a55e1b9389794022c80b36c45fc445a54be0a782e7f13d1b0130e",
       "dd4c621f0ee4edd011fd14102ac1e6127e02186328fea44d31fb842aa6b7bbb0"
     ]
+  },
+  {
+    "type": "technical",
+    "id": "week-ticks",
+    "reason": "WEEK-TICKS: see the rule-policy note above the line",
+    "fingerprints": [
+      "7d3d4b1a7e84168cdde1ef2d119e3daa412896d946789bf4eaddadc371ad6664",
+      "a02cd85b09afb0e2f0e08ca999e63470b34ccd6a4e518cc5c10e8d9cca9d2d09",
+      "54a83c963b72c5ff7cc769d89205676cc40706dc7a5ea729559c664893c68d83",
+      "9dbaddf6c214b3a2b6ea780cd89a799e78dd26332891fa3081bcacc91a9d2964"
+    ]
   }
 ]

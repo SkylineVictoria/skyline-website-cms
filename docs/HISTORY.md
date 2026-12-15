@@ -6,9 +6,11 @@ repeats of the same entry were kept once. New entries go at the top, under today
 
 ## 2026-12-15
 
-### OFF-BATCH-KEEPS-ROOMS + ASK-TRAINER-FIRST + NO-WHOLE-BATCH-TAB
+### OFF-BATCH-KEEPS-ROOMS + ASK-TRAINER-FIRST + NO-WHOLE-BATCH-TAB + JOIN-OR-NEW-REGULAR (released)
 - Migration 20261215200000_off_batch_keeps_rooms: Deactivate (Admin or last student gone) no longer takes classes off the timetable; the batch keeps its rooms and trainers (STUDENT-HOLDS-RESOURCES unchanged). Activating a batch still on hold lists how many classes clash. Probe on hosted (rolled back, R2/R3 briefly un-archived): R3 480 classes back, deactivate kept 480, R2 refused with 292 clashes.
 - Reschedule drawer: first Same trainer or Different (pick), then the month of free days for both This class only and From this class on (a day = that weekday and time every week). Classes › Whole batch tab removed. Cohorts / Change batch wording: classes stay booked.
+- Migration also: putting an empty batch's held classes back skips the per-class CoE week check and the automatic re-booking (lms.restore_held; was over 60 s for 480 classes, the "didn't work" on Activate R1); batch_change_student defers the course list refresh to the end (5.7 s instead of a timeout). Applied hosted as 20261215200000 with history row (1092 = 1092); R1 (AUR30620) 480 classes back on the timetable.
+- Reschedule › Different lists only the course's confirmed trainers (COURSE-TRAINERS-ONLY-PICK). Add to batch: the Regular step always shows when a Regular batch exists: Join a Regular batch (pick) or Create a new Regular batch (JOIN-OR-NEW-REGULAR).
 
 ### OFF-WEEK-CALENDAR (frontend, local, not pushed)
 - Change batch: each deactivated batch shows its week as the Mon–Sun day boxes (time, room, trainer) instead of text lines.

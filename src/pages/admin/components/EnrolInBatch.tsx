@@ -438,7 +438,11 @@ export default function EnrolInBatch({ studentId, onDone, onProfile, open: opene
   }, [pl.plan, regWeek, batches, regBatch]);
   const regWeekShort = pl.plan?.newRegular ? weekShort(regWeek, regHours) : "";
   const preWeekShort = pl.plan?.newPrereq ? weekShort(preWeek, preHours) : "";
-  const wantNew = !!start?.newBatch;
+  // JOIN-OR-NEW-REGULAR (owner 2026-12-15: "second student need 2 option to select 2 regular batch or create new"): with a Regular batch
+  // on file, the Regular step is always shown: join one of the Regular batches (each listed) or create a new one with this student.
+  // rule-policy: technical join-or-new-regular 2026-12-15 owner (JOIN-OR-NEW-REGULAR): the choice only; the server checks seats and dates; no configurable value.
+  const [newPick, setNewPick] = useState(!!start?.newBatch);
+  const wantNew = newPick;
   useEffect(() => { plSet({ regularBatch: wantNew ? NEW_BATCH : regBatch || null }); }, [regBatch, plSet, wantNew]);
   const usedStudentReg = useRef("");
   useEffect(() => {
@@ -505,7 +509,7 @@ export default function EnrolInBatch({ studentId, onDone, onProfile, open: opene
   // asks only what the student joins: no Backup hours step (unless a unit really comes up short) and a short Confirm.
   // rule-policy: technical join-only 2026-12-15 owner (JOIN-ONLY): existing batches ask only what is joined; layout only, no configurable value.
   const joinOnly = !!pl.plan && !pl.plan.newRegular && !pl.plan.newPrereq;
-  const skipStep = (k: StepKey) => k === "resources" || (k === "backup" && joinOnly && !short?.length) || fromAssign && ((k === "course" && !!st && !st.missing.length && !usiBlock) || (k === "units" && !pl.plan?.newRegular && !!start?.regular && (!batches || (!!regBatch && (!manyRegs || regBatch === start?.batch)))) || (k === "prereq" && !pl.plan?.newPrereq && !!start?.prereq));
+  const skipStep = (k: StepKey) => k === "resources" || (k === "backup" && joinOnly && !short?.length) || fromAssign && ((k === "course" && !!st && !st.missing.length && !usiBlock) || (k === "units" && !pl.plan?.newRegular && !!start?.regular && !batches?.regular.length) || (k === "prereq" && !pl.plan?.newPrereq && !!start?.prereq));
   // PREREQ-BACKUP-HOURS (owner 2026-12-14): the Backup hours step is always in the step bar; greyed "None needed" once the check passed.
   // rule-policy: technical prereq-backup-hours 2026-12-14 owner (PREREQ-BACKUP-HOURS): Backup hours always shown, greyed when nothing is short; no configurable value.
   const steps = stepsFor(pl.plan, true).filter((x) => !skipStep(x.key));
@@ -766,6 +770,14 @@ export default function EnrolInBatch({ studentId, onDone, onProfile, open: opene
               </div> : null}
               {pl.plan?.newRegular && !done && courseId ? <NewBatchSlotGrid courseId={courseId} side={cal} held={pl.plan?.newPrereq ? preWeek : []} heldBy="the new PreReq batch" week={regWeek} onChange={setRegWeek} onStaff={regStaff} disabled={busy} from={pl.plan.regular.chosen ?? ""} testId="enrol-new-regular-week" masterDays /> : null}
               {/* // rule-policy: technical batch-full-prereq-hold 2026-12-07 owner (BATCH-FULL-PREREQ-HOLD): a full Regular batch is warned about; a new one inherits the master calendar and gets its own week; wording only, no configurable value. */}
+              {batches && batches.regular.length && !done ? <fieldset className="mb-2 grid gap-1.5 sm:grid-cols-2" data-testid="enrol-join-or-new">
+                <legend className="mb-1 text-xs font-semibold text-foreground-800">Regular batch</legend>
+                {([[false, "Join a Regular batch", `${batches.regular.length} Regular batch${batches.regular.length === 1 ? "" : "es"}: pick one below`], [true, "Create a new Regular batch", "Made with this student: you pick its trainer, room and class times"]] as [boolean, string, string][]).map(([v, label, help]) =>
+                  <label key={label} className={`flex cursor-pointer items-start gap-2 rounded-md border px-2.5 py-2 text-xs ${wantNew === v ? "border-primary-400 bg-primary-50" : "border-background-200 bg-white"}`}>
+                    {/* // rule-policy: technical join-or-new-regular 2026-12-15 owner (JOIN-OR-NEW-REGULAR): the choice only; no configurable value. */}
+                    <input type="radio" name="enrol-join-or-new" className="mt-0.5" checked={wantNew === v} disabled={busy} onChange={() => setNewPick(v)} />
+                    <span><b className="text-sm text-foreground-900">{label}</b><span className="block text-foreground-600">{help}</span></span></label>)}
+              </fieldset> : null}
               {batches && !done && !wantNew && fullRegs.length ? <div className="mb-2 rounded-lg border border-amber-300 bg-amber-50 px-3 py-2 text-xs text-amber-950" data-testid="enrol-regular-full">
                 <p className="font-semibold"><i className="ri-error-warning-line mr-1 text-amber-600" aria-hidden="true" />{fullRegs.map((b) => `${b.name} (${b.filled}/${b.allowed})`).join(", ")} {fullRegs.length === 1 ? "is" : "are"} full.</p>
                 <p className="mt-0.5">{canWait ? "This student does the PreReq first and holds no Regular seat until it is Competent; then they join the batch picked, or another Regular batch with a free seat. " : ""}Otherwise the next Regular batch is made with this student, with the trainer and room you pick.</p>

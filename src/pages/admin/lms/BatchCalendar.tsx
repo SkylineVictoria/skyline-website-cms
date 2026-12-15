@@ -598,7 +598,7 @@ function mState(av: MAv | undefined, byDate: Map<string, MAv["days"][number]> | 
   if (shared) return { s: "shared", why: `Pencilled in: ${shared.batchName ?? "another batch"} ${clk(shared.start)}–${clk(shared.end)}` };
   return { s: "free", why: "Free" };
 }
-function MonthAvailability({ b, classes, can, backups, picked, onPick, onDropDay, onResources, onRemoveBackup }: { b: BatchView; classes: BatchClass[]; can: boolean;
+export function MonthAvailability({ b, classes, can, backups, picked, onPick, onDropDay, onResources, onRemoveBackup }: { b: BatchView; classes: BatchClass[]; can: boolean;
   backups: { trainers: { id: string; name: string }[]; rooms: { id: string; name: string }[] }; picked: string | null;
   onPick: (c: BatchClass) => void; onDropDay: (c: BatchClass, date: string) => void; onResources?: (only: "room" | "trainer") => void; onRemoveBackup?: (kind: "trainer" | "room", id: string, name: string) => void }) {
   const live = useMemo(() => classes.filter((c) => c.status !== "cancelled"), [classes]);
@@ -707,11 +707,14 @@ function MonthAvailability({ b, classes, can, backups, picked, onPick, onDropDay
 }
 
 export function BatchClassesView({ b, rooms, staff, onDone, extra, focusClass }: { b: BatchView; rooms: Pick[]; staff: Pick[]; onDone: (m: string) => void; extra?: ReactNode; focusClass?: string | null }) {
-  const [view, setView] = useState<"month" | "list" | "reschedule">("month");
+  // RESCHEDULE-ONLY (owner 2026-12-15: "remove month view and allow only reschedule view only"): the Classes tab is the Reschedule view only
+  // (no Month / List tabs); someone who cannot reschedule sees the list of coming classes. Add / change trainer / room sit beside the backups.
+  // rule-policy: technical reschedule-only 2026-12-15 owner (RESCHEDULE-ONLY): layout only; no configurable value.
   const [picked, setPicked] = useState<string | null>(null);
   const [dialog, setDialog] = useState<Dlg>(null);
   const [res, setRes] = useState<{ only: "room" | "trainer"; c?: BatchClass } | null>(null);
   const can = b.canManage;
+  const view: "list" | "reschedule" = can ? "reschedule" : "list";
   // BATCH-BACKUPS (owner 2026-12-15: "how about if u want to just add someone" -> a backup list; "Move up and also add Backup Room also"):
   // the batch's backup trainers and rooms on the Week / List / Reschedule row, "+ Add" (a drawer to pick from) and ✕ to remove; a list only
   // (nothing booked, no class, student or assessment access).
@@ -763,10 +766,9 @@ export function BatchClassesView({ b, rooms, staff, onDone, extra, focusClass }:
   const done = (m: string) => { setDialog(null); setPicked(null); onDone(m); };
   return <section className="space-y-2" data-testid="batch-classes">
     <div className="flex flex-wrap items-center gap-2">
-      <div className="inline-flex rounded-md border border-background-300 bg-background-100 p-0.5" role="tablist" aria-label="Classes view">
-        {(["month", "list", ...(can ? ["reschedule" as const] : [])] as const).map((v) => <button key={v} type="button" role="tab" aria-selected={view === v} onClick={() => setView(v)} data-testid={`bd-view-${v}`}
-          className={`rounded px-3 py-1 text-xs font-semibold ${view === v ? "bg-white text-primary-800 shadow-sm" : "text-foreground-600"}`}>{v === "list" ? "List" : v === "reschedule" ? "Reschedule" : "Month"}</button>)}</div>
       <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs">{bkGroup("trainer")}{bkGroup("room")}
+        {can ? (["trainer", "room"] as const).map((k) => <button key={k} type="button" onClick={() => setRes({ only: k })} data-testid={`bd-change-${k}`}
+          className="inline-flex items-center gap-0.5 rounded-full border border-dashed border-primary-400 px-2 py-0.5 font-semibold text-primary-700 hover:bg-primary-50"><i className="ri-arrow-left-right-line" aria-hidden="true" />Add / change {k}</button>) : null}
         {bErr && !addBackup && !rmBk ? <span role="alert" className="text-red-700">{bErr}</span> : null}</div>
       {b.attention.noRoomOrTrainer ? <span className="rounded-full bg-amber-100 px-2 py-0.5 text-xs font-semibold text-amber-900">{b.attention.noRoomOrTrainer} without room or trainer</span> : null}
       {/* PANEL-DECLUTTER (owner 2026-12-15: "its opening something which is not making any sence"): no Change weekly days / Shift batch here;
@@ -775,13 +777,8 @@ export function BatchClassesView({ b, rooms, staff, onDone, extra, focusClass }:
     {can && extra ? <div className="flex justify-end">{extra}</div> : null}
     {!upcoming.length ? <p className="text-sm text-foreground-500">No upcoming classes.</p> : view === "reschedule"
       ? <RescheduleView key={picked ?? "first"} b={b} rooms={rooms} staff={staff} onDone={done} startClass={picked} />
-      : view === "list"
-      ? <ul className="divide-y divide-background-100 rounded-lg border border-background-200 bg-white">{upcoming.slice(0, 200).map((c) =>
-          <ClassRow key={c.id} c={c} can={can} onReschedule={(x) => setDialog({ kind: "resched", cls: x, scope: "once" })} />)}</ul>
-      : <MonthAvailability b={b} classes={upcoming} can={can} backups={backups} picked={picked}
-          onPick={(c) => { setPicked(c.id); if (can) setDialog({ kind: "resched", cls: c, scope: "once" }); }}
-          onDropDay={(c, d) => { setPicked(c.id); setDialog({ kind: "resched", cls: c, scope: "once", date: d }); }}
-          onResources={can ? (only) => setRes({ only }) : undefined} onRemoveBackup={can ? (kind, id, name) => setRmBk({ kind, id, name }) : undefined} />}
+      : <ul className="divide-y divide-background-100 rounded-lg border border-background-200 bg-white">{upcoming.slice(0, 200).map((c) =>
+          <ClassRow key={c.id} c={c} can={can} onReschedule={(x) => setDialog({ kind: "resched", cls: x, scope: "once" })} />)}</ul>}
     {dialog?.kind === "resched" ? <RescheduleDrawer batch={b} cls={dialog.cls} scope={dialog.scope} date0={dialog.date} rooms={rooms} staff={staff} onClose={() => setDialog(null)}
       onDone={done} onFromHere={(id) => setDialog({ kind: "fromHere", sessionId: id })} /> : null}
     {addBackup ? <Modal open title={`Add a backup ${addBackup}`} onClose={() => { setAddBackup(null); setBq(""); setBErr(""); }}>

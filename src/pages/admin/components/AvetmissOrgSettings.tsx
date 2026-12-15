@@ -51,8 +51,24 @@ const shownTime = (v: string) => { const d = v ? new Date(v) : null; return d &&
 const STATE_CODE: Record<string, string> = { NSW: "01", VIC: "02", QLD: "03", SA: "04", WA: "05", TAS: "06", NT: "07", ACT: "08" };
 const cut = (v: string, max?: number) => (max ? v.slice(0, max) : v);
 
-function avetmissOrgProblems(v: Values): Partial<Record<Key, string>> {
+/**
+ * NAT-ORG-REQUIRED (2026-12-15, owner): the fields NCVER's NAT00010 needs, required whenever the AVETMISS details are saved (the database
+ * refuses the save the same way, trigger cms_settings_avetmiss_required, migration 20261215080000). Phone and email stay optional.
+ */
+const REQUIRED: Partial<Record<Key, string>> = {
+  avetmiss_toid: "Enter the training organisation identifier (TOID): NCVER needs it in NAT00010.",
+  avetmiss_legal_name: "Enter the training organisation legal name: NCVER needs it in NAT00010.",
+  avetmiss_org_type_code: "Choose the organisation type: NCVER needs it in NAT00010.",
+  avetmiss_address_line1: "Enter the first address line: NCVER needs it in NAT00010.",
+  avetmiss_suburb: "Enter the suburb: NCVER needs it in NAT00010.",
+  avetmiss_postcode: "Enter the 4-digit postcode: NCVER needs it in NAT00010.",
+  avetmiss_state_code: "Choose the state: NCVER needs it in NAT00010.",
+  avetmiss_contact_name: "Enter the contact name (the person NCVER contacts about this RTO's data): NCVER needs it in NAT00010.",
+};
+
+function avetmissOrgProblems(v: Values, checkRequired: boolean): Partial<Record<Key, string>> {
   const p: Partial<Record<Key, string>> = {};
+  if (checkRequired) for (const [k, msg] of Object.entries(REQUIRED) as [Key, string][]) if (!v[k].trim()) p[k] = msg;
   if (v.avetmiss_toid && !/^[0-9A-Za-z]{1,10}$/.test(v.avetmiss_toid)) p.avetmiss_toid = "Up to 10 letters or digits.";
   if (v.avetmiss_postcode && !/^[0-9]{4}$/.test(v.avetmiss_postcode)) p.avetmiss_postcode = "4 digits.";
   if (v.avetmiss_contact_email && !/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(v.avetmiss_contact_email)) p.avetmiss_contact_email = "Enter a valid email.";
@@ -87,7 +103,9 @@ export default function AvetmissOrgSettings() {
     });
   }, []);
 
-  const problems = avetmissOrgProblems(values);
+  // Required fields are checked when the AVETMISS details themselves change (an ABN-only save is not an AVETMISS save, as in the database).
+  const avetmissDirty = KEYS.some((k) => values[k] !== saved[k]);
+  const problems = avetmissOrgProblems(values, avetmissDirty);
   const abnDigits = abn.replace(/\D/g, "");
   const abnProblem = abn.trim() && abnDigits.length !== 11 ? "An ABN has 11 digits." : "";
   const dirty = KEYS.some((k) => values[k] !== saved[k]) || abn.trim() !== savedAbn.trim() || ORG_KEYS.some((k) => org[k] !== savedOrg[k]);
@@ -173,6 +191,8 @@ export default function AvetmissOrgSettings() {
     for (const k of ORG_KEYS) if (org[k] !== savedOrg[k]) patch[k] = (k === "org_acn" ? org[k].replace(/\s/g, "") : org[k].trim()) || null;
     const { error: e } = await supabase.from("cms_settings").update(patch).eq("id", rowId);
     setBusy(false);
+    // NAT-ORG-REQUIRED: the database's own field message is shown as it is.
+    if (e && e.code === "23514" && /NAT00010/.test(e.message)) { push(e.message, "error"); return; }
     if (e) { push(/violates check constraint|_check\b/.test(dbErrorText(e)) ? "One of the values is not accepted. Check the fields and save again." : userErrorMessage(e), "error"); return; }
     const trimmed = Object.fromEntries(KEYS.map((k) => [k, values[k].trim()])) as Values;
     const orgTrim = Object.fromEntries(ORG_KEYS.map((k) => [k, k === "org_acn" ? org[k].replace(/\s/g, "") : org[k].trim()])) as OrgValues;
@@ -180,8 +200,11 @@ export default function AvetmissOrgSettings() {
     setValues(trimmed); setSaved(trimmed); setAbn(abn.trim()); setSavedAbn(abn.trim()); push("AVETMISS and business details saved");
   };
 
+  // rule-policy: technical nat-org-required 2026-12-15 owner (NAT-ORG-REQUIRED): the NAT00010 required fields are marked; no configurable value.
+  const req = (k: Key, label: string) => (REQUIRED[k] ? `${label} *` : label);
+  const fieldError = (k: Key) => (problems[k] ? <span className="mt-1 block text-xs text-red-700" role="alert">{problems[k]}</span> : null);
   const text = (k: Key, label: string, extra: { hint?: string; type?: string; inputMode?: "numeric" } = {}) => (
-    <Field label={label} hint={extra.hint}>
+    <Field label={req(k, label)} hint={extra.hint}>
       <TextInput value={values[k]} type={extra.type} inputMode={extra.inputMode} maxLength={k === "avetmiss_toid" ? 10 : k === "avetmiss_postcode" ? 4 : MAX[k]}
         onChange={(e) => set(k, e.target.value)} aria-invalid={Boolean(problems[k])} className={problems[k] ? "border-red-400" : ""} data-testid={`avetmiss-${k}`} />
       {problems[k] ? <span className="mt-1 block text-xs text-red-700" role="alert">{problems[k]}</span> : null}
@@ -194,7 +217,7 @@ export default function AvetmissOrgSettings() {
         <div className="mb-4 flex flex-wrap items-start justify-between gap-2">
           <div>
             <h2 className="font-heading text-base font-semibold text-foreground-950">AVETMISS settings</h2>
-            <p className="text-sm text-foreground-500">The training organisation details reported to NCVER (AVETMISS). Saved with their own Save button.</p>
+            <p className="text-sm text-foreground-500">The training organisation details reported to NCVER (AVETMISS). Saved with their own Save button. * NCVER needs it (NAT00010).</p>
           </div>
           <div className="flex items-center gap-2">
             {missing ? <span className="rounded-full bg-amber-100 px-2 py-0.5 text-xs font-medium text-amber-900">{missing} missing</span> : null}
@@ -216,21 +239,23 @@ export default function AvetmissOrgSettings() {
         <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
           {text("avetmiss_toid", "Training organisation ID (TOID)", { hint: "Up to 10 letters or digits." })}
           {text("avetmiss_legal_name", "Legal name")}
-          <Field label="Organisation type">
-            <Select value={values.avetmiss_org_type_code} onChange={(e) => set("avetmiss_org_type_code", e.target.value)} data-testid="avetmiss-avetmiss_org_type_code">
+          <Field label={req("avetmiss_org_type_code", "Organisation type")}>
+            <Select value={values.avetmiss_org_type_code} aria-invalid={Boolean(problems.avetmiss_org_type_code)} onChange={(e) => set("avetmiss_org_type_code", e.target.value)} data-testid="avetmiss-avetmiss_org_type_code">
               <option value="">Choose</option>
               {avetmissOptions(codes, "org_type", values.avetmiss_org_type_code).map((c) => <option key={c.code} value={c.code}>{c.label} ({c.code})</option>)}
             </Select>
+            {fieldError("avetmiss_org_type_code")}
           </Field>
           {text("avetmiss_address_line1", "Address line 1")}
           {text("avetmiss_address_line2", "Address line 2")}
           {text("avetmiss_suburb", "Suburb")}
           {text("avetmiss_postcode", "Postcode", { inputMode: "numeric" })}
-          <Field label="State">
-            <Select value={values.avetmiss_state_code} onChange={(e) => set("avetmiss_state_code", e.target.value)} data-testid="avetmiss-avetmiss_state_code">
+          <Field label={req("avetmiss_state_code", "State")}>
+            <Select value={values.avetmiss_state_code} aria-invalid={Boolean(problems.avetmiss_state_code)} onChange={(e) => set("avetmiss_state_code", e.target.value)} data-testid="avetmiss-avetmiss_state_code">
               <option value="">Choose</option>
               {avetmissOptions(codes, "state", values.avetmiss_state_code).map((c) => <option key={c.code} value={c.code}>{c.label}</option>)}
             </Select>
+            {fieldError("avetmiss_state_code")}
           </Field>
           {text("avetmiss_contact_name", "Contact name")}
           {text("avetmiss_contact_phone", "Contact phone")}

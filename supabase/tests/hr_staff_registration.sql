@@ -476,7 +476,7 @@ select is((select count(*)::int from auth.users where id = 'a0000000-0000-0000-0
 select is((select count(*)::int from auth.users where id in ('a0000000-0000-0000-0000-0000000000d2','a0000000-0000-0000-0000-0000000000d3','a0000000-0000-0000-0000-0000000000d4')), 3,
  'a login that signed in, has a CMS role, or was not a staff invite is kept');
 select is((select count(*)::int from hr.staff_profiles where id in (pg_temp.v('kd1'), pg_temp.v('kd2'), pg_temp.v('kd3'), pg_temp.v('kd4')) and auth_user_id is null and email is null), 4, 'every purged record is unlinked and cleared');
-select is((select active::text || '/' || schedule || '/' || command from cron.job where jobname = 'hr-retention-purge'), 'false/15 3 * * */select public.hr_retention_dispatch();', 'the daily retention job exists and is inactive until the owner turns it on');
+select is((select enabled::text || '/' || kind || '/' || at_time::text from public.system_tick_tasks where task = 'hr-retention-purge'), 'false/daily/03:15:00', 'the daily retention task (system-tick since SYSTEM-TICK) exists and is off until the owner turns it on');
 select is(public.hr_retention_dispatch(), null::bigint, 'without the Vault secrets the dispatcher makes no call');
 select is(has_function_privilege('authenticated', 'public.hr_retention_dispatch()', 'execute'), false, 'nobody but postgres runs the dispatcher');
 select is(jsonb_array_length(public.hr_svc_retention_due(6)), 0, 'a purged application is not listed again');
@@ -1187,7 +1187,7 @@ select ok(not has_function_privilege('authenticated','public.signing_service(tex
 select ok(not has_table_privilege('authenticated','hr.sign_requests','select') and not has_table_privilege('authenticated','hr.sign_recipients','select')
  and not has_table_privilege('authenticated','hr.sign_tokens','select') and not has_table_privilege('authenticated','hr.sign_fields','select'), 'signing tables are private');
 select is((select public from storage.buckets where id = 'signing-documents'), false, 'the signing bucket is private');
-select is((select active from cron.job where jobname = 'queue-retry'), false, 'the reminder job (queue-retry since INSTANT-WORKERS) is created inactive');
+select is((select active from cron.job where jobname = 'system-tick'), false, 'the reminder job (system-tick since SYSTEM-TICK) is created inactive');
 select set_config('request.jwt.claim.sub','a0000000-0000-0000-0000-000000000004',true);
 select set_config('request.jwt.claims','{"sub":"a0000000-0000-0000-0000-000000000004","role":"authenticated"}',true);
 select lives_ok($$select public.signing_admin('create','d0000000-0000-0000-0000-000000000001',jsonb_build_object('title','Fixture','original_hash',repeat('a',64),'signing_mode','sequential',

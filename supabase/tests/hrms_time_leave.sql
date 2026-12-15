@@ -73,7 +73,7 @@ select pg_temp.as('b0000000-0000-0000-0000-000000000003');
 select is((public.hr_settings())->>'timezone', 'Australia/Melbourne', 'any signed-in person reads the HR settings');
 select throws_ok($$select public.hr_admin_settings_save('{"timezone":"Australia/Perth"}')$$, 'Only an administrator can do this.', 'only an admin changes the settings');
 select pg_temp.su();
-select is((select count(*) from cron.job where jobname = 'hr-pay-periods-topup' and not active), 1::bigint, 'the pay-period top-up cron job exists and is inactive');
+select is((select count(*) from public.system_tick_tasks where task = 'hr-pay-periods-topup' and not enabled), 1::bigint, 'the pay-period top-up task (system-tick) exists and is off');
 
 -- ---------------------------------------------------------------- DST (Melbourne): hours worked = elapsed time, work date = start day
 select pg_temp.shift('c0000000-0000-0000-0000-000000000006', date '2026-10-03', '22:00', '2026-10-04 06:00');
@@ -366,7 +366,7 @@ create function pg_temp.vic2027(p_gf_tentative boolean) returns jsonb language s
   jsonb_build_object('date','2027-09-24','name','Friday before the AFL Grand Final','tentative', p_gf_tentative)) $$;
 select is((select count(*) from hr.public_holidays where source = 'seed'), 26::bigint, 'the seeded holidays are marked seed (Christmas 2026, confirmed by hand above, became manual)');
 select is((select source from hr.public_holidays where holiday_date = '2026-12-25' and state = 'VIC'), 'manual', 'a holiday edited by hand is manual');
-select is((select count(*) from cron.job where jobname = 'hr-holiday-sync' and active), 1::bigint, 'the weekly holiday sync job exists and is active');
+select is((select count(*) from public.system_tick_tasks where task = 'hr-holiday-sync' and enabled and kind = 'weekly' and weekday = 1), 1::bigint, 'the weekly holiday sync task (system-tick) exists and is on, Mondays');
 select is(public.hr_holiday_sync_dispatch() is null, not exists (select 1 from vault.secrets where name = 'hr_retention_function_url'), 'the dispatcher calls nothing without the Vault secrets (and queues one pg_net call with them)');
 update hr.public_holidays set name = 'Kings Birthday (old wording)' where holiday_date = '2026-06-08' and state = 'VIC';
 select pg_temp.as('b0000000-0000-0000-0000-000000000003');

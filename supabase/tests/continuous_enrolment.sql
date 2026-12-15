@@ -2465,7 +2465,7 @@ begin
  n := public.axcelerate_calendars_extend(null);
  perform pg_temp.chk('axcal2', 'a calendar made in Skyline is not extended',
   (select count(*) from public.course_coe_units where course_id = 'zz-ce-axcal') = 1 and (select count(*) from public.course_voe_units where course_id = 'zz-ce-axcal') = 1);
- perform pg_temp.chk('axcal2', 'the daily job is scheduled', exists (select 1 from cron.job where jobname = 'axcelerate-calendars-extend' and command like '%axcelerate_calendars_extend()%'));
+ perform pg_temp.chk('axcal2', 'the daily task is scheduled (a system-tick task since SYSTEM-TICK)', exists (select 1 from public.system_tick_tasks where task = 'axcelerate-calendars-extend' and kind = 'daily' and at_time = '14:41'));
 exception when others then perform set_config('request.jwt.claims', '', true); perform pg_temp.chk('axcal2', 'scenario ran', false, sqlerrm);
 end $axcal2$;
 -- DELETE-CLEANUP (20261205200000): a course delete takes its application-course rows whatever their tenant; every delete takes the
@@ -4364,9 +4364,9 @@ end $uwg$;
 do $owj$
 declare s record; v_def text; n integer; t jsonb;
 begin
- perform pg_temp.chk('on-write-jobs', 'the four jobs are gone and queue-retry stays',
+ perform pg_temp.chk('on-write-jobs', 'the four jobs are gone and the one system job stays',
   not exists (select 1 from cron.job where jobname in ('rto-auto-place', 'course-trainers-refresh', 'intake-wizard-cleanup', 'cron-http-collect'))
-  and exists (select 1 from cron.job where jobname = 'queue-retry'));
+  and exists (select 1 from cron.job where jobname = 'system-tick'));
  select c.id, c.trainer_id, coalesce(b.course_id, ci.course_id) course_id into s from public.class_sessions c
    left join public.intake_batches b on b.id = c.batch_id left join public.course_intakes ci on ci.id = c.intake_id
   where c.trainer_id is not null and c.status <> 'cancelled' and not c.soft and c.created_at >= public.resource_links_since()
@@ -4414,6 +4414,48 @@ begin
  perform pg_temp.chk('on-write-jobs', 'queue-retry also retries placements, expires wizard drafts and collects call results, nothing failing', t->'failed' = '[]'::jsonb, t::text);
 exception when others then perform pg_temp.chk('on-write-jobs', 'scenario ran', false, sqlerrm);
 end $owj$;
+
+-- SYSTEM-TICK (20261215070000): the remaining jobs are tasks of one system-tick job, each run once when its former schedule falls due.
+do $stk$
+declare k public.system_tick_tasks; v_def text; t jsonb;
+begin
+ perform pg_temp.chk('system-tick', 'one cron job (system-tick, every 5 minutes) runs the 17 tasks; no task lacks a last run',
+  (select count(*) from cron.job) = 1 and exists (select 1 from cron.job where jobname = 'system-tick' and schedule = '*/5 * * * *' and command = 'select public.system_tick();')
+  and (select count(*) from public.system_tick_tasks) = 17 and not exists (select 1 from public.system_tick_tasks where kind <> 'tick' and last_run_at is null));
+ select * into k from public.system_tick_tasks where task = 'acm-daily';
+ perform pg_temp.chk('system-tick', 'a daily task is due at its time today once that time has passed, else at yesterday''s',
+  public.system_tick_last_due(k, '2026-12-15 21:00+00') = '2026-12-15 20:30+00' and public.system_tick_last_due(k, '2026-12-15 20:00+00') = '2026-12-14 20:30+00');
+ select * into k from public.system_tick_tasks where task = 'hr-holiday-sync';
+ perform pg_temp.chk('system-tick', 'a weekly task is due on its weekday (Monday 03:20 UTC)',
+  public.system_tick_last_due(k, '2026-12-15 10:00+00') = '2026-12-14 03:20+00' and public.system_tick_last_due(k, '2026-12-14 03:00+00') = '2026-12-07 03:20+00');
+ select * into k from public.system_tick_tasks where task = 'finance-reports-daily';
+ perform pg_temp.chk('system-tick', 'an hourly task is due at :20 each hour',
+  public.system_tick_last_due(k, '2026-12-15 10:10+00') = '2026-12-15 09:20+00' and public.system_tick_last_due(k, '2026-12-15 10:25+00') = '2026-12-15 10:20+00');
+ select * into k from public.system_tick_tasks where task = 'asm-due-sweep';
+ perform pg_temp.chk('system-tick', 'a task timed by a business rule takes the rule''s time (assessment.due_sweep_schedule, 21:00 UTC default)',
+  public.system_tick_last_due(k, '2026-12-15 22:00+00') = '2026-12-15 21:00+00');
+ update public.system_tick_tasks set last_run_at = now();
+ update public.system_tick_tasks set last_run_at = now() - interval '8 days' where task = 'cron-history-purge';
+ t := public.system_tick();
+ perform pg_temp.chk('system-tick', 'a tick runs the every-tick tasks and a task that fell due, not the tasks already run today; nothing fails',
+  t->'ran' ? 'queue-retry' and t->'ran' ? 'class-delivery-auto' and t->'ran' ? 'cron-history-purge' and not t->'ran' ? 'acm-daily' and t->'failed' = '[]'::jsonb, t::text);
+ perform pg_temp.chk('system-tick', 'a task run once is not run again until it falls due again',
+  not (public.system_tick()->'ran' ? 'cron-history-purge'));
+ v_def := pg_get_functiondef('public.cron_history_purge()'::regprocedure);
+ execute $f$create or replace function public.cron_history_purge() returns bigint language plpgsql as $b$ begin raise exception 'ZZ purge broke'; end $b$$f$;
+ update public.system_tick_tasks set last_run_at = now() - interval '8 days' where task = 'cron-history-purge';
+ t := public.system_tick();
+ execute v_def;
+ perform pg_temp.chk('system-tick', 'a failing task is recorded and the other tasks still run',
+  t->'ran' ? 'queue-retry' and (t->>'failed') like '%cron-history-purge: ZZ purge broke%'
+  and (select not last_ok and last_result = 'ZZ purge broke' from public.system_tick_tasks where task = 'cron-history-purge'), t::text);
+ update public.system_tick_tasks set last_run_at = now() - interval '8 days', enabled = false where task = 'cron-history-purge';
+ perform pg_temp.chk('system-tick', 'a task switched off does not run', not (public.system_tick()->'ran' ? 'cron-history-purge'));
+ perform pg_temp.chk('system-tick', 'browsers cannot read the task table or run the tick',
+  not has_table_privilege('authenticated', 'public.system_tick_tasks', 'select') and not has_function_privilege('authenticated', 'public.system_tick()', 'execute')
+  and not has_function_privilege('anon', 'public.system_tick()', 'execute'));
+exception when others then perform pg_temp.chk('system-tick', 'scenario ran', false, sqlerrm);
+end $stk$;
 
 do $report$ begin if current_setting('skyline.suite_report', true) = 'raise' then
   raise exception 'SUITE passed=% failed=% :: %', (select count(*) filter (where ok) from ce_results), (select count(*) filter (where not ok) from ce_results),

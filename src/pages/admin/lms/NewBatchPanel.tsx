@@ -22,7 +22,7 @@ import NewBatchSlotGrid from "@/pages/admin/lms/NewBatchSlotGrid";
 export interface MasterStart { date: string; end?: string; units: string }
 export interface PreBatchOption { id: string; name: string; start: string | null; end: string | null; staff: string; seats: string }
 export interface NewBatchSpec {
-  kind: "regular" | "prereq"; groupId: string; courseId: string; cal: "coe" | "voe"; nextName: string; nextPreName: string;
+  kind: "regular" | "prereq" | "catch_up"; groupId: string; courseId: string; cal: "coe" | "voe"; nextName: string; nextPreName: string; nextCuName: string;
   /** Regular: no Regular batch yet: pick the master-calendar start. Otherwise the new batch runs beside the first one. */
   first: boolean; starts: MasterStart[]; beside?: { name: string; start: string | null; end: string | null };
   hasPrereq: boolean; preBatches: PreBatchOption[]; preFrom: string; regBatches: PreBatchOption[];
@@ -77,10 +77,14 @@ export function BatchWeekMini({ batchId }: { batchId: string }) {
 }
 const miniOf = (w: WeekRow[]): MiniRow[] => w.map((r) => ({ wd: r.weekday, start: r.start, end: r.end, type: r.type }));
 
-export default function NewBatchPanel({ spec, tag, onClose, onMade, onCatchUp }: { spec: NewBatchSpec; tag: React.ReactNode; onClose: () => void; onMade: (text: string) => void; onCatchUp: () => void }) {
-  const { groupId, courseId, cal, nextName, nextPreName, first, starts, beside, hasPrereq, preBatches, preFrom, regBatches } = spec;
+export default function NewBatchPanel({ spec, tag, onClose, onMade }: { spec: NewBatchSpec; tag: React.ReactNode; onClose: () => void; onMade: (text: string) => void }) {
+  const { groupId, courseId, cal, nextName, nextPreName, nextCuName, first, starts, beside, hasPrereq, preBatches, preFrom, regBatches } = spec;
   const [kind, setKind] = useState(spec.kind);
   const isReg = kind === "regular";
+  // CATCH-UP-CREATE (owner 2026-12-15: "catchup batch should not allow unit selection nor fix end date and follow same view as other"):
+  // a Catch-up batch is only its class times, trainer and room; each student's missed unit is added to it later.
+  const isCU = kind === "catch_up";
+  const ownName = isReg ? nextName : isCU ? nextCuName : nextPreName;
   // ONE-KIND-HERE (owner 2026-12-15: "if u r on regular batch u only select Prereq and Create reggular, if u r on prereq same"): a new PreReq
   // batch picks an existing Regular batch it feeds, a new Regular batch an existing PreReq batch; neither is made from the other's form.
   const [reg, setReg] = useState<string>(regBatches[0]?.id ?? "");
@@ -95,17 +99,17 @@ export default function NewBatchPanel({ spec, tag, onClose, onMade, onCatchUp }:
   const regHours = useSideHours(courseId, cal);
   const preHours = useSideHours(courseId, `${cal}_prereq`);
   const side = cal === "coe" ? "CoE" : "VoE";
-  const mainWeek = isReg ? week : preWeek;
-  const short = weekShort(mainWeek, isReg ? regHours : preHours);
+  const mainWeek = isReg || isCU ? week : preWeek;
+  const short = isCU ? (week.length ? "" : "Pick at least one class time") : weekShort(mainWeek, isReg ? regHours : preHours);
   const noStaff = mainWeek.some((w) => !w.roomId || !w.trainerId);
 
   const needPre = isReg && hasPrereq;
 
-  const why = needPre && !pre ? "Pick its PreReq batch" : !isReg && !reg ? "Pick the Regular batch it feeds" : isReg && first && !start ? "Pick the start date"
+  const why = needPre && !pre ? "Pick its PreReq batch" : kind === "prereq" && !reg ? "Pick the Regular batch it feeds" : isReg && first && !start ? "Pick the start date"
     : short || (noStaff ? "Pick a trainer and a room for every class" : "");
   const save = async () => {
     setBusy(true); setError("");
-    const r = isReg
+    const r = isCU ? await supabase.rpc("catch_up_batch_create", { p_group: groupId, p_week: weekJsonWithStaff(week) }) : isReg
       ? await supabase.rpc("regular_batch_create", { p_group: groupId, p_start: first ? start : null, p_week: weekJsonWithStaff(week),
         p_prereq_batch: needPre ? pre : null, p_prereq_week: null })
       : await supabase.rpc("prereq_batch_create", { p_group: groupId, p_week: weekJsonWithStaff(preWeek), p_regular_batch: reg,
@@ -113,23 +117,24 @@ export default function NewBatchPanel({ spec, tag, onClose, onMade, onCatchUp }:
     setBusy(false);
     if (r.error) { setError(friendlyDbError(r.error)); return; }
     const out = (r.data ?? {}) as { name?: string; regularName?: string };
-    const name = out.name ?? (isReg ? nextName : nextPreName);
+    const name = out.name ?? ownName;
+    if (isCU) { onMade(`${name} was made with its class times, trainer and room. Add each student's missed unit to it from its card. It is deactivated: activate it when it should take students.`); return; }
     const preName = needPre ? (preBatches.find((b) => b.id === pre)?.name ?? "its PreReq batch") : "";
     onMade(isReg ? `${name} was made on the master calendar${preName ? `; its PreReq batch is ${preName}` : ""}. It is deactivated: activate it on its card when it should take students.`
       : `${name} was made${out.regularName ? ` for ${out.regularName}` : ""}; its classes come with each student's PreReq run. It is deactivated: activate it on its card when it should take students.`);
   };
-  const grid = (forPre: boolean) => <NewBatchSlotGrid courseId={courseId} side={forPre ? `${cal}_prereq` : cal} week={forPre ? preWeek : week} onChange={forPre ? setPreWeek : setWeek}
+  const grid = (forPre: boolean) => isCU ? <NewBatchSlotGrid courseId={courseId} side={cal} week={week} onChange={setWeek} onStaff={() => undefined} disabled={busy} masterDays testId="new-catchup-batch-grid" from={today()} /> : <NewBatchSlotGrid courseId={courseId} side={forPre ? `${cal}_prereq` : cal} week={forPre ? preWeek : week} onChange={forPre ? setPreWeek : setWeek}
     onStaff={() => undefined} disabled={busy} masterDays testId={forPre ? "new-prereq-batch-grid" : "new-regular-batch-grid"}
     from={forPre ? [preFrom, today()].sort()[1] : first ? start : [beside?.start ?? "", today()].sort()[1]} />;
   let n = 0;
   const num = () => `${++n}. `;
   return <div data-testid="new-batch-panel">
     <div className="mb-3 flex flex-wrap items-center gap-2">
-      {tag}<span className="font-semibold text-foreground-950">Create batch · {isReg ? nextName : nextPreName}</span>
+      {tag}<span className="font-semibold text-foreground-950">Create batch · {ownName}</span>
       <span className="ml-auto flex gap-2">
         <button type="button" onClick={onClose} className="rounded-md border border-background-300 bg-background-50 px-3 py-1 text-xs font-semibold text-foreground-800 hover:bg-background-100">Cancel</button>
         <button type="button" disabled={busy || !!why} onClick={() => void save()} data-testid="new-batch-save" title={why}
-          className="rounded-md bg-primary-600 px-3 py-1 text-xs font-semibold text-white hover:bg-primary-700 disabled:cursor-not-allowed disabled:opacity-50">{busy ? "Making the batch…" : `Make ${isReg ? nextName : nextPreName}`}</button></span>
+          className="rounded-md bg-primary-600 px-3 py-1 text-xs font-semibold text-white hover:bg-primary-700 disabled:cursor-not-allowed disabled:opacity-50">{busy ? "Making the batch…" : `Make ${ownName}`}</button></span>
     </div>
     <div className="space-y-4">
       <div>
@@ -137,13 +142,15 @@ export default function NewBatchPanel({ spec, tag, onClose, onMade, onCatchUp }:
         <div role="radiogroup" aria-label="Batch type" className="inline-flex overflow-hidden rounded-lg border border-background-300 text-sm font-semibold" data-testid="new-batch-type">
           {([["regular", "Regular batch"], ...(hasPrereq ? [["prereq", "PreReq batch"]] : []), ["catch_up", "Catch-up batch"]] as [string, string][]).map(([k, label]) =>
             <button key={k} type="button" role="radio" aria-checked={kind === k} disabled={busy}
-              onClick={() => { if (k === "catch_up") { onCatchUp(); return; } setKind(k as "regular" | "prereq"); setWeek([]); setPreWeek([]); setError(""); }}
+              onClick={() => { setKind(k as "regular" | "prereq" | "catch_up"); setWeek([]); setPreWeek([]); setError(""); }}
               className={`px-3 py-1.5 ${kind === k ? "bg-primary-600 text-white" : "bg-white text-foreground-700 hover:bg-background-100"}`}>{label}</button>)}
         </div>
         <p className="mt-1 text-xs text-foreground-600"><i className="ri-pause-circle-line mr-0.5" aria-hidden="true" />A new batch starts deactivated: activate it on its card when it should take students.</p>
       </div>
       <p className="rounded-lg border border-primary-200 bg-primary-50 px-3 py-2 text-sm text-primary-950">
-        <i className="ri-calendar-check-line mr-1" aria-hidden="true" />{isReg
+        <i className="ri-calendar-check-line mr-1" aria-hidden="true" />{isCU
+          ? <>A Catch-up batch has no unit and no end date of its own: each student's missed unit is added to it later, with its own dates. You pick its class times and each day's trainer and room.</>
+          : isReg
           ? <>Every Regular batch follows the master {side} calendar: its units and dates come from it. You pick only the class time and each day's trainer and room.</>
           : <>A PreReq batch runs each student's PreReq on its weekly class times (the master {side} PreReq calendar's units). You pick the class time and each day's trainer and room.</>}
         {" "}The batch keeps them before any student is assigned.</p>
@@ -169,7 +176,7 @@ export default function NewBatchPanel({ spec, tag, onClose, onMade, onCatchUp }:
               <span className="block text-xs text-foreground-600">{b.staff} · {b.seats}</span><BatchWeekMini batchId={b.id} /></span></label>)}
         </div>
       </div> : null}
-      {!isReg ? <div data-testid="new-batch-regular">
+      {kind === "prereq" ? <div data-testid="new-batch-regular">
         <p className={stepTitle}>{num()}Regular batch it feeds (its students join it after the PreReq)</p>
         {!regBatches.length ? <p className="rounded-lg border border-amber-300 bg-amber-50 px-3 py-2 text-sm text-amber-950">This side has no Regular batch yet: make the Regular batch first.
           <button type="button" onClick={() => { setKind("regular"); setWeek([]); setPreWeek([]); setError(""); }} className="ml-2 font-semibold text-primary-700 underline">Make a Regular batch</button></p> : null}
@@ -181,7 +188,7 @@ export default function NewBatchPanel({ spec, tag, onClose, onMade, onCatchUp }:
         </div>
       </div> : null}
       {isReg && first && !start ? null : <div>
-        <p className={stepTitle}>{num()}{isReg ? `${nextName} calendar: class time, trainer and room` : `${nextPreName} calendar: class time, trainer and room`}</p>
+        <p className={stepTitle}>{num()}{`${ownName} calendar: class time, trainer and room`}</p>
         {/* CHOICE-CALENDARS (owner 2026-12-15: "This should be popup too"): the batch's own grid opens in a popup; the step shows the week picked. */}
         <div className="rounded-lg border border-background-200 bg-background-50 px-3 py-2">
           <WeekMini rows={miniOf(mainWeek)} empty="Nothing picked yet" />
@@ -191,7 +198,7 @@ export default function NewBatchPanel({ spec, tag, onClose, onMade, onCatchUp }:
           {mainWeek.length && (short || noStaff) ? <p className="mt-1 text-xs text-amber-800">{short || "Pick a trainer and a room for every class."}</p> : null}
         </div>
       </div>}
-      {popup === "main" ? <Modal open keepOpen width="max-w-5xl" title={`${isReg ? nextName : nextPreName}: class time, trainer and room`} onClose={() => setPopup("")}
+      {popup === "main" ? <Modal open keepOpen width="max-w-5xl" title={`${ownName}: class time, trainer and room`} onClose={() => setPopup("")}
         footer={<button type="button" onClick={() => setPopup("")} disabled={!!short || noStaff} className="rounded-md bg-primary-600 px-3 py-1.5 text-sm font-semibold text-white disabled:opacity-50">Use this calendar</button>}>
         {grid(!isReg)}
         {mainWeek.length && (short || noStaff) ? <p className="mt-1 text-xs text-amber-800">{short || "Pick a trainer and a room for every class."}</p> : null}

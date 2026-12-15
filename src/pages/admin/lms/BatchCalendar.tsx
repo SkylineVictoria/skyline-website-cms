@@ -317,14 +317,13 @@ export function BatchClassesView({ b, rooms, staff, onDone, extra, focusClass }:
         {(["week", "list"] as const).map((v) => <button key={v} type="button" role="tab" aria-selected={view === v} onClick={() => setView(v)} data-testid={`bd-view-${v}`}
           className={`rounded px-3 py-1 text-xs font-semibold ${view === v ? "bg-white text-primary-800 shadow-sm" : "text-foreground-600"}`}>{v === "list" ? "List" : "Week"}</button>)}</div>
       {b.attention.noRoomOrTrainer ? <span className="rounded-full bg-amber-100 px-2 py-0.5 text-xs font-semibold text-amber-900">{b.attention.noRoomOrTrainer} without room or trainer</span> : null}
-    </div>
-    {can ? <div className="flex flex-wrap gap-2">
-      {firstClass ? <>
+      {/* PANEL-DECLUTTER (owner 2026-12-15): the view switch and the batch actions on one row */}
+      {can && firstClass ? <span className="ml-auto flex flex-wrap gap-2">
         <button type="button" className={btn} onClick={() => setDialog({ kind: "resched", cls: firstClass, scope: "from" })} data-testid="bd-change-days"><i className="ri-calendar-schedule-line" aria-hidden="true" />Change weekly days</button>
         <button type="button" className={btn} onClick={() => setDialog({ kind: "resched", cls: firstClass, scope: "shift" })} data-testid="bd-shift-batch"><i className="ri-arrow-right-double-line" aria-hidden="true" />Shift batch</button>
-      </> : null}
-      {extra ? <span className="ml-auto">{extra}</span> : null}
-    </div> : null}
+      </span> : null}
+    </div>
+    {can && extra ? <div className="flex justify-end">{extra}</div> : null}
     {!upcoming.length ? <p className="text-sm text-foreground-500">No upcoming classes.</p> : view === "list"
       ? <ul className="divide-y divide-background-100 rounded-lg border border-background-200 bg-white">{upcoming.slice(0, 200).map((c) =>
           <ClassRow key={c.id} c={c} can={can} onReschedule={(x) => setDialog({ kind: "resched", cls: x, scope: "once" })} />)}</ul>

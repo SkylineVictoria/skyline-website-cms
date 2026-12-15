@@ -606,7 +606,7 @@ export default function CohortsPage({ focusBatch, embedded }: { focusBatch?: str
       const today = new Date().toISOString().slice(0, 10);
       const side = enrolOpts?.sides.find((x) => x.courseId === courseId && x.calendar === cal);
       const staffOf = (id: string) => `${batchStaff[id]?.trainer ? trainerNames[batchStaff[id]!.trainer!] ?? "A trainer" : "No trainer"} · ${batchStaff[id]?.room ? roomNames[batchStaff[id]!.room!] ?? "A room" : "No room"}`;
-      setNewReg({ kind, groupId: g.id, courseId, cal, nextName: `R${regs.length + 1} (Regular)`, nextPreName: `P${pres.length + 1} (PreReq)`, first: !first,
+      setNewReg({ kind, groupId: g.id, courseId, cal, nextName: `R${regs.length + 1} (Regular)`, nextPreName: `P${pres.length + 1} (PreReq)`, nextCuName: `C${lines.filter((l) => l.c && l.c.type === "catch_up").length + 1} (Catch-up)`, first: !first,
         starts: (side?.regularStarts ?? []).filter((x) => x.date >= today).map((x) => ({ date: x.date, end: x.end, units: x.units })),
         beside: first ? { name: first.name || "R1 (Regular)", start: first.start ?? null, end: first.end ?? null } : undefined,
         hasPrereq: !!hasPrereq[courseId],
@@ -751,7 +751,6 @@ export default function CohortsPage({ focusBatch, embedded }: { focusBatch?: str
       </div>}
       {g ? <div className={`${col} min-w-0 p-4`} aria-label="Batch detail">
         {newReg && newReg.groupId === g.id ? <NewBatchPanel key={`${newReg.kind}${newReg.groupId}`} spec={newReg} tag={tag(cal)} onClose={() => setNewReg(null)}
-          onCatchUp={() => { setNewReg(null); setCreating({ type: "catch_up", course: g.courseId, group: g }); setNotice(""); }}
           onMade={(text) => { setNewReg(null); setNotice(text); void load(); }} />
         : item === "calendar" ? <>
           {calendarBlock(g, name, true) ?? <LoadingState variant="table" rows={4} columns={6} label="Loading the calendar" />}
@@ -761,7 +760,10 @@ export default function CohortsPage({ focusBatch, embedded }: { focusBatch?: str
           const c = l.c;
           const held = !!inactive[c.id];
           // the unit calendar is a Regular batch's; other batches show their week
-          const view = c.type !== "regular" && detailView === "calendar" ? "week" : detailView;
+          // PANEL-DECLUTTER (owner 2026-12-15: "Too many option clutter fix and show only what makes sence rest remove it"): Classes (the
+          // week ticks, with List), Students and Units (Regular); the weekly timetable is the Classes week, so its tab is gone.
+          // rule-policy: technical panel-declutter 2026-12-15 owner (PANEL-DECLUTTER): layout only; no configurable value.
+          const view = detailView === "week" || (c.type !== "regular" && detailView === "calendar") ? "classes" : detailView;
           const act = "inline-flex items-center gap-1 rounded-md border border-background-300 bg-background-50 px-2 py-1 text-xs font-semibold text-foreground-800 hover:bg-background-100 disabled:opacity-50";
           return <>
             <div className="mb-3 flex flex-wrap items-center gap-2">
@@ -793,11 +795,9 @@ export default function CohortsPage({ focusBatch, embedded }: { focusBatch?: str
                 {canManage && c.type === "prerequisite" && !c.units ? <button type="button" className={act} onClick={() => { setCreating({ type: "prerequisite", course: g.courseId, group: g }); setNotice(""); }}>
                   <i className="ri-add-line" aria-hidden="true" />Add units</button> : null}
                 {/* BATCH-DRAWER (owner 2026-12-09): the batch drawer (Overview, Students, Classes, Units, Room and trainer, History). */}
-                <Link to={`/admin/lms/batch/${c.id}`} className={act} data-testid="open-batch-drawer"><i className="ri-layout-right-line" aria-hidden="true" />Open batch</Link>
-                <button type="button" className={act} onClick={() => { setOpenTab("units"); setSelected(c.id); }} title="Units plan, students and exceptions"><i className="ri-team-line" aria-hidden="true" />Units &amp; students</button>
                 {/* // rule-policy: technical rolling-batch-view 2026-12-11 owner (ROLLING-BATCH-VIEW): read-only view of who is in the batch and its unit runs; layout only, no configurable value. */}
                 <button type="button" className={act} onClick={() => setDeliveryOf({ id: c.id, title: c.name || l.kind })} data-testid="batch-delivery-open" title="Hours delivered per unit, and classes to reschedule">
-                  <i className="ri-checkbox-circle-line" aria-hidden="true" />Classes delivered</button>
+                  <i className="ri-checkbox-circle-line" aria-hidden="true" />Delivered</button>
               </span>
               </span>
             </div>
@@ -810,8 +810,8 @@ export default function CohortsPage({ focusBatch, embedded }: { focusBatch?: str
             {/* // rule-policy: technical batch-detail-tabs 2026-12-03 owner (BATCH-DETAIL-TABS): two views of the batch behind tabs; layout only, no configurable value. */}
             <div className="mb-3 inline-flex rounded-lg border border-background-300 bg-background-100 p-0.5" role="tablist" aria-label="Batch view">
               {/* // rule-policy: technical rolling-batch-view 2026-12-11 owner (ROLLING-BATCH-VIEW): weekly timetable first, students, unit calendar for a Regular batch; layout only, no configurable value. */}
-              {([["classes", "ri-calendar-event-line", "Classes calendar"] as const, ["week", "ri-calendar-schedule-line", "Weekly timetable"] as const, ["students", "ri-team-line", "Students in batch"] as const,
-                ...(c.type === "regular" ? [["calendar", "ri-calendar-2-line", "Unit calendar"] as const] : [])] as const).map(([id, icon, label]) =>
+              {([["classes", "ri-calendar-event-line", "Classes"] as const, ["students", "ri-team-line", "Students"] as const,
+                ...(c.type === "regular" ? [["calendar", "ri-calendar-2-line", "Units"] as const] : [])] as const).map(([id, icon, label]) =>
                 <button key={id} type="button" role="tab" aria-selected={view === id} onClick={() => setDetailView(id)}
                   className={`inline-flex items-center gap-1.5 rounded-md px-3 py-1.5 text-sm font-semibold ${view === id ? "bg-white text-primary-800 shadow-sm" : "text-foreground-600 hover:text-foreground-900"}`}>
                   <i className={icon} aria-hidden="true" />{label}</button>)}
@@ -1282,7 +1282,7 @@ export default function CohortsPage({ focusBatch, embedded }: { focusBatch?: str
  * another prereq batch, its sub as next regular unit; third ... third regular unit"): one choice = a PreReq batch (its dates and units) with,
  * under it, the Regular start that follows it (date and unit). */
 // REGULAR-NAMES-MANUAL: R1 (Regular) / P1 (PreReq) names are the batch's title.
-const shortName = (c: { name?: string | null }) => (c.name && /^[RP]\d+ \((Regular|PreReq)\)$/.test(c.name) ? c.name : null);
+const shortName = (c: { name?: string | null }) => (c.name && /^[RPC]\d+ \((Regular|PreReq|Catch-up)\)$/.test(c.name) ? c.name : null);
 function PreRegularPair({ run, regular, batch, selected, name, onPick, day }: { run: EnrolStart; regular?: EnrolStart; batch?: AssignRegBatch; selected: boolean;
   name: string; onPick: () => void; day: (d: string) => string }) {
   return <label className={`block cursor-pointer rounded border px-2 py-1.5 ${selected ? "border-sky-400 bg-white" : "border-sky-100 bg-white/60"}`} data-testid="assign-prereq-pair">

@@ -23,7 +23,7 @@ import BatchStudentsDialog from "@/pages/admin/lms/BatchStudentsDialog";
 import CohortStudentSearch, { type SearchBatch } from "@/pages/admin/lms/CohortStudentSearch";
 import SessionPlanner from "@/pages/admin/lms/SessionPlanner";
 import EnrolInBatch from "@/pages/admin/components/EnrolInBatch";
-import NewRegularBatchDrawer, { type MasterStart } from "@/pages/admin/lms/NewRegularBatchDrawer";
+import NewBatchPanel, { type NewBatchSpec } from "@/pages/admin/lms/NewBatchPanel";
 import Drawer from "@/components/ui/Drawer";
 import { HoldBadge, loadRcClasses } from "@/pages/admin/lib/tentative";
 import ChangeBatch from "@/pages/admin/lms/ChangeBatch";
@@ -517,7 +517,7 @@ export default function CohortsPage({ focusBatch, embedded }: { focusBatch?: str
   // rule-policy: technical assign-on-batch 2026-12-11 owner (ASSIGN-ON-BATCH): the existing Add to batch steps from the batch card; no configurable value.
   // REGULAR-NAMES-MANUAL (owner 2026-12-15): "+ Regular batch" makes a Regular batch by hand on the master calendar.
   // rule-policy: technical regular-names-manual 2026-12-15 owner (REGULAR-NAMES-MANUAL): drawer state only; no configurable value.
-  const [newReg, setNewReg] = useState<{ groupId: string; courseId: string; cal: "coe" | "voe"; nextName: string; first: boolean; starts: MasterStart[]; beside?: { name: string; start: string | null; end: string | null } } | null>(null);
+  const [newReg, setNewReg] = useState<NewBatchSpec | null>(null);
   const [quick, setQuick] = useState<{ batchId: string; batchName: string; courseId: string; cal: "coe" | "voe"; studentId: string | null } | null>(null);
   const quickList = (courseId: string, cal: "coe" | "voe") => (enrolOpts?.students ?? []).filter((x) => x.courses.includes(courseId)
     && (x.chosen?.[courseId]?.calendar ?? x.calendar) === cal && !x.missing.length);
@@ -597,6 +597,25 @@ export default function CohortsPage({ focusBatch, embedded }: { focusBatch?: str
     const studentsOf = (c: Cohort) => Math.max(c.members, activity[c.id]?.students ?? 0);
     // rule-policy: technical new-batch-when-full 2026-12-07 owner (NEW-BATCH-WHEN-FULL): a new batch only once every active Regular / PreReq batch of the side is full; seats as shown (Allowed / Filled); no configurable value.
     const freeSeats = lines.filter((l) => l.c && l.c.type !== "catch_up" && !inactive[l.c.id] && (seats[l.c.id]?.filled ?? l.c.members) < (seats[l.c.id]?.allowed ?? 10)).map((l) => l.c!.name || l.kind);
+    // REGULAR-WITH-PREREQ (owner 2026-12-15): the new-batch form in the detail panel, for a Regular or a PreReq batch of this side.
+    // rule-policy: technical regular-with-prereq 2026-12-15 owner (REGULAR-WITH-PREREQ): what the form shows; the database checks the save; no configurable value.
+    const openNew = (kind: "regular" | "prereq") => {
+      if (!g) return;
+      const regs = lines.filter((l) => l.c && l.c.type === "regular"), pres = lines.filter((l) => l.c && l.c.type === "prerequisite").map((l) => l.c!);
+      const first = batchOf(g, "regular");
+      const today = new Date().toISOString().slice(0, 10);
+      const side = enrolOpts?.sides.find((x) => x.courseId === courseId && x.calendar === cal);
+      const staffOf = (id: string) => `${batchStaff[id]?.trainer ? trainerNames[batchStaff[id]!.trainer!] ?? "A trainer" : "No trainer"} · ${batchStaff[id]?.room ? roomNames[batchStaff[id]!.room!] ?? "A room" : "No room"}`;
+      setNewReg({ kind, groupId: g.id, courseId, cal, nextName: `R${regs.length + 1} (Regular)`, nextPreName: `P${pres.length + 1} (PreReq)`, first: !first,
+        starts: (side?.regularStarts ?? []).filter((x) => x.date >= today).map((x) => ({ date: x.date, end: x.end, units: x.units })),
+        beside: first ? { name: first.name || "R1 (Regular)", start: first.start ?? null, end: first.end ?? null } : undefined,
+        hasPrereq: !!hasPrereq[courseId],
+        preBatches: pres.filter((c) => !inactive[c.id]).map((c) => ({ id: c.id, name: c.name || "PreReq", start: c.start ?? null, end: c.end ?? null, staff: staffOf(c.id),
+          seats: `${seats[c.id]?.filled ?? c.members}/${seats[c.id]?.allowed ?? 10} seats` })),
+        preFrom: (side?.prereqStarts ?? []).find((x) => x.date >= today)?.date ?? "",
+        regBatches: regs.map((l) => l.c!).map((c) => ({ id: c.id, name: c.name || "Regular", start: c.start ?? null, end: c.end ?? null, staff: staffOf(c.id),
+          seats: `${seats[c.id]?.filled ?? c.members}/${seats[c.id]?.allowed ?? 10} seats${inactive[c.id] ? " · deactivated" : ""}` })) });
+    };
     const on = (yes: boolean, side: "coe" | "voe") => `mb-1 flex w-full flex-col rounded-lg border-l-4 px-2 py-2 text-left ${yes ? (side === "coe" ? "border-primary-500 bg-primary-50" : "border-sky-600 bg-sky-50") : "border-transparent hover:bg-background-100"}`;
     const col = "rounded-xl border border-background-200 bg-background-50 shadow-sm";
     const head = "flex items-center justify-between gap-2 border-b border-background-200 px-3 py-2 text-xs font-semibold uppercase text-foreground-500";
@@ -636,17 +655,9 @@ export default function CohortsPage({ focusBatch, embedded }: { focusBatch?: str
             {canManage && g && hasRegular && !freeSeats.length && quickList(courseId, cal).length ? <button type="button" onClick={() => setAddBatchFor(g.id)} data-testid="add-batch" title="Every Regular batch is full: assign the next student and their batch is made"
               className="rounded-md bg-primary-600 px-2 py-0.5 text-[11px] font-semibold normal-case text-white hover:bg-primary-700">Add batch</button> : null}
             {/* // rule-policy: technical regular-names-manual 2026-12-15 owner (REGULAR-NAMES-MANUAL): a Regular batch made by hand on the master calendar; no configurable value. */}
-            {canManage && g ? <button type="button" data-testid="new-regular-batch" title="Make a Regular batch now, before any student: dates from the master calendar, you pick the time, trainer and room"
-              onClick={() => {
-                const regs = lines.filter((l) => l.c && l.c.type === "regular");
-                const first = batchOf(g, "regular");
-                const today = new Date().toISOString().slice(0, 10);
-                const side = enrolOpts?.sides.find((x) => x.courseId === courseId && x.calendar === cal);
-                setNewReg({ groupId: g.id, courseId, cal, nextName: `R${regs.length + 1} (Regular)`, first: !first,
-                  starts: (side?.regularStarts ?? []).filter((x) => x.date >= today).map((x) => ({ date: x.date, end: x.end, units: x.units })),
-                  beside: first ? { name: first.name || "R1 (Regular)", start: first.start ?? null, end: first.end ?? null } : undefined });
-              }}
-              className="rounded-md border border-primary-300 bg-white px-2 py-0.5 text-[11px] font-semibold normal-case text-primary-700 hover:bg-primary-50"><i className="ri-add-line" aria-hidden="true" />Regular batch</button> : null}
+            {/* // rule-policy: technical regular-with-prereq 2026-12-15 owner (CREATE-BATCH-TYPES): one Create batch, the type picked in the form; no configurable value. */}
+            {canManage && g ? <button type="button" data-testid="create-batch" title="Make a Regular, PreReq or Catch-up batch now, before any student (it starts deactivated)"
+              onClick={() => openNew("regular")} className="rounded-md border border-primary-300 bg-white px-2 py-0.5 text-[11px] font-semibold normal-case text-primary-700 hover:bg-primary-50"><i className="ri-add-line" aria-hidden="true" />Create batch</button> : null}
             {foldBtn("batches")}</span></div>
         {g ? (() => {
           // rule-policy: technical batch-deactivate 2026-12-06 owner (BATCH-DEACTIVATE): Active hides deactivated and finished batches; All shows them. No configurable value.
@@ -678,12 +689,18 @@ export default function CohortsPage({ focusBatch, embedded }: { focusBatch?: str
               {/* BATCH-UNIT-CYCLES (owner, 2026-12-06): the small calendar icon opens the batch's units by cycle. */}
               <button type="button" title="Units by cycle" aria-label={`Units by cycle: ${c.name || kind}`} onClick={() => setCyclesOf(c)} data-testid="batch-cycles-icon"
                 className="rounded-md p-1 text-foreground-500 hover:bg-primary-50 hover:text-primary-700"><i className="ri-calendar-2-line" aria-hidden="true" /></button>
+              {/* DELETE-BATCH (owner 2026-12-15: "Allow me to delete batches"): an empty batch is removed from its card (cohort_delete: nobody in it,
+                  no attendance, not a PreReq batch a Regular batch still uses; its unused classes go with it). */}
+              {/* // rule-policy: technical regular-with-prereq 2026-12-15 owner (DELETE-BATCH): only an empty batch; the database checks it; no configurable value. */}
+              {canManage && !studentsOf(c) ? <button type="button" title="Delete this batch (nobody is in it)" aria-label={`Delete ${c.name || kind}`} data-testid="batch-delete-icon"
+                onClick={() => { if (window.confirm(`Delete ${c.name || kind}? Nobody is in it; its classes are removed with it.`)) void remove(c); }}
+                className="rounded-md p-1 text-foreground-400 hover:bg-red-50 hover:text-red-700"><i className="ri-delete-bin-line" aria-hidden="true" /></button> : null}
               {/* // rule-policy: technical batch-own-calendar 2026-12-06 owner (BATCH-OWN-CALENDAR): units by cycle and the batch's own calendar; layout only, the server checks dates. */}
               {canManage && !endedCatchUp(c) ? statusSelect(c, studentsOf(c), true) : null}</span>
             <button type="button" aria-current={item === c.id ? "true" : undefined} onClick={() => setPickItem((m) => ({ ...m, [g.id]: c.id }))}
               className={`flex w-full items-center gap-2 rounded-lg px-3 py-2.5 text-left ${item === c.id ? (cal === "coe" ? "bg-primary-50 ring-1 ring-primary-200" : "bg-sky-50 ring-1 ring-sky-200") : "hover:bg-background-100"} ${inactive[c.id] ? "opacity-60" : ""}`}>
               <span className="min-w-0 flex-1">
-                <span className="flex items-center justify-between gap-2"><span className="truncate text-sm font-semibold text-foreground-950">{c.type === "regular" && c.name ? c.name : kind}{c.type !== "regular" && c.unitCode ? ` · ${c.unitCode}` : ""}</span>
+                <span className="flex items-center justify-between gap-2"><span className="min-w-0 break-words text-sm font-semibold leading-tight text-foreground-950">{shortName(c) ?? kind}{c.type === "catch_up" && c.unitCode ? ` · ${c.unitCode}` : ""}</span>
                   {/* // rule-policy: technical batch-deactivate 2026-12-06 owner (BATCH-DEACTIVATE): room for the status drop-down; layout only. */}
                   {canManage && !endedCatchUp(c) ? <span className="w-[104px] shrink-0" aria-hidden="true" /> : <span className="mr-7"><StatusChip students={studentsOf(c)} held={!!inactive[c.id]} ended={endedCatchUp(c)} /></span>}</span>
                 <span className="flex items-center gap-1.5 text-xs text-foreground-500">{c.start ? fmt(c.start) : "—"} – {c.end ? fmt(c.end) : "—"}{c.id in hold ? <HoldBadge tentative={hold[c.id]} /> : null}</span>
@@ -702,7 +719,7 @@ export default function CohortsPage({ focusBatch, embedded }: { focusBatch?: str
                     className="cursor-pointer text-primary-700 underline decoration-dotted underline-offset-2 hover:text-primary-900">
                     <i className="ri-team-line mr-0.5" aria-hidden="true" />{c.type === "catch_up" ? `${c.members} student${c.members === 1 ? "" : "s"}` : seatText(c.id, c.members)}</span>
                     : c.type === "catch_up" ? "0 students" : seatText(c.id, c.members)}</span>
-                {c.name && c.type !== "regular" ? <span className="block truncate text-[11px] text-foreground-500">{c.name}</span> : null}
+                {c.name && !shortName(c) ? <span className="block truncate text-[11px] text-foreground-500">{c.name}</span> : null}
                 <span className="block text-[11px] text-foreground-400" data-testid="batch-follows">{follows === "Its own dates" ? "Its own dates" : ownCal[c.id] ? "Own calendar" : `Follows ${follows}`}</span></span>
               <i className="ri-arrow-right-s-line text-foreground-400" aria-hidden="true" />
             </button>
@@ -733,7 +750,10 @@ export default function CohortsPage({ focusBatch, embedded }: { focusBatch?: str
           </li>)}</ul></div> : null}
       </div>}
       {g ? <div className={`${col} min-w-0 p-4`} aria-label="Batch detail">
-        {item === "calendar" ? <>
+        {newReg && newReg.groupId === g.id ? <NewBatchPanel key={`${newReg.kind}${newReg.groupId}`} spec={newReg} tag={tag(cal)} onClose={() => setNewReg(null)}
+          onCatchUp={() => { setNewReg(null); setCreating({ type: "catch_up", course: g.courseId, group: g }); setNotice(""); }}
+          onMade={(text) => { setNewReg(null); setNotice(text); void load(); }} />
+        : item === "calendar" ? <>
           {calendarBlock(g, name, true) ?? <LoadingState variant="table" rows={4} columns={6} label="Loading the calendar" />}
         </> : (() => {
           const l = lines.find((x) => x.c?.id === item);
@@ -745,7 +765,7 @@ export default function CohortsPage({ focusBatch, embedded }: { focusBatch?: str
           const act = "inline-flex items-center gap-1 rounded-md border border-background-300 bg-background-50 px-2 py-1 text-xs font-semibold text-foreground-800 hover:bg-background-100 disabled:opacity-50";
           return <>
             <div className="mb-3 flex flex-wrap items-center gap-2">
-              {tag(cal)}<span className="font-semibold text-foreground-950">{l.kind}{c.type !== "regular" && c.unitCode ? ` · ${c.unitCode}` : ""}</span>
+              {tag(cal)}<span className="font-semibold text-foreground-950">{shortName(c) ?? l.kind}{c.type === "catch_up" && c.unitCode ? ` · ${c.unitCode}` : ""}</span>
               <StatusChip students={studentsOf(c)} held={held} ended={endedCatchUp(c)} />
               {/* // rule-policy: technical batch-problem-flags 2026-12-10 owner (BATCH-PROBLEM-FLAGS): display only; no configurable value. */}
               {problems.byBatch[c.id] ? <span data-testid="batch-needs-fix" className="inline-flex items-center gap-1 rounded-full bg-red-600 px-2 py-0.5 text-[11px] font-bold text-white" title="Pick a trainer / room in the week's red boxes">
@@ -1077,8 +1097,6 @@ export default function CohortsPage({ focusBatch, embedded }: { focusBatch?: str
       {deliveryOf ? <Drawer title={`Classes delivered · ${deliveryOf.title}`} onClose={() => setDeliveryOf(null)} testId="batch-delivery-drawer">
         <BatchDelivery batchId={deliveryOf.id} /></Drawer> : null}
       {studentsOf ? <BatchStudentsDialog batchId={studentsOf.id} title={studentsOf.title} onClose={() => { setStudentsOf(null); void load(); }} /> : null}
-      {newReg ? <NewRegularBatchDrawer {...newReg} onClose={() => setNewReg(null)}
-        onMade={(name) => { setNewReg(null); setNotice(`${name} was made on the master calendar with its trainer and room. Assign students to it from its card.`); void load(); }} /> : null}
       {quick && !quick.studentId ? <Drawer title={`Assign to ${quick.batchName}`} onClose={() => setQuick(null)} testId="batch-assign-pick">
         <p className="mb-2 text-sm text-foreground-700">Pick the student. The next window shows the schedule they will be assigned; Confirm places them.</p>
         <ul className="space-y-1.5">{quickList(quick.courseId, quick.cal).map((st) => <li key={st.studentId}>
@@ -1263,6 +1281,8 @@ export default function CohortsPage({ focusBatch, embedded }: { focusBatch?: str
 /** PREREQ-REGULAR-PAIRS (owner 2026-12-14: "first radio button with prereq batch and its sub as regular batch with dates; second radio button with
  * another prereq batch, its sub as next regular unit; third ... third regular unit"): one choice = a PreReq batch (its dates and units) with,
  * under it, the Regular start that follows it (date and unit). */
+// REGULAR-NAMES-MANUAL: R1 (Regular) / P1 (PreReq) names are the batch's title.
+const shortName = (c: { name?: string | null }) => (c.name && /^[RP]\d+ \((Regular|PreReq)\)$/.test(c.name) ? c.name : null);
 function PreRegularPair({ run, regular, batch, selected, name, onPick, day }: { run: EnrolStart; regular?: EnrolStart; batch?: AssignRegBatch; selected: boolean;
   name: string; onPick: () => void; day: (d: string) => string }) {
   return <label className={`block cursor-pointer rounded border px-2 py-1.5 ${selected ? "border-sky-400 bg-white" : "border-sky-100 bg-white/60"}`} data-testid="assign-prereq-pair">

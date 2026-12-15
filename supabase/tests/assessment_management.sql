@@ -68,7 +68,9 @@ insert into public.intake_trainers(intake_id, staff_id) values ('f5000000-0000-0
 -- a course goes live only with a tuition fee (TUITION-BEFORE-LIVE, 20261210160000)
 insert into public.course_fee_items(course_id, item_type, label, amount_cents) values ('course-asm-test', 'tuition', 'Tuition', 1000000);
 -- and takes new students only with an active trainer and an active room (COURSE-NEEDS-STAFF, 20261210160000)
-insert into public.course_trainers(course_id, staff_id, status, source) values ('course-asm-test', 'b5000000-0000-0000-0000-000000000003', 'confirmed', 'manual'), ('course-asm-test', 'b5000000-0000-0000-0000-000000000004', 'confirmed', 'manual');
+insert into public.course_trainers(course_id, staff_id, status, source) values ('course-asm-test', 'b5000000-0000-0000-0000-000000000003', 'confirmed', 'manual'), ('course-asm-test', 'b5000000-0000-0000-0000-000000000004', 'confirmed', 'manual')
+  -- rows the class sessions already brought in (ON-WRITE-JOBS: course_trainers follows class_sessions on write)
+  on conflict (course_id, staff_id) do update set status = 'confirmed', source = 'manual';
 insert into public.course_default_rooms(course_id, room_id) select 'course-asm-test', k.id from public.classrooms k where k.is_active order by k.name limit 1;
 update public.cms_courses set status = 'Published' where id = 'course-asm-test';
 select set_config('rto.carry_over_planning', 'on', true);

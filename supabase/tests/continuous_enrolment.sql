@@ -4358,6 +4358,62 @@ begin
  perform pg_temp.chk('unit-week-guard', 'saving a unit without changing its dates still works', t = 'accepted', t);
 exception when others then perform pg_temp.chk('unit-week-guard', 'scenario ran', false, sqlerrm);
 end $uwg$;
+-- ON-WRITE-JOBS (20261215060000): rto-auto-place, course-trainers-refresh, intake-wizard-cleanup and cron-http-collect are gone; the
+-- trainer / location lists follow the classes as they are written, "last taught" is as of today, and an application reaching a placement
+-- state asks for placement at once (auto allocation decides, as before).
+do $owj$
+declare s record; v_def text; n integer; t jsonb;
+begin
+ perform pg_temp.chk('on-write-jobs', 'the four jobs are gone and queue-retry stays',
+  not exists (select 1 from cron.job where jobname in ('rto-auto-place', 'course-trainers-refresh', 'intake-wizard-cleanup', 'cron-http-collect'))
+  and exists (select 1 from cron.job where jobname = 'queue-retry'));
+ select c.id, c.trainer_id, coalesce(b.course_id, ci.course_id) course_id into s from public.class_sessions c
+   left join public.intake_batches b on b.id = c.batch_id left join public.course_intakes ci on ci.id = c.intake_id
+  where c.trainer_id is not null and c.status <> 'cancelled' and not c.soft and c.created_at >= public.resource_links_since()
+    and c.session_date >= public.resource_links_since()::date and coalesce(b.course_id, ci.course_id) is not null
+    and exists (select 1 from hr.staff_profiles p where p.id = c.trainer_id) limit 1;
+ if s.id is null then
+  perform pg_temp.chk('on-write-jobs', 'a class with a trainer exists for the list checks', false, 'no class');
+ else
+  delete from public.course_trainers where course_id = s.course_id and staff_id = s.trainer_id;
+  update public.class_sessions set updated_at = updated_at where id = s.id;
+  perform pg_temp.chk('on-write-jobs', 'a class write brings its trainer into the course''s trainer list at once (no daily job)',
+   exists (select 1 from public.course_trainers where course_id = s.course_id and staff_id = s.trainer_id and classes_taught >= 1));
+  perform pg_temp.chk('on-write-jobs', '"last taught" is worked out as of today: the latest class on or before today, never a future one',
+   public.course_trainer_last_taught(s.course_id, s.trainer_id) is not distinct from (select max(c.session_date) from public.class_sessions c
+     left join public.intake_batches b on b.id = c.batch_id left join public.course_intakes ci on ci.id = c.intake_id
+    where coalesce(b.course_id, ci.course_id) = s.course_id and c.status <> 'cancelled' and not c.soft and c.created_at >= public.resource_links_since()
+      and c.session_date >= public.resource_links_since()::date and c.session_date <= current_date
+      and s.trainer_id = any(public.session_trainer_ids_b(c.trainer_id, c.batch_id, c.unit_id)))
+   and coalesce(public.course_trainer_last_taught(s.course_id, s.trainer_id), current_date) <= current_date);
+ end if;
+ -- placement on status change: a spy in place of auto_allocation_on() shows the trigger asks for placement (and places nobody while off)
+ v_def := pg_get_functiondef('public.auto_allocation_on()'::regprocedure);
+ create temp table owj_spy(at timestamptz) on commit drop;
+ execute $f$create or replace function public.auto_allocation_on() returns boolean language plpgsql volatile as $b$ begin insert into owj_spy values (clock_timestamp()); return false; end $b$$f$;
+ select a.id, a.status into s from public.enrollment_applications a where a.student_id is not null
+   and a.status = any(public.students_rule_keys('students.auto_placement_application_states', array['offer_accepted', 'coe_issued', 'awaiting_induction', 'enrolled'])) limit 1;
+ if s.id is not null then
+  update public.enrollment_applications set student_id = student_id where id = s.id;
+  perform pg_temp.chk('on-write-jobs', 'an application save that changes neither status nor student asks for no placement', not exists (select 1 from owj_spy));
+ end if;
+ delete from owj_spy;
+ insert into public.enrollment_applications(agency_id, student_id, data) values ((select id from public.agencies order by created_at limit 1),
+   pg_temp.mk_student((select id from public.agencies order by created_at limit 1), 'ZZ OWJ Student'), '{"values": {"study_reason": "12"}}') returning id into s;
+ perform pg_temp.chk('on-write-jobs', 'a new draft application asks for no placement', not exists (select 1 from owj_spy));
+ n := (select count(*) from public.batch_students);
+ begin
+  insert into public.enrollment_applications(agency_id, student_id, status, data) values ((select id from public.agencies order by created_at limit 1),
+    pg_temp.mk_student((select id from public.agencies order by created_at limit 1), 'ZZ OWJ Accepted'), 'offer_accepted', '{"values": {"study_reason": "12"}}');
+  perform pg_temp.chk('on-write-jobs', 'an application in a placement state asks for placement at once (auto allocation off: nobody placed)',
+   exists (select 1 from owj_spy) and (select count(*) from public.batch_students) = n);
+ exception when others then perform pg_temp.chk('on-write-jobs', 'an application in a placement state asks for placement at once', false, left(sqlerrm, 160));
+ end;
+ execute v_def;
+ t := public.queue_retry_tick();
+ perform pg_temp.chk('on-write-jobs', 'queue-retry also retries placements, expires wizard drafts and collects call results, nothing failing', t->'failed' = '[]'::jsonb, t::text);
+exception when others then perform pg_temp.chk('on-write-jobs', 'scenario ran', false, sqlerrm);
+end $owj$;
 
 do $report$ begin if current_setting('skyline.suite_report', true) = 'raise' then
   raise exception 'SUITE passed=% failed=% :: %', (select count(*) filter (where ok) from ce_results), (select count(*) filter (where not ok) from ce_results),

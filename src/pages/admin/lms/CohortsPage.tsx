@@ -1392,6 +1392,12 @@ function NotAssigned({ courseId, code, students, options, onEnrolled, onError }:
       const fixedReg = ch?.start && ch.start > today ? (side?.regularStarts ?? []).find((x) => x.date === ch.start) ?? { date: ch.start, units: "" } : undefined;
       const fixedRun = fixedReg && needsPre ? allPres.find((x) => x.target === fixedReg.date) ?? allPres.find((x) => inRun(ch?.prereq ?? undefined, x)) : undefined;
       const fixed = !!fixedReg && (!needsPre || !!fixedRun);
+      // START-FROM-STUDENT (owner 2026-12-15: "we cant ask this to user. User has already selected this"; chose: wait for the student): with no
+      // start on the application (or one that has passed, or no PreReq run before it) no dates are offered; Assign batch waits for the student.
+      // rule-policy: technical start-from-student 2026-12-15 owner (START-FROM-STUDENT): the start comes only from the application; no configurable value.
+      const waitWhy = !ch?.start ? "No start date on the application yet: the student picks it on their application."
+        : ch.start <= today ? `The start chosen on the application (${day(ch.start)}) has passed: the student picks a new one on their application.`
+        : needsPre && !fixedRun ? `No PreReq batch is planned before the start chosen on the application (${day(ch.start)}): plan one, or the student picks another start.` : "";
       const preRuns = fixed ? (fixedRun ? [fixedRun] : []) : needsPre ? allPres.filter((x) => x.date >= today).slice(0, 3) : [];
       const selRun = preRuns.find((x) => x.date === p.run && inRun(p.pre, x)) ?? preRuns.find((x) => inRun(p.pre, x)) ?? (ch?.start ? preRuns.find((x) => x.target === ch.start) : undefined) ?? preRuns[0];
       const preAt = selRun?.date;
@@ -1431,7 +1437,7 @@ function NotAssigned({ courseId, code, students, options, onEnrolled, onError }:
       const otherMissing = st.missing;
       const noApp = !st.applications.includes(courseId) && !options.canDirect;
       // rule-policy: technical intake-enrol 2026-12-01 owner (INTAKE-ENROL): what blocks Assign batch, as the database checks it; no configurable value.
-      const why = noApp ? "Needs an application for this course." : !side ? `This course has no ${cal === "coe" ? "CoE" : "VoE"} batch.` : !regs.length ? "No Regular start ahead: use Keep running." : "";
+      const why = noApp ? "Needs an application for this course." : waitWhy ? "Waiting for the student's start date." : !side ? `This course has no ${cal === "coe" ? "CoE" : "VoE"} batch.` : !regs.length ? "No Regular start ahead: use Keep running." : "";
       // rule-policy: technical intake-enrol 2026-12-01 owner (INTAKE-ENROL): missing details first (Complete details), then Assign batch; no configurable value.
       const action = <button type="button" disabled={!!busy || !!why} onClick={() => { if (side) setSteps({ st, pre: preAt, reg: regAt, batch: createNew ? undefined : bPick?.b.id, newBatch: createNew && canExisting }); }} className={btnPrimary}
         data-testid={createNew ? "assign-create" : "assign-existing"}>{busy === st.studentId ? "Assigning…" : createNew ? "Create batch and assign" : "Assign batch"}</button>;
@@ -1451,6 +1457,11 @@ function NotAssigned({ courseId, code, students, options, onEnrolled, onError }:
           <button type="button" onClick={() => setFill(st)} className="mt-2 w-full rounded-md bg-amber-600 px-3 py-2 text-sm font-semibold text-white hover:bg-amber-700">Fill in details</button>
           <p className="mt-1.5 text-xs text-foreground-600">The start dates and Assign batch show once every detail is in.</p>
         </div> : <>
+        {waitWhy && !noApp ? <div className="mt-2 flex items-start gap-2 rounded-lg border border-amber-300 bg-amber-50 p-2.5 text-xs text-amber-950" data-testid="assign-start-wait">
+          <i className="ri-time-line mt-0.5 text-base text-amber-700" aria-hidden="true" />
+          <span className="min-w-0 flex-1"><b className="block text-sm">Waiting for the student&rsquo;s start date</b>{waitWhy}
+            <Link to={`/admin/students/${st.studentId}`} className="mt-1 block font-semibold text-primary-700 hover:underline">Open the student and their application</Link></span></div> : null}
+        {waitWhy && !noApp ? null : <>
         {formNote && !fixed ? <p className="mt-1.5 text-xs text-foreground-600" data-testid="assign-from-form"><span className="font-semibold">From the application:</span> {formNote}</p> : null}
         {fixed && fixedReg ? <div className="mt-2 rounded-lg border border-background-200 bg-background-50 p-2.5 text-xs" data-testid="assign-start-fixed">
           <p className="flex items-center gap-1.5 font-semibold text-foreground-800"><i className="ri-lock-line text-foreground-500" aria-hidden="true" />Start dates chosen on the application</p>
@@ -1515,7 +1526,7 @@ function NotAssigned({ courseId, code, students, options, onEnrolled, onError }:
             : <div className="mt-1 grid gap-1">{regs.length ? regs.map((x) => <label key={x.date} className={`flex cursor-pointer items-start gap-2 rounded-md border px-2 py-1.5 text-xs ${reg?.date === x.date ? "border-primary-400 bg-primary-50" : "border-background-200"}`}>
               <input type="radio" name={`reg-${st.studentId}`} checked={reg?.date === x.date} onChange={() => set({ reg: x.date })} className="mt-0.5" />
               <span><b>{day(x.date)}</b><span className="block text-foreground-600">{x.units}</span></span></label>) : <p className="text-xs text-foreground-500">No start ahead.</p>}</div>}</fieldset>}
-        </div>}
+        </div>}</>}
         <div className="mt-2.5 flex flex-wrap items-center gap-2">
           {action}
           {why ? <span className="text-xs text-amber-900">{why}</span> : null}

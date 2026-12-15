@@ -90,7 +90,7 @@ export default function NewBatchPanel({ spec, tag, onClose, onMade, onCatchUp }:
   const [preWeek, setPreWeek] = useState<WeekRow[]>([]);
   const [busy, setBusy] = useState(false);
   // the popup of a new batch made with this one ("reg": a new Regular batch for a PreReq batch; "pre": a new PreReq batch for a Regular batch)
-  const [popup, setPopup] = useState<"" | "reg" | "pre">("");
+  const [popup, setPopup] = useState<"" | "reg" | "pre" | "main">("");
   const [error, setError] = useState("");
   const regHours = useSideHours(courseId, cal);
   const preHours = useSideHours(courseId, `${cal}_prereq`);
@@ -190,10 +190,21 @@ export default function NewBatchPanel({ spec, tag, onClose, onMade, onCatchUp }:
         </div>
       </div> : null}
       {isReg && first && !start ? null : <div>
-        <p className={stepTitle}>{num()}{isReg ? "Regular class time, trainer and room" : "PreReq class time, trainer and room"}</p>
+        <p className={stepTitle}>{num()}{isReg ? `${nextName} calendar: class time, trainer and room` : `${nextPreName} calendar: class time, trainer and room`}</p>
+        {/* CHOICE-CALENDARS (owner 2026-12-15: "This should be popup too"): the batch's own grid opens in a popup; the step shows the week picked. */}
+        <div className="rounded-lg border border-background-200 bg-background-50 px-3 py-2">
+          <WeekMini rows={miniOf(mainWeek)} empty="Nothing picked yet" />
+          <button type="button" onClick={() => setPopup("main")} data-testid="new-batch-main-calendar" disabled={busy}
+            className="mt-2 inline-flex items-center gap-1 rounded-md bg-primary-600 px-3 py-1 text-xs font-semibold text-white hover:bg-primary-700 disabled:opacity-50">
+            <i className="ri-calendar-line" aria-hidden="true" />{mainWeek.length ? "Change its calendar" : "Pick its calendar"}</button>
+          {mainWeek.length && (short || noStaff) ? <p className="mt-1 text-xs text-amber-800">{short || "Pick a trainer and a room for every class."}</p> : null}
+        </div>
+      </div>}
+      {popup === "main" ? <Modal open keepOpen width="max-w-5xl" title={`${isReg ? nextName : nextPreName}: class time, trainer and room`} onClose={() => setPopup("")}
+        footer={<button type="button" onClick={() => setPopup("")} disabled={!!short || noStaff} className="rounded-md bg-primary-600 px-3 py-1.5 text-sm font-semibold text-white disabled:opacity-50">Use this calendar</button>}>
         {grid(!isReg)}
         {mainWeek.length && (short || noStaff) ? <p className="mt-1 text-xs text-amber-800">{short || "Pick a trainer and a room for every class."}</p> : null}
-      </div>}
+      </Modal> : null}
       {popup === "reg" ? <Modal open keepOpen width="max-w-5xl" title={`New Regular batch · ${nextName}`} onClose={() => setPopup("")}
         footer={<button type="button" onClick={() => setPopup("")} disabled={!!regShort || (first && !start)} className="rounded-md bg-primary-600 px-3 py-1.5 text-sm font-semibold text-white disabled:opacity-50">Use this calendar</button>}>
         <div className="space-y-3">

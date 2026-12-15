@@ -46,6 +46,11 @@ export default function BatchResourcesDialog({ batchId, sessionId, sessionDate, 
   // why next to it, and Save opens a popup listing what changes (old -> new), which classes, swap / override / tell the students; Yes saves.
   // rule-policy: technical change-confirm 2026-12-15 owner (CHANGE-CONFIRM): a confirmation of the same batch_resources_set call; no configurable value.
   const [confirm, setConfirm] = useState(false);
+  // BATCH-BACKUPS (owner 2026-12-15): the batch's backup trainers / rooms come first in their list, tagged Backup.
+  const [backupIds, setBackupIds] = useState<string[]>([]);
+  useEffect(() => { let live = true; void supabase.rpc("batch_backup_list", { p_batch: batchId }).then(({ data }) => {
+    const x = (data ?? {}) as { trainers?: { id: string }[]; rooms?: { id: string }[] };
+    if (live) setBackupIds([...(x.trainers ?? []), ...(x.rooms ?? [])].map((y) => y.id)); }); return () => { live = false; }; }, [batchId]);
 
   useEffect(() => {
     let live = true;
@@ -103,7 +108,7 @@ export default function BatchResourcesDialog({ batchId, sessionId, sessionDate, 
   const items = tab === "trainer" ? opts?.trainers ?? [] : opts?.rooms ?? [];
   const picked = tab === "trainer" ? trainerId : roomId;
   const setPicked = tab === "trainer" ? setTrainerId : setRoomId;
-  const free = items.filter((o) => o.current || usable(o)).sort((a, b) => Number(b.current) - Number(a.current) || Number(mine(b)) - Number(mine(a)) || a.name.localeCompare(b.name));
+  const free = items.filter((o) => o.current || usable(o)).sort((a, b) => Number(b.current) - Number(a.current) || Number(backupIds.includes(b.id)) - Number(backupIds.includes(a.id)) || Number(mine(b)) - Number(mine(a)) || a.name.localeCompare(b.name));
   const busyOnes = items.filter((o) => !o.current && !usable(o));
   const curName = (list: Opt[] | undefined) => list?.find((o) => o.current)?.name ?? "None";
   const pickedName = (list: Opt[] | undefined, id: string) => list?.find((o) => o.id === id)?.name ?? "";
@@ -162,7 +167,7 @@ export default function BatchResourcesDialog({ batchId, sessionId, sessionDate, 
               className={`flex w-full items-center gap-3 rounded-lg border px-3 py-2.5 text-left text-sm ${on ? "border-primary-500 bg-primary-50 ring-1 ring-primary-500" : "border-background-300 bg-white hover:bg-background-50"}`}>
               <i className={`${on ? "ri-radio-button-fill text-primary-600" : "ri-checkbox-blank-circle-line text-foreground-400"} text-lg`} aria-hidden="true" />
               <span className="min-w-0 flex-1"><span className="block truncate font-semibold text-foreground-950">{o.name}</span>
-                <span className="block text-xs text-foreground-500">{[o.current ? "Now" : "", mine(o) && !o.current ? "This course" : "", outside(o) ? "Not this course's room" : "", o.seats ? `${o.seats} seats` : "", o.busy && !o.current ? `busy ${o.busy}/${opts.classes} (${swap && swappable(o) ? "swap" : "override"})` : ""].filter(Boolean).join(" · ")}</span></span>
+                <span className="block text-xs text-foreground-500">{[o.current ? "Now" : "", backupIds.includes(o.id) && !o.current ? "Backup" : "", mine(o) && !o.current ? "This course" : "", outside(o) ? "Not this course's room" : "", o.seats ? `${o.seats} seats` : "", o.busy && !o.current ? `busy ${o.busy}/${opts.classes} (${swap && swappable(o) ? "swap" : "override"})` : ""].filter(Boolean).join(" · ")}</span></span>
               {o.current ? <span className="rounded-full bg-background-200 px-2 py-0.5 text-xs font-semibold text-foreground-700">Now</span>
                 : !o.busy ? <span className="rounded-full bg-green-100 px-2 py-0.5 text-xs font-semibold text-green-800">Free</span> : null}
             </button></li>; })}

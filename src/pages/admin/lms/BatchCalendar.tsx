@@ -533,6 +533,31 @@ export function BatchClassesView({ b, rooms, staff, onDone, extra, focusClass }:
   const [dialog, setDialog] = useState<Dlg>(null);
   const [res, setRes] = useState<{ only: "room" | "trainer"; c?: BatchClass } | null>(null);
   const can = b.canManage;
+  // BATCH-BACKUPS (owner 2026-12-15: "how about if u want to just add someone" -> a backup list; "Move up and also add Backup Room also"):
+  // the batch's backup trainers and rooms on the Week / List / Reschedule row, "+ Add" (a drawer to pick from) and ✕ to remove; a list only
+  // (nothing booked, no class, student or assessment access).
+  // rule-policy: technical batch-backups 2026-12-15 owner (BATCH-BACKUPS): batch_backup_list / _set; no configurable value.
+  type Bk = { id: string; name: string; active: boolean };
+  const [backups, setBackups] = useState<{ trainers: Bk[]; rooms: Bk[] }>({ trainers: [], rooms: [] });
+  const [addBackup, setAddBackup] = useState<"trainer" | "room" | null>(null); const [bq, setBq] = useState(""); const [bErr, setBErr] = useState(""); const [bBusy, setBBusy] = useState(false);
+  const bkSet = (d: unknown) => { const x = (d ?? {}) as { trainers?: Bk[]; rooms?: Bk[] }; setBackups({ trainers: x.trainers ?? [], rooms: x.rooms ?? [] }); };
+  useEffect(() => { let live = true; void supabase.rpc("batch_backup_list", { p_batch: b.id }).then(({ data }) => { if (live && data) bkSet(data); }); return () => { live = false; }; }, [b.id]); // eslint-disable-line react-hooks/exhaustive-deps -- bkSet only sets state
+  const backupSet = async (kind: "trainer" | "room", id: string, on: boolean) => {
+    setBBusy(true); setBErr("");
+    const { data, error: e } = await supabase.rpc("batch_backup_set", { p_batch: b.id, p_kind: kind, p_id: id, p_on: on });
+    setBBusy(false);
+    if (e) { setBErr(e.message); return; }
+    bkSet(data); setAddBackup(null); setBq("");
+  };
+  const bkGroup = (kind: "trainer" | "room") => { const list = kind === "trainer" ? backups.trainers : backups.rooms;
+    return <span className="inline-flex flex-wrap items-center gap-1" data-testid={`bd-backup-${kind}s`}>
+      <span className="font-semibold text-foreground-700">Backup {kind}s</span>
+      {list.map((x) => <span key={x.id} className="inline-flex items-center gap-1 rounded-full border border-background-300 bg-white px-2 py-0.5 font-semibold text-foreground-800">
+        <i className={`${kind === "trainer" ? "ri-user-shared-line" : "ri-door-open-line"} text-foreground-500`} aria-hidden="true" />{x.name}{x.active ? null : <span className="font-normal text-amber-800">(not active)</span>}
+        {can ? <button type="button" disabled={bBusy} onClick={() => void backupSet(kind, x.id, false)} aria-label={`Remove ${x.name}`} className="text-foreground-400 hover:text-red-700"><i className="ri-close-line" aria-hidden="true" /></button> : null}</span>)}
+      {!list.length && !can ? <span className="text-foreground-500">None</span> : null}
+      {can ? <button type="button" onClick={() => setAddBackup(kind)} data-testid={`bd-backup-add-${kind}`} className="inline-flex items-center gap-0.5 rounded-full border border-dashed border-primary-400 px-2 py-0.5 font-semibold text-primary-700 hover:bg-primary-50">
+        <i className="ri-add-line" aria-hidden="true" />Add</button> : null}</span>; };
   const upcoming = useMemo(() => b.classes.filter((c) => !c.past), [b]);
   const firstClass = upcoming.find((c) => !c.soft) ?? upcoming[0] ?? null;
   useEffect(() => {
@@ -548,6 +573,8 @@ export function BatchClassesView({ b, rooms, staff, onDone, extra, focusClass }:
       <div className="inline-flex rounded-md border border-background-300 bg-background-100 p-0.5" role="tablist" aria-label="Classes view">
         {(["week", "list", ...(can ? ["reschedule" as const] : [])] as const).map((v) => <button key={v} type="button" role="tab" aria-selected={view === v} onClick={() => setView(v)} data-testid={`bd-view-${v}`}
           className={`rounded px-3 py-1 text-xs font-semibold ${view === v ? "bg-white text-primary-800 shadow-sm" : "text-foreground-600"}`}>{v === "list" ? "List" : v === "reschedule" ? "Reschedule" : "Week"}</button>)}</div>
+      <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs">{bkGroup("trainer")}{bkGroup("room")}
+        {bErr && !addBackup ? <span role="alert" className="text-red-700">{bErr}</span> : null}</div>
       {b.attention.noRoomOrTrainer ? <span className="rounded-full bg-amber-100 px-2 py-0.5 text-xs font-semibold text-amber-900">{b.attention.noRoomOrTrainer} without room or trainer</span> : null}
       {/* PANEL-DECLUTTER (owner 2026-12-15: "its opening something which is not making any sence"): no Change weekly days / Shift batch here;
           a class's sheet (tap a tick, then a date) has Move, Swap trainer / room and From here on. */}
@@ -564,6 +591,16 @@ export function BatchClassesView({ b, rooms, staff, onDone, extra, focusClass }:
       </>}
     {dialog?.kind === "resched" ? <RescheduleDrawer batch={b} cls={dialog.cls} scope={dialog.scope} date0={dialog.date} rooms={rooms} staff={staff} onClose={() => setDialog(null)}
       onDone={done} onFromHere={(id) => setDialog({ kind: "fromHere", sessionId: id })} /> : null}
+    {addBackup ? <Modal open title={`Add a backup ${addBackup}`} onClose={() => { setAddBackup(null); setBq(""); setBErr(""); }}>
+      <div className="space-y-2 text-sm" data-testid="bd-backup-pick">
+        <p className="text-xs text-foreground-600">A backup {addBackup} is listed on this batch and offered first when you change the {addBackup}. Nothing is booked{addBackup === "trainer" ? " and they get no class, student or assessment access" : ""} until you put {addBackup === "trainer" ? "them" : "it"} on a class.</p>
+        <input className={inp} placeholder={addBackup === "trainer" ? "Search staff" : "Search rooms"} value={bq} onChange={(e) => setBq(e.target.value)} autoFocus />
+        {bErr ? <p role="alert" className="text-xs text-red-700">{bErr}</p> : null}
+        <ul className="max-h-[60vh] space-y-1 overflow-y-auto">{(addBackup === "trainer" ? staff : rooms).filter((x) => !(addBackup === "trainer" ? backups.trainers : backups.rooms).some((y) => y.id === x.id) && x.name.toLowerCase().includes(bq.trim().toLowerCase())).slice(0, 100).map((x) =>
+          <li key={x.id}><button type="button" disabled={bBusy} onClick={() => void backupSet(addBackup, x.id, true)} className="flex w-full items-center gap-2 rounded-lg border border-background-300 bg-white px-3 py-2 text-left hover:bg-background-50 disabled:opacity-50">
+            <i className={`${addBackup === "trainer" ? "ri-user-add-line" : "ri-door-open-line"} text-primary-600`} aria-hidden="true" /><span className="font-semibold text-foreground-900">{x.name}</span></button></li>)}</ul>
+      </div>
+    </Modal> : null}
     {res ? <BatchResourcesDialog batchId={b.id} sessionId={res.c?.id ?? null} sessionDate={res.c?.date ?? null} only={res.only} onClose={() => setRes(null)} onDone={(m) => { setRes(null); done(m); }} /> : null}
     {dialog?.kind === "fromHere" ? <RescheduleClassDialog sessionId={dialog.sessionId} startMode="from_here" onClose={() => setDialog(null)} onDone={done} /> : null}
   </section>;

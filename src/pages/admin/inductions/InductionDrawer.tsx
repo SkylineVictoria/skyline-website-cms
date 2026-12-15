@@ -1,8 +1,8 @@
 // INDUCTION-DRAWER (owner 2026-12-15, "Induction from the Students screen, in a drawer"; replaces the Students › Inductions page).
 // Opened by Students › Induction (n) as the record drawer /admin/inductions (?drawer=/admin/inductions; the old page address opens it too).
 //  * No session running: the students Awaiting induction (name, course, start date), all ticked, select all / none; campus, room and end
-//    time; "Create session" starts one induction session and shows it here. The ticked students are the session's expected list (kept on
-//    this device): the session screen shows who of them has not joined yet. Signed students waiting for staff confirmation keep Confirm.
+//    time; "Create session" starts one induction session and shows it here. The ticked students are stored with the session
+//    (INDUCTION-EXPECTED): every screen showing it lists who of them has not joined yet. Signed students waiting for staff confirmation keep Confirm.
 //  * A session running: the drawer opens on it (?session=<id>): the existing group flow unchanged (QR scanned on the premises, live list,
 //    End session, confirm who was present: each confirmed student becomes Active and the application is completed, as before).
 //  * Past sessions: date, who ran it, the students confirmed (their stored induction form opens in a drawer).
@@ -24,12 +24,6 @@ import SessionScreen from "@/pages/admin/inductions/SessionScreen";
 const BTN = "inline-flex items-center gap-1.5 rounded-md border px-3 py-1.5 text-sm font-semibold disabled:cursor-not-allowed disabled:opacity-50";
 const PRIMARY = `${BTN} border-primary-600 bg-primary-600 text-white hover:bg-primary-700`;
 const CARD = "rounded-lg border border-background-200 bg-white p-4";
-const EXPECTED_KEY = (sessionId: string) => `induction-session-expected:${sessionId}`;
-
-/** The students ticked when the session was created (kept on this device for the session screen's "not joined yet"). */
-function sessionExpected(sessionId: string): { applicationId: string; name: string | null }[] {
-  try { return JSON.parse(window.localStorage.getItem(EXPECTED_KEY(sessionId)) ?? "[]") as { applicationId: string; name: string | null }[]; } catch { return []; }
-}
 
 export default function InductionDrawer() {
   const [params, setParams] = useSearchParams();
@@ -74,8 +68,7 @@ export default function InductionDrawer() {
     if (!chosen.length) { setError("Tick at least one student."); return; }
     setBusy(true); setError("");
     try {
-      const s = await startInductionSession(place.locationId, place.roomId, endsAt);
-      try { window.localStorage.setItem(EXPECTED_KEY(s.id), JSON.stringify(chosen.map((r) => ({ applicationId: r.applicationId, name: r.name ?? r.reference })))); } catch { /* the list is a convenience */ }
+      const s = await startInductionSession(place.locationId, place.roomId, endsAt, chosen.map((r) => r.applicationId));
       openSession(s.id);
       void load();
     } catch (e) { setError(e instanceof Error ? e.message : String(e)); }
@@ -100,7 +93,7 @@ export default function InductionDrawer() {
 
   if (sessionId) {
     return <div className="p-3 sm:p-4" data-testid="induction-drawer">
-      <SessionScreen embedded sessionId={sessionId} staffName={staffName} expected={sessionExpected(sessionId)} onClose={() => { openSession(null); void load(); }} />
+      <SessionScreen embedded sessionId={sessionId} staffName={staffName} onClose={() => { openSession(null); void load(); }} />
     </div>;
   }
 

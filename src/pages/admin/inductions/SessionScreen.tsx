@@ -5,12 +5,13 @@
 // staff member) and notes the others as not present. A session closes by itself at its end time; its signed students wait on the
 // Inductions page and in the next session's review.
 // INDUCTION-DRAWER (owner 2026-12-15): the same flow runs inside Students › Induction (embedded): a dark panel in the drawer, Full screen
-// shows that panel alone on the classroom screen, and the students ticked when the session was created who have not joined yet are listed.
+// shows that panel alone on the classroom screen, and the students ticked when the session was created who have not joined yet are listed
+// (stored with the session, INDUCTION-EXPECTED: the same list on every computer and on the classroom screen).
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import qrcode from "qrcode-generator";
 import {
   buildConfirmedInductionPdf, confirmInductionPresent, endInductionSession, inductionSessionLive, inductionSessionReview, inductionSessionToken, markInductionAbsent,
-  type InductionSession, type ReviewStudent, type SessionStudent, type SessionToken,
+  type ExpectedStudent, type InductionSession, type ReviewStudent, type SessionStudent, type SessionToken,
 } from "@/lib/induction";
 import { sessionQrUrl, timeLeft } from "@/lib/inductionSession";
 
@@ -33,18 +34,17 @@ const STATUS: Record<SessionStudent["status"], { label: string; tone: string }> 
 
 type Result = { applicationId: string; ok: boolean; text: string };
 
-export default function SessionScreen({ sessionId, staffName, onClose, embedded = false, expected = [] }: {
+// rule-policy: technical induction-expected 2026-12-15 owner (INDUCTION-EXPECTED): drawer vs full-screen layout prop; the expected students come from the session.
+export default function SessionScreen({ sessionId, staffName, onClose, embedded = false }: {
   sessionId: string; staffName: string; onClose: () => void;
   /** Inside the Induction drawer (not over the whole page). */
   embedded?: boolean;
-  /** The students ticked when the session was created: those not joined yet are listed. */
-  expected?: { applicationId: string; name: string | null }[];
 }) {
   const rootRef = useRef<HTMLDivElement>(null);
   const [isFull, setIsFull] = useState(false);
   useEffect(() => { const on = () => setIsFull(document.fullscreenElement === rootRef.current); document.addEventListener("fullscreenchange", on); return () => document.removeEventListener("fullscreenchange", on); }, []);
   const [token, setToken] = useState<SessionToken | null>(null);
-  const [live, setLive] = useState<{ session: InductionSession; students: SessionStudent[] } | null>(null);
+  const [live, setLive] = useState<{ session: InductionSession; students: SessionStudent[]; expected?: ExpectedStudent[] } | null>(null);
   const [review, setReview] = useState<ReviewStudent[] | null>(null);
   const [ticked, setTicked] = useState<Set<string>>(new Set());
   const [witnessed, setWitnessed] = useState(false);
@@ -113,7 +113,7 @@ export default function SessionScreen({ sessionId, staffName, onClose, embedded 
   const fullScreen = () => { void (embedded ? rootRef.current : document.documentElement)?.requestFullscreen?.().catch(() => undefined); };
   const small = embedded && !isFull;
   const students = live?.students ?? [];
-  const notJoined = expected.filter((x) => !students.some((s) => s.applicationId === x.applicationId));
+  const notJoined = (live?.expected ?? []).filter((x) => !x.joined && !students.some((s) => s.applicationId === x.applicationId));
   const nameOf = (id: string) => review?.find((x) => x.applicationId === id)?.name ?? students.find((x) => x.applicationId === id)?.name ?? id;
 
   return (
@@ -154,7 +154,7 @@ export default function SessionScreen({ sessionId, staffName, onClose, embedded 
           </ul>
           {notJoined.length ? <div className="mt-4" data-testid="session-not-joined">
             <h3 className="text-sm font-semibold text-white/80">Not joined yet ({notJoined.length})</h3>
-            <ul className="mt-1 flex flex-wrap gap-1.5">{notJoined.map((x) => <li key={x.applicationId} className="rounded-full bg-white/10 px-2 py-0.5 text-xs">{x.name ?? x.applicationId}</li>)}</ul>
+            <ul className="mt-1 flex flex-wrap gap-1.5">{notJoined.map((x) => <li key={x.applicationId} className="rounded-full bg-white/10 px-2 py-0.5 text-xs">{x.name ?? x.reference ?? x.applicationId}</li>)}</ul>
           </div> : null}
         </section>
       </main> : <main className="mx-auto w-full max-w-3xl flex-1 p-6" data-testid="session-review">

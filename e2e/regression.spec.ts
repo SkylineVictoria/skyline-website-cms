@@ -1348,6 +1348,8 @@ test("Students › Induction: the count button opens the drawer (address), stude
   await expect(screen.getByTestId("session-not-joined")).toContainText(name);
   await expect(page).toHaveURL(/session(%3D|=)/);
   const session = sql(`select id from public.induction_sessions where ended_at is null and ends_at > now() order by starts_at desc limit 1`);
+  // INDUCTION-EXPECTED: the ticked students are stored with the session (every screen lists who has not joined)
+  expect(sql(`select count(*) from public.induction_session_expected where session_id = '${session}' and application_id = '${id}'`)).toBe("1");
   await shot(page, "induction-drawer-session");
   // closed and opened again while it runs: the button opens the session, not the list
   await page.keyboard.press("Escape");

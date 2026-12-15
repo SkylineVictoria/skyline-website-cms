@@ -485,7 +485,11 @@ export default function EnrolInBatch({ studentId, onDone, onProfile, open: opene
   // step: a new batch's trainer and room are picked per day on its week grid; an existing batch's are the free defaults (pickOf); a block
   // with nothing free is shown on Confirm and stops Save.
   // rule-policy: technical no-resources-step 2026-12-14 owner (NO-RESOURCES-STEP): step left out; the database checks the save; no configurable value.
-  const skipStep = (k: StepKey) => k === "resources" || fromAssign && ((k === "course" && !!st && !st.missing.length && !usiBlock) || (k === "units" && !pl.plan?.newRegular && !!start?.regular && (!batches || (!!regBatch && (!manyRegs || regBatch === start?.batch)))) || (k === "prereq" && !pl.plan?.newPrereq && !!start?.prereq));
+  // JOIN-ONLY (owner 2026-12-15: "existing joining it should ask what he is joining for nothing else"): joining batches that already exist
+  // asks only what the student joins: no Backup hours step (unless a unit really comes up short) and a short Confirm.
+  // rule-policy: technical join-only 2026-12-15 owner (JOIN-ONLY): existing batches ask only what is joined; layout only, no configurable value.
+  const joinOnly = !!pl.plan && !pl.plan.newRegular && !pl.plan.newPrereq;
+  const skipStep = (k: StepKey) => k === "resources" || (k === "backup" && joinOnly && !short?.length) || fromAssign && ((k === "course" && !!st && !st.missing.length && !usiBlock) || (k === "units" && !pl.plan?.newRegular && !!start?.regular && (!batches || (!!regBatch && (!manyRegs || regBatch === start?.batch)))) || (k === "prereq" && !pl.plan?.newPrereq && !!start?.prereq));
   // PREREQ-BACKUP-HOURS (owner 2026-12-14): the Backup hours step is always in the step bar; greyed "None needed" once the check passed.
   // rule-policy: technical prereq-backup-hours 2026-12-14 owner (PREREQ-BACKUP-HOURS): Backup hours always shown, greyed when nothing is short; no configurable value.
   const steps = stepsFor(pl.plan, true).filter((x) => !skipStep(x.key));
@@ -762,7 +766,7 @@ export default function EnrolInBatch({ studentId, onDone, onProfile, open: opene
                 room: regWeek.find((w) => w.roomId)?.roomId || pickOf(pl.choices.regRoom, pl.plan.regular.resources, "room") || pl.plan.regular.resources?.rooms[0]?.id || "" },
               prerequisite: { trainer: preWeek.find((w) => w.trainerId)?.trainerId || pickOf(pl.choices.preTrainer, pl.plan.prereq.resources, "trainer") || pl.plan.prereq.resources?.trainers[0]?.id || "",
                 room: preWeek.find((w) => w.roomId)?.roomId || pickOf(pl.choices.preRoom, pl.plan.prereq.resources, "room") || pl.plan.prereq.resources?.rooms[0]?.id || "" } }} /> : null}
-          {pl.plan && stepAt === "confirm" && (backupsNow().length || ruleOn(ruleNow()?.prerequisite) || ruleOn(ruleNow()?.regular)) ? <section className="rounded-xl border border-emerald-200 bg-emerald-50/50 p-3 text-xs" data-testid="confirm-backups">
+          {pl.plan && stepAt === "confirm" && !joinOnly && (backupsNow().length || ruleOn(ruleNow()?.prerequisite) || ruleOn(ruleNow()?.regular)) ? <section className="rounded-xl border border-emerald-200 bg-emerald-50/50 p-3 text-xs" data-testid="confirm-backups">
             <p className="mb-1 text-sm font-bold text-foreground-950">Backup hours</p>
             {(["prerequisite", "regular"] as const).map((side) => { const r = ruleNow()?.[side];
               return r && ruleOn(r) ? <p key={side} data-testid="confirm-backup-rule">{side === "prerequisite" ? "PreReq, every holiday week (this run and the batch\u2019s later runs)" : "Regular, every holiday week"}:{" "}
@@ -772,12 +776,12 @@ export default function EnrolInBatch({ studentId, onDone, onProfile, open: opene
             <p className="mt-1 text-foreground-600">Saved as one-off classes of their unit with the batch&rsquo;s trainer and room, counted in its hours (tag &ldquo;Backup&rdquo; on the batch calendar).</p></section> : null}
           {pl.plan && stepAt === "confirm" && resourcesMissing(pl.plan, pl.choices) ? <p role="alert" className="rounded-lg border border-red-200 bg-red-50 p-3 text-xs text-red-800" data-testid="placement-resources-missing">{resourcesMissing(pl.plan, pl.choices)}</p> : null}
           {pl.plan && stepAt === "confirm" && checkErr ? <p role="alert" className="rounded-lg border border-red-200 bg-red-50 p-3 text-xs text-red-800">{checkErr}</p> : null}
-          {pl.plan && stepAt === "confirm" ? <ConfirmStep plan={pl.plan} choices={pl.choices} courseLabel={`${course?.code ?? ""} · ${course?.name ?? ""} · ${cal === "coe" ? "CoE" : "VoE"}`} reason={reason} setReason={setReason} prereqRun={preRun} studentId={studentId} /> : null}
+          {pl.plan && stepAt === "confirm" ? <ConfirmStep plan={pl.plan} choices={pl.choices} courseLabel={`${course?.code ?? ""} · ${course?.name ?? ""} · ${cal === "coe" ? "CoE" : "VoE"}`} reason={reason} setReason={setReason} prereqRun={preRun} studentId={studentId} joinOnly={joinOnly} /> : null}
           {pl.loading && pl.plan && stepAt !== "course" ? <p className="text-xs text-foreground-500">Working it out again…</p> : null}
-          {pl.plan && stepAt === "confirm" && pl.plan.regular.batchId ? <BatchWeekCalendar batchId={pl.plan.regular.batchId} courseId={courseId}
+          {pl.plan && stepAt === "confirm" && !joinOnly && pl.plan.regular.batchId ? <BatchWeekCalendar batchId={pl.plan.regular.batchId} courseId={courseId}
             courseLabel={`${course?.code ?? ""} · ${course?.name ?? ""} · ${cal === "coe" ? "CoE" : "VoE"}`} room={pl.choices.regRoom || null} trainer={pl.choices.regTrainer || null} /> : null}
           {/* // rule-policy: technical confirm-units 2026-12-10 owner (CONFIRM-UNITS): "also show his unit-wise calendar": display of the placement plan's timeline; no configurable value. */}
-          {pl.plan && stepAt === "confirm" && pl.plan.timeline.length ? <section className="rounded-xl border border-background-200 bg-white p-3" data-testid="confirm-units">
+          {pl.plan && stepAt === "confirm" && !joinOnly && pl.plan.timeline.length ? <section className="rounded-xl border border-background-200 bg-white p-3" data-testid="confirm-units">
             <h3 className="mb-2 text-sm font-semibold text-foreground-900">The student&rsquo;s units, in order</h3><Timeline plan={pl.plan} /></section> : null}
           {stepAt === "confirm" ? <p className="text-xs text-foreground-500"><i className="ri-information-line mr-1" aria-hidden="true" />Catch-up batches are not offered here: add one from the student&rsquo;s units once they are enrolled.</p> : null}
         </> : null}

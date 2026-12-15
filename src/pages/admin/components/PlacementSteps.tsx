@@ -289,7 +289,8 @@ function PrereqRunHoursLine({ run }: { run: PrereqRunHours }) {
 }
 
 /** Step: Confirm. One summary of what Save does. */
-export function ConfirmStep({ plan, choices, courseLabel, reason, setReason, needReason, prereqRun, studentId }: { plan: Plan; choices: ReturnType<typeof usePlacement>["choices"]; courseLabel: string; studentId?: string;
+export function ConfirmStep({ plan, choices, courseLabel, reason, setReason, needReason, prereqRun, studentId, joinOnly }: { plan: Plan; choices: ReturnType<typeof usePlacement>["choices"]; courseLabel: string; studentId?: string;
+  /** JOIN-ONLY (owner 2026-12-15): joining existing batches shows only what is joined (no room / trainer rows). */ joinOnly?: boolean;
   reason: string; setReason: (v: string) => void; needReason?: boolean;
   /** PREREQ-BACKUP-HOURS: the run's real hours from the trial run (classes after holidays + backup classes). */
   prereqRun?: PrereqRunHours | null }) {
@@ -317,9 +318,9 @@ export function ConfirmStep({ plan, choices, courseLabel, reason, setReason, nee
       {/* // rule-policy: technical prereq-backup-hours 2026-12-14 owner (PREREQ-BACKUP-HOURS): the run's real hours replace the plan's; display only, no configurable value. */}
       {row("PreReq", pre.needed ? <>{prereqLine(runHours ? { ...pre, hours: runHours.planned } : pre)}{runHours ? <PrereqRunHoursLine run={runHours} /> : null}<span className="block text-xs text-foreground-600">{pre.existing ? `Joins the existing run${pre.existing.students ? ` (${pre.existing.students} other student${pre.existing.students === 1 ? "" : "s"})` : ""}` : "A new run is made"}{pre.current ? " · unchanged" : ""}</span></> : pre.units.length ? (pre.units.some((u) => u.state === "pending") ? <>Result pending (kept in the student's run){runHours ? <PrereqRunHoursLine run={runHours} /> : null}</> : "Done") : "None for this course")}
       {pre.units.length ? <div className="py-1.5"><PrereqUnitStates plan={plan} studentId={studentId} /></div> : null}
-      {pre.needed ? row("PreReq room / trainer", pre.resources?.perDay ? perDay(pre.resources) : `${preRoom ?? "No room free (Needs attention)"} · ${preTr ?? "No trainer free (Needs attention)"}`) : null}
+      {pre.needed && !joinOnly ? row("PreReq room / trainer", pre.resources?.perDay ? perDay(pre.resources) : `${preRoom ?? "No room free (Needs attention)"} · ${preTr ?? "No trainer free (Needs attention)"}`) : null}
       {row("Regular", <>{reg.new ? "New batch, made with this student" : reg.batch} · first unit {dayLabel(reg.chosen)}{pre.needed ? <span className="block text-xs text-foreground-600">Joins Regular only after the PreReq result and office use; if late, moves to the next unit start.</span> : null}</>)}
-      {row("Regular room / trainer", reg.resources?.perDay ? perDay(reg.resources) : `${regRoom ?? "No room free (Needs attention)"} · ${regTr ?? "No trainer free (Needs attention)"}`)}
+      {joinOnly ? null : row("Regular room / trainer", reg.resources?.perDay ? perDay(reg.resources) : `${regRoom ?? "No room free (Needs attention)"} · ${regTr ?? "No trainer free (Needs attention)"}`)}
     </dl>
     <Warnings list={plan.warnings} />
     <label className="block text-xs font-semibold text-foreground-700">Reason / note{needReason ? "" : " (optional)"}, kept in the log

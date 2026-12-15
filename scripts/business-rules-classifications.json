@@ -11434,5 +11434,22 @@
     "fingerprints": [
       "4d05b6f6b77344a91537ca237c2ace12a4d46b8495182161ca99d2d773049b8a"
     ]
+  },
+  {
+    "type": "technical",
+    "id": "own-pair-month",
+    "reason": "OWN-PAIR-MONTH: see the rule-policy note in RescheduleDrawer",
+    "fingerprints": [
+      "2f80cf486d89d4cfbe81ff2edabeeb6468cbd9552cc504613d93d1e9b70dccef",
+      "f954214d1f72fe6d8e678ad1edeeae1497fb861c5a665f19c8a105fb65b45e23",
+      "56e6f06a74e3ac6f5f6e42a02cb519ed6e1ffbb63a952e96b8285f25519fac51",
+      "eb88bfb6b82b91da08c76d8b61f1b27bb0cde85ca94f95e095dbe42ccef36fff",
+      "c439280ae303abd3dc150ead93d2771c7d24252cfd743c59e5e9d6d9ec468abd",
+      "b58665bf11b5bd974f6a279a0bb6581f58bdb8b2fc278ce2985807b7225f27e6",
+      "6e26f98edde512dbaeb75f0ca1f97ae0119d6dded3d37c3fbddb0ea73bbd00e5",
+      "2fa88f107e311df7e32ae0bf63e6da9959e24e1ff99230c639b4283c32922c61",
+      "74d2f3ea807dd1736bae419c0f480681fa532026ed14b48422bb3dbb70b2f60c",
+      "5b643de5ede2eb863ea4f4af81786871e23f77afe7db45f9393fa366af9b27ee"
+    ]
   }
 ]

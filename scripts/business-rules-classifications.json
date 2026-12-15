@@ -11281,7 +11281,13 @@
       "a3004ea35b7f9796f91d82e7fc6c77af450184b55b63c03899a88452f554ab69",
       "c775242bcff65e520e1ae476e486be6e04f1c0a47c21ce42539bb973cb8a32bc",
       "433532cf3d47745409b808af44afe4aa81efcfa18cfcbd9abea19dcbe08ebf1c",
-      "9b8ff20edf8795338e86ca8e06a7f3988a10e6dd647b36efe252cbc249076dda"
+      "9b8ff20edf8795338e86ca8e06a7f3988a10e6dd647b36efe252cbc249076dda",
+      "0d208ea8a53c425a451c36cd97761d1814af5af750ac3cdc6c69506feaa39981",
+      "782b3b06ac763a25fbb9367ee6c31157836a439a1c8ccf896c0724ea57fa61d1",
+      "c66dbf8a3eeb4852dd7dd63f8835c9d7ac11a0159acd33cdae864377c156efe7",
+      "fa62dcaeeaf94f61e06c6fbee9c34a121f70ee5872136d3c094014748139983d",
+      "75a8f533fceedbb54d1cf2896fb3d35f8511a8b76043c169ba21281c497d9b2e",
+      "2a043b97186e9180e895b5ee2348e383946fc0cfb937b2868406c0aa3b61d18b"
     ]
   },
   {
@@ -11301,6 +11307,47 @@
       "8e7adf25f500fb36811d022557f48ce2c08b85aca7aa435ae0bbe2115303216d",
       "8b96e0e67c9a0a7fc5b5a93aba158009d3f14e6df2ca57e05086b1068b97406c",
       "1afd18412d0b1565c1b96088828e99564196eea56bb4cb43880a121c1f327bcd"
+    ]
+  },
+  {
+    "type": "technical",
+    "id": "same-pair-calendar",
+    "reason": "SAME-PAIR-CALENDAR: see the rule-policy note above the line",
+    "fingerprints": [
+      "7b1683194597d25adc2fe334e53048ed9b40b0130985b7934ada1576a6d2177c",
+      "644442386749734c08ce368ec225de77453f3c8c8ade53a0b0a9b0b13aa171c3"
+    ]
+  },
+  {
+    "type": "technical",
+    "id": "pair-grid",
+    "reason": "PAIR-GRID: see the rule-policy note above the line",
+    "fingerprints": [
+      "e434bd4a90c4e9ee7b584b5af3e7cb9d42432b1e2123392ca37b1af6daaa54cf",
+      "54be6fe4684f34b7ec6212d0a1f374cae1d50013e840db69dd3f10887f6d984d",
+      "8566f30129b1360d731711652b264148ee04bc8151230abe571cd0f1a827d6b2",
+      "bb8e32b42a6ccb390db1e6f8b746fd587fd04bb3b6df0c0030c5e1fa7e27d611",
+      "b4e2a69511a1b830044e1b37cae6f52188001b43bd16d50ea1718c4b7e597143",
+      "88e42985e7f912d7a7cd32d3d156df33a6936292bbc0e9f70c42cfe6fb27bd09",
+      "1b0e4e521845eec6f3ad1f8251f0fe7034353bd3ca4be6fe338450b012be638b",
+      "105aafea4cb1498dba3366d0605baa879b5a92abfc6464a95abec452e545569b",
+      "6b6dfe3dea9297e6bade406a3d8eb612ef0c0aeb10d38b751033b2eff004c653",
+      "e1eaf21c7ff2c005d86de17a8c4da2c3a9fba1e5b9221ff8a55831ec74485cdc"
+    ]
+  },
+  {
+    "type": "technical",
+    "id": "reschedule-blocks",
+    "reason": "RESCHEDULE-BLOCKS: see the rule-policy note above the line",
+    "fingerprints": [
+      "0804020c7f486ed30e5d0cdd5c45af1c0fb57f6f7f722f1e56dc7d5d3233bd7c",
+      "a247e7fa308a0ee23b95a66660a8f2828ffadf587a2bef3c7f1edecf971a2b2b",
+      "8e9e236dc0f4c243cfcb2530312f33f634ff6f92cf2f3872e33b65b960cb456c",
+      "4f368ff8b4534855bd24485c49a903e7423006222ab9633b84c18a1343dbf3cb",
+      "b1ee42ed1435488e23fc57a7835f516f5f578fbcf74d8261e2d0eacc8b23a790",
+      "0ce8480f6506b1af99e1e229ac7a7df63a87f4a3b25c880235e10479f5a9bcdf",
+      "09608f0ac793e77beed89d16d4946e36ca77ef84f40af36065c2ab0b2fda2155",
+      "c5380bdfd7ce720d8591ff0f5c0a6ccf13d21ad3f4d4812b9f1c2041cf3770c1"
     ]
   }
 ]

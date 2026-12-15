@@ -3,7 +3,7 @@ begin;
 do $hosted_guard$ begin if (select system_identifier from pg_control_system()) = 7692130048193495360 and coalesce(current_setting('skyline.allow_hosted', true), '') <> 'on' then raise exception 'Refusing to run a test suite on the hosted project (xcpydisstlvtvcsqnjob); set skyline.allow_hosted = on to override.'; end if; end $hosted_guard$;
 -- AVETMISS-NAT (20261127060517): the NAT files build from the database's own data and a valid set passes the checker; every kind of
 -- break (code, required field, cross-file link, outcome date) is reported. Rolled back. Run: node scripts/lab/staff-lab.mjs sql
-select plan(41);
+select plan(45);
 
 -- The NAT files build from this database (every file present, JSON arrays).
 select ok((select bool_and(public.avetmiss_nat_build() ? f) from unnest(array['NAT00010','NAT00020','NAT00030','NAT00060','NAT00080',
@@ -149,5 +149,18 @@ select throws_ok($$select public.avetmiss_report_submit('2027-01-01', '2027-12-3
 select throws_ok($$select public.portal_privacy_acknowledge('2026-11-25', null)$$, '42501', null, 'only a signed-in student acknowledges the privacy notice');
 select ok(public.avetmiss_privacy_missing('{"NAT00080":[{"client_id":"ZZNATR1"}]}') @> '[{"client_id":"ZZNATR1"}]',
   'a reported client with no NCVER privacy acknowledgement is listed');
+-- NAT-ORG-REQUIRED (20261215080000): the NAT00010 fields are required when the AVETMISS organisation details are saved.
+create temp table nor_row (id bigint);
+with x as (insert into public.cms_settings(avetmiss_toid, avetmiss_legal_name, avetmiss_org_type_code, avetmiss_address_line1, avetmiss_suburb, avetmiss_postcode, avetmiss_state_code, avetmiss_contact_name)
+  values ('ZZ1', 'ZZ RTO', (select code from public.avetmiss_codes where code_set = 'org_type' order by code limit 1), '1 ZZ St', 'Melbourne', '3000', '02', 'ZZ Contact') returning id)
+insert into nor_row select id from x;
+select throws_ok($$update public.cms_settings set avetmiss_contact_name = ' ' where id = (select id from nor_row)$$, '23514',
+  'Enter the contact name (the person NCVER contacts about this RTO''s data): NCVER needs it in NAT00010.', 'a save that clears the contact name is refused with its own message');
+select throws_ok($$update public.cms_settings set avetmiss_postcode = null, avetmiss_contact_phone = '0390000000' where id = (select id from nor_row)$$, '23514',
+  'Enter the 4-digit postcode: NCVER needs it in NAT00010.', 'a save that leaves the postcode out is refused');
+select lives_ok($$update public.cms_settings set avetmiss_contact_email = null, avetmiss_contact_phone = null where id = (select id from nor_row)$$,
+  'phone and email stay optional (NAT00010 checks only the contact name)');
+select lives_ok($$update public.cms_settings s set abn = s.abn where id = (select id from nor_row)$$,
+  'a save that does not touch the AVETMISS details is not checked');
 select * from finish();
 rollback;

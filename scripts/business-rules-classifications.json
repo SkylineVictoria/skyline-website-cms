@@ -11289,7 +11289,18 @@
     "id": "easy-change",
     "reason": "EASY-CHANGE: see the rule-policy note above the line",
     "fingerprints": [
-      "12015c005a96a2ec4dfa70e184e769e4c8e194155cd108064be0202ec40af6ca"
+      "12015c005a96a2ec4dfa70e184e769e4c8e194155cd108064be0202ec40af6ca",
+      "b82d3e5e6ef5c9637062b6361951b94961cc4bc085867eb66b98b9896fbd6f22"
+    ]
+  },
+  {
+    "type": "technical",
+    "id": "batch-backups",
+    "reason": "BATCH-BACKUPS: see the rule-policy note above the line",
+    "fingerprints": [
+      "8e7adf25f500fb36811d022557f48ce2c08b85aca7aa435ae0bbe2115303216d",
+      "8b96e0e67c9a0a7fc5b5a93aba158009d3f14e6df2ca57e05086b1068b97406c",
+      "1afd18412d0b1565c1b96088828e99564196eea56bb4cb43880a121c1f327bcd"
     ]
   }
 ]

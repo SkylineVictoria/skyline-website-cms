@@ -11451,5 +11451,13 @@
       "74d2f3ea807dd1736bae419c0f480681fa532026ed14b48422bb3dbb70b2f60c",
       "5b643de5ede2eb863ea4f4af81786871e23f77afe7db45f9393fa366af9b27ee"
     ]
+  },
+  {
+    "type": "technical",
+    "id": "type-radios",
+    "reason": "TYPE-RADIOS: layout only",
+    "fingerprints": [
+      "78ac454aa368235cc8a695954c9804a33b6776795615ef9f1bc5016c35c23301"
+    ]
   }
 ]

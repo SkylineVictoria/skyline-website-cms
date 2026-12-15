@@ -139,11 +139,14 @@ export default function NewBatchPanel({ spec, tag, onClose, onMade }: { spec: Ne
     <div className="space-y-4">
       <div>
         <p className={stepTitle}>{num()}Batch type</p>
-        <div role="radiogroup" aria-label="Batch type" className="inline-flex overflow-hidden rounded-lg border border-background-300 text-sm font-semibold" data-testid="new-batch-type">
+        {/* TYPE-RADIOS (owner 2026-12-15: "make it radio button plz"): the batch type is a row of radio buttons. */}
+        {/* // rule-policy: technical type-radios 2026-12-15 owner (TYPE-RADIOS): layout only; no configurable value. */}
+        <div role="radiogroup" aria-label="Batch type" className="flex flex-wrap gap-x-5 gap-y-1.5 text-sm" data-testid="new-batch-type">
           {([["regular", "Regular batch"], ...(hasPrereq ? [["prereq", "PreReq batch"]] : []), ["catch_up", "Catch-up batch"]] as [string, string][]).map(([k, label]) =>
-            <button key={k} type="button" role="radio" aria-checked={kind === k} disabled={busy}
-              onClick={() => { setKind(k as "regular" | "prereq" | "catch_up"); setWeek([]); setPreWeek([]); setError(""); }}
-              className={`px-3 py-1.5 ${kind === k ? "bg-primary-600 text-white" : "bg-white text-foreground-700 hover:bg-background-100"}`}>{label}</button>)}
+            <label key={k} className={`flex cursor-pointer items-center gap-2 ${busy ? "cursor-not-allowed opacity-60" : ""}`}>
+              <input type="radio" name="new-batch-type" value={k} checked={kind === k} disabled={busy} className="h-4 w-4 accent-primary-600"
+                onChange={() => { setKind(k as "regular" | "prereq" | "catch_up"); setWeek([]); setPreWeek([]); setError(""); }} />
+              <span className={kind === k ? "font-semibold text-foreground-950" : "text-foreground-700"}>{label}</span></label>)}
         </div>
         <p className="mt-1 text-xs text-foreground-600"><i className="ri-pause-circle-line mr-0.5" aria-hidden="true" />A new batch starts deactivated: activate it on its card when it should take students.</p>
       </div>

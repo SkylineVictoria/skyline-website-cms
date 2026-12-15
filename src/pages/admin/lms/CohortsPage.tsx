@@ -754,9 +754,12 @@ export default function CohortsPage({ focusBatch, embedded }: { focusBatch?: str
           </li>)}</ul></div> : null}
       </div>}
       {g ? <div className={`${col} min-w-0 p-4`} aria-label="Batch detail">
-        {newReg && newReg.groupId === g.id ? <NewBatchPanel key={`${newReg.kind}${newReg.groupId}`} spec={newReg} tag={tag(cal)} onClose={() => setNewReg(null)}
-          onMade={(text) => { setNewReg(null); setNotice(text); void load(); }} />
-        : item === "calendar" ? <>
+        {/* CREATE-BATCH-DRAWER (owner 2026-12-15: "create batch open drawer plz"): Create batch opens in a drawer over the page; the batch shown stays. */}
+        {/* // rule-policy: technical create-batch-drawer 2026-12-15 owner (CREATE-BATCH-DRAWER): layout only; no configurable value. */}
+        {newReg && newReg.groupId === g.id ? <Modal open title={`Create batch · ${code}`} width="max-w-5xl" onClose={() => setNewReg(null)}>
+          <NewBatchPanel key={`${newReg.kind}${newReg.groupId}`} spec={newReg} tag={tag(cal)} onClose={() => setNewReg(null)}
+            onMade={(text) => { setNewReg(null); setNotice(text); void load(); }} /></Modal> : null}
+        {item === "calendar" ? <>
           {calendarBlock(g, name, true) ?? <LoadingState variant="table" rows={4} columns={6} label="Loading the calendar" />}
         </> : (() => {
           const l = lines.find((x) => x.c?.id === item);

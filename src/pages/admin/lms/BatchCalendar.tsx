@@ -231,8 +231,72 @@ export function ClassRow({ c, can, onReschedule }: { c: BatchClass; can: boolean
 type Dlg = { kind: "resched"; cls: BatchClass; scope: Scope; date?: string } | { kind: "fromHere"; sessionId: string } | null;
 
 /** A batch's coming classes: Calendar / List, the tap sheet, Change weekly days / Shift batch and the Reschedule drawer. */
+// WEEK-TICKS (owner 2026-12-15: "Replace this view like tick boxes"; "make sure all 3 are here"): a batch's upcoming classes as the tick-box
+// week (rooms and trainers x Mon-Sun x Morning / Afternoon / Evening, as the new-batch grid); a green tick = the batch has classes there with
+// that room / trainer (a number = only some of the block's classes). Tapping a tick lists that block's dates; a date opens the class sheet
+// (Move / Swap trainer / room / From here on).
+// rule-policy: technical week-ticks 2026-12-15 owner (WEEK-TICKS): display and picking only; the reschedule drawer and the database check changes; no configurable value.
+const BLOCKS = [{ label: "Morning", time: "9am–1pm" }, { label: "Afternoon", time: "1pm–5pm" }, { label: "Evening", time: "5pm–9pm" }];
+const blockOf = (t: string) => { const [h] = t.split(":").map(Number); return h < 13 ? 0 : h < 17 ? 1 : 2; };
+const weekdayOf = (d: string) => { const x = new Date(`${d.slice(0, 10)}T00:00:00Z`).getUTCDay(); return x === 0 ? 7 : x; };
+type Sel = { wd: number; blk: number; kind: "r" | "t"; id: string; name: string };
+export function ClassWeekTicks({ classes, picked, onPick }: { classes: BatchClass[]; picked: string | null; onPick: (c: BatchClass | null) => void }) {
+  const [sel, setSel] = useState<Sel | null>(null);
+  const live = useMemo(() => classes.filter((c) => c.status !== "cancelled"), [classes]);
+  const at = (c: BatchClass) => `${weekdayOf(c.date)}:${blockOf(c.start)}`;
+  const total = useMemo(() => { const m = new Map<string, number>(); for (const c of live) m.set(at(c), (m.get(at(c)) ?? 0) + 1); return m; }, [live]);
+  const rows = (kind: "r" | "t") => {
+    const m = new Map<string, { name: string; n: Map<string, number> }>();
+    for (const c of live) {
+      const id = kind === "r" ? c.roomId : c.trainerId, name = kind === "r" ? c.room : c.trainer;
+      if (!id) continue;
+      const e = m.get(id) ?? { name: name ?? (kind === "r" ? "A room" : "A trainer"), n: new Map<string, number>() };
+      e.n.set(at(c), (e.n.get(at(c)) ?? 0) + 1); m.set(id, e);
+    }
+    return [...m.entries()].sort((a, b) => a[1].name.localeCompare(b[1].name));
+  };
+  const dates = sel ? live.filter((c) => at(c) === `${sel.wd}:${sel.blk}` && (sel.kind === "r" ? c.roomId : c.trainerId) === sel.id) : [];
+  const missing = live.filter((c) => !c.roomId || !c.trainerId).length;
+  const group = (title: string, kind: "r" | "t") => {
+    const list = rows(kind);
+    return [<tr key={`g${kind}`}><td colSpan={9} className="pt-2"><span className="block rounded bg-foreground-800 px-2 py-1 font-semibold text-white">{title}</span></td></tr>,
+      ...(list.length ? list.flatMap(([id, e]) => BLOCKS.map((bk, p) => <tr key={`${kind}${id}${p}`}>
+        {p === 0 ? <th rowSpan={3} className="truncate border-b border-background-200 py-0.5 pr-1 text-left align-middle font-semibold text-foreground-900" title={e.name}>{e.name}</th> : null}
+        <td className={`py-0.5 pr-1 text-foreground-700 ${p === 2 ? "border-b border-background-200" : ""}`}>{bk.label}<span className="block text-[10px] text-foreground-400">{bk.time}</span></td>
+        {[1, 2, 3, 4, 5, 6, 7].map((wd) => {
+          const k = `${wd}:${p}`, n = e.n.get(k) ?? 0, all = total.get(k) ?? 0, on = sel?.kind === kind && sel.id === id && sel.wd === wd && sel.blk === p;
+          if (!n) return <td key={wd} className={`p-0.5 ${p === 2 ? "border-b border-background-200" : ""}`}><span className="flex h-7 items-center justify-center rounded-md bg-background-100 text-foreground-300">·</span></td>;
+          return <td key={wd} className={`p-0.5 ${p === 2 ? "border-b border-background-200" : ""}`}><button type="button" aria-pressed={on} data-testid="bd-week-tick"
+            title={`${e.name} · ${DAYS[wd]} ${bk.label}: ${n} class${n === 1 ? "" : "es"}${n < all ? ` of ${all}` : ""} ahead. Tap for the dates.`}
+            onClick={() => { if (on) { setSel(null); onPick(null); return; } setSel({ wd, blk: p, kind, id, name: e.name });
+              onPick(live.find((c) => at(c) === k && (kind === "r" ? c.roomId : c.trainerId) === id) ?? null); }}
+            className={`flex h-7 w-full items-center justify-center gap-0.5 rounded-md text-base font-bold text-white ${on ? "bg-emerald-800 ring-2 ring-emerald-300" : n < all ? "bg-emerald-400" : "bg-emerald-600"} hover:bg-emerald-700`}>
+            <i className="ri-check-line" aria-hidden="true" />{n < all ? <span className="text-[10px]">{n}</span> : null}</button></td>;
+        })}</tr>))
+        : [<tr key={`n${kind}`}><td colSpan={9} className="px-2 py-1 text-foreground-500">{kind === "r" ? "No room" : "No trainer"}</td></tr>])];
+  };
+  return <div className="space-y-2" data-testid="bd-week-ticks">
+    <div className="overflow-x-auto rounded-lg border border-background-200 bg-white p-2">
+      <table className="w-full min-w-[520px] table-fixed border-separate border-spacing-0 text-xs">
+        <colgroup><col className="w-24 sm:w-32" /><col className="w-20" />{[1, 2, 3, 4, 5, 6, 7].map((d) => <col key={d} />)}</colgroup>
+        <thead><tr><th className="pb-1 text-left font-semibold text-foreground-500">Room / trainer</th><th className="pb-1 text-left font-semibold text-foreground-500">Timeslot</th>
+          {[1, 2, 3, 4, 5, 6, 7].map((wd) => <th key={wd} className="pb-1 text-center font-semibold text-foreground-500">{DAYS[wd]}</th>)}</tr></thead>
+        <tbody>{group("Rooms", "r")}{group("Trainers", "t")}</tbody>
+      </table>
+      <p className="mt-1 text-[11px] text-foreground-500">Green = the batch's classes ahead in that block (a number: only some of them). Tap a tick for its dates, then a date for Move, Swap trainer / room or From here on.
+        {missing ? <span className="ml-1 font-semibold text-amber-800">{missing} class{missing === 1 ? "" : "es"} without a room or trainer (List shows them).</span> : null}</p>
+    </div>
+    {sel ? <div className="rounded-lg border border-background-200 bg-background-50 p-2" data-testid="bd-week-dates">
+      <p className="mb-1 text-xs font-semibold text-foreground-800">{sel.name} · {DAYS[sel.wd]} {BLOCKS[sel.blk].label}: {dates.length} class{dates.length === 1 ? "" : "es"} ahead</p>
+      <div className="flex max-h-32 flex-wrap gap-1 overflow-y-auto">{dates.map((c) => <button key={c.id} type="button" onClick={() => onPick(c)} aria-pressed={picked === c.id}
+        className={`rounded-full border px-2 py-0.5 text-[11px] font-semibold ${picked === c.id ? "border-primary-500 bg-primary-600 text-white" : "border-background-300 bg-white text-foreground-800 hover:bg-background-100"}`}>
+        {short(c.date)} · {clk(c.start)}–{clk(c.end)}</button>)}</div>
+    </div> : null}
+  </div>;
+}
+
 export function BatchClassesView({ b, rooms, staff, onDone, extra, focusClass }: { b: BatchView; rooms: Pick[]; staff: Pick[]; onDone: (m: string) => void; extra?: ReactNode; focusClass?: string | null }) {
-  const [view, setView] = useState<"calendar" | "list">("calendar");
+  const [view, setView] = useState<"week" | "list">("week");
   const [picked, setPicked] = useState<string | null>(null);
   const [dialog, setDialog] = useState<Dlg>(null);
   const can = b.canManage;
@@ -250,8 +314,8 @@ export function BatchClassesView({ b, rooms, staff, onDone, extra, focusClass }:
   return <section className="space-y-2" data-testid="batch-classes">
     <div className="flex flex-wrap items-center gap-2">
       <div className="inline-flex rounded-md border border-background-300 bg-background-100 p-0.5" role="tablist" aria-label="Classes view">
-        {(["calendar", "list"] as const).map((v) => <button key={v} type="button" role="tab" aria-selected={view === v} onClick={() => setView(v)} data-testid={`bd-view-${v}`}
-          className={`rounded px-3 py-1 text-xs font-semibold ${view === v ? "bg-white text-primary-800 shadow-sm" : "text-foreground-600"}`}>{v === "list" ? "List" : "Calendar"}</button>)}</div>
+        {(["week", "list"] as const).map((v) => <button key={v} type="button" role="tab" aria-selected={view === v} onClick={() => setView(v)} data-testid={`bd-view-${v}`}
+          className={`rounded px-3 py-1 text-xs font-semibold ${view === v ? "bg-white text-primary-800 shadow-sm" : "text-foreground-600"}`}>{v === "list" ? "List" : "Week"}</button>)}</div>
       {b.attention.noRoomOrTrainer ? <span className="rounded-full bg-amber-100 px-2 py-0.5 text-xs font-semibold text-amber-900">{b.attention.noRoomOrTrainer} without room or trainer</span> : null}
     </div>
     {can ? <div className="flex flex-wrap gap-2">
@@ -265,8 +329,7 @@ export function BatchClassesView({ b, rooms, staff, onDone, extra, focusClass }:
       ? <ul className="divide-y divide-background-100 rounded-lg border border-background-200 bg-white">{upcoming.slice(0, 200).map((c) =>
           <ClassRow key={c.id} c={c} can={can} onReschedule={(x) => setDialog({ kind: "resched", cls: x, scope: "once" })} />)}</ul>
       : <>
-        <ClassMonth classes={upcoming} type={b.type} today={b.today} can={can} picked={picked} onPick={(c) => setPicked((p) => (p === c.id ? null : c.id))}
-          onDropDay={(c, d) => { setPicked(c.id); setDialog({ kind: "resched", cls: c, scope: "once", date: d }); }} />
+        <ClassWeekTicks classes={upcoming} picked={picked} onPick={(c) => setPicked(c?.id ?? null)} />
         {pickedClass ? <div className="rounded-2xl border border-background-200 bg-white p-3 shadow-[0_-8px_24px_rgba(0,0,0,0.08)]" data-testid="bd-class-sheet">
           <div className="flex items-start gap-2"><div className="min-w-0 flex-1">
             <p className="font-semibold text-foreground-900">{fmt(pickedClass.date)} · {clk(pickedClass.start)}–{clk(pickedClass.end)}<ClassTags c={pickedClass} /></p>

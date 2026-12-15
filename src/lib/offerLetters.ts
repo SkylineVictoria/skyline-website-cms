@@ -89,6 +89,7 @@ export const saveLetterValueToSource = (applicationId: string, key: string, valu
 
 export interface LetterTemplate {
   id: string; name: string; title: string; version: number; updatedAt: string; active: boolean;
+  /** The default student offer letter (OFFER-ISSUE-LOCKED: the one used when issuing). */ isDefault?: boolean;
   headerHtml: string | null; bodyHtml: string | null; footerHtml: string | null; unmapped: string[];
   /** LETTERHEAD-DESIGNER: the smaller header of pages 2 and on (null: the header repeats). */ headerLaterHtml?: string | null;
 }

@@ -1454,6 +1454,9 @@ test("status workflow: a template letter goes to the student when staff created 
   const tag = person("wf-tpl").local.slice(-6);
   sql(`insert into hr.sign_templates(name, title, body_html, created_by, kind, audience, category)
     values ('E2E LOO ${tag}', 'Letter of offer', '<p>Dear {{student.full_name}}, we are pleased to offer you a place.</p>', '${adminAuth}', 'text', 'student', 'student_offer_letter')`);
+  // OFFER-ISSUE-LOCKED: the drawer always uses the default Student Offer Letter template.
+  sql(`update hr.sign_templates set is_default = false where category = 'student_offer_letter' and is_default`);
+  sql(`update hr.sign_templates set is_default = true where category = 'student_offer_letter' and name = 'E2E LOO ${tag}' and deleted_at is null`);
   // Staff created it for the student (no creator): the letter goes to the student.
   const student = sql(`insert into public.enrollment_students(agency_id, full_name, email) values ('${agency}', 'Tem Plate ${tag}', 'tem.plate.${tag}@example.test') returning id`).split("\n")[0];
   const staffMade = wfApplication(agency, "submitted", `Tem Plate ${tag}`, { student_id: student, student_email: `tem.plate.${tag}@example.test`, data: `{"values":{"first_name":"Tem","last_name":"Plate ${tag}"}}` });
@@ -1481,7 +1484,7 @@ test("status workflow: a template letter goes to the student when staff created 
   await expect(drawer.getByTestId("offer-recipient")).toContainText("Student");
   await expect(drawer.getByTestId("offer-recipient")).toContainText(`tem.plate.${tag}@example.test`);
   await expect(drawer.getByTestId("offer-recipient")).toContainText("Staff created this application for the student");
-  await choose(drawer.getByLabel("Template"), { label: `E2E LOO ${tag} · v1` });
+  await expect(drawer.getByTestId("offer-template-locked")).toContainText(`E2E LOO ${tag} · v1`);
   await expect(drawer.getByTestId("offer-letter-preview")).toHaveAttribute("data-pages", "1", { timeout: 30_000 });
   await expect(drawer.getByTestId("offer-missing")).toHaveCount(0);
   await expect(drawer.getByTestId("offer-deposit-line")).toContainText("1,500.00");
@@ -1560,6 +1563,7 @@ function seedSlitLetter(): string {
   noOldIssueRpc();
   sql(`update hr.sign_templates set is_default = false where category = 'student_offer_letter' and is_default`);
   const id = sql(`select id from hr.sign_templates where category = 'student_offer_letter' and name = 'SLIT Letter of Offer and Written Agreement' and deleted_at is null`);
+  sql(`update hr.sign_templates set is_default = true where id = '${id}'`); // OFFER-ISSUE-LOCKED: the letter the drawer uses
   expect(sql(`select status || '|' || cardinality(public.letter_template_unmapped(concat_ws(' ', title, header_html, body_html, footer_html))) from hr.sign_templates where id = '${id}'`)).toBe("active|0");
   return id;
 }
@@ -1600,9 +1604,10 @@ test("offer letter: the real SLIT letter on an application like SLIT-2026-0080 (
   await expect(page).toHaveURL(/\/admin/);
   await openIssueOffer(page, id);
   const drawer = page.getByTestId("offer-letter-drawer");
-  const picked = selectOf(drawer.getByLabel("Template"));
-  await expect(picked).toHaveValue("");
-  await choose(picked, standard);
+  // OFFER-ISSUE-LOCKED: the default Student Offer Letter, preselected and not changeable.
+  await expect(drawer.getByTestId("offer-template-locked")).toContainText("SLIT Letter of Offer and Written Agreement");
+  await expect(drawer.getByLabel("Template")).toHaveCount(0);
+  void standard;
   await expect(drawer.getByTestId("offer-letter-preview")).toHaveAttribute("data-pages", /^[1-9][0-9]?$/, { timeout: 30_000 });
   // OFFER-AUTOFILL: missing in the system: the start date, CRICOS and fees the course setup does not have (the course is found by its
   // slug), each with a link to the course; nothing can be typed in; Send stays disabled.
@@ -1683,7 +1688,7 @@ test("offer letter: a packaged application (2 courses): a course row and a fee b
   await expect(page).toHaveURL(/\/admin/);
   await openIssueOffer(page, id);
   const drawer = page.getByTestId("offer-letter-drawer");
-  await choose(drawer.getByLabel("Template"), standard);
+  await expect(drawer.getByTestId("offer-template-locked")).toContainText("SLIT Letter of Offer and Written Agreement"); void standard;
   await expect(drawer.getByTestId("offer-letter-preview")).toHaveAttribute("data-pages", /^[0-9]+$/, { timeout: 30_000 });
   await expect(drawer.getByTestId("offer-letter-preview")).not.toHaveAttribute("data-pages", "0", { timeout: 30_000 });
   // Both courses have their setup: nothing is missing, of either course; only the orientation date is entered.
@@ -1840,11 +1845,14 @@ test("offer letter: values from the application, course, intake and fees, read-o
     '<table style="border:none;width:100%"><tr><td style="width:50%"><strong>Skyline Institute of Technology</strong></td><td style="text-align:right;width:50%">Level 8, 310 King Street, Melbourne VIC 3000</td></tr></table>',
     '<p>Dear {{student.full_name}}, born {{student.dob}}, passport {{student.passport_number}}.</p><p>{{course.name}} (CRICOS {{course.cricos}}) starts {{course.start_date}} ({{course.intake}}). Tuition {{fees.tuition}}, total {{fees.total}}, material {{fees.material}}.</p>${clauses}',
     '<p>Page {{page.number}} of {{page.total}} · {{student.initial_line}}</p>', '${adminAuth}', 'text', 'student', 'student_offer_letter')`);
+  // OFFER-ISSUE-LOCKED: the drawer always uses the default Student Offer Letter template.
+  sql(`update hr.sign_templates set is_default = false where category = 'student_offer_letter' and is_default`);
+  sql(`update hr.sign_templates set is_default = true where category = 'student_offer_letter' and name = 'E2E LOO issue ${tag}' and deleted_at is null`);
   await signInThroughTheForm(page, admin.email);
   await expect(page).toHaveURL(/\/admin/);
   await openIssueOffer(page, id);
   const drawer = page.getByTestId("offer-letter-drawer");
-  await choose(drawer.getByLabel("Template"), { label: `E2E LOO issue ${tag} · v1` });
+  await expect(drawer.getByTestId("offer-template-locked")).toContainText(`E2E LOO issue ${tag} · v1`);
   const preview = drawer.getByTestId("offer-letter-preview");
   await expect(preview).toHaveAttribute("data-pages", /^[2-9]$/, { timeout: 30_000 });
   // OFFER-AUTOFILL: missing in the system: the passport (the application), CRICOS and the material fee (the course); no inputs; Send
@@ -1945,7 +1953,7 @@ test("offer signing: the SLIT letter is emailed to the student with a personal l
   await expect(page).toHaveURL(/\/admin/);
   await openIssueOffer(page, id);
   const drawer = page.getByTestId("offer-letter-drawer");
-  await choose(drawer.getByLabel("Template"), standard);
+  await expect(drawer.getByTestId("offer-template-locked")).toContainText("SLIT Letter of Offer and Written Agreement"); void standard;
   await expect(drawer.getByTestId("offer-letter-preview")).toHaveAttribute("data-pages", /^[1-9][0-9]?$/, { timeout: 30_000 });
   await expect(drawer.getByTestId("offer-missing")).toHaveCount(0);
   await drawer.getByTestId("offer-orientation").fill(orientationDay());

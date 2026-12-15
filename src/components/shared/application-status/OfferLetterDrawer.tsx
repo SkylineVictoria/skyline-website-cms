@@ -20,8 +20,7 @@ import { formatMoney } from "@/lib/signingApi";
 import { institutionToday } from "@/lib/timeZone";
 import { useRecordDrawerClosed } from "@/router/recordDrawerCore";
 import { offerLetterMaxMib } from "@/pages/agency/lib/admissionsRules";
-import OfferTuitionPanel from "./OfferTuitionPanel";
-import { tuitionAwaiting, type OfferTuition } from "@/lib/offerTuition";
+import { offerTuition, tuitionAwaiting, type OfferTuition } from "@/lib/offerTuition";
 import { CcAgent } from "./CcAgent";
 import { sendCc, useCcDefault } from "@/lib/ccAgent";
 import { saveOfferSigningLayout } from "@/lib/offerSigningLayout";
@@ -81,7 +80,6 @@ export default function OfferLetterDrawer({ application, onClose, onSent, review
   const [bodyEdit, setBodyEdit] = useState<string | null>(null);
   const [letter, setLetter] = useState<BuiltLetter | null>(null);
   const [showCheck, setShowCheck] = useState(false);
-  const [showValues, setShowValues] = useState(false);
   const [file, setFile] = useState<File | null>(null);
   const [message, setMessage] = useState("");
   const [override, setOverride] = useState("");
@@ -126,6 +124,8 @@ export default function OfferLetterDrawer({ application, onClose, onSent, review
     void loadLetterRegistry().then(setRegistry, (e: Error) => setError(e.message));
     reloadValues();
     reloadTemplates();
+    // OFFER-FEES-READONLY: the tuition state is only read (a CEO decision still waiting blocks Send); it is not changed here.
+    void offerTuition(application.id).then(setTuition, () => undefined);
   }, [application.id]); // eslint-disable-line react-hooks/exhaustive-deps
   // A course or the application fixed in its drawer: the letter is filled again from the sources.
   useRecordDrawerClosed(reloadValues);
@@ -141,7 +141,11 @@ export default function OfferLetterDrawer({ application, onClose, onSent, review
     void loadLetterTemplates().then((list) => {
       const usable = list.filter((t) => t.active).sort((a, b) => a.name.localeCompare(b.name));
       setTemplates(usable);
-      setTemplateId((prev) => (prev && usable.some((t) => t.id === prev) ? prev : ""));
+      // OFFER-ISSUE-LOCKED (owner 2026-12-15: "the Student Offer Letter template is preselected and can't be changed"): the default active
+      // student offer letter (or the template Document signing chose), never picked in this drawer.
+      // rule-policy: technical offer-issue-locked 2026-12-15 owner (OFFER-ISSUE-LOCKED): display only; no configurable value.
+      const locked = (initialTemplateId && usable.find((t) => t.id === initialTemplateId)) || usable.find((t) => t.isDefault) || (usable.length === 1 ? usable[0] : undefined);
+      setTemplateId(locked?.id ?? "");
     }, (e: Error) => { setTemplates([]); setError(e.message); });
   }
 
@@ -207,10 +211,6 @@ export default function OfferLetterDrawer({ application, onClose, onSent, review
   const depositOk = depositCents != null && depositCents >= 50;
   const depositInput = (): OfferDepositInput | null => (depositOk ? { amount: depositCents! / 100, currency: "AUD", description: "Initial fees (enrolment and material)" } : null);
 
-  // Every value the letter prints, read-only (what the template uses, in its order).
-  const filledRows = useMemo(() => usedKeys.filter((key) => !NOT_LISTED.has(key) && !isOrientationKey(key) && byKey.get(baseKey(key)) && byKey.get(baseKey(key))!.sourceKind !== "render")
-    .map((key) => { const variable = byKey.get(baseKey(key))!; return { key, variable, label: courseIndexOf(key) ? `${variable.label} (course ${courseIndexOf(key) + 1})` : variable.label, value: flat[key] }; }),
-  [usedKeys, byKey, flat]);
 
   const focusOrientation = () => {
     const el = document.getElementById("offer-orientation");
@@ -336,12 +336,12 @@ export default function OfferLetterDrawer({ application, onClose, onSent, review
                 </div>
               ) : (
                 <div>
-                  <label htmlFor="offer-template" className={`${FORM_LABEL} mb-1 block`}>Template</label>
-                  <SearchableSelect id="offer-template" value={templateId} disabled={!templates?.length} onChange={(e) => { setTemplateId(e.target.value); setBodyEdit(null); setLetter(null); }}
-                    className="h-10 w-full rounded-lg border border-background-300 bg-background-50 px-3 text-sm focus:border-primary-500 focus:outline-none focus:ring-2 focus:ring-primary-400/40">
-                    <option value="">{templates === null ? "Loading templates…" : "Choose a template"}</option>
-                    {templates?.map((t) => <option key={t.id} value={t.id}>{t.name} · v{t.version}</option>)}
-                  </SearchableSelect>
+                  <p className={`${FORM_LABEL} mb-1 block`}>Template</p>
+                  <p className="flex h-10 w-full items-center gap-1.5 rounded-lg border border-background-200 bg-background-100 px-3 text-sm text-foreground-600" aria-disabled="true" data-testid="offer-template-locked">
+                    <i className="ri-lock-line text-foreground-500" aria-hidden="true" />
+                    {/* // rule-policy: technical offer-issue-locked 2026-12-15 owner (OFFER-ISSUE-LOCKED): the default student offer letter, display only; no configurable value. */}
+                    {templates === null ? "Loading the template…" : template ? `${template.name} · v${template.version}` : "No default Student Offer Letter template is active (Sign › Templates)."}
+                  </p>
                 </div>
               )}
 
@@ -414,7 +414,10 @@ export default function OfferLetterDrawer({ application, onClose, onSent, review
                       );
                     })}
                   </ul>
-                  <OfferTuitionPanel applicationId={application.id} onChanged={(t) => { setTuition(t); void letterValues(application.id).then((next) => { setValues(next); setLetter(null); }, () => undefined); }} />
+                  {/* OFFER-FEES-READONLY (owner 2026-12-15; client decision 10 Dec): tuition and initial fees come unchanged from the course and its payment plan; a discount is a scholarship on the student's plan later. */}
+                  <p className="mt-2 text-xs text-foreground-600" data-testid="offer-fees-readonly"><i className="ri-lock-line mr-1" aria-hidden="true" />For reference: the fees come unchanged from the course and its payment plan. A discount is given later as a scholarship on the student's plan.</p>
+                  {/* // rule-policy: technical offer-fees-readonly 2026-12-15 owner (OFFER-FEES-READONLY): a CEO decision already waiting still blocks Send; display only, no configurable value. */}
+                  {awaitingCeo ? <p className="mt-1 text-xs text-amber-900" data-testid="offer-tuition-waiting">A tuition change made earlier is waiting for the CEO in Finance › Approvals: the offer is sent after that decision.</p> : null}
                   {feeKeys.length ? (
                     <dl className="mt-2 divide-y divide-background-200 rounded-md border border-background-200 bg-background-50 text-sm" data-testid="offer-fees">
                       {feeKeys.map((key) => {
@@ -475,25 +478,8 @@ export default function OfferLetterDrawer({ application, onClose, onSent, review
                 </section>
               ) : null}
 
-              {template && registry && values ? (
-                <section className="rounded-lg border border-background-200 bg-background-100/60 p-3" data-testid="offer-filled" aria-label="Filled from the system">
-                  <div className="flex flex-wrap items-center justify-between gap-2">
-                    <p className="text-sm font-semibold text-foreground-950"><i className="ri-lock-line mr-1 text-foreground-500" aria-hidden="true" />Filled from the system <span className="font-normal text-foreground-500">· {filledRows.length} values</span></p>
-                    <button type="button" onClick={() => setShowValues((v) => !v)} className="text-xs font-medium text-foreground-700 underline underline-offset-2" data-testid="offer-filled-toggle">{showValues ? "Hide values" : "Show values"}</button>
-                  </div>
-                  {blankOptional.length ? <p className="mt-0.5 text-xs text-foreground-600" data-testid="offer-blank-optional">Not in the application, printed blank: {blankOptional.map((m) => m.label).join(", ")}.</p> : null}
-                  {showValues ? (
-                    <dl className="mt-2 max-h-80 divide-y divide-background-200 overflow-y-auto rounded-md border border-background-200 bg-background-50 text-xs" data-testid="offer-filled-list">
-                      {filledRows.map(({ key, label, value, variable }) => (
-                        /* // rule-policy: technical offer-autofill 2026-12-07 owner (OFFER-AUTOFILL): values read-only from their sources, the Stripe amount is the stored deposit; fixed, no configurable value. */
-                        <div key={key} className="grid grid-cols-[minmax(0,40%)_minmax(0,1fr)] gap-2 px-2.5 py-1.5" data-key={key}>
-                          <dt className="text-foreground-600" title={value?.source ?? variable.source}>{label}</dt>
-                          <dd className={value && !value.missing ? "break-words text-foreground-950" : "text-amber-900"}>{variable.sourceKind === "entered" ? conditionsText(conditions) : value && !value.missing ? value.value : offerDetailBlocks({ key, variable }) ? "missing" : "blank"}</dd>
-                        </div>
-                      ))}
-                    </dl>
-                  ) : null}
-                </section>
+              {template && registry && values && blankOptional.length ? (
+                <p className="mt-0.5 text-xs text-foreground-600" data-testid="offer-blank-optional">Not in the application, printed blank: {blankOptional.map((m) => m.label).join(", ")}.</p>
               ) : null}
 
               {template && bodyEdit === null ? (

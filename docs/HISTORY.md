@@ -6,6 +6,10 @@ repeats of the same entry were kept once. New entries go at the top, under today
 
 ## 2026-12-15
 
+### OFF-BATCH-KEEPS-ROOMS + ASK-TRAINER-FIRST + NO-WHOLE-BATCH-TAB
+- Migration 20261215200000_off_batch_keeps_rooms: Deactivate (Admin or last student gone) no longer takes classes off the timetable; the batch keeps its rooms and trainers (STUDENT-HOLDS-RESOURCES unchanged). Activating a batch still on hold lists how many classes clash. Probe on hosted (rolled back, R2/R3 briefly un-archived): R3 480 classes back, deactivate kept 480, R2 refused with 292 clashes.
+- Reschedule drawer: first Same trainer or Different (pick), then the month of free days for both This class only and From this class on (a day = that weekday and time every week). Classes › Whole batch tab removed. Cohorts / Change batch wording: classes stay booked.
+
 ### OFF-WEEK-CALENDAR (frontend, local, not pushed)
 - Change batch: each deactivated batch shows its week as the Mon–Sun day boxes (time, room, trainer) instead of text lines.
 - OFF-WEEK-DELETE (owner 15 Dec: "show weekly schedule of Deactivated batches too also allow to delete deactivated batch too"; frontend only, NOT pushed): in Change batch each deactivated batch shows its weekly class times (days, time, trainer, room, from batch_week_times) and its dates (intake_batch_units), and has Delete <name> (asked in place; cohort_delete, which refuses a batch with students, attendance or a Regular batch using it; the refusal shows in the drawer). Admin read access checked on hosted in a rolled-back probe (R2 / R3: 10 week rows, 118 unit rows). Checks: type-check, lint, Business Rules PASS.

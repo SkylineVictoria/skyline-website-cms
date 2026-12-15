@@ -100,7 +100,7 @@ export default function ChangeBatch({ from, student, onClose, onDone }: { from: 
     setBusy(true); setError("");
     if (pickedOff) {
       const a = await supabase.rpc("batch_set_active", { p_batch: pickedOff.id, p_active: true });
-      if (a.error) { setBusy(false); setError(`${pickedOff.name} could not be activated: ${a.error.message}`); return; }
+      if (a.error) { setBusy(false); setError(`${pickedOff.name}: ${a.error.message}`); return; }
     }
     // rule-policy: technical batch-change-student 2026-12-06 owner (BATCH-CHANGE-STUDENT): the student's batch changed to another of the same kind, with a reason; the server checks it.
     const { data, error: e } = await supabase.rpc("batch_change_student", { p_enrolment: student.enrolmentId, p_from: from.id, p_to: pick, p_reason: reason.trim() });

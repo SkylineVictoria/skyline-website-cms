@@ -2,6 +2,7 @@
 // and timetable"): a batch's classes as a month Calendar or a List, a tap sheet (Move / Swap trainer / room / From here on) and one Reschedule
 // drawer (this class only / from this class on / shift the whole batch). Used by the batch drawer, the Cohorts batch view and the Timetable.
 // rule-policy: technical batch-reschedule 2026-12-14 owner (BATCH-RESCHEDULE): shared calendar and Reschedule drawer; the database checks and refuses. No configurable value.
+import { courseTrainersList } from "@/pages/admin/lib/courseTrainers";
 import { useCallback, useEffect, useMemo, useState, type ReactNode } from "react";
 import { supabase } from "@/pages/admin/lib/supabase";
 import { useRoomsStaff } from "@/pages/admin/lib/roomsStaff";
@@ -170,11 +171,24 @@ export function RescheduleDrawer({ batch, cls, scope: scope0, date0, rooms, staf
   // the other side of a pick: its own when free, else the one already picked when free, else the first free one
   const otherOf = (k: "r" | "t", ids: string[]) => { const ownId = k === "r" ? own.room : own.trainer, cur = k === "r" ? room : trainer;
     if (ownId && ids.includes(ownId)) return ownId; if (cur && ids.includes(cur)) return cur; return ids[0] ?? ""; };
-  const ownOk = (x: FreeSlot) => (!own.room || x.rooms.includes(own.room)) && (!own.trainer || x.trainers.includes(own.trainer));
   const [other, setOther] = useState(false);
+  // ASK-TRAINER-FIRST (owner 2026-12-15: "this class only looks good make from this class on should be same but it must ask same trainer or
+  // different"): both choices first ask Same trainer or a Different one (picked from the staff list); the month then shows green where that
+  // trainer and the class's room are free (From this class on: free every week of that weekday and time). The room stays the class's own.
+  // rule-policy: technical ask-trainer-first 2026-12-15 owner (ASK-TRAINER-FIRST): display of class_reschedule_free; the save's own checks decide; no configurable value.
+  const [trMode, setTrMode] = useState<"" | "same" | "diff">(""); const [tPick, setTPick] = useState("");
+  // COURSE-TRAINERS-ONLY-PICK (owner 2026-12-15: "give me only trainer who are assign to this course only"): Different lists the course's
+  // confirmed trainers (course_trainers_list), not every staff member.
+  // rule-policy: technical course-trainers-only-pick 2026-12-15 owner (COURSE-TRAINERS-ONLY-PICK): display of course_trainers_list; no configurable value.
+  const [courseTr, setCourseTr] = useState<{ staffId: string; name: string }[] | null>(null);
+  useEffect(() => { let live = true; if (!batch.courseId) { setCourseTr([]); return; }
+    // rule-policy: technical course-trainers-only-pick 2026-12-15 owner (COURSE-TRAINERS-ONLY-PICK): display; no configurable value.
+    void courseTrainersList(batch.courseId).then((l) => { if (live) setCourseTr(l.filter((t) => t.status === "confirmed")); }, () => { if (live) setCourseTr([]); });
+    return () => { live = false; }; }, [batch.courseId]);
+  const tWant = trMode === "same" ? own.trainer : trMode === "diff" ? tPick : "";
+  const trReady = trMode === "same" || (trMode === "diff" && !!tPick);
   const pickBlock = (d: string, x: FreeSlot) => { setDate(d); setStart(x.start); setEnd(x.end);
-    const r = otherOf("r", x.rooms), t = otherOf("t", x.trainers);
-    setRoom(r); setTrainer(t); setOther(false); };
+    setRoom(otherOf("r", x.rooms)); setTrainer(tWant || otherOf("t", x.trainers)); setOther(false); };
   // weekly: per weekday and block, the dates free (a start free on that date) out of that weekday's dates in the window
   const wdDates = useMemo(() => { const m = new Map<number, string[]>();
     for (let d = q.from; d <= q.to; d = addDays(d, 1)) { const k = isoDow(d); m.set(k, [...(m.get(k) ?? []), d]); } return m;
@@ -183,11 +197,12 @@ export function RescheduleDrawer({ batch, cls, scope: scope0, date0, rooms, staf
   const weeklyAt = (w: number, b: number) => { const l = (slots ?? []).filter((x) => isoDow(x.date.slice(0, 10)) === w && blkOfT(x.start) === b && x.date.slice(0, 10) >= own.date);
     if (!l.length) return null;
     return { start: l[0].start, end: l[0].end, weeks: l.length, all: (wdDates.get(w) ?? []).length, rooms: common(l.map((x) => x.rooms)), trainers: common(l.map((x) => x.trainers)), list: l,
-      roomWeeks: l.filter((x) => !own.room || x.rooms.includes(own.room)).length, trWeeks: l.filter((x) => !own.trainer || x.trainers.includes(own.trainer)).length }; };
+      roomWeeks: l.filter((x) => !own.room || x.rooms.includes(own.room)).length, trWeeks: l.filter((x) => !tWant || x.trainers.includes(tWant)).length }; };
   const wSel = wd && blk >= 0 ? weeklyAt(wd, blk) : null;
   const pickWeekly = (s: NonNullable<ReturnType<typeof weeklyAt>>) => { setStart(s.start); setEnd(s.end);
-    setRoom(otherOf("r", s.rooms)); setTrainer(otherOf("t", s.trainers)); };
-  const switchScope = (x: "once" | "from") => { setScope(x); setStart(own.start); setEnd(own.end); setRoom(own.room); setTrainer(own.trainer); setDate(own.date); setWd(0); setBlk(-1); setOther(false); };
+    setRoom(otherOf("r", s.rooms)); setTrainer(tWant || otherOf("t", s.trainers)); };
+  const switchScope = (x: "once" | "from") => { setScope(x); setStart(own.start); setEnd(own.end); setRoom(own.room); setTrainer(own.trainer); setDate(own.date); setWd(0); setBlk(-1); setOther(false); setYm(own.date.slice(0, 7)); };
+  const pickTr = (m: "same" | "diff", t = "") => { setTrMode(m); setTPick(t); setStart(own.start); setEnd(own.end); setRoom(own.room); setTrainer(own.trainer); setDate(own.date); setWd(0); setBlk(-1); };
   const changedOnce = scope === "once" && (date !== own.date || start !== own.start || room !== own.room || trainer !== own.trainer);
   useEffect(() => { setWarn(null); setOverride(false); setError(""); }, [scope, date, start, end, room, trainer]);
   useEffect(() => {
@@ -234,8 +249,9 @@ export function RescheduleDrawer({ batch, cls, scope: scope0, date0, rooms, staf
   // three times (9am / 1pm / 5pm), green = the class's own trainer and room are both free then (tap to pick), grey = busy (hover says who);
   // numbered steps: 1 pick a new day and time, 2 why, 3 Save.
   // rule-policy: technical easy-reschedule 2026-12-15 owner (EASY-RESCHEDULE): display of class_reschedule_free; the save's own checks decide; no configurable value.
-  const who = `${cls.trainer ?? "its trainer"} and ${cls.room ?? "its room"}`;
-  const busyWho = (trOk: boolean, rmOk: boolean) => [!trOk && own.trainer ? cls.trainer ?? "Its trainer" : "", !rmOk && own.room ? cls.room ?? "Its room" : ""].filter(Boolean).join(" and ") || "Not available";
+  const tName = tWant ? (courseTr ?? []).find((x) => x.staffId === tWant)?.name ?? nameOf(staff, tWant) : "its trainer";
+  const who = `${tName} and ${cls.room ?? "its room"}`;
+  const busyWho = (trOk: boolean, rmOk: boolean) => [!trOk && tWant ? tName : "", !rmOk && own.room ? cls.room ?? "Its room" : ""].filter(Boolean).join(" and ") || "Not available";
   const chip = (label: string, state: "free" | "busy" | "now" | "on", title: string, onPick?: () => void) => {
     const look = state === "on" ? "border-primary-600 bg-primary-600 text-white" : state === "now" ? "border-foreground-700 bg-foreground-700 text-white"
       : state === "free" ? "border-emerald-500 bg-emerald-500 text-white hover:bg-emerald-600" : "border-background-200 bg-background-100 text-foreground-300";
@@ -250,19 +266,21 @@ export function RescheduleDrawer({ batch, cls, scope: scope0, date0, rooms, staf
     <span className="inline-flex items-center gap-1"><span className="h-3 w-5 rounded border border-background-200 bg-background-100" aria-hidden="true" />busy</span>
     <span className="inline-flex items-center gap-1"><span className="h-3 w-5 rounded bg-foreground-700" aria-hidden="true" />where it is now</span>
     <span className="inline-flex items-center gap-1"><span className="h-3 w-5 rounded bg-primary-600" aria-hidden="true" />your pick</span></p>;
+  const lo = scope === "once" ? win.from : q.from, hi = scope === "once" ? win.to : q.to;
   const monthView = <div className="rounded-lg border border-background-200 bg-white p-2" data-testid="bd-own-month">
     <div className="mb-1 flex items-center justify-between">
-      <button type="button" className={btn} aria-label="Previous month" disabled={mFirst <= win.from.slice(0, 7) + "-01"} onClick={() => setYm(addDays(mFirst, -1).slice(0, 7))}><i className="ri-arrow-left-s-line" aria-hidden="true" /></button>
+      <button type="button" className={btn} aria-label="Previous month" disabled={mFirst <= lo.slice(0, 7) + "-01"} onClick={() => setYm(addDays(mFirst, -1).slice(0, 7))}><i className="ri-arrow-left-s-line" aria-hidden="true" /></button>
       <b className="text-sm text-foreground-900">{new Date(`${mFirst}T00:00:00`).toLocaleDateString("en-AU", { month: "long", year: "numeric" })}</b>
-      <button type="button" className={btn} aria-label="Next month" disabled={mLast >= win.to} onClick={() => setYm(addDays(mLast, 1).slice(0, 7))}><i className="ri-arrow-right-s-line" aria-hidden="true" /></button></div>
+      <button type="button" className={btn} aria-label="Next month" disabled={mLast >= hi} onClick={() => setYm(addDays(mLast, 1).slice(0, 7))}><i className="ri-arrow-right-s-line" aria-hidden="true" /></button></div>
     <div className="grid grid-cols-7 gap-1">
       {[1, 2, 3, 4, 5, 6, 7].map((w) => <p key={w} className="pb-0.5 text-center text-[10px] font-semibold uppercase tracking-wide text-foreground-500">{DAYS[w]}</p>)}
       {monthDays.map((d) => { const inM = d.startsWith(ym);
-        if (!inM || !inWin(d)) return <div key={d} className={`min-h-[4.25rem] rounded-lg bg-background-50 p-1 ${inM ? "" : "opacity-40"}`}><span className="text-[10px] text-foreground-400">{Number(d.slice(8))}</span></div>;
+        if (!inM || !(scope === "once" ? inWin(d) : d >= own.date && d <= q.to)) return <div key={d} className={`min-h-[4.25rem] rounded-lg bg-background-50 p-1 ${inM ? "" : "opacity-40"}`}><span className="text-[10px] text-foreground-400">{Number(d.slice(8))}</span></div>;
         return <div key={d} className="flex min-h-[4.25rem] min-w-0 flex-col gap-0.5 rounded-lg border border-background-200 bg-white p-1">
           <span className="text-[10px] font-semibold text-foreground-700">{Number(d.slice(8))}</span>
-          {[0, 1, 2].map((b) => { const x = (byDate.get(d) ?? []).find((y) => blkOfT(y.start) === b);
-            const trOk = !!x && (!own.trainer || x.trainers.includes(own.trainer)), rmOk = !!x && (!own.room || x.rooms.includes(own.room));
+          {[0, 1, 2].map((b) => { if (scope === "from") return weekChip(isoDow(d), b);
+            const x = (byDate.get(d) ?? []).find((y) => blkOfT(y.start) === b);
+            const trOk = !!x && (!tWant || x.trainers.includes(tWant)), rmOk = !!x && (!own.room || x.rooms.includes(own.room));
             const now = d === own.date && blkOfT(own.start) === b, on = changedOnce && d === date && !!x && x.start === start;
             return chip(T3[b], now ? "now" : on ? "on" : trOk && rmOk ? "free" : "busy",
               now ? "Where the class is now" : trOk && rmOk ? `${fmt(d)} ${BLK_NAMES[b]}: ${who} free — tap to move it here` : `${fmt(d)} ${BLK_NAMES[b]}: ${busyWho(trOk, rmOk)} busy`,
@@ -270,48 +288,49 @@ export function RescheduleDrawer({ batch, cls, scope: scope0, date0, rooms, staf
         </div>; })}
     </div>
   </div>;
-  const weeklyView = <div className="rounded-lg border border-background-200 bg-white p-2" data-testid="bd-own-weekly">
-    <div className="grid grid-cols-7 gap-1">{[1, 2, 3, 4, 5, 6, 7].map((w) => <div key={w} className="flex min-w-0 flex-col gap-0.5 rounded-lg border border-background-200 p-1">
-      <span className="text-center text-[11px] font-semibold text-foreground-800">{DAYS[w]}</span>
-      {[0, 1, 2].map((b) => { const x = weeklyAt(w, b), trOk = !!x && x.trWeeks === x.all, rmOk = !!x && x.roomWeeks === x.all;
-        const now = isoDow(own.date) === w && blkOfT(own.start) === b && !(wd === w && blk === b), on = wd === w && blk === b && !!x;
-        return chip(T3[b], now ? "now" : on ? "on" : trOk && rmOk ? "free" : "busy",
-          now ? "Its weekly class now" : trOk && rmOk ? `Every ${DAYS[w]} ${BLK_NAMES[b]}: ${who} free every week — tap to move it here` : x ? `Every ${DAYS[w]} ${BLK_NAMES[b]}: busy in ${x.all - Math.min(x.trWeeks, x.roomWeeks)} of ${x.all} weeks` : `Every ${DAYS[w]} ${BLK_NAMES[b]}: busy`,
-          x && trOk && rmOk && !now ? () => { setWd(w); setBlk(b); pickWeekly(x); setOther(false); } : undefined); })}
-    </div>)}</div>
-  </div>;
-  const missing = busy ? "" : scope === "once" ? (!changedOnce ? "Pick a new day and time (step 1)." : warn === null ? "Checking…" : warn.length && !override ? "Clash: tick Override or pick another time." : !reason.trim() ? "Say why (step 2)." : "")
-    : !wSel ? "Pick a new weekday and time (step 1)." : !reason.trim() ? "Say why (step 2)." : "";
+  // From this class on: a weekday and time is green when the trainer and room are free on every one of its weeks
+  const weekChip = (w: number, b: number) => { const x = weeklyAt(w, b), trOk = !!x && x.trWeeks === x.all, rmOk = !!x && x.roomWeeks === x.all;
+    const now = isoDow(own.date) === w && blkOfT(own.start) === b && !(wd === w && blk === b), on = wd === w && blk === b && !!x;
+    return chip(T3[b], now ? "now" : on ? "on" : trOk && rmOk ? "free" : "busy",
+      now ? "Its weekly class now" : trOk && rmOk ? `Every ${DAYS[w]} ${BLK_NAMES[b]}: ${who} free every week — tap to move it here` : x ? `Every ${DAYS[w]} ${BLK_NAMES[b]}: ${busyWho(trOk, rmOk)} busy in ${x.all - Math.min(x.trWeeks, x.roomWeeks)} of ${x.all} weeks` : `Every ${DAYS[w]} ${BLK_NAMES[b]}: busy`,
+      x && trOk && rmOk && !now ? () => { setWd(w); setBlk(b); pickWeekly(x); setOther(false); } : undefined); };
+  const missing = busy ? "" : !trReady ? "Same trainer or a different one (step 1)." : scope === "once" ? (!changedOnce ? "Pick a new day and time (step 2)." : warn === null ? "Checking…" : warn.length && !override ? "Clash: tick Override or pick another time." : !reason.trim() ? "Say why (step 3)." : "")
+    : !wSel ? "Pick a new weekday and time (step 2)." : !reason.trim() ? "Say why (step 3)." : "";
   return <Modal open title="Reschedule" width="max-w-xl" onClose={onClose} footer={<div className="flex flex-wrap justify-end gap-2">
     <button type="button" className={btn} onClick={onClose}>Cancel</button>
     {missing ? <span className="mr-auto self-center text-xs text-foreground-500">{missing}</span> : null}
-    <button type="button" className={primary} disabled={!canSave} onClick={() => void save()} data-testid="bd-resched-save">{busy ? "Saving…" : "3. Save"}</button></div>}>
+    <button type="button" className={primary} disabled={!canSave} onClick={() => void save()} data-testid="bd-resched-save">{busy ? "Saving…" : "4. Save"}</button></div>}>
     <div className="space-y-3 text-sm" data-testid="bd-resched">
       <p className="text-xs text-foreground-600"><b className="text-foreground-900">{fmt(cls.date)} · {clk(cls.start)}–{clk(cls.end)}</b>{cls.unit ? ` · ${cls.unit}` : ""} · {cls.room ?? "No room"} · {cls.trainer ?? "No trainer"}</p>
       <div className="flex flex-col gap-1.5 sm:flex-row" role="radiogroup" aria-label="What changes">
         {radio("once", "This class only", "Pick a free day")}{radio("from", "From this class on", `Every week from ${dayShort(cls.date)}`)}</div>
-      {slots === null ? <p className="text-xs text-foreground-500">Reading the free days…</p> : scope === "once" ? <>
-        {step(1, `Pick a new day and time (${who} both free)`)}{key3}{monthView}
+      {step(1, "Same trainer or a different one?")}
+      <div className="flex flex-wrap items-center gap-x-4 gap-y-1.5 text-sm" role="radiogroup" aria-label="Trainer" data-testid="bd-tr-mode">
+        <label className="inline-flex items-center gap-1.5"><input type="radio" name="bd-tr" checked={trMode === "same"} onChange={() => pickTr("same")} />Same: <b>{cls.trainer ?? "no trainer"}</b></label>
+        <label className="inline-flex items-center gap-1.5"><input type="radio" name="bd-tr" checked={trMode === "diff"} onChange={() => pickTr("diff", tPick)} />Different</label>
+        {trMode === "diff" ? <select className={`${inp} !mt-0 w-auto`} value={tPick} onChange={(e) => pickTr("diff", e.target.value)} data-testid="bd-tr-pick">
+          <option value="">{courseTr === null ? "Loading the course's trainers…" : courseTr.filter((x) => x.staffId !== own.trainer).length ? "Pick a trainer of this course…" : "No other trainer on this course"}</option>
+          {(courseTr ?? []).filter((x) => x.staffId !== own.trainer).map((x) => <option key={x.staffId} value={x.staffId}>{x.name}</option>)}</select> : null}</div>
+      {!trReady ? null : slots === null ? <p className="text-xs text-foreground-500">Reading the free days…</p> : scope === "once" ? <>
+        {step(2, `Pick a new day and time (${who} both free)`)}{key3}{monthView}
         {!slots.length ? <p className="text-xs text-amber-800">Nothing free this month within the unit&rsquo;s dates: try another month.</p> : null}
         {changedOnce && slot ? <>
           <p className="rounded-md bg-primary-50 px-2.5 py-1.5 text-xs text-primary-950">Now {fmt(own.date)} {clk(own.start)} <i className="ri-arrow-right-line mx-1" aria-hidden="true" /><b>{fmt(date)} {clk(start)}–{clk(end)}</b> · {nameOf(staff, trainer)} · {nameOf(rooms, room)}</p>
-          {!ownOk(slot) ? <p className="text-xs text-amber-800">{cls.trainer ?? "Its trainer"} or {cls.room ?? "its room"} is not free then: pick who and where below.</p> : null}
-          {other || !ownOk(slot) ? <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">{picks("Trainer", staff, slot.trainers, trainer, setTrainer)}{picks("Room", rooms, slot.rooms, room, setRoom)}</div>
-            : <button type="button" className="text-xs font-semibold text-primary-700 hover:underline" onClick={() => setOther(true)}>Use another trainer or room</button>}
+          {other ? <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">{picks("Room", rooms, slot.rooms, room, setRoom)}</div>
+            : <button type="button" className="text-xs font-semibold text-primary-700 hover:underline" onClick={() => setOther(true)}>Use another room</button>}
           {warn && !warn.length ? <p className="rounded-md bg-green-50 px-2.5 py-1.5 text-xs text-green-900" role="status" data-testid="bd-resched-free"><i className="ri-check-line mr-1" aria-hidden="true" />No clash: ready to save.</p> : null}
           <OverrideBox warnings={warn ?? []} override={override} setOverride={setOverride} />
           <label className="flex items-start gap-2 text-xs text-foreground-700"><input type="checkbox" className="mt-0.5" checked={notify} onChange={(e) => setNotify(e.target.checked)} />Tell the students (kept with the change)</label>
         </> : null}
       </> : <>
-        {step(1, `Pick a new weekday and time (${who} free every week)`)}{key3}{weeklyView}
+        {step(2, `Pick a day: the class moves to that weekday and time every week (${who} free every week)`)}{key3}{monthView}
         {wSel ? <p className="rounded-md bg-primary-50 px-2.5 py-1.5 text-xs text-primary-950">Every {DAYS[isoDow(own.date)]} {clk(own.start)} <i className="ri-arrow-right-line mx-1" aria-hidden="true" /><b>every {DAYS[wd]} {clk(start)}–{clk(end)}</b> · {nameOf(staff, trainer)} · {nameOf(rooms, room)}</p> : null}
-        {wSel ? (other ? <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">{picks("Trainer", staff, wSel.trainers, trainer, setTrainer)}{picks("Room", rooms, wSel.rooms, room, setRoom)}</div>
-          : <button type="button" className="text-xs font-semibold text-primary-700 hover:underline" onClick={() => setOther(true)}>Use another trainer or room</button>) : null}
-        {wSel && (!wSel.rooms.length || !wSel.trainers.length) ? <p className="text-xs text-amber-800">No {wSel.rooms.length ? "trainer" : "room"} is free every one of those weeks: pick another start.</p> : null}
+        {wSel ? (other ? <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">{picks("Room", rooms, wSel.rooms, room, setRoom)}</div>
+          : <button type="button" className="text-xs font-semibold text-primary-700 hover:underline" onClick={() => setOther(true)}>Use another room</button>) : null}
         {wSel ? <p className="text-xs text-foreground-600">The database checks rooms, trainers, students, holidays and unit dates when you save; a class on a holiday or break stays where it is.</p> : null}
       </>}
       {error ? <p role="alert" className="rounded-md border border-red-200 bg-red-50 px-3 py-2 text-red-800">{error}</p> : null}
-      {step(2, "Why (kept in the log)")}
+      {step(3, "Why (kept in the log)")}
       <ReasonPick reason={reason} setReason={setReason} />
     </div>
   </Modal>;
@@ -425,7 +444,7 @@ const REASONS = ["Trainer away", "Room not free", "Public holiday", "Student req
 // a class is its day + Morning / Afternoon / Evening + room + trainer, edited the same way in each:
 //  - One class: its date and definition (batch_class_edit, checked as it changes, Override when it clashes);
 //  - Every week from a date: a weekly class's weekday and definition from a date on (class_reschedule_submit from_here; the database checks);
-//  - Whole batch: every class and unit later by weeks or days (batch_unit_move, previewed).
+//  - Whole batch: removed (owner 2026-12-15, NO-WHOLE-BATCH-TAB: "remove"); batch_unit_move stays for its other callers.
 // rule-policy: technical reschedule-view 2026-12-15 owner (RESCHEDULE-VIEW): the existing reschedule calls and checks; no configurable value.
 type Def = { wd: number; start: string; end: string; room: string; trainer: string };
 const toM = (t: string) => Number(t.slice(0, 2)) * 60 + Number(t.slice(3, 5));
@@ -528,7 +547,7 @@ export function RescheduleView({ b, rooms, staff, onDone, startClass }: { b: Bat
   if (!upcoming.length) return <p className="text-sm text-foreground-500">No upcoming classes to reschedule.</p>;
   return <div className="space-y-3" data-testid="bd-reschedule-view">
     <div role="tablist" aria-label="What to change" className="flex overflow-hidden rounded-lg border border-background-300">
-      {tab("one", "One class", "ri-calendar-event-line")}{tab("weekly", "Every week from a date", "ri-repeat-line")}{tab("batch", "Whole batch", "ri-arrow-right-double-line")}</div>
+      {tab("one", "One class", "ri-calendar-event-line")}{tab("weekly", "Every week from a date", "ri-repeat-line")}</div>
     {kind === "one" ? <>
       <ClassMonth classes={upcoming} type={b.type} today={b.today} can picked={open?.cls.id ?? null}
         onPick={(c) => setOpen({ cls: c })} onDropDay={(c, d) => setOpen({ cls: c, date: d })}

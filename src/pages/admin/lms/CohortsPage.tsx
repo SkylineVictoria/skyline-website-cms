@@ -868,7 +868,7 @@ export default function CohortsPage({ focusBatch, embedded }: { focusBatch?: str
             <i className="ri-calendar-2-line" aria-hidden="true" />Units by cycle</button>
           {/* // rule-policy: technical batch-no-deactivate-with-students 2026-12-07 owner (BATCH-NO-DEACTIVATE-WITH-STUDENTS): a batch with a student in it is never deactivated; the database refuses it too; no configurable value. */}
           {canManage ? <button type="button" disabled={toggling === c.id || (!held && students > 0)} onClick={() => held ? void setActive(c, true) : askDeactivate(c, students)} className={held ? act : `${act} text-red-700 hover:bg-red-50`}
-            title={held ? "Put its classes back" : students ? `${students} student${students === 1 ? " is" : "s are"} in it: move them to another batch first` : "Its future classes wait and its rooms and trainers are free for other batches"}>
+            title={held ? "Turn it back on" : students ? `${students} student${students === 1 ? " is" : "s are"} in it: move them to another batch first` : "Switch it off: its classes stay booked with their rooms and trainers"}>
             <i className={held ? "ri-play-circle-line" : "ri-pause-circle-line"} aria-hidden="true" />{toggling === c.id ? "…" : held ? "Activate" : "Deactivate"}</button> : null}
           {canManage && !c.members ? <button type="button" className={`${act} text-red-700 hover:bg-red-50`}
             onClick={() => { if (window.confirm(`Remove ${c.name}? Nobody is in it; its classes are removed with it.`)) { leave(); void remove(c).then((m) => { if (m) setError(m); }); } }}>
@@ -937,7 +937,7 @@ export default function CohortsPage({ focusBatch, embedded }: { focusBatch?: str
   const askDeactivate = (c: Cohort, students: number) => {
     // rule-policy: technical batch-no-deactivate-with-students 2026-12-07 owner (BATCH-NO-DEACTIVATE-WITH-STUDENTS): a batch with a student in it is never deactivated; the database refuses it too; no configurable value.
     if (students > 0) { setNotice(""); setError(`${students} student${students === 1 ? " is" : "s are"} in ${c.name}: it can't be deactivated. Move ${students === 1 ? "them" : "every one of them"} to another batch first (the batch's Students tab).`); return; }
-    if (window.confirm(`Deactivate ${c.name}? Nobody is in it. Its future classes wait and its rooms and trainers are free for other batches.`)) void setActive(c, false);
+    if (window.confirm(`Deactivate ${c.name}? Nobody is in it. Its classes stay booked with their rooms and trainers until you activate or delete it.`)) void setActive(c, false);
   };
   // PARALLEL-BATCHES (owner, 2026-12-02: "always show Allowed / Filled"): seats per batch (its own, else its room's capacity) and students in it
   const [waiting, setWaiting] = useState<Record<string, number>>({});
@@ -999,7 +999,8 @@ export default function CohortsPage({ focusBatch, embedded }: { focusBatch?: str
     if (e) { setError(e.message); return; }
     const r = data as { held?: number; kept?: number; restored?: number };
     // rule-policy: technical batch-on-hold Reports what deactivating / activating did; classes with attendance or change history stay live.
-    setNotice(active ? `${c.name} is active again: ${r.restored ?? 0} classes back.` : `${c.name} is deactivated: ${r.held ?? 0} future classes wait${r.kept ? ` (${r.kept} kept: attendance or changes on that day)` : ""}; their rooms and trainers are free.`);
+    // rule-policy: technical off-batch-keeps-rooms 2026-12-15 owner (OFF-BATCH-KEEPS-ROOMS): a deactivated batch keeps its classes booked (wording only here).
+    setNotice(active ? `${c.name} is active again: ${r.restored ?? 0} classes back.` : `${c.name} is deactivated: its ${r.kept ?? 0} future classes keep their rooms and trainers.`);
     setInactive((m) => ({ ...m, [c.id]: !active }));
     await load();
   };

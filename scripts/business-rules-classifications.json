@@ -11509,5 +11509,16 @@
     "fingerprints": [
       "037c67c6de1f9ff78c88df9981efa7d4d611fb4bedca6b2f1e92530e6c9d942f"
     ]
+  },
+  {
+    "type": "technical",
+    "id": "ask-trainer-first",
+    "reason": "ASK-TRAINER-FIRST: same or different trainer first, then the month of free days; display of class_reschedule_free",
+    "fingerprints": [
+      "3bf09b353f8ab53d830278eec6eec7731eea33ee9132b58f6345f5358e8d3776",
+      "8f2a407e52346b591da3bfc4b675c9f0dc249ee5069ef52c7efe9ef1ffc47702",
+      "ac2d56a31df21366e4ec418b9608e937e573da8e882af5ba0fdb51057ba67439",
+      "d55aad3777f6a55a84ec14c36affdf5b50bae71f24f6fbf5f7adeb4a09c52c00"
+    ]
   }
 ]

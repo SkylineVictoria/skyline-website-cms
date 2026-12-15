@@ -53,6 +53,27 @@ export function defaultSessionEnd(now: Date = new Date()): string {
   return `${String(end.getHours()).padStart(2, "0")}:${String(end.getMinutes()).padStart(2, "0")}`;
 }
 
+/**
+ * INDUCTION-NO-PLACE (owner 2026-12-15): times on the induction screens read in 12-hour form ("2:30 PM"); stored as before.
+ * rule-policy: technical induction-no-place 2026-12-15 owner (INDUCTION-NO-PLACE): display format only, no configurable value.
+ */
+export function time12(value: string | Date): string {
+  const d = typeof value === "string" ? new Date(value) : value;
+  if (Number.isNaN(d.getTime())) return "";
+  const h = d.getHours();
+  return `${h % 12 || 12}:${String(d.getMinutes()).padStart(2, "0")} ${h < 12 ? "AM" : "PM"}`;
+}
+/** "HH:MM" (24-hour, as stored) split for the 12-hour picker, and back. */
+export function hhmmTo12(hhmm: string): { hour: number; minute: number; pm: boolean } {
+  const m = /^(\d{2}):(\d{2})$/.exec(hhmm);
+  const h = m ? Number(m[1]) : 0;
+  return { hour: h % 12 || 12, minute: m ? Number(m[2]) : 0, pm: h >= 12 };
+}
+export function hhmmFrom12(hour: number, minute: number, pm: boolean): string {
+  const h = (hour % 12) + (pm ? 12 : 0);
+  return `${String(h).padStart(2, "0")}:${String(minute).padStart(2, "0")}`;
+}
+
 /** An end time chosen as HH:MM today (or tomorrow when that time has passed). */
 export function endTimeToDate(hhmm: string, now: Date = new Date()): Date | null {
   const m = /^(\d{2}):(\d{2})$/.exec(hhmm);

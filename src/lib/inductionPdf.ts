@@ -23,13 +23,15 @@ export interface InductionWitness { name: string; role: string; label: string }
 /** "<name> (<role>)", or the name alone for inductions witnessed before roles were kept. */
 export const witnessLabel = (name: string | null | undefined, role?: string | null) => name ? (role ? `${name} (${role})` : name) : "";
 
-export interface InductionInPerson { campus: string; room?: string | null; witness: string; date: string }
+export interface InductionInPerson { campus?: string | null; room?: string | null; witness: string; date: string }
 export interface InductionOffice { smsBy: string | null; smsOn: string | null; prismsBy: string | null; prismsOn: string | null; updatedBy?: string | null; updatedAt?: string | null; inPerson?: InductionInPerson | null }
 /** "Completed in person at <campus>, <room>, witnessed by <staff>, <date>". */
 export function inPersonLine(p: InductionInPerson): string {
-  return `Completed in person at ${[p.campus, p.room].filter(Boolean).join(", ")}, witnessed by ${p.witness}, ${auDate(p.date)}`;
+  // INDUCTION-NO-PLACE (2026-12-15): no campus / room on new inductions (older ones keep theirs)
+  const place = [p.campus, p.room].filter(Boolean).join(", ");
+  return `Completed in person${place ? ` at ${place}` : ""}, witnessed by ${p.witness}, ${auDate(p.date)}`;
 }
-export interface InductionSession { id: string; campus: string; room: string | null; startsAt: string; endsAt: string; startedBy: string; endedAt: string | null; endedBy: string | null; open: boolean; closedAutomatically: boolean; day: string }
+export interface InductionSession { id: string; campus: string | null; room: string | null; startsAt: string; endsAt: string; startedBy: string; endedAt: string | null; endedBy: string | null; open: boolean; closedAutomatically: boolean; day: string }
 export interface InductionMedia { publications: boolean; events: boolean }
 export interface InductionSubmission {
   id: string; signedAt: string; signedOn: string; signerName: string; templateVersion: number;

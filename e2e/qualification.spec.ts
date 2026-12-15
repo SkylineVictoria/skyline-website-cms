@@ -114,6 +114,8 @@ test.describe("Take action menu", () => {
 test("Take action: bottom sheet at 390px, dropdown inside the viewport at 1280px", async ({ page }) => {
   const admin = await createAdmin("menu-admin");
   const agency = sql(`insert into public.agencies(name, code, status) values ('ZZ Menu ${tag}', 'ZZM-${tag}', 'Active') returning id`).split("\n")[0];
+  // the agency onboarding gate: an agent agreement on file before applications (as wfAgency in regression.spec)
+  sql(`insert into public.business_documents(business_id, kind, file_name, storage_path) values ('${agency}', 'agent_agreement', 'agreement.pdf', 'fixtures/e2e/${agency}/agreement.pdf')`);
   const app = sql(`insert into public.enrollment_applications(agency_id, status, student_name, student_email, data) values ('${agency}', 'draft', 'Zz Menu', 'zz.menu.${tag.toLowerCase()}@blackhole.postmarkapp.com', '{}'::jsonb) returning id`).split("\n")[0];
   // a submitted application (fixture: set directly, the signing flow is tested elsewhere)
   sql(`begin; set local session_replication_role = replica; update public.enrollment_applications set status = 'submitted', submitted_at = now() where id = '${app}'; commit;`);

@@ -11,7 +11,7 @@ import { PortalAuthContext } from "@/pages/agency/lib/portalAuthContext";
 import { actionsFor, currentStatuses, useApplicationStatuses } from "@/lib/applicationStatuses";
 import StatusBadge from "@/components/shared/application-status/StatusBadge";
 import TakeActionMenu from "@/components/shared/application-status/TakeActionMenu";
-import InitialPaymentLine from "@/components/finance/InitialPaymentLine";
+import InitialPaymentDot from "@/components/finance/InitialPaymentLine";
 import { initialPaymentGate, initialPaymentLines, type InitialPaymentLine as PaymentLine } from "@/lib/initialFees";
 import Toast from "@/components/shared/application-form/Toast";
 import { useToast } from "@/components/shared/application-form/useToast";
@@ -148,7 +148,7 @@ export default function ApplicationsTable({
   const toast = useToast();
   // Statuses changed here, shown at once and undone if the database refuses the change.
   const [statusOverride, setStatusOverride] = useState<Record<string, string>>({});
-  // INITIAL-PAYMENT-CHOICE (owner 2026-12-15): "Initial payment pending / received" under the status, one call for the rows shown.
+  // INITIAL-PAYMENT-CHOICE (owner 2026-12-15): the initial payment beside the status (APPLICATION-STATUS-DECLUTTER: an icon), one call for the rows shown.
   const [payLines, setPayLines] = useState<Record<string, PaymentLine>>({});
   const rowIds = rows.map((r) => r.id).join(",");
   useEffect(() => {
@@ -315,7 +315,6 @@ export default function ApplicationsTable({
                   <th className="px-2 py-2.5 font-semibold">Course / Start</th>
                   <th className="px-2 py-2.5"><div className="flex flex-wrap gap-x-2 gap-y-1">{!compact && agencies ? sortButton("Agency", "agency") : null}{sortButton("Agent", "agent")}</div></th>
                   {headerCell("Status", "status")}
-                  {headerCell("Progress", "completion")}
                   <th className="w-[16%] px-2 py-2.5"><div className="flex flex-wrap gap-x-2 gap-y-1">{sortButton("Created", "created")}{sortButton("Updated", "updated")}</div></th>
                   <th className="whitespace-nowrap px-3 py-2.5 text-right font-semibold">Actions</th>
                 </tr>
@@ -338,6 +337,8 @@ export default function ApplicationsTable({
 
                         <p><Link to={paths.detail(row.id)} className="font-medium text-foreground-950 underline-offset-2 hover:text-primary-700 hover:underline" data-testid="application-open">{row.studentName || "Unnamed student"}</Link></p>
                         <p className="text-xs text-foreground-500">{row.studentEmail || "\u2014"}</p>
+                        {/* APPLICATION-STATUS-DECLUTTER (owner 2026-12-15): completion only while the application is a Draft (no Progress column). */}
+                        {row.status === "draft" ? <p className="mt-0.5 text-2xs text-foreground-500" data-testid="draft-completion">{row.completion}% complete</p> : null}
                       </td>
                       <td data-label="Course / Start" className="px-3 py-3">
                         {row.courses.length === 0 ? (
@@ -354,20 +355,15 @@ export default function ApplicationsTable({
                         {row.agentName || <span className="text-foreground-400">Unassigned</span>}
                       </td>
                       <td data-label="Status" className="px-3 py-3">
-                        {/* APPLICATION-STATUS-SELECT (owner 2026-12-15): staff change the status here (the next step, Withdrawn, Inactive). */}
+                        {/* APPLICATION-STATUS-SELECT / -DECLUTTER (owner 2026-12-15): one small badge; staff open its options from it (the next step,
+                            Start induction, Withdrawn, Inactive); the initial payment as an icon beside it. */}
+                        <div className="flex items-center gap-1">
                         {isStaff ? <TakeActionMenu variant="select" initialPayment={initialPaymentGate(payLines[row.id])}
                           application={{ id: row.id, status: row.status, reference: row.reference, studentName: row.studentName, studentId: null,
                             course: row.courses[0] ? { title: row.courses[0].title, code: row.courses[0].code } : null, intake: row.intake }}
                           onStatus={(next) => setStatusOverride((prev) => ({ ...prev, [row.id]: next }))}
-                          onResult={(message, _ok, action) => toast.show(message, action, action ? 5000 : undefined)} /> : <StatusBadge status={row.status} />}
-                        <InitialPaymentLine line={payLines[row.id]} />
-                      </td>
-                      <td data-label="Progress" className="px-3 py-3">
-                        <div className="flex flex-wrap items-center gap-1">
-                          <div className="h-1.5 w-full max-w-16 overflow-hidden rounded-full bg-background-200">
-                            <div className="h-full rounded-full bg-primary-500" style={{ width: `${row.completion}%` }} />
-                          </div>
-                          <span className="text-xs text-foreground-600">{row.completion}%</span>
+                          onResult={(message, _ok, action) => toast.show(message, action, action ? 5000 : undefined)} /> : <StatusBadge status={row.status} size="sm" />}
+                        <InitialPaymentDot line={payLines[row.id]} status={row.status} />
                         </div>
                       </td>
                       <td data-label="Dates" className="px-2 py-3 text-xs text-foreground-600">

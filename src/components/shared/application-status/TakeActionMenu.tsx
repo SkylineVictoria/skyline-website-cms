@@ -1,14 +1,15 @@
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
+import { useNavigate } from "react-router-dom";
 import { ConfirmDialog } from "./ActionDrawer";
 import OfferLetterDrawer, { type OfferApplication } from "./OfferLetterDrawer";
 import StatusBadge, { FinalBadge, StatusConfigError } from "./StatusBadge";
-import { CoeVoeDrawer, EnrolDialog, ReasonDialog, RecordInductionDrawer, type StatusResult } from "./StatusDialogs";
+import { CoeVoeDrawer, EnrolDialog, ReasonDialog, type StatusResult } from "./StatusDialogs";
 import EnrolMailboxDialog from "./EnrolMailboxDialog";
 import ActivateInIntakeDialog from "./ActivateInIntakeDialog";
 import { FORM_LABEL } from "@/components/shared/application-form/Field";
 import type { ToastAction } from "@/components/shared/application-form/useToast";
-import { dialogMovesFrom, getAllowedActions, isDialogAction, moveKey, staffMayPick, statusInfo, statusMoves, useApplicationStatuses, type StatusAction } from "@/lib/applicationStatuses";
+import { badgeColors, getAllowedActions, isDialogAction, moveKey, staffMayPick, statusInfo, statusMoves, useApplicationStatuses, type StatusAction } from "@/lib/applicationStatuses";
 import { changeApplicationStatus, revertApplicationStatus } from "@/pages/agency/lib/portalApplications";
 import { CcAgent } from "./CcAgent";
 import { sendCc, useCcDefault } from "@/lib/ccAgent";
@@ -62,11 +63,10 @@ export default function TakeActionMenu({ application, onStatus, onDone, onResult
   const menuRef = useRef<HTMLDivElement>(null);
   // QUALIFICATION (owner 2026-11-27): an application becomes Active by itself when its Qualification moves to In Progress, so no
   // action moves it to Active by hand (the database refuses it too: application_active_guard).
-  // AWAITING-INDUCTION (owner 2026-12-07): the one way to Active from Awaiting induction is Record induction (dialogMovesFrom), offered
-  // first. STATUS-DIALOGS: Offer accepted is never a staff choice (the student or agent accepts the offer).
+  // INDUCTION-ONLY-PATH (owner 2026-12-15): Record induction is retired; Awaiting induction moves on only when the student's induction session
+  // is finished (Start induction opens Students › Induction with this student ticked). STATUS-DIALOGS: Offer accepted is never a staff choice.
   // rule-policy: technical status-dialogs 2026-12-07 owner (STATUS-DIALOGS): Offer accepted is set only by the student or agent accepting the offer, never picked by staff; status keys only, no configurable value.
-  const actions = [...dialogMovesFrom(workflow, application.status),
-    ...getAllowedActions(workflow, application.status).filter((a) => a.to !== "active" && a.kind !== "induction" && staffMayPick(a.to))];
+  const actions = getAllowedActions(workflow, application.status).filter((a) => a.to !== "active" && staffMayPick(a.to));
   const primary = variant === "row" ? actions.find((a) => a.primary) : undefined;
   // "Set to <status>" moves (20261123151517, Admins): any status by hand, listed apart under "Change status to". STATUS-DIALOGS
   // (owner 2026-12-07): the statuses with a dialog are listed there too and open it (statusMoves, the one shared mapping).
@@ -75,7 +75,7 @@ export default function TakeActionMenu({ application, onStatus, onDone, onResult
   const listed = (primary ? actions.filter((a) => a !== primary) : actions).filter((a) => !isManual(a));
   // Only for those who may move statuses by hand (Admins): others keep the dialog actions above, without a second entry.
   // rule-policy: technical status-dialogs 2026-12-07 owner (STATUS-DIALOGS): statuses with a dialog open it; status keys and wording only, no configurable value.
-  const manual = actions.some(isManual) ? statusMoves(workflow, application.status).filter((a) => a.to !== "active" || a.kind === "induction") : [];
+  const manual = actions.some(isManual) ? statusMoves(workflow, application.status).filter((a) => a.to !== "active") : [];
   const [mailbox, setMailbox] = useState(false);
   const dialogApp = { id: application.id, reference: application.reference, studentName: application.studentName };
   // APPLICATION-STATUS-SELECT (owner 2026-12-15, "like the Students page"): the status as a dropdown that runs actions. Only the next step
@@ -91,6 +91,9 @@ export default function TakeActionMenu({ application, onStatus, onDone, onResult
   const withdraw = actions.find((a) => a.to === "withdrawn" && !isManual(a)) ?? actions.find((a) => a.to === "withdrawn");
   const blockedReason = (a: StatusAction) => a.kind === "coe" && initialPayment && !initialPayment.ok ? initialPayment.reason : "";
   const canSwitchOff = workflow.ready && !here.final;
+  // rule-policy: technical induction-only-path 2026-12-15 owner (INDUCTION-ONLY-PATH): status key only; the session flow is checked by the database.
+  const startInduction = application.status === "awaiting_induction";
+  const navigate = useNavigate();
   const switchOff = async () => {
     setBusy(true); setError("");
     try {
@@ -147,7 +150,7 @@ export default function TakeActionMenu({ application, onStatus, onDone, onResult
 
   if (workflow.error) return <StatusConfigError compact />;
   if (!workflow.ready) return <span className="inline-block h-8 w-20 animate-pulse rounded-lg bg-background-100" aria-label="Loading actions" />;
-  if (variant === "select" && !nextSteps.length && !withdraw && !canSwitchOff) return <StatusBadge status={application.status} />;
+  if (variant === "select" && !nextSteps.length && !withdraw && !canSwitchOff && !startInduction) return <StatusBadge status={application.status} size="sm" />;
   if (!actions.length && variant !== "select") {
     return statusInfo(workflow, application.status).final ? <FinalBadge />
       : <span className="cursor-default px-2 text-sm text-foreground-400" title="No action available for your role" aria-label="No action available for your role" data-testid="no-action">—</span>;
@@ -219,6 +222,28 @@ export default function TakeActionMenu({ application, onStatus, onDone, onResult
           </div> : null}
     </>
   );
+  // APPLICATION-STATUS-DECLUTTER (owner 2026-12-15, "too much clutter"): the status is one small soft badge; its options open from the badge.
+  // rule-policy: technical application-status-declutter 2026-12-15 owner (APPLICATION-STATUS-DECLUTTER): layout and wording only, no configurable value.
+  const selectItem = "flex w-full cursor-pointer items-center gap-2 px-3 py-2 text-left text-sm transition-colors hover:bg-background-100 focus:bg-background-100 focus:outline-none disabled:cursor-not-allowed disabled:opacity-60 disabled:hover:bg-transparent";
+  const selectBody = (
+    <>
+      {nextSteps.map((a) => (
+        <button key={a.action} type="button" role="menuitem" disabled={!!blockedReason(a)} onClick={() => choose(a)} data-action={a.action} className={`${selectItem} font-medium text-foreground-950`}>
+          <i className={`${blockedReason(a) ? "ri-lock-line" : a.icon || "ri-arrow-right-line"} text-base leading-none text-foreground-500`} aria-hidden="true" />
+          <span className="min-w-0">{a.label}{blockedReason(a) ? <span className="block text-2xs font-normal text-amber-800" data-testid="status-select-blocked">Waits: {blockedReason(a).replace(/^waits for /, "")}</span> : null}</span>
+        </button>))}
+      {startInduction ? (
+        <button type="button" role="menuitem" data-testid="status-start-induction" className={`${selectItem} font-medium text-foreground-950`}
+          onClick={() => { setOpen(false); navigate(`/admin/inductions?only=${encodeURIComponent(application.id)}`); }}>
+          <i className="ri-qr-code-line text-base leading-none text-foreground-500" aria-hidden="true" />Start induction
+        </button>) : null}
+      {(withdraw || canSwitchOff) && (nextSteps.length || startInduction) ? <div className="my-1 border-t border-background-200" /> : null}
+      {withdraw ? <button type="button" role="menuitem" onClick={() => choose(withdraw)} data-action={withdraw.action} className={`${selectItem} text-red-700`}>
+        <i className="ri-close-circle-line text-base leading-none text-red-600" aria-hidden="true" />{statusInfo(workflow, "withdrawn").label}</button> : null}
+      {canSwitchOff ? <button type="button" role="menuitem" data-action="__inactive" onClick={() => { setOpen(false); setError(""); setInactive(true); }} className={`${selectItem} text-foreground-800`}>
+        <i className="ri-user-unfollow-line text-base leading-none text-foreground-500" aria-hidden="true" />Inactive (switch off student)</button> : null}
+    </>
+  );
   const sizeClass = size === "md" ? "h-9 px-3 text-sm" : "h-8 px-2.5 text-xs";
   const isEnrol = (a: StatusAction | null) => a?.kind === "enrol";
   // ACTIVE-NEEDS-INTAKE (20261123221517): any move to Active asks for the intake and the unit start first.
@@ -232,20 +257,12 @@ export default function TakeActionMenu({ application, onStatus, onDone, onResult
         </button>
       ) : null}
       {variant === "select" ? (
-        <span className="inline-flex flex-col items-start gap-0.5">
-          <select value="" data-testid="status-select" aria-label={`Status: ${here.label}. Choose the next step`}
-            onChange={(e) => { const v = e.target.value; e.target.value = ""; if (v === "__inactive") { setError(""); setInactive(true); return; }
-              const a = [...nextSteps, ...(withdraw ? [withdraw] : [])].find((x) => x.action === v); if (a && !blockedReason(a)) choose(a); }}
-            className="h-8 max-w-[14rem] cursor-pointer rounded-full border px-2.5 text-xs font-medium focus:outline-none focus:ring-2 focus:ring-primary-400/40"
-            style={{ borderColor: here.color ?? "#64748b", color: here.color ?? "#334155", background: "transparent" }}>
-            <option value="" disabled>{here.label}</option>
-            {nextSteps.map((a) => <option key={a.action} value={a.action} disabled={!!blockedReason(a)}>{a.label}{blockedReason(a) ? ` (${blockedReason(a)})` : ""}</option>)}
-            {withdraw ? <option value={withdraw.action}>{statusInfo(workflow, "withdrawn").label}</option> : null}
-            {canSwitchOff ? <option value="__inactive">Inactive (switch off student)</option> : null}
-          </select>
-          {nextSteps.some((a) => blockedReason(a)) ? <span className="text-2xs text-amber-800" data-testid="status-select-blocked">
-            <i className="ri-lock-line mr-0.5" aria-hidden="true" />{nextSteps.map(blockedReason).find(Boolean)}</span> : null}
-        </span>
+        <button ref={buttonRef} type="button" aria-haspopup="menu" aria-expanded={open} onClick={toggle} data-testid="status-select" data-status={application.status}
+          aria-label={`Status: ${here.label}. Change status`} title="Change status" style={badgeColors(here.color ?? "") ?? undefined}
+          className="group inline-flex h-6 cursor-pointer items-center gap-0.5 whitespace-nowrap rounded-full border border-background-300 pl-2 pr-1 text-[11px] font-semibold leading-none text-foreground-700 transition-shadow hover:shadow-sm focus:outline-none focus-visible:ring-2 focus-visible:ring-primary-400/40">
+          <span data-testid="status-badge" data-status={application.status}>{here.label}</span>
+          <i className={`ri-arrow-down-s-line text-sm leading-none transition-opacity duration-150 ${open ? "opacity-100" : "opacity-0 group-hover:opacity-100 group-focus-visible:opacity-100"}`} aria-hidden="true" />
+        </button>
       ) : listed.length || manual.length ? (
         variant === "row" ? (
           <button ref={buttonRef} type="button" aria-haspopup="menu" aria-expanded={open} onClick={toggle} data-testid="take-action" title="More actions" aria-label="More actions"
@@ -272,7 +289,7 @@ export default function TakeActionMenu({ application, onStatus, onDone, onResult
                 <i className="ri-close-line text-xl" aria-hidden="true" />
               </button>
             </div>
-            <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain py-1 [&_[role=menuitem]]:min-h-[44px] [&_[role=menuitem]]:px-4 [&_[role=menuitem]]:text-[15px]">{menuBody}</div>
+            <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain py-1 [&_[role=menuitem]]:min-h-[44px] [&_[role=menuitem]]:px-4 [&_[role=menuitem]]:text-[15px]">{variant === "select" ? selectBody : menuBody}</div>
             <div className="shrink-0 border-t border-background-200 p-3">
               <button type="button" onClick={() => setOpen(false)} data-testid="take-action-cancel"
                 className="h-11 w-full cursor-pointer rounded-lg border border-background-300 bg-background-50 text-sm font-semibold text-foreground-800 hover:bg-background-100">Cancel</button>
@@ -283,7 +300,7 @@ export default function TakeActionMenu({ application, onStatus, onDone, onResult
         <div ref={menuRef} role="menu" aria-label="Actions" data-testid="take-action-menu"
           style={{ position: "fixed", top: pos?.top ?? -9999, left: pos?.left ?? -9999, maxHeight: pos?.maxHeight, visibility: pos ? "visible" : "hidden" }}
           className="fade-in z-[86] min-w-[13rem] max-w-[calc(100vw-16px)] overflow-y-auto rounded-lg border border-background-200 bg-background-50 py-1 shadow-lg">
-          {menuBody}
+          {variant === "select" ? selectBody : menuBody}
         </div>
       ), overlayRoot) : null}
 
@@ -299,7 +316,6 @@ export default function TakeActionMenu({ application, onStatus, onDone, onResult
       ) : null}
       {/* // rule-policy: technical qualification-brief 2026-11-27 owner (QUALIFICATION-BRIEF): fixed Qualification decisions (reasons from the list, dates, links, documents, one-step CoE); no configurable value. */}
       {active?.kind === "coe" ? <CoeVoeDrawer application={dialogApp} action={active} onClose={close} onDone={(result) => { changed(result); if (result.status === "awaiting_induction" || result.status === "enrolled") setMailbox(true); }} /> : null}
-      {active?.kind === "induction" ? <RecordInductionDrawer application={dialogApp} action={active} onClose={close} onDone={changed} /> : null}
       {active && active.kind === "status" && active.requiresReason ? <ReasonDialog application={dialogApp} action={active} onClose={close} onDone={changed} /> : null}
       {isEnrol(active) && active ? <EnrolDialog application={dialogApp} action={active} onClose={close} onDone={(result) => { changed(result); setMailbox(true); }} /> : null}
       {mailbox ? <EnrolMailboxDialog applicationId={application.id} studentId={application.studentId} studentName={application.studentName} reference={application.reference}

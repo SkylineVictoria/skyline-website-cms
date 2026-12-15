@@ -16,7 +16,6 @@ import {
 } from "@/lib/induction";
 import { witnessLabel } from "@/lib/inductionPdf";
 import InductionDialog, { type InductionDevice } from "@/pages/agency/components/InductionDialog";
-import CampusRoomPicker, { type CampusRoom } from "@/components/shared/induction/CampusRoomPicker";
 import InductionTemplateDrawer from "@/components/shared/induction/InductionTemplateDrawer";
 
 const INPUT = "w-full rounded-md border border-background-300 bg-white px-2.5 py-1.5 text-sm";
@@ -33,7 +32,7 @@ export default function InductionPanel({ applicationId, onChanged }: { applicati
   const [withdraw, setWithdraw] = useState<{ choice: "publications" | "events"; noticeOn: string; note: string } | null>(null);
   const [closing, setClosing] = useState<{ id: string; note: string } | null>(null);
   const [editing, setEditing] = useState(false);
-  const [devicePick, setDevicePick] = useState<CampusRoom | null | undefined>(undefined);
+  const [devicePick, setDevicePick] = useState(false);
   const [device, setDevice] = useState<InductionDevice | null>(null);
   const [confirming, setConfirming] = useState<{ witnessed: boolean } | null>(null);
   // INDUCTION-WITNESS-ROLES: the witness is the signed-in Admin / RTO Manager / staff member, with their role (from the server)
@@ -69,7 +68,7 @@ export default function InductionPanel({ applicationId, onChanged }: { applicati
 
   const saveOffice = () => run("office", async () => {
     if (!sub) throw new Error("The student has not signed online yet.");
-    const inPerson = form.inducted?.witness && form.inducted.campus ? { campus: form.inducted.campus, room: form.inducted.room, witness: witnessLabel(form.inducted.witness, form.inducted.witnessRole), date: form.inducted.on } : null;
+    const inPerson = form.inducted?.witness ? { campus: form.inducted.campus, room: form.inducted.room, witness: witnessLabel(form.inducted.witness, form.inducted.witnessRole), date: form.inducted.on } : null;
     const pdf = await buildInductionPdf({ form, signedOn: sub.signedOn, signature: sub.signature, oshc: form.oshc, media: signedMedia!, office: { ...office, inPerson } });
     const r = await saveInductionOfficeUse(form.applicationId, office, pdf);
     return `Office use saved: revision ${r.revision} of the form is stored.`;
@@ -83,10 +82,10 @@ export default function InductionPanel({ applicationId, onChanged }: { applicati
             <h3 className="font-heading text-base font-semibold text-foreground-900">Induction</h3>
             <p className="text-sm text-foreground-700" data-testid="induction-status">
               {form.inducted ? <><b>Inducted {auDate(form.inducted.on)} by {witnessLabel(form.inducted.witness, form.inducted.witnessRole) || form.inducted.by || "staff"}{form.inducted.campus ? ` (${form.inducted.campus})` : ""}</b>.
-                  {form.inducted.witness && form.inducted.campus ? ` ${inPersonLine({ campus: form.inducted.campus, room: form.inducted.room, witness: witnessLabel(form.inducted.witness, form.inducted.witnessRole), date: form.inducted.on })}.` : ""}
+                  {form.inducted.witness ? ` ${inPersonLine({ campus: form.inducted.campus, room: form.inducted.room, witness: witnessLabel(form.inducted.witness, form.inducted.witnessRole), date: form.inducted.on })}.` : ""}
                   {sub ? <> Signed by <b>{sub.signerName}</b> on {auDate(sub.signedOn)}, form version {sub.templateVersion}{sub.method === "device" ? " (on a staff device)" : ""}.</> : " Not signed online."}</>
                 : sub ? <><b>Signed, awaiting staff confirmation.</b> Signed by {sub.signerName} on {auDate(sub.signedOn)} ({new Date(sub.signedAt).toLocaleTimeString("en-AU", { hour: "2-digit", minute: "2-digit" })})
-                  {form.session ? `, induction session at ${[form.session.campus, form.session.room].filter(Boolean).join(", ")}${form.session.open ? " (still open: confirm at the end of that session)" : ""}` : ""}.</>
+                  {form.session ? `, induction session of ${auDate(form.session.day)}${form.session.open ? " (still open: confirm at the end of that session)" : ""}` : ""}.</>
                 : awaiting ? <><b>Awaiting induction.</b> The student completes it on campus at an induction session (Students › Inductions).</>
                 : <>No induction yet (the application is {form.statusLabel}).</>}
             </p>
@@ -94,7 +93,7 @@ export default function InductionPanel({ applicationId, onChanged }: { applicati
           </div>
           <div className="flex flex-wrap gap-2">
             {awaiting && form.canDevice ? <button type="button" className={`${BTN} border-primary-600 bg-primary-600 text-white`} disabled={!!busy} data-testid="induction-device-start"
-                onClick={() => setDevicePick(null)}><i className="ri-tablet-line" aria-hidden="true" />Start induction on this device</button> : null}
+                onClick={() => setDevicePick(true)}><i className="ri-tablet-line" aria-hidden="true" />Start induction on this device</button> : null}
             {form.pending && form.session && !form.session.open && !form.inducted ? <button type="button" className={`${BTN} border-primary-600 bg-primary-600 text-white`} disabled={!!busy}
                 data-testid="induction-confirm-start" onClick={() => setConfirming({ witnessed: false })}><i className="ri-user-follow-line" aria-hidden="true" />Confirm attendance</button> : null}
             {/* the template is edited by an Admin; the database refuses anyone else */}
@@ -103,19 +102,18 @@ export default function InductionPanel({ applicationId, onChanged }: { applicati
         </div>
         {notice ? <p role="status" className="mt-2 rounded-md bg-green-50 px-3 py-2 text-sm text-green-800">{notice}</p> : null}
         {error ? <p role="alert" className="mt-2 rounded-md bg-red-50 px-3 py-2 text-sm text-red-700">{error}</p> : null}
-        {devicePick !== undefined ? <div className="mt-3 space-y-3 rounded-md border border-background-300 bg-white p-3" data-testid="induction-device-pick">
-          <p className="text-sm">The student completes their part on this screen while you are with them. Where are you?</p>
-          <CampusRoomPicker idPrefix="induction-device" value={devicePick} onChange={setDevicePick} />
+        {devicePick ? <div className="mt-3 space-y-3 rounded-md border border-background-300 bg-white p-3" data-testid="induction-device-pick">
+          <p className="text-sm">The student completes their part on this screen while you are with them.</p>
           <div className="flex gap-2">
-            <button type="button" className={`${BTN} border-primary-600 bg-primary-600 text-white`} disabled={!devicePick} data-testid="induction-device-open"
-              onClick={() => { if (devicePick) { setDevice({ ...devicePick, witnessName: staffName }); setDevicePick(undefined); } }}>Open the induction</button>
-            <button type="button" className={`${BTN} border-background-300`} onClick={() => setDevicePick(undefined)}>Cancel</button>
+            <button type="button" className={`${BTN} border-primary-600 bg-primary-600 text-white`} data-testid="induction-device-open"
+              onClick={() => { setDevice({ witnessName: staffName }); setDevicePick(false); }}>Open the induction</button>
+            <button type="button" className={`${BTN} border-background-300`} onClick={() => setDevicePick(false)}>Cancel</button>
           </div>
         </div> : null}
         {confirming && form.session ? <div className="mt-3 space-y-2 rounded-md border border-background-300 bg-white p-3" data-testid="induction-confirm-box">
           <label className="flex items-start gap-2 text-sm"><input type="checkbox" className="mt-0.5 h-4 w-4" checked={confirming.witnessed} data-testid="induction-confirm-witness"
             onChange={(e) => setConfirming({ witnessed: e.target.checked })} />
-            <span>I confirm {sub?.signerName || "the student"} attended the induction session in person at {[form.session.campus, form.session.room].filter(Boolean).join(", ")} on {auDate(form.session.day)}.</span></label>
+            <span>I confirm {sub?.signerName || "the student"} attended the induction session in person on {auDate(form.session.day)}.</span></label>
           <div className="flex gap-2">
             <button type="button" className={`${BTN} border-primary-600 bg-primary-600 text-white`} disabled={!confirming.witnessed || !!busy} data-testid="induction-confirm"
               onClick={() => void run("confirm", async () => {

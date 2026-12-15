@@ -25,7 +25,7 @@ import Toast from "@/components/shared/application-form/Toast";
 import { useToast } from "@/components/shared/application-form/useToast";
 import { AgentMetaEditor, ApplicantStatusBanner, OfferDepositCard, OfferLettersList } from "@/pages/agency/components/ApplicationStatusPanels";
 import InitialFeesCard from "@/components/finance/InitialFeesCard";
-import InitialPaymentLine from "@/components/finance/InitialPaymentLine";
+import InitialPaymentDot from "@/components/finance/InitialPaymentLine";
 import { initialPaymentGate, initialPaymentLines, type InitialPaymentLine as PaymentLine } from "@/lib/initialFees";
 import { useDataVersion } from "@/lib/liveData";
 import {
@@ -396,8 +396,9 @@ export default function ApplicationDetailPage() {
             onResult={(message, _ok, action) => toast.show(message, action, action ? 5000 : undefined)}
             application={{ id: application.id, status: application.status, reference: application.reference, studentName: application.studentName, studentId: application.studentId,
               course: application.courses[0] ? { title: application.courses[0].title, code: application.courses[0].code } : null, intake: application.intake }} />
-            : <StatusBadge status={application.status} />}
-          <InitialPaymentLine line={payLine ?? undefined} className="" />
+            : <StatusBadge status={application.status} size="sm" />}
+          {/* APPLICATION-STATUS-DECLUTTER (owner 2026-12-15): the initial payment as an icon beside the status badge (from Offer accepted). */}
+          <InitialPaymentDot line={payLine ?? undefined} status={application.status} />
           {application.isTest ? (
             <span className="rounded-full bg-accent-100 px-2.5 py-1 text-2xs font-semibold uppercase text-accent-900">Test data</span>
           ) : null}
@@ -452,7 +453,8 @@ export default function ApplicationDetailPage() {
             <AgentMetaEditor agentId={application.agentId} agentName={application.agentName} agents={agents} busy={busy} onAssign={(profileId) => void handleReassign(profileId)} />
           ) : application.agentName ? <span>Agent: <span className="font-medium text-foreground-800">{application.agentName}</span></span> : null}
           {application.submittedAt ? <span>Submitted {formatDate(application.submittedAt)}</span> : <span>Created {formatDate(application.createdAt)}</span>}
-          <span>{application.completion}% complete</span>
+          {/* APPLICATION-STATUS-DECLUTTER (owner 2026-12-15): completion only while the application is a Draft. */}
+          {application.status === "draft" ? <span data-testid="draft-completion">{application.completion}% complete</span> : null}
           {isSlit && nextHint ? <span className="font-medium text-foreground-800">Next: {nextHint}</span> : null}
         </p>
       </header>

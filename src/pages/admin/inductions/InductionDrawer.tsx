@@ -1,7 +1,8 @@
 // INDUCTION-DRAWER (owner 2026-12-15, "Induction from the Students screen, in a drawer"; replaces the Students › Inductions page).
 // Opened by Students › Induction (n) as the record drawer /admin/inductions (?drawer=/admin/inductions; the old page address opens it too).
-//  * No session running: the students Awaiting induction (name, course, start date), all ticked, select all / none; campus, room and end
-//    time; "Create session" starts one induction session and shows it here. The ticked students are stored with the session
+//  * No session running: the students Awaiting induction (name, course, start date), all ticked (or only the student whose "Start
+//    induction" opened it, ?only=<application>), select all / none; the end time in 12-hour form (INDUCTION-NO-PLACE, owner 2026-12-15:
+//    no campus or room); "Create session (n)" starts one induction session and shows it here. The ticked students are stored with the session
 //    (INDUCTION-EXPECTED): every screen showing it lists who of them has not joined yet. Signed students waiting for staff confirmation keep Confirm.
 //  * A session running: the drawer opens on it (?session=<id>): the existing group flow unchanged (QR scanned on the premises, live list,
 //    End session, confirm who was present: each confirmed student becomes Active and the application is completed, as before).
@@ -16,8 +17,7 @@ import {
   auDate, buildConfirmedInductionPdf, confirmInductionPresent, inductionForm, inductionOverview, startInductionSession,
   type AwaitingRow, type InductionOverviewData,
 } from "@/lib/induction";
-import { defaultSessionEnd, endTimeToDate } from "@/lib/inductionSession";
-import CampusRoomPicker, { type CampusRoom } from "@/components/shared/induction/CampusRoomPicker";
+import { defaultSessionEnd, endTimeToDate, hhmmFrom12, hhmmTo12, time12 } from "@/lib/inductionSession";
 import LoadingState from "@/components/ui/LoadingState";
 import SessionScreen from "@/pages/admin/inductions/SessionScreen";
 
@@ -33,7 +33,6 @@ export default function InductionDrawer() {
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
   const [ticked, setTicked] = useState<Set<string> | null>(null);
-  const [place, setPlace] = useState<CampusRoom | null>(null);
   const [end, setEnd] = useState(defaultSessionEnd());
   const [confirming, setConfirming] = useState<{ row: AwaitingRow; witnessed: boolean } | null>(null);
   const [busy, setBusy] = useState(false);
@@ -50,7 +49,11 @@ export default function InductionDrawer() {
   const rows = useMemo(() => [...(data?.awaiting ?? [])].sort((a, b) => (a.startDate ?? "9999").localeCompare(b.startDate ?? "9999") || (a.name ?? "").localeCompare(b.name ?? "")), [data]);
   // all ticked by default (new students arriving while the drawer is open are ticked too, unless the list was changed by hand)
   const [touched, setTouched] = useState(false);
-  useEffect(() => { if (data && !touched) setTicked(new Set(rows.map((r) => r.applicationId))); }, [data, rows, touched]);
+  // "Start induction" on an application (INDUCTION-ONLY-PATH) opens the drawer with that student ticked only
+  const only = params.get("only");
+  useEffect(() => {
+    if (data && !touched) setTicked(new Set(only && rows.some((r) => r.applicationId === only) ? [only] : rows.map((r) => r.applicationId)));
+  }, [data, rows, touched, only]);
   const openSessions = (data?.sessions ?? []).filter((s) => s.open);
   const pastSessions = (data?.sessions ?? []).filter((s) => !s.open);
   // a session already running opens at once (unless staff went back to the list)
@@ -62,13 +65,12 @@ export default function InductionDrawer() {
   const chosen = rows.filter((r) => ticked?.has(r.applicationId));
 
   const create = async () => {
-    if (!place) { setError("Choose the campus."); return; }
     const endsAt = endTimeToDate(end);
     if (!endsAt) { setError("Choose the end time."); return; }
     if (!chosen.length) { setError("Tick at least one student."); return; }
     setBusy(true); setError("");
     try {
-      const s = await startInductionSession(place.locationId, place.roomId, endsAt, chosen.map((r) => r.applicationId));
+      const s = await startInductionSession(endsAt, chosen.map((r) => r.applicationId));
       openSession(s.id);
       void load();
     } catch (e) { setError(e instanceof Error ? e.message : String(e)); }
@@ -106,7 +108,7 @@ export default function InductionDrawer() {
       {openSessions.length ? <section className={CARD}>
         <h2 className="font-heading text-base font-semibold">Session running</h2>
         <ul className="mt-2 space-y-2">{openSessions.map((s) => <li key={s.id} className="flex flex-wrap items-center gap-2 text-sm">
-          <span className="flex-1"><b>{[s.campus, s.room].filter(Boolean).join(", ")}</b>, started by {s.startedBy}, ends {new Date(s.endsAt).toLocaleTimeString("en-AU", { hour: "2-digit", minute: "2-digit" })} · {s.students} joined</span>
+          <span className="flex-1"><b>Started {time12(s.startsAt)}</b> by {s.startedBy}, ends {time12(s.endsAt)} · {s.students} joined</span>
           <button type="button" className={PRIMARY} onClick={() => openSession(s.id)} data-testid="induction-open-session">Open the session</button>
         </li>)}</ul>
       </section> : null}
@@ -145,13 +147,9 @@ export default function InductionDrawer() {
         </div> : null}
 
         {data && rows.length && !openSessions.length ? (data.canRun ? <div className="mt-4 space-y-3 border-t border-background-200 pt-3" data-testid="induction-create">
-          <CampusRoomPicker idPrefix="session" value={place} onChange={setPlace} />
-          <div className="max-w-[12rem]">
-            <label className="mb-1 block text-xs font-medium text-foreground-600" htmlFor="session-end">Ends at</label>
-            <input id="session-end" type="time" className="w-full rounded-md border border-background-300 px-2.5 py-1.5 text-sm" value={end} onChange={(e) => setEnd(e.target.value)} data-testid="session-end-time" />
-          </div>
-          <button type="button" className={PRIMARY} disabled={busy || !place || !chosen.length} onClick={() => void create()} data-testid="induction-create-session"
-            title={!chosen.length ? "Tick at least one student" : !place ? "Choose the campus" : undefined}>
+          <TimePicker12 id="session-end" label="Ends at" value={end} onChange={setEnd} />
+          <button type="button" className={PRIMARY} disabled={busy || !chosen.length} onClick={() => void create()} data-testid="induction-create-session"
+            title={!chosen.length ? "Tick at least one student" : undefined}>
             <i className="ri-qr-code-line" aria-hidden="true" />{busy ? "Creating…" : `Create session (${chosen.length})`}</button>
         </div> : <p className="mt-3 text-xs text-foreground-600">{data.switchView ? "Switch view: induction sessions are run from your own login. Go Back to admin first." : "You need an Admin or RTO Manager login, or an active staff profile, to run induction sessions."}</p>) : null}
       </section>
@@ -160,7 +158,7 @@ export default function InductionDrawer() {
         <h2 className="font-heading text-base font-semibold">Past sessions</h2>
         {!pastSessions.length ? <p className="mt-2 text-sm text-foreground-600">No sessions yet.</p>
           : <ul className="mt-2 divide-y divide-background-100" data-testid="induction-past">{pastSessions.map((s) => <li key={s.id} className="py-2 text-sm">
-            <p><b>{auDate(s.day)}</b> · {[s.campus, s.room].filter(Boolean).join(", ")} · run by {s.startedBy} · {s.confirmed.length} confirmed{s.notPresent ? `, ${s.notPresent} not present` : ""}</p>
+            <p><b>{auDate(s.day)}</b> · {time12(s.startsAt)} – {time12(s.endedAt ?? s.endsAt)} · run by {s.startedBy} · {s.confirmed.length} confirmed{s.notPresent ? `, ${s.notPresent} not present` : ""}</p>
             {s.confirmed.length ? <ul className="mt-1 flex flex-wrap gap-2">{s.confirmed.map((c) => <li key={c.applicationId}>
               {c.documentId ? <Link className="rounded-full border border-background-300 px-2 py-0.5 text-xs hover:bg-background-50" to={`/admin/inductions/document/${c.documentId}`}>
                 <i className="ri-file-pdf-2-line" aria-hidden="true" /> {c.name ?? c.reference}</Link> : <span className="text-xs">{c.name}</span>}
@@ -169,6 +167,28 @@ export default function InductionDrawer() {
       </section>
     </div>
   );
+}
+
+/** The end time in 12-hour form (hour, minutes in 5s, AM / PM); the value stays HH:MM (24-hour) as before. */
+function TimePicker12({ id, label, value, onChange }: { id: string; label: string; value: string; onChange: (hhmm: string) => void }) {
+  const t = hhmmTo12(value);
+  const minutes = [...new Set([...Array.from({ length: 12 }, (_, i) => i * 5), t.minute])].sort((a, b) => a - b);
+  const SELECT = "rounded-md border border-background-300 bg-white px-2 py-1.5 text-sm tabular-nums";
+  return <div data-testid="session-end-time" data-value={value}>
+    <label className="mb-1 block text-xs font-medium text-foreground-600" htmlFor={`${id}-hour`}>{label}</label>
+    <div className="flex items-center gap-1">
+      <select id={`${id}-hour`} aria-label={`${label}: hour`} className={SELECT} value={t.hour} onChange={(e) => onChange(hhmmFrom12(Number(e.target.value), t.minute, t.pm))} data-testid="session-end-hour">
+        {Array.from({ length: 12 }, (_, i) => i + 1).map((h) => <option key={h} value={h}>{h}</option>)}
+      </select>
+      <span aria-hidden="true">:</span>
+      <select aria-label={`${label}: minutes`} className={SELECT} value={t.minute} onChange={(e) => onChange(hhmmFrom12(t.hour, Number(e.target.value), t.pm))} data-testid="session-end-minute">
+        {minutes.map((m) => <option key={m} value={m}>{String(m).padStart(2, "0")}</option>)}
+      </select>
+      <select aria-label={`${label}: AM or PM`} className={SELECT} value={t.pm ? "PM" : "AM"} onChange={(e) => onChange(hhmmFrom12(t.hour, t.minute, e.target.value === "PM"))} data-testid="session-end-ampm">
+        <option value="AM">AM</option><option value="PM">PM</option>
+      </select>
+    </div>
+  </div>;
 }
 
 /** The retired Students › Inductions page addresses: the Students screen with the Induction drawer (or the stored form) open. */

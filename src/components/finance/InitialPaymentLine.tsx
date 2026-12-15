@@ -1,15 +1,32 @@
-// INITIAL-PAYMENT-CHOICE (owner 2026-12-15): the line under an application's status after the offer is accepted:
-// "Initial payment pending" / "Initial payment received · Partial" / "· Full" (application_initial_payments), and the Issue CoE / VoE gate it sets.
+// INITIAL-PAYMENT-CHOICE (owner 2026-12-15): the application's initial payment (application_initial_payments) and the Issue CoE / VoE gate it sets.
+// APPLICATION-STATUS-DECLUTTER (owner 2026-12-15, "too much clutter"): no line under the status any more; a small icon beside the status badge
+// (green tick = paid in full, amber half = part paid, grey clock = pending) with the tooltip "Initial payment: $1,000 of $1,500", shown from
+// Offer accepted onwards only.
 // rule-policy: technical initial-payment-choice 2026-12-15 owner (INITIAL-PAYMENT-CHOICE): status wording only; amounts and the minimum come from the database.
 import type { InitialPaymentLine as Line } from "@/lib/initialFees";
+import { statusInfo, useApplicationStatuses } from "@/lib/applicationStatuses";
 
-const dollars = (cents: number) => `$${(cents / 100).toLocaleString("en-AU", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+/** $1,000 or $1,000.50 (cents only when there are some). */
+const dollars = (cents: number) => `$${(cents / 100).toLocaleString("en-AU", { minimumFractionDigits: cents % 100 ? 2 : 0, maximumFractionDigits: 2 })}`;
 
-export default function InitialPaymentLine({ line, className = "mt-1" }: { line: Line | undefined; className?: string }) {
-  if (!line) return null;
-  const tone = line.state === "paid" ? "text-emerald-800" : line.state === "partial" ? "text-sky-800" : "text-amber-800";
-  const icon = line.state === "due" ? "ri-time-line" : "ri-checkbox-circle-line";
-  return <p className={`${className} flex items-center gap-1 text-xs font-medium ${tone}`} data-testid="initial-payment-line" data-state={line.state}
-    title={`${dollars(line.paidCents)} of ${dollars(line.billedCents)} received`}>
-    <i className={icon} aria-hidden="true" />{line.label}</p>;
+/** "Initial payment: $1,000 of $1,500" (and the state in words for screen readers). */
+const initialPaymentTitle = (line: Line) => `Initial payment: ${dollars(line.paidCents)} of ${dollars(line.billedCents)}`;
+
+const LOOK: Record<string, { icon: string; tone: string; word: string }> = {
+  paid: { icon: "ri-checkbox-circle-fill", tone: "text-emerald-600", word: "paid in full" },
+  partial: { icon: "ri-contrast-fill", tone: "text-amber-500", word: "part paid" },
+  due: { icon: "ri-time-line", tone: "text-foreground-400", word: "pending" },
+};
+
+/** The icon beside the status badge, from Offer accepted onwards (nothing before, nothing without initial fees). */
+export default function InitialPaymentDot({ line, status }: { line: Line | undefined; status: string }) {
+  const workflow = useApplicationStatuses();
+  // rule-policy: technical application-status-declutter 2026-12-15 owner (APPLICATION-STATUS-DECLUTTER): shown from Offer accepted onwards; status keys only, no configurable value.
+  const fromOffer = workflow.ready && statusInfo(workflow, status).sort >= statusInfo(workflow, "offer_accepted").sort;
+  const look = line ? LOOK[line.state] : undefined;
+  if (!line || !look || !fromOffer) return null;
+  const title = initialPaymentTitle(line);
+  return <span role="img" aria-label={`${title} (${look.word})`} title={title} data-testid="initial-payment-dot" data-state={line.state}
+    className={`inline-flex h-5 w-5 shrink-0 cursor-help items-center justify-center text-[15px] leading-none ${look.tone}`}>
+    <i className={look.icon} aria-hidden="true" /></span>;
 }

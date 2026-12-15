@@ -32,7 +32,7 @@ export const closeInductionTask = (taskId: string, note: string) => rpc<void>("q
 
 export interface InductionAnswers { oshc: InductionOshc; topicsConfirmed: boolean; cctvAcknowledged: boolean; media: InductionMedia }
 /** INDUCTION-SESSIONS: the student signs with the pass of an open session; staff sign on their device only as the in-person witness. */
-export interface DeviceWitness { witness: true; locationId: string; roomId: string | null }
+export interface DeviceWitness { witness: true }
 export function submitInduction(input: { form: InductionForm; answers: InductionAnswers; signature: string; pdf: Uint8Array; oshcCard: InductionFile | null; photo: InductionFile | null;
   session?: { sessionId: string; pass: string } | null; device?: DeviceWitness | null }) {
   return rpc<{ status: string; label: string; submissionId: string; method: "session" | "device"; awaitingConfirmation?: boolean; placementPending?: boolean }>("induction_submit", {
@@ -48,8 +48,9 @@ export interface SessionJoin { ok: boolean; error?: string; rateLimited?: boolea
 export const joinInductionSession = (args: { sessionId?: string | null; token?: string | null; code?: string | null }) =>
   rpc<SessionJoin>("induction_session_join", { p_session: args.sessionId ?? null, p_token: args.token ?? null, p_code: args.code ?? null });
 /** INDUCTION-EXPECTED: the students ticked for the session are stored with it (any screen lists who has not joined yet). */
-export const startInductionSession = (locationId: string, roomId: string | null, endsAt: Date, expected: string[] = []) =>
-  rpc<InductionSession>("induction_session_start", { p_location: locationId, p_room: roomId, p_ends_at: endsAt.toISOString(), p_expected: expected });
+/** INDUCTION-NO-PLACE (owner 2026-12-15): a session is its end time and the ticked students (no campus / room). */
+export const startInductionSession = (endsAt: Date, expected: string[] = []) =>
+  rpc<InductionSession>("induction_session_start", { p_ends_at: endsAt.toISOString(), p_expected: expected });
 export interface SessionToken { open: boolean; session: InductionSession; token?: string; code?: string; secondsLeft?: number }
 export const inductionSessionToken = (sessionId: string) => rpc<SessionToken>("induction_session_token", { p_session: sessionId });
 export interface SessionStudent { applicationId: string; reference: string | null; name: string | null; studentId: string | null; status: "scanned" | "signed" | "confirmed" | "not_present"; scannedAt: string; lastScanAt: string; signedAt: string | null; signed: boolean; note: string | null; inducted: boolean }

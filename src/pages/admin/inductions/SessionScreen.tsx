@@ -13,7 +13,7 @@ import {
   buildConfirmedInductionPdf, confirmInductionPresent, endInductionSession, inductionSessionLive, inductionSessionReview, inductionSessionToken, markInductionAbsent,
   type ExpectedStudent, type InductionSession, type ReviewStudent, type SessionStudent, type SessionToken,
 } from "@/lib/induction";
-import { sessionQrUrl, timeLeft } from "@/lib/inductionSession";
+import { sessionQrUrl, timeLeft, time12 } from "@/lib/inductionSession";
 
 function QrImage({ text, small = false }: { text: string; small?: boolean }) {
   const svg = useMemo(() => {
@@ -122,8 +122,8 @@ export default function SessionScreen({ sessionId, staffName, onClose, embedded 
       <header className="flex flex-wrap items-center gap-3 border-b border-white/10 px-6 py-3">
         <i className="ri-graduation-cap-line text-2xl text-primary-300" aria-hidden="true" />
         <div className="min-w-0 flex-1">
-          <h1 className="font-heading text-xl font-semibold">Induction session{session ? `: ${[session.campus, session.room].filter(Boolean).join(", ")}` : ""}</h1>
-          <p className="text-sm text-white/70">{session ? `Started by ${session.startedBy} · ${open ? `ends ${new Date(session.endsAt).toLocaleTimeString("en-AU", { hour: "2-digit", minute: "2-digit" })} (${timeLeft(session.endsAt)})` : session.endedAt ? "Ended" : "Closed at its end time"}` : "Loading…"}</p>
+          <h1 className="font-heading text-xl font-semibold">Induction session{session && (session.campus || session.room) ? `: ${[session.campus, session.room].filter(Boolean).join(", ")}` : ""}</h1>
+          <p className="text-sm text-white/70">{session ? `Started ${time12(session.startsAt)} by ${session.startedBy} · ${open ? `ends ${time12(session.endsAt)} (${timeLeft(session.endsAt)})` : session.endedAt ? "Ended" : "Closed at its end time"}` : "Loading…"}</p>
         </div>
         {!review ? <button type="button" onClick={fullScreen} className="rounded-md border border-white/30 px-3 py-1.5 text-sm hover:bg-white/10"><i className="ri-fullscreen-line" aria-hidden="true" /> Full screen</button> : null}
         {!review && open ? <button type="button" disabled={busy} onClick={() => void end()} data-testid="session-end"
@@ -166,7 +166,7 @@ export default function SessionScreen({ sessionId, staffName, onClose, embedded 
               <input type="checkbox" className="h-5 w-5" checked={ticked.has(s.applicationId)} disabled={busy} data-testid={`session-tick-${s.applicationId}`}
                 onChange={(e) => { const next = new Set(ticked); if (e.target.checked) next.add(s.applicationId); else next.delete(s.applicationId); setTicked(next); }} />
               <span className="min-w-0 flex-1"><b>{s.name ?? s.reference}</b> <span className="text-sm text-white/70">{s.reference} · signed {new Date(s.signedAt).toLocaleString("en-AU", { day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" })}
-                {s.origin === "earlier" ? ` · from the session at ${s.campus} on ${s.sessionDay.split("-").reverse().join("/")}` : ""}</span></span>
+                {s.origin === "earlier" ? ` · from the session on ${s.sessionDay.split("-").reverse().join("/")}` : ""}</span></span>
             </label>
           </li>)}
         </ul> : <p className="mt-4 rounded-md bg-white/5 px-3 py-2 text-white/80">{results.length ? "Everyone is done." : "No one signed in this session."}</p>}

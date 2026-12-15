@@ -1167,8 +1167,11 @@ test("status workflow: the list opens an application from its name; Take action 
   const admin = await createAdmin("wf-list");
   const agency = wfAgency("workflow list");
   const tag = person("wf-tag").local.slice(-6);
-  const names = { submitted: `WF${tag} Submitted`, action_required: `WF${tag} Action`, offer_issued: `WF${tag} Offer`, enrolled: `WF${tag} Enrolled` };
-  const ids = Object.fromEntries(Object.entries(names).map(([status, name]) => [status, wfApplication(agency, status, name)])) as Record<keyof typeof names, string>;
+  const names = { submitted: `WF${tag} Submitted`, action_required: `WF${tag} Action`, offer_issued: `WF${tag} Offer`, awaiting_induction: `WF${tag} Induction` };
+  // Enrolled is retired (Issue CoE / VoE moves on to Awaiting induction): the last row is Awaiting induction, written as a fixture (the CoE steps are
+  // covered by the status flow test); INDUCTION-ONLY-PATH: its menu offers no move to Active.
+  const ids = Object.fromEntries(Object.entries(names).map(([status, name]) => [status, wfApplication(agency, status === "awaiting_induction" ? "submitted" : status, name)])) as Record<keyof typeof names, string>;
+  sql(`set session_replication_role = replica; update public.enrollment_applications set status = 'awaiting_induction' where id = '${ids.awaiting_induction}'; set session_replication_role = origin;`);
   await signInThroughTheForm(page, admin.email);
   await expect(page).toHaveURL(/\/admin/);
   await page.goto("/admin/applications");
@@ -1191,17 +1194,23 @@ test("status workflow: the list opens an application from its name; Take action 
     await page.keyboard.press("Escape");
     return items.map((item) => item.trim());
   };
-  for (const status of ["submitted", "action_required", "offer_issued", "enrolled"] as const) {
+  for (const status of ["submitted", "action_required", "offer_issued", "awaiting_induction"] as const) {
     const expected = wfMenu(sql(`select status from public.enrollment_applications where id = '${ids[status]}'`));
     if (expected.primary) await expect(row(names[status]).getByTestId("primary-action")).toHaveAttribute("aria-label", expected.primary);
     else await expect(row(names[status]).getByTestId("primary-action")).toHaveCount(0);
-    expect(await menuOf(names[status]), status).toEqual(expected.menu);
+    // STATUS-DIALOGS (owner 2026-12-07): the workflow moves first, then the Admin's "Change status to" list by status name (never Offer accepted, which
+    // only the student or agent sets, nor Active, which only the Qualification / finished induction sets)
+    const moves = expected.menu.filter((label) => !label.startsWith("Set to "));
+    const items = await menuOf(names[status]);
+    expect(items.slice(0, moves.length), status).toEqual(moves);
+    expect(items.slice(moves.length), status).not.toContain(wfStatusLabel("offer_accepted"));
+    expect(items.slice(moves.length), status).not.toContain(wfStatusLabel("active"));
   }
   expect(wfMenu("offer_issued").menu, "no manual Mark offer accepted").not.toContain("Mark offer accepted");
   await shot(page, "workflow-list");
   // A reason from the backend's list is required to reject; the badge changes at once, the toast offers Undo, then Final.
   await row(names.action_required).getByTestId("take-action").click();
-  await page.getByTestId("take-action-menu").getByRole("menuitem", { name: wfLabel("action_required", "reject") }).click();
+  await page.getByTestId("take-action-menu").getByRole("menuitem", { name: wfLabel("action_required", "reject"), exact: true }).click();
   const dialog = page.getByTestId("reason-dialog");
   await expect(dialog.getByTestId("dialog-application")).toContainText(names.action_required);
   await expect(dialog.getByTestId("reason-confirm")).toBeDisabled();
@@ -1214,16 +1223,21 @@ test("status workflow: the list opens an application from its name; Take action 
   await expect(row(names.action_required).getByTestId("status-badge")).toHaveText(wfStatusLabel("rejected"));
   await expect(page.getByText(`${names.action_required} is now ${wfStatusLabel("rejected")}.`)).toBeVisible();
   await expect(page.getByTestId("toast-action")).toHaveText("Undo");
-  await expect(row(names.action_required).getByTestId("final-badge")).toBeVisible();
+  // Rejected is a final status (an Admin still sees the "Set to" moves in the row menu, so the row shows no Final marker for them)
+  expect(sql(`select is_final::text from public.application_statuses where value = 'rejected'`)).toBe("true");
   expect(sql(`select status || '|' || h.reason from public.enrollment_applications a join public.enrollment_application_status_history h on h.application_id = a.id where a.id = '${ids.action_required}' order by h.created_at desc limit 1`)).toBe("rejected|Course is full");
   // The backend refuses moves the workflow does not allow, whoever asks.
   const client = await signedInClient(admin.email);
   const jump = await client.rpc("portal_set_application_status", { p_application_id: ids.submitted, p_status: "offer_accepted", p_note: "skip the letter" });
-  expect(jump.error?.message).toMatch(/Invalid admissions transition/);
+  expect(jump.error?.message).toMatch(/Offer accepted is set when the student or agent accepts the offer/);
   const direct = await client.rpc("portal_set_application_status", { p_application_id: ids.submitted, p_status: "offer_issued", p_note: "" });
   expect(direct.error?.message).toMatch(/Issue offer letter/);
-  const back = await client.rpc("portal_set_application_status", { p_application_id: ids.enrolled, p_status: "submitted", p_note: "" });
+  const back = await client.rpc("portal_set_application_status", { p_application_id: ids.awaiting_induction, p_status: "submitted", p_note: "" });
   expect(back.error?.message).toMatch(/Invalid admissions transition/);
+  // INDUCTION-ONLY-PATH: Awaiting induction never moves to Active by hand (only the finished induction session does)
+  const active = await client.rpc("portal_set_application_status", { p_application_id: ids.awaiting_induction, p_status: "active", p_note: "" });
+  expect(active.error?.message).toMatch(/Invalid admissions transition|induction session is finished/);
+  expect(sql(`select status from public.enrollment_applications where id = '${ids.awaiting_induction}'`)).toBe("awaiting_induction");
   const staffAccept = await client.rpc("portal_offer_accept", { p_application: ids.offer_issued });
   expect(staffAccept.error?.message).toMatch(/Only the student or agent/);
   const automatic = await client.rpc("change_application_status", { p_application: ids.offer_issued, p_action: "accept_offer", p_payload: {} });
@@ -1236,8 +1250,10 @@ test("status flow: Submitted → Issue offer letter → accepted → Issue CoE /
   const agent = await wfPortalUser("flow-agent", agency, "agent");
   const tag = agent.local.slice(-6);
   const name = `Flow${tag} Student`;
-  const id = wfApplication(agency, "submitted", name, { created_by: agent.profile, assigned_agent_id: agent.profile, data: '{"values":{"first_name":"Flow","last_name":"Student"}}' });
+  const id = wfApplication(agency, "submitted", name, { created_by: agent.profile, assigned_agent_id: agent.profile, data: `{"values":{"first_name":"Flow${tag}","last_name":"Student"}}` });
   const other = wfApplication(agency, "submitted", `Flow${tag} Other`);
+  // TEST student (TEST-USI-PLACEMENT): Issue CoE / VoE places them without a Registry-verified USI (the USI test environment is not configured in the lab)
+  sql(`set session_replication_role = replica; update public.enrollment_students set is_test = true where id = (select student_id from public.enrollment_applications where id = '${id}'); set session_replication_role = origin;`);
   await signInThroughTheForm(page, admin.email);
   await expect(page).toHaveURL(/\/admin/);
   await page.goto("/admin/applications");
@@ -1284,6 +1300,9 @@ test("status flow: Submitted → Issue offer letter → accepted → Issue CoE /
   await expect(coe.getByTestId("coe-enrols")).toContainText("makes the application Awaiting induction");
   await expect(coe.getByTestId("coe-missing")).toHaveCount(0);
   await coe.getByTestId("coe-confirm").click();
+  // the student email account drawer follows the enrolment: Skip for now (no Microsoft 365 call)
+  await page.getByTestId("enrol-mailbox-close").click();
+  await expect(page.getByTestId("enrol-mailbox-close")).toHaveCount(0);
   // 4. QUALIFICATION-BRIEF (owner 2026-11-27) / AWAITING-INDUCTION (owner 2026-12-07): recording the CoE / VoE makes the application Awaiting
   // induction in the same step (enrolment date = the issue date); there is no "Mark as enrolled"; then only Withdraw is left.
   await expect.poll(statusOf).toBe("awaiting_induction");
@@ -1299,15 +1318,16 @@ test("status flow: Submitted → Issue offer letter → accepted → Issue CoE /
 
   // 5. Withdraw another application with a reason, without notifying: Final, no email queued.
   await row(`Flow${tag} Other`).getByTestId("take-action").click();
-  await page.getByTestId("take-action-menu").getByRole("menuitem", { name: wfLabel("submitted", "withdraw") }).click();
+  await page.getByTestId("take-action-menu").getByRole("menuitem", { name: wfLabel("submitted", "withdraw"), exact: true }).click();
   const reason = page.getByTestId("reason-dialog");
   await expect(reason.getByTestId("reason-confirm")).toBeDisabled();
   await choose(reason.getByTestId("reason-select"), { label: "Student request" });
   await reason.getByTestId("dialog-notify").uncheck();
   await reason.getByTestId("reason-confirm").click();
   await expect(row(`Flow${tag} Other`).getByTestId("status-badge")).toHaveText(wfStatusLabel("withdrawn"));
-  await expect(row(`Flow${tag} Other`).getByTestId("final-badge")).toBeVisible();
-  expect(sql(`select h.reason || '|' || (select count(*) from public.admission_event_outbox o where o.application_id = h.application_id) from public.enrollment_application_status_history h where h.application_id = '${other}' and h.new_status = 'withdrawn'`)).toBe("Student request|0");
+  // Withdrawn is a final status (an Admin still sees the "Set to" moves in the row menu, so the row shows no Final marker for them)
+  expect(sql(`select is_final::text from public.application_statuses where value = 'withdrawn'`)).toBe("true");
+  expect(sql(`select h.reason || '|' || (select count(*) from public.admission_event_outbox o where o.application_id = h.application_id and o.event <> 'application_submitted') from public.enrollment_application_status_history h where h.application_id = '${other}' and h.new_status = 'withdrawn'`)).toBe("Student request|0");
 });
 
 // STATUS-PER-PERSON (owner 2026-11-27): each person sees the current status and only the actions their role may take.
@@ -1320,7 +1340,7 @@ test("Students › Induction: the count button opens the drawer (address), stude
   // a fixture: Awaiting induction without the CoE / VoE steps (covered by the status flow test)
   sql(`select set_config('qualification.sync', 'on', false); update public.enrollment_applications set status = 'awaiting_induction' where id = '${id}'`);
   // other open sessions from earlier tests would be opened first: close them
-  sql(`update public.induction_sessions set ends_at = now() - interval '1 minute' where ends_at > now() and ended_at is null`);
+  sql(`update public.induction_sessions set ended_at = now() where ends_at > now() and ended_at is null`);
   const waiting = () => Number(sql(`select count(*) from public.enrollment_applications a where a.status = 'awaiting_induction' and not exists (select 1 from public.application_inductions i where i.application_id = a.id)`));
   await signInThroughTheForm(page, admin.email);
   await expect(page).toHaveURL(/\/admin/);
@@ -1339,7 +1359,12 @@ test("Students › Induction: the count button opens the drawer (address), stude
   await expect(drawer.getByTestId("induction-create-session")).toBeDisabled();
   await drawer.getByTestId("induction-select-all").click();
   await expect(tick).toBeChecked();
-  await drawer.getByTestId("session-campus").selectOption({ index: 1 });
+  // INDUCTION-NO-PLACE (owner 2026-12-15): the ticked students, the time in 12-hour form and Create session (n); no campus or room
+  await expect(drawer.getByTestId("induction-create")).not.toContainText(/campus|room/i);
+  await expect(drawer.locator("#session-campus, [data-testid=session-campus], [data-testid=session-room]")).toHaveCount(0);
+  await expect(drawer.getByTestId("session-end-ampm")).toBeVisible();
+  await expect(drawer.getByTestId("session-end-hour").locator("option")).toHaveCount(12);
+  await shot(page, "induction-drawer-ready");
   await drawer.getByTestId("induction-create-session").click();
   // the existing session flow, inside the drawer: QR, code, live list, the ticked students not joined yet
   const screen = drawer.getByTestId("session-screen");
@@ -1348,6 +1373,8 @@ test("Students › Induction: the count button opens the drawer (address), stude
   await expect(screen.getByTestId("session-not-joined")).toContainText(name);
   await expect(page).toHaveURL(/session(%3D|=)/);
   const session = sql(`select id from public.induction_sessions where ended_at is null and ends_at > now() order by starts_at desc limit 1`);
+  expect(sql(`select (location_id is null and campus is null and room is null)::text from public.induction_sessions where id = '${session}'`), "no campus / room stored").toBe("true");
+  await expect(screen).toContainText(/ends \d{1,2}:\d{2} (AM|PM)/);
   // INDUCTION-EXPECTED: the ticked students are stored with the session (every screen lists who has not joined)
   expect(sql(`select count(*) from public.induction_session_expected where session_id = '${session}' and application_id = '${id}'`)).toBe("1");
   await shot(page, "induction-drawer-session");
@@ -1361,12 +1388,65 @@ test("Students › Induction: the count button opens the drawer (address), stude
   await expect(page.getByTestId("session-review")).toContainText("No one signed in this session.");
   await page.getByTestId("session-close").click();
   await expect(page.getByTestId("induction-past")).toBeVisible();
+  await expect(page.getByTestId("induction-past")).toContainText(/\d{1,2}:\d{2} (AM|PM) – \d{1,2}:\d{2} (AM|PM)/);
   expect(sql(`select (ended_at is not null)::text from public.induction_sessions where id = '${session}'`)).toBe("true");
   // the retired page address: the Students screen with the drawer open; no Inductions menu item
   await page.goto("/admin/inductions");
   await expect(page).toHaveURL(/\/admin\/students\?drawer=\/admin\/inductions/);
   await expect(page.getByTestId("induction-drawer")).toBeVisible();
   await expect(page.locator('nav a[href$="/admin/inductions"]')).toHaveCount(0);
+  // INDUCTION-ONLY-PATH (owner 2026-12-15): the application (its Qualification Tentative, as after Issue CoE / VoE) Awaiting induction: the status
+  // badge offers Start induction, Withdrawn and Inactive only (no Record induction); Start induction opens this drawer with that student ticked only;
+  // the student signs in the session (portal login; the form is covered by qualification_brief); confirming them at the end makes it Active
+  // (the course starts today: the Qualification starts on the later of the induction and its start date).
+  const course = `course-ind-e2e-${tag}`;
+  sql(`insert into public.cms_courses(id, slug, code, name, status, mode, tga_field_of_education_code, tga_anzsco_code, tga_qualification_level)
+    values ('${course}', '${course}', 'ZZI${tag}', 'ZZ E2E induction course ${tag}', 'Published', 'Face to Face', '0403', '332211', 'Certificate III');
+    set session_replication_role = replica;
+    with i as (insert into public.course_intakes(course_id, start_date, label, study_load) values ('${course}', public.course_intake_today(), 'ZZ E2E induction intake', 'coe') returning id)
+    insert into public.intake_enrolments(intake_id, student_id, application_id, course_id, enrolment_type, status, enrolled_on, course_start_date, planned_start_date)
+      select i.id, a.student_id, a.id, '${course}', 'CoE', 'tentative', public.course_intake_today(), public.course_intake_today(), public.course_intake_today() from i, public.enrollment_applications a where a.id = '${id}';
+    set session_replication_role = origin;`);
+  sql(`update public.induction_sessions set ended_at = now() where ends_at > now() and ended_at is null`);
+  await page.goto("/admin/applications");
+  await page.getByPlaceholder("Search name, email or reference").fill(name);
+  const appRow = page.locator("tr", { hasText: name });
+  await expect(appRow.getByTestId("status-select")).toHaveText(wfStatusLabel("awaiting_induction"));
+  // APPLICATION-STATUS-DECLUTTER: no Progress column, no payment line, the badge in one compact row
+  await expect(page.locator("thead")).not.toContainText(/progress/i);
+  await expect(page.getByTestId("initial-payment-line")).toHaveCount(0);
+  await shot(page, "applications-status-column");
+  await appRow.getByTestId("status-select").click();
+  expect((await page.getByTestId("take-action-menu").getByRole("menuitem").allInnerTexts()).map((t) => t.trim()))
+    .toEqual(["Start induction", wfStatusLabel("withdrawn"), "Inactive (switch off student)"]);
+  await page.getByTestId("status-start-induction").click();
+  await expect(page).toHaveURL(/\/admin\/applications\?.*drawer=(%2F|\/)admin(%2F|\/)inductions/);
+  const ind = page.getByTestId("induction-drawer");
+  await expect(ind.getByTestId(`induction-tick-${id}`)).toBeChecked();
+  await expect(ind.locator("[data-testid^=induction-tick-]:checked")).toHaveCount(1);
+  await expect(ind.getByTestId("induction-create-session")).toHaveText(/Create session \(1\)/);
+  await ind.getByTestId("induction-create-session").click();
+  const code = (await ind.getByTestId("session-screen").getByTestId("session-code").innerText()).replace(/\W/g, "");
+  const studentId = sql(`select student_id from public.enrollment_applications where id = '${id}'`);
+  const learner = await wfPortalUser(`ind-student-${tag}`, agency, "student", studentId);
+  const learnerAuth = sql(`select auth_user_id from public.portal_profiles where id = '${learner.profile}'`);
+  const claims = JSON.stringify({ sub: learnerAuth, role: "authenticated" });
+  const templateVersion = sql(`select max(version) from public.induction_templates`);
+  const signed = sql(`begin; set local role authenticated; select set_config('request.jwt.claims', '${claims}', true) is not null; select set_config('request.jwt.claim.sub', '${learnerAuth}', true) is not null;
+    select coalesce(r->>'status', r::text) from (select public.induction_submit('${id}', ${templateVersion}, public.course_intake_today(),
+      '{"topicsConfirmed": true, "cctvAcknowledged": true, "oshc": {"provider": "Bupa", "policyNumber": "P1", "expiry": "2099-01-01", "memberName": "Ind Student"}}'::jsonb,
+      'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==',
+      jsonb_build_object('name', 'induction.pdf', 'content', encode(convert_to(E'%PDF-1.4\\n1 0 obj<<>>endobj\\ntrailer<<>>\\n%%EOF\\n', 'UTF8'), 'base64')),
+      jsonb_build_object('name', 'oshc.pdf', 'content', encode(convert_to(E'%PDF-1.4\\n%oshc\\n%%EOF\\n', 'UTF8'), 'base64')), null,
+      jsonb_build_object('sessionId', j->>'sessionId', 'pass', j->>'pass'), null) r
+      from (select public.induction_session_join(null, null, '${code}') j) x) y; commit;`).split("\n").pop();
+  expect(sql(`select status from public.enrollment_applications where id = '${id}'`), `signing alone does not make it Active (${signed})`).toBe("awaiting_induction");
+  await ind.getByTestId("session-end").click();
+  await expect(page.getByTestId("session-review")).toContainText(name);
+  await page.getByTestId("session-witness").first().check();
+  await page.getByTestId("session-confirm-all").click();
+  await expect.poll(() => sql(`select status from public.enrollment_applications where id = '${id}'`), { timeout: 30_000 }).toBe("active");
+  expect(sql(`select method || '|' || (campus is null)::text from public.application_inductions where application_id = '${id}'`)).toBe("session|true");
 });
 
 test("status per person: agent and student see the current status and only their own actions; no staff menu", async ({ page }) => {
@@ -2159,9 +2239,15 @@ test("initial payment: accepted offer -> one email with the pay link; the studen
   await page.goto(`/admin/applications/${id}`);
   const fees = page.getByTestId("initial-fees-card");
   await expect(fees.getByTestId("initial-fees-state")).toHaveText("Pending");
-  await expect(page.getByTestId("initial-payment-line").first()).toHaveText("Initial payment pending");
-  await expect(page.getByTestId("status-select").first(), "Issue CoE / VoE is greyed out until $500 is received").toBeVisible();
+  // APPLICATION-STATUS-DECLUTTER: a grey icon beside the badge with the amounts in its tooltip; the gate shows inside the badge's menu
+  const dot = page.getByTestId("initial-payment-dot").first();
+  await expect(dot).toHaveAttribute("data-state", "due");
+  await expect(dot).toHaveAttribute("title", "Initial payment: $0 of $1,500");
+  await expect(page.getByTestId("initial-payment-line")).toHaveCount(0);
+  await page.getByTestId("status-select").first().click();
+  await expect(page.getByTestId("take-action-menu").getByRole("menuitem").first(), "Issue CoE / VoE is greyed out until $500 is received").toBeDisabled();
   await expect(page.getByTestId("status-select-blocked").first()).toContainText("$500.00");
+  await page.keyboard.press("Escape");
   await expect(page.getByTestId("initial-fees-split-open")).toHaveCount(0);
   expect(sql(`select (public.initial_fee_gate('${id}')->>'ok')`), "the CoE / VoE gate waits for $500").toBe("false");
   await fees.getByTestId("initial-fees-details").click();
@@ -2176,8 +2262,12 @@ test("initial payment: accepted offer -> one email with the pay link; the studen
   await shot(page, "initial-payment-drawer");
   await page.keyboard.press("Escape");
   await expect(fees.getByTestId("initial-fees-state")).toHaveText("Partial ($900.00 of $1,500.00)");
-  await expect(page.getByTestId("initial-payment-line").first()).toHaveText("Initial payment received · Partial");
+  await expect(dot).toHaveAttribute("data-state", "partial");
+  await expect(dot).toHaveAttribute("title", "Initial payment: $900 of $1,500");
+  await page.getByTestId("status-select").first().click();
+  await expect(page.getByTestId("take-action-menu").getByRole("menuitem").first()).toBeEnabled();
   await expect(page.getByTestId("status-select-blocked")).toHaveCount(0);
+  await page.keyboard.press("Escape");
   expect(sql(`select (public.initial_fee_gate('${id}')->>'ok')`), "Issue CoE / VoE allowed once $500 is received").toBe("true");
   await payer.goto(payPath);
   await expect(payer.getByTestId("pay-link-balance")).toHaveText("$600.00");

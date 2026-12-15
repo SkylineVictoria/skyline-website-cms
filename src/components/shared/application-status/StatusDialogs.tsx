@@ -10,7 +10,7 @@ import { DocumentRow, Dropzone, RowAction } from "@/components/shared/applicatio
 import { FORM_LABEL } from "@/components/shared/application-form/Field";
 import { reasonsFor, statusInfo, useApplicationStatuses, type StatusAction } from "@/lib/applicationStatuses";
 import { letterValues, toBase64 } from "@/lib/offerLetters";
-import { changeApplicationStatus, issueCoeVoe, issueCoeVoeCheck, offerLetterRecipient, recordInduction, type CoeIssueCheck, type OfferRecipient } from "@/pages/agency/lib/portalApplications";
+import { changeApplicationStatus, issueCoeVoe, issueCoeVoeCheck, offerLetterRecipient, type CoeIssueCheck, type OfferRecipient } from "@/pages/agency/lib/portalApplications";
 import { CcAgent } from "./CcAgent";
 import { sendCc, useCcDefault } from "@/lib/ccAgent";
 import { ruleNumber } from "@/lib/businessRules";
@@ -294,63 +294,6 @@ export function CoeVoeDrawer({ application, action, onClose, onDone }: { applica
   );
 }
 
-/** Today's date where the user is (yyyy-mm-dd). */
-const localToday = () => { const now = new Date(); return new Date(now.getTime() - now.getTimezoneOffset() * 60_000).toISOString().slice(0, 10); };
-
-/**
- * Record induction (right-side drawer, AWAITING-INDUCTION owner 2026-12-07): the induction date (today by default, never in the future)
- * and an optional note. Confirm starts the Qualification on the later of the induction date and its start date and makes the application
- * Active (application_record_induction); the database's message shows here as it is and the drawer stays open.
- */
-export function RecordInductionDrawer({ application, action, onClose, onDone }: { application: DialogApplication; action: StatusAction; onClose: () => void; onDone: (result: StatusResult) => void }) {
-  const [today] = useState(localToday);
-  const [date, setDate] = useState(today);
-  const [note, setNote] = useState("");
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState("");
-  const [placement, setPlacement] = useState("");
-  const future = Boolean(date) && date > today;
-  const ready = Boolean(date) && !future && !busy;
-  const confirm = async () => {
-    if (!ready) return;
-    setBusy(true); setError("");
-    try {
-      const result = await recordInduction({ applicationId: application.id, inductedOn: date, note: note.trim() });
-      // INDUCTION-PLACEMENT (owner 2026-12-09): recorded, but the Qualification could not start: the reason shows here and the drawer stays open
-      if (result.placementPending) { setPlacement(result.placementProblem || "The Qualification could not start."); setBusy(false); return; }
-      onDone({ status: result.status, label: result.label });
-    } catch (e) { setError(e instanceof Error ? e.message : "The induction could not be recorded."); setBusy(false); }
-  };
-  return (
-    <ActionDrawer title={action.label || "Record induction"} testId="induction-drawer" busy={busy} onClose={onClose}
-      subtitle={<>{application.studentName || "Application"}{application.reference ? <> &middot; {application.reference}</> : null}</>}
-      footer={<>{cancelButton(busy, onClose)}
-        {/* // rule-policy: technical awaiting-induction 2026-12-07 owner (AWAITING-INDUCTION): Record induction (date not in the future, optional note up to 500 characters); the database checks again; no configurable value. */}
-        <button type="button" onClick={() => void confirm()} disabled={!ready} data-testid="induction-confirm"
-          className="inline-flex h-9 cursor-pointer items-center gap-1.5 rounded-lg bg-primary-500 px-3 text-sm font-medium text-background-50 hover:bg-primary-600 disabled:cursor-not-allowed disabled:opacity-60">
-          {busy ? <i className="ri-loader-4-line animate-spin" aria-hidden="true" /> : <i className="ri-user-follow-line" aria-hidden="true" />}Record induction
-        </button></>}>
-      <div className="space-y-4">
-        <p className="rounded-lg bg-background-100 px-3 py-2 text-xs text-foreground-700" data-testid="induction-explain">Recording the induction starts the Qualification on the later of the induction date and its start date; the application then becomes Active.</p>
-        <div>
-          <label htmlFor="induction-date" className={`${FORM_LABEL} mb-1 block`}>Induction date <span className="text-red-600" aria-hidden="true">*</span></label>
-          {/* // rule-policy: technical awaiting-induction 2026-12-07 owner (AWAITING-INDUCTION): Record induction (date not in the future, optional note up to 500 characters); the database checks again; no configurable value. */}
-          <input id="induction-date" type="date" required value={date} max={today} onChange={(e) => setDate(e.target.value)} data-testid="induction-date" className={INPUT}
-            aria-invalid={future} aria-describedby={future ? "induction-date-error" : undefined} />
-          {future ? <p id="induction-date-error" className="mt-1 text-xs text-red-700" data-testid="induction-date-error">The induction date cannot be in the future.</p> : null}
-        </div>
-        <div>
-          <label htmlFor="induction-note" className={`${FORM_LABEL} mb-1 block`}>Note (optional)</label>
-          {/* // rule-policy: technical awaiting-induction 2026-12-07 owner (AWAITING-INDUCTION): Record induction (date not in the future, optional note up to 500 characters); the database checks again; no configurable value. */}
-          <textarea id="induction-note" rows={3} maxLength={500} value={note} onChange={(e) => setNote(e.target.value)} data-testid="induction-note" className={INPUT} />
-        </div>
-        {error ? <p className="text-sm text-red-700" role="alert" data-testid="dialog-error">{error}</p> : null}
-        {placement ? <p className="rounded-lg bg-amber-50 px-3 py-2 text-sm text-amber-900" role="alert" data-testid="induction-placement">
-          <b>Induction recorded; placement needs attention.</b> {placement} The application stays Awaiting induction; a task "Induction done: placement needs attention" is open.</p> : null}
-      </div>
-    </ActionDrawer>
-  );
-}
 
 /**
  * STATUS-DIALOGS (owner 2026-12-07): the dialog of a status that only a dialog sets (applicationStatuses STATUS_DIALOG_KIND), for the
@@ -365,6 +308,5 @@ export function StatusActionDialog({ application, action, onClose, onDone }: { a
       onSent={() => onDone({ status: "offer_issued", label: statusInfo(workflow, "offer_issued").label })} />;
   }
   if (action.kind === "coe") return <CoeVoeDrawer application={application} action={action} onClose={onClose} onDone={onDone} />;
-  if (action.kind === "induction") return <RecordInductionDrawer application={application} action={action} onClose={onClose} onDone={onDone} />;
   return null;
 }

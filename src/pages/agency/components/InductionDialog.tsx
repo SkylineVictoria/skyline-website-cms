@@ -54,8 +54,8 @@ interface LocalFile { file: File; extraction: WizardExtractionState; error?: str
 
 const okType = (file: File, types: string[]) => types.includes(file.type) && /\.(pdf|png|jpe?g)$/i.test(file.name);
 
-/** INDUCTION-SESSIONS: the student signs on a staff screen; the staff member witnesses it in person (campus / room chosen first). */
-export interface InductionDevice { locationId: string; roomId: string | null; campus: string; room: string | null; witnessName: string }
+/** INDUCTION-SESSIONS: the student signs on a staff screen; the staff member witnesses it in person (INDUCTION-NO-PLACE 2026-12-15: no campus / room). */
+export interface InductionDevice { witnessName: string }
 
 export default function InductionDialog({ applicationId, onClose, onDone, session = null, device = null }: {
   applicationId: string; onClose: () => void; onDone: () => void; session?: SessionPass | null; device?: InductionDevice | null;
@@ -183,12 +183,12 @@ export default function InductionDialog({ applicationId, onClose, onDone, sessio
     try {
       const values = { provider: oshc.provider.trim(), policyNumber: oshc.policyNumber.trim(), expiry: oshc.expiry || null, memberName: oshc.memberName.trim(), coverType: normaliseCoverType(oshc.coverType) || null, start: oshc.start || null };
       const answers = { oshc: form.domestic ? { provider: null, policyNumber: null, expiry: null } : values, topicsConfirmed: confirmed, cctvAcknowledged: true, media };
-      const office = device ? { smsBy: null, smsOn: null, prismsBy: null, prismsOn: null, inPerson: { campus: device.campus, room: device.room, witness: device.witnessName, date: form.today } } : null;
+      const office = device ? { smsBy: null, smsOn: null, prismsBy: null, prismsOn: null, inPerson: { witness: device.witnessName, date: form.today } } : null;
       const pdf = await buildInductionPdf({ form, signedOn: form.today, signature, oshc: answers.oshc, media, office });
       const files: [InductionFile | null, InductionFile | null] = [card && !form.domestic ? await fileToInductionFile(card.file) : null, photo ? await fileToInductionFile(photo.file) : null];
       await submitInduction({ form, answers, signature, pdf, oshcCard: files[0], photo: files[1],
         session: session ? { sessionId: session.sessionId, pass: session.pass } : null,
-        device: device ? { witness: true, locationId: device.locationId, roomId: device.roomId } : null });
+        device: device ? { witness: true } : null });
       setForm(await inductionForm(applicationId));
       setStep("done");
       onDone();
@@ -333,7 +333,7 @@ export default function InductionDialog({ applicationId, onClose, onDone, sessio
           <DrawSignature onChange={setSignature} />
           {device ? <label className="flex items-start gap-2 rounded-md border border-primary-200 bg-primary-50 p-3">
             <input type="checkbox" className="mt-0.5 h-4 w-4" checked={witnessed} onChange={(e) => setWitnessed(e.target.checked)} data-testid="induction-witness" />
-            <span><b>Staff:</b> I witnessed {studentName || "the student"} complete this induction in person at {[device.campus, device.room].filter(Boolean).join(", ")} today.</span>
+            <span><b>Staff:</b> I witnessed {studentName || "the student"} complete this induction in person today.</span>
           </label> : null}
         </> : null}
 

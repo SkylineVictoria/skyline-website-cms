@@ -68,3 +68,15 @@ test("session times: default end two hours on, an end time already past means to
   assert.equal(s.daysToStartLabel(-1), "Started 1 day ago");
   assert.equal(s.timeLeft("2026-12-09T11:20:00+11:00", now), "1 h 20 min left");
 });
+test("INDUCTION-NO-PLACE: times read in 12-hour form; the picker stores HH:MM as before", () => {
+  assert.equal(s.time12(new Date(2026, 11, 9, 14, 30)), "2:30 PM");
+  assert.equal(s.time12(new Date(2026, 11, 9, 0, 5)), "12:05 AM");
+  assert.equal(s.time12(new Date(2026, 11, 9, 12, 0)), "12:00 PM");
+  assert.equal(s.time12("not a date"), "");
+  assert.deepEqual(s.hhmmTo12("14:30"), { hour: 2, minute: 30, pm: true });
+  assert.deepEqual(s.hhmmTo12("00:15"), { hour: 12, minute: 15, pm: false });
+  assert.equal(s.hhmmFrom12(2, 30, true), "14:30");
+  assert.equal(s.hhmmFrom12(12, 0, false), "00:00");
+  assert.equal(s.hhmmFrom12(12, 45, true), "12:45");
+  for (const v of ["00:00", "09:05", "12:00", "23:55"]) { const p = s.hhmmTo12(v); assert.equal(s.hhmmFrom12(p.hour, p.minute, p.pm), v); }
+});

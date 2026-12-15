@@ -1311,6 +1311,62 @@ test("status flow: Submitted → Issue offer letter → accepted → Issue CoE /
 });
 
 // STATUS-PER-PERSON (owner 2026-11-27): each person sees the current status and only the actions their role may take.
+test("Students › Induction: the count button opens the drawer (address), students ticked, Create session runs the session in the drawer, reopens it while running, past sessions; the old page address opens the drawer", async ({ page }) => {
+  const admin = await createAdmin("induction-drawer");
+  const agency = wfAgency("induction drawer");
+  const tag = String(Date.now()).slice(-6);
+  const name = `Ind${tag} Student`;
+  const id = wfApplication(agency, "submitted", name);
+  // a fixture: Awaiting induction without the CoE / VoE steps (covered by the status flow test)
+  sql(`select set_config('qualification.sync', 'on', false); update public.enrollment_applications set status = 'awaiting_induction' where id = '${id}'`);
+  // other open sessions from earlier tests would be opened first: close them
+  sql(`update public.induction_sessions set ends_at = now() - interval '1 minute' where ends_at > now() and ended_at is null`);
+  const waiting = () => Number(sql(`select count(*) from public.enrollment_applications a where a.status = 'awaiting_induction' and not exists (select 1 from public.application_inductions i where i.application_id = a.id)`));
+  await signInThroughTheForm(page, admin.email);
+  await expect(page).toHaveURL(/\/admin/);
+  await page.goto("/admin/students");
+  const button = page.getByTestId("students-induction");
+  await expect(button.getByTestId("students-induction-count")).toHaveText(`(${waiting()})`);
+  await expect(button).toBeEnabled();
+  await button.click();
+  await expect(page).toHaveURL(/\/admin\/students\?.*drawer=\/admin\/inductions/);
+  const drawer = page.getByTestId("induction-drawer");
+  const tick = drawer.getByTestId(`induction-tick-${id}`);
+  await expect(tick).toBeChecked();
+  await expect(drawer.getByTestId("induction-students")).toContainText(name);
+  await drawer.getByTestId("induction-select-none").click();
+  await expect(tick).not.toBeChecked();
+  await expect(drawer.getByTestId("induction-create-session")).toBeDisabled();
+  await drawer.getByTestId("induction-select-all").click();
+  await expect(tick).toBeChecked();
+  await drawer.getByTestId("session-campus").selectOption({ index: 1 });
+  await drawer.getByTestId("induction-create-session").click();
+  // the existing session flow, inside the drawer: QR, code, live list, the ticked students not joined yet
+  const screen = drawer.getByTestId("session-screen");
+  await expect(screen.getByTestId("session-qr")).toBeVisible();
+  await expect(screen.getByTestId("session-code")).toHaveText(/\S+/);
+  await expect(screen.getByTestId("session-not-joined")).toContainText(name);
+  await expect(page).toHaveURL(/session(%3D|=)/);
+  const session = sql(`select id from public.induction_sessions where ended_at is null and ends_at > now() order by starts_at desc limit 1`);
+  await shot(page, "induction-drawer-session");
+  // closed and opened again while it runs: the button opens the session, not the list
+  await page.keyboard.press("Escape");
+  await expect(drawer).toHaveCount(0);
+  await button.click();
+  await expect(page.getByTestId("induction-drawer").getByTestId("session-qr")).toBeVisible();
+  // End session: no one signed, back to the list, the session is in Past sessions
+  await page.getByTestId("session-end").click();
+  await expect(page.getByTestId("session-review")).toContainText("No one signed in this session.");
+  await page.getByTestId("session-close").click();
+  await expect(page.getByTestId("induction-past")).toBeVisible();
+  expect(sql(`select (ended_at is not null)::text from public.induction_sessions where id = '${session}'`)).toBe("true");
+  // the retired page address: the Students screen with the drawer open; no Inductions menu item
+  await page.goto("/admin/inductions");
+  await expect(page).toHaveURL(/\/admin\/students\?drawer=\/admin\/inductions/);
+  await expect(page.getByTestId("induction-drawer")).toBeVisible();
+  await expect(page.locator('nav a[href$="/admin/inductions"]')).toHaveCount(0);
+});
+
 test("status per person: agent and student see the current status and only their own actions; no staff menu", async ({ page }) => {
   const agency = wfAgency("per-person");
   sql(`insert into public.business_documents(business_id, kind, file_name, storage_path) values ('${agency}', 'agent_agreement', 'fixture-agreement.pdf', 'fixtures/${agency}/agreement.pdf')`);

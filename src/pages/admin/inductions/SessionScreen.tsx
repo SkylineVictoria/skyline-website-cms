@@ -4,7 +4,9 @@
 // who signed (on by default); staff untick anyone not present, then "Confirm all present" records each ticked student (witness = this
 // staff member) and notes the others as not present. A session closes by itself at its end time; its signed students wait on the
 // Inductions page and in the next session's review.
-import { useCallback, useEffect, useMemo, useState } from "react";
+// INDUCTION-DRAWER (owner 2026-12-15): the same flow runs inside Students › Induction (embedded): a dark panel in the drawer, Full screen
+// shows that panel alone on the classroom screen, and the students ticked when the session was created who have not joined yet are listed.
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import qrcode from "qrcode-generator";
 import {
   buildConfirmedInductionPdf, confirmInductionPresent, endInductionSession, inductionSessionLive, inductionSessionReview, inductionSessionToken, markInductionAbsent,
@@ -12,14 +14,14 @@ import {
 } from "@/lib/induction";
 import { sessionQrUrl, timeLeft } from "@/lib/inductionSession";
 
-function QrImage({ text }: { text: string }) {
+function QrImage({ text, small = false }: { text: string; small?: boolean }) {
   const svg = useMemo(() => {
     const qr = qrcode(0, "M");
     qr.addData(text);
     qr.make();
     return qr.createSvgTag({ cellSize: 8, margin: 2, scalable: true });
   }, [text]);
-  return <div className="aspect-square w-full max-w-[min(70vh,560px)] rounded-xl bg-white p-2 [&>svg]:h-full [&>svg]:w-full" data-testid="session-qr" dangerouslySetInnerHTML={{ __html: svg }} />;
+  return <div className={`aspect-square w-full ${small ? "max-w-[min(50vh,340px)]" : "max-w-[min(70vh,560px)]"} rounded-xl bg-white p-2 [&>svg]:h-full [&>svg]:w-full`} data-testid="session-qr" dangerouslySetInnerHTML={{ __html: svg }} />;
 }
 
 const STATUS: Record<SessionStudent["status"], { label: string; tone: string }> = {
@@ -31,7 +33,16 @@ const STATUS: Record<SessionStudent["status"], { label: string; tone: string }> 
 
 type Result = { applicationId: string; ok: boolean; text: string };
 
-export default function SessionScreen({ sessionId, staffName, onClose }: { sessionId: string; staffName: string; onClose: () => void }) {
+export default function SessionScreen({ sessionId, staffName, onClose, embedded = false, expected = [] }: {
+  sessionId: string; staffName: string; onClose: () => void;
+  /** Inside the Induction drawer (not over the whole page). */
+  embedded?: boolean;
+  /** The students ticked when the session was created: those not joined yet are listed. */
+  expected?: { applicationId: string; name: string | null }[];
+}) {
+  const rootRef = useRef<HTMLDivElement>(null);
+  const [isFull, setIsFull] = useState(false);
+  useEffect(() => { const on = () => setIsFull(document.fullscreenElement === rootRef.current); document.addEventListener("fullscreenchange", on); return () => document.removeEventListener("fullscreenchange", on); }, []);
   const [token, setToken] = useState<SessionToken | null>(null);
   const [live, setLive] = useState<{ session: InductionSession; students: SessionStudent[] } | null>(null);
   const [review, setReview] = useState<ReviewStudent[] | null>(null);
@@ -99,12 +110,15 @@ export default function SessionScreen({ sessionId, staffName, onClose }: { sessi
   };
 
   const url = token?.token ? sessionQrUrl(window.location.origin, sessionId, token.token) : "";
-  const fullScreen = () => { void document.documentElement.requestFullscreen?.().catch(() => undefined); };
+  const fullScreen = () => { void (embedded ? rootRef.current : document.documentElement)?.requestFullscreen?.().catch(() => undefined); };
+  const small = embedded && !isFull;
   const students = live?.students ?? [];
+  const notJoined = expected.filter((x) => !students.some((s) => s.applicationId === x.applicationId));
   const nameOf = (id: string) => review?.find((x) => x.applicationId === id)?.name ?? students.find((x) => x.applicationId === id)?.name ?? id;
 
   return (
-    <div className="fixed inset-0 z-[70] flex flex-col overflow-auto bg-foreground-950 text-white" role="dialog" aria-modal="true" aria-label="Induction session" data-testid="session-screen">
+    <div ref={rootRef} className={embedded ? "flex min-h-[70vh] flex-col overflow-auto rounded-xl bg-foreground-950 text-white" : "fixed inset-0 z-[70] flex flex-col overflow-auto bg-foreground-950 text-white"}
+      {...(embedded ? { "aria-label": "Induction session" } : { role: "dialog", "aria-modal": true, "aria-label": "Induction session" })} data-testid="session-screen">
       <header className="flex flex-wrap items-center gap-3 border-b border-white/10 px-6 py-3">
         <i className="ri-graduation-cap-line text-2xl text-primary-300" aria-hidden="true" />
         <div className="min-w-0 flex-1">
@@ -115,17 +129,17 @@ export default function SessionScreen({ sessionId, staffName, onClose }: { sessi
         {!review && open ? <button type="button" disabled={busy} onClick={() => void end()} data-testid="session-end"
           className="rounded-md bg-primary-600 px-4 py-2 text-sm font-semibold hover:bg-primary-700 disabled:opacity-50">End session</button> : null}
         <button type="button" onClick={onClose} disabled={busy} className="rounded-md border border-white/30 px-3 py-1.5 text-sm hover:bg-white/10" data-testid="session-close">
-          {review ? "Close" : "Hide screen"}</button>
+          {embedded ? "Back to the list" : review ? "Close" : "Hide screen"}</button>
       </header>
       {error ? <p role="alert" className="mx-6 mt-3 rounded-md bg-red-600/90 px-3 py-2 text-sm">{error}</p> : null}
 
-      {!review ? <main className="grid flex-1 gap-6 p-6 lg:grid-cols-[minmax(0,3fr)_minmax(0,2fr)]">
+      {!review ? <main className={`grid flex-1 gap-6 p-6 ${small ? "xl:grid-cols-[minmax(0,3fr)_minmax(0,2fr)]" : "lg:grid-cols-[minmax(0,3fr)_minmax(0,2fr)]"}`}>
         <section className="flex flex-col items-center justify-center gap-4">
           {open && url ? <>
             <p className="text-center text-2xl font-semibold">Scan with your phone to start your induction</p>
-            <QrImage text={url} />
+            <QrImage text={url} small={small} />
             <p className="text-center text-lg text-white/80">Can&apos;t scan? Log in to your student portal and type this code:</p>
-            <p className="font-mono text-6xl font-bold tracking-[0.3em]" data-testid="session-code">{token?.code}</p>
+            <p className={`font-mono ${small ? "text-4xl" : "text-6xl"} font-bold tracking-[0.3em]`} data-testid="session-code">{token?.code}</p>
             <p className="text-sm text-white/60">The code changes every 30 seconds.</p>
           </> : <p className="text-xl">{session ? "This session has ended." : "Loading the session…"}</p>}
         </section>
@@ -138,6 +152,10 @@ export default function SessionScreen({ sessionId, staffName, onClose }: { sessi
               <span className={`rounded-full px-2 py-0.5 text-xs font-semibold ${STATUS[s.signed && s.status === "scanned" ? "signed" : s.status].tone}`}>{STATUS[s.signed && s.status === "scanned" ? "signed" : s.status].label}</span>
             </li>) : <li className="text-sm text-white/60">No one has scanned in yet.</li>}
           </ul>
+          {notJoined.length ? <div className="mt-4" data-testid="session-not-joined">
+            <h3 className="text-sm font-semibold text-white/80">Not joined yet ({notJoined.length})</h3>
+            <ul className="mt-1 flex flex-wrap gap-1.5">{notJoined.map((x) => <li key={x.applicationId} className="rounded-full bg-white/10 px-2 py-0.5 text-xs">{x.name ?? x.applicationId}</li>)}</ul>
+          </div> : null}
         </section>
       </main> : <main className="mx-auto w-full max-w-3xl flex-1 p-6" data-testid="session-review">
         <h2 className="font-heading text-2xl font-semibold">Confirm who was here</h2>

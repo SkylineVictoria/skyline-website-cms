@@ -10,6 +10,7 @@ import Drawer from "@/components/ui/Drawer";
 const CohortsPage = lazy(() => import("@/pages/admin/lms/CohortsPage"));
 import LoadingState from "@/components/ui/LoadingState";
 import { Link, useNavigate, useSearchParams } from "react-router-dom";
+import InductionButton from "@/pages/admin/students/InductionButton";
 import { supabase } from "@/pages/admin/lib/supabase";
 import { Modal } from "@/pages/admin/components/ui";
 import SearchableSelect from "@/components/ui/SearchableSelect";
@@ -362,11 +363,15 @@ export default function StudentsWorkspace({ refreshKey = 0, routeStudentId = "" 
   return (
     <div className="space-y-4" onClick={() => { setMenuFor(""); setMoveMenu(null); }}>
       <section className="space-y-3 rounded-xl border border-background-200 bg-background-50 p-3 shadow-sm">
+        <div className="flex flex-wrap items-center gap-2">
         <div className="flex flex-wrap gap-1" role="tablist" aria-label="Status">
           {/* // rule-policy: technical students-default-in-progress 2026-12-07 owner (STUDENTS-DEFAULT-IN-PROGRESS): the Students list opens on In progress; All is one click; no configurable value. */}
           {TABS.map((t) => <button key={t.id} type="button" role="tab" aria-selected={tab === t.id} data-testid={`students-tab-${t.id}`} onClick={() => setParam("status", t.id === "active" ? "" : t.id)}
             className={`rounded-full px-3 py-1.5 text-sm font-semibold ${tab === t.id ? "bg-foreground-900 text-white" : "text-foreground-700 hover:bg-background-100"}`}>
             {t.label} <span className="tabular-nums opacity-70">{items ? counts[t.id] : "–"}</span></button>)}
+        </div>
+        {/* INDUCTION-DRAWER (owner 2026-12-15): students ready for induction, the session and past sessions in a drawer */}
+        <span className="ml-auto"><InductionButton /></span>
         </div>
         <div className="flex flex-wrap items-center gap-2">
           <div className="relative min-w-[240px] flex-1">

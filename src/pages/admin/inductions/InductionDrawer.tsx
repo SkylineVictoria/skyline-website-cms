@@ -1,0 +1,185 @@
+// INDUCTION-DRAWER (owner 2026-12-15, "Induction from the Students screen, in a drawer"; replaces the Students › Inductions page).
+// Opened by Students › Induction (n) as the record drawer /admin/inductions (?drawer=/admin/inductions; the old page address opens it too).
+//  * No session running: the students Awaiting induction (name, course, start date), all ticked, select all / none; campus, room and end
+//    time; "Create session" starts one induction session and shows it here. The ticked students are the session's expected list (kept on
+//    this device): the session screen shows who of them has not joined yet. Signed students waiting for staff confirmation keep Confirm.
+//  * A session running: the drawer opens on it (?session=<id>): the existing group flow unchanged (QR scanned on the premises, live list,
+//    End session, confirm who was present: each confirmed student becomes Active and the application is completed, as before).
+//  * Past sessions: date, who ran it, the students confirmed (their stored induction form opens in a drawer).
+// Every induction rule stays in the database and the student's induction (in person only, pre-filled details, OSHC with the AI scan, defaults
+// Yes, one signature). Starting, ending and confirming: a CMS Admin or RTO Manager, or an active staff profile, never in Switch view.
+// rule-policy: technical induction-drawer 2026-12-15 owner (INDUCTION-DRAWER): layout and wording only; every rule is checked by the database.
+import { useCallback, useEffect, useMemo, useState } from "react";
+import { Link, Navigate, useParams, useSearchParams } from "react-router-dom";
+import { useDataChanged } from "@/lib/liveData";
+import {
+  auDate, buildConfirmedInductionPdf, confirmInductionPresent, inductionForm, inductionOverview, startInductionSession,
+  type AwaitingRow, type InductionOverviewData,
+} from "@/lib/induction";
+import { defaultSessionEnd, endTimeToDate } from "@/lib/inductionSession";
+import CampusRoomPicker, { type CampusRoom } from "@/components/shared/induction/CampusRoomPicker";
+import LoadingState from "@/components/ui/LoadingState";
+import SessionScreen from "@/pages/admin/inductions/SessionScreen";
+
+const BTN = "inline-flex items-center gap-1.5 rounded-md border px-3 py-1.5 text-sm font-semibold disabled:cursor-not-allowed disabled:opacity-50";
+const PRIMARY = `${BTN} border-primary-600 bg-primary-600 text-white hover:bg-primary-700`;
+const CARD = "rounded-lg border border-background-200 bg-white p-4";
+const EXPECTED_KEY = (sessionId: string) => `induction-session-expected:${sessionId}`;
+
+/** The students ticked when the session was created (kept on this device for the session screen's "not joined yet"). */
+function sessionExpected(sessionId: string): { applicationId: string; name: string | null }[] {
+  try { return JSON.parse(window.localStorage.getItem(EXPECTED_KEY(sessionId)) ?? "[]") as { applicationId: string; name: string | null }[]; } catch { return []; }
+}
+
+export default function InductionDrawer() {
+  const [params, setParams] = useSearchParams();
+  const sessionId = params.get("session");
+  const [data, setData] = useState<InductionOverviewData | null>(null);
+  const staffName = data?.me?.label || "Staff";
+  const [error, setError] = useState("");
+  const [notice, setNotice] = useState("");
+  const [ticked, setTicked] = useState<Set<string> | null>(null);
+  const [place, setPlace] = useState<CampusRoom | null>(null);
+  const [end, setEnd] = useState(defaultSessionEnd());
+  const [confirming, setConfirming] = useState<{ row: AwaitingRow; witnessed: boolean } | null>(null);
+  const [busy, setBusy] = useState(false);
+
+  const load = useCallback(() => inductionOverview().then((d) => { setData(d); setError(""); }, (e) => setError(e instanceof Error ? e.message : String(e))), []);
+  useEffect(() => { void load(); }, [load]);
+  useDataChanged(load);
+  const openSession = useCallback((id: string | null) => {
+    const next = new URLSearchParams(params);
+    if (id) { next.set("session", id); next.delete("list"); } else { next.delete("session"); next.set("list", "1"); }
+    setParams(next, { replace: true });
+  }, [params, setParams]);
+
+  const rows = useMemo(() => [...(data?.awaiting ?? [])].sort((a, b) => (a.startDate ?? "9999").localeCompare(b.startDate ?? "9999") || (a.name ?? "").localeCompare(b.name ?? "")), [data]);
+  // all ticked by default (new students arriving while the drawer is open are ticked too, unless the list was changed by hand)
+  const [touched, setTouched] = useState(false);
+  useEffect(() => { if (data && !touched) setTicked(new Set(rows.map((r) => r.applicationId))); }, [data, rows, touched]);
+  const openSessions = (data?.sessions ?? []).filter((s) => s.open);
+  const pastSessions = (data?.sessions ?? []).filter((s) => !s.open);
+  // a session already running opens at once (unless staff went back to the list)
+  useEffect(() => {
+    if (!sessionId && params.get("list") !== "1" && openSessions.length) openSession(openSessions[0].id);
+  }, [sessionId, params, openSessions, openSession]);
+
+  const toggle = (id: string, on: boolean) => { setTouched(true); setTicked((prev) => { const next = new Set(prev ?? []); if (on) next.add(id); else next.delete(id); return next; }); };
+  const chosen = rows.filter((r) => ticked?.has(r.applicationId));
+
+  const create = async () => {
+    if (!place) { setError("Choose the campus."); return; }
+    const endsAt = endTimeToDate(end);
+    if (!endsAt) { setError("Choose the end time."); return; }
+    if (!chosen.length) { setError("Tick at least one student."); return; }
+    setBusy(true); setError("");
+    try {
+      const s = await startInductionSession(place.locationId, place.roomId, endsAt);
+      try { window.localStorage.setItem(EXPECTED_KEY(s.id), JSON.stringify(chosen.map((r) => ({ applicationId: r.applicationId, name: r.name ?? r.reference })))); } catch { /* the list is a convenience */ }
+      openSession(s.id);
+      void load();
+    } catch (e) { setError(e instanceof Error ? e.message : String(e)); }
+    finally { setBusy(false); }
+  };
+
+  const confirm = async () => {
+    if (!confirming) return;
+    setBusy(true); setError(""); setNotice("");
+    try {
+      const { row } = confirming;
+      const form = await inductionForm(row.applicationId);
+      if (!form.session) throw new Error("This student did not sign during an induction session.");
+      const pdf = await buildConfirmedInductionPdf(row.applicationId, { campus: form.session.campus, room: form.session.room, witness: staffName, date: form.session.day });
+      const r = await confirmInductionPresent(form.session.id, row.applicationId, pdf);
+      setNotice(`${row.name ?? row.reference}: ${r.placementPending ? `inducted; placement needs attention (${r.placementProblem ?? "see the task"}).` : "inducted, the Qualification has started."}`);
+      setConfirming(null);
+      await load();
+    } catch (e) { setError(e instanceof Error ? e.message : String(e)); }
+    finally { setBusy(false); }
+  };
+
+  if (sessionId) {
+    return <div className="p-3 sm:p-4" data-testid="induction-drawer">
+      <SessionScreen embedded sessionId={sessionId} staffName={staffName} expected={sessionExpected(sessionId)} onClose={() => { openSession(null); void load(); }} />
+    </div>;
+  }
+
+  return (
+    <div className="space-y-4 p-3 sm:p-4" data-testid="induction-drawer">
+      <p className="text-sm text-foreground-600">Students complete their induction on campus: tick who is here, create the session, show its QR code on the classroom screen and confirm who was there at the end.</p>
+      {error ? <p role="alert" className="rounded-md bg-red-50 px-3 py-2 text-sm text-red-700">{error}</p> : null}
+      {notice ? <p role="status" className="rounded-md bg-green-50 px-3 py-2 text-sm text-green-800">{notice}</p> : null}
+
+      {openSessions.length ? <section className={CARD}>
+        <h2 className="font-heading text-base font-semibold">Session running</h2>
+        <ul className="mt-2 space-y-2">{openSessions.map((s) => <li key={s.id} className="flex flex-wrap items-center gap-2 text-sm">
+          <span className="flex-1"><b>{[s.campus, s.room].filter(Boolean).join(", ")}</b>, started by {s.startedBy}, ends {new Date(s.endsAt).toLocaleTimeString("en-AU", { hour: "2-digit", minute: "2-digit" })} · {s.students} joined</span>
+          <button type="button" className={PRIMARY} onClick={() => openSession(s.id)} data-testid="induction-open-session">Open the session</button>
+        </li>)}</ul>
+      </section> : null}
+
+      <section className={CARD}>
+        <div className="flex flex-wrap items-center gap-2">
+          <h2 className="flex-1 font-heading text-base font-semibold">Ready for induction ({rows.length})</h2>
+          {rows.length ? <>
+            <button type="button" className="text-xs font-semibold text-primary-700 underline" onClick={() => { setTouched(true); setTicked(new Set(rows.map((r) => r.applicationId))); }} data-testid="induction-select-all">Select all</button>
+            <button type="button" className="text-xs font-semibold text-primary-700 underline" onClick={() => { setTouched(true); setTicked(new Set()); }} data-testid="induction-select-none">None</button>
+          </> : null}
+        </div>
+        {!data ? <LoadingState variant="list" rows={4} label="Loading students" />
+          : !rows.length ? <p className="mt-2 text-sm text-foreground-600">No student is Awaiting induction.</p>
+          : <ul className="mt-2 divide-y divide-background-100" data-testid="induction-students">
+            {rows.map((r) => <li key={r.applicationId} className="flex items-start gap-3 py-2">
+              <input type="checkbox" className="mt-1 h-4 w-4" checked={!!ticked?.has(r.applicationId)} onChange={(e) => toggle(r.applicationId, e.target.checked)}
+                aria-label={`Include ${r.name ?? r.reference}`} data-testid={`induction-tick-${r.applicationId}`} />
+              <div className="min-w-0 flex-1 text-sm">
+                <p className="font-semibold text-foreground-900">{r.studentId ? <Link className="text-primary-700 hover:underline" to={`/admin/students/${r.studentId}`}>{r.name ?? r.reference}</Link> : r.name ?? r.reference}</p>
+                <p className="text-xs text-foreground-600">{r.course ?? "No course"} · {r.startDate ? `starts ${auDate(r.startDate)}` : "no start date"}</p>
+                {r.state === "signed" ? <p className="text-xs text-foreground-800">Signed, awaiting staff confirmation
+                  {r.canConfirm && data.canRun ? <button type="button" className="ml-2 font-semibold text-primary-700 underline" data-testid="induction-confirm" onClick={() => setConfirming({ row: r, witnessed: false })}>Confirm</button> : null}</p>
+                  : r.state === "not_present" ? <p className="text-xs text-red-800" title={r.note ?? ""}>Not present last time: attends this or another session</p> : null}
+              </div>
+            </li>)}
+          </ul>}
+        {confirming ? <div className="mt-3 space-y-2 rounded-md border border-background-300 p-3" data-testid="induction-confirm-box">
+          <label className="flex items-start gap-2 text-sm"><input type="checkbox" className="mt-0.5 h-4 w-4" checked={confirming.witnessed}
+            onChange={(e) => setConfirming({ ...confirming, witnessed: e.target.checked })} data-testid="induction-confirm-witness" />
+            <span>I, {staffName}, confirm {confirming.row.name ?? "the student"} attended their induction session in person.</span></label>
+          <div className="flex gap-2">
+            <button type="button" className={PRIMARY} disabled={busy || !confirming.witnessed} onClick={() => void confirm()} data-testid="induction-confirm-go">Confirm present</button>
+            <button type="button" className={`${BTN} border-background-300`} onClick={() => setConfirming(null)}>Cancel</button>
+          </div>
+        </div> : null}
+
+        {data && rows.length && !openSessions.length ? (data.canRun ? <div className="mt-4 space-y-3 border-t border-background-200 pt-3" data-testid="induction-create">
+          <CampusRoomPicker idPrefix="session" value={place} onChange={setPlace} />
+          <div className="max-w-[12rem]">
+            <label className="mb-1 block text-xs font-medium text-foreground-600" htmlFor="session-end">Ends at</label>
+            <input id="session-end" type="time" className="w-full rounded-md border border-background-300 px-2.5 py-1.5 text-sm" value={end} onChange={(e) => setEnd(e.target.value)} data-testid="session-end-time" />
+          </div>
+          <button type="button" className={PRIMARY} disabled={busy || !place || !chosen.length} onClick={() => void create()} data-testid="induction-create-session"
+            title={!chosen.length ? "Tick at least one student" : !place ? "Choose the campus" : undefined}>
+            <i className="ri-qr-code-line" aria-hidden="true" />{busy ? "Creating…" : `Create session (${chosen.length})`}</button>
+        </div> : <p className="mt-3 text-xs text-foreground-600">{data.switchView ? "Switch view: induction sessions are run from your own login. Go Back to admin first." : "You need an Admin or RTO Manager login, or an active staff profile, to run induction sessions."}</p>) : null}
+      </section>
+
+      <section className={CARD}>
+        <h2 className="font-heading text-base font-semibold">Past sessions</h2>
+        {!pastSessions.length ? <p className="mt-2 text-sm text-foreground-600">No sessions yet.</p>
+          : <ul className="mt-2 divide-y divide-background-100" data-testid="induction-past">{pastSessions.map((s) => <li key={s.id} className="py-2 text-sm">
+            <p><b>{auDate(s.day)}</b> · {[s.campus, s.room].filter(Boolean).join(", ")} · run by {s.startedBy} · {s.confirmed.length} confirmed{s.notPresent ? `, ${s.notPresent} not present` : ""}</p>
+            {s.confirmed.length ? <ul className="mt-1 flex flex-wrap gap-2">{s.confirmed.map((c) => <li key={c.applicationId}>
+              {c.documentId ? <Link className="rounded-full border border-background-300 px-2 py-0.5 text-xs hover:bg-background-50" to={`/admin/inductions/document/${c.documentId}`}>
+                <i className="ri-file-pdf-2-line" aria-hidden="true" /> {c.name ?? c.reference}</Link> : <span className="text-xs">{c.name}</span>}
+            </li>)}</ul> : null}
+          </li>)}</ul>}
+      </section>
+    </div>
+  );
+}
+
+/** The retired Students › Inductions page addresses: the Students screen with the Induction drawer (or the stored form) open. */
+export function InductionsRedirect() {
+  const { id } = useParams();
+  return <Navigate replace to={`/admin/students?drawer=${id ? `/admin/inductions/document/${encodeURIComponent(id)}` : "/admin/inductions"}`} />;
+}

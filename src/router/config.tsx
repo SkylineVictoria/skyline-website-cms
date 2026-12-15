@@ -85,7 +85,7 @@ import BusinessDetailPage from "@/pages/admin/BusinessDetailPage";
 import AdminAgentsPage from "@/pages/admin/AgentsPage";
 import AgentDetailPage from "@/pages/admin/AgentDetailPage";
 import StudentsPage from "@/pages/admin/StudentsPage";
-import InductionsPage from "@/pages/admin/inductions/InductionsPage";
+import InductionDrawer, { InductionsRedirect } from "@/pages/admin/inductions/InductionDrawer";
 import InductionDocumentView from "@/pages/admin/inductions/InductionDocumentView";
 import QualificationsRedirect from "@/pages/admin/QualificationsPage";
 import TicketsPage, { TicketDetailPage } from "@/pages/admin/TicketsPage";
@@ -333,8 +333,9 @@ const routes: RouteObject[] = [
           { path: "students", element: <RequireAdmin><StudentsPage /></RequireAdmin> },
           { path: "students/:id", element: <RequireAdmin><StudentsPage /></RequireAdmin> },
           // INDUCTION-SESSIONS (owner 2026-12-09): Students › Inductions; a stored form opens in the record drawer
-          { path: "inductions", element: <RequireAdmin><InductionsPage /></RequireAdmin> },
-          { path: "inductions/document/:id", element: <RequireAdmin><InductionsPage /></RequireAdmin> },
+          // INDUCTION-DRAWER (owner 2026-12-15): the page is retired; its addresses open the Induction drawer over Students
+          { path: "inductions", element: <RequireAdmin><InductionsRedirect /></RequireAdmin> },
+          { path: "inductions/document/:id", element: <RequireAdmin><InductionsRedirect /></RequireAdmin> },
           { path: "qualifications", element: <RequireAdmin><QualificationsRedirect /></RequireAdmin> },
           { path: "qualifications/:id", element: <RequireAdmin><QualificationsRedirect /></RequireAdmin> },
           { path: "bookings", element: <BookingsHub /> },
@@ -446,6 +447,8 @@ registerDrawerRoutes("admin", [
   { path: "/admin/assessments", element: <RequireAdmin><DrawerScreen area="admin"><AssessmentsPage /></DrawerScreen></RequireAdmin> },
   { path: "/admin/users", element: <RequireAdmin><DrawerScreen area="admin"><UsersPage /></DrawerScreen></RequireAdmin> },
   { path: "/admin/inductions/document/:id", element: <RequireAdmin><InductionDocumentView /></RequireAdmin> },
+  // INDUCTION-DRAWER (owner 2026-12-15): Students › Induction
+  { path: "/admin/inductions", element: <RequireAdmin><InductionDrawer /></RequireAdmin> },
   // ALL-DRAWERS (owner 2026-12-09)
   { path: "/admin/agencies/new", element: <RequireAdmin><AgencyNewPage /></RequireAdmin> },
   { path: "/admin/finance/payments", element: <RequireAdmin><DrawerScreen area="admin"><FinancePaymentsPage /></DrawerScreen></RequireAdmin> },

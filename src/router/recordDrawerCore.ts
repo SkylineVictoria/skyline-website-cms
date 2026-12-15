@@ -45,7 +45,9 @@ const KINDS: Kind[] = [
   { areas: ["admin"], pattern: /^\/admin\/courses\/[^/]+\/[^/]+$/, title: () => "Course setup", list: "/admin/lms/courses" },
   { areas: ["admin"], pattern: /^\/admin\/assessments$/, item: (q) => q.get("tab") === "office-use", title: () => "Office use", list: "/admin/assessments" },
   // INDUCTION-SESSIONS (owner 2026-12-09): a student's stored induction form (Students › Inductions, past sessions)
-  { areas: ["admin"], pattern: /^\/admin\/inductions\/document\/[^/]+$/, title: () => "Induction form", list: "/admin/inductions" },
+  { areas: ["admin"], pattern: /^\/admin\/inductions\/document\/[^/]+$/, title: () => "Induction form", list: "/admin/students" },
+  // INDUCTION-DRAWER (owner 2026-12-15): Students › Induction (students ready, the session running, past sessions) replaces the Inductions page
+  { areas: ["admin"], pattern: /^\/admin\/inductions$/, title: () => "Induction", list: "/admin/students" },
   // EMAIL-IN-USE-WHERE (owner 2026-12-08): a CMS user (Administration › Users), e.g. from "email already in use"
   { areas: ["admin"], pattern: /^\/admin\/users$/, item: (q) => q.has("user"), title: () => "CMS user", list: "/admin/users" },
   // ALL-DRAWERS (owner 2026-12-09: "inside whole app find all pages who r opening another page and move it to drawer"): adding a business, a

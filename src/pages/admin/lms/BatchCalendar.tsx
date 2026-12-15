@@ -557,9 +557,16 @@ export function BatchClassesView({ b, rooms, staff, onDone, extra, focusClass }:
   // rule-policy: technical batch-backups 2026-12-15 owner (BATCH-BACKUPS): batch_backup_list / _set; no configurable value.
   type Bk = { id: string; name: string; active: boolean };
   const [backups, setBackups] = useState<{ trainers: Bk[]; rooms: Bk[] }>({ trainers: [], rooms: [] });
+  // owner 2026-12-15 ("only assign trainer and room should be visible"): the course's confirmed trainers / rooms only (batch_backup_candidates)
+  const [cands, setCands] = useState<{ trainers: { id: string; name: string }[]; rooms: { id: string; name: string }[] } | null>(null);
   const [addBackup, setAddBackup] = useState<"trainer" | "room" | null>(null); const [bq, setBq] = useState(""); const [bErr, setBErr] = useState(""); const [bBusy, setBBusy] = useState(false);
   const bkSet = (d: unknown) => { const x = (d ?? {}) as { trainers?: Bk[]; rooms?: Bk[] }; setBackups({ trainers: x.trainers ?? [], rooms: x.rooms ?? [] }); };
   useEffect(() => { let live = true; void supabase.rpc("batch_backup_list", { p_batch: b.id }).then(({ data }) => { if (live && data) bkSet(data); }); return () => { live = false; }; }, [b.id]); // eslint-disable-line react-hooks/exhaustive-deps -- bkSet only sets state
+  useEffect(() => { if (!addBackup) return; let live = true; setCands(null);
+    void supabase.rpc("batch_backup_candidates", { p_batch: b.id }).then(({ data, error: e }) => { if (!live) return; if (e) { setBErr(e.message); setCands({ trainers: [], rooms: [] }); return; }
+      const x = (data ?? {}) as { trainers?: { id: string; name: string }[]; rooms?: { id: string; name: string }[] }; // the batch's own trainer / room is not a backup
+      setCands({ trainers: (x.trainers ?? []).filter((y) => y.id !== b.trainerId), rooms: (x.rooms ?? []).filter((y) => y.id !== b.roomId) }); });
+    return () => { live = false; }; }, [addBackup, b.id, b.trainerId, b.roomId]);
   const backupSet = async (kind: "trainer" | "room", id: string, on: boolean) => {
     setBBusy(true); setBErr("");
     const { data, error: e } = await supabase.rpc("batch_backup_set", { p_batch: b.id, p_kind: kind, p_id: id, p_on: on });
@@ -611,10 +618,13 @@ export function BatchClassesView({ b, rooms, staff, onDone, extra, focusClass }:
       onDone={done} onFromHere={(id) => setDialog({ kind: "fromHere", sessionId: id })} /> : null}
     {addBackup ? <Modal open title={`Add a backup ${addBackup}`} onClose={() => { setAddBackup(null); setBq(""); setBErr(""); }}>
       <div className="space-y-2 text-sm" data-testid="bd-backup-pick">
-        <p className="text-xs text-foreground-600">A backup {addBackup} is listed on this batch and offered first when you change the {addBackup}. Nothing is booked{addBackup === "trainer" ? " and they get no class, student or assessment access" : ""} until you put {addBackup === "trainer" ? "them" : "it"} on a class.</p>
+        <p className="text-xs text-foreground-600">Only this course&rsquo;s {addBackup}s are listed. A backup {addBackup} is listed on this batch and offered first when you change the {addBackup}. Nothing is booked{addBackup === "trainer" ? " and they get no class, student or assessment access" : ""} until you put {addBackup === "trainer" ? "them" : "it"} on a class.</p>
         <input className={inp} placeholder={addBackup === "trainer" ? "Search staff" : "Search rooms"} value={bq} onChange={(e) => setBq(e.target.value)} autoFocus />
         {bErr ? <p role="alert" className="text-xs text-red-700">{bErr}</p> : null}
-        <ul className="max-h-[60vh] space-y-1 overflow-y-auto">{(addBackup === "trainer" ? staff : rooms).filter((x) => !(addBackup === "trainer" ? backups.trainers : backups.rooms).some((y) => y.id === x.id) && x.name.toLowerCase().includes(bq.trim().toLowerCase())).slice(0, 100).map((x) =>
+        {!cands ? <p className="text-xs text-foreground-500">Reading this course&rsquo;s {addBackup}s…</p>
+          : !(addBackup === "trainer" ? cands.trainers : cands.rooms).length ? <p className="rounded-md border border-background-200 bg-background-50 px-3 py-2 text-xs text-foreground-700">
+            No other {addBackup} is linked to this course. Link {addBackup === "trainer" ? "trainers on the course's Trainers tab" : "rooms on the course's Rooms tab"} first.</p> : null}
+        <ul className="max-h-[60vh] space-y-1 overflow-y-auto">{(addBackup === "trainer" ? cands?.trainers ?? [] : cands?.rooms ?? []).filter((x) => x.name.toLowerCase().includes(bq.trim().toLowerCase())).map((x) =>
           <li key={x.id}><button type="button" disabled={bBusy} onClick={() => void backupSet(addBackup, x.id, true)} className="flex w-full items-center gap-2 rounded-lg border border-background-300 bg-white px-3 py-2 text-left hover:bg-background-50 disabled:opacity-50">
             <i className={`${addBackup === "trainer" ? "ri-user-add-line" : "ri-door-open-line"} text-primary-600`} aria-hidden="true" /><span className="font-semibold text-foreground-900">{x.name}</span></button></li>)}</ul>
       </div>

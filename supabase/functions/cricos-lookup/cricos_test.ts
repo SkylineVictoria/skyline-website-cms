@@ -95,3 +95,35 @@ Deno.test("an unmatched course location keeps its name, city and state", () => {
     address_line_4: null, city: "Sydney", state: "NSW", postcode: null,
   }]);
 });
+
+// CRICOS-SITE (owner 2026-12-15): the CRICOS site's pages, trimmed from the real markup.
+import { hiddenFields, parseCourseDetail, parseCourseList } from "./site.ts";
+const LIST = `<input type="hidden" name="__VIEWSTATE" id="__VIEWSTATE" value="abc&amp;1" />
+<tr class="gridRow" tabindex="0" onclick="javascript:if&#32;(gridsActive)&#32;{&#32;gridsActive=false;&#32;__doPostBack(&#39;ctl00$cphDefaultPage$locationList$gridSearchResults&#39;,&#39;click-0&#39;);&#32;}"><td>Skyline Institute of Technology</td><td>VIC</td><td>13</td></tr>
+<tr class="gridRow" tabindex="0" onclick="javascript:if&#32;(gridsActive)&#32;{&#32;gridsActive=false;&#32;__doPostBack(&#39;ctl00$cphDefaultPage$courseList$gridSearchResults&#39;,&#39;click-3&#39;);&#32;gridsActive=true;&#32;}">
+  <td>Certificate III in Carpentry</td><td>Certificate III</td><td class="right">60</td></tr>`;
+const DETAIL = `<span id="ctl00_cphDefaultPage_courseDetail_lblCourseName">Certificate III in Carpentry</span>
+<span id="ctl00_cphDefaultPage_courseDetail_lblCourseCode">121650D</span><span id="ctl00_cphDefaultPage_courseDetail_lblVetNationalCode">CPC30326</span>
+<span id="ctl00_cphDefaultPage_courseDetail_lblDualQualification">No</span><span id="ctl00_cphDefaultPage_courseDetail_lblFieldOfEducationBroad1">04 - Architecture and Building</span>
+<span id="ctl00_cphDefaultPage_courseDetail_lblFieldOfEducationDetailed1">040311 - Carpentry and Joinery</span><span id="ctl00_cphDefaultPage_courseDetail_lblCourseLevel">Certificate III</span>
+<span id="ctl00_cphDefaultPage_courseDetail_lblWorkComponent">No</span><span id="ctl00_cphDefaultPage_courseDetail_lblDuration">60</span>
+<span id="ctl00_cphDefaultPage_courseDetail_lblTuition">17,000</span><span id="ctl00_cphDefaultPage_courseDetail_lblTotalCourseCost">20,000</span>
+<span id="ctl00_cphDefaultPage_courseLocationList_gridSearchResults_ctl02_lblCourseLocations">VIC - Skyline Institute of Technology - Location owned and operated by provider</span>
+<a id="ctl00_cphDefaultPage_institutionDetail_lnkProviderCode" href="../Institution/InstitutionDetails.aspx?ProviderID=4114">04114B</a>
+<span id="ctl00_cphDefaultPage_institutionDetail_lblInstitutionName">Indopacific Global Pty Ltd</span>
+<span id="ctl00_cphDefaultPage_institutionDetail_lblInstitutionPostalAddress">Level 8 310 King St <br/>MELBOURNE <br/>Victoria &nbsp;3000 <br/></span>`;
+
+Deno.test("CRICOS site: the provider page's course rows and postback fields", () => {
+  same(parseCourseList(LIST), [{ index: 3, name: "Certificate III in Carpentry", level: "Certificate III", weeks: "60" }]);
+  same(hiddenFields(LIST).__VIEWSTATE, "abc&1");
+});
+
+Deno.test("CRICOS site: a course page maps like the data.gov.au rows", () => {
+  const m = mapCricos(parseCourseDetail(DETAIL));
+  same([m.fields.cricos_course_code, m.fields.cricos_vet_national_code, m.fields.cricos_provider_code, m.fields.cricos_duration_weeks], ["121650D", "CPC30326", "04114B", 60]);
+  same([m.fields.cricos_tuition_fee, m.fields.cricos_total_cost, m.fields.cricos_foe1_broad_code, m.fields.cricos_foe1_detailed_code], [17000, 20000, "04", "040311"]);
+  same([m.fields.institution_postal_address_line_1, m.fields.institution_postal_city, m.fields.institution_postal_state, m.fields.institution_postal_postcode],
+    ["Level 8 310 King St", "MELBOURNE", "Victoria", "3000"]);
+  same(m.locations.map(l => [l.location_name, l.state]), [["Skyline Institute of Technology", "VIC"]]);
+  same(m.warnings, []);
+});

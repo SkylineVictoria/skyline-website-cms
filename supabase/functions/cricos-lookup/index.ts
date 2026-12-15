@@ -1,4 +1,5 @@
-import { clean, CODE_PATTERN, mapCricos, RESOURCES, toBoolean, toInteger, toMoney, toText, type RawCricos, type Row } from "./cricos.ts";
+import { clean, CODE_PATTERN, mapCricos, RESOURCES, SITE_PROVIDER_CODE, toBoolean, toInteger, toMoney, toText, type RawCricos, type Row } from "./cricos.ts";
+import { SiteError, siteFind } from "./site.ts";
 
 // Reads the public CRICOS register for one course code. Never writes to the database; the CMS saves the reviewed
 // values through rto_course_cricos_save. JWT verification stays on (signed-in CMS users only).
@@ -31,10 +32,37 @@ async function search(resource: string, filters: Record<string, string>, limit =
   return clean(body.result.records.filter((row): row is Row => !!row && typeof row === "object"));
 }
 
+/** The response for one register entry (raw rows kept in the snapshot so the CMS can reset a field without re-mapping). */
+function entry(raw: RawCricos, source: string) {
+  const mapped = mapCricos(raw);
+  const fetchedAt = new Date().toISOString();
+  return { ...mapped, source, fetched_at: fetchedAt, snapshot: { fetched_at: fetchedAt, source, raw, fields: mapped.fields, locations: mapped.locations } };
+}
+const PROVIDER = /^[0-9]{5}[A-Z]$/;
+const SITE_NAME = "cricos.education.gov.au";
+
 Deno.serve(async req => {
   if (req.method === "OPTIONS") return new Response(null, { status: 204, headers: corsHeaders });
   if (req.method !== "POST") return json({ error: "Method not allowed." }, 405);
-  const input = await req.json().catch(() => null) as { cricos_code?: unknown; provider_code?: unknown } | null;
+  const input = await req.json().catch(() => null) as { cricos_code?: unknown; provider_code?: unknown; vet_code?: unknown; course_name?: unknown } | null;
+  // CRICOS-SITE (owner 2026-12-15): { provider_code, vet_code, course_name? }: the provider's course with that qualification code, read from
+  // the CRICOS register itself (cricos.education.gov.au; the course name only orders the rows tried).
+  if (typeof input?.provider_code === "string" && typeof input?.vet_code === "string") {
+    const provider = input.provider_code.trim().toUpperCase(), vet = input.vet_code.trim().toUpperCase();
+    if (!PROVIDER.test(provider)) return json({ error: "A CRICOS provider code is five digits and a letter, e.g. 04114B." }, 400);
+    if (!/^[A-Z0-9]{3,12}$/.test(vet)) return json({ error: "Give the qualification code, e.g. CPC30326." }, 400);
+    const key = `vet:${provider}:${vet}`, hit = cache.get(key);
+    if (hit && hit.expires > Date.now()) return json(hit.body, 200, true);
+    try {
+      const raw = await siteFind(provider, r => String(r.courses[0]?.["VET National Code"] ?? "").toUpperCase() === vet, typeof input.course_name === "string" ? input.course_name : null);
+      if (!raw) return json({ error: `${vet} is not on the CRICOS register under provider ${provider}.` }, 404);
+      const body = entry(raw, SITE_NAME);
+      cache.set(key, { expires: Date.now() + HOUR, body });
+      return json(body);
+    } catch (error) {
+      return json({ error: `The CRICOS register could not be read: ${error instanceof Error ? error.message : "error"}` }, 502);
+    }
+  }
   // { provider_code }: every course this provider has on the CRICOS register (summary rows for the bulk sync).
   if (typeof input?.provider_code === "string") {
     const provider = input.provider_code.trim().toUpperCase();
@@ -65,14 +93,21 @@ Deno.serve(async req => {
       provider ? search(RESOURCES.locations, { "CRICOS Provider Code": provider }) : Promise.resolve([]),
     ]);
     const raw: RawCricos = { courses, courseLocations, institutions, locations };
-    const mapped = mapCricos(raw);
-    const fetchedAt = new Date().toISOString();
-    // The snapshot keeps the raw register rows and the mapped values, so the CMS can reset a field without re-mapping.
-    const body = { ...mapped, fetched_at: fetchedAt, snapshot: { fetched_at: fetchedAt, raw, fields: mapped.fields, locations: mapped.locations } };
+    const body = entry(raw, "data.gov.au");
     cache.set(code, { expires: Date.now() + HOUR, body });
     return json(body);
   } catch (error) {
-    if (error instanceof RegisterError) return json({ error: `The CRICOS register could not be read: ${error.message}` }, 502);
+    if (error instanceof RegisterError) {
+      // CRICOS-SITE: data.gov.au down (scheduled maintenance answers 503): read the CRICOS site for the provider's course with this code
+      const provider = typeof input?.provider_code === "string" && PROVIDER.test(input.provider_code.trim().toUpperCase()) ? input.provider_code.trim().toUpperCase() : SITE_PROVIDER_CODE;
+      try {
+        const raw = await siteFind(provider, r => String(r.courses[0]?.["CRICOS Course Code"] ?? "").toUpperCase() === code);
+        if (raw) { const body = entry(raw, SITE_NAME); cache.set(code, { expires: Date.now() + HOUR, body }); return json(body); }
+        return json({ error: `${code} was not found on the CRICOS register under provider ${provider} (data.gov.au: ${error.message}).` }, 404);
+      } catch (siteError) {
+        return json({ error: `The CRICOS register could not be read: ${error.message} ${siteError instanceof SiteError ? siteError.message : ""}`.trim() }, 502);
+      }
+    }
     console.error("cricos-lookup unexpected error", error instanceof Error ? error.name : "unknown");
     return json({ error: "The CRICOS register could not be read." }, 502);
   }

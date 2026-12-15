@@ -11402,5 +11402,14 @@
     "fingerprints": [
       "1f71cabeb879e0cd6e5ffa8179f6fd50c20e0826903d825a6fb6f7ecc156efe7"
     ]
+  },
+  {
+    "type": "technical",
+    "id": "check-loader",
+    "reason": "CHECK-LOADER: see the rule-policy note above the line",
+    "fingerprints": [
+      "4519589a3ac87ab2bef8f6fba74bc1b9df1bd10f9fd056e975c94446eac65918",
+      "ffe77da8e9260f4d5f907b5714e68ec22925499d515b7e94e6b26d67ebae94be"
+    ]
   }
 ]

@@ -181,6 +181,22 @@ function BatchView({ batch, onClose, onDisable, busy }: { batch: PickBatch | nul
   </Drawer>;
 }
 
+// CHECK-LOADER (owner 2026-12-15: "put proper loader while waiting plz"): while Next runs the trial timetable (every class of the new
+// batch laid out against holidays, breaks and unit dates), the drawer is covered by a spinner that says what is being checked and for how long.
+// rule-policy: technical check-loader 2026-12-15 owner (CHECK-LOADER): display only; no configurable value.
+function CheckingOverlay() {
+  const [sec, setSec] = useState(0);
+  useEffect(() => { const t = window.setInterval(() => setSec((n) => n + 1), 1000); return () => window.clearInterval(t); }, []);
+  return <div className="absolute inset-0 z-20 flex justify-center rounded-lg bg-white/75 backdrop-blur-[1px]" role="status" aria-live="polite" data-testid="placement-checking">
+    <div className="sticky top-24 mt-24 flex h-fit max-w-xs flex-col items-center gap-2 rounded-xl border border-background-200 bg-white px-5 py-4 text-center shadow-lg">
+      <span className="h-9 w-9 animate-spin rounded-full border-4 border-primary-200 border-t-primary-600" aria-hidden="true" />
+      <p className="text-sm font-semibold text-foreground-900">Checking the timetable…</p>
+      <p className="text-xs text-foreground-600">Laying out every class against public holidays, breaks and unit dates to work out any backup hours.</p>
+      <p className="text-[11px] text-foreground-400">{sec < 3 ? "This takes a few seconds." : `${sec} s`}</p>
+    </div>
+  </div>;
+}
+
 export default function EnrolInBatch({ studentId, onDone, onProfile, open: opened, onClose, start }: { studentId: string; onDone?: () => void; onProfile?: () => void;
   /** ASSIGN-OPENS-STEPS (owner 2026-12-09: "Assign batch should move the student to the next steps"): opened from Cohorts › Assign batch with the
    *  course and the picked starts already chosen; the dialog opens on the step after Course. */
@@ -643,11 +659,12 @@ export default function EnrolInBatch({ studentId, onDone, onProfile, open: opene
           <Button variant="outline" disabled={busy} onClick={() => (stepIdx > 0 && !done ? setStepAt(steps[stepIdx - (steps[stepIdx - 1].key === "backup" && backupIdle && stepIdx > 1 ? 2 : 1)].key) : setOpen(false))}>{done ? "Close" : stepIdx > 0 ? "Back" : "Cancel"}</Button>
           {done || !st || st.missing.length ? null : stepAt === "confirm"
             ? <Button disabled={busy || !!why || !backupConfigured || pl.loading || (!!pl.plan && !!resourcesMissing(pl.plan, pl.choices))} title={pl.plan ? resourcesMissing(pl.plan, pl.choices) || undefined : undefined} onClick={() => void submit()} data-testid="placement-save">{busy ? "Saving…" : pl.plan?.newBatch ? "Create batch and assign" : "Save placement"}</Button>
-            : <Button disabled={busy || bkChecking || !nextOk || (stepAt === "backup" && (!backupConfigured || (!!short && !!pl.plan && !backupReady(short, backups, backupMode, backupRule, classRows(), pl.plan.today))))} onClick={() => void goNext()} data-testid="placement-next">{bkChecking ? "Checking…" : "Next"}</Button>}
+            : <Button disabled={busy || bkChecking || !nextOk || (stepAt === "backup" && (!backupConfigured || (!!short && !!pl.plan && !backupReady(short, backups, backupMode, backupRule, classRows(), pl.plan.today))))} onClick={() => void goNext()} data-testid="placement-next">{bkChecking ? <><i className="ri-loader-4-line animate-spin text-base" aria-hidden="true" />Checking the timetable…</> : "Next"}</Button>}
         </div>
       </div>}>
       {/* // rule-policy: technical enrol-in-batch 2026-12-03 owner (ENROL-IN-BATCH): enrol in a Regular / PreReq batch from the student page; wording and layout only, no configurable value. */}
-      <div className="space-y-4 text-sm" data-testid="enrol-in-batch">
+      <div className="relative space-y-4 text-sm" data-testid="enrol-in-batch">
+        {bkChecking ? <CheckingOverlay /> : null}
         {options === null && !error ? <LoadingState variant="spinner" label="Loading batches" /> : null}
         {options && !st ? <p className="rounded-lg border border-background-200 bg-background-100 p-3 text-foreground-700">Nothing to place: this student has no course waiting for a batch. Either they are already in a batch (change it from the Qualification tab or the batch's Students tab), or every Qualification they have is withdrawn or completed.</p> : null}
         {st ? <>

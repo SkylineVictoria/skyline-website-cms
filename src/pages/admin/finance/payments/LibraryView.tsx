@@ -178,6 +178,11 @@ export function PlanPanel({ id, roles, courses, fixedCourseId, onOpen, onClose, 
   const adminWhy = whyNot(roles, roles.admin, "Admin");
   const ceoWhy = whyNot(roles, roles.ceo, "CEO");
   const status = plan ? statusOf(PLAN_STATUS, plan.status) : null;
+  // PLAN-FROM-COURSE (owner 2026-12-15: "we don't need to see the course name or the amount ... Same goes for the description. We just need to add
+  // the plan name"): inside the course's setup the plan takes that course and its tuition fee, so the Qualification, Course tuition and Description
+  // fields are not shown; a plan that already has a different total or a description still shows them.
+  // rule-policy: technical plan-from-course 2026-12-15 owner (PLAN-FROM-COURSE): display only; the database fills the course and its tuition; no configurable value.
+  const fromCourse = Boolean(fixedCourseId);
   return <div className="space-y-4 py-4" data-testid="library-plan">
       {plan && status ? <div className="flex flex-wrap items-center gap-2"><h2 className="text-base font-semibold text-foreground-950">{plan.name} · version {plan.version}</h2><Pill label={status.label} tone={status.tone} />
         <span className="text-sm text-foreground-600">{courseLabel({ code: plan.courseCode, title: plan.courseTitle })}</span></div> : null}
@@ -189,12 +194,12 @@ export function PlanPanel({ id, roles, courses, fixedCourseId, onOpen, onClose, 
         <Section title="Plan">
           <fieldset disabled={!editable || saving} className="grid gap-3 sm:grid-cols-2">
             <Field label="Plan name" required><TextInput value={form.name} maxLength={120} onChange={(e) => set("name", e.target.value)} data-testid="library-name" /></Field>
-            <Field label="Qualification" required>{fixedCourseId || !editable ? <TextInput value={course ? courseLabel(course) : plan ? courseLabel({ code: plan.courseCode, title: plan.courseTitle }) : fixedCourseId ?? ""} disabled />
+            {!fromCourse ? <Field label="Qualification" required>{fixedCourseId || !editable ? <TextInput value={course ? courseLabel(course) : plan ? courseLabel({ code: plan.courseCode, title: plan.courseTitle }) : fixedCourseId ?? ""} disabled />
               : <Select value={form.courseId} onChange={(e) => setForm((f) => ({ ...f, courseId: e.target.value, total: null, totalReason: "" }))} data-testid="library-plan-course"><option value="">Choose the course</option>
-                {courses.map((c) => <option key={c.id} value={c.id}>{courseLabel(c)}</option>)}</Select>}</Field>
+                {courses.map((c) => <option key={c.id} value={c.id}>{courseLabel(c)}</option>)}</Select>}</Field> : null}
             {/* // rule-policy: technical plan-total-editable PLAN-TOTAL-EDITABLE (owner 2026-12-10): the plan total typed directly, the database checks it; no configurable value. */}
-            <Field label="Course tuition" required hint="Starts from the course's tuition fee (LMS › Courses › Fees); a different total for this plan needs a reason. The course fees are not changed.">
-              <MoneyInput value={form.total ?? (courseFee != null ? centsInput(courseFee) : "")} onChange={(v) => set("total", v)} testId="library-total" /></Field>
+            {!fromCourse || totalDiffers ? <Field label="Course tuition" required hint="Starts from the course's tuition fee (LMS › Courses › Fees); a different total for this plan needs a reason. The course fees are not changed.">
+              <MoneyInput value={form.total ?? (courseFee != null ? centsInput(courseFee) : "")} onChange={(v) => set("total", v)} testId="library-total" /></Field> : null}
             {/* PLAN-SIDE (owner 2026-12-10): the offer letter and the induction take the active plan matching the student's side; staff choose when several match. */}
             <Field label="Students" required hint="The offer letter and the induction use the active plan for the student's side; if more than one matches, staff choose.">
               <Select value={form.studyLoad} onChange={(e) => set("studyLoad", e.target.value as StudyLoad)} data-testid="library-study-load">
@@ -214,7 +219,7 @@ export function PlanPanel({ id, roles, courses, fixedCourseId, onOpen, onClose, 
               {/* // rule-policy: technical plan-total-editable PLAN-TOTAL-EDITABLE (owner 2026-12-10): a different total needs a reason, checked by the database; no configurable value. */}
               <Field label="Reason for the different total" required hint="Logged with your name."><TextInput value={form.totalReason} maxLength={1000} onChange={(e) => set("totalReason", e.target.value)} data-testid="library-total-reason" /></Field>
             </div> : null}
-            <div className="sm:col-span-2"><Field label="Description (optional)"><TextArea rows={2} value={form.description} maxLength={2000} onChange={(e) => set("description", e.target.value)} /></Field></div>
+            {!fromCourse || form.description.trim() ? <div className="sm:col-span-2"><Field label="Description (optional)"><TextArea rows={2} value={form.description} maxLength={2000} onChange={(e) => set("description", e.target.value)} /></Field></div> : null}
           </fieldset>
           {!editable && plan && ["draft", "returned"].includes(plan.status) ? <p className="text-xs text-foreground-500">{adminWhy ?? "Read-only."}</p> : null}
           {!editable && plan && !["draft", "returned"].includes(plan.status) ? <p className="text-xs text-foreground-500">This plan is {status?.label.toLowerCase()}: it is not edited. {plan.status === "active" ? "Make a new version to change it; this one stays in use until the new version is activated." : ""}</p> : null}

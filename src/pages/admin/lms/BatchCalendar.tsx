@@ -2,7 +2,7 @@
 // and timetable"): a batch's classes as a month Calendar or a List, a tap sheet (Move / Swap trainer / room / From here on) and one Reschedule
 // drawer (this class only / from this class on / shift the whole batch). Used by the batch drawer, the Cohorts batch view and the Timetable.
 // rule-policy: technical batch-reschedule 2026-12-14 owner (BATCH-RESCHEDULE): shared calendar and Reschedule drawer; the database checks and refuses. No configurable value.
-import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { useCallback, useEffect, useMemo, useState, type ReactNode } from "react";
 import { supabase } from "@/pages/admin/lib/supabase";
 import { useRoomsStaff } from "@/pages/admin/lib/roomsStaff";
 import { Modal } from "@/pages/admin/components/ui";
@@ -290,12 +290,13 @@ export function ClassWeekTicks({ classes, picked, onPick }: { classes: BatchClas
       <p className="mt-1 text-[11px] text-foreground-500">Green = the batch's classes ahead in that block (a number: only some of them). Tap a tick for its dates, then a date to reschedule it.
         {missing ? <span className="ml-1 font-semibold text-amber-800">{missing} class{missing === 1 ? "" : "es"} without a room or trainer (List shows them).</span> : null}</p>
     </div>
-    {sel ? <div className="rounded-lg border border-background-200 bg-background-50 p-2" data-testid="bd-week-dates">
-      <p className="mb-1 text-xs font-semibold text-foreground-800">{sel.name} · {DAYS[sel.wd]} {BLOCKS[sel.blk].label}: {dates.length} class{dates.length === 1 ? "" : "es"} ahead</p>
-      <div className="flex max-h-32 flex-wrap gap-1 overflow-y-auto">{dates.map((c) => <button key={c.id} type="button" onClick={() => onPick(c)} aria-pressed={picked === c.id}
-        className={`rounded-full border px-2 py-0.5 text-[11px] font-semibold ${picked === c.id ? "border-primary-500 bg-primary-600 text-white" : "border-background-300 bg-white text-foreground-800 hover:bg-background-100"}`}>
+    {sel ? <Modal open title={`${sel.name} · ${DAYS[sel.wd]} ${BLOCKS[sel.blk].label}`} onClose={() => setSel(null)}>
+      <div data-testid="bd-week-dates">
+      <p className="mb-2 text-sm text-foreground-700">{dates.length} class{dates.length === 1 ? "" : "es"} ahead. Tap one to reschedule it.</p>
+      <div className="flex flex-wrap gap-1.5">{dates.map((c) => <button key={c.id} type="button" onClick={() => { setSel(null); onPick(c); }} aria-pressed={picked === c.id}
+        className={`rounded-full border px-2.5 py-1 text-xs font-semibold ${picked === c.id ? "border-primary-500 bg-primary-600 text-white" : "border-background-300 bg-white text-foreground-800 hover:bg-background-100"}`}>
         {short(c.date)} · {clk(c.start)}–{clk(c.end)}</button>)}</div>
-    </div> : null}
+    </div></Modal> : null}
   </div>;
 }
 
@@ -347,8 +348,9 @@ function ReasonPick({ reason, setReason, notify, setNotify }: { reason: string; 
 export function RescheduleView({ b, rooms, staff, onDone, startClass }: { b: BatchView; rooms: Pick[]; staff: Pick[]; onDone: (m: string) => void; startClass?: string | null }) {
   const upcoming = useMemo(() => b.classes.filter((c) => !c.past && c.status !== "cancelled"), [b]);
   const [kind, setKind] = useState<"one" | "weekly" | "batch">("one");
-  const [clsId, setClsId] = useState<string>(startClass ?? upcoming[0]?.id ?? "");
-  const cls = upcoming.find((c) => c.id === clsId) ?? null;
+  // CLASS-DRAWER (owner 2026-12-15: "on click of class open drawer not downwindow"): a class tapped (or dragged to a day) on the month
+  // opens its Reschedule drawer (date, time, room, trainer, check, reason) instead of a form under the calendar.
+  const [open, setOpen] = useState<{ cls: BatchClass; date?: string } | null>(() => { const c = startClass ? upcoming.find((x) => x.id === startClass) : null; return c ? { cls: c } : null; });
   // the batch's weekly classes (day + time, with the room and trainer they have most)
   const weekly = useMemo(() => {
     const m = new Map<string, { wd: number; start: string; end: string; room: Map<string, number>; trainer: Map<string, number>; first: BatchClass }>();
@@ -364,32 +366,22 @@ export function RescheduleView({ b, rooms, staff, onDone, startClass }: { b: Bat
   const fromList = wrow ? upcoming.filter((c) => `${isoDow(c.date)}|${hm(c.start)}|${hm(c.end)}` === wrow.k) : [];
   const fromCls = fromList.find((c) => c.id === fromId) ?? fromList[0] ?? null;
   const [def, setDef] = useState<Def | null>(null);
-  const [date, setDate] = useState("");
-  // RESCHEDULE-CALENDAR (owner 2026-12-15: "give me calender view so easily user can change"): One class is picked and moved on the month
-  // calendar (tap the class, then the new day; or drag it there); a drop sets the class and its new date together.
-  const dropTo = useRef<string | null>(null);
-  useEffect(() => { if (kind === "one" && cls) { setDef({ wd: isoDow(cls.date), start: hm(cls.start), end: hm(cls.end), room: cls.roomId ?? "", trainer: cls.trainerId ?? "" }); setDate(dropTo.current ?? cls.date.slice(0, 10)); dropTo.current = null; } }, [kind, cls?.id]); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => { if (kind === "weekly" && wrow) { setDef({ wd: wrow.wd, start: wrow.start, end: wrow.end, room: wrow.room, trainer: wrow.trainer }); setFromId(""); } }, [kind, wrow?.k]); // eslint-disable-line react-hooks/exhaustive-deps
   const units = [...b.units].sort((a, z) => a.start.localeCompare(z.start));
   const shiftUnit = units.find((u) => !u.started && u.end >= b.today);
   const [n, setN] = useState(1); const [per, setPer] = useState<"weeks" | "days">("weeks");
-  const [reason, setReason] = useState(""); const [notify, setNotify] = useState(true);
+  const [reason, setReason] = useState("");
   const [warn, setWarn] = useState<string[] | null>(null); const [override, setOverride] = useState(false);
   const [blocks, setBlocks] = useState<{ code: string; from: string; to: string; newFrom: string; newTo: string; students: number }[]>([]);
   const [busy, setBusy] = useState(false); const [error, setError] = useState("");
   const days = per === "weeks" ? n * 7 : n;
-  const changedOne = !!cls && !!def && (date !== cls.date.slice(0, 10) || def.start !== hm(cls.start) || def.room !== (cls.roomId ?? "") || def.trainer !== (cls.trainerId ?? ""));
   const changedWeekly = !!wrow && !!def && (def.wd !== wrow.wd || def.start !== wrow.start || def.room !== wrow.room || def.trainer !== wrow.trainer);
   useEffect(() => {
     setWarn(null); setOverride(false); setError(""); setBlocks([]);
-    if (kind === "weekly") return;
-    if (kind === "one" && (!cls || !def || !changedOne)) return;
-    if (kind === "batch" && (!shiftUnit || !n)) return;
+    if (kind !== "batch" || !shiftUnit || !n) return;
     let live = true;
     const t = window.setTimeout(async () => {
-      const { data, error: e } = kind === "one"
-        ? await supabase.rpc("batch_class_edit", { p_session: cls!.id, p_date: date, p_start: def!.start, p_end: def!.end, p_room: def!.room || null, p_trainer: def!.trainer || null, p_reason: null, p_override: false, p_preview: true, p_notify: false })
-        : await supabase.rpc("batch_unit_move", { p_unit_batch: shiftUnit!.id, p_start: addDays(shiftUnit!.start, days), p_reason: null, p_override: false, p_preview: true });
+      const { data, error: e } = await supabase.rpc("batch_unit_move", { p_unit_batch: shiftUnit!.id, p_start: addDays(shiftUnit!.start, days), p_reason: null, p_override: false, p_preview: true });
       if (!live) return;
       if (e) { setError(e.message); return; }
       const r = (data ?? {}) as Saved & { blocks?: typeof blocks };
@@ -397,7 +389,7 @@ export function RescheduleView({ b, rooms, staff, onDone, startClass }: { b: Bat
     }, 300);
     return () => { live = false; window.clearTimeout(t); };
     // eslint-disable-next-line react-hooks/exhaustive-deps -- runs as the fields change
-  }, [kind, cls?.id, date, JSON.stringify(def), n, per, shiftUnit?.id]);
+  }, [kind, n, per, shiftUnit?.id]);
   const save = async () => {
     setBusy(true); setError("");
     if (kind === "weekly") {
@@ -408,18 +400,15 @@ export function RescheduleView({ b, rooms, staff, onDone, startClass }: { b: Bat
       onDone(r.requested ? "Sent to an Admin for approval." : `${r.moved ?? 0} class${r.moved === 1 ? "" : "es"} now every ${DAYS[def!.wd]} ${clk(def!.start)}–${clk(def!.end)} from ${fmt(fromCls!.date)}${r.skipped ? `; ${r.skipped} on a holiday or break stayed` : ""}.`);
       return;
     }
-    const { data, error: e } = kind === "one"
-      ? await supabase.rpc("batch_class_edit", { p_session: cls!.id, p_date: date, p_start: def!.start, p_end: def!.end, p_room: def!.room || null, p_trainer: def!.trainer || null, p_reason: reason.trim(), p_override: override, p_preview: false, p_notify: notify })
-      : await supabase.rpc("batch_unit_move", { p_unit_batch: shiftUnit!.id, p_start: addDays(shiftUnit!.start, days), p_reason: reason.trim(), p_override: override, p_preview: false });
+    const { data, error: e } = await supabase.rpc("batch_unit_move", { p_unit_batch: shiftUnit!.id, p_start: addDays(shiftUnit!.start, days), p_reason: reason.trim(), p_override: override, p_preview: false });
     setBusy(false);
     if (e) { setError(e.message); return; }
     const r = (data ?? {}) as Saved;
     if (!r.saved) { setWarn(r.warnings ?? []); return; }
-    onDone(kind === "one" ? `${fmt(cls!.date)} class: now ${fmt(date)} ${clk(def!.start)}–${clk(def!.end)}${r.warnings?.length ? " (override logged)" : ""}.`
-      : `Batch moved ${n} ${per === "weeks" ? (n === 1 ? "week" : "weeks") : (n === 1 ? "day" : "days")} later from ${shiftUnit!.code}${r.warnings?.length ? " (override logged)" : ""}.`);
+    onDone(`Batch moved ${n} ${per === "weeks" ? (n === 1 ? "week" : "weeks") : (n === 1 ? "day" : "days")} later from ${shiftUnit!.code}${r.warnings?.length ? " (override logged)" : ""}.`);
   };
   const ready = !busy && !!reason.trim() && (kind === "weekly" ? changedWeekly && !!fromCls && !!def?.room && !!def?.trainer
-    : kind === "one" ? changedOne && warn !== null && (!warn.length || override) : !!shiftUnit && warn !== null && (!warn.length || override));
+    : !!shiftUnit && warn !== null && (!warn.length || override));
   const name = (list: Pick[], id: string) => list.find((x) => x.id === id)?.name ?? "—";
   const tab = (id: typeof kind, label: string, icon: string) => <button type="button" role="tab" aria-selected={kind === id} onClick={() => setKind(id)}
     className={`inline-flex flex-1 items-center justify-center gap-1.5 px-3 py-2 text-sm font-semibold ${kind === id ? "bg-primary-600 text-white" : "bg-white text-foreground-700 hover:bg-background-100"}`}><i className={icon} aria-hidden="true" />{label}</button>;
@@ -428,15 +417,9 @@ export function RescheduleView({ b, rooms, staff, onDone, startClass }: { b: Bat
     <div role="tablist" aria-label="What to change" className="flex overflow-hidden rounded-lg border border-background-300">
       {tab("one", "One class", "ri-calendar-event-line")}{tab("weekly", "Every week from a date", "ri-repeat-line")}{tab("batch", "Whole batch", "ri-arrow-right-double-line")}</div>
     {kind === "one" ? <>
-      <ClassMonth classes={upcoming} type={b.type} today={b.today} can picked={clsId} target={cls && date !== cls.date.slice(0, 10) ? date : null}
-        onPick={(c) => setClsId(c.id)} onDay={(d) => setDate(d)}
-        onDropDay={(c, d) => { if (c.id === clsId) setDate(d); else { dropTo.current = d; setClsId(c.id); } }}
-        hint="Tap a class to pick it, then tap the day to move it to (or drag it there). Change its time, room or trainer below." />
-      {cls && def ? <>
-        <p className="rounded-lg border border-primary-200 bg-primary-50 px-3 py-2 text-sm text-primary-950">
-          <b>{fmt(cls.date)} · {clk(cls.start)}–{clk(cls.end)}</b> · {cls.unit ?? "No unit"} · {cls.room ?? "No room"} · {cls.trainer ?? "No trainer"}
-          {changedOne ? <> <i className="ri-arrow-right-line mx-1" aria-hidden="true" /><b>{fmt(date)} · {clk(def.start)}–{clk(def.end)}</b> · {name(rooms, def.room)} · {name(staff, def.trainer)}</> : null}</p>
-        <DefEditor def={def} set={setDef} rooms={rooms} staff={staff} day="none" /></> : null}
+      <ClassMonth classes={upcoming} type={b.type} today={b.today} can picked={open?.cls.id ?? null}
+        onPick={(c) => setOpen({ cls: c })} onDropDay={(c, d) => setOpen({ cls: c, date: d })}
+        hint="Tap a class to open it (date, time, room, trainer), or drag it to a new day." />
     </> : kind === "weekly" ? <>
       <div className="text-xs font-semibold text-foreground-700">Weekly class
         <div className="mt-0.5 grid gap-1 sm:grid-cols-2">{weekly.map((w) => <button key={w.k} type="button" aria-pressed={wk === w.k} onClick={() => setWk(w.k)}
@@ -460,13 +443,18 @@ export function RescheduleView({ b, rooms, staff, onDone, startClass }: { b: Bat
           <b>{x.code}</b><span>{short(x.from)}–{short(x.to)} → <b>{short(x.newFrom)}–{short(x.newTo)}</b></span></li>)}</ul> : null}
       </> : <p className="text-sm text-foreground-600">Every unit of this batch has started, so the batch cannot move as a whole. Change one class or every week from a date.</p>}
     </>}
-    {kind !== "weekly" && warn ? (warn.length ? <OverrideBox warnings={warn} override={override} setOverride={setOverride} />
-      : (kind === "batch" || changedOne) ? <p className="rounded-md bg-emerald-50 px-2 py-1 text-xs font-semibold text-emerald-800"><i className="ri-check-line mr-1" aria-hidden="true" />No clash: ready to save.</p> : null) : null}
-    <ReasonPick reason={reason} setReason={setReason} notify={notify} setNotify={kind === "one" ? setNotify : undefined} />
+    {kind === "batch" && warn ? (warn.length ? <OverrideBox warnings={warn} override={override} setOverride={setOverride} />
+      : <p className="rounded-md bg-emerald-50 px-2 py-1 text-xs font-semibold text-emerald-800"><i className="ri-check-line mr-1" aria-hidden="true" />No clash: ready to save.</p>) : null}
+    {kind !== "one" ? <>
+    <ReasonPick reason={reason} setReason={setReason} />
     {error ? <p role="alert" className="text-xs text-red-700">{error}</p> : null}
     <button type="button" disabled={!ready} onClick={() => void save()} data-testid="bd-reschedule-save"
       className="inline-flex items-center gap-1 rounded-md bg-primary-600 px-4 py-2 text-sm font-semibold text-white hover:bg-primary-700 disabled:opacity-50">
-      {busy ? "Saving…" : kind === "one" ? "Save this class" : kind === "weekly" ? "Save every week from then" : "Move the batch"}</button>
+      {busy ? "Saving…" : kind === "weekly" ? "Save every week from then" : "Move the batch"}</button></> : null}
+    {open ? <RescheduleDrawer batch={b} cls={open.cls} scope="once" date0={open.date} rooms={rooms} staff={staff} onClose={() => setOpen(null)}
+      onDone={(m) => { setOpen(null); onDone(m); }}
+      onFromHere={(id) => { const c = upcoming.find((x) => x.id === id); setOpen(null); if (!c) return;
+        const k = `${isoDow(c.date)}|${hm(c.start)}|${hm(c.end)}`; setWk(k); setKind("weekly"); window.setTimeout(() => setFromId(id), 0); }} /> : null}
   </div>;
 }
 
@@ -501,7 +489,7 @@ export function BatchClassesView({ b, rooms, staff, onDone, extra, focusClass }:
       ? <ul className="divide-y divide-background-100 rounded-lg border border-background-200 bg-white">{upcoming.slice(0, 200).map((c) =>
           <ClassRow key={c.id} c={c} can={can} onReschedule={(x) => setDialog({ kind: "resched", cls: x, scope: "once" })} />)}</ul>
       : <>
-        <ClassWeekTicks classes={upcoming} picked={picked} onPick={(c) => { setPicked(c?.id ?? null); if (c && can) setView("reschedule"); }} />
+        <ClassWeekTicks classes={upcoming} picked={picked} onPick={(c) => { setPicked(c?.id ?? null); if (c && can) setDialog({ kind: "resched", cls: c, scope: "once" }); }} />
       </>}
     {dialog?.kind === "resched" ? <RescheduleDrawer batch={b} cls={dialog.cls} scope={dialog.scope} date0={dialog.date} rooms={rooms} staff={staff} onClose={() => setDialog(null)}
       onDone={done} onFromHere={(id) => setDialog({ kind: "fromHere", sessionId: id })} /> : null}

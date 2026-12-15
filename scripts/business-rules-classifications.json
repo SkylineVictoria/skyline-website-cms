@@ -11411,5 +11411,20 @@
       "4519589a3ac87ab2bef8f6fba74bc1b9df1bd10f9fd056e975c94446eac65918",
       "ffe77da8e9260f4d5f907b5714e68ec22925499d515b7e94e6b26d67ebae94be"
     ]
+  },
+  {
+    "type": "technical",
+    "id": "all-pairs-grid",
+    "reason": "ALL-PAIRS-GRID: see the rule-policy note in RescheduleDrawer",
+    "fingerprints": [
+      "3d459285b5b1fd27b6ae86efd9679a044dc31c9521d8780ed569ad5623456856",
+      "d68a345d9a4ef237c98602ee76ddd6a4b0f2022140b7bc9d0d0862acff58babf",
+      "7a0336c36e3ba988e788fbfa799f8db36fc10c9c1665b4eb200f2b91c30fb13d",
+      "79883cec32566864c448a510261f7c047432ba43accd57b06b52e462c8f5affa",
+      "01b84a5e0811835cf5b7bb176dfc35a3e85309602c690f879f048716f101fee8",
+      "8c1b7225c54d6238855007fb834fcae8b43a4d24870b24a6c82eeb603246f0a5",
+      "7c3a2ca89dc81f063b845daf9c1b300cb1592689c8af30fa5d2a6b709244b884",
+      "94022f8aa89653af0b9ab8a6a2f91e55082293337a982bb7c20322f6eddf30fa"
+    ]
   }
 ]

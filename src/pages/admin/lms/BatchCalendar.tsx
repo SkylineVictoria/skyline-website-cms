@@ -162,11 +162,31 @@ export function RescheduleDrawer({ batch, cls, scope: scope0, date0, rooms, staf
   // month shows Morning / Afternoon / Evening: green = its own trainer and room are both free then, light = free only with another trainer
   // or room, ✕ = not available; one tap picks the day and block and keeps its trainer and room; the lists show only when needed.
   // rule-policy: technical same-pair-calendar 2026-12-15 owner (SAME-PAIR-CALENDAR): display of class_reschedule_free; no configurable value.
+  // ALL-PAIRS-GRID (owner 2026-12-15: the Add to batch grid "should be view" in the Reschedule drawer): every room and trainer of the course
+  // (its own first, then the course's confirmed ones: batch_backup_candidates) as rows, Morning / Afternoon / Evening x Mon-Sun: ✓ free
+  // (class_reschedule_free lists who is free then), ✕ busy; tap a ✓ to move the class there with that room or trainer.
+  // rule-policy: technical all-pairs-grid 2026-12-15 owner (ALL-PAIRS-GRID): display of class_reschedule_free; the save's own checks decide; no configurable value.
+  const [cands, setCands] = useState<{ trainers: { id: string; name: string }[]; rooms: { id: string; name: string }[] }>({ trainers: [], rooms: [] });
+  useEffect(() => { let on = true;
+    void supabase.rpc("batch_backup_candidates", { p_batch: batch.id }).then(({ data, error: e }) => { if (!on || e) return;
+      const x = (data ?? {}) as { trainers?: { id: string; name: string }[]; rooms?: { id: string; name: string }[] }; setCands({ trainers: x.trainers ?? [], rooms: x.rooms ?? [] }); });
+    return () => { on = false; }; }, [batch.id]);
+  type GRow = { k: "r" | "t"; id: string; name: string; own: boolean };
+  const gRows = useMemo(() => {
+    const mk = (k: "r" | "t", ownId: string, ownName: string | null, list: { id: string; name: string }[]): GRow[] =>
+      [...(ownId ? [{ k, id: ownId, name: ownName ?? (k === "r" ? "Its room" : "Its trainer"), own: true }] : []), ...list.filter((x) => x.id !== ownId).map((x) => ({ k, id: x.id, name: x.name, own: false }))];
+    return { r: mk("r", own.room, cls.room, cands.rooms), t: mk("t", own.trainer, cls.trainer, cands.trainers) };
+  }, [own.room, own.trainer, cls.room, cls.trainer, cands]);
+  const freeIn = (x: { rooms: string[]; trainers: string[] }, row: GRow) => (row.k === "r" ? x.rooms : x.trainers).includes(row.id);
+  // the other side of a pick: its own when free, else the one already picked when free, else the course's first free one, else anyone free
+  const otherOf = (k: "r" | "t", ids: string[]) => { const ownId = k === "r" ? own.room : own.trainer, cur = k === "r" ? room : trainer;
+    if (ownId && ids.includes(ownId)) return ownId; if (cur && ids.includes(cur)) return cur;
+    return gRows[k].find((g) => ids.includes(g.id))?.id ?? ids[0] ?? ""; };
   const ownOk = (x: FreeSlot) => (!own.room || x.rooms.includes(own.room)) && (!own.trainer || x.trainers.includes(own.trainer));
   const [other, setOther] = useState(false);
-  const pickBlock = (d: string, x: FreeSlot) => { setDate(d); setStart(x.start); setEnd(x.end);
-    const ok = ownOk(x); setOther(!ok);
-    setRoom(ok ? own.room : x.rooms.includes(room) ? room : x.rooms[0] ?? ""); setTrainer(ok ? own.trainer : x.trainers.includes(trainer) ? trainer : x.trainers[0] ?? ""); };
+  const pickBlock = (d: string, x: FreeSlot, row?: GRow) => { setDate(d); setStart(x.start); setEnd(x.end);
+    const r = row?.k === "r" ? row.id : otherOf("r", x.rooms), t = row?.k === "t" ? row.id : otherOf("t", x.trainers);
+    setRoom(r); setTrainer(t); setOther(false); };
   // weekly: per weekday and block, the dates free (a start free on that date) out of that weekday's dates in the window
   const wdDates = useMemo(() => { const m = new Map<number, string[]>();
     for (let d = q.from; d <= q.to; d = addDays(d, 1)) { const k = isoDow(d); m.set(k, [...(m.get(k) ?? []), d]); } return m;
@@ -174,10 +194,11 @@ export function RescheduleDrawer({ batch, cls, scope: scope0, date0, rooms, staf
   // a weekday + block from this class on: the block's start on every date of that weekday read, the rooms / trainers free on all of them
   const weeklyAt = (w: number, b: number) => { const l = (slots ?? []).filter((x) => isoDow(x.date.slice(0, 10)) === w && blkOfT(x.start) === b && x.date.slice(0, 10) >= own.date);
     if (!l.length) return null;
-    return { start: l[0].start, end: l[0].end, weeks: l.length, all: (wdDates.get(w) ?? []).length, rooms: common(l.map((x) => x.rooms)), trainers: common(l.map((x) => x.trainers)),
+    return { start: l[0].start, end: l[0].end, weeks: l.length, all: (wdDates.get(w) ?? []).length, rooms: common(l.map((x) => x.rooms)), trainers: common(l.map((x) => x.trainers)), list: l,
       roomWeeks: l.filter((x) => !own.room || x.rooms.includes(own.room)).length, trWeeks: l.filter((x) => !own.trainer || x.trainers.includes(own.trainer)).length }; };
   const wSel = wd && blk >= 0 ? weeklyAt(wd, blk) : null;
-  const pickWeekly = (s: NonNullable<ReturnType<typeof weeklyAt>>) => { setStart(s.start); setEnd(s.end); setRoom(s.rooms.includes(room) ? room : s.rooms[0] ?? ""); setTrainer(s.trainers.includes(trainer) ? trainer : s.trainers[0] ?? ""); };
+  const pickWeekly = (s: NonNullable<ReturnType<typeof weeklyAt>>, row?: GRow) => { setStart(s.start); setEnd(s.end);
+    setRoom(row?.k === "r" ? row.id : otherOf("r", s.rooms)); setTrainer(row?.k === "t" ? row.id : otherOf("t", s.trainers)); };
   const switchScope = (x: "once" | "from") => { setScope(x); setStart(own.start); setEnd(own.end); setRoom(own.room); setTrainer(own.trainer); setDate(own.date); setWd(0); setBlk(-1); setOther(false); };
   const changedOnce = scope === "once" && (date !== own.date || start !== own.start || room !== own.room || trainer !== own.trainer);
   useEffect(() => { setWarn(null); setOverride(false); setError(""); }, [scope, date, start, end, room, trainer]);
@@ -224,33 +245,38 @@ export function RescheduleDrawer({ batch, cls, scope: scope0, date0, rooms, staf
   // PAIR-GRID (owner 2026-12-15: "i m saying use this view to reschedule plz"): the Week view's layout (Room / Trainer rows x Morning /
   // Afternoon / Evening x Mon-Sun) with the class's own room and trainer: ✓ free, ✕ busy, "Now" = where it is; tap a cell to move it there.
   // rule-policy: technical pair-grid 2026-12-15 owner (PAIR-GRID): display of class_reschedule_free; no configurable value.
-  type PCell = { out: boolean; any: boolean; roomOk: boolean; trOk: boolean; on: boolean; now: boolean; rSub?: string; tSub?: string; title: string };
-  const pairGrid = (head: (w: number) => ReactNode, cellOf: (w: number, b: number) => PCell, onCell: (w: number, b: number) => void) => {
-    const rows: { k: "r" | "t"; bar: string; name: string }[] = [{ k: "r", bar: "Room", name: cls.room ?? "No room" }, { k: "t", bar: "Trainer", name: cls.trainer ?? "No trainer" }];
-    return <table className="w-full min-w-[520px] table-fixed border-separate border-spacing-0 text-xs">
-      <colgroup><col className="w-20" /><col className="w-16" />{[1, 2, 3, 4, 5, 6, 7].map((w) => <col key={w} />)}</colgroup>
+  type PCell = { out: boolean; any: boolean; ok: boolean; part?: boolean; on: boolean; now: boolean; sub?: string; title: string };
+  const pairGrid = (head: (w: number) => ReactNode, cellOf: (row: GRow, w: number, b: number) => PCell, onCell: (row: GRow, w: number, b: number) => void) => {
+    const group = (k: "r" | "t") => { const list = gRows[k];
+      return [<tr key={`bar${k}`}><td colSpan={9} className="pt-1.5"><span className="block rounded bg-foreground-800 px-2 py-1 font-semibold text-white">{k === "r" ? "Rooms" : "Trainers"}</span></td></tr>,
+        ...(list.length ? list.flatMap((r) => [0, 1, 2].map((b) => <tr key={`${k}${r.id}${b}`}>
+          {b === 0 ? <th rowSpan={3} className="border-b border-background-200 pr-1 text-left align-middle font-semibold text-foreground-900" title={r.name}><span className="line-clamp-2 break-words">{r.name}</span>
+            {r.own ? <span className="mt-0.5 inline-block rounded bg-primary-100 px-1 text-[10px] font-semibold text-primary-800">This class</span> : null}</th> : null}
+          <td className={`py-0.5 pr-1 text-foreground-700 ${b === 2 ? "border-b border-background-200" : ""}`}>{BLOCKS[b].label}<span className="block text-[10px] text-foreground-400">{BLOCKS[b].time}</span></td>
+          {[1, 2, 3, 4, 5, 6, 7].map((w) => { const c = cellOf(r, w, b), edge = b === 2 ? "border-b border-background-200" : "";
+            if (c.out) return <td key={w} className={`p-0.5 ${edge}`}><span className="flex h-7 items-center justify-center rounded-md bg-background-50 text-foreground-200">·</span></td>;
+            if (c.now && !c.on) return <td key={w} className={`p-0.5 ${edge}`}><span title={`${c.title}: its class now`} className="flex h-7 items-center justify-center rounded-md bg-foreground-700 text-[11px] font-bold text-white">Now</span></td>;
+            if (!c.any) return <td key={w} className={`p-0.5 ${edge}`}><span title={`${c.title}: not available`} className="flex h-7 items-center justify-center rounded-md bg-background-100 text-foreground-300"><i className="ri-close-line" aria-hidden="true" /></span></td>;
+            if (!c.ok && !c.part) return <td key={w} className={`p-0.5 ${edge}`}><span title={`${c.title}: ${r.name} busy`} className="flex h-7 items-center justify-center rounded-md bg-red-500 text-white"><i className="ri-close-line text-sm" aria-hidden="true" /></span></td>;
+            return <td key={w} className={`p-0.5 ${edge}`}><button type="button" aria-pressed={c.on} onClick={() => onCell(r, w, b)} data-testid="bd-pair-cell"
+              title={`${c.title}: ${r.name} ${c.ok ? "free" : `free ${c.sub ?? "some weeks"}`}`}
+              className={`flex h-7 w-full items-center justify-center gap-0.5 rounded-md text-[11px] font-bold text-white ${c.on ? "bg-primary-600 ring-2 ring-primary-300" : c.ok ? "bg-emerald-600 hover:bg-emerald-700" : "bg-amber-500 hover:bg-amber-600"}`}>
+              <i className={c.on ? "ri-checkbox-circle-fill text-sm" : "ri-check-line text-sm"} aria-hidden="true" />{c.sub && !c.ok ? <span className="text-[9px] font-normal">{c.sub}</span> : null}</button></td>; })}
+        </tr>)) : [<tr key={`none${k}`}><td colSpan={9} className="px-2 py-1 text-foreground-500">{k === "r" ? "No room is linked to this course." : "No trainer is linked to this course."}</td></tr>])]; };
+    return <table className="w-full min-w-[560px] table-fixed border-separate border-spacing-0 text-xs">
+      <colgroup><col className="w-24 sm:w-28" /><col className="w-16" />{[1, 2, 3, 4, 5, 6, 7].map((w) => <col key={w} />)}</colgroup>
       <thead><tr><th className="pb-1 text-left font-semibold text-foreground-500">Room / trainer</th><th className="pb-1 text-left font-semibold text-foreground-500">Timeslot</th>
         {[1, 2, 3, 4, 5, 6, 7].map((w) => <th key={w} className="pb-1 text-center font-semibold text-foreground-500">{head(w)}</th>)}</tr></thead>
-      <tbody>{rows.flatMap((r) => [<tr key={`bar${r.k}`}><td colSpan={9} className="pt-1.5"><span className="block rounded bg-foreground-800 px-2 py-1 font-semibold text-white">{r.bar}</span></td></tr>,
-        ...[0, 1, 2].map((b) => <tr key={`${r.k}${b}`}>
-          {b === 0 ? <th rowSpan={3} className="truncate border-b border-background-200 pr-1 text-left align-middle font-semibold text-foreground-900" title={r.name}>{r.name}</th> : null}
-          <td className={`py-0.5 pr-1 text-foreground-700 ${b === 2 ? "border-b border-background-200" : ""}`}>{BLOCKS[b].label}<span className="block text-[10px] text-foreground-400">{BLOCKS[b].time}</span></td>
-          {[1, 2, 3, 4, 5, 6, 7].map((w) => { const c = cellOf(w, b), ok = r.k === "r" ? c.roomOk : c.trOk, sub = r.k === "r" ? c.rSub : c.tSub, edge = b === 2 ? "border-b border-background-200" : "";
-            if (c.out) return <td key={w} className={`p-0.5 ${edge}`}><span className="flex h-7 items-center justify-center rounded-md bg-background-50 text-foreground-200">·</span></td>;
-            if (!c.any) return <td key={w} className={`p-0.5 ${edge}`}><span title={`${c.title}: not available`} className="flex h-7 items-center justify-center rounded-md bg-background-100 text-red-300"><i className="ri-close-line" aria-hidden="true" /></span></td>;
-            return <td key={w} className={`p-0.5 ${edge}`}><button type="button" aria-pressed={c.on} onClick={() => onCell(w, b)} data-testid="bd-pair-cell"
-              title={`${c.title}: ${r.name} ${ok ? "free" : "busy"}${c.now ? " (its class now)" : ""}`}
-              className={`flex h-7 w-full items-center justify-center gap-0.5 rounded-md text-[11px] font-bold ${c.on ? "bg-primary-600 text-white ring-2 ring-primary-300" : c.now ? "bg-foreground-700 text-white" : ok ? "bg-emerald-600 text-white hover:bg-emerald-700" : "bg-red-100 text-red-700 hover:bg-red-200"}`}>
-              {c.now && !c.on ? "Now" : <i className={ok ? "ri-check-line text-sm" : "ri-close-line text-sm"} aria-hidden="true" />}{sub ? <span className="text-[9px] font-normal">{sub}</span> : null}</button></td>; })}
-        </tr>)])}</tbody>
+      <tbody>{group("r")}{group("t")}</tbody>
     </table>; };
-  const onceCell = (w: number, b: number): PCell => { const d = addDays(week, w - 1), x = (byDate.get(d) ?? []).find((y) => blkOfT(y.start) === b);
-    return { out: !inWin(d), any: !!x, roomOk: !!x && (!own.room || x.rooms.includes(own.room)), trOk: !!x && (!own.trainer || x.trainers.includes(own.trainer)),
-      on: d === date && !!x && x.start === start && changedOnce, now: d === own.date && blkOfT(own.start) === b, title: `${fmt(d)} ${BLK_NAMES[b]}` }; };
-  const weeklyCell = (w: number, b: number): PCell => { const x = weeklyAt(w, b);
-    return { out: false, any: !!x, roomOk: !!x && x.roomWeeks === x.all, trOk: !!x && x.trWeeks === x.all, on: wd === w && blk === b,
-      now: isoDow(own.date) === w && blkOfT(own.start) === b, rSub: x ? `${x.roomWeeks}/${x.all}` : undefined, tSub: x ? `${x.trWeeks}/${x.all}` : undefined, title: `Every ${DAYS[w]} ${BLK_NAMES[b]}` }; };
-  return <Modal open title="Reschedule" width="max-w-xl" onClose={onClose} footer={<div className="flex flex-wrap justify-end gap-2">
+  const picked = (row: GRow) => (row.k === "r" ? room : trainer) === row.id;
+  const onceCell = (row: GRow, w: number, b: number): PCell => { const d = addDays(week, w - 1), x = (byDate.get(d) ?? []).find((y) => blkOfT(y.start) === b);
+    return { out: !inWin(d), any: !!x, ok: !!x && freeIn(x, row), on: changedOnce && d === date && !!x && x.start === start && picked(row),
+      now: row.own && d === own.date && blkOfT(own.start) === b, title: `${fmt(d)} ${BLK_NAMES[b]}` }; };
+  const weeklyCell = (row: GRow, w: number, b: number): PCell => { const x = weeklyAt(w, b), n = x ? x.list.filter((y) => freeIn(y, row)).length : 0;
+    return { out: false, any: !!x, ok: !!x && n === x.all, part: n > 0, on: wd === w && blk === b && picked(row),
+      now: row.own && isoDow(own.date) === w && blkOfT(own.start) === b && !(wd === w && blk === b), sub: x ? `${n}/${x.all}` : undefined, title: `Every ${DAYS[w]} ${BLK_NAMES[b]}` }; };
+  return <Modal open title="Reschedule" width="max-w-3xl" onClose={onClose} footer={<div className="flex flex-wrap justify-end gap-2">
     <button type="button" className={btn} onClick={onClose}>Cancel</button>
     <button type="button" className={primary} disabled={!canSave} onClick={() => void save()} data-testid="bd-resched-save">{busy ? "Saving…" : "Save"}</button></div>}>
     <div className="space-y-3 text-sm" data-testid="bd-resched">
@@ -264,8 +290,8 @@ export function RescheduleDrawer({ batch, cls, scope: scope0, date0, rooms, staf
             <b className="text-sm text-foreground-900">Week of {fmt(week)}</b>
             <button type="button" className={btn} aria-label="Next week" disabled={week >= mondayOf(win.to)} onClick={() => setWeek(addDays(week, 7))}><i className="ri-arrow-right-s-line" aria-hidden="true" /></button></div>
           {pairGrid((w) => <>{DAYS[w]}<span className="block text-[10px] font-normal">{short(addDays(week, w - 1))}</span></>, onceCell,
-            (w, b) => { const d = addDays(week, w - 1), x = (byDate.get(d) ?? []).find((y) => blkOfT(y.start) === b); if (x) pickBlock(d, x); })}
-          <p className="mt-1 text-[11px] text-foreground-600">Its room and trainer: ✓ free, ✕ busy; Now = the class today. Tap a time where both are ✓ to move it there (a ✕ one lets you pick another room or trainer). Grey ✕ = not available; · = outside the unit&rsquo;s dates.</p>
+            (row, w, b) => { const d = addDays(week, w - 1), x = (byDate.get(d) ?? []).find((y) => blkOfT(y.start) === b); if (x) pickBlock(d, x, row); })}
+          <p className="mt-1 text-[11px] text-foreground-600">Every room and trainer of the course: green ✓ free, red ✕ busy, Now = where the class is. Tap a ✓ to move the class there with that room or trainer (the other one stays its own when free). Grey ✕ = nothing free then; · = outside the unit&rsquo;s dates.</p>
         </div>
         {!slots.length ? <p className="text-xs text-amber-800">Nothing free this week within the unit&rsquo;s dates: try another week.</p> : null}
         {changedOnce && slot ? <>
@@ -279,9 +305,8 @@ export function RescheduleDrawer({ batch, cls, scope: scope0, date0, rooms, staf
         </> : slots.length ? <p className="text-xs text-foreground-500">Tap a ✓ time to move the class there.</p> : null}
       </> : <>
         <div className="overflow-x-auto rounded-lg border border-background-200 bg-white p-2" data-testid="bd-pair-weekly">
-          {pairGrid((w) => DAYS[w], weeklyCell, (w, b) => { const x = weeklyAt(w, b); if (!x) return; setWd(w); setBlk(b); pickWeekly(x);
-            setOther(!(x.roomWeeks === x.all && x.trWeeks === x.all)); })}
-          <p className="mt-1 text-[11px] text-foreground-600">Every week from {dayShort(cls.date)}: its room and trainer free in n of the weeks read (✓ = every week). Tap a time to move its weekly class there.</p>
+          {pairGrid((w) => DAYS[w], weeklyCell, (row, w, b) => { const x = weeklyAt(w, b); if (!x) return; setWd(w); setBlk(b); pickWeekly(x, row); setOther(false); })}
+          <p className="mt-1 text-[11px] text-foreground-600">Every week from {dayShort(cls.date)}: green ✓ = free every week, amber n/m = free only in n of the m weeks, red ✕ = busy. Tap one to move its weekly class there with that room or trainer.</p>
         </div>
         {wSel ? <p className="rounded-md bg-primary-50 px-2.5 py-1.5 text-xs text-primary-950">Every {DAYS[isoDow(own.date)]} {clk(own.start)} <i className="ri-arrow-right-line mx-1" aria-hidden="true" /><b>every {DAYS[wd]} {clk(start)}–{clk(end)}</b> · {nameOf(staff, trainer)} · {nameOf(rooms, room)}</p> : <p className="text-xs text-foreground-500">Tap a ✓ time.</p>}
         {wSel ? (other ? <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">{picks("Trainer", staff, wSel.trainers, trainer, setTrainer)}{picks("Room", rooms, wSel.rooms, room, setRoom)}</div>

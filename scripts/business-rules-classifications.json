@@ -11283,5 +11283,13 @@
       "433532cf3d47745409b808af44afe4aa81efcfa18cfcbd9abea19dcbe08ebf1c",
       "9b8ff20edf8795338e86ca8e06a7f3988a10e6dd647b36efe252cbc249076dda"
     ]
+  },
+  {
+    "type": "technical",
+    "id": "easy-change",
+    "reason": "EASY-CHANGE: see the rule-policy note above the line",
+    "fingerprints": [
+      "12015c005a96a2ec4dfa70e184e769e4c8e194155cd108064be0202ec40af6ca"
+    ]
   }
 ]

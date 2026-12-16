@@ -696,7 +696,8 @@ export default function CohortsPage({ focusBatch, embedded }: { focusBatch?: str
               {/* BATCH-DELETE-ALWAYS (owner 2026-12-15: "allow me to delete batch too"): the bin is on every batch; with students in it, it is greyed
                   and says why (the database keeps a batch with students, placements or attendance); otherwise a drawer confirms first. */}
               {/* // rule-policy: technical batch-delete-always 2026-12-15 owner (BATCH-DELETE-ALWAYS): cohort_delete decides; no configurable value. */}
-              {canManage ? <button type="button" disabled={!!studentsOf(c)} title={studentsOf(c) ? `${studentsOf(c)} student${studentsOf(c) === 1 ? " is" : "s are"} in this batch (booked or enrolled): move or remove them first, then delete it.` : "Delete this batch"}
+              {canManage ? <button type="button" disabled={!!studentsOf(c) || (c.type === "prerequisite" && !!followers[c.id]?.length)} title={studentsOf(c) ? `${studentsOf(c)} student${studentsOf(c) === 1 ? " is" : "s are"} in this batch (booked or enrolled): move or remove them first, then delete it.`
+                  : c.type === "prerequisite" && followers[c.id]?.length ? `${followers[c.id].join(", ")} ${followers[c.id].length === 1 ? "follows" : "follow"} this PreReq batch: it feeds every Regular batch of its course and side, so it stays while they are live.` : "Delete this batch"}
                 aria-label={`Delete ${c.name || kind}`} data-testid="batch-delete-icon" onClick={() => { setDelErr(""); setDelOf({ c, kind }); }}
                 className="rounded-md p-1 text-foreground-400 hover:bg-red-50 hover:text-red-700 disabled:cursor-not-allowed disabled:opacity-40 disabled:hover:bg-transparent disabled:hover:text-foreground-400"><i className="ri-delete-bin-line" aria-hidden="true" /></button> : null}
               {/* // rule-policy: technical batch-own-calendar 2026-12-06 owner (BATCH-OWN-CALENDAR): units by cycle and the batch's own calendar; layout only, the server checks dates. */}
@@ -886,6 +887,8 @@ export default function CohortsPage({ focusBatch, embedded }: { focusBatch?: str
   // BATCH-ON-HOLD (owner, 2026-12-01: "allow activating and deactivating a batch so its resources get free when it is not in use"):
   // a batch nobody is in can be put on hold (its future classes wait, its rooms and trainers are free) and activated again.
   const [inactive, setInactive] = useState<Record<string, boolean>>({});
+  // rule-policy: technical prereq-master-runs 2026-12-16 owner (PREREQ-MASTER-RUNS): a PreReq batch is not deleted while a Regular batch follows it; the database checks it; no configurable value.
+  const [followers, setFollowers] = useState<Record<string, string[]>>({});
   // BATCH-CALENDAR-CHOICE: Regular batches that keep their own calendar
   const [ownCal, setOwnCal] = useState<Record<string, boolean>>({});
   // BATCH-OWN-STAFF (owner 2026-12-09: "CoE, VoE and all its Regular, PreReq and catch-up batches can have their own trainer and room"):
@@ -982,8 +985,12 @@ export default function CohortsPage({ focusBatch, embedded }: { focusBatch?: str
   useEffect(() => {
     if (!rowIds) { setInactive({}); return; }
     let live = true;
-    void supabase.from("intake_batches").select("id,is_active,own_calendar,room_id,default_trainer_id").in("id", rowIds.split(",")).then(({ data }) => {
-      const list = (data ?? []) as { id: string; is_active: boolean | null; own_calendar: boolean | null; room_id: string | null; default_trainer_id: string | null }[];
+    void supabase.from("intake_batches").select("id,name,cohort_type,is_active,own_calendar,room_id,default_trainer_id,prereq_batch_id,archived_at").in("id", rowIds.split(",")).then(({ data }) => {
+      const list = (data ?? []) as { id: string; name: string | null; cohort_type: string | null; is_active: boolean | null; own_calendar: boolean | null; room_id: string | null; default_trainer_id: string | null; prereq_batch_id: string | null; archived_at: string | null }[];
+      // PREREQ-MASTER-RUNS (owner 2026-12-16): the Regular batches following each PreReq batch (its delete is greyed while they are live)
+      const fol: Record<string, string[]> = {};
+      for (const x of list) if (!x.archived_at && x.cohort_type === "regular" && x.prereq_batch_id) (fol[x.prereq_batch_id] ??= []).push(x.name || "a Regular batch");
+      if (live) setFollowers(fol);
       if (live) setBatchStaff(Object.fromEntries(list.map((x) => [x.id, { room: x.room_id, trainer: x.default_trainer_id }])));
       if (live) setInactive(Object.fromEntries(list.filter((x) => x.is_active === false).map((x) => [x.id, true])));
       if (live) setOwnCal(Object.fromEntries(list.filter((x) => x.own_calendar).map((x) => [x.id, true])));

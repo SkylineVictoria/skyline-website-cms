@@ -11,6 +11,9 @@
 // batch so student dont find any problem"): one Create batch with the type picked first; a PreReq batch names the Regular batch it feeds (an
 // existing one or a new one made with it); Catch-up opens the catch-up form. A batch made here starts deactivated.
 // rule-policy: technical regular-with-prereq 2026-12-15 owner (REGULAR-WITH-PREREQ): hand-made Regular / PreReq batches; no configurable value.
+// PREREQ-MASTER-RUNS (owner 2026-12-16: "one PreReq batch per course + side, following the same master ... it feeds every Regular batch on that
+// master"): a new Regular batch is linked to the side's PreReq batch by the database (no pick); a second PreReq batch for the side is greyed out.
+// rule-policy: technical prereq-master-runs 2026-12-16 owner (PREREQ-MASTER-RUNS): one PreReq batch per course and side; the database checks it; no configurable value.
 import { useEffect, useState } from "react";
 import { Modal } from "@/pages/admin/components/ui";
 import { supabase } from "@/pages/admin/lib/supabase";
@@ -79,7 +82,7 @@ const miniOf = (w: WeekRow[]): MiniRow[] => w.map((r) => ({ wd: r.weekday, start
 
 export default function NewBatchPanel({ spec, tag, onClose, onMade }: { spec: NewBatchSpec; tag: React.ReactNode; onClose: () => void; onMade: (text: string) => void }) {
   const { groupId, courseId, cal, nextName, nextPreName, nextCuName, first, starts, beside, hasPrereq, preBatches, preFrom, regBatches } = spec;
-  const [kind, setKind] = useState(spec.kind);
+  const [kind, setKind] = useState(spec.kind === "prereq" && hasPrereq && preBatches.length > 0 ? "regular" : spec.kind); // PREREQ-MASTER-RUNS: the side has its PreReq batch
   const isReg = kind === "regular";
   // CATCH-UP-CREATE (owner 2026-12-15: "catchup batch should not allow unit selection nor fix end date and follow same view as other"):
   // a Catch-up batch is only its class times, trainer and room; each student's missed unit is added to it later.
@@ -103,7 +106,9 @@ export default function NewBatchPanel({ spec, tag, onClose, onMade }: { spec: Ne
   const short = isCU ? (week.length ? "" : "Pick at least one class time") : weekShort(mainWeek, isReg ? regHours : preHours);
   const noStaff = mainWeek.some((w) => !w.roomId || !w.trainerId);
 
-  const needPre = isReg && hasPrereq;
+  const needPre = false; // PREREQ-MASTER-RUNS: the side's PreReq batch is linked by the database
+  const sidePre = preBatches[0]?.name ?? "";
+  const preTaken = hasPrereq && preBatches.length > 0;
 
   const why = needPre && !pre ? "Pick its PreReq batch" : kind === "prereq" && !reg ? "Pick the Regular batch it feeds" : isReg && first && !start ? "Pick the start date"
     : short || (noStaff ? "Pick a trainer and a room for every class" : "");
@@ -119,7 +124,7 @@ export default function NewBatchPanel({ spec, tag, onClose, onMade }: { spec: Ne
     const out = (r.data ?? {}) as { name?: string; regularName?: string };
     const name = out.name ?? ownName;
     if (isCU) { onMade(`${name} was made with its class times, trainer and room. Add each student's missed unit to it from its card. It is deactivated: activate it when it should take students.`); return; }
-    const preName = needPre ? (preBatches.find((b) => b.id === pre)?.name ?? "its PreReq batch") : "";
+    const preName = isReg && hasPrereq ? (sidePre || "the PreReq batch of this course and side") : "";
     onMade(isReg ? `${name} was made on the master calendar${preName ? `; its PreReq batch is ${preName}` : ""}. It is deactivated: activate it on its card when it should take students.`
       : `${name} was made${out.regularName ? ` for ${out.regularName}` : ""}; its classes come with each student's PreReq run. It is deactivated: activate it on its card when it should take students.`);
   };
@@ -142,11 +147,13 @@ export default function NewBatchPanel({ spec, tag, onClose, onMade }: { spec: Ne
         {/* // rule-policy: technical type-radios 2026-12-15 owner (TYPE-RADIOS): layout only; no configurable value. */}
         <div role="radiogroup" aria-label="Batch type" className="flex flex-wrap gap-x-5 gap-y-1.5 text-sm" data-testid="new-batch-type">
           {([["regular", "Regular batch"], ...(hasPrereq ? [["prereq", "PreReq batch"]] : []), ["catch_up", "Catch-up batch"]] as [string, string][]).map(([k, label]) =>
-            <label key={k} className={`flex cursor-pointer items-center gap-2 ${busy ? "cursor-not-allowed opacity-60" : ""}`}>
-              <input type="radio" name="new-batch-type" value={k} checked={kind === k} disabled={busy} className="h-4 w-4 accent-primary-600"
+            <label key={k} className={`flex items-center gap-2 ${busy || (k === "prereq" && preTaken) ? "cursor-not-allowed opacity-60" : "cursor-pointer"}`}
+              title={k === "prereq" && preTaken ? `This course and side already has its PreReq batch (${sidePre}): one PreReq batch feeds every Regular batch; a full run opens a parallel run in it.` : undefined}>
+              <input type="radio" name="new-batch-type" value={k} checked={kind === k} disabled={busy || (k === "prereq" && preTaken)} className="h-4 w-4 accent-primary-600"
                 onChange={() => { setKind(k as "regular" | "prereq" | "catch_up"); setWeek([]); setPreWeek([]); setError(""); }} />
               <span className={kind === k ? "font-semibold text-foreground-950" : "text-foreground-700"}>{label}</span></label>)}
         </div>
+        {hasPrereq ? <p className="mt-1 text-xs text-foreground-600" data-testid="new-batch-prereq-why"><i className="ri-links-line mr-0.5" aria-hidden="true" />This course has PreReq units: every Regular batch follows {sidePre ? <b>{sidePre}</b> : "the PreReq batch of this course and side"}, which has a PreReq run before every master unit start.</p> : null}
         <p className="mt-1 text-xs text-foreground-600"><i className="ri-pause-circle-line mr-0.5" aria-hidden="true" />A new batch starts deactivated: activate it on its card when it should take students.</p>
       </div>
       <p className="rounded-lg border border-primary-200 bg-primary-50 px-3 py-2 text-sm text-primary-950">

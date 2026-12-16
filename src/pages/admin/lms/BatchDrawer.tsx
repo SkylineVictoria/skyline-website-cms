@@ -447,7 +447,10 @@ export function BatchDrawerBody({ batchId, initialTab = "overview", focusClass }
       <ul className="divide-y divide-background-100 rounded-lg border border-background-200 bg-white">{b.units.map((u) => <li key={u.id} className="flex flex-wrap items-start gap-x-3 gap-y-1 px-3 py-2 text-sm" data-testid="bd-unit-row">
         <span className="min-w-0 flex-1"><span className="font-semibold text-foreground-900">{u.code}</span> <span className="break-words text-foreground-600">{u.name}</span>
           <span className="block text-xs text-foreground-600">{fmt(u.start)} – {fmt(u.end)} · {u.students} student{u.students === 1 ? "" : "s"} · {u.classes} class{u.classes === 1 ? "" : "es"}{u.started ? " · started" : ""}</span></span>
-        {can && !u.started ? <button type="button" className={btn} onClick={() => setDialog({ kind: "unit", unit: u })} data-testid="bd-unit-move">Move</button> : null}
+        {/* // rule-policy: technical prereq-master-runs 2026-12-16 owner (PREREQ-MASTER-RUNS): Regular and PreReq unit dates come from the master calendar only; the database checks it; no configurable value. */}
+        {can && !u.started ? (b.type === "regular" || b.type === "prerequisite")
+          ? <button type="button" className={btn} disabled title="Unit dates follow the master calendar of this course and side: move the unit on the master calendar (every batch on it and its PreReq runs move with it)." data-testid="bd-unit-move">Move</button>
+          : <button type="button" className={btn} onClick={() => setDialog({ kind: "unit", unit: u })} data-testid="bd-unit-move">Move</button> : null}
       </li>)}</ul>
       <p className="text-xs text-foreground-500">Moving a unit shifts the blocks after it by the same days. A unit that has started stays (its attendance is kept with its classes).</p>
     </section> : null}

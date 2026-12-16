@@ -15,6 +15,7 @@ Sources: ncver.edu.au release 8.1 page and VET Information Standard pages (check
 mark anything not verified against the official text as "to verify".
 
 Holiday backup scheduling (20261214250000) changes class sessions and logs each cancellation or booking. It preserves attendance and the locked reporting periods enforced by `avetmiss_period_locked`. Unit dates, activity dates and NAT fields stay as recorded. Editing the saved backup rule (20261215020000) applies the same controls to existing future holiday weeks and keeps bookings with attendance.
+Class checks once (20261216233000, CLASS-CHECKS-ONCE): while classes are laid, the NAT00120 location of the affected students (lms_unit_students.location_id, AVM-ACT-01) is worked out once at the end of the laying instead of after every class insert, by the same avetmiss_batch_location update in the same transaction: same values, no column added or changed. 
 
 ## Register (requirement -> data -> enforcement -> test)
 Status: DONE = enforced in the database and tested; PARTIAL = enforced but not against the full official list; OPEN = not yet.

@@ -12500,5 +12500,57 @@
       "090bb2c84e06ad3724fc608cc4095912e090ad42453ab116ae74d4c1dc01ab1d",
       "91bcd964d0cc5ff75851ef8cbc719c793ff2d2609f2a645a930868eb88cd66bd"
     ]
+  },
+  {
+    "type": "technical",
+    "id": "class-checks-once",
+    "reason": "CLASS-CHECKS-ONCE (owner 2026-12-16: \"Don't create job plz but make it faster plz\"): lines copied unchanged from the hosted batch_lay_classes / prereq_run_ensure_core / prereq_batch_runs_sync; the change only defers the CoE week check and AVETMISS locations to one pass at the end of laying, same rules. No configurable value.",
+    "fingerprints": [
+      "97c06a55866b447b12f8030fbe5c81fcbe6476e976cd39c8e2da8d8bdd9a9d85",
+      "b23d10cf59a61d094bd248257ad8191280d5bd161bc3f0249c7844f3e2f36fd7",
+      "d425df7583fbe1044c25ebddf1d472def0aac84ef579ce63587eb4ff9cb07664",
+      "91a389dc78f214cd60cc782ef866241b638616bc40a41897929febca0ffc79c0",
+      "6aeb77ad135c2aeafe06b2b1d0f00568486bd26c087612573984a2fdd9934e9f",
+      "7b35e5c4c21e290a08da75421b1a37ea30397d88bbbf0024d63836bdd4dfc006",
+      "463a43a64c3271ccede5092c5d81036681826e82bcf7fd4ee7063cef7a3599b3",
+      "70cdfa789e8e8bd9866306bbfbfa47465a39c3a884a9e75f11c3909f4e2d8df3",
+      "96cc098438042f438424a2246625775f45a8fdb910fc165b2c90410b75e4aff2",
+      "d79298ebb592d4a9cf24a75d4786195515d84c91924a14331a3e869d023f4db3",
+      "9192c97533f5dc7719460fe43ea6beec4264859d58b30eb6d7f664ba25795935",
+      "73d5d4aefa4eee209ec22f51c35e7d45602b81eda28ae7dae1b6f82f017f3ec8",
+      "5109824c083f74a91e3de6787983c56f8c4530d9402c46bb25b532ff840a4496",
+      "c68eb70f2db938605da4054c8abdcba3214e4bfa774b149524aed02afa2e3df2",
+      "fed5dae832c8ac979def00dabfc003272c15851d88758d4f633f0899824bd709",
+      "f9a0d2ccb3b84cd0f8ee5aab3f51ebc27f7d8651b93465a40f537a68e6dbc389",
+      "d0fd3bee24d9428bdc9810791283939c78cf4b552f82d92219c4334244119666",
+      "2e8c397084643aca39cf8b47d1f59169ff85f7231759a531329498ed7004bdfe",
+      "1e3d128d17b303676e15abb7b013009ca8cf13495ab974dfaf7c9ebe316b1962",
+      "3ad1f5322d3059a9afa48abff4e2ca90f62a4073017d78a4c7177a2413023598",
+      "3ae835cbd84f65be39958cacd6c31b56c4f3473181fd15f2c0ad07225a1dece2",
+      "0ac85a95dc91a25b41de0554d1fa4039141d3daf000c5a4c2a5153f054f05e44",
+      "4abf3043748ab6b75df9a771831f3c79996af443b47a793c9dca46fe34e948f1",
+      "df1c6b5b89fd5dfe050d62bc807e9a9c066983454c7a8f73d9de6447872075e3",
+      "e76a6ad1cc58c1124a8c0babf6f1ea3e9912883502756ba093948f56508f639f",
+      "ed131ab8d71c606da194feac4cb63e76ee097376017439cce094c3077a07ab8f",
+      "f2a7c42995df8ceab7132d70d63688e881c2008d9aa94a39cf5d1579d440221c",
+      "657385ee7ce8761884caf03994277b7e081a81e3370e33eee90c84c4c765b8b1",
+      "c49e206eb7008bf2f9c14ab53f815d478a131197831f2c63db2f8a2fa6049ed7",
+      "6edc994984a03438c362383a8488bb066d2b6c5b367bc79b312b0f59b9c4f7a0",
+      "a224dbbd4198999e5d3c38cf170efbe353f66ea4c2d0b1009a8cbd6142d85b05",
+      "bcea987cf24f03f694150916c60f661fad9148f4a88c90e266557f37996dc3ce",
+      "6c78e9b697fdde36e5679c214beb611abd1402b7f5ccfd3ccef531901be9cca0",
+      "15afa233b1e0e963bab8bcd64526174196737ed9ec2b40601e5d62bb346a3e51",
+      "6ec625bfaa5195073cc29bc10aef0334fc93e4bf0ca070c57461b2a3327d6aa1",
+      "650fc52f844480188002b2d6025a80f92aa10538f74826e497b04a2df50400b3"
+    ]
+  },
+  {
+    "type": "technical",
+    "id": "side-load-retry",
+    "reason": "SIDE-LOAD-RETRY (owner 2026-12-16 \"Not working\"): the Create batch side loader waits 15 seconds, tries once more, then shows the error with Try again. Loading only; no configurable value.",
+    "fingerprints": [
+      "3e4084b3c4eb235ac5b58c75044bbdf1aa274b632930bd5fa3eac61e330b4e6c",
+      "0b0b2af604028a48760a6ea75330a75ce0fc7bf027766920553a2aac1d688d30"
+    ]
   }
 ]

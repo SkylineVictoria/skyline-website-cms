@@ -6,12 +6,20 @@ repeats of the same entry were kept once. New entries go at the top, under today
 
 ## 2026-12-16
 
+### CLASS-CHECKS-ONCE + SIDE-LOAD-RETRY (released: migration 20261216233000 applied to hosted with history row, frontend)
+- Owner: "Don't create job plz but make it faster plz"; "Yes push it live when suites pass". No job, no queue: Create batch still does everything in its own save.
+- Migration 20261216233000_class_checks_once: while classes are laid (batch_lay_classes, a PreReq run, a side's runs sync) the statement triggers class_sessions_coe_cap and class_sessions_avetmiss_location_ins note the new classes; class_checks_later_end runs the same CoE 20 h week check (same 23514 message) and the same AVETMISS location update once at the end, in the same transaction. A PreReq run's classes go in with one insert; inside a side sync the batch dates and course trainers / locations are set once; prereq_run_ensure_core skips runs that cannot serve the start. Backup slots are still checked one by one (a refused slot is skipped, next tried).
+- Hosted rolled-back probes (AUR30620): regular_batch_create 30.5 s -> ~10 s; P2 runs sync from empty 112 s -> ~30 s. Remaining: enrolment_unit_batch ~10 s in the single CoE pass (exact rule, kept).
+- SIDE-LOAD-RETRY (owner: "Not workijg", phone stuck on "Loading the PreReq batches of this side…"): prereq_side_info answers in 28 ms on hosted and no call from the phone reached the server at that time; the loader now waits 15 s, tries once more, then shows the error with Try again (greys the choice meanwhile).
+- rules-register: none (speed only: the same checks run once at the end of laying; SIDE-LOAD-RETRY is loading / display only).
+- Checks: fresh lab replay 1120 / 20261216233000; suites as the known list (continuous_enrolment 802 + 3 known, class-checks-once case added; qualification 6 / qualification_brief 12 not ok, the same with the old functions: Melbourne / UTC date boundary on the day, not this change); phase4 1085; type-check, lint, build, offline test:*, deno check 45, check-avetmiss, business rules PASS. Lab e2e: loading shown, lost answer tried twice then Try again, Try again loads.
+
 ### BATCH-LOADER + BATCH-SAVE-WAIT + OWN-PREREQ (released, frontend only)
 - Owner: "Put proper loader"; then "Error" after Make R2 on AUR30620. Hosted: regular_batch_create took 26 s and the commit-time PreReq side sync (zy_prereq_side_sync -> prereq_master_sync, both PreReq batches, ~3,350 soft run classes each to 2036) 118 s, so the gateway answered 504 while the transaction went on and committed: R2 (follows P2, 480 classes) and P2 (runs laid) exist, prereq_batch_problem none. Nothing to repair.
 - Create batch: while saving, the form is replaced by a loader card (spinner, what is being done, seconds passed); on a lost answer (504 / time-out / network) it keeps waiting and looks for the new batch every 5 s up to 5 minutes, then reports it made (or says plainly it is taking longer, check the list before making it again).
 - Change start / batch (StudentPlace), owner: "allow to change to prereqs which r running on same schedule don't show all ... if he has finish prereq he can't get prereq schedule": the PreReq page / tab names the PreReq batch the picked Regular batch follows (R1 -> P1, R2 -> P2), not the side's first; the database already joins the Regular batch's own PreReq batch (student_place_core -> prereq_side_ensure) and offers no PreReq start once the PreReq units are satisfied.
 - rules-register: OWN-PREREQ (fixedRules.ts); loader / wait: display only. No migration.
-- Open (needs a migration and the owner's go): queue the side's PreReq sync from Create batch to the system tick (lms.prereq_sync_later, as student_place does) so Make answers in seconds.
+- Open item closed by CLASS-CHECKS-ONCE (owner: "Don't create job plz but make it faster plz"): no queue; the save itself is faster.
 - Checks: type-check, lint, build, offline test:*, business rules, check-avetmiss PASS. Lab: create-batch e2e 18/18 PASS; loader e2e 3/3 PASS (loader card shown; a forced 504 after a real save keeps waiting; the batch is found and reported made, no error); intake_enrol_batches + intake_batches links as admin: R1 -> P1, R2 -> P2, R3 -> P2.
 
 ### PAIR-PAGES 2: one question per page (released, frontend only)

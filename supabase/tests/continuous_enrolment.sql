@@ -1997,6 +1997,16 @@ do $cw$ declare c text := 'zz-ce-cap'; s0 date; i uuid; iv uuid; b uuid; b2 uuid
  begin insert into public.class_sessions(intake_id, batch_id, unit_batch_id, session_date, start_time, end_time, session_type, unit_id) values (i, b2, ub, s0 + 5, '09:00', '13:00', 'theory', 'zz-cap-u'); v_e := 'saved';
  exception when others then v_e := sqlerrm; end;
  perform pg_temp.chk('coe-week-cap', 'a catch-up class past 20 h in the week is refused, naming the student', v_e like 'ZZ Cap Student would have 24 h of classes in the week of %: a CoE student has 20 h a week at most%', v_e);
+ -- CLASS-CHECKS-ONCE (20261216233000): classes being laid are noted and the same check runs once at the end, refusing with the same message
+ v_e := '';
+ declare v_lt text; begin
+  v_lt := public.class_checks_later_begin();
+  insert into public.class_sessions(intake_id, batch_id, unit_batch_id, session_date, start_time, end_time, session_type, unit_id) values (i, b2, ub, s0 + 5, '09:00', '13:00', 'theory', 'zz-cap-u');
+  v_e := 'noted ' || (select count(*) from pg_temp.lms_later_classes l where l.coe);
+  perform public.class_checks_later_end(v_lt); v_e := v_e || ' saved';
+ exception when others then v_e := v_e || ' ' || sqlerrm; end;
+ perform pg_temp.chk('class-checks-once', 'a class laid past 20 h is noted, then refused once at the end with the same message', v_e like 'noted 1 ZZ Cap Student would have 24 h of classes in the week of %: a CoE student has 20 h a week at most%', v_e);
+ perform pg_temp.chk('class-checks-once', 'after it the check is per insert again', coalesce(current_setting('lms.class_checks_later', true), '') = '');
  begin update public.class_sessions set end_time = '14:00' where unit_batch_id = ur and session_date = s0; v_e := 'saved';
  exception when others then v_e := sqlerrm; end;
  perform pg_temp.chk('coe-week-cap', 'lengthening a regular class past 20 h is refused', v_e like 'ZZ Cap Student would have 21 h%', v_e);
@@ -4493,7 +4503,9 @@ begin
  begin update public.course_voe_units set end_date = r.end_date + 1 where id = r.id; t := 'accepted';
  exception when check_violation then t := sqlerrm; end;
  perform pg_temp.chk('unit-week-guard', 'a VoE master unit running into the next week is refused', t like 'A VoE master calendar unit ends on a Sunday%', t);
- select u.id, u.start_date, b.cohort_type into r from public.intake_batch_units u join public.intake_batches b on b.id = u.batch_id where b.cohort_type in ('regular', 'prerequisite') limit 1;
+ -- a unit that runs Monday to Sunday, so only the moved start is refused (CLASS-CHECKS-ONCE: "limit 1" alone could pick a unit already ending mid-week)
+ select u.id, u.start_date, b.cohort_type into r from public.intake_batch_units u join public.intake_batches b on b.id = u.batch_id where b.cohort_type in ('regular', 'prerequisite')
+   and extract(isodow from u.start_date) = 1 and extract(isodow from u.end_date) = 7 order by u.created_at limit 1;
  begin update public.intake_batch_units set start_date = r.start_date + 2 where id = r.id; t := 'accepted';
  exception when check_violation then t := sqlerrm; end;
  perform pg_temp.chk('unit-week-guard', 'a Regular / PreReq batch unit starting mid-week is refused', r.id is null or t like 'A % batch unit starts on a Monday%', coalesce(t, 'no batch unit'));

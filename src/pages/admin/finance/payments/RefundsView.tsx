@@ -10,6 +10,7 @@ import Drawer from "@/components/ui/Drawer";
 import { Button, Field, Select, TextArea, TextInput } from "@/pages/admin/components/ui";
 import { paymentsAction } from "@/lib/signingApi";
 import { centsToDollars, financeRpc } from "@/lib/financeAdmin";
+import { supabase } from "@/pages/admin/lib/supabase";
 import { centsInput, day, errorText, statusOf, toCents, todayIso, useLoad, useOpenItem, when, whyNot, type ApprovalStep, type RoleState, type Tone } from "./model";
 import { ApprovalTrail, CommentAction, Details, Empty, ErrorBox, MoneyInput, Pill, QualificationPicker, Section, StudentLink, Table, rowClass, type PickedQualification } from "./shared";
 
@@ -19,12 +20,19 @@ interface RefundTx { id: string; paymentId: string; receiptNumber: string | null
 interface Refund { id: string; number: string; studentId: string; studentName: string; studentNumber: string | null; enrolmentId: string; courseCode: string | null; source: string;
   ticketId: string | null; requestedCents: number | null; reason: string; status: string; assessedCents: number | null; assessmentNote: string | null; assessedBy: string | null;
   assessedAt: string | null; approvedCents: number | null; approvedAt: string | null; deadlineOn: string | null; late: boolean; completedAt: string | null; createdAt: string;
-  executedCents: number; refundableCents: number; creditCents: number; transactions: RefundTx[]; payments: RefundPayment[]; approvals: ApprovalStep[] }
+  executedCents: number; refundableCents: number; creditCents: number; transactions: RefundTx[]; payments: RefundPayment[]; approvals: ApprovalStep[];
+  // REFUND-RULES (owner 2026-12-16): the calculation stored with the request, the RTO Manager's change and its reason, how the student asked to be paid
+  stage?: string | null; suggestedCents?: number | null; paidCents?: number | null; keptCents?: number | null; ruleText?: string | null; adjustReason?: string | null;
+  refundMethod?: "card" | "bank" | null; bankHint?: string | null; breakdown?: { otherOpenCents?: number; inductedOn?: string | null; startDate?: string | null; withdrawnOn?: string | null } | null;
+  refundLog?: { action: string; reason: string | null; by: string | null; at: string }[] }
+const STAGE: Record<string, string> = { before_induction: "Before the induction", induction_not_started: "Induction done, course not started", after_start: "Course started" };
+interface Payout { method: "card" | "bank" | null; bank?: Record<string, string | null> | null; bankHint?: string | null; reason?: string | null; signedName?: string | null; signedAt?: string | null; signature?: string | null }
 
 const R_STATUS: Record<string, { label: string; tone: Tone }> = { requested: { label: "To assess · RTO Manager", tone: "warn" }, returned: { label: "Returned to the RTO Manager", tone: "accent" },
   pending_ceo: { label: "Waiting for the CEO", tone: "warn" }, approved: { label: "Approved · to pay", tone: "primary" }, completed: { label: "Paid", tone: "success" },
   rejected: { label: "Rejected", tone: "secondary" }, cancelled: { label: "Cancelled", tone: "muted" } };
 const rf = <T,>(action: string, data: Record<string, unknown> = {}) => financeRpc<T>("finance_refund_admin", action, data);
+const financeRpcPlain = async <T,>(fn: string, args: Record<string, unknown>): Promise<T> => { const r = await supabase.rpc(fn, args); if (r.error) throw new Error(r.error.message); return r.data as T; };
 
 export default function RefundsView({ roles }: { roles: RoleState }) {
   const [open, setOpen] = useOpenItem();
@@ -96,6 +104,8 @@ export function RefundPanel({ id, roles, onChanged }: { id: string; roles: RoleS
       ["Assessed", r.assessedAt ? `${centsToDollars(r.assessedCents)} · ${when(r.assessedAt)} by ${r.assessedBy ?? "—"}` : "—"], ["Assessment", r.assessmentNote ?? "—"],
       ["Approved", r.approvedAt ? `${centsToDollars(r.approvedCents)} · ${when(r.approvedAt)}` : "—"], ["Pay by", day(r.deadlineOn)],
       ["Paid", `${centsToDollars(r.executedCents)}${r.completedAt ? ` · completed ${when(r.completedAt)}` : ""}`]]} />
+    {r.stage ? <Calculation refund={r} /> : null}
+    {r.refundMethod ? <PayoutDetails refund={r} roles={roles} /> : null}
     {["requested", "returned"].includes(r.status) ? <div className="flex flex-wrap gap-2">
       <AssessRefund refund={r} roles={roles} onDone={changed} />
       <CommentAction label="Reject" prompt="Reason (required, kept on the refund)" disabledWhy={rtoCeoWhy} onRun={async (note) => changed(await rf<Refund>("reject", { id: r.id, note }))} />
@@ -110,12 +120,45 @@ export function RefundPanel({ id, roles, onChanged }: { id: string; roles: RoleS
   </div>;
 }
 
+/** REFUND-RULES: what the student paid, what SLIT keeps by the rule of the stage and the refund calculated (stored when the request was made). */
+function Calculation({ refund: r }: { refund: Refund }) {
+  return <Section title="Calculated refund">
+    <div data-testid="refund-calculation"><Details items={[["Stage", STAGE[r.stage ?? ""] ?? "—"], ["Paid (payments ledger)", centsToDollars(r.paidCents ?? 0)], ["Kept by SLIT", centsToDollars(r.keptCents ?? 0)],
+      ...(r.breakdown?.otherOpenCents ? [["Other open refunds", centsToDollars(r.breakdown.otherOpenCents)] as [string, string]] : []),
+      ["Calculated refund", r.stage === "after_start" ? "Not calculated: assess under the Fee Refund Policy" : centsToDollars(r.suggestedCents ?? 0)], ["Rule", r.ruleText ?? "—"],
+      ...(r.adjustReason ? [["Changed by the RTO Manager", r.adjustReason] as [string, string]] : [])]} /></div>
+    {r.refundLog?.length ? <ul className="mt-2 space-y-0.5 text-xs text-foreground-600" data-testid="refund-log">{r.refundLog.map((l, i) => <li key={i}>
+      {when(l.at)} · {l.by ?? "—"} · {l.action === "calculated" ? "calculated" : l.action === "adjusted" ? "amount changed" : "refund form sent"}{l.reason ? `: ${l.reason}` : ""}</li>)}</ul> : null}
+  </Section>;
+}
+
+/** How the student asked to be paid (their refund form); the bank details are shown to the RTO Manager, CEO and Accountant on request. */
+function PayoutDetails({ refund: r, roles }: { refund: Refund; roles: RoleState }) {
+  const [payout, setPayout] = useState<Payout | null>(null); const [error, setError] = useState("");
+  const why = whyNot(roles, roles.accountant || roles.ceo || roles.rto, "RTO Manager, CEO or Accountant");
+  const show = async () => { try { setPayout(await financeRpcPlain<Payout>("finance_refund_payout", { p_refund: r.id })); } catch (e) { setError(errorText(e, "The bank details could not be read.")); } };
+  return <Section title="How the student asked to be paid">
+    <p className="text-sm" data-testid="refund-method">{r.refundMethod === "card" ? "Back to the card they paid with (Stripe)." : `Bank transfer · ${r.bankHint ?? ""}`}</p>
+    {r.refundMethod === "bank" && !payout ? <Button size="sm" variant="outline" disabled={Boolean(why)} title={why ?? undefined} onClick={() => void show()} data-testid="refund-show-bank">Show the bank details</Button> : null}
+    {payout?.bank ? <Details items={Object.entries({ "Account name": payout.bank.accountName, "Bank": payout.bank.bankName, "BSB": payout.bank.bsb, "Account number": payout.bank.accountNumber,
+      "IBAN": payout.bank.iban, "SWIFT": payout.bank.swift, "Bank address": payout.bank.bankAddress }).filter(([, v]) => v).map(([k, v]) => [k, String(v)] as [string, string])} /> : null}
+    {payout?.signature ? <p className="mt-2 text-xs text-foreground-600">Signed by {payout.signedName} · {when(payout.signedAt ?? "")}<img src={payout.signature} alt="Student signature" className="mt-1 h-12" /></p> : null}
+    <ErrorBox text={error} />
+  </Section>;
+}
+
 function AssessRefund({ refund, roles, onDone }: { refund: Refund; roles: RoleState; onDone: (r: Refund) => void }) {
-  const [amount, setAmount] = useState(centsInput(refund.assessedCents ?? refund.requestedCents));
+  // REFUND-RULES: the calculated amount pre-filled; another amount needs a reason (kept on the refund and in its log)
+  const calculated = refund.stage && refund.stage !== "after_start" && refund.suggestedCents ? refund.suggestedCents : null;
+  const [amount, setAmount] = useState(centsInput(refund.assessedCents ?? calculated ?? refund.requestedCents));
+  const [adjust, setAdjust] = useState("");
+  const changed = refund.suggestedCents != null && (toCents(amount) ?? 0) !== refund.suggestedCents;
   const why = whyNot(roles, roles.rto, "RTO Manager");
   return <CommentAction label="Assess and send to the CEO" variant="primary" prompt="Assessment (required)" disabledWhy={why}
-    extra={<Field label="Amount to refund" required hint={`Refundable now: ${centsToDollars(refund.refundableCents)}`}><MoneyInput value={amount} onChange={setAmount} /></Field>}
-    onRun={async (note) => onDone(await rf<Refund>("assess", { id: refund.id, amountCents: String(toCents(amount) ?? ""), note }))} />;
+    extra={<><Field label="Amount to refund" required hint={`Calculated: ${refund.stage === "after_start" ? "not calculated" : centsToDollars(refund.suggestedCents ?? 0)} · refundable now: ${centsToDollars(refund.refundableCents)}`}>
+      <MoneyInput value={amount} onChange={setAmount} /></Field>
+      {changed ? <Field label="Why a different amount (required, logged)" required><TextArea rows={2} value={adjust} onChange={(e) => setAdjust(e.target.value)} data-testid="refund-adjust-reason" /></Field> : null}</>}
+    onRun={async (note) => onDone(await rf<Refund>("assess", { id: refund.id, amountCents: String(toCents(amount) ?? ""), note, adjustReason: changed ? adjust : "" }))} />;
 }
 
 /** The Accountant pays an approved refund: back to the card (Stripe, through the payments function) or a recorded electronic transfer. */

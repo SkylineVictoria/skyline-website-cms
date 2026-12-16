@@ -3002,7 +3002,9 @@ begin
   set constraints class_sessions_need_student immediate; t := 'accepted';
  exception when others then t := sqlerrm; end;
  set constraints class_sessions_need_student deferred; perform set_config('lms.master_sync', '', true);
- perform pg_temp.chk('student-holds-resources', 'a class of a batch with no student cannot be given a trainer', t like 'This batch has no student%', t);
+ -- ROLL-FORWARD-EMPTY-SOURCE (20261216130000): bM is kept only for its copy, so its class is soft and the trainer is stripped instead of refused
+ perform pg_temp.chk('student-holds-resources', 'a class of a batch with no student cannot be given a trainer',
+  t like 'This batch has no student%' or (t = 'accepted' and (select c.trainer_id is null and c.soft from public.class_sessions c where c.id = v_cls)), t);
  begin
   insert into public.batch_week_times(batch_id, weekday, place, start_time, end_time, room_id) values (bM, 3, 1, '15:00', '17:00', v_r3);
   set constraints batch_week_times_need_student immediate; t := 'accepted';
@@ -4944,6 +4946,41 @@ begin
                where b.group_id = g and b.cohort_type = 'regular' and bs.archived_at is null and bs.enrolment_id = (s->>'enrolmentId')::uuid),
   t || ' starts ' || coalesce(o::text, '-'));
 end $spf$;
+
+-- ROLL-FORWARD-EMPTY-SOURCE (2026-12-16, 20261216130000): a Regular source batch with no student, kept for its copy (parallel_of) that has
+-- the student, still gets its classes laid, but without room or trainer (the no-student guard refused the placement at commit before).
+do $rfe$
+declare v_today date := public.course_intake_today(); c text := 'zz-ce-rf'; v_loc uuid; v_r uuid; v_tr uuid; ii uuid; g uuid; t1 date; cb uuid; pb uuid; n integer; t text;
+begin
+ insert into public.cms_courses(id, slug, delivery_mode_identifier, predominant_delivery_mode) values (c, c, 'YNN', 'I');
+ insert into public.cms_course_units(id, course_id, code, name, slit_hours, field_of_education_code, vet_flag) values ('zz-ce-rf-1', c, 'ZZRF1', 'RF one', 40, '080301', true);
+ insert into public.locations(name, kind, address, suburb, postcode, state_code, avetmiss_location_id) values ('ZZ RF campus', 'theory', '1 Test St', 'Melbourne', '3000', '02', 'ZZRF1') returning id into v_loc;
+ insert into public.classrooms(name, location_id, capacity) values ('ZZ RF room', v_loc, 30) returning id into v_r;
+ insert into hr.staff_profiles(first_name, last_name, email, status) values ('ZZ', 'RF Trainer', 'zz.rf.tr@example.test', 'active') returning id into v_tr;
+ t1 := v_today + 42 + ((1 - extract(isodow from v_today + 42)::int + 7) % 7);
+ insert into public.course_intakes(course_id, start_date, study_load) values (c, v_today, 'coe') returning id into ii;
+ insert into public.cohort_groups(course_id, calendar, name, start_date) values (c, 'coe', 'ZZ RF intake', v_today) returning id into g;
+ perform set_config('axcelerate.importing', 'on', true); -- the source batch's week was booked before the no-student guard (as on hosted)
+ perform set_config('lms.master_sync', 'on', true);
+ insert into public.intake_batches(intake_id, code, name, course_id, cohort_type, calendar, group_id, status, start_date, room_id, default_trainer_id)
+  values (ii, 'ZZRFC', 'ZZ RF source', c, 'regular', 'coe', g, 'planned', t1, v_r, v_tr) returning id into cb;
+ insert into public.intake_batches(intake_id, code, name, course_id, cohort_type, calendar, parallel_of, status, start_date)
+  values (ii, 'ZZRFP', 'ZZ RF copy', c, 'regular', 'coe', cb, 'planned', t1) returning id into pb;
+ insert into public.batch_week_times(batch_id, weekday, place, start_time, end_time, session_type, room_id, trainer_id)
+  select cb, d, 1, '09:00', '13:00', 'theory', v_r, v_tr from generate_series(1, 5) d;
+ insert into public.intake_batch_units(batch_id, unit_id, batch_type, course_id, start_date, end_date, capacity, cycle) values (cb, 'zz-ce-rf-1', 'regular', c, t1, t1 + 27, 10, 1);
+ delete from public.class_sessions where batch_id = cb; -- laid with the fixture (before the guard); laid again below
+ perform set_config('axcelerate.importing', '', true);
+ perform set_config('lms.master_sync', '', true);
+ begin
+  n := public.batch_lay_classes(cb, t1, false); t := 'ok';
+ exception when others then t := sqlerrm;
+ end;
+ perform pg_temp.chk('student-place', 'ROLL-FORWARD-EMPTY-SOURCE: a source batch with no student, kept for its copy, gets its classes without room or trainer',
+  t = 'ok' and exists (select 1 from public.class_sessions s where s.batch_id = cb)
+  and not exists (select 1 from public.class_sessions s where s.batch_id = cb and (s.room_id is not null or s.trainer_id is not null)),
+  t || ' / ' || coalesce((select count(*) || ' classes, ' || count(s.room_id) || ' with a room' from public.class_sessions s where s.batch_id = cb), '-'));
+end $rfe$;
 
 -- Last scenario of the suite (its first check flushes the deferred guard for every scenario above). On the PLACEMENT-DIALOG fixtures (ZZPLR follows ZZPLP): a successful placement makes the full chain; PreReq only, Regular only and a
 -- move that breaks the chain are refused when the transaction commits (the deferred guard, made immediate here); waiting_prereq never stays.

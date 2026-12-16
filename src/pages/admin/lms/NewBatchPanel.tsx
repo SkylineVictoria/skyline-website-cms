@@ -124,6 +124,18 @@ export default function NewBatchPanel({ spec, tag, onClose, onMade }: { spec: Ne
   const [week, setWeek] = useState<WeekRow[]>([]);
   const [preWeek, setPreWeek] = useState<WeekRow[]>([]);
   const [busy, setBusy] = useState(false);
+  // BATCH-LOADER (owner 2026-12-16: "Put proper loader"): while the batch is being made the form is replaced by a loader card with what is
+  // being done and the seconds passed (the save lays every class on the master calendar and can take up to a minute); the form comes back,
+  // as it was, if the save is refused.
+  // rule-policy: technical batch-loader 2026-12-16 owner (BATCH-LOADER): display only; no configurable value.
+  const [secs, setSecs] = useState(0);
+  const [slow, setSlow] = useState(false);
+  useEffect(() => {
+    if (!busy) return;
+    setSecs(0);
+    const t = window.setInterval(() => setSecs((x) => x + 1), 1000);
+    return () => window.clearInterval(t);
+  }, [busy]);
   // the popups: "main" = this batch's calendar, "pre" = the new PreReq batch made with a Regular batch, "reg" = the new Regular batch made with a PreReq batch
   const [popup, setPopup] = useState<"" | "reg" | "pre" | "main">("");
   const [error, setError] = useState("");
@@ -162,6 +174,27 @@ export default function NewBatchPanel({ spec, tag, onClose, onMade }: { spec: Ne
         p_prereq_batch: hasPrereq && pickedPre ? pickedPre.id : null, p_prereq_week: needNewPre ? weekJsonWithStaff(preWeek) : null })
       : await supabase.rpc("prereq_batch_create", { p_group: groupId, p_week: weekJsonWithStaff(preWeek), p_regular_batch: null,
         p_regular_week: needNewReg ? weekJsonWithStaff(week) : null, p_regular_start: needNewReg && first ? start : null, p_link_all: preMode === "link" });
+    // BATCH-SAVE-WAIT (owner 2026-12-16, "Error" after Make on AUR30620: the batches were made, but laying the side's PreReq runs took
+    // over two minutes and the connection gave up): when the answer is lost to a time-out, the form keeps its loader and looks for the new
+    // batch every few seconds (up to 5 minutes); once it is there it is reported as made, otherwise the time-out is said plainly.
+    // rule-policy: technical batch-save-wait 2026-12-16 owner (BATCH-LOADER): waiting only; no configurable value.
+    if (r.error && !isCU && (r.status === 504 || r.status === 0 || !r.status || /time.?out|fetch|network|gateway/i.test(`${r.error.message} ${r.error.code ?? ""}`) || r.error.code === "57014")) {
+      setSlow(true);
+      for (let i = 0; i < 60; i++) {
+        await new Promise((ok) => window.setTimeout(ok, 5000));
+        const { data } = await supabase.rpc("prereq_side_info", { p_group: groupId });
+        const d = (data ?? null) as SideInfo | null;
+        const names = [...(d?.regularBatches ?? []), ...(d?.prereqBatches ?? [])].map((b) => b.name);
+        if (names.includes(ownName)) {
+          setBusy(false); setSlow(false);
+          onMade(`${ownName} was made${paired ? ` with ${pairName.replace(/^New /, "its new ")}` : ""}. It is deactivated: activate it on its card when it should take students.`);
+          return;
+        }
+      }
+      setBusy(false); setSlow(false);
+      setError(`${ownName} is taking longer than 5 minutes to be made. It may still appear in the batch list in a few minutes; check there before making it again.`);
+      return;
+    }
     setBusy(false);
     if (r.error) { setError(friendlyDbError(r.error)); return; }
     const out = (r.data ?? {}) as { name?: string; regularName?: string; linked?: number };
@@ -305,11 +338,20 @@ export default function NewBatchPanel({ spec, tag, onClose, onMade }: { spec: Ne
     <div className="mb-3 flex flex-wrap items-center gap-2">
       {tag}<span className="font-semibold text-foreground-950">{`Create batch · ${ownName}`}</span>
       <span className="ml-auto flex gap-2">
-        <button type="button" onClick={onClose} className="rounded-md border border-background-300 bg-background-50 px-3 py-1 text-xs font-semibold text-foreground-800 hover:bg-background-100">Cancel</button>
-        {busy ? <span className="inline-flex items-center gap-1 text-xs font-semibold text-primary-700" role="status"><i className="ri-loader-4-line animate-spin" aria-hidden="true" />Making {ownName}…</span> : null}</span>
+        <button type="button" onClick={onClose} disabled={busy} className="disabled:cursor-not-allowed disabled:opacity-50 rounded-md border border-background-300 bg-background-50 px-3 py-1 text-xs font-semibold text-foreground-800 hover:bg-background-100">Cancel</button>
+</span>
     </div>
     <div className="space-y-4">
-      {pageView}
+      {busy ? <div role="status" aria-live="polite" data-testid="new-batch-saving" className="flex flex-col items-center gap-3 rounded-xl border border-primary-200 bg-primary-50 px-4 py-8 text-center">
+        <span className="h-10 w-10 animate-spin rounded-full border-4 border-primary-200 border-t-primary-600" aria-hidden="true" />
+        <p className="text-base font-semibold text-primary-950">Making {ownName}{paired ? ` and ${pairName.replace(/^New /, "its new ")}` : ""}…</p>
+        <ul className="space-y-1 text-left text-sm text-primary-900">
+          {[["Saving the class times, trainers and rooms", 0], ["Laying the classes on the master calendar", 3], ...(hasChoice ? [[isReg ? "Linking it to its PreReq batch" : "Linking it to its Regular batch", 6] as [string, number], ["Laying the PreReq runs before every master unit start", 9] as [string, number]] : [])].map(([t, at], i, all) =>
+            <li key={t as string} className="flex items-center gap-2">{i < all.length - 1 && secs > (at as number) + 2 ? <i className="ri-checkbox-circle-fill text-emerald-600" aria-hidden="true" /> : secs >= (at as number) ? <i className="ri-loader-4-line animate-spin text-primary-600" aria-hidden="true" /> : <i className="ri-checkbox-blank-circle-line text-primary-300" aria-hidden="true" />}{t}</li>)}
+        </ul>
+        {slow ? <p className="text-sm font-semibold text-primary-900" data-testid="new-batch-slow">{hasChoice ? "Still laying the PreReq runs on the master calendar" : "Still laying the classes on the master calendar"}; it will show here once it is done.</p> : null}
+        <p className="text-xs text-primary-800">{secs}s · this can take a few minutes for a long master calendar; keep this window open.</p>
+      </div> : pageView}
       {popup ? <Modal open keepOpen width="max-w-5xl" title={popupTitle} onClose={() => setPopup("")}
         footer={<div className="flex flex-wrap items-center justify-end gap-2">
           {/* AUTO-MAKE (owner 2026-12-15): Save on the calendar makes the batch at once when everything is picked; otherwise it keeps the week and the form says what is still missing. */}

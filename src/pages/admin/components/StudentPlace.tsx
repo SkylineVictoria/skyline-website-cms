@@ -37,6 +37,11 @@ export default function StudentPlace({ studentId, courseId, side, groupId, enrol
   const [batches, setBatches] = useState<RegBatch[] | null>(null);
   const [hasPrereqBatch, setHasPrereqBatch] = useState(true);
   const [preName, setPreName] = useState("");
+  // OWN-PREREQ (owner 2026-12-16: "If student is changing batch allow to change to prereqs which r running on same schedule don't show all
+  // because he has to pickup regular batch also"): the PreReq page names only the PreReq batch the picked Regular batch follows (R1 -> P1,
+  // R2 -> P2); a new Regular batch follows the side's first. A student with the PreReq done gets no PreReq start and no PreReq page.
+  // rule-policy: technical own-prereq 2026-12-16 owner (OWN-PREREQ): display only; student_place joins the Regular batch's own PreReq batch; no configurable value.
+  const [preOf, setPreOf] = useState<Record<string, string>>({});
   // REGULAR-PREREQ-PAGES (owner 2026-12-16: "regular and prereq batch should be on separate page"): page 1 is the Regular batch (batch, start,
   // its weekly time), page 2 the PreReq batch (shown only when the student has a PreReq to do), then Save.
   // rule-policy: technical regular-prereq-pages 2026-12-16 owner (REGULAR-PREREQ-PAGES): layout only; the same checks and the same save; no configurable value.
@@ -71,6 +76,13 @@ export default function StudentPlace({ studentId, courseId, side, groupId, enrol
       setBatches(regs);
       setHasPrereqBatch((d.prerequisite ?? []).length > 0);
       setPreName(((d.prerequisite ?? [])[0]?.name || (d.prerequisite ?? [])[0]?.code) ?? "");
+      const preNames = new Map((d.prerequisite ?? []).map((x) => [x.id, x.name || x.code]));
+      if (regs.length) void supabase.from("intake_batches").select("id,prereq_batch_id").in("id", regs.map((x) => x.id)).then(({ data: links }) => {
+        if (!live) return;
+        const m: Record<string, string> = {};
+        for (const x of (links ?? []) as { id: string; prereq_batch_id: string | null }[]) { const n = x.prereq_batch_id ? preNames.get(x.prereq_batch_id) : undefined; if (n) m[x.id] = n; }
+        setPreOf(m);
+      });
       setPick((cur) => (cur === "new" ? cur : regs.find((b) => b.id === cur)?.id ?? regs.find((b) => !isFull(b))?.id ?? (regs.length ? regs[0].id : "new")));
     });
     return () => { live = false; };
@@ -112,6 +124,7 @@ export default function StudentPlace({ studentId, courseId, side, groupId, enrol
     return "";
   }, [lockAt, batches, starts, chosen, picked, moving, makesRegular, regWeek, regShort]);
   const hasPrereqPage = !!chosen?.prereq;
+  const ownPre = (pick && pick !== "new" ? preOf[pick] : "") || preName;
   const why = useMemo(() => {
     if (why1) return why1;
     if (makesPrereq && (!preWeek.length || preShort)) return preShort || "Pick the PreReq batch's class time, trainer and room.";
@@ -154,7 +167,7 @@ export default function StudentPlace({ studentId, courseId, side, groupId, enrol
   const tab = (n: 1 | 2, label: string) => <button type="button" onClick={() => { if (n === 1 || !why1) setPg(n); }} disabled={busy || (n === 2 && !!why1)} aria-current={pg === n ? "step" : undefined}
     className={`flex flex-1 items-center gap-2 rounded-lg border px-3 py-2 text-left disabled:cursor-not-allowed disabled:opacity-50 ${pg === n ? (n === 1 ? "border-primary-400 bg-primary-50" : "border-violet-400 bg-violet-50") : "border-background-200 bg-white"}`} data-testid={`place-page-${n}`}>
     <span className={`grid h-6 w-6 shrink-0 place-items-center rounded-full text-xs font-bold text-white ${n === 1 ? "bg-primary-600" : "bg-violet-600"}`}>{n}</span>
-    <span className="min-w-0"><b className="block text-sm">{label}</b><span className="block truncate text-xs text-foreground-500">{n === 1 ? (picked ? picked.name || picked.code : makesRegular ? "New Regular batch" : "Pick a batch") : makesPrereq ? "New PreReq batch" : preName || "PreReq batch"}</span></span></button>;
+    <span className="min-w-0"><b className="block text-sm">{label}</b><span className="block truncate text-xs text-foreground-500">{n === 1 ? (picked ? picked.name || picked.code : makesRegular ? "New Regular batch" : "Pick a batch") : makesPrereq ? "New PreReq batch" : ownPre || "PreReq batch"}</span></span></button>;
 
   return <div className="space-y-4 text-sm" data-testid="student-place">
     {hasPrereqPage ? <div className="flex gap-2" role="navigation" aria-label="Pages">{tab(1, "Regular batch")}{tab(2, "PreReq batch")}</div> : null}
@@ -197,7 +210,7 @@ export default function StudentPlace({ studentId, courseId, side, groupId, enrol
     {hasPrereqPage && pg === 2 && chosen ? <section className="rounded-xl border border-violet-200 bg-white p-3" data-testid="place-prereq-page">
       <p className="mb-1 text-[11px] font-semibold uppercase tracking-wide text-violet-900">PreReq batch</p>
       <p className="text-xs text-foreground-700">PreReq {fmt(chosen.date)} – {fmt(chosen.prereqEnd)}{chosen.prereqUnits ? ` (${chosen.prereqUnits})` : ""}, before Regular classes from {fmt(chosen.classesFrom)}.</p>
-      {!makesPrereq ? <p className="mt-2 rounded-lg border border-violet-200 bg-violet-50 px-3 py-2 text-xs text-violet-950" data-testid="place-prereq-joins">The student joins <b>{preName || `the course's ${side === "coe" ? "CoE" : "VoE"} PreReq batch`}</b>; its classes for this run come with the student.</p> : null}
+      {!makesPrereq ? <p className="mt-2 rounded-lg border border-violet-200 bg-violet-50 px-3 py-2 text-xs text-violet-950" data-testid="place-prereq-joins">The student joins <b>{ownPre || `the course's ${side === "coe" ? "CoE" : "VoE"} PreReq batch`}</b>; its classes for this run come with the student.</p> : null}
     </section> : null}
     {makesPrereq && chosen && (!hasPrereqPage || pg === 2) ? <section className="space-y-2 rounded-xl border border-violet-200 bg-violet-50/40 p-3" data-testid="place-new-prereq">
       <p className="text-[11px] font-semibold uppercase tracking-wide text-violet-900">The course&rsquo;s {side === "coe" ? "CoE" : "VoE"} PreReq batch · weekly time (first student)</p>

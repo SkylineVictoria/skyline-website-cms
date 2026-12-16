@@ -6,6 +6,14 @@ repeats of the same entry were kept once. New entries go at the top, under today
 
 ## 2026-12-16
 
+### BATCH-LOADER + BATCH-SAVE-WAIT + OWN-PREREQ (released, frontend only)
+- Owner: "Put proper loader"; then "Error" after Make R2 on AUR30620. Hosted: regular_batch_create took 26 s and the commit-time PreReq side sync (zy_prereq_side_sync -> prereq_master_sync, both PreReq batches, ~3,350 soft run classes each to 2036) 118 s, so the gateway answered 504 while the transaction went on and committed: R2 (follows P2, 480 classes) and P2 (runs laid) exist, prereq_batch_problem none. Nothing to repair.
+- Create batch: while saving, the form is replaced by a loader card (spinner, what is being done, seconds passed); on a lost answer (504 / time-out / network) it keeps waiting and looks for the new batch every 5 s up to 5 minutes, then reports it made (or says plainly it is taking longer, check the list before making it again).
+- Change start / batch (StudentPlace), owner: "allow to change to prereqs which r running on same schedule don't show all ... if he has finish prereq he can't get prereq schedule": the PreReq page / tab names the PreReq batch the picked Regular batch follows (R1 -> P1, R2 -> P2), not the side's first; the database already joins the Regular batch's own PreReq batch (student_place_core -> prereq_side_ensure) and offers no PreReq start once the PreReq units are satisfied.
+- rules-register: OWN-PREREQ (fixedRules.ts); loader / wait: display only. No migration.
+- Open (needs a migration and the owner's go): queue the side's PreReq sync from Create batch to the system tick (lms.prereq_sync_later, as student_place does) so Make answers in seconds.
+- Checks: type-check, lint, build, offline test:*, business rules, check-avetmiss PASS. Lab: create-batch e2e 18/18 PASS; loader e2e 3/3 PASS (loader card shown; a forced 504 after a real save keeps waiting; the batch is found and reported made, no error); intake_enrol_batches + intake_batches links as admin: R1 -> P1, R2 -> P2, R3 -> P2.
+
 ### PAIR-PAGES 2: one question per page (released, frontend only)
 - Owner (screenshot of Create batch › PreReq batch, after PAIR-PAGES): "It's still same in same page" (the PreReq calendar and the Regular batch question on one page; the tab may also have been the old release: a tab does not switch while a drawer is open).
 - Create batch is now a step-by-step form: page 1 = batch type + what it follows (Regular: pick a PreReq batch or a new one) or feeds (PreReq: link or a new Regular batch), no calendar; page 2 = this batch's start and calendar (summary + Back); page 3, only when a second batch is made with it = that batch's start and calendar, page 2's times taken for every trainer and room; Make on the last page (the calendar's Save makes the batch only there). Catch-up / a course without PreReq units stays one page. Opening the form loads the newest release first (switchIfNewRelease, nothing typed yet).

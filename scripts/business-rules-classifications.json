@@ -12489,5 +12489,16 @@
       "47a3e8cc2d7cfa8a78079ada251babdd99a3ea5c88ed33ecf9c153e9508d1a0d",
       "906b166e49628d6fcbd68e8c6f32aa85733baaab50c810a95c8f1cafa22b88fe"
     ]
+  },
+  {
+    "type": "technical",
+    "id": "batch-loader",
+    "reason": "BATCH-LOADER + BATCH-SAVE-WAIT + OWN-PREREQ (owner 2026-12-16: \"Put proper loader\"; \"Error\" after Make; \"allow to change to prereqs which r running on same schedule\"): the Create batch loader card, waiting for the new batch when the answer is lost to a time-out, and the placement form naming the Regular batch's own PreReq batch. Display and waiting only; the database checks. No configurable value.",
+    "fingerprints": [
+      "70fb685f776b7ed47b4d03b6ac579661596b4b4ce0e198af91f0db247ed89d4b",
+      "13fb11568a9986e47607ef781967cc101e7811215685ec2520b73b71444042ac",
+      "090bb2c84e06ad3724fc608cc4095912e090ad42453ab116ae74d4c1dc01ab1d",
+      "91bcd964d0cc5ff75851ef8cbc719c793ff2d2609f2a645a930868eb88cd66bd"
+    ]
   }
 ]

@@ -1,5 +1,5 @@
 // INDUCTION-SESSIONS (owner 2026-12-09): the session screen for the classroom screen / projector. A large QR that opens the student
-// portal with the session and its token (a new token every 30 seconds; the database accepts the previous one for 30 seconds more), the
+// portal with the session and its token (a new token every 5 minutes since INDUCTION-COMPLETES; the previous one is accepted too), the
 // short code under it, and the live list (every 5 seconds): scanned, signing, signed. "End session" shows the review: a tick for everyone
 // who signed (on by default); staff untick anyone not present, then "Confirm all present" records each ticked student (witness = this
 // staff member) and notes the others as not present. A session closes by itself at its end time; its signed students wait on the
@@ -7,13 +7,17 @@
 // INDUCTION-DRAWER (owner 2026-12-15): the same flow runs inside Students › Induction (embedded): a dark panel in the drawer, Full screen
 // shows that panel alone on the classroom screen, and the students ticked when the session was created who have not joined yet are listed
 // (stored with the session, INDUCTION-EXPECTED: the same list on every computer and on the classroom screen).
+// INDUCTION-COMPLETES (owner 2026-12-16): the QR is larger (readable from the back of the room; larger again in full screen) and changes every
+// 5 minutes (the database accepts the previous one for 5 minutes more); the header shows the session name; a signed student is confirmed
+// present from the live list while the session runs (witness tick), which completes their induction at once; "Add students" goes back
+// to the list to add more.
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import qrcode from "qrcode-generator";
 import {
   buildConfirmedInductionPdf, confirmInductionPresent, endInductionSession, inductionSessionLive, inductionSessionReview, inductionSessionToken, markInductionAbsent,
   type ExpectedStudent, type InductionSession, type ReviewStudent, type SessionStudent, type SessionToken,
 } from "@/lib/induction";
-import { sessionQrUrl, timeLeft, time12 } from "@/lib/inductionSession";
+import { sessionName, sessionQrUrl, timeLeft, time12 } from "@/lib/inductionSession";
 
 function QrImage({ text, small = false }: { text: string; small?: boolean }) {
   const svg = useMemo(() => {
@@ -22,7 +26,7 @@ function QrImage({ text, small = false }: { text: string; small?: boolean }) {
     qr.make();
     return qr.createSvgTag({ cellSize: 8, margin: 2, scalable: true });
   }, [text]);
-  return <div className={`aspect-square w-full ${small ? "max-w-[min(50vh,340px)]" : "max-w-[min(70vh,560px)]"} rounded-xl bg-white p-2 [&>svg]:h-full [&>svg]:w-full`} data-testid="session-qr" dangerouslySetInnerHTML={{ __html: svg }} />;
+  return <div className={`aspect-square w-full ${small ? "max-w-[min(64vh,520px)]" : "max-w-[min(88vh,960px)]"} rounded-xl bg-white p-3 [&>svg]:h-full [&>svg]:w-full`} data-testid="session-qr" data-size={small ? "drawer" : "full"} dangerouslySetInnerHTML={{ __html: svg }} />;
 }
 
 const STATUS: Record<SessionStudent["status"], { label: string; tone: string }> = {
@@ -35,8 +39,10 @@ const STATUS: Record<SessionStudent["status"], { label: string; tone: string }> 
 type Result = { applicationId: string; ok: boolean; text: string };
 
 // rule-policy: technical induction-expected 2026-12-15 owner (INDUCTION-EXPECTED): drawer vs full-screen layout prop; the expected students come from the session.
-export default function SessionScreen({ sessionId, staffName, onClose, embedded = false }: {
+export default function SessionScreen({ sessionId, staffName, onClose, onAddStudents, embedded = false }: {
   sessionId: string; staffName: string; onClose: () => void;
+  /** Back to the drawer's list to add students to this session. */
+  onAddStudents?: () => void;
   /** Inside the Induction drawer (not over the whole page). */
   embedded?: boolean;
 }) {
@@ -51,6 +57,7 @@ export default function SessionScreen({ sessionId, staffName, onClose, embedded 
   const [busy, setBusy] = useState(false);
   const [results, setResults] = useState<Result[]>([]);
   const [error, setError] = useState("");
+  const [confirmingNow, setConfirmingNow] = useState<{ applicationId: string; witnessed: boolean } | null>(null);
   const [, setNow] = useState(0);
   const session = token?.session ?? live?.session ?? null;
   const open = !!token?.open;
@@ -73,7 +80,7 @@ export default function SessionScreen({ sessionId, staffName, onClose, embedded 
   }, [refreshLive]);
   // closed by itself (end time): go to the review
   useEffect(() => {
-    if (token && !token.open && !review) void inductionSessionReview(sessionId).then((r) => { setReview(r); setTicked(new Set(r.filter((x) => x.origin === "this").map((x) => x.applicationId))); }, () => undefined);
+    if (token && !token.open && !token.session.planned && !review) void inductionSessionReview(sessionId).then((r) => { setReview(r); setTicked(new Set(r.filter((x) => x.origin === "this").map((x) => x.applicationId))); }, () => undefined);
   }, [token, review, sessionId]);
 
   const end = async () => {
@@ -109,6 +116,20 @@ export default function SessionScreen({ sessionId, staffName, onClose, embedded 
     setReview(await inductionSessionReview(sessionId).catch(() => []));
   };
 
+  // a signed student confirmed present while the session runs: the induction completes at once (Enrollment Form Completed)
+  const confirmNow = async () => {
+    if (!confirmingNow?.witnessed || !session) return;
+    setBusy(true); setError("");
+    try {
+      const pdf = await buildConfirmedInductionPdf(confirmingNow.applicationId, { campus: session.campus, room: session.room, witness: staffName, date: session.day });
+      const r = await confirmInductionPresent(sessionId, confirmingNow.applicationId, pdf);
+      setResults((prev) => [...prev, { applicationId: confirmingNow.applicationId, ok: true, text: r.placementPending ? `Inducted. Placement needs attention: ${r.placementProblem ?? "see the task"}` : "Inducted: Enrollment Form Completed, Qualification In Progress." }]);
+      setConfirmingNow(null);
+      await refreshLive();
+    } catch (e) { setError(e instanceof Error ? e.message : String(e)); }
+    finally { setBusy(false); }
+  };
+
   const url = token?.token ? sessionQrUrl(window.location.origin, sessionId, token.token) : "";
   const fullScreen = () => { void (embedded ? rootRef.current : document.documentElement)?.requestFullscreen?.().catch(() => undefined); };
   const small = embedded && !isFull;
@@ -122,10 +143,12 @@ export default function SessionScreen({ sessionId, staffName, onClose, embedded 
       <header className="flex flex-wrap items-center gap-3 border-b border-white/10 px-6 py-3">
         <i className="ri-graduation-cap-line text-2xl text-primary-300" aria-hidden="true" />
         <div className="min-w-0 flex-1">
-          <h1 className="font-heading text-xl font-semibold">Induction session{session && (session.campus || session.room) ? `: ${[session.campus, session.room].filter(Boolean).join(", ")}` : ""}</h1>
-          <p className="text-sm text-white/70">{session ? `Started ${time12(session.startsAt)} by ${session.startedBy} · ${open ? `ends ${time12(session.endsAt)} (${timeLeft(session.endsAt)})` : session.endedAt ? "Ended" : "Closed at its end time"}` : "Loading…"}</p>
+          <h1 className="font-heading text-xl font-semibold" data-testid="session-title">{session ? sessionName(session) : "Induction session"}</h1>
+          <p className="text-sm text-white/70">{session?.planned ? `Starts ${time12(session.startsAt)} · planned by ${session.startedBy} · ends ${time12(session.endsAt)}` : session ? `Started ${time12(session.startsAt)} by ${session.startedBy} · ${open ? `ends ${time12(session.endsAt)} (${timeLeft(session.endsAt)})` : session.endedAt ? "Ended" : "Closed at its end time"}` : "Loading…"}</p>
         </div>
         {!review ? <button type="button" onClick={fullScreen} className="rounded-md border border-white/30 px-3 py-1.5 text-sm hover:bg-white/10"><i className="ri-fullscreen-line" aria-hidden="true" /> Full screen</button> : null}
+        {!review && open && onAddStudents && !isFull ? <button type="button" onClick={onAddStudents} data-testid="session-add-students"
+          className="rounded-md border border-white/30 px-3 py-1.5 text-sm hover:bg-white/10"><i className="ri-user-add-line" aria-hidden="true" /> Add students</button> : null}
         {!review && open ? <button type="button" disabled={busy} onClick={() => void end()} data-testid="session-end"
           className="rounded-md bg-primary-600 px-4 py-2 text-sm font-semibold hover:bg-primary-700 disabled:opacity-50">End session</button> : null}
         <button type="button" onClick={onClose} disabled={busy} className="rounded-md border border-white/30 px-3 py-1.5 text-sm hover:bg-white/10" data-testid="session-close">
@@ -139,17 +162,33 @@ export default function SessionScreen({ sessionId, staffName, onClose, embedded 
             <p className="text-center text-2xl font-semibold">Scan with your phone to start your induction</p>
             <QrImage text={url} small={small} />
             <p className="text-center text-lg text-white/80">Can&apos;t scan? Log in to your student portal and type this code:</p>
-            <p className={`font-mono ${small ? "text-4xl" : "text-6xl"} font-bold tracking-[0.3em]`} data-testid="session-code">{token?.code}</p>
-            <p className="text-sm text-white/60">The code changes every 30 seconds.</p>
-          </> : <p className="text-xl">{session ? "This session has ended." : "Loading the session…"}</p>}
+            <p className={`font-mono ${small ? "text-5xl" : "text-7xl"} font-bold tracking-[0.3em]`} data-testid="session-code">{token?.code}</p>
+            <p className="text-sm text-white/60" data-testid="session-code-every">The QR code and the code change every 5 minutes.</p>
+          </> : <p className="text-xl">{session?.planned ? `This session starts ${session.day.split("-").reverse().join("/")} at ${time12(session.startsAt)}: its QR code shows then.` : session ? "This session has ended." : "Loading the session…"}</p>}
         </section>
         <section className="rounded-xl bg-white/5 p-4" aria-live="polite">
           <h2 className="font-heading text-lg font-semibold">Students ({students.length})</h2>
           <p className="text-xs text-white/60">Scanned in, signing and signed. Updates every 5 seconds.</p>
           <ul className="mt-3 space-y-2" data-testid="session-live">
-            {students.length ? students.map((s) => <li key={s.applicationId} className="flex items-center gap-2 rounded-md bg-white/5 px-3 py-2">
-              <span className="min-w-0 flex-1 truncate">{s.name ?? s.reference}</span>
-              <span className={`rounded-full px-2 py-0.5 text-xs font-semibold ${STATUS[s.signed && s.status === "scanned" ? "signed" : s.status].tone}`}>{STATUS[s.signed && s.status === "scanned" ? "signed" : s.status].label}</span>
+            {students.length ? students.map((s) => <li key={s.applicationId} className="rounded-md bg-white/5 px-3 py-2">
+              <div className="flex items-center gap-2">
+                <span className="min-w-0 flex-1 truncate">{s.name ?? s.reference}</span>
+                <span className={`rounded-full px-2 py-0.5 text-xs font-semibold ${STATUS[s.signed && s.status === "scanned" ? "signed" : s.status].tone}`}>{STATUS[s.signed && s.status === "scanned" ? "signed" : s.status].label}</span>
+                {open && !isFull && s.signed && (s.status === "signed" || s.status === "scanned") && confirmingNow?.applicationId !== s.applicationId
+                  ? <button type="button" className="rounded-md bg-primary-600 px-2 py-0.5 text-xs font-semibold hover:bg-primary-700" disabled={busy}
+                      onClick={() => setConfirmingNow({ applicationId: s.applicationId, witnessed: false })} data-testid="session-confirm-now">Confirm present</button> : null}
+              </div>
+              {confirmingNow?.applicationId === s.applicationId ? <div className="mt-2 space-y-2" data-testid="session-confirm-now-box">
+                <label className="flex items-start gap-2 text-sm"><input type="checkbox" className="mt-0.5 h-4 w-4" checked={confirmingNow.witnessed}
+                  onChange={(e) => setConfirmingNow({ ...confirmingNow, witnessed: e.target.checked })} data-testid="session-confirm-now-witness" />
+                  <span>I, {staffName}, confirm {s.name ?? "the student"} attended this induction in person.</span></label>
+                <div className="flex gap-2">
+                  <button type="button" className="rounded-md bg-primary-600 px-3 py-1 text-sm font-semibold hover:bg-primary-700 disabled:opacity-50" disabled={busy || !confirmingNow.witnessed}
+                    onClick={() => void confirmNow()} data-testid="session-confirm-now-go">{busy ? "Confirming…" : "Confirm present"}</button>
+                  <button type="button" className="rounded-md border border-white/30 px-3 py-1 text-sm hover:bg-white/10" onClick={() => setConfirmingNow(null)}>Cancel</button>
+                </div>
+              </div> : null}
+              {results.find((r) => r.applicationId === s.applicationId) ? <p className="mt-1 text-xs text-green-300">{results.find((r) => r.applicationId === s.applicationId)?.text}</p> : null}
             </li>) : <li className="text-sm text-white/60">No one has scanned in yet.</li>}
           </ul>
           {notJoined.length ? <div className="mt-4" data-testid="session-not-joined">

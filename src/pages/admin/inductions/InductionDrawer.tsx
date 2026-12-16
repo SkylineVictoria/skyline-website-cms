@@ -7,6 +7,10 @@
 //  * A session running: the drawer opens on it (?session=<id>): the existing group flow unchanged (QR scanned on the premises, live list,
 //    End session, confirm who was present: each confirmed student becomes Active and the application is completed, as before).
 //  * Past sessions: date, who ran it, the students confirmed (their stored induction form opens in a drawer).
+// INDUCTION-COMPLETES (owner 2026-12-16): the session form is its name (filled from the date and time of day, e.g. "16 Dec · Morning
+// induction"; editable, never required), start date, end date, start time and end time (12-hour), the student list and "Create session (n)".
+// Students are added to a running session from here (or from a student's Induction capsule: ?only=<application> shows the running session
+// with "Add to this session" and "Open the session"). A signed student is confirmed in the session they are in now, also while it runs.
 // Every induction rule stays in the database and the student's induction (in person only, pre-filled details, OSHC with the AI scan, defaults
 // Yes, one signature). Starting, ending and confirming: a CMS Admin or RTO Manager, or an active staff profile, never in Switch view.
 // rule-policy: technical induction-drawer 2026-12-15 owner (INDUCTION-DRAWER): layout and wording only; every rule is checked by the database.
@@ -14,10 +18,10 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import { Link, Navigate, useParams, useSearchParams } from "react-router-dom";
 import { useDataChanged } from "@/lib/liveData";
 import {
-  auDate, buildConfirmedInductionPdf, confirmInductionPresent, inductionForm, inductionOverview, startInductionSession,
+  addToInductionSession, auDate, buildConfirmedInductionPdf, confirmInductionPresent, inductionForm, inductionOverview, startInductionSession,
   type AwaitingRow, type InductionOverviewData,
 } from "@/lib/induction";
-import { defaultSessionEnd, endTimeToDate, hhmmFrom12, hhmmTo12, time12 } from "@/lib/inductionSession";
+import { autoSessionName, dateTimeOf, defaultSessionEnd, defaultSessionStart, hhmmFrom12, hhmmTo12, isoDay, sessionName, time12 } from "@/lib/inductionSession";
 import LoadingState from "@/components/ui/LoadingState";
 import SessionScreen from "@/pages/admin/inductions/SessionScreen";
 
@@ -33,7 +37,15 @@ export default function InductionDrawer() {
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
   const [ticked, setTicked] = useState<Set<string> | null>(null);
+  const [startDay, setStartDay] = useState(() => isoDay(new Date()));
+  const [start, setStart] = useState(() => defaultSessionStart());
+  const [endDay, setEndDay] = useState(() => isoDay(new Date()));
   const [end, setEnd] = useState(defaultSessionEnd());
+  const [name, setName] = useState("");
+  const [nameTouched, setNameTouched] = useState(false);
+  const startsAt = dateTimeOf(startDay, start);
+  const autoName = startsAt ? autoSessionName(startsAt) : "";
+  const shownName = nameTouched ? name : autoName;
   const [confirming, setConfirming] = useState<{ row: AwaitingRow; witnessed: boolean } | null>(null);
   const [busy, setBusy] = useState(false);
 
@@ -55,24 +67,38 @@ export default function InductionDrawer() {
     if (data && !touched) setTicked(new Set(only && rows.some((r) => r.applicationId === only) ? [only] : rows.map((r) => r.applicationId)));
   }, [data, rows, touched, only]);
   const openSessions = (data?.sessions ?? []).filter((s) => s.open);
-  const pastSessions = (data?.sessions ?? []).filter((s) => !s.open);
+  const pastSessions = (data?.sessions ?? []).filter((s) => !s.open && !s.planned);
   // a session already running opens at once (unless staff went back to the list)
+  // (not when a student's Induction capsule opened it: then the running session is offered with Add / Open)
   useEffect(() => {
-    if (!sessionId && params.get("list") !== "1" && openSessions.length) openSession(openSessions[0].id);
-  }, [sessionId, params, openSessions, openSession]);
+    if (!sessionId && !only && params.get("list") !== "1" && openSessions.length) openSession(openSessions[0].id);
+  }, [sessionId, only, params, openSessions, openSession]);
+  const plannedSessions = (data?.sessions ?? []).filter((s) => !s.open && s.planned);
 
   const toggle = (id: string, on: boolean) => { setTouched(true); setTicked((prev) => { const next = new Set(prev ?? []); if (on) next.add(id); else next.delete(id); return next; }); };
   const chosen = rows.filter((r) => ticked?.has(r.applicationId));
 
   const create = async () => {
-    const endsAt = endTimeToDate(end);
-    if (!endsAt) { setError("Choose the end time."); return; }
+    const endsAt = dateTimeOf(endDay, end);
+    if (!startsAt || !endsAt) { setError("Choose the start and end date and time."); return; }
+    if (endsAt.getTime() <= startsAt.getTime()) { setError("The end must be after the start."); return; }
     if (!chosen.length) { setError("Tick at least one student."); return; }
     setBusy(true); setError("");
     try {
-      const s = await startInductionSession(endsAt, chosen.map((r) => r.applicationId));
+      const s = await startInductionSession(endsAt, chosen.map((r) => r.applicationId), startsAt, shownName || null);
       openSession(s.id);
       void load();
+    } catch (e) { setError(e instanceof Error ? e.message : String(e)); }
+    finally { setBusy(false); }
+  };
+
+  const addTo = async (sessionIdToAdd: string, ids: string[]) => {
+    if (!ids.length) { setError("Tick at least one student."); return; }
+    setBusy(true); setError(""); setNotice("");
+    try {
+      const r = await addToInductionSession(sessionIdToAdd, ids);
+      setNotice(r.added ? `Added ${r.added} student${r.added === 1 ? "" : "s"} to ${sessionName(r.session)}: they open their induction form without a code.` : "Already in this session.");
+      await load();
     } catch (e) { setError(e instanceof Error ? e.message : String(e)); }
     finally { setBusy(false); }
   };
@@ -85,8 +111,9 @@ export default function InductionDrawer() {
       const form = await inductionForm(row.applicationId);
       if (!form.session) throw new Error("This student did not sign during an induction session.");
       const pdf = await buildConfirmedInductionPdf(row.applicationId, { campus: form.session.campus, room: form.session.room, witness: staffName, date: form.session.day });
-      const r = await confirmInductionPresent(form.session.id, row.applicationId, pdf);
-      setNotice(`${row.name ?? row.reference}: ${r.placementPending ? `inducted; placement needs attention (${r.placementProblem ?? "see the task"}).` : "inducted, the Qualification has started."}`);
+      // the session the student is in now (they may have signed in an earlier one)
+      const r = await confirmInductionPresent(row.confirmSession ?? form.session.id, row.applicationId, pdf);
+      setNotice(`${row.name ?? row.reference}: ${r.placementPending ? `inducted; placement needs attention (${r.placementProblem ?? "see the task"}).` : "inducted: the Enrollment Form is Completed and the Qualification is In Progress."}`);
       setConfirming(null);
       await load();
     } catch (e) { setError(e instanceof Error ? e.message : String(e)); }
@@ -95,7 +122,7 @@ export default function InductionDrawer() {
 
   if (sessionId) {
     return <div className="p-3 sm:p-4" data-testid="induction-drawer">
-      <SessionScreen embedded sessionId={sessionId} staffName={staffName} onClose={() => { openSession(null); void load(); }} />
+      <SessionScreen embedded sessionId={sessionId} staffName={staffName} onClose={() => { openSession(null); void load(); }} onAddStudents={() => { openSession(null); void load(); }} />
     </div>;
   }
 
@@ -105,12 +132,21 @@ export default function InductionDrawer() {
       {error ? <p role="alert" className="rounded-md bg-red-50 px-3 py-2 text-sm text-red-700">{error}</p> : null}
       {notice ? <p role="status" className="rounded-md bg-green-50 px-3 py-2 text-sm text-green-800">{notice}</p> : null}
 
-      {openSessions.length ? <section className={CARD}>
-        <h2 className="font-heading text-base font-semibold">Session running</h2>
-        <ul className="mt-2 space-y-2">{openSessions.map((s) => <li key={s.id} className="flex flex-wrap items-center gap-2 text-sm">
-          <span className="flex-1"><b>Started {time12(s.startsAt)}</b> by {s.startedBy}, ends {time12(s.endsAt)} · {s.students} joined</span>
-          <button type="button" className={PRIMARY} onClick={() => openSession(s.id)} data-testid="induction-open-session">Open the session</button>
-        </li>)}</ul>
+      {openSessions.length || plannedSessions.length ? <section className={CARD} data-testid="induction-running">
+        <h2 className="font-heading text-base font-semibold">{openSessions.length ? "Session running" : "Planned sessions"}</h2>
+        <ul className="mt-2 space-y-3">{[...openSessions, ...plannedSessions].map((s) => {
+          const onlyRow = only ? rows.find((r) => r.applicationId === only) : undefined;
+          const ids = onlyRow ? [onlyRow.applicationId] : chosen.map((r) => r.applicationId);
+          return <li key={s.id} className="space-y-2 text-sm">
+            <p><b>{sessionName(s)}</b> · {s.open ? `started ${time12(s.startsAt)}` : `starts ${auDate(s.day)} ${time12(s.startsAt)}`}, ends {time12(s.endsAt)} · run by {s.startedBy} · {s.students} joined</p>
+            {data?.canRun ? <div className="flex flex-wrap gap-2">
+              <button type="button" className={PRIMARY} disabled={busy || !ids.length} onClick={() => void addTo(s.id, ids)} data-testid="induction-add-to-session"
+                title={!ids.length ? "Tick the students to add" : undefined}>
+                <i className="ri-user-add-line" aria-hidden="true" />{onlyRow ? `Add ${onlyRow.name ?? onlyRow.reference} to this session` : `Add ticked (${ids.length}) to this session`}</button>
+              <button type="button" className={`${BTN} border-background-300`} onClick={() => openSession(s.id)} data-testid="induction-open-session">Open the session</button>
+            </div> : null}
+          </li>;
+        })}</ul>
       </section> : null}
 
       <section className={CARD}>
@@ -147,7 +183,25 @@ export default function InductionDrawer() {
         </div> : null}
 
         {data && rows.length && !openSessions.length ? (data.canRun ? <div className="mt-4 space-y-3 border-t border-background-200 pt-3" data-testid="induction-create">
-          <TimePicker12 id="session-end" label="Ends at" value={end} onChange={setEnd} />
+          <div>
+            <label className="mb-1 block text-xs font-medium text-foreground-600" htmlFor="session-name">Session name <span className="font-normal">(optional)</span></label>
+            <input id="session-name" value={shownName} maxLength={120} onChange={(e) => { setNameTouched(true); setName(e.target.value); }}
+              placeholder={autoName} className="w-full rounded-md border border-background-300 px-2 py-1.5 text-sm" data-testid="session-name" />
+          </div>
+          <div className="grid gap-3 sm:grid-cols-2">
+            <div>
+              <label className="mb-1 block text-xs font-medium text-foreground-600" htmlFor="session-start-day">Start date</label>
+              <input id="session-start-day" type="date" value={startDay} min={isoDay(new Date())} onChange={(e) => { setStartDay(e.target.value); if (e.target.value > endDay) setEndDay(e.target.value); }}
+                className="w-full rounded-md border border-background-300 px-2 py-1.5 text-sm" data-testid="session-start-day" />
+            </div>
+            <div>
+              <label className="mb-1 block text-xs font-medium text-foreground-600" htmlFor="session-end-day">End date</label>
+              <input id="session-end-day" type="date" value={endDay} min={startDay} onChange={(e) => setEndDay(e.target.value)}
+                className="w-full rounded-md border border-background-300 px-2 py-1.5 text-sm" data-testid="session-end-day" />
+            </div>
+            <TimePicker12 id="session-start" label="Start time" value={start} onChange={setStart} />
+            <TimePicker12 id="session-end" label="End time" value={end} onChange={setEnd} />
+          </div>
           <button type="button" className={PRIMARY} disabled={busy || !chosen.length} onClick={() => void create()} data-testid="induction-create-session"
             title={!chosen.length ? "Tick at least one student" : undefined}>
             <i className="ri-qr-code-line" aria-hidden="true" />{busy ? "Creating…" : `Create session (${chosen.length})`}</button>
@@ -158,7 +212,7 @@ export default function InductionDrawer() {
         <h2 className="font-heading text-base font-semibold">Past sessions</h2>
         {!pastSessions.length ? <p className="mt-2 text-sm text-foreground-600">No sessions yet.</p>
           : <ul className="mt-2 divide-y divide-background-100" data-testid="induction-past">{pastSessions.map((s) => <li key={s.id} className="py-2 text-sm">
-            <p><b>{auDate(s.day)}</b> · {time12(s.startsAt)} – {time12(s.endedAt ?? s.endsAt)} · run by {s.startedBy} · {s.confirmed.length} confirmed{s.notPresent ? `, ${s.notPresent} not present` : ""}</p>
+            <p><b>{sessionName(s)}</b> · {auDate(s.day)} · {time12(s.startsAt)} – {time12(s.endedAt ?? s.endsAt)} · run by {s.startedBy} · {s.confirmed.length} confirmed{s.notPresent ? `, ${s.notPresent} not present` : ""}</p>
             {s.confirmed.length ? <ul className="mt-1 flex flex-wrap gap-2">{s.confirmed.map((c) => <li key={c.applicationId}>
               {c.documentId ? <Link className="rounded-full border border-background-300 px-2 py-0.5 text-xs hover:bg-background-50" to={`/admin/inductions/document/${c.documentId}`}>
                 <i className="ri-file-pdf-2-line" aria-hidden="true" /> {c.name ?? c.reference}</Link> : <span className="text-xs">{c.name}</span>}
@@ -169,22 +223,22 @@ export default function InductionDrawer() {
   );
 }
 
-/** The end time in 12-hour form (hour, minutes in 5s, AM / PM); the value stays HH:MM (24-hour) as before. */
+/** A time in 12-hour form (hour, minutes in 5s, AM / PM); the value stays HH:MM (24-hour) as before. */
 function TimePicker12({ id, label, value, onChange }: { id: string; label: string; value: string; onChange: (hhmm: string) => void }) {
   const t = hhmmTo12(value);
   const minutes = [...new Set([...Array.from({ length: 12 }, (_, i) => i * 5), t.minute])].sort((a, b) => a - b);
   const SELECT = "rounded-md border border-background-300 bg-white px-2 py-1.5 text-sm tabular-nums";
-  return <div data-testid="session-end-time" data-value={value}>
+  return <div data-testid={`${id}-time`} data-value={value}>
     <label className="mb-1 block text-xs font-medium text-foreground-600" htmlFor={`${id}-hour`}>{label}</label>
     <div className="flex items-center gap-1">
-      <select id={`${id}-hour`} aria-label={`${label}: hour`} className={SELECT} value={t.hour} onChange={(e) => onChange(hhmmFrom12(Number(e.target.value), t.minute, t.pm))} data-testid="session-end-hour">
+      <select id={`${id}-hour`} aria-label={`${label}: hour`} className={SELECT} value={t.hour} onChange={(e) => onChange(hhmmFrom12(Number(e.target.value), t.minute, t.pm))} data-testid={`${id}-hour`}>
         {Array.from({ length: 12 }, (_, i) => i + 1).map((h) => <option key={h} value={h}>{h}</option>)}
       </select>
       <span aria-hidden="true">:</span>
-      <select aria-label={`${label}: minutes`} className={SELECT} value={t.minute} onChange={(e) => onChange(hhmmFrom12(t.hour, Number(e.target.value), t.pm))} data-testid="session-end-minute">
+      <select aria-label={`${label}: minutes`} className={SELECT} value={t.minute} onChange={(e) => onChange(hhmmFrom12(t.hour, Number(e.target.value), t.pm))} data-testid={`${id}-minute`}>
         {minutes.map((m) => <option key={m} value={m}>{String(m).padStart(2, "0")}</option>)}
       </select>
-      <select aria-label={`${label}: AM or PM`} className={SELECT} value={t.pm ? "PM" : "AM"} onChange={(e) => onChange(hhmmFrom12(t.hour, t.minute, e.target.value === "PM"))} data-testid="session-end-ampm">
+      <select aria-label={`${label}: AM or PM`} className={SELECT} value={t.pm ? "PM" : "AM"} onChange={(e) => onChange(hhmmFrom12(t.hour, t.minute, e.target.value === "PM"))} data-testid={`${id}-ampm`}>
         <option value="AM">AM</option><option value="PM">PM</option>
       </select>
     </div>

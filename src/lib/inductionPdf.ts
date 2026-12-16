@@ -31,7 +31,9 @@ export function inPersonLine(p: InductionInPerson): string {
   const place = [p.campus, p.room].filter(Boolean).join(", ");
   return `Completed in person${place ? ` at ${place}` : ""}, witnessed by ${p.witness}, ${auDate(p.date)}`;
 }
-export interface InductionSession { id: string; campus: string | null; room: string | null; startsAt: string; endsAt: string; startedBy: string; endedAt: string | null; endedBy: string | null; open: boolean; closedAutomatically: boolean; day: string }
+export interface InductionSession { id: string; campus: string | null; room: string | null;
+  /** INDUCTION-COMPLETES: the name staff gave (or null: the screen shows the automatic name); planned = starts later. */
+  name?: string | null; planned?: boolean; startsAt: string; endsAt: string; startedBy: string; endedAt: string | null; endedBy: string | null; open: boolean; closedAutomatically: boolean; day: string }
 export interface InductionMedia { publications: boolean; events: boolean }
 export interface InductionSubmission {
   id: string; signedAt: string; signedOn: string; signerName: string; templateVersion: number;

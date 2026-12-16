@@ -44,13 +44,20 @@ export function submitInduction(input: { form: InductionForm; answers: Induction
 }
 
 /* ------------------------------------------------------------------ INDUCTION-SESSIONS (migration 20261209320000) */
-export interface SessionJoin { ok: boolean; error?: string; rateLimited?: boolean; applicationId?: string; sessionId?: string; pass?: string; campus?: string; room?: string | null; endsAt?: string; alreadySigned?: boolean }
+export interface SessionJoin { ok: boolean; error?: string; rateLimited?: boolean; notStarted?: boolean; applicationId?: string; sessionId?: string; pass?: string; campus?: string; room?: string | null; endsAt?: string; alreadySigned?: boolean }
 export const joinInductionSession = (args: { sessionId?: string | null; token?: string | null; code?: string | null }) =>
   rpc<SessionJoin>("induction_session_join", { p_session: args.sessionId ?? null, p_token: args.token ?? null, p_code: args.code ?? null });
 /** INDUCTION-EXPECTED: the students ticked for the session are stored with it (any screen lists who has not joined yet). */
 /** INDUCTION-NO-PLACE (owner 2026-12-15): a session is its end time and the ticked students (no campus / room). */
-export const startInductionSession = (endsAt: Date, expected: string[] = []) =>
-  rpc<InductionSession>("induction_session_start", { p_ends_at: endsAt.toISOString(), p_expected: expected });
+export const startInductionSession = (endsAt: Date, expected: string[] = [], startsAt: Date | null = null, name: string | null = null) =>
+  rpc<InductionSession>("induction_session_start", { p_ends_at: endsAt.toISOString(), p_expected: expected, p_starts_at: startsAt ? startsAt.toISOString() : null, p_name: name?.trim() || null });
+/** INDUCTION-COMPLETES: add students Awaiting induction to a planned or running session (they then join it without a code). */
+export const addToInductionSession = (sessionId: string, applicationIds: string[]) =>
+  rpc<{ added: number; session: InductionSession }>("induction_session_add", { p_session: sessionId, p_applications: applicationIds });
+/** INDUCTION-COMPLETES: Student › Documents: the submitted Enrollment Forms and the stored induction forms. */
+export interface StudentFormDocuments { applications: { id: string; reference: string | null; status: string; label: string; submittedAt: string | null }[];
+  inductions: { id: string; title: string; fileName: string | null; createdAt: string; applicationId: string; reference: string | null }[] }
+export const studentFormDocuments = (studentId: string) => rpc<StudentFormDocuments>("student_form_documents", { p_student: studentId });
 export interface SessionToken { open: boolean; session: InductionSession; token?: string; code?: string; secondsLeft?: number }
 export const inductionSessionToken = (sessionId: string) => rpc<SessionToken>("induction_session_token", { p_session: sessionId });
 export interface SessionStudent { applicationId: string; reference: string | null; name: string | null; studentId: string | null; status: "scanned" | "signed" | "confirmed" | "not_present"; scannedAt: string; lastScanAt: string; signedAt: string | null; signed: boolean; note: string | null; inducted: boolean }
@@ -65,7 +72,9 @@ export const confirmInductionPresent = (sessionId: string, applicationId: string
   });
 export const markInductionAbsent = (sessionId: string, applicationId: string, note: string | null) =>
   rpc<{ status: string; note: string }>("induction_session_absent", { p_session: sessionId, p_application: applicationId, p_note: note });
-export interface AwaitingRow { applicationId: string; reference: string | null; name: string | null; studentId: string | null; course: string | null; intakeId: string | null; startDate: string | null; daysToStart: number | null; coeVoe: string | null; domestic: boolean; oshc: { state: "uploaded" | "on application" | "missing"; expiry?: string | null; provider?: string | null } | null; state: "awaiting" | "signed" | "not_present"; signedAt: string | null; note: string | null; canConfirm: boolean }
+export interface AwaitingRow { applicationId: string; reference: string | null; name: string | null; studentId: string | null; course: string | null; intakeId: string | null; startDate: string | null; daysToStart: number | null; coeVoe: string | null; domestic: boolean; oshc: { state: "uploaded" | "on application" | "missing"; expiry?: string | null; provider?: string | null } | null; state: "awaiting" | "signed" | "not_present"; signedAt: string | null; note: string | null; canConfirm: boolean;
+  /** INDUCTION-COMPLETES: the session the student is in now (confirm them there, also while it runs). */
+  confirmSession?: string | null }
 export interface PastSession extends InductionSession { students: number; notPresent: number; confirmed: { applicationId: string; name: string | null; reference: string | null; studentId: string | null; confirmedAt: string; confirmedBy: string | null; documentId: string | null }[] }
 export interface InductionOverviewData { canRun: boolean; me?: import("./inductionPdf").InductionWitness | null; switchView?: boolean; awaiting: AwaitingRow[]; sessions: PastSession[] }
 export const inductionOverview = () => rpc<InductionOverviewData>("induction_overview");

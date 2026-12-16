@@ -10,7 +10,7 @@ import { useSearchParams } from "react-router-dom";
 import InductionDialog from "@/pages/agency/components/InductionDialog";
 import { inductionMine, joinInductionSession, type InductionMine } from "@/lib/induction";
 import {
-  CAMPUS_MESSAGE, DONE_MESSAGE, WAITING_MESSAGE, inductionCardState, normaliseSessionCode, readPass, savePass, sessionFromParams, type SessionPass,
+  CAMPUS_MESSAGE, DONE_MESSAGE, NOT_STARTED_MESSAGE, WAITING_MESSAGE, inductionCardState, normaliseSessionCode, readPass, savePass, sessionFromParams, type SessionPass,
 } from "@/lib/inductionSession";
 
 const store = () => window.sessionStorage;
@@ -55,6 +55,31 @@ export default function InductionHomeCard({ onChanged }: { onChanged?: () => voi
     void join({ sessionId: scan.sessionId, token: scan.token });
   }, [params, join]);
 
+  // INDUCTION-COMPLETES (owner 2026-12-16): a student ticked for (or added to) a running session goes straight into the form, no code
+  // to type; others see "Your induction hasn't started yet". Checked when the card shows and every 15 seconds while it waits.
+  // rule-policy: technical induction-completes 2026-12-16 owner (INDUCTION-COMPLETES): the database decides who is in a running session; no configurable value.
+  const [notStarted, setNotStarted] = useState(false);
+  const autoTried = useRef(false);
+  const needsSession = rows.some((r) => { const st = inductionCardState(r, readPass(store(), r.applicationId)); return st === "campus" || st === "not_present"; });
+  const autoJoin = useCallback(async () => {
+    try {
+      const r = await joinInductionSession({});
+      if (r.ok && r.applicationId && r.sessionId && r.pass && r.endsAt) {
+        savePass(store(), { applicationId: r.applicationId, sessionId: r.sessionId, pass: r.pass, endsAt: r.endsAt, campus: r.campus, room: r.room });
+        setNotStarted(false);
+        if (!r.alreadySigned) { const next = new URLSearchParams(window.location.search); next.set("induction", r.applicationId); setParams(next, { replace: true }); }
+        await load();
+        setTick((n) => n + 1);
+      } else setNotStarted(!!r.notStarted);
+    } catch { /* the card stays as it is */ }
+  }, [load, setParams]);
+  useEffect(() => {
+    if (!needsSession || sessionFromParams(params)) return;
+    if (!autoTried.current) { autoTried.current = true; void autoJoin(); }
+    const timer = window.setInterval(() => { void autoJoin(); }, 15000);
+    return () => window.clearInterval(timer);
+  }, [needsSession, params, autoJoin]);
+
   const waiting = rows.some((r) => r.waiting);
   useEffect(() => {
     if (!waiting) return;
@@ -92,6 +117,7 @@ export default function InductionHomeCard({ onChanged }: { onChanged?: () => voi
           <div className="min-w-0 flex-1">
             <h2 className="font-heading text-base font-semibold text-foreground-950">{state === "waiting" ? "Induction signed" : "Complete your induction"}</h2>
             {state === "campus" ? <>
+              {notStarted ? <p className="text-sm font-semibold text-foreground-900" data-testid="induction-not-started">{NOT_STARTED_MESSAGE}</p> : null}
               <p className="text-sm text-foreground-700" data-testid="induction-campus-message">{CAMPUS_MESSAGE}</p>
               {codeForm}
             </> : state === "not_present" ? <>

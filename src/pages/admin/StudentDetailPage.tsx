@@ -33,6 +33,7 @@ import StudentFeesPanel from "@/components/finance/StudentFeesPanel";
 import StudentPaymentsTab from "@/components/finance/StudentPaymentsTab";
 import StudentImportedDocuments from "@/components/axcelerate/StudentImportedDocuments";
 import PortalDocumentsPage from "@/pages/agency/documents/page";
+import StudentFormsSection from "@/pages/admin/students/StudentFormsSection";
 import StudentAxcelerateRecord from "@/components/axcelerate/StudentAxcelerateRecord";
 import StudentPhoto from "@/components/axcelerate/StudentPhoto";
 import StudentProfilePanel from "@/components/students/StudentProfilePanel";
@@ -220,6 +221,8 @@ export function StudentRecord({ id, onClose }: { id: string; onClose?: () => voi
         </Card>)
       : tab === "axcelerate" ? <StudentAxcelerateRecord key={reload} studentId={id} /> : tab === "documents" ? <div key={reload} className="space-y-6">
         {/* STUDENT-DOCUMENTS-TAB (owner, 2026-12-07): the documents the student submitted with their applications, then those from aXcelerate */}
+        {/* INDUCTION-COMPLETES (owner 2026-12-16): the submitted Enrollment Form and the signed induction form first */}
+        <StudentFormsSection studentId={id} />
         <PortalDocumentsPage embedded studentId={id} /><StudentImportedDocuments studentId={id} /></div> : tab === "fees" ? /* STUDENT-PAYMENTS (owner 2026-12-09): the plan, its invoices and payments; then every other invoice (aXcelerate, manual). */ <div className="space-y-6"><StudentPaymentsTab key={`p-${reload}`} studentId={id} /><StudentFeesPanel key={reload} studentId={id} /></div>
       : tab === "progress" ? <>
         <div className="mb-4"><StudentStudyPanel key={studyKey} studentId={id} /></div>

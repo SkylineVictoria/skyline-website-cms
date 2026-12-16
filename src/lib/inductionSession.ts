@@ -19,6 +19,8 @@ export function inductionCardState(row: InductionCardRow, pass: SessionPass | nu
   return pass && new Date(pass.endsAt).getTime() > now.getTime() ? "sign" : "campus";
 }
 
+/** INDUCTION-COMPLETES: shown to a student who is in no running session. */
+export const NOT_STARTED_MESSAGE = "Your induction hasn't started yet.";
 export const CAMPUS_MESSAGE = "Inductions are completed on campus. Scan the QR code on the screen during your induction session.";
 export const WAITING_MESSAGE = "Thanks. Please wait while staff confirm your attendance.";
 export const DONE_MESSAGE = "Your induction is complete.";
@@ -72,6 +74,36 @@ export function hhmmTo12(hhmm: string): { hour: number; minute: number; pm: bool
 export function hhmmFrom12(hour: number, minute: number, pm: boolean): string {
   const h = (hour % 12) + (pm ? 12 : 0);
   return `${String(h).padStart(2, "0")}:${String(minute).padStart(2, "0")}`;
+}
+
+/**
+ * INDUCTION-COMPLETES (owner 2026-12-16): the session name filled from its date and time of day ("16 Dec · Morning induction"):
+ * before 12 PM Morning, before 5 PM Afternoon, otherwise Evening. Staff may change it; it is never required.
+ * rule-policy: technical induction-completes 2026-12-16 owner (INDUCTION-COMPLETES): display wording only, no configurable value.
+ */
+export function autoSessionName(start: Date): string {
+  const h = start.getHours();
+  const part = h < 12 ? "Morning" : h < 17 ? "Afternoon" : "Evening";
+  return `${start.getDate()} ${start.toLocaleString("en-AU", { month: "short" })} · ${part} induction`;
+}
+/** A session's name as shown: the stored one, else the automatic name from its start. */
+export function sessionName(s: { name?: string | null; startsAt: string }): string {
+  return s.name?.trim() || autoSessionName(new Date(s.startsAt));
+}
+/** The date (YYYY-MM-DD) and time (HH:MM) picked on the screen, as a local Date; null when either is missing. */
+export function dateTimeOf(day: string, hhmm: string): Date | null {
+  const d = /^(\d{4})-(\d{2})-(\d{2})$/.exec(day), t = /^(\d{2}):(\d{2})$/.exec(hhmm);
+  if (!d || !t) return null;
+  return new Date(Number(d[1]), Number(d[2]) - 1, Number(d[3]), Number(t[1]), Number(t[2]), 0, 0);
+}
+/** A local date as YYYY-MM-DD (for <input type="date">). */
+export function isoDay(d: Date): string {
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+}
+/** The default start of a new session: now, to the 5 minutes before (HH:MM; a start already past means now on the server). */
+export function defaultSessionStart(now: Date = new Date()): string {
+  const m = Math.floor((now.getHours() * 60 + now.getMinutes()) / 5) * 5;
+  return `${String(Math.floor(m / 60)).padStart(2, "0")}:${String(m % 60).padStart(2, "0")}`;
 }
 
 /** An end time chosen as HH:MM today (or tomorrow when that time has passed). */

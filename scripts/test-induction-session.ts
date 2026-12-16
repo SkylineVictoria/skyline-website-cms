@@ -80,3 +80,25 @@ test("INDUCTION-NO-PLACE: times read in 12-hour form; the picker stores HH:MM as
   assert.equal(s.hhmmFrom12(12, 45, true), "12:45");
   for (const v of ["00:00", "09:05", "12:00", "23:55"]) { const p = s.hhmmTo12(v); assert.equal(s.hhmmFrom12(p.hour, p.minute, p.pm), v); }
 });
+
+// INDUCTION-COMPLETES (owner 2026-12-16): the session name from its date and time of day; the date and time pickers; the not-started message
+test("session name: '16 Dec · Morning induction' / Afternoon / Evening, the stored name first", () => {
+  assert.equal(s.autoSessionName(new Date(2026, 11, 16, 9, 30)), "16 Dec · Morning induction");
+  assert.equal(s.autoSessionName(new Date(2026, 11, 16, 11, 59)), "16 Dec · Morning induction");
+  assert.equal(s.autoSessionName(new Date(2026, 11, 16, 12, 0)), "16 Dec · Afternoon induction");
+  assert.equal(s.autoSessionName(new Date(2026, 11, 16, 16, 55)), "16 Dec · Afternoon induction");
+  assert.equal(s.autoSessionName(new Date(2026, 11, 16, 17, 0)), "16 Dec · Evening induction");
+  assert.equal(s.sessionName({ name: "  Late intake  ", startsAt: new Date(2026, 11, 16, 9).toISOString() }), "Late intake");
+  assert.equal(s.sessionName({ name: null, startsAt: new Date(2026, 0, 5, 18).toISOString() }), "5 Jan · Evening induction");
+});
+test("date and time pickers: local date + HH:MM; the default start is now, to the 5 minutes before", () => {
+  assert.equal(s.dateTimeOf("2026-12-16", "14:05")?.getTime(), new Date(2026, 11, 16, 14, 5).getTime());
+  assert.equal(s.dateTimeOf("", "14:05"), null);
+  assert.equal(s.dateTimeOf("2026-12-16", "2pm"), null);
+  assert.equal(s.isoDay(new Date(2026, 0, 5)), "2026-01-05");
+  assert.equal(s.defaultSessionStart(new Date(2026, 11, 16, 9, 1)), "09:00");
+  assert.equal(s.defaultSessionStart(new Date(2026, 11, 16, 9, 55)), "09:55");
+  assert.equal(s.defaultSessionStart(new Date(2026, 11, 16, 23, 58)), "23:55");
+  assert.equal(s.defaultSessionStart(new Date(2026, 11, 16, 0, 3)), "00:00");
+  assert.equal(s.NOT_STARTED_MESSAGE, "Your induction hasn't started yet.");
+});

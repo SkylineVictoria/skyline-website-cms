@@ -1331,74 +1331,19 @@ test("status flow: Submitted → Issue offer letter → accepted → Issue CoE /
 });
 
 // STATUS-PER-PERSON (owner 2026-11-27): each person sees the current status and only the actions their role may take.
-test("Students › Induction: the count button opens the drawer (address), students ticked, Create session runs the session in the drawer, reopens it while running, past sessions; the old page address opens the drawer", async ({ page }) => {
+// INDUCTION-COMPLETES (owner 2026-12-16): the Awaiting induction student is listed first on Students with an Induction capsule (no
+// "Induction (n)" button); the capsule opens the Induction drawer with that student ticked; the session form is its automatic name, start /
+// end dates and 12-hour start / end times; the QR is larger and changes every 5 minutes; a student in the running session opens the form
+// without a code; staff confirm them during the session: Enrollment Form Completed, Qualification In Progress; Student › Documents shows
+// the Enrollment Form and the signed induction form.
+test("Students › Induction: capsule for Awaiting induction (listed first), drawer with auto name and 12-hour times, larger 5-minute QR, the student joins without a code, confirmed during the session (Completed + In Progress), Documents shows both forms", async ({ page, browser }) => {
   const admin = await createAdmin("induction-drawer");
   const agency = wfAgency("induction drawer");
   const tag = String(Date.now()).slice(-6);
   const name = `Ind${tag} Student`;
   const id = wfApplication(agency, "submitted", name);
-  // a fixture: Awaiting induction without the CoE / VoE steps (covered by the status flow test)
+  // a fixture: Awaiting induction without the CoE / VoE steps (covered by the status flow test), its Qualification Tentative (course starts today)
   sql(`select set_config('qualification.sync', 'on', false); update public.enrollment_applications set status = 'awaiting_induction' where id = '${id}'`);
-  // other open sessions from earlier tests would be opened first: close them
-  sql(`update public.induction_sessions set ended_at = now() where ends_at > now() and ended_at is null`);
-  const waiting = () => Number(sql(`select count(*) from public.enrollment_applications a where a.status = 'awaiting_induction' and not exists (select 1 from public.application_inductions i where i.application_id = a.id)`));
-  await signInThroughTheForm(page, admin.email);
-  await expect(page).toHaveURL(/\/admin/);
-  await page.goto("/admin/students");
-  const button = page.getByTestId("students-induction");
-  await expect(button.getByTestId("students-induction-count")).toHaveText(`(${waiting()})`);
-  await expect(button).toBeEnabled();
-  await button.click();
-  await expect(page).toHaveURL(/\/admin\/students\?.*drawer=\/admin\/inductions/);
-  const drawer = page.getByTestId("induction-drawer");
-  const tick = drawer.getByTestId(`induction-tick-${id}`);
-  await expect(tick).toBeChecked();
-  await expect(drawer.getByTestId("induction-students")).toContainText(name);
-  await drawer.getByTestId("induction-select-none").click();
-  await expect(tick).not.toBeChecked();
-  await expect(drawer.getByTestId("induction-create-session")).toBeDisabled();
-  await drawer.getByTestId("induction-select-all").click();
-  await expect(tick).toBeChecked();
-  // INDUCTION-NO-PLACE (owner 2026-12-15): the ticked students, the time in 12-hour form and Create session (n); no campus or room
-  await expect(drawer.getByTestId("induction-create")).not.toContainText(/campus|room/i);
-  await expect(drawer.locator("#session-campus, [data-testid=session-campus], [data-testid=session-room]")).toHaveCount(0);
-  await expect(drawer.getByTestId("session-end-ampm")).toBeVisible();
-  await expect(drawer.getByTestId("session-end-hour").locator("option")).toHaveCount(12);
-  await shot(page, "induction-drawer-ready");
-  await drawer.getByTestId("induction-create-session").click();
-  // the existing session flow, inside the drawer: QR, code, live list, the ticked students not joined yet
-  const screen = drawer.getByTestId("session-screen");
-  await expect(screen.getByTestId("session-qr")).toBeVisible();
-  await expect(screen.getByTestId("session-code")).toHaveText(/\S+/);
-  await expect(screen.getByTestId("session-not-joined")).toContainText(name);
-  await expect(page).toHaveURL(/session(%3D|=)/);
-  const session = sql(`select id from public.induction_sessions where ended_at is null and ends_at > now() order by starts_at desc limit 1`);
-  expect(sql(`select (location_id is null and campus is null and room is null)::text from public.induction_sessions where id = '${session}'`), "no campus / room stored").toBe("true");
-  await expect(screen).toContainText(/ends \d{1,2}:\d{2} (AM|PM)/);
-  // INDUCTION-EXPECTED: the ticked students are stored with the session (every screen lists who has not joined)
-  expect(sql(`select count(*) from public.induction_session_expected where session_id = '${session}' and application_id = '${id}'`)).toBe("1");
-  await shot(page, "induction-drawer-session");
-  // closed and opened again while it runs: the button opens the session, not the list
-  await page.keyboard.press("Escape");
-  await expect(drawer).toHaveCount(0);
-  await button.click();
-  await expect(page.getByTestId("induction-drawer").getByTestId("session-qr")).toBeVisible();
-  // End session: no one signed, back to the list, the session is in Past sessions
-  await page.getByTestId("session-end").click();
-  await expect(page.getByTestId("session-review")).toContainText("No one signed in this session.");
-  await page.getByTestId("session-close").click();
-  await expect(page.getByTestId("induction-past")).toBeVisible();
-  await expect(page.getByTestId("induction-past")).toContainText(/\d{1,2}:\d{2} (AM|PM) – \d{1,2}:\d{2} (AM|PM)/);
-  expect(sql(`select (ended_at is not null)::text from public.induction_sessions where id = '${session}'`)).toBe("true");
-  // the retired page address: the Students screen with the drawer open; no Inductions menu item
-  await page.goto("/admin/inductions");
-  await expect(page).toHaveURL(/\/admin\/students\?drawer=\/admin\/inductions/);
-  await expect(page.getByTestId("induction-drawer")).toBeVisible();
-  await expect(page.locator('nav a[href$="/admin/inductions"]')).toHaveCount(0);
-  // INDUCTION-ONLY-PATH (owner 2026-12-15): the application (its Qualification Tentative, as after Issue CoE / VoE) Awaiting induction: the status
-  // badge offers Start induction, Withdrawn and Inactive only (no Record induction); Start induction opens this drawer with that student ticked only;
-  // the student signs in the session (portal login; the form is covered by qualification_brief); confirming them at the end makes it Active
-  // (the course starts today: the Qualification starts on the later of the induction and its start date).
   const course = `course-ind-e2e-${tag}`;
   sql(`insert into public.cms_courses(id, slug, code, name, status, mode, tga_field_of_education_code, tga_anzsco_code, tga_qualification_level)
     values ('${course}', '${course}', 'ZZI${tag}', 'ZZ E2E induction course ${tag}', 'Published', 'Face to Face', '0403', '332211', 'Certificate III');
@@ -1407,28 +1352,79 @@ test("Students › Induction: the count button opens the drawer (address), stude
     insert into public.intake_enrolments(intake_id, student_id, application_id, course_id, enrolment_type, status, enrolled_on, course_start_date, planned_start_date)
       select i.id, a.student_id, a.id, '${course}', 'CoE', 'tentative', public.course_intake_today(), public.course_intake_today(), public.course_intake_today() from i, public.enrollment_applications a where a.id = '${id}';
     set session_replication_role = origin;`);
-  sql(`update public.induction_sessions set ended_at = now() where ends_at > now() and ended_at is null`);
-  await page.goto("/admin/applications");
-  await page.getByPlaceholder("Search name, email or reference").fill(name);
-  const appRow = page.locator("tr", { hasText: name });
-  await expect(appRow.getByTestId("status-select")).toHaveText(wfStatusLabel("awaiting_induction"));
-  // APPLICATION-STATUS-DECLUTTER: no Progress column, no payment line, the badge in one compact row
-  await expect(page.locator("thead")).not.toContainText(/progress/i);
-  await expect(page.getByTestId("initial-payment-line")).toHaveCount(0);
-  await shot(page, "applications-status-column");
-  await appRow.getByTestId("status-select").click();
-  expect((await page.getByTestId("take-action-menu").getByRole("menuitem").allInnerTexts()).map((t) => t.trim()))
-    .toEqual(["Start induction", wfStatusLabel("withdrawn"), "Inactive (switch off student)"]);
-  await page.getByTestId("status-start-induction").click();
-  await expect(page).toHaveURL(/\/admin\/applications\?.*drawer=(%2F|\/)admin(%2F|\/)inductions/);
-  const ind = page.getByTestId("induction-drawer");
-  await expect(ind.getByTestId(`induction-tick-${id}`)).toBeChecked();
-  await expect(ind.locator("[data-testid^=induction-tick-]:checked")).toHaveCount(1);
-  await expect(ind.getByTestId("induction-create-session")).toHaveText(/Create session \(1\)/);
-  await ind.getByTestId("induction-create-session").click();
-  const code = (await ind.getByTestId("session-screen").getByTestId("session-code").innerText()).replace(/\W/g, "");
   const studentId = sql(`select student_id from public.enrollment_applications where id = '${id}'`);
+  // other open sessions from earlier tests would be offered first: close them
+  sql(`update public.induction_sessions set ended_at = now() where ends_at > now() and ended_at is null`);
+  test.setTimeout(420_000);
+  // a fresh dev server compiles the app on the first load: give it longer
+  await page.goto("/login", { timeout: 180_000 });
+  await signInThroughTheForm(page, admin.email);
+  await expect(page).toHaveURL(/\/admin/);
+  await page.goto("/admin/students");
+  // no "Induction (n)" button any more; the Awaiting induction student is on the default list, first, with the Induction capsule
+  await expect(page.getByTestId("students-induction")).toHaveCount(0);
+  const rows = page.getByTestId("students-row");
+  const mine = rows.filter({ hasText: name });
+  const capsule = mine.getByTestId("students-induction-capsule");
+  await expect(capsule).toBeVisible();
+  // the Awaiting induction rows (with the capsule) come first, then the rest
+  const flags = await rows.evaluateAll((els) => els.map((el) => !!el.querySelector("[data-testid=students-induction-capsule]")));
+  expect(flags.indexOf(false) === -1 || flags.slice(flags.indexOf(false)).every((x) => !x), `Awaiting induction first: ${flags.join(",")}`).toBe(true);
+  // a student with a batch or In Progress never shows Assign to batch (the capsule is only for students who need a batch)
+  for (const r of await rows.all()) {
+    if (await r.getByTestId("students-batch-link").count()) await expect(r.getByTestId("students-add-to-batch")).toHaveCount(0);
+  }
+  await shot(page, "students-induction-capsule");
+  await capsule.click();
+  await expect(page).toHaveURL(/\/admin\/students\?.*drawer=(%2F|\/)admin(%2F|\/)inductions/);
+  const drawer = page.getByTestId("induction-drawer");
+  await expect(drawer.getByTestId(`induction-tick-${id}`)).toBeChecked();
+  await expect(drawer.locator("[data-testid^=induction-tick-]:checked")).toHaveCount(1);
+  // the session form: automatic name (date · time of day), start / end dates, 12-hour start / end times, Create session (n)
+  await expect(drawer.getByTestId("session-name")).toHaveValue(/^\d{1,2} [A-Z][a-z]{2} · (Morning|Afternoon|Evening) induction$/);
+  await expect(drawer.getByTestId("session-start-day")).toHaveValue(/^\d{4}-\d{2}-\d{2}$/);
+  await expect(drawer.getByTestId("session-end-day")).toHaveValue(/^\d{4}-\d{2}-\d{2}$/);
+  for (const p of ["session-start", "session-end"]) {
+    await expect(drawer.getByTestId(`${p}-ampm`)).toBeVisible();
+    await expect(drawer.getByTestId(`${p}-hour`).locator("option")).toHaveCount(12);
+  }
+  await expect(drawer.getByTestId("induction-create")).not.toContainText(/campus|room/i);
+  await expect(drawer.getByTestId("induction-create-session")).toHaveText(/Create session \(1\)/);
+  const autoName = await drawer.getByTestId("session-name").inputValue();
+  await shot(page, "induction-drawer-ready");
+  await drawer.getByTestId("induction-create-session").click();
+  const screen = drawer.getByTestId("session-screen");
+  await expect(screen.getByTestId("session-qr")).toBeVisible();
+  await expect(screen.getByTestId("session-title")).toHaveText(autoName);
+  await expect(screen.getByTestId("session-code-every")).toHaveText("The QR code and the code change every 5 minutes.");
+  // larger QR (readable from the back of the room)
+  const qr = await screen.getByTestId("session-qr").boundingBox();
+  expect(qr?.width ?? 0, "the QR is at least 300 px wide in the drawer").toBeGreaterThanOrEqual(300);
+  await expect(screen.getByTestId("session-not-joined")).toContainText(name);
+  const session = sql(`select id from public.induction_sessions where ended_at is null and ends_at > now() order by starts_at desc limit 1`);
+  expect(sql(`select coalesce(name, '-') || '|' || (location_id is null and campus is null)::text || '|' || (select count(*) from public.induction_session_expected where session_id = '${session}' and application_id = '${id}')::text
+    || '|' || (skyline_private.induction_window() = floor(extract(epoch from now()) / 300))::text from public.induction_sessions where id = '${session}'`), "name, no place, the ticked student, 5-minute window").toBe(`${autoName}|true|1|true`);
+  await shot(page, "induction-drawer-session");
+  // reopened from the capsule while the session runs: the running session with Add / Open
+  await page.keyboard.press("Escape");
+  await expect(drawer).toHaveCount(0);
+  await capsule.click();
+  await expect(page.getByTestId("induction-running")).toContainText(autoName);
+  await expect(page.getByTestId("induction-add-to-session")).toHaveText(`Add ${name} to this session`);
+  await page.getByTestId("induction-add-to-session").click();
+  await expect(page.getByTestId("induction-drawer")).toContainText("Already in this session.");
+
+  // the student opens their portal: in the running session, the form opens without a code
+  const studentPage = await (await browser.newContext({ baseURL: `http://127.0.0.1:${E2E_PORT}` })).newPage();
   const learner = await wfPortalUser(`ind-student-${tag}`, agency, "student", studentId);
+  // a new browser context loads every module again from the dev server: give the first load longer
+  await studentPage.goto("/login", { timeout: 180_000 });
+  await signInThroughTheForm(studentPage, learner.email);
+  await expect(studentPage).toHaveURL(new RegExp(`induction=${id}`), { timeout: 30_000 });
+  await expect(studentPage.getByTestId("induction-code")).toHaveCount(0);
+  await shot(studentPage, "induction-student-no-code");
+  await studentPage.context().close();
+  // the student signs (the form itself is covered by qualification_brief): with the pass of the automatic join
   const learnerAuth = sql(`select auth_user_id from public.portal_profiles where id = '${learner.profile}'`);
   const claims = JSON.stringify({ sub: learnerAuth, role: "authenticated" });
   const templateVersion = sql(`select max(version) from public.induction_templates`);
@@ -1439,14 +1435,36 @@ test("Students › Induction: the count button opens the drawer (address), stude
       jsonb_build_object('name', 'induction.pdf', 'content', encode(convert_to(E'%PDF-1.4\\n1 0 obj<<>>endobj\\ntrailer<<>>\\n%%EOF\\n', 'UTF8'), 'base64')),
       jsonb_build_object('name', 'oshc.pdf', 'content', encode(convert_to(E'%PDF-1.4\\n%oshc\\n%%EOF\\n', 'UTF8'), 'base64')), null,
       jsonb_build_object('sessionId', j->>'sessionId', 'pass', j->>'pass'), null) r
-      from (select public.induction_session_join(null, null, '${code}') j) x) y; commit;`).split("\n").pop();
-  expect(sql(`select status from public.enrollment_applications where id = '${id}'`), `signing alone does not make it Active (${signed})`).toBe("awaiting_induction");
-  await ind.getByTestId("session-end").click();
-  await expect(page.getByTestId("session-review")).toContainText(name);
-  await page.getByTestId("session-witness").first().check();
-  await page.getByTestId("session-confirm-all").click();
-  await expect.poll(() => sql(`select status from public.enrollment_applications where id = '${id}'`), { timeout: 30_000 }).toBe("active");
+      from (select public.induction_session_join() j) x) y; commit;`).split("\n").pop();
+  expect(sql(`select status from public.enrollment_applications where id = '${id}'`), `signing alone does not complete it (${signed})`).toBe("awaiting_induction");
+  // confirmed present during the session (no End session needed): Enrollment Form Completed, Qualification In Progress
+  await page.getByTestId("induction-open-session").first().click();
+  const live = page.getByTestId("induction-drawer").getByTestId("session-screen");
+  await live.getByTestId("session-confirm-now").click();
+  await live.getByTestId("session-confirm-now-witness").check();
+  await live.getByTestId("session-confirm-now-go").click();
+  await expect.poll(() => sql(`select a.status || '|' || e.status from public.enrollment_applications a join public.intake_enrolments e on e.application_id = a.id where a.id = '${id}'`), { timeout: 30_000 })
+    .toBe("completed|active");
   expect(sql(`select method || '|' || (campus is null)::text from public.application_inductions where application_id = '${id}'`)).toBe("session|true");
+  await shot(page, "induction-confirmed-in-session");
+  await page.getByTestId("session-end").click();
+  await expect(page.getByTestId("session-review")).toContainText("Everyone is done.");
+  await page.getByTestId("session-close").click();
+  await expect(page.getByTestId("induction-past")).toContainText(autoName.split(" · ")[0]);
+  // Student › Documents: the submitted Enrollment Form and the signed induction form (both stored copies), read-only
+  await page.goto(`/admin/students?student=${studentId}&tab=documents`);
+  const forms = page.getByTestId("student-forms");
+  await expect(forms.getByTestId("student-form-application")).toHaveCount(1);
+  await expect(forms.getByTestId("student-form-inductions")).toContainText("Induction form (signed");
+  await expect(forms.getByTestId("student-form-inductions")).toContainText("Induction form (completed in person");
+  await shot(page, "student-documents-forms");
+  await forms.getByTestId("student-form-induction-view").first().click();
+  await expect(page.getByTestId("induction-document")).toBeVisible();
+  // the retired page address: the Students screen with the drawer open; no Inductions menu item
+  await page.goto("/admin/inductions");
+  await expect(page).toHaveURL(/\/admin\/students\?drawer=\/admin\/inductions/);
+  await expect(page.getByTestId("induction-drawer")).toBeVisible();
+  await expect(page.locator('nav a[href$="/admin/inductions"]')).toHaveCount(0);
 });
 
 test("status per person: agent and student see the current status and only their own actions; no staff menu", async ({ page }) => {

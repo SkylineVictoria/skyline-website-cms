@@ -18,6 +18,13 @@ React 19 / Vite / TypeScript app on Supabase (Postgres, Auth, Storage, Deno Edge
 - Stay on screen (owner, 2026-12-04: "don't change screens anywhere in system, let user stay at screen and open drawers"): a record, task or detail opens in a drawer over the current screen (`src/components/ui/Drawer.tsx`, the open item in the address, e.g. ?open=<id>), never as a new page. Every link / navigate() to a record address opens it in the record drawer over the current screen (`src/router/recordDrawerCore.ts` KINDS + `registerDrawerRoutes` in `src/router/config.tsx`; address `?drawer=<record path>`); a new record page is added to both.
 - Never delete real student, application or assessment data (records, documents, files, history). Test data (ZZ names, `@blackhole.postmarkapp.com` accounts) is deleted only with the owner's go.
 
+## Speed rules (owner, 2026-12-16; they override the slower steps below)
+- Work directly in the owner's working folder `C:\Users\goura\Desktop\Skyline-Website` (one session at a time), not a temp worktree, so the owner sees changes in VS Code as they happen. Commit small steps.
+- Pre-release, all data is test data: during development run only the SQL suites and tests that touch the changed area. The full fresh-lab replay + all 25 SQL suites run only for database changes, once, right before release. Frontend-only changes: type-check, lint, build, offline tests, then push.
+- Browser e2e only for flows the change actually alters, with the dev server kept running between runs (no cold start each time). A run that fails only on a page-load timeout is retried once, then moved on from and reported.
+- The hosted rolled-back probe and the migration history rules stay unchanged.
+- Report in 10 lines max.
+
 ## Test, build, deploy
 - Checks before any push: `npm run type-check`, `npm run build`, `npm run lint` (src/), the offline `npm run test:*` scripts (not `*:integration` / `*:local-acceptance`, which need a local Supabase), `deno check --no-lock` on every function (in a worktree add `--node-modules-dir=none`), `node scripts/check-avetmiss.mjs`, `node scripts/check-business-rules.mjs`, and the migrations count. A change to DB or Edge behaviour also runs every `supabase/tests` SQL suite on a fresh lab (report counts).
 - Frontend: commit on `main`, push to `live main` (Vercel builds production), confirm the deployment READY, then update the owner's working folder (Safety).
@@ -62,7 +69,7 @@ When the owner says "go" or "continue", do the next eligible task: the first TOD
 - Search with Grep and read file ranges; don't read whole large files, and don't re-read a file you just edited.
 - Run only the relevant tests while developing; run the full pre-report suite once at the end.
 - Pipe command output through tail/grep so only failures and summary lines enter the conversation.
-- No narration between tool calls. Final report max 15 lines: what changed, PASS/FAIL/NOT RUN per check, decisions needed.
+- No narration between tool calls. Final report max 10 lines (Speed rules): what changed, PASS/FAIL/NOT RUN per check, decisions needed.
 - Don't paste SQL or code into the report; name the file and test.
 - Don't create plans or recaps; just do the task.
 

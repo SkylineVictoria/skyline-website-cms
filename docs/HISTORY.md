@@ -6,6 +6,10 @@ repeats of the same entry were kept once. New entries go at the top, under today
 
 ## 2026-12-16
 
+### CLASS-CHECKS-WHERE hotfix (released: migration 20261216234000 applied to hosted with history row)
+- Owner: "Error" (phone: Create batch R3 with new P3 showed "DELETE requires a WHERE clause"). Cause: class_checks_later_end (20261216233000) emptied its scratch table with a bare DELETE; API requests run with the safeupdate guard (authenticator session_preload_libraries), which refuses it, so every Create batch from the screen failed and rolled back (nothing kept). Lab suites and hosted probes ran as the database owner without the guard, so they passed. Fix: "where true". Reproduced and verified in the lab through an authenticator / service_role session (old: refused; fixed: ok).
+- rules-register: none (fix only).
+
 ### CLASS-CHECKS-ONCE + SIDE-LOAD-RETRY (released: migration 20261216233000 applied to hosted with history row, frontend)
 - Owner: "Don't create job plz but make it faster plz"; "Yes push it live when suites pass". No job, no queue: Create batch still does everything in its own save.
 - Migration 20261216233000_class_checks_once: while classes are laid (batch_lay_classes, a PreReq run, a side's runs sync) the statement triggers class_sessions_coe_cap and class_sessions_avetmiss_location_ins note the new classes; class_checks_later_end runs the same CoE 20 h week check (same 23514 message) and the same AVETMISS location update once at the end, in the same transaction. A PreReq run's classes go in with one insert; inside a side sync the batch dates and course trainers / locations are set once; prereq_run_ensure_core skips runs that cannot serve the start. Backup slots are still checked one by one (a refused slot is skipped, next tried).

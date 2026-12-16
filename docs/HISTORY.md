@@ -6,6 +6,15 @@ repeats of the same entry were kept once. New entries go at the top, under today
 
 ## 2026-12-16
 
+### REFUND-RULES-2 (released)
+- Owner: replaces the REFUND-RULES stages. A refund depends only on whether the induction is completed, never on the Qualification status. Before it: everything paid less finance.refund_enrolment_fee ($250); the student asks from the portal (Fees & payments › Request a refund, no withdrawal needed, also for an application with no Qualification) or staff record it (Qualification or application). After it: no refund ("Student has started: no refund"); Admin / RTO Manager raise a Refund exception with a reason, the CEO decides it in Finance approvals; only an approved exception unlocks the refund (the RTO Manager enters the amount with a reason, then the CEO approves the refund, the Accountant pays). The $1,000 stage and the setting finance.refund_induction_kept are gone (old rows mapped to after_induction). Enforced in the database (finance_refunds insert trigger, assess, portal request; a withdrawal opens the refund form only before the induction).
+- Migration 20261216190000_refund_rules_2 (md5 guards on finance_refund_breakdown / finance_refunds_suggest, anchors on finance_refund_form_open, finance_refund_admin, finance_refund_json, finance_student_search). Renumbered from 180000 (taken by PLACEMENT-USI-SETTING meanwhile).
+- Bug: Record a refund request's "Choose the Qualification" drop-down is now a choice list (picked one ticked; applications offered); cause not reproduced in code reading (browser not connected).
+- Note: a refund after the induction for an overpayment now also needs the CEO exception (student_payments REFUND case adapted).
+- Tests: student_payments 512/512 (RR2 a-i); fresh lab 1114 migrations, all suites at the known baseline (continuous_enrolment 723/725, same with the guard switched off). Hosted rolled-back probe: 0289 $1,000 paid -> $750, 0286 $9,000 blocked, exception pending -> CEO approved -> unlocked, no sequence used; applied with its history row; migration sync PASS (1115). Browser e2e NOT RUN.
+- Fixed rules: two finance entries (REFUND-RULES-2). AVETMISS: no NAT impact (AVM-PAY-03). No Edge Function change.
+- rules-register: REFUND-RULES-2
+
 ### FIRST-BATCH-NEXT-START (released, frontend only)
 - Owner ("doesnt make sense": Create batch for the first Regular batch listed 50+ master unit starts to pick). The start step is now a note: the batch follows the master calendar from its next unit start (date and unit shown); each student starts on the date on their enrolment. The same start is sent as before (the first one offered); no master start ahead keeps the amber message. Fixed rule added (FIRST-BATCH-NEXT-START).
 

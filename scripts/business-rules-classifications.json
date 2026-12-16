@@ -12152,5 +12152,16 @@
       "36a0b2b91085ac07b48a03e77dff6bfd227d0a80ccc48b62ef41e6620398d9c8",
       "8a94f66f9edcaf692b6b658f60cd8a0dc7b45cd996bff276e760169ef331de29"
     ]
+  },
+  {
+    "type": "technical",
+    "id": "first-batch-next-start",
+    "reason": "FIRST-BATCH-NEXT-START (owner 2026-12-16): the first Regular batch shows the next master unit start as a note instead of a list to pick; display only, the database checks the start.",
+    "fingerprints": [
+      "f14d550c37106dea912c586f682003b18dd2287b08ec3c538d37774bbf1c60fe",
+      "e26aa3848e4b1188a78f7a20e296e2ecff07c85d210848609168c69e48eea8f1",
+      "11bd96424210c583b7e4be8abd1d89679ac4a83cce6b61e428384e8dd353be63",
+      "003c4a3dccc9229323744ddef93d99e4fe116a77426c762d5a3c3dd0397a80fb"
+    ]
   }
 ]

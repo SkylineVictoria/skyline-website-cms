@@ -6,6 +6,9 @@ repeats of the same entry were kept once. New entries go at the top, under today
 
 ## 2026-12-16
 
+### FIRST-BATCH-NEXT-START (released, frontend only)
+- Owner ("doesnt make sense": Create batch for the first Regular batch listed 50+ master unit starts to pick). The start step is now a note: the batch follows the master calendar from its next unit start (date and unit shown); each student starts on the date on their enrolment. The same start is sent as before (the first one offered); no master start ahead keeps the amber message. Fixed rule added (FIRST-BATCH-NEXT-START).
+
 ### PREREQ-HOLDS-REGULAR-PICKS (released, frontend only)
 - Owner ("8.1 has already taken why its still showing"; Room 8.1 / AALAP NAYAK picked Mon-Fri evening for the new Regular batch on page 1 showed free in the new PreReq batch's grid on page 2). The PreReq grid now gets the Regular batch's picks as held (busy, "Taken by the new Regular batch (page 1)"), as the Regular grid already did for the PreReq picks. Fixed rule added (PREREQ-HOLDS-REGULAR-PICKS).
 

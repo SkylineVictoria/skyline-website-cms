@@ -165,14 +165,15 @@ export default function NewBatchPanel({ spec, tag, onClose, onMade }: { spec: Ne
       {rows.length && hint ? <p className="mt-1 text-xs text-amber-800">{hint}</p> : null}
     </div>
   </div>;
+  // FIRST-BATCH-NEXT-START (owner 2026-12-16: "doesnt make sense" to the list of 50+ unit starts): the first Regular batch is not given a start
+  // to pick; it follows the master calendar from its next unit start (each student's own start comes from their enrolment).
+  // rule-policy: technical first-batch-next-start 2026-12-16 owner (FIRST-BATCH-NEXT-START): the next master unit start is used; the database checks it; no configurable value.
   const startStep = (label: string) => <div>
     <p className={stepTitle}>{num()}{label}</p>
-    {starts.length ? <div className="grid gap-1.5 sm:grid-cols-2" role="radiogroup" aria-label="Start date">
-      {starts.map((s) => <label key={s.date} className={radio(start === s.date)}>
-        <input type="radio" name="new-reg-start" checked={start === s.date} onChange={() => { setStart(s.date); setWeek([]); }} disabled={busy} className="mt-0.5" />
-        <span><span className="font-semibold">{fmt(s.date)}</span>{s.end ? <span className="text-foreground-600"> to {fmt(s.end)}</span> : null}
-          <span className="block text-xs text-foreground-600">{s.units}</span></span></label>)}
-    </div> : <p className="rounded-lg border border-amber-300 bg-amber-50 px-3 py-2 text-sm text-amber-950">The master {side} calendar has no unit start ahead. Add the next cycle on Master calendars first.</p>}
+    {starts.length ? <p className="rounded-lg border border-background-200 bg-background-50 px-3 py-2 text-sm text-foreground-800" data-testid="new-batch-next-start">
+      <i className="ri-calendar-check-line mr-1" aria-hidden="true" />Follows the master {side} calendar from its next unit start: <span className="font-semibold">{fmt(starts[0].date)}</span>
+      {starts[0].units ? <span className="text-foreground-600"> ({starts[0].units})</span> : null}. Each student starts on the date on their enrolment.</p>
+      : <p className="rounded-lg border border-amber-300 bg-amber-50 px-3 py-2 text-sm text-amber-950">The master {side} calendar has no unit start ahead. Add the next cycle on Master calendars first.</p>}
   </div>;
   const besideNote = <p className="rounded-lg border border-background-200 bg-background-50 px-3 py-2 text-sm text-foreground-800">
     <i className="ri-git-branch-line mr-1" aria-hidden="true" />Runs beside <span className="font-semibold">{beside?.name ?? "the first Regular batch"}</span> on the same units and dates
@@ -210,7 +211,7 @@ export default function NewBatchPanel({ spec, tag, onClose, onMade }: { spec: Ne
           ? <>Every Regular batch follows the master {side} calendar: its units and dates come from it. You pick only the class time and each day's trainer and room.</>
           : <>A PreReq batch runs each student's PreReq on its weekly class times (the master {side} PreReq calendar's units). You pick the class time and each day's trainer and room.</>}
         {" "}The batch keeps them before any student is assigned.</p>
-      {isReg ? (first ? startStep(`Start (a unit start on the master ${side} calendar)`) : besideNote) : null}
+      {isReg ? (first ? startStep("Start") : besideNote) : null}
       {isReg || isCU ? (isReg && first && !start ? null : calStep(`${ownName} calendar: class time, trainer and room`, "reg", week, isCU ? "" : regShort || (regNoStaff ? "Pick a trainer and a room for every class." : ""), "new-batch-main-calendar", "main"))
         : calStep(`${ownName} calendar: class time, trainer and room`, "pre", preWeek, preShort || (preNoStaff ? "Pick a trainer and a room for every class." : ""), "new-batch-main-calendar", "main")}
       {isReg && hasPrereq ? <div data-testid="new-batch-prereq">
@@ -244,7 +245,7 @@ export default function NewBatchPanel({ spec, tag, onClose, onMade }: { spec: Ne
               <span className="block text-xs text-foreground-600">Made in the same step on the master {side} calendar; every other Regular batch of the side follows this PreReq batch too.</span></span></label>
         </div>
         {needNewReg ? <div className="mt-3 space-y-4 border-l-2 border-primary-200 pl-3">
-          {first ? startStep(`New Regular batch: start (a unit start on the master ${side} calendar)`) : besideNote}
+          {first ? startStep("New Regular batch: start") : besideNote}
           {first && !start ? null : calStep(`New Regular batch ${nextName} calendar: class time, trainer and room`, "reg", week, regShort || (regNoStaff ? "Pick a trainer and a room for every class." : ""), "new-pre-regular-calendar", "reg")}
         </div> : null}
       </div> : null}

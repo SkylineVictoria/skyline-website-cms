@@ -12,9 +12,7 @@ import { rto, rtoFlow, type LocationRooms, type StaffOption } from "@/pages/admi
 import { Modal } from "@/pages/admin/components/ui";
 import LoadingState from "@/components/ui/LoadingState";
 import BatchResourcesDialog from "@/pages/admin/lms/BatchResourcesDialog";
-import ChangeBatch from "@/pages/admin/lms/ChangeBatch";
-import PrereqMoveDialog from "@/pages/admin/lms/PrereqMoveDialog";
-import { PlacementChangeDialog } from "@/pages/admin/components/PlacementSteps";
+import { ChangePlacementDrawer } from "@/pages/admin/components/StudentPlace";
 import EnrolInBatch from "@/pages/admin/components/EnrolInBatch";
 import { BackupWeekendSlots } from "@/pages/admin/components/BackupHoursStep";
 import { EXTRA_HOURS, ruleOn, ruleOut, type BackupRule, type ClassRow as WeeklyClassRow } from "@/pages/admin/lib/placement";
@@ -273,7 +271,7 @@ function BackupRuleDialog({ batchId, settings, onClose, onDone }: {
 
 type Tab = "overview" | "students" | "classes" | "units" | "resources" | "history" | "backup";
 type Dialog = { kind: "edit" } | { kind: "backup-rule" } | { kind: "pause" } | { kind: "active" } | { kind: "class"; cls: BatchClass | null; backup?: BackupPick } | { kind: "resources"; session?: string | null }
-  | { kind: "unit"; unit: Unit } | { kind: "add"; studentId: string } | { kind: "move"; st: Student } | { kind: "prereq"; st: Student }
+  | { kind: "unit"; unit: Unit } | { kind: "add"; studentId: string } 
   | { kind: "start"; st: Student } | { kind: "timeline"; st: Student } | { kind: "remove"; st: Student } | null;
 
 export function BatchDrawerBody({ batchId, initialTab = "overview", focusClass }: { batchId: string; initialTab?: Tab; focusClass?: string | null }) {
@@ -431,9 +429,8 @@ export function BatchDrawerBody({ batchId, initialTab = "overview", focusClass }
               : s.now ? `Unit ${s.unitNo} (${s.now.code}) from ${short(s.now.start)}` : s.regularFrom ? `Starts ${fmt(s.regularFrom)}` : "No unit ahead"}
               {s.waitingPrereq && s.regularFrom ? ` · Regular from ${short(s.regularFrom)}` : ""}</span></span>
           {can ? <MoreMenu testid="bd-student-menu" items={[
-            { label: "Move to another batch", onClick: () => setDialog({ kind: "move", st: s }) },
-            { label: "Change PreReq dates", onClick: () => setDialog({ kind: "prereq", st: s }) },
-            { label: "Change start unit", onClick: () => setDialog({ kind: "start", st: s }) },
+            // STUDENT-PLACE screens (owner 2026-12-16): one Change start / batch drawer (student_place) replaces Move / PreReq dates / start unit.
+            { label: "Change start / batch", onClick: () => setDialog({ kind: "start", st: s }) },
             { label: "Open timeline", onClick: () => setDialog({ kind: "timeline", st: s }) },
             { label: "Remove from batch", danger: true, onClick: () => setDialog({ kind: "remove", st: s }) },
           ]} /> : <button type="button" className={btn} onClick={() => setDialog({ kind: "timeline", st: s })}>Timeline</button>}
@@ -494,10 +491,8 @@ export function BatchDrawerBody({ batchId, initialTab = "overview", focusClass }
     {dialog?.kind === "resources" ? <BatchResourcesDialog batchId={b.id} sessionId={dialog.session ?? null} onClose={() => setDialog(null)} onDone={done} /> : null}
     {dialog?.kind === "unit" ? <UnitMoveDialog unit={dialog.unit} onClose={() => setDialog(null)} onDone={done} /> : null}
     {dialog?.kind === "add" ? <EnrolInBatch studentId={dialog.studentId} open onClose={() => { setDialog(null); setAddPick(""); void load(); }} onDone={() => { setNotice("Student placed."); void load(); }} /> : null}
-    {dialog?.kind === "move" ? <ChangeBatch from={{ id: b.id, name: b.name, type: b.type, courseCode: b.courseCode, calendar: b.calendar }} student={{ enrolmentId: dialog.st.enrolmentId, name: dialog.st.name }}
-      onClose={() => setDialog(null)} onDone={async (m) => done(m)} /> : null}
-    {dialog?.kind === "prereq" ? <PrereqMoveDialog enrolmentId={dialog.st.enrolmentId} onClose={() => setDialog(null)} onDone={done} /> : null}
-    {dialog?.kind === "start" ? <PlacementChangeDialog enrolmentId={dialog.st.enrolmentId} onClose={() => setDialog(null)} onDone={done} /> : null}
+    {/* // rule-policy: technical student-place-screens 2026-12-16 owner (STUDENT-PLACE): Change start / batch is the one placement change (student_place). */}
+    {dialog?.kind === "start" ? <ChangePlacementDrawer enrolmentId={dialog.st.enrolmentId} title={`Change start / batch · ${dialog.st.name}`} onClose={() => setDialog(null)} onDone={done} /> : null}
     {dialog?.kind === "timeline" ? <StudentTimelineDrawer enrolmentId={dialog.st.enrolmentId} title={dialog.st.name} onClose={() => setDialog(null)} /> : null}
     {dialog?.kind === "remove" ? <ReasonDialog title="Remove from batch" danger text={<>{dialog.st.name} leaves this batch: future places are released. Nothing is deleted: results, attendance, documents and history stay, and the membership is archived with your reason.</>}
       action="Remove" onClose={() => setDialog(null)} run={async (reason) => { const { error: e } = await supabase.rpc("cohort_remove_member", { p_cohort: b.id, p_enrolment: dialog.st.enrolmentId, p_reason: reason }); if (e) return e.message; done(`${dialog.st.name} removed from the batch (archived).`); return null; }} /> : null}

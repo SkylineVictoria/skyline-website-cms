@@ -157,8 +157,8 @@ function BatchPick({ id, courseId, load, join, value, onPick, disabled }: { id: 
   </fieldset>;
 }
 
-/** A PreReq batch run the student can start with (course_prereq_options). */
-interface PrereqRun { studyLoad: "coe" | "voe"; date: string; end: string; units: string }
+/** A PreReq run the student can start with: student_start_options (STUDENT-PLACE screens, owner 2026-12-16), the run right before a master unit start. */
+interface PrereqRun { studyLoad: "coe" | "voe"; date: string; end: string; units: string; classesFrom: string }
 
 // rule-policy: technical prereq-auto 2026-12-11 owner (PREREQ-AUTO): the start date is asked; the PreReq run ending just before it is set from it; no configurable value.
 export default function IntakeSelect({ id, courseId, value, onChange, onLoaded, error, disabled, className, canAdd = false, onAdd, reloadToken = 0, defaultLoad, onlyLoad, prereqValue, onPrereq, batchValue = "", onBatch }: {
@@ -178,7 +178,12 @@ export default function IntakeSelect({ id, courseId, value, onChange, onLoaded, 
   useEffect(() => {
     if (!courseId || !onPrereq) { setPrereqRuns([]); return; }
     let live = true;
-    void supabase.rpc("course_prereq_options", { p_course: courseId }).then(({ data, error: e }) => { if (live) setPrereqRuns(e ? [] : ((data ?? []) as PrereqRun[])); });
+    // rule-policy: technical student-place-screens 2026-12-16 owner (STUDENT-PLACE): the same start list staff place from; no configurable value.
+    void supabase.rpc("student_start_options", { p_course: courseId }).then(({ data, error: e }) => {
+      if (!live) return;
+      const list = e ? [] : ((data ?? []) as { side: "coe" | "voe"; date: string; prereq: boolean; prereqEnd: string | null; prereqUnits: string | null; classesFrom: string }[]);
+      setPrereqRuns(list.filter((x) => x.prereq && x.prereqEnd).map((x) => ({ studyLoad: x.side, date: x.date, end: x.prereqEnd as string, units: x.prereqUnits ?? "", classesFrom: x.classesFrom })));
+    });
     return () => { live = false; };
     // eslint-disable-next-line react-hooks/exhaustive-deps -- only when the course changes
   }, [courseId]);
@@ -226,8 +231,8 @@ export default function IntakeSelect({ id, courseId, value, onChange, onLoaded, 
   // PREREQ-AUTO (owner 2026-12-11: "its not taking prereq and thats why its stuck cant we just assign prereq batch just before this"): the student
   // picks only the start date; the PreReq run is the one that ends last before it, set automatically. A start with no run ending before it is not offered.
   // rule-policy: technical prereq-auto 2026-12-11 owner (PREREQ-AUTO): the PreReq is the run ending just before the start date; no configurable value.
-  const fitFor = (i: OpenIntake) => runs.filter((r) => r.end < (i.joinDate ?? i.startDate))
-    .sort((a, b) => b.end.localeCompare(a.end) || b.date.localeCompare(a.date))[0];
+  // STUDENT-PLACE: the run that leads into this start (one per master unit start); a start without one is not offered.
+  const fitFor = (i: OpenIntake) => runs.find((r) => r.classesFrom === (i.joinDate ?? i.startDate));
   const pre = runs.find((r) => r.date === prereqValue);
   const afterPre = (i: OpenIntake) => runs.length === 0 || Boolean(fitFor(i));
   // PREREQ-START-SHOWN: which Regular starts have a Regular batch running from them (course_batch_choices); the others show their PreReq start.

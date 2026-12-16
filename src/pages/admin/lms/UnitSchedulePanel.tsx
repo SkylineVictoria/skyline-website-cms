@@ -12,7 +12,6 @@
 import { useEffect, useMemo, useRef, useState, type DragEvent } from "react";
 import { supabase } from "@/pages/admin/lib/supabase";
 import LoadingState from "@/components/ui/LoadingState";
-import PrereqStartDrawer from "@/pages/admin/lms/PrereqStartDrawer";
 import { shortDate } from "@/pages/admin/lib/rto";
 import { CyclesUnavailable, cyclesCall, rollCourseIntakes } from "@/pages/admin/lib/masterCycles";
 import type { MasterCalendar } from "@/pages/admin/lib/masterWeek";
@@ -276,9 +275,8 @@ function PrereqRuns({ pres, courseId, reloadKey }: { pres: ("coe_prereq" | "voe_
   const [rows, setRows] = useState<PreRow[] | null>(null);
   const [off, setOff] = useState<OffInfo>({ breaks: [], holidays: [] });
   // PREREQ-START-EDIT: the run opened in the edit drawer, the starts chosen by hand, and a reload after a save
-  const [editing, setEditing] = useState<string | null>(null);
   const [chosen, setChosen] = useState<Record<string, string>>({});
-  const [bump, setBump] = useState(0);
+  const bump = 0;
   const [error, setError] = useState("");
   const prev = useRef<Record<string, string>>({});
   const [moved, setMoved] = useState<Set<string>>(new Set());
@@ -362,12 +360,10 @@ function PrereqRuns({ pres, courseId, reloadKey }: { pres: ("coe_prereq" | "voe_
             {r.run ? <span className="inline-flex items-center gap-1 rounded-full bg-green-50 px-2 py-0.5 font-semibold text-green-800 ring-1 ring-green-200" data-testid="unit-schedule-run-before"><i className="ri-check-line" aria-hidden="true" />{gapLabel(r.run.end, r.start)}</span> : null}
             {r.freeNote ? <span className="block text-foreground-500">across the {r.freeNote}</span> : null}
             {r.run && r.run.end >= r.start ? <span className="block font-semibold text-red-700">Ends on or after the unit start</span> : null}
-            <button type="button" onClick={() => setEditing(r.start)} data-testid="unit-schedule-run-edit"
-              className="mt-1 inline-flex min-h-9 items-center gap-1 rounded-lg border border-background-300 bg-white px-2.5 text-xs font-semibold text-foreground-800 hover:bg-background-100">
-              <i className="ri-calendar-event-line" aria-hidden="true" />Edit dates · days off</button>
+            {/* // rule-policy: technical student-place-screens 2026-12-16 owner (STUDENT-PLACE): STUDENT-PLACE screens (owner 2026-12-16: "everything follows the master"): a PreReq run's dates come from the master calendar; change the master instead. */}
+            <span className="mt-1 block text-foreground-500" data-testid="unit-schedule-run-master">Dates follow the master calendar: change the unit dates there.</span>
             {r.problems.filter((x) => x.level === "red").map((x, i) => <span key={i} className="block font-semibold text-red-700">{x.text}</span>)}</div>
         </li>; })}</ul>
     </>}
-    {editing ? <PrereqStartDrawer courseId={courseId} side={side} unitStart={editing} onClose={() => setEditing(null)} onSaved={() => setBump((n) => n + 1)} /> : null}
   </div>;
 }

@@ -68,7 +68,8 @@ export function noteRequest(url: string, method: string, body: unknown): void {
   const action = actionOf(body);
   if (action === "-preview") return;
   const name = action || (rpc ?? fn ?? "");
-  if (rpc === "rto_wizard_session" || /report|error|log/i.test(fn ?? "")) return;
+  // rule-policy: technical student-place-screens 2026-12-16 owner (STUDENT-PLACE): intake_enrol_batches only reads (the side's batches), though "enrol" in its name looks like a write (STUDENT-PLACE screens 2026-12-16: it looped the Add to batch drawer)
+  if (rpc === "rto_wizard_session" || rpc === "intake_enrol_batches" || /report|error|log/i.test(fn ?? "")) return;
   if (action ? WRITE.test(action) && !NOT_WRITE.test(action) : WRITE.test(name) && !NOT_WRITE.test(name)) fire(false);
 }
 

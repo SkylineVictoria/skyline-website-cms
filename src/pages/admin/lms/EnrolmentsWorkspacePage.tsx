@@ -34,8 +34,7 @@ import { ruleNumber } from "@/lib/businessRules";
 import DeferralAlertDialog from "@/pages/admin/students/DeferralAlertDialog";
 import { alertLabel, listDeferralAlerts, type DeferralAlert } from "@/pages/admin/lib/deferralAlerts";
 import StudentTimelineDrawer from "@/components/qualification/StudentTimeline";
-import PrereqMoveDialog from "@/pages/admin/lms/PrereqMoveDialog";
-import { PlacementChangeDialog } from "@/pages/admin/components/PlacementSteps";
+import { ChangePlacementDrawer } from "@/pages/admin/components/StudentPlace";
 import { ChangeStatusDialog, CloseTaskDialog, DatesDialog, UndoDialog, UploadDialog } from "@/pages/admin/components/QualificationRecord";
 import InductionPanel from "@/components/shared/induction/InductionPanel";
 import { copyPendingDocuments, formatQualificationDate, getQualification, listQualifications,
@@ -293,7 +292,6 @@ export function EnrolmentDetail({ id, row, onChanged, compact = false, student =
   const [returnOn, setReturnOn] = useState<string | null>(null);
   const [menu, setMenu] = useState(false);
   const [timeline, setTimeline] = useState(false);
-  const [movingPrereq, setMovingPrereq] = useState(false);
   const [placing, setPlacing] = useState(false);
   const copyStarted = useRef(false);
   const detailRequest = useRef(0);
@@ -367,9 +365,8 @@ export function EnrolmentDetail({ id, row, onChanged, compact = false, student =
     ...(q.canEditDates ? [{ label: "Edit dates", run: () => setEditingDates(true) }] : []),
     // PREREQ-ON-DEMAND (owner, 2026-12-09): one timeline (PreReq, waiting, Regular, catch-up) and the PreReq move.
     { label: "Timeline", run: () => setTimeline(true) },
-    { label: "Move PreReq…", run: () => setMovingPrereq(true) },
-    // PLACEMENT-DIALOG (owner, 2026-12-09): the Add to batch steps again, to change the PreReq dates, start unit, room or trainer.
-    { label: "Change placement…", run: () => setPlacing(true) },
+    // STUDENT-PLACE screens (owner 2026-12-16): one Change start / batch drawer (student_place) replaces Move PreReq and Change placement.
+    { label: "Change start / batch…", run: () => setPlacing(true) },
     // BATCH-DRAWER (owner, 2026-12-09): the student's batch in its drawer (move, PreReq dates, start unit, timeline, remove there too).
     ...(row?.homeCohortId ? [{ label: "Open batch", to: `/admin/lms/batch/${row.homeCohortId}?tab=students` }] : []),
     { label: "Record CT / RPL", to: "/admin/lms/results" },
@@ -468,8 +465,7 @@ export function EnrolmentDetail({ id, row, onChanged, compact = false, student =
       {changing && q ? <ChangeStatusDialog q={q} initial={changing} onClose={() => setChanging(null)} onDone={(msg) => { setChanging(null); void refresh(msg); }} /> : null}
       {/* // rule-policy: technical prereq-on-demand 2026-12-09 owner (RESOURCES-FOLLOW-STUDENTS + PREREQ-ON-DEMAND): the timeline drawer and the PreReq move dialog; the rules are server-side (prereq_move). */}
       {timeline ? <StudentTimelineDrawer enrolmentId={id} title={`Timeline · ${studentName}`} onClose={() => setTimeline(false)} /> : null}
-      {placing ? <PlacementChangeDialog enrolmentId={id} onClose={() => setPlacing(false)} onDone={(msg) => { setPlacing(false); void refresh(msg); }} /> : null}
-      {movingPrereq ? <PrereqMoveDialog enrolmentId={id} onClose={() => setMovingPrereq(false)} onDone={(msg) => { setMovingPrereq(false); void refresh(msg); }} /> : null}
+      {placing ? <ChangePlacementDrawer enrolmentId={id} title={`Change start / batch · ${studentName}`} onClose={() => setPlacing(false)} onDone={(msg) => { setPlacing(false); void refresh(msg); }} /> : null}
       {undoing && q ? <UndoDialog q={q} onClose={() => setUndoing(false)} onDone={() => { setUndoing(false); void refresh("Last change undone."); }} /> : null}
       {editingDates && q ? <DatesDialog q={q} onClose={() => setEditingDates(false)} onDone={() => { setEditingDates(false); void refresh("Dates saved."); }} /> : null}
       {uploading ? <UploadDialog id={id} onClose={() => setUploading(false)} onDone={() => { setUploading(false); void refresh("Document added."); }} /> : null}

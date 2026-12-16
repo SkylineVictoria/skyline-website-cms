@@ -26,6 +26,7 @@ import EnrolInBatch from "@/pages/admin/components/EnrolInBatch";
 import NewBatchPanel, { type NewBatchSpec } from "@/pages/admin/lms/NewBatchPanel";
 import Drawer from "@/components/ui/Drawer";
 import { HoldBadge, loadRcClasses } from "@/pages/admin/lib/tentative";
+import { ChangePlacementDrawer } from "@/pages/admin/components/StudentPlace";
 import ChangeBatch from "@/pages/admin/lms/ChangeBatch";
 import BatchUnitCycles from "@/pages/admin/lms/BatchUnitCycles";
 import { rto, rtoFlow, type LocationRooms, type RtoCourse, type StaffOption } from "@/pages/admin/lib/rto";
@@ -800,8 +801,7 @@ export default function CohortsPage({ focusBatch, embedded }: { focusBatch?: str
                 : <span className="text-xs text-foreground-500">{c.members} student{c.members === 1 ? "" : "s"}</span>}
               <span className="ml-auto flex flex-wrap gap-1.5">
                 {/* CATCH-UP-DEFERRED-ONLY (owner, 2026-12-03): a catch-up batch is one student's; its units come from their missed units, not Add a unit. */}
-                {canManage && c.type === "prerequisite" && !c.units ? <button type="button" className={act} onClick={() => { setCreating({ type: "prerequisite", course: g.courseId, group: g }); setNotice(""); }}>
-                  <i className="ri-add-line" aria-hidden="true" />Add units</button> : null}
+                {/* STUDENT-PLACE screens (owner 2026-12-16): a PreReq batch's runs come from the master calendar (one before every unit start); no Add units. */}
                 {/* BATCH-DRAWER (owner 2026-12-09): the batch drawer (Overview, Students, Classes, Units, Room and trainer, History). */}
                 {/* // rule-policy: technical rolling-batch-view 2026-12-11 owner (ROLLING-BATCH-VIEW): read-only view of who is in the batch and its unit runs; layout only, no configurable value. */}
                 <button type="button" className={act} onClick={() => setDeliveryOf({ id: c.id, title: c.name || l.kind })} data-testid="batch-delivery-open" title="Hours delivered per unit, and classes to reschedule">
@@ -2012,11 +2012,7 @@ function CohortDetail({ cohort, canManage, inIntake = false, ownCalendar = false
       </ol> : <div className="space-y-3">
         {/* Students only (owner, 2026-11-30): unit progress (CT / RPL, in progress, NYC, ...) is shown in Qualification / Enrolment. */}
         {/* // rule-policy: technical batch-full-prereq-hold 2026-12-07 owner (BATCH-FULL-PREREQ-HOLD): waiting students join when the PreReq is Competent (automatic on the result; this button checks again); the server checks it. No configurable value. */}
-        {canManage && d.students.some((s) => s.waitingPrereq) ? <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-amber-300 bg-amber-50 px-3 py-2 text-xs text-amber-950" data-testid="prereq-waiting-note">
-          <span>{d.students.filter((s) => s.waitingPrereq).length} student(s) wait for their PreReq: they hold no seat and join a Regular batch with a free seat once every PreReq unit is Competent.</span>
-          <button type="button" disabled={busy} className="rounded-md bg-primary-600 px-2.5 py-1 font-semibold text-white hover:bg-primary-700 disabled:opacity-50"
-            onClick={() => void run((x) => { const r = (x ?? {}) as { released?: number; waiting?: number }; return `${r.released ?? 0} student(s) joined their Regular batch; ${r.waiting ?? 0} still waiting (PreReq not finished or no free seat).`; }, () => supabase.rpc("prereq_hold_release"))}>Check PreReq now</button>
-        </div> : null}
+        {/* STUDENT-PLACE screens (owner 2026-12-16): no PreReq hold list: every student joins the PreReq run right before their Regular unit start. */}
         <ul className="divide-y divide-background-200 rounded-lg border border-background-200">
           {d.students.map((s) => <li key={s.enrolmentId} className="flex items-center justify-between gap-3 px-3 py-2">
             <span><span className="font-semibold text-foreground-900">{s.name}</span>
@@ -2033,7 +2029,10 @@ function CohortDetail({ cohort, canManage, inIntake = false, ownCalendar = false
           </li>)}
           {!d.students.length ? <li className="px-3 py-4 text-center text-sm text-foreground-500">No students in this batch yet.</li> : null}
         </ul>
-        {changeFor ? <ChangeBatch from={cohort} student={changeFor} onClose={() => setChangeFor(null)}
+        {/* // rule-policy: technical student-place-screens 2026-12-16 owner (STUDENT-PLACE): STUDENT-PLACE screens (owner 2026-12-16): Regular / PreReq through the one Change start / batch drawer; Catch-up keeps its own. */}
+        {changeFor && cohort.type !== "catch_up" ? <ChangePlacementDrawer enrolmentId={changeFor.enrolmentId} title={`Change start / batch · ${changeFor.name}`} onClose={() => setChangeFor(null)}
+          onDone={async (m) => { setChangeFor(null); setNotice(m); await load(); await onChanged(); }} /> : null}
+        {changeFor && cohort.type === "catch_up" ? <ChangeBatch from={cohort} student={changeFor} onClose={() => setChangeFor(null)}
           onDone={async (m) => { setChangeFor(null); setNotice(m); await load(); await onChanged(); }} /> : null}
         {canManage && cohort.type === "catch_up" && needs.length ? <section className="rounded-lg border border-amber-200 bg-amber-50 p-3" aria-label="Waiting for a catch-up">
           <p className="text-sm font-semibold text-amber-900">Waiting for a catch-up ({needs.length})</p>

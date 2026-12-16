@@ -2,6 +2,7 @@
 // batch with other changes"): a Regular batch is rolling (students join at any unit start and finish at different times), so its detail shows
 // "Students in batch" (in place of Sessions delivered, which opens from its own button in a drawer); Now & next removed (owner 2026-12-11). Read only: cohort_detail and the unit places.
 import ChangeBatch, { type BatchRef } from "@/pages/admin/lms/ChangeBatch";
+import { ChangePlacementDrawer } from "@/pages/admin/components/StudentPlace";
 import LoadingState from "@/components/ui/LoadingState";
 import { useCallback, useEffect, useState } from "react";
 import { Link } from "react-router-dom";
@@ -92,6 +93,8 @@ export function BatchStudentsPanel({ batchId, batch, canManage = false }: { batc
             <i className="ri-arrow-left-right-line" aria-hidden="true" />Move</button> : null}
         </li>;
       })}</ul>}
-    {moving && batch ? <ChangeBatch from={batch} student={moving} onClose={() => setMoving(null)} onDone={async (m) => { setMoving(null); setMoved(m); }} /> : null}
+    {/* // rule-policy: technical student-place-screens 2026-12-16 owner (STUDENT-PLACE): a Regular / PreReq move goes through the one Change start / batch drawer; Catch-up keeps its own. */}
+    {moving && batch && batch.type !== "catch_up" ? <ChangePlacementDrawer enrolmentId={moving.enrolmentId} title={`Change start / batch · ${moving.name}`} onClose={() => setMoving(null)} onDone={(m) => { setMoving(null); setMoved(m); }} /> : null}
+    {moving && batch && batch.type === "catch_up" ? <ChangeBatch from={batch} student={moving} onClose={() => setMoving(null)} onDone={async (m) => { setMoving(null); setMoved(m); }} /> : null}
   </div>;
 }

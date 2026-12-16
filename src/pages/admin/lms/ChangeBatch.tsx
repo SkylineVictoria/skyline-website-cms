@@ -5,6 +5,7 @@ import { supabase } from "@/pages/admin/lib/supabase";
 import BatchSlotPlanner from "@/pages/admin/lms/BatchSlotPlanner";
 import { useRoomsStaff } from "@/pages/admin/lib/roomsStaff";
 import { WeekMini } from "@/pages/admin/lms/NewBatchPanel";
+import { ChangePlacementDrawer } from "@/pages/admin/components/StudentPlace";
 
 /** The batch a student is in now. */
 export interface BatchRef { id: string; name: string; type: string; courseCode?: string | null; calendar?: string | null }
@@ -232,7 +233,9 @@ export function StudentBatches({ enrolmentId, studentName, onChanged, onMoved }:
           className="rounded-full bg-primary-50 px-2 py-0.5 font-semibold text-primary-800 hover:bg-primary-100">Change batch</button></span>)}
     </div>
     {notice ? <p role="status" className="mt-2 text-xs text-green-800">{notice}</p> : null}
-    {changing ? <ChangeBatch from={changing} student={{ enrolmentId, name: studentName }} onClose={() => setChanging(null)}
+    {/* // rule-policy: technical student-place-screens 2026-12-16 owner (STUDENT-PLACE): STUDENT-PLACE screens (owner 2026-12-16): a Regular / PreReq batch changes through the one Change start / batch drawer; Catch-up keeps its own. */}
+    {changing && changing.type !== "catch_up" ? <ChangePlacementDrawer enrolmentId={enrolmentId} title={`Change start / batch · ${studentName}`} onClose={() => setChanging(null)}
+      onDone={(m) => { setChanging(null); setNotice(m); setN((x) => x + 1); onChanged?.(); onMoved?.(m); }} /> : null} {changing && changing.type === "catch_up" ? <ChangeBatch from={changing} student={{ enrolmentId, name: studentName }} onClose={() => setChanging(null)}
       onDone={async (m) => { setChanging(null); setNotice(m); setN((x) => x + 1); onChanged?.(); onMoved?.(m); }} /> : null}
   </div>;
 }

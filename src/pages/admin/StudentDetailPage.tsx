@@ -12,7 +12,7 @@ import InductionStatusLine from "@/components/shared/induction/InductionStatusLi
 import { formatQualificationDate, listQualifications, qualificationLabel, qualificationTone, type QualificationRow } from "@/lib/qualification";
 import { useToast } from "@/pages/admin/components/toastContext";
 import StudentStatusPick from "@/pages/admin/components/StudentStatusPick";
-import StudentTimelinePanel from "@/pages/admin/components/StudentTimelinePanel";
+import { StudentTimelineList } from "@/components/qualification/StudentTimeline";
 import StudentStudyPanel from "@/pages/admin/components/StudentStudyPanel";
 import AttendanceSummary from "@/pages/admin/lms/AttendanceSummary";
 import StudentOffice365Panel from "@/pages/admin/components/StudentOffice365Panel";
@@ -84,6 +84,8 @@ export function StudentRecord({ id, onClose }: { id: string; onClose?: () => voi
   // rule-policy: technical student-record-profile-first 2026-12-07 owner (STUDENT-RECORD-PROFILE-FIRST): the student record opens on Profile & applications; the Qualification and aXcelerate tabs are not shown; fixed layout, no configurable value.
   const [tab, setTabState] = useState<string | null>(STUDENT_TABS.some((t) => t.id === params.get("tab")) ? params.get("tab") : "profile");
   const [quals, setQuals] = useState<QualificationRow[] | null>(null);
+  // STUDENT-PLACE screens (2026-12-16): Add to batch stays open on the new timeline while the page behind loads again (it is not inside the card that goes away)
+  const [placing, setPlacing] = useState(false);
   const [enrolmentRows, setEnrolmentRows] = useState<EnrolmentRow[]>([]);
   const dataVersion = useDataVersion();
   useEffect(() => {
@@ -198,6 +200,7 @@ export function StudentRecord({ id, onClose }: { id: string; onClose?: () => voi
           {q.courseCode ?? "Course"} · {q.label}</button>)}
       </div> : null}
       {/* // rule-policy: technical student-record-profile-first 2026-12-07 owner (STUDENT-RECORD-PROFILE-FIRST): the student record opens on Profile & applications; the Qualification and aXcelerate tabs are not shown; fixed layout, no configurable value. */}
+      {placing ? <EnrolInBatch studentId={id} open onClose={() => setPlacing(false)} onProfile={() => { setPlacing(false); setTab("profile"); }} onDone={() => { setStudyKey((k) => k + 1); setReload((n) => n + 1); }} /> : null}
       <SectionTabs tabs={STUDENT_TABS.filter((t) => MAIN_TABS.includes(t.id) || t.id === tab)} active={tab ?? ""} onChange={setTab} />
       {/* // rule-policy: technical students-one-list 2026-12-02 owner (STUDENTS-ONE-LIST): Students and Qualification / Enrolment in one list and one student page; fixed layout, no configurable value. */}
       {tab === "qualification" ? (enrolmentId ? <><StudentBatches key={`b-${enrolmentId}-${reload}`} enrolmentId={enrolmentId} studentName={student.name} onChanged={() => { setStudyKey((k) => k + 1); setReload((n) => n + 1); }} /><EnrolmentDetail key={`${enrolmentId}-${reload}`} id={enrolmentId} row={enrolmentRow} compact onChanged={async () => { setStudyKey((k) => k + 1); }} /></>
@@ -212,7 +215,7 @@ export function StudentRecord({ id, onClose }: { id: string; onClose?: () => voi
               <p className="mt-0.5 text-sm text-foreground-600">Enrol the student in their course's batch: the PreReq run first when the course has one, then a Regular start.</p>
             </div>
             {/* // rule-policy: technical enrol-in-batch 2026-12-03 owner (ENROL-IN-BATCH): enrol in a Regular / PreReq batch from the student page; wording and layout only, no configurable value. */}
-            <EnrolInBatch studentId={id} onProfile={() => setTab("profile")} onDone={() => { setStudyKey((k) => k + 1); setReload((n) => n + 1); }} />
+            <Button icon="ri-user-add-line" onClick={() => setPlacing(true)}>Enrol in batch</Button>
           </div></>}
         </Card>)
       : tab === "axcelerate" ? <StudentAxcelerateRecord key={reload} studentId={id} /> : tab === "documents" ? <div key={reload} className="space-y-6">
@@ -224,7 +227,8 @@ export function StudentRecord({ id, onClose }: { id: string; onClose?: () => voi
         {/* // rule-policy: technical students-one-list 2026-12-02 owner (STUDENTS-ONE-LIST): Students and Qualification / Enrolment in one list and one student page; fixed layout, no configurable value. */}
         <div className="mt-4"><Card className="p-5"><h2 className="mb-2 font-heading text-base font-semibold text-foreground-900">Attendance</h2><AttendanceSummary studentId={id} /></Card></div>
         <div className="mt-4"><CoeExceptionsCard studentId={id} /></div>
-        <div className="mt-4"><StudentTimelinePanel studentId={id} /></div></>
+        {/* // rule-policy: technical student-place-screens 2026-12-16 owner (STUDENT-PLACE): STUDENT-PLACE screens (owner 2026-12-16): one simple timeline (student_timeline) for the picked Qualification. */}
+        {enrolmentId ? <div className="mt-4"><Card className="p-5" data-testid="student-timeline-card"><h2 className="mb-2 font-heading text-base font-semibold text-foreground-900">Timeline</h2><StudentTimelineList enrolmentId={enrolmentId} /></Card></div> : null}</>
       : tab === "commission" ? (enrolmentId ? <EnrolmentCommission key={enrolmentId} enrolmentId={enrolmentId} /> : <Card className="p-5"><p className="text-sm text-foreground-600">No Qualification yet: commission starts with an enrolment.</p></Card>)
       : tab === "signing" ? <SubjectSigningPanel type="student" id={id} name={student.name} />
       : tab === null ? <LoadingState variant="panel" rows={5} label="Loading student" />

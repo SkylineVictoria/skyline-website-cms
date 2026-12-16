@@ -231,7 +231,10 @@ export default function LmsUnitBatchesPage({ type }: { type?: BType } = {}) {
               <label className="flex items-center gap-2 text-xs text-foreground-700"><input id="batch-add-override" type="checkbox" checked={adding.override} onChange={(e) => setAdding({ ...adding, override: e.target.checked })} />Allow going over the seat limit</label>
               <div className="flex gap-2"><button disabled={busy || !adding.enrolment} className={btnPrimary} onClick={() => void addStudent(batch)}>Add to batch</button><button className={btn} onClick={() => setAdding(null)}>Cancel</button></div>
               {!candidates.length ? <p className="text-xs text-foreground-500">No students are enrolled in this course yet.</p> : null}
-            </div> : <button className={`${btn} mt-2`} onClick={() => void openAdd(batch)}>Add student</button>) : null}</div>
+            </div> : batch.type === "catchup" ? <button className={`${btn} mt-2`} onClick={() => void openAdd(batch)}>Add student</button>
+              /* // rule-policy: technical student-place-screens 2026-12-16 owner (STUDENT-PLACE): STUDENT-PLACE screens (owner 2026-12-16): Regular / PreReq units are never added one by one; the student's whole chain moves through Add to batch / Change start / batch. */
+              : <span className="mt-2 block"><button type="button" disabled className={`${btn} cursor-not-allowed opacity-40`} title="Use Add to batch (Students) or Change start / batch (Enrolments)">Add student</button>
+                <span className="mt-1 block text-xs text-foreground-500">Regular and PreReq units move together: use Add to batch on the Students list, or Change start / batch.</span></span>) : null}</div>
           {/* // rule-policy: technical continuous-enrolment-6-3 2026-11-29 owner (CONTINUOUS-ENROLMENT 6.3): unit documents go to the students of a unit batch; fixed, no configurable value. */}
           {/* CONTINUOUS-ENROLMENT 6.3: the unit's documents to sign, sent to this batch's students. */}
           {batchId ? <UnitDocumentsPanel key={batchId} unitBatchId={batchId} batchName="this batch" /> : null}

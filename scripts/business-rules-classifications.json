@@ -11505,7 +11505,7 @@
   {
     "type": "technical",
     "id": "off-week-calendar",
-    "reason": "OFF-WEEK-CALENDAR: a deactivated batch's week shown as Mon\u2013Sun boxes; display only",
+    "reason": "OFF-WEEK-CALENDAR: a deactivated batch's week shown as Mon–Sun boxes; display only",
     "fingerprints": [
       "037c67c6de1f9ff78c88df9981efa7d4d611fb4bedca6b2f1e92530e6c9d942f"
     ]
@@ -11765,6 +11765,15 @@
       "51a2f94349e701190a003a70187b20f108c55236baae77ab27ff825e7d7b7cd4",
       "a90df09ff97e71e6fc8f060f25bd502507a4ee347669703d82351d317b891004",
       "16891d6d6e7e795f80ac5d7758f4f386159397a308839bd0138c1c5dd31702cc"
+    ]
+  },
+  {
+    "type": "technical",
+    "id": "batch-class-tag-order",
+    "reason": "Copied function body (batch_class_tag) with a tie-break order added; no configurable value.",
+    "fingerprints": [
+      "8d23c23333716a26beec72e3f1df082872ae80d02dd45c6ea6072d9a8d92a834",
+      "103ceca0404b7cbd43b9e6533abd6d7cf4b6aa94bcd03da579f4fc9808cb4aa4"
     ]
   }
 ]

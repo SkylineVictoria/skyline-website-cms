@@ -6,6 +6,12 @@ repeats of the same entry were kept once. New entries go at the top, under today
 
 ## 2026-12-16
 
+### BATCH-CLASS-TAG-ORDER (released)
+- continuous_enrolment case "batch-class-tags: moved back to its date: no movedFrom" (case 40 by the TAP number, line ~401) failed in 2 of 3 runs. Cause: the test moves a class a day and back in one transaction, so both lms_audit_log rows have the same `at` (now()); batch_class_tag took the earliest change with `order by at limit 1`, either row at random. Test timing, not a scheduling race.
+- Migration 20261216120000_batch_class_tag_order: batch_class_tag breaks the tie by the log's own order (source table, then id). md5-guarded copy of the hosted body; read-only function, no data change.
+- Hosted: rolled-back probe passed (40 classes with change history, 0 tags changed); applied with the history row.
+- My PreReq work (one PreReq batch per Regular batch) was dropped: PREREQ-MASTER-RUNS (owner's final rule, released earlier today) replaces it.
+
 ### STUDENT-PLACE-RETIRE (released)
 - Owner: "Retire the old placement functions and re-place the 3 students". Migration 20261216110000_student_place_retire: dropped 14 functions only the removed screens called (prereq_move, prereq_move_options, prereq_run_start_set, prereq_run_ensure_from, prereq_run_hours, prereq_run_short_weeks, prereq_calendar_dates, prereq_hold_release, prereq_master_rows(_json), course_prereq_batch_set, rto_placement_waiting, rto_placement_overrides_list, admin_student_timeline); nothing else called them (function bodies, triggers, policies, views, cron, Edge Functions, screens; a guard in the migration checks it). Locked to the database's own use (signed-in users lose execute): intake_enrol_student (both), prereq_run_ensure, prereq_run_relay, prereq_run_set_aside. prereq_run_ensure_from_core stays (the PreReq backup rule uses it).
 - Re-placed through student_place: SLIT-2026-0286 (same start and batch, identical timeline 25 Jan - 12 Sep 2027, 36 units; the migration refuses any difference). Not re-placed (owner, decided this session): SLIT-2026-0289 and ANMOL CHAND. Placing them again rolls their intake's first Regular batch forward, which is CPC C1 / AUR C1, both with no students; that books rooms on an empty batch (0289: 295 classes, refused at commit by the no-student guard; Anmol: Room 8.1 13:00-17:00 on 22 Feb 2027 over CPC C1-2). Fix first: intake_roll_forward should roll the student's own batch / only batches with students. Their current placements are unchanged.

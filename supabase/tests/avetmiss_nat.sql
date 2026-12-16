@@ -3,7 +3,7 @@ begin;
 do $hosted_guard$ begin if (select system_identifier from pg_control_system()) = 7692130048193495360 and coalesce(current_setting('skyline.allow_hosted', true), '') <> 'on' then raise exception 'Refusing to run a test suite on the hosted project (xcpydisstlvtvcsqnjob); set skyline.allow_hosted = on to override.'; end if; end $hosted_guard$;
 -- AVETMISS-NAT (20261127060517): the NAT files build from the database's own data and a valid set passes the checker; every kind of
 -- break (code, required field, cross-file link, outcome date) is reported. Rolled back. Run: node scripts/lab/staff-lab.mjs sql
-select plan(47);
+select plan(51);
 
 -- The NAT files build from this database (every file present, JSON arrays).
 select ok((select bool_and(public.avetmiss_nat_build() ? f) from unnest(array['NAT00010','NAT00020','NAT00030','NAT00060','NAT00080',
@@ -145,6 +145,24 @@ insert into public.avetmiss_reported_activity(lock_id, intake_id, unit_id, stude
   ('7f000000-0000-0000-0000-000000000001', '7a000000-0000-0000-0000-000000000001', 'zz-nat-u', '7b000000-0000-0000-0000-00000000000b', '2026-03-02');
 select throws_like($$update public.lms_unit_students set actual_start_date = '2026-03-09' where intake_id = '7a000000-0000-0000-0000-000000000001'
   and unit_id = 'zz-nat-u' and student_id = '7b000000-0000-0000-0000-00000000000b'$$, '%was reported to NCVER%', 'a start date sent to NCVER cannot change');
+-- APPLICATION-DATES (owner 2026-12-16): the Qualification's start / end (NAT00120 commencing identifier) corrected by an Admin stay around its
+-- units' dates, and once its units were reported its start stays in the reported year; the NAT build still reports the unit unchanged.
+set local session_replication_role = replica;
+update public.intake_enrolments set course_start_date = '2026-01-05', course_end_date = '2026-12-18' where id = '7d000000-0000-0000-0000-00000000000b';
+insert into auth.users(id, email, email_confirmed_at, raw_user_meta_data, aud, role) values ('7f000000-0000-0000-0000-0000000000ad', 'zz.nat.admin@example.test', now(), '{}', 'authenticated', 'authenticated');
+insert into public.cms_users(id, name, email, role, status, auth_user_id, must_change_password) values ('zz-nat-admin', 'ZZ NAT Admin', 'zz.nat.admin@example.test', 'Admin', 'Active', '7f000000-0000-0000-0000-0000000000ad', false);
+set local session_replication_role = origin;
+select set_config('role', 'authenticated', true), set_config('request.jwt.claim.sub', '7f000000-0000-0000-0000-0000000000ad', true);
+select throws_ok($$select public.application_date_edit('7c000000-0000-0000-0000-00000000000b', 'qualification_start', '2026-03-09', 'correction', 'ZZ', '7d000000-0000-0000-0000-00000000000b')$$,
+  '22023', 'The Qualification cannot start after its first unit starts (02/03/2026).', 'APPLICATION-DATES the Qualification start stays on or before its first unit''s start');
+select throws_ok($$select public.application_date_edit('7c000000-0000-0000-0000-00000000000b', 'qualification_start', '2025-12-01', 'correction', 'ZZ', '7d000000-0000-0000-0000-00000000000b')$$,
+  '22023', 'This Qualification''s units were already reported to NCVER as starting in 2026; its start cannot move to another year.',
+  'APPLICATION-DATES once reported, the Qualification start stays in the reported year (commencing identifier)');
+select lives_ok($$select public.application_date_edit('7c000000-0000-0000-0000-00000000000b', 'qualification_start', '2026-02-02', 'correction', 'ZZ start agreed', '7d000000-0000-0000-0000-00000000000b')$$,
+  'APPLICATION-DATES the Qualification start is corrected within the year');
+select set_config('role', 'postgres', true), set_config('request.jwt.claim.sub', '', true);
+select is((select string_agg((x->>'start') || '/' || (x->>'commencing'), ',') from jsonb_array_elements(public.avetmiss_nat_build('2026-01-01', '2026-12-31') -> 'NAT00120') x where x->>'client_id' = 'ZZNATR1'),
+  '2026-03-02/3', 'APPLICATION-DATES after the correction NAT00120 reports the unit with its own start and the same commencing identifier');
 select throws_ok($$select public.avetmiss_report_submit('2027-01-01', '2027-12-31', '')$$, '42501', null, 'only an Admin or RTO Manager records an NCVER submission');
 select throws_ok($$select public.portal_privacy_acknowledge('2026-11-25', null)$$, '42501', null, 'only a signed-in student acknowledges the privacy notice');
 select ok(public.avetmiss_privacy_missing('{"NAT00080":[{"client_id":"ZZNATR1"}]}') @> '[{"client_id":"ZZNATR1"}]',

@@ -8,7 +8,7 @@ do $hosted_guard$ begin if (select system_identifier from pg_control_system()) =
 -- on unit enrolments and attempts, and the portal view. The released placement path (auto at Enrolled) is kept; no student_type column
 -- or student_qualifications view (owner).
 -- Fixtures only; rolled back. Run: node scripts/lab/staff-lab.mjs sql
-select plan(211);
+select plan(233);
 -- USI-VERIFIED-PLACEMENT (20261207240000): these fixture students come through an application, so (as for a real student) the USI their
 -- record holds counts as verified by the USI Registry: each fixture application gets a valid application_usi row for that USI.
 create function pg_temp.fx_usi_valid() returns trigger language plpgsql as $fx$ begin
@@ -836,6 +836,102 @@ select is(pg_temp.probe($$select public.induction_date_edit('b8000000-0000-0000-
 select pg_temp.as_user('a8000000-0000-0000-0000-000000000021');
 select is(pg_temp.probe($$select public.induction_date_edit('b8000000-0000-0000-0000-000000000011', 'oshc_expiry', date '2098-01-01', 'ZZ', pg_temp.office_pdf())$$),
   'refused: Only an Admin can change the induction dates.', 'INDUCTION-DATES the student (not an Admin) is refused');
+select pg_temp.as_postgres();
+-- APPLICATION-DATES (owner 2026-12-16): an Admin / RTO Manager corrects the application's dates with a reason: the order submitted <= offer
+-- issued <= offer signed <= CoE / VoE issued <= induction, nothing in the future, backdating before the record was made; the stored copies that
+-- print the date are replaced by the page's new copy and kept; the CoE / VoE date only to match PRISMS. Fixture: submitted 10 days ago, a template
+-- letter issued 8 days ago and signed 5 days ago, a stored signed application form; CoE issued and induction today (above).
+set local session_replication_role = replica;
+update public.enrollment_applications set submitted_at = ((current_date - 10) + time '10:00') at time zone 'Australia/Melbourne' where id = 'b8000000-0000-0000-0000-000000000011';
+insert into public.enrollment_offer_letters(application_id, source, file_name, size_bytes, sha256, content, recipient_kind, issued_at, accepted_at, variable_values)
+values ('b8000000-0000-0000-0000-000000000011', 'template', 'offer.pdf', 9, encode(sha256('\x255044462d312e340a'::bytea), 'hex'), '\x255044462d312e340a'::bytea, 'student',
+        ((current_date - 8) + time '09:00') at time zone 'Australia/Melbourne', ((current_date - 5) + time '11:30') at time zone 'Australia/Melbourne',
+        jsonb_build_object('offer.date', to_char(current_date - 8, 'DD/MM/YYYY'), 'offer.expiry_date', to_char(current_date + 20, 'DD/MM/YYYY'), 'student.first_name', 'Zz'));
+insert into public.application_signed_copies(application_id, version, file_name, content)
+values ('b8000000-0000-0000-0000-000000000011', 1, 'application.pdf', convert_to('%PDF-1.4 ZZ original signed application form ' || repeat('x', 80), 'UTF8'));
+-- The CoE above was written with triggers off and a made-up registration; give it a real one (a later update checks the link).
+insert into public.enrollment_registrations(id, application_id, state, coe_number, lodged_at, lodged_by, verified_at, verified_by) values ('98000000-0000-0000-0000-000000000011', 'b8000000-0000-0000-0000-000000000011', 'verified', 'E1111111', now(), 'a8000000-0000-0000-0000-000000000001', now(), 'a8000000-0000-0000-0000-000000000001') on conflict do nothing;
+update public.enrollment_coe_documents set registration_id = (select id from public.enrollment_registrations where application_id = 'b8000000-0000-0000-0000-000000000011' limit 1) where application_id = 'b8000000-0000-0000-0000-000000000011';
+set local session_replication_role = origin;
+create function pg_temp.pdf(p text) returns text language sql as $$ select encode(convert_to('%PDF-1.4 ' || p || repeat(' ', 120), 'UTF8'), 'base64') $$;
+create function pg_temp.adoc(p_doc text, p_base text, p_text text, p_values jsonb default null) returns jsonb language sql as $$
+  select jsonb_build_array(jsonb_build_object('document', p_doc, 'base', p_base, 'content', pg_temp.pdf(p_text), 'values', p_values)) $$;
+select pg_temp.put('formsha', (select encode(sha256(content), 'hex') from public.application_signed_copies where application_id = 'b8000000-0000-0000-0000-000000000011'));
+select pg_temp.put('lettersha', (select sha256 from public.enrollment_offer_letters where application_id = 'b8000000-0000-0000-0000-000000000011'));
+select pg_temp.as_user('a8000000-0000-0000-0000-000000000001');
+select is((select string_agg(x->>'field' || '=' || coalesce(x->>'value', '-') || ':' || jsonb_array_length(x->'documents'), ',') from jsonb_array_elements(public.application_dates_get('b8000000-0000-0000-0000-000000000011')->'dates') x
+            where x->>'field' in ('submitted', 'offer_issued', 'offer_signed', 'coe_issued', 'induction')),
+  'submitted=' || (current_date - 10) || ':1,offer_issued=' || (current_date - 8) || ':1,offer_signed=' || (current_date - 5) || ':0,coe_issued=' || current_date || ':0,induction=' || public.course_intake_today() || ':0',
+  'APPLICATION-DATES the Dates section lists each date with the stored documents that print it');
+select is((select r->'dates'->0->>'value' from (select public.application_date_edit('b8000000-0000-0000-0000-000000000011', 'submitted', current_date - 400, 'paper_enrolment',
+    'ZZ admitted on paper in 2025', null, jsonb_build_object('name', 'paper-form.pdf', 'content', pg_temp.pdf('ZZ paper form')),
+    pg_temp.adoc('application_form', (select v from t where k = 'formsha'), 'ZZ form with the corrected date')) r) q),
+  (current_date - 400)::text, 'APPLICATION-DATES an Admin backdates the submitted date before the record was made (earlier paper enrolment)');
+select pg_temp.as_postgres();
+select is((select c.field || '|' || c.old_value || '>' || c.new_value || '|' || c.reason_kind || '|' || c.evidence_name || '|' || c.changed_by_name
+           from public.application_date_changes c where c.application_id = 'b8000000-0000-0000-0000-000000000011'),
+  'submitted|' || (current_date - 10) || '>' || (current_date - 400) || '|paper_enrolment|paper-form.pdf|QB Admin', 'APPLICATION-DATES logged old -> new with the reason, the evidence and who');
+select is((select v.document || '|' || v.revision || '|' || (v.sha256 = (select v from t where k = 'formsha'))::text || '|'
+             || (v.replaced_by_sha256 = (select encode(sha256(c.content), 'hex') from public.application_signed_copies c where c.application_id = v.application_id))::text || '|'
+             || (convert_from(substring((select c.content from public.application_signed_copies c where c.application_id = v.application_id) from 1 for 40), 'UTF8') like '%PDF-1.4 ZZ form with the corrected date%')::text
+           from public.application_document_versions v where v.application_id = 'b8000000-0000-0000-0000-000000000011'),
+  'application_form|1|true|true|true', 'APPLICATION-DATES the new copy is the current copy; the original is kept unchanged and linked to it');
+select is((select to_char((submitted_at at time zone 'Australia/Melbourne'), 'HH24:MI') from public.enrollment_applications where id = 'b8000000-0000-0000-0000-000000000011')
+    || '|' || (select count(*) from public.intake_enrolment_documents d join public.intake_enrolments x on x.id = d.enrolment_id
+               where x.application_id = 'b8000000-0000-0000-0000-000000000011' and d.kind = 'evidence' and not d.student_visible and d.file_name = 'paper-form.pdf')::text,
+  '10:00|1', 'APPLICATION-DATES the time of day is kept; the evidence is in the student''s Documents (staff only)');
+select throws_ok($$update public.application_date_changes set reason = 'x'$$, '42501', 'Date changes and earlier copies are kept as they were recorded.',
+  'APPLICATION-DATES the log and the earlier copies cannot be changed');
+select pg_temp.put('formsha2', (select encode(sha256(content), 'hex') from public.application_signed_copies where application_id = 'b8000000-0000-0000-0000-000000000011'));
+select pg_temp.put('coe11', (select id::text from public.enrollment_coe_documents where application_id = 'b8000000-0000-0000-0000-000000000011'));
+select pg_temp.as_user('a8000000-0000-0000-0000-000000000001');
+select is(pg_temp.probe($$select public.application_date_edit('b8000000-0000-0000-0000-000000000011', 'submitted', current_date - 7, 'correction', 'ZZ', null, null,
+    pg_temp.adoc('application_form', (select v from t where k = 'formsha2'), 'ZZ'))$$),
+  'refused: The submitted date cannot be after the offer was issued (' || to_char(current_date - 8, 'DD/MM/YYYY') || ').', 'APPLICATION-DATES submitted cannot be after the offer was issued');
+select is(pg_temp.probe($$select public.application_date_edit('b8000000-0000-0000-0000-000000000011', 'offer_issued', current_date - 9, 'correction', 'ZZ')$$),
+  'refused: Every document that prints this date must be made again with it (Offer letter).', 'APPLICATION-DATES a date printed on a stored document needs the new copy');
+select is(pg_temp.probe($$select public.application_date_edit('b8000000-0000-0000-0000-000000000011', 'offer_issued', current_date - 9, 'correction', 'ZZ', null, null,
+    pg_temp.adoc('offer_letter', repeat('0', 64), 'ZZ'))$$),
+  'refused: The offer letter changed while it was being made again. Open the dates again.', 'APPLICATION-DATES the new copy must replace the current copy');
+select is((select r->'dates'->1->>'value' from (select public.application_date_edit('b8000000-0000-0000-0000-000000000011', 'offer_issued', current_date - 9, 'correction', 'ZZ issued a day earlier',
+    null, null, pg_temp.adoc('offer_letter', (select v from t where k = 'lettersha'), 'ZZ letter dated a day earlier',
+      jsonb_build_object('offer.date', to_char(current_date - 9, 'DD/MM/YYYY'), 'offer.expiry_date', to_char(current_date + 19, 'DD/MM/YYYY'), 'student.first_name', 'Changed'))) r) q),
+  (current_date - 9)::text, 'APPLICATION-DATES the offer issue date is corrected with the letter made again');
+select pg_temp.as_postgres();
+select is((select (l.variable_values->>'offer.date') || '|' || (l.variable_values->>'student.first_name') || '|' || (l.sha256 = encode(sha256(l.content), 'hex'))::text || '|'
+             || (select count(*) from public.application_document_versions v where v.source_id = l.id and v.document = 'offer_letter' and v.content = '\x255044462d312e340a'::bytea)::text
+           from public.enrollment_offer_letters l where l.application_id = 'b8000000-0000-0000-0000-000000000011'),
+  to_char(current_date - 9, 'DD/MM/YYYY') || '|Zz|true|1', 'APPLICATION-DATES the letter''s values change only in their dates; the issued letter is kept');
+select pg_temp.as_user('a8000000-0000-0000-0000-000000000001');
+select is(pg_temp.probe($$select public.application_date_edit('b8000000-0000-0000-0000-000000000011', 'offer_signed', current_date - 20, 'correction', 'ZZ')$$),
+  'refused: The offer signing date cannot be before the offer was issued (' || to_char(current_date - 9, 'DD/MM/YYYY') || ').', 'APPLICATION-DATES the offer is not signed before it was issued');
+select is(pg_temp.probe(format($$select public.application_date_edit('b8000000-0000-0000-0000-000000000011', 'coe_issued', current_date - 2, 'correction', 'ZZ', %L)$$,
+    (select v from t where k = 'coe11'))),
+  'refused: The CoE / VoE issue date can only be corrected to match PRISMS.', 'APPLICATION-DATES the CoE / VoE issue date only to match PRISMS');
+select is(pg_temp.probe(format($$select public.application_date_edit('b8000000-0000-0000-0000-000000000011', 'coe_issued', current_date - 6, 'match_prisms', 'ZZ', %L)$$,
+    (select v from t where k = 'coe11'))),
+  'refused: The CoE issue date cannot be before the offer was signed (' || to_char(current_date - 5, 'DD/MM/YYYY') || ').', 'APPLICATION-DATES the CoE is not issued before the offer was signed');
+select lives_ok(format($$select public.application_date_edit('b8000000-0000-0000-0000-000000000011', 'coe_issued', current_date - 2, 'match_prisms', 'ZZ PRISMS shows two days earlier', %L)$$,
+    (select v from t where k = 'coe11')),
+  'APPLICATION-DATES the CoE issue date is corrected to match PRISMS (the PRISMS document stays as it is)');
+select pg_temp.as_postgres();
+select is((select issue_date from public.enrollment_coe_documents where application_id = 'b8000000-0000-0000-0000-000000000011'), current_date - 2, 'APPLICATION-DATES the CoE issue date is saved');
+select throws_ok($$update public.enrollment_coe_documents set issue_date = current_date - 3 where application_id = 'b8000000-0000-0000-0000-000000000011'$$, '42501',
+  'An issued CoE / VoE document is immutable', 'APPLICATION-DATES an issued CoE / VoE still cannot be changed any other way');
+select pg_temp.as_user('a8000000-0000-0000-0000-000000000001');
+select is(pg_temp.probe($$select public.application_date_edit('b8000000-0000-0000-0000-000000000011', 'offer_signed', current_date - 1, 'correction', 'ZZ')$$),
+  'refused: The offer signing date cannot be after the CoE / VoE was issued (' || to_char(current_date - 2, 'DD/MM/YYYY') || ').', 'APPLICATION-DATES the offer is not signed after the CoE / VoE was issued');
+select is(pg_temp.probe($$select public.application_date_edit('b8000000-0000-0000-0000-000000000011', 'offer_signed', public.course_intake_today() + 1, 'correction', 'ZZ')$$),
+  'refused: The offer signing date cannot be in the future.', 'APPLICATION-DATES no date in the future');
+select is(pg_temp.probe(format($$select public.application_date_edit('b8000000-0000-0000-0000-000000000011', 'qualification_end', x.course_start_date, 'correction', 'ZZ', x.id)
+    from public.intake_enrolments x where x.application_id = 'b8000000-0000-0000-0000-000000000011' and x.archived_at is null and x.course_start_date is not null limit 1$$)),
+  'refused: The Qualification end must be after its start (' || (select to_char(course_start_date, 'DD/MM/YYYY') from public.intake_enrolments where application_id = 'b8000000-0000-0000-0000-000000000011'
+    and archived_at is null and course_start_date is not null limit 1) || ').', 'APPLICATION-DATES the Qualification ends after it starts');
+select is(pg_temp.probe($$select public.application_date_edit('b8000000-0000-0000-0000-000000000011', 'offer_signed', current_date - 4, '', 'ZZ')$$),
+  'refused: Choose the reason for the change.', 'APPLICATION-DATES a reason is required');
+select pg_temp.as_user('a8000000-0000-0000-0000-000000000021');
+select is(pg_temp.probe($$select public.application_date_edit('b8000000-0000-0000-0000-000000000011', 'offer_signed', current_date - 4, 'correction', 'ZZ')$$),
+  'refused: Only an Admin or RTO Manager can change the application''s dates.', 'APPLICATION-DATES the student (not an Admin / RTO Manager) is refused');
 select pg_temp.as_postgres();
 -- STUDENT START LOGS (20261209310000): the batch steps of a student's start log through lms_audit inside the system chain;
 -- a student calling lms_audit directly is still refused

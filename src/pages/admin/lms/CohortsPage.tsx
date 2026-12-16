@@ -2060,7 +2060,10 @@ function CohortDetail({ cohort, canManage, inIntake = false, ownCalendar = false
             onClick={() => void run(joinedText, () => supabase.rpc("cohort_add_member", { p_cohort: cohort.id, p_enrolment: add.enrolment, p_role: add.role, p_unit: add.role === "home" ? null : add.unit, p_reason: add.reason || null })).then((ok) => { if (ok) setAdd(null); })}>Add</button>
             <button className={btn} onClick={() => setAdd(null)}>Cancel</button></div>
           {!d.candidates.length ? <p className="text-xs text-foreground-500 md:col-span-4">{d.students.length ? "Every student enrolled in this course is already in this cohort." : `No student is enrolled in ${cohort.courseCode ?? "this course"} yet (Qualification / Enrolment).`}</p> : null}
-        </div> : <button className={btn} onClick={() => setAdd(cohort.type === "regular" ? { enrolment: "", role: "home", unit: "", reason: "" } : { enrolment: "", role: "add_on", unit: d.units[0]?.unitId ?? "", reason: "" })}>Add student</button>) : null}
+        </div> : /* // rule-policy: technical student-place-retire 2026-12-16 owner (STUDENT-PLACE): a Regular / PreReq batch takes students only through Add to batch / Change start / batch (student_place); Catch-up keeps its own add. */ cohort.type === "catch_up"
+          ? <button className={btn} onClick={() => setAdd({ enrolment: "", role: "add_on", unit: d.units[0]?.unitId ?? "", reason: "" })}>Add student</button>
+          : <span className="block"><button type="button" disabled className={`${btn} cursor-not-allowed opacity-40`} title="Use Add to batch (Students) or Change start / batch">Add student</button>
+            <span className="mt-1 block text-xs text-foreground-500" data-testid="cohort-add-student-note">A student joins a {cohort.type === "regular" ? "Regular" : "PreReq"} batch with their whole chain: use Add to batch on the Students list, or Change start / batch on a student here.</span></span>) : null}
       </div>}
     </section>
   );

@@ -463,7 +463,7 @@ export function EnrolmentDetail({ id, row, onChanged, compact = false, student =
         </div> : tab === "induction" && q.applicationId ? <InductionPanel applicationId={q.applicationId} onChanged={() => void refresh("Induction updated.")} />
         : student ? <StudentFeesPanel mine /> : <StudentFeesPanel studentId={q.studentId} />}
       {changing && q ? <ChangeStatusDialog q={q} initial={changing} onClose={() => setChanging(null)} onDone={(msg) => { setChanging(null); void refresh(msg); }} /> : null}
-      {/* // rule-policy: technical prereq-on-demand 2026-12-09 owner (RESOURCES-FOLLOW-STUDENTS + PREREQ-ON-DEMAND): the timeline drawer and the PreReq move dialog; the rules are server-side (prereq_move). */}
+      {/* // rule-policy: technical prereq-on-demand 2026-12-09 owner (RESOURCES-FOLLOW-STUDENTS + PREREQ-ON-DEMAND): the timeline drawer and Change start / batch; the rules are server-side (student_place). */}
       {timeline ? <StudentTimelineDrawer enrolmentId={id} title={`Timeline · ${studentName}`} onClose={() => setTimeline(false)} /> : null}
       {placing ? <ChangePlacementDrawer enrolmentId={id} title={`Change start / batch · ${studentName}`} onClose={() => setPlacing(false)} onDone={(msg) => { setPlacing(false); void refresh(msg); }} /> : null}
       {undoing && q ? <UndoDialog q={q} onClose={() => setUndoing(false)} onDone={() => { setUndoing(false); void refresh("Last change undone."); }} /> : null}

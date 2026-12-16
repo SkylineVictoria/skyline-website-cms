@@ -11927,5 +11927,14 @@
       "28d766c330c5aa37e7674dd5fd57ee96fd7ff0c9f70f2ce5348968aae14e9eaf",
       "dc14c6c8850833f6a003017ce1cdb35d54e2bb0028f792ce17710c0b2ce950b3"
     ]
+  },
+  {
+    "type": "technical",
+    "id": "message-over-drawer",
+    "reason": "Copied induction and Qualification function bodies (5-minute code window, session start / name, add to a running session, auto-join, completion moves the Enrollment Form to Completed) and the read-only Documents list; no configurable value.",
+    "fingerprints": [
+      "10d09e724a083ff6c38b38196a2592f98f69fbc91a6aea66f5160526f5bdc250",
+      "1f828522e434cabb98279f4f44939d43279ba41ff6331ce9940f737f6224211b"
+    ]
   }
 ]

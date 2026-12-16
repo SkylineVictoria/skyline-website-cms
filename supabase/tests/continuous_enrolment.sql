@@ -2007,6 +2007,29 @@ do $cw$ declare c text := 'zz-ce-cap'; s0 date; i uuid; iv uuid; b uuid; b2 uuid
  exception when others then v_e := v_e || ' ' || sqlerrm; end;
  perform pg_temp.chk('class-checks-once', 'a class laid past 20 h is noted, then refused once at the end with the same message', v_e like 'noted 1 ZZ Cap Student would have 24 h of classes in the week of %: a CoE student has 20 h a week at most%', v_e);
  perform pg_temp.chk('class-checks-once', 'after it the check is per insert again', coalesce(current_setting('lms.class_checks_later', true), '') = '');
+ -- BATCH-FLOW-FAST (20261217000000): the hours of many (student, week) pairs in one read equal coe_student_week_hours for each
+ declare v_pairs jsonb; v_d integer; begin
+  select jsonb_agg(jsonb_build_object('student', x.student_id, 'week', x.wk)) into v_pairs
+    from (select distinct e2.student_id, date_trunc('week', cs.session_date)::date wk from public.class_sessions cs
+           join public.intake_enrolments e2 on e2.intake_id = cs.intake_id where cs.session_date >= date_trunc('week', current_date)::date) x;
+  select count(*) into v_d from public.coe_week_hours_many(v_pairs) h where abs(h.hours - public.coe_student_week_hours(h.student_id, h.week)) > 0.0001;
+  perform pg_temp.chk('batch-flow-fast', 'the hours of every (student, week) in one read equal coe_student_week_hours (' || jsonb_array_length(coalesce(v_pairs, '[]')) || ' pairs)',
+    v_pairs is not null and v_d = 0, v_d::text);
+ end;
+ -- inside a sync generation a rule is looked up once; outside one it is never noted
+ perform set_config('lms.rv_gen', 'zz-gen', true);
+ v_e := public.rule_value('lms.coe_weekly_study_hours', '20'::jsonb)::text;
+ perform pg_temp.chk('batch-flow-fast', 'a rule looked up inside a sync is noted for that sync and answers the same',
+   coalesce(current_setting('lms.rv_' || md5('zz-gen|lms.coe_weekly_study_hours'), true), '') <> '' and public.rule_value('lms.coe_weekly_study_hours', '20'::jsonb)::text = v_e, v_e);
+ perform set_config('lms.rv_gen', '', true);
+ perform pg_temp.chk('batch-flow-fast', 'outside a sync the rule is read afresh', public.rule_value('lms.coe_weekly_study_hours', '20'::jsonb)::text = v_e, v_e);
+ -- SAFE-DELETES: requests through the API run with the safeupdate guard: no function may DELETE / UPDATE without WHERE (suites run without it)
+ select string_agg(z.proname, ', ') into v_e from (
+   select distinct f.proname from (select p.proname, regexp_replace(regexp_replace(regexp_replace(p.prosrc, '--[^\n]*', '', 'g'), '''[^'']*''', '''''', 'g'), '\s+', ' ', 'g') src
+                     from pg_proc p where p.pronamespace in ('public'::regnamespace, 'hr'::regnamespace) and p.prolang in (select oid from pg_language where lanname in ('plpgsql', 'sql'))) f,
+          unnest(regexp_split_to_array(f.src, ';')) sd_stmt
+    where trim(sd_stmt) ~* '(^|\s)(delete\s+from\s+[a-z_\.]+|update\s+[a-z_\.]+(\s+(as\s+)?[a-z_]+)?\s+set)(\s|$)' and trim(sd_stmt) !~* '\swhere\s') z;
+ perform pg_temp.chk('safe-deletes', 'no function deletes or updates without WHERE (the API refuses it)', v_e is null, v_e);
  begin update public.class_sessions set end_time = '14:00' where unit_batch_id = ur and session_date = s0; v_e := 'saved';
  exception when others then v_e := sqlerrm; end;
  perform pg_temp.chk('coe-week-cap', 'lengthening a regular class past 20 h is refused', v_e like 'ZZ Cap Student would have 21 h%', v_e);

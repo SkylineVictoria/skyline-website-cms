@@ -12620,5 +12620,24 @@
       "08842e7cfd11ae7bb3057cffb4153eed9a6660d5ca9c8534c9fd7067ec0f151c",
       "a8bedfbccb42361e68b5cd9207b35276b130b93501b7fdd0aa29d000c234bb31"
     ]
+  },
+  {
+    "type": "technical",
+    "id": "batch-flow-fast",
+    "reason": "BATCH-FLOW-FAST (owner 2026-12-16: \"Fix whole batch flow plz properly\"): rule_value line copied unchanged (the default when no rule is set); the change only memoises a lookup inside one PreReq runs sync. No configurable value.",
+    "fingerprints": [
+      "66be713bf2be08b64cae5a0cea992517eb84a21e0b0e2024567f2e5f4e84acfb",
+      "26d96eabb19d0a28bd38f72437b12cfcccf55f22a5c2f10c358d22d59e53d0ef",
+      "be22a4c4251ba0512c2edf93300f2dbcff0d683c65ad48dc7c2edae2051583c7",
+      "6a92ce66cc792a620b03707b23f8f29439e52252751d0dc071c10c1763c8b4f6",
+      "5bfd607fa0301c4838947b6ac269249d2bdb729fb492d93094c2d42413262797",
+      "883728d7fad682735faaccf623828f63c691b4324ae6f5fb9621e9f054d81e68",
+      "558170b25722ba1fb7d203f01b555a36b2496619ea84378a0af350c8aabc61d0",
+      "a414d540fd660f1dbfb8b9bf042a649c57654b778fbedc66294871e26b18ce00",
+      "09932d454e8a938c01d7c8700f4ae28fb74d9335f74d0bcf93a6957ce6387e28",
+      "0a0188c2d11d71a880a566f8f919dae504c0855ce9aa3600270936fe3cb6d015",
+      "40ca74cb73106d3ddcaf5d71f1798b3398579b6b1a26ae42fa81d14d034bd3c2",
+      "012772428b0cb97dc3648e9c70d1c2befefd7c951a1569f21c652b7685095cfe"
+    ]
   }
 ]

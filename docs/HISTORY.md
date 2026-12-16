@@ -6,6 +6,9 @@ repeats of the same entry were kept once. New entries go at the top, under today
 
 ## 2026-12-16
 
+### PREREQ-HOLDS-REGULAR-PICKS (released, frontend only)
+- Owner ("8.1 has already taken why its still showing"; Room 8.1 / AALAP NAYAK picked Mon-Fri evening for the new Regular batch on page 1 showed free in the new PreReq batch's grid on page 2). The PreReq grid now gets the Regular batch's picks as held (busy, "Taken by the new Regular batch (page 1)"), as the Regular grid already did for the PreReq picks. Fixed rule added (PREREQ-HOLDS-REGULAR-PICKS).
+
 ### REGULAR-PREREQ-PAGES (released, frontend only)
 - Owner ("regular and prereq batch should be on separate page"). Add to batch / Change start / batch (StudentPlace) for a student with a PreReq to do: two pages with step tabs. Page 1 Regular batch (batch, start, the new batch's weekly time); "Next: PreReq batch" stays greyed with the reason until page 1 is complete. Page 2 PreReq batch (its run dates; the batch it joins, or the new PreReq batch's weekly time), the reason when changing, Back and Save. A student with no PreReq keeps one page. Layout only (rules-register: none layout only, same checks and save).
 

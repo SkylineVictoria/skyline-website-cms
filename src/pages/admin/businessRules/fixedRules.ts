@@ -24,6 +24,7 @@ export const FIXED_RULES: FixedRule[] = [
   { topic: "classes", name: "A batch with no students keeps no room or trainer", why: "They are given back, and picked again when a student joins.", source: "system", ref: "STUDENT-HOLDS-RESOURCES", since: "2026-12-11" },
   { topic: "classes", name: "A batch with students in it cannot be switched off", why: "Move the students to another batch first.", source: "system", ref: "BATCH-NO-DEACTIVATE-WITH-STUDENTS", since: "2026-12-07" },
   { topic: "classes", name: "A trainer teaches only the courses they are linked to", why: "Link the trainer to the course first.", source: "system", ref: "COURSE-TRAINERS-ONLY", since: "2026-12-09" },
+  { topic: "classes", name: "A room or trainer picked for the new Regular batch is taken for the new PreReq batch", why: "Pick another room, trainer or time for the PreReq batch on its page in Add to batch.", source: "system", ref: "PREREQ-HOLDS-REGULAR-PICKS", since: "2026-12-16" },
   { topic: "classes", name: "A room or trainer cannot be in two classes at the same time", why: "The booking is refused and the clashing class is named.", source: "system" },
   { topic: "classes", name: "Units start on a Monday and end on a Sunday", why: "Whole weeks only.", source: "system", ref: "UNIT-WEEK-ALIGN", since: "2026-12-11" },
   { topic: "classes", name: "Changing a master calendar date moves every future class for every student", why: "Past classes and results stay as they were.", source: "system", ref: "MASTER-CHANGE", since: "2026-12-16" },

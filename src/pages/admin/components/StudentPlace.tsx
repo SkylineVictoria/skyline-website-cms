@@ -40,6 +40,8 @@ export default function StudentPlace({ studentId, courseId, side, groupId, enrol
   // REGULAR-PREREQ-PAGES (owner 2026-12-16: "regular and prereq batch should be on separate page"): page 1 is the Regular batch (batch, start,
   // its weekly time), page 2 the PreReq batch (shown only when the student has a PreReq to do), then Save.
   // rule-policy: technical regular-prereq-pages 2026-12-16 owner (REGULAR-PREREQ-PAGES): layout only; the same checks and the same save; no configurable value.
+  // PREREQ-HOLDS-REGULAR-PICKS (owner 2026-12-16: "8.1 has already taken why its still showing"): the rooms and trainers picked for the new
+  // Regular batch on page 1 show as taken in the new PreReq batch's grid on page 2 (and the other way round), as the PreReq batch runs all year.
   const [pg, setPg] = useState<1 | 2>(1);
   const [pick, setPick] = useState<string>(initialNew ? "new" : initialBatch ?? "");
   const [starts, setStarts] = useState<StartOption[] | null>(null);
@@ -199,7 +201,8 @@ export default function StudentPlace({ studentId, courseId, side, groupId, enrol
     </section> : null}
     {makesPrereq && chosen && (!hasPrereqPage || pg === 2) ? <section className="space-y-2 rounded-xl border border-violet-200 bg-violet-50/40 p-3" data-testid="place-new-prereq">
       <p className="text-[11px] font-semibold uppercase tracking-wide text-violet-900">The course&rsquo;s {side === "coe" ? "CoE" : "VoE"} PreReq batch · weekly time (first student)</p>
-      <NewBatchSlotGrid courseId={courseId} side={`${side}_prereq`} week={preWeek} onChange={setPreWeek} onStaff={() => undefined} disabled={busy} from={chosen.date} testId="place-new-prereq-week" masterDays />
+      <NewBatchSlotGrid courseId={courseId} side={`${side}_prereq`} week={preWeek} onChange={setPreWeek} onStaff={() => undefined} disabled={busy} from={chosen.date}
+        held={makesRegular ? regWeek : []} heldBy="the new Regular batch (page 1)" testId="place-new-prereq-week" masterDays />
     </section> : null}
 
     {moving && !onPage1 ? <section className="rounded-xl border border-background-200 bg-white p-3" data-testid="place-reason">

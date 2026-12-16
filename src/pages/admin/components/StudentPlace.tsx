@@ -211,6 +211,11 @@ export default function StudentPlace({ studentId, courseId, side, groupId, enrol
       <p className="mt-1 text-xs text-foreground-600">Finished units stay. A unit in progress is left unfinished and starts again in full in the new place.</p>
     </section> : null}
 
+    {/* PLACE-LOADER (owner 2026-12-16: "it must have loader run for wait time and no error"): the save can take up to a minute */}
+    {busy ? <div role="status" className="flex items-center gap-3 rounded-lg border border-primary-200 bg-primary-50 p-3" data-testid="place-saving">
+      <span className="h-5 w-5 shrink-0 animate-spin rounded-full border-2 border-primary-300 border-t-primary-700" aria-hidden="true" />
+      <span className="text-sm text-primary-900"><b className="block">{moving ? "Changing the placement…" : "Placing the student…"}</b>Laying their classes on the master calendar. This can take up to a minute; keep this window open.</span>
+    </div> : null}
     {paused ? <EnrolAnyway message={paused} busy={busy} onOverride={(r) => void save(r)} /> : null}
     {error ? <p role="alert" className="rounded-lg border border-red-200 bg-red-50 p-3 text-red-700" data-testid="place-error">{error}</p> : null}
     <div className="flex flex-wrap items-center justify-end gap-3 border-t border-background-200 pt-3">

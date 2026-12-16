@@ -8471,7 +8471,6 @@
       "26dbeb7daec647598cf49e17a620a3d7427090281f3108a2e2610107d5b3743f",
       "34701ab9816915605bf1f3dd279885c005cfe9f439cbe612a33d97c537c9ec43",
       "528a6f93375e34576a606bb45197aa5ed91ed773fbd54a6c5bf2a2329425b7fd",
-      "528a6f93375e34576a606bb45197aa5ed91ed773fbd54a6c5bf2a2329425b7fd",
       "ef4e92c83fdd643ffce20376ba381f83a1f98332c7b97dfeed6fd48c27a5ca67",
       "4ae64399286ebc7cf9e4ff9c24895390cc02c83146cbbee08c28707de100312c",
       "84f8a8e0b5984319c8f5c44badb841b70963c3faf863aba95df03d05789e66bb",
@@ -10235,7 +10234,6 @@
       "11a02fb70883ba2aa18c2b026a1846f140ae7e20d9a8a9f6ae759d867d198648",
       "9d01844a817d4732083c1ace6ea2990de19d360740d817122843a09a29ade627",
       "d61d3b0625b59b831c59d0a16392888d4b665edf95b580d0f1a4dccbad1ee581",
-      "924378af270b2aa157222ee7938c3a18b1bef93355198fe3a2de6ed1a352151a",
       "1e418d217bf56f7527adf81f3e7de53c223ea1858d7da2097bf33dde543cb7fc"
     ]
   },
@@ -11940,7 +11938,7 @@
   {
     "type": "technical",
     "id": "refund-rules",
-    "reason": "Refund calculation from the payments ledger and whether the induction is completed (the kept amount is the Business Rules setting finance.refund_enrolment_fee), the RTO Manager change with a reason, the student refund form and its checks; no other configurable value.",
+    "reason": "Refund calculation from the payments ledger and the enrolment stage (the kept amounts are the Business Rules settings finance.refund_enrolment_fee and finance.refund_induction_kept), the RTO Manager change with a reason, the student refund form and its checks; no other configurable value.",
     "fingerprints": [
       "f7e377f808202414eac3d6e9bd6f60e48b88f578659780c4920805e57f553991",
       "522c752ac5f282ddbb387cf1dbf0a1c1b0da3dd09dc6b4ce7efce7ae5cec19cb",
@@ -12332,6 +12330,21 @@
       "fe8ec39cca275ec2a4fe4e505aca2638996eebd2b30994a0f03d120025188cf3",
       "ffa955955f959a094bf3017347c1222fa724333c8a46ba258719da2c4be72386",
       "ffd3a18352a6b17e14d7ac42b6e031b96420b93acc6a4527edbbcc37daeb0969"
+    ]
+  },
+  {
+    "type": "technical",
+    "id": "prereq-runs-later",
+    "reason": "PREREQ-RUNS-LATER + PLACE-LOADER (owner 2026-12-16): the placement save lays only the student PreReq run and queues the rest for the system tick; triggers collect batch re-checks to run once; copied function bodies otherwise unchanged; the loader is display only. No configurable value.",
+    "fingerprints": [
+      "c88e299d79048a16a3649f3a759f76e820a94f82ce3a4308e73d8be5aa18cd8e",
+      "b38f8ae54603709005b63a8f61a79837cb4e1db19fcace9d950b4755e9ac2ebc",
+      "3a30418a236c8577ce6a0f586b7ee5ade5ea227caac536458b1e3f2352fae0e7",
+      "b2a3aba63e89826f2b8adf7e4acf6d4f460677d0318fb806b41f9321b9021626",
+      "ec3955f5f8aec06bce89cb16b73e14086f97f0bf1e484e39aa22245787366b6e",
+      "a6a1ef0a85335e217837ec6a3494a534d070b29a0576684496ad095b71af1029",
+      "00f887c6c0090a09c60889fed168a3469b867335f7a21b744ba219bf171769cb",
+      "2379a73c70564028d7c6a6252e6db0a3e066f04ff4f2e156a8f45f0337f1c6cd"
     ]
   }
 ]

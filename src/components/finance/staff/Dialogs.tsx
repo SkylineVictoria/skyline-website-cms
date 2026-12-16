@@ -212,12 +212,14 @@ export function HoldModal({ q, onClose, onDone }: { q: StaffQualification; onClo
 }
 
 /** A refund request: the RTO Manager assesses it, the CEO approves, the Accountant pays it (Finance › Payments › Refunds). */
-export function RefundModal({ q, onClose, onDone }: { q: StaffQualification; onClose: () => void; onDone: Done }) {
-  const [amount, setAmount] = useState(q.creditCents > 0 ? centsToInput(q.creditCents) : ""); const [reason, setReason] = useState("");
+// REFUND-RULES-2: also for an application with no Qualification yet (before the induction); the database calculates the amount.
+export function RefundModal({ q, application, onClose, onDone }: { q?: StaffQualification; application?: { applicationId: string; label: string; studentId: string }; onClose: () => void; onDone: Done }) {
+  const [amount, setAmount] = useState(q && q.creditCents > 0 ? centsToInput(q.creditCents) : ""); const [reason, setReason] = useState("");
   const cents = amount.trim() ? parseMoney(amount) : null;
-  return <ActionModal title={`Refund request · ${q.courseCode ?? "Qualification"}`} submit="Open refund request" ready={Boolean(reason.trim()) && (!amount.trim() || (cents !== null && cents > 0))} onClose={onClose}
-    run={async () => { await financeRpc("finance_refund_admin", "create", { enrolmentId: q.enrolmentId, amountCents: cents, reason: reason.trim() }); onDone("Refund request opened: the RTO Manager assesses it."); return ""; }}>
-    <p className="text-sm text-foreground-700">Qualification credit now: {money(q.creditCents)}{q.reservedCents > 0 ? ` (${money(q.reservedCents)} already reserved)` : ""}. The RTO Manager assesses the amount and the CEO approves it.</p>
+  const target = q ? { enrolmentId: q.enrolmentId } : { applicationId: application?.applicationId };
+  return <ActionModal title={`Refund request · ${q ? q.courseCode ?? "Qualification" : `application ${application?.label ?? ""}`}`} submit="Open refund request" ready={Boolean(reason.trim()) && (!amount.trim() || (cents !== null && cents > 0))} onClose={onClose}
+    run={async () => { await financeRpc("finance_refund_admin", "create", { ...target, amountCents: cents, reason: reason.trim() }); onDone("Refund request opened: the RTO Manager assesses it."); return ""; }}>
+    <p className="text-sm text-foreground-700">{q ? <>Qualification credit now: {money(q.creditCents)}{q.reservedCents > 0 ? ` (${money(q.reservedCents)} already reserved)` : ""}. </> : "No Qualification yet: the refund is calculated from what was paid for the application. "}The RTO Manager assesses the amount and the CEO approves it.</p>
     <Field label="Amount asked for" hint="Leave empty when the student did not name an amount."><TextInput inputMode="decimal" value={amount} onChange={(e) => setAmount(e.target.value)} /></Field>
     <Field label="Reason" required><TextArea rows={3} maxLength={4000} value={reason} onChange={(e) => setReason(e.target.value)} /></Field>
   </ActionModal>;

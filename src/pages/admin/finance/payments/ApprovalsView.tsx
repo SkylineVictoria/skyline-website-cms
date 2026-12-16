@@ -113,6 +113,9 @@ function Subject({ type, id, link, roles, onChanged }: { type: string; id: strin
   if (type === "plan_template") body = <PlanPanel id={id} roles={roles} courses={[]} onOpen={toLibrary} onClose={() => undefined} onChanged={onChanged} />;
   else if (type === "credit_note") body = <CreditNotePanel id={id} roles={roles} onChanged={onChanged} />;
   else if (type === "refund") body = <RefundPanel id={id} roles={roles} onChanged={onChanged} />;
+  // REFUND-RULES-2 (owner 2026-12-16): the CEO's exception for a student who has started (the reason is in the request above)
+  else if (type === "refund_exception") body = <p className="text-sm text-foreground-700" data-testid="refund-exception-subject">The induction is completed, so the student gets no refund unless you approve this exception.
+    Approving it unlocks the Refund action for this Qualification (or application); the RTO Manager then enters the amount with a reason and the refund comes back to you for approval before the Accountant pays it. Rejecting it keeps the refund locked.</p>;
   else if (type === "fee_type") body = <FeeTypePanel id={id} roles={roles} onChanged={onChanged} />;
   else if (["fee_charge", "fee_waiver", "fee_reversal"].includes(type)) body = <FeeChargePanel id={id} roles={roles} onChanged={onChanged} />;
   else if (["write_off", "write_off_reversal", "external_referral", "debt_release"].includes(type)) body = <DebtPanel id={id} roles={roles} onChanged={onChanged} />;

@@ -19,6 +19,8 @@ import { BankTransferModal, ChargeModal, CommissionModal, FeeDecisionModal, Hold
 import { PLAN, day, errorText, methodName, money, when, type Can } from "./format";
 import { ledgerInvoices } from "./ledger";
 import ScholarshipForm from "./ScholarshipForm";
+import { RefundAction } from "./RefundAction";
+import type { RefundScope } from "./refundStatus";
 import { ScholarshipList } from "./Scholarships";
 
 const ADD_FEE_WHY = "Only the Admin or RTO Manager can add fees";
@@ -26,8 +28,8 @@ const ADD_FEE_WHY = "Only the Admin or RTO Manager can add fees";
 type Dialog = { kind: "payment" | "bank" | "charge" | "fee" | "hold" | "refund" | "planNote" | "scholarship" } | { kind: "note" | "commission"; instalment: StaffInstalment }
   | { kind: "feeDecision"; fee: FeeCharge; mode: "waive" | "reverse" } | null;
 
-export default function QualificationCard({ q, studentId, can, feeTypes, invoices, refunds, onChanged }: {
-  q: StaffQualification; studentId: string; can: Can; feeTypes: FeeTypeOption[]; invoices: Invoice[]; refunds: RefundRequest[]; onChanged: () => void;
+export default function QualificationCard({ q, studentId, can, feeTypes, invoices, refunds, refundScope, onChanged }: {
+  q: StaffQualification; studentId: string; can: Can; feeTypes: FeeTypeOption[]; invoices: Invoice[]; refunds: RefundRequest[]; refundScope?: RefundScope; onChanged: () => void;
 }) {
   const plan = q.plan;
   const [proposing, setProposing] = useState(false);
@@ -72,7 +74,7 @@ export default function QualificationCard({ q, studentId, can, feeTypes, invoice
           {can.raiseFee ? null : <span className="mt-0.5 text-xs text-foreground-500" data-testid="payments-add-fee-why">{ADD_FEE_WHY}</span>}
         </span>
         {can.hold ? <Button size="sm" variant="outline" icon="ri-pause-circle-line" onClick={() => setDialog({ kind: "hold" })}>Place hold</Button> : null}
-        {can.refund ? <Button size="sm" variant="outline" icon="ri-refund-2-line" onClick={() => setDialog({ kind: "refund" })}>Refund request</Button> : null}
+        <RefundAction scope={refundScope} canRefund={can.refund} canRaise={can.refundException} onRefund={() => setDialog({ kind: "refund" })} onChanged={onChanged} />
       </div> : null}
     </div>
     {message ? <p role="status" className="rounded-md bg-primary-50 p-2 text-sm text-primary-800">{message}</p> : null}

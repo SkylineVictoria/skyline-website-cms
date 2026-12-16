@@ -27,7 +27,7 @@ export const errorText = (e: unknown, fallback: string) => (e instanceof Error &
 /** What the signed-in staff member may do here (Switch view: nothing). Mirrors the database's finance_require lists. */
 export interface Can {
   readOnly: boolean; editDraft: boolean; note: boolean; propose: boolean; recordPayment: boolean; remind: boolean; raiseFee: boolean; waiveFee: boolean;
-  hold: boolean; refund: boolean; decide: (role: string) => boolean;
+  hold: boolean; refund: boolean; /** REFUND-RULES-2: raise a refund exception (Admin or RTO Manager). */ refundException: boolean; decide: (role: string) => boolean;
   /** OFFER-TUITION: remove a draft's $0 instalments (Admin, RTO Manager or CEO). */
   removeZero: boolean;
 }
@@ -36,7 +36,7 @@ export function canFrom(r: FinanceRoles | null | undefined): Can {
   const a = !ro && r!.admin, m = !ro && r!.rtoManager, c = !ro && r!.ceo, acc = !ro && r!.accountant;
   return {
     readOnly: ro, editDraft: a, removeZero: a || m || c, note: a || acc, propose: a || m || c, recordPayment: a || acc, remind: !ro, raiseFee: a || m, waiveFee: a || m || c,
-    hold: a || m || c, refund: a || m || c,
+    hold: a || m || c, refund: a || m || c, refundException: a || m,
     decide: (role: string) => !ro && (role === "rto_manager" ? m : role === "ceo" ? c : role === "rto_or_ceo" ? m || c : false),
   };
 }

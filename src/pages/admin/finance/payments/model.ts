@@ -61,7 +61,7 @@ export const APPROVAL_STATUS: Record<string, { label: string; tone: Tone }> = {
   waiting: { label: "Waiting", tone: "muted" }, pending: { label: "Pending", tone: "warn" }, approved: { label: "Approved", tone: "success" },
   rejected: { label: "Rejected", tone: "secondary" }, returned: { label: "Returned", tone: "accent" }, cancelled: { label: "Cancelled", tone: "muted" },
 };
-export const SUBJECT_LABEL: Record<string, string> = { plan_template: "Library plan", plan_variation: "Plan variation", credit_note: "Credit note", refund: "Refund",
+export const SUBJECT_LABEL: Record<string, string> = { plan_template: "Library plan", plan_variation: "Plan variation", credit_note: "Credit note", refund: "Refund", refund_exception: "Refund exception (student has started)",
   write_off: "Write-off", write_off_reversal: "Write-off reversal", debt_release: "Debt release", external_referral: "External referral", fee_type: "Fee type",
   fee_charge: "Fee to charge", fee_waiver: "Fee waiver", fee_reversal: "Fee reversal", credit_transfer: "Credit transfer",
   plan_activation: "Plan activation (Qualification end / offer tuition)", scholarship: "Scholarship", offer_tuition: "Offer tuition (scholarship / override)", plan_change: "Plan change (commission or charge)",

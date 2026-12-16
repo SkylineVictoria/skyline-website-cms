@@ -104,12 +104,17 @@ export function MoneyInput({ value, onChange, placeholder, testId }: { value: st
 export interface PickerInvoice { id: string; number: string; kind: string | null; description: string | null; dueDate: string | null; totalCents: number; paidCents: number;
   creditedCents: number; balanceCents: number }
 export interface PickedQualification { studentId: string; studentName: string; studentNumber: string | null; enrolmentId: string; courseCode: string | null; courseTitle: string | null;
-  invoices: PickerInvoice[] }
+  invoices: PickerInvoice[];
+  /** REFUND-RULES-2: set (and enrolmentId empty) when an application with no Qualification was picked (withApplications only). */
+  applicationId?: string | null }
 interface PickerQualification { enrolmentId: string; courseId: string | null; courseCode: string | null; courseName: string | null; status: string | null; invoices: PickerInvoice[] }
-interface StudentHit { studentId: string; name: string | null; studentNumber: string | null; email: string | null; qualifications: PickerQualification[] }
+interface PickerApplication { applicationId: string; reference: string | null; status: string | null; courseCode: string | null; courseName: string | null }
+interface StudentHit { studentId: string; name: string | null; studentNumber: string | null; email: string | null; qualifications: PickerQualification[]; applications?: PickerApplication[] }
 
 /** Finds a student (name, student number or email; finance_student_search, every finance role) and one of their Qualifications with its invoices. */
-export function QualificationPicker({ onPick, testId = "qualification-picker" }: { onPick: (q: PickedQualification | null) => void; testId?: string }) {
+// REFUND-RULES-2 (owner 2026-12-16): the Qualifications are a list of choices (the picked one ticked), not a drop-down, so a picked
+// Qualification never shows "Choose the Qualification" again; withApplications also offers applications with no Qualification.
+export function QualificationPicker({ onPick, testId = "qualification-picker", withApplications = false }: { onPick: (q: PickedQualification | null) => void; testId?: string; withApplications?: boolean }) {
   const [q, setQ] = useState(""); const [hits, setHits] = useState<StudentHit[] | null>(null); const [student, setStudent] = useState<StudentHit | null>(null);
   const [enrolmentId, setEnrolmentId] = useState(""); const [error, setError] = useState("");
   useEffect(() => {
@@ -127,11 +132,20 @@ export function QualificationPicker({ onPick, testId = "qualification-picker" }:
     onPick(x ? { studentId: s.studentId, studentName: s.name ?? "", studentNumber: s.studentNumber, enrolmentId: x.enrolmentId, courseCode: x.courseCode, courseTitle: x.courseName,
       invoices: x.invoices ?? [] } : null);
   };
-  const choose = (s: StudentHit) => {
-    setStudent(s); setHits(null); setEnrolmentId(""); onPick(null);
-    if (s.qualifications?.length === 1) pick(s, s.qualifications[0]);
+  const pickApplication = (s: StudentHit, a: PickerApplication) => {
+    setEnrolmentId(`app:${a.applicationId}`);
+    onPick({ studentId: s.studentId, studentName: s.name ?? "", studentNumber: s.studentNumber, enrolmentId: "", applicationId: a.applicationId, courseCode: a.courseCode, courseTitle: a.courseName, invoices: [] });
   };
   const quals = student?.qualifications ?? [];
+  const apps = withApplications ? student?.applications ?? [] : [];
+  const choose = (s: StudentHit) => {
+    setStudent(s); setHits(null); setEnrolmentId(""); onPick(null);
+    const sApps = withApplications ? s.applications ?? [] : [];
+    if (s.qualifications?.length === 1 && !sApps.length) pick(s, s.qualifications[0]);
+    else if (!s.qualifications?.length && sApps.length === 1) pickApplication(s, sApps[0]);
+  };
+  const choice = (key: string, label: string, sub: string, on: () => void) => <li key={key}><label className={`flex cursor-pointer items-start gap-2 rounded-md border px-3 py-2 text-sm ${enrolmentId === key ? "border-primary-500 bg-primary-50" : "border-background-300 bg-white hover:bg-background-100"}`}>
+    <input type="radio" className="mt-0.5" checked={enrolmentId === key} onChange={on} data-testid="picker-choice" /><span><span className="font-medium">{label}</span>{sub ? <span className="block text-xs text-foreground-500">{sub}</span> : null}</span></label></li>;
   return <div className="space-y-2" data-testid={testId}>
     {student ? <div className="flex items-center gap-2 text-sm"><span className="font-medium">{student.name}</span><span className="text-foreground-500">{student.studentNumber}</span>
       <Button size="sm" variant="ghost" onClick={() => { setStudent(null); setEnrolmentId(""); onPick(null); }}>Change</Button></div>
@@ -139,9 +153,12 @@ export function QualificationPicker({ onPick, testId = "qualification-picker" }:
     {hits?.length ? <ul className="max-h-56 overflow-y-auto rounded border border-background-300 bg-white text-sm">{hits.map((h) => <li key={h.studentId}>
       <button type="button" className="w-full px-3 py-1.5 text-left hover:bg-background-100" onClick={() => choose(h)}>{h.name} <span className="text-xs text-foreground-500">{[h.studentNumber, h.email].filter(Boolean).join(" · ")}</span></button></li>)}</ul>
       : hits && !student ? <p className="text-xs text-foreground-500">No student found.</p> : null}
-    {student ? quals.length ? <Field label="Qualification"><Select value={enrolmentId} onChange={(e) => pick(student, quals.find((x) => x.enrolmentId === e.target.value))}>
-      <option value="">Choose the Qualification</option>{quals.map((x) => <option key={x.enrolmentId} value={x.enrolmentId}>{[x.courseCode, x.courseName].filter(Boolean).join(" ")}{x.status ? ` (${x.status})` : ""}</option>)}</Select></Field>
-      : <p className="text-sm text-foreground-600">This student has no Qualification.</p> : null}
+    {student ? quals.length || apps.length ? <Field label={apps.length ? "Qualification or application" : "Qualification"} hint={enrolmentId ? undefined : "Choose one."}>
+      <ul className="space-y-1" data-testid="picker-choices">
+        {quals.map((x) => choice(x.enrolmentId, [x.courseCode, x.courseName].filter(Boolean).join(" ") || "Qualification", x.status ? `Qualification · ${x.status.replace(/_/g, " ")}` : "Qualification", () => pick(student, x)))}
+        {apps.map((a) => choice(`app:${a.applicationId}`, [a.courseCode, a.courseName].filter(Boolean).join(" ") || "Application", `Application ${a.reference ?? ""} · no Qualification yet${a.status ? ` · ${a.status.replace(/_/g, " ")}` : ""}`, () => pickApplication(student, a)))}
+      </ul></Field>
+      : <p className="text-sm text-foreground-600">{withApplications ? "This student has no Qualification and no application." : "This student has no Qualification."}</p> : null}
     <ErrorBox text={error} />
   </div>;
 }

@@ -13,19 +13,24 @@ import { centsToDollars, financeRpc } from "@/lib/financeAdmin";
 import { supabase } from "@/pages/admin/lib/supabase";
 import { centsInput, day, errorText, statusOf, toCents, todayIso, useLoad, useOpenItem, when, whyNot, type ApprovalStep, type RoleState, type Tone } from "./model";
 import { ApprovalTrail, CommentAction, Details, Empty, ErrorBox, MoneyInput, Pill, QualificationPicker, Section, StudentLink, Table, rowClass, type PickedQualification } from "./shared";
+import { ExceptionBadge, RefundAction } from "@/components/finance/staff/RefundAction";
+import { NO_REFUND, refundBlockedWhy, refundStatus, type RefundException, type RefundScope } from "@/components/finance/staff/refundStatus";
 
 interface RefundPayment { id: string; receiptNumber: string | null; method: string | null; paidAt: string | null; netCents: number; stripe: boolean }
 interface RefundTx { id: string; paymentId: string; receiptNumber: string | null; amountCents: number; method: string; status: string; stripeRefundId: string | null; reference: string | null;
   refundedOn: string | null; failure: string | null; by: string | null; at: string }
-interface Refund { id: string; number: string; studentId: string; studentName: string; studentNumber: string | null; enrolmentId: string; courseCode: string | null; source: string;
+interface Refund { id: string; number: string; studentId: string; studentName: string; studentNumber: string | null; enrolmentId: string | null; applicationId?: string | null; courseCode: string | null; source: string;
   ticketId: string | null; requestedCents: number | null; reason: string; status: string; assessedCents: number | null; assessmentNote: string | null; assessedBy: string | null;
   assessedAt: string | null; approvedCents: number | null; approvedAt: string | null; deadlineOn: string | null; late: boolean; completedAt: string | null; createdAt: string;
   executedCents: number; refundableCents: number; creditCents: number; transactions: RefundTx[]; payments: RefundPayment[]; approvals: ApprovalStep[];
   // REFUND-RULES (owner 2026-12-16): the calculation stored with the request, the RTO Manager's change and its reason, how the student asked to be paid
   stage?: string | null; suggestedCents?: number | null; paidCents?: number | null; keptCents?: number | null; ruleText?: string | null; adjustReason?: string | null;
   refundMethod?: "card" | "bank" | null; bankHint?: string | null; breakdown?: { otherOpenCents?: number; inductedOn?: string | null; startDate?: string | null; withdrawnOn?: string | null } | null;
-  refundLog?: { action: string; reason: string | null; by: string | null; at: string }[] }
-const STAGE: Record<string, string> = { before_induction: "Before the induction", induction_not_started: "Induction done, course not started", after_start: "Course started" };
+  refundLog?: { action: string; reason: string | null; by: string | null; at: string }[];
+  // REFUND-RULES-2: after the induction a refund is blocked unless the CEO approved an exception
+  refundBlocked?: boolean; refundException?: RefundException | null }
+// rule-policy: technical refund-rules-2 2026-12-16 owner (REFUND-RULES-2): labels of the two stages; no configurable value.
+const STAGE: Record<string, string> = { before_induction: "Induction not completed", after_induction: "Student has started (induction completed)" };
 interface Payout { method: "card" | "bank" | null; bank?: Record<string, string | null> | null; bankHint?: string | null; reason?: string | null; signedName?: string | null; signedAt?: string | null; signature?: string | null }
 
 const R_STATUS: Record<string, { label: string; tone: Tone }> = { requested: { label: "To assess · RTO Manager", tone: "warn" }, returned: { label: "Returned to the RTO Manager", tone: "accent" },
@@ -69,18 +74,31 @@ export default function RefundsView({ roles }: { roles: RoleState }) {
 function NewRefund({ roles, onDone }: { roles: RoleState; onDone: (id: string) => void }) {
   const [q, setQ] = useState<PickedQualification | null>(null); const [amount, setAmount] = useState(""); const [reason, setReason] = useState("");
   const [busy, setBusy] = useState(false); const [error, setError] = useState("");
-  const why = whyNot(roles, roles.admin || roles.rto || roles.ceo, "Admin, RTO Manager or CEO");
+  // REFUND-RULES-2: the picked Qualification / application's refund status (greyed after the induction without the CEO's exception)
+  const [scopes, setScopes] = useState<RefundScope[] | null>(null);
+  const studentId = q?.studentId ?? "";
+  const loadScopes = useCallback(async () => { if (!studentId) { setScopes(null); return; } try { setScopes(await refundStatus(studentId)); } catch { setScopes([]); } }, [studentId]);
+  useEffect(() => { void loadScopes(); }, [loadScopes]);
+  const scope = q ? (scopes ?? []).find((s) => (q.enrolmentId ? s.enrolmentId === q.enrolmentId : !s.enrolmentId && s.applicationId === q.applicationId)) : undefined;
+  const blockedWhy = refundBlockedWhy(scope);
+  const why = whyNot(roles, roles.admin || roles.rto || roles.ceo, "Admin, RTO Manager or CEO") ?? blockedWhy;
   const run = async () => {
     setBusy(true); setError("");
-    try { const r = await rf<Refund>("create", { enrolmentId: q?.enrolmentId, amountCents: toCents(amount), reason }); onDone(r.id); }
+    try { const r = await rf<Refund>("create", { ...(q?.enrolmentId ? { enrolmentId: q.enrolmentId } : { applicationId: q?.applicationId }), amountCents: toCents(amount), reason }); onDone(r.id); }
     catch (e) { setError(errorText(e, "The request could not be recorded.")); } finally { setBusy(false); }
   };
   return <div className="space-y-3 py-4">
-    <QualificationPicker onPick={setQ} />
+    <QualificationPicker onPick={setQ} withApplications />
+    {scope ? <div className="rounded-md border border-background-200 bg-background-50 p-2 text-sm" data-testid="new-refund-rule">
+      <p>{scope.stage === "before_induction" ? <>Paid {centsToDollars(scope.paidCents)} · kept {centsToDollars(scope.keptCents)} · <b>calculated refund {centsToDollars(scope.suggestedCents)}</b></> : <b>{NO_REFUND}</b>}</p>
+      <p className="text-xs text-foreground-600">{scope.rule}</p>
+      {scope.stage === "after_induction" ? <div className="mt-2 flex flex-wrap items-start gap-2"><RefundAction scope={scope} canRefund={false} canRaise={roles.admin || roles.rto} onRefund={() => undefined} onChanged={() => void loadScopes()} /></div> : null}
+    </div> : null}
     <Field label="Amount asked for (optional)"><MoneyInput value={amount} onChange={setAmount} /></Field>
     <Field label="Reason" required><TextArea rows={3} value={reason} onChange={(e) => setReason(e.target.value)} /></Field>
     <ErrorBox text={error} />
-    <Button disabled={busy || Boolean(why) || !q || !reason.trim()} title={why ?? undefined} onClick={() => void run()}>{busy ? "Recording…" : "Record the request"}</Button>
+    <Button disabled={busy || Boolean(why) || !q || !reason.trim()} title={why ?? undefined} onClick={() => void run()} data-testid="new-refund-record">{busy ? "Recording…" : "Record the request"}</Button>
+    {blockedWhy ? <p className="text-xs text-foreground-600" data-testid="new-refund-why">{blockedWhy}</p> : null}
   </div>;
 }
 
@@ -105,6 +123,9 @@ export function RefundPanel({ id, roles, onChanged }: { id: string; roles: RoleS
       ["Approved", r.approvedAt ? `${centsToDollars(r.approvedCents)} · ${when(r.approvedAt)}` : "—"], ["Pay by", day(r.deadlineOn)],
       ["Paid", `${centsToDollars(r.executedCents)}${r.completedAt ? ` · completed ${when(r.completedAt)}` : ""}`]]} />
     {r.stage ? <Calculation refund={r} /> : null}
+    {r.stage === "after_induction" ? <ExceptionBadge scope={{ enrolmentId: r.enrolmentId, applicationId: r.applicationId ?? null, label: "", stage: "after_induction", blocked: Boolean(r.refundBlocked), rule: "",
+      paidCents: 0, keptCents: 0, suggestedCents: 0, inductedOn: null, exception: r.refundException ?? null }} /> : null}
+    {r.refundBlocked && ["requested", "returned"].includes(r.status) ? <p className="text-sm font-medium text-foreground-700" data-testid="refund-blocked">{NO_REFUND}. A refund needs a CEO-approved exception (Student › Fees & payments › Refund exception).</p> : null}
     {r.refundMethod ? <PayoutDetails refund={r} roles={roles} /> : null}
     {["requested", "returned"].includes(r.status) ? <div className="flex flex-wrap gap-2">
       <AssessRefund refund={r} roles={roles} onDone={changed} />
@@ -125,7 +146,7 @@ function Calculation({ refund: r }: { refund: Refund }) {
   return <Section title="Calculated refund">
     <div data-testid="refund-calculation"><Details items={[["Stage", STAGE[r.stage ?? ""] ?? "—"], ["Paid (payments ledger)", centsToDollars(r.paidCents ?? 0)], ["Kept by SLIT", centsToDollars(r.keptCents ?? 0)],
       ...(r.breakdown?.otherOpenCents ? [["Other open refunds", centsToDollars(r.breakdown.otherOpenCents)] as [string, string]] : []),
-      ["Calculated refund", r.stage === "after_start" ? "Not calculated: assess under the Fee Refund Policy" : centsToDollars(r.suggestedCents ?? 0)], ["Rule", r.ruleText ?? "—"],
+      ["Calculated refund", r.stage === "after_induction" ? "None: student has started (CEO-approved exception, the RTO Manager enters the amount)" : centsToDollars(r.suggestedCents ?? 0)], ["Rule", r.ruleText ?? "—"],
       ...(r.adjustReason ? [["Changed by the RTO Manager", r.adjustReason] as [string, string]] : [])]} /></div>
     {r.refundLog?.length ? <ul className="mt-2 space-y-0.5 text-xs text-foreground-600" data-testid="refund-log">{r.refundLog.map((l, i) => <li key={i}>
       {when(l.at)} · {l.by ?? "—"} · {l.action === "calculated" ? "calculated" : l.action === "adjusted" ? "amount changed" : "refund form sent"}{l.reason ? `: ${l.reason}` : ""}</li>)}</ul> : null}
@@ -149,15 +170,17 @@ function PayoutDetails({ refund: r, roles }: { refund: Refund; roles: RoleState 
 
 function AssessRefund({ refund, roles, onDone }: { refund: Refund; roles: RoleState; onDone: (r: Refund) => void }) {
   // REFUND-RULES: the calculated amount pre-filled; another amount needs a reason (kept on the refund and in its log)
-  const calculated = refund.stage && refund.stage !== "after_start" && refund.suggestedCents ? refund.suggestedCents : null;
+  const calculated = refund.stage === "before_induction" && refund.suggestedCents ? refund.suggestedCents : null;
   const [amount, setAmount] = useState(centsInput(refund.assessedCents ?? calculated ?? refund.requestedCents));
   const [adjust, setAdjust] = useState("");
-  const changed = refund.suggestedCents != null && (toCents(amount) ?? 0) !== refund.suggestedCents;
-  const why = whyNot(roles, roles.rto, "RTO Manager");
+  const after = refund.stage === "after_induction";
+  const changed = after || (refund.suggestedCents != null && (toCents(amount) ?? 0) !== refund.suggestedCents);
+  // REFUND-RULES-2: after the induction only with the CEO's exception (greyed with the line otherwise)
+  const why = refund.refundBlocked ? `${NO_REFUND}. A refund needs a CEO-approved exception.` : whyNot(roles, roles.rto, "RTO Manager");
   return <CommentAction label="Assess and send to the CEO" variant="primary" prompt="Assessment (required)" disabledWhy={why}
-    extra={<><Field label="Amount to refund" required hint={`Calculated: ${refund.stage === "after_start" ? "not calculated" : centsToDollars(refund.suggestedCents ?? 0)} · refundable now: ${centsToDollars(refund.refundableCents)}`}>
+    extra={<><Field label="Amount to refund" required hint={`Calculated: ${after ? "none (CEO-approved exception)" : centsToDollars(refund.suggestedCents ?? 0)} · refundable now: ${centsToDollars(refund.refundableCents)}`}>
       <MoneyInput value={amount} onChange={setAmount} /></Field>
-      {changed ? <Field label="Why a different amount (required, logged)" required><TextArea rows={2} value={adjust} onChange={(e) => setAdjust(e.target.value)} data-testid="refund-adjust-reason" /></Field> : null}</>}
+      {changed ? <Field label={after ? "Reason for this amount (required, logged)" : "Why a different amount (required, logged)"} required><TextArea rows={2} value={adjust} onChange={(e) => setAdjust(e.target.value)} data-testid="refund-adjust-reason" /></Field> : null}</>}
     onRun={async (note) => onDone(await rf<Refund>("assess", { id: refund.id, amountCents: String(toCents(amount) ?? ""), note, adjustReason: changed ? adjust : "" }))} />;
 }
 

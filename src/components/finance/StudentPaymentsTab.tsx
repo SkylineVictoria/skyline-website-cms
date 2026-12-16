@@ -13,6 +13,9 @@ import { staffStudentPayments, type RefundRequest, type StaffStudentPayments } f
 import { staffFeeSummary, type FeeSummary } from "@/lib/feeSummary";
 import FeeSummaryCard from "./FeeSummaryCard";
 import QualificationCard from "./staff/QualificationCard";
+import { RefundAction } from "./staff/RefundAction";
+import { refundStatus, type RefundScope } from "./staff/refundStatus";
+import { RefundModal } from "./staff/Dialogs";
 import { canFrom, errorText } from "./staff/format";
 
 export default function StudentPaymentsTab({ studentId }: { studentId: string }) {
@@ -20,16 +23,18 @@ export default function StudentPaymentsTab({ studentId }: { studentId: string })
   const [invoices, setInvoices] = useState<Invoice[]>([]);
   const [refunds, setRefunds] = useState<RefundRequest[]>([]);
   const [summary, setSummary] = useState<FeeSummary | null>(null);
+  const [scopes, setScopes] = useState<RefundScope[]>([]);
   const [error, setError] = useState("");
   const load = useCallback(async () => {
     try {
-      const [d, inv, rf, fs] = await Promise.all([
+      const [d, inv, rf, fs, sc] = await Promise.all([
         staffStudentPayments(studentId),
         studentInvoices(studentId).then((r) => r.invoices).catch(() => [] as Invoice[]),
         financeRpc<RefundRequest[]>("finance_refund_admin", "list", { studentId }).catch(() => [] as RefundRequest[]),
         staffFeeSummary(studentId).catch(() => null),
+        refundStatus(studentId).catch(() => [] as RefundScope[]),
       ]);
-      setData(d); setInvoices(inv ?? []); setRefunds(rf ?? []); setSummary(fs); setError("");
+      setData(d); setInvoices(inv ?? []); setRefunds(rf ?? []); setSummary(fs); setScopes(sc); setError("");
     } catch (e) { setError(errorText(e, "Payments could not be loaded.")); }
   }, [studentId]);
   useEffect(() => { void load(); }, [load]);
@@ -44,6 +49,19 @@ export default function StudentPaymentsTab({ studentId }: { studentId: string })
     {summary ? <FeeSummaryCard summary={summary} testId="staff-fee-summary" /> : null}
     {data.qualifications.length === 0 ? <Card className="p-4 text-sm text-foreground-600">No Qualification yet: a payment plan belongs to a Qualification.</Card> : null}
     {data.qualifications.map((q) => <QualificationCard key={q.enrolmentId} q={q} studentId={studentId} can={can} feeTypes={data.feeTypes}
-      invoices={invoices} refunds={refunds.filter((r) => r.enrolmentId === q.enrolmentId)} onChanged={() => void load()} />)}
+      invoices={invoices} refunds={refunds.filter((r) => r.enrolmentId === q.enrolmentId)} refundScope={scopes.find((s) => s.enrolmentId === q.enrolmentId)} onChanged={() => void load()} />)}
+    {/* REFUND-RULES-2: an application with no Qualification yet: its refund (before the induction) or the exception */}
+    {scopes.filter((s) => !s.enrolmentId && s.paidCents > 0).map((s) => <ApplicationRefund key={s.applicationId} scope={s} studentId={studentId} canRefund={can.refund} canRaise={can.refundException} onChanged={() => void load()} />)}
   </div>;
+}
+
+/** REFUND-RULES-2: an application with no Qualification: what was paid, and its refund request (before the induction only). */
+function ApplicationRefund({ scope, studentId, canRefund, canRaise, onChanged }: { scope: RefundScope; studentId: string; canRefund: boolean; canRaise: boolean; onChanged: () => void }) {
+  const [open, setOpen] = useState(false);
+  return <Card className="space-y-2 p-4" data-testid="application-refund">
+    <p className="font-heading text-[15px] font-semibold text-foreground-900">Application {scope.label}</p>
+    <p className="text-sm text-foreground-600">No Qualification yet · paid {(scope.paidCents / 100).toLocaleString("en-AU", { style: "currency", currency: "AUD" })} · {scope.rule}</p>
+    <div className="flex flex-wrap items-start gap-2"><RefundAction scope={scope} canRefund={canRefund} canRaise={canRaise} onRefund={() => setOpen(true)} onChanged={onChanged} /></div>
+    {open ? <RefundModal application={{ applicationId: scope.applicationId ?? "", label: scope.label, studentId }} onClose={() => setOpen(false)} onDone={() => { setOpen(false); onChanged(); }} /> : null}
+  </Card>;
 }

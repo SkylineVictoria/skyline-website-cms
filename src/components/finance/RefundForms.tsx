@@ -1,6 +1,9 @@
 // REFUND-RULES (owner 2026-12-16): after a withdrawal the student fills in their refund form on Fees & payments: the amount is calculated
 // from what they paid (shown, never typed), refund to the card (only when they paid by card) or a bank transfer (bank details), the reason
 // and their signature. Sending it opens the refund request (the RTO Manager assesses, the CEO approves, the Accountant pays).
+// REFUND-RULES-2 (owner 2026-12-16): before the induction is completed the student can also ask without a withdrawal (Request a refund:
+// portal_refund_options / portal_refund_request open the same form), also for an application with no Qualification; once the induction
+// is completed there is no request, only "Student has started: no refund".
 // rule-policy: technical refund-rules 2026-12-16 owner (REFUND-RULES): the form and its checks live in portal_refund_form_submit; no configurable value.
 import { useCallback, useEffect, useState } from "react";
 import { supabase } from "@/pages/admin/lib/supabase";
@@ -16,25 +19,52 @@ const REFUND_STATUS: Record<string, string> = { requested: "Being assessed", ret
   completed: "Paid", rejected: "Not approved", cancelled: "Cancelled" };
 const input = "mt-1 block w-full rounded-md border border-background-300 bg-white px-3 py-2 text-sm";
 
+interface RefundOption { enrolmentId: string | null; applicationId: string | null; label: string; stage: "before_induction" | "after_induction"; rule: string; paidCents: number; keptCents: number;
+  suggestedCents: number; pending: boolean; canRequest: boolean }
+
 export default function RefundForms() {
   const [forms, setForms] = useState<RefundForm[]>([]);
+  const [options, setOptions] = useState<RefundOption[]>([]);
   const load = useCallback(async () => {
-    const { data } = await supabase.rpc("portal_refund_forms");
+    const [{ data }, o] = await Promise.all([supabase.rpc("portal_refund_forms"), supabase.rpc("portal_refund_options")]);
     setForms(((data ?? []) as RefundForm[]));
+    setOptions(((o.data ?? []) as RefundOption[]).filter((x) => !x.pending && x.paidCents > 0));
   }, []);
   useEffect(() => { void load(); }, [load]);
   useDataChanged(load);
-  if (!forms.length) return null;
+  if (!forms.length && !options.length) return null;
   return <section className="space-y-3" data-testid="refund-forms">
     {forms.map((f) => f.status === "open" ? <OpenForm key={f.id} form={f} onSent={() => void load()} /> : <SentForm key={f.id} form={f} />)}
+    {options.map((o) => <RequestOption key={o.enrolmentId ?? o.applicationId} option={o} onOpened={() => void load()} />)}
   </section>;
+}
+
+/** Request a refund (before the induction only); after it just the line. */
+function RequestOption({ option: o, onOpened }: { option: RefundOption; onOpened: () => void }) {
+  const [busy, setBusy] = useState(false); const [error, setError] = useState("");
+  const ask = async () => {
+    setBusy(true); setError("");
+    const { error: e } = await supabase.rpc("portal_refund_request", { p_application: o.enrolmentId ? null : o.applicationId, p_enrolment: o.enrolmentId });
+    setBusy(false);
+    if (e) { setError(e.message); return; }
+    onOpened();
+  };
+  return <div className="rounded-xl border border-background-200 bg-white p-4" data-testid="refund-option">
+    <h2 className="font-heading text-base font-semibold">Refund · {o.label}</h2>
+    {o.canRequest ? <>
+      <div className="mt-2"><Breakdown calc={{ stage: o.stage, rule: o.rule, paidCents: o.paidCents, keptCents: o.keptCents, suggestedCents: o.suggestedCents, canCard: false }} /></div>
+      {error ? <p role="alert" className="mt-2 rounded-md bg-red-50 px-3 py-2 text-sm text-red-700">{error}</p> : null}
+      <button type="button" disabled={busy} onClick={() => void ask()} data-testid="refund-request"
+        className="mt-3 rounded-md border border-primary-500 px-4 py-2 text-sm font-semibold text-primary-700 hover:bg-primary-50 disabled:opacity-50">{busy ? "Opening…" : "Request a refund"}</button>
+    </> : <p className="mt-1 text-sm font-medium text-foreground-700" data-testid="refund-no-refund">Student has started: no refund.</p>}
+  </div>;
 }
 
 function Breakdown({ calc }: { calc: Calc }) {
   return <dl className="grid grid-cols-[auto_1fr] gap-x-4 gap-y-1 text-sm" data-testid="refund-calc">
     <dt className="text-foreground-600">You paid</dt><dd className="font-medium">{money(calc.paidCents)}</dd>
     <dt className="text-foreground-600">Kept by SLIT</dt><dd className="font-medium">{money(calc.keptCents)}</dd>
-    <dt className="text-foreground-600">Refund</dt><dd className="font-semibold text-foreground-900" data-testid="refund-calc-amount">{calc.stage === "after_start" ? "Assessed by SLIT" : money(calc.suggestedCents)}</dd>
+    <dt className="text-foreground-600">Refund</dt><dd className="font-semibold text-foreground-900" data-testid="refund-calc-amount">{calc.stage === "after_induction" ? "No refund" : money(calc.suggestedCents)}</dd>
     <dd className="col-span-2 text-xs text-foreground-600">{calc.rule}</dd>
   </dl>;
 }

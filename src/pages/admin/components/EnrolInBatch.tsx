@@ -195,7 +195,7 @@ export default function EnrolInBatch({ studentId, onDone, onProfile, open: opene
             <Button variant="outline" disabled={usiChecking} onClick={() => void checkUsi()}>{usiChecking ? "Checking…" : "Check again"}</Button>
           </section> : null}
           {ready && side && groupId ? <StudentPlace key={`${courseId}|${cal}|${groupId}`} studentId={studentId} courseId={courseId} side={cal} groupId={groupId}
-            initialBatch={start?.batch ?? null} initialNew={!!start?.newBatch} initialStart={start?.prereq ?? start?.regular ?? null} onBusy={setBusy}
+            initialBatch={start?.batch ?? null} initialNew={!!start?.newBatch} initialStart={start?.prereq ?? start?.regular ?? null} fixedStart={st?.chosen?.[courseId]?.start ?? null} onBusy={setBusy}
             onSaved={(_r, m) => void afterPlace(m)} /> : null}
         </> : null}
         {error ? <div role="alert" className="rounded-lg border border-red-200 bg-red-50 p-3 text-red-700">{error}</div> : null}

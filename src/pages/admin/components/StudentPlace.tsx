@@ -14,6 +14,7 @@ import { useSideHours, weekJsonWithStaff, weekShort } from "@/pages/admin/lib/ba
 import type { WeekRow } from "@/pages/admin/lib/weekClasses";
 import { StudentTimelineList } from "@/components/qualification/StudentTimeline";
 import { useDataVersion } from "@/lib/liveData";
+import { institutionToday } from "@/lib/timeZone";
 
 export interface StartOption { side: "coe" | "voe"; date: string; prereq: boolean; prereqEnd?: string | null; prereqUnits?: string | null; classesFrom: string; unit?: string | null; label: string }
 interface RegBatch { id: string; name: string; code: string; active: boolean; filled: number; allowed: number | null; week: { weekday: number; startTime: string; endTime: string }[] }
@@ -25,16 +26,27 @@ const weekLine = (w: RegBatch["week"]) => [...new Set(w.map((x) => x.weekday))].
   .map((d) => `${WD[d] ?? d} ${[...new Set(w.filter((x) => x.weekday === d).map((x) => `${x.startTime.slice(0, 5)}–${x.endTime.slice(0, 5)}`))].join(", ")}`).join(" · ");
 const isFull = (b: RegBatch) => b.allowed !== null && b.filled >= b.allowed;
 
-export default function StudentPlace({ studentId, courseId, side, groupId, enrolmentId, moving, initialBatch, initialNew, initialStart, studyReason, onSaved, onBusy }: {
+export default function StudentPlace({ studentId, courseId, side, groupId, enrolmentId, moving, initialBatch, initialNew, initialStart, fixedStart, studyReason, onSaved, onBusy }: {
   studentId: string; courseId: string; side: "coe" | "voe"; groupId: string | null; enrolmentId?: string | null;
   /** the student is already placed: a reason is asked and the old places still to do are released */
   moving?: boolean; initialBatch?: string | null; initialNew?: boolean; initialStart?: string | null; studyReason?: string | null;
+  /** ENROLMENT-START-LOCKED: the Regular start the student chose on their enrolment (application); shown read-only when it is ahead */
+  fixedStart?: string | null;
   onSaved: (r: PlaceResult, message: string) => void; onBusy?: (busy: boolean) => void }) {
   const version = useDataVersion();
   const [batches, setBatches] = useState<RegBatch[] | null>(null);
   const [hasPrereqBatch, setHasPrereqBatch] = useState(true);
+  const [preName, setPreName] = useState("");
+  // REGULAR-PREREQ-PAGES (owner 2026-12-16: "regular and prereq batch should be on separate page"): page 1 is the Regular batch (batch, start,
+  // its weekly time), page 2 the PreReq batch (shown only when the student has a PreReq to do), then Save.
+  // rule-policy: technical regular-prereq-pages 2026-12-16 owner (REGULAR-PREREQ-PAGES): layout only; the same checks and the same save; no configurable value.
+  const [pg, setPg] = useState<1 | 2>(1);
   const [pick, setPick] = useState<string>(initialNew ? "new" : initialBatch ?? "");
   const [starts, setStarts] = useState<StartOption[] | null>(null);
+  // ENROLMENT-START-LOCKED (owner 2026-12-16: "we already have start date from enrollment so we cant change it by asking admin"): a first
+  // placement with a start on the enrolment that is still ahead uses that start, read-only; a passed start offers the next starts as before.
+  // rule-policy: technical enrolment-start-locked 2026-12-16 owner (ENROLMENT-START-LOCKED): the enrolment's start is not changed in Add to batch; no configurable value.
+  const lockAt = !moving && fixedStart && fixedStart > institutionToday() ? fixedStart : null;
   const [start, setStart] = useState<string>(initialStart ?? "");
   const [regWeek, setRegWeek] = useState<WeekRow[]>([]);
   const [preWeek, setPreWeek] = useState<WeekRow[]>([]);
@@ -56,6 +68,7 @@ export default function StudentPlace({ studentId, courseId, side, groupId, enrol
       const regs = (d.regular ?? []).filter((b) => b.week.length > 0);
       setBatches(regs);
       setHasPrereqBatch((d.prerequisite ?? []).length > 0);
+      setPreName(((d.prerequisite ?? [])[0]?.name || (d.prerequisite ?? [])[0]?.code) ?? "");
       setPick((cur) => (cur === "new" ? cur : regs.find((b) => b.id === cur)?.id ?? regs.find((b) => !isFull(b))?.id ?? (regs.length ? regs[0].id : "new")));
     });
     return () => { live = false; };
@@ -71,10 +84,12 @@ export default function StudentPlace({ studentId, courseId, side, groupId, enrol
         if (e) { setError(friendlyDbError(e)); setStarts([]); return; }
         const list = (data ?? []) as StartOption[];
         setStarts(list);
-        setStart((cur) => (list.some((x) => x.date === cur) ? cur : list[0]?.date ?? ""));
+        // ENROLMENT-START-LOCKED: the enrolment's start is kept when it is offered
+        const own = lockAt ? list.find((x) => x.classesFrom === lockAt) ?? list.find((x) => x.date === lockAt) : undefined;
+        setStart((cur) => (own ? own.date : lockAt ? "" : list.some((x) => x.date === cur) ? cur : list[0]?.date ?? ""));
       });
     return () => { live = false; };
-  }, [courseId, side, enrolmentId, pick, version]);
+  }, [courseId, side, enrolmentId, pick, version, lockAt]);
 
   const chosen = starts?.find((x) => x.date === start) ?? null;
   const makesRegular = pick === "new";
@@ -85,16 +100,23 @@ export default function StudentPlace({ studentId, courseId, side, groupId, enrol
   const preShort = makesPrereq ? weekShort(preWeek, preHours) : "";
   const picked = batches?.find((b) => b.id === pick) ?? null;
   // rule-policy: technical student-place-screens 2026-12-16 owner (STUDENT-PLACE): what Save still needs; the database checks it again; no configurable value.
-  const why = useMemo(() => {
+  const why1 = useMemo(() => {
     if (!batches || !starts) return "Loading…";
     if (!starts.length) return "No start ahead: add the next cycle on the course's master calendar.";
+    if (lockAt && !chosen) return `The enrolment's start (${fmt(lockAt)}) is not on this course's master calendar: fix the master calendar or the application.`;
     if (!chosen) return "Choose the start date.";
     if (picked && isFull(picked) && !moving) return `${picked.name || picked.code} is full: choose another batch or Create a new batch.`;
     if (makesRegular && (!regWeek.length || regShort)) return regShort || "Pick the new batch's class time, trainer and room.";
+    return "";
+  }, [lockAt, batches, starts, chosen, picked, moving, makesRegular, regWeek, regShort]);
+  const hasPrereqPage = !!chosen?.prereq;
+  const why = useMemo(() => {
+    if (why1) return why1;
     if (makesPrereq && (!preWeek.length || preShort)) return preShort || "Pick the PreReq batch's class time, trainer and room.";
     if (moving && !reason.trim()) return "Give a reason for the change.";
     return "";
-  }, [batches, starts, chosen, picked, moving, makesRegular, regWeek, regShort, makesPrereq, preWeek, preShort, reason]);
+  }, [why1, makesPrereq, preWeek, preShort, moving, reason]);
+  const onPage1 = hasPrereqPage && pg === 1;
 
   const save = async (overrideReason?: string) => {
     if (why || !chosen) return;
@@ -127,7 +149,14 @@ export default function StudentPlace({ studentId, courseId, side, groupId, enrol
     <StudentTimelineList enrolmentId={saved.enrolmentId} />
   </section>;
 
+  const tab = (n: 1 | 2, label: string) => <button type="button" onClick={() => { if (n === 1 || !why1) setPg(n); }} disabled={busy || (n === 2 && !!why1)} aria-current={pg === n ? "step" : undefined}
+    className={`flex flex-1 items-center gap-2 rounded-lg border px-3 py-2 text-left disabled:cursor-not-allowed disabled:opacity-50 ${pg === n ? (n === 1 ? "border-primary-400 bg-primary-50" : "border-violet-400 bg-violet-50") : "border-background-200 bg-white"}`} data-testid={`place-page-${n}`}>
+    <span className={`grid h-6 w-6 shrink-0 place-items-center rounded-full text-xs font-bold text-white ${n === 1 ? "bg-primary-600" : "bg-violet-600"}`}>{n}</span>
+    <span className="min-w-0"><b className="block text-sm">{label}</b><span className="block truncate text-xs text-foreground-500">{n === 1 ? (picked ? picked.name || picked.code : makesRegular ? "New Regular batch" : "Pick a batch") : makesPrereq ? "New PreReq batch" : preName || "PreReq batch"}</span></span></button>;
+
   return <div className="space-y-4 text-sm" data-testid="student-place">
+    {hasPrereqPage ? <div className="flex gap-2" role="navigation" aria-label="Pages">{tab(1, "Regular batch")}{tab(2, "PreReq batch")}</div> : null}
+    {!hasPrereqPage || pg === 1 ? <>
     <section className="rounded-xl border border-background-200 bg-white p-3" data-testid="place-batch">
       <p className="mb-2 text-[11px] font-semibold uppercase tracking-wide text-foreground-500">1 · Regular batch</p>
       {!batches ? <LoadingState variant="spinner" label="Loading batches" /> : <div className="grid gap-1.5">
@@ -146,6 +175,10 @@ export default function StudentPlace({ studentId, courseId, side, groupId, enrol
       <p className="mb-2 text-[11px] font-semibold uppercase tracking-wide text-foreground-500">2 · Start</p>
       {!starts ? <LoadingState variant="spinner" label="Loading start dates" /> : !starts.length
         ? <p className="text-xs text-amber-800">No start ahead: add the next cycle on the course&rsquo;s master calendar.</p>
+        : lockAt ? (chosen ? <div className="flex items-center gap-2 rounded-lg border border-background-300 bg-background-100 px-3 py-2 text-sm text-foreground-800" data-testid="place-start-locked">
+            <i className="ri-lock-line text-foreground-500" aria-hidden="true" /><span className="min-w-0 flex-1">{chosen.label}</span>
+            <span className="shrink-0 text-xs text-foreground-500">From the enrolment</span></div>
+          : <p className="rounded-lg border border-amber-300 bg-amber-50 px-3 py-2 text-xs text-amber-950" data-testid="place-start-locked-missing">The start on the student&rsquo;s enrolment is {fmt(lockAt)}, but this course&rsquo;s master calendar has no start then. Fix the master calendar or the application; the start is not changed here.</p>)
         : <select aria-label="Start" value={start} disabled={busy} onChange={(e) => setStart(e.target.value)} className="w-full rounded-lg border border-background-300 bg-white px-3 py-2" data-testid="place-start-select">
           {starts.map((x) => <option key={`${x.date}|${x.classesFrom}`} value={x.date}>{x.label}</option>)}</select>}
       {chosen ? <p className="mt-1.5 text-xs text-foreground-600" data-testid="place-start-note">{chosen.prereq
@@ -157,12 +190,19 @@ export default function StudentPlace({ studentId, courseId, side, groupId, enrol
       <p className="text-[11px] font-semibold uppercase tracking-wide text-primary-900">New Regular batch · weekly time</p>
       <NewBatchSlotGrid courseId={courseId} side={side} week={regWeek} onChange={setRegWeek} onStaff={() => undefined} disabled={busy} from={chosen.classesFrom} held={makesPrereq ? preWeek : []} heldBy="the new PreReq batch" testId="place-new-regular-week" masterDays />
     </section> : null}
-    {makesPrereq && chosen ? <section className="space-y-2 rounded-xl border border-violet-200 bg-violet-50/40 p-3" data-testid="place-new-prereq">
+    </> : null}
+
+    {hasPrereqPage && pg === 2 && chosen ? <section className="rounded-xl border border-violet-200 bg-white p-3" data-testid="place-prereq-page">
+      <p className="mb-1 text-[11px] font-semibold uppercase tracking-wide text-violet-900">PreReq batch</p>
+      <p className="text-xs text-foreground-700">PreReq {fmt(chosen.date)} – {fmt(chosen.prereqEnd)}{chosen.prereqUnits ? ` (${chosen.prereqUnits})` : ""}, before Regular classes from {fmt(chosen.classesFrom)}.</p>
+      {!makesPrereq ? <p className="mt-2 rounded-lg border border-violet-200 bg-violet-50 px-3 py-2 text-xs text-violet-950" data-testid="place-prereq-joins">The student joins <b>{preName || `the course's ${side === "coe" ? "CoE" : "VoE"} PreReq batch`}</b>; its classes for this run come with the student.</p> : null}
+    </section> : null}
+    {makesPrereq && chosen && (!hasPrereqPage || pg === 2) ? <section className="space-y-2 rounded-xl border border-violet-200 bg-violet-50/40 p-3" data-testid="place-new-prereq">
       <p className="text-[11px] font-semibold uppercase tracking-wide text-violet-900">The course&rsquo;s {side === "coe" ? "CoE" : "VoE"} PreReq batch · weekly time (first student)</p>
       <NewBatchSlotGrid courseId={courseId} side={`${side}_prereq`} week={preWeek} onChange={setPreWeek} onStaff={() => undefined} disabled={busy} from={chosen.date} testId="place-new-prereq-week" masterDays />
     </section> : null}
 
-    {moving ? <section className="rounded-xl border border-background-200 bg-white p-3" data-testid="place-reason">
+    {moving && !onPage1 ? <section className="rounded-xl border border-background-200 bg-white p-3" data-testid="place-reason">
       <label className="block text-[11px] font-semibold uppercase tracking-wide text-foreground-500" htmlFor="place-reason">3 · Reason for the change</label>
       <textarea id="place-reason" rows={2} value={reason} disabled={busy} onChange={(e) => setReason(e.target.value)} className="mt-1 w-full rounded-lg border border-background-300 px-3 py-2" />
       <p className="mt-1 text-xs text-foreground-600">Finished units stay. A unit in progress is left unfinished and starts again in full in the new place.</p>
@@ -171,10 +211,13 @@ export default function StudentPlace({ studentId, courseId, side, groupId, enrol
     {paused ? <EnrolAnyway message={paused} busy={busy} onOverride={(r) => void save(r)} /> : null}
     {error ? <p role="alert" className="rounded-lg border border-red-200 bg-red-50 p-3 text-red-700" data-testid="place-error">{error}</p> : null}
     <div className="flex flex-wrap items-center justify-end gap-3 border-t border-background-200 pt-3">
-      {why ? <span className="mr-auto text-xs text-amber-800" data-testid="place-why">{why}</span> : null}
-      <button type="button" disabled={busy || !!why} onClick={() => void save()} data-testid="place-save"
+      {(onPage1 ? why1 : why) ? <span className="mr-auto text-xs text-amber-800" data-testid="place-why">{onPage1 ? why1 : why}</span> : null}
+      {hasPrereqPage && pg === 2 ? <button type="button" disabled={busy} onClick={() => setPg(1)} className="rounded-lg border border-background-300 px-4 py-2 text-sm font-medium text-foreground-700 hover:bg-background-100" data-testid="place-back">Back</button> : null}
+      {onPage1 ? <button type="button" disabled={busy || !!why1} onClick={() => setPg(2)} data-testid="place-next"
+        className="rounded-lg bg-primary-600 px-4 py-2 text-sm font-semibold text-white hover:bg-primary-700 disabled:cursor-not-allowed disabled:opacity-40">Next: PreReq batch</button>
+      : <button type="button" disabled={busy || !!why} onClick={() => void save()} data-testid="place-save"
         className="rounded-lg bg-primary-600 px-4 py-2 text-sm font-semibold text-white hover:bg-primary-700 disabled:cursor-not-allowed disabled:opacity-40">
-        {busy ? "Saving…" : moving ? "Save change" : makesRegular ? "Create batch and place" : "Place student"}</button>
+        {busy ? "Saving…" : moving ? "Save change" : makesRegular ? "Create batch and place" : "Place student"}</button>}
     </div>
   </div>;
 }

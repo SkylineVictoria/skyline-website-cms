@@ -12108,5 +12108,48 @@
       "da4826fdcfcc273f3cd2a1ae627343df940240694bc023a37f0c0e163726e4b0",
       "61f955aa51a7b6f7af9c679b801f50d87b9ce7e6cb8b6d9c21274075f2b17a7e"
     ]
+  },
+  {
+    "type": "technical",
+    "id": "enrolment-start-locked",
+    "reason": "ENROLMENT-START-LOCKED (owner 2026-12-16): Add to batch shows the enrolment start read-only; existing StudentPlace lines re-checked because the file changed; display only, the database checks every date.",
+    "fingerprints": [
+      "0fbbcc608acf16b11178dc250ae791b13c0fcfb5096855f2ce4971178fc43862",
+      "560489e7f4d6c0e4ccea6779b0f190aa7b5f965dc79281cfb68e1ed5996e1dc9",
+      "a3cc97e0bb17870b839bb9563e58076e0f0986d13df6d64e24ed6dead3bb1e97",
+      "bc7a2eacc3292d2c63200a88d82e70c269cc36093cbdd4d7f56cc7675529da14",
+      "b9d21e2fc0c107775ce723a3efbe1e96f57edf95871f208b940620846a74873b",
+      "b27aab198c2e3f6cb1604129eaf81637e1ee4135c6c4cfb06c25f1e84e784588",
+      "7188d1f42983f061bfc69eba6bcbc8ff95ee411526a412d05c3c41d88ef342d4",
+      "b5a24b9488913a04c9b999a4257a1226aec9fb0d640b999907ef0a9ddaa85144",
+      "6dbc8c611f1b5a744cc9e6057597572b7b4f8c335cec641ce4d9b0cc59fcc296",
+      "1b3668b4584c12a15199302d5e855cb7c730bcc22c565e1dfe766aab368ffc91",
+      "eadb5ed00eb93ce8051708717468f200decdfd2eb33ab52d3efc6bde356c0c71",
+      "62e32ec3cbc0aa731c770e27826939c04986f0cae80c5d1ae5004ad46cde42ea",
+      "d9a6605a3132467a4a223413cd8f2f9e5a8c388236d2f8d493c1c9188c770c9b",
+      "a3e77d979d7d945992f44306c659e11f066417aa805b8dd2da739db87992d954",
+      "46c6909ff94088496e7697fdd0d3429d604cc0e158fb878f45bf2d06a938a739",
+      "e707637423a11cf3778dc5beeb40043167492e89eac1bc3905e299fe5015948d",
+      "b43e797ecb7a3bf8cccfa149b4dbb47358fbf67a958029f9c122749d9b23f97b",
+      "ad2cdf672104fa0297e6c3fb0fea186273d73a34b05b5067129e3f326f9c299d",
+      "84919eb766a5f7b3f718927d78bbf8884f59746eb84df73e63c1ec89db743b3b",
+      "6fad77fb6059725dc51a5c8104504fd8b32f2dddccaa3128544c7f2c2a872a14",
+      "6a9bac2fb610679f05f11d7a996752e9e567ffcb8a41bdc8500cb43057a892e3",
+      "7bf87402e4b0642a24c0eb9b68545f29fc9c0a27a53642ac0faf2c0ed181d6a5",
+      "c6cd549fc6c1028ee7d83b89a62ffc01e509a591358ed7fc0a537ec7bf19ebc1",
+      "e100d7d14ef1660ad257f74660091843ed87cafb0d872cf45b3e19de9d38e081",
+      "3a560e2c45135e51dde7f77d73b4e4488746cb99a12359432319bd4c6606e948",
+      "3979b3e76c048670e1a7657ccd582f0b3161b484ea813833561612e1aa8bc494",
+      "41368238d36a59a731ea8997acc7d321af4fff797826c5ecff6628cc4d4f82c7"
+    ]
+  },
+  {
+    "type": "technical",
+    "id": "regular-prereq-pages",
+    "reason": "REGULAR-PREREQ-PAGES (owner 2026-12-16): Add to batch in two pages (Regular batch, then PreReq batch); layout only, same checks and same save.",
+    "fingerprints": [
+      "23538766e43921c2514c69fa7693a28cdf63569e20eda2ea39f52f69f87a091b",
+      "36a0b2b91085ac07b48a03e77dff6bfd227d0a80ccc48b62ef41e6620398d9c8"
+    ]
   }
 ]

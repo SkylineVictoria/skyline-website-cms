@@ -6,6 +6,14 @@ repeats of the same entry were kept once. New entries go at the top, under today
 
 ## 2026-12-16
 
+### REGULAR-PREREQ-PAGES (released, frontend only)
+- Owner ("regular and prereq batch should be on separate page"). Add to batch / Change start / batch (StudentPlace) for a student with a PreReq to do: two pages with step tabs. Page 1 Regular batch (batch, start, the new batch's weekly time); "Next: PreReq batch" stays greyed with the reason until page 1 is complete. Page 2 PreReq batch (its run dates; the batch it joins, or the new PreReq batch's weekly time), the reason when changing, Back and Save. A student with no PreReq keeps one page. Layout only (rules-register: none layout only, same checks and save).
+
+### ENROLMENT-START-LOCKED (released, frontend only)
+- Owner ("we already have startdate from enrollment so we cant change it plz by asking admin"; Add to batch for SLIT-2026-0290 offered a Start drop-down). Add to batch (StudentPlace, first placement) shows the start the student chose on their enrolment read-only with a lock ("From the enrolment") when it is still ahead; when the master calendar has no such start, Save stays greyed with the reason. A passed start, and Change start / batch, offer the starts as before.
+- Rules register: fixed rule added "A student's start date comes from their enrolment" (ENROLMENT-START-LOCKED).
+- Checked on hosted (read-only, rolled back): SLIT-2026-0290 start 15 Feb 2027 = the first offered start (PreReq 25 Jan 2027). Checks: type-check, lint, build, Business Rules, AVETMISS PASS; browser NOT RUN.
+
 ### PLACEMENT-USI-SETTING (released: migration applied to hosted with history row)
 - Owner ("allow or edit and move further, u can disable usi rule for now"; Add to batch blocked SLIT-2026-0290 on "Verify the student's USI before placing"). New Business Rules setting "Placing a student needs a USI verified by the USI Registry" (lms.placement_needs_verified_usi, Yes / No), published as No. student_usi_needs_verified reads it, so Add to batch, the placement trigger and the CoE / VoE issue check all follow it; a USI on the record is still required (AVETMISS). Switch it back to Yes on Settings & Policies to restore USI-VERIFIED-PLACEMENT.
 - Migration 20261216180000_placement_usi_setting (md5-guarded). Rolled-back hosted probe: rule No, SLIT-2026-0290 needs = false. Applied; hosted highest = 20261216180000.

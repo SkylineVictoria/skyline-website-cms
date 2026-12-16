@@ -12,6 +12,7 @@ repeats of the same entry were kept once. New entries go at the top, under today
 - Hosted rolled-back probes (AUR30620): regular_batch_create 30.5 s -> ~10 s; P2 runs sync from empty 112 s -> ~30 s. Remaining: enrolment_unit_batch ~10 s in the single CoE pass (exact rule, kept).
 - SIDE-LOAD-RETRY (owner: "Not workijg", phone stuck on "Loading the PreReq batches of this side…"): prereq_side_info answers in 28 ms on hosted and no call from the phone reached the server at that time; the loader now waits 15 s, tries once more, then shows the error with Try again (greys the choice meanwhile).
 - rules-register: none (speed only: the same checks run once at the end of laying; SIDE-LOAD-RETRY is loading / display only).
+- Pushed as two commits: A = migration + tests + docs (applied to hosted first), B = SIDE-LOAD-RETRY frontend. rules-register: none (SIDE-LOAD-RETRY: loading / display only).
 - Checks: fresh lab replay 1120 / 20261216233000; suites as the known list (continuous_enrolment 802 + 3 known, class-checks-once case added; qualification 6 / qualification_brief 12 not ok, the same with the old functions: Melbourne / UTC date boundary on the day, not this change); phase4 1085; type-check, lint, build, offline test:*, deno check 45, check-avetmiss, business rules PASS. Lab e2e: loading shown, lost answer tried twice then Try again, Try again loads.
 
 ### BATCH-LOADER + BATCH-SAVE-WAIT + OWN-PREREQ (released, frontend only)

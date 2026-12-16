@@ -97,11 +97,26 @@ export default function NewBatchPanel({ spec, tag, onClose, onMade }: { spec: Ne
   // it opens (nothing typed yet), since a tab does not switch while a drawer is open.
   // rule-policy: technical open-switch 2026-12-16 owner (PAIR-PAGES): release check only; no configurable value.
   useEffect(() => { void switchIfNewRelease(); }, []);
+  // SIDE-LOAD-RETRY (owner 2026-12-16: "Not workijg", the form stuck on "Loading the PreReq batches of this side…" with no answer from the
+  // phone): the PreReq batches are asked for with a 15 s limit; a failed or lost answer is said plainly with Try again, and tried once more by itself.
+  // rule-policy: technical side-load-retry 2026-12-16 owner (BATCH-LOADER): loading only; no configurable value.
+  const [infoErr, setInfoErr] = useState("");
+  const [infoTry, setInfoTry] = useState(0);
   useEffect(() => {
     let live = true;
-    void supabase.rpc("prereq_side_info", { p_group: groupId }).then(({ data }) => { if (live) setInfo((data as SideInfo | null) ?? null); });
+    setInfoErr("");
+    const limit = new Promise<{ data: null; error: { message: string } }>((ok) => window.setTimeout(() => ok({ data: null, error: { message: "No answer in 15 seconds (check the connection)." } }), 15000));
+    void Promise.race([supabase.rpc("prereq_side_info", { p_group: groupId }), limit]).then((r) => {
+      if (!live) return;
+      if (r.error || !r.data) {
+        if (infoTry === 0) { setInfoTry(1); return; }
+        setInfoErr(r.error?.message || "The PreReq batches did not load.");
+        return;
+      }
+      setInfo(r.data as SideInfo);
+    }, (e: unknown) => { if (live) setInfoErr(e instanceof Error ? e.message : "The PreReq batches did not load."); });
     return () => { live = false; };
-  }, [groupId]);
+  }, [groupId, infoTry]);
   const hasPrereq = info ? info.hasPrereqUnits : spec.hasPrereq;
   // REGULAR-PICKS-PREREQ (owner 2026-12-16: "give option to select all available batch of prereq if available and also create prereq batch on
   // same wizard if user want"; "one prereq batch per regular"): a new Regular batch picks one of its side's PreReq batches or makes a new one.
@@ -241,8 +256,8 @@ export default function NewBatchPanel({ spec, tag, onClose, onMade }: { spec: Ne
   // that batch's start and calendar (page 2's class times taken for every trainer and room). A batch with nothing to pick is one page.
   // rule-policy: technical pair-pages 2026-12-16 owner (PAIR-PAGES): form steps only; the database checks each class's trainer and room; no configurable value.
   const hasChoice = isPre || (isReg && hasPrereq);
-  const choiceWhy = isReg ? (!info ? "Loading the PreReq batches of this side…" : "")
-    : !info ? "Loading…" : !preMode ? (preOnlyNew ? "Create a new Regular batch with it" : "Link it to the Regular batches, or create a new Regular batch with it")
+  const choiceWhy = isReg ? (!info ? (infoErr ? "The PreReq batches did not load: Try again above" : "Loading the PreReq batches of this side…") : "")
+    : !info ? (infoErr ? `Could not load this side's batches: ${infoErr}` : "Loading…") : !preMode ? (preOnlyNew ? "Create a new Regular batch with it" : "Link it to the Regular batches, or create a new Regular batch with it")
     : preMode === "link" && !sideRegs.length ? `There is no ${side} Regular batch to link yet` : "";
   const ownCalWhy = isReg ? regWhy : preWhy;
   const lastStep = !hasChoice ? 1 : paired ? 3 : 2;
@@ -291,7 +306,9 @@ export default function NewBatchPanel({ spec, tag, onClose, onMade }: { spec: Ne
       {hasChoice ? <>
       {isReg && hasPrereq ? <div data-testid="new-batch-prereq">
         <p className={stepTitle}>{num()}PreReq batch (this course has PreReq units: its students do them first)</p>
-        {!info ? <p className="text-xs text-foreground-500">Loading the PreReq batches of this side…</p>
+        {!info ? (infoErr ? <p className="text-xs text-red-700" data-testid="new-batch-side-error">Could not load the PreReq batches of this side: {infoErr}{" "}
+            <button type="button" className="font-semibold underline" onClick={() => setInfoTry((n) => n + 1)}>Try again</button></p>
+          : <p className="text-xs text-foreground-500">Loading the PreReq batches of this side…</p>)
           : <div className="grid gap-1.5" role="radiogroup" aria-label="PreReq batch">
             {sidePres.map((b) => <label key={b.id} className={radio(prePick === b.id)} data-testid="new-batch-prereq-pick">
               <input type="radio" name="new-reg-pre" checked={prePick === b.id} disabled={busy} onChange={() => setPrePick(b.id)} className="mt-0.5" />
@@ -307,6 +324,8 @@ export default function NewBatchPanel({ spec, tag, onClose, onMade }: { spec: Ne
       </div> : null}
       {isPre ? <div data-testid="new-batch-regular">
         <p className={stepTitle}>{num()}Regular batches it feeds (their students do the PreReq first)</p>
+        {!info && infoErr ? <p className="text-xs text-red-700" data-testid="new-batch-side-error">Could not load this side's batches: {infoErr}{" "}
+          <button type="button" className="font-semibold underline" onClick={() => setInfoTry((n) => n + 1)}>Try again</button></p> : null}
         <div className="grid gap-1.5" role="radiogroup" aria-label="Regular batches">
           {/* // rule-policy: technical regular-picks-prereq 2026-12-16 owner (REGULAR-PICKS-PREREQ): linking is offered only for the side's first PreReq batch; the database checks it; no configurable value. */}
           <label className={`${radio(preMode === "link")} ${!sideRegs.length || preOnlyNew ? "cursor-not-allowed opacity-60" : ""}`} title={preOnlyNew ? `The ${side} Regular batches already follow ${sidePres.map((b) => b.name).join(", ")}.` : !sideRegs.length ? `There is no ${side} Regular batch yet: create a new Regular batch with it.` : undefined}>

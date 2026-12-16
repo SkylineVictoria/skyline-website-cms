@@ -54,6 +54,7 @@ import ApplicationWizard from "@/pages/agency/components/ApplicationWizard";
 import ApplicationMessages from "@/pages/agency/components/ApplicationMessages";
 import StudentProfilePanel from "@/components/students/StudentProfilePanel";
 import InductionPanel from "@/components/shared/induction/InductionPanel";
+import ApplicationDatesSection from "@/components/shared/application-dates/ApplicationDatesSection";
 import InductionStatusLine from "@/components/shared/induction/InductionStatusLine";
 import { PortalEmpty, PortalError, PortalLoading } from "@/pages/agency/components/PortalUI";
 
@@ -118,6 +119,8 @@ export default function ApplicationDetailPage() {
   const [documents, setDocuments] = useState<DocumentRow[]>([]);
   const [agents, setAgents] = useState<AgentOption[]>([]);
   const [tab, setTab] = useState<Tab>("form");
+  // APPLICATION-DATES: the induction date in the application's Dates opens the Induction tab with its own Dates section open.
+  const [inductionDatesOpen, setInductionDatesOpen] = useState(false);
   const [reviewIssues, setReviewIssues] = useState(0);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
@@ -471,6 +474,9 @@ export default function ApplicationDetailPage() {
       <InitialFeesCard applicationId={application.id} refreshKey={application.status} />
       {/* QUALIFICATION: once the application is Enrolled, its Qualification (status, dates, documents; staff open the full record). */}
       <QualificationCard applicationId={application.id} staffLink={paths.area === "cms"} refreshKey={application.status} />
+      {/* APPLICATION-DATES (owner 2026-12-16): the application's dates, collapsed; an Admin / RTO Manager corrects one with a reason. */}
+      {paths.area === "cms" && application.submittedAt ? <ApplicationDatesSection application={application} onChanged={() => void load()}
+        onOpenInduction={["awaiting_induction", "active", "enrolled"].includes(application.status) ? () => { setInductionDatesOpen(true); setTab("induction"); } : undefined} /> : null}
 
       <nav className="mt-6 flex flex-wrap gap-1.5 border-b border-background-200 pb-px">
         {[...TABS.slice(0, 1), ...(handoff?.state || signed ? [{ id: "signing" as Tab, label: "Review & signature", icon: "ri-quill-pen-line" }] : []), ...TABS.slice(1),
@@ -677,7 +683,7 @@ export default function ApplicationDetailPage() {
 
         {tab === "messages" ? <ApplicationMessages applicationId={id} /> : null}
 
-        {tab === "induction" && paths.area === "cms" ? <InductionPanel applicationId={application.id} onChanged={() => void load()} /> : null}
+        {tab === "induction" && paths.area === "cms" ? <InductionPanel applicationId={application.id} onChanged={() => void load()} datesOpen={inductionDatesOpen} /> : null}
 
         {tab === "notifications" && paths.area === "cms" ? (
           <div>

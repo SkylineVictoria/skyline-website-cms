@@ -24,7 +24,7 @@ const LABEL = "mb-1 block text-xs font-medium text-foreground-600";
 const BTN = "inline-flex items-center gap-1.5 rounded-md border px-3 py-1.5 text-sm font-semibold disabled:cursor-not-allowed disabled:opacity-50";
 const CARD = "rounded-lg border border-background-200 bg-background-50 p-4";
 
-export default function InductionPanel({ applicationId, onChanged }: { applicationId: string; onChanged?: () => void }) {
+export default function InductionPanel({ applicationId, onChanged, datesOpen }: { applicationId: string; onChanged?: () => void; datesOpen?: boolean }) {
   const [form, setForm] = useState<InductionForm | null>(null);
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
@@ -128,7 +128,7 @@ export default function InductionPanel({ applicationId, onChanged }: { applicati
           </div>
         </div> : null}
       </section>
-      {form.inducted || sub ? <InductionDatesSection applicationId={form.applicationId} /> : null}
+      {form.inducted || sub ? <InductionDatesSection applicationId={form.applicationId} defaultOpen={datesOpen} /> : null}
       {device ? <InductionDialog applicationId={form.applicationId} device={device} onClose={() => { setDevice(null); void load(); onChanged?.(); }} onDone={() => { void load(); onChanged?.(); }} /> : null}
 
       {form.changeRequests.length ? <section className={CARD} data-testid="induction-change-requests">

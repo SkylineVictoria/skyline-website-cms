@@ -2,14 +2,17 @@
 // induction (induction date, form signed on, health insurance start / expiry). An Admin edits one with the pencil: date, required reason,
 // Save. The database checks the date, saves it on the induction, logs old -> new (who, when, why) and keeps a new stored copy of the form.
 // rule-policy: technical induction-dates 2026-12-16 owner (INDUCTION-DATES): layout only; every check is in induction_date_edit.
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { useDataChanged } from "@/lib/liveData";
 import { auDate, editInductionDate, inductionDates, type InductionDateField, type InductionDates } from "@/lib/induction";
 
 const INPUT = "rounded-md border border-background-300 bg-white px-2 py-1 text-sm";
 
-export default function InductionDatesSection({ applicationId }: { applicationId: string }) {
-  const [open, setOpen] = useState(false);
+export default function InductionDatesSection({ applicationId, defaultOpen }: { applicationId: string; defaultOpen?: boolean }) {
+  // APPLICATION-DATES: opened (and shown) when the application's Dates sends the Admin here for the induction date.
+  const [open, setOpen] = useState(Boolean(defaultOpen));
+  const sectionRef = useRef<HTMLElement | null>(null);
+  useEffect(() => { if (defaultOpen) { setOpen(true); sectionRef.current?.scrollIntoView({ block: "nearest" }); } }, [defaultOpen]);
   const [data, setData] = useState<InductionDates | null>(null);
   const [error, setError] = useState("");
   const [editing, setEditing] = useState<{ field: InductionDateField; value: string; reason: string } | null>(null);
@@ -36,7 +39,7 @@ export default function InductionDatesSection({ applicationId }: { applicationId
   };
   const labelOf = (f: InductionDateField) => data?.dates.find((d) => d.field === f)?.label ?? f;
 
-  return <section className="rounded-lg border border-background-200 bg-background-50" data-testid="induction-dates">
+  return <section ref={sectionRef} className="rounded-lg border border-background-200 bg-background-50" data-testid="induction-dates">
     <button type="button" className="flex w-full items-center gap-2 px-4 py-2.5 text-left text-sm font-semibold text-foreground-900" aria-expanded={open}
       onClick={() => setOpen((o) => !o)} data-testid="induction-dates-toggle">
       <i className={open ? "ri-arrow-down-s-line" : "ri-arrow-right-s-line"} aria-hidden="true" />Dates</button>

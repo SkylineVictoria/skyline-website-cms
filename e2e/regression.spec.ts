@@ -2274,6 +2274,74 @@ test("offer signing: the SLIT letter is emailed to the student with a personal l
   await expect(again.getByTestId("offer-already-signed")).toBeVisible({ timeout: 60_000 });
   await expect(again.getByTestId("download-signed")).toBeVisible();
   expect((await signing({ action: "sign", token, name: "Hima G Patel", agreed: true, signatureKind: "typed", values: {}, documentHash: opened.body.documentHash })).status).toBe(400);
+  datesCase = { id, admin: admin.email };
+});
+
+// APPLICATION-DATES (owner 2026-12-16): the signed application above. The Dates section (collapsed) lists the dates; an Admin corrects the
+// offer issue date with a reason: the letter and its signed copy are made again (only the dates differ), the earlier copies are kept and
+// listed; a letter whose stored values no longer print the same is not saved and the difference is shown.
+let datesCase: { id: string; admin: string } | null = null;
+test("application dates: the Dates section corrects the offer dates; the letter and the signed copy are made again with only the dates changed, earlier copies kept", async ({ page }) => {
+  test.skip(!datesCase, "needs the signed letter of the offer signing test");
+  test.setTimeout(240_000);
+  const { id, admin } = datesCase!;
+  sql(`begin; set local session_replication_role = replica; update public.enrollment_applications set submitted_at = now() - interval '6 days' where id = '${id}'; commit;`);
+  const day = (n: number) => sql(`select (public.course_intake_today() - ${n})::text`);
+  const au = (iso: string) => iso.split("-").reverse().join("/");
+  await signInThroughTheForm(page, admin);
+  await expect(page).toHaveURL(/\/admin/, { timeout: 30_000 });
+  await page.goto(`/admin/applications/${id}`);
+  const dates = page.getByTestId("application-dates");
+  await dates.getByTestId("application-dates-toggle").click();
+  const issued = dates.getByTestId("application-date-offer_issued");
+  await expect(issued.getByTestId("application-date-value")).toHaveText(au(day(0)), { timeout: 30_000 });
+  await expect(dates.getByTestId("application-date-submitted")).toBeVisible();
+  await expect(dates.getByTestId("application-date-offer_signed")).toBeVisible();
+  // A stored value that no longer prints the same: nothing is saved, the difference is shown.
+  const course = sql(`select variable_values->>'course.code_and_name' from public.enrollment_offer_letters where application_id = '${id}'`);
+  sql(`update public.enrollment_offer_letters set variable_values = variable_values || '{"course.code_and_name": "Zzchanged course"}' where application_id = '${id}'`);
+  await issued.getByTestId("application-date-edit").click();
+  await issued.getByTestId("application-date-input").fill(day(2));
+  await issued.getByTestId("application-date-reason-kind").selectOption("correction");
+  await issued.getByTestId("application-date-reason").fill("E2E letter issued two days earlier");
+  await expect(issued.getByTestId("application-date-documents")).toContainText("Offer letter, Signed offer letter");
+  await issued.getByTestId("application-date-save").click();
+  await expect(dates.getByTestId("application-date-difference")).toContainText("cannot be made again exactly as it is stored", { timeout: 90_000 });
+  await expect(dates.getByTestId("application-date-difference")).toContainText("Zzchanged");
+  expect(sql(`select count(*) from public.application_date_changes where application_id = '${id}'`), "nothing saved").toBe("0");
+  sql(`update public.enrollment_offer_letters set variable_values = variable_values || jsonb_build_object('course.code_and_name', '${course}') where application_id = '${id}'`);
+  // The correction: the letter and the signed copy made again with the new date only.
+  await issued.getByTestId("application-date-save").click();
+  await expect(dates.getByTestId("application-dates-log")).toContainText("Offer issued", { timeout: 90_000 });
+  await expect(dates.getByTestId("application-dates-log")).toContainText("Correction: E2E letter issued two days earlier");
+  await expect(issued.getByTestId("application-date-value")).toHaveText(au(day(2)));
+  await expect(dates.getByTestId("application-dates-versions")).toContainText("Offer letter · copy 1");
+  await expect(dates.getByTestId("application-dates-versions")).toContainText("Signed offer letter · copy 1");
+  await shot(page, "application-dates");
+  expect(sql(`select (issued_at at time zone 'Australia/Melbourne')::date::text || '|' || (variable_values->>'offer.date') || '|' || (sha256 = encode(sha256(content), 'hex'))::text
+    || '|' || (signed_sha256 = encode(sha256(signed_content), 'hex'))::text from public.enrollment_offer_letters where application_id = '${id}'`)).toBe(`${day(2)}|${au(day(2))}|true|true`);
+  expect(sql(`select string_agg(document || ':' || revision, ',' order by document) from public.application_document_versions where application_id = '${id}'`)).toBe("offer_letter:1,signed_offer:1");
+  const letter = (await pdfPages(letterBytes(id))).join(" ");
+  const signed = (await pdfPages(letterBytes(id, "signed_content"))).join(" ");
+  expect(letter, "the letter prints the new date").toContain(au(day(2)));
+  expect(signed, "the signed copy prints the new letter date").toContain(au(day(2)));
+  expect(signed, "still signed by the student").toContain("Hima G Patel");
+  // The offer signing date: the signed copy made again; it cannot go before the offer was issued.
+  const signedRow = dates.getByTestId("application-date-offer_signed");
+  await signedRow.getByTestId("application-date-edit").click();
+  await signedRow.getByTestId("application-date-input").fill(day(3));
+  await signedRow.getByTestId("application-date-reason-kind").selectOption("paper_enrolment");
+  await signedRow.getByTestId("application-date-reason").fill("E2E signed on paper");
+  await signedRow.getByTestId("application-date-save").click();
+  await expect(dates.getByTestId("application-date-error")).toContainText(`cannot be before the offer was issued (${au(day(2))})`, { timeout: 90_000 });
+  await signedRow.getByTestId("application-date-input").fill(day(1));
+  await signedRow.getByTestId("application-date-save").click();
+  await expect(signedRow.getByTestId("application-date-value")).toHaveText(au(day(1)), { timeout: 90_000 });
+  expect(sql(`select string_agg(document || ':' || revision, ',' order by document, revision) from public.application_document_versions where application_id = '${id}'`))
+    .toBe("offer_letter:1,signed_offer:1,signed_offer:2");
+  expect((await pdfPages(letterBytes(id, "signed_content"))).join(" "), "the signed copy prints the corrected signing date").toContain(au(day(1)));
+  expect(sql(`select count(*) from hr.sign_recipients c join hr.sign_requests r on r.id = c.request_id join public.enrollment_offer_letters l on l.id = r.offer_letter_id
+    where l.application_id = '${id}' and (c.signed_at at time zone 'Australia/Melbourne')::date = public.course_intake_today()`), "the signing record keeps the real time").toBe("1");
 });
 
 test("initial payment: accepted offer -> no email; the link asks for the full amount (no choice); an Admin splits $1,000 / $500 with a reason (no email), the link then asks for $1,000; staff record it -> Part-paid, the link shows the $500 left; the status dropdown waits for $500", async ({ page, browser }) => {

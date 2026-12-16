@@ -94,7 +94,40 @@ export interface SignedCopy extends SignedParts {
 export async function getSignedCopy(applicationId: string): Promise<SignedCopy | null> {
   const { data, error } = await supabase.rpc("application_signed_copy", { p_application: applicationId });
   if (error) return null;
-  return data as SignedCopy;
+  // APPLICATION-DATES (owner 2026-12-16): after an Admin corrected the submitted date, the dates printed beside the signatures follow it
+  // (the signing record itself keeps the real time). 0 when nothing was corrected (or before the release).
+  const shift = await supabase.rpc("application_signed_date_shift", { p_application: applicationId });
+  const days = !shift.error && typeof shift.data === "number" ? shift.data : 0;
+  return days ? shiftSignedCopy(data as SignedCopy, days, false) : data as SignedCopy;
+}
+
+/** The same Melbourne time of day, `days` days later / earlier (the signed parts of a corrected application). */
+const shiftDay = (iso: string | null | undefined, days: number): string | null => {
+  if (!iso || !days) return iso ?? null;
+  const ms = Date.parse(iso);
+  if (Number.isNaN(ms)) return iso;
+  const wall = (t: number) => {
+    const p = new Intl.DateTimeFormat("en-AU", { timeZone: "Australia/Melbourne", hourCycle: "h23", year: "numeric", month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit", second: "2-digit" }).formatToParts(new Date(t));
+    const g = (k: string) => Number(p.find((x) => x.type === k)?.value ?? 0);
+    return Date.UTC(g("year"), g("month") - 1, g("day"), g("hour") % 24, g("minute"), g("second"));
+  };
+  const frac = ((ms % 1000) + 1000) % 1000, base = ms - frac, target = wall(base) + days * 86_400_000;
+  let guess = target - (wall(base) - base);
+  guess = target - (wall(guess) - guess);
+  return new Date(guess + frac).toISOString();
+};
+/** The signed copy with its signing dates moved by `days` days (withSubmitted: the submission date too). */
+export function shiftSignedCopy(copy: SignedCopy, days: number, withSubmitted: boolean): SignedCopy {
+  if (!days) return copy;
+  return {
+    ...copy,
+    signatures: copy.signatures.map((s) => ({ ...s, signedAt: shiftDay(s.signedAt, days) ?? s.signedAt })),
+    declarations: copy.declarations.map((d) => ({ ...d, at: shiftDay(d.at, days) ?? d.at })),
+    guardian: copy.guardian ? { ...copy.guardian, at: shiftDay(copy.guardian.at, days) ?? copy.guardian.at } : copy.guardian,
+    signedAt: shiftDay(copy.signedAt, days),
+    handoff: copy.handoff ? { ...copy.handoff, signedAt: shiftDay(copy.handoff.signedAt, days) } : copy.handoff,
+    submission: copy.submission && withSubmitted ? { ...copy.submission, submittedAt: shiftDay(copy.submission.submittedAt, days) } : copy.submission,
+  };
 }
 
 /** Who signed and when, for the card ("Signed by <student> on <date>"). */
@@ -119,6 +152,11 @@ export async function buildSignedApplicationPdf(application: ApplicationDetail, 
     const stored = await storedSignedCopy(application.id);
     if (stored) return stored;
   }
+  return renderSignedApplicationPdf(application, copy);
+}
+
+/** The signed application built here from what was signed (never the stored copy): the way the email worker builds it. */
+export async function renderSignedApplicationPdf(application: ApplicationDetail, copy: SignedCopy): Promise<Uint8Array> {
   const brand = await branding();
   const submission = copy.submission;
   const reference = submission?.reference || application.reference || "Draft";

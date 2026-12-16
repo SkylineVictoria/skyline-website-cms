@@ -214,6 +214,7 @@ exception when others then
  get stacked diagnostics v_ctx = pg_exception_context;
  perform pg_temp.chk('prereq-on-demand', 'scenario ran', false, sqlerrm || ' / ' || left(v_ctx, 300));
 end $pod$;
+select set_config('lms.prereq_sync_later', '', true); -- PREREQ-RUNS-LATER: student_place keeps the switch to the end of its transaction (one RPC); this suite is one transaction, so the next scenarios lay their runs again
 do $naback$ begin execute (select d from na_def); end $naback$; -- NO-AUTO-ALLOCATION: back to the rule
 
 
@@ -4562,9 +4563,9 @@ end $owj$;
 do $stk$
 declare k public.system_tick_tasks; v_def text; t jsonb;
 begin
- perform pg_temp.chk('system-tick', 'one cron job (system-tick, every 5 minutes) runs the 17 tasks; no task lacks a last run',
+ perform pg_temp.chk('system-tick', 'one cron job (system-tick, every 5 minutes) runs the 19 tasks; no task lacks a last run',
   (select count(*) from cron.job) = 1 and exists (select 1 from cron.job where jobname = 'system-tick' and schedule = '*/5 * * * *' and command = 'select public.system_tick();')
-  and (select count(*) from public.system_tick_tasks) = 17 and not exists (select 1 from public.system_tick_tasks where kind <> 'tick' and last_run_at is null));
+  and (select count(*) from public.system_tick_tasks) = 19 and not exists (select 1 from public.system_tick_tasks where kind <> 'tick' and last_run_at is null));
  select * into k from public.system_tick_tasks where task = 'acm-daily';
  perform pg_temp.chk('system-tick', 'a daily task is due at its time today once that time has passed, else at yesterday''s',
   public.system_tick_last_due(k, '2026-12-15 21:00+00') = '2026-12-15 20:30+00' and public.system_tick_last_due(k, '2026-12-15 20:00+00') = '2026-12-14 20:30+00');
@@ -4838,6 +4839,7 @@ begin
      and not exists (select 1 from public.class_sessions z where z.batch_id = r2 and z.session_date = c.session_date + 7)
    order by c.session_date desc limit 1 returning id into v_cls;
  perform set_config('lms.master_sync', '', true);
+ perform set_config('lms.prereq_sync_later', '', true); -- PREREQ-RUNS-LATER: the switch student_place left on (one RPC in the app); a master change is its own save
  m := public.master_unit_move_check(cP, 'coe', t3, t3 + 7, 'this', null);
  begin perform public.master_unit_move(cP, 'coe', t3, t3 + 7, 'this', false, null); t := 'accepted'; exception when others then t := sqlerrm; end;
  perform pg_temp.chk('master-change', 'a room or trainer clash made by the move is listed and the move is refused until it is freed',
@@ -4903,6 +4905,7 @@ exception when others then
  get stacked diagnostics v_ctx = pg_exception_context;
  perform pg_temp.chk('student-place', 'scenario ran', false, sqlerrm || ' / ' || left(v_ctx, 500));
 end $sp$;
+select set_config('lms.prereq_sync_later', '', true); -- PREREQ-RUNS-LATER: student_place keeps the switch to the end of its transaction (one RPC); this suite is one transaction, so the next scenarios lay their runs again
 
 -- STUDENT-PLACE-FIRST-BATCH (2026-12-16, 20261216100000): the first student of a course side with no Regular batch is placed, and the
 -- Regular batch is made with them (student_place found the batch it had just made only from 20261216100000).
@@ -4948,6 +4951,7 @@ begin
                where b.group_id = g and b.cohort_type = 'regular' and bs.archived_at is null and bs.enrolment_id = (s->>'enrolmentId')::uuid),
   t || ' starts ' || coalesce(o::text, '-'));
 end $spf$;
+select set_config('lms.prereq_sync_later', '', true); -- PREREQ-RUNS-LATER: student_place keeps the switch to the end of its transaction (one RPC); this suite is one transaction, so the next scenarios lay their runs again
 
 -- ROLL-FORWARD-EMPTY-SOURCE (2026-12-16, 20261216130000): a Regular source batch with no student, kept for its copy (parallel_of) that has
 -- the student, still gets its classes laid, but without room or trainer (the no-student guard refused the placement at commit before).
@@ -4989,6 +4993,7 @@ end $rfe$;
 do $cbp$
 declare v_today date := public.course_intake_today(); c text := 'zz-ce-cb'; cn text := 'zz-ce-cn'; v_loc uuid; v_r uuid; v_r2 uuid; v_r3 uuid; v_tr uuid; v_tr2 uuid; v_tr3 uuid; g uuid; gv uuid; gn uuid; t1 date; rn uuid; gnv uuid;
  v_wk jsonb; v_pwk jsonb; v_wk2 jsonb; v_wk3 jsonb; o jsonb; t text; d text; r1 uuid; r2 uuid; p1 uuid; rv uuid; pv uuid; i jsonb;
+ v_r4 uuid; v_tr4 uuid; v_wk4 jsonb; v_pwk4 jsonb; r3 uuid; p2 uuid;
 begin
  perform set_config('rto.carry_over_planning', 'on', true);
  perform set_config('request.jwt.claims', json_build_object('sub', 'ce000000-0000-0000-0000-0000000000e1', 'role', 'authenticated')::text, true);
@@ -5037,12 +5042,36 @@ begin
  perform pg_temp.chk('create-batch-prereq', 'the next Regular batch follows the side''s PreReq batch',
   t = 'ok' and (i->'prereqBatch'->>'id')::uuid = p1 and (select prereq_batch_id from public.intake_batches where id = r2) = p1, t);
  begin o := public.regular_batch_create(g, null, v_wk2, r1, null); t := 'accepted'; exception when others then t := sqlerrm; end;
- perform pg_temp.chk('create-batch-prereq', 'a Regular batch naming another PreReq batch is refused', t like 'This Regular batch follows %', t);
- -- PreReq, the side has one: refused with its name and id
+ perform pg_temp.chk('create-batch-prereq', 'a Regular batch naming a batch that is not a PreReq batch of its side is refused', t = 'Pick a PreReq batch of this course and CoE side.', t);
+ -- REGULAR-PICKS-PREREQ (20261216230000): a Regular batch made with a new PreReq batch although the side has P1: P2 made, the new Regular batch follows it
+ insert into public.classrooms(name, location_id, capacity) values ('ZZ CB room 4', v_loc, 30) returning id into v_r4;
+ insert into hr.staff_profiles(first_name, last_name, email, status) values ('ZZ', 'CB Trainer 4', 'zz.cb.tr4@example.test', 'active') returning id into v_tr4;
+ insert into public.course_default_rooms(course_id, room_id) values (c, v_r4) on conflict do nothing;
+ insert into public.course_trainers(course_id, staff_id, status, is_main, source) values (c, v_tr4, 'confirmed', false, 'manual') on conflict (course_id, staff_id) do nothing;
+ select jsonb_agg(jsonb_build_object('weekday', x, 'startTime', '09:00', 'endTime', '13:00', 'type', 'theory', 'roomId', v_r4, 'trainerId', v_tr4)) into v_wk4 from generate_series(1, 5) x;
+ select jsonb_agg(jsonb_build_object('weekday', x, 'startTime', '14:00', 'endTime', '18:00', 'type', 'theory', 'roomId', v_r4, 'trainerId', v_tr4)) into v_pwk4 from generate_series(1, 5) x;
+ begin o := public.regular_batch_create(g, null, v_wk4, null, v_pwk4); t := 'ok'; exception when others then t := sqlerrm; end;
+ r3 := (o->>'batchId')::uuid; p2 := (select prereq_batch_id from public.intake_batches where id = r3);
+ i := public.prereq_side_info(g);
+ perform pg_temp.chk('create-batch-prereq', 'REGULAR-PICKS-PREREQ: a new Regular batch made with a second PreReq batch of the side; the others keep P1',
+  t = 'ok' and p2 is not null and p2 <> p1 and (select cohort_type from public.intake_batches where id = p2) = 'prerequisite'
+  and (select prereq_batch_id from public.intake_batches where id = r1) = p1 and (select prereq_batch_id from public.intake_batches where id = r2) = p1
+  and jsonb_array_length(i->'prereqBatches') = 2 and public.prereq_side_of_batch(r3) = p2 and public.prereq_side_of_batch(r1) = p1
+  and public.prereq_batch_problem(r3) is null and public.prereq_batch_problem(p2) is null and public.prereq_batch_problem(p1) is null, t || ' / ' || coalesce(i::text, '-'));
+ -- picking P2 for the next Regular batch: it follows P2
+ select jsonb_agg(jsonb_build_object('weekday', x, 'startTime', '14:00', 'endTime', '18:00', 'type', 'theory', 'roomId', v_r2, 'trainerId', v_tr2)) into v_wk4 from generate_series(1, 5) x;
+ begin o := public.regular_batch_create(g, null, v_wk4, p2, null); t := 'ok'; exception when others then t := sqlerrm; end;
+ perform pg_temp.chk('create-batch-prereq', 'REGULAR-PICKS-PREREQ: a Regular batch picks any PreReq batch of its side (P2)',
+  t = 'ok' and (select prereq_batch_id from public.intake_batches where id = (o->>'batchId')::uuid) = p2, t);
+ -- each PreReq batch of the side lays its own runs
+ o := public.prereq_master_sync(c, 'coe');
+ perform pg_temp.chk('create-batch-prereq', 'REGULAR-PICKS-PREREQ: every PreReq batch of the side lays its runs before the master unit start',
+  (o->>'prereqBatches')::int = 2 and exists (select 1 from public.prereq_master_runs(p1)) and exists (select 1 from public.prereq_master_runs(p2)), coalesce(o::text, 'null'));
+ -- PreReq form, the side has one: a next PreReq batch only with a new Regular batch
  begin o := public.prereq_batch_create(g, v_pwk, null, null, null, true); t := 'accepted'; d := null;
  exception when others then get stacked diagnostics t = message_text, d = pg_exception_detail; end;
- perform pg_temp.chk('create-batch-prereq', 'a second PreReq batch for the side is refused ("P1 already exists for CoE: open it")',
-  t like '% already exists for CoE: open it.' and d = p1::text, t || ' / ' || coalesce(d, '-'));
+ perform pg_temp.chk('create-batch-prereq', 'a next PreReq batch for the side is refused without a new Regular batch (it cannot take the side''s Regular batches)',
+  t like 'CoE already has its PreReq batch %: a next PreReq batch is made with a new Regular batch.' and d in (p1::text, p2::text), t || ' / ' || coalesce(d, '-'));
  -- VoE side with no PreReq batch: link refused while it has no Regular batch; then made with a new Regular batch
  begin o := public.prereq_batch_create(gv, v_pwk, null, null, null, true); t := 'accepted'; exception when others then t := sqlerrm; end;
  perform pg_temp.chk('create-batch-prereq', 'linking a PreReq batch to a side with no Regular batch is refused', t like 'There is no VoE Regular batch to link yet%', t);
@@ -5173,16 +5202,15 @@ begin
   t := 'accepted';
  exception when others then t := sqlerrm; end;
 
- -- 4. PREREQ-MASTER-RUNS (owner 2026-12-16): one PreReq batch per course + side; a Regular batch follows the PreReq batch of its own course + side
+ -- 4. REGULAR-PICKS-PREREQ (owner 2026-12-16, replaces one PreReq batch per course + side): a second PreReq batch of the side is never on its own
  begin
   insert into public.intake_batches(intake_id, code, name, course_id, cohort_type, calendar, parallel_of, status, start_date, is_active)
-   select intake_id, 'ZZPLP2', 'ZZ PL PreReq 2', course_id, 'prerequisite', calendar, pp, 'planned', start_date, true from public.intake_batches where id = pp;
-  set constraints a1_prereq_side_one immediate; t := 'accepted';
+   select intake_id, 'ZZPLP2', 'ZZ PL PreReq 2', course_id, 'prerequisite', calendar, pp, 'planned', start_date, true from public.intake_batches where id = pp returning id into pp2;
+  t := coalesce(public.prereq_batch_problem(pp2), 'no problem');
   raise exception 'PC-UNDO';
  exception when others then if sqlerrm <> 'PC-UNDO' then t := sqlerrm; end if; end;
- set constraints a1_prereq_side_one deferred;
- perform pg_temp.chk('prereq-chain', 'PREREQ-MASTER-RUNS: a second PreReq batch for the same course + side is refused (23514)',
-  t like '% (COE) already has its PreReq batch %: one PreReq batch per course and side%', t);
+ perform pg_temp.chk('prereq-chain', 'REGULAR-PICKS-PREREQ: a second PreReq batch of the side is allowed, but never without a Regular batch following it',
+  t like 'ZZ PL PreReq 2 is not followed by a Regular batch%', t);
  begin
   insert into public.intake_batches(intake_id, code, name, course_id, cohort_type, calendar, parallel_of, status, start_date, is_active)
    select intake_id, 'ZZPLP2', 'ZZ PL PreReq 2', course_id, 'prerequisite', calendar, pp, 'planned', start_date, true from public.intake_batches where id = pp returning id into pp2;
@@ -5191,8 +5219,8 @@ begin
   raise exception 'PC-UNDO';
  exception when others then if sqlerrm <> 'PC-UNDO' then t := sqlerrm; end if; end;
  set constraints zz_prereq_chain deferred;
- perform pg_temp.chk('prereq-chain', 'PREREQ-MASTER-RUNS: a Regular batch made to follow another PreReq batch is refused (it follows the one of its course + side)',
-  t like 'ZZ PL Regular must follow ZZ PL PreReq, the PreReq batch of its course and side%' or t like 'ZZ PL Regular follows ZZ PL PreReq 2, but %', t);
+ perform pg_temp.chk('prereq-chain', 'REGULAR-PICKS-PREREQ: a Regular batch with students moved to another PreReq batch of the side is refused (its students'' PreReq is in the one it followed)',
+  t like 'ZZ PL Regular follows ZZ PL PreReq 2, but %' or t like 'ZZ PL PreReq is not followed by a Regular batch%', t);
  begin
   update public.batch_students set waiting_prereq = true where enrolment_id = ec and batch_id = rp and archived_at is null;
   t := (select string_agg(waiting_prereq::text, ',') from public.batch_students where enrolment_id = ec and archived_at is null);
@@ -5228,12 +5256,12 @@ begin
    select intake_id, 'ZZPLR4', 'ZZ PL Regular 4', course_id, 'regular', calendar, rp, pp, 'planned', start_date, true from public.intake_batches where id = rp;
   insert into public.intake_batches(intake_id, code, name, course_id, cohort_type, calendar, parallel_of, status, start_date, is_active)
    select intake_id, 'ZZPLR5', 'ZZ PL Regular 5', course_id, 'regular', calendar, rp, 'planned', start_date, true from public.intake_batches where id = rp;
-  set constraints zy_prereq_side_sync immediate; set constraints zz_prereq_chain, a1_prereq_side_one immediate;
+  set constraints zy_prereq_side_sync immediate; set constraints zz_prereq_chain immediate;
   s := jsonb_build_object('r5', (select prereq_batch_id = pp from public.intake_batches where code = 'ZZPLR5' and archived_at is null),
     'pre', (select count(*) from public.intake_batches b where b.cohort_type = 'prerequisite' and b.archived_at is null and b.course_id = (select course_id from public.intake_batches where id = pp)));
   raise exception 'PC-UNDO';
  exception when others then if sqlerrm <> 'PC-UNDO' then s := jsonb_build_object('error', sqlerrm); end if; end;
- set constraints zy_prereq_side_sync, zz_prereq_chain, a1_prereq_side_one deferred;
+ set constraints zy_prereq_side_sync, zz_prereq_chain deferred;
  perform pg_temp.chk('prereq-chain', 'a PreReq batch feeds several Regular batches; a new Regular batch is linked to the side''s PreReq batch (no second PreReq batch made)',
   coalesce((s->>'r5')::boolean, false) and (s->>'pre')::int = 1, coalesce(s::text, 'no result'));
  perform set_config('request.jwt.claims', '', true);

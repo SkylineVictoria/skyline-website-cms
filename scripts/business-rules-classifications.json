@@ -12465,5 +12465,15 @@
       "fea55235434524b0a8215450d9f9f6252e8b71ac4a2951823d4a24467bf15eb1",
       "ff701da6cd049232a19a81d609976248b280a49e1880aa1ce3ea975e4bbf7d28"
     ]
+  },
+  {
+    "type": "technical",
+    "id": "regular-picks-prereq",
+    "reason": "REGULAR-PICKS-PREREQ + ONLY-FREE (owner 2026-12-16): plain-word fixed rules for display (Settings › All rules); a Regular batch follows one PreReq batch of its side (picked or made with it), the class-time grid lists only free trainers and rooms. No configurable value.",
+    "fingerprints": [
+      "aeb48094874c06c1f78c0936371da6a1c007410f3259ef8718ec1f13626dc5a3",
+      "3509a266b5666321953034bc1ba33bdbdf2dd0dfb42c512768da9ee32242c77d",
+      "aa4d2d75eebe5043018e6bf2798fa4372d501a485f1629b29de398b4221fc790"
+    ]
   }
 ]

@@ -296,11 +296,10 @@ export default function NewBatchSlotGrid({ courseId, side, week, onChange, onSta
         const chosen = (kind === "t" ? tPick : rPick)[k] === r.id;
         if (kind === "r" && !fits(r, dayKind[d + 1] ?? "theory")) return <td key={d} className="p-0.5"><span title={dayKind[d + 1] === "practical" ? "Not a practical room" : "A practical room: set the day to Practical"}
           className="flex h-7 items-center justify-center rounded-md bg-background-100 text-[10px] text-foreground-400">{dayKind[d + 1] === "practical" ? "Theory" : "Practical"}</span></td>;
-        // BUSY-GREY (owner 2026-12-15: "make it look grayed out ... red cancel too hard color"): a busy box is a soft grey ✕ (tap still says why).
-        // rule-policy: technical busy-grey 2026-12-15 owner (BUSY-GREY): colour only; no configurable value.
-        if (!r.free) return <td key={d} className={`p-0.5 ${on ? "bg-emerald-50" : ""}`}><button type="button" onClick={() => setWhy(`${name}, ${DAYS[d]} ${label(pp)}: ${r.why ?? "busy at this time"}`)} title={r.why ?? "Busy"}
-          aria-label={`${name} ${DAYS[d]} busy`} data-testid={`${testId}-cell`} className="flex h-7 w-full items-center justify-center rounded-md border border-background-200 bg-background-100 text-base text-foreground-300 hover:text-foreground-500">
-          <i className="ri-close-line" aria-hidden="true" /></button></td>;
+        // ONLY-FREE (owner 2026-12-16: "in availability show only available plz", picked "Hide busy ones"): a busy box is left blank (no
+        // cross, nothing to tap); a trainer or room that is free in no box of the grid is not listed at all.
+        // rule-policy: technical only-free 2026-12-16 owner (ONLY-FREE): display only; the database checks the save; no configurable value.
+        if (!r.free) return <td key={d} className={`p-0.5 ${on ? "bg-emerald-50" : ""}`}><span aria-label={`${name} ${DAYS[d]} not available`} data-testid={`${testId}-cell-busy`} className="block h-7" /></td>;
         // ONE-PER-BLOCK (owner 2026-12-14: "once u click boxes dont allow other boxes of trainers to be clicked"): once a block has its
         // trainer (or room), the other trainers' (rooms') boxes for that block are greyed out until the pick is tapped again to drop it.
         // rule-policy: technical one-per-block 2026-12-14 owner (ONE-PER-BLOCK): picking only; the database checks the save; no configurable value.
@@ -323,7 +322,7 @@ export default function NewBatchSlotGrid({ courseId, side, week, onChange, onSta
       };
       // TICK-ROWS (owner 2026-12-14: "no i need tick yes and cancel which is available", picked "Rooms + trainers rows"): every block of the
       // day at once (Morning, Afternoon, Evening), each with its trainers and rooms as rows, Mon-Sun across; a green tick is free (tap to pick),
-      // a red cross is busy (tap for why); a block is booked once it has a trainer and a room.
+      // a busy box is blank (ONLY-FREE); a block is booked once it has a trainer and a room.
       // rule-policy: technical tick-rows 2026-12-14 owner (TICK-ROWS): picking only; the database checks the save; no configurable value.
       // SHEET-ROWS (owner 2026-12-14: "looks good but add morning, afternoon and evening like attached"): as the printed timetable, each room
       // (then each trainer) has a Timeslot column with Morning / Afternoon / Evening rows, Mon-Sun across.
@@ -331,7 +330,9 @@ export default function NewBatchSlotGrid({ courseId, side, week, onChange, onSta
       const sheetRows = () => {
         const all = [0, 1, 2].flatMap((pp) => slotsOf(pp)).filter(Boolean) as Slot[];
         const uniq = (list: Res[]) => [...new Map(list.map((x) => [x.id, x])).values()];
-        const rooms = uniq(all.flatMap((sl) => sl.rooms.filter((r) => fits(r, "theory") || Object.values(dayKind).includes("practical") && fits(r, "practical")))), trainers = uniq(all.flatMap((sl) => sl.trainers));
+        const freeSome = (list: Res[], of: (sl: Slot) => Res[]) => list.filter((x) => all.some((sl) => of(sl).some((y) => y.id === x.id && y.free)) || Object.values(tPick).includes(x.id) || Object.values(rPick).includes(x.id));
+        const rooms = freeSome(uniq(all.flatMap((sl) => sl.rooms.filter((r) => fits(r, "theory") || Object.values(dayKind).includes("practical") && fits(r, "practical")))), (sl) => sl.rooms),
+          trainers = freeSome(uniq(all.flatMap((sl) => sl.trainers)), (sl) => sl.trainers);
         const group = (title: string, all: Res[], kind: "t" | "r") => {
           const usedIds = new Set(Object.values(kind === "t" ? tPick : rPick));
           const isShown = (x: Res, i: number) => usedIds.has(x.id) || (shownRes[kind + x.id] ?? i === 0);
@@ -352,23 +353,24 @@ export default function NewBatchSlotGrid({ courseId, side, week, onChange, onSta
               <td className={`whitespace-nowrap px-1 py-0.5 text-[11px] text-foreground-600 ${pp === 2 ? "border-b border-background-200" : ""}`}>{PARTS[pp].label}<span className="block text-[10px] text-foreground-400">{clock(starts[pp])}–{clock(addH(starts[pp], len))}</span></td>
               {DAYS.map((_d, d) => cell((kind === "t" ? slots[d]?.trainers : slots[d]?.rooms)?.find((y) => y.id === x.id), x.name, d, kind, pp))}
             </tr>; }))
-            : [<tr key={`n${kind}`}><td colSpan={9} className="px-2 py-1 text-foreground-500">{checking ? "Checking…" : all.length ? `Every ${word} is hidden: use + Show another ${word}.` : kind === "t" ? "No trainer" : "No theory room"}</td></tr>]),
+            : [<tr key={`n${kind}`}><td colSpan={9} className="px-2 py-1 text-foreground-500">{checking ? "Checking…" : all.length ? `Every ${word} is hidden: use + Show another ${word}.` : kind === "t" ? "No trainer is free at these times" : "No room is free at these times"}</td></tr>]),
         ]; };
         return [...group("Rooms", rooms, "r"), ...group("Trainers", trainers, "t")];
       };
       const section = (pp: number) => {
         const slots = slotsOf(pp), first = slots.find(Boolean);
-        const trainers = first?.trainers ?? [], rooms = (first?.rooms ?? []).filter((r) => r.kind !== "practical");
+        const freeHere = (x: Res, of: (sl: Slot) => Res[]) => slots.some((sl) => !!sl && of(sl).some((y) => y.id === x.id && y.free));
+        const trainers = (first?.trainers ?? []).filter((t) => freeHere(t, (sl) => sl.trainers)), rooms = (first?.rooms ?? []).filter((r) => r.kind !== "practical" && freeHere(r, (sl) => sl.rooms));
         return [
           ...(masterDays ? [<tr key={`h${pp}`}><td colSpan={8} className="pt-3"><span className="block rounded bg-foreground-800 px-2 py-1 font-semibold text-white" data-testid={`${testId}-block`}>{label(pp)}</span></td></tr>] : []),
           <tr key={`th${pp}`}><td colSpan={8} className="pt-1"><span className="block rounded bg-background-100 px-2 py-0.5 font-semibold text-foreground-700">Trainers</span></td></tr>,
           ...(trainers.length ? trainers.map((t) => <tr key={`t${pp}${t.id}`}><th className="truncate py-0.5 pr-1 text-left font-medium text-foreground-900" title={t.name}>{t.name}</th>
             {DAYS.map((_d, d) => cell(slots[d]?.trainers.find((x) => x.id === t.id), t.name, d, "t", pp))}</tr>)
-            : [<tr key={`tn${pp}`}><td colSpan={8} className="px-2 py-1 text-foreground-500">{checking ? "Checking…" : "No trainer"}</td></tr>]),
+            : [<tr key={`tn${pp}`}><td colSpan={8} className="px-2 py-1 text-foreground-500">{checking ? "Checking…" : "No trainer is free at this time"}</td></tr>]),
           <tr key={`rh${pp}`}><td colSpan={8} className="pt-1"><span className="block rounded bg-background-100 px-2 py-0.5 font-semibold text-foreground-700">Rooms</span></td></tr>,
           ...(rooms.length ? rooms.map((r) => <tr key={`r${pp}${r.id}`}><th className="truncate py-0.5 pr-1 text-left font-medium text-foreground-900" title={r.name}>{r.name}</th>
             {DAYS.map((_d, d) => cell(slots[d]?.rooms.find((x) => x.id === r.id), r.name, d, "r", pp))}</tr>)
-            : [<tr key={`rn${pp}`}><td colSpan={8} className="px-2 py-1 text-foreground-500">{checking ? "Checking…" : "No theory room"}</td></tr>]),
+            : [<tr key={`rn${pp}`}><td colSpan={8} className="px-2 py-1 text-foreground-500">{checking ? "Checking…" : "No theory room is free at this time"}</td></tr>]),
         ];
       };
       return <div className="overflow-x-auto rounded-lg border border-background-200 bg-white p-2">
@@ -399,7 +401,7 @@ export default function NewBatchSlotGrid({ courseId, side, week, onChange, onSta
         <p className="mt-2 flex flex-wrap items-center gap-x-3 gap-y-1 text-[11px] text-foreground-600">
           <span><i className="ri-check-line rounded bg-emerald-600 px-0.5 text-white" aria-hidden="true" /> free: tap to pick</span>
           <span><i className="ri-checkbox-circle-fill rounded bg-primary-600 px-0.5 text-white" aria-hidden="true" /> picked (tap again to drop)</span>
-          <span><i className="ri-close-line rounded border border-background-200 bg-background-100 px-0.5 text-foreground-400" aria-hidden="true" /> busy (tap to see why)</span></p>
+          <span><span className="inline-block h-3 w-4 rounded border border-dashed border-background-300 align-middle" aria-hidden="true" /> blank: not available (only free trainers and rooms are listed)</span></p>
         {union.filter((k) => !both.includes(k)).length ? <p className="mt-2 rounded-md border border-amber-300 bg-amber-50 px-2 py-1.5 text-xs text-amber-950" data-testid={`${testId}-half`}>
           {union.filter((k) => !both.includes(k)).map((k) => { const [wd, p] = k.split(":").map(Number); return `${DAYS[wd - 1]} ${(masterDays ? label(p) : PARTS[p].label.toLowerCase())} needs a ${tPick[k] ? "room" : "trainer"}`; }).join(" · ")}: tap one in its column.</p> : null}
         {busyPicked.length ? <p className="mt-2 rounded-md border border-red-200 bg-red-50 px-2 py-1.5 text-xs text-red-800" data-testid={`${testId}-busy-picked`}>

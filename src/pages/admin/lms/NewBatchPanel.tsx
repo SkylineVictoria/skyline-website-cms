@@ -19,7 +19,7 @@
 // CoE: open it"); else it is linked to every Regular batch of the side, or made with a new Regular batch (its fields shown). The side's
 // PreReq batch and Regular batches come from prereq_side_info (deactivated ones included). Courses without PreReq units: no PreReq field.
 // rule-policy: technical create-batch-prereq 2026-12-16 owner (CREATE-BATCH-PREREQ): what the form shows; the database checks every path; no configurable value.
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { Link } from "react-router-dom";
 import { Modal } from "@/pages/admin/components/ui";
 import { supabase } from "@/pages/admin/lib/supabase";
@@ -86,7 +86,8 @@ export function BatchWeekMini({ batchId }: { batchId: string }) {
 }
 const miniOf = (w: WeekRow[]): MiniRow[] => w.map((r) => ({ wd: r.weekday, start: r.start, end: r.end, type: r.type }));
 
-type SideInfo = { hasPrereqUnits: boolean; side: string; prereqBatch: { id: string; name: string; code: string } | null; regularBatches: { id: string; name: string; code: string }[] };
+type PreBatch = { id: string; name: string; code: string; active?: boolean; trainer?: string | null; room?: string | null; regulars?: number };
+type SideInfo = { hasPrereqUnits: boolean; side: string; prereqBatch: { id: string; name: string; code: string } | null; prereqBatches?: PreBatch[]; regularBatches: { id: string; name: string; code: string }[] };
 
 export default function NewBatchPanel({ spec, tag, onClose, onMade }: { spec: NewBatchSpec; tag: React.ReactNode; onClose: () => void; onMade: (text: string) => void }) {
   const { groupId, courseId, cal, nextName, nextPreName, nextCuName, first, starts, beside, preFrom } = spec;
@@ -97,7 +98,13 @@ export default function NewBatchPanel({ spec, tag, onClose, onMade }: { spec: Ne
     return () => { live = false; };
   }, [groupId]);
   const hasPrereq = info ? info.hasPrereqUnits : spec.hasPrereq;
-  const sidePre = info?.prereqBatch ?? null;
+  // REGULAR-PICKS-PREREQ (owner 2026-12-16: "give option to select all available batch of prereq if available and also create prereq batch on
+  // same wizard if user want"; "one prereq batch per regular"): a new Regular batch picks one of its side's PreReq batches or makes a new one.
+  // rule-policy: technical regular-picks-prereq 2026-12-16 owner (REGULAR-PICKS-PREREQ): what the form offers; the database checks the pick; no configurable value.
+  const sidePres: PreBatch[] = useMemo(() => (info ? (info.prereqBatches ?? (info.prereqBatch ? [info.prereqBatch] : [])) : []), [info]);
+  const [prePick, setPrePick] = useState<string>("");
+  useEffect(() => { if (info && !prePick) setPrePick(sidePres[0]?.id ?? "new"); }, [info, prePick, sidePres]);
+  const pickedPre = sidePres.find((b) => b.id === prePick) ?? null;
   const sideRegs = info?.regularBatches ?? [];
   const [kind, setKind] = useState(spec.kind);
   const isReg = kind === "regular";
@@ -119,17 +126,17 @@ export default function NewBatchPanel({ spec, tag, onClose, onMade }: { spec: Ne
   const preHours = useSideHours(courseId, `${cal}_prereq`);
   const side = cal === "coe" ? "CoE" : "VoE";
   // the Regular batch's week is `week`, the PreReq batch's `preWeek`, whichever form is open
-  const needNewPre = isReg && hasPrereq && !!info && !sidePre;
+  const needNewPre = isReg && hasPrereq && !!info && prePick === "new";
   const needNewReg = isPre && preMode === "new";
-  const preRefused = isPre && !!sidePre;
+  // a next PreReq batch of a side comes with a new Regular batch (the side's Regular batches keep the PreReq batch they follow)
+  const preOnlyNew = isPre && sidePres.length > 0;
   const regShort = weekShort(week, regHours), preShort = weekShort(preWeek, preHours);
   const regNoStaff = week.some((w) => !w.roomId || !w.trainerId), preNoStaff = preWeek.some((w) => !w.roomId || !w.trainerId);
   const regWhy = isReg && first && !start ? "Pick the start date" : regShort || (regNoStaff ? "Pick a trainer and a room for every class" : "");
   const preWhy = preShort || (preNoStaff ? "Pick a trainer and a room for every PreReq class" : "");
   const why = isCU ? (week.length ? (regNoStaff ? "Pick a trainer and a room for every class" : "") : "Pick at least one class time")
     : isReg ? (hasPrereq && !info ? "Loading the PreReq batch of this side…" : regWhy || (needNewPre ? (preWhy ? `New PreReq batch: ${preWhy.charAt(0).toLowerCase()}${preWhy.slice(1)}` : "") : ""))
-    : preRefused ? `${sidePre!.name} already exists for ${side}`
-    : !info ? "Loading…" : !preMode ? "Link it to the Regular batches, or create a new Regular batch with it"
+    : !info ? "Loading…" : !preMode ? (preOnlyNew ? "Create a new Regular batch with it" : "Link it to the Regular batches, or create a new Regular batch with it")
     : preMode === "link" && !sideRegs.length ? `There is no ${side} Regular batch to link yet`
     : preWhy || (needNewReg ? (first && !start ? "New Regular batch: pick the start date" : regShort || regNoStaff ? `New Regular batch: ${(regShort || "pick a trainer and a room for every class").replace(/^./, (c) => c.toLowerCase())}` : "") : "");
 
@@ -137,7 +144,7 @@ export default function NewBatchPanel({ spec, tag, onClose, onMade }: { spec: Ne
     setBusy(true); setError("");
     const r = isCU ? await supabase.rpc("catch_up_batch_create", { p_group: groupId, p_week: weekJsonWithStaff(week) }) : isReg
       ? await supabase.rpc("regular_batch_create", { p_group: groupId, p_start: first ? start : null, p_week: weekJsonWithStaff(week),
-        p_prereq_batch: sidePre?.id ?? null, p_prereq_week: needNewPre ? weekJsonWithStaff(preWeek) : null })
+        p_prereq_batch: hasPrereq && pickedPre ? pickedPre.id : null, p_prereq_week: needNewPre ? weekJsonWithStaff(preWeek) : null })
       : await supabase.rpc("prereq_batch_create", { p_group: groupId, p_week: weekJsonWithStaff(preWeek), p_regular_batch: null,
         p_regular_week: needNewReg ? weekJsonWithStaff(week) : null, p_regular_start: needNewReg && first ? start : null, p_link_all: preMode === "link" });
     setBusy(false);
@@ -145,7 +152,7 @@ export default function NewBatchPanel({ spec, tag, onClose, onMade }: { spec: Ne
     const out = (r.data ?? {}) as { name?: string; regularName?: string; linked?: number };
     const name = out.name ?? ownName;
     if (isCU) { onMade(`${name} was made with its class times, trainer and room. Add each student's missed unit to it from its card. It is deactivated: activate it when it should take students.`); return; }
-    onMade(isReg ? `${name} was made on the master calendar${hasPrereq ? `; it follows ${sidePre ? sidePre.name : `its new PreReq batch ${nextPreName}`}` : ""}. It is deactivated: activate it on its card when it should take students.`
+    onMade(isReg ? `${name} was made on the master calendar${hasPrereq ? `; it follows ${pickedPre ? pickedPre.name : `its new PreReq batch ${nextPreName}`}` : ""}. It is deactivated: activate it on its card when it should take students.`
       : `${name} was made${out.regularName ? ` with ${out.regularName}` : ""}; ${out.linked ?? 0} Regular batch${out.linked === 1 ? "" : "es"} of this side follow${out.linked === 1 ? "s" : ""} it. Its classes come with each student's PreReq run. It is deactivated: activate it on its card when it should take students.`);
   };
   const grid = (which: "reg" | "pre" | "cu") => which === "cu" ? <NewBatchSlotGrid courseId={courseId} side={cal} week={week} onChange={setWeek} onStaff={() => undefined} disabled={busy} masterDays testId="new-catchup-batch-grid" from={today()} />
@@ -182,7 +189,7 @@ export default function NewBatchPanel({ spec, tag, onClose, onMade }: { spec: Ne
   const popupWhich: "reg" | "pre" | "cu" = isCU ? "cu" : popup === "pre" ? "pre" : popup === "reg" ? "reg" : isReg ? "reg" : "pre";
   return <div data-testid="new-batch-panel">
     <div className="mb-3 flex flex-wrap items-center gap-2">
-      {tag}<span className="font-semibold text-foreground-950">{kind === "prereq" && sidePre ? "Create batch" : `Create batch · ${ownName}`}</span>
+      {tag}<span className="font-semibold text-foreground-950">{`Create batch · ${ownName}`}</span>
       <span className="ml-auto flex gap-2">
         <button type="button" onClick={onClose} className="rounded-md border border-background-300 bg-background-50 px-3 py-1 text-xs font-semibold text-foreground-800 hover:bg-background-100">Cancel</button>
         {busy ? <span className="inline-flex items-center gap-1 text-xs font-semibold text-primary-700" role="status"><i className="ri-loader-4-line animate-spin" aria-hidden="true" />Making {ownName}…</span> : null}</span>
@@ -201,9 +208,11 @@ export default function NewBatchPanel({ spec, tag, onClose, onMade }: { spec: Ne
         </div>
         <p className="mt-1 text-xs text-foreground-600"><i className="ri-pause-circle-line mr-0.5" aria-hidden="true" />A new batch starts deactivated: activate it on its card when it should take students.</p>
       </div>
-      {preRefused ? <p role="alert" data-testid="new-prereq-exists" className="rounded-lg border border-amber-300 bg-amber-50 px-3 py-2 text-sm text-amber-950">
-        <i className="ri-error-warning-line mr-1" aria-hidden="true" /><b>{sidePre!.name}</b> already exists for {side}: one PreReq batch feeds every Regular batch of the side.{" "}
-        <Link to={`/admin/lms/batch/${sidePre!.id}`} className="font-semibold text-primary-700 underline" data-testid="new-prereq-exists-open">Open it</Link></p> : <>
+      {preOnlyNew ? <p role="note" data-testid="new-prereq-exists" className="rounded-lg border border-amber-300 bg-amber-50 px-3 py-2 text-sm text-amber-950">
+        <i className="ri-information-line mr-1" aria-hidden="true" />{side} already has {sidePres.length === 1 ? "the PreReq batch" : "the PreReq batches"}{" "}
+        {sidePres.map((b, i) => <span key={b.id}>{i ? ", " : ""}<Link to={`/admin/lms/batch/${b.id}`} className="font-semibold text-primary-700 underline" data-testid="new-prereq-exists-open">{b.name}</Link></span>)}.
+        {" "}Its Regular batches keep the PreReq batch they follow, so a new PreReq batch is made with a new Regular batch.</p> : null}
+      <>
       <p className="rounded-lg border border-primary-200 bg-primary-50 px-3 py-2 text-sm text-primary-950">
         <i className="ri-calendar-check-line mr-1" aria-hidden="true" />{isCU
           ? <>A Catch-up batch has no unit and no end date of its own: each student's missed unit is added to it later, with its own dates. You pick its class times and each day's trainer and room.</>
@@ -216,33 +225,37 @@ export default function NewBatchPanel({ spec, tag, onClose, onMade }: { spec: Ne
         : calStep(`${ownName} calendar: class time, trainer and room`, "pre", preWeek, preShort || (preNoStaff ? "Pick a trainer and a room for every class." : ""), "new-batch-main-calendar", "main")}
       {isReg && hasPrereq ? <div data-testid="new-batch-prereq">
         <p className={stepTitle}>{num()}PreReq batch (this course has PreReq units: its students do them first)</p>
-        {!info ? <p className="text-xs text-foreground-500">Loading the PreReq batch of this side…</p> : sidePre
-          ? <div className={radio(true)} data-testid="new-batch-prereq-follows" aria-readonly="true">
-              <i className="ri-lock-line mt-0.5 text-foreground-500" aria-hidden="true" />
-              <span><span className="font-semibold">Follows {sidePre.name}</span>
-                <span className="block text-xs text-foreground-600">The one PreReq batch of this course and {side} side: it has a PreReq run before every master unit start.</span>
-                <BatchWeekMini batchId={sidePre.id} /></span></div>
-          : <div className={radio(true)} data-testid="new-batch-prereq-new">
-              <input type="radio" checked readOnly className="mt-0.5" />
+        {!info ? <p className="text-xs text-foreground-500">Loading the PreReq batches of this side…</p>
+          : <div className="grid gap-1.5" role="radiogroup" aria-label="PreReq batch">
+            {sidePres.map((b) => <label key={b.id} className={radio(prePick === b.id)} data-testid="new-batch-prereq-pick">
+              <input type="radio" name="new-reg-pre" checked={prePick === b.id} disabled={busy} onChange={() => setPrePick(b.id)} className="mt-0.5" />
+              <span className="min-w-0 flex-1"><span className="font-semibold">Follows {b.name}</span>{b.active === false ? <span className="ml-1 text-xs text-foreground-500">(deactivated)</span> : null}
+                <span className="block text-xs text-foreground-600">{[b.trainer, b.room].filter(Boolean).join(" · ") || "Its class times, trainer and room"}{b.regulars ? ` · followed by ${b.regulars} Regular batch${b.regulars === 1 ? "" : "es"}` : ""}</span>
+                <BatchWeekMini batchId={b.id} /></span></label>)}
+            <label className={radio(prePick === "new")} data-testid="new-batch-prereq-new">
+              <input type="radio" name="new-reg-pre" checked={prePick === "new"} disabled={busy} onChange={() => setPrePick("new")} className="mt-0.5" data-testid="new-batch-prereq-new-radio" />
               <span className="min-w-0 flex-1"><span className="font-semibold">New PreReq batch {nextPreName}</span>
-                <span className="block text-xs text-foreground-600">This {side} side has no PreReq batch yet: it is made in the same step and every Regular batch of the side follows it.</span>
-                <WeekMini rows={miniOf(preWeek)} empty="Nothing picked yet" />
-                <button type="button" onClick={() => setPopup("pre")} data-testid="new-batch-prereq-calendar" disabled={busy}
-                  className="mt-2 inline-flex items-center gap-1 rounded-md bg-primary-600 px-3 py-1 text-xs font-semibold text-white hover:bg-primary-700 disabled:opacity-50">
-                  <i className="ri-calendar-line" aria-hidden="true" />{preWeek.length ? "Change its calendar" : "Pick its calendar"}</button>
-                {preWeek.length && preWhy ? <p className="mt-1 text-xs text-amber-800">{preWhy}.</p> : null}</span></div>}
+                <span className="block text-xs text-foreground-600">{sidePres.length ? "Its own class times, trainer and room, made in the same step; this Regular batch follows it." : `This ${side} side has no PreReq batch yet: it is made in the same step and this Regular batch follows it.`}</span>
+                {prePick === "new" ? <>
+                  <WeekMini rows={miniOf(preWeek)} empty="Nothing picked yet" />
+                  <button type="button" onClick={() => setPopup("pre")} data-testid="new-batch-prereq-calendar" disabled={busy}
+                    className="mt-2 inline-flex items-center gap-1 rounded-md bg-primary-600 px-3 py-1 text-xs font-semibold text-white hover:bg-primary-700 disabled:opacity-50">
+                    <i className="ri-calendar-line" aria-hidden="true" />{preWeek.length ? "Change its calendar" : "Pick its calendar"}</button>
+                  {preWeek.length && preWhy ? <p className="mt-1 text-xs text-amber-800">{preWhy}.</p> : null}</> : null}</span></label>
+          </div>}
       </div> : null}
       {isPre ? <div data-testid="new-batch-regular">
         <p className={stepTitle}>{num()}Regular batches it feeds (their students do the PreReq first)</p>
         <div className="grid gap-1.5" role="radiogroup" aria-label="Regular batches">
-          <label className={`${radio(preMode === "link")} ${!sideRegs.length ? "cursor-not-allowed opacity-60" : ""}`} title={!sideRegs.length ? `There is no ${side} Regular batch yet: create a new Regular batch with it.` : undefined}>
-            <input type="radio" name="new-pre-mode" checked={preMode === "link"} disabled={busy || !sideRegs.length} onChange={() => { setPreMode("link"); setWeek([]); }} className="mt-0.5" data-testid="new-pre-link" />
+          {/* // rule-policy: technical regular-picks-prereq 2026-12-16 owner (REGULAR-PICKS-PREREQ): linking is offered only for the side's first PreReq batch; the database checks it; no configurable value. */}
+          <label className={`${radio(preMode === "link")} ${!sideRegs.length || preOnlyNew ? "cursor-not-allowed opacity-60" : ""}`} title={preOnlyNew ? `The ${side} Regular batches already follow ${sidePres.map((b) => b.name).join(", ")}.` : !sideRegs.length ? `There is no ${side} Regular batch yet: create a new Regular batch with it.` : undefined}>
+            <input type="radio" name="new-pre-mode" checked={preMode === "link"} disabled={busy || !sideRegs.length || preOnlyNew} onChange={() => { setPreMode("link"); setWeek([]); }} className="mt-0.5" data-testid="new-pre-link" />
             <span><span className="font-semibold">Link to existing Regular batches</span>
-              <span className="block text-xs text-foreground-600">{sideRegs.length ? `Every Regular batch on ${side} is linked: ${sideRegs.map((b) => b.name).join(", ")}.` : `There is no ${side} Regular batch yet: create a new Regular batch with it.`}</span></span></label>
+              <span className="block text-xs text-foreground-600">{preOnlyNew ? `Not available: the ${side} Regular batches already follow ${sidePres.map((b) => b.name).join(", ")}.` : sideRegs.length ? `Every Regular batch on ${side} is linked: ${sideRegs.map((b) => b.name).join(", ")}.` : `There is no ${side} Regular batch yet: create a new Regular batch with it.`}</span></span></label>
           <label className={radio(preMode === "new")}>
             <input type="radio" name="new-pre-mode" checked={preMode === "new"} disabled={busy} onChange={() => setPreMode("new")} className="mt-0.5" data-testid="new-pre-new-regular" />
             <span><span className="font-semibold">Create a new Regular batch with it: {nextName}</span>
-              <span className="block text-xs text-foreground-600">Made in the same step on the master {side} calendar; every other Regular batch of the side follows this PreReq batch too.</span></span></label>
+              <span className="block text-xs text-foreground-600">Made in the same step on the master {side} calendar; it follows this PreReq batch.</span></span></label>
         </div>
         {needNewReg ? <div className="mt-3 space-y-4 border-l-2 border-primary-200 pl-3">
           {first ? startStep("New Regular batch: start") : besideNote}
@@ -253,7 +266,7 @@ export default function NewBatchPanel({ spec, tag, onClose, onMade }: { spec: Ne
         {why ? <span className="text-xs text-amber-800" data-testid="new-batch-why">{why}</span> : null}
         <button type="button" onClick={() => void save()} disabled={!!why || busy} data-testid="new-batch-make" title={why || `Make ${ownName} now`}
           className="rounded-md bg-primary-600 px-3 py-1.5 text-sm font-semibold text-white hover:bg-primary-700 disabled:cursor-not-allowed disabled:opacity-50">{busy ? "Saving…" : `Make ${ownName}`}</button>
-      </div></>}
+      </div></>
       {popup ? <Modal open keepOpen width="max-w-5xl" title={popupTitle} onClose={() => setPopup("")}
         footer={<div className="flex flex-wrap items-center justify-end gap-2">
           {/* AUTO-MAKE (owner 2026-12-15): Save on the calendar makes the batch at once when everything is picked; otherwise it keeps the week and the form says what is still missing. */}

@@ -12096,5 +12096,17 @@
       "f7c5e8bf35d553e7fb024fa953019650976816cbf7998300ca31996307ec2fff",
       "891cf1053ead277938eb532e3f5cd0edad1e35198cf84a69593feb7dcf92801e"
     ]
+  },
+  {
+    "type": "technical",
+    "id": "placement-usi-setting",
+    "reason": "PLACEMENT-USI-SETTING (owner 2026-12-16): the setting lms.placement_needs_verified_usi is registered (published No) and student_usi_needs_verified reads it through rule_value; the rest of the function body is copied unchanged from hosted (aXcelerate / direct enrolment / TEST exemptions).",
+    "fingerprints": [
+      "fe23f1d266e32c815c0d4531deef04daa887107822a2f362d3bba432c83c772d",
+      "4f7cbfb52487225b0d4b3ebf7653e18b47633960a9c4014c77d45b70fe8e6fbe",
+      "1b2850bd97c2bf7b53b2826555eca86a6eaaa131d8ac8f29cbe69b33f3ce3b99",
+      "da4826fdcfcc273f3cd2a1ae627343df940240694bc023a37f0c0e163726e4b0",
+      "61f955aa51a7b6f7af9c679b801f50d87b9ce7e6cb8b6d9c21274075f2b17a7e"
+    ]
   }
 ]

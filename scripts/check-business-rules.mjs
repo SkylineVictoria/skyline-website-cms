@@ -90,7 +90,7 @@ if (!compare) {
   const fixedPath = "src/pages/admin/businessRules/fixedRules.ts";
   const fixedRefs = new Set([...readFileSync(fixedPath, "utf8").matchAll(/ref:\s*"([^"]+)"/g)].map(m => m[1]));
   const recorded = (changes.get(fixedPath) ?? []).some(item => /\bname:\s*"/.test(item.text))
-    || added.some(text => /\bbusiness_rule_register\(/.test(text));
+    || added.some(text => /\bbusiness_rule_(?:register|add_setting)\(/.test(text));
   const marker = [...added, ...historyAdded].map(text => text.match(/rules-register:\s*(none\s+.{12,}|[A-Z][A-Z0-9-]{2,})/)).find(Boolean);
   if (triggers.length && !recorded) {
     if (!marker) {

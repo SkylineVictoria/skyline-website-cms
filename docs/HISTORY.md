@@ -6,6 +6,12 @@ repeats of the same entry were kept once. New entries go at the top, under today
 
 ## 2026-12-16
 
+### PLACEMENT-USI-SETTING (released: migration applied to hosted with history row)
+- Owner ("allow or edit and move further, u can disable usi rule for now"; Add to batch blocked SLIT-2026-0290 on "Verify the student's USI before placing"). New Business Rules setting "Placing a student needs a USI verified by the USI Registry" (lms.placement_needs_verified_usi, Yes / No), published as No. student_usi_needs_verified reads it, so Add to batch, the placement trigger and the CoE / VoE issue check all follow it; a USI on the record is still required (AVETMISS). Switch it back to Yes on Settings & Policies to restore USI-VERIFIED-PLACEMENT.
+- Migration 20261216180000_placement_usi_setting (md5-guarded). Rolled-back hosted probe: rule No, SLIT-2026-0290 needs = false. Applied; hosted highest = 20261216180000.
+- Rules register: the gate also accepts business_rule_add_setting( (CLAUDE.md updated).
+- Checks: Business Rules, AVETMISS PASS; lab SQL suites NOT RUN (no Docker here).
+
 ### RULES-REGISTER-GATE (released, check script + docs)
 - Owner ("sure": add the automatic check). scripts/check-business-rules.mjs now refuses a push that adds behaviour (a new migration, a new rule-policy annotation or a new classification) without recording its rule: a fixedRules.ts entry added / changed or a business_rule_register( call, else a line "rules-register: none <why>" or "rules-register: <TASK-TAG>" (must be a ref in fixedRules.ts). git output buffer raised (a long HISTORY diff overflowed it).
 - Tested in a throwaway worktree: new migration with no record FAILS; "none <why>" passes; an unknown tag FAILS; a known tag (PREREQ-MASTER-RUNS) passes. Current main passes.

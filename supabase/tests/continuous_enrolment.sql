@@ -4926,6 +4926,51 @@ exception when others then
  perform pg_temp.chk('student-place', 'scenario ran', false, sqlerrm || ' / ' || left(v_ctx, 500));
 end $sp$;
 
+-- STUDENT-PLACE-FIRST-BATCH (2026-12-16, 20261216100000): the first student of a course side with no Regular batch is placed, and the
+-- Regular batch is made with them (student_place found the batch it had just made only from 20261216100000).
+do $spf$
+declare v_today date := public.course_intake_today(); c text := 'zz-ce-sf'; v_ag uuid; v_loc uuid; v_r uuid; v_tr uuid; g uuid; ii uuid; t1 date; st uuid; v_app uuid;
+ o jsonb; s jsonb; v_wk jsonb; t text;
+begin
+ perform set_config('rto.carry_over_planning', 'on', true);
+ perform set_config('request.jwt.claims', json_build_object('sub', 'ce000000-0000-0000-0000-0000000000e1', 'role', 'authenticated')::text, true);
+ select id into v_ag from public.agencies where code = 'ZZPL';
+ insert into public.cms_courses(id, slug, delivery_mode_identifier, predominant_delivery_mode) values (c, c, 'YNN', 'I');
+ insert into public.cms_course_units(id, course_id, code, name, slit_hours, field_of_education_code, vet_flag) values
+  ('zz-ce-sf-1', c, 'ZZSF1', 'SF one', 80, '080301', true), ('zz-ce-sf-2', c, 'ZZSF2', 'SF two', 80, '080301', true);
+ insert into public.locations(name, kind, address, suburb, postcode, state_code, avetmiss_location_id) values ('ZZ SF campus', 'theory', '1 Test St', 'Melbourne', '3000', '02', 'ZZSF1') returning id into v_loc;
+ insert into public.classrooms(name, location_id, capacity) values ('ZZ SF room', v_loc, 30) returning id into v_r;
+ insert into public.course_default_rooms(course_id, room_id) values (c, v_r) on conflict do nothing;
+ insert into hr.staff_profiles(first_name, last_name, email, status) values ('ZZ', 'SF Trainer', 'zz.sf.tr@example.test', 'active') returning id into v_tr;
+ insert into public.course_trainers(course_id, staff_id, status, is_main, source) values (c, v_tr, 'confirmed', true, 'manual') on conflict (course_id, staff_id) do nothing;
+ insert into public.course_holiday_teaching(course_id, holiday_date) select c, h.holiday_date from hr.public_holidays h where h.holiday_date between v_today and v_today + 400 on conflict do nothing;
+ t1 := v_today + 42 + ((1 - extract(isodow from v_today + 42)::int + 7) % 7);
+ insert into public.course_intakes(course_id, start_date, study_load) values (c, v_today, 'coe') returning id into ii;
+ insert into public.cohort_groups(course_id, calendar, name, start_date) values (c, 'coe', 'ZZ SF intake', v_today) returning id into g;
+ insert into public.course_coe_timetables(course_id, start_date) values (c, t1) on conflict (course_id) do nothing;
+ insert into public.course_coe_units(course_id, cycle, unit_id, weeks, sort, start_date, end_date) values
+  (c, 1, 'zz-ce-sf-1', 4, 1, t1, t1 + 27), (c, 1, 'zz-ce-sf-2', 4, 2, t1 + 28, t1 + 55);
+ st := pg_temp.mk_student(v_ag, 'ZZ SF Student');
+ update public.enrollment_students set details = details || '{"study_reason": "01"}', residency_status = 'international' where id = st;
+ perform set_config('request.jwt.claims', '', true);
+ insert into public.enrollment_applications(agency_id, student_id) values (v_ag, st) returning id into v_app;
+ insert into public.enrollment_application_courses(application_id, course_id) values (v_app, c);
+ perform set_config('request.jwt.claims', json_build_object('sub', 'ce000000-0000-0000-0000-0000000000e1', 'role', 'authenticated')::text, true);
+ o := public.student_start_options(c, 'coe');
+ select jsonb_agg(jsonb_build_object('weekday', d, 'startTime', '09:00', 'endTime', '13:00', 'type', 'theory', 'roomId', v_r, 'trainerId', v_tr)) into v_wk from generate_series(1, 5) d;
+ begin
+  s := public.student_place(null, (o->0->>'date')::date, null, null, null, null,
+    jsonb_build_object('studentId', st, 'groupId', g, 'newBatch', true, 'regularWeek', v_wk, 'regularRoom', v_r, 'regularTrainer', v_tr));
+  t := 'ok';
+ exception when others then t := sqlerrm;
+ end;
+ perform pg_temp.chk('student-place', 'STUDENT-PLACE-FIRST-BATCH: the first student of a side with no Regular batch is placed; the Regular batch is made with them',
+  t = 'ok' and (o->0->>'date')::date = t1 and (s->'timeline'->>'first')::date = t1
+  and exists (select 1 from public.batch_students bs join public.intake_batches b on b.id = bs.batch_id
+               where b.group_id = g and b.cohort_type = 'regular' and bs.archived_at is null and bs.enrolment_id = (s->>'enrolmentId')::uuid),
+  t || ' starts ' || coalesce(o::text, '-'));
+end $spf$;
+
 -- Last scenario of the suite (its first check flushes the deferred guard for every scenario above). On the PLACEMENT-DIALOG fixtures (ZZPLR follows ZZPLP): a successful placement makes the full chain; PreReq only, Regular only and a
 -- move that breaks the chain are refused when the transaction commits (the deferred guard, made immediate here); waiting_prereq never stays.
 do $pc$

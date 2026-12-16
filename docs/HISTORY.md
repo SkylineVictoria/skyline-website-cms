@@ -6,6 +6,11 @@ repeats of the same entry were kept once. New entries go at the top, under today
 
 ## 2026-12-16
 
+### RULES-REGISTER-GATE (released, check script + docs)
+- Owner ("sure": add the automatic check). scripts/check-business-rules.mjs now refuses a push that adds behaviour (a new migration, a new rule-policy annotation or a new classification) without recording its rule: a fixedRules.ts entry added / changed or a business_rule_register( call, else a line "rules-register: none <why>" or "rules-register: <TASK-TAG>" (must be a ref in fixedRules.ts). git output buffer raised (a long HISTORY diff overflowed it).
+- Tested in a throwaway worktree: new migration with no record FAILS; "none <why>" passes; an unknown tag FAILS; a known tag (PREREQ-MASTER-RUNS) passes. Current main passes.
+- rules-register: none the check itself adds no system behaviour
+
 ### RULES-REGISTER (released, docs + frontend data)
 - Owner ("make sure from here any thing you code create rules so its easy to track, not only you, any agent"). CLAUDE.md gains "Rules register": every change that adds, changes or drops a behaviour records the rule in plain words in the same commit: a changeable value as a registered business rule, a fixed rule in src/pages/admin/businessRules/fixedRules.ts (shown on Settings & Policies › All rules). Admin wording, no developer words; stale rules edited or removed; HISTORY names them.
 - fixedRules.ts: each fixed rule now carries ref (the task tag) and since (date); 24 of 26 filled, the other 2 have no single source task.

@@ -25,7 +25,7 @@ do $hosted_guard$ begin if (select system_identifier from pg_control_system()) =
 -- permanent pay link; split (first part, in effect once received), pay link first part or more, reminders, the Issue CoE / VoE gate and override, the
 -- same rows on the Qualification, withdrawn before the CoE: unpaid cancelled and a 05D refund request.
 -- INITIAL-FEES part 2 (owner 11 Dec, section 8b): library fees invoiced at once, custom fees after the RTO Manager or CEO, Pay now, reminders (3 days, 24 h, 3 overdue, then a staff task), the three fee sections and dues.
-select plan(471);
+select plan(512);
 create function pg_temp.fx_usi_valid() returns trigger language plpgsql as $fx$ begin
   insert into public.application_usi(application_id, usi, status, environment)
   select new.id, s.details->>'usi_number', 'valid', 'test' from public.enrollment_students s
@@ -730,6 +730,13 @@ select pg_temp.as_postgres();
 select is(public.finance_credit_cents(pg_temp.v('q3b')) || '|' || (select (surplus_notified_at is not null)::text from public.payments where external_reference = 'ZZ-BT-3') || '|' ||
           (select count(*) from public.notification_deliveries where recipient_email = 'sp.acct@example.test' and event = 'finance_surplus'),
   '10000|true|1', 'SURPLUS 100 held as qualification credit; the Accountant is told');
+-- REFUND-RULES-2 (20261216190000): after the induction a refund, an overpayment too, needs a CEO-approved exception first
+select pg_temp.as_user('a9100000-0000-0000-0000-000000000001');
+select pg_temp.put('rfx', public.finance_refund_exception_raise(pg_temp.v('q3b'), null, 'ZZ overpaid by $100')->>'id');
+select isnt(pg_temp.v('rfx'), null, 'REFUND-RULES-2 overpayment after the induction: exception raised');
+select pg_temp.as_user('a9100000-0000-0000-0000-000000000004');
+select lives_ok(format($$select public.finance_refund_exception_decide('%s', 'approve', null)$$, pg_temp.v('rfx')),
+  'REFUND-RULES-2 the CEO approves the exception');
 select pg_temp.as_user('a9100000-0000-0000-0000-000000000001');
 select pg_temp.put('rf', (public.finance_refund_admin('create', jsonb_build_object('enrolmentId', pg_temp.v('q3b'), 'amountCents', 10000, 'reason', 'ZZ overpaid'))->>'id'));
 select pg_temp.as_user('a9100000-0000-0000-0000-000000000003');
@@ -1601,7 +1608,13 @@ select is((select action || '|' || (detail->>'rows') || '|' || (detail->'courses
 -- ---------------------------------------------------------------- REFUND-RULES (owner 2026-12-16, 20261216150000): the calculated refund
 -- from what was paid (payments ledger) and the stage; the student's refund form after a withdrawal; the RTO Manager's change needs a reason.
 select pg_temp.as_postgres();
-select is(public.rule_int('finance.refund_enrolment_fee', 0) || '|' || public.rule_int('finance.refund_induction_kept', 0), '250|1000', 'RR the kept amounts are Business Rules settings (250, 1000)');
+select is(public.rule_int('finance.refund_enrolment_fee', 0) || '|' || (select count(*) from public.business_rules where identifier = 'finance.refund_induction_kept'), '250|0',
+  'RR2-i the kept amount is the Business Rules setting (250); finance.refund_induction_kept is gone');
+select is((select count(*)::int from public.finance_refunds where stage in ('induction_not_started', 'after_start')), 0, 'RR2-i no refund keeps an old stage');
+set local session_replication_role = replica;
+select throws_ok($$insert into public.finance_refunds(number, student_id, application_id, source, reason, stage) select 'ZZ-RR2-OLD', a.student_id, a.id, 'staff', 'ZZ', 'induction_not_started' from public.enrollment_applications a where a.student_id is not null limit 1$$,
+  '23514', null, 'RR2-i the old stage induction_not_started is refused');
+set local session_replication_role = origin;
 insert into public.enrollment_students(id, agency_id, full_name, email) values
  ('e9200000-0000-0000-0000-000000000001', 'c9100000-0000-0000-0000-000000000001', 'Zz Refund Before', 'rr.before@example.test'),
  ('e9200000-0000-0000-0000-000000000002', 'c9100000-0000-0000-0000-000000000001', 'Zz Refund Inducted', 'rr.inducted@example.test'),
@@ -1626,16 +1639,10 @@ set local session_replication_role = origin;
 create function pg_temp.rr(p_app uuid) returns text language sql as $$
   select b->>'stage' || '|' || (b->>'paidCents') || '|' || (b->>'keptCents') || '|' || (b->>'suggestedCents') || '|' || (b->>'canCard') from public.finance_refund_breakdown(null, null, p_app, null) b $$;
 select is(pg_temp.rr('b9200000-0000-0000-0000-000000000001'), 'before_induction|50000|25000|25000|false', 'RR before the induction, $500 paid (partial initial payment): keeps the $250 enrolment fee, refunds $250');
-select is(pg_temp.rr('b9200000-0000-0000-0000-000000000002'), 'induction_not_started|200000|100000|100000|true', 'RR induction done, course not started: keeps $1,000 of $2,000; paid by card');
-select is(pg_temp.rr('b9200000-0000-0000-0000-000000000003'), 'after_start|300000|300000|0|false', 'RR course started: nothing calculated (the RTO Manager assesses)');
--- the induction done, withdrawn on a day before the start date: still "not started" when asked after the start date
-set local session_replication_role = replica;
-update public.intake_enrolments set course_start_date = pg_temp.today() - 2, planned_start_date = pg_temp.today() - 2, withdrawn_on = pg_temp.today() - 5 where id = '79200000-0000-0000-0000-000000000002';
-set local session_replication_role = origin;
-select is(split_part(pg_temp.rr('b9200000-0000-0000-0000-000000000002'), '|', 1), 'induction_not_started', 'RR withdrawn before the start date: not started, even asked later');
-set local session_replication_role = replica;
-update public.intake_enrolments set course_start_date = pg_temp.today() + 30, planned_start_date = pg_temp.today() + 30, withdrawn_on = null where id = '79200000-0000-0000-0000-000000000002';
-set local session_replication_role = origin;
+select is(pg_temp.rr('b9200000-0000-0000-0000-000000000002'), 'after_induction|200000|200000|0|true', 'RR2 induction completed, course not started: no refund (no $1,000 stage)');
+select is(pg_temp.rr('b9200000-0000-0000-0000-000000000003'), 'after_induction|300000|300000|0|false', 'RR2 induction completed, course started: no refund');
+select is((public.finance_refund_breakdown(null, null, 'b9200000-0000-0000-0000-000000000002', null)->>'blocked') || '|' || (public.finance_refund_breakdown(null, null, 'b9200000-0000-0000-0000-000000000002', null)->>'rule'),
+  'true|Student has started: no refund.', 'RR2 after the induction: blocked, "Student has started: no refund."');
 -- withdrawal: no request by itself; the student's refund form opens (with the portal notice)
 update public.enrollment_applications set status = 'withdrawn' where id = 'b9200000-0000-0000-0000-000000000001';
 select is((select count(*) from public.finance_refund_forms where application_id = 'b9200000-0000-0000-0000-000000000001' and status = 'open') || '|'
@@ -1678,18 +1685,146 @@ select is((select status || '|' || assessed_cents || '|' || adjust_reason from p
 select pg_temp.as_postgres();
 select is((select string_agg(action || coalesce(':' || reason, ''), ',' order by at, id) from public.finance_refund_log where refund_id = pg_temp.v('rrr')), 'calculated,form_submitted:ZZ withdrew before the course,adjusted:ZZ goodwill',
   'RR logged: calculated, the student''s form, the change with its reason');
--- staff record a request for the card-paid student: the same calculation; the calculated amount needs no reason
+-- ---------------------------------------------------------------- REFUND-RULES-2 (owner 2026-12-16, 20261216190000): induction completed or not, the CEO exception
+select pg_temp.as_postgres();
+insert into public.enrollment_students(id, agency_id, full_name, email) values
+ ('e9200000-0000-0000-0000-000000000004', 'c9100000-0000-0000-0000-000000000001', 'Zz Refund Thousand', 'rr.thousand@example.test'),
+ ('e9200000-0000-0000-0000-000000000005', 'c9100000-0000-0000-0000-000000000001', 'Zz Refund Appl', 'rr.appl@example.test'),
+ ('e9200000-0000-0000-0000-000000000006', 'c9100000-0000-0000-0000-000000000001', 'Zz Refund Little', 'rr.little@example.test'),
+ ('e9200000-0000-0000-0000-000000000007', 'c9100000-0000-0000-0000-000000000001', 'Zz Refund Active', 'rr.active@example.test');
+set local session_replication_role = replica;
+insert into public.enrollment_applications(id, agency_id, student_id, student_name, student_email, status, data, reference) values
+ ('b9200000-0000-0000-0000-000000000004', 'c9100000-0000-0000-0000-000000000001', 'e9200000-0000-0000-0000-000000000004', 'Zz Refund Thousand', 'rr.thousand@example.test', 'awaiting_induction', '{}', 'ZZ-RR-4'),
+ ('b9200000-0000-0000-0000-000000000005', 'c9100000-0000-0000-0000-000000000001', 'e9200000-0000-0000-0000-000000000005', 'Zz Refund Appl', 'rr.appl@example.test', 'submitted', '{}', 'ZZ-RR-5'),
+ ('b9200000-0000-0000-0000-000000000006', 'c9100000-0000-0000-0000-000000000001', 'e9200000-0000-0000-0000-000000000006', 'Zz Refund Little', 'rr.little@example.test', 'submitted', '{}', 'ZZ-RR-6'),
+ ('b9200000-0000-0000-0000-000000000007', 'c9100000-0000-0000-0000-000000000001', 'e9200000-0000-0000-0000-000000000007', 'Zz Refund Active', 'rr.active@example.test', 'completed', '{}', 'ZZ-RR-7');
+insert into public.intake_enrolments(id, student_id, application_id, intake_id, course_id, enrolment_type, status, enrolled_on, course_start_date, planned_start_date) values
+ ('79200000-0000-0000-0000-000000000004', 'e9200000-0000-0000-0000-000000000004', 'b9200000-0000-0000-0000-000000000004', 'f9100000-0000-0000-0000-000000000001', 'course-sp-test', 'CoE', 'tentative', pg_temp.today(), pg_temp.today() + 30, pg_temp.today() + 30),
+ ('79200000-0000-0000-0000-000000000007', 'e9200000-0000-0000-0000-000000000007', 'b9200000-0000-0000-0000-000000000007', 'f9100000-0000-0000-0000-000000000001', 'course-sp-test', 'CoE', 'active', pg_temp.today() - 10, pg_temp.today() - 10, pg_temp.today() - 10);
+insert into public.payments(subject_type, subject_id, description, amount_cents, amount_paid_cents, status, source, method, ledger, paid_at, student_id, application_id, intake_enrolment_id, receipt_number) values
+ ('other', 'b9200000-0000-0000-0000-000000000004', 'ZZ fees', 100000, 100000, 'paid', 'manual', 'bank_transfer', true, now(), 'e9200000-0000-0000-0000-000000000004', 'b9200000-0000-0000-0000-000000000004', '79200000-0000-0000-0000-000000000004', 'ZZ-RR-R4'),
+ ('other', 'b9200000-0000-0000-0000-000000000005', 'ZZ initial fees', 40000, 40000, 'paid', 'manual', 'bank_transfer', true, now(), 'e9200000-0000-0000-0000-000000000005', 'b9200000-0000-0000-0000-000000000005', null, 'ZZ-RR-R5'),
+ ('other', 'b9200000-0000-0000-0000-000000000006', 'ZZ initial fees', 10000, 10000, 'paid', 'manual', 'bank_transfer', true, now(), 'e9200000-0000-0000-0000-000000000006', 'b9200000-0000-0000-0000-000000000006', null, 'ZZ-RR-R6'),
+ ('other', 'b9200000-0000-0000-0000-000000000007', 'ZZ fees', 50000, 50000, 'paid', 'manual', 'bank_transfer', true, now(), 'e9200000-0000-0000-0000-000000000007', null, '79200000-0000-0000-0000-000000000007', 'ZZ-RR-R7');
+-- a refund recorded before this release for the started student (no trigger): the RTO Manager cannot assess it
+insert into public.finance_refunds(id, number, student_id, enrolment_id, application_id, source, reason, status, stage, suggested_cents) values
+ ('f9200000-0000-0000-0000-000000000003', 'ZZ-RR2-3', 'e9200000-0000-0000-0000-000000000003', '79200000-0000-0000-0000-000000000003', 'b9200000-0000-0000-0000-000000000003', 'staff', 'ZZ old', 'requested', 'after_induction', 0);
+set local session_replication_role = origin;
+insert into public.portal_profiles(id, auth_user_id, full_name, email) values
+ ('d9200000-0000-0000-0000-000000000002', 'a9200000-0000-0000-0000-000000000002', 'Zz Refund Inducted', 'rr.inducted@example.test'),
+ ('d9200000-0000-0000-0000-000000000004', 'a9200000-0000-0000-0000-000000000004', 'Zz Refund Thousand', 'rr.thousand@example.test'),
+ ('d9200000-0000-0000-0000-000000000005', 'a9200000-0000-0000-0000-000000000005', 'Zz Refund Appl', 'rr.appl@example.test');
+insert into public.agency_memberships(user_id, agency_id, role, student_id) values
+ ('d9200000-0000-0000-0000-000000000002', 'c9100000-0000-0000-0000-000000000001', 'student', 'e9200000-0000-0000-0000-000000000002'),
+ ('d9200000-0000-0000-0000-000000000004', 'c9100000-0000-0000-0000-000000000001', 'student', 'e9200000-0000-0000-0000-000000000004'),
+ ('d9200000-0000-0000-0000-000000000005', 'c9100000-0000-0000-0000-000000000001', 'student', 'e9200000-0000-0000-0000-000000000005');
+-- a) before the induction, $1,000 paid: $750 calculated; staff record it, the student asks from the portal (no withdrawal, no form opened before)
+select is(pg_temp.rr('b9200000-0000-0000-0000-000000000004'), 'before_induction|100000|25000|75000|false', 'RR2-a before the induction, $1,000 paid: $750 calculated ($250 kept)');
 select pg_temp.as_user('a9100000-0000-0000-0000-000000000001');
-select pg_temp.put('rr2', (public.finance_refund_admin('create', jsonb_build_object('enrolmentId', '79200000-0000-0000-0000-000000000002', 'reason', 'ZZ does not start'))->>'id'));
-select pg_temp.as_postgres();
-select is((select stage || '|' || suggested_cents || '|' || (breakdown->>'canCard') || '|' || (application_id is not null) from public.finance_refunds where id = pg_temp.v('rr2')), 'induction_not_started|100000|true|true',
-  'RR a staff request: $1,000 to come back, the card can be refunded');
+select pg_temp.put('rra', (public.finance_refund_admin('create', jsonb_build_object('enrolmentId', '79200000-0000-0000-0000-000000000004', 'reason', 'ZZ staff record'))->>'id'));
+select is((select stage || '|' || suggested_cents || '|' || kept_cents from public.finance_refunds where id = pg_temp.v('rra')), 'before_induction|75000|25000', 'RR2-a staff record the request: $750 calculated');
 select pg_temp.as_user('a9100000-0000-0000-0000-000000000003');
-select lives_ok(format($$select public.finance_refund_admin('assess', '{"id": "%s", "amountCents": 100000, "note": "ZZ per rule"}')$$, pg_temp.v('rr2')), 'RR the calculated amount needs no reason');
-select is((select adjust_reason is null from public.finance_refunds where id = pg_temp.v('rr2')), true, 'RR no change, no reason stored');
+select lives_ok(format($$select public.finance_refund_admin('cancel', '{"id": "%s"}')$$, pg_temp.v('rra')), 'RR2-a (the staff request cancelled, so the student can ask)');
+select pg_temp.as_user('a9200000-0000-0000-0000-000000000004');
+select is((select (x->>'canRequest') || '|' || (x->>'suggestedCents') || '|' || (x->>'stage') from jsonb_array_elements(public.portal_refund_options()) x), 'true|75000|before_induction',
+  'RR2-a the portal offers Request a refund with $750');
+select pg_temp.put('rraf', public.portal_refund_request(null, '79200000-0000-0000-0000-000000000004')::text);
+select lives_ok(format($$select public.portal_refund_form_submit('%s', 'bank', '{"accountName": "Zz Refund Thousand", "bsb": "062-000", "accountNumber": "12345678"}', 'ZZ changed my mind', 'data:image/png;base64,AAAA', 'Zz Refund Thousand')$$, pg_temp.v('rraf')),
+  'RR2-a the student sends the request');
+select is((select (x->>'canRequest') || '|' || (x->>'pending') from jsonb_array_elements(public.portal_refund_options()) x), 'false|true', 'RR2-a asked once: no second request');
 select pg_temp.as_postgres();
--- a second request for the same money: the other open refund is taken off
-select is((public.finance_refund_breakdown(null, '79200000-0000-0000-0000-000000000002', null, null)->>'suggestedCents'), '0', 'RR the open refund is not offered twice');
+select is((select source || '|' || suggested_cents || '|' || stage from public.finance_refunds f where f.form_id = pg_temp.v('rraf')), 'portal|75000|before_induction', 'RR2-a the student''s request: $750 calculated');
+-- b) before the induction, an application with no Qualification: the picker offers it, staff record it, the student asks too; $250 kept
+select pg_temp.as_user('a9100000-0000-0000-0000-000000000001');
+select is((select jsonb_array_length(x->'qualifications') || '|' || (x->'applications'->0->>'reference') from jsonb_array_elements(public.finance_student_search('Zz Refund Appl')) x), '0|ZZ-RR-5',
+  'RR2-b the finance student picker offers the application with no Qualification');
+select pg_temp.put('rrb', (public.finance_refund_admin('create', jsonb_build_object('applicationId', 'b9200000-0000-0000-0000-000000000005', 'reason', 'ZZ application refund'))->>'id'));
+select is((select (enrolment_id is null) || '|' || kept_cents || '|' || suggested_cents || '|' || created_by_name from public.finance_refunds where id = pg_temp.v('rrb')), 'true|25000|15000|SP Admin',
+  'RR2-b staff record it on the application: $400 paid, $250 kept, $150 calculated');
+select pg_temp.as_user('a9100000-0000-0000-0000-000000000003');
+select lives_ok(format($$select public.finance_refund_admin('cancel', '{"id": "%s"}')$$, pg_temp.v('rrb')), 'RR2-b (the staff request cancelled)');
+select pg_temp.as_user('a9200000-0000-0000-0000-000000000005');
+select pg_temp.put('rrbf', public.portal_refund_request('b9200000-0000-0000-0000-000000000005', null)::text);
+select lives_ok(format($$select public.portal_refund_form_submit('%s', 'bank', '{"accountName": "Zz Refund Appl", "bsb": "062-000", "accountNumber": "12345678"}', 'ZZ not coming', 'data:image/png;base64,AAAA', 'Zz Refund Appl')$$, pg_temp.v('rrbf')),
+  'RR2-b the student asks for the application refund');
+select pg_temp.as_postgres();
+select is((select (enrolment_id is null) || '|' || kept_cents || '|' || suggested_cents from public.finance_refunds f where f.form_id = pg_temp.v('rrbf')), 'true|25000|15000', 'RR2-b the request: $250 kept, $150 calculated');
+-- c) paid less than $250: a $0 refund, no error
+select pg_temp.as_user('a9100000-0000-0000-0000-000000000001');
+select lives_ok($$select public.finance_refund_admin('create', '{"applicationId": "b9200000-0000-0000-0000-000000000006", "reason": "ZZ little"}')$$, 'RR2-c paid $100: the request is recorded');
+select pg_temp.as_postgres();
+select is((select kept_cents || '|' || suggested_cents from public.finance_refunds where application_id = 'b9200000-0000-0000-0000-000000000006'), '10000|0', 'RR2-c paid less than $250: $0 calculated');
+-- d) after the induction: staff record, portal request and the assessment are refused
+select pg_temp.as_user('a9100000-0000-0000-0000-000000000001');
+select is(pg_temp.probe($$select public.finance_refund_admin('create', '{"enrolmentId": "79200000-0000-0000-0000-000000000002", "reason": "ZZ"}')$$),
+  'refused: Student has started: no refund. A refund needs a CEO-approved exception.', 'RR2-d after the induction staff cannot record a refund');
+select throws_ok($$select public.finance_refund_admin('create', '{"enrolmentId": "79200000-0000-0000-0000-000000000002", "reason": "ZZ"}')$$, '22023', null, 'RR2-d refused with errcode 22023');
+select is((select (x->>'blocked') || '|' || (x->>'rule') from jsonb_array_elements(public.finance_refund_status('e9200000-0000-0000-0000-000000000002')) x), 'true|Student has started: no refund.',
+  'RR2-d the staff screen shows the action greyed with the line');
+select pg_temp.as_user('a9200000-0000-0000-0000-000000000002');
+select is((select (x->>'canRequest') || '|' || (x->>'rule') from jsonb_array_elements(public.portal_refund_options()) x), 'false|Student has started: no refund.', 'RR2-d the portal offers no request, only the line');
+select is(pg_temp.probe($$select public.portal_refund_request(null, '79200000-0000-0000-0000-000000000002')$$),
+  'refused: Student has started: no refund. A refund needs a CEO-approved exception.', 'RR2-d the student cannot ask from the portal');
+select pg_temp.as_user('a9100000-0000-0000-0000-000000000003');
+select is(pg_temp.probe($$select public.finance_refund_admin('assess', '{"id": "f9200000-0000-0000-0000-000000000003", "amountCents": 10000, "note": "ZZ", "adjustReason": "ZZ"}')$$),
+  'refused: Student has started: no refund. A refund needs a CEO-approved exception.', 'RR2-d the RTO Manager cannot assess a refund after the induction');
+-- e) the exception raised (pending): still refused; the CEO rejects: still refused
+select pg_temp.as_user('a9100000-0000-0000-0000-000000000001');
+select is(pg_temp.probe($$select public.finance_refund_exception_raise('79200000-0000-0000-0000-000000000004', null, 'ZZ')$$),
+  'refused: The induction is not completed: the refund needs no exception.', 'RR2-e before the induction no exception is needed');
+select is(pg_temp.probe($$select public.finance_refund_exception_raise('79200000-0000-0000-0000-000000000002', null, ' ')$$), 'refused: Give the reason for the exception.', 'RR2-e the reason is required');
+select pg_temp.put('rrx1', (public.finance_refund_exception_raise('79200000-0000-0000-0000-000000000002', null, 'ZZ hospitalised')->>'id'));
+select is(pg_temp.probe($$select public.finance_refund_exception_raise('79200000-0000-0000-0000-000000000002', null, 'ZZ again')$$),
+  'refused: A refund exception is already waiting for the CEO.', 'RR2-e one exception at a time');
+select is(pg_temp.probe($$select public.finance_refund_admin('create', '{"enrolmentId": "79200000-0000-0000-0000-000000000002", "reason": "ZZ"}')$$),
+  'refused: Student has started: no refund. A refund needs a CEO-approved exception.', 'RR2-e pending exception: still refused');
+select is((select (x->'exception'->>'status') || '|' || (x->>'blocked') from jsonb_array_elements(public.finance_refund_status('e9200000-0000-0000-0000-000000000002')) x), 'pending|true',
+  'RR2-e the staff screen shows "Exception waiting for CEO"');
+select is((select count(*)::int from jsonb_array_elements(public.finance_approval_queue('{}')->'pending') p where p->>'subjectType' = 'refund_exception' and p->>'subjectId' = pg_temp.v('rrx1')::text), 1,
+  'RR2-e the exception is in Finance approvals');
+-- g) only the CEO decides the exception
+select pg_temp.as_user('a9100000-0000-0000-0000-000000000003');
+select throws_ok(format($$select public.finance_refund_exception_decide('%s', 'approve', null)$$, pg_temp.v('rrx1')), '42501', null, 'RR2-g the RTO Manager cannot approve the exception');
+select pg_temp.as_user('a9100000-0000-0000-0000-000000000001');
+select throws_ok(format($$select public.finance_approval_decide((select id from public.finance_approvals where subject_type = 'refund_exception' and subject_id = '%s' and status = 'pending'), 'approve', null, null)$$, pg_temp.v('rrx1')),
+  '42501', null, 'RR2-g an Admin cannot approve it in the approvals queue either');
+select pg_temp.as_user('a9100000-0000-0000-0000-000000000004');
+select lives_ok(format($$select public.finance_refund_exception_decide('%s', 'reject', 'ZZ policy applies')$$, pg_temp.v('rrx1')), 'RR2-e the CEO rejects the exception');
+select pg_temp.as_user('a9100000-0000-0000-0000-000000000001');
+select is(pg_temp.probe($$select public.finance_refund_admin('create', '{"enrolmentId": "79200000-0000-0000-0000-000000000002", "reason": "ZZ"}')$$),
+  'refused: Student has started: no refund. A refund needs a CEO-approved exception.', 'RR2-e rejected exception: still refused');
+select is((select (x->'exception'->>'status') || '|' || (x->>'blocked') || '|' || (x->'exception'->>'decidedBy') || '|' || (x->'exception'->>'comments') from jsonb_array_elements(public.finance_refund_status('e9200000-0000-0000-0000-000000000002')) x),
+  'rejected|true|SP Ceo|ZZ policy applies', 'RR2-e "Exception rejected", who decided and why');
+-- f) raised again, the CEO approves: staff record it, the RTO Manager enters the amount with a reason, the CEO approves the refund
+select pg_temp.put('rrx2', (public.finance_refund_exception_raise('79200000-0000-0000-0000-000000000002', null, 'ZZ visa refused after induction')->>'id'));
+select pg_temp.as_user('a9100000-0000-0000-0000-000000000004');
+select lives_ok(format($$select public.finance_refund_exception_decide('%s', 'approve', null)$$, pg_temp.v('rrx2')), 'RR2-f the CEO approves the exception');
+select pg_temp.as_postgres();
+select is((select status || '|' || raised_by_name || '|' || reason || '|' || decided_by_name from public.finance_refund_exceptions where id = pg_temp.v('rrx2')),
+  'approved|SP Admin|ZZ visa refused after induction|SP Ceo', 'RR2-f logged: who raised it, why, who decided');
+select pg_temp.as_user('a9200000-0000-0000-0000-000000000002');
+select is(pg_temp.probe($$select public.portal_refund_request(null, '79200000-0000-0000-0000-000000000002')$$),
+  'refused: Student has started: no refund. A refund needs a CEO-approved exception.', 'RR2-f the student still cannot ask from the portal');
+select pg_temp.as_user('a9100000-0000-0000-0000-000000000001');
+select pg_temp.put('rrf2', (public.finance_refund_admin('create', '{"enrolmentId": "79200000-0000-0000-0000-000000000002", "reason": "ZZ exception refund"}')->>'id'));
+select is((select stage || '|' || suggested_cents || '|' || kept_cents from public.finance_refunds where id = pg_temp.v('rrf2')), 'after_induction|0|200000', 'RR2-f staff record it: nothing calculated');
+select pg_temp.as_user('a9100000-0000-0000-0000-000000000003');
+select is(pg_temp.probe(format($$select public.finance_refund_admin('assess', '{"id": "%s", "amountCents": 50000, "note": "ZZ"}')$$, pg_temp.v('rrf2'))),
+  'refused: Give the reason for the refund amount (CEO-approved exception).', 'RR2-f the amount needs a reason');
+select lives_ok(format($$select public.finance_refund_admin('assess', '{"id": "%s", "amountCents": 50000, "note": "ZZ", "adjustReason": "ZZ CEO exception: half the tuition"}')$$, pg_temp.v('rrf2')),
+  'RR2-f the RTO Manager enters $500 with a reason');
+select pg_temp.as_user('a9100000-0000-0000-0000-000000000004');
+select lives_ok(format($$select public.finance_approval_decide((select id from public.finance_approvals where subject_type = 'refund' and subject_id = '%s' and status = 'pending'), 'approve', null, null)$$, pg_temp.v('rrf2')),
+  'RR2-f the CEO approves the refund');
+select pg_temp.as_postgres();
+select is((select status || '|' || approved_cents || '|' || adjust_reason from public.finance_refunds where id = pg_temp.v('rrf2')), 'approved|50000|ZZ CEO exception: half the tuition', 'RR2-f approved: the Accountant pays it');
+-- h) the Qualification status alone changes nothing: active without an induction = before; tentative with an induction = after
+select is(pg_temp.rr('b9200000-0000-0000-0000-000000000007'), 'before_induction|50000|25000|25000|false', 'RR2-h Qualification active (In Progress) without an induction: before the induction');
+set local session_replication_role = replica;
+update public.intake_enrolments set status = 'tentative' where id = '79200000-0000-0000-0000-000000000003';
+set local session_replication_role = origin;
+select is(split_part(pg_temp.rr('b9200000-0000-0000-0000-000000000003'), '|', 1) || '|' || (public.finance_refund_breakdown(null, '79200000-0000-0000-0000-000000000003', null, null)->>'blocked'), 'after_induction|true',
+  'RR2-h Qualification tentative with an induction: no refund');
 -- FINANCE-STUDENT-SEARCH-ORDER (2026-12-16, 20261216160000): the finance student picker (Record a refund request) finds a student with their Qualifications
 select pg_temp.as_user('a9100000-0000-0000-0000-000000000001');
 select is((select (x->>'name') || '|' || jsonb_array_length(x->'qualifications') from jsonb_array_elements(public.finance_student_search('Zz Refund Ind')) x), 'Zz Refund Inducted|1',

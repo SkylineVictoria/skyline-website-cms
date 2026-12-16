@@ -57,12 +57,15 @@ function dayBlock(picked: string[], at: (k: string) => Slot | undefined, tPick: 
       return { weekday: s.weekday, start: s.start, trainers: s.trainers.map(o), rooms: s.rooms.filter((r) => fits(r, kindOf(s.weekday))).map(o) }; }) };
 }
 
-export default function NewBatchSlotGrid({ courseId, side, week, onChange, onStaff, disabled = false, from = "", testId = "new-batch-grid", masterDays = false, held = [], heldBy = "" }: {
+export default function NewBatchSlotGrid({ courseId, side, week, onChange, onStaff, disabled = false, from = "", testId = "new-batch-grid", masterDays = false, held = [], heldBy = "", heldAll = false }: {
   courseId: string; side: BatchSide; week: WeekRow[]; onChange: (next: WeekRow[]) => void; onStaff: (block: ResBlock | null) => void;
   disabled?: boolean; from?: string; testId?: string;
   /** HELD-BLOCKS (owner 2026-12-14: "if block is taken it should not allow to regular batch also to book"): blocks picked for another
    *  batch in the same Add to batch (not saved yet); their trainer and room are busy here at those times. */
   held?: WeekRow[]; heldBy?: string;
+  /** PAIR-PAGES (owner 2026-12-16: "Don't ask both on same page and same time we can't book"): the held blocks' times are taken for every
+   *  trainer and room here (not only the trainer and room picked there). */
+  heldAll?: boolean;
   /** MASTER-DAYS (owner 2026-12-13: "Regular and prereq batches we can't ask user to change days because it's fixed already with master
    *  calendar, only weekly schedule"): the class days are the master calendar's (Mon-Fri, the hours a week / 5 each: CoE 4 h, VoE 8 h);
    *  only the class time and each day's trainer and room are picked. */
@@ -164,13 +167,13 @@ export default function NewBatchSlotGrid({ courseId, side, week, onChange, onSta
     const m = new Map<string, Slot>();
     // rule-policy: technical held-blocks 2026-12-14 owner (HELD-BLOCKS): a block picked for the other new batch is busy here; the database checks the save; no configurable value.
     const clash = (sl: Slot, id: string, kind: "t" | "r") => held.find((h) => h.weekday === sl.weekday && toMin(h.start) < toMin(addH(sl.start, len)) && toMin(sl.start) < toMin(h.end)
-      && (kind === "t" ? h.trainerId === id : h.roomId === id));
+      && (heldAll || (kind === "t" ? h.trainerId === id : h.roomId === id)));
     const mark = (sl: Slot, list: Res[], kind: "t" | "r") => list.map((r) => { const h = r.free ? clash(sl, r.id, kind) : undefined;
-      return h ? { ...r, free: false, why: `Taken by ${heldBy || "the other new batch"} (${clock(h.start)}–${clock(h.end)})` } : r; });
+      return h ? { ...r, free: false, why: `${heldAll ? "Same time as" : "Taken by"} ${heldBy || "the other new batch"} (${clock(h.start)}–${clock(h.end)})` } : r; });
     for (const s of answer?.slots ?? []) { const p = starts.indexOf(s.start); if (p >= 0) m.set(key(s.weekday, p), held.length ? { ...s, trainers: mark(s, s.trainers, "t"), rooms: mark(s, s.rooms, "r") } : s); }
     return (k: string) => m.get(k);
     // eslint-disable-next-line react-hooks/exhaustive-deps -- held is compared by its content
-  }, [answer, starts, len, JSON.stringify(held), heldBy]);
+  }, [answer, starts, len, JSON.stringify(held), heldBy, heldAll]);
   // PREREQ-LIKE-REGULAR (owner 2026-12-13: "make sure it's free at that time also"): a box whose trainer or room is busy at the dates now
   // checked (e.g. another PreReq run picked) is not a class until it is changed.
   // rule-policy: technical prereq-like-regular 2026-12-13 owner (PREREQ-LIKE-REGULAR): only free boxes count; no configurable value.

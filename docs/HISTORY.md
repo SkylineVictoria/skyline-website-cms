@@ -6,6 +6,12 @@ repeats of the same entry were kept once. New entries go at the top, under today
 
 ## 2026-12-16
 
+### PAIR-PAGES (released, frontend only)
+- Owner (screenshot of Create batch › PreReq batch with a new Regular batch): "Don't ask both on same page and same time we can't book plz".
+- Create batch: when a second batch is made with this one (Regular + new PreReq batch, or PreReq + new Regular batch), page 1 is this batch's calendar and the choice; "Next: <second batch> calendar" opens page 2 (page 1 summary + Back, the new Regular batch's start, its calendar, Make). Page 2's grid treats page 1's class times as taken for every trainer and room (blank, ONLY-FREE); Make is refused while the two weeks share a time. Add to batch (StudentPlace, already two pages) holds the other page's times the same way (heldAll).
+- rules-register: PAIR-PAGES (fixedRules.ts). No migration, no function change; highest hosted and local migration still 20261216230000 (1119).
+- Checks: type-check, lint, build PASS; 14 offline test:* PASS (test:e2e needs a server, not run); check-avetmiss, business rules PASS. Lab e2e (create batch, re-seeded lab): 15/15 PASS, incl. page 1 has no second calendar, page 2 Mon-Fri Morning (page 1's time) bookable for nobody, R2's Afternoon held on P2's page.
+
 ### REGULAR-PICKS-PREREQ + ONLY-FREE (released)
 - Owner: "At time of creating regular batch we should give option to select all available batch of prereq if available and also create prereq batch on same wizard if user want. in availability show only available"; answers: "one prereq batch per regular but need option to pick or create prereq", "Hide busy ones". Replaces PREREQ-MASTER-RUNS' one PreReq batch per course + side.
 - Create batch › Regular batch: the PreReq step lists every PreReq batch of the side (trainer, room, Regular batches following it, its week), the first picked, plus "New PreReq batch" with its own calendar made in the same step. PreReq batch form on a side that has PreReq batches: they are named with links; "Link to existing Regular batches" greyed (they keep theirs); a new Regular batch is made with it.

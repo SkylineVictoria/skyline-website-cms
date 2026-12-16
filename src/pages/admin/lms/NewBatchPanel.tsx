@@ -25,7 +25,7 @@ import { Modal } from "@/pages/admin/components/ui";
 import { supabase } from "@/pages/admin/lib/supabase";
 import { friendlyDbError } from "@/pages/admin/lib/rto";
 import { useSideHours, weekJsonWithStaff, weekShort } from "@/pages/admin/lib/batchWeek";
-import type { WeekRow } from "@/pages/admin/lib/weekClasses";
+import { toMin, type WeekRow } from "@/pages/admin/lib/weekClasses";
 import NewBatchSlotGrid from "@/pages/admin/lms/NewBatchSlotGrid";
 
 export interface MasterStart { date: string; end?: string; units: string }
@@ -130,15 +130,26 @@ export default function NewBatchPanel({ spec, tag, onClose, onMade }: { spec: Ne
   const needNewReg = isPre && preMode === "new";
   // a next PreReq batch of a side comes with a new Regular batch (the side's Regular batches keep the PreReq batch they follow)
   const preOnlyNew = isPre && sidePres.length > 0;
+  // PAIR-PAGES (owner 2026-12-16: "Don't ask both on same page and same time we can't book"): when a second batch is made with this one
+  // (a new PreReq batch with a Regular batch, or a new Regular batch with a PreReq batch), its calendar is asked on page 2, after this
+  // batch's own; page 2's grid treats page 1's class times as taken (every trainer and room), and the two weeks may not share a time.
+  // rule-policy: technical pair-pages 2026-12-16 owner (PAIR-PAGES): form steps only; the database checks each class's trainer and room; no configurable value.
+  const [page, setPage] = useState<1 | 2>(1);
+  const paired = needNewPre || needNewReg;
+  const ownWeek = isPre ? preWeek : week, pairWeek = needNewPre ? preWeek : week;
+  const pairName = needNewPre ? `New PreReq batch ${nextPreName}` : `New Regular batch ${nextName}`;
+  const pairClash = paired ? pairWeek.find((a) => ownWeek.some((b) => b.weekday === a.weekday && toMin(a.start) < toMin(b.end) && toMin(b.start) < toMin(a.end))) : undefined;
   const regShort = weekShort(week, regHours), preShort = weekShort(preWeek, preHours);
   const regNoStaff = week.some((w) => !w.roomId || !w.trainerId), preNoStaff = preWeek.some((w) => !w.roomId || !w.trainerId);
   const regWhy = isReg && first && !start ? "Pick the start date" : regShort || (regNoStaff ? "Pick a trainer and a room for every class" : "");
   const preWhy = preShort || (preNoStaff ? "Pick a trainer and a room for every PreReq class" : "");
-  const why = isCU ? (week.length ? (regNoStaff ? "Pick a trainer and a room for every class" : "") : "Pick at least one class time")
+  const ownWhy = isReg ? (hasPrereq && !info ? "Loading the PreReq batch of this side…" : regWhy) : !info ? "Loading…" : preWhy || (!preMode ? "Link it to the Regular batches, or create a new Regular batch with it" : "");
+  const why0 = isCU ? (week.length ? (regNoStaff ? "Pick a trainer and a room for every class" : "") : "Pick at least one class time")
     : isReg ? (hasPrereq && !info ? "Loading the PreReq batch of this side…" : regWhy || (needNewPre ? (preWhy ? `New PreReq batch: ${preWhy.charAt(0).toLowerCase()}${preWhy.slice(1)}` : "") : ""))
     : !info ? "Loading…" : !preMode ? (preOnlyNew ? "Create a new Regular batch with it" : "Link it to the Regular batches, or create a new Regular batch with it")
     : preMode === "link" && !sideRegs.length ? `There is no ${side} Regular batch to link yet`
     : preWhy || (needNewReg ? (first && !start ? "New Regular batch: pick the start date" : regShort || regNoStaff ? `New Regular batch: ${(regShort || "pick a trainer and a room for every class").replace(/^./, (c) => c.toLowerCase())}` : "") : "");
+  const why = why0 || (pairClash ? `${pairName} has a class at the same time as ${ownName} (${["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"][pairClash.weekday - 1]}): change its calendar` : "");
 
   const save = async () => {
     setBusy(true); setError("");
@@ -158,6 +169,7 @@ export default function NewBatchPanel({ spec, tag, onClose, onMade }: { spec: Ne
   const grid = (which: "reg" | "pre" | "cu") => which === "cu" ? <NewBatchSlotGrid courseId={courseId} side={cal} week={week} onChange={setWeek} onStaff={() => undefined} disabled={busy} masterDays testId="new-catchup-batch-grid" from={today()} />
     : <NewBatchSlotGrid courseId={courseId} side={which === "pre" ? `${cal}_prereq` : cal} week={which === "pre" ? preWeek : week} onChange={which === "pre" ? setPreWeek : setWeek}
       onStaff={() => undefined} disabled={busy} masterDays testId={which === "pre" ? "new-prereq-batch-grid" : "new-regular-batch-grid"}
+      held={paired && popup !== "main" ? ownWeek : []} heldBy={`${ownName} (page 1)`} heldAll
       from={which === "pre" ? [preFrom, today()].sort()[1] : first ? start : [beside?.start ?? "", today()].sort()[1]} />;
   let n = 0;
   const num = () => `${++n}. `;
@@ -187,6 +199,24 @@ export default function NewBatchPanel({ spec, tag, onClose, onMade }: { spec: Ne
     {beside?.start ? <> ({fmt(beside.start)}{beside.end ? ` to ${fmt(beside.end)}` : ""})</> : null}, from the next class on.</p>;
   const popupTitle = popup === "pre" ? `New PreReq batch ${nextPreName}: class time, trainer and room` : popup === "reg" ? `New Regular batch ${nextName}: class time, trainer and room` : `${ownName}: class time, trainer and room`;
   const popupWhich: "reg" | "pre" | "cu" = isCU ? "cu" : popup === "pre" ? "pre" : popup === "reg" ? "reg" : isReg ? "reg" : "pre";
+  // PAIR-PAGES: page 2, the second batch's calendar (and the new Regular batch's start)
+  const page2 = <>
+    <div className="flex flex-wrap items-center gap-2 rounded-lg border border-background-200 bg-background-50 px-3 py-2" data-testid="new-batch-page1">
+      <span className="min-w-0 flex-1 text-sm"><span className="font-semibold">{ownName}</span> (page 1){isReg && pickedPre ? ` · follows ${pickedPre.name}` : ""}
+        <WeekMini rows={miniOf(ownWeek)} empty="Nothing picked yet" /></span>
+      <button type="button" onClick={() => setPage(1)} disabled={busy} data-testid="new-batch-back"
+        className="rounded-md border border-background-300 bg-white px-3 py-1 text-xs font-semibold text-foreground-800 hover:bg-background-100 disabled:opacity-50"><i className="ri-arrow-left-line mr-0.5" aria-hidden="true" />Back</button>
+    </div>
+    <p className="rounded-lg border border-primary-200 bg-primary-50 px-3 py-2 text-sm text-primary-950"><i className="ri-information-line mr-1" aria-hidden="true" />
+      {pairName} is made with {ownName}. Page 1&rsquo;s class times are taken: only the other times, and the trainers and rooms free then, are shown.</p>
+    {needNewReg ? (first ? startStep("New Regular batch: start") : besideNote) : null}
+    {needNewReg ? (first && !start ? null : calStep(`${pairName} calendar: class time, trainer and room`, "reg", week, regShort || (regNoStaff ? "Pick a trainer and a room for every class." : ""), "new-pre-regular-calendar", "reg"))
+      : calStep(`${pairName} calendar: class time, trainer and room`, "pre", preWeek, preShort || (preNoStaff ? "Pick a trainer and a room for every class." : ""), "new-batch-prereq-calendar", "pre")}
+    <div className="flex flex-wrap items-center justify-end gap-2">
+      {why ? <span className="text-xs text-amber-800" data-testid="new-batch-why">{why}</span> : null}
+      <button type="button" onClick={() => void save()} disabled={!!why || busy} data-testid="new-batch-make" title={why || `Make ${ownName} now`}
+        className="rounded-md bg-primary-600 px-3 py-1.5 text-sm font-semibold text-white hover:bg-primary-700 disabled:cursor-not-allowed disabled:opacity-50">{busy ? "Saving…" : `Make ${ownName}`}</button>
+    </div></>;
   return <div data-testid="new-batch-panel">
     <div className="mb-3 flex flex-wrap items-center gap-2">
       {tag}<span className="font-semibold text-foreground-950">{`Create batch · ${ownName}`}</span>
@@ -195,6 +225,7 @@ export default function NewBatchPanel({ spec, tag, onClose, onMade }: { spec: Ne
         {busy ? <span className="inline-flex items-center gap-1 text-xs font-semibold text-primary-700" role="status"><i className="ri-loader-4-line animate-spin" aria-hidden="true" />Making {ownName}…</span> : null}</span>
     </div>
     <div className="space-y-4">
+      {page === 1 || !paired ? <>
       <div>
         <p className={stepTitle}>{num()}Batch type</p>
         {/* TYPE-RADIOS (owner 2026-12-15: "make it radio button plz"): the batch type is a row of radio buttons. */}
@@ -203,7 +234,7 @@ export default function NewBatchPanel({ spec, tag, onClose, onMade }: { spec: Ne
           {([["regular", "Regular batch"], ...(hasPrereq ? [["prereq", "PreReq batch"]] : []), ["catch_up", "Catch-up batch"]] as [string, string][]).map(([k, label]) =>
             <label key={k} className={`flex items-center gap-2 ${busy ? "cursor-not-allowed opacity-60" : "cursor-pointer"}`}>
               <input type="radio" name="new-batch-type" value={k} checked={kind === k} disabled={busy} className="h-4 w-4 accent-primary-600"
-                onChange={() => { setKind(k as "regular" | "prereq" | "catch_up"); setWeek([]); setPreWeek([]); setPreMode(""); setError(""); }} />
+                onChange={() => { setKind(k as "regular" | "prereq" | "catch_up"); setPage(1); setWeek([]); setPreWeek([]); setPreMode(""); setError(""); }} />
               <span className={kind === k ? "font-semibold text-foreground-950" : "text-foreground-700"}>{label}</span></label>)}
         </div>
         <p className="mt-1 text-xs text-foreground-600"><i className="ri-pause-circle-line mr-0.5" aria-hidden="true" />A new batch starts deactivated: activate it on its card when it should take students.</p>
@@ -236,12 +267,7 @@ export default function NewBatchPanel({ spec, tag, onClose, onMade }: { spec: Ne
               <input type="radio" name="new-reg-pre" checked={prePick === "new"} disabled={busy} onChange={() => setPrePick("new")} className="mt-0.5" data-testid="new-batch-prereq-new-radio" />
               <span className="min-w-0 flex-1"><span className="font-semibold">New PreReq batch {nextPreName}</span>
                 <span className="block text-xs text-foreground-600">{sidePres.length ? "Its own class times, trainer and room, made in the same step; this Regular batch follows it." : `This ${side} side has no PreReq batch yet: it is made in the same step and this Regular batch follows it.`}</span>
-                {prePick === "new" ? <>
-                  <WeekMini rows={miniOf(preWeek)} empty="Nothing picked yet" />
-                  <button type="button" onClick={() => setPopup("pre")} data-testid="new-batch-prereq-calendar" disabled={busy}
-                    className="mt-2 inline-flex items-center gap-1 rounded-md bg-primary-600 px-3 py-1 text-xs font-semibold text-white hover:bg-primary-700 disabled:opacity-50">
-                    <i className="ri-calendar-line" aria-hidden="true" />{preWeek.length ? "Change its calendar" : "Pick its calendar"}</button>
-                  {preWeek.length && preWhy ? <p className="mt-1 text-xs text-amber-800">{preWhy}.</p> : null}</> : null}</span></label>
+                {prePick === "new" ? <span className="mt-1 block text-xs text-primary-800">Its calendar is picked on the next page.</span> : null}</span></label>
           </div>}
       </div> : null}
       {isPre ? <div data-testid="new-batch-regular">
@@ -257,21 +283,22 @@ export default function NewBatchPanel({ spec, tag, onClose, onMade }: { spec: Ne
             <span><span className="font-semibold">Create a new Regular batch with it: {nextName}</span>
               <span className="block text-xs text-foreground-600">Made in the same step on the master {side} calendar; it follows this PreReq batch.</span></span></label>
         </div>
-        {needNewReg ? <div className="mt-3 space-y-4 border-l-2 border-primary-200 pl-3">
-          {first ? startStep("New Regular batch: start") : besideNote}
-          {first && !start ? null : calStep(`New Regular batch ${nextName} calendar: class time, trainer and room`, "reg", week, regShort || (regNoStaff ? "Pick a trainer and a room for every class." : ""), "new-pre-regular-calendar", "reg")}
-        </div> : null}
+        {needNewReg ? <p className="mt-1 text-xs text-primary-800">Its start and calendar are picked on the next page.</p> : null}
       </div> : null}
-      <div className="flex flex-wrap items-center justify-end gap-2">
+      {paired ? <div className="flex flex-wrap items-center justify-end gap-2">
+        {ownWhy ? <span className="text-xs text-amber-800" data-testid="new-batch-why">{ownWhy}</span> : null}
+        <button type="button" onClick={() => setPage(2)} disabled={!!ownWhy || busy} data-testid="new-batch-next" title={ownWhy || `Next: ${pairName} calendar`}
+          className="rounded-md bg-primary-600 px-3 py-1.5 text-sm font-semibold text-white hover:bg-primary-700 disabled:cursor-not-allowed disabled:opacity-50">Next: {pairName} calendar</button>
+      </div> : <div className="flex flex-wrap items-center justify-end gap-2">
         {why ? <span className="text-xs text-amber-800" data-testid="new-batch-why">{why}</span> : null}
         <button type="button" onClick={() => void save()} disabled={!!why || busy} data-testid="new-batch-make" title={why || `Make ${ownName} now`}
           className="rounded-md bg-primary-600 px-3 py-1.5 text-sm font-semibold text-white hover:bg-primary-700 disabled:cursor-not-allowed disabled:opacity-50">{busy ? "Saving…" : `Make ${ownName}`}</button>
-      </div></>
+      </div>}</></> : page2}
       {popup ? <Modal open keepOpen width="max-w-5xl" title={popupTitle} onClose={() => setPopup("")}
         footer={<div className="flex flex-wrap items-center justify-end gap-2">
           {/* AUTO-MAKE (owner 2026-12-15): Save on the calendar makes the batch at once when everything is picked; otherwise it keeps the week and the form says what is still missing. */}
           {/* // rule-policy: technical auto-make 2026-12-15 owner (AUTO-MAKE): the same create calls; the database checks; no configurable value. */}
-          <button type="button" onClick={() => { setPopup(""); if (!why) void save(); }} disabled={busy} data-testid="new-batch-save" title={why || `Make ${ownName} now`}
+          <button type="button" onClick={() => { setPopup(""); if (!why && (!paired || page === 2)) void save(); }} disabled={busy} data-testid="new-batch-save" title={why || `Make ${ownName} now`}
             className="rounded-md bg-primary-600 px-3 py-1.5 text-sm font-semibold text-white hover:bg-primary-700 disabled:cursor-not-allowed disabled:opacity-50">{busy ? "Saving…" : "Save"}</button></div>}>
         {grid(popupWhich)}
       </Modal> : null}

@@ -190,7 +190,7 @@ export default function StudentPlace({ studentId, courseId, side, groupId, enrol
 
     {makesRegular && chosen ? <section className="space-y-2 rounded-xl border border-primary-200 bg-primary-50/40 p-3" data-testid="place-new-regular">
       <p className="text-[11px] font-semibold uppercase tracking-wide text-primary-900">New Regular batch · weekly time</p>
-      <NewBatchSlotGrid courseId={courseId} side={side} week={regWeek} onChange={setRegWeek} onStaff={() => undefined} disabled={busy} from={chosen.classesFrom} held={makesPrereq ? preWeek : []} heldBy="the new PreReq batch" testId="place-new-regular-week" masterDays />
+      <NewBatchSlotGrid courseId={courseId} side={side} week={regWeek} onChange={setRegWeek} onStaff={() => undefined} disabled={busy} from={chosen.classesFrom} held={makesPrereq ? preWeek : []} heldBy="the new PreReq batch" heldAll testId="place-new-regular-week" masterDays />
     </section> : null}
     </> : null}
 
@@ -202,7 +202,7 @@ export default function StudentPlace({ studentId, courseId, side, groupId, enrol
     {makesPrereq && chosen && (!hasPrereqPage || pg === 2) ? <section className="space-y-2 rounded-xl border border-violet-200 bg-violet-50/40 p-3" data-testid="place-new-prereq">
       <p className="text-[11px] font-semibold uppercase tracking-wide text-violet-900">The course&rsquo;s {side === "coe" ? "CoE" : "VoE"} PreReq batch · weekly time (first student)</p>
       <NewBatchSlotGrid courseId={courseId} side={`${side}_prereq`} week={preWeek} onChange={setPreWeek} onStaff={() => undefined} disabled={busy} from={chosen.date}
-        held={makesRegular ? regWeek : []} heldBy="the new Regular batch (page 1)" testId="place-new-prereq-week" masterDays />
+        held={makesRegular ? regWeek : []} heldBy="the new Regular batch (page 1)" heldAll testId="place-new-prereq-week" masterDays />
     </section> : null}
 
     {moving && !onPage1 ? <section className="rounded-xl border border-background-200 bg-white p-3" data-testid="place-reason">

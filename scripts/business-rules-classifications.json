@@ -12475,5 +12475,17 @@
       "3509a266b5666321953034bc1ba33bdbdf2dd0dfb42c512768da9ee32242c77d",
       "aa4d2d75eebe5043018e6bf2798fa4372d501a485f1629b29de398b4221fc790"
     ]
+  },
+  {
+    "type": "technical",
+    "id": "pair-pages",
+    "reason": "PAIR-PAGES (owner 2026-12-16: \"Don't ask both on same page and same time we can't book\"): a batch made with another batch is set up on a second page; the first batch's class times are taken there for every trainer and room (held blocks). Form steps and display only; the database checks each class's trainer and room. No configurable value.",
+    "fingerprints": [
+      "99236edaf2b8c581486a5d3eb1b04042b6e2646c560c737d9961040192c8d1a8",
+      "9a3e2af1a6b7b25ed81694e1656fe2332c3c84c335b2fb44e6c7dde2c05878b8",
+      "22f0bfa09b7ea76a3ceeb9413fa54721a54400151c112da6b0c119eb1ae94458",
+      "0b6fe6428cb46c7a20b89a0f9fd47645342f93e29384c641869a7353eee870f0",
+      "ea1db5b9ba370e9747185b994a2839557aa87aa03ce1b635f7ec498e3bdc80cf"
+    ]
   }
 ]

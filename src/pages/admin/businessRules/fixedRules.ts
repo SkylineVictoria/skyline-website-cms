@@ -1,0 +1,35 @@
+// RULES-OVERVIEW (owner 2026-12-16: "show something which is editable and read only differently so admin dont get confused"; "make it look like
+// slit"): the fixed rules shown on Settings & Policies › All rules, in plain words, for information only. Each one is enforced by the database
+// or the workflow named in CLAUDE.md / docs; this list only describes them and changes nothing.
+// rule-policy: technical rules-overview 2026-12-16 owner (RULES-OVERVIEW): plain-word descriptions of fixed rules for display; no value is read or enforced here.
+
+export type FixedRule = { topic: string; name: string; why: string; source: "law" | "system" };
+
+export const FIXED_RULES: FixedRule[] = [
+  { topic: "admissions", name: "Once a student signs the application, nobody can edit it", why: "Mistakes are fixed by sending it back with Action required; the student signs again.", source: "law" },
+  { topic: "admissions", name: "Only SLIT admins edit a submitted application", why: "Every change is recorded with who made it and when.", source: "system" },
+  { topic: "admissions", name: "AVETMISS answers are saved only as official codes", why: "Checked on every save so NCVER reporting has no gaps.", source: "law" },
+  { topic: "admissions", name: "Each student's USI is checked with the USI Registry", why: "The search runs only when the student allows it.", source: "law" },
+  { topic: "admissions", name: "A student becomes Active only after finishing induction", why: "Induction is done in person in a session run by staff.", source: "system" },
+  { topic: "classes", name: "A CoE student is never booked over the weekly hour limit", why: "Catch-up classes count too. The number of hours is the setting CoE weekly study hours.", source: "law" },
+  { topic: "classes", name: "Every Regular batch follows the master calendar", why: "Its units and dates come from the master. You pick only the class times, trainer and room.", source: "system" },
+  { topic: "classes", name: "One PreReq batch for each course and CoE / VoE side", why: "When it is full, the same batch opens another run for the same weeks.", source: "system" },
+  { topic: "classes", name: "New batches start switched off", why: "Switch a batch on from its card when it should take students.", source: "system" },
+  { topic: "classes", name: "A batch with no students keeps no room or trainer", why: "They are given back, and picked again when a student joins.", source: "system" },
+  { topic: "classes", name: "A batch with students in it cannot be switched off", why: "Move the students to another batch first.", source: "system" },
+  { topic: "classes", name: "A trainer teaches only the courses they are linked to", why: "Link the trainer to the course first.", source: "system" },
+  { topic: "classes", name: "A room or trainer cannot be in two classes at the same time", why: "The booking is refused and the clashing class is named.", source: "system" },
+  { topic: "classes", name: "Units start on a Monday and end on a Sunday", why: "Whole weeks only.", source: "system" },
+  { topic: "classes", name: "Changing a master calendar date moves every future class for every student", why: "Past classes and results stay as they were.", source: "system" },
+  { topic: "assessments", name: "Only staff with an active HR staff profile can mark", why: "Ask HR to add a staff profile if marking is blocked.", source: "system" },
+  { topic: "assessments", name: "The student signs once, when they submit", why: "That one signature covers every declaration in the workbook.", source: "law" },
+  { topic: "assessments", name: "Only an Admin or RTO Manager can void or reset an attempt", why: "A reason is required and kept. Voided attempts do not count.", source: "system" },
+  { topic: "assessments", name: "Office use is done in person", why: "Staff confirm the student was shown their result and told about appeal rights.", source: "law" },
+  { topic: "assessments", name: "A result is final only after office use", why: "Competent, and Not Yet Competent on the last attempt, are reported to NCVER after office use.", source: "law" },
+  { topic: "assessments", name: "Official copies are never overwritten", why: "A correction makes a new copy; old copies are kept.", source: "law" },
+  { topic: "finance", name: "Commission is paid on tuition only", why: "Never on enrolment or material fees.", source: "system" },
+  { topic: "finance", name: "Scholarships need the RTO Manager, then the CEO", why: "Each change to a live payment plan is approved and recorded.", source: "system" },
+  { topic: "system", name: "aXcelerate is read only", why: "Skyline reads from aXcelerate and never writes to it.", source: "system" },
+  { topic: "system", name: "Real student, application and assessment records are never deleted", why: "History and documents are always kept.", source: "law" },
+  { topic: "system", name: "Sign-in, roles and permissions are checked by the system", why: "Who can see and change what cannot be switched off here.", source: "system" },
+];

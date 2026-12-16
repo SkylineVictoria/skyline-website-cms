@@ -12054,5 +12054,38 @@
       "4a5dc1e8c2f0b518d71d7daac5dee0eec5438478d50a3222fbdf80f9605dd68c"
     ]
   },
-{"type": "technical", "id": "create-batch-prereq", "reason": "CREATE-BATCH-PREREQ: Create batch form and regular_batch_create / prereq_batch_create / prereq_batch_problem / prereq_side_ensure / prereq_chain_guard keep one PreReq batch per course + side and every Regular batch linked to it (owner 2026-12-16); messages and form layout, no configurable value", "fingerprints": ["af0e749604f6e2cfc96a0a48871b6cfc0347bf368c7079d13833020e9d33d613", "7b0ac6b9f401b2aa41eb262c312ef7da9098df690f4995893098f3cfc2b79a0c", "0c71c0d204c4993b6f25e0d167866c2483cb5ab626ee9f4102bd167cc3839332", "402c3e69edee3591532f972c91fc90e05f2b622b0d047d9ed4305b905138a200", "9f174511013bedb5d4d2ab8ba65d4f7b506c0e0d0a23a0f23cfc51385846ae01", "c94246ef9ce8156fa578539acd342b7a9e8e399f435c847892293586ab461c04", "d7528d07aea029d18683d3d1699b4e916a049390587fa5500b5f1ff2074f3e72", "52680f7563a6204796fd5ab01cbb240e8dcde983a8825cd8432133fb9f40d21d", "74a4124da00a5aafc45eaee5ce53e684838717afc6ec17c66d392a881696e7f9", "d3def1e16afcb137266b6fcf846edb995af30efbb4e5355b17ebb8f92f719d38", "10afbab1d573061b39289ae6dbe39b3af9696c60be0f35964e6834b2adb86615", "6afcad1313de8d4660ec52bddef8529b65722031dd653ea897434341fd0a3c67", "ea77e0505d536b7c3d335e5fd6c7980951bbd5d37e8a25a5783c2d0339d6a83d", "865f70e4642ef8d8a7d6023c478f73dd0a916d885facbcb6c79b332172e33697", "b6109a0138b2ca45a9a414d7042875b145c66a4b23b02772d5ad26dc7d9ed382", "dcf9882c9728ad08c88310d972a09d6ad3a58324dec7495aedaaf61aec75d003"]}
+  {
+    "type": "technical",
+    "id": "create-batch-prereq",
+    "reason": "CREATE-BATCH-PREREQ: Create batch form and regular_batch_create / prereq_batch_create / prereq_batch_problem / prereq_side_ensure / prereq_chain_guard keep one PreReq batch per course + side and every Regular batch linked to it (owner 2026-12-16); messages and form layout, no configurable value",
+    "fingerprints": [
+      "af0e749604f6e2cfc96a0a48871b6cfc0347bf368c7079d13833020e9d33d613",
+      "7b0ac6b9f401b2aa41eb262c312ef7da9098df690f4995893098f3cfc2b79a0c",
+      "0c71c0d204c4993b6f25e0d167866c2483cb5ab626ee9f4102bd167cc3839332",
+      "402c3e69edee3591532f972c91fc90e05f2b622b0d047d9ed4305b905138a200",
+      "9f174511013bedb5d4d2ab8ba65d4f7b506c0e0d0a23a0f23cfc51385846ae01",
+      "c94246ef9ce8156fa578539acd342b7a9e8e399f435c847892293586ab461c04",
+      "d7528d07aea029d18683d3d1699b4e916a049390587fa5500b5f1ff2074f3e72",
+      "52680f7563a6204796fd5ab01cbb240e8dcde983a8825cd8432133fb9f40d21d",
+      "74a4124da00a5aafc45eaee5ce53e684838717afc6ec17c66d392a881696e7f9",
+      "d3def1e16afcb137266b6fcf846edb995af30efbb4e5355b17ebb8f92f719d38",
+      "10afbab1d573061b39289ae6dbe39b3af9696c60be0f35964e6834b2adb86615",
+      "6afcad1313de8d4660ec52bddef8529b65722031dd653ea897434341fd0a3c67",
+      "ea77e0505d536b7c3d335e5fd6c7980951bbd5d37e8a25a5783c2d0339d6a83d",
+      "865f70e4642ef8d8a7d6023c478f73dd0a916d885facbcb6c79b332172e33697",
+      "b6109a0138b2ca45a9a414d7042875b145c66a4b23b02772d5ad26dc7d9ed382",
+      "dcf9882c9728ad08c88310d972a09d6ad3a58324dec7495aedaaf61aec75d003"
+    ]
+  },
+  {
+    "type": "technical",
+    "id": "rules-overview",
+    "reason": "RULES-OVERVIEW (owner 2026-12-16): Settings & Policies opens on All rules (topic tiles, Fixed vs You can change); existing page lines re-checked because the file changed; display only, no configurable value.",
+    "fingerprints": [
+      "f3ce85ad750237b8760141f1a19e32a1ee9007dc4d012c3ac2d2c1c583e35ded",
+      "38e92bf87ee392fccd035afbfee77dcef3303b0304c5c215559e3d1f214d2d34",
+      "14473b112e56a8e55892c803be9bd225678891266ffe12781895d3cacb710f72",
+      "fa9fb1220bb72d1254c6903d5b4e0b31cea0fd05975368c207b0e733463ed578"
+    ]
+  }
 ]

@@ -812,10 +812,11 @@ begin
  declare iv uuid; gv uuid; rv uuid; pv uuid; sv uuid; sx uuid; sx2 uuid; av uuid; ev uuid; opts jsonb; res jsonb; begin
   insert into public.course_intakes(course_id, start_date, study_load) values (cB, base, 'voe') returning id into iv;
   insert into public.cohort_groups(course_id, calendar, name, start_date) values (cB, 'voe', 'ZZ CE B intake', base) returning id into gv;
-  insert into public.intake_batches(intake_id, code, name, course_id, cohort_type, calendar, group_id, status, start_date)
-   values (iv, 'ZZV', 'ZZ CE B VoE', cB, 'regular', 'voe', gv, 'planned', base) returning id into rv;
+  -- CREATE-BATCH-PREREQ: the side's PreReq batch first (a Regular batch made without it gets one made for it)
   insert into public.intake_batches(intake_id, code, name, course_id, cohort_type, calendar, group_id, status, start_date)
    values (iv, 'ZZP', 'ZZ CE B PreReq', cB, 'prerequisite', 'voe', gv, 'planned', base) returning id into pv;
+  insert into public.intake_batches(intake_id, code, name, course_id, cohort_type, calendar, group_id, status, start_date, prereq_batch_id)
+   values (iv, 'ZZV', 'ZZ CE B VoE', cB, 'regular', 'voe', gv, 'planned', base, pv) returning id into rv;
   insert into public.intake_batch_units(batch_id, unit_id, batch_type, course_id, start_date, end_date, capacity, cycle) values
    (rv, bq, 'regular', cB, base + 20, base + 40, 5, 1), (rv, bq, 'regular', cB, base + 60, base + 80, 5, 2),
    (pv, bp, 'prerequisite', cB, base, base + 10, 5, 1), (pv, bp, 'prerequisite', cB, base + 45, base + 55, 5, 2);
@@ -4460,6 +4461,7 @@ begin
  update public.intake_enrolments set intake_id = iv where id = ea;
  perform pg_temp.chk('master-calendar-link', 'a Qualification moved to an intake of the other side follows that side''s master calendar',
   (select master_calendar from public.intake_enrolments where id = ea) = 'voe');
+ update public.intake_enrolments set intake_id = iq where id = ea; -- back to its CoE intake (its batches are CoE ones)
  perform set_config('axcelerate.importing', v_imp, true);
 exception when others then
  get stacked diagnostics t = pg_exception_context;
@@ -4981,6 +4983,136 @@ begin
   and not exists (select 1 from public.class_sessions s where s.batch_id = cb and (s.room_id is not null or s.trainer_id is not null)),
   t || ' / ' || coalesce((select count(*) || ' classes, ' || count(s.room_id) || ' with a room' from public.class_sessions s where s.batch_id = cb), '-'));
 end $rfe$;
+
+-- CREATE-BATCH-PREREQ (2026-12-16, 20261216170000): create batch in both directions on a course with PreReq units (one PreReq batch per course
+-- and side); a course without PreReq units has no PreReq step; no path ends with a Regular batch lacking its side's PreReq batch.
+do $cbp$
+declare v_today date := public.course_intake_today(); c text := 'zz-ce-cb'; cn text := 'zz-ce-cn'; v_loc uuid; v_r uuid; v_r2 uuid; v_r3 uuid; v_tr uuid; v_tr2 uuid; v_tr3 uuid; g uuid; gv uuid; gn uuid; t1 date; rn uuid; gnv uuid;
+ v_wk jsonb; v_pwk jsonb; v_wk2 jsonb; v_wk3 jsonb; o jsonb; t text; d text; r1 uuid; r2 uuid; p1 uuid; rv uuid; pv uuid; i jsonb;
+begin
+ perform set_config('rto.carry_over_planning', 'on', true);
+ perform set_config('request.jwt.claims', json_build_object('sub', 'ce000000-0000-0000-0000-0000000000e1', 'role', 'authenticated')::text, true);
+ insert into public.cms_courses(id, slug, delivery_mode_identifier, predominant_delivery_mode, voe_weekly_hours) values (c, c, 'YNN', 'I', 20), (cn, cn, 'YNN', 'I', 20);
+ insert into public.cms_course_units(id, course_id, code, name, slit_hours, field_of_education_code, vet_flag) values
+  ('zz-ce-cb-p', c, 'ZZCBP', 'CB prereq', 20, '080301', true), ('zz-ce-cb-1', c, 'ZZCB1', 'CB one', 80, '080301', true),
+  ('zz-ce-cn-1', cn, 'ZZCN1', 'CN one', 80, '080301', true);
+ insert into public.unit_prerequisite_links(unit_id, prerequisite_unit_id, requirement_type) values ('zz-ce-cb-1', 'zz-ce-cb-p', 'foundation');
+ insert into public.locations(name, kind, address, suburb, postcode, state_code, avetmiss_location_id) values ('ZZ CB campus', 'theory', '1 Test St', 'Melbourne', '3000', '02', 'ZZCB1') returning id into v_loc;
+ insert into public.classrooms(name, location_id, capacity) values ('ZZ CB room', v_loc, 30) returning id into v_r;
+ insert into public.classrooms(name, location_id, capacity) values ('ZZ CB room 2', v_loc, 30) returning id into v_r2;
+ insert into public.classrooms(name, location_id, capacity) values ('ZZ CB room 3', v_loc, 30) returning id into v_r3;
+ insert into public.course_default_rooms(course_id, room_id) values (c, v_r), (c, v_r2), (cn, v_r3) on conflict do nothing;
+ insert into hr.staff_profiles(first_name, last_name, email, status) values ('ZZ', 'CB Trainer', 'zz.cb.tr@example.test', 'active') returning id into v_tr;
+ insert into hr.staff_profiles(first_name, last_name, email, status) values ('ZZ', 'CB Trainer 2', 'zz.cb.tr2@example.test', 'active') returning id into v_tr2;
+ insert into hr.staff_profiles(first_name, last_name, email, status) values ('ZZ', 'CN Trainer', 'zz.cn.tr@example.test', 'active') returning id into v_tr3;
+ insert into public.course_trainers(course_id, staff_id, status, is_main, source) values (c, v_tr, 'confirmed', true, 'manual'), (c, v_tr2, 'confirmed', false, 'manual'), (cn, v_tr3, 'confirmed', true, 'manual') on conflict (course_id, staff_id) do nothing;
+ insert into public.course_holiday_teaching(course_id, holiday_date) select x, h.holiday_date from hr.public_holidays h, unnest(array[c, cn]) x where h.holiday_date between v_today and v_today + 400 on conflict do nothing;
+ t1 := v_today + 42 + ((1 - extract(isodow from v_today + 42)::int + 7) % 7);
+ insert into public.cohort_groups(course_id, calendar, name, start_date) values (c, 'coe', 'ZZ CB CoE', v_today) returning id into g;
+ insert into public.cohort_groups(course_id, calendar, name, start_date) values (c, 'voe', 'ZZ CB VoE', v_today) returning id into gv;
+ insert into public.cohort_groups(course_id, calendar, name, start_date) values (cn, 'coe', 'ZZ CN CoE', v_today) returning id into gn;
+ insert into public.course_coe_timetables(course_id, start_date) values (c, t1), (cn, t1) on conflict (course_id) do nothing;
+ insert into public.course_coe_units(course_id, cycle, unit_id, weeks, sort, start_date, end_date) values
+  (c, 1, 'zz-ce-cb-1', 4, 1, t1, t1 + 27), (cn, 1, 'zz-ce-cn-1', 4, 1, t1, t1 + 27);
+ select jsonb_agg(jsonb_build_object('weekday', x, 'startTime', '09:00', 'endTime', '13:00', 'type', 'theory', 'roomId', v_r, 'trainerId', v_tr)) into v_wk from generate_series(1, 5) x;
+ select jsonb_agg(jsonb_build_object('weekday', x, 'startTime', '14:00', 'endTime', '18:00', 'type', 'theory', 'roomId', v_r, 'trainerId', v_tr)) into v_pwk from generate_series(1, 5) x;
+ select jsonb_agg(jsonb_build_object('weekday', x, 'startTime', '09:00', 'endTime', '13:00', 'type', 'theory', 'roomId', v_r3, 'trainerId', v_tr3)) into v_wk3 from generate_series(1, 5) x;
+ select jsonb_agg(jsonb_build_object('weekday', x, 'startTime', '09:00', 'endTime', '13:00', 'type', 'theory', 'roomId', v_r2, 'trainerId', v_tr2)) into v_wk2 from generate_series(1, 5) x;
+
+ -- Regular, the side has no PreReq batch: refused without the new PreReq batch's week
+ begin o := public.regular_batch_create(g, t1, v_wk, null, null); t := 'accepted'; exception when others then t := sqlerrm; end;
+ perform pg_temp.chk('create-batch-prereq', 'a Regular batch on a side with no PreReq batch is refused without its new PreReq batch',
+  t like 'This course has PreReq units and no CoE PreReq batch yet%', t);
+ -- Regular with "New PreReq batch": both made in one step, linked
+ i := public.prereq_side_info(g);
+ begin o := public.regular_batch_create(g, t1, v_wk, null, v_pwk); t := 'ok'; exception when others then t := sqlerrm; end;
+ r1 := (o->>'batchId')::uuid; p1 := public.prereq_side_batch(c, 'coe');
+ perform pg_temp.chk('create-batch-prereq', 'a Regular batch made with its new PreReq batch: both made in the same step, the Regular batch follows it',
+  t = 'ok' and (i->'prereqBatch') = 'null'::jsonb and (i->>'hasPrereqUnits')::boolean and p1 is not null
+  and (select prereq_batch_id from public.intake_batches where id = r1) = p1 and public.prereq_batch_problem(r1) is null and public.prereq_batch_problem(p1) is null, t);
+ -- the next Regular batch follows P1 (shown read-only); naming another PreReq batch is refused
+ i := public.prereq_side_info(g);
+ begin o := public.regular_batch_create(g, null, v_wk2, p1, null); t := 'ok'; exception when others then t := sqlerrm; end;
+ r2 := (o->>'batchId')::uuid;
+ perform pg_temp.chk('create-batch-prereq', 'the next Regular batch follows the side''s PreReq batch',
+  t = 'ok' and (i->'prereqBatch'->>'id')::uuid = p1 and (select prereq_batch_id from public.intake_batches where id = r2) = p1, t);
+ begin o := public.regular_batch_create(g, null, v_wk2, r1, null); t := 'accepted'; exception when others then t := sqlerrm; end;
+ perform pg_temp.chk('create-batch-prereq', 'a Regular batch naming another PreReq batch is refused', t like 'This Regular batch follows %', t);
+ -- PreReq, the side has one: refused with its name and id
+ begin o := public.prereq_batch_create(g, v_pwk, null, null, null, true); t := 'accepted'; d := null;
+ exception when others then get stacked diagnostics t = message_text, d = pg_exception_detail; end;
+ perform pg_temp.chk('create-batch-prereq', 'a second PreReq batch for the side is refused ("P1 already exists for CoE: open it")',
+  t like '% already exists for CoE: open it.' and d = p1::text, t || ' / ' || coalesce(d, '-'));
+ -- VoE side with no PreReq batch: link refused while it has no Regular batch; then made with a new Regular batch
+ begin o := public.prereq_batch_create(gv, v_pwk, null, null, null, true); t := 'accepted'; exception when others then t := sqlerrm; end;
+ perform pg_temp.chk('create-batch-prereq', 'linking a PreReq batch to a side with no Regular batch is refused', t like 'There is no VoE Regular batch to link yet%', t);
+ begin o := public.prereq_batch_create(gv, v_pwk, null, null, null, false); t := 'accepted'; exception when others then t := sqlerrm; end;
+ perform pg_temp.chk('create-batch-prereq', 'a PreReq batch needs link or a new Regular batch', t like 'Link it to the Regular batches of this side%', t);
+ -- a course without PreReq units: no PreReq step; a PreReq batch is refused
+ i := public.prereq_side_info(gn);
+ begin o := public.regular_batch_create(gn, t1, v_wk3, null, null); t := 'ok'; exception when others then t := sqlerrm; end;
+ perform pg_temp.chk('create-batch-prereq', 'a course without PreReq units: a Regular batch is made with no PreReq batch; a PreReq batch is refused',
+  t = 'ok' and not (i->>'hasPrereqUnits')::boolean and public.prereq_side_batch(cn, 'coe') is null, t);
+ begin o := public.prereq_batch_create(gn, v_pwk, null, v_wk3, null, false); t := 'accepted'; exception when others then t := sqlerrm; end;
+ perform pg_temp.chk('create-batch-prereq', 'no PreReq batch for a course without PreReq units', t = 'This course has no PreReq units.', t);
+ -- the course gains PreReq units after its Regular batches were made (no PreReq calendar on either side)
+ insert into public.cohort_groups(course_id, calendar, name, start_date) values (cn, 'voe', 'ZZ CN VoE', v_today) returning id into gnv;
+ insert into public.intake_batches(intake_id, code, name, course_id, cohort_type, calendar, group_id, status, start_date, made_manually)
+  values (public.course_bridge_intake(cn, 'voe'), 'ZZCNV1', 'ZZ CN VoE old', cn, 'regular', 'voe', gnv, 'planned', t1, true) returning id into rv;
+ insert into public.cms_course_units(id, course_id, code, name, slit_hours, field_of_education_code, vet_flag) values ('zz-ce-cn-p', cn, 'ZZCNP', 'CN prereq', 20, '080301', true);
+ insert into public.unit_prerequisite_links(unit_id, prerequisite_unit_id, requirement_type) values ('zz-ce-cn-1', 'zz-ce-cn-p', 'foundation');
+ perform pg_temp.chk('create-batch-prereq', 'an unlinked Regular batch with no PreReq batch on its side is a problem (a course that gained PreReq units)',
+  public.prereq_batch_problem(rv) like '%has no PreReq batch: this course has PreReq units, so its VoE PreReq batch is made with it%', public.prereq_batch_problem(rv));
+ -- Link to existing Regular batches: every Regular batch of the VoE side follows the new PreReq batch
+ select jsonb_agg(jsonb_build_object('weekday', x, 'startTime', '14:00', 'endTime', '18:00', 'type', 'theory', 'roomId', v_r3, 'trainerId', v_tr3)) into v_pwk from generate_series(1, 5) x;
+ begin o := public.prereq_batch_create(gnv, v_pwk, null, null, null, true); t := 'ok'; exception when others then t := sqlerrm; end;
+ pv := (o->>'batchId')::uuid;
+ perform pg_temp.chk('create-batch-prereq', 'a new PreReq batch linked to every Regular batch of its side',
+  t = 'ok' and (select prereq_batch_id from public.intake_batches where id = rv) = pv and (o->>'linked')::int = 1 and public.prereq_batch_problem(rv) is null
+  and public.prereq_side_batch(cn, 'voe') = pv, t);
+ -- the CoE Regular batch is left as it was: at commit it gets its side's PreReq batch (prereq_chain_guard -> prereq_side_ensure)
+ rn := (select x.id from public.intake_batches x where x.group_id = gn and x.cohort_type = 'regular' and x.archived_at is null limit 1);
+ update public.intake_batches set archived_at = null where id = rn;
+ begin set constraints public.zz_prereq_chain immediate; t := 'ok'; exception when others then t := sqlerrm; end;
+ set constraints public.zz_prereq_chain deferred;
+ perform pg_temp.chk('create-batch-prereq', 'a course that gains PreReq units: its Regular batch gets the side''s PreReq batch at commit (no PreReq calendar needed)',
+  t = 'ok' and public.prereq_side_batch(cn, 'coe') is not null and (select prereq_batch_id from public.intake_batches where id = rn) = public.prereq_side_batch(cn, 'coe')
+  and public.prereq_batch_problem(rn) is null, t);
+exception when others then
+ get stacked diagnostics t = pg_exception_context;
+ perform pg_temp.chk('create-batch-prereq', 'scenario ran', false, sqlerrm || ' / ' || left(t, 500));
+end $cbp$;
+
+-- CREATE-BATCH-PREREQ: a PreReq batch made with a new Regular batch (its own course, so the side has no Regular batch yet)
+do $cbn$
+declare v_today date := public.course_intake_today(); c text := 'zz-ce-cc'; v_loc uuid; v_r uuid; v_tr uuid; g uuid; t1 date; v_wk jsonb; v_pwk jsonb; o jsonb; t text;
+begin
+ perform set_config('rto.carry_over_planning', 'on', true);
+ perform set_config('request.jwt.claims', json_build_object('sub', 'ce000000-0000-0000-0000-0000000000e1', 'role', 'authenticated')::text, true);
+ insert into public.cms_courses(id, slug, delivery_mode_identifier, predominant_delivery_mode) values (c, c, 'YNN', 'I');
+ insert into public.cms_course_units(id, course_id, code, name, slit_hours, field_of_education_code, vet_flag) values
+  ('zz-ce-cc-p', c, 'ZZCCP', 'CC prereq', 20, '080301', true), ('zz-ce-cc-1', c, 'ZZCC1', 'CC one', 80, '080301', true);
+ insert into public.unit_prerequisite_links(unit_id, prerequisite_unit_id, requirement_type) values ('zz-ce-cc-1', 'zz-ce-cc-p', 'foundation');
+ insert into public.locations(name, kind, address, suburb, postcode, state_code, avetmiss_location_id) values ('ZZ CC campus', 'theory', '1 Test St', 'Melbourne', '3000', '02', 'ZZCC1') returning id into v_loc;
+ insert into public.classrooms(name, location_id, capacity) values ('ZZ CC room', v_loc, 30) returning id into v_r;
+ insert into public.course_default_rooms(course_id, room_id) values (c, v_r) on conflict do nothing;
+ insert into hr.staff_profiles(first_name, last_name, email, status) values ('ZZ', 'CC Trainer', 'zz.cc.tr@example.test', 'active') returning id into v_tr;
+ insert into public.course_trainers(course_id, staff_id, status, is_main, source) values (c, v_tr, 'confirmed', true, 'manual') on conflict (course_id, staff_id) do nothing;
+ insert into public.course_holiday_teaching(course_id, holiday_date) select c, h.holiday_date from hr.public_holidays h where h.holiday_date between v_today and v_today + 400 on conflict do nothing;
+ t1 := v_today + 42 + ((1 - extract(isodow from v_today + 42)::int + 7) % 7);
+ insert into public.cohort_groups(course_id, calendar, name, start_date) values (c, 'coe', 'ZZ CC CoE', v_today) returning id into g;
+ insert into public.course_coe_timetables(course_id, start_date) values (c, t1) on conflict (course_id) do nothing;
+ insert into public.course_coe_units(course_id, cycle, unit_id, weeks, sort, start_date, end_date) values (c, 1, 'zz-ce-cc-1', 4, 1, t1, t1 + 27);
+ select jsonb_agg(jsonb_build_object('weekday', x, 'startTime', '09:00', 'endTime', '13:00', 'type', 'theory', 'roomId', v_r, 'trainerId', v_tr)) into v_wk from generate_series(1, 5) x;
+ select jsonb_agg(jsonb_build_object('weekday', x, 'startTime', '14:00', 'endTime', '18:00', 'type', 'theory', 'roomId', v_r, 'trainerId', v_tr)) into v_pwk from generate_series(1, 5) x;
+ begin o := public.prereq_batch_create(g, v_pwk, null, v_wk, t1, false); t := 'ok'; exception when others then t := sqlerrm; end;
+ perform pg_temp.chk('create-batch-prereq', 'a PreReq batch made with a new Regular batch: both made in the same step, linked',
+  t = 'ok' and (o->>'regularId') is not null and (select prereq_batch_id from public.intake_batches where id = (o->>'regularId')::uuid) = (o->>'batchId')::uuid
+  and public.prereq_side_batch(c, 'coe') = (o->>'batchId')::uuid and public.prereq_batch_problem((o->>'batchId')::uuid) is null, t);
+exception when others then
+ get stacked diagnostics t = pg_exception_context;
+ perform pg_temp.chk('create-batch-prereq', 'scenario ran (made with a new Regular batch)', false, sqlerrm || ' / ' || left(t, 500));
+end $cbn$;
 
 -- Last scenario of the suite (its first check flushes the deferred guard for every scenario above). On the PLACEMENT-DIALOG fixtures (ZZPLR follows ZZPLP): a successful placement makes the full chain; PreReq only, Regular only and a
 -- move that breaks the chain are refused when the transaction commits (the deferred guard, made immediate here); waiting_prereq never stays.

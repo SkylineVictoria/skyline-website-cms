@@ -1,4 +1,6 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
+import { createPortal } from "react-dom";
+import { useSearchParams } from "react-router-dom";
 import { supabase } from "@/pages/admin/lib/supabase";
 import { ConversationView, NewPersonDialog } from "@/pages/admin/components/CommunicationInbox";
 import { TeamChat, TeamEditor, type Editing, type TeamRow } from "@/pages/admin/components/CommunicationTeams";
@@ -17,8 +19,17 @@ const when = (iso: string | null) => (iso ? new Date(iso).toLocaleString(undefin
  * messaged), Everyone (any student, agent, staff member, applicant or agency) and Teams (staff group chats). Opening a person or a
  * team shows the whole history and the composer (email / SMS / WhatsApp when connected / note) in the same panel.
  */
+// MESSAGE-OVER-DRAWER (owner 2026-12-16): Messages is a drawer stacked on top of whatever is open (a student, application, agent or staff
+// drawer stays open under it); it is in the address (?messages=<conversation> or ?messages=list) next to the record drawer's own keys,
+// so closing it (Close, Escape, Back) returns to the same record drawer, tab and scroll. Rendered into <body> so the header's blur does
+// not clip it.
+// rule-policy: technical message-over-drawer 2026-12-16 owner (MESSAGE-OVER-DRAWER): layout and address only; no configurable value.
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 export default function CommPopup() {
+  const [params, setParams] = useSearchParams();
+  const inAddress = params.get("messages");
   const [open, setOpen] = useState(false);
+  const closeButton = useRef<HTMLButtonElement>(null);
   const [tab, setTab] = useState<Tab>("conversations");
   const [search, setSearch] = useState("");
   const [convs, setConvs] = useState<Conv[]>([]);
@@ -48,26 +59,40 @@ export default function CommPopup() {
   // Unread team messages on the button, checked now and then even while closed.
   useEffect(() => { void loadTeams(); const t = setInterval(() => void loadTeams(), 60000); return () => clearInterval(t); }, [loadTeams]);
   useEffect(() => { if (!open || conversation || team) return; const t = setTimeout(() => void loadList(), 200); return () => clearTimeout(t); }, [open, conversation, team, loadList]);
+  // the address decides: ?messages=… opens Messages (a conversation id opens it); without it Messages is closed
+  useEffect(() => {
+    if (!inAddress) { setOpen(false); setConversation(null); setTeam(null); return; }
+    setOpen(true);
+    if (UUID.test(inAddress)) { setTeam(null); setConversation(inAddress); }
+  }, [inAddress]);
+  useEffect(() => { if (open) closeButton.current?.focus({ preventScroll: true }); }, [open]);
+  const setAddress = useCallback((value: string | null) => {
+    const next = new URLSearchParams(window.location.search);
+    if (value) next.set("messages", value); else next.delete("messages");
+    setParams(next, { replace: !value || !!new URLSearchParams(window.location.search).get("messages") });
+  }, [setParams]);
   useEffect(() => {
     const onOpen = (e: Event) => {
       const d = (e as CustomEvent<CommPopupTarget>).detail ?? {};
       setOpen(true);
+      setAddress(d.conversationId ?? "list");
       if (d.tab) setTab(d.tab);
       if (d.conversationId) { setTeam(null); setConversation(d.conversationId); }
       if (d.teamId) { setConversation(null); setTeam(d.teamId); setTab("teams"); }
     };
     window.addEventListener(COMM_POPUP_EVENT, onOpen);
     return () => window.removeEventListener(COMM_POPUP_EVENT, onOpen);
-  }, []);
+  }, [setAddress]);
 
   useEffect(() => {
     if (!open) return;
-    const onKey = (e: KeyboardEvent) => { if (e.key === "Escape") close(); };
-    window.addEventListener("keydown", onKey);
-    return () => window.removeEventListener("keydown", onKey);
-  }, [open]);
+    // Escape closes Messages only: handled first (capture) and marked done, so the drawer under it stays open
+    const onKey = (e: KeyboardEvent) => { if (e.key === "Escape" && !e.defaultPrevented) { e.preventDefault(); e.stopPropagation(); close(); } };
+    window.addEventListener("keydown", onKey, true);
+    return () => window.removeEventListener("keydown", onKey, true);
+  });
 
-  const close = () => { setOpen(false); setConversation(null); setTeam(null); setError(""); };
+  const close = () => { setOpen(false); setConversation(null); setTeam(null); setError(""); if (new URLSearchParams(window.location.search).get("messages")) setAddress(null); };
   const openPerson = async (p: Person) => {
     if (p.conversationId) { setConversation(p.conversationId); return; }
     const { data, error } = await supabase.rpc("comm_open_conversation", { p_kind: p.kind, p_ref: p.ref });
@@ -79,18 +104,18 @@ export default function CommPopup() {
 
   return (
     <>
-      <button type="button" onClick={() => setOpen(true)} aria-label="Messages" title="Messages" data-testid="comm-popup-button"
+      <button type="button" onClick={() => { setOpen(true); setAddress("list"); }} aria-label="Messages" title="Messages" data-testid="comm-popup-button"
         className="relative flex h-9 w-9 items-center justify-center rounded-md border border-background-300 text-lg text-foreground-700 hover:border-primary-300 hover:text-primary-700">
         <i className="ri-chat-3-line" aria-hidden="true" />
         {unread > 0 ? <span className="absolute -right-1.5 -top-1.5 rounded-full bg-primary-500 px-1.5 text-2xs font-semibold text-white">{unread}</span> : null}
       </button>
-      {open ? (
+      {open ? createPortal(
         <div className="popup-drawer fixed inset-0 z-[900] flex items-center justify-center bg-foreground-950/40 p-2 sm:p-6" onMouseDown={(e) => { if (e.target === e.currentTarget) close(); }}>
         <section role="dialog" aria-modal="true" aria-label="Messages" data-testid="comm-popup"
-          className="flex h-[min(720px,calc(100vh-1rem))] w-full max-w-2xl flex-col overflow-hidden rounded-xl border border-background-200 bg-background-50 shadow-2xl">
-          <div className="flex items-center justify-between gap-2 border-b border-background-200 bg-background-100 px-3 py-2">
-            <span className="flex items-center gap-2 text-sm font-semibold text-foreground-900"><i className="ri-chat-3-line text-primary-600" aria-hidden="true" />Messages</span>
-            <button type="button" onClick={close} className="inline-flex items-center gap-1 rounded-md px-2 py-1 text-sm font-medium text-foreground-700 hover:bg-background-200" data-testid="comm-popup-close">
+          className="flex h-full w-full min-w-0 max-w-[min(42rem,100vw)] flex-col overflow-hidden border-l border-background-200 bg-background-50 shadow-2xl">
+          <div className="flex flex-none items-center justify-between gap-2 border-b border-background-200 bg-background-100 px-3 py-2">
+            <span className="flex min-w-0 items-center gap-2 truncate text-sm font-semibold text-foreground-900"><i className="ri-chat-3-line text-primary-600" aria-hidden="true" />Messages</span>
+            <button ref={closeButton} type="button" onClick={close} className="inline-flex shrink-0 items-center gap-1 rounded-md px-2 py-1 text-sm font-medium text-foreground-700 hover:bg-background-200" data-testid="comm-popup-close">
               <i className="ri-close-line text-lg" aria-hidden="true" />Close
             </button>
           </div>
@@ -155,7 +180,7 @@ export default function CommPopup() {
             </>
           )}
         </section>
-        </div>
+        </div>, document.body
       ) : null}
       {editing ? <TeamEditor initial={editing} archived={false} onClose={() => setEditing(null)} onSaved={(id) => { setEditing(null); setTab("teams"); setTeam(id); void loadTeams(); }} /> : null}
       {adding ? <NewPersonDialog onClose={() => setAdding(false)} onOpened={(id) => { setAdding(false); setConversation(id); }} /> : null}

@@ -1467,6 +1467,53 @@ test("Students › Induction: capsule for Awaiting induction (listed first), dra
   await expect(page.locator('nav a[href$="/admin/inductions"]')).toHaveCount(0);
 });
 
+// MESSAGE-OVER-DRAWER (owner 2026-12-16): Message on the student drawer opens Messages as a drawer stacked on top; the student stays in the
+// address; closing Messages returns to the same student drawer and tab; the Messages drawer fits (Close and Send fully visible).
+test("Message from the student drawer: Messages stacks on top, fits, closes back to the same student and tab", async ({ page }) => {
+  const admin = await createAdmin("msg-drawer");
+  const tag = String(Date.now()).slice(-6);
+  const agency = wfAgency("message drawer");
+  const student = sql(`insert into public.enrollment_students(agency_id, full_name, email, phone) values ('${agency}', 'Msg${tag} Student', 'msg${tag}@blackhole.postmarkapp.com', '0412' || lpad('${tag}', 6, '0')) returning id`).split("\n")[0];
+  await page.goto("/login", { timeout: 180_000 });
+  await signInThroughTheForm(page, admin.email);
+  await expect(page).toHaveURL(/\/admin/);
+  await page.goto(`/admin/students?student=${student}`);
+  const panel = page.getByTestId("student-panel");
+  await expect(panel).toBeVisible();
+  await panel.getByRole("button", { name: "Documents", exact: true }).click();
+  const before = new URL(page.url()).search;
+  await panel.getByTestId("message-student").click();
+  const messages = page.getByTestId("comm-popup");
+  await expect(messages).toBeVisible();
+  await expect(panel, "the student drawer stays open under Messages").toBeVisible();
+  expect(new URL(page.url()).searchParams.get("student")).toBe(student);
+  expect(new URL(page.url()).searchParams.get("messages")).toBeTruthy();
+  // everything fits in the window: Close, Send and the subject field end inside it
+  for (const size of [{ width: 1280, height: 800 }, { width: 390, height: 800 }]) {
+    await page.setViewportSize(size);
+    for (const id of ["comm-popup-close", "comm-send"]) {
+      const box = await page.getByTestId(id).boundingBox();
+      expect(box, `${id} at ${size.width}px`).not.toBeNull();
+      expect((box?.x ?? 0) + (box?.width ?? 0), `${id} inside ${size.width}px`).toBeLessThanOrEqual(size.width);
+    }
+    const subject = page.getByTestId("comm-subject");
+    if (await subject.count()) { const b = await subject.boundingBox(); expect((b?.x ?? 0) + (b?.width ?? 0)).toBeLessThanOrEqual(size.width); }
+  }
+  await page.setViewportSize({ width: 1280, height: 800 });
+  await shot(page, "message-over-student-drawer");
+  await page.getByTestId("comm-popup-close").click();
+  await expect(messages).toHaveCount(0);
+  await expect(panel).toBeVisible();
+  expect(new URL(page.url()).search).toBe(before);
+  // Escape closes Messages only
+  await panel.getByTestId("message-student").click();
+  await expect(messages).toBeVisible();
+  await page.keyboard.press("Escape");
+  await expect(messages).toHaveCount(0);
+  await expect(panel).toBeVisible();
+  expect(new URL(page.url()).search).toBe(before);
+});
+
 test("status per person: agent and student see the current status and only their own actions; no staff menu", async ({ page }) => {
   const agency = wfAgency("per-person");
   sql(`insert into public.business_documents(business_id, kind, file_name, storage_path) values ('${agency}', 'agent_agreement', 'fixture-agreement.pdf', 'fixtures/${agency}/agreement.pdf')`);

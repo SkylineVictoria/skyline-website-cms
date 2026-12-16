@@ -22,7 +22,8 @@ export default defineConfig({
   webServer: {
     command: `npx vite --host 127.0.0.1 --port ${E2E_PORT} --strictPort`,
     url: `http://127.0.0.1:${E2E_PORT}/login`,
-    reuseExistingServer: false,
+    // E2E_REUSE_SERVER=1 (owner 2026-12-16 speed rules): reuse a lab dev server already running on E2E_PORT (no cold start each run).
+    reuseExistingServer: process.env.E2E_REUSE_SERVER === "1",
     timeout: 120_000,
     env: {
       VITE_PUBLIC_SUPABASE_URL: E2E_API_URL,

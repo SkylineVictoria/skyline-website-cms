@@ -240,7 +240,7 @@ export function ConversationView({ id, onBack, onSent, compact = false }: { id: 
         <div ref={endRef} />
       </div>
 
-      <div className="space-y-2 border-t border-background-200 p-3">
+      <div className="min-w-0 flex-none space-y-2 border-t border-background-200 p-3">
         <div className="flex flex-wrap gap-1.5" role="radiogroup" aria-label="Send by">
           {((c.kind === "student" ? ["portal", "email", "sms", "whatsapp", "teams", "note"] : ["email", "sms", "whatsapp", "teams", "note"]) as SendChannel[]).map((ch) => {
             const on = canUse(ch);
@@ -263,12 +263,12 @@ export function ConversationView({ id, onBack, onSent, compact = false }: { id: 
         ) : null}
         {channel === "email" && !c.email ? <p className="text-xs text-primary-800">This person has no email address.</p> : null}
         {(channel === "sms" || channel === "whatsapp") && !c.phone ? <p className="text-xs text-primary-800">This person has no phone number.</p> : null}
-        <div className="grid gap-2 sm:grid-cols-2">
+        <div className={compact ? "grid min-w-0 gap-2" : "grid gap-2 sm:grid-cols-2"} data-testid="comm-compose-fields">
           <Select value={templateKey} onChange={(e) => chooseTemplate(e.target.value)} aria-label="Template">
             <option value="">Start from a template (optional)</option>
             {usable.map((t) => <option key={t.key} value={t.key}>{t.category} – {t.name}</option>)}
           </Select>
-          {channel === "email" ? <TextInput value={subject} onChange={(e) => setSubject(e.target.value)} placeholder="Subject" maxLength={200} aria-label="Subject" /> : null}
+          {channel === "email" ? <TextInput value={subject} onChange={(e) => setSubject(e.target.value)} placeholder="Subject" maxLength={200} aria-label="Subject" data-testid="comm-subject" /> : null}
           {channel === "teams" ? <Select value={teamId} onChange={(e) => setTeamId(e.target.value)} aria-label="Team">
             <option value="">Choose a team</option>
             {myTeams.map((t) => <option key={t.id} value={t.id}>{t.name}</option>)}
@@ -279,7 +279,7 @@ export function ConversationView({ id, onBack, onSent, compact = false }: { id: 
         {missing.length ? <p className="text-xs text-primary-800">Fill in before sending: {missing.map((m) => `{{${m}}}`).join(", ")}</p> : null}
         <div className="flex flex-wrap items-center justify-between gap-2">
           <span className="text-xs text-foreground-500">{sms ? `${sms.characters} characters · ${sms.segments} SMS part${sms.segments === 1 ? "" : "s"}` : channel === "email" ? `To ${c.email ?? "—"}` : ""}</span>
-          <Button icon={channel === "note" ? "ri-save-line" : "ri-send-plane-2-line"} disabled={sending || blocked} onClick={() => void send()}>
+          <Button icon={channel === "note" ? "ri-save-line" : "ri-send-plane-2-line"} disabled={sending || blocked} onClick={() => void send()} data-testid="comm-send">
             {sending ? "Sending…" : channel === "note" ? "Save note" : channel === "teams" ? "Share with team" : "Send"}
           </Button>
         </div>

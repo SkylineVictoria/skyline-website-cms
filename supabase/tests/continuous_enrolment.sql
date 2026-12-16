@@ -173,17 +173,19 @@ begin
   jsonb_array_length(public.batch_resources_options(pq, 'batch', null, null)->'rooms') >= 2
   and jsonb_array_length(public.batch_resources_options(pq, 'batch', null, null)->'trainers') >= 2, left(public.batch_resources_options(pq, 'batch', null, null)::text, 300));
 
- -- the Admin moves student B's PreReq to the run for t2
- r := public.prereq_move_options(eb);
- perform pg_temp.chk('prereq-move', 'the move offers the next Regular unit starts with their runs', jsonb_array_length(r->'options') >= 2
-  and exists (select 1 from jsonb_array_elements(r->'options') o where (o->>'target')::date = t2), left(r::text, 300));
- begin perform public.prereq_move(eb, t2, ''); t := 'accepted'; exception when others then t := 'refused: ' || sqlerrm; end;
- perform pg_temp.chk('prereq-move', 'a move needs a reason', t like 'refused: Give a reason%', t);
- r := public.prereq_move(eb, t2, 'OD test: later start', false);
+ -- STUDENT-PLACE-RETIRE (20261216110000, replaces prereq_move): the Admin changes student B's start to the run before t2 through student_place
+ r := public.student_start_options(cO, 'coe', eb, null);
+ perform pg_temp.chk('prereq-move', 'the change offers the run before each next Regular unit start', jsonb_array_length(r) >= 2
+  and exists (select 1 from jsonb_array_elements(r) o where (o->>'classesFrom')::date = t2 and (o->>'prereq')::boolean), left(r::text, 300));
+ v_last := (select (o->>'date')::date from jsonb_array_elements(r) o where (o->>'classesFrom')::date = t2 and (o->>'prereq')::boolean limit 1);
+ begin perform public.student_place(eb, v_last, null, null, null, '', '{}'::jsonb); t := 'accepted'; exception when others then t := 'refused: ' || sqlerrm; end;
+ perform pg_temp.chk('prereq-move', 'a change needs a reason', t like 'refused: Give a reason%', t);
+ r := public.student_place(eb, v_last, null, null, null, 'OD test: later start', '{}'::jsonb);
  select a.batch_id into v_ub2 from public.batch_allocations a where a.enrolment_id = eb and a.unit_id = uP and a.allocation_status = 'active';
- perform pg_temp.chk('prereq-move', 'the student moves to the run before the chosen unit start; the following start is offered; logged',
-  v_ub2 <> v_ub and (select end_date < t2 and end_date > v_plan.end_date from public.intake_batch_units where id = v_ub2) and (r->>'following')::date = t3
-  and exists (select 1 from public.lms_audit_log l where l.action = 'prereq_moved' and l.entity_id = pq::text), r::text);
+ perform pg_temp.chk('prereq-move', 'the student moves to the run before the chosen unit start; logged',
+  v_ub2 <> v_ub and (select end_date < t2 and end_date > v_plan.end_date from public.intake_batch_units where id = v_ub2)
+  and exists (select 1 from public.lms_audit_log l where l.action = 'student_placed' and l.entity_id = eb::text), left(r::text, 300));
+ perform pg_temp.chk('student-place-retire', 'the old PreReq move is gone', to_regprocedure('public.prereq_move(uuid,date,text,boolean)') is null and to_regprocedure('public.prereq_move_options(uuid)') is null);
 
  -- Competent counts only after office use; then the student joins the Regular batch at the next unit start
  insert into public.asm_unit_outcomes(student_id, unit_id, outcome, signed_by, signed_role, signed_name, intake_id)
@@ -1296,15 +1298,8 @@ begin
   perform pg_temp.chk('prereq-rolling', 'with no Regular unit start in the intake, the form offers no PreReq run',
    not exists (select 1 from jsonb_array_elements(public.course_prereq_options(cB)) x where x->>'studyLoad' = 'coe'), left(public.course_prereq_options(cB)::text, 200));
   perform pg_temp.chk('prereq-rolling', 'anyone filling in the form can read the PreReq choices', has_function_privilege('anon', 'public.course_prereq_options(text)', 'execute'));
-  -- PREREQ-DATES-ORDER (20261202040000): the PreReq calendar's own start date; no runs are pre-made from it (PREREQ-ON-DEMAND)
-  perform set_config('request.jwt.claims', json_build_object('sub', 'ce000000-0000-0000-0000-0000000000a1', 'role', 'authenticated')::text, true);
-  v_fill := public.prereq_calendar_dates(cB, 'coe', v_today + 3, array[bp]);
-  perform set_config('request.jwt.claims', '', true);
-  perform pg_temp.chk('prereq-dates', 'a new PreReq start date moves the calendar; no runs are pre-made from it',
-   coalesce((v_fill->>'runsMade')::int, 0) = 0 and (select start_date from public.course_prereq_calendars where course_id = cB and calendar = 'coe') = v_today + 3
-   and not exists (select 1 from public.intake_batch_units where batch_id = pq and status <> 'cancelled'),
-   'made=' || coalesce(v_fill->>'runsMade', '-') || ' start=' || coalesce((select start_date::text from public.course_prereq_calendars where course_id = cB and calendar = 'coe'), '-')
-   || ' runs=' || (select count(*) from public.intake_batch_units where batch_id = pq and status <> 'cancelled'));
+  -- STUDENT-PLACE-RETIRE (20261216110000): the PreReq calendar dates editor is gone (dates follow the master calendar)
+  perform pg_temp.chk('student-place-retire', 'the PreReq calendar dates editor is gone', to_regprocedure('public.prereq_calendar_dates(text,text,date,text[])') is null);
   -- WEEKLY-HOURS-ONLY (owner 2026-12-12): no PreReq master calendar to set up; a PreReq batch has its own week, so the setup no longer asks for one
   perform pg_temp.chk('prereq-dates', 'the course setup does not ask for a PreReq week of classes (WEEKLY-HOURS-ONLY)',
    position('jsonb_array_length(pc.week) > 0' in pg_get_functiondef('public.course_setup_gaps(text)'::regprocedure)) = 0);
@@ -3733,25 +3728,10 @@ begin
  perform pg_temp.chk('prereq-start-edit', 'a public holiday is refused', not (v->>'ok')::boolean and (v->>'problems') like '%ZZ WHO holiday (public holiday)%', v->>'problems');
  v := public.prereq_run_start_check(cW, 'coe', v_end, v_end - 3);
  perform pg_temp.chk('prereq-start-edit', 'a run that would not end before the unit start is refused', not (v->>'ok')::boolean and (v->>'problems') like '%not before the unit start%', v->>'problems');
- begin perform public.prereq_run_start_set(cW, 'coe', v_end, date '2031-02-28', ' '); t := 'saved'; exception when others then t := sqlstate; end;
- perform pg_temp.chk('prereq-start-edit', 'a change without a reason is refused (23514)', t = '23514', t);
- v := public.prereq_run_start_set(cW, 'coe', v_end, date '2031-02-28', 'ZZ earlier start');
- select min(x.session_date) f, max(x.session_date) l, sum(x.hours) h into r from public.prereq_run_sessions(cW, 'coe', v_end, null) x;
- perform pg_temp.chk('prereq-start-edit', 'the chosen day is kept and the rule lays the run forwards from the Monday on or after it (UNIT-WEEK-HOURS; same hours)',
-  (v->>'saved')::boolean and r.f = date '2031-03-03' and r.h = 20 and r.l < v_end
-  and exists (select 1 from public.prereq_run_starts s where s.course_id = cW and s.calendar = 'coe' and s.unit_start = v_end and s.reason = 'ZZ earlier start')
-  and exists (select 1 from public.lms_audit_log a where a.action = 'prereq_run_start_set' and a.entity_id = cW), row_to_json(r)::text);
- v := public.prereq_run_start_set(cW, 'coe', v_end, null, 'ZZ back to automatic');
- select min(x.session_date) f into r from public.prereq_run_sessions(cW, 'coe', v_end, null) x;
- perform pg_temp.chk('prereq-start-edit', 'back to automatic: the row goes and the run is the automatic one again',
-  not exists (select 1 from public.prereq_run_starts s where s.course_id = cW and s.unit_start = v_end) and r.f = (v->'auto'->>'start')::date, row_to_json(r)::text);
- perform public.prereq_run_start_set(cW, 'coe', v_end, date '2031-02-28', 'ZZ again');
+ -- STUDENT-PLACE-RETIRE (20261216110000): a PreReq run's start is no longer picked by hand (everything follows the master)
+ perform pg_temp.chk('student-place-retire', 'the PreReq start picker is gone', to_regprocedure('public.prereq_run_start_set(text,text,date,date,text)') is null);
  delete from public.course_coe_units where course_id = cW;
- perform pg_temp.chk('prereq-start-edit', 'a chosen day goes when its unit start leaves the master calendar',
-  not exists (select 1 from public.prereq_run_starts s where s.course_id = cW));
  perform set_config('request.jwt.claims', '', true);
- begin perform public.prereq_run_start_set(cW, 'coe', date '2031-03-17', date '2031-02-28', 'ZZ not admin'); t := 'saved'; exception when others then t := sqlstate; end;
- perform pg_temp.chk('prereq-start-edit', 'only an Admin or RTO Manager can change PreReq dates (42501)', t = '42501', t);
  perform pg_temp.chk('weekly-hours-only', 'the hours a week: CoE and CoE PreReq 20, VoE and VoE PreReq the course''s VoE hours',
   public.course_weekly_hours(cW, 'coe') = 20 and public.course_weekly_hours(cW, 'coe_prereq') = 20 and public.course_weekly_hours(cW, 'voe') = 40 and public.course_weekly_hours(cW, 'voe_prereq') = 40);
  -- VOE-WEEK-CAP (owner 2026-12-13: "for voe up to 40"): a course's VoE hours a week above lms.voe_weekly_study_hours (40) are refused
@@ -4174,10 +4154,8 @@ begin
   (select sum(x.hours) from public.prereq_run_sessions(cP, 'coe', s0, null) x where x.code = 'ZZUWH1') = 16
   and not exists (select 1 from public.prereq_run_sessions(cP, 'coe', s0, null) x where x.session_date = v_hol or (x.code = 'ZZUWH1' and x.session_date > v_run0 + 6))
   and (select sum(x.hours) from public.prereq_run_sessions(cP, 'coe', s0, null) x where x.code = 'ZZUWH2' and x.session_date between v_run0 + 7 and v_run0 + 13) = 20, v_txt);
- -- PREREQ-SHORT-WEEKS-FIX (20261214240000): only the run's own holiday week that leaves a unit short is listed (not breaks, not whole weeks)
- r := public.prereq_run_short_weeks(cP, 'coe', s0);
- perform pg_temp.chk('unit-week-hours', 'short weeks: only week 1, 4 h of ZZUWH1, the holiday day',
-  jsonb_array_length(r) = 1 and (r->0->>'week')::date = v_run0 and (r->0->>'hours')::numeric = 4 and r->0->'days' = jsonb_build_array(v_hol) and r->0->'units' = '["ZZUWH1"]'::jsonb, r::text);
+ -- STUDENT-PLACE-RETIRE (20261216110000, replaces PREREQ-SHORT-WEEKS-FIX): the PreReq start drawer and its short-weeks list are gone
+ perform pg_temp.chk('student-place-retire', 'the short-weeks list of the PreReq start drawer is gone', to_regprocedure('public.prereq_run_short_weeks(text,text,date)') is null);
  -- no free slot that week (the rule's only slot is the holiday itself): the unit stays short and is listed; the next week does not change
  r := public.placement_hours_check(g, sa, null, null, null, null, v_r2, tr2, v_r1, tr1, 'UWH', null, v_wk, v_pwk, '[]'::jsonb,
    jsonb_build_object('prerequisite', jsonb_build_object('slots', jsonb_build_array(jsonb_build_object('weekday', 2, 'start', '14:00', 'end', '18:00')))));
@@ -4196,11 +4174,7 @@ begin
   (select count(*) from public.class_sessions c join public.intake_batch_units u on u.id = c.unit_batch_id where c.batch_id = bP and c.is_manual and c.status <> 'cancelled') = 4
   and not exists (select 1 from public.class_sessions c join public.intake_batch_units u on u.id = c.unit_batch_id where c.batch_id = bP and c.is_manual and c.status <> 'cancelled'
                    and (u.unit_id <> u1 or c.start_time <> '13:00' or c.end_time <> '14:00' or c.session_date not in (v_run0, v_run0 + 2, v_run0 + 3, v_run0 + 4))), coalesce(v_txt, 'no classes'));
- -- PREREQ-RUN-HOURS (20261214240000): Confirm reads a laid run's real hours: 56 h of classes + 4 h backup = 60 h, the backup on ZZUWH1
- r := public.prereq_run_hours((select array_agg(u.id) from public.intake_batch_units u where u.batch_id = bP and u.status <> 'cancelled'));
- perform pg_temp.chk('unit-week-hours', 'run hours: 56 h of classes + 4 h backup of 60 h, the backup is ZZUWH1''s',
-  (r->>'need')::numeric = 60 and (r->>'planned')::numeric = 56 and (r->>'backup')::numeric = 4
-  and exists (select 1 from jsonb_array_elements(r->'units') x where x->>'code' = 'ZZUWH1' and (x->>'planned')::numeric = 16 and (x->>'backup')::numeric = 4), r::text);
+ perform pg_temp.chk('student-place-retire', 'the run-hours check of the PreReq start drawer is gone', to_regprocedure('public.prereq_run_hours(uuid[])') is null);
  perform pg_temp.chk('unit-week-hours', 'CoE: every unit starts Monday, ends Sunday, has its 20 h, and no class lies outside its dates',
   (select count(*) from public.intake_batch_units u where u.batch_id = bP and u.status <> 'cancelled') = 3
   and not exists (select 1 from public.intake_batch_units u where u.batch_id = bP and u.status <> 'cancelled'

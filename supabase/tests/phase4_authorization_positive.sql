@@ -1495,7 +1495,7 @@ reset role;
 -- Student timeline and attendance summary (migration 20261117081523): staff / SLIT administrators only.
 set local role authenticated;
 set local request.jwt.claims='{"sub":"33000000-0000-0000-0000-000000000001"}';
-select throws_ok($$select public.admin_student_timeline(gen_random_uuid())$$,'42501',null,'a portal user cannot read a student timeline');
+select ok(to_regprocedure('public.admin_student_timeline(uuid)') is null,'the old student timeline is retired (STUDENT-PLACE-RETIRE; student_timeline replaces it)');
 select throws_ok($$select public.lms_attendance_summary(null, gen_random_uuid())$$,'42501',null,'a portal user cannot read attendance summaries');
 reset role;
 -- Course completion (migration 20261117093847): only RTO Managers issue; only staff list.

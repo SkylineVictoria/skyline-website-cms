@@ -17,6 +17,7 @@ import {
 import { witnessLabel } from "@/lib/inductionPdf";
 import InductionDialog, { type InductionDevice } from "@/pages/agency/components/InductionDialog";
 import InductionTemplateDrawer from "@/components/shared/induction/InductionTemplateDrawer";
+import InductionDatesSection from "@/components/shared/induction/InductionDatesSection";
 
 const INPUT = "w-full rounded-md border border-background-300 bg-white px-2.5 py-1.5 text-sm";
 const LABEL = "mb-1 block text-xs font-medium text-foreground-600";
@@ -127,6 +128,7 @@ export default function InductionPanel({ applicationId, onChanged }: { applicati
           </div>
         </div> : null}
       </section>
+      {form.inducted || sub ? <InductionDatesSection applicationId={form.applicationId} /> : null}
       {device ? <InductionDialog applicationId={form.applicationId} device={device} onClose={() => { setDevice(null); void load(); onChanged?.(); }} onDone={() => { void load(); onChanged?.(); }} /> : null}
 
       {form.changeRequests.length ? <section className={CARD} data-testid="induction-change-requests">

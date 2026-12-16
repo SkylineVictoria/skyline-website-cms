@@ -3,7 +3,7 @@
 // migration 20261208160000_online_induction). The signed 4-page PDF is built here from the values the database returns, with the
 // letterhead of the offer letters (the shared document engine), one engine section per page, merged and numbered "PAGE n OF N".
 import { supabase } from "@/pages/admin/lib/supabase";
-import { buildInductionPdf, toBase64, type InductionContent, type InductionDetails, type InductionForm, type InductionInPerson, type InductionMedia, type InductionOffice, type InductionOshc, type InductionSession, type InductionStep } from "@/lib/inductionPdf";
+import { buildInductionPdf, toBase64, witnessLabel, type InductionContent, type InductionDetails, type InductionForm, type InductionInPerson, type InductionMedia, type InductionOffice, type InductionOshc, type InductionSession, type InductionStep } from "@/lib/inductionPdf";
 
 export * from "@/lib/inductionPdf";
 
@@ -123,4 +123,33 @@ export async function readOshcCertificate(applicationId: string, file: File): Pr
 
 export async function fileToInductionFile(file: File): Promise<InductionFile> {
   return { name: file.name.slice(0, 200), content: toBase64(new Uint8Array(await file.arrayBuffer())) };
+}
+
+/**
+ * INDUCTION-DATES (owner 2026-12-16): the dates on a student's induction (induction date, form signed on, health insurance start / expiry),
+ * their limits and the change log. An Admin changes one with a reason; when the student signed online, the form is rebuilt here with the new
+ * date and stored by the database as a new copy (earlier copies kept). The database checks every date again.
+ */
+export type InductionDateField = "inducted_on" | "signed_on" | "oshc_cover_start" | "oshc_expiry";
+export interface InductionDates {
+  canEdit: boolean; today: string; coeIssueDate: string | null; signedOnline: boolean; revision: number | null;
+  dates: { field: InductionDateField; label: string; value: string | null; min: string | null; max: string | null }[];
+  log: { field: InductionDateField; old: string | null; new: string; reason: string; by: string | null; at: string; revision: number | null }[];
+}
+export const inductionDates = (applicationId: string) => rpc<InductionDates>("induction_dates_get", { p_application: applicationId });
+export async function editInductionDate(applicationId: string, field: InductionDateField, value: string, reason: string): Promise<InductionDates> {
+  const form = await inductionForm(applicationId);
+  const sub = form.submission;
+  let pdf: { name: string; content: string } | null = null;
+  if (sub) {
+    const inducted = form.inducted;
+    const inPersonDate = field === "inducted_on" ? value : inducted?.on ?? null;
+    const inPerson = inducted?.witness && inPersonDate ? { campus: inducted.campus, room: inducted.room, witness: witnessLabel(inducted.witness, inducted.witnessRole), date: inPersonDate } : null;
+    const oshc = { ...form.oshc, ...(field === "oshc_cover_start" ? { start: value } : field === "oshc_expiry" ? { expiry: value } : {}) };
+    const bytes = await buildInductionPdf({ form, signedOn: field === "signed_on" ? value : sub.signedOn, signature: sub.signature, oshc,
+      media: { publications: sub.media.publicationsSigned, events: sub.media.eventsSigned },
+      office: { smsBy: sub.office.smsBy, smsOn: sub.office.smsOn, prismsBy: sub.office.prismsBy, prismsOn: sub.office.prismsOn, inPerson } });
+    pdf = { name: "induction.pdf", content: toBase64(bytes) };
+  }
+  return rpc<InductionDates>("induction_date_edit", { p_application: applicationId, p_field: field, p_value: value, p_reason: reason, p_pdf: pdf });
 }

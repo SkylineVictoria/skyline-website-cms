@@ -89,6 +89,9 @@ const small = (text: string) => `<span style="font-size:8.5pt">${text}</span>`;
 const cell = (html: string, style = "") => `<td style="border:0.75pt solid #000000;padding:3pt 4pt;vertical-align:middle;${style}">${html}</td>`;
 const ORANGE = "#f28c38", RED = "#e00000", PALE = "#eef4fc";
 const sig = (png: string | null, h = 28) => (png ? `<img src="${png}" style="height:${h}px">` : "");
+/** PDF-CHECKBOXES (2026-12-16): a ticked / an empty box. The document engine draws these characters as the shared vector box
+ *  (supabase/functions/_shared/pdf-checkbox.ts), never as font glyphs (the earlier "[X]" / "[  ]" text looked wrong). */
+export const TICKED = "☑", EMPTY = "☐";
 
 export interface InductionPdfInput {
   form: Pick<InductionForm, "template" | "letterValues" | "details" | "initials" | "domestic">;
@@ -113,7 +116,7 @@ export function inductionPages(input: InductionPdfInput): string[] {
   ].join("");
   const topicRows = c.topics.map((t) => {
     const label = `${t.link ? `<a href="${esc(t.link)}">${esc(t.label)}</a>` : `<strong>${esc(t.label)}</strong>`}${(t.details ?? []).map((x) => `<br>${small(`→ ${esc(x)}`)}`).join("")}`;
-    return `<tr>${cell(label, "width:62%")}${cell("Yes", "width:11%;text-align:center")}${cell("", "width:11%")}${cell(esc(input.form.initials), "width:16%;text-align:center")}</tr>`;
+    return `<tr>${cell(label, "width:62%")}${cell(TICKED, "width:11%;text-align:center")}${cell(EMPTY, "width:11%;text-align:center")}${cell(esc(input.form.initials), "width:16%;text-align:center")}</tr>`;
   }).join("");
   const head = (text: string, style = "") => `<td style="border:0.75pt solid #000000;padding:3pt 4pt;background-color:${ORANGE};${style}"><strong>${text}</strong></td>`;
   const page2 = [
@@ -121,7 +124,7 @@ export function inductionPages(input: InductionPdfInput): string[] {
     p(`<strong>Student full name:</strong> ${esc(d.fullName)}`), p(`<strong>Student ID:</strong> ${esc(d.studentId)}`),
     p(`<strong>Email:</strong> ${esc(d.email)}&nbsp;&nbsp;&nbsp;&nbsp;<strong>Mobile:</strong> ${esc(d.mobile)}`), p(`<strong>Course:</strong> ${esc(d.course)}`),
     `<table style="width:100%;border:0.75pt solid #000000"><tr>${head("Information topic")}${head("Yes", "text-align:center")}${head("No", "text-align:center")}${head("Student initial", "text-align:center")}</tr>${topicRows}</table>`,
-    p(`[X] ${esc(c.checklistConfirm)}`),
+    p(`${TICKED} ${esc(c.checklistConfirm)}`),
     `<h4>DECLARATION</h4>`, p(esc(c.checklistDeclaration)),
     p(`<strong>Signature:</strong> ${sigImg}&nbsp;&nbsp;&nbsp;&nbsp;<strong>Date:</strong> ${date}`),
   ].join("");
@@ -148,7 +151,8 @@ export function inductionPages(input: InductionPdfInput): string[] {
     `</table>`,
   ].join("");
   const consented = input.media.publications || input.media.events;
-  const box = (on: boolean) => (on ? "[X] Yes, I consent" : "[  ] No");
+  // PDF-CHECKBOXES: the Yes / No choice as two boxes, the chosen one ticked (drawn as lines by the document engine)
+  const box = (on: boolean) => `${on ? TICKED : EMPTY} Yes, I consent&nbsp;&nbsp;&nbsp;${on ? EMPTY : TICKED} No`;
   const page4 = [
     `<h3 style="text-align:center">${esc(c.mediaFormTitle)}</h3>`,
     p(`<strong><u>${esc(c.cctvTitle)}</u></strong>`, "text-align:center"),

@@ -8,6 +8,7 @@
  *    last page of its task, each answer starting with its question number and text. The SLIT design keeps its continued pages.
  */
 import { PDFDocument, StandardFonts, rgb, type PDFFont, type PDFPage } from "pdf-lib";
+import { drawCheckbox, drawTickMark } from "../../pdfCheckbox";
 import { questionName, type PdfTemplate, type TemplateField } from "./model";
 import { fitChain, questionInputs, wrap, LINE_HEIGHT, FIT_PADDING } from "./student";
 import type { StampValue } from "./output";
@@ -180,7 +181,8 @@ export async function stampPdf(original: Uint8Array, t: PdfTemplate, values: Map
 export function drawBox(page: PDFPage, b: { x: number; y: number; w: number; h: number }): boolean {
   const s = Math.min(b.w, b.h);
   if (s < 4 || s > 16 || b.w / b.h > 1.7 || b.h / b.w > 1.7) return false;
-  page.drawRectangle({ x: b.x, y: b.y + (b.h - s) / 2, width: s, height: s, color: rgb(1, 1, 1), borderColor: rgb(0.35, 0.35, 0.38), borderWidth: 0.7 });
+  // PDF-CHECKBOXES: the shared box (src/lib/pdfCheckbox.ts), the same in every PDF
+  drawCheckbox(page, { x: b.x, y: b.y + (b.h - s) / 2, size: s, checked: false });
   return true;
 }
 
@@ -214,11 +216,9 @@ export async function stampOfficeUse(bytes: Uint8Array, fields: OfficeField[], v
 }
 
 function drawTick(page: PDFPage, b: { x: number; y: number; w: number; h: number }, color: ReturnType<typeof rgb>) {
+  // the shared tick, centred in the field (a round radio field keeps its own circle)
   const s = Math.min(b.w, b.h);
-  const cx = b.x + b.w / 2, cy = b.y + b.h / 2;
-  const p1 = { x: cx - s * 0.32, y: cy }, p2 = { x: cx - s * 0.08, y: cy - s * 0.28 }, p3 = { x: cx + s * 0.38, y: cy + s * 0.34 };
-  page.drawLine({ start: p1, end: p2, thickness: Math.max(1, s * 0.12), color });
-  page.drawLine({ start: p2, end: p3, thickness: Math.max(1, s * 0.12), color });
+  drawTickMark(page, { x: b.x + (b.w - s) / 2, y: b.y + (b.h - s) / 2, size: s, color });
 }
 
 function isWholePng(b: Uint8Array): boolean {

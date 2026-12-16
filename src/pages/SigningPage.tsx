@@ -11,6 +11,7 @@ import LegacySignPage from "@/components/signing/LegacySignPage";
 import F04Wizard, { F04Done } from "@/components/signing/F04Wizard";
 import SigningDone, { type NextStep } from "@/components/signing/SigningDone";
 import { formatSignedAt } from "@/lib/signedTime";
+import InitialPayStep from "@/components/finance/InitialPayStep";
 import { fieldGroup, formatMoney, isAutoField, paymentsAction, RECIPIENT_STATE, signingAction, signingDownloadUrl, signWithRetry, type OfferSigningState, type PaymentView, type SigningView } from "@/lib/signingApi";
 const AUTO_TITLE = "Filled automatically when you sign";
 import { initialsOf } from "../../supabase/functions/_shared/signing";
@@ -223,6 +224,8 @@ export default function SigningPage() {
   // confirmed it, and drop ?payment= from the address. The server records the deposit during these calls; nothing is set from here.
   useEffect(() => {
     if (!paymentReturn || !token || returnHandled.current) return;
+    // OFFER-SIGN-PAY: a return from the initial fees checkout carries its paymentId; InitialPayStep confirms it.
+    if (new URLSearchParams(window.location.search).has("paymentId")) return;
     returnHandled.current = true;
     if (paymentReturn !== "success") {
       if (paymentReturn === "cancelled") setPayNote({ tone: "warn", text: "Payment cancelled. You can pay when you are ready." });
@@ -273,6 +276,9 @@ export default function SigningPage() {
   const offer = view?.offer ?? null;
   const offerState: OfferSigningState | null = pay?.offer?.offer ? pay.offer : null;
   const coeLabel = offerState?.coeLabel === "VoE" ? "VoE" : "CoE";
+  /** OFFER-SIGN-PAY: the initial fees step once the offer is signed (null before, or when there are none). */
+  const initial = offerState?.initialFees ?? null;
+  const initialOwing = !!initial && initial.balanceCents > 0 && !initial.closed;
   /** A live payment on this document: the initial deposit on an offer letter. */
   const hasPayment = !!pay?.required && !!pay.payment;
   const paid = pay?.payment?.status === "paid" || !!offerState?.depositPaidAt;
@@ -315,6 +321,12 @@ export default function SigningPage() {
   /** The steps at the top. An offer: Review & sign, Accepted, then Pay deposit when the letter asks for one. Other documents: sign (and pay), then Complete. */
   const steps = useMemo(() => {
     const deposit = !!offer && (hasPayment || !!offerState?.hasPayment);
+    // OFFER-SIGN-PAY (client 2026-12-16): sign, then pay the initial fees on the same page.
+    if (offer && !deposit) {
+      const list = ["Review & sign", "Pay initial fees"];
+      const owing = !initial || (initial.balanceCents > 0 && !initial.closed);
+      return { list, current: !complete ? 0 : owing ? 1 : list.length };
+    }
     if (offer) {
       const list = ["Review & sign", "Accepted", ...(deposit ? ["Pay deposit"] : [])];
       const current = !complete ? 0 : !accepted ? 1 : deposit && !paid ? 2 : list.length;
@@ -327,7 +339,7 @@ export default function SigningPage() {
     const finished = signDone && (!payStep || payDone);
     const current = list[0] === "Pay" ? (!payDone ? 0 : !signDone ? 1 : 2) : (!signDone ? 0 : payStep && !payDone ? 1 : list.length - 1);
     return { list, current: finished ? list.length : current };
-  }, [offer, hasPayment, offerState?.hasPayment, complete, accepted, paid, pay?.payment?.timing, mine]);
+  }, [offer, hasPayment, offerState?.hasPayment, complete, accepted, paid, pay?.payment?.timing, mine, initial]);
 
   const sign = async () => {
     if (!view || busy || !ready) return;
@@ -369,8 +381,8 @@ export default function SigningPage() {
   // "What happens next" after signing: the offer letter (deposit, then the CoE / VoE) and the referee check; other documents need nothing more.
   const offerSteps: NextStep[] = [["ri-mail-check-line", "Our admissions team has your signed letter"],
     ...(hasPayment ? [[paid ? "ri-checkbox-circle-line" : "ri-bank-card-line", paid ? "Your initial deposit is paid" : `Pay your ${depositLabel} initial deposit below`] as NextStep] : []),
-    // INITIAL-FEES (owner 2026-12-11): signing takes no payment; the initial fees are emailed with their pay link (and show in the portal).
-    ...(!hasPayment && !paid && offerState?.paymentAmountCents ? [["ri-bank-card-line", `We email your initial fees (${depositLabel}) with a link to pay them`] as NextStep] : []),
+    // OFFER-SIGN-PAY (client 2026-12-16): the initial fees are paid on this page, right after signing.
+    ...(initial ? [[initialOwing ? "ri-bank-card-line" : "ri-checkbox-circle-line", initialOwing ? "Pay your initial fees on this page" : "Initial payment done"] as NextStep] : []),
     ["ri-file-shield-2-line", `We issue your ${coeLabel} and email it to you`]];
   const refereeSteps: NextStep[] = [["ri-mail-check-line", "SLIT has your reference"], ["ri-search-eye-line", "SLIT reviews the agent's application"], ["ri-checkbox-circle-line", "Nothing more is needed from you"]];
   return <main className={`min-h-screen bg-background-100 font-body text-foreground-900 ${hasBottomBar ? "pb-28" : "pb-10"} sm:pb-12`}>
@@ -388,7 +400,7 @@ export default function SigningPage() {
 
     <div className="mx-auto max-w-4xl space-y-4 px-4 pt-5 sm:pt-6">
       {!(f04 && !error) && <section className={card}>
-        <h1 className="break-words font-heading text-xl font-bold text-foreground-950 sm:text-2xl">{offer ? (paymentPage ? (paid || !hasPayment ? "Your offer is accepted" : "Pay your initial deposit") : "Review and sign your offer") : view?.title ?? "Your document"}</h1>
+        <h1 className="break-words font-heading text-xl font-bold text-foreground-950 sm:text-2xl">{offer ? (paymentPage ? (initialOwing ? "Pay your initial fees" : paid || !hasPayment ? "Your offer is accepted" : "Pay your initial deposit") : "Review and sign your offer") : view?.title ?? "Your document"}</h1>
         {offer ? <dl className="mt-3 grid gap-3 rounded-lg border border-background-200 bg-background-50 p-3 text-sm sm:grid-cols-3" data-testid="offer-summary">
           <div className="min-w-0"><dt className="text-xs font-medium uppercase tracking-wide text-foreground-500">Student</dt><dd className="truncate font-medium text-foreground-900">{offer.studentName}</dd></div>
           <div className="min-w-0"><dt className="text-xs font-medium uppercase tracking-wide text-foreground-500">Application</dt><dd className="truncate font-medium text-foreground-900">{offer.applicationReference}</dd></div>
@@ -404,9 +416,10 @@ export default function SigningPage() {
         : <F04Done view={view} justSigned={justSigned} fetchUrl={freshUrl} />) : view ? <>
         {paymentPage ? <>
           {/* OFFER-DEPOSIT: the same link after signing: "Offer accepted", what happens next, the signed copy, then the deposit to pay (or paid). The letter itself is not shown again. */}
+          {initial?.payToken && initialOwing ? <InitialPayStep token={initial.payToken} showPayLater onChanged={() => void loadPay()} /> : null}
           <section className={card} data-accepted="true">
             <SigningDone testId={justSigned ? "offer-signed" : "offer-already-signed"} message={justSigned ? "Thank you. Your offer is accepted." : "Your offer is accepted."}
-              note={hasPayment && !paid ? `Your initial deposit of ${depositLabel} is still to be paid; you can pay it below.` : "A copy of your signed letter is emailed to you."}
+              note={hasPayment && !paid ? `Your initial deposit of ${depositLabel} is still to be paid; you can pay it below.` : initial && !initialOwing && initial.billedCents > 0 ? "Offer signed · Initial payment done. A copy of your signed letter is emailed to you." : "A copy of your signed letter is emailed to you."}
               signedAt={view.signedAt} steps={offerSteps} fetchUrl={freshUrl} downloadLabel="Download signed copy" />
           </section>
           {pay?.required && pay.payment && <div ref={paymentCard}><PaymentCard pay={pay} note={payNote} busy={paying} showPay={showPay} afterSigning polling={polling} coeLabel={coeLabel} onPay={() => void payNow()} /></div>}

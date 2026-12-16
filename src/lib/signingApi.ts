@@ -39,6 +39,9 @@ export interface OfferSigningState {
   paymentAmountCents?: number | null; paymentCurrency?: string; paymentRequired?: boolean; hasPayment?: boolean; mismatch?: boolean; applicationStatus?: string;
   /** "CoE", or "VoE" when the chosen intake's study load is voe (the wording after the deposit is paid). */
   coeLabel?: string;
+  /** OFFER-SIGN-PAY (client 2026-12-16): once signed, step 2 "Pay your initial fees": the amounts due now (from the database) and the pay token. */
+  initialFees?: { payToken: string; state: "none" | "due" | "partial" | "paid"; billedCents: number; paidCents: number; balanceCents: number;
+    dueNowCents: number; pendingAfterCents: number; restDueDate: string | null; closed: boolean } | null;
 }
 /** What the `payments` function tells a link holder (status / checkout / confirm) and an administrator (refresh). */
 export interface PaymentView {

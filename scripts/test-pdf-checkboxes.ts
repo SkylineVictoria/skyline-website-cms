@@ -1,0 +1,225 @@
+// PDF-CHECKBOXES (2026-12-16): every PDF generator draws its tick boxes and Yes / No choices with the ONE shared vector helper
+// (supabase/functions/_shared/pdf-checkbox.ts, re-exported by src/lib/pdfCheckbox.ts): a square of lines, a tick of two lines inside it,
+// never a "☐" / "☑" / "☒" / "✓" glyph, "[X]" text or a "?" fallback. Each case renders a PDF offline, then reads the saved file's
+// content streams back (a small operator interpreter: q / Q / cm, m / l / h / re and the paint operators) and checks the geometry.
+import assert from "node:assert/strict";
+import test from "node:test";
+import path from "node:path";
+import { createJiti } from "jiti";
+
+const load = createJiti(import.meta.url, { alias: { "@": path.resolve("src") } });
+const lib = await load.import<typeof import("pdf-lib")>("pdf-lib");
+const { PDFDocument, PDFArray, PDFRawStream, StandardFonts, decodePDFRawStream } = lib;
+const helper = await load.import<typeof import("../src/lib/pdfCheckbox.ts")>("../src/lib/pdfCheckbox.ts");
+const stamp = await load.import<typeof import("../src/lib/assessment/pdfTemplate/stamp.ts")>("../src/lib/assessment/pdfTemplate/stamp.ts");
+const docPdf = await load.import<typeof import("../supabase/functions/_shared/document-pdf.ts")>("../supabase/functions/_shared/document-pdf.ts");
+const layout = await load.import<typeof import("../supabase/functions/_shared/notification/pdf-layout.ts")>("../supabase/functions/_shared/notification/pdf-layout.ts");
+const signing = await load.import<typeof import("../supabase/functions/_shared/signing-pdf.ts")>("../supabase/functions/_shared/signing-pdf.ts");
+const appForm = await load.import<typeof import("../supabase/functions/_shared/notification/application-form.ts")>("../supabase/functions/_shared/notification/application-form.ts");
+const induction = await load.import<typeof import("../src/lib/inductionPdf.ts")>("../src/lib/inductionPdf.ts");
+
+/* ------------------------------------------------------------- what pdf-lib was asked to print as text */
+const texts: string[] = [];
+const proto = lib.PDFPage.prototype as unknown as { drawText: (text: string, ...rest: unknown[]) => void };
+const original = proto.drawText;
+proto.drawText = function (text: string, ...rest: unknown[]) { texts.push(text); return original.call(this, text, ...rest); };
+const GLYPHS = /[☐☑☒✓✔✗✘□■]/;
+function assertNoGlyphText(from: number) {
+  const drawn = texts.slice(from);
+  for (const t of drawn) {
+    assert.ok(!GLYPHS.test(t), `a box was printed as a character: ${JSON.stringify(t)}`);
+    assert.ok(!t.includes("?"), `a "?" fallback was printed: ${JSON.stringify(t)}`);
+    assert.ok(!/\[\s*[xX]?\s*\]/.test(t), `a box was printed as "[X]" text: ${JSON.stringify(t)}`);
+  }
+}
+
+/* ------------------------------------------------------------- content stream geometry */
+interface Sq { page: number; x: number; y: number; w: number; h: number }
+interface Seg { page: number; x1: number; y1: number; x2: number; y2: number }
+type M = [number, number, number, number, number, number];
+const mul = (m: M, n: M): M => [m[0] * n[0] + m[1] * n[2], m[0] * n[1] + m[1] * n[3], m[2] * n[0] + m[3] * n[2], m[2] * n[1] + m[3] * n[3], m[4] * n[0] + m[5] * n[2] + n[4], m[4] * n[1] + m[5] * n[3] + n[5]];
+const apply = (m: M, x: number, y: number) => ({ x: m[0] * x + m[2] * y + m[4], y: m[1] * x + m[3] * y + m[5] });
+
+function tokens(src: string): string[] {
+  const out: string[] = []; let i = 0;
+  while (i < src.length) {
+    const c = src[i];
+    if (/\s/.test(c)) { i++; continue; }
+    if (c === "%") { while (i < src.length && src[i] !== "\n" && src[i] !== "\r") i++; continue; }
+    if (c === "(") { let depth = 0, j = i; for (; j < src.length; j++) { if (src[j] === "\\") { j++; continue; } if (src[j] === "(") depth++; else if (src[j] === ")" && --depth === 0) break; } out.push(src.slice(i, j + 1)); i = j + 1; continue; }
+    if (c === "<" && src[i + 1] === "<") { out.push("<<"); i += 2; continue; }
+    if (c === ">" && src[i + 1] === ">") { out.push(">>"); i += 2; continue; }
+    if (c === "<") { const j = src.indexOf(">", i); out.push(src.slice(i, j + 1)); i = j + 1; continue; }
+    if (c === "[" || c === "]" || c === "{" || c === "}") { out.push(c); i++; continue; }
+    let j = i + 1; while (j < src.length && !/[\s()<>[\]{}/%]/.test(src[j])) j++;
+    out.push(src.slice(i, j)); i = j;
+  }
+  return out;
+}
+
+async function geometry(bytes: Uint8Array): Promise<{ squares: Sq[]; lines: Seg[] }> {
+  const doc = await PDFDocument.load(bytes);
+  const squares: Sq[] = [], lines: Seg[] = [];
+  doc.getPages().forEach((page, index) => {
+    const contents = page.node.Contents();
+    const streams = contents instanceof PDFArray ? contents.asArray().map((r) => doc.context.lookup(r)) : [contents];
+    const src = streams.map((s) => (s instanceof PDFRawStream ? new TextDecoder("latin1").decode(decodePDFRawStream(s).decode()) : "")).join("\n");
+    let ctm: M = [1, 0, 0, 1, 0, 0]; const stack: M[] = [];
+    let path: { x: number; y: number }[][] = []; let ops: string[] = [];
+    for (const t of tokens(src)) {
+      if (/^[-+.\d]/.test(t) || t.startsWith("/") || t.startsWith("(") || t.startsWith("<") || t === "[" || t === "]") { ops.push(t); continue; }
+      const n = ops.map(Number);
+      switch (t) {
+        case "q": stack.push(ctm); break;
+        case "Q": ctm = stack.pop() ?? [1, 0, 0, 1, 0, 0]; break;
+        case "cm": ctm = mul(n.slice(-6) as M, ctm); break;
+        case "m": path.push([apply(ctm, n[0], n[1])]); break;
+        case "l": path[path.length - 1]?.push(apply(ctm, n[0], n[1])); break;
+        case "re": { const [x, y, w, h] = n; path.push([apply(ctm, x, y), apply(ctm, x, y + h), apply(ctm, x + w, y + h), apply(ctm, x + w, y)]); break; }
+        case "S": case "s": case "B": case "B*": case "b": case "b*": case "f": case "F": case "f*": {
+          for (const p of path) {
+            if (p.length === 2) lines.push({ page: index + 1, x1: p[0].x, y1: p[0].y, x2: p[1].x, y2: p[1].y });
+            else if (p.length >= 4) {
+              const xs = p.map((v) => v.x), ys = p.map((v) => v.y);
+              const x = Math.min(...xs), y = Math.min(...ys), w = Math.max(...xs) - x, h = Math.max(...ys) - y;
+              if (w > 0 && Math.abs(w - h) < 0.01) squares.push({ page: index + 1, x, y, w, h });
+            }
+          }
+          path = []; break;
+        }
+        case "n": path = []; break;
+      }
+      ops = [];
+    }
+  });
+  return { squares, lines };
+}
+const inside = (l: Seg, s: Sq) => l.page === s.page && [l.x1, l.x2].every((x) => x >= s.x - 0.01 && x <= s.x + s.w + 0.01) && [l.y1, l.y2].every((y) => y >= s.y - 0.01 && y <= s.y + s.h + 0.01);
+const ticksIn = (g: { lines: Seg[] }, s: Sq) => g.lines.filter((l) => inside(l, s)).length;
+/** The small squares (tick boxes, not table cells), in reading order. */
+const boxes = (g: { squares: Sq[] }) => g.squares.filter((s) => s.w < 16).sort((a, b) => a.page - b.page || b.y - a.y || a.x - b.x);
+const near = (a: number, b: number, tol = 0.05) => Math.abs(a - b) <= tol;
+
+/* ------------------------------------------------------------- the cases */
+test("helper: drawCheckbox draws a square at the given corner; the checked one has the two tick lines inside it, the empty one none", async () => {
+  const doc = await PDFDocument.create(); const page = doc.addPage([595.28, 841.89]);
+  const from = texts.length;
+  helper.drawCheckbox(page, { x: 100, y: 700, size: 10, checked: true });
+  helper.drawCheckbox(page, { x: 200, y: 700, size: 10, checked: false });
+  const g = await geometry(await doc.save());
+  const [on, off] = boxes(g);
+  assert.ok(on && near(on.x, 100) && near(on.y, 700) && near(on.w, 10), `checked square at (100, 700) size 10, got ${JSON.stringify(on)}`);
+  assert.ok(off && near(off.x, 200) && near(off.y, 700) && near(off.w, 10), `empty square at (200, 700) size 10, got ${JSON.stringify(off)}`);
+  assert.equal(ticksIn(g, on), 2);
+  assert.equal(ticksIn(g, off), 0);
+  assert.equal(g.lines.length, 2, "no line outside the boxes");
+  assertNoGlyphText(from);
+});
+
+test("helper: drawYesNo prints Yes / No as text with a box each on the baseline, only the chosen one ticked", async () => {
+  for (const value of [true, false, null] as const) {
+    const doc = await PDFDocument.create(); const page = doc.addPage([595.28, 841.89]); const font = await doc.embedFont(StandardFonts.Helvetica);
+    const from = texts.length;
+    helper.drawYesNo(page, { x: 72, y: 600, value, font, fontSize: 10 });
+    const g = await geometry(await doc.save());
+    const [yes, no] = boxes(g);
+    assert.ok(yes && no && yes.x < no.x, "two boxes, Yes first");
+    for (const b of [yes, no]) assert.ok(b.y < 600 && b.y + b.h > 600 && b.y + b.h <= 600 + 10 * 0.75, "box sits on the baseline, below the cap height");
+    assert.equal(ticksIn(g, yes), value === true ? 2 : 0, `Yes ticked when ${value}`);
+    assert.equal(ticksIn(g, no), value === false ? 2 : 0, `No ticked when ${value}`);
+    assert.deepEqual(texts.slice(from), ["Yes", "No"]);
+  }
+});
+
+test("assessment workbook (stamp.ts): drawBox is the shared empty box; office-use ticks are box + tick in their field", async () => {
+  const doc = await PDFDocument.create(); const page = doc.addPage([595.28, 841.89]);
+  assert.equal(stamp.drawBox(page, { x: 300, y: 400, w: 9, h: 9 }), true);
+  const g1 = await geometry(await doc.save());
+  const [box] = boxes(g1);
+  assert.ok(box && near(box.x, 300) && near(box.y, 400) && near(box.w, 9));
+  assert.equal(ticksIn(g1, box), 0);
+  const from = texts.length;
+  const out = await stamp.stampOfficeUse(await doc.save(), [{ id: "t", page: 1, x: 100 / 595.28, y: (841.89 - 510) / 841.89, w: 10 / 595.28, h: 10 / 841.89, key: "initial_tick" }], { initials: "AB", date: "16/12/2026" });
+  const g2 = await geometry(out.bytes);
+  const ticked = boxes(g2).find((s) => near(s.x, 100, 0.1) && near(s.y, 500, 0.1));
+  assert.ok(ticked, "the office-use tick box is in its field");
+  assert.equal(ticksIn(g2, ticked!), 2);
+  assertNoGlyphText(from);
+});
+
+test("document engine (letters, offer letter, induction, application form): ☑ / ☐ / ☒ become vector boxes, never glyphs", async () => {
+  const from = texts.length;
+  const r = await docPdf.buildDocumentPdf({ title: "t", body: "<p>☑ Offer ACCEPTED</p><p>☐ Offer DECLINED</p><p>☒ Withdrawn</p><p>Done ✓</p>", values: {}, brackets: false, images: {} });
+  assert.equal(r.unsupported, null);
+  assert.deepEqual(r.boxes.map((b) => b.shape), ["box-tick", "box", "box-cross"]);
+  const g = await geometry(r.bytes);
+  const sq = (b: (typeof r.boxes)[number]) => ({ page: b.page, x: b.x * docPdf.DOC_PAGE_W, y: docPdf.DOC_PAGE_H - (b.y + b.h) * docPdf.DOC_PAGE_H, w: b.w * docPdf.DOC_PAGE_W, h: b.h * docPdf.DOC_PAGE_H });
+  for (const b of r.boxes) {
+    const s = sq(b);
+    assert.ok(g.squares.some((q) => q.page === s.page && near(q.x, s.x) && near(q.y, s.y) && near(q.w, s.w)), `a square is drawn where the ${b.shape} is placed`);
+    assert.equal(ticksIn(g, s), b.shape === "box" ? 0 : 2, `${b.shape} lines inside its square`);
+  }
+  assertNoGlyphText(from);
+});
+
+test("application PDF (pdf-layout.ts check paragraphs): a ticked choice is the shared box with the tick inside, on the text line", async () => {
+  const writer = await layout.PdfWriter.create("Application", { primary: [0.92, 0.4, 0.1], tint: [0.99, 0.94, 0.92] });
+  const from = texts.length;
+  writer.section("Consent", [{ label: "Terms", paras: [{ spans: [{ text: "I agree to the terms" }], check: true }] }]);
+  const g = await geometry(await writer.save());
+  const ticked = boxes(g).filter((s) => ticksIn(g, s) === 2);
+  assert.equal(ticked.length, 1, "one ticked box");
+  assertNoGlyphText(from);
+});
+
+test("signed documents (signing-pdf.ts): a ticked checkbox field gets the shared tick inside its box; an unticked one nothing", async () => {
+  const blank = await PDFDocument.create(); blank.addPage([595.28, 841.89]);
+  const original = await blank.save();
+  const field = (value: string, x: number) => ({ recipient_id: null, type: "checkbox", page: 1, x: x / 595.28, y: (841.89 - 310) / 841.89, w: 10 / 595.28, h: 10 / 841.89, value, done: true });
+  const out = await signing.stampDocument(original, { reference: "T-1", title: "Test", fields: [field("true", 100), field("false", 200)], recipients: [] });
+  const g = await geometry(out);
+  assert.equal(ticksIn(g, { page: 1, x: 100, y: 300, w: 10, h: 10 }), 2);
+  assert.equal(ticksIn(g, { page: 1, x: 200, y: 300, w: 10, h: 10 }), 0);
+});
+
+test("application form template: answers and declarations print the shared ticked box (no \"X\" cell, no \"Yes:\" prefix)", async () => {
+  const data = appForm.sampleApplicationFormData();
+  const body = appForm.declarationsHtml(data.signed);
+  assert.ok(!/<strong>X<\/strong>/.test(body) && body.includes("☑"));
+  const from = texts.length;
+  const bytes = await appForm.buildApplicationFormPdf(appForm.DEFAULT_APPLICATION_FORM_TEMPLATE, data);
+  const g = await geometry(bytes);
+  const ticked = boxes(g).filter((s) => ticksIn(g, s) === 2);
+  assert.ok(ticked.length >= data.signed!.declarations.length, `a ticked box per declaration (${ticked.length})`);
+  assertNoGlyphText(from);
+  assert.ok(!texts.slice(from).some((t) => t.trim() === "X" || t.startsWith("Yes: ")));
+});
+
+test("induction PDF: the checklist's Yes / No columns, the confirmation and the media consent Yes / No are vector boxes", async () => {
+  const content = {
+    instructionTitle: "Induction", afterSteps: [], importantInfo: [], checklistTitle: "Checklist",
+    topics: [{ key: "a", label: "Campus tour" }, { key: "b", label: "Policies" }], checklistConfirm: "I confirm", checklistDeclaration: "Declared",
+    enrolmentTitle: "Enrolment", enrolmentDeclaration: "True", mediaFormTitle: "Media", cctvTitle: "CCTV", cctvIntro: "Intro", cctvPoints: [], cctvStatement: "Statement",
+    consentTitle: "Consent", consentIntro: "Intro", consentChoices: [{ key: "publications" as const, label: "Publications" }, { key: "events" as const, label: "Events" }], consentNote: "", consentWithdrawal: "Withdraw", footerLabel: "INDUCTION",
+  };
+  const pages = induction.inductionPages({
+    form: { template: { version: 1, content, headerHtml: null, footerHtml: null }, letterValues: {}, details: induction.SAMPLE_DETAILS, initials: "SS", domestic: false },
+    signedOn: "2026-12-16", signature: "", oshc: { provider: null, policyNumber: null, expiry: null }, media: { publications: true, events: false },
+  });
+  for (const html of pages) assert.ok(!/\[\s*X?\s*\]/.test(html), "no [X] / [  ] text boxes");
+  const from = texts.length;
+  const shapes: string[] = [];
+  for (const body of [pages[1], pages[3]]) {
+    const r = await docPdf.buildDocumentPdf({ title: "Induction", body, values: {}, brackets: false, images: {} });
+    assert.equal(r.unsupported, null);
+    const g = await geometry(r.bytes);
+    for (const b of r.boxes) {
+      const s = { page: b.page, x: b.x * docPdf.DOC_PAGE_W, y: docPdf.DOC_PAGE_H - (b.y + b.h) * docPdf.DOC_PAGE_H, w: b.w * docPdf.DOC_PAGE_W, h: b.h * docPdf.DOC_PAGE_H };
+      assert.equal(ticksIn(g, s), b.shape === "box-tick" ? 2 : 0);
+      shapes.push(b.shape);
+    }
+  }
+  // checklist: per topic Yes ticked + No empty, then the confirmation; consent: publications Yes ticked / No empty, events Yes empty / No ticked
+  assert.deepEqual(shapes, ["box-tick", "box", "box-tick", "box", "box-tick", "box-tick", "box", "box", "box-tick"]);
+  assertNoGlyphText(from);
+});

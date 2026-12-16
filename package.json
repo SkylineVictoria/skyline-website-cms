@@ -25,7 +25,8 @@
     "test:holiday-import": "jiti scripts/test-holiday-import.ts",
     "test:assessment-registry": "jiti scripts/test-assessment-registry.ts",
     "test:induction-session": "jiti scripts/test-induction-session.ts",
-    "test:student-payments": "jiti scripts/test-student-payments.ts"
+    "test:student-payments": "jiti scripts/test-student-payments.ts",
+    "test:pdf-checkboxes": "jiti scripts/test-pdf-checkboxes.ts"
   },
   "dependencies": {
     "@supabase/supabase-js": "2.57.4",

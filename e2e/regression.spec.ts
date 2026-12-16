@@ -2224,17 +2224,36 @@ test("offer signing: the SLIT letter is emailed to the student with a personal l
   // Offer accepted through the applicant's path; the signed letter and certificate on the application; staff and the agent are told.
   expect(sql(`select status from public.enrollment_applications where id = '${id}'`)).toBe("offer_accepted");
   expect(sql(`select accepted_via || '|' || coalesce(prepaid_more, '-') || '|' || (signed_content is not null)::text || '|' || (certificate_content is not null)::text || '|' || (signed_sha256 = encode(sha256(signed_content), 'hex'))::text from public.enrollment_offer_letters where application_id = '${id}'`)).toBe("signing|-|true|true|true");
-  // INITIAL-FEES (owner 2026-12-11): signing took no payment; the course's initial fees are an unpaid invoice on the application, with no
-  // payment (no Stripe session) until the link is used, and one email to the student with the permanent pay link.
+  // OFFER-SIGN-PAY (client 2026-12-16): signing is never held back by payment; right after it the same page shows step 2 "Pay your initial
+  // fees" with the full initial fees (set by the server, no amount to choose) and Pay later. No email on signing.
   await expect(visitor.getByTestId("pay-now")).toHaveCount(0);
+  const step = visitor.getByTestId("pay-step");
+  await expect(step).toBeVisible({ timeout: 30_000 });
+  await expect(step.getByTestId("pay-step-now")).toHaveText("$750.00");
+  await expect(step.getByTestId("pay-step-after")).toHaveCount(0);
+  await expect(step.getByTestId("pay-step-pay")).toHaveText(/Pay \$750\.00/);
+  await expect(step.getByTestId("pay-step-later")).toBeVisible();
+  await expect(visitor.getByTestId("signing-steps")).toContainText("Pay initial fees");
+  await shot(visitor, "offer-sign-pay-step");
   expect(sql(`select count(*) from public.payments p join public.enrollment_offer_letters l on p.subject_type = 'sign_request' and p.subject_id = l.signing_request_id where l.application_id = '${id}' and p.status <> 'canceled'`)).toBe("0");
   expect(sql(`select sum(total_cents) || '|' || sum(balance_cents) || '|' || count(*) from public.student_invoices where application_id = '${id}' and initial_fee`), "the course is stored by slug: resolved like the letter (20261211250000)").toBe("75000|75000|1");
   expect(sql(`select count(*) from public.payments where application_id = '${id}'`)).toBe("0");
-  await expect.poll(async () => { await runNotificationWorker(); return (await hrMails(student)).filter((m) => /^Your initial fees: \$750\.00/.test(m.subject)).length; }, { timeout: 30_000 }).toBe(1);
-  const feesMail = (await hrMails(student)).find((m) => /^Your initial fees/.test(m.subject))!;
-  const payPath = feesMail.text.match(/\/pay\/[a-f0-9]{48}/)?.[0] ?? "";
-  expect(payPath, "the permanent pay link").not.toBe("");
-  // (the pay link page and the staff Initial fees card: the test "initial fees: ..." below)
+  await runNotificationWorker();
+  expect((await hrMails(student)).filter((m) => /initial fees|payment pending/i.test(m.subject)).length, "no payment email on signing").toBe(0);
+  // Signed but not paid: exactly one "Offer letter signed – payment pending" email (after finance.initial_fee_pending_email_minutes), whose
+  // personal link opens the same page straight at step 2.
+  sql(`update public.enrollment_offer_letters set accepted_at = now() - interval '2 hours' where application_id = '${id}'`);
+  sql(`select public.initial_fees_pending_tick()`); sql(`select public.initial_fees_pending_tick()`);
+  await expect.poll(async () => { await runNotificationWorker(); return (await hrMails(student)).filter((m) => /^Offer letter signed – payment pending/.test(m.subject)).length; }, { timeout: 30_000 }).toBe(1);
+  const pendingMail = (await hrMails(student)).find((m) => /^Offer letter signed – payment pending/.test(m.subject))!;
+  expect(pendingMail.text).toContain("To pay now: $750.00");
+  const pendingLink = pendingMail.text.match(/\/sign#t=[a-f0-9]{64}/)?.[0] ?? "";
+  expect(pendingLink, "a personal link back to the signing page").not.toBe("");
+  const back = await (await browser.newContext()).newPage();
+  await back.goto(pendingLink);
+  await expect(back.getByTestId("pay-step-now")).toHaveText("$750.00", { timeout: 60_000 });
+  await back.close();
+  // (the admin split and the pay link page: the test "initial payment: ..." below)
   expect(sql(`select action_key || '|' || actor_role from public.enrollment_application_status_history where application_id = '${id}' and new_status = 'offer_accepted'`)).toBe("accept_offer|student");
   expect(sql(`select count(*) from public.admission_event_outbox where application_id = '${id}' and event = 'offer_accepted' and payload->>'via' = 'signing'`)).toBe("1");
   const events = sql(`select string_agg(e.event, ',' order by e.id) from hr.sign_events e join hr.sign_requests r on r.id = e.request_id join public.enrollment_offer_letters l on l.id = r.offer_letter_id where l.application_id = '${id}'`);
@@ -2257,7 +2276,8 @@ test("offer signing: the SLIT letter is emailed to the student with a personal l
   expect((await signing({ action: "sign", token, name: "Hima G Patel", agreed: true, signatureKind: "typed", values: {}, documentHash: opened.body.documentHash })).status).toBe(400);
 });
 
-test("initial payment: accepted offer -> one email with the pay link; the student picks full (preselected) or a part from $500; staff see one line, the status dropdown waits for $500 before Issue CoE / VoE, record $900 -> Partial", async ({ page, browser }) => {
+test("initial payment: accepted offer -> no email; the link asks for the full amount (no choice); an Admin splits $1,000 / $500 with a reason (no email), the link then asks for $1,000; staff record it -> Part-paid, the link shows the $500 left; the status dropdown waits for $500", async ({ page, browser }) => {
+  test.setTimeout(240_000); // long: issue, split, the pay link twice, record
   activateNotifications();
   const admin = await createAdmin("init-fees");
   const agency = wfAgency("init fees");
@@ -2277,33 +2297,23 @@ test("initial payment: accepted offer -> one email with the pay link; the studen
   sql(`update public.enrollment_offer_letters set accepted_at = now(), accepted_via = 'signing' where application_id = '${id}'`);
   expect(sql(`select sum(total_cents) || '|' || sum(balance_cents) || '|' || count(*) from public.student_invoices where application_id = '${id}' and initial_fee`)).toBe("150000|150000|1");
   expect(sql(`select count(*) from public.payments where application_id = '${id}'`), "no payment (no Stripe session) before the link is used").toBe("0");
-  await expect.poll(async () => { await runNotificationWorker(); return (await hrMails(student)).filter((m) => /^Your initial fees: \$1,500\.00/.test(m.subject)).length; }, { timeout: 30_000 }).toBe(1);
-  const feesMail = (await hrMails(student)).find((m) => /^Your initial fees/.test(m.subject))!;
-  expect(feesMail.text).toContain("- Enrolment fee (IF");
-  const payPath = feesMail.text.match(/\/pay\/[a-f0-9]{48}/)?.[0] ?? "";
-  expect(payPath, "the permanent pay link").not.toBe("");
-  // The applicant's pay link: no sign-in; full preselected, or a part from $500; less is not offered.
+  await runNotificationWorker();
+  expect((await hrMails(student)).length, "OFFER-SIGN-PAY: no email on signing").toBe(0);
+  const payPath = `/pay/${sql(`select token from public.initial_fee_links where application_id = '${id}'`)}`;
+  // The applicant's pay link: no sign-in; the full amount, set by the server; no amount to choose.
   const payer = await (await browser.newContext()).newPage();
   await payer.goto(payPath);
-  await expect(payer.getByTestId("pay-link-balance")).toHaveText("$1,500.00");
-  await expect(payer.getByTestId("pay-link-full")).toBeChecked();
-  await expect(payer.getByTestId("pay-link-pay")).toContainText("$1,500.00");
-  await expect(payer.getByTestId("pay-link-later")).toHaveText("$0.00");
-  await payer.getByTestId("pay-link-part").check();
-  await payer.getByTestId("pay-link-amount-input").fill("100");
-  await expect(payer.getByTestId("pay-link-pay"), "less than $500 cannot be paid").toBeDisabled();
-  await payer.getByTestId("pay-link-amount-input").fill("600");
-  await expect(payer.getByTestId("pay-link-pay")).toContainText("$600.00");
-  await expect(payer.getByTestId("pay-link-now")).toHaveText("$600.00");
-  await expect(payer.getByTestId("pay-link-later")).toHaveText("$900.00");
+  await expect(payer.getByTestId("pay-step-now")).toHaveText("$1,500.00", { timeout: 30_000 });
+  await expect(payer.getByTestId("pay-step-after")).toHaveCount(0);
+  await expect(payer.getByTestId("pay-link-amount-input"), "no amount picker any more").toHaveCount(0);
   await shot(payer, "initial-payment-pay-link");
-  expect(sql(`select count(*) from public.payments where application_id = '${id}'`), "still no payment before Pay now").toBe("0");
+  expect(sql(`select count(*) from public.payments where application_id = '${id}'`), "still no payment before Pay").toBe("0");
   // Staff: one line on the application, the status dropdown and the line under the status.
   await signInThroughTheForm(page, admin.email);
   await expect(page).toHaveURL(/\/admin/);
   await page.goto(`/admin/applications/${id}`);
   const fees = page.getByTestId("initial-fees-card");
-  await expect(fees.getByTestId("initial-fees-state")).toHaveText("Pending");
+  await expect(fees.getByTestId("initial-fees-state")).toHaveText("Offer signed · payment pending", { timeout: 30_000 });
   // APPLICATION-STATUS-DECLUTTER: a grey icon beside the badge with the amounts in its tooltip; the gate shows inside the badge's menu
   const dot = page.getByTestId("initial-payment-dot").first();
   await expect(dot).toHaveAttribute("data-state", "due");
@@ -2313,29 +2323,50 @@ test("initial payment: accepted offer -> one email with the pay link; the studen
   await expect(page.getByTestId("take-action-menu").getByRole("menuitem").first(), "Issue CoE / VoE is greyed out until $500 is received").toBeDisabled();
   await expect(page.getByTestId("status-select-blocked").first()).toContainText("$500.00");
   await page.keyboard.press("Escape");
-  await expect(page.getByTestId("initial-fees-split-open")).toHaveCount(0);
   expect(sql(`select (public.initial_fee_gate('${id}')->>'ok')`), "the CoE / VoE gate waits for $500").toBe("false");
   await fees.getByTestId("initial-fees-details").click();
   const drawer = page.getByTestId("initial-fees-drawer");
+  // OFFER-SIGN-PAY: an Admin splits $1,000 now / $500 pending, with a reason; no email; the same link then asks for $1,000
+  await drawer.getByTestId("initial-fees-split-open").click();
+  const split = page.getByTestId("initial-fees-split-drawer");
+  await split.getByTestId("initial-fees-split-amount").fill("1000");
+  await expect(split.getByTestId("initial-fees-split-preview")).toContainText("$500.00");
+  await split.getByTestId("initial-fees-split-save").click();
+  await expect(split.getByTestId("initial-fees-split-error")).toHaveText("Give the reason for the split.");
+  await split.getByTestId("initial-fees-split-reason").fill("E2E sponsor pays the rest");
+  await split.getByTestId("initial-fees-split-save").click();
+  await expect(drawer.getByTestId("initial-fees-note")).toContainText("no email was sent");
+  await expect(drawer.getByTestId("initial-fees-due-now")).toContainText("Pay now: $1,000.00");
+  await expect(drawer.getByTestId("initial-fees-log")).toContainText("Split: $1,000.00 now, $500.00 pending");
+  await runNotificationWorker();
+  expect((await hrMails(student)).length, "no email for a split").toBe(0);
+  await payer.goto(payPath);
+  await expect(payer.getByTestId("pay-step-now")).toHaveText("$1,000.00", { timeout: 30_000 });
+  await expect(payer.getByTestId("pay-step-after")).toHaveText("$500.00");
+  // Pay: the payment is made for the amount the server says is due now (the lab has no Stripe connection, so Checkout itself does not open)
+  await payer.getByTestId("pay-step-pay").click();
+  await expect(payer.getByTestId("pay-step-note")).toBeVisible({ timeout: 30_000 });
+  expect(sql(`select string_agg(amount_cents::text, ',') from public.payments where application_id = '${id}' and source = 'stripe'`), "the card payment is for $1,000").toBe("100000");
   await drawer.getByTestId("initial-fees-record-open").click();
   const record = page.getByTestId("initial-fees-record");
-  await record.getByTestId("initial-fees-amount").fill("900");
+  await record.getByTestId("initial-fees-amount").fill("1000");
   await record.getByTestId("initial-fees-reference").fill("BT-E2E-1");
   await record.getByTestId("initial-fees-save").click();
-  await expect(drawer.getByTestId("initial-fees-note")).toContainText("$900.00");
+  await expect(drawer.getByTestId("initial-fees-note")).toContainText("$1,000.00");
   await expect(drawer.getByTestId("initial-fees-log")).toContainText("Payment recorded");
   await shot(page, "initial-payment-drawer");
   await page.keyboard.press("Escape");
-  await expect(fees.getByTestId("initial-fees-state")).toHaveText("Partial ($900.00 of $1,500.00)");
+  await expect(fees.getByTestId("initial-fees-state")).toHaveText("Part-paid · $500.00 pending");
   await expect(dot).toHaveAttribute("data-state", "partial");
-  await expect(dot).toHaveAttribute("title", "Initial payment: $900 of $1,500");
+  await expect(dot).toHaveAttribute("title", "Initial payment: $1,000 of $1,500");
   await page.getByTestId("status-select").first().click();
   await expect(page.getByTestId("take-action-menu").getByRole("menuitem").first()).toBeEnabled();
   await expect(page.getByTestId("status-select-blocked")).toHaveCount(0);
   await page.keyboard.press("Escape");
   expect(sql(`select (public.initial_fee_gate('${id}')->>'ok')`), "Issue CoE / VoE allowed once $500 is received").toBe("true");
   await payer.goto(payPath);
-  await expect(payer.getByTestId("pay-link-balance")).toHaveText("$600.00");
+  await expect(payer.getByTestId("pay-step-now")).toHaveText("$500.00", { timeout: 30_000 });
+  await expect(payer.getByTestId("pay-step-after")).toHaveCount(0);
 });
 
 test("offer signing: a resend replaces the link (the old one shows the friendly page, Request a new link tells admissions); an expired link shows the same page and nothing else, an unknown link the neutral no-longer-available page", async ({ browser }) => {

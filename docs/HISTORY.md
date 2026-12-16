@@ -6,6 +6,12 @@ repeats of the same entry were kept once. New entries go at the top, under today
 
 ## 2026-12-16
 
+### PAIR-PAGES 2: one question per page (released, frontend only)
+- Owner (screenshot of Create batch › PreReq batch, after PAIR-PAGES): "It's still same in same page" (the PreReq calendar and the Regular batch question on one page; the tab may also have been the old release: a tab does not switch while a drawer is open).
+- Create batch is now a step-by-step form: page 1 = batch type + what it follows (Regular: pick a PreReq batch or a new one) or feeds (PreReq: link or a new Regular batch), no calendar; page 2 = this batch's start and calendar (summary + Back); page 3, only when a second batch is made with it = that batch's start and calendar, page 2's times taken for every trainer and room; Make on the last page (the calendar's Save makes the batch only there). Catch-up / a course without PreReq units stays one page. Opening the form loads the newest release first (switchIfNewRelease, nothing typed yet).
+- rules-register: PAIR-PAGES (fixedRules.ts text updated). No migration, no function change; highest hosted and local migration 20261216230000 (1119).
+- Checks: type-check, lint, build, offline test:*, check-avetmiss, business rules PASS. Lab e2e (create batch): 18/18 PASS (page 1 has no calendar, page 2 only its own calendar, Save on page 2 makes nothing when a page 3 follows, page 3 holds page 2's times, PreReq form page 1 has neither calendar).
+
 ### PAIR-PAGES (released, frontend only)
 - Owner (screenshot of Create batch › PreReq batch with a new Regular batch): "Don't ask both on same page and same time we can't book plz".
 - Create batch: when a second batch is made with this one (Regular + new PreReq batch, or PreReq + new Regular batch), page 1 is this batch's calendar and the choice; "Next: <second batch> calendar" opens page 2 (page 1 summary + Back, the new Regular batch's start, its calendar, Make). Page 2's grid treats page 1's class times as taken for every trainer and room (blank, ONLY-FREE); Make is refused while the two weeks share a time. Add to batch (StudentPlace, already two pages) holds the other page's times the same way (heldAll).

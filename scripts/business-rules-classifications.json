@@ -12080,12 +12080,21 @@
   {
     "type": "technical",
     "id": "rules-overview",
-    "reason": "RULES-OVERVIEW (owner 2026-12-16): Settings & Policies opens on All rules (topic tiles, Fixed vs You can change); existing page lines re-checked because the file changed; display only, no configurable value.",
+    "reason": "RULES-OVERVIEW (owner 2026-12-16): Settings & Policies opens on All rules (topic tiles, Fixed vs You can change); existing page lines re-checked because the file changed; display only, no configurable value. RULES-REGISTER (owner 2026-12-16): fixed rules carry ref and since; display text only.",
     "fingerprints": [
       "f3ce85ad750237b8760141f1a19e32a1ee9007dc4d012c3ac2d2c1c583e35ded",
       "38e92bf87ee392fccd035afbfee77dcef3303b0304c5c215559e3d1f214d2d34",
       "14473b112e56a8e55892c803be9bd225678891266ffe12781895d3cacb710f72",
-      "fa9fb1220bb72d1254c6903d5b4e0b31cea0fd05975368c207b0e733463ed578"
+      "fa9fb1220bb72d1254c6903d5b4e0b31cea0fd05975368c207b0e733463ed578",
+      "a5ecdcd0d8aa3622c22c249ed8ba4f017f62efc89038744af48c03095220e517",
+      "f4b49bf1a536679bb322310177e0ea17497c7a6b7b7c0408cd5731feced1dddd",
+      "889b3aeeeebc940608dd11c11ef8bafb5fe224b237b24569eed92edc6ce0512c",
+      "af5b54cd91f7f51e9b452595a52f0ee2a2ddfb230343443f91c7ffd18c61d299",
+      "b8b4de6608a3f18364736ae9a1ed336e037535df4c666d97a6fdff8b763b7b20",
+      "bd372d7f2b33c9497ee7b3e064f17fd825e49f95e8ab1cdc58358059b541920a",
+      "5cc2e7a196246c3a79444248c1e82799cedb023b7839fc0bfdb0c90234453489",
+      "f7c5e8bf35d553e7fb024fa953019650976816cbf7998300ca31996307ec2fff",
+      "891cf1053ead277938eb532e3f5cd0edad1e35198cf84a69593feb7dcf92801e"
     ]
   }
 ]

@@ -6,6 +6,11 @@ repeats of the same entry were kept once. New entries go at the top, under today
 
 ## 2026-12-16
 
+### RULES-REGISTER (released, docs + frontend data)
+- Owner ("make sure from here any thing you code create rules so its easy to track, not only you, any agent"). CLAUDE.md gains "Rules register": every change that adds, changes or drops a behaviour records the rule in plain words in the same commit: a changeable value as a registered business rule, a fixed rule in src/pages/admin/businessRules/fixedRules.ts (shown on Settings & Policies › All rules). Admin wording, no developer words; stale rules edited or removed; HISTORY names them.
+- fixedRules.ts: each fixed rule now carries ref (the task tag) and since (date); 24 of 26 filled, the other 2 have no single source task.
+- Checks: type-check, lint, build, Business Rules PASS. No migration, no Edge change.
+
 ### RULES-OVERVIEW (released, frontend only)
 - Owner ("show something which is editable and read only differently so admin dont get confused"; "make it look like slit and push"). Settings & Policies opens on a new All rules tab: counts (you can change / fixed / not switched on), one search, 9 topic tiles, All / You can change / Fixed. Per topic a grey Fixed box (lock, "Required by law" / "Built into the system", information only) and a brand-colour You can change box (value in plain words, Change opens the rule's existing editor). The other tabs are unchanged.
 - Files: businessRules/RulesOverview.tsx, businessRules/fixedRules.ts (26 plain-word fixed rules, display only), BusinessRulesPage.tsx (tab), classifications (rules-overview).

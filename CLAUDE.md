@@ -131,6 +131,14 @@ TODO, IN_PROGRESS, BLOCKED, DONE (DONE needs verified acceptance). Local status 
 - Application answers (enrollment_applications.data values) are checked on every write by trigger avetmiss_application_values;
   the student record, enrolments, unit results and locations by their own triggers / constraints.
 
+## Rules register (owner, 2026-12-16: every agent, every change)
+- Any change that adds or changes how the system behaves (a limit, a check, a refusal, who may do what, the order of steps, what happens automatically) records that rule in plain words in the same commit, so SLIT admins and the next agent can see it on Settings & Policies › All rules:
+  - a value SLIT may want to change: a registered business rule (`business_rule_register` in the migration; name and description in plain English);
+  - a fixed rule (law, or a SLIT decision built into the code or database): an entry in `src/pages/admin/businessRules/fixedRules.ts` (topic, name, why, source "law" / "system", ref = the task tag, since = the date). It shows in grey with a lock.
+- Write it for a SLIT admin: the name is one short sentence stating the rule ("A batch with students in it cannot be switched off"); why is one sentence saying what it means or what to do. No function names, table names, codes or developer words.
+- A rule that changes is edited in place the same commit; a rule that is dropped is removed. Never leave a stale rule. The HISTORY entry names the rules added, changed or removed.
+- This is on top of the `rule-policy` code annotations (scripts/check-business-rules.mjs), which stay for reviewers.
+
 ## Screen rules (owner, 2026-12-10)
 - Single page application: never ask anyone to refresh or reload a page (no "refresh" wording in messages either). After any data change the open screens load their data again in place: the shared client announces writes (src/lib/liveData.ts); every new screen that loads server data uses `useDataChanged(load)` or puts `useDataVersion()` in its loading effect, without resetting selections, open drawers or forms being typed in.
 - No centred popups: every dialog is a right-side drawer (`Modal` in ui.tsx always renders as one; `Drawer` from @/components/ui/Drawer). Links inside drawers do not jump to another page; they open the record in a drawer.

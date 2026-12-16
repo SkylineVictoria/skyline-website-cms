@@ -4,6 +4,7 @@
 import { beginText, decodePDFRawStream, degrees, endText, moveText, PDFDict, PDFHexString, PDFName, PDFOperator, PDFOperatorNames, PDFRawStream, PDFRef, popGraphicsState, pushGraphicsState,
   rgb, setFillingRgbColor, setFontAndSize, type PDFDocument, type PDFFont, type PDFPage } from "pdf-lib";
 import { redactLineFrom } from "./pdf-redact.ts";
+import { drawTickMark } from "./pdf-checkbox.ts";
 import { PdfWriter, textOf, textWidth, type ImageData, type Row } from "./notification/pdf-layout.ts";
 import { formatDateTime } from "./notification/submission-pdf.ts";
 import { paletteOf } from "./offer-letter-pdf.ts";
@@ -171,9 +172,9 @@ export async function stampDocument(original: Uint8Array | readonly Uint8Array[]
       }
     } else if (field.type === "checkbox") {
       if (field.value !== "true") continue;
-      const s = Math.min(box.w, box.h), cx = box.x + (box.w - s) / 2, cy = box.y + (box.h - s) / 2;
-      page.drawLine({ start: { x: cx + s * 0.15, y: cy + s * 0.5 }, end: { x: cx + s * 0.4, y: cy + s * 0.2 }, thickness: Math.max(1, s * 0.12), color: INK });
-      page.drawLine({ start: { x: cx + s * 0.4, y: cy + s * 0.2 }, end: { x: cx + s * 0.85, y: cy + s * 0.8 }, thickness: Math.max(1, s * 0.12), color: INK });
+      // PDF-CHECKBOXES: the shared tick, centred in the page's own box (the original prints the square or circle)
+      const s = Math.min(box.w, box.h);
+      drawTickMark(page, { x: box.x + (box.w - s) / 2, y: box.y + (box.h - s) / 2, size: s, color: INK });
     } else {
       const text = writer.clean(String(field.value ?? "")).trim();
       if (!text) continue;

@@ -17,6 +17,9 @@
 //   link_confirm  {token, paymentId}  after the redirect back: re-reads that payment from Stripe and records it
 //   (INITIAL-FEES, owner 2026-12-11: an application's initial-fees link uses the same actions; link_checkout then takes {amountCents},
 //    the first part or more up to the balance, and the Checkout is created only now, never before the click)
+//   (OFFER-SIGN-PAY, client 2026-12-16: the amount is the one due now, worked out by the database (initial_fee_link_payment); amountCents is
+//    optional and refused when it differs. link_status expires the Stripe sessions of any other amount first.)
+//   initial_expire {applicationId}   an administrator, right after splitting the initial payment: expires the open Stripe sessions of the old amount
 //   instalment_checkout {instalmentId, returnUrl}  the signed-in student pays one upcoming instalment early, its full amount only
 //   refund_execute {refundId, paymentId, amountCents}  the Accountant pays an approved refund back to the card (Stripe refund)
 //   settlement_sync {}                the daily cron (service caller): Stripe fee, net and payout of card payments; pending card refunds
@@ -272,7 +275,14 @@ Deno.serve(async (req) => {
         if (r.error) throw new Fail(r.error.code === "P0002" ? PAY_LINK_INVALID : "The payment details could not be loaded. Please try again.", r.error.code === "P0002" ? 403 : 500);
         return r.data as Record<string, unknown>;
       };
-      if (action === "link_status") return json(await status());
+      const expireStale = async () => {
+        if (!initial) return;
+        const stale = await db.rpc("initial_fee_link_stale_sessions", { p_token: token, p_amount: null });
+        for (const x of (Array.isArray(stale.data) ? stale.data : []) as { connectionId: string; sessionId: string }[]) {
+          try { await stripe(x.connectionId, "POST", `checkout/sessions/${encodeURIComponent(x.sessionId)}/expire`, new URLSearchParams()); } catch { /* already expired or completed */ }
+        }
+      };
+      if (action === "link_status") { await expireStale(); return json(await status()); }
       if (action === "link_confirm") {
         if (typeof body.paymentId !== "string" || !UUID.test(body.paymentId)) throw new Fail("Select a payment.");
         let own: { id: string } | null = null;
@@ -291,8 +301,9 @@ Deno.serve(async (req) => {
       // link_checkout: sessions of replaced requests are expired first, so an old amount cannot be paid any more.
       const back = returnUrlAllowed(body.returnUrl);
       if (!back) throw new Fail("Invalid return address.", 400);
-      const amountCents = Number(body.amountCents);
-      if (initial && (!Number.isInteger(amountCents) || amountCents < 50)) throw new Fail("Choose the amount to pay.");
+      // OFFER-SIGN-PAY: the database works out the amount due now; a number sent from the page is only checked against it.
+      const amountCents = body.amountCents == null ? null : Number(body.amountCents);
+      if (initial && amountCents != null && (!Number.isInteger(amountCents) || amountCents < 50)) throw new Fail("The amount is not valid.");
       const stale = initial
         ? await db.rpc("initial_fee_link_stale_sessions", { p_token: token, p_amount: amountCents })
         : await db.rpc("payment_link_stale_sessions", { p_token: token });
@@ -467,6 +478,20 @@ Deno.serve(async (req) => {
         p_failure: st === "failed" ? String(refund.failure_reason ?? refund.status).slice(0, 200) : null });
       if (r.error) throw new Fail("Stripe made the refund, but it could not be recorded. It will be picked up by the daily check.", 500);
       return json({ status: st, result: r.data });
+    }
+
+    if (action === "initial_expire") {
+      const admin = await caller.rpc("cms_is_admin");
+      if (admin.data !== true) throw new Fail("Administrator access required.", 403);
+      if (typeof body.applicationId !== "string" || !UUID.test(body.applicationId)) throw new Fail("Select an application.");
+      const { data: link } = await db.from("initial_fee_links").select("token").eq("application_id", body.applicationId).maybeSingle();
+      if (!link) return json({ expired: 0 });
+      const stale = await db.rpc("initial_fee_link_stale_sessions", { p_token: link.token, p_amount: null });
+      let expired = 0;
+      for (const x of (Array.isArray(stale.data) ? stale.data : []) as { connectionId: string; sessionId: string }[]) {
+        try { await stripe(x.connectionId, "POST", `checkout/sessions/${encodeURIComponent(x.sessionId)}/expire`, new URLSearchParams()); expired++; } catch { /* already expired or completed */ }
+      }
+      return json({ expired });
     }
 
     if (action === "refresh") {

@@ -6,6 +6,7 @@
 // opening an existing PDF to add pages to it.
 import { PDFDocument, PDFFont, PDFPage, PDFString, rgb, StandardFonts, type PDFImage } from "pdf-lib";
 import { NOTO_SANS_BOLD, NOTO_SANS_REGULAR } from "./pdf-fonts.ts";
+import { boxOnBaseline, drawCheckbox } from "../pdf-checkbox.ts";
 
 /**
  * Every string inside a value (objects, arrays), data: URLs and byte arrays left out: what a document built from that value can print.
@@ -281,7 +282,7 @@ export class PdfWriter {
         return;
       }
       const base = y - size;
-      if (para.check && index === 0) this.drawCheck(x + 1, base + size * 0.3, size);
+      if (para.check && index === 0) this.drawCheck(x + 1, base, size);
       if (para.marker && index === 0) {
         const marker = this.clean(para.marker);
         this.page.drawText(marker, { x: textX - 5 - this.widthOf(marker, false, size), y: base, size, font: this.regular, color: col(INK) });
@@ -314,10 +315,9 @@ export class PdfWriter {
     });
   }
 
-  private drawCheck(x: number, y: number, size: number): void {
-    const colour = col(this.palette.primary);
-    this.page.drawLine({ start: { x, y: y + size * 0.25 }, end: { x: x + size * 0.28, y }, thickness: 1.2, color: colour });
-    this.page.drawLine({ start: { x: x + size * 0.28, y }, end: { x: x + size * 0.72, y: y + size * 0.62 }, thickness: 1.2, color: colour });
+  /** A ticked box in front of the first line (PDF-CHECKBOXES: the shared box, on the text baseline, tick in the accent colour). */
+  private drawCheck(x: number, baseline: number, size: number): void {
+    drawCheckbox(this.page, { ...boxOnBaseline(x, baseline, size), checked: true, color: col(this.palette.primary) });
   }
 
   private linkAnnotation(x: number, y: number, w: number, h: number, url: string): void {

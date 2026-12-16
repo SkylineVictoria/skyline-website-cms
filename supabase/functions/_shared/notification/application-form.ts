@@ -75,7 +75,8 @@ export function answersHtml(data: Pick<ApplicationFormData, "reference" | "insti
   // Only what the student answered (an empty section is left out); the form's own declaration section is the Declarations block.
   const answered = sections.filter((s) => s.title !== "Consent" && !/declaration/i.test(s.title)).map((section) => ({
     title: section.title,
-    rows: section.rows.map((row) => ({ label: row.label, text: row.paras.map((p) => (p.check ? "Yes: " : "") + p.spans.map((x) => x.text).join("")).filter((t) => t.trim()) }))
+    // a ticked choice prints the shared ticked box (PDF-CHECKBOXES: "☑" is drawn as lines by the document engine, never as a glyph)
+    rows: section.rows.map((row) => ({ label: row.label, text: row.paras.map((p) => (p.check ? "☑ " : "") + p.spans.map((x) => x.text).join("")).filter((t) => t.trim()) }))
       .filter((row) => row.text.length && !row.text.every((t) => /^(not provided|pending)$/i.test(t.trim()))),
   })).filter((section) => section.rows.length);
   return answered.map((section) => {
@@ -98,7 +99,8 @@ export function declarationsHtml(signed: SignedParts | null): string {
     const body = d.body ? d.body.split(/\n+/).filter((l) => l.trim()).map((l) => `<p style="margin-bottom:2pt"><span style="font-size:8.5pt"><span style="color:#374151">${esc(l)}</span></span></p>`).join("")
       : `<p><em><span style="font-size:8.5pt;color:${MUTED}">The wording of this declaration version is not stored.</span></em></p>`;
     return `<table style="border:none;width:100%"><tr>`
-      + `<td style="width:22pt;vertical-align:top;padding:6pt 4pt"><table style="width:12pt"><tr><td style="border-top:1pt solid ${INK};border-right:1pt solid ${INK};border-bottom:1pt solid ${INK};border-left:1pt solid ${INK};padding:0pt 2pt;text-align:center"><p style="text-align:center;margin-bottom:0pt"><span style="font-size:8pt"><strong>X</strong></span></p></td></tr></table></td>`
+      // PDF-CHECKBOXES: the shared ticked box (drawn as lines by the document engine), not an "X" in a bordered cell
+      + `<td style="width:22pt;vertical-align:top;padding:6pt 4pt"><p style="margin-bottom:0pt"><span style="font-size:11pt"><span style="color:${INK}">☑</span></span></p></td>`
       + `<td style="border-bottom:0.5pt solid ${LINE};padding:6pt 6pt"><p style="margin-bottom:3pt"><span style="font-size:9.5pt"><strong><span style="color:${INK}">${esc(d.title)}</span></strong></span></p>${body}</td></tr></table>`;
   }).join("") + spacer(6);
 }

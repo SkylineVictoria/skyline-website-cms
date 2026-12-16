@@ -11,6 +11,7 @@
 import { PDFDocument, PDFFont, PDFPage, PDFString, rgb, type PDFImage } from "pdf-lib";
 import fontkit from "@pdf-lib/fontkit";
 import { ARIMO_BOLD, ARIMO_BOLD_ITALIC, ARIMO_ITALIC, ARIMO_REGULAR } from "./pdf-fonts-arimo.ts";
+import { boxOnBaseline, drawCheckbox, drawCrossMark, drawTickMark } from "./pdf-checkbox.ts";
 import { NOTO_SANS_BOLD, NOTO_SANS_REGULAR } from "./notification/pdf-fonts.ts";
 import { BRACKET_TOKEN, colourOf, isTemplateAsset, lengthOf, parseHtml, pointsOf, safeHref, safeImageSrc, sanitizeRichHtml, type ElementNode, type Node } from "./rich-html.ts";
 import { resolveToken, tokenFieldLabel } from "./template-variables.ts";
@@ -350,22 +351,12 @@ class Layout {
   private remember(text: string) { this.trail = `${this.trail} ${text}`.replace(/\s+/g, " ").slice(-120); }
   /** Draws a ☐ ☑ ☒ ✓ ✗ as lines in the space of one character at `x` on `baseline`; a box is recorded in ctx.boxes. */
   private drawShape(ctx: DrawCtx, shape: Shape, x: number, baseline: number, size: number, colour: ReturnType<typeof rgb>): void {
+    // PDF-CHECKBOXES: the shared box and tick (pdf-checkbox.ts), the same look as the assessment workbook
     const page = ctx.page;
-    const side = size * 0.7, left = x + (size * SHAPE_EM - side) / 2, bottom = baseline - size * 0.04;
-    const thin = Math.max(0.5, size * 0.06), bold = Math.max(0.8, size * 0.1);
-    const tick = (l: number, b: number, s: number) => {
-      page.drawLine({ start: { x: l + s * 0.18, y: b + s * 0.5 }, end: { x: l + s * 0.42, y: b + s * 0.2 }, thickness: bold, color: colour });
-      page.drawLine({ start: { x: l + s * 0.42, y: b + s * 0.2 }, end: { x: l + s * 0.84, y: b + s * 0.82 }, thickness: bold, color: colour });
-    };
-    const cross = (l: number, b: number, s: number) => {
-      page.drawLine({ start: { x: l + s * 0.22, y: b + s * 0.22 }, end: { x: l + s * 0.78, y: b + s * 0.78 }, thickness: bold, color: colour });
-      page.drawLine({ start: { x: l + s * 0.22, y: b + s * 0.78 }, end: { x: l + s * 0.78, y: b + s * 0.22 }, thickness: bold, color: colour });
-    };
-    if (shape === "tick") { tick(left, bottom, side); return; }
-    if (shape === "cross") { cross(left, bottom, side); return; }
-    page.drawRectangle({ x: left, y: bottom, width: side, height: side, borderColor: colour, borderWidth: thin });
-    if (shape === "box-tick") tick(left, bottom, side);
-    if (shape === "box-cross") cross(left, bottom, side);
+    const sq = boxOnBaseline(0, baseline, size), side = sq.size, left = x + (size * SHAPE_EM - side) / 2, bottom = sq.y;
+    if (shape === "tick") { drawTickMark(page, { x: left, y: bottom, size: side, color: colour }); return; }
+    if (shape === "cross") { drawCrossMark(page, { x: left, y: bottom, size: side, color: colour }); return; }
+    drawCheckbox(page, { x: left, y: bottom, size: side, checked: shape !== "box", mark: shape === "box-cross" ? "cross" : "tick", color: colour });
     ctx.boxes.push({ shape, page: ctx.pageIndex + 1, x: left / DOC_PAGE_W, y: (DOC_PAGE_H - (bottom + side)) / DOC_PAGE_H, w: side / DOC_PAGE_W, h: side / DOC_PAGE_H, before: this.trail.trim() });
   }
   /** Segments drawn left to right from `x`: text in its font, shapes as lines. Returns the x after the last one. */

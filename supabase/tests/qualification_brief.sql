@@ -8,7 +8,7 @@ do $hosted_guard$ begin if (select system_identifier from pg_control_system()) =
 -- on unit enrolments and attempts, and the portal view. The released placement path (auto at Enrolled) is kept; no student_type column
 -- or student_qualifications view (owner).
 -- Fixtures only; rolled back. Run: node scripts/lab/staff-lab.mjs sql
-select plan(204);
+select plan(211);
 -- USI-VERIFIED-PLACEMENT (20261207240000): these fixture students come through an application, so (as for a real student) the USI their
 -- record holds counts as verified by the USI Registry: each fixture application gets a valid application_usi row for that USI.
 create function pg_temp.fx_usi_valid() returns trigger language plpgsql as $fx$ begin
@@ -808,6 +808,35 @@ select pg_temp.as_postgres();
 select is((select i.method || '|' || (i.witness_user = 'a8000000-0000-0000-0000-000000000001')::text || '|' || i.witness_role || '|' || coalesce(i.campus, '-') || '|' || s.method || '|' || (s.device_staff = 'a8000000-0000-0000-0000-000000000001')::text
            from public.application_inductions i join public.application_induction_submissions s on s.application_id = i.application_id
            where i.application_id = 'b8000000-0000-0000-0000-000000000011'), 'device|true|Admin, RTO Manager|-|device|true', 'DEVICE stored as signed on the staff device, witnessed by that staff member');
+-- INDUCTION-DATES (owner 2026-12-16): an Admin corrects a date on the induction with a reason: checked, logged (old -> new, who), a new stored copy
+select pg_temp.as_postgres();
+select pg_temp.put('irev', (select revision::text from public.application_induction_submissions where application_id = 'b8000000-0000-0000-0000-000000000011'));
+select pg_temp.put('idr', (select count(*)::text from public.intake_enrolment_documents d join public.intake_enrolments x on x.id = d.enrolment_id where x.application_id = 'b8000000-0000-0000-0000-000000000011' and d.kind = 'induction'));
+select pg_temp.as_user('a8000000-0000-0000-0000-000000000001');
+select is((select (r->>'revision') || '|' || (select string_agg(x->>'field' || '=' || coalesce(x->>'value', '-'), ',') from jsonb_array_elements(r->'dates') x)
+           from (select public.induction_date_edit('b8000000-0000-0000-0000-000000000011', 'oshc_expiry', date '2098-06-30', 'ZZ certificate shows 30 June 2098', pg_temp.office_pdf()) r) q),
+  ((select v::int from t where k = 'irev') + 1)::text
+    || '|inducted_on=' || public.course_intake_today() || ',signed_on=' || public.course_intake_today() || ',oshc_cover_start=-,oshc_expiry=2098-06-30',
+  'INDUCTION-DATES an Admin changes the health insurance expiry: saved on the induction');
+select pg_temp.as_postgres();
+select is((select c.field || '|' || c.old_value || '>' || c.new_value || '|' || c.changed_by_name || '|' || c.reason from public.induction_date_changes c where c.application_id = 'b8000000-0000-0000-0000-000000000011')
+    || '|' || ((select count(*) from public.intake_enrolment_documents d join public.intake_enrolments x on x.id = d.enrolment_id where x.application_id = 'b8000000-0000-0000-0000-000000000011' and d.kind = 'induction'
+               and d.title like 'Induction form (dates corrected, revision %') = 1)::text
+    || '|' || ((select count(*) from public.intake_enrolment_documents d join public.intake_enrolments x on x.id = d.enrolment_id where x.application_id = 'b8000000-0000-0000-0000-000000000011' and d.kind = 'induction') = (select v::int from t where k = 'idr') + 1)::text,
+  'oshc_expiry|2099-01-01>2098-06-30|QB Admin|ZZ certificate shows 30 June 2098|true|true', 'INDUCTION-DATES logged old -> new with who and why; a new stored copy, the earlier ones kept');
+select pg_temp.as_user('a8000000-0000-0000-0000-000000000001');
+select is(pg_temp.probe(format($$select public.induction_date_edit('b8000000-0000-0000-0000-000000000011', 'inducted_on', %L, 'ZZ', pg_temp.office_pdf())$$, public.course_intake_today() + 1)),
+  'refused: The induction date cannot be in the future.', 'INDUCTION-DATES the induction date cannot be in the future');
+select is(pg_temp.probe(format($$select public.induction_date_edit('b8000000-0000-0000-0000-000000000011', 'inducted_on', %L, 'ZZ', pg_temp.office_pdf())$$, current_date - 30)),
+  'refused: The induction date cannot be before the CoE / VoE was issued (' || to_char(current_date, 'DD/MM/YYYY') || ').', 'INDUCTION-DATES ...nor before the CoE / VoE issue date');
+select is(pg_temp.probe($$select public.induction_date_edit('b8000000-0000-0000-0000-000000000011', 'oshc_cover_start', date '2099-01-01', 'ZZ', pg_temp.office_pdf())$$),
+  'refused: The health insurance start must be before its expiry (30/06/2098).', 'INDUCTION-DATES the health insurance start must be before its expiry');
+select is(pg_temp.probe($$select public.induction_date_edit('b8000000-0000-0000-0000-000000000011', 'oshc_expiry', date '2098-01-01', '', pg_temp.office_pdf())$$),
+  'refused: Give the reason for the change.', 'INDUCTION-DATES a reason is required');
+select pg_temp.as_user('a8000000-0000-0000-0000-000000000021');
+select is(pg_temp.probe($$select public.induction_date_edit('b8000000-0000-0000-0000-000000000011', 'oshc_expiry', date '2098-01-01', 'ZZ', pg_temp.office_pdf())$$),
+  'refused: Only an Admin can change the induction dates.', 'INDUCTION-DATES the student (not an Admin) is refused');
+select pg_temp.as_postgres();
 -- STUDENT START LOGS (20261209310000): the batch steps of a student's start log through lms_audit inside the system chain;
 -- a student calling lms_audit directly is still refused
 select pg_temp.as_user('a8000000-0000-0000-0000-000000000019');

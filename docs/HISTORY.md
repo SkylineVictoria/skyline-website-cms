@@ -6,6 +6,9 @@ repeats of the same entry were kept once. New entries go at the top, under today
 
 ## 2026-12-16
 
+### FINANCE-STUDENT-SEARCH-ORDER (released)
+- Owner: Finance › Payments › Record a refund request: the student search said "That didn't work" for every name. Cause: finance_student_search ordered Qualifications by intake_enrolments.created_at, a column that does not exist (since PAYMENT-CHARTS, 9 Dec). Migration 20261216160000_finance_student_search_order orders them by the enrolment date; student_payments case SEARCH (471/471); all suites at the known baseline; hosted probe found the students; applied with its history row.
+
 ### REFUND-RULES (released)
 - Owner: refunds follow chart 05D and the owner's amounts (the charts give no amounts): before the induction is completed, everything paid is refunded except the $250 enrolment fee (Business Rules finance.refund_enrolment_fee); induction done but not started, SLIT keeps $1,000 (finance.refund_induction_kept); after the start, no amount is calculated (Fee Refund Policy, RTO Manager). Paid = the payments ledger (application and Qualification payments, net of refunds), less other open refunds.
 - Migration 20261216150000_refund_rules: every refund request stores its breakdown (stage, paid, kept, calculated, rule; trigger on finance_refunds); the RTO Manager's assess needs a reason for another amount (finance_refund_log: calculated / adjusted / form_submitted); a withdrawn application or Qualification with money paid opens the student's refund form (finance_refund_forms; portal notice + email), and an application withdrawn before the CoE no longer opens a request by itself (rejected still does); portal_refund_forms / portal_refund_form_submit (card only when paid by Stripe, else BSB + account or IBAN + SWIFT, encrypted with the HR bank key; reason; signature); finance_refund_payout (RTO Manager, CEO, Accountant read the bank details).

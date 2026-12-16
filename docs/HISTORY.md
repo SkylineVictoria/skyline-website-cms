@@ -4,6 +4,17 @@ Release and progress log moved out of CLAUDE.md on 2026-11-27 (it was the "Curre
 task, under the date it carries (an entry without its own date sits under the date of the entry before it in the old file). Exact
 repeats of the same entry were kept once. New entries go at the top, under today's date. CLAUDE.md never carries release notes.
 
+## 2026-12-16
+
+### PREREQ-MASTER-RUNS + STUDENT-PLACE + MASTER-CHANGE (released)
+- Owner final rule (replaces one PreReq batch per Regular batch): everything follows the master. One master per course + side sets every unit date; Regular batches follow it (own calendars reset and refused; a Regular unit start off the master refused; batch_unit_move / batch calendar edits refused on a master side). One PreReq batch per course + side with a run before every master unit start (ending the day before); it feeds every Regular batch of the side, and a new Regular batch is linked to it. A student joins the run right before their chosen unit, then Regular from that unit. Empty runs are soft; a full run opens a parallel run for the same weeks.
+- Migration 20261215310000_prereq_master_runs (prereq_side_batch / prereq_master_runs / prereq_run_for_student / prereq_master_sync, deferred a1_prereq_side_one and zy_prereq_side_sync, j0_batch_unit_master_dates, a0_batch_master_only, run_cycle in the class key); 20261215320000_student_place (student_start_options / student_place / student_timeline / student_timeline_sync, every side synced); 20261215330000_master_change (item 10: master_unit_move moves future Regular units and classes, then the PreReq runs, then every student's timeline; past classes stay; master_unit_move_check lists room / trainer clashes and refuses them until freed; a0_master_rows_reported refuses dates inside a submitted / locked AVETMISS report, AVM-ACT-06).
+- Frontend: Create batch greys out PreReq when the side has its PreReq batch (says which); a PreReq batch's delete is greyed while a Regular batch follows it; the batch drawer's unit Move is greyed with "move the unit on the master calendar".
+- Existing data: CPC P1 keeps feeding C1 and C1-2; AUR P1 and ZZAUR P1 the same; runs laid before every master start; no batch split or removed (hosted already matched the rule: one PreReq batch per side, all Regular batches linked, 0 own calendars, 0 units off the master).
+- Tests: continuous_enrolment cases moved to the master model plus master-change (AVETMISS lock refused, clash listed and refused, move -> future Regular units and the PreReq run move for every student, course end follows, past class unchanged; unit 1 move refused).
+- Hosted: rolled-back probe passed (3 students unchanged, 0 chain problems, 161 s); applied with the 3 history rows. No Edge Function change.
+- Open: "case 40" not found in the suites or this log (asked the owner).
+
 ## 2026-12-15
 
 ### APPLICATION-STATUS-DECLUTTER + INDUCTION-ONLY-PATH + INDUCTION-NO-PLACE (released)

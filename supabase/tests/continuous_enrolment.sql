@@ -7,6 +7,9 @@ begin;
 do $hosted_guard$ begin if (select system_identifier from pg_control_system()) = 7692130048193495360 and coalesce(current_setting('skyline.allow_hosted', true), '') <> 'on' then raise exception 'Refusing to run on the hosted project.'; end if; end $hosted_guard$;
 create temp table ce_results (n serial, scenario text, name text, ok boolean, detail text);
 create function pg_temp.chk(p_scn text, p_name text, p_ok boolean, p_detail text default null) returns void language sql as $$ insert into ce_results(scenario, name, ok, detail) values (p_scn, p_name, coalesce(p_ok, false), p_detail) $$;
+-- PREREQ-MASTER-RUNS (owner 2026-12-16): the side's PreReq batch has a run before every master unit start; the run-hours scenarios look at the
+-- student's run only, so the empty runs of their batch are set aside first (an empty run holds nothing either way)
+create function pg_temp.keep_used_runs(p uuid) returns void language plpgsql as $$ begin perform public.prereq_run_set_aside(p, x.cycle) from public.prereq_master_runs(p) x where x.students = 0; end $$;
 -- USI-VERIFIED-PLACEMENT (20261207240000): these fixture students come through an application, so (as for a real student) the USI their
 -- record holds counts as verified by the USI Registry: each fixture application gets a valid application_usi row for that USI.
 create function pg_temp.fx_usi_valid() returns trigger language plpgsql as $fx$ begin
@@ -73,14 +76,18 @@ begin
  t1 := v_today + 42 + ((1 - extract(isodow from v_today + 42)::int + 7) % 7); t2 := t1 + 28; t3 := t1 + 56; -- Regular unit starts (Mondays)
  insert into public.course_intakes(course_id, start_date, study_load) values (cO, v_today, 'coe') returning id into iq;
  insert into public.cohort_groups(course_id, calendar, name, start_date) values (cO, 'coe', 'ZZ OD intake', v_today) returning id into gq;
- insert into public.intake_batches(intake_id, code, name, course_id, cohort_type, calendar, group_id, status, start_date)
-  values (iq, 'ZZODR', 'ZZ OD Regular', cO, 'regular', 'coe', gq, 'planned', t1) returning id into rq;
+ -- PREREQ-MASTER-RUNS (owner 2026-12-16): the master calendar sets every unit date; the side's one PreReq batch, then its Regular batch (linked to it)
+ insert into public.course_coe_timetables(course_id, start_date) values (cO, t1) on conflict (course_id) do nothing;
+ insert into public.course_coe_units(course_id, cycle, unit_id, weeks, sort, start_date, end_date) values (cO, 1, uQ, 3, 1, t1, t1 + 20), (cO, 2, uQ, 3, 1, t2, t2 + 20), (cO, 3, uQ, 3, 1, t3, t3 + 20);
  insert into public.intake_batches(intake_id, code, name, course_id, cohort_type, calendar, group_id, status, start_date)
   values (iq, 'ZZODP', 'ZZ OD PreReq', cO, 'prerequisite', 'coe', gq, 'planned', v_today) returning id into pq;
+ insert into public.intake_batches(intake_id, code, name, course_id, cohort_type, calendar, group_id, status, start_date)
+  values (iq, 'ZZODR', 'ZZ OD Regular', cO, 'regular', 'coe', gq, 'planned', t1) returning id into rq;
  perform set_config('lms.master_sync', 'on', true); -- as the master calendar makes them
  insert into public.intake_batch_units(batch_id, unit_id, batch_type, course_id, start_date, end_date, capacity, cycle) values
   (rq, uQ, 'regular', cO, t1, t1 + 20, 10, 1), (rq, uQ, 'regular', cO, t2, t2 + 20, 10, 2), (rq, uQ, 'regular', cO, t3, t3 + 20, 10, 3);
  perform set_config('lms.master_sync', '', true);
+ set constraints zy_prereq_side_sync immediate; set constraints zy_prereq_side_sync deferred; -- PREREQ-MASTER-RUNS: the side's PreReq runs are laid at commit
 
  -- length from hours, placed before the next unit start
  select * into v_plan from public.prereq_run_plan(cO, 'coe', t1);
@@ -91,9 +98,11 @@ begin
   v_plan.class_days = 5 and v_plan.hours = 20 and extract(isodow from v_plan.start_date) = 1, row_to_json(v_plan)::text);
  perform pg_temp.chk('prereq-on-demand', 'the run is placed backwards: it ends on the Sunday of the week of the last class day before the next Regular unit start (buffer 0; UNIT-WEEK-HOURS)',
   v_plan.end_date = public.week_monday(v_last) + 6 and v_plan.end_date < t1, v_plan.end_date::text || ' last=' || v_last || ' t1=' || t1);
- r := public.prereq_batch_fill(pq, null);
- perform pg_temp.chk('prereq-on-demand', 'no pre-made runs: filling the PreReq batch makes none',
-  (r->>'units')::int = 0 and (r->>'onDemand')::boolean and not exists (select 1 from public.intake_batch_units where batch_id = pq), r::text);
+ -- PREREQ-MASTER-RUNS (owner 2026-12-16, replaces "no pre-made runs"): the side's one PreReq batch holds a run before every master unit start
+ perform pg_temp.chk('prereq-on-demand', 'PREREQ-MASTER-RUNS: the side''s PreReq batch holds a run before every master unit start; the Regular batch follows it',
+  public.prereq_side_batch(cO, 'coe') = pq and (select prereq_batch_id from public.intake_batches where id = rq) = pq
+  and (select string_agg(x.before::text, ',' order by x.before) from public.prereq_master_runs(pq) x) = t1 || ',' || t2 || ',' || t3,
+  (select string_agg(x.start_date || '>' || x.end_date || '>' || coalesce(x.before::text, '-'), ' ') from public.prereq_master_runs(pq) x));
  perform pg_temp.chk('prereq-on-demand', 'the form offers the planned run for the next Regular unit start',
   exists (select 1 from jsonb_array_elements(public.course_prereq_options(cO)) x where x->>'studyLoad' = 'coe' and (x->>'end')::date = v_plan.end_date and (x->>'date')::date = v_plan.start_date),
   left(public.course_prereq_options(cO)::text, 300));
@@ -109,9 +118,9 @@ begin
 
  -- an empty run holds nothing
  r3 := public.prereq_run_ensure(pq, t3);
- perform pg_temp.chk('no-sharing', 'an empty block''s classes are booked classes, never on hold (NO-SHARING)',
+ perform pg_temp.chk('no-sharing', 'PREREQ-MASTER-RUNS (owner 2026-12-16, replaces "an empty block is booked"): an empty PreReq run holds nothing (its classes have no room or trainer)',
   exists (select 1 from public.class_sessions where unit_batch_id = (r3->'units'->0->>'id')::uuid)
-  and not exists (select 1 from public.class_sessions where unit_batch_id = (r3->'units'->0->>'id')::uuid and soft), r3::text);
+  and not exists (select 1 from public.class_sessions where unit_batch_id = (r3->'units'->0->>'id')::uuid and (room_id is not null or trainer_id is not null)), r3::text);
 
  -- NO-AUTO-ALLOCATION (owner 2026-12-09): the automatic picks below run only with lms.auto_allocation on (off by default)
  create temp table if not exists na_def on commit drop as select pg_get_functiondef('public.auto_allocation_on()'::regprocedure) d;
@@ -132,7 +141,7 @@ begin
  r := public.cohort_add_member(rq, ea, 'home', null, 'OD test');
  r := public.cohort_add_member(rq, eb, 'home', null, 'OD test');
  select a.batch_id into v_ub from public.batch_allocations a where a.enrolment_id = ea and a.unit_id = uP and a.allocation_status = 'active';
- perform pg_temp.chk('prereq-on-demand', 'a joining student gets the run made for their next Regular unit start',
+ perform pg_temp.chk('prereq-on-demand', 'a joining student joins the existing run before their next Regular unit start',
   (select start_date = v_plan.start_date and end_date = v_plan.end_date from public.intake_batch_units where id = v_ub), r::text);
  perform pg_temp.chk('prereq-on-demand', 'students with the same next unit start share the run',
   exists (select 1 from public.batch_allocations a where a.enrolment_id = eb and a.batch_id = v_ub and a.allocation_status = 'active')
@@ -159,7 +168,7 @@ begin
   (select resources_manual and trainer_id = v_trn and not soft from public.class_sessions where id = v_cls), r::text);
  begin perform public.batch_resources_set(pq, v_r2, null, 'class', null, (select id from public.class_sessions where unit_batch_id = (r3->'units'->0->>'id')::uuid limit 1));
   t := 'accepted'; exception when others then t := 'refused: ' || sqlerrm; end;
- perform pg_temp.chk('no-sharing', 'a class with no students yet can be given a free room (NO-SHARING: nothing is on hold)', t = 'accepted', t);
+ perform pg_temp.chk('no-sharing', 'PREREQ-MASTER-RUNS: a class of an empty PreReq run gets no room by itself (Book now holds one on purpose)', t like 'refused: This class has no students: use Book now%', t);
  perform pg_temp.chk('resources-follow-students', 'the change dialog lists rooms and trainers with what is busy',
   jsonb_array_length(public.batch_resources_options(pq, 'batch', null, null)->'rooms') >= 2
   and jsonb_array_length(public.batch_resources_options(pq, 'batch', null, null)->'trainers') >= 2, left(public.batch_resources_options(pq, 'batch', null, null)::text, 300));
@@ -193,9 +202,9 @@ begin
  -- a leave releases: student A leaves the run, nobody is left in it (PREREQ-CHAIN: leaving the PreReq batch takes the Regular batch with it)
  perform public.cohort_remove_member(pq, ea, 'OD test: left');
  perform public.batch_soft_sync(pq);
- perform pg_temp.chk('no-sharing', 'when the last student leaves, the block keeps its room and trainer (NO-SHARING: busy means busy)',
+ perform pg_temp.chk('no-sharing', 'PREREQ-MASTER-RUNS: when the last student leaves a PreReq run, its room and trainer are released (an empty run holds nothing)',
   exists (select 1 from public.class_sessions where unit_batch_id = v_ub and session_date >= v_today)
-  and not exists (select 1 from public.class_sessions where unit_batch_id = v_ub and session_date >= v_today and (soft or room_id is null or trainer_id is null)),
+  and not exists (select 1 from public.class_sessions where unit_batch_id = v_ub and session_date >= v_today and (room_id is not null or trainer_id is not null)),
   (select string_agg(coalesce(room_id::text, '-') || '/' || coalesce(trainer_id::text, '-') || '/' || soft, ',') from public.class_sessions where unit_batch_id = v_ub));
  perform set_config('request.jwt.claims', '', true);
  perform set_config('rto.course', '', true);
@@ -240,14 +249,17 @@ begin
  t1 := v_today + 42 + ((1 - extract(isodow from v_today + 42)::int + 7) % 7); t2 := t1 + 28; t3 := t1 + 56;
  insert into public.course_intakes(course_id, start_date, study_load) values (cP, v_today, 'coe') returning id into ip;
  insert into public.cohort_groups(course_id, calendar, name, start_date) values (cP, 'coe', 'ZZ PL intake', v_today) returning id into gp;
- insert into public.intake_batches(intake_id, code, name, course_id, cohort_type, calendar, group_id, status, start_date)
-  values (ip, 'ZZPLR', 'ZZ PL Regular', cP, 'regular', 'coe', gp, 'planned', t1) returning id into rp;
+ insert into public.course_coe_timetables(course_id, start_date) values (cP, t1) on conflict (course_id) do nothing;
+ insert into public.course_coe_units(course_id, cycle, unit_id, weeks, sort, start_date, end_date) values (cP, 1, uQ, 3, 1, t1, t1 + 20), (cP, 2, uQ, 3, 1, t2, t2 + 20), (cP, 3, uQ, 3, 1, t3, t3 + 20);
  insert into public.intake_batches(intake_id, code, name, course_id, cohort_type, calendar, group_id, status, start_date)
   values (ip, 'ZZPLP', 'ZZ PL PreReq', cP, 'prerequisite', 'coe', gp, 'planned', v_today) returning id into pp;
+ insert into public.intake_batches(intake_id, code, name, course_id, cohort_type, calendar, group_id, status, start_date)
+  values (ip, 'ZZPLR', 'ZZ PL Regular', cP, 'regular', 'coe', gp, 'planned', t1) returning id into rp;
  perform set_config('lms.master_sync', 'on', true);
  insert into public.intake_batch_units(batch_id, unit_id, batch_type, course_id, start_date, end_date, capacity, cycle) values
   (rp, uQ, 'regular', cP, t1, t1 + 20, 10, 1), (rp, uQ, 'regular', cP, t2, t2 + 20, 10, 2), (rp, uQ, 'regular', cP, t3, t3 + 20, 10, 3);
  perform set_config('lms.master_sync', '', true);
+ set constraints zy_prereq_side_sync immediate; set constraints zy_prereq_side_sync deferred; -- PREREQ-MASTER-RUNS: the side's PreReq runs are laid at commit
  sa := pg_temp.mk_student(v_ag, 'ZZ PL Student A'); sb := pg_temp.mk_student(v_ag, 'ZZ PL Student B');
  update public.enrollment_students set details = details || '{"study_reason": "01"}', residency_status = 'international' where id in (sa, sb);
  perform set_config('request.jwt.claims', '', true); -- the fixture applications are made as the database, not through the portal
@@ -262,7 +274,7 @@ begin
  perform pg_temp.chk('placement-dialog', 'the PreReq is proposed as ONE run that ends before the next Regular unit start (20 h at the CoE 20 h a week, from a Monday)',
   p->>'mode' = 'new' and (p->'prereq'->>'needed')::boolean and (p->'prereq'->>'target')::date = t1 and (p->'prereq'->>'end')::date < t1
   and (p->'prereq'->>'hours')::numeric = 20 and (p->'prereq'->>'days')::int = 5 and extract(isodow from (p->'prereq'->>'start')::date) = 1
-  and p->'prereq'->'existing' = 'null'::jsonb and (p->'regular'->>'first')::date = t1 and (p->'regular'->>'chosen')::date = t1
+  and coalesce((p->'prereq'->'existing'->>'students')::int, 0) = 0 and (p->'regular'->>'first')::date = t1 -- PREREQ-MASTER-RUNS: the run laid before the unit start, empty and (p->'regular'->>'chosen')::date = t1
   and exists (select 1 from jsonb_array_elements(p->'timeline') i where i->>'kind' = 'waiting'), left(p::text, 600));
  perform pg_temp.chk('placement-dialog', 'a room and a trainer are proposed for the PreReq run and the Regular batch, with the busy ones listed',
   (p->'prereq'->'resources'->>'proposedTrainer') is not null and (p->'prereq'->'resources'->>'proposedRoom') is not null
@@ -293,7 +305,7 @@ begin
  eb := (s->>'enrolmentId')::uuid;
  perform pg_temp.chk('placement-dialog', 'the second student joins the same run (no new run made)',
   exists (select 1 from public.batch_allocations a where a.enrolment_id = eb and a.batch_id = v_ub and a.allocation_status = 'active')
-  and (select count(*) from public.intake_batch_units where batch_id = pp) = 1, s::text);
+  and (select count(*) from public.intake_batch_units where batch_id = pp and status <> 'cancelled') = 3, s::text); -- PREREQ-MASTER-RUNS: the 3 runs before the master unit starts, no more
 
  -- PREREQ-ONCE (20261214230000): student B is in the run with the result pending: other PreReq dates are refused until an Admin override
  begin perform public.placement_plan(gp, sb, t1 + 14); t := 'accepted'; exception when others then t := 'refused: ' || sqlerrm; end;
@@ -302,27 +314,25 @@ begin
  -- 3. changed dates are checked
  begin perform public.placement_plan(gp, sb, v_today - 1); t := 'accepted'; exception when others then t := 'refused: ' || sqlerrm; end;
  perform pg_temp.chk('placement-dialog', 'a PreReq start before today is refused', t like 'refused: The PreReq can start today%', t);
- -- WEEKLY-HOURS-ONLY: at the CoE PreReq 20 hours a week a 20-hour run is one week, so the week before t1 is the existing run itself: it is
- -- offered to join (never a second run at the same class times), with no clash
- p := public.placement_plan(gp, sb, t1 - 7);
- perform pg_temp.chk('placement-dialog', 'a start inside an existing run of the PreReq batch joins that run (no second run at the same class times)',
-  p->'prereq'->'existing' is not null and jsonb_typeof(p->'prereq'->'existing') = 'object' and not coalesce((p->'prereq'->>'clash')::boolean, false), left((p->'prereq')::text, 600));
- v_start := t1;
+ -- PREREQ-MASTER-RUNS (owner 2026-12-16, replaces typed PreReq dates): a start is one of the side's PreReq runs; any other day is refused
+ begin perform public.placement_plan(gp, sb, t1 - 3); t := 'accepted'; exception when others then t := 'refused: ' || sqlerrm; end;
+ perform pg_temp.chk('placement-dialog', 'PREREQ-MASTER-RUNS: a PreReq start that is not one of the batch''s runs is refused (no run is made from a typed date)',
+  t like 'refused: Pick one of the PreReq runs offered: there is no PreReq run of ZZ PL Regular starting on%', t);
+ select x.start_date into v_start from public.prereq_master_runs(pp) x where x.before = t2;
  p := public.placement_plan(gp, sb, v_start);
- perform pg_temp.chk('placement-dialog', 'a start that runs past the next unit start: the end is worked out, the overlap is warned about and the following unit start is used',
-  (p->'prereq'->>'custom')::boolean and (p->'prereq'->>'start')::date >= v_start and (p->'prereq'->>'end')::date >= t1
-  and (p->'prereq'->>'target')::date = t2 and (p->'regular'->>'first')::date = t2
-  and exists (select 1 from jsonb_array_elements_text(p->'warnings') w where w like '%instead%'), left(p::text, 600));
+ perform pg_temp.chk('placement-dialog', 'the run before the next unit start is offered: the Regular units start at that unit start',
+  (p->'prereq'->>'start')::date = v_start and (p->'prereq'->>'target')::date = t2 and (p->'regular'->>'first')::date = t2, left(p::text, 600));
  begin perform public.placement_save(gp, sb, v_start, t1, rp, pp, null, null, null, null, 'PL test'); t := 'accepted'; exception when others then t := 'refused: ' || sqlerrm; end;
  perform pg_temp.chk('placement-dialog', 'a Regular start before the first unit start after the PreReq is refused', t like 'refused: The Regular units can start on%', t);
- -- reopened from the student page: student B's PreReq moves to the new dates, the Regular start moves on
+ -- reopened from the student page: student B's PreReq moves to the run before t2 (an existing run), the Regular start moves on
  s := public.placement_save(gp, sb, v_start, null, rp, pp, null, null, null, null, 'PL test: later dates');
  select a.batch_id into v_ub2 from public.batch_allocations a where a.enrolment_id = eb and a.unit_id = uP and a.allocation_status = 'active';
- perform pg_temp.chk('placement-dialog', 'reopened: the student''s PreReq moves to the run from the new start and the Regular units start at the following unit start (PREREQ-CHAIN)',
-  s->>'mode' = 'change' and v_ub2 <> v_ub and (select start_date >= v_start and end_date >= t1 from public.intake_batch_units where id = v_ub2)
+ perform pg_temp.chk('placement-dialog', 'reopened: the student''s PreReq moves to the existing run before the next unit start and the Regular units start there (PREREQ-CHAIN)',
+  s->>'mode' = 'change' and v_ub2 <> v_ub and (select start_date = v_start and end_date < t2 from public.intake_batch_units where id = v_ub2)
   and exists (select 1 from public.batch_allocations a join public.intake_batch_units x on x.id = a.batch_id where a.enrolment_id = eb and x.batch_id = rp and x.start_date = t2 and a.allocation_status = 'active')
   and not exists (select 1 from public.batch_allocations a join public.intake_batch_units x on x.id = a.batch_id where a.enrolment_id = eb and x.batch_id = rp and x.start_date < t2 and a.allocation_status = 'active')
-  and exists (select 1 from public.batch_allocations a where a.enrolment_id = ea and a.batch_id = v_ub and a.allocation_status = 'active'), s::text);
+  and exists (select 1 from public.batch_allocations a where a.enrolment_id = ea and a.batch_id = v_ub and a.allocation_status = 'active')
+  and (select count(*) from public.intake_batch_units where batch_id = pp and status <> 'cancelled') = 3, s::text);
  -- reopened for a student already in the Regular units (not waiting): the start unit moves to a later unit start, not yet locked
  update public.batch_students set waiting_prereq = false where enrolment_id = ea and unit_id is null and archived_at is null;
  s := public.placement_save(gp, sa, null, t2, rp, pp, null, null, null, null, 'PL test: later start unit');
@@ -405,18 +415,11 @@ begin
  perform pg_temp.chk('no-sharing', 'a class in a block with no students is booked (never on hold), even when written as on hold',
   not v_hold.soft and not exists (select 1 from public.class_sessions where batch_id = rp and soft), row_to_json(v_hold)::text);
 
- -- 4. a unit block moves a week: the later blocks shift by the same days, the earlier one stays
- select x.start_date into s1 from public.intake_batch_units x where x.batch_id = rp and x.status <> 'cancelled' order by x.start_date limit 1;
+ -- 4. PREREQ-MASTER-RUNS (owner 2026-12-16, replaces "a unit block moves a week"): a Regular batch's unit moves only on the master calendar
  select x.id, x.start_date into u2, s2 from public.intake_batch_units x where x.batch_id = rp and x.status <> 'cancelled' order by x.start_date offset 1 limit 1;
- r := public.batch_unit_move(u2, s2 + 7, 'ZZ BD move', false, true);
- perform pg_temp.chk('batch-drawer', 'the move is previewed first: the moved and later blocks with their new dates, nothing saved',
-  not (r->>'saved')::boolean and (r->>'delta')::int = 7 and jsonb_array_length(r->'blocks') = 2 and (select start_date = s2 from public.intake_batch_units where id = u2), r::text);
- r := public.batch_unit_move(u2, s2 + 7, 'ZZ BD move', true, false);
- perform pg_temp.chk('batch-drawer', 'saved: the block and the later block move 7 days, the earlier block stays, the move is logged',
-  (r->>'saved')::boolean and (select start_date = s2 + 7 from public.intake_batch_units where id = u2) and (select start_date = s3 + 7 from public.intake_batch_units where id = u3)
-  and exists (select 1 from public.intake_batch_units where batch_id = rp and start_date = s1)
-  and (select session_date = s3 + 8 from public.class_sessions where id = v_soft)
-  and exists (select 1 from public.lms_audit_log l where l.action = 'unit_block_moved' and l.entity_id = u2::text and l.reason = 'ZZ BD move'), r::text);
+ begin r := public.batch_unit_move(u2, s2 + 7, 'ZZ BD move', false, true); t := 'accepted'; exception when others then t := sqlerrm; end;
+ perform pg_temp.chk('batch-drawer', 'PREREQ-MASTER-RUNS: a Regular batch''s unit is not moved batch by batch (its dates follow the master calendar); nothing saved',
+  t like 'Unit dates follow the master calendar of this course and side%' and (select start_date = s2 from public.intake_batch_units where id = u2), t);
 
  -- 5. removing a student archives the membership; records, allocations and the enrolment stay
  select count(*) into v_alloc from public.batch_allocations where enrolment_id = eb;
@@ -1063,20 +1066,22 @@ begin
   perform pg_temp.chk('intake-enrol', 'a student already in an intake is refused', t = 'refused', t);
   -- ENROL-PICK-BATCH (20261205130000): the admin picks the Regular and PreReq batch (all of the side's batches, with seats, next 3 units and week);
   -- a disabled batch or another intake's batch is refused; one whole Regular / PreReq batch at a time
-  declare rv2 uuid; rv3 uuid; pv2 uuid; sp uuid; ep uuid; lst jsonb; r2 jsonb; begin
-   insert into public.intake_batches(intake_id, code, name, course_id, cohort_type, calendar, status, start_date, parallel_of)
-    values (iv, 'ZZV-2', 'ZZ CE B VoE second', cB, 'regular', 'voe', 'planned', base, rv) returning id into rv2;
-   insert into public.intake_batches(intake_id, code, name, course_id, cohort_type, calendar, status, start_date, parallel_of, prereq_batch_id) -- PREREQ-CHAIN: follows the PreReq batch
-    values (iv, 'ZZV-3', 'ZZ CE B VoE third', cB, 'regular', 'voe', 'planned', base, rv, pv) returning id into rv3;
-   insert into public.intake_batches(intake_id, code, name, course_id, cohort_type, calendar, status, start_date, parallel_of)
-    values (iv, 'ZZP-2', 'ZZ CE B PreReq second', cB, 'prerequisite', 'voe', 'planned', base, pv) returning id into pv2;
+  declare rv2 uuid; rv3 uuid; v_pmain uuid; sp uuid; ep uuid; lst jsonb; r2 jsonb; begin
+   -- PREREQ-MASTER-RUNS: every Regular batch of the side follows the side's one PreReq batch
+   v_pmain := coalesce(public.prereq_side_of_batch(rv), pv);
+   -- the seats the second PreReq batch gave before: one PreReq batch per side, its runs take them (this fixture has no PreReq calendar to lay a parallel run)
+   update public.intake_batch_units set capacity = capacity + 5 where batch_id = v_pmain and status <> 'cancelled' and capacity is not null;
+   insert into public.intake_batches(intake_id, code, name, course_id, cohort_type, calendar, status, start_date, parallel_of, prereq_batch_id)
+    values (iv, 'ZZV-2', 'ZZ CE B VoE second', cB, 'regular', 'voe', 'planned', base, rv, v_pmain) returning id into rv2;
+   insert into public.intake_batches(intake_id, code, name, course_id, cohort_type, calendar, status, start_date, parallel_of, prereq_batch_id)
+    values (iv, 'ZZV-3', 'ZZ CE B VoE third', cB, 'regular', 'voe', 'planned', base, rv, v_pmain) returning id into rv3;
    insert into public.intake_batch_units(batch_id, unit_id, batch_type, course_id, start_date, end_date, capacity, cycle)
     select x.id, u.unit_id, u.batch_type, u.course_id, u.start_date, u.end_date, u.capacity, u.cycle from public.intake_batch_units u
-    join (values (rv, rv2), (rv, rv3), (pv, pv2)) m(src, id) on m.src = u.batch_id cross join lateral (select m.id) x;
+    join (values (rv, rv2), (rv, rv3)) m(src, id) on m.src = u.batch_id cross join lateral (select m.id) x;
    perform public.batch_set_active(rv3, false);
    lst := public.intake_enrol_batches(gv);
-   perform pg_temp.chk('enrol-pick-batch', 'the side lists its 3 Regular batches (first one first) and 2 PreReq batches, with seats and the disabled one marked',
-    jsonb_array_length(lst->'regular') = 3 and jsonb_array_length(lst->'prerequisite') = 2 and (lst->'regular'->0->>'id')::uuid = rv
+   perform pg_temp.chk('enrol-pick-batch', 'the side lists its 3 Regular batches (first one first) and its one PreReq batch, with seats and the disabled one marked',
+    jsonb_array_length(lst->'regular') = 3 and jsonb_array_length(lst->'prerequisite') = 1 and (lst->'regular'->0->>'id')::uuid = rv
     and exists (select 1 from jsonb_array_elements(lst->'regular') x where (x->>'id')::uuid = rv3 and not (x->>'active')::boolean)
     and exists (select 1 from jsonb_array_elements(lst->'regular') x where (x->>'id')::uuid = rv2 and (x->>'active')::boolean and x ? 'filled' and x ? 'week'), lst::text);
    perform pg_temp.chk('enrol-pick-batch', 'each batch shows at most its next 3 units, with code and dates',
@@ -1090,13 +1095,13 @@ begin
    t := null; begin perform public.intake_enrol_student(gv, sp, null, null, null, pv, null); exception when others then t := sqlerrm; end;
    perform pg_temp.chk('enrol-pick-batch', 'a batch that is not one of the side''s Regular batches cannot be picked as Regular', t like '%not a Regular batch of this intake%', t);
    perform set_config('rto.carry_over_planning', '', true);
-   r2 := public.intake_enrol_student(gv, sp, base + 20, base, null, rv2, pv2);
+   r2 := public.intake_enrol_student(gv, sp, base + 20, base, null, rv2, v_pmain);
    perform set_config('rto.carry_over_planning', 'on', true);
    ep := (r2->>'enrolmentId')::uuid;
    perform pg_temp.chk('enrol-pick-batch', 'the picked Regular batch is the home batch, the picked PreReq batch holds the PreReq units, the Regular units follow (PREREQ-CHAIN)',
     (select home_cohort_id from public.intake_enrolments where id = ep) = rv2
-    and exists (select 1 from public.batch_allocations a join public.intake_batch_units u on u.id = a.batch_id where a.enrolment_id = ep and a.allocation_status = 'active' and u.batch_id = pv2)
-    and not exists (select 1 from public.batch_students w where w.enrolment_id = ep and w.waiting_prereq) and (select prereq_batch_id from public.intake_batches where id = rv2) = pv2
+    and exists (select 1 from public.batch_allocations a join public.intake_batch_units u on u.id = a.batch_id where a.enrolment_id = ep and a.allocation_status = 'active' and u.batch_id = v_pmain)
+    and not exists (select 1 from public.batch_students w where w.enrolment_id = ep and w.waiting_prereq) and (select prereq_batch_id from public.intake_batches where id = rv2) = v_pmain
     and exists (select 1 from public.batch_allocations a join public.intake_batch_units u on u.id = a.batch_id where a.enrolment_id = ep and a.allocation_status = 'active' and u.batch_id = rv2), r2::text);
    perform pg_temp.chk('enrol-pick-batch', 'one whole Regular and one whole PreReq batch row (the intake''s default batch row was closed as a move)',
     (select count(*) from public.batch_students s join public.intake_batches b on b.id = s.batch_id where s.enrolment_id = ep and s.unit_id is null and s.archived_at is null and s.left_on is null and b.cohort_type = 'regular') = 1
@@ -1120,6 +1125,9 @@ begin
     t like '1 student is in this batch: move them to another batch first%' and (select is_active from public.intake_batches where id = rv2)
     and exists (select 1 from public.batch_students s where s.batch_id = rv2 and s.enrolment_id = ep and s.archived_at is null)
     and (select home_cohort_id from public.intake_enrolments where id = ep) = rv2, t);
+   -- the empty third batch is not needed after this scenario (nothing left for the checks below)
+   update public.intake_batch_units set status = 'cancelled' where batch_id = rv3 and status <> 'cancelled';
+   update public.intake_batches set archived_at = now() where id = rv3;
   exception when others then perform pg_temp.chk('enrol-pick-batch', 'scenario ran', false, sqlerrm);
   end;
   -- BATCH-OFF-WHEN-EMPTY (owner 2026-12-11, 20261211230000): the last student gone, the batch is deactivated at the end of the change and
@@ -1189,12 +1197,13 @@ begin
     (select string_agg(b.code || ':' || s.role || ':' || s.waiting_prereq::text, ',') from public.batch_students s join public.intake_batches b on b.id = s.batch_id where s.enrolment_id = epf and s.archived_at is null));
    perform pg_temp.chk('prereq-first', 'the PreReq unit is placed in the PreReq batch; the Regular unit given on confirmation is released',
     exists (select 1 from public.batch_allocations a join public.intake_batch_units u on u.id = a.batch_id where a.enrolment_id = epf and a.unit_id = bp and u.batch_id = pv and a.allocation_status = 'active')
-    and (select allocation_status || '|' || allocation_reason from public.batch_allocations where enrolment_id = epf and batch_id = v_q) like 'released|Released: PreReq first%',
+    and (select allocation_status || '|' || allocation_reason from public.batch_allocations where enrolment_id = epf and batch_id = v_q and allocation_status = 'released' order by released_at limit 1) like 'released|Released: PreReq first%',
     (select string_agg(unit_id || ':' || allocation_status, ',') from public.batch_allocations where enrolment_id = epf));
    perform pg_temp.chk('prereq-first', 'PREREQ-CHAIN: the Regular unit is placed again in the Regular batch, after the PreReq run',
     public.enrolment_unit_batch(epf, bp) = pv and public.prereq_chain_problem(epf) is null
     and exists (select 1 from public.batch_allocations a join public.intake_batch_units u on u.id = a.batch_id join public.intake_batch_units p on p.batch_id = pv and p.unit_id = bp
-                 where a.enrolment_id = epf and a.unit_id = bq and a.allocation_status = 'active' and u.start_date > p.end_date), coalesce(public.enrolment_unit_batch(epf, bq)::text, '-') || ' rv ' || rv::text || ' pv ' || pv::text);
+                 where a.enrolment_id = epf and a.unit_id = bq and a.allocation_status = 'active' and u.start_date > p.end_date), coalesce(public.enrolment_unit_batch(epf, bq)::text, '-') || ' rv ' || rv::text || ' pv ' || pv::text
+    || ' DBG2 ' || coalesce(public.prereq_chain_problem(epf), 'nochain') || ' / ' || coalesce((select string_agg(b.code || ':' || u.unit_id || ':' || u.start_date || '-' || u.end_date || ':' || a.allocation_status, ', ' order by u.start_date) from public.batch_allocations a join public.intake_batch_units u on u.id = a.batch_id join public.intake_batches b on b.id = u.batch_id where a.enrolment_id = epf), '-'));
    update public.intake_batches set sort = v_sort where id = rv;
   exception when others then perform pg_temp.chk('prereq-first', 'scenario ran', false, sqlerrm);
   end;
@@ -1733,36 +1742,18 @@ begin
   set constraints master_follow_apply immediate; set constraints master_follow_apply deferred;
   perform pg_temp.chk('batches-follow-master', 'a started unit keeps its dates when the master moves',
    (select start_date = public.course_intake_today() - 1 from public.intake_batch_units where id = fu));
-  -- BATCH-CALENDAR-CHOICE (20261203030000): own calendar -> master saves leave it alone, its unit dates change on the batch; follow again
-  fr := public.batch_calendar_choose(fb, true);
-  perform pg_temp.chk('batch-calendar-choice', 'own calendar: the batch lets go of the master rows',
-   (select own_calendar from public.intake_batches where id = fb) and (select coe_schedule_id is null from public.intake_batch_units where id = fu), fr::text);
-  fr := public.batch_unit_dates(fu, f0 + 21, f0 + 27);
-  perform pg_temp.chk('batch-calendar-choice', 'own calendar: a unit''s dates change and its classes follow',
-   (select start_date = f0 + 21 and end_date = f0 + 27 from public.intake_batch_units where id = fu)
-   and (select count(*) > 0 and min(session_date) >= f0 + 21 and max(session_date) <= f0 + 27 from public.class_sessions where unit_batch_id = fu and status <> 'cancelled'), fr::text);
-  begin
-   fr := public.rto_master_timetable('save', jsonb_build_object('courseId', fc, 'startDate', f0, 'rows', f_rows));
-   set constraints master_follow_apply immediate; set constraints master_follow_apply deferred;
-   v_e := 'saved';
-  exception when others then v_e := sqlerrm; end;
-  perform pg_temp.chk('batch-calendar-choice', 'own calendar: saving the master leaves the batch''s dates as they are',
-   v_e = 'saved' and (select start_date = f0 + 21 from public.intake_batch_units where id = fu), v_e);
-  -- BATCH-OWN-CALENDAR-EDITOR (20261203050000): the batch's own calendar is read and saved as a whole, like the master calendar
+  -- PREREQ-MASTER-RUNS (owner 2026-12-16, replaces BATCH-CALENDAR-CHOICE / BATCH-OWN-CALENDAR-EDITOR): everything follows the master: a batch's
+  -- own calendar and its own unit dates are refused; the batch calendar is read only
+  begin fr := public.batch_calendar_choose(fb, true); v_e := 'none'; exception when others then v_e := sqlerrm; end;
+  perform pg_temp.chk('batch-calendar-choice', 'PREREQ-MASTER-RUNS: a batch''s own calendar is refused (every Regular batch follows the master)',
+   v_e like '%follow%master%' and not (select own_calendar from public.intake_batches where id = fb) and (select coe_schedule_id is not null from public.intake_batch_units where id = fu), v_e);
   fr := public.batch_calendar_get(fb);
-  perform pg_temp.chk('batch-own-calendar', 'the batch calendar lists its units with hours and dates',
-   jsonb_array_length(fr->'rows') >= 1 and (fr->'rows'->0) ? 'hours' and (fr->'rows'->0->>'start')::date = f0 + 21, left(fr::text, 200));
-  fr := public.batch_calendar_save(fb, jsonb_build_array(jsonb_build_object('unitBatchId', fu, 'start', f0 + 28, 'end', f0 + 41)));
-  perform pg_temp.chk('batch-own-calendar', 'saving the batch calendar moves the unit and lays its classes out again',
-   (fr->>'changed')::integer = 1 and (select start_date = f0 + 28 and end_date = f0 + 41 from public.intake_batch_units where id = fu)
-   and (select count(*) > 0 and min(session_date) >= f0 + 28 from public.class_sessions where unit_batch_id = fu and status <> 'cancelled'), fr::text);
-  begin perform public.batch_calendar_save(fb, jsonb_build_array(jsonb_build_object('unitBatchId', fu, 'start', public.course_intake_today() - 3, 'end', f0 + 41))); v_e := 'none';
+  perform pg_temp.chk('batch-own-calendar', 'the batch calendar lists its units with hours and dates (read only: the master''s dates)',
+   jsonb_array_length(fr->'rows') >= 1 and (fr->'rows'->0) ? 'hours', left(fr::text, 200));
+  begin perform public.batch_calendar_save(fb, jsonb_build_array(jsonb_build_object('unitBatchId', fu, 'start', f0 + 28, 'end', f0 + 41))); v_e := 'none';
   exception when others then v_e := sqlerrm; end;
-  perform pg_temp.chk('batch-own-calendar', 'a start in the past is refused', v_e like '%can''t be in the past%', v_e);
-  fr := public.batch_calendar_choose(fb, false);
-  perform pg_temp.chk('batch-calendar-choice', 'follow again: the unit is linked to the master and takes its dates',
-   not (select own_calendar from public.intake_batches where id = fb)
-   and (select u.start_date = m.start_date and u.end_date = m.end_date from public.intake_batch_units u join public.course_coe_units m on m.id = u.coe_schedule_id where u.id = fu), fr::text);
+  perform pg_temp.chk('batch-own-calendar', 'PREREQ-MASTER-RUNS: saving a batch calendar of its own is refused; the unit keeps the master''s dates',
+   v_e like '%follows the master calendar%' and (select start_date <> f0 + 28 from public.intake_batch_units where id = fu), v_e);
   begin perform public.batch_unit_dates(fu, f0 + 28, f0 + 30); v_e := 'none'; exception when others then v_e := sqlerrm; end;
   perform pg_temp.chk('batch-calendar-choice', 'a batch that follows the master refuses its own unit dates', v_e like '%follows the master calendar%', v_e);
   begin perform public.batch_calendar_choose((select id from public.intake_batches where cohort_type = 'catch_up' limit 1), true); v_e := 'none'; exception when others then v_e := sqlerrm; end;
@@ -2923,7 +2914,10 @@ begin
  perform pg_temp.chk('batch-at-first-student', 'the PreReq batch is made with the first student who needs it, with its own trainer and room',
   s->'batchesMade' ? 'prerequisite' and (select room_id = v_r2 and default_trainer_id = tr2 from public.intake_batches where id = bP)
   and exists (select 1 from public.lms_unit_students u where u.student_id = sa and u.unit_id = uP and u.batch_id = bP)
-  and not exists (select 1 from public.class_sessions c where c.batch_id = bP and c.status <> 'cancelled' and c.room_id is null));
+  -- PREREQ-MASTER-RUNS: the student's run holds its room and trainer; the batch's other runs are empty and hold nothing
+  and exists (select 1 from public.class_sessions c join public.batch_allocations a on a.batch_id = c.unit_batch_id and a.allocation_status = 'active' where c.batch_id = bP and c.status <> 'cancelled')
+  and not exists (select 1 from public.class_sessions c where c.batch_id = bP and c.status <> 'cancelled' and c.room_id is null
+                   and exists (select 1 from public.batch_allocations a where a.batch_id = c.unit_batch_id and a.allocation_status = 'active')));
  perform pg_temp.chk('batch-at-first-student', 'PREREQ-CHAIN: the Regular units are placed after the PreReq, the Regular batch follows the PreReq batch, no waiting row',
   exists (select 1 from public.batch_students m join public.intake_enrolments e on e.id = m.enrolment_id where e.student_id = sa and m.batch_id = bF and not m.waiting_prereq and m.archived_at is null)
   and (select prereq_batch_id from public.intake_batches where id = bF) = bP
@@ -3494,8 +3488,11 @@ do $na$ declare c record; v_tr uuid; v_res jsonb; begin
  perform pg_temp.chk('no-auto-allocation', 'the placement sweep places nobody', public.rto_auto_place_sweep() = 0);
  perform pg_temp.chk('no-auto-allocation', 'an extra batch is not made by itself', not public.parallel_batch_auto_on());
  -- EMPTY-BATCH-SOFT (20261215220000): only a batch with no student has classes holding nothing (soft)
- perform pg_temp.chk('no-sharing', 'no class with students is on hold (NO-SHARING: every class keeps its room and trainer)',
+ -- PREREQ-MASTER-RUNS (20261215310000): a PreReq run with no student holds nothing, even when other runs of its batch have students
+ perform pg_temp.chk('no-sharing', 'no class with students is on hold (NO-SHARING: every class keeps its room and trainer; an empty PreReq run holds nothing)',
   not exists (select 1 from public.class_sessions s where s.soft and s.batch_id is not null
+               and not (exists (select 1 from public.intake_batches b where b.id = s.batch_id and b.cohort_type = 'prerequisite')
+                        and not exists (select 1 from public.batch_allocations a where a.batch_id = s.unit_batch_id and a.allocation_status in ('active', 'suspended')))
                and exists (select 1 from public.batch_students m join public.intake_enrolments e on e.id = m.enrolment_id
                             where m.batch_id = s.batch_id and m.archived_at is null and e.status in ('active', 'deferred'))),
   (select string_agg(distinct b.code, ', ') from public.class_sessions s join public.intake_batches b on b.id = s.batch_id where s.soft));
@@ -3930,6 +3927,7 @@ begin
  -- 3. saved with the batch: a class of ZZPBH1 with its own trainer and room, the unit at its 20 h, the Backup tag names the holiday
  s := public.placement_save_backup(g, sa, null, null, null, null, v_r2, tr2, v_r1, tr1, 'PBH', null, v_wk, v_pwk, v_bk);
  select x.id into bP from public.intake_batches x where x.group_id = g and x.cohort_type = 'prerequisite' and x.archived_at is null;
+ perform pg_temp.keep_used_runs(bP);
  select c.id, c.trainer_id, c.room_id, c.is_manual, cu.code into v_cls from public.class_sessions c join public.cms_course_units cu on cu.id = c.unit_id
   where c.batch_id = bP and c.session_date = v_sat and c.status <> 'cancelled';
  perform pg_temp.chk('prereq-backup-hours', 'the backup class is saved as a one-off class of ZZPBH1 with its own trainer and room (not the batch''s)',
@@ -4020,6 +4018,7 @@ begin
   r->>'error' is null and jsonb_array_length(r->'short') = 0 and (r->'prereqRun'->>'planned')::numeric = 44 and (r->'prereqRun'->>'backup')::numeric = 16, left(r::text, 600));
  s := public.placement_save_backup(g, sa, null, null, null, null, v_r2, tr2, v_r1, tr1, 'PRB', null, v_wk, v_pwk, '[]'::jsonb, jsonb_build_object('prerequisite', v_rule));
  select x.id into bP from public.intake_batches x where x.group_id = g and x.cohort_type = 'prerequisite' and x.archived_at is null;
+ perform pg_temp.keep_used_runs(bP);
  perform pg_temp.chk('prereq-backup-rule', 'the slots are kept on the PreReq batch (its later runs use them)', (select backup_rule from public.intake_batches where id = bP) = v_rule);
  select count(*) into v_n from public.class_sessions c where c.batch_id = bP and c.is_manual and c.status <> 'cancelled';
  perform pg_temp.chk('prereq-backup-rule', 'four backup classes: week 1 Sat morning, week 3 Sun morning + afternoon + Fri evening (none on its holiday Saturday)',
@@ -4110,7 +4109,7 @@ begin
   left(s::text, 300) || ' / ' || coalesce((select string_agg(b.id || ' ' || b.cohort_type || ' ' || coalesce(b.parallel_of::text, '-'), ', ') from public.batch_students m join public.intake_enrolments e on e.id = m.enrolment_id join public.intake_batches b on b.id = m.batch_id where e.student_id = sc), 'no batch'));
  perform set_config('lms.new_regular_batch', '', true);
  perform set_config('request.jwt.claims', '', true);
-exception when others then perform pg_temp.chk('prereq-backup-rule', 'scenario ran', false, sqlerrm);
+exception when others then perform pg_temp.chk('prereq-backup-rule', 'scenario ran', false, sqlerrm || ' @ ' || left(coalesce((select string_agg(x.before || ':' || x.start_date || '-' || x.end_date || ':' || x.students, ' ') from public.intake_batches rr, lateral public.prereq_master_runs(rr.id) x where rr.course_id = 'zz-ce-prb' and rr.cohort_type = 'prerequisite' and rr.archived_at is null), 'no runs'), 600));
 end $prb$;
 
 -- UNIT-WEEK-HOURS (owner FIX-PACK 2026-12-14, part 1, 20261214220000): every PreReq unit runs in its own Monday-Sunday weeks; hours lost to a
@@ -4190,6 +4189,7 @@ begin
  s := public.placement_save_backup(g, sa, null, null, null, null, v_r2, tr2, v_r1, tr1, 'UWH', null, v_wk, v_pwk, '[]'::jsonb,
    jsonb_build_object('prerequisite', jsonb_build_object('how', 'hours', 'extra', 1)));
  select x.id into bP from public.intake_batches x where x.group_id = g and x.cohort_type = 'prerequisite' and x.archived_at is null;
+ perform pg_temp.keep_used_runs(bP);
  select string_agg(cu.code || ' ' || to_char(c.session_date, 'Dy DD Mon') || ' ' || to_char(c.start_time, 'HH24:MI') || '-' || to_char(c.end_time, 'HH24:MI') || case when c.is_manual then ' B' else '' end, ', ' order by c.session_date, c.start_time)
    into v_txt from public.class_sessions c join public.cms_course_units cu on cu.id = c.unit_id where c.batch_id = bP and c.status <> 'cancelled';
  perform pg_temp.chk('unit-week-hours', 'CoE: the extra hours are ZZUWH1''s, 13:00-14:00 on Mon / Wed / Thu / Fri of the holiday week (4 h = the hours lost)',
@@ -4623,6 +4623,309 @@ exception when others then perform pg_temp.chk('system-tick', 'scenario ran', fa
 end $stk$;
 
 -- PREREQ-CHAIN (owner 2026-12-15, 20261215250000): a PreReq batch is never on its own: it comes with the Regular batch that follows it.
+-- STUDENT-PLACE (owner 2026-12-15, 20261215320000): the one placement model. Its own fixtures (course zz-ce-sp with a PreReq unit, zz-ce-sn without).
+-- The dates offered are PreReq runs ending the day before a Regular unit start; student_place places the whole chain in one step (first start,
+-- the start before unit 3, a late start), moves a student to another batch or a later start (old places released in the same step), and places
+-- a course without PreReq units from a unit start; the Qualification's course start / end follow student_timeline.
+do $sp$
+declare
+ v_today date := public.course_intake_today(); cP text := 'zz-ce-sp'; cN text := 'zz-ce-sn';
+ v_ag uuid; v_loc uuid; v_r1 uuid; v_r2 uuid; tr1 uuid; tr2 uuid; ip uuid; gp uuid; rp uuid; pp uuid; r2 uuid; inn uuid; gn uuid; rn uuid; t1 date; t2 date; t3 date;
+ sa uuid; sb uuid; sc uuid; sd uuid; se uuid; ea uuid; eb uuid; ec uuid; ed uuid; ee uuid; v_past uuid; v_cls uuid; m jsonb; o jsonb; o2 jsonb; s jsonb; t text; v_ctx text; v_app uuid; v_st uuid;
+begin
+ perform set_config('rto.carry_over_planning', 'on', true);
+ perform set_config('request.jwt.claims', json_build_object('sub', 'ce000000-0000-0000-0000-0000000000e1', 'role', 'authenticated')::text, true);
+ select id into v_ag from public.agencies where code = 'ZZPL';
+ insert into public.cms_courses(id, slug, delivery_mode_identifier, predominant_delivery_mode) values (cP, cP, 'YNN', 'I'), (cN, cN, 'YNN', 'I');
+ insert into public.cms_course_units(id, course_id, code, name, slit_hours, field_of_education_code, vet_flag) values
+  ('zz-ce-sp-p', cP, 'ZZSPP', 'SP PreReq', 20, '080301', true), ('zz-ce-sp-1', cP, 'ZZSP1', 'SP one', 80, '080301', true),
+  ('zz-ce-sp-2', cP, 'ZZSP2', 'SP two', 80, '080301', true), ('zz-ce-sp-3', cP, 'ZZSP3', 'SP three', 80, '080301', true),
+  ('zz-ce-sn-1', cN, 'ZZSN1', 'SN one', 20, '080301', true), ('zz-ce-sn-2', cN, 'ZZSN2', 'SN two', 20, '080301', true);
+ insert into public.unit_prerequisite_links(unit_id, prerequisite_unit_id, requirement_type) values ('zz-ce-sp-1', 'zz-ce-sp-p', 'foundation'), ('zz-ce-sp-2', 'zz-ce-sp-p', 'foundation'), ('zz-ce-sp-3', 'zz-ce-sp-p', 'foundation');
+ update public.cms_course_units set prerequisite_ids = array['zz-ce-sp-p'] where id in ('zz-ce-sp-1', 'zz-ce-sp-2', 'zz-ce-sp-3');
+ insert into public.locations(name, kind, address, suburb, postcode, state_code, avetmiss_location_id) values ('ZZ SP campus', 'theory', '1 Test St', 'Melbourne', '3000', '02', 'ZZSP1') returning id into v_loc;
+ insert into public.classrooms(name, location_id, capacity) values ('ZZ SP room 1', v_loc, 30) returning id into v_r1;
+ insert into public.classrooms(name, location_id, capacity) values ('ZZ SP room 2', v_loc, 30) returning id into v_r2;
+ insert into public.course_default_rooms(course_id, room_id) values (cP, v_r1), (cP, v_r2), (cN, v_r1), (cN, v_r2) on conflict do nothing;
+ insert into hr.staff_profiles(first_name, last_name, email, status) values ('ZZ', 'SP Trainer', 'zz.sp.tr1@example.test', 'active') returning id into tr1;
+ insert into hr.staff_profiles(first_name, last_name, email, status) values ('ZZ', 'SP Second', 'zz.sp.tr2@example.test', 'active') returning id into tr2;
+ insert into public.course_trainers(course_id, staff_id, status, is_main, source) values (cP, tr1, 'confirmed', true, 'manual'), (cN, tr1, 'confirmed', true, 'manual'), (cP, tr2, 'confirmed', false, 'manual');
+ insert into public.course_prereq_calendars(course_id, calendar, start_date, cycles, week)
+  values (cP, 'coe', v_today, 1, '[{"weekday": 2, "start": "09:00", "end": "13:00", "type": "theory"}, {"weekday": 4, "start": "09:00", "end": "13:00", "type": "theory"}]')
+  on conflict (course_id, calendar) do update set start_date = excluded.start_date, cycles = excluded.cycles, week = excluded.week;
+ -- the closure days and public holidays earlier scenarios left would move these master weeks: this course teaches through them
+ delete from public.academic_breaks where label like 'ZZ %' or (course_id is null and end_date >= v_today);
+ insert into public.course_holiday_teaching(course_id, holiday_date) select cP, h.holiday_date from hr.public_holidays h where h.holiday_date between v_today and v_today + 400 on conflict do nothing;
+ t1 := v_today + 42 + ((1 - extract(isodow from v_today + 42)::int + 7) % 7); t2 := t1 + 28; t3 := t1 + 56;
+ insert into public.course_intakes(course_id, start_date, study_load) values (cP, v_today, 'coe') returning id into ip;
+ insert into public.cohort_groups(course_id, calendar, name, start_date) values (cP, 'coe', 'ZZ SP intake', v_today) returning id into gp;
+ -- PREREQ-MASTER-RUNS (owner 2026-12-16): the master calendar sets every unit date; one PreReq batch for the course + side feeds both Regular batches
+ insert into public.course_coe_timetables(course_id, start_date) values (cP, t1) on conflict (course_id) do nothing;
+ insert into public.course_coe_units(course_id, cycle, unit_id, weeks, sort, start_date, end_date) values
+  (cP, 1, 'zz-ce-sp-1', 4, 1, t1, t1 + 27), (cP, 1, 'zz-ce-sp-2', 4, 2, t2, t2 + 27), (cP, 1, 'zz-ce-sp-3', 4, 3, t3, t3 + 27);
+ if (select string_agg(start_date::text, ',' order by sort) from public.course_coe_units where course_id = cP) is distinct from t1 || ',' || t2 || ',' || t3 then
+  raise exception 'SP master laid differently: % (wanted %, %, %); breaks %; hours %', (select string_agg(unit_id || ' ' || start_date || '-' || end_date, ', ' order by sort) from public.course_coe_units where course_id = cP), t1, t2, t3,
+   (select string_agg(coalesce(course_id, '*') || ' ' || start_date || '-' || end_date, ', ') from public.academic_breaks where end_date >= v_today), public.course_weekly_hours(cP, 'coe');
+ end if;
+ insert into public.intake_batches(intake_id, code, name, course_id, cohort_type, calendar, group_id, status, start_date, room_id, default_trainer_id)
+  values (ip, 'ZZSPP', 'ZZ SP PreReq', cP, 'prerequisite', 'coe', gp, 'planned', v_today, v_r1, tr1) returning id into pp;
+ insert into public.intake_batches(intake_id, code, name, course_id, cohort_type, calendar, group_id, status, start_date, prereq_batch_id, room_id, default_trainer_id)
+  values (ip, 'ZZSPR', 'ZZ SP Regular', cP, 'regular', 'coe', gp, 'planned', t1, pp, v_r1, tr1) returning id into rp;
+ -- the second Regular batch (in the other room): made without naming a PreReq batch, it is linked to the side's one
+ insert into public.intake_batches(intake_id, code, name, course_id, cohort_type, calendar, parallel_of, status, start_date, room_id, default_trainer_id)
+  values (ip, 'ZZSPR2', 'ZZ SP Regular 2', cP, 'regular', 'coe', rp, 'planned', t1, v_r2, tr1) returning id into r2;
+ insert into public.batch_week_times(batch_id, weekday, place, start_time, end_time, session_type, room_id, trainer_id) values
+  (pp, 1, 1, '14:00', '18:00', 'theory', v_r1, tr1), (pp, 2, 1, '14:00', '18:00', 'theory', v_r1, tr1), (pp, 3, 1, '14:00', '18:00', 'theory', v_r1, tr1),
+  (pp, 4, 1, '14:00', '18:00', 'theory', v_r1, tr1), (pp, 5, 1, '14:00', '18:00', 'theory', v_r1, tr1),
+  (rp, 1, 1, '09:00', '13:00', 'theory', v_r1, tr1), (r2, 2, 1, '09:00', '13:00', 'theory', v_r2, tr1);
+ perform set_config('lms.master_sync', 'on', true);
+ insert into public.intake_batch_units(batch_id, unit_id, batch_type, course_id, start_date, end_date, capacity, cycle) values
+  (rp, 'zz-ce-sp-1', 'regular', cP, t1, t1 + 27, 10, 1), (rp, 'zz-ce-sp-2', 'regular', cP, t2, t2 + 27, 10, 1), (rp, 'zz-ce-sp-3', 'regular', cP, t3, t3 + 27, 10, 1),
+  (r2, 'zz-ce-sp-1', 'regular', cP, t1, t1 + 27, 10, 1), (r2, 'zz-ce-sp-2', 'regular', cP, t2, t2 + 27, 10, 1), (r2, 'zz-ce-sp-3', 'regular', cP, t3, t3 + 27, 10, 1);
+ -- linked to their master rows, as a batch made from the master calendar is
+ update public.intake_batch_units u set coe_schedule_id = m.id from public.course_coe_units m
+  where u.batch_id in (rp, r2) and m.course_id = cP and m.unit_id = u.unit_id and m.cycle = coalesce(u.cycle, 1);
+ -- the course without PreReq units
+ insert into public.course_intakes(course_id, start_date, study_load) values (cN, v_today, 'coe') returning id into inn;
+ insert into public.cohort_groups(course_id, calendar, name, start_date) values (cN, 'coe', 'ZZ SN intake', v_today) returning id into gn;
+ insert into public.intake_batches(intake_id, code, name, course_id, cohort_type, calendar, group_id, status, start_date, room_id, default_trainer_id)
+  values (inn, 'ZZSNR', 'ZZ SN Regular', cN, 'regular', 'coe', gn, 'planned', t1, v_r2, tr1) returning id into rn;
+ insert into public.intake_batch_units(batch_id, unit_id, batch_type, course_id, start_date, end_date, capacity, cycle) values
+  (rn, 'zz-ce-sn-1', 'regular', cN, t1, t1 + 27, 10, 1), (rn, 'zz-ce-sn-2', 'regular', cN, t2, t2 + 27, 10, 1);
+ insert into public.batch_week_times(batch_id, weekday, place, start_time, end_time, session_type, room_id, trainer_id) values (rn, 3, 1, '09:00', '13:00', 'theory', v_r2, tr1);
+ perform set_config('lms.master_sync', '', true);
+ sa := pg_temp.mk_student(v_ag, 'ZZ SP Student A'); sb := pg_temp.mk_student(v_ag, 'ZZ SP Student B'); sc := pg_temp.mk_student(v_ag, 'ZZ SP Student C'); sd := pg_temp.mk_student(v_ag, 'ZZ SP Student D'); se := pg_temp.mk_student(v_ag, 'ZZ SP Student E');
+ update public.enrollment_students set details = details || '{"study_reason": "01"}', residency_status = 'international' where id in (sa, sb, sc, sd, se);
+ perform set_config('request.jwt.claims', '', true);
+ foreach v_st in array array[sa, sb, sd, se] loop
+  insert into public.enrollment_applications(agency_id, student_id) values (v_ag, v_st) returning id into v_app;
+  insert into public.enrollment_application_courses(application_id, course_id) values (v_app, cP);
+ end loop;
+ insert into public.enrollment_applications(agency_id, student_id) values (v_ag, sc) returning id into v_app;
+ insert into public.enrollment_application_courses(application_id, course_id) values (v_app, cN);
+ perform set_config('request.jwt.claims', json_build_object('sub', 'ce000000-0000-0000-0000-0000000000e1', 'role', 'authenticated')::text, true);
+
+ -- PREREQ-MASTER-RUNS: the side's runs are laid when the batches and master rows are saved (here: the deferred sync, flushed)
+ set constraints zy_prereq_side_sync immediate; set constraints zy_prereq_side_sync deferred;
+ perform pg_temp.chk('student-place', 'PREREQ-MASTER-RUNS: the side''s PreReq batch has a run before every master unit start (ending the day before); both Regular batches follow it',
+  (select count(*) from public.prereq_master_runs(pp)) = 3
+  and (select string_agg(x.before::text, ',' order by x.before) from public.prereq_master_runs(pp) x) = t1 || ',' || t2 || ',' || t3
+  and not exists (select 1 from public.prereq_master_runs(pp) x where x.end_date <> x.before - 1)
+  and (select prereq_batch_id from public.intake_batches where id = r2) = pp and (select prereq_batch_id from public.intake_batches where id = rp) = pp
+  and public.prereq_side_batch(cP, 'coe') = pp,
+  (select string_agg(x.start_date || '>' || x.end_date || '>' || coalesce(x.before::text, '-'), ' ') from public.prereq_master_runs(pp) x) || ' r2->' || coalesce((select prereq_batch_id::text from public.intake_batches where id = r2), '-'));
+ perform pg_temp.chk('student-place', 'PREREQ-MASTER-RUNS: an empty run is soft (no room or trainer held)',
+  exists (select 1 from public.class_sessions c where c.batch_id = pp)
+  and not exists (select 1 from public.class_sessions c where c.batch_id = pp and not c.soft and (c.room_id is not null or c.trainer_id is not null)),
+  (select count(*) || ' booked' from public.class_sessions c where c.batch_id = pp and not c.soft and c.room_id is not null));
+ -- PREREQ-MASTER-RUNS: unit starts closer together than the PreReq takes give runs of the one PreReq batch that overlap in time (hosted R1: a
+ -- unit start every week, a 3-week PreReq): a class of another run at the same time is a parallel run, not a batch clash; the same run still clashes
+ o := public.prereq_run_ensure(pp, t1 + 7);
+ begin
+  insert into public.class_sessions(session_date, start_time, end_time, session_type, unit_id, status, batch_id, unit_batch_id, intake_id)
+   select c.session_date, c.start_time, c.end_time, c.session_type, c.unit_id, 'scheduled', pp, (o->'units'->0->>'id')::uuid, c.intake_id
+     from public.class_sessions c join public.intake_batch_units u on u.id = c.unit_batch_id
+    where c.batch_id = pp and c.status <> 'cancelled' and u.cycle is distinct from (select x.cycle from public.intake_batch_units x where x.id = (o->'units'->0->>'id')::uuid)
+    order by c.session_date limit 1;
+  t := 'other run ok';
+ exception when others then t := 'other run refused: ' || sqlerrm;
+ end;
+ begin
+  insert into public.class_sessions(session_date, start_time, end_time, session_type, unit_id, status, batch_id, unit_batch_id, intake_id)
+   select c.session_date, c.start_time, c.end_time, c.session_type, c.unit_id, 'scheduled', pp, c.unit_batch_id, c.intake_id
+     from public.class_sessions c where c.unit_batch_id = (o->'units'->0->>'id')::uuid and c.status <> 'cancelled' order by c.session_date limit 1;
+  t := t || '; same run ok';
+ exception when others then t := t || '; same run refused: ' || sqlerrm;
+ end;
+ perform pg_temp.chk('student-place', 'PREREQ-MASTER-RUNS: runs of one PreReq batch may overlap in time (parallel runs, not a batch clash); the same run still clashes',
+  t like 'other run ok; same run refused: This batch already has a class%', t);
+ delete from public.class_sessions where batch_id = pp and unit_batch_id = (o->'units'->0->>'id')::uuid;
+ perform public.prereq_run_set_aside(pp, (select max(u.cycle) from public.intake_batch_units u where u.batch_id = pp and u.status <> 'cancelled'));
+
+ -- the dates offered
+ o := public.student_start_options(cP, 'coe');
+ perform pg_temp.chk('student-place', 'the dates offered: a PreReq run that ends the day before each Regular unit start, labelled "PreReq <day> → classes from <day> (<unit>)"',
+  jsonb_array_length(o) = 3
+  and not exists (select 1 from jsonb_array_elements(o) x where (x->>'prereqEnd')::date <> (x->>'classesFrom')::date - 1 or not (x->>'prereq')::boolean or extract(isodow from (x->>'date')::date) <> 1)
+  and (o->0->>'classesFrom')::date = t1 and (o->2->>'classesFrom')::date = t3 and o->0->>'unit' = 'ZZSP1' and o->2->>'unit' = 'ZZSP3'
+  and o->0->>'label' = 'PreReq ' || to_char((o->0->>'date')::date, 'FMDD Mon YYYY') || ' → classes from ' || to_char(t1, 'FMDD Mon YYYY') || ' (ZZSP1)', left(o::text, 700));
+
+ -- 1. the first start: PreReq run + every Regular unit in one step
+ s := public.student_place(null, (o->0->>'date')::date, null, v_r1, tr1, 'SP test', jsonb_build_object('studentId', sa, 'groupId', gp));
+ ea := (s->>'enrolmentId')::uuid;
+ begin set constraints zz_prereq_chain immediate; t := 'ok'; exception when others then t := sqlerrm; end;
+ set constraints zz_prereq_chain deferred;
+ perform pg_temp.chk('student-place', 'first start: the PreReq run from the day picked, then the Regular units from the next unit start, no gap; the Regular batch follows the side''s PreReq batch; nothing breaks the chain',
+  t = 'ok' and (s->'timeline'->>'first')::date = (o->0->>'date')::date and (s->'timeline'->>'prereqStart')::date = (o->0->>'date')::date
+  and (s->'timeline'->>'regularStart')::date = t1 and (s->'timeline'->>'last')::date = t3 + 27 and (s->'timeline'->>'unitsNotPlaced')::int = 0
+  and (select max((i->>'end')::date) from jsonb_array_elements(s->'timeline'->'items') i where i->>'kind' = 'prereq') = t1 - 1
+  and (select count(*) from jsonb_array_elements(s->'timeline'->'items') i where i->>'kind' = 'regular') = 3
+  and (select home_cohort_id from public.intake_enrolments where id = ea) = rp and (select prereq_batch_id from public.intake_batches where id = rp) = pp
+  and public.prereq_chain_problem(ea) is null, coalesce(t, '') || ' ' || left(s::text, 900));
+ perform pg_temp.chk('student-place', 'PREREQ-MASTER-RUNS: the student joined the run right before unit 1 (none made); the first student books its room and trainer; the other runs stay empty',
+  (select count(*) from public.prereq_master_runs(pp)) = 3
+  and (select x.students from public.prereq_master_runs(pp) x where x.before = t1) = 1
+  and not exists (select 1 from public.class_sessions c join public.intake_batch_units u on u.id = c.unit_batch_id
+                   where u.batch_id = pp and u.end_date < t1 and c.session_date >= v_today and (c.soft or c.room_id is null or c.trainer_id is null))
+  and not exists (select 1 from public.class_sessions c join public.intake_batch_units u on u.id = c.unit_batch_id
+                   where u.batch_id = pp and u.end_date >= t1 and not c.soft and c.room_id is not null),
+  (select string_agg(x.before || ':' || x.students, ' ') from public.prereq_master_runs(pp) x));
+ perform pg_temp.chk('student-place', 'the Qualification''s course start and end follow the timeline (first class, last class)',
+  (select course_start_date = (o->0->>'date')::date and course_end_date = t3 + 27 and planned_start_date = (o->0->>'date')::date from public.intake_enrolments where id = ea),
+  (select course_start_date || ' to ' || course_end_date from public.intake_enrolments where id = ea));
+ perform pg_temp.chk('student-place', 'student_timeline is what the placement returned (first / last class and every unit)',
+  public.student_timeline(ea)->'items' = s->'timeline'->'items' and public.student_timeline(ea)->>'first' = s->'timeline'->>'first');
+
+ -- 2. the start before unit 3
+ s := public.student_place(null, (o->2->>'date')::date, rp, null, null, 'SP test', jsonb_build_object('studentId', sb));
+ eb := (s->>'enrolmentId')::uuid;
+ perform pg_temp.chk('student-place', 'the start before unit 3: the PreReq run ends the day before unit 3 and the Regular units start with unit 3 (the earlier units wait for their next cycle)',
+  (s->'timeline'->>'first')::date = (o->2->>'date')::date and (s->'timeline'->>'regularStart')::date = t3
+  and (select max((i->>'end')::date) from jsonb_array_elements(s->'timeline'->'items') i where i->>'kind' = 'prereq') = t3 - 1
+  and (select string_agg(i->>'code', ',' order by i->>'start') from jsonb_array_elements(s->'timeline'->'items') i where i->>'kind' = 'regular') = 'ZZSP3'
+  and (s->'timeline'->>'unitsNotPlaced')::int = 2, left(s::text, 900));
+
+ -- 3. a late start: a day that is not offered (mid-unit) is refused with the dates offered; nothing is saved
+ begin perform public.student_place(null, (o->0->>'date')::date + 9, rp, null, null, 'SP test', jsonb_build_object('studentId', sd)); t := 'accepted'; exception when others then t := sqlerrm; end;
+ perform pg_temp.chk('student-place', 'a late start: a day that is not offered is refused with the dates that are, and nothing is saved (no Qualification, no batch place)',
+  t like '%is not a start offered: the PreReq (it ends the day before a unit start) starts on %' and not exists (select 1 from public.intake_enrolments where student_id = sd), t);
+ s := public.student_place(null, (o->1->>'date')::date, rp, null, null, 'SP test', jsonb_build_object('studentId', sd));
+ ed := (s->>'enrolmentId')::uuid;
+ perform pg_temp.chk('student-place', 'a late start on the next date offered: placed from unit 2',
+  (s->'timeline'->>'first')::date = (o->1->>'date')::date and (s->'timeline'->>'regularStart')::date = t2, left(s::text, 600));
+ -- PREREQ-MASTER-RUNS: a full run opens a parallel run for the same week (the run before unit 2 holds one student here)
+ update public.intake_batch_units u set capacity = 1 from public.prereq_master_runs(pp) x
+  where x.before = t2 and u.id in (select (j->>'id')::uuid from jsonb_array_elements(x.units) j);
+ s := public.student_place(null, (o->1->>'date')::date, rp, null, null, 'SP test', jsonb_build_object('studentId', se));
+ ee := (s->>'enrolmentId')::uuid;
+ perform pg_temp.chk('student-place', 'PREREQ-MASTER-RUNS: a full run opens a parallel run for the same week (same dates, its own seats); the student goes into it',
+  (select count(*) from public.prereq_master_runs(pp) x where x.before = t2) = 2
+  and not exists (select 1 from public.prereq_master_runs(pp) x where x.before = t2 and (x.students <> 1 or x.start_date <> (o->1->>'date')::date or x.end_date <> t2 - 1))
+  and (s->'timeline'->>'regularStart')::date = t2 and public.prereq_chain_problem(ee) is null
+  and exists (select 1 from public.lms_audit_log l where l.action = 'prereq_run_parallel'),
+  (select string_agg(x.cycle || ':' || x.start_date || '>' || x.end_date || ':' || x.students || '/' || x.capacity, ' ') from public.prereq_master_runs(pp) x where x.before = t2));
+
+ -- 4. move batch: the same start, another Regular batch (the same PreReq batch and run); the old Regular places are released in the same step
+ begin perform public.student_place(ea, (o->0->>'date')::date, r2, null, null, ' '); t := 'accepted'; exception when others then t := sqlerrm; end;
+ perform pg_temp.chk('student-place', 'a move needs a reason', t like 'Give a reason for the change%', t);
+ s := public.student_place(ea, (o->0->>'date')::date, r2, null, null, 'SP move batch');
+ begin set constraints zz_prereq_chain immediate; t := 'ok'; exception when others then t := sqlerrm; end;
+ set constraints zz_prereq_chain deferred;
+ perform pg_temp.chk('student-place', 'move batch: the student is in the other Regular batch, still in the side''s PreReq batch on the same dates; nothing left in the first Regular batch',
+  t = 'ok' and (s->>'moved')::boolean and (s->>'released')::int >= 3 and (select home_cohort_id from public.intake_enrolments where id = ea) = r2
+  and (select prereq_batch_id from public.intake_batches where id = r2) = pp
+  and (s->'timeline'->>'first')::date = (o->0->>'date')::date and (s->'timeline'->>'regularStart')::date = t1
+  and not exists (select 1 from jsonb_array_elements(s->'timeline'->'items') i where i->>'batch' = 'ZZ SP Regular')
+  and exists (select 1 from public.batch_allocations a join public.intake_batch_units u on u.id = a.batch_id where a.enrolment_id = ea and u.batch_id = pp and a.allocation_status = 'active')
+  and not exists (select 1 from public.batch_students m where m.enrolment_id = ea and m.batch_id = rp and m.archived_at is null)
+  and public.prereq_chain_problem(ea) is null, coalesce(t, '') || ' ' || left(s::text, 900));
+
+ -- 5. move the start later: the whole chain moves to the next date offered
+ o2 := public.student_start_options(cP, null, ea);
+ s := public.student_place(ea, (o2->1->>'date')::date, null, null, null, 'SP later start');
+ perform pg_temp.chk('student-place', 'move start later: the PreReq run and the Regular units move to the next date offered (old places released, before / after timelines returned)',
+  (o2->1->>'date')::date = (o->1->>'date')::date and (s->'before'->>'first')::date = (o->0->>'date')::date and (s->'timeline'->>'first')::date = (o->1->>'date')::date
+  and (s->'timeline'->>'regularStart')::date = t2 and (select home_cohort_id from public.intake_enrolments where id = ea) = r2
+  and (select course_start_date from public.intake_enrolments where id = ea) = (o->1->>'date')::date
+  and exists (select 1 from public.lms_audit_log l where l.action = 'student_placed' and l.entity_id = ea::text and l.reason = 'SP later start'), left(s::text, 900));
+ -- PREREQ-MASTER-RUNS: dates come only from the master: a batch's own calendar and a unit date off the master are refused
+ begin update public.intake_batches set own_calendar = true where id = rp; t := 'accepted'; exception when others then t := sqlerrm; end;
+ perform pg_temp.chk('student-place', 'PREREQ-MASTER-RUNS: a batch''s own calendar is refused (every Regular batch follows the master)', t like '%follow%master%', t);
+ begin update public.intake_batch_units set start_date = t2 + 7, end_date = t2 + 34 where batch_id = rp and unit_id = 'zz-ce-sp-2'; t := 'accepted'; exception when others then t := sqlerrm; end;
+ perform pg_temp.chk('student-place', 'PREREQ-MASTER-RUNS: a Regular unit date off the master calendar is refused', t like '%master%', t);
+ -- MASTER-CHANGE (owner 2026-12-16, item 10): unit 3 moves a week later in the master. Every future class of both Regular batches and the
+ -- PreReq run before it move, for every student; a past class stays as it was; each student's start / end follow the timeline.
+ select u.id into v_cls from public.intake_batch_units u where u.batch_id = r2 and u.unit_id = 'zz-ce-sp-1' and u.status <> 'cancelled';
+ v_ctx := 'unit batch ' || coalesce(v_cls::text, 'none');
+ begin
+  perform set_config('lms.master_sync', 'on', true);
+  insert into public.class_sessions(session_date, start_time, end_time, session_type, unit_id, status, batch_id, unit_batch_id, room_id, trainer_id, is_manual)
+   values (v_today - 7, '15:00', '16:00', 'theory', 'zz-ce-sp-1', 'scheduled', r2, v_cls, v_r2, tr1, true) returning id into v_past;
+  perform set_config('lms.master_sync', '', true);
+ exception when others then v_past := null; v_ctx := v_ctx || ': ' || sqlerrm; end;
+ -- a reported AVETMISS period over the unit: the move is refused with the period (on the screen check and on any direct master edit)
+ insert into public.avetmiss_report_locks(period_from, period_to, status, note) values (t3, t3 + 6, 'locked', 'ZZ test') ;
+ m := public.master_unit_move_check(cP, 'coe', t3, t3 + 7, 'this', null);
+ begin update public.course_coe_units set start_date = t3 + 7, end_date = t3 + 34 where course_id = cP and unit_id = 'zz-ce-sp-3'; t := 'accepted'; exception when others then t := sqlerrm; end;
+ perform pg_temp.chk('master-change', 'a unit inside a reported AVETMISS period is refused with the period (check and direct master edit, 23514)',
+  not (m->>'ok')::boolean and exists (select 1 from jsonb_array_elements_text(m->'problems') p where p like 'ZZSP3 falls in the reported AVETMISS period%')
+  and t like 'This unit falls in the reported AVETMISS period%', left(m::text, 500) || ' / ' || t);
+ delete from public.avetmiss_report_locks where note = 'ZZ test';
+ -- a room clash made by the move is listed and blocks the save until it is freed
+ perform set_config('lms.master_sync', 'on', true);
+ insert into public.class_sessions(session_date, start_time, end_time, session_type, status, batch_id, room_id, trainer_id, is_manual)
+  select c.session_date + 7, c.start_time, c.end_time, 'theory', 'scheduled', rn, c.room_id, tr1, true
+    from public.class_sessions c join public.intake_batch_units u on u.id = c.unit_batch_id
+   where u.batch_id = r2 and u.unit_id = 'zz-ce-sp-3' and c.status <> 'cancelled' and not c.soft and c.room_id is not null
+     and not exists (select 1 from public.class_sessions z where z.batch_id = r2 and z.session_date = c.session_date + 7)
+   order by c.session_date desc limit 1 returning id into v_cls;
+ perform set_config('lms.master_sync', '', true);
+ m := public.master_unit_move_check(cP, 'coe', t3, t3 + 7, 'this', null);
+ begin perform public.master_unit_move(cP, 'coe', t3, t3 + 7, 'this', false, null); t := 'accepted'; exception when others then t := sqlerrm; end;
+ perform pg_temp.chk('master-change', 'a room or trainer clash made by the move is listed and the move is refused until it is freed',
+  v_cls is not null and not (m->>'ok')::boolean and jsonb_array_length(m->'clashes') >= 1 and m->'clashes'->0->>'other' = 'ZZSNR'
+  and t like 'ZZSPR2 on % is taken by ZZSNR. Free it, then save the move.', coalesce(v_cls::text, 'no clash class') || ' / ' || left(m::text, 600) || ' / ' || t);
+ perform set_config('lms.master_sync', 'on', true);
+ delete from public.class_sessions where id = v_cls;
+ perform set_config('lms.master_sync', '', true);
+ m := public.master_unit_move_check(cP, 'coe', t3, t3 + 7, 'this', null);
+ -- the fixture batches have one 4 h class a week (not a full week of hours): lay their moved classes without the weekly-hours refusal
+ perform set_config('lms.lay_lenient', 'on', true);
+ s := public.master_unit_move(cP, 'coe', t3, t3 + 7, 'this', false, null);
+ perform set_config('lms.lay_lenient', '', true);
+ set constraints zy_prereq_side_sync immediate; set constraints zy_prereq_side_sync deferred;
+ begin set constraints zz_prereq_chain immediate; t := 'ok'; exception when others then t := sqlerrm; end;
+ set constraints zz_prereq_chain deferred;
+ perform pg_temp.chk('master-change', 'the check lists the PreReq students who move with the start; nothing blocks it',
+  (m->>'ok')::boolean and exists (select 1 from jsonb_array_elements(m->'changes') c where c->>'what' like 'PreReq students before%'), left(m::text, 700));
+ perform pg_temp.chk('master-change', 'a master unit start moved: unit 3 and its future classes move in both Regular batches, for every student in them',
+  t = 'ok' and not exists (select 1 from public.intake_batch_units u where u.batch_id in (rp, r2) and u.unit_id = 'zz-ce-sp-3' and u.status <> 'cancelled' and u.start_date <> t3 + 7)
+  and not exists (select 1 from public.class_sessions c join public.intake_batch_units u on u.id = c.unit_batch_id
+                   where u.batch_id in (rp, r2) and u.unit_id = 'zz-ce-sp-3' and c.status <> 'cancelled' and c.session_date < t3 + 7)
+  and exists (select 1 from public.class_sessions c join public.intake_batch_units u on u.id = c.unit_batch_id where u.batch_id = r2 and u.unit_id = 'zz-ce-sp-3' and c.session_date >= t3 + 7)
+  and (select count(*) from public.batch_allocations a join public.intake_batch_units u on u.id = a.batch_id
+        where u.batch_id in (rp, r2) and u.unit_id = 'zz-ce-sp-3' and a.allocation_status = 'active' and u.start_date = t3 + 7) >= 3,
+  coalesce(t, '') || ' ' || left(s::text, 600));
+ perform pg_temp.chk('master-change', 'the PreReq run before unit 3 moves with it: student B is in the run ending the day before the new start; the old run is set aside',
+  exists (select 1 from public.prereq_master_runs(pp) x where x.before = t3 + 7 and x.students = 1 and x.end_date = t3 + 6)
+  and not exists (select 1 from public.prereq_master_runs(pp) x where x.before = t3)
+  and (select max(u.end_date) from public.batch_allocations a join public.intake_batch_units u on u.id = a.batch_id
+        where a.enrolment_id = eb and a.allocation_status = 'active' and u.batch_id = pp) = t3 + 6
+  and public.prereq_chain_problem(eb) is null,
+  (select string_agg(x.start_date || '>' || x.end_date || '>' || coalesce(x.before::text, '-') || ':' || x.students, ' ') from public.prereq_master_runs(pp) x));
+ perform pg_temp.chk('master-change', 'every student''s course end follows the shared timeline (unit 3 now ends a week later)',
+  (s->>'timelines')::int >= 3
+  and (select course_end_date from public.intake_enrolments where id = eb) = t3 + 34 and (select course_end_date from public.intake_enrolments where id = ed) = t3 + 34
+  and (select course_end_date from public.intake_enrolments where id = ea) = t3 + 34,
+  (select string_agg(e.id::text || '=' || e.course_end_date, ' ') from public.intake_enrolments e where e.id in (ea, eb, ed)) || ' / ' || left(s::text, 300));
+ perform pg_temp.chk('master-change', 'a past class stays as it was',
+  v_past is not null and (select session_date = v_today - 7 and status = 'scheduled' and unit_batch_id is not null from public.class_sessions where id = v_past),
+  coalesce(v_past::text, 'no past class: ' || coalesce(v_ctx, '')));
+ begin perform public.master_unit_move(cP, 'coe', t1, t1 + 7, 'this', false, null); t := 'accepted'; exception when others then t := sqlerrm; end;
+ perform pg_temp.chk('master-change', 'the later units cannot be squeezed: a move that would run into the next unit is refused with the reason', t like 'It would still run when%' or t like '%has started%' or t like '%Pick%', t);
+ s := public.student_place(ea, (o2->1->>'date')::date, null, null, null, 'SP again');
+ perform pg_temp.chk('student-place', 'the same batch and start again changes nothing', (s->>'unchanged')::boolean, left(s::text, 200));
+
+ -- 6. a course without PreReq units: the dates offered are its unit starts
+ o := public.student_start_options(cN, 'coe');
+ s := public.student_place(null, t1, rn, null, null, 'SP test', jsonb_build_object('studentId', sc));
+ ec := (s->>'enrolmentId')::uuid;
+ begin perform public.student_place(ec, t1 + 7, null, null, null, 'SP mid-unit'); t := 'accepted'; exception when others then t := sqlerrm; end;
+ perform pg_temp.chk('student-place', 'a course without PreReq units: its unit starts are offered, the student starts on one (never mid-unit)',
+  jsonb_array_length(o) = 2 and (o->0->>'date')::date = t1 and not (o->0->>'prereq')::boolean and o->0->>'label' = 'Classes from ' || to_char(t1, 'FMDD Mon YYYY') || ' (ZZSN1)'
+  and (s->'timeline'->>'first')::date = t1 and (s->'timeline'->>'last')::date = t2 + 27 and s->'timeline'->>'prereqStart' is null
+  and t like '%is not a start offered: a unit starts on %', left(o::text, 300) || ' / ' || t || ' / ' || left(s::text, 400));
+ perform pg_temp.chk('student-place', 'only staff place; the browser reaches the three functions and not the helpers',
+  not has_function_privilege('anon', 'public.student_place(uuid,date,uuid,uuid,uuid,text,jsonb)', 'execute')
+  and has_function_privilege('authenticated', 'public.student_place(uuid,date,uuid,uuid,uuid,text,jsonb)', 'execute')
+  and has_function_privilege('anon', 'public.student_start_options(text,text,uuid,uuid)', 'execute')
+  and not has_function_privilege('authenticated', 'public.student_timeline_sync(uuid)', 'execute'));
+ perform set_config('request.jwt.claims', '', true);
+exception when others then
+ get stacked diagnostics v_ctx = pg_exception_context;
+ perform pg_temp.chk('student-place', 'scenario ran', false, sqlerrm || ' / ' || left(v_ctx, 500));
+end $sp$;
+
 -- Last scenario of the suite (its first check flushes the deferred guard for every scenario above). On the PLACEMENT-DIALOG fixtures (ZZPLR follows ZZPLP): a successful placement makes the full chain; PreReq only, Regular only and a
 -- move that breaks the chain are refused when the transaction commits (the deferred guard, made immediate here); waiting_prereq never stays.
 do $pc$
@@ -4632,7 +4935,8 @@ begin
  perform set_config('rto.carry_over_planning', 'on', true);
  select id, group_id into rp, gp from public.intake_batches where code = 'ZZPLR'; select id into pp from public.intake_batches where code = 'ZZPLP';
  select id into v_ag from public.agencies where code = 'ZZPL';
- begin set constraints zz_prereq_chain immediate; t := 'ok'; exception when others then t := sqlerrm || ' || all: ' || coalesce((select string_agg(x.problem, ' / ') from public.prereq_chain_problems() x), '-'); end;
+ begin set constraints zy_prereq_side_sync immediate; set constraints zz_prereq_chain immediate; t := 'ok'; exception when others then t := sqlerrm || ' || all: ' || coalesce((select string_agg(x.problem, ' / ') from public.prereq_chain_problems() x), '-'); end;
+ set constraints zy_prereq_side_sync deferred;
  set constraints zz_prereq_chain deferred;
  perform pg_temp.chk('prereq-chain', 'every placement made by the scenarios above keeps the chain (the deferred guard passes)', t = 'ok', t);
  sc := pg_temp.mk_student(v_ag, 'ZZ PL Student C');
@@ -4681,25 +4985,26 @@ begin
   t := 'accepted';
  exception when others then t := sqlerrm; end;
 
- -- 4. a move that breaks the chain: the Regular batch made to follow another PreReq batch; a PreReq move with no Regular batch after it
- perform set_config('lms.master_sync', 'on', true);
- insert into public.intake_batches(intake_id, code, name, course_id, cohort_type, calendar, parallel_of, status, start_date, is_active)
-  select intake_id, 'ZZPLP2', 'ZZ PL PreReq 2', course_id, 'prerequisite', calendar, pp, 'planned', start_date, true from public.intake_batches where id = pp returning id into pp2;
- insert into public.intake_batch_units(batch_id, unit_id, batch_type, course_id, start_date, end_date, capacity, cycle)
-  select pp2, u.unit_id, 'prerequisite', u.course_id, u.start_date, u.end_date, 10, u.cycle from public.batch_allocations a join public.intake_batch_units u on u.id = a.batch_id
-   where a.enrolment_id = ec and u.batch_id = pp and a.allocation_status = 'active';
- perform set_config('lms.master_sync', '', true);
+ -- 4. PREREQ-MASTER-RUNS (owner 2026-12-16): one PreReq batch per course + side; a Regular batch follows the PreReq batch of its own course + side
  begin
+  insert into public.intake_batches(intake_id, code, name, course_id, cohort_type, calendar, parallel_of, status, start_date, is_active)
+   select intake_id, 'ZZPLP2', 'ZZ PL PreReq 2', course_id, 'prerequisite', calendar, pp, 'planned', start_date, true from public.intake_batches where id = pp;
+  set constraints a1_prereq_side_one immediate; t := 'accepted';
+  raise exception 'PC-UNDO';
+ exception when others then if sqlerrm <> 'PC-UNDO' then t := sqlerrm; end if; end;
+ set constraints a1_prereq_side_one deferred;
+ perform pg_temp.chk('prereq-chain', 'PREREQ-MASTER-RUNS: a second PreReq batch for the same course + side is refused (23514)',
+  t like '% (COE) already has its PreReq batch %: one PreReq batch per course and side%', t);
+ begin
+  insert into public.intake_batches(intake_id, code, name, course_id, cohort_type, calendar, parallel_of, status, start_date, is_active)
+   select intake_id, 'ZZPLP2', 'ZZ PL PreReq 2', course_id, 'prerequisite', calendar, pp, 'planned', start_date, true from public.intake_batches where id = pp returning id into pp2;
   update public.intake_batches set prereq_batch_id = pp2 where id = rp;
   set constraints zz_prereq_chain immediate; t := 'accepted';
   raise exception 'PC-UNDO';
  exception when others then if sqlerrm <> 'PC-UNDO' then t := sqlerrm; end if; end;
  set constraints zz_prereq_chain deferred;
- perform pg_temp.chk('prereq-chain', 'a change that leaves the student''s Regular batch following another PreReq batch is refused (23514)',
-  t like '%ZZ PL Regular follows ZZ PL PreReq 2, but%does ZZ PL PreReq: move the whole chain%', t);
- begin perform public.batch_change_student(ec, pp, pp2, 'PC test'); t := 'accepted'; exception when others then t := sqlerrm; end;
- perform pg_temp.chk('prereq-chain', 'a PreReq move with no Regular batch following the new PreReq batch is refused with the reason',
-  t like 'No Regular batch follows ZZ PL PreReq 2 with the student''s Regular units ahead%', t);
+ perform pg_temp.chk('prereq-chain', 'PREREQ-MASTER-RUNS: a Regular batch made to follow another PreReq batch is refused (it follows the one of its course + side)',
+  t like 'ZZ PL Regular must follow ZZ PL PreReq, the PreReq batch of its course and side%' or t like 'ZZ PL Regular follows ZZ PL PreReq 2, but %', t);
  begin
   update public.batch_students set waiting_prereq = true where enrolment_id = ec and batch_id = rp and archived_at is null;
   t := (select string_agg(waiting_prereq::text, ',') from public.batch_students where enrolment_id = ec and archived_at is null);
@@ -4710,50 +5015,39 @@ begin
   and not has_function_privilege('authenticated', 'public.prereq_chain_fill(uuid)', 'execute') and not has_function_privilege('anon', 'public.prereq_chain_problems()', 'execute'));
  update public.intake_batch_units set status = 'cancelled' where batch_id = pp2;
  update public.intake_batches set archived_at = now() where id = pp2;
- -- 5. PREREQ-CHAIN-DELETE (20261215260000): a PreReq batch made alone is refused; a Regular batch deleted directly is refused while its PreReq batch would be
- -- left alone (deleting both in one step passes); a PreReq batch is not deleted while its Regular batch is live
+ -- 5. PREREQ-CHAIN-DELETE (20261215260000) on the master model: the side's PreReq batch is not deleted while a Regular batch follows it; an
+ -- empty Regular batch is deleted on its own (the PreReq batch still feeds the others)
  begin
-  insert into public.intake_batches(intake_id, code, name, course_id, cohort_type, calendar, parallel_of, status, start_date, is_active)
-   select intake_id, 'ZZPLP3', 'ZZ PL PreReq 3', course_id, 'prerequisite', calendar, pp, 'planned', start_date, true from public.intake_batches where id = pp;
-  set constraints zz_prereq_chain immediate; t := 'accepted';
+  delete from public.intake_batches where id = pp;
+  set constraints zz_prereq_chain, zz_prereq_chain_delete immediate; t := 'accepted';
   raise exception 'PC-UNDO';
  exception when others then if sqlerrm <> 'PC-UNDO' then t := sqlerrm; end if; end;
- set constraints zz_prereq_chain deferred;
- perform pg_temp.chk('prereq-chain', 'a PreReq batch made on its own is refused (23514)', t like 'ZZ PL PreReq 3 is not followed by a Regular batch%', t);
+ set constraints zz_prereq_chain, zz_prereq_chain_delete deferred;
+ perform pg_temp.chk('prereq-chain', 'the side''s PreReq batch is not deleted while a Regular batch follows it (refused)', t <> 'accepted', t);
  begin
-  insert into public.intake_batches(intake_id, code, name, course_id, cohort_type, calendar, parallel_of, status, start_date, is_active)
-   select intake_id, 'ZZPLP3', 'ZZ PL PreReq 3', course_id, 'prerequisite', calendar, pp, 'planned', start_date, true from public.intake_batches where id = pp returning id into pp2;
   insert into public.intake_batches(intake_id, code, name, course_id, cohort_type, calendar, parallel_of, prereq_batch_id, status, start_date, is_active)
-   select intake_id, 'ZZPLR3', 'ZZ PL Regular 3', course_id, 'regular', calendar, rp, pp2, 'planned', start_date, true from public.intake_batches where id = rp;
+   select intake_id, 'ZZPLR3', 'ZZ PL Regular 3', course_id, 'regular', calendar, rp, pp, 'planned', start_date, true from public.intake_batches where id = rp;
   set constraints zz_prereq_chain immediate; set constraints zz_prereq_chain deferred;
-  begin
-   delete from public.intake_batches where code = 'ZZPLR3';
-   set constraints zz_prereq_chain_delete immediate; t := 'accepted';
-   raise exception 'PC-UNDO';
-  exception when others then if sqlerrm <> 'PC-UNDO' then t := sqlerrm; end if; end;
-  set constraints zz_prereq_chain_delete deferred;
-  s := jsonb_build_object('reg', t);
-  begin
-   delete from public.intake_batches where id = pp2;
-   set constraints zz_prereq_chain immediate; t := 'accepted';
-   raise exception 'PC-UNDO';
-  exception when others then if sqlerrm <> 'PC-UNDO' then t := sqlerrm; end if; end;
-  set constraints zz_prereq_chain deferred;
-  s := s || jsonb_build_object('pre', t);
-  begin
-   delete from public.intake_batches where code in ('ZZPLR3', 'ZZPLP3');
-   set constraints zz_prereq_chain, zz_prereq_chain_delete immediate; t := 'accepted';
-   raise exception 'PC-UNDO';
-  exception when others then if sqlerrm <> 'PC-UNDO' then t := sqlerrm; end if; end;
-  set constraints zz_prereq_chain, zz_prereq_chain_delete deferred;
-  s := s || jsonb_build_object('both', t);
+  delete from public.intake_batches where code = 'ZZPLR3';
+  set constraints zz_prereq_chain, zz_prereq_chain_delete immediate; t := 'accepted';
   raise exception 'PC-UNDO';
- exception when others then if sqlerrm <> 'PC-UNDO' then s := jsonb_build_object('ran', sqlerrm); end if; end;
- perform pg_temp.chk('prereq-chain', 'a Regular batch deleted directly while its PreReq batch would be left alone is refused (23514)',
-  s->>'reg' like 'ZZ PL Regular 3 cannot be deleted on its own: its PreReq batch ZZ PL PreReq 3 would be left without a Regular batch%', s::text);
- perform pg_temp.chk('prereq-chain', 'a PreReq batch is not deleted while its Regular batch is live (23514)',
-  s->>'pre' like 'The PreReq batch of ZZ PL Regular 3 cannot be deleted while ZZ PL Regular 3 is live%', s::text);
- perform pg_temp.chk('prereq-chain', 'deleting the Regular batch and its PreReq batch in one step passes (as an intake purge does)', s->>'both' = 'accepted', s::text);
+ exception when others then if sqlerrm <> 'PC-UNDO' then t := sqlerrm; end if; end;
+ set constraints zz_prereq_chain, zz_prereq_chain_delete deferred;
+ perform pg_temp.chk('prereq-chain', 'an empty Regular batch is deleted on its own (the PreReq batch still feeds the other Regular batches)', t = 'accepted', t);
+ -- 6. PREREQ-MASTER-RUNS (20261215310000): a PreReq batch feeds every Regular batch of its course + side; a new Regular batch is linked to it
+ begin
+  insert into public.intake_batches(intake_id, code, name, course_id, cohort_type, calendar, parallel_of, prereq_batch_id, status, start_date, is_active)
+   select intake_id, 'ZZPLR4', 'ZZ PL Regular 4', course_id, 'regular', calendar, rp, pp, 'planned', start_date, true from public.intake_batches where id = rp;
+  insert into public.intake_batches(intake_id, code, name, course_id, cohort_type, calendar, parallel_of, status, start_date, is_active)
+   select intake_id, 'ZZPLR5', 'ZZ PL Regular 5', course_id, 'regular', calendar, rp, 'planned', start_date, true from public.intake_batches where id = rp;
+  set constraints zy_prereq_side_sync immediate; set constraints zz_prereq_chain, a1_prereq_side_one immediate;
+  s := jsonb_build_object('r5', (select prereq_batch_id = pp from public.intake_batches where code = 'ZZPLR5' and archived_at is null),
+    'pre', (select count(*) from public.intake_batches b where b.cohort_type = 'prerequisite' and b.archived_at is null and b.course_id = (select course_id from public.intake_batches where id = pp)));
+  raise exception 'PC-UNDO';
+ exception when others then if sqlerrm <> 'PC-UNDO' then s := jsonb_build_object('error', sqlerrm); end if; end;
+ set constraints zy_prereq_side_sync, zz_prereq_chain, a1_prereq_side_one deferred;
+ perform pg_temp.chk('prereq-chain', 'a PreReq batch feeds several Regular batches; a new Regular batch is linked to the side''s PreReq batch (no second PreReq batch made)',
+  coalesce((s->>'r5')::boolean, false) and (s->>'pre')::int = 1, coalesce(s::text, 'no result'));
  perform set_config('request.jwt.claims', '', true);
 exception when others then
  get stacked diagnostics v_ctx = pg_exception_context;

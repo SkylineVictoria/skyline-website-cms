@@ -72,7 +72,10 @@ export const confirmInductionPresent = (sessionId: string, applicationId: string
   });
 export const markInductionAbsent = (sessionId: string, applicationId: string, note: string | null) =>
   rpc<{ status: string; note: string }>("induction_session_absent", { p_session: sessionId, p_application: applicationId, p_note: note });
-export interface AwaitingRow { applicationId: string; reference: string | null; name: string | null; studentId: string | null; course: string | null; intakeId: string | null; startDate: string | null; daysToStart: number | null; coeVoe: string | null; domestic: boolean; oshc: { state: "uploaded" | "on application" | "missing"; expiry?: string | null; provider?: string | null } | null; state: "awaiting" | "signed" | "not_present"; signedAt: string | null; note: string | null; canConfirm: boolean;
+export interface AwaitingRow { applicationId: string; reference: string | null; name: string | null; studentId: string | null; course: string | null; intakeId: string | null;
+  // rule-policy: technical induction-no-qualification 2026-12-17 owner (INDUCTION-NO-QUALIFICATION): display flag; the rule is in fixedRules.ts.
+  /** INDUCTION-NO-QUALIFICATION: false when the application has no Tentative / In Progress Qualification (cannot join a session). */
+  qualificationReady?: boolean; startDate: string | null; daysToStart: number | null; coeVoe: string | null; domestic: boolean; oshc: { state: "uploaded" | "on application" | "missing"; expiry?: string | null; provider?: string | null } | null; state: "awaiting" | "signed" | "not_present"; signedAt: string | null; note: string | null; canConfirm: boolean;
   /** INDUCTION-COMPLETES: the session the student is in now (confirm them there, also while it runs). */
   confirmSession?: string | null }
 export interface PastSession extends InductionSession { students: number; notPresent: number; confirmed: { applicationId: string; name: string | null; reference: string | null; studentId: string | null; confirmedAt: string; confirmedBy: string | null; documentId: string | null }[] }

@@ -1343,6 +1343,19 @@ test("status flow: Submitted → Issue offer letter → accepted → Issue CoE /
   const other = wfApplication(agency, "submitted", `Flow${tag} Other`);
   // TEST student (TEST-USI-PLACEMENT): Issue CoE / VoE places them without a Registry-verified USI (the USI test environment is not configured in the lab)
   sql(`set session_replication_role = replica; update public.enrollment_students set is_test = true where id = (select student_id from public.enrollment_applications where id = '${id}'); set session_replication_role = origin;`);
+  // INDUCTION-NO-QUALIFICATION (owner 2026-12-17): issuing the CoE makes the Qualification or fails, so the student has a course, an intake and
+  // the AVETMISS details placement needs
+  const flowCourse = `course-flow-e2e-${tag}`;
+  sql(`insert into public.cms_courses(id, slug, code, name, status, mode, tga_field_of_education_code, tga_anzsco_code, tga_qualification_level)
+    values ('${flowCourse}', '${flowCourse}', 'ZZF${tag}', 'ZZ E2E flow course ${tag}', 'Published', 'Face to Face', '0403', '332211', 'Certificate III');
+    set session_replication_role = replica;
+    with i as (insert into public.course_intakes(course_id, start_date, label, study_load) values ('${flowCourse}', public.course_intake_today() + 14, 'ZZ E2E flow intake', 'coe') returning id)
+    insert into public.enrollment_application_courses(application_id, course_id, course_code, course_title, intake_id) select '${id}', '${flowCourse}', 'ZZF${tag}', 'ZZ E2E flow course ${tag}', i.id from i;
+    update public.enrollment_students set sex_code = 'F', birth_country_code = '7103', home_language_code = '1201', indigenous_status_code = '4', school_level_code = '12',
+      school_level_year = '2017', at_school_flag = 'N', labour_force_code = '01', disability_flag = 'N', prior_education_flag = 'N', residency_status = 'international',
+      details = coalesce(details, '{}'::jsonb) || '{"first_name": "Flow${tag}", "last_name": "Student", "dob": "2000-01-01", "au_street": "1 Test St", "au_suburb": "Melbourne", "au_zip": "3000", "au_state": "VIC", "issuing_country": "India", "citizenship": "India"}'::jsonb
+     where id = (select student_id from public.enrollment_applications where id = '${id}');
+    set session_replication_role = origin;`);
   await signInThroughTheForm(page, admin.email);
   await expect(page).toHaveURL(/\/admin/);
   await page.goto("/admin/applications");
@@ -1396,6 +1409,8 @@ test("status flow: Submitted → Issue offer letter → accepted → Issue CoE /
   // induction in the same step (enrolment date = the issue date); there is no "Mark as enrolled"; then only Withdraw is left.
   await expect.poll(statusOf).toBe("awaiting_induction");
   await expect(row(name).getByTestId("status-badge")).toHaveText(wfStatusLabel("awaiting_induction"));
+  // INDUCTION-NO-QUALIFICATION (owner 2026-12-17): issuing the CoE / VoE made the student's Qualification (Tentative) in the same step
+  expect(sql(`select string_agg(status, ',') from public.intake_enrolments where application_id = '${id}' and archived_at is null`)).toBe("tentative");
   expect(sql(`select kind || '|' || document_number || '|' || (issued_at is not null)::text from public.enrollment_coe_documents where application_id = '${id}'`)).toBe(`coe|COE${tag}|true`);
   expect(sql(`select (h.payload->>'enrolment_date') = d.issue_date::text from public.enrollment_application_status_history h join public.enrollment_coe_documents d on d.application_id = h.application_id
     where h.application_id = '${id}' and h.new_status = 'awaiting_induction'`)).toBe("t");
@@ -1442,6 +1457,9 @@ test("Students › Induction: capsule for Awaiting induction (listed first), dra
       select i.id, a.student_id, a.id, '${course}', 'CoE', 'tentative', public.course_intake_today(), public.course_intake_today(), public.course_intake_today() from i, public.enrollment_applications a where a.id = '${id}';
     set session_replication_role = origin;`);
   const studentId = sql(`select student_id from public.enrollment_applications where id = '${id}'`);
+  // INDUCTION-NO-QUALIFICATION (owner 2026-12-17): a student Awaiting induction without a Qualification is listed greyed out and cannot be ticked
+  const lone = wfApplication(agency, "submitted", `Ind${tag} NoQual`);
+  sql(`set session_replication_role = replica; update public.enrollment_applications set status = 'awaiting_induction' where id = '${lone}'; set session_replication_role = origin;`);
   // other open sessions from earlier tests would be offered first: close them
   sql(`update public.induction_sessions set ended_at = now() where ends_at > now() and ended_at is null`);
   test.setTimeout(420_000);
@@ -1468,6 +1486,9 @@ test("Students › Induction: capsule for Awaiting induction (listed first), dra
   await expect(page).toHaveURL(/\/admin\/students\?.*drawer=(%2F|\/)admin(%2F|\/)inductions/);
   const drawer = page.getByTestId("induction-drawer");
   await expect(drawer.getByTestId(`induction-tick-${id}`)).toBeChecked();
+  await expect(drawer.getByTestId(`induction-tick-${lone}`)).toBeDisabled();
+  await expect(drawer.getByTestId(`induction-tick-${lone}`)).not.toBeChecked();
+  await expect(drawer.getByTestId(`induction-no-qualification-${lone}`)).toHaveText("Qualification missing: issue or fix the CoE first");
   await expect(drawer.locator("[data-testid^=induction-tick-]:checked")).toHaveCount(1);
   // the session form: automatic name (date · time of day), start / end dates, 12-hour start / end times, Create session (n)
   await expect(drawer.getByTestId("session-name")).toHaveValue(/^\d{1,2} [A-Z][a-z]{2} · (Morning|Afternoon|Evening) induction$/);

@@ -6,6 +6,29 @@ repeats of the same entry were kept once. New entries go at the top, under today
 
 ## 2026-12-17
 
+### INDUCTION-NO-QUALIFICATION (migration 20261217250000 applied hosted with its history row; frontend)
+- Cause: for a course with a master timetable, rto_batch_pick only took an intake with a classroom or weekly class times (none since
+  WEEKLY-HOURS-ONLY), so Issue CoE / VoE could not place the student ("No intake with a free seat"); qualification_create_from_application
+  turned that into a Place student manually task and the application still moved to Awaiting induction. Hit SLIT-2026-0291 (AUR30620) and
+  SLIT-2026-0289 (CPC30326).
+- Fix: rto_batch_pick takes an intake whose course side has a live group while it has a free seat (the test rto_place_core already used).
+  With an issued CoE / VoE the Qualification is made in the same step or the issue fails with the reason (strict); without one (Enrolled by
+  hand, imports) a failure stays a task. induction_session_start / _add refuse a student without a Tentative / In Progress Qualification
+  ("Qualification missing: issue or fix the CoE first"); induction_overview returns qualificationReady and the Induction drawer greys such a
+  student out (cannot be ticked). The Issue CoE / VoE drawer text says a failure records nothing. The student's sign message stays as a last check.
+- Repair (in the migration, logged qualification_repaired): SLIT-2026-0291 got its Tentative CoE Qualification (enrolment date = its CoE
+  issue date 17/12/2026, CoE number and PDF linked); its open Place student manually task closed. NAT problems for the student: 0.
+  NOT repaired: SLIT-2026-0289: its course row is gone and CPC30326 is no longer a course (its induction was signed 16 Dec); owner to decide.
+  SLIT-2026-0231 / 0235 / 0236 (Completed) and 0243 (Active) never had a course or a CoE (not this path).
+- Tests: qualification_brief (case 85's student gets full AVETMISS details; TEST-USI 180/181 now expect the refusal) 233/233;
+  phase4_authorization_positive (application 60 gets its course and Qualification) 1085/1085; qualification 108/108; avetmiss_nat 51/51;
+  application_student_signs, continuous_enrolment, hr_staff_registration, hrms_time_leave, phase2_authorization_red: known failures only.
+  assessment_management fails 818/877 (ASMU1 "already finished ... not placed again") with or without this change (batches area; not added
+  by this push). e2e: status flow (Issue CoE -> Qualification Tentative) and Students › Induction (greyed-out student; session -> joins ->
+  confirmed -> Completed / In Progress) pass; "status workflow: an offer letter is uploaded ... agent accepts it" fails the same before this change.
+- Rules added (fixedRules.ts): "Issuing a CoE or VoE always creates the student's Qualification"; "A student can only join an induction
+  session once their Qualification exists".
+
 ### FOLD-ROWS + HIDE-TIMES (frontend; released)
 - Owner: "allow me to minimize also" (picked a clearer button), then on Reschedule a class: "make drawer bigger and also allow to maximize class and trainers". The grid's Minimise is a "Hide times" button like "+ Show times"; Reschedule a class is wider (max-w-4xl), its rooms and trainers fold and open the same way (the class's own room and trainer, tagged Now, and the picks open), and a box that is not free is a grey cross there too.
 - rules-register: none (display only).

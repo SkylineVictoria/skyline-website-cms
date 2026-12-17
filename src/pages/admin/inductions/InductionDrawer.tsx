@@ -58,13 +58,15 @@ export default function InductionDrawer() {
     setParams(next, { replace: true });
   }, [params, setParams]);
 
+  // INDUCTION-NO-QUALIFICATION: a student without a Qualification is listed greyed out and can never be ticked
+  const ready = (r: { qualificationReady?: boolean }) => r.qualificationReady !== false;
   const rows = useMemo(() => [...(data?.awaiting ?? [])].sort((a, b) => (a.startDate ?? "9999").localeCompare(b.startDate ?? "9999") || (a.name ?? "").localeCompare(b.name ?? "")), [data]);
   // all ticked by default (new students arriving while the drawer is open are ticked too, unless the list was changed by hand)
   const [touched, setTouched] = useState(false);
   // "Start induction" on an application (INDUCTION-ONLY-PATH) opens the drawer with that student ticked only
   const only = params.get("only");
   useEffect(() => {
-    if (data && !touched) setTicked(new Set(only && rows.some((r) => r.applicationId === only) ? [only] : rows.map((r) => r.applicationId)));
+    if (data && !touched) setTicked(new Set(only && rows.some((r) => r.applicationId === only && ready(r)) ? [only] : rows.filter(ready).map((r) => r.applicationId)));
   }, [data, rows, touched, only]);
   const openSessions = (data?.sessions ?? []).filter((s) => s.open);
   const pastSessions = (data?.sessions ?? []).filter((s) => !s.open && !s.planned);
@@ -76,7 +78,7 @@ export default function InductionDrawer() {
   const plannedSessions = (data?.sessions ?? []).filter((s) => !s.open && s.planned);
 
   const toggle = (id: string, on: boolean) => { setTouched(true); setTicked((prev) => { const next = new Set(prev ?? []); if (on) next.add(id); else next.delete(id); return next; }); };
-  const chosen = rows.filter((r) => ticked?.has(r.applicationId));
+  const chosen = rows.filter((r) => ready(r) && ticked?.has(r.applicationId));
 
   const create = async () => {
     const endsAt = dateTimeOf(endDay, end);
@@ -136,7 +138,7 @@ export default function InductionDrawer() {
         <h2 className="font-heading text-base font-semibold">{openSessions.length ? "Session running" : "Planned sessions"}</h2>
         <ul className="mt-2 space-y-3">{[...openSessions, ...plannedSessions].map((s) => {
           const onlyRow = only ? rows.find((r) => r.applicationId === only) : undefined;
-          const ids = onlyRow ? [onlyRow.applicationId] : chosen.map((r) => r.applicationId);
+          const ids = onlyRow ? (ready(onlyRow) ? [onlyRow.applicationId] : []) : chosen.map((r) => r.applicationId);
           return <li key={s.id} className="space-y-2 text-sm">
             <p><b>{sessionName(s)}</b> · {s.open ? `started ${time12(s.startsAt)}` : `starts ${auDate(s.day)} ${time12(s.startsAt)}`}, ends {time12(s.endsAt)} · run by {s.startedBy} · {s.students} joined</p>
             {data?.canRun ? <div className="flex flex-wrap gap-2">
@@ -153,19 +155,22 @@ export default function InductionDrawer() {
         <div className="flex flex-wrap items-center gap-2">
           <h2 className="flex-1 font-heading text-base font-semibold">Ready for induction ({rows.length})</h2>
           {rows.length ? <>
-            <button type="button" className="text-xs font-semibold text-primary-700 underline" onClick={() => { setTouched(true); setTicked(new Set(rows.map((r) => r.applicationId))); }} data-testid="induction-select-all">Select all</button>
+            <button type="button" className="text-xs font-semibold text-primary-700 underline" onClick={() => { setTouched(true); setTicked(new Set(rows.filter(ready).map((r) => r.applicationId))); }} data-testid="induction-select-all">Select all</button>
             <button type="button" className="text-xs font-semibold text-primary-700 underline" onClick={() => { setTouched(true); setTicked(new Set()); }} data-testid="induction-select-none">None</button>
           </> : null}
         </div>
         {!data ? <LoadingState variant="list" rows={4} label="Loading students" />
           : !rows.length ? <p className="mt-2 text-sm text-foreground-600">No student is Awaiting induction.</p>
           : <ul className="mt-2 divide-y divide-background-100" data-testid="induction-students">
-            {rows.map((r) => <li key={r.applicationId} className="flex items-start gap-3 py-2">
-              <input type="checkbox" className="mt-1 h-4 w-4" checked={!!ticked?.has(r.applicationId)} onChange={(e) => toggle(r.applicationId, e.target.checked)}
+            {/* // rule-policy: technical induction-no-qualification 2026-12-17 owner (INDUCTION-NO-QUALIFICATION): a student without a Qualification is greyed out; the rule is in fixedRules.ts. */}
+            {rows.map((r) => <li key={r.applicationId} className={`flex items-start gap-3 py-2${ready(r) ? "" : " opacity-60"}`}>
+              <input type="checkbox" className="mt-1 h-4 w-4 disabled:cursor-not-allowed" checked={ready(r) && !!ticked?.has(r.applicationId)} disabled={!ready(r)} onChange={(e) => toggle(r.applicationId, e.target.checked)}
+                title={ready(r) ? undefined : "Qualification missing: issue or fix the CoE first"}
                 aria-label={`Include ${r.name ?? r.reference}`} data-testid={`induction-tick-${r.applicationId}`} />
               <div className="min-w-0 flex-1 text-sm">
                 <p className="font-semibold text-foreground-900">{r.studentId ? <Link className="text-primary-700 hover:underline" to={`/admin/students/${r.studentId}`}>{r.name ?? r.reference}</Link> : r.name ?? r.reference}</p>
                 <p className="text-xs text-foreground-600">{r.course ?? "No course"} · {r.startDate ? `starts ${auDate(r.startDate)}` : "no start date"}</p>
+                {ready(r) ? null : <p className="text-xs font-semibold text-amber-800" data-testid={`induction-no-qualification-${r.applicationId}`}>Qualification missing: issue or fix the CoE first</p>}
                 {r.state === "signed" ? <p className="text-xs text-foreground-800">Signed, awaiting staff confirmation
                   {r.canConfirm && data.canRun ? <button type="button" className="ml-2 font-semibold text-primary-700 underline" data-testid="induction-confirm" onClick={() => setConfirming({ row: r, witnessed: false })}>Confirm</button> : null}</p>
                   : r.state === "not_present" ? <p className="text-xs text-red-800" title={r.note ?? ""}>Not present last time: attends this or another session</p> : null}

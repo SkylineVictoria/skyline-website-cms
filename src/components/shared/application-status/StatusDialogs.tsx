@@ -242,7 +242,7 @@ export function CoeVoeDrawer({ application, action, onClose, onDone }: { applica
         </button></>}>
       <div className="space-y-4">
         {/* // rule-policy: technical qualification-brief 2026-11-27 owner (QUALIFICATION-BRIEF): fixed Qualification decisions (reasons from the list, dates, links, documents, one-step CoE); no configurable value. */}
-        <p className="rounded-lg bg-background-100 px-3 py-2 text-xs text-foreground-700" data-testid="coe-enrols">Recording the {kind === "coe" ? "CoE" : "VoE"} makes the application Awaiting induction and creates the student&apos;s Qualification, placed in its intake (when that is not possible, a &ldquo;Place student manually&rdquo; task is raised). The Qualification stays Tentative until the induction is recorded; the application then becomes Active.</p>
+        <p className="rounded-lg bg-background-100 px-3 py-2 text-xs text-foreground-700" data-testid="coe-enrols">Recording the {kind === "coe" ? "CoE" : "VoE"} makes the application Awaiting induction and creates the student&apos;s Qualification, placed in its intake. If the Qualification cannot be made, nothing is recorded and the reason is shown here. The Qualification stays Tentative until the induction is recorded; the application then becomes Active.</p>
         {checkError ? <p className="rounded-lg bg-red-50 px-3 py-2 text-sm text-red-700" role="alert" data-testid="coe-check-error">{checkError}</p> : null}
         {!check && !checkError ? <p className="text-xs text-foreground-500" data-testid="coe-check-loading">Checking what the {kind === "coe" ? "CoE" : "VoE"} needs…</p> : null}
         {missing.length ? (

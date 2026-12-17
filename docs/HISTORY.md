@@ -6,6 +6,14 @@ repeats of the same entry were kept once. New entries go at the top, under today
 
 ## 2026-12-17
 
+### BATCH-STATUS-TWO + BATCH-STATUS-DROPDOWN (frontend) + EMPTY-BATCH-OFF (released with migration 20261217110000: P1 (PreReq) switched off, no batch on without a student)
+- Owner on the Cohorts table (P1 "Waiting for first student"): "it should be active/inactive only". The Simple view's batch status is the batch's own switch, Active or Inactive (cohorts-simple/batchUtil.ts statusOf); Move no longer shows a "Waiting for first student" badge. Then (BATCH-STATUS-DROPDOWN + EMPTY-BATCH-OFF, owner: "make it drop down while clicking active it must allow to setup time while transfering student ... when no student move status to inactive so when activating batch it must ask for student to be allocated"): the table's Status is a drop-down; Active on an inactive batch asks who moves in (students of the course's other batches of the same kind and side), then the Move drawer opens with this batch picked to set its class times, trainer and room and switch it on with the move; Inactive only for a batch without students (batch_set_active); the batch drawer's Edit no longer switches an empty batch on. Migration 20261217110000 also switches off the batches on with no student (hosted: P1 (PreReq) of AUR30620; rolled-back probe: P1 and R2 off with 0 booked, R1 / P2 unchanged).
+- Rules register: fixedRules.ts "A batch is Active only with a student in it" (BATCH-STATUS-TWO).
+
+### PREREQ-BATCH-ALONE (released: migration 20261217110000 applied to hosted with history row; hosted 1126 = repo 1126)
+- Owner on New batch (two grids: the PreReq batch and a paired new Regular batch, R3): "if someone is creating prereq batch lets stick here dont ask for regular also". prereq_batch_create no longer refuses a PreReq batch without a new or linked Regular batch (the first of a side still links the side's Regular batches; a next one links none, PREREQ-INDEPENDENT); New batch shows only the PreReq grid (cohorts-simple/NewBatchDrawer.tsx). Hosted rolled-back probe: P3 (PreReq) of AUR30620 CoE made alone in 0.23 s, linked 0.
+- Rules register: fixedRules.ts "A PreReq batch is made on its own" (PREREQ-BATCH-ALONE).
+
 ### USI-SEARCH-LOADER (released, frontend hotfix)
 - Owner: on the application drawer's USI step the loader only appeared late, and the USI field could be typed in while the search ran. WizardUsiStep now shows "Searching the USI Registry…" from the moment the step opens (loading the USI state, the service check and the default permission, until the automatic search answers), and the USI number field is locked (greyed, placeholder "Searching the USI Registry…") while a search is coming or running. WizardTextField gained a `disabled` prop.
 - Checks: type-check PASS, lint (changed files) PASS, build PASS; offline tests / e2e NOT RUN (owner testing himself, hotfix).

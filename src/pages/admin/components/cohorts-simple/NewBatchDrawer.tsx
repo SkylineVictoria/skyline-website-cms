@@ -60,7 +60,10 @@ export default function NewBatchDrawer({ courseId, courseLabel, side: side0, kin
   const hours = useSideHours(courseId, gridSide);
   const short = weekShort(week, hours);
   const noStaff = week.some((w) => !w.roomId || !w.trainerId);
-  const paired = kind === "prerequisite" && pres.length > 0;
+  // PREREQ-BATCH-ALONE (owner 2026-12-17: "if someone is creating prereq batch lets stick here dont ask for regular also"): a PreReq batch
+  // is made on its own, without a new Regular batch (students pick any PreReq batch when placed)
+  // rule-policy: technical prereq-batch-alone 2026-12-17 owner (PREREQ-BATCH-ALONE): a PreReq batch is made on its own; no configurable value.
+  const paired = false;
   const pairHours = useSideHours(courseId, paired ? side : null);
   const pairShort = paired ? weekShort(pairWeek, pairHours) : "";
   const pairNoStaff = pairWeek.some((w) => !w.roomId || !w.trainerId);

@@ -12863,5 +12863,20 @@
       "47c9845364b7640af3c55c0546950679eb73ff3bfa6d4a28eeb3d983ca55068c",
       "517ab9267a058c0e60b5580a28c4b53a4a784c425c78f8778210191122e48a0f"
     ]
+  },
+  {
+    "type": "technical",
+    "id": "batch-status-two",
+    "reason": "BATCH-STATUS-TWO + BATCH-STATUS-DROPDOWN + EMPTY-BATCH-OFF (owner 2026-12-17): Active or Inactive only; a batch is switched on by moving a student in (status drop-down, Who moves in, Move drawer); empty batches are switched off; layout, wording and register lines, no configurable value.",
+    "fingerprints": [
+      "b614034240c43d022ce358b8197995a577cebf87dc3fd68ed1cad4c9be98383e",
+      "4bd2df6b5eea0afdc4f24390beb9d7ea992ca2799d1f09e61e82573d22d030fb",
+      "225bb1b84d3396a8b7eb7fa799be334bc996513cc621d3281acf2649ca6fb87b",
+      "b5912bd522e5cf7686361d79cee429def402c05d6e6cc72924bbc814f64c5c90",
+      "e3b3b9f8a1ced6735106353ff8656f072b9c8334d0c69fe55ed3f3fd559060f1",
+      "e495570164b6b997752cfecc5f7e0990f990e478e14fb10002fb824b2f3bb23f",
+      "6686859a6331715f5c8da04f11ffebc3fc091511f9246ab77c19177a7209e7b8",
+      "af8183d7733f5df120a563483ebd6fedf6b6bae200f4496db1f719b9b6c56f9e"
+    ]
   }
 ]

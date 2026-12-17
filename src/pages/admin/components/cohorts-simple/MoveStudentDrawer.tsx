@@ -24,13 +24,13 @@ type Row = { code: string; name: string; kind: "prereq" | "regular"; before: { s
 
 const isFull = (o: Option) => o.allowed !== null && o.filled >= o.allowed;
 
-export default function MoveStudentDrawer({ from, student, onClose, onMoved }: { from: { id: string; name: string; kind: Kind; side: Side }; student: { enrolmentId: string; name: string };
-  onClose: () => void; onMoved: (title: string, lines: string[]) => void }) {
+export default function MoveStudentDrawer({ from, student, onClose, onMoved, preferTo }: { from: { id: string; name: string; kind: Kind; side: Side }; student: { enrolmentId: string; name: string };
+  onClose: () => void; onMoved: (title: string, lines: string[]) => void; /** the batch to move to, picked already (Activate from Cohorts) */ preferTo?: string }) {
   const { rooms, staff } = useRoomsStaff();
   const [step, setStep] = useState(0);
   const [opts, setOpts] = useState<Option[] | null>(null);
   const [units, setUnits] = useState<TimelineUnit[] | null>(null);
-  const [pick, setPick] = useState("");
+  const [pick, setPick] = useState(preferTo ?? "");
   const [otherOpts, setOtherOpts] = useState<Option[] | null>(null);
   const [otherPick, setOtherPick] = useState(""); // "" = keep the current batch of the other kind
   const [reason, setReason] = useState("");
@@ -221,7 +221,7 @@ export default function MoveStudentDrawer({ from, student, onClose, onMoved }: {
                   <span className="flex flex-wrap items-center gap-2"><b className="text-foreground-900">{o.name}</b>
                     {i === 0 && !why ? <span className="rounded-full bg-emerald-100 px-2 py-0.5 text-[10px] font-bold uppercase text-emerald-800">Best match</span> : null}
                     {o.inactive ? <span className="rounded-full bg-background-100 px-2 py-0.5 text-[11px] font-semibold text-foreground-600">Inactive · becomes active</span> : null}
-                    {o.waiting ? <span className="rounded-full bg-amber-50 px-2 py-0.5 text-[11px] font-semibold text-amber-900">Waiting for first student</span> : null}</span>
+</span>
                   <span className="block text-sm text-foreground-700">{o.week ?? "Class times set when the first student joins"}</span>
                   {next ? <span className="block text-xs text-foreground-600"><i className="ri-calendar-event-line mr-1" aria-hidden="true" />{next.code} starts here {o.nextAt ? dayShort(o.nextAt) : "on its next run"}</span> : null}
                   <SeatsBar filled={o.filled} allowed={o.allowed} />

@@ -32,7 +32,9 @@ export function weekText(rows: { weekday: number; start: string; end: string }[]
 export const initials = (name: string | null | undefined) => (name ?? "?").trim().split(/\s+/).filter(Boolean).slice(0, 2).map((p) => p[0]?.toUpperCase() ?? "").join("") || "?";
 
 export type BatchStatus = "active" | "waiting" | "inactive";
-export const statusOf = (active: boolean, filled: number): BatchStatus => (!active ? "inactive" : filled > 0 ? "active" : "waiting");
+// BATCH-STATUS-TWO (owner 2026-12-17: "it should be active/inactive only"): a batch shows Active or Inactive, never "Waiting for first student"
+// rule-policy: technical batch-status-two 2026-12-17 owner (BATCH-STATUS-TWO): the status shown is the batch's own switch; no configurable value.
+export const statusOf = (active: boolean, _filled?: number): BatchStatus => (active ? "active" : "inactive");
 /** What to do about a refusal, from the database's own message. */
 // rule-policy: technical batch-screens 2026-12-17 owner (BATCH-SCREENS): the hint shown under a refusal; the database's message is shown as it is; no configurable value.
 const FIXES: [RegExp, string][] = [

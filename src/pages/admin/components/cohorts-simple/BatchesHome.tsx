@@ -14,6 +14,8 @@ import { CardSkeleton, People, RefusalBanner, SeatsBar, StatusPill } from "./bat
 import { addDays, btnPrimary, btnSoft, dayName, dayShort, field, hm, KIND_LABEL, melbourneToday, refusal, SIDE_LABEL, statusOf, weekText, type Kind, type Side } from "./batchUtil";
 import BatchDetailsDrawer, { type OpenAt } from "./BatchDetailsDrawer";
 import NewBatchDrawer from "./NewBatchDrawer";
+import MoveStudentDrawer from "./MoveStudentDrawer";
+import type { BatchView } from "@/pages/admin/lms/BatchDrawer";
 import PlaceStudentDrawer from "./PlaceStudentDrawer";
 
 const CohortsPage = lazy(() => import("@/pages/admin/lms/CohortsPage"));
@@ -44,6 +46,21 @@ export default function BatchesHome({ inCohorts = false }: { inCohorts?: boolean
   const [canManage, setCanManage] = useState(false);
   const [notice, setNotice] = useState("");
   const [placing, setPlacing] = useState(false);
+  // BATCH-STATUS-DROPDOWN (owner 2026-12-17: "make it drop down while clicking active it must allow to setup time while transfering student
+  // ... when no student move status to inactive so when activating batch it must ask for student to be allocated"): the status is a drop-down;
+  // Active on a batch without students asks who moves in (a student of another batch of the same kind), then the Move drawer sets its class
+  // times, trainer and room and switches it on with the move; Inactive only for a batch without students.
+  // rule-policy: technical batch-status-dropdown 2026-12-17 owner (BATCH-STATUS-DROPDOWN): a batch is switched on by moving a student in; no configurable value.
+  const [activating, setActivating] = useState<BatchCardData | null>(null);
+  const [mover, setMover] = useState<{ from: BatchCardData; enrolmentId: string; name: string; target: string } | null>(null);
+  const setStatus = async (b: BatchCardData, active: boolean) => {
+    if (active === b.active) return;
+    if (active) { setActivating(b); return; }
+    if (b.filled > 0) { setError({ message: `${b.name} has students.`, fix: "Move its students to another batch first; it is then switched off on its own." }); return; }
+    const { error: e } = await supabase.rpc("batch_set_active", { p_batch: b.id, p_active: false });
+    if (e) { setError(refusal(e)); return; }
+    setNotice(`${b.name} is inactive; it holds no room or trainer.`); void load();
+  };
   // SIMPLE-TABLE (owner 2026-12-17: "Can u add table view also"): cards or one table per section; the choice is kept per browser
   // COHORTS-TABLE-DEFAULT (owner 2026-12-17: "make table default plz"): the Simple view always opens on Table; Cards can be picked for this visit.
   // rule-policy: technical cohorts-table-default 2026-12-17 owner (COHORTS-TABLE-DEFAULT): which batch layout opens; layout only, no configurable value.
@@ -110,7 +127,7 @@ export default function BatchesHome({ inCohorts = false }: { inCohorts?: boolean
           {filtering ? <button type="button" className={btnSoft} onClick={() => { setChips(new Set()); setQuery(""); }}>Clear filters</button>
             : canManage ? <button type="button" className={btnSoft} onClick={() => setCreating(kind)}><i className="ri-add-line" aria-hidden="true" />New {KIND_LABEL[kind]} batch</button> : null}
         </div>
-        : show === "table" ? <BatchTable list={list} onOpen={openBatch} />
+        : show === "table" ? <BatchTable list={list} onOpen={openBatch} onStatus={canManage ? (b, v) => void setStatus(b, v) : undefined} />
         : <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">{list.map((b) => <BatchCard key={b.id} b={b} onOpen={(at) => openBatch(b.id, at)} />)}</div>}
     </section>;
   };
@@ -156,6 +173,11 @@ export default function BatchesHome({ inCohorts = false }: { inCohorts?: boolean
     {notice ? <p role="status" className="rounded-xl border border-emerald-200 bg-emerald-50 px-3 py-2 text-sm text-emerald-900" data-testid="batches-notice">{notice}</p> : null}
     {courses && !courses.length ? <p className="text-sm text-foreground-600">No course is offered yet.</p> : <>{section("prerequisite")}{section("regular")}</>}
 
+    {activating ? <WhoMovesIn batch={activating} others={(batches ?? []).filter((x) => x.kind === activating.kind && x.id !== activating.id && x.filled > 0)}
+      onClose={() => setActivating(null)} onPick={(from, st) => { const target = activating.id; setActivating(null); setMover({ from, ...st, target }); }} onPlace={() => { setActivating(null); setPlacing(true); }} /> : null}
+    {mover && activating === null ? <MoveStudentDrawer from={{ id: mover.from.id, name: mover.from.name, kind: mover.from.kind, side: mover.from.side }} student={{ enrolmentId: mover.enrolmentId, name: mover.name }}
+      preferTo={mover.target} onClose={() => setMover(null)}
+      onMoved={(title) => { setMover(null); setNotice(title); void load(); }} /> : null}
     {open ? <BatchDetailsDrawer key={`${open}:${openAt ?? ""}`} batchId={open} openAt={openAt} onClose={() => openBatch(null)} onChanged={(m) => { if (m) setNotice(m); void load(); }} onDeleted={(m) => { openBatch(null); setNotice(m); void load(); }} /> : null}
     {creating && course ? <NewBatchDrawer courseId={course.id} courseLabel={`${course.code} · ${course.name}`} side={side} kind={creating} taken={(batches ?? []).map((b) => b.name)}
       onClose={() => setCreating(null)} onCreated={(id, m) => { setCreating(null); setNotice(m); void load(); openBatch(id); }} /> : null}
@@ -194,7 +216,7 @@ function BatchCard({ b, onOpen }: { b: BatchCardData; onOpen: (at?: OpenAt) => v
   </div>;
 }
 
-function BatchTable({ list, onOpen }: { list: BatchCardData[]; onOpen: (id: string, at?: OpenAt) => void }) {
+function BatchTable({ list, onOpen, onStatus }: { list: BatchCardData[]; onOpen: (id: string, at?: OpenAt) => void; onStatus?: (b: BatchCardData, active: boolean) => void }) {
   const th = "whitespace-nowrap px-3 py-2 text-left text-xs font-semibold uppercase tracking-wide text-foreground-500";
   // every cell opens this batch's own drawer at the part the column is about
   const cell = (b: BatchCardData, at: OpenAt, label: string, children: ReactNode, wide = "") =>
@@ -207,7 +229,10 @@ function BatchTable({ list, onOpen }: { list: BatchCardData[]; onOpen: (id: stri
       </tr></thead>
       <tbody className="divide-y divide-background-100">{list.map((b) => <tr key={b.id} data-testid={`batch-row-${b.id}`} className={b.active ? "" : "opacity-75"}>
         {cell(b, "students", "Students", <span className="font-semibold text-foreground-900">{b.name}</span>)}
-        {cell(b, "edit", "Edit status", <StatusPill status={statusOf(b.active, b.filled)} />)}
+        {onStatus ? <td className="px-3 py-2 align-middle"><select value={b.active ? "active" : "inactive"} onChange={(e) => onStatus(b, e.target.value === "active")} aria-label={`${b.name}: status`}
+          data-testid={`batch-status-${b.id}`} className={`rounded-full border-0 py-1 pl-3 pr-7 text-xs font-semibold ring-1 focus:ring-2 focus:ring-primary-400 ${b.active ? "bg-emerald-50 text-emerald-800 ring-emerald-200" : "bg-background-100 text-foreground-600 ring-background-200"}`}>
+          <option value="active">Active</option><option value="inactive" disabled={b.active && b.filled > 0}>{b.active && b.filled > 0 ? "Inactive (move its students first)" : "Inactive"}</option></select></td>
+          : cell(b, "edit", "Edit status", <StatusPill status={statusOf(b.active, b.filled)} />)}
         {cell(b, "students", "Students in the seats", <SeatsBar filled={b.filled} allowed={b.allowed} compact />, "w-40")}
         {cell(b, "timetable", "Timetable", b.current ? <><b>{b.current.code}</b> <span className="text-foreground-500">{dayShort(b.current.start)} – {dayShort(b.current.end)}</span></> : <span className="text-foreground-400">None running</span>)}
         {cell(b, "timetable", "Timetable", b.next ? <>{dayName(b.next.date)}, {hm(b.next.start)}–{hm(b.next.end)}</> : <span className="text-foreground-400">Not booked yet</span>)}
@@ -216,4 +241,36 @@ function BatchTable({ list, onOpen }: { list: BatchCardData[]; onOpen: (id: stri
         {cell(b, "resources", "Trainer and room", b.room ?? <span className="text-foreground-400">None</span>)}
       </tr>)}</tbody>
     </table></div>;
+}
+
+/** BATCH-STATUS-DROPDOWN: switching a batch on asks who moves in: a student of another batch of the same kind (course and side); the Move
+ *  drawer then sets the batch's class times, trainer and room and switches it on with the move. */
+function WhoMovesIn({ batch, others, onClose, onPick, onPlace }: { batch: BatchCardData; others: BatchCardData[]; onClose: () => void;
+  onPick: (from: BatchCardData, student: { enrolmentId: string; name: string }) => void; onPlace: () => void }) {
+  const [list, setList] = useState<{ from: BatchCardData; enrolmentId: string; name: string }[] | null>(null);
+  const [q, setQ] = useState("");
+  const key = others.map((o) => o.id).join(",");
+  useEffect(() => {
+    let live = true;
+    void Promise.all(others.map((o) => supabase.rpc("batch_drawer", { p_batch: o.id }).then(({ data }) => ((data as BatchView | null)?.students ?? []).map((st) => ({ from: o, enrolmentId: st.enrolmentId, name: st.name })))))
+      .then((rows) => { if (live) setList(rows.flat().sort((a, b) => a.name.localeCompare(b.name))); });
+    return () => { live = false; };
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- reloaded when the batches listed change (key), not on every new array
+  }, [key]);
+  const shown = (list ?? []).filter((x) => !q.trim() || x.name.toLowerCase().includes(q.trim().toLowerCase()));
+  return <Drawer title={`Switch on ${batch.name}`} width="narrow" onClose={onClose} testId="activate-batch">
+    <div className="space-y-4">
+      <p className="text-sm text-foreground-600">A batch is active only with a student in it. Pick who moves in; next you set its class times, trainer and room, and the batch is switched on with the move.</p>
+      {list && list.length > 6 ? <input className={field} placeholder="Search student" value={q} onChange={(e) => setQ(e.target.value)} data-testid="activate-search" /> : null}
+      {!list ? <LoadingState variant="cards" rows={2} label="Loading students" />
+        : !list.length ? <div className="space-y-3 rounded-2xl border border-dashed border-background-300 p-4 text-sm text-foreground-600">
+            <p>No student is in another {KIND_LABEL[batch.kind]} batch of this course and side to move in.</p>
+            <button type="button" className={btnSoft} onClick={onPlace}><i className="ri-user-add-line" aria-hidden="true" />Place a student instead</button></div>
+        : <ul className="divide-y divide-background-100 overflow-hidden rounded-2xl border border-background-200" data-testid="activate-students">
+            {shown.map((x) => <li key={`${x.from.id}-${x.enrolmentId}`}><button type="button" className="flex w-full items-center justify-between gap-3 px-4 py-3 text-left hover:bg-primary-50" onClick={() => onPick(x.from, { enrolmentId: x.enrolmentId, name: x.name })}>
+              <span className="min-w-0"><span className="block truncate font-medium text-foreground-900">{x.name}</span><span className="block text-xs text-foreground-500">Now in {x.from.name}</span></span>
+              <i className="ri-arrow-right-s-line text-foreground-400" aria-hidden="true" /></button></li>)}
+          </ul>}
+    </div>
+  </Drawer>;
 }

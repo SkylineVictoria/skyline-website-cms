@@ -309,8 +309,11 @@ function EditBatch({ b, onClose, onSaved, onDeleted }: { b: BatchView; onClose: 
       <label className="block text-sm font-medium">Name<input className={`${field} mt-1`} value={name} maxLength={120} onChange={(e) => setName(e.target.value)} data-testid="edit-name" /></label>
       <label className="block text-sm font-medium">Seats<input className={`${field} mt-1`} type="number" min={1} max={1000} value={seats} placeholder="No limit" onChange={(e) => setSeats(e.target.value)} data-testid="edit-seats" /></label>
       <label className="flex items-center justify-between gap-3 rounded-xl border border-background-200 bg-white px-3 py-2.5 text-sm">
-        <span><b className="block">Active</b><span className="text-xs text-foreground-500">An inactive batch takes no new students.</span></span>
-        <input type="checkbox" className="h-5 w-5 accent-primary-600" checked={active} onChange={(e) => setActive(e.target.checked)} data-testid="edit-active" /></label>
+        <span><b className="block">Active</b><span className="text-xs text-foreground-500">{b.filled > 0 ? "A batch with students stays active; move them out to switch it off."
+          : b.active ? "An inactive batch holds no room or trainer." : "A batch is switched on by moving a student into it: use Active in the Status drop-down on Cohorts."}</span></span>
+        {/* BATCH-STATUS-DROPDOWN: an empty batch is not switched on here (it needs a student); one with students is not switched off */}
+        <input type="checkbox" className="h-5 w-5 accent-primary-600 disabled:opacity-40" checked={active} disabled={b.filled > 0 || (!b.active && !active)}
+          onChange={(e) => setActive(e.target.checked)} data-testid="edit-active" /></label>
       <RefusalBanner error={error} />
       <div className="flex justify-end gap-2"><button type="button" className={btnSoft} disabled={busy} onClick={onClose}>Cancel</button>
         <button type="submit" className={btnPrimary} disabled={busy || !name.trim()} data-testid="edit-save">{busy ? "Saving…" : "Save"}</button></div>

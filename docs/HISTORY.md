@@ -6,7 +6,9 @@ repeats of the same entry were kept once. New entries go at the top, under today
 
 ## 2026-12-17
 
-### COHORTS-SIMPLE TABLE (work branch only, not released)
+### COHORTS-SIMPLE TABLE (released to main, owner "Yes do it and push live")
+- Owner "make each columns clickable and open drawers" + "don't open generic data drawer, this batch related view": every table cell opens the batch's own drawer at its part: Batch / Seats = Students, Status = Edit (managers; else Students), Unit now / Next class / Class times = Timetable, Trainer / Room = Resources. Address ?batch=<id>&at=<part>. No staff / room record drawers, no page change.
+- Lab: all 8 cells open the right part, Edit drawer from Status, URL stays on Cohorts, no drawer left after closing. type-check, lint, build, offline test:* (14), check-avetmiss, business-rules PASS.
 - Owner "Can u add table view also": the Simple view gets a Cards / Table switch (right of the chips, remembered in localStorage skyline.cohorts.simple.show, try/catch). Table per section: Batch, Status, Seats, Unit now, Next class, Class times, Trainer, Room; a row opens the batch drawer; scrolls sideways on phones. Frontend only, same data as the cards.
 - Lab (zz-ce-sp): 2 tables / 5 rows, choice kept after reload, Active chip filters, row opens P1's drawer, Cards back. type-check, lint, business-rules PASS.
 

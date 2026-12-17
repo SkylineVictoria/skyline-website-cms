@@ -13,23 +13,25 @@ import { Avatar, KindTag, People, RefusalBanner, ResultCard, SeatsBar, Skeleton,
 import { addDays, btnGhost, btnPrimary, btnSoft, day, dayName, dayShort, field, hm, melbourneToday, refusal, statusOf, type Kind } from "./batchUtil";
 import MoveStudentDrawer from "./MoveStudentDrawer";
 
-type Tab = "students" | "timetable" | "resources" | "history";
+export type Tab = "students" | "timetable" | "resources" | "history";
+/** Where the drawer opens: a tab, or the Edit drawer (only for staff who may manage the batch; otherwise Students). */
+export type OpenAt = Tab | "edit";
 const TABS: { id: Tab; label: string; icon: string }[] = [
   { id: "students", label: "Students", icon: "ri-team-line" }, { id: "timetable", label: "Timetable", icon: "ri-calendar-2-line" },
   { id: "resources", label: "Resources", icon: "ri-door-open-line" }, { id: "history", label: "History", icon: "ri-history-line" },
 ];
 type History = { id: number; at: string; action: string; reason: string | null; before: Record<string, unknown> | null; after: Record<string, unknown> | null; who: string | null };
 
-export default function BatchDetailsDrawer(props: { batchId: string; onClose: () => void; onChanged: (message?: string) => void; onDeleted: (message: string) => void }) {
+export default function BatchDetailsDrawer(props: { batchId: string; openAt?: OpenAt; onClose: () => void; onChanged: (message?: string) => void; onDeleted: (message: string) => void }) {
   return <BatchDetailsBody {...props} />;
 }
 
 /** The batch details; inline (in the record drawer, which has its own frame) or in its own drawer. */
-export function BatchDetailsBody({ batchId, onClose, onChanged = () => undefined, onDeleted = () => undefined, inline = false }: { batchId: string; onClose?: () => void;
+export function BatchDetailsBody({ batchId, openAt, onClose, onChanged = () => undefined, onDeleted = () => undefined, inline = false }: { batchId: string; openAt?: OpenAt; onClose?: () => void;
   onChanged?: (message?: string) => void; onDeleted?: (message: string) => void; inline?: boolean }) {
   const [b, setB] = useState<BatchView | null>(null);
   const [error, setError] = useState<{ message: string; fix: string } | null>(null);
-  const [tab, setTab] = useState<Tab>("students");
+  const [tab, setTab] = useState<Tab>(openAt && openAt !== "edit" ? openAt : "students");
   const [editing, setEditing] = useState(false);
   const [more, setMore] = useState(false);
   const [moving, setMoving] = useState<{ enrolmentId: string; name: string } | null>(null);
@@ -45,6 +47,9 @@ export function BatchDetailsBody({ batchId, onClose, onChanged = () => undefined
   }, [batchId]);
   useEffect(() => { setB(null); void load(); }, [load]);
   useDataChanged(load);
+  // opened from the Status column: Edit, once the batch is loaded and only when it may be managed
+  const [editAsked, setEditAsked] = useState(openAt === "edit");
+  useEffect(() => { if (editAsked && b) { setEditAsked(false); if (b.canManage) setEditing(true); } }, [editAsked, b]);
   const kind = (b?.type === "prerequisite" ? "prerequisite" : "regular") as Kind;
   const firstClass = b?.classes.find((c) => !c.past && c.status !== "cancelled") ?? null;
 

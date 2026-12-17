@@ -2,7 +2,7 @@
 // then PreReq batches and Regular batches as cards. PreReq and Regular batches are independent; each follows the master calendar.
 // A card opens the batch's details in a drawer over this screen (?batch=<id>); the course and side are kept in the address.
 // rule-policy: technical batch-screens 2026-12-17 owner (BATCH-SCREENS): layout and wording only; the database checks every rule; no configurable value.
-import { lazy, Suspense, useCallback, useEffect, useMemo, useState } from "react";
+import { lazy, Suspense, useCallback, useEffect, useMemo, useState, type ReactNode } from "react";
 import { rto, type RtoCourse } from "@/pages/admin/lib/rto";
 import { supabase } from "@/pages/admin/lib/supabase";
 import { useRoomsStaff } from "@/pages/admin/lib/roomsStaff";
@@ -12,7 +12,7 @@ import LoadingState from "@/components/ui/LoadingState";
 import { loadBatches, type BatchCardData } from "./batchData";
 import { CardSkeleton, People, RefusalBanner, SeatsBar, StatusPill } from "./batchKit";
 import { addDays, btnPrimary, btnSoft, dayName, dayShort, field, hm, KIND_LABEL, melbourneToday, refusal, SIDE_LABEL, statusOf, weekText, type Kind, type Side } from "./batchUtil";
-import BatchDetailsDrawer from "./BatchDetailsDrawer";
+import BatchDetailsDrawer, { type OpenAt } from "./BatchDetailsDrawer";
 import NewBatchDrawer from "./NewBatchDrawer";
 import PlaceStudentDrawer from "./PlaceStudentDrawer";
 
@@ -38,6 +38,7 @@ export default function BatchesHome({ inCohorts = false }: { inCohorts?: boolean
   const [chips, setChips] = useState<Set<Chip>>(new Set());
   const [query, setQuery] = useState("");
   const [open, setOpen] = useState<string | null>(() => readQ().get("batch"));
+  const [openAt, setOpenAt] = useState<OpenAt | undefined>(() => (readQ().get("at") as OpenAt | null) ?? undefined);
   const [creating, setCreating] = useState<Kind | null>(null);
   const [tools, setTools] = useState(false);
   const [canManage, setCanManage] = useState(false);
@@ -76,7 +77,7 @@ export default function BatchesHome({ inCohorts = false }: { inCohorts?: boolean
   useEffect(() => { setBatches(null); void load(); }, [load]);
   useDataChanged(load);
 
-  const openBatch = (id: string | null) => { setOpen(id); writeQ({ batch: id }); };
+  const openBatch = (id: string | null, at?: OpenAt) => { setOpen(id); setOpenAt(at); writeQ({ batch: id, at: id ? at ?? null : null }); };
   const today = melbourneToday();
   const shown = useMemo(() => {
     const q = query.trim().toLowerCase();
@@ -153,7 +154,7 @@ export default function BatchesHome({ inCohorts = false }: { inCohorts?: boolean
     {notice ? <p role="status" className="rounded-xl border border-emerald-200 bg-emerald-50 px-3 py-2 text-sm text-emerald-900" data-testid="batches-notice">{notice}</p> : null}
     {courses && !courses.length ? <p className="text-sm text-foreground-600">No course is offered yet.</p> : <>{section("prerequisite")}{section("regular")}</>}
 
-    {open ? <BatchDetailsDrawer batchId={open} onClose={() => openBatch(null)} onChanged={(m) => { if (m) setNotice(m); void load(); }} onDeleted={(m) => { openBatch(null); setNotice(m); void load(); }} /> : null}
+    {open ? <BatchDetailsDrawer key={`${open}:${openAt ?? ""}`} batchId={open} openAt={openAt} onClose={() => openBatch(null)} onChanged={(m) => { if (m) setNotice(m); void load(); }} onDeleted={(m) => { openBatch(null); setNotice(m); void load(); }} /> : null}
     {creating && course ? <NewBatchDrawer courseId={course.id} courseLabel={`${course.code} · ${course.name}`} side={side} kind={creating} taken={(batches ?? []).map((b) => b.name)}
       onClose={() => setCreating(null)} onCreated={(id, m) => { setCreating(null); setNotice(m); void load(); openBatch(id); }} /> : null}
     {placing && course ? <PlaceStudentDrawer courseId={course.id} courseLabel={`${course.code} · ${course.name}`} side={side} onClose={() => setPlacing(false)}
@@ -186,23 +187,26 @@ function BatchCard({ b, onOpen }: { b: BatchCardData; onOpen: () => void }) {
   </button>;
 }
 
-function BatchTable({ list, onOpen }: { list: BatchCardData[]; onOpen: (id: string) => void }) {
+function BatchTable({ list, onOpen }: { list: BatchCardData[]; onOpen: (id: string, at?: OpenAt) => void }) {
   const th = "whitespace-nowrap px-3 py-2 text-left text-xs font-semibold uppercase tracking-wide text-foreground-500";
-  const td = "whitespace-nowrap px-3 py-2.5 align-middle";
+  // every cell opens this batch's own drawer at the part the column is about
+  const cell = (b: BatchCardData, at: OpenAt, label: string, children: ReactNode, wide = "") =>
+    <td className={`p-0 align-middle ${wide}`}><button type="button" onClick={() => onOpen(b.id, at)} title={label} aria-label={`${b.name}: ${label}`} data-testid={`batch-cell-${at}`}
+      className="block w-full whitespace-nowrap px-3 py-2.5 text-left transition hover:bg-primary-50 hover:text-primary-800 focus:outline-none focus-visible:ring-2 focus-visible:ring-primary-400">{children}</button></td>;
   return <div className="overflow-x-auto rounded-2xl border border-background-200 bg-white shadow-sm" data-testid="batch-table">
     <table className="min-w-full text-sm">
       <thead className="border-b border-background-200 bg-background-50"><tr>
         <th className={th}>Batch</th><th className={th}>Status</th><th className={th}>Seats</th><th className={th}>Unit now</th><th className={th}>Next class</th><th className={th}>Class times</th><th className={th}>Trainer</th><th className={th}>Room</th>
       </tr></thead>
-      <tbody className="divide-y divide-background-100">{list.map((b) => <tr key={b.id} onClick={() => onOpen(b.id)} data-testid={`batch-row-${b.id}`} className={`cursor-pointer hover:bg-primary-50/40 ${b.active ? "" : "opacity-75"}`}>
-        <td className={td}><button type="button" onClick={(e) => { e.stopPropagation(); onOpen(b.id); }} className="font-semibold text-foreground-900 hover:text-primary-700 hover:underline">{b.name}</button></td>
-        <td className={td}><StatusPill status={statusOf(b.active, b.filled)} /></td>
-        <td className={`${td} w-40`}><SeatsBar filled={b.filled} allowed={b.allowed} compact /></td>
-        <td className={td}>{b.current ? <><b>{b.current.code}</b> <span className="text-foreground-500">{dayShort(b.current.start)} – {dayShort(b.current.end)}</span></> : <span className="text-foreground-400">None running</span>}</td>
-        <td className={td}>{b.next ? <>{dayName(b.next.date)}, {hm(b.next.start)}–{hm(b.next.end)}</> : <span className="text-foreground-400">Not booked yet</span>}</td>
-        <td className={`${td} text-foreground-600`}>{b.week.length ? weekText(b.week) : <span className="text-foreground-400">With the first student</span>}</td>
-        <td className={td}>{b.trainer ?? <span className="text-foreground-400">None</span>}</td>
-        <td className={td}>{b.room ?? <span className="text-foreground-400">None</span>}</td>
+      <tbody className="divide-y divide-background-100">{list.map((b) => <tr key={b.id} data-testid={`batch-row-${b.id}`} className={b.active ? "" : "opacity-75"}>
+        {cell(b, "students", "Students", <span className="font-semibold text-foreground-900">{b.name}</span>)}
+        {cell(b, "edit", "Edit status", <StatusPill status={statusOf(b.active, b.filled)} />)}
+        {cell(b, "students", "Students in the seats", <SeatsBar filled={b.filled} allowed={b.allowed} compact />, "w-40")}
+        {cell(b, "timetable", "Timetable", b.current ? <><b>{b.current.code}</b> <span className="text-foreground-500">{dayShort(b.current.start)} – {dayShort(b.current.end)}</span></> : <span className="text-foreground-400">None running</span>)}
+        {cell(b, "timetable", "Timetable", b.next ? <>{dayName(b.next.date)}, {hm(b.next.start)}–{hm(b.next.end)}</> : <span className="text-foreground-400">Not booked yet</span>)}
+        {cell(b, "timetable", "Timetable", b.week.length ? <span className="text-foreground-600">{weekText(b.week)}</span> : <span className="text-foreground-400">With the first student</span>)}
+        {cell(b, "resources", "Trainer and room", b.trainer ?? <span className="text-foreground-400">None</span>)}
+        {cell(b, "resources", "Trainer and room", b.room ?? <span className="text-foreground-400">None</span>)}
       </tr>)}</tbody>
     </table></div>;
 }

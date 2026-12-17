@@ -6,6 +6,10 @@ repeats of the same entry were kept once. New entries go at the top, under today
 
 ## 2026-12-17
 
+### CLS-01 planned (no code): computed classes
+- Owner: "go and finish plz", then "sure" to doing it as lab-tested releases. Scoped: 206 database functions and 12 screens read or write `class_sessions`; this machine has no Docker, so the lab suites cannot run and no step is changed on hosted yet. Task CLS-01 added to docs/TASKS.md (4 steps). Hosted now holds 1,327 stored classes (all future, none attended).
+- rules-register: none plan only, no behaviour changed.
+
 ### MAKE-WITH-STUDENT-ONCE (released: migration 20261217190000 applied to hosted with history row; hosted 1131 = repo 1131)
 - Owner: "still taking lot of time is there any good solution", then "push and finish all 3" (option 2: book once). New batch with a student laid the classes, released them all when the batch was made switched off, then booked them again one by one in the move. Inside batch_make_with_student (lms.make_with_student) batch_set_active(false) now keeps the week, trainers, rooms and classes; the move only switches the batch on. Every other switch-off releases as before (OFF-BATCH-RELEASES).
 - Hosted probe (rolled back): Regular R3 with HIMANI from R1 11.5 s (was 17 s; 480 classes, all with room and trainer; R1 off, nothing booked); PreReq 1.8 s (14 classes, all with room and trainer). Profile of what remains: per-class AVETMISS location, resource and CoE-cap triggers on the 480 inserts.

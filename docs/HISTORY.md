@@ -6,6 +6,31 @@ repeats of the same entry were kept once. New entries go at the top, under today
 
 ## 2026-12-17
 
+### APP-COURSE-CHECK (released: migration 20261217200000 applied to hosted with history row, hosted 1132 = repo)
+- Owner: an application course is always an existing course. Trigger portal_course_exists (skyline_private.application_course_exists)
+  on enrollment_application_courses, before insert or a course change, after the access check (portal_course_command_only): a value
+  that is not a cms_courses id is refused with "This course no longer exists. Choose another course." (23503), with or without a
+  tenant. It covers every writer (portal_save_draft_v2, the Agency Portal insert, the assistant, admin direct application / re-add,
+  both aXcelerate imports). Rows already stored are not re-checked or changed (hosted: 0 rows with a missing course).
+- portalSections.resolveCourseOption (slug mapping, no caller) removed.
+- Fixtures: phase4_authorization_positive gets its 'positive' course; the student_payments slug case and the three e2e slug fixtures
+  model rows stored before the check (check off for that one statement). phase2_draft_preservation 13 (4 new cases).
+- Fresh lab (1132): phase2_draft_preservation 13/13, phase4 1085/1085, student_payments 527/527, acm 345/345, qualification 108/108,
+  avetmiss_nat 51/51, avetmiss_no_junk 36/36; known only: application_student_signs 186/209/258, qualification_brief 177/180/181,
+  phase2_authorization_red 116, continuous_enrolment (batch_change_student(uuid,uuid,uuid,text) missing). e2e OFFER-TUITION-SLUG PASS.
+- Probe (rolled back, ZZ SLIT-2026-0270): unknown course and a slug refused with the message, a course id saved, existing rows update.
+- Tenants (report only, no change): hosted has no row in public.tenants, so every application (40), application course (4), student
+  (28) and course (2) has tenant_id null. By design (ADR-006: never a default tenant; legacy rows stay unassigned until an evidence-led
+  backfill): SLIT runs in single-tenant mode, where a null-tenant row is reachable only when the request domain resolves to no tenant
+  (portal_can_access_application, portal_course_options). Creators: portal_create_application_internal and
+  portal_create_student_application set no tenant; rto_direct_application, axcelerate_draft_application and
+  axcelerate_import_qualification copy the student's (null). On a second organisation (tenant + tenant_domains): SLIT's null rows
+  are no longer visible on a tenant domain until assigned to SLIT's tenant; portal_save_draft_v2's tenant branch needs the course in
+  the same tenant (SLIT's courses are null); the (course_id, tenant_id) foreign key starts applying; aXcelerate picks only
+  null-tenant courses; deliveries for null-tenant applications are suppressed (legacy_scope_not_activated) until the scope is
+  activated. So a backfill of SLIT's rows to its tenant must come before a second organisation is added.
+- Rules: added fixedRules APP-COURSE-CHECK "An application can only be saved with a course that exists".
+
 ### OFFER-TUITION-SLUG (released: frontend only)
 - Issue offer letter tuition panel: an application course whose stored course is not a course id (e.g. a slug) shows "Course not found:
   check the application's course" instead of $0 tuition, and Send stays blocked ("Send (course not found)"). The tuition itself is worked

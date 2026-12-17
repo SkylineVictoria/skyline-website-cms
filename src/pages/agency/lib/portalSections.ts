@@ -60,28 +60,6 @@ export function staffCourseLabel(course: { code: string; name: string; variantLa
   return `${code ? `${code} - ` : ""}${name}${suffix && !hasSuffix ? ` (${suffix})` : ""}`;
 }
 
-export interface ResolvedCourse {
-  courseId: string;
-  code: string;
-  title: string;
-  variant: string;
-}
-
-/** Maps a selected checklist label back to concrete course catalogue fields. */
-export function resolveCourseOption(label: string): ResolvedCourse {
-  const matched = courses.find((course) => `${course.code} - ${course.name}` === label);
-  if (matched) {
-    return {
-      courseId: matched.slug,
-      code: matched.code ?? label.split(" - ")[0],
-      title: matched.name,
-      variant: matched.duration ?? "",
-    };
-  }
-  const code = label.split(" - ")[0]?.trim() ?? label;
-  return { courseId: label, code, title: label, variant: "" };
-}
-
 /**
  * Portal application sections — the shared sections with the course checklist
  * sourced from the live catalogue.

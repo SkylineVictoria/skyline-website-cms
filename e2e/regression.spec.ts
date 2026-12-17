@@ -1891,7 +1891,8 @@ test("offer letter: the real SLIT letter on an application like SLIT-2026-0080 (
     au_street: "10 Example Gra", au_suburb: "Tarneit", au_state: "VIC", au_zip: "3029", preferred_intake: "December 2026" };
   const id = wfApplication(agency, "submitted", `Hima ${tag}`, { student_email: `hima.${tag}@example.test`, intake: "December 2026", data: JSON.stringify({ values }) });
   // As on hosted: the application's course row holds the course page's slug, not the course id, and no intake; the name repeats the code.
-  sql(`begin; select set_config('portal.draft_command', '${id}', true); insert into public.enrollment_application_courses(application_id, course_id, course_code, course_title) values ('${id}', '${slug}', 'MSF${tag}', 'MSF${tag} Certificate III in Glass and Glazing'); commit;`);
+  // APP-COURSE-CHECK: a course stored by slug before the check (old rows are kept as they are).
+  sql(`begin; alter table public.enrollment_application_courses disable trigger portal_course_exists; select set_config('portal.draft_command', '${id}', true); insert into public.enrollment_application_courses(application_id, course_id, course_code, course_title) values ('${id}', '${slug}', 'MSF${tag}', 'MSF${tag} Certificate III in Glass and Glazing'); alter table public.enrollment_application_courses enable trigger portal_course_exists; commit;`);
   await signInThroughTheForm(page, admin.email);
   await expect(page).toHaveURL(/\/admin/);
   await openIssueOffer(page, id);
@@ -2236,7 +2237,8 @@ test("offer signing: the SLIT letter is emailed to the student with a personal l
     au_street: "10 Example Gra", au_suburb: "Tarneit", au_state: "VIC", au_zip: "3029", preferred_intake: "December 2026" };
   const student = `hima.sign.${tag}@example.test`;
   const id = wfApplication(agency, "submitted", `Hima Sign ${tag}`, { student_email: student, intake: "December 2026", data: JSON.stringify({ values: { ...values, ...SLIT_STUDENT } }) });
-  sql(`begin; select set_config('portal.draft_command', '${id}', true); insert into public.enrollment_application_courses(application_id, course_id, course_code, course_title) values ('${id}', '${slug}', 'MSF${tag}', 'MSF${tag} Certificate III in Glass and Glazing'); commit;`);
+  // APP-COURSE-CHECK: a course stored by slug before the check (old rows are kept as they are).
+  sql(`begin; alter table public.enrollment_application_courses disable trigger portal_course_exists; select set_config('portal.draft_command', '${id}', true); insert into public.enrollment_application_courses(application_id, course_id, course_code, course_title) values ('${id}', '${slug}', 'MSF${tag}', 'MSF${tag} Certificate III in Glass and Glazing'); alter table public.enrollment_application_courses enable trigger portal_course_exists; commit;`);
   completeCourseSetup(id, course);
   const reference = sql(`select coalesce(nullif(reference, ''), left(id::text, 8)) from public.enrollment_applications where id = '${id}'`);
 
@@ -2474,7 +2476,8 @@ test("OFFER-TUITION-SLUG: a course stored by slug shows Course not found in the 
   sql(`insert into public.cms_courses(id, slug, code, name, status, tga_field_of_education_code, tga_anzsco_code, tga_qualification_level) values ('${course}', '${slug}', 'MSF${tag}', 'MSF${tag} Certificate III', 'Published', '0399', '332211', 'Certificate III')`);
   staffCourse(course);
   const id = wfApplication(agency, "submitted", `Sly ${tag}`, { student_email: `sly.${tag}@example.test`, data: JSON.stringify({ values: { first_name: "Sly", last_name: "Slug", ...SLIT_STUDENT } }) });
-  sql(`begin; select set_config('portal.draft_command', '${id}', true); insert into public.enrollment_application_courses(application_id, course_id, course_code, course_title) values ('${id}', '${slug}', 'MSF${tag}', 'MSF${tag} Certificate III'); commit;`);
+  // APP-COURSE-CHECK: a course stored by slug before the check (old rows are kept as they are).
+  sql(`begin; alter table public.enrollment_application_courses disable trigger portal_course_exists; select set_config('portal.draft_command', '${id}', true); insert into public.enrollment_application_courses(application_id, course_id, course_code, course_title) values ('${id}', '${slug}', 'MSF${tag}', 'MSF${tag} Certificate III'); alter table public.enrollment_application_courses enable trigger portal_course_exists; commit;`);
   completeCourseSetup(id, course);
   await signInThroughTheForm(page, admin.email);
   await expect(page).toHaveURL(/\/admin/);

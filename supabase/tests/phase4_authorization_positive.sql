@@ -30,6 +30,8 @@ begin
 end $$;
 -- 20261123170457: browsers save document reviews through portal_review_draft_v2 (draft lock + expected version)
 create function pg_temp.dv(p_id uuid) returns bigint language sql stable security definer as $$ select draft_version from public.enrollment_applications where id = p_id $$;
+-- APP-COURSE-CHECK (20261217200000): the draft's course must be an existing course id.
+insert into public.cms_courses(id, slug, code, name, status, tga_field_of_education_code, tga_anzsco_code, tga_qualification_level) values ('positive', 'positive-course', 'POS', 'Positive', 'Published', '0803', '511111', 'Certificate III') on conflict (id) do nothing;
 select pg_temp.checked_upload(p, 'Passport') from unnest(array['43000000-0000-0000-0000-000000000001/a.pdf', '43000000-0000-0000-0000-000000000001/b.pdf', 'foreign/b.pdf']) as p;
 set local role authenticated;
 set local request.jwt.claim.sub='33000000-0000-0000-0000-000000000001';

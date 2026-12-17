@@ -12888,5 +12888,24 @@
       "573297b90425a37edf269d3dd3e6e3e84da6d387e23c9a48b478cfe9cbce9b09",
       "c5b1cf4418ee00ccd92db9d9f01715555509040a22676497d3dcb0a522725433"
     ]
+  },
+  {
+    "type": "technical",
+    "id": "week-holds-new-batch-student",
+    "reason": "WEEK-HOLDS + NEW-BATCH-WITH-STUDENT (owner 2026-12-17): an active batch's weekly times hold its room and trainer; New batch moves a student in with batch_make_with_student; no configurable value.",
+    "fingerprints": [
+      "d15c0a9a46bfe9071de3a625df9df01bb9319ffd10ffff7a5ab7e5197fb343e9",
+      "ab5047e3917fa97a7dc1850f0c7db81425adb1bc2fb2b6b80fd0fbfdd7e6c1e8",
+      "148d3bf62ad55b94aa6b3188f70d4be927a8218e28f454f0ca1ba1f8b2e2fc7d",
+      "4e54b5ad1e4c2d618c4eb4910790a6e2354080b60959240df8780bf3008030c6",
+      "6766c88410d75e0afef3daa01176ff3c2d89effb50b2dcdf261b4b3470123b52",
+      "e92ebe01c7d3fbbc3745dfd76fdbe33577566aec5ca1d74a700daebdb0bca38d",
+      "ce414fcb2ed1c68d214ba83748a5b433d5a33a8874e2e2eb93338faed08de0a7",
+      "9625ae2604f3ed6a0914f38af3947f96ce8b0cc7fd5bc293dd62136645ec2e74",
+      "068b25608c2379a5e7c93058f35c6a33fce2948bf7688264b84d5e02c2181e78",
+      "321a1c2d6412041fdd9492e737c459c64390bb9f5bf4547f359a93ce9cbf39d4",
+      "3a84b76ec2151062c52c4e4bd5c0e8355772c01b9b23e184433de214e24fa779",
+      "5833b59f689ea543ee41e78a811165ffc289ab8540c4a8412f302bf4f1f1fd17"
+    ]
   }
 ]

@@ -6,6 +6,13 @@ repeats of the same entry were kept once. New entries go at the top, under today
 
 ## 2026-12-17
 
+### WEEK-HOLDS + NEW-BATCH-WITH-STUDENT (migration 20261217150000 + frontend; NOT released yet)
+- Owner on the Move week grid: "prereq batch already took the timing still allowing me to book with next it shouldnt allow". An active batch (holding resources) now keeps the room and trainer of its weekly class times (batch_week_times) every week: new batch_week_hold_reason; course_slot_check shows them busy ("Taken every Mon 17:00–21:00 by P2 (PreReq)"); batch_week_set refuses them (23514). A batch never blocks itself; an inactive batch holds nothing.
+- Owner on New batch ("An intake is made only with an Active or Deferred student" refusal): "allow to transfer student to here", "or assign new student also here". New batch asks who moves in (students of the other batches of the same kind, course and side) with a reason, and saves with the new batch_make_with_student (one transaction: make the batch, lay only the student's own PreReq run, book its week, batch_change_student). "Place a new student instead" opens Place student.
+- Hosted probe (rolled back): grid shows Room 8.1 / AALAP busy Mon 17–21 (P2), free 13–17; a P3 on P2's evening refused; P3 13–17 with HIMANI from P2 made in 6 s (14 classes, room 14, trainer 12, P2 switched off); Regular R3 from R1 in 27 s (480 classes booked, R1 switched off).
+- Known, not caused here: two Friday PreReq classes per run get no trainer (P2 has the same gap today).
+- Rules register: fixedRules.ts "An active batch keeps its room and trainer at its weekly times" (WEEK-HOLDS), "A new batch is made with the student who moves in" (NEW-BATCH-WITH-STUDENT).
+
 ### WIZARD-NEXT-ONCE (frontend only): one click on Next on the course step always moves on
 - Owner: after picking an intake the first Next "does nothing or flashes" and needs more clicks. Cause (code + hosted API logs: two Next checks
   68 ms apart, and three refused saves on three clicks with no message): after the answers' save the button went back to an idle "Next"

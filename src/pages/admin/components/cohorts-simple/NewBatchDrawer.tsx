@@ -1,6 +1,10 @@
 // BATCH-SCREENS · New batch (owner 2026-12-17): type (PreReq / Regular), CoE / VoE, name (suggested, editable), seats, and its weekly class
 // times with each class's trainer and room (the database makes a batch before any student only with its week: BATCH-AT-FIRST-STUDENT).
 // It never asks for a batch of the other type: PreReq and Regular batches are independent. Dates come from the master calendar.
+// NEW-BATCH-WITH-STUDENT (owner 2026-12-17: "allow to transfer student to here", "or assign new student also here"): a batch holds a room
+// and trainer only with a student, so New batch asks who moves in (a student of another batch of the same kind) and makes the batch with
+// the move in one step (batch_make_with_student), or hands over to Place student for a student with no batch yet.
+// rule-policy: technical new-batch-with-student 2026-12-17 owner (NEW-BATCH-WITH-STUDENT): who moves in; batch_make_with_student checks every rule; no configurable value.
 // rule-policy: technical batch-screens 2026-12-17 owner (BATCH-SCREENS): the existing regular_batch_create / prereq_batch_create; the database checks every rule; no configurable value.
 import { useEffect, useState } from "react";
 import Drawer from "@/components/ui/Drawer";
@@ -9,14 +13,19 @@ import { supabase } from "@/pages/admin/lib/supabase";
 import NewBatchSlotGrid from "@/pages/admin/lms/NewBatchSlotGrid";
 import { useSideHours, weekJsonWithStaff, weekShort } from "@/pages/admin/lib/batchWeek";
 import type { WeekRow } from "@/pages/admin/lib/weekClasses";
-import { suggestName } from "./batchData";
+import type { BatchView } from "@/pages/admin/lms/BatchDrawer";
+import { suggestName, type BatchCardData } from "./batchData";
 import { RefusalBanner } from "./batchKit";
 import { btnPrimary, btnSoft, day, field, KIND_LABEL, melbourneToday, refusal, SIDE_LABEL, type Kind, type Side } from "./batchUtil";
 
 interface SideInfo { hasPrereqUnits: boolean; prereqBatches?: { id: string; name: string }[]; regularBatches?: { id: string; name: string }[] }
 
-export default function NewBatchDrawer({ courseId, courseLabel, side: side0, kind: kind0, taken, onClose, onCreated }: { courseId: string; courseLabel: string; side: Side; kind: Kind; taken: string[];
-  onClose: () => void; onCreated: (id: string, message: string) => void }) {
+type Mover = { from: { id: string; name: string }; enrolmentId: string; name: string };
+
+export default function NewBatchDrawer({ courseId, courseLabel, side: side0, kind: kind0, taken, batches = [], onClose, onCreated, onPlace }: { courseId: string; courseLabel: string; side: Side; kind: Kind; taken: string[];
+  /** the course's batches on screen (both sides): the students of the other batches of the same kind can move in */
+  batches?: BatchCardData[];
+  onClose: () => void; onCreated: (id: string, message: string) => void; onPlace?: () => void }) {
   const [kind, setKind] = useState<Kind>(kind0);
   const [side, setSide] = useState<Side>(side0);
   const [names, setNames] = useState<string[]>(taken);
@@ -32,6 +41,21 @@ export default function NewBatchDrawer({ courseId, courseLabel, side: side0, kin
   const [pairWeek, setPairWeek] = useState<WeekRow[]>([]);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<{ message: string; fix: string } | null>(null);
+  const [movers, setMovers] = useState<Mover[] | null>(null);
+  const [mover, setMover] = useState<string>("");
+  const [reason, setReason] = useState("Moved to the new batch");
+  const sources = batches.filter((b) => b.kind === kind && b.side === side && b.filled > 0);
+  const srcKey = sources.map((b) => b.id).join(",");
+  useEffect(() => {
+    let live = true;
+    setMovers(null); setMover("");
+    void Promise.all(sources.map((o) => supabase.rpc("batch_drawer", { p_batch: o.id }).then(({ data }) => ((data as BatchView | null)?.students ?? [])
+      .map((st) => ({ from: { id: o.id, name: o.name }, enrolmentId: st.enrolmentId, name: st.name })))))
+      .then((rows) => { if (live) setMovers(rows.flat().sort((a, b) => a.name.localeCompare(b.name))); });
+    return () => { live = false; };
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- reloaded when the batches listed change (srcKey), not on every new array
+  }, [srcKey]);
+  const moving = (movers ?? []).find((m) => `${m.from.id}:${m.enrolmentId}` === mover) ?? null;
   useEffect(() => {
     let live = true;
     setGroup(undefined); setInfo(null); setWeek([]);
@@ -80,22 +104,20 @@ export default function NewBatchDrawer({ courseId, courseLabel, side: side0, kin
     : first && !starts.length ? `The ${S} master calendar has no unit start ahead.` : "";
   const why = blocked || (first && !start ? "Pick the start date." : !week.length ? "Pick the class times." : short || (noStaff ? "Pick a trainer and a room for every class." : "")
     || (paired && !pairWeek.length ? `Pick the class times of ${pairName}.` : paired && (pairShort || pairNoStaff) ? `${pairName}: ${(pairShort || "pick a trainer and a room for every class").replace(/^./, (c) => c.toLowerCase())}` : "")
-    || (!name.trim() ? "Give the batch a name." : seatsBad ? "Seats are a whole number from 1 to 1000." : ""));
+    || (!name.trim() ? "Give the batch a name." : seatsBad ? "Seats are a whole number from 1 to 1000." : "")
+    || (!moving ? "Pick the student who moves in." : !reason.trim() ? "Give a reason for the move." : ""));
 
   const save = async () => {
     if (why || !group) return;
     setBusy(true); setError(null);
-    const r = kind === "regular"
-      ? await supabase.rpc("regular_batch_create", { p_group: group, p_start: first ? start : null, p_week: weekJsonWithStaff(week), p_prereq_batch: null, p_prereq_week: null })
-      : await supabase.rpc("prereq_batch_create", { p_group: group, p_week: weekJsonWithStaff(week), p_regular_batch: null,
-        p_regular_week: paired ? weekJsonWithStaff(pairWeek) : null, p_regular_start: null, p_link_all: !paired });
-    if (r.error) { setBusy(false); setError(refusal(r.error)); return; }
-    const out = (r.data ?? {}) as { batchId?: string; name?: string };
-    const id = out.batchId ?? "";
-    if (id && name.trim() && name.trim() !== out.name) { const x = await supabase.rpc("batch_rename", { p_batch: id, p_name: name.trim() }); if (x.error) setError(refusal(x.error)); }
-    if (id && seatsN !== null) { const x = await supabase.rpc("batch_set_seats", { p_batch: id, p_seats: seatsN }); if (x.error) setError(refusal(x.error)); }
+    if (!moving) return;
+    // one transaction: the batch is made, its week booked with the trainers and rooms, and the student moved in (nothing is left half made)
+    const r = await supabase.rpc("batch_make_with_student", { p_kind: kind, p_group: group, p_week: weekJsonWithStaff(week), p_start: first ? start : null,
+      p_name: name.trim(), p_seats: seatsN, p_enrolment: moving.enrolmentId, p_from: moving.from.id, p_reason: reason.trim() });
     setBusy(false);
-    onCreated(id, `${name.trim() || out.name || "The batch"}${paired ? ` and ${(out as { regularName?: string }).regularName ?? pairName}` : ""} ${paired ? "were" : "was"} made on the ${S} master calendar. ${paired ? "They are not active yet: turn each on in Edit" : "It is not active yet: turn it on in Edit"} when it should take students.`);
+    if (r.error) { setError(refusal(r.error)); return; }
+    const out = (r.data ?? {}) as { batchId?: string; name?: string };
+    onCreated(out.batchId ?? "", `${out.name || name.trim() || "The batch"} was made and is active: ${moving.name} moved in from ${moving.from.name}.`);
   };
   const seg = <T extends string>(value: T, options: { id: T; label: string }[], set: (v: T) => void, test: string) => <div className="grid grid-cols-2 gap-1 rounded-xl bg-background-100 p-1" role="radiogroup">
     {options.map((o) => <button key={o.id} type="button" role="radio" aria-checked={value === o.id} disabled={busy} onClick={() => set(o.id)} data-testid={`${test}-${o.id}`}
@@ -122,6 +144,16 @@ export default function NewBatchDrawer({ courseId, courseLabel, side: side0, kin
       {!blocked && paired ? <div className="space-y-2 rounded-2xl border border-violet-200 bg-violet-50/40 p-3" data-testid="new-pair">
         <p className="text-sm text-violet-950"><b>{S} already has {pres.map((p) => p.name).join(", ")}.</b> A next {S} PreReq batch is made together with a new Regular batch, {pairName}. Pick its class times, trainer and room too (not at the same times as above).</p>
         <NewBatchSlotGrid courseId={courseId} side={side} week={pairWeek} onChange={setPairWeek} onStaff={() => undefined} held={week} heldBy="the new PreReq batch" heldAll testId="new-pair-week" masterDays /></div> : null}
+      {!blocked ? <div className="space-y-2" data-testid="new-mover"><p className="text-sm font-medium">Who moves in <span className="font-normal text-foreground-500">(a batch is active only with a student in it)</span></p>
+        {!movers ? <p className="text-sm text-foreground-500">Loading students…</p>
+          : !movers.length ? <p className="rounded-xl border border-dashed border-background-300 p-3 text-sm text-foreground-600">No student is in another {KIND_LABEL[kind]} batch of this course and side to move in.</p>
+          : <select className={field} value={mover} onChange={(e) => setMover(e.target.value)} data-testid="new-mover-pick">
+              <option value="">Pick a student</option>
+              {movers.map((m) => <option key={`${m.from.id}:${m.enrolmentId}`} value={`${m.from.id}:${m.enrolmentId}`}>{m.name} · now in {m.from.name}</option>)}
+            </select>}
+        {moving ? <label className="block text-sm font-medium">Reason<input className={`${field} mt-1`} value={reason} maxLength={300} onChange={(e) => setReason(e.target.value)} data-testid="new-mover-reason" /></label> : null}
+        {onPlace ? <button type="button" className={btnSoft} onClick={onPlace} data-testid="new-place"><i className="ri-user-add-line" aria-hidden="true" />Place a new student instead</button> : null}
+      </div> : null}
       <RefusalBanner error={error} onClose={() => setError(null)} />
       <div className="sticky bottom-0 flex items-center justify-end gap-2 border-t border-background-200 bg-white pt-4">
         {why && !blocked && group !== undefined ? <span className="mr-auto text-xs text-amber-800" data-testid="new-why">{why}</span> : null}

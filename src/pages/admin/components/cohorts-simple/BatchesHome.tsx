@@ -180,6 +180,7 @@ export default function BatchesHome({ inCohorts = false }: { inCohorts?: boolean
       onMoved={(title) => { setMover(null); setNotice(title); void load(); }} /> : null}
     {open ? <BatchDetailsDrawer key={`${open}:${openAt ?? ""}`} batchId={open} openAt={openAt} onClose={() => openBatch(null)} onChanged={(m) => { if (m) setNotice(m); void load(); }} onDeleted={(m) => { openBatch(null); setNotice(m); void load(); }} /> : null}
     {creating && course ? <NewBatchDrawer courseId={course.id} courseLabel={`${course.code} · ${course.name}`} side={side} kind={creating} taken={(batches ?? []).map((b) => b.name)}
+      batches={batches ?? []} onPlace={() => { setCreating(null); setPlacing(true); }}
       onClose={() => setCreating(null)} onCreated={(id, m) => { setCreating(null); setNotice(m); void load(); openBatch(id); }} /> : null}
     {placing && course ? <PlaceStudentDrawer courseId={course.id} courseLabel={`${course.code} · ${course.name}`} side={side} onClose={() => setPlacing(false)}
       onDone={(m) => { setPlacing(false); setNotice(m); void load(); }} /> : null}

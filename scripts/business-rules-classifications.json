@@ -13126,5 +13126,25 @@
       "00779c9b536d484a906203372baf939d869bd0aa11b31ac12d42386a23289566",
       "08bb2beba194badd7f39b2d0ec1ea4fb565d2c6cdb990eb464782ced47ad7d37"
     ]
+  },
+  {
+    "type": "technical",
+    "id": "now-tag-minimise",
+    "reason": "CURRENT-FROM-CLASSES, NOW-TAG, MINIMISE (owner 2026-12-17): the grid opens on the rooms and trainers in use, tags them Now and folds the others; display only, the database checks the save; no configurable value.",
+    "fingerprints": [
+      "6a28e428058c2f474b2c41b45d2c5aafd9e0b9fe144d70f9a9ed0de3bea561b9",
+      "18ffcfd56dcff48561c9ad3d35db3a8af990321df3e7396c4187ec1a7ffa49d4",
+      "63150acb54afc70a5d69f4fc768ff7d3443482033cad11b33792a84fc532c155",
+      "8b3f17566cfa38b608fe72586bd6393c26420cb6b3786f865e6b6d6f2de58183",
+      "282278d0719b130a0cad3875da2675f7add53365c9cfa5315255a3cdc1ad3387"
+    ]
+  },
+  {
+    "type": "technical",
+    "id": "fold-rows",
+    "reason": "FOLD-ROWS (owner 2026-12-17): Reschedule a class is wider and its rooms / trainers fold; layout only, no configurable value.",
+    "fingerprints": [
+      "c75f4f8e83584632f906ebbee1c60b872d7d528555bb6301ca12aec56b42ad9a"
+    ]
   }
 ]

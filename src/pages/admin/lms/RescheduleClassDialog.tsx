@@ -282,7 +282,7 @@ export default function RescheduleClassDialog({ sessionId, onClose, onDone, star
   const step = (n: number, label: string, done: boolean) => <p className="mb-1.5 flex items-center gap-2 text-xs font-semibold uppercase tracking-wide text-foreground-600">
     <span className={`grid h-5 w-5 place-items-center rounded-full text-[11px] ${done ? "bg-green-600 text-white" : "bg-background-200 text-foreground-700"}`}>{done ? "✓" : n}</span>{label}</p>;
   const newWhen = mode === "once" ? (date ? fmt(date) : "") : `Every ${WEEK_DAYS[weekday - 1]} from ${fmt(s?.date ?? tomorrow)}`;
-  return <Modal open title="Reschedule a class" width="max-w-xl" onClose={onClose}
+  return <Modal open title="Reschedule a class" width="max-w-4xl" onClose={onClose}
     footer={<div className="flex items-center justify-end gap-2">
       <button type="button" onClick={onClose} disabled={busy} className="rounded-md border border-background-300 px-3 py-1.5 text-sm font-semibold hover:bg-background-100">Cancel</button>
       <button type="button" onClick={() => void save()} disabled={busy || !ready} className="rounded-md bg-primary-600 px-4 py-1.5 text-sm font-semibold text-white hover:bg-primary-700 disabled:opacity-50">{busy ? "Moving…" : mode === "once" ? "Move this class" : "Move from here on"}</button>
@@ -313,7 +313,7 @@ export default function RescheduleClassDialog({ sessionId, onClose, onDone, star
           // rule-policy: technical class-never-cancelled 2026-12-06 owner (CLASS-NEVER-CANCELLED): classes delivered once they end, only rescheduled, never cancelled; text only, no configurable value.
           : !freeDates.length ? <p className="mt-1 rounded-md bg-amber-50 p-2 text-xs text-amber-900">No day before the unit ends has a room and a trainer free for {minutes / 60} h. Use Can&rsquo;t run › Reschedule later, or free a room or trainer in their hours.</p>
           : <PickGrid cols={gridCols} blocks={gridBlocks} rooms={gridRooms} trainers={gridTrainers} roomFree={roomFreeAt} trainerFree={trainerFreeAt}
-              pick={gridPick} roomId={roomId} trainerId={trainerId} clock={clock}
+              pick={gridPick} roomId={roomId} trainerId={trainerId} clock={clock} nowRoom={s.roomId} nowTrainer={s.trainerId}
               onRoom={(c, st, id) => { const same = gridPick === `${c.key}|${st}`; if (mode === "once") setDate(c.key); else setWeekday(c.wd); setStart(st); setRoomId(id);
                 if (!same || !trainerFreeAt(c, st, trainerId)) setTrainerId(""); setError(""); }}
               onTrainer={(id) => { setTrainerId(id); setError(""); void addTrainerToCourse(classBatch ? { batchId: classBatch } : undefined, id, courseTrainers); }}
@@ -363,27 +363,39 @@ type GridCol = { key: string; wd: number; label: string; sub: string };
 
 /** GRID-RESCHEDULE: the Move / New batch grid for one class: rooms, then trainers; Morning / Afternoon / Evening; a green tick where free.
  *  A room is ticked first; then a trainer in that same block. */
-function PickGrid({ cols, blocks, rooms, trainers, roomFree, trainerFree, pick, roomId, trainerId, onRoom, onTrainer, nav, note, clock }: {
+function PickGrid({ cols, blocks, rooms, trainers, roomFree, trainerFree, pick, roomId, trainerId, onRoom, onTrainer, nav, note, clock, nowRoom, nowTrainer }: {
+  nowRoom: string | null; nowTrainer: string | null;
   cols: GridCol[]; blocks: string[]; rooms: { id: string; name: string }[]; trainers: { id: string; name: string }[];
   roomFree: (c: GridCol, st: string, id: string) => boolean; trainerFree: (c: GridCol, st: string, id: string) => boolean;
   pick: string; roomId: string; trainerId: string; onRoom: (c: GridCol, st: string, id: string) => void; onTrainer: (id: string) => void;
   nav: { label: string; prev: (() => void) | null; next: (() => void) | null } | null; note: string; clock: (t: string) => string }) {
   const keyOf = (c: GridCol, st: string) => `${c.key}|${st}`;
+  // FOLD-ROWS (owner 2026-12-17: "allow to maximize class and trainers"): each room / trainer shows or hides its times; the picked ones and the
+  // class's own start open, the others folded
+  const [open, setOpen] = useState<Record<string, boolean>>({});
   const cell = (on: boolean, free: boolean, enabled: boolean, label: string, onClick: () => void) => {
-    if (!free && !on) return <td className="p-0.5"><span className="block h-7" aria-label={`${label} not available`} /></td>;
+    if (!free && !on) return <td className="p-0.5"><span className="flex h-7 items-center justify-center rounded-md bg-background-100 text-base text-foreground-400" aria-label={`${label} not available`} title="Not free"><i className="ri-close-line" aria-hidden="true" /></span></td>;
     return <td className="p-0.5"><button type="button" aria-pressed={on} aria-label={label} disabled={!enabled && !on} onClick={onClick} data-testid="reschedule-cell"
       className={`flex h-7 w-full items-center justify-center rounded-md text-base font-bold ${on ? "bg-primary-600 text-white ring-2 ring-primary-300 ring-offset-1" : enabled ? "bg-emerald-600 text-white hover:bg-emerald-700" : "bg-background-200 text-white"}`}>
       <i className={on ? "ri-checkbox-circle-fill" : "ri-check-line"} aria-hidden="true" /></button></td>;
   };
   const section = (title: string, list: { id: string; name: string }[], kind: "r" | "t") => [
     <tr key={`h${kind}`}><td colSpan={cols.length + 2} className="pt-2"><span className="block rounded bg-foreground-800 px-2 py-1 font-semibold text-white">{title}</span></td></tr>,
-    ...(list.length ? list.flatMap((x) => blocks.map((st, i) => <tr key={`${kind}${x.id}${st}`}>
-      {i === 0 ? <th rowSpan={blocks.length} className="border-b border-background-200 py-0.5 pr-1 text-left align-middle font-semibold text-foreground-900" title={x.name}><span className="block truncate">{x.name}</span></th> : null}
+    ...(list.length ? list.flatMap((x) => { const used = kind === "r" ? roomId === x.id : trainerId === x.id, isNow = kind === "r" ? nowRoom === x.id : nowTrainer === x.id;
+      const isOpen = open[kind + x.id] ?? (used || isNow);
+      const tags = <>{isNow ? <span className="mr-1 inline-block rounded bg-sky-100 px-1 text-[10px] font-bold text-sky-800">Now</span> : null}{used ? <span className="text-[10px] font-normal text-emerald-700">{isNow ? "Picked" : "New pick"}</span> : null}</>;
+      const toggle = (to: boolean) => <button type="button" onClick={() => setOpen((m) => ({ ...m, [kind + x.id]: to }))}
+        className="inline-flex items-center gap-1 rounded-md px-2 py-0.5 text-[11px] font-semibold text-primary-700 hover:bg-primary-50"><i className={to ? "ri-add-line" : "ri-subtract-line"} aria-hidden="true" />{to ? "Show times" : "Hide times"}</button>;
+      if (!isOpen) return [<tr key={`${kind}${x.id}c`}><th colSpan={2} className="border-b border-background-200 py-1 pr-1 text-left font-semibold text-foreground-700" title={x.name}><span className="block truncate">{x.name}</span>{tags}</th>
+        <td colSpan={cols.length} className="border-b border-background-200 py-1">{toggle(true)}</td></tr>];
+      return blocks.map((st, i) => <tr key={`${kind}${x.id}${st}`}>
+      {i === 0 ? <th rowSpan={blocks.length} className="border-b border-background-200 py-0.5 pr-1 text-left align-middle font-semibold text-foreground-900" title={x.name}><span className="block truncate">{x.name}</span>
+        <span className="block">{tags}</span>{toggle(false)}</th> : null}
       <td className={`whitespace-nowrap px-1 py-0.5 text-[11px] text-foreground-600 ${i === blocks.length - 1 ? "border-b border-background-200" : ""}`}>{BLOCK_NAMES[GRID_BLOCKS.indexOf(st)] ?? clock(st)}<span className="block text-[10px] text-foreground-400">{clock(st)}</span></td>
       {cols.map((c) => { const k = keyOf(c, st);
         return kind === "r" ? <Fragment key={c.key}>{cell(pick === k && roomId === x.id, roomFree(c, st, x.id), true, `${x.name} ${c.label} ${c.sub} ${clock(st)}`, () => onRoom(c, st, x.id))}</Fragment>
           : <Fragment key={c.key}>{cell(pick === k && trainerId === x.id, trainerFree(c, st, x.id), pick === k && !!roomId, `${x.name} ${c.label} ${c.sub} ${clock(st)}`, () => onTrainer(x.id))}</Fragment>; })}
-    </tr>)) : [<tr key={`n${kind}`}><td colSpan={cols.length + 2} className="px-2 py-1 text-foreground-500">{kind === "t" ? "No trainer is free at these times" : "No room is free at these times"}</td></tr>]),
+    </tr>); }) : [<tr key={`n${kind}`}><td colSpan={cols.length + 2} className="px-2 py-1 text-foreground-500">{kind === "t" ? "No trainer is free at these times" : "No room is free at these times"}</td></tr>]),
   ];
   return <div className="space-y-2 rounded-xl border border-background-200 bg-white p-2" data-testid="reschedule-grid">
     <div className="flex flex-wrap items-center justify-between gap-2">
@@ -405,6 +417,6 @@ function PickGrid({ cols, blocks, rooms, trainers, roomFree, trainerFree, pick, 
     <p className="flex flex-wrap gap-x-3 gap-y-1 text-[11px] text-foreground-600">
       <span><i className="ri-checkbox-fill text-emerald-600" aria-hidden="true" /> free: tap to pick</span>
       <span><i className="ri-checkbox-circle-fill text-primary-600" aria-hidden="true" /> picked</span>
-      <span>blank: not available · a room first, then a trainer in the same block</span></p>
+      <span><i className="ri-close-line" aria-hidden="true" /> grey cross: not free · a room first, then a trainer in the same block</span></p>
   </div>;
 }

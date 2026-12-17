@@ -6,6 +6,18 @@ repeats of the same entry were kept once. New entries go at the top, under today
 
 ## 2026-12-17
 
+### FOLD-ROWS + HIDE-TIMES (frontend; released)
+- Owner: "allow me to minimize also" (picked a clearer button), then on Reschedule a class: "make drawer bigger and also allow to maximize class and trainers". The grid's Minimise is a "Hide times" button like "+ Show times"; Reschedule a class is wider (max-w-4xl), its rooms and trainers fold and open the same way (the class's own room and trainer, tagged Now, and the picks open), and a box that is not free is a grey cross there too.
+- rules-register: none (display only).
+
+### FREE-OR-NOT (frontend; released)
+- Owner: "show time is great but practical is wrong show available or not simple". A grid box is a tick (free) or a grey cross (not free); no Theory / Practical label in it; every course room is listed whatever its use (the database checks the room's use on save). The rooms and trainers in use (Now) start open, the others folded.
+- rules-register: none (display only).
+
+### CURRENT-FROM-CLASSES + NOW-TAG + MINIMISE (frontend; released)
+- Owner on P1's Reschedule: "still not current room also in trainer allow to minimize who is not needed same in rooms too show which is current and which can be transfered". Room 8.1 was taken off AUR30620's rooms at 08:50 (course_room_use_set), which emptied P1's saved class times' room; its classes sit in Room 8.2 (practical). The Reschedule drawer fills a day without a saved room or trainer from the batch's next class on that weekday, so the grid opens on what is in use; the grid tags the rooms and trainers in use Now (a picked practical room shows picked on a theory day), and each room / trainer can be minimised to one line (in use or picked start open, the others folded; Show times opens one).
+- rules-register: none (display only).
+
 ### SUITES-CURRENT (test only, no hosted change)
 - continuous_enrolment.sql: MOVE-FAST (20261217100000) dropped the 4-argument batch_change_student for a 5-argument one (optional
   p_week); the suite named the old signature and aborted at line 3093 (0/?, 40 errors). Signature updated: it runs through again.

@@ -57,7 +57,7 @@ function dayBlock(picked: string[], at: (k: string) => Slot | undefined, tPick: 
       return { weekday: s.weekday, start: s.start, trainers: s.trainers.map(o), rooms: s.rooms.filter((r) => fits(r, kindOf(s.weekday))).map(o) }; }) };
 }
 
-export default function NewBatchSlotGrid({ courseId, side, week, onChange, onStaff, disabled = false, from = "", testId = "new-batch-grid", masterDays = false, held = [], heldBy = "", heldAll = false, exceptBatch }: {
+export default function NewBatchSlotGrid({ courseId, side, week, onChange, onStaff, disabled = false, from = "", testId = "new-batch-grid", masterDays = false, held = [], heldBy = "", heldAll = false, exceptBatch, current }: {
   courseId: string; side: BatchSide; week: WeekRow[]; onChange: (next: WeekRow[]) => void; onStaff: (block: ResBlock | null) => void;
   disabled?: boolean; from?: string; testId?: string;
   /** HELD-BLOCKS (owner 2026-12-14: "if block is taken it should not allow to regular batch also to book"): blocks picked for another
@@ -68,6 +68,8 @@ export default function NewBatchSlotGrid({ courseId, side, week, onChange, onSta
   heldAll?: boolean;
   /** RESCHEDULE-WEEK-FROM (owner 2026-12-17): the batch whose class times are being changed; its own classes and times count as free here. */
   exceptBatch?: string;
+  /** NOW-TAG (owner 2026-12-17: "show which is current and which can be transfered"): the rooms and trainers the batch uses now, tagged Now. */
+  current?: { rooms: string[]; trainers: string[] };
   /** MASTER-DAYS (owner 2026-12-13: "Regular and prereq batches we can't ask user to change days because it's fixed already with master
    *  calendar, only weekly schedule"): the class days are the master calendar's (Mon-Fri, the hours a week / 5 each: CoE 4 h, VoE 8 h);
    *  only the class time and each day's trainer and room are picked. */
@@ -134,6 +136,9 @@ export default function NewBatchSlotGrid({ courseId, side, week, onChange, onSta
   const [error, setError] = useState("");
   const [checking, setChecking] = useState(false);
   const [again, setAgain] = useState(0);
+  // MINIMISE (owner 2026-12-17: "allow to minimize who is not needed same in rooms too"): a room or trainer folds to one line; the ones in use
+  // now or picked start open, the others folded (a tap opens them).
+  const [open, setOpen] = useState<Record<string, boolean>>({});
   const [drawer, setDrawer] = useState<"" | "trainers" | "rooms">("");
   // RESOURCE-MATRIX: the part of the day shown, and the busy reason last tapped.
   const [part, setPart] = useState(0);
@@ -313,8 +318,9 @@ export default function NewBatchSlotGrid({ courseId, side, week, onChange, onSta
         const k = key(d + 1, pp), on = picked.includes(k);
         if (!r || !dayOk(k)) return <td key={d} className="p-0.5"><span className="flex h-7 items-center justify-center rounded-md bg-background-100 text-foreground-400">·</span></td>;
         const chosen = (kind === "t" ? tPick : rPick)[k] === r.id;
-        if (kind === "r" && !fits(r, dayKind[d + 1] ?? "theory")) return <td key={d} className="p-0.5"><span title={dayKind[d + 1] === "practical" ? "Not a practical room" : "A practical room: set the day to Practical"}
-          className="flex h-7 items-center justify-center rounded-md bg-background-100 text-[10px] text-foreground-400">{dayKind[d + 1] === "practical" ? "Theory" : "Practical"}</span></td>;
+        // FREE-OR-NOT (owner 2026-12-17: "practical is wrong show available or not simple"): a box is a tick (free) or a grey cross (not free);
+        // no Theory / Practical label in the box; the database checks the room's use on save.
+        // rule-policy: technical free-or-not 2026-12-17 owner (FREE-OR-NOT): display only; the database checks the save; no configurable value.
         // ONLY-FREE (owner 2026-12-16: "in availability show only available plz", picked "Hide busy ones"): a busy box is left blank (no
         // cross, nothing to tap); a trainer or room that is free in no box of the grid is not listed at all.
         // rule-policy: technical only-free 2026-12-16 owner (ONLY-FREE): display only; the database checks the save; no configurable value.
@@ -353,7 +359,7 @@ export default function NewBatchSlotGrid({ courseId, side, week, onChange, onSta
         // free (its boxes show the grey cross), so the room or trainer in use is always seen
         // rule-policy: technical every-resource 2026-12-17 owner (EVERY-RESOURCE): display only; the database checks the save; no configurable value.
         const freeSome = (list: Res[], _of: (sl: Slot) => Res[]) => list;
-        const rooms = freeSome(uniq(all.flatMap((sl) => sl.rooms.filter((r) => fits(r, "theory") || Object.values(dayKind).includes("practical") && fits(r, "practical")))), (sl) => sl.rooms),
+        const rooms = freeSome(uniq(all.flatMap((sl) => sl.rooms)), (sl) => sl.rooms),
           trainers = freeSome(uniq(all.flatMap((sl) => sl.trainers)), (sl) => sl.trainers);
         const group = (title: string, all: Res[], kind: "t" | "r") => {
           const usedIds = new Set(Object.values(kind === "t" ? tPick : rPick));
@@ -367,13 +373,23 @@ export default function NewBatchSlotGrid({ courseId, side, week, onChange, onSta
           // free and nothing picked in it is left out
           // rule-policy: technical no-empty-rows 2026-12-17 owner (NO-EMPTY-ROWS): layout only; the database checks the save; no configurable value.
           ...(list.length ? list.flatMap((x) => { const pick = kind === "t" ? tPick : rPick;
+            const isNow = !!(kind === "t" ? current?.trainers : current?.rooms)?.includes(x.id), used = usedIds.has(x.id);
+            const isOpen = open[kind + x.id] ?? (used || isNow);
+            const tags = <>{isNow ? <span className="mr-1 inline-block rounded bg-sky-100 px-1 text-[10px] font-bold text-sky-800">Now</span> : null}
+              {used ? <span className="inline-block text-[10px] font-normal text-emerald-700">{isNow ? "Picked" : "New pick"}</span> : null}</>;
+            if (!isOpen) return [<tr key={`${kind}${x.id}c`}><th colSpan={2} className="border-b border-background-200 py-1 pr-1 text-left font-semibold text-foreground-700" title={x.name}>
+              <span className="block truncate">{x.name}</span>{tags}</th>
+              <td colSpan={DAYS.length} className="border-b border-background-200 py-1"><button type="button" onClick={() => setOpen((m) => ({ ...m, [kind + x.id]: true }))} data-testid={`${testId}-open-${kind}`}
+                className="inline-flex items-center gap-1 rounded-md px-2 py-0.5 text-[11px] font-semibold text-primary-700 hover:bg-primary-50"><i className="ri-add-line" aria-hidden="true" />Show times</button></td></tr>];
             const rows0 = [0, 1, 2].filter((pp) => { const sl = slotsOf(pp); return DAYS.some((_d, d) => pick[key(d + 1, pp)] === x.id
               || !!(kind === "t" ? sl[d]?.trainers : sl[d]?.rooms)?.some((y) => y.id === x.id && y.free)); });
             const rows = rows0.length ? rows0 : [0, 1, 2];
             return rows.map((pp, ri) => { const slots = slotsOf(pp);
             return <tr key={`${kind}${x.id}${pp}`}>
               {ri === 0 ? <th rowSpan={rows.length} className="border-b border-background-200 py-0.5 pr-1 text-left align-middle font-semibold text-foreground-900" title={x.name}><span className="block truncate">{x.name}</span>
-                {usedIds.has(x.id) ? <span className="block text-[10px] font-normal text-emerald-700">Picked</span> : null}</th> : null}
+                <span className="block">{tags}</span>
+                <button type="button" onClick={() => setOpen((m) => ({ ...m, [kind + x.id]: false }))} data-testid={`${testId}-fold-${kind}`}
+                  className="mt-0.5 inline-flex items-center gap-1 rounded-md px-2 py-0.5 text-[11px] font-semibold text-primary-700 hover:bg-primary-50"><i className="ri-subtract-line" aria-hidden="true" />Hide times</button></th> : null}
               <td className={`whitespace-nowrap px-1 py-0.5 text-[11px] text-foreground-600 ${ri === rows.length - 1 ? "border-b border-background-200" : ""}`}>{PARTS[pp].label}<span className="block text-[10px] text-foreground-400">{clock(starts[pp])}–{clock(addH(starts[pp], len))}</span></td>
               {DAYS.map((_d, d) => cell((kind === "t" ? slots[d]?.trainers : slots[d]?.rooms)?.find((y) => y.id === x.id), x.name, d, kind, pp))}
             </tr>; }); })

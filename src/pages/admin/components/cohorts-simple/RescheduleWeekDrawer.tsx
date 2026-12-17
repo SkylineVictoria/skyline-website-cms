@@ -40,14 +40,26 @@ export default function RescheduleWeekDrawer({ batchId, name, onClose, onDone }:
     });
     return () => { live = false; };
   }, [mode, batchId, reload]);
+  // CURRENT-FROM-CLASSES (owner 2026-12-17: "still not current room"): a day whose saved class time has no room or trainer (a course room taken
+  // off releases it) gets the room and trainer of the batch's next class on that weekday, so the grid opens on what is in use now
+  // rule-policy: technical current-from-classes 2026-12-17 owner (CURRENT-FROM-CLASSES): display only; the database checks the save; no configurable value.
+  const [current, setCurrent] = useState<{ rooms: string[]; trainers: string[] }>({ rooms: [], trainers: [] });
   useEffect(() => {
     let live = true;
-    void supabase.rpc("batch_week_get", { p_batch: batchId }).then(({ data, error: e }) => {
+    void Promise.all([supabase.rpc("batch_week_get", { p_batch: batchId }), supabase.rpc("batch_drawer", { p_batch: batchId })]).then(([wk, dr]) => {
       if (!live) return;
-      if (e) { setError(refusal(e)); return; }
-      const x = data as Week;
+      if (wk.error) { setError(refusal(wk.error)); return; }
+      const x = wk.data as Week;
+      const ahead = ((dr.data as { classes?: BatchClass[] } | null)?.classes ?? []).filter((c) => !c.past && c.status !== "cancelled" && !c.soft);
+      const isoDow = (d: string) => { const n = new Date(`${d}T00:00:00Z`).getUTCDay(); return n === 0 ? 7 : n; };
+      const nextOn = (wd: number) => ahead.find((c) => isoDow(c.date) === wd);
       setW(x);
-      setDraft(x.sessions.map((r) => ({ weekday: r.weekday, start: r.startTime, end: r.endTime, type: (r.type === "practical" ? "practical" : r.type === "assessment" ? "assessment" : "theory"), roomId: r.roomId ?? "", trainerId: r.trainerId ?? "" })));
+      setDraft(x.sessions.map((r) => { const n = nextOn(r.weekday);
+        return { weekday: r.weekday, start: r.startTime, end: r.endTime, type: (r.type === "practical" ? "practical" : r.type === "assessment" ? "assessment" : "theory"),
+          roomId: r.roomId ?? n?.roomId ?? "", trainerId: r.trainerId ?? n?.trainerId ?? "" }; }));
+      const uniq = (l: (string | null | undefined)[]) => [...new Set(l.filter((v): v is string => !!v))];
+      setCurrent({ rooms: uniq([...x.sessions.map((r) => r.roomId), ...ahead.slice(0, 10).map((c) => c.roomId)]),
+        trainers: uniq([...x.sessions.map((r) => r.trainerId), ...ahead.slice(0, 10).map((c) => c.trainerId)]) });
     });
     return () => { live = false; };
   }, [batchId]);
@@ -85,7 +97,7 @@ export default function RescheduleWeekDrawer({ batchId, name, onClose, onDone }:
       {!w ? <Skeleton className="h-64 w-full" />
         : !w.active ? <p className="rounded-xl bg-amber-50 p-3 text-sm text-amber-900">This batch is inactive: it has no class times. Move a student in to set them.</p>
         : <NewBatchSlotGrid key={from} courseId={w.courseId} side={side} week={draft} onChange={setDraft} onStaff={() => undefined} disabled={busy}
-            from={from} exceptBatch={batchId} testId="reschedule-week-grid" masterDays />}
+            from={from} exceptBatch={batchId} current={current} testId="reschedule-week-grid" masterDays />}
       </>}
       {mode === "from" ? <div className="flex justify-end gap-2 border-t border-background-200 pt-3">
         <button type="button" className={btnSoft} onClick={onClose} disabled={busy}>Cancel</button>

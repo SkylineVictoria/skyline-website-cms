@@ -121,7 +121,6 @@ export default function NewBatchSlotGrid({ courseId, side, week, onChange, onSta
   // doesnt seem clutter"): one room and one trainer show at first (the first listed); "+ Show another" adds one, ✕ hides one; a room or
   // trainer picked in a block always shows. Display only: every room and trainer is still checked.
   // rule-policy: technical grid-show-hide 2026-12-15 owner (GRID-SHOW-HIDE): layout only; no configurable value.
-  const [shownRes, setShownRes] = useState<Record<string, boolean>>({});
   const [dayKind, setDayKind] = useState<Record<number, Kind>>(() => Object.fromEntries(week.map((w) => [w.weekday, w.type === "practical" ? "practical" : "theory"])));
   const both = useMemo(() => Object.keys(tPick).filter((k) => rPick[k]), [tPick, rPick]);
   const union = useMemo(() => [...new Set([...Object.keys(tPick), ...Object.keys(rPick)])], [tPick, rPick]);
@@ -135,9 +134,6 @@ export default function NewBatchSlotGrid({ courseId, side, week, onChange, onSta
   const [error, setError] = useState("");
   const [checking, setChecking] = useState(false);
   const [again, setAgain] = useState(0);
-  // ADDED-SHOWS (owner 2026-12-17: "i selected gourav but its not showing here"): a trainer or room added to the course while the grid is open
-  // (Course trainers / Course rooms) shows at once instead of waiting behind "+ Show another".
-  const [firstIds, setFirstIds] = useState<Set<string> | null>(null);
   const [drawer, setDrawer] = useState<"" | "trainers" | "rooms">("");
   // RESOURCE-MATRIX: the part of the day shown, and the busy reason last tapped.
   const [part, setPart] = useState(0);
@@ -165,8 +161,6 @@ export default function NewBatchSlotGrid({ courseId, side, week, onChange, onSta
       setChecking(false);
       if (e) { setError(friendlyDbError(e)); setAnswer(null); return; }
       setAnswer(data as Answer);
-      const ids = ((data as Answer | null)?.slots ?? []).flatMap((sl) => [...sl.trainers, ...sl.rooms].map((x) => x.id));
-      setFirstIds((f) => f ?? new Set(ids));
     });
     return () => { live = false; };
   }, [courseId, from, starts, len, again, version, exceptBatch]);
@@ -294,7 +288,10 @@ export default function NewBatchSlotGrid({ courseId, side, week, onChange, onSta
         if (!dayOk(k)) return;
         // ROOM-THEN-TRAINER: dropping a block's room drops its trainer too; the week's blocks are the ones with a room (a trainer alone is no block).
         if (pick[k] === id) { const n = { ...pick }; delete n[k]; setPick(n); if (masterDays && kind === "r" && tPick[k]) { const t = { ...tPick }; delete t[k]; setTPick(t); } return; }
-        if (pick[k]) return;
+        // SWAP-IN-BLOCK (owner 2026-12-17: "its allowing to change [time] but if we want to change trainer its not allowing"): another trainer
+        // (room) tapped in a block that has one replaces it; a room swap keeps the block's trainer.
+        // rule-policy: technical swap-in-block 2026-12-17 owner (SWAP-IN-BLOCK): picking only; the database checks the save; no configurable value.
+        if (pick[k]) { setPick({ ...pick, [k]: id }); return; }
         if (masterDays && kind === "t" && !rPick[k]) { setWhy("Pick a room for this block first."); return; }
         const blocks = masterDays ? Object.keys(rPick) : union;
         if (!blocks.includes(k) && hours != null && (blocks.length + 1) * len > hours) {
@@ -321,11 +318,14 @@ export default function NewBatchSlotGrid({ courseId, side, week, onChange, onSta
         // ONLY-FREE (owner 2026-12-16: "in availability show only available plz", picked "Hide busy ones"): a busy box is left blank (no
         // cross, nothing to tap); a trainer or room that is free in no box of the grid is not listed at all.
         // rule-policy: technical only-free 2026-12-16 owner (ONLY-FREE): display only; the database checks the save; no configurable value.
-        if (!r.free && !chosen) return <td key={d} className={`p-0.5 ${on ? "bg-emerald-50" : ""}`}><span aria-label={`${name} ${DAYS[d]} not available`} data-testid={`${testId}-cell-busy`} className="block h-7" /></td>;
+        // BUSY-CROSS (owner 2026-12-17: "still empty boxes", then "in place of r1 can u put cross showing not free and grayed out"): a taken
+        // box is grey with a cross; who has it and why on hover. Not tappable.
+        // rule-policy: technical busy-cross 2026-12-17 owner (BUSY-CROSS): display only; the database checks the save; no configurable value.
+        if (!r.free && !chosen) return <td key={d} className={`p-0.5 ${on ? "bg-emerald-50" : ""}`}><span aria-label={`${name} ${DAYS[d]} not available: ${r.why ?? "busy"}`} title={r.why ?? "Not available"} data-testid={`${testId}-cell-busy`}
+          className="flex h-7 items-center justify-center rounded-md bg-background-100 text-base text-foreground-400"><i className="ri-close-line" aria-hidden="true" /></span></td>;
         // ONE-PER-BLOCK (owner 2026-12-14: "once u click boxes dont allow other boxes of trainers to be clicked"): once a block has its
         // trainer (or room), the other trainers' (rooms') boxes for that block are greyed out until the pick is tapped again to drop it.
         // rule-policy: technical one-per-block 2026-12-14 owner (ONE-PER-BLOCK): picking only; the database checks the save; no configurable value.
-        const taken = (kind === "t" ? tPick : rPick)[k];
         // ROOM-THEN-TRAINER (owner 2026-12-14: "once u pick up block on first part second part only show boxes which are clickable rest grayed out"):
         // in the room sheet the rooms are picked first; a trainer box is clickable only for a block that already has its room.
         // rule-policy: technical room-then-trainer 2026-12-14 owner (ROOM-THEN-TRAINER): picking order only; the database checks the save; no configurable value.
@@ -333,10 +333,7 @@ export default function NewBatchSlotGrid({ courseId, side, week, onChange, onSta
           title="Pick a room for this block first" aria-label={`${name} ${DAYS[d]} ${label(pp)} needs a room first`} data-testid={`${testId}-cell`}
           className="flex h-7 w-full cursor-not-allowed items-center justify-center rounded-md bg-background-200 text-base font-bold text-foreground-400">
           <i className="ri-check-line" aria-hidden="true" /></button></td>;
-        if (taken && !chosen) return <td key={d} className={`p-0.5 ${on ? "bg-emerald-50" : ""}`}><button type="button" disabled
-          title={`This block already has its ${kind === "t" ? "trainer" : "room"}: tap the picked one to drop it`} aria-label={`${name} ${DAYS[d]} ${label(pp)} locked`} data-testid={`${testId}-cell`}
-          className="flex h-7 w-full cursor-not-allowed items-center justify-center rounded-md bg-background-200 text-base font-bold text-foreground-400">
-          <i className="ri-check-line" aria-hidden="true" /></button></td>;
+        // SWAP-IN-BLOCK: the other boxes of a picked block stay tappable (a tap swaps)
         return <td key={d} className={`p-0.5 ${on ? "bg-emerald-50" : ""}`}><button type="button" disabled={disabled} onClick={() => tap(kind, r.id, d, pp)} aria-pressed={chosen}
           title={chosen ? `${name} picked for ${DAYS[d]} ${label(pp)}: tap to drop` : `Tap to pick ${name} on ${DAYS[d]} ${label(pp)}`} aria-label={`${name} ${DAYS[d]} ${label(pp)} ${chosen ? "picked" : "free"}`} data-testid={`${testId}-cell`}
           className={`flex h-7 w-full items-center justify-center rounded-md text-base font-bold ${chosen ? "bg-primary-600 text-white ring-2 ring-primary-300 ring-offset-1" : "bg-emerald-600 text-white hover:bg-emerald-700"}`}>
@@ -352,36 +349,35 @@ export default function NewBatchSlotGrid({ courseId, side, week, onChange, onSta
       const sheetRows = () => {
         const all = [0, 1, 2].flatMap((pp) => slotsOf(pp)).filter(Boolean) as Slot[];
         const uniq = (list: Res[]) => [...new Map(list.map((x) => [x.id, x])).values()];
-        const freeSome = (list: Res[], of: (sl: Slot) => Res[]) => list.filter((x) => all.some((sl) => of(sl).some((y) => y.id === x.id && y.free)) || Object.values(tPick).includes(x.id) || Object.values(rPick).includes(x.id));
+        // EVERY-RESOURCE (owner 2026-12-17: "i dont see current room"): every course room and trainer is listed, also when none of its boxes is
+        // free (its boxes show the grey cross), so the room or trainer in use is always seen
+        // rule-policy: technical every-resource 2026-12-17 owner (EVERY-RESOURCE): display only; the database checks the save; no configurable value.
+        const freeSome = (list: Res[], _of: (sl: Slot) => Res[]) => list;
         const rooms = freeSome(uniq(all.flatMap((sl) => sl.rooms.filter((r) => fits(r, "theory") || Object.values(dayKind).includes("practical") && fits(r, "practical")))), (sl) => sl.rooms),
           trainers = freeSome(uniq(all.flatMap((sl) => sl.trainers)), (sl) => sl.trainers);
         const group = (title: string, all: Res[], kind: "t" | "r") => {
           const usedIds = new Set(Object.values(kind === "t" ? tPick : rPick));
-          const isShown = (x: Res, i: number) => usedIds.has(x.id) || (shownRes[kind + x.id] ?? (i === 0 || (!!firstIds && !firstIds.has(x.id))));
-          const list = all.filter(isShown), hiddenRes = all.filter((x, i) => !isShown(x, i));
+          // ALL-SHOWN (owner 2026-12-17: "dont see trainers", "nah hide"): every free trainer and room is listed; no Hide / Show another
+          const list = all;
           const word = kind === "t" ? "trainer" : "room";
           return [
           <tr key={`g${kind}`}><td colSpan={9} className="pt-2"><span className="flex items-center gap-2 rounded bg-foreground-800 px-2 py-1 font-semibold text-white">{title}
-            {hiddenRes.length ? <select value="" disabled={disabled} onChange={(e) => { const id = e.target.value; if (id) setShownRes((m) => ({ ...m, [kind + id]: true })); }} data-testid={`${testId}-show-${kind}`}
-              aria-label={`Show another ${word}`} className="ml-auto max-w-[14rem] rounded bg-white/15 px-1.5 py-0.5 text-[11px] font-semibold text-white">
-              <option value="" className="text-foreground-900">+ Show another {word} ({hiddenRes.length})</option>
-              {hiddenRes.map((x) => <option key={x.id} value={x.id} className="text-foreground-900">{x.name}</option>)}</select> : null}</span></td></tr>,
+</span></td></tr>,
           // NO-EMPTY-ROWS (owner 2026-12-17: "dont show empty spaces"): a Morning / Afternoon / Evening row of a room or trainer with nothing
           // free and nothing picked in it is left out
           // rule-policy: technical no-empty-rows 2026-12-17 owner (NO-EMPTY-ROWS): layout only; the database checks the save; no configurable value.
           ...(list.length ? list.flatMap((x) => { const pick = kind === "t" ? tPick : rPick;
-            const rows = [0, 1, 2].filter((pp) => { const sl = slotsOf(pp); return DAYS.some((_d, d) => pick[key(d + 1, pp)] === x.id
+            const rows0 = [0, 1, 2].filter((pp) => { const sl = slotsOf(pp); return DAYS.some((_d, d) => pick[key(d + 1, pp)] === x.id
               || !!(kind === "t" ? sl[d]?.trainers : sl[d]?.rooms)?.some((y) => y.id === x.id && y.free)); });
+            const rows = rows0.length ? rows0 : [0, 1, 2];
             return rows.map((pp, ri) => { const slots = slotsOf(pp);
             return <tr key={`${kind}${x.id}${pp}`}>
               {ri === 0 ? <th rowSpan={rows.length} className="border-b border-background-200 py-0.5 pr-1 text-left align-middle font-semibold text-foreground-900" title={x.name}><span className="block truncate">{x.name}</span>
-                {usedIds.has(x.id) ? <span className="text-[10px] font-normal text-emerald-700">Picked</span>
-                  : <button type="button" disabled={disabled} onClick={() => setShownRes((m) => ({ ...m, [kind + x.id]: false }))} data-testid={`${testId}-hide-${kind}`}
-                    className="inline-flex items-center gap-0.5 text-[10px] font-semibold text-foreground-500 hover:text-red-700"><i className="ri-eye-off-line" aria-hidden="true" />Hide</button>}</th> : null}
+                {usedIds.has(x.id) ? <span className="block text-[10px] font-normal text-emerald-700">Picked</span> : null}</th> : null}
               <td className={`whitespace-nowrap px-1 py-0.5 text-[11px] text-foreground-600 ${ri === rows.length - 1 ? "border-b border-background-200" : ""}`}>{PARTS[pp].label}<span className="block text-[10px] text-foreground-400">{clock(starts[pp])}–{clock(addH(starts[pp], len))}</span></td>
               {DAYS.map((_d, d) => cell((kind === "t" ? slots[d]?.trainers : slots[d]?.rooms)?.find((y) => y.id === x.id), x.name, d, kind, pp))}
             </tr>; }); })
-            : [<tr key={`n${kind}`}><td colSpan={9} className="px-2 py-1 text-foreground-500">{checking ? "Checking…" : all.length ? `Every ${word} is hidden: use + Show another ${word}.` : kind === "t" ? "No trainer is free at these times" : "No room is free at these times"}</td></tr>]),
+            : [<tr key={`n${kind}`}><td colSpan={9} className="px-2 py-1 text-foreground-500">{checking ? "Checking…" : kind === "t" ? "No trainer is free at these times" : "No room is free at these times"}</td></tr>]),
         ]; };
         return [...group("Rooms", rooms, "r"), ...group("Trainers", trainers, "t")];
       };
@@ -429,7 +425,7 @@ export default function NewBatchSlotGrid({ courseId, side, week, onChange, onSta
         <p className="mt-2 flex flex-wrap items-center gap-x-3 gap-y-1 text-[11px] text-foreground-600">
           <span><i className="ri-check-line rounded bg-emerald-600 px-0.5 text-white" aria-hidden="true" /> free: tap to pick</span>
           <span><i className="ri-checkbox-circle-fill rounded bg-primary-600 px-0.5 text-white" aria-hidden="true" /> picked (tap again to drop)</span>
-          <span><span className="inline-block h-3 w-4 rounded border border-dashed border-background-300 align-middle" aria-hidden="true" /> blank: not available (only free trainers and rooms are listed)</span></p>
+          <span><span className="inline-block h-3 w-4 rounded bg-background-100 align-middle" aria-hidden="true" /> <i className="ri-close-line" aria-hidden="true" /> grey cross: not free (hover for why)</span></p>
         {union.filter((k) => !both.includes(k)).length ? <p className="mt-2 rounded-md border border-amber-300 bg-amber-50 px-2 py-1.5 text-xs text-amber-950" data-testid={`${testId}-half`}>
           {union.filter((k) => !both.includes(k)).map((k) => { const [wd, p] = k.split(":").map(Number); return `${DAYS[wd - 1]} ${(masterDays ? label(p) : PARTS[p].label.toLowerCase())} needs a ${tPick[k] ? "room" : "trainer"}`; }).join(" · ")}: tap one in its column.</p> : null}
         {busyPicked.length ? <p className="mt-2 rounded-md border border-red-200 bg-red-50 px-2 py-1.5 text-xs text-red-800" data-testid={`${testId}-busy-picked`}>

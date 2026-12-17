@@ -6,6 +6,19 @@ repeats of the same entry were kept once. New entries go at the top, under today
 
 ## 2026-12-17
 
+### EVERY-RESOURCE (frontend; released)
+- Owner: "i dont see current room". The grid lists every course room and trainer, also when none of its boxes is free (grey crosses), so the room or trainer in use is always seen.
+- rules-register: none (display only).
+
+### SAME-TIME-CHANGE (frontend; released)
+- Owner: "from now on and class should be allowed to change trainer and room which is not allowing at all". In Reschedule a class (one time and from here on), at the class's own time its own room and trainer count as free and that time is offered (class_reschedule_slots leaves its own room out), so only the trainer or room can be changed; another room tapped in the picked block keeps the trainer. Hosted probe (rolled back, commit checks forced): P1's 25 Jan 2027 class, same time, trainer AALAP -> ARPIT one time: applied; from here on -> Gourav Gupta: 3 of 3 Mondays moved.
+- rules-register: none (picking only; the database checks the save).
+
+### SWAP-IN-BLOCK + BUSY-CROSS + ALL-SHOWN (frontend; released)
+- Owner: "nah hide we can have same trainer time its allowing to change but if we want to change trainer its not allowing". On the grid another trainer (room) tapped in a block that has one replaces it (a room swap keeps the trainer); replaces ONE-PER-BLOCK's grey-out. No Hide / "+ Show another": every free trainer and room is listed.
+- Owner on the grid (P1 Reschedule): "still empty boxes and dont see trainers". Then "in place of r1 can u put cross showing not free and grayed out": a taken box is grey with a cross (who has it and why on hover) instead of blank; every free trainer and room is listed at first (Hide still takes one away), so ARPIT BANSAL and Gourav Gupta show; replaces ADDED-SHOWS and GRID-SHOW-HIDE's one-at-first. Every place the grid is used (Reschedule, Move, New batch, Place).
+- rules-register: none (display only).
+
 ### NO-EMPTY-ROWS + ADDED-SHOWS + NOW-VS-NEW removed (frontend; released)
 - Owner on the Reschedule grid: "dont show empty spaces and i selected gourav but its not showing here. No need to show table with day now and new". On the grid (Reschedule, Move, New batch, Place) a room's or trainer's Morning / Afternoon / Evening row with nothing free and nothing picked is left out; a trainer or room added to the course while the grid is open (Gourav Gupta, Course trainers, 08:37) shows at once instead of behind "+ Show another"; the Now / New table (NOW-VS-NEW, 6d4aee5e) is removed.
 - rules-register: none (layout only).

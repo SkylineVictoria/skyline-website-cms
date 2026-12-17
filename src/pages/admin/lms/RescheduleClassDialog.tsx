@@ -251,10 +251,17 @@ export default function RescheduleClassDialog({ sessionId, onClose, onDone, star
   const slotOn = (d: string, st: string) => (slots ?? []).find((x) => x.date === d && x.start === st);
   const gridBlocks = GRID_BLOCKS.filter((st) => toMin(st) + minutes <= 24 * 60);
   const wdHasSlot = (w: number, st: string) => (slots ?? []).some((x) => isoDow(x.date) === w && x.start === st);
-  const roomFreeAt = (c: GridCol, st: string, id: string) => mode === "once" ? !!slotOn(c.key, st)?.rooms.includes(id)
-    : wdHasSlot(c.wd, st) && av.roomOpen(id, c.wd, toMin(st), toMin(st) + minutes);
-  const trainerFreeAt = (c: GridCol, st: string, id: string) => mode === "once" ? !!slotOn(c.key, st)?.trainers.includes(id)
-    : wdHasSlot(c.wd, st) && av.trainerOpen(id, c.wd, toMin(st), toMin(st) + minutes);
+  // SAME-TIME-CHANGE (owner 2026-12-17: "from now on and class should be allowed to change trainer and room which is not allowing at all"):
+  // at the class's own time (its date for one time, its weekday from here on) its own room and trainer are free (it holds them itself), and
+  // that time is offered even when the slots leave it out, so only the trainer or the room can be changed.
+  // rule-policy: technical same-time-change 2026-12-17 owner (SAME-TIME-CHANGE): picking only; the database checks the save; no configurable value.
+  const ownTime = (c: GridCol, st: string) => !!s && st === hhmm(s.start) && (mode === "once" ? c.key === s.date : c.wd === isoDow(s.date));
+  const roomFreeAt = (c: GridCol, st: string, id: string) => (ownTime(c, st) && id === s?.roomId) || (mode === "once"
+    ? (slotOn(c.key, st) ? !!slotOn(c.key, st)?.rooms.includes(id) : ownTime(c, st) && av.roomOpen(id, c.wd, toMin(st), toMin(st) + minutes))
+    : (wdHasSlot(c.wd, st) || ownTime(c, st)) && av.roomOpen(id, c.wd, toMin(st), toMin(st) + minutes));
+  const trainerFreeAt = (c: GridCol, st: string, id: string) => (ownTime(c, st) && id === s?.trainerId) || (mode === "once"
+    ? (slotOn(c.key, st) ? !!slotOn(c.key, st)?.trainers.includes(id) : ownTime(c, st) && av.trainerOpen(id, c.wd, toMin(st), toMin(st) + minutes))
+    : (wdHasSlot(c.wd, st) || ownTime(c, st)) && av.trainerOpen(id, c.wd, toMin(st), toMin(st) + minutes));
   const gridColsAll: GridCol[] = mode === "once"
     ? weekDates.map((d) => ({ key: d, wd: isoDow(d), label: new Date(`${d}T00:00:00`).toLocaleDateString("en-AU", { weekday: "short" }), sub: new Date(`${d}T00:00:00`).toLocaleDateString("en-AU", { day: "numeric", month: "short" }) }))
     : WEEK_DAYS.map((d, i) => ({ key: String(i + 1), wd: i + 1, label: d, sub: "" }));
@@ -307,7 +314,8 @@ export default function RescheduleClassDialog({ sessionId, onClose, onDone, star
           : !freeDates.length ? <p className="mt-1 rounded-md bg-amber-50 p-2 text-xs text-amber-900">No day before the unit ends has a room and a trainer free for {minutes / 60} h. Use Can&rsquo;t run › Reschedule later, or free a room or trainer in their hours.</p>
           : <PickGrid cols={gridCols} blocks={gridBlocks} rooms={gridRooms} trainers={gridTrainers} roomFree={roomFreeAt} trainerFree={trainerFreeAt}
               pick={gridPick} roomId={roomId} trainerId={trainerId} clock={clock}
-              onRoom={(c, st, id) => { if (mode === "once") setDate(c.key); else setWeekday(c.wd); setStart(st); setRoomId(id); setTrainerId(""); setError(""); }}
+              onRoom={(c, st, id) => { const same = gridPick === `${c.key}|${st}`; if (mode === "once") setDate(c.key); else setWeekday(c.wd); setStart(st); setRoomId(id);
+                if (!same || !trainerFreeAt(c, st, trainerId)) setTrainerId(""); setError(""); }}
               onTrainer={(id) => { setTrainerId(id); setError(""); void addTrainerToCourse(classBatch ? { batchId: classBatch } : undefined, id, courseTrainers); }}
               nav={mode === "once" ? { label: `Week of ${fmt(gridWeek || firstFree)}`, prev: hasPrev ? () => setGridWeek(addDaysIso(gridWeek, -7)) : null, next: hasNext ? () => setGridWeek(addDaysIso(gridWeek, 7)) : null } : null}
               note={mode === "once" ? `${minutes / 60} h${s.unitEnds ? ` · up to ${fmt(s.unitEnds.slice(0, 10))} when the unit ends` : ""}` : `${minutes / 60} h · free every later ${WEEK_DAYS[weekday - 1] ?? "week"}`} />}

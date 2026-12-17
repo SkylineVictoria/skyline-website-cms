@@ -25,7 +25,7 @@ do $hosted_guard$ begin if (select system_identifier from pg_control_system()) =
 -- permanent pay link; split (first part, in effect once received), pay link first part or more, reminders, the Issue CoE / VoE gate and override, the
 -- same rows on the Qualification, withdrawn before the CoE: unpaid cancelled and a 05D refund request.
 -- INITIAL-FEES part 2 (owner 11 Dec, section 8b): library fees invoiced at once, custom fees after the RTO Manager or CEO, Pay now, reminders (3 days, 24 h, 3 overdue, then a staff task), the three fee sections and dues.
-select plan(526);
+select plan(527);
 create function pg_temp.fx_usi_valid() returns trigger language plpgsql as $fx$ begin
   insert into public.application_usi(application_id, usi, status, environment)
   select new.id, s.details->>'usi_number', 'valid', 'test' from public.enrollment_students s
@@ -1535,6 +1535,8 @@ select is((select string_agg(k || '=' || (x->k->>'value'), ', ' order by k) from
            unnest(array['fees.standard_tuition', 'fees.scholarship_label', 'fees.scholarship_amount', 'fees.tuition']) k),
   'fees.scholarship_amount=AUD$1,500.00, fees.scholarship_label=ZZ Oasis test, fees.standard_tuition=AUD$9,500.00, fees.tuition=AUD$8,000.00',
   'OFFER-TUITION the letter shows the standard tuition, the scholarship line and the final tuition (fees.tuition, so v4 prints the final)');
+select is((select string_agg((x->'_discount')::text, ',') from jsonb_array_elements(public.application_letter_values('b9100000-0000-0000-0000-000000000007')->'courses') x), 'true',
+  'OFFER-TUITION-BACK a course with a scholarship prints the letter''s discount rows (standard tuition, the scholarship, then the final tuition)');
 select pg_temp.as_user('a9100000-0000-0000-0000-000000000001');
 select is(pg_temp.probe($$select public.offer_tuition_set('b9100000-0000-0000-0000-000000000007', 'course-sp-test', '{"choice": "agency", "amountCents": 200000}')$$),
   'refused: Give the reason for a scholarship above $1,500.00: the CEO approves it before the offer is sent.', 'OFFER-TUITION more than the agency default needs a reason');

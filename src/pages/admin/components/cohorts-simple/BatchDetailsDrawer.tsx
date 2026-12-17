@@ -13,6 +13,8 @@ import { useDataChanged } from "@/lib/liveData";
 import type { BatchView, BatchClass } from "@/pages/admin/lms/BatchDrawer";
 import { BatchDrawerBody } from "@/pages/admin/lms/BatchDrawer";
 import BatchResourcesDialog from "@/pages/admin/lms/BatchResourcesDialog";
+import RescheduleWeekDrawer from "./RescheduleWeekDrawer";
+import RescheduleClassDialog from "@/pages/admin/lms/RescheduleClassDialog";
 import { Avatar, KindTag, People, RefusalBanner, ResultCard, SeatsBar, Skeleton, StatusPill } from "./batchKit";
 import { addDays, btnGhost, btnPrimary, btnSoft, day, dayName, dayShort, field, hm, melbourneToday, refusal, statusOf, type Kind } from "./batchUtil";
 import MoveStudentDrawer from "./MoveStudentDrawer";
@@ -23,7 +25,7 @@ export type Tab = "students" | "timetable" | "resources" | "history";
 export type OpenAt = Tab | "edit";
 const TABS: { id: Tab; label: string; icon: string }[] = [
   { id: "students", label: "Students", icon: "ri-team-line" }, { id: "timetable", label: "Timetable", icon: "ri-calendar-2-line" },
-  { id: "resources", label: "Resources", icon: "ri-door-open-line" }, { id: "history", label: "History", icon: "ri-history-line" },
+  { id: "resources", label: "Reschedule", icon: "ri-calendar-event-line" }, { id: "history", label: "History", icon: "ri-history-line" },
 ];
 type History = { id: number; at: string; action: string; reason: string | null; before: Record<string, unknown> | null; after: Record<string, unknown> | null; who: string | null };
 
@@ -91,7 +93,7 @@ export function BatchDetailsBody({ batchId, openAt, onClose, onChanged = () => u
         <div key={tab} className="fade-in">
           {tab === "students" ? <StudentsTab b={b} onMove={(s) => setMoving(s)} onOpen={(s) => setTimeline(s)} /> : null}
           {tab === "timetable" ? <TimetableTab b={b} /> : null}
-          {tab === "resources" ? <ResourcesTab b={b} onDone={(m) => { setResult({ title: "Resources changed", lines: [m] }); void load(); onChanged(); }} /> : null}
+          {tab === "resources" ? <ResourcesTab b={b} onDone={(m) => { setResult({ title: "Rescheduled", lines: [m] }); void load(); onChanged(); }} /> : null}
           {tab === "history" ? <HistoryTab b={b} /> : null}
         </div>
       </>}
@@ -193,21 +195,27 @@ function ClassChip({ c }: { c: BatchClass }) {
 
 function ResourcesTab({ b, onDone }: { b: BatchView; onDone: (m: string) => void }) {
   const [dialog, setDialog] = useState<{ sessionId?: string; date?: string; title: string } | null>(null);
+  // RESCHEDULE-WEEK-FROM (owner 2026-12-17: "i like this view only plz"): class times, trainer and room from a date on the Move grid
+  const [regrid, setRegrid] = useState(false);
+  // GRID-RESCHEDULE (owner 2026-12-17): one class moves (one time, or it and the later ones) on the same grid
+  const [moving, setMoving] = useState<string | null>(null);
   const upcoming = b.classes.filter((c) => !c.past && c.status !== "cancelled").slice(0, 30);
   return <div className="space-y-4">
     {b.canManage ? <div className="grid gap-2 sm:grid-cols-2">
-      <button type="button" className={`${btnSoft} justify-start`} onClick={() => setDialog({ title: `Change trainer or room · ${b.name}` })} data-testid="resources-whole">
-        <i className="ri-stack-line text-lg text-primary-600" aria-hidden="true" /><span className="text-left"><b className="block">Whole batch or from a date</b><span className="text-xs font-normal text-foreground-500">Pick in the next step</span></span></button>
-      <div className="rounded-xl border border-background-200 bg-background-50 px-3 py-2 text-xs text-foreground-600">For one class, use <b>Change</b> on that class below.</div>
+      <button type="button" className={`${btnPrimary} justify-start`} onClick={() => setRegrid(true)} data-testid="reschedule-week-open">
+        <i className="ri-calendar-event-line text-lg" aria-hidden="true" /><span className="text-left"><b className="block">Change class times, trainer and room</b><span className="text-xs font-normal opacity-90">From a date you pick; tick what is free</span></span></button>
+      <div className="rounded-xl border border-background-200 bg-background-50 px-3 py-2 text-xs text-foreground-600">For one class, use <b>Reschedule</b> on it below: another date, time, room or trainer, one time or from then on.</div>
     </div> : null}
     {!upcoming.length ? <p className="text-sm text-foreground-600">No class booked yet.</p> : <ul className="divide-y divide-background-100 overflow-hidden rounded-2xl border border-background-200 bg-white" data-testid="resources-classes">
       {upcoming.map((c) => <li key={c.id} className="flex flex-wrap items-center gap-3 px-4 py-2.5 text-sm">
         <span className="w-28 shrink-0 font-medium">{dayName(c.date)}</span>
         <span className="w-24 shrink-0 tabular-nums text-foreground-600">{hm(c.start)}–{hm(c.end)}</span>
         <span className="min-w-0 flex-1"><People trainer={c.trainer} room={c.room} /></span>
-        {b.canManage ? <button type="button" className={btnGhost} onClick={() => setDialog({ sessionId: c.id, date: c.date, title: `Change trainer or room · ${dayName(c.date)}` })}>Change</button> : null}
+        {b.canManage ? <button type="button" className={btnSoft} onClick={() => setMoving(c.id)} data-testid="class-reschedule"><i className="ri-calendar-event-line" aria-hidden="true" />Reschedule</button> : null}
       </li>)}
     </ul>}
+    {moving ? <RescheduleClassDialog sessionId={moving} onClose={() => setMoving(null)} onDone={(m) => { setMoving(null); onDone(m); }} /> : null}
+    {regrid ? <RescheduleWeekDrawer batchId={b.id} name={b.name} onClose={() => setRegrid(false)} onDone={(m) => { setRegrid(false); onDone(m); }} /> : null}
     {dialog ? <BatchResourcesDialog batchId={b.id} sessionId={dialog.sessionId ?? null} sessionDate={dialog.date ?? null} title={dialog.title} onClose={() => setDialog(null)} onDone={(m) => { setDialog(null); onDone(m); }} /> : null}
   </div>;
 }

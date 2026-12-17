@@ -4,7 +4,7 @@
 // and every later one of the batch on the same weekday and times move to the chosen weekday, start, room and trainer
 // (class_reschedule_from_here). The database checks rooms, trainers, students, holidays and unit dates before anything moves.
 import LoadingState from "@/components/ui/LoadingState";
-import { useEffect, useMemo, useState } from "react";
+import { Fragment, useEffect, useMemo, useState } from "react";
 import { Modal } from "@/pages/admin/components/ui";
 import { supabase } from "@/pages/admin/lib/supabase";
 import { toMin, useWeekAvailability, WEEK_DAYS } from "@/pages/admin/lib/weekClasses";
@@ -199,14 +199,6 @@ export default function RescheduleClassDialog({ sessionId, onClose, onDone, star
     return list.map((r) => ({ id: r.id, name: r.name, free: freeRoomIds.has(r.id), now: r.id === s?.roomId, tag: shared("room", r.id) ? "shared · may be taken" : "", why: freeRoomIds.has(r.id) ? "" : "busy then" }))
       .sort((a, b) => Number(b.free) - Number(a.free));
   })();
-  const pickKey = start ? `${mode}|${date}|${weekday}|${start}|${roomCards.filter((c) => c.free).map((c) => c.id).join(",")}|${trainerCards.filter((c) => c.free).map((c) => c.id).join(",")}` : "";
-  useEffect(() => {
-    if (!pickKey) return;
-    const pick = (cards: Card[], cur: string, own: string | null | undefined) => (cards.some((c) => c.free && c.id === cur) ? cur : cards.find((c) => c.free && c.id === own)?.id ?? cards.find((c) => c.free)?.id ?? "");
-    setRoomId((cur) => pick(roomCards, cur, s?.roomId));
-    setTrainerId((cur) => pick(trainerCards, cur, s?.trainerId));
-    // eslint-disable-next-line react-hooks/exhaustive-deps -- keyed on the start and the free rooms / trainers then
-  }, [pickKey]);
   const cardList = (kind: "room" | "trainer", title: string, cards: Card[], value: string, onPick: (id: string) => void) => <fieldset className="space-y-1.5" data-testid={`reschedule-${kind}s`}>
     <legend className="mb-1 text-sm font-semibold text-foreground-900">{title}</legend>
     {cards.map((c) => <label key={c.id} className={`flex items-start gap-2 rounded-lg border px-3 py-2 text-sm ${!c.free ? "cursor-not-allowed border-red-200 bg-red-50 text-foreground-500"
@@ -250,6 +242,33 @@ export default function RescheduleClassDialog({ sessionId, onClose, onDone, star
   // "Now -> New" summary once everything is picked, and the batch's week folded away.
   // rule-policy: technical reschedule-clean-view 2026-12-03 owner (RESCHEDULE-CLEAN-VIEW): layout and wording only; no configurable value.
   const [halfHours, setHalfHours] = useState(false);
+  // GRID-RESCHEDULE: the grid's columns, blocks and the rooms / trainers free in each cell
+  // rule-policy: technical grid-reschedule 2026-12-17 owner (GRID-RESCHEDULE): only free rooms and trainers can be ticked; the database checks the save; no configurable value.
+  const [gridWeek, setGridWeek] = useState("");
+  const firstFree = freeDates[0] ?? "";
+  useEffect(() => { if (!gridWeek && firstFree) setGridWeek(mondayIso(date && freeDates.includes(date) ? date : firstFree)); }, [gridWeek, firstFree, date, freeDates]);
+  const weekDates = gridWeek ? Array.from({ length: 7 }, (_, i) => addDaysIso(gridWeek, i)) : [];
+  const slotOn = (d: string, st: string) => (slots ?? []).find((x) => x.date === d && x.start === st);
+  const gridBlocks = GRID_BLOCKS.filter((st) => toMin(st) + minutes <= 24 * 60);
+  const wdHasSlot = (w: number, st: string) => (slots ?? []).some((x) => isoDow(x.date) === w && x.start === st);
+  const roomFreeAt = (c: GridCol, st: string, id: string) => mode === "once" ? !!slotOn(c.key, st)?.rooms.includes(id)
+    : wdHasSlot(c.wd, st) && av.roomOpen(id, c.wd, toMin(st), toMin(st) + minutes);
+  const trainerFreeAt = (c: GridCol, st: string, id: string) => mode === "once" ? !!slotOn(c.key, st)?.trainers.includes(id)
+    : wdHasSlot(c.wd, st) && av.trainerOpen(id, c.wd, toMin(st), toMin(st) + minutes);
+  const gridColsAll: GridCol[] = mode === "once"
+    ? weekDates.map((d) => ({ key: d, wd: isoDow(d), label: new Date(`${d}T00:00:00`).toLocaleDateString("en-AU", { weekday: "short" }), sub: new Date(`${d}T00:00:00`).toLocaleDateString("en-AU", { day: "numeric", month: "short" }) }))
+    : WEEK_DAYS.map((d, i) => ({ key: String(i + 1), wd: i + 1, label: d, sub: "" }));
+  // only the rooms and trainers free somewhere in the grid are listed (as in Move)
+  const gridRooms = av.rooms.filter((r) => gridColsAll.some((c) => gridBlocks.some((st) => roomFreeAt(c, st, r.id))) || r.id === roomId).map((r) => ({ id: r.id, name: r.name }));
+  const gridTrainers = av.staff.filter((x) => gridColsAll.some((c) => gridBlocks.some((st) => trainerFreeAt(c, st, x.id))) || x.id === trainerId).map((x) => ({ id: x.id, name: x.name }));
+  const gridCols = gridColsAll.filter((c) => c.wd <= 5 || gridBlocks.some((st) => gridRooms.some((r) => roomFreeAt(c, st, r.id))));
+  const hasPrev = mode === "once" && !!gridWeek && freeDates.some((d) => d < gridWeek);
+  const hasNext = mode === "once" && !!gridWeek && freeDates.some((d) => d > addDaysIso(gridWeek, 6));
+  const gridPick = start ? `${mode === "once" ? date : String(weekday)}|${start}` : "";
+  // a block picked that is no longer free (another week shown, the mode changed) is let go
+  const staleKey = slotsLoaded && av.loaded && start && roomId && !(mode === "once" ? date && roomFreeAt({ key: date, wd: isoDow(date), label: "", sub: "" }, start, roomId)
+    : roomFreeAt({ key: String(weekday), wd: weekday, label: "", sub: "" }, start, roomId)) ? `${mode}|${gridPick}|${roomId}` : "";
+  useEffect(() => { if (staleKey) { setStart(""); setRoomId(""); setTrainerId(""); } }, [staleKey]);
   const roomName = (id: string | null) => av.rooms.find((x) => x.id === id)?.name ?? null;
   const staffName = (id: string | null) => av.staff.find((x) => x.id === id)?.name ?? null;
   const groups = [["Morning", 0, 12 * 60], ["Afternoon", 12 * 60, 17 * 60], ["Evening", 17 * 60, 24 * 60]] as const;
@@ -278,41 +297,22 @@ export default function RescheduleClassDialog({ sessionId, onClose, onDone, star
         </div>
       </section>
 
-      <section>{step(2, "When", !!start)}
-        {mode === "once" ? <div className="text-xs font-semibold text-foreground-700" data-testid="reschedule-days">New date <span className="font-normal text-foreground-500">· only days with a free room and trainer{s.unitEnds ? `, up to ${fmt(s.unitEnds.slice(0, 10))} when the unit ends` : ""}</span>
-          {!slotsLoaded ? <LoadingState variant="inline" label="Finding free days" className="mt-1" />
-            // rule-policy: technical class-never-cancelled 2026-12-06 owner (CLASS-NEVER-CANCELLED): classes delivered once they end, only rescheduled, never cancelled; text only, no configurable value.
-            : !freeDates.length ? <p className="mt-1 rounded-md bg-amber-50 p-2 font-normal text-amber-900">No day before the unit ends has a room and a trainer free for {minutes / 60} h. Use Can&rsquo;t run › Reschedule later, or free a room or trainer in their hours.</p>
-            : <><div role="radiogroup" aria-label="New date" className="mt-1 grid grid-cols-3 gap-1 sm:grid-cols-5">{(moreDates ? freeDates : freeDates.slice(0, 15)).map((d) =>
-              <button key={d} type="button" role="radio" aria-checked={date === d} onClick={() => pickDay(() => setDate(d))}
-                className={`rounded-md border px-1 py-1.5 text-center font-semibold ${date === d ? "border-primary-500 bg-primary-600 text-white" : "border-background-300 text-foreground-800 hover:border-primary-300"}`}>
-                {new Date(`${d}T00:00:00`).toLocaleDateString("en-AU", { weekday: "short", day: "numeric", month: "short" })}</button>)}</div>
-              {freeDates.length > 15 ? <button type="button" onClick={() => setMoreDates((v) => !v)} className="mt-1 font-semibold text-primary-700 hover:underline">{moreDates ? "Fewer days" : `More days (${freeDates.length - 15})`}</button> : null}</>}
-          </div>
-          : <div role="radiogroup" aria-label="Day of the week" className="grid grid-cols-7 gap-1">{WEEK_DAYS.map((d, i) =>
-              <button key={d} type="button" role="radio" aria-checked={weekday === i + 1} disabled={!slotsLoaded || !freeWd[i]} title={freeWd[i] ? "" : "No room and trainer free that day"} onClick={() => pickDay(() => setWeekday(i + 1))}
-                className={`rounded-md border py-1.5 text-xs font-semibold disabled:cursor-not-allowed disabled:border-dashed disabled:bg-background-100 disabled:text-foreground-300 ${weekday === i + 1 && freeWd[i] ? "border-primary-500 bg-primary-50 text-primary-800" : "border-background-300 text-foreground-700 hover:border-primary-300"}`}>{d}</button>)}</div>}
-        {(mode === "once" ? !!date && !tooLate : true) ? <div className="mt-3 space-y-2" data-testid="reschedule-starts">
-          <p className="text-xs font-semibold text-foreground-700">Start <span className="font-normal text-foreground-500">· free times only, {minutes / 60} h each</span></p>
-          {(mode === "once" ? !slotsLoaded : !av.loaded || !slotsLoaded) ? <p className="text-xs text-foreground-500">Reading Bookings…</p>
-            : !starts.length ? <p className="rounded-md bg-amber-50 p-2 text-xs text-amber-900">No room and trainer are free for {minutes / 60} h that day: pick another day.</p>
-            : <>{groups.map(([label, lo, hi]) => { const list = starts.filter((t) => toMin(t) >= lo && toMin(t) < hi && (halfHours || t.endsWith(":00") || t === start)); return list.length ? <div key={label} className="sm:grid sm:grid-cols-[5.5rem_1fr] sm:items-start">
-              <span className="block pb-1 pt-0.5 text-[11px] text-foreground-500">{label}</span>
-              <div className="flex flex-wrap gap-1">{list.map((t) => <button key={t} type="button" aria-pressed={start === t} onClick={() => pickStart(t)}
-                className={`rounded-full border px-2.5 py-0.5 text-xs ${start === t ? "border-primary-600 bg-primary-600 font-semibold text-white" : "border-background-300 text-foreground-800 hover:border-primary-400"}`}>{clock(t)}</button>)}</div>
-            </div> : null; })}
-            {starts.some((t) => !t.endsWith(":00")) ? <button type="button" onClick={() => setHalfHours((v) => !v)} className="text-xs font-semibold text-primary-700 hover:underline">{halfHours ? "Fewer times" : "More times (half hours)"}</button> : null}</>}
-        </div> : null}
+      <section>{step(2, "When, where and who", !!start && !!roomId && !!trainerId)}
+        {/* GRID-RESCHEDULE (owner 2026-12-17: "plz remove these screens and replace with this view [the Move / New batch grid] and make it clean
+            so reschedule class can be done with other dates, Reschedule day can happen with day properly one time and from here on"):
+            rooms then trainers, Morning / Afternoon / Evening, a green tick where free. One time: the dates of a week (up to the unit's end);
+            from here on: Mon-Sun (free every later week). Tick a room, then a trainer in the same block. */}
+        {!slotsLoaded || !av.loaded ? <LoadingState variant="inline" label="Finding free rooms and trainers" className="mt-1" />
+          // rule-policy: technical class-never-cancelled 2026-12-06 owner (CLASS-NEVER-CANCELLED): classes delivered once they end, only rescheduled, never cancelled; text only, no configurable value.
+          : !freeDates.length ? <p className="mt-1 rounded-md bg-amber-50 p-2 text-xs text-amber-900">No day before the unit ends has a room and a trainer free for {minutes / 60} h. Use Can&rsquo;t run › Reschedule later, or free a room or trainer in their hours.</p>
+          : <PickGrid cols={gridCols} blocks={gridBlocks} rooms={gridRooms} trainers={gridTrainers} roomFree={roomFreeAt} trainerFree={trainerFreeAt}
+              pick={gridPick} roomId={roomId} trainerId={trainerId} clock={clock}
+              onRoom={(c, st, id) => { if (mode === "once") setDate(c.key); else setWeekday(c.wd); setStart(st); setRoomId(id); setTrainerId(""); setError(""); }}
+              onTrainer={(id) => { setTrainerId(id); setError(""); void addTrainerToCourse(classBatch ? { batchId: classBatch } : undefined, id, courseTrainers); }}
+              nav={mode === "once" ? { label: `Week of ${fmt(gridWeek || firstFree)}`, prev: hasPrev ? () => setGridWeek(addDaysIso(gridWeek, -7)) : null, next: hasNext ? () => setGridWeek(addDaysIso(gridWeek, 7)) : null } : null}
+              note={mode === "once" ? `${minutes / 60} h${s.unitEnds ? ` · up to ${fmt(s.unitEnds.slice(0, 10))} when the unit ends` : ""}` : `${minutes / 60} h · free every later ${WEEK_DAYS[weekday - 1] ?? "week"}`} />}
         {tooLate ? <p className="mt-2 rounded-md bg-amber-50 p-2 text-xs text-amber-900">The unit ends {fmt(s.unitEnds!.slice(0, 10))}: pick a day up to then.</p> : null}
       </section>
-
-      {start ? <section>{step(3, "Where and who", !!roomId && !!trainerId)}
-        <div className="space-y-4">
-          {cardList("trainer", "Trainer", trainerCards, trainerId, (id) => { setTrainerId(id); setError(""); void addTrainerToCourse(classBatch ? { batchId: classBatch } : undefined, id, courseTrainers); })}
-          {cardList("room", "Room", roomCards, roomId, (id) => { setRoomId(id); setError(""); })}
-          {trainerBusy ? <p className="text-[11px] text-amber-800" role="status"><i className="ri-alert-line mr-0.5" aria-hidden="true" />{trainerBusy.why === "over hours" ? "Over their weekly teaching hours that week." : "Busy then; the save checks it."}</p> : null}
-        </div>
-      </section> : null}
 
       {start && roomId && trainerId ? <section>{step(4, "Why", !!(mode === "once" ? reason : reasonLabel.trim()))}
         <select aria-label="Reason" className={field} value={reason} onChange={(e) => setReason(e.target.value)}>
@@ -344,4 +344,59 @@ export default function RescheduleClassDialog({ sessionId, onClose, onDone, star
       <p className="text-[11px] text-foreground-500">Rooms, trainers, students, holidays and the unit&rsquo;s dates are checked again when you save.</p>
     </div>}
   </Modal>;
+}
+
+const addDaysIso = (d: string, n: number) => { const x = new Date(`${d}T00:00:00Z`); x.setUTCDate(x.getUTCDate() + n); return x.toISOString().slice(0, 10); };
+const mondayIso = (d: string) => addDaysIso(d, -((new Date(`${d}T00:00:00Z`).getUTCDay() + 6) % 7));
+// rule-policy: technical four-hour-blocks 2026-12-14 owner (FIX-PACK 2026-12-14): Morning 9am, Afternoon 1pm, Evening 5pm, as the Move grid; display only, no configurable value.
+const GRID_BLOCKS = ["09:00", "13:00", "17:00"];
+const BLOCK_NAMES = ["Morning", "Afternoon", "Evening"];
+type GridCol = { key: string; wd: number; label: string; sub: string };
+
+/** GRID-RESCHEDULE: the Move / New batch grid for one class: rooms, then trainers; Morning / Afternoon / Evening; a green tick where free.
+ *  A room is ticked first; then a trainer in that same block. */
+function PickGrid({ cols, blocks, rooms, trainers, roomFree, trainerFree, pick, roomId, trainerId, onRoom, onTrainer, nav, note, clock }: {
+  cols: GridCol[]; blocks: string[]; rooms: { id: string; name: string }[]; trainers: { id: string; name: string }[];
+  roomFree: (c: GridCol, st: string, id: string) => boolean; trainerFree: (c: GridCol, st: string, id: string) => boolean;
+  pick: string; roomId: string; trainerId: string; onRoom: (c: GridCol, st: string, id: string) => void; onTrainer: (id: string) => void;
+  nav: { label: string; prev: (() => void) | null; next: (() => void) | null } | null; note: string; clock: (t: string) => string }) {
+  const keyOf = (c: GridCol, st: string) => `${c.key}|${st}`;
+  const cell = (on: boolean, free: boolean, enabled: boolean, label: string, onClick: () => void) => {
+    if (!free && !on) return <td className="p-0.5"><span className="block h-7" aria-label={`${label} not available`} /></td>;
+    return <td className="p-0.5"><button type="button" aria-pressed={on} aria-label={label} disabled={!enabled && !on} onClick={onClick} data-testid="reschedule-cell"
+      className={`flex h-7 w-full items-center justify-center rounded-md text-base font-bold ${on ? "bg-primary-600 text-white ring-2 ring-primary-300 ring-offset-1" : enabled ? "bg-emerald-600 text-white hover:bg-emerald-700" : "bg-background-200 text-white"}`}>
+      <i className={on ? "ri-checkbox-circle-fill" : "ri-check-line"} aria-hidden="true" /></button></td>;
+  };
+  const section = (title: string, list: { id: string; name: string }[], kind: "r" | "t") => [
+    <tr key={`h${kind}`}><td colSpan={cols.length + 2} className="pt-2"><span className="block rounded bg-foreground-800 px-2 py-1 font-semibold text-white">{title}</span></td></tr>,
+    ...(list.length ? list.flatMap((x) => blocks.map((st, i) => <tr key={`${kind}${x.id}${st}`}>
+      {i === 0 ? <th rowSpan={blocks.length} className="border-b border-background-200 py-0.5 pr-1 text-left align-middle font-semibold text-foreground-900" title={x.name}><span className="block truncate">{x.name}</span></th> : null}
+      <td className={`whitespace-nowrap px-1 py-0.5 text-[11px] text-foreground-600 ${i === blocks.length - 1 ? "border-b border-background-200" : ""}`}>{BLOCK_NAMES[GRID_BLOCKS.indexOf(st)] ?? clock(st)}<span className="block text-[10px] text-foreground-400">{clock(st)}</span></td>
+      {cols.map((c) => { const k = keyOf(c, st);
+        return kind === "r" ? <Fragment key={c.key}>{cell(pick === k && roomId === x.id, roomFree(c, st, x.id), true, `${x.name} ${c.label} ${c.sub} ${clock(st)}`, () => onRoom(c, st, x.id))}</Fragment>
+          : <Fragment key={c.key}>{cell(pick === k && trainerId === x.id, trainerFree(c, st, x.id), pick === k && !!roomId, `${x.name} ${c.label} ${c.sub} ${clock(st)}`, () => onTrainer(x.id))}</Fragment>; })}
+    </tr>)) : [<tr key={`n${kind}`}><td colSpan={cols.length + 2} className="px-2 py-1 text-foreground-500">{kind === "t" ? "No trainer is free at these times" : "No room is free at these times"}</td></tr>]),
+  ];
+  return <div className="space-y-2 rounded-xl border border-background-200 bg-white p-2" data-testid="reschedule-grid">
+    <div className="flex flex-wrap items-center justify-between gap-2">
+      {nav ? <span className="flex items-center gap-1">
+        <button type="button" disabled={!nav.prev} onClick={() => nav.prev?.()} aria-label="Previous week" className="rounded-md border border-background-300 px-2 py-1 text-xs disabled:opacity-40"><i className="ri-arrow-left-s-line" aria-hidden="true" /></button>
+        <span className="px-1 text-xs font-semibold text-foreground-800">{nav.label}</span>
+        <button type="button" disabled={!nav.next} onClick={() => nav.next?.()} aria-label="Next week" className="rounded-md border border-background-300 px-2 py-1 text-xs disabled:opacity-40"><i className="ri-arrow-right-s-line" aria-hidden="true" /></button>
+      </span> : <span />}
+      <span className="text-[11px] text-foreground-500">{note}</span>
+    </div>
+    <div className="overflow-x-auto">
+      <table className="w-full table-fixed text-xs">
+        <colgroup><col className="w-24" /><col className="w-20" />{cols.map((c) => <col key={c.key} />)}</colgroup>
+        <thead><tr><th className="text-left font-semibold text-foreground-700">Room / trainer</th><th className="text-left font-semibold text-foreground-700">Timeslot</th>
+          {cols.map((c) => <th key={c.key} className="px-0.5 text-center font-semibold text-foreground-800">{c.label}{c.sub ? <span className="block text-[10px] font-normal text-foreground-500">{c.sub}</span> : null}</th>)}</tr></thead>
+        <tbody>{section("Rooms", rooms, "r")}{section("Trainers", trainers, "t")}</tbody>
+      </table>
+    </div>
+    <p className="flex flex-wrap gap-x-3 gap-y-1 text-[11px] text-foreground-600">
+      <span><i className="ri-checkbox-fill text-emerald-600" aria-hidden="true" /> free: tap to pick</span>
+      <span><i className="ri-checkbox-circle-fill text-primary-600" aria-hidden="true" /> picked</span>
+      <span>blank: not available · a room first, then a trainer in the same block</span></p>
+  </div>;
 }

@@ -25,7 +25,10 @@ const swappable = (o: Opt) => !!o.reason && /^(Booked|Teaching):/.test(o.reason)
 export default function BatchResourcesDialog({ batchId, sessionId, sessionDate, title, only, onClose, onDone }: {
   batchId: string; sessionId?: string | null; sessionDate?: string | null; title?: string; only?: "trainer" | "room"; onClose: () => void; onDone: (message: string) => void;
 }) {
-  const [scope, setScope] = useState<Scope>(sessionId ? "class" : "batch");
+  // FUTURE-ONLY-CHANGE (owner 2026-12-17: "cant change past nor whole batch we can change future so give option of from a date only"):
+  // a batch-wide change is from a date (today or later) on; a class's change is that class, or it and the later ones. No "Whole batch".
+  // rule-policy: technical future-only-change 2026-12-17 owner (FUTURE-ONLY-CHANGE): trainer / room changes from a date or for one class; no configurable value.
+  const [scope, setScope] = useState<Scope>(sessionId ? "class" : "from");
   const [from, setFrom] = useState(today());
   // EASY-CHANGE (owner 2026-12-13: "simple solution dumb people can change room and trainers"): the tab opened (trainer or room).
   const [tab, setTab] = useState<"trainer" | "room">(only ?? "trainer");
@@ -180,12 +183,11 @@ export default function BatchResourcesDialog({ batchId, sessionId, sessionDate, 
       </div>
 
       <div>
-        <p className="mb-1.5 text-sm font-semibold text-foreground-900">3. Which classes?</p>
-        <div className={"grid gap-2 sm:grid-cols-3"}>
-          {sessionId ? scopeBtn("class", "Only this class", thisClass ? `${fmt(thisClass.session_date)}` : "Just this one") : scopeBtn("class", "One class", "Pick it below")}
-          {scopeBtn("from", sessionId ? "This and later" : "From a date", sessionId ? "Every class from this one" : `From ${fmt(from)}`)}
-          {scopeBtn("batch", "Whole batch", "Every class of the batch")}
-        </div>
+        <p className="mb-1.5 text-sm font-semibold text-foreground-900">{sessionId ? "3. Which classes?" : "3. From which date?"}</p>
+        {sessionId ? <div className={"grid gap-2 sm:grid-cols-2"}>
+          {scopeBtn("class", "Only this class", thisClass ? `${fmt(thisClass.session_date)}` : "Just this one")}
+          {scopeBtn("from", "This and later", "Every class from this one")}
+        </div> : <p className="text-xs text-foreground-600">Every class from the date you pick on. Past classes stay as they were.</p>}
         {scope === "from" ? <label className="mt-2 block text-xs font-semibold text-foreground-700">From<input type="date" className={field} value={from} min={today()} onChange={(e) => setFrom(e.target.value)} /></label>
           : scope === "class" && !sessionId ? <label className="mt-2 block text-xs font-semibold text-foreground-700">Class<select className={field} value={one} onChange={(e) => setOne(e.target.value)}>
             <option value="">Pick a class</option>

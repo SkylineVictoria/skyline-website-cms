@@ -57,7 +57,7 @@ function dayBlock(picked: string[], at: (k: string) => Slot | undefined, tPick: 
       return { weekday: s.weekday, start: s.start, trainers: s.trainers.map(o), rooms: s.rooms.filter((r) => fits(r, kindOf(s.weekday))).map(o) }; }) };
 }
 
-export default function NewBatchSlotGrid({ courseId, side, week, onChange, onStaff, disabled = false, from = "", testId = "new-batch-grid", masterDays = false, held = [], heldBy = "", heldAll = false }: {
+export default function NewBatchSlotGrid({ courseId, side, week, onChange, onStaff, disabled = false, from = "", testId = "new-batch-grid", masterDays = false, held = [], heldBy = "", heldAll = false, exceptBatch }: {
   courseId: string; side: BatchSide; week: WeekRow[]; onChange: (next: WeekRow[]) => void; onStaff: (block: ResBlock | null) => void;
   disabled?: boolean; from?: string; testId?: string;
   /** HELD-BLOCKS (owner 2026-12-14: "if block is taken it should not allow to regular batch also to book"): blocks picked for another
@@ -66,6 +66,8 @@ export default function NewBatchSlotGrid({ courseId, side, week, onChange, onSta
   /** PAIR-PAGES (owner 2026-12-16: "Don't ask both on same page and same time we can't book"): the held blocks' times are taken for every
    *  trainer and room here (not only the trainer and room picked there). */
   heldAll?: boolean;
+  /** RESCHEDULE-WEEK-FROM (owner 2026-12-17): the batch whose class times are being changed; its own classes and times count as free here. */
+  exceptBatch?: string;
   /** MASTER-DAYS (owner 2026-12-13: "Regular and prereq batches we can't ask user to change days because it's fixed already with master
    *  calendar, only weekly schedule"): the class days are the master calendar's (Mon-Fri, the hours a week / 5 each: CoE 4 h, VoE 8 h);
    *  only the class time and each day's trainer and room are picked. */
@@ -154,14 +156,15 @@ export default function NewBatchSlotGrid({ courseId, side, week, onChange, onSta
     let live = true;
     setChecking(true); setError("");
     const ask = DAYS.flatMap((_d, d) => starts.map((s) => ({ weekday: d + 1, start: s, end: addH(s, len) })));
-    void supabase.rpc("course_slot_check", { p_course: courseId, p_from: from || null, p_slots: ask }).then(({ data, error: e }) => {
+    void (exceptBatch ? supabase.rpc("course_slot_check_except", { p_course: courseId, p_from: from || null, p_slots: ask, p_batch: exceptBatch })
+      : supabase.rpc("course_slot_check", { p_course: courseId, p_from: from || null, p_slots: ask })).then(({ data, error: e }) => {
       if (!live) return;
       setChecking(false);
       if (e) { setError(friendlyDbError(e)); setAnswer(null); return; }
       setAnswer(data as Answer);
     });
     return () => { live = false; };
-  }, [courseId, from, starts, len, again, version]);
+  }, [courseId, from, starts, len, again, version, exceptBatch]);
 
   const at = useMemo(() => {
     const m = new Map<string, Slot>();

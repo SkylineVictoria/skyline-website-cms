@@ -17,6 +17,7 @@ import NewBatchDrawer from "./NewBatchDrawer";
 import MoveStudentDrawer from "./MoveStudentDrawer";
 import type { BatchView } from "@/pages/admin/lms/BatchDrawer";
 import PlaceStudentDrawer from "./PlaceStudentDrawer";
+import RescheduleWeekDrawer from "./RescheduleWeekDrawer";
 
 const CohortsPage = lazy(() => import("@/pages/admin/lms/CohortsPage"));
 type Chip = "active" | "seats" | "soon";
@@ -44,6 +45,8 @@ export default function BatchesHome({ inCohorts = false }: { inCohorts?: boolean
   const [creating, setCreating] = useState<Kind | null>(null);
   const [tools, setTools] = useState(false);
   const [canManage, setCanManage] = useState(false);
+  // RESCHEDULE-WEEK-FROM (owner 2026-12-17): Reschedule on an active batch row opens its class times on the Move grid
+  const [regrid, setRegrid] = useState<{ id: string; name: string } | null>(null);
   const [notice, setNotice] = useState("");
   const [placing, setPlacing] = useState(false);
   // BATCH-STATUS-DROPDOWN (owner 2026-12-17: "make it drop down while clicking active it must allow to setup time while transfering student
@@ -132,7 +135,7 @@ export default function BatchesHome({ inCohorts = false }: { inCohorts?: boolean
           {filtering ? <button type="button" className={btnSoft} onClick={() => { setChips(new Set()); setQuery(""); }}>Clear filters</button>
             : canManage ? <button type="button" className={btnSoft} onClick={() => setCreating(kind)}><i className="ri-add-line" aria-hidden="true" />New {KIND_LABEL[kind]} batch</button> : null}
         </div>
-        : show === "table" ? <BatchTable list={list} onOpen={openBatch} onStatus={canManage ? (b, v) => void setStatus(b, v) : undefined} onDelete={canManage ? removeBatch : undefined} />
+        : show === "table" ? <BatchTable list={list} onOpen={openBatch} onStatus={canManage ? (b, v) => void setStatus(b, v) : undefined} onDelete={canManage ? removeBatch : undefined} onReschedule={canManage ? (b) => setRegrid({ id: b.id, name: b.name }) : undefined} />
         : <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">{list.map((b) => <BatchCard key={b.id} b={b} onOpen={(at) => openBatch(b.id, at)} />)}</div>}
     </section>;
   };
@@ -183,6 +186,7 @@ export default function BatchesHome({ inCohorts = false }: { inCohorts?: boolean
     {mover && activating === null ? <MoveStudentDrawer from={{ id: mover.from.id, name: mover.from.name, kind: mover.from.kind, side: mover.from.side }} student={{ enrolmentId: mover.enrolmentId, name: mover.name }}
       preferTo={mover.target} onClose={() => setMover(null)}
       onMoved={(title) => { setMover(null); setNotice(title); void load(); }} /> : null}
+    {regrid ? <RescheduleWeekDrawer batchId={regrid.id} name={regrid.name} onClose={() => setRegrid(null)} onDone={(m) => { setRegrid(null); setNotice(m); void load(); }} /> : null}
     {open ? <BatchDetailsDrawer key={`${open}:${openAt ?? ""}`} batchId={open} openAt={openAt} onClose={() => openBatch(null)} onChanged={(m) => { if (m) setNotice(m); void load(); }} onDeleted={(m) => { openBatch(null); setNotice(m); void load(); }} /> : null}
     {creating && course ? <NewBatchDrawer courseId={course.id} courseLabel={`${course.code} · ${course.name}`} side={side} kind={creating} taken={(batches ?? []).map((b) => b.name)}
       onClose={() => setCreating(null)} onCreated={(id, m) => { setCreating(null); setNotice(m); void load(); openBatch(id); }} /> : null}
@@ -221,8 +225,8 @@ function BatchCard({ b, onOpen }: { b: BatchCardData; onOpen: (at?: OpenAt) => v
   </div>;
 }
 
-function BatchTable({ list, onOpen, onStatus, onDelete }: { list: BatchCardData[]; onOpen: (id: string, at?: OpenAt) => void; onStatus?: (b: BatchCardData, active: boolean) => void;
-  onDelete?: (b: BatchCardData) => Promise<void> }) {
+function BatchTable({ list, onOpen, onStatus, onDelete, onReschedule }: { list: BatchCardData[]; onOpen: (id: string, at?: OpenAt) => void; onStatus?: (b: BatchCardData, active: boolean) => void;
+  onDelete?: (b: BatchCardData) => Promise<void>; onReschedule?: (b: BatchCardData) => void }) {
   // DELETE-INACTIVE (owner 2026-12-17: "allow to delete batch from main menu which are inactive"): an inactive batch with no student is deleted
   // from its row (asked once more in the row); the database checks it is empty (cohort_delete)
   // rule-policy: technical delete-inactive 2026-12-17 owner (DELETE-INACTIVE): where Delete sits; cohort_delete decides; no configurable value.
@@ -236,7 +240,7 @@ function BatchTable({ list, onOpen, onStatus, onDelete }: { list: BatchCardData[
   return <div className="overflow-x-auto rounded-2xl border border-background-200 bg-white shadow-sm" data-testid="batch-table">
     <table className="min-w-full text-sm">
       <thead className="border-b border-background-200 bg-background-50"><tr>
-        <th className={th}>Batch</th><th className={th}>Status</th><th className={th}>Seats</th><th className={th}>Unit now</th><th className={th}>Next class</th><th className={th}>Class times</th><th className={th}>Trainer</th><th className={th}>Room</th>{onDelete ? <th className={th}><span className="sr-only">Delete</span></th> : null}
+        <th className={th}>Batch</th><th className={th}>Status</th><th className={th}>Seats</th><th className={th}>Unit now</th><th className={th}>Next class</th><th className={th}>Class times</th><th className={th}>Trainer</th><th className={th}>Room</th>{onDelete ? <th className={th}><span className="sr-only">Actions</span></th> : null}
       </tr></thead>
       <tbody className="divide-y divide-background-100">{list.map((b) => <tr key={b.id} data-testid={`batch-row-${b.id}`} className={b.active ? "" : "opacity-75"}>
         {cell(b, "students", "Students", <span className="font-semibold text-foreground-900">{b.name}</span>)}
@@ -257,7 +261,11 @@ function BatchTable({ list, onOpen, onStatus, onDelete }: { list: BatchCardData[
               <button type="button" disabled={deleting === b.id} onClick={() => setAsking(null)} className="rounded-lg px-2 py-1 font-semibold text-foreground-600 hover:bg-background-100">Keep</button></span>
             : <button type="button" onClick={() => setAsking(b.id)} title={`Delete ${b.name}`} aria-label={`Delete ${b.name}`} data-testid={`batch-delete-${b.id}`}
                 className="rounded-lg p-1.5 text-rose-700 hover:bg-rose-50"><i className="ri-delete-bin-line" aria-hidden="true" /></button>
-          : null}</td> : null}
+          : b.active && b.filled > 0
+            // RESCHEDULE-FROM-COHORTS (owner 2026-12-17: "allow me to reschedule class,trainer and room and time from here"): opens the batch on Reschedule
+            ? <button type="button" onClick={() => onReschedule?.(b)} title={`Reschedule ${b.name}: class times, trainer and room from a date`} data-testid={`batch-reschedule-${b.id}`}
+                className="inline-flex items-center gap-1 rounded-lg px-2 py-1 text-xs font-semibold text-primary-700 hover:bg-primary-50"><i className="ri-calendar-event-line" aria-hidden="true" />Reschedule</button>
+            : null}</td> : null}
       </tr>)}</tbody>
     </table></div>;
 }

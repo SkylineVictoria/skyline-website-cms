@@ -13046,5 +13046,63 @@
       "8158a684b63cdd63ad377adc914358890473962ad142a72645817af3d7299ad5",
       "9344908ff7d814dacea06054585a01d732ac7bd9b305032a0084acd8089c15cc"
     ]
+  },
+  {
+    "type": "technical",
+    "id": "reschedule-from-cohorts",
+    "reason": "RESCHEDULE-FROM-COHORTS (owner 2026-12-17): Reschedule on the Cohorts row and per class in the batch drawer; layout only, the existing class_reschedule and resources calls decide; no configurable value.",
+    "fingerprints": [
+      "a7e054a595f5c4db42c6cd3c903e89721c8c3beb9cfe35c050898679702ecfcc",
+      "a45370403c7ff2749958a0d0a15412e68735dde3d44e5a66e42fce0c18374d98",
+      "4250bc9ae8eb3eb8cb037e02fa924da7c98ba8290547619d9aa02a09d2ea7d24",
+      "7440e7a59b983b24a87e4af2b199bc1df935d47b030a11b594d674c809acf450",
+      "d06c9c0061099433343c7b48d1ee2b8fc43971273bc85e26cfebadde2c554234",
+      "681adc9f02d69c9b266856da8ce904c3287073ee504a3bd648aabdd15085f888",
+      "1e680d651fd818a263b920257e7c4c7196e89b3fdea4e02d4100c269f715d2c0"
+    ]
+  },
+  {
+    "type": "technical",
+    "id": "grid-reschedule-and-bare",
+    "reason": "RESCHEDULE-WEEK-FROM, GRID-RESCHEDULE, FUTURE-ONLY-CHANGE, BARE-BATCH-ALLOWED (owner 2026-12-17): class times from a future date on the Move grid; one class rescheduled on the same grid (one time / from here on); trainer or room changes from a date or for one class; a hand-made inactive batch is allowed without a student. Rules in fixedRules.ts; the database checks every save; no configurable value.",
+    "fingerprints": [
+      "1e79db36eccc349ddda166a640d18ca8711087c5029546511f2a01aa75ee62fa",
+      "fdd6470699c52c0db933c73cad8ffd192f28ce293b810e2e46b0bc1b6c716517",
+      "338220cb601cd85c1b112faa6862a231d9f314b1e760fb371de680069b1324eb",
+      "4a5ff23ca939be721cb2eba3d0c121b7d44c75827cf30c93a7702c0e040d29db",
+      "623eb7b5bd88fd19c588fc86bab790c25942c774e8436bfbba7474154b54e9e0",
+      "8e43c1bb60dc24b9c9272f2e34edb12e87be9352f67fa219e13169c9160ccd3a",
+      "3efeb517a80e9a269173bc02c6de251a435723f12f0abc9d70c77a4926680f4f",
+      "73c957274a7cfaea0a3c52109b61cce689e2b1480bdd51806f9bfef1c1263c6a",
+      "03e44b2edc7aabcf77c6c08ebd0301b44913e0784feeeab6eb4c0932d8f8b1c3",
+      "397764749168ad53cb1107484be04a090805046e53496d426a9c765fd77cfbe5",
+      "1bfb98ea92c3891c7da237e8d81c8a5bc4cfbb3d07a2018e5f01d4f9cafd44e7",
+      "3afde239c210da2e694a341a580599660b3d9d981acd3483fd7f19628cb65aed",
+      "49623b80f6f3d3dcb6ae07fd505f245f24d0a099a8cac4b9fe311186cb3ef712",
+      "dba60bb18e858d9c543f1d278700c7ce68cdb92a8a72aadd00e1eee3c38a1c98",
+      "b1dc4887e84d47f861240331dd07f472bdea9957a86b3f2f555f6dd431e954b1",
+      "0bb29a815eaf0efdeeff8d3b4cc83c61987ce64731f3d7d41e5331ecca452dd8",
+      "83bda5001a0fc24abd8b70f67093ce063a278963e5a012294c3c455ed5a5e83b",
+      "a32a6799c6c7a33d6124f56d4ab87c4b66aaa35b417491d3e34b513e3c324a1e",
+      "1ff87f55a815c8b14b267e7fae3a70331f5577594900961814cfe9850ca55b8c",
+      "4bb00ddd0ebb4b22558552f497d6739c85a9d6a28c4f619c32753b174ba96f27",
+      "4e3a88d00a3f25cda89d1602a1b30261358d258152ecad832dee6ccfb9e26a40",
+      "ecf61fc50ec67da5daa95a891dc5180fb68be3d67f6ad3a179d64e8f2f5e5db0",
+      "742f1563bd3b145453b16e3126d409ec3f5e05704eb6d3469aa33fe296de922d",
+      "10c2d596ff1ae8411e6b332b579b7e2370afe8c7531a39eb00a2743fed59805a",
+      "1a167f37e221f45bc7579ff1833a7c10be1fdb848f26f36b31d9ac8eabdfeba7",
+      "17172dc0c2bdf9c44f1d909a0fdb57c2108f8222a3871dd658bcfce8f1098dea",
+      "d467aceec712198cbe28c34c9a0d90b4a357e2ee856d73087d2f5daa278f4de2",
+      "d5fc3ef0062058560308a776d0e6cc4fb57fde5827d14b78b983084c2180ee0f",
+      "822cbe08a4ec8e18797aca5aff11da8e24b36c8d1823bd14b2806dfd8f89910c",
+      "f0fcee4942f2a3d4f40a28400026dcf04b261ed5aba93b655858fe1f765e82e7",
+      "463de75ef6af77ab14884f16687ccad19d3911fc85b0908d809313c4e96562d5",
+      "9eb06f0f34310e1669111e4e42e4463846414a8bed1dc6c1d321e0192596d92e",
+      "5c0c6781d9da8f22beb9653c2753c3839d0603fa34a534e87a949e698f21c3a7",
+      "2e344354e410ed0fc4190ab7a66a748232cfa38c02d90926cd15382a3541e796",
+      "e19e3b3351ee3b27188cf1fd2107c087038e663b5fe6c8abb198f0ce02429acc",
+      "87e227c6bf5c461e375e33493915882b759f5d8028ae3bbbe43c212f97b1c9e3",
+      "e74d2523abd8d1ff1b83d66b368c9d3f86caf5a8135769e160b7d1e11e7434e8"
+    ]
   }
 ]

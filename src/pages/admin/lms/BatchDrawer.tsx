@@ -18,6 +18,8 @@ import { BackupWeekendSlots } from "@/pages/admin/components/BackupHoursStep";
 import { EXTRA_HOURS, ruleOn, ruleOut, type BackupRule, type ClassRow as WeeklyClassRow } from "@/pages/admin/lib/placement";
 import StudentTimelineDrawer from "@/components/qualification/StudentTimeline";
 import { BatchClassesView, ClassRow, OverrideBox } from "@/pages/admin/lms/BatchCalendar";
+import { BatchDetailsBody } from "@/pages/admin/components/cohorts-simple/BatchDetailsDrawer";
+import { readLayout } from "@/pages/admin/lib/cohortsLayout";
 
 export type BatchClass = { id: string; date: string; start: string; end: string; unitId: string | null; unit: string | null; unitBatchId: string | null; roomId: string | null; room: string | null;
   trainerId: string | null; trainer: string | null; soft: boolean; hold: boolean; manual: boolean; status: string; past: boolean; override: boolean;
@@ -518,5 +520,8 @@ export default function BatchDrawerPage() {
   const { id } = useParams<{ id: string }>();
   const [q] = useSearchParams();
   const tab = (q.get("tab") as Tab | null) ?? undefined;
+  // COHORTS-SIMPLE (owner 2026-12-17: "links into a batch open it in the view the admin is using"): Simple shows the simple batch details.
+  // rule-policy: technical cohorts-simple 2026-12-17 owner (COHORTS-SIMPLE): which batch view opens; layout only, no configurable value.
+  if (id && readLayout(true) === "simple" && !tab && !q.get("class")) return <BatchDetailsBody key={id} batchId={id} inline />;
   return id ? <BatchDrawerBody key={id} batchId={id} initialTab={tab} focusClass={q.get("class")} /> : null;
 }

@@ -4,6 +4,17 @@ Release and progress log moved out of CLAUDE.md on 2026-11-27 (it was the "Curre
 task, under the date it carries (an entry without its own date sits under the date of the entry before it in the old file). Exact
 repeats of the same entry were kept once. New entries go at the top, under today's date. CLAUDE.md never carries release notes.
 
+## 2026-12-17
+
+### COHORTS-SIMPLE (work branch only, not released; frontend + the hosted migration's file)
+- Owner brief "redesign Skyline's batch screens" + "NEW VIEW IN COHORTS (don't replace anything)": a 5th Cohorts view "Simple", first in the switcher and the default; a picked view is remembered in localStorage (try/catch, `skyline.cohorts.layout`), Simple stays the default for anyone who has not chosen. The other 4 views and their components are unchanged (they keep their own wording). New components in src/pages/admin/components/cohorts-simple/.
+- Simple: course picker, CoE / VoE, search (batch or student), chips Active / Has seats / Starting soon, PreReq and Regular sections of cards (status, week, seats, current unit, next class, trainer, room), empty states. Batch drawer tabs Students / Timetable / Resources / History; Edit (name, seats, active); Delete only for an empty batch (greyed with the reason otherwise). Move student: Where to / Check (before and after per unit, PreReq first) / Confirm with a reason, result card. Place student: students of the course with no batch and applicants (intake_enrol_options, missing details greyed), Start / Batches (any PreReq batch, the Regular batch's usual one marked "Usual choice") / Confirm. New batch: type, CoE / VoE, name, seats, week with trainer and room (regular_batch_create / prereq_batch_create; a next PreReq batch of a side comes with a new Regular batch, as the database requires). Student profile (Progress tab) shows one Study timeline with Move. Links into a batch (/admin/lms/batch/<id>, the student list's batch drawer) open the Simple drawer when Simple is the view in use.
+- Same RPCs as the other views (batch_drawer, batch_change_options, batch_change_student, student_place with options.prereqBatch, student_timeline, batch_seats, class_sessions_read); no database change.
+- supabase/migrations/20261217003509_prereq_regular_batches_independent.sql: the migration applied to hosted on 2026-12-17 by another account through MCP, now in the repo with hosted's exact text (md5 34e0bb9d5af1526b960fcd2ffd1bde44); folder = hosted = 1124.
+- fixedRules.ts: REGULAR-PICKS-PREREQ and OWN-PREREQ (now untrue) replaced by PREREQ-INDEPENDENT / PREREQ-INDEPENDENT-MOVE.
+- Lab (zz-ce-sp): New Regular batch R3; P2 made with R4; E placed in R1 with P2 (R1's usual PreReq stays P1); A moved R1 -> R2 (PreReq stays P1); B and D moved P1 -> P2 on their own runs (dates kept); E moved R1 -> R4 (inactive, became active); empty R3 deleted, P1 row unchanged (md5). Screenshots at 412 / 820 / 1400.
+- Checks: type-check, lint, build, offline test:* (staff-registration flaky under load: 3/3 pass on rerun, passes on main), check-avetmiss, check-business-rules PASS; test:e2e NOT RUN (lab suite); check-migration-sync NOT RUN (no token).
+
 ## 2026-12-16
 
 ### BATCH-FLOW-FAST + SAFE-DELETES (released: migration 20261217000000 applied to hosted with history row; owner: "Yes push it live after other session finishes")

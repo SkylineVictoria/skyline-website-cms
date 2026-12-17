@@ -32,6 +32,7 @@ import BatchUnitCycles from "@/pages/admin/lms/BatchUnitCycles";
 import { rto, rtoFlow, type LocationRooms, type RtoCourse, type StaffOption } from "@/pages/admin/lib/rto";
 import BatchResourcesPanel from "@/pages/admin/lms/BatchResourcesPanel";
 import CohortViews, { LayoutSwitch, type ViewBatch } from "@/pages/admin/lms/CohortViews";
+import BatchesHome from "@/pages/admin/components/cohorts-simple/BatchesHome";
 import { readLayout, saveLayout, type CohortsLayout } from "@/pages/admin/lib/cohortsLayout";
 import NewBatchWeek from "@/pages/admin/lms/NewBatchWeek";
 import { useSideHours, weekJson, weekShort } from "@/pages/admin/lib/batchWeek";
@@ -1178,8 +1179,11 @@ export default function CohortsPage({ focusBatch, embedded }: { focusBatch?: str
         const tagOf = (id: string) => { const c = courses.find((x) => x.id === id); return ready && ready[id] === false ? "Paused" : enrolmentTag(c?.enrolment); };
         const tagEl = (id: string) => { const t = tagOf(id); return <span data-testid={`enrol-tag-${id}`} className={"inline-flex items-center gap-1 rounded-full px-1.5 py-0.5 text-[10px] font-semibold " + (t === "Open" ? "bg-green-100 text-green-800" : t === "Paused" ? "bg-amber-100 text-amber-900" : "bg-amber-50 text-amber-800")}>
           <i className={(t === "Open" ? "ri-checkbox-circle-line" : "ri-pause-circle-line")} aria-hidden="true" />{t === "Open" ? "Enrolments open" : t === "Paused" ? "Enrolments paused" : t}</span>; };
+        // COHORTS-SIMPLE (owner 2026-12-17): the Simple view (the default) shows the batch cards of one course and side.
+        // rule-policy: technical cohorts-simple 2026-12-17 owner (COHORTS-SIMPLE): a 5th view of the same batches; layout only, no configurable value.
+        if (layout === "simple" && ownsAddress) return <BatchesHome inCohorts />;
         // COHORTS-VIEWS: Board, Timeline and Table instead of the columns (the dialogs and drawers above stay shared).
-        if (layout !== "columns" && ownsAddress) {
+        if (layout !== "columns" && layout !== "simple" && ownsAddress) {
           const view = (b: ViewBatch) => rows.find((r) => r.id === b.id);
           return <CohortViews layout={layout} courses={visible.map((x) => ({ id: x.id, code: x.code, name: x.name }))} canManage={canManage}
             batches={rows.filter((r) => r.courseId && visible.some((x) => x.id === r.courseId) && (grouped.has(r.id) || cohortGroups.some((x) => x.parallels?.some((y) => y.id === r.id))))}

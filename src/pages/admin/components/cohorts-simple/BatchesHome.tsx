@@ -1,0 +1,179 @@
+// BATCH-SCREENS (owner 2026-12-17: "clean, simple and wow"): the Batches home of one course: the course, CoE / VoE and New batch on top,
+// then PreReq batches and Regular batches as cards. PreReq and Regular batches are independent; each follows the master calendar.
+// A card opens the batch's details in a drawer over this screen (?batch=<id>); the course and side are kept in the address.
+// rule-policy: technical batch-screens 2026-12-17 owner (BATCH-SCREENS): layout and wording only; the database checks every rule; no configurable value.
+import { lazy, Suspense, useCallback, useEffect, useMemo, useState } from "react";
+import { rto, type RtoCourse } from "@/pages/admin/lib/rto";
+import { supabase } from "@/pages/admin/lib/supabase";
+import { useRoomsStaff } from "@/pages/admin/lib/roomsStaff";
+import { useDataChanged } from "@/lib/liveData";
+import Drawer from "@/components/ui/Drawer";
+import LoadingState from "@/components/ui/LoadingState";
+import { loadBatches, type BatchCardData } from "./batchData";
+import { CardSkeleton, People, RefusalBanner, SeatsBar, StatusPill } from "./batchKit";
+import { addDays, btnPrimary, btnSoft, dayName, dayShort, field, hm, KIND_LABEL, melbourneToday, refusal, SIDE_LABEL, statusOf, weekText, type Kind, type Side } from "./batchUtil";
+import BatchDetailsDrawer from "./BatchDetailsDrawer";
+import NewBatchDrawer from "./NewBatchDrawer";
+import PlaceStudentDrawer from "./PlaceStudentDrawer";
+
+const CohortsPage = lazy(() => import("@/pages/admin/lms/CohortsPage"));
+type Chip = "active" | "seats" | "soon";
+const CHIPS: { id: Chip; label: string; icon: string }[] = [
+  { id: "active", label: "Active", icon: "ri-pulse-line" }, { id: "seats", label: "Has seats", icon: "ri-user-add-line" }, { id: "soon", label: "Starting soon", icon: "ri-calendar-event-line" },
+];
+const readQ = () => new URLSearchParams(window.location.search);
+const writeQ = (patch: Record<string, string | null>) => {
+  const q = readQ();
+  for (const [k, v] of Object.entries(patch)) { if (v) q.set(k, v); else q.delete(k); }
+  window.history.replaceState(window.history.state, "", `${window.location.pathname}${q.toString() ? `?${q}` : ""}`);
+};
+
+export default function BatchesHome({ inCohorts = false }: { inCohorts?: boolean } = {}) {
+  const { rooms, staff } = useRoomsStaff();
+  const [courses, setCourses] = useState<RtoCourse[] | null>(null);
+  const [courseId, setCourseId] = useState(() => readQ().get("course") ?? "");
+  const [side, setSide] = useState<Side>(() => (readQ().get("side") === "voe" ? "voe" : "coe"));
+  const [batches, setBatches] = useState<BatchCardData[] | null>(null);
+  const [error, setError] = useState<{ message: string; fix: string } | null>(null);
+  const [chips, setChips] = useState<Set<Chip>>(new Set());
+  const [query, setQuery] = useState("");
+  const [open, setOpen] = useState<string | null>(() => readQ().get("batch"));
+  const [creating, setCreating] = useState<Kind | null>(null);
+  const [tools, setTools] = useState(false);
+  const [canManage, setCanManage] = useState(false);
+  const [notice, setNotice] = useState("");
+  const [placing, setPlacing] = useState(false);
+
+  useEffect(() => {
+    void rto<RtoCourse[]>("course_list").then((list) => {
+      // every course, as the other Cohorts views list them (live ones first)
+      const live = [...list].sort((a, b) => Number(a.isActive === false) - Number(b.isActive === false) || (a.code ?? "").localeCompare(b.code ?? "") || (a.name ?? "").localeCompare(b.name ?? ""));
+      setCourses(live);
+      setCourseId((cur) => (cur && live.some((c) => c.id === cur) ? cur : live[0]?.id ?? ""));
+    }).catch((e) => { setCourses([]); setError(refusal(e)); });
+    void supabase.rpc("batch_admin").then(({ data }) => setCanManage(data === true));
+  }, []);
+  useEffect(() => { if (courseId) writeQ({ course: courseId, side }); }, [courseId, side]);
+  // a link into a batch (?batch=<id>) opens it on its own course and side
+  useEffect(() => {
+    const id = readQ().get("batch");
+    if (!id) return;
+    void supabase.from("intake_batches").select("course_id,calendar").eq("id", id).maybeSingle().then(({ data }) => {
+      const r = data as { course_id: string | null; calendar: string | null } | null;
+      if (r?.course_id) setCourseId(r.course_id);
+      if (r?.calendar === "coe" || r?.calendar === "voe") setSide(r.calendar);
+    });
+  }, []);
+
+  const load = useCallback(async () => {
+    if (!courseId) return;
+    try { setBatches(await loadBatches(courseId, side, rooms, staff)); setError(null); }
+    catch (e) { setBatches([]); setError(refusal(e)); }
+  }, [courseId, side, rooms, staff]);
+  useEffect(() => { setBatches(null); void load(); }, [load]);
+  useDataChanged(load);
+
+  const openBatch = (id: string | null) => { setOpen(id); writeQ({ batch: id }); };
+  const today = melbourneToday();
+  const shown = useMemo(() => {
+    const q = query.trim().toLowerCase();
+    return (batches ?? []).filter((b) => {
+      if (chips.has("active") && !(b.active && b.filled > 0)) return false;
+      if (chips.has("seats") && !(b.active && (b.allowed === null || b.filled < b.allowed))) return false;
+      if (chips.has("soon") && !(b.start && b.start >= today && b.start <= addDays(today, 30)) && !(b.next && b.next.date <= addDays(today, 14))) return false;
+      return !q || b.name.toLowerCase().includes(q) || b.students.some((s) => s.toLowerCase().includes(q));
+    });
+  }, [batches, chips, query, today]);
+  const course = courses?.find((c) => c.id === courseId) ?? null;
+  const toggle = (c: Chip) => setChips((s) => { const n = new Set(s); if (n.has(c)) n.delete(c); else n.add(c); return n; });
+  const filtering = chips.size > 0 || !!query.trim();
+
+  const section = (kind: Kind) => {
+    const list = shown.filter((b) => b.kind === kind);
+    const all = (batches ?? []).filter((b) => b.kind === kind);
+    return <section className="space-y-3" data-testid={`section-${kind}`}>
+      <div className="flex items-center gap-2">
+        <h2 className="text-base font-semibold text-foreground-900">{KIND_LABEL[kind]} batches</h2>
+        {batches ? <span className="rounded-full bg-background-100 px-2 py-0.5 text-xs font-semibold text-foreground-600">{list.length}{filtering ? ` of ${all.length}` : ""}</span> : null}
+      </div>
+      {!batches ? <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3"><CardSkeleton /><CardSkeleton /><CardSkeleton /></div>
+        : !list.length ? <div className="flex flex-col items-start gap-3 rounded-2xl border border-dashed border-background-300 bg-background-50/60 p-5 sm:flex-row sm:items-center" data-testid={`empty-${kind}`}>
+          <span className="grid h-10 w-10 shrink-0 place-items-center rounded-full bg-white text-xl text-foreground-400 shadow-sm" aria-hidden="true"><i className={kind === "regular" ? "ri-team-line" : "ri-flag-line"} /></span>
+          <p className="flex-1 text-sm text-foreground-600">{filtering ? `No ${KIND_LABEL[kind]} batch matches these filters.`
+            : `No ${KIND_LABEL[kind]} batch for ${SIDE_LABEL[side]} yet. Make one now, or it is made when you place the first student.`}</p>
+          {filtering ? <button type="button" className={btnSoft} onClick={() => { setChips(new Set()); setQuery(""); }}>Clear filters</button>
+            : canManage ? <button type="button" className={btnSoft} onClick={() => setCreating(kind)}><i className="ri-add-line" aria-hidden="true" />New {KIND_LABEL[kind]} batch</button> : null}
+        </div>
+        : <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">{list.map((b) => <BatchCard key={b.id} b={b} onOpen={() => openBatch(b.id)} />)}</div>}
+    </section>;
+  };
+
+  return <div className={inCohorts ? "space-y-6" : "mx-auto max-w-7xl space-y-6 px-4 py-5 sm:px-6"} data-testid="batches-home">
+    <header className="space-y-4">
+      <div className="flex flex-wrap items-end gap-3">
+        <div className="min-w-0 flex-1">
+          {inCohorts ? null : <h1 className="text-2xl font-semibold tracking-tight text-foreground-900">Batches</h1>}
+          <p className="text-sm text-foreground-600">Every batch follows the course&rsquo;s master calendar.</p>
+        </div>
+        {inCohorts ? null : <button type="button" className={btnSoft} onClick={() => setTools(true)} data-testid="batches-more-tools"><i className="ri-apps-2-line" aria-hidden="true" />Catch-up and planner</button>}
+        {canManage ? <button type="button" className={btnSoft} disabled={!courseId} onClick={() => setPlacing(true)} data-testid="batches-place"><i className="ri-user-add-line" aria-hidden="true" />Place student</button> : null}
+        {canManage ? <button type="button" className={btnPrimary} disabled={!courseId} onClick={() => setCreating("regular")} data-testid="batches-new"><i className="ri-add-line" aria-hidden="true" />New batch</button> : null}
+      </div>
+      <div className="flex flex-col gap-3 rounded-2xl border border-background-200 bg-white p-3 shadow-sm md:flex-row md:items-center">
+        <label className="min-w-0 flex-1">
+          <span className="sr-only">Course</span>
+          {!courses ? <span className="block h-10 animate-pulse rounded-xl bg-background-200" /> : <select className={field} value={courseId} onChange={(e) => setCourseId(e.target.value)} data-testid="batches-course">
+            {courses.map((c) => <option key={c.id} value={c.id}>{[c.code, c.name || c.id].filter(Boolean).join(" · ")}</option>)}</select>}
+        </label>
+        <div className="inline-flex shrink-0 rounded-xl bg-background-100 p-1" role="radiogroup" aria-label="CoE or VoE">
+          {(["coe", "voe"] as Side[]).map((s) => <button key={s} type="button" role="radio" aria-checked={side === s} onClick={() => setSide(s)} data-testid={`batches-side-${s}`}
+            className={`rounded-lg px-4 py-1.5 text-sm font-semibold transition ${side === s ? "bg-white text-foreground-900 shadow-sm" : "text-foreground-600 hover:text-foreground-900"}`}>{SIDE_LABEL[s]}</button>)}
+        </div>
+        <label className="relative md:w-72">
+          <span className="sr-only">Search batches or students</span>
+          <i className="ri-search-line pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-foreground-400" aria-hidden="true" />
+          <input className={`${field} pl-9`} value={query} onChange={(e) => setQuery(e.target.value)} placeholder="Search batch or student" data-testid="batches-search" />
+        </label>
+      </div>
+      <div className="flex flex-wrap gap-2" role="group" aria-label="Filters">
+        {CHIPS.map((c) => <button key={c.id} type="button" aria-pressed={chips.has(c.id)} onClick={() => toggle(c.id)} data-testid={`chip-${c.id}`}
+          className={`inline-flex items-center gap-1.5 rounded-full border px-3 py-1 text-sm transition ${chips.has(c.id) ? "border-primary-300 bg-primary-50 font-semibold text-primary-800" : "border-background-300 bg-white text-foreground-700 hover:bg-background-50"}`}>
+          <i className={c.icon} aria-hidden="true" />{c.label}</button>)}
+      </div>
+    </header>
+    <RefusalBanner error={error} onClose={() => setError(null)} />
+    {notice ? <p role="status" className="rounded-xl border border-emerald-200 bg-emerald-50 px-3 py-2 text-sm text-emerald-900" data-testid="batches-notice">{notice}</p> : null}
+    {courses && !courses.length ? <p className="text-sm text-foreground-600">No course is offered yet.</p> : <>{section("prerequisite")}{section("regular")}</>}
+
+    {open ? <BatchDetailsDrawer batchId={open} onClose={() => openBatch(null)} onChanged={(m) => { if (m) setNotice(m); void load(); }} onDeleted={(m) => { openBatch(null); setNotice(m); void load(); }} /> : null}
+    {creating && course ? <NewBatchDrawer courseId={course.id} courseLabel={`${course.code} · ${course.name}`} side={side} kind={creating} taken={(batches ?? []).map((b) => b.name)}
+      onClose={() => setCreating(null)} onCreated={(id, m) => { setCreating(null); setNotice(m); void load(); openBatch(id); }} /> : null}
+    {placing && course ? <PlaceStudentDrawer courseId={course.id} courseLabel={`${course.code} · ${course.name}`} side={side} onClose={() => setPlacing(false)}
+      onDone={(m) => { setPlacing(false); setNotice(m); void load(); }} /> : null}
+    {tools ? <Drawer title="Catch-up batches and planner" width="full" onClose={() => { setTools(false); void load(); }} testId="batches-tools">
+      <Suspense fallback={<LoadingState variant="panel" rows={4} label="Loading the planner" />}><CohortsPage embedded /></Suspense></Drawer> : null}
+  </div>;
+}
+
+function BatchCard({ b, onOpen }: { b: BatchCardData; onOpen: () => void }) {
+  const status = statusOf(b.active, b.filled);
+  return <button type="button" onClick={onOpen} data-testid={`batch-card-${b.id}`}
+    className={`group flex w-full flex-col gap-3 rounded-2xl border bg-white p-4 text-left shadow-sm transition hover:-translate-y-0.5 hover:border-primary-200 hover:shadow-md focus-visible:outline focus-visible:outline-2 focus-visible:outline-primary-500 motion-reduce:transform-none ${status === "inactive" ? "border-background-200 opacity-75" : "border-background-200"}`}>
+    <div className="flex w-full items-start justify-between gap-2">
+      <span className="min-w-0"><span className="block truncate text-base font-semibold text-foreground-900">{b.name}</span>
+        <span className="block truncate text-xs text-foreground-500">{b.week.length ? weekText(b.week) : "Class times set with the first student"}</span></span>
+      <StatusPill status={status} />
+    </div>
+    <SeatsBar filled={b.filled} allowed={b.allowed} />
+    <div className="space-y-1 text-sm">
+      {b.current ? <p className="truncate text-foreground-800"><span className="font-semibold">{b.current.code}</span> <span className="text-foreground-500">· {dayShort(b.current.start)} – {dayShort(b.current.end)}</span></p>
+        : <p className="text-foreground-500">No unit running</p>}
+      <p className="flex items-center gap-1.5 text-xs text-foreground-600"><i className="ri-time-line text-foreground-400" aria-hidden="true" />
+        {b.next ? <>Next class {dayName(b.next.date)}, {hm(b.next.start)}–{hm(b.next.end)}</> : "No class booked yet"}</p>
+    </div>
+    <div className="mt-auto flex w-full items-center justify-between gap-2 border-t border-background-100 pt-3">
+      <People trainer={b.trainer} room={b.room} />
+      <i className="ri-arrow-right-s-line text-lg text-foreground-300 transition group-hover:translate-x-0.5 group-hover:text-primary-600" aria-hidden="true" />
+    </div>
+  </button>;
+}

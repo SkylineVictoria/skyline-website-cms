@@ -7,6 +7,8 @@
 import { Fragment, lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import Drawer from "@/components/ui/Drawer";
 // STUDENTS-BATCH-DRAWER: the Cohorts screen, loaded when a batch is opened
+import { BatchDetailsBody } from "@/pages/admin/components/cohorts-simple/BatchDetailsDrawer";
+import { readLayout } from "@/pages/admin/lib/cohortsLayout";
 const CohortsPage = lazy(() => import("@/pages/admin/lms/CohortsPage"));
 import LoadingState from "@/components/ui/LoadingState";
 import { Link, useNavigate, useSearchParams } from "react-router-dom";
@@ -596,7 +598,9 @@ export default function StudentsWorkspace({ refreshKey = 0, routeStudentId = "" 
           spans the screen and shows the whole Cohorts view (courses, CoE / VoE, batches, detail), locked to the clicked batch (COHORTS-DRAWER-LOCKED). */}
       {/* // rule-policy: technical cohorts-drawer-whole-view 2026-12-07 owner (COHORTS-DRAWER-WHOLE-VIEW): a full-width drawer with the whole Cohorts view; layout only, no configurable value. */}
       {batchOpen ? <Drawer title={batchOpen.name} onClose={() => setBatchOpen(null)} width="full" testId="students-batch-drawer">
-        <Suspense fallback={<LoadingState variant="panel" rows={4} label="Loading the batch" />}><CohortsPage focusBatch={batchOpen.id} /></Suspense>
+        {/* COHORTS-SIMPLE (owner 2026-12-17): the batch opens in the view the admin uses (Simple by default). */}
+        {readLayout(true) === "simple" ? <BatchDetailsBody key={batchOpen.id} batchId={batchOpen.id} inline />
+          : <Suspense fallback={<LoadingState variant="panel" rows={4} label="Loading the batch" />}><CohortsPage focusBatch={batchOpen.id} /></Suspense>}
       </Drawer> : null}
       {statusFor ? (() => {
         const app = mainApplication(statusFor);

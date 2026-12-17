@@ -24,7 +24,7 @@ export interface ViewBatch {
 }
 export interface ViewCourse { id: string; code: string; name: string }
 export interface ViewsProps {
-  layout: Exclude<CohortsLayout, "columns">;
+  layout: Exclude<CohortsLayout, "columns" | "simple">;
   courses: ViewCourse[];
   batches: ViewBatch[];
   /** Batch ids of each course side (its intake), in the Columns view's order. */

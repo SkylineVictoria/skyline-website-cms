@@ -8,7 +8,7 @@ do $hosted_guard$ begin if (select system_identifier from pg_control_system()) =
 -- on unit enrolments and attempts, and the portal view. The released placement path (auto at Enrolled) is kept; no student_type column
 -- or student_qualifications view (owner).
 -- Fixtures only; rolled back. Run: node scripts/lab/staff-lab.mjs sql
-select plan(233);
+select plan(232);
 -- USI-VERIFIED-PLACEMENT (20261207240000): these fixture students come through an application, so (as for a real student) the USI their
 -- record holds counts as verified by the USI Registry: each fixture application gets a valid application_usi row for that USI.
 create function pg_temp.fx_usi_valid() returns trigger language plpgsql as $fx$ begin
@@ -526,15 +526,15 @@ select is((select (r->>'status') || '|' || (r->>'awaitingConfirmation') || '|' |
     'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==',
     jsonb_build_object('name', 'induction.pdf', 'content', encode(convert_to(E'%PDF-1.4\n1 0 obj<<>>endobj\ntrailer<<>>\n%%EOF\n', 'UTF8'), 'base64')), jsonb_build_object('name', 'oshc.pdf', 'content', encode(convert_to(E'%PDF-1.4\n%oshc\n%%EOF\n', 'UTF8'), 'base64')),
     null, pg_temp.pass16()) r) x),
-  'awaiting_induction|true|session', 'SESSIONS the student signs in the session: signed, waiting for staff to confirm attendance');
--- signed but not confirmed: nothing recorded yet
-select is((select (m->0->>'waiting') || '|' || (m->0->>'done') || '|' || (m->0->>'todo') from (select public.induction_mine() m) x), 'true|false|false',
-  'SESSIONS the portal card: "Please wait while staff confirm your attendance"');
-select ok(pg_temp.probe(pg_temp.sign(null, '{"oshc": {"provider": "Bupa", "policyNumber": "P1", "expiry": "2099-01-01", "memberName": "Zz Anna Six"}}')) like 'refused: Your induction is already signed%', 'ONLINE it is signed once');
+  'completed|false|session', 'SIGN-COMPLETES the student signs in the session: inducted at once, the Enrollment Form Completed, no staff confirmation');
+-- INDUCTION-SIGN-COMPLETES (owner 2026-12-17): signed in the session = inducted
+select is((select (m->0->>'waiting') || '|' || (m->0->>'done') || '|' || (m->0->>'todo') from (select public.induction_mine() m) x), 'false|true|false',
+  'SIGN-COMPLETES the portal card shows the induction done (no "Please wait while staff confirm")');
+select ok(pg_temp.probe(pg_temp.sign(null, '{"oshc": {"provider": "Bupa", "policyNumber": "P1", "expiry": "2099-01-01", "memberName": "Zz Anna Six"}}')) like 'refused: Your induction is not open (your application is %', 'ONLINE it is signed once');
 select pg_temp.as_postgres();
 select is((select (select count(*) from public.application_inductions i where i.application_id = 'b8000000-0000-0000-0000-000000000006')::text || '|' || e.status || '|' || a.status
            from public.intake_enrolments e join public.enrollment_applications a on a.id = e.application_id where e.id = pg_temp.v('q6')),
-  '0|tentative|awaiting_induction', 'SESSIONS signed but unconfirmed: no induction recorded, the Qualification stays Tentative');
+  '1|active|completed', 'SIGN-COMPLETES the induction is recorded and the Qualification In Progress, in the same step as the signature');
 select is((select oshc_member_name || '|' || oshc_cover_type || '|' || oshc_cover_start::text || '|' || method || '|' || (session_id = pg_temp.v('s1'))::text from public.application_induction_submissions where application_id = 'b8000000-0000-0000-0000-000000000006'),
   'ZZ ANNA SIX|Single|2026-02-01|session|true', 'OSHC member name, cover type and start date stored with the signed form (and its session)');
 select is((select count(*)::int from public.intake_enrolment_documents where enrolment_id = pg_temp.v('q6') and kind = 'oshc' and content is not null and student_visible), 1, 'OSHC the certificate is stored on the Qualification');
@@ -542,29 +542,29 @@ select is((select count(*)::int from public.intake_enrolment_documents where enr
 select pg_temp.put('now', pg_temp.tok(pg_temp.v('s1')));
 select pg_temp.as_user('a8000000-0000-0000-0000-000000000020');
 select pg_temp.put('j20', public.induction_session_join(pg_temp.v('s1'), (select v from t where k = 'now'))::text);
-select is(pg_temp.sign_with('b8000000-0000-0000-0000-000000000010', 'Zz Tara Twenty', jsonb_build_object('sessionId', (select v from t where k = 's1'), 'pass', (select v from t where k = 'j20')::jsonb->>'pass'))->>'awaitingConfirmation',
-  'true', 'SESSIONS a second student signs in the same session');
+-- (#20 joins the same session but does not sign: noted as not present below, inducted in a later session)
 -- the screen: live list, then End session and the review
 select pg_temp.as_user('a8000000-0000-0000-0000-000000000001');
-select is((select string_agg(s->>'status', ',' order by s->>'name') from jsonb_array_elements(public.induction_session_live(pg_temp.v('s1'))->'students') s), 'signed,signed',
-  'SESSIONS the live list shows who signed');
+select is((select string_agg(s->>'status', ',' order by s->>'name') from jsonb_array_elements(public.induction_session_live(pg_temp.v('s1'))->'students') s), 'confirmed,scanned',
+  'SIGN-COMPLETES the live list: the student who signed is confirmed at once, the other has only joined');
 select is((select string_agg(x->>'joined', ',') from jsonb_array_elements(public.induction_session_live(pg_temp.v('s1'))->'expected') x), 'true,true',
   'EXPECTED both ticked students have joined (no one left in "Not joined yet")');
 select pg_temp.put('r1', public.induction_session_end(pg_temp.v('s1'))::text);
 select is((select string_agg((x->>'name') || ':' || (x->>'origin'), ',' order by x->>'name') from jsonb_array_elements((select v from t where k = 'r1')::jsonb->'review') x),
-  'Zz Anna Six:this,Zz Tara Twenty:this', 'SESSIONS End session: the review lists everyone who signed in it');
+  NULL, 'SIGN-COMPLETES End session: nobody is left to review (the student who signed is inducted)');
 select is((public.induction_session_token(pg_temp.v('s1'))->>'open'), 'false', 'SESSIONS an ended session shows no QR any more');
 -- Confirm all present: #16 ticked, #20 unticked
 select ok(pg_temp.probe(format($$select public.induction_session_confirm('%s', 'b8000000-0000-0000-0000-000000000006', false, pg_temp.office_pdf())$$, pg_temp.v('s1'))) like 'refused: Tick that the student attended%',
   'SESSIONS confirming needs the in-person witness tick');
-select is(public.induction_session_confirm(pg_temp.v('s1'), 'b8000000-0000-0000-0000-000000000006', true, pg_temp.office_pdf())->>'status', 'completed', 'SESSIONS Confirm all present: a ticked student is inducted, the Enrollment Form Completed (INDUCTION-COMPLETES)');
+select ok(pg_temp.probe(format($$select public.induction_session_confirm('%s', 'b8000000-0000-0000-0000-000000000006', true, pg_temp.office_pdf())$$, pg_temp.v('s1'))) like 'refused: This induction is already recorded%',
+  'SIGN-COMPLETES nothing left for staff to confirm: the signature recorded the induction');
 select is(public.induction_session_absent(pg_temp.v('s1'), 'b8000000-0000-0000-0000-000000000010', null)->>'status', 'not_present', 'SESSIONS an unticked student is noted as not present');
 select pg_temp.as_postgres();
 select is((select i.method || '|' || (i.session_id = pg_temp.v('s1'))::text || '|' || (i.witness_user = 'a8000000-0000-0000-0000-000000000001')::text || '|' || i.witness_name || '|' || i.witness_role || '|' || coalesce(i.campus, '-') || '|' || coalesce(i.room, '-')
-                  || '|' || (i.inducted_on = public.course_intake_today())::text || '|' || (i.note like 'Completed in person, witnessed by QB Admin (Admin, RTO Manager), %')::text
+                  || '|' || (i.inducted_on = public.course_intake_today())::text || '|' || (i.note like 'Signed during the induction session%, witnessed by QB Admin (Admin, RTO Manager), %')::text
            from public.application_inductions i where i.application_id = 'b8000000-0000-0000-0000-000000000006'),
-  'session|true|true|QB Admin|Admin, RTO Manager|-|-|true|true', 'SESSIONS the induction is recorded: method session, the session, witness with their role, no campus / room (INDUCTION-NO-PLACE), date');
-select is((select count(*)::int from public.application_inductions where application_id = 'b8000000-0000-0000-0000-000000000010'), 0, 'SESSIONS Confirm all present records only the ticked students');
+  'session|true|true|QB Admin|Admin, RTO Manager|-|-|true|true', 'SIGN-COMPLETES the induction is recorded: method session, the session, its lead as witness with their role, no campus / room (INDUCTION-NO-PLACE), date');
+select is((select count(*)::int from public.application_inductions where application_id = 'b8000000-0000-0000-0000-000000000010'), 0, 'SIGN-COMPLETES a student who only joined is not inducted');
 select is((select e.status || '|' || (select h.effective_on from public.intake_enrolment_status_history h where h.enrolment_id = e.id and h.to_status = 'active')::text
            from public.intake_enrolments e where e.id = pg_temp.v('q6')), 'active|' || public.course_intake_today()::text,
   'ONLINE the Qualification is In Progress from the induction date (later than its start date)');
@@ -573,8 +573,8 @@ select is((select media_publications::text || '|' || media_events::text || '|' |
   'false|false|ZAS|' || (select jsonb_array_length(content->'topics') from public.induction_templates order by version desc limit 1)::text || '|true',
   'ONLINE media consent stays No unless chosen; every topic recorded with the initials; OSHC stored');
 select is((select string_agg(title, ' + ' order by created_at) from public.intake_enrolment_documents where enrolment_id = pg_temp.v('q6') and kind = 'induction' and content is not null and student_visible),
-  'Induction form (signed ' || to_char(public.course_intake_today(), 'DD Mon YYYY') || ') + Induction form (completed in person, ' || to_char(public.course_intake_today(), 'DD Mon YYYY') || ')',
-  'SESSIONS the signed form and the office-use copy ("completed in person") are both stored');
+  'Induction form (signed ' || to_char(public.course_intake_today(), 'DD Mon YYYY') || ')',
+  'SIGN-COMPLETES the signed form is stored (no separate in-person copy)');
 select ok(pg_temp.probe(format($$update public.intake_enrolment_documents set content = '\x25504446'::bytea where enrolment_id = '%s' and kind = 'induction'$$, pg_temp.v('q6'))) like 'refused: A stored induction form never changes%',
   'ONLINE the stored copy never changes');
 select ok((select count(*) from public.portal_audit_log where application_id = 'b8000000-0000-0000-0000-000000000006' and action in ('induction_session_scan', 'induction_signed', 'induction_session_confirmed')) >= 3,
@@ -595,18 +595,20 @@ select is(public.induction_session_add(pg_temp.v('s3'), array['b8000000-0000-000
 select ok(pg_temp.probe(format($$select public.induction_session_add('%s', array['b8000000-0000-0000-0000-000000000006'::uuid])$$, pg_temp.v('s3'))) like 'refused: Only students Awaiting induction can be added%',
   'COMPLETES only students Awaiting induction can be added');
 select pg_temp.as_user('a8000000-0000-0000-0000-000000000020');
-select is((select (j->>'ok') || '|' || (j->>'sessionId' = (select v from t where k = 's3'))::text || '|' || (j->>'alreadySigned') from (select public.induction_session_join() j) x), 'true|true|true',
+select is((select (j->>'ok') || '|' || (j->>'sessionId' = (select v from t where k = 's3'))::text || '|' || (j->>'alreadySigned') from (select public.induction_session_join() j) x), 'true|true|false',
   'COMPLETES the added student joins the running session without a code');
 select pg_temp.as_user('a8000000-0000-0000-0000-000000000001');
 select pg_temp.as_postgres();
 select pg_temp.put('c3', pg_temp.code(pg_temp.v('s3')));
 select pg_temp.as_user('a8000000-0000-0000-0000-000000000020');
-select is((select (j->>'ok') || '|' || (j->>'alreadySigned') from (select public.induction_session_join(null, null, lower((select v from t where k = 'c3'))) j) x), 'true|true',
-  'SESSIONS the code works too; a student who already signed only scans in');
+select pg_temp.put('j20b', public.induction_session_join(null, null, lower((select v from t where k = 'c3')))::text);
+select is((select (j->>'ok') || '|' || (j->>'alreadySigned') from (select (select v from t where k = 'j20b')::jsonb j) x), 'true|false', 'SESSIONS the code works too');
+-- INDUCTION-SIGN-COMPLETES (owner 2026-12-17): signing in the running session inducts them at once (no Confirm)
+select is(pg_temp.sign_with('b8000000-0000-0000-0000-000000000010', 'Zz Tara Twenty', jsonb_build_object('sessionId', (select v from t where k = 's3'), 'pass', (select v from t where k = 'j20b')::jsonb->>'pass'))->>'status',
+  'completed', 'SIGN-COMPLETES signed during the session: the Enrollment Form is Completed at once');
 select pg_temp.as_user('a8000000-0000-0000-0000-000000000001');
-select is((select (x->>'canConfirm') from jsonb_array_elements(public.induction_overview()->'awaiting') x where x->>'applicationId' = 'b8000000-0000-0000-0000-000000000010'), 'true',
-  'COMPLETES a signed student can be confirmed while the session is still running');
-select is(public.induction_session_confirm(pg_temp.v('s3'), 'b8000000-0000-0000-0000-000000000010', true, pg_temp.office_pdf())->>'status', 'completed', 'COMPLETES confirmed during the session: the Enrollment Form is Completed');
+select is((select count(*)::int from jsonb_array_elements(public.induction_overview()->'awaiting') x where x->>'applicationId' = 'b8000000-0000-0000-0000-000000000010'), 0,
+  'SIGN-COMPLETES nobody is left waiting for a confirmation on the Inductions page');
 select pg_temp.as_postgres();
 select is((select a.status || '|' || string_agg(e.status, ',') || '|' || (select count(*) from public.application_inductions i where i.application_id = a.id)::text
              || '|' || (select string_agg(y.status, ',') from public.induction_session_students y where y.application_id = a.id and y.session_id = pg_temp.v('s3'))
@@ -620,8 +622,8 @@ select is((select coalesce(string_agg((x->>'name') || ':' || (x->>'origin'), ','
   'COMPLETES a student confirmed during the session is not asked about again at End session');
 select is((select jsonb_array_length(d->'applications')::text || '|' || (select string_agg(x->>'title', ' + ' order by x->>'title') from jsonb_array_elements(d->'inductions') x)
            from (select public.student_form_documents('e8000000-0000-0000-0000-000000000020') d) y),
-  '1|Induction form (completed in person, ' || to_char(public.course_intake_today(), 'DD Mon YYYY') || ') + Induction form (signed ' || to_char(public.course_intake_today(), 'DD Mon YYYY') || ')',
-  'COMPLETES Student › Documents lists the submitted Enrollment Form and both stored induction forms');
+  '1|Induction form (signed ' || to_char(public.course_intake_today(), 'DD Mon YYYY') || ')',
+  'COMPLETES Student › Documents lists the submitted Enrollment Form and the signed induction form');
 -- the Students list's "Assign to batch": a student whose current Qualification is in a live batch is never listed as needing one
 select pg_temp.as_postgres();
 set local session_replication_role = replica;
@@ -636,8 +638,8 @@ select is((select count(*)::int from public.students_without_intake() w where w.
 -- staff: office use (a new revision), a withdrawal only of a consent given
 select pg_temp.as_user('a8000000-0000-0000-0000-000000000001');
 select is(public.induction_office_use_save('b8000000-0000-0000-0000-000000000006', 'QB Admin', public.course_intake_today(), null, null,
-  jsonb_build_object('name', 'r2.pdf', 'content', encode(convert_to(E'%PDF-1.4\n%revision 2\n%%EOF\n', 'UTF8'), 'base64')))->>'revision', '3', 'OFFICE USE saved as revision 3 (after the signed form and the in-person copy)');
-select is((select count(*)::int from public.intake_enrolment_documents where enrolment_id = pg_temp.v('q6') and kind = 'induction'), 3, 'OFFICE USE a new stored copy; the earlier ones kept');
+  jsonb_build_object('name', 'r2.pdf', 'content', encode(convert_to(E'%PDF-1.4\n%revision 2\n%%EOF\n', 'UTF8'), 'base64')))->>'revision', '2', 'OFFICE USE saved as revision 2 (after the signed form)');
+select is((select count(*)::int from public.intake_enrolment_documents where enrolment_id = pg_temp.v('q6') and kind = 'induction'), 2, 'OFFICE USE a new stored copy; the earlier one kept');
 select ok(pg_temp.probe($$select public.induction_media_consent_withdraw('b8000000-0000-0000-0000-000000000006', 'events', public.course_intake_today(), 'letter')$$) like 'refused: The student does not consent%',
   'MEDIA nothing to withdraw when the student did not consent');
 
@@ -725,34 +727,33 @@ begin
   return new;
 end $$;
 create trigger zz_refuse_start before update of status on public.intake_enrolments for each row execute function pg_temp.zz_refuse_start();
--- INDUCTION-SESSIONS: the student signs in a session that then closes at its end time (auto-close); they stay signed, awaiting staff
--- confirmation (Inductions page: "Signed, awaiting staff confirmation" + Confirm); confirming starts the Qualification, here refused.
+-- INDUCTION-SIGN-COMPLETES (owner 2026-12-17): the student signs in a session and is inducted at once; the Qualification start is
+-- refused here (placement problem): the induction stays recorded, staff get the task.
 select pg_temp.as_user('a8000000-0000-0000-0000-000000000001');
 select pg_temp.put('s2', public.induction_session_start('78000000-0000-0000-0000-000000000001', '78000000-0000-0000-0000-000000000002', now() + interval '1 hour')->>'id');
 select pg_temp.as_postgres();
 select pg_temp.put('now', pg_temp.tok(pg_temp.v('s2')));
 select pg_temp.as_user('a8000000-0000-0000-0000-000000000019');
 select pg_temp.put('j19', public.induction_session_join(pg_temp.v('s2'), (select v from t where k = 'now'))::text);
-select is(pg_temp.sign_with('b8000000-0000-0000-0000-000000000009', 'Zz Nina Nine', jsonb_build_object('sessionId', (select v from t where k = 's2'), 'pass', (select v from t where k = 'j19')::jsonb->>'pass'))->>'awaitingConfirmation',
-  'true', 'PLACEMENT the student signs in the session');
+select is(pg_temp.sign_with('b8000000-0000-0000-0000-000000000009', 'Zz Nina Nine', jsonb_build_object('sessionId', (select v from t where k = 's2'), 'pass', (select v from t where k = 'j19')::jsonb->>'pass'))->>'placementPending',
+  'true', 'PLACEMENT the student signs in the session: inducted at once, the placement problem waits for staff');
 -- the session reaches its end time with nobody pressing End session
 select pg_temp.as_postgres();
 update public.induction_sessions set starts_at = now() - interval '3 hours', ends_at = now() - interval '1 minute' where id = pg_temp.v('s2');
 select pg_temp.as_user('a8000000-0000-0000-0000-000000000019');
 select ok(pg_temp.probe($$select pg_temp.sign_with('b8000000-0000-0000-0000-000000000009', 'Zz Nina Nine', jsonb_build_object('sessionId', (select v from t where k = 's2'), 'pass', (select v from t where k = 'j19')::jsonb->>'pass'))$$) like 'refused:%',
   'AUTO-CLOSE a closed session''s pass no longer signs');
-select is((select (m->0->>'waiting') || '|' || (m->0->>'done') from (select public.induction_mine() m) x), 'true|false', 'AUTO-CLOSE the student still waits for staff confirmation');
+select is((select (m->0->>'waiting') || '|' || (m->0->>'done') from (select public.induction_mine() m) x), 'false|true', 'SIGN-COMPLETES the student is not left waiting for staff');
 select pg_temp.as_user('a8000000-0000-0000-0000-000000000001');
 select is((public.induction_session_token(pg_temp.v('s2'))->>'open'), 'false', 'AUTO-CLOSE the session is closed at its end time');
 select is((select (a->>'state') || '|' || (a->>'canConfirm') from jsonb_array_elements(public.induction_overview()->'awaiting') a where a->>'applicationId' = 'b8000000-0000-0000-0000-000000000009'),
-  'signed|true', 'AUTO-CLOSE the Inductions page lists them as signed, awaiting staff confirmation, with Confirm');
+  NULL, 'SIGN-COMPLETES the Inductions page does not list them as waiting for a confirmation');
 select pg_temp.as_postgres();
-select is((select count(*)::int from public.application_inductions where application_id = 'b8000000-0000-0000-0000-000000000009'), 0, 'AUTO-CLOSE nothing is recorded until staff confirm');
+select is((select count(*)::int from public.application_inductions where application_id = 'b8000000-0000-0000-0000-000000000009'), 1, 'SIGN-COMPLETES the signature records the induction');
 -- staff confirm attendance; the start is refused by the placement problem
 select pg_temp.as_user('a8000000-0000-0000-0000-000000000001');
-select is((select (r->>'status') || '|' || (r->>'placementPending') || '|' || (r->>'placementProblem' like '%40 h of classes%')::text
-           from (select public.induction_session_confirm(pg_temp.v('s2'), 'b8000000-0000-0000-0000-000000000009', true, pg_temp.office_pdf()) r) x),
-  'awaiting_induction|true|true', 'PLACEMENT staff confirm: no error, placement pending, staff see the reason');
+select ok(pg_temp.probe(format($$select public.induction_session_confirm('%s', 'b8000000-0000-0000-0000-000000000009', true, pg_temp.office_pdf())$$, pg_temp.v('s2'))) like 'refused: This induction is already recorded%',
+  'SIGN-COMPLETES nothing for staff to confirm after the signature');
 select pg_temp.as_user('a8000000-0000-0000-0000-000000000019');
 select is((select (f->>'placementPending') || '|' || (f->>'canSign') || '|' || coalesce(f->>'placementProblem', '-') || '|' || (f->'inducted' is not null)::text
            from (select public.induction_form('b8000000-0000-0000-0000-000000000009') f) x), 'true|false|-|true',
@@ -760,10 +761,10 @@ select is((select (f->>'placementPending') || '|' || (f->>'canSign') || '|' || c
 select pg_temp.as_postgres();
 select is((select e.status || '|' || a.status from public.intake_enrolments e join public.enrollment_applications a on a.id = e.application_id where e.id = pg_temp.v('q9')),
   'tentative|awaiting_induction', 'PLACEMENT the Qualification stays Tentative and the application Awaiting induction');
-select is((select (i.recorded_by = 'a8000000-0000-0000-0000-000000000001')::text || '|' || (s.id is not null)::text
+select is((select (i.recorded_by = 'a8000000-0000-0000-0000-000000000019')::text || '|' || (s.id is not null)::text
                   || '|' || (select count(*) from public.intake_enrolment_documents d where d.enrolment_id = pg_temp.v('q9') and d.kind = 'induction' and d.content is not null)::text
            from public.application_inductions i left join public.application_induction_submissions s on s.application_id = i.application_id
-           where i.application_id = 'b8000000-0000-0000-0000-000000000009'), 'true|true|2', 'PLACEMENT the induction (witnessed by staff), the signed form and its PDFs are stored');
+           where i.application_id = 'b8000000-0000-0000-0000-000000000009'), 'true|true|1', 'PLACEMENT the induction (recorded at the signature) and the signed form are stored');
 select is((select count(*)::int from public.qualification_tasks where application_id = 'b8000000-0000-0000-0000-000000000009' and kind = 'induction_placement' and status = 'open'
              and enrolment_id = pg_temp.v('q9')::uuid and title = 'Induction done: placement needs attention' and detail like '%40 h of classes in the week of 8 Mar 2027%'), 1,
   'PLACEMENT staff get the task "Induction done: placement needs attention" with the real reason');
@@ -781,10 +782,10 @@ select is((select (r->>'status') || '|' || (r->>'placementPending') from (select
 select pg_temp.as_postgres();
 select is((select string_agg(status, ',') from public.qualification_tasks where application_id = 'b8000000-0000-0000-0000-000000000009' and kind = 'induction_placement'), 'done',
   'PLACEMENT ...and closes the task');
-select is((select (i.recorded_by = 'a8000000-0000-0000-0000-000000000001')::text || '|' || i.recorded_by_name || '|' || (i.inducted_on = public.course_intake_today())::text
+select is((select (i.recorded_by = 'a8000000-0000-0000-0000-000000000019')::text || '|' || i.recorded_by_name || '|' || (i.inducted_on = public.course_intake_today())::text
              || '|' || (select count(*) from public.portal_audit_log l where l.application_id = i.application_id and l.action = 'induction_placement_retry')::text
-           from public.application_inductions i where i.application_id = 'b8000000-0000-0000-0000-000000000009'), 'true|QB Admin|true|1',
-  'PLACEMENT the retry keeps the induction as witnessed (the retry is logged)');
+           from public.application_inductions i where i.application_id = 'b8000000-0000-0000-0000-000000000009'), 'true|Zz Nina Nine|true|1',
+  'PLACEMENT the retry keeps the induction as recorded at the signature (the retry is logged)');
 -- INDUCTION-SESSIONS: "Start induction on this device" (a student without a phone): the student fills and signs on the staff screen and
 -- the staff member ticks that they witnessed it in person; recorded at once (method device, the staff member as witness).
 select pg_temp.as_postgres();

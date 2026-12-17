@@ -6,6 +6,22 @@ repeats of the same entry were kept once. New entries go at the top, under today
 
 ## 2026-12-17
 
+### INDUCTION-SIGN-COMPLETES (migration 20261217260000 applied hosted with its history row; frontend)
+- Owner: "make the student active as soon as his induction signed no need for admin to confirm". induction_submit: a signature during an
+  open induction session records the induction at once (induction_record, as staff confirmation did): Enrollment Form Completed, the
+  Qualification In Progress on its start date, the session lead recorded as witness (name and role), the session row Confirmed, logged
+  induction_session_confirmed (automatic). Signing on a staff device was already immediate. Signatures from before this release that
+  are still unconfirmed keep the existing Confirm. No in-person copy is stored any more (only the signed form).
+- Session screen: End session says "Session ended / Everyone is done." when everyone who signed is already inducted.
+- Owner request: SLIT-2026-0291 back to Awaiting induction with its induction cleared (submission, session and expected rows, the two
+  stored induction-day copies; CoE and signed offer kept), audit induction_cleared.
+- Checks: fresh lab replay 1138; qualification_brief 232/232 (session cases rewritten), qualification 108/108, student_payments 527/527,
+  phase4 1085/1085, 18 other suites PASS, known only (application_student_signs 301/304, continuous_enrolment 722/731, hr 705/706,
+  hrms, phase2 476/477) + assessment_management 818/877 (pre-existing, reported earlier); lab e2e induction test PASS; rolled-back
+  hosted probe (reset + a session signature -> Completed, row Confirmed, card done); type-check, lint, build, offline 14/14, AVETMISS,
+  business rules OK.
+- Rules register: added fixed rule "A student who signs the induction during a session is inducted at once" (INDUCTION-SIGN-COMPLETES).
+
 ### INDUCTION-NO-QUALIFICATION (migration 20261217250000 applied hosted with its history row; frontend)
 - Cause: for a course with a master timetable, rto_batch_pick only took an intake with a classroom or weekly class times (none since
   WEEKLY-HOURS-ONLY), so Issue CoE / VoE could not place the student ("No intake with a free seat"); qualification_create_from_application

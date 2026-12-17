@@ -197,8 +197,9 @@ export default function SessionScreen({ sessionId, staffName, onClose, onAddStud
           </div> : null}
         </section>
       </main> : <main className="mx-auto w-full max-w-3xl flex-1 p-6" data-testid="session-review">
-        <h2 className="font-heading text-2xl font-semibold">Confirm who was here</h2>
-        <p className="mt-1 text-white/80">Everyone who signed in this session is ticked. Untick anyone who was not present: they stay unconfirmed and attend another session.</p>
+        {/* INDUCTION-SIGN-COMPLETES (owner 2026-12-17): a signature in the session inducts the student at once; only signatures from before that wait here */}
+        <h2 className="font-heading text-2xl font-semibold">{review.length ? "Confirm who was here" : "Session ended"}</h2>
+        {review.length ? <p className="mt-1 text-white/80">Everyone who signed in this session is ticked. Untick anyone who was not present: they stay unconfirmed and attend another session.</p> : null}
         {review.length ? <ul className="mt-4 space-y-2">
           {review.map((s) => <li key={s.applicationId}>
             <label className="flex items-center gap-3 rounded-md bg-white/5 px-3 py-2">
@@ -208,7 +209,8 @@ export default function SessionScreen({ sessionId, staffName, onClose, onAddStud
                 {s.origin === "earlier" ? ` · from the session on ${s.sessionDay.split("-").reverse().join("/")}` : ""}</span></span>
             </label>
           </li>)}
-        </ul> : <p className="mt-4 rounded-md bg-white/5 px-3 py-2 text-white/80">{results.length ? "Everyone is done." : "No one signed in this session."}</p>}
+          {/* // rule-policy: technical induction-sign-completes 2026-12-17 owner (INDUCTION-SIGN-COMPLETES): students who signed in the session are already confirmed; no configurable value. */}
+        </ul> : <p className="mt-4 rounded-md bg-white/5 px-3 py-2 text-white/80">{results.length || students.some((x) => x.status === "confirmed") ? "Everyone is done." : "No one signed in this session."}</p>}
         {review.length ? <>
           <label className="mt-4 flex items-start gap-2 rounded-md border border-white/20 p-3">
             <input type="checkbox" className="mt-0.5 h-5 w-5" checked={witnessed} onChange={(e) => setWitnessed(e.target.checked)} data-testid="session-witness" />

@@ -1440,7 +1440,7 @@ test("status flow: Submitted → Issue offer letter → accepted → Issue CoE /
 // end dates and 12-hour start / end times; the QR is larger and changes every 5 minutes; a student in the running session opens the form
 // without a code; staff confirm them during the session: Enrollment Form Completed, Qualification In Progress; Student › Documents shows
 // the Enrollment Form and the signed induction form.
-test("Students › Induction: capsule for Awaiting induction (listed first), drawer with auto name and 12-hour times, larger 5-minute QR, the student joins without a code, confirmed during the session (Completed + In Progress), Documents shows both forms", async ({ page, browser }) => {
+test("Students › Induction: capsule for Awaiting induction (listed first), drawer with auto name and 12-hour times, larger 5-minute QR, the student joins without a code, inducted by signing in the session (Completed + In Progress), Documents shows the signed form", async ({ page, browser }) => {
   const admin = await createAdmin("induction-drawer");
   const agency = wfAgency("induction drawer");
   const tag = String(Date.now()).slice(-6);
@@ -1546,13 +1546,10 @@ test("Students › Induction: capsule for Awaiting induction (listed first), dra
       jsonb_build_object('name', 'oshc.pdf', 'content', encode(convert_to(E'%PDF-1.4\\n%oshc\\n%%EOF\\n', 'UTF8'), 'base64')), null,
       jsonb_build_object('sessionId', j->>'sessionId', 'pass', j->>'pass'), null) r
       from (select public.induction_session_join() j) x) y; commit;`).split("\n").pop();
-  expect(sql(`select status from public.enrollment_applications where id = '${id}'`), `signing alone does not complete it (${signed})`).toBe("awaiting_induction");
-  // confirmed present during the session (no End session needed): Enrollment Form Completed, Qualification In Progress
+  // INDUCTION-SIGN-COMPLETES (owner 2026-12-17): signing during the session inducts the student at once (no staff confirmation):
+  // Enrollment Form Completed, Qualification In Progress
+  expect(sql(`select status from public.enrollment_applications where id = '${id}'`), `the signature completes the Enrollment Form (${signed})`).toBe("completed");
   await page.getByTestId("induction-open-session").first().click();
-  const live = page.getByTestId("induction-drawer").getByTestId("session-screen");
-  await live.getByTestId("session-confirm-now").click();
-  await live.getByTestId("session-confirm-now-witness").check();
-  await live.getByTestId("session-confirm-now-go").click();
   await expect.poll(() => sql(`select a.status || '|' || e.status from public.enrollment_applications a join public.intake_enrolments e on e.application_id = a.id where a.id = '${id}'`), { timeout: 30_000 })
     .toBe("completed|active");
   expect(sql(`select method || '|' || (campus is null)::text from public.application_inductions where application_id = '${id}'`)).toBe("session|true");
@@ -1561,12 +1558,12 @@ test("Students › Induction: capsule for Awaiting induction (listed first), dra
   await expect(page.getByTestId("session-review")).toContainText("Everyone is done.");
   await page.getByTestId("session-close").click();
   await expect(page.getByTestId("induction-past")).toContainText(autoName.split(" · ")[0]);
-  // Student › Documents: the submitted Enrollment Form and the signed induction form (both stored copies), read-only
+  // Student › Documents: the submitted Enrollment Form and the signed induction form, read-only (no in-person copy since INDUCTION-SIGN-COMPLETES)
   await page.goto(`/admin/students?student=${studentId}&tab=documents`);
   const forms = page.getByTestId("student-forms");
   await expect(forms.getByTestId("student-form-application")).toHaveCount(1);
   await expect(forms.getByTestId("student-form-inductions")).toContainText("Induction form (signed");
-  await expect(forms.getByTestId("student-form-inductions")).toContainText("Induction form (completed in person");
+  await expect(forms.getByTestId("student-form-inductions")).not.toContainText("Induction form (completed in person");
   await shot(page, "student-documents-forms");
   await forms.getByTestId("student-form-induction-view").first().click();
   await expect(page.getByTestId("induction-document")).toBeVisible();

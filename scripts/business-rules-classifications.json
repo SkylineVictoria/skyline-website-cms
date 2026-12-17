@@ -13194,5 +13194,19 @@
       "cfb4e34ba4789979eb2a0862c024892b24eb549b39327476d909bb611d4b6d59",
       "e69dc3d5c3ef9e4f09bce19049f1c46d9600e8fd62909dea2f9b3e03413b83c5"
     ]
+  },
+  {
+    "type": "technical",
+    "id": "induction-sign-completes",
+    "reason": "INDUCTION-SIGN-COMPLETES (owner 2026-12-17): lines of induction_submit copied unchanged from hosted (pg_get_functiondef), and the guard of the one-off SLIT-2026-0291 induction reset (owner request); the new rule (a signature in a session inducts at once) is in fixedRules.ts.",
+    "fingerprints": [
+      "1662196c54d572a4832c5e8ef5df834add5ff276d8ff74b147cde6ec694f2e8f",
+      "f8ce25b141f423fc6338661eb7268330dc6af00303a32d5737c50e586ab57d39",
+      "cef6d0fdbcf11abefe1d66dc369f03f58fda164866d825ed72a906f3c8fc99af",
+      "b35ea6b47b7584738e0daf09ec5069c92c7e88f0e2c582d6503b2435aab0fb51",
+      "892e757c9d1fee29613f6011118f632dd682ed8d064ea492411cbb684859114b",
+      "8b664c45bbc1cece92519519205cb83321483ffb4136dccf4f0cd9eeabea63eb",
+      "61c8d6b0e739cc74db773c82a5db2a50e36edc754476066f3def6d4f06621ad0"
+    ]
   }
 ]

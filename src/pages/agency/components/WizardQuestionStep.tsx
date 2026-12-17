@@ -14,7 +14,7 @@ import { avetmissOptions, useAvetmissCodes } from "@/lib/avetmissCodes";
  * error line and the emergency contact fields are the shared wizard components (also used by staff onboarding).
  */
 // rule-policy: technical usi-wizard-locate USI-WIZARD-LOCATE (owner 2026-12-08): wizard USI step (permission first, automatic search, Is this yours?, automatic Verify); copied USI checks, wording and states only, limits stay in usi_limits(); no configurable value.
-export default function WizardQuestionStep({ shownStart, question, answers, errors, courseOptions, courseIdOf, onChange, onIntake, onIntakesLoaded, canAddIntake = false, onAddIntake, intakeReload = 0, applicationId, onGoTo, onSave, defaultLoad, onlyLoad, lockedNote }: {
+export default function WizardQuestionStep({ shownStart, question, answers, errors, courseOptions, courseIdOf, onChange, onIntake, onIntakesLoaded, onIntakeBusy, canAddIntake = false, onAddIntake, intakeReload = 0, applicationId, onGoTo, onSave, defaultLoad, onlyLoad, lockedNote }: {
   question: WizardQuestion;
   answers: Record<string, string>;
   errors: Record<string, string>;
@@ -28,6 +28,8 @@ export default function WizardQuestionStep({ shownStart, question, answers, erro
   /** The chosen intake (INT-01); the parent records its id and label. */
   onIntake: (intake: OpenIntake | null) => void;
   onIntakesLoaded: (intakes: OpenIntake[]) => void;
+  /** WIZARD-NEXT-ONCE: the start's dependent data is still being read (Next waits). */
+  onIntakeBusy?: (busy: boolean) => void;
   /** RTO Managers: "+ Add new intake…" opens the New intake drawer; `intakeReload` re-reads the list once one was added. */
   canAddIntake?: boolean;
   onAddIntake?: () => void;
@@ -124,7 +126,7 @@ export default function WizardQuestionStep({ shownStart, question, answers, erro
           <div>
             <Label htmlFor="wizard-preferred_intake">Start date</Label>
             <IntakeSelect id="wizard-preferred_intake" courseId={answers.course ? courseIdOf(answers.course) : null} value={intakeKey(answers.intake_id, answers.preferred_intake, answers.intake_join_date)} error={errors.preferred_intake}
-              className={INPUT} onChange={onIntake} onLoaded={onIntakesLoaded} canAdd={canAddIntake} onAdd={onAddIntake} reloadToken={intakeReload} defaultLoad={defaultLoad} onlyLoad={onlyLoad}
+              className={INPUT} onChange={onIntake} onLoaded={onIntakesLoaded} onBusy={onIntakeBusy} canAdd={canAddIntake} onAdd={onAddIntake} reloadToken={intakeReload} defaultLoad={defaultLoad} onlyLoad={onlyLoad}
               prereqValue={answers.prereq_join_date ?? ""} onPrereq={(date) => onChange("prereq_join_date", date)}
               batchValue={answers.preferred_batch_id ?? ""} onBatch={(batchId) => onChange("preferred_batch_id", batchId)} />
             {/* // rule-policy: technical prereq-start-shown 2026-12-14 owner (PREREQ-START-SHOWN): display only; no configurable value. */}

@@ -570,6 +570,95 @@ test("the enrolment wizard's intake follows the course: only open intakes from t
   await expect(page.getByTestId("review-complete")).toBeVisible();
 });
 
+test("WIZARD-NEXT-ONCE: pick intake → single Next click → lands on the next step", async ({ page }) => {
+  test.setTimeout(240_000);
+  const student = person("next-once");
+  // A course with CoE / VoE start dates (calendar mode, as on production). Lab fixture: the course row without its AVETMISS import.
+  const slug = courses[0].slug;
+  const courseId = sql(`set session_replication_role = replica;
+    insert into public.cms_courses(id, slug, code, name, status) select 'e2e-wno', '${slug}', '${courses[0].code}', '${courses[0].name.replace(/'/g, "''")}', 'Published'
+      where not exists (select 1 from public.cms_courses where slug = '${slug}');
+    set session_replication_role = origin;
+    select id from public.cms_courses where slug = '${slug}' order by id limit 1;`).split("\n").pop()!;
+  sql(`update public.course_intakes set is_active = false where course_id = '${courseId}';
+    insert into public.course_intakes(course_id, start_date, label, study_load, is_active)
+      select '${courseId}', current_date + d, l, s, true from (values (20, 'WNO CoE', 'coe'), (21, 'WNO VoE', 'voe')) v(d, l, s)
+      where not exists (select 1 from public.course_intakes i where i.course_id = '${courseId}' and i.start_date = current_date + v.d);
+    update public.course_intakes set is_active = true where course_id = '${courseId}' and label in ('WNO CoE', 'WNO VoE');`);
+  await page.goto("/login?mode=enroll&as=student");
+  await page.getByRole("button", { name: "Continue" }).click();
+  await page.getByTestId("enrol-first-name").fill("Nora");
+  await page.getByTestId("enrol-last-name").fill("Once");
+  await page.getByPlaceholder("you@example.com").fill(student.email);
+  await page.locator('input[type="password"]').fill(PASSWORD);
+  await page.getByRole("checkbox").check();
+  await page.getByRole("button", { name: "Create student account" }).click();
+  const alone = page.getByRole("button", { name: /I am applying by myself/ });
+  await expect(alone.or(page.locator("#wizard-title"))).toBeVisible();
+  if (await alone.isVisible()) await alone.click();
+  await expect(page.locator("#wizard-title")).toBeVisible();
+  const applicationId = sql(`select a.id from public.enrollment_applications a join public.enrollment_students s on s.id = a.student_id where lower(s.email) = lower('${student.email}') order by a.created_at desc limit 1`);
+  const docs: Array<[string, Record<string, string>]> = [["Passport", { first_name: "NORA", last_name: "ONCE", dob: "1999-04-05", passport_number: "PN1234567", passport_expiry: "2034-01-01", nationality: "India" }],
+    ["Visa", { visa_subclass: "500", visa_grant_number: "0012345678903", visa_stay_until: "2034-01-01" }], ["English Test", { english_type: "IELTS Academic", english_score: "7.0" }],
+    ["Academic", { academic_institution: "Example University", academic_qualification: "Bachelor of Science" }]];
+  for (const [category, read] of docs) {
+    const path = `${applicationId}/${category.replace(/\s/g, "-").toLowerCase()}.pdf`;
+    sql(`insert into storage.objects(bucket_id, name) values ('enrollment-documents', '${path}') on conflict do nothing;
+      select public.record_passport_matched_document('enrollment-documents', '${path}', '${category}', (public.current_upload_passport('enrollment-documents', '${applicationId}'::uuid)->>'id')::uuid);
+      insert into public.enrollment_application_documents(application_id, category, storage_path, filename) values ('${applicationId}', '${category}', '${path}', '${category}.pdf');`);
+    markStudentDocumentRead(applicationId, category, read);
+  }
+  await page.reload();
+  const resume = page.getByRole("button", { name: /Continue my application|Resume|Open the wizard|Continue/ }).first();
+  if (!(await page.locator("#wizard-title").isVisible()) && await resume.isVisible()) await resume.click();
+  await expect(page.locator("#wizard-title")).toBeVisible();
+  const wizard = page.getByRole("dialog");
+  const next = wizard.getByRole("button", { name: "Next" });
+  // The documents are in; the residency answer completes the passport step. The answer screens before the course are not what this
+  // test is about: the wizard reopens on the course screen (its saved step), as a student coming back to the draft does.
+  const residency = wizard.getByRole("group", { name: /Australian permanent resident/ });
+  await expect(residency).toBeVisible({ timeout: 30_000 });
+  await residency.getByText("No", { exact: true }).click();
+  await expect(next).toBeEnabled({ timeout: 30_000 });
+  await next.click();
+  await expect.poll(() => page.evaluate((id) => Object.keys(localStorage).some((k) => k.startsWith("slit-portal-wizard-step:") && k.endsWith(id)), applicationId), { timeout: 30_000 }).toBe(true);
+  await page.evaluate((id) => { for (const k of Object.keys(localStorage)) if (k.startsWith("slit-portal-wizard-step:") && k.endsWith(id)) localStorage.setItem(k, "11"); }, applicationId);
+  await page.reload();
+  if (!(await page.locator("#wizard-title").isVisible()) && await resume.isVisible()) await resume.click();
+  await expect(wizard.locator("#wizard-course")).toBeVisible();
+  // As on production: the start has a PreReq run leading into it and two class groups run from it. The lab has neither, so the two
+  // start-date reads answer as the database does there, a little late (the student picks while they are still loading).
+  const [join, preStart, preEnd] = sql(`select concat_ws('|', current_date + 20, current_date + 5, current_date + 19)`).split("|");
+  await page.route(/\/rest\/v1\/rpc\/student_start_options/, async (route) => {
+    await new Promise((r) => setTimeout(r, 2500));
+    await route.fulfill({ json: [{ side: "coe", date: preStart, prereq: true, prereqEnd: preEnd, prereqUnits: "BSBPRE101", classesFrom: join }] });
+  });
+  await page.route(/\/rest\/v1\/rpc\/course_batch_choices/, async (route) => {
+    await new Promise((r) => setTimeout(r, 4000));
+    await route.fulfill({ json: [{ id: "00000000-0000-4000-8000-00000000b001", name: "R1", first: true, seatsLeft: 5, week: [{ weekday: 1, start: "09:00", end: "13:00" }] },
+      { id: "00000000-0000-4000-8000-00000000b002", name: "R2", first: false, seatsLeft: 3, week: [{ weekday: 2, start: "13:00", end: "17:00" }] }] });
+  });
+  // Course, then the CoE intake and its first start date, then ONE click on Next: the Study details screen opens.
+  await choose(wizard.locator("#wizard-course"), `${courses[0].code} - ${courses[0].name}`);
+  const coe = wizard.getByTestId("intake-load").getByRole("radio", { name: /CoE intake/ });
+  await expect(coe).toBeVisible({ timeout: 30_000 });
+  if ((await coe.getAttribute("aria-checked")) !== "true") await coe.click();
+  await wizard.getByTestId("intake-start-option").first().locator("input").check();
+  const saves: string[] = [];
+  page.on("request", (r) => { if (r.url().includes("/rpc/portal_wizard_save")) saves.push(r.postData() ?? ""); });
+  // Clicked at once, while the start's class groups are still being read: the button shows it is working, a loader shows in its line,
+  // and the wizard moves on by itself once they arrive (no second click).
+  await wizard.getByTestId("wizard-next").click();
+  await expect(wizard.getByTestId("intake-settling")).toContainText("Checking the class times");
+  await expect(wizard.getByTestId("wizard-next")).toHaveAttribute("aria-busy", "true");
+  await expect(wizard.getByText(/Step \d+ of \d+ · Study details/)).toBeVisible({ timeout: 30_000 });
+  await expect(wizard.locator("#wizard-course")).toHaveCount(0);
+  // The course step's save carried the start picked and the PreReq run leading into it (read once it had arrived; the lab database has no
+  // PreReq batch, so it keeps only the start).
+  expect(saves.some((b) => b.includes(`"intake_join_date":"${join}"`) && b.includes(`"prereq_join_date":"${preStart}"`))).toBe(true);
+  await expect.poll(() => sql(`select coalesce(data->'values'->>'intake_join_date', '') from public.enrollment_applications where id = '${applicationId}'`)).toBe(join);
+});
+
 // ------------------------------------------------------------------ Email unique within a role (2026-11-12)
 const IN_USE = "This email is already in use. Please use a different email address.";
 const PUBLIC_IN_USE = "An account with this email already exists. Sign in or reset your password.";

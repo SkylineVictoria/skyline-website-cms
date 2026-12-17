@@ -774,7 +774,7 @@ export default function ApplicationWizard({ applicationId, agencyName, onFinish,
     // A step not needed (the visa step for a domestic or offshore student) is passed over in the direction of travel.
     if (skipStep(ALL_STEPS[next]) && next !== step) next = Math.max(0, Math.min(next + (next > step ? 1 : -1), LAST_STEP));
     pendingWizard.current = { ...pendingWizard.current, activeStep: ALL_STEPS[next]?.id, completedSteps: [...completedSteps.current] };
-    if (!(await persist())) return;
+    if (!(await persist())) { setAnswerSaveError(lastSaveError.current || "This step could not be saved. Try again."); return; }
     // NEXT-SWITCH: the draft is saved; a tab on an older release loads the latest one on the next screen (address and step kept).
     try { window.localStorage.setItem(wizardStepKey(applicationId), String(next)); } catch { /* storage unavailable */ }
     if (await switchIfNewRelease()) return;
@@ -1347,7 +1347,8 @@ export default function ApplicationWizard({ applicationId, agencyName, onFinish,
     setAnswerSaveError("");
     try {
       await flushApplicationEdits(applicationId);
-      if (!(await persist())) return false;
+      // A draft save that was refused is said, never a silent stop (WIZARD-NEXT-ONCE).
+      if (!(await persist())) { setAnswerSaveError(lastSaveError.current || "These answers could not be saved. Try again."); return false; }
       await saveWizardDraft(applicationId, { values, ...patch });
       // AVETMISS-UI: copied to the student's AVETMISS tables when this user may write them (best effort; an agent's stays pending).
       if ((target.id === "identifier" || target.id === "language" || target.id === "personal") && studentIdRef.current) await syncApplicationAvetmiss(studentIdRef.current, values);
@@ -1361,6 +1362,33 @@ export default function ApplicationWizard({ applicationId, agencyName, onFinish,
     }
   };
 
+  // WIZARD-NEXT-ONCE (owner 2026-12-17: "one click on Next must always move on"): one click is kept until the step changes. The button
+  // stays in its loading state through the answers' save, the draft save and the release check; a click while the start's PreReq / class
+  // groups are still being read waits for them and then goes on by itself; a second click meanwhile changes nothing.
+  // rules-register: none UI only, no rule changed
+  const [intakeBusy, setIntakeBusy] = useState(false);
+  const [nextQueued, setNextQueued] = useState(false);
+  const [advancing, setAdvancing] = useState(false);
+  const advancingRef = useRef(false);
+  const runNext = async () => {
+    if (advancingRef.current) return;
+    advancingRef.current = true;
+    setAdvancing(true);
+    try { await nextFromQuestion(); } finally { advancingRef.current = false; setAdvancing(false); }
+  };
+  const clickNext = () => {
+    if (advancingRef.current || nextQueued) return;
+    if (question?.id === "course" && intakeBusy) { setNextQueued(true); return; }
+    void runNext();
+  };
+  useEffect(() => {
+    if (!nextQueued || intakeBusy) return;
+    setNextQueued(false);
+    void runNext();
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- runs once the start's data has settled (fresh answers in this render)
+  }, [nextQueued, intakeBusy]);
+  useEffect(() => { setNextQueued(false); setIntakeBusy(false); }, [step]);
+  const nextBusy = savingAnswers || advancing || nextQueued;
   const nextFromQuestion = async () => {
     if (!question || !(await saveAnswers(question))) return;
     // Submit: every AVETMISS value valid and nothing missing from the student record (summary with links otherwise).
@@ -1510,7 +1538,7 @@ export default function ApplicationWizard({ applicationId, agencyName, onFinish,
         <>
           {/* // rule-policy: technical point-to-missing 2026-12-08 owner (POINT-TO-MISSING): Next scrolls to the first empty required answer and says how many are needed; layout only, no configurable value. */}
           {neededHere ? <div className="mb-3" data-testid="wizard-needed"><WizardNotice tone="error">{neededHere === 1 ? "1 answer needed" : `${neededHere} answers needed`}: it is marked in red below.</WizardNotice></div> : null}
-          <form ref={questionFormRef} noValidate onSubmit={(event) => { event.preventDefault(); void nextFromQuestion(); }}>
+          <form ref={questionFormRef} noValidate onSubmit={(event) => { event.preventDefault(); clickNext(); }}>
             {finishScreen ? (
               <WizardFinishSteps question={question} answers={answers} errors={answerErrors} onChange={setAnswer} onAddress={pickAddress} summary={summary} version={hydrated} passportCountry={passportCountry} international={kind === "international"}
                 studentRole={role === "student"} onEdit={(id) => { const at = WIZARD_QUESTIONS.findIndex((item) => item.id === id); if (at >= 0) void goTo(DOC_STEPS + at); }}
@@ -1522,7 +1550,7 @@ export default function ApplicationWizard({ applicationId, agencyName, onFinish,
                 extraActions={studentLocked ? <RequestChangeButton applicationId={applicationId} onDone={() => void reloadHandoff()} label="Something your agent set is wrong? Request a change" /> : null} />
             ) : (
               <WizardQuestionStep shownStart={shownStart} question={question} answers={answers} errors={answerErrors} courseOptions={courseLabels} courseIdOf={courseIdOf} onChange={setAnswer}
-                onIntake={setIntake} onIntakesLoaded={intakesLoaded} intakeReload={intakeReload} applicationId={applicationId} onSave={saveForUsi}
+                onIntake={setIntake} onIntakesLoaded={intakesLoaded} onIntakeBusy={setIntakeBusy} intakeReload={intakeReload} applicationId={applicationId} onSave={saveForUsi}
                 onGoTo={(id) => { const at = WIZARD_QUESTIONS.findIndex((item) => item.id === id); if (at >= 0) void goTo(DOC_STEPS + at); }}
                 defaultLoad={studyLoad || (kind === "international" ? "coe" : undefined)}
                 onlyLoad={studyLoad || undefined} />
@@ -1673,8 +1701,8 @@ export default function ApplicationWizard({ applicationId, agencyName, onFinish,
               </button>
             ) : null}
             {question && !isLast ? (
-              <button type="button" onClick={() => void nextFromQuestion()} disabled={savingAnswers || avetmissPending} title={avetmissPending ? "Fix the answers marked in red first" : undefined} className={primaryClass}>
-                {savingAnswers ? <><i className="ri-loader-4-line animate-spin" aria-hidden="true" /> Saving&hellip;</> : <>Next <i className="ri-arrow-right-line" aria-hidden="true" /></>}
+              <button type="button" onClick={clickNext} disabled={nextBusy || avetmissPending} aria-busy={nextBusy} data-testid="wizard-next" title={avetmissPending ? "Fix the answers marked in red first" : undefined} className={primaryClass}>
+                {nextBusy ? <><i className="ri-loader-4-line animate-spin" aria-hidden="true" /> {nextQueued ? "Checking" : "Saving"}&hellip;</> : <>Next <i className="ri-arrow-right-line" aria-hidden="true" /></>}
               </button>
             ) : isLast && switchView ? (
               <p className="text-sm font-semibold text-foreground-700" data-testid="switch-view-submit">Waiting for the student to sign and submit</p>

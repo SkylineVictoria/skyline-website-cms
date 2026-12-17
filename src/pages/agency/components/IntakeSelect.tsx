@@ -126,8 +126,11 @@ const SHORT_DAY = ["", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
 const weekLine = (w: BatchChoice["week"]) => [...new Set(w.map((x) => x.weekday))].sort((a, b) => a - b)
   .map((d) => `${SHORT_DAY[d] ?? d} ${[...new Set(w.filter((x) => x.weekday === d).map((x) => `${x.start}–${x.end}`))].join(", ")}`).join(" · ");
 
-function BatchPick({ id, courseId, load, join, value, onPick, disabled }: { id: string; courseId: string; load: "coe" | "voe"; join: string; value: string; onPick: (id: string) => void; disabled?: boolean }) {
+function BatchPick({ id, courseId, load, join, value, onPick, disabled, onBusy }: { id: string; courseId: string; load: "coe" | "voe"; join: string; value: string; onPick: (id: string) => void; disabled?: boolean; onBusy?: (busy: boolean) => void }) {
   const [list, setList] = useState<BatchChoice[] | null>(null);
+  // WIZARD-NEXT-ONCE: the class groups of the start are still being read (Next waits for them).
+  useEffect(() => { onBusy?.(list === null); }, [list === null]); // eslint-disable-line react-hooks/exhaustive-deps -- report only the change
+  useEffect(() => () => onBusy?.(false), []); // eslint-disable-line react-hooks/exhaustive-deps -- unmounted: nothing to wait for
   useEffect(() => {
     let live = true;
     setList(null);
@@ -161,7 +164,7 @@ function BatchPick({ id, courseId, load, join, value, onPick, disabled }: { id: 
 interface PrereqRun { studyLoad: "coe" | "voe"; date: string; end: string; units: string; classesFrom: string }
 
 // rule-policy: technical prereq-auto 2026-12-11 owner (PREREQ-AUTO): the start date is asked; the PreReq run ending just before it is set from it; no configurable value.
-export default function IntakeSelect({ id, courseId, value, onChange, onLoaded, error, disabled, className, canAdd = false, onAdd, reloadToken = 0, defaultLoad, onlyLoad, prereqValue, onPrereq, batchValue = "", onBatch }: {
+export default function IntakeSelect({ id, courseId, value, onChange, onLoaded, error, disabled, className, canAdd = false, onAdd, reloadToken = 0, defaultLoad, onlyLoad, prereqValue, onPrereq, batchValue = "", onBatch, onBusy }: {
   id: string; courseId: string | null; value: string; onChange: (intake: OpenIntake | null) => void;
   onLoaded?: (intakes: OpenIntake[]) => void; error?: string; disabled?: boolean; className: string;
   canAdd?: boolean; onAdd?: () => void; reloadToken?: number;
@@ -173,16 +176,20 @@ export default function IntakeSelect({ id, courseId, value, onChange, onLoaded, 
   prereqValue?: string; onPrereq?: (date: string) => void;
   /** BATCH-FULL-PREREQ-HOLD 3: the Regular batch picked ("" for none) and its setter; asked only when more than one runs from the start. */
   batchValue?: string; onBatch?: (batchId: string) => void;
+  /** WIZARD-NEXT-ONCE: true while the start's dependent data (intakes, PreReq runs, class groups) is still being read. */
+  onBusy?: (busy: boolean) => void;
 }) {
   const [prereqRuns, setPrereqRuns] = useState<PrereqRun[]>([]);
+  const [runsFor, setRunsFor] = useState<string | null>(null);
   useEffect(() => {
-    if (!courseId || !onPrereq) { setPrereqRuns([]); return; }
+    if (!courseId || !onPrereq) { setPrereqRuns([]); setRunsFor(courseId); return; }
     let live = true;
     // rule-policy: technical student-place-screens 2026-12-16 owner (STUDENT-PLACE): the same start list staff place from; no configurable value.
     void supabase.rpc("student_start_options", { p_course: courseId }).then(({ data, error: e }) => {
       if (!live) return;
       const list = e ? [] : ((data ?? []) as { side: "coe" | "voe"; date: string; prereq: boolean; prereqEnd: string | null; prereqUnits: string | null; classesFrom: string }[]);
       setPrereqRuns(list.filter((x) => x.prereq && x.prereqEnd).map((x) => ({ studyLoad: x.side, date: x.date, end: x.prereqEnd as string, units: x.prereqUnits ?? "", classesFrom: x.classesFrom })));
+      setRunsFor(courseId);
     });
     return () => { live = false; };
     // eslint-disable-next-line react-hooks/exhaustive-deps -- only when the course changes
@@ -237,14 +244,15 @@ export default function IntakeSelect({ id, courseId, value, onChange, onLoaded, 
   const afterPre = (i: OpenIntake) => runs.length === 0 || Boolean(fitFor(i));
   // PREREQ-START-SHOWN: which Regular starts have a Regular batch running from them (course_batch_choices); the others show their PreReq start.
   const [withBatch, setWithBatch] = useState<Record<string, boolean>>({});
+  const [withBatchFor, setWithBatchFor] = useState("");
   const joinsKey = load && courseId && runs.length ? [...new Set(intakes.filter((i) => i.studyLoad === load).map((i) => i.joinDate ?? i.startDate).filter(Boolean))].sort().join(",") : "";
   useEffect(() => {
-    if (!joinsKey || !courseId || !load) { setWithBatch({}); return; }
+    if (!joinsKey || !courseId || !load) { setWithBatch({}); setWithBatchFor(""); return; }
     let live = true;
     const joins = joinsKey.split(",");
     void Promise.all(joins.map((j) => supabase.rpc("course_batch_choices", { p_course: courseId, p_load: load, p_join: j })
       .then(({ data, error: e }) => [j, !e && Array.isArray(data) && data.length > 0] as const)))
-      .then((pairs) => { if (live) setWithBatch(Object.fromEntries(pairs)); });
+      .then((pairs) => { if (live) { setWithBatch(Object.fromEntries(pairs)); setWithBatchFor(`${courseId}|${load}|${joinsKey}`); } });
     return () => { live = false; };
   }, [joinsKey, courseId, load]);
   const prereqStart = (i: OpenIntake) => { const j = i.joinDate ?? i.startDate; if (!j || withBatch[j] !== false) return null; return fitFor(i)?.date ?? null; };
@@ -256,6 +264,14 @@ export default function IntakeSelect({ id, courseId, value, onChange, onLoaded, 
     if (!fit) { onChange(null); onPrereq(""); } else if (fit.date !== prereqValue) onPrereq(fit.date);
     // eslint-disable-next-line react-hooks/exhaustive-deps -- only when the start, the runs or the saved PreReq change
   }, [selected ? keyOf(selected) : "", runs.length, prereqValue]);
+  // WIZARD-NEXT-ONCE (owner 2026-12-17: one click on Next always moves on): while the start's PreReq runs, its class groups or the
+  // intakes are still being read, the parent is told (its Next waits for them) and a small loader shows in a line kept for it.
+  const [batchBusy, setBatchBusy] = useState(false);
+  const runsLoading = Boolean(courseId && onPrereq) && runsFor !== courseId;
+  const withBatchLoading = Boolean(joinsKey) && withBatchFor !== `${courseId}|${load}|${joinsKey}`;
+  const busy = Boolean(courseId) && (loading || runsLoading || withBatchLoading || (Boolean(selected) && batchBusy));
+  useEffect(() => { onBusy?.(busy); }, [busy]); // eslint-disable-line react-hooks/exhaustive-deps -- report only the change
+  useEffect(() => () => onBusy?.(false), []); // eslint-disable-line react-hooks/exhaustive-deps -- unmounted: nothing to wait for
   const shown = (() => {
     if (fallbackOnly(intakes) || loadsOffered.length === 0) return intakes;
     if (!load) return [];
@@ -300,7 +316,10 @@ export default function IntakeSelect({ id, courseId, value, onChange, onLoaded, 
         })()}
         {addable ? <option value={ADD_INTAKE_VALUE} data-testid="intake-add-option">+ Add new intake…</option> : null}
       </SearchableSelect>}
-      {onBatch && courseId && calendarMode && selected && load && (selected.joinDate ?? selected.startDate) ? <BatchPick id={id} courseId={courseId} load={load} join={(selected.joinDate ?? selected.startDate) as string} value={batchValue} onPick={onBatch} disabled={disabled} /> : null}
+      {onBatch && courseId && calendarMode && selected && load && (selected.joinDate ?? selected.startDate) ? <BatchPick id={id} courseId={courseId} load={load} join={(selected.joinDate ?? selected.startDate) as string} value={batchValue} onPick={onBatch} onBusy={setBatchBusy} disabled={disabled} /> : null}
+      {courseId && calendarMode ? <p className="mt-1 flex h-4 items-center gap-1.5 text-xs text-foreground-500" aria-live="polite" data-testid="intake-settling">
+        {busy ? <><i className="ri-loader-4-line animate-spin" aria-hidden="true" /> Checking the class times for this start&hellip;</> : null}
+      </p> : null}
       <p id={`${id}-help`} className={`mt-1 text-xs ${none || state.failed ? "text-primary-700" : "text-foreground-500"}`} role={none || state.failed ? "alert" : undefined} data-testid="intake-help">
         {help}
         {none && addable ? <> <button type="button" onClick={onAdd} className="font-semibold text-primary-700 underline underline-offset-2" data-testid="intake-add-button">Add new intake</button></> : null}

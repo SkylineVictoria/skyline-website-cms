@@ -6,6 +6,24 @@ repeats of the same entry were kept once. New entries go at the top, under today
 
 ## 2026-12-17
 
+### INDUCTION-NO-INPROGRESS + PAYMENT-PLAN-CONFIRM (migration 20261217270000 committed, NOT applied hosted; frontend committed, not pushed)
+- Cause (SLIT-2026-0291, hosted rows): the induction started a Tentative Qualification only when its start had come (the later of the
+  course start and the induction day: 25 Jan 2027); otherwise the daily qualification-daily job started it on that date, and the batch
+  is only given at the start. The induction also made the payment plan from the offer and activated it at once ("Your payment plan" email).
+- Owner decision: the induction puts every Tentative Qualification In Progress at once with its batch (qualification_start_due: inducted =
+  start, batch required); the official start date stays the course start on the CoE / VoE (qualification_start_on no longer uses the
+  induction day); a Qualification that cannot start fails the induction with the reason (no INDUCTION-PLACEMENT task any more).
+  qualification-daily no longer starts Qualifications (keeps the PRISMS no-show tasks and the resume checks).
+- PAYMENT-PLAN-CONFIRM: induction makes the plan as a draft (payment_plan_induction_draft, source induction, logged with its rows) and does
+  not activate it; the Payments tab shows "Plan awaiting confirmation" with Confirm plan (activation: the one email; logs confirmedBy and
+  the rows at induction vs confirmed); drafts hidden in the student / agent portal; Finance › Payments › Balances: Show "Plans to confirm"
+  + badge. Setting finance.induction_requires_plan reworded (value kept).
+- Checks: lab compile (rolled back), type-check, lint, build, offline 14/14, AVETMISS, business rules OK. NOT RUN (owner: implement only):
+  SQL suites, e2e, hosted probe. Suites to update before release: qualification_brief PLACEMENT / ONLINE start-date cases, student_payments
+  induction plan cases.
+- Rules register: added "Completing the induction puts the Qualification In Progress straight away, with its batch" (INDUCTION-NO-INPROGRESS)
+  and "The payment plan made at induction waits for an Admin to confirm it" (PAYMENT-PLAN-CONFIRM); changed INDUCTION-SIGN-COMPLETES's why.
+
 ### PREREQ-WITHDRAWN + UNIT-STATUS-BY-STAGE + UNIT-STATUS-WITH-DATES (released 2026-12-17: migration 20261217270000 applied hosted with its history row, commit 2419f7f8; frontend)
 - Owner "Fix the PreReq withdrawal too" / "based on status of unit allow to change". Cause: withdrawing a PreReq unit (40 / 41 / 42) releases its PreReq run, but prereq_chain_problem still counted the unit as "to do", so the save was refused ("... is in <PreReq batch> with no PreReq unit placed ...").
 - Fix (migration 20261217270000_prereq_withdrawn.sql, md5-guarded): a PreReq unit the student is withdrawn from (40 / 41 / 42) is not "to do", so the withdrawal saves and the student stays in their batches. New trigger prereq_unwithdraw_guard: taking a withdrawal off while no PreReq run is placed is refused with the way out ("Place the student again first (Place student) ... Then change this status"); student_place lays the run and the Regular units again (checked in the lab), then the change saves.

@@ -245,8 +245,8 @@ export type InstalmentView = "all" | "overdue" | "due_week" | "unpaid" | "paid" 
 export const financeInstalments = (filter: { view: InstalmentView; from?: string; to?: string; q?: string; sort?: string; dir?: "asc" | "desc"; limit?: number; offset?: number }) =>
   call<FinanceInstalments>("finance_plan_instalments", { p_data: filter });
 export interface StudentBalanceRow { studentId: string; studentName: string; studentNumber: string | null; plans: number; totalPayableCents: number; paidCents: number;
-  balanceCents: number; overdueCents: number; nextDue: string | null }
-export const financeBalances = (filter: { q?: string; sort?: string }) => call<StudentBalanceRow[]>("finance_student_balances", { p_data: filter });
+  balanceCents: number; overdueCents: number; nextDue: string | null; /** PAYMENT-PLAN-CONFIRM: draft plans waiting for the Admin's Confirm plan */ plansToConfirm?: number }
+export const financeBalances = (filter: { q?: string; sort?: string; filter?: "to_confirm" }) => call<StudentBalanceRow[]>("finance_student_balances", { p_data: filter });
 
 // ---------------------------------------------------------------- documents
 export interface InvoiceDocument {

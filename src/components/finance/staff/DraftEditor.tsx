@@ -5,6 +5,8 @@
 // Custom), the totals against the LOO tuition under the table: a difference or a row problem blocks Save and Activate.
 // PLAN-QUAL-END (owner 2026-12-10, chart 05A): a draft whose last instalment is due after the Qualification end is not activated by the Admin:
 // "Ask for approval" sends it (Finance › Approvals) and the approval activates it, for the schedule that was asked.
+// PAYMENT-PLAN-CONFIRM (owner 2026-12-17): induction makes the plan as a draft; for an In Progress Qualification it shows as "Plan awaiting
+// confirmation" and Activate is "Confirm plan" (only then the student gets the one email with the plan).
 // OFFER-TUITION (owner 2026-12-14): the draft is made at the signed offer's tuition (the last instalments cut first; $0 rows removed with
 // "Remove $0 instalments"); a draft whose total differs from the offer's tuition is activated only after the CEO approves it.
 import { useMemo, useState } from "react";
@@ -17,8 +19,9 @@ import { blankRow, byDate, nextMonth, rowFrom, toInput, type Row } from "./rows"
 import { usePlanCalc } from "./usePlanCalc";
 import { day, errorText, money, today, when, type Can } from "./format";
 
-export default function DraftEditor({ plan, templates, can, onChanged }: {
-  plan: StaffPlan; templates: LibraryPlanOption[]; can: Can; onChanged: (message: string) => void;
+// rule-policy: technical payment-plan-confirm 2026-12-17 owner (PAYMENT-PLAN-CONFIRM): fixed rule in fixedRules.ts; no configurable value.
+export default function DraftEditor({ plan, templates, can, onChanged, awaitingConfirmation = false }: {
+  plan: StaffPlan; templates: LibraryPlanOption[]; can: Can; onChanged: (message: string) => void; awaitingConfirmation?: boolean;
 }) {
   const initial = useMemo(() => byDate(plan.instalments.filter((i) => i.kind === "tuition").map(rowFrom)), [plan]);
   const [rows, setRows] = useState<Row[]>(initial);
@@ -57,7 +60,7 @@ export default function DraftEditor({ plan, templates, can, onChanged }: {
 
   return <div className="space-y-3 rounded-lg border border-primary-200 bg-primary-50/30 p-3" data-testid="payments-draft-editor">
     <div className="flex flex-wrap items-center justify-between gap-2">
-      <p className="text-sm font-semibold text-foreground-900">Draft plan · {plan.planName}{plan.templateVersion ? ` (library v${plan.templateVersion})` : ""}{dirty ? " · not saved" : ""}</p>
+      <p className="text-sm font-semibold text-foreground-900" data-testid={awaitingConfirmation ? "payments-plan-to-confirm" : undefined}>{awaitingConfirmation ? "Plan awaiting confirmation" : "Draft plan"} · {plan.planName}{plan.templateVersion ? ` (library v${plan.templateVersion})` : ""}{dirty ? " · not saved" : ""}</p>
       {editable && templates.length > 1 ? <div className="flex items-center gap-2">
         <Select value={templateId} onChange={(e) => setTemplateId(e.target.value)} className="min-w-[14rem]" aria-label="Another library plan">
           <option value="">Use another library plan…</option>
@@ -66,6 +69,8 @@ export default function DraftEditor({ plan, templates, can, onChanged }: {
         <Button size="sm" variant="outline" disabled={!templateId || Boolean(busy)} onClick={() => void run("template", () => draftPlan(plan.enrolmentId, templateId), "The draft now has that library plan's rows.")}>Load its rows</Button>
       </div> : null}
     </div>
+    {awaitingConfirmation ? <p className="rounded-md border border-amber-300 bg-amber-50 p-2 text-sm text-amber-900">
+      Made at induction from the Letter of Offer's plan. Nothing has been sent to the student yet: check it, change it if needed, then Confirm plan sends them one email with the plan.</p> : null}
     <PlanCalcBar {...calc.bar} readOnly={!editable || Boolean(busy)} summary={scheduleSummary(rows)}
       calculatedCount={rows.filter((r) => !r.excluded).length} />
     <PlanRowsEditor rows={rows} onChange={edit} totalCents={loo} totalLabel="Tuition (Letter of Offer)" checks={checks} differenceBlocks issue="edit" waive
@@ -83,8 +88,9 @@ export default function DraftEditor({ plan, templates, can, onChanged }: {
     {editable ? <div className="flex flex-wrap gap-2">
       <Button onClick={() => void run("save", () => saveDraft(plan.id, toInput(rows, true), coe ? upfront : undefined), "Draft saved.")} disabled={Boolean(saveWhy) || Boolean(busy)}
         title={saveWhy ?? undefined} data-testid="payments-draft-save">{busy === "save" ? "Saving…" : "Save draft"}</Button>
-      <Button variant="secondary" icon="ri-checkbox-circle-line" onClick={() => void run("activate", () => activatePlan(plan.id), "Plan activated: the student is told and the due invoices are issued.")}
-        disabled={Boolean(activateWhy) || Boolean(busy)} data-testid="payments-activate" title={activateWhy ?? undefined}>{busy === "activate" ? "Activating…" : "Activate plan"}</Button>
+      {/* // rule-policy: technical payment-plan-confirm 2026-12-17 owner (PAYMENT-PLAN-CONFIRM): fixed rule in fixedRules.ts; no configurable value. */}
+      <Button variant="secondary" icon="ri-checkbox-circle-line" onClick={() => void run("activate", () => activatePlan(plan.id), awaitingConfirmation ? "Plan confirmed: the student is emailed the plan and the due invoices are issued." : "Plan activated: the student is told and the due invoices are issued.")}
+        disabled={Boolean(activateWhy) || Boolean(busy)} data-testid="payments-activate" title={activateWhy ?? undefined}>{busy === "activate" ? (awaitingConfirmation ? "Confirming…" : "Activating…") : awaitingConfirmation ? "Confirm plan" : "Activate plan"}</Button>
       {needsRto ? <Button variant="outline" icon="ri-shield-check-line" onClick={() => void run("ask", () => requestActivation(plan.id), `Sent to ${approver}: the approval activates the plan.`)}
         disabled={Boolean(askWhy) || Boolean(busy)} title={askWhy ?? undefined} data-testid="payments-ask-rto">{busy === "ask" ? "Sending…" : "Ask for approval"}</Button> : null}
       <Button variant="ghost" onClick={() => setDiscarding(true)} disabled={Boolean(busy)}>Discard draft</Button>

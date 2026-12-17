@@ -72,26 +72,31 @@ export function InstalmentsView() {
 
 export function BalancesView() {
   const [search, setSearch] = useState(""); const q = useDebounced(search); const [sort, setSort] = useState("balance");
+  // PAYMENT-PLAN-CONFIRM (owner 2026-12-17): "Plans to confirm" lists the students whose plan, made at induction, waits for the Admin's Confirm plan.
+  const [show, setShow] = useState<"" | "to_confirm">("");
   const [rows, setRows] = useState<StudentBalanceRow[] | null>(null); const [error, setError] = useState("");
   useEffect(() => {
     let live = true;
-    financeBalances({ q: q || undefined, sort }).then((d) => { if (live) { setRows(d ?? []); setError(""); } }).catch((e) => { if (live) setError(e instanceof Error ? e.message : "Balances could not be loaded."); });
+    financeBalances({ q: q || undefined, sort, filter: show || undefined }).then((d) => { if (live) { setRows(d ?? []); setError(""); } }).catch((e) => { if (live) setError(e instanceof Error ? e.message : "Balances could not be loaded."); });
     return () => { live = false; };
-  }, [q, sort]);
+  }, [q, sort, show]);
   return <div className="space-y-4" data-testid="finance-balances">
     <div className="flex flex-wrap items-end gap-3 rounded-lg border border-background-300 bg-background-50 p-3">
       <Field label="Search"><TextInput value={search} placeholder="Student or ID" onChange={(e) => setSearch(e.target.value)} /></Field>
       <Field label="Sort by"><Select value={sort} onChange={(e) => setSort(e.target.value)}><option value="balance">Balance (highest first)</option><option value="overdue">Overdue (highest first)</option>
         <option value="student">Student</option><option value="next_due">Next due</option></Select></Field>
+      <Field label="Show"><Select value={show} onChange={(e) => setShow(e.target.value as "" | "to_confirm")} data-testid="balances-show">
+        <option value="">All students</option><option value="to_confirm">Plans to confirm</option></Select></Field>
     </div>
     {error ? <p role="alert" className="rounded border border-red-300 p-3 text-red-700">{error}</p> : null}
-    {!rows ? <LoadingState label="Loading balances…" /> : rows.length === 0 ? <p className="rounded-lg border border-background-300 p-4 text-sm text-foreground-600">No student payment plans yet.</p>
+    {!rows ? <LoadingState label="Loading balances…" /> : rows.length === 0 ? <p className="rounded-lg border border-background-300 p-4 text-sm text-foreground-600">{show ? "No plans waiting for confirmation." : "No student payment plans yet."}</p>
       : <div className="overflow-x-auto rounded-lg border border-background-300"><table className="w-full text-sm">
         <thead className="bg-background-100 text-left text-xs uppercase text-foreground-600"><tr><th className="py-2 pr-3">Student</th><th className="pr-3 text-right">Total payable</th>
           <th className="pr-3 text-right">Paid</th><th className="pr-3 text-right">Balance</th><th className="pr-3 text-right">Overdue</th><th className="pr-3">Next due</th></tr></thead>
         <tbody>{rows.map((r) => <tr key={r.studentId} className="border-t border-background-200">
           <td className="py-2 pr-3"><Link className="font-semibold text-primary-700 hover:underline" to={studentLink(r.studentId)}>{r.studentName}</Link>
-            <span className="block text-xs text-foreground-500">{[r.studentNumber, r.plans > 1 ? `${r.plans} plans` : ""].filter(Boolean).join(" · ")}</span></td>
+            <span className="block text-xs text-foreground-500">{[r.studentNumber, r.plans > 1 ? `${r.plans} plans` : ""].filter(Boolean).join(" · ")}</span>
+            {r.plansToConfirm ? <Badge tone="warn">Plan to confirm</Badge> : null}</td>
           <td className="pr-3 text-right">{money(r.totalPayableCents)}</td><td className="pr-3 text-right">{money(r.paidCents)}</td>
           <td className="pr-3 text-right font-semibold">{money(r.balanceCents)}</td><td className={`pr-3 text-right ${r.overdueCents ? "font-semibold text-red-700" : ""}`}>{r.overdueCents ? money(r.overdueCents) : "—"}</td>
           <td className="pr-3">{day(r.nextDue)}</td></tr>)}</tbody></table></div>}

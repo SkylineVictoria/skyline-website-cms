@@ -101,7 +101,8 @@ export default function QualificationCard({ q, studentId, can, feeTypes, invoice
         <p className="text-xs text-foreground-500">Applied to the earliest instalments when the plan is activated.</p></div> : null}
     </> : plan.status === "draft" ? <>
       <PlanChecksPanel checks={plan.checks} loo={loo} />
-      {can.editDraft ? <DraftEditor key={draftKey} plan={plan} templates={q.templates} can={can} onChanged={done} /> : null}
+      {/* // rule-policy: technical payment-plan-confirm 2026-12-17 owner (PAYMENT-PLAN-CONFIRM): fixed rule in fixedRules.ts; no configurable value. */}
+      {can.editDraft ? <DraftEditor key={draftKey} plan={plan} templates={q.templates} can={can} onChanged={done} awaitingConfirmation={q.status === "active"} /> : null}
       {can.editDraft && !can.note ? null : <details className="rounded-lg border border-background-200 p-2 text-sm" open={!can.editDraft}>
         <summary className="cursor-pointer font-semibold text-foreground-900">{can.editDraft ? "Instalment notes (staff only)" : "Draft instalments"}</summary>
         <div className="mt-2"><InstalmentTable plan={plan} busy={busy} canRemind={false} canNote={can.note} onPdf={() => undefined} onEmail={() => undefined} onRemind={() => undefined}

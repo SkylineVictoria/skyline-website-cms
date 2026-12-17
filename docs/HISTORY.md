@@ -6,10 +6,10 @@ repeats of the same entry were kept once. New entries go at the top, under today
 
 ## 2026-12-17
 
-### INDUCTION-SIGN-NOT-JOINED (migration 20261217280000 applied hosted with its history row; frontend)
+### INDUCTION-SIGN-NOT-JOINED (migration 20261217290000 applied hosted with its history row; frontend)
 - Owner report: SLIT-2026-0291 was added to the running "17 Dec · Evening induction", opened the induction from the portal banner, went
   through the 6 steps, and Sign failed with the generic error; the session showed him under "Not joined yet".
-- Causes (hosted logs): (1) at 12:18:24 UTC induction_submit waited on rows held by my rolled-back hosted probe of 20261217270000
+- Causes (hosted logs): (1) at 12:18:24 UTC induction_submit waited on rows held by my rolled-back hosted probe of 20261217280000 (then numbered 270000)
   (it inducted him inside its transaction for ~94 s) and was cancelled ("canceling statement due to lock timeout"); the app showed
   FRIENDLY_ERROR. (2) Underneath: his tab still held the signing pass of his earlier session today (its row removed by the owner-requested
   reset), so the card trusted it, never auto-joined him to the evening session, and the server would have refused the stale pass.
@@ -23,7 +23,7 @@ repeats of the same entry were kept once. New entries go at the top, under today
   NOT RUN (owner: no testing): SQL suites, e2e, Chrome.
 - Rules register: added "A student added to a running induction session needs no QR code or session code" (INDUCTION-SIGN-NOT-JOINED).
 
-### INDUCTION-NO-INPROGRESS + PAYMENT-PLAN-CONFIRM (migration 20261217270000 applied hosted with its history row; frontend)
+### INDUCTION-NO-INPROGRESS + PAYMENT-PLAN-CONFIRM (migration 20261217280000 applied hosted with its history row; frontend)
 - Cause (SLIT-2026-0291, hosted rows): the induction started a Tentative Qualification only when its start had come (the later of the
   course start and the induction day: 25 Jan 2027); otherwise the daily qualification-daily job started it on that date, and the batch
   is only given at the start. The induction also made the payment plan from the offer and activated it at once ("Your payment plan" email).

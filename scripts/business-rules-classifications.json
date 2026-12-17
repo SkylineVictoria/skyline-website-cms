@@ -12878,5 +12878,13 @@
       "6686859a6331715f5c8da04f11ffebc3fc091511f9246ab77c19177a7209e7b8",
       "af8183d7733f5df120a563483ebd6fedf6b6bae200f4496db1f719b9b6c56f9e"
     ]
+  },
+  {
+    "type": "technical",
+    "id": "empty-batch-off-sweep",
+    "reason": "EMPTY-BATCH-OFF (owner 2026-12-17): the one-off sweep that switches off Regular / PreReq batches on without a student; uses batch_off_when_empty, no configurable value.",
+    "fingerprints": [
+      "45fe937f4b41b9bebdfabf5e860064fa028d8de4c5c7c32ad6d6a5e43d4aa5f3"
+    ]
   }
 ]

@@ -266,6 +266,12 @@ select pg_temp.as_postgres();
 insert into public.enrollment_students(id, agency_id, full_name, email, residency_status, details) values
  ('e8000000-0000-0000-0000-000000000015', 'c8000000-0000-0000-0000-000000000001', 'Zz Brief Five', 'qb.student5@example.test', 'permanent_resident',
   '{"usi_number": "ABCDE12345"}'); -- USI-VERIFIED-PLACEMENT: a verified USI (below), so the CoE check reaches the residency rule
+-- INDUCTION-NO-QUALIFICATION (2026-12-17): the VoE makes the Qualification in the same step (or is refused), so this student has full AVETMISS details
+update public.enrollment_students set sex_code = 'F', birth_country_code = '7103', home_language_code = '1201', indigenous_status_code = '4', school_level_code = '12',
+  school_level_year = '2017', at_school_flag = 'N', labour_force_code = '01', disability_flag = 'N', prior_education_flag = 'N',
+  details = details || jsonb_build_object('first_name', 'Zz', 'last_name', 'Five')
+    || '{"dob": "2000-01-01", "au_street": "1 Test St", "au_suburb": "Melbourne", "au_zip": "3000", "au_state": "VIC"}'::jsonb
+ where id = 'e8000000-0000-0000-0000-000000000015';
 set local session_replication_role = replica;
 insert into public.enrollment_applications(id, agency_id, student_id, student_name, student_email, status, data, reference) values
  ('b8000000-0000-0000-0000-000000000005', 'c8000000-0000-0000-0000-000000000001', 'e8000000-0000-0000-0000-000000000015', 'Zz Brief Five', 'qb.student5@example.test', 'offer_accepted', '{"values":{"study_reason":"12"}}', 'ZZ-QB-5');
@@ -678,10 +684,12 @@ select is((select status from public.intake_enrolments where application_id = 'b
   'TEST-USI the TEST student is placed without a verified USI');
 select is((select detail ->> 'note' from public.portal_audit_log where action = 'usi_test_exempt' and target_id = 'e8000000-0000-0000-0000-000000000017'),
   'TEST student, USI test environment not configured', 'TEST-USI the placement is logged');
-update public.enrollment_applications set status = 'enrolled' where id = 'b8000000-0000-0000-0000-000000000008';
+-- INDUCTION-NO-QUALIFICATION (owner 2026-12-17): its CoE is issued, so the step that cannot make the Qualification is refused with the
+-- reason (before: it went through with a Place student manually task)
+select ok(pg_temp.probe($$update public.enrollment_applications set status = 'enrolled' where id = 'b8000000-0000-0000-0000-000000000008'$$)
+  like 'refused: The CoE / VoE was not issued: the student''s Qualification in QB101 could not be made:%a USI verified with the USI Registry%',
+  'TEST-USI ...the refusal (a USI verified with the USI Registry) stops the step, with the reason');
 select is((select count(*)::int from public.intake_enrolments where application_id = 'b8000000-0000-0000-0000-000000000008'), 0, 'TEST-USI a real student is not placed without a verified USI');
-select ok(exists (select 1 from public.qualification_tasks where application_id = 'b8000000-0000-0000-0000-000000000008' and kind = 'place_manually'
-  and detail like '%a USI verified with the USI Registry%'), 'TEST-USI ...the refusal (a USI verified with the USI Registry) is a Place student manually task');
 
 -- INDUCTION-PLACEMENT (owner 2026-12-09, 20261209010000): a signed induction is never lost to a placement problem. The signed form,
 -- its PDF and the induction are recorded; the Qualification stays Tentative, the application Awaiting induction, staff get the task

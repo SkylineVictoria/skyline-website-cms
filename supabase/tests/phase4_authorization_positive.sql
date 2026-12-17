@@ -744,6 +744,13 @@ insert into public.enrollment_applications(id,agency_id,assigned_agent_id,status
  ('43000000-0000-0000-0000-000000000064','13000000-0000-0000-0000-000000000001','23000000-0000-0000-0000-000000000031','draft','{}','');
 -- fixture only: inserted as draft, then given the status the test needs (submit / enrolment guards need full AVETMISS, signing and offer records since 20261126124153; paused for these rows)
 set local session_replication_role = replica; update public.enrollment_applications set status = case id::text when '43000000-0000-0000-0000-000000000060' then 'offer_accepted' when '43000000-0000-0000-0000-000000000061' then 'offer_accepted' when '43000000-0000-0000-0000-000000000062' then 'submitted' when '43000000-0000-0000-0000-000000000063' then 'coe_issued' when '43000000-0000-0000-0000-000000000064' then 'offer_accepted' end where id::text in ('43000000-0000-0000-0000-000000000060','43000000-0000-0000-0000-000000000061','43000000-0000-0000-0000-000000000062','43000000-0000-0000-0000-000000000063','43000000-0000-0000-0000-000000000064'); set local session_replication_role = origin;
+-- INDUCTION-NO-QUALIFICATION (2026-12-17): issuing a CoE makes the Qualification or fails. This suite tests access and the issue events,
+-- not placement (qualification / qualification_brief do): application 60 is on course 'positive' and already has its Tentative Qualification.
+set local session_replication_role = replica;
+insert into public.course_intakes(id, course_id, start_date) values ('43000000-0000-0000-0000-0000000000a0', 'positive', current_date + 30);
+insert into public.enrollment_application_courses(application_id, course_id, course_code, course_title, intake_id) values ('43000000-0000-0000-0000-000000000060', 'positive', 'POS', 'Positive', '43000000-0000-0000-0000-0000000000a0');
+insert into public.intake_enrolments(intake_id, course_id, student_id, application_id, enrolment_type, status, enrolled_on) values ('43000000-0000-0000-0000-0000000000a0', 'positive', '23000000-0000-0000-0000-000000000030', '43000000-0000-0000-0000-000000000060', 'CoE', 'tentative', current_date + 30);
+set local session_replication_role = origin;
 set local role authenticated;
 set local request.jwt.claim.sub='33000000-0000-0000-0000-000000000002';
 select set_config('p0807.r1',public.portal_registration_create('43000000-0000-0000-0000-000000000060')::text,true);

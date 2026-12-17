@@ -6,6 +6,25 @@ repeats of the same entry were kept once. New entries go at the top, under today
 
 ## 2026-12-17
 
+### ONE-SUBMIT-EMAIL (released: migration 20261217160000 applied to hosted with history row, hosted 1128 = repo)
+- Owner: opening the invitation, signing and submitting is ONE step for the student, so ONE email per recipient (SLIT-2026-0291 sent
+  one recipient four emails in 36 s, six in all). Before insert on notification_deliveries (skyline_private.notification_one_submit_email):
+  handoff_accepted is never emailed (row kept as suppressed in_portal_only; the history keeps the opening); when the student signs and
+  submits in one transaction, handoff_signed is suppressed (sent_with_submission) and each address gets one "Signed and submitted:
+  <student> (<ref>)" email from the new editable system template application_signed_submitted (Communication templates); a second
+  copy for the same address is kept as suppressed duplicate_in_submission. Under-18 guardian flow, offer emails and the student's
+  receipt unchanged; no scheduled job.
+- 95f7f1e1 (the migration as 20261217140000, committed locally only, NOT applied) reached main early with the batches session's push
+  (f014de4c / 1fd0bb94, made in the same working folder). It was renamed (git mv) to 20261217160000, after hosted's newest
+  20261217150000 (no overlap: that one does not touch notification_deliveries), before anything was applied.
+- Checks: fresh lab replay 1128 migrations; application_student_signs 301/304 (only the known 186 / 209 / 256+2 Switch view cases; new
+  case "sign and submit: one email per recipient" passes), acm 345/345, student_payments 526/526, phase4 1085/1085, avetmiss_* PASS.
+  Hosted rolled-back probe on a ZZ application: accepted suppressed, signed suppressed, agent and staff one "Signed and submitted"
+  each, agent's second copy suppressed; nothing kept. Then applied with history row.
+- Lab note for the batches session: 20261217100000 / 110000 stop a fresh lab replay (md5 guards over hosted CRLF bodies, the lab is LF),
+  and continuous_enrolment.sql calls batch_change_student(uuid,uuid,uuid,text), no longer present: CI lab runs will fail there.
+- Rules register: fixedRules.ts "One email is sent when a student signs and submits their application" (ONE-SUBMIT-EMAIL, added in 95f7f1e1).
+
 ### WEEK-HOLDS + NEW-BATCH-WITH-STUDENT (released: migration 20261217150000 applied to hosted with history row, hosted 1127; repo 1128 because ONE-SUBMIT-EMAIL 20261217140000 is not applied yet)
 - Owner on the Move week grid: "prereq batch already took the timing still allowing me to book with next it shouldnt allow". An active batch (holding resources) now keeps the room and trainer of its weekly class times (batch_week_times) every week: new batch_week_hold_reason; course_slot_check shows them busy ("Taken every Mon 17:00–21:00 by P2 (PreReq)"); batch_week_set refuses them (23514). A batch never blocks itself; an inactive batch holds nothing.
 - Owner on New batch ("An intake is made only with an Active or Deferred student" refusal): "allow to transfer student to here", "or assign new student also here". New batch asks who moves in (students of the other batches of the same kind, course and side) with a reason, and saves with the new batch_make_with_student (one transaction: make the batch, lay only the student's own PreReq run, book its week, batch_change_student). "Place a new student instead" opens Place student.

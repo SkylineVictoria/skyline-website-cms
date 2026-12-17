@@ -6,6 +6,21 @@ repeats of the same entry were kept once. New entries go at the top, under today
 
 ## 2026-12-17
 
+### WIZARD-NEXT-ONCE (frontend only): one click on Next on the course step always moves on
+- Owner: after picking an intake the first Next "does nothing or flashes" and needs more clicks. Cause (code + hosted API logs: two Next checks
+  68 ms apart, and three refused saves on three clicks with no message): after the answers' save the button went back to an idle "Next"
+  while the click still waited on the draft save and, on production only, the new-release check (the lab has no release check, so it
+  could not show the stall); a start picked before its PreReq runs / class groups loaded was saved without them; a refused draft save
+  stopped Next silently.
+- Fix (ApplicationWizard, IntakeSelect, WizardQuestionStep): the click is kept until the step changes (button "Saving…" / "Checking…",
+  repeat clicks ignored); on the course step a click while the start's PreReq runs, class groups or intakes are still being read waits
+  and goes on by itself with the settled values; a loader line under the start calendar ("Checking the class times for this start…",
+  height kept, no jump); a refused save shows its message. The staff drawer's intake field (WorkspaceIntakeField) has no Next and is unchanged.
+- Checks: type-check, lint, build, 14 offline test:* PASS; lab e2e regression "WIZARD-NEXT-ONCE: pick intake → single Next click → lands
+  on the next step" PASS (click during loading, one click, PreReq start sent with the start). INT-01 (regression.spec) fails before the
+  course step on this lab (its walk predates the residency question and the empty Personal details screen); not caused by this change.
+- rules-register: none UI only, no rule changed
+
 ### BATCH-STATUS-TWO + BATCH-STATUS-DROPDOWN (frontend) + EMPTY-BATCH-OFF (released with migration 20261217110000: P1 (PreReq) switched off, no batch on without a student)
 - Owner on the Cohorts table (P1 "Waiting for first student"): "it should be active/inactive only". The Simple view's batch status is the batch's own switch, Active or Inactive (cohorts-simple/batchUtil.ts statusOf); Move no longer shows a "Waiting for first student" badge. Then (BATCH-STATUS-DROPDOWN + EMPTY-BATCH-OFF, owner: "make it drop down while clicking active it must allow to setup time while transfering student ... when no student move status to inactive so when activating batch it must ask for student to be allocated"): the table's Status is a drop-down; Active on an inactive batch asks who moves in (students of the course's other batches of the same kind and side), then the Move drawer opens with this batch picked to set its class times, trainer and room and switch it on with the move; Inactive only for a batch without students (batch_set_active); the batch drawer's Edit no longer switches an empty batch on. Migration 20261217110000 also switches off the batches on with no student (hosted: P1 (PreReq) of AUR30620; rolled-back probe: P1 and R2 off with 0 booked, R1 / P2 unchanged).
 - Rules register: fixedRules.ts "A batch is Active only with a student in it" (BATCH-STATUS-TWO).

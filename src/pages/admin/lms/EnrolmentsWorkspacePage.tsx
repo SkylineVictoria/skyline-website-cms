@@ -2,6 +2,9 @@ import UnitWeekPlan from "@/pages/agency/qualification/UnitWeekPlan";
 import { useLiveLocation } from "@/router/recordDrawerCore";
 import LoadingState from "@/components/ui/LoadingState";
 import { avetmissOptions, useAvetmissCodes } from "@/lib/avetmissCodes";
+import UnitStatusDrawer from "@/pages/admin/components/cohorts-simple/UnitStatusDrawer";
+import { asksForDates, unitStageOf, unitStatusBlocked } from "@/pages/admin/components/cohorts-simple/unitStatusCodes";
+import { melbourneToday } from "@/pages/admin/components/cohorts-simple/batchUtil";
 import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useDataChanged } from "@/lib/liveData";
 import { officeUseForEnrolment, awaitingLabel, doneLabel, exceptionBadges, type OfficeUseRow, type UnitException } from "@/pages/admin/lib/officeUse";
@@ -913,6 +916,9 @@ function EnrolmentCalendar({ enrolmentId, cal, status, qualification, extra, onS
   }, [cal, student]);
   const { codes } = useAvetmissCodes();
   const [statusBusy, setStatusBusy] = useState("");
+  // UNIT-STATUS-WITH-DATES (owner 2026-12-17: "change status of unit with student which is not working"): a status the database refuses for
+  // missing activity dates opens the status drawer with the dates (the unit's planned ones) to check and save, instead of a message far above.
+  const [askDates, setAskDates] = useState<{ unitId: string; code: string } | null>(null);
   const saveStatus = async (unitId: string, code: string) => {
     const s = unitStatus[unitId]; if (!s?.intakeId || !studentId) return;
     setStatusBusy(unitId); setError("");
@@ -922,6 +928,7 @@ function EnrolmentCalendar({ enrolmentId, cal, status, qualification, extra, onS
       ? await supabase.rpc("unit_status_back_to_auto", { p_intake: s.intakeId, p_unit: unitId, p_student: studentId })
       : await supabase.rpc("avetmiss_unit_results_save", { p_rows: [{ intakeId: s.intakeId, unitId, studentId, outcome: code }] });
     setStatusBusy("");
+    if (e && code !== "__auto" && asksForDates(e.message)) { setAskDates({ unitId, code }); return; }
     if (e) { setError(e.message); return; }
     /* // rule-policy: technical enrolment-unit-status 2026-12-02 owner (ENROLMENT-UNIT-STATUS-EDIT): status drop-down; the database checks every change; no configurable value. */
     const { data } = await supabase.rpc("enrolment_unit_status", { p_enrolment: enrolmentId });
@@ -1065,6 +1072,11 @@ function EnrolmentCalendar({ enrolmentId, cal, status, qualification, extra, onS
     </td></tr>;
   };
   return <section className="mb-4 overflow-hidden rounded-lg border border-background-200" aria-label="Full calendar">
+    {askDates && studentId && unitStatus[askDates.unitId]?.intakeId ? (() => {
+      const u = cal.units.find((x) => x.unitId === askDates.unitId); const st = unitStatus[askDates.unitId];
+      return <UnitStatusDrawer datesAsked initialCode={askDates.code} onClose={() => setAskDates(null)}
+        target={{ intakeId: st.intakeId!, unitId: askDates.unitId, studentId, code: u?.code ?? askDates.unitId, name: u?.name ?? "", current: st.avetmiss, manual: !!st.manual, plannedStart: u?.start ?? null, plannedEnd: u?.end ?? null }}
+        onSaved={() => { setAskDates(null); void supabase.rpc("enrolment_unit_status", { p_enrolment: enrolmentId }).then(({ data }) => { if (data) setUnitStatus(data as typeof unitStatus); }); }} />; })() : null}
     <div className="space-y-2 border-b border-background-200 bg-background-100 px-3 py-2">
       <div className="flex flex-wrap items-center gap-2">
         <h3 className="text-sm font-semibold text-foreground-900">Progress</h3>
@@ -1119,10 +1131,13 @@ function EnrolmentCalendar({ enrolmentId, cal, status, qualification, extra, onS
               {unitStatus[u.unitId].manual ? <option value="__auto">↺ Back to automatic</option> : null}
               <option value="">No status yet</option>
               {/* // rule-policy: technical enrolment-unit-status 2026-12-02 owner (ENROLMENT-UNIT-STATUS-EDIT): status drop-down; the database checks every change; no configurable value. */}
-              {avetmissOptions(codes, "outcome", unitStatus[u.unitId].avetmiss).filter((c) => c.is_active).map((c) => <option key={c.code} value={c.code}>{statusText(c.code, c.label)}</option>)}
+              {/* UNIT-STATUS-BY-STAGE (owner 2026-12-17: "based on status of unit allow to change"): a status that doesn't fit the unit's stage is greyed out with the reason */}
+              {avetmissOptions(codes, "outcome", unitStatus[u.unitId].avetmiss).filter((c) => c.is_active).map((c) => { const why = c.code === unitStatus[u.unitId].avetmiss ? null : unitStatusBlocked(c.code, unitStageOf(u.start, u.end, melbourneToday()), u.start, u.end);
+                return <option key={c.code} value={c.code} disabled={!!why}>{statusText(c.code, c.label)}{why ? ` — ${why}` : ""}</option>; })}
               {avetmissOptions(codes, "outcome", unitStatus[u.unitId].avetmiss).some((c) => !c.is_active) ? <optgroup label="Deprecated">
                 {/* // rule-policy: technical unit-status-codes 2026-12-02 owner (UNIT-STATUS-CODES): display of the outcome list; the database checks every change; no configurable value. */}
-                {avetmissOptions(codes, "outcome", unitStatus[u.unitId].avetmiss).filter((c) => !c.is_active).map((c) => <option key={c.code} value={c.code}>{statusText(c.code, c.label)}</option>)}</optgroup> : null}
+                {avetmissOptions(codes, "outcome", unitStatus[u.unitId].avetmiss).filter((c) => !c.is_active).map((c) => { const why = c.code === unitStatus[u.unitId].avetmiss ? null : unitStatusBlocked(c.code, unitStageOf(u.start, u.end, melbourneToday()), u.start, u.end);
+                  return <option key={c.code} value={c.code} disabled={!!why}>{statusText(c.code, c.label)}{why ? ` — ${why}` : ""}</option>; })}</optgroup> : null}
             </select>}
             {/* // rule-policy: technical unit-status-auto 2026-12-02 owner (UNIT-STATUS-AUTO): Auto / Manual and Back to automatic; the database decides; no configurable value. */}
             {unitStatus[u.unitId]?.unitRow && !ro ? <span className={`mt-0.5 inline-block rounded px-1.5 text-[10px] font-semibold uppercase ${unitStatus[u.unitId].manual ? "bg-violet-100 text-violet-900" : "bg-background-100 text-foreground-600"}`}

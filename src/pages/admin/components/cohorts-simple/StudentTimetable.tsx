@@ -10,6 +10,7 @@ import { useDataChanged } from "@/lib/liveData";
 import type { BatchClass, BatchView } from "@/pages/admin/lms/BatchDrawer";
 import MoveStudentDrawer, { type TimelineUnit } from "./MoveStudentDrawer";
 import StudyTimeline from "./StudyTimeline";
+import UnitStatusList from "./UnitStatusList";
 import { KindTag, People, ResultCard, Skeleton, StatusPill } from "./batchKit";
 import { addDays, btnSoft, dayName, dayShort, hm, melbourneToday, refusal, statusOf, type Kind } from "./batchUtil";
 
@@ -104,6 +105,12 @@ export default function StudentTimetable({ enrolmentId, name, canMove, onClose, 
         <section className="space-y-2">
           <h3 className="font-semibold text-foreground-900">Units</h3>
           <StudyTimeline key={again} enrolmentId={enrolmentId} studentName={name} canMove={false} />
+        </section>
+
+        {/* UNIT-STATUS-WITH-DATES (owner 2026-12-17: "allow me to change status of unit with student") */}
+        <section className="space-y-2" data-testid="student-unit-status">
+          <h3 className="font-semibold text-foreground-900">Unit status</h3>
+          <UnitStatusList enrolmentId={enrolmentId} canEdit={canMove} />
         </section>
       </>}
     </div>

@@ -20,7 +20,7 @@ export function inductionCardState(row: InductionCardRow, pass: SessionPass | nu
 }
 
 /** INDUCTION-COMPLETES: shown to a student who is in no running session. */
-export const NOT_STARTED_MESSAGE = "Your induction hasn't started yet.";
+export const NOT_STARTED_MESSAGE = "Your induction opens when staff start your session at college.";
 export const CAMPUS_MESSAGE = "Inductions are completed on campus. Scan the QR code on the screen during your induction session.";
 export const WAITING_MESSAGE = "Thanks. Please wait while staff confirm your attendance.";
 export const DONE_MESSAGE = "Your induction is complete.";

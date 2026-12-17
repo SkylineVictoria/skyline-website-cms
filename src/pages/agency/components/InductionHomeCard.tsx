@@ -10,8 +10,9 @@ import { useSearchParams } from "react-router-dom";
 import InductionDialog from "@/pages/agency/components/InductionDialog";
 import { inductionMine, joinInductionSession, type InductionMine } from "@/lib/induction";
 import {
-  CAMPUS_MESSAGE, DONE_MESSAGE, NOT_STARTED_MESSAGE, WAITING_MESSAGE, inductionCardState, normaliseSessionCode, readPass, savePass, sessionFromParams, type SessionPass,
+  CAMPUS_MESSAGE, DONE_MESSAGE, NOT_STARTED_MESSAGE, WAITING_MESSAGE, clearPass, inductionCardState, normaliseSessionCode, readPass, savePass, sessionFromParams, type SessionPass,
 } from "@/lib/inductionSession";
+import { userErrorMessage } from "@/lib/dbErrors";
 
 const store = () => window.sessionStorage;
 
@@ -59,6 +60,10 @@ export default function InductionHomeCard({ onChanged }: { onChanged?: () => voi
   // to type; others see "Your induction hasn't started yet". Checked when the card shows and every 15 seconds while it waits.
   // rule-policy: technical induction-completes 2026-12-16 owner (INDUCTION-COMPLETES): the database decides who is in a running session; no configurable value.
   const [notStarted, setNotStarted] = useState(false);
+  // INDUCTION-SIGN-NOT-JOINED (owner 2026-12-17): the induction form opens only after the database has joined the student to a running
+  // session they are on (a pass kept from an earlier session is never trusted); with none, the card says when it opens instead.
+  // rule-policy: technical induction-sign-not-joined 2026-12-17 owner (INDUCTION-SIGN-NOT-JOINED): fixed rule in fixedRules.ts; no configurable value.
+  const [verified, setVerified] = useState<string | null>(null);
   const autoTried = useRef(false);
   const needsSession = rows.some((r) => { const st = inductionCardState(r, readPass(store(), r.applicationId)); return st === "campus" || st === "not_present"; });
   const autoJoin = useCallback(async () => {
@@ -66,19 +71,22 @@ export default function InductionHomeCard({ onChanged }: { onChanged?: () => voi
       const r = await joinInductionSession({});
       if (r.ok && r.applicationId && r.sessionId && r.pass && r.endsAt) {
         savePass(store(), { applicationId: r.applicationId, sessionId: r.sessionId, pass: r.pass, endsAt: r.endsAt, campus: r.campus, room: r.room });
-        setNotStarted(false);
+        setNotStarted(false); setVerified(r.applicationId);
         if (!r.alreadySigned) { const next = new URLSearchParams(window.location.search); next.set("induction", r.applicationId); setParams(next, { replace: true }); }
         await load();
         setTick((n) => n + 1);
-      } else setNotStarted(!!r.notStarted);
+      } else { if (r.notStarted) clearPass(store()); setNotStarted(!!r.notStarted); setTick((n) => n + 1); }
     } catch { /* the card stays as it is */ }
   }, [load, setParams]);
+  const anyTodo = rows.some((r) => r.todo);
   useEffect(() => {
-    if (!needsSession || sessionFromParams(params)) return;
+    // a pass kept in this tab may be from a session that ended: checked once when the card shows
+    if (!anyTodo || sessionFromParams(params)) return;
     if (!autoTried.current) { autoTried.current = true; void autoJoin(); }
+    if (!needsSession) return;
     const timer = window.setInterval(() => { void autoJoin(); }, 15000);
     return () => window.clearInterval(timer);
-  }, [needsSession, params, autoJoin]);
+  }, [anyTodo, needsSession, params, autoJoin]);
 
   const waiting = rows.some((r) => r.waiting);
   useEffect(() => {
@@ -93,6 +101,27 @@ export default function InductionHomeCard({ onChanged }: { onChanged?: () => voi
     setParams(next, { replace: true });
   };
   const passFor = (applicationId: string) => readPass(store(), applicationId);
+  // opening the form (banner, link or ?induction=) joins the student to their running session first
+  const openRow = open ? rows.find((r) => r.applicationId === open) : undefined;
+  const gate = !!openRow?.todo && verified !== open;
+  useEffect(() => {
+    if (!gate || !open) return;
+    let live = true;
+    joinInductionSession({}).then(async (r) => {
+      if (!live) return;
+      if (r.ok && r.applicationId === open && r.sessionId && r.pass && r.endsAt) {
+        savePass(store(), { applicationId: r.applicationId, sessionId: r.sessionId, pass: r.pass, endsAt: r.endsAt, campus: r.campus, room: r.room });
+        setNotStarted(false); setVerified(open);
+      } else {
+        clearPass(store()); setNotStarted(true);
+        if (!r.ok && !r.notStarted && r.error) setJoinError(r.error);
+        const next = new URLSearchParams(window.location.search); next.delete("induction"); setParams(next, { replace: true });
+      }
+      await load(); setTick((n) => n + 1);
+    }, (e) => { if (live) setJoinError(userErrorMessage(e, "induction join")); });
+    return () => { live = false; };
+  }, [gate, open, load, setParams]);
+  const showDialog = !!open && !!openRow && (!openRow.todo || verified === open);
   const shown = rows.map((r) => ({ row: r, state: inductionCardState(r, passFor(r.applicationId)) })).filter((x) => x.state !== "none");
   const codeForm = <form className="mt-2 flex flex-wrap items-center gap-2" onSubmit={(e) => { e.preventDefault(); if (normaliseSessionCode(code).length === 6) void join({ code: normaliseSessionCode(code) }); }}>
     <label className="text-xs text-foreground-700" htmlFor="induction-code">Can&apos;t scan? Type the code under the QR:</label>
@@ -132,6 +161,6 @@ export default function InductionHomeCard({ onChanged }: { onChanged?: () => voi
             className="rounded-md bg-primary-600 px-4 py-2 text-sm font-semibold text-white hover:bg-primary-700">Start induction</button> : null}
         </section>)}
     {joinError && !shown.some((x) => x.state === "campus" || x.state === "not_present") ? <p role="alert" className="mb-4 rounded-md bg-red-50 px-3 py-2 text-sm text-red-800" data-testid="induction-join-error">{joinError}</p> : null}
-    {open ? <InductionDialog applicationId={open} session={passFor(open)} onClose={() => setOpen(null)} onDone={() => { void load(); onChanged?.(); }} /> : null}
+    {showDialog && open ? <InductionDialog applicationId={open} session={passFor(open)} onClose={() => setOpen(null)} onDone={() => { void load(); onChanged?.(); }} /> : null}
   </>;
 }

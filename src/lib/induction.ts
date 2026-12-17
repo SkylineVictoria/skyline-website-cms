@@ -15,7 +15,8 @@ export interface InductionFile { name: string; content: string }
 
 async function rpc<T>(name: string, args: Record<string, unknown> = {}): Promise<T> {
   const { data, error } = await supabase.rpc(name, args);
-  if (error) throw new Error(error.message);
+  // the SQLSTATE stays on the error (the dialog tells "busy, press Sign again" from a refusal)
+  if (error) throw Object.assign(new Error(error.message), { code: error.code });
   return data as T;
 }
 

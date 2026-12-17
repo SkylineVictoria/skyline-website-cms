@@ -192,7 +192,14 @@ export default function InductionDialog({ applicationId, onClose, onDone, sessio
       setForm(await inductionForm(applicationId));
       setStep("done");
       onDone();
-    } catch (e) { setFieldError(e instanceof Error ? e.message : String(e)); }
+    } catch (e) {
+      // INDUCTION-SIGN-NOT-JOINED (owner 2026-12-17): the real reason, never the generic error: the database's own words, or, when it was
+      // busy (a lock or time limit), that nothing was saved and Sign can be pressed again.
+      const code = String((e as { code?: unknown })?.code ?? "");
+      setFieldError(["55P03", "57014", "40001", "40P01"].includes(code)
+        ? "The college system was busy for a moment and your induction was not saved. Press Sign again."
+        : e instanceof Error ? e.message : String(e));
+    }
     finally { setBusy(false); }
   };
 

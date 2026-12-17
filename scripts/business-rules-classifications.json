@@ -13304,5 +13304,20 @@
       "5cda7cfe43385b5619d0ca7d653e4870a5f072be463526dd8e217636b5c6d5f1",
       "511a51c0ce68b93de170f1018952f3055edda3e7e122e80596f6e37f21068265"
     ]
+  },
+  {
+    "type": "technical",
+    "id": "induction-sign-not-joined",
+    "reason": "INDUCTION-SIGN-NOT-JOINED (owner 2026-12-17): induction_submit copied from hosted (pg_get_functiondef); the student branch joins a student on a running session's list at signature, with the real reason otherwise. The rule is an entry in fixedRules.ts.",
+    "fingerprints": [
+      "a0360f324679aa0b67cb621374d469c2e156664d9593f255cbd4923e04bb44bc",
+      "37818c67c3047da569a846c1c429f455803632a0027fff5afbd53cd95f437329",
+      "ebe02b3da118fc37ebb39e14a42afaab03239240ddb769d92ec651beae42e1ca",
+      "58bb29cadc037f450f78a56e7024f0f022e5e5dbf1fc37eaa78a0475a7df022e",
+      "9d9aced772fc00655de1dcc5c298132e52b8898ac0b13dd810e9e5096b8c2b21",
+      "8ce2b153670c00ecde4ba06b64e4cb5519a84437b58080d4a5bb0121b7bdacc9",
+      "5f11a7d3c1eb1b6775e738a3f94da45ec0b68125db1738a16706ef5bccd30bd1",
+      "b24c8f0cc62b88398e671ba298760de90b3b72b4f95e03404b86f3ff36e49516"
+    ]
   }
 ]

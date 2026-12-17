@@ -100,5 +100,5 @@ test("date and time pickers: local date + HH:MM; the default start is now, to th
   assert.equal(s.defaultSessionStart(new Date(2026, 11, 16, 9, 55)), "09:55");
   assert.equal(s.defaultSessionStart(new Date(2026, 11, 16, 23, 58)), "23:55");
   assert.equal(s.defaultSessionStart(new Date(2026, 11, 16, 0, 3)), "00:00");
-  assert.equal(s.NOT_STARTED_MESSAGE, "Your induction hasn't started yet.");
+  assert.equal(s.NOT_STARTED_MESSAGE, "Your induction opens when staff start your session at college.");
 });

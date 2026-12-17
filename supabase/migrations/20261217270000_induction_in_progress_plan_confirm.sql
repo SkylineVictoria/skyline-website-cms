@@ -174,6 +174,11 @@ begin
   v_code := (select code from public.cms_courses where id = e.course_id);
   v_side := public.payment_side_of_intake(e.intake_id);
   l := public.payment_loo_tuition(e.id);
+  -- what the plan is made from must be there (accepted Letter of Offer, CoE number); the plan's own amounts are the Admin's review before Confirm plan
+  if jsonb_array_length(coalesce(l->'problems', '[]'::jsonb)) > 0 then
+    raise exception 'Induction needs the student''s payment plan (%): %. Fix it in the student''s Fees & payments, then record the induction.', v_code, rtrim(l->'problems'->>0, '.')
+      using errcode = '23514';
+  end if;
   select id into v_plan from public.student_payment_plans where intake_enrolment_id = e.id and status = 'draft';
   if v_plan is null then
     v_t := coalesce(nullif(l->>'planTemplateId', '')::uuid, public.payment_course_library_plan(e.course_id, v_side));

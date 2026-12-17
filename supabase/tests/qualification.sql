@@ -6,7 +6,7 @@ do $hosted_guard$ begin if (select system_identifier from pg_control_system()) =
 -- Enrolled application through the placement path (tentative, CoE copied), In Progress sets the application Active, no Active by hand,
 -- Admin undo, paused attendance, the portal view without notes, the daily start and no-show. Fixtures only; rolled back.
 -- Run: node scripts/lab/staff-lab.mjs sql
-select plan(108);
+select plan(110);
 -- USI-VERIFIED-PLACEMENT (20261207240000): these fixture students come through an application, so (as for a real student) the USI their
 -- record holds counts as verified by the USI Registry: each fixture application gets a valid application_usi row for that USI.
 create function pg_temp.fx_usi_valid() returns trigger language plpgsql as $fx$ begin
@@ -94,12 +94,22 @@ select is((select status from public.enrollment_applications where id = 'a700000
 select is(public.qualification_start_due(pg_temp.qid()), 0, 'nothing starts before the course start date');
 select ok(pg_temp.try($$update public.intake_enrolments set status = 'suspended', resume_date = current_date + 30 where id = pg_temp.qid()$$) like 'refused:%cannot move from Tentative to Suspended%', 'Tentative cannot be suspended');
 
--- the course starts: In Progress, and the application becomes Active
+-- INDUCTION-NO-INPROGRESS (owner 2026-12-17): the course start date alone starts nothing (no daily start); the recorded induction starts
+-- it at once, its official start date staying the course start; the application becomes Active
 update public.intake_enrolments set course_start_date = current_date where id = pg_temp.qid();
-select is(public.qualification_start_due(pg_temp.qid()), 1, 'the start date moves it on');
-select is((select status from public.intake_enrolments where id = pg_temp.qid()), 'active', 'Tentative -> In Progress on the course start date');
+select is(public.qualification_start_due(pg_temp.qid()), 0, 'INDUCTION-NO-INPROGRESS the start date alone starts nothing');
+select is((public.qualification_daily()->>'started')::int, 0, 'INDUCTION-NO-INPROGRESS the daily job starts no Qualification');
+set local session_replication_role = replica; -- a fixture induction row (this course has no payment plan)
+insert into public.application_inductions(application_id, inducted_on, note, recorded_by_name) values ('a7000000-0000-0000-0000-000000000001', current_date, 'qualification suite', 'Suite');
+set local session_replication_role = origin;
+select is(public.qualification_start_due(pg_temp.qid()), 1, 'the recorded induction moves it on');
+select is((select status from public.intake_enrolments where id = pg_temp.qid()), 'active', 'Tentative -> In Progress once inducted');
 select is((select status from public.enrollment_applications where id = 'a7000000-0000-0000-0000-000000000001'), 'active', 'In Progress sets the application to Active');
-select is((select reason from public.intake_enrolment_status_history where enrolment_id = pg_temp.qid() and to_status = 'active'), 'Course started', 'the automatic start is in the history');
+select is((select reason from public.intake_enrolment_status_history where enrolment_id = pg_temp.qid() and to_status = 'active'), 'Induction completed', 'the start is in the history');
+-- the fixture induction row goes again: the cases below follow an application without an induction (Completed is final once inducted)
+set local session_replication_role = replica;
+delete from public.application_inductions where application_id = 'a7000000-0000-0000-0000-000000000001';
+set local session_replication_role = origin;
 
 -- ---------------------------------------------------------------- Active by hand is refused
 insert into public.enrollment_applications(id, agency_id, student_id, student_name, student_email, status, data, reference)

@@ -6,7 +6,24 @@ repeats of the same entry were kept once. New entries go at the top, under today
 
 ## 2026-12-17
 
-### INDUCTION-NO-INPROGRESS + PAYMENT-PLAN-CONFIRM (migration 20261217270000 committed, NOT applied hosted; frontend committed, not pushed)
+### INDUCTION-SIGN-NOT-JOINED (migration 20261217280000 applied hosted with its history row; frontend)
+- Owner report: SLIT-2026-0291 was added to the running "17 Dec · Evening induction", opened the induction from the portal banner, went
+  through the 6 steps, and Sign failed with the generic error; the session showed him under "Not joined yet".
+- Causes (hosted logs): (1) at 12:18:24 UTC induction_submit waited on rows held by my rolled-back hosted probe of 20261217270000
+  (it inducted him inside its transaction for ~94 s) and was cancelled ("canceling statement due to lock timeout"); the app showed
+  FRIENDLY_ERROR. (2) Underneath: his tab still held the signing pass of his earlier session today (its row removed by the owner-requested
+  reset), so the card trusted it, never auto-joined him to the evening session, and the server would have refused the stale pass.
+  Lesson: a hosted probe must not touch a real student who may be signing; probe a copy or only compile.
+- Fix: induction_submit (student) without a valid pass joins a student on a running session's list (or already in one) in the same
+  transaction, else says "Your induction session has ended. Ask staff to add you to a new one." / "You're not on a running induction
+  session. Your induction opens when staff start your session at college."; the portal joins the student (induction_session_join, no code)
+  before the form opens and on load (a kept pass is not trusted); no running session -> "Your induction opens when staff start your
+  session at college."; a lock / time-limit error says nothing was saved, press Sign again. Staff attendance confirmation unchanged.
+- Checks: lab compile (rolled back), hosted rolled-back compile, type-check, lint, build, offline 14/14, AVETMISS, business rules, deno.
+  NOT RUN (owner: no testing): SQL suites, e2e, Chrome.
+- Rules register: added "A student added to a running induction session needs no QR code or session code" (INDUCTION-SIGN-NOT-JOINED).
+
+### INDUCTION-NO-INPROGRESS + PAYMENT-PLAN-CONFIRM (migration 20261217270000 applied hosted with its history row; frontend)
 - Cause (SLIT-2026-0291, hosted rows): the induction started a Tentative Qualification only when its start had come (the later of the
   course start and the induction day: 25 Jan 2027); otherwise the daily qualification-daily job started it on that date, and the batch
   is only given at the start. The induction also made the payment plan from the offer and activated it at once ("Your payment plan" email).
@@ -18,9 +35,12 @@ repeats of the same entry were kept once. New entries go at the top, under today
   not activate it; the Payments tab shows "Plan awaiting confirmation" with Confirm plan (activation: the one email; logs confirmedBy and
   the rows at induction vs confirmed); drafts hidden in the student / agent portal; Finance › Payments › Balances: Show "Plans to confirm"
   + badge. Setting finance.induction_requires_plan reworded (value kept).
-- Checks: lab compile (rolled back), type-check, lint, build, offline 14/14, AVETMISS, business rules OK. NOT RUN (owner: implement only):
-  SQL suites, e2e, hosted probe. Suites to update before release: qualification_brief PLACEMENT / ONLINE start-date cases, student_payments
-  induction plan cases.
+- Checks: fresh lab replay (1139) and all suites: qualification 110/110, qualification_brief 226/226 (start-date and PLACEMENT cases rewritten:
+  the induction fails with the reason, nothing half done), student_payments 534/534 (induction keeps the draft; Confirm plan; Plans to confirm),
+  phase4 1085/1085, 17 more PASS; known failures only (application_student_signs 301/304, continuous_enrolment 722/731, hr 705/706, hrms
+  105/265, phase2_red 476/477, assessment_management 818/877 as on 10b68a2c). Hosted rolled-back probe inducting SLIT-2026-0291: Completed,
+  In Progress dated 25 Jan 2027, PreReq batch + home batch, draft plan (source induction), no invoices / notices / email, daily starts 0.
+  Induction now also refuses with no accepted Letter of Offer / no CoE number (as before); the plan's own amounts wait for Confirm plan.
 - Rules register: added "Completing the induction puts the Qualification In Progress straight away, with its batch" (INDUCTION-NO-INPROGRESS)
   and "The payment plan made at induction waits for an Admin to confirm it" (PAYMENT-PLAN-CONFIRM); changed INDUCTION-SIGN-COMPLETES's why.
 

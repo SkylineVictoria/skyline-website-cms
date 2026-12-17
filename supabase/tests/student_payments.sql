@@ -25,7 +25,7 @@ do $hosted_guard$ begin if (select system_identifier from pg_control_system()) =
 -- permanent pay link; split (first part, in effect once received), pay link first part or more, reminders, the Issue CoE / VoE gate and override, the
 -- same rows on the Qualification, withdrawn before the CoE: unpaid cancelled and a 05D refund request.
 -- INITIAL-FEES part 2 (owner 11 Dec, section 8b): library fees invoiced at once, custom fees after the RTO Manager or CEO, Pay now, reminders (3 days, 24 h, 3 overdue, then a staff task), the three fee sections and dues.
-select plan(527);
+select plan(534);
 create function pg_temp.fx_usi_valid() returns trigger language plpgsql as $fx$ begin
   insert into public.application_usi(application_id, usi, status, environment)
   select new.id, s.details->>'usi_number', 'valid', 'test' from public.enrollment_students s
@@ -47,6 +47,15 @@ begin perform set_config('role', 'postgres', true); perform set_config('request.
 create function pg_temp.induct(p_app uuid, p_on date, p_note text) returns jsonb language sql security definer set search_path = public as $$
   select skyline_private.induction_record(p_app, p_on, p_note, auth.uid(), 'ZZ staff', 'slit_admin') $$;
 grant execute on function pg_temp.induct(uuid, date, text) to authenticated;
+-- PAYMENT-PLAN-CONFIRM (2026-12-17): the plan made at induction is a draft until an Admin presses Confirm plan (activate)
+create function pg_temp.confirm_plans(p_app uuid) returns integer language plpgsql as $$
+declare r record; n integer := 0;
+begin
+  for r in select p.id from public.student_payment_plans p join public.intake_enrolments e on e.id = p.intake_enrolment_id where e.application_id = p_app and p.status = 'draft' loop
+    perform public.student_payment_plan_admin('activate', jsonb_build_object('planId', r.id)); n := n + 1;
+  end loop;
+  return n;
+end $$;
 create function pg_temp.probe(p_sql text) returns text language plpgsql as $$
 begin
  begin execute p_sql; raise exception 'SP_PROBE_ACCEPTED';
@@ -457,7 +466,16 @@ select is(pg_temp.amts(pg_temp.v('p2')) || '|' || (select count(*) from public.p
     and exclude_reason like '$0 after fitting%') || '|' || (select count(*) from public.payment_plan_audit where plan_id = pg_temp.v('p2') and action in ('fitted_to_offer', 'zero_removed')),
   '1000,1000,1000,1000,1000,1000,1000,1000,550|1|2',
   'OFFER-TUITION an Admin removes the $0 instalment (no approval, logged)');
-select lives_ok($$select pg_temp.induct('b9100000-0000-0000-0000-000000000002', public.course_intake_today(), 'ZZ induction')$$, 'GATE induction activates the fitted draft');
+select lives_ok($$select pg_temp.induct('b9100000-0000-0000-0000-000000000002', public.course_intake_today(), 'ZZ induction')$$, 'GATE induction keeps the fitted draft');
+select is((select status || '|' || (select count(*) from public.payment_plan_instalments v where v.plan_id = p.id and v.invoice_id is not null) || '|' || (select count(*) from public.payment_plan_audit x where x.plan_id = p.id and x.action = 'induction_draft')
+           from public.student_payment_plans p where p.id = pg_temp.v('p2')), 'draft|0|1', 'PAYMENT-PLAN-CONFIRM induction leaves the plan a draft (no invoices, nothing sent) and logs it with its rows');
+select is((select count(*)::int from public.student_payment_plans p where p.id = pg_temp.v('p2') and p.status = 'draft'
+             and exists (select 1 from public.intake_enrolments e where e.id = p.intake_enrolment_id and e.status = 'active')), 1, 'PAYMENT-PLAN-CONFIRM the Qualification is In Progress with its plan awaiting confirmation');
+select is((select (r->>'plansToConfirm')::int from jsonb_array_elements(public.finance_student_balances('{"filter": "to_confirm"}'::jsonb)) r
+           where r->>'studentId' = (select student_id::text from public.student_payment_plans where id = pg_temp.v('p2'))), 1, 'PAYMENT-PLAN-CONFIRM the student is listed under Plans to confirm');
+select is(pg_temp.confirm_plans('b9100000-0000-0000-0000-000000000002'), 1, 'PAYMENT-PLAN-CONFIRM the Admin confirms the plan');
+select is((select (x.detail ? 'rowsAtInduction')::text || '|' || (x.detail->>'changedSinceInduction') || '|' || (x.detail->>'confirmedBy' is not null)::text
+           from public.payment_plan_audit x where x.plan_id = pg_temp.v('p2') and x.action = 'activated'), 'true|false|true', 'PAYMENT-PLAN-CONFIRM the confirmation is logged: who, the rows at induction, whether they changed');
 select is((select status || '|' || total_cents from public.student_payment_plans where id = pg_temp.v('p2')), 'active|855000', 'PLAN student 2 active at 8,550');
 select is((select count(*)::int from public.payment_allocations a where a.payment_id = '97100000-0000-0000-0000-000000000002'), 0, 'DEPOSIT the initial payment is never deducted from tuition');
 
@@ -477,6 +495,9 @@ select pg_temp.as_postgres();
 update public.intake_enrolments set coe_number = 'E9100003' where id = pg_temp.v('q3');
 select pg_temp.as_user('a9100000-0000-0000-0000-000000000001');
 select lives_ok($$select pg_temp.induct('b9100000-0000-0000-0000-000000000003', public.course_intake_today(), 'ZZ induction')$$, 'GATE induction makes the plans from the letter''s plans');
+select is((select count(*)::int from public.student_payment_plans p join public.intake_enrolments e on e.id = p.intake_enrolment_id
+           where e.application_id = 'b9100000-0000-0000-0000-000000000003' and p.status = 'draft' and p.source = 'induction'), 2, 'PAYMENT-PLAN-CONFIRM both plans are drafts made at induction');
+select is(pg_temp.confirm_plans('b9100000-0000-0000-0000-000000000003'), 2, 'PAYMENT-PLAN-CONFIRM the Admin confirms both');
 select pg_temp.put('p3', (select id::text from public.student_payment_plans where intake_enrolment_id = pg_temp.v('q3') and status = 'active'));
 select pg_temp.put('p3b', (select id::text from public.student_payment_plans where intake_enrolment_id = pg_temp.v('q3b') and status = 'active'));
 select is((select template_id::text from public.student_payment_plans where id = pg_temp.v('p3')) || '|' || (select template_id::text from public.student_payment_plans where id = pg_temp.v('p3b')),

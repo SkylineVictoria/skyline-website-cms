@@ -13208,5 +13208,27 @@
       "8b664c45bbc1cece92519519205cb83321483ffb4136dccf4f0cd9eeabea63eb",
       "61c8d6b0e739cc74db773c82a5db2a50e36edc754476066f3def6d4f06621ad0"
     ]
+  },
+  {
+    "type": "technical",
+    "id": "unit-status-with-dates",
+    "reason": "UNIT-STATUS-WITH-DATES / UNIT-STATUS-BY-STAGE / PREREQ-WITHDRAWN (owner 2026-12-17): the unit status drawer and list (status, the activity dates the database asks for, choices greyed by the unit's stage) and the PreReq withdrawal check; the database checks every code, date and detail; no configurable value.",
+    "fingerprints": [
+      "1fc14ae0e8aba23ef6f0f95812048879d1284b30bbf62b79798f327f8f3a26a1",
+      "b3d6e1c4cd8d843c4300ca2dcdac4f8b88401ea0eb96a2d41ac38235508f8075",
+      "8a6b6cc2d0032e0bbf069038fbcafe3385ec9143b012623569d662c39f21b24c",
+      "346d11a269000c4abecd37249c7b64596bdbb06cb65f9264b1de4fc8f9192097",
+      "bc47bd0c50c95052e5e76423143d8597fbb825bad173a661196d206f2ca07110",
+      "dc6aacca965fc3403712bab8e70a18d98b0f7b135c98dba35a41a8d980117937",
+      "b182b3beb9ed78fd541694575d24ca95076b09e945fea8cda143bc16075e6707",
+      "d902ed1cc4ed8287e3c2f029885ed615897a5e411f38609c7e8185e2540de6c6",
+      "eb9ac1386c3cc1f0964394458e1974b5ea8dbfb44a0cd87cc9d3082d17c89dfa",
+      "12323c0f6bf2a086335a13857a68419de93d330ee60875cc90ae7df6bffdfc30",
+      "62fb47c682ca2fa3afb786e0d2d00f78d197d642778a3855cce016ea3bd22952",
+      "ca6e187b4b0e054e2cefe82275fd3d409bb18d5a1d74c204c6bddefb54c9c077",
+      "9c3290fc0452407f48408e0214bf8cd4dc16eb207b7420e83dcefefb0faa380b",
+      "f77d09b22dca0e6730710d3620a17819dfe2a72c11df87d38e17c1595146c6c4",
+      "51f95ef672b0290eb6ce0a4bbd9d42d06e3d1040eedb73be501f47dc35d8cfa1"
+    ]
   }
 ]

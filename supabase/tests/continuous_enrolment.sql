@@ -5216,7 +5216,7 @@ begin
   update public.batch_students set archived_at = now(), archive_reason = 'PC test' where enrolment_id = ec and batch_id = rp and archived_at is null;
   update public.batch_allocations a set allocation_status = 'released', released_at = now(), allocation_reason = 'PC test'
    from public.intake_batch_units u where u.id = a.batch_id and u.batch_id = rp and a.enrolment_id = ec and a.allocation_status = 'active';
-  set constraints zz_prereq_chain immediate; t := 'accepted';
+  t := coalesce(public.prereq_chain_problem(ec), 'accepted'); -- this student's chain only (the deferred guard runs the same check at commit)
   raise exception 'PC-UNDO';
  exception when others then if sqlerrm <> 'PC-UNDO' then t := sqlerrm; end if; end;
  set constraints zz_prereq_chain deferred;
@@ -5227,7 +5227,7 @@ begin
   update public.batch_students set archived_at = now(), archive_reason = 'PC test' where enrolment_id = ec and batch_id = pp and archived_at is null;
   update public.batch_allocations a set allocation_status = 'released', released_at = now(), allocation_reason = 'PC test'
    from public.intake_batch_units u where u.id = a.batch_id and u.batch_id = pp and a.enrolment_id = ec and a.allocation_status = 'active';
-  set constraints zz_prereq_chain immediate; t := 'accepted';
+  t := coalesce(public.prereq_chain_problem(ec), 'accepted'); -- this student's chain only (the deferred guard runs the same check at commit)
   raise exception 'PC-UNDO';
  exception when others then if sqlerrm <> 'PC-UNDO' then t := sqlerrm; end if; end;
  set constraints zz_prereq_chain deferred;
@@ -5250,7 +5250,7 @@ begin
   insert into public.intake_batches(intake_id, code, name, course_id, cohort_type, calendar, parallel_of, status, start_date, is_active)
    select intake_id, 'ZZPLP2', 'ZZ PL PreReq 2', course_id, 'prerequisite', calendar, pp, 'planned', start_date, true from public.intake_batches where id = pp returning id into pp2;
   update public.intake_batches set prereq_batch_id = pp2 where id = rp;
-  set constraints zz_prereq_chain immediate; t := 'accepted';
+  t := coalesce(public.prereq_chain_problem(ec), 'accepted'); -- this student's chain only (the deferred guard runs the same check at commit)
   raise exception 'PC-UNDO';
  exception when others then if sqlerrm <> 'PC-UNDO' then t := sqlerrm; end if; end;
  set constraints zz_prereq_chain deferred;
@@ -5299,6 +5299,25 @@ begin
  set constraints zy_prereq_side_sync, zz_prereq_chain deferred;
  perform pg_temp.chk('prereq-chain', 'a PreReq batch feeds several Regular batches; a new Regular batch is linked to the side''s PreReq batch (no second PreReq batch made)',
   coalesce((s->>'r5')::boolean, false) and (s->>'pre')::int = 1, coalesce(s::text, 'no result'));
+ -- 7. PREREQ-WITHDRAWN (owner 2026-12-17, 20261217270000): the PreReq unit withdrawn (40 / 41 / 42) releases its run and the student stays in the
+ --    PreReq and Regular batches: accepted; taking the withdrawal off with no PreReq run placed again is refused with the way out (Place again)
+ begin
+  -- 42 (withdrawn without participation) needs no activity dates, so the case is about the PreReq rule only; 40 / 41 take the same path
+  update public.lms_unit_students set outcome_code = '42'
+   where student_id = sc and unit_id in (select pu.unit_id from public.course_prereq_units((select course_id from public.cohort_groups where id = gp)) pu);
+  update public.batch_allocations a set allocation_status = 'released', released_at = now(), allocation_reason = 'PC test'
+   from public.intake_batch_units u where u.id = a.batch_id and u.batch_id = pp and a.enrolment_id = ec and a.allocation_status = 'active';
+  t := coalesce(public.prereq_chain_problem(ec), 'accepted'); -- this student's chain only (the deferred guard runs the same check at commit)
+  begin
+   update public.lms_unit_students set outcome_code = null
+    where student_id = sc and unit_id in (select pu.unit_id from public.course_prereq_units((select course_id from public.cohort_groups where id = gp)) pu);
+   s := jsonb_build_object('undo', 'accepted');
+  exception when others then s := jsonb_build_object('undo', sqlerrm); end;
+  raise exception 'PC-UNDO';
+ exception when others then if sqlerrm <> 'PC-UNDO' then t := sqlerrm; end if; end;
+ perform pg_temp.chk('prereq-chain', 'a withdrawn PreReq unit (42) with its run released is accepted while the student stays in the PreReq batch', t = 'accepted', t);
+ perform pg_temp.chk('prereq-chain', 'taking the withdrawal off with no PreReq run placed again is refused: Place the student again first',
+  coalesce(s->>'undo', '') like 'This PreReq unit was withdrawn and its PreReq run released. Place the student again first%', coalesce(s::text, 'no result'));
  perform set_config('request.jwt.claims', '', true);
 exception when others then
  get stacked diagnostics v_ctx = pg_exception_context;

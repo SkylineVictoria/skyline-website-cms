@@ -149,6 +149,7 @@ Deno.serve(async (req) => {
     const cancel = new URL(back.href); cancel.searchParams.set("payment", "cancelled");
     const form = new URLSearchParams({
       mode: "payment",
+      "adaptive_pricing[enabled]": "false", // STRIPE-AUD-ONLY (2026-12-18): charge in the payment's currency (AUD), never converted to the payer's local currency
       "line_items[0][quantity]": "1",
       "line_items[0][price_data][currency]": p.currency,
       "line_items[0][price_data][unit_amount]": String(p.amount_cents),
@@ -230,6 +231,7 @@ Deno.serve(async (req) => {
       const cancel = new URL(back.href); cancel.searchParams.set("payment", "cancelled");
       const form = new URLSearchParams({
         mode: "payment",
+        "adaptive_pricing[enabled]": "false", // STRIPE-AUD-ONLY (2026-12-18): charge in the payment's currency (AUD), never converted to the payer's local currency
         "line_items[0][quantity]": "1",
         "line_items[0][price_data][currency]": p.currency,
         "line_items[0][price_data][unit_amount]": String(p.amount_cents),
@@ -406,6 +408,7 @@ Deno.serve(async (req) => {
       const cancel = new URL(back.href); cancel.searchParams.set("payment", "cancelled");
       const form = new URLSearchParams({
         mode: "payment",
+        "adaptive_pricing[enabled]": "false", // STRIPE-AUD-ONLY (2026-12-18): charge in the payment's currency (AUD), never converted to the payer's local currency
         "line_items[0][quantity]": "1",
         "line_items[0][price_data][currency]": p.currency,
         "line_items[0][price_data][unit_amount]": String(p.amount_cents),

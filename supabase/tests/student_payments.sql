@@ -920,7 +920,7 @@ select is((select f.status || '|' || v.balance_cents from public.finance_fee_cha
 -- ---------------------------------------------------------------- 9. enrolment changes (05C) and bad debt (05E)
 select pg_temp.as_user('a9100000-0000-0000-0000-000000000001');
 select pg_temp.put('dues', (select string_agg(due_date::text, ',' order by seq) from public.payment_plan_instalments where plan_id = pg_temp.v('p1')));
-select lives_ok(format($$select public.qualification_set_status('%s', 'withdrawn', '%s', 'ZZ returned home', current_date, null, null)$$, pg_temp.v('q1'), pg_temp.reason('withdrawn')), 'CHANGE student 1 withdraws');
+select lives_ok(format($$select public.qualification_set_status('%s', 'withdrawn', '%s', 'ZZ returned home', public.course_intake_today(), null, null)$$, pg_temp.v('q1'), pg_temp.reason('withdrawn')), 'CHANGE student 1 withdraws');
 select is((select event || '|' || status || '|' || source from public.finance_assessments where enrolment_id = pg_temp.v('q1')) || '|' || (select status from public.student_payment_plans where id = pg_temp.v('p1'))
           || '|' || ((select string_agg(due_date::text, ',' order by seq) from public.payment_plan_instalments where plan_id = pg_temp.v('p1')) = (select v from t where k = 'dues'))::text,
   'withdrawal|open|status_change|active|true', 'CHANGE withdrawal opens a financial assessment; nothing is cancelled or moved');
@@ -937,7 +937,7 @@ select is((select status || '|' || clearance || '|' || decided_role from public.
   'closed|cleared|rto_manager|false', 'CHANGE closed with its clearance; finance resumes');
 select pg_temp.as_user('a9100000-0000-0000-0000-000000000001');
 select pg_temp.put('dues2', (select string_agg(due_date::text, ',' order by seq) from public.payment_plan_instalments where plan_id = pg_temp.v('p2')));
-select lives_ok(format($$select public.qualification_set_status('%s', 'deferred', '%s', 'ZZ surgery', current_date, current_date + 60, null)$$, pg_temp.v('q2'), pg_temp.reason('deferred')), 'CHANGE student 2 defers');
+select lives_ok(format($$select public.qualification_set_status('%s', 'deferred', '%s', 'ZZ surgery', public.course_intake_today(), public.course_intake_today() + 60, null)$$, pg_temp.v('q2'), pg_temp.reason('deferred')), 'CHANGE student 2 defers');
 select is((select event from public.finance_assessments where enrolment_id = pg_temp.v('q2')) || '|' ||
           ((select string_agg(due_date::text, ',' order by seq) from public.payment_plan_instalments where plan_id = pg_temp.v('p2')) = (select v from t where k = 'dues2'))::text,
   'deferment|true', 'CHANGE deferment: no automatic date shift');

@@ -13339,5 +13339,21 @@
       "dcece358831d816672d274e9347dbe06ba101b1351b01b75e573a7341e5dcb2a",
       "e2797ba9babb89e043761d585e94e8f587cfba55d35a7f88ddf132bdd38a4372"
     ]
+  },
+  {
+    "type": "technical",
+    "id": "move-list-inactive-suspend-releases-hosted-copy",
+    "reason": "Copied hosted SQL of 20261217141726 (MOVE-LIST-INACTIVE, SUSPEND-RELEASES), kept byte-identical to what hosted ran; the rules are fixed rules in fixedRules.ts.",
+    "fingerprints": [
+      "f8a381b1bcba9e844be8ae7983811a3b869f3104ba52f91d9b6ac8a4b79cdd9f",
+      "b91746b46d77b11a84dd723acd0682a059452c1421007781567d2d1e55a41914",
+      "11e3a74ff4109f74f79e159e85fdc022980f78a4f828b6c39aba645be7dbfe57",
+      "4e6b2a56071594b9332ccd84f9fde1db800e29949e9513282a53473b6fc947cf",
+      "58565a0080bc9715d1c09796333f68d389c21b59947de86e3291e690b924a814",
+      "eb15b7c88ddf8a86fa5bef7e6fa4cb08c63fe75ade0e8734853657611566f7d8",
+      "dade8d8ca6dbbe009ef160e4a9c09ae9442e983fd590407bd5abbb4b5a11e6e3",
+      "9d8c384d9b13d2ac60a60413f62f0ba835d55883a301dfc6529284ef590ba1ca",
+      "57c76d3056b688701dc944dc7c6901926635104073997e3866a7590c7d531b38"
+    ]
   }
 ]

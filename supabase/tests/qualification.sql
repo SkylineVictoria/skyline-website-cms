@@ -6,7 +6,7 @@ do $hosted_guard$ begin if (select system_identifier from pg_control_system()) =
 -- Enrolled application through the placement path (tentative, CoE copied), In Progress sets the application Active, no Active by hand,
 -- Admin undo, paused attendance, the portal view without notes, the daily start and no-show. Fixtures only; rolled back.
 -- Run: node scripts/lab/staff-lab.mjs sql
-select plan(110);
+select plan(111);
 -- USI-VERIFIED-PLACEMENT (20261207240000): these fixture students come through an application, so (as for a real student) the USI their
 -- record holds counts as verified by the USI Registry: each fixture application gets a valid application_usi row for that USI.
 create function pg_temp.fx_usi_valid() returns trigger language plpgsql as $fx$ begin
@@ -336,5 +336,8 @@ select ok((select count(*) from public.application_status_transitions where acti
   'overrides: corrections between the early statuses stay');
 select ok(exists (select 1 from public.application_status_transitions where action_key = 'issue_coe' and is_active) and exists (select 1 from public.application_status_transitions where action_key = 'enrol' and is_active),
   'overrides: Issue CoE / VoE and Mark as enrolled stay the way forward');
+-- ---------------------------------------------------------------- INDUCTION-START-FAST (20261217320000): starting the Qualification places the student the fast way
+select ok((select prosrc from pg_proc where oid = 'public.qualification_start_due(uuid)'::regprocedure) ~ 'lms\.soft_sync_defer' and (select prosrc from pg_proc where oid = 'public.qualification_start_due(uuid)'::regprocedure) ~ 'lms\.prereq_sync_later' and (select prosrc from pg_proc where oid = 'public.qualification_start_due(uuid)'::regprocedure) ~ 'batch_soft_sync',
+  'induction start: PreReq runs queued, batch re-checks once at the end (as Add to batch)');
 select * from finish();
 rollback;

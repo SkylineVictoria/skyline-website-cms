@@ -3069,8 +3069,8 @@ begin
   set constraints batch_students_need_live_student deferred;
   raise exception 'BAF-UNDO';
  exception when others then if sqlerrm <> 'BAF-UNDO' then t2 := coalesce(t2, sqlerrm); end if; end;
- perform pg_temp.chk('active-or-deferred', 'a batch whose only student is Suspended lets its room and trainer go and stays on (the student keeps their place)',
-  t2 like '{"active" : true, "room" : null, "trainer" : null, "classes" : 0}', t2);
+ perform pg_temp.chk('active-or-deferred', 'a batch whose only student is Suspended lets its room and trainer go and is switched off (SUSPEND-RELEASES 20261217141726: Suspended does not hold a batch)',
+  t2 like '{"active" : false, "room" : null, "trainer" : null, "classes" : 0}', t2);
  perform pg_temp.chk('active-or-deferred', 'a Suspended student cannot be put in a batch', t3 like 'Only an Active or Deferred student can be put in a batch%', t3);
  perform public.cohort_remove_member(bG2, (select e.id from public.intake_enrolments e where e.student_id = sd and e.archived_at is null limit 1), 'BAF: last student leaves');
  set constraints batch_students_off_when_empty immediate; set constraints batch_students_off_when_empty deferred;

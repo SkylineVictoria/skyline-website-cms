@@ -7,7 +7,7 @@ do $hosted_guard$ begin if (select system_identifier from pg_control_system()) =
 -- denial, the CEO's cross-agency reassignment (RTO Manager then CEO) and the client clarifications of 10 Dec (Q2 recovery authority,
 -- Q3 cycles and invoice terms, Q4 AUD, Q10 Standard 4 previous-study rule with its own UAT cases). Fixtures only; rolled back.
 -- Run: node scripts/lab/staff-lab.mjs sql
-select plan(345);
+select plan(348);
 
 create temp table t(k text primary key, v text);
 grant all on t to public;
@@ -306,6 +306,12 @@ select is(public.acm_eligibility_for('course-acm', pg_temp.v('e2'), pg_temp.v('i
 select is(public.acm_eligibility_for('course-acm', pg_temp.v('e2'), pg_temp.v('i3'))->>'enabled', 'false', 'UAT-004 instalment 3 is switched off by the RTO Manager');
 -- Standard 4 (client Q10): international students stay on compliance hold until assessed; the RTO Manager documents E1-E3
 select is(public.acm_regulatory_outcome(pg_temp.v('e2'))->>'result', 'pending', 'Q10 unverified rule, no documented assessment: commission on compliance hold');
+-- COMMISSION-HOLD-VISIBLE (20261217340000): the hold shows on the student's screens once a payment is received (finance roles only)
+select pg_temp.as_user(pg_temp.v('u_acct'));
+select is(public.acm_commission_hold(null, pg_temp.v('e2'))->0->>'result', 'pending', 'COMMISSION-HOLD-VISIBLE a paid, agent-brought, held Qualification shows Commission on hold: decision needed');
+select pg_temp.as_user(pg_temp.v('u_editor'));
+select is(jsonb_array_length(public.acm_commission_hold(null, pg_temp.v('e2'))), 0, 'COMMISSION-HOLD-VISIBLE staff without a finance role get no notice');
+select pg_temp.as_postgres();
 select pg_temp.as_user(pg_temp.v('u_admin'));
 select matches(pg_temp.probe(format($$select public.acm_regulatory_decide(%L, %L, 'not_engaged', 'No previous study', 'Declaration')$$, pg_temp.s('e2'), pg_temp.s('rule'))), '^refused',
   'Q10 only the RTO Manager or CEO records a commission restriction assessment');
@@ -316,6 +322,9 @@ select public.acm_regulatory_decide(pg_temp.v('e' || k), pg_temp.v('rule'), 'not
 from unnest(array[1, 2, 3]) k;
 select pg_temp.as_postgres();
 select is(public.acm_regulatory_outcome(pg_temp.v('e2'))->>'result', 'clear', 'Q10 documented "restriction not engaged" clears the hold while the rule is unverified');
+select pg_temp.as_user(pg_temp.v('u_acct'));
+select is(jsonb_array_length(public.acm_commission_hold(null, pg_temp.v('e2'))), 0, 'COMMISSION-HOLD-VISIBLE the notice goes once the decision is recorded');
+select pg_temp.as_postgres();
 
 -- ================================================================================================ 3. reconciliation and calculation (UAT-006, UAT-007, UAT-008, BR-001, BR-011, BR-032)
 select is((public.acm_calc(1150, 25, 'na', 10)->>'total')::numeric, 287.50, 'BR-001 25% of $1,150 = $287.50');

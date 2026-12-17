@@ -6,6 +6,7 @@ import { fitsStandardFont, PdfWriter, type Para, type Span } from "./notificatio
 import { formatDateOnly, resolvePrimary } from "./notification/submission-pdf.ts";
 import { templateBlocks, type TemplateBlock } from "./hr-template.ts";
 import { DEFAULT_INSTITUTION, type Letterhead } from "./letterhead.ts";
+import { institutionTimeZone } from "./time-zone.ts";
 
 export const MAX_LETTER_PAGES = 30;
 const SIZE: Record<TemplateBlock["type"], number> = { h1: 16, h2: 13, h3: 11.5, h4: 10.5, p: 9.5, li: 9.5, quote: 9.5, hr: 9.5 };
@@ -65,7 +66,8 @@ export async function buildLetterPdf(input: { title: string; html: string; foote
   const writer = await PdfWriter.create(input.title.slice(0, 200), paletteOf(input.letterhead?.primary));
   let logo = input.letterhead?.logo ?? null;
   if (logo) { try { await writer.prepareImage(logo); } catch { logo = null; } }
-  const date = formatDateOnly(input.date ?? new Date().toISOString().slice(0, 10));
+  // MELBOURNE-DATES (2026-12-18): with no date given, the letter is dated today in the institution's time zone (was the UTC date)
+  const date = formatDateOnly(input.date ?? new Intl.DateTimeFormat("en-CA", { timeZone: institutionTimeZone(), year: "numeric", month: "2-digit", day: "2-digit" }).format(new Date()));
   writer.header({ institution, logo, title: input.title, meta: [input.kind ?? "Offer letter", date] });
   let signature: { bytes: Uint8Array; type: "png" } | null = input.signature?.length ? { bytes: input.signature, type: "png" } : null;
   if (signature) { try { await writer.prepareImage(signature); } catch { signature = null; } }

@@ -15,6 +15,8 @@ import { sendAllowed, TESTING_MODE_CODE } from "../testing-mode.ts";
 
 export const POSTMARK_API = "https://api.postmarkapp.com";
 export const MAX_DELIVERY_ATTEMPTS = 3;
+/** OFFER-EMAIL-RETRY: pause before reading an unreadable attachment once more in the same attempt. */
+export const ATTACHMENT_RETRY_MS = 3000;
 
 export interface EmailAttachment { name: string; contentType: string; contentBase64: string }
 
@@ -379,6 +381,9 @@ export async function dispatchBatch(port: DeliveryPort, provider: EmailProvider,
     } else {
       let composed: { textBody: string; attachments?: EmailAttachment[] } | null = null;
       try { composed = await composeBody(port, delivery); } catch { composed = null; }
+      // OFFER-EMAIL-RETRY (2026-12-18, bug 6): an attachment that could not be read is tried once more after a short pause before the
+      // attempt is counted (a transient read failure made the offer email wait for the 5-minute tick).
+      if (!composed) { await new Promise((r) => setTimeout(r, ATTACHMENT_RETRY_MS)); try { composed = await composeBody(port, delivery); } catch { composed = null; } }
       const outcome: SendOutcome = composed
         ? await provider.send({ deliveryId: delivery.id, from: { name: sender.name, email: sender.email }, replyTo: sender.replyTo, to: delivery.recipientEmail, subject: delivery.subject, textBody: composed.textBody, attachments: composed.attachments })
         : { kind: "retry", code: "attachment_unavailable" };

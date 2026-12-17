@@ -2,7 +2,7 @@
 begin;
 -- Hosted guard: test suites run on a local stack only (set skyline.allow_hosted = on in the session to override; see scripts/lab/hosted-guard.mjs).
 do $hosted_guard$ begin if (select system_identifier from pg_control_system()) = 7692130048193495360 and coalesce(current_setting('skyline.allow_hosted', true), '') <> 'on' then raise exception 'Refusing to run a test suite on the hosted project (xcpydisstlvtvcsqnjob); set skyline.allow_hosted = on to override.'; end if; end $hosted_guard$;
-select plan(1085);
+select plan(1091);
 insert into public.agencies(id,name,code) values ('13000000-0000-0000-0000-000000000001','Positive A','P2-POS-A'),('13000000-0000-0000-0000-000000000002','Positive B','P2-POS-B');
 -- fixture (migration 20261117220000): an uploaded signed agreement makes the Active fixture businesses operational
 insert into public.business_documents(business_id, kind, file_name, storage_path) select a.id, 'agent_agreement', 'fixture-agreement.pdf', 'fixtures/' || a.id::text || '/agreement.pdf' from public.agencies a where a.status = 'Active' and not coalesce(a.is_direct, false) and a.agreement_status = 'none' and not exists (select 1 from public.business_documents d where d.business_id = a.id);
@@ -1485,10 +1485,26 @@ select is((select a->>'hasLogin' from jsonb_array_elements(public.admin_view_as_
 select throws_ok($$select public.admin_view_as_agent_start('53000000-0000-0000-0000-0000000000b7','33000000-0000-0000-0000-0000000000b8')$$,'42501',null,'view-as agents: a signed-in-as session cannot start another switch (nested refused)');
 select is(public.admin_view_as_end('33000000-0000-0000-0000-000000000002') >= 1,true,'view-as agents: Back to admin ends the switch');
 select is((select count(*)::int from public.admin_view_events where agent_id = '53000000-0000-0000-0000-0000000000b8' and ended_at is not null),1,'view-as agents: the end is recorded');
-select is((select m.status from public.agency_memberships m join public.agents a on a.profile_id = m.user_id where a.id = '53000000-0000-0000-0000-0000000000b8'),'Inactive','view-as agents: the password-less login opens nothing after the admin goes back');
+select is((select m.status from public.agency_memberships m join public.agents a on a.profile_id = m.user_id where a.id = '53000000-0000-0000-0000-0000000000b8'),'Active','view-as agents: Back to admin never changes the agent''s membership status (SWITCH-VIEW-KEEPS-STATUS 20261217330000)');
 select ok(pg_get_functiondef('public.portal_invitation_create(uuid,uuid,text,text,text,uuid)'::regprocedure) like '%admin_view_agent_logins%','view-as agents: the normal invitation is not refused for an agent signed in as before being invited');
 select is(public.admin_view_as_agent_start('53000000-0000-0000-0000-0000000000b8','33000000-0000-0000-0000-000000000002')->>'name','Viewas Nologin','view-as agents: signing in again switches the made login on again');
 select is((select count(*)::int from public.admin_view_events where admin_auth_user = '33000000-0000-0000-0000-000000000002' and ended_at is null),1,'view-as agents: one open switch per admin');
+-- AGENT-LOGIN-AT-APPROVAL (20261217330000): the password chosen while signing the F04 is linked at approval (profile, membership, agent, invitation)
+insert into auth.users(id,email,encrypted_password,email_confirmed_at) values ('33000000-0000-0000-0000-0000000000b9','viewas.f04@example.test','x',now());
+set local session_replication_role = replica;
+insert into public.agents(id,business_id,profile_id,full_name,email,role,status) values ('53000000-0000-0000-0000-0000000000b9','13000000-0000-0000-0000-0000000000b7',null,'Viewas Fzerofour','viewas.f04@example.test','agency_admin','Active');
+insert into public.agency_invitations(id,agency_id,email,full_name,role,status,expires_at) values ('63000000-0000-0000-0000-0000000000b9','13000000-0000-0000-0000-0000000000b7','viewas.f04@example.test','Viewas Fzerofour','agency_admin','pending',now() + interval '7 days');
+set local session_replication_role = origin;
+select is(public.portal_invitation_preconfirm('63000000-0000-0000-0000-0000000000b9'),true,'approval link: the invitation is unlocked');
+select is((select p.status||'|'||m.status||'|'||m.role||'|'||m.agency_id from public.portal_profiles p join public.agency_memberships m on m.user_id = p.id where p.auth_user_id = '33000000-0000-0000-0000-0000000000b9'),'Active|Active|agency_admin|13000000-0000-0000-0000-0000000000b7','approval link: the F04 password login has its profile and Active membership at approval, before any sign-in');
+select is((select a.profile_id = p.id from public.agents a join public.portal_profiles p on p.auth_user_id = '33000000-0000-0000-0000-0000000000b9' where a.id = '53000000-0000-0000-0000-0000000000b9'),true,'approval link: the agent record points at that login (Switch view finds it)');
+select is((select status from public.agency_invitations where id = '63000000-0000-0000-0000-0000000000b9'),'accepted','approval link: the invitation is accepted');
+-- PRESEND-DRAFT-BLANK-SIGNATORY (20261217360000): Add business opens the draft before SLIT's signatory is chosen (blank, not refused)
+set local role authenticated;
+set local request.jwt.claims='{"sub":"33000000-0000-0000-0000-000000000002"}';
+select lives_ok($$select public.agency_onboarding_presend_save('13000000-0000-0000-0000-0000000000b7', '{"agentId":"53000000-0000-0000-0000-0000000000b9"}'::jsonb)$$, 'draft without a signatory: Add business can open the application draft');
+reset role;
+select is((select admin_name || '|' || admin_position from public.agency_onboarding where agency_id = '13000000-0000-0000-0000-0000000000b7' and stage = 'draft'), '|', 'draft without a signatory: the name and position stay blank until Send');
 -- Messages popup (migration 20261117024731): finding a contact and sharing into a team are admin only.
 set local role authenticated;
 set local request.jwt.claims='{"sub":"33000000-0000-0000-0000-000000000001"}';

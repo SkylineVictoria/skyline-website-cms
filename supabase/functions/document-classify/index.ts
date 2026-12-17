@@ -103,5 +103,6 @@ Deno.serve(async (request) => {
   const person = name("firstName") && name("lastName") ? { firstName: name("firstName"), lastName: name("lastName") } : undefined;
   const result = await detect({ bytes: new Uint8Array(await file.arrayBuffer()), mime: file.type, filename: file.name, person });
   if ("error" in result) return result.status === 422 ? reply({ type: "Unclear", step: "", nameMatch: null }) : fail(result.error, result.status);
-  return reply({ type: result.type, step: STEP_OF[result.type], ...(person ? { nameMatch: result.nameMatch ?? null } : {}) });
+  // ACADEMIC-BUNDLES: also = other kinds inside the file (an academic bundle with a medium-of-instruction letter: English Evidence), information only.
+  return reply({ type: result.type, step: STEP_OF[result.type], ...(result.also?.length ? { also: result.also } : {}), ...(person ? { nameMatch: result.nameMatch ?? null } : {}) });
 });

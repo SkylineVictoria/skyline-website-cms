@@ -575,7 +575,7 @@ function startMockReader() {
         }
         if (req.url !== "/v1/responses" || req.headers.authorization !== `Bearer ${LAB_SECRETS.OPENAI_API_KEY}`) { res.writeHead(401); return res.end("{}"); }
         reader.calls++;
-        if (body.text?.format?.name === "document_category_v1") {
+        if (body.text?.format?.name === "document_category_v2") {
           // What is this file? The lab's files say so in a comment; anything else is unreadable.
           const first = body.input?.[0]?.content?.[0] ?? {};
           const dataUrl = String(first.file_data ?? first.image_url ?? "");
@@ -601,7 +601,9 @@ function startMockReader() {
             extra = { ...extra, name_match: holder ? holder.toLowerCase().split(/\s+/).sort().join(" ") === want : null };
           }
           res.writeHead(200, { "content-type": "application/json" });
-          return res.end(JSON.stringify({ id: `resp_lab_${reader.calls}`, status: "completed", output_text: JSON.stringify({ category, ...extra }), usage: {} }));
+          // ACADEMIC-BUNDLES answer: what the file mainly is, every kind in it, readable.
+          const answer = { primary: category, present: category === "Unclear" ? [] : [category], readable: category !== "Unclear" };
+          return res.end(JSON.stringify({ id: `resp_lab_${reader.calls}`, status: "completed", output_text: JSON.stringify({ ...answer, ...extra }), usage: {} }));
         }
         const names = body.text?.format?.schema?.properties?.fields?.required ?? [];
         const category = (String(body.instructions ?? "").match(/in this (.+?) document\./) ?? [])[1] ?? "Other";

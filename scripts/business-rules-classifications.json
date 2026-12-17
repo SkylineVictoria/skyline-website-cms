@@ -12789,5 +12789,30 @@
       "a1b8eee3da87d92a81d8a601609c8e9ceaad883d45eceacee3725c3a06e627d6",
       "611ba6579d58e922326e59216f44ae5439d030ac0f4db9bd9c60c40667f6ef82"
     ]
+  },
+  {
+    "type": "technical",
+    "id": "academic-bundles",
+    "reason": "ACADEMIC-BUNDLES (2026-12-17): the upload classifier judges a file by what it mainly is and every kind in it; the acceptance and name rules are listed in fixedRules.ts (ACADEMIC-BUNDLES); these lines are its plumbing (answer checks, reason codes, log line, time-outs), no configurable value.",
+    "fingerprints": [
+      "cfe2ae2ba1c9d0c31651abc47f1b01d8061c22bf65a61f1c7f3482670001c2c9",
+      "88b5fc7b8723a523dba3c9bed03bd22182cf85de92eca7c8f232699ba5bb7d6e",
+      "a2171e2a6a8e49bfa37ceccd30b9ab66c16a536ae559561913d214c10a436cb9",
+      "28e7f45485be23c23dd5571457029f463726b5fa768475e717e66bae8bcdca4e",
+      "276b9374a19eb2152ab7fd0bc1ae1d4c613909257f557c6c0b7f96773c677443",
+      "0c05dc750d61c799d14b967c2df986a67b16dded99d145c41cf9745a5837de79",
+      "849f82412b65f4ef893ea311649e05edd827b1bf33d7b43a86f6aaffc0c68b44",
+      "202c788593f960686398487d711cf6b41839df4d7aeaee6734656b25b8967de0",
+      "a6985d4834f3a99cc570b7c7546ec1ae36c29a799994d54e90bc3296f83fffb9",
+      "5eca7e0ca1eb4c7025c5d1f2236cfa06a787216ac7ffae16976c163ce8e24251",
+      "42f98bb3511b389fad1eb44a6591219795350003b66ed98aaa5a8a25775196aa",
+      "37179ecdc6628f18400d9863ea0582901dbceb17a6b036f971c22278976df41a",
+      "f1c04a26a5b28e36dda6a7dc4ebfccc1ec87d55b720fdbe0cb23b3984244d32d",
+      "4335212ba19d2d75a2768fa1477f8d5c3f091712694eea2c3f04b391a4e28bec",
+      "940906a2561d24c2891e8a256f3a500eccacf4c23f7673fedbd46d21242dcca7",
+      "70fafdf922be6584a6a82652436d80590d033834055d0d6a03996b9d790aac5e",
+      "77fe1fd06278f3a1ba29cb6e55df69f515a680ee17eccbaa04b7dfe39ad7a526",
+      "750cec889a664ed3f5a148a5aae70a4ee4828723d4b9823dad49ee342026f1af"
+    ]
   }
 ]

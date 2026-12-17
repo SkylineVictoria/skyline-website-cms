@@ -1325,11 +1325,11 @@ test("bulk documents: the type detector returns only the document type (no perso
   let sent: Record<string, unknown> = {};
   const answer = (category: string, ok = true) => (async (_url: string | URL | Request, init?: RequestInit) => {
     sent = JSON.parse(String(init?.body ?? "{}"));
-    return new Response(JSON.stringify({ status: "completed", output_text: JSON.stringify({ category }) }), { status: ok ? 200 : 500 });
+    return new Response(JSON.stringify({ status: "completed", output_text: JSON.stringify({ primary: category, present: ["Nonsense"].includes(category) ? [] : [category], readable: true }) }), { status: ok ? 200 : 500 });
   }) as typeof fetch;
   const detect = (category: string, ok = true) => createDocumentTypeDetector({ apiKey: "k", model: "m", fetch: answer(category, ok) });
   assert.deepEqual(await detect("Passport")({ bytes: pdf, mime: "application/pdf", filename: "scan.pdf" }), { type: "Passport" });
-  assert.deepEqual(Object.keys((sent.text as { format: { schema: { properties: object } } }).format.schema.properties), ["category"], "only the type is asked for");
+  assert.deepEqual(Object.keys((sent.text as { format: { schema: { properties: object } } }).format.schema.properties), ["primary", "present", "readable"], "only the types are asked for");
   assert.equal(((await detect("Nonsense")({ bytes: pdf, mime: "application/pdf", filename: "x.pdf" })) as { status: number }).status, 503);
   assert.equal(((await detect("Passport", false)({ bytes: pdf, mime: "application/pdf", filename: "x.pdf" })) as { status: number }).status, 503);
   assert.equal(((await detect("Passport")({ bytes: new TextEncoder().encode("MZ.."), mime: "application/pdf", filename: "x.pdf" })) as { status: number }).status, 415);
@@ -1343,11 +1343,12 @@ test("find my documents: the detector asks whether the document is the student's
   let sent: { instructions?: string; text?: { format: { schema: { required: string[] } } } } = {};
   const detector = (answer: Record<string, unknown>) => createDocumentTypeDetector({ apiKey: "k", model: "m", fetch: (async (_u: unknown, init?: RequestInit) => {
     sent = JSON.parse(String(init?.body ?? "{}"));
-    return new Response(JSON.stringify({ status: "completed", output_text: JSON.stringify(answer) }), { status: 200 });
+    const { category, ...rest } = answer;
+    return new Response(JSON.stringify({ status: "completed", output_text: JSON.stringify({ primary: category, present: [category], readable: true, ...rest }) }), { status: 200 });
   }) as typeof fetch });
   const person = { firstName: "Asha", lastName: "Patel" };
   assert.deepEqual(await detector({ category: "Passport", name_match: true })({ bytes: pdf, mime: "application/pdf", filename: "x.pdf", person }), { type: "Passport", nameMatch: true });
-  assert.deepEqual(sent.text?.format.schema.required, ["category", "name_match"]);
+  assert.deepEqual(sent.text?.format.schema.required, ["primary", "present", "readable", "name_match"]);
   assert.match(String(sent.instructions), /"Asha" "Patel"/, "the names are quoted as data");
   assert.deepEqual(await detector({ category: "Passport", name_match: false })({ bytes: pdf, mime: "application/pdf", filename: "x.pdf", person }), { type: "Passport", nameMatch: false });
   assert.deepEqual(await detector({ category: "Visa" })({ bytes: pdf, mime: "application/pdf", filename: "x.pdf", person }), { type: "Visa", nameMatch: null });

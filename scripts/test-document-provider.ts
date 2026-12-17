@@ -235,7 +235,7 @@ test("upload content classification accepts only the requested category", async 
     const body = JSON.parse(String(init?.body));
     assert.equal(body.store, false);
     assert.equal(body.input[0].content[0].filename, "document.pdf");
-    return Response.json({ status: "completed", output_text: JSON.stringify({ category: detected }) });
+    return Response.json({ status: "completed", output_text: JSON.stringify({ primary: detected, present: detected === "Unclear" || detected === "unrecognised-output" ? [] : [detected], readable: detected !== "Unclear" }) });
   } });
   const file = { bytes: pdf, mime: "application/pdf", filename: "untrusted-name.pdf" };
   assert.equal(await check({ ...file, category: "Passport" }), null);
@@ -301,7 +301,7 @@ test("the passport first name may occur anywhere in each document holder's print
     const body = JSON.parse(String(init?.body));
     assert.equal(body.store, false);
     assert.deepEqual(body.input[0].content.map((item: { filename: string }) => item.filename), ["document.pdf", "passport.pdf"]);
-    return Response.json({ status: "completed", output_text: JSON.stringify({ category: "Academic", holders, passport_first_name }) });
+    return Response.json({ status: "completed", output_text: JSON.stringify({ primary: "Academic", present: ["Academic"], readable: true, holders, passport_first_name }) });
   } });
   const file = { bytes: pdf, mime: "application/pdf", filename: "sample.pdf" };
   const request = { ...file, category: "Academic", verifyName: true, passport: file };
@@ -315,6 +315,8 @@ test("the passport first name may occur anywhere in each document holder's print
   }
   holders = ["Elodie Smith", "Amelia O'Neil"];
   assert.equal((await check(request))?.status, 422, "each separate record needs a match");
+  holders = ["Elodie SMITH", "SMITH ELODIE JANE", null];
+  assert.equal(await check(request), null, "ACADEMIC-BUNDLES: names in any order pass; a record with no printed name is skipped");
 
   passport_first_name = "Anne-Marie";
   holders = ["Smith Anne Marie"];
@@ -324,6 +326,77 @@ test("the passport first name may occur anywhere in each document holder's print
   passport_first_name = "Ann";
   holders = ["Joanne Smith"];
   assert.equal((await check(request))?.status, 422, "a substring inside another name is not a match");
+});
+
+test("ACADEMIC-BUNDLES: a bundle is judged by what it mainly is and every kind in it; reasons are separate and logged without personal data", async () => {
+  const { createDocumentCategoryCheck, createDocumentTypeDetector, pdfPageCount } = await import("../supabase/functions/_shared/document-extraction/classify.ts");
+  // Synthetic 3-page PDF (no real document): page objects only.
+  const bundle = new TextEncoder().encode("%PDF-1.4\n1 0 obj<</Type /Pages /Count 3>>endobj\n2 0 obj<</Type /Page>>endobj\n3 0 obj<</Type/Page>>endobj\n4 0 obj<</Type /Page>>endobj\n%%EOF");
+  assert.equal(pdfPageCount(bundle), 3);
+  let answer: Record<string, unknown> = {};
+  let status = 200;
+  let sent: { text?: { format: { name: string; schema: { required: string[] } } }; instructions?: string } = {};
+  let timeout = 0;
+  const mock = (async (_url: unknown, init?: RequestInit) => {
+    sent = JSON.parse(String(init?.body));
+    timeout = init?.signal ? 1 : 0;
+    if (status !== 200) return new Response("{}", { status });
+    return Response.json({ status: "completed", output_text: JSON.stringify(answer) });
+  }) as typeof fetch;
+  const check = createDocumentCategoryCheck({ apiKey: "test", model: "test", fetch: mock });
+  const file = { bytes: bundle, mime: "application/pdf", filename: "bundle.pdf" };
+  const logged: string[] = [];
+  const original = console.log;
+  console.log = (line: unknown) => { logged.push(String(line)); };
+  try {
+    answer = { primary: "Academic", present: ["Academic", "English Evidence"], readable: true };
+    assert.equal(await check({ ...file, category: "Academic" }), null, "an academic bundle with a medium-of-instruction letter is Academic");
+    assert.equal(sent.text?.format.name, "document_category_v2");
+    assert.deepEqual(sent.text?.format.schema.required, ["primary", "present", "readable"]);
+    assert.doesNotMatch(String(sent.instructions), /mixed-category/, "several records in one file are no longer Unclear");
+    assert.equal(timeout, 1);
+
+    for (const category of ["English", "English Test"]) assert.equal(await check({ ...file, category }), null, `${category}: English Evidence from an MOI letter counts`);
+    answer = { primary: "Academic", present: ["Academic"], readable: true };
+    assert.equal((await check({ ...file, category: "English" }))?.code, "category_mismatch", "academic records alone are not English evidence");
+
+    answer = { primary: "Academic", present: ["Academic", "Passport"], readable: true };
+    const mixed = await check({ ...file, category: "Academic" });
+    assert.deepEqual(mixed, { status: 422, error: "This file also contains a passport. Upload it separately.", code: "also_contains" });
+    answer = { primary: "Passport", present: ["Passport", "Visa"], readable: true };
+    assert.equal(await check({ ...file, category: "Passport" }), null, "a passport scan with a visa page stays a passport upload");
+
+    answer = { primary: "Unclear", present: [], readable: false };
+    assert.equal((await check({ ...file, category: "Academic" }))?.code, "model_unclear", "only an unreadable file is unclear");
+
+    status = 400;
+    const refused = await check({ ...file, category: "Academic" });
+    assert.deepEqual(refused, { status: 422, error: "We couldn't open this file. Try re-saving it as PDF.", code: "file_unopenable" });
+    assert.notEqual(refused?.error, "We couldn't verify the document type. Upload a clear, complete copy of the requested document.");
+    status = 422;
+    assert.equal((await check({ ...file, category: "Academic" }))?.code, "file_unopenable");
+    status = 200;
+
+    answer = { primary: "Academic", present: ["Academic"], readable: true, holders: ["Brijesh SUREJA", "SUREJA BRIJESH RAMESH", null], passport_first_name: "Brijesh" };
+    const named = await check({ ...file, category: "Academic", verifyName: true, passport: { bytes: pdf, mime: "application/pdf", filename: "p.pdf" } });
+    assert.equal(named, null, "a record with no printed name (a grading-scheme page) is skipped, not nameUnreadable");
+    answer = { ...answer, holders: [null] };
+    assert.equal((await check({ ...file, category: "Academic", verifyName: true, passport: { bytes: pdf, mime: "application/pdf", filename: "p.pdf" } }))?.code, "name_unreadable");
+
+    const detect = createDocumentTypeDetector({ apiKey: "k", model: "m", fetch: mock });
+    answer = { primary: "Academic", present: ["Academic", "English Evidence"], readable: true };
+    assert.deepEqual(await detect(file), { type: "Academic", also: ["English Evidence"] }, "bulk places the bundle in Academic and only notes English Evidence");
+    status = 400;
+    assert.equal(((await detect(file)) as { code?: string }).code, "file_unopenable");
+    status = 200;
+  } finally {
+    console.log = original;
+  }
+  const entries = logged.map((line) => JSON.parse(line)).filter((entry) => entry.event === "document_classify");
+  assert.ok(entries.some((entry) => entry.reason === "file_unopenable" && entry.upstream === 400 && entry.pages === 3 && entry.bytes === bundle.length));
+  assert.ok(entries.some((entry) => entry.reason === "also_contains") && entries.some((entry) => entry.reason === "model_unclear") && entries.some((entry) => entry.reason === "category_mismatch"));
+  const text = logged.join("\n");
+  for (const secret of ["Brijesh", "SUREJA", "RAMESH", "bundle.pdf", "p.pdf"]) assert.doesNotMatch(text, new RegExp(secret, "i"), "no names or file names in the log");
 });
 
 test("supporting files require a current passport before provider calls or storage", async () => {

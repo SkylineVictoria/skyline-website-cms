@@ -3083,13 +3083,13 @@ end $baf$;
 
 -- BATCH-CHANGE-STUDENT (owner 2026-12-06, 20261206060000): an Admin moves a student to another batch of the same kind, course and calendar.
 do $bc$ declare d text; begin
- d := pg_get_functiondef('public.batch_change_student(uuid,uuid,uuid,text)'::regprocedure) || pg_get_functiondef('public.batch_change_student_core(uuid,uuid,uuid,text)'::regprocedure); -- OFF-BATCH-KEEPS-ROOMS split it
+ d := pg_get_functiondef('public.batch_change_student(uuid,uuid,uuid,text,jsonb)'::regprocedure) || pg_get_functiondef('public.batch_change_student_core(uuid,uuid,uuid,text)'::regprocedure); -- OFF-BATCH-KEEPS-ROOMS split it; MOVE-FAST (20261217100000) added p_week jsonb
  perform pg_temp.chk('batch-change', 'batch_change_student is security definer and admin only',
-  (select prosecdef from pg_proc where oid = 'public.batch_change_student(uuid,uuid,uuid,text)'::regprocedure) and d like '%if not public.batch_admin() then%');
+  (select prosecdef from pg_proc where oid = 'public.batch_change_student(uuid,uuid,uuid,text,jsonb)'::regprocedure) and d like '%if not public.batch_admin() then%');
  perform pg_temp.chk('batch-change', 'a reason is required', d like '%Give a reason for the change of batch.%');
  perform pg_temp.chk('batch-change', 'only a batch of the same kind, course and calendar', d like '%A student moves to a batch of the same kind%' and d like '%same course and calendar (CoE / VoE)%');
  perform pg_temp.chk('batch-change', 'units still to come move to the same unit, same cycle first', d like '%order by (coalesce(n.cycle, 1) = coalesce(a.cycle, 1)) desc%');
- perform pg_temp.chk('batch-change', 'anon cannot run it', not has_function_privilege('anon', 'public.batch_change_student(uuid,uuid,uuid,text)', 'execute'));
+ perform pg_temp.chk('batch-change', 'anon cannot run it', not has_function_privilege('anon', 'public.batch_change_student(uuid,uuid,uuid,text,jsonb)', 'execute'));
 end $bc$;
 -- SUGGEST-WEEK + AUTO-PARALLEL-BATCH (owner 2026-12-08, 20261208110000 / 110100): business rule lms.parallel_batch_auto, off by default.
 do $sw$ declare d text; begin

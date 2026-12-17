@@ -6,6 +6,10 @@ repeats of the same entry were kept once. New entries go at the top, under today
 
 ## 2026-12-17
 
+### NO-EMPTY-ROWS + ADDED-SHOWS + NOW-VS-NEW removed (frontend; released)
+- Owner on the Reschedule grid: "dont show empty spaces and i selected gourav but its not showing here. No need to show table with day now and new". On the grid (Reschedule, Move, New batch, Place) a room's or trainer's Morning / Afternoon / Evening row with nothing free and nothing picked is left out; a trainer or room added to the course while the grid is open (Gourav Gupta, Course trainers, 08:37) shows at once instead of behind "+ Show another"; the Now / New table (NOW-VS-NEW, 6d4aee5e) is removed.
+- rules-register: none (layout only).
+
 ### NOW-VS-NEW + ONE-CLASS-OR-FROM (frontend; released)
 - Owner on Reschedule: "show properly what is currently selected so doesnt confuse user also its not allowing one class reschedule". The batch's Reschedule drawer shows, per day, the saved class time, room and trainer (Now) next to what is picked on the grid (New), a changed day highlighted; and it has From a date / One class: One class lists the coming classes, each with Reschedule (the class grid: one time or from here on).
 - rules-register: none (layout only; the existing reschedule calls and their rules).

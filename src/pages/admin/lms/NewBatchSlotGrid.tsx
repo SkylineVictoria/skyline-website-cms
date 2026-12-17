@@ -135,6 +135,9 @@ export default function NewBatchSlotGrid({ courseId, side, week, onChange, onSta
   const [error, setError] = useState("");
   const [checking, setChecking] = useState(false);
   const [again, setAgain] = useState(0);
+  // ADDED-SHOWS (owner 2026-12-17: "i selected gourav but its not showing here"): a trainer or room added to the course while the grid is open
+  // (Course trainers / Course rooms) shows at once instead of waiting behind "+ Show another".
+  const [firstIds, setFirstIds] = useState<Set<string> | null>(null);
   const [drawer, setDrawer] = useState<"" | "trainers" | "rooms">("");
   // RESOURCE-MATRIX: the part of the day shown, and the busy reason last tapped.
   const [part, setPart] = useState(0);
@@ -162,6 +165,8 @@ export default function NewBatchSlotGrid({ courseId, side, week, onChange, onSta
       setChecking(false);
       if (e) { setError(friendlyDbError(e)); setAnswer(null); return; }
       setAnswer(data as Answer);
+      const ids = ((data as Answer | null)?.slots ?? []).flatMap((sl) => [...sl.trainers, ...sl.rooms].map((x) => x.id));
+      setFirstIds((f) => f ?? new Set(ids));
     });
     return () => { live = false; };
   }, [courseId, from, starts, len, again, version, exceptBatch]);
@@ -352,7 +357,7 @@ export default function NewBatchSlotGrid({ courseId, side, week, onChange, onSta
           trainers = freeSome(uniq(all.flatMap((sl) => sl.trainers)), (sl) => sl.trainers);
         const group = (title: string, all: Res[], kind: "t" | "r") => {
           const usedIds = new Set(Object.values(kind === "t" ? tPick : rPick));
-          const isShown = (x: Res, i: number) => usedIds.has(x.id) || (shownRes[kind + x.id] ?? i === 0);
+          const isShown = (x: Res, i: number) => usedIds.has(x.id) || (shownRes[kind + x.id] ?? (i === 0 || (!!firstIds && !firstIds.has(x.id))));
           const list = all.filter(isShown), hiddenRes = all.filter((x, i) => !isShown(x, i));
           const word = kind === "t" ? "trainer" : "room";
           return [
@@ -361,15 +366,21 @@ export default function NewBatchSlotGrid({ courseId, side, week, onChange, onSta
               aria-label={`Show another ${word}`} className="ml-auto max-w-[14rem] rounded bg-white/15 px-1.5 py-0.5 text-[11px] font-semibold text-white">
               <option value="" className="text-foreground-900">+ Show another {word} ({hiddenRes.length})</option>
               {hiddenRes.map((x) => <option key={x.id} value={x.id} className="text-foreground-900">{x.name}</option>)}</select> : null}</span></td></tr>,
-          ...(list.length ? list.flatMap((x) => [0, 1, 2].map((pp) => { const slots = slotsOf(pp);
+          // NO-EMPTY-ROWS (owner 2026-12-17: "dont show empty spaces"): a Morning / Afternoon / Evening row of a room or trainer with nothing
+          // free and nothing picked in it is left out
+          // rule-policy: technical no-empty-rows 2026-12-17 owner (NO-EMPTY-ROWS): layout only; the database checks the save; no configurable value.
+          ...(list.length ? list.flatMap((x) => { const pick = kind === "t" ? tPick : rPick;
+            const rows = [0, 1, 2].filter((pp) => { const sl = slotsOf(pp); return DAYS.some((_d, d) => pick[key(d + 1, pp)] === x.id
+              || !!(kind === "t" ? sl[d]?.trainers : sl[d]?.rooms)?.some((y) => y.id === x.id && y.free)); });
+            return rows.map((pp, ri) => { const slots = slotsOf(pp);
             return <tr key={`${kind}${x.id}${pp}`}>
-              {pp === 0 ? <th rowSpan={3} className="border-b border-background-200 py-0.5 pr-1 text-left align-middle font-semibold text-foreground-900" title={x.name}><span className="block truncate">{x.name}</span>
+              {ri === 0 ? <th rowSpan={rows.length} className="border-b border-background-200 py-0.5 pr-1 text-left align-middle font-semibold text-foreground-900" title={x.name}><span className="block truncate">{x.name}</span>
                 {usedIds.has(x.id) ? <span className="text-[10px] font-normal text-emerald-700">Picked</span>
                   : <button type="button" disabled={disabled} onClick={() => setShownRes((m) => ({ ...m, [kind + x.id]: false }))} data-testid={`${testId}-hide-${kind}`}
                     className="inline-flex items-center gap-0.5 text-[10px] font-semibold text-foreground-500 hover:text-red-700"><i className="ri-eye-off-line" aria-hidden="true" />Hide</button>}</th> : null}
-              <td className={`whitespace-nowrap px-1 py-0.5 text-[11px] text-foreground-600 ${pp === 2 ? "border-b border-background-200" : ""}`}>{PARTS[pp].label}<span className="block text-[10px] text-foreground-400">{clock(starts[pp])}–{clock(addH(starts[pp], len))}</span></td>
+              <td className={`whitespace-nowrap px-1 py-0.5 text-[11px] text-foreground-600 ${ri === rows.length - 1 ? "border-b border-background-200" : ""}`}>{PARTS[pp].label}<span className="block text-[10px] text-foreground-400">{clock(starts[pp])}–{clock(addH(starts[pp], len))}</span></td>
               {DAYS.map((_d, d) => cell((kind === "t" ? slots[d]?.trainers : slots[d]?.rooms)?.find((y) => y.id === x.id), x.name, d, kind, pp))}
-            </tr>; }))
+            </tr>; }); })
             : [<tr key={`n${kind}`}><td colSpan={9} className="px-2 py-1 text-foreground-500">{checking ? "Checking…" : all.length ? `Every ${word} is hidden: use + Show another ${word}.` : kind === "t" ? "No trainer is free at these times" : "No room is free at these times"}</td></tr>]),
         ]; };
         return [...group("Rooms", rooms, "r"), ...group("Trainers", trainers, "t")];

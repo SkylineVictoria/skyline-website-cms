@@ -43,6 +43,9 @@ export default function BatchesHome({ inCohorts = false }: { inCohorts?: boolean
   const [canManage, setCanManage] = useState(false);
   const [notice, setNotice] = useState("");
   const [placing, setPlacing] = useState(false);
+  // SIMPLE-TABLE (owner 2026-12-17: "Can u add table view also"): cards or one table per section; the choice is kept per browser
+  const [show, setShow] = useState<"cards" | "table">(() => { try { return localStorage.getItem("skyline.cohorts.simple.show") === "table" ? "table" : "cards"; } catch { return "cards"; } });
+  const pickShow = (v: "cards" | "table") => { setShow(v); try { localStorage.setItem("skyline.cohorts.simple.show", v); } catch { /* private window: kept for this visit only */ } };
 
   useEffect(() => {
     void rto<RtoCourse[]>("course_list").then((list) => {
@@ -104,6 +107,7 @@ export default function BatchesHome({ inCohorts = false }: { inCohorts?: boolean
           {filtering ? <button type="button" className={btnSoft} onClick={() => { setChips(new Set()); setQuery(""); }}>Clear filters</button>
             : canManage ? <button type="button" className={btnSoft} onClick={() => setCreating(kind)}><i className="ri-add-line" aria-hidden="true" />New {KIND_LABEL[kind]} batch</button> : null}
         </div>
+        : show === "table" ? <BatchTable list={list} onOpen={openBatch} />
         : <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">{list.map((b) => <BatchCard key={b.id} b={b} onOpen={() => openBatch(b.id)} />)}</div>}
     </section>;
   };
@@ -135,10 +139,14 @@ export default function BatchesHome({ inCohorts = false }: { inCohorts?: boolean
           <input className={`${field} pl-9`} value={query} onChange={(e) => setQuery(e.target.value)} placeholder="Search batch or student" data-testid="batches-search" />
         </label>
       </div>
-      <div className="flex flex-wrap gap-2" role="group" aria-label="Filters">
+      <div className="flex flex-wrap items-center gap-2" role="group" aria-label="Filters">
         {CHIPS.map((c) => <button key={c.id} type="button" aria-pressed={chips.has(c.id)} onClick={() => toggle(c.id)} data-testid={`chip-${c.id}`}
           className={`inline-flex items-center gap-1.5 rounded-full border px-3 py-1 text-sm transition ${chips.has(c.id) ? "border-primary-300 bg-primary-50 font-semibold text-primary-800" : "border-background-300 bg-white text-foreground-700 hover:bg-background-50"}`}>
           <i className={c.icon} aria-hidden="true" />{c.label}</button>)}
+        <div className="ml-auto inline-flex rounded-xl bg-background-100 p-1" role="radiogroup" aria-label="Show as">
+          {([["cards", "Cards", "ri-layout-grid-line"], ["table", "Table", "ri-table-line"]] as const).map(([v, label, icon]) => <button key={v} type="button" role="radio" aria-checked={show === v} onClick={() => pickShow(v)} data-testid={`batches-show-${v}`}
+            className={`inline-flex items-center gap-1.5 rounded-lg px-3 py-1 text-sm font-semibold transition ${show === v ? "bg-white text-foreground-900 shadow-sm" : "text-foreground-600 hover:text-foreground-900"}`}><i className={icon} aria-hidden="true" />{label}</button>)}
+        </div>
       </div>
     </header>
     <RefusalBanner error={error} onClose={() => setError(null)} />
@@ -176,4 +184,25 @@ function BatchCard({ b, onOpen }: { b: BatchCardData; onOpen: () => void }) {
       <i className="ri-arrow-right-s-line text-lg text-foreground-300 transition group-hover:translate-x-0.5 group-hover:text-primary-600" aria-hidden="true" />
     </div>
   </button>;
+}
+
+function BatchTable({ list, onOpen }: { list: BatchCardData[]; onOpen: (id: string) => void }) {
+  const th = "whitespace-nowrap px-3 py-2 text-left text-xs font-semibold uppercase tracking-wide text-foreground-500";
+  const td = "whitespace-nowrap px-3 py-2.5 align-middle";
+  return <div className="overflow-x-auto rounded-2xl border border-background-200 bg-white shadow-sm" data-testid="batch-table">
+    <table className="min-w-full text-sm">
+      <thead className="border-b border-background-200 bg-background-50"><tr>
+        <th className={th}>Batch</th><th className={th}>Status</th><th className={th}>Seats</th><th className={th}>Unit now</th><th className={th}>Next class</th><th className={th}>Class times</th><th className={th}>Trainer</th><th className={th}>Room</th>
+      </tr></thead>
+      <tbody className="divide-y divide-background-100">{list.map((b) => <tr key={b.id} onClick={() => onOpen(b.id)} data-testid={`batch-row-${b.id}`} className={`cursor-pointer hover:bg-primary-50/40 ${b.active ? "" : "opacity-75"}`}>
+        <td className={td}><button type="button" onClick={(e) => { e.stopPropagation(); onOpen(b.id); }} className="font-semibold text-foreground-900 hover:text-primary-700 hover:underline">{b.name}</button></td>
+        <td className={td}><StatusPill status={statusOf(b.active, b.filled)} /></td>
+        <td className={`${td} w-40`}><SeatsBar filled={b.filled} allowed={b.allowed} compact /></td>
+        <td className={td}>{b.current ? <><b>{b.current.code}</b> <span className="text-foreground-500">{dayShort(b.current.start)} – {dayShort(b.current.end)}</span></> : <span className="text-foreground-400">None running</span>}</td>
+        <td className={td}>{b.next ? <>{dayName(b.next.date)}, {hm(b.next.start)}–{hm(b.next.end)}</> : <span className="text-foreground-400">Not booked yet</span>}</td>
+        <td className={`${td} text-foreground-600`}>{b.week.length ? weekText(b.week) : <span className="text-foreground-400">With the first student</span>}</td>
+        <td className={td}>{b.trainer ?? <span className="text-foreground-400">None</span>}</td>
+        <td className={td}>{b.room ?? <span className="text-foreground-400">None</span>}</td>
+      </tr>)}</tbody>
+    </table></div>;
 }

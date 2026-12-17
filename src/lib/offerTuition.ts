@@ -3,6 +3,20 @@
 // decides, code validity, the send guard) is the database's; its messages are shown as they are.
 import { supabase } from "@/pages/admin/lib/supabase";
 
+/**
+ * OFFER-TUITION-SLUG (owner 2026-12-17): the application courses whose stored course is not a course id. The tuition is worked out by the
+ * database from the course id, so such a course would show $0: the drawer shows "Course not found" for it and keeps Send blocked instead.
+ * A failed lookup blocks nothing (the database still refuses what it must).
+ */
+export async function coursesNotFound(ids: string[]): Promise<string[]> {
+  const wanted = [...new Set(ids.filter(Boolean))];
+  if (!wanted.length) return [];
+  const { data, error } = await supabase.from("cms_courses").select("id").in("id", wanted);
+  if (error) return [];
+  const found = new Set(((data ?? []) as { id: string }[]).map((r) => r.id));
+  return wanted.filter((id) => !found.has(id));
+}
+
 export type TuitionChoice = "standard" | "agency" | "promo" | "override";
 export type TuitionStatus = "ready" | "awaiting_ceo" | "approved";
 

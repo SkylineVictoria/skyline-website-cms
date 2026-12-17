@@ -96,6 +96,7 @@ export default function OfferLetterDrawer({ application, onClose, onSent, review
   const [planChoices, setPlanChoices] = useState<CoursePlanChoice[]>([]);
   const [tuition, setTuition] = useState<OfferTuition | null>(null);
   const awaitingCeo = tuitionAwaiting(tuition);
+  const [coursesMissing, setCoursesMissing] = useState(0); // OFFER-TUITION-SLUG: courses the tuition panel could not find
   // Offer conditions: kept on the application (portal_offer_conditions_set), changed here behind "Change conditions"; empty prints "Nil".
   const [conditions, setConditions] = useState("");
   const [conditionsDraft, setConditionsDraft] = useState<string | null>(null);
@@ -234,8 +235,9 @@ export default function OfferLetterDrawer({ application, onClose, onSent, review
   // Open review problems (validation errors) block the letter unless an admin overrides them with a note.
   const needsOverride = mismatch || reviewIssues > 0;
   const fileName = `Offer letter ${application.reference || application.studentName}.pdf`.replace(/[\\/:*?"<>|]+/g, " ");
-  const templateReady = Boolean(template && letter && values && registry) && blocking.length === 0 && !orientationProblem && depositOk && conditionsDraft === null && awaitingCeo === 0;
-  const ready = Boolean(recipient?.email) && (!needsOverride || override.trim().length > 0) && !busy && awaitingCeo === 0 && (mode === "template" ? templateReady : Boolean(file));
+  // rule-policy: technical offer-tuition-slug 2026-12-17 owner (OFFER-TUITION-SLUG): a course that cannot be found blocks Send; no configurable value.
+  const templateReady = Boolean(template && letter && values && registry) && blocking.length === 0 && !orientationProblem && depositOk && conditionsDraft === null && awaitingCeo === 0 && coursesMissing === 0;
+  const ready = Boolean(recipient?.email) && (!needsOverride || override.trim().length > 0) && !busy && awaitingCeo === 0 && coursesMissing === 0 && (mode === "template" ? templateReady : Boolean(file));
 
   const send = async (overrideReason?: string) => {
     if (!ready) return;
@@ -264,7 +266,8 @@ export default function OfferLetterDrawer({ application, onClose, onSent, review
     }
   };
   const waiting = blocking.length + (orientationProblem ? 1 : 0) + (depositOk || blocking.some((b) => b.key === "fees.deposit") ? 0 : 1);
-  const sendLabel = awaitingCeo ? "Send (tuition awaiting CEO approval)" : mode === "template" && waiting ? `Send (${waiting} ${waiting === 1 ? "detail" : "details"} missing)` : "Send offer letter";
+  // rule-policy: technical offer-tuition-slug 2026-12-17 owner (OFFER-TUITION-SLUG): a course that cannot be found blocks Send; no configurable value.
+  const sendLabel = coursesMissing ? "Send (course not found)" : awaitingCeo ? "Send (tuition awaiting CEO approval)" : mode === "template" && waiting ? `Send (${waiting} ${waiting === 1 ? "detail" : "details"} missing)` : "Send offer letter";
 
   return (
     <ActionDrawer title="Issue offer letter" testId="offer-letter-drawer" wide={mode === "template"}
@@ -428,7 +431,7 @@ export default function OfferLetterDrawer({ application, onClose, onSent, review
                       tuition for the CEO. The letter prints the final tuition; the payment plan follows the signed offer's tuition. */}
                   {/* // rule-policy: technical offer-tuition-back 2026-12-17 owner (OFFER-TUITION-BACK): display text only, no configurable value. */}
                   <p className="mt-2 text-xs text-foreground-600" data-testid="offer-tuition-note">Tuition: the standard tuition, the agency's scholarship, a promo code, or a manual tuition the CEO approves. The letter prints the final tuition and the payment plan follows it once the student signs.</p>
-                  <OfferTuitionPanel applicationId={application.id} onChanged={(t) => { setTuition(t); void letterValues(application.id).then((next) => { setValues(next); setLetter(null); }, () => undefined); }} />
+                  <OfferTuitionPanel applicationId={application.id} onCoursesMissing={setCoursesMissing} onChanged={(t) => { setTuition(t); void letterValues(application.id).then((next) => { setValues(next); setLetter(null); }, () => undefined); }} />
                   {/* // rule-policy: technical offer-tuition-back 2026-12-17 owner (OFFER-TUITION-BACK): a tuition awaiting the CEO blocks Send; display only, no configurable value. */}
                   {awaitingCeo ? <p className="mt-1 text-xs text-amber-900" data-testid="offer-tuition-waiting">Awaiting CEO approval in Finance › Approvals: the offer can be sent once the CEO decides.</p> : null}
                   {feeKeys.length ? (

@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { centsToDollars, decideApproval } from "@/lib/financeAdmin";
-import { dollarsToCents, offerTuition, setOfferTuition, type OfferTuition, type OfferTuitionCourse, type TuitionChoice } from "@/lib/offerTuition";
+import { coursesNotFound, dollarsToCents, offerTuition, setOfferTuition, type OfferTuition, type OfferTuitionCourse, type TuitionChoice } from "@/lib/offerTuition";
 import { useDataChanged } from "@/lib/liveData";
 
 /**
@@ -8,17 +8,24 @@ import { useDataChanged } from "@/lib/liveData";
  * or a manual tuition. The agency default or a code at its amount, a lower amount or none apply at once; a bigger scholarship or a manual
  * tuition waits for the CEO (with the reason), and the offer cannot be sent meanwhile. The CEO approves or rejects here or in Finance › Approvals.
  */
-export default function OfferTuitionPanel({ applicationId, onChanged }: { applicationId: string; onChanged: (t: OfferTuition) => void }) {
+export default function OfferTuitionPanel({ applicationId, onChanged, onCoursesMissing }: { applicationId: string; onChanged: (t: OfferTuition) => void; onCoursesMissing?: (count: number) => void }) {
   const [data, setData] = useState<OfferTuition | null>(null);
+  const [missing, setMissing] = useState<string[]>([]);
   const [error, setError] = useState("");
-  const load = () => void offerTuition(applicationId).then((t) => { setData(t); onChanged(t); }, (e: Error) => setError(e.message));
+  // OFFER-TUITION-SLUG: a course stored by anything but its id would show $0 tuition: "Course not found" instead, and Send stays blocked.
+  const load = () => void offerTuition(applicationId).then(async (t) => {
+    const lost = await coursesNotFound(t.courses.map((c) => c.courseId));
+    setData(t); setMissing(lost); onChanged(t); onCoursesMissing?.(lost.length);
+  }, (e: Error) => setError(e.message));
   useEffect(load, [applicationId]); // eslint-disable-line react-hooks/exhaustive-deps
   useDataChanged(load);
   if (error && !data) return <p className="text-xs text-red-700" data-testid="offer-tuition-error">{error}</p>;
   if (!data) return null;
   return (
     <div className="mt-2 space-y-2" data-testid="offer-tuition">
-      {data.courses.map((c) => <CourseTuition key={c.courseId} data={data} course={c} applicationId={applicationId} onSaved={(t) => { setData(t); onChanged(t); }} />)}
+      {data.courses.map((c) => missing.includes(c.courseId)
+        ? <p key={c.courseId} className="rounded-md border border-red-300 bg-red-50 px-2.5 py-2 text-xs font-semibold text-red-800" data-testid="offer-tuition-course-missing">Course not found: check the application's course</p>
+        : <CourseTuition key={c.courseId} data={data} course={c} applicationId={applicationId} onSaved={(t) => { setData(t); onChanged(t); }} />)}
       {error ? <p className="text-xs text-red-700">{error}</p> : null}
     </div>
   );

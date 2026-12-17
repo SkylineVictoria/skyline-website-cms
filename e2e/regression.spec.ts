@@ -2463,6 +2463,30 @@ test("OFFER-TUITION-BACK: agency scholarship pre-filled → drawer and letter sh
   await expect(drawer.getByTestId("send-offer-letter")).toHaveText("Send offer letter", { timeout: 30_000 });
 });
 
+// OFFER-TUITION-SLUG (owner 2026-12-17): an application course stored by the course's slug never shows $0 tuition: "Course not found"
+// and Send stays blocked.
+test("OFFER-TUITION-SLUG: a course stored by slug shows Course not found in the tuition panel and Send stays blocked", async ({ page }) => {
+  const admin = await createAdmin("loo-slug");
+  seedSlitLetter();
+  const agency = wfAgency("loo slug");
+  const tag = person("loo-slug").local.slice(-6);
+  const course = `s-${tag}`, slug = `msf${tag}-certificate-iii-slug`;
+  sql(`insert into public.cms_courses(id, slug, code, name, status, tga_field_of_education_code, tga_anzsco_code, tga_qualification_level) values ('${course}', '${slug}', 'MSF${tag}', 'MSF${tag} Certificate III', 'Published', '0399', '332211', 'Certificate III')`);
+  staffCourse(course);
+  const id = wfApplication(agency, "submitted", `Sly ${tag}`, { student_email: `sly.${tag}@example.test`, data: JSON.stringify({ values: { first_name: "Sly", last_name: "Slug", ...SLIT_STUDENT } }) });
+  sql(`begin; select set_config('portal.draft_command', '${id}', true); insert into public.enrollment_application_courses(application_id, course_id, course_code, course_title) values ('${id}', '${slug}', 'MSF${tag}', 'MSF${tag} Certificate III'); commit;`);
+  completeCourseSetup(id, course);
+  await signInThroughTheForm(page, admin.email);
+  await expect(page).toHaveURL(/\/admin/);
+  await openIssueOffer(page, id);
+  const drawer = page.getByTestId("offer-letter-drawer");
+  await expect(drawer.getByTestId("offer-tuition-course-missing")).toHaveText("Course not found: check the application's course", { timeout: 30_000 });
+  await expect(drawer.getByTestId("offer-tuition-course")).toHaveCount(0);
+  await expect(drawer.getByTestId("offer-tuition")).not.toContainText("$0.00");
+  await expect(drawer.getByTestId("send-offer-letter")).toHaveText("Send (course not found)");
+  await expect(drawer.getByTestId("send-offer-letter")).toBeDisabled();
+});
+
 // APPLICATION-DATES (owner 2026-12-16): the signed application above. The Dates section (collapsed) lists the dates; an Admin corrects the
 // offer issue date with a reason: the letter and its signed copy are made again (only the dates differ), the earlier copies are kept and
 // listed; a letter whose stored values no longer print the same is not saved and the difference is shown.

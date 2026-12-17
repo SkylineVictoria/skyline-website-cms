@@ -6,6 +6,17 @@ repeats of the same entry were kept once. New entries go at the top, under today
 
 ## 2026-12-17
 
+### OFFER-TUITION-SLUG (released: frontend only)
+- Issue offer letter tuition panel: an application course whose stored course is not a course id (e.g. a slug) shows "Course not found:
+  check the application's course" instead of $0 tuition, and Send stays blocked ("Send (course not found)"). The tuition itself is worked
+  out by the database from the course id; no migration (owner 17 Dec: fix the writer instead if one can save a slug).
+- Audit of the writers of application courses: the wizard, the staff course list, the assistant, the Applications workspace, the admin
+  direct application / re-add, and both aXcelerate imports all save the course id; the public form keeps drafts in the browser only; no
+  Edge Function writes them. Gap: portal_save_draft_v2 stores the sent courseId unchecked when the application has no tenant (every hosted
+  application: tenant_id is null, so the cms_courses foreign key is skipped too); only a direct API call could store a slug that way.
+  portalSections.resolveCourseOption maps to the slug but has no caller.
+- e2e "OFFER-TUITION-SLUG: a course stored by slug ..." PASS; "OFFER-TUITION-BACK ..." PASS.
+- Rules: added fixedRules OFFER-TUITION-SLUG "An offer letter cannot be sent while its course cannot be found".
 ### CLS-01 planned (no code): computed classes
 - Owner: "go and finish plz", then "sure" to doing it as lab-tested releases. Scoped: 206 database functions and 12 screens read or write `class_sessions`; this machine has no Docker, so the lab suites cannot run and no step is changed on hosted yet. Task CLS-01 added to docs/TASKS.md (4 steps). Hosted now holds 1,327 stored classes (all future, none attended).
 - rules-register: none plan only, no behaviour changed.

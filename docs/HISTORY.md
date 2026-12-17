@@ -6,6 +6,11 @@ repeats of the same entry were kept once. New entries go at the top, under today
 
 ## 2026-12-17
 
+### MAKE-WITH-STUDENT-ONCE (migration 20261217190000; NOT released yet)
+- Owner: "still taking lot of time is there any good solution", then "push and finish all 3" (option 2: book once). New batch with a student laid the classes, released them all when the batch was made switched off, then booked them again one by one in the move. Inside batch_make_with_student (lms.make_with_student) batch_set_active(false) now keeps the week, trainers, rooms and classes; the move only switches the batch on. Every other switch-off releases as before (OFF-BATCH-RELEASES).
+- Hosted probe (rolled back): Regular R3 with HIMANI from R1 11.5 s (was 17 s; 480 classes, all with room and trainer; R1 off, nothing booked); PreReq 1.8 s (14 classes, all with room and trainer). Profile of what remains: per-class AVETMISS location, resource and CoE-cap triggers on the 480 inserts.
+- rules-register: NEW-BATCH-WITH-STUDENT
+
 ### LAZY-PREREQ-RUNS (released: migration 20261217180000 applied to hosted with history row; hosted 1130 = repo 1130)
 - Owner (Move HIMANI P2 -> P1 with a new week: "That didn't work just now"; earlier: "cant we just have rely on weekly schedule and unit for master table", "rely fully on master calender and also weekly calender"). P1 held 672 runs with 3,354 stored classes and a week save re-laid them all, past the request limit. A PreReq batch now stores class rows only for the runs a student is in: new runs get none (prereq_run_ensure_core / _from_core); trigger zx_prereq_run_classes (prereq_run_classes_follow) lays a run's classes from the batch's week when its first student joins and removes its future, untouched classes when its last student leaves; batch_lay_classes and prereq_run_backup_add work only on runs with a student. One-off: the stored future classes of PreReq runs with no student removed (about 7,700, none with a room, trainer, attendance or change).
 - Hosted probe (rolled back): migration 1.1 s; HIMANI P2 -> P1 with Mon–Fri 13–17 Room 8.1 / AALAP in 2.2 s (14 classes, all with room and trainer, Fridays included; P2 switched off, no classes left); New batch with HIMANI 2.2 s (was 6 s).

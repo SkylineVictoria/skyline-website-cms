@@ -12980,5 +12980,15 @@
       "b7e4c8a871d0537cbfd709167a2deb8fa983351e544feb27c2b8c9efbb15c804",
       "391a5a37324652e0dce0a9c2be5f7843db8d1e7eecdfc515b182ac0803c9399b"
     ]
+  },
+  {
+    "type": "technical",
+    "id": "make-with-student-once",
+    "reason": "MAKE-WITH-STUDENT-ONCE (owner 2026-12-17): a batch made with its student is booked once (batch_set_active keeps its classes inside batch_make_with_student); no configurable value.",
+    "fingerprints": [
+      "d5eabd3aa3644b848e8cd0b3f868d1d49bb31f95b9f0369418173fc1ed186763",
+      "8a7b1d79a1e0f8b42a87d12cdc8106582a054d05b4ae0a6441f067e2d3243084",
+      "aa0f6a1056fd93845c38b034c0ade3c059323460737f9e28ff7c9c2297eb6928"
+    ]
   }
 ]

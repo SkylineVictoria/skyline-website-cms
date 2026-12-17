@@ -40,7 +40,7 @@ function presetRange(preset: Preset, custom: { from: string; to: string }): { fr
   if (preset === "custom") return { from: custom.from || undefined, to: custom.to ? isoDay(plus(new Date(`${custom.to}T00:00:00`), 1)) : undefined };
   return {};
 }
-const when = (value: string | null) => (value ? new Date(value).toLocaleString("en-AU", { dateStyle: "medium", timeStyle: "short" }) : "");
+const when = (value: string | null) => (value ? new Date(value).toLocaleString("en-AU", { dateStyle: "medium", timeStyle: "short", timeZone: "Australia/Melbourne" }) : ""); // MELBOURNE-DATES
 const TONE = { paid: "success", pending: "warn", failed: "primary", refunded: "muted" } as const;
 
 /** Finance › Payments: the views (tabs), kept in the address (?view=...). STUDENT-PAYMENTS (owner 2026-12-09): payments received, plan

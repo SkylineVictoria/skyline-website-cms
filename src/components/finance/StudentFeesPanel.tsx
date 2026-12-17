@@ -1,3 +1,4 @@
+import { isoDateIn } from "@/lib/hrTime";
 import { useCallback, useEffect, useState } from "react";
 import { supabase } from "@/pages/admin/lib/supabase";
 import LoadingState from "@/components/ui/LoadingState";
@@ -8,7 +9,7 @@ import { formatMoney } from "@/lib/signingApi";
 import { feeTypeLabel } from "@/pages/admin/lib/finance";
 import { INVOICE_STATUS, studentInvoices, type Invoice, type InvoiceTotals } from "@/pages/admin/lib/invoices";
 
-const day = (value: string | null) => (value ? new Date(`${value.slice(0, 10)}T00:00:00`).toLocaleDateString("en-AU", { dateStyle: "medium" }) : "—");
+const day = (value: string | null) => (value ? new Date(`${/[T ]\d{2}:/.test(value) ? isoDateIn(value) : value.slice(0, 10)}T00:00:00`).toLocaleDateString("en-AU", { dateStyle: "medium" }) : "—"); // MELBOURNE-DATES
 
 /** One invoice: number, dates, status, items and payments. Used by the student's Fees tab and Finance › Invoices. */
 export function InvoiceCard({ invoice, showStudent = false, onChanged, forStudent = false }: { invoice: Invoice; showStudent?: boolean; onChanged?: () => void; /** The student portal: no staff notes. */ forStudent?: boolean }) {

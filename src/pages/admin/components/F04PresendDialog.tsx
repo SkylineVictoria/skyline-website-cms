@@ -29,6 +29,7 @@ export default function F04PresendDialog({ agencyId, agencyName, onClose, onSent
   const [error, setError] = useState("");
   const [terms, setTerms] = useState<PresendOpen["terms"]>({ commencementDate: "", territory: "", commissionPercent: "", commissionGst: "", commissionOn: "tuition" });
   const [witness, setWitness] = useState<{ name: string; png: string | null }>({ name: "", png: null });
+  const [problem, setProblem] = useState<string | null>(null);
   // SLIT's signatory (2026-11-21): the sending admin by default, their saved signature when they have one (else typed), dated when sent.
   const [signatory, setSignatory] = useState<F04PrefillControls["signatory"]>({ organisation: "", name: "", position: "", savedSignature: null, signedOn: "", method: "typed", png: null, save: true });
   const [message, setMessage] = useState("");
@@ -117,26 +118,28 @@ export default function F04PresendDialog({ agencyId, agencyName, onClose, onSent
   const saveDraft = async (state: F04Draft) => {
     if (busy) return;
     const problem = witnessProblem();
+    setProblem(problem);
     if (problem) { push(problem, "error"); return; }
     setBusy("save");
     try {
       const r = await savePresend(agencyId, dataOf(state));
       setSavedNote(`Draft saved ${new Date(r.savedAt).toLocaleTimeString("en-AU", { timeStyle: "short" })}`);
       push("Draft saved. Nothing has been emailed yet.");
-    } catch (e) { push(e instanceof Error ? e.message : "The draft could not be saved.", "error"); }
+    } catch (e) { const m = e instanceof Error ? e.message : "The draft could not be saved."; setProblem(m); push(m, "error"); }
     finally { setBusy(""); }
   };
   const send = async (state: F04Draft) => {
     if (busy) return;
     const problem = !isDate(terms.commencementDate) ? "Enter the agreement's commencement date (Item 5)." : !terms.territory.trim() ? "Enter the territory (Item 3)."
       : commissionProblem(terms.commissionPercent) || (!terms.commissionGst ? "Choose whether the commission is GST inclusive or GST exclusive (Item 4)." : null) || signatoryProblem() || witnessProblem();
+    setProblem(problem);
     if (problem) { push(problem, "error"); return; }
     setBusy("send");
     try {
       const r = await sendPresend(agencyId, { ...dataOf(state), adminSignature: signatureOf() });
       await onSent(r.sent ? `Application form and agreement sent to ${r.agent?.email ?? opened?.contact?.email ?? "the point of contact"} (${r.reference}) to sign once.${r.slitWitness ? " The SLIT witness is printed on the agreement." : ""}`
         : r.warning ?? "The request was created but not emailed.");
-    } catch (e) { push(e instanceof Error ? e.message : "The application could not be sent.", "error"); }
+    } catch (e) { const m = e instanceof Error ? e.message : "The application could not be sent."; setProblem(m); push(m, "error"); }
     finally { setBusy(""); }
   };
 
@@ -145,6 +148,6 @@ export default function F04PresendDialog({ agencyId, agencyName, onClose, onSent
       <button type="button" className="mt-3 rounded-md border border-background-300 px-3 py-1.5" onClick={onClose}>Close</button></div></div>;
   if (!opened || !view || !extrasReady) return <div className="fixed inset-0 z-[80] flex items-center justify-center bg-foreground-950/55" role="status"><span className="rounded-md bg-background-50 px-4 py-2 text-sm">Preparing the application…</span></div>;
   return <F04Wizard token="" view={view} mode="admin-prefill" codeCheck={{ needed: false, session: null, render: () => null }} onSigned={() => undefined}
-    prefill={{ terms, onTerms: setTerms, witness, onWitness: setWitness, signatory, onSignatory: setSignatory, message, onMessage: setMessage, busy, contact: opened.contact, savedNote,
+    prefill={{ terms, onTerms: setTerms, witness, onWitness: setWitness, signatory, onSignatory: setSignatory, message, onMessage: setMessage, busy, contact: opened.contact, savedNote, problem,
       onSaveDraft: (s) => void saveDraft(s), onSend: (s) => void send(s), onClose, linkedAgents }} />;
 }

@@ -32,7 +32,7 @@ type ViewId = (typeof VIEWS)[number]["id"];
 
 export default function CommissionsPage() {
   const [params, setParams] = useSearchParams();
-  const view: ViewId = VIEWS.find((v) => v.id === params.get("view"))?.id ?? "overview";
+  const view: ViewId = VIEWS.find((v) => v.id === (params.get("view") ?? params.get("tab")))?.id ?? "overview";
   const roles = useAcm<{ roles: StaffRole[] }>("acm_admin_queues");
   const meta = VIEWS.find((v) => v.id === view)!;
   const mine = roles.data?.roles ?? null;

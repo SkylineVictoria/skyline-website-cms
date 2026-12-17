@@ -5,6 +5,7 @@
 import { COMPONENT, ELIGIBILITY, REG_OUTCOME, acmDo, aud, say } from "@/lib/acm";
 import { ActionForm, Box, Details, ErrorBox, Grid, Note, Pill, day, str, useAcm } from "./kit";
 import { RegulatoryDecide } from "./ComplianceViews";
+import CommissionHoldNotice from "@/components/finance/staff/CommissionHoldNotice";
 import { RolesContext, needs, type StaffRole } from "./roles";
 
 type Row = Record<string, any>;  
@@ -20,6 +21,7 @@ export default function EnrolmentCommission({ enrolmentId }: { enrolmentId: stri
   const reg = d.regulatory ?? {}; const prior = (d.priorStudy ?? []).find((p: Row) => !p.superseded_at) ?? (d.priorStudy ?? [])[0];
   const who = needs(roles, "admin", "rto_manager", "ceo");
   return <RolesContext.Provider value={roles}><div className="space-y-4" data-testid="enrolment-commission">
+    <CommissionHoldNotice enrolmentId={enrolmentId} />
     <Box title="Agency and consultant">
       <Grid rows={d.attribution ?? []} empty="Direct student (no agency)." rowKey={(_, i) => String(i)} cols={[{ label: "Agency", render: (a) => a.agency }, { label: "Consultant", render: (a) => a.consultant ?? "" },
         { label: "From", render: (a) => day(a.from) }, { label: "To", render: (a) => (a.to ? day(a.to) : "Current") }, { label: "How", render: (a) => say(a.source) }]} />

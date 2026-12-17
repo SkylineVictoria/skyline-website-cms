@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 import { Link } from "react-router-dom";
+import { institutionToday } from "@/lib/timeZone";
 import { supabase } from "@/pages/admin/lib/supabase";
 import MissedClassesBox, { useDeferralMissed } from "@/components/qualification/MissedClassesBox";
 import { Button, Card, Modal } from "@/pages/admin/components/ui";
@@ -11,7 +12,7 @@ import {
 
 const INPUT = "w-full rounded-md border border-background-300 bg-background-50 px-3 py-2 text-sm";
 const LABEL = "mb-1 block text-xs font-medium text-foreground-600";
-const today = () => new Date().toISOString().slice(0, 10);
+const today = () => institutionToday();
 
 export function TasksCard({ tasks, onClose }: { tasks: QualificationTask[]; onClose: (t: QualificationTask) => void }) {
   if (!tasks.length) return null;

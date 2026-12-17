@@ -1,5 +1,6 @@
 import { useLiveLocation } from "@/router/recordDrawerCore";
 import { inSwitchView } from "@/lib/viewAs";
+import { institutionToday } from "@/lib/timeZone";
 import { hasValidatedDocumentPath } from "../../../../supabase/functions/_shared/document-category";
 import { FormCountrySearch } from "@/components/shared/CountrySearch";
 import { Fragment, useCallback, useEffect, useMemo, useRef, useState, type FormEvent, type KeyboardEvent, type ReactNode, useLayoutEffect } from "react";
@@ -769,7 +770,7 @@ export default function ApplicationWorkspace({
     const date = form.querySelector<HTMLInputElement>('[name="declaration_date"]');
     const applicant = applicantName(value);
     if (name && name.type === "hidden" && applicant && name.value !== applicant) name.value = applicant;
-    if (date && date.type === "hidden" && !date.value) date.value = new Date().toISOString().slice(0, 10);
+    if (date && date.type === "hidden" && !date.value) date.value = institutionToday();
     if (name && typed && typed.value !== name.value) typed.value = name.value;
   };
 
@@ -1736,7 +1737,8 @@ export default function ApplicationWorkspace({
       );
     }
     if (one && field.name === "declaration_date") {
-      return <input key={field.name} type="hidden" name={field.name} defaultValue={String(mergedInitial.declaration_date || new Date().toISOString().slice(0, 10))} />;
+      // rule-policy: technical melbourne-dates 2026-12-18 owner (MELBOURNE-DATES): business dates are Melbourne dates; no configurable value.
+      return <input key={field.name} type="hidden" name={field.name} defaultValue={String(mergedInitial.declaration_date || institutionToday())} />;
     }
     const fixedAustralia = field.name in fixedValues();
     const locked = readOnly || LOCKED_AGENT_FIELDS.has(field.name) || fixedAustralia;

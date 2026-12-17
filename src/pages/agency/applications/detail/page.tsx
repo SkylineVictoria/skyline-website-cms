@@ -27,7 +27,7 @@ import { AgentMetaEditor, ApplicantStatusBanner, OfferDepositCard, OfferLettersL
 import InitialFeesCard from "@/components/finance/InitialFeesCard";
 import InitialPaymentDot from "@/components/finance/InitialPaymentLine";
 import { initialPaymentGate, initialPaymentLines, type InitialPaymentLine as PaymentLine } from "@/lib/initialFees";
-import { useDataVersion } from "@/lib/liveData";
+import { useDataChanged, useDataVersion } from "@/lib/liveData";
 import {
   assignApplicationAgent,
   deleteApplicationDocument,
@@ -177,6 +177,10 @@ export default function ApplicationDetailPage() {
     void load();
   }, [load]);
 
+  // STAY-CURRENT (2026-12-18): when data changes (here, in another tab, or on coming back to this tab after a minute: e.g. the student
+  // accepted the offer) the header status and history load again in place, without the loading screen.
+  // rule-policy: technical stay-current 2026-12-18 owner (Screen rules): open screens load again in place after a data change; no configurable value.
+  useDataChanged(() => { void Promise.all([getApplication(id, false), listStatusHistory(id)]).then(([detail, hist]) => { if (detail) { setApplication(detail); setHistory(hist); } }).catch(() => undefined); });
   const refreshAfterSave = useCallback(() => { void getApplication(id, false).then(detail => { if (detail) setApplication(detail); }).catch(e => setActionError(e.message)); }, [id]);
 
   const openWizard = useCallback(() => {

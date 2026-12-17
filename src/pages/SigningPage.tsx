@@ -484,7 +484,7 @@ export default function SigningPage() {
               }) : null} />
             </div>
             <div className="flex flex-wrap items-center gap-3 border-t border-background-200 px-3 py-2 text-xs sm:px-4">
-              <button type="button" className="text-foreground-700 underline underline-offset-2" onClick={() => void load()}>Refresh the document</button>
+              <button type="button" className="text-foreground-700 underline underline-offset-2" onClick={() => void load()}>Load the latest version</button>
               {canSign && missing.length > 0 && <span className="text-red-700">{missing.length} required field{missing.length === 1 ? "" : "s"} still need{missing.length === 1 ? "s" : ""} an answer.{" "}
                 <button type="button" className="font-semibold underline" onClick={() => goTo(missing[0].id)} data-testid="next-field">Go to the next one</button></span>}
             </div>

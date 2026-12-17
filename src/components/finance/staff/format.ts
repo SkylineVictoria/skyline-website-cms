@@ -2,14 +2,18 @@
 // and what the signed-in staff member may do (the database checks every action again; Switch view is read-only).
 import type { FinanceRoles } from "@/lib/financeAdmin";
 import { institutionToday } from "@/lib/timeZone";
+import { isoDateIn } from "@/lib/hrTime";
 import type { BadgeTone } from "@/lib/studentPaymentsRules";
 
 export { centsToDollars as money } from "@/lib/financeAdmin";
 export { parseMoney, centsToInput } from "@/lib/studentPaymentsRules";
 
-/** DD/MM/YYYY from an ISO date or timestamp (the date part); "—" when empty. */
+/** DD/MM/YYYY from an ISO date, or from a timestamp in Melbourne time (MELBOURNE-DATES 2026-12-18: an offer accepted at 05:19 on
+ *  18 Dec in Melbourne showed 17/12, the UTC date); "—" when empty. */
 export const day = (iso: string | null | undefined) => {
-  const m = /^(\d{4})-(\d{2})-(\d{2})/.exec(String(iso ?? ""));
+  const s = String(iso ?? "");
+  const local = /^\d{4}-\d{2}-\d{2}[T ]\d{2}:\d{2}/.test(s) && !Number.isNaN(new Date(s).getTime()) ? isoDateIn(s) : s;
+  const m = /^(\d{4})-(\d{2})-(\d{2})/.exec(local);
   return m ? `${m[3]}/${m[2]}/${m[1]}` : "—";
 };
 /** DD/MM/YYYY HH:mm in Melbourne time from a timestamp. */

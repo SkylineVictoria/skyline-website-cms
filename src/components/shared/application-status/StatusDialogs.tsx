@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
 import { Link, useLocation } from "react-router-dom";
+import { institutionToday } from "@/lib/timeZone";
 import { useRecordDrawerClosed } from "@/router/recordDrawerCore";
 import { copyApplicationDocumentsToQualifications } from "@/lib/qualification";
 import { createPortal } from "react-dom";
@@ -131,8 +132,8 @@ export function EnrolDialog({ application, action, onClose, onDone }: { applicat
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   useEffect(() => {
-    void letterValues(application.id).then((v) => { const start = v?.values["course.start_date"]?.raw ?? ""; setDate((prev) => prev || (/^\d{4}-\d{2}-\d{2}/.test(start) ? start.slice(0, 10) : new Date().toISOString().slice(0, 10))); },
-      () => setDate((prev) => prev || new Date().toISOString().slice(0, 10)));
+    void letterValues(application.id).then((v) => { const start = v?.values["course.start_date"]?.raw ?? ""; setDate((prev) => prev || (/^\d{4}-\d{2}-\d{2}/.test(start) ? start.slice(0, 10) : institutionToday())); },
+      () => setDate((prev) => prev || institutionToday()));
   }, [application.id]);
   const confirm = async () => {
     if (!date || busy) return;
@@ -177,7 +178,7 @@ export function EnrolDialog({ application, action, onClose, onDone }: { applicat
 export function CoeVoeDrawer({ application, action, onClose, onDone }: { application: DialogApplication; action: StatusAction; onClose: () => void; onDone: (result: StatusResult) => void }) {
   const [kind, setKind] = useState<"coe" | "voe">("coe");
   const [number, setNumber] = useState("");
-  const [issueDate, setIssueDate] = useState(() => new Date().toISOString().slice(0, 10));
+  const [issueDate, setIssueDate] = useState(() => institutionToday());
   const [file, setFile] = useState<File | null>(null);
   const [note, setNote] = useState("");
   const [notify, setNotify] = useState(true);

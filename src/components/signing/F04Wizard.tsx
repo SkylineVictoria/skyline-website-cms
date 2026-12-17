@@ -260,6 +260,8 @@ export interface F04PrefillControls {
   message: string; onMessage: (message: string) => void;
   busy: "" | "save" | "send"; contact: { name: string; email: string } | null; savedNote: string | null;
   onSaveDraft: (state: F04Draft) => void; onSend: (state: F04Draft) => void; onClose: () => void;
+  /** F04-SEND-PROBLEM-VISIBLE (2026-12-18): why the last Save / Send did not go ahead, shown beside the buttons (a toast can sit under the drawer). */
+  problem?: string | null;
   /** Registered migration agents linked to the business, highest match first (2026-11-24): the MARN starts with the first; any can be picked. */
   linkedAgents?: { fullName: string; marn: string; confidence: number }[];
 }
@@ -1020,6 +1022,7 @@ export default function F04Wizard({ token, view, codeCheck, onSigned, mode: mode
   const prefillBusy = prefill?.busy ?? "";
   const prefillButtons = prefilling && prefill ? (
     <span className="flex flex-wrap items-center justify-end gap-2">
+      {prefill.problem ? <span role="alert" className="basis-full text-right text-xs font-medium text-red-700" data-testid="f04-prefill-problem">{prefill.problem}</span> : null}
       <button type="button" className="inline-flex cursor-pointer items-center gap-1.5 rounded-md border border-background-300 bg-background-50 px-4 py-2 text-sm font-semibold text-foreground-800 hover:bg-background-100 disabled:cursor-not-allowed disabled:opacity-50"
         disabled={!!prefillBusy} onClick={() => prefill.onSaveDraft(state)} data-testid="f04-prefill-save"><i className="ri-save-line" aria-hidden="true" />{prefillBusy === "save" ? "Saving…" : "Save draft"}</button>
       {last ? <button type="button" className={WIZARD_PRIMARY_CLASS} disabled={!!prefillBusy} onClick={() => prefill.onSend(state)} data-testid="f04-prefill-send">

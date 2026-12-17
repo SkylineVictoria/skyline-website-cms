@@ -11,7 +11,7 @@ const INSTITUTE = "Skyline Institute of Technology";
 /** The RTO and CRICOS codes printed on the document: Website Settings (cms_settings rto / cricos), these until they load. */
 const RTO_FALLBACK = { rto: "45989", cricos: "04114B" };
 const LOGO = "https://slit.edu.au/wp-content/uploads/2023/06/logo-2.png";
-const longDate = (d: string) => new Date(d).toLocaleDateString("en-AU", { day: "numeric", month: "long", year: "numeric" });
+const longDate = (d: string) => new Date(d).toLocaleDateString("en-AU", { day: "numeric", month: "long", year: "numeric", timeZone: "Australia/Melbourne" }); // MELBOURNE-DATES
 
 /** A printable Certificate (with its record of results) or Statement of Attainment, for staff or the student it belongs to. */
 export default function CertificatePage() {

@@ -4,6 +4,7 @@
 // plan), Extend (a later expected return) or, for an early return, Reject with a reason.
 // rule-policy: technical deferral-return-alerts 2026-12-04 owner (DEFERRAL-RETURN-ALERTS): alerts and requests around a pause's end; no configurable value.
 import { useEffect, useState } from "react";
+import { institutionToday } from "@/lib/timeZone";
 import { Modal } from "@/pages/admin/components/ui";
 import { extendDeferral, rejectReturnRequest, type DeferralAlert } from "@/pages/admin/lib/deferralAlerts";
 import { deferralReturnOptions, returnOptionLabel, type ReturnOption } from "@/lib/qualification";
@@ -20,7 +21,7 @@ export default function DeferralAlertDialog({ alert, onResume, onClose, onDone }
   const [note, setNote] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
-  const today = new Date().toISOString().slice(0, 10);
+  const today = institutionToday();
   const asksMore = alert.request?.kind === "extend";
   // DEFERRAL-EXTEND-UNIT-START (owner, 2026-12-04: "same logic"): the new return date is a day one of the student's units starts, after today.
   const [options, setOptions] = useState<ReturnOption[] | null>(null);

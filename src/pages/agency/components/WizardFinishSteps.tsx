@@ -1,5 +1,6 @@
 import { useEffect, useState, type ReactNode } from "react";
 import { PhoneInput } from "@/components/feature/applicationInputs";
+import { institutionToday } from "@/lib/timeZone";
 import AddressFields from "@/components/shared/wizard/AddressFields";
 import type { AddressPick } from "@/components/shared/wizard/AddressSearch";
 import { FieldError, WIZARD_INPUT as INPUT, WIZARD_LABEL as LABEL, WizardLabel as Label, WizardTextField } from "@/components/shared/wizard/fields";
@@ -168,7 +169,9 @@ export default function WizardFinishSteps({ question, answers, errors, onChange,
           {select("employment", "Employment status")}
           {v("language_home") === OTHER_LANGUAGE ? (
             <div>
-              <Label htmlFor="wizard-english_proficiency_code">How well does the student speak English? (Optional)</Label>
+              {// rule-policy: technical english-optional 2026-12-18 owner: the English question is optional (blank is saved as the default answer); no configurable value.
+              }
+              <Label htmlFor="wizard-english_proficiency_code" required={false}>How well does the student speak English? (Optional)</Label>
               <SearchableSelect id="wizard-english_proficiency_code" name="english_proficiency_code" value={v("english_proficiency_code")} aria-invalid={Boolean(errors.english_proficiency_code)} className={INPUT}
                 onChange={(e) => onChange("english_proficiency_code", e.target.value)}>
                 <option value="">Select</option>
@@ -297,7 +300,7 @@ export default function WizardFinishSteps({ question, answers, errors, onChange,
               <p className={LABEL}>Read and sign</p>
               <DeclarationTicks who="student" onChange={(ticked, complete, ticks) => onDeclarations?.(ticked, complete, ticks)} />
               {signExtras}
-              <p className="text-xs text-foreground-600">Signed electronically as <strong className="font-medium text-foreground-900">{v("declaration_name") || summary.name || "you"}</strong> on {v("declaration_date") || new Date().toISOString().slice(0, 10)}.
+              <p className="text-xs text-foreground-600">Signed electronically as <strong className="font-medium text-foreground-900">{v("declaration_name") || summary.name || "you"}</strong> on {v("declaration_date") || institutionToday()}.
                 If you are under 18, a parent or guardian signs next.</p>
               <FieldError text={errors.declaration_read || errors.consent} />
             </div>

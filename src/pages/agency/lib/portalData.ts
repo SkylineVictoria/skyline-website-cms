@@ -412,7 +412,7 @@ export function formatDate(value: string | null): string {
   if (!value) return "\u2014";
   const date = new Date(value);
   if (Number.isNaN(date.getTime())) return "\u2014";
-  return date.toLocaleDateString("en-AU", { day: "numeric", month: "short", year: "numeric" });
+  return date.toLocaleDateString("en-AU", { day: "numeric", month: "short", year: "numeric", timeZone: "Australia/Melbourne" }); // MELBOURNE-DATES
 }
 
 export interface InvitationRow {

@@ -18,6 +18,7 @@ import { StatusActionDialog } from "@/components/shared/application-status/Statu
 import { changeApplicationStatus } from "@/pages/agency/lib/portalApplications";
 import { formatPhone } from "../../../../supabase/functions/_shared/validation/identifiers";
 import SearchableSelect from "@/components/ui/SearchableSelect";
+import { useDataVersion } from "@/lib/liveData";
 import { deleteAxcelerateLines } from "@/pages/admin/lib/deleteImpact";
 
 // Up to 100 students load per page and are sorted on this device (like the Agents list).
@@ -224,6 +225,8 @@ export default function StudentsTable({ businessId, agentId, emptyText, refreshK
   const filtered = Boolean(search || access || enrolment);
   const columns = businessId ? 4 : 5;
   // STUDENTS-WITHOUT-INTAKE (owner 2026-12-01: "show students who haven't got an intake so the admin knows to assign them").
+  // NO-BATCH-CURRENT (2026-12-18): the not-in-an-intake list loads again after any data change (a placement that finishes in the background)
+  const dataVersion = useDataVersion();
   const [noIntake, setNoIntake] = useState<Map<string, { name: string; reason: string; course: string | null }> | null>(null);
   useEffect(() => {
     let live = true;
@@ -233,7 +236,7 @@ export default function StudentsTable({ businessId, agentId, emptyText, refreshK
         .map((r) => [r.student_id, { name: r.full_name || "Name not read yet", reason: r.reason, course: r.course_code }])));
     });
     return () => { live = false; };
-  }, [reload, refreshKey]);
+  }, [reload, refreshKey, dataVersion]);
   // rule-policy: technical students-without-intake 2026-12-01 owner (STUDENTS-WITHOUT-INTAKE): reason wording; fixed, no configurable value.
   const noIntakeWhy = (r: { reason: string; course: string | null }) => r.reason === "not_placed" ? `enrolled${r.course ? ` in ${r.course}` : ""}, not placed in an intake` : "not enrolled in a course";
   return (

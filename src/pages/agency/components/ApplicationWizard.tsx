@@ -1,5 +1,6 @@
 import { useShownStart } from "@/pages/agency/lib/shownStart";
 import BulkDocumentUpload, { DocumentModeChoice } from "./BulkDocumentUpload";
+import { institutionToday } from "@/lib/timeZone";
 import { classifyDocument } from "@/pages/agency/lib/bulkDocuments";
 import { ruleBool, ruleNumber } from "@/lib/businessRules";
 import { RejectedDocumentError } from "@/lib/validatedDocumentUpload";
@@ -178,7 +179,7 @@ const OTHER_SCREENS: Record<string, string> = {
   courses_of_interest: "course", preferred_intake: "course",
 };
 const USI_CONSENT_TEXT = "I consent to SLIT using/providing my USI for enrolment, reporting and verification purposes where required.";
-const todayIso = () => { const d = new Date(); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`; };
+const todayIso = () => institutionToday(); // MELBOURNE-DATES: the institution's date, not the browser's
 const validDate = (value: string) => /^\d{4}-\d{2}-\d{2}$/.test(value) && !Number.isNaN(new Date(`${value}T00:00:00`).getTime());
 
 export default function ApplicationWizard({ applicationId, agencyName, onFinish, onCancel, onCards }: Props) {

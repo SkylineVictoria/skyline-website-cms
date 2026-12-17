@@ -3,7 +3,7 @@ import DocumentPreviewModal from "@/pages/agency/components/DocumentPreviewModal
 import { buildSignedApplicationPdf, getSignedCopy, signedSummary, type SignedCopy } from "@/pages/agency/lib/applicationPdf";
 import type { ApplicationDetail } from "@/pages/agency/lib/portalApplications";
 
-const day = (v: string | null | undefined) => (v ? new Date(v).toLocaleDateString("en-AU", { day: "numeric", month: "long", year: "numeric" }) : "—");
+const day = (v: string | null | undefined) => (v ? new Date(v).toLocaleDateString("en-AU", { day: "numeric", month: "long", year: "numeric", timeZone: "Australia/Melbourne" }) : "—"); // MELBOURNE-DATES
 
 /**
  * SIGNED-APPLICATION (owner 2026-11-27): the read-only record of what was signed, on the Review & signature tab (and the Documents tab)

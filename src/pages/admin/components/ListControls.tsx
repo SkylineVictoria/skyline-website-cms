@@ -28,10 +28,13 @@ export function SearchBox({ value, onSearch, placeholder, label }: { value: stri
   const ref = useRef<HTMLInputElement>(null);
   const latest = useRef(onSearch);
   latest.current = onSearch;
-  useEffect(() => { setText(value); }, [value]);
+  // SEARCH-KEEPS-LETTERS (2026-12-18): the search this box sent comes back as value while the person is still typing; only a change
+  // made elsewhere (a cleared filter, the address) replaces the text, so letters typed meanwhile are not lost.
+  const sent = useRef(value);
+  useEffect(() => { if (value !== sent.current) { sent.current = value; setText(value); } }, [value]);
   useEffect(() => {
     if (text === value) return;
-    const timer = window.setTimeout(() => latest.current(text.trim() ? text : ""), 250);
+    const timer = window.setTimeout(() => { const next = text.trim() ? text : ""; sent.current = next; latest.current(next); }, 250);
     return () => window.clearTimeout(timer);
   }, [text, value]);
   return (

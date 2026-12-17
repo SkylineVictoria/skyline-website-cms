@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 import { useDataChanged } from "@/lib/liveData";
+import { institutionToday } from "@/lib/timeZone";
 import { Link, Navigate, useSearchParams } from "react-router-dom";
 import { EnrolmentDetail } from "@/pages/admin/lms/EnrolmentsWorkspacePage";
 import { PageHeading, PortalEmpty, PortalError, PortalLoading, PortalModal } from "@/pages/agency/components/PortalUI";
@@ -18,8 +19,8 @@ export type DeferralInfo = { reasons: { label: string; isOther: boolean }[]; req
 
 const INPUT = "w-full rounded-md border border-background-300 bg-background-50 px-3 py-2 text-sm";
 const LABEL = "mb-1 block text-xs font-medium text-foreground-600";
-const today = () => new Date().toISOString().slice(0, 10);
-const yesterday = () => new Date(Date.now() - 86400000).toISOString().slice(0, 10);
+const today = () => institutionToday();
+const yesterday = () => new Date(Date.parse(`${institutionToday()}T00:00:00Z`) - 86400000).toISOString().slice(0, 10);
 
 // PORTAL-MY-RECORD (owner, 2026-12-04): the admin's enrolment view of the student's own Qualification, read-only.
 // PORTAL-MENU-SPLIT (owner, 2026-12-04: "change the name of My record to My Qualification; Profile, Fees and Attendance on the menu"):

@@ -19,6 +19,7 @@ import { BankTransferModal, ChargeModal, CommissionModal, FeeDecisionModal, Hold
 import { PLAN, day, errorText, methodName, money, when, type Can } from "./format";
 import { ledgerInvoices } from "./ledger";
 import ScholarshipForm from "./ScholarshipForm";
+import CommissionHoldNotice from "./CommissionHoldNotice";
 import { RefundAction } from "./RefundAction";
 import type { RefundScope } from "./refundStatus";
 import { ScholarshipList } from "./Scholarships";
@@ -52,6 +53,7 @@ export default function QualificationCard({ q, studentId, can, feeTypes, invoice
   const draftKey = plan ?`${plan.id}:${plan.upfrontChoice}:${plan.instalments.map((i) => `${i.id}/${i.amountCents}/${i.dueDate}/${i.issueDate}/${i.excluded}`).join(",")}` : "";
 
   return <Card className="space-y-4 p-4" data-testid="payment-plan-card">
+    <CommissionHoldNotice studentId={studentId} enrolmentId={q.enrolmentId} />
     <div className="flex flex-wrap items-start justify-between gap-3">
       <div>
         <p className="font-heading text-[15px] font-semibold text-foreground-900">{q.courseCode} {q.courseTitle} {ps ? <Badge tone={ps.tone}>{ps.label}</Badge> : <Badge tone="muted">No plan</Badge>}

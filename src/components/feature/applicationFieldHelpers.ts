@@ -1,3 +1,4 @@
+import { institutionToday } from "../../lib/timeZone";
 import type { AppField, FieldCondition } from "@/data/applicationForms";
 
 export const baseFieldClass =
@@ -62,6 +63,5 @@ export function sectionIcon(title: string | undefined): string {
 }
 
 export function todayIso(): string {
-  const now = new Date();
-  return `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, "0")}-${String(now.getDate()).padStart(2, "0")}`;
+  return institutionToday(); // MELBOURNE-DATES: the institution's date, not the browser's
 }

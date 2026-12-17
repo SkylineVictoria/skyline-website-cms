@@ -81,10 +81,12 @@ export default function MoveStudentDrawer({ from, student, onClose, onMoved, pre
     ]);
     if (e) { setError(refusal(e)); return { opts: [] as Option[], course: undefined }; }
     const course = (me as { course_id: string | null } | null)?.course_id ?? undefined;
-    const actives = ((data ?? []) as { id: string; name: string; type: string; filled: number; allowed: number | null; week: string | null; start: string | null; waiting?: boolean; staffReady?: boolean }[]);
+    const actives = ((data ?? []) as { id: string; name: string; type: string; filled: number; allowed: number | null; week: string | null; start: string | null; waiting?: boolean; staffReady?: boolean; active?: boolean }[]);
     const { data: off } = course ? await supabase.from("intake_batches").select("id,name,code").eq("course_id", course).eq("calendar", from.side).eq("cohort_type", kind)
       .eq("is_active", false).is("archived_at", null).neq("id", batchId) : { data: [] };
-    const offRows = (off ?? []) as { id: string; name: string | null; code: string | null }[];
+    // MOVE-LIST-INACTIVE (20261217141726): batch_change_options lists inactive batches itself now; only the ones it leaves out are added here (no duplicates)
+    const listed = new Set(actives.map((a) => a.id));
+    const offRows = ((off ?? []) as { id: string; name: string | null; code: string | null }[]).filter((o) => !listed.has(o.id));
     const ids = [...actives.map((a) => a.id), ...offRows.map((o) => o.id)];
     const [wk, un] = ids.length ? await Promise.all([
       supabase.from("batch_week_times").select("batch_id,weekday,start_time,end_time,room_id,trainer_id").in("batch_id", ids),
@@ -105,7 +107,7 @@ export default function MoveStudentDrawer({ from, student, onClose, onMoved, pre
         weekRows: w.map((x) => ({ weekday: x.weekday, start: x.start_time, end: x.end_time })) };
     };
     return { course, opts: [
-      ...actives.map((a) => ({ ...a, ...decorate(a.id), nextAt: null })),
+      ...actives.map((a) => ({ ...a, ...decorate(a.id), inactive: a.active === false || undefined, nextAt: null })),
       ...offRows.map((o) => { const d = decorate(o.id); return { id: o.id, name: o.name || o.code || "Batch", filled: seats[o.id]?.filled ?? 0, allowed: seats[o.id]?.allowed ?? null,
         week: d.weekRows.length ? weekText(d.weekRows) : null, start: null, inactive: true, nextAt: null, ...d }; }),
     ] as Option[] };

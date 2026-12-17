@@ -6,16 +6,16 @@ repeats of the same entry were kept once. New entries go at the top, under today
 
 ## 2026-12-17
 
-### LAZY-PREREQ-RUNS (migration 20261217180000; NOT released yet)
+### LAZY-PREREQ-RUNS (released: migration 20261217180000 applied to hosted with history row; hosted 1130, repo 1129 + the other session's 20261217170000 offer_tuition_back not on main yet)
 - Owner (Move HIMANI P2 -> P1 with a new week: "That didn't work just now"; earlier: "cant we just have rely on weekly schedule and unit for master table", "rely fully on master calender and also weekly calender"). P1 held 672 runs with 3,354 stored classes and a week save re-laid them all, past the request limit. A PreReq batch now stores class rows only for the runs a student is in: new runs get none (prereq_run_ensure_core / _from_core); trigger zx_prereq_run_classes (prereq_run_classes_follow) lays a run's classes from the batch's week when its first student joins and removes its future, untouched classes when its last student leaves; batch_lay_classes and prereq_run_backup_add work only on runs with a student. One-off: the stored future classes of PreReq runs with no student removed (about 7,700, none with a room, trainer, attendance or change).
 - Hosted probe (rolled back): migration 1.1 s; HIMANI P2 -> P1 with Mon–Fri 13–17 Room 8.1 / AALAP in 2.2 s (14 classes, all with room and trainer, Fridays included; P2 switched off, no classes left); New batch with HIMANI 2.2 s (was 6 s).
 - Rules register: fixedRules.ts "A PreReq run has classes only while a student is in it" (LAZY-PREREQ-RUNS).
 
-### WEEK-HOLDS in Move (frontend; NOT released yet)
+### WEEK-HOLDS in Move (released, frontend)
 - Owner on Move (PreReq P1 set to Mon–Fri 1–5 pm, Room 8.1 / AALAP; the Regular step still offered Room 8.1 afternoons): "i already book time for prereq still showing available". In Move, the times picked for the other batch (saved with the move) now hold their trainer and room in this batch's grid (NewBatchSlotGrid held), as a saved active batch's week does in the database (batch_week_set refuses it).
 - rules-register: WEEK-HOLDS
 
-### NO-OTHER-CHIP (frontend; NOT released yet)
+### NO-OTHER-CHIP (released, frontend)
 - Owner on the batch drawer's Students tab (P2 with HIMANI's "→ R1 (Regular)" chip): "dont show this". The chip of the student's other-kind batch is gone (and its lookup); a click on the student still opens their timetable with both batches.
 - rules-register: none display only, no rule changed.
 

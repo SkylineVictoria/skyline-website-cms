@@ -109,7 +109,7 @@ export default function BatchesHome({ inCohorts = false }: { inCohorts?: boolean
             : canManage ? <button type="button" className={btnSoft} onClick={() => setCreating(kind)}><i className="ri-add-line" aria-hidden="true" />New {KIND_LABEL[kind]} batch</button> : null}
         </div>
         : show === "table" ? <BatchTable list={list} onOpen={openBatch} />
-        : <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">{list.map((b) => <BatchCard key={b.id} b={b} onOpen={() => openBatch(b.id)} />)}</div>}
+        : <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">{list.map((b) => <BatchCard key={b.id} b={b} onOpen={(at) => openBatch(b.id, at)} />)}</div>}
     </section>;
   };
 
@@ -164,27 +164,32 @@ export default function BatchesHome({ inCohorts = false }: { inCohorts?: boolean
   </div>;
 }
 
-function BatchCard({ b, onOpen }: { b: BatchCardData; onOpen: () => void }) {
+function BatchCard({ b, onOpen }: { b: BatchCardData; onOpen: (at?: OpenAt) => void }) {
   const status = statusOf(b.active, b.filled);
-  return <button type="button" onClick={onOpen} data-testid={`batch-card-${b.id}`}
-    className={`group flex w-full flex-col gap-3 rounded-2xl border bg-white p-4 text-left shadow-sm transition hover:-translate-y-0.5 hover:border-primary-200 hover:shadow-md focus-visible:outline focus-visible:outline-2 focus-visible:outline-primary-500 motion-reduce:transform-none ${status === "inactive" ? "border-background-200 opacity-75" : "border-background-200"}`}>
+  // each part of the card opens this batch's own drawer at the part it shows (as in the table); the card's empty space opens Students
+  const part = (at: OpenAt, label: string, children: ReactNode, cls = "") =>
+    <button type="button" onClick={(e) => { e.stopPropagation(); onOpen(at); }} title={label} aria-label={`${b.name}: ${label}`} data-testid={`card-part-${at}`}
+      className={`-mx-1.5 rounded-lg px-1.5 py-0.5 text-left transition hover:bg-primary-50 hover:text-primary-800 focus:outline-none focus-visible:ring-2 focus-visible:ring-primary-400 ${cls}`}>{children}</button>;
+  return <div role="group" aria-label={b.name} onClick={() => onOpen("students")} data-testid={`batch-card-${b.id}`}
+    className={`group flex w-full cursor-pointer flex-col gap-2.5 rounded-2xl border bg-white p-4 text-left shadow-sm transition hover:-translate-y-0.5 hover:border-primary-200 hover:shadow-md motion-reduce:transform-none ${status === "inactive" ? "border-background-200 opacity-75" : "border-background-200"}`}>
     <div className="flex w-full items-start justify-between gap-2">
-      <span className="min-w-0"><span className="block truncate text-base font-semibold text-foreground-900">{b.name}</span>
-        <span className="block truncate text-xs text-foreground-500">{b.week.length ? weekText(b.week) : "Class times set with the first student"}</span></span>
-      <StatusPill status={status} />
+      <span className="flex min-w-0 flex-1 flex-col items-start">
+        {part("students", "Students", <span className="block truncate text-base font-semibold text-foreground-900">{b.name}</span>, "max-w-full")}
+        {part("timetable", "Timetable", <span className="block truncate text-xs text-foreground-500">{b.week.length ? weekText(b.week) : "Class times set with the first student"}</span>, "max-w-full")}</span>
+      {part("edit", "Edit status", <StatusPill status={status} />, "shrink-0")}
     </div>
-    <SeatsBar filled={b.filled} allowed={b.allowed} />
-    <div className="space-y-1 text-sm">
-      {b.current ? <p className="truncate text-foreground-800"><span className="font-semibold">{b.current.code}</span> <span className="text-foreground-500">· {dayShort(b.current.start)} – {dayShort(b.current.end)}</span></p>
-        : <p className="text-foreground-500">No unit running</p>}
-      <p className="flex items-center gap-1.5 text-xs text-foreground-600"><i className="ri-time-line text-foreground-400" aria-hidden="true" />
-        {b.next ? <>Next class {dayName(b.next.date)}, {hm(b.next.start)}–{hm(b.next.end)}</> : "No class booked yet"}</p>
+    {part("students", "Students in the seats", <SeatsBar filled={b.filled} allowed={b.allowed} />, "block w-[calc(100%+0.75rem)]")}
+    <div className="flex flex-col items-start text-sm">
+      {part("timetable", "Timetable", b.current ? <span className="block truncate text-foreground-800"><span className="font-semibold">{b.current.code}</span> <span className="text-foreground-500">· {dayShort(b.current.start)} – {dayShort(b.current.end)}</span></span>
+        : <span className="text-foreground-500">No unit running</span>, "max-w-full")}
+      {part("timetable", "Timetable", <span className="flex items-center gap-1.5 text-xs text-foreground-600"><i className="ri-time-line text-foreground-400" aria-hidden="true" />
+        {b.next ? <>Next class {dayName(b.next.date)}, {hm(b.next.start)}–{hm(b.next.end)}</> : "No class booked yet"}</span>, "max-w-full")}
     </div>
     <div className="mt-auto flex w-full items-center justify-between gap-2 border-t border-background-100 pt-3">
-      <People trainer={b.trainer} room={b.room} />
+      {part("resources", "Trainer and room", <People trainer={b.trainer} room={b.room} />, "min-w-0")}
       <i className="ri-arrow-right-s-line text-lg text-foreground-300 transition group-hover:translate-x-0.5 group-hover:text-primary-600" aria-hidden="true" />
     </div>
-  </button>;
+  </div>;
 }
 
 function BatchTable({ list, onOpen }: { list: BatchCardData[]; onOpen: (id: string, at?: OpenAt) => void }) {

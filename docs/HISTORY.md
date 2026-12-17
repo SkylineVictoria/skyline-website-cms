@@ -6,7 +6,11 @@ repeats of the same entry were kept once. New entries go at the top, under today
 
 ## 2026-12-17
 
-### COHORTS-SIMPLE TABLE (released to main, owner "Yes do it and push live")
+### COHORTS-SIMPLE CARDS CLICKABLE (work branch, waiting for the owner's go)
+- Owner "Make the cards clickable the same way too": each part of a batch card opens the batch's own drawer at its part, as in the table: name / seats = Students, class times / unit now / next class = Timetable, status = Edit (managers; else Students), trainer and room = Resources; the card's empty space = Students. Address ?batch=<id>&at=<part>.
+- Lab: all 7 parts + empty space open the right part, stays on Cohorts, no drawer left. type-check, lint, build, offline test:* (14), check-avetmiss, business-rules PASS.
+
+### COHORTS-SIMPLE TABLE (RELEASED: main 868bf41e, Vercel dpl_95g7k5LzXJAKo9pf1Bubd9BYyPGy READY; owner "Yes do it and push live")
 - Owner "make each columns clickable and open drawers" + "don't open generic data drawer, this batch related view": every table cell opens the batch's own drawer at its part: Batch / Seats = Students, Status = Edit (managers; else Students), Unit now / Next class / Class times = Timetable, Trainer / Room = Resources. Address ?batch=<id>&at=<part>. No staff / room record drawers, no page change.
 - Lab: all 8 cells open the right part, Edit drawer from Status, URL stays on Cohorts, no drawer left after closing. type-check, lint, build, offline test:* (14), check-avetmiss, business-rules PASS.
 - Owner "Can u add table view also": the Simple view gets a Cards / Table switch (right of the chips, remembered in localStorage skyline.cohorts.simple.show, try/catch). Table per section: Batch, Status, Seats, Unit now, Next class, Class times, Trainer, Room; a row opens the batch drawer; scrolls sideways on phones. Frontend only, same data as the cards.

@@ -6,6 +6,18 @@ repeats of the same entry were kept once. New entries go at the top, under today
 
 ## 2026-12-17
 
+### NOW-VS-NEW + ONE-CLASS-OR-FROM (frontend; released)
+- Owner on Reschedule: "show properly what is currently selected so doesnt confuse user also its not allowing one class reschedule". The batch's Reschedule drawer shows, per day, the saved class time, room and trainer (Now) next to what is picked on the grid (New), a changed day highlighted; and it has From a date / One class: One class lists the coming classes, each with Reschedule (the class grid: one time or from here on).
+- rules-register: none (layout only; the existing reschedule calls and their rules).
+
+### MOVE-BLOCK (frontend; released)
+- Owner on Reschedule (R1, Mon and Thu moved to Evening, then back refused "The week is full (20 h): drop a block first"): "always show currently selected and allow to change". On the grid (Reschedule, Move, New batch, Place), with the week full, a room tapped in another block of a day that already has one moves that day's class there; its trainer goes with it when free there (else the trainer is picked again). A picked box always shows as picked, even when it reads busy. Nothing is saved until Save.
+- rules-register: none (picking only; the database checks the save).
+
+### NEW-BATCH-CLOSE (frontend; released)
+- Owner: "dont open it after finish just close drawer": Make batch closes New batch and shows the notice; the new batch is no longer opened.
+- rules-register: none (layout only).
+
 ### BARE-BATCH-ALLOWED (released: migration 20261217230000 applied to hosted with history row)
 - Owner: "allow me to create batch plz": New batch (NEW-BATCH-BARE, released) was refused at commit by the deferred check BATCH-AT-FIRST-STUDENT ("A batch is made only with an Active or Deferred student in it"): the rolled-back probes never reached commit. intake_batches_need_student now allows a batch made by hand that is inactive (held_at set): it holds nothing. Probe (rolled back, with set constraints all immediate): R3 (Regular) and P3 (PreReq) made; HIMANI R1 -> R3 with a 5pm-9pm week 11.9 s (480 booked, R1 cleared); commit checks passed. Probes now force the deferred checks before rollback.
 

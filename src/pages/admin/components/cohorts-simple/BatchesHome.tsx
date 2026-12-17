@@ -186,10 +186,11 @@ export default function BatchesHome({ inCohorts = false }: { inCohorts?: boolean
     {mover && activating === null ? <MoveStudentDrawer from={{ id: mover.from.id, name: mover.from.name, kind: mover.from.kind, side: mover.from.side }} student={{ enrolmentId: mover.enrolmentId, name: mover.name }}
       preferTo={mover.target} onClose={() => setMover(null)}
       onMoved={(title) => { setMover(null); setNotice(title); void load(); }} /> : null}
+    {/* NEW-BATCH-CLOSE (owner 2026-12-17: "dont open it after finish just close drawer"): Make batch closes New batch; the list shows the new batch */}
     {regrid ? <RescheduleWeekDrawer batchId={regrid.id} name={regrid.name} onClose={() => setRegrid(null)} onDone={(m) => { setRegrid(null); setNotice(m); void load(); }} /> : null}
     {open ? <BatchDetailsDrawer key={`${open}:${openAt ?? ""}`} batchId={open} openAt={openAt} onClose={() => openBatch(null)} onChanged={(m) => { if (m) setNotice(m); void load(); }} onDeleted={(m) => { openBatch(null); setNotice(m); void load(); }} /> : null}
     {creating && course ? <NewBatchDrawer courseId={course.id} courseLabel={`${course.code} · ${course.name}`} side={side} kind={creating} taken={(batches ?? []).map((b) => b.name)}
-      onClose={() => setCreating(null)} onCreated={(id, m) => { setCreating(null); setNotice(m); void load(); openBatch(id); }} /> : null}
+      onClose={() => setCreating(null)} onCreated={(_id, m) => { setCreating(null); setNotice(m); void load(); }} /> : null}
     {placing && course ? <PlaceStudentDrawer courseId={course.id} courseLabel={`${course.code} · ${course.name}`} side={side} onClose={() => setPlacing(false)}
       onDone={(m) => { setPlacing(false); setNotice(m); void load(); }} /> : null}
     {tools ? <Drawer title="Catch-up batches and planner" width="full" onClose={() => { setTools(false); void load(); }} testId="batches-tools">

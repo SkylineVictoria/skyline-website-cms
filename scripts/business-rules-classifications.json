@@ -13104,5 +13104,27 @@
       "87e227c6bf5c461e375e33493915882b759f5d8028ae3bbbe43c212f97b1c9e3",
       "e74d2523abd8d1ff1b83d66b368c9d3f86caf5a8135769e160b7d1e11e7434e8"
     ]
+  },
+  {
+    "type": "technical",
+    "id": "move-block",
+    "reason": "MOVE-BLOCK (owner 2026-12-17): with the week full, a room tapped in another block of the same day moves that day's class there; picking only, the database checks the save; no configurable value.",
+    "fingerprints": [
+      "3dd9bcb2ef49472312448a94c2dda2422c56c8d5c43fd2eff2c0a5f79e8e021c"
+    ]
+  },
+  {
+    "type": "technical",
+    "id": "now-vs-new",
+    "reason": "NOW-VS-NEW and ONE-CLASS-OR-FROM (owner 2026-12-17): the Reschedule drawer shows saved vs picked times per day and offers One class; layout only, the existing reschedule calls decide; no configurable value.",
+    "fingerprints": [
+      "811123d1a0de5dda41e727158cec0c50c19b591c0169fa3d20bd3afb8ca325f0",
+      "ae5efd33657f9a69c1fc7c82d95694cb472836c9771081cef161e4a74aa9feb7",
+      "99304387e98c7dd771ab2e65207baf09c6681ea7a21b60be0475c89cac68aced",
+      "5f3799097723e6fb8168cef5a1e8dae0ac548e101bcd3b3487eff80894b3f3a6",
+      "799826835c75c9bb5709bcbdbcba673e3003958d07467601b396ec4c30f92c98",
+      "00779c9b536d484a906203372baf939d869bd0aa11b31ac12d42386a23289566",
+      "08bb2beba194badd7f39b2d0ec1ea4fb565d2c6cdb990eb464782ced47ad7d37"
+    ]
   }
 ]

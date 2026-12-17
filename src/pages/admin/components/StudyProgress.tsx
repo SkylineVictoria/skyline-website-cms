@@ -1,4 +1,5 @@
 import { shortDate } from "@/pages/admin/lib/rto";
+import { UNIT_STATUS } from "./unitStatus";
 
 export interface ProgressUnit { code: string; name: string; status: string; start: string | null; end: string | null; batch: string | null; intake: string | null; signedOn: string | null; hours: number }
 export interface ProgressCourse {
@@ -6,14 +7,6 @@ export interface ProgressCourse {
   hoursTotal: number; hoursDone: number; percent: number; units: ProgressUnit[];
 }
 
-const STATUS: Record<string, { label: string; tone: string }> = {
-  competent: { label: "Finished", tone: "bg-green-100 text-green-900" },
-  in_progress: { label: "Studying now", tone: "bg-primary-100 text-primary-900" },
-  upcoming: { label: "Coming up", tone: "bg-sky-100 text-sky-900" },
-  awaiting_result: { label: "Waiting for result", tone: "bg-amber-100 text-amber-900" },
-  not_yet_competent: { label: "Not yet competent", tone: "bg-red-100 text-red-900" },
-  owed: { label: "Still to do (next intake)", tone: "bg-background-200 text-foreground-800" },
-};
 
 /** How much of each course is finished and what is left, with every unit's status. Used on the CMS student page and My learning. */
 export default function StudyProgress({ courses }: { courses: ProgressCourse[] }) {
@@ -36,7 +29,7 @@ export default function StudyProgress({ courses }: { courses: ProgressCourse[] }
           </p>
           <ul className="mt-3 divide-y divide-background-100">
             {c.units.map((u) => {
-              const s = STATUS[u.status] ?? { label: u.status, tone: "bg-background-200 text-foreground-800" };
+              const s = UNIT_STATUS[u.status] ?? { label: u.status, tone: "bg-background-200 text-foreground-800" };
               return (
                 <li key={u.code} className="flex flex-wrap items-center gap-x-3 gap-y-1 py-1.5 text-sm">
                   <span className="min-w-0 flex-1"><strong className="font-semibold text-foreground-950">{u.code}</strong> <span className="text-foreground-700">{u.name}</span></span>

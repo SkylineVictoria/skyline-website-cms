@@ -9,7 +9,7 @@ import { Avatar, Skeleton } from "./batchKit";
 import { btnGhost, field, SIDE_LABEL, type Side } from "./batchUtil";
 
 type Waiting = { key: string; enrolmentId: string | null; studentId: string; name: string; missing: string[] };
-type EnrolOpt = { studentId: string; name: string; calendar: Side; courses: string[]; missing: string[]; chosen?: Record<string, { calendar: Side | null }> };
+type EnrolOpt = { studentId: string; name: string; calendar: Side; courses: string[]; missing: string[]; chosen?: Record<string, { calendar: Side | null; start?: string | null }> };
 
 export default function PlaceStudentDrawer({ courseId, courseLabel, side, onClose, onDone }: { courseId: string; courseLabel: string; side: Side; onClose: () => void; onDone: (message: string) => void }) {
   const [list, setList] = useState<Waiting[] | null>(null);
@@ -18,6 +18,8 @@ export default function PlaceStudentDrawer({ courseId, courseLabel, side, onClos
   const [q, setQ] = useState("");
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState("");
+  // START-THREE: the start each student picked on their enrolment form (intake_enrol_options), used as their start
+  const [formStart, setFormStart] = useState<Map<string, string>>(new Map());
   useEffect(() => {
     let live = true;
     void (async () => {
@@ -27,7 +29,9 @@ export default function PlaceStudentDrawer({ courseId, courseLabel, side, onClos
         supabase.from("cohort_groups").select("id,imported").eq("course_id", courseId).eq("calendar", side).is("archived_at", null).order("created_at"),
         supabase.rpc("intake_enrol_options"),
       ]);
-      const applicants = (((eo ?? {}) as { students?: EnrolOpt[] }).students ?? [])
+      const allOpts = ((eo ?? {}) as { students?: EnrolOpt[] }).students ?? [];
+      if (live) setFormStart(new Map(allOpts.filter((x) => x.chosen?.[courseId]?.start).map((x) => [x.studentId, x.chosen?.[courseId]?.start as string])));
+      const applicants = allOpts
         .filter((x) => x.courses.includes(courseId) && (x.chosen?.[courseId]?.calendar ?? x.calendar) === side);
       const all = (en ?? []) as unknown as { id: string; student_id: string; status: string; home_cohort_id: string | null; intake: { study_load: string | null } | null }[];
       const hasEnrolment = new Set(all.map((r) => r.student_id));
@@ -52,7 +56,7 @@ export default function PlaceStudentDrawer({ courseId, courseLabel, side, onClos
       <p className="text-sm text-foreground-600">{courseLabel} · {SIDE_LABEL[side]}</p>
       {who ? <>
         {!message ? <button type="button" className={btnGhost} onClick={() => setWho(null)} disabled={busy}><i className="ri-arrow-left-line" aria-hidden="true" />Another student</button> : null}
-        <PlaceStudent studentId={who.studentId} courseId={courseId} side={side} groupId={group} enrolmentId={who.enrolmentId} onBusy={setBusy} onSaved={(_r, m) => setMessage(m)} />
+        <PlaceStudent studentId={who.studentId} courseId={courseId} side={side} groupId={group} enrolmentId={who.enrolmentId} fixedStart={formStart.get(who.studentId) ?? null} onBusy={setBusy} onSaved={(_r, m) => setMessage(m)} />
       </> : <>
         <input className={field} value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search student" aria-label="Search student" data-testid="place-student-search" />
         {!list ? <><Skeleton className="h-12 w-full" /><Skeleton className="h-12 w-full" /></>

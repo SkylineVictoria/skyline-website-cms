@@ -198,7 +198,10 @@ export default function PlaceStudent({ studentId, courseId, side, groupId, enrol
             <span className="shrink-0 text-xs text-foreground-500">From the enrolment</span></div>
           : <p className="rounded-xl border border-amber-300 bg-amber-50 p-3 text-xs text-amber-950" data-testid="place-start-locked-missing">The start on the student&rsquo;s enrolment is {fmt(lockAt)}, but this course&rsquo;s master calendar has no start then. Fix the master calendar or the application; the start is not changed here.</p>)
         : <div className="grid gap-2 sm:grid-cols-2" role="radiogroup" aria-label="Start date">
-          {starts.map((x) => <label key={`${x.date}|${x.classesFrom}`} className={card(start === x.date, busy)} data-testid={`place-start-${x.date}`}>
+          {/* START-THREE (owner 2026-12-17: "dont show all prereq start dates plz student has already selected date in erollment form if not give only 3
+              upcoming"): the enrolment form's start is used as it is (above); otherwise only the next 3 starts */}
+          {/* // rule-policy: technical start-three 2026-12-17 owner (START-THREE): how many start dates are offered; the database checks the start; no configurable value. */}
+          {starts.slice(0, 3).map((x) => <label key={`${x.date}|${x.classesFrom}`} className={card(start === x.date, busy)} data-testid={`place-start-${x.date}`}>
             <input type="radio" name="place-start" className="sr-only" checked={start === x.date} disabled={busy} onChange={() => setStart(x.date)} />
             <span className="flex items-baseline justify-between gap-2"><b className="text-base text-foreground-900">{fmt(x.date)}</b>{x.prereq ? <span className="rounded-md bg-violet-100 px-1.5 py-0.5 text-[10px] font-bold uppercase text-violet-800">PreReq first</span> : null}</span>
             <span className="mt-1 block text-xs text-foreground-600">{x.prereq ? <>PreReq until {dayShort(x.prereqEnd)}, then Regular from {dayShort(x.classesFrom)}</> : <>Regular classes from {dayShort(x.classesFrom)}</>}</span>

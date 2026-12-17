@@ -22,6 +22,7 @@ import { mergeEnrolmentRows, TASK_FILTERS, type Row as EnrolmentRow } from "@/pa
 import { canInvite, draftsOnly, mainApplication, studentDisabled, useStudentActions } from "./useStudentActions";
 import StudentPanel from "@/pages/admin/students/StudentPanel";
 import EnrolInBatch from "@/pages/admin/components/EnrolInBatch";
+import MoveStudentDrawer from "@/pages/admin/components/cohorts-simple/MoveStudentDrawer";
 import { ReturnWizard } from "@/pages/admin/lms/EnrolmentsWorkspacePage";
 import CatchUpDaysDialog from "@/pages/admin/lms/CatchUpDaysDialog";
 import { EnrolmentDetail } from "@/pages/admin/lms/EnrolmentsWorkspacePage";
@@ -40,7 +41,7 @@ const CURRENT_ENROLMENT = ["tentative", "active", "deferred", "suspended"];
 // CoE or VoE from the student); the Course · intake column becomes Batch (every batch the student is in, + Catch-up opens the catch-up
 // popup on the student page); the enrolment status is a drop-down (the Qualification status moves); Units shows the unit running now;
 // To do and Agent are removed; the sign-in link is always there (Invite / Resend, or Send sign-in link once they can sign in).
-interface Placement { batches: { id: string; name: string; type: string }[]; current: string[] }
+interface Placement { batches: { id: string; name: string; type: string; side: "coe" | "voe" }[]; current: string[] }
 const BATCH_TONE: Record<string, string> = { regular: "border-primary-200 bg-primary-50 text-primary-800", prerequisite: "border-violet-200 bg-violet-50 text-violet-800", catch_up: "border-sky-200 bg-sky-50 text-sky-800" };
 const BATCH_KIND: Record<string, string> = { regular: "Regular", prerequisite: "PreReq", catch_up: "Catch-up" };
 
@@ -80,20 +81,20 @@ async function loadPlacements(): Promise<Map<string, Placement>> {
   if (!ids.length) return new Map();
   const d = new Date(); const today = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
   const [{ data: batches }, { data: running }] = await Promise.all([
-    supabase.from("intake_batches").select("id, name, cohort_type").in("id", ids),
+    supabase.from("intake_batches").select("id, name, cohort_type, calendar").in("id", ids),
     supabase.from("intake_batch_units").select("batch_id, unit_id").in("batch_id", ids).lte("start_date", today).gte("end_date", today)]);
   const runningUnits = (running ?? []) as { batch_id: string; unit_id: string }[];
   const unitIds = [...new Set(runningUnits.map((r) => r.unit_id))];
   const { data: units } = unitIds.length ? await supabase.from("cms_course_units").select("id, code").in("id", unitIds) : { data: [] };
   const code = new Map(((units ?? []) as { id: string; code: string }[]).map((u) => [u.id, u.code]));
-  const batch = new Map(((batches ?? []) as { id: string; name: string; cohort_type: string }[]).map((b) => [b.id, b]));
+  const batch = new Map(((batches ?? []) as { id: string; name: string; cohort_type: string; calendar: string | null }[]).map((b) => [b.id, b]));
   const now = new Set(runningUnits.map((r) => `${r.batch_id}:${r.unit_id}`));
   const out = new Map<string, Placement>();
   for (const r of rows) {
     const b = batch.get(r.batch_id);
     if (!b) continue;
     const p = out.get(r.enrolment_id) ?? { batches: [], current: [] };
-    if (!p.batches.some((x) => x.id === b.id)) p.batches.push({ id: b.id, name: b.name, type: b.cohort_type });
+    if (!p.batches.some((x) => x.id === b.id)) p.batches.push({ id: b.id, name: b.name, type: b.cohort_type, side: (b.calendar ?? "coe").toLowerCase() === "voe" ? "voe" : "coe" });
     const c = r.unit_id && now.has(`${r.batch_id}:${r.unit_id}`) ? code.get(r.unit_id) : undefined;
     if (c && !p.current.includes(c)) p.current.push(c);
     out.set(r.enrolment_id, p);
@@ -184,6 +185,8 @@ export default function StudentsWorkspace({ refreshKey = 0, routeStudentId = "" 
   const [menuFor, setMenuFor] = useState("");
   const [statusFor, setStatusFor] = useState<StudentRow | null>(null);
   const [assignFor, setAssignFor] = useState("");
+  // BATCH-COLUMN-ACTIONS (owner 2026-12-17): Change batch from the Batch column opens Move (the student's PreReq / Regular batch)
+  const [changeFor, setChangeFor] = useState<{ from: { id: string; name: string; kind: "regular" | "prerequisite"; side: "coe" | "voe" }; student: { enrolmentId: string; name: string } } | null>(null);
   // STUDENTS-REJOIN (owner, 2026-12-04: "give a Rejoin button or Add to batch when the student needs to join a batch, on the main screen")
   const [rejoinFor, setRejoinFor] = useState<EnrolmentRow | null>(null);
   const [placements, setPlacements] = useState<Map<string, Placement>>(new Map());
@@ -470,6 +473,15 @@ export default function StudentsWorkspace({ refreshKey = 0, routeStudentId = "" 
                     className={`max-w-[17rem] truncate rounded border px-1.5 py-px text-[10px] font-semibold hover:underline focus-visible:outline focus-visible:outline-2 focus-visible:outline-primary-600 ${BATCH_TONE[b.type] ?? "border-background-300 bg-background-100"}`}>{BATCH_KIND[b.type] ?? b.type} · {b.name}</button>)}</div>
                     // rule-policy: technical no-batch-finished 2026-12-06 owner (NO-BATCH-FINISHED): a withdrawn / completed Qualification shows its status, not "no batch"; no configurable value.
                     : <div className="text-foreground-500">{e ? (CURRENT_ENROLMENT.includes(e.status ?? "") ? "no batch" : `Qualification ${String(e.status ?? "").replace(/_/g, " ")}`) : app ? (app.status === "draft" ? "Enrollment form not finished" : "Enrollment form submitted, no batch yet") : "No enrollment form yet"}</div>}
+                  {/* BATCH-COLUMN-ACTIONS (owner 2026-12-17: "AssignBatch should be under Batch not with Enrollment and once stuednt is in bach allow to change batch"):
+                      Assign to batch for a student who needs one, Change batch (Move) for a student in a PreReq / Regular batch */}
+                  {/* // rule-policy: technical batch-column-actions 2026-12-17 owner (BATCH-COLUMN-ACTIONS): where the batch buttons sit; the database decides placement and moves; no configurable value. */}
+                  {needsBatch ? <button type="button" data-testid="students-add-to-batch" onClick={(ev) => { ev.stopPropagation(); setAssignFor(i.studentId); }}
+                    className="mt-1 inline-flex items-center gap-1 rounded-full border border-primary-300 bg-primary-50 px-2 py-0.5 text-[11px] font-semibold text-primary-800 hover:bg-primary-100"><i className="ri-user-add-line" aria-hidden="true" />Assign to batch</button> : null}
+                  {(() => { const fb = e ? place?.batches.find((b) => b.type === "regular" || b.type === "prerequisite") : undefined;
+                    return fb && e ? <button type="button" data-testid="students-change-batch" title={`Move ${nameOf(i) || "the student"} to another batch`}
+                      onClick={(ev) => { ev.stopPropagation(); setChangeFor({ from: { id: fb.id, name: fb.name, kind: fb.type as "regular" | "prerequisite", side: fb.side }, student: { enrolmentId: e.id, name: nameOf(i) || e.studentName || "Student" } }); }}
+                      className="mt-1 inline-flex items-center gap-1 rounded-full border border-background-300 bg-white px-2 py-0.5 text-[11px] font-semibold text-foreground-800 hover:bg-background-100"><i className="ri-arrow-left-right-line" aria-hidden="true" />Change batch</button> : null; })()}
                   {/* // rule-policy: technical students-rejoin 2026-12-04 owner (STUDENTS-REJOIN): Rejoin and Add to batch buttons on the Students list; the database decides; no configurable value. */}
                   {e && (e.status === "deferred" || e.status === "suspended" || e.pause) ? <button type="button" data-testid="students-rejoin" onClick={(ev) => { ev.stopPropagation(); setRejoinFor(e); }}
                     title={`Bring ${e.studentName ?? "the student"} back: return date, gap check, rejoin the home cohort, catch-up plan`}
@@ -542,13 +554,11 @@ export default function StudentsWorkspace({ refreshKey = 0, routeStudentId = "" 
                       <option value="">No Enrollment Form</option>
                       <option value="__start">Start an Enrollment Form…</option></SearchableSelect>
                     : /* // rule-policy: technical enrollment-form-name 2026-12-07 owner (ENROLLMENT-FORM-NAME): the application is called the Enrollment Form on the Students list; wording only, no configurable value. */ <span className="text-xs text-foreground-400">No Enrollment Form</span>}
-                  {/* INDUCTION-COMPLETES (owner 2026-12-16): under the Enrollment Form status: Induction (Awaiting induction only) and Assign to batch */}
-                  {awaiting || needsBatch ? <div className="mt-1 flex flex-wrap gap-1">
+                  {/* INDUCTION-COMPLETES (owner 2026-12-16): under the Enrollment Form status: Induction (Awaiting induction only); Assign to batch moved to the Batch column (BATCH-COLUMN-ACTIONS) */}
+                  {awaiting ? <div className="mt-1 flex flex-wrap gap-1">
                     {awaiting ? <button type="button" data-testid="students-induction-capsule" onClick={() => navigate(`/admin/inductions?only=${encodeURIComponent(awaiting.id)}`)}
                       title="Open the induction: this student is ticked (or add them to the session that is running)"
                       className="inline-flex items-center gap-1 rounded-full border border-amber-300 bg-amber-50 px-2 py-0.5 text-[11px] font-semibold text-amber-900 hover:bg-amber-100"><i className="ri-qr-code-line" aria-hidden="true" />Induction<i className="ri-arrow-down-s-line" aria-hidden="true" /></button> : null}
-                    {needsBatch ? <button type="button" data-testid="students-add-to-batch" onClick={() => setAssignFor(i.studentId)}
-                      className="inline-flex items-center gap-1 rounded-full border border-primary-300 bg-primary-50 px-2 py-0.5 text-[11px] font-semibold text-primary-800 hover:bg-primary-100"><i className="ri-user-add-line" aria-hidden="true" />Assign to batch</button> : null}
                   </div> : null}
                 </td>
                 {/* // rule-policy: technical students-list-status 2026-12-03 owner (STUDENTS-LIST-STATUS): student status and application status in their own columns, units finished with the enrolment view; layout and wording only, no configurable value. */}
@@ -621,6 +631,8 @@ export default function StudentsWorkspace({ refreshKey = 0, routeStudentId = "" 
         <EnrolmentDetail key={unitsFor.enrolmentId} id={unitsFor.enrolmentId} compact onChanged={async () => { setReload((n) => n + 1); }} />
       </Modal> : null}
       {/* // rule-policy: technical students-list-status 2026-12-03 owner (STUDENTS-LIST-STATUS): student status and application status in their own columns, units finished with the enrolment view; layout and wording only, no configurable value. */}
+      {changeFor ? <MoveStudentDrawer from={changeFor.from} student={changeFor.student} onClose={() => setChangeFor(null)}
+        onMoved={() => { setChangeFor(null); setReload((n) => n + 1); }} /> : null}
       {assignFor ? <EnrolInBatch key={assignFor} studentId={assignFor} imported={imported.has(assignFor)} open onClose={() => setAssignFor("")} onDone={() => setReload((n) => n + 1)} /> : null}
       {/* // rule-policy: technical students-rejoin 2026-12-04 owner (STUDENTS-REJOIN): Rejoin and Add to batch buttons on the Students list; the database decides; no configurable value. */}
       {rejoinFor ? <ReturnWizard enrolmentId={rejoinFor.id} studentName={rejoinFor.studentName ?? "Student"} studentId={rejoinFor.studentId} coe={rejoinFor.type === "CoE"} pauseStart={rejoinFor.pause?.start ?? null}

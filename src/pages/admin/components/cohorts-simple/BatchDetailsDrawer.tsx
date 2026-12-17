@@ -77,8 +77,8 @@ export function BatchDetailsBody({ batchId, openAt, onClose, onChanged = () => u
             <div className="max-w-xl border-t border-background-200 pt-3"><WeekCalendar b={b} trainer={firstClass?.trainer ?? b.trainer} room={firstClass?.room ?? b.room} /></div>
           </div>
           {b.canManage ? <div className="flex flex-wrap items-start gap-2 sm:flex-col sm:items-stretch">
-            <button type="button" className={btnPrimary} disabled={!b.students.length} onClick={() => setPickMove(true)} data-testid="batch-move-students"
-              title={b.students.length ? undefined : "No student in this batch yet"}><i className="ri-arrow-left-right-line" aria-hidden="true" />Move students</button>
+            {/* NO-EMPTY-MOVE (owner 2026-12-17): Move students only when the batch has students */}
+            {b.students.length ? <button type="button" className={btnPrimary} onClick={() => setPickMove(true)} data-testid="batch-move-students"><i className="ri-arrow-left-right-line" aria-hidden="true" />Move students</button> : null}
             <button type="button" className={btnSoft} onClick={() => setEditing(true)} data-testid="batch-edit"><i className="ri-pencil-line" aria-hidden="true" />Edit</button>
           </div> : null}
         </section>
@@ -108,7 +108,7 @@ export function BatchDetailsBody({ batchId, openAt, onClose, onChanged = () => u
     {openBatch ? <BatchDetailsDrawer batchId={openBatch} onClose={() => setOpenBatch(null)} onChanged={(m) => { void load(); onChanged(m); }} onDeleted={(m) => { setOpenBatch(null); onChanged(m); }} /> : null}
     {b && moving ? <MoveStudentDrawer from={{ id: b.id, name: b.name, kind, side: b.calendar === "voe" ? "voe" : "coe" }} student={moving} onClose={() => setMoving(null)}
       onMoved={(title, lines) => { setMoving(null); setResult({ title, lines }); void load(); onChanged(title); }} /> : null}
-    {b && editing ? <EditBatch b={b} onClose={() => setEditing(false)} onSaved={(m) => { setEditing(false); setResult({ title: m, lines: [] }); void load(); onChanged(m); }} onDeleted={onDeleted} /> : null}
+    {b && editing ? <EditBatch b={b} allowed={allowed} onClose={() => setEditing(false)} onSaved={(m) => { setEditing(false); setResult({ title: m, lines: [] }); void load(); onChanged(m); }} onDeleted={onDeleted} /> : null}
     {more ? <Drawer title={b?.name ?? "Batch"} width="full" onClose={() => { setMore(false); void load(); }} testId="batch-more"><BatchDrawerBody batchId={batchId} /></Drawer> : null}
   </>);
 }
@@ -260,10 +260,11 @@ function HistoryTab({ b }: { b: BatchView }) {
   </div>;
 }
 
-function EditBatch({ b, onClose, onSaved, onDeleted }: { b: BatchView; onClose: () => void; onSaved: (m: string) => void; onDeleted: (m: string) => void }) {
+function EditBatch({ b, allowed, onClose, onSaved, onDeleted }: { b: BatchView; allowed: number | null; onClose: () => void; onSaved: (m: string) => void; onDeleted: (m: string) => void }) {
   const [name, setName] = useState(b.name);
-  const [seats, setSeats] = useState(b.capacity === null ? "" : String(b.capacity));
-  const [active, setActive] = useState(b.active);
+  // EDIT-SEATS (owner 2026-12-17: "allow to change seats"): the seats shown on the batch (its own, else its room's size), changeable
+  const seats0 = b.capacity !== null ? String(b.capacity) : allowed !== null ? String(allowed) : "";
+  const [seats, setSeats] = useState(seats0);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<{ message: string; fix: string } | null>(null);
   const [confirmDelete, setConfirmDelete] = useState(false);
@@ -272,8 +273,8 @@ function EditBatch({ b, onClose, onSaved, onDeleted }: { b: BatchView; onClose: 
     setBusy(true); setError(null);
     if (name.trim() && name.trim() !== b.name) { const r = await supabase.rpc("batch_rename", { p_batch: b.id, p_name: name.trim() }); if (r.error) { setBusy(false); setError(refusal(r.error)); return; } }
     const want = seats.trim() ? Number(seats) : null;
-    if (want !== b.capacity) { const r = await supabase.rpc("batch_set_seats", { p_batch: b.id, p_seats: want }); if (r.error) { setBusy(false); setError(refusal(r.error)); return; } }
-    if (active !== b.active) { const r = await supabase.rpc("batch_set_active", { p_batch: b.id, p_active: active }); if (r.error) { setBusy(false); setError(refusal(r.error)); return; } }
+    if (want !== null && (!Number.isInteger(want) || want < 1 || want > 1000)) { setBusy(false); setError({ message: "Seats are a whole number from 1 to 1000.", fix: "Change the seats and save again." }); return; }
+    if (seats.trim() !== seats0 && want !== b.capacity) { const r = await supabase.rpc("batch_set_seats", { p_batch: b.id, p_seats: want }); if (r.error) { setBusy(false); setError(refusal(r.error)); return; } }
     setBusy(false); onSaved(`${name.trim() || b.name} saved`);
   };
   const remove = async () => {
@@ -286,13 +287,8 @@ function EditBatch({ b, onClose, onSaved, onDeleted }: { b: BatchView; onClose: 
   return <Drawer title={`Edit ${b.name}`} width="narrow" onClose={() => { if (!busy) onClose(); }} testId="batch-edit-drawer">
     <form className="space-y-4" onSubmit={(e) => { e.preventDefault(); void save(); }}>
       <label className="block text-sm font-medium">Name<input className={`${field} mt-1`} value={name} maxLength={120} onChange={(e) => setName(e.target.value)} data-testid="edit-name" /></label>
-      <label className="block text-sm font-medium">Seats<input className={`${field} mt-1`} type="number" min={1} max={1000} value={seats} placeholder="No limit" onChange={(e) => setSeats(e.target.value)} data-testid="edit-seats" /></label>
-      <label className="flex items-center justify-between gap-3 rounded-xl border border-background-200 bg-white px-3 py-2.5 text-sm">
-        <span><b className="block">Active</b><span className="text-xs text-foreground-500">{b.filled > 0 ? "A batch with students stays active; move them out to switch it off."
-          : b.active ? "An inactive batch holds no room or trainer." : "A batch is switched on by moving a student into it: use Active in the Status drop-down on Cohorts."}</span></span>
-        {/* BATCH-STATUS-DROPDOWN: an empty batch is not switched on here (it needs a student); one with students is not switched off */}
-        <input type="checkbox" className="h-5 w-5 accent-primary-600 disabled:opacity-40" checked={active} disabled={b.filled > 0 || (!b.active && !active)}
-          onChange={(e) => setActive(e.target.checked)} data-testid="edit-active" /></label>
+      <label className="block text-sm font-medium">Seats<input className={`${field} mt-1`} type="number" min={1} max={1000} value={seats} placeholder="Room size" onChange={(e) => setSeats(e.target.value)} data-testid="edit-seats" /></label>
+      {/* EDIT-NO-ACTIVE (owner 2026-12-17: "no need to show active here"): the status is changed from the Status drop-down on Cohorts */}
       <RefusalBanner error={error} />
       <div className="flex justify-end gap-2"><button type="button" className={btnSoft} disabled={busy} onClick={onClose}>Cancel</button>
         <button type="submit" className={btnPrimary} disabled={busy || !name.trim()} data-testid="edit-save">{busy ? "Saving…" : "Save"}</button></div>

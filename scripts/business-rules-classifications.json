@@ -12990,5 +12990,61 @@
       "8a7b1d79a1e0f8b42a87d12cdc8106582a054d05b4ae0a6441f067e2d3243084",
       "aa0f6a1056fd93845c38b034c0ade3c059323460737f9e28ff7c9c2297eb6928"
     ]
+  },
+  {
+    "type": "technical",
+    "id": "batch-column-actions",
+    "reason": "BATCH-COLUMN-ACTIONS (owner 2026-12-17): Assign to batch and Change batch sit in the Students list Batch column; layout only, the database decides; no configurable value.",
+    "fingerprints": [
+      "36aef0fec8de32049a3debac06ed8e55ce6ee59b5e98716cf4589143b8c9737c",
+      "2168165455d78fb5d355c648bc03ad5bb054119ac78abb82f6827cd119f3991a"
+    ]
+  },
+  {
+    "type": "technical",
+    "id": "new-batch-bare-tidy",
+    "reason": "NEW-BATCH-BARE, START-THREE, UNIT-STATUS-IN-MOVE, DELETE-INACTIVE (owner 2026-12-17): a new batch is a name and seats (batch_make_bare, inactive, nothing booked); Place student offers the form start else the next 3; Move shows each unit status; an inactive empty batch can be deleted. Rules in fixedRules.ts; no configurable value.",
+    "fingerprints": [
+      "59ecf0053cde56e53f01a054da9b1dcee7237fa8f07b805f59b0609da406ce2d",
+      "55d333230666a7ed269dc2a93513bc8b175f67b11585671b06092cf2ad64b9ce",
+      "ff5b89e5bb431c45e42f722fc26e809c3cec6e4211d5cd2bc8aa4a1110c7e68e",
+      "2e5082936f381a45fe60b60b4440621d66b750d29f6028ddd483c59969e7b6e2",
+      "476ffef75b0a3b47a831d3013478ba49933822495167abbbc7bed98a2986d313",
+      "e86a6b3918cb41d011ed796f7e1d4323a90bedeaa128b1b4d5e530382dd6962e",
+      "a51ea3cc9c6d3eb5684a655ab9becb09ed5ce675f7983691fb8c611894428876",
+      "bb03aadb689e7ffab6599bb9a8e47760e2a5dc0e56833b48101e8a25d64ef48f",
+      "d1cc6b1eb501a8cc5448c83367252d9cf99a98ecc86788b31cf1e0910e191b30",
+      "54af1f84c3cac796a8909720bfb8b4a58362e45bbc80de4811142f693e062a39",
+      "1dca50a4ac12cfce20dfbd868230efc9943f9e64fdcd8195c553c0d78b04efd8",
+      "2611dfdde40fe15426851b70a1f93ca24ea44fc1cad2c08fc78235d340ce9138",
+      "b8767d3987661e3ca7746c0adbee2ae7d4909ce157c4568f3e72a1d5093eb3e9",
+      "a52db70041403ebf0b0dada049996bbb83935f117f19ea73bd54e82e900da122",
+      "bd26469e3ef37171126e836c1766646c8bc48a641501910eb4e9c6732cbfb144",
+      "37f8898a325f3e347fb783412a3be7f4e966d976037281337194e25d43d20905",
+      "fdde17b922c9b213c444ebd3724d5887f03c5c4125120d6863897b0c4f9d7964",
+      "7891b9997a581d845265cedc30ed33a732d9cb3c2c0faf50906483a62fecd8dc"
+    ]
+  },
+  {
+    "type": "technical",
+    "id": "inactive-is-bare",
+    "reason": "INACTIVE-IS-BARE (owner 2026-12-17): a batch switched off loses its future classes, class times, trainer and room and follows the master calendar; rule in fixedRules.ts; no configurable value.",
+    "fingerprints": [
+      "2ed770fffea558ff69e91a58078ec18cd8e7d565198d0b1c7eac1cc0061097ec",
+      "5d4dc7d960913db272c48b72b0e3e83f17a5fba3d4d495032c73f73e9490965a",
+      "f7af810c47800f1b516db9c7aff2f3a645f8e9acf703c6909eb87386348b8264",
+      "77a0edfc43739a686de6f26e11182a456054de38b8a1aa12c5375475a4660b11"
+    ]
+  },
+  {
+    "type": "technical",
+    "id": "renumbered-batch-migrations",
+    "reason": "NEW-BATCH-BARE and INACTIVE-IS-BARE migrations renumbered after another session's 20261217200000 (same SQL, see their earlier classifications); no configurable value.",
+    "fingerprints": [
+      "c283652f9120376b6ea0f4677a16ed61a6ec0d165659e67df199b86ad0722cba",
+      "921727778cdacdf1a92e97e922ac0cd020cdf1ab8e317debb911089a2eae688d",
+      "8158a684b63cdd63ad377adc914358890473962ad142a72645817af3d7299ad5",
+      "9344908ff7d814dacea06054585a01d732ac7bd9b305032a0084acd8089c15cc"
+    ]
   }
 ]

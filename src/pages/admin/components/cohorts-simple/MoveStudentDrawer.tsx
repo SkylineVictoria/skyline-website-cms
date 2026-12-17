@@ -12,6 +12,8 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import Drawer from "@/components/ui/Drawer";
 import { supabase } from "@/pages/admin/lib/supabase";
 import { useRoomsStaff } from "@/pages/admin/lib/roomsStaff";
+import type { ProgressCourse } from "@/pages/admin/components/StudyProgress";
+import { UNIT_STATUS } from "@/pages/admin/components/unitStatus";
 import NewBatchSlotGrid from "@/pages/admin/lms/NewBatchSlotGrid";
 import type { WeekRow } from "@/pages/admin/lib/weekClasses";
 import { People, RefusalBanner, ResultCard, SeatsBar, Skeleton, Steps } from "./batchKit";
@@ -44,6 +46,27 @@ export default function MoveStudentDrawer({ from, student, onClose, onMoved, pre
   const otherKind: Kind = from.kind === "prerequisite" ? "regular" : "prerequisite";
   const otherTl = otherKind === "prerequisite" ? "prereq" : "regular";
 
+  // UNIT-STATUS-IN-MOVE (owner 2026-12-17: "show status of each unit"): each unit's status as the student page shows it (admin_student_progress)
+  // rule-policy: technical unit-status-in-move 2026-12-17 owner (UNIT-STATUS-IN-MOVE): display only; no configurable value.
+  const [unitStatus, setUnitStatus] = useState<Map<string, string>>(new Map());
+  useEffect(() => {
+    let live = true;
+    void (async () => {
+      const { data: en } = await supabase.from("intake_enrolments").select("student_id,course_id").eq("id", student.enrolmentId).maybeSingle();
+      const row = en as { student_id: string; course_id: string } | null;
+      if (!row) return;
+      const { data } = await supabase.rpc("admin_student_progress", { p_student: row.student_id });
+      const course = ((data ?? []) as ProgressCourse[]).find((c) => c.courseId === row.course_id);
+      if (live && course) setUnitStatus(new Map(course.units.map((u) => [u.code, u.status])));
+    })();
+    return () => { live = false; };
+  }, [student.enrolmentId]);
+  // the recorded status, else from the unit's own dates (finished / studying now / coming up / waiting for result)
+  const statusOf = (r: { code: string; done: boolean; before: { start: string | null; end: string | null } }) => {
+    const known = unitStatus.get(r.code); if (known) return known;
+    const today = melbourneToday();
+    return r.done ? "competent" : r.before.start && r.before.start > today ? "upcoming" : r.before.end && r.before.end < today ? "awaiting_result" : "in_progress";
+  };
   useEffect(() => {
     void supabase.rpc("student_timeline", { p_enrolment: student.enrolmentId }).then(({ data, error: e }) => {
       if (e) { setError(refusal(e)); setUnits([]); return; }
@@ -272,6 +295,8 @@ export default function MoveStudentDrawer({ from, student, onClose, onMoved, pre
             <p className="text-xs font-semibold uppercase tracking-wide text-foreground-500">{k === "prereq" ? "PreReq" : "Regular"}</p>
             <ul className="space-y-1">{list.map((r) => <li key={`${k}-${r.code}`} className={`flex flex-wrap items-center gap-x-3 gap-y-0.5 rounded-xl px-3 py-2 text-sm ${r.redated ? "bg-amber-50 ring-1 ring-amber-200" : r.moved ? "bg-primary-50/60" : r.done ? "bg-background-50 text-foreground-500" : "bg-white ring-1 ring-background-100"}`}>
               <b className="w-24 shrink-0">{r.code}</b>
+              {(() => { const st = statusOf(r); const look = UNIT_STATUS[st] ?? { label: st, tone: "bg-background-200 text-foreground-800" };
+                return <span className={`rounded-full px-2 py-0.5 text-[11px] font-semibold ${look.tone}`} data-testid="move-unit-status">{look.label}</span>; })()}
               {r.done ? <span className="font-semibold text-emerald-700">Done ✓</span>
                 : <span className="flex min-w-0 flex-1 flex-wrap items-center gap-1.5 tabular-nums">
                   {r.moved && !r.redated && r.after?.start === r.before.start && r.after?.end === r.before.end

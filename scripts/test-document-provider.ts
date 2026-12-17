@@ -300,11 +300,11 @@ test("the passport first name may occur anywhere in each document holder's print
   const check = createDocumentCategoryCheck({ apiKey: "test", model: "test", fetch: async (_url, init) => {
     const body = JSON.parse(String(init?.body));
     assert.equal(body.store, false);
-    assert.deepEqual(body.input[0].content.map((item: { filename: string }) => item.filename), ["document.pdf", "passport.pdf"]);
-    return Response.json({ status: "completed", output_text: JSON.stringify({ primary: "Academic", present: ["Academic"], readable: true, holders, passport_first_name }) });
+    assert.deepEqual(body.input[0].content.map((item: { filename: string }) => item.filename), ["document.pdf"], "PASSPORT-NAME-TEXT: only the upload is sent");
+    return Response.json({ status: "completed", output_text: JSON.stringify({ primary: "Academic", present: ["Academic"], readable: true, holders }) });
   } });
   const file = { bytes: pdf, mime: "application/pdf", filename: "sample.pdf" };
-  const request = { ...file, category: "Academic", verifyName: true, passport: file };
+  const request = { ...file, category: "Academic", verifyName: true, get passportFirstName() { return passport_first_name; } };
   for (const name of ["Elodie Smith", "Smith, ELODIE", "J. Elodie Smith", "Elodie"]) {
     holders = [name];
     assert.equal(await check(request), null, name);
@@ -377,11 +377,11 @@ test("ACADEMIC-BUNDLES: a bundle is judged by what it mainly is and every kind i
     assert.equal((await check({ ...file, category: "Academic" }))?.code, "file_unopenable");
     status = 200;
 
-    answer = { primary: "Academic", present: ["Academic"], readable: true, holders: ["Brijesh SUREJA", "SUREJA BRIJESH RAMESH", null], passport_first_name: "Brijesh" };
-    const named = await check({ ...file, category: "Academic", verifyName: true, passport: { bytes: pdf, mime: "application/pdf", filename: "p.pdf" } });
+    answer = { primary: "Academic", present: ["Academic"], readable: true, holders: ["Brijesh SUREJA", "SUREJA BRIJESH RAMESH", null] };
+    const named = await check({ ...file, category: "Academic", verifyName: true, passportFirstName: "Brijesh" });
     assert.equal(named, null, "a record with no printed name (a grading-scheme page) is skipped, not nameUnreadable");
     answer = { ...answer, holders: [null] };
-    assert.equal((await check({ ...file, category: "Academic", verifyName: true, passport: { bytes: pdf, mime: "application/pdf", filename: "p.pdf" } }))?.code, "name_unreadable");
+    assert.equal((await check({ ...file, category: "Academic", verifyName: true, passportFirstName: "Brijesh" }))?.code, "name_unreadable");
 
     const detect = createDocumentTypeDetector({ apiKey: "k", model: "m", fetch: mock });
     answer = { primary: "Academic", present: ["Academic", "English Evidence"], readable: true };
@@ -397,6 +397,44 @@ test("ACADEMIC-BUNDLES: a bundle is judged by what it mainly is and every kind i
   assert.ok(entries.some((entry) => entry.reason === "also_contains") && entries.some((entry) => entry.reason === "model_unclear") && entries.some((entry) => entry.reason === "category_mismatch"));
   const text = logged.join("\n");
   for (const secret of ["Brijesh", "SUREJA", "RAMESH", "bundle.pdf", "p.pdf"]) assert.doesNotMatch(text, new RegExp(secret, "i"), "no names or file names in the log");
+});
+
+test("PASSPORT-NAME-TEXT: the passport file never goes to the reader with another upload; its stored first name is compared as text", async () => {
+  const { createDocumentCategoryCheck } = await import("../supabase/functions/_shared/document-extraction/classify.ts");
+  const { checkDocumentOwnership } = await import("../supabase/functions/_shared/document-ownership.ts");
+  // The f54faf24 regression: with the passport attached, the reader listed it in present and the upload was refused as also_contains.
+  let sent: { input: Array<{ content: Array<{ filename: string }> }>; instructions: string; text: { format: { schema: { required: string[] } } } } | null = null;
+  let answer: Record<string, unknown> = {};
+  const check = createDocumentCategoryCheck({ apiKey: "test", model: "test", fetch: (async (_url: unknown, init?: RequestInit) => {
+    sent = JSON.parse(String(init?.body));
+    return Response.json({ status: "completed", output_text: JSON.stringify(answer) });
+  }) as typeof fetch });
+  const file = { bytes: pdf, mime: "application/pdf", filename: "academic.pdf" };
+  for (const category of ["Academic", "English Test", "Visa"]) {
+    const kind = category === "Academic" ? "Academic" : category === "Visa" ? "Visa" : "English Evidence";
+    answer = { primary: kind, present: [kind], readable: true, holders: ["SMITH Elodie"] };
+    assert.equal(await check({ ...file, category, verifyName: true, passportFirstName: "Elodie" }), null, `${category} with a stored passport name is accepted`);
+    assert.deepEqual(sent!.input[0].content.map((item) => item.filename), ["document.pdf"], `${category}: only the upload is sent`);
+    assert.deepEqual(sent!.text.format.schema.required, ["primary", "present", "readable", "holders"], "no passport_first_name asked when the name is stored");
+    assert.doesNotMatch(sent!.instructions, /reference passport|first attachment/i);
+  }
+  answer = { primary: "Passport", present: ["Passport"], readable: true, holders: ["SMITH Elodie"], passport_first_name: "Elodie" };
+  assert.equal(await check({ ...file, category: "Passport", verifyName: true, passportFirstName: null }), null, "the first passport reads its own first name");
+  assert.deepEqual(sent!.text.format.schema.required, ["primary", "present", "readable", "holders", "passport_first_name"]);
+  sent = null;
+  assert.equal((await check({ ...file, category: "Academic", verifyName: true, passportFirstName: "  " }))?.code, "passport_name_unreadable", "no stored name: refused before any reader call");
+  assert.equal(sent, null);
+
+  let downloaded = false;
+  let passed: unknown = "unset";
+  const admin = {
+    rpc: async () => ({ data: { id: "p1", storage_path: "x/passport.pdf", mime_type: "application/pdf", filename: "passport.pdf", firstName: "Elodie" }, error: null }),
+    storage: { from: () => ({ download: async () => { downloaded = true; return { data: null }; } }) },
+  } as unknown as Parameters<typeof checkDocumentOwnership>[0];
+  const ownership = checkDocumentOwnership(admin, "enrollment-documents", async (document) => { passed = document.passportFirstName; assert.equal("passport" in document, false); return null; });
+  assert.deepEqual(await ownership({ category: "Academic", bytes: pdf, mime: "application/pdf", filename: "a.pdf" }, "application"), { ok: true, passportId: "p1" });
+  assert.equal(passed, "Elodie");
+  assert.equal(downloaded, false, "the passport file is not downloaded");
 });
 
 test("supporting files require a current passport before provider calls or storage", async () => {

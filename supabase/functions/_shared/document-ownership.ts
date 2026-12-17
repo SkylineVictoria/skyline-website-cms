@@ -17,13 +17,9 @@ export function checkDocumentOwnership(
     if (!current && document.category !== "Passport") {
       return { ok: false, status: 422, error: "Upload the passport identity page before uploading other documents." };
     }
-    let passport;
-    if (current) {
-      const { data } = await admin.storage.from(bucket).download(current.storage_path);
-      if (!data) return { ok: false, status: 422, error: "We couldn't read the current passport. Upload a clear passport identity page." };
-      passport = { bytes: new Uint8Array(await data.arrayBuffer()), mime: current.mime_type ?? data.type, filename: current.filename };
-    }
-    const problem = await checkCategory({ ...document, verifyName: true, passport });
+    // PASSPORT-NAME-TEXT (owner 2026-12-17): never send the passport file with another upload; its stored first name is compared as text.
+    const passportFirstName = current && typeof current.firstName === "string" ? current.firstName : null;
+    const problem = await checkCategory({ ...document, verifyName: true, passportFirstName });
     return problem ? { ok: false, ...problem } : { ok: true, passportId: current?.id ?? null };
   };
 }

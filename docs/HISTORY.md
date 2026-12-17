@@ -6,6 +6,12 @@ repeats of the same entry were kept once. New entries go at the top, under today
 
 ## 2026-12-17
 
+### PASSPORT-NAME-TEXT (migration 20261217310000 + validated-document-upload / guest-documents / staff-onboarding)
+- Owner: "It's blocking every real student with a passport since f54faf24 ... don't send the passport file to the reader at all." Found in the hosted ZZTEST run: after the passport, every visa / English / academic upload was answered with present including Passport (the passport was attached as a second input for the name check), and ACADEMIC-BUNDLES refused it as "This file also contains a passport".
+- The upload check now sends only the uploaded file. The passport's first given name is passed as text: current_upload_passport adds firstName (confirmed, else read from the passport, else the student's / staff member's recorded first name). The first passport still reads its own name; with no stored name another upload is refused with "We couldn't read the first given name on the passport". The passport file is no longer downloaded for the check.
+- Offline test (test-document-provider): only the upload is sent, no passport_first_name asked when a name is stored, ownership passes the stored name and downloads nothing. Bug 4 of the run (visa warning name) was not a bug: the warning already shows the name read from the visa ("Z2TEST STUDENT differs from passport name ZZTEST STUDENT"); no change.
+- rules-register: PASSPORT-NAME-TEXT (fixedRules.ts entry "Each record in an uploaded document ... first name" changed in place).
+
 ### UNIT-STATUS-ANY (frontend; replaces UNIT-STATUS-BY-STAGE)
 - Owner: "open all status because it possible for credit transfer or imported student also". Every unit status can be picked at any stage again (Qualification drop-down and the unit status drawer); the drawer still shows the unit's stage for information; the database checks each save (activity dates asked when needed, AVETMISS details).
 - rules-register: UNIT-STATUS-ANY (fixedRules.ts, replaces UNIT-STATUS-BY-STAGE).

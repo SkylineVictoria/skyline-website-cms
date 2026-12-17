@@ -6,7 +6,7 @@ repeats of the same entry were kept once. New entries go at the top, under today
 
 ## 2026-12-17
 
-### MAKE-WITH-STUDENT-ONCE (migration 20261217190000; NOT released yet)
+### MAKE-WITH-STUDENT-ONCE (released: migration 20261217190000 applied to hosted with history row; hosted 1131 = repo 1131)
 - Owner: "still taking lot of time is there any good solution", then "push and finish all 3" (option 2: book once). New batch with a student laid the classes, released them all when the batch was made switched off, then booked them again one by one in the move. Inside batch_make_with_student (lms.make_with_student) batch_set_active(false) now keeps the week, trainers, rooms and classes; the move only switches the batch on. Every other switch-off releases as before (OFF-BATCH-RELEASES).
 - Hosted probe (rolled back): Regular R3 with HIMANI from R1 11.5 s (was 17 s; 480 classes, all with room and trainer; R1 off, nothing booked); PreReq 1.8 s (14 classes, all with room and trainer). Profile of what remains: per-class AVETMISS location, resource and CoE-cap triggers on the 480 inserts.
 - rules-register: NEW-BATCH-WITH-STUDENT

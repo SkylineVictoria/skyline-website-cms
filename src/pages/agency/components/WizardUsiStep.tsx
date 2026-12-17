@@ -137,6 +137,14 @@ export default function WizardUsiStep({ applicationId, answers, value, error, on
     void locate();
   }, [state, svc, busy, permitted, canSearch, current, locate]);
 
+  // USI-SEARCH-LOADER (owner 2026-12-17): the "Searching the USI Registry…" loader shows from the moment the step opens (while the
+  // application's USI state, the service check and the default permission load, until the automatic search answers), not only once
+  // the search call starts; the USI field stays locked while a search is coming or running so nothing is typed over it.
+  const loadingStart = !!applicationId && (!state || (!svc && !svcError));
+  const consentComing = !!state && !permitted && state.canConsent && !state.consentWithdrawnAt && (!defaultTicked.current || busy === "consent");
+  const autoComing = !!state && !!svc && !autoLocated.current && canSearch && state.canLocate && !current && !state.locatedAt && !state.locatedUsi && (permitted || consentComing);
+  const searching = busy === "locate" || loadingStart || autoComing;
+
   /* ---------------------------------------------------------------- name from the USI check */
   // USI-NAME-RETRY (owner 2026-12-08): when Verify matched only after changing the name with the student's own words (first word of the
   // first name, names swapped, the family name's hyphen / space), the application's name is updated at once (audit-logged) and the
@@ -339,10 +347,10 @@ export default function WizardUsiStep({ applicationId, answers, value, error, on
       {unavailable ? <p role="status" className={`rounded-md border p-2.5 text-sm ${TONE.warn}`} data-testid="usi-search-unavailable">{unavailable} Enter the USI below.</p> : null}
       {svc && registryOpen && svc.registryEnvironment === "test" ? <p className="text-xs font-semibold uppercase tracking-wide text-amber-800" data-testid="usi-test-environment">TEST application: the USI test environment is used, results are not real.</p> : null}
       {state && registryOpen && !state.canVerify && state.role === "staff" ? <p className="text-sm text-foreground-600" data-testid="usi-staff-only">Only an Admin or RTO Manager can search the USI Registry (not in Switch view). Enter the USI; it is checked when the application is submitted.</p> : null}
-      {state && canSearch && !permitted && !current ? <p className="text-sm text-foreground-600" data-testid="usi-tick-first">Tick the permission above and we search the USI Registry for {their} USI, or enter it below.</p> : null}
+      {state && canSearch && !permitted && !current && !searching ? <p className="text-sm text-foreground-600" data-testid="usi-tick-first">Tick the permission above and we search the USI Registry for {their} USI, or enter it below.</p> : null}
 
       {/* // rule-policy: technical usi-wizard-locate USI-WIZARD-LOCATE (owner 2026-12-08): wizard USI step (permission first, automatic search, Is this yours?, automatic Verify); copied USI checks, wording and states only, limits stay in usi_limits(); no configurable value. */}
-      {busy === "locate" ? (
+      {searching ? (
         <p role="status" className={`flex items-center gap-2 rounded-md border p-3 text-sm ${TONE.info}`} data-testid="usi-searching"><i className="ri-loader-4-line animate-spin" aria-hidden="true" /> Searching the USI Registry…</p>
       ) : null}
 
@@ -364,7 +372,7 @@ export default function WizardUsiStep({ applicationId, answers, value, error, on
       ) : null}
 
       {/* // rule-policy: technical usi-wizard-locate USI-WIZARD-LOCATE (owner 2026-12-08): wizard USI step (permission first, automatic search, Is this yours?, automatic Verify); copied USI checks, wording and states only, limits stay in usi_limits(); no configurable value. */}
-      {!found && busy !== "locate" && (lastOutcome || declined) ? (
+      {!found && !searching && (lastOutcome || declined) ? (
         <div role="status" className={`space-y-2 rounded-md border p-3 text-sm ${TONE.warn}`} data-testid="usi-locate-result" data-outcome={declined ? "declined" : lastOutcome ?? ""}>
           <p>{reasonText(declined ? "exact" : lastOutcome ?? "")}</p>
           {listMissing && missingNames().length ? (
@@ -396,7 +404,7 @@ export default function WizardUsiStep({ applicationId, answers, value, error, on
       <div ref={fieldWrap} className="space-y-2">
         {/* // rule-policy: technical usi-wizard-locate USI-WIZARD-LOCATE (owner 2026-12-08): wizard USI step (permission first, automatic search, Is this yours?, automatic Verify); copied USI checks, wording and states only, limits stay in usi_limits(); no configurable value. */}
         <WizardTextField id="wizard-usi_number" name="usi_number" label="USI number" value={value} error={error || formatProblem || undefined} maxLength={10} upper
-          placeholder="10 characters, e.g. BNGH7C75FN" onChange={(v) => { setVerifyNote(null); onUsi(v); }} testId="wizard-usi-number" />
+          placeholder={searching ? "Searching the USI Registry…" : "10 characters, e.g. BNGH7C75FN"} disabled={searching} onChange={(v) => { setVerifyNote(null); onUsi(v); }} testId="wizard-usi-number" />
         {/* // rule-policy: technical usi-wizard-locate USI-WIZARD-LOCATE (owner 2026-12-08): wizard USI step (permission first, automatic search, Is this yours?, automatic Verify); copied USI checks, wording and states only, limits stay in usi_limits(); no configurable value. */}
         {b ? <span className={`inline-flex items-center rounded-full border px-2.5 py-0.5 text-xs font-semibold ${TONE[b.tone]}`} data-testid="usi-status">{b.text}</span> : null}
         {/* USI-NAME-RETRY (owner 2026-12-08): "Verified. First name updated to HIMANI; GIRISHKUMAR moved to Middle name." with Undo. */}

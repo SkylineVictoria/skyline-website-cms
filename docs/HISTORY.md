@@ -6,6 +6,11 @@ repeats of the same entry were kept once. New entries go at the top, under today
 
 ## 2026-12-17
 
+### USI-SEARCH-LOADER (released, frontend hotfix)
+- Owner: on the application drawer's USI step the loader only appeared late, and the USI field could be typed in while the search ran. WizardUsiStep now shows "Searching the USI Registry…" from the moment the step opens (loading the USI state, the service check and the default permission, until the automatic search answers), and the USI number field is locked (greyed, placeholder "Searching the USI Registry…") while a search is coming or running. WizardTextField gained a `disabled` prop.
+- Checks: type-check PASS, lint (changed files) PASS, build PASS; offline tests / e2e NOT RUN (owner testing himself, hotfix).
+- rules-register: none UI loading state only, no rule changed.
+
 ### ACADEMIC-BUNDLES (released, Edge Functions)
 - Client: bundled academic PDFs were refused with "We couldn't verify the document type." Production: validated-document-upload answered 422 after ~21 s for an 11-page academic bundle (degree certificates, a completion letter, transcripts, mark sheets, regional-language pages, certification stamps). Cause: the classifier was told "Use Unclear for ... mixed-category files", and the completion letter's "language of instruction was English" is also English Evidence, so the model answered Unclear.
 - classify.ts (validated-document-upload, guest-documents, staff-onboarding, document-classify; portal-document-extract does not use it): the answer is now primary / present / readable (document_category_v2). An academic bundle is Academic; a medium-of-instruction letter also counts as English Evidence, never instead of Academic (an English upload is accepted when English Evidence is in a mainly academic file). Unclear only when the file is unreadable or incomplete. A passport / visa / licence / insurance document inside an academic or English upload: "This file also contains a <type>. Upload it separately." Bulk scan places a bundle in Academic and returns also: [English Evidence] (information only).

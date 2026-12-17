@@ -49,8 +49,7 @@ export default function StudyTimeline({ enrolmentId, studentName, canMove = true
         return <li key={`${u.kind}-${u.unitId ?? u.code ?? i}`} className="relative">
           <span className={`absolute -left-[1.4rem] top-3 h-3 w-3 rounded-full border-2 ${st === "now" ? "border-primary-600 bg-primary-600 ring-4 ring-primary-100" : st === "done" ? "border-emerald-500 bg-emerald-500" : "border-background-300 bg-white"}`} aria-hidden="true" />
           <div className={`flex flex-wrap items-center gap-x-3 gap-y-1 rounded-xl px-3 py-2 text-sm ${st === "now" ? "bg-primary-50 ring-1 ring-primary-200" : st === "done" ? "bg-background-50 text-foreground-500" : "bg-white ring-1 ring-background-100"}`}>
-            <b className="w-24 shrink-0">{u.code}</b>
-            <span className="min-w-0 flex-1 truncate">{u.name}</span>
+            <span className="min-w-0 basis-full sm:basis-auto sm:flex-1"><b className="mr-2">{u.code}</b><span className="text-foreground-700">{u.name}</span></span>
             {b ? <span className={`rounded-md px-1.5 py-0.5 text-[11px] font-semibold ${b.kind === "prerequisite" ? "bg-violet-100 text-violet-800" : "bg-primary-100 text-primary-800"}`}>{b.name}</span> : null}
             <span className="text-xs tabular-nums">{dayShort(u.start)} – {dayShort(u.end)}</span>
             <span className={`text-xs font-semibold ${st === "done" ? "text-emerald-700" : st === "now" ? "text-primary-700" : "text-foreground-500"}`}>{st === "done" ? "Done ✓" : st === "now" ? "In progress" : "Upcoming"}</span>

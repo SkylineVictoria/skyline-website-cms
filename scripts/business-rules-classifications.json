@@ -13329,5 +13329,15 @@
       "d9532629e870efccd77772543fa1e5e6b0f2aabefb015fe2d0be7da3498ae463",
       "8b2e1dc7095c571ced2a7fbb5a673fad8d15bf14da9e56dc8500f43faf8e4a44"
     ]
+  },
+  {
+    "type": "technical",
+    "id": "unit-status-any",
+    "reason": "UNIT-STATUS-ANY (owner 2026-12-17: \"open all status ... credit transfer or imported student\"): every unit status can be picked at any stage; the stage is shown for information; the database checks each save; no configurable value.",
+    "fingerprints": [
+      "7e9f3adcb0d1779fc7f29808654ea0879459ef52231c0a68192cc8674f39f4fe",
+      "dcece358831d816672d274e9347dbe06ba101b1351b01b75e573a7341e5dcb2a",
+      "e2797ba9babb89e043761d585e94e8f587cfba55d35a7f88ddf132bdd38a4372"
+    ]
   }
 ]

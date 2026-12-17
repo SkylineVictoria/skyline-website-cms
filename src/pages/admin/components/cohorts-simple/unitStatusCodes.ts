@@ -13,21 +13,11 @@ export const unitStatusText = (code: string, label: string) => `${SHORT[code] ? 
 export const asksForDates = (message: string) => /activity (start|end) date/i.test(message);
 
 
-// UNIT-STATUS-BY-STAGE (owner 2026-12-17: "based on status of unit allow to change"): the statuses offered follow the unit's stage from its
-// dates; the others are greyed out with the reason (screen rule: show only what can be done). A unit without dates offers every status.
-// rule-policy: technical unit-status-by-stage 2026-12-17 owner (UNIT-STATUS-BY-STAGE): statuses offered by the unit's stage; no configurable value.
+// The unit's stage from its dates, shown in the status drawer for information. UNIT-STATUS-ANY (owner 2026-12-17, replaces UNIT-STATUS-BY-STAGE):
+// every status can be picked at any stage (credit transfer, RPL, imported students); the database checks each save.
 export type UnitStage = "not_started" | "studying" | "finished";
 export const unitStageOf = (start: string | null | undefined, end: string | null | undefined, today: string): UnitStage | null =>
   !start ? null : start > today ? "not_started" : !end || end >= today ? "studying" : "finished";
 const short = (d: string | null | undefined) => (d ? new Date(`${d}T00:00:00Z`).toLocaleDateString("en-AU", { day: "numeric", month: "short", timeZone: "UTC" }) : "");
 export const unitStageText = (stage: UnitStage | null, start?: string | null, end?: string | null) =>
   stage === "not_started" ? `Not started (starts ${short(start)})` : stage === "studying" ? `Studying now (until ${short(end)})` : stage === "finished" ? `Finished (ended ${short(end)})` : "No dates yet";
-/** Why a status can't be picked at this stage, or null when it can. */
-export function unitStatusBlocked(code: string, stage: UnitStage | null, start?: string | null, end?: string | null): string | null {
-  if (!code || !stage) return null;
-  // rule-policy: technical unit-status-by-stage 2026-12-17 owner (UNIT-STATUS-BY-STAGE): statuses offered by the unit's stage; no configurable value.
-  if (code === "85") return stage === "not_started" ? null : `the unit has started (${short(start)})`;
-  if (["70", "20", "30", "81", "82"].includes(code)) return stage === "not_started" ? `only once the unit starts (${short(start)})` : null;
-  if (code === "90") return stage === "finished" ? null : `only after the unit ends (${short(end)})`;
-  return null; // withdrawals, RPL, credit transfer, superseded and not reported: at any stage
-}

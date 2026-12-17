@@ -3,8 +3,7 @@ import { useLiveLocation } from "@/router/recordDrawerCore";
 import LoadingState from "@/components/ui/LoadingState";
 import { avetmissOptions, useAvetmissCodes } from "@/lib/avetmissCodes";
 import UnitStatusDrawer from "@/pages/admin/components/cohorts-simple/UnitStatusDrawer";
-import { asksForDates, unitStageOf, unitStatusBlocked } from "@/pages/admin/components/cohorts-simple/unitStatusCodes";
-import { melbourneToday } from "@/pages/admin/components/cohorts-simple/batchUtil";
+import { asksForDates } from "@/pages/admin/components/cohorts-simple/unitStatusCodes";
 import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useDataChanged } from "@/lib/liveData";
 import { officeUseForEnrolment, awaitingLabel, doneLabel, exceptionBadges, type OfficeUseRow, type UnitException } from "@/pages/admin/lib/officeUse";
@@ -1131,13 +1130,11 @@ function EnrolmentCalendar({ enrolmentId, cal, status, qualification, extra, onS
               {unitStatus[u.unitId].manual ? <option value="__auto">↺ Back to automatic</option> : null}
               <option value="">No status yet</option>
               {/* // rule-policy: technical enrolment-unit-status 2026-12-02 owner (ENROLMENT-UNIT-STATUS-EDIT): status drop-down; the database checks every change; no configurable value. */}
-              {/* UNIT-STATUS-BY-STAGE (owner 2026-12-17: "based on status of unit allow to change"): a status that doesn't fit the unit's stage is greyed out with the reason */}
-              {avetmissOptions(codes, "outcome", unitStatus[u.unitId].avetmiss).filter((c) => c.is_active).map((c) => { const why = c.code === unitStatus[u.unitId].avetmiss ? null : unitStatusBlocked(c.code, unitStageOf(u.start, u.end, melbourneToday()), u.start, u.end);
-                return <option key={c.code} value={c.code} disabled={!!why}>{statusText(c.code, c.label)}{why ? ` — ${why}` : ""}</option>; })}
+              {/* UNIT-STATUS-ANY (owner 2026-12-17: "open all status ... credit transfer or imported student"): every status can be picked at any stage; the database checks each save */}
+              {avetmissOptions(codes, "outcome", unitStatus[u.unitId].avetmiss).filter((c) => c.is_active).map((c) => <option key={c.code} value={c.code}>{statusText(c.code, c.label)}</option>)}
               {avetmissOptions(codes, "outcome", unitStatus[u.unitId].avetmiss).some((c) => !c.is_active) ? <optgroup label="Deprecated">
                 {/* // rule-policy: technical unit-status-codes 2026-12-02 owner (UNIT-STATUS-CODES): display of the outcome list; the database checks every change; no configurable value. */}
-                {avetmissOptions(codes, "outcome", unitStatus[u.unitId].avetmiss).filter((c) => !c.is_active).map((c) => { const why = c.code === unitStatus[u.unitId].avetmiss ? null : unitStatusBlocked(c.code, unitStageOf(u.start, u.end, melbourneToday()), u.start, u.end);
-                  return <option key={c.code} value={c.code} disabled={!!why}>{statusText(c.code, c.label)}{why ? ` — ${why}` : ""}</option>; })}</optgroup> : null}
+                {avetmissOptions(codes, "outcome", unitStatus[u.unitId].avetmiss).filter((c) => !c.is_active).map((c) => <option key={c.code} value={c.code}>{statusText(c.code, c.label)}</option>)}</optgroup> : null}
             </select>}
             {/* // rule-policy: technical unit-status-auto 2026-12-02 owner (UNIT-STATUS-AUTO): Auto / Manual and Back to automatic; the database decides; no configurable value. */}
             {unitStatus[u.unitId]?.unitRow && !ro ? <span className={`mt-0.5 inline-block rounded px-1.5 text-[10px] font-semibold uppercase ${unitStatus[u.unitId].manual ? "bg-violet-100 text-violet-900" : "bg-background-100 text-foreground-600"}`}

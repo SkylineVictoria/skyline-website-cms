@@ -10,7 +10,7 @@ import Drawer from "@/components/ui/Drawer";
 import { supabase } from "@/pages/admin/lib/supabase";
 import { avetmissOptions, useAvetmissCodes } from "@/lib/avetmissCodes";
 import { btnGhost, btnPrimary, dayShort, field, melbourneToday } from "./batchUtil";
-import { asksForDates, unitStageOf, unitStageText, unitStatusBlocked, unitStatusText } from "./unitStatusCodes";
+import { asksForDates, unitStageOf, unitStageText, unitStatusText } from "./unitStatusCodes";
 
 export type UnitStatusTarget = { intakeId: string; unitId: string; studentId: string; code: string; name: string; current: string | null;
   manual: boolean; plannedStart: string | null; plannedEnd: string | null };
@@ -29,10 +29,8 @@ export default function UnitStatusDrawer({ target, initialCode, datesAsked = fal
   const [error, setError] = useState("");
   const options = avetmissOptions(codes, "outcome", target.current);
   const continuing = code === "70";
-  // UNIT-STATUS-BY-STAGE: only the statuses that fit the unit's stage can be picked; the others are greyed out with the reason
+  // UNIT-STATUS-ANY (owner 2026-12-17: "open all status ... credit transfer or imported student"): every status at any stage; the stage is shown for information
   const stage = unitStageOf(target.plannedStart, target.plannedEnd, today);
-  const blocked = (c: string) => unitStatusBlocked(c, stage, target.plannedStart, target.plannedEnd);
-  const optionText = (c: string, label: string) => { const why = c === (target.current ?? "") ? null : blocked(c); return why ? `${unitStatusText(c, label)} — ${why}` : unitStatusText(c, label); };
 
   const save = async (auto = false) => {
     setBusy(true); setError("");
@@ -55,13 +53,13 @@ export default function UnitStatusDrawer({ target, initialCode, datesAsked = fal
     <form className="space-y-4" onSubmit={(e) => { e.preventDefault(); void save(); }}>
       <p className="text-sm text-foreground-600">{target.name}{target.plannedStart ? <> · planned {dayShort(target.plannedStart)} – {dayShort(target.plannedEnd)}</> : null}</p>
       <p className="inline-flex items-center gap-1.5 rounded-full bg-background-100 px-2.5 py-1 text-xs font-semibold text-foreground-700" data-testid="unit-status-stage">
-        <i className="ri-time-line" aria-hidden="true" />{unitStageText(stage, target.plannedStart, target.plannedEnd)}{stage ? " · statuses that don't fit yet are greyed out" : ""}</p>
+        <i className="ri-time-line" aria-hidden="true" />{unitStageText(stage, target.plannedStart, target.plannedEnd)}</p>
       <label className="block text-sm font-medium">Status
         <select className={`${field} mt-1`} value={code} onChange={(e) => setCode(e.target.value)} data-testid="unit-status-code">
           <option value="">No status yet</option>
-          {options.filter((c) => c.is_active).map((c) => <option key={c.code} value={c.code} disabled={c.code !== (target.current ?? "") && !!blocked(c.code)}>{optionText(c.code, c.label)}</option>)}
+          {options.filter((c) => c.is_active).map((c) => <option key={c.code} value={c.code}>{unitStatusText(c.code, c.label)}</option>)}
           {options.some((c) => !c.is_active) ? <optgroup label="Deprecated">
-            {options.filter((c) => !c.is_active).map((c) => <option key={c.code} value={c.code} disabled={c.code !== (target.current ?? "") && !!blocked(c.code)}>{optionText(c.code, c.label)}</option>)}</optgroup> : null}
+            {options.filter((c) => !c.is_active).map((c) => <option key={c.code} value={c.code}>{unitStatusText(c.code, c.label)}</option>)}</optgroup> : null}
         </select></label>
       {needDates ? <div className="space-y-3 rounded-xl border border-amber-200 bg-amber-50/60 p-3" data-testid="unit-status-dates">
         <p className="text-sm text-amber-900">This unit has no activity dates yet, and NCVER needs them for this status. Check the dates the student studied it, then save.</p>
@@ -76,8 +74,8 @@ export default function UnitStatusDrawer({ target, initialCode, datesAsked = fal
         {target.manual ? <button type="button" className={btnGhost} disabled={busy} onClick={() => void save(true)} data-testid="unit-status-auto">↺ Back to automatic</button> : <span />}
         <div className="flex gap-2">
           <button type="button" className={btnGhost} disabled={busy} onClick={onClose}>Cancel</button>
-          <button type="submit" className={btnPrimary} disabled={busy || datesMissing || (code === (target.current ?? "") && !needDates) || (code !== (target.current ?? "") && !!blocked(code))}
-            title={code !== (target.current ?? "") && blocked(code) ? `Not now: ${blocked(code)}` : datesMissing ? "Fill in the activity dates first" : undefined} data-testid="unit-status-save">{busy ? "Saving…" : "Save"}</button>
+          <button type="submit" className={btnPrimary} disabled={busy || datesMissing || (code === (target.current ?? "") && !needDates)}
+            title={datesMissing ? "Fill in the activity dates first" : undefined} data-testid="unit-status-save">{busy ? "Saving…" : "Save"}</button>
         </div>
       </div>
     </form>

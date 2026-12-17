@@ -6,6 +6,10 @@ repeats of the same entry were kept once. New entries go at the top, under today
 
 ## 2026-12-17
 
+### UNIT-STATUS-ANY (frontend; replaces UNIT-STATUS-BY-STAGE)
+- Owner: "open all status because it possible for credit transfer or imported student also". Every unit status can be picked at any stage again (Qualification drop-down and the unit status drawer); the drawer still shows the unit's stage for information; the database checks each save (activity dates asked when needed, AVETMISS details).
+- rules-register: UNIT-STATUS-ANY (fixedRules.ts, replaces UNIT-STATUS-BY-STAGE).
+
 ### ASM-DUE-DEFAULT-ONLY (released 2026-12-17: migration 20261217300000 applied hosted with its history row; renumbered from 280000, taken by the other session)
 - Owner: "assessment date start with unit default end with unit but assessment can be extended"; "Don't attach assessment end date, follow master only for default value"; chosen "Default only, never moves".
 - Before: asm_qual_sync re-set an assessment's open / due / late-until dates on every unit date change (placement, batch week, unit row, master), even after it opened; the batch-era intake_units_asm_windows trigger also moved Qualification rows whose dates came from the master (window_from_master).

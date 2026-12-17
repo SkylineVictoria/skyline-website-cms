@@ -6,6 +6,18 @@ repeats of the same entry were kept once. New entries go at the top, under today
 
 ## 2026-12-17
 
+### SUITES-CURRENT (test only, no hosted change)
+- continuous_enrolment.sql: MOVE-FAST (20261217100000) dropped the 4-argument batch_change_student for a 5-argument one (optional
+  p_week); the suite named the old signature and aborted at line 3093 (0/?, 40 errors). Signature updated: it runs through again.
+  Of its failures, 226 is known; 6, 13, 21, 23, 707, 722, 723 are new with 20261217180000 LAZY-PREREQ-RUNS (proved: a 16 Dec
+  baseline lab plus today's migrations through 20261217170000 fails only 226; adding 180000 brings all seven). Left to the batches
+  session (owner), not on the known list.
+- qualification_brief.sql: 177 / 180 / 181 (TEST-USI, a real student needs a verified USI) failed at any hour, also on the 16 Dec
+  baseline at 08:30 UTC: PLACEMENT-USI-SETTING (20261216180000) published "Placing a student needs a USI verified by the USI
+  Registry" as No. The suite now switches the setting on (rolled back) for those cases, so they test the rule they were written for.
+  CLAUDE.md known-list note corrected.
+- TASKS.md: TENANT-01 (SLIT tenant backfill + Agency Portal creators set the tenant, before a second organisation).
+- rules-register: none test and docs only
 ### EVERY-RESOURCE (frontend; released)
 - Owner: "i dont see current room". The grid lists every course room and trainer, also when none of its boxes is free (grey crosses), so the room or trainer in use is always seen.
 - rules-register: none (display only).

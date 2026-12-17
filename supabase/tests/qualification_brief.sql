@@ -658,6 +658,12 @@ insert into public.enrollment_coe_documents(registration_id, application_id, kin
  (gen_random_uuid(), 'b8000000-0000-0000-0000-000000000008', 'coe', 'coe8.pdf', 8, repeat('8', 64), '\x255044462d312e34'::bytea, now(), 'E8888888', current_date);
 set local session_replication_role = origin;
 -- (written with triggers off: the student follows their applications as the trigger would)
+-- TEST-USI cases test USI-VERIFIED-PLACEMENT, which applies only while the setting "Placing a student needs a USI verified by the USI
+-- Registry" is Yes (PLACEMENT-USI-SETTING 20261216180000 published it as No): switched on here, in this rolled-back transaction only.
+set local session_replication_role = replica;
+update public.business_rule_versions v set definition = jsonb_set(v.definition, '{value}', 'true'::jsonb) from public.business_rules r
+ where r.id = v.rule_id and r.identifier = 'lms.placement_needs_verified_usi' and v.state = 'published';
+set local session_replication_role = origin;
 select public.student_test_sync('e8000000-0000-0000-0000-000000000017');
 select is((select string_agg(is_test::text, '|' order by id) from public.enrollment_students where id in ('e8000000-0000-0000-0000-000000000017', 'e8000000-0000-0000-0000-000000000018')),
   'true|false', 'TEST-USI fixture: a TEST student (no USI) and a real student whose USI is not verified');

@@ -139,6 +139,11 @@ export default function MoveStudentDrawer({ from, student, onClose, onMoved, pre
   const draftOk = (o: Option | null) => !!o && (drafts[o.id] ?? []).length > 0 && (drafts[o.id] ?? []).every((r) => r.roomId && r.trainerId);
   const timesFor = (o: Option | null) => needsWeek(o) && !draftOk(o);
   const weekOf = (o: Option) => needsWeek(o) && draftOk(o) ? (drafts[o.id] ?? []).map((r) => ({ weekday: r.weekday, startTime: r.start, endTime: r.end, type: r.type, roomId: r.roomId, trainerId: r.trainerId })) : null;
+  // WEEK-HOLDS (owner 2026-12-17: "i already book time for prereq still showing available"): the times picked for the other batch in this
+  // move (saved with it) hold their trainer and room here too, as a saved active batch's week does
+  // rule-policy: technical week-holds 2026-12-17 owner (WEEK-HOLDS): the other batch's picked times are taken here; the database checks the save; no configurable value.
+  const heldFor = (o: Option) => { const other = [picked, otherPicked].find((x) => x && x.id !== o.id && needsWeek(x));
+    return other ? { week: drafts[other.id] ?? [], by: other.name } : { week: [] as WeekRow[], by: "" }; };
   const setupBox = (o: (Option & { nextAt?: string | null }) | null, testId: string) => !o || !needsWeek(o) ? null
     : <div className="space-y-2 rounded-2xl border border-amber-200 bg-amber-50/50 p-3" data-testid={testId}>
         <p className="text-sm font-semibold text-amber-950">Set {o.name}&rsquo;s class times</p>
@@ -146,6 +151,7 @@ export default function MoveStudentDrawer({ from, student, onClose, onMoved, pre
           Nothing is booked until you press <b>Move student</b>: the batch is then switched on, gets these times and takes the student in one step.</p>
         {courseId ? <NewBatchSlotGrid key={o.id} courseId={courseId} side={`${from.side}${(o.id === picked?.id ? from.kind : otherKind) === "prerequisite" ? "_prereq" : ""}` as "coe" | "voe" | "coe_prereq" | "voe_prereq"}
           week={drafts[o.id] ?? []} onChange={(w) => setDrafts((d) => ({ ...d, [o.id]: w }))} onStaff={() => undefined} disabled={busy}
+          held={heldFor(o).week} heldBy={heldFor(o).by}
           from={o.nextAt ?? o.start ?? ""} testId={`${testId}-grid`} masterDays /> : null}
         {draftOk(o) ? <p className="text-xs font-semibold text-emerald-800" data-testid={`${testId}-ready`}><i className="ri-check-line mr-1" aria-hidden="true" />Times picked; they are saved with the move.</p> : null}
       </div>;

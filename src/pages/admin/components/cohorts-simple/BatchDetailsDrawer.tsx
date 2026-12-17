@@ -89,7 +89,7 @@ export function BatchDetailsBody({ batchId, openAt, onClose, onChanged = () => u
             <i className={t.icon} aria-hidden="true" />{t.label}{t.id === "students" ? <span className="rounded-full bg-background-100 px-1.5 text-xs">{b.students.length}</span> : null}</button>)}
         </nav>
         <div key={tab} className="fade-in">
-          {tab === "students" ? <StudentsTab b={b} kind={kind} onMove={(s) => setMoving(s)} onOpen={(s) => setTimeline(s)} onBatch={(id) => setOpenBatch(id)} /> : null}
+          {tab === "students" ? <StudentsTab b={b} onMove={(s) => setMoving(s)} onOpen={(s) => setTimeline(s)} /> : null}
           {tab === "timetable" ? <TimetableTab b={b} /> : null}
           {tab === "resources" ? <ResourcesTab b={b} onDone={(m) => { setResult({ title: "Resources changed", lines: [m] }); void load(); onChanged(); }} /> : null}
           {tab === "history" ? <HistoryTab b={b} /> : null}
@@ -113,27 +113,9 @@ export function BatchDetailsBody({ batchId, openAt, onClose, onChanged = () => u
   </>);
 }
 
-function StudentsTab({ b, kind, onMove, onOpen, onBatch }: { b: BatchView; kind: Kind; onMove: (s: { enrolmentId: string; name: string }) => void;
-  onOpen: (s: { enrolmentId: string; name: string }) => void; onBatch: (id: string) => void }) {
-  // each student's batch of the other kind as a small chip (a PreReq batch: their Regular; a Regular batch: their PreReq); a click opens it
-  const [regular, setRegular] = useState<Record<string, { id: string; name: string }>>({});
-  const other = kind === "prerequisite" ? "regular" : "prerequisite";
-  const ids = b.students.map((s) => s.enrolmentId).join(",");
-  useEffect(() => {
-    if (!ids) { setRegular({}); return; }
-    let live = true;
-    void (async () => {
-      const { data } = await supabase.from("batch_students").select("enrolment_id,batch_id").in("enrolment_id", ids.split(",")).is("archived_at", null).is("unit_id", null);
-      const rows = (data ?? []) as { enrolment_id: string; batch_id: string }[];
-      const bids = [...new Set(rows.map((r) => r.batch_id))];
-      const { data: bs } = bids.length ? await supabase.from("intake_batches").select("id,name,code,cohort_type").in("id", bids).eq("cohort_type", other) : { data: [] };
-      const names = new Map(((bs ?? []) as { id: string; name: string | null; code: string | null }[]).map((x) => [x.id, x.name || x.code || "Batch"]));
-      const out: Record<string, { id: string; name: string }> = {};
-      for (const r of rows) { const n = names.get(r.batch_id); if (n) out[r.enrolment_id] = { id: r.batch_id, name: n }; }
-      if (live) setRegular(out);
-    })();
-    return () => { live = false; };
-  }, [other, ids]);
+function StudentsTab({ b, onMove, onOpen }: { b: BatchView; onMove: (s: { enrolmentId: string; name: string }) => void;
+  onOpen: (s: { enrolmentId: string; name: string }) => void }) {
+  // NO-OTHER-CHIP (owner 2026-12-17: "dont show this"): no chip of the student's other batch here; their timetable (a click on the name) shows both
   if (!b.students.length) return <div className="rounded-2xl border border-dashed border-background-300 p-6 text-center text-sm text-foreground-600" data-testid="students-empty">
     <i className="ri-user-add-line mb-2 block text-2xl text-foreground-400" aria-hidden="true" />No student yet. Place a student from their Qualification; this batch then becomes Active.</div>;
   const total = new Set(b.units.map((u) => u.unitId)).size;
@@ -152,9 +134,6 @@ function StudentsTab({ b, kind, onMove, onOpen, onBatch }: { b: BatchView; kind:
         </span>
       </span>
       </button>
-      {regular[s.enrolmentId] ? <button type="button" onClick={() => onBatch(regular[s.enrolmentId].id)} title={`Open ${regular[s.enrolmentId].name}`} data-testid="student-other-batch"
-        className={`inline-flex items-center gap-1 rounded-full px-2.5 py-1 text-xs font-semibold hover:ring-2 ${other === "regular" ? "bg-primary-50 text-primary-800 hover:ring-primary-200" : "bg-violet-50 text-violet-800 hover:ring-violet-200"}`}>
-        <i className={other === "regular" ? "ri-arrow-right-line" : "ri-arrow-left-line"} aria-hidden="true" />{regular[s.enrolmentId].name}</button> : null}
       {b.canManage ? <button type="button" className={btnSoft} onClick={() => onMove({ enrolmentId: s.enrolmentId, name: s.name })} data-testid="student-move">Move</button> : null}
     </li>)}
   </ul>;

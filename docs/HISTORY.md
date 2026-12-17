@@ -6,6 +6,13 @@ repeats of the same entry were kept once. New entries go at the top, under today
 
 ## 2026-12-17
 
+### ASM-DUE-DEFAULT-ONLY (released 2026-12-17: migration 20261217300000 applied hosted with its history row; renumbered from 280000, taken by the other session)
+- Owner: "assessment date start with unit default end with unit but assessment can be extended"; "Don't attach assessment end date, follow master only for default value"; chosen "Default only, never moves".
+- Before: asm_qual_sync re-set an assessment's open / due / late-until dates on every unit date change (placement, batch week, unit row, master), even after it opened; the batch-era intake_units_asm_windows trigger also moved Qualification rows whose dates came from the master (window_from_master).
+- Now (migration, md5-guarded on both functions): the unit's dates are the default while the assessment has not opened and nothing is started; once open (or an attempt exists) its dates stay; extend / change on the assessment (Admin / RTO Manager, reason kept). Late until = due + grace days. intake_units_asm_windows skips Qualification rows.
+- Lab: assessment_management 819 ok (main 818 + the new not-yet-open case; 797 changed to "an opened assessment keeps its due date", 798 late until 21 Dec), stops at the same pre-existing error as main ("already finished ASMU1", the PLACEMENT section after it does not run on main either); continuous_enrolment 757/785 (same 28 pre-existing failures). Hosted rolled-back probe: both functions changed as in the lab (same md5), 0 Qualification assignments on hosted.
+- rules-register: ASM-DUE-DEFAULT-ONLY (fixedRules.ts).
+
 ### INDUCTION-SIGN-NOT-JOINED (migration 20261217290000 applied hosted with its history row; frontend)
 - Owner report: SLIT-2026-0291 was added to the running "17 Dec · Evening induction", opened the induction from the portal banner, went
   through the 6 steps, and Sign failed with the generic error; the session showed him under "Not joined yet".

@@ -13319,5 +13319,15 @@
       "54f1e25dced12cd8d7a57064a5871726bc77d460c86aa863772efaaf80907f8e",
       "cb9682c15d47e0abc88c78f0f3059d606cde50dad3938bb612550f78837df660"
     ]
+  },
+  {
+    "type": "technical",
+    "id": "asm-due-default-only",
+    "reason": "ASM-DUE-DEFAULT-ONLY (owner 2026-12-17): assessment dates are the unit's dates only until the assessment opens (asm_qual_sync, intake_units_asm_windows) and the fixed-rule register line; no configurable value.",
+    "fingerprints": [
+      "3f9c1ec61a5e73736cafc2e6b1e925a30ea15c45dab1df666fe23fb96f162d27",
+      "d9532629e870efccd77772543fa1e5e6b0f2aabefb015fe2d0be7da3498ae463",
+      "8b2e1dc7095c571ced2a7fbb5a673fad8d15bf14da9e56dc8500f43faf8e4a44"
+    ]
   }
 ]

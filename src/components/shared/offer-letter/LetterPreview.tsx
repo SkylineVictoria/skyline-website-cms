@@ -73,7 +73,7 @@ export function VariableCheck({ html, registry, values, manual = [], courses, te
     <div className="overflow-x-auto rounded-lg border border-background-200" data-testid={testId}>
       <p className="border-b border-background-200 bg-emerald-50/60 px-2 py-1.5 text-xs text-foreground-800" data-testid="variable-check-discount">
         {discounted.length
-          ? <>Discount: {discounted.map(({ n, meta, course }) => `${course["fees.discount_percent"]?.value || "?"} on ${String(meta._title ?? course["course.name"]?.value ?? `course ${n + 1}`)}${course["fees.discount_amount"]?.value ? ` (${course["fees.discount_amount"].value})` : ""}`).join("; ")}. Fee totals are shown after the discount; {"{{#if discount}}"} rows print for these courses only.</>
+          ? <>Discount: {discounted.map(({ n, meta, course }) => `${Number(String(course["fees.scholarship_amount"]?.raw ?? "0")) > 0 ? `${course["fees.scholarship_label"]?.value ?? "Scholarship"} − ${course["fees.scholarship_amount"]?.value ?? ""}` : course["fees.discount_percent"]?.value || "?"} on ${String(meta._title ?? course["course.name"]?.value ?? `course ${n + 1}`)}${course["fees.discount_amount"]?.value && !(Number(String(course["fees.scholarship_amount"]?.raw ?? "0")) > 0) ? ` (${course["fees.discount_amount"].value})` : ""}`).join("; ")}. Fee totals are shown after the discount; {"{{#if discount}}"} rows print for these courses only.</>
           : <>No discount on this application: {"{{#if discount}}"} rows are left out.</>}
       </p>
       <table className="w-full min-w-[520px] text-left text-xs">

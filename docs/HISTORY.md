@@ -6,6 +6,25 @@ repeats of the same entry were kept once. New entries go at the top, under today
 
 ## 2026-12-17
 
+### OFFER-TUITION-BACK (released: migration 20261217170000 applied to hosted with history row, hosted 1129 = repo; d17f5ffb + frontend)
+- Owner decision 17 Dec, reversing the client's 10 Dec "a discount only later as a scholarship on the plan" and OFFER-FEES-READONLY
+  (15 Dec): the tuition is chosen again in Issue offer letter. OfferTuitionPanel is back in the drawer (OFFER-TUITION API and CEO flow
+  unchanged: the agency's scholarship pre-filled; manual tuition or a scholarship above the approved amount shows "Awaiting CEO approval"
+  and keeps Send blocked). The 15 Dec cleanup stays (template locked, no "Filled from the system" list, only the orientation date asked).
+- Fees in the drawer: Standard tuition, the scholarship / promo line (minus its amount), then the final Tuition fee; totals use the final
+  tuition; initial fees unchanged. The read-only notes are replaced; the course badge and the variable check name the scholarship.
+- Migration: application_letter_course sets the course's discount flag for a scholarship / promo / lower manual tuition too; the hosted
+  default Student Offer Letter v4 -> v5 prints Standard Tuition Fee + the scholarship line inside {{#if discount}}, then the final
+  Tuition Fee (the retired percentage rows replaced; v5 snapshot stored). Issued and signed letters keep their stored copies; the plan
+  follows the signed offer's tuition (unchanged); the percentage discount stays retired (0 on hosted).
+- Probe (rolled back): function patched, template v5 with the new rows and no percentage keys, 1 snapshot; SLIT-2026-0286 ($2,000
+  scholarship) gets the discount rows, SLIT-2026-0288/0290/0291 do not.
+- Tests: student_payments 527/527 (new case), acm 345/345, avetmiss_nat 51/51 (lab); e2e "OFFER-TUITION-BACK: agency scholarship
+  pre-filled ... manual tuition blocks Send until the CEO approves" PASS, and the four offer letter / signing e2e tests PASS.
+- Rules: added fixedRules OFFER-TUITION-BACK "The tuition on an offer letter can include an agency scholarship, a promo code or
+  CEO-approved manual tuition". No OFFER-FEES-READONLY rule existed in fixedRules.ts or the register (its rule-policy comment in the
+  drawer is removed). rules-register: OFFER-TUITION-BACK
+
 ### ONE-SUBMIT-EMAIL (released: migration 20261217160000 applied to hosted with history row, hosted 1128 = repo)
 - Owner: opening the invitation, signing and submitting is ONE step for the student, so ONE email per recipient (SLIT-2026-0291 sent
   one recipient four emails in 36 s, six in all). Before insert on notification_deliveries (skyline_private.notification_one_submit_email):

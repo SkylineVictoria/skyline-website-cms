@@ -2366,6 +2366,103 @@ test("offer signing: the SLIT letter is emailed to the student with a personal l
   datesCase = { id, admin: admin.email };
 });
 
+// OFFER-TUITION-BACK (owner 2026-12-17): the tuition is chosen again on Issue offer letter. The agency's scholarship is pre-filled; the
+// drawer's fees and the letter show the standard tuition, the scholarship (minus its amount) and the lower tuition; the signed copy keeps
+// them (the plan follows the signed offer's tuition: student_payments.sql). A manual tuition waits for the CEO and Send stays blocked.
+test("OFFER-TUITION-BACK: agency scholarship pre-filled → drawer and letter show standard tuition, scholarship and the lower tuition → signed; manual tuition blocks Send until the CEO approves", async ({ page, browser }) => {
+  test.setTimeout(300_000);
+  activateNotifications();
+  const admin = await createAdmin("loo-tuition");
+  const adminAuth = sql(`select auth_user_id from public.cms_users where email = '${admin.email}'`);
+  sql(`insert into public.cms_permissions(user_id, permission) values ('${adminAuth}', 'finance.ceo') on conflict do nothing`);
+  seedSlitLetter();
+  const agency = wfAgency("loo tuition");
+  sql(`update public.agencies set scholarship_name = 'ZZ Agency award', scholarship_cents = 150000 where id = '${agency}'`);
+  const tag = person("loo-tuit").local.slice(-6);
+  const course = `t-${tag}`, slug = `msf${tag}-certificate-iii-in-glass-and-glazing`;
+  sql(`insert into public.cms_courses(id, slug, code, name, status, tga_field_of_education_code, tga_anzsco_code, tga_qualification_level) values ('${course}', '${slug}', 'MSF${tag}', 'MSF${tag} Certificate III in Glass and Glazing', 'Published', '0399', '332211', 'Certificate III')`);
+  staffCourse(course);
+  // The default letter with the tuition rows 20261217170000 puts in hosted's Student Offer Letter (the lab's SLIT letter has none).
+  const rows = (cell: string) => `<p>{{#each courses}}</p><table><tbody><tr><td colspan="2" ${cell}>{{#if discount}}</td></tr><tr><td ${cell}><p>Standard Tuition Fee:</p></td><td ${cell}><p>{{fees.standard_tuition}}</p></td></tr><tr><td ${cell}><p>{{fees.scholarship_label}}:</p></td><td ${cell}><p>– {{fees.scholarship_amount}}</p></td></tr><tr><td colspan="2" ${cell}>{{/if}}</td></tr><tr><td ${cell}><p>Tuition Fee:</p></td><td ${cell}><p>{{fees.tuition}}</p></td></tr></tbody></table><p>{{/each}}</p>`;
+  sql(`insert into hr.sign_templates(name, title, body, created_by, kind, audience, category, status, version, roles, fields, signing_mode, expiry_days, reminder_days, body_html, subject, is_default, header_html, footer_html, bracket_variables, payment_enabled, payment_amount_cents, payment_currency, payment_description, payment_timing, header_later_html, use_letterhead)
+    select 'E2E LOO tuition ${tag}', t.title, t.body, t.created_by, t.kind, t.audience, t.category, 'active', 1, t.roles, t.fields, t.signing_mode, t.expiry_days, t.reminder_days, t.body_html || '${rows('style="border:1px solid #808080"')}', t.subject, false, t.header_html, t.footer_html, t.bracket_variables, t.payment_enabled, t.payment_amount_cents, t.payment_currency, t.payment_description, t.payment_timing, t.header_later_html, t.use_letterhead
+    from hr.sign_templates t where t.category = 'student_offer_letter' and t.name = 'SLIT Letter of Offer and Written Agreement' and t.deleted_at is null limit 1`);
+  sql(`update hr.sign_templates set is_default = false where category = 'student_offer_letter' and is_default`);
+  sql(`update hr.sign_templates set is_default = true where category = 'student_offer_letter' and name = 'E2E LOO tuition ${tag}' and deleted_at is null`);
+  const values = { title: "Miss", first_name: "Tia", middle_name: "", last_name: "Tuition", dob: "1996-05-14", nationality: "India", passport_number: "P0000001",
+    au_street: "10 Example Gra", au_suburb: "Tarneit", au_state: "VIC", au_zip: "3029", preferred_intake: "December 2026" };
+  const application = (who: string) => {
+    const id = wfApplication(agency, "submitted", `${who} ${tag}`, { student_email: `${who.toLowerCase()}.${tag}@example.test`, intake: "December 2026", data: JSON.stringify({ values: { ...values, first_name: who, ...SLIT_STUDENT } }) });
+    sql(`begin; select set_config('portal.draft_command', '${id}', true); insert into public.enrollment_application_courses(application_id, course_id, course_code, course_title) values ('${id}', '${course}', 'MSF${tag}', 'MSF${tag} Certificate III in Glass and Glazing'); commit;`);
+    return id;
+  };
+  const withAward = application("Tia"), manual = application("Mani");
+  completeCourseSetup(withAward, course);
+  sql(`insert into public.course_fee_items(course_id, item_type, label, amount_cents, included_in_total, refundable) values ('${course}', 'tuition', 'Tuition', 1400000, true, false), ('${course}', 'enrolment', 'Enrolment fee', 25000, true, false), ('${course}', 'material', 'Material fee', 50000, true, false), ('${course}', 'initial_deposit', 'Deposit', 300000, false, false)`);
+  const intakeId = sql(`select intake_id from public.enrollment_application_courses where application_id = '${withAward}'`);
+  sql(`begin; select set_config('portal.draft_command', '${manual}', true); update public.enrollment_application_courses set intake_id = '${intakeId}' where application_id = '${manual}'; commit;`);
+  await signInThroughTheForm(page, admin.email);
+  await expect(page).toHaveURL(/\/admin/);
+
+  // 1. The agency's scholarship is pre-filled; the fees list the standard tuition, the scholarship and the lower tuition.
+  await openIssueOffer(page, withAward);
+  let drawer = page.getByTestId("offer-letter-drawer");
+  await expect(drawer.getByTestId("offer-template-locked")).toContainText(`E2E LOO tuition ${tag}`);
+  await expect(drawer.getByTestId("offer-tuition-course")).toHaveAttribute("data-choice", "agency", { timeout: 30_000 });
+  await expect(drawer.getByTestId("offer-tuition-final")).toContainText("12,500.00");
+  await expect(drawer.getByTestId("offer-fee-standard")).toContainText("14,000.00");
+  await expect(drawer.getByTestId("offer-fee-scholarship")).toContainText("ZZ Agency award");
+  await expect(drawer.getByTestId("offer-fee-scholarship")).toContainText("1,500.00");
+  await expect(drawer.locator('[data-testid=offer-fee][data-key="fees.tuition"]')).toContainText("12,500.00");
+  await expect(drawer.getByTestId("offer-fees-readonly")).toHaveCount(0);
+  await expect(drawer.getByTestId("offer-letter-preview")).toHaveAttribute("data-pages", /^[1-9][0-9]?$/, { timeout: 30_000 });
+  await drawer.getByTestId("offer-orientation").fill(orientationDay());
+  await expect(drawer.getByTestId("offer-letter-preview")).toHaveAttribute("data-missing", "", { timeout: 30_000 });
+  if (await drawer.getByLabel(/Note to issue anyway/).count()) await drawer.getByLabel(/Note to issue anyway/).fill("Checked with the student");
+  await shot(page, "offer-tuition-back-agency");
+  await drawer.getByTestId("send-offer-letter").click();
+  await expect.poll(() => sql(`select status from public.enrollment_applications where id = '${withAward}'`)).toBe("offer_issued");
+  const letter = (await pdfPages(letterBytes(withAward))).join(" ");
+  expect(letter, "the letter shows the standard tuition").toMatch(/Standard Tuition Fee:\s*AUD\$14,000\.00/);
+  expect(letter, "the scholarship line").toMatch(/ZZ Agency award:\s*–\s*AUD\$1,500\.00/);
+  expect(letter, "the lower tuition").toMatch(/Tuition Fee:\s*AUD\$12,500\.00/);
+
+  // 2. Signed by the student: the signed copy keeps the lower tuition.
+  const student = `tia.${tag}@example.test`;
+  await sendOfferEmails(withAward, student);
+  const token = linkToken((await offerMails(student)).at(-1)!.text);
+  const visitor = await (await browser.newContext()).newPage();
+  await visitor.goto(`/sign#t=${token}`);
+  await visitor.getByTestId("consent").check();
+  await visitor.getByTestId("sign-submit").click();
+  await expect(visitor.getByTestId("offer-signed")).toBeVisible({ timeout: 60_000 });
+  await visitor.close();
+  await expect.poll(() => sql(`select status from public.enrollment_applications where id = '${withAward}'`)).toBe("offer_accepted");
+  expect((await pdfPages(letterBytes(withAward, "signed_content"))).join(" ")).toMatch(/Tuition Fee:\s*AUD\$12,500\.00/);
+
+  // 3. A manual tuition waits for the CEO: Send is blocked; the CEO approves and Send opens.
+  await page.keyboard.press("Escape");
+  await openIssueOffer(page, manual);
+  drawer = page.getByTestId("offer-letter-drawer");
+  await expect(drawer.getByTestId("offer-tuition-course")).toHaveAttribute("data-choice", "agency", { timeout: 30_000 });
+  await drawer.getByTestId("offer-tuition-change").click();
+  await drawer.getByTestId("offer-tuition-choice-override").click();
+  await drawer.getByTestId("offer-tuition-amount").fill("13000");
+  await drawer.getByTestId("offer-tuition-reason").fill("ZZ e2e manual tuition");
+  await drawer.getByTestId("offer-tuition-save").click();
+  await expect(drawer.getByTestId("offer-tuition-awaiting")).toContainText("Awaiting CEO approval");
+  await expect(drawer.getByTestId("offer-tuition-waiting")).toBeVisible();
+  await drawer.getByTestId("offer-orientation").fill(orientationDay());
+  await expect(drawer.getByTestId("send-offer-letter")).toHaveText("Send (tuition awaiting CEO approval)");
+  await expect(drawer.getByTestId("send-offer-letter")).toBeDisabled();
+  await shot(page, "offer-tuition-back-awaiting");
+  await drawer.getByTestId("offer-tuition-approve").click();
+  await expect(drawer.getByTestId("offer-tuition-awaiting")).toHaveCount(0, { timeout: 30_000 });
+  await expect(drawer.getByTestId("offer-tuition-final")).toContainText("13,000.00");
+  await expect(drawer.locator('[data-testid=offer-fee][data-key="fees.tuition"]')).toContainText("13,000.00");
+  await expect(drawer.getByTestId("send-offer-letter")).toHaveText("Send offer letter", { timeout: 30_000 });
+});
+
 // APPLICATION-DATES (owner 2026-12-16): the signed application above. The Dates section (collapsed) lists the dates; an Admin corrects the
 // offer issue date with a reason: the letter and its signed copy are made again (only the dates differ), the earlier copies are kept and
 // listed; a letter whose stored values no longer print the same is not saved and the difference is shown.

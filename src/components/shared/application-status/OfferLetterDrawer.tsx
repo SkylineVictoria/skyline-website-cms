@@ -20,7 +20,8 @@ import { formatMoney } from "@/lib/signingApi";
 import { institutionToday } from "@/lib/timeZone";
 import { useRecordDrawerClosed } from "@/router/recordDrawerCore";
 import { offerLetterMaxMib } from "@/pages/agency/lib/admissionsRules";
-import { offerTuition, tuitionAwaiting, type OfferTuition } from "@/lib/offerTuition";
+import OfferTuitionPanel from "./OfferTuitionPanel";
+import { tuitionAwaiting, type OfferTuition } from "@/lib/offerTuition";
 import { CcAgent } from "./CcAgent";
 import { sendCc, useCcDefault } from "@/lib/ccAgent";
 import { saveOfferSigningLayout } from "@/lib/offerSigningLayout";
@@ -124,8 +125,6 @@ export default function OfferLetterDrawer({ application, onClose, onSent, review
     void loadLetterRegistry().then(setRegistry, (e: Error) => setError(e.message));
     reloadValues();
     reloadTemplates();
-    // OFFER-FEES-READONLY: the tuition state is only read (a CEO decision still waiting blocks Send); it is not changed here.
-    void offerTuition(application.id).then(setTuition, () => undefined);
   }, [application.id]); // eslint-disable-line react-hooks/exhaustive-deps
   // A course or the application fixed in its drawer: the letter is filled again from the sources.
   useRecordDrawerClosed(reloadValues);
@@ -386,7 +385,8 @@ export default function OfferLetterDrawer({ application, onClose, onSent, review
                   <div className="flex flex-wrap items-center justify-between gap-2">
                     <p className="text-sm font-semibold text-foreground-950">Courses and fees</p>
                   </div>
-                  <p className="mb-2 mt-0.5 text-xs text-foreground-600">From the course's fees for the application's intake{inCms && values.context.courseId ? <> · <Link className="font-medium underline underline-offset-2" to={`/admin/lms/courses?course=${encodeURIComponent(values.context.courseId)}`} data-testid="offer-fees-link">Open course setup</Link></> : null}. Read-only: the tuition and fees come unchanged from the course and its payment plan.</p>
+                  {/* // rule-policy: technical offer-tuition-back 2026-12-17 owner (OFFER-TUITION-BACK): display text only, no configurable value. */}
+                  <p className="mb-2 mt-0.5 text-xs text-foreground-600">From the course's fees for the application's intake{inCms && values.context.courseId ? <> · <Link className="font-medium underline underline-offset-2" to={`/admin/lms/courses?course=${encodeURIComponent(values.context.courseId)}`} data-testid="offer-fees-link">Open course setup</Link></> : null}. The initial fees (enrolment and material) come from the course; the tuition is chosen below.</p>
                   <ul className="space-y-2">
                     {values.courses.map((course, n) => {
                       const meta = courseMeta(course);
@@ -406,7 +406,7 @@ export default function OfferLetterDrawer({ application, onClose, onSent, review
                             <p className="truncate text-sm font-medium text-foreground-900">{title}</p>
                             {/* // rule-policy: technical student-course-end 2026-12-15 owner (STUDENT-COURSE-END): display only; no configurable value. */}
                             {weeksWarning ? <p className="mt-0.5 flex items-start gap-1 text-xs text-amber-900" data-testid="offer-weeks-warning"><i className="ri-error-warning-line" aria-hidden="true" />{weeksWarning}. The dates follow the calendar; check the course's CRICOS duration.</p> : null}
-                            <p className="text-xs text-foreground-600">Total {course["fees.total"]?.value || "not set"}{meta._discount === true ? <span className="ml-1 rounded-full bg-emerald-100 px-1.5 py-0.5 text-2xs font-semibold text-emerald-800" data-testid="offer-course-discount">{percent || `${row?.discountPercent ?? 0}%`} discount</span> : null}</p>
+                            <p className="text-xs text-foreground-600">Total {course["fees.total"]?.value || "not set"}{meta._discount === true ? <span className="ml-1 rounded-full bg-emerald-100 px-1.5 py-0.5 text-2xs font-semibold text-emerald-800" data-testid="offer-course-discount">{/* OFFER-TUITION-BACK: a scholarship / promo / manual tuition shows its name and amount; the retired percentage as before. */}{course["fees.scholarship_label"]?.raw && course["fees.scholarship_label"]?.value !== "No scholarship" && Number(String(course["fees.scholarship_amount"]?.raw ?? "0")) > 0 ? `${course["fees.scholarship_label"]?.value} − ${course["fees.scholarship_amount"]?.value}` : `${percent || `${row?.discountPercent ?? 0}%`} discount`}</span> : null}</p>
                           </div>
                           {(() => {
                             const pc = row ? planChoices.find((p) => p.applicationCourseId === row.id) : undefined;
@@ -423,14 +423,27 @@ export default function OfferLetterDrawer({ application, onClose, onSent, review
                       );
                     })}
                   </ul>
-                  {/* OFFER-FEES-READONLY (owner 2026-12-15; client decision 10 Dec): tuition and initial fees come unchanged from the course and its payment plan; a discount is a scholarship on the student's plan later. */}
-                  <p className="mt-2 text-xs text-foreground-600" data-testid="offer-fees-readonly"><i className="ri-lock-line mr-1" aria-hidden="true" />For reference: the fees come unchanged from the course and its payment plan. A discount is given later as a scholarship on the student's plan.</p>
-                  {/* // rule-policy: technical offer-fees-readonly 2026-12-15 owner (OFFER-FEES-READONLY): a CEO decision already waiting still blocks Send; display only, no configurable value. */}
-                  {awaitingCeo ? <p className="mt-1 text-xs text-amber-900" data-testid="offer-tuition-waiting">A tuition change made earlier is waiting for the CEO in Finance › Approvals: the offer is sent after that decision.</p> : null}
+                  {/* OFFER-TUITION-BACK (owner 2026-12-17, reverses the client's 10 Dec decision and OFFER-FEES-READONLY of 15 Dec): the offer letter sets
+                      the tuition, so it is chosen here: Standard, the agency's scholarship (pre-filled when the agency has one), a promo code, or a manual
+                      tuition for the CEO. The letter prints the final tuition; the payment plan follows the signed offer's tuition. */}
+                  {/* // rule-policy: technical offer-tuition-back 2026-12-17 owner (OFFER-TUITION-BACK): display text only, no configurable value. */}
+                  <p className="mt-2 text-xs text-foreground-600" data-testid="offer-tuition-note">Tuition: the standard tuition, the agency's scholarship, a promo code, or a manual tuition the CEO approves. The letter prints the final tuition and the payment plan follows it once the student signs.</p>
+                  <OfferTuitionPanel applicationId={application.id} onChanged={(t) => { setTuition(t); void letterValues(application.id).then((next) => { setValues(next); setLetter(null); }, () => undefined); }} />
+                  {/* // rule-policy: technical offer-tuition-back 2026-12-17 owner (OFFER-TUITION-BACK): a tuition awaiting the CEO blocks Send; display only, no configurable value. */}
+                  {awaitingCeo ? <p className="mt-1 text-xs text-amber-900" data-testid="offer-tuition-waiting">Awaiting CEO approval in Finance › Approvals: the offer can be sent once the CEO decides.</p> : null}
                   {feeKeys.length ? (
                     <dl className="mt-2 divide-y divide-background-200 rounded-md border border-background-200 bg-background-50 text-sm" data-testid="offer-fees">
                       {feeKeys.map((key) => {
                         const variable = byKey.get(key); const v = flat[key];
+                        // OFFER-TUITION-BACK: with a scholarship, promo code or lower manual tuition, the standard tuition and the discount come first.
+                        const scholarshipCents = Math.round(Number(String(flat["fees.scholarship_amount"]?.raw ?? "0").replace(/[^0-9.-]/g, "")) * 100) || 0;
+                        if (key === "fees.tuition" && scholarshipCents > 0) return (
+                          <div key={key} className="divide-y divide-background-200">
+                            <div className="flex items-center justify-between gap-3 px-2.5 py-1.5" data-testid="offer-fee-standard"><dt className="text-foreground-700">Standard tuition</dt><dd className="font-medium text-foreground-950">{flat["fees.standard_tuition"]?.value ?? ""}</dd></div>
+                            <div className="flex items-center justify-between gap-3 px-2.5 py-1.5" data-testid="offer-fee-scholarship"><dt className="text-foreground-700">{flat["fees.scholarship_label"]?.value ?? "Scholarship"}</dt><dd className="font-medium text-emerald-800">− {flat["fees.scholarship_amount"]?.value ?? ""}</dd></div>
+                            <div className="flex items-center justify-between gap-3 px-2.5 py-1.5" data-testid="offer-fee" data-key={key}><dt className="text-foreground-700">Tuition fee</dt><dd className="font-medium text-foreground-950">{v && !v.missing ? v.value : "not set"}</dd></div>
+                          </div>
+                        );
                         return (
                           <div key={key} className="flex items-center justify-between gap-3 px-2.5 py-1.5" data-testid="offer-fee" data-key={key}>
                             <dt className="text-foreground-700">{variable?.label ?? key}</dt>

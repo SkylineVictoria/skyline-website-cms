@@ -3,7 +3,7 @@ begin;
 do $hosted_guard$ begin if (select system_identifier from pg_control_system()) = 7692130048193495360 and coalesce(current_setting('skyline.allow_hosted', true), '') <> 'on' then raise exception 'Refusing to run a test suite on the hosted project (xcpydisstlvtvcsqnjob); set skyline.allow_hosted = on to override.'; end if; end $hosted_guard$;
 -- APPLICATION-STUDENT-SIGNS (20261125190517): agent fills, only the student (and, under 18, a parent / guardian) signs and submits.
 -- Synthetic fixtures, rolled back. Run: node scripts/lab/staff-lab.mjs sql
-select plan(302);
+select plan(304);
 
 -- Invitation settings as published on hosted (the lab has none); everything else reads the real rules.
 alter function public.business_rule_evaluate(text, text, jsonb) rename to business_rule_evaluate_t0;
@@ -143,7 +143,10 @@ select is(public.portal_wizard_invite_accept(pg_temp.tok(1)), 'e5100000-0000-000
 select throws_ok($$select public.portal_wizard_invite_accept(pg_temp.tok(99))$$, '42501', null, 'unknown link refused');
 reset role;
 select ok(pg_temp.events('e5100000-0000-0000-0000-000000000002') = 'sent,email_confirmed,accepted', 'timeline: sent, email confirmed by the link, accepted');
-select ok(pg_temp.mails('e5100000-0000-0000-0000-000000000002') like '%handoff_accepted%', 'agent told the student accepted');
+-- ONE-SUBMIT-EMAIL: opening the invitation is in the portal and the history only (a never-sent row), not an email.
+select ok(exists (select 1 from public.notification_deliveries where application_id = 'e5100000-0000-0000-0000-000000000002' and event = 'handoff_accepted')
+  and not exists (select 1 from public.notification_deliveries where application_id = 'e5100000-0000-0000-0000-000000000002' and event = 'handoff_accepted' and (state <> 'suppressed' or state_reason is distinct from 'in_portal_only')),
+  'the student opening the invitation is not emailed');
 
 -- 5. Student edits allowed fields; view-only fields refused.
 select pg_temp.as_user('b5100000-0000-0000-0000-000000000002');
@@ -225,7 +228,18 @@ select is((select status || '/' || usi || '/' || (reverify_next_at is not null):
 select ok(skyline_private.student_account_established('b5100000-0000-0000-0000-000000000002', 'd5100000-0000-0000-0000-000000000002'), 'after a submission the next link asks to sign in');
 select is((select count(*)::int from public.enrollment_application_consents where application_id = 'e5100000-0000-0000-0000-000000000002'
   and signer_role = 'student' and signer_user_id = 'b5100000-0000-0000-0000-000000000002' and text_hash ~ '^[a-f0-9]{64}$'), 3, 'three consent rows with signer and text hash');
-select ok(pg_temp.mails('e5100000-0000-0000-0000-000000000002') like '%handoff_signed%handoff_submitted%', 'agent told signed and submitted');
+-- ONE-SUBMIT-EMAIL: accept -> sign -> submit sends exactly one email per recipient, "Signed and submitted: <student> (<ref>)".
+select is((select count(*)::int from (select lower(btrim(recipient_email)) from public.notification_deliveries
+    where application_id = 'e5100000-0000-0000-0000-000000000002' and event in ('handoff_accepted', 'handoff_signed', 'handoff_submitted', 'application_submitted')
+      and coalesce(state_reason, '') not in ('in_portal_only', 'sent_with_submission', 'duplicate_in_submission')
+    group by 1 having count(*) <> 1) x), 0, 'sign and submit: one email per recipient');
+select ok((select count(*) >= 2 and bool_and(subject like 'Signed and submitted: % (' || (select reference from public.enrollment_applications where id = 'e5100000-0000-0000-0000-000000000002') || ')')
+    from public.notification_deliveries where application_id = 'e5100000-0000-0000-0000-000000000002' and event in ('handoff_submitted', 'application_submitted')
+      and coalesce(state_reason, '') <> 'duplicate_in_submission'),
+  'the agent and the student each get the one "Signed and submitted" email');
+select ok(exists (select 1 from public.notification_deliveries where application_id = 'e5100000-0000-0000-0000-000000000002' and event = 'handoff_signed' and state_reason = 'sent_with_submission')
+  and exists (select 1 from public.notification_deliveries where application_id = 'e5100000-0000-0000-0000-000000000002' and event = 'handoff_submitted' and state_reason = 'duplicate_in_submission'),
+  'signed and the agent''s second copy are kept as never-sent rows');
 select pg_temp.as_user('b5100000-0000-0000-0000-000000000001');
 select ok((select public.portal_application_handoff_diff('e5100000-0000-0000-0000-000000000002')->'changes') @> '[{"field":"mobile","after":"0455555555","by":"student"}]',
   'agent sees the student''s change');

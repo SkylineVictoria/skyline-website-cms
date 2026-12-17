@@ -2,6 +2,10 @@
 // Edit) and the tabs Students · Timetable · Resources · History. The rest of the batch tools stay behind "More details" (the full batch drawer).
 // rule-policy: technical batch-screens 2026-12-17 owner (BATCH-SCREENS): layout and wording only; batch_drawer, batch_history and the existing
 // rename / seats / activate / delete calls; the database checks every rule; no configurable value.
+// STUDENT-TIMETABLE-FROM-BATCH (owner 2026-12-17: "On click of student we should open student timetable allow change to prereq and regular
+// batch from here too"): a student's row opens their timetable (StudentTimetable: their batches with trainer, room and Move; their week of classes; their units). "Unit n of N"
+// counts each unit once (a PreReq batch runs its unit before every master unit start).
+// rule-policy: technical student-timetable-from-batch 2026-12-17 owner (STUDENT-TIMETABLE-FROM-BATCH): layout only; student_timeline and the Move drawer; no configurable value.
 import { useCallback, useEffect, useMemo, useState, type ReactNode } from "react";
 import Drawer from "@/components/ui/Drawer";
 import { supabase } from "@/pages/admin/lib/supabase";
@@ -12,6 +16,7 @@ import BatchResourcesDialog from "@/pages/admin/lms/BatchResourcesDialog";
 import { Avatar, KindTag, People, RefusalBanner, ResultCard, SeatsBar, Skeleton, StatusPill } from "./batchKit";
 import { addDays, btnGhost, btnPrimary, btnSoft, day, dayName, dayShort, field, hm, melbourneToday, refusal, statusOf, type Kind } from "./batchUtil";
 import MoveStudentDrawer from "./MoveStudentDrawer";
+import StudentTimetable from "./StudentTimetable";
 
 export type Tab = "students" | "timetable" | "resources" | "history";
 /** Where the drawer opens: a tab, or the Edit drawer (only for staff who may manage the batch; otherwise Students). */
@@ -36,6 +41,8 @@ export function BatchDetailsBody({ batchId, openAt, onClose, onChanged = () => u
   const [more, setMore] = useState(false);
   const [moving, setMoving] = useState<{ enrolmentId: string; name: string } | null>(null);
   const [pickMove, setPickMove] = useState(false);
+  const [timeline, setTimeline] = useState<{ enrolmentId: string; name: string } | null>(null);
+  const [openBatch, setOpenBatch] = useState<string | null>(null);
   const [result, setResult] = useState<{ title: string; lines: string[] } | null>(null);
   // seats allowed as the cards show them (the batch's own seats, else its room's size: batch_seats)
   const [allowed, setAllowed] = useState<number | null>(null);
@@ -67,6 +74,7 @@ export function BatchDetailsBody({ batchId, openAt, onClose, onChanged = () => u
             <p className="text-sm text-foreground-600">{b.courseCode} · {(b.calendar ?? "").toUpperCase()} · {b.start ? `${dayShort(b.start)} – ${day(b.end)}` : "Dates come from the master calendar"}</p>
             <div className="max-w-sm"><SeatsBar filled={b.filled} allowed={b.capacity ?? allowed} /></div>
             <People trainer={firstClass?.trainer ?? b.trainer} room={firstClass?.room ?? b.room} />
+            <div className="max-w-xl border-t border-background-200 pt-3"><WeekCalendar b={b} trainer={firstClass?.trainer ?? b.trainer} room={firstClass?.room ?? b.room} /></div>
           </div>
           {b.canManage ? <div className="flex flex-wrap items-start gap-2 sm:flex-col sm:items-stretch">
             <button type="button" className={btnPrimary} disabled={!b.students.length} onClick={() => setPickMove(true)} data-testid="batch-move-students"
@@ -81,7 +89,7 @@ export function BatchDetailsBody({ batchId, openAt, onClose, onChanged = () => u
             <i className={t.icon} aria-hidden="true" />{t.label}{t.id === "students" ? <span className="rounded-full bg-background-100 px-1.5 text-xs">{b.students.length}</span> : null}</button>)}
         </nav>
         <div key={tab} className="fade-in">
-          {tab === "students" ? <StudentsTab b={b} kind={kind} onMove={(s) => setMoving(s)} /> : null}
+          {tab === "students" ? <StudentsTab b={b} kind={kind} onMove={(s) => setMoving(s)} onOpen={(s) => setTimeline(s)} onBatch={(id) => setOpenBatch(id)} /> : null}
           {tab === "timetable" ? <TimetableTab b={b} /> : null}
           {tab === "resources" ? <ResourcesTab b={b} onDone={(m) => { setResult({ title: "Resources changed", lines: [m] }); void load(); onChanged(); }} /> : null}
           {tab === "history" ? <HistoryTab b={b} /> : null}
@@ -95,6 +103,9 @@ export function BatchDetailsBody({ batchId, openAt, onClose, onChanged = () => u
           className="flex w-full items-center gap-3 rounded-xl border border-background-200 bg-white p-3 text-left hover:border-primary-300 hover:bg-primary-50/40">
           <Avatar name={s.name} /><span className="min-w-0 flex-1 truncate font-medium">{s.name}</span><i className="ri-arrow-right-s-line text-foreground-400" aria-hidden="true" /></button></li>)}</ul>
     </Drawer> : null}
+    {b && timeline ? <StudentTimetable enrolmentId={timeline.enrolmentId} name={timeline.name} canMove={b.canManage} onClose={() => setTimeline(null)} onBatch={(id) => setOpenBatch(id)}
+      onChanged={(title) => { void load(); onChanged(title); }} /> : null}
+    {openBatch ? <BatchDetailsDrawer batchId={openBatch} onClose={() => setOpenBatch(null)} onChanged={(m) => { void load(); onChanged(m); }} onDeleted={(m) => { setOpenBatch(null); onChanged(m); }} /> : null}
     {b && moving ? <MoveStudentDrawer from={{ id: b.id, name: b.name, kind, side: b.calendar === "voe" ? "voe" : "coe" }} student={moving} onClose={() => setMoving(null)}
       onMoved={(title, lines) => { setMoving(null); setResult({ title, lines }); void load(); onChanged(title); }} /> : null}
     {b && editing ? <EditBatch b={b} onClose={() => setEditing(false)} onSaved={(m) => { setEditing(false); setResult({ title: m, lines: [] }); void load(); onChanged(m); }} onDeleted={onDeleted} /> : null}
@@ -102,41 +113,48 @@ export function BatchDetailsBody({ batchId, openAt, onClose, onChanged = () => u
   </>);
 }
 
-function StudentsTab({ b, kind, onMove }: { b: BatchView; kind: Kind; onMove: (s: { enrolmentId: string; name: string }) => void }) {
-  // a PreReq batch shows each student's own Regular batch (their next one) as a small chip
-  const [regular, setRegular] = useState<Record<string, string>>({});
+function StudentsTab({ b, kind, onMove, onOpen, onBatch }: { b: BatchView; kind: Kind; onMove: (s: { enrolmentId: string; name: string }) => void;
+  onOpen: (s: { enrolmentId: string; name: string }) => void; onBatch: (id: string) => void }) {
+  // each student's batch of the other kind as a small chip (a PreReq batch: their Regular; a Regular batch: their PreReq); a click opens it
+  const [regular, setRegular] = useState<Record<string, { id: string; name: string }>>({});
+  const other = kind === "prerequisite" ? "regular" : "prerequisite";
   const ids = b.students.map((s) => s.enrolmentId).join(",");
   useEffect(() => {
-    if (kind !== "prerequisite" || !ids) { setRegular({}); return; }
+    if (!ids) { setRegular({}); return; }
     let live = true;
     void (async () => {
       const { data } = await supabase.from("batch_students").select("enrolment_id,batch_id").in("enrolment_id", ids.split(",")).is("archived_at", null).is("unit_id", null);
       const rows = (data ?? []) as { enrolment_id: string; batch_id: string }[];
       const bids = [...new Set(rows.map((r) => r.batch_id))];
-      const { data: bs } = bids.length ? await supabase.from("intake_batches").select("id,name,code,cohort_type").in("id", bids).eq("cohort_type", "regular") : { data: [] };
-      const names = new Map(((bs ?? []) as { id: string; name: string | null; code: string | null }[]).map((x) => [x.id, x.name || x.code || "Regular batch"]));
-      const out: Record<string, string> = {};
-      for (const r of rows) { const n = names.get(r.batch_id); if (n) out[r.enrolment_id] = n; }
+      const { data: bs } = bids.length ? await supabase.from("intake_batches").select("id,name,code,cohort_type").in("id", bids).eq("cohort_type", other) : { data: [] };
+      const names = new Map(((bs ?? []) as { id: string; name: string | null; code: string | null }[]).map((x) => [x.id, x.name || x.code || "Batch"]));
+      const out: Record<string, { id: string; name: string }> = {};
+      for (const r of rows) { const n = names.get(r.batch_id); if (n) out[r.enrolment_id] = { id: r.batch_id, name: n }; }
       if (live) setRegular(out);
     })();
     return () => { live = false; };
-  }, [kind, ids]);
+  }, [other, ids]);
   if (!b.students.length) return <div className="rounded-2xl border border-dashed border-background-300 p-6 text-center text-sm text-foreground-600" data-testid="students-empty">
     <i className="ri-user-add-line mb-2 block text-2xl text-foreground-400" aria-hidden="true" />No student yet. Place a student from their Qualification; this batch then becomes Active.</div>;
-  const total = b.units.length;
+  const total = new Set(b.units.map((u) => u.unitId)).size;
   return <ul className="divide-y divide-background-100 overflow-hidden rounded-2xl border border-background-200 bg-white" data-testid="students-list">
     {b.students.map((s) => <li key={s.enrolmentId} className="flex flex-wrap items-center gap-3 px-4 py-3">
+      <button type="button" className="flex min-w-0 flex-1 items-center gap-3 rounded-xl text-left hover:bg-background-50 focus-visible:outline focus-visible:outline-2 focus-visible:outline-primary-400"
+        onClick={() => onOpen({ enrolmentId: s.enrolmentId, name: s.name })} title="Open their timetable" data-testid="student-open-timetable">
       <Avatar name={s.name} />
-      <div className="min-w-0 flex-1">
-        <p className="truncate font-medium text-foreground-900">{s.name}</p>
-        <p className="flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-foreground-600">
+      <span className="block min-w-0 flex-1">
+        <span className="block truncate font-medium text-foreground-900 underline-offset-2 hover:underline">{s.name}</span>
+        <span className="flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-foreground-600">
           <span>{s.waitingPrereq ? "Waiting for PreReq" : s.status === "active" ? "Studying" : s.status.charAt(0).toUpperCase() + s.status.slice(1)}</span>
           {total ? <span>· Unit {Math.max(1, Math.min(s.unitNo || 1, total))} of {total}</span> : null}
           {s.now ? <span className="text-foreground-500">· {s.now.code} until {dayShort(s.now.end)}</span> : null}
-          {kind === "prerequisite" && regular[s.enrolmentId] ? <span className="inline-flex items-center gap-1 rounded-full bg-primary-50 px-2 py-0.5 font-semibold text-primary-800" data-testid="student-next-regular">
-            <i className="ri-arrow-right-line" aria-hidden="true" />{regular[s.enrolmentId]}</span> : null}
-        </p>
-      </div>
+          
+        </span>
+      </span>
+      </button>
+      {regular[s.enrolmentId] ? <button type="button" onClick={() => onBatch(regular[s.enrolmentId].id)} title={`Open ${regular[s.enrolmentId].name}`} data-testid="student-other-batch"
+        className={`inline-flex items-center gap-1 rounded-full px-2.5 py-1 text-xs font-semibold hover:ring-2 ${other === "regular" ? "bg-primary-50 text-primary-800 hover:ring-primary-200" : "bg-violet-50 text-violet-800 hover:ring-violet-200"}`}>
+        <i className={other === "regular" ? "ri-arrow-right-line" : "ri-arrow-left-line"} aria-hidden="true" />{regular[s.enrolmentId].name}</button> : null}
       {b.canManage ? <button type="button" className={btnSoft} onClick={() => onMove({ enrolmentId: s.enrolmentId, name: s.name })} data-testid="student-move">Move</button> : null}
     </li>)}
   </ul>;
@@ -307,4 +325,43 @@ function EditBatch({ b, onClose, onSaved, onDeleted }: { b: BatchView; onClose: 
         : <button type="button" className="inline-flex items-center gap-1.5 text-sm font-semibold text-rose-700 hover:underline" onClick={() => setConfirmDelete(true)} data-testid="batch-delete"><i className="ri-delete-bin-line" aria-hidden="true" />Delete this batch</button>}
     </section>
   </Drawer>;
+}
+
+// BATCH-WEEK-CALENDAR (owner 2026-12-17, on the batch drawer header: "no show weely calender here", "this shoulw comeup as weekly schedule
+// ... weekly calender not showing", then "seems clutter plz fix it properly"): a compact weekly schedule from the batch's booked classes
+// (four weeks from its next class): a row per class time it uses, Mon to Fri (Sat / Sun only when used), a filled block where it has a class;
+// a block names its trainer or room only when it differs from the batch's own (shown in the header). Read-only; PreReq and Regular.
+// rule-policy: technical batch-week-calendar 2026-12-17 owner (BATCH-WEEK-CALENDAR): layout only; batch_drawer's classes; no configurable value.
+const WEEKDAYS = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
+function WeekCalendar({ b, trainer, room }: { b: BatchView; trainer: string | null; room: string | null }) {
+  const today = melbourneToday();
+  const isoDow = (d: string) => { const x = new Date(`${d}T00:00:00Z`).getUTCDay(); return x === 0 ? 7 : x; };
+  const ahead = b.classes.filter((c) => c.status !== "cancelled" && c.date >= today).sort((x, y) => x.date.localeCompare(y.date) || x.start.localeCompare(y.start));
+  const until = ahead.length ? addDays(ahead[0].date, 27) : today;
+  const span = ahead.filter((c) => c.date <= until);
+  const times = [...new Set(span.map((c) => `${hm(c.start)}–${hm(c.end)}`))].sort();
+  const days = WEEKDAYS.map((_, i) => i + 1).filter((wd) => wd <= 5 || span.some((c) => isoDow(c.date) === wd));
+  const at = (t: string, wd: number) => span.find((c) => isoDow(c.date) === wd && `${hm(c.start)}–${hm(c.end)}` === t) ?? null;
+  const hours = times.reduce((h, t) => h + days.filter((wd) => at(t, wd)).length * ((Number(t.slice(6, 8)) * 60 + Number(t.slice(9, 11)) - Number(t.slice(0, 2)) * 60 - Number(t.slice(3, 5))) / 60), 0);
+  const block = b.type === "prerequisite" ? "bg-violet-100 text-violet-900" : "bg-primary-100 text-primary-900";
+  return <section className="space-y-2" data-testid="batch-week-calendar">
+    <div className="flex flex-wrap items-baseline justify-between gap-2">
+      <h3 className="text-sm font-semibold text-foreground-900">Weekly schedule</h3>
+      {span.length ? <span className="text-xs text-foreground-500">{Math.round(hours * 10) / 10} h a week</span> : null}
+    </div>
+    {!span.length ? <p className="text-sm text-foreground-600">No class ahead. Class times, trainer and room are set when the first student joins (or in Move).</p>
+      : <div className="grid gap-1 text-xs" style={{ gridTemplateColumns: `6.5rem repeat(${days.length}, minmax(0, 1fr))` }}>
+        <span />
+        {days.map((wd) => <span key={wd} className="text-center font-semibold text-foreground-500">{WEEKDAYS[wd - 1]}</span>)}
+        {times.map((t) => [
+          <span key={`${t}-l`} className="self-center font-semibold tabular-nums text-foreground-700">{t}</span>,
+          ...days.map((wd) => { const c = at(t, wd);
+            const extra = c ? [c.trainer && c.trainer !== trainer ? c.trainer : null, c.room && c.room !== room ? c.room : null].filter(Boolean).join(" · ") : "";
+            const missing = c && (!c.trainerId || !c.roomId);
+            return <span key={`${t}-${wd}`} title={c ? [c.trainer, c.room].filter(Boolean).join(" · ") || "No trainer or room" : undefined}
+              className={`flex h-8 items-center justify-center truncate rounded-md px-1 ${!c ? "bg-background-50" : missing ? "bg-amber-100 text-amber-900" : block}`}>
+              {c ? (missing ? "No trainer / room" : extra || <i className="ri-check-line" aria-hidden="true" />) : null}</span>; }),
+        ])}
+      </div>}
+  </section>;
 }

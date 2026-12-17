@@ -45,8 +45,10 @@ export default function BatchesHome({ inCohorts = false }: { inCohorts?: boolean
   const [notice, setNotice] = useState("");
   const [placing, setPlacing] = useState(false);
   // SIMPLE-TABLE (owner 2026-12-17: "Can u add table view also"): cards or one table per section; the choice is kept per browser
-  const [show, setShow] = useState<"cards" | "table">(() => { try { return localStorage.getItem("skyline.cohorts.simple.show") === "table" ? "table" : "cards"; } catch { return "cards"; } });
-  const pickShow = (v: "cards" | "table") => { setShow(v); try { localStorage.setItem("skyline.cohorts.simple.show", v); } catch { /* private window: kept for this visit only */ } };
+  // COHORTS-TABLE-DEFAULT (owner 2026-12-17: "make table default plz"): the Simple view always opens on Table; Cards can be picked for this visit.
+  // rule-policy: technical cohorts-table-default 2026-12-17 owner (COHORTS-TABLE-DEFAULT): which batch layout opens; layout only, no configurable value.
+  const [show, setShow] = useState<"cards" | "table">("table");
+  const pickShow = (v: "cards" | "table") => setShow(v);
 
   useEffect(() => {
     void rto<RtoCourse[]>("course_list").then((list) => {

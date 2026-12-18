@@ -101,6 +101,8 @@ Deno.serve(async (req) => {
     if (!error && data?.user?.id && data.user.email_confirmed_at) session = { userId: data.user.id };
   }
   const bucket = admin.storage.from("staff-documents");
+  const staffOwnership = checkDocumentOwnership(admin, "staff-documents", checkCategory);
+  let readFirstName: string | null | undefined;
   const ip = req.headers.get("cf-connecting-ip") ?? req.headers.get("x-forwarded-for")?.split(",")[0]?.trim() ?? null;
 
   const scheduleExtraction = (doc: DocumentToRead) => {
@@ -134,8 +136,9 @@ Deno.serve(async (req) => {
     upload: async (path, bytes, contentType) => { const { error } = await bucket.upload(path, bytes, { contentType, upsert: false }); return { error: error ? error.message : null }; },
     remove: async (paths) => { if (paths.length) await bucket.remove(paths); },
     signedUrl: async (path, seconds) => { const { data } = await bucket.createSignedUrl(path, seconds); return data?.signedUrl ?? null; },
-    checkOwnership: checkDocumentOwnership(admin, "staff-documents", checkCategory),
-    recordCategory: (path, category, passportId) => recordDocumentCategory(admin, "staff-documents", path, category, passportId),
+    // PASSPORT-NAME-ONLY: the first name a passport upload read goes with its receipt (deps are built per request).
+    checkOwnership: async (document, owner) => { const result = await staffOwnership(document, owner); if (result.ok) readFirstName = result.passportFirstName; return result; },
+    recordCategory: (path, category, passportId) => recordDocumentCategory(admin, "staff-documents", path, category, passportId, readFirstName),
     scheduleExtraction,
     hash: sha256,
     newId: () => crypto.randomUUID(),

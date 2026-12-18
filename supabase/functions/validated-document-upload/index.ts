@@ -125,7 +125,7 @@ Deno.serve(async (request) => {
   const bucket = admin.storage.from(bucketName);
   const { error } = await bucket.upload(path, bytes, { upsert: false, contentType: file.type });
   if (error) return fail("The file could not be uploaded. Please try again.", 503);
-  if (!(await recordDocumentCategory(admin, bucketName, path, category, ownership.passportId))) {
+  if (!(await recordDocumentCategory(admin, bucketName, path, category, ownership.passportId, ownership.passportFirstName))) {
     await bucket.remove([path]);
     return fail("The file could not be verified. Please try again.", 503);
   }

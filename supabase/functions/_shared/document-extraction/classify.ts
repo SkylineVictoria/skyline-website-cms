@@ -14,6 +14,12 @@ export interface DocumentToClassify extends DocumentFile {
    * upload's contents and every academic / English upload was refused as "also contains a passport".
    */
   passportFirstName?: string | null;
+  /**
+   * PASSPORT-NAME-ONLY (owner 2026-12-18: "just get firstname from passport and validate visa and english against passport, dont
+   * validate passport against name"): a passport upload reads its own first given name and hands it here (null when unreadable);
+   * the caller stores it with the upload, so the visa and English uploads that follow compare with it at once.
+   */
+  onPassportFirstName?: (firstName: string | null) => void;
 }
 /** `code` (ACADEMIC-BUNDLES): a stable reason for the caller and the logs; the message is what the person sees. */
 export type DocumentCategoryProblem = { status: 415 | 422 | 503; error: string; code?: ClassifyReason };
@@ -138,7 +144,7 @@ function answerSchema(extra: Record<string, unknown>, required: string[]) {
 }
 
 export function createDocumentCategoryCheck(options: { apiKey: string; model: string; fetch?: typeof fetch }): CheckDocumentCategory {
-  return async ({ category, bytes, mime, filename, australianVisaOnly, verifyName, passportFirstName }) => {
+  return async ({ category, bytes, mime, filename, australianVisaOnly, verifyName, passportFirstName, onPassportFirstName }) => {
     if (!checkedDocumentCategory(category)) return null;
     const expected = category === "Visa" && australianVisaOnly ? "Australian Visa" : DOCUMENT_CATEGORIES[category as keyof typeof DOCUMENT_CATEGORIES];
     if (!bytes.length || bytes.length > DOCUMENT_MAX_BYTES) return { status: 415, error: "The file must be greater than 0 bytes and 10 MB or smaller.", code: "file_type" };
@@ -154,15 +160,12 @@ export function createDocumentCategoryCheck(options: { apiKey: string; model: st
     const pages = pdfPageCount(bytes);
     const log = (reason: ClassifyReason, more: { upstream?: number; primary?: unknown; present?: unknown } = {}) =>
       logClassify({ fn: "category_check", reason, bytes: bytes.length, pages, ms: Date.now() - started, expected, ...more });
-    // PASSPORT-NAME-TEXT: the name to compare with is text; the reader sees only this upload. Without a stored name, only a passport
-    // upload can supply its own (the first passport); any other upload then cannot be compared.
+    // PASSPORT-NAME-ONLY (owner 2026-12-18): a passport is never compared with a name; it only gives its first given name (read here,
+    // stored by the caller). A visa / English upload is compared with the stored passport first name; with none stored it is not compared.
+    // rule-policy: technical passport-name-only 2026-12-18 owner (PASSPORT-NAME-ONLY): the passport supplies the first name, visa and English are compared with it; no configurable value.
     const storedFirstName = typeof passportFirstName === "string" ? passportFirstName.trim() : "";
-    const readOwnName = !!verifyName && !storedFirstName && category === "Passport";
-    if (verifyName && !storedFirstName && !readOwnName) {
-      log("passport_name_unreadable");
-      // rule-policy: technical passport-name-text 2026-12-17 owner (PASSPORT-NAME-TEXT): a supporting upload needs the stored passport first name to compare with; no configurable value.
-      return { status: 422, error: "We couldn't read the first given name on the passport. Upload a clear passport identity page.", code: "passport_name_unreadable" };
-    }
+    const readOwnName = !!verifyName && category === "Passport";
+    const compareName = !!verifyName && !readOwnName && !!storedFirstName;
     let result: ModelAnswer & { holders?: unknown; passport_first_name?: unknown };
     try {
       const extension = word ? filename.split(".").at(-1)!.toLowerCase() : sniffDocumentKind(header);
@@ -176,12 +179,11 @@ export function createDocumentCategoryCheck(options: { apiKey: string; model: st
         body: JSON.stringify({
           model: options.model,
           store: false,
-          instructions: verifyName ? `${instructions}\n${nameInstructions}${readOwnName ? `\n${ownPassportNameInstructions}` : ""}` : instructions,
+          instructions: readOwnName ? `${instructions}\n${ownPassportNameInstructions}` : compareName ? `${instructions}\n${nameInstructions}` : instructions,
           input: [{ role: "user", content }],
-          text: { format: { type: "json_schema", name: "document_category_v2", strict: true, schema: answerSchema(!verifyName ? {}
-            : readOwnName ? { holders: { type: "array", items: printedNameSchema }, passport_first_name: printedNameSchema }
-            : { holders: { type: "array", items: printedNameSchema } },
-          !verifyName ? [] : readOwnName ? ["holders", "passport_first_name"] : ["holders"]) } },
+          text: { format: { type: "json_schema", name: "document_category_v2", strict: true, schema: answerSchema(readOwnName ? { passport_first_name: printedNameSchema }
+            : compareName ? { holders: { type: "array", items: printedNameSchema } } : {},
+          readOwnName ? ["passport_first_name"] : compareName ? ["holders"] : []) } },
         }),
       });
       if (!upstream.ok) {
@@ -201,7 +203,11 @@ export function createDocumentCategoryCheck(options: { apiKey: string; model: st
       log(verdict.problem.code === "unavailable" ? "bad_output" : verdict.problem.code ?? "unavailable", { primary: result.primary, present: result.present });
       return verdict.problem;
     }
-    const problem = verifyName ? judgeNames(result.holders, readOwnName ? result.passport_first_name : storedFirstName, category) : null;
+    if (readOwnName) {
+      const own = typeof result.passport_first_name === "string" ? result.passport_first_name.trim().slice(0, 100) : "";
+      onPassportFirstName?.(own || null);
+    }
+    const problem = compareName ? judgeNames(result.holders, storedFirstName, category) : null;
     log(problem?.code ?? "accepted", { primary: verdict.primary, present: verdict.present });
     return problem;
   };

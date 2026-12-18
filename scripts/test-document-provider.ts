@@ -418,12 +418,22 @@ test("PASSPORT-NAME-TEXT: the passport file never goes to the reader with anothe
     assert.deepEqual(sent!.text.format.schema.required, ["primary", "present", "readable", "holders"], "no passport_first_name asked when the name is stored");
     assert.doesNotMatch(sent!.instructions, /reference passport|first attachment/i);
   }
-  answer = { primary: "Passport", present: ["Passport"], readable: true, holders: ["SMITH Elodie"], passport_first_name: "Elodie" };
-  assert.equal(await check({ ...file, category: "Passport", verifyName: true, passportFirstName: null }), null, "the first passport reads its own first name");
-  assert.deepEqual(sent!.text.format.schema.required, ["primary", "present", "readable", "holders", "passport_first_name"]);
-  sent = null;
-  assert.equal((await check({ ...file, category: "Academic", verifyName: true, passportFirstName: "  " }))?.code, "passport_name_unreadable", "no stored name: refused before any reader call");
-  assert.equal(sent, null);
+  // PASSPORT-NAME-ONLY (owner 2026-12-18): a passport is never compared with a name; it reads its own first name and hands it back,
+  // even when a name is stored already; with no stored name, a supporting upload is accepted without a name comparison.
+  let read: string | null | undefined;
+  for (const stored of [null, "Someone"]) {
+    answer = { primary: "Passport", present: ["Passport"], readable: true, passport_first_name: " Elodie " };
+    read = undefined;
+    assert.equal(await check({ ...file, category: "Passport", verifyName: true, passportFirstName: stored, onPassportFirstName: (name) => { read = name; } }), null, "the passport is accepted without a name check");
+    assert.deepEqual(sent!.text.format.schema.required, ["primary", "present", "readable", "passport_first_name"], "the passport is asked only its first name");
+    assert.equal(read, "Elodie", "the read first name is handed back");
+  }
+  answer = { primary: "Passport", present: ["Passport"], readable: true, passport_first_name: null };
+  assert.equal(await check({ ...file, category: "Passport", verifyName: true, passportFirstName: null, onPassportFirstName: (name) => { read = name; } }), null, "an unreadable passport name does not refuse the passport");
+  assert.equal(read, null);
+  answer = { primary: "English Evidence", present: ["English Evidence"], readable: true };
+  assert.equal(await check({ ...file, category: "English Test", verifyName: true, passportFirstName: "  " }), null, "no stored name: accepted, not compared");
+  assert.deepEqual(sent!.text.format.schema.required, ["primary", "present", "readable"], "no holders asked without a stored name");
 
   let downloaded = false;
   let passed: unknown = "unset";
@@ -431,9 +441,20 @@ test("PASSPORT-NAME-TEXT: the passport file never goes to the reader with anothe
     rpc: async () => ({ data: { id: "p1", storage_path: "x/passport.pdf", mime_type: "application/pdf", filename: "passport.pdf", firstName: "Elodie" }, error: null }),
     storage: { from: () => ({ download: async () => { downloaded = true; return { data: null }; } }) },
   } as unknown as Parameters<typeof checkDocumentOwnership>[0];
-  const ownership = checkDocumentOwnership(admin, "enrollment-documents", async (document) => { passed = document.passportFirstName; assert.equal("passport" in document, false); return null; });
+  let verify: unknown = "unset";
+  const ownership = checkDocumentOwnership(admin, "enrollment-documents", async (document) => {
+    passed = document.passportFirstName; verify = document.verifyName; assert.equal("passport" in document, false);
+    if (document.category === "Passport") document.onPassportFirstName?.("Elodie");
+    return null;
+  });
   assert.deepEqual(await ownership({ category: "Academic", bytes: pdf, mime: "application/pdf", filename: "a.pdf" }, "application"), { ok: true, passportId: "p1" });
   assert.equal(passed, "Elodie");
+  assert.equal(verify, false, "PASSPORT-NAME-ONLY: academic uploads are not compared with a name");
+  for (const category of ["Visa", "English Test", "PTE"]) {
+    await ownership({ category, bytes: pdf, mime: "application/pdf", filename: "a.pdf" }, "application");
+    assert.equal(verify, true, `${category} is compared with the passport first name`);
+  }
+  assert.deepEqual(await ownership({ category: "Passport", bytes: pdf, mime: "application/pdf", filename: "p.pdf" }, "application"), { ok: true, passportId: "p1", passportFirstName: "Elodie" }, "the passport hands back the name it read");
   assert.equal(downloaded, false, "the passport file is not downloaded");
 });
 

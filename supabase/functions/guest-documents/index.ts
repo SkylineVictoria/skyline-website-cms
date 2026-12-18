@@ -175,14 +175,16 @@ Deno.serve(async (request) => {
       const { data: app } = await admin.from("enrollment_applications").select("tenant_id").eq("id", applicationId).maybeSingle();
       const replaced = body.replaceRef ? await findDocument(body.replaceRef) : null;
       const checkOwnership = checkDocumentOwnership(admin, "enrollment-documents", checkCategory);
+      // PASSPORT-NAME-ONLY: the first name a passport upload read goes with its receipt (one upload per request).
+      let readFirstName: string | null | undefined;
       const port: UploadPort = {
-        checkOwnership: (document) => checkOwnership(document, applicationId),
+        checkOwnership: async (document) => { const result = await checkOwnership(document, applicationId); if (result.ok) readFirstName = result.passportFirstName; return result; },
         existing: async (category) => (await documentRows()).filter((row) => row.category === category)
           .map((row) => ({ id: String(row.id), sha256: String((row.metadata as { contentSha256?: string } | null)?.contentSha256 ?? "") })),
         countAll: async () => (await documentRows()).length,
         store: async (path, data, mime) => !(await admin.storage.from("enrollment-documents").upload(path, data, { upsert: false, contentType: mime })).error,
         insert: async (row) => {
-          if (!(await recordDocumentCategory(admin, "enrollment-documents", row.storagePath, row.category, row.passportId))) return null;
+          if (!(await recordDocumentCategory(admin, "enrollment-documents", row.storagePath, row.category, row.passportId, readFirstName))) return null;
           const { data } = await admin.from("enrollment_application_documents").insert({
             application_id: applicationId, tenant_id: app?.tenant_id ?? null, category: row.category, bucket_name: "enrollment-documents", storage_path: row.storagePath,
             filename: row.filename, mime_type: row.mime, file_size: row.size, uploaded_by: null, guest_link_id: linkId, metadata: queuedMetadata({ contentSha256: row.sha256 }),

@@ -53,13 +53,19 @@ export interface LooTuition {
   courseTuitionCents: number | null; coeNumber: string | null; enrolmentType: string | null; courseStart: string | null; courseEnd: string | null;
   problems: string[]; warnings: string[];
 }
+/** PLAN-CEO-CHANGES (owner 2026-12-18): what kind of change the CEO approves. */
+export type ChangeType = "scholarship" | "waiver" | "more_instalments" | "other";
+export const CHANGE_TYPES: Record<ChangeType, string> = { scholarship: "Scholarship", waiver: "Waiver", more_instalments: "More instalments", other: "Other special case" };
 export interface PlanChecks {
   templateTotalCents: number | null; looTuitionCents: number | null; looSource: string | null; revisedTotalCents: number; differenceCents: number;
   instalments: number; errors: string[]; warnings: string[];
+  /** PLAN-CEO-CHANGES (owner 2026-12-18): the library plan's number of instalments; more than that needs the CEO. */
+  libraryInstalments?: number | null;
   /** PLAN-QUAL-END (owner 2026-12-10, chart 05A): a draft whose last instalment is due after the Qualification end needs the RTO Manager;
    *  OFFER-TUITION (owner 2026-12-14): a draft whose total differs from the signed offer's tuition needs the CEO. */
   zeroRows?: number;
-  endApproval?: { needed: boolean; pastEnd?: boolean; tuitionDiffers?: boolean; planCents?: number | null; offerCents?: number | null; roles?: string[];
+  endApproval?: { needed: boolean; pastEnd?: boolean; tuitionDiffers?: boolean; moreInstalments?: boolean; libraryInstalments?: number | null; instalments?: number;
+    changeType?: ChangeType | null; planCents?: number | null; offerCents?: number | null; roles?: string[];
     qualificationEnd: string | null; lastDue: string | null; status: "none" | "pending" | "waiting" | "approved" | "rejected" | "returned" | "changed";
     askedBy: string | null; askedAt: string | null; decidedBy: string | null; decidedAt: string | null; comments: string | null } | null;
 }
@@ -168,7 +174,8 @@ export const restoreRows = (planId: string, ids: string[]) => admin<StaffPlan>("
 export const writeNote = (target: { planId: string } | { instalmentId: string }, note: string) => admin<StaffPlan>("note", { ...target, note });
 export const activatePlan = (planId: string) => admin<StaffPlan>("activate", { planId });
 /** PLAN-QUAL-END: an Admin asks the RTO Manager to approve a draft that ends after the Qualification end (the approval activates it). */
-export const requestActivation = (planId: string) => admin<StaffPlan>("request_activation", { planId });
+export const requestActivation = (planId: string, ask?: { type: ChangeType | ""; reason: string; evidence: string }) =>
+  admin<StaffPlan>("request_activation", { planId, type: ask?.type || null, reason: ask?.reason ?? null, evidence: ask?.evidence || null });
 /** OFFER-TUITION: an Admin / RTO Manager / CEO removes a draft's $0 instalments (left by fitting the plan to the offer tuition); logged. */
 export async function removeZeroRows(planId: string): Promise<StaffPlan> {
   const r = await supabase.rpc("payment_plan_remove_zero", { p_plan: planId });
@@ -176,7 +183,8 @@ export async function removeZeroRows(planId: string): Promise<StaffPlan> {
   return r.data as StaffPlan;
 }
 export const discardDraft = (planId: string) => admin<{ discarded: string }>("discard_draft", { planId });
-export const proposeVariation = (planId: string, rows: PlanRowInput[], reason: string) => admin<StaffPlan>("propose", { planId, rows, reason });
+export const proposeVariation = (planId: string, rows: PlanRowInput[], reason: string, type?: ChangeType | "", evidence?: string) =>
+  admin<StaffPlan>("propose", { planId, rows, reason, type: type || null, evidence: evidence || null });
 /** PAYMENT-PLAN-ROWS: a recalculation of a draft or active plan's rows (nothing saved); paid or credited rows stay, sorted by date. */
 export interface RecalcResult {
   mode: "amount" | "count"; totalCents: number; lockedCents: number; frequency: string; startDate: string; roundTo: string;

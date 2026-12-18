@@ -10,9 +10,9 @@
 // PAYMENT-PLAN-ROWS (owner 2026-12-09): "Calculate by" (the current total over the unpaid rows), rows dragged / moved / edited directly,
 // waived rows; a different total is a warning with its approval route, not a block. Rows are sent in date order.
 import { useMemo, useState } from "react";
-import { Button, Field, Select, TextArea } from "@/pages/admin/components/ui";
+import { Button, Field, Select, TextArea, TextInput } from "@/pages/admin/components/ui";
 import { financeRpc } from "@/lib/financeAdmin";
-import { proposeVariation, type LibraryPlanOption, type StaffPlan } from "@/lib/studentPayments";
+import { CHANGE_TYPES, proposeVariation, uploadPaymentEvidence, withAttachment, type ChangeType, type LibraryPlanOption, type StaffPlan } from "@/lib/studentPayments";
 import PlanRowsEditor from "../PlanRowsEditor";
 import PlanCalcBar from "../PlanCalcBar";
 import { addDays, assessRows, daysBetween, scheduleSummary } from "../planRows";
@@ -30,6 +30,7 @@ export default function VariationEditor({ plan, templates, onCancel, onDone }: {
   const lastBefore = current.map((r) => r.dueDate).sort().pop() ?? "";
   const [rows, setRows] = useState<Row[]>(current);
   const [reason, setReason] = useState(""); const [templateId, setTemplateId] = useState("");
+  const [type, setType] = useState<ChangeType | "">(""); const [evidence, setEvidence] = useState(""); const [file, setFile] = useState<File | null>(null);
   const [busy, setBusy] = useState(""); const [error, setError] = useState(""); const [info, setInfo] = useState("");
   const calc = usePlanCalc(plan, current, setRows, false);
   const checks = { courseStart: plan.courseStartDate, startCheck: "changed" as const, waive: true };
@@ -38,7 +39,14 @@ export default function VariationEditor({ plan, templates, onCancel, onDone }: {
   const kept = rows.filter((r) => !r.excluded);
   const later = kept.some((r) => r.originalDue && r.dueDate > r.originalDue) || (kept.map((r) => r.dueDate).sort().pop() ?? "") > lastBefore;
   const totalChanges = after !== null && after !== before;
-  const route = after === null ? "" : totalChanges ? `Needs the CEO's approval (the total goes ${after < before ? "down" : "up"}). Nothing changes until the CEO approves.`
+  // PLAN-CEO-CHANGES (owner 2026-12-18): more instalments than the library plan (and more than now) also go to the CEO, with the type of change
+  const lib = plan.checks?.libraryInstalments ?? null;
+  const moreInstalments = lib != null && kept.length > lib && kept.length > current.length;
+  const lastAfter = kept.map((r) => r.dueDate).sort().pop() ?? "";
+  const pastEnd = Boolean(plan.courseEndDate) && lastAfter > (plan.courseEndDate ?? "");
+  const toCeo = totalChanges || moreInstalments || pastEnd;
+  const route = after === null ? "" : toCeo ? `Needs the CEO's approval (${[totalChanges ? `the total goes ${after < before ? "down" : "up"}` : "",
+    moreInstalments ? `${kept.length} instalments, more than the library plan's ${lib}` : "", pastEnd ? "a due date after the Qualification end" : ""].filter(Boolean).join("; ")}). Nothing changes until the CEO approves.`
     : `Same total: applied at once and logged${later ? " (a last due date after the Qualification end still needs the CEO)" : ""}.`;
   const selected = rows.filter((r) => r.selected && !r.locked && !r.excluded);
   const edit = (next: Row[]) => { setRows(next); calc.markCustom(); };
@@ -79,13 +87,14 @@ export default function VariationEditor({ plan, templates, onCancel, onDone }: {
   const submit = async () => {
     setBusy("propose"); setError("");
     try {
-      const next = await proposeVariation(plan.id, toInput(rows, false), reason.trim());
+      const path = toCeo && file ? await uploadPaymentEvidence(plan.studentId, file) : null;
+      const next = await proposeVariation(plan.id, toInput(rows, false), reason.trim(), toCeo ? type : "", toCeo ? withAttachment(evidence, path) : "");
       const v = next.variations?.[0];
       onDone(v?.status === "pending" ? "Change sent to the CEO for approval. The current schedule stays in force until the CEO decides."
         : `Change applied: version ${v?.appliedVersion ?? next.version}. The student is told about it.`);
     } catch (e) { setError(errorText(e, "The change could not be proposed.")); setBusy(""); }
   };
-  const block = a.block ?? (!reason.trim() ? "Give the reason for the change." : null);
+  const block = a.block ?? (!reason.trim() ? "Give the reason for the change." : toCeo && !type ? "Choose the type of change." : null);
 
   return <div className="space-y-3 rounded-lg border border-primary-200 bg-primary-50/30 p-3" data-testid="payments-variation-editor">
     <div className="rounded-md border border-background-200 bg-background-50 p-2 text-xs text-foreground-700">
@@ -93,7 +102,7 @@ export default function VariationEditor({ plan, templates, onCancel, onDone }: {
       <ul className="mt-1 list-disc space-y-0.5 pl-4">
         <li>Move amounts between instalments (drag a row or use the arrows), add, split, combine or waive instalments, or change a due date.</li>
         <li>A change that keeps the total (moving amounts or dates, splitting, combining, removing $0 rows) is applied at once and logged.</li>
-        <li>A change of the total, or a last due date after the Qualification end, goes to the CEO; until the CEO approves, the current schedule, invoices and commission stay as they are.</li>
+        <li>A change of the total, more instalments than the library plan, or a last due date after the Qualification end, goes to the CEO with its type and reason; until the CEO approves, the current schedule, invoices and commission stay as they are.</li>
         <li>Paid or part-paid instalments cannot change (use a credit note). One change waits for the CEO at a time.</li>
       </ul>
     </div>
@@ -116,9 +125,15 @@ export default function VariationEditor({ plan, templates, onCancel, onDone }: {
       <p className="font-semibold text-amber-900">{route}</p>
     </div>
     <Field label="Reason for the change" required hint="Kept in the plan's history and shown to the approver."><TextArea rows={2} maxLength={1000} value={reason} onChange={(e) => setReason(e.target.value)} data-testid="payments-variation-reason" /></Field>
+    {toCeo ? <div className="grid gap-2 sm:grid-cols-3" data-testid="payments-variation-ceo">
+      <Field label="Type of change" required><Select value={type} onChange={(e) => setType(e.target.value as ChangeType | "")} data-testid="payments-variation-type">
+        <option value="">Choose…</option>{(Object.keys(CHANGE_TYPES) as ChangeType[]).map((k) => <option key={k} value={k}>{CHANGE_TYPES[k]}</option>)}</Select></Field>
+      <Field label="Evidence (optional)"><TextInput value={evidence} maxLength={1500} onChange={(e) => setEvidence(e.target.value)} placeholder="Letter, email or decision" /></Field>
+      <Field label="Attachment (optional)"><input type="file" accept=".pdf,.png,.jpg,.jpeg,.webp,application/pdf,image/*" onChange={(e) => setFile(e.target.files?.[0] ?? null)} className="block text-sm" /></Field>
+    </div> : null}
     {error ? <p role="alert" className="rounded-md border border-red-200 p-2 text-sm text-red-700">{error}</p> : null}
     <div className="flex gap-2">
-      <Button onClick={() => void submit()} disabled={Boolean(block) || Boolean(busy)} title={block ?? undefined} data-testid="payments-variation-submit">{busy === "propose" ? "Sending…" : totalChanges ? "Send to the CEO" : "Apply change"}</Button>
+      <Button onClick={() => void submit()} disabled={Boolean(block) || Boolean(busy)} title={block ?? undefined} data-testid="payments-variation-submit">{busy === "propose" ? "Sending…" : toCeo ? "Send to the CEO" : "Apply change"}</Button>
       <Button variant="outline" onClick={onCancel} disabled={busy === "propose"}>Cancel</Button>
     </div>
   </div>;

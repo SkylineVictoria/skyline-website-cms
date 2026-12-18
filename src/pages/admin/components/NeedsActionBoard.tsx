@@ -7,10 +7,12 @@ import { ruleNumber } from "@/lib/businessRules";
 import { QUALIFICATION_WORKSPACE_ROUTE } from "@/lib/qualification";
 
 type Item = { id: string; title: string; detail: string; at?: string | null; to: string };
-type Area = { count: number; items: Item[] };
+type Area = { count: number; items: Item[]; isCeo?: boolean };
 type Today = Record<string, Area>;
 
 const AREAS: { key: string; label: string; icon: string; to: string; tone: string; empty: string }[] = [
+  // PLAN-CEO-CHANGES (owner 2026-12-18): payment plan changes waiting for the CEO (shown to the CEO only)
+  { key: "planChangesCeo", label: "Payment plan changes awaiting your approval", icon: "ri-shield-check-line", to: "/admin/finance/payments", tone: "text-amber-700 bg-amber-50", empty: "No plan change waits for you." },
   { key: "references", label: "Agent applications to review", icon: "ri-shield-check-line", to: "/admin/businesses?status=Onboarding", tone: "text-amber-700 bg-amber-50", empty: "No agent application is ready for review." },
   { key: "applications", label: "Applications to review", icon: "ri-file-list-3-line", to: "/admin/applications", tone: "text-primary-700 bg-primary-50", empty: "No applications waiting." },
   { key: "documents", label: "Documents to check", icon: "ri-file-search-line", to: "/admin/applications", tone: "text-primary-700 bg-primary-50", empty: "No documents waiting." },
@@ -41,12 +43,13 @@ export default function NeedsActionBoard() {
   const dataVersion = useDataVersion();
   useEffect(() => {
     let live = true;
-    Promise.all([supabase.rpc("admin_today"), supabase.rpc("lms_batches_without_classes"), supabase.rpc("qualification_tasks_open"), supabase.rpc("qualification_consistency")]).then(([today, extra, tasks, outOfStep]) => {
+    Promise.all([supabase.rpc("admin_today"), supabase.rpc("lms_batches_without_classes"), supabase.rpc("qualification_tasks_open"), supabase.rpc("qualification_consistency"), supabase.rpc("payment_plan_changes_ceo")]).then(([today, extra, tasks, outOfStep, ceo]) => {
       if (!live) return;
       if (today.error) { setData(null); return; }
       setData({ ...(today.data as Today), ...(extra.error || !extra.data ? {} : { batchesWithoutClasses: extra.data as Area }),
         ...(tasks.error || !tasks.data ? {} : { qualificationTasks: tasks.data as Area }),
-        ...(outOfStep.error || !outOfStep.data ? {} : { outOfStep: outOfStep.data as Area }) });
+        ...(outOfStep.error || !outOfStep.data ? {} : { outOfStep: outOfStep.data as Area }),
+        ...(ceo.error || !ceo.data || !(ceo.data as Area).isCeo ? {} : { planChangesCeo: ceo.data as Area }) });
     });
     return () => { live = false; };
   }, [dataVersion]);
@@ -60,7 +63,7 @@ export default function NeedsActionBoard() {
         {data ? <p className="text-sm text-foreground-600">{total ? `${total} thing${total === 1 ? "" : "s"} waiting` : "All clear"}</p> : <LoadingState variant="inline" label="Loading" />}
       </div>
       <div className="grid grid-cols-1 gap-4 md:grid-cols-2 xl:grid-cols-3">
-        {AREAS.map((a) => {
+        {AREAS.filter((a) => a.key !== "planChangesCeo" || Boolean(data?.planChangesCeo)).map((a) => {
           const area = data?.[a.key];
           const count = area?.count ?? 0;
           return (

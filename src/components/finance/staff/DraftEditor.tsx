@@ -9,9 +9,12 @@
 // confirmation" and Activate is "Confirm plan" (only then the student gets the one email with the plan).
 // OFFER-TUITION (owner 2026-12-14): the draft is made at the signed offer's tuition (the last instalments cut first; $0 rows removed with
 // "Remove $0 instalments"); a draft whose total differs from the offer's tuition is activated only after the CEO approves it.
+// PLAN-CEO-CHANGES (owner 2026-12-18): so is a draft with more instalments than its library plan; the request to the CEO names its type
+// (Scholarship / Waiver / More instalments / Other special case) with a reason and optional evidence.
 import { useMemo, useState } from "react";
-import { Button, ConfirmDialog, Select } from "@/pages/admin/components/ui";
-import { activatePlan, discardDraft, draftPlan, removeZeroRows, requestActivation, saveDraft, type LibraryPlanOption, type StaffPlan } from "@/lib/studentPayments";
+import { Button, ConfirmDialog, Field, Select, TextArea, TextInput } from "@/pages/admin/components/ui";
+import { activatePlan, CHANGE_TYPES, discardDraft, draftPlan, removeZeroRows, requestActivation, saveDraft, uploadPaymentEvidence, withAttachment,
+  type ChangeType, type LibraryPlanOption, type StaffPlan } from "@/lib/studentPayments";
 import PlanRowsEditor from "../PlanRowsEditor";
 import PlanCalcBar from "../PlanCalcBar";
 import { assessRows, scheduleSummary } from "../planRows";
@@ -28,6 +31,8 @@ export default function DraftEditor({ plan, templates, can, onChanged, awaitingC
   const [upfront, setUpfront] = useState(plan.upfrontChoice);
   const [busy, setBusy] = useState(""); const [error, setError] = useState("");
   const [discarding, setDiscarding] = useState(false); const [templateId, setTemplateId] = useState("");
+  const [askType, setAskType] = useState<ChangeType | "">(""); const [askReason, setAskReason] = useState(""); const [askEvidence, setAskEvidence] = useState("");
+  const [askFile, setAskFile] = useState<File | null>(null);
   const calc = usePlanCalc(plan, initial, setRows, true);
   const editable = can.editDraft;
   const dirty = JSON.stringify(toInput(rows, true)) !== JSON.stringify(toInput(initial, true)) || upfront !== plan.upfrontChoice;
@@ -46,12 +51,20 @@ export default function DraftEditor({ plan, templates, can, onChanged, awaitingC
   const needsRto = Boolean(ea?.needed) && ea?.status !== "approved";
   const zeroRows = plan.checks?.zeroRows ?? 0;
   const pastEnd = ea?.pastEnd ?? (ea?.needed && !ea?.tuitionDiffers);
-  const approver = pastEnd && ea?.tuitionDiffers ? "the RTO Manager, then the CEO" : ea?.tuitionDiffers ? "the CEO" : "the RTO Manager";
+  const ceo = Boolean(ea?.tuitionDiffers || ea?.moreInstalments);
+  const approver = pastEnd && ceo ? "the RTO Manager, then the CEO" : ceo ? "the CEO" : "the RTO Manager";
   const why = [pastEnd && ea ? `the last instalment (${day(ea.lastDue)}) is due after the Qualification end (${day(ea.qualificationEnd)})` : null,
-    ea?.tuitionDiffers ? `the total (${money(ea.planCents ?? null)}) differs from the signed offer's tuition (${money(ea.offerCents ?? null)})` : null].filter(Boolean).join("; ");
+    ea?.tuitionDiffers ? `the total (${money(ea.planCents ?? null)}) differs from the signed offer's tuition (${money(ea.offerCents ?? null)})` : null,
+    ea?.moreInstalments ? `it has ${ea.instalments} instalments, more than the library plan's ${ea.libraryInstalments}` : null].filter(Boolean).join("; ");
   const blockWhy = dirty ? "Save the draft first." : a.block ?? plan.checks?.errors[0] ?? null;
   const activateWhy = blockWhy ?? (needsRto ? `This plan needs approval: ask for it (the approval activates the plan).` : null);
-  const askWhy = blockWhy ?? (ea?.status === "pending" || ea?.status === "waiting" ? "Already waiting for approval." : null);
+  const askWhy = blockWhy ?? (ea?.status === "pending" || ea?.status === "waiting" ? "Already waiting for approval."
+    : ceo && !askType ? "Choose the type of change." : ceo && askReason.trim().length < 3 ? "Give the reason for the change." : null);
+  const askOpen = needsRto && ea?.status !== "pending" && ea?.status !== "waiting";
+  const ask = async () => {
+    const path = askFile ? await uploadPaymentEvidence(plan.studentId, askFile) : null;
+    return requestActivation(plan.id, ceo ? { type: askType, reason: askReason.trim(), evidence: withAttachment(askEvidence, path) } : undefined);
+  };
   const endNote = !needsRto || !ea ? null : ea.status === "pending" || ea.status === "waiting"
     ? `Waiting for ${approver}${ea.askedBy ? ` (asked by ${ea.askedBy}, ${when(ea.askedAt)})` : ""}: the approval activates the plan.`
     : ea.status === "changed" ? "The draft changed after approval was asked: ask again for this schedule."
@@ -79,6 +92,14 @@ export default function DraftEditor({ plan, templates, can, onChanged, awaitingC
       Student chose to pay more than 50% of tuition before the course starts (ESOS, CoE students only by their choice)</label> : null}
     {needsRto && ea ? <p className="rounded-md border border-amber-300 bg-amber-50 p-2 text-sm text-amber-900" data-testid="payments-end-approval">
       This plan needs approval: {why}. {endNote}</p> : null}
+    {editable && askOpen && ceo ? <div className="grid gap-2 rounded-md border border-amber-200 bg-white p-2 sm:grid-cols-2" data-testid="payments-ask-ceo-form">
+      <p className="text-sm font-semibold text-foreground-900 sm:col-span-2">For the CEO: what this change is and why</p>
+      <Field label="Type of change" required><Select value={askType} onChange={(e) => setAskType(e.target.value as ChangeType | "")} data-testid="payments-ask-type">
+        <option value="">Choose…</option>{(Object.keys(CHANGE_TYPES) as ChangeType[]).map((k) => <option key={k} value={k}>{CHANGE_TYPES[k]}</option>)}</Select></Field>
+      <Field label="Reason" required hint="Shown to the CEO and kept in the plan's history."><TextInput value={askReason} maxLength={1000} onChange={(e) => setAskReason(e.target.value)} data-testid="payments-ask-reason" /></Field>
+      <Field label="Evidence (optional)"><TextArea rows={2} maxLength={1500} value={askEvidence} onChange={(e) => setAskEvidence(e.target.value)} placeholder="Letter, email or decision this rests on" /></Field>
+      <Field label="Attachment (optional)"><input type="file" accept=".pdf,.png,.jpg,.jpeg,.webp,application/pdf,image/*" onChange={(e) => setAskFile(e.target.files?.[0] ?? null)} className="block text-sm" /></Field>
+    </div> : null}
     {zeroRows > 0 ? <div className="flex flex-wrap items-center gap-2 rounded-md border border-background-200 bg-background-50 p-2 text-sm" data-testid="payments-zero-rows">
       <span>{zeroRows} instalment{zeroRows === 1 ? " is" : "s are"} {money(0)} after fitting the plan to the offer tuition.</span>
       <Button size="sm" variant="outline" disabled={!can.removeZero || dirty || Boolean(busy)} title={!can.removeZero ? "An Admin, the RTO Manager or the CEO removes them" : dirty ? "Save the draft first." : undefined}
@@ -91,7 +112,7 @@ export default function DraftEditor({ plan, templates, can, onChanged, awaitingC
       {/* // rule-policy: technical payment-plan-confirm 2026-12-17 owner (PAYMENT-PLAN-CONFIRM): fixed rule in fixedRules.ts; no configurable value. */}
       <Button variant="secondary" icon="ri-checkbox-circle-line" onClick={() => void run("activate", () => activatePlan(plan.id), awaitingConfirmation ? "Plan confirmed: the student is emailed the plan and the due invoices are issued." : "Plan activated: the student is told and the due invoices are issued.")}
         disabled={Boolean(activateWhy) || Boolean(busy)} data-testid="payments-activate" title={activateWhy ?? undefined}>{busy === "activate" ? (awaitingConfirmation ? "Confirming…" : "Activating…") : awaitingConfirmation ? "Confirm plan" : "Activate plan"}</Button>
-      {needsRto ? <Button variant="outline" icon="ri-shield-check-line" onClick={() => void run("ask", () => requestActivation(plan.id), `Sent to ${approver}: the approval activates the plan.`)}
+      {needsRto ? <Button variant="outline" icon="ri-shield-check-line" onClick={() => void run("ask", ask, `Sent to ${approver}: the approval activates the plan.`)}
         disabled={Boolean(askWhy) || Boolean(busy)} title={askWhy ?? undefined} data-testid="payments-ask-rto">{busy === "ask" ? "Sending…" : "Ask for approval"}</Button> : null}
       <Button variant="ghost" onClick={() => setDiscarding(true)} disabled={Boolean(busy)}>Discard draft</Button>
       <p className="w-full text-xs text-foreground-500">Activate is available once the draft is saved and no check above blocks it (a total other than the signed offer's tuition needs the CEO). Removing a row deletes it from the draft; waiving keeps it, greyed, with its reason.</p>

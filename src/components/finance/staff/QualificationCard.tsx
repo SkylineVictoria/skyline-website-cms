@@ -13,7 +13,7 @@ import VariationEditor from "./VariationEditor";
 import InstalmentTable from "./InstalmentTable";
 import OverduePanel from "./OverduePanel";
 import PlanHistory, { PendingVariation } from "./PlanHistory";
-import { PlanChecksPanel, PlanMoney } from "./PlanTotals";
+import { PlanChecksPanel, PlanMoney, PlanSummaryCards } from "./PlanTotals";
 import { CreditNotesList, FeesList, InvoicesList, PaymentsList, RefundsList, Transactions } from "./LedgerLists";
 import { BankTransferModal, ChargeModal, CommissionModal, FeeDecisionModal, HoldModal, NoteModal, RaiseFeeModal, RecordPaymentModal, RefundModal } from "./Dialogs";
 import { PLAN, day, errorText, methodName, money, when, type Can } from "./format";
@@ -48,6 +48,10 @@ export default function QualificationCard({ q, studentId, can, feeTypes, invoice
   const waiting = plan?.pendingChange ?? null;
   const waitWhy = waiting ? `A change waits for the CEO (${waiting.label.toLowerCase()}): new changes open when the CEO decides.` : undefined;
   const loo = q.loo;
+  // PLAN-CEO-CHANGES (owner 2026-12-18): a live plan's cards (signed offer, scholarship, revised total), with the change waiting for the CEO
+  const liveRows = plan ? plan.instalments.filter((i) => i.kind === "tuition" && !i.excluded && i.status !== "cancelled") : [];
+  const liveTotal = liveRows.reduce((n, i) => n + i.amountCents, 0);
+  const pendingCeo = pending?.status === "pending" && pending.needsApproval ? pending : null;
   // With a plan: the plan's own invoices of this Qualification (with their kind); without one, the student's invoices of the same course.
   const ledger = ledgerInvoices(plan?.invoices, invoices, q.courseId);
   const draftKey = plan ?`${plan.id}:${plan.upfrontChoice}:${plan.instalments.map((i) => `${i.id}/${i.amountCents}/${i.dueDate}/${i.issueDate}/${i.excluded}`).join(",")}` : "";
@@ -81,7 +85,7 @@ export default function QualificationCard({ q, studentId, can, feeTypes, invoice
     </div>
     {message ? <p role="status" className="rounded-md bg-primary-50 p-2 text-sm text-primary-800">{message}</p> : null}
     {waiting ? <div className="flex flex-wrap items-center justify-between gap-2 rounded-md border border-amber-200 bg-amber-50 p-2 text-sm text-amber-900" data-testid="payments-waiting-ceo">
-      <p><span className="font-semibold">Waiting for the CEO: {waiting.label}</span>{waiting.summary ? ` · ${waiting.summary}` : ""}
+      <p><span className="font-semibold">Change awaiting CEO approval: {waiting.label}</span>{waiting.summary ? ` · ${waiting.summary}` : ""}
         {` · asked by ${waiting.requestedBy ?? "staff"}, ${when(waiting.requestedAt)}. Nothing changes until the CEO approves; other changes open after the decision.`}</p>
       {(waiting.kind === "commission" || waiting.kind === "charge") && !can.readOnly ? <Button size="sm" variant="outline" disabled={busy === "cancel-change"}
         onClick={() => void act("cancel-change", () => cancelPlanChange(waiting.id), "Request cancelled.")} data-testid="payments-cancel-change">Cancel request</Button> : null}
@@ -111,6 +115,8 @@ export default function QualificationCard({ q, studentId, can, feeTypes, invoice
           onNote={(i) => setDialog({ kind: "note", instalment: i })} onCommission={(i) => setDialog({ kind: "commission", instalment: i })} /></div>
       </details>}
     </> : <>
+      <PlanSummaryCards offerCents={plan.checks?.looTuitionCents ?? loo?.cents ?? null} offerHint={plan.checks?.looSource ?? loo?.source} revisedCents={liveTotal}
+        instalments={liveRows.length} pendingRevisedCents={pendingCeo ? pendingCeo.totalAfterCents : null} />
       <PlanMoney plan={plan} />
       <ScholarshipList plan={plan} can={can} onChanged={done} />
       {pending ?<PendingVariation variation={pending} can={can} onChanged={done} /> : null}

@@ -1,5 +1,5 @@
 // PAYMENT-CHARTS (owner 2026-12-09, chart 03 and clarification 2): a Qualification without a plan. The Letter of Offer recorded the library
-// plan it printed; that plan is preselected. Create plan copies an active library plan of the qualification into a draft (Admin), from
+// plan it printed; that plan is preselected. Attach payment plan copies an active library plan of the qualification into a draft (Admin), from
 // the course start date; at induction the plan is otherwise made from the Letter of Offer's plan automatically.
 // PLAN-SIDE (owner 2026-12-10): only plans for the student's side (CoE / VoE) or Both are listed; with more than one, staff choose here.
 import { useState } from "react";
@@ -17,8 +17,8 @@ export default function CreatePlan({ q, can, onDone }: { q: StaffQualification; 
   const eligible = ["tentative", "active"].includes(q.status);
   const create = async () => {
     setBusy(true); setError("");
-    try { await draftPlan(q.enrolmentId, templateId); onDone("Draft plan created: check it, then activate it."); }
-    catch (e) { setError(errorText(e, "The plan could not be created.")); setBusy(false); }
+    try { await draftPlan(q.enrolmentId, templateId); onDone("Payment plan attached as a draft: check it, then activate it."); }
+    catch (e) { setError(errorText(e, "The payment plan could not be attached.")); setBusy(false); }
   };
   return <div className="space-y-2 rounded-lg border border-dashed border-background-300 p-3" data-testid="payments-create-plan">
     <p className="text-sm text-foreground-700">No payment plan yet.{q.inductedOn ? ` Inducted ${day(q.inductedOn)}.` : " At induction the plan is made from the Letter of Offer's plan; an Admin can make it first here."}</p>
@@ -30,9 +30,9 @@ export default function CreatePlan({ q, can, onDone }: { q: StaffQualification; 
           <option value="">Choose an active plan</option>
           {q.templates.map((t) => <option key={t.id} value={t.id}>{t.name} v{t.version} · {SIDE[t.studyLoad ?? "both"]} · {money(t.totalCents)}{t.instalments ? ` · ${t.instalments} instalments` : ""}{t.id === looPlan ? " (Letter of Offer)" : ""}</option>)}
         </Select></Field>
-        <Button icon="ri-calendar-check-line" onClick={() => void create()} disabled={!templateId || busy} data-testid="payments-create">{busy ? "Creating…" : "Create plan"}</Button>
+        <Button icon="ri-calendar-check-line" onClick={() => void create()} disabled={!templateId || busy} data-testid="payments-create">{busy ? "Attaching…" : "Attach payment plan"}</Button>
       </div>
-      : <p className="text-xs text-foreground-500">{eligible ? "Only an Admin creates a student's plan." : "A plan is made for a Tentative or In Progress Qualification."}</p>}
+      : <p className="text-xs text-foreground-500">{eligible ? "Only an Admin attaches a student's payment plan." : "A plan is made for a Tentative or In Progress Qualification."}</p>}
     {error ? <p role="alert" className="text-sm text-red-700">{error}</p> : null}
   </div>;
 }

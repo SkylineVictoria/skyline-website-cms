@@ -25,7 +25,7 @@ do $hosted_guard$ begin if (select system_identifier from pg_control_system()) =
 -- permanent pay link; split (first part, in effect once received), pay link first part or more, reminders, the Issue CoE / VoE gate and override, the
 -- same rows on the Qualification, withdrawn before the CoE: unpaid cancelled and a 05D refund request.
 -- INITIAL-FEES part 2 (owner 11 Dec, section 8b): library fees invoiced at once, custom fees after the RTO Manager or CEO, Pay now, reminders (3 days, 24 h, 3 overdue, then a staff task), the three fee sections and dues.
-select plan(534);
+select plan(541);
 create function pg_temp.fx_usi_valid() returns trigger language plpgsql as $fx$ begin
   insert into public.application_usi(application_id, usi, status, environment)
   select new.id, s.details->>'usi_number', 'valid', 'test' from public.enrollment_students s
@@ -466,6 +466,28 @@ select is(pg_temp.amts(pg_temp.v('p2')) || '|' || (select count(*) from public.p
     and exclude_reason like '$0 after fitting%') || '|' || (select count(*) from public.payment_plan_audit where plan_id = pg_temp.v('p2') and action in ('fitted_to_offer', 'zero_removed')),
   '1000,1000,1000,1000,1000,1000,1000,1000,550|1|2',
   'OFFER-TUITION an Admin removes the $0 instalment (no approval, logged)');
+-- PLAN-CEO-CHANGES (owner 2026-12-18): a draft with more instalments than its library plan needs the CEO, asked with a type and a reason (tried and undone)
+create function pg_temp.more_rows(p uuid) returns jsonb language sql as $m$
+  select jsonb_agg(jsonb_build_object('amountCents', case when g = 10 then 77730 else 77727 end,
+    'dueDate', ((select min(due_date) from public.payment_plan_instalments where plan_id = p and removed_at is null and excluded_at is null) + make_interval(months => g))::date) order by g)
+  from generate_series(0, 10) g $m$;
+create function pg_temp.more_ask(p uuid, t text) returns text language plpgsql as $m$
+begin
+  perform public.student_payment_plan_admin('save_draft', jsonb_build_object('planId', p, 'rows', pg_temp.more_rows(p)));
+  if t = 'check' then
+    raise exception 'R %', (select (c->'endApproval'->>'moreInstalments') || '|' || (c->'endApproval'->>'needed') || '|' || (c->'endApproval'->'roles')::text || '|' || (c->>'libraryInstalments')
+                            from (select public.payment_plan_checks(p) c) z);
+  end if;
+  perform public.student_payment_plan_admin('request_activation', jsonb_build_object('planId', p, 'type', t, 'reason', 'ZZ eleven instalments'));
+  raise exception 'R %', (select string_agg(role || ':' || status || ':' || (summary like 'More instalments: %')::text, ',') from public.finance_approvals
+                          where subject_type = 'plan_activation' and subject_id = p and status in ('pending', 'waiting'));
+end $m$;
+grant execute on function pg_temp.more_rows(uuid) to authenticated;
+grant execute on function pg_temp.more_ask(uuid, text) to authenticated;
+select is(pg_temp.probe(format($$select pg_temp.more_ask('%s', 'check')$$, pg_temp.v('p2'))), 'refused: R true|true|["ceo"]|10', 'PLAN-CEO-CHANGES a draft with 11 instalments (library plan 10) needs the CEO');
+select is(pg_temp.probe(format($$select pg_temp.more_ask('%s', null)$$, pg_temp.v('p2'))), 'refused: Choose the type of change: Scholarship, Waiver, More instalments or Other special case.',
+  'PLAN-CEO-CHANGES asking the CEO without the type is refused');
+select is(pg_temp.probe(format($$select pg_temp.more_ask('%s', 'more_instalments')$$, pg_temp.v('p2'))), 'refused: R ceo:pending:true', 'PLAN-CEO-CHANGES asked with its type: the CEO has it, the type first');
 select lives_ok($$select pg_temp.induct('b9100000-0000-0000-0000-000000000002', public.course_intake_today(), 'ZZ induction')$$, 'GATE induction keeps the fitted draft');
 select is((select status || '|' || (select count(*) from public.payment_plan_instalments v where v.plan_id = p.id and v.invoice_id is not null) || '|' || (select count(*) from public.payment_plan_audit x where x.plan_id = p.id and x.action = 'induction_draft')
            from public.student_payment_plans p where p.id = pg_temp.v('p2')), 'draft|0|1', 'PAYMENT-PLAN-CONFIRM induction leaves the plan a draft (no invoices, nothing sent) and logs it with its rows');
@@ -510,7 +532,7 @@ select is((select total_cents from public.student_payment_plans where id = pg_te
 select pg_temp.as_user('a9100000-0000-0000-0000-000000000001');
 -- CEO-PLAN-CHANGES (client 2026-12-14) as narrowed by OFFER-TUITION (owner 2026-12-14): past the Qualification end and changes of the total wait for the
 -- CEO alone; nothing changes until the CEO approves; the plan's log has the request and the decision; a rejection is emailed to the person who asked.
-select lives_ok(format($$select public.student_payment_plan_admin('propose', %L)$$, jsonb_build_object('planId', pg_temp.v('p1'), 'reason', 'ZZ past the end',
+select lives_ok(format($$select public.student_payment_plan_admin('propose', %L)$$, jsonb_build_object('planId', pg_temp.v('p1'), 'reason', 'ZZ past the end', 'type', 'other',
   'rows', pg_temp.rows(pg_temp.v('p1'), null, array[null, null, null, null, null, null, null, null, null,
     (select coalesce(expected_end_date, course_end_date) + 10 from public.intake_enrolments where id = pg_temp.v('q1'))]::date[]))), 'QUAL-END a variation past the Qualification end is proposed');
 select is((select x.check_result->>'pastEnd' || '|' || (select string_agg(role, ',') from public.finance_approvals where subject_id = x.id and status = 'pending') || '|' ||
@@ -535,7 +557,7 @@ select is(pg_temp.amts(pg_temp.v('p1')) || '|' || (select status || ':' || needs
           || ((select version from public.student_payment_plans where id = pg_temp.v('p1')) > (select v::integer from t where k = 'ver0'))::text,
   '500,1000,1000,1000,1000,1000,1000,1000,1000,1000|applied:false|none|true', 'OFFER-TUITION a same-total move is applied at once: no approval, a new plan version');
 select ok((select count(*) from public.notification_deliveries where recipient_email = 'sp.ceo@example.test' and event = 'finance_approval_plan_variation') > 0, 'CEO-PLAN-CHANGES the CEO is emailed');
-select lives_ok(format($$select public.student_payment_plan_admin('propose', %L)$$, jsonb_build_object('planId', pg_temp.v('p1'), 'reason', 'ZZ lower total',
+select lives_ok(format($$select public.student_payment_plan_admin('propose', %L)$$, jsonb_build_object('planId', pg_temp.v('p1'), 'reason', 'ZZ lower total', 'type', 'scholarship',
   'rows', pg_temp.rows(pg_temp.v('p1'), array[50000,100000,100000,100000,100000,100000,100000,100000,100000,90000]::bigint[], null))), 'VARY a lower total is proposed');
 select pg_temp.put('vlt', (select id::text from public.payment_plan_variations where plan_id = pg_temp.v('p1') and reason = 'ZZ lower total'));
 select ok(pg_temp.probe(format($$select public.payment_scholarship_admin('submit', %L)$$, jsonb_build_object('planId', pg_temp.v('p1'), 'amountCents', 10000, 'name', 'ZZ second change',
@@ -556,7 +578,7 @@ select is((select count(*)::int from public.notification_deliveries where recipi
   'CEO-PLAN-CHANGES the person who asked is emailed the CEO''s reason');
 select is((select count(*)::int from public.payment_plan_audit where plan_id = pg_temp.v('p1') and action = 'change_rejected' and reason = 'ZZ keep the total'), 1,
   'CEO-PLAN-CHANGES the rejection is in the plan log with its reason');
-select lives_ok(format($$select public.student_payment_plan_admin('propose', %L)$$, jsonb_build_object('planId', pg_temp.v('p1'), 'reason', 'ZZ lower total',
+select lives_ok(format($$select public.student_payment_plan_admin('propose', %L)$$, jsonb_build_object('planId', pg_temp.v('p1'), 'reason', 'ZZ lower total', 'type', 'scholarship',
   'rows', pg_temp.rows(pg_temp.v('p1'), array[50000,100000,100000,100000,100000,100000,100000,100000,100000,90000]::bigint[], null))), 'VARY the lower total asked again');
 select pg_temp.put('vlt', (select id::text from public.payment_plan_variations where plan_id = pg_temp.v('p1') and reason = 'ZZ lower total' and status = 'pending'));
 select pg_temp.as_user('a9100000-0000-0000-0000-000000000004');
@@ -581,10 +603,19 @@ select lives_ok(format($$select public.student_payment_plan_admin('propose', %L)
 select pg_temp.put('v5n', (select id::text from public.payment_plan_variations where plan_id = pg_temp.v('p1') and reason = 'ZZ 500 now, 500 next'));
 select is(pg_temp.amts(pg_temp.v('p1')) || '|' || (select status from public.payment_plan_variations where id = pg_temp.v('v5n')),
   '500,1500,1000,1000,1000,1000,1000,1000,1000,500|applied', 'VARY 500 moved, applied at once');
-select lives_ok(format($$select public.student_payment_plan_admin('propose', %L)$$, jsonb_build_object('planId', pg_temp.v('p1'), 'reason', 'ZZ split',
+select lives_ok(format($$select public.student_payment_plan_admin('propose', %L)$$, jsonb_build_object('planId', pg_temp.v('p1'), 'reason', 'ZZ split', 'type', 'more_instalments',
   'rows', (select jsonb_agg(x order by (x->>'dueDate')::date) from jsonb_array_elements(pg_temp.rows(pg_temp.v('p1'), array[null,100000]::bigint[], null) || jsonb_build_array(jsonb_build_object('amountCents', 50000,
     'dueDate', (select due_date - 7 from public.payment_plan_instalments where id = pg_temp.inst_n(pg_temp.v('p1'), 2))))) x))), 'VARY split within the same total (the new part earlier, never later; rows in date order)');
-select is(cardinality(pg_temp.inst(pg_temp.v('p1'))), 11, 'VARY split: 11 instalments, applied at once');
+-- PLAN-CEO-CHANGES (owner 2026-12-18): 11 instalments is more than the library plan's 10: the CEO approves the split, then it applies
+select is(cardinality(pg_temp.inst(pg_temp.v('p1'))) || '|' || (select status || ':' || needs_approval || ':' || coalesce(change_type, '') from public.payment_plan_variations where plan_id = pg_temp.v('p1') and reason = 'ZZ split'),
+  '10|pending:true:more_instalments', 'PLAN-CEO-CHANGES a split past the library plan''s 10 instalments waits for the CEO, with its type');
+select is(pg_temp.probe(format($$select public.student_payment_plan_admin('propose', %L)$$, jsonb_build_object('planId', pg_temp.v('p2'), 'reason', 'ZZ no type',
+  'rows', pg_temp.rows(pg_temp.v('p2'), array[1]::bigint[], null)))) like 'refused: %', true, 'PLAN-CEO-CHANGES a change for the CEO without its type is refused (or blocked earlier)');
+select pg_temp.as_user('a9100000-0000-0000-0000-000000000004');
+select lives_ok(format($$select public.finance_approval_decide('%s', 'approve')$$, pg_temp.appr('plan_variation',
+  (select id from public.payment_plan_variations where plan_id = pg_temp.v('p1') and reason = 'ZZ split'))), 'PLAN-CEO-CHANGES the CEO approves the split');
+select pg_temp.as_user('a9100000-0000-0000-0000-000000000001');
+select is(cardinality(pg_temp.inst(pg_temp.v('p1'))), 11, 'VARY split: 11 instalments once the CEO approved');
 select pg_temp.put('due5', (select due_date::text from public.payment_plan_instalments where id = pg_temp.inst_n(pg_temp.v('p1'), 5)));
 select lives_ok(format($$select public.student_payment_plan_admin('propose', %L)$$, jsonb_build_object('planId', pg_temp.v('p1'), 'reason', 'ZZ later',
   'rows', pg_temp.rows(pg_temp.v('p1'), null, array[null, null, null, null, (select due_date + 7 from public.payment_plan_instalments where id = pg_temp.inst_n(pg_temp.v('p1'), 5))]::date[]))),
@@ -595,10 +626,10 @@ select is((select status || ':' || needs_approval from public.payment_plan_varia
   'applied:false|true', 'OFFER-TUITION a later due date within the Qualification (same total) is applied at once, no approval');
 select is((select count(*)::int from public.payment_plan_versions where plan_id = pg_temp.v('p1')
              and reason in ('Variation: ZZ balance first', 'Variation: ZZ balance last', 'Variation: ZZ 500 now, 500 next', 'Variation: ZZ split', 'Variation: ZZ later'))
-          + (select count(*)::int from public.payment_plan_variations where plan_id = pg_temp.v('p1') and status = 'applied' and not needs_approval and requested_by_name = 'SP Admin') * 10, 55,
+          + (select count(*)::int from public.payment_plan_variations where plan_id = pg_temp.v('p1') and status = 'applied' and not needs_approval and requested_by_name = 'SP Admin') * 10, 44,
   'OFFER-TUITION every change applied without approval is logged: who asked, a plan version with the reason');
 select pg_temp.as_user('a9100000-0000-0000-0000-000000000001');
-select lives_ok(format($$select public.student_payment_plan_admin('propose', %L)$$, jsonb_build_object('planId', pg_temp.v('p1'), 'reason', 'ZZ reduction',
+select lives_ok(format($$select public.student_payment_plan_admin('propose', %L)$$, jsonb_build_object('planId', pg_temp.v('p1'), 'reason', 'ZZ reduction', 'type', 'waiver',
   'rows', (select jsonb_agg(x order by k) from jsonb_array_elements(pg_temp.rows(pg_temp.v('p1'), null, null)) with ordinality u(x, k) where k < 11))), 'VARY a reduction (the last instalment dropped) is proposed');
 select pg_temp.put('var2', (select id::text from public.payment_plan_variations where plan_id = pg_temp.v('p1') and status = 'pending'));
 select pg_temp.as_user('a9100000-0000-0000-0000-000000000003');
@@ -1079,11 +1110,16 @@ select is((select count(*)::int from public.finance_approvals where subject_type
   where plan_id = pg_temp.v('p3') and reason = 'ZZ drag the balance up')), 0, 'OFFER-TUITION the reorder keeps the total: no approval asked');
 select is((select status || '|' || needs_approval from public.payment_plan_variations where plan_id = pg_temp.v('p3') and reason = 'ZZ drag the balance up') || '|' ||
   array_to_string((string_to_array(pg_temp.amts(pg_temp.v('p3')), ','))[pg_temp.vi('p3n') - 1:pg_temp.vi('p3n')], ','), 'applied|false|500,1000', 'ROWS reordering amounts on a student plan is applied at once (same total, OFFER-TUITION)');
-select lives_ok(format($$select public.student_payment_plan_admin('propose', %L)$$, jsonb_build_object('planId', pg_temp.v('p3'), 'reason', 'ZZ two more instalments',
+select lives_ok(format($$select public.student_payment_plan_admin('propose', %L)$$, jsonb_build_object('planId', pg_temp.v('p3'), 'reason', 'ZZ two more instalments', 'type', 'more_instalments',
   'rows', public.student_payment_plan_admin('recalculate', jsonb_build_object('planId', pg_temp.v('p3'), 'mode', 'count', 'count', pg_temp.vi('p3n') + 2))->'rows')),
   'ROWS more instalments (the schedule ends later) are proposed');
 select is((select x.status || '|' || coalesce((select string_agg(role, ',') from public.finance_approvals where subject_id = x.id), 'none')
-  from public.payment_plan_variations x where x.plan_id = pg_temp.v('p3') and x.reason = 'ZZ two more instalments'), 'applied|none', 'ROWS ...the same total within the Qualification: applied at once');
+  from public.payment_plan_variations x where x.plan_id = pg_temp.v('p3') and x.reason = 'ZZ two more instalments'), 'pending|ceo',
+  'PLAN-CEO-CHANGES two more instalments than the library plan: the CEO approves first (same total)');
+select pg_temp.as_user('a9100000-0000-0000-0000-000000000004');
+select lives_ok(format($$select public.finance_approval_decide('%s', 'approve')$$, pg_temp.appr('plan_variation',
+  (select id from public.payment_plan_variations where plan_id = pg_temp.v('p3') and reason = 'ZZ two more instalments'))), 'PLAN-CEO-CHANGES the CEO approves the two more instalments');
+select pg_temp.as_user('a9100000-0000-0000-0000-000000000001');
 select is(cardinality(pg_temp.inst(pg_temp.v('p3'))), pg_temp.vi('p3n') + 2, 'ROWS ...two more rows');
 select lives_ok(format($$select public.student_payment_plan_admin('propose', %L)$$, jsonb_build_object('planId', pg_temp.v('p3'), 'reason', 'ZZ two fewer instalments',
   'rows', public.student_payment_plan_admin('recalculate', jsonb_build_object('planId', pg_temp.v('p3'), 'mode', 'count', 'count', pg_temp.vi('p3n') - 2))->'rows')),
@@ -1098,7 +1134,7 @@ select is((select status || '|' || needs_approval from public.payment_plan_varia
 -- PAYMENT-WAIVE-REASON: a waived row on a variation keeps its own reason next to the variation reason (instalment, approval text, version changes).
 select pg_temp.put('wv', (select jsonb_set(r, array[(jsonb_array_length(r) - 1)::text], (r->(jsonb_array_length(r) - 1)) || '{"excluded": true, "excludeReason": "ZZ hardship"}')::text
   from (select pg_temp.rows(pg_temp.v('p3'), null, null) r) z));
-select lives_ok(format($$select public.student_payment_plan_admin('propose', %L)$$, jsonb_build_object('planId', pg_temp.v('p3'), 'reason', 'ZZ waive the last one',
+select lives_ok(format($$select public.student_payment_plan_admin('propose', %L)$$, jsonb_build_object('planId', pg_temp.v('p3'), 'reason', 'ZZ waive the last one', 'type', 'waiver',
   'rows', (select v::jsonb from t where k = 'wv'))), 'WAIVE a row waived with its own reason is proposed');
 select is((select (check_result->'reasons')::text like '%is waived: ZZ hardship%' and (select count(*) from jsonb_array_elements(check_result->'changes') c where c->>'reason' = 'ZZ hardship') = 1
   from public.payment_plan_variations where plan_id = pg_temp.v('p3') and reason = 'ZZ waive the last one'), true, 'WAIVE the approval shows the row''s own reason with the variation reason');

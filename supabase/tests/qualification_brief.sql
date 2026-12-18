@@ -8,7 +8,7 @@ do $hosted_guard$ begin if (select system_identifier from pg_control_system()) =
 -- on unit enrolments and attempts, and the portal view. The released placement path (auto at Enrolled) is kept; no student_type column
 -- or student_qualifications view (owner).
 -- Fixtures only; rolled back. Run: node scripts/lab/staff-lab.mjs sql
-select plan(226);
+select plan(235);
 -- USI-VERIFIED-PLACEMENT (20261207240000): these fixture students come through an application, so (as for a real student) the USI their
 -- record holds counts as verified by the USI Registry: each fixture application gets a valid application_usi row for that USI.
 create function pg_temp.fx_usi_valid() returns trigger language plpgsql as $fx$ begin
@@ -106,6 +106,29 @@ insert into public.enrollment_application_documents(application_id, category, bu
  ('b8000000-0000-0000-0000-000000000001', 'Other', 'enrollment-documents', 'b8000000-0000-0000-0000-000000000001/validated-1.pdf', 'credit-evidence.pdf', 'application/pdf', 100, true),
  ('b8000000-0000-0000-0000-000000000001', 'Passport', 'enrollment-documents', 'b8000000-0000-0000-0000-000000000001/validated-2.pdf', 'passport.pdf', 'application/pdf', 100, true);
 set local session_replication_role = origin;
+-- APPLICATION-DELETE-TEST-ALL (owner 2026-12-18): a SLIT Admin deletes a test application with everything linked to it (here its CoE registration);
+-- anyone else is refused and withdraws it; the student and the other applications stay
+-- its own application with a CoE registration (written with triggers off, as the fixtures above)
+set local session_replication_role = replica;
+insert into public.enrollment_students(id, agency_id, full_name, email) values ('e8000000-0000-0000-0000-000000000099', 'c8000000-0000-0000-0000-000000000001', 'Zz Brief Delete', 'qb.delete@example.test');
+insert into public.enrollment_applications(id, agency_id, student_id, student_name, student_email, status, data, reference) values ('b8000000-0000-0000-0000-000000000099', 'c8000000-0000-0000-0000-000000000001', 'e8000000-0000-0000-0000-000000000099', 'Zz Brief Delete', 'qb.delete@example.test', 'offer_accepted', '{"values":{"study_reason":"12"}}', 'ZZ-QB-99');
+insert into public.enrollment_registrations(id, application_id, state, coe_number, lodged_at, lodged_by, verified_at, verified_by) values ('98000000-0000-0000-0000-000000000099', 'b8000000-0000-0000-0000-000000000099', 'verified', 'E9999999', now(), 'a8000000-0000-0000-0000-000000000001', now(), 'a8000000-0000-0000-0000-000000000001');
+set local session_replication_role = origin;
+select pg_temp.put('docs', (select count(*)::text from public.enrollment_application_documents where id in (select public.application_delete_document_ids('b8000000-0000-0000-0000-000000000099'))));
+select pg_temp.as_user('a8000000-0000-0000-0000-000000000011');
+select is(pg_temp.probe($q$select public.portal_delete_draft_prepare('b8000000-0000-0000-0000-000000000001')$q$), 'refused: This application has records linked to it (CoE, payments, invoices, enrolment or induction), so it cannot be deleted. Withdraw it instead; only a SLIT Admin can delete a test application with everything linked to it.', 'a student cannot delete an application other records keep');
+select is((public.application_delete_linked_preview('b8000000-0000-0000-0000-000000000099')->>'blocked'), null, 'preview: not for a non-admin');
+select pg_temp.as_user('a8000000-0000-0000-0000-000000000001');
+select is((public.application_delete_linked_preview('b8000000-0000-0000-0000-000000000099')->>'blocked')::boolean, true, 'preview: the CoE registration blocks a plain delete');
+select ok((public.application_delete_linked_preview('b8000000-0000-0000-0000-000000000099')->'linked') ? 'enrollment_registrations', 'preview: lists the registration ' || (public.application_delete_linked_preview('b8000000-0000-0000-0000-000000000099')->'linked')::text);
+select is(pg_temp.probe($q$select public.application_purge_linked('b8000000-0000-0000-0000-000000000099', true)$q$), 'refused: permission denied for function application_purge_linked', 'purge: never callable directly');
+select ok(public.portal_delete_draft_prepare('b8000000-0000-0000-0000-000000000099') ? 'documents', 'admin: prepare passes');
+select ok(public.portal_delete_draft_application('b8000000-0000-0000-0000-000000000099',
+  (select v::int from t where k = 'docs')) ? 'linked', 'admin: delete passes');
+select pg_temp.as_postgres();
+select is((select count(*)::int from public.enrollment_applications where id = 'b8000000-0000-0000-0000-000000000099') + (select count(*)::int from public.enrollment_registrations where application_id = 'b8000000-0000-0000-0000-000000000099'), 0, 'the application and its registration are gone');
+select is((select count(*)::int from public.enrollment_students where id = 'e8000000-0000-0000-0000-000000000099') + (select count(*)::int from public.enrollment_applications where id in ('b8000000-0000-0000-0000-000000000001','b8000000-0000-0000-0000-000000000002','b8000000-0000-0000-0000-000000000004')), 4, 'the student and the other applications stay');
+select pg_temp.as_postgres();
 -- USI-VERIFIED-PLACEMENT: the applications above were written with triggers off; their students' USIs count as verified too
 insert into public.application_usi(application_id, usi, status, environment)
 select a.id, s.details->>'usi_number', 'valid', 'test' from public.enrollment_applications a join public.enrollment_students s on s.id = a.student_id

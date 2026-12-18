@@ -6,6 +6,13 @@ repeats of the same entry were kept once. New entries go at the top, under today
 
 ## 2026-12-18
 
+### APPLICATION-DELETE-TEST-ALL (2026-12-18, owner: Brijesh Ramesh could not be deleted, then "Full delete, test only"; migration 20261218170000)
+- Cause: the application (Completed) is kept by its CoE registration, 2 payments, an invoice, the enrolment, the induction and initial fees, so the delete refused (enrollment_registrations_application_id_fkey) before any file was touched.
+- Now a SLIT Admin's delete of such an application also deletes every record that depends on it (followed through each link, deepest first; the guards of the tables touched are switched off for that delete only). It stops, deleting nothing, if it would reach the student record, another application or more than 50,000 rows. Everyone else gets a plain refusal and withdraws instead. An Active application is still never deleted. Uploaded files of the linked records (payment evidence, CoE copy) stay in storage.
+- Delete window: for a SLIT Admin, when records are linked, a red box lists them in plain words with the count, and Delete everything works only after typing DELETE.
+- Hosted rolled-back probe on the real application (as the owner's Admin login): application gone, 142 linked rows deleted, student and every other application kept, then undone. Lab: qualification_brief 233/235 (124, 125 SESSIONS fail the same on the unchanged suite).
+- Rules: added "Only a SLIT Admin can delete an application that has a CoE, payments, invoices, an enrolment or an induction" (fixedRules.ts, APPLICATION-DELETE-TEST-ALL).
+
 ### COMMISSION-ATTACHMENT (2026-12-18, owner: "Need the attachment for the commission turn off"; frontend only)
 - Commission on / off window (student plan instalment): new optional Attachment (PDF or image) next to the evidence text. It is uploaded to the staff-only finance evidence store (Admin / CEO / RTO Manager) under the student, and its place is kept on the evidence line, so an RTO Manager's request to the CEO carries it too. The plan history's Commission changes show an Attachment link that opens it through a 5-minute link.
 - Checks: type-check, lint, build, business-rules gate.

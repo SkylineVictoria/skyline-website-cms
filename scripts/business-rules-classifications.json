@@ -13616,5 +13616,22 @@
       "18b77850ebfaf2b48bd47fe93ac87a1064be541cad5b444a4e95803e6cd28e20",
       "5569d293281158c18a9914e47cf04c1f88c27a06a9ff0da5202f4fe98deb9d06"
     ]
+  },
+  {
+    "type": "security",
+    "id": "application-delete-test-all",
+    "reason": "APPLICATION-DELETE-TEST-ALL (owner 2026-12-18, \"Full delete, test only\"): only a SLIT Admin deletes an application other records keep, with everything that depends on it; the delete stops at a student, another application or 50,000 rows; the Delete window lists the linked records and asks for DELETE. The rule is in fixedRules.ts (APPLICATION-DELETE-TEST-ALL); no configurable value.",
+    "fingerprints": [
+      "716aa5bd8f1d313afa162945c81b989286d32669c6440e1264a51c9e09f2ce53",
+      "91de6661b0bb38a601e1a2d4274bbe4623939ffe93b8219e66421cfdd58b0e28",
+      "d74ce2ffa3742574f8b659bfdde597a86036f956e64ac77810147c26c5d04324",
+      "fa21dc29e0c959768e1085a29c6223d295f64de02660bcfa228f9106ecbb6937",
+      "c3d1d6868332d21e92bb380178b66078d15fe53a12760e71cdfa34fe24db646e",
+      "d8eed9a550fb7a2f49bbb361aea6f2c15f8ef2136c1270a47671a133fdaaeef9",
+      "514c92cebdffc80fc1e71e7cc2b1d46fb3ad65e9692c246f59c9ca1049893c78",
+      "babe0fb7819ff7d8c49785ae463fd455a10b079ec7b058f0800e46b504e91b6a",
+      "678221604c9e55edcb93ec571f8496f017baf0c1d816be00c0e286b39da6470a",
+      "408e8fafe0555ba6ad9e0b9a4d2cd840a0363f5a7afe6ae13bfc49185a61d7b7"
+    ]
   }
 ]

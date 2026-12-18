@@ -111,8 +111,8 @@ export default function PortalLayout() {
   // business); an agent sees "My students / My applications" (only their own).
   const ours = agency?.name ?? "";
   // STUDENTS-APPLICATIONS-MERGED (owner 2026-12-18): one entry, the applications list (one row per student's application).
-  const agencyNav: NavEntry[] = AGENCY_NAV.map((entry) => entry.to === "/agency/applications"
-    ? { ...entry, label: role === "agency_admin" ? `${ours} Students & Applications`.trim() : "My students & applications" } : entry);
+  // STUDENTS-APPLICATIONS-PLAIN (owner 2026-12-18: "only show student and applications dont show company name"): no business name.
+  const agencyNav: NavEntry[] = AGENCY_NAV.map((entry) => entry.to === "/agency/applications" ? { ...entry, label: "Students & Applications" } : entry);
   // STUDENT-APPLICATION-ONLY (owner 2026-12-08: "student must see only application"): until the student has a Qualification
   // (enrolled), the portal is My applications only; the other student pages open once they are enrolled.
   // rule-policy: technical student-application-only 2026-12-08 owner (STUDENT-APPLICATION-ONLY): applicants see My applications only; no configurable value.

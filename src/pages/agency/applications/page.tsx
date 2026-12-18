@@ -55,7 +55,7 @@ export default function PortalApplicationsPage() {
       <SubmittedBanner />
       <PageHeading
         eyebrow={isStudent ? "My applications" : "Applications"}
-        title={isStudent ? "Your applications" : isAgentOnly ? "My students & applications" : (agency?.name ? `${agency.name} Students & Applications` : "Students & Applications")}
+        title={isStudent ? "Your applications" : "Students & Applications"}
         description={
           isStudent
             ? `Your applications with ${agency?.name ?? "your agency"}. Open it to finish the form, sign and submit, and follow its progress.`

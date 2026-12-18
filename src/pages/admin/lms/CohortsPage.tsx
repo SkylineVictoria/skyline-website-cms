@@ -1,3 +1,4 @@
+import { SCOPE_ENDED_TEXT, scopeDay, scopeState, useCourseScopes } from "@/pages/admin/lib/courseScope";
 import { useCallback, useEffect, useMemo, useState, useRef } from "react";
 import { useBatchProblems, problemText } from "@/pages/admin/lib/batchProblems";
 import { useDataChanged, useDataVersion } from "@/lib/liveData";
@@ -1595,6 +1596,8 @@ function NewOnflyBatch({ type, initialCourse, group, assign, batchId, onCreated,
   // In a cohort, a Prerequisite unit runs alongside the Regular batch: it starts on the cohort's start date unless changed.
   const first = group && type === "prerequisite" && group.start > today ? group.start : today;
   const [f, setF] = useState({ course: initialCourse ?? "", unit: "", start: first, end: first, capacity: "15", name: "" });
+  // SCOPE-END (owner 2026-12-18): the start date stops at the qualification's scope end date
+  const onflyScope = useCourseScopes()[f.course];
   const [week, setWeek] = useState<WeekRow[]>([{ weekday: 1, start: "09:00", end: "13:00", type: "theory", roomId: "", trainerId: "" }]);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
@@ -1741,7 +1744,7 @@ function NewOnflyBatch({ type, initialCourse, group, assign, batchId, onCreated,
               : <li className="text-amber-800">This course has no prerequisite units. Set prerequisites on its units first (Courses › Units).</li>}
           </ul></div> : <label className="text-sm font-medium text-foreground-700 md:col-span-2">Unit<SearchableSelect className={`${input} mt-1`} value={f.unit} onChange={(e) => setF({ ...f, unit: e.target.value })}>
           {units.map((u) => <option key={u.id} value={u.id}>{u.code} · {u.name}</option>)}</SearchableSelect></label>}
-        <label className="text-sm font-medium text-foreground-700">Starts<DatePicker type="date" min={today} className={`${input} mt-1`} value={f.start} onChange={(e) => setF({ ...f, start: e.target.value, end: f.end < e.target.value ? e.target.value : f.end })} /></label>
+        <label className="text-sm font-medium text-foreground-700">Starts<DatePicker type="date" min={today} max={onflyScope?.endDate ?? undefined} className={`${input} mt-1`} value={f.start} onChange={(e) => setF({ ...f, start: e.target.value, end: f.end < e.target.value ? e.target.value : f.end })} /></label>
         {prereqMode ? <p className="text-sm font-medium text-foreground-700">Ends<span className="mt-1 block rounded-lg border border-background-200 bg-background-100 px-3 py-2 font-normal">{prereqPlan?.end ? fmt(prereqPlan.end) : "—"}</span><span className="mt-1 block text-xs font-normal text-foreground-500">Worked out from the units</span></p>
           // rule-policy: technical catch-up-end-from-hours 2026-12-03 owner (CATCH-UP-END-FROM-HOURS): a catch-up unit ends when its hours are taught (the student's need, else the unit's hours); the database refuses another end. No configurable value.
           : cuMode ? <p className="text-sm font-medium text-foreground-700">Ends<span className="mt-1 block rounded-lg border border-background-200 bg-background-100 px-3 py-2 font-normal" data-testid="onfly-catch-up-end">{f.end ? fmt(f.end) : "—"}</span>
@@ -1808,6 +1811,10 @@ function NewCohort({ initialCourse, onCreated, onCancel }: { initialCourse?: str
   const [span, setSpan] = useState<{ first: string; lastStart: string; end: string } | null>(null);
   // COHORT CONTAINERS: the cohort's start date is one of the master calendar's unit starts, so the Regular batch starts that same day.
   const [starts, setStarts] = useState<string[] | null>(null);
+  // SCOPE-END (owner 2026-12-18): no intake on a course whose scope has ended, none starting after its scope end date (the database refuses both)
+  const scopes = useCourseScopes();
+  const scope = f.course ? scopes[f.course] : undefined;
+  const scopeEnded = scopeState(scope) === "ended";
   useEffect(() => {
     if (!f.course) return;
     let live = true;
@@ -1816,7 +1823,7 @@ function NewCohort({ initialCourse, onCreated, onCancel }: { initialCourse?: str
       if (!live) return;
       const rows = (data ?? []) as { start_date: string; end_date: string }[];
       const from = new Date().toISOString().slice(0, 10);
-      const ahead = [...new Set(rows.map((r) => r.start_date).filter((d) => d >= from))].sort();
+      const ahead = [...new Set(rows.map((r) => r.start_date).filter((d) => d >= from && (!scope?.endDate || d <= scope.endDate)))].sort();
       setStarts(ahead);
       setF((x) => ({ ...x, start: ahead.includes(x.start) ? x.start : ahead[0] ?? "" }));
       if (!rows.length) { setSpan(null); return; }
@@ -1824,9 +1831,11 @@ function NewCohort({ initialCourse, onCreated, onCancel }: { initialCourse?: str
       setSpan({ first: starts[0], lastStart: starts[starts.length - 1], end: rows.map((r) => r.end_date).sort().at(-1) ?? "" });
     });
     return () => { live = false; };
-  }, [f.course, f.calendar]);
+  }, [f.course, f.calendar, scope?.endDate]);
   const today = new Date().toISOString().slice(0, 10);
-  const dateProblem = !f.start ? "Pick the date the cohort starts on or after."
+  const dateProblem = scopeEnded ? `${SCOPE_ENDED_TEXT}.`
+    : !f.start ? "Pick the date the cohort starts on or after."
+    : scope?.endDate && f.start > scope.endDate ? `The qualification's scope ends on ${scopeDay(scope.endDate)}: an intake can't start after it.`
     : f.start < today ? "The start date can't be in the past."
     : span && f.start > span.lastStart ? `The ${f.calendar.toUpperCase()} master calendar has no unit starting after ${fmt(span.lastStart)}. Pick a date on or before it, or plan more cycles.`
     : "";

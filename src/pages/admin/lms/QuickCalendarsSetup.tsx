@@ -22,8 +22,6 @@ interface Props {
   course: { id: string; code: string };
   stepLabel?: string;
   onDone: () => void;
-  /** Set the calendars unit by unit: the start date and cycles picked here go with it. */
-  onDetailed: (start: string, cycles: number) => void;
   /** SCHEDULE-LAST (owner 2026-12-09: "only weekly CoE and VoE here, the unit schedule at the last"): Weekly timetables, Holidays, then the
    *  Unit schedule with Finish; its Change buttons open a master calendar through this, which comes back to the Unit schedule. */
   onChangeCalendar?: (cal: string) => void;
@@ -48,7 +46,7 @@ const fmtH = (h: number) => (Math.round(h * 100) / 100).toString();
 // hours a week (CoE fixed 20 h; VoE per course, at most 40 h). Each batch gets its class days and times when it is made with its first student.
 // rule-policy: technical weekly-hours-only 2026-12-12 owner (WEEKLY-HOURS-ONLY): the VoE hours a week asked on the calendars step; at most lms.voe_weekly_study_hours.
 
-export default function QuickCalendarsSetup({ course, stepLabel, onDone, onDetailed, backStep, onClose, picked, onPick , later, onOpenCalendar, clashes = [], onChangeCalendar, startOnSchedule }: Props) {
+export default function QuickCalendarsSetup({ course, stepLabel, onDone, backStep, onClose, picked, onPick , later, onOpenCalendar, clashes = [], onChangeCalendar, startOnSchedule }: Props) {
   const [start, setStart] = useState(picked?.start ?? "");
   const [cycles, setCycles] = useState(picked?.cycles ?? 10);
   useEffect(() => { onPick?.(start, cycles); }, [start, cycles, onPick]);
@@ -145,7 +143,8 @@ export default function QuickCalendarsSetup({ course, stepLabel, onDone, onDetai
 
   const hasPrereq = !!prereq?.length;
   const listKey = result ? [result.coeEnd, result.voeEnd].join("|") : "";
-  const finishLabel = "Finish: make the course ready";
+  // COURSE-SETUP-ORDER (owner 2026-12-18): the payment plan follows the calendar; the course is published on step 5.
+  const finishLabel = "Save and next: payment plan";
   const stale = !!made && (made.start !== start || (made.cycles > 0 && made.cycles !== cycles));
   /** The VoE hours a week on screen, saved on the course (the VoE master and its batches follow it). */
   const saveVoeHours = async () => {
@@ -250,7 +249,7 @@ export default function QuickCalendarsSetup({ course, stepLabel, onDone, onDetai
     <div className="flex flex-wrap items-center gap-3">
       {/* REVIEW-CALENDARS (owner, 2026-12-01: "after the AI screen I can't open the master calendars; allow each screen going back"). */}
       {/* CHECK-AFTER-HOLIDAYS (owner, 2026-12-09: "remove this and move it after Holidays"): once the calendars exist, the master-calendar link shows on the holidays screen only. */}
-      {!result ? <button type="button" className="text-sm font-semibold text-primary-700 hover:underline disabled:opacity-50" disabled={!!busy} onClick={() => onDetailed(start, cycles)}>{result ? "Check or change them: CoE master calendar ›" : "Set the calendars unit by unit instead"}</button> : null}
+      {/* MASTER-ONLY (owner 2026-12-18): courses use the master calendar only; the "unit by unit" way is gone (batches follow the master). */}
       {/* // rule-policy: technical master-plan-years 2026-12-09 owner (CYCLES-THAT-FIT): wording only, no configurable value. */}
       {result && pane === "schedule" ? <Button icon="ri-check-line" disabled={!!busy || voeBad} onClick={() => void finish()}>{finishLabel}</Button>
         : result && pane === OFF_PANE ? <Button icon="ri-arrow-right-line" disabled={!!busy || voeBad} onClick={() => void finishAfterBreaks(() => setPane("schedule"))}>Next: unit schedule</Button>
@@ -274,7 +273,7 @@ export default function QuickCalendarsSetup({ course, stepLabel, onDone, onDetai
       {error ? <p role="alert" className="rounded-lg border border-red-200 bg-red-50 p-3 text-sm text-red-700">{error}</p> : null}
       {result ? <UnitSchedulePanel courseId={course.id} reloadKey={listKey} disabled={!!busy}
         onReorder={async (ids) => { let n = cycles; try { n = (await cyclesCall("get", { courseId: course.id })).cyclesPlanned || cycles; } catch { /* the cycles on screen */ } return create(n, ids); }}
-        onChange={(cal) => { if (onChangeCalendar) onChangeCalendar(cal); else if (cal === "coe" || !onOpenCalendar) onDetailed(start, cycles); else onOpenCalendar(cal); }} /> : null}
+        onChange={(cal) => { if (onChangeCalendar) onChangeCalendar(cal); else onOpenCalendar?.(cal); }} /> : null}
     </div> : pane === OFF_PANE ? <div className="space-y-3">
       {/* // rule-policy: technical busy-cover 2026-12-12 owner (BUSY-COVER): a drawer that is working is covered; no configurable value. */}
       <BreaksStep onBusy={setHolidaysBusy} courseId={course.id} courseCode={course.code} from={start} to={[result?.coeEnd ?? "", result?.voeEnd ?? ""].sort().pop() || undefined} onChanged={(rows) => { setBreaks(rows.map((r) => ({ label: r.label, startDate: r.startDate, endDate: r.endDate }))); setOffChanged(true); }} />

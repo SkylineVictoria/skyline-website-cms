@@ -4,7 +4,8 @@
 import LoadingState from "@/components/ui/LoadingState";
 import { useEffect, useMemo, useState, type ComponentProps } from "react";
 import { BusyCover, Button, Modal } from "@/pages/admin/components/ui";
-import { defaultRtoHours, HOURS_PER_WEEK, loadUnitHours, roundWeeks, rto, saveUnitHours, shownHours, suggestHours, weeksForHours, type CourseDetail, type HoursSplit, type RtoCourse, type RtoUnit, type UnitHours } from "@/pages/admin/lib/rto";
+import RtoHoursSelect from "./RtoHoursSelect";
+import { RTO_HOURS_MESSAGE, rtoHoursAllowed, defaultRtoHours, HOURS_PER_WEEK, loadUnitHours, roundWeeks, rto, saveUnitHours, shownHours, suggestHours, weeksForHours, type CourseDetail, type HoursSplit, type RtoCourse, type RtoUnit, type UnitHours } from "@/pages/admin/lib/rto";
 
 type Row = HoursSplit & { unit: RtoUnit; accepted: boolean; touched: boolean };
 const PARTS = [["theoryHours", "Theory"], ["practicalHours", "Practical"], ["assessmentHours", "Assessment"]] as const;
@@ -66,7 +67,9 @@ export default function UnitHoursEditor({ course, onClose, onSaved, stepLabel, n
 
   const set = (i: number, patch: Partial<Row>) => setRows(list => list.map((r, k) => (k === i ? { ...r, ...patch, touched: true } : r)));
   const sumOf = (r: Row) => r.theoryHours + r.practicalHours + r.assessmentHours;
-  const bad = rows.filter(r => r.slitHours <= 0 || sumOf(r) !== r.slitHours);
+  // HOURS-CHOICES (owner 2026-12-18): a unit with hours other than 20-120 in steps of 20 is listed here until a choice is picked
+  const bad = rows.filter(r => r.slitHours <= 0 || !rtoHoursAllowed(r.slitHours) || sumOf(r) !== r.slitHours);
+  const odd = rows.filter(r => r.slitHours > 0 && !rtoHoursAllowed(r.slitHours));
   const total = rows.reduce((t, r) => t + r.slitHours, 0);
   const toAccept = rows.filter(r => !r.accepted || r.touched).length;
   const weeks = useMemo(() => roundWeeks(total / HOURS_PER_WEEK), [total]);
@@ -120,24 +123,24 @@ export default function UnitHoursEditor({ course, onClose, onSaved, stepLabel, n
           {/* // rule-policy: technical nominal-to-20s 2026-12-12 owner (NOMINAL-TO-20S): RTO hours from nominal hours rounded to the nearest 20, 20 when none; no configurable value. */}
           Set every unit from nominal hours (nearest 20)</button>
       </div>
-      {bad.length ? <p role="alert" className="text-sm font-semibold text-red-700">{bad.length} unit{bad.length === 1 ? "" : "s"} need fixing: your RTO hours above 0, and theory + practical + assessment equal to them.</p> : null}
+      {odd.length ? <p role="alert" className="rounded-md border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-700" data-testid="hours-not-allowed">{RTO_HOURS_MESSAGE} Pick one for: {odd.map(r => `${r.unit.code} (now ${r.slitHours})`).join(", ")}.</p> : null}
+      {bad.length ? <p role="alert" className="text-sm font-semibold text-red-700">{bad.length} unit{bad.length === 1 ? "" : "s"} need fixing: your RTO hours picked from 20 to 120, and theory + practical + assessment equal to them.</p> : null}
       <div className="max-h-[55vh] overflow-auto rounded-lg border border-background-200">
         <table className="w-full min-w-[760px] text-left text-sm">
           <thead className="sticky top-0 bg-background-100"><tr className="text-xs font-semibold uppercase tracking-wide text-foreground-500">
             <th className="px-3 py-2">Unit</th><th className="px-2 py-2 text-right">Nominal</th><th className="px-2 py-2 text-right">Your RTO hours</th>
             {PARTS.map(([, label]) => <th key={label} className="px-2 py-2 text-right">{label}</th>)}<th className="px-2 py-2 text-right">Weeks</th><th className="px-2 py-2" /></tr></thead>
           <tbody>{rows.map((r, i) => {
-            const wrong = r.slitHours <= 0 || sumOf(r) !== r.slitHours;
+            const wrong = r.slitHours <= 0 || !rtoHoursAllowed(r.slitHours) || sumOf(r) !== r.slitHours;
             return <tr key={r.unit.id} className={"border-t border-background-100 " + (wrong ? "bg-red-50" : "")}>
               <td className="px-3 py-1.5"><span className="font-semibold text-foreground-950">{r.unit.code}</span>
                 <span className="block max-w-[260px] truncate text-xs text-foreground-600" title={r.unit.name}>{r.unit.name}</span></td>
               <td className="px-2 py-1.5 text-right text-foreground-500">{r.unit.nominalHours ?? "—"}</td>
-              <td className="px-2 py-1.5 text-right"><input aria-label={`${r.unit.code} RTO hours`} inputMode="numeric" className={cell + " border-2 border-primary-300 font-semibold"} value={r.slitHours || ""}
-                onChange={e => set(i, suggestHours(num(e.target.value)))} /></td>
+              <td className="px-2 py-1.5 text-right"><RtoHoursSelect label={`${r.unit.code} RTO hours`} value={r.slitHours} onValue={h => set(i, suggestHours(h))} /></td>
               {PARTS.map(([key, label]) => <td key={key} className="px-2 py-1.5 text-right"><input aria-label={`${r.unit.code} ${label}`} inputMode="numeric" className={cell}
                 value={r[key]} onChange={e => set(i, { [key]: num(e.target.value) } as Partial<Row>)} /></td>)}
               <td className="px-2 py-1.5 text-right text-foreground-600">{r.slitHours ? weeksForHours(r.slitHours) : "—"}</td>
-              <td className="px-2 py-1.5 text-xs">{wrong ? <span className="font-semibold text-red-700">{r.slitHours <= 0 ? "Enter hours" : `${sumOf(r)} of ${r.slitHours}`}</span>
+              <td className="px-2 py-1.5 text-xs">{wrong ? <span className="font-semibold text-red-700">{r.slitHours <= 0 ? "Pick hours" : !rtoHoursAllowed(r.slitHours) ? "Pick 20-120" : `${sumOf(r)} of ${r.slitHours}`}</span>
                 : r.accepted && !r.touched ? <span className="text-green-700">Accepted</span> : <span className="text-amber-700">To save</span>}</td>
             </tr>;
           })}</tbody>

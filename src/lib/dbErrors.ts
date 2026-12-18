@@ -58,6 +58,8 @@ export function isTechnicalMessage(message: unknown): boolean {
 /** True for a database / API error that must not be shown as it is. */
 export function isTechnicalDbError(error: DbErrorLike | null | undefined): boolean {
   if (!error) return false;
+  // SCOPE-END (owner 2026-12-18): the scope-ended refusals (hint scope_ended) are written for people: always shown as they are
+  if (error.hint === "scope_ended" && typeof error.message === "string" && error.message.trim()) return false;
   const code = typeof error.code === "string" ? error.code : "";
   if (code.startsWith("PGRST")) return true;
   // 42501 is also how the app's own checks refuse ("Only staff see Hours delivered."): only the system wording counts.

@@ -6,7 +6,8 @@ import BulkUploadDialog from "./BulkUploadDialog";
 import UnitResourcesPanel from "./UnitResourcesPanel";
 import UnitContentPanel from "./UnitContentPanel";
 import UnitAssessmentsPanel from "./UnitAssessmentsPanel";
-import { defaultRtoHours, HOURS_PER_WEEK, loadUnitHours, rto, saveUnitHours, shownHours, suggestHours, weeksForHours, type CourseDetail, type HoursSplit, type RtoCourse, type RtoUnit, type UnitHours } from "@/pages/admin/lib/rto";
+import RtoHoursSelect from "./RtoHoursSelect";
+import { RTO_HOURS_MESSAGE, rtoHoursAllowed, defaultRtoHours, HOURS_PER_WEEK, loadUnitHours, rto, saveUnitHours, shownHours, suggestHours, weeksForHours, type CourseDetail, type HoursSplit, type RtoCourse, type RtoUnit, type UnitHours } from "@/pages/admin/lib/rto";
 import AddUnitsFromTga from "./AddUnitsFromTga";
 import UnitHoursEditor from "./UnitHoursEditor";
 import { supabase } from "@/pages/admin/lib/supabase";
@@ -195,11 +196,12 @@ export default function LmsUnitsPage({ embeddedCourseId }: { embeddedCourseId?: 
     const next = Math.min(Math.max(0, value), room);
     editHours(u, { [key]: next, [other]: room - next } as Partial<HoursSplit>);
   };
-  const hourRowBad = (h: HoursSplit) => h.slitHours <= 0 || h.theoryHours + h.practicalHours + h.assessmentHours !== h.slitHours;
+  // HOURS-CHOICES (owner 2026-12-18): only 20, 40, 60, 80, 100 or 120
+  const hourRowBad = (h: HoursSplit) => h.slitHours <= 0 || !rtoHoursAllowed(h.slitHours) || h.theoryHours + h.practicalHours + h.assessmentHours !== h.slitHours;
   const pendingHours = Object.entries(hourEdits);
   const saveTypedHours = async () => {
     if (hourSaving || !courseId || !pendingHours.length) return;
-    if (pendingHours.some(([, h]) => hourRowBad(h))) { setHourSaveError("Fix the red rows: your RTO hours above 0, and theory + practical + assessment equal to them."); return; }
+    if (pendingHours.some(([, h]) => hourRowBad(h))) { setHourSaveError(`Fix the red rows: ${RTO_HOURS_MESSAGE} Theory + practical + assessment must equal them.`); return; }
     setHourSaving(true); setHourSaveError("");
     try {
       const durations = new Map<string, number>();
@@ -542,7 +544,7 @@ export default function LmsUnitsPage({ embeddedCourseId }: { embeddedCourseId?: 
               className={"w-16 rounded-md bg-background-50 px-2 py-1 text-right text-sm " + (main ? "border-2 border-primary-300 font-semibold" : "border border-background-300") + (wrong ? " border-red-400" : "")} />;
             return <>
               <td className={num + " text-foreground-500"}>{r.unit.nominalHours ?? "—"}</td>
-              <td className={num}>{editable && e ? input(e.slitHours, "Your RTO hours", n => editHours(r.unit, suggestHours(n)), true)
+              <td className={num}>{editable && e ? <RtoHoursSelect label={`${r.unit.code} Your RTO hours`} value={e.slitHours} onValue={n => editHours(r.unit, suggestHours(n))} />
                 : h ? <span className={h.confirmed ? "font-semibold" : "italic text-foreground-500"} title={h.confirmed ? "Accepted" : "Suggested, not accepted yet"}>{h.slitHours}</span> : "—"}</td>
               {HOUR_PARTS.map(([key, label]) => <td key={key} className={num}>{editable && e ? input(e[key], label.replace(/ hrs$/i, ""), n => editPart(r.unit, key, n)) : h ? h[key] : "—"}</td>)}
               <td className={num + (wrong ? " font-semibold text-red-700" : " text-foreground-700")}>{wrong && e ? (e.slitHours <= 0 ? "Enter hours" : `${e.theoryHours + e.practicalHours + e.assessmentHours} of ${e.slitHours}`) : e && e.slitHours ? weeksForHours(e.slitHours) : "—"}</td>

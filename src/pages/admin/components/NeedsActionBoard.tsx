@@ -1,3 +1,5 @@
+import { institutionToday } from "@/lib/timeZone";
+import { addMonths, scopeDay, scopeState } from "@/pages/admin/lib/courseScope";
 import { useEffect, useState } from "react";
 import { useDataVersion } from "@/lib/liveData";
 import LoadingState from "@/components/ui/LoadingState";
@@ -8,11 +10,24 @@ import { QUALIFICATION_WORKSPACE_ROUTE } from "@/lib/qualification";
 
 type Item = { id: string; title: string; detail: string; at?: string | null; to: string };
 type Area = { count: number; items: Item[]; isCeo?: boolean };
+type ScopeRow = { id: string; code: string; name: string; tga_scope_end_date: string | null; tga_on_scope: boolean | null };
+// SCOPE-END: six months from today (institution time zone); the courses ending by then, ended ones first
+const sixMonths = () => addMonths(institutionToday(), 6);
+const scopeArea = (rows: ScopeRow[]): Area => {
+  const items = rows.map((c) => { const ended = scopeState({ endDate: c.tga_scope_end_date, onScope: c.tga_on_scope }) === "ended";
+    return { id: c.id, title: `${c.code} · ${c.name}`, detail: ended ? "Scope ended: hidden from the website and the enrolment form" : `On scope until ${scopeDay(c.tga_scope_end_date)}`,
+      at: null, to: `/admin/lms/courses?course=${encodeURIComponent(c.id)}`, ended }; }).sort((a, b) => Number(b.ended) - Number(a.ended));
+  return { count: items.length, items: items.map(({ ended: _e, ...i }) => { void _e; return i; }) as Item[] };
+};
 type Today = Record<string, Area>;
 
 const AREAS: { key: string; label: string; icon: string; to: string; tone: string; empty: string }[] = [
   // PLAN-CEO-CHANGES (owner 2026-12-18): payment plan changes waiting for the CEO (shown to the CEO only)
   { key: "planChangesCeo", label: "Payment plan changes awaiting your approval", icon: "ri-shield-check-line", to: "/admin/finance/payments", tone: "text-amber-700 bg-amber-50", empty: "No plan change waits for you." },
+  // SCOPE-END (owner 2026-12-18): courses whose RTO scope ends within 6 months (or has ended)
+  { key: "scopeEnding", label: "Courses near their scope end", icon: "ri-calendar-close-line", to: "/admin/lms/courses", tone: "text-red-700 bg-red-50", empty: "No course is near its scope end." },
+  // HOURS-CHOICES (owner 2026-12-18): units whose hours are not 20, 40, 60, 80, 100 or 120
+  { key: "hoursToFix", label: "Unit hours to fix", icon: "ri-time-line", to: "/admin/lms/courses", tone: "text-amber-700 bg-amber-50", empty: "Every unit's hours are 20 to 120." },
   { key: "references", label: "Agent applications to review", icon: "ri-shield-check-line", to: "/admin/businesses?status=Onboarding", tone: "text-amber-700 bg-amber-50", empty: "No agent application is ready for review." },
   { key: "applications", label: "Applications to review", icon: "ri-file-list-3-line", to: "/admin/applications", tone: "text-primary-700 bg-primary-50", empty: "No applications waiting." },
   { key: "documents", label: "Documents to check", icon: "ri-file-search-line", to: "/admin/applications", tone: "text-primary-700 bg-primary-50", empty: "No documents waiting." },
@@ -43,13 +58,16 @@ export default function NeedsActionBoard() {
   const dataVersion = useDataVersion();
   useEffect(() => {
     let live = true;
-    Promise.all([supabase.rpc("admin_today"), supabase.rpc("lms_batches_without_classes"), supabase.rpc("qualification_tasks_open"), supabase.rpc("qualification_consistency"), supabase.rpc("payment_plan_changes_ceo")]).then(([today, extra, tasks, outOfStep, ceo]) => {
+    Promise.all([supabase.rpc("admin_today"), supabase.rpc("lms_batches_without_classes"), supabase.rpc("qualification_tasks_open"), supabase.rpc("qualification_consistency"), supabase.rpc("payment_plan_changes_ceo"), supabase.rpc("course_units_hours_to_fix"),
+      supabase.from("cms_courses").select("id,code,name,tga_scope_end_date,tga_on_scope").or(`tga_on_scope.eq.false,tga_scope_end_date.lte.${sixMonths()}`)]).then(([today, extra, tasks, outOfStep, ceo, hours, scope]) => {
       if (!live) return;
       if (today.error) { setData(null); return; }
       setData({ ...(today.data as Today), ...(extra.error || !extra.data ? {} : { batchesWithoutClasses: extra.data as Area }),
         ...(tasks.error || !tasks.data ? {} : { qualificationTasks: tasks.data as Area }),
         ...(outOfStep.error || !outOfStep.data ? {} : { outOfStep: outOfStep.data as Area }),
-        ...(ceo.error || !ceo.data || !(ceo.data as Area).isCeo ? {} : { planChangesCeo: ceo.data as Area }) });
+        ...(ceo.error || !ceo.data || !(ceo.data as Area).isCeo ? {} : { planChangesCeo: ceo.data as Area }),
+        ...(hours.error || !hours.data ? {} : { hoursToFix: hours.data as Area }),
+        ...(scope.error || !scope.data ? {} : { scopeEnding: scopeArea(scope.data as ScopeRow[]) }) });
     });
     return () => { live = false; };
   }, [dataVersion]);

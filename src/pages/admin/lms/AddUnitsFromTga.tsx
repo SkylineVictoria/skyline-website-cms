@@ -4,7 +4,7 @@
 import { BrandLoader } from "@/components/ui/LoadingState";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { ruleText } from "@/lib/businessRules";
-import { Button, Modal } from "@/pages/admin/components/ui";
+import { Button, ConfirmDialog, Modal } from "@/pages/admin/components/ui";
 import { invokeTga, saveRegisterSnapshot } from "@/pages/admin/lib/tga";
 import { supabase } from "@/pages/admin/lib/supabase";
 import UnitDeliveryOrder from "./UnitDeliveryOrder";
@@ -34,6 +34,13 @@ async function call<T>(body: Record<string, unknown>): Promise<T> {
 }
 
 
+// WIZARD-KEEPS (owner 2026-12-18): ticked units are kept per course for this browser tab until they are added
+const keptKey = (courseId: string) => `skyline.addUnits.${courseId}`;
+function readKept(courseId: string): string[] {
+  try { const v = JSON.parse(sessionStorage.getItem(keptKey(courseId)) ?? "[]"); return Array.isArray(v) ? v.filter((x): x is string => typeof x === "string") : []; } catch { return []; }
+}
+function writeKept(courseId: string, codes: string[]) { try { if (codes.length) sessionStorage.setItem(keptKey(courseId), JSON.stringify(codes)); else sessionStorage.removeItem(keptKey(courseId)); } catch { /* storage off: nothing kept */ } }
+
 export default function AddUnitsFromTga({ course, units, onClose, onDone, nextStep, backStep, stepLabel, later }: {
   course: RtoCourse; units: RtoUnit[]; onClose: () => void; onDone: () => void;
   /** Shown once the units are added and every packaging rule is met (a new course: "Create first intake"). */
@@ -47,12 +54,15 @@ export default function AddUnitsFromTga({ course, units, onClose, onDone, nextSt
 }) {
   const [release, setRelease] = useState<Release | null>(null);
   const [chosen, setChosen] = useState<Set<string>>(new Set());
+  // WIZARD-KEEPS (owner 2026-12-18): closing the step with ticked units not added yet asks first (nothing else here is unsaved)
+  const [leaveAsk, setLeaveAsk] = useState<(() => void) | null>(null);
   const [imported, setImported] = useState<UnitLookup[]>([]);
   const [attested, setAttested] = useState(false);
   const [filter, setFilter] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const [result, setResult] = useState<AddResult | null>(null);
+  useEffect(() => { if (release && !result) writeKept(course.id, [...chosen]); }, [chosen, course.id, release, result]);
   // Units read from training.gov.au (Pre-req button, manual elective): undefined = not asked, null = being read.
   const [lookups, setLookups] = useState<Record<string, UnitLookup | null | { error: string }>>({});
   const [manualCode, setManualCode] = useState("");
@@ -94,7 +104,11 @@ export default function AddUnitsFromTga({ course, units, onClose, onDone, nextSt
       if (!live) return;
       setRelease(data);
       // Core units are required: tick the ones not yet active on the course.
-      setChosen(new Set(data.core.filter(unit => onCourse.get(unit.code.toUpperCase())?.isActive !== true).map(unit => unit.code)));
+      const core = data.core.filter(unit => onCourse.get(unit.code.toUpperCase())?.isActive !== true).map(unit => unit.code);
+      // WIZARD-KEEPS (owner 2026-12-18): the units ticked earlier on this course (Back / Next, the step closed and opened again) come back
+      const known = new Set([...data.core, ...data.electives].map(unit => unit.code));
+      const kept = readKept(course.id).filter(code => known.has(code) && onCourse.get(code.toUpperCase())?.isActive !== true);
+      setChosen(new Set([...core, ...kept]));
     }).catch(e => { if (live) setError(e instanceof Error ? e.message : "Could not read the qualification."); });
     return () => { live = false; };
   }, [course.code, course.id, onCourse]);
@@ -294,6 +308,7 @@ export default function AddUnitsFromTga({ course, units, onClose, onDone, nextSt
       // (Not when the order could not be kept: the result screen shows why, with the next step's button.)
       if (nextStep && out.rulesComplete !== false && !orderLater) { nextStep.onClick(); return; }
       setResult(out);
+      writeKept(course.id, []);
     } catch (e) { setError(e instanceof Error ? e.message : "The units could not be added."); }
     finally { setBusy(false); }
   }
@@ -436,7 +451,12 @@ export default function AddUnitsFromTga({ course, units, onClose, onDone, nextSt
     </div>;
   };
 
-  return <Modal open busy={busy && "Saving the units…"} keepOpen={!!stepLabel} closable={!busy} title={`${stepLabel ? stepLabel + " · " : ""}Add units · ${course.code}`} width="max-w-4xl" onClose={() => { if (busy) return; if (stepLabel && later) later(); else onClose(); }}
+  const unsaved = chosen.size > 0 && !result;
+  const leave = (go: () => void) => { if (busy) return; if (unsaved) setLeaveAsk(() => go); else go(); };
+  return <><ConfirmDialog open={!!leaveAsk} title="Leave without adding the units?" confirmLabel="Leave without adding"
+    message={`${chosen.size} ticked unit${chosen.size === 1 ? " is" : "s are"} not added to the course yet. Leave anyway? They stay ticked for when you come back; the units already on the course stay.`}
+    onConfirm={() => { const go = leaveAsk; setLeaveAsk(null); go?.(); }} onCancel={() => setLeaveAsk(null)} />
+  <Modal open busy={busy && "Saving the units…"} keepOpen={!!stepLabel} closable={!busy} title={`${stepLabel ? stepLabel + " · " : ""}Add units · ${course.code}`} width="max-w-4xl" onClose={() => leave(() => { if (stepLabel && later) later(); else onClose(); })}
     footer={result ? <div className="flex justify-end gap-2">{backStep ? <Button variant="outline" icon="ri-arrow-left-line" onClick={backStep.onClick}>{backStep.label}</Button> : null}{later ? <Button variant="outline" icon="ri-time-line" onClick={later}>Save and finish later</Button> : null}{nextStep && result.rulesComplete !== false
         ? <Button icon="ri-calendar-event-line" onClick={nextStep.onClick}>{nextStep.label}</Button>
         : stepLabel ? <Button variant="outline" onClick={() => setResult(null)}>Choose more units</Button> : <Button onClick={onClose}>Close</Button>}</div>
@@ -445,7 +465,7 @@ export default function AddUnitsFromTga({ course, units, onClose, onDone, nextSt
           {whyGrey ? <span className="ml-2 font-semibold text-amber-800">{whyGrey}</span> : null}</span>
         {/* WIZARD-CANCEL (owner 2026-12-08): Cancel in the course wizard too; the bar at the top of the page opens the step again. */}
         <div className="flex flex-wrap gap-2">{backStep ? <Button variant="outline" icon="ri-arrow-left-line" disabled={busy} onClick={backStep.onClick}>{backStep.label}</Button> : null}
-          <Button variant="outline" disabled={busy} onClick={onClose}>Cancel</Button>
+          <Button variant="outline" disabled={busy} onClick={() => leave(onClose)}>Cancel</Button>
           {later ? <Button variant="outline" icon="ri-time-line" disabled={busy} onClick={later}>Save and finish later</Button> : null}
           {/* Back here from a later step with the units already added: go on without changes. */}
           {/* NO-SKIP-ELECTIVES (owner 2026-12-13: "prereqs will be always there how did it get missed"): this button let a course with only
@@ -558,7 +578,7 @@ export default function AddUnitsFromTga({ course, units, onClose, onDone, nextSt
       {release.packagingRules ? <details><summary className="cursor-pointer text-xs font-semibold uppercase tracking-wide text-foreground-500">Official packaging rules</summary>
         <p className="mt-2 max-h-60 overflow-auto whitespace-pre-line text-sm">{release.packagingRules}</p></details> : null}
     </div> : null}
-  </Modal>;
+  </Modal></>;
 }
 
 /** Prerequisite text of a looked-up unit with the units still missing from the selection. */

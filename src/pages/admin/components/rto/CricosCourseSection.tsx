@@ -1,6 +1,7 @@
 // CRICOS register details of a course: fetch by CRICOS course code, review and edit every field, save explicitly.
 // Read-only mode shows the same sections. Training.gov.au data (units, packaging rules) is a separate panel.
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
+import { useDataVersion } from "@/lib/liveData";
 import { Button, Card, Modal, TextInput, Toggle } from "@/pages/admin/components/ui";
 import { supabase } from "@/pages/admin/lib/supabase";
 import {
@@ -83,8 +84,8 @@ export default function CricosCourseSection({ courseId, readOnly = false, onSave
   // CRICOS-AFTER-TGA (owner 2026-12-15: "this is also grayed out"): with no CRICOS course code typed, "Find on CRICOS" looks the course up
   // on the register by the Settings provider code and the course's qualification code (VET national code), then fetches it as before.
   // rule-policy: technical cricos-after-tga 2026-12-15 owner (CRICOS-AFTER-TGA): register lookup by provider + qualification code; no configurable value.
-  async function findCricos() {
-    if (!courseId) return;
+  async function findCricos(): Promise<boolean> {
+    if (!courseId) return false;
     setLookupError(""); setNotice(""); setFetching(true);
     let found = "";
     try {
@@ -93,17 +94,17 @@ export default function CricosCourseSection({ courseId, readOnly = false, onSave
       // CRICOS-SITE: read from the CRICOS register itself by provider + qualification code
       const lookup = await lookupCricosByQualification(provider, vet, data?.name);
       found = String(lookup.fields.cricos_course_code ?? "");
-      if (!found) { setLookupError(`${vet || "This course"} has no CRICOS course code on the register.`); return; }
+      if (!found) { setLookupError(`${vet || "This course"} has no CRICOS course code on the register.`); return true; }
       setCode(found); setField(CODE_FIELD.key, found);
-    } catch (e) { setLookupError(e instanceof Error ? `${e.message} If it has a CRICOS course code, type it and fetch.` : "The CRICOS register could not be read."); }
+    } catch (e) { setLookupError(e instanceof Error ? `${e.message} If it has a CRICOS course code, type it and fetch.` : "The CRICOS register could not be read."); return false; }
     finally { setFetching(false); }
-    if (found) await fetchCricos(found);
+    return found ? fetchCricos(found) : true;
   }
 
-  async function fetchCricos(given?: string) {
+  async function fetchCricos(given?: string): Promise<boolean> {
     const wanted = (given ?? code).trim().toUpperCase();
     setCode(wanted); setLookupError(""); setNotice("");
-    if (!CODE_PATTERN.test(wanted)) { setLookupError("A CRICOS course code is six digits and a letter, e.g. 112739C."); return; }
+    if (!CODE_PATTERN.test(wanted)) { setLookupError("A CRICOS course code is six digits and a letter, e.g. 112739C."); return false; }
     setFetching(true);
     try {
       const lookup = await lookupCricos(wanted);
@@ -111,20 +112,48 @@ export default function CricosCourseSection({ courseId, readOnly = false, onSave
       if (!hasData(record)) {
         // First fetch: fill the form. Nothing is saved until Save.
         setRecord({ fields: { ...emptyFields(), ...lookup.fields }, locations: lookup.locations, snapshot: lookup.snapshot, fetchedAt: lookup.fetched_at, edited: [] });
-        return;
+        return true;
       }
       const rows = diffWithLookup(record.fields, record.locations, [...edited], lookup);
       if (!rows.length) {
         setRecord(r => ({ ...r, snapshot: lookup.snapshot, fetchedAt: lookup.fetched_at }));
         setNotice("Everything already matches the CRICOS register. Save to record this fetch.");
-        return;
+        return true;
       }
       setReview({ lookup, rows, take: Object.fromEntries(rows.map(row => [row.key, !row.edited])) });
+      return true;
     } catch (e) {
       // The form keeps whatever it had (e.g. 999999Z is not on the register).
       setLookupError(e instanceof Error ? e.message : "The CRICOS register could not be read.");
+      return false;
     } finally { setFetching(false); }
   }
+
+  // CRICOS-AUTO (owner 2026-12-18): the register is checked by itself when the course opens with a qualification code, and again when the
+  // qualification code or the CRICOS provider code (Settings) changes; "Checked CRICOS · time" shows the last check, Retry when it failed.
+  // Nothing is saved by the check: a first fetch fills the form, a difference opens the review as with the button.
+  // rule-policy: technical cricos-auto 2026-12-18 owner (CRICOS-AUTO): automatic register read; no configurable value.
+  const [autoCheck, setAutoCheck] = useState<{ at: Date | null; failed: boolean; running: boolean }>({ at: null, failed: false, running: false });
+  const autoKey = useRef("");
+  const dataVersion = useDataVersion();
+  const runCheck = async () => {
+    setAutoCheck(c => ({ ...c, running: true }));
+    const ok = await (code.trim() ? fetchCricos(code) : findCricos());
+    setAutoCheck({ at: new Date(), failed: !ok, running: false });
+  };
+  useEffect(() => {
+    if (readOnly || !courseId || loading) return;
+    let live = true;
+    void Promise.all([supabase.from("cms_courses").select("code").eq("id", courseId).maybeSingle<{ code: string | null }>(), siteProviderCode().catch(() => "")]).then(([{ data }, provider]) => {
+      const vet = (data?.code ?? "").trim().toUpperCase();
+      const key = `${courseId}|${vet}|${provider}`;
+      if (!live || !vet || key === autoKey.current) return;
+      autoKey.current = key;
+      void runCheck();
+    });
+    return () => { live = false; };
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- runs on open and when the codes change, never on each keystroke
+  }, [courseId, loading, readOnly, dataVersion]);
 
   function applyReview() {
     if (!review) return;
@@ -216,6 +245,10 @@ export default function CricosCourseSection({ courseId, readOnly = false, onSave
           onClick={() => void (code.trim() ? fetchCricos() : findCricos())}>
           {fetching ? "Fetching…" : code.trim() ? "Fetch from CRICOS" : "Find on CRICOS"}</Button>
       </div>}
+    {!readOnly && courseId && (autoCheck.at || autoCheck.running) ? <p className={`mt-2 flex items-center gap-2 text-xs ${autoCheck.failed ? "text-red-700" : "text-foreground-500"}`} role="status" data-testid="cricos-auto-check">
+      {autoCheck.running ? <><i className="ri-loader-4-line animate-spin" aria-hidden="true" />Checking CRICOS…</>
+        : <>{autoCheck.failed ? "CRICOS check failed" : "Checked CRICOS"} · {autoCheck.at?.toLocaleTimeString("en-AU", { hour: "numeric", minute: "2-digit" })}
+          {autoCheck.failed ? <button type="button" className="font-semibold text-primary-700 hover:underline disabled:opacity-40" disabled={busy} onClick={() => void runCheck()}>Retry</button> : null}</>}</p> : null}
     {lookupError ? <p role="alert" className="mt-2 text-sm text-red-700">{lookupError}</p> : null}
     {warnings.length ? <ul className="mt-2 space-y-1 rounded-lg border border-amber-200 bg-amber-50 p-3 text-sm text-amber-800">{warnings.map(w => <li key={w}>⚠ {w}</li>)}</ul> : null}
     {error ? <p role="alert" className="mt-2 rounded-lg border border-red-200 bg-red-50 p-3 text-sm text-red-700">{error}</p> : null}

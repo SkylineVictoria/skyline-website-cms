@@ -6,6 +6,7 @@ import { useEffect, useMemo, useState } from "react";
 import { Button, Modal } from "@/pages/admin/components/ui";
 import { invokeTga } from "@/pages/admin/lib/tga";
 import type { RtoCourse } from "@/pages/admin/lib/rto";
+import { scopeDay, scopeState, useCourseScopes } from "@/pages/admin/lib/courseScope";
 
 interface ScopeItem { code: string; title: string; status: string; endDate: string; current: boolean }
 interface Scope { rto: string; source: string; items: ScopeItem[] }
@@ -36,6 +37,8 @@ export default function TrainingGovBulkSync({ open, courses, onClose, onDone, on
   const [running, setRunning] = useState(false);
   const [error, setError] = useState("");
   const [results, setResults] = useState<Record<string, string>>({});
+  // SCOPE-END (owner 2026-12-18): each scope read records the end dates on the courses; a course already in the CMS shows its stored date
+  const stored = useCourseScopes();
 
   useEffect(() => {
     if (!open) return;
@@ -92,7 +95,17 @@ export default function TrainingGovBulkSync({ open, courses, onClose, onDone, on
             checked={selected === item.code} onChange={() => setSelected(item.code)} /></td>
           <td className="py-2 pr-2 font-semibold">{item.code}</td>
           <td className="py-2 pr-2">{item.title}</td>
-          <td className="py-2 pr-2">{item.endDate || "—"}</td>
+          <td className="py-2 pr-2">{(() => {
+            const mine = existing ? stored[existing.id] : undefined;
+            const end = mine?.endDate ?? (item.endDate || null);
+            const ended = scopeState({ endDate: item.endDate || null, onScope: item.current }) === "ended";
+            const superseded = /superseded/i.test(item.status);
+            return <span className="space-y-0.5"><span className="block">{end ? scopeDay(end) : "—"}</span>
+              {superseded ? <span className="inline-block rounded-full bg-red-100 px-1.5 py-0.5 text-[11px] font-semibold text-red-800" data-testid="tga-scope-superseded">Superseded: off scope</span>
+                : ended ? <span className="inline-block rounded-full bg-red-100 px-1.5 py-0.5 text-[11px] font-semibold text-red-800" data-testid="tga-scope-ended">Scope ended</span>
+                : scopeState({ endDate: item.endDate || null, onScope: item.current }) === "soon" ? <span className="inline-block rounded-full bg-amber-100 px-1.5 py-0.5 text-[11px] font-semibold text-amber-900">Ends within 6 months</span> : null}
+              {existing && mine?.checkedAt ? <span className="block text-[11px] text-foreground-500">stored on the course</span> : null}</span>;
+          })()}</td>
           <td className="py-2">{results[item.code] ?? (existing ? <span className="text-emerald-700">Already in the CMS</span> : <span className="text-foreground-600">Create a draft course</span>)}
 </td>
         </tr>)}</tbody>

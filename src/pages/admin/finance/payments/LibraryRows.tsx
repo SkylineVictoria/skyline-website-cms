@@ -21,17 +21,19 @@ function courseEndText(p: Preview): string {
 }
 
 export function LibraryRowsSection({ preview, error, start, onStart, rows, onRows, readOnly, custom, basis, amount, onAmount, count, onCount, onCalculate,
-  dateChange, newRow, commission }: {
+  dateChange, newRow, commission, noDates = false }: {
   preview: Preview | null; error: string; start: string; onStart: (v: string) => void; rows: PlanRow[]; onRows: (rows: PlanRow[]) => void; readOnly: boolean;
   custom: boolean; basis: CalcBasis; amount: string; onAmount: (v: string) => void; count: string; onCount: (v: string) => void; onCalculate: (b: CalcBasis) => void;
   dateChange: (row: PlanRow, date: string) => PlanRow; newRow: (last: PlanRow | undefined) => PlanRow;
   /** COMMISSION-IN-PLANS: the plan's Commission eligible switch, shown with the instalments it applies to. */
   commission?: boolean;
+  /** PLAN-NO-DATES (owner 2026-12-18): a course's payment plan shows its instalments only (number, amount, total): no issue or due dates. */
+  noDates?: boolean;
 }) {
   // the sum and the row problems are shown under the table (checked as you type); the other errors here
   const errors = (preview?.errors ?? []).filter((x) => x !== preview?.sumMessage && !ROW_NOTES.includes(x));
   const current = start || preview?.startDate || "";
-  return <Section title="Instalments" actions={<div className="flex flex-wrap items-center gap-3 text-xs text-foreground-600">
+  return <Section title="Instalments" actions={noDates ? undefined : <div className="flex flex-wrap items-center gap-3 text-xs text-foreground-600">
     {preview?.intakes?.length ? <label className="flex items-center gap-2">Try an intake
       <SearchableSelect className="rounded-md border border-background-300 bg-background-50 px-2 py-1 text-xs" value={preview.intakes.some((i) => i.startDate === current) ? current : ""}
         onChange={(e) => { if (e.target.value) onStart(e.target.value); }} data-testid="library-preview-intake">
@@ -46,13 +48,14 @@ export function LibraryRowsSection({ preview, error, start, onStart, rows, onRow
       {preview?.warnings.length ? <ul className="list-disc space-y-0.5 rounded border border-amber-300 bg-amber-50 py-2 pl-7 pr-3 text-sm text-amber-900" data-testid="library-preview-warnings">{preview.warnings.map((x) => <li key={x}>{x}</li>)}</ul> : null}
       <PlanCalcBar basis={basis} custom={custom} amount={amount} onAmount={onAmount} count={count} onCount={onCount} onCalculate={onCalculate} readOnly={readOnly}
         calculatedCount={rows.length || null} summary={scheduleSummary(rows)} roundTo={preview?.roundTo} />
-      {preview ? <p className="text-sm text-foreground-700">{rows.length} instalment{rows.length === 1 ? "" : "s"} · first due {day(rows[0]?.dueDate ?? preview.startDate)} (sample course start {day(start || preview.startDate)})
+      {preview && noDates ? <p className="text-sm text-foreground-700" data-testid="library-preview-count">{rows.length} instalment{rows.length === 1 ? "" : "s"} · total {centsToDollars(preview.totalCents ?? 0)} · the dates are set when the plan is attached to a student (the first instalment is due on the student's start date).</p>
+        : preview ? <p className="text-sm text-foreground-700">{rows.length} instalment{rows.length === 1 ? "" : "s"} · first due {day(rows[0]?.dueDate ?? preview.startDate)} (sample course start {day(start || preview.startDate)})
         {courseEndText(preview)}</p> : null}
       {commission !== undefined ? <p className={`text-sm ${commission ? "text-emerald-800" : "text-foreground-600"}`} data-testid="library-preview-commission">
         Commission eligible: <strong>{commission ? "Yes" : "No"}</strong> · {commission ? "agency commission is earned on every instalment" : "no agency commission on these instalments"} (each student's plan copies this; an instalment can be changed later with the CEO's approval).</p> : null}
       {!preview && !rows.length ? <p className="text-sm text-foreground-500">Fill in the plan to see its instalments.</p>
-        : <PlanRowsEditor rows={rows} onChange={onRows} totalCents={preview?.totalCents ?? null} checks={{ courseStart: start || preview?.startDate || null, startCheck: "all" }}
-          differenceBlocks issue="show" readOnly={readOnly} newRow={newRow} dateChange={dateChange} testId="library-rows" />}
+        : <PlanRowsEditor rows={rows} onChange={onRows} totalCents={preview?.totalCents ?? null} checks={noDates ? {} : { courseStart: start || preview?.startDate || null, startCheck: "all" }}
+          differenceBlocks issue={noDates ? "none" : "show"} dates={!noDates} readOnly={readOnly} newRow={newRow} dateChange={dateChange} testId="library-rows" />}
     </div>
   </Section>;
 }

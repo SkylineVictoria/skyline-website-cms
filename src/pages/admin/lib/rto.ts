@@ -330,11 +330,17 @@ export type HoursSplit = { slitHours: number; theoryHours: number; practicalHour
 // suggested for a unit are its nominal hours rounded to the nearest 20 (a tie goes up: 30 -> 40), at least 20; no nominal hours -> 20.
 // rule-policy: technical nominal-to-20s 2026-12-12 owner (NOMINAL-TO-20S): suggested RTO hours step and minimum; no configurable value.
 const RTO_HOURS_STEP = 20;
+/** HOURS-CHOICES (owner 2026-12-18): the only nominal hours (Your RTO hours) a unit can have; the database refuses others with this message. */
+// rule-policy: technical hours-choices 2026-12-18 owner (HOURS-CHOICES): fixed choices, also enforced by the database; no configurable value.
+export const RTO_HOURS_CHOICES = [20, 40, 60, 80, 100, 120] as const;
+export const RTO_HOURS_MESSAGE = "Nominal hours must be 20, 40, 60, 80, 100 or 120.";
+export const rtoHoursAllowed = (hours: number) => (RTO_HOURS_CHOICES as readonly number[]).includes(hours);
 export function defaultRtoHours(nominalHours: number | null | undefined): number {
   const n = Number(nominalHours);
   // rule-policy: technical nominal-to-20s 2026-12-12 owner (NOMINAL-TO-20S): RTO hours from nominal hours rounded to the nearest 20, 20 when none; no configurable value.
   if (nominalHours === null || nominalHours === undefined || !Number.isFinite(n) || n <= 0) return RTO_HOURS_STEP;
-  return Math.max(RTO_HOURS_STEP, Math.floor(n / RTO_HOURS_STEP + 0.5) * RTO_HOURS_STEP);
+  // HOURS-CHOICES: the suggestion never goes above 120 (the highest choice)
+  return Math.min(RTO_HOURS_CHOICES[RTO_HOURS_CHOICES.length - 1], Math.max(RTO_HOURS_STEP, Math.floor(n / RTO_HOURS_STEP + 0.5) * RTO_HOURS_STEP));
 }
 export function suggestHours(slitHours: number): HoursSplit {
   const total = Math.max(0, Math.round(slitHours));

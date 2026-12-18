@@ -1,3 +1,4 @@
+import CourseScopeStatus from "@/pages/admin/components/rto/CourseScopeStatus";
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import DraftStatus from "@/pages/admin/components/DraftStatus";
 import { useDraft } from "@/pages/admin/lib/useDraft";
@@ -147,6 +148,8 @@ export default function CourseEditorPage() {
             <StatusBadge status={draft.status} />
             <DraftStatus draft={draftApi} />
           </div>
+          {/* SCOPE-END (owner 2026-12-18): the course's scope end date from Training.gov.au; the red banner once it has ended */}
+          <CourseScopeStatus courseId={draft.id} className="mt-2" />
         </div>
         <div className="flex flex-wrap items-center gap-2">
           <WorkflowActions

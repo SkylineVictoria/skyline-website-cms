@@ -22,6 +22,9 @@ export interface PlanRowsEditorProps {
   differenceBlocks?: boolean;
   /** "edit": the invoice date is edited (student draft); "show": shown only (library); "none": not shown. */
   issue?: "edit" | "show" | "none";
+  /** PLAN-NO-DATES (owner 2026-12-18): false = a course's payment plan: instalments only (number and amount); the dates are worked out when it is
+   *  attached to a student (the first due on the student's start date). */
+  dates?: boolean;
   /** Student plans: a row can be waived (excluded with a reason) instead of $0. */
   waive?: boolean;
   /** Selection checkboxes (split / combine). */
@@ -35,7 +38,7 @@ export interface PlanRowsEditorProps {
 }
 
 export default function PlanRowsEditor({ rows, onChange, totalCents, totalLabel = "Tuition", checks, differenceBlocks = true, issue = "none", waive = false,
-  selectable = false, readOnly = false, newRow, dateChange, testId = "plan-rows-editor" }: PlanRowsEditorProps) {
+  selectable = false, readOnly = false, newRow, dateChange, testId = "plan-rows-editor", dates = true }: PlanRowsEditorProps) {
   const [waiving, setWaiving] = useState<PlanRow | null>(null); const [waiveReason, setWaiveReason] = useState("");
   const reorder = usePointerReorder((from, to) => onChange(moveAmount(rows, from, to)));
   const a = assessRows(rows, totalCents, { ...checks, waive, differenceBlocks });
@@ -46,18 +49,18 @@ export default function PlanRowsEditor({ rows, onChange, totalCents, totalLabel 
   const fixed = totalCents != null ? putDifference(rows, totalCents) : null;
   const selectableRows = rows.filter(movable);
   const allOn = selectableRows.length > 0 && selectableRows.every((r) => r.selected);
-  const cols = 5 + (selectable ? 1 : 0) + (issue !== "none" ? 1 : 0);
+  const cols = 4 + (dates ? 1 : 0) + (selectable ? 1 : 0) + (dates && issue !== "none" ? 1 : 0);
   let n = 0;
 
   return <div className="space-y-2" data-testid={testId}>
     {!readOnly ? <p className="text-xs text-foreground-600">Drag a row by its <span className="inline-flex h-5 w-4 items-center justify-center rounded border border-background-300 bg-white align-middle"><i className="ri-draggable" aria-hidden="true" /></span> handle
-      (or use the arrows) to move its amount to another instalment: the due dates stay in date order.</p> : null}
+      (or use the arrows) to move its amount to another instalment{dates ? ": the due dates stay in date order" : ""}.</p> : null}
     <div className="overflow-x-auto rounded border border-background-200"><table className="w-full text-sm">
       <thead className="bg-background-100 text-left text-xs text-foreground-600"><tr>
         {selectable ? <th className="w-8 px-2 py-1.5"><input type="checkbox" aria-label="Select all" checked={allOn} disabled={readOnly || !selectableRows.length}
           onChange={(e) => onChange(rows.map((r) => (movable(r) ? { ...r, selected: e.target.checked } : r)))} /></th> : null}
         <th className="w-9 px-2 py-1.5"><span className="sr-only">Move</span></th><th className="px-2">#</th>
-        {issue !== "none" ? <th className="px-2">Invoice issued</th> : null}<th className="px-2">Due date</th><th className="px-2">Amount</th><th className="px-2">Status</th>
+        {dates && issue !== "none" ? <th className="px-2">Invoice issued</th> : null}{dates ? <th className="px-2">Due date</th> : null}<th className="px-2">Amount</th><th className="px-2">Status</th>
       </tr></thead>
       <tbody>{rows.map((r, index) => {
         const canMove = movable(r) && !readOnly;
@@ -74,12 +77,12 @@ export default function PlanRowsEditor({ rows, onChange, totalCents, totalLabel 
               : canMove ? <span role="button" tabIndex={-1} aria-label={`Drag instalment ${n} to move its amount`} title="Hold and slide to move this amount"
                   className={REORDER_HANDLE_CLASS} data-testid="plan-row-handle" {...reorder.handle(index)}><i className="ri-draggable" aria-hidden="true" /></span> : null}</td>
             <td className="px-2 py-2 tabular-nums">{r.excluded ? "—" : n}{r.label ? <span className="block text-xs text-foreground-500">{r.label}</span> : null}</td>
-            {issue === "edit" ? <td className="px-2 py-1"><TextInput type="date" value={r.issueDate} disabled={readOnly || r.locked || r.excluded} max={r.dueDate || undefined}
+            {!dates ? null : issue === "edit" ? <td className="px-2 py-1"><TextInput type="date" value={r.issueDate} disabled={readOnly || r.locked || r.excluded} max={r.dueDate || undefined}
                 onChange={(e) => set(r.key, { issueDate: e.target.value })} className="max-w-[10.5rem]" aria-label={`Instalment ${n}: invoice issue date`} /></td>
               : issue === "show" ? <td className="px-2 py-2 whitespace-nowrap">{day(r.issueDate)}</td> : null}
-            <td className="px-2 py-1"><TextInput type="date" value={r.dueDate} disabled={readOnly || r.locked || r.excluded} onChange={(e) => setDate(r, e.target.value)}
+            {dates ? <td className="px-2 py-1"><TextInput type="date" value={r.dueDate} disabled={readOnly || r.locked || r.excluded} onChange={(e) => setDate(r, e.target.value)}
               className="max-w-[10.5rem]" aria-label={`Instalment ${n}: due date`} aria-invalid={errs.length > 0} data-testid="plan-row-date" />
-              {r.originalDue && r.dueDate && r.dueDate !== r.originalDue ? <span className="block text-xs text-foreground-500">was {day(r.originalDue)}</span> : null}</td>
+              {r.originalDue && r.dueDate && r.dueDate !== r.originalDue ? <span className="block text-xs text-foreground-500">was {day(r.originalDue)}</span> : null}</td> : null}
             <td className="px-2 py-1"><div className="relative max-w-[9rem]"><span className="pointer-events-none absolute left-2.5 top-1/2 -translate-y-1/2 text-sm text-foreground-500">$</span>
               <TextInput inputMode="decimal" value={r.excluded ? "0.00" : r.amountText} disabled={readOnly || r.locked || r.excluded} onChange={(e) => set(r.key, { amountText: e.target.value })}
                 className={`pl-6 ${rowCents(r) === null && !r.excluded ? "border-red-400" : ""}`} aria-label={`Instalment ${n}: amount`} aria-invalid={errs.length > 0} data-testid="plan-row-amount" /></div></td>

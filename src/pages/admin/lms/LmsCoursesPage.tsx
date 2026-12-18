@@ -17,6 +17,9 @@ import CourseInstalments from "@/pages/admin/finance/CourseInstalments";
 import { CourseFacts } from "@/pages/admin/components/rto/CourseSteps";
 import { supabase } from "@/pages/admin/lib/supabase";
 import { Button, DangerDialog, Modal, SidePopups } from "@/pages/admin/components/ui";
+import { WizardBarContext } from "@/pages/admin/components/sidePopups";
+import CourseSetupSteps from "./CourseSetupSteps";
+import CourseScopeStatus from "@/pages/admin/components/rto/CourseScopeStatus";
 import { invokeTga } from "@/pages/admin/lib/tga";
 import CricosCourseSection from "@/pages/admin/components/rto/CricosCourseSection";
 import TrainingGovBulkSync from "@/pages/admin/components/rto/TrainingGovBulkSync";
@@ -159,7 +162,6 @@ export default function LmsCoursesPage() {
   const [crmImport, setCrmImport] = useState(false);
   // FINISH-ASK (owner, 2026-12-01: "you can't use this course until you create the intake with the VoE and CoE master calendars and the
   // VoE and CoE batches: continue creating it or save and finish the setup later?"): the course id asked about.
-  const [finishAsk, setFinishAsk] = useState("");
   const crmAllowed = useImportAllowed();
   const [menuOpen, setMenuOpen] = useState(false);
   const [syncing, setSyncing] = useState(false);
@@ -228,8 +230,8 @@ export default function LmsCoursesPage() {
     if (opening) return;
     try {
       if (!await acquireLock(courseId)) return; // another manager's wizard session holds the course
-      // FEE-BEFORE-SETUP: without a tuition fee the setup goes back to its Fees step.
-      if (await courseHasTuitionFee(courseId) === false) { setWizard({ courseId, step: "extras" }); return; }
+      // COURSE-SETUP-ORDER (owner 2026-12-18): the calendar comes before the payment plan, so the fee no longer sends the setup back here;
+      // the tuition fee and a payment plan are needed on step 5 before Publish.
       // rule-policy: technical no-silent-go-live 2026-12-13 owner (NO-SILENT-GO-LIVE): the Unit schedule with its Finish; no configurable value.
       setWizard(schedule ? { courseId, step: "quick", review: true } : { courseId, step: "quick" });
     } catch (e) { setDetailError(e instanceof Error ? e.message : "The course could not be opened."); }
@@ -519,12 +521,18 @@ export default function LmsCoursesPage() {
   // rule-policy: technical fee-before-setup 2026-12-12 owner (FEE-BEFORE-SETUP): no calendars before a tuition fee; no configurable value.
   const setupStep: "units" | "hours" | "fees" | "master" | "classes" | "done" | null = !detail || detail.course.id !== selectedId || masterSaved === null || hasFee === null ? null
   // rule-policy: technical electives-before-hours 2026-12-10 owner (ELECTIVES-BEFORE-HOURS): the Units step stays open until the packaging rules are met; no configurable value.
-    : !units.length || electivesShort[unitKey] ? "units" : slit.some(h => !h?.confirmed) ? "hours" : !hasFee && !detail.course.isActive ? "fees" : !masterSaved ? "master" : !classesDone ? "classes" : "done";
+    // COURSE-SETUP-ORDER (owner 2026-12-18): units, hours, calendar, then the fee and payment plan, then publish.
+    : !units.length || electivesShort[unitKey] ? "units" : slit.some(h => !h?.confirmed) ? "hours" : !masterSaved ? "master" : !hasFee && !detail.course.isActive ? "fees" : !classesDone ? "classes" : "done";
   // rule-policy: technical units-before-hours 2026-12-08 owner (UNITS-BEFORE-HOURS): the units table and hours stay hidden while the setup is on the units step; no configurable value.
   const UNITS_PENDING_NOTE = "Choose the units first in Course setup · Units. The units and their hours show here once they are added.";
   const unitsPending = setupStep === "units" || (wizard?.courseId === selectedId && wizard?.step === "units");
   // rule-policy: technical course-wizard-extras 2026-12-08 owner (COURSE-WIZARD-EXTRAS): the setup steps are numbered of 4 (course, units, hours, fees / trainers / locations); no configurable value.
-  const SETUP_TEXT = { units: "Step 2 of 4 · Units", hours: "Step 3 of 4 · Hours", fees: "Step 4 of 4 · Fees (the tuition fee)", master: "CoE master calendar", classes: "Unit schedule and Finish" } as const;
+  const SETUP_TEXT = { units: "Step 2 of 6 · Units", hours: "Step 3 of 6 · Hours", master: "Step 4 of 6 · Calendar", fees: "Step 5 of 6 · Payment plan", classes: "Step 6 of 6 · Publish" } as const;
+  // COURSE-SETUP-ORDER: the step bar at the top of each setup drawer; a step is opened only once the ones before it are finished.
+  const REACHED: Record<string, number> = { units: 2, hours: 3, master: 4, fees: 5, classes: 5, done: 5 };
+  const WIZARD_AT: Record<string, number> = { units: 2, hours: 3, quick: 4, master: 4, voe: 4, extras: 5 };
+  const stepBar = (courseId: string, current: number) => <CourseSetupSteps current={current} reached={Math.max(current, setupStep ? REACHED[setupStep] ?? current : current)}
+    onGo={(n) => { if (n === 2) setTab("units"); setWizard({ courseId, step: n === 2 ? "units" : n === 3 ? "hours" : n === 4 ? "quick" : "extras", review: n === 4 && !!masterSaved }); setReloadKey(k => k + 1); }} />;
   const continueSetup = async () => {
     if (!selected || !setupStep || setupStep === "done") return;
     const courseId = selected.id;
@@ -617,17 +625,6 @@ export default function LmsCoursesPage() {
       </div> : null}
     </header>
 
-    <Modal open={!!finishAsk} title="Finish the course setup?" width="max-w-lg" onClose={() => setFinishAsk("")}
-      footer={<div className="flex flex-wrap justify-end gap-2">
-        <Button variant="outline" onClick={() => { setFinishAsk(""); setWizard(null); setTab("overview"); setReloadKey(k => k + 1); }}>Save and finish setup later</Button>
-        <Button icon="ri-arrow-right-line" onClick={() => { const id = finishAsk; setFinishAsk(""); setWizard({ courseId: id, step: "quick" }); setReloadKey(k => k + 1); }}>Continue: master calendars</Button>
-      </div>}>
-      <p className="text-sm text-foreground-800">The course and its unit hours are saved. You can't use <b>{courses.find(c => c.id === finishAsk)?.code ?? "this course"}</b> until its intakes are created, which needs:</p>
-      <ul className="mt-2 list-disc space-y-0.5 pl-6 text-sm text-foreground-800">
-        <li>CoE master calendar</li><li>VoE master calendar (its hours a week)</li><li>The unit schedule</li>
-      </ul>
-      <p className="mt-2 text-sm text-foreground-600">Continue now, or save and finish later with Continue setup on the course.</p>
-    </Modal>
     {/* // rule-policy: technical live-on-website 2026-12-08 owner (LIVE-ON-WEBSITE): the go-live box shows the public course page, a link and Pause enrolments; no configurable value. */}
     {/* // rule-policy: technical course-room-trainer 2026-12-09 owner (DEFAULT-TRAINER-ROOM): the default trainer and room are asked before the go-live box; no configurable value. */}
     {defaultsFor ? <CourseDefaultStaffDialog courseId={defaultsFor} courseCode={courses.find(c => c.id === defaultsFor)?.code ?? ""}
@@ -701,11 +698,14 @@ export default function LmsCoursesPage() {
           setWizard({ courseId, step: next });
         }).catch(() => undefined);
       }} />
+    <WizardBarContext.Provider value={<CourseSetupSteps current={1} reached={1} />}>
     <TrainingGovBulkSync open={bulkSync && canEdit} courses={courses} onClose={() => setBulkSync(false)}
       onDone={() => { setReloadKey(k => k + 1); void load(selectedId || undefined); }}
       onAddUnits={courseId => { setBulkSync(false); reloadAfterAdd(courseId, "units"); }} />
+    </WizardBarContext.Provider>
+    <WizardBarContext.Provider value={wizard && WIZARD_AT[wizard.step] ? stepBar(wizard.courseId, WIZARD_AT[wizard.step]) : null}>
     {wizard?.step === "units" && !wizard.hidden && canEdit && detail?.course.id === wizard.courseId
-      ? <AddUnitsFromTga course={detail.course} units={detail.units} stepLabel="Step 2 of 4 · Units" later={saveLater}
+      ? <AddUnitsFromTga course={detail.course} units={detail.units} stepLabel="Step 2 of 6 · Units" later={saveLater}
         // The course reloads when the popup closes: reloading earlier would close it before its result and next step show.
         // Closing keeps the wizard: the bar at the top of the page opens the step again.
         onClose={() => { setWizard(w => (w ? { ...w, hidden: true } : w)); setReloadKey(k => k + 1); }} onDone={() => undefined}
@@ -715,24 +715,25 @@ export default function LmsCoursesPage() {
         backStep={{ label: "Back: course details", onClick: () => { setWizard(w => (w ? { ...w, hidden: true } : w)); setTab("overview"); setEditing(true); setReloadKey(k => k + 1); } }} /> : null}
     {wizard?.step === "hours" && !wizard.hidden && canEdit && selected?.id === wizard.courseId
       // rule-policy: technical save-later 2026-12-02 owner (SAVE-LATER): each setup screen can be saved and finished later; fixed, no configurable value.
-      ? <UnitHoursEditor course={selected} stepLabel="Step 3 of 4 · Hours" later={saveLater} onClose={() => { setWizard(w => (w ? { ...w, hidden: true } : w)); setReloadKey(k => k + 1); }} onSaved={() => undefined}
+      ? <UnitHoursEditor course={selected} stepLabel="Step 3 of 6 · Hours" later={saveLater} onClose={() => { setWizard(w => (w ? { ...w, hidden: true } : w)); setReloadKey(k => k + 1); }} onSaved={() => undefined}
         // The wizard ends here (owner, 2026-11-21: "the course is finished after step 3"). The CoE and VoE master calendars and
         // the weekly classes follow from the course page (Continue setup and the calendar tabs).
         // FINISH-ASK (owner, 2026-12-01): finishing asks whether to go on to the calendars and batches now or later.
         // COURSE-WIZARD-EXTRAS (owner 2026-12-08): fees and payments come after the hours, then Finish (RESOURCES-FOLLOW-STUDENTS: no trainers or rooms).
-        nextStep={{ label: "Next: fees and payments", onClick: () => { setWizard({ courseId: wizard.courseId, step: "extras" }); setReloadKey(k => k + 1); } }}
+        // COURSE-SETUP-ORDER (owner 2026-12-18): the calendar comes next, then the payment plan.
+        nextStep={{ label: "Next: calendar", onClick: () => { setWizard({ courseId: wizard.courseId, step: "quick", review: !!masterSaved }); setReloadKey(k => k + 1); } }}
         backStep={{ label: "Back: units", onClick: () => { setWizard({ courseId: wizard.courseId, step: "units" }); setTab("units"); setReloadKey(k => k + 1); } }} /> : null}
     {wizard?.step === "extras" && !wizard.hidden && canEdit && selected?.id === wizard.courseId
       // rule-policy: technical course-wizard-extras 2026-12-08 owner (COURSE-WIZARD-EXTRAS): step 4 of 4 shows fees and payments; no configurable value.
-      ? <CourseExtrasStep courseId={wizard.courseId} courseCode={selected.code} stepLabel="Step 4 of 4" later={saveLater}
+      ? <CourseExtrasStep courseId={wizard.courseId} courseCode={selected.code} stepLabel="Step 5 of 6 · Payment plan" later={saveLater}
         onClose={() => { setWizard(w => (w ? { ...w, hidden: true } : w)); setReloadKey(k => k + 1); }}
         // rule-policy: technical course-wizard-extras 2026-12-08 owner (COURSE-WIZARD-EXTRAS): Back from step 4 returns to the hours step; no configurable value.
-        onBack={() => { setWizard({ courseId: wizard.courseId, step: "hours" }); setReloadKey(k => k + 1); }}
-        onFinish={() => setFinishAsk(wizard.courseId)} /> : null}
+        // COURSE-SETUP-ORDER: Back returns to the calendar (its unit schedule); Publish makes the course live (step 6).
+        onBack={() => { setWizard({ courseId: wizard.courseId, step: "quick", review: true }); setReloadKey(k => k + 1); }}
+        onFinish={() => { setReloadKey(k => k + 1); void finishFromWeekly(wizard.courseId); }} /> : null}
     {wizard?.step === "quick" && canEdit && selected?.id === wizard.courseId
-      ? <QuickCalendarsSetup course={selected} stepLabel="Course setup" clashes={clashNote?.courseId === wizard.courseId ? clashNote.lines : []} later={saveLater} picked={quickPick[wizard.courseId]} onPick={(s, c) => rememberPick(wizard.courseId, s, c)}
+      ? <QuickCalendarsSetup course={selected} stepLabel="Step 4 of 6 · Calendar" clashes={clashNote?.courseId === wizard.courseId ? clashNote.lines : []} later={saveLater} picked={quickPick[wizard.courseId]} onPick={(s, c) => rememberPick(wizard.courseId, s, c)}
         onClose={() => { setWizard(null); setReloadKey(k => k + 1); }}
-        onDetailed={(start, cycles) => { setTab("master"); setWizard({ courseId: wizard.courseId, step: "master", startDate: start || undefined, cycles }); }}
         // rule-policy: technical wizard-steps Back from the master calendars screen returns to the unit hours step of the course setup wizard.
         backStep={{ label: "Back: hours", onClick: () => { setWizard({ courseId: wizard.courseId, step: "hours" }); setReloadKey(k => k + 1); } }}
         // BATCHES-AFTER-CALENDARS (owner, 2026-12-01: "once the calendars are created we must select the batches; no need to create the calendars again").
@@ -742,7 +743,8 @@ export default function LmsCoursesPage() {
         startOnSchedule={!!wizard.review}
         onChangeCalendar={(cal) => { if (cal === "voe") { setTab("voe"); setWizard({ courseId: wizard.courseId, step: "voe", review: true }); }
           else { setTab("master"); setWizard({ courseId: wizard.courseId, step: "master", review: true }); } }}
-        onDone={() => { setReloadKey(k => k + 1); void finishFromWeekly(wizard.courseId); }} /> : null}
+        // COURSE-SETUP-ORDER: the calendar's Next goes on to the payment plan (step 5); Publish is there.
+        onDone={() => { setReloadKey(k => k + 1); setWizard({ courseId: wizard.courseId, step: "extras" }); }} /> : null}
     {wizard?.step === "master" && !wizard.hidden && canEdit && selected?.id === wizard.courseId
       ? <StartDateBreaksEditor course={selected} stepLabel="Course setup" later={saveLater} review={!!wizard.review} initialStart={wizard.startDate ?? (quickPick[wizard.courseId]?.start || undefined)} initialCycles={wizard.cycles ?? quickPick[wizard.courseId]?.cycles}
         onStudyLoad={load => setWizardLoad({ courseId: selected.id, load })} registeredWeeks={registeredWeeks(selected.duration)}
@@ -767,6 +769,7 @@ export default function LmsCoursesPage() {
         nextStep={wizard.review ? { label: "Save and next: unit schedule", onClick: () => { setReloadKey(k => k + 1); setWizard({ courseId: wizard.courseId, step: "quick", review: true }); } }
           // WEEKLY-HOURS-ONLY (owner 2026-12-12): no PreReq master calendars and no weekly timetables; next is the unit schedule and Finish.
           : { label: "Save and next: unit schedule", onClick: () => { setReloadKey(k => k + 1); setWizard({ courseId: wizard.courseId, step: "quick" }); } }} /> : null}
+    </WizardBarContext.Provider>
     {selected ? <DangerDialog open={deleteOpen} title={`Delete ${selected.code} and everything in it?`} intro={`${selected.name}. Students and applications stay; they lose this course.`} busy={saving || deletePreview === null} error={deleteError}
       items={deletePreview === null ? ["Checking what is in this course…"] : [
         ...(deleteGuard?.needsCode ? [`This course has ${[[deleteGuard.feeLines, "fee line"], [deleteGuard.intakes, "intake"], [deleteGuard.applications, "application"]]
@@ -885,6 +888,8 @@ export default function LmsCoursesPage() {
                 // rule-policy: technical course-room-trainer 2026-12-09 owner (COURSE-STAFF-LINK): the link opens the setup on its last screen (trainer and room); no configurable value.
                 onOpenSetup={canEdit ? () => { const id = selected.id; void acquireLock(id).then(ok => { if (ok) { setTab("overview"); setWizard({ courseId: id, step: "quick", review: true }); } }).catch(() => undefined); } : undefined}
                 onPickStaff={canEdit ? () => setDefaultsFor(selected.id) : undefined} />
+              {/* SCOPE-END (owner 2026-12-18): on scope until …, amber within 6 months, red once ended */}
+              <CourseScopeStatus courseId={selected.id} className="mt-2" />
             </div>
             {canEdit ? <div className="relative flex shrink-0 items-center gap-2">
               {editing ? <span className="text-xs text-foreground-500" role="status">{saving ? "Saving…" : savedAt ? "Saved " + savedAt : "Changes save automatically"}</span> : null}

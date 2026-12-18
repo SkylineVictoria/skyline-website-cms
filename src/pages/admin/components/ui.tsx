@@ -2,7 +2,7 @@ import { useOverlayRoot } from "@/router/recordDrawerCore";
 import { holdPullToRefresh } from "@/lib/pullToRefresh";
 import LoadingState, { BrandLoader, type LoadingVariant } from "@/components/ui/LoadingState";
 import { Toast, ToastAction, ToastContext, useToast } from "./toastContext";
-import { ModalSideContext } from "./sidePopups";
+import { ModalSideContext, WizardBarContext } from "./sidePopups";
 import {
   createContext,
   useCallback,
@@ -413,6 +413,7 @@ export function Modal({
   busy?: string | boolean;
 }) {
   const overlayRoot = useOverlayRoot();
+  const wizardBar = useContext(WizardBarContext);
   // ALL-DRAWERS (owner 2026-12-10: "drawers plz no popups"): every Modal of the app slides in from the right as a drawer; the centred
   // dialog is gone (a SidePopups block still marks screens shown inside one, see useSidePopups).
   // rule-policy: technical all-drawers 2026-12-10 owner (ALL-DRAWERS): every dialog is a right-side drawer; no configurable value.
@@ -449,7 +450,7 @@ export function Modal({
           </button> : null}
         </div>
         <div className="relative flex min-h-0 flex-1 flex-col" aria-busy={busy ? true : undefined}>
-          <div className={fill ? "flex min-h-0 flex-1 flex-col overflow-hidden px-5 py-4" : "min-h-0 flex-1 overflow-y-auto overscroll-contain px-5 py-4"}>{children}</div>
+          <div className={fill ? "flex min-h-0 flex-1 flex-col overflow-hidden px-5 py-4" : "min-h-0 flex-1 overflow-y-auto overscroll-contain px-5 py-4"}>{wizardBar ? <div className="mb-3 shrink-0">{wizardBar}</div> : null}<WizardBarContext.Provider value={null}>{children}</WizardBarContext.Provider></div>
           {footer ? <div className="flex shrink-0 justify-end gap-2 border-t border-background-200 px-5 py-3.5">{footer}</div> : null}
           {busy ? <BusyCover label={busy} /> : null}
         </div>

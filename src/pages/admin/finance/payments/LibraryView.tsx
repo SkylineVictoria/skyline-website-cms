@@ -9,7 +9,8 @@
 // Custom once its rows are edited directly (drag, amounts, dates, rows added / removed); the "Balance instalment first / last" choice is gone.
 // rule-policy: technical payment-charts-ui 2026-12-09 owner (PAYMENT-CHARTS): the library screen; every rule is checked by payment_library_admin.
 import { useDataChanged } from "@/lib/liveData";
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useContext, useEffect, useMemo, useState } from "react";
+import { ToastContext } from "@/pages/admin/components/toastContext";
 import LoadingState from "@/components/ui/LoadingState";
 import Drawer from "@/components/ui/Drawer";
 import { Button, Field, Select, TextArea, TextInput } from "@/pages/admin/components/ui";
@@ -55,13 +56,12 @@ export default function LibraryView({ roles, fixedCourseId, compact = false }: {
     <ErrorBox text={list.error} />
     {!list.data ? (list.error ? null : <LoadingState variant="table" columns={6} label="Loading the plan library" />)
       : !plans.length ? <Empty text={embedded ? "This course has no library plans yet. Add one with New plan." : "No library plans match these filters."} />
-      : <Table testId="library-table" head={["Plan", "Qualification", "Tuition", "Schedule", "Commission", "Status", "Student plans", "Updated"]}>
+      : <Table testId="library-table" head={["Plan", "Qualification", "Tuition", "Schedule", "Status", "Student plans", "Updated"]}>
         {plans.map((p) => { const s = statusOf(PLAN_STATUS, p.status); return <tr key={p.id} className={rowClass} onClick={() => setOpen(p.id)} data-testid="library-row">
           <td className="px-3 py-2"><p className="font-medium text-foreground-900">{p.name}</p><p className="text-xs text-foreground-500">Version {p.version}{p.newerDraft ? " · a new version is in progress" : ""}</p></td>
           <td className="px-3">{p.courseCode ?? "—"}<span className="block text-xs text-foreground-500" data-testid="library-row-side">{STUDY_LOAD[p.studyLoad ?? "both"]}</span></td>
           <td className="px-3 whitespace-nowrap">{centsToDollars(p.totalCents)}{p.feeOverrideCents ? <span className="block text-xs text-amber-800">differs from the course fee</span> : null}</td>
           <td className="px-3">{scheduleText(p)}</td>
-          <td className="px-3" data-testid="library-row-commission">{p.commissionEligible ? "Eligible" : "No"}</td>
           <td className="px-3"><Pill label={s.label} tone={s.tone} /></td>
           <td className="px-3">{p.studentPlans}</td>
           <td className="px-3 whitespace-nowrap">{day(p.updatedAt ?? p.createdAt)}<span className="block text-xs text-foreground-500">{p.updatedBy ?? p.createdBy ?? ""}</span></td>
@@ -140,7 +140,11 @@ export function PlanPanel({ id, roles, courses, fixedCourseId, onOpen, onClose, 
     return () => clearTimeout(t);
   }, [def, previewStart, isNew, plan]);
   const set = <K extends keyof Form>(k: K, v: Form[K]) => setForm((f) => ({ ...f, [k]: v }));
+  const toast = useContext(ToastContext);
   const after = async (p: LibraryPlan, message: string) => { setNote(message); onChanged(); if (p.id !== id) onOpen(p.id); else show(p); };
+  // PLAN-DRAWER-CLOSES (owner 2026-12-18): in a course, a saved plan closes the drawer, the course's plan list loads again and a toast says so;
+  // an error keeps the drawer open with the error.
+  const saved = (message: string) => { onChanged(); toast?.push(message, "success"); onClose(); };
 
   // the rows: calculated by the database's preview, or (Custom) this form's own rows dated from the sample course start as you type
   const start = previewStart || preview?.startDate || "";
@@ -167,7 +171,8 @@ export function PlanPanel({ id, roles, courses, fixedCourseId, onOpen, onClose, 
       const target = activeEdit && plan ? (await lib<LibraryPlan>("new_version", { id: plan.id })).id : isNew ? null : id;
       let p = await lib<LibraryPlan>("save", { id: target, plan: def });
       if (submit) p = await lib<LibraryPlan>("submit", { id: p.id });
-      await after(p, submit ? "Saved and active: it is offered to students now." : "Saved as a draft.");
+      const message = submit ? "Saved and active: it is offered to students now." : "Saved as a draft.";
+      if (fromCourse) saved(`${p.name}: ${message.charAt(0).toLowerCase()}${message.slice(1)}`); else await after(p, message);
     } catch (e) { setError(errorText(e, "The plan could not be saved.")); } finally { setSaving(false); }
   };
   const course = courses.find((c) => c.id === form.courseId);
@@ -204,13 +209,8 @@ export function PlanPanel({ id, roles, courses, fixedCourseId, onOpen, onClose, 
             <Field label="Students" required hint="The offer letter and the induction use the active plan for the student's side; if more than one matches, staff choose.">
               <Select value={form.studyLoad} onChange={(e) => set("studyLoad", e.target.value as StudyLoad)} data-testid="library-study-load">
                 {(Object.keys(STUDY_LOAD) as StudyLoad[]).map((k) => <option key={k} value={k}>{STUDY_LOAD[k]}</option>)}</Select></Field>
-            {/* COMMISSION-IN-PLANS (owner 2026-12-11): the plan's Commission eligible switch replaces the qualification-level eligibility in Commissions. */}
-            <Field label="Commission eligible" required hint="Yes: agency commission is earned on every instalment of the students' plans made from it (after activation an instalment's amount or date can be changed while the total stays the same; a change of the total needs the CEO).">
-              <div role="radiogroup" aria-label="Commission eligible" className="inline-flex overflow-hidden rounded-md border border-background-300" data-testid="library-commission">
-                {([[true, "Yes"], [false, "No"]] as const).map(([v, l]) => <button key={l} type="button" role="radio" aria-checked={form.commission === v}
-                  onClick={() => setForm((f) => ({ ...f, commission: v }))} data-testid={`library-commission-${l.toLowerCase()}`}
-                  className={`px-3 py-1.5 text-sm ${form.commission === v ? "bg-primary-600 font-semibold text-white" : "bg-background-50 text-foreground-700 hover:bg-background-100"}`}>{l}</button>)}
-              </div></Field>
+            {/* COMMISSION-ON-STUDENT-PLAN (owner 2026-12-18): commission eligibility is not chosen on a library plan any more; it is set on each student's
+                plan when it is attached (Yes when the student's agency has a signed agreement in force). */}
             <Field label="Frequency" required><Select value={form.frequency} onChange={(e) => set("frequency", e.target.value)} data-testid="library-frequency">
               {Object.entries(FREQUENCY).map(([v, l]) => <option key={v} value={v}>{l}</option>)}</Select></Field>
             {form.frequency === "custom" ? <Field label="Days between instalments" required><TextInput type="number" min={1} max={366} value={form.customDays} onChange={(e) => set("customDays", e.target.value)} /></Field> : null}
@@ -226,7 +226,7 @@ export function PlanPanel({ id, roles, courses, fixedCourseId, onOpen, onClose, 
         </Section>
         <LibraryRowsSection preview={preview} error={previewError} start={previewStart} onStart={setPreviewStart} rows={rows} onRows={editRows}
           readOnly={!editable || saving} custom={form.calcMode === "custom"} basis={form.basis} amount={form.amount} onAmount={(v) => set("amount", v)}
-          count={form.count} onCount={(v) => set("count", v)} onCalculate={calculate} dateChange={dateChange} newRow={newRow} commission={form.commission} />
+          count={form.count} onCount={(v) => set("count", v)} onCalculate={calculate} dateChange={dateChange} newRow={newRow} noDates={fromCourse} />
         <ErrorBox text={error} />
         {note ? <p role="status" className="rounded border border-emerald-300 bg-emerald-50 p-2 text-sm text-emerald-900">{note}</p> : null}
         <div className="flex flex-wrap items-start gap-2" data-testid="library-actions">

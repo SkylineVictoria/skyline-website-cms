@@ -7,6 +7,7 @@
 // hint, no repeated intros inside the parts, and a light footer (Back steps through the parts, then to Hours).
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useDataChanged } from "@/lib/liveData";
+import { supabase } from "@/pages/admin/lib/supabase";
 import { courseHasTuitionFee, fillDefaultFees, money } from "@/pages/admin/lib/rto";
 import { Button, Modal } from "@/pages/admin/components/ui";
 import CourseFeesPage from "@/pages/admin/CourseFeesPage";
@@ -50,6 +51,16 @@ export default function CourseExtrasStep({ courseId, courseCode, stepLabel, onCl
     }).catch((e: unknown) => setFillError(e instanceof Error ? e.message : "The default fees were not saved."));
   }, [hasFee, courseId, readFee]);
   useDataChanged(readFee);
+  // COURSE-SETUP-ORDER (owner 2026-12-18): step 5 is the payment plan; Publish waits for an active payment plan for the course.
+  // rule-policy: technical course-setup-order 2026-12-18 owner (COURSE-SETUP-ORDER): Publish needs an active payment plan; no configurable value.
+  const [hasPlan, setHasPlan] = useState<boolean | null>(null);
+  const readPlan = useCallback(() => {
+    void supabase.from("payment_plan_templates").select("id", { count: "exact", head: true }).eq("course_id", courseId).eq("status", "active")
+      .then(({ count, error }) => setHasPlan(error ? null : (count ?? 0) > 0));
+  }, [courseId]);
+  useEffect(readPlan, [readPlan]);
+  useDataChanged(readPlan);
+  const planMissing = hasPlan === false;
   const feeMissing = hasFee !== true;
   const feeHint = hasFee === null ? "Checking the tuition fee…" : !tried.current || (!filled && !fillError) ? "Filling in the default fees…" : "Add the tuition fee (above $0) to go on.";
   const nextPart = PARTS[at + 1], prevPart = PARTS[at - 1];
@@ -60,7 +71,8 @@ export default function CourseExtrasStep({ courseId, courseCode, stepLabel, onCl
       <span className="ml-auto" />
       {feeMissing ? <span className="text-xs font-medium text-amber-800" data-testid="extras-fee-missing">{feeHint}</span> : null}
       {nextPart ? <Button icon="ri-arrow-right-line" disabled={feeMissing} title={feeMissing ? feeHint : undefined} onClick={() => setPart(nextPart.id)}>Next: {nextPart.label}</Button>
-        : <Button icon="ri-check-line" disabled={feeMissing} title={feeMissing ? feeHint : undefined} onClick={onFinish}>Finish</Button>}
+        : <>{planMissing && !feeMissing ? <span className="text-xs font-medium text-amber-800" data-testid="extras-plan-missing">Save and activate a payment plan for this course to publish it.</span> : null}
+          <Button icon="ri-rocket-line" disabled={feeMissing || planMissing} title={feeMissing ? feeHint : planMissing ? "Save and activate a payment plan first." : "Step 6 of 6: make the course live on the website and the enrolment form"} onClick={onFinish} data-testid="extras-publish">Publish the course</Button></>}
     </div>}>
     <div className="space-y-3" data-testid="course-extras-step">
       <div role="tablist" aria-label="Fees and payments" className="-mx-1 flex gap-1 overflow-x-auto px-1 pb-1">

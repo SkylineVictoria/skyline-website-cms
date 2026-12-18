@@ -6,6 +6,12 @@ repeats of the same entry were kept once. New entries go at the top, under today
 
 ## 2026-12-18
 
+### USI-TOKEN-RETRY commit A (2026-12-18, owner: "u broke usi find it was working properly now its not finding", "plz fix it"; "push"; usi-service)
+- Cause: not a code change (usi-service unchanged since 8 Dec, live 15). From 18 Dec 18:51 (and 16 Dec 20:03-20:17) every look-up fails at the ATO sign-in (MAS-ST): HTTP answer without a RequestedSecurityToken and without a SOAP fault ("No RequestedSecurityToken in the MAS-ST response"). Likely ATO maintenance or the machine credential (EF_USI_KEYSTORE_XML): owner to check with ATO if it persists.
+- _shared/usi/soap.ts token(): one retry after 1.5 s; the second failure records the HTTP status and the first 120 characters of the answer in the error (usi_calls / application_usi.last_error). usi-service friendly(): a token failure reads "The ATO sign-in for the USI Registry did not answer properly (often ATO maintenance). Enter the student's USI, or search again later."
+- Checks: deno check all functions PASS, business rules (annotation usi-token-retry) PASS, AVETMISS gate PASS. No migration (highest hosted and local 20261218210000).
+- rules-register: none (a retry and an error message; no rule changed).
+
 ### WIZARD-STATE (2026-12-18, owner: "didnt get stored year nor usi plz manage state of whole wizard"; "push"; frontend)
 - The year the school level was completed was saved (student details year_completed) but not loaded back: the wizard restored only fixed field lists. hydrateFinish now restores every saved answer the draft holds (typed answers of this session win).
 - USI: a typed USI is stored (draft 0293); the two "find USI" look-ups at 19:49 / 19:50 failed with errorCode "token": the ATO machine authentication service (MAS-ST, EF_USI_STS_URL) refused or did not answer the token request (_shared/usi/soap.ts). usi_calls: last success 17 Dec 15:53; errors 16 Dec 20:03-20:17 and from 18 Dec 18:51 (before any deploy this session; usi-service not changed or redeployed, live 15). Owner to check the machine credential (EF_USI_KEYSTORE_XML / credential id / password, expiry) or an ATO outage.

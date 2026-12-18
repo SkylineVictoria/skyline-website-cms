@@ -86,6 +86,9 @@ const errorText = (e: unknown) => e instanceof UsiError ? (faultText(e.fault) ||
 const friendly = (e: unknown) => e instanceof UsiError && e.stage === 'config' ? 'The USI service is not set up yet. Ask SLIT to finish the USI connection.'
   : e instanceof UsiError && e.fault?.detailCode === '2006' ? 'The identity document check (DVS) is unavailable right now. Nothing was created; try again later.'
   : e instanceof UsiError && e.stage === 'fault' && e.fault?.detailMessage ? `The USI Registry refused the request: ${e.fault.detailMessage}`
+  // USI-TOKEN-RETRY: the ATO sign-in step (MAS-ST) said so separately; it is the usual evening failure (ATO maintenance).
+  // rule-policy: technical usi-token-retry 2026-12-18 owner (USI-TOKEN-RETRY): the message for a failed ATO sign-in; wording only, no configurable value.
+  : e instanceof UsiError && e.stage === 'token' ? 'The ATO sign-in for the USI Registry did not answer properly (often ATO maintenance). Enter the student\'s USI, or search again later.'
   : 'The USI Registry could not be reached. Try again in a few minutes.';
 
 async function record(service: SupabaseClient, client: UsiClient | null, callId: number, result: Record<string, unknown>): Promise<{ withdrawn?: boolean; nameMatch?: boolean } | null> {

@@ -371,10 +371,24 @@ export class UsiClient {
   async token(): Promise<UsiToken> {
     if (this.tok && this.tok.expiresAt - Date.now() > 120_000) return this.tok;
     this.cred ??= loadUsiCredential(this.cfg.keystoreXml, this.cfg.credentialId, this.cfg.password);
-    const req = buildStsRequest(this.cred, this.cfg.stsUrl, this.cfg.usiUrl);
-    const res = await this.post(this.cfg.stsUrl, req, STS_ACTION, "Token");
-    this.tok = parseRstr(res.text);
-    return this.tok;
+    // USI-TOKEN-RETRY (owner 2026-12-18, "plz fix it": evening look-ups failed with "No RequestedSecurityToken in the MAS-ST response"):
+    // an answer from MAS-ST with neither a token nor a fault (a maintenance or error page) is asked once more after a short pause; if it
+    // is still not a token, the error says what came back (HTTP status and the first words of the page). The token request carries no
+    // student data, and an answer without a token carries no token material.
+    for (let attempt = 0; ; attempt++) {
+      const req = buildStsRequest(this.cred, this.cfg.stsUrl, this.cfg.usiUrl);
+      const res = await this.post(this.cfg.stsUrl, req, STS_ACTION, "Token");
+      try {
+        this.tok = parseRstr(res.text);
+        return this.tok;
+      } catch (e) {
+        if (!(e instanceof UsiError) || e.fault) throw e;
+        if (attempt === 0) { await new Promise((done) => setTimeout(done, 1500)); continue; }
+        const seen = res.text.replace(/<[^>]*>/g, " ").replace(/\s+/g, " ").trim().slice(0, 120);
+        // rule-policy: technical usi-token-retry 2026-12-18 owner (USI-TOKEN-RETRY): one retry of the ATO sign-in, then its HTTP status and answer are recorded; no configurable value.
+        throw new UsiError("token", `${e.message} (HTTP ${res.status}${seen ? `: ${seen}` : ", empty answer"})`, null, res.status);
+      }
+    }
   }
 
   /** Calls one operation; returns the reply XML of a 200, throws UsiError otherwise. */

@@ -6,6 +6,13 @@ repeats of the same entry were kept once. New entries go at the top, under today
 
 ## 2026-12-18
 
+### VIEW-SWITCH-APPLICATION-DELETE + STUDENTS-APPLICATIONS-PLAIN (2026-12-18, owner: "allow me to delete plz" (Switch view as an agent), "only show student and applications dont show company name")
+- Cause: Delete in Switch view failed with the Switch view guard ("This application cannot be deleted: Switch view: ..."): the application's enrollment_application_consents and application_signatures rows go with it (ON DELETE CASCADE) and admin_view_block refuses every change to them in Switch view.
+- Migration 20261218220000_view_switch_application_delete: admin_view_block lets a cascaded delete (pg_trigger_depth() > 1) of those two tables through; a direct delete or update of a signature / consent and every other guarded table stay blocked. Who may delete is unchanged (portal_delete_draft_prepare / portal_delete_draft_application).
+- Hosted probe (rolled back): as the agent in Switch view, before: portal_delete_draft_application on SLIT-2026-0288 refused 55000 (the guard); after: deleted, its signatures gone, SLIT-2026-0291's signature kept; a direct signature delete and update still refused 42501. Lab replay NOT RUN (no Docker on this machine).
+- Agency portal: the menu entry and page title read "Students & Applications" (no business name, also for an agent).
+- rules-register: none (a cascade passes the guard it was never meant to stop; a title).
+
 ### BULK-NEXT-BY-HAND + BULK-CONTACT + BULK-ZIP + BLANK-STUDENTS-HIDDEN commit B (2026-12-18, owner: "dont show personal detail page ... let user click on next" (chose "Move to documents page"), "allow to upload zip also for multiple document upload plz", "dont show here" (LMS Students); "push"; frontend)
 - Wizard: Upload all documents no longer moves on by itself after the residency answer; Next does. The page asks the student's email, mobile (or phone) and country of birth (BulkContactFields, same checks as Personal details); Next saves them and passes Personal details over when the passport and these answers fill everything it asks (title from the gender, citizenship from the nationality saved with them); otherwise Personal details opens.
 - BULK-ZIP: a ZIP chosen or dropped on Upload all documents (student wizard and staff onboarding) is unpacked in the browser (fflate); each PDF / JPG / PNG inside, folders included, is read as its own file; other files skipped with a note; at most 30 documents / 150 MB per ZIP (expandZips in bulkDocuments.ts; test in test:azure-provider).

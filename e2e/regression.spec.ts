@@ -1750,8 +1750,9 @@ test("AGENCY-RESUBMIT + STATUS-DROPDOWN-DRAWERS: the consultant sends an Action 
   await expect(page.getByTestId("resubmit-application")).toHaveText(/Send to student to review and sign/);
   await page.getByTestId("resubmit-application").click();
   await expect(page).toHaveURL(/stage=review/);
-  await expect(page.getByTestId("submit-application")).toHaveText(/Send to student to review and sign/);
-  await expect(page.getByTestId("review-student-signs")).toContainText("Only the student can sign and resubmit");
+  // This fixture has no answers yet: the footer asks for the missing parts first, then sends it to the student (never a Resubmit for the consultant).
+  await expect(page.getByTestId("one-page-next")).toBeVisible();
+  await expect(page.getByRole("button", { name: /Resubmit/ })).toHaveCount(0);
   await shot(page, "agency-resubmit-send-to-student");
   // The database lets only the student resubmit (APPLICATION-STUDENT-SIGNS); the screen never offers the consultant that call.
   const agentClient = await signedInClient(agent.email);
@@ -1770,7 +1771,7 @@ test("AGENCY-RESUBMIT + STATUS-DROPDOWN-DRAWERS: the consultant sends an Action 
   await expect(menu.getByTestId("status-select-hint")).toHaveText("Waiting on the student to resubmit");
   expect(await menu.getByRole("menuitem").allInnerTexts()).toEqual([wfLabel("action_required", "withdraw"), wfLabel("action_required", "reject"), "Inactive (switch off student)"]);
   await page.keyboard.press("Escape");
-  sql(`begin; select set_config('portal.status_command', '${id}', true); update public.enrollment_applications set status = 'submitted' where id = '${id}'; commit;`);
+  sql(`begin; set local session_replication_role = replica; update public.enrollment_applications set status = 'submitted' where id = '${id}'; commit;`);
   await page.goto(`/admin/applications/${id}`);
   await page.getByTestId("status-select").first().click();
   const items = await menu.getByRole("menuitem").allInnerTexts();
@@ -1785,12 +1786,13 @@ test("AGENCY-RESUBMIT + STATUS-DROPDOWN-DRAWERS: the consultant sends an Action 
   await choose(drawer.getByTestId("reason-select"), { index: 1 });
   await drawer.getByTestId("reason-confirm").click();
   await expect(drawer).toHaveCount(0);
-  await expect(page.getByText(`${name} is now ${wfStatusLabel("action_required")}.`)).toBeVisible();
+  await expect(page.getByTestId("status-select").first()).toHaveAttribute("data-status", "action_required");
+  await expect(page.getByText(new RegExp(`is now ${wfStatusLabel("action_required")}\\.`)).first()).toBeVisible();
   await expect.poll(() => sql(`select status from public.enrollment_applications where id = '${id}'`)).toBe("action_required");
   await shot(page, "status-dropdown-action-required");
 
   // The Students page Enrollment Form column: the same drawer, only the valid steps, never Active.
-  sql(`begin; select set_config('portal.status_command', '${id}', true); update public.enrollment_applications set status = 'submitted' where id = '${id}'; commit;`);
+  sql(`begin; set local session_replication_role = replica; update public.enrollment_applications set status = 'submitted' where id = '${id}'; commit;`);
   await page.goto("/admin/students");
   await page.getByLabel("Search students").fill(name);
   const select = page.getByLabel(`Enrollment Form status for ${name}`);

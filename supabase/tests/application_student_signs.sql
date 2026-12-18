@@ -3,7 +3,7 @@ begin;
 do $hosted_guard$ begin if (select system_identifier from pg_control_system()) = 7692130048193495360 and coalesce(current_setting('skyline.allow_hosted', true), '') <> 'on' then raise exception 'Refusing to run a test suite on the hosted project (xcpydisstlvtvcsqnjob); set skyline.allow_hosted = on to override.'; end if; end $hosted_guard$;
 -- APPLICATION-STUDENT-SIGNS (20261125190517): agent fills, only the student (and, under 18, a parent / guardian) signs and submits.
 -- Synthetic fixtures, rolled back. Run: node scripts/lab/staff-lab.mjs sql
-select plan(304);
+select plan(308);
 
 -- Invitation settings as published on hosted (the lab has none); everything else reads the real rules.
 alter function public.business_rule_evaluate(text, text, jsonb) rename to business_rule_evaluate_t0;
@@ -958,5 +958,15 @@ select is((select string_agg(c.declaration_key || ':' || coalesce(c.tick_method,
   'AGREE-ALL-TICKS each declaration its own row, by the student, with its time and agree_all; a future time or unknown method is not kept');
 select throws_ok($$insert into public.enrollment_application_consents(application_id, method, declaration_key, signer_role, tick_method)
   values ('e5100000-0000-0000-0000-000000000002', 'electronic', 'usi_permission', 'student', 'staff')$$, '23514', null, 'AGREE-ALL-TICKS only individual / agree_all is stored');
+-- AGENCY-RESUBMIT (owner 2026-12-18): an Action required goes back to Submitted only when the student resubmits from their own portal
+-- (the agent's call is refused above): one history row, one email.
+update public.enrollment_applications set status = 'action_required' where id = 'e5100000-0000-0000-0000-000000000002';
+create temp table resubmit_mail as select count(*)::int as n from public.notification_deliveries where application_id = 'e5100000-0000-0000-0000-000000000002' and state <> 'suppressed';
+select pg_temp.as_user('b5100000-0000-0000-0000-000000000002');
+select lives_ok($$select public.portal_application_resubmit('e5100000-0000-0000-0000-000000000002', 'fixed', jsonb_build_object('signature', pg_temp.sig(), 'declarations', pg_temp.decl()))$$, 'AGENCY-RESUBMIT the student resubmits');
+reset role;
+select is((select status from public.enrollment_applications where id = 'e5100000-0000-0000-0000-000000000002'), 'submitted', 'AGENCY-RESUBMIT back to Submitted');
+select is((select count(*)::int from public.enrollment_application_status_history where application_id = 'e5100000-0000-0000-0000-000000000002' and previous_status = 'action_required' and new_status = 'submitted' and action_key = 'resubmit' and actor_role = 'student'), 1, 'AGENCY-RESUBMIT one history row, by the student');
+select ok((select count(*)::int from public.notification_deliveries where application_id = 'e5100000-0000-0000-0000-000000000002' and state <> 'suppressed') - (select n from resubmit_mail) <= 1, 'AGENCY-RESUBMIT never more than one email for the resubmission (signed / submitted copies are suppressed)');
 select * from finish();
 rollback;

@@ -8,7 +8,7 @@
 // PRIOR-UNITS (owner 2026-12-18): Credit transfer (60), RPL granted (51) and RPL not granted (52) need a proof file (transcript, statement of
 // attainment or RPL assessment) and take a note; the file goes to the private bucket through unit-content-upload and its path onto the result.
 // rule-policy: technical prior-units 2026-12-18 owner (PRIOR-UNITS): proof upload and note; the database refuses 51 / 52 / 60 without proof; no configurable value.
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { sendOutcomeEvidence } from "@/pages/admin/lms/unitFileUpload";
 import { ProofLink } from "@/pages/admin/components/priorUnits/PriorUnitsStep";
 import { PROOF_ACCEPT, proofName } from "@/pages/admin/components/priorUnits/priorUnits";
@@ -16,7 +16,7 @@ import Drawer from "@/components/ui/Drawer";
 import { supabase } from "@/pages/admin/lib/supabase";
 import { avetmissOptions, useAvetmissCodes } from "@/lib/avetmissCodes";
 import { btnGhost, btnPrimary, dayShort, field, melbourneToday } from "./batchUtil";
-import { asksForDates, unitStageOf, unitStageText, unitStatusText } from "./unitStatusCodes";
+import { asksForDates, asksForLocation, unitStageOf, unitStageText, unitStatusText } from "./unitStatusCodes";
 import DatePicker from "@/components/ui/DatePicker";
 import SearchableSelect from "@/components/ui/SearchableSelect";
 
@@ -40,6 +40,15 @@ export default function UnitStatusDrawer({ target, initialCode, datesAsked = fal
   const [proof, setProof] = useState("");
   const [note, setNote] = useState(target.proofNote ?? "");
   const [uploading, setUploading] = useState(false);
+  // UNIT-STATUS-NO-CLASS (owner 2026-12-18): a unit without a class has no delivery location yet; the database asks for it (NAT00120), the drawer offers the locations
+  const [needLocation, setNeedLocation] = useState(false);
+  const [locationId, setLocationId] = useState("");
+  const [locations, setLocations] = useState<{ id: string; name: string }[] | null>(null);
+  useEffect(() => {
+    if (!needLocation || locations) return;
+    void supabase.from("locations").select("id, name").eq("is_active", true).order("sort").order("name")
+      .then(({ data }) => setLocations((data ?? []) as { id: string; name: string }[]));
+  }, [needLocation, locations]);
   const asksProof = PROOF_CODES.has(code);
   const proofMissing = asksProof && code !== (target.current ?? "") && !proof && !target.proof;
   const upload = async (file: File) => {
@@ -57,6 +66,7 @@ export default function UnitStatusDrawer({ target, initialCode, datesAsked = fal
     const row: Record<string, string> = { intakeId: target.intakeId, unitId: target.unitId, studentId: target.studentId, outcome: code };
     if (needDates && !auto) { row.actualStart = start; if (!continuing) row.actualEnd = end; }
     if (!auto && proof) row.evidencePath = proof;
+    if (!auto && needLocation && locationId) row.locationId = locationId;
     if (!auto && (asksProof || target.proofNote) && note.trim() !== (target.proofNote ?? "")) row.evidenceNote = note.trim();
     const { error: e } = auto
       ? await supabase.rpc("unit_status_back_to_auto", { p_intake: target.intakeId, p_unit: target.unitId, p_student: target.studentId })
@@ -64,12 +74,14 @@ export default function UnitStatusDrawer({ target, initialCode, datesAsked = fal
     setBusy(false);
     if (e) {
       if (!auto && !needDates && asksForDates(e.message)) { setNeedDates(true); return; }
+      if (!auto && !needLocation && asksForLocation(e.message)) { setNeedLocation(true); return; }
       setError(e.message); return;
     }
     const label = options.find((c) => c.code === code)?.label;
     onSaved(auto ? `${target.code} is back to automatic` : code ? `${target.code} is now ${label ? unitStatusText(code, label) : code}` : `${target.code} has no status now`);
   };
   const datesMissing = needDates && (!start || (!continuing && !end));
+  const locationMissing = needLocation && !locationId;
 
   return <Drawer title={`Status of ${target.code}`} width="narrow" onClose={() => { if (!busy) onClose(); }} testId="unit-status-drawer">
     <form className="space-y-4" onSubmit={(e) => { e.preventDefault(); void save(); }}>
@@ -91,6 +103,16 @@ export default function UnitStatusDrawer({ target, initialCode, datesAsked = fal
           : <label className="block text-sm font-medium">Activity end date
             <DatePicker type="date" className={`${field} mt-1`} value={end} min={start || undefined} max={today} onChange={(e) => setEnd(e.target.value)} data-testid="unit-status-end" /></label>}
       </div> : null}
+      {/* // rule-policy: technical unit-status-no-class 2026-12-18 owner (UNIT-STATUS-NO-CLASS): the delivery location asked when no class gives one; display only, no configurable value. */}
+      {needLocation ? <div className="space-y-2 rounded-xl border border-amber-200 bg-amber-50/60 p-3" data-testid="unit-status-location">
+        <p className="text-sm text-amber-900">This unit has no class yet, so it has no delivery location. Pick where the student studied it (NCVER needs it for this status), then save.</p>
+        <label className="block text-sm font-medium">Delivery location
+          {/* // rule-policy: technical unit-status-no-class 2026-12-18 owner (UNIT-STATUS-NO-CLASS): the delivery location asked when no class gives one; display only, no configurable value. */}
+          <select className={`${field} mt-1`} value={locationId} onChange={(e) => setLocationId(e.target.value)} disabled={!locations} data-testid="unit-status-location-pick">
+            <option value="">{locations ? "Select the location" : "Loading locations…"}</option>
+            {(locations ?? []).map((l) => <option key={l.id} value={l.id}>{l.name}</option>)}
+          </select></label>
+      </div> : null}
       {asksProof || target.proof ? <div className="space-y-2 rounded-xl border border-background-200 bg-white p-3" data-testid="unit-status-proof">
         <p className="text-sm font-medium">Proof{asksProof ? <span className="font-normal text-foreground-600"> · a transcript, statement of attainment or RPL assessment</span> : null}</p>
         <div className="flex flex-wrap items-center gap-2 text-sm">
@@ -108,8 +130,8 @@ export default function UnitStatusDrawer({ target, initialCode, datesAsked = fal
         {target.manual ? <button type="button" className={btnGhost} disabled={busy} onClick={() => void save(true)} data-testid="unit-status-auto">↺ Back to automatic</button> : <span />}
         <div className="flex gap-2">
           <button type="button" className={btnGhost} disabled={busy} onClick={onClose}>Cancel</button>
-          <button type="submit" className={btnPrimary} disabled={busy || uploading || datesMissing || proofMissing || (code === (target.current ?? "") && !needDates && !proof && note.trim() === (target.proofNote ?? ""))}
-            title={datesMissing ? "Fill in the activity dates first" : proofMissing ? "Upload the proof file first" : undefined} data-testid="unit-status-save">{busy ? "Saving…" : "Save"}</button>
+          <button type="submit" className={btnPrimary} disabled={busy || uploading || datesMissing || locationMissing || proofMissing || (code === (target.current ?? "") && !needDates && !proof && note.trim() === (target.proofNote ?? ""))} /* // rule-policy: technical unit-status-no-class 2026-12-18 owner (UNIT-STATUS-NO-CLASS): why Save waits; display only, no configurable value. */
+            title={datesMissing ? "Fill in the activity dates first" : locationMissing ? "Pick the delivery location first" : proofMissing ? "Upload the proof file first" : undefined} data-testid="unit-status-save">{busy ? "Saving…" : "Save"}</button>
         </div>
       </div>
     </form>

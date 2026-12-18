@@ -1606,7 +1606,7 @@ export default function ApplicationWizard({ applicationId, agencyName, onFinish,
       const summary: FinishSummary = {
         name: [answers.first_name, answers.middle_name, answers.last_name].filter(Boolean).join(" "),
         course: answers.course ?? "",
-        intake: shownStart.text,
+        intake: shownStart.text || answers.preferred_intake || "",
         documents: [...new Set(documents.filter((doc) => !dismissed.has(doc.id)).map((doc) => doc.category))],
       };
       const neededHere = Object.values(answerErrors).filter(Boolean).length;

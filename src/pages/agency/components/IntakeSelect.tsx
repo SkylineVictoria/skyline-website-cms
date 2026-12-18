@@ -242,20 +242,10 @@ export default function IntakeSelect({ id, courseId, value, onChange, onLoaded, 
   const fitFor = (i: OpenIntake) => runs.find((r) => r.classesFrom === (i.joinDate ?? i.startDate));
   const pre = runs.find((r) => r.date === prereqValue);
   const afterPre = (i: OpenIntake) => runs.length === 0 || Boolean(fitFor(i));
-  // PREREQ-START-SHOWN: which Regular starts have a Regular batch running from them (course_batch_choices); the others show their PreReq start.
-  const [withBatch, setWithBatch] = useState<Record<string, boolean>>({});
-  const [withBatchFor, setWithBatchFor] = useState("");
-  const joinsKey = load && courseId && runs.length ? [...new Set(intakes.filter((i) => i.studyLoad === load).map((i) => i.joinDate ?? i.startDate).filter(Boolean))].sort().join(",") : "";
-  useEffect(() => {
-    if (!joinsKey || !courseId || !load) { setWithBatch({}); setWithBatchFor(""); return; }
-    let live = true;
-    const joins = joinsKey.split(",");
-    void Promise.all(joins.map((j) => supabase.rpc("course_batch_choices", { p_course: courseId, p_load: load, p_join: j })
-      .then(({ data, error: e }) => [j, !e && Array.isArray(data) && data.length > 0] as const)))
-      .then((pairs) => { if (live) { setWithBatch(Object.fromEntries(pairs)); setWithBatchFor(`${courseId}|${load}|${joinsKey}`); } });
-    return () => { live = false; };
-  }, [joinsKey, courseId, load]);
-  const prereqStart = (i: OpenIntake) => { const j = i.joinDate ?? i.startDate; if (!j || withBatch[j] !== false) return null; return fitFor(i)?.date ?? null; };
+  // START-SHOWN-FIRST-DAY (owner 2026-12-18): a start that begins with a PreReq run shows that run's first day, whether or not a Regular batch
+  // already runs from the Regular start (the student starts with the PreReq either way); no wait on the batches, so no Regular date first.
+  // rule-policy: technical prereq-start-shown 2026-12-18 owner (START-SHOWN-FIRST-DAY): display only; no configurable value.
+  const prereqStart = (i: OpenIntake) => fitFor(i)?.date ?? null;
   const pick = (i: OpenIntake | null) => { onChange(i); if (onPrereq) onPrereq(i ? fitFor(i)?.date ?? "" : ""); };
   // A saved start keeps its PreReq in step (a draft saved with a PreReq after its start is corrected, or the start cleared when no run fits).
   useEffect(() => {
@@ -268,8 +258,7 @@ export default function IntakeSelect({ id, courseId, value, onChange, onLoaded, 
   // intakes are still being read, the parent is told (its Next waits for them) and a small loader shows in a line kept for it.
   const [batchBusy, setBatchBusy] = useState(false);
   const runsLoading = Boolean(courseId && onPrereq) && runsFor !== courseId;
-  const withBatchLoading = Boolean(joinsKey) && withBatchFor !== `${courseId}|${load}|${joinsKey}`;
-  const busy = Boolean(courseId) && (loading || runsLoading || withBatchLoading || (Boolean(selected) && batchBusy));
+  const busy = Boolean(courseId) && (loading || runsLoading || (Boolean(selected) && batchBusy));
   useEffect(() => { onBusy?.(busy); }, [busy]); // eslint-disable-line react-hooks/exhaustive-deps -- report only the change
   useEffect(() => () => onBusy?.(false), []); // eslint-disable-line react-hooks/exhaustive-deps -- unmounted: nothing to wait for
   const shown = (() => {
@@ -304,7 +293,8 @@ export default function IntakeSelect({ id, courseId, value, onChange, onLoaded, 
           </div>
         </div>
       ) : null}
-      {calendarMode ? (needsLoad ? null : load ? <StartCalendar options={intakes.filter((i) => i.studyLoad === load && afterPre(i))} value={value} disabled={disabled} keyOf={keyOf} onPick={(o) => pick(o)} hours={weekHoursFor} prereqStart={prereqStart} /> : null) : <SearchableSelect id={id} value={shown.some((i) => keyOf(i) === value) ? value : ""} disabled={disabled || !courseId || loading || needsLoad || (none && !addable)} aria-invalid={Boolean(error) || none}
+      {/* // rule-policy: technical prereq-start-shown 2026-12-18 owner (START-SHOWN-FIRST-DAY): a loader until the PreReq runs are read; display only, no configurable value. */}
+      {calendarMode ? (needsLoad ? null : load && runsLoading ? <p className="flex items-center gap-1.5 text-sm text-foreground-500" data-testid="intake-starts-loading"><i className="ri-loader-4-line animate-spin" aria-hidden="true" /> Loading the start dates&hellip;</p> : load ? <StartCalendar options={intakes.filter((i) => i.studyLoad === load && afterPre(i))} value={value} disabled={disabled} keyOf={keyOf} onPick={(o) => pick(o)} hours={weekHoursFor} prereqStart={prereqStart} /> : null) : <SearchableSelect id={id} value={shown.some((i) => keyOf(i) === value) ? value : ""} disabled={disabled || !courseId || loading || needsLoad || (none && !addable)} aria-invalid={Boolean(error) || none}
         aria-describedby={`${id}-help`} className={className} data-testid="intake-select"
         onChange={(e) => { if (e.target.value === ADD_INTAKE_VALUE) { onAdd?.(); return; } pick(intakes.find((i) => keyOf(i) === e.target.value) ?? null); }}>
         <option value="">{!courseId ? "Choose the course first" : loading ? "Loading intakes…" : none ? "No open intakes" : needsLoad ? "Select the intake first" : fallback ? "Select a start month" : "Select a start date"}</option>

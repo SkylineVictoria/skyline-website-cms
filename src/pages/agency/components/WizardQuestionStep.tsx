@@ -23,7 +23,7 @@ export default function WizardQuestionStep({ shownStart, question, answers, erro
   /** The course id behind a label (the intakes are listed per course). */
   courseIdOf: (label: string) => string | null;
   /** PREREQ-START-SHOWN (owner 2026-12-14): the Start date to show (the PreReq start when no Regular batch runs yet). */
-  shownStart?: { text: string; prereq: boolean };
+  shownStart?: { text: string; prereq: boolean; loading?: boolean };
   onChange: (name: string, value: string) => void;
   /** The chosen intake (INT-01); the parent records its id and label. */
   onIntake: (intake: OpenIntake | null) => void;
@@ -107,7 +107,7 @@ export default function WizardQuestionStep({ shownStart, question, answers, erro
         <div className="space-y-3" data-testid="wizard-course-locked">
           <dl className="grid grid-cols-[auto_1fr] gap-x-3 gap-y-1.5 rounded-lg border border-background-200 bg-background-100/60 p-4 text-sm">
             <dt className="text-foreground-500">Course</dt><dd className="font-medium text-foreground-900">{answers.course || "—"}</dd>
-            <dt className="text-foreground-500">Start date</dt><dd className="font-medium text-foreground-900" data-testid="wizard-start-shown">{(shownStart?.text ?? answers.preferred_intake) || "—"}</dd>
+            <dt className="text-foreground-500">Start date</dt><dd className="font-medium text-foreground-900" data-testid="wizard-start-shown">{shownStart?.loading ? <span className="inline-flex items-center gap-1 text-foreground-500" data-testid="wizard-start-loading"><i className="ri-loader-4-line animate-spin" aria-hidden="true" /> Loading the start date&hellip;</span> : (shownStart?.text || answers.preferred_intake) || "—"}</dd>
           </dl>
           <p className="text-xs text-foreground-600"><i className="ri-lock-line" aria-hidden="true" /> Your consultant set the agency, course, intake and fees. {lockedNote}</p>
         </div>

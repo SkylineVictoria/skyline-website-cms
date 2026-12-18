@@ -19,6 +19,8 @@ export default function WorkspaceIntakeField({ formId, courseField, courseIdOf, 
 }) {
   const [course, setCourse] = useState<string | null>(null);
   const [intake, setIntake] = useState<{ id: string; label: string; joinDate: string }>({ id: initialIntakeId, label: initialLabel, joinDate: initialJoinDate });
+  // START-SHOWN-FIRST-DAY (owner 2026-12-18): the PreReq run picked with the start is saved too (prereq_join_date), as the student's wizard does
+  const [prereq, setPrereq] = useState(prereqDate);
   useEffect(() => {
     const form = document.getElementById(formId);
     if (!form) return undefined;
@@ -26,7 +28,7 @@ export default function WorkspaceIntakeField({ formId, courseField, courseIdOf, 
       const box = form.querySelector<HTMLInputElement>(`input[name="${courseField}[]"]:checked`);
       const next = box?.value ?? null;
       setCourse((previous) => {
-        if (previous !== null && previous !== next) setIntake({ id: "", label: "", joinDate: "" });
+        if (previous !== null && previous !== next) { setIntake({ id: "", label: "", joinDate: "" }); setPrereq(""); }
         return next;
       });
     };
@@ -41,19 +43,21 @@ export default function WorkspaceIntakeField({ formId, courseField, courseIdOf, 
   useEffect(() => {
     if (firstRef.current) { firstRef.current = false; return; }
     pickedRef.current?.();
-  }, [intake.id, intake.label, intake.joinDate]);
+  }, [intake.id, intake.label, intake.joinDate, prereq]);
   // PREREQ-START-SHOWN (owner 2026-12-14: "Show it on the agent and staff forms too"): the saved PreReq start belongs to the saved start only.
   // rule-policy: technical prereq-start-shown 2026-12-14 owner (PREREQ-START-SHOWN): display only; no configurable value.
-  const sameStart = intake.id === initialIntakeId && intake.label === initialLabel && intake.joinDate === initialJoinDate;
-  const shown = useShownStart(course ? courseIdOf(course) : null, intake.label, intake.joinDate, sameStart ? prereqDate : "");
+  const shown = useShownStart(course ? courseIdOf(course) : null, intake.label, intake.joinDate, prereq);
   const choose = (picked: OpenIntake | null) => setIntake({ id: picked?.id ?? "", label: picked?.display ?? "", joinDate: picked?.joinDate ?? "" });
   return (
     <div>
-      <IntakeSelect id={`${formId}-preferred_intake`} courseId={course ? courseIdOf(course) : null} value={intakeKey(intake.id, intake.label, intake.joinDate)} onChange={choose} disabled={disabled} className={className} />
+      <IntakeSelect id={`${formId}-preferred_intake`} courseId={course ? courseIdOf(course) : null} value={intakeKey(intake.id, intake.label, intake.joinDate)} onChange={choose} disabled={disabled} className={className}
+        prereqValue={prereq} onPrereq={setPrereq} />
+      {shown.loading && intake.joinDate ? <p className="mt-1.5 flex items-center gap-1 text-xs text-foreground-500" data-testid="workspace-start-loading"><i className="ri-loader-4-line animate-spin" aria-hidden="true" /> Loading the start date&hellip;</p> : null}
       {shown.prereq ? <p className="mt-1.5 rounded-md bg-primary-50 px-2.5 py-1.5 text-xs text-primary-900" data-testid="workspace-start-prereq">Start date: <b>{shown.text}</b></p> : null}
       <input type="hidden" name="intake_id" value={intake.id} readOnly />
       <input type="hidden" name="preferred_intake" value={intake.label} readOnly />
       <input type="hidden" name="intake_join_date" value={intake.joinDate} readOnly />
+      <input type="hidden" name="prereq_join_date" value={prereq} readOnly />
     </div>
   );
 }

@@ -48,7 +48,7 @@ export default function UnitStatusList({ enrolmentId, canEdit }: { enrolmentId: 
     {done ? <ResultCard title={done} lines={[]} /> : null}
     {!rows.length ? <p className="text-sm text-foreground-600">No units yet.</p> : <ul className="divide-y divide-background-100 overflow-hidden rounded-2xl border border-background-200 bg-white" data-testid="unit-status-list">
       {rows.map((u) => {
-        const st = u.st; const ready = !!st?.unitRow && !!st.intakeId && !!studentId;
+        const st = u.st; const ready = !!st?.intakeId && !!studentId; // UNIT-STATUS-NO-CLASS: a unit without a class can be changed too (the save makes its row)
         return <li key={u.unitId} className="flex flex-wrap items-center gap-x-3 gap-y-1 px-4 py-2.5 text-sm" data-testid={`unit-status-row-${u.unitId}`}>
           <span className="min-w-0 flex-1"><b>{u.code}</b> <span className="text-foreground-600">{u.name}</span>
             <span className="block text-xs text-foreground-500">{u.start ? `${dayShort(u.start)} – ${dayShort(u.end)}` : "No dates yet"}{st ? ` · ${st.assessment}` : ""}</span></span>

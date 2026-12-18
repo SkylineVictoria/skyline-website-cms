@@ -11,6 +11,8 @@ export const UNIT_STATUS_TONE: Record<string, string> = Object.fromEntries([
 export const unitStatusText = (code: string, label: string) => `${SHORT[code] ? `${SHORT[code]} - ` : ""}${label} (${code})`;
 /** The database's own refusal for a result without its activity dates (lms_unit_students_avetmiss). */
 export const asksForDates = (message: string) => /activity (start|end) date/i.test(message);
+// UNIT-STATUS-NO-CLASS (owner 2026-12-18): a unit with no class yet has no delivery location (NAT00120); the drawer asks for it
+export const asksForLocation = (message: string) => /delivery location/i.test(message);
 
 
 // The unit's stage from its dates, shown in the status drawer for information. UNIT-STATUS-ANY (owner 2026-12-17, replaces UNIT-STATUS-BY-STAGE):

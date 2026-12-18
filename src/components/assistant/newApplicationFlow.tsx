@@ -13,6 +13,8 @@ import { WIZARD_STEPS, wizardExtractionState } from "@/pages/agency/lib/wizardCo
 import { formatExtractionCandidates } from "@/pages/agency/lib/documentExtraction";
 import { classifyDocument, guessDocumentType } from "@/pages/agency/lib/bulkDocuments";
 import { openIntakes, type OpenIntake } from "@/pages/agency/lib/intakes";
+import { prereqStartText } from "@/pages/agency/lib/shownStart";
+import { supabase } from "@/pages/admin/lib/supabase";
 import {
   avetmissCheckAnswers, createStudentDraft, findAgentByProfile, findStudentByEmail, getApplication, queryApplications, listApplicationDocuments, listInstitutionCourses, pickableCourses,
   saveWizardDraft, sendApplicationInvitation, uploadApplicationDocument, INVITE_SMS_LABEL,
@@ -384,17 +386,26 @@ export function startNewApplicationFlow(bot: Bot, profileId: string | null, appP
       prompt: <p>Which course is {firstName || "the student"} applying for?</p>, input: "none", chips: courses.map((c) => ({ label: `${c.code} - ${c.title}`, value: c.courseId, testid: "assistant-course" })),
       onAnswer: async (courseId) => {
         const course = courses.find((c) => c.courseId === courseId)!;
-        const intakes = (await openIntakes(courseId).catch(() => [] as OpenIntake[])).filter((i) => !i.prereqFirst);
+        // START-SHOWN-FIRST-DAY (owner 2026-12-18): a start that begins with a PreReq run is offered and saved as the wizard does: the run
+        // leading into the Regular start (prereq_join_date) with it, shown as its first day; a start with no run on a side that has runs is not offered.
+        // rule-policy: technical prereq-start-shown 2026-12-18 owner (START-SHOWN-FIRST-DAY): the runs come from the database; no configurable value.
+        const [allIntakes, runs] = await Promise.all([
+          openIntakes(courseId).catch(() => [] as OpenIntake[]),
+          supabase.rpc("student_start_options", { p_course: courseId }).then(({ data, error }) =>
+            (error ? [] : ((data ?? []) as { side: string; date: string; prereq: boolean; classesFrom: string }[])).filter((x) => x.prereq)),
+        ]);
+        const runFor = (i: OpenIntake) => runs.find((r) => r.side === i.studyLoad && r.classesFrom === (i.joinDate ?? i.startDate));
+        const intakes = allIntakes.filter((i) => !i.prereqFirst && (!runs.some((r) => r.side === i.studyLoad) || Boolean(runFor(i))));
         const choose = async (i: OpenIntake | null) => {
           await saveWizardDraft(applicationId, {
-            values: { courses_of_interest: [`${course.code} - ${course.title}`], preferred_intake: i?.display ?? "", intake_join_date: i?.joinDate ?? "" },
+            values: { courses_of_interest: [`${course.code} - ${course.title}`], preferred_intake: i?.display ?? "", intake_join_date: i?.joinDate ?? "", prereq_join_date: (i && runFor(i)?.date) ?? "" },
             courses: [{ ...course, intakeId: i?.id ?? undefined }],
             wizard: { courseChoice: `${course.code} - ${course.title}`, intakeChoice: i?.id ?? "", intakeLabel: i?.display ?? "", intakeJoin: i?.joinDate ?? "" },
           });
           await finish();
         };
         if (!intakes.length) { bot.say(<p>{course.code} has no start date open yet; the student or Skyline picks it later.</p>); await choose(null); return; }
-        bot.ask({ prompt: <p>When would {firstName || "the student"} like to start?</p>, input: "none", chips: intakes.slice(0, 8).map((i, n) => ({ label: i.display, value: String(n), testid: "assistant-intake" })),
+        bot.ask({ prompt: <p>When would {firstName || "the student"} like to start?</p>, input: "none", chips: intakes.slice(0, 8).map((i, n) => { const r = runFor(i); return { label: r ? prereqStartText(r.date, i.joinDate ?? i.startDate) : i.display, value: String(n), testid: "assistant-intake" }; }),
           onAnswer: (n) => choose(intakes[Number(n)]) });
       },
     });

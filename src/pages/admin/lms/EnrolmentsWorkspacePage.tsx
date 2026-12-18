@@ -3,7 +3,7 @@ import { useLiveLocation } from "@/router/recordDrawerCore";
 import LoadingState from "@/components/ui/LoadingState";
 import { avetmissOptions, useAvetmissCodes } from "@/lib/avetmissCodes";
 import UnitStatusDrawer from "@/pages/admin/components/cohorts-simple/UnitStatusDrawer";
-import { asksForDates } from "@/pages/admin/components/cohorts-simple/unitStatusCodes";
+import { asksForDates, asksForLocation } from "@/pages/admin/components/cohorts-simple/unitStatusCodes";
 import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useDataChanged } from "@/lib/liveData";
 import { officeUseForEnrolment, awaitingLabel, doneLabel, exceptionBadges, type OfficeUseRow, type UnitException } from "@/pages/admin/lib/officeUse";
@@ -956,7 +956,7 @@ function EnrolmentCalendar({ enrolmentId, cal, status, qualification, extra, onS
       ? await supabase.rpc("unit_status_back_to_auto", { p_intake: s.intakeId, p_unit: unitId, p_student: studentId })
       : await supabase.rpc("avetmiss_unit_results_save", { p_rows: [{ intakeId: s.intakeId, unitId, studentId, outcome: code }] });
     setStatusBusy("");
-    if (e && code !== "__auto" && asksForDates(e.message)) { setAskDates({ unitId, code }); return; }
+    if (e && code !== "__auto" && (asksForDates(e.message) || asksForLocation(e.message))) { setAskDates({ unitId, code }); return; }
     if (e) { setError(e.message); return; }
     /* // rule-policy: technical enrolment-unit-status 2026-12-02 owner (ENROLMENT-UNIT-STATUS-EDIT): status drop-down; the database checks every change; no configurable value. */
     const { data } = await supabase.rpc("enrolment_unit_status", { p_enrolment: enrolmentId });
@@ -1165,7 +1165,8 @@ function EnrolmentCalendar({ enrolmentId, cal, status, qualification, extra, onS
           {/* // rule-policy: technical unit-status-codes 2026-12-02 owner (UNIT-STATUS-IN-STATUS): the unit status shown with the stage; the database checks every change; no configurable value. */}
           {/* UNIT-STATUS-IN-STATUS (owner, 2026-12-02: "make Status and Unit status the same column, with its colour, a drop-down an admin can edit") */}
           {/* // rule-policy: technical unit-status-codes 2026-12-02 owner (UNIT-STATUS-CODES): status drop-down; the database checks every change; no configurable value. */}
-          <div data-testid="unit-avetmiss-status">{!unitStatus[u.unitId] ? "—" : !unitStatus[u.unitId].unitRow || !unitStatus[u.unitId].intakeId
+          {/* UNIT-STATUS-NO-CLASS (owner 2026-12-18): a unit without a class (no unit row yet) has the drop-down too; saving a status makes the row */}
+          <div data-testid="unit-avetmiss-status">{!unitStatus[u.unitId] ? "—" : !unitStatus[u.unitId].intakeId
           ? (ro ? null : <div className="mt-1 text-[11px] text-foreground-500">No unit row yet</div>)
           : ro ? (unitStatus[u.unitId].avetmiss ? <span className={`mt-1 inline-block rounded-md border border-l-4 px-1.5 py-0.5 text-xs font-semibold ${STATUS_TONE[unitStatus[u.unitId].avetmiss ?? ""] ?? "border-background-300 bg-white text-foreground-700"}`}>{unitStatus[u.unitId].avetmissLabel ?? unitStatus[u.unitId].avetmiss}</span> : null)
           /* // rule-policy: technical enrolment-unit-status 2026-12-02 owner (ENROLMENT-UNIT-STATUS-EDIT): status drop-down; the database checks every change; no configurable value. */

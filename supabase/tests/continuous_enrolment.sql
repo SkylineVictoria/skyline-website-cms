@@ -705,19 +705,23 @@ begin
   set constraints zzz_batch_leave_when_finished immediate; set constraints zzz_batch_leave_when_finished deferred;
   t := 'ok';
  exception when others then t := sqlerrm; end;
- v_res := v_res || pg_temp.pu_r('REGULAR-OFF-WHEN-FINISHED: a student with every unit done no longer holds the Regular batch; it stays on for the others',
+ v_res := v_res || pg_temp.pu_r('REGULAR-OFF-WHEN-FINISHED + ALL-UNITS-COMPLETES: a student with every unit done is Completed and out of their batches; the Regular batch stays on for the others',
   t = 'ok' and public.enrolment_batch_done(ea, rp) and not public.enrolment_batch_done(eb, rp)
+  -- ALL-UNITS-COMPLETES (owner 2026-12-18): every unit achieved -> the Qualification is Completed (reason kept, completion date set)
+  and (select status from public.intake_enrolments where id = ea) = 'completed'
+  and (select status_reason from public.intake_enrolments where id = ea) = 'Every unit finished'
+  and (select actual_completion_date from public.intake_enrolments where id = ea) <= v_today
+  and (select status from public.intake_enrolments where id = eb) = 'active'
   and (select is_active from public.intake_batches where id = rp) and public.batch_holds_resources(rp)
-  and exists (select 1 from public.batch_students x where x.enrolment_id = ea and x.batch_id = rp and x.archived_at is null), t);
+  and not exists (select 1 from public.batch_students x where x.enrolment_id = ea and x.archived_at is null), t || ' ea=' || coalesce((select status || '/' || coalesce(status_reason, '-') from public.intake_enrolments where id = ea), '-') || ' units=' || coalesce(public.course_completion_units(ea)::text, '-'));
  begin
   perform public.prior_units_save(sb, cP, (select jsonb_agg(jsonb_build_object('unitId', u, 'outcome', '60', 'start', v_today - 90, 'end', v_today - 10, 'evidencePath', u || '/outcome-evidence/' || sb || '/soa.pdf')) from unnest(array['zz-ce-pu-1','zz-ce-pu-2','zz-ce-pu-3']) u));
   set constraints zzz_batch_leave_when_finished immediate; set constraints zzz_batch_leave_when_finished deferred;
   t := 'ok';
  exception when others then t := sqlerrm; end;
- v_res := v_res || pg_temp.pu_r('REGULAR-OFF-WHEN-FINISHED: every student of the Regular batch finished -> it is switched off and holds no trainer or room; they keep it as home',
+ v_res := v_res || pg_temp.pu_r('REGULAR-OFF-WHEN-FINISHED: every student of the Regular batch finished -> they are Completed, the batch is switched off and holds no trainer or room',
   t = 'ok' and not (select is_active from public.intake_batches where id = rp) and not public.batch_holds_resources(rp)
-  and (select home_cohort_id from public.intake_enrolments where id = eb) = rp
-  and exists (select 1 from public.batch_students x where x.enrolment_id = eb and x.batch_id = rp and x.archived_at is null),
+  and (select status from public.intake_enrolments where id = eb) = 'completed',
   t || ' active=' || coalesce((select is_active from public.intake_batches where id = rp)::text, '-') || ' left=' || (select string_agg(x.enrolment_id::text, ',') from public.batch_students x where x.batch_id = rp and x.archived_at is null and not public.enrolment_batch_done(x.enrolment_id, rp)));
  -- OFF-BATCH-PICKS-STAFF (owner 2026-12-18): both batches are off now (no trainer or room); a new student placed into them brings the
  -- weekly time, trainer and room picked in Add to batch, so both come back on with every future class staffed

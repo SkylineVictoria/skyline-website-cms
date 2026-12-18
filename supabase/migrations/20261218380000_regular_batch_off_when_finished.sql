@@ -7,6 +7,10 @@
 --   students have all finished is switched off and its trainer and room released (the student stays listed in their home batch; their
 --   home is not changed, so nothing places them again);
 -- * batch_leave_when_finished checks the home batch too (no archive there: it switches the batch off when nobody else holds it).
+-- ALL-UNITS-COMPLETES (owner 2026-12-18: "Once all unit finished his status change to graduate and finish"): an In Progress Qualification
+-- whose every unit is achieved (course_completion_units: Competent after office use, RPL granted, Credit transfer, superseded) moves to
+-- Completed at that moment (reason "Every unit finished", completion date = the last unit's date, not after today); the Enrollment Form
+-- follows (Qualification Completed), the student leaves their batches and a batch nobody else holds is switched off. The certificate is still issued by the RTO Manager as before.
 -- OFF-BATCH-PICKS-STAFF (owner 2026-12-18: "Prereq batch doesn't have no resources so how can u assign"): a batch that was switched off
 -- holds no trainer or room. Placing a student into it now takes the weekly time, trainer and room Add to batch asks for (regularWeek /
 -- prereqWeek), so it comes back on with its classes staffed: student_place_core sets the week of an inactive Regular batch (and of a
@@ -119,6 +123,66 @@ end $function$;
 
 revoke all on function public.batch_leave_when_finished(uuid, uuid) from public, anon, authenticated;
 
+create or replace function public.enrolment_complete_when_finished(p_enrolment uuid)
+returns boolean
+language plpgsql
+security definer
+set search_path to 'public'
+as $function$
+declare e public.intake_enrolments; v_units jsonb; v_last date; v_batches uuid[]; b uuid;
+ v_r text := coalesce(current_setting('qualification.reason', true), ''); v_s text := coalesce(current_setting('qualification.system', true), '');
+ v_e text := coalesce(current_setting('qualification.effective_on', true), '');
+begin
+ -- rule-policy: technical all-units-completes 2026-12-18 owner (ALL-UNITS-COMPLETES): every unit achieved -> the Qualification is Completed; no configurable value.
+ select * into e from public.intake_enrolments where id = p_enrolment;
+ if e.id is null or e.status <> 'active' or e.archived_at is not null then return false; end if;
+ v_units := public.course_completion_units(e.id);
+ if jsonb_array_length(v_units) = 0 or exists (select 1 from jsonb_array_elements(v_units) u where coalesce(u->>'outcome', '') <> 'C') then return false; end if;
+ if exists (select 1 from public.qualification_units(e.id) q where not q.has_result) then return false; end if;
+ select least(max(nullif(u->>'date', '')::date), public.course_intake_today()) into v_last from jsonb_array_elements(v_units) u;
+ select array_agg(distinct s.batch_id) into v_batches from public.batch_students s where s.enrolment_id = e.id and s.archived_at is null;
+ perform set_config('qualification.reason', 'Every unit finished', true);
+ perform set_config('qualification.system', 'on', true);
+ perform set_config('qualification.effective_on', coalesce(v_last, public.course_intake_today())::text, true);
+ -- rule-policy: technical all-units-completes 2026-12-18 owner (ALL-UNITS-COMPLETES): every unit achieved -> the Qualification is Completed; no configurable value.
+ update public.intake_enrolments set status = 'completed' where id = e.id;
+ perform set_config('qualification.reason', v_r, true);
+ perform set_config('qualification.system', v_s, true);
+ perform set_config('qualification.effective_on', v_e, true);
+ -- its batches: switched off now when nobody else holds them (trainer and room released)
+ foreach b in array coalesce(v_batches, '{}'::uuid[]) loop perform public.batch_off_when_empty(b); end loop;
+ insert into public.lms_audit_log(action, entity, entity_id, after)
+ -- rule-policy: technical all-units-completes 2026-12-18 owner (ALL-UNITS-COMPLETES): every unit achieved -> the Qualification is Completed; no configurable value.
+ values ('qualification_completed_all_units', 'enrolment', e.id::text, jsonb_build_object('units', jsonb_array_length(v_units), 'completedOn', coalesce(v_last, public.course_intake_today())));
+ return true;
+end $function$;
+
+revoke all on function public.enrolment_complete_when_finished(uuid) from public, anon, authenticated;
+
+create or replace function public.batch_leave_finished_for_student(p_student uuid)
+returns integer
+language plpgsql
+security definer
+set search_path to 'public'
+as $function$
+declare r record; v_n integer := 0;
+begin
+ if p_student is null then return 0; end if;
+ -- ALL-UNITS-COMPLETES: a Qualification with every unit achieved is Completed first (its batches are then released)
+ -- rule-policy: technical all-units-completes 2026-12-18 owner (ALL-UNITS-COMPLETES): every unit achieved -> the Qualification is Completed; no configurable value.
+ for r in select e.id from public.intake_enrolments e where e.student_id = p_student and e.status = 'active' and e.archived_at is null loop
+  perform public.enrolment_complete_when_finished(r.id);
+ end loop;
+ for r in select distinct s.enrolment_id, s.batch_id from public.batch_students s join public.intake_enrolments e on e.id = s.enrolment_id
+           where e.student_id = p_student and s.archived_at is null loop
+  -- rule-policy: technical batch-leave-when-finished 2026-12-18 owner (BATCH-LEAVE-WHEN-FINISHED): a student whose every unit in a batch is done leaves it; no configurable value.
+  if public.batch_leave_when_finished(r.enrolment_id, r.batch_id) then v_n := v_n + 1; end if;
+ end loop;
+ return v_n;
+end $function$;
+
+revoke all on function public.batch_leave_finished_for_student(uuid) from public, anon, authenticated;
+
 create or replace function public.batch_staff_from_week(p_batch uuid, p_week jsonb, p_room uuid, p_trainer uuid)
 returns void
 language plpgsql
@@ -165,10 +229,14 @@ begin
  execute replace(v_def, v_old, v_new);
 end $s$;
 
--- One-off: batches whose students have all finished are switched off now
+-- One-off: Qualifications with every unit achieved are Completed, and batches whose students have all finished are switched off now
 do $repair$
 declare r record;
 begin
+ -- rule-policy: technical all-units-completes 2026-12-18 owner (ALL-UNITS-COMPLETES): every unit achieved -> the Qualification is Completed; no configurable value.
+ for r in select e.id from public.intake_enrolments e where e.status = 'active' and e.archived_at is null loop
+  perform public.enrolment_complete_when_finished(r.id);
+ end loop;
  for r in select distinct s.enrolment_id, s.batch_id from public.batch_students s where s.archived_at is null loop
   perform public.batch_leave_when_finished(r.enrolment_id, r.batch_id);
  end loop;

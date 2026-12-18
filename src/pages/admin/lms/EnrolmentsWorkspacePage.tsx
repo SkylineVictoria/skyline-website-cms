@@ -1082,11 +1082,17 @@ function EnrolmentCalendar({ enrolmentId, cal, status, qualification, extra, onS
     : u === next ? { t: "Next", c: "bg-primary-600 text-white" }
     : u.nyc ? { t: "Redo (NYC)", c: "bg-amber-100 text-amber-800" } : { t: "Not started", c: "bg-background-200 text-foreground-700" };
   // By batch: finished units first, then each batch (earliest first) with its units in date order, then units with no class
-  const keyOf = (u: (typeof cal.units)[number]) => (u.state === "finished" ? "__finished" : u.batch ?? "__none");
+  // MISSING-BY-KIND (owner 2026-12-18: "show as prereq and regular dates plz"): units with no class are split into PreReq and Regular,
+  // each in date order (the PreReq / master calendar's next run) with its date range in the heading
+  // rule-policy: technical missing-by-kind 2026-12-18 owner (MISSING-BY-KIND): grouping and dates shown only; no configurable value.
+  const isPre = (u: (typeof cal.units)[number]) => (master[u.unitId] ?? []).some((r) => r.pre);
+  const keyOf = (u: (typeof cal.units)[number]) => (u.state === "finished" ? "__finished" : u.batch ?? (isPre(u) ? "__none_pre" : "__none"));
+  const noneRank = (k: string) => (k === "__none_pre" ? 1 : k === "__none" ? 2 : 0);
   const batchGroups = (() => {
     const m = new Map<string, typeof remaining>();
     for (const u of remaining) { const k = keyOf(u); m.set(k, [...(m.get(k) ?? []), u]); }
-    return [...m.entries()].sort(([ka, a], [kb, b]) => (ka === "__none" ? 1 : kb === "__none" ? -1 : (a[0].start ?? "9999").localeCompare(b[0].start ?? "9999")));
+    for (const k of ["__none_pre", "__none"]) { const list = m.get(k); if (list) m.set(k, [...list].sort((a, b) => (masterNext(a)?.start ?? "9999").localeCompare(masterNext(b)?.start ?? "9999") || a.order - b.order)); }
+    return [...m.entries()].sort(([ka, a], [kb, b]) => noneRank(ka) - noneRank(kb) || (a[0].start ?? "9999").localeCompare(b[0].start ?? "9999"));
   })();
   const ordered = byBatch ? [...finished, ...batchGroups.flatMap(([, list]) => list)] : [...finished, ...remaining];
   const groupHead = (k: string) => {
@@ -1096,8 +1102,14 @@ function EnrolmentCalendar({ enrolmentId, cal, status, qualification, extra, onS
     const ends = list.map((u) => u.end).filter(Boolean).sort() as string[];
     const catchUp = first?.batchType === "catch_up";
     // rule-policy: technical by-batch 2026-12-02 owner (BY-BATCH): the batch's dates from its units, shown only; no configurable value.
-    return <tr className={catchUp ? "bg-sky-50" : k === "__none" ? "bg-red-50" : "bg-primary-50"}><td colSpan={10} className="px-3 py-1.5 text-xs">
-      {k === "__none" ? <b className="text-red-800">Not in a class ({list.length})</b>
+    const none = k === "__none" || k === "__none_pre";
+    const runs = none ? list.map((u) => masterNext(u)).filter((x): x is NonNullable<typeof x> => !!x) : [];
+    const span = runs.length ? `${fmtD(runs.map((r) => r.start).sort()[0])} – ${fmtD(runs.map((r) => r.end ?? r.start).sort().reverse()[0])}` : "";
+    return <tr className={catchUp ? "bg-sky-50" : none ? "bg-red-50" : "bg-primary-50"}><td colSpan={10} className="px-3 py-1.5 text-xs">
+      {none ? <span className="flex flex-wrap items-center gap-2" data-testid={`units-none-${k === "__none_pre" ? "prereq" : "regular"}`}>
+          <span className={`rounded px-1.5 py-0.5 text-[11px] font-bold text-white ${k === "__none_pre" ? "bg-violet-600" : "bg-red-600"}`}>{k === "__none_pre" ? "PreReq" : "Regular"}</span>
+          <b className="text-red-800">Not in a class ({list.length})</b>
+          {span ? <span className="text-foreground-700">{span} · {k === "__none_pre" ? "PreReq calendar" : "master calendar"}</span> : null}</span>
         : <span className="flex flex-wrap items-center gap-2"><span className={`rounded px-1.5 py-0.5 text-[11px] font-bold text-white ${catchUp ? "bg-sky-600" : "bg-primary-600"}`}>{first?.label ?? "Batch"}</span>
           <b className={catchUp ? "text-sky-900" : "text-primary-900"}>{k}</b>
           <span className="text-foreground-700">{starts.length ? `${fmtD(starts[0])} – ${fmtD(ends[ends.length - 1] ?? null)}` : ""} · {list.length} unit{list.length === 1 ? "" : "s"}</span></span>}

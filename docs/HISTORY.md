@@ -6,6 +6,10 @@ repeats of the same entry were kept once. New entries go at the top, under today
 
 ## 2026-12-18
 
+### MISSING-BY-KIND (owner 2026-12-18: "show as prereq and regular dates plz"; frontend only, no migration, no Edge Function)
+- A student's Units (By batch): the units with no class are split into "PreReq · Not in a class" (PreReq calendar runs) and "Regular · Not in a class" (master calendar runs), PreReq first, each in date order with its date range in the heading. Display only.
+- rules-register: none display only; the dates are already decided by the master and PreReq calendars.
+
 ### START-OPTIONS-BATCH (live test of PRIOR-UNITS, 2026-12-18; migration 20261218160000)
 - Owner: "Try placing a student with prior units on live". Rolled-back tests on hosted (AUR30620, R1, a ZZ student made and undone inside the transaction): checklist 36 units with the 3 PreReq first; a save without proof refused (23514); 1 PreReq (RPL) + 2 Regular (CT) saved with proof, then placed: PreReq places only AURETH017 / AURETH101, the 3 finished units not placed and not on the timeline (33 units), their unit rows 51 / 60 with the proof, chain ok, proof shown on the Qualification / Results status (25.8 s).
 - Found: a student with every PreReq unit finished was offered 25 Jan 2027 (AURETR130) and the placement refused it ("would start on 15 Feb 2027, not on 25 Jan 2027"). student_start_options_core (no-PreReq branch, also used for courses without PreReq units) offered the master calendar's unit starts too; R1 does each unit once in its own order (AURETR130 in June 2028, nothing between December and 15 Feb).

@@ -5,7 +5,8 @@ import { classifyDocument } from "@/pages/agency/lib/bulkDocuments";
 import { ruleBool, ruleNumber } from "@/lib/businessRules";
 import { RejectedDocumentError } from "@/lib/validatedDocumentUpload";
 import { hasValidatedDocumentPath } from "../../../../supabase/functions/_shared/document-category";
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useContext, useEffect, useRef, useState } from "react";
+import { DrawerContext } from "@/router/recordDrawerCore";
 import {
   deleteApplicationDocument,
   flushApplicationEdits,
@@ -402,7 +403,7 @@ export default function ApplicationWizard({ applicationId, agencyName, onFinish,
           const recordName = [pick("first_name").trim(), pick("last_name").trim()].filter(Boolean).join(" ");
           setStudentFullName((pick("first_name").trim() && pick("last_name").trim() ? recordName : String(application.studentName ?? "")).trim().replace(/\s+/g, " "));
           const savedMode = (application.data.wizard as { docMode?: string } | undefined)?.docMode;
-          if (savedMode === "bulk" || savedMode === "steps") setDocMode(savedMode);
+          if (savedMode === "bulk" || savedMode === "steps") setDocMode("bulk");
           const saved = (application.data.wizard ?? {}) as { activeStep?: string; completedSteps?: string[]; courseChoice?: string; intakeChoice?: string; intakeLabel?: string; intakeJoin?: string; englishChoice?: string; studyChoice?: AusStudyAnswer; cambridgeChoice?: AusStudyAnswer };
           const last = ALL_STEPS.findIndex((item) => item.id === saved.activeStep);
           completedSteps.current = new Set(Array.isArray(saved.completedSteps) ? saved.completedSteps : []);
@@ -789,7 +790,11 @@ export default function ApplicationWizard({ applicationId, agencyName, onFinish,
    */
   const [savingResidency, setSavingResidency] = useState(false);
   /* BULK-DOCUMENTS (owner 2026-11-28): all documents at once, or one at a time (the guided steps). The same wizard for every role. */
-  const [docMode, setDocMode] = useState<"" | "bulk" | "steps">("");
+  // BULK-ONLY (owner 2026-12-18: "only allow multiple document with upload all document page directly"): the documents open on Upload all
+  // documents, with no choice screen; a draft saved one by one reopens on it too. "See the other ways" for English still opens its step.
+  // rule-policy: technical bulk-only 2026-12-18 owner (BULK-ONLY): the documents step is Upload all documents; layout only, no configurable value.
+  const [docMode, setDocMode] = useState<"" | "bulk" | "steps">("bulk");
+  const inRecordDrawer = useContext(DrawerContext) !== null;
   const [studentFullName, setStudentFullName] = useState("");
   const chooseMode = (mode: "bulk" | "steps", at?: string) => {
     setDocMode(mode);
@@ -1654,6 +1659,8 @@ export default function ApplicationWizard({ applicationId, agencyName, onFinish,
 
   return (
     <WizardShell
+      // ONE-DRAWER (owner 2026-12-18: "dont show two drawer"): inside the record drawer the wizard fills it instead of opening a second one.
+      variant={inRecordDrawer ? "page" : "modal"}
       // rule-policy: technical wizard-stays 2026-12-14 owner (WIZARD-STAYS): clear wording (whose enrollment form, which agent, saved where left); no configurable value.
       title={studentFullName ? `Enrollment form: ${studentFullName}` : "Enrollment form"}
       subtitle={`${confirmMode ? "Your agent has filled this in. Check every screen from the passport to the end and press Next to confirm it, then sign." : "Upload the documents, answer a few questions and submit. Everything is saved as you go and opens where you left off."}${agencyName ? ` Agent: ${agencyName}` : ""}`}

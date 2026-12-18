@@ -6,6 +6,14 @@ repeats of the same entry were kept once. New entries go at the top, under today
 
 ## 2026-12-18
 
+### ENROLL-STUDENT + STUDENTS-APPLICATIONS-HOME + ONE-DRAWER + BULK-ONLY (2026-12-18, owner: "Change name to EnrollStudent", "default should be this not workspace", "dont show two drawer and only allow multipled document with upload all document page directly", "dont show two time email address … remove top part with delete application"; "push"; frontend)
+- "+ New Application" is "Enroll Student"; agents and business admin agents land on Students & Applications (portalLanding; test-portal-application-access updated).
+- The enrolment wizard inside the record drawer fills it (WizardShell variant page) instead of opening a second drawer; outside a drawer it is still a dialog.
+- A draft opened from the list shows only the wizard while it is open (no Finish Application panel above it: no second email field, no Delete there; Delete stays on the list).
+- The documents open on Upload all documents with no choice screen (docMode bulk; a draft saved one by one reopens on it); "See the other ways" for English still opens its step.
+- PASSPORT-NAME-ONLY functions deployed first: validated-document-upload 17, guest-documents 25, staff-onboarding 36 (docs/EDGE_FUNCTION_VERSIONS.md).
+- rules-register: none (layout and labels; BULK-ONLY classified in code).
+
 ### PASSPORT-NAME-ONLY (2026-12-18, owner: "this is wrong u already took english and academic result why asking again", "remove reading firntname plz just get firstname from passport and validate visa and english against passport dont validate passport against name plz"; "push"; migration 20261218210000; validated-document-upload, guest-documents, staff-onboarding)
 - Cause: a student started from the wizard (WIZARD-FIRST) has no first name on record, and the upload check compared English / academic uploads with the passport first name, which was only stored once the passport had been read in the background: "Upload all" sent them seconds after the passport and they were refused ("We couldn't read the first given name on the passport").
 - Edge (_shared/document-ownership.ts, document-extraction/classify.ts, validated-document-storage.ts): a passport upload is not compared with any name; the reader returns its first given name, stored with the upload's receipt. Visa and English (English / English Test / English Certificate / PTE) are compared with the stored passport first name; with none stored they are accepted without a comparison. Academic and the rest are not compared with a name.

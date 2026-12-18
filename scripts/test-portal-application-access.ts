@@ -265,8 +265,8 @@ test("stored drafts of one editor are listed newest first and never mix editors 
 // ---- single portal sign-in: database-resolved role decides landing page, user-management UI and no-access messages ----
 test("sign-in: each role lands on its own page and unknown roles never get one", () => {
   assert.equal(portalLanding("slit_admin"), "/agency/dashboard");
-  assert.equal(portalLanding("agency_admin"), "/agency/workspace");
-  assert.equal(portalLanding("agent"), "/agency/workspace");
+  assert.equal(portalLanding("agency_admin"), "/agency/applications");
+  assert.equal(portalLanding("agent"), "/agency/applications");
 });
 
 test("sign-in: only organization and agency admins are shown user management", () => {

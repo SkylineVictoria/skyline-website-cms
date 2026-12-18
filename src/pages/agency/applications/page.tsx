@@ -71,7 +71,7 @@ export default function PortalApplicationsPage() {
             className="inline-flex items-center gap-2 whitespace-nowrap rounded-md bg-primary-500 px-5 py-2.5 text-sm font-semibold text-background-50 transition-colors hover:bg-primary-600"
           >
             <i className="ri-add-line" aria-hidden="true" />
-            + New Application
+            Enroll Student
           </Link>
         }
       />
@@ -106,7 +106,7 @@ export default function PortalApplicationsPage() {
               className="inline-flex items-center gap-2 whitespace-nowrap rounded-md bg-primary-500 px-4 py-2.5 text-sm font-semibold text-background-50 transition-colors hover:bg-primary-600"
             >
               <i className="ri-add-line" aria-hidden="true" />
-              + New Application
+              Enroll Student
             </Link>
           }
         />

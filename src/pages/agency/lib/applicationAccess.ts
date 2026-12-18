@@ -10,7 +10,8 @@ export type PortalAccessState = "org_admin" | "active" | "agency_suspended" | "a
 export function portalLanding(role: "slit_admin" | "agency_admin" | "agent" | "agency_accountant" | "student" | null): string {
   // ACM-004 (client 2026-12-10): the agency accountant works only in Commissions
   if (role === "agency_accountant") return "/agency/commissions";
-  return role === "slit_admin" ? "/agency/dashboard" : role === "student" ? "/agency/applications" : "/agency/workspace";
+  // STUDENTS-APPLICATIONS-HOME (owner 2026-12-18: "default should be this not workspace"): agents land on Students & Applications.
+  return role === "slit_admin" ? "/agency/dashboard" : "/agency/applications";
 }
 
 /** Only organization and agency administrators see user management. The server enforces the same rule. */

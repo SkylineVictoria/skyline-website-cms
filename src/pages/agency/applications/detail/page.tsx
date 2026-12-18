@@ -345,6 +345,16 @@ export default function ApplicationDetailPage() {
   }
   const returningStudent = role === "student";
   if (needsInitialWizard(application) && !handoff?.state && !returningStudent) {
+    // ONE-DRAWER (owner 2026-12-18: "dont show two time email address … remove top part with delete application"): while the wizard is
+    // open it is the only thing shown (its own Email field; Delete stays on the list); the panel shows only when the wizard is closed.
+    if (wizardOpen) return (
+      <div>
+        <ApplicationWizard key={`${application.id}:${carryKey}`} applicationId={application.id}
+          agencyName={application.agencyName || agency?.name || ""}
+          onFinish={() => void handleWizardFinish()} onCancel={() => { closeWizard(); if (closeDrawer) closeDrawer(); else void load(); }} />
+        <Toast message={toast.message} onDismiss={toast.dismiss} />
+      </div>
+    );
     return (
       <div className="space-y-4">
         <div className="flex flex-wrap items-center justify-between gap-2">

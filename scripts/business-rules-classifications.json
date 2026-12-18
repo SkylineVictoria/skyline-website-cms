@@ -13382,5 +13382,20 @@
     "fingerprints": [
       "af54377edb0ebd09d86841b7bdd9996f158916a4cade26ef0e4467deb15924de"
     ]
+  },
+  {
+    "type": "technical",
+    "id": "prior-units",
+    "reason": "PRIOR-UNITS (owner 2026-12-18): proof upload / summary wording and the step order of the placement drawers; the database refuses Credit transfer / RPL without proof and never places a finished unit; no configurable value.",
+    "fingerprints": [
+      "a9eaa8b28dd90ef1eb22061fa13d0d342658cd93ab46166fd8c74f1176f1b5be",
+      "f4b20dd5bf6c42516de13095ad01a754363a2b8aeef13aa941f9c963e0d7c10e",
+      "d01868623cc4e7dc175e80227f4a9c25e6fbcb9f834224b587854841986da818",
+      "bfb3cd249ba0ade3245737eed030d144a3b9a93a59780090f50adbb1e69e28d2",
+      "c01eb32a979060ca5777b8a94f315c94ab31278993461d256cce60c3d3230286",
+      "ec4e5e7825f8e8a482e216c461a57704ab356625b450265259b710c8e3667cb0",
+      "c10562b75f6b7fa39d5ebf49e404833fe1ee5d33f5c26a3c1d014b23958fb929",
+      "1d29668185f880f72b3268326c5bbf8a370c6ce543479e9c64634a3d6faa55f5"
+    ]
   }
 ]

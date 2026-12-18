@@ -451,6 +451,162 @@ exception when others then
  perform pg_temp.chk('batch-drawer', 'scenario ran', false, sqlerrm || ' / ' || left(v_ctx, 400));
 end $bd$;
 
+-- PRIOR-UNITS (owner 2026-12-18, 20261218120000): units already finished before placement (Credit transfer / RPL granted, dates + proof) are recorded
+-- and never placed (early, on its own course, before any scenario leaves a deferred chain check pending): all PreReq finished = no PreReq batch; 1 of 3 = only 2 placed; finished Regular units not placed; proof required; suggestions.
+create function pg_temp.pu_r(p_name text, p_ok boolean, p_detail text default null) returns jsonb language sql as $$ select jsonb_build_array(jsonb_build_object('name', p_name, 'ok', coalesce(p_ok, false), 'detail', p_detail)) $$;
+do $pu$
+declare
+ v_today date := public.course_intake_today(); cP text := 'zz-ce-pu';
+ v_ag uuid; v_loc uuid; v_r1 uuid; v_r2 uuid; tr1 uuid; ip uuid; gp uuid; rp uuid; pp uuid; r2 uuid; t1 date; t2 date; t3 date;
+ sa uuid; ea uuid; sb uuid; eb uuid; sc uuid; ec uuid; sd uuid; v_oi uuid; v_pf text; v_app2 uuid; o jsonb; s jsonb; t text; v_app uuid; v_int uuid; v_ctx text;
+ v_res jsonb := '[]'::jsonb; -- the checks, kept while the scenario's data is undone at the end
+ v_ms text := current_setting('lms.master_sync', true); v_jwt text := current_setting('request.jwt.claims', true);
+ v_psl text := current_setting('lms.prereq_sync_later', true); -- all three put back at the end (student_place leaves lms.prereq_sync_later on for the transaction)
+begin
+ perform set_config('rto.carry_over_planning', 'on', true);
+ perform set_config('request.jwt.claims', json_build_object('sub', 'ce000000-0000-0000-0000-0000000000e1', 'role', 'authenticated')::text, true);
+ select id into v_ag from public.agencies where code = 'ZZPL';
+ insert into public.cms_courses(id, slug, delivery_mode_identifier, predominant_delivery_mode) values (cP, cP, 'YNN', 'I');
+ insert into public.cms_course_units(id, course_id, code, name, slit_hours, field_of_education_code, vet_flag) values
+  ('zz-ce-pu-p', cP, 'ZZPUP', 'PU PreReq', 20, '080301', true), ('zz-ce-pu-p2', cP, 'ZZPUP2', 'PU PreReq 2', 20, '080301', true), ('zz-ce-pu-p3', cP, 'ZZPUP3', 'PU PreReq 3', 20, '080301', true), ('zz-ce-pu-1', cP, 'ZZPU1', 'PU one', 80, '080301', true),
+  ('zz-ce-pu-2', cP, 'ZZPU2', 'PU two', 80, '080301', true), ('zz-ce-pu-3', cP, 'ZZPU3', 'PU three', 80, '080301', true);
+ insert into public.unit_prerequisite_links(unit_id, prerequisite_unit_id, requirement_type) select u, p, 'foundation' from unnest(array['zz-ce-pu-1','zz-ce-pu-2','zz-ce-pu-3']) u cross join unnest(array['zz-ce-pu-p','zz-ce-pu-p2','zz-ce-pu-p3']) p;
+ update public.cms_course_units set prerequisite_ids = array['zz-ce-pu-p','zz-ce-pu-p2','zz-ce-pu-p3'] where id in ('zz-ce-pu-1', 'zz-ce-pu-2', 'zz-ce-pu-3');
+ insert into public.locations(name, kind, address, suburb, postcode, state_code, avetmiss_location_id) values ('ZZ PU campus', 'theory', '1 Test St', 'Melbourne', '3000', '02', 'ZZPU1') returning id into v_loc;
+ insert into public.classrooms(name, location_id, capacity) values ('ZZ PU room 1', v_loc, 30) returning id into v_r1;
+ insert into public.classrooms(name, location_id, capacity) values ('ZZ PU room 2', v_loc, 30) returning id into v_r2;
+ insert into public.course_default_rooms(course_id, room_id) values (cP, v_r1), (cP, v_r2) on conflict do nothing;
+ insert into hr.staff_profiles(first_name, last_name, email, status) values ('ZZ', 'PU Trainer', 'zz.pu.tr1@example.test', 'active') returning id into tr1;
+ insert into public.course_trainers(course_id, staff_id, status, is_main, source) values (cP, tr1, 'confirmed', true, 'manual');
+ insert into hr.staff_profiles(first_name, last_name, email, status) values ('ZZ', 'PU Trainer 2', 'zz.pu.tr2@example.test', 'active');
+ insert into public.course_trainers(course_id, staff_id, status, is_main, source) select cP, id, 'confirmed', false, 'manual' from hr.staff_profiles where email = 'zz.pu.tr2@example.test';
+ insert into public.course_prereq_calendars(course_id, calendar, start_date, cycles, week)
+  values (cP, 'coe', v_today, 1, '[{"weekday": 2, "start": "09:00", "end": "13:00", "type": "theory"}, {"weekday": 4, "start": "09:00", "end": "13:00", "type": "theory"}]')
+  on conflict (course_id, calendar) do update set start_date = excluded.start_date, cycles = excluded.cycles, week = excluded.week;
+ insert into public.course_holiday_teaching(course_id, holiday_date) select cP, h.holiday_date from hr.public_holidays h where h.holiday_date between v_today and v_today + 400 on conflict do nothing;
+ t1 := v_today + 42 + ((1 - extract(isodow from v_today + 42)::int + 7) % 7); t2 := t1 + 28; t3 := t1 + 56;
+ insert into public.course_intakes(course_id, start_date, study_load) values (cP, v_today, 'coe') returning id into ip;
+ insert into public.cohort_groups(course_id, calendar, name, start_date) values (cP, 'coe', 'ZZ PU intake', v_today) returning id into gp;
+ insert into public.course_coe_timetables(course_id, start_date) values (cP, t1) on conflict (course_id) do nothing;
+ insert into public.course_coe_units(course_id, cycle, unit_id, weeks, sort, start_date, end_date) values
+  (cP, 1, 'zz-ce-pu-1', 4, 1, t1, t1 + 27), (cP, 1, 'zz-ce-pu-2', 4, 2, t2, t2 + 27), (cP, 1, 'zz-ce-pu-3', 4, 3, t3, t3 + 27);
+ insert into public.intake_batches(intake_id, code, name, course_id, cohort_type, calendar, group_id, status, start_date, room_id, default_trainer_id)
+  values (ip, 'ZZPUP', 'ZZ PU PreReq', cP, 'prerequisite', 'coe', gp, 'planned', v_today, v_r1, tr1) returning id into pp;
+ insert into public.intake_batches(intake_id, code, name, course_id, cohort_type, calendar, group_id, status, start_date, prereq_batch_id, room_id, default_trainer_id)
+  values (ip, 'ZZPUR', 'ZZ PU Regular A', cP, 'regular', 'coe', gp, 'planned', t1, pp, v_r1, tr1) returning id into rp;
+ insert into public.intake_batches(intake_id, code, name, course_id, cohort_type, calendar, parallel_of, status, start_date, room_id, default_trainer_id)
+  values (ip, 'ZZPUR2', 'ZZ PU Regular B', cP, 'regular', 'coe', rp, 'planned', t1, v_r2, tr1) returning id into r2;
+ insert into public.batch_week_times(batch_id, weekday, place, start_time, end_time, session_type, room_id, trainer_id) values
+  (pp, 1, 1, '14:00', '18:00', 'theory', v_r1, tr1), (pp, 2, 1, '14:00', '18:00', 'theory', v_r1, tr1), (pp, 3, 1, '14:00', '18:00', 'theory', v_r1, tr1),
+  (pp, 4, 1, '14:00', '18:00', 'theory', v_r1, tr1), (pp, 5, 1, '14:00', '18:00', 'theory', v_r1, tr1),
+  (rp, 1, 1, '09:00', '13:00', 'theory', v_r1, tr1), (r2, 2, 1, '09:00', '13:00', 'theory', v_r2, tr1);
+ perform set_config('lms.master_sync', 'on', true);
+ insert into public.intake_batch_units(batch_id, unit_id, batch_type, course_id, start_date, end_date, capacity, cycle) values
+  (rp, 'zz-ce-pu-1', 'regular', cP, t1, t1 + 27, 10, 1), (rp, 'zz-ce-pu-2', 'regular', cP, t2, t2 + 27, 10, 1), (rp, 'zz-ce-pu-3', 'regular', cP, t3, t3 + 27, 10, 1),
+  (r2, 'zz-ce-pu-1', 'regular', cP, t1, t1 + 27, 10, 1), (r2, 'zz-ce-pu-2', 'regular', cP, t2, t2 + 27, 10, 1), (r2, 'zz-ce-pu-3', 'regular', cP, t3, t3 + 27, 10, 1);
+ update public.intake_batch_units u set coe_schedule_id = m.id from public.course_coe_units m
+  where u.batch_id in (rp, r2) and m.course_id = cP and m.unit_id = u.unit_id and m.cycle = coalesce(u.cycle, 1);
+ perform set_config('lms.master_sync', coalesce(v_ms, ''), true);
+
+ sa := pg_temp.mk_student(v_ag, 'ZZ PU A'); sb := pg_temp.mk_student(v_ag, 'ZZ PU B'); sc := pg_temp.mk_student(v_ag, 'ZZ PU C'); sd := pg_temp.mk_student(v_ag, 'ZZ PU D');
+ update public.enrollment_students set details = details || '{"study_reason": "01"}', residency_status = 'international' where id in (sa, sb, sc, sd);
+ perform set_config('request.jwt.claims', '', true);
+ for v_app in select x from unnest(array[sa, sb, sc, sd]) x loop
+  insert into public.enrollment_applications(agency_id, student_id) values (v_ag, v_app) returning id into v_app2;
+  insert into public.enrollment_application_courses(application_id, course_id) values (v_app2, cP);
+ end loop;
+ perform set_config('request.jwt.claims', json_build_object('sub', 'ce000000-0000-0000-0000-0000000000e1', 'role', 'authenticated')::text, true);
+ set constraints zy_prereq_side_sync immediate; set constraints zy_prereq_side_sync deferred;
+ o := public.prior_units_options(sa, cP);
+ v_res := v_res || pg_temp.pu_r('the checklist lists every unit of the course, PreReq units first and marked',
+  (o->>'total')::int = 6 and (o->>'prereqTotal')::int = 3 and (select string_agg((x->>'code') || case when (x->>'prereq')::boolean then '(P)' else '' end, ',' order by n) from jsonb_array_elements(o->'units') with ordinality y(x, n)) = 'ZZPUP(P),ZZPUP2(P),ZZPUP3(P),ZZPU1,ZZPU2,ZZPU3', o::text);
+ begin perform public.prior_units_save(sa, cP, jsonb_build_array(jsonb_build_object('unitId', 'zz-ce-pu-p', 'outcome', '60', 'start', v_today - 60, 'end', v_today - 30))); t := 'saved';
+ exception when others then t := sqlstate || ' ' || sqlerrm; end;
+ v_res := v_res || pg_temp.pu_r('a prior unit without a proof file is refused (23514, clear message)', t = '23514 Add the proof file for ZZPUP (a transcript, statement of attainment or RPL assessment).', t);
+ begin perform public.prior_units_save(sa, cP, jsonb_build_array(jsonb_build_object('unitId', 'zz-ce-pu-p', 'outcome', '60', 'evidencePath', 'zz-ce-pu-p/outcome-evidence/' || sa || '/x.pdf'))); t := 'saved';
+ exception when others then t := sqlerrm; end;
+ v_res := v_res || pg_temp.pu_r('a prior unit without activity dates is refused', t = 'Add the activity start and end dates for ZZPUP.', t);
+ begin perform public.prior_units_save(sa, cP, jsonb_build_array(jsonb_build_object('unitId', 'zz-ce-pu-p', 'outcome', '60', 'start', v_today - 60, 'end', v_today - 30, 'evidencePath', 'zz-ce-pu-p/outcome-evidence/' || sb || '/x.pdf'))); t := 'saved';
+ exception when others then t := sqlerrm; end;
+ v_res := v_res || pg_temp.pu_r('a proof file uploaded for another student is refused', t like 'The proof file for ZZPUP must be uploaded for this student.%', t);
+ begin perform public.prior_units_save(sa, cP, jsonb_build_array(jsonb_build_object('unitId', 'zz-ce-pu-p', 'outcome', '20', 'start', v_today - 60, 'end', v_today - 30, 'evidencePath', 'zz-ce-pu-p/outcome-evidence/' || sa || '/x.pdf'))); t := 'saved';
+ exception when others then t := sqlerrm; end;
+ v_res := v_res || pg_temp.pu_r('a prior unit is Credit transfer or RPL granted only', t = 'Choose Credit transfer or RPL granted for ZZPUP.', t);
+ -- A: every PreReq unit finished (one transcript for the three) -> no PreReq batch
+ v_pf := 'zz-ce-pu-p/outcome-evidence/' || sa || '/transcript.pdf';
+ s := public.prior_units_save(sa, cP, (select jsonb_agg(jsonb_build_object('unitId', u, 'outcome', '60', 'start', v_today - 60, 'end', v_today - 30, 'evidencePath', v_pf, 'note', 'Transcript')) from unnest(array['zz-ce-pu-p','zz-ce-pu-p2','zz-ce-pu-p3']) u));
+ o := public.student_start_options(cP, 'coe', null, rp, sa);
+ v_res := v_res || pg_temp.pu_r('all PreReq units finished: only unit starts are offered (a student not known yet is still offered PreReq starts)',
+  (s->>'prereqDone')::int = 3 and jsonb_array_length(o) > 0 and not exists (select 1 from jsonb_array_elements(o) x where (x->>'prereq')::boolean)
+  and exists (select 1 from jsonb_array_elements(public.student_start_options(cP, 'coe', null, rp)) x where (x->>'prereq')::boolean), s::text || ' ' || o::text);
+ s := public.student_place(null, (o->0->>'date')::date, rp, null, null, 'PU test', jsonb_build_object('studentId', sa));
+ ea := (s->>'enrolmentId')::uuid;
+ v_res := v_res || pg_temp.pu_r('all PreReq units finished: no PreReq batch, the three recorded as Credit transfer with the proof on the unit rows',
+  not exists (select 1 from public.batch_students m where m.enrolment_id = ea and m.batch_id = pp and m.archived_at is null)
+  and not exists (select 1 from public.batch_allocations a join public.intake_batch_units u on u.id = a.batch_id where a.enrolment_id = ea and u.batch_id = pp and a.allocation_status = 'active')
+  and (select count(*) from public.lms_unit_students l where l.student_id = sa and l.course_id = cP and l.outcome_code = '60' and l.outcome_manual and l.outcome_evidence_path = v_pf and l.actual_end_date = v_today - 30) = 3
+  and (select count(*) from public.prior_unit_results p where p.student_id = sa and p.applied_at is not null) = 3, s::text);
+ -- B: 1 of 3 PreReq units finished -> only the other 2 are placed in the PreReq
+ s := public.prior_units_save(sb, cP, jsonb_build_array(jsonb_build_object('unitId', 'zz-ce-pu-p', 'outcome', '51', 'start', v_today - 60, 'end', v_today - 30, 'evidencePath', 'zz-ce-pu-p/outcome-evidence/' || sb || '/rpl.pdf')));
+ o := public.student_start_options(cP, 'coe', null, rp, sb);
+ s := public.student_place(null, (o->0->>'date')::date, rp, null, null, 'PU test', jsonb_build_object('studentId', sb));
+ eb := (s->>'enrolmentId')::uuid;
+ v_res := v_res || pg_temp.pu_r('1 of 3 PreReq units finished: only the 2 still to do are placed in the PreReq (the run starts at the first of them)',
+  (select string_agg(a.unit_id, ',' order by a.unit_id) from public.batch_allocations a join public.intake_batch_units u on u.id = a.batch_id where a.enrolment_id = eb and u.batch_id = pp and a.allocation_status = 'active') = 'zz-ce-pu-p2,zz-ce-pu-p3'
+  and (select outcome_code from public.lms_unit_students where student_id = sb and unit_id = 'zz-ce-pu-p') = '51', s::text);
+ -- C: two Regular units finished -> not placed, not on the timeline
+ s := public.prior_units_save(sc, cP, (select jsonb_agg(jsonb_build_object('unitId', u, 'outcome', '60', 'start', v_today - 90, 'end', v_today - 10, 'evidencePath', 'zz-ce-pu-1/outcome-evidence/' || sc || '/soa.pdf')) from unnest(array['zz-ce-pu-1','zz-ce-pu-2']) u));
+ o := public.student_start_options(cP, 'coe', null, rp, sc);
+ s := public.student_place(null, (o->0->>'date')::date, rp, null, null, 'PU test', jsonb_build_object('studentId', sc));
+ ec := (s->>'enrolmentId')::uuid;
+ v_res := v_res || pg_temp.pu_r('2 Regular units finished: they are not placed and the timeline has only the units still to do',
+  not exists (select 1 from public.batch_allocations a where a.enrolment_id = ec and a.unit_id in ('zz-ce-pu-1', 'zz-ce-pu-2') and a.allocation_status = 'active')
+  and exists (select 1 from public.batch_allocations a where a.enrolment_id = ec and a.unit_id = 'zz-ce-pu-3' and a.allocation_status = 'active')
+  and not exists (select 1 from jsonb_array_elements(public.student_timeline(ec)->'units') x where x->>'code' in ('ZZPU1', 'ZZPU2')), s::text);
+ -- recorded after placement: written at once, the place given up
+ s := public.prior_units_save(sa, cP, jsonb_build_array(jsonb_build_object('unitId', 'zz-ce-pu-3', 'outcome', '60', 'start', v_today - 90, 'end', v_today - 10, 'evidencePath', 'zz-ce-pu-3/outcome-evidence/' || sa || '/soa.pdf')));
+ v_res := v_res || pg_temp.pu_r('a prior unit recorded after placement is written at once and its batch place is given up',
+  (s->>'applied')::int = 1 and (select outcome_code from public.lms_unit_students where student_id = sa and unit_id = 'zz-ce-pu-3') = '60'
+  and not exists (select 1 from public.batch_allocations a where a.enrolment_id = ea and a.unit_id = 'zz-ce-pu-3' and a.allocation_status = 'active'), s::text);
+ begin perform public.prior_units_save(sc, cP, jsonb_build_array(jsonb_build_object('unitId', 'zz-ce-pu-1', 'outcome', '60', 'start', v_today - 90, 'end', v_today - 10, 'evidencePath', 'zz-ce-pu-1/outcome-evidence/' || sc || '/soa.pdf'))); t := 'saved';
+ exception when others then t := sqlerrm; end;
+ v_res := v_res || pg_temp.pu_r('a unit already finished is not recorded again', t = 'ZZPU1 is already finished for this student: it is not recorded again.', t);
+ -- Results: proof shown; Credit transfer without proof refused; RPL not granted with proof saved
+ v_res := v_res || pg_temp.pu_r('the Results / Qualification unit status shows the proof file and note',
+  public.enrolment_unit_status(ec)->'zz-ce-pu-1'->>'proof' = 'zz-ce-pu-1/outcome-evidence/' || sc || '/soa.pdf', (public.enrolment_unit_status(ec)->'zz-ce-pu-1')::text);
+ select intake_id into v_int from public.lms_unit_students where student_id = sb and unit_id = 'zz-ce-pu-2' limit 1;
+ begin perform public.avetmiss_unit_results_save(jsonb_build_array(jsonb_build_object('intakeId', v_int, 'unitId', 'zz-ce-pu-2', 'studentId', sb, 'outcome', '60', 'actualStart', v_today - 30, 'actualEnd', v_today - 1))); t := 'saved';
+ exception when others then t := sqlstate || ' ' || sqlerrm; end;
+ v_res := v_res || pg_temp.pu_r('Results: Credit transfer without a proof file is refused (23514)', t like '23514 Add the proof file for ZZPU2 %Credit transfer needs proof.', t);
+ begin perform public.avetmiss_unit_results_save(jsonb_build_array(jsonb_build_object('intakeId', v_int, 'unitId', 'zz-ce-pu-2', 'studentId', sb, 'outcome', '52', 'actualStart', v_today - 30, 'actualEnd', v_today - 1, 'evidencePath', 'zz-ce-pu-2/outcome-evidence/' || sb || '/rpl.pdf'))); t := 'saved';
+ exception when others then t := sqlerrm; end;
+ v_res := v_res || pg_temp.pu_r('Results: RPL not granted with a proof file is saved', t = 'saved', t);
+ -- suggestion: the same unit code finished in another course
+ insert into public.cms_courses(id, slug, delivery_mode_identifier, predominant_delivery_mode) values ('zz-ce-pu-o', 'zz-ce-pu-o', 'YNN', 'I');
+ insert into public.cms_course_units(id, course_id, code, name, slit_hours, field_of_education_code, vet_flag) values ('zz-ce-pu-o3', 'zz-ce-pu-o', 'ZZPU3', 'PU three elsewhere', 80, '080301', true);
+ insert into public.course_intakes(course_id, start_date, study_load) values ('zz-ce-pu-o', v_today - 200, 'coe') returning id into v_oi;
+ set local session_replication_role = replica;
+ insert into public.lms_unit_students(intake_id, unit_id, student_id, course_id, outcome_code, actual_start_date, actual_end_date) values (v_oi, 'zz-ce-pu-o3', sd, 'zz-ce-pu-o', '20', v_today - 150, v_today - 100);
+ set local session_replication_role = origin;
+ o := public.prior_units_options(sd, cP);
+ v_res := v_res || pg_temp.pu_r('a unit finished in another course is suggested (where from, its dates), not saved',
+  (select x->'suggest'->>'from' from jsonb_array_elements(o->'units') x where x->>'unitId' = 'zz-ce-pu-3') = 'Competent in zz-ce-pu-o'
+  and (select (x->'suggest'->>'end')::date from jsonb_array_elements(o->'units') x where x->>'unitId' = 'zz-ce-pu-3') = v_today - 100
+  and not exists (select 1 from public.prior_unit_results where student_id = sd), (o->'units')::text);
+ perform set_config('request.jwt.claims', '', true);
+ begin perform public.prior_units_options(sd, cP); t := 'allowed'; exception when others then t := sqlstate; end;
+ v_res := v_res || pg_temp.pu_r('staff only: without a CMS sign-in it is refused (42501); browsers cannot write prior_unit_results directly',
+  t = '42501' and not has_table_privilege('authenticated', 'public.prior_unit_results', 'insert') and not has_function_privilege('authenticated', 'public.prior_units_apply(uuid)', 'execute'), t);
+ perform set_config('request.jwt.claims', coalesce(v_jwt, ''), true); -- the scenarios below run as before
+ perform set_config('lms.prereq_sync_later', coalesce(v_psl, ''), true);
+ raise exception 'PU-UNDO'; -- nothing of this scenario stays (other scenarios read every batch and unit)
+exception when others then
+ get stacked diagnostics v_ctx = pg_exception_context;
+ insert into ce_results(scenario, name, ok, detail) select 'prior-units', x->>'name', (x->>'ok')::boolean, x->>'detail' from jsonb_array_elements(v_res) x;
+ if sqlerrm <> 'PU-UNDO' then perform pg_temp.chk('prior-units', 'scenario ran', false, sqlerrm || ' / ' || left(v_ctx, 400)); end if;
+end $pu$;
+
+
 do $suite$
 declare
  v_today date := public.course_intake_today(); base date;

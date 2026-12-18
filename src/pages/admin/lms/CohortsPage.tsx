@@ -306,7 +306,7 @@ export default function CohortsPage({ focusBatch, embedded }: { focusBatch?: str
     if (!liveReload.current) await supabase.rpc("catch_up_close_finished");
     const fin = await supabase.rpc("catch_up_finished_ids");
     FINISHED_CATCH_UPS = new Set(((fin.data ?? []) as string[]));
-    if (e || g.error) { setError((e ?? g.error)?.message ?? "Cohorts did not load."); setLoadState((s) => s === "done" ? s : "failed"); return; }
+    if (e || g.error) { setError((e ?? g.error)?.message ?? "Intake / Batches did not load."); setLoadState((s) => s === "done" ? s : "failed"); return; }
     setRows((data ?? []) as Cohort[]);
     // RESOURCE-CALENDAR (owner 2026-12-03): "Open batch" from the Resource calendar opens /admin/lms/cohorts?batch=<id> on that batch.
     // rule-policy: technical resource-calendar 2026-12-03 owner (RESOURCE-CALENDAR): a link straight to a batch; no configurable value.
@@ -1063,7 +1063,7 @@ export default function CohortsPage({ focusBatch, embedded }: { focusBatch?: str
     <div className="mx-auto max-w-[1400px] space-y-5 pb-12">
       <header className="flex flex-wrap items-end justify-between gap-3">
         <div><p className="text-xs font-semibold uppercase tracking-wide text-foreground-500">Learning Management</p>
-          <h1 className="mt-1 font-heading text-3xl font-bold text-foreground-950">Cohorts</h1>
+          <h1 className="mt-1 font-heading text-3xl font-bold text-foreground-950">Intake / Batches</h1>
           <p className="mt-1 text-sm text-foreground-600">Pick a course to see its CoE and VoE batches.</p></div>
         {ownsAddress ? <LayoutSwitch value={layout} onChange={setLayout} /> : null}
         {/* WARNINGS-SIGN (owner, 2026-12-02: "make a warning sign that opens all warnings; don't waste space"): one button with the count;

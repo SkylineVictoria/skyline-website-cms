@@ -45,7 +45,7 @@ const DAY = 86_400_000;
 const TONE = { ok: "bg-secondary-50 text-secondary-900", soon: "bg-amber-50 text-amber-900", expired: "bg-primary-50 text-primary-900", none: "bg-background-200 text-foreground-700" };
 const CRUMBS: Record<string, string> = {
   // rule-policy: technical reschedule-board 2026-12-06 owner (CLASS-NEVER-CANCELLED / RESCHEDULE-BOARD): classes only rescheduled, never cancelled; trainers and admins reschedule; no configurable value.
-  workspace: "Trainer workspace", units: "My units", timetable: "My schedule", cohorts: "Cohorts", reschedule: "Reschedule classes", assessments: "Assessments", timesheet: "Punch in / out", leave: "Leave", documents: "Documents",
+  workspace: "Trainer workspace", units: "My units", timetable: "My schedule", cohorts: "Intake / Batches", reschedule: "Reschedule classes", assessments: "Assessments", timesheet: "Punch in / out", leave: "Leave", documents: "Documents",
   profile: "My profile", bookings: "Bookings", team: "My team", timesheets: "Team timesheets",
 };
 
@@ -130,7 +130,7 @@ export default function StaffPortalLayout() {
     // rule-policy: technical trainer-unit-resources 2026-12-07 owner (TRAINER-UNIT-RESOURCES): My units (resources and assessments) for trainers; no configurable value.
     ...(trainer ? [{ to: "/staff/units", label: "My units", icon: "ri-folder-open-line" }] : []),
     { to: "/staff/assessments", label: "Assessments & marking", icon: "ri-edit-box-line" },
-    { to: "/staff/cohorts", label: "Cohorts", icon: "ri-group-2-line" },
+    { to: "/staff/cohorts", label: "Intake / Batches", icon: "ri-group-2-line" },
     // rule-policy: technical reschedule-board 2026-12-06 owner (CLASS-NEVER-CANCELLED / RESCHEDULE-BOARD): classes only rescheduled, never cancelled; trainers and admins reschedule; no configurable value.
     { to: "/staff/reschedule", label: "Reschedule classes", icon: "ri-calendar-event-line" },
     { to: "/staff/timesheet", label: "Punch in / out", icon: "ri-time-line" },
@@ -166,7 +166,7 @@ export function StaffDashboardPage() {
     ...(me.role === "trainer" ? [{ to: "/staff/units", icon: "ri-folder-open-line", title: "My units", text: "Upload and manage resources and assessment files for the units you teach." }] : []),
     { to: "/staff/assessments", icon: "ri-edit-box-line", title: "Assessments", text: "Pending marking, your assessments, unit resources and students." },
     // rule-policy: technical class-never-cancelled 2026-12-06 owner (CLASS-NEVER-CANCELLED): classes delivered once they end, only rescheduled, never cancelled; text only, no configurable value.
-    { to: "/staff/cohorts", icon: "ri-group-2-line", title: "Cohorts", text: "Your batches: class days and hours delivered." },
+    { to: "/staff/cohorts", icon: "ri-group-2-line", title: "Intake / Batches", text: "Your batches: class days and hours delivered." },
     { to: "/staff/reschedule", icon: "ri-calendar-event-line", title: "Reschedule classes", text: "Give any of your classes a new time; classes are never cancelled." },
     { to: "/staff/leave", icon: "ri-sun-line", title: "Leave & holidays", text: "Apply for leave and see the holidays." },
   ];
@@ -333,6 +333,6 @@ export function StaffBookingsPage() {
 export function StaffCohortsPage() {
   // rule-policy: technical staff-portal 2026-12-02 owner (STAFF-PORTAL): Cohort / Intake for trainers, their own batches only (scoped in the database); text shown only, no configurable value.
   const { me } = useStaff();
-  return <HoursDeliveredPage view={{ title: "Cohorts", eyebrow: portalName(me),
+  return <HoursDeliveredPage view={{ title: "Intake / Batches", eyebrow: portalName(me),
     intro: "Your batches only. Pick a batch and a unit to see its class days; every class counts as delivered once it ends, the hours come from the timetable. A unit completes when its RTO hours are delivered and the assessment and office use are done." }} />;
 }

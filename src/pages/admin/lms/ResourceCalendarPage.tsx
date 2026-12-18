@@ -599,7 +599,7 @@ export default function ResourceCalendarPage() {
         <p className="text-xs text-foreground-500">Regular and PreReq batches are made from the course&rsquo;s cohort: pick the course, then New batch.</p>
       </div>
     </Modal> : null}
-    {popup?.kind === "cohorts" ? <Modal open title="Cohorts · new batches" width="max-w-7xl" onClose={() => { setPopup(null); void load(); }}><CohortsPage embedded /></Modal> : null}
+    {popup?.kind === "cohorts" ? <Modal open title="Intake / Batches · new batches" width="max-w-7xl" onClose={() => { setPopup(null); void load(); }}><CohortsPage embedded /></Modal> : null}
     {popup?.kind === "catch_up" ? <Modal open title="Catch-up batches" width="max-w-6xl" onClose={() => { setPopup(null); void load(); }}><LmsUnitBatchesPage type="catchup" /></Modal> : null}
     {requestsOpen ? <Drawer title="Requests waiting for an Admin" onClose={() => setRequestsOpen(false)} testId="rc-requests-drawer">
       {/* // rule-policy: technical resource-calendar-requests 2026-12-10 owner (RESOURCE-CALENDAR-REQUESTS): requests and exceptions shown and approved from the Resource calendar; server checks every decision; no configurable value. */}

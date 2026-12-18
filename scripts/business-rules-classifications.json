@@ -13476,5 +13476,14 @@
       "bc03935ca29993ba08508b7e7c887d47c5b57764380d3b790a93d6968191c15b",
       "60844ed8dcfb657c5f833635c617c3bc425480e06e873e85b3214c906951ef83"
     ]
+  },
+  {
+    "type": "technical",
+    "id": "intake-batches-name",
+    "reason": "INTAKE-BATCHES-NAME (owner 2026-12-18): the Cohorts page is named Intake / Batches; wording of existing fixed rules only; no configurable value.",
+    "fingerprints": [
+      "6dde969abd7b7762e64326bb58946a4211ce39e01695fd48eccef7951fb872e0",
+      "664e30bdd8e4a8fb1881db58f94faae9a8d2d98addc4ff8e04ca3f41a49aa057"
+    ]
   }
 ]

@@ -6,6 +6,10 @@ repeats of the same entry were kept once. New entries go at the top, under today
 
 ## 2026-12-18
 
+### INTAKE-BATCHES-NAME (released 2026-12-18 on the owner's "change name of coharts to intake/Batches"; frontend only, no migration, no Edge Function)
+- The page and menu item Cohorts is now named "Intake / Batches": LMS menu (lmsConfig), page heading and load error (CohortsPage), the "· new batches" windows (Resource calendar, Resources › Batches), the course setup card ("Intakes, batches and classes"), the staff portal's menu, home card and page title, and the two texts that point to it (fixed rules, Hours delivered). Address /admin/lms/cohorts, menu id lms-cohorts and saved menu layouts unchanged. "Cohort / intake" columns and filters (a student's home intake) unchanged.
+- rules-register: INTAKE-BATCHES-NAME/none (wording only; the fixed rule COHORTS-SIMPLE-DEFAULT renamed in place).
+
 ### ACTIVE-NEEDS-TIMES (released 2026-12-18 on the owner's "push"; applied hosted with history row; migration 20261218140000 + frontend, no Edge Function)
 - Why: P2 (PreReq, AUR30620) showed "Needs fixing": Place student (student_place_core, PREREQ-INDEPENDENT pick) switched it on at 09:34 on 17 Dec while it had no class times (INACTIVE-IS-BARE cleared them at 07:22), so its 14 classes from 25 Jan 2027 were laid at 09:00 with no trainer or room. Data fixed 18 Dec through the app's own functions (owner: "its garbage data"): batch_resources_set (Room 8.3, Gourav Gupta, from today; 14 classes) and batch_week_set (Mon-Fri 09:00-13:00, same room and trainer; classes untouched).
 - Migration 20261218140000_active_needs_times: deferred constraint trigger zzw_active_needs_times on intake_batches (off -> on): a Regular / PreReq batch must end the step with batch_week_times rows, else 23514 "<batch> has no class times, so it cannot be switched on ..."; aXcelerate's reactivation is exempt (zzw_active_times_mark notes axcelerate.reactivate). Move student / Status > Active send the times with the move (batch_change_student p_week), so they pass. Only batch_set_active switches a batch on (checked on hosted).

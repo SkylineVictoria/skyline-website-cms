@@ -13355,5 +13355,24 @@
       "9d8c384d9b13d2ac60a60413f62f0ba835d55883a301dfc6529284ef590ba1ca",
       "57c76d3056b688701dc944dc7c6901926635104073997e3866a7590c7d531b38"
     ]
+  },
+  {
+    "type": "technical",
+    "id": "inherit-signs",
+    "reason": "INHERIT-SIGNS (owner 2026-12-17: \"Need to insert sign which shows its getting inherited\", \"do all screens, staff only\"): display only; each date shows inherited / changed here / kept, read from inherit_signs or the data the screen already has; no configurable value.",
+    "fingerprints": [
+      "a0135f69817aebbbd807d286671b39b4e6eca942375392912fdcbb0da373f9c2",
+      "0c7ba3d5f4dbaf821c4208577697d6c0ca2648afd4194fbb50a197f13e7736cf",
+      "20bb1b44c35ad6961da4ab24bba45cc407e8571aba5112178ee446fa1e2e64b4",
+      "f2822b1ca529a38a1ab2061ac72bdeda6436e51b451ad384baa6b4b848df5164",
+      "10cdcaa5c5ca782839d8d72b9718945d911503797eb759dce223714bddededd3",
+      "e6cf264a1abbdc469327b327f3f595d91fb6c40540b2c619191ab06864de0a3f",
+      "d6bf63e8c68f3980c93326fbb1e12c996f0e084b741258cbd788b66525d3ddbf",
+      "733713c951f58d9371d1d4222bbccca1463894c257b0ecc437edbf9333531fbd",
+      "d27b2e65ef3c0d48e695dd42a285af80c656c58c2867d76fe00682429e5d3a75",
+      "7c0b5eddaf6f877545aaf15449dd4d01ed5c23a524ebf30331926fefbf05d093",
+      "e84fd976ba51a2efc6b8837ce7104b0c995334c0d0e846b6f29db6eeced37932",
+      "ce167ab80fbc0cca5419198f55310f4892d5a4042b3d36d79cf7cfbb24b9c897"
+    ]
   }
 ]

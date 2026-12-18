@@ -5318,7 +5318,31 @@ begin
  perform pg_temp.chk('prereq-chain', 'a withdrawn PreReq unit (42) with its run released is accepted while the student stays in the PreReq batch', t = 'accepted', t);
  perform pg_temp.chk('prereq-chain', 'taking the withdrawal off with no PreReq run placed again is refused: Place the student again first',
   coalesce(s->>'undo', '') like 'This PreReq unit was withdrawn and its PreReq run released. Place the student again first%', coalesce(s::text, 'no result'));
+ -- 8. INHERIT-SIGNS (owner 2026-12-17, 20261217370000): every date says where it comes from (master -> batch -> student), read-only
+ s := public.inherit_signs(p_batch => rp);
+ perform pg_temp.chk('inherit-signs', 'a Regular batch''s units start on the master (inherited, end changed here, or kept once started)',
+  jsonb_typeof(s) = 'object' and (select count(*) from jsonb_each(s)) = (select count(*) from public.intake_batch_units u where u.batch_id = rp and u.status <> 'cancelled')
+  and (select count(*) from public.intake_batch_units u where u.batch_id = rp and u.status <> 'cancelled') > 0
+  and not exists (select 1 from jsonb_each(s) x where not (x.value->>'from' like 'Master %' or x.value->>'from' = 'End changed here' or x.value->>'state' = 'kept')), s::text);
+ s := public.inherit_signs(p_batch => pp);
+ perform pg_temp.chk('inherit-signs', 'a PreReq batch''s runs are inherited as PreReq runs (or kept once started)',
+  (select count(*) from jsonb_each(s)) > 0 and not exists (select 1 from jsonb_each(s) x where not (x.value->>'from' = 'PreReq run' or x.value->>'state' = 'kept')), s::text);
+ s := public.inherit_signs(p_enrolment => ec);
+ perform pg_temp.chk('inherit-signs', 'a student''s units follow their batch week, PreReq run or are kept',
+  (select count(*) from jsonb_each(s)) > 0 and not exists (select 1 from jsonb_each(s) x where not (x.value->>'from' in ('Batch week', 'PreReq run') or x.value->>'state' in ('kept', 'changed'))), s::text);
+ s := public.inherit_signs(p_group => gp);
+ perform pg_temp.chk('inherit-signs', 'an intake side''s units are keyed unit|start', (select count(*) from jsonb_each(s)) > 0
+  and not exists (select 1 from jsonb_each(s) x where x.key not like '%|____-__-__'), s::text);
+ begin
+  update public.intake_batch_units set end_date = end_date + 1 where id = (select u.id from public.intake_batch_units u where u.batch_id = rp and u.start_date > v_today order by u.start_date desc limit 1);
+  t := (select x.value->>'state' from jsonb_each(public.inherit_signs(p_batch => rp)) x
+         where x.key = (select u.id::text from public.intake_batch_units u where u.batch_id = rp and u.start_date > v_today order by u.start_date desc limit 1));
+  raise exception 'IS-UNDO';
+ exception when others then if sqlerrm <> 'IS-UNDO' then t := 'refused: ' || sqlerrm; end if; end;
+ perform pg_temp.chk('inherit-signs', 'a future unit whose end differs from the master shows Changed here (or the move is refused)', t = 'changed' or t like 'refused:%', t);
  perform set_config('request.jwt.claims', '', true);
+ begin perform public.inherit_signs(p_batch => rp); t := 'allowed'; exception when others then t := sqlstate; end;
+ perform pg_temp.chk('inherit-signs', 'staff only: without a CMS sign-in it is refused (42501)', t = '42501', t);
 exception when others then
  get stacked diagnostics v_ctx = pg_exception_context;
  perform pg_temp.chk('prereq-chain', 'scenario ran', false, sqlerrm || ' / ' || left(v_ctx, 400));

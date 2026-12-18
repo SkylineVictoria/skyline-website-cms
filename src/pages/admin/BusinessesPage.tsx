@@ -96,7 +96,7 @@ export default function BusinessesPage() {
         }
         setCounts(result.counts);
       })
-      .catch((e) => { if (active) setError(e instanceof Error ? e.message : "We could not load businesses."); })
+      .catch((e) => { if (active) setError(e instanceof Error ? e.message : "We could not load agencies."); })
       .finally(() => { if (active) setLoading(false); });
     return () => { active = false; };
   }, [values.q, status, page, reload]);
@@ -107,7 +107,7 @@ export default function BusinessesPage() {
       push(await changeBusinessStatus(row, next));
       setReload((n) => n + 1);
     } catch (e) {
-      push(e instanceof Error ? e.message : "We could not change this business’s status.", "error");
+      push(e instanceof Error ? e.message : "We could not change this agency’s status.", "error");
     } finally {
       setBusyId("");
       setConfirm(null);
@@ -119,7 +119,7 @@ export default function BusinessesPage() {
     // The business's administrators first; when none is waiting, every invited agent.
     const admins = people.filter((p) => p.role === "agency_admin");
     const targets = (admins.length ? admins : people).filter((p) => p.email);
-    if (!targets.length) { push("No one in this business has an email to invite.", "error"); return; }
+    if (!targets.length) { push("No one in this agency has an email to invite.", "error"); return; }
     setBusyId(row.id);
     try {
       const messages: string[] = [];
@@ -175,19 +175,19 @@ export default function BusinessesPage() {
   return (
     <div>
       <PageHeader
-        title="Businesses"
-        description="Every business, identified by its ABN. A business has agents; each agent has students; each student has applications. Deactivate a business to block everyone in it."
-        actions={<div className="flex flex-wrap gap-2"><AxcelerateRecordImport kind="agents" label="Import agents from aXcelerate" /><Link to="/admin/agencies/new"><Button icon="ri-add-line">Add business</Button></Link></div>}
+        title="Agencies"
+        description="Every agency, identified by its ABN. An agency has consultants; each consultant has students; each student has applications. Deactivate an agency to block everyone in it."
+        actions={<div className="flex flex-wrap gap-2"><AxcelerateRecordImport kind="agents" label="Import consultants from aXcelerate" /><Link to="/admin/agencies/new"><Button icon="ri-add-line">Add agency</Button></Link></div>}
       />
 
       <div className="mb-4 flex flex-col gap-3 lg:flex-row lg:items-center">
-        <StatusTabs label="Business status" value={status || "all"} onChange={(v) => update({ status: v === "Active" ? "" : v })}
+        <StatusTabs label="Agency status" value={status || "all"} onChange={(v) => update({ status: v === "Active" ? "" : v })}
           tabs={[{ id: "all", label: "All", count: counts?.all ?? null }, ...businessStatuses.flatMap((item) => {
             const tab = { id: item.value, label: item.label, count: countFor(item.value) };
             return [tab];
           }), { id: "Pending", label: "Pending review", count: countFor("Pending") }]} />
         <div className="flex-1">
-          <SearchBox label="Search businesses" value={values.q} onSearch={(q) => update({ q })} placeholder="Search business, ABN, agent name, MARN, email or phone" />
+          <SearchBox label="Search agencies" value={values.q} onSearch={(q) => update({ q })} placeholder="Search agency, ABN, consultant name, MARN, email or phone" />
         </div>
       </div>
 
@@ -195,19 +195,19 @@ export default function BusinessesPage() {
         {status === "Pending" ? (
           <PendingRegistrationsTable rows={pending} loading={loading} busyId={busyId} onApprove={(row) => void approve(row)} onDecline={setDecline} />
         ) : error ? (
-          <ListMessage icon="ri-error-warning-line" title="Businesses did not load" text={error}
+          <ListMessage icon="ri-error-warning-line" title="Agencies did not load" text={error}
             action={<Button variant="outline" size="sm" onClick={() => setReload((n) => n + 1)}>Try again</Button>} />
         ) : !loading && rows.length === 0 ? (
-          <ListMessage icon="ri-building-line" title={filtered ? "No businesses match" : "No businesses yet"}
-            text={filtered ? "Check the spelling, search fewer words, or clear the filters." : "Add a business with its ABN to get started."}
+          <ListMessage icon="ri-building-line" title={filtered ? "No agencies match" : "No agencies yet"}
+            text={filtered ? "Check the spelling, search fewer words, or clear the filters." : "Add an agency with its ABN to get started."}
             action={filtered ? <Button variant="outline" size="sm" onClick={clear}>Clear search and filters</Button> : undefined} />
         ) : (
           <div className={loading && counts ? "opacity-60 transition-opacity" : ""}>
             <ResponsiveTable aria-busy={loading}>
               <thead>
                 <tr>
-                  <th className="w-[30%]">Business</th>
-                  <th className="w-[13%]">Agents</th>
+                  <th className="w-[30%]">Agency</th>
+                  <th className="w-[13%]">Consultants</th>
                   <th className="w-[9%]">Students</th>
                   <th className="w-[22%]">Applications</th>
                   <th className="w-[10%]">Status</th>
@@ -215,25 +215,25 @@ export default function BusinessesPage() {
                 </tr>
               </thead>
               <tbody>
-                {loading && !counts ? <tr><td colSpan={6} className="p-4"><LoadingState variant="table" columns={6} label="Loading businesses" /></td></tr> : rows.map((row) => (
+                {loading && !counts ? <tr><td colSpan={6} className="p-4"><LoadingState variant="table" columns={6} label="Loading agencies" /></td></tr> : rows.map((row) => (
                   <tr key={row.id}>
                     <td>
-                      <Link to={`/admin/businesses/${row.id}`} className="font-semibold text-foreground-900 hover:text-primary-700">{row.name}</Link>
+                      <Link to={`/admin/agencies/${row.id}`} className="font-semibold text-foreground-900 hover:text-primary-700">{row.name}</Link>
                       <p className="mt-0.5 text-xs text-foreground-500">{[row.abn ? `ABN ${row.abn}` : row.agencyCode, row.contact].filter(Boolean).join(", ")}</p>
                     </td>
                     <td className="text-xs">
-                      <p><b className="text-foreground-900">{row.agents}</b> agent{row.agents === 1 ? "" : "s"}</p>
-                      <p><b className="text-foreground-900">{row.admins}</b> business admin agent{row.admins === 1 ? "" : "s"}</p>
-                      {row.admins === 0 ? <p className="mt-0.5 font-medium text-amber-700">No business admin agent yet</p> : null}
+                      <p><b className="text-foreground-900">{row.agents}</b> consultant{row.agents === 1 ? "" : "s"}</p>
+                      <p><b className="text-foreground-900">{row.admins}</b> Global Admin{row.admins === 1 ? "" : "s"}</p>
+                      {row.admins === 0 ? <p className="mt-0.5 font-medium text-amber-700">No Global Admin yet</p> : null}
                     </td>
-                    <td><Link to={`/admin/businesses/${row.id}?tab=students`} className="font-bold text-foreground-900 hover:text-primary-700">{row.students}</Link></td>
+                    <td><Link to={`/admin/agencies/${row.id}?tab=students`} className="font-bold text-foreground-900 hover:text-primary-700">{row.students}</Link></td>
                     <td>
                       {row.applications === 0 ? <span className="text-xs text-foreground-500">No applications</span> : (
                         <div className="space-y-1.5">
-                          <Link to={`/admin/businesses/${row.id}?tab=applications`} className="text-xs font-semibold text-foreground-900 hover:text-primary-700">
+                          <Link to={`/admin/agencies/${row.id}?tab=applications`} className="text-xs font-semibold text-foreground-900 hover:text-primary-700">
                             {row.applications} application{row.applications === 1 ? "" : "s"}
                           </Link>
-                          <ApplicationStatusPills counts={row.statusCounts} hrefFor={(s) => `/admin/businesses/${row.id}?tab=applications&status=${s}`} limit={3} />
+                          <ApplicationStatusPills counts={row.statusCounts} hrefFor={(s) => `/admin/agencies/${row.id}?tab=applications&status=${s}`} limit={3} />
                         </div>
                       )}
                     </td>
@@ -287,7 +287,7 @@ export default function BusinessesPage() {
                             </span>
                           );
                         })()}
-                        <Link to={`/admin/businesses/${row.id}`} className="inline-flex items-center rounded-md border border-background-300 px-2.5 py-1 text-label font-medium text-foreground-800 hover:bg-background-100">Open</Link>
+                        <Link to={`/admin/agencies/${row.id}`} className="inline-flex items-center rounded-md border border-background-300 px-2.5 py-1 text-label font-medium text-foreground-800 hover:bg-background-100">Open</Link>
                       </div>
                     </td>
                   </tr>
@@ -304,7 +304,7 @@ export default function BusinessesPage() {
       <ConfirmDialog
         open={Boolean(decline)}
         title={`Decline ${decline?.name ?? "this registration"}?`}
-        message="The business stays inactive and its sign-in invitation is revoked. The person who registered is not emailed; contact them yourself if you want to explain."
+        message="The agency stays inactive and its sign-in invitation is revoked. The person who registered is not emailed; contact them yourself if you want to explain."
         confirmLabel={busyId ? "Declining…" : "Decline registration"}
         onConfirm={() => { if (decline && !busyId) void declineNow(decline); }}
         onCancel={() => { if (!busyId) setDecline(null); }}
@@ -312,9 +312,9 @@ export default function BusinessesPage() {
 
       <ConfirmDialog
         open={Boolean(confirm)}
-        title={`Deactivate ${confirm?.name ?? "this business"}?`}
-        message="Its administrators and agents will not be able to sign in. Students, applications and history are kept, and you can activate it again at any time."
-        confirmLabel={busyId ? "Deactivating…" : "Deactivate business"}
+        title={`Deactivate ${confirm?.name ?? "this agency"}?`}
+        message="Its administrators and consultants will not be able to sign in. Students, applications and history are kept, and you can activate it again at any time."
+        confirmLabel={busyId ? "Deactivating…" : "Deactivate agency"}
         onConfirm={() => { if (confirm && !busyId) void change(confirm, "Inactive"); }}
         onCancel={() => { if (!busyId) setConfirm(null); }}
       />

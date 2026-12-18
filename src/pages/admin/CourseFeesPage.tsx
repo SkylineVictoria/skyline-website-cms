@@ -141,7 +141,7 @@ function CoursePriceEditor({ courseId, items: saved, canEdit, onSaved }: { cours
         <p className="font-heading text-2xl font-bold tabular-nums text-foreground-950">{money(feeTotal(now))}</p>
       </div>
     </div>
-    <p className="px-4 pb-3 text-xs text-foreground-500">Total fees = tuition fee + non-tuition fees. Business (agent) commission is paid on the tuition fee only{tuition ? ` (${money(tuition)})` : ""}; non-tuition fees earn no commission.</p>
+    <p className="px-4 pb-3 text-xs text-foreground-500">Total fees = tuition fee + non-tuition fees. Agency (agent) commission is paid on the tuition fee only{tuition ? ` (${money(tuition)})` : ""}; non-tuition fees earn no commission.</p>
     {canEdit ? <div className="flex flex-wrap items-center justify-between gap-2 border-t border-background-200 px-4 py-2 text-xs">
       <p className="flex items-center gap-1.5" aria-live="polite" data-testid="fees-save-state">
         {typeof preview === "string" ? <span className="font-semibold text-red-700"><i className="ri-error-warning-line mr-1" aria-hidden="true" />{preview}</span>

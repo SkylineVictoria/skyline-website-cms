@@ -74,3 +74,10 @@ export function avetmissYear(current: unknown, academic?: unknown): string {
   if (valid(entered)) return entered;
   return (entered.match(/\d{4}/g) ?? []).filter(valid).pop() ?? "";
 }
+
+// WIZARD-TITLE (owner 2026-12-18): the wizard's titles, and the one rule for a title from the passport / USI gender (Male Mr, Female Ms, X Mx).
+export const TITLE_CHOICES = ["Mr", "Ms", "Mrs", "Miss", "Mx"];
+export const titleFromGender = (gender: string): string => {
+  const g = gender.trim().toLowerCase();
+  return g === "male" || g === "m" ? "Mr" : g === "female" || g === "f" ? "Ms" : g === "x" || g.startsWith("non-binary") || g.startsWith("other") ? "Mx" : "";
+};

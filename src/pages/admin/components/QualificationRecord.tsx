@@ -405,7 +405,7 @@ export function UploadDialog({ id, onClose, onDone }: { id: string; onClose: () 
           </SearchableSelect></div>
         <div><label className={LABEL} htmlFor="d-title">Title</label><input id="d-title" className={INPUT} maxLength={200} value={title} onChange={(e) => setTitle(e.target.value)} /></div>
         <div><label className={LABEL} htmlFor="d-file">File</label><input id="d-file" type="file" onChange={(e) => setFile(e.target.files?.[0] ?? null)} className="text-sm" /></div>
-        <label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={visible} onChange={(e) => setVisible(e.target.checked)} />The student and agent can see it</label>
+        <label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={visible} onChange={(e) => setVisible(e.target.checked)} />The student and consultant can see it</label>
         {error ? <p role="alert" className="text-sm text-red-700">{error}</p> : null}
       </div>
     </Modal>

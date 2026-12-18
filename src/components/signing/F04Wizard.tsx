@@ -613,7 +613,7 @@ export default function F04Wizard({ token, view, codeCheck, onSigned, mode: mode
           <section className={card} data-testid="f04-company-summary">
             <div className="flex items-start justify-between gap-3">
               <div>
-                <h3 className="text-sm font-semibold text-foreground-900">{a.agent_legal_entity || a.agent_agency_name || "Your business"}</h3>
+                <h3 className="text-sm font-semibold text-foreground-900">{a.agent_legal_entity || a.agent_agency_name || "Your agency"}</h3>
                 <p className="mt-0.5 flex items-center gap-1 text-xs text-foreground-500"><i className="ri-shield-check-line text-primary-600" aria-hidden="true" />From the Australian Business Register
                   {facts?.sourceUrl ? <> · <a href={facts.sourceUrl} target="_blank" rel="noreferrer" className="underline underline-offset-2">view record</a></> : null}</p>
               </div>
@@ -655,7 +655,7 @@ export default function F04Wizard({ token, view, codeCheck, onSigned, mode: mode
               <a href={OMARA_REGISTER_URL} target="_blank" rel="noreferrer" className="mt-1 inline-flex items-center gap-1 text-xs font-medium text-primary-700 underline underline-offset-2" data-testid="f04-omara-link">
                 <i className="ri-external-link-line" aria-hidden="true" />Search the OMARA register</a>
               {prefilling && prefill?.linkedAgents?.length ? <div className="mt-2" data-testid="f04-linked-agents">
-                <p className="text-xs text-foreground-600">Registered agents linked to this business (highest match first). Click one to use its MARN:</p>
+                <p className="text-xs text-foreground-600">Registered agents linked to this agency (highest match first). Click one to use its MARN:</p>
                 <div className="mt-1 flex flex-wrap gap-1.5">{prefill.linkedAgents.map((a) => (
                   <button key={a.marn} type="button" onClick={() => setState((s) => ({ ...s, marn: a.marn }))} aria-pressed={state.marn === a.marn}
                     className={`rounded-full border px-2.5 py-1 text-xs font-medium ${state.marn === a.marn ? "border-primary-500 bg-primary-50 text-primary-800" : "border-background-300 bg-background-50 text-foreground-700 hover:bg-background-100"}`}>
@@ -978,8 +978,8 @@ export default function F04Wizard({ token, view, codeCheck, onSigned, mode: mode
               {a.declarant_name || <span className="font-sans text-sm text-foreground-400">Your name appears here as your signature</span>}</p> : <SignaturePad onChange={setPicture} />}
           </div>
           {needPassword ? <div className="rounded-lg border border-primary-200 bg-primary-50/40 p-4" data-testid="f04-portal-password">
-            <p className="text-label font-medium text-foreground-900">Create your agent portal password <span className="text-primary-600">*</span></p>
-            <p className="mt-0.5 text-xs text-foreground-600">Once SLIT approves your business, sign in to the agent portal with your email{view.recipient?.email ? ` (${view.recipient.email})` : ""} and this password. If you already have a Skyline portal account, your current password stays.</p>
+            <p className="text-label font-medium text-foreground-900">Create your consultant portal password <span className="text-primary-600">*</span></p>
+            <p className="mt-0.5 text-xs text-foreground-600">Once SLIT approves your agency, sign in to the consultant portal with your email{view.recipient?.email ? ` (${view.recipient.email})` : ""} and this password. If you already have a Skyline portal account, your current password stays.</p>
             <div className="mt-3 grid grid-cols-1 gap-3 sm:grid-cols-2">
               <label className="block text-sm"><span className="mb-1 block text-xs font-semibold text-foreground-700">Password</span>
                 <input type={showPw ? "text" : "password"} autoComplete="new-password" value={portalPw} maxLength={72} onChange={(e) => setPortalPw(e.target.value)}
@@ -1040,7 +1040,7 @@ export default function F04Wizard({ token, view, codeCheck, onSigned, mode: mode
     <div ref={top} className="scroll-mt-4" onKeyDown={onKey} onBlur={onBlurField}>
       <WizardShell variant={staff ? "modal" : "page"} stickyFooter={!staff} icon="ri-file-user-line" title={admin ? "Review application" : prefilling ? "Prepare the application" : correcting ? "Correct your application" : combined ? "Agent application and agreement" : "Agent application form"}
         onClose={admin ? review?.onClose : prefilling ? prefill?.onClose : undefined}
-        subtitle={admin ? <>Agent application of <strong>{view.onboarding?.agencyName ?? "the agency"}</strong> · Review the application, then approve or send it back.</> : <>{prefilling ? `To ${prefill?.contact ? `${prefill.contact.name} (${prefill.contact.email})` : "the point of contact"}, for` : "For"} <strong>{view.onboarding?.agencyName ?? "your agency"}</strong> · step {stepNumber} of {order.length}: {STEPS[step].text}</>}
+        subtitle={admin ? <>Agency application of <strong>{view.onboarding?.agencyName ?? "the agency"}</strong> · Review the application, then approve or send it back.</> : <>{prefilling ? `To ${prefill?.contact ? `${prefill.contact.name} (${prefill.contact.email})` : "the point of contact"}, for` : "For"} <strong>{view.onboarding?.agencyName ?? "your agency"}</strong> · step {stepNumber} of {order.length}: {STEPS[step].text}</>}
         stepper={<div data-testid="f04-stepper"><WizardStepper items={order.map((i) => ({ id: STEPS[i].id, short: STEPS[i].short, icon: STEPS[i].icon, done: i < furthest && Object.keys(allProblems[i]).length === 0 }))} current={order.indexOf(step)} onSelect={(n) => goTo(order[n])} /></div>}
         footerStart={admin ? adminSave : <>
           {order.indexOf(step) > 0 ? <WizardBackButton onClick={() => goTo(prevOf(step))} disabled={!!busy || !!reviewBusy} />
@@ -1080,7 +1080,7 @@ export function F04Done({ view, justSigned, fetchUrl }: { view: SigningView; jus
   const steps: NextStep[] = [["ri-mail-send-line", "We've emailed your 2 referees"], ["ri-search-eye-line", "SLIT reviews"],
     ["ri-file-text-line", view.onboarding?.combined ? "You'll receive the countersigned agreement" : "You'll receive the agent agreement"]];
   return (
-    <WizardShell variant="page" icon="ri-checkbox-circle-line" title="Application submitted" subtitle={view.onboarding?.agencyName ? `Agent application for ${view.onboarding.agencyName}` : "Agent application"}
+    <WizardShell variant="page" icon="ri-checkbox-circle-line" title="Application submitted" subtitle={view.onboarding?.agencyName ? `Agency application for ${view.onboarding.agencyName}` : "Agency application"}
       stepper={null} footerStart={null} footerEnd={null}>
       <SigningDone message={justSigned ? "Thank you. Your application has been submitted." : "This application has been signed and submitted."}
         testId={justSigned ? "f04-submitted" : "f04-already-submitted"} signedAt={view.signedAt} steps={steps} fetchUrl={fetchUrl} downloadTestId="f04-download" />

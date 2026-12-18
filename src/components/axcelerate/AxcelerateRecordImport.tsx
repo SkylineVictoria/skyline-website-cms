@@ -23,7 +23,7 @@ const KINDS: Record<RecordKind, Kind> = {
     one: { label: 'Import one student', text: 'Search by name and bring in a single student.', search: 'Search aXcelerate by student name',
       hint: 'Type at least 3 letters. You can also use email or mobile.', min: 3, button: 'Import this student' },
     all: { label: 'Import all students', text: 'Bring in every student enrolled in aXcelerate.', button: 'Start importing all students',
-      explain: 'Skyline reads every student enrolled in aXcelerate and creates or updates them, with what each one needs first: their agent and agency, and for each course their campus, course, class (units, trainer) and then the Qualification with its application. Nothing is sent to aXcelerate. Students an admin changed in Skyline are not overwritten, and possible duplicates wait for review in the Import centre.' },
+      explain: 'Skyline reads every student enrolled in aXcelerate and creates or updates them, with what each one needs first: their consultant and agency, and for each course their campus, course, class (units, trainer) and then the Qualification with its application. Nothing is sent to aXcelerate. Students an admin changed in Skyline are not overwritten, and possible duplicates wait for review in the Import centre.' },
   },
   courses: {
     title: 'Import courses from aXcelerate', entities: ['classes'],
@@ -33,11 +33,11 @@ const KINDS: Record<RecordKind, Kind> = {
       explain: 'Skyline reads aXcelerate’s courses and creates or updates them with their campuses, units, classes and trainers (a missing course is created as a Draft). Nothing is sent to aXcelerate.' },
   },
   agents: {
-    title: 'Import agents from aXcelerate', entities: ['students'],
-    one: { label: 'Import one agent', text: 'Search by name and bring in one agent with their agency.', search: 'Search aXcelerate by agent name',
-      hint: 'Type at least 3 letters. You can also use email or mobile.', min: 3, button: 'Import this agent' },
-    all: { label: 'Import all agents', text: 'Every agent comes with their students: this imports all students and their agents.', button: 'Start importing all students and agents',
-      explain: 'aXcelerate lists agents through their students, so this runs the students import: every student enrolled in aXcelerate, with their agent and agency. Imported agents stay Inactive (no portal access) until their agent agreement is signed. Nothing is sent to aXcelerate.' },
+    title: 'Import consultants from aXcelerate', entities: ['students'],
+    one: { label: 'Import one consultant', text: 'Search by name and bring in one consultant with their agency.', search: 'Search aXcelerate by consultant name',
+      hint: 'Type at least 3 letters. You can also use email or mobile.', min: 3, button: 'Import this consultant' },
+    all: { label: 'Import all consultants', text: 'Every consultant comes with their students: this imports all students and their consultants.', button: 'Start importing all students and consultants',
+      explain: 'aXcelerate lists consultants through their students, so this runs the students import: every student enrolled in aXcelerate, with their consultant and agency. Imported consultants stay Inactive (no portal access) until their agent agreement is signed. Nothing is sent to aXcelerate.' },
   },
   locations: {
     title: 'Import campuses from aXcelerate', entities: ['locations'],
@@ -47,8 +47,8 @@ const KINDS: Record<RecordKind, Kind> = {
 };
 const NEEDS_REVIEW = new Set(['duplicate', 'conflict']);
 const AGENT_LINK: Record<string, string> = {
-  moved: 'The student moved to this agent and business.', linked: 'The student is linked to this agent.',
-  kept: 'The student keeps their current business (they already have applications there).', unchanged: '',
+  moved: 'The student moved to this consultant and agency.', linked: 'The student is linked to this consultant.',
+  kept: 'The student keeps their current agency (they already have applications there).', unchanged: '',
 };
 // rule-policy: technical axcelerate-draft-applications 2026-12-02 owner (AXCELERATE-DRAFT-APPLICATIONS): a student the import cannot enrol keeps a draft application with the course; fixed, no configurable value.
 const QUAL_LABEL: Record<string, string> = { created: 'imported', linked: 'matched to the Qualification already in Skyline', unchanged: 'already up to date', updated: 'updated', skipped: 'skipped (deleted in Skyline)', draft: 'kept as a draft application with the course (not enrolled yet)', error: 'not imported' };
@@ -70,7 +70,7 @@ export function StudentOutcome({ r }: { r: StudentResult }) {
     {r.id && !bad && <p><Link className="text-primary-700 hover:underline" to={`/admin/students/${r.id}`}>Open the student</Link></p>}
     {review && <p><Link className="text-primary-700 hover:underline" to="/admin/integrations/axcelerate">Review it in the Import centre</Link></p>}
     {r.agent && <p className="text-foreground-700">
-      Agent: {r.agent.action === 'error' ? <span className="text-red-700">{r.agent.message ?? 'not imported'}</span> : <>
+      Consultant: {r.agent.action === 'error' ? <span className="text-red-700">{r.agent.message ?? 'not imported'}</span> : <>
         {r.agent.name ?? 'imported'}{r.agent.business ? ` (${r.agent.business})` : ''}, Inactive until their agent agreement is signed.
         {AGENT_LINK[r.agent.student ?? ''] ? ` ${AGENT_LINK[r.agent.student ?? '']}` : ''}</>}
     </p>}
@@ -258,7 +258,7 @@ export default function AxcelerateRecordImport({ kind, label, onDone, startOpen,
               </div>
               {runs[h.id] && (kind === 'students' && runs[h.id].cursor?.results?.[0] ? <><StudentOutcome r={runs[h.id].cursor.results![0]} /><ImportAfterRun run={runs[h.id]} /></>
                 : kind === 'agents' && runs[h.id].cursor?.agentResult ? <p className="rounded border border-green-300 p-3" role="status">
-                    Agent {runs[h.id].cursor.agentResult!.action === 'error' ? <span className="text-red-700">not imported: {runs[h.id].cursor.agentResult!.message}</span>
+                    Consultant {runs[h.id].cursor.agentResult!.action === 'error' ? <span className="text-red-700">not imported: {runs[h.id].cursor.agentResult!.message}</span>
                       : <>{runs[h.id].cursor.agentResult!.name}{runs[h.id].cursor.agentResult!.business ? ` (${runs[h.id].cursor.agentResult!.business})` : ''}: {runs[h.id].cursor.agentResult!.action}. Inactive until their agent agreement is signed.</>}</p>
                 : <RunSummary run={runs[h.id]} />)}
             </li>)}

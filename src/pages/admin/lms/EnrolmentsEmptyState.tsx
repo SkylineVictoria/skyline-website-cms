@@ -8,7 +8,7 @@ import { supabase } from "@/pages/admin/lib/supabase";
 type Ready = { id: string; code: string; name: string; calendars: string[] };
 
 const STEPS = [
-  { icon: "ri-file-list-3-line", title: "Application", text: "The student applies on the website or through an agent." },
+  { icon: "ri-file-list-3-line", title: "Application", text: "The student applies on the website or through a consultant." },
   { icon: "ri-mail-send-line", title: "Offer and acceptance", text: "Staff check it, send the offer, and the student signs and pays." },
   { icon: "ri-user-follow-line", title: "Enrolment", text: "The Qualification / Enrolment is created here, with its units." },
   { icon: "ri-group-line", title: "Intake", text: "The student joins the course's intake: CoE or VoE batch, and prerequisite or catch-up batches when needed." },

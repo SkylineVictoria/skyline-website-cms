@@ -92,7 +92,7 @@ export default function AcceptInvitePage() {
           <div className="text-center">
             <span className="mx-auto flex h-12 w-12 items-center justify-center rounded-full bg-primary-50 text-xl text-primary-600"><i className="ri-lock-password-line" aria-hidden="true" /></span>
             <h1 className="mt-4 font-heading text-lg font-bold text-foreground-950">Set your password</h1>
-            <p className="mt-2 text-sm text-foreground-600">You have been invited to the Skyline agent portal. Press Continue to create your password; this link is for you only.</p>
+            <p className="mt-2 text-sm text-foreground-600">You have been invited to the Skyline consultant portal. Press Continue to create your password; this link is for you only.</p>
             <button type="button" disabled={step === "verifying" || !token} onClick={() => void continueToPassword()} data-testid="invite-continue"
               className="mt-5 inline-block rounded-md bg-primary-600 px-5 py-2.5 text-sm font-semibold text-white hover:bg-primary-700 disabled:opacity-60">{step === "verifying" ? "Checking your link…" : "Continue"}</button>
           </div>

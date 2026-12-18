@@ -67,7 +67,7 @@ function AgencyFields({
         <input className={fieldClass} value={form.primary_contact} onChange={(e) => onChange("primary_contact", e.target.value)} />
       </div>
       <div>
-        <label className={labelClass}>Business email</label>
+        <label className={labelClass}>Agency email</label>
         <input className={fieldClass} type="email" value={form.business_email} onChange={(e) => onChange("business_email", e.target.value)} />
       </div>
       <div>
@@ -316,7 +316,7 @@ function PortalAgenciesPage() {
         ) : error ? (
           <PortalError message={error} onRetry={() => void load()} />
         ) : agencies.length === 0 ? (
-          <PortalEmpty icon="ri-building-2-line" title="No agencies yet" message="Create your first agency to begin provisioning agent accounts." />
+          <PortalEmpty icon="ri-building-2-line" title="No agencies yet" message="Create your first agency to begin provisioning consultant accounts." />
         ) : (
           <ul className="space-y-3">
             {agencies.map((agency) => (

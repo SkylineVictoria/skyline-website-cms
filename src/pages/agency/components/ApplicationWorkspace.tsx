@@ -1,3 +1,4 @@
+import { titleFromGender } from "@/pages/agency/lib/wizardFinish";
 import { useLiveLocation } from "@/router/recordDrawerCore";
 import { inSwitchView } from "@/lib/viewAs";
 import { institutionToday } from "@/lib/timeZone";
@@ -1088,14 +1089,14 @@ export default function ApplicationWorkspace({
 
   /* ------------------------------------------ passport-derived answers */
 
-  // Title follows the passport gender (Male: Mr, Female: Miss). It is only filled when empty or still holding the value worked out
+  // Title follows the passport gender (WIZARD-TITLE: Male Mr, Female Ms, X Mx). It is only filled when empty or still holding the value worked out
   // earlier, and is shown green with Edit. Country of birth is no longer copied from citizenship (owner, 2026-11-25): it is chosen
   // in the country search, as in the wizard.
   useEffect(() => {
     const form = formRef.current;
     if (!form || readOnly) return;
     const wanted: Record<string, string> = {
-      title: values.gender === "Male" ? "Mr" : values.gender === "Female" ? "Miss" : "",
+      title: titleFromGender(String(values.gender ?? "")),
     };
     const updates: Record<string, string> = {};
     for (const [name, value] of Object.entries(wanted)) {

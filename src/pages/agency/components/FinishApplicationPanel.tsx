@@ -83,7 +83,7 @@ export default function FinishApplicationPanel({ id, email, onContinue, canInvit
         <h2 className="font-heading text-lg font-semibold">{canInvite ? "Application not yet signed" : "Your application"}</h2>
         <p className="mt-1 text-sm text-foreground-700">{canInvite
           ? "Fill in the application, then send it to the student to review and sign. Only the student (and a parent or guardian if they are under 18) can sign and submit it."
-          : handoff?.state === "with_student" ? "Your agent has prepared your application. Check it, change what is yours to change, then read and sign the declarations to submit it."
+          : handoff?.state === "with_student" ? "Your consultant has prepared your application. Check it, change what is yours to change, then read and sign the declarations to submit it."
           : "Complete your application, then read and sign the declarations to submit it."}</p>
       </div>
 

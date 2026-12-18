@@ -46,7 +46,7 @@ export default function AgencyProfilePage() {
     { label: "Agency code", value: agency.code || "\u2014", icon: "ri-hashtag" },
     { label: "Registration / ABN", value: agency.registrationNumber || "\u2014", icon: "ri-file-text-line" },
     { label: "Primary contact", value: agency.primaryContact || "\u2014", icon: "ri-user-line" },
-    { label: "Business email", value: agency.businessEmail || "\u2014", icon: "ri-mail-line" },
+    { label: "Agency email", value: agency.businessEmail || "\u2014", icon: "ri-mail-line" },
     { label: "Phone", value: agency.phone || "\u2014", icon: "ri-phone-line" },
     { label: "Country", value: agency.country || "\u2014", icon: "ri-global-line" },
     { label: "Address", value: agency.address || "\u2014", icon: "ri-map-pin-line" },
@@ -92,7 +92,7 @@ export default function AgencyProfilePage() {
           ) : error ? (
             <PortalError message={error} onRetry={() => void load()} />
           ) : members.length === 0 ? (
-            <PortalEmpty icon="ri-group-line" title="No members yet" message="Agents provisioned for your agency will appear here." />
+            <PortalEmpty icon="ri-group-line" title="No members yet" message="Consultants provisioned for your agency will appear here." />
           ) : (
             <ul className="space-y-3">
               {members.map((member) => (

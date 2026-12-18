@@ -94,7 +94,7 @@ export default function AddStudentDialog({ open, onClose, onAdded, presetBusines
     if (!businessId) return [];
     const words = q.toLowerCase().split(/\s+/).filter(Boolean);
     const hit = (text: string) => words.every((w) => text.toLowerCase().includes(w));
-    const roleWord = (a: BusinessAgentOption) => a.role === "agency_admin" ? "Business admin agent" : "Agent";
+    const roleWord = (a: BusinessAgentOption) => a.role === "agency_admin" ? "Global Admin" : "Consultant";
     // Every active agent of this business (also those who have not signed in yet).
     const own = (await listAgentsOfBusiness(businessId)).filter(agentPickable)
       .filter((a) => hit(`${a.name} ${a.email} ${roleWord(a)}`))
@@ -206,13 +206,13 @@ export default function AddStudentDialog({ open, onClose, onAdded, presetBusines
         <Button icon="ri-user-add-line" disabled={busy || emailBlocked} onClick={() => void saveStudentOnly()} data-testid="add-student-save">{busy ? "Saving…" : "Add student"}</Button>
       </> : <Button variant="outline" disabled={busy} onClick={onClose}>Cancel</Button>}>
       <div className="space-y-5">
-        {!ready ? <p className="text-sm text-foreground-600">Choose the business and the agent who looks after the student (a direct student needs no agent), then enter the student's name and email.</p> : null}
+        {!ready ? <p className="text-sm text-foreground-600">Choose the agency and the consultant who looks after the student (a direct student needs no consultant), then enter the student's name and email.</p> : null}
 
         {/* Business */}
         <div>
-          <p className="mb-1.5 text-label font-medium text-foreground-800">Business</p>
-          {business ? chip(business.name, business.status === "Active" ? "Active business" : "Inactive, activated when you add the student", () => { setBusiness(null); setAgent(null); }) : (
-            <SearchPick label="Business" addNoun="business" autoFocus searchWhenEmpty placeholder="Search business name, ABN or agent"
+          <p className="mb-1.5 text-label font-medium text-foreground-800">Agency</p>
+          {business ? chip(business.name, business.status === "Active" ? "Active agency" : "Inactive, activated when you add the student", () => { setBusiness(null); setAgent(null); }) : (
+            <SearchPick label="Agency" addNoun="business" autoFocus searchWhenEmpty placeholder="Search business name, ABN or consultant"
               search={searchBusinesses}
               onPick={(o) => { const b = (o as PickOption & { raw: { id: string; name: string; status: BusinessStatus } }).raw; setBusiness({ id: b.id, name: b.name, status: b.status }); setAgent(null); }}
               onAddNew={() => { setInitialAgentName(""); setRecordDialogMode("business"); }} />
@@ -222,21 +222,21 @@ export default function AddStudentDialog({ open, onClose, onAdded, presetBusines
         {/* Agent */}
         {business && direct ? (
           <div data-testid="add-student-direct">
-            <p className="mb-1.5 text-label font-medium text-foreground-800">Agent</p>
-            <p className="rounded-md border border-background-300 bg-background-100 px-3 py-2.5 text-sm text-foreground-700">Direct student: no agent. SLIT looks after the student.</p>
+            <p className="mb-1.5 text-label font-medium text-foreground-800">Consultant</p>
+            <p className="rounded-md border border-background-300 bg-background-100 px-3 py-2.5 text-sm text-foreground-700">Direct student: no consultant. SLIT looks after the student.</p>
           </div>
         ) : business && direct === null ? (
-          <p className="text-sm text-foreground-500">Loading the business…</p>
+          <p className="text-sm text-foreground-500">Loading the agency…</p>
         ) : business ? (
           <div>
-            <p className="mb-1.5 text-label font-medium text-foreground-800">Agent</p>
+            <p className="mb-1.5 text-label font-medium text-foreground-800">Consultant</p>
             {agent ? (
               <>
                 {chip(agent.name, agent.email || "No email on record", () => setAgent(null), <AgentStatusBadge status={agent.status} />)}
-                {agent.status === "Inactive" ? <p className="mt-1.5 text-xs text-foreground-500">This agent is inactive. Adding the student activates them.</p> : null}
+                {agent.status === "Inactive" ? <p className="mt-1.5 text-xs text-foreground-500">This consultant is inactive. Adding the student activates them.</p> : null}
               </>
             ) : (
-              <SearchPick label="Agent" addNoun="agent" placeholder={`Search or pick an agent at ${business.name}`} resetKey={business.id} autoFocus searchWhenEmpty openOnMount
+              <SearchPick label="Consultant" addNoun="agent" placeholder={`Search or pick a consultant at ${business.name}`} resetKey={business.id} autoFocus searchWhenEmpty openOnMount
                 search={searchAgents}
                 onPick={(o) => { const raw = (o as PickOption & { raw: BusinessAgentOption & { otherBusiness?: { id: string; name: string; status: "Active" } } }).raw;
                   // An agent of another business: the student goes to that business.

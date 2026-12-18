@@ -51,6 +51,7 @@ import { downloadApplicationPdf, logAdminAccess } from "@/pages/agency/lib/appli
 import { requestWebsiteDomain } from "@/lib/tenantHost";
 import { cmsPaths, useApplicationPaths } from "@/pages/agency/lib/applicationPaths";
 import ApplicationWizard from "@/pages/agency/components/ApplicationWizard";
+import { ApplicationBranchName } from "@/pages/agency/components/AgencyBranches";
 import ApplicationMessages from "@/pages/agency/components/ApplicationMessages";
 import StudentProfilePanel from "@/components/students/StudentProfilePanel";
 import InductionPanel from "@/components/shared/induction/InductionPanel";
@@ -430,7 +431,7 @@ export default function ApplicationDetailPage() {
                   onDeleted={(m) => { closeWizard(); toast.show(m); navigate(paths.list, { replace: true }); }} /> : null}
             {application.studentId ? <StudentPortalInvite studentId={application.studentId} studentName={application.studentName} onMessage={(m) => toast.show(m)} /> : null}
             {isSlit && paths.area !== "portal" ? <MessagePersonButton kind="student" refId={application.studentId} name={application.studentName || "the student"} label="Student" size="sm" variant="ghost" /> : null}
-            {isSlit && paths.area !== "portal" ? <MessagePersonButton kind="agent" refId={application.agentId} name={application.agentName || "the agent"} label="Agent" size="sm" variant="ghost" /> : null}
+            {isSlit && paths.area !== "portal" ? <MessagePersonButton kind="agent" refId={application.agentId} name={application.agentName || "the consultant"} label="Consultant" size="sm" variant="ghost" /> : null}
             {isSlit ? (
               <button
                 type="button"
@@ -466,9 +467,10 @@ export default function ApplicationDetailPage() {
             {application.reference || "Draft"}
           </span>
           {agencyName ? <span>Agency: <span className="font-medium text-foreground-800">{agencyName}</span></span> : null}
+          {role !== "student" ? <ApplicationBranchName applicationId={application.id} /> : null}
           {canManageAssignment ? (
             <AgentMetaEditor agentId={application.agentId} agentName={application.agentName} agents={agents} busy={busy} onAssign={(profileId) => void handleReassign(profileId)} />
-          ) : application.agentName ? <span>Agent: <span className="font-medium text-foreground-800">{application.agentName}</span></span> : null}
+          ) : application.agentName ? <span>Consultant: <span className="font-medium text-foreground-800">{application.agentName}</span></span> : null}
           {application.submittedAt ? <span>Submitted {formatDate(application.submittedAt)}</span> : <span>Created {formatDate(application.createdAt)}</span>}
           {/* APPLICATION-STATUS-DECLUTTER (owner 2026-12-15): completion only while the application is a Draft. */}
           {application.status === "draft" ? <span data-testid="draft-completion">{application.completion}% complete</span> : null}

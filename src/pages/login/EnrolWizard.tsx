@@ -78,7 +78,7 @@ function Eyebrow({ children }: { children: ReactNode }) {
 
 const KINDS: Array<{ id: EnrolKind; icon: string; title: string; note?: string; text: string }> = [
   { id: "student", icon: "ri-graduation-cap-line", title: "Student", text: "Apply for a course and track your enrolment." },
-  { id: "agent", icon: "ri-briefcase-4-line", title: "Agent", note: "Needs approval", text: "Refer and manage students for your agency." },
+  { id: "agent", icon: "ri-briefcase-4-line", title: "Agency", note: "Needs approval", text: "Register your agency to refer and manage students." },
   { id: "staff", icon: "ri-user-3-line", title: "Staff", note: "Needs approval", text: "Apply for a staff account. An administrator reviews your application." },
 ];
 
@@ -347,7 +347,7 @@ function AgentStep({ onBack, onDone, onSignedIn }: { onBack: () => void; onDone:
   if (!business) {
     return (
       <div>
-        <StepHeader step={2} kind="Agent" title="Let's find your business" onBack={onBack} />
+        <StepHeader step={2} kind="Agency" title="Let's find your agency" onBack={onBack} />
         <div className="mt-5"><AgentBusinessStep initial={null} onChosen={choose} /></div>
       </div>
     );
@@ -355,7 +355,7 @@ function AgentStep({ onBack, onDone, onSignedIn }: { onBack: () => void; onDone:
 
   return (
     <form onSubmit={submit} noValidate>
-      <StepHeader step={2} kind="Agent" title="Create your agent account" onBack={() => setBusiness(null)} />
+      <StepHeader step={2} kind="Agency" title="Create your account" onBack={() => setBusiness(null)} />
       <div className="mt-5 flex items-start justify-between gap-3 rounded-lg border border-background-300 bg-background-50 p-3">
         <div className="min-w-0">
           <p className="flex items-center gap-1.5 text-xs font-medium text-emerald-700">
@@ -367,7 +367,7 @@ function AgentStep({ onBack, onDone, onSignedIn }: { onBack: () => void; onDone:
         <button type="button" onClick={() => setBusiness(null)} className="shrink-0 cursor-pointer text-sm font-medium text-primary-700 hover:text-primary-800">Change</button>
       </div>
       <div className="mt-4 flex items-start gap-2 rounded-md border border-amber-200 bg-amber-50 px-3 py-2.5 text-label text-amber-900" role="status">
-        <i className="ri-error-warning-line mt-0.5 text-base" aria-hidden="true" /><span>Agent accounts are reviewed by our team before you can sign in.</span>
+        <i className="ri-error-warning-line mt-0.5 text-base" aria-hidden="true" /><span>Consultant accounts are reviewed by our team before you can sign in.</span>
       </div>
       <div className="mt-5">
         <QuickSignIn create intent="agent" onSignedIn={onSignedIn} />
@@ -420,8 +420,8 @@ function DoneStep({ result, onSignIn }: { result: EnrolResult; onSignIn: () => v
       <h2 className="mt-1 font-heading text-2xl font-bold text-foreground-950">{title}</h2>
       <p className="mx-auto mt-3 max-w-sm text-sm text-foreground-600">{text}</p>
       <dl className="mt-6 space-y-2 rounded-lg border border-background-200 bg-background-50 p-4 text-left text-sm">
-        <div className="flex justify-between gap-3"><dt className="text-foreground-500">Account type</dt><dd className="font-semibold text-foreground-900">{agent ? "Agent" : "Student"}</dd></div>
-        {result.businessName ? <div className="flex justify-between gap-3"><dt className="text-foreground-500">Business</dt><dd className="font-semibold text-foreground-900">{result.businessName}</dd></div> : null}
+        <div className="flex justify-between gap-3"><dt className="text-foreground-500">Account type</dt><dd className="font-semibold text-foreground-900">{agent ? "Agency" : "Student"}</dd></div>
+        {result.businessName ? <div className="flex justify-between gap-3"><dt className="text-foreground-500">Agency</dt><dd className="font-semibold text-foreground-900">{result.businessName}</dd></div> : null}
         <div className="flex justify-between gap-3"><dt className="text-foreground-500">Status</dt>
           <dd><span className={`rounded-full px-2.5 py-0.5 text-xs font-medium ${agent ? "bg-amber-50 text-amber-900" : "bg-emerald-50 text-emerald-800"}`}>{agent ? "Pending review" : result.emailSent ? "Email sent" : "Ready to sign in"}</span></dd>
         </div>

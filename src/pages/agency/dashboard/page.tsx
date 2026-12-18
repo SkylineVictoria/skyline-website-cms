@@ -104,7 +104,7 @@ export default function PortalDashboardPage() {
               ? "Totals across every registered agency, with agency-wise and agent-wise breakdowns."
               : isAgent
                 ? "Your assigned applications, drafts and enrolment outcomes."
-                : `Activity across ${agency?.name ?? "your agency"}, including counts by agent.`}
+                : `Activity across ${agency?.name ?? "your agency"}, including counts by consultant.`}
           </p>
         </div>
         {!isSlit ? (
@@ -196,12 +196,12 @@ export default function PortalDashboardPage() {
 
             <section className="rounded-card border border-background-200 bg-background-50 p-5">
               <h2 className="font-heading text-base font-semibold text-foreground-950">
-                {isSlit ? "Agency-wise totals" : "By agent"}
+                {isSlit ? "Agency-wise totals" : "By consultant"}
               </h2>
               <p className="mt-1 text-xs text-foreground-500">
                 {isSlit
                   ? "Applications grouped by agency."
-                  : "Application counts for each agent in your agency."}
+                  : "Application counts for each consultant in your agency."}
               </p>
               {breakdown.length === 0 ? (
                 <p className="mt-4 rounded-md border border-dashed border-background-300 px-3 py-6 text-center text-xs text-foreground-500">
@@ -236,7 +236,7 @@ export default function PortalDashboardPage() {
                 <div className="mt-5 border-t border-background-200 pt-4">
                   <h3 className="font-heading text-sm font-semibold text-foreground-950">Agent-wise totals</h3>
                   {stats.byAgent.length === 0 ? (
-                    <p className="mt-2 text-xs text-foreground-500">No agent activity yet.</p>
+                    <p className="mt-2 text-xs text-foreground-500">No consultant activity yet.</p>
                   ) : (
                     <ul className="mt-3 space-y-2">
                       {stats.byAgent.slice(0, 6).map((bucket) => (

@@ -312,7 +312,7 @@ export default function StudentsWorkspace({ refreshKey = 0, routeStudentId = "" 
     : k === "status" ? (i.enrolment?.label ?? "~" + (i.student?.enrolment?.label ?? "")) : k === "units" ? (i.enrolment?.unitsTotal ? i.enrolment.unitsDone / i.enrolment.unitsTotal : -1)
     : k === "todo" ? todoOf(i.enrolment) : k === "access" ? accessOf(i) ?? "" : (agentOf(i) ?? "~").toLowerCase();
   const groupOf = (i: Item) => group === "course" ? courseOf(i) ?? "No course" : group === "intake" ? i.enrolment?.homeCohort ?? "No intake"
-    : group === "status" ? i.enrolment?.label ?? "Not enrolled yet" : group === "agent" ? agentOf(i) ?? "No agent" : "";
+    : group === "status" ? i.enrolment?.label ?? "Not enrolled yet" : group === "agent" ? agentOf(i) ?? "No consultant" : "";
   const ordered = useMemo(() => {
     const out = [...shown].sort((a, b) => { const x = value(a, sort.key), y = value(b, sort.key); const c = typeof x === "number" && typeof y === "number" ? x - y : String(x).localeCompare(String(y)); return sort.desc ? -c : c; });
     // INDUCTION-COMPLETES: by default (sorted by student name) students Awaiting induction come first, then the rest in the same order
@@ -437,8 +437,8 @@ export default function StudentsWorkspace({ refreshKey = 0, routeStudentId = "" 
         {showFilters ? <div className="grid gap-2 border-t border-background-200 pt-3 sm:grid-cols-2 lg:grid-cols-[repeat(6,1fr)_auto]">
           <SearchableSelect aria-label="Course" className={input} value={course} onChange={(e) => { setCourse(e.target.value); setPage(0); }}><option value="">All courses</option>{options(courseOf).map((v) => <option key={v}>{v}</option>)}</SearchableSelect>
           <SearchableSelect aria-label="Cohort / intake" className={input} value={cohort} onChange={(e) => { setCohort(e.target.value); setPage(0); }}><option value="">All cohorts / intakes</option>{options((i) => i.enrolment?.homeCohort).map((v) => <option key={v}>{v}</option>)}</SearchableSelect>
-          <SearchableSelect aria-label="Agent" className={input} value={agent} onChange={(e) => { setAgent(e.target.value); setPage(0); }}><option value="">All agents</option>{options(agentOf).map((v) => <option key={v}>{v}</option>)}</SearchableSelect>
-          <SearchableSelect aria-label="Business" className={input} value={business} onChange={(e) => { setBusiness(e.target.value); setPage(0); }}><option value="">All businesses</option>{options((i) => i.student?.businessName).map((v) => <option key={v}>{v}</option>)}</SearchableSelect>
+          <SearchableSelect aria-label="Consultant" className={input} value={agent} onChange={(e) => { setAgent(e.target.value); setPage(0); }}><option value="">All consultants</option>{options(agentOf).map((v) => <option key={v}>{v}</option>)}</SearchableSelect>
+          <SearchableSelect aria-label="Agency" className={input} value={business} onChange={(e) => { setBusiness(e.target.value); setPage(0); }}><option value="">All agencies</option>{options((i) => i.student?.businessName).map((v) => <option key={v}>{v}</option>)}</SearchableSelect>
           <SearchableSelect aria-label="Sign-in" className={input} value={access} onChange={(e) => { setAccess(e.target.value as PortalAccess | ""); setPage(0); }}><option value="">Any sign-in</option>
             {(["active", "invited", "not_invited", "disabled"] as const).map((a) => <option key={a} value={a}>{PORTAL_ACCESS_LABEL[a]}</option>)}</SearchableSelect>
           {/* // rule-policy: technical enrollment-form-name 2026-12-07 owner (ENROLLMENT-FORM-NAME): the application is called the Enrollment Form on the Students list; wording only, no configurable value. */}
@@ -467,7 +467,7 @@ export default function StudentsWorkspace({ refreshKey = 0, routeStudentId = "" 
           <span><b className="text-foreground-900">{items ? ordered.length : "…"}</b> shown{pages > 1 ? ` · page ${at + 1} of ${pages}` : ""}</span>
           <label className="inline-flex items-center gap-1.5">Group by
             <SearchableSelect value={group} onChange={(e) => { setGroup(e.target.value as Group); setPage(0); }} className="rounded-md border border-background-300 bg-white px-2 py-1 text-xs">
-              <option value="none">Nothing</option><option value="course">Course</option><option value="intake">Cohort / intake</option><option value="status">Status</option><option value="agent">Agent</option></SearchableSelect></label>
+              <option value="none">Nothing</option><option value="course">Course</option><option value="intake">Cohort / intake</option><option value="status">Status</option><option value="agent">Consultant</option></SearchableSelect></label>
         </div>
         <div className="overflow-x-auto"><table className="w-full min-w-[960px] text-left text-sm" aria-label="Students">
           <thead className="bg-background-100 text-[11px] text-foreground-500"><tr>

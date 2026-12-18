@@ -12,7 +12,7 @@ import { TEMPLATE_TYPES, isTemplateType, textToHtml, type TemplateType } from ".
 
 const ALERT = "rounded-md border border-primary-200 bg-primary-50 px-3 py-2 text-sm text-primary-900";
 const NOTICE = "rounded-md border border-secondary-200 bg-secondary-50 px-3 py-2 text-sm text-secondary-900";
-const AUDIENCE = { any: "Anyone", student: "Students", employee: "Employees", agent: "Agents" } as const;
+const AUDIENCE = { any: "Anyone", student: "Students", employee: "Employees", agent: "Consultants" } as const;
 const day = (iso: string) => new Date(iso).toLocaleDateString("en-AU", { day: "numeric", month: "short", year: "numeric" });
 
 /**

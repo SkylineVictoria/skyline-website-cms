@@ -1,3 +1,4 @@
+import { titleFromGender } from "@/pages/agency/lib/wizardFinish";
 import type { ReactNode } from "react";
 import type { Bot, Choice } from "@/components/assistant/AssistantShell";
 import DocumentReadingState from "@/components/shared/application-form/DocumentReadingState";
@@ -89,7 +90,7 @@ export function startNewApplicationFlow(bot: Bot, profileId: string | null, appP
       const address = v.trim().toLowerCase();
       if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(address)) { bot.say(<p>That doesn&rsquo;t look like an email.</p>); askEmail(); return; }
       const agent = profileId ? await findAgentByProfile(profileId).catch(() => null) : null;
-      if (!agent) { bot.say(<p>I couldn&rsquo;t find your agent record. {bot.link("/agency/applications/new?add=1", "Use the full form instead")}</p>); return; }
+      if (!agent) { bot.say(<p>I couldn&rsquo;t find your consultant record. {bot.link("/agency/applications/new?add=1", "Use the full form instead")}</p>); return; }
       // rule-policy: technical logi-avetmiss 2026-12-11 owner (LOGI-EMAIL-ON-FILE): an email already on record is said before anything is made; no configurable value.
       const onFile = await findStudentByEmail(address).catch(() => null);
       if (onFile?.status === "taken") { bot.say(<p data-testid="assistant-email-taken">{address} already belongs to a student another agency looks after. Type another email.</p>); askEmail(); return; }
@@ -195,7 +196,7 @@ export function startNewApplicationFlow(bot: Bot, profileId: string | null, appP
     const m = { ...values, ...auto };
     if (blank(m.confirm_email) && !blank(m.email)) auto.confirm_email = m.email;
     if (blank(m.citizenship) && !blank(m.nationality)) auto.citizenship = m.nationality;
-    if (blank(m.title) && (m.gender === "Male" || m.gender === "Female")) auto.title = m.gender === "Male" ? "Mr" : "Ms";
+    if (blank(m.title) && titleFromGender(String(m.gender ?? ""))) auto.title = titleFromGender(String(m.gender ?? ""));
     if (blank(m.au_country) && isAu(m)) auto.au_country = "Australia";
     // One refused value (the database checks each) must not drop the others: save one by one, keep what was accepted.
     const kept: Values = {};

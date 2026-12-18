@@ -36,7 +36,7 @@ export default function BusinessDocumentActions({ businessId, docs, docsError = 
 
   const loadStatus = useCallback(async () => {
     try { const s = await businessDocumentStatus(businessId); setStatus(s); setWait(s.waitSeconds); setStatusError(""); }
-    catch (e) { setStatusError(e instanceof Error ? e.message : "We could not load this business’s document status."); }
+    catch (e) { setStatusError(e instanceof Error ? e.message : "We could not load this agency’s document status."); }
   }, [businessId]);
   useEffect(() => { void loadStatus(); }, [loadStatus]);
   // The countdown to the next resend (the database refuses earlier ones anyway).
@@ -81,8 +81,8 @@ export default function BusinessDocumentActions({ businessId, docs, docsError = 
                   <i className="ri-pencil-line" aria-hidden="true" />
                 </button>
               </p>
-              {contact.hasLogin ? <p className="text-xs text-foreground-500">Has an agent portal login (it moves to a new email too).</p> : null}
-            </> : <p className="text-sm text-foreground-600">This business has no agency admin yet.</p>}
+              {contact.hasLogin ? <p className="text-xs text-foreground-500">Has a consultant portal login (it moves to a new email too).</p> : null}
+            </> : <p className="text-sm text-foreground-600">This agency has no agency admin yet.</p>}
           </div>
           <div className="flex flex-col gap-1 sm:items-end">
             <Button size="sm" variant="outline" icon={signed ? "ri-mail-send-line" : "ri-send-plane-line"} className="w-full sm:w-auto"
@@ -186,7 +186,7 @@ function UploadDocument({ businessId, onUploaded }: { businessId: string; onUplo
       <div className="mt-3">
         <Field label={needsReason ? "Reason (needed for an agreement)" : "Reason (optional)"} required={needsReason}
           hint={needsReason ? "An uploaded agreement stands in for the online one; the reason is kept with it and in the onboarding history." : undefined}>
-          <TextInput value={reason} onChange={(e) => setReason(e.target.value)} maxLength={1000} placeholder={needsReason ? "e.g. Signed on paper at the agent fair on 12 Nov" : "e.g. Professional indemnity insurance 2026-27"} data-testid="upload-document-reason" />
+          <TextInput value={reason} onChange={(e) => setReason(e.target.value)} maxLength={1000} placeholder={needsReason ? "e.g. Signed on paper at the consultant fair on 12 Nov" : "e.g. Professional indemnity insurance 2026-27"} data-testid="upload-document-reason" />
         </Field>
       </div>
       {problem ? <p role="alert" className="mt-2 text-sm text-red-700">{problem}</p> : null}

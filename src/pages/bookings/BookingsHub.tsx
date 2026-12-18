@@ -14,7 +14,7 @@ import StudentsWeek from "@/pages/admin/lms/timetable/StudentsWeek";
 import { loadPeople, type CalPeople } from "@/pages/admin/lms/timetable/calendarData";
 
 type Tab = "bookings" | "types" | "availability" | "people";
-const KIND_LABEL: Record<string, string> = { staff: "Staff", agent: "Agent", student: "Student", other: "" };
+const KIND_LABEL: Record<string, string> = { staff: "Staff", agent: "Consultant", student: "Student", other: "" };
 const NEW_TYPE: MeetingType = { name: "", description: "", duration: 30, locationKind: "phone", locationDetail: "", locationId: null, buffer: 0, minNoticeHours: 4, maxDaysAhead: 60, requiresLogin: false, active: true };
 const DEFAULT_HOURS: AvailabilityRow[] = [1, 2, 3, 4, 5].map((weekday) => ({ weekday, start: "09:00", end: "17:00" }));
 // Business Rules (booking.new_type_*, booking.initial_host_availability) arrive with booking_me(); the constants above are the fallback.
@@ -154,7 +154,7 @@ function SetupCard({ me, onDone, onError }: { me: BookingMe; onDone: (next: Book
         <Field label="Name people see" required><TextInput value={name} maxLength={100} onChange={(e) => setName(e.target.value)} /></Field>
         <Field label="Link name" required hint={`${me.origin.replace(/^https:\/\//, "")}/book/${handle || "…"}`}><TextInput value={handle} maxLength={40} onChange={(e) => setHandle(e.target.value.toLowerCase().replace(/[^a-z0-9-]/g, ""))} /></Field>
         <Field label="Your time zone" required><Select value={timezone} onChange={(e) => setTimezone(e.target.value)}>{timezones().map((z) => <option key={z} value={z}>{z.replace(/_/g, " ")}</option>)}</Select></Field>
-        <label className="flex items-start gap-2 self-end text-sm"><input type="checkbox" className="mt-0.5" checked={listed} onChange={(e) => setListed(e.target.checked)} /> <span>List me under “Book someone” for signed-in staff, agents and students. Without this, only people with your link can book.</span></label>
+        <label className="flex items-start gap-2 self-end text-sm"><input type="checkbox" className="mt-0.5" checked={listed} onChange={(e) => setListed(e.target.checked)} /> <span>List me under “Book someone” for signed-in staff, consultants and students. Without this, only people with your link can book.</span></label>
       </div>
       <div className="mt-4"><Button disabled={busy || name.trim().length < 2 || handle.length < 3} onClick={() => void save()}>{busy ? "Saving…" : "Create my booking page"}</Button></div>
     </Card>
@@ -318,7 +318,7 @@ function AvailabilityTab({ me, onDone, onError }: { me: BookingMe; onDone: (next
           <Field label="Short line under your name"><TextInput value={page.headline} maxLength={300} placeholder="For example: Admissions team, Melbourne campus" onChange={(e) => setPage({ ...page, headline: e.target.value })} /></Field>
           <Field label="Your time zone" required><Select value={page.timezone} onChange={(e) => setPage({ ...page, timezone: e.target.value })}>{[...new Set([page.timezone, ...timezones()])].map((z) => <option key={z} value={z}>{z.replace(/_/g, " ")}</option>)}</Select></Field>
           <label className="flex items-start gap-2 text-sm"><input type="checkbox" className="mt-0.5" checked={page.enabled} onChange={(e) => setPage({ ...page, enabled: e.target.checked })} /> <span>My booking page is on</span></label>
-          <label className="flex items-start gap-2 text-sm"><input type="checkbox" className="mt-0.5" checked={page.listed} onChange={(e) => setPage({ ...page, listed: e.target.checked })} /> <span>List me under “Book someone” for signed-in staff, agents and students</span></label>
+          <label className="flex items-start gap-2 text-sm"><input type="checkbox" className="mt-0.5" checked={page.listed} onChange={(e) => setPage({ ...page, listed: e.target.checked })} /> <span>List me under “Book someone” for signed-in staff, consultants and students</span></label>
         </div>
       </Card>
       <Button disabled={busy} onClick={() => void save()}>{busy ? "Saving…" : "Save availability"}</Button>

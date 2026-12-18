@@ -7,7 +7,7 @@ export default function SyncHistoryPage({ state, connection }: { state: Integrat
   const jobs = state.data?.jobs.filter(job => !connection || job.connection_id === connection.id) ?? [];
   return (
     <div className="space-y-2">
-      <p className="pb-1 text-sm text-foreground-600">Connection checks are recorded separately from business data synchronization. No payment or student records are synchronized automatically.</p>
+      <p className="pb-1 text-sm text-foreground-600">Connection checks are recorded separately from agency data synchronization. No payment or student records are synchronized automatically.</p>
       {jobs.map(job => <div key={job.id} className="space-y-1 rounded-md border border-background-200 p-3 text-sm">
         <div className="flex flex-wrap items-center gap-2">
           <h3 className="font-semibold">{job.operation.replaceAll('_', ' ')}</h3>

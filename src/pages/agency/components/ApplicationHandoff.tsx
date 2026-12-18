@@ -164,7 +164,7 @@ export function HandoffDiffView({ applicationId, viewer = "staff" }: { applicati
       {diff.changes.length ? (
         <div className="overflow-x-auto rounded-lg border border-background-200">
           <table className="w-full text-left text-xs">
-            <thead className="bg-background-100 text-foreground-600"><tr><th className="px-3 py-2">Question</th><th className="px-3 py-2">{viewer === "student" ? "Your agent entered" : "Sent to the student"}</th><th className="px-3 py-2">{viewer === "student" ? "Your answer" : "Student's answer"}</th></tr></thead>
+            <thead className="bg-background-100 text-foreground-600"><tr><th className="px-3 py-2">Question</th><th className="px-3 py-2">{viewer === "student" ? "Your consultant entered" : "Sent to the student"}</th><th className="px-3 py-2">{viewer === "student" ? "Your answer" : "Student's answer"}</th></tr></thead>
             <tbody>{diff.changes.map((c) => (
               <tr key={c.field} className="border-t border-background-200 align-top">
                 <td className="px-3 py-2 font-medium text-foreground-800">{labelOf(c.field)}</td>
@@ -208,11 +208,11 @@ export function AgentHandoffPanel({ applicationId, handoff, onChanged, viewer = 
           data-testid="handoff-state">{HANDOFF_STATE_LABEL[handoff.state]}</span>
       </div>
       {student ? (
-        <p className="text-sm text-foreground-700">{handoff.state === "with_student" ? "Your agent sent you this application. Check it on the Application form tab, change what is wrong, then sign it there. Something your agent set is wrong? Request a change."
+        <p className="text-sm text-foreground-700">{handoff.state === "with_student" ? "Your consultant sent you this application. Check it on the Application form tab, change what is wrong, then sign it there. Something your consultant set is wrong? Request a change."
           : handoff.state === "waiting_guardian" ? "You have signed. It is submitted once your parent or guardian signs."
           : handoff.state === "submitted" ? "You signed and submitted this application. SLIT admissions will review it."
-          : handoff.state === "change_requested" ? `You asked your agent: “${handoff.changeNote}”. They will send it back to you.`
-          : "Your agent is making changes. You will get an email when it is ready for you again."}</p>
+          : handoff.state === "change_requested" ? `You asked your consultant: “${handoff.changeNote}”. They will send it back to you.`
+          : "Your consultant is making changes. You will get an email when it is ready for you again."}</p>
       ) : null}
       {!student && withStudent ? <p className="text-sm text-foreground-700">The student has the application. You can still edit the answers; only the student ticks the declarations and signs.
         {handoff.invite?.state === "expired" ? " Their link has expired: resend it." : ""}</p> : null}
@@ -232,7 +232,7 @@ export function AgentHandoffPanel({ applicationId, handoff, onChanged, viewer = 
       ) : null}
       <Modal open={confirmTake} title="Take the application back?" onClose={() => setConfirmTake(false)}
         footer={<><Button variant="ghost" onClick={() => setConfirmTake(false)}>Cancel</Button><Button disabled={busy === "take"} onClick={() => void run("take")}>{busy === "take" ? "Taking back…" : "Take back"}</Button></>}>
-        <p className="text-sm text-foreground-700">The student's link stops working and they see “Your agent has taken this application back”. You can edit it again, then send it to them once more.
+        <p className="text-sm text-foreground-700">The student's link stops working and they see “Your consultant has taken this application back”. You can edit it again, then send it to them once more.
           {handoff.state === "waiting_guardian" ? " The student's signature and the parent / guardian's link are cancelled: both sign again." : ""}</p>
       </Modal>
     </section>
@@ -290,7 +290,7 @@ export function HandoffStrip({ applicationId, handoff, onChanged, onOpen, viewer
       {note ? <p role="status" className="mt-2 text-sm text-emerald-800">{note}</p> : null}
       <Modal open={confirmTake} title="Take the application back?" onClose={() => setConfirmTake(false)}
         footer={<><Button variant="ghost" onClick={() => setConfirmTake(false)}>Cancel</Button><Button disabled={busy === "take"} onClick={() => void run("take")}>{busy === "take" ? "Taking back…" : "Take back"}</Button></>}>
-        <p className="text-sm text-foreground-700">The status goes back to “With agent”: the student's link stops working until you send it again.
+        <p className="text-sm text-foreground-700">The status goes back to “With consultant”: the student's link stops working until you send it again.
           {handoff.state === "waiting_guardian" ? " The student's signature and the parent / guardian's link are cancelled: both sign again." : ""}</p>
       </Modal>
     </div>
@@ -315,11 +315,11 @@ export function RequestChangeButton({ applicationId, onDone, label = "Request a 
         <i className="ri-chat-forward-line" aria-hidden="true" /> {label}
       </button>
       <Modal open={open} title="Request a change" onClose={() => setOpen(false)}
-        footer={<><Button variant="ghost" onClick={() => setOpen(false)}>Cancel</Button><Button disabled={busy || note.trim().length < 3} onClick={() => void send()}>{busy ? "Sending…" : "Send to my agent"}</Button></>}>
-        <label className="block text-sm" htmlFor="request-change-note">What should your agent change? (for example the course, start date or fees)</label>
+        footer={<><Button variant="ghost" onClick={() => setOpen(false)}>Cancel</Button><Button disabled={busy || note.trim().length < 3} onClick={() => void send()}>{busy ? "Sending…" : "Send to my consultant"}</Button></>}>
+        <label className="block text-sm" htmlFor="request-change-note">What should your consultant change? (for example the course, start date or fees)</label>
         <textarea id="request-change-note" value={note} onChange={(e) => setNote(e.target.value)} maxLength={2000} rows={4}
           className="mt-2 w-full rounded-md border border-background-300 px-3 py-2 text-sm" />
-        <p className="mt-2 text-xs text-foreground-600">Your application goes back to your agent and is view-only for you until they send it again. What you saved is kept.</p>
+        <p className="mt-2 text-xs text-foreground-600">Your application goes back to your consultant and is view-only for you until they send it again. What you saved is kept.</p>
         {error ? <p role="alert" className="mt-2 text-sm text-red-800">{error}</p> : null}
       </Modal>
     </>
@@ -370,11 +370,11 @@ export function StudentHandoffNotice({ applicationId, handoff, onChanged }: { ap
   if (handoff.state === "waiting_guardian") return <GuardianRequestForm applicationId={applicationId} handoff={handoff} onSent={onChanged} />;
   return (
     <section className="space-y-2 rounded-card border border-amber-200 bg-amber-50/70 p-5" data-testid="student-handoff-notice">
-      <h2 className="font-heading text-lg font-semibold">{handoff.state === "change_requested" ? "Waiting for your agent" : "Your agent has taken this application back"}</h2>
+      <h2 className="font-heading text-lg font-semibold">{handoff.state === "change_requested" ? "Waiting for your consultant" : "Your consultant has taken this application back"}</h2>
       <p className="text-sm text-foreground-700">
         {handoff.state === "change_requested"
-          ? <>You asked: “{handoff.changeNote}”. Your agent will make the change and send the application back to you. Until then it is view-only.</>
-          : <>Your agent is making changes. You will get an email when it is ready for you again. What you saved is kept, and anything you had not saved stays on this device as a draft.</>}
+          ? <>You asked: “{handoff.changeNote}”. Your consultant will make the change and send the application back to you. Until then it is view-only.</>
+          : <>Your consultant is making changes. You will get an email when it is ready for you again. What you saved is kept, and anything you had not saved stays on this device as a draft.</>}
       </p>
     </section>
   );

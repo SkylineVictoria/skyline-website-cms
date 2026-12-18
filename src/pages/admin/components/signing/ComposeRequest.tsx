@@ -22,7 +22,7 @@ import { formatPhoneValues } from "../../../../../supabase/functions/_shared/val
 export interface SubjectPreset { type: "student" | "employee" | "agent" | "agency"; id: string; name?: string }
 interface Person { role: string; label: string; name: string; email: string; order: number; required: boolean }
 const person = (n: number): Person => ({ role: `signer${n}`, label: n === 1 ? "Signer" : `Signer ${n}`, name: "", email: "", order: n, required: true });
-const SUBJECT_LABEL = { student: "Student", employee: "Employee", agent: "Agent", agency: "Agency" } as const;
+const SUBJECT_LABEL = { student: "Student", employee: "Employee", agent: "Consultant", agency: "Agency" } as const;
 const SUBJECT_PLURAL = { student: "students", employee: "employees", agent: "agents", agency: "agencies" } as const;
 /** The agent onboarding blanks (F04, P06, F05) go only through the business onboarding flow; document-signing refuses them here too. */
 const ONBOARDING_KEYS = new Set(["agent_application_form", "agent_agreement", "agent_referee_check_form"]);
@@ -177,7 +177,7 @@ export default function ComposeRequest({ templates, templatesLoading = false, pr
       <section className="grid gap-4 md:grid-cols-2">
         <Field label="This document is for" hint="Optional. Fills the variables and lists the document on that person's record.">
           <Select value={subjectType} disabled={!!preset} onChange={(e) => { setSubjectType(e.target.value as typeof subjectType); setSubjectId(""); setQuery(""); setTemplateId(""); }}>
-            <option value="">Nobody in particular</option><option value="student">A student</option><option value="employee">An employee</option><option value="agent">An agent</option><option value="agency">An agency</option></Select></Field>
+            <option value="">Nobody in particular</option><option value="student">A student</option><option value="employee">An employee</option><option value="agent">A consultant</option><option value="agency">An agency</option></Select></Field>
         {subjectType && (subjectId ? <div className="text-sm"><p className="mb-1.5 text-label font-medium text-foreground-800">{SUBJECT_LABEL[subjectType]}</p>
           <p className="rounded-md border border-background-300 px-3 py-2">{subject?.name ?? preset?.name ?? <LoadingState variant="inline" />}{subject?.email ? ` · ${subject.email}` : ""}{!preset && <button type="button" className="ml-3 text-primary-700 underline" onClick={() => { setSubjectId(""); setSubject(null); }}>Change</button>}</p></div>
           : <div><Field label={`Find the ${SUBJECT_LABEL[subjectType].toLowerCase()}`}><TextInput value={query} onChange={(e) => setQuery(e.target.value)} placeholder={subjectType === "agency" ? "Business name, ABN or code" : "Name or email"} data-testid="subject-search" /></Field>
@@ -219,7 +219,7 @@ export default function ComposeRequest({ templates, templatesLoading = false, pr
         <Field label="Document type"><Select value={category} onChange={(e) => setCategory(e.target.value)}>{Object.entries(SIGN_CATEGORIES).map(([key, c]) => <option key={key} value={key}>{c.label}</option>)}</Select></Field>
       </div>}
       {!fromApplication && <>
-      <section className="space-y-3"><h3 className="font-semibold">Recipients</h3>{subjectType === "agency" && <p className="text-sm text-foreground-600" data-testid="compose-agency-recipient">The first signer is the business's agency admin (point of contact); change it here if someone else signs for the business.</p>}
+      <section className="space-y-3"><h3 className="font-semibold">Recipients</h3>{subjectType === "agency" && <p className="text-sm text-foreground-600" data-testid="compose-agency-recipient">The first signer is the agency's agency admin (point of contact); change it here if someone else signs for the agency.</p>}
         {people.map((p, i) => <div key={p.role} className="grid items-end gap-2 rounded-md border border-background-300 p-3 md:grid-cols-[1fr_1fr_1fr_auto]">
           <Field label={source === "template" ? `${p.label}: full name` : "Full name"} required><TextInput value={p.name} maxLength={150} onChange={(e) => setPerson(i, { name: e.target.value })} data-testid={`recipient-name-${i}`} /></Field>
           <Field label="Email" required><TextInput type="email" value={p.email} onChange={(e) => setPerson(i, { email: e.target.value })} data-testid={`recipient-email-${i}`} /></Field>

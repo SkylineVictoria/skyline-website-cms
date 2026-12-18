@@ -9,8 +9,8 @@ export type ImportEntity = 'locations' | 'courses' | 'trainers' | 'classes' | 'b
 /** Every entity, in dependency order (what a record needs comes first): the dashboard's "Import everything". */
 export const ALL_ENTITIES: ImportEntity[] = ['locations', 'courses', 'trainers', 'classes', 'breaks', 'agents', 'students'];
 export const ENTITY_LABEL: Record<string, string> = {
-  locations: 'Campuses', courses: 'Courses', agents: 'Agents', trainers: 'Trainers', classes: 'Classes', breaks: 'Breaks', students: 'Students',
-  location: 'Locations', course: 'Courses', unit: 'Units', trainer: 'Trainers', class: 'Classes', class_unit: 'Class units', break: 'Breaks', student: 'Students', agent: 'Agents', agency: 'Agent businesses', qualification: 'Qualifications', unit_result: 'Unit results', master: 'Course calendars', invoice: 'Invoices', course_fee: 'Course fees', batch: 'Batches', attendance: 'Attendance',
+  locations: 'Campuses', courses: 'Courses', agents: 'Consultants', trainers: 'Trainers', classes: 'Classes', breaks: 'Breaks', students: 'Students',
+  location: 'Locations', course: 'Courses', unit: 'Units', trainer: 'Trainers', class: 'Classes', class_unit: 'Class units', break: 'Breaks', student: 'Students', agent: 'Agents', agency: 'Agencies', qualification: 'Qualifications', unit_result: 'Unit results', master: 'Course calendars', invoice: 'Invoices', course_fee: 'Course fees', batch: 'Batches', attendance: 'Attendance',
 };
 /** One student's outcome (AXCELERATE-STUDENTS). */
 export type StudentResult = {

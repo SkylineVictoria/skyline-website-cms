@@ -299,7 +299,7 @@ export default function OfferLetterDrawer({ application, onClose, onSent, review
             {recipient ? (
               <>
                 <p className="mt-1 text-sm text-foreground-900">
-                  <span className="mr-1.5 rounded-full bg-background-50 px-2 py-0.5 text-2xs font-semibold uppercase tracking-wide text-foreground-700 ring-1 ring-background-200">{recipient.kind === "agent" ? "Agent" : "Student"}</span>
+                  <span className="mr-1.5 rounded-full bg-background-50 px-2 py-0.5 text-2xs font-semibold uppercase tracking-wide text-foreground-700 ring-1 ring-background-200">{recipient.kind === "agent" ? "Consultant" : "Student"}</span>
                   {recipient.name || "Unnamed"} <span className="text-foreground-500">&lt;{recipient.email || "no email"}&gt;</span>
                 </p>
                 <p className="mt-0.5 text-xs text-foreground-500">{recipient.reason}.</p>

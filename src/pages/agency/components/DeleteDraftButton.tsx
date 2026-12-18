@@ -56,7 +56,7 @@ export default function DeleteDraftButton({ applicationId, onDeleted, submitted 
           <Button type="button" variant="danger" disabled={busy || (needsTyping && typed.trim() !== "DELETE")} onClick={() => void remove()} data-testid="draft-delete-confirm">{busy ? "Deleting…" : needsTyping ? "Delete everything" : "Delete application"}</Button>
         </>}>
         <p className="text-sm text-foreground-700">{submitted
-          ? "This application, its documents, history and signatures are deleted for everyone (student, agent and SLIT). This cannot be undone. The student's details stay on their record."
+          ? "This application, its documents, history and signatures are deleted for everyone (student, consultant and SLIT). This cannot be undone. The student's details stay on their record."
           : "This draft and its documents are deleted. This cannot be undone. The student's details stay on their record for a new application."}</p>
         {linked ? <div className="mt-3 space-y-2 rounded-md border border-red-200 bg-red-50 p-3 text-sm text-red-900" data-testid="draft-delete-linked">
           <p><strong>Test applications only.</strong> Records are linked to this application{linked.words.length ? `: ${linked.words.join(", ")}` : ""} ({linked.rows} in all).

@@ -30,7 +30,7 @@ export default function CompleteAgentProfile({ user, onDone }: { user: User; onD
   if (!business) {
     return (
       <div>
-        <p className="mb-3 font-heading text-lg font-semibold text-foreground-950">Let's find your business</p>
+        <p className="mb-3 font-heading text-lg font-semibold text-foreground-950">Let's find your agency</p>
         <AgentBusinessStep initial={null} onChosen={(chosen) => { setBusiness(chosen); rememberSignUpBusiness({ abn: chosen.abn, businessName: chosen.businessName, looked: Boolean(chosen.details) }); }} />
       </div>
     );
@@ -69,12 +69,12 @@ export default function CompleteAgentProfile({ user, onDone }: { user: User; onD
   return (
     <form onSubmit={(e) => void submit(e)} noValidate>
       <div className="flex items-start gap-2 rounded-md border border-amber-200 bg-amber-50 px-3 py-2.5 text-label text-amber-900" role="status">
-        <i className="ri-error-warning-line mt-0.5 text-base" aria-hidden="true" /><span>Agent accounts are reviewed by our team before you can sign in.</span>
+        <i className="ri-error-warning-line mt-0.5 text-base" aria-hidden="true" /><span>Consultant accounts are reviewed by our team before you can sign in.</span>
       </div>
       <div className="mt-5 space-y-4">
         <dl className="space-y-1.5 rounded-lg border border-background-300 bg-background-50 p-3 text-sm">
           <div className="flex justify-between gap-3">
-            <dt className="text-foreground-500">Business</dt>
+            <dt className="text-foreground-500">Agency</dt>
             <dd className="text-right">
               <span className="font-semibold text-foreground-900">{business.businessName}</span>
               <span className="block text-xs text-foreground-600">ABN {formatAbn(business.abn)} · <button type="button" onClick={() => { setBusiness(null); rememberSignUpBusiness(null); }} className="cursor-pointer font-medium text-primary-700 hover:text-primary-800">Change</button></span>

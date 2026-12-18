@@ -110,9 +110,9 @@ export default function EditStudentDialog({ student, onClose, onSaved }: { stude
         <Field label="Date of birth"><TextInput type="date" value={dateOfBirth} max={new Date().toISOString().slice(0, 10)} onChange={(e) => setDateOfBirth(e.target.value)} /></Field>
         <Field label="Passport number"><TextInput value={passportNumber} onChange={(e) => setPassportNumber(e.target.value.toUpperCase())} maxLength={40} /></Field>
         <Field label="Nationality"><TextInput value={nationality} onChange={(e) => setNationality(e.target.value)} maxLength={100} /></Field>
-        <Field label="Agent">
+        <Field label="Consultant">
           <Select value={agentId} onChange={(e) => setAgentId(e.target.value)}>
-            {agentId && !agents.some((a) => a.id === agentId) ? <option value={agentId}>{student?.agentName || "Current agent"}</option> : null}
+            {agentId && !agents.some((a) => a.id === agentId) ? <option value={agentId}>{student?.agentName || "Current consultant"}</option> : null}
             {!agentId ? <option value="">Not assigned</option> : null}
             {/* Only active agents can be chosen; the current one stays listed. */}
             {agents.filter((a) => a.status === "Active" || a.id === agentId).map((a) => <option key={a.id} value={a.id}>{a.name}{a.status !== "Active" ? ` (${a.status})` : ""}</option>)}

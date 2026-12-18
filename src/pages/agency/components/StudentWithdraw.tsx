@@ -21,7 +21,7 @@ export default function StudentWithdraw({ applicationId, status, onDone }: { app
     setBusy(false);
     if (rpcError) { setError(rpcError.message || "The application could not be withdrawn."); return; }
     setOpen(false); setReason("");
-    onDone("Your application was withdrawn. SLIT and your agent have been told.");
+    onDone("Your application was withdrawn. SLIT and your consultant have been told.");
   };
   return (
     <>

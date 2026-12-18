@@ -182,14 +182,14 @@ export function AgentMetaEditor({ agentId, agentName, agents, busy, onAssign }: 
   }, [open]);
   return (
     <span ref={boxRef} className="relative inline-flex items-center gap-1">
-      Agent: <span className="font-medium text-foreground-800">{agentName || "Unassigned"}</span>
-      <button type="button" aria-label="Change the assigned agent" aria-expanded={open} onClick={() => { setChoice(agentId ?? ""); setOpen((v) => !v); }} data-testid="edit-agent"
+      Consultant: <span className="font-medium text-foreground-800">{agentName || "Unassigned"}</span>
+      <button type="button" aria-label="Change the assigned consultant" aria-expanded={open} onClick={() => { setChoice(agentId ?? ""); setOpen((v) => !v); }} data-testid="edit-agent"
         className="flex h-5 w-5 cursor-pointer items-center justify-center rounded text-foreground-500 hover:bg-background-100 hover:text-foreground-900">
         <i className="ri-pencil-line text-sm leading-none" aria-hidden="true" />
       </button>
       {open ? (
-        <span className="fade-in absolute left-0 top-full z-40 mt-1 w-64 rounded-lg border border-background-200 bg-background-50 p-3 shadow-lg" role="dialog" aria-label="Assigned agent">
-          <label htmlFor="assign-agent" className="mb-1 block text-xs font-medium uppercase tracking-wide text-foreground-500">Assigned agent</label>
+        <span className="fade-in absolute left-0 top-full z-40 mt-1 w-64 rounded-lg border border-background-200 bg-background-50 p-3 shadow-lg" role="dialog" aria-label="Assigned consultant">
+          <label htmlFor="assign-agent" className="mb-1 block text-xs font-medium uppercase tracking-wide text-foreground-500">Assigned consultant</label>
           <SearchableSelect id="assign-agent" value={choice} onChange={(e) => setChoice(e.target.value)}
             className="h-9 w-full rounded-lg border border-background-300 bg-background-50 px-2 text-sm focus:border-primary-500 focus:outline-none focus:ring-2 focus:ring-primary-400/40">
             <option value="">Unassigned</option>

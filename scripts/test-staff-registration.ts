@@ -2170,7 +2170,7 @@ test("Create Email for staff (2026-11-20): staff domain and faculty licence, exi
   assert.ok(!JSON.stringify(made.body).toLowerCase().includes("password"));
   // The screens: Agent gone from Create Email, the "not created from here yet" note gone, a dry run and a link button.
   const section = read("src/pages/admin/components/CreateEmailSection.tsx"), page = read("src/pages/admin/EmailManagementPage.tsx");
-  assert.ok(![section, page].some((t) => t.includes("are not created from here yet")) && section.includes(`const KIND_LABEL: Record<MailboxKind, string> = { student: "Student", employee: "Employee", trainer: "Trainer", agent: "Agent" };`) && section.includes("lookupOffice365(") && section.includes("linkOffice365(") && page.includes("<CreateEmailSection />"), "staff types incl. agents");
+  assert.ok(![section, page].some((t) => t.includes("are not created from here yet")) && section.includes(`const KIND_LABEL: Record<MailboxKind, string> = { student: "Student", employee: "Employee", trainer: "Trainer", agent: "Consultant" };`) && section.includes("lookupOffice365(") && section.includes("linkOffice365(") && page.includes("<CreateEmailSection />"), "staff types incl. agents");
 
   // Round 2. Domains: verified, never onmicrosoft.com, only the person type's own; the server refuses anything else.
   const wd = world([]);
@@ -5442,7 +5442,7 @@ test("Student-only add (owner 2026-11-27): CMS Add student saves only the studen
   // DIRECT-STUDENT-ADD (owner 2026-12-10): SLIT's direct-students business takes a student with no agent (the database allows it for an Admin only).
   assert.ok(dialog.includes("getBusiness(businessKey)") && dialog.includes("Boolean(detail?.isDirect)") && dialog.includes("const ready = Boolean(business && (agent || direct));"),
     "a direct-students business needs no agent");
-  assert.ok(dialog.includes("Direct student: no agent. SLIT looks after the student."), "the dialog says the direct student has no agent");
+  assert.ok(dialog.includes("Direct student: no consultant. SLIT looks after the student."), "the dialog says the direct student has no agent");
   assert.ok(!dialog.includes("createStudentDraft(") && !dialog.includes("sendApplicationInvitation("), "no draft or invitation when the student is added");
   assert.ok(dialog.includes('title="Add an application too?"'), "asks whether to add an application");
   assert.ok(dialog.includes("navigate(`/admin/applications/${id}?wizard=1`)"), "Yes continues in the wizard");

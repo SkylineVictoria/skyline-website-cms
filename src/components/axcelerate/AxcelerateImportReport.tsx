@@ -29,7 +29,7 @@ function reportOf(run: ImportRun) {
   }
   const agents = res.filter((r) => r.agent);
   add('ri-user-shared-line', 'Agents and agencies', agents.length, agents.filter((r) => IN.has(r.agent!.action)).length);
-  for (const r of agents) if (!IN.has(r.agent!.action) && r.agent!.message) waits.push({ kind: 'Agent', text: `${name(r)}: ${r.agent!.message}` });
+  for (const r of agents) if (!IN.has(r.agent!.action) && r.agent!.message) waits.push({ kind: 'Consultant', text: `${name(r)}: ${r.agent!.message}` });
 
   const quals = res.flatMap((r) => (r.qualifications ?? []).map((q) => ({ r, q })));
   add('ri-file-list-3-line', 'Qualifications', quals.length, quals.filter(({ q }) => IN.has(q.action)).length);

@@ -28,7 +28,7 @@ const MORE = [
   // COMMISSION-IN-PLANS (owner 2026-12-11): the Eligibility view moved into payment plans (library plan switch, instalment switch on Fees & payments).
   { id: "regulatory", label: "Standard 4 / 7", icon: "ri-scales-line", description: "The rules that can stop commission on a student (previous study, transfers), held amounts and the decisions taken." },
   { id: "reassignments", label: "Reassignments", icon: "ri-user-shared-line", description: "Moving a student to another consultant (SLIT admin) or another agency (RTO Manager, then CEO)." },
-  { id: "compliance", label: "Compliance", icon: "ri-shield-check-line", description: "Agency risk, PRISMS submissions, information sharing, service targets, record keeping and benefits paid to agents." },
+  { id: "compliance", label: "Compliance", icon: "ri-shield-check-line", description: "Agency risk, PRISMS submissions, information sharing, service targets, record keeping and benefits paid to consultants." },
   { id: "reports", label: "Reports", icon: "ri-file-chart-line", description: "Commission dashboards and reports (PDF, Excel, CSV), saved and scheduled." },
   { id: "settings", label: "Settings", icon: "ri-settings-3-line", description: "Commission switches (CEO), the agency portal library and announcements." },
 ] as const;

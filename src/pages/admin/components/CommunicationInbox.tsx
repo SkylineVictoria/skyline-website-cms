@@ -18,7 +18,7 @@ type Item = { id: string; source: "hub" | "automatic"; direction: "in" | "out"; 
 type Thread = { conversation: { id: string; kind: Kind; ref: string | null; name: string; email: string | null; phone: string | null }; items: Item[] };
 type Tpl = { key: string; name: string; category: string; subject: string; body: string; channels: Channel[] };
 
-const KIND_LABELS: Record<Kind, string> = { student: "Student", agent: "Agent", staff: "Staff", applicant: "Job applicant", agency: "Agency", other: "Other" };
+const KIND_LABELS: Record<Kind, string> = { student: "Student", agent: "Consultant", staff: "Staff", applicant: "Job applicant", agency: "Agency", other: "Other" };
 const CHANNEL_META: Record<SendChannel, { label: string; icon: string }> = {
   email: { label: "Email", icon: "ri-mail-line" }, sms: { label: "SMS", icon: "ri-message-2-line" },
   whatsapp: { label: "WhatsApp", icon: "ri-whatsapp-line" }, note: { label: "Internal note", icon: "ri-sticky-note-line" },
@@ -91,7 +91,7 @@ export default function CommunicationInbox() {
           {listBusy && !(tab === "conversations" ? conversations : people).length ? <LoadingState variant="list" label={tab === "conversations" ? "Loading conversations" : "Loading people"} className="p-2" />
             : listError ? <p role="alert" className="p-4 text-sm">Could not load: {listError}</p>
             : tab === "conversations" ? (
-              conversations.length === 0 ? <div className="p-4"><EmptyState icon="ri-chat-3-line" title="No conversations yet" description="Open “Everyone” to start one with a student, agent, staff member or applicant." /></div>
+              conversations.length === 0 ? <div className="p-4"><EmptyState icon="ri-chat-3-line" title="No conversations yet" description="Open “Everyone” to start one with a student, consultant, staff member or applicant." /></div>
               : <ul>{conversations.map((c) => (
                 <li key={c.id}>
                   <button type="button" onClick={() => setActiveId(c.id)} className={`w-full border-b border-background-100 px-3 py-2.5 text-left hover:bg-background-100 ${activeId === c.id ? "bg-primary-50" : ""}`}>

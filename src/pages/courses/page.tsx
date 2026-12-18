@@ -41,7 +41,7 @@ export default function CoursesPage() {
     <>
       <Seo
         title="Our Courses | Skyline Institute Of Technology"
-        description="Explore nationally recognised certificate and diploma courses at Skyline Institute Of Technology in Melbourne — automotive, building and construction, civil construction design, furnishing, glazing and business."
+        description="Explore nationally recognised certificate and diploma courses at Skyline Institute Of Technology in Melbourne — automotive, building and construction, civil construction design, furnishing, glazing and agency."
         path="/our-courses"
         jsonLd={[
           courseListSchema(courses),

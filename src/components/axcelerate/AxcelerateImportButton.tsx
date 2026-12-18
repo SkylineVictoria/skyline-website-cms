@@ -7,11 +7,11 @@ import { ALL_ENTITIES, countsText, ENTITY_LABEL, runAxcelerateImport, useImportA
 const WHAT: Record<string, string> = {
   locations: 'aXcelerate’s delivery locations as campuses (an incomplete one is created switched off until its address is complete)',
   courses: 'aXcelerate’s courses (a course Skyline does not have yet is created as a Draft)',
-  agents: 'agents come with their students (each student’s agent and agency; agents stay Inactive until their agreement is signed)',
+  agents: 'consultants come with their students (each student’s consultant and agency; consultants stay Inactive until their agreement is signed)',
   trainers: 'the trainers named on aXcelerate’s classes, as Active staff with the trainer role (no sign-in invitation is sent)',
   classes: 'aXcelerate’s classes as intakes, with their units, trainer and location; a course, unit, location or trainer that Skyline does not have yet is created',
   breaks: 'aXcelerate’s calendar events as term breaks of the courses that have classes from aXcelerate',
-  students: 'every student enrolled in aXcelerate, with their agent and agency, and each course as a Qualification in its class with its application (possible duplicates wait for review in the Import centre)',
+  students: 'every student enrolled in aXcelerate, with their consultant and agency, and each course as a Qualification in its class with its application (possible duplicates wait for review in the Import centre)',
 };
 
 /**

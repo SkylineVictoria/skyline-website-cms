@@ -77,7 +77,7 @@ export default function AxcelerateImportCentre() {
               {/* // rule-policy: technical axcelerate-student-roster 2026-12-06 owner (AXCELERATE-STUDENT-ROSTER): students are imported 5 at a time, never all at once; no configurable value. */}
               <AxcelerateImportButton entities={ALL_ENTITIES.filter((e) => e !== 'students')} mode="everything" label="Import everything except students" size="sm" onDone={() => void load()} />
             </div>
-            <p className="text-foreground-600">Import everything except students runs the setup steps (campuses, courses, trainers, classes, breaks, agents) in one go. Students are never imported all at once: use the Students step above, 5 at a time.</p>
+            <p className="text-foreground-600">Import everything except students runs the setup steps (campuses, courses, trainers, classes, breaks, consultants) in one go. Students are never imported all at once: use the Students step above, 5 at a time.</p>
             {survey && <div className="rounded border border-background-200 p-3" data-testid="axcelerate-survey-result">
               <p className="font-medium">In aXcelerate ({when(survey.at)}):</p>
               <ul className="mt-1 list-disc pl-5">
@@ -190,7 +190,7 @@ export default function AxcelerateImportCentre() {
             <td className="p-3 text-right"><Button size="sm" variant="outline" disabled={busy} onClick={() => void act(() => setImportPermission(p.userId, !p.granted), p.granted ? 'Permission removed.' : 'Permission granted.')}>{p.granted ? 'Remove' : 'Allow'}</Button></td>
           </tr>)}</tbody>
         </table>
-        <p className="p-3 text-xs text-foreground-500">Only SLIT admins can hold this permission. Staff, trainers, agents and students never see the import controls.</p>
+        <p className="p-3 text-xs text-foreground-500">Only SLIT admins can hold this permission. Staff, trainers, consultants and students never see the import controls.</p>
       </Card>}
     </div>
   </div>;

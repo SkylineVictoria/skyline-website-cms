@@ -255,7 +255,7 @@ export default function StudentsTable({ businessId, agentId, emptyText, refreshK
           </SearchableSelect>
         </label>
         <div className="flex-1"><SearchBox label="Search students" value={search} onSearch={(v) => { setSearch(v); setPage(1); }}
-          placeholder={businessId ? "Search name, email, mobile, passport, agent or application reference" : "Search name, email, mobile, passport, business, agent or application reference"} /></div>
+          placeholder={businessId ? "Search name, email, mobile, passport, consultant or application reference" : "Search name, email, mobile, passport, agency, consultant or application reference"} /></div>
       {/* // rule-policy: technical students-without-intake 2026-12-01 owner (STUDENTS-WITHOUT-INTAKE): banner wording; fixed, no configurable value. */}
       </div>
       {noIntake && noIntake.size && !businessId && !agentId ? <div role="status" className="mb-4 rounded-lg border border-amber-300 bg-amber-50 p-3 text-sm text-amber-950">
@@ -271,15 +271,15 @@ export default function StudentsTable({ businessId, agentId, emptyText, refreshK
             action={<Button variant="outline" size="sm" onClick={() => setReload((n) => n + 1)}>Try again</Button>} />
         ) : loaded && !loading && rows.length === 0 ? (
           <ListMessage icon="ri-user-line" title={filtered ? "No students match" : "No students yet"}
-            text={filtered ? "Check the spelling, or choose another portal access tab or enrolment." : emptyText ?? "Students appear here when an agent adds them."} />
+            text={filtered ? "Check the spelling, or choose another portal access tab or enrolment." : emptyText ?? "Students appear here when a consultant adds them."} />
         ) : (
           <div className={loading && loaded ? "opacity-60 transition-opacity" : ""}>
             <ResponsiveTable aria-busy={loading}>
               <thead>
                 <tr>
                   {sortHeader("student", "Student", businessId ? "w-[26%]" : "w-[21%]")}
-                  {businessId ? null : sortHeader("business", "Business", "w-[13%]")}
-                  {sortHeader("agent", "Agent", "w-[11%]")}
+                  {businessId ? null : sortHeader("business", "Agency", "w-[13%]")}
+                  {sortHeader("agent", "Consultant", "w-[11%]")}
                   {sortHeader("studentStatus", "Status", "w-[22%]")}
                   {sortHeader("applications", "Applications", "w-[23%]")}
                 </tr>
@@ -290,7 +290,7 @@ export default function StudentsTable({ businessId, agentId, emptyText, refreshK
                   const draftsOnly = Boolean(row.applicationRows?.length && row.applicationRows.every((app) => app.status === "draft"));
                   return (
                     <tr key={row.id} className={`align-top ${inactiveBusiness(row) ? "bg-background-100/70 opacity-60" : disabled ? "bg-background-100/60" : ""}`}
-                      title={inactiveBusiness(row) ? "This student's business is inactive" : undefined}>
+                      title={inactiveBusiness(row) ? "This student's agency is inactive" : undefined}>
                       <td>
                         <Link to={`/admin/students/${row.id}`} className="font-semibold text-foreground-900 hover:text-primary-700">
                           {row.name || <span className="italic text-foreground-500">Name not read from passport yet</span>}
@@ -313,8 +313,8 @@ export default function StudentsTable({ businessId, agentId, emptyText, refreshK
                           </button>
                         </span>
                       </td>
-                      {businessId ? null : <td><Link to={`/admin/businesses/${row.businessId}`} className="text-foreground-800 hover:text-primary-700">{row.businessName}</Link>{inactiveBusiness(row) ? <p className="text-xs font-medium text-foreground-600">Business inactive</p> : null}</td>}
-                      <td>{row.agentId ? <Link to={`/admin/agents/${row.agentId}`} className="text-foreground-800 hover:text-primary-700">{row.agentName}</Link> : <span className="text-xs text-foreground-500">Not assigned</span>}</td>
+                      {businessId ? null : <td><Link to={`/admin/agencies/${row.businessId}`} className="text-foreground-800 hover:text-primary-700">{row.businessName}</Link>{inactiveBusiness(row) ? <p className="text-xs font-medium text-foreground-600">Agency inactive</p> : null}</td>}
+                      <td>{row.agentId ? <Link to={`/admin/consultants/${row.agentId}`} className="text-foreground-800 hover:text-primary-700">{row.agentName}</Link> : <span className="text-xs text-foreground-500">Not assigned</span>}</td>
                       <td data-testid={`student-status-cell-${row.id}`}>
                         {(() => {
                           const app = disabled ? null : mainApplication(row);

@@ -4,6 +4,8 @@ import LoadingState from "@/components/ui/LoadingState";
 import { agentInviteState, invokePortalUsers, listMyBusinessAgents, setBusinessAgentStatus, type BusinessAgentRow } from "@/pages/agency/lib/portalData";
 import { usePortalAuth } from "@/pages/agency/lib/portalAuthContext";
 import { portalPasswordResetUrl } from "@/pages/agency/lib/portalAuthContext";
+import SearchableSelect from "@/components/ui/SearchableSelect";
+import { consultantBranches, setConsultantBranch, useAgencyBranches } from "@/pages/agency/lib/agencyBranches";
 
 const TONE: Record<ReturnType<typeof agentInviteState>["tone"], string> = {
   ok: "bg-secondary-50 text-secondary-800 border-secondary-200",
@@ -20,11 +22,25 @@ export default function BusinessAgentInvites({ onSent }: { onSent?: (message: st
   const [agents, setAgents] = useState<BusinessAgentRow[] | null>(null);
   const [error, setError] = useState("");
   const [busy, setBusy] = useState("");
-  const { authUser } = usePortalAuth();
+  const { authUser, role } = usePortalAuth();
   const myEmail = String(authUser?.email ?? "").toLowerCase();
+  // AGENCY-BRANCHES (owner 2026-12-18): each consultant's branch; the Global Admin moves a consultant to another branch here.
+  const isGlobalAdmin = role === "agency_admin";
+  const { branches } = useAgencyBranches();
+  const [branchOf, setBranchOf] = useState<Record<string, string>>({});
   const load = useCallback(async () => {
-    try { setAgents(await listMyBusinessAgents()); setError(""); } catch (e) { setError(e instanceof Error ? e.message : "We could not load your agents."); }
+    try {
+      const list = await listMyBusinessAgents();
+      setAgents(list); setError("");
+      setBranchOf(await consultantBranches(list.map((a) => a.id)));
+    } catch (e) { setError(e instanceof Error ? e.message : "We could not load your consultants."); }
   }, []);
+  const move = async (a: BusinessAgentRow, branchId: string) => {
+    if (!branchId || branchId === branchOf[a.id]) return;
+    setBusy(a.id); setError("");
+    try { await setConsultantBranch(a.id, branchId); setBranchOf((m) => ({ ...m, [a.id]: branchId })); onSent?.(`${a.name} moved to ${branches?.find((b) => b.id === branchId)?.name ?? "the branch"}.`); }
+    catch (e) { setError(e instanceof Error ? e.message : "The consultant could not be moved."); } finally { setBusy(""); }
+  };
   useEffect(() => { void load(); }, [load]);
   useDataChanged(load); // LIVE-DATA: reload when data changes
 
@@ -49,7 +65,7 @@ export default function BusinessAgentInvites({ onSent }: { onSent?: (message: st
       await setBusinessAgentStatus(a.id, status);
       onSent?.(status === "Inactive" ? `${a.name} deactivated.` : `${a.name} reactivated.${a.hasLogin ? "" : " Send them an invitation so they can sign in."}`);
       await load();
-    } catch (e) { setError(e instanceof Error ? e.message : "We could not change this agent."); } finally { setBusy(""); }
+    } catch (e) { setError(e instanceof Error ? e.message : "We could not change this consultant."); } finally { setBusy(""); }
   };
 
   const waiting = (agents ?? []).filter((a) => agentInviteState(a).action === "invite").length;
@@ -57,24 +73,32 @@ export default function BusinessAgentInvites({ onSent }: { onSent?: (message: st
     <section className="mt-6 overflow-hidden rounded-card border border-background-200 bg-background-50" data-testid="business-agent-invites">
       <div className="flex flex-col gap-1 border-b border-background-200 px-4 py-3 sm:flex-row sm:items-center sm:justify-between">
         <div>
-          <h2 className="font-heading text-base font-semibold text-foreground-950">Your agents</h2>
-          <p className="text-sm text-foreground-600">Send each agent their sign-in invitation so they can use the workspace.{waiting ? ` ${waiting} not invited yet.` : ""}</p>
+          <h2 className="font-heading text-base font-semibold text-foreground-950">Your consultants</h2>
+          <p className="text-sm text-foreground-600">Send each consultant their sign-in invitation so they can use the workspace.{waiting ? ` ${waiting} not invited yet.` : ""}</p>
         </div>
       </div>
       {error ? <p role="alert" className="px-4 pt-3 text-sm text-red-700">{error}</p> : null}
-      {agents === null ? (error ? null : <LoadingState variant="list" rows={3} label="Loading your agents" className="px-4 py-3" />)
-        : !agents.length ? <p className="px-4 py-3 text-sm text-foreground-600">No agents yet. Use Add user to invite one.</p> : (
+      {agents === null ? (error ? null : <LoadingState variant="list" rows={3} label="Loading your consultants" className="px-4 py-3" />)
+        : !agents.length ? <p className="px-4 py-3 text-sm text-foreground-600">No consultants yet. Use Add user to invite one.</p> : (
         <ul className="divide-y divide-background-100">
           {agents.map((a) => {
             const s = agentInviteState(a);
             return (
               <li key={a.id} className="flex flex-col gap-2 px-4 py-3 sm:flex-row sm:items-center sm:justify-between" data-testid={`business-agent-${a.id}`}>
                 <div className="min-w-0">
-                  <p className="font-medium text-foreground-950">{a.name}{a.role === "agency_admin" ? <span className="ml-2 text-xs font-normal text-foreground-500">Business admin agent</span> : null}</p>
+                  <p className="font-medium text-foreground-950">{a.name}{a.role === "agency_admin"
+                    ? <span className="ml-2 rounded-full bg-primary-50 px-2 py-0.5 text-xs font-semibold text-primary-800" data-testid={`global-admin-${a.id}`}>Global Admin</span>
+                    : <span className="ml-2 text-xs font-normal text-foreground-500">Consultant</span>}</p>
                   <p className="break-all text-sm text-foreground-600">{a.email || "No email"}</p>
                   {a.invitation?.status === "pending" ? <p className="text-xs text-foreground-500">Last sent {new Date(a.invitation.lastSentAt).toLocaleString("en-AU", { day: "numeric", month: "short", hour: "numeric", minute: "2-digit" })}</p> : null}
                 </div>
                 <div className="flex flex-wrap items-center gap-2">
+                  {isGlobalAdmin && branches?.length ? (
+                    <SearchableSelect aria-label={`Branch of ${a.name}`} value={branchOf[a.id] ?? ""} disabled={busy === a.id} onChange={(e) => void move(a, e.target.value)}
+                      className="min-w-40 rounded-md border border-background-300 bg-background-50 px-2 py-1.5 text-sm" data-testid={`consultant-branch-${a.id}`}>
+                      {branches.filter((b) => b.isActive || b.id === branchOf[a.id]).map((b) => <option key={b.id} value={b.id}>{b.name}</option>)}
+                    </SearchableSelect>
+                  ) : branchOf[a.id] ? <span className="text-xs text-foreground-600"><i className="ri-building-line mr-1" aria-hidden="true" />{branches?.find((b) => b.id === branchOf[a.id])?.name ?? ""}</span> : null}
                   <span className={`rounded-full border px-2.5 py-0.5 text-xs font-medium ${TONE[s.tone]}`}>{s.label}</span>
                   {a.role === "agent" && a.email.toLowerCase() !== myEmail && (a.status === "Active" || a.status === "Inactive") ? (
                     <button type="button" disabled={busy === a.id} onClick={() => void setStatus(a, a.status === "Active" ? "Inactive" : "Active")} data-testid={`agent-status-${a.id}`}

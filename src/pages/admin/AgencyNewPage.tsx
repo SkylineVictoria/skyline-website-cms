@@ -28,19 +28,19 @@ export default function AgencyNewPage() {
 
   return (
     <div>
-      <PageHeader breadcrumb="Businesses > Add business" title="Add business"
-        description="Enter the business's ABN. Its registered details are filled from the government register; then add the point of contact, who becomes the business's administrator. The business is created active." />
+      <PageHeader breadcrumb="Agencies > Add agency" title="Add agency"
+        description="Enter the agency's ABN. Its registered details are filled from the government register; then add the point of contact, who becomes the agency's administrator. The agency is created active." />
       {directory ? (
         <Card className="mb-5 p-5 text-sm">
-          <p role="status">{directory.existingAgencyId ? `${directory.name} is already added.` : `${directory.name} is in the OMARA register. Activate it in Businesses so its registered agents stay linked.`}</p>
-          <Link className="mt-2 inline-block font-medium text-primary-700 underline" to={directory.existingAgencyId ? `/admin/agencies/${directory.existingAgencyId}` : `/admin/businesses?q=${encodeURIComponent(directory.name)}`}>
-            {directory.existingAgencyId ? "Open existing business" : "Open in Businesses"}
+          <p role="status">{directory.existingAgencyId ? `${directory.name} is already added.` : `${directory.name} is in the OMARA register. Activate it in Agencies so its registered agents stay linked.`}</p>
+          <Link className="mt-2 inline-block font-medium text-primary-700 underline" to={directory.existingAgencyId ? `/admin/agencies/${directory.existingAgencyId}` : `/admin/agencies?q=${encodeURIComponent(directory.name)}`}>
+            {directory.existingAgencyId ? "Open existing agency" : "Open in Agencies"}
           </Link>
         </Card>
       ) : null}
       <AddBusinessForm
-        onCreated={({ agencyId, message }) => { push(message); navigate(`/admin/businesses/${agencyId}?prepare=1`, { replace: true }); }}
-        cancel={<Link to="/admin/businesses" className="text-sm font-medium text-foreground-600 hover:text-foreground-900">Cancel</Link>}
+        onCreated={({ agencyId, message }) => { push(message); navigate(`/admin/agencies/${agencyId}?prepare=1`, { replace: true }); }}
+        cancel={<Link to="/admin/agencies" className="text-sm font-medium text-foreground-600 hover:text-foreground-900">Cancel</Link>}
       />
     </div>
   );

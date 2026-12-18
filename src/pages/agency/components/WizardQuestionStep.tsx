@@ -109,7 +109,7 @@ export default function WizardQuestionStep({ shownStart, question, answers, erro
             <dt className="text-foreground-500">Course</dt><dd className="font-medium text-foreground-900">{answers.course || "—"}</dd>
             <dt className="text-foreground-500">Start date</dt><dd className="font-medium text-foreground-900" data-testid="wizard-start-shown">{(shownStart?.text ?? answers.preferred_intake) || "—"}</dd>
           </dl>
-          <p className="text-xs text-foreground-600"><i className="ri-lock-line" aria-hidden="true" /> Your agent set the agency, course, intake and fees. {lockedNote}</p>
+          <p className="text-xs text-foreground-600"><i className="ri-lock-line" aria-hidden="true" /> Your consultant set the agency, course, intake and fees. {lockedNote}</p>
         </div>
       ) : question.id === "course" ? (
         <div className="grid grid-cols-1 gap-4">

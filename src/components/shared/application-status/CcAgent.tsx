@@ -7,7 +7,7 @@ import type { CcDefault } from "@/lib/ccAgent";
 export function CcAgent({ cc, on, onChange, recipientEmail }: { cc: CcDefault | null; on: boolean; onChange: (on: boolean) => void; recipientEmail?: string }) {
   if (!cc?.applies) return null;
   if (cc.email && recipientEmail && cc.email.toLowerCase() === recipientEmail.toLowerCase()) return null;
-  const who = cc.agentEmail ? `${cc.agentName || "Agent"} <${cc.agentEmail}>` : cc.email ? `${cc.agencyName || "Agency"} <${cc.email}>` : "";
+  const who = cc.agentEmail ? `${cc.agentName || "Consultant"} <${cc.agentEmail}>` : cc.email ? `${cc.agencyName || "Agency"} <${cc.email}>` : "";
   return (
     <div className="mt-2 border-t border-background-200 pt-2" data-testid="cc-agent">
       {cc.email ? (

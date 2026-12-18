@@ -15,7 +15,7 @@ interface Form { recipientsText: string; notifyAgent: boolean; notifyAgencyAdmin
 
 /** Read-only preview of who an event reaches, from the form as it is now. */
 function willGoTo(settings: EventSettings): string {
-  const people = [settings.notifyAgent ? "assigned agent" : "", settings.notifyAgencyAdmins ? "agency admins" : "", settings.notifyStudent ? "the student" : ""].filter(Boolean);
+  const people = [settings.notifyAgent ? "assigned consultant" : "", settings.notifyAgencyAdmins ? "agency admins" : "", settings.notifyStudent ? "the student" : ""].filter(Boolean);
   const internal = settings.recipients.length ? `plus these internal addresses: ${settings.recipients.join(", ")}` : "";
   return [people.join(", "), internal].filter(Boolean).join(", ") || "nobody";
 }
@@ -104,7 +104,7 @@ export default function EventRecipients({ tenantId }: { tenantId: string | null 
               <textarea id={`recipients-${event}`} rows={3} value={form.recipientsText} onChange={(e) => update(event, { recipientsText: e.target.value })} aria-invalid={Boolean(errors[event])} aria-describedby={errors[event] ? `recipients-${event}-error` : undefined}
                 className="mt-1 w-full rounded-md border border-background-300 bg-background-50 px-3 py-2 text-sm" placeholder="admissions@example.edu.au" />
               <div className="mt-2 flex flex-wrap gap-4 text-sm">
-                <label className="inline-flex items-center gap-2"><input type="checkbox" checked={form.notifyAgent} onChange={(e) => update(event, { notifyAgent: e.target.checked })} />Assigned agent</label>
+                <label className="inline-flex items-center gap-2"><input type="checkbox" checked={form.notifyAgent} onChange={(e) => update(event, { notifyAgent: e.target.checked })} />Assigned consultant</label>
                 <label className="inline-flex items-center gap-2"><input type="checkbox" checked={form.notifyAgencyAdmins} onChange={(e) => update(event, { notifyAgencyAdmins: e.target.checked })} />Agency admins</label>
                 <label className="inline-flex items-center gap-2"><input type="checkbox" checked={form.notifyStudent} onChange={(e) => update(event, { notifyStudent: e.target.checked })} />Student</label>
               </div>

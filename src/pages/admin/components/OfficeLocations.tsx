@@ -133,7 +133,7 @@ export function BranchList({ branches, onChange, disabled, searchHint = "", head
         <Button type="button" variant="secondary" icon="ri-map-pin-add-line" disabled={disabled} onClick={() => setAdding(true)} data-testid="branch-add-maps">Add branch from Google Maps</Button>
         <Button type="button" variant="secondary" icon="ri-add-line" disabled={disabled} onClick={() => { setOpenRows(new Set([...openRows, branches.length])); onChange([...branches, { ...EMPTY_OFFICE }]); }}>Add branch by hand</Button>
       </div>}
-      {full ? <p className="text-xs text-foreground-500">A business can have up to 30 branches.</p> : null}
+      {full ? <p className="text-xs text-foreground-500">An agency can have up to 30 branches.</p> : null}
     </div>
   );
 }

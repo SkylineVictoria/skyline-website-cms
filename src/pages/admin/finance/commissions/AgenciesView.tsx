@@ -66,7 +66,7 @@ const agreementFields: FieldSpec[] = [
   { key: "signedAt", label: "Signed on", type: "date", required: true }, { key: "startDate", label: "Start date", type: "date", required: true },
   { key: "endDate", label: "End date", type: "date", required: true }, { key: "recoveryAuthority", label: "Recovery authority", type: "select", options: recoveryOptions, initial: "unclear" },
   { key: "recoveryClause", label: "Recovery clause (agreement reference)", hint: "Required for deduction / direct repayment / both." },
-  { key: "note", label: "Reason (why it was signed outside Skyline)", type: "textarea", required: true, placeholder: "e.g. Signed on paper at the agent fair on 12 Nov" },
+  { key: "note", label: "Reason (why it was signed outside Skyline)", type: "textarea", required: true, placeholder: "e.g. Signed on paper at the consultant fair on 12 Nov" },
   { key: "activate", label: "Active from its start date", type: "checkbox", initial: true }];
 // rule-policy: technical acm-commission-on 2026-12-11 owner (INITIAL-FEES part 2): commission is on tuition only unless the agency agreement says "Tuition + non-tuition"
 // (enrolment and material fees at the tuition %); other fees are never commissionable (database trigger acm_tuition_only).
@@ -138,8 +138,8 @@ function esignPlan(d: Row, cur: Row | undefined): { kind: "send" | "renew" | "op
   // AGREEMENT-PERIOD-RENEWAL (owner 2026-12-11): the renewal is the main action while a version is in force, unless its signed renewal waits to start
   const renewed = cur && (d.agreements as Row[] | undefined ?? []).some((a) => a.version > cur.version && a.status === "active" && a.start_date && a.start_date > melbourneToday());
   if (cur && renewed) return { kind: "none", why: null };
-  if (cur && ["active", "expiring", "expired", "renewal"].includes(cur.status)) return { kind: "renew", why: admin?.status === "Active" ? null : "The renewal is signed by the agency admin: add or activate one on the business first." };
-  if (!cur) return { kind: "send", why: admin ? null : "Add the agency admin (point of contact) on the business first: they sign the agreement." };
+  if (cur && ["active", "expiring", "expired", "renewal"].includes(cur.status)) return { kind: "renew", why: admin?.status === "Active" ? null : "The renewal is signed by the agency admin: add or activate one on the agency first." };
+  if (!cur) return { kind: "send", why: admin ? null : "Add the agency admin (point of contact) on the agency first: they sign the agreement." };
   return { kind: "none", why: null };
 }
 function SendForSignature({ id, d, cur, roles, onStart, variant = "primary", after, auto = false }: { id: string; d: Row; cur: Row | undefined; roles: StaffRole[] | null; onStart: (s: EsignStart) => void; auto?: boolean } & StepProps) {
@@ -204,7 +204,7 @@ function useBusiness(id: string, enabled: boolean) {
 }
 function RateNew({ id, roles, label = "New rate version", confirm = false, variant = "outline", after, gst, on }: { id: string; roles: StaffRole[] | null; confirm?: boolean; gst?: string | null; on?: string | null } & StepProps) {
   return <ActionForm label={label} icon="ri-percent-line" variant={variant} testId="acm-rate-new" disabledWhy={after ?? needs(roles, "ceo")} fields={rateFields(confirm, gst, on)}
-    intro={<p className="text-xs text-foreground-600">The commission %, what it is on and the GST choice are saved together as one rate version. Withholding for overseas agents: pending the accounting firm.</p>}
+    intro={<p className="text-xs text-foreground-600">The commission %, what it is on and the GST choice are saved together as one rate version. Withholding for overseas agencies: pending the accounting firm.</p>}
     onRun={(v) => acmDo("acm_rate_save", { p_agency: id, p_data: { effectiveFrom: str(v.effectiveFrom), scope: v.scope, reason: str(v.reason), evidence: str(v.evidence), confirm: Boolean(v.confirmNow), gst: v.gst, commissionOn: v.commissionOn,
       categories: { tuition: { enabled: num(v.tuition) != null, percent: num(v.tuition) ?? 0 } } } })} />;
 }
@@ -368,7 +368,7 @@ function AgreementTab({ id, d, roles, start, onStart, renew = false }: { id: str
       <RenewalProgress d={d} roles={roles} onStart={onStart} />
       <p className="mt-1 text-xs text-foreground-500" data-testid="acm-esign-admin">{admin
         ? `Agency admin: ${admin.name} (${admin.email}), ${admin.login ? "signs in to the agency portal" : "no agency portal login yet (they get one when the agreement is signed)"}.`
-        : "No agency admin on this business yet: add the point of contact on the business before sending."}</p>
+        : "No agency admin on this agency yet: add the point of contact on the agency before sending."}</p>
       {!isAdmin ? <p className="mt-2 text-xs text-foreground-500">A CMS administrator sends agreements for signature.</p> : null}
     </Box>
     {isAdmin ? business.data ? <AgentOnboardingPanel business={business.data} onChanged={business.reload} start={start} embedded />
@@ -427,7 +427,7 @@ function RatesTab({ id, d, roles }: { id: string; d: Row; roles: StaffRole[] | n
         <ActionForm label="Withdraw" disabledWhy={needs(roles, "ceo")} fields={[{ key: "reason", label: "Reason", required: true }]} onRun={(v) => acmDo("acm_rate_withdraw", { p_id: r.id, p_reason: str(v.reason) })} />
       </span> : null }]} />
       : <Empty text="No rate yet: commission is held until the CEO confirms one." action={<RateNew id={id} roles={roles} label="Set and confirm the rate" confirm variant="primary" />} />}
-    <p className="text-xs text-foreground-500" data-testid="acm-withholding-note">Withholding for overseas agents: pending the accounting firm.</p>
+    <p className="text-xs text-foreground-500" data-testid="acm-withholding-note">Withholding for overseas agencies: pending the accounting firm.</p>
   </Box>;
 }
 
@@ -526,7 +526,7 @@ const HISTORY_WORDS: Record<string, string> = {
   agreement_extension_letter: "Extension letter sent", agreement_renewal_started: "Renewal started", agreement_renewal_cancelled: "Renewal cancelled",
   agreement_recovery_set: "Recovery authority set", agreement_suspended: "Agreement suspended", agreement_terminated: "Agreement terminated", agreement_active: "Agreement reinstated",
   rate_saved: "Rate version saved", rate_confirmed: "Rate confirmed (CEO)", rate_withdrawn: "Rate withdrawn", tax_saved: "GST profile saved", tax_verified: "GST choice in force",
-  visibility_changed: "Portal visibility changed", business_activated: "Business set Active", business_deactivated: "Business set Inactive (paused)",
+  visibility_changed: "Portal visibility changed", business_activated: "Agency set Active", business_deactivated: "Agency set Inactive (paused)",
   commission_on: "Commission turned on (payment plan)", commission_off: "Commission turned off (payment plan)", eligibility_set: "Commission eligibility set (before payment plans)",
   batch_locked: "Batch approved and locked", batch_submitted: "Batch sent for approval", batch_generated: "Batch generated", batch_disputed: "Batch disputed", batch_cancelled: "Batch cancelled",
 };

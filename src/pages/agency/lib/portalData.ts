@@ -14,9 +14,9 @@ export function memberRole(role: unknown): "agency_admin" | "agent" | "agency_ac
 
 export const ROLE_LABELS: Record<string, string> = {
   slit_admin: "SLIT Admin",
-  agency_admin: "Business admin agent",
+  agency_admin: "Global Admin",
   agency_accountant: "Agency accountant",
-  agent: "Agent",
+  agent: "Consultant",
   student: "Student",
 };
 
@@ -254,7 +254,7 @@ export async function findAgencyByAbn(abn: string): Promise<{ id: string; name: 
   const digits = normalizeAbn(abn);
   const spaced = digits.replace(/^(\d{2})(\d{3})(\d{3})(\d{3})$/, "$1 $2 $3 $4");
   const { data, error } = await supabase.from("agencies").select("id, name").in("registration_number", [digits, spaced]).limit(1);
-  if (error) throw new Error("We could not check whether this business already exists. Please try again.");
+  if (error) throw new Error("We could not check whether this agency already exists. Please try again.");
   const row = data?.[0];
   return row ? { id: String(row.id), name: String(row.name ?? "") } : null;
 }
@@ -483,7 +483,7 @@ export interface BusinessAgentRow {
 }
 export async function listMyBusinessAgents(agencyId?: string | null): Promise<BusinessAgentRow[]> {
   const { data, error } = await supabase.rpc("portal_my_business_agents", { p_agency: agencyId ?? null });
-  if (error) throw new Error(error.message || "We could not load your agents.");
+  if (error) throw new Error(error.message || "We could not load your consultants.");
   return (data ?? []) as BusinessAgentRow[];
 }
 /** What the agent's row can do: their sign-in state in words and the one action offered (or why none). */
@@ -501,5 +501,5 @@ export function agentInviteState(a: BusinessAgentRow, now = Date.now()): { label
 /** PORTAL-AGENT-DEACTIVATE (2026-11-24): the business admin agent switches an agent off (sign-in, record, waiting invitation) or back on. */
 export async function setBusinessAgentStatus(agentId: string, status: "Active" | "Inactive"): Promise<void> {
   const { error } = await supabase.rpc("portal_agent_set_status", { p_agent: agentId, p_status: status });
-  if (error) throw new Error(error.message || "We could not change this agent.");
+  if (error) throw new Error(error.message || "We could not change this consultant.");
 }

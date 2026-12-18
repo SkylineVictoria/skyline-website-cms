@@ -139,7 +139,7 @@ export default function BusinessCommissions({ agencyId }: { agencyId: string }) 
       : !shown.length ? <p className="rounded-lg border border-dashed border-background-300 p-6 text-center text-sm text-foreground-600">No commissions {range.label === "all time" ? "recorded yet" : `paid ${range.label}`}.</p>
       : <div className="overflow-x-auto rounded-md border border-background-300"><table className="w-full min-w-[820px] text-left text-sm" data-testid="commissions-table">
         <thead className="bg-background-100 text-xs text-foreground-600"><tr>
-          <th className="px-3 py-2">Paid on</th><th className="px-3">Agent</th><th className="px-3">Student</th><th className="px-3">Benefit</th><th className="px-3">Description</th>
+          <th className="px-3 py-2">Paid on</th><th className="px-3">Consultant</th><th className="px-3">Student</th><th className="px-3">Benefit</th><th className="px-3">Description</th>
           <th className="px-3 text-right">Amount</th><th className="px-3 text-right">GST</th><th className="px-3">Reference</th><th className="px-3" /></tr></thead>
         <tbody>{shown.map((r) => <tr key={r.id} className="border-t border-background-200" data-testid="commission-row">
           <td className="px-3 py-2 whitespace-nowrap">{dateText(r.paid_on)}</td>
@@ -157,7 +157,7 @@ export default function BusinessCommissions({ agencyId }: { agencyId: string }) 
     <Modal open={draft !== null} title={draft?.id ? "Edit commission" : "Add commission"} onClose={() => setDraft(null)}
       footer={<><Button variant="outline" onClick={() => setDraft(null)}>Cancel</Button><Button disabled={saving} onClick={() => void save()} data-testid="commission-save">{saving ? "Saving…" : "Save"}</Button></>}>
       {draft ? <div className="grid gap-3 sm:grid-cols-2">
-        <Field label="Agent"><Select value={draft.agentId} onChange={(e) => setDraft({ ...draft, agentId: e.target.value })}><option value="">Not linked to an agent</option>{agents.map((a) => <option key={a.id} value={a.id}>{a.label}</option>)}</Select></Field>
+        <Field label="Consultant"><Select value={draft.agentId} onChange={(e) => setDraft({ ...draft, agentId: e.target.value })}><option value="">Not linked to a consultant</option>{agents.map((a) => <option key={a.id} value={a.id}>{a.label}</option>)}</Select></Field>
         <Field label="Student"><Select value={draft.studentId} onChange={(e) => setDraft({ ...draft, studentId: e.target.value, enrolmentId: "" })}><option value="">Not linked to a student</option>{students.map((s) => <option key={s.id} value={s.id}>{s.label}</option>)}</Select></Field>
         <Field label="Enrolment" hint={draft.studentId && !enrolments.length ? "This student has no intake enrolment yet." : undefined}><Select value={draft.enrolmentId} disabled={!draft.studentId} onChange={(e) => setDraft({ ...draft, enrolmentId: e.target.value })}>
           <option value="">Not linked to an enrolment</option>{enrolments.map((x) => <option key={x.id} value={x.id}>{x.label}</option>)}</Select></Field>

@@ -45,8 +45,8 @@ function UnitPicker({ title, initial, onClose, onPick }: { title: string; initia
   </Modal>;
 }
 
-const SUBJECT = { student: "Student", employee: "Employee", agent: "Agent" } as const;
-const AUDIENCE = { any: "Anyone", student: "Students / Applications", employee: "Employees", agent: "Agents", agency: "Agencies / Businesses" } as const;
+const SUBJECT = { student: "Student", employee: "Employee", agent: "Consultant" } as const;
+const AUDIENCE = { any: "Anyone", student: "Students / Applications", employee: "Employees", agent: "Consultants", agency: "Agencies" } as const;
 type Audience = keyof typeof AUDIENCE;
 
 /** Documents & Signatures. Shows the released first-stage page until the hosted database has the second-stage actions. */
@@ -130,7 +130,7 @@ function EnvelopeSigningPage() {
       <div className="grid gap-3 md:grid-cols-[1fr_220px_180px]">
         <Field label="Search"><TextInput value={search} onChange={(e) => setSearch(e.target.value)} placeholder="Document, reference, recipient name or email" data-testid="request-search" /></Field>
         <Field label="Document type"><Select value={category} onChange={(e) => setCategory(e.target.value)}><option value="">All types</option>{Object.entries(SIGN_CATEGORIES).map(([key, c]) => <option key={key} value={key}>{c.label}</option>)}</Select></Field>
-        <Field label="For"><Select value={subject} onChange={(e) => setSubject(e.target.value)}><option value="">Everyone</option><option value="student">Students</option><option value="employee">Employees</option><option value="agent">Agents</option><option value="agency">Agencies</option></Select></Field>
+        <Field label="For"><Select value={subject} onChange={(e) => setSubject(e.target.value)}><option value="">Everyone</option><option value="student">Students</option><option value="employee">Employees</option><option value="agent">Consultants</option><option value="agency">Agencies</option></Select></Field>
       </div>
       {!loaded ? (error ? null : <LoadingState variant="list" label="Loading signing requests" />) : !shown.length ? <EmptyState icon="ri-quill-pen-line" title={context.requests.length ? "No request matches these filters" : "No signing requests yet"} description={context.requests.length ? undefined : "Create a template or upload a PDF to send your first document."} />
         : <div className="overflow-x-auto rounded-md border border-background-300"><table className="w-full min-w-[720px] text-left text-sm" data-testid="request-table">

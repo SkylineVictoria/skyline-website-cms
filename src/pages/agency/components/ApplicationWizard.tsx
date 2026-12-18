@@ -1,3 +1,4 @@
+import LoadingState from "@/components/ui/LoadingState";
 import { useShownStart } from "@/pages/agency/lib/shownStart";
 import BulkDocumentUpload, { DocumentModeChoice } from "./BulkDocumentUpload";
 import BulkContactFields from "./BulkContactFields";
@@ -32,7 +33,7 @@ import WizardFinishSteps from "@/pages/agency/components/WizardFinishSteps";
 import { ResidencyQuestions } from "@/pages/agency/components/WizardResidency";
 import { PR_ANSWER, isDomesticPassport, isPermanentSubclass, notPermanentSubclass, residencyAnswered, studentKind, studyLoadFor, visaNeed, type VisaNeed } from "@/pages/agency/lib/residency";
 import { carriedFromLabel } from "@/pages/agency/lib/documentAttachments";
-import { AVETMISS_EXTRA_FIELDS, AVETMISS_FIELD_SCREEN, CHECKLIST_OPTIONS, FINISH_SCREEN_FIELDS, OSHC_SELF_CONFIRM, avetmissMissingField, avetmissMissingScreen, avetmissYear, optionsOf, type FinishSummary } from "@/pages/agency/lib/wizardFinish";
+import { AVETMISS_EXTRA_FIELDS, AVETMISS_FIELD_SCREEN, CHECKLIST_OPTIONS, FINISH_SCREEN_FIELDS, OSHC_SELF_CONFIRM, avetmissMissingField, avetmissMissingScreen, avetmissYear, optionsOf, titleFromGender, type FinishSummary } from "@/pages/agency/lib/wizardFinish";
 import { parseCodeList, parsePriorEducation, priorEducationProblem } from "@/pages/admin/components/avetmiss/avetmissValues";
 import { syncApplicationAvetmiss } from "@/pages/admin/components/avetmiss/avetmissSync";
 import { academicPrefill } from "@/pages/agency/lib/educationLevels";
@@ -60,7 +61,7 @@ import { ConfirmDialog } from "@/components/shared/application-status/ActionDraw
 import WizardStages, { type WizardStage } from "@/components/shared/wizard/WizardStages";
 import { englishAlternatives, usiRequired } from "@/pages/agency/lib/admissionsRules";
 import EnglishAlternative, { ENGLISH_PATHWAY, EnglishNotMetDialog, type AusStudyAnswer, type CambridgeAnswer } from "@/pages/agency/components/EnglishAlternative";
-import { PortalError, PortalLoading } from "@/pages/agency/components/PortalUI";
+import { PortalError } from "@/pages/agency/components/PortalUI";
 import { usePortalAuth } from "@/pages/agency/lib/portalAuthContext";
 import { GuardianRequestForm, RequestChangeButton, SignPasswordFields, StudentHandoffNotice, type SignPassword } from "@/pages/agency/components/ApplicationHandoff";
 import { useHandoff } from "@/pages/agency/lib/handoff";
@@ -231,6 +232,13 @@ export default function ApplicationWizard({ applicationId, agencyName, onFinish,
     finally { if (persistence.current === task) persistence.current = null; }
   }, [applicationId]);
   const [step, setStep] = useState(() => savedWizardStep(applicationId));
+  // DRAFT-RESUME (owner 2026-12-18): a reopened draft lands on the step it was left on (data.wizard.activeStep, saved on every move, or
+  // the furthest step reached), pulled back to the first earlier step still incomplete by the same check as Next. Until it has landed
+  // the wizard shows its skeleton, never step 1 with empty boxes.
+  // rule-policy: technical draft-resume 2026-12-18 owner (DRAFT-RESUME): where a reopened draft opens; no configurable value.
+  const landing = useRef<number | null>(null);
+  const furthest = useRef(-1);
+  const [landed, setLanded] = useState(false);
   const [documents, setDocuments] = useState<WizardDoc[]>([]);
   const [pending, setPending] = useState<PendingUpload[]>([]);
   const [uploadRejections, setUploadRejections] = useState<Record<string, string>>({});
@@ -405,16 +413,13 @@ export default function ApplicationWizard({ applicationId, agencyName, onFinish,
           setStudentFullName((pick("first_name").trim() && pick("last_name").trim() ? recordName : String(application.studentName ?? "")).trim().replace(/\s+/g, " "));
           const savedMode = (application.data.wizard as { docMode?: string } | undefined)?.docMode;
           if (savedMode === "bulk" || savedMode === "steps") setDocMode("bulk");
-          const saved = (application.data.wizard ?? {}) as { activeStep?: string; completedSteps?: string[]; courseChoice?: string; intakeChoice?: string; intakeLabel?: string; intakeJoin?: string; englishChoice?: string; studyChoice?: AusStudyAnswer; cambridgeChoice?: AusStudyAnswer };
+          const saved = (application.data.wizard ?? {}) as { activeStep?: string; furthestStep?: string; completedSteps?: string[]; courseChoice?: string; intakeChoice?: string; intakeLabel?: string; intakeJoin?: string; englishChoice?: string; studyChoice?: AusStudyAnswer; cambridgeChoice?: AusStudyAnswer };
           const last = ALL_STEPS.findIndex((item) => item.id === saved.activeStep);
           completedSteps.current = new Set(Array.isArray(saved.completedSteps) ? saved.completedSteps : []);
-          if (last >= 0) {
-            const docs = wizardDocs(stored);
-            const scanned = pick("issuing_country").trim() || docs.filter((doc) => doc.category === "Passport").map((doc) => String(doc.extracted?.issuing_country ?? "").trim()).find(Boolean) || "";
-            const savedNeed = visaNeed(scanned, pick(PR_ANSWER));
-            const missing = WIZARD_STEPS.findIndex((item, index) => index < last && (item.id === "visa" ? savedNeed !== "none" : item.required) && !docs.some((doc) => doc.category === item.category));
-            setStep(missing >= 0 ? missing : last);
-          }
+          const far = ALL_STEPS.findIndex((item) => item.id === saved.furthestStep);
+          furthest.current = Math.max(far, last);
+          // The landing step is checked once everything below is loaded (the landing effect, with the live document check).
+          landing.current = last >= 0 ? last : far >= 0 ? far : null;
           const pathway = saved.englishChoice || pick("english_pathway");
           if (pathway === ENGLISH_PATHWAY.ausStudy) { setEnglishAlt(true); setAusStudy("Yes"); }
           else if (pathway === ENGLISH_PATHWAY.cambridge) { setEnglishAlt(true); setAusStudy("No"); setCambridge("Yes"); }
@@ -429,6 +434,8 @@ export default function ApplicationWizard({ applicationId, agencyName, onFinish,
             course: saved.courseChoice ?? courses[0] ?? "", preferred_intake: saved.intakeLabel ?? pick("preferred_intake"),
             // INT-01: the intake chosen on the course row (an intake typed before the dropdown is not kept: it is chosen again).
             intake_id: saved.intakeChoice ?? application.courses?.[0]?.intakeId ?? "", intake_join_date: saved.intakeJoin ?? pick("intake_join_date"),
+            // DRAFT-RESUME: the PreReq join date and the batch picked on the course screen come back too
+            prereq_join_date: pick("prereq_join_date"), preferred_batch_id: pick("preferred_batch_id"),
           });
         }
         // A CMS user (staff) gets the Learning Management course list and, as an RTO Manager, may add an intake; anyone else is refused by rto_admin.
@@ -776,13 +783,29 @@ export default function ApplicationWizard({ applicationId, agencyName, onFinish,
     let next = missing >= 0 ? missing : bounded;
     // A step not needed (the visa step for a domestic or offshore student) is passed over in the direction of travel.
     if (skipStep(ALL_STEPS[next]) && next !== step) next = Math.max(0, Math.min(next + (next > step ? 1 : -1), LAST_STEP));
-    pendingWizard.current = { ...pendingWizard.current, activeStep: ALL_STEPS[next]?.id, completedSteps: [...completedSteps.current] };
+    furthest.current = Math.max(furthest.current, next);
+    pendingWizard.current = { ...pendingWizard.current, activeStep: ALL_STEPS[next]?.id, furthestStep: ALL_STEPS[furthest.current]?.id, completedSteps: [...completedSteps.current] };
     if (!(await persist())) { setAnswerSaveError(lastSaveError.current || "This step could not be saved. Try again."); return; }
     // NEXT-SWITCH: the draft is saved; a tab on an older release loads the latest one on the next screen (address and step kept).
     try { window.localStorage.setItem(wizardStepKey(applicationId), String(next)); } catch { /* storage unavailable */ }
     if (await switchIfNewRelease()) return;
     setStep(next);
   };
+  useEffect(() => {
+    if (loading || landed) return;
+    // a draft that did not load shows its error at once (no skeleton left waiting)
+    if (loadError) { setLanded(true); return; }
+    const target = landing.current;
+    if (target !== null && !confirmMode) {
+      const missing = firstMissingBefore(target);
+      let next = missing >= 0 ? missing : target;
+      if (skipStep(ALL_STEPS[next])) next = Math.min(next + 1, LAST_STEP);
+      setStep(next);
+    }
+    landing.current = null;
+    setLanded(true);
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- once, when the draft and its documents have loaded
+  }, [loading, loadError, landed]);
 
   /**
    * Next on a document step. After the passport: saves the residency answer (au_permanent_resident; blank for an Australian /
@@ -1070,6 +1093,9 @@ export default function ApplicationWizard({ applicationId, agencyName, onFinish,
     const stored = (name: string) => (typeof values[name] === "string" ? String(values[name]).trim() : Array.isArray(values[name]) && (values[name] as unknown[]).length ? "Yes" : "");
     setDraftIssuingCountry(stored("issuing_country") || stored("passport_issuing_country"));
     const hasAcademic = documentsRef.current.some((doc) => doc.category === "Academic");
+    // WIZARD-TITLE: the title from the passport / USI gender is saved with the draft at once, so reopening shows the same title
+    const derivedTitle = !stored("title") && !touchedRef.current.has("title") ? titleFromGender(stored("gender")) : "";
+    if (derivedTitle) { pendingValues.current.title = derivedTitle; markDirty(); }
     setAnswers((prev) => {
       const next = { ...prev };
       const fill = (name: string, value: string) => { if (!touchedRef.current.has(name)) next[name] = value; };
@@ -1093,8 +1119,7 @@ export default function ApplicationWizard({ applicationId, agencyName, onFinish,
       }
       if (!next.email && application.studentEmail) fill("email", application.studentEmail.trim());
       if (!next.confirm_email && next.email) fill("confirm_email", next.email);
-      const gender = next.gender ?? "";
-      if (!next.title) fill("title", gender === "Male" ? "Mr" : gender === "Female" ? "Miss" : "");
+      if (!next.title && derivedTitle) next.title = derivedTitle;
       if (!next.citizenship) fill("citizenship", next.nationality ?? "");
       // Owner 2026-11-25: the country of birth is no longer copied from the citizenship; the Personal details screen asks
       // "Were you born in {passport country}?" (BirthCountryField) or offers the country search.
@@ -1514,7 +1539,7 @@ export default function ApplicationWizard({ applicationId, agencyName, onFinish,
   /* --------------------------------------------------------------- render */
 
   const body = () => {
-    if (loading) return <PortalLoading label="Loading the document wizard…" />;
+    if (loading || !landed) return <LoadingState variant="panel" rows={6} label="Loading this draft" />;
     if (loadError) {
       return (
         <div className="space-y-4">
@@ -1598,7 +1623,7 @@ export default function ApplicationWizard({ applicationId, agencyName, onFinish,
                   <DrawSignature onChange={(png) => { signatureRef.current = png; if (png) setAnswerErrors((prev) => ({ ...prev, declaration_read: "" })); }} />
                   <SignPasswordFields applicationId={applicationId} onChange={(value) => { signPasswordRef.current = value; }} />
                 </> : null}
-                extraActions={studentLocked ? <RequestChangeButton applicationId={applicationId} onDone={() => void reloadHandoff()} label="Something your agent set is wrong? Request a change" /> : null} />
+                extraActions={studentLocked ? <RequestChangeButton applicationId={applicationId} onDone={() => void reloadHandoff()} label="Something your consultant set is wrong? Request a change" /> : null} />
             ) : (
               <WizardQuestionStep shownStart={shownStart} question={question} answers={answers} errors={answerErrors} courseOptions={courseLabels} courseIdOf={courseIdOf} onChange={setAnswer}
                 onIntake={setIntake} onIntakesLoaded={intakesLoaded} onIntakeBusy={setIntakeBusy} intakeReload={intakeReload} applicationId={applicationId} onSave={saveForUsi}
@@ -1708,11 +1733,11 @@ export default function ApplicationWizard({ applicationId, agencyName, onFinish,
       variant={inRecordDrawer ? "page" : "modal"}
       // rule-policy: technical wizard-stays 2026-12-14 owner (WIZARD-STAYS): clear wording (whose enrollment form, which agent, saved where left); no configurable value.
       title={studentFullName ? `Enrollment form: ${studentFullName}` : "Enrollment form"}
-      subtitle={`${confirmMode ? "Your agent has filled this in. Check every screen from the passport to the end and press Next to confirm it, then sign." : "Upload the documents, answer a few questions and submit. Everything is saved as you go and opens where you left off."}${agencyName ? ` Agent: ${agencyName}` : ""}`}
+      subtitle={`${confirmMode ? "Your consultant has filled this in. Check every screen from the passport to the end and press Next to confirm it, then sign." : "Upload the documents, answer a few questions and submit. Everything is saved as you go and opens where you left off."}${agencyName ? ` Consultant: ${agencyName}` : ""}`}
       onClose={() => void leaveDraft()}
       closeLabel="Save and close the wizard"
       stepper={
-        <WizardStages stages={wizardStages} current={step} total={WIZARD_STEPS.length + WIZARD_QUESTIONS.length} stepTitle={allSteps[step]?.title ?? ""} onSelect={(index) => { void goTo(index); }} />
+        !landed ? <div className="skel-shimmer h-9 w-full rounded-lg" aria-hidden="true" /> : <WizardStages stages={wizardStages} current={step} total={WIZARD_STEPS.length + WIZARD_QUESTIONS.length} stepTitle={allSteps[step]?.title ?? ""} onSelect={(index) => { void goTo(index); }} />
       }
       footerStart={
         <>

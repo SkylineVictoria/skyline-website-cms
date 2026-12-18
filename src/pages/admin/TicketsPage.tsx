@@ -8,7 +8,7 @@ import { PageHeader } from "@/pages/admin/components/ui";
 export default function TicketsPage() {
   return (
     <div>
-      <PageHeader title="Tickets" description="Support tickets raised by students and agents. Assign one to yourself, reply, add internal notes and set the status."
+      <PageHeader title="Tickets" description="Support tickets raised by students and consultants. Assign one to yourself, reply, add internal notes and set the status."
         actions={<TicketNotifyEmails />} />
       <TicketList handler linkTo={(id) => `/admin/tickets/${id}`} />
     </div>

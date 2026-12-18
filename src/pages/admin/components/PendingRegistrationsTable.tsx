@@ -12,14 +12,14 @@ export default function PendingRegistrationsTable({ rows, loading, busyId, onApp
   rows: PendingRegistration[]; loading: boolean; busyId: string; onApprove: (row: PendingRegistration) => void; onDecline: (row: PendingRegistration) => void;
 }) {
   if (!loading && rows.length === 0) {
-    return <ListMessage icon="ri-user-add-line" title="No registrations waiting" text="When an agent registers their business from the sign-in page, it appears here for approval." />;
+    return <ListMessage icon="ri-user-add-line" title="No registrations waiting" text="When a consultant registers their agency from the sign-in page, it appears here for approval." />;
   }
   return (
     <div className={loading ? "opacity-60 transition-opacity" : ""}>
       <ResponsiveTable aria-busy={loading}>
         <thead>
           <tr>
-            <th className="w-[30%]">Business</th>
+            <th className="w-[30%]">Agency</th>
             <th className="w-[26%]">Contact</th>
             <th className="w-[14%]">Requested</th>
             <th className="w-[14%]">Sign-in</th>
@@ -32,7 +32,7 @@ export default function PendingRegistrationsTable({ rows, loading, busyId, onApp
             return (
               <tr key={row.id}>
                 <td>
-                  <Link to={`/admin/businesses/${row.id}`} className="font-semibold text-foreground-900 hover:text-primary-700">{row.name}</Link>
+                  <Link to={`/admin/agencies/${row.id}`} className="font-semibold text-foreground-900 hover:text-primary-700">{row.name}</Link>
                   <p className="mt-0.5 text-xs text-foreground-500">{row.abn ? `ABN ${row.abn}` : "No ABN"}</p>
                 </td>
                 <td className="text-xs">

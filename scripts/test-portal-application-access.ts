@@ -279,7 +279,7 @@ test("sign-in: only organization and agency admins are shown user management", (
 test("sign-in: suspended, expired and unassigned accounts each get a distinct clear message", () => {
   const messages = ["agency_suspended", "user_suspended", "invite_expired", "no_access", "pending_review", "registration_declined"].map(portalAccessMessage);
   assert.equal(new Set(messages).size, 6);
-  assert.match(portalAccessMessage("pending_review"), /reviewing your agent account/i);
+  assert.match(portalAccessMessage("pending_review"), /reviewing your consultant account/i);
   assert.match(portalAccessMessage("registration_declined"), /not approved/i);
   assert.match(portalAccessMessage("agency_suspended"), /agency is currently suspended/i);
   assert.match(portalAccessMessage("user_suspended"), /deactivated/i);
@@ -844,12 +844,12 @@ test("identity email: live checks only for signed-in forms, plausible emails and
   const w = (table: string, ref = "r 1") => ({ kind: "staff", table, ref, name: "N", place: "p" });
   assert.equal(emailWhereAddress(w("cms_users")), "/admin/users?user=r%201");
   assert.equal(emailWhereAddress(w("staff_profiles", "s1")), "/admin/staff/employees/s1");
-  assert.equal(emailWhereAddress(w("agents", "a1")), "/admin/agents/a1");
+  assert.equal(emailWhereAddress(w("agents", "a1")), "/admin/consultants/a1");
   assert.equal(emailWhereAddress(w("enrollment_students", "e1")), "/admin/students/e1");
   assert.equal(emailWhereAddress(w("agency_invitations", "i1")), null, "an invitation has no record screen");
   assert.equal(emailWhereAddress(null), null);
   assert.equal(emailWhereAddress(w("cms_users", "")), null);
-  for (const a of ["/admin/users?user=x", "/admin/staff/employees/s1", "/admin/agents/a1", "/admin/students/e1"]) {
+  for (const a of ["/admin/users?user=x", "/admin/staff/employees/s1", "/admin/consultants/a1", "/admin/students/e1"]) {
     assert.ok(drawerKind("admin", a), `${a} opens in the record drawer`);
   }
   assert.equal(drawerKind("admin", "/admin/users"), null, "the Users screen itself is not a record");

@@ -60,8 +60,8 @@ export default function PortalApplicationsPage() {
           isStudent
             ? `Your applications with ${agency?.name ?? "your agency"}. Open it to finish the form, sign and submit, and follow its progress.`
             : isAgentOnly
-            ? "Applications assigned to you. You only ever see your own students — never another agent's."
-            : `Every application belonging to ${agency?.name ?? "your agency"}, with filtering by agent, course, intake and status.`
+            ? "Applications assigned to you. You only ever see your own students — never another consultant's."
+            : `Every application belonging to ${agency?.name ?? "your agency"}, with filtering by consultant, course, intake and status.`
         }
         // rule-policy: technical student-one-application 2026-12-08 owner (STUDENT-ONE-APPLICATION): no New Application for a student (the first one starts from the card below); no configurable value.
         // WIZARD-FIRST (owner 2026-12-18): New Application opens the application wizard at once; the student is made from it.

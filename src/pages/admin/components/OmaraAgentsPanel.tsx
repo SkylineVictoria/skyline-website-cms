@@ -106,7 +106,7 @@ export default function OmaraAgentsPanel(props:
 
   const loadLinked = useCallback(async () => {
     if (props.mode !== "linked") return;
-    try { setLinked(await omaraLinked(props.agencyId)); } catch (e) { setError(e instanceof Error ? e.message : "The linked agents could not be loaded."); }
+    try { setLinked(await omaraLinked(props.agencyId)); } catch (e) { setError(e instanceof Error ? e.message : "The linked consultants could not be loaded."); }
   }, [props]);
 
   useEffect(() => { void omaraStatus().then(setStatus).catch(() => setStatus(null)); void loadLinked(); }, [loadLinked]);
@@ -156,18 +156,18 @@ export default function OmaraAgentsPanel(props:
     setBusy("link"); setError("");
     try {
       const n = await omaraLink(props.agencyId, marns, evidenceOf(found, marns));
-      setMessage(`${n} agent${n === 1 ? "" : "s"} linked to this business.`);
+      setMessage(`${n} agent${n === 1 ? "" : "s"} linked to this agency.`);
       setFound((list) => list.filter((a) => !(isRecord(a) && marns.includes(a.marn))));
       setChecked(new Set());
       await loadLinked();
-    } catch (e) { setError(e instanceof Error ? e.message : "The agents could not be linked."); }
+    } catch (e) { setError(e instanceof Error ? e.message : "The consultants could not be linked."); }
     finally { setBusy(""); }
   };
   const unlink = async (marn: string) => {
     if (props.mode !== "linked") return;
     setBusy(`unlink:${marn}`); setError("");
     try { await omaraUnlink(props.agencyId, marn); await loadLinked(); setMessage(`MARN ${marn} unlinked.`); }
-    catch (e) { setError(e instanceof Error ? e.message : "The agent could not be unlinked."); }
+    catch (e) { setError(e instanceof Error ? e.message : "The consultant could not be unlinked."); }
     finally { setBusy(""); }
   };
   const reverify = async (marn: string) => {
@@ -193,7 +193,7 @@ export default function OmaraAgentsPanel(props:
       <div className="flex flex-wrap items-start justify-between gap-2">
         <div>
           <p className="flex items-center gap-1.5 text-sm font-semibold text-foreground-900"><i className="ri-government-line" aria-hidden="true" />Registered migration agents (OMARA)</p>
-          <p className="mt-0.5 text-xs text-foreground-600">{NOTE} They are not added as this business&rsquo;s agents.</p>
+          <p className="mt-0.5 text-xs text-foreground-600">{NOTE} They are not added as this agency&rsquo;s consultants.</p>
         </div>
         <div className="flex flex-wrap gap-2">
           <Button type="button" variant="secondary" icon="ri-search-line" disabled={disabled || !!busy || !canSearch || (props.mode === "select" && !facts.names.length)}
@@ -204,7 +204,7 @@ export default function OmaraAgentsPanel(props:
       </div>
       {status && !canSearch ? <p className="mt-2 text-xs text-foreground-600" data-testid="omara-manual-note">
         {status.enabled ? "Automatic search is not set up (no Brave Search or Tavily key in Integrations › Connections)." : "Automatic search is switched off in Business Rules."}
-        {" "}Search the register yourself at <a className="underline" href="https://portal.mara.gov.au/search-the-register-of-migration-agents/" target="_blank" rel="noreferrer">portal.mara.gov.au</a>, open each agent and paste the links below.</p> : null}
+        {" "}Search the register yourself at <a className="underline" href="https://portal.mara.gov.au/search-the-register-of-migration-agents/" target="_blank" rel="noreferrer">portal.mara.gov.au</a>, open each consultant and paste the links below.</p> : null}
       {canSearch || onAddByHand ? <div className="mt-3 flex flex-wrap gap-2" data-testid="omara-person">
         <label htmlFor="omara-person-input" className="sr-only">A person's name</label>
         <input id="omara-person-input" value={person} disabled={disabled || !!busy} maxLength={100} placeholder="A person's name, e.g. Dharmesh Patel"
@@ -230,7 +230,7 @@ export default function OmaraAgentsPanel(props:
             <p className="font-semibold text-foreground-900">{busy === "person"
               ? <>Searching the register for <strong>{person.trim()}</strong>…</>
               : busy === "discover"
-              ? <>AI is finding OMARA agents working for {facts.names[0] ? <strong>{facts.names[0]}</strong> : "this business"}…</>
+              ? <>AI is finding OMARA consultants working for {facts.names[0] ? <strong>{facts.names[0]}</strong> : "this agency"}…</>
               : "Reading the OMARA links from the register…"}</p>
             <p className="text-xs text-foreground-600">{busy === "discover" ? "Searching the web, then reading each official register page. This can take up to a minute." : "One register page at a time."}</p>
           </div>
@@ -241,7 +241,7 @@ export default function OmaraAgentsPanel(props:
 
       {props.mode === "linked" ? (
         <div className="mt-3">
-          <p className="text-xs font-semibold uppercase tracking-wide text-foreground-500">Linked to this business ({linked.length})</p>
+          <p className="text-xs font-semibold uppercase tracking-wide text-foreground-500">Linked to this agency ({linked.length})</p>
           {linked.length ? <ul className="mt-2 divide-y divide-background-200 rounded-md border border-background-200 bg-white">{linkedSorted.map((a) => (
             <AgentCard key={a.marn} a={a} linked actions={<>
               <Button type="button" size="sm" variant="outline" disabled={!!busy} onClick={() => void reverify(a.marn)}>{busy === `verify:${a.marn}` ? "Reading…" : "Re-verify"}</Button>
@@ -260,7 +260,7 @@ export default function OmaraAgentsPanel(props:
             </label>
             {props.mode === "linked"
               ? <Button type="button" size="sm" disabled={!!busy || ![...checked].some((m) => records.some((a) => a.marn === m))} onClick={() => void linkSelected()} data-testid="omara-link">{busy === "link" ? "Linking…" : `Link selected (${[...checked].filter((m) => records.some((a) => a.marn === m)).length})`}</Button>
-              : <p className="text-xs text-foreground-600">{checked.size} selected: linked when you create the business. Check each official record first.</p>}
+              : <p className="text-xs text-foreground-600">{checked.size} selected: linked when you create the agency. Check each official record first.</p>}
           </div>
           <ul className="mt-2 divide-y divide-background-200 rounded-md border border-background-200 bg-white">{(showAll ? records : records.slice(0, 5)).map((a) => <AgentCard key={a.marn} a={a} checked={checked.has(a.marn)}
             onToggle={disabled ? undefined : (v) => { const next = new Set(checked); if (v) next.add(a.marn); else next.delete(a.marn); setSelection(next); }} />)}</ul>

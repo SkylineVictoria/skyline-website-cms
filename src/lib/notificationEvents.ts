@@ -7,7 +7,7 @@ export const NOTIFICATION_EVENTS = ["application_submitted", "application_status
 export type NotificationEventKey = (typeof NOTIFICATION_EVENTS)[number];
 
 export const NOTIFICATION_EVENT_LABELS: Record<NotificationEventKey, { title: string; when: string }> = {
-  application_submitted: { title: "Application submitted", when: "An agent submits an application." },
+  application_submitted: { title: "Application submitted", when: "A consultant submits an application." },
   application_status_changed: { title: "Other status changes", when: "An administrator moves an application to another status (for example action required)." },
   offer_accepted: { title: "Offer accepted", when: "An administrator marks the offer as accepted." },
   coe_voe_issued: { title: "CoE / VoE issued", when: "An administrator issues the CoE / VoE." },

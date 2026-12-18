@@ -131,7 +131,7 @@ export function emailWhereAddress(where: EmailWhere | null | undefined): string 
   // rule-policy: technical email-in-use-where 2026-12-08 owner (EMAIL-IN-USE-WHERE): which record screen shows each kind of record; no configurable value.
   switch (where.table) {
     case "enrollment_students": return `/admin/students/${id}`;
-    case "agents": return `/admin/agents/${id}`;
+    case "agents": return `/admin/consultants/${id}`;
     case "staff_profiles": return `/admin/staff/employees/${id}`;
     case "cms_users": return `/admin/users?user=${id}`;
     default: return null;

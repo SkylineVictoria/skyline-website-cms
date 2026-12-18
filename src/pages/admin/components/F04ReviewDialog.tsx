@@ -37,7 +37,7 @@ export default function F04ReviewDialog({ onboardingId, agencyName, onClose, onD
   const view = useMemo(() => {
     if (!review) return null;
     return {
-      id: review.requestId, reference: "", title: `Agent application: ${agencyName}`, state: "signed", message: null, expiresAt: null, signedAt: review.signedAt, consent: "", documentHash: "", url: "",
+      id: review.requestId, reference: "", title: `Agency application: ${agencyName}`, state: "signed", message: null, expiresAt: null, signedAt: review.signedAt, consent: "", documentHash: "", url: "",
       recipient: { id: review.contact.id, name: review.contact.name, email: review.contact.email, state: "signed" },
       fields: reviewFields(review.fields, review.answers), signers: [], onboarding: { id: review.onboardingId, kind: "application", agencyName },
       application: { draft: null, facts: review.facts, savedAt: null, prefill: { agent_acn: review.answers.agent_acn || review.acn || "", agent_marn: review.answers.agent_marn ?? "" }, filled: [], attachments: review.attachments, correction: null },
@@ -64,7 +64,7 @@ export default function F04ReviewDialog({ onboardingId, agencyName, onClose, onD
   const blocked = review.correction ? `A correction (round ${review.correction.round}) is with the agency admin. You can act again once they resubmit.`
     : !["application_signed", "references_pending", "references_received", "resubmitted"].includes(review.stage) ? `This application is ${review.label ?? review.stage.replaceAll("_", " ")}: there is nothing to decide now.` : null;
   const refereeLine = (r: ApplicationReview["referees"][number]) => `Reference ${r.position} (${r.name || r.email}): ${r.status === "received" ? "completed" : r.status === "sent" ? "sent, not completed yet" : r.status === "cancelled" ? "cancelled" : "not sent yet"}`;
-  const warning = waiting ? `${waiting} of ${review.referees.length || 2} referee${waiting === 1 ? " has" : "s have"} not replied. You can still approve; a reply that arrives later is kept on the business record. ${review.referees.map(refereeLine).join(" · ")}` : null;
+  const warning = waiting ? `${waiting} of ${review.referees.length || 2} referee${waiting === 1 ? " has" : "s have"} not replied. You can still approve; a reply that arrives later is kept on the agency record. ${review.referees.map(refereeLine).join(" · ")}` : null;
   const refereePanel = (position: 1 | 2) => {
     const ref = review.referees.find((r) => r.position === position);
     if (!ref) return <p className="text-xs text-foreground-500">No referee check yet.</p>;
@@ -74,7 +74,7 @@ export default function F04ReviewDialog({ onboardingId, agencyName, onClose, onD
       {ref.status !== "received" && ref.status !== "cancelled" ? <button type="button" className="mt-1 cursor-pointer text-xs font-semibold text-primary-700 underline-offset-2 hover:underline disabled:opacity-50" disabled={resending === ref.id}
         onClick={() => void resendReferee(ref)} data-testid={`f04-referee-resend-${position}`}>{resending === ref.id ? "Sending…" : ref.status === "sent" ? "Resend to referee" : "Send referee check"}</button> : null}
       {answered.length ? <dl className="mt-1 grid grid-cols-1 gap-x-3 gap-y-0.5">{answered.map(([k, label]) => <div key={k} className="flex gap-1"><dt className="text-foreground-500">{label}:</dt><dd className="min-w-0 break-words">{ref.answers[k]}</dd></div>)}</dl>
-        : ref.status === "received" ? <p className="mt-1 text-foreground-600">No typed answers (see the signed referee check on the business page).</p> : null}
+        : ref.status === "received" ? <p className="mt-1 text-foreground-600">No typed answers (see the signed referee check on the agency page).</p> : null}
     </div>;
   };
   // Resend (2026-11-20): a reminder of the open referee check, or the check itself when none went out yet.

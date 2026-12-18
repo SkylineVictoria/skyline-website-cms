@@ -12,7 +12,7 @@ import AgencyAssistant from "@/pages/agency/components/AgencyAssistant";
 import StudentAssistant from "@/components/assistant/StudentAssistant";
 
 // Agency roles get a short list: the workspace holds the business profile, agents and candidates.
-// Profile, sign-out and notifications live in the header; "Add candidate" lives in the workspace.
+// Profile, sign-out and notifications live in the header; "Add candidate" lives in the workspace (a consultant's; the Global Admin adds users).
 const AGENCY_NAV: NavEntry[] = [
   { to: "/agency/workspace", label: "Workspace", icon: "ri-building-2-line" },
   { to: "/agency/applications", label: "Applications", icon: "ri-file-list-3-line", end: true },
@@ -62,7 +62,7 @@ const CRUMB_LABELS: Record<string, string> = {
   dashboard: "Dashboard",
   applications: "Applications",
   students: "Students",
-  new: "Add candidate",
+  new: "New application",
   workspace: "Workspace",
   documents: "Documents",
   assessments: "Assessments",
@@ -145,7 +145,7 @@ export default function PortalLayout() {
   const commissions: NavEntry = { to: "/agency/commissions", label: role === "agent" ? "Agency hub" : "Commissions", icon: "ri-hand-coin-line" };
   const nav = isSlit ? SLIT_NAV : isStudent ? (applicantOnly ? STUDENT_NAV.filter((entry) => entry.to === "/agency/applications") : STUDENT_NAV)
     : isAccountant ? [commissions, { to: "/agency/tickets", label: "Support tickets", icon: "ri-customer-service-2-line" }]
-    : role === "agency_admin" ? [...agencyNav, commissions, { to: "/agency/users", label: selectedScope?.tenantId ? "Institution agents" : "Agents", icon: "ri-group-line" }] : [...agencyNav, commissions];
+    : role === "agency_admin" ? [...agencyNav, commissions, { to: "/agency/users", label: selectedScope?.tenantId ? "Institution users" : "Users", icon: "ri-group-line" }] : [...agencyNav, commissions];
   const crumbs = buildCrumbs(location.pathname).map((crumb, index) => (index === 0 && isStudent ? { ...crumb, label: "Student Portal" } : crumb));
   // rule-policy: technical my-units-with-classes 2026-12-04 owner (MY-UNITS-WITH-CLASSES): the student's units with their class days; fixed layout, no configurable value.
   const workspaceName = isSlit ? selectedScope?.tenantId ? selectedScope.name : "SLIT Administration" : isStudent ? studentPageName(location.pathname) : agency?.name || "Agency";

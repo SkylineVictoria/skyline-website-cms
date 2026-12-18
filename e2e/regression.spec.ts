@@ -30,12 +30,12 @@ test("student registration still works and opens the application wizard", async 
 test("the Enroll now choices: Student and Agent unchanged, Staff now needs approval", async ({ page }) => {
   await page.goto("/login?mode=enroll");
   await expect(page.getByRole("heading", { name: "Who are you enrolling as?" })).toBeVisible();
-  await expect(page.getByRole("radio", { name: /Agent/ })).toContainText("Needs approval");
+  await expect(page.getByRole("radio", { name: /Agency/ })).toContainText("Needs approval");
   await expect(page.getByRole("radio", { name: /Staff/ })).toContainText("Needs approval");
   await expect(page.getByRole("radio", { name: /Student/ })).not.toContainText("Needs approval");
   await expect(page.getByRole("radio", { name: /Staff/ })).not.toContainText("Invite only");
   // Agent step 2 is still the business (ABN) step.
-  await page.getByRole("radio", { name: /Agent/ }).click();
+  await page.getByRole("radio", { name: /Agency/ }).click();
   await page.getByRole("button", { name: "Continue" }).click();
   await expect(page.getByText(/ABN/i).first()).toBeVisible();
 });
@@ -110,10 +110,11 @@ test("bulk documents: all files at once, each scanned and attached to its docume
   const alone = page.getByRole("button", { name: /I am applying by myself/ });
   await expect(alone.or(page.locator("#wizard-title"))).toBeVisible();
   if (await alone.isVisible()) await alone.click();
-  const wizard = page.getByRole("dialog");
-  await expect(wizard.getByTestId("document-mode")).toBeVisible();
-  await page.screenshot({ path: "test-results/bulk-choice.png" });
-  await wizard.getByTestId("doc-mode-bulk").click();
+  // BULK-ONLY (2026-12-18): documents open on Upload all documents (no choice of mode); the privacy notice is read first.
+  const wizard = page.getByRole("dialog", { name: /Enrollment form/ });
+  const notice = page.getByRole("button", { name: "I have read this notice" });
+  await expect(notice.or(wizard.getByTestId("bulk-documents")).first()).toBeVisible({ timeout: 30_000 });
+  if (await notice.isVisible()) await notice.click();
   await expect(wizard.getByTestId("bulk-documents")).toBeVisible();
   // The names say nothing: each file is scanned (document-classify) and attached to its document, with no type to choose.
   const files = [
@@ -662,6 +663,91 @@ test("WIZARD-NEXT-ONCE: pick intake → single Next click → lands on the next 
 // ------------------------------------------------------------------ Email unique within a role (2026-11-12)
 const IN_USE = "This email is already in use. Please use a different email address.";
 const PUBLIC_IN_USE = "An account with this email already exists. Sign in or reset your password.";
+
+// DRAFT-RESUME (owner 2026-12-18): documents in, Personal details and Address answered; closing and reopening the draft lands on the next
+// step (Language) after the wizard's loading skeleton, never step 1 with empty fields, and Back shows every answer as saved.
+test("DRAFT-RESUME: documents, personal details and address done -> close -> reopen lands on Language with everything filled", async ({ page }) => {
+  test.setTimeout(240_000);
+  const student = person("draft-resume");
+  await page.route("**/functions/v1/address-search", (route) => route.request().method() === "OPTIONS"
+    ? route.fulfill({ status: 200, headers: { "access-control-allow-origin": "*", "access-control-allow-headers": "*" }, body: "" })
+    : route.fulfill({ status: 200, headers: { "content-type": "application/json", "access-control-allow-origin": "*" },
+      body: JSON.stringify({ ok: true, suggestions: [{ line: "12 Smith St", line2: "", suburb: "Melbourne", state: "VIC", postcode: "3000" }] }) }));
+  await page.goto("/login?mode=enroll&as=student");
+  await page.getByRole("button", { name: "Continue" }).click();
+  await page.getByTestId("enrol-first-name").fill("Rhea");
+  await page.getByTestId("enrol-last-name").fill("Resume");
+  await page.getByPlaceholder("you@example.com").fill(student.email);
+  await page.locator('input[type="password"]').fill(PASSWORD);
+  await page.getByRole("checkbox").check();
+  await page.getByRole("button", { name: "Create student account" }).click();
+  const alone = page.getByRole("button", { name: /I am applying by myself/ });
+  await expect(alone.or(page.locator("#wizard-title"))).toBeVisible();
+  if (await alone.isVisible()) await alone.click();
+  await expect(page.locator("#wizard-title")).toBeVisible();
+  const applicationId = sql(`select a.id from public.enrollment_applications a join public.enrollment_students s on s.id = a.student_id where lower(s.email) = lower('${student.email}') order by a.created_at desc limit 1`);
+  const docs: Array<[string, Record<string, string>]> = [["Passport", { first_name: "RHEA", last_name: "RESUME", dob: "1999-04-05", gender: "Female", passport_number: "PN7654321", passport_expiry: "2034-01-01", nationality: "India" }],
+    ["Visa", { visa_subclass: "500", visa_grant_number: "0012345678903", visa_stay_until: "2034-01-01" }], ["English Test", { english_type: "IELTS Academic", english_score: "7.0" }],
+    ["Academic", { academic_institution: "Example University", academic_qualification: "Bachelor of Science" }]];
+  for (const [category, read] of docs) {
+    const path = `${applicationId}/${category.replace(/\s/g, "-").toLowerCase()}.pdf`;
+    sql(`insert into storage.objects(bucket_id, name) values ('enrollment-documents', '${path}') on conflict do nothing;
+      select public.record_passport_matched_document('enrollment-documents', '${path}', '${category}', (public.current_upload_passport('enrollment-documents', '${applicationId}'::uuid)->>'id')::uuid);
+      insert into public.enrollment_application_documents(application_id, category, storage_path, filename) values ('${applicationId}', '${category}', '${path}', '${category}.pdf');`);
+    markStudentDocumentRead(applicationId, category, read);
+  }
+  // The passport only gives the first name (PASSPORT-NAME-ONLY): the other personal answers are on the student record already; no title.
+  sql(`update public.enrollment_students s set details = coalesce(s.details, '{}'::jsonb) || '{"gender": "Female", "dob": "1999-04-05", "nationality": "India", "citizenship": "India", "place_of_birth": "Pune", "passport_number": "PN7654321", "passport_expiry": "2034-01-01", "birth_country": "India"}'::jsonb
+    from public.enrollment_applications a where a.id = '${applicationId}' and s.id = a.student_id`);
+  await page.reload();
+  const resume = page.getByRole("button", { name: /Continue my application|Resume|Open the wizard|Continue/ }).first();
+  // The privacy notice waits under the wizard (it is read once the wizard is closed); the wizard opens on top.
+  const wizard = page.getByRole("dialog", { name: /Enrollment form/ });
+  // the draft opens the wizard by itself (Continue on the page only if it does not)
+  await expect(wizard).toBeVisible({ timeout: 30_000 }).catch(async () => { await resume.click(); await expect(wizard).toBeVisible(); });
+  const next = wizard.getByRole("button", { name: /^Next/ });
+  // Documents done: the residency answer completes the passport step, then each Next moves on until Personal details.
+  for (let i = 0; i < 6 && !(await wizard.getByText("Personal details", { exact: true }).first().isVisible()); i++) {
+    const no = wizard.getByRole("group", { name: /Australian permanent resident/ }).getByText("No", { exact: true });
+    if (await no.isVisible()) await no.click();
+    if (await next.isEnabled()) await next.click();
+    await page.waitForTimeout(800);
+  }
+  await expect(wizard.getByText("Personal details", { exact: true }).first()).toBeVisible({ timeout: 30_000 });
+  // WIZARD-TITLE: the title comes from the passport gender (Female -> Ms) and is one dropdown.
+  await expect(wizard.locator("#wizard-person-title")).toBeAttached();
+  await wizard.locator("#wizard-mobile").fill("03 9125 1661");
+  await next.click();
+  await expect(wizard.getByText("Address in Australia", { exact: true }).first()).toBeVisible({ timeout: 15_000 });
+  const search = wizard.getByRole("combobox", { name: /Search the address/ });
+  await search.fill("12 Smith St Mel");
+  await expect(page.getByRole("option").first()).toContainText("12 Smith St, Melbourne VIC 3000");
+  await search.press("Enter");
+  await next.click();
+  await expect(wizard.getByText("Language spoken at home", { exact: true }).first()).toBeVisible({ timeout: 15_000 });
+  await expect.poll(() => sql(`select (data->'wizard'->>'furthestStep') || '/' || coalesce((data->'wizard'->>'activeStep'), '') from public.enrollment_applications where id = '${applicationId}'`), { timeout: 15_000 }).toBe("language/language");
+  // Close (the page goes away) and reopen the draft from the list.
+  await page.goto("/agency");
+  await page.reload();
+  const notice = page.getByRole("button", { name: "I have read this notice" });
+  // a new student reads the privacy notice once, on the portal (it waited under the wizard)
+  await notice.click({ timeout: 30_000 });
+  await expect(notice).toHaveCount(0);
+  if (!(await wizard.isVisible())) await page.getByText("Resume draft", { exact: true }).first().click();
+  const shown = page.getByRole("dialog").last();
+  await expect(shown.getByText("Language spoken at home", { exact: true }).first()).toBeVisible({ timeout: 60_000 });
+  await expect(shown.getByText("Personal details", { exact: true })).toHaveCount(0);
+  await page.screenshot({ path: "test-results/draft-resume-landed.png", fullPage: true });
+  await shown.getByRole("button", { name: /^Back/ }).click();
+  await expect(shown.getByText("12 Smith St").first()).toBeVisible({ timeout: 15_000 });
+  await shown.getByRole("button", { name: /^Back/ }).click();
+  // Personal details: every answer is in (the mobile is answered, so not asked again); the title from the passport gender stays Ms.
+  await expect(shown.getByText("Nothing else is needed here. Press Next.")).toBeVisible({ timeout: 15_000 });
+  await expect(shown.getByText("Ms", { exact: true }).first()).toBeVisible();
+  await page.screenshot({ path: "test-results/draft-resume-personal.png", fullPage: true });
+  expect(sql(`select s.details->>'mobile' from public.enrollment_applications a join public.enrollment_students s on s.id = a.student_id where a.id = '${applicationId}'`)).toMatch(/9125 ?1661/);
+  expect(sql(`select s.details->>'title' from public.enrollment_applications a join public.enrollment_students s on s.id = a.student_id where a.id = '${applicationId}'`)).toBe("Ms");
+});
 
 test("identity email: Admin > Users flags another CMS user's email live, a free one is available", async ({ page }) => {
   const admin = await createAdmin("idx-users");

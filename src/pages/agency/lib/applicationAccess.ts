@@ -28,8 +28,8 @@ export function portalAccessMessage(state: PortalAccessState | string | null): s
     case "user_suspended": return "Your account has been deactivated. Contact your agency administrator or SLIT Administration.";
     case "invite_expired": return "Your invitation has expired. Ask the person who invited you to resend it.";
     case "invite_link_required": return "Your portal access is not active yet. Open the invitation email we sent you and click Activate access, then sign in again. Ask for it to be resent if you can't find it.";
-    case "pending_review": return "Thanks for registering. SLIT is reviewing your agent account and will email you once it is approved.";
-    case "registration_declined": return "Your agent registration was not approved. Contact SLIT Administration if you think this is a mistake.";
+    case "pending_review": return "Thanks for registering. SLIT is reviewing your consultant account and will email you once it is approved.";
+    case "registration_declined": return "Your consultant registration was not approved. Contact SLIT Administration if you think this is a mistake.";
     default: return "This account is not linked to an agency. Ask your agency administrator or SLIT Administration to invite you.";
   }
 }

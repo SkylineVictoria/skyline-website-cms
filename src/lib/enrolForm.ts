@@ -33,7 +33,7 @@ export function codeProblem(raw: string): string {
 /** The same ABN check the Edge Function runs; "" when valid, otherwise what is wrong. */
 export function abnProblem(raw: string): string {
   const digits = raw.replace(/\s/g, "");
-  if (!digits) return "Enter the business's ABN.";
+  if (!digits) return "Enter the agency's ABN.";
   return validateAbn(digits);
 }
 

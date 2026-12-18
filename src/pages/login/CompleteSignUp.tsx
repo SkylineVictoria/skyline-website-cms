@@ -32,7 +32,7 @@ export default function CompleteSignUp({ user, onStudentDone, onAgentDone, onCan
       {AGENT_SELF_SIGN_UP ? (
         <div role="tablist" aria-label="Account type" className="mt-5 flex rounded-lg border border-background-300 bg-background-200 p-1">
           {tab("student", "Student")}
-          {tab("agent", "Agent")}
+          {tab("agent", "Agency")}
         </div>
       ) : null}
       <div className="mt-5">

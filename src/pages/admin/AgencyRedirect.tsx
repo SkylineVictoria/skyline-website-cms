@@ -1,7 +1,9 @@
-import { Navigate, useParams } from "react-router-dom";
+import { Navigate, useLocation, useParams } from "react-router-dom";
 
-/** Old /admin/agencies/:id links open the business page: the business is the agency record. */
-export default function AgencyRedirect() {
+/** AGENCY-RENAME (owner 2026-12-18): old addresses keep working. /admin/businesses(/:id) open /admin/agencies(/:id) and
+ *  /admin/agents(/:id) open /admin/consultants(/:id), with the same tab and filters. */
+export default function AgencyRedirect({ base = "/admin/agencies" }: { base?: string }) {
   const { id = "" } = useParams();
-  return <Navigate to={id ? `/admin/businesses/${id}` : "/admin/businesses"} replace />;
+  const { search, hash } = useLocation();
+  return <Navigate to={`${id ? `${base}/${id}` : base}${search}${hash}`} replace />;
 }

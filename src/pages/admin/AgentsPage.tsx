@@ -106,7 +106,7 @@ export default function AgentsPage() {
     setError("");
     listAgentDirectory({ search: values.q, status, limit: PAGE_SIZE, offset: (page - 1) * PAGE_SIZE })
       .then((r) => { if (active) { setRows(r.rows); setTotal(r.total); setCounts(r.counts); } })
-      .catch((e) => { if (active) setError(e instanceof Error ? e.message : "We could not load agents."); })
+      .catch((e) => { if (active) setError(e instanceof Error ? e.message : "We could not load consultants."); })
       .finally(() => { if (active) setLoading(false); });
     return () => { active = false; };
   }, [values.q, status, page, reload]);
@@ -119,7 +119,7 @@ export default function AgentsPage() {
       push(`${row.name} deactivated. They can no longer sign in; their students and applications are kept.`);
       setReload((n) => n + 1);
     } catch (e) {
-      push(e instanceof Error ? e.message : "We could not deactivate this agent.", "error");
+      push(e instanceof Error ? e.message : "We could not deactivate this consultant.", "error");
     } finally {
       setBusyKey("");
       setConfirm(null);
@@ -141,48 +141,48 @@ export default function AgentsPage() {
   const filtered = Boolean(values.q || values.status);
   return (
     <div>
-      <PageHeader title="Agents"
-        description="Every agent belongs to one business and looks after their own students. Adding an agent can send their sign-in invitation; deactivating one blocks their sign-in but keeps their students."
-        actions={<div className="flex flex-wrap gap-2"><AxcelerateRecordImport kind="agents" /><Button icon="ri-user-add-line" onClick={() => openActivate(null)}>Add agent</Button></div>} />
+      <PageHeader title="Consultants"
+        description="Every consultant belongs to one agency and looks after their own students. Adding a consultant can send their sign-in invitation; deactivating one blocks their sign-in but keeps their students."
+        actions={<div className="flex flex-wrap gap-2"><AxcelerateRecordImport kind="agents" /><Button icon="ri-user-add-line" onClick={() => openActivate(null)}>Add consultant</Button></div>} />
       <div className="mb-4 flex flex-col gap-3 lg:flex-row lg:items-center">
-        <StatusTabs label="Agent status" value={status || "all"} onChange={(v) => update({ status: v === "Active" ? "" : v })}
+        <StatusTabs label="Consultant status" value={status || "all"} onChange={(v) => update({ status: v === "Active" ? "" : v })}
           tabs={[{ id: "all", label: "All", count: counts?.all ?? null }, ...agentStatuses.map((item) => ({ id: item.value, label: item.label, count: countFor(item.value) }))]} />
-        <div className="flex-1"><SearchBox label="Search agents" value={values.q} onSearch={(q) => update({ q })} placeholder="Search name, MARN, email, business or city" /></div>
+        <div className="flex-1"><SearchBox label="Search consultants" value={values.q} onSearch={(q) => update({ q })} placeholder="Search name, MARN, email, agency or city" /></div>
       </div>
       <Card>
         {error ? (
-          <ListMessage icon="ri-error-warning-line" title="Agents did not load" text={error} action={<Button variant="outline" size="sm" onClick={() => setReload((n) => n + 1)}>Try again</Button>} />
+          <ListMessage icon="ri-error-warning-line" title="Consultants did not load" text={error} action={<Button variant="outline" size="sm" onClick={() => setReload((n) => n + 1)}>Try again</Button>} />
         ) : !loading && rows.length === 0 ? (
-          <ListMessage icon="ri-team-line" title={filtered ? "No agents match" : "No agents yet"}
-            text={filtered ? "Check the spelling, search fewer words, or clear the filter." : "Add an agent to a business to get started."}
+          <ListMessage icon="ri-team-line" title={filtered ? "No consultants match" : "No consultants yet"}
+            text={filtered ? "Check the spelling, search fewer words, or clear the filter." : "Add a consultant to an agency to get started."}
             action={filtered ? <Button variant="outline" size="sm" onClick={clear}>Clear search and filter</Button> : undefined} />
         ) : (
           <div className={loading && counts ? "opacity-60 transition-opacity" : ""}>
             <ResponsiveTable aria-busy={loading}>
               <thead>
                 <tr>
-                  {sortHeader("agent", "Agent", "w-[28%]")}
-                  {sortHeader("business", "Business", "w-[24%]")}
+                  {sortHeader("agent", "Consultant", "w-[28%]")}
+                  {sortHeader("business", "Agency", "w-[24%]")}
                   {sortHeader("students", "Students", "w-[9%]")}
                   {sortHeader("applications", "Applications", "w-[23%]")}
                   {sortHeader("status", "Status", "w-[16%]")}
                 </tr>
               </thead>
               <tbody>
-                {loading && !counts ? <tr><td colSpan={5} className="p-4"><LoadingState variant="table" columns={5} label="Loading agents" /></td></tr> : sorted.map((r) => (
-                  <tr key={r.key} className={inactiveBusiness(r) ? "bg-background-100/70 text-foreground-500 opacity-60" : ""} title={inactiveBusiness(r) ? "This agent's business is inactive" : undefined}>
+                {loading && !counts ? <tr><td colSpan={5} className="p-4"><LoadingState variant="table" columns={5} label="Loading consultants" /></td></tr> : sorted.map((r) => (
+                  <tr key={r.key} className={inactiveBusiness(r) ? "bg-background-100/70 text-foreground-500 opacity-60" : ""} title={inactiveBusiness(r) ? "This consultant's agency is inactive" : undefined}>
                     <td>
-                      <Link to={`/admin/agents/${r.key}`} className="font-semibold text-foreground-900 hover:text-primary-700">{r.name}</Link><PersonMessageIcon phone={r.phone} name={r.name} email={r.email} />
+                      <Link to={`/admin/consultants/${r.key}`} className="font-semibold text-foreground-900 hover:text-primary-700">{r.name}</Link><PersonMessageIcon phone={r.phone} name={r.name} email={r.email} />
                       <p className="mt-0.5 text-xs text-foreground-500">
-                        {[r.marn ? `MARN ${r.marn}` : null, r.role === "agency_admin" ? "Business admin agent" : null, r.email].filter(Boolean).join(", ")}
+                        {[r.marn ? `MARN ${r.marn}` : null, r.role === "agency_admin" ? "Global Admin" : null, r.email].filter(Boolean).join(", ")}
                       </p>
                       {r.registered === false ? <p className="text-xs font-medium text-amber-700">No longer registered with OMARA</p> : null}
                     </td>
                     <td>
-                      <Link to={`/admin/businesses/${r.businessId}`} className="font-medium text-foreground-800 hover:text-primary-700">{r.businessName}</Link>
-                      {inactiveBusiness(r) ? <p className="text-xs font-medium text-foreground-600">Business inactive</p> : null}
+                      <Link to={`/admin/agencies/${r.businessId}`} className="font-medium text-foreground-800 hover:text-primary-700">{r.businessName}</Link>
+                      {inactiveBusiness(r) ? <p className="text-xs font-medium text-foreground-600">Agency inactive</p> : null}
                     </td>
-                    <td>{r.students > 0 ? <Link to={`/admin/agents/${r.key}`} className="font-bold text-foreground-900 hover:text-primary-700">{r.students}</Link> : <span className="text-xs text-foreground-500">None</span>}</td>
+                    <td>{r.students > 0 ? <Link to={`/admin/consultants/${r.key}`} className="font-bold text-foreground-900 hover:text-primary-700">{r.students}</Link> : <span className="text-xs text-foreground-500">None</span>}</td>
                     <td>
                       {applicationTotal(r) > 0 ? (
                         <div className="flex flex-col items-start gap-1">
@@ -195,7 +195,7 @@ export default function AgentsPage() {
                       {r.status === "Onboarding" || r.status === "Declined" ? <div data-testid="agent-onboarding-status">
                         <AgentStatusBadge status={r.status} />
                         <p className="mt-1 text-2xs font-medium text-foreground-600">{r.status === "Declined" ? "Rejected; no sign-in" : agentOnboardingWords(r.onboarding)}</p>
-                        <Link to={`/admin/businesses/${r.businessId}`} className="mt-1 inline-block text-xs font-semibold text-primary-700 hover:underline">Open the business</Link>
+                        <Link to={`/admin/agencies/${r.businessId}`} className="mt-1 inline-block text-xs font-semibold text-primary-700 hover:underline">Open the agency</Link>
                       </div> : awaitingPassword(r) ? <div data-testid={`agent-signin-${r.key}`}>
                         {/* Owner 2026-11-24: Active only once they have created a password; until then Invited (or Not invited). */}
                         <AgentStatusBadge status={agentSignInStatus(r)} />
@@ -232,9 +232,9 @@ export default function AgentsPage() {
       </Card>
 
       <ActivateAgentDialog agent={activating} open={dialogOpen} onClose={() => setDialogOpen(false)} onDone={() => setReload((n) => n + 1)} />
-      <ConfirmDialog open={Boolean(confirm)} title={`Deactivate ${confirm?.name ?? "this agent"}?`}
-        message="They will not be able to sign in, and an invitation still waiting is withdrawn. Their students and applications stay with the business. You can activate them again at any time."
-        confirmLabel={busyKey ? "Deactivating…" : "Deactivate agent"} onConfirm={() => { if (confirm && !busyKey) void deactivate(confirm); }} onCancel={() => { if (!busyKey) setConfirm(null); }} />
+      <ConfirmDialog open={Boolean(confirm)} title={`Deactivate ${confirm?.name ?? "this consultant"}?`}
+        message="They will not be able to sign in, and an invitation still waiting is withdrawn. Their students and applications stay with the agency. You can activate them again at any time."
+        confirmLabel={busyKey ? "Deactivating…" : "Deactivate consultant"} onConfirm={() => { if (confirm && !busyKey) void deactivate(confirm); }} onCancel={() => { if (!busyKey) setConfirm(null); }} />
     </div>
   );
 }

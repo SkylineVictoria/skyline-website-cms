@@ -12,7 +12,7 @@ const TOPICS: { id: string; label: string; icon: string; prefixes: string[] }[] 
   { id: "classes", label: "Classes & timetable", icon: "ri-calendar-schedule-line", prefixes: ["lms"] },
   { id: "assessments", label: "Assessments", icon: "ri-checkbox-multiple-line", prefixes: ["assessment"] },
   { id: "finance", label: "Fees & payments", icon: "ri-money-dollar-circle-line", prefixes: ["finance"] },
-  { id: "agents", label: "Agents & commission", icon: "ri-shake-hands-line", prefixes: ["agents", "acm", "omara"] },
+  { id: "agents", label: "Agencies & commission", icon: "ri-shake-hands-line", prefixes: ["agents", "acm", "omara"] },
   { id: "staff", label: "Staff & HR", icon: "ri-team-line", prefixes: ["hrms"] },
   { id: "messages", label: "Messages, bookings & signing", icon: "ri-mail-line", prefixes: ["comms", "booking", "signing", "office365", "support"] },
   { id: "website", label: "Website", icon: "ri-global-line", prefixes: ["cms", "website"] },

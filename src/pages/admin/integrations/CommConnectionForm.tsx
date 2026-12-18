@@ -62,7 +62,7 @@ export default function CommConnectionForm({ connectionId, ensureConnection, con
     if (!connectionId) return;
     await rpc('integration_comm_credentials_clear', { p_connection: connectionId });
     reset(); await refresh(connectionId);
-    onNotice(search ? `${search.label} disconnected. Add business offers only pasted OMARA links unless the other search service is set up.` : maps ? 'Google Maps disconnected. Add business no longer fills the office from Google Maps (unless the server fallback key is set).' : 'Connection disconnected. The Communication Hub no longer offers it.');
+    onNotice(search ? `${search.label} disconnected. Add agency offers only pasted OMARA links unless the other search service is set up.` : maps ? 'Google Maps disconnected. Add agency no longer fills the office from Google Maps (unless the server fallback key is set).' : 'Connection disconnected. The Communication Hub no longer offers it.');
   });
 
   const saved = summary?.saved === true;
@@ -75,8 +75,8 @@ export default function CommConnectionForm({ connectionId, ensureConnection, con
             : maps || search ? ` (API key ending ${summary?.keyEnd ?? '…'})`
             : `: ${summary?.channels?.join(', ')}`}. Values are never shown again.</p>
           <p className="text-foreground-600">{connectorId === 'microsoft_teams' ? 'Link a staff team to one of these channels in Communication Hub › Teams › Manage.'
-            : maps ? 'Add business fills the office address, website and phone from Google Maps with this key.'
-            : search ? 'Add business finds the business\u2019s registered migration agents on the public OMARA register with this key (Business Rules › omara.search_provider chooses the service).'
+            : maps ? 'Add agency fills the office address, website and phone from Google Maps with this key.'
+            : search ? 'Add agency finds the agency\u2019s registered migration agents on the public OMARA register with this key (Business Rules › omara.search_provider chooses the service).'
             : 'The Communication Hub offers this channel when messaging people. Send a test to check it.'}</p>
           {connectorId === 'clicksend' && <DeliveryReports busy={busy} />}
           {search ? <SearchCheckButton connector={connectorId as 'brave_search' | 'tavily'} busy={busy} /> : maps ? <GoogleMapsCheckButton busy={busy} /> : connectorId !== 'microsoft_teams' && <TestSend channel={connectorId === 'clicksend' ? 'sms' : 'whatsapp'} busy={busy} />}
@@ -100,16 +100,16 @@ export default function CommConnectionForm({ connectionId, ensureConnection, con
             {b.trim() && !GOOGLE_KEY.test(b.trim()) && <p className="text-xs text-red-700" role="alert">A Google API key starts with AIza and is about 39 characters long.</p>}
             <p className="text-xs text-foreground-600">The key is kept in the vault and is never shown again; only its last four characters are.</p>
           </> : search ? <>
-            <p className="text-sm">{search.help} <a className="underline" href={search.link} target="_blank" rel="noreferrer">Open the dashboard</a>. Each search is paid: Business Rules limit the searches per business.</p>
+            <p className="text-sm">{search.help} <a className="underline" href={search.link} target="_blank" rel="noreferrer">Open the dashboard</a>. Each search is paid: Business Rules limit the searches per agency.</p>
             <label className="block">API key<input className={inputClass} type="password" autoComplete="new-password" value={b} onChange={e => setB(e.target.value)} required maxLength={200} data-testid="search-api-key" /></label>
             {b.trim() && !search.re.test(b.trim()) && <p className="text-xs text-red-700" role="alert">{search.hint}</p>}
             <p className="text-xs text-foreground-600">The key is kept in the vault and is never shown again; only its last four characters are.</p>
           </> : connectorId === 'whatsapp' ? <>
-            <p className="text-sm">From Meta for Developers › your app › WhatsApp › API Setup, and a System User token from Meta Business Settings (permission whatsapp_business_messaging).</p>
+            <p className="text-sm">From Meta for Developers › your app › WhatsApp › API Setup, and a System User token from Meta Agency Settings (permission whatsapp_business_messaging).</p>
             <label className="block">Phone number ID<input className={inputClass} value={a} onChange={e => setA(e.target.value)} inputMode="numeric" autoComplete="off" required maxLength={30} /></label>
             <label className="block">Permanent access token<input className={inputClass} type="password" autoComplete="new-password" value={b} onChange={e => setB(e.target.value)} required maxLength={1000} /></label>
-            <label className="block">Business number (optional, for display)<input className={inputClass} value={c} onChange={e => setC(e.target.value)} maxLength={40} /></label>
-            <p className="text-xs text-foreground-600">WhatsApp only delivers a free message to someone who messaged your business in the last 24 hours.</p>
+            <label className="block">Agency number (optional, for display)<input className={inputClass} value={c} onChange={e => setC(e.target.value)} maxLength={40} /></label>
+            <p className="text-xs text-foreground-600">WhatsApp only delivers a free message to someone who messaged your agency in the last 24 hours.</p>
           </> : <>
             <p className="text-sm">For each Microsoft Teams channel: open the channel in Teams, choose … › Workflows › “Post to a channel when a webhook request is received”, then copy the link it gives you.{saved ? ' Saving replaces the whole list.' : ''}</p>
             {channels.map((ch, i) => (

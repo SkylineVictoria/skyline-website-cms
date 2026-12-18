@@ -151,7 +151,7 @@ export default function AgentBusinessStep({ initial, onChosen }: { initial: Chos
               </>
             ) : null}
             <button type="button" onClick={() => { setManual(true); setError(""); setFound(null); }} className="w-full cursor-pointer text-center text-sm font-medium text-primary-700 hover:text-primary-800">
-              Not your business? Enter details manually
+              Not your agency? Enter details manually
             </button>
           </>
         )}

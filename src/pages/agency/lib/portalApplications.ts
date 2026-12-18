@@ -269,7 +269,7 @@ export function summarizeApplications(rows: ApplicationListRow[]): DashboardStat
       agencies.set(row.agencyId, bucket);
     }
     if (row.agentId) {
-      const bucket = agents.get(row.agentId) ?? emptyBucket(row.agentId, row.agentName || "Agent");
+      const bucket = agents.get(row.agentId) ?? emptyBucket(row.agentId, row.agentName || "Consultant");
       addToBucket(bucket, row.status);
       agents.set(row.agentId, bucket);
     }

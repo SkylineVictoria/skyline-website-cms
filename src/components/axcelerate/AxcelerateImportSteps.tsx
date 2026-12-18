@@ -406,11 +406,11 @@ export default function AxcelerateImportSteps({ data, disabled, onDone }: { data
           <p className="text-sm font-semibold text-foreground-900">Comes in with each student</p>
           <div className="mt-2 flex flex-wrap gap-1.5">{['Agent and agency', 'Qualification (application)', 'Unit results', 'Attendance', 'Invoices and payments', 'Documents', 'Photo, notes and custom fields'].map((x) =>
             <span key={x} className="inline-flex items-center gap-1 rounded-md bg-emerald-50 px-1.5 py-0.5 text-xs text-emerald-800"><i className="ri-check-line" aria-hidden="true" />{x}</span>)}</div>
-          <p className="mt-2 text-xs text-foreground-600">An agent stays Inactive until the agreement is signed ({agentRows.length} agent{agentRows.length === 1 ? '' : 's'} in so far).</p>
+          <p className="mt-2 text-xs text-foreground-600">A consultant stays Inactive until the agreement is signed ({agentRows.length} consultant{agentRows.length === 1 ? '' : 's'} in so far).</p>
         </div>
         <div className="flex flex-wrap gap-2 border-t border-background-200 pt-3">
           <AxcelerateRecordImport kind="students" label="Import one student" onDone={done} />
-          <AxcelerateRecordImport kind="agents" label="Import one agent" onDone={done} />
+          <AxcelerateRecordImport kind="agents" label="Import one consultant" onDone={done} />
         </div></div> },
   ];
   const complete = steps.filter((s) => s.st === 'done').length;

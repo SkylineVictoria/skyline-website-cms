@@ -22,7 +22,7 @@ function adminPathFor(pathname: string): string {
     [/^\/agency\/tickets\/([^/]+)$/, (m) => `/admin/tickets/${m[1]}`],
     [/^\/agency\/tickets$/, () => "/admin/tickets"],
     [/^\/agency\/bookings$/, () => "/admin/bookings"],
-    [/^\/agency\/(agencies|agency-profile)$/, () => "/admin/businesses"],
+    [/^\/agency\/(agencies|agency-profile)$/, () => "/admin/agencies"],
     [/^\/agency\/audit-log$/, () => "/admin/audit-log"],
     [/^\/agency\/registrations$/, () => "/admin/registrations"],
     [/^\/agency\/users$/, () => "/admin/portal-users"],

@@ -313,7 +313,7 @@ export default function ApplicationsTable({
                 <tr>
                   <th className="w-[24%] px-2 py-2.5"><div className="flex flex-wrap gap-x-2 gap-y-1">{sortButton("Student", "student")}{sortButton("Reference", "reference")}</div></th>
                   <th className="px-2 py-2.5 font-semibold">Course / Start</th>
-                  <th className="px-2 py-2.5"><div className="flex flex-wrap gap-x-2 gap-y-1">{!compact && agencies ? sortButton("Agency", "agency") : null}{sortButton("Agent", "agent")}</div></th>
+                  <th className="px-2 py-2.5"><div className="flex flex-wrap gap-x-2 gap-y-1">{!compact && agencies ? sortButton("Agency", "agency") : null}{sortButton("Consultant", "agent")}</div></th>
                   {headerCell("Status", "status")}
                   <th className="w-[16%] px-2 py-2.5"><div className="flex flex-wrap gap-x-2 gap-y-1">{sortButton("Created", "created")}{sortButton("Updated", "updated")}</div></th>
                   <th className="whitespace-nowrap px-3 py-2.5 text-right font-semibold">Actions</th>
@@ -350,7 +350,7 @@ export default function ApplicationsTable({
                         )}
                         <p className="mt-1 text-xs text-foreground-500">Intake: {row.intake || "\u2014"}</p>
                       </td>
-                      <td data-label="Agency / Agent" className="px-3 py-3 text-xs text-foreground-700">
+                      <td data-label="Agency / Consultant" className="px-3 py-3 text-xs text-foreground-700">
                         {!compact && agencies ? <p className="mb-1 font-medium">{row.agencyName || "\u2014"}</p> : null}
                         {row.agentName || <span className="text-foreground-400">Unassigned</span>}
                       </td>

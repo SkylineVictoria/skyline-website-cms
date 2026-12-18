@@ -47,7 +47,7 @@ export default function AddStudentRecordDialog({
   );
   return (
     <>
-      <Modal open={mode === "business"} title="Add business" onClose={onCancel} width="max-w-3xl">
+      <Modal open={mode === "business"} title="Add agency" onClose={onCancel} width="max-w-3xl">
         {mode === "business" ? (
           <AddBusinessForm
             inDialog

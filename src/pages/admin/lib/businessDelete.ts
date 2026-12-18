@@ -13,8 +13,8 @@ type DeleteRow = { status: string; onboardingLabel?: string | null; agencyCode?:
 
 /** Why Delete business is not available for this row (the tooltip of the greyed-out icon), or null when it is. */
 export function deleteBlockReason(row: DeleteRow, isAdmin: boolean): string | null {
-  if (!isAdmin) return "Only a SLIT administrator can delete a business.";
-  if ((SYSTEM_BUSINESS_CODES as readonly string[]).includes(String(row.agencyCode ?? "").toUpperCase())) return "SLIT's own business: it can never be deleted.";
+  if (!isAdmin) return "Only a SLIT administrator can delete an agency.";
+  if ((SYSTEM_BUSINESS_CODES as readonly string[]).includes(String(row.agencyCode ?? "").toUpperCase())) return "SLIT's own agency: it can never be deleted.";
   if (Number(row.students ?? 0) > 0 || Number(row.applications ?? 0) > 0) return "Has students or applications: their records are kept, so it cannot be deleted.";
   // Owner 2026-11-24: any status (Active, Inactive, Onboarding at any stage).
   return null;

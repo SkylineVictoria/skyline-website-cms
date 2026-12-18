@@ -79,7 +79,7 @@ export const guardianSign = (token: string, declarations: Record<string, string>
 /** Plain words for the timeline. */
 export const HANDOFF_EVENT_LABEL: Record<string, string> = {
   sent: "Sent to the student", resent: "Link sent again", accepted: "Opened by the student", change_requested: "Change requested",
-  taken_back: "Taken back by the agent", signed: "Signed by the student", guardian_sent: "Sent to the parent / guardian",
+  taken_back: "Taken back by the consultant", signed: "Signed by the student", guardian_sent: "Sent to the parent / guardian",
   guardian_verified: "Parent / guardian verified their email", guardian_signed: "Signed by the parent / guardian", submitted: "Submitted",
   sms_sent: "Text message sent", sms_failed: "Text message not sent", sms_skipped: "No text message",
   sms_delivered: "Text message delivered", sms_undelivered: "Text message not delivered",
@@ -87,7 +87,7 @@ export const HANDOFF_EVENT_LABEL: Record<string, string> = {
 };
 
 export const HANDOFF_STATE_LABEL: Record<HandoffState, string> = {
-  with_agent: "With agent", with_student: "With student", change_requested: "Change requested",
+  with_agent: "With consultant", with_student: "With student", change_requested: "Change requested",
   waiting_guardian: "Waiting for guardian", submitted: "Submitted",
 };
 

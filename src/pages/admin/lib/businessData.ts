@@ -23,7 +23,7 @@ export async function sendStudentInvitation(student: { id: string; email: string
  * first was never sent, or it expired or was withdrawn). Returns the message to show.
  */
 export async function resendInvitation(agent: { invitationId: string | null; email: string; name: string; role: "agent" | "agency_admin"; businessId: string }): Promise<string> {
-  if (!agent.email) throw new Error("Add the agent's email before sending an invitation.");
+  if (!agent.email) throw new Error("Add the consultant's email before sending an invitation.");
   const data = agent.invitationId
     ? await invokePortalUsers({ action: "resend", invitationId: agent.invitationId, redirectTo: portalPasswordResetUrl() })
     : await invokePortalUsers({ action: "invite", email: agent.email, name: agent.name, role: agent.role, agencyId: agent.businessId, redirectTo: portalPasswordResetUrl() });
@@ -414,7 +414,7 @@ export async function changeBusinessContactEmail(businessId: string, email: stri
       await invokePortalUsers({ action: "invite", email: result.new, name: invite.name, role: invite.role, agencyId: businessId, redirectTo: portalPasswordResetUrl() });
       parts.push("Sign-in invitation sent to the new email.");
     } catch (e) {
-      warning = `The old sign-in invitation was withdrawn, but a new one could not be sent: ${e instanceof Error ? e.message : "try Resend invitation on the Agents tab"}.`;
+      warning = `The old sign-in invitation was withdrawn, but a new one could not be sent: ${e instanceof Error ? e.message : "try Resend invitation on the Consultants tab"}.`;
     }
   }
   return { message: parts.join(" "), warning };
@@ -450,7 +450,7 @@ export async function changeBusinessStatus(business: { id: string; name: string 
       message += ` ${await resendInvitation({ invitationId: waiting.id, email: waiting.email, name: waiting.name, role: "agency_admin", businessId: business.id })}`;
       message += " They are active; until they set their password they show \"Hasn't set a password yet\".";
     } catch (e) {
-      message += ` The invitation email could not be sent${e instanceof Error && e.message ? ` (${e.message})` : ""}; use Resend invite on the Agents tab.`;
+      message += ` The invitation email could not be sent${e instanceof Error && e.message ? ` (${e.message})` : ""}; use Resend invite on the Consultants tab.`;
     }
   }
   return message;
@@ -482,7 +482,7 @@ export interface AgentCounts { all: number; active: number; invited: number; ina
 export interface AgentOnboardingSummary { id: string; stage: string; createdAt: string; received: number; total: number; ready: boolean; agreementState?: string | null }
 /** An agent waiting for their business (2026-11-19): agents have no onboarding of their own, the business's covers them. */
 export function agentOnboardingWords(_o?: AgentOnboardingSummary | null): string {
-  return "Covered by business onboarding: invitation held until the business is activated";
+  return "Covered by agency onboarding: invitation held until the agency is activated";
 }
 
 export interface DirectoryAgent {

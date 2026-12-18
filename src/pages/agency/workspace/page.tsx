@@ -115,7 +115,7 @@ export default function AgencyWorkspacePage() {
           id: selfId,
           name: profile?.fullName || authUser?.name || "You",
           email: authUser?.email ?? "",
-          role: role ? ROLE_LABELS[role] : "Agent",
+          role: role ? ROLE_LABELS[role] : "Consultant",
           status: "Active",
           candidates: groupCandidates(rows),
         },
@@ -134,7 +134,7 @@ export default function AgencyWorkspacePage() {
     const known = new Set(members.map((m) => m.profileId));
     for (const [agentId, agentRows] of byAgent) {
       if (agentId === UNASSIGNED || known.has(agentId)) continue;
-      list.push({ id: agentId, name: agentRows[0]?.agentName || "Former agent", email: "", role: "Agent", status: "Inactive", candidates: groupCandidates(agentRows) });
+      list.push({ id: agentId, name: agentRows[0]?.agentName || "Former consultant", email: "", role: "Consultant", status: "Inactive", candidates: groupCandidates(agentRows) });
     }
     const unassigned = byAgent.get(UNASSIGNED);
     if (unassigned?.length) {
@@ -189,7 +189,7 @@ export default function AgencyWorkspacePage() {
               {initialsOf(agency?.name ?? "Agency")}
             </span>
             <div className="min-w-0">
-              <h1 className="truncate font-heading text-xl font-bold text-foreground-950 md:text-2xl">{agency?.name ?? "Your business"}</h1>
+              <h1 className="truncate font-heading text-xl font-bold text-foreground-950 md:text-2xl">{agency?.name ?? "Your agency"}</h1>
               <p className="mt-0.5 text-sm text-foreground-600">
                 {agentCount} {agentCount === 1 ? "agent" : "agents"}, {totalCandidates} {totalCandidates === 1 ? "candidate" : "candidates"}
                 {agency?.status ? (
@@ -207,7 +207,7 @@ export default function AgencyWorkspacePage() {
               aria-expanded={showDetails}
               className="inline-flex cursor-pointer items-center gap-1 self-start whitespace-nowrap text-sm font-semibold text-primary-700 hover:text-primary-800"
             >
-              {showDetails ? "Hide business details" : "Business details"}
+              {showDetails ? "Hide agency details" : "Agency details"}
               <i className={`ri-arrow-${showDetails ? "up" : "down"}-s-line`} aria-hidden="true" />
             </button>
           ) : null}
@@ -227,31 +227,32 @@ export default function AgencyWorkspacePage() {
       {/* Search + add */}
       <div className="sticky top-[57px] z-30 -mx-1 mt-5 flex flex-col gap-3 bg-background-100 px-1 py-2 sm:flex-row sm:items-center">
         <label className="relative flex-1">
-          <span className="sr-only">Search agents and candidates</span>
+          <span className="sr-only">Search consultants and candidates</span>
           <i className="ri-search-line pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-lg text-foreground-400" aria-hidden="true" />
           <input
             type="search"
             value={query}
             onChange={(e) => setQuery(e.target.value)}
-            placeholder={isAdmin ? "Search agents, candidates, email, course or reference" : "Search your candidates, email, course or reference"}
+            placeholder={isAdmin ? "Search consultants, candidates, email, course or reference" : "Search your candidates, email, course or reference"}
             className="w-full rounded-md border border-background-300 bg-background-50 py-2.5 pl-10 pr-3 text-sm text-foreground-900 placeholder:text-foreground-400 focus:border-primary-500 focus:outline-none focus:ring-2 focus:ring-primary-200"
           />
         </label>
         <div className="flex gap-2">
-          <Link
+          {/* AGENCY-USERS (owner 2026-12-18): the Global Admin's workspace adds users, not candidates */}
+          {!isAdmin ? <Link
             to="/agency/applications/new"
             className="inline-flex flex-1 items-center justify-center gap-1.5 whitespace-nowrap rounded-md bg-primary-500 px-4 py-2.5 text-sm font-semibold text-background-50 transition-colors hover:bg-primary-600 sm:flex-none"
           >
             <i className="ri-user-add-line" aria-hidden="true" />
             Add candidate
-          </Link>
+          </Link> : null}
           {isAdmin ? (
             <Link
               to="/agency/users?add=1"
               className="inline-flex flex-1 items-center justify-center gap-1.5 whitespace-nowrap rounded-md border border-background-300 bg-background-50 px-4 py-2.5 text-sm font-semibold text-foreground-800 transition-colors hover:bg-background-100 sm:flex-none"
             >
               <i className="ri-team-line" aria-hidden="true" />
-              Add agent
+              Add user
             </Link>
           ) : null}
         </div>
@@ -262,19 +263,19 @@ export default function AgencyWorkspacePage() {
         {error ? (
           <PortalError message={error} onRetry={() => void load()} />
         ) : loading ? (
-          <PortalLoading label="Loading agents and candidates…" />
+          <PortalLoading label="Loading consultants and candidates…" />
         ) : visible.length === 0 ? (
           q ? (
             <PortalEmpty icon="ri-search-line" title={`Nothing matches “${query.trim()}”`} message="Try a student name, email, course code or application reference." />
           ) : (
             <PortalEmpty
               icon="ri-user-add-line"
-              title="No agents yet"
-              message="Add an agent to your business, then start a candidate’s application."
+              title="No consultants yet"
+              message="Add a user to your agency: each consultant then starts their candidates’ applications."
               action={
                 isAdmin ? (
                   <Link to="/agency/users?add=1" className="inline-flex items-center gap-1.5 rounded-md bg-primary-500 px-4 py-2.5 text-sm font-semibold text-background-50 hover:bg-primary-600">
-                    Add agent
+                    Add user
                   </Link>
                 ) : undefined
               }
@@ -323,9 +324,9 @@ export default function AgencyWorkspacePage() {
                     g.candidates.length === 0 ? (
                       <div className="flex flex-col items-start gap-2 border-t border-background-200 px-4 py-5 text-sm text-foreground-600 sm:flex-row sm:items-center sm:justify-between">
                         <span>No candidates yet.</span>
-                        <Link to="/agency/applications/new" className="font-semibold text-primary-700 hover:text-primary-800">
+                        {!isAdmin ? <Link to="/agency/applications/new" className="font-semibold text-primary-700 hover:text-primary-800">
                           Add candidate
-                        </Link>
+                        </Link> : null}
                       </div>
                     ) : (
                       <ul className={`divide-y divide-background-200 ${singleAgent ? "" : "border-t border-background-200 bg-background-100/40"}`}>

@@ -207,7 +207,7 @@ export default function ApplicationStatusesPage() {
                         <tr key={t.action_key} data-testid="transition-row" data-action={t.action_key} className={t.is_active ? "" : "opacity-60"}>
                           <td className="px-2 py-1.5">
                             <span className="flex items-center gap-1.5">
-                              {locked ? <i className="ri-lock-line text-foreground-400" title="Automatic: happens when the student or agent acts" aria-label="Automatic" /> : null}
+                              {locked ? <i className="ri-lock-line text-foreground-400" title="Automatic: happens when the student or consultant acts" aria-label="Automatic" /> : null}
                               <input defaultValue={t.label} aria-label={`Label of ${t.action_key}`} disabled={locked} className={INPUT}
                                 onBlur={(e) => { const v = e.target.value.trim(); if (v && v !== t.label) void updateTransition(t, { label: v }, `Renamed to “${v}”.`); }} />
                             </span>

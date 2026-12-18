@@ -30,9 +30,9 @@ const isVaultFormConnector = (id: string | null | undefined) => !!id && (VAULT_F
 const PURPOSE: Record<string, string> = {
   microsoft365: 'Email Management and student emails (Skyline\u2019s Entra app).',
   microsoft_teams: 'Posts Communication Hub messages to Teams channels (channel links). Separate from Microsoft 365 email.',
-  google_maps: 'Fills a business\u2019s office address, website and phone on Add business (Places API (New)).',
-  brave_search: 'Finds a business\u2019s registered migration agents on the public OMARA register (Add business).',
-  tavily: 'Finds a business\u2019s registered migration agents on the public OMARA register (alternative to Brave Search).',
+  google_maps: 'Fills an agency\u2019s office address, website and phone on Add agency (Places API (New)).',
+  brave_search: 'Finds an agency\u2019s registered migration agents on the public OMARA register (Add agency).',
+  tavily: 'Finds an agency\u2019s registered migration agents on the public OMARA register (alternative to Brave Search).',
   axcelerate: 'aXcelerate (Accelerate CRM): read and import contacts, courses, enrolments and reports with its API.',
 };
 

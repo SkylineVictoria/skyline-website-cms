@@ -106,12 +106,12 @@ const SECTIONS: Section[] = [
     // rule-policy: technical settings-catalogue Plain-language label for an existing rule; its value lives in Business Rules.
     { id: "hrms.breaks_paid_default", question: "Breaks are paid", kind: { type: "yesno", on: "Yes", off: "No" } },
   ] },
-  { title: "Agents", icon: "ri-briefcase-line", settings: [
+  { title: "Consultants", icon: "ri-briefcase-line", settings: [
     // rule-policy: technical settings-catalogue Plain-language label for an existing rule; its value lives in Business Rules.
-    { id: "agents.commission_suggested", question: "Suggested agent commission", kind: { type: "number", unit: "%", min: 0, max: 100 } },
+    { id: "agents.commission_suggested", question: "Suggested agency commission", kind: { type: "number", unit: "%", min: 0, max: 100 } },
     { id: "agents.agreement_term_years", question: "Length of an agent agreement", help: "The agreement PDF's own wording (Item 5) is not changed by this.", kind: { type: "number", unit: "years", min: 1, max: 10 } },
     // rule-policy: technical settings-catalogue Plain-language label for an existing rule; its value lives in Business Rules.
-    { id: "agents.business_approval_waits_for_referees", question: "Approving a business before its referees reply", kind: { type: "choice" } },
+    { id: "agents.business_approval_waits_for_referees", question: "Approving an agency before its referees reply", kind: { type: "choice" } },
   ] },
 ];
 

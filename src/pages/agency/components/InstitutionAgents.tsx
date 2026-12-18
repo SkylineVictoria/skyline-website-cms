@@ -24,9 +24,9 @@ export default function InstitutionAgents() {
     } catch (e) { setError(e instanceof Error ? e.message : "Could not update institution access."); }
     finally { setBusy(false); }
   }
-  return <div><PageHeading eyebrow="Users" title="Institution agents" description={`Manage agent access to ${selectedScope?.name ?? "this institution"}.`} />
+  return <div><PageHeading eyebrow="Users" title="Institution consultants" description={`Manage consultant access to ${selectedScope?.name ?? "this institution"}.`} />
     {error ? <PortalError message={error} /> : null}
-    {!loaded && !error ? <div className="mt-6"><PortalLoading label="Loading agents" /></div> : null}
+    {!loaded && !error ? <div className="mt-6"><PortalLoading label="Loading consultants" /></div> : null}
     <ul className="mt-6 divide-y rounded border bg-background-50">{rows.map(row => <li className="flex items-center justify-between gap-4 p-4" key={row.profileId}>
       <div><strong>{row.name}</strong><p>{row.email}</p><p>{row.agencyName}</p></div>
       <button disabled={busy} className="rounded border px-4 py-2" aria-label={`${row.active ? "Revoke" : "Grant"} ${row.name}`} onClick={() => void toggle(row)}>{row.active ? "Revoke access" : "Grant access"}</button>

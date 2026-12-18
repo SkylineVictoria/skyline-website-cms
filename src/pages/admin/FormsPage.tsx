@@ -30,7 +30,7 @@ export default function FormsPage() {
     <div>
       <PageHeader
         title="Forms"
-        description="The forms published on the website — Enroll Now, Become an Agent, Contact Us and any you add here."
+        description="The forms published on the website — Enroll Now, Become a Consultant, Contact Us and any you add here."
         breadcrumb="Content"
         actions={
           <Button icon="ri-add-line" onClick={createForm}>

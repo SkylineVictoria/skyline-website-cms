@@ -29,6 +29,8 @@ export interface UserDialogProps {
   initial: UserFormValues;
   roles: { value: string; label: string }[];
   agencies?: { id: string; name: string }[];       // shown only to organization administrators
+  /** AGENCY-BRANCHES (owner 2026-12-18): the agency's active branches; given on Add, a consultant or Global Admin must pick one. */
+  branches?: { id: string; name: string }[];
   existingEmails: string[];
   nameEditable: boolean;
   /** Reason a role change is refused (e.g. last administrator), or null. */
@@ -39,7 +41,7 @@ export interface UserDialogProps {
 }
 
 /** One dialog for adding and editing a portal user. Validation: pure module, inline on blur and submit. */
-export function UserDialog({ open, mode, initial, roles, agencies, existingEmails, nameEditable, roleBlock, onClose, onSubmit }: UserDialogProps) {
+export function UserDialog({ open, mode, initial, roles, agencies, branches, existingEmails, nameEditable, roleBlock, onClose, onSubmit }: UserDialogProps) {
   const uid = useId();
   const [values, setValues] = useState<UserFormValues>(initial);
   const [errors, setErrors] = useState<UserFormErrors>({});
@@ -73,6 +75,7 @@ export function UserDialog({ open, mode, initial, roles, agencies, existingEmail
     setErrors((prev) => ({ ...prev, [field]: message ?? undefined }));
   };
 
+  const needsBranch = mode === "add" && Boolean(branches) && (values.role === "agent" || values.role === "agency_admin");
   const submit = async (event: FormEvent) => {
     event.preventDefault();
     if (busy || emailBlocks) return;
@@ -80,6 +83,7 @@ export function UserDialog({ open, mode, initial, roles, agencies, existingEmail
     const next = validateUserForm(values, ctx);
     const blocked = roleBlock?.(values.role);
     if (blocked && !next.role) next.role = blocked;
+    if (needsBranch && !values.branchId) next.branchId = "Choose the branch this user works in.";
     setErrors(next);
     setTopError("");
     if (Object.values(next).some(Boolean)) return;
@@ -133,6 +137,16 @@ export function UserDialog({ open, mode, initial, roles, agencies, existingEmail
             </SearchableSelect>
           )}
         </FieldRow>
+        {needsBranch ? (
+          <FieldRow id={`${uid}-branch`} label="Branch" error={errors.branchId} hint={branches?.length ? undefined : "This agency has no active branch yet: add one under Branches first."}>
+            {(p) => (
+              <SearchableSelect {...p} value={values.branchId ?? ""} onChange={(e) => set("branchId", e.target.value)} data-testid="user-branch">
+                <option value="">Select a branch</option>
+                {(branches ?? []).map((b) => <option key={b.id} value={b.id}>{b.name}</option>)}
+              </SearchableSelect>
+            )}
+          </FieldRow>
+        ) : null}
         {agencies ? (
           <FieldRow id={`${uid}-agency`} label="Agency" error={errors.agencyId}>
             {(p) => (

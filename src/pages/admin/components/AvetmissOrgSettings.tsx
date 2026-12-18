@@ -197,7 +197,7 @@ export default function AvetmissOrgSettings() {
     const trimmed = Object.fromEntries(KEYS.map((k) => [k, values[k].trim()])) as Values;
     const orgTrim = Object.fromEntries(ORG_KEYS.map((k) => [k, k === "org_acn" ? org[k].replace(/\s/g, "") : org[k].trim()])) as OrgValues;
     setOrg(orgTrim); setSavedOrg(orgTrim);
-    setValues(trimmed); setSaved(trimmed); setAbn(abn.trim()); setSavedAbn(abn.trim()); push("AVETMISS and business details saved");
+    setValues(trimmed); setSaved(trimmed); setAbn(abn.trim()); setSavedAbn(abn.trim()); push("AVETMISS and agency details saved");
   };
 
   // rule-policy: technical nat-org-required 2026-12-15 owner (NAT-ORG-REQUIRED): the NAT00010 required fields are marked; no configurable value.

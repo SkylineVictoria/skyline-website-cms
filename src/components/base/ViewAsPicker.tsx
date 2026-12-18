@@ -42,9 +42,9 @@ export default function ViewAsPicker({ kind, onClose }: { kind: ViewKind; onClos
       .catch(e => { setBusy(""); setError(e instanceof Error ? e.message : "The sign-in failed."); });
   };
 
-  const agentList = groups === null ? <LoadingState variant="list" label="Loading agents" className="p-2" />
+  const agentList = groups === null ? <LoadingState variant="list" label="Loading consultants" className="p-2" />
     : !groups.length ? <p className="px-3 py-6 text-center text-sm text-foreground-500" data-testid="view-as-agents-empty">
-        {query.trim() && anyAgents !== false ? `No business or agent matches “${query}”.` : "No agents created yet. Add agents in Master Data → Agents."}</p>
+        {query.trim() && anyAgents !== false ? `No agency or consultant matches “${query}”.` : "No consultants created yet. Add consultants in Master Data → Consultants."}</p>
     : <ul className="divide-y divide-background-200" data-testid="view-as-agent-groups">
         {groups.map(g => {
           const key = g.business.id ?? "none";
@@ -91,7 +91,7 @@ export default function ViewAsPicker({ kind, onClose }: { kind: ViewKind; onClos
       </div>
       <label className="relative mt-4 block"><span className="sr-only">Search {label}s</span>
         <i className="ri-search-line absolute left-3 top-2.5 text-foreground-400" aria-hidden="true" />
-        <input autoFocus value={query} onChange={e => setQuery(e.target.value)} placeholder={kind === "agent" ? "Search business, agent name or email" : `Search ${label}s by name or email`}
+        <input autoFocus value={query} onChange={e => setQuery(e.target.value)} placeholder={kind === "agent" ? "Search agency, consultant name or email" : `Search ${label}s by name or email`}
           className="w-full rounded-lg border border-background-300 bg-background-50 py-2 pl-9 pr-3 text-sm" />
       </label>
       {error && <p role="alert" className="mt-3 rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-700">{error}</p>}

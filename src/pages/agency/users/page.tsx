@@ -10,14 +10,17 @@ import { PageHeading, PortalEmpty, PortalError, PortalLoading } from "@/pages/ag
 import { usePortalAuth } from "../lib/portalAuthContext";
 import InstitutionAgents from "../components/InstitutionAgents";
 import BusinessAgentInvites from "../components/BusinessAgentInvites";
+import AgencyBranches from "../components/AgencyBranches";
+import { useAgencyBranches } from "../lib/agencyBranches";
 import { canManagePortalUsers } from "../lib/applicationAccess";
 import { useToast } from "../components/Dialog";
 import { ConfirmUserDialog, UserDialog } from "../components/UserDialog";
 import { deactivationBlock, roleChangeBlock, type UserFormValues } from "../lib/userValidation";
 
+// AGENCY-CONSULTANTS (owner 2026-12-18): the agency admin is shown as Global Admin, everyone else working for the agency as Consultant.
 const ROLES = [
-  { value: "agent", label: "Agent" },
-  { value: "agency_admin", label: "Business admin agent" },
+  { value: "agent", label: "Consultant" },
+  { value: "agency_admin", label: "Global Admin" },
   // ACM-004 (client 2026-12-10): financial-only (commission batches, invoices, payments); not a consultant, sees no students
   { value: "agency_accountant", label: "Agency accountant (commissions only)" },
 ];
@@ -50,7 +53,9 @@ function LegacyUsersPage() {
   const [dialog, setDialog] = useState<DialogState>(null);
   const [searchParams, setSearchParams] = useSearchParams();
 
-  // "Add agent" in the workspace links here with ?add=1 to open the invite dialog straight away.
+  // AGENCY-BRANCHES: the agency's branches for Add User (a consultant or Global Admin joins one)
+  const { branches } = useAgencyBranches(isSlit ? null : ownAgency?.id ?? null);
+  // "Add user" in the workspace links here with ?add=1 to open the invite dialog straight away.
   useEffect(() => {
     if (searchParams.get("add") !== "1") return;
     setDialog({ kind: "add" });
@@ -128,6 +133,7 @@ function LegacyUsersPage() {
       name: values.name,
       role: values.role,
       ...(isSlit ? { agencyId: values.agencyId } : {}),
+      ...(values.branchId ? { branchId: values.branchId } : {}),
       redirectTo: portalPasswordResetUrl(),
     });
     showDelivery(data, values.email);
@@ -185,7 +191,7 @@ function LegacyUsersPage() {
       <PageHeading
         eyebrow="Users"
         title={isSlit ? "Portal users" : "Your agency team"}
-        description={isSlit ? "Invite agency administrators and agents into any agency, resend or revoke pending invitations, and change roles or access. No passwords are stored in the portal." : `Invite and manage agents for ${ownAgency?.name ?? "your agency"}. You can only manage users in your own agency.`}
+        description={isSlit ? "Invite agency administrators and consultants into any agency, resend or revoke pending invitations, and change roles or access. No passwords are stored in the portal." : `Invite and manage consultants for ${ownAgency?.name ?? "your agency"}. You can only manage users in your own agency.`}
         action={
           <button
             type="button"
@@ -207,6 +213,7 @@ function LegacyUsersPage() {
 
       {/* PORTAL-AGENT-INVITES (2026-11-24): the business admin agent invites their own agents from the business's agent list. */}
       {!isSlit ? <BusinessAgentInvites onSent={(m) => { show(m); void load(); }} /> : null}
+      {!isSlit ? <AgencyBranches agencyId={ownAgency?.id ?? null} canManage={role === "agency_admin"} /> : null}
 
       {invitations.length > 0 ? (
         <div className="mt-6 overflow-hidden rounded-card border border-background-200 bg-background-50">
@@ -326,6 +333,7 @@ function LegacyUsersPage() {
         initial={addInitial}
         roles={ROLES}
         agencies={isSlit ? agencies.map((a) => ({ id: a.id, name: a.name })) : undefined}
+        branches={isSlit ? undefined : (branches ?? []).filter((b) => b.isActive).map((b) => ({ id: b.id, name: b.name }))}
         existingEmails={existingEmails}
         nameEditable
         onClose={() => setDialog(null)}

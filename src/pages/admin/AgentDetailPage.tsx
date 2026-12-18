@@ -39,7 +39,7 @@ export default function AgentDetailPage() {
       setAgent(found);
       setState(found ? "ready" : "missing");
     } catch (e) {
-      setError(e instanceof Error ? e.message : "We could not load this agent.");
+      setError(e instanceof Error ? e.message : "We could not load this consultant.");
       setState("error");
     }
   }, [id]);
@@ -53,7 +53,7 @@ export default function AgentDetailPage() {
       push(`${agent.name} deactivated. They can no longer sign in.`);
       await load();
     } catch (e) {
-      push(e instanceof Error ? e.message : "We could not deactivate this agent.", "error");
+      push(e instanceof Error ? e.message : "We could not deactivate this consultant.", "error");
     } finally {
       setBusy(false);
       setConfirm(false);
@@ -73,13 +73,13 @@ export default function AgentDetailPage() {
     }
   };
 
-  if (state === "loading") return <LoadingState variant="page" label="Loading agent" className="p-6" />;
+  if (state === "loading") return <LoadingState variant="page" label="Loading consultant" className="p-6" />;
   if (!agent) {
     return (
       <div>
-        <PageHeader title="Agent not found" />
-        <p role="alert" className="text-sm text-red-700">{state === "error" ? error : "This agent could not be found."}</p>
-        <Link to="/admin/agents" className="mt-3 inline-block text-sm font-semibold text-primary-700 underline">Back to Agents</Link>
+        <PageHeader title="Consultant not found" />
+        <p role="alert" className="text-sm text-red-700">{state === "error" ? error : "This consultant could not be found."}</p>
+        <Link to="/admin/consultants" className="mt-3 inline-block text-sm font-semibold text-primary-700 underline">Back to Consultants</Link>
       </div>
     );
   }
@@ -91,12 +91,12 @@ export default function AgentDetailPage() {
 
   return (
     <div>
-      <Link to="/admin/agents" className="mb-3 inline-flex items-center gap-1 text-sm font-medium text-foreground-600 hover:text-foreground-900">
-        <i className="ri-arrow-left-line" aria-hidden="true" /> Agents
+      <Link to="/admin/consultants" className="mb-3 inline-flex items-center gap-1 text-sm font-medium text-foreground-600 hover:text-foreground-900">
+        <i className="ri-arrow-left-line" aria-hidden="true" /> Consultants
       </Link>
       <PageHeader
         title={agent.name}
-        description={[agent.marn ? `MARN ${agent.marn}` : null, agent.role === "agency_admin" ? "Business admin agent" : "Agent", `with ${agent.business.name}`].filter(Boolean).join(", ")}
+        description={[agent.marn ? `MARN ${agent.marn}` : null, agent.role === "agency_admin" ? "Global Admin" : "Consultant", `with ${agent.business.name}`].filter(Boolean).join(", ")}
         actions={<>
           <AgentStatusBadge status={agentSignInStatus(agent)} />
           <MessagePersonButton kind="agent" refId={agent.profileId ?? agent.agentId} name={agent.name} />
@@ -104,36 +104,36 @@ export default function AgentDetailPage() {
             ? <Button variant="outline" icon="ri-mail-send-line" disabled={busy} onClick={() => void resend()}>{busy ? "Sending…" : agent.invitationId ? "Resend invite" : "Send invite"}</Button>
             : null}
           {agent.status === "Onboarding"
-            ? <Link to={`/admin/businesses/${agent.business.id}`} className="text-sm font-semibold text-primary-700 hover:underline">Open the business&apos;s onboarding</Link>
+            ? <Link to={`/admin/agencies/${agent.business.id}`} className="text-sm font-semibold text-primary-700 hover:underline">Open the agency&apos;s onboarding</Link>
             : agent.status === "Inactive" || agent.status === "Declined"
-            ? <Button onClick={() => setDialog(true)}>Activate agent</Button>
-            : <Button variant="outline" disabled={busy} onClick={() => setConfirm(true)}>Deactivate agent</Button>}
-          <Button variant="outline" icon="ri-delete-bin-line" className="text-red-700" disabled={busy} onClick={() => setDeleting(true)} data-testid="delete-agent">Delete agent</Button>
+            ? <Button onClick={() => setDialog(true)}>Activate consultant</Button>
+            : <Button variant="outline" disabled={busy} onClick={() => setConfirm(true)}>Deactivate consultant</Button>}
+          <Button variant="outline" icon="ri-delete-bin-line" className="text-red-700" disabled={busy} onClick={() => setDeleting(true)} data-testid="delete-agent">Delete consultant</Button>
         </>}
       />
       {awaitingPassword(agent) ? (
         <p role="status" className="-mt-2 mb-5 rounded-md border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-900">
-          {agent.status === "Active" ? "Active" : "Waiting for their business to be approved"}{agent.statusChangedAt ? ` since ${formatDate(agent.statusChangedAt)}` : ""}. {agent.email || "They"} hasn't set a password yet, so they cannot sign in until they open the invitation email. Use Resend invite if they lost it.
+          {agent.status === "Active" ? "Active" : "Waiting for their agency to be approved"}{agent.statusChangedAt ? ` since ${formatDate(agent.statusChangedAt)}` : ""}. {agent.email || "They"} hasn't set a password yet, so they cannot sign in until they open the invitation email. Use Resend invite if they lost it.
         </p>
       ) : agent.status === "Onboarding" ? (
         <p role="status" className="-mt-2 mb-5 rounded-md border border-sky-200 bg-sky-50 px-4 py-3 text-sm text-sky-950" data-testid="agent-onboarding-status">
-          {agentOnboardingWords(agent.onboarding)}. Agents have no onboarding of their own: their business&apos;s onboarding covers them, and their sign-in invitation goes out when an administrator activates the business.
+          {agentOnboardingWords(agent.onboarding)}. Consultants have no onboarding of their own: their agency&apos;s onboarding covers them, and their sign-in invitation goes out when an administrator activates the agency.
         </p>
       ) : agent.status === "Declined" ? (
         <p role="status" className="-mt-2 mb-5 rounded-md border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-900">
-          Rejected in an earlier per-agent onboarding; never invited. Agents now only need their business&apos;s onboarding: Activate agent adds them again (invited at once, or when the business is activated).
+          Rejected in an earlier per-agent onboarding; never invited. Consultants now only need their agency&apos;s onboarding: Activate consultant adds them again (invited at once, or when the agency is activated).
         </p>
       ) : agent.status === "Inactive" ? (
         <p role="status" className="-mt-2 mb-5 rounded-md border border-background-300 bg-background-100 px-4 py-3 text-sm text-foreground-700">
-          Inactive. Activate this agent to let them sign in.
+          Inactive. Activate this consultant to let them sign in.
         </p>
       ) : null}
 
       <div className="mb-6 grid grid-cols-1 gap-5 lg:grid-cols-3">
         <Card className="p-4">
-          <h2 className="mb-2 font-heading text-[15px] font-semibold text-foreground-900">Business</h2>
+          <h2 className="mb-2 font-heading text-[15px] font-semibold text-foreground-900">Agency</h2>
           <div className="space-y-1.5 text-sm">
-            <Link to={`/admin/businesses/${agent.business.id}`} className="font-semibold text-foreground-900 hover:text-primary-700">{agent.business.name}</Link>
+            <Link to={`/admin/agencies/${agent.business.id}`} className="font-semibold text-foreground-900 hover:text-primary-700">{agent.business.name}</Link>
             <div><AgencyStatusBadge status={agent.business.status} /></div>
           </div>
         </Card>
@@ -141,7 +141,7 @@ export default function AgentDetailPage() {
           <h2 className="mb-2 font-heading text-[15px] font-semibold text-foreground-900">Migration agent registration</h2>
           {agent.marn ? (
             <p className="text-sm"><span className="text-foreground-500">MARN </span><b className="tabular-nums text-foreground-900">{agent.marn}</b></p>
-          ) : <p className="text-sm text-foreground-600">No MARN recorded. Add one when activating the agent.</p>}
+          ) : <p className="text-sm text-foreground-600">No MARN recorded. Add one when activating the consultant.</p>}
         </Card>
         <Card className="p-4">
           <h2 className="mb-2 font-heading text-[15px] font-semibold text-foreground-900">Contact and sign-in</h2>
@@ -167,7 +167,7 @@ export default function AgentDetailPage() {
       </div>
       {groups.length === 0 ? (
         <Card><ListMessage icon="ri-user-line" title={status ? "No applications in this status" : "No students yet"}
-          text={status ? "Choose another status." : "Students appear here when they are added to this agent."} /></Card>
+          text={status ? "Choose another status." : "Students appear here when they are added to this consultant."} /></Card>
       ) : (
         <div className="space-y-4">
           {groups.map((g) => (
@@ -192,10 +192,10 @@ export default function AgentDetailPage() {
           hasLogin: Boolean(agent.profileId), business: agent.business }} />
       {deleting ? <DeleteAgentDialog agent={{ agentId: agent.agentId, name: agent.name, businessName: agent.business.name }}
         onClose={() => setDeleting(false)}
-        onDeleted={(message) => { push(message); navigate(`/admin/businesses/${agent.business.id}`); }} /> : null}
+        onDeleted={(message) => { push(message); navigate(`/admin/agencies/${agent.business.id}`); }} /> : null}
       <ConfirmDialog open={confirm} title={`Deactivate ${agent.name}?`}
-        message="They will not be able to sign in, and an invitation still waiting is withdrawn. Their students and applications stay with the business. You can activate them again at any time."
-        confirmLabel={busy ? "Deactivating…" : "Deactivate agent"} onConfirm={() => { if (!busy) void deactivate(); }} onCancel={() => { if (!busy) setConfirm(false); }} />
+        message="They will not be able to sign in, and an invitation still waiting is withdrawn. Their students and applications stay with the agency. You can activate them again at any time."
+        confirmLabel={busy ? "Deactivating…" : "Deactivate consultant"} onConfirm={() => { if (!busy) void deactivate(); }} onCancel={() => { if (!busy) setConfirm(false); }} />
     </div>
   );
 }

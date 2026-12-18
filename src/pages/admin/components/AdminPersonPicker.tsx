@@ -50,7 +50,7 @@ export default function AdminPersonPicker({ value, onName, suggestions, onPick, 
     <div className="relative" ref={boxRef}>
       <TextInput id={id} disabled={disabled} required autoComplete="off" value={value} aria-invalid={invalid}
         role="combobox" aria-expanded={open && options.length > 0} aria-controls={listId} aria-autocomplete="list"
-        placeholder={suggestions.length ? "Search the agents found above, or type a new name" : "First and last name"}
+        placeholder={suggestions.length ? "Search the consultants found above, or type a new name" : "First and last name"}
         onChange={e => { onName(e.target.value); setOpen(true); setActive(0); }}
         onFocus={() => { window.clearTimeout(closeTimer.current); setOpen(true); }}
         onBlur={() => { closeTimer.current = window.setTimeout(() => setOpen(false), 150); }}

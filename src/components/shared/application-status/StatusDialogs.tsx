@@ -65,7 +65,7 @@ const cancelButton = (busy: boolean, onClose: () => void) => (
 const notifyBox = (notify: boolean, setNotify: (v: boolean) => void) => (
   <label className="flex items-center gap-2 text-sm text-foreground-800">
     <input type="checkbox" checked={notify} onChange={(e) => setNotify(e.target.checked)} data-testid="dialog-notify" className="h-4 w-4 accent-primary-600" />
-    Notify student / agent
+    Notify student / consultant
   </label>
 );
 

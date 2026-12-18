@@ -7,7 +7,7 @@ import { supabase } from "@/pages/admin/lib/supabase";
 import { onRules, rulesLoaded, ruleNumber } from "@/lib/businessRules";
 
 export type ViewKind = "student" | "agent" | "staff";
-export const VIEW_LABELS: Record<ViewKind, string> = { student: "Student", agent: "Agent", staff: "Staff" };
+export const VIEW_LABELS: Record<ViewKind, string> = { student: "Student", agent: "Consultant", staff: "Staff" };
 // STUDENT-PORTAL-NOT-AGENCY-GATED (owner 2026-12-04): the portal home sends each person to their role's page (student: their applications and learning).
 const VIEW_HOME: Record<ViewKind, string> = { student: "/agency", agent: "/agency", staff: "/staff" };
 const KEY = "skyline.viewAs";
@@ -110,7 +110,7 @@ export async function switchView(kind: ViewKind, person?: { userId?: string | nu
   const { data: { session } } = await supabase.auth.getSession();
   if (!session) throw new Error("Sign in again to switch view.");
   if (person?.agentId && !(await agentSwitchReady())) {
-    throw new Error("Signing in as an agent needs the admin-view-as update to be deployed (Deploy Edge Functions on GitHub). The list is ready; ask an administrator to run the deploy.");
+    throw new Error("Signing in as a consultant needs the admin-view-as update to be deployed (Deploy Edge Functions on GitHub). The list is ready; ask an administrator to run the deploy.");
   }
   const { data, error } = await supabase.functions.invoke("admin-view-as", { body: person?.agentId ? { kind, agentId: person.agentId } : person?.personId ? { kind, personId: person.personId } : person ? { kind, userId: person.userId } : { kind } });
   if (error || !data?.tokenHash) {

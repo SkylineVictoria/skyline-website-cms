@@ -150,7 +150,7 @@ function RuleWorkspace() {
   const closeEditor = () => setSelected("");
 
   return <>
-    <PageHeader title="Settings & Policies" breadcrumb="Administration" description="How SLIT works: required documents, attendance, deposits, staff and agents." />
+    <PageHeader title="Settings & Policies" breadcrumb="Administration" description="How SLIT works: required documents, attendance, deposits, staff and consultants." />
     {error && <div role="alert" className="mb-3 rounded border border-red-300 bg-red-50 p-3 text-red-900">{error}{!ready && <Button className="ml-2" size="sm" variant="outline" onClick={() => { setError(""); void reload().catch(() => setError(registrationError)); }}>Retry</Button>}</div>}
     {message && <p role="status" className="mb-3 rounded bg-primary-50 p-3">{message}</p>}
     {/* // rule-policy: technical page-copy Loading text for the settings page; no rule value. */}

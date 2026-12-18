@@ -92,7 +92,7 @@ export default function StudentPicker({ value, onChange, role, agency, profileId
             <dt className="text-foreground-500">Student ID</dt><dd className="truncate text-foreground-800">{value.studentNumber || "Not given yet"}</dd>
             {value.phone ? <><dt className="text-foreground-500">Mobile</dt><dd className="truncate text-foreground-800">{formatPhone(value.phone)}</dd></> : null}
             {value.dateOfBirth ? <><dt className="text-foreground-500">Date of birth</dt><dd className="truncate text-foreground-800">{value.dateOfBirth}</dd></> : null}
-            {value.businessName || value.agentName ? <><dt className="text-foreground-500">Agent</dt><dd className="truncate text-foreground-800">{[value.agentName, value.businessName].filter(Boolean).join(", ")}</dd></> : null}
+            {value.businessName || value.agentName ? <><dt className="text-foreground-500">Consultant</dt><dd className="truncate text-foreground-800">{[value.agentName, value.businessName].filter(Boolean).join(", ")}</dd></> : null}
             {value.applications ? <><dt className="text-foreground-500">Applications</dt><dd className="text-foreground-800">{value.applications}</dd></> : null}
           </dl>
           <button type="button" disabled={disabled} onClick={() => onChange(null)} data-testid="student-change"
@@ -135,7 +135,7 @@ export default function StudentPicker({ value, onChange, role, agency, profileId
               <span className="block truncate text-xs text-foreground-500">
                 {[row.email, row.studentNumber ? `ID ${row.studentNumber}` : "No student ID yet"].filter(Boolean).join(" · ")}
               </span>
-              {!row.canStart ? <span className="block truncate text-xs text-foreground-500">Looked after by {row.agentName || "another agent"}: ask your business admin agent.</span> : null}
+              {!row.canStart ? <span className="block truncate text-xs text-foreground-500">Looked after by {row.agentName || "another consultant"}: ask your Global Admin.</span> : null}
             </li>
           ))}
           <li role="option" aria-selected={active === rows.length} data-testid="student-add-new"
@@ -203,7 +203,7 @@ export function NewStudentSheet({ open, typed, role, agency, profileId, onClose,
     if (!businessId) return [];
     const words = query.toLowerCase().split(/\s+/).filter(Boolean);
     const hit = (text: string) => words.every((w) => text.toLowerCase().includes(w));
-    const roleWord = (a: BusinessAgentOption) => a.role === "agency_admin" ? "Business admin agent" : "Agent";
+    const roleWord = (a: BusinessAgentOption) => a.role === "agency_admin" ? "Global Admin" : "Consultant";
     const own = (await listAgentsOfBusiness(businessId)).filter(agentPickable).filter((a) => hit(`${a.name} ${a.email} ${roleWord(a)}`))
       .map((a) => ({ id: a.id, label: a.name, meta: [a.email, roleWord(a)].filter(Boolean).join(", "), tag: <AgentStatusBadge status={a.status} />, raw: a }));
     // AGENT-OWN-BUSINESS-ONLY (owner, 2026-12-08: "once you select the business only its agents should be displayed"): agents of other businesses are not offered.
@@ -225,7 +225,7 @@ export function NewStudentSheet({ open, typed, role, agency, profileId, onClose,
     if (!lastName.trim()) errors.lastName = "Enter the last name.";
     const emailIssue = validateEmail(address);
     if (emailIssue) errors.email = emailIssue;
-    if (!agent) errors.agent = role === "slit_admin" ? "Choose the business and the agent who looks after the student." : "Choose the agent who looks after the student.";
+    if (!agent) errors.agent = role === "slit_admin" ? "Choose the agency and the consultant who looks after the student." : "Choose the consultant who looks after the student.";
     setField(errors);
     setInUse(null);
     setProblem("");
@@ -309,7 +309,7 @@ export function NewStudentSheet({ open, typed, role, agency, profileId, onClose,
                     {inUse.student.canStart ? (
                       <button type="button" onClick={() => onSaved(inUse.student!)} data-testid="new-student-use-existing"
                         className="mt-1 font-semibold text-primary-700 underline">Select {inUse.student.name || "this student"} instead</button>
-                    ) : <p className="mt-1">They are looked after by {inUse.student.agentName || "another agent"}: ask your business admin agent.</p>}
+                    ) : <p className="mt-1">They are looked after by {inUse.student.agentName || "another consultant"}: ask your Global Admin.</p>}
                   </>
                 ) : inUse.other ? (
                   <>
@@ -325,13 +325,13 @@ export function NewStudentSheet({ open, typed, role, agency, profileId, onClose,
           {role === "agent" ? null : (
             <div className="space-y-3 border-t border-background-200 pt-4">
               <p className="text-sm font-medium text-foreground-800">Who looks after this student?</p>
-              {role === "slit_admin" ? (business ? chip(business.name, business.status === "Active" ? "Business" : "Inactive, activated when you save", () => { setBusiness(null); setAgent(null); }) : (
-                <SearchPick label="Business" addNoun="business" searchWhenEmpty placeholder="Search business name, ABN or agent" search={searchBusinesses}
+              {role === "slit_admin" ? (business ? chip(business.name, business.status === "Active" ? "Agency" : "Inactive, activated when you save", () => { setBusiness(null); setAgent(null); }) : (
+                <SearchPick label="Agency" addNoun="business" searchWhenEmpty placeholder="Search business name, ABN or consultant" search={searchBusinesses}
                   onPick={(option) => { const row = (option as PickOption & { raw: Business }).raw; setBusiness({ id: row.id, name: row.name, status: row.status }); setAgent(null); }}
                   onAddNew={() => { setInitialAgentName(""); setRecordDialogMode("business"); }} />
               )) : null}
-              {business ? (agent ? chip(agent.name, [agent.email, agent.role === "agency_admin" ? "Business admin agent" : "Agent"].filter(Boolean).join(", "), () => setAgent(null)) : (
-                <SearchPick label="Agent" addNoun="agent" placeholder={`Search or pick an agent at ${business.name}`} resetKey={business.id} searchWhenEmpty openOnMount search={searchAgents}
+              {business ? (agent ? chip(agent.name, [agent.email, agent.role === "agency_admin" ? "Global Admin" : "Consultant"].filter(Boolean).join(", "), () => setAgent(null)) : (
+                <SearchPick label="Consultant" addNoun="agent" placeholder={`Search or pick a consultant at ${business.name}`} resetKey={business.id} searchWhenEmpty openOnMount search={searchAgents}
                   onPick={(option) => {
                     const raw = (option as PickOption & { raw: BusinessAgentOption & { otherBusiness?: { id: string; name: string; status: "Active" } } }).raw;
                     if (raw.otherBusiness) setBusiness({ id: raw.otherBusiness.id, name: raw.otherBusiness.name, status: raw.otherBusiness.status });
@@ -342,7 +342,7 @@ export function NewStudentSheet({ open, typed, role, agency, profileId, onClose,
               {err("agent")}
             </div>
           )}
-          {role === "agent" && field.agent ? <p role="alert" className="text-sm text-red-800">Your sign-in is not set up as an agent of this business yet. Ask your administrator.</p> : null}
+          {role === "agent" && field.agent ? <p role="alert" className="text-sm text-red-800">Your sign-in is not set up as a consultant of this agency yet. Ask your administrator.</p> : null}
           {problem ? <p role="alert" className="text-sm text-red-800">{problem}</p> : null}
           <button type="submit" className="hidden" aria-hidden="true" tabIndex={-1} />
         </form>

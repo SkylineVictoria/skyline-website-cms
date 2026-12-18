@@ -89,7 +89,7 @@ export default function TestingModePage() {
             <h2 className="font-heading text-lg font-bold text-foreground-950">{data.enabled ? "Turn testing mode off" : "Turn testing mode on"}</h2>
             {data.enabled ? (
               <div className="mt-2 space-y-3">
-                <p className="text-sm text-foreground-700">Email and texts will then reach every student, agent and contact. Type <strong>TURN OFF</strong> and give a reason.</p>
+                <p className="text-sm text-foreground-700">Email and texts will then reach every student, consultant and contact. Type <strong>TURN OFF</strong> and give a reason.</p>
                 <div className="grid gap-3 md:grid-cols-[1fr_auto] md:items-end">
                   <Field label="Type TURN OFF"><TextInput value={confirm} onChange={(e) => setConfirm(e.target.value)} data-testid="testing-confirm" /></Field>
                   <Button variant="danger" icon="ri-shut-down-line" disabled={busy || confirm !== "TURN OFF" || !reason.trim()} onClick={() => save({ enabled: false })} data-testid="testing-off">Turn off</Button>

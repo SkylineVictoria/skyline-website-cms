@@ -50,7 +50,7 @@ export async function checkAbnFree(abn: string): Promise<void> {
 export async function lookupAbn(abn: string): Promise<AbnDetails> {
   const data = await invoke({ action: "lookup_abn", abn });
   const business = data.business as AbnDetails | undefined;
-  if (!business || !business.legalName) throw new Error("The lookup returned no business for this ABN.");
+  if (!business || !business.legalName) throw new Error("The lookup returned no agency for this ABN.");
   return business;
 }
 

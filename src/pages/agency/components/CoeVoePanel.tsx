@@ -122,7 +122,7 @@ export default function CoeVoePanel({ registrationId, applicationId, application
         busy={busy}
         onClose={() => setConfirm(false)}
         title="Approve and issue the CoE / VoE?"
-        description="The application moves to “CoE / VoE issued” and the document is emailed to the configured recipients (student and agent by default). This cannot be undone."
+        description="The application moves to “CoE / VoE issued” and the document is emailed to the configured recipients (student and consultant by default). This cannot be undone."
         footer={<>
           <button type="button" className={outline} disabled={busy} onClick={() => setConfirm(false)}>Cancel</button>
           <button type="button" className={primary} disabled={busy} onClick={() => void issue()}>{busy ? "Issuing…" : "Approve and issue"}</button>

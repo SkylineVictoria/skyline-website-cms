@@ -19,7 +19,7 @@ import { isEmailTakenError } from "@/lib/identity/email";
 type Tab = "details" | "agents" | "applications";
 const TABS: Array<{ id: Tab; label: string }> = [
   { id: "details", label: "Details" },
-  { id: "agents", label: "Agents" },
+  { id: "agents", label: "Consultants" },
   { id: "applications", label: "Applications" },
 ];
 
@@ -62,7 +62,7 @@ export default function AgencyDetailPage() {
     try {
       await setAgencyStatus(agency.id, next);
       await logAgencyChange(agency.id, next === "Inactive" ? "agency_deactivated" : "agency_reactivated", { name: agency.name });
-      push(next === "Inactive" ? `${agency.name} deactivated. Its agents, applications and history are kept.` : `${agency.name} reactivated.`);
+      push(next === "Inactive" ? `${agency.name} deactivated. Its consultants, applications and history are kept.` : `${agency.name} reactivated.`);
       await load();
     } catch (e) {
       push(e instanceof Error ? e.message : "We could not change the agency’s status.", "error");
@@ -78,7 +78,7 @@ export default function AgencyDetailPage() {
       <div>
         <PageHeader breadcrumb="Agencies" title="Agency not found" />
         <p role="alert" className="text-sm text-red-700">{error || "This agency could not be found."}</p>
-        <Link to="/admin/businesses" className="mt-3 inline-block text-sm font-semibold text-primary-700 underline">Back to Businesses</Link>
+        <Link to="/admin/agencies" className="mt-3 inline-block text-sm font-semibold text-primary-700 underline">Back to Agencies</Link>
       </div>
     );
   }
@@ -122,7 +122,7 @@ export default function AgencyDetailPage() {
       <ConfirmDialog
         open={confirmDeactivate}
         title="Deactivate this agency?"
-        message={`${agency.name} and its agents will no longer be able to sign in or submit applications. Nothing is deleted: its agents, applications and history stay and you can reactivate it at any time.`}
+        message={`${agency.name} and its consultants will no longer be able to sign in or submit applications. Nothing is deleted: its consultants, applications and history stay and you can reactivate it at any time.`}
         confirmLabel="Deactivate"
         onConfirm={() => void changeStatus("Inactive")}
         onCancel={() => setConfirmDeactivate(false)}
@@ -191,7 +191,7 @@ export function AgentsTab({ agencyId, agencyName, onChanged }: { agencyId: strin
       setMembers(m);
       setInvitations(inv);
     } catch (e) {
-      setError(e instanceof Error ? e.message : "We could not load this agency’s agents.");
+      setError(e instanceof Error ? e.message : "We could not load this agency’s consultants.");
     } finally {
       setLoading(false);
     }
@@ -268,7 +268,7 @@ export function AgentsTab({ agencyId, agencyName, onChanged }: { agencyId: strin
   return (
     <div className="space-y-5">
       <Card className="p-5">
-        <h2 className="font-heading text-base font-semibold">Add agent</h2>
+        <h2 className="font-heading text-base font-semibold">Add consultant</h2>
         <form onSubmit={invite} noValidate className="mt-3 grid grid-cols-1 gap-4 md:grid-cols-[1fr_1fr_auto] md:items-start">
           <div>
             <Field label="Name"><TextInput value={person.name} aria-invalid={Boolean(errors.name)} onChange={(e) => setPerson((p) => ({ ...p, name: e.target.value }))} /></Field>
@@ -290,7 +290,7 @@ export function AgentsTab({ agencyId, agencyName, onChanged }: { agencyId: strin
 
       <Card>
         {!loading && members.length === 0 ? (
-          <EmptyState icon="ri-team-line" title="No agents yet" description="Invite this agency's first agent above." />
+          <EmptyState icon="ri-team-line" title="No consultants yet" description="Invite this agency's first consultant above." />
         ) : (
           <div className="">
             <ResponsiveTable aria-busy={loading}>
@@ -364,7 +364,7 @@ export function ApplicationsTab({ agencyId, initialStatus = "" }: { agencyId: st
       initialStatus={initialStatus}
       agents={members.filter((m) => m.role === "agent").map((m) => ({ id: m.profileId, name: m.fullName || m.email }))}
       emptyTitle="No applications for this agency yet"
-      emptyMessage="Applications created by this agency's agents will appear here."
+      emptyMessage="Applications created by this agency's consultants will appear here."
     />
   );
 }

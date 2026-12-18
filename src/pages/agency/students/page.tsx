@@ -70,8 +70,8 @@ export default function PortalStudentsPage() {
         eyebrow="Students"
         title={title}
         description={role === "agency_admin"
-          ? `Every student of ${agency?.name ?? "your business"}, with their agent and their latest application.`
-          : "The students you look after and their latest application. You never see another agent's students."}
+          ? `Every student of ${agency?.name ?? "your agency"}, with their consultant and their latest application.`
+          : "The students you look after and their latest application. You never see another consultant's students."}
         action={
           <div className="relative">
             <button type="button" onClick={() => setMenu((v) => !v)} aria-expanded={menu} data-testid="students-new"
@@ -119,7 +119,7 @@ export default function PortalStudentsPage() {
                   <tr>
                     <th className="px-3 py-2.5 font-semibold">Student</th>
                     <th className="px-3 py-2.5 font-semibold">Mobile</th>
-                    {isAdmin ? <th className="px-3 py-2.5 font-semibold">Agent</th> : null}
+                    {isAdmin ? <th className="px-3 py-2.5 font-semibold">Consultant</th> : null}
                     <th className="px-3 py-2.5 font-semibold">Latest application</th>
                     <th className="px-3 py-2.5 font-semibold">Payments</th>
                     <th className="px-3 py-2.5 text-right font-semibold">Actions</th>
@@ -133,7 +133,7 @@ export default function PortalStudentsPage() {
                         <p className="text-xs text-foreground-500">{row.email || "—"}{row.studentNumber ? ` · ${row.studentNumber}` : ""}</p>
                       </td>
                       <td data-label="Mobile" className="px-3 py-3 text-xs text-foreground-700">{row.phone ? formatPhone(row.phone) : "—"}</td>
-                      {isAdmin ? <td data-label="Agent" className="px-3 py-3 text-xs text-foreground-700">{row.agentName || <span className="text-foreground-400">Unassigned</span>}</td> : null}
+                      {isAdmin ? <td data-label="Consultant" className="px-3 py-3 text-xs text-foreground-700">{row.agentName || <span className="text-foreground-400">Unassigned</span>}</td> : null}
                       <td data-label="Latest application" className="px-3 py-3">
                         {row.latest ? (
                           <div className="flex flex-wrap items-center gap-2">

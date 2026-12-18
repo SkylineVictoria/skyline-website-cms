@@ -28,7 +28,7 @@ const AREAS: { key: string; label: string; icon: string; to: string; tone: strin
   { key: "scopeEnding", label: "Courses near their scope end", icon: "ri-calendar-close-line", to: "/admin/lms/courses", tone: "text-red-700 bg-red-50", empty: "No course is near its scope end." },
   // HOURS-CHOICES (owner 2026-12-18): units whose hours are not 20, 40, 60, 80, 100 or 120
   { key: "hoursToFix", label: "Unit hours to fix", icon: "ri-time-line", to: "/admin/lms/courses", tone: "text-amber-700 bg-amber-50", empty: "Every unit's hours are 20 to 120." },
-  { key: "references", label: "Agent applications to review", icon: "ri-shield-check-line", to: "/admin/businesses?status=Onboarding", tone: "text-amber-700 bg-amber-50", empty: "No agent application is ready for review." },
+  { key: "references", label: "Agency applications to review", icon: "ri-shield-check-line", to: "/admin/agencies?status=Onboarding", tone: "text-amber-700 bg-amber-50", empty: "No agency application is ready for review." },
   { key: "applications", label: "Applications to review", icon: "ri-file-list-3-line", to: "/admin/applications", tone: "text-primary-700 bg-primary-50", empty: "No applications waiting." },
   { key: "documents", label: "Documents to check", icon: "ri-file-search-line", to: "/admin/applications", tone: "text-primary-700 bg-primary-50", empty: "No documents waiting." },
   { key: "unsignedOffers", get label() { return `Offers not signed (${ruleNumber("admissions.offer_unanswered_days", 3)}+ days)`; }, icon: "ri-quill-pen-line", to: "/admin/applications", tone: "text-amber-700 bg-amber-50", empty: "No offers waiting on students." },

@@ -33,7 +33,7 @@ export function NoteModal({ target, current, label, onClose, onDone }: {
   const [note, setNote] = useState(current ?? "");
   return <ActionModal title={`Staff note · ${label}`} submit={note.trim() ? "Save note" : "Remove note"} ready={note.trim() !== (current ?? "").trim()} onClose={onClose}
     run={async () => { await writeNote(target, note); onDone(note.trim() ? "Note saved." : "Note removed."); return ""; }}>
-    <p className="rounded-md border border-amber-200 bg-amber-50 p-2 text-xs text-amber-950"><strong>Staff only.</strong> Accountant and Admin notes are never shown to the student or the agent.</p>
+    <p className="rounded-md border border-amber-200 bg-amber-50 p-2 text-xs text-amber-950"><strong>Staff only.</strong> Accountant and Admin notes are never shown to the student or the consultant.</p>
     <Field label="Note"><TextArea rows={4} maxLength={"instalmentId" in target ? 2000 : 4000} value={note} onChange={(e) => setNote(e.target.value)} /></Field>
   </ActionModal>;
 }

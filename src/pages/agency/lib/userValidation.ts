@@ -1,7 +1,7 @@
 /** Pure validation for the add / edit / deactivate user dialogs. Mirrors, never replaces, the server rules (portal-admin-users + RLS). */
 
 export type UserRole = "agent" | "agency_admin" | "agency_accountant";
-export interface UserFormValues { name: string; email: string; role: string; agencyId: string }
+export interface UserFormValues { name: string; email: string; role: string; agencyId: string; /** AGENCY-BRANCHES: the branch a consultant / Global Admin joins */ branchId?: string }
 export type UserFormErrors = Partial<Record<keyof UserFormValues, string>>;
 
 // eslint-disable-next-line no-control-regex -- control characters are never valid in names or addresses

@@ -225,7 +225,7 @@ export default function EnrolmentsWorkspacePage({ embedded = false }: { embedded
             {options((r) => [r.courseId, r.courseCode]).map(([id, n]) => <option key={id} value={id}>{n}</option>)}</SearchableSelect>
           <SearchableSelect aria-label="Home cohort" className={input} value={cohort} onChange={(e) => setCohort(e.target.value)}><option value="">All cohorts / intakes</option>
             {options((r) => [r.homeCohortId, r.homeCohort]).map(([id, n]) => <option key={id} value={id}>{n}</option>)}</SearchableSelect>
-          <SearchableSelect aria-label="Agent" className={input} value={agent} onChange={(e) => setAgent(e.target.value)}><option value="">All agents</option>
+          <SearchableSelect aria-label="Consultant" className={input} value={agent} onChange={(e) => setAgent(e.target.value)}><option value="">All consultants</option>
             {options((r) => [r.agentId, r.agentName]).map(([id, n]) => <option key={id} value={id}>{n}</option>)}</SearchableSelect>
           <button type="button" className={btn} disabled={!activeFilters} onClick={() => { setCourse(""); setCohort(""); setAgent(""); }}>Clear</button>
         </div> : null}
@@ -418,7 +418,7 @@ export function EnrolmentDetail({ id, row, onChanged, compact = false, student =
         <dl className="mt-4 grid grid-cols-2 gap-3 text-sm sm:grid-cols-5">
           {([
             ["Start", fmt(q?.startDate ?? row?.startDate)], ["Expected end", fmt(row?.expectedEnd ?? (q as { expectedEnd?: string | null } | null)?.expectedEnd ?? q?.endDate)],
-            ["Cohort / intake", row?.homeCohort ?? q?.intakeName ?? "—"], ...(student ? [] : [["Agent", row?.agentName ?? "—"]]),
+            ["Cohort / intake", row?.homeCohort ?? q?.intakeName ?? "—"], ...(student ? [] : [["Consultant", row?.agentName ?? "—"]]),
           ] as [string, string][]).map(([label, value]) => <div key={label}><dt className="text-xs text-foreground-500">{label}</dt><dd className="truncate font-semibold text-foreground-900">{value || "—"}</dd></div>)}
           <div><dt className="text-xs text-foreground-500">Units</dt><dd className="font-semibold text-foreground-900">{unitsDone} of {unitsTotal}
             <span className="mt-1 block h-1.5 rounded-full bg-background-200"><span className="block h-1.5 rounded-full bg-primary-500" style={{ width: `${unitsTotal ? Math.round((unitsDone / unitsTotal) * 100) : 0}%` }} /></span></dd></div>
@@ -465,7 +465,7 @@ export function EnrolmentDetail({ id, row, onChanged, compact = false, student =
               ["Enrolment type", q.type], ["CoE number", q.coeNumber ?? "—"], ["VoE number", q.voeNumber ?? "—"],
               ["Start", fmt(q.startDate)], ["Expected end", fmt(row?.expectedEnd ?? q.endDate)], ["Joined", fmt(q.enrolledOn)], ["Resumes", fmt(q.resumeDate)],
               ["Cancelled on", fmt(q.withdrawnOn)], ["Actual completion", fmt(q.actualCompletionDate)], ["Award issued", fmt(q.awardIssuedDate)],
-              ["Study reason", q.studyReason ?? "—"], ["Funding", q.fundingSource ?? "—"], ["Agent", row?.agentName ?? "—"],
+              ["Study reason", q.studyReason ?? "—"], ["Funding", q.fundingSource ?? "—"], ["Consultant", row?.agentName ?? "—"],
               ["Application", q.applicationId ? <Link key="app" className="text-primary-700 hover:underline" to={`/admin/applications/${q.applicationId}`}>{q.applicationReference || "Open application"}</Link> : "—"],
               ["Status reason", q.reason ?? "—"], ["Internal note", q.note ?? "—"],
             ] as [string, React.ReactNode][]).map(([label, value]) => <div key={label}><dt className="text-xs text-foreground-500">{label}</dt><dd className="whitespace-pre-wrap text-foreground-900">{value}</dd></div>)}

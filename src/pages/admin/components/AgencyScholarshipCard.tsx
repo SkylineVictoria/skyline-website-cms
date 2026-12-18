@@ -34,9 +34,9 @@ export default function AgencyScholarshipCard({ agencyId }: { agencyId: string }
           {data.amountCents ? "Change" : "Set a default scholarship"}</Button> : null}
       </div>
       {!editing ? (data.amountCents
-        ? <p className="text-sm text-foreground-800" data-testid="agency-scholarship-value">{data.name}: {centsToDollars(data.amountCents)} off the tuition, pre-filled on this business's offers.
+        ? <p className="text-sm text-foreground-800" data-testid="agency-scholarship-value">{data.name}: {centsToDollars(data.amountCents)} off the tuition, pre-filled on this agency's offers.
             {data.setBy ? <span className="block text-xs text-foreground-500">Set by {data.setBy}</span> : null}</p>
-        : <p className="text-sm text-foreground-600">None: offers for this business's students start at the standard tuition.</p>) : (
+        : <p className="text-sm text-foreground-600">None: offers for this agency's students start at the standard tuition.</p>) : (
         <div className="grid gap-2 sm:grid-cols-[1fr_10rem_auto] sm:items-end">
           <label className="text-xs text-foreground-700">Scholarship name<input className={input} value={name} onChange={(e) => setName(e.target.value)} data-testid="agency-scholarship-name" /></label>
           <label className="text-xs text-foreground-700">Amount ($)<input className={input} inputMode="decimal" value={amount} onChange={(e) => setAmount(e.target.value)} data-testid="agency-scholarship-amount" /></label>

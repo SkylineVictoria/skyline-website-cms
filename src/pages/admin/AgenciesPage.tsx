@@ -42,7 +42,7 @@ export default function AgenciesPage() {
       <PageHeader
         breadcrumb="Agencies"
         title="Agencies"
-        description="All agencies from the imported directory and your existing agencies. Active agencies appear first. Open an existing agency to manage its team, or choose a directory business to add it."
+        description="All agencies from the imported directory and your existing agencies. Active agencies appear first. Open an existing agency to manage its team, or choose a directory agency to add it."
         actions={<Link to="/admin/agencies/new"><Button icon="ri-add-line">Add agency</Button></Link>}
       />
 
@@ -74,7 +74,7 @@ export default function AgenciesPage() {
               <thead>
                 <tr className="border-b border-background-200 text-xs uppercase text-foreground-500">
                   <th className="p-4">Agency</th>
-                  <th className="p-4">Agents</th>
+                  <th className="p-4">Consultants</th>
                   <th className="p-4">Applications</th>
                   <th className="p-4">Status</th>
                   <th className="p-4">Created</th>

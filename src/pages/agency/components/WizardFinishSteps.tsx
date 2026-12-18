@@ -1,3 +1,4 @@
+import { TITLE_CHOICES } from "@/pages/agency/lib/wizardFinish";
 import { useEffect, useState, type ReactNode } from "react";
 import { PhoneInput } from "@/components/feature/applicationInputs";
 import { institutionToday } from "@/lib/timeZone";
@@ -75,10 +76,12 @@ export default function WizardFinishSteps({ question, answers, errors, onChange,
     <WizardTextField id={`wizard-${name}`} name={name} label={label} value={v(name)} error={errors[name]} required={props.required ?? true} maxLength={props.maxLength ?? 200}
       placeholder={props.placeholder} upper={props.upper} type={props.type} onChange={(value) => onChange(name, value)} />
   );
+  // #wizard-title is the wizard's heading: the person's title field gets its own id
+  const fieldId = (name: string) => (name === "title" ? "wizard-person-title" : `wizard-${name}`);
   const select = (name: string, label: string, options: string[] = optionsOf(name), required = true) => (
     <div>
-      <Label htmlFor={`wizard-${name}`} required={required}>{label}</Label>
-      <SearchableSelect id={`wizard-${name}`} name={name} value={v(name)} aria-invalid={Boolean(errors[name])} className={INPUT} onChange={(e) => onChange(name, e.target.value)}>
+      <Label htmlFor={fieldId(name)} required={required}>{label}</Label>
+      <SearchableSelect id={fieldId(name)} name={name} value={v(name)} aria-invalid={Boolean(errors[name])} className={INPUT} onChange={(e) => onChange(name, e.target.value)}>
         <option value="">Select</option>
         {options.map((option) => <option key={option} value={option}>{option}</option>)}
       </SearchableSelect>
@@ -116,13 +119,14 @@ export default function WizardFinishSteps({ question, answers, errors, onChange,
       {question.id === "personal" ? (
         <div className="space-y-4">
           {/* Only what is missing is asked; what the passport and the student record filled is not shown again. */}
-          {PERSONAL_FIELDS.every((name) => !ask(name) || name === "middle_name" || name === "birth_country") ? (
+          {PERSONAL_FIELDS.every((name) => !ask(name) || name === "middle_name" || name === "birth_country" || name === "title") ? (
             <p className="rounded-lg border border-emerald-200 bg-emerald-50/60 px-4 py-3 text-sm text-emerald-900" data-testid="wizard-personal-done">
               <i className="ri-checkbox-circle-line" aria-hidden="true" /> Nothing else is needed here. Press Next.
             </p>
           ) : null}
           <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
-            {ask("title") ? select("title", "Title") : null}
+            {/* WIZARD-TITLE (owner 2026-12-18): the title is always shown (filled from the passport's gender where known) so it can be changed */}
+            {select("title", "Title", TITLE_CHOICES.includes(v("title")) || !v("title") ? TITLE_CHOICES : [...TITLE_CHOICES, v("title")])}
             {ask("gender") ? radios("gender", "Gender") : null}
             {ask("first_name") ? (
               <WizardTextField id="wizard-first_name" name="first_name" label="Given name" value={v("first_name")} error={errors.first_name} maxLength={200} onChange={(value) => onChange("first_name", value)}>

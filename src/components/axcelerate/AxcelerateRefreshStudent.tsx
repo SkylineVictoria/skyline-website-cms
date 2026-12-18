@@ -36,7 +36,7 @@ export default function AxcelerateRefreshStudent({ studentId, onDone }: { studen
         {!run || run.status !== 'done' ? <Button disabled={busy} onClick={() => void refresh()} data-testid="axcelerate-refresh-start">{busy ? 'Importing…' : 'Refresh now'}</Button> : null}
       </>}>
       <div className="space-y-3 text-sm">
-        <p>Skyline reads this student again from aXcelerate (contact {contactId}) with everything they have there: their details, their agent and agency, and each course with its class and Qualification. Nothing is sent to aXcelerate. Fields an admin changed in Skyline are kept (differences go to Conflicts in the Import centre).</p>
+        <p>Skyline reads this student again from aXcelerate (contact {contactId}) with everything they have there: their details, their consultant and agency, and each course with its class and Qualification. Nothing is sent to aXcelerate. Fields an admin changed in Skyline are kept (differences go to Conflicts in the Import centre).</p>
         {error && <p role="alert" className="rounded border border-red-300 p-3 text-red-700">{error}</p>}
         {result ? <><StudentOutcome r={result} /><ImportAfterRun run={run!} /></> : run ? <RunSummary run={run} /> : null}
       </div>

@@ -19,7 +19,7 @@ const RECORD = /^\/agency\/(applications|tickets)\/[^/]+/;
 export default function AgencyAssistant({ role }: { role: "agency_admin" | "agent" }) {
   const catalog = useStatusCatalog();
   const { profile } = usePortalAuth();
-  const scope = role === "agency_admin" ? "your business" : "you";
+  const scope = role === "agency_admin" ? "your agency" : "you";
   const list = (bot: Bot, rows: ApplicationListRow[]) => (
     <ul className="mt-2 space-y-1.5">{rows.map((r) => (
       <li key={r.id} className="rounded-md border border-background-200 bg-white px-2.5 py-1.5" data-testid="assistant-app">
@@ -86,7 +86,7 @@ export default function AgencyAssistant({ role }: { role: "agency_admin" | "agen
             <span className="mt-1 flex flex-wrap gap-2 text-xs">
               {s.applications ? bot.chip("Show applications", () => answer({ kind: "application", query: s.email || s.name }, bot)) : null}
               {s.canStart ? bot.chip("Start an application", () => go("/agency/applications/new"))
-                : <span className="text-foreground-500">Looked after by {s.agentName || "another agent"}</span>}
+                : <span className="text-foreground-500">Looked after by {s.agentName || "another consultant"}</span>}
             </span></li>))}</ul></div>);
         return;
       }

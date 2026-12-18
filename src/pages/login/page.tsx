@@ -221,7 +221,7 @@ export default function LoginPage() {
           <p className="mt-4 max-w-md text-sm text-background-50/85">
             {tab === "enroll"
               ? "Students enroll in minutes. Agencies and staff are set up by Skyline; if that's you, contact us and we'll send you an invitation."
-              : "Students, agents and staff all sign in here. We take you to your portal automatically."}
+              : "Students, consultants and staff all sign in here. We take you to your portal automatically."}
           </p>
         </div>
         {tenant ? <p className="text-xs text-background-50/70">{tenant}</p> : <p className="text-xs text-background-50/70">RTO 45989 &middot; CRICOS 04114B</p>}
@@ -277,7 +277,7 @@ export default function LoginPage() {
               {tab === "signin" ? (
                 <>
                   <h2 className="font-heading text-2xl font-bold text-foreground-950">Welcome back</h2>
-                  <p className="mt-1.5 text-sm text-foreground-600">{enrolAllowed ? "Students, agents and staff all sign in here." : `Sign in to ${brandName}.`}</p>
+                  <p className="mt-1.5 text-sm text-foreground-600">{enrolAllowed ? "Students, consultants and staff all sign in here." : `Sign in to ${brandName}.`}</p>
                 </>
               ) : null}
 
@@ -340,7 +340,7 @@ export default function LoginPage() {
                   <QuickSignIn create={false} onSignedIn={(id) => { setChecking(true); void route(id); }} />
 
                   <p className="mt-8 text-center text-xs text-foreground-500">
-                    {enrolAllowed ? "You’ll be taken to your Student, Agent or Staff portal automatically." : "Need help signing in? Contact your administrator."}
+                    {enrolAllowed ? "You’ll be taken to your Student, Consultant or Staff portal automatically." : "Need help signing in? Contact your administrator."}
                   </p>
                 </>
               )}

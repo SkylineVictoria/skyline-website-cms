@@ -166,7 +166,7 @@ export default function AddBusinessForm({ onCreated, onUseExisting, cancel, inDi
         const result = await invokePortalUsers({ action: "lookup_agency_abn", abn });
         if (cancelled) return;
         const business = result.business as AgencyAbnDetails | undefined;
-        if (!business || business.abn !== abn || !business.legalName) throw new Error("The lookup returned an unexpected business. Try again.");
+        if (!business || business.abn !== abn || !business.legalName) throw new Error("The lookup returned an unexpected agency. Try again.");
         setDetails(business);
         setOmaraFacts({ abn, names: [business.legalName, ...business.businessNames].filter(Boolean), website: found?.website || null,
           postcode: found?.postcode || business.postcode || null, state: found?.state || business.state || null });
@@ -272,7 +272,7 @@ export default function AddBusinessForm({ onCreated, onUseExisting, cancel, inDi
     if (!ready) {
       setAbnTouched(true);
       setErrors({ registrationNumber: abnProblem || (abnInactive ? "This ABN is not active on the government register."
-        : mode === "abr" && abr && !abr.active ? (cancelledAllowed ? "This ABN is cancelled: tick Add it anyway and give the reason." : "This ABN is cancelled, and a business with a cancelled ABN cannot be added.") : abrFailure?.message || "Look up this ABN successfully before creating the business.") });
+        : mode === "abr" && abr && !abr.active ? (cancelledAllowed ? "This ABN is cancelled: tick Add it anyway and give the reason." : "This ABN is cancelled, and an agency with a cancelled ABN cannot be added.") : abrFailure?.message || "Look up this ABN successfully before creating the agency.") });
       return;
     }
     const contactName = mode === "abr" ? `${givenName.trim()} ${familyName.trim()}`.trim() : (fullName.trim() || form.primaryContact.trim());
@@ -286,7 +286,7 @@ export default function AddBusinessForm({ onCreated, onUseExisting, cancel, inDi
         if (!confirmed.legalEntity.trim()) next.legalEntity = "Enter the legal entity name.";
         if (!confirmed.tradingName.trim()) next.tradingName = "Choose or type the trading name.";
         if (confirmed.postcode && !/^\d{4}$/.test(confirmed.postcode.trim())) next.postcode = "A postcode has 4 digits.";
-        if (!abr.active && confirmed.reason.trim().length < 5) next.override = "Say why this business is added although its ABN is cancelled.";
+        if (!abr.active && confirmed.reason.trim().length < 5) next.override = "Say why this agency is added although its ABN is cancelled.";
       }
     } else {
       const problem = validateName(fullName.trim() || form.primaryContact);
@@ -326,11 +326,11 @@ export default function AddBusinessForm({ onCreated, onUseExisting, cancel, inDi
         contactEmail: email, contactName, ...(abrInput ? { abr: abrInput } : {}), ...(officeInput ? { places: officeInput } : {}),
       });
       const id = String(data.agencyId ?? "");
-      if (!id) throw new Error("The business was created but could not be opened. Find it in Businesses.");
+      if (!id) throw new Error("The agency was created but could not be opened. Find it in Agencies.");
       // 2026-11-20: nothing is emailed yet; the business page opens Prepare application (the pre-send step) to fill in and send the form.
       const message = data.warning
-        ? `Business added. ${data.warning}`
-        : `Business added. Nothing has been emailed yet: prepare the application (details, agreement terms, witness) and send it to ${email}.${data.abrWarning ? ` ${data.abrWarning}` : ""}`;
+        ? `Agency added. ${data.warning}`
+        : `Agency added. Nothing has been emailed yet: prepare the application (details, agreement terms, witness) and send it to ${email}.${data.abrWarning ? ` ${data.abrWarning}` : ""}`;
       // OMARA: the registered migration agents staff ticked are linked to the new business (never added as its agents).
       let omaraNote = "";
       // The Admin picked from the register is always linked, and their MARN kept for the application form.
@@ -344,7 +344,7 @@ export default function AddBusinessForm({ onCreated, onUseExisting, cancel, inDi
       if (marnForForm) { try { await saveAdminMarn(id, marnForForm); } catch { /* staff type it on the application form */ } }
       if (linkMarns.length) {
         try { const n = await omaraLink(id, linkMarns, linkEvidence); omaraNote = ` ${n} registered migration agent${n === 1 ? "" : "s"} linked.`; }
-        catch (linkError) { omaraNote = ` The registered migration agents were not linked (${linkError instanceof Error ? linkError.message : "error"}): link them from the business page.`; }
+        catch (linkError) { omaraNote = ` The registered migration agents were not linked (${linkError instanceof Error ? linkError.message : "error"}): link them from the agency page.`; }
       }
       // People added by hand: kept on the business.
       if (keyPeople.length) { try { await saveKeyPeople(id, keyPeople); } catch { /* re-add them on the business later */ } }
@@ -353,13 +353,13 @@ export default function AddBusinessForm({ onCreated, onUseExisting, cancel, inDi
       const filled = branches.filter(b => b.street.trim() || b.suburb.trim());
       if (filled.length) {
         try { await saveOffices(id, null, filled); branchNote = ` ${filled.length} branch${filled.length === 1 ? "" : "es"} saved.`; }
-        catch (branchError) { branchNote = ` The branches were not saved (${branchError instanceof Error ? branchError.message : "error"}): add them on the business page.`; }
+        catch (branchError) { branchNote = ` The branches were not saved (${branchError instanceof Error ? branchError.message : "error"}): add them on the agency page.`; }
       }
       onCreated({ agencyId: id, businessId: id, name: form.name.trim(), message: message + omaraNote + branchNote });
     } catch (e) {
       if (isEmailTakenError(e)) { setErrors({}); setEmailError(e); return; }
       const text = dbErrorText(e);
-      setErrors({ form: /agencies_abn_unique|duplicate key|already exists/i.test(text) ? text.includes("code") ? "This agency code is already used. Edit the details and choose another code." : "A business with this ABN already exists. Open it from Businesses." : (e instanceof Error && e.message ? userErrorMessage(e) : "We could not create this business.") });
+      setErrors({ form: /agencies_abn_unique|duplicate key|already exists/i.test(text) ? text.includes("code") ? "This agency code is already used. Edit the details and choose another code." : "An agency with this ABN already exists. Open it from Agencies." : (e instanceof Error && e.message ? userErrorMessage(e) : "We could not create this agency.") });
     } finally {
       setSaving(false);
     }
@@ -388,9 +388,9 @@ export default function AddBusinessForm({ onCreated, onUseExisting, cancel, inDi
 
   // ABN prefill: what the register says, to confirm and edit before saving.
   const abrPanel = () => abr ? (
-    <section className={`mt-4 rounded-lg border p-4 ${abr.active ? "border-green-300 bg-green-50" : "border-amber-300 bg-amber-50"}`} aria-label="Business details from ABN Lookup" data-testid="abr-details">
+    <section className={`mt-4 rounded-lg border p-4 ${abr.active ? "border-green-300 bg-green-50" : "border-amber-300 bg-amber-50"}`} aria-label="Agency details from ABN Lookup" data-testid="abr-details">
       <p className={`flex items-center gap-1.5 text-sm font-semibold ${abr.active ? "text-green-900" : "text-amber-900"}`}>
-        <i className={abr.active ? "ri-shield-check-line" : "ri-error-warning-line"} aria-hidden="true" />From ABN Lookup: check this is the right business
+        <i className={abr.active ? "ri-shield-check-line" : "ri-error-warning-line"} aria-hidden="true" />From ABN Lookup: check this is the right agency
       </p>
       <p className="mt-0.5 text-xs text-foreground-700">
         ABN {abr.abn.replace(/^(\d{2})(\d{3})(\d{3})(\d{3})$/, "$1 $2 $3 $4")} · {abr.abnStatus}{abr.statusFrom ? ` from ${abr.statusFrom.split("-").reverse().join("/")}` : ""}
@@ -400,8 +400,8 @@ export default function AddBusinessForm({ onCreated, onUseExisting, cancel, inDi
       {!abr.active ? <div className="mt-3 rounded-md border border-amber-300 bg-white p-3 text-sm" role="alert">
         <p className="font-medium text-amber-900">This ABN is {abr.abnStatus.toLowerCase() || "not active"} on the government register.</p>
         {cancelledAllowed ? <label className="mt-2 flex items-center gap-2"><input type="checkbox" checked={confirmed.override} disabled={saving} onChange={e => setConfirmed(prev => ({ ...prev, override: e.target.checked }))} data-testid="abr-override" />Add it anyway</label>
-          : <p className="mt-1 text-amber-900" data-testid="abr-cancelled-blocked">A business with a cancelled ABN cannot be added (Business Rules).</p>}
-        {cancelledAllowed && confirmed.override ? <Field label="Reason" required hint="Kept on the business's history."><TextArea rows={2} value={confirmed.reason} disabled={saving} maxLength={500} onChange={e => setConfirmed(prev => ({ ...prev, reason: e.target.value }))} /></Field> : null}
+          : <p className="mt-1 text-amber-900" data-testid="abr-cancelled-blocked">An agency with a cancelled ABN cannot be added (Business Rules).</p>}
+        {cancelledAllowed && confirmed.override ? <Field label="Reason" required hint="Kept on the agency's history."><TextArea rows={2} value={confirmed.reason} disabled={saving} maxLength={500} onChange={e => setConfirmed(prev => ({ ...prev, reason: e.target.value }))} /></Field> : null}
         {error("override")}
       </div> : null}
       <p className="mt-3 text-xs text-foreground-600">These values prefill the Agent Application Form. Change any of them if the register is out of date; the contact can also correct them before signing.</p>
@@ -415,7 +415,7 @@ export default function AddBusinessForm({ onCreated, onUseExisting, cancel, inDi
           {abr.businessNames.length > 1 ? (
             <fieldset data-testid="abr-trading-names">
               <legend className="text-label font-medium text-foreground-800">Trading name <span className="text-red-600">*</span></legend>
-              <p className="text-xs text-foreground-500">The register lists {abr.businessNames.length} business names; choose the one this business trades as.</p>
+              <p className="text-xs text-foreground-500">The register lists {abr.businessNames.length} agency names; choose the one this agency trades as.</p>
               <div className="mt-1 space-y-1">
                 {abr.businessNames.map(n => <label key={n} className="flex items-center gap-2 text-sm"><input type="radio" name="abr-trading" disabled={saving} checked={!confirmed.otherName && confirmed.tradingName === n} onChange={() => setTrading(n, false)} />{n}</label>)}
                 <label className="flex items-center gap-2 text-sm"><input type="radio" name="abr-trading" disabled={saving} checked={confirmed.otherName} onChange={() => setTrading(confirmed.tradingName, true)} />Another name</label>
@@ -470,7 +470,7 @@ export default function AddBusinessForm({ onCreated, onUseExisting, cancel, inDi
   const branchesPanel = () => (abr || details) ? (
     <section className="mt-2 rounded-lg border border-background-200 px-3 py-2" aria-label="Branches" data-testid="add-business-branches">
       <p className="mb-2 flex items-center gap-1.5 text-sm font-semibold text-foreground-900"><i className="ri-store-2-line text-sky-700" aria-hidden="true" />Branches {branches.length ? `(${branches.length})` : ""}
-        <span className="font-normal text-xs text-foreground-500">optional; also on the business page later</span></p>
+        <span className="font-normal text-xs text-foreground-500">optional; also on the agency page later</span></p>
       <BranchList branches={branches} onChange={setBranches} disabled={saving} searchHint={mapsHint} head={office ? { ...office } : null} />
     </section>
   ) : null;
@@ -486,7 +486,7 @@ export default function AddBusinessForm({ onCreated, onUseExisting, cancel, inDi
           <span className="text-sky-900"> · {placeAddressLine(office) || office.suburb || "No address yet"}{office.phone ? ` · ${formatPhone(office.phone)}` : ""}</span></p>
         {office.mapsUri ? <a href={office.mapsUri} target="_blank" rel="noreferrer" className="text-xs text-sky-800 underline" data-testid="places-link">Open in Google Maps</a> : null}
         <button type="button" disabled={saving} className="text-xs font-semibold text-primary-700 hover:underline" onClick={() => setHeadOpen(v => !v)} aria-expanded={headEditOpen}>{headEditOpen ? "Close" : "Edit"}</button>
-        <button type="button" disabled={saving} className="text-xs font-semibold text-red-700 hover:underline" onClick={() => { setOffice(null); if (mapsOn) setMapsOpen(true); }} data-testid="places-discard">Not this business</button>
+        <button type="button" disabled={saving} className="text-xs font-semibold text-red-700 hover:underline" onClick={() => { setOffice(null); if (mapsOn) setMapsOpen(true); }} data-testid="places-discard">Not this agency</button>
         {mapsOpen || !mapsOn ? null : <button type="button" disabled={saving} className="text-xs font-semibold text-primary-700 hover:underline" onClick={() => setMapsOpen(true)} data-testid="places-search-open">Change</button>}
       </div>
       {headEditOpen ? <div className="mt-3 grid grid-cols-1 gap-4 md:grid-cols-2">
@@ -512,7 +512,7 @@ export default function AddBusinessForm({ onCreated, onUseExisting, cancel, inDi
     <form ref={formRef} onSubmit={submit} noValidate>
       {box(<>
         <div className="max-w-md">
-          <Field label="ABN" required hint={errors.registrationNumber || abnShownProblem ? undefined : `Enter the 11-digit ABN to look up the business (${abn.length} of 11 digits).`}>
+          <Field label="ABN" required hint={errors.registrationNumber || abnShownProblem ? undefined : `Enter the 11-digit ABN to look up the agency (${abn.length} of 11 digits).`}>
             {/* Digits only, at most 11, grouped 2-3-3-3 as typed; pasted spaces, dashes and letters are dropped. */}
             <div className="flex gap-2">
               <TextInput autoFocus disabled={saving} required inputMode="numeric" autoComplete="off" placeholder="12 345 678 901" value={abnInput}
@@ -523,7 +523,7 @@ export default function AddBusinessForm({ onCreated, onUseExisting, cancel, inDi
             </div>
           </Field>
           {abnShownProblem ? <p role="alert" className="mt-1 text-xs font-medium text-red-700">{abnShownProblem}</p> : error("registrationNumber")}
-          {abnInactive && details ? <p role="alert" className="mt-1 text-xs font-medium text-red-700">This ABN is {details.abnStatus || "not active"} on the government register, so the business cannot be added.</p> : null}
+          {abnInactive && details ? <p role="alert" className="mt-1 text-xs font-medium text-red-700">This ABN is {details.abnStatus || "not active"} on the government register, so the agency cannot be added.</p> : null}
         </div>
         <div className="mt-3 text-sm" aria-live="polite">
           {lookupLoading ? <p role="status" className="text-foreground-600">Looking up the ABN…</p> : null}
@@ -532,9 +532,9 @@ export default function AddBusinessForm({ onCreated, onUseExisting, cancel, inDi
             <button type="button" className="underline" onClick={() => setRetry(n => n + 1)}>Try again</button></p> : null}
           {existing ? (
             <p role="alert" className="text-red-700">
-              {existing.name || "A business"} is already added with this ABN.{" "}
+              {existing.name || "An agency"} is already added with this ABN.{" "}
               {onUseExisting
-                ? <button type="button" className="font-semibold underline" onClick={() => void pickExisting()}>Use this business</button>
+                ? <button type="button" className="font-semibold underline" onClick={() => void pickExisting()}>Use this agency</button>
                 : <Link className="underline" to={`/admin/agencies/${existing.id}`}>Open it</Link>}
             </p>
           ) : null}
@@ -546,8 +546,8 @@ export default function AddBusinessForm({ onCreated, onUseExisting, cancel, inDi
           <KeyPeopleList people={keyPeople} onChange={setKeyPeople} disabled={saving} startWith={personStart} onStarted={clearPersonStart} />
         </OmaraAgentsPanel> : null}
         {abrManual && !existing ? (
-          <section className="mt-4 rounded-lg border border-background-300 bg-background-50 p-4" aria-label="Business details typed by hand">
-            <p className="text-sm font-semibold text-foreground-900">Business details (typed by hand)</p>
+          <section className="mt-4 rounded-lg border border-background-300 bg-background-50 p-4" aria-label="Agency details typed by hand">
+            <p className="text-sm font-semibold text-foreground-900">Agency details (typed by hand)</p>
             <div className="mt-3 grid grid-cols-1 gap-4 md:grid-cols-2">
               {input("name", "Business name", "As it appears to staff and on applications.", { required: true })}
               {input("code", "Agency code", "A short unique code, for example GPE-001.", { required: true })}
@@ -558,12 +558,12 @@ export default function AddBusinessForm({ onCreated, onUseExisting, cancel, inDi
         ) : null}
 
         {mode !== "abr" && legacyReady && details ? (
-          <section className="mt-4 rounded-lg border border-green-300 bg-green-50 p-4" aria-label="Business details from ABN Lookup">
+          <section className="mt-4 rounded-lg border border-green-300 bg-green-50 p-4" aria-label="Agency details from ABN Lookup">
             <div className="flex items-start justify-between gap-3">
               <div>
                 <p className="flex items-center gap-1.5 text-sm font-semibold text-green-900">
                   <i className={editing ? "ri-edit-line" : "ri-lock-line"} aria-hidden="true" />
-                  {editing ? "Editing business details" : "Verified from ABN Lookup"}
+                  {editing ? "Editing agency details" : "Verified from ABN Lookup"}
                 </p>
                 <p className="mt-0.5 text-xs text-green-800">
                   {details.abnStatus}{details.entityType ? ` · ${details.entityType}` : ""}{details.gstStatus ? ` · GST: ${details.gstStatus}` : ""}
@@ -600,8 +600,8 @@ export default function AddBusinessForm({ onCreated, onUseExisting, cancel, inDi
       </>)}
 
       {ready ? box(<>
-          <h2 className="font-heading text-base font-semibold">Business admin agent (point of contact)</h2>
-          <p className="mt-1 text-xs text-foreground-500">ABN Lookup does not supply contact details. This person becomes the business&rsquo;s first agent, as its business admin agent. The email and mobile below are theirs and are saved on their agent record; their sign-in invitation goes to this email once the business is activated. The agent application link goes to this email and, with a mobile, also by text message (either link opens it; from the text they confirm the email with a 6-digit code).</p>
+          <h2 className="font-heading text-base font-semibold">Global Admin (point of contact)</h2>
+          <p className="mt-1 text-xs text-foreground-500">ABN Lookup does not supply contact details. This person becomes the agency&rsquo;s first consultant, as its Global Admin. The email and mobile below are theirs and are saved on their consultant record; their sign-in invitation goes to this email once the agency is activated. The agency application link goes to this email and, with a mobile, also by text message (either link opens it; from the text they confirm the email with a 6-digit code).</p>
           <div className="mt-4 grid grid-cols-1 gap-4 md:grid-cols-2">
             <div className="md:col-span-2">
               <Field label="Full name" required hint={errors.givenName || errors.primaryContact ? undefined : omaraAgents.length
@@ -617,7 +617,7 @@ export default function AddBusinessForm({ onCreated, onUseExisting, cancel, inDi
               {adminMarn ? <p className="mt-1 text-xs text-foreground-600">MARN {adminMarn}: printed on the application form.</p> : null}
             </div>
             <div>
-              <Field label="Their email" hint={errors.businessEmail ? undefined : "Their own email. Nothing is emailed when you add the business: you prepare the application next, and it goes to this email only when you press Send. The sign-in link follows after activation."} required>
+              <Field label="Their email" hint={errors.businessEmail ? undefined : "Their own email. Nothing is emailed when you add the agency: you prepare the application next, and it goes to this email only when you press Send. The sign-in link follows after activation."} required>
                 <EmailField id="add-business-email" disabled={saving} required autoComplete="email" value={form.businessEmail} aria-invalid={Boolean(errors.businessEmail)}
                   onChange={(businessEmail) => patch({ businessEmail })} kind="agent" context="admin" serverError={emailError}
                   onStatusChange={(_status, blocking) => setEmailBlocking(blocking)} />
@@ -627,7 +627,7 @@ export default function AddBusinessForm({ onCreated, onUseExisting, cancel, inDi
             <div>
               {/* The shared phone control (free text, checked and formatted on blur); it writes the E.164 value to a hidden input. */}
               {/* // rule-policy: technical phone-field PHONE-AU shared phone field: libphonenumber format and check only; whether the number is required is unchanged. */}
-              <Field label="Their mobile" required hint={errors.phone ? undefined : "Their own number, saved on their agent record. Choose the country code, then the number, for example 0412 345 678."}>
+              <Field label="Their mobile" required hint={errors.phone ? undefined : "Their own number, saved on their consultant record. Choose the country code, then the number, for example 0412 345 678."}>
                 <div onInput={(e) => { const target = e.target as HTMLInputElement; if (target.name === "poc_phone") patch({ phone: target.value }); }}>
                   {/* // rule-policy: technical phone-field PHONE-AU shared phone field: libphonenumber format and check only; whether the number is required is unchanged. */}
                   <PhoneInput key={phoneKey} id="add-business-phone" name="poc_phone" value={form.phone} required locked={saving} placeholder="0412 345 678" />
@@ -641,7 +641,7 @@ export default function AddBusinessForm({ onCreated, onUseExisting, cancel, inDi
       {errors.form ? <p role="alert" className="mt-4 text-sm font-medium text-red-700">{errors.form}</p> : null}
       <div className={`mt-5 flex items-center gap-3 ${inDialog ? "justify-end" : ""}`}>
         {inDialog ? cancel : null}
-        <Button type="submit" icon="ri-save-line" disabled={saving || lookupLoading || !ready || emailBlocking}>{saving ? "Creating…" : "Create business"}</Button>
+        <Button type="submit" icon="ri-save-line" disabled={saving || lookupLoading || !ready || emailBlocking}>{saving ? "Creating…" : "Create agency"}</Button>
         {inDialog ? null : cancel}
       </div>
       <Modal open={!!newAdmin} title="New person: their details" onClose={() => setNewAdmin(null)} footer={<div className="flex justify-end gap-2">
@@ -649,7 +649,7 @@ export default function AddBusinessForm({ onCreated, onUseExisting, cancel, inDi
         <Button type="button" icon="ri-shield-user-line" onClick={saveNewAdmin} data-testid="new-admin-save">Next<i className="ri-arrow-right-line ml-1" aria-hidden="true" /></Button>
       </div>}>
         {newAdmin ? <div className="space-y-3 text-sm">
-          <p className="text-foreground-700">Enter their full name, email and mobile. Next, you confirm them as the business&rsquo;s Admin.</p>
+          <p className="text-foreground-700">Enter their full name, email and mobile. Next, you confirm them as the agency&rsquo;s Admin.</p>
           <Field label="Full name" required><TextInput autoFocus value={newAdmin.name} maxLength={120} onChange={e => setNewAdmin({ ...newAdmin, name: e.target.value, problem: "" })} /></Field>
           <Field label="Email" required><TextInput type="email" value={newAdmin.email} maxLength={200} onChange={e => setNewAdmin({ ...newAdmin, email: e.target.value, problem: "" })} /></Field>
           <Field label="Mobile" required>
@@ -663,13 +663,13 @@ export default function AddBusinessForm({ onCreated, onUseExisting, cancel, inDi
       <Modal open={!!adminAsk} title="This person will be the Admin" onClose={() => setAdminAsk(null)} footer={<div className="flex justify-end gap-2">
         <Button type="button" variant="secondary" onClick={() => { setAdminAsk(null); window.setTimeout(() => document.getElementById("add-business-full-name")?.focus(), 0); }}>Choose someone else</Button>
         <Button type="button" variant="secondary" icon="ri-edit-line" onClick={() => { setAdminAsk(null); setNewAdmin({ name: fullName, email: form.businessEmail, phone: form.phone, problem: "" }); }}>Change details</Button>
-        <Button type="button" icon="ri-shield-user-line" onClick={confirmAdmin} data-testid="admin-confirm">{adminAsk?.then === "submit" ? "Yes, create the business" : "Yes, make them the Admin"}</Button>
+        <Button type="button" icon="ri-shield-user-line" onClick={confirmAdmin} data-testid="admin-confirm">{adminAsk?.then === "submit" ? "Yes, create the agency" : "Yes, make them the Admin"}</Button>
       </div>}>
         <div className="space-y-2 text-sm text-foreground-700">
-          <p><strong>{fullName.trim() || "This person"}</strong> will be this business&rsquo;s <strong>Admin</strong> (business admin agent and point of contact).</p>
+          <p><strong>{fullName.trim() || "This person"}</strong> will be this agency&rsquo;s <strong>Admin</strong> (business admin consultant and point of contact).</p>
           <ul className="list-disc space-y-0.5 pl-5">
             <li>They receive the agent application form when you press Send.</li>
-            <li>After the business is activated they get the sign-in invitation and can add the business&rsquo;s other agents.</li>
+            <li>After the agency is activated they get the sign-in invitation and can add the agency&rsquo;s other consultants.</li>
           </ul>
           <dl className="grid grid-cols-[5rem_1fr] gap-x-2 gap-y-1 rounded-md border border-background-200 bg-background-100 p-3 text-sm">
             <dt className="text-foreground-500">Name</dt><dd className="font-medium text-foreground-900">{fullName.trim() || "—"}</dd>

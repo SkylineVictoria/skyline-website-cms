@@ -589,10 +589,12 @@ export default function StudentsWorkspace({ refreshKey = 0, routeStudentId = "" 
                       <option value={appRow.status}>{actions.busyId === s.id ? "Saving…" : actions.statusLabel(appRow.status)}</option>
                       {appRow.status === "draft" ? <option value="__finish">Finish the Enrollment Form…</option> : null}
                       {/* // rule-policy: technical students-app-dropdown 2026-12-03 owner (STUDENTS-APP-DROPDOWN): the application status is always a drop-down (drafts too; no application offers Start an application); only the moves the status rules allow can be picked. No configurable value. */}
-                      {actions.allStatuses.filter((x) => x.value !== appRow.status).map((x) => { const ok = actions.movesFrom(appRow.status).some((a) => a.to === x.value);
-                        return <option key={x.value} value={x.value} disabled={!ok} title={ok ? "" : `Not allowed from ${actions.statusLabel(appRow.status)} by the status rules (Manage Rules), or it would go back: a status only moves forward`}>
-                          {x.label}{ok ? "" : " · not from here"}</option>; })}
+                      {/* STATUS-DROPDOWN-DRAWERS (owner 2026-12-18): only the valid next steps and Withdraw / Reject; each opens its drawer; never Active. */}
+                      {actions.movesFrom(appRow.status).map((a) => <option key={a.action} value={a.to ?? ""}>{a.tone === "danger" ? a.label : actions.statusLabel(a.to ?? "")}</option>)}
                       <option value="__inactive">Inactive (switch off student)</option></SearchableSelect>
+                    : null}
+                  {s && appRow && !actions.movesFrom(appRow.status).length && actions.statusHint(appRow.status) ? <p className="mt-0.5 text-2xs text-foreground-500" data-testid="students-status-hint">{actions.statusHint(appRow.status)}</p>
+                    : s && appRow ? null
                     : s ? /* // rule-policy: technical enrollment-form-name 2026-12-07 owner (ENROLLMENT-FORM-NAME): the application is called the Enrollment Form on the Students list; wording only, no configurable value. */ <SearchableSelect aria-label={`Enrollment Form for ${s.name || s.email}`} value="" disabled={off}
                       onChange={(ev) => { if (ev.target.value === "__start") navigate("/admin/applications/new"); }}
                       className="w-40 cursor-pointer rounded-md border border-background-300 bg-white px-2 py-1 text-xs font-semibold text-foreground-500">

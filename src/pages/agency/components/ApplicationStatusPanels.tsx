@@ -4,7 +4,7 @@ import StatusBadge from "@/components/shared/application-status/StatusBadge";
 import TakeActionMenu from "@/components/shared/application-status/TakeActionMenu";
 import { ConfirmDialog } from "@/components/shared/application-status/ActionDrawer";
 import { actionsFor, statusInfo, useApplicationStatuses } from "@/lib/applicationStatuses";
-import { acceptOffer, currentOfferLetter, offerAcceptanceLine, offerDepositState, offerLetterList, offerPaymentState, openOfferLetter, sendDepositReminder, setDepositAutoRemind, openOfferLetterFile, resubmitApplication, type AgentOption, type ApplicationDetail, type OfferLetter, type StatusHistoryRow } from "@/pages/agency/lib/portalApplications";
+import { acceptOffer, currentOfferLetter, offerAcceptanceLine, offerDepositState, offerLetterList, offerPaymentState, openOfferLetter, sendDepositReminder, setDepositAutoRemind, openOfferLetterFile, type AgentOption, type ApplicationDetail, type OfferLetter, type StatusHistoryRow } from "@/pages/agency/lib/portalApplications";
 import { formatDate } from "@/pages/agency/lib/portalData";
 import { depositReminderText, portalOfferAcceptAllowed } from "@/pages/agency/lib/admissionsRules";
 import { usePortalAuth } from "@/pages/agency/lib/portalAuthContext";
@@ -66,7 +66,7 @@ export function ApplicantStatusBanner({ application, history, onChanged }: { app
   // Accept offer here (the database checks it again). Without it the letter is still shown; it is accepted by signing it.
   const mayAccept = portalOfferAcceptAllowed(role);
   const [letter, setLetter] = useState<OfferLetter | null>(null);
-  const [confirming, setConfirming] = useState<"accept" | "resubmit" | null>(null);
+  const [confirming, setConfirming] = useState<"accept" | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   useEffect(() => {
@@ -105,8 +105,8 @@ export function ApplicantStatusBanner({ application, history, onChanged }: { app
   const run = async () => {
     setBusy(true); setError("");
     try {
-      if (confirming === "accept") await acceptOffer(application.id);
-      else await resubmitApplication(application.id);
+      // AGENCY-RESUBMIT (owner 2026-12-18): no resubmit from here; the student signs and resubmits from Review in their own portal.
+      await acceptOffer(application.id);
       setConfirming(null);
       onChanged();
     } catch (e) { setError(e instanceof Error ? e.message : "That could not be done."); }
@@ -146,16 +146,15 @@ export function ApplicantStatusBanner({ application, history, onChanged }: { app
           {/* Resubmitting checks the form first: the button opens Review, where Resubmit application is. */}
           <button type="button" onClick={() => navigate({ search: "?stage=review" })} data-testid="resubmit-application"
             className="inline-flex h-9 cursor-pointer items-center gap-1.5 rounded-lg bg-primary-500 px-3 text-sm font-medium text-background-50 hover:bg-primary-600">
-            <i className="ri-send-plane-line" aria-hidden="true" />{role === "student" ? "Review & sign" : "Review & send to student"}
+            <i className="ri-send-plane-line" aria-hidden="true" />{role === "student" ? "Review and sign" : "Send to student to review and sign"}
           </button>
         </div>
       )}
       {error ? <p className="mt-2 text-sm text-red-700" role="alert">{error}</p> : null}
       {confirming ? (
         <ConfirmDialog busy={busy} onClose={() => setConfirming(null)} onConfirm={() => void run()}
-          title={confirming === "accept" ? "Accept the offer?" : "Resubmit the application?"}
-          confirmLabel={confirming === "accept" ? "Accept offer" : "Resubmit"}
-          body={confirming === "accept" ? "This confirms the offer is accepted. The time is recorded and the institution is told." : "SLIT admissions is told the corrections are done and reviews the application again."} />
+          title="Accept the offer?" confirmLabel="Accept offer"
+          body="This confirms the offer is accepted. The time is recorded and the institution is told." />
       ) : null}
     </div>
   );

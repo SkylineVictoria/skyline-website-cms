@@ -2226,7 +2226,7 @@ export default function ApplicationWorkspace({
             // signing card says the student signs in their own account).
             ? !readOnly && canSubmitHere && !(studentSigns && inSwitchView())
               ? {
-                label: !studentSigns ? "Send to student to review & sign" : resubmitHere ? "Sign and resubmit" : "Sign and submit",
+                label: !studentSigns ? "Send to student to review and sign" : resubmitHere ? "Sign and resubmit" : "Sign and submit",
                 icon: "ri-send-plane-line",
                 onClick: () => void handleSubmit(),
                 // The rule the submit always had (nothing missing, both confirmations), plus no wrong or unread document; the same for a resubmission.

@@ -243,7 +243,7 @@ export default function ApplicationReview({
         </p>
       ) : resubmit ? (
         <p className="mt-4 text-xs text-foreground-600" data-testid="resubmit-hint">
-          Fix what was asked, then press Resubmit application: it goes back to Submitted and SLIT admissions reviews it again.
+          Fix what was asked, then send it to the student: they review, sign and resubmit it from their own portal, and SLIT admissions reviews it again.
         </p>
       ) : (
         <p className="mt-4 text-xs text-foreground-600">

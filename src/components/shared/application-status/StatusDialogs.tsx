@@ -89,7 +89,11 @@ export function ReasonDialog({ application, action, onClose, onDone }: { applica
     if (!ready) return;
     setBusy(true); setError("");
     try {
-      const result = await changeApplicationStatus(application.id, action.action, { reason_id: reasonId, ...(chosen?.other ? { reason_text: other.trim() } : {}), note: note.trim(), notify });
+      // A move without a reason of its own (an Admin's "Set to", e.g. Action required on a draft) keeps the reason in its note.
+      const reasonWords = chosen?.other ? other.trim() : chosen?.label ?? "";
+      const result = action.action.startsWith("set_")
+        ? await changeApplicationStatus(application.id, action.action, { note: [reasonWords, note.trim()].filter(Boolean).join(" — ").slice(0, 1000), notify })
+        : await changeApplicationStatus(application.id, action.action, { reason_id: reasonId, ...(chosen?.other ? { reason_text: other.trim() } : {}), note: note.trim(), notify });
       onDone(result);
     } catch (e) { setError(e instanceof Error ? e.message : "The change could not be saved."); setBusy(false); }
   };
@@ -310,5 +314,8 @@ export function StatusActionDialog({ application, action, onClose, onDone }: { a
       onSent={() => onDone({ status: "offer_issued", label: statusInfo(workflow, "offer_issued").label })} />;
   }
   if (action.kind === "coe") return <CoeVoeDrawer application={application} action={action} onClose={onClose} onDone={onDone} />;
+  // STATUS-DROPDOWN-DRAWERS (owner 2026-12-18): Action required, Withdraw and Reject open the same reason drawer as Take action; Enrol its own.
+  if (action.kind === "status" && action.requiresReason) return <ReasonDialog application={application} action={action} onClose={onClose} onDone={onDone} />;
+  if (action.kind === "enrol") return <EnrolDialog application={application} action={action} onClose={onClose} onDone={onDone} />;
   return null;
 }

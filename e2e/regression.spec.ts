@@ -1737,40 +1737,71 @@ test("status per person: agent and student see the current status and only their
   await expect(page.getByTestId("take-action")).toHaveCount(0);
 });
 
-test("Action required: the agent and staff get Resubmit application on Review (checked like Submit, the declaration confirmed again and recorded)", async ({ page }) => {
+test("AGENCY-RESUBMIT + STATUS-DROPDOWN-DRAWERS: the consultant sends an Action required to the student; every status dropdown opens the Action required drawer and offers only the next steps", async ({ page }) => {
   const agency = wfAgency("resubmit");
   const agent = await wfPortalUser("resubmit-agent", agency, "agent");
-  const id = wfApplication(agency, "action_required", `Resub${agent.local.slice(-6)} Student`, { created_by: agent.profile, assigned_agent_id: agent.profile });
+  const name = `Resub${agent.local.slice(-6)} Student`;
+  const id = wfApplication(agency, "action_required", name, { created_by: agent.profile, assigned_agent_id: agent.profile });
   await signInThroughTheForm(page, agent.email);
   await expect(page).toHaveURL(/\/agency/, { timeout: 30_000 });
+  // The consultant never gets a Resubmit button: the list, the banner and Review all send it to the student.
   await page.goto(`/agency/applications/${id}`);
   await expect(page.getByTestId("action-required-banner")).toBeVisible();
+  await expect(page.getByTestId("resubmit-application")).toHaveText(/Send to student to review and sign/);
   await page.getByTestId("resubmit-application").click();
   await expect(page).toHaveURL(/stage=review/);
-  const button = page.getByTestId("submit-application");
-  await expect(button).toHaveText(/Resubmit application/);
-  // The declaration is confirmed again (both confirmations), as on the first submission.
-  await expect(page.getByText("I confirm the student has reviewed this application")).toBeVisible();
-  // This fixture has no answers: Resubmit is held back exactly like Submit until the form is complete.
-  await expect(page.getByTestId("review-issues")).toBeVisible();
-  await expect(button).toBeDisabled();
-  await shot(page, "action-required-resubmit");
-  // The command records the declaration again with the resubmission (what the button sends once the form is complete).
+  await expect(page.getByTestId("submit-application")).toHaveText(/Send to student to review and sign/);
+  await expect(page.getByTestId("review-student-signs")).toContainText("Only the student can sign and resubmit");
+  await shot(page, "agency-resubmit-send-to-student");
+  // The database lets only the student resubmit (APPLICATION-STUDENT-SIGNS); the screen never offers the consultant that call.
   const agentClient = await signedInClient(agent.email);
-  expect((await agentClient.rpc("portal_application_resubmit", { p_application: id, p_note: "Fixed", p_consent: { method: "electronic", confirmed: true, authorised: false } })).error?.message).toMatch(/consent and authorization/);
-  expect((await agentClient.rpc("portal_application_resubmit", { p_application: id, p_note: "Fixed", p_consent: { method: "electronic", confirmed: true, authorised: true, declarationVersion: "1.0" } })).error).toBeNull();
-  expect(sql(`select status || '|' || (select count(*) from public.enrollment_application_consents c where c.application_id = a.id) from public.enrollment_applications a where a.id = '${id}'`)).toBe("submitted|1");
-  // Staff can resubmit as well: back to Action required, then the admin sees Resubmit application next to the review bar.
-  sql(`begin; select set_config('portal.status_command', '${id}', true); update public.enrollment_applications set status = 'action_required' where id = '${id}'; commit;`);
-  const admin = await createAdmin("resubmit-staff");
+  expect((await agentClient.rpc("portal_application_resubmit", { p_application: id, p_note: "Fixed", p_consent: null })).error?.message).toMatch(/Only the student can sign and resubmit/);
+  expect(sql(`select status from public.enrollment_applications where id = '${id}'`)).toBe("action_required");
+
+  // Staff: Action required waits on the student (only Withdraw / Reject, with the hint); Submitted offers Action required and Issue offer letter.
+  const admin = await createAdmin("status-drawers");
   await page.context().clearCookies();
   await page.evaluate(() => window.localStorage.clear());
   await signInThroughTheForm(page, admin.email);
   await expect(page).toHaveURL(/\/admin/);
-  await page.goto(`/admin/applications/${id}?stage=review`);
-  await expect(page.getByTestId("staff-review-bar")).toBeVisible();
-  await expect(page.getByTestId("submit-application")).toHaveText(/Resubmit application/);
-  await expect(page.getByTestId("submit-application")).toBeDisabled();
+  await page.goto(`/admin/applications/${id}`);
+  await page.getByTestId("status-select").first().click();
+  const menu = page.getByTestId("take-action-menu");
+  await expect(menu.getByTestId("status-select-hint")).toHaveText("Waiting on the student to resubmit");
+  expect(await menu.getByRole("menuitem").allInnerTexts()).toEqual([wfLabel("action_required", "withdraw"), wfLabel("action_required", "reject"), "Inactive (switch off student)"]);
+  await page.keyboard.press("Escape");
+  sql(`begin; select set_config('portal.status_command', '${id}', true); update public.enrollment_applications set status = 'submitted' where id = '${id}'; commit;`);
+  await page.goto(`/admin/applications/${id}`);
+  await page.getByTestId("status-select").first().click();
+  const items = await menu.getByRole("menuitem").allInnerTexts();
+  expect(items.slice(0, 2).sort()).toEqual([wfLabel("submitted", "action_required"), wfLabel("submitted", "issue_offer")].sort());
+  expect(items.join("|")).not.toMatch(/not from here|Active\b(?! \()/);
+  // Action required from the badge opens the reason drawer, never a direct change.
+  await menu.getByRole("menuitem", { name: wfLabel("submitted", "action_required"), exact: true }).click();
+  const drawer = page.getByTestId("reason-dialog");
+  await expect(drawer).toBeVisible();
+  expect(sql(`select status from public.enrollment_applications where id = '${id}'`)).toBe("submitted");
+  await expect(drawer.getByTestId("reason-confirm")).toBeDisabled();
+  await choose(drawer.getByTestId("reason-select"), { index: 1 });
+  await drawer.getByTestId("reason-confirm").click();
+  await expect(drawer).toHaveCount(0);
+  await expect(page.getByText(`${name} is now ${wfStatusLabel("action_required")}.`)).toBeVisible();
+  await expect.poll(() => sql(`select status from public.enrollment_applications where id = '${id}'`)).toBe("action_required");
+  await shot(page, "status-dropdown-action-required");
+
+  // The Students page Enrollment Form column: the same drawer, only the valid steps, never Active.
+  sql(`begin; select set_config('portal.status_command', '${id}', true); update public.enrollment_applications set status = 'submitted' where id = '${id}'; commit;`);
+  await page.goto("/admin/students");
+  await page.getByLabel("Search students").fill(name);
+  const select = page.getByLabel(`Enrollment Form status for ${name}`);
+  await expect(select).toBeVisible({ timeout: 30_000 });
+  await select.click();
+  const options = await page.getByRole("listbox").getByRole("option").allInnerTexts();
+  expect(options.join("|")).not.toMatch(/not from here/);
+  expect(options.map((o) => o.trim())).not.toContain(wfStatusLabel("active"));
+  await page.getByRole("listbox").getByRole("option", { name: wfStatusLabel("action_required"), exact: true }).click();
+  await expect(page.getByTestId("reason-dialog")).toBeVisible();
+  expect(sql(`select status from public.enrollment_applications where id = '${id}'`)).toBe("submitted");
 });
 
 test("Settings › Application statuses: an admin renames a status (live everywhere, audited), the automatic moves are locked, reasons per status", async ({ page }) => {

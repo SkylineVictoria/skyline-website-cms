@@ -11,6 +11,10 @@
 export type FixedRule = { topic: string; name: string; why: string; source: "law" | "system"; ref?: string; since?: string };
 
 export const FIXED_RULES: FixedRule[] = [
+  // STATUS-DROPDOWN-DRAWERS / AGENCY-RESUBMIT (owner 2026-12-18)
+  { topic: "admissions", name: "Choosing a status from a status list opens the same form as Take action", why: "Action required, Issue offer letter, Issue CoE / VoE, Withdraw and Reject each ask for their details (reason, letter, document) first; the status changes only when that form is saved.", source: "system", ref: "STATUS-DROPDOWN-DRAWERS", since: "2026-12-18" },
+  { topic: "admissions", name: "A status list offers only the next steps allowed from the current status", why: "Submitted moves to Action required or Issue offer letter; Action required waits for the student to resubmit (only Withdraw or Reject are offered); Active is never offered: a student becomes Active only by finishing induction.", source: "system", ref: "STATUS-DROPDOWN-DRAWERS", since: "2026-12-18" },
+  { topic: "admissions", name: "Only the student resubmits an application that needs action", why: "The consultant fixes what was asked and sends it to the student to review and sign; it stays Action required until the student signs and resubmits it from their own portal.", source: "system", ref: "AGENCY-RESUBMIT", since: "2026-12-18" },
   // AGENCY-BRANCHES / AGENCY-USERS / DRAFT-RESUME / WIZARD-TITLE (owner 2026-12-18)
   { topic: "admissions", name: "Every consultant belongs to one branch of their agency", why: "Each agency starts with a Head Office made from its business address; a new consultant joins the branch chosen when they are added, and existing consultants are in the Head Office.", source: "system", ref: "AGENCY-BRANCHES", since: "2026-12-18" },
   { topic: "admissions", name: "Only the agency's Global Admin or a SLIT admin can add, change or move branches", why: "Consultants see their own agency's branches but cannot change them; no agency sees another agency's branches.", source: "system", ref: "AGENCY-BRANCHES", since: "2026-12-18" },

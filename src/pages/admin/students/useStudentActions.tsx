@@ -6,8 +6,7 @@ import { useState, type ReactNode } from "react";
 import { ConfirmDialog, DangerDialog } from "@/pages/admin/components/ui";
 import { useToast } from "@/pages/admin/components/toastContext";
 import EditStudentDialog from "@/pages/admin/components/EditStudentDialog";
-import ActivateInIntakeDialog from "@/components/shared/application-status/ActivateInIntakeDialog";
-import { isDialogAction, statusInfo, statusMoves, useApplicationStatuses, type StatusAction } from "@/lib/applicationStatuses";
+import { opensDrawer, statusChoices, statusInfo, useApplicationStatuses, type StatusAction } from "@/lib/applicationStatuses";
 import { StatusActionDialog } from "@/components/shared/application-status/StatusDialogs";
 import { changeApplicationStatus } from "@/pages/agency/lib/portalApplications";
 import { deleteStudentEverything, studentDeletePreview, studentLinkLabel, studentLinks, ENROLMENT_LABEL, PORTAL_ACCESS_LABEL, sendStudentInvitation, setStudentStatus,
@@ -42,10 +41,9 @@ export function useStudentActions(onChanged: () => void) {
   // order (Manage Rules) are offered; going back to an earlier status is not.
   // rule-policy: technical status-forward-only 2026-12-07 owner (STATUS-FORWARD-ONLY): an application status moves only forward in the status order (Manage Rules sort); the allowed moves stay in the status rules; no configurable value.
   const movesFrom = (status: string) => {
-    const at = statusInfo(workflow, status).sort;
-    // rule-policy: technical status-forward-only 2026-12-07 owner (STATUS-FORWARD-ONLY): an application status moves only forward in the status order (Manage Rules sort); the allowed moves stay in the status rules; no configurable value.
-    // STATUS-DIALOGS (owner 2026-12-07): the dialog statuses come from statusMoves too (picking one opens its drawer), forward only like the rest.
-    return statusMoves(workflow, status).filter((a) => statusInfo(workflow, a.to ?? "").sort > at);
+    // STATUS-DROPDOWN-DRAWERS (owner 2026-12-18): the valid next steps and Withdraw / Reject only (statusChoices), never Active.
+    const choice = statusChoices(workflow, status);
+    return [...choice.next, ...choice.ends];
   };
   const statusLabel = (status: string) => statusInfo(workflow, status).label;
 
@@ -72,7 +70,7 @@ export function useStudentActions(onChanged: () => void) {
     // STUDENTS-APP-DROPDOWN (owner, 2026-12-03): a student with only a draft application changes that draft's status.
     const app = mainApplication(row) ?? row.applicationRows?.[0] ?? null;
     const action = app ? movesFrom(app.status).find((a) => a.to === value) : undefined;
-    if (app && action && isDialogAction(action)) setDialog({ row, application: { id: app.id, reference: app.reference, intake: app.intake }, action });
+    if (app && action && opensDrawer(action)) setDialog({ row, application: { id: app.id, reference: app.reference, intake: app.intake }, action });
     else if (app && action) setMove({ row, applicationId: app.id, action });
   };
   const runMove = async () => {
@@ -121,12 +119,10 @@ export function useStudentActions(onChanged: () => void) {
     {dialog ? <StatusActionDialog application={{ id: dialog.application.id, reference: dialog.application.reference, studentName: dialog.row.name ?? "", studentId: dialog.row.id, intake: dialog.application.intake }}
       action={dialog.action} onClose={() => setDialog(null)}
       onDone={(result) => { push(`${dialog.row.name || dialog.row.email} is now ${result.label}.`); setDialog(null); onChanged(); }} /> : null}
-    {move && move.action.to === "active" ? <ActivateInIntakeDialog application={{ id: move.applicationId, studentName: move.row.name ?? "" }} action={move.action}
-      onClose={() => setMove(null)} onDone={(result) => { push(`${move.row.name || move.row.email} is now ${result.label}.`); setMove(null); onChanged(); }} /> : null}
-    <ConfirmDialog open={Boolean(move) && move?.action.to !== "active"}
+    <ConfirmDialog open={Boolean(move)}
       title={`Change ${move?.row.name || move?.row.email || "this student"} to ${move?.action.to ? statusLabel(move.action.to) : ""}?`}
       // rule-policy: technical status-dialogs 2026-12-07 owner (STATUS-DIALOGS): statuses with a dialog open it; status keys and wording only, no configurable value.
-      message="This moves the status by hand. Offer letter issued, CoE / VoE issued and Awaiting induction open their own dialog instead."
+      message="This moves the application to the next step."
       confirmLabel={busyId ? "Saving…" : "Change status"} onConfirm={() => { if (!busyId) void runMove(); }} onCancel={() => { if (!busyId) setMove(null); }} />
     <DangerDialog open={Boolean(deleteAsk)} title={`Delete ${deleteAsk?.row.name || deleteAsk?.row.email || "this student"}?`}
       intro={`Are you sure? This deletes the student, their ${deleteAsk?.applications ?? 0} application${deleteAsk?.applications === 1 ? "" : "s"} and every application document and file below.`}
@@ -138,8 +134,6 @@ export function useStudentActions(onChanged: () => void) {
       onCancel={() => { if (!busyId) setConfirmDisable(null); }} />
   </>;
 
-  // STUDENTS-APP-STATUS-ALL (owner, 2026-12-03): every application status in order, for the list's drop-down (moves the rules allow are pickable).
-  const allStatuses = workflow.statuses.filter((s) => s.active && !s.legacy).sort((x, y) => x.sort - y.sort);
-  return { busyId, movesFrom, statusLabel, allStatuses, invite, pickStatus, edit: setEditing, askDelete, disable: setConfirmDisable,
+  return { busyId, movesFrom, statusLabel, statusHint: (status: string) => statusChoices(workflow, status).hint, invite, pickStatus, edit: setEditing, askDelete, disable: setConfirmDisable,
     enable: (row: StudentRow) => void changeStudentStatus(row, "Active"), dialogs };
 }

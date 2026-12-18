@@ -381,8 +381,11 @@ export default function ApplicationsTable({
                             variant="row"
                           />
                         ) : applicantAction ? (
-                          <Link to={paths.detail(row.id)} className="inline-flex h-8 items-center gap-1 whitespace-nowrap rounded-lg border border-background-300 px-2.5 text-xs font-medium text-foreground-800 transition-colors hover:bg-background-100">
-                            {applicantAction.kind === "submit" ? "Resume draft" : applicantAction.label}
+                          // AGENCY-RESUBMIT (owner 2026-12-18): only the student signs and resubmits; a consultant opens Review to send it to the student.
+                          // rule-policy: technical agency-resubmit 2026-12-18 owner (AGENCY-RESUBMIT): button wording per role; the database lets only the student resubmit; no configurable value.
+                          <Link to={applicantAction.kind === "resubmit" ? `${paths.detail(row.id)}?stage=review` : paths.detail(row.id)} data-testid="applicant-action" data-kind={applicantAction.kind}
+                            className="inline-flex h-8 items-center gap-1 whitespace-nowrap rounded-lg border border-background-300 px-2.5 text-xs font-medium text-foreground-800 transition-colors hover:bg-background-100">
+                            {applicantAction.kind === "submit" ? "Resume draft" : applicantAction.kind === "resubmit" ? (portal?.role === "student" ? "Review and sign" : "Send to student to review and sign") : applicantAction.label}
                           </Link>
                         ) : (
                           <span className="px-2 text-sm text-foreground-400" title="No action available for your role" data-testid="no-action">—</span>

@@ -13967,5 +13967,28 @@
       "4e6b301623b1af6d663150122aea7b4cb1d3d5dff6e0cff87553f36e0d99a257",
       "7758ddfea1df91182e9a80c296e54d21a50644e2d0e1e3acdbd8fc5dd21bfa5a"
     ]
+  },
+  {
+    "type": "technical",
+    "id": "status-dropdown-drawers-2026-12-18",
+    "reason": "STATUS-DROPDOWN-DRAWERS / AGENCY-RESUBMIT (owner 2026-12-18): which next steps a status dropdown lists and which drawer it opens, button wording per role; recorded in fixedRules.ts (STATUS-DROPDOWN-DRAWERS, AGENCY-RESUBMIT)",
+    "fingerprints": [
+      "97b73855ae98127bbd32da8dbab0f608a8370066b7e346abc96aa1bc34eecc39",
+      "2cec25cce33f7971e5e57ef77aa83ba540ae25be123f634a1b214a0135fcdfd3",
+      "504bbde3096331c95522cc24ca2d06471f7b7c16ffe3e67ef0f0414016fdedb2",
+      "fa71bc929a0689081cf2c4647452f2fbb17ed5a61a62c0c630cccd3ffd8acc0b",
+      "8f6bb81cabb1b49e3c99c26f7f18ea0da908d121e0368cb3eb82609999bf81df",
+      "6d47de9712f0e13858339dab18ed678ba907a35d68b8203492137bcfeb78d139",
+      "0edf03a1c6f77e2a2a409e464c7461ab4ef6c106000049e193c3aa42a2bb38cd",
+      "c512e8f565a39f6c857c9c06ebdf7db4df79794e617f316122bd720055ec4e50",
+      "0130d368a90cdff860ff7ce2c14c607f96bcfd44f417dcddc7a28bfbb9cb1f30",
+      "228ed139273d9a3bcc0fe234067445bd03728be51bcc22aefa4daf56376f9269",
+      "5cc8f253a6a66d04ee286ede377f39a6c2f6a7f84af15165f46e8e22d94049c1",
+      "9e4f65a9a9ab97722e880cb5f08e8af3c66d77ef5883809a61b1d0e2d93587fc",
+      "5d20c04c66eb41091c267fac6e97c5d5d612899e717eb779a75506089758a602",
+      "8c66fffdfa5d5ba7048afc0c9d5633ccc0ef10c89cf86dfcb61cec5dec9cd5e8",
+      "2131472fa16bcc816e2b15a5418bd2c5e3ac9a188f9bcd9f93fce3c6c2ccd2b8",
+      "b45c7870ab29b27e05f04913fca23220353b8a4afdd8e36b3d5753d0d710852d"
+    ]
   }
 ]

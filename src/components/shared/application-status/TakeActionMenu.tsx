@@ -9,7 +9,7 @@ import EnrolMailboxDialog from "./EnrolMailboxDialog";
 import ActivateInIntakeDialog from "./ActivateInIntakeDialog";
 import { FORM_LABEL } from "@/components/shared/application-form/Field";
 import type { ToastAction } from "@/components/shared/application-form/useToast";
-import { badgeColors, getAllowedActions, isDialogAction, moveKey, staffMayPick, statusInfo, statusMoves, useApplicationStatuses, type StatusAction } from "@/lib/applicationStatuses";
+import { badgeColors, drawerActionFor, getAllowedActions, isDialogAction, moveKey, staffMayPick, statusChoices, statusInfo, statusMoves, useApplicationStatuses, type StatusAction } from "@/lib/applicationStatuses";
 import { changeApplicationStatus, revertApplicationStatus } from "@/pages/agency/lib/portalApplications";
 import { CcAgent } from "./CcAgent";
 import { sendCc, useCcDefault } from "@/lib/ccAgent";
@@ -85,10 +85,11 @@ export default function TakeActionMenu({ application, onStatus, onDone, onResult
   // rule-policy: technical application-status-select 2026-12-15 owner (APPLICATION-STATUS-SELECT): status keys and wording only, no configurable value.
   const [inactive, setInactive] = useState(false);
   const here = statusInfo(workflow, application.status);
-  const forward = actions.filter((a) => !isManual(a) && a.tone !== "danger" && a.to && statusInfo(workflow, a.to).sort > here.sort);
-  const nextSort = Math.min(...forward.map((a) => statusInfo(workflow, a.to ?? "").sort));
-  const nextSteps = forward.filter((a) => statusInfo(workflow, a.to ?? "").sort === nextSort);
-  const withdraw = actions.find((a) => a.to === "withdrawn" && !isManual(a)) ?? actions.find((a) => a.to === "withdrawn");
+  // STATUS-DROPDOWN-DRAWERS (owner 2026-12-18): the valid next steps only (statusChoices, the one list for every dropdown), each opening its
+  // drawer; Withdraw / Reject below; nothing disabled, never Active.
+  const choices = statusChoices(workflow, application.status);
+  const nextSteps = choices.next;
+  const ends = choices.ends;
   const blockedReason = (a: StatusAction) => a.kind === "coe" && initialPayment && !initialPayment.ok ? initialPayment.reason : "";
   const canSwitchOff = workflow.ready && !here.final;
   // rule-policy: technical induction-only-path 2026-12-15 owner (INDUCTION-ONLY-PATH): status key only; the session flow is checked by the database.
@@ -150,7 +151,10 @@ export default function TakeActionMenu({ application, onStatus, onDone, onResult
 
   if (workflow.error) return <StatusConfigError compact />;
   if (!workflow.ready) return <span className="inline-block h-8 w-20 animate-pulse rounded-lg bg-background-100" aria-label="Loading actions" />;
-  if (variant === "select" && !nextSteps.length && !withdraw && !canSwitchOff && !startInduction) return <StatusBadge status={application.status} size="sm" />;
+  if (variant === "select" && !nextSteps.length && !ends.length && !startInduction && !canSwitchOff) {
+    return <span className="inline-flex items-center gap-1.5" title={choices.hint || undefined}><StatusBadge status={application.status} size="sm" />
+      {choices.hint ? <span className="whitespace-nowrap text-2xs text-foreground-500" data-testid="status-select-hint">{choices.hint}</span> : null}</span>;
+  }
   if (!actions.length && variant !== "select") {
     return statusInfo(workflow, application.status).final ? <FinalBadge />
       : <span className="cursor-default px-2 text-sm text-foreground-400" title="No action available for your role" aria-label="No action available for your role" data-testid="no-action">—</span>;
@@ -160,7 +164,11 @@ export default function TakeActionMenu({ application, onStatus, onDone, onResult
     setSheet(window.matchMedia("(max-width: 639px)").matches);
     setOpen((value) => !value);
   };
-  const choose = (action: StatusAction) => { setOpen(false); setNote(""); setError(""); if (action.kind === "resend_offer") setCcWanted(true); setActive(action); };
+  const choose = (picked: StatusAction) => {
+    // STATUS-DROPDOWN-DRAWERS: a "Change status to" pick opens the same drawer as the flow's own action to that status.
+    const action = drawerActionFor(workflow, application.status, picked);
+    setOpen(false); setNote(""); setError(""); if (action.kind === "resend_offer") setCcWanted(true); setActive(action.to === picked.to ? action : { ...action, to: picked.to });
+  };
   const close = () => { if (!busy) { setActive(null); setError(""); } };
 
   /** After a change: the badge at once, a toast, Undo when the database allows it. */
@@ -237,9 +245,10 @@ export default function TakeActionMenu({ application, onStatus, onDone, onResult
           onClick={() => { setOpen(false); navigate(`/admin/inductions?only=${encodeURIComponent(application.id)}`); }}>
           <i className="ri-qr-code-line text-base leading-none text-foreground-500" aria-hidden="true" />Start induction
         </button>) : null}
-      {(withdraw || canSwitchOff) && (nextSteps.length || startInduction) ? <div className="my-1 border-t border-background-200" /> : null}
-      {withdraw ? <button type="button" role="menuitem" onClick={() => choose(withdraw)} data-action={withdraw.action} className={`${selectItem} text-red-700`}>
-        <i className="ri-close-circle-line text-base leading-none text-red-600" aria-hidden="true" />{statusInfo(workflow, "withdrawn").label}</button> : null}
+      {!nextSteps.length && !startInduction && choices.hint ? <p className="px-3 py-1.5 text-xs text-foreground-500" data-testid="status-select-hint">{choices.hint}</p> : null}
+      {(ends.length || canSwitchOff) && (nextSteps.length || startInduction || choices.hint) ? <div className="my-1 border-t border-background-200" /> : null}
+      {ends.map((end) => <button key={end.action} type="button" role="menuitem" onClick={() => choose(end)} data-action={end.action} className={`${selectItem} text-red-700`}>
+        <i className={`${end.to === "rejected" ? "ri-forbid-line" : "ri-close-circle-line"} text-base leading-none text-red-600`} aria-hidden="true" />{end.label}</button>)}
       {canSwitchOff ? <button type="button" role="menuitem" data-action="__inactive" onClick={() => { setOpen(false); setError(""); setInactive(true); }} className={`${selectItem} text-foreground-800`}>
         <i className="ri-user-unfollow-line text-base leading-none text-foreground-500" aria-hidden="true" />Inactive (switch off student)</button> : null}
     </>

@@ -12,8 +12,7 @@ import { deleteStudentEverything, studentDeletePreview, studentLinkLabel, studen
 import EditStudentDialog from "@/pages/admin/components/EditStudentDialog";
 import { StatusBadge } from "@/pages/agency/components/PortalUI";
 import TakeActionMenu from "@/components/shared/application-status/TakeActionMenu";
-import ActivateInIntakeDialog from "@/components/shared/application-status/ActivateInIntakeDialog";
-import { isDialogAction, moveKey, statusInfo, statusMoves, useApplicationStatuses, type StatusAction } from "@/lib/applicationStatuses";
+import { moveKey, opensDrawer, statusChoices, statusInfo, useApplicationStatuses, type StatusAction } from "@/lib/applicationStatuses";
 import { StatusActionDialog } from "@/components/shared/application-status/StatusDialogs";
 import { changeApplicationStatus } from "@/pages/agency/lib/portalApplications";
 import { formatPhone } from "../../../../supabase/functions/_shared/validation/identifiers";
@@ -142,10 +141,9 @@ export default function StudentsTable({ businessId, agentId, emptyText, refreshK
   // order (Manage Rules) are offered; going back to an earlier status is not.
   // rule-policy: technical status-forward-only 2026-12-07 owner (STATUS-FORWARD-ONLY): an application status moves only forward in the status order (Manage Rules sort); the allowed moves stay in the status rules; no configurable value.
   const movesFrom = (status: string) => {
-    const at = statusInfo(workflow, status).sort;
-    // rule-policy: technical status-forward-only 2026-12-07 owner (STATUS-FORWARD-ONLY): an application status moves only forward in the status order (Manage Rules sort); the allowed moves stay in the status rules; no configurable value.
-    // STATUS-DIALOGS (owner 2026-12-07): the dialog statuses come from statusMoves too (picking one opens its drawer), forward only like the rest.
-    return statusMoves(workflow, status).filter((a) => statusInfo(workflow, a.to ?? "").sort > at);
+    // STATUS-DROPDOWN-DRAWERS (owner 2026-12-18): the valid next steps and Withdraw / Reject only (statusChoices), never Active.
+    const choice = statusChoices(workflow, status);
+    return [...choice.next, ...choice.ends];
   };
   const [dialog, setDialog] = useState<{ row: StudentRow; application: { id: string; reference: string; intake: string }; action: StatusAction } | null>(null);
   const pickStatus = (row: StudentRow, value: string) => {
@@ -153,7 +151,7 @@ export default function StudentsTable({ businessId, agentId, emptyText, refreshK
     if (value === "__enable") { void changeStudentStatus(row, "Active"); return; }
     const app = mainApplication(row);
     const action = app ? movesFrom(app.status).find((a) => a.to === value) : undefined;
-    if (app && action && isDialogAction(action)) setDialog({ row, application: { id: app.id, reference: app.reference, intake: app.intake }, action });
+    if (app && action && opensDrawer(action)) setDialog({ row, application: { id: app.id, reference: app.reference, intake: app.intake }, action });
     else if (app && action) setMove({ row, applicationId: app.id, action });
   };
   const runMove = async () => {
@@ -332,7 +330,7 @@ export default function StudentsTable({ businessId, agentId, emptyText, refreshK
                               </> : <>
                                 {app ? <option value={app.status}>{busyId === row.id ? "Saving…" : statusInfo(workflow, app.status).label}</option> : <option value="">No submitted application</option>}
                                 {/* // rule-policy: technical status-dialogs 2026-12-07 owner (STATUS-DIALOGS): statuses with a dialog open it; status keys and wording only, no configurable value. */}
-                                {moves.map((a) => <option key={moveKey(a)} value={a.to ?? ""}>{a.to === "active" ? "Active (choose intake)" : statusInfo(workflow, a.to ?? "").label}</option>)}
+                                {moves.map((a) => <option key={moveKey(a)} value={a.to ?? ""}>{a.tone === "danger" ? a.label : statusInfo(workflow, a.to ?? "").label}</option>)}
                                 <option value="__inactive">Inactive (switch off student)</option>
                               </>}
                             </SearchableSelect>
@@ -405,16 +403,11 @@ export default function StudentsTable({ businessId, agentId, emptyText, refreshK
         action={dialog.action} onClose={() => setDialog(null)}
         onDone={(result) => { push(`${dialog.row.name || dialog.row.email} is now ${result.label}.`); setDialog(null); setReload((n) => n + 1); }} /> : null}
 
-      {move && move.action.to === "active" ? (
-        <ActivateInIntakeDialog application={{ id: move.applicationId, studentName: move.row.name ?? "" }} action={move.action}
-          onClose={() => setMove(null)}
-          onDone={(result) => { push(`${move.row.name || move.row.email} is now ${result.label}.`); setMove(null); setReload((n) => n + 1); }} />
-      ) : null}
       <ConfirmDialog
-        open={Boolean(move) && move?.action.to !== "active"}
+        open={Boolean(move)}
         title={`Change ${move?.row.name || move?.row.email || "this student"} to ${move?.action.to ? statusInfo(workflow, move.action.to).label : ""}?`}
         // rule-policy: technical status-dialogs 2026-12-07 owner (STATUS-DIALOGS): statuses with a dialog open it; status keys and wording only, no configurable value.
-        message="This moves the status by hand. Offer letter issued, CoE / VoE issued and Awaiting induction open their own dialog instead."
+        message="This moves the application to the next step."
         confirmLabel={busyId ? "Saving…" : "Change status"}
         onConfirm={() => { if (!busyId) void runMove(); }}
         onCancel={() => { if (!busyId) setMove(null); }}

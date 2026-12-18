@@ -126,6 +126,45 @@ export function statusMoves(workflow: Workflow, status: string, roles: readonly 
   const manual = allowed.filter((a) => a.action.startsWith("set_") && a.to && !(a.to in STATUS_DIALOG_KIND) && staffMayPick(a.to));
   return [...dialogs, ...manual].sort((a, b) => statusInfo(workflow, a.to ?? "").sort - statusInfo(workflow, b.to ?? "").sort);
 }
+/**
+ * STATUS-DROPDOWN-DRAWERS (owner 2026-12-18): what every status dropdown offers (the application list and detail badge, the Students
+ * page Enrollment Form column). Only the valid next steps from the database's transitions (application_status_transitions), each one
+ * the action whose drawer it opens: Action required, Withdraw and Reject open the reason drawer, Issue offer letter / Issue CoE / VoE
+ * theirs. No disabled options, never Active (a student becomes Active only by finishing induction), never a status only the applicant
+ * sets (Submitted on resubmit, Offer accepted). `ends` holds Withdraw / Reject; `hint` says what the application waits for when
+ * nothing moves it forward from here.
+ */
+// rule-policy: technical status-dropdown-drawers 2026-12-18 owner (STATUS-DROPDOWN-DRAWERS): which next steps a status dropdown lists; the moves themselves stay in the status rules; no configurable value.
+export function statusChoices(workflow: Workflow, status: string, roles: readonly string[] | null = workflow.roles): { next: StatusAction[]; ends: StatusAction[]; hint: string } {
+  const allowed = getAllowedActions(workflow, status, roles).filter((a) => !a.automatic && a.to && a.to !== "active" && staffMayPick(a.to)
+    && !["submit", "resubmit", "accept_offer", "reminder", "resend_offer"].includes(a.kind));
+  const real = allowed.filter((a) => !a.action.startsWith("set_"));
+  const next = real.filter((a) => a.tone !== "danger" && a.to !== "withdrawn" && a.to !== "rejected");
+  // A draft has no staff step of its own in the flow: Action required comes from the Admin move, still through its reason drawer.
+  // rule-policy: technical status-dropdown-drawers 2026-12-18 owner (STATUS-DROPDOWN-DRAWERS): a draft may be sent back with Action required through the reason drawer; no configurable value.
+  if (status === "draft" && !next.some((a) => a.to === "action_required")) {
+    const manual = allowed.find((a) => a.action.startsWith("set_") && a.to === "action_required");
+    if (manual) next.push({ ...manual, kind: "status", requiresReason: true, label: statusInfo(workflow, "action_required").label });
+  }
+  const ends = (["withdrawn", "rejected"] as const).flatMap((to) => { const a = real.find((x) => x.to === to); return a ? [a] : []; });
+  // rule-policy: technical status-dropdown-drawers 2026-12-18 owner (STATUS-DROPDOWN-DRAWERS): the wording while an Action required waits for the student; no configurable value.
+  const hint = next.length ? "" : status === "action_required" ? "Waiting on the student to resubmit" : statusInfo(workflow, status).hint;
+  next.sort((a, b) => statusInfo(workflow, a.to ?? "").sort - statusInfo(workflow, b.to ?? "").sort);
+  return { next, ends, hint };
+}
+/**
+ * The drawer action for a status picked from Take action › Change status to: the flow's own action to that status when there is one
+ * (Action required, Withdraw and Reject then open their reason drawer, as from Take action), else the move as it is.
+ */
+export function drawerActionFor(workflow: Workflow, status: string, picked: StatusAction, roles: readonly string[] | null = workflow.roles): StatusAction {
+  if (!picked.action.startsWith("set_") || !picked.to) return picked;
+  const own = getAllowedActions(workflow, status, roles).find((a) => !a.action.startsWith("set_") && a.to === picked.to && !a.automatic);
+  if (own) return own;
+  // rule-policy: technical status-dropdown-drawers 2026-12-18 owner (STATUS-DROPDOWN-DRAWERS): a move to Action required, Withdrawn or Rejected always asks its reason; no configurable value.
+  return ["action_required", "withdrawn", "rejected"].includes(picked.to) ? { ...picked, kind: "status", requiresReason: true } : picked;
+}
+/** The action opens a drawer of its own (StatusActionDialog in StatusDialogs): never a direct change from a dropdown. */
+export const opensDrawer = (action: StatusAction) => action.kind === "offer_letter" || action.kind === "coe" || action.kind === "enrol" || (action.kind === "status" && action.requiresReason);
 /** A stable key for one status choice (two choices may share the Issue CoE / VoE action). */
 // rule-policy: technical status-dialogs 2026-12-07 owner (STATUS-DIALOGS): statuses with a dialog open it; status keys and wording only, no configurable value.
 export const moveKey = (action: StatusAction) => `${action.action}:${action.to ?? ""}`;

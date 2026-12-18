@@ -14142,7 +14142,18 @@
     "reason": "Reads a batch's fields for the Cohorts page (own_calendar dropped) / the rules register's own text; no rule enforced here.",
     "fingerprints": [
       "6ccbbf97cc360154fabe8cd6381ab498dc74320826e13fb8b1ad9d4e3e0aa131",
-      "1b78e1908c57cc55562eedf5c0a0c329d86573907bcc1c3209ddab9b561b0739"
+      "1b78e1908c57cc55562eedf5c0a0c329d86573907bcc1c3209ddab9b561b0739",
+      "8cc22de732a6b37af51a7f16e396616f61954ab1ce28ac72db6c248d1240f152",
+      "c34487944a2ed96042ba47c0cf64fc324a69903bc19f84dfd77bd25f5b9d3d0a",
+      "b8d2bac6f08d4c2c076597ccacb4ed2b712914790e9de93314ca6b4a559eb840",
+      "ae7be8c2b98b6f52e5d245fc22b5366956d68266d1e6ac96d4f827d5dc7b44a5",
+      "78fba7c20430c2f3832e87d42b04836a057c8f0c5cf53421a3ba308f088951ee",
+      "686e6b6b48a626917a8125ed93c0fb3b2febdb843c597f84a1f1d8cb39ac5321",
+      "70a116cec10d612eb3a6f36c5d2fb403dcf9a5a651ee69d8155e487519f9ec0b",
+      "10d0ea931f4a65f47b74e61d679a63fc4da40aa4e4f760ea6425926bf71036e1",
+      "24c93c4e9eacd0d2c5d5e1eb12b4e8c20feb011de0e1f04ebb68a77fed33a970",
+      "86dd951e34de695b9e8fc9f2ea01287a2c46b06efee2f83e794abebd6890efc8",
+      "667bc1290a60afeba949118e484634cd91dec38145351be909bd9f52c7311a1c"
     ]
   }
 ]

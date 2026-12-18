@@ -14155,5 +14155,22 @@
       "86dd951e34de695b9e8fc9f2ea01287a2c46b06efee2f83e794abebd6890efc8",
       "667bc1290a60afeba949118e484634cd91dec38145351be909bd9f52c7311a1c"
     ]
+  },
+  {
+    "type": "technical",
+    "id": "invoice-scholarship-summary",
+    "reason": "Invoice PDF display: whole-dollar formatting of the plan's fee box summary; no rule enforced here.",
+    "fingerprints": [
+      "f1ab6131e8a51cd7ab659dae4700635077036af660452400a4a1fe1c07bb5e71"
+    ]
+  },
+  {
+    "type": "technical",
+    "id": "mailbox-after-coe",
+    "reason": "The status control's plain-badge returns also render the student email account drawer opened by Issue CoE / VoE; layout only, the status rules stay in the database.",
+    "fingerprints": [
+      "8260285a772a95aaf1506a04961cb10c5e03e57ca7c81729bbed3996720d8bee",
+      "c4b742cde18586981f1d2e7f0f6d809a8516ab58e39b3b60aae06c5ab307102d"
+    ]
   }
 ]

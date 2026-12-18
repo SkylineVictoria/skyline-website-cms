@@ -177,12 +177,16 @@ export default function TakeActionMenu({ application, onStatus, onDone, onResult
     </span>
   );
   // rule-policy: technical status-column-layout 2026-12-18 owner (STATUS-COLUMN-LAYOUT): layout and wording only, no configurable value.
+  // MAILBOX-AFTER-COE (2026-12-18): the student email account drawer opened by Issue CoE / VoE stays open when the new status leaves no move
+  // (Awaiting induction has none since WITHDRAW-BEFORE-ACCEPT), so the plain badge below still carries it.
+  const mailboxDrawer = mailbox ? <EnrolMailboxDialog applicationId={application.id} studentId={application.studentId} studentName={application.studentName} reference={application.reference}
+    onClose={() => setMailbox(false)} /> : null;
   if (variant === "select" && !nextSteps.length && !ends.length && !startInduction) {
-    return statusCell(<span data-testid="status-badge" data-status={application.status} style={badgeColors(here.color ?? "") ?? undefined} className={`${pill} px-2`}>{here.label}</span>, cellHint);
+    return <>{statusCell(<span data-testid="status-badge" data-status={application.status} style={badgeColors(here.color ?? "") ?? undefined} className={`${pill} px-2`}>{here.label}</span>, cellHint)}{mailboxDrawer}</>;
   }
   if (!actions.length && variant !== "select") {
-    return statusInfo(workflow, application.status).final ? <FinalBadge />
-      : <span className="cursor-default px-2 text-sm text-foreground-400" title="No action available for your role" aria-label="No action available for your role" data-testid="no-action">—</span>;
+    return <>{statusInfo(workflow, application.status).final ? <FinalBadge />
+      : <span className="cursor-default px-2 text-sm text-foreground-400" title="No action available for your role" aria-label="No action available for your role" data-testid="no-action">—</span>}{mailboxDrawer}</>;
   }
 
   const toggle = () => {
@@ -350,8 +354,7 @@ export default function TakeActionMenu({ application, onStatus, onDone, onResult
       {active?.kind === "coe" ? <CoeVoeDrawer application={dialogApp} action={active} onClose={close} onDone={(result) => { changed(result); if (result.status === "awaiting_induction" || result.status === "enrolled") setMailbox(true); }} /> : null}
       {active && active.kind === "status" && active.requiresReason ? <ReasonDialog application={dialogApp} action={active} onClose={close} onDone={changed} /> : null}
       {isEnrol(active) && active ? <EnrolDialog application={dialogApp} action={active} onClose={close} onDone={(result) => { changed(result); setMailbox(true); }} /> : null}
-      {mailbox ? <EnrolMailboxDialog applicationId={application.id} studentId={application.studentId} studentName={application.studentName} reference={application.reference}
-        onClose={() => setMailbox(false)} /> : null}
+      {mailboxDrawer}
       {isActivate(active) && active ? <ActivateInIntakeDialog application={dialogApp} action={active} onClose={close} onDone={changed} /> : null}
       {/* // rule-policy: technical status-dialogs 2026-12-07 owner (STATUS-DIALOGS): statuses with a dialog open it; status keys and wording only, no configurable value. */}
       {active && !isDialogAction(active) && !(active.kind === "status" && active.requiresReason) && !isEnrol(active) && !isActivate(active) ? (

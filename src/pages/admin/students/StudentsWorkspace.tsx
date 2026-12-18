@@ -471,7 +471,7 @@ export default function StudentsWorkspace({ refreshKey = 0, routeStudentId = "" 
         <div className="overflow-x-auto"><table className="w-full min-w-[960px] text-left text-sm" aria-label="Students">
           <thead className="bg-background-100 text-[11px] text-foreground-500"><tr>
             {/* // rule-policy: technical students-list-batches 2026-12-03 owner (STUDENTS-LIST-BATCHES): Assign batch, Batch column, status drop-down, current unit, sign-in link; layout and wording only, no configurable value. */}
-            {head("student", "Student")}{head("course", "Batch")}{head("status", "Student status")}<th className="w-[12.5rem] px-3 py-2 font-semibold uppercase">Enrollment Form</th>{head("units", "Units")}<th className="px-3 py-2 font-semibold uppercase" title="CoE weeks over 20 h allowed (2 per student)">CoE exceptions</th>{head("access", "Sign-in")}<th className="w-10" />
+            {head("student", "Student")}{head("course", "Batch")}{head("status", "Student status")}<th className="px-3 py-2 font-semibold uppercase">Enrollment Form</th>{head("units", "Units")}<th className="px-3 py-2 font-semibold uppercase" title="CoE weeks over 20 h allowed (2 per student)">CoE exceptions</th>{head("access", "Sign-in")}<th className="w-10" />
           </tr></thead>
           <tbody>{!items ? <tr><td colSpan={8} className="p-4"><LoadingState variant="table" columns={8} label="Loading students" /></td></tr> : slice.map((i, n) => {
             const s = i.student, e = i.enrolment;

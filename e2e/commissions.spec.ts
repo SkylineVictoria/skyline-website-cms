@@ -351,16 +351,17 @@ test("PAYMENTS-LAYOUT: the Payments tab shows Non-tuition fees, Tuition fees (pa
 
 // COMMISSION-IN-PLANS (owner 2026-12-11): the library plan's switch, each instalment's switch on Fees & payments, the change with its reason,
 // and the plan's and the agency's history
-test("payment plans: the library plan shows Commission eligible; the CEO turns an instalment off with a reason; both histories show it", async ({ page }) => {
+test("payment plans: the library plan has no commission setting (SCOPE-END); the CEO turns an instalment off with a reason; both histories show it", async ({ page }) => {
   await signIn(page, seed.ceoEmail);
   await expect(page).toHaveURL(/\/admin/);
   await page.goto("/admin/finance/payments?view=library");
   const row = page.getByTestId("library-row").filter({ hasText: `ZZ E2E ACM library ${tag}` });
-  await expect(row.getByTestId("library-row-commission")).toHaveText("Eligible");
+  // SCOPE-END + COURSE-SETUP (owner 2026-12-18): library plans carry no commission setting; commission is switched per instalment below.
+  await expect(row).toBeVisible();
+  await expect(row.getByTestId("library-row-commission")).toHaveCount(0);
   await row.click();
-  await expect(page.getByTestId("library-commission-yes")).toHaveAttribute("aria-checked", "true");
-  await expect(page.getByTestId("library-preview-commission")).toContainText("Commission eligible: Yes");
-  await shot(page, "acm-library-commission");
+  await expect(page.getByTestId("library-commission-yes")).toHaveCount(0);
+  await shot(page, "acm-library-no-commission");
 
   const student = sql(`select student_id from public.intake_enrolments where id = '${seed.enrolment}'`);
   await page.goto(`/admin/students/${student}?tab=fees`);

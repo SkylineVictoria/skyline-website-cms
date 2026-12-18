@@ -32,6 +32,20 @@ function partiesTable(doc: InvoiceDocument): string {
     + `</tr></table>`;
 }
 
+/** $9,500 or $9,500.50: whole dollars without cents, as the plan's fee box. */
+const dollars = (cents: number) => `$${(cents / 100).toLocaleString("en-AU", { minimumFractionDigits: cents % 100 ? 2 : 0, maximumFractionDigits: 2 })}`;
+
+/**
+ * INVOICE-SCHOLARSHIP-SUMMARY (owner 2026-12-18): one summary block above the lines when the student's plan has a scholarship:
+ * "Tuition $9,500 · Scholarship −$1,500 · Total payable $8,000" (the plan's fee box). Nothing for an invoice without one.
+ */
+export function scholarshipSummaryHtml(doc: Pick<InvoiceDocument, "planSummary">): string {
+  const s = doc.planSummary;
+  if (!s || !(s.scholarshipCents > 0)) return "";
+  return `<table style="width:100%;border:0.75pt solid #808080"><tr>${cell(`Tuition ${dollars(s.tuitionCents)} · Scholarship −${dollars(s.scholarshipCents)} · <strong>Total payable ${dollars(s.totalPayableCents)}</strong>`, "background-color:#f5f8fc")}</tr></table>`
+    + p("", "margin-bottom:6pt");
+}
+
 /** The invoice body as HTML for the letter engine. Each line prints its own GST; the total GST is the sum of the lines. */
 export function invoiceHtml(doc: InvoiceDocument): string {
   const v = doc.invoice;
@@ -49,6 +63,7 @@ export function invoiceHtml(doc: InvoiceDocument): string {
     v.description ? p(esc(v.description), "margin-bottom:8pt;font-size:9.5pt") : p("", "margin-bottom:6pt"),
     partiesTable(doc),
     p("", "margin-bottom:6pt"),
+    scholarshipSummaryHtml(doc),
     `<table style="width:100%;border:0.75pt solid #808080"><tr>${head("Description", "width:60%")}${head("GST", `${right};width:20%`)}${head("Amount", `${right};width:20%`)}</tr>`
       + items.map((i) => `<tr>${cell(esc(i.description))}${cell(i.gstCents > 0 ? `${money(i.gstCents)} incl.` : "GST-free", right)}${cell(money(i.totalCents), right)}</tr>`).join("")
       + `<tr>${cell(`<strong>Total</strong> <span style="font-size:8.5pt">(${esc(gstLine)})</span>`)}${cell(gstCents > 0 ? money(gstCents) : "", right)}${cell(`<strong>${money(v.totalCents)}</strong>`, right)}</tr>`

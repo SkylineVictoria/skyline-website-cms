@@ -1323,7 +1323,8 @@ const openIssueOffer = async (page: import("@playwright/test").Page, id: string)
 };
 /** What the list offers for a status, from the transitions table (primary icon button; the "⋯" menu: the rest, Reject / Withdraw last). */
 const wfMenu = (status: string) => {
-  const rows = sql(`select label || chr(9) || is_primary::text from public.application_status_transitions where from_status = '${status}' and is_active and not is_automatic order by (tone = 'danger'), sort, action_key`)
+  // WITHDRAW-BEFORE-ACCEPT (owner 2026-12-18): only the moves an Admin may make (Withdraw is the agency's or the student's).
+  const rows = sql(`select label || chr(9) || is_primary::text from public.application_status_transitions where from_status = '${status}' and is_active and not is_automatic and 'Admin' = any(allowed_roles) order by (tone = 'danger'), sort, action_key`)
     .split("\n").filter(Boolean).map((line) => line.split("\t"));
   return { primary: rows.find((r) => r[1] === "true")?.[0] ?? null, menu: rows.filter((r) => r[1] !== "true").map((r) => r[0]) };
 };
@@ -1376,6 +1377,8 @@ test("status workflow: the list opens an application from its name; Take action 
     // STATUS-DIALOGS (owner 2026-12-07): the workflow moves first, then the Admin's "Change status to" list by status name (never Offer accepted, which
     // only the student or agent sets, nor Active, which only the Qualification / finished induction sets)
     const moves = expected.menu.filter((label) => !label.startsWith("Set to "));
+    // WITHDRAW-BEFORE-ACCEPT: a status with no Admin move left (Awaiting induction: Withdraw was its last) shows no menu at all
+    if (!expected.menu.length) { await expect(row(names[status]).getByTestId("take-action")).toHaveCount(0); continue; }
     const items = await menuOf(names[status]);
     expect(items.slice(0, moves.length), status).toEqual(moves);
     expect(items.slice(moves.length), status).not.toContain(wfStatusLabel("offer_accepted"));
@@ -1426,7 +1429,7 @@ test("status flow: Submitted → Issue offer letter → accepted → Issue CoE /
   const tag = agent.local.slice(-6);
   const name = `Flow${tag} Student`;
   const id = wfApplication(agency, "submitted", name, { created_by: agent.profile, assigned_agent_id: agent.profile, data: `{"values":{"first_name":"Flow${tag}","last_name":"Student"}}` });
-  const other = wfApplication(agency, "submitted", `Flow${tag} Other`);
+  wfApplication(agency, "submitted", `Flow${tag} Other`);
   // TEST student (TEST-USI-PLACEMENT): Issue CoE / VoE places them without a Registry-verified USI (the USI test environment is not configured in the lab)
   sql(`set session_replication_role = replica; update public.enrollment_students set is_test = true where id = (select student_id from public.enrollment_applications where id = '${id}'); set session_replication_role = origin;`);
   // INDUCTION-NO-QUALIFICATION (owner 2026-12-17): issuing the CoE makes the Qualification or fails, so the student has a course, an intake and
@@ -1501,23 +1504,19 @@ test("status flow: Submitted → Issue offer letter → accepted → Issue CoE /
   expect(sql(`select (h.payload->>'enrolment_date') = d.issue_date::text from public.enrollment_application_status_history h join public.enrollment_coe_documents d on d.application_id = h.application_id
     where h.application_id = '${id}' and h.new_status = 'awaiting_induction'`)).toBe("t");
   await expect(row(name).getByTestId("primary-action")).toHaveCount(0);
-  await row(name).getByTestId("take-action").click();
-  expect((await page.getByTestId("take-action-menu").getByRole("menuitem").allInnerTexts()).map((t) => t.trim())).toEqual(wfMenu("awaiting_induction").menu);
-  await page.keyboard.press("Escape");
+  if (wfMenu("awaiting_induction").menu.length) {
+    await row(name).getByTestId("take-action").click();
+    expect((await page.getByTestId("take-action-menu").getByRole("menuitem").allInnerTexts()).map((t) => t.trim())).toEqual(wfMenu("awaiting_induction").menu);
+    await page.keyboard.press("Escape");
+  } else await expect(row(name).getByTestId("take-action")).toHaveCount(0); // WITHDRAW-BEFORE-ACCEPT: no Admin move left
   await shot(page, "status-flow-enrolled");
 
-  // 5. Withdraw another application with a reason, without notifying: Final, no email queued.
+  // 5. WITHDRAW-BEFORE-ACCEPT (owner 2026-12-18): Withdraw is the agency's or the student's, up to Offer issued; the staff menu of a submitted
+  // application has no Withdraw, and the database refuses a staff withdraw.
   await row(`Flow${tag} Other`).getByTestId("take-action").click();
-  await page.getByTestId("take-action-menu").getByRole("menuitem", { name: wfLabel("submitted", "withdraw"), exact: true }).click();
-  const reason = page.getByTestId("reason-dialog");
-  await expect(reason.getByTestId("reason-confirm")).toBeDisabled();
-  await choose(reason.getByTestId("reason-select"), { label: "Student request" });
-  await reason.getByTestId("dialog-notify").uncheck();
-  await reason.getByTestId("reason-confirm").click();
-  await expect(row(`Flow${tag} Other`).getByTestId("status-badge")).toHaveText(wfStatusLabel("withdrawn"));
-  // Withdrawn is a final status (an Admin still sees the "Set to" moves in the row menu, so the row shows no Final marker for them)
+  await expect(page.getByTestId("take-action-menu").getByRole("menuitem", { name: wfLabel("submitted", "withdraw"), exact: true })).toHaveCount(0);
+  await page.keyboard.press("Escape");
   expect(sql(`select is_final::text from public.application_statuses where value = 'withdrawn'`)).toBe("true");
-  expect(sql(`select h.reason || '|' || (select count(*) from public.admission_event_outbox o where o.application_id = h.application_id and o.event <> 'application_submitted') from public.enrollment_application_status_history h where h.application_id = '${other}' and h.new_status = 'withdrawn'`)).toBe("Student request|0");
 });
 
 // STATUS-PER-PERSON (owner 2026-11-27): each person sees the current status and only the actions their role may take.

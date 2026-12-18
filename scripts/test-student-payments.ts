@@ -150,3 +150,24 @@ test("SCHOLARSHIPS: default template variables, letter PDF, email attachment", a
   assert.deepEqual(out.attachments?.map((a) => [a.name, a.contentType]), [["Scholarship letter - SK1 - ZZ Merit.pdf", "application/pdf"]]);
   await assert.rejects(() => d.composeBody(port(null), claimed), d.AttachmentUnavailableError, "no letter: the email waits");
 });
+
+test("INVOICE-SCHOLARSHIP-SUMMARY: one summary block above the lines only when the plan has a scholarship; the PDF prints it", async () => {
+  const inv = await load.import<typeof import("../src/lib/invoicePdf.ts")>("../src/lib/invoicePdf.ts");
+  const doc = {
+    invoice: { id: "i1", number: "SLIT-INV-000099", date: "2026-12-18", dueDate: "2027-01-18", totalCents: 50000, paidCents: 0, balanceCents: 50000, isVoid: false,
+      description: null, courseCode: "ZZ1", courseTitle: "ZZ Course", gstCents: 0, status: "unpaid", items: [{ description: "Instalment 7", totalCents: 50000, gstCents: 0, waived: false }], allocations: [] },
+    student: { name: "ZZ Student", number: "SK0", email: null, address: null }, qualification: null, instalment: { kind: "instalment", planName: "ZZ plan", status: "unpaid" },
+    bank: { accountName: "", bsb: "", accountNumber: "" }, payLink: null, headerHtml: "", letterValues: {},
+  } as unknown as import("../src/lib/studentPayments.ts").InvoiceDocument;
+  const withScholarship = { ...doc, planSummary: { tuitionCents: 950000, scholarshipCents: 150000, totalPayableCents: 800000 } };
+  const html = inv.invoiceHtml(withScholarship);
+  assert.match(html, /Tuition \$9,500 · Scholarship −\$1,500 · <strong>Total payable \$8,000<\/strong>/);
+  assert.ok(html.indexOf("Tuition $9,500") < html.indexOf("Instalment 7"), "the block sits above the instalment lines");
+  assert.equal(inv.scholarshipSummaryHtml({ planSummary: { tuitionCents: 950050, scholarshipCents: 150000, totalPayableCents: 800050 } }).includes("$9,500.50"), true, "cents only when there are some");
+  assert.equal(inv.invoiceHtml(doc).includes("Tuition $"), false, "no block without a scholarship");
+  assert.equal(inv.invoiceHtml({ ...doc, planSummary: null }), inv.invoiceHtml(doc), "an invoice without a scholarship prints exactly as before");
+  const { buildDocumentPdf } = await load.import<typeof import("../supabase/functions/_shared/document-pdf.ts")>("../supabase/functions/_shared/document-pdf.ts");
+  const made = await buildDocumentPdf({ title: "Invoice", header: null, headerLater: null, body: html, footer: null, values: {}, brackets: false, images: {} } as never) as { bytes: Uint8Array; unsupported?: string };
+  assert.ok(!made.unsupported, `the PDF font prints the block (${made.unsupported ?? ""})`);
+  assert.equal(new TextDecoder().decode(made.bytes.slice(0, 5)), "%PDF-");
+});

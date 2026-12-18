@@ -275,6 +275,8 @@ export interface InvoiceDocument {
   qualification: { type: string | null; coeNumber: string | null; voeNumber: string | null; startDate: string | null; endDate: string | null } | null;
   instalment: { kind: string; planName: string; status: string } | null;
   bank: BankDetails; payLink: string | null; headerHtml: string; letterValues: Record<string, LetterValue>;
+  /** INVOICE-SCHOLARSHIP-SUMMARY: the plan's fee box, only for an instalment invoice whose plan has a scholarship (else null). */
+  planSummary?: { tuitionCents: number; scholarshipCents: number; totalPayableCents: number } | null;
 }
 export const invoiceDocument = (invoiceId: string) => call<InvoiceDocument>("student_invoice_document", { p_invoice: invoiceId });
 export interface ReceiptDocument {

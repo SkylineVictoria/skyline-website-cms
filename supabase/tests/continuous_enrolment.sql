@@ -566,6 +566,13 @@ begin
  v_res := v_res || pg_temp.pu_r('1 of 3 PreReq units finished: only the 2 still to do are placed in the PreReq (the run starts at the first of them)',
   (select string_agg(a.unit_id, ',' order by a.unit_id) from public.batch_allocations a join public.intake_batch_units u on u.id = a.batch_id where a.enrolment_id = eb and u.batch_id = pp and a.allocation_status = 'active') = 'zz-ce-pu-p2,zz-ce-pu-p3'
   and (select outcome_code from public.lms_unit_students where student_id = sb and unit_id = 'zz-ce-pu-p') = '51', s::text);
+ -- PLACE-WITHOUT-ENGINE (owner 2026-12-18): Place student closes the student's open scheduling items (the engine does not place them later)
+ insert into public.scheduling_exceptions(enrolment_id, unit_id, kind, detail, tenant_id)
+  select eb, 'zz-ce-pu-3', 'no_regular_batch', '{}'::jsonb, x.tenant_id from public.intake_enrolments x where x.id = eb;
+ s := public.student_place(eb, (o->0->>'date')::date, rp, null, null, 'PU again', '{}'::jsonb);
+ v_res := v_res || pg_temp.pu_r('PLACE-WITHOUT-ENGINE: placing the student closes their open scheduling items (resolved, with who and when)',
+  not exists (select 1 from public.scheduling_exceptions x where x.enrolment_id = eb and x.status = 'open')
+  and exists (select 1 from public.scheduling_exceptions x where x.enrolment_id = eb and x.status = 'resolved' and x.resolved_by is not null and x.resolved_at is not null), s::text);
  -- C: two Regular units finished -> not placed, not on the timeline
  s := public.prior_units_save(sc, cP, (select jsonb_agg(jsonb_build_object('unitId', u, 'outcome', '60', 'start', v_today - 90, 'end', v_today - 10, 'evidencePath', 'zz-ce-pu-1/outcome-evidence/' || sc || '/soa.pdf')) from unnest(array['zz-ce-pu-1','zz-ce-pu-2']) u));
  o := public.student_start_options(cP, 'coe', null, rp, sc);
@@ -5248,6 +5255,13 @@ begin
   t || ' / ' || coalesce((select string_agg(b.code, ',') from public.intake_batches b where b.intake_id = ii), 'no batch'));
  perform pg_temp.chk('induction-no-auto-batch', 'INDUCTION-NO-AUTO-BATCH: the switch does not outlast the induction (a later status change places as before)',
   coalesce(current_setting('lms.no_default_batch', true), '') = '', current_setting('lms.no_default_batch', true));
+ -- PLACE-WITHOUT-ENGINE (owner 2026-12-18): while Place student runs (lms.placing) the scheduling engine does nothing; outside it runs as before
+ n := (select count(*) from public.scheduling_exceptions x where x.enrolment_id = e) + (select count(*) from public.batch_allocations a where a.enrolment_id = e);
+ perform set_config('lms.placing', 'on', true);
+ perform public.scheduling_run_safe(e, 'ce suite');
+ perform set_config('lms.placing', '', true);
+ perform pg_temp.chk('induction-no-auto-batch', 'PLACE-WITHOUT-ENGINE: inside Place student the scheduling engine writes nothing (no items, no places)',
+  n = (select count(*) from public.scheduling_exceptions x where x.enrolment_id = e) + (select count(*) from public.batch_allocations a where a.enrolment_id = e), n::text);
 end $ina$;
 select set_config('lms.prereq_sync_later', '', true);
 

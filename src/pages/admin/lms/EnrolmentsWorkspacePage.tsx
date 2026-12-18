@@ -979,7 +979,7 @@ function EnrolmentCalendar({ enrolmentId, cal, status, qualification, extra, onS
   // master calendar's next cycle of the unit after the batch the student is in (else from today); a unit the deferral takes away keeps
   // Start return, every other unit can move to the next batch running it (the first batch after its current end).
   // rule-policy: technical next-cycle-move 2026-12-04 owner (NEXT-CYCLE-MOVE): next run from the master calendar after the current batch, move there, Start return only for the deferred units; no configurable value.
-  const [master, setMaster] = useState<Record<string, { start: string; end: string; cycle: number | null }[]>>({});
+  const [master, setMaster] = useState<Record<string, { start: string; end: string; cycle: number | null; pre?: boolean }[]>>({});
   // the prerequisite units (PreReq master calendar): their row picks the cycle from a drop-down, the course starts with them
   const courseId = qualification?.courseId;
   useEffect(() => {
@@ -995,8 +995,8 @@ function EnrolmentCalendar({ enrolmentId, cal, status, qualification, extra, onS
       const m: Record<string, { start: string; end: string; cycle: number | null }[]> = {};
       for (const r of (main.data ?? []) as { unit_id: string; start_date: string; end_date: string; cycle: number | null }[]) (m[r.unit_id] ??= []).push({ start: r.start_date, end: r.end_date, cycle: r.cycle });
       const preRows = ((pre.data as Record<string, { rows?: { cycle: number; unitId: string; startDate: string; endDate: string }[] } | undefined> | null)?.[cal.calendar]?.rows) ?? [];
-      const preM: Record<string, { start: string; end: string; cycle: number | null }[]> = {};
-      for (const r of preRows) (preM[r.unitId] ??= []).push({ start: r.startDate, end: r.endDate, cycle: r.cycle });
+      const preM: Record<string, { start: string; end: string; cycle: number | null; pre?: boolean }[]> = {};
+      for (const r of preRows) (preM[r.unitId] ??= []).push({ start: r.startDate, end: r.endDate, cycle: r.cycle, pre: true });
       for (const [unitId, list] of Object.entries(preM)) if (!m[unitId]) m[unitId] = list.sort((a, b) => a.start.localeCompare(b.start));
       setMaster(m);
     });
@@ -1070,6 +1070,10 @@ function EnrolmentCalendar({ enrolmentId, cal, status, qualification, extra, onS
   const ended = !!status && ["withdrawn", "cancelled", "completed", "transferred"].includes(status);
   const back = openPause?.until ?? today;
   const next = ended ? undefined : remaining.find((u) => u.state === "placed" && (u.end ?? "") >= back && !(missOf(u.unitId)?.gap === "full"));
+  // MISSING-SHOWS-MASTER: the unit's next run, from the database (nextStart / nextEnd) or, for a PreReq unit, the PreReq calendar (from today)
+  const masterNext = (u: FullCalendar["units"][number]): { start: string; end: string | null; pre: boolean } | null => u.nextStart
+    ? { start: u.nextStart, end: u.nextEnd, pre: false }
+    : (() => { const r = (master[u.unitId] ?? []).find((x) => x.start >= today); return r ? { start: r.start, end: r.end, pre: !!r.pre } : null; })();
   const stage = (u: FullCalendar["units"][number]) => u.state === "missing" ? { t: "Missing: no class", c: "bg-red-100 text-red-800" }
     : ended ? { t: `Not attending (${status})`, c: "bg-background-200 text-foreground-700" }
     : missOf(u.unitId) ? { t: missOf(u.unitId)!.gap === "full" ? `Missed fully · ${hrs(missOf(u.unitId)!.missedHours)}` : `Missed ${missOf(u.unitId)!.missedClasses} classes · ${hrs(missOf(u.unitId)!.missedHours)}`, c: "bg-red-100 text-red-800" }
@@ -1179,7 +1183,15 @@ function EnrolmentCalendar({ enrolmentId, cal, status, qualification, extra, onS
           : u.state === "placed" ? <>{fmtD(u.start)} – {fmtD(u.end)}{ro ? null : <InheritSign sign={unitSigns[u.unitId]} />}<div className="text-foreground-500">{u.batch}</div>
             {/* UNIT-CYCLE-LABEL (owner, 2026-12-04: "show 1st and 2nd cycle"): which run of the master calendar (or PreReq calendar) this placement is */}
             {/* // rule-policy: technical unit-cycle-label 2026-12-04 owner (UNIT-CYCLE-LABEL): the master calendar cycle a placement belongs to, shown only; no configurable value. */}
-            {(() => { const cy = master[u.unitId]?.find((r) => r.start === u.start)?.cycle; return cy ? <span className={`mt-0.5 inline-block rounded px-1.5 text-[10px] font-semibold uppercase ${cy === 1 ? "bg-primary-100 text-primary-800" : "bg-violet-100 text-violet-900"}`} data-testid="unit-cycle">{ordinal(cy)} cycle</span> : null; })()}</> : "—"}
+            {(() => { const cy = master[u.unitId]?.find((r) => r.start === u.start)?.cycle; return cy ? <span className={`mt-0.5 inline-block rounded px-1.5 text-[10px] font-semibold uppercase ${cy === 1 ? "bg-primary-100 text-primary-800" : "bg-violet-100 text-violet-900"}`} data-testid="unit-cycle">{ordinal(cy)} cycle</span> : null; })()}</>
+          // MISSING-SHOWS-MASTER (owner 2026-12-18: "not showing dates from master ... i dont see anything as inheritence name"): a unit with no
+          // class shows the master calendar's next run of it, signed Inherited · Master calendar; placing the student in a batch books the class
+          // rule-policy: technical missing-shows-master 2026-12-18 owner (MISSING-SHOWS-MASTER): the master calendar's next run, shown only; no configurable value.
+          : u.state === "missing" && masterNext(u) ? (() => { const mn = masterNext(u)!; return <span data-testid="unit-master-dates">{fmtD(mn.start)} – {fmtD(mn.end)}{ro ? null
+              : <InheritSign sign={sign("inherited", mn.pre ? "PreReq calendar" : "Master calendar", mn.pre
+                ? "No class yet: the PreReq calendar's next run of this unit. Placing the student in a PreReq batch books the class."
+                : "No class yet: the master calendar's next run of this unit. Placing the student in a batch books the class.")} />}
+            <div className="text-foreground-500">{(cal.calendar ?? "coe").toUpperCase()} {mn.pre ? "PreReq calendar" : "master calendar"}</div></span>; })() : "—"}
           <ExtensionLine rows={extensionRows} unitId={u.unitId} unitEnd={u.end ?? u.nextEnd} />
           {/* CURRENT-DATES-ONLY (owner, 2026-12-07: "remove it, only display current assigned dates"): no Next cycle column and no Change… on the
               unit rows; a unit a deferral takes away keeps Start return here. */}

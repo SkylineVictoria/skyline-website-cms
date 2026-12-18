@@ -278,13 +278,17 @@ Deno.serve(async (req) => {
         if (!nameCheck.ok) return json({ error: nameCheck.error }, 400);
         // For an agency admin the database ignores any agencyId other than their own membership's agency.
         // A student invitation (role student, studentId) takes the email and name from the student record.
-        const { data, error } = await admin.rpc("portal_invitation_create", {
+        // AGENCY-BRANCHES (owner 2026-12-18): Add User names the branch the new user joins; the database checks it is an active branch
+        // of the same agency and keeps nothing when it is not.
+        const branchId = optionalText("branchId");
+        const { data, error } = await admin.rpc(branchId ? "portal_invitation_create_in_branch" : "portal_invitation_create", {
           p_actor: caller.id,
           p_agency: optionalText("agencyId"),
           p_email: emailCheck.value,
           p_name: nameCheck.value,
           p_role: String(parsed.role ?? "agent"),
           p_student: optionalText("studentId"),
+          ...(branchId ? { p_branch: branchId } : {}),
         });
         if (error) return rpcFailure(error);
         return respondDelivered(data);

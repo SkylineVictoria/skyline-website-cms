@@ -7,7 +7,7 @@ do $hosted_guard$ begin if (select system_identifier from pg_control_system()) =
 -- denial, the CEO's cross-agency reassignment (RTO Manager then CEO) and the client clarifications of 10 Dec (Q2 recovery authority,
 -- Q3 cycles and invoice terms, Q4 AUD, Q10 Standard 4 previous-study rule with its own UAT cases). Fixtures only; rolled back.
 -- Run: node scripts/lab/staff-lab.mjs sql
-select plan(369);
+select plan(378);
 
 create temp table t(k text primary key, v text);
 grant all on t to public;
@@ -1332,5 +1332,27 @@ select is(public.payment_payout_record('c8c00000-0000-0000-0000-000000000001', '
 select pg_temp.as_user(pg_temp.v('u_acct'));
 select matches(pg_temp.probe($$select public.payment_payout_record('c8c00000-0000-0000-0000-000000000001', 'po_zzpayout04', current_date, '[]')$$), '^refused', 'COMMISSION-RUNS only the payments service records payouts');
 select pg_temp.as_postgres();
+-- AGENCY-BRANCHES (owner 2026-12-18): every agency has one Head Office; every consultant one branch of their own agency; branches are
+-- managed by a SLIT admin or the agency's Global Admin; a branch with consultants, and the Head Office, cannot be switched off.
+select pg_temp.as_postgres();
+select is((select count(*)::int from public.agencies a where (select count(*) from public.agency_branches b where b.agency_id = a.id and b.is_head_office) = 1),
+  (select count(*)::int from public.agencies), 'AGENCY-BRANCHES every agency has exactly one Head Office');
+select is((select count(*)::int from public.agents a join public.agency_branches b on b.id = a.branch_id where a.business_id is not null and b.agency_id = a.business_id),
+  (select count(*)::int from public.agents where business_id is not null), 'AGENCY-BRANCHES every consultant belongs to a branch of their own agency');
+select throws_ok($$update public.agents set branch_id = (select id from public.agency_branches where agency_id = 'c8a00000-0000-0000-0000-000000000002' and is_head_office)
+  where id = 'c9b00000-0000-0000-0000-000000000009'$$, '23514', 'This branch belongs to another agency.', 'AGENCY-BRANCHES a consultant cannot be put in another agency''s branch');
+select pg_temp.as_user(pg_temp.v('u_editor'));
+select throws_ok($$select public.agency_branch_save(null, 'c8a00000-0000-0000-0000-000000000009', '{"name": "ZZ North"}')$$, '42501', null,
+  'AGENCY-BRANCHES only a SLIT admin or the agency''s Global Admin manages its branches');
+select pg_temp.as_user(pg_temp.v('u_admin'));
+select ok(public.agency_branch_save(null, 'c8a00000-0000-0000-0000-000000000009', '{"name": "ZZ North", "email": "north@example.test"}') is not null, 'AGENCY-BRANCHES a SLIT admin adds a branch');
+select lives_ok($$select public.agent_branch_set('c9b00000-0000-0000-0000-000000000009', (select id from public.agency_branches where name = 'ZZ North'))$$, 'AGENCY-BRANCHES a SLIT admin moves a consultant to the new branch');
+select throws_ok($$select public.agency_branch_save((select id from public.agency_branches where name = 'ZZ North'), null, '{"name": "ZZ North", "isActive": false}')$$, '23514',
+  'Move this branch''s consultants to another branch first.', 'AGENCY-BRANCHES a branch with consultants cannot be switched off');
+select throws_ok($$select public.agency_branch_save((select id from public.agency_branches where agency_id = 'c8a00000-0000-0000-0000-000000000009' and is_head_office), null, '{"name": "Head Office", "isActive": false}')$$, '23514',
+  'The Head Office cannot be switched off.', 'AGENCY-BRANCHES the Head Office cannot be switched off');
+select pg_temp.as_postgres();
+insert into public.agencies(id, name, code, registration_number) values ('c8a00000-0000-0000-0000-0000000000e7', 'ZZ Branch Agency', 'ZZBR', 'BREG-00E7');
+select is((select name from public.agency_branches where agency_id = 'c8a00000-0000-0000-0000-0000000000e7' and is_head_office), 'Head Office', 'AGENCY-BRANCHES a new agency gets its Head Office');
 select * from finish();
 rollback;

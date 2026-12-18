@@ -947,7 +947,7 @@ select is(coalesce(public.admin_agency_directory('Directory Fixture Alpha')->'ro
 -- on it was retired by 20261104090000 (one business, agent and student chain), where the code and the ABN are the unique facts.
 select is(public.agency_directory_key(' DIRECTORY   FIXTURE ALPHA ',' Australia '), public.agency_directory_key('Directory Fixture Alpha','Australia'), 'the directory key folds case and spacing');
 select is((select count(*)::int from public.admin_menu_items where id in ('agent_users','agency_directory')),0,'retired admin links hidden');
-select is((select coalesce(route,'(group)') || '|' || (select route from public.admin_menu_items where id='agency_businesses') from public.admin_menu_items where id='agencies'),'(group)|/admin/businesses','Master Data is a menu group (20261109153953); Businesses is the direct destination');
+select is((select coalesce(route,'(group)') || '|' || (select route from public.admin_menu_items where id='agency_businesses') from public.admin_menu_items where id='agencies'),'(group)|/admin/agencies','Master Data is a menu group (20261109153953); Agencies (was Businesses, AGENCY-RENAME 20261218231000) is the direct destination');
 set local request.headers='{"x-tenant-domain":"unknown-directory-fixture.invalid"}';
 select throws_ok($$select public.admin_agency_directory()$$,'42501',null,'unknown tenant cannot query the directory');
 set local request.headers='{}';

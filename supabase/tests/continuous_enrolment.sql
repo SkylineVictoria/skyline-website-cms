@@ -456,7 +456,7 @@ end $bd$;
 create function pg_temp.pu_r(p_name text, p_ok boolean, p_detail text default null) returns jsonb language sql as $$ select jsonb_build_array(jsonb_build_object('name', p_name, 'ok', coalesce(p_ok, false), 'detail', p_detail)) $$;
 do $pu$
 declare
- v_today date := public.course_intake_today(); cP text := 'zz-ce-pu'; v_r3b uuid;
+ v_today date := public.course_intake_today(); cP text := 'zz-ce-pu'; v_r3b uuid; se uuid; ee uuid;
  v_ag uuid; v_loc uuid; v_r1 uuid; v_r2 uuid; tr1 uuid; ip uuid; gp uuid; rp uuid; pp uuid; r2 uuid; t1 date; t2 date; t3 date;
  sa uuid; ea uuid; sb uuid; eb uuid; sc uuid; ec uuid; sd uuid; v_oi uuid; v_pf text; v_app2 uuid; o jsonb; s jsonb; t text; v_app uuid; v_int uuid; v_ctx text;
  v_res jsonb := '[]'::jsonb; -- the checks, kept while the scenario's data is undone at the end
@@ -610,6 +610,53 @@ begin
  set local session_replication_role = replica;
  insert into public.lms_unit_students(intake_id, unit_id, student_id, course_id, outcome_code, actual_start_date, actual_end_date) values (v_oi, 'zz-ce-pu-o3', sd, 'zz-ce-pu-o', '20', v_today - 150, v_today - 100);
  set local session_replication_role = origin;
+ -- UNIT-STATUS-NO-CLASS (owner 2026-12-18): a student enrolled without a class has no unit rows; the Qualification still offers the status drop-down
+ se := pg_temp.mk_student(v_ag, 'ZZ PU E');
+ insert into public.course_default_rooms(course_id, room_id) values ('zz-ce-pu-o', v_r1) on conflict do nothing;
+ insert into public.intake_enrolments(student_id, intake_id, course_id, status, enrolment_type, study_reason_code, planned_start_date, enrolled_on)
+  values (se, v_oi, 'zz-ce-pu-o', 'active', 'CoE', '01', v_today, v_today) returning id into ee;
+ o := public.enrolment_unit_status(ee);
+ v_res := v_res || pg_temp.pu_r('no class yet: every unit has the enrolment''s intake (the status drop-down shows) and no unit row',
+  (o->'zz-ce-pu-o3'->>'intakeId')::uuid = v_oi and (o->'zz-ce-pu-o3'->>'unitRow')::boolean = false
+  and not exists (select 1 from public.lms_unit_students where student_id = se), (o->'zz-ce-pu-o3')::text);
+ begin perform public.avetmiss_unit_results_save(jsonb_build_array(jsonb_build_object('intakeId', v_oi, 'unitId', 'zz-ce-pu-o3', 'studentId', se, 'outcome', '60',
+   'actualStart', v_today - 30, 'actualEnd', v_today - 1))); t := 'saved';
+ exception when others then t := sqlstate || ' ' || sqlerrm; end;
+ v_res := v_res || pg_temp.pu_r('no class yet: Credit transfer without a proof file is refused and leaves no unit row',
+  t like '23514 Add the proof file for ZZPU3 %' and not exists (select 1 from public.lms_unit_students where student_id = se), t);
+ begin perform public.avetmiss_unit_results_save(jsonb_build_array(jsonb_build_object('intakeId', v_oi, 'unitId', 'zz-ce-pu-o3', 'studentId', se, 'outcome', '20'))); t := 'saved';
+ exception when others then t := sqlstate || ' ' || sqlerrm; end;
+ v_res := v_res || pg_temp.pu_r('no class yet: a result without activity dates is refused by the row''s own check and leaves no unit row',
+  t <> 'saved' and not exists (select 1 from public.lms_unit_students where student_id = se), t);
+ begin t := public.avetmiss_unit_results_save(jsonb_build_array(jsonb_build_object('intakeId', v_oi, 'unitId', 'zz-ce-pu-o3', 'studentId', se, 'outcome', '20',
+   'actualStart', v_today - 30, 'actualEnd', v_today - 1)))::text;
+ exception when others then t := sqlstate || ' ' || sqlerrm; end;
+ o := public.enrolment_unit_status(ee);
+ v_res := v_res || pg_temp.pu_r('no class yet: a status with its dates makes the unit row (enrolment''s intake, course, funding, the course room''s location) and is saved',
+  t = '1' and exists (select 1 from public.lms_unit_students l where l.student_id = se and l.unit_id = 'zz-ce-pu-o3' and l.intake_id = v_oi and l.course_id = 'zz-ce-pu-o'
+     and l.outcome_code = '20' and l.outcome_manual and l.actual_end_date = v_today - 1 and l.funding_source_code is not null and l.location_is_auto
+     and l.location_id in (select c.location_id from public.course_default_rooms d join public.classrooms c on c.id = d.room_id where d.course_id = 'zz-ce-pu-o'))
+  and (o->'zz-ce-pu-o3'->>'unitRow')::boolean and o->'zz-ce-pu-o3'->>'avetmiss' = '20'
+  and (select count(*) from public.lms_unit_students where student_id = se) = 1, t || ' ' || (o->'zz-ce-pu-o3')::text);
+ begin t := public.avetmiss_unit_results_save(jsonb_build_array(jsonb_build_object('intakeId', v_oi, 'unitId', 'zz-ce-pu-1', 'studentId', se, 'outcome', '20',
+   'actualStart', v_today - 30, 'actualEnd', v_today - 1)))::text;
+ exception when others then t := sqlstate || ' ' || sqlerrm; end;
+ v_res := v_res || pg_temp.pu_r('no class yet: a unit outside the enrolment''s course makes no row',
+  t = '0' and (select count(*) from public.lms_unit_students where student_id = se) = 1, t);
+ -- no batch room and no course room: the delivery location is asked (the status drawer offers the locations) and saved with the status
+ insert into public.cms_course_units(id, course_id, code, name, slit_hours, field_of_education_code, vet_flag) values ('zz-ce-pu-o4', 'zz-ce-pu-o', 'ZZPU4', 'PU four elsewhere', 80, '080301', true);
+ delete from public.course_default_rooms where course_id = 'zz-ce-pu-o';
+ begin t := public.avetmiss_unit_results_save(jsonb_build_array(jsonb_build_object('intakeId', v_oi, 'unitId', 'zz-ce-pu-o4', 'studentId', se, 'outcome', '20',
+   'actualStart', v_today - 30, 'actualEnd', v_today - 1)))::text;
+ exception when others then t := sqlstate || ' ' || sqlerrm; end;
+ v_res := v_res || pg_temp.pu_r('no class and no room: the status is refused for its delivery location (the drawer asks for it) and leaves no row',
+  t like '23514 %delivery location%' and not exists (select 1 from public.lms_unit_students where student_id = se and unit_id = 'zz-ce-pu-o4'), t);
+ begin t := public.avetmiss_unit_results_save(jsonb_build_array(jsonb_build_object('intakeId', v_oi, 'unitId', 'zz-ce-pu-o4', 'studentId', se, 'outcome', '20',
+   'actualStart', v_today - 30, 'actualEnd', v_today - 1, 'locationId', (select c.location_id from public.classrooms c where c.id = v_r1))))::text;
+ exception when others then t := sqlstate || ' ' || sqlerrm; end;
+ v_res := v_res || pg_temp.pu_r('no class and no room: with the location picked the row is made and the status saved (location not automatic)',
+  t = '1' and exists (select 1 from public.lms_unit_students l where l.student_id = se and l.unit_id = 'zz-ce-pu-o4' and l.outcome_code = '20'
+     and l.location_id = (select c.location_id from public.classrooms c where c.id = v_r1) and not l.location_is_auto), t);
  o := public.prior_units_options(sd, cP);
  v_res := v_res || pg_temp.pu_r('a unit finished in another course is suggested (where from, its dates), not saved',
   (select x->'suggest'->>'from' from jsonb_array_elements(o->'units') x where x->>'unitId' = 'zz-ce-pu-3') = 'Competent in zz-ce-pu-o'
@@ -5168,6 +5215,41 @@ begin
   t || ' starts ' || coalesce(o::text, '-'));
 end $spf$;
 select set_config('lms.prereq_sync_later', '', true); -- PREREQ-RUNS-LATER: student_place keeps the switch to the end of its transaction (one RPC); this suite is one transaction, so the next scenarios lay their runs again
+
+-- INDUCTION-NO-AUTO-BATCH (owner 2026-12-18, 20261218310000): recording the induction starts the Qualification without a batch (no made-up
+-- "Batch 1", no placement by the scheduling engine); an Admin places the student afterwards with Place student (STUDENT-PLACE cases).
+do $ina$
+declare v_today date := public.course_intake_today(); c text := 'zz-ce-ia'; v_ag uuid; ii uuid; g uuid; t1 date; st uuid; v_app uuid; e uuid; n int; t text;
+begin
+ perform set_config('rto.carry_over_planning', 'on', true);
+ perform set_config('request.jwt.claims', '', true); -- the student records the induction (no staff session)
+ select id into v_ag from public.agencies where code = 'ZZPL';
+ insert into public.cms_courses(id, slug, delivery_mode_identifier, predominant_delivery_mode) values (c, c, 'YNN', 'I');
+ insert into public.cms_course_units(id, course_id, code, name, slit_hours, field_of_education_code, vet_flag) values ('zz-ce-ia-1', c, 'ZZIA1', 'IA one', 80, '080301', true);
+ insert into public.course_holiday_teaching(course_id, holiday_date) select c, h.holiday_date from hr.public_holidays h where h.holiday_date between v_today and v_today + 400 on conflict do nothing;
+ t1 := v_today + 42 + ((1 - extract(isodow from v_today + 42)::int + 7) % 7);
+ insert into public.course_intakes(course_id, start_date, study_load, auto_created, ongoing, name) values (c, v_today - 60, 'coe', true, true, 'ZZIA (CoE)') returning id into ii;
+ insert into public.cohort_groups(course_id, calendar, name, start_date) values (c, 'coe', 'ZZ IA intake', v_today) returning id into g;
+ insert into public.course_coe_timetables(course_id, start_date) values (c, t1) on conflict (course_id) do nothing;
+ insert into public.course_coe_units(course_id, cycle, unit_id, weeks, sort, start_date, end_date) values (c, 1, 'zz-ce-ia-1', 4, 1, t1, t1 + 27);
+ st := pg_temp.mk_student(v_ag, 'ZZ IA Student');
+ update public.enrollment_students set details = details || '{"study_reason": "12"}', residency_status = 'international' where id = st;
+ insert into public.enrollment_applications(agency_id, student_id, status, data) values (v_ag, st, 'draft', jsonb_build_object('values', jsonb_build_object('study_reason', '12', 'intake_join_date', t1::text))) returning id into v_app;
+ insert into public.enrollment_application_courses(application_id, course_id) values (v_app, c);
+ set local session_replication_role = replica;
+ insert into public.intake_enrolments(student_id, intake_id, course_id, status, application_id, study_reason_code) values (st, ii, c, 'tentative', v_app, '12') returning id into e;
+ insert into public.application_inductions(application_id, inducted_on, note, recorded_by_name) values (v_app, v_today, 'ce suite', 'Suite');
+ set local session_replication_role = origin;
+ begin n := public.qualification_start_due(e); t := 'ok'; exception when others then t := sqlerrm; end;
+ perform pg_temp.chk('induction-no-auto-batch', 'INDUCTION-NO-AUTO-BATCH: the induction starts the Qualification (In Progress) with no batch and no unit place; no made-up Batch 1 in its intake',
+  t = 'ok' and n = 1 and (select status from public.intake_enrolments where id = e) = 'active'
+  and not exists (select 1 from public.batch_students bs where bs.enrolment_id = e) and not exists (select 1 from public.batch_allocations a where a.enrolment_id = e)
+  and not exists (select 1 from public.intake_batches b where b.intake_id = ii),
+  t || ' / ' || coalesce((select string_agg(b.code, ',') from public.intake_batches b where b.intake_id = ii), 'no batch'));
+ perform pg_temp.chk('induction-no-auto-batch', 'INDUCTION-NO-AUTO-BATCH: the switch does not outlast the induction (a later status change places as before)',
+  coalesce(current_setting('lms.no_default_batch', true), '') = '', current_setting('lms.no_default_batch', true));
+end $ina$;
+select set_config('lms.prereq_sync_later', '', true);
 
 -- ROLL-FORWARD-EMPTY-SOURCE (2026-12-16, 20261216130000): a Regular source batch with no student, kept for its copy (parallel_of) that has
 -- the student, still gets its classes laid, but without room or trainer (the no-student guard refused the placement at commit before).

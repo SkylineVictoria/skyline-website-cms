@@ -810,7 +810,7 @@ select is((select e.status || '|' || a.status
              || '|' || exists (select 1 from public.batch_students bs where bs.enrolment_id = e.id and bs.archived_at is null)::text
              || '|' || ((select h.effective_on from public.intake_enrolment_status_history h where h.enrolment_id = e.id and h.to_status = 'active') = coalesce(e.course_start_date, e.enrolled_on))::text
            from public.intake_enrolments e join public.enrollment_applications a on a.id = e.application_id where e.id = pg_temp.v('q9')),
-  'active|completed|true|true', 'NO-INPROGRESS In Progress with its batch in the same step, dated from the course start, the Enrollment Form Completed');
+  'active|completed|false|true', 'NO-INPROGRESS In Progress in the same step, dated from the course start, the Enrollment Form Completed; INDUCTION-NO-AUTO-BATCH (owner 2026-12-18): no batch given (an Admin places the student)');
 -- the session reaches its end time with nobody pressing End session
 update public.induction_sessions set starts_at = now() - interval '3 hours', ends_at = now() - interval '1 minute' where id = pg_temp.v('s2');
 select pg_temp.as_user('a8000000-0000-0000-0000-000000000019');

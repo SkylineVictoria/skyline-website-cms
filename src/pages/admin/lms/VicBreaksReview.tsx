@@ -7,6 +7,7 @@ import { useCallback, useEffect, useState } from "react";
 import { Button, Modal } from "@/pages/admin/components/ui";
 import { supabase } from "@/pages/admin/lib/supabase";
 import { VIC_DATES_SOURCE, fetchVicTerms, newBreaks, schoolBreaks, type SchoolBreak } from "@/pages/admin/lib/schoolTerms";
+import DatePicker from "@/components/ui/DatePicker";
 
 type Row = SchoolBreak & { key: string; include: boolean; already: boolean };
 const fmt = (iso: string) => new Date(iso + "T00:00:00Z").toLocaleDateString("en-AU", { day: "numeric", month: "short", year: "numeric", timeZone: "UTC" });
@@ -85,8 +86,8 @@ export default function VicBreaksReview({ courseIds, from: initialFrom, to: init
     </div>}>
     <p className="text-sm text-foreground-600">The school holidays between the Victorian school terms. Untick a row to leave it out, or change its name and dates; Apply saves the ticked rows as term breaks (they also show on Holidays).</p>
     <div className="mt-3 flex flex-wrap items-end gap-3">
-      <label className="text-xs font-medium text-foreground-700">From<input type="date" className={input + " mt-1 block"} value={from} onChange={e => setFrom(e.target.value)} /></label>
-      <label className="text-xs font-medium text-foreground-700">To<input type="date" className={input + " mt-1 block"} value={to} min={from || undefined} onChange={e => setTo(e.target.value)} /></label>
+      <label className="text-xs font-medium text-foreground-700">From<DatePicker type="date" className={input + " mt-1 block"} value={from} onChange={e => setFrom(e.target.value)} /></label>
+      <label className="text-xs font-medium text-foreground-700">To<DatePicker type="date" className={input + " mt-1 block"} value={to} min={from || undefined} onChange={e => setTo(e.target.value)} /></label>
     </div>
     {error ? <p role="alert" className="mt-3 rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-700">{error}</p> : null}
     {!rows ? <div role="status" className="flex flex-col items-center gap-3 py-10 text-center">
@@ -101,8 +102,8 @@ export default function VicBreaksReview({ courseIds, from: initialFrom, to: init
           <tbody>{rows.map(r => <tr key={r.key} className={"border-t border-background-100 " + (r.include ? "" : "text-foreground-400")}>
             <td className="px-3 py-2"><input type="checkbox" aria-label={`Add ${r.label}`} checked={r.include} disabled={busy} onChange={e => set(r.key, { include: e.target.checked })} /></td>
             <td className="px-3 py-2"><input className={input + " w-full min-w-[180px]"} value={r.label} maxLength={80} disabled={busy || !r.include} onChange={e => set(r.key, { label: e.target.value })} /></td>
-            <td className="px-3 py-2"><input type="date" className={input} value={r.startDate} disabled={busy || !r.include} onChange={e => set(r.key, { startDate: e.target.value })} /></td>
-            <td className="px-3 py-2"><input type="date" className={input} value={r.endDate} min={r.startDate || undefined} disabled={busy || !r.include} onChange={e => set(r.key, { endDate: e.target.value })} /></td>
+            <td className="px-3 py-2"><DatePicker type="date" className={input} value={r.startDate} disabled={busy || !r.include} onChange={e => set(r.key, { startDate: e.target.value })} /></td>
+            <td className="px-3 py-2"><DatePicker type="date" className={input} value={r.endDate} min={r.startDate || undefined} disabled={busy || !r.include} onChange={e => set(r.key, { endDate: e.target.value })} /></td>
             <td className="whitespace-nowrap px-3 py-2 text-xs">{r.already ? <span className="text-foreground-500">Already a break</span>
               : r.predicted ? <span className="rounded-full bg-amber-100 px-2 py-0.5 font-semibold text-amber-900" title="Not published yet: worked out from earlier years">Forecast</span>
               : <span className="text-foreground-500">{fmt(r.startDate)} – {fmt(r.endDate)}</span>}</td>

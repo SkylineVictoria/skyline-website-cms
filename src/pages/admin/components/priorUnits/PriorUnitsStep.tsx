@@ -14,6 +14,8 @@ import { useDataVersion } from "@/lib/liveData";
 import { btnGhost, btnPrimary, btnSoft, dayShort, field, melbourneToday, refusal } from "@/pages/admin/components/cohorts-simple/batchUtil";
 import { Skeleton } from "@/pages/admin/components/cohorts-simple/batchKit";
 import { PROOF_ACCEPT, openProof, priorSummary, proofName, type PriorCounts, type PriorOptions } from "./priorUnits";
+import DatePicker from "@/components/ui/DatePicker";
+import SearchableSelect from "@/components/ui/SearchableSelect";
 
 type Row = { tick: boolean; outcome: "60" | "51"; start: string; end: string; proof: string; note: string; from?: string };
 const blank: Row = { tick: false, outcome: "60", start: "", end: "", proof: "", note: "" };
@@ -143,8 +145,8 @@ export default function PriorUnitsStep({ studentId, courseId, ask = true, onDone
             </label>
             {!u.done && r.tick ? <div className="ml-6 grid gap-2 sm:grid-cols-2">
               <label className="block text-xs font-medium">Status
-                <select className={`${field} mt-1`} value={r.outcome} onChange={(e) => set(u.unitId, { outcome: e.target.value === "51" ? "51" : "60" })} data-testid="prior-unit-outcome">
-                  <option value="60">Credit transfer</option><option value="51">RPL granted</option></select></label>
+                <SearchableSelect className={`${field} mt-1`} value={r.outcome} onChange={(e) => set(u.unitId, { outcome: e.target.value === "51" ? "51" : "60" })} data-testid="prior-unit-outcome">
+                  <option value="60">Credit transfer</option><option value="51">RPL granted</option></SearchableSelect></label>
               <div className="block text-xs font-medium">Proof
                 <div className="mt-1 flex flex-wrap items-center gap-2">
                   <label className={`${btnGhost} cursor-pointer`}>{busy === `upload-${u.unitId}` ? "Uploading…" : r.proof ? "Replace file" : shared ? "Own file" : "Upload file"}
@@ -154,9 +156,9 @@ export default function PriorUnitsStep({ studentId, courseId, ask = true, onDone
                     : <span className="text-xs font-normal text-amber-800">Needed</span>}
                 </div></div>
               <label className="block text-xs font-medium">Activity start date
-                <input type="date" className={`${field} mt-1`} value={r.start} max={today} onChange={(e) => set(u.unitId, { start: e.target.value })} data-testid="prior-unit-start" /></label>
+                <DatePicker type="date" className={`${field} mt-1`} value={r.start} max={today} onChange={(e) => set(u.unitId, { start: e.target.value })} data-testid="prior-unit-start" /></label>
               <label className="block text-xs font-medium">Activity end date
-                <input type="date" className={`${field} mt-1`} value={r.end} min={r.start || undefined} max={today} onChange={(e) => set(u.unitId, { end: e.target.value })} data-testid="prior-unit-end" /></label>
+                <DatePicker type="date" className={`${field} mt-1`} value={r.end} min={r.start || undefined} max={today} onChange={(e) => set(u.unitId, { end: e.target.value })} data-testid="prior-unit-end" /></label>
               <label className="block text-xs font-medium sm:col-span-2">Note
                 <input className={`${field} mt-1`} value={r.note} maxLength={1000} placeholder={r.from ? `Suggested: ${r.from}` : "Where it was finished, e.g. Statement of attainment, ABC College"} onChange={(e) => set(u.unitId, { note: e.target.value })} data-testid="prior-unit-note" /></label>
               {r.start && r.end ? <p className="text-[11px] text-foreground-500 sm:col-span-2">Studied {dayShort(r.start)} – {dayShort(r.end)}</p> : null}

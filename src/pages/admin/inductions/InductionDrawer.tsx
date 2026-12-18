@@ -24,6 +24,8 @@ import {
 import { autoSessionName, dateTimeOf, defaultSessionEnd, defaultSessionStart, hhmmFrom12, hhmmTo12, isoDay, sessionName, time12 } from "@/lib/inductionSession";
 import LoadingState from "@/components/ui/LoadingState";
 import SessionScreen from "@/pages/admin/inductions/SessionScreen";
+import DatePicker from "@/components/ui/DatePicker";
+import SearchableSelect from "@/components/ui/SearchableSelect";
 
 const BTN = "inline-flex items-center gap-1.5 rounded-md border px-3 py-1.5 text-sm font-semibold disabled:cursor-not-allowed disabled:opacity-50";
 const PRIMARY = `${BTN} border-primary-600 bg-primary-600 text-white hover:bg-primary-700`;
@@ -196,12 +198,12 @@ export default function InductionDrawer() {
           <div className="grid gap-3 sm:grid-cols-2">
             <div>
               <label className="mb-1 block text-xs font-medium text-foreground-600" htmlFor="session-start-day">Start date</label>
-              <input id="session-start-day" type="date" value={startDay} min={isoDay(new Date())} onChange={(e) => { setStartDay(e.target.value); if (e.target.value > endDay) setEndDay(e.target.value); }}
+              <DatePicker id="session-start-day" type="date" value={startDay} min={isoDay(new Date())} onChange={(e) => { setStartDay(e.target.value); if (e.target.value > endDay) setEndDay(e.target.value); }}
                 className="w-full rounded-md border border-background-300 px-2 py-1.5 text-sm" data-testid="session-start-day" />
             </div>
             <div>
               <label className="mb-1 block text-xs font-medium text-foreground-600" htmlFor="session-end-day">End date</label>
-              <input id="session-end-day" type="date" value={endDay} min={startDay} onChange={(e) => setEndDay(e.target.value)}
+              <DatePicker id="session-end-day" type="date" value={endDay} min={startDay} onChange={(e) => setEndDay(e.target.value)}
                 className="w-full rounded-md border border-background-300 px-2 py-1.5 text-sm" data-testid="session-end-day" />
             </div>
             <TimePicker12 id="session-start" label="Start time" value={start} onChange={setStart} />
@@ -236,16 +238,16 @@ function TimePicker12({ id, label, value, onChange }: { id: string; label: strin
   return <div data-testid={`${id}-time`} data-value={value}>
     <label className="mb-1 block text-xs font-medium text-foreground-600" htmlFor={`${id}-hour`}>{label}</label>
     <div className="flex items-center gap-1">
-      <select id={`${id}-hour`} aria-label={`${label}: hour`} className={SELECT} value={t.hour} onChange={(e) => onChange(hhmmFrom12(Number(e.target.value), t.minute, t.pm))} data-testid={`${id}-hour`}>
+      <SearchableSelect id={`${id}-hour`} aria-label={`${label}: hour`} className={SELECT} value={t.hour} onChange={(e) => onChange(hhmmFrom12(Number(e.target.value), t.minute, t.pm))} data-testid={`${id}-hour`}>
         {Array.from({ length: 12 }, (_, i) => i + 1).map((h) => <option key={h} value={h}>{h}</option>)}
-      </select>
+      </SearchableSelect>
       <span aria-hidden="true">:</span>
-      <select aria-label={`${label}: minutes`} className={SELECT} value={t.minute} onChange={(e) => onChange(hhmmFrom12(t.hour, Number(e.target.value), t.pm))} data-testid={`${id}-minute`}>
+      <SearchableSelect aria-label={`${label}: minutes`} className={SELECT} value={t.minute} onChange={(e) => onChange(hhmmFrom12(t.hour, Number(e.target.value), t.pm))} data-testid={`${id}-minute`}>
         {minutes.map((m) => <option key={m} value={m}>{String(m).padStart(2, "0")}</option>)}
-      </select>
-      <select aria-label={`${label}: AM or PM`} className={SELECT} value={t.pm ? "PM" : "AM"} onChange={(e) => onChange(hhmmFrom12(t.hour, t.minute, e.target.value === "PM"))} data-testid={`${id}-ampm`}>
+      </SearchableSelect>
+      <SearchableSelect aria-label={`${label}: AM or PM`} className={SELECT} value={t.pm ? "PM" : "AM"} onChange={(e) => onChange(hhmmFrom12(t.hour, t.minute, e.target.value === "PM"))} data-testid={`${id}-ampm`}>
         <option value="AM">AM</option><option value="PM">PM</option>
-      </select>
+      </SearchableSelect>
     </div>
   </div>;
 }

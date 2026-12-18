@@ -835,12 +835,12 @@ export default function LmsCoursesPage() {
           <button type="button" aria-pressed={activeOnly} onClick={() => setActiveOnly(v => !v)}
             className={"rounded-full border px-2.5 py-1 font-semibold " + (activeOnly ? "border-primary-500 bg-primary-50 text-primary-700" : "border-background-300 text-foreground-600")}>Active only</button>
           {/* // rule-policy: technical course-enrolment-pause 2026-12-08 owner (COURSE-ENROLMENT-PAUSE): filter by the Enrolments switch; no configurable value. */}
-          <select aria-label="Enrolments" value={enrolFilter} onChange={e => setEnrolFilter(e.target.value)} data-testid="courses-enrolment-filter"
+          <SearchableSelect aria-label="Enrolments" value={enrolFilter} onChange={e => setEnrolFilter(e.target.value)} data-testid="courses-enrolment-filter"
             className="rounded-full border border-background-300 bg-transparent px-2 py-1 font-semibold text-foreground-600">
             {/* // rule-policy: technical course-enrolment-pause 2026-12-08 owner (COURSE-ENROLMENT-PAUSE): paused course sides shown / refused with an Admin override; no configurable value. */}
             <option value="">All enrolments</option><option value="Open">Open</option><option value="paused">Any paused</option>
             <option value="CoE paused">CoE paused</option><option value="VoE paused">VoE paused</option><option value="Paused">Paused</option>
-          </select>
+          </SearchableSelect>
           {campuses.length ? <SearchableSelect aria-label="Campus" className="rounded-full border border-background-300 bg-transparent px-2 py-1 text-foreground-600" value={campus} onChange={e => setCampus(e.target.value)}>
             <option value="">All campuses</option>{campuses.map(x => <option key={x} value={x}>{x}</option>)}
           </SearchableSelect> : null}

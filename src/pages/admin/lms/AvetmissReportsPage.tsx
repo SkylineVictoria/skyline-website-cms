@@ -3,6 +3,8 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import { Link } from "react-router-dom";
 import { avetmissReport, avetmissReportSubmit, type AvetmissReport, type AvetmissNatRow } from "@/pages/admin/lib/officeUse";
 import { natText } from "@/lib/avetmissNatText";
+import DatePicker from "@/components/ui/DatePicker";
+import SearchableSelect from "@/components/ui/SearchableSelect";
 
 /**
  * AVETMISS-REPORTS (owner 2026-12-06: "create AVETMISS reports in our SLIT which are needed now we have all data"): the NAT files of a
@@ -129,14 +131,14 @@ export default function AvetmissReportsPage() {
 
     <div className="flex flex-wrap items-end gap-2">
       <label className="text-xs font-semibold text-foreground-600">Collection year
-        <select aria-label="Collection year" className={field + " mt-1 block"} value={year} onChange={(e) => pickYear(e.target.value)}>
+        <SearchableSelect aria-label="Collection year" className={field + " mt-1 block"} value={year} onChange={(e) => pickYear(e.target.value)}>
           {years.map((y) => <option key={y} value={y}>{y}</option>)}
           <option value="">Custom period</option>
-        </select>
+        </SearchableSelect>
       </label>
       {!year ? <>
-        <label className="text-xs font-semibold text-foreground-600">From<input type="date" className={field + " mt-1 block"} value={from} onChange={(e) => setFrom(e.target.value)} /></label>
-        <label className="text-xs font-semibold text-foreground-600">To<input type="date" className={field + " mt-1 block"} value={to} max={iso(new Date(new Date(from).getTime() + 366 * 864e5))} onChange={(e) => setTo(e.target.value)} /></label>
+        <label className="text-xs font-semibold text-foreground-600">From<DatePicker type="date" className={field + " mt-1 block"} value={from} onChange={(e) => setFrom(e.target.value)} /></label>
+        <label className="text-xs font-semibold text-foreground-600">To<DatePicker type="date" className={field + " mt-1 block"} value={to} max={iso(new Date(new Date(from).getTime() + 366 * 864e5))} onChange={(e) => setTo(e.target.value)} /></label>
       </> : null}
       <button type="button" className="rounded-lg bg-primary-600 px-4 py-2 text-sm font-semibold text-white hover:bg-primary-700 disabled:opacity-50" disabled={busy} onClick={() => build(from, to)}>
         <i className="ri-refresh-line mr-1" />{busy ? "Building…" : "Build again"}

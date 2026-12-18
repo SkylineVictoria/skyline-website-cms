@@ -46,6 +46,7 @@ import { ChangeStatusDialog, CloseTaskDialog, DatesDialog, UndoDialog, UploadDia
 import InductionPanel from "@/components/shared/induction/InductionPanel";
 import { copyPendingDocuments, formatQualificationDate, getQualification, listQualifications,
   openQualificationTasks, qualificationTone, type OpenQualificationTask, type QualificationDetail, type QualificationRow, type QualificationTask } from "@/lib/qualification";
+import DatePicker from "@/components/ui/DatePicker";
 
 interface Extra {
   units: { unitId: string; code: string; name: string; status: string; outcome: string | null; attempts: number; batchId: string | null; batchStart: string | null; batchEnd: string | null; batchType: string | null; cohort: string | null; catchUp?: boolean }[];
@@ -575,7 +576,7 @@ export function ReturnWizard({ enrolmentId, studentName, studentId, coe, expecte
           {error ? <p role="alert" className="rounded-md bg-red-50 p-2 text-red-700">{error}</p> : null}
           {step === 1 ? <>
             {/* // rule-policy: technical rejoin-next-units 2026-12-04 owner (REJOIN-NEXT-UNITS): rejoin only at a unit start on or after the return date, the next three shown; the return date not before the pause started; no configurable value. */}
-            <label className="block font-medium text-foreground-700">Actual return date<input type="date" className={`${input} mt-1 max-w-xs`} value={date} min={pauseStart ?? undefined} onChange={(e) => setDate(e.target.value)} /></label>
+            <label className="block font-medium text-foreground-700">Actual return date<DatePicker type="date" className={`${input} mt-1 max-w-xs`} value={date} min={pauseStart ?? undefined} onChange={(e) => setDate(e.target.value)} /></label>
             {pauseStart && date && date < pauseStart ? <p role="alert" className="rounded-md bg-red-50 p-2 text-xs text-red-700">The return date can&rsquo;t be before the {fmt(pauseStart)} the pause started.</p> : null}
             <p className="text-xs text-foreground-600">From this date the student is back In progress and appears on registers again.</p>
           </> : null}
@@ -601,10 +602,10 @@ export function ReturnWizard({ enrolmentId, studentName, studentId, coe, expecte
             {problems.length ? <ul className="list-disc rounded-lg bg-amber-50 p-2 pl-6 text-amber-900">{problems.map((x) => <li key={x}>{x}</li>)}</ul> : null}
           </> : null}
           {step === 3 && plan ? <>
-            <label className="block font-medium text-foreground-700">Rejoin the home cohort at<select className={`${input} mt-1`} value={rejoin} onChange={(e) => setRejoin(e.target.value)}>
+            <label className="block font-medium text-foreground-700">Rejoin the home cohort at<SearchableSelect className={`${input} mt-1`} value={rejoin} onChange={(e) => setRejoin(e.target.value)}>
               {/* // rule-policy: technical rejoin-next-units 2026-12-04 owner (REJOIN-NEXT-UNITS): rejoin only at a unit start on or after the return date, the next three shown; the return date not before the pause started; no configurable value. */}
               {plan.rejoinOptions.length ? null : <option value="">No unit starts on or after the return date</option>}
-              {plan.rejoinOptions.map((o) => <option key={o.batchId} value={o.batchId}>{o.code} · {fmt(o.start)} – {fmt(o.end)}{o.batchId === plan.nextUnit?.batchId ? " (next unit)" : ""}</option>)}</select></label>
+              {plan.rejoinOptions.map((o) => <option key={o.batchId} value={o.batchId}>{o.code} · {fmt(o.start)} – {fmt(o.end)}{o.batchId === plan.nextUnit?.batchId ? " (next unit)" : ""}</option>)}</SearchableSelect></label>
             <p className="text-xs text-foreground-600">Only a unit&rsquo;s start can be joined (never the middle of a unit): the next {plan.rejoinOptions.length || 3} unit start{plan.rejoinOptions.length === 1 ? "" : "s"} on or after {fmt(date)}.</p>
             <label className="block font-medium text-foreground-700">Note (optional)<input className={`${input} mt-1`} value={note} onChange={(e) => setNote(e.target.value)} placeholder="Returned after…" /></label>
             <p className="text-xs text-foreground-600">The student is tagged On catch-up until every planned unit is competent; expected completion moves later if a catch-up place ends after it (now {fmt(plan.expectedEnd)}).</p>
@@ -670,10 +671,10 @@ function OutsideUnits({ studentId, units, courseUnits, onChanged }: { studentId:
       </div>
       {open?.id === o.id ? <div className="grid gap-2 rounded-md border border-primary-200 bg-primary-50 p-2 sm:grid-cols-4">
         {open.mode === "credit_transfer" ? <>
-          <label className="text-xs sm:col-span-2">Credit for the course unit<select className={input} value={f.unit} onChange={(e) => setF({ ...f, unit: e.target.value })}>
-            <option value="">Choose a unit</option>{open_.map((u) => <option key={u.unitId} value={u.unitId}>{u.code} · {u.name}</option>)}</select></label>
-          <label className="text-xs">Activity start<input type="date" className={input} value={f.start} onChange={(e) => setF({ ...f, start: e.target.value })} /></label>
-          <label className="text-xs">Activity end<input type="date" className={input} min={f.start} value={f.end} onChange={(e) => setF({ ...f, end: e.target.value })} /></label>
+          <label className="text-xs sm:col-span-2">Credit for the course unit<SearchableSelect className={input} value={f.unit} onChange={(e) => setF({ ...f, unit: e.target.value })}>
+            <option value="">Choose a unit</option>{open_.map((u) => <option key={u.unitId} value={u.unitId}>{u.code} · {u.name}</option>)}</SearchableSelect></label>
+          <label className="text-xs">Activity start<DatePicker type="date" className={input} value={f.start} onChange={(e) => setF({ ...f, start: e.target.value })} /></label>
+          <label className="text-xs">Activity end<DatePicker type="date" className={input} min={f.start} value={f.end} onChange={(e) => setF({ ...f, end: e.target.value })} /></label>
           <label className="text-xs sm:col-span-2">Note (optional)<input className={input} value={f.note} onChange={(e) => setF({ ...f, note: e.target.value })} placeholder="Evidence or reason" /></label>
           <label className="text-xs sm:col-span-2">Proof file (optional)<input type="file" className={input} accept={PROOF_ACCEPT} onChange={(e) => setProofFile(e.target.files?.[0] ?? null)} data-testid="outside-unit-proof" /></label>
           <p className="text-[11px] text-foreground-600 sm:col-span-3">Records AVETMISS outcome 60 (credit transfer) on the chosen unit. Blank dates use aXcelerate's dates for this unit, else today.</p>
@@ -748,11 +749,11 @@ function SlotPicker({ groupId, enrolmentId, unitId, start, hours, value, onChang
       </div>
     </fieldset> : null}
     {chosen ? <div className="grid gap-2 sm:grid-cols-2">
-      <label className="font-medium">Trainer (free on all {chosen.classes} dates)<select className={`${input} mt-1 w-full`} value={v.trainerId} onChange={(e) => onChange({ ...v, trainerId: e.target.value })}>
-        <option value="">Choose…</option>{chosen.trainers.map((t) => <option key={t.id} value={t.id}>{t.name}</option>)}</select>
+      <label className="font-medium">Trainer (free on all {chosen.classes} dates)<SearchableSelect className={`${input} mt-1 w-full`} value={v.trainerId} onChange={(e) => onChange({ ...v, trainerId: e.target.value })}>
+        <option value="">Choose…</option>{chosen.trainers.map((t) => <option key={t.id} value={t.id}>{t.name}</option>)}</SearchableSelect>
         {!chosen.trainers.length ? <span className="text-xs text-red-700">No trainer is free at this time: choose another weekly class.</span> : null}</label>
-      <label className="font-medium">Room (free on all {chosen.classes} dates)<select className={`${input} mt-1 w-full`} value={v.roomId} onChange={(e) => onChange({ ...v, roomId: e.target.value })}>
-        <option value="">Choose…</option>{chosen.rooms.map((r) => <option key={r.id} value={r.id}>{r.name}</option>)}</select>
+      <label className="font-medium">Room (free on all {chosen.classes} dates)<SearchableSelect className={`${input} mt-1 w-full`} value={v.roomId} onChange={(e) => onChange({ ...v, roomId: e.target.value })}>
+        <option value="">Choose…</option>{chosen.rooms.map((r) => <option key={r.id} value={r.id}>{r.name}</option>)}</SearchableSelect>
         {!chosen.rooms.length ? <span className="text-xs text-red-700">No room is free at this time: choose another weekly class.</span> : null}</label>
     </div> : null}
   </div>;
@@ -823,7 +824,7 @@ export function NewCatchUpDialog({ enrolmentId, groupId, units, initial, single 
             <span><b>{u.code}</b> {u.name}<span className="block text-foreground-500">{hours[u.unitId] === undefined ? "…" : hrs(hours[u.unitId])}</span></span></label>)}</div></fieldset>}
       <div className="flex flex-wrap items-end gap-4">
         <label className="text-xs font-semibold text-foreground-800">Starts
-          <input type="date" value={start} min={earliest || tomorrow} onChange={(e) => setStart(earliest && e.target.value < earliest ? earliest : e.target.value)} className="mt-0.5 block rounded-md border border-background-300 px-2 py-1 text-sm" /></label>
+          <DatePicker type="date" value={start} min={earliest || tomorrow} onChange={(e) => setStart(earliest && e.target.value < earliest ? earliest : e.target.value)} className="mt-0.5 block rounded-md border border-background-300 px-2 py-1 text-sm" /></label>
         {/* // rule-policy: technical catch-up-week 2026-12-02 owner (CATCH-UP-WEEK): hours and wording shown only; the database checks the batch. No configurable value. */}
         <p className="text-xs text-foreground-700"><b>{hrs(total)}</b> to teach · <b>{hrs(perWeek)}</b> a week{weeks ? <> · about <b>{weeks}</b> week{weeks === 1 ? "" : "s"}</> : null}</p>
       </div>
@@ -1152,7 +1153,7 @@ function EnrolmentCalendar({ enrolmentId, cal, status, qualification, extra, onS
           ? (ro ? null : <div className="mt-1 text-[11px] text-foreground-500">No unit row yet</div>)
           : ro ? (unitStatus[u.unitId].avetmiss ? <span className={`mt-1 inline-block rounded-md border border-l-4 px-1.5 py-0.5 text-xs font-semibold ${STATUS_TONE[unitStatus[u.unitId].avetmiss ?? ""] ?? "border-background-300 bg-white text-foreground-700"}`}>{unitStatus[u.unitId].avetmissLabel ?? unitStatus[u.unitId].avetmiss}</span> : null)
           /* // rule-policy: technical enrolment-unit-status 2026-12-02 owner (ENROLMENT-UNIT-STATUS-EDIT): status drop-down; the database checks every change; no configurable value. */
-          : <select aria-label={`Status of ${u.code}`} disabled={statusBusy === u.unitId} value={unitStatus[u.unitId].avetmiss ?? ""} onChange={(e) => void saveStatus(u.unitId, e.target.value)}
+          : <SearchableSelect aria-label={`Status of ${u.code}`} disabled={statusBusy === u.unitId} value={unitStatus[u.unitId].avetmiss ?? ""} onChange={(e) => void saveStatus(u.unitId, e.target.value)}
               className={`mt-1 block w-56 rounded-md border border-l-4 px-1.5 py-1 text-xs font-semibold disabled:opacity-50 ${STATUS_TONE[unitStatus[u.unitId].avetmiss ?? ""] ?? "border-background-300 border-l-background-300 bg-white text-foreground-700"}`}>
               {/* // rule-policy: technical unit-status-auto 2026-12-02 owner (UNIT-STATUS-AUTO): Auto / Manual and Back to automatic; the database decides; no configurable value. */}
               {unitStatus[u.unitId].manual ? <option value="__auto">↺ Back to automatic</option> : null}
@@ -1163,7 +1164,7 @@ function EnrolmentCalendar({ enrolmentId, cal, status, qualification, extra, onS
               {avetmissOptions(codes, "outcome", unitStatus[u.unitId].avetmiss).some((c) => !c.is_active) ? <optgroup label="Deprecated">
                 {/* // rule-policy: technical unit-status-codes 2026-12-02 owner (UNIT-STATUS-CODES): display of the outcome list; the database checks every change; no configurable value. */}
                 {avetmissOptions(codes, "outcome", unitStatus[u.unitId].avetmiss).filter((c) => !c.is_active).map((c) => <option key={c.code} value={c.code}>{statusText(c.code, c.label)}</option>)}</optgroup> : null}
-            </select>}
+            </SearchableSelect>}
             {/* // rule-policy: technical unit-status-auto 2026-12-02 owner (UNIT-STATUS-AUTO): Auto / Manual and Back to automatic; the database decides; no configurable value. */}
             {/* INHERIT-SIGNS: Auto = inherited from the automatic rules (dates and results); Manual = changed here (Back to automatic in the list) */}
             {unitStatus[u.unitId]?.unitRow && !ro ? <InheritSign className="mt-0.5 !ml-0" sign={unitStatus[u.unitId].manual ? sign("changed", "Manual", "Set by hand: the automatic rules leave it alone. Pick ↺ Back to automatic to follow them again.")
@@ -1203,8 +1204,8 @@ function EnrolmentCalendar({ enrolmentId, cal, status, qualification, extra, onS
       {fixing?.unitId === u.unitId ? <tr className="bg-amber-50"><td colSpan={10} className="px-3 py-3 text-sm">
         <div className="flex flex-wrap items-end gap-3">
           <p className="basis-full font-semibold text-foreground-900">Correct the dates of {u.code} <span className="font-normal text-foreground-600">(reported to NCVER as the unit's start and end; the result itself does not change)</span></p>
-          <label className="text-xs font-medium text-foreground-700">Start<input type="date" className="mt-1 block rounded-md border border-background-300 px-2 py-1 text-sm" value={fixing.start} max={fixing.end || today} onChange={(e) => setFixing({ ...fixing, start: e.target.value })} /><span className="block text-[11px] text-foreground-500">Empty: keep it</span></label>
-          <label className="text-xs font-medium text-foreground-700">End (result date)<input type="date" className="mt-1 block rounded-md border border-background-300 px-2 py-1 text-sm" value={fixing.end} min={fixing.start || undefined} max={today} onChange={(e) => setFixing({ ...fixing, end: e.target.value })} /></label>
+          <label className="text-xs font-medium text-foreground-700">Start<DatePicker type="date" className="mt-1 block rounded-md border border-background-300 px-2 py-1 text-sm" value={fixing.start} max={fixing.end || today} onChange={(e) => setFixing({ ...fixing, start: e.target.value })} /><span className="block text-[11px] text-foreground-500">Empty: keep it</span></label>
+          <label className="text-xs font-medium text-foreground-700">End (result date)<DatePicker type="date" className="mt-1 block rounded-md border border-background-300 px-2 py-1 text-sm" value={fixing.end} min={fixing.start || undefined} max={today} onChange={(e) => setFixing({ ...fixing, end: e.target.value })} /></label>
           <label className="min-w-[16rem] flex-1 text-xs font-medium text-foreground-700">Why<input className="mt-1 block w-full rounded-md border border-background-300 px-2 py-1 text-sm" value={fixing.reason} placeholder="e.g. Marked on the wrong day" onChange={(e) => setFixing({ ...fixing, reason: e.target.value })} /></label>
           <button type="button" className={btn} onClick={() => setFixing(null)}>Cancel</button>
           <button type="button" disabled={busy || !fixing.end || fixing.reason.trim().length < 3} onClick={() => void saveDates()} className="rounded-md bg-primary-600 px-3 py-1.5 text-sm font-semibold text-white hover:bg-primary-700 disabled:opacity-50">{busy ? "Saving…" : "Save dates"}</button>
@@ -1234,8 +1235,8 @@ function EnrolmentCalendar({ enrolmentId, cal, status, qualification, extra, onS
           <td className="px-3 py-2"><b className="text-red-700">{hrs(m.missedHours)}</b>{m.unitHours ? <div className="text-xs text-foreground-500">of the unit's {hrs(m.unitHours)}</div> : null}</td>
           <td className="px-3 py-2 text-xs">{hrs(Number(m.hours) - Number(m.missedHours))}</td>
           <td className="px-3 py-2 text-xs">{u?.batchType === "catch_up" ? <span className="rounded-full bg-green-100 px-2 py-0.5 font-semibold text-green-800">In catch-up {fmtD(u.start)} – {fmtD(u.end)}</span>
-            : u && u.state !== "finished" && !ro ? <select aria-label={`Missed classes of ${m.code}`} className={input} value={stay[m.unitId] ? "stay" : "catchup"} onChange={(e) => setStay((x) => ({ ...x, [m.unitId]: e.target.value === "stay" }))}>
-                <option value="catchup">Include in catch-up</option><option value="stay">Stay in Regular</option></select> : null}</td>
+            : u && u.state !== "finished" && !ro ? <SearchableSelect aria-label={`Missed classes of ${m.code}`} className={input} value={stay[m.unitId] ? "stay" : "catchup"} onChange={(e) => setStay((x) => ({ ...x, [m.unitId]: e.target.value === "stay" }))}>
+                <option value="catchup">Include in catch-up</option><option value="stay">Stay in Regular</option></SearchableSelect> : null}</td>
         </tr>; })}</tbody></table>
         {(() => {
           // CATCH-UP-CONSOLIDATE (owner, 2026-12-01): the units kept for catch-up go together into ONE catch-up batch of the intake

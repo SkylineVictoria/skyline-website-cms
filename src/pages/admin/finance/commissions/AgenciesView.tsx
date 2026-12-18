@@ -21,6 +21,7 @@ import { ActionForm, Box, Details, Empty, ErrorBox, Grid, Pill, StatTiles, day, 
 import { BatchPanel, BatchTable } from "./BatchesView";
 import { needs, useRoles, type StaffRole } from "./roles";
 import { COMMISSION_ON, commissionOnLabel } from "../../../../../supabase/functions/_shared/agent-onboarding";
+import SearchableSelect from "@/components/ui/SearchableSelect";
 
 type Row = Record<string, any>;
 type Tone = "primary" | "accent" | "secondary" | "success" | "muted" | "warn";
@@ -538,8 +539,8 @@ function HistoryBox({ id }: { id: string }) {
   const [type, setType] = useState("");
   const q = useAcm<Row[]>("acm_agency_history", { p_agency: id, p_type: type || null });
   return <Box title="History" testId="acm-agency-history" actions={<label className="flex items-center gap-2 text-sm text-foreground-700">Show
-    <select className="rounded-md border border-background-300 bg-white px-2 py-1 text-sm" value={type} onChange={(e) => setType(e.target.value)} data-testid="acm-history-type">
-      {HISTORY_TYPES.map(([v, t]) => <option key={v} value={v}>{t}</option>)}</select></label>}>
+    <SearchableSelect className="rounded-md border border-background-300 bg-white px-2 py-1 text-sm" value={type} onChange={(e) => setType(e.target.value)} data-testid="acm-history-type">
+      {HISTORY_TYPES.map(([v, t]) => <option key={v} value={v}>{t}</option>)}</SearchableSelect></label>}>
     <ErrorBox text={q.error} />
     <Grid rows={q.data} empty="Nothing recorded yet." rowKey={(r) => `${r.at}-${r.action}`} cols={[
       { label: "When", render: (r) => day(r.at) }, { label: "Who", render: (r) => <>{r.who}{r.role ? <span className="block text-xs text-foreground-500">{String(r.role).split(",").map(say).join(", ")}</span> : null}</> },

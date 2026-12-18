@@ -8,7 +8,7 @@
 import { useCallback, useEffect, useState } from "react";
 import { supabase } from "@/pages/admin/lib/supabase";
 import { useDataChanged } from "@/lib/liveData";
-import SignaturePad from "@/components/signing/SignaturePad";
+import SignatureInput from "@/components/signing/SignatureInput";
 
 interface Calc { stage: string; rule: string; paidCents: number; keptCents: number; suggestedCents: number; canCard: boolean }
 interface RefundForm { id: string; status: "open" | "submitted"; openedReason: string; createdAt: string; reference: string | null; course: string | null;
@@ -130,7 +130,7 @@ function OpenForm({ form, onSent }: { form: RefundForm; onSent: () => void }) {
       <label className="block text-sm font-semibold">Reason for your refund<textarea className={input} rows={3} maxLength={4000} value={reason} onChange={(e) => setReason(e.target.value)} data-testid="refund-reason" /></label>
       <p className="text-xs text-foreground-600">I have read SLIT's refund policy and understand that the refund can only be made to me or to a person I authorise in writing.</p>
       <label className="block text-sm font-semibold">Your full name<input className={input} maxLength={200} value={name} onChange={(e) => setName(e.target.value)} data-testid="refund-signed-name" /></label>
-      <div><p className="text-sm font-semibold">Signature</p><SignaturePad onChange={setSignature} /></div>
+      <div><p className="text-sm font-semibold">Signature</p><SignatureInput name={name} testId="refund-signature" onChange={(v) => setSignature(v?.png ?? null)} /></div>
     </fieldset>
     {error ? <p role="alert" className="mt-2 rounded-md bg-red-50 px-3 py-2 text-sm text-red-700">{error}</p> : null}
     <button type="button" disabled={!ready || busy} onClick={() => void send()} data-testid="refund-send"

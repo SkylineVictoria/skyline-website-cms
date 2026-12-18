@@ -215,12 +215,12 @@ export function PhoneInput({ id, name, value, locked, required, placeholder = PH
     <>
       <div className="flex gap-1.5">
       {/* // rule-policy: technical phone-country 2026-12-06 owner (PHONE-COUNTRY): the number's country; libphonenumber checks it. No configurable value. */}
-      <select aria-label="Country code" value={country} disabled={locked} data-testid={testId ? `${testId}-country` : undefined}
+      <SearchableSelect aria-label="Country code" value={country} disabled={locked} data-testid={testId ? `${testId}-country` : undefined}
         title={pickedCountry ? `${pickedCountry.name} (+${pickedCountry.dial})` : undefined}
         onChange={(e) => { const c = e.target.value as CountryCode; setCountry(c); if (text.trim() && !/^(\+|00)/.test(text.trim())) { setTouched(true); commit(text, c); } }}
         className={`${baseFieldClass.replace(/\bw-full\b/, "")} w-[6.5rem] shrink-0 px-2${locked ? lockedClass : ""}`}>
         {countries.map((c) => <option key={c.code} value={c.code}>{c.code === country ? `${c.flag} +${c.dial}` : `${c.flag} ${c.name} +${c.dial}`}</option>)}
-      </select>
+      </SearchableSelect>
       <input
         id={id}
         data-testid={testId}

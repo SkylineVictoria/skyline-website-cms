@@ -9,6 +9,8 @@ import {
   decideDeferral, deferralReturnOptions, listDeferralRequests, requestDeferral, returnOptionLabel, type ReturnOption, setQualificationDates, setQualificationStatus, TASK_KIND_LABELS, undoQualification,
   type DeferralRequest, type QualificationDetail, type QualificationTask,
 } from "@/lib/qualification";
+import DatePicker from "@/components/ui/DatePicker";
+import SearchableSelect from "@/components/ui/SearchableSelect";
 
 const INPUT = "w-full rounded-md border border-background-300 bg-background-50 px-3 py-2 text-sm";
 const LABEL = "mb-1 block text-xs font-medium text-foreground-600";
@@ -174,14 +176,14 @@ export function DeferralDialog({ q, onClose, onDone, decision }: { q: Qualificat
         {/* // rule-policy: technical deferral-admin-direct 2026-12-04 owner (DEFERRAL-ADMIN-DIRECT): an Admin defers or rejects, never requests; other staff request; no configurable value. */}
         <p className="text-xs text-foreground-600">{direct ? "The student is Deferred with these dates as soon as you save." : <>The request goes to an Admin, who approves or rejects it. The student stays {q.label} until then.</>}</p>
         <div><label className={LABEL} htmlFor="deferral-reason">Reason</label>
-          <select id="deferral-reason" className={INPUT} value={reasonId} onChange={(e) => setReasonId(e.target.value)}>
-            <option value="">Choose a reason</option>{reasons.map((r) => <option key={r.id} value={r.id}>{r.label}</option>)}</select></div>
+          <SearchableSelect id="deferral-reason" className={INPUT} value={reasonId} onChange={(e) => setReasonId(e.target.value)}>
+            <option value="">Choose a reason</option>{reasons.map((r) => <option key={r.id} value={r.id}>{r.label}</option>)}</SearchableSelect></div>
         <div className="grid gap-3 sm:grid-cols-2">
-          <div><label className={LABEL} htmlFor="deferral-from">Deferred from</label><input id="deferral-from" type="date" className={INPUT} min={breakFloor} value={effectiveOn} onChange={(e) => setEffectiveOn(e.target.value)} /></div>
+          <div><label className={LABEL} htmlFor="deferral-from">Deferred from</label><DatePicker id="deferral-from" type="date" className={INPUT} min={breakFloor} value={effectiveOn} onChange={(e) => setEffectiveOn(e.target.value)} /></div>
           <div><label className={LABEL} htmlFor="deferral-back">Back on (a unit's start)</label>
-            <select id="deferral-back" className={INPUT} value={resumeDate} disabled={!returns?.length} onChange={(e) => setResumeDate(e.target.value)}>
+            <SearchableSelect id="deferral-back" className={INPUT} value={resumeDate} disabled={!returns?.length} onChange={(e) => setResumeDate(e.target.value)}>
               <option value="">{returns === null ? "Loading…" : returns.length ? "Choose the unit to come back to" : "No unit starts after that date"}</option>
-              {(returns ?? []).map((o) => <option key={o.date} value={o.date}>{returnOptionLabel(o)}</option>)}</select></div>
+              {(returns ?? []).map((o) => <option key={o.date} value={o.date}>{returnOptionLabel(o)}</option>)}</SearchableSelect></div>
         </div>
         {problems.length ? <ul role="alert" className="list-disc rounded-md bg-red-50 py-2 pl-6 pr-3 text-xs text-red-800">{problems.map((x) => <li key={x}>{x}</li>)}</ul> : null}
         {q.canChange && !problems.length ? <MissedClassesBox from={missedFrom} to={missedTo} missed={missed} loading={missedLoading} /> : null}
@@ -261,17 +263,17 @@ export function ChangeStatusDialog({ q, onClose, onDone, initial }: { q: Qualifi
       footer={<><Button variant="outline" onClick={onClose} disabled={busy}>Cancel</Button><Button onClick={() => void save()} disabled={!ready || busy} data-testid="qualification-change-save">{busy ? "Saving…" : "Save"}</Button></>}>
       <div className="space-y-3">
         <div><label className={LABEL} htmlFor="q-to">New status</label>
-          <select id="q-to" className={INPUT} value={to} onChange={(e) => { setTo(e.target.value); setReasonId(""); }} data-testid="qualification-change-to">
+          <SearchableSelect id="q-to" className={INPUT} value={to} onChange={(e) => { setTo(e.target.value); setReasonId(""); }} data-testid="qualification-change-to">
             {/* // rule-policy: technical deferral-admin-direct 2026-12-04 owner (DEFERRAL-ADMIN-DIRECT): an Admin defers or rejects, never requests; other staff request; no configurable value. */}
             {q.moves.map((m) => <option key={m.status} value={m.status}>{m.status === "deferred" ? (q.canChange ? "Deferred" : "Deferral requested") : m.label}</option>)}
-          </select></div>
+          </SearchableSelect></div>
         {reasons.length ? <div><label className={LABEL} htmlFor="q-reason">Reason</label>
-          <select id="q-reason" className={INPUT} value={reasonId} onChange={(e) => setReasonId(e.target.value)} data-testid="qualification-change-reason">
+          <SearchableSelect id="q-reason" className={INPUT} value={reasonId} onChange={(e) => setReasonId(e.target.value)} data-testid="qualification-change-reason">
             <option value="">Choose a reason</option>
             {reasons.map((r) => <option key={r.id} value={r.id}>{r.label}</option>)}
-          </select></div> : null}
-        <div><label className={LABEL} htmlFor="q-effective">Effective date</label><input id="q-effective" type="date" className={INPUT} value={effectiveOn} min={breakFloor} max={["withdrawn", "cancelled", "completed"].includes(to) ? today() : undefined} onChange={(e) => setEffectiveOn(e.target.value)} /></div>
-        {needsResume ? <div><label className={LABEL} htmlFor="q-resume">Resume date</label><input id="q-resume" type="date" min={nextDay(effectiveOn)} className={INPUT} value={resumeDate} onChange={(e) => setResumeDate(e.target.value)} data-testid="qualification-change-resume" /></div> : null}
+          </SearchableSelect></div> : null}
+        <div><label className={LABEL} htmlFor="q-effective">Effective date</label><DatePicker id="q-effective" type="date" className={INPUT} value={effectiveOn} min={breakFloor} max={["withdrawn", "cancelled", "completed"].includes(to) ? today() : undefined} onChange={(e) => setEffectiveOn(e.target.value)} /></div>
+        {needsResume ? <div><label className={LABEL} htmlFor="q-resume">Resume date</label><DatePicker id="q-resume" type="date" min={nextDay(effectiveOn)} className={INPUT} value={resumeDate} onChange={(e) => setResumeDate(e.target.value)} data-testid="qualification-change-resume" /></div> : null}
         {problems.length ? <ul role="alert" className="list-disc rounded-md bg-red-50 py-2 pl-6 pr-3 text-xs text-red-800" data-testid="qualification-date-problems">{problems.map((x) => <li key={x}>{x}</li>)}</ul> : null}
         {showsMissed && !problems.length && missed ? <div className="rounded-md border border-amber-300 bg-amber-50 p-3 text-xs text-amber-950" data-testid="qualification-missed-hours">
           {missedHours > 0 ? <>
@@ -312,8 +314,8 @@ export function UndoDialog({ q, onClose, onDone }: { q: QualificationDetail; onC
       footer={<><Button variant="outline" onClick={onClose} disabled={busy}>Cancel</Button><Button onClick={() => void save()} disabled={busy || !reason || (other && !note.trim())} data-testid="qualification-undo-save">Undo</Button></>}>
       <p className="mb-3 text-sm text-foreground-700">{q.label} is final. An Admin can undo it with a reason; the Qualification goes back to In Progress (or Tentative) and the undo is kept in the history.</p>
       <label className={LABEL} htmlFor="q-undo">Reason</label>
-      <select id="q-undo" className={INPUT} value={reason} onChange={(e) => setReason(e.target.value)} data-testid="qualification-undo-reason">
-        <option value="">Choose a reason</option>{undoReasons.map((r) => <option key={r.id} value={r.label}>{r.label}</option>)}</select>
+      <SearchableSelect id="q-undo" className={INPUT} value={reason} onChange={(e) => setReason(e.target.value)} data-testid="qualification-undo-reason">
+        <option value="">Choose a reason</option>{undoReasons.map((r) => <option key={r.id} value={r.label}>{r.label}</option>)}</SearchableSelect>
       {/* // rule-policy: technical qualification-brief 2026-11-27 owner (QUALIFICATION-BRIEF): fixed Qualification decisions (reasons from the list, dates, links, documents, one-step CoE); no configurable value. */}
       <label className={LABEL + " mt-3"} htmlFor="q-undo-note">{other ? "Reason (required)" : "Note (optional)"}</label>
       {/* // rule-policy: technical qualification-brief 2026-11-27 owner (QUALIFICATION-BRIEF): fixed Qualification decisions (reasons from the list, dates, links, documents, one-step CoE); no configurable value. */}
@@ -338,8 +340,8 @@ export function DatesDialog({ q, onClose, onDone }: { q: QualificationDetail; on
     <Modal open title="Qualification dates" onClose={onClose}
       footer={<><Button variant="outline" onClick={onClose} disabled={busy}>Cancel</Button><Button onClick={() => void save()} disabled={busy || !start || !end || end < start} data-testid="qualification-dates-save">Save</Button></>}>
       <div className="grid gap-3 sm:grid-cols-2">
-        <div><label className={LABEL} htmlFor="q-start">Commencement</label><input id="q-start" type="date" className={INPUT} value={start} onChange={(e) => setStart(e.target.value)} data-testid="qualification-dates-start" /></div>
-        <div><label className={LABEL} htmlFor="q-end">Expected completion</label><input id="q-end" type="date" min={start} className={INPUT} value={end} onChange={(e) => setEnd(e.target.value)} data-testid="qualification-dates-end" /></div>
+        <div><label className={LABEL} htmlFor="q-start">Commencement</label><DatePicker id="q-start" type="date" className={INPUT} value={start} onChange={(e) => setStart(e.target.value)} data-testid="qualification-dates-start" /></div>
+        <div><label className={LABEL} htmlFor="q-end">Expected completion</label><DatePicker id="q-end" type="date" min={start} className={INPUT} value={end} onChange={(e) => setEnd(e.target.value)} data-testid="qualification-dates-end" /></div>
         {/* // rule-policy: technical qualification-brief 2026-11-27 owner (QUALIFICATION-BRIEF): fixed Qualification decisions (reasons from the list, dates, links, documents, one-step CoE); no configurable value. */}
         <div className="sm:col-span-2"><label className={LABEL} htmlFor="q-dates-note">Note (optional, kept in the history)</label><textarea id="q-dates-note" rows={2} maxLength={500} className={INPUT} value={note} onChange={(e) => setNote(e.target.value)} /></div>
       </div>
@@ -398,9 +400,9 @@ export function UploadDialog({ id, onClose, onDone }: { id: string; onClose: () 
       footer={<><Button variant="outline" onClick={onClose} disabled={busy}>Cancel</Button><Button onClick={() => void save()} disabled={busy || !file}>{busy ? "Uploading…" : "Add"}</Button></>}>
       <div className="space-y-3">
         <div><label className={LABEL} htmlFor="d-kind">Kind</label>
-          <select id="d-kind" className={INPUT} value={kind} onChange={(e) => { setKind(e.target.value); setVisible(e.target.value !== "evidence"); }}>
+          <SearchableSelect id="d-kind" className={INPUT} value={kind} onChange={(e) => { setKind(e.target.value); setVisible(e.target.value !== "evidence"); }}>
             {["evidence", "certificate", "coe", "voe", "other"].map((k) => <option key={k} value={k}>{DOCUMENT_KIND_LABELS[k]}</option>)}
-          </select></div>
+          </SearchableSelect></div>
         <div><label className={LABEL} htmlFor="d-title">Title</label><input id="d-title" className={INPUT} maxLength={200} value={title} onChange={(e) => setTitle(e.target.value)} /></div>
         <div><label className={LABEL} htmlFor="d-file">File</label><input id="d-file" type="file" onChange={(e) => setFile(e.target.files?.[0] ?? null)} className="text-sm" /></div>
         <label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={visible} onChange={(e) => setVisible(e.target.checked)} />The student and agent can see it</label>

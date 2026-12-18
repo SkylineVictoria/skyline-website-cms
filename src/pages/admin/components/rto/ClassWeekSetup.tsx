@@ -16,6 +16,7 @@ import {
   type BatchSession, type StudyLoad, type Clash, type CourseDetail, type GenerateResult, type IntakeDetail, type LocationRooms, type RtoIntake, type SessionType, type StaffOption,
 } from "@/pages/admin/lib/rto";
 import SearchableSelect from "@/components/ui/SearchableSelect";
+import DatePicker from "@/components/ui/DatePicker";
 
 /** A class time in the week (minutes from midnight; weekday 1 = Monday ... 7 = Sunday). */
 type Block = { weekday: number; start: number; end: number; type: SessionType; roomId: string; trainerId: string; manual: boolean };
@@ -709,8 +710,8 @@ export default function ClassWeekSetup({ intakeId, courseId, canEdit, onSaved, c
               className={`min-h-10 min-w-12 rounded-lg border px-2 text-sm font-semibold ${on ? "border-primary-600 bg-primary-600 text-white" : "border-background-300 bg-background-50 text-foreground-700"}`}>{d}</button>; })}
           </div>
           <div className="grid gap-2 sm:grid-cols-3 lg:grid-cols-6 lg:items-end">
-            <label className="text-xs font-semibold text-foreground-700">From<input type="time" step={900} value={form.start} disabled={busy} onChange={(e) => setForm((f) => ({ ...f, start: e.target.value }))} className="mt-1 block h-10 w-full rounded-lg border border-background-300 bg-background-50 px-2 text-sm" /></label>
-            <label className="text-xs font-semibold text-foreground-700">To<input type="time" step={900} value={form.end} disabled={busy} onChange={(e) => setForm((f) => ({ ...f, end: e.target.value }))} className="mt-1 block h-10 w-full rounded-lg border border-background-300 bg-background-50 px-2 text-sm" /></label>
+            <label className="text-xs font-semibold text-foreground-700">From<DatePicker type="time" step={900} value={form.start} disabled={busy} onChange={(e) => setForm((f) => ({ ...f, start: e.target.value }))} className="mt-1 block h-10 w-full rounded-lg border border-background-300 bg-background-50 px-2 text-sm" /></label>
+            <label className="text-xs font-semibold text-foreground-700">To<DatePicker type="time" step={900} value={form.end} disabled={busy} onChange={(e) => setForm((f) => ({ ...f, end: e.target.value }))} className="mt-1 block h-10 w-full rounded-lg border border-background-300 bg-background-50 px-2 text-sm" /></label>
             <label className="text-xs font-semibold text-foreground-700">Type<Select className="mt-1" value={form.type} disabled={busy} onChange={(e) => setForm((f) => ({ ...f, type: e.target.value as SessionType, roomId: "" }))}>
               {TYPES.map((t) => <option key={t} value={t}>{TYPE_LABEL[t]}</option>)}</Select></label>
             <label className="text-xs font-semibold text-foreground-700">Room<Select className="mt-1" value={form.roomId} disabled={busy} onChange={(e) => setForm((f) => ({ ...f, roomId: e.target.value }))}>

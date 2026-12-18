@@ -16,6 +16,7 @@ import { useDataChanged } from "@/lib/liveData";
 import { supabase } from "@/pages/admin/lib/supabase";
 import { addDays, blocksNeeded, cycleUnit, EXTRA_HOURS, overlaps, rulePreview, SPARE_BLOCKS, type BackupHow, type BackupRule, type ClassRow, type CycleOff,
   type ShortUnit, backupSide as sideOf } from "@/pages/admin/lib/placement";
+import SearchableSelect from "@/components/ui/SearchableSelect";
 
 type Side = "regular" | "prerequisite";
 const BLOCKS = [{ label: "Morning", start: "09:00", end: "13:00" }, { label: "Afternoon", start: "13:00", end: "17:00" }, { label: "Evening", start: "17:00", end: "21:00" }];
@@ -148,9 +149,9 @@ export default function BackupHoursStep({ short, configure, rule, onRule, classR
         </fieldset>
         {how === "hours" ? <label className="flex flex-wrap items-center gap-2 text-xs text-foreground-700">
           Up to
-          <select value={r.extra ?? 1} onChange={(e) => onRule(side, { ...r, how: "hours", extra: Number(e.target.value) })} data-testid="placement-backup-extra"
+          <SearchableSelect value={r.extra ?? 1} onChange={(e) => onRule(side, { ...r, how: "hours", extra: Number(e.target.value) })} data-testid="placement-backup-extra"
             className="rounded-md border border-background-300 px-2 py-1 text-xs font-semibold">
-            {EXTRA_HOURS.map((h) => <option key={h} value={h}>{h} h</option>)}</select>
+            {EXTRA_HOURS.map((h) => <option key={h} value={h}>{h} h</option>)}</SearchableSelect>
           more a class day, straight after the class, on the class days left in a holiday week (only the hours that week lost). The trainer and room of that class take them.
         </label> : <>
           <p className="text-xs text-foreground-700" data-testid="placement-backup-need">
@@ -167,10 +168,10 @@ export default function BackupHoursStep({ short, configure, rule, onRule, classR
         <div className="space-y-1.5 border-t border-background-200 pt-2" data-testid="placement-backup-cycles">
           <label className="flex flex-wrap items-center gap-2 text-xs font-semibold text-foreground-800">
             Upcoming holiday weeks in
-            <select value={shown?.c.cycle ?? ""} onChange={(e) => setCyclePick((x) => ({ ...x, [side]: Number(e.target.value) }))} disabled={!upcoming.length}
+            <SearchableSelect value={shown?.c.cycle ?? ""} onChange={(e) => setCyclePick((x) => ({ ...x, [side]: Number(e.target.value) }))} disabled={!upcoming.length}
               className="max-w-full rounded-md border border-background-300 px-2 py-1 text-xs font-semibold" data-testid="placement-backup-cycle">
               {upcoming.map(({ c, weeks }) => <option key={c.cycle} value={c.cycle}>Cycle {c.cycle} ({longDay(c.from)} – {longDay(c.to)}){c.cycle === mine ? ", this student" : ""} · {weeks.length} holiday week{weeks.length === 1 ? "" : "s"}</option>)}
-            </select></label>
+            </SearchableSelect></label>
           {cycleErr ? <p role="alert" className="text-xs text-red-800">{cycleErr}</p>
             : cycles === null ? <p className="text-xs text-foreground-500">Loading the cycles…</p>
             : !upcoming.length ? <p className="text-xs text-foreground-600">The master calendar has no upcoming cycle.</p>

@@ -22,6 +22,8 @@ import { BatchDetailsBody } from "@/pages/admin/components/cohorts-simple/BatchD
 import { readLayout } from "@/pages/admin/lib/cohortsLayout";
 import { InheritSign } from "@/components/ui/InheritSign";
 import { sign, useInheritSigns, type Sign } from "@/components/ui/inheritSigns";
+import DatePicker from "@/components/ui/DatePicker";
+import SearchableSelect from "@/components/ui/SearchableSelect";
 
 export type BatchClass = { id: string; date: string; start: string; end: string; unitId: string | null; unit: string | null; unitBatchId: string | null; roomId: string | null; room: string | null;
   trainerId: string | null; trainer: string | null; soft: boolean; hold: boolean; manual: boolean; status: string; past: boolean; override: boolean;
@@ -145,18 +147,18 @@ function ClassDialog({ batch, cls, backup, rooms, staff, onClose, onDone }: { ba
         // rule-policy: technical continuous-backups 2026-12-14 owner: show the selected unit and week while entering a backup.
       */}
       {backup ? <p className="text-foreground-700">{backup.code} · {backup.short} h short · {short(backup.week)} – {short(addDays(backup.week, 6))}</p> : null}
-      {!cls && !backup ? <label className="block text-xs font-semibold text-foreground-700">Unit<select className={inp} value={unitBatch} onChange={(e) => setUnitBatch(e.target.value)}>
-        {units.map((u) => <option key={u.id} value={u.id}>{u.code} · {short(u.start)} – {short(u.end)}</option>)}</select></label> : null}
+      {!cls && !backup ? <label className="block text-xs font-semibold text-foreground-700">Unit<SearchableSelect className={inp} value={unitBatch} onChange={(e) => setUnitBatch(e.target.value)}>
+        {units.map((u) => <option key={u.id} value={u.id}>{u.code} · {short(u.start)} – {short(u.end)}</option>)}</SearchableSelect></label> : null}
       <div className="grid grid-cols-1 gap-2 sm:grid-cols-3">
-        <label className="text-xs font-semibold text-foreground-700">Date<input type="date" className={inp} value={date} onChange={(e) => setDate(e.target.value)} /></label>
-        <label className="text-xs font-semibold text-foreground-700">Start<input type="time" className={inp} value={start} onChange={(e) => setStart(e.target.value)} /></label>
-        <label className="text-xs font-semibold text-foreground-700">End<input type="time" className={inp} value={end} onChange={(e) => setEnd(e.target.value)} /></label>
+        <label className="text-xs font-semibold text-foreground-700">Date<DatePicker type="date" className={inp} value={date} onChange={(e) => setDate(e.target.value)} /></label>
+        <label className="text-xs font-semibold text-foreground-700">Start<DatePicker type="time" className={inp} value={start} onChange={(e) => setStart(e.target.value)} /></label>
+        <label className="text-xs font-semibold text-foreground-700">End<DatePicker type="time" className={inp} value={end} onChange={(e) => setEnd(e.target.value)} /></label>
       </div>
       <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
-        <label className="text-xs font-semibold text-foreground-700">Room<select className={inp} value={room} onChange={(e) => setRoom(e.target.value)}><option value="">No room</option>
-          {rooms.map((r) => <option key={r.id} value={r.id}>{r.name}</option>)}</select></label>
-        <label className="text-xs font-semibold text-foreground-700">Trainer<select className={inp} value={trainer} onChange={(e) => setTrainer(e.target.value)}><option value="">No trainer</option>
-          {staff.map((r) => <option key={r.id} value={r.id}>{r.name}</option>)}</select></label>
+        <label className="text-xs font-semibold text-foreground-700">Room<SearchableSelect className={inp} value={room} onChange={(e) => setRoom(e.target.value)}><option value="">No room</option>
+          {rooms.map((r) => <option key={r.id} value={r.id}>{r.name}</option>)}</SearchableSelect></label>
+        <label className="text-xs font-semibold text-foreground-700">Trainer<SearchableSelect className={inp} value={trainer} onChange={(e) => setTrainer(e.target.value)}><option value="">No trainer</option>
+          {staff.map((r) => <option key={r.id} value={r.id}>{r.name}</option>)}</SearchableSelect></label>
       </div>
       {checked && !warn.length ? <p className="rounded-md bg-green-50 px-2.5 py-1.5 text-xs text-green-900" role="status">No clash: the room, trainer and date are free.</p> : null}
       {backup ? warn?.length ? <p role="alert" className="text-amber-900">{warn.join(" ")} Choose another time or resource to save the backup.</p> : null
@@ -190,7 +192,7 @@ function UnitMoveDialog({ unit, onClose, onDone }: { unit: Unit; onClose: () => 
       : <button type="button" className={primary} disabled={busy || !canSave} onClick={() => void call(false)} data-testid="bd-unit-save">{busy ? "Moving…" : "Move"}</button>}</div>}>
     <div className="space-y-3 text-sm" data-testid="bd-unit-dialog">
       <p className="text-foreground-700">Now {fmt(unit.start)} – {fmt(unit.end)}. The blocks after it shift by the same days; the students&rsquo; unit dates, assessments and reporting dates follow.</p>
-      <label className="block text-xs font-semibold text-foreground-700">New start<input type="date" className={inp} value={start} min={new Date().toLocaleDateString("en-CA", { timeZone: "Australia/Melbourne" })} onChange={(e) => setStart(e.target.value)} /></label>
+      <label className="block text-xs font-semibold text-foreground-700">New start<DatePicker type="date" className={inp} value={start} min={new Date().toLocaleDateString("en-CA", { timeZone: "Australia/Melbourne" })} onChange={(e) => setStart(e.target.value)} /></label>
       {preview ? <ul className="divide-y divide-background-100 rounded-md border border-background-200 text-xs" data-testid="bd-unit-blocks">
         {preview.blocks.map((b) => <li key={b.id} className="flex flex-wrap gap-x-3 gap-y-0.5 px-2.5 py-1.5"><b>{b.code}</b>
           <span className="text-foreground-500 line-through">{short(b.from)} – {short(b.to)}</span><span>{short(b.newFrom)} – {short(b.newTo)}</span>
@@ -256,17 +258,17 @@ function BackupRuleDialog({ batchId, settings, onClose, onDone }: {
       <p className="text-xs text-foreground-600">Saving applies the rule to future backup bookings on this timetable. Classes entered by staff and classes with attendance are kept.</p>
       {/* // rule-policy: technical weekend-backup-rule 2026-12-15 owner: Use either the batch weekend blocks or the existing extra-hours rule. */}
       <label className="block text-xs font-semibold">Backup method
-        <select className={inp} value={how} onChange={(e) => setRule({ ...rule, how: e.target.value === "hours" ? "hours" : "day", extra: rule.extra ?? 1 })}>
+        <SearchableSelect className={inp} value={how} onChange={(e) => setRule({ ...rule, how: e.target.value === "hours" ? "hours" : "day", extra: rule.extra ?? 1 })}>
           {/* // rule-policy: technical weekend-backup-rule 2026-12-15 owner: retain the existing two ways to make up hours. */}
           <option value="day">Weekend blocks</option><option value="hours">Extra hours after class</option>
-        </select>
+        </SearchableSelect>
       </label>
       {how === "day" ? <BackupWeekendSlots rule={rule} onRule={setRule} rows={settings.weeklyClasses} max={Number.POSITIVE_INFINITY} />
         // rule-policy: technical weekend-backup-rule 2026-12-15 owner: Keep extra hours editable for batches using that mode.
         : <label className="block text-xs font-semibold">Maximum extra time per class day
-          <select className={inp} value={rule.extra ?? 1} onChange={(e) => setRule({ ...rule, extra: Number(e.target.value) })}>
+          <SearchableSelect className={inp} value={rule.extra ?? 1} onChange={(e) => setRule({ ...rule, extra: Number(e.target.value) })}>
             {extraOptions.map((h) => <option key={h} value={h}>{h} h</option>)}
-          </select>
+          </SearchableSelect>
         </label>}
       {error ? <p role="alert" className="text-red-800">{error}</p> : null}
     </div>
@@ -431,8 +433,8 @@ export function BatchDrawerBody({ batchId, initialTab = "overview", focusClass }
     {tab === "students" ? <section className="space-y-2">
       {can ? <div className="flex flex-wrap items-end gap-2 rounded-lg border border-background-200 bg-background-50 p-2">
         <label className="min-w-0 flex-1 text-xs font-semibold text-foreground-700">Add student (enrolled in {b.courseCode ?? "the course"})
-          <select className={inp} value={addPick} onChange={(e) => setAddPick(e.target.value)} data-testid="bd-add-pick"><option value="">Choose a student</option>
-            {b.candidates.map((c) => <option key={c.studentId} value={c.studentId}>{c.name}</option>)}</select></label>
+          <SearchableSelect className={inp} value={addPick} onChange={(e) => setAddPick(e.target.value)} data-testid="bd-add-pick"><option value="">Choose a student</option>
+            {b.candidates.map((c) => <option key={c.studentId} value={c.studentId}>{c.name}</option>)}</SearchableSelect></label>
         <button type="button" className={primary} disabled={!addPick} onClick={() => setDialog({ kind: "add", studentId: addPick })} data-testid="bd-add-student">Add student</button>
       </div> : null}
       {!b.students.length ? <p className="text-sm text-foreground-500">No students yet.</p> : <ul className="divide-y divide-background-100 rounded-lg border border-background-200 bg-white">

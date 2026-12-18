@@ -19,6 +19,7 @@ import { isTokenFieldLabel, tokenFieldName } from "../../supabase/functions/_sha
 import { checkApplicationAnswers, F04_TITLES } from "../../supabase/functions/_shared/validation/abr";
 import { ruleNumber, ruleText } from "@/lib/businessRules";
 import SearchableSelect from "@/components/ui/SearchableSelect";
+import { SIGNATURE_FONT_CLASS } from "@/components/signing/signatureImage";
 
 /*
  * The signing page a link holder opens (/sign#t=token): the offer letter a student signs, or any other document sent for signature.
@@ -509,7 +510,7 @@ export default function SigningPage() {
               <div role="tablist" className="mb-3 flex flex-wrap gap-2">{([["typed", "Type"], ["drawn", "Draw"], ["uploaded", "Upload a picture"]] as const).map(([id, label]) =>
                 <button key={id} type="button" role="tab" aria-selected={method === id} onClick={() => { setMethod(id); setPicture(null); }}
                   className={`rounded-full border px-4 py-2 text-sm font-medium ${method === id ? "border-primary-500 bg-primary-500 text-background-50" : "border-background-300 bg-white"}`}>{label}</button>)}</div>
-              {method === "typed" && <p className="min-h-16 rounded-md border border-background-300 bg-background-50 px-4 py-3 text-2xl italic text-[#0d1a4d]" data-testid="typed-signature">{name || "Your name appears here as your signature"}</p>}
+              {method === "typed" && <p className={`min-h-16 rounded-md border border-background-300 bg-background-50 px-4 py-3 text-3xl text-[#0d1a4d] ${SIGNATURE_FONT_CLASS}`} data-testid="typed-signature">{name || "Your name appears here as your signature"}</p>}
               {method === "drawn" && <SignaturePad onChange={setPicture} />}
               {method === "uploaded" && <div className="space-y-2">
                 <input type="file" accept="image/png,image/jpeg,image/webp" aria-label="Signature picture" onChange={(e) => { const file = e.target.files?.[0]; if (!file) return; void pictureToPng(file).then((png) => { setPicture(png); setError(""); }).catch((err: Error) => { setPicture(null); setError(err.message); }); }} />

@@ -207,12 +207,12 @@ export default function StudentAvetmissPanel({ studentId, onSaved }: { studentId
                     </SearchableSelect>
                   ) : isYear ? (
                     <>
-                      <select aria-label={`${f.label}: year or not stated`} className={BOX} data-testid="avetmiss-school-year-kind"
+                      <SearchableSelect aria-label={`${f.label}: year or not stated`} className={BOX} data-testid="avetmiss-school-year-kind"
                         value={draft === SCHOOL_YEAR_NOT_STATED ? "not-stated" : "year"}
                         onChange={(e) => setDraft(e.target.value === "not-stated" ? SCHOOL_YEAR_NOT_STATED : "")}>
                         <option value="year">Year</option>
                         <option value="not-stated">Not stated</option>
-                      </select>
+                      </SearchableSelect>
                       {/* // rule-policy: technical student-avetmiss-save 2026-12-05 owner (STUDENT-AVETMISS-SAVE): the panel's audited save and school-year choice; fixed, no configurable value. */}
                       {draft !== SCHOOL_YEAR_NOT_STATED ? <input aria-label={f.label} className={`${BOX} w-28`} value={draft} maxLength={4} inputMode="numeric" placeholder={f.hint}
                         onChange={(e) => setDraft(e.target.value.replace(/\D/g, ""))} /> : null}
@@ -326,10 +326,10 @@ function CodeSelect({ label, set, codes, value, busy, onSave, optional = false }
   return (
     <label className="block">
       <span className="text-xs text-foreground-500">{label}{!value && !optional ? missingBadge : null}</span>
-      <select aria-label={label} className={`${BOX} mt-1 w-full`} disabled={busy} value={value ?? ""} onChange={(e) => onSave(e.target.value)}>
+      <SearchableSelect aria-label={label} className={`${BOX} mt-1 w-full`} disabled={busy} value={value ?? ""} onChange={(e) => onSave(e.target.value)}>
         <option value="">Not recorded</option>
         {avetmissOptions(codes, set, value).map((o) => <option key={o.code} value={o.code}>{o.label}</option>)}
-      </select>
+      </SearchableSelect>
     </label>
   );
 }

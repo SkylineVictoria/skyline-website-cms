@@ -1,6 +1,7 @@
 // ENROLMENT-TABLE (owner, 2026-12-01: "give me a proper view so that with 1000+ students I can track all of them"): every enrolment in one
 // table that sorts by any column, pages 50 at a time and groups by course, intake or status; a row opens the enrolment.
 import { Fragment, useMemo, useState } from "react";
+import SearchableSelect from "@/components/ui/SearchableSelect";
 
 export interface TableRow {
   id: string; status: string; label: string; studentName: string | null; studentNumber: string | null; courseCode: string | null;
@@ -41,8 +42,8 @@ export default function EnrolmentsTable({ rows, onOpen }: { rows: TableRow[]; on
     <div className="flex flex-wrap items-center justify-between gap-2 border-b border-background-200 px-3 py-2 text-xs text-foreground-600">
       <span><b className="text-foreground-900">{rows.length}</b> shown{pages > 1 ? ` · page ${at + 1} of ${pages}` : ""}</span>
       <label className="inline-flex items-center gap-1.5">Group by
-        <select value={group} onChange={(e) => { setGroup(e.target.value as Group); setPage(0); }} className="rounded-md border border-background-300 bg-white px-2 py-1 text-xs">
-          <option value="none">Nothing</option><option value="course">Course</option><option value="intake">Cohort / intake</option><option value="status">Status</option></select></label>
+        <SearchableSelect value={group} onChange={(e) => { setGroup(e.target.value as Group); setPage(0); }} className="rounded-md border border-background-300 bg-white px-2 py-1 text-xs">
+          <option value="none">Nothing</option><option value="course">Course</option><option value="intake">Cohort / intake</option><option value="status">Status</option></SearchableSelect></label>
     </div>
     <div className="overflow-x-auto"><table className="w-full min-w-[900px] text-left text-sm">
       <thead className="bg-background-100 text-[11px] text-foreground-500"><tr>

@@ -3,6 +3,7 @@ import { useEffect, useState } from "react";
 import { Link } from "react-router-dom";
 import { rto, type RtoCourse } from "@/pages/admin/lib/rto";
 import { avetmissUnitsReport, exceptionBadges, type AvetmissUnitsReport } from "@/pages/admin/lib/officeUse";
+import SearchableSelect from "@/components/ui/SearchableSelect";
 
 /**
  * UNIT-COMPLETION-EXCEPTIONS (owner 2026-12-02: "grab units for all AVETMISS statuses for all units"): every student's every unit with its
@@ -45,8 +46,8 @@ export default function AvetmissUnitsReportPage() {
         <div key={label as string} className="rounded-xl border border-background-200 bg-white px-4 py-3"><p className="text-xs font-semibold uppercase text-foreground-500">{label}</p><p className="text-2xl font-bold text-foreground-950">{n}</p></div>)}
     </div> : null}
     <div className="flex flex-wrap items-center gap-2">
-      <select aria-label="Course" className={field} value={courseId} onChange={(e) => setCourseId(e.target.value)}><option value="">Every course</option>{courses.map((c) => <option key={c.id} value={c.id}>{c.label}</option>)}</select>
-      <select aria-label="AVETMISS status" className={field} value={outcome} onChange={(e) => setOutcome(e.target.value)}>{OUTCOMES.map(([v, l]) => <option key={v} value={v}>{l}{v && data?.counts[v] ? ` (${data.counts[v]})` : ""}</option>)}</select>
+      <SearchableSelect aria-label="Course" className={field} value={courseId} onChange={(e) => setCourseId(e.target.value)}><option value="">Every course</option>{courses.map((c) => <option key={c.id} value={c.id}>{c.label}</option>)}</SearchableSelect>
+      <SearchableSelect aria-label="AVETMISS status" className={field} value={outcome} onChange={(e) => setOutcome(e.target.value)}>{OUTCOMES.map(([v, l]) => <option key={v} value={v}>{l}{v && data?.counts[v] ? ` (${data.counts[v]})` : ""}</option>)}</SearchableSelect>
       <input aria-label="Search" className={field + " min-w-56 flex-1"} placeholder="Student, number or unit code" value={search} onChange={(e) => setSearch(e.target.value)} />
       <label className="flex items-center gap-1.5 text-sm"><input type="checkbox" checked={problemsOnly} onChange={(e) => setProblemsOnly(e.target.checked)} /> NAT problems only</label>
       <label className="flex items-center gap-1.5 text-sm"><input type="checkbox" checked={exceptionsOnly} onChange={(e) => setExceptionsOnly(e.target.checked)} /> Exceptions only</label>

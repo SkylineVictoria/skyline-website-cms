@@ -11,6 +11,7 @@
 import { useMemo, useState, type ReactElement } from "react";
 import { Modal } from "@/pages/admin/components/ui";
 import { supabase } from "@/pages/admin/lib/supabase";
+import SearchableSelect from "@/components/ui/SearchableSelect";
 
 export type MenuLayout = {
   groups: { id: string; label?: string; items: string[] }[]; labels?: Record<string, string>; hidden?: string[]; removed?: string[];
@@ -216,11 +217,11 @@ export default function MenuEditorDialog({ menu, standard, layout, onClose, onSa
             <div className="flex flex-wrap items-center gap-1 pl-5 pt-1">
               <button type="button" className={iconBtn} disabled={ii === 0} onClick={() => moveItem({ g: gi, i: ii }, gi, ii - 1)} aria-label={`Move ${it.label} up`}><i className="ri-arrow-up-s-line" aria-hidden="true" /></button>
               <button type="button" className={iconBtn} disabled={ii === g.items.length - 1} onClick={() => moveItem({ g: gi, i: ii }, gi, ii + 2)} aria-label={`Move ${it.label} down`}><i className="ri-arrow-down-s-line" aria-hidden="true" /></button>
-              <select aria-label={`Move ${it.label} to`} value="" onChange={(e) => { const to = Number(e.target.value); if (e.target.value !== "") moveItem({ g: gi, i: ii }, to, groups[to].items.length); }}
+              <SearchableSelect aria-label={`Move ${it.label} to`} value="" onChange={(e) => { const to = Number(e.target.value); if (e.target.value !== "") moveItem({ g: gi, i: ii }, to, groups[to].items.length); }}
                 className="max-w-[9rem] rounded-md border border-background-300 bg-white px-1 py-1 text-xs">
                 <option value="">Move to…</option>
                 {groups.map((o, oi) => oi === gi ? null : <option key={o.id} value={oi}>{o.label || "Group"}</option>)}
-              </select>
+              </SearchableSelect>
               {subsToggle(it)}
               {badges(it)}
             </div>

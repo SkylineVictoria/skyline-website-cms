@@ -1,5 +1,6 @@
 import { acceptAttribute, type RenderField } from "@/lib/formFields";
 import SearchableSelect from "@/components/ui/SearchableSelect";
+import DatePicker from "@/components/ui/DatePicker";
 
 /**
  * The single field-type renderer used everywhere:
@@ -202,7 +203,7 @@ export default function FormFieldControl({
           className={inputClass}
         />
       ) : field.type === "Date" ? (
-        <input
+        <DatePicker
           id={inputId}
           name={field.id}
           type="date"

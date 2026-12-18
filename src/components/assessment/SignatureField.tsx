@@ -4,13 +4,14 @@
  * may keep it as their saved signature. The PNG is the signing page's format (600 x 200, base64 without the data: prefix).
  */
 import { useEffect, useState } from "react";
-import SignaturePad from "@/components/signing/SignaturePad";
 import { pictureToPng } from "@/components/signing/signatureImage";
 import { mySignature, type SignatureValue } from "@/lib/assessment/api";
+import SignatureInput from "@/components/signing/SignatureInput";
+import { SIGNATURE_FONT_CLASS } from "@/components/signing/signatureImage";
 export type { SignatureValue };
 
 export function SignatureImage({ png, name, className = "" }: { png: string | null; name?: string; className?: string }) {
-  if (!png) return <p className={`font-[cursive] text-2xl text-[#0d1a4d] ${className}`}>{name}</p>;
+  if (!png) return <p className={`${SIGNATURE_FONT_CLASS} text-2xl text-[#0d1a4d] ${className}`}>{name}</p>;
   return <img src={`data:image/png;base64,${png}`} alt={name ? `Signature of ${name}` : "Signature"} className={`h-14 w-auto max-w-full object-contain ${className}`} />;
 }
 
@@ -47,7 +48,7 @@ export default function SignatureField({ value, onChange, label = "Your signatur
         </div>
       ) : (
         <div className="space-y-2">
-          <SignaturePad onChange={(png) => onChange(png ? { method: "drawn", png, keep } : null)} />
+          <SignatureInput testId="asm-signature-input" onChange={(v) => onChange(v ? { method: "drawn", png: v.png, keep } : null)} />
           <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-xs">
             <label className="cursor-pointer font-semibold text-primary-700 hover:underline">Upload a picture instead
               <input type="file" accept="image/png,image/jpeg" className="sr-only" onChange={(e) => { void upload(e.target.files?.[0]); e.target.value = ""; }} />

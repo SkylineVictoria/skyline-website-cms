@@ -12,6 +12,7 @@ import { friendlyDbError } from "@/pages/admin/lib/rto";
 import StudentAvetmissPanel from "@/pages/admin/components/avetmiss/StudentAvetmissPanel";
 import UsiPanel from "@/components/shared/application-form/UsiPanel";
 import StudentPlace from "@/pages/admin/components/StudentPlace";
+import SearchableSelect from "@/components/ui/SearchableSelect";
 
 // rule-policy: technical missing-fill-in 2026-12-03 owner (MISSING-FILL-IN): the missing items kept on the Profile, not in the AVETMISS panel; wording only, no configurable value.
 const PROFILE_ONLY = ["name", "date of birth", "street", "suburb", "postcode", "state", "residency"];
@@ -157,11 +158,11 @@ export default function EnrolInBatch({ studentId, onDone, onProfile, open: opene
         {st ? <>
           <section className="rounded-xl border border-background-200 bg-background-50 p-3" data-testid="placement-course">
             <p className="mb-1 text-[11px] font-semibold uppercase tracking-wide text-foreground-500">Course</p>
-            {studentCourses.length > 1 || !courseId ? <select aria-label="Course" value={courseId} disabled={busy || placed} onChange={(e) => setCourseId(e.target.value)}
+            {studentCourses.length > 1 || !courseId ? <SearchableSelect aria-label="Course" value={courseId} disabled={busy || placed} onChange={(e) => setCourseId(e.target.value)}
               className="w-full rounded-lg border border-background-300 bg-white px-3 py-2">
               <option value="">Pick the course…</option>
               {(studentCourses.length ? studentCourses : options?.canDirect ? courses : []).map((c) => <option key={c.id} value={c.id}>{c.code} · {c.name}</option>)}
-            </select> : <p className="font-semibold text-foreground-950"><span className="mr-2 rounded-md bg-foreground-900 px-2 py-0.5 text-xs font-bold text-white">{course?.code || courseId}</span>{course?.name}</p>}
+            </SearchableSelect> : <p className="font-semibold text-foreground-950"><span className="mr-2 rounded-md bg-foreground-900 px-2 py-0.5 text-xs font-bold text-white">{course?.code || courseId}</span>{course?.name}</p>}
             {courseId && stCal === "voe" ? <div className="mt-2 flex flex-wrap items-center gap-2" data-testid="placement-sides">
               <span className="text-xs text-foreground-600">A VoE student can join a CoE or VoE batch:</span>
               {/* // rule-policy: technical student-place-screens 2026-12-16 owner (STUDENT-PLACE): a VoE student can join a CoE or VoE batch; a side not set up is greyed out. */}

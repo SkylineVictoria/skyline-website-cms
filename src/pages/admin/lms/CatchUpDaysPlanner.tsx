@@ -17,6 +17,8 @@ import { supabase } from "@/pages/admin/lib/supabase";
 import { rto, rtoFlow, type LocationRooms, type StaffOption } from "@/pages/admin/lib/rto";
 import { toMin } from "@/pages/admin/lib/weekClasses";
 import { ruleNumber } from "@/lib/businessRules";
+import DatePicker from "@/components/ui/DatePicker";
+import SearchableSelect from "@/components/ui/SearchableSelect";
 
 export interface CatchUpDay { unitId: string; date: string; start: string; end: string; roomId: string; trainerId: string }
 export interface PlannerUnit { unitId: string; code: string; name?: string; missedHours: number }
@@ -174,12 +176,12 @@ export default function CatchUpDaysPlanner({ enrolmentId, studentId, coe, units,
             <i className="ri-repeat-line mr-0.5" aria-hidden="true" />Same room and trainer as the last class</button> : null}
         </div>
         <div className="grid gap-2 sm:grid-cols-[110px_110px_1fr_1fr]">
-          <label className="text-xs">Start<input type="time" step={900} className={`${control} block w-full`} value={draft.start} onChange={(e) => setDraft({ ...draft, start: e.target.value })} /></label>
-          <label className="text-xs">End<input type="time" step={900} className={`${control} block w-full`} value={draft.end} onChange={(e) => setDraft({ ...draft, end: e.target.value })} /></label>
-          <label className="text-xs">Room<select className={`${control} block w-full`} value={draft.roomId} onChange={(e) => setDraft({ ...draft, roomId: e.target.value })}>
-            <option value="">Choose room</option>{rooms.map((r) => <option key={r.id} value={r.id}>{r.name}</option>)}</select></label>
-          <label className="text-xs">Trainer<select className={`${control} block w-full`} value={draft.trainerId} onChange={(e) => setDraft({ ...draft, trainerId: e.target.value })}>
-            <option value="">Choose trainer</option>{staff.map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}</select></label>
+          <label className="text-xs">Start<DatePicker type="time" step={900} className={`${control} block w-full`} value={draft.start} onChange={(e) => setDraft({ ...draft, start: e.target.value })} /></label>
+          <label className="text-xs">End<DatePicker type="time" step={900} className={`${control} block w-full`} value={draft.end} onChange={(e) => setDraft({ ...draft, end: e.target.value })} /></label>
+          <label className="text-xs">Room<SearchableSelect className={`${control} block w-full`} value={draft.roomId} onChange={(e) => setDraft({ ...draft, roomId: e.target.value })}>
+            <option value="">Choose room</option>{rooms.map((r) => <option key={r.id} value={r.id}>{r.name}</option>)}</SearchableSelect></label>
+          <label className="text-xs">Trainer<SearchableSelect className={`${control} block w-full`} value={draft.trainerId} onChange={(e) => setDraft({ ...draft, trainerId: e.target.value })}>
+            <option value="">Choose trainer</option>{staff.map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}</SearchableSelect></label>
         </div>
         <div className="flex flex-wrap items-center gap-2">
           <button type="button" className="rounded-lg bg-primary-600 px-3 py-1.5 text-sm font-semibold text-white hover:bg-primary-700" onClick={add}>

@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
 import { useNavigate } from "react-router-dom";
 import Drawer from "@/components/ui/Drawer";
+import DatePicker from "@/components/ui/DatePicker";
 
 // ASSISTANT-EVERYWHERE (owner 2026-12-11: "chatbot should be enough / I don't want no body to fill forms bot should handle with few
 // clicks"): the chat drawer shared by the Agency, Student and CMS assistants. A task runs as a chat: the assistant asks one thing at a
@@ -175,9 +176,10 @@ export default function AssistantShell({ greeting, suggestions, onText, isRecord
       </div> : null}
       {step?.input !== "none" && step?.input !== "files" ? <div className="sticky bottom-0 -mx-4 mt-3 border-t border-background-200 bg-background-50 px-4 pt-3 sm:-mx-6 sm:px-6">
         <form className="flex w-full gap-2" onSubmit={(e) => { e.preventDefault(); submitText(); }}>
-          <input key={dateInput ? "date" : "text"} type={dateInput ? "date" : "text"} value={text} onChange={(e) => setText(e.target.value)} maxLength={1000}
+          {dateInput ? <DatePicker key="date" type="date" value={text} onChange={(e) => setText(e.target.value)} aria-label="Your answer" className={`${inputClass} text-left`} data-testid="assistant-input" />
+          : <input key="text" type="text" value={text} onChange={(e) => setText(e.target.value)} maxLength={1000}
             placeholder={step?.placeholder ?? placeholder} aria-label={step ? "Your answer" : "Ask the assistant"}
-            className={inputClass} data-testid="assistant-input" />
+            className={inputClass} data-testid="assistant-input" />}
           <button type="submit" disabled={busy || !text.trim()} aria-label="Send" title="Send"
             className={sendClass} data-testid="assistant-send">
             <i className={busy ? "ri-loader-4-line animate-spin motion-reduce:animate-none" : "ri-send-plane-2-fill"} aria-hidden="true" /></button></form>

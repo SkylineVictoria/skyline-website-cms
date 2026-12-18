@@ -17,6 +17,7 @@ import {
 } from "react";
 import { createPortal } from "react-dom";
 import SearchableSelect, { type SearchableSelectProps } from "@/components/ui/SearchableSelect";
+import DatePicker from "@/components/ui/DatePicker";
 import { uploadCmsImage } from "@/pages/admin/lib/storage";
 import { ruleNumber } from "@/lib/businessRules";
 
@@ -157,6 +158,8 @@ const inputBase =
   "w-full rounded-md border border-background-300 bg-background-50 px-[var(--control-px)] py-[var(--control-py)] text-sm text-foreground-900 outline-none transition-colors duration-fast ease-out placeholder:text-foreground-400 focus:border-primary-400 focus:ring-2 focus:ring-primary-100";
 
 export function TextInput({ className = "", ...rest }: InputHTMLAttributes<HTMLInputElement>) {
+  // UI-DATE (owner 2026-12-18): a date, date-and-time or time field is the app's own DatePicker, never the browser's
+  if (rest.type === "date" || rest.type === "datetime-local" || rest.type === "time") return <DatePicker className={`${inputBase} text-left ${className}`} {...rest} type={rest.type as "date" | "datetime-local" | "time"} />;
   return <input className={`${inputBase} ${className}`} {...rest} />;
 }
 

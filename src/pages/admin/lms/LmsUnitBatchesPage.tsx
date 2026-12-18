@@ -173,7 +173,7 @@ export default function LmsUnitBatchesPage({ type }: { type?: BType } = {}) {
           {(["all", "prerequisite", "regular", "catchup"] as const).map((f) => <button key={f} aria-pressed={filter === f} onClick={() => setFilter(f)} className={`rounded-full px-3 py-1 text-xs font-semibold ${filter === f ? "bg-primary-500 text-background-50" : "bg-background-100 text-foreground-700"}`}>{f === "all" ? "All" : LABEL[f]}</button>)}
         </div>
         {form.open ? <div className="space-y-2 rounded-lg border border-background-200 p-2">
-          <select className={inputClass} value={form.type} onChange={(e) => setForm({ ...form, type: e.target.value as "prerequisite" | "catchup" })}><option value="catchup">Catch-up batch</option><option value="prerequisite">Prerequisite batch</option></select>
+          <SearchableSelect className={inputClass} value={form.type} onChange={(e) => setForm({ ...form, type: e.target.value as "prerequisite" | "catchup" })}><option value="catchup">Catch-up batch</option><option value="prerequisite">Prerequisite batch</option></SearchableSelect>
           {/* // rule-policy: technical closed-days 2026-12-03 owner (CLOSED-DAYS): only teaching days from today can be picked; no configurable value. */}
           <div className="grid grid-cols-2 gap-2"><BreakDateField label="Start" value={form.start} onChange={(d) => setForm({ ...form, start: d, end: form.end && form.end < d ? "" : form.end })} breaks={closed} breakNote="no class that day" today={todayIso} />
             <BreakDateField label="End" value={form.end} onChange={(d) => setForm({ ...form, end: d })} breaks={closed} breakNote="no class that day" today={form.start || todayIso} earlyNote="before the start" /></div>

@@ -2,6 +2,7 @@ import LoadingState from "@/components/ui/LoadingState";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { Link } from "react-router-dom";
 import { supabase } from "@/pages/admin/lib/supabase";
+import SearchableSelect from "@/components/ui/SearchableSelect";
 
 // TRAINER-WORKSPACE (owner 2026-12-01: "trainer workspace under LMS; it should display all views for trainers, like student qualification and
 // what the trainer needs to do"). One call (trainer_workspace): to do (attendance, marking), classes in the next 14 days, students and the
@@ -63,10 +64,10 @@ export default function TrainerWorkspace({ markTo = "/staff/assessments", attend
           <p className="text-sm text-foreground-600">{data?.name ? `${data.name}: ` : ""}classes, attendance and marking to do, and each student's units and results.</p>
         </div>
         {data?.admin ? <label className="text-sm font-semibold text-foreground-700">Trainer{" "}
-          <select value={staff || data.staffId || ""} onChange={(e) => setStaff(e.target.value)} className="ml-1 rounded-md border border-background-300 bg-white px-2.5 py-1.5 text-sm">
+          <SearchableSelect value={staff || data.staffId || ""} onChange={(e) => setStaff(e.target.value)} className="ml-1 rounded-md border border-background-300 bg-white px-2.5 py-1.5 text-sm">
             {!data.staffId ? <option value="">Choose a trainer</option> : null}
             {data.trainers.map((t) => <option key={t.id} value={t.id}>{t.name ?? "Trainer"}{t.classes ? ` (${t.classes} classes in 2 weeks)` : ""}</option>)}
-          </select></label> : null}
+          </SearchableSelect></label> : null}
       </header>
       {error ? <p role="alert" className="rounded-lg border border-red-200 bg-red-50 p-3 text-sm text-red-700">{error}</p> : null}
       {!data && !error ? <LoadingState variant="cards" rows={3} label="Loading your work" /> : null}

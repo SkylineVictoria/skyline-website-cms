@@ -2,6 +2,7 @@ import { avetmissOptions, type AvetmissCodes } from "@/lib/avetmissCodes";
 import LoadingState from "@/components/ui/LoadingState";
 
 import { type PriorEducationRow } from "./avetmissValues";
+import SearchableSelect from "@/components/ui/SearchableSelect";
 
 /** AVETMISS-UI (2026-11-25): the disability types and prior education inputs (values in ./avetmissValues). */
 const BOX = "w-full rounded-md border border-background-300 bg-background-50 px-2.5 py-1.5 text-sm text-foreground-900 focus:border-primary-500 focus:outline-none";
@@ -30,14 +31,14 @@ export function PriorEducationInput({ codes, rows, onChange }: { codes: Avetmiss
     <div className="space-y-2" data-testid="avetmiss-prior-education">
       {rows.map((row, i) => (
         <div key={i} className="grid grid-cols-1 gap-2 rounded-md border border-background-200 p-2 sm:grid-cols-[1fr_1fr_1fr_auto]">
-          <select aria-label="Qualification level" className={BOX} value={row.code} onChange={(e) => set(i, { code: e.target.value })}>
+          <SearchableSelect aria-label="Qualification level" className={BOX} value={row.code} onChange={(e) => set(i, { code: e.target.value })}>
             <option value="">Level</option>
             {avetmissOptions(codes, "prior_education", row.code).map((o) => <option key={o.code} value={o.code}>{o.label}</option>)}
-          </select>
-          <select aria-label="Where it was completed" className={BOX} value={row.recognition} onChange={(e) => set(i, { recognition: e.target.value })}>
+          </SearchableSelect>
+          <SearchableSelect aria-label="Where it was completed" className={BOX} value={row.recognition} onChange={(e) => set(i, { recognition: e.target.value })}>
             <option value="">Completed in</option>
             {avetmissOptions(codes, "prior_education_recognition", row.recognition).map((o) => <option key={o.code} value={o.code}>{o.label}</option>)}
-          </select>
+          </SearchableSelect>
           <input aria-label="Qualification name" className={BOX} maxLength={200} placeholder="Qualification name (optional)" value={row.name} onChange={(e) => set(i, { name: e.target.value })} />
           <button type="button" className="cursor-pointer rounded-md px-2 text-sm text-foreground-600 hover:bg-background-100 hover:text-red-700" aria-label="Remove this qualification"
             onClick={() => onChange(rows.filter((_, n) => n !== i))}><i className="ri-delete-bin-line" aria-hidden="true" /></button>

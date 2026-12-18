@@ -7,6 +7,7 @@ import LoadingState from "@/components/ui/LoadingState";
 import { rtoFlow, shortDate, type LocationRooms } from "@/pages/admin/lib/rto";
 import { SourceBadge, SuggestedTag } from "@/pages/admin/lib/courseTrainersUi";
 import { courseLocationsList, courseLocationsSet, forgetCourseLocations, type CourseLocation, type CourseLocations, type UseFor } from "@/pages/admin/lib/courseLocations";
+import SearchableSelect from "@/components/ui/SearchableSelect";
 
 const btn = "inline-flex items-center gap-1 rounded-lg px-2.5 py-1.5 text-xs font-semibold disabled:opacity-50";
 const KIND = (k: string | null) => <span className={`rounded-full px-2 py-0.5 text-[11px] font-semibold ${k === "practical" ? "bg-orange-50 text-orange-800 ring-1 ring-orange-200" : "bg-indigo-50 text-indigo-800 ring-1 ring-indigo-200"}`}>{k === "practical" ? "Practical" : k === "theory" ? "Theory" : "No kind"}</span>;
@@ -53,11 +54,11 @@ function Section({ useFor, title, rows, locations, canEdit, busy, onSet, note }:
     <h3 className="text-sm font-semibold text-foreground-900">{title}</h3>
     {note ? <p className="text-xs text-foreground-500">{note}</p> : null}
     {canEdit ? <div className="flex flex-col gap-2 sm:flex-row sm:items-center">
-      <select aria-label={`Add ${useFor} location`} className="w-full rounded-lg border border-background-300 bg-white px-3 py-2 text-sm sm:flex-1" value={adding} onChange={(e) => setAdding(e.target.value)} data-testid={`course-location-add-${useFor}`}>
+      <SearchableSelect aria-label={`Add ${useFor} location`} className="w-full rounded-lg border border-background-300 bg-white px-3 py-2 text-sm sm:flex-1" value={adding} onChange={(e) => setAdding(e.target.value)} data-testid={`course-location-add-${useFor}`}>
         <option value="">Add location…</option>
         {same.length ? <optgroup label={useFor === "practical" ? "Practical locations" : "Theory locations"}>{same.map((l) => <option key={l.id!} value={l.id!}>{l.name}</option>)}</optgroup> : null}
         {other.length ? <optgroup label="Other locations">{other.map((l) => <option key={l.id!} value={l.id!}>{l.name} ({l.kind})</option>)}</optgroup> : null}
-      </select>
+      </SearchableSelect>
       <button type="button" className={`${btn} justify-center bg-primary-600 py-2 text-sm text-white hover:bg-primary-700`} disabled={!adding || !!busy}
         onClick={() => { const id = adding; setAdding(""); onSet(id, useFor, "confirmed"); }}><i className="ri-add-line" aria-hidden="true" />Add location</button>
     </div> : null}

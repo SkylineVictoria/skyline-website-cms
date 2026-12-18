@@ -7,6 +7,8 @@ import Drawer from "@/components/ui/Drawer";
 import { supabase } from "@/pages/admin/lib/supabase";
 import type { AbsenceRequest } from "@/pages/admin/lms/ScheduleApprovalsPage";
 import { ABSENCE_LABEL, ABSENCE_TONE } from "@/components/timetable/absenceLabels";
+import DatePicker from "@/components/ui/DatePicker";
+import SearchableSelect from "@/components/ui/SearchableSelect";
 
 const day = (d: string) => new Date(`${d}T00:00:00`).toLocaleDateString("en-AU", { weekday: "short", day: "numeric", month: "short", year: "numeric" });
 const INPUT = "w-full rounded-md border border-background-300 bg-white px-3 py-2 text-sm";
@@ -41,12 +43,12 @@ export default function StudentLeaveDrawer({ initialFrom, today, reasons, reques
       <div className="space-y-4 p-4 sm:p-5">
         <p className="text-sm text-foreground-600">Tell the college the days you can't come. Once an Admin approves, you show as excused on those days' registers. For a longer break, ask for a deferral instead.</p>
         <div className="grid gap-3 sm:grid-cols-2">
-          <div><label className={LABEL} htmlFor="leave-from">First day</label><input id="leave-from" type="date" min={today} value={from} onChange={(e) => { setFrom(e.target.value); if (to < e.target.value) setTo(e.target.value); }} className={INPUT} /></div>
-          <div><label className={LABEL} htmlFor="leave-to">Last day</label><input id="leave-to" type="date" min={from} value={to} onChange={(e) => setTo(e.target.value)} className={INPUT} /></div>
+          <div><label className={LABEL} htmlFor="leave-from">First day</label><DatePicker id="leave-from" type="date" min={today} value={from} onChange={(e) => { setFrom(e.target.value); if (to < e.target.value) setTo(e.target.value); }} className={INPUT} /></div>
+          <div><label className={LABEL} htmlFor="leave-to">Last day</label><DatePicker id="leave-to" type="date" min={from} value={to} onChange={(e) => setTo(e.target.value)} className={INPUT} /></div>
         </div>
         <div><label className={LABEL} htmlFor="leave-reason">Reason</label>
-          <select id="leave-reason" value={reason} onChange={(e) => setReason(e.target.value)} className={INPUT} data-testid="leave-reason">
-            <option value="">Choose a reason</option>{reasons.map((r) => <option key={r} value={r}>{r}</option>)}</select></div>
+          <SearchableSelect id="leave-reason" value={reason} onChange={(e) => setReason(e.target.value)} className={INPUT} data-testid="leave-reason">
+            <option value="">Choose a reason</option>{reasons.map((r) => <option key={r} value={r}>{r}</option>)}</SearchableSelect></div>
         <div><label className={LABEL} htmlFor="leave-note">{reason === "Other" ? "What is the reason?" : "Anything else (optional)"}</label>
           <textarea id="leave-note" rows={3} value={note} onChange={(e) => setNote(e.target.value)} className={INPUT} /></div>
         {error ? <p role="alert" className="rounded-md bg-red-50 px-3 py-2 text-sm text-red-800">{error}</p> : null}

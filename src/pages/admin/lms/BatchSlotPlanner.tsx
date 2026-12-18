@@ -17,6 +17,7 @@ import { toMin } from "@/pages/admin/lib/weekClasses";
 import { useDataVersion } from "@/lib/liveData";
 import { courseTrainersList } from "@/pages/admin/lib/courseTrainers";
 import { courseRooms } from "@/pages/admin/lib/courseStaffChoice";
+import SearchableSelect from "@/components/ui/SearchableSelect";
 
 type Res = { id: string; name: string; free: boolean; why: string | null; taken?: string };
 type Claim = { kind: "t" | "r"; id: string; weekday: number; start: string; end: string; batchId: string; batch: string };
@@ -405,7 +406,7 @@ export default function BatchSlotPlanner({ batchId, courseId, from, onSaved, onP
       Each picked box gets a free trainer and room <span className="font-semibold text-violet-700">suggested</span>; change any with <b>Change trainer / room</b>, then save.</p>
     <div className="flex flex-wrap items-center gap-3 text-xs">
       <label className="inline-flex items-center gap-1.5 font-semibold text-foreground-700">Class length
-        <select value={len} onChange={(e) => setLen(Number(e.target.value))} className={sel}>{[2, 3, 4, 5, 6].map((h) => <option key={h} value={h}>{h} h</option>)}</select></label>
+        <SearchableSelect value={len} onChange={(e) => setLen(Number(e.target.value))} className={sel}>{[2, 3, 4, 5, 6].map((h) => <option key={h} value={h}>{h} h</option>)}</SearchableSelect></label>
       {checking ? <span className="text-foreground-500">Checking who is free…</span> : null}
       <span className={`ml-auto rounded-full px-2.5 py-0.5 font-bold ${target != null && hours === target ? "bg-emerald-100 text-emerald-800" : target != null && hours > target ? "bg-red-100 text-red-800" : "bg-background-100 text-foreground-800"}`} data-testid="slot-hours">
         {hours} h a week{target != null ? ` of ${target} h` : ""}</span>
@@ -415,8 +416,8 @@ export default function BatchSlotPlanner({ batchId, courseId, from, onSaved, onP
       <thead><tr><th className="w-28" />{DAYS.map((d) => <th key={d} className="py-1 text-center font-semibold uppercase tracking-wide text-foreground-500">{d}</th>)}</tr></thead>
       <tbody>{PARTS.map((part, p) => <tr key={part.key}>
         <th className="align-top text-left font-semibold text-foreground-800">{part.label}
-          <select value={starts[p]} onChange={(e) => setStarts((s) => s.map((x, i) => (i === p ? e.target.value : x)))} className={`${sel} mt-1 block w-full`} aria-label={`${part.label} start`}>
-            {TIMES.map((t) => <option key={t} value={t}>{clock(t)}–{clock(addH(t, len))}</option>)}</select></th>
+          <SearchableSelect value={starts[p]} onChange={(e) => setStarts((s) => s.map((x, i) => (i === p ? e.target.value : x)))} className={`${sel} mt-1 block w-full`} aria-label={`${part.label} start`}>
+            {TIMES.map((t) => <option key={t} value={t}>{clock(t)}–{clock(addH(t, len))}</option>)}</SearchableSelect></th>
         {DAYS.map((_d, d) => {
           const s = at(d + 1, p), on = picked.has(key(d + 1, p)), good = ok(s), capped = !on && full(picked.size);
           const freeT = s?.trainers.filter((t) => t.free) ?? [], freeR = s?.rooms.filter((r) => r.free) ?? [];

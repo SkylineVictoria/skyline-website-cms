@@ -14,6 +14,7 @@ import { takePendingWorkbook } from "@/lib/assessment/pdfTemplate/pending";
 import { asmAdmin } from "@/pages/admin/lib/assessments";
 import { supabase } from "@/pages/admin/lib/supabase";
 import OfficeUseSection from "./OfficeUseSection";
+import SearchableSelect from "@/components/ui/SearchableSelect";
 
 /** ASM-PDF-TEMPLATE: who fills a field, in the editor's colours (blue student, amber trainer, green record). */
 const OWNERS: EditorOwner[] = [{ id: "student", label: "Student" }, { id: "trainer", label: "Trainer / assessor" }, { id: "auto", label: "Filled from the record" }];
@@ -285,41 +286,41 @@ function FieldDetails({ field, update, questions, onReview }: { field: Field; up
         <button type="button" className="font-semibold text-red-700 underline" onClick={() => onReview(false)} data-testid="ai-reject">Reject (remove)</button></div> : null}
     </div> : null}
     <label className="block text-xs">Filled by
-      <select value={field.owner} onChange={(e) => update({ owner: e.target.value, ...(e.target.value === "auto" ? { type: "auto" as FieldKind } : field.type === "auto" ? { type: "text" as FieldKind } : {}) })} className={input} data-testid="tpl-field-role">
-        {OWNERS.map((o) => <option key={o.id} value={o.id}>{o.label}</option>)}</select></label>
+      <SearchableSelect value={field.owner} onChange={(e) => update({ owner: e.target.value, ...(e.target.value === "auto" ? { type: "auto" as FieldKind } : field.type === "auto" ? { type: "text" as FieldKind } : {}) })} className={input} data-testid="tpl-field-role">
+        {OWNERS.map((o) => <option key={o.id} value={o.id}>{o.label}</option>)}</SearchableSelect></label>
     {field.owner !== "auto" ? <label className="block text-xs">Kind
-      <select value={field.type} onChange={(e) => update({ type: e.target.value as FieldKind })} className={input}>
-        {(Object.keys(KINDS) as FieldKind[]).filter((k) => k !== "auto").map((k) => <option key={k} value={k}>{KINDS[k].label}</option>)}</select></label>
+      <SearchableSelect value={field.type} onChange={(e) => update({ type: e.target.value as FieldKind })} className={input}>
+        {(Object.keys(KINDS) as FieldKind[]).filter((k) => k !== "auto").map((k) => <option key={k} value={k}>{KINDS[k].label}</option>)}</SearchableSelect></label>
       : <label className="block text-xs">Record value
-        <select value={meta.dataKey ?? ""} onChange={(e) => setMeta({ dataKey: (e.target.value || null) as AutoKey | null })} className={input} data-testid="tpl-field-datakey">
+        <SearchableSelect value={meta.dataKey ?? ""} onChange={(e) => setMeta({ dataKey: (e.target.value || null) as AutoKey | null })} className={input} data-testid="tpl-field-datakey">
           <option value="">Choose…</option>
-          {(Object.entries(AUTO_KEYS) as [AutoKey, string][]).map(([k, l]) => <option key={k} value={k}>{l}</option>)}</select></label>}
+          {(Object.entries(AUTO_KEYS) as [AutoKey, string][]).map(([k, l]) => <option key={k} value={k}>{l}</option>)}</SearchableSelect></label>}
     <label className="block text-xs">Label<input value={field.label} maxLength={120} onChange={(e) => update({ label: e.target.value })} className={input} /></label>
     <label className="block text-xs">Question
-      <select value={meta.questionKey ?? ""} onChange={(e) => setMeta({ questionKey: e.target.value || null })} className={input}>
+      <SearchableSelect value={meta.questionKey ?? ""} onChange={(e) => setMeta({ questionKey: e.target.value || null })} className={input}>
         <option value="">None (a sheet or the cover)</option>
-        {questions.map((q) => <option key={q} value={q}>{q}</option>)}</select></label>
+        {questions.map((q) => <option key={q} value={q}>{q}</option>)}</SearchableSelect></label>
     {field.type === "yes_no" || field.type === "rating" ? <div className="grid grid-cols-2 gap-2">
       <label className="block text-xs">Group<input value={meta.group ?? ""} maxLength={80} onChange={(e) => setMeta({ group: e.target.value || null })} className={input} /></label>
       <label className="block text-xs">Option<input value={meta.option ?? ""} maxLength={20} onChange={(e) => setMeta({ option: e.target.value || null })} className={input} placeholder={field.type === "yes_no" ? "yes / no" : "1–5"} /></label>
     </div> : null}
     {/* // rule-policy: technical asm-checklist-role ASM-MARKING-CONSISTENCY (owner 2026-11-30 decision A): an admin sets each Evidence Outcome row's role; empty = by its wording. */}
     {field.owner === "trainer" && field.type === "yes_no" && (meta.checklist === "evidence" || (meta.checklist === "performance" && !meta.questionKey)) ? <label className="block text-xs">Counts for the result
-      <select value={meta.outcomeRole ?? ""} onChange={(e) => setMeta({ outcomeRole: (e.target.value || null) as TemplateField["outcomeRole"] })} className={input} data-testid="tpl-field-outcome-role">
+      <SearchableSelect value={meta.outcomeRole ?? ""} onChange={(e) => setMeta({ outcomeRole: (e.target.value || null) as TemplateField["outcomeRole"] })} className={input} data-testid="tpl-field-outcome-role">
         {/* // rule-policy: technical asm-marking-consistency ASM-MARKING-CONSISTENCY (owner 2026-11-30, decisions A-B): checklist row roles and the overall result follow the marks; no configurable value. */}
         <option value="">By its wording ({checklistRole({ label: field.label } as TemplateField) === "required" ? "required" : "record only"})</option>
         <option value="required">Required for Competent (No makes the result Not Yet Competent)</option>
-        <option value="record">Record only</option></select></label> : null}
+        <option value="record">Record only</option></SearchableSelect></label> : null}
     {field.owner === "trainer" ? <label className="block text-xs">Attempt
-      <select value={String(meta.attempt ?? "")} onChange={(e) => setMeta({ attempt: e.target.value ? Number(e.target.value) : null })} className={input}>
-        <option value="">Any</option><option value="1">First</option><option value="2">Second</option><option value="3">Third</option></select></label> : null}
+      <SearchableSelect value={String(meta.attempt ?? "")} onChange={(e) => setMeta({ attempt: e.target.value ? Number(e.target.value) : null })} className={input}>
+        <option value="">Any</option><option value="1">First</option><option value="2">Second</option><option value="3">Third</option></SearchableSelect></label> : null}
     {meta.dataKey === "submission_method" ? <label className="block text-xs">This box is
-      <select value={meta.option ?? ""} onChange={(e) => setMeta({ option: e.target.value || null })} className={input}>
+      <SearchableSelect value={meta.option ?? ""} onChange={(e) => setMeta({ option: e.target.value || null })} className={input}>
         <option value="">Choose…</option>
-        {SUBMISSION_OPTIONS.map((o) => <option key={o} value={o}>{({ hand: "By hand", email: "By email", lms: "Online via LMS (ticked)", other: "Any other method" } as Record<string, string>)[o]}</option>)}</select></label> : null}
+        {SUBMISSION_OPTIONS.map((o) => <option key={o} value={o}>{({ hand: "By hand", email: "By email", lms: "Online via LMS (ticked)", other: "Any other method" } as Record<string, string>)[o]}</option>)}</SearchableSelect></label> : null}
     {(field.owner === "student" && field.type === "signature") || meta.dataKey === "acknowledged_date" ? <label className="block text-xs">Signed when
-      <select value={meta.step ?? "submit"} onChange={(e) => setMeta({ step: e.target.value === "acknowledge" ? "acknowledge" : null })} className={input} data-testid="tpl-field-step">
-        <option value="submit">Submitting the work</option><option value="acknowledge">Acknowledging the released result</option></select></label> : null}
+      <SearchableSelect value={meta.step ?? "submit"} onChange={(e) => setMeta({ step: e.target.value === "acknowledge" ? "acknowledge" : null })} className={input} data-testid="tpl-field-step">
+        <option value="submit">Submitting the work</option><option value="acknowledge">Acknowledging the released result</option></SearchableSelect></label> : null}
     {field.owner === "student" ? <label className="flex items-center gap-2 text-xs"><input type="checkbox" checked={field.required} onChange={(e) => update({ required: e.target.checked })} /> Required</label> : null}
   </>;
 }

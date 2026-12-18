@@ -2,8 +2,8 @@ import { useCallback, useEffect, useState, type FormEvent } from "react";
 import LoadingState from "@/components/ui/LoadingState";
 import { Button, Field, TextInput } from "@/pages/admin/components/ui";
 import { formatSignedAt } from "@/lib/signedTime";
-import SignaturePad from "@/components/signing/SignaturePad";
 import { LinkInvalidError, NoOfferError, myDocumentsLink, type OfferApi, type OfferView } from "@/lib/staffOnboardingApi";
+import SignatureInput from "@/components/signing/SignatureInput";
 
 const ALERT = "rounded-md border border-primary-200 bg-primary-50 px-3 py-2 text-sm text-primary-900";
 
@@ -51,7 +51,7 @@ export default function OfferPanel({ api, onInvalid, onSigned, heading = true, a
     if (busy) return;
     const problems: { name?: string; consent?: string; signature?: string } = {};
     if (!name.trim()) problems.name = "Type your full name to sign.";
-    if (!signature) problems.signature = "Draw your signature.";
+    if (!signature) problems.signature = "Type or draw your signature.";
     if (!agreed) problems.consent = "Tick the box to agree.";
     setFieldError(problems);
     if (problems.name || problems.consent || problems.signature) return;
@@ -174,7 +174,7 @@ export default function OfferPanel({ api, onInvalid, onSigned, heading = true, a
           </div>
           <div className="mt-4 text-sm" data-testid="offer-sign-pad">
             <span className="mb-1 block font-medium text-foreground-800">Your signature</span>
-            <SignaturePad onChange={setSignature} />
+            <SignatureInput name={name} testId="offer-signature" onChange={(v) => setSignature(v?.png ?? null)} />
             {fieldError.signature ? <p className="mt-1 text-xs text-primary-700" role="alert">{fieldError.signature}</p> : null}
           </div>
           <label className="mt-4 flex cursor-pointer items-start gap-2.5 text-sm text-foreground-800">

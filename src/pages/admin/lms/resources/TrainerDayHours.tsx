@@ -11,6 +11,8 @@ import { Button, Modal } from "@/pages/admin/components/ui";
 import LoadingState from "@/components/ui/LoadingState";
 import { supabase } from "@/pages/admin/lib/supabase";
 import { roomAvailability, saveRoomAvailability, saveTrainerAvailability, trainerAvailability, type AvailabilityRow, type TimeOffRow } from "@/lib/bookingApi";
+import DatePicker from "@/components/ui/DatePicker";
+import SearchableSelect from "@/components/ui/SearchableSelect";
 
 const DAY = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"];
 // rule-policy: technical trainer-hours-here 2026-12-10 owner (TRAINER-HOURS-HERE): times offered every 30 minutes; display only.
@@ -98,9 +100,9 @@ export default function TrainerDayHours({ staffId, name, date, onClose, onSaved,
         {rows && !rows.length ? <p className="mt-1.5 text-xs text-foreground-600">No hours are set yet, so {name} is open any time (7am–10pm). The other days stay 7am–10pm.</p> : null}
         {avail ? <>
           <ul className="mt-2 space-y-2">{ranges.map((r, i) => <li key={i} className="flex items-center gap-2">
-            <select aria-label="From" className={sel} value={r.start} onChange={(e) => patch(i, { start: e.target.value })}>{TIMES.map((t) => <option key={t} value={t}>{clock(t)}</option>)}</select>
+            <SearchableSelect aria-label="From" className={sel} value={r.start} onChange={(e) => patch(i, { start: e.target.value })}>{TIMES.map((t) => <option key={t} value={t}>{clock(t)}</option>)}</SearchableSelect>
             <span className="text-foreground-500">to</span>
-            <select aria-label="To" className={sel} value={r.end} onChange={(e) => patch(i, { end: e.target.value })}>{TIMES.map((t) => <option key={t} value={t}>{clock(t)}</option>)}</select>
+            <SearchableSelect aria-label="To" className={sel} value={r.end} onChange={(e) => patch(i, { end: e.target.value })}>{TIMES.map((t) => <option key={t} value={t}>{clock(t)}</option>)}</SearchableSelect>
             {/* // rule-policy: technical trainer-all-here 2026-12-10 owner (TRAINER-ALL-HERE): trainer hours, time off and class editing through existing calls; no configurable value. */}
             {ranges.length > 1 ? <button type="button" aria-label="Remove these hours" className="grid h-8 w-8 place-items-center rounded-lg text-foreground-500 hover:bg-red-50 hover:text-red-700" onClick={() => setRanges(ranges.filter((_, j) => j !== i))}><i className="ri-delete-bin-line" aria-hidden="true" /></button> : null}
           </li>)}</ul>
@@ -118,7 +120,7 @@ export default function TrainerDayHours({ staffId, name, date, onClose, onSaved,
               {([["none", "No time off"], ["day", "This day only"], ["period", "A period"]] as const).map(([v, l]) => <label key={v} className="flex items-center gap-2">
                 <input type="radio" name="time-off" checked={offKind === v} onChange={() => setOffKind(v)} data-testid={`day-off-${v}`} />{l}</label>)}</div>
             {offKind === "period" ? <label className="mt-2 block text-xs font-semibold text-foreground-700">Last day off
-              <input type="date" className="mt-1 block rounded-lg border border-background-300 px-2 py-1.5 text-sm" min={date} value={offTo} onChange={(e) => setOffTo(e.target.value)} /></label> : null}
+              <DatePicker type="date" className="mt-1 block rounded-lg border border-background-300 px-2 py-1.5 text-sm" min={date} value={offTo} onChange={(e) => setOffTo(e.target.value)} /></label> : null}
             {offKind !== "none" ? <input className="mt-2 w-full rounded-lg border border-background-300 px-2 py-1.5 text-sm" placeholder="Note (optional), e.g. annual leave" value={note} onChange={(e) => setNote(e.target.value)} /> : null}
           </>}
       </section>

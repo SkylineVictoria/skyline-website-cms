@@ -17,6 +17,7 @@ import { useDataVersion } from "@/lib/liveData";
 import { institutionToday } from "@/lib/timeZone";
 import PriorUnitsStep from "@/pages/admin/components/priorUnits/PriorUnitsStep";
 import { priorSummary } from "@/pages/admin/components/priorUnits/priorUnits";
+import SearchableSelect from "@/components/ui/SearchableSelect";
 
 export interface StartOption { side: "coe" | "voe"; date: string; prereq: boolean; prereqEnd?: string | null; prereqUnits?: string | null; classesFrom: string; unit?: string | null; label: string }
 interface RegBatch { id: string; name: string; code: string; active: boolean; filled: number; allowed: number | null; week: { weekday: number; startTime: string; endTime: string }[] }
@@ -206,8 +207,8 @@ export default function StudentPlace({ studentId, courseId, side, groupId, enrol
             <i className="ri-lock-line text-foreground-500" aria-hidden="true" /><span className="min-w-0 flex-1">{chosen.label}</span>
             <span className="shrink-0 text-xs text-foreground-500">From the enrolment</span></div>
           : <p className="rounded-lg border border-amber-300 bg-amber-50 px-3 py-2 text-xs text-amber-950" data-testid="place-start-locked-missing">The start on the student&rsquo;s enrolment is {fmt(lockAt)}, but this course&rsquo;s master calendar has no start then. Fix the master calendar or the application; the start is not changed here.</p>)
-        : <select aria-label="Start" value={start} disabled={busy} onChange={(e) => setStart(e.target.value)} className="w-full rounded-lg border border-background-300 bg-white px-3 py-2" data-testid="place-start-select">
-          {starts.map((x) => <option key={`${x.date}|${x.classesFrom}`} value={x.date}>{x.label}</option>)}</select>}
+        : <SearchableSelect aria-label="Start" value={start} disabled={busy} onChange={(e) => setStart(e.target.value)} className="w-full rounded-lg border border-background-300 bg-white px-3 py-2" data-testid="place-start-select">
+          {starts.map((x) => <option key={`${x.date}|${x.classesFrom}`} value={x.date}>{x.label}</option>)}</SearchableSelect>}
       {chosen ? <p className="mt-1.5 text-xs text-foreground-600" data-testid="place-start-note">{chosen.prereq
         ? <>PreReq {fmt(chosen.date)} – {fmt(chosen.prereqEnd)}{chosen.prereqUnits ? ` (${chosen.prereqUnits})` : ""}, then Regular classes from {fmt(chosen.classesFrom)}{chosen.unit ? ` (${chosen.unit})` : ""}. Every date follows the master calendar.</>
         : <>Regular classes from {fmt(chosen.classesFrom)}{chosen.unit ? ` (${chosen.unit})` : ""}. No PreReq left to do.</>}</p> : null}

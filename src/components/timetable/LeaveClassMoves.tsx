@@ -5,6 +5,7 @@
 // leave days). Same length, so the same hours. The trainer proposes; the admin sees the proposal and may change it before approving.
 import { useEffect, useMemo, useState } from "react";
 import { supabase } from "@/pages/admin/lib/supabase";
+import SearchableSelect from "@/components/ui/SearchableSelect";
 
 export interface LeaveClassMove { date: string; start: string; end: string; roomId: string | null; trainerId: string | null; room?: string | null; trainer?: string | null }
 export interface LeaveClass {
@@ -48,17 +49,17 @@ function Picker({ c, from, to, profileId, value, onPick }: { c: LeaveClass; from
   if (!slots.length) return <p className="text-xs text-amber-900">No free time found before the unit ends. Ask an admin to reschedule this class.</p>;
   return <div className="grid gap-2 sm:grid-cols-4">
     <label className="text-xs font-semibold text-foreground-700">New day
-      <select className={field} value={date} onChange={(e) => { setDate(e.target.value); setStart(""); }} data-testid={`move-day-${c.id}`}>
-        <option value="">Choose…</option>{days.map((d) => <option key={d} value={d}>{day(d)}</option>)}</select></label>
+      <SearchableSelect className={field} value={date} onChange={(e) => { setDate(e.target.value); setStart(""); }} data-testid={`move-day-${c.id}`}>
+        <option value="">Choose…</option>{days.map((d) => <option key={d} value={d}>{day(d)}</option>)}</SearchableSelect></label>
     <label className="text-xs font-semibold text-foreground-700">Start
-      <select className={field} value={start} disabled={!date} onChange={(e) => { setStart(e.target.value); pick(starts.find((s) => s.start === e.target.value) ?? null); }} data-testid={`move-start-${c.id}`}>
-        <option value="">Choose…</option>{starts.map((s) => <option key={s.start} value={s.start}>{s.start}–{s.end}</option>)}</select></label>
+      <SearchableSelect className={field} value={start} disabled={!date} onChange={(e) => { setStart(e.target.value); pick(starts.find((s) => s.start === e.target.value) ?? null); }} data-testid={`move-start-${c.id}`}>
+        <option value="">Choose…</option>{starts.map((s) => <option key={s.start} value={s.start}>{s.start}–{s.end}</option>)}</SearchableSelect></label>
     <label className="text-xs font-semibold text-foreground-700">Trainer
-      <select className={field} value={value?.trainerId ?? ""} disabled={!slot} onChange={(e) => pick(slot, e.target.value)}>
-        {(slot?.trainers ?? []).map((t) => <option key={t.id} value={t.id}>{t.name}</option>)}</select></label>
+      <SearchableSelect className={field} value={value?.trainerId ?? ""} disabled={!slot} onChange={(e) => pick(slot, e.target.value)}>
+        {(slot?.trainers ?? []).map((t) => <option key={t.id} value={t.id}>{t.name}</option>)}</SearchableSelect></label>
     <label className="text-xs font-semibold text-foreground-700">Room
-      <select className={field} value={value?.roomId ?? ""} disabled={!slot} onChange={(e) => pick(slot, undefined, e.target.value)}>
-        {(slot?.rooms ?? []).map((r) => <option key={r.id} value={r.id}>{r.name}</option>)}</select></label>
+      <SearchableSelect className={field} value={value?.roomId ?? ""} disabled={!slot} onChange={(e) => pick(slot, undefined, e.target.value)}>
+        {(slot?.rooms ?? []).map((r) => <option key={r.id} value={r.id}>{r.name}</option>)}</SearchableSelect></label>
   </div>;
 }
 

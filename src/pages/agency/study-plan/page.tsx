@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import { useDataChanged } from "@/lib/liveData";
 import { PageHeading, PortalEmpty, PortalError, PortalLoading } from "@/pages/agency/components/PortalUI";
 import { supabase } from "@/pages/admin/lib/supabase";
+import DatePicker from "@/components/ui/DatePicker";
 
 interface Unit { unitId: string; code: string; name: string; status: string; attempts: number; batchStart: string | null; batchEnd: string | null; batchType: "prerequisite" | "regular" | "catchup" | null; isPrerequisite: boolean }
 interface ClassRow { date: string; start: string; end: string; unit: string; unitName?: string; room: string | null; batchType: string }
@@ -127,8 +128,8 @@ function BreakPanel({ plan: p, onChanged }: { plan: Plan; onChanged: () => void 
         <span>{date(b.start)} – {date(b.end)}</span><span className="flex items-center gap-2 text-xs text-foreground-600">{BREAK[b.status] ?? b.status}{b.status === "requested" ? <button className="font-semibold text-red-700 hover:underline" onClick={() => void cancel(b.id)}>Cancel request</button> : null}</span></li>)}</ul>
         : <p className="mt-1 text-sm text-foreground-500">No breaks.</p>}
       {open ? <div className="mt-3 grid gap-2 sm:grid-cols-2">
-        <label className="text-xs font-medium text-foreground-700">First day of break<input type="date" className={`${input} mt-1`} value={f.start} onChange={(e) => setF({ ...f, start: e.target.value })} /></label>
-        <label className="text-xs font-medium text-foreground-700">Last day of break<input type="date" className={`${input} mt-1`} value={f.end} onChange={(e) => setF({ ...f, end: e.target.value })} /></label>
+        <label className="text-xs font-medium text-foreground-700">First day of break<DatePicker type="date" className={`${input} mt-1`} value={f.start} onChange={(e) => setF({ ...f, start: e.target.value })} /></label>
+        <label className="text-xs font-medium text-foreground-700">Last day of break<DatePicker type="date" className={`${input} mt-1`} value={f.end} onChange={(e) => setF({ ...f, end: e.target.value })} /></label>
         <label className="text-xs font-medium text-foreground-700 sm:col-span-2">Reason<textarea className={`${input} mt-1`} rows={2} value={f.reason} onChange={(e) => setF({ ...f, reason: e.target.value })} /></label>
         <div className="sm:col-span-2"><button disabled={busy || !f.start || !f.end || f.reason.trim().length < 3} onClick={() => void submit()} className="rounded-md bg-primary-500 px-4 py-2 text-sm font-semibold text-background-50 disabled:opacity-50">Send request</button>
           <p className="mt-1 text-xs text-foreground-500">A break must be approved by student services. International students: a break can affect your CoE and visa, so we will review it with you.</p></div>

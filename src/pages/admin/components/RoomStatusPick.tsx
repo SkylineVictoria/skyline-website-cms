@@ -4,6 +4,7 @@
 // rule-policy: technical room-status-pick 2026-12-09 owner (ROOM-STATUS-PICK): status drop-down and seats prompt; the database decides. No configurable value.
 import { useState } from "react";
 import { Button, Modal } from "@/pages/admin/components/ui";
+import SearchableSelect from "@/components/ui/SearchableSelect";
 
 // ROOM-SEATS-COURSES (owner 2026-12-10): where the screen passes onNeedsSetup, Active on a room without seats or without a course opens the
 // room's own edit form instead (seats and courses are entered there); elsewhere the seats prompt stays.
@@ -38,10 +39,10 @@ export default function RoomStatusPick({ name, isActive, capacity, courses, onNe
   const seatsOk = Number.isInteger(seats) && seats >= 1 && seats <= 10000;
 
   return <span onClick={(e) => e.stopPropagation()} className="inline-flex flex-col items-start gap-0.5">
-    <select aria-label={`Status of ${name}`} value={isActive ? "active" : "inactive"} disabled={disabled || busy} onChange={(e) => change(e.target.value)} data-testid="room-status"
+    <SearchableSelect aria-label={`Status of ${name}`} value={isActive ? "active" : "inactive"} disabled={disabled || busy} onChange={(e) => change(e.target.value)} data-testid="room-status"
       className={`cursor-pointer rounded-full border px-2.5 py-1 text-xs font-semibold ${isActive ? "border-accent-300 bg-accent-50 text-accent-900" : "border-background-300 bg-background-100 text-foreground-700"}`}>
       <option value="active">Active</option><option value="inactive">Inactive</option>
-    </select>
+    </SearchableSelect>
     {error && ask === null ? <span role="alert" className="text-[11px] font-semibold text-red-700">{error}</span> : null}
     {ask !== null ? <Modal open title={`Seats in ${name}`} width="max-w-sm" closable={!busy} onClose={() => { if (!busy) setAsk(null); }}
       footer={<><Button variant="outline" disabled={busy} onClick={() => setAsk(null)}>Cancel (stay inactive)</Button>

@@ -4,6 +4,8 @@ import { useSearchParams } from "react-router-dom";
 import Drawer from "@/components/ui/Drawer";
 import { AdminError, AdminLoading, PageHeader } from "@/pages/admin/components/ui";
 import { addShift, trainerHours, trainerHoursDetail, type TrainerHoursDetail, type TrainerHoursFlag, type TrainerHoursRow } from "@/lib/hrmsApi";
+import DatePicker from "@/components/ui/DatePicker";
+import SearchableSelect from "@/components/ui/SearchableSelect";
 
 const TAG = "inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-xs font-semibold";
 const INPUT = "mt-1 block rounded-md border border-background-300 bg-white px-3 py-2 text-sm font-normal";
@@ -78,12 +80,12 @@ export default function TrainerHoursPage() {
       <PageHeader breadcrumb="HRMS" title="Trainer hours" description="Days worked come from punch in / out. Hours are the class hours each trainer delivered in the batches they teach. For Admin and Payroll." />
       <div className="flex flex-wrap items-end gap-3">
         <label className="text-sm font-semibold">Period
-          <select className={INPUT} value={preset} onChange={(e) => pick(e.target.value)}>
+          <SearchableSelect className={INPUT} value={preset} onChange={(e) => pick(e.target.value)}>
             {ranges.map((r) => <option key={r.key} value={r.key}>{r.label}</option>)}<option value="custom">Custom dates</option>
-          </select></label>
+          </SearchableSelect></label>
         {preset === "custom" ? <>
-          <label className="text-sm font-semibold">From<input type="date" className={INPUT} value={from} max={to} onChange={(e) => e.target.value && setFrom(e.target.value)} /></label>
-          <label className="text-sm font-semibold">To<input type="date" className={INPUT} value={to} min={from} onChange={(e) => e.target.value && setTo(e.target.value)} /></label>
+          <label className="text-sm font-semibold">From<DatePicker type="date" className={INPUT} value={from} max={to} onChange={(e) => e.target.value && setFrom(e.target.value)} /></label>
+          <label className="text-sm font-semibold">To<DatePicker type="date" className={INPUT} value={to} min={from} onChange={(e) => e.target.value && setTo(e.target.value)} /></label>
         </> : <p className="pb-2 text-sm text-foreground-600">{day(from)} – {day(to)}</p>}
         <label className="text-sm font-semibold">Search<input className={`${INPUT} w-56`} value={q} onChange={(e) => setQ(e.target.value)} placeholder="Trainer name" /></label>
         <button type="button" disabled={!rows.length} onClick={() => csv(rows, from, to)}
@@ -193,8 +195,8 @@ function TrainerDrawer({ profileId, from, to, onClose, onChanged }: { profileId:
                     {open ? "Add punch out" : "Add punch"}</button> : null}
                   {fix?.date === x.date ? <div className="mt-2 space-y-2 rounded-lg border border-background-200 bg-white p-3">
                     <div className="flex flex-wrap gap-3">
-                      {!fix.onlyOut ? <label className="text-xs font-semibold">Punch in<input type="time" className={INPUT} value={fix.in} onChange={(e) => setFix({ ...fix, in: e.target.value })} /></label> : null}
-                      <label className="text-xs font-semibold">Punch out<input type="time" className={INPUT} value={fix.out} onChange={(e) => setFix({ ...fix, out: e.target.value })} /></label>
+                      {!fix.onlyOut ? <label className="text-xs font-semibold">Punch in<DatePicker type="time" className={INPUT} value={fix.in} onChange={(e) => setFix({ ...fix, in: e.target.value })} /></label> : null}
+                      <label className="text-xs font-semibold">Punch out<DatePicker type="time" className={INPUT} value={fix.out} onChange={(e) => setFix({ ...fix, out: e.target.value })} /></label>
                     </div>
                     {/* // rule-policy: technical trainer-hours 2026-12-06 owner (TRAINER-HOURS): days worked from punches, hours from delivered classes; no configurable value. */}
                     <label className="block text-xs font-semibold">Reason<input className={`${INPUT} w-full`} value={fix.reason} maxLength={500} placeholder="e.g. Forgot to punch, confirmed by the trainer" onChange={(e) => setFix({ ...fix, reason: e.target.value })} /></label>

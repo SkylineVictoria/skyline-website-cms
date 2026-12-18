@@ -3,6 +3,7 @@ import type { PendingUpload, WizardDoc, WizardStep } from "@/pages/agency/lib/wi
 import { DOCUMENT_ACCEPT } from "../../../../supabase/functions/_shared/validation/person";
 import { guessDocumentType } from "@/pages/agency/lib/bulkDocuments";
 import DocumentReadingState from "@/components/shared/application-form/DocumentReadingState";
+import SearchableSelect from "@/components/ui/SearchableSelect";
 
 // BULK-SCAN-LOOK: the stages a file goes through while the bulk upload works out which document it is.
 // rule-policy: technical bulk-scan-look 2026-12-08 owner (BULK-SCAN-LOOK): the wording of the scan stages; no configurable value.
@@ -210,12 +211,12 @@ export default function BulkDocumentUpload({ steps, onUpload, onRemove, residenc
                   : "Scanning is unavailable: what is it?"}
               </span>
               {item.status === "failed" ? (
-                <select value={item.type} data-testid={`bulk-type-${index}`} aria-label={`Document type of ${item.file.name}`}
+                <SearchableSelect value={item.type} data-testid={`bulk-type-${index}`} aria-label={`Document type of ${item.file.name}`}
                   onChange={(e) => update(item.key, { type: e.target.value })}
                   className={`rounded-md border px-2 py-1.5 text-sm ${item.type ? "border-background-300" : "border-red-400 bg-red-50"}`}>
                   <option value="">Choose the type…</option>
                   {steps.map((s) => <option key={s.step.id} value={s.step.id}>{s.step.title}</option>)}
-                </select>
+                </SearchableSelect>
               ) : null}
               <button type="button" onClick={() => setStaged((prev) => prev.filter((x) => x.key !== item.key))} aria-label={`Remove ${item.file.name}`}
                 className="rounded p-1 text-foreground-500 hover:bg-background-200"><i className="ri-close-line" aria-hidden="true" /></button>

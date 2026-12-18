@@ -19,6 +19,7 @@ import type { BusinessDetail } from "@/pages/admin/lib/businessData";
 import { AGENT_ONBOARDING_FIELDS, COMMISSION_ON, commissionText, expiryDate as agreementExpiry, OMARA_REGISTER_URL } from "../../../../supabase/functions/_shared/agent-onboarding";
 import { abrFactLines, type AbrFacts } from "../../../../supabase/functions/_shared/validation/abr";
 import { commissionProblem, commissionSuggested } from "@/pages/agency/lib/admissionsRules";
+import { SIGNATURE_FONT_CLASS } from "@/components/signing/signatureImage";
 /** Business Rules agents.onboarding_reason_min_chars: the shortest reason for an override, a decline or a signed copy (the database checks the same). */
 const reasonMin = () => Math.max(1, Math.round(ruleNumber("agents.onboarding_reason_min_chars", 5)));
 
@@ -489,7 +490,7 @@ function SendAgreementDialog({ row, agencyId, agencyName, approve = false, onClo
           {method === "saved" && prepared.admin.signaturePng ? <img src={`data:image/png;base64,${prepared.admin.signaturePng}`} alt="Your saved signature" className="max-h-20 rounded border border-background-300 bg-white p-1" /> : null}
           {method === "drawn" ? <div className="space-y-2"><SignaturePad onChange={setPng} />
             <label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={save} onChange={(e) => setSave(e.target.checked)} className="h-4 w-4" />Save as my signature for next time</label></div> : null}
-          {method === "typed" ? <p className="min-h-14 rounded-md border border-background-300 bg-background-50 px-4 py-3 text-2xl italic text-[#0d1a4d]">{adminName || "Your name appears here as the signature"}</p> : null}
+          {method === "typed" ? <p className={`min-h-14 rounded-md border border-background-300 bg-background-50 px-4 py-3 text-3xl ${SIGNATURE_FONT_CLASS} text-[#0d1a4d]`}>{adminName || "Your name appears here as the signature"}</p> : null}
         </div></>}
         {combined && row.slitWitness ? <p className="rounded-md border border-background-200 p-3 text-sm text-foreground-700" data-testid="slit-witness-preset">SLIT witness: <strong>{row.slitWitness.name}</strong>, already on the agreement (added before sending).</p> : <div className="space-y-2 rounded-md border border-background-200 p-3" data-testid="slit-witness">
           <Field label="SLIT witness name" required={slitWitnessRequired} hint={`${slitWitnessRequired ? "Required." : "Optional."} The witness types their name and draws their signature below (a typed signature is not accepted).`}>

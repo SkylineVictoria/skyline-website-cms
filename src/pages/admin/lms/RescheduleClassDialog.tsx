@@ -10,6 +10,7 @@ import { supabase } from "@/pages/admin/lib/supabase";
 import { toMin, useWeekAvailability, WEEK_DAYS } from "@/pages/admin/lib/weekClasses";
 import { addTrainerToCourse, courseTrainerCandidates, resolveCourse, splitTrainers, useCourseTrainers, useTrainerHours } from "@/pages/admin/lib/courseTrainers";
 import { courseRoomCandidates } from "@/pages/admin/lib/courseLocations";
+import SearchableSelect from "@/components/ui/SearchableSelect";
 
 interface Slot { date: string; start: string; end: string; rooms: string[]; trainers: string[] }
 interface Session { id: string; date: string; start: string; end: string; roomId: string | null; trainerId: string | null; unitCode: string | null; unitEnds?: string | null }
@@ -323,9 +324,9 @@ export default function RescheduleClassDialog({ sessionId, onClose, onDone, star
       </section>
 
       {start && roomId && trainerId ? <section>{step(4, "Why", !!(mode === "once" ? reason : reasonLabel.trim()))}
-        <select aria-label="Reason" className={field} value={reason} onChange={(e) => setReason(e.target.value)}>
+        <SearchableSelect aria-label="Reason" className={field} value={reason} onChange={(e) => setReason(e.target.value)}>
           {reasons.length ? null : <option value="">—</option>}
-          {reasons.map((r) => <option key={r.key} value={r.key}>{r.label}</option>)}</select>
+          {reasons.map((r) => <option key={r.key} value={r.key}>{r.label}</option>)}</SearchableSelect>
         <textarea rows={2} maxLength={500} aria-label="Note (optional)" placeholder="Note (optional)" className={field} value={note} onChange={(e) => setNote(e.target.value)} />
       </section> : null}
 

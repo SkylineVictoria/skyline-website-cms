@@ -3,9 +3,9 @@ import { useCallback, useEffect, useState } from "react";
 import LoadingState from "@/components/ui/LoadingState";
 import { Badge, Button, EmptyState, Field, Modal, Select, TextArea, TextInput } from "@/pages/admin/components/ui";
 import { useToast } from "@/pages/admin/components/toastContext";
-import SignaturePad from "@/components/signing/SignaturePad";
 import { ensureOfficeUseCopy, loadPdfAttempt, reissueOfficeUseCopy } from "@/lib/assessment/pdfTemplate/api";
 import { attemptDatesCorrect, awaitingLabel, doneLabel, officeUseConfirm, officeUseGet, officeUseQueue, type OfficeUseDetail, type OfficeUseFilters, type OfficeUseRow } from "@/pages/admin/lib/officeUse";
+import SignatureInput from "@/components/signing/SignatureInput";
 
 const fail = (e: unknown) => (e instanceof Error ? e.message : "Something went wrong.");
 const dayText = (d: string | null | undefined) => (d ? new Date(`${/[T ]\d{2}:/.test(d) ? isoDateIn(d) : d.slice(0, 10)}T00:00:00`).toLocaleDateString("en-AU", { day: "numeric", month: "short", year: "numeric" }) : "—"); // MELBOURNE-DATES
@@ -196,7 +196,7 @@ export function OfficeUseDialog({ id, onClose, onDone }: { id: string; onClose: 
             <input type="checkbox" className="mt-0.5" checked={inPerson} onChange={(e) => setInPerson(e.target.checked)} data-testid="office-in-person" />
             <span>I confirm the student was shown their result and advised of their appeal rights in person.</span></label>
           {/* // rule-policy: technical asm-office-use ASM-OFFICE-USE / VIEW-AS-GUARD (owner 2026-12-01): office use and the Switch view guard; no value of its own. */}
-          <Field label="Your signature" required><SignaturePad onChange={setSignature} /></Field>
+          <Field label="Your signature" required><SignatureInput testId="office-signature" onChange={(v) => setSignature(v?.png ?? null)} /></Field>
           <Field label="Note (optional)"><TextArea rows={2} value={note} onChange={(e) => setNote(e.target.value)} /></Field>
         {/* // rule-policy: technical asm-office-use ASM-OFFICE-USE / VIEW-AS-GUARD (owner 2026-12-01): office use and the Switch view guard; no value of its own. */}
         </> : null}

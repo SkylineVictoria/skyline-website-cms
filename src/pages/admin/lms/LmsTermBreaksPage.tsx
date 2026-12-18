@@ -6,6 +6,7 @@ import { generateClassSessions, loadClassSessions, rto, type RtoCourse, type Rto
 import SearchableSelect from "@/components/ui/SearchableSelect";
 import VicBreaksReview from "./VicBreaksReview";
 import { useSidePopups } from "@/pages/admin/components/sidePopups";
+import DatePicker from "@/components/ui/DatePicker";
 
 /** Every break belongs to one course (owner, 2026-11-26; migration 20261127040517). courseId null only on a database without course_id. */
 interface BreakRow { id: string; label: string; startDate: string; endDate: string; courseId: string | null; locationId: string | null }
@@ -157,9 +158,9 @@ export default function LmsTermBreaksPage() {
         <label className="block text-sm font-medium text-foreground-800">Name
           <input autoFocus maxLength={80} placeholder="e.g. Term 1 break" className={inputClass + " mt-1"} value={draft.label} onChange={e => setDraft(d => d && { ...d, label: e.target.value })} /></label>
         <label className="block text-sm font-medium text-foreground-800">First day
-          <input type="date" className={inputClass + " mt-1"} value={draft.startDate} onChange={e => setDraft(d => d && { ...d, startDate: e.target.value, endDate: d.endDate && d.endDate >= e.target.value ? d.endDate : e.target.value })} /></label>
+          <DatePicker type="date" className={inputClass + " mt-1"} value={draft.startDate} onChange={e => setDraft(d => d && { ...d, startDate: e.target.value, endDate: d.endDate && d.endDate >= e.target.value ? d.endDate : e.target.value })} /></label>
         <label className="block text-sm font-medium text-foreground-800">Last day
-          <input type="date" min={draft.startDate || undefined} className={inputClass + " mt-1"} value={draft.endDate} onChange={e => setDraft(d => d && { ...d, endDate: e.target.value })} /></label>
+          <DatePicker type="date" min={draft.startDate || undefined} className={inputClass + " mt-1"} value={draft.endDate} onChange={e => setDraft(d => d && { ...d, endDate: e.target.value })} /></label>
       </div>
       <div className="mt-3 space-y-1 text-sm">
         {draftProblem ? <p className="text-red-700">{draftProblem}</p>

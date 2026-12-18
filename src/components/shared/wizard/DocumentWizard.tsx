@@ -4,6 +4,7 @@ import { Field, TextInput } from "@/pages/admin/components/ui";
 import WizardDocumentStep from "@/components/shared/wizard/WizardDocumentStep";
 import type { PendingUpload, WizardDoc, WizardExtractionState, WizardStep } from "@/pages/agency/lib/wizardConfig";
 import { checklist, expiryState, todayIso, type ChecklistItem, type DocumentKind, type ReviewState } from "@/lib/documentChecklist";
+import DatePicker from "@/components/ui/DatePicker";
 
 /**
  * DocumentWizard: a document-collection screen driven by a step config and an adapter, so it does not know whose documents
@@ -215,7 +216,7 @@ function Reupload({ kind, doc, adapter, testIdPrefix }: { kind: DocumentKind; do
       {takesExpiry ? (
         <label className="text-xs">
           <span className="mb-1 block font-medium text-foreground-800">New expiry date{kind.expiry === "optional" ? " (optional)" : ""}</span>
-          <input type="date" min={todayIso()} value={expiry} onChange={(e) => setExpiry(e.target.value)} className="rounded-md border border-background-300 bg-background-50 px-2 py-1 text-foreground-900" data-testid={`${testIdPrefix}-reupload-expiry-${doc.id}`} />
+          <DatePicker type="date" min={todayIso()} value={expiry} onChange={(e) => setExpiry(e.target.value)} className="rounded-md border border-background-300 bg-background-50 px-2 py-1 text-foreground-900" data-testid={`${testIdPrefix}-reupload-expiry-${doc.id}`} />
         </label>
       ) : null}
       <label className={`inline-flex cursor-pointer items-center gap-1.5 rounded-md border border-primary-300 bg-background-50 px-3 py-1.5 text-xs font-semibold text-primary-800 ${busy ? "opacity-60" : ""}`}>

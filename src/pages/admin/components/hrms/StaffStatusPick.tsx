@@ -9,6 +9,7 @@ import { adminDeactivateStaff, adminReactivateStaff } from "@/lib/staffApi";
 import { rto, type RtoCourse } from "@/pages/admin/lib/rto";
 import { forgetCourseTrainers, staffCoursesGet, staffCoursesSet } from "@/pages/admin/lib/courseTrainers";
 import { CoursesMultiSelect } from "@/pages/admin/lib/courseTrainersUi";
+import SearchableSelect from "@/components/ui/SearchableSelect";
 
 const NEEDS_COURSES = /Pick the courses this trainer teaches/;
 
@@ -57,10 +58,10 @@ export default function StaffStatusPick({ id, name, status, isTrainer, onDone, o
 
   const text = size === "md" ? "text-sm" : "text-xs";
   return <>
-    <select aria-label="Status" value={status} disabled={busy} onChange={(e) => void change(e.target.value)} data-testid={`staff-status-${id}`}
+    <SearchableSelect aria-label="Status" value={status} disabled={busy} onChange={(e) => void change(e.target.value)} data-testid={`staff-status-${id}`}
       className={`cursor-pointer rounded-full border px-2.5 py-1 font-semibold ${text} ${status === "active" ? "border-accent-300 bg-accent-50 text-accent-900" : "border-background-300 bg-background-100 text-foreground-700"}`}>
       <option value="active">Active</option><option value="inactive">Inactive</option>
-    </select>
+    </SearchableSelect>
     {pick ? <Modal open title={`Courses ${name ? `${name} teaches` : "this trainer teaches"}`} width="max-w-lg" closable={!busy} onClose={() => { if (!busy) setPick(null); }}
       footer={<><Button variant="outline" disabled={busy} onClick={() => setPick(null)}>Cancel (stay inactive)</Button>
         <Button disabled={busy || !pick.ids.length} onClick={() => void saveAndActivate()} data-testid="staff-status-courses-save">{busy ? "Saving…" : "Save courses and activate"}</Button></>}>

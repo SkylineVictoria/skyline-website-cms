@@ -16,6 +16,7 @@ import type { BatchClass, BatchView } from "@/pages/admin/lms/BatchDrawer";
 import type { Pick } from "@/pages/admin/lib/roomsStaff";
 import { InheritSign } from "@/components/ui/InheritSign";
 import { sign } from "@/components/ui/inheritSigns";
+import SearchableSelect from "@/components/ui/SearchableSelect";
 export type { Pick };
 type Saved = { saved: boolean; warnings: string[] };
 const fmt = (d: string | null) => (d ? new Date(`${d.slice(0, 10)}T00:00:00`).toLocaleDateString("en-AU", { weekday: "short", day: "numeric", month: "short", year: "numeric" }) : "—");
@@ -244,8 +245,8 @@ export function RescheduleDrawer({ batch, cls, scope: scope0, date0, rooms, staf
     <span className={`mt-0.5 h-4 w-4 shrink-0 rounded-full border-2 ${scope === id ? "border-[5px] border-primary-600" : "border-foreground-300"}`} aria-hidden="true" />
     <span className="min-w-0"><b className="block text-foreground-900">{title}</b><span className="block text-xs text-foreground-600">{sub}</span></span></button>;
   const picks = (label: string, list: Pick[], ids: string[], v: string, set: (x: string) => void) => <label className="text-xs font-semibold text-foreground-700">{label} (free then)
-    <select className={inp} value={v} onChange={(e) => set(e.target.value)}>{ids.length ? null : <option value="">None free</option>}
-      {ids.map((id) => <option key={id} value={id}>{nameOf(list, id)}</option>)}</select></label>;
+    <SearchableSelect className={inp} value={v} onChange={(e) => set(e.target.value)}>{ids.length ? null : <option value="">None free</option>}
+      {ids.map((id) => <option key={id} value={id}>{nameOf(list, id)}</option>)}</SearchableSelect></label>;
   const inWin = (d: string) => d >= win.from && d <= win.to;
   // EASY-RESCHEDULE (owner 2026-12-15: "not understanding how do i reschedule properly"): no hidden "Free at" switch: every day shows its
   // three times (9am / 1pm / 5pm), green = the class's own trainer and room are both free then (tap to pick), grey = busy (hover says who);
@@ -310,9 +311,9 @@ export function RescheduleDrawer({ batch, cls, scope: scope0, date0, rooms, staf
       <div className="flex flex-wrap items-center gap-x-4 gap-y-1.5 text-sm" role="radiogroup" aria-label="Trainer" data-testid="bd-tr-mode">
         <label className="inline-flex items-center gap-1.5"><input type="radio" name="bd-tr" checked={trMode === "same"} onChange={() => pickTr("same")} />Same: <b>{cls.trainer ?? "no trainer"}</b></label>
         <label className="inline-flex items-center gap-1.5"><input type="radio" name="bd-tr" checked={trMode === "diff"} onChange={() => pickTr("diff", tPick)} />Different</label>
-        {trMode === "diff" ? <select className={`${inp} !mt-0 w-auto`} value={tPick} onChange={(e) => pickTr("diff", e.target.value)} data-testid="bd-tr-pick">
+        {trMode === "diff" ? <SearchableSelect className={`${inp} !mt-0 w-auto`} value={tPick} onChange={(e) => pickTr("diff", e.target.value)} data-testid="bd-tr-pick">
           <option value="">{courseTr === null ? "Loading the course's trainers…" : courseTr.filter((x) => x.staffId !== own.trainer).length ? "Pick a trainer of this course…" : "No other trainer on this course"}</option>
-          {(courseTr ?? []).filter((x) => x.staffId !== own.trainer).map((x) => <option key={x.staffId} value={x.staffId}>{x.name}</option>)}</select> : null}</div>
+          {(courseTr ?? []).filter((x) => x.staffId !== own.trainer).map((x) => <option key={x.staffId} value={x.staffId}>{x.name}</option>)}</SearchableSelect> : null}</div>
       {!trReady ? null : slots === null ? <p className="text-xs text-foreground-500">Reading the free days…</p> : scope === "once" ? <>
         {step(2, `Pick a new day and time (${who} both free)`)}{key3}{monthView}
         {!slots.length ? <p className="text-xs text-amber-800">Nothing free this month within the unit&rsquo;s dates: try another month.</p> : null}
@@ -467,10 +468,10 @@ function DefEditor({ def, set, rooms, staff, day }: { def: Def; set: (d: Def) =>
       <div className="mt-0.5 flex overflow-hidden rounded-md border border-background-300">{QUICK_BLOCKS.map(([label, a], i) =>
         <button key={label} type="button" aria-pressed={blk === i} onClick={() => set({ ...def, start: a, end: fromM(toM(a) + len) })} className={seg(blk === i)}>
           {label}<span className="block text-[10px] font-normal">{clk(a)}–{clk(fromM(toM(a) + len))}</span></button>)}</div></div>
-    <label className="text-xs font-semibold text-foreground-700">Room<select className={sel} value={def.room} onChange={(e) => set({ ...def, room: e.target.value })}><option value="">No room</option>
-      {rooms.map((r) => <option key={r.id} value={r.id}>{r.name}</option>)}</select></label>
-    <label className="text-xs font-semibold text-foreground-700">Trainer<select className={sel} value={def.trainer} onChange={(e) => set({ ...def, trainer: e.target.value })}><option value="">No trainer</option>
-      {staff.map((r) => <option key={r.id} value={r.id}>{r.name}</option>)}</select></label>
+    <label className="text-xs font-semibold text-foreground-700">Room<SearchableSelect className={sel} value={def.room} onChange={(e) => set({ ...def, room: e.target.value })}><option value="">No room</option>
+      {rooms.map((r) => <option key={r.id} value={r.id}>{r.name}</option>)}</SearchableSelect></label>
+    <label className="text-xs font-semibold text-foreground-700">Trainer<SearchableSelect className={sel} value={def.trainer} onChange={(e) => set({ ...def, trainer: e.target.value })}><option value="">No trainer</option>
+      {staff.map((r) => <option key={r.id} value={r.id}>{r.name}</option>)}</SearchableSelect></label>
   </div>;
 }
 function ReasonPick({ reason, setReason, notify, setNotify }: { reason: string; setReason: (r: string) => void; notify?: boolean; setNotify?: (v: boolean) => void }) {
@@ -564,8 +565,8 @@ export function RescheduleView({ b, rooms, staff, onDone, startClass }: { b: Bat
           <b>{DAYS[w.wd]} {clk(w.start)}–{clk(w.end)}</b><span className="block text-foreground-600">{name(rooms, w.room)} · {name(staff, w.trainer)}</span></button>)}</div></div>
       {wrow && def ? <>
         <label className="block max-w-xs text-xs font-semibold text-foreground-700">From
-          <select className="mt-0.5 w-full rounded-md border border-background-300 bg-white px-2 py-1.5 text-sm" value={fromCls?.id ?? ""} onChange={(e) => setFromId(e.target.value)}>
-            {fromList.map((c) => <option key={c.id} value={c.id}>{fmt(c.date)}</option>)}</select></label>
+          <SearchableSelect className="mt-0.5 w-full rounded-md border border-background-300 bg-white px-2 py-1.5 text-sm" value={fromCls?.id ?? ""} onChange={(e) => setFromId(e.target.value)}>
+            {fromList.map((c) => <option key={c.id} value={c.id}>{fmt(c.date)}</option>)}</SearchableSelect></label>
         <p className="text-xs font-semibold text-foreground-700">Every week from then</p>
         <DefEditor def={def} set={setDef} rooms={rooms} staff={staff} day="weekday" />
         {changedWeekly && (!def.room || !def.trainer) ? <p className="text-xs text-amber-800">Pick a room and a trainer.</p> : null}
@@ -733,8 +734,8 @@ export function MonthAvailability({ b, classes, can, backups, picked, onPick, on
         {!avs.size ? <p className="text-xs text-foreground-500">{avErr ? `Who is free could not be read: ${avErr}` : "Reading who is free…"}</p> : null}
         {can && day > b.today ? <div className="flex flex-wrap items-end gap-2 border-t border-background-200 pt-3">
           <label className="min-w-0 flex-1 text-xs font-semibold text-foreground-700">Move a class to this day
-            <select className={inp} value={moveId} onChange={(e) => setMoveId(e.target.value)}><option value="">Pick a class</option>
-              {live.filter((c) => c.date !== day && c.date > b.today).slice(0, 150).map((c) => <option key={c.id} value={c.id}>{fmt(c.date)} {clk(c.start)}–{clk(c.end)} · {c.unit ?? ""}</option>)}</select></label>
+            <SearchableSelect className={inp} value={moveId} onChange={(e) => setMoveId(e.target.value)}><option value="">Pick a class</option>
+              {live.filter((c) => c.date !== day && c.date > b.today).slice(0, 150).map((c) => <option key={c.id} value={c.id}>{fmt(c.date)} {clk(c.start)}–{clk(c.end)} · {c.unit ?? ""}</option>)}</SearchableSelect></label>
           <button type="button" className={primary} disabled={!moveId} onClick={() => { const c = live.find((x) => x.id === moveId); if (!c) return; const d = day; setDay(null); onDropDay(c, d); }}>Move here…</button></div> : null}
       </div>
     </Modal> : null}

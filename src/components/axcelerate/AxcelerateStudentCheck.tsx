@@ -8,6 +8,7 @@ import {
   axcelerateStudentRoster, cancelImport, continueAxcelerateImport, runAxcelerateImport, STUDENT_OUTCOME,
   type ImportRun, type PrecheckProblem, type RosterEntry, type StudentResult,
 } from '@/lib/axcelerateImport';
+import SearchableSelect from "@/components/ui/SearchableSelect";
 
 /**
  * Students: list, check a few, import the OK ones (owner 2026-12-05 / 06).
@@ -255,10 +256,10 @@ export default function AxcelerateStudentCheck({ runs, disabled, onDone, onStep,
     {list.length ? <>
       <div className="flex flex-wrap items-center gap-2">
         <label className="flex items-center gap-2 text-foreground-700">Show
-          <select className="rounded border border-background-300 bg-background-50 px-2 py-1" value={show} data-testid="axcelerate-pick-show" onChange={(e) => changeShow(e.target.value as Show | 'all')}>
+          <SearchableSelect className="rounded border border-background-300 bg-background-50 px-2 py-1" value={show} data-testid="axcelerate-pick-show" onChange={(e) => changeShow(e.target.value as Show | 'all')}>
             <option value="all">{SHOW_LABEL.all} ({list.length})</option>
             {(['todo', 'ok', 'fix', 'done'] as Show[]).map((v) => <option key={v} value={v}>{SHOW_LABEL[v]} ({byState[v].length})</option>)}
-          </select>
+          </SearchableSelect>
         </label>
         <input type="search" className="min-w-0 flex-1 rounded border border-background-300 bg-background-50 px-2 py-1" placeholder="Find a student or class"
           value={find} onChange={(e) => { setFind(e.target.value); setPage(0); setPicked([]); }} aria-label="Find a student or class" />

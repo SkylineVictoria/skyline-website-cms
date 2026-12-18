@@ -14,6 +14,7 @@ import { listHolidays, type Holiday } from "@/lib/hrmsApi";
 import { supabase } from "@/pages/admin/lib/supabase";
 import { addDays, daysBetween, generateClassSessions, loadClassSessions, rto, shortDate, todayIso, type RtoCourse, type RtoIntake } from "@/pages/admin/lib/rto";
 import { Banner, Chips, ResourceHeader, dangerBtn, field, ghostBtn, label, primaryBtn, surface } from "./kit";
+import DatePicker from "@/components/ui/DatePicker";
 
 interface Break { id: string; label: string; startDate: string; endDate: string; courseId: string | null; locationId: string | null }
 type Draft = { id: string | null; label: string; startDate: string; endDate: string; courseId: string | null; locationId: string | null };
@@ -237,8 +238,8 @@ export default function ResourcesHolidaysPage() {
         {/* // rule-policy: technical resources-group 2026-12-04 owner (RESOURCES-GROUP): display of existing data and actions; no configurable value. */}
         <label className={label}>Name<input autoFocus disabled={!canEdit} maxLength={80} placeholder="e.g. Term 1 break" className={field} value={draft.label} onChange={(e) => setDraft({ ...draft, label: e.target.value })} /></label>
         <div className="grid grid-cols-2 gap-3">
-          <label className={label}>First day<input disabled={!canEdit} type="date" className={field} value={draft.startDate} onChange={(e) => setDraft({ ...draft, startDate: e.target.value, endDate: draft.endDate && draft.endDate >= e.target.value ? draft.endDate : e.target.value })} /></label>
-          <label className={label}>Last day<input disabled={!canEdit} type="date" min={draft.startDate || undefined} className={field} value={draft.endDate} onChange={(e) => setDraft({ ...draft, endDate: e.target.value })} /></label>
+          <label className={label}>First day<DatePicker disabled={!canEdit} type="date" className={field} value={draft.startDate} onChange={(e) => setDraft({ ...draft, startDate: e.target.value, endDate: draft.endDate && draft.endDate >= e.target.value ? draft.endDate : e.target.value })} /></label>
+          <label className={label}>Last day<DatePicker disabled={!canEdit} type="date" min={draft.startDate || undefined} className={field} value={draft.endDate} onChange={(e) => setDraft({ ...draft, endDate: e.target.value })} /></label>
         </div>
         <label className={label}>Course
           <SearchableSelect disabled={!canEdit} className={field} value={draft.courseId ?? ""} onChange={(e) => setDraft({ ...draft, courseId: e.target.value || null })}>

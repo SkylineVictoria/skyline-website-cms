@@ -31,6 +31,9 @@ import DeferralAlertDialog from "@/pages/admin/students/DeferralAlertDialog";
 import { alertLabel, listDeferralAlerts, weekExceptionCounts, type DeferralAlert } from "@/pages/admin/lib/deferralAlerts";
 import { getQualification, listDeferralRequests, type DeferralRequest, type QualificationDetail } from "@/lib/qualification";
 import { useToast } from "@/pages/admin/components/toastContext";
+import { createPortal } from "react-dom";
+import { useOverlayRoot } from "@/router/recordDrawerCore";
+import { financeBalances } from "@/lib/studentPayments";
 import { portalPasswordResetUrl } from "@/pages/agency/lib/portalAuthContext";
 import { moveKey } from "@/lib/applicationStatuses";
 // rule-policy: technical no-batch-finished 2026-12-06 owner (NO-BATCH-FINISHED): the current Qualification statuses; no configurable value.
@@ -173,6 +176,7 @@ export default function StudentsWorkspace({ refreshKey = 0, routeStudentId = "" 
   const search = params.get("q") ?? "";
   const attention = params.has("attention");
   const lonely = params.has("nointake");
+  const setupOnly = params.has("setup");
   const returns = params.has("returns");
   const usedEx = params.has("exceptions");
   const task = TASK_FILTERS.find((f) => f.id === params.get("task"));
@@ -190,10 +194,21 @@ export default function StudentsWorkspace({ refreshKey = 0, routeStudentId = "" 
   // STUDENTS-REJOIN (owner, 2026-12-04: "give a Rejoin button or Add to batch when the student needs to join a batch, on the main screen")
   const [rejoinFor, setRejoinFor] = useState<EnrolmentRow | null>(null);
   const [placements, setPlacements] = useState<Map<string, Placement>>(new Map());
+  // INDUCTION-DONE-SETUP (owner 2026-12-18): batches known (so "No batch" is not shown before they load) and the students whose plan waits for Confirm plan
+  const [placementsLoaded, setPlacementsLoaded] = useState(false);
+  const [planToConfirm, setPlanToConfirm] = useState<Set<string>>(new Set());
+  const overlayRoot = useOverlayRoot();
   // IMPORTED-ADD-TO-BATCH (owner, 2026-12-05: "Allow to add batch directly for imported student; give link with student name"): the students
   // imported from aXcelerate (their link; read only by holders of the aXcelerate import permission) who have no batch, each a link with their name.
   const [imported, setImported] = useState<Set<string>>(new Set());
-  const [moveMenu, setMoveMenu] = useState<{ key: string; q: QualificationDetail | null } | null>(null);
+  // STATUS-MENU-PORTAL (owner 2026-12-18): the status menu opens at its button in a portal (it was cut off when the list showed one row)
+  const [moveMenu, setMoveMenu] = useState<{ key: string; q: QualificationDetail | null; at?: { left: number; top: number; up: boolean; bottom: number } } | null>(null);
+  useEffect(() => {
+    if (!moveMenu) return undefined;
+    const shut = () => setMoveMenu(null);
+    window.addEventListener("resize", shut); window.addEventListener("scroll", shut, true);
+    return () => { window.removeEventListener("resize", shut); window.removeEventListener("scroll", shut, true); };
+  }, [moveMenu]);
   const [changing, setChanging] = useState<{ q: QualificationDetail; to: string } | null>(null);
   const [linkBusy, setLinkBusy] = useState("");
   const [unitsFor, setUnitsFor] = useState<{ enrolmentId: string; studentId: string; name: string } | null>(null);
@@ -215,7 +230,10 @@ export default function StudentsWorkspace({ refreshKey = 0, routeStudentId = "" 
       ...TASK_FILTERS.map(({ kind }) => openQualificationTasks(kind)),
     ] as const);
     if (mine !== request.current) return;
-    void loadPlacements().then((m) => { if (mine === request.current) setPlacements(m); }, () => undefined);
+    // rule-policy: technical induction-done-setup 2026-12-18 owner (INDUCTION-DONE-SETUP): what needs setup after induction and the list order; no configurable value.
+    void loadPlacements().then((m) => { if (mine === request.current) { setPlacements(m); setPlacementsLoaded(true); } }, () => undefined);
+    // rule-policy: technical induction-done-setup 2026-12-18 owner (INDUCTION-DONE-SETUP): plans waiting for Confirm plan (finance roles only; others see none); no configurable value.
+    void financeBalances({ filter: "to_confirm" }).then((rows) => { if (mine === request.current) setPlanToConfirm(new Set((rows ?? []).filter((x) => (x.plansToConfirm ?? 0) > 0).map((x) => x.studentId))); }, () => undefined);
     // rule-policy: technical catch-up-from-list 2026-12-07 owner (CATCH-UP-FROM-LIST): units missed during a deferral, shown on the list; no configurable value.
     void (async () => {
       const { data } = await supabase.from("enrolment_pauses").select("enrolment_id").eq("kind", "deferral").limit(5000);
@@ -251,7 +269,16 @@ export default function StudentsWorkspace({ refreshKey = 0, routeStudentId = "" 
 
   const statusOf = (i: Item): StatusTab => (i.enrolment ? (i.enrolment.status as StatusTab) : "not_enrolled");
   const counts = useMemo(() => Object.fromEntries(TABS.map((t) => [t.id, t.id === "all" ? items?.length ?? 0 : items?.filter((i) => statusOf(i) === t.id).length ?? 0])), [items]);
-  const needsAttention = (i: Item) => todoOf(i.enrolment) > 0;
+  // INDUCTION-DONE-SETUP (owner 2026-12-18): induction done (In Progress, not Awaiting induction) but still no batch, or the plan still waits for Confirm plan
+  // rule-policy: technical induction-done-setup 2026-12-18 owner (INDUCTION-DONE-SETUP): what "needs setup" means on the Students list; the database decides placement and plans; no configurable value.
+  const setupOf = (i: Item): { noBatch: boolean; plan: boolean } | null => {
+    const e = i.enrolment; if (!e || e.status !== "active" || awaitingOf(i)) return null;
+    const noBatch = placementsLoaded && !(placements.get(e.id)?.batches ?? []).some((b) => b.type === "regular" || b.type === "prerequisite");
+    const plan = planToConfirm.has(i.studentId);
+    return noBatch || plan ? { noBatch, plan } : null;
+  };
+  // rule-policy: technical induction-done-setup 2026-12-18 owner (INDUCTION-DONE-SETUP): what needs setup after induction and the list order; no configurable value.
+  const needsAttention = (i: Item) => todoOf(i.enrolment) > 0 || !!setupOf(i);
   const taskIds = useMemo(() => (task ? new Set((tasks[task.kind] ?? []).map((x) => x.enrolmentId).filter(Boolean)) : null), [task, tasks]);
   const term = search.trim().toLowerCase();
   const shown = useMemo(() => (items ?? []).filter((i) => {
@@ -259,6 +286,7 @@ export default function StudentsWorkspace({ refreshKey = 0, routeStudentId = "" 
     // students Awaiting induction show on the default (In progress) list too, at the top (INDUCTION-COMPLETES)
     if (tab !== "all" && statusOf(i) !== tab && !(tab === "active" && awaitingOf(i))) return false;
     if (attention && !needsAttention(i)) return false;
+    if (setupOnly && !setupOf(i)) return false;
     if (lonely && !noIntake.has(i.studentId)) return false;
     if (returns && !(e && alerts.has(e.id))) return false;
     if (usedEx && !exCounts[i.studentId]) return false;
@@ -273,7 +301,8 @@ export default function StudentsWorkspace({ refreshKey = 0, routeStudentId = "" 
     return [nameOf(i), s?.email, s?.phone, s?.passportNumber, s?.businessName, s?.agentName, e?.studentNumber, e?.usi, e?.email, e?.courseCode, e?.courseName,
       e?.qualification?.coeNumber, e?.qualification?.voeNumber, ...(s?.applicationRows ?? []).flatMap((a) => [a.reference, a.course])]
       .some((v) => (v ?? "").toLowerCase().includes(term));
-  }), [items, tab, attention, lonely, taskIds, course, cohort, agent, business, access, stage, term, noIntake, returns, alerts, usedEx, exCounts]);
+  // eslint-disable-next-line react-hooks/exhaustive-deps -- setupOf reads placements / planToConfirm, listed below
+  }), [placements, placementsLoaded, planToConfirm, setupOnly, items, tab, attention, lonely, taskIds, course, cohort, agent, business, access, stage, term, noIntake, returns, alerts, usedEx, exCounts]);
 
   const value = (i: Item, k: SortKey): string | number => k === "student" ? nameOf(i).toLowerCase() : k === "course" ? courseOf(i) ?? "~"
     : k === "status" ? (i.enrolment?.label ?? "~" + (i.student?.enrolment?.label ?? "")) : k === "units" ? (i.enrolment?.unitsTotal ? i.enrolment.unitsDone / i.enrolment.unitsTotal : -1)
@@ -283,10 +312,13 @@ export default function StudentsWorkspace({ refreshKey = 0, routeStudentId = "" 
   const ordered = useMemo(() => {
     const out = [...shown].sort((a, b) => { const x = value(a, sort.key), y = value(b, sort.key); const c = typeof x === "number" && typeof y === "number" ? x - y : String(x).localeCompare(String(y)); return sort.desc ? -c : c; });
     // INDUCTION-COMPLETES: by default (sorted by student name) students Awaiting induction come first, then the rest in the same order
-    if (sort.key === "student" && !sort.desc) out.sort((a, b) => Number(!!awaitingOf(b)) - Number(!!awaitingOf(a)));
+    // INDUCTION-DONE-SETUP (owner 2026-12-18): 1) Awaiting induction, 2) induction done but no batch or plan to confirm, 3) everyone else
+    // rule-policy: technical induction-done-setup 2026-12-18 owner (INDUCTION-DONE-SETUP): the Students list's default order; no configurable value.
+    const rank = (i: Item) => (awaitingOf(i) ? 0 : setupOf(i) ? 1 : 2);
+    if (sort.key === "student" && !sort.desc) out.sort((a, b) => rank(a) - rank(b));
     return group === "none" ? out : out.sort((a, b) => groupOf(a).localeCompare(groupOf(b)));
   // eslint-disable-next-line react-hooks/exhaustive-deps -- value / groupOf read sort and group only
-  }, [shown, sort, group]);
+  }, [shown, sort, group, placements, placementsLoaded, planToConfirm]);
   const pages = Math.max(1, Math.ceil(ordered.length / PAGE));
   const at = Math.min(page, pages - 1);
   const slice = ordered.slice(at * PAGE, at * PAGE + PAGE);
@@ -330,8 +362,11 @@ export default function StudentsWorkspace({ refreshKey = 0, routeStudentId = "" 
   const options = (pick: (i: Item) => string | null | undefined) => [...new Set((items ?? []).map(pick).filter((v): v is string => Boolean(v)))].sort();
   const activeFilters = [course, cohort, agent, business, access, stage].filter(Boolean).length;
   const enrolledTodo = (items ?? []).filter(needsAttention).length;
+  const setupCount = (items ?? []).filter((i) => !!setupOf(i)).length;
   const chips = [
     { id: "attention", label: "Needs attention", count: enrolledTodo, on: attention, toggle: () => setParam("attention", attention ? "" : "1"), testid: "filter-attention" },
+    // rule-policy: technical induction-done-setup 2026-12-18 owner (INDUCTION-DONE-SETUP): the quick filter for students whose induction is done but who need a batch or plan confirmation; no configurable value.
+    { id: "setup", label: "Induction done, needs setup", count: setupCount, on: setupOnly, toggle: () => setParam("setup", setupOnly ? "" : "1"), testid: "filter-setup" },
     { id: "nointake", label: "No batch", count: noIntake.size, on: lonely, toggle: () => setParam("nointake", lonely ? "" : "1"), testid: "filter-nointake" },
     // rule-policy: technical deferral-return-alerts 2026-12-04 owner (DEFERRAL-RETURN-ALERTS): alerts and requests around a pause's end; no configurable value.
     { id: "returns", label: "Deferral over / return asked", count: alerts.size, on: returns, toggle: () => setParam("returns", returns ? "" : "1"), testid: "filter-returns" },
@@ -427,8 +462,8 @@ export default function StudentsWorkspace({ refreshKey = 0, routeStudentId = "" 
         <div className="flex flex-wrap items-center justify-between gap-2 border-b border-background-200 px-3 py-2 text-xs text-foreground-600">
           <span><b className="text-foreground-900">{items ? ordered.length : "…"}</b> shown{pages > 1 ? ` · page ${at + 1} of ${pages}` : ""}</span>
           <label className="inline-flex items-center gap-1.5">Group by
-            <select value={group} onChange={(e) => { setGroup(e.target.value as Group); setPage(0); }} className="rounded-md border border-background-300 bg-white px-2 py-1 text-xs">
-              <option value="none">Nothing</option><option value="course">Course</option><option value="intake">Cohort / intake</option><option value="status">Status</option><option value="agent">Agent</option></select></label>
+            <SearchableSelect value={group} onChange={(e) => { setGroup(e.target.value as Group); setPage(0); }} className="rounded-md border border-background-300 bg-white px-2 py-1 text-xs">
+              <option value="none">Nothing</option><option value="course">Course</option><option value="intake">Cohort / intake</option><option value="status">Status</option><option value="agent">Agent</option></SearchableSelect></label>
         </div>
         <div className="overflow-x-auto"><table className="w-full min-w-[960px] text-left text-sm" aria-label="Students">
           <thead className="bg-background-100 text-[11px] text-foreground-500"><tr>
@@ -465,6 +500,13 @@ export default function StudentsWorkspace({ refreshKey = 0, routeStudentId = "" 
                   {/* // rule-policy: technical students-list-batches 2026-12-03 owner (STUDENTS-LIST-BATCHES): Assign batch, Batch column, status drop-down, current unit, sign-in link; layout and wording only, no configurable value. */}
                   {/* // rule-policy: technical students-app-status-all 2026-12-03 owner (STUDENTS-APP-STATUS-ALL): every application status listed, only the moves the status rules allow can be picked; Assign batch only for an Active application. No configurable value. */}
                   <div className="truncate text-xs text-foreground-500">{s?.email || e?.email || ""}</div>
+                  {/* // rule-policy: technical induction-done-setup 2026-12-18 owner (INDUCTION-DONE-SETUP): what is missing after induction, each with its own button; no configurable value. */}
+                  {(() => { const need = setupOf(i); return need ? <div className="mt-1 flex flex-wrap gap-1" data-testid="students-setup">
+                    {need.noBatch ? <button type="button" data-testid="students-setup-batch" onClick={(ev) => { ev.stopPropagation(); setAssignFor(i.studentId); }} title="Induction done: put the student in a batch"
+                      className="inline-flex items-center gap-1 rounded-full border border-amber-300 bg-amber-50 px-2 py-0.5 text-[11px] font-semibold text-amber-900 hover:bg-amber-100"><i className="ri-user-add-line" aria-hidden="true" />No batch · Assign</button> : null}
+                    {need.plan ? <button type="button" data-testid="students-setup-plan" onClick={(ev) => { ev.stopPropagation(); openStudent(i.studentId, { tab: "fees" }); }} title="Induction done: check the payment plan and Confirm plan"
+                      className="inline-flex items-center gap-1 rounded-full border border-amber-300 bg-amber-50 px-2 py-0.5 text-[11px] font-semibold text-amber-900 hover:bg-amber-100"><i className="ri-bill-line" aria-hidden="true" />Plan to confirm · Open</button> : null}
+                  </div> : null; })()}
                 </td>
                 <td className="px-3 py-2 text-xs" onClick={(ev) => { if (place?.batches.length) ev.stopPropagation(); }}><div className="font-semibold text-foreground-900">{courseOf(i) ?? "—"}</div>
                   {/* // rule-policy: technical students-list-batches 2026-12-03 owner (STUDENTS-LIST-BATCHES): Assign batch, Batch column, status drop-down, current unit, sign-in link; layout and wording only, no configurable value. */}
@@ -501,7 +543,7 @@ export default function StudentsWorkspace({ refreshKey = 0, routeStudentId = "" 
                   {/* // rule-policy: technical students-list-status 2026-12-03 owner (STUDENTS-LIST-STATUS): student status and application status in their own columns, units finished with the enrolment view; layout and wording only, no configurable value. */}
                   {e ? <button type="button" aria-haspopup="listbox" aria-expanded={moveMenu?.key === i.key} data-testid="students-status-menu"
                     /* // rule-policy: technical students-list-status 2026-12-03 owner (STUDENTS-LIST-STATUS): student status and application status in their own columns, units finished with the enrolment view; layout and wording only, no configurable value. */
-                    onClick={() => { if (moveMenu?.key === i.key) { setMoveMenu(null); return; } setMoveMenu({ key: i.key, q: null }); void getQualification(e.id).then((q) => setMoveMenu((m) => (m?.key === i.key ? { key: i.key, q } : m)), (err) => { setMoveMenu(null); push(err instanceof Error ? err.message : String(err), "error"); }); }}
+                    onClick={(ev) => { if (moveMenu?.key === i.key) { setMoveMenu(null); return; } const box = ev.currentTarget.getBoundingClientRect(); setMoveMenu({ key: i.key, q: null, at: { left: box.left, top: box.bottom + 2, up: window.innerHeight - box.bottom < 240, bottom: window.innerHeight - box.top + 2 } }); void getQualification(e.id).then((q) => setMoveMenu((m) => (m?.key === i.key ? { ...m, q } : m)), (err) => { setMoveMenu(null); push(err instanceof Error ? err.message : String(err), "error"); }); }}
                     className="inline-flex w-36 items-center justify-between gap-1 rounded-md border border-background-300 bg-white px-2 py-1 text-left text-xs font-semibold text-foreground-900 shadow-sm hover:border-primary-400">
                     {/* // rule-policy: technical students-list-status 2026-12-03 owner (STUDENTS-LIST-STATUS): student status and application status in their own columns, units finished with the enrolment view; layout and wording only, no configurable value. */}
                     <span className="inline-flex min-w-0 items-center gap-1.5"><span className={`h-2.5 w-2.5 shrink-0 rounded-full border ${qualificationTone(e.status)}`} /><span className="truncate">{e.label}</span></span>
@@ -518,7 +560,7 @@ export default function StudentsWorkspace({ refreshKey = 0, routeStudentId = "" 
                     className={`mt-1 flex items-center gap-1 rounded-full border px-2 py-0.5 text-[11px] font-semibold ${alerts.get(e.id)!.request ? "border-sky-300 bg-sky-50 text-sky-900 hover:bg-sky-100" : "border-red-300 bg-red-50 text-red-800 hover:bg-red-100"}`}>
                     <i className={alerts.get(e.id)!.request ? "ri-user-received-line" : "ri-alarm-warning-line"} aria-hidden="true" />{alertLabel(alerts.get(e.id)!)}</button> : null}
                   {/* // rule-policy: technical students-list-status 2026-12-03 owner (STUDENTS-LIST-STATUS): student status and application status in their own columns, units finished with the enrolment view; layout and wording only, no configurable value. */}
-                  {moveMenu?.key === i.key ? <div role="listbox" className="absolute left-3 top-[calc(100%-4px)] z-30 w-44 overflow-hidden rounded-md border border-background-300 bg-white py-1 text-left shadow-lg">
+                  {moveMenu?.key === i.key ? createPortal(<div role="listbox" data-dropdown-portal="" style={{ position: "fixed", left: Math.min(moveMenu.at?.left ?? 0, window.innerWidth - 184), ...(moveMenu.at?.up ? { bottom: moveMenu.at.bottom } : { top: moveMenu.at?.top ?? 0 }), zIndex: 1000 }} className="w-44 overflow-hidden rounded-md border border-background-300 bg-white py-1 text-left shadow-lg" onClick={(ev) => ev.stopPropagation()}>
                     {/* // rule-policy: technical students-list-status 2026-12-03 owner (STUDENTS-LIST-STATUS): student status and application status in their own columns, units finished with the enrolment view; layout and wording only, no configurable value. */}
                     <p className="px-3 pb-1 pt-0.5 text-[10px] font-semibold uppercase tracking-wide text-foreground-500">Change to</p>
                     {!moveMenu.q ? <p className="px-3 py-1.5 text-xs"><LoadingState variant="inline" label="Loading" /></p> : moveMenu.q.moves.length ? moveMenu.q.moves.flatMap((m) => m.status !== "deferred" ? [m] : e && deferrals.has(e.id)
@@ -531,7 +573,7 @@ export default function StudentsWorkspace({ refreshKey = 0, routeStudentId = "" 
                       className="flex w-full items-center gap-2 px-3 py-1.5 text-left text-xs font-medium text-foreground-800 hover:bg-primary-50"><span className={`h-2.5 w-2.5 rounded-full border ${m.status === "deferral-reject" ? "border-red-400 bg-red-100" : m.status === "deferral-approve" ? "border-emerald-400 bg-emerald-100" : qualificationTone(m.status.startsWith("deferral-") ? "deferred" : m.status)}`} />{m.label}</button>)
                       // rule-policy: technical students-list-status 2026-12-03 owner (STUDENTS-LIST-STATUS): student status and application status in their own columns, units finished with the enrolment view; layout and wording only, no configurable value.
                       : <p className="px-3 py-1.5 text-xs text-foreground-500">No change from here.</p>}
-                  </div> : null}
+                  </div>, overlayRoot) : null}
                 </td>
                 <td className="px-3 py-2" onClick={(ev) => ev.stopPropagation()}>
                   {/* // rule-policy: technical students-list-status 2026-12-03 owner (STUDENTS-LIST-STATUS): student status and application status in their own columns, units finished with the enrolment view; layout and wording only, no configurable value. */}

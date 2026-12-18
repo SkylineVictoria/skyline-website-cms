@@ -14,6 +14,7 @@ import { RefusalBanner, Skeleton } from "./batchKit";
 import { addDays, btnPrimary, btnSoft, day, dayName, field, hm, melbourneToday, refusal } from "./batchUtil";
 import RescheduleClassDialog from "@/pages/admin/lms/RescheduleClassDialog";
 import type { BatchClass } from "@/pages/admin/lms/BatchDrawer";
+import DatePicker from "@/components/ui/DatePicker";
 
 type Week = { type: string; calendar: string | null; courseId: string; active: boolean;
   sessions: { weekday: number; startTime: string; endTime: string; type: string; roomId: string | null; room: string | null; trainerId: string | null; trainer: string | null }[] };
@@ -92,7 +93,7 @@ export default function RescheduleWeekDrawer({ batchId, name, onClose, onDone }:
             <button type="button" className={btnSoft} onClick={() => setMoving(c.id)} data-testid="class-reschedule"><i className="ri-calendar-event-line" aria-hidden="true" />Reschedule</button>
           </li>)}</ul>) : <>
       <label className="block max-w-xs text-sm font-semibold text-foreground-800">From
-        <input type="date" className={field} value={from} min={tomorrow} onChange={(e) => setFrom(e.target.value < tomorrow ? tomorrow : e.target.value)} data-testid="reschedule-from" />
+        <DatePicker type="date" className={field} value={from} min={tomorrow} onChange={(e) => setFrom(e.target.value < tomorrow ? tomorrow : e.target.value)} data-testid="reschedule-from" />
         <span className="mt-1 block text-xs font-normal text-foreground-500">Classes before this date stay as they are.</span></label>
       {!w ? <Skeleton className="h-64 w-full" />
         : !w.active ? <p className="rounded-xl bg-amber-50 p-3 text-sm text-amber-900">This batch is inactive: it has no class times. Move a student in to set them.</p>

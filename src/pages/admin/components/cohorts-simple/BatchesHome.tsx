@@ -18,6 +18,7 @@ import MoveStudentDrawer from "./MoveStudentDrawer";
 import type { BatchView } from "@/pages/admin/lms/BatchDrawer";
 import PlaceStudentDrawer from "./PlaceStudentDrawer";
 import RescheduleWeekDrawer from "./RescheduleWeekDrawer";
+import SearchableSelect from "@/components/ui/SearchableSelect";
 
 const CohortsPage = lazy(() => import("@/pages/admin/lms/CohortsPage"));
 type Chip = "active" | "seats" | "soon";
@@ -154,8 +155,8 @@ export default function BatchesHome({ inCohorts = false }: { inCohorts?: boolean
       <div className="flex flex-col gap-3 rounded-2xl border border-background-200 bg-white p-3 shadow-sm md:flex-row md:items-center">
         <label className="min-w-0 flex-1">
           <span className="sr-only">Course</span>
-          {!courses ? <span className="block h-10 animate-pulse rounded-xl bg-background-200" /> : <select className={field} value={courseId} onChange={(e) => setCourseId(e.target.value)} data-testid="batches-course">
-            {courses.map((c) => <option key={c.id} value={c.id}>{[c.code, c.name || c.id].filter(Boolean).join(" · ")}</option>)}</select>}
+          {!courses ? <span className="block h-10 animate-pulse rounded-xl bg-background-200" /> : <SearchableSelect className={field} value={courseId} onChange={(e) => setCourseId(e.target.value)} data-testid="batches-course">
+            {courses.map((c) => <option key={c.id} value={c.id}>{[c.code, c.name || c.id].filter(Boolean).join(" · ")}</option>)}</SearchableSelect>}
         </label>
         <div className="inline-flex shrink-0 rounded-xl bg-background-100 p-1" role="radiogroup" aria-label="CoE or VoE">
           {(["coe", "voe"] as Side[]).map((s) => <button key={s} type="button" role="radio" aria-checked={side === s} onClick={() => setSide(s)} data-testid={`batches-side-${s}`}
@@ -245,9 +246,9 @@ function BatchTable({ list, onOpen, onStatus, onDelete, onReschedule }: { list: 
       </tr></thead>
       <tbody className="divide-y divide-background-100">{list.map((b) => <tr key={b.id} data-testid={`batch-row-${b.id}`} className={b.active ? "" : "opacity-75"}>
         {cell(b, "students", "Students", <span className="font-semibold text-foreground-900">{b.name}</span>)}
-        {onStatus ? <td className="px-3 py-2 align-middle"><select value={b.active ? "active" : "inactive"} onChange={(e) => onStatus(b, e.target.value === "active")} aria-label={`${b.name}: status`}
+        {onStatus ? <td className="px-3 py-2 align-middle"><SearchableSelect value={b.active ? "active" : "inactive"} onChange={(e) => onStatus(b, e.target.value === "active")} aria-label={`${b.name}: status`}
           data-testid={`batch-status-${b.id}`} className={`rounded-full border-0 py-1 pl-3 pr-7 text-xs font-semibold ring-1 focus:ring-2 focus:ring-primary-400 ${b.active ? "bg-emerald-50 text-emerald-800 ring-emerald-200" : "bg-background-100 text-foreground-600 ring-background-200"}`}>
-          <option value="active">Active</option><option value="inactive" disabled={b.active && b.filled > 0}>{b.active && b.filled > 0 ? "Inactive (move its students first)" : "Inactive"}</option></select></td>
+          <option value="active">Active</option><option value="inactive" disabled={b.active && b.filled > 0}>{b.active && b.filled > 0 ? "Inactive (move its students first)" : "Inactive"}</option></SearchableSelect></td>
           : cell(b, "edit", "Edit status", <StatusPill status={statusOf(b.active, b.filled)} />)}
         {cell(b, "students", "Students in the seats", <SeatsBar filled={b.filled} allowed={b.allowed} compact />, "w-40")}
         {cell(b, "timetable", "Timetable", b.current ? <><b>{b.current.code}</b> <span className="text-foreground-500">{dayShort(b.current.start)} – {dayShort(b.current.end)}</span></> : <span className="text-foreground-400">None running</span>)}

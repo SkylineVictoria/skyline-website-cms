@@ -10,6 +10,7 @@ import { type CourseRef } from "@/pages/admin/lib/courseTrainers";
 import { useCourseOnly } from "@/pages/admin/lib/courseLocations";
 import { TENTATIVE_TIP } from "@/pages/admin/lib/tentative";
 import { useOverlayRoot } from "@/router/recordDrawerCore";
+import SearchableSelect from "@/components/ui/SearchableSelect";
 
 const BLOCKS = [
   { key: "am", label: "Morning", start: "09:00", end: "13:00", text: "9am–1pm" },
@@ -116,10 +117,10 @@ export default function WeekPickDialog({ av, target, kindLabel, current, onUse, 
               // rule-policy: technical shared-colour 2026-12-08 owner (SHARED-COLOUR): shared picks shown in violet; display only, no configurable value.
               return <li key={keyOf(p.day, p.block)} className={`grid items-center gap-2 px-3 py-2 sm:grid-cols-[9rem_1fr_1fr_auto] ${shared ? SHARED_ROW : ""}`} data-shared={shared ? "1" : undefined}>
                 <span className="text-sm font-semibold text-foreground-900">{WEEK_DAYS[p.day - 1]} {BLOCKS[p.block].text}{shared && <span className="block text-[11px] font-semibold text-violet-700" title={TENTATIVE_TIP}>✎ Shared · may be taken</span>}</span>
-                <select aria-label={`Room for ${WEEK_DAYS[p.day - 1]} ${BLOCKS[p.block].label}`} className={`${sel} ${roomOk(p) ? "" : "border-red-400"}`} value={roomOk(p) ? p.roomId : ""} onChange={(e) => setPick(p, { roomId: e.target.value })}>
-                  <option value="">Pick a room</option>{rooms.map((r) => <option key={r.id} value={r.id} title={roomShared(p.day, p.block, r.id) ? TENTATIVE_TIP : undefined}>{r.name}{roomShared(p.day, p.block, r.id) ? " ✎ Shared · may be taken" : ""}</option>)}</select>
-                <select aria-label={`Trainer for ${WEEK_DAYS[p.day - 1]} ${BLOCKS[p.block].label}`} className={`${sel} ${trainerOk(p) ? "" : "border-red-400"}`} value={trainerOk(p) ? p.trainerId : ""} onChange={(e) => setPick(p, { trainerId: e.target.value })}>
-                  <option value="">Pick a trainer</option>{staff.map((t) => <option key={t.id} value={t.id} title={trainerShared(p.day, p.block, t.id) ? TENTATIVE_TIP : undefined}>{t.name}{trainerShared(p.day, p.block, t.id) ? " ✎ Shared · may be taken" : ""}</option>)}</select>
+                <SearchableSelect aria-label={`Room for ${WEEK_DAYS[p.day - 1]} ${BLOCKS[p.block].label}`} className={`${sel} ${roomOk(p) ? "" : "border-red-400"}`} value={roomOk(p) ? p.roomId : ""} onChange={(e) => setPick(p, { roomId: e.target.value })}>
+                  <option value="">Pick a room</option>{rooms.map((r) => <option key={r.id} value={r.id} title={roomShared(p.day, p.block, r.id) ? TENTATIVE_TIP : undefined}>{r.name}{roomShared(p.day, p.block, r.id) ? " ✎ Shared · may be taken" : ""}</option>)}</SearchableSelect>
+                <SearchableSelect aria-label={`Trainer for ${WEEK_DAYS[p.day - 1]} ${BLOCKS[p.block].label}`} className={`${sel} ${trainerOk(p) ? "" : "border-red-400"}`} value={trainerOk(p) ? p.trainerId : ""} onChange={(e) => setPick(p, { trainerId: e.target.value })}>
+                  <option value="">Pick a trainer</option>{staff.map((t) => <option key={t.id} value={t.id} title={trainerShared(p.day, p.block, t.id) ? TENTATIVE_TIP : undefined}>{t.name}{trainerShared(p.day, p.block, t.id) ? " ✎ Shared · may be taken" : ""}</option>)}</SearchableSelect>
                 <button type="button" onClick={() => toggle(p.day, p.block)} className="text-xs font-semibold text-red-700 hover:underline">Remove</button>
               </li>;
             })}

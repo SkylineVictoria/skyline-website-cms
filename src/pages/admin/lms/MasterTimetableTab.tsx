@@ -12,6 +12,7 @@ import CourseHolidaysPanel from "./CourseHolidaysPanel";
 import { COE_HOURS, CyclesUnavailable, cyclesCall, fixedWeeks, planTill, type CyclePlan } from "@/pages/admin/lib/masterCycles";
 import { listHolidays } from "@/lib/hrmsApi";
 import { addDays, defaultWeekFor, weeklyTarget, layoutMaster, blockGroups, type MasterCalendar, type UnitLayout } from "@/pages/admin/lib/masterWeek";
+import DatePicker from "@/components/ui/DatePicker";
 
 interface Row {
   unitId: string; code: string; name: string; unitType: string; hours: number | null; weeks: number;
@@ -299,7 +300,7 @@ export default function MasterTimetableTab({ courseId, courseCode, onSaved, cale
     <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-background-200 bg-background-100/60 px-3 py-2">
       <div className="flex min-w-0 flex-wrap items-center gap-x-4 gap-y-1 text-xs">
         <label className="flex items-center gap-2 text-xs font-semibold text-foreground-700">Start
-          <input type="date" aria-label="Start date" className={input + " py-1"} value={start} disabled={!canEdit || busy} onChange={e => change(e.target.value, order)} />
+          <DatePicker type="date" aria-label="Start date" className={input + " py-1"} value={start} disabled={!canEdit || busy} onChange={e => change(e.target.value, order)} />
         </label>
         <span title="The course has no end: the units start again in the next cycle">{fact("This cycle ends", master.endDate ? shortDate(master.endDate) : "—")}</span>
         {fact("Hours a week", `${weeklyTarget(calendar)} h`)}
@@ -399,9 +400,9 @@ export default function MasterTimetableTab({ courseId, courseCode, onSaved, cale
                 </span> : null}</td>
               {/* // rule-policy: technical master-weekly-timetable 2026-12-03 owner (MASTER-WEEKLY-TIMETABLE): unit classes from hours and a weekly timetable; no configurable value. */}
               <td className={"whitespace-nowrap px-2 py-2.5 font-semibold " + (ok ? "text-green-700" : "text-red-700")}>{lay ? <>{ok ? <i className="ri-check-line mr-1" aria-hidden="true" /> : null}{fmtH(lay.planned)} / {line.row.hours ?? "—"} h</> : "—"}</td>
-              <td className="whitespace-nowrap px-2 py-2.5 text-foreground-950">{line.index === 0 && canEdit ? <input type="date" aria-label="Course start date" className={input + " py-1"} value={start} disabled={busy} onChange={e => change(e.target.value, order)} />
+              <td className="whitespace-nowrap px-2 py-2.5 text-foreground-950">{line.index === 0 && canEdit ? <DatePicker type="date" aria-label="Course start date" className={input + " py-1"} value={start} disabled={busy} onChange={e => change(e.target.value, order)} />
                 // rule-policy: technical master-blocks 2026-12-04 owner (MASTER-BLOCKS): a block starts later by its gap days; every later block moves; no configurable value.
-                : canEdit && lay && calendar === "coe" && groupOf(line.index)[0]?.index === line.index ? <input type="date" aria-label={`${line.row.code}: block start`} className={input + " py-1"} value={lay.blockStart} min={lay.naturalStart}
+                : canEdit && lay && calendar === "coe" && groupOf(line.index)[0]?.index === line.index ? <DatePicker type="date" aria-label={`${line.row.code}: block start`} className={input + " py-1"} value={lay.blockStart} min={lay.naturalStart}
                     disabled={busy} onChange={e => setBlockStart(line.index, e.target.value)} data-testid="master-block-start" />
                 : (lay ? shortDate(lay.classes[0]?.date ?? lay.startDate) : line.row.startDate ? shortDate(line.row.startDate) : "—")}</td>
               <td className="whitespace-nowrap px-2 py-2.5">{(() => {
@@ -409,7 +410,7 @@ export default function MasterTimetableTab({ courseId, courseCode, onSaved, cale
                 const g = groupOf(line.index); const lastOfBlock = g[g.length - 1]?.index === line.index;
                 const blockEnd = g.map(x => layout.get(x.unitId)?.endDate ?? "").sort().pop() ?? "";
                 const lastClass = g.map(x => layout.get(x.unitId)?.lastClass ?? "").sort().pop() ?? "";
-                return canEdit && lay && calendar === "coe" && lastOfBlock ? <input type="date" aria-label={`${line.row.code}: block end`} className={input + " py-1"} value={blockEnd} min={lastClass}
+                return canEdit && lay && calendar === "coe" && lastOfBlock ? <DatePicker type="date" aria-label={`${line.row.code}: block end`} className={input + " py-1"} value={blockEnd} min={lastClass}
                     disabled={busy} onChange={e => setBlockEnd(line.index, e.target.value)} data-testid="master-block-end" />
                   : <span className="block font-semibold text-foreground-950">{lay ? shortDate(lay.endDate) : line.row.endDate ? shortDate(line.row.endDate) : "—"}</span>;
               })()}

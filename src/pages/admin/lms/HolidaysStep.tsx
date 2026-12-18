@@ -10,6 +10,7 @@ import { shortDate } from "@/pages/admin/lib/rto";
 import { listHolidays, saveHoliday, deleteHoliday } from "@/lib/hrmsApi";
 import { fetchVicTerms, newBreaks, schoolBreaks } from "@/pages/admin/lib/schoolTerms";
 import { vicFetch } from "@/pages/admin/lib/vicTermsFetch";
+import DatePicker from "@/components/ui/DatePicker";
 
 export interface HolidayRow { id: string; label: string; startDate: string; endDate: string; courseId: string | null }
 const empty = { label: "", startDate: "", endDate: "" };
@@ -169,9 +170,9 @@ export default function HolidaysStep({ courseId, courseCode, from, to: planEnd, 
         <label className="text-xs font-semibold text-foreground-700">Name
           <input className={inputCls + " mt-1"} value={draft.label} maxLength={80} placeholder="e.g. Christmas break" onChange={(e) => setDraft({ ...draft, label: e.target.value })} autoFocus /></label>
         <label className="text-xs font-semibold text-foreground-700">First day
-          <input type="date" className={inputCls + " mt-1"} value={draft.startDate} min={from || undefined} onChange={(e) => setDraft({ ...draft, startDate: e.target.value, endDate: draft.endDate || e.target.value })} /></label>
+          <DatePicker type="date" className={inputCls + " mt-1"} value={draft.startDate} min={from || undefined} onChange={(e) => setDraft({ ...draft, startDate: e.target.value, endDate: draft.endDate || e.target.value })} /></label>
         <label className="text-xs font-semibold text-foreground-700">Last day
-          <input type="date" className={inputCls + " mt-1"} value={draft.endDate} min={draft.startDate || from || undefined} onChange={(e) => setDraft({ ...draft, endDate: e.target.value })} /></label>
+          <DatePicker type="date" className={inputCls + " mt-1"} value={draft.endDate} min={draft.startDate || from || undefined} onChange={(e) => setDraft({ ...draft, endDate: e.target.value })} /></label>
         <div className="flex flex-wrap items-center justify-between gap-2 sm:col-span-3">
           <span className="text-xs text-foreground-600">{draft.label || draft.startDate ? problem || `For ${courseCode} only · ${days(draft.startDate, draft.endDate)} day${days(draft.startDate, draft.endDate) === 1 ? "" : "s"}` : `Saved for ${courseCode} only.`}</span>
           <span className="flex gap-2">
@@ -189,9 +190,9 @@ export default function HolidaysStep({ courseId, courseCode, from, to: planEnd, 
             <label className="text-xs font-semibold text-foreground-700">Name
               <input className={inputCls + " mt-1"} value={editing.label} maxLength={80} onChange={(e) => setEditing({ ...editing, label: e.target.value })} autoFocus /></label>
             <label className="text-xs font-semibold text-foreground-700">First day
-              <input type="date" className={inputCls + " mt-1"} value={editing.startDate} onChange={(e) => setEditing({ ...editing, startDate: e.target.value, endDate: editing.endDate && editing.endDate < e.target.value ? e.target.value : editing.endDate })} /></label>
+              <DatePicker type="date" className={inputCls + " mt-1"} value={editing.startDate} onChange={(e) => setEditing({ ...editing, startDate: e.target.value, endDate: editing.endDate && editing.endDate < e.target.value ? e.target.value : editing.endDate })} /></label>
             <label className="text-xs font-semibold text-foreground-700">Last day
-              <input type="date" className={inputCls + " mt-1"} value={editing.endDate} min={editing.startDate || undefined} onChange={(e) => setEditing({ ...editing, endDate: e.target.value })} /></label>
+              <DatePicker type="date" className={inputCls + " mt-1"} value={editing.endDate} min={editing.startDate || undefined} onChange={(e) => setEditing({ ...editing, endDate: e.target.value })} /></label>
             <div className="flex flex-wrap items-center justify-between gap-2 sm:col-span-3">
               <span className={"text-xs " + (editProblem ? "text-red-700" : "text-foreground-600")}>{editProblem || (editing.courseId ? `For ${courseCode} only` : "For every course")}</span>
               <span className="flex gap-2">
@@ -220,7 +221,7 @@ export default function HolidaysStep({ courseId, courseCode, from, to: planEnd, 
         <i className={(showPublic ? "ri-arrow-up-s-line" : "ri-arrow-down-s-line") + " text-lg"} aria-hidden="true" /></button>
       {showPublic ? <ul className="mt-2 divide-y divide-background-200 text-sm">{publicDays.map((h) => pubEdit?.id === h.id
         ? <li key={h.id} className="flex flex-wrap items-center gap-2 py-1.5" data-testid="public-holiday-edit">
-          <input type="date" aria-label="Date" className="rounded-lg border border-background-300 bg-white px-2 py-1 text-sm" value={pubEdit.date} onChange={(e) => setPubEdit({ ...pubEdit, date: e.target.value })} />
+          <DatePicker type="date" aria-label="Date" className="rounded-lg border border-background-300 bg-white px-2 py-1 text-sm" value={pubEdit.date} onChange={(e) => setPubEdit({ ...pubEdit, date: e.target.value })} />
           <input aria-label="Name" className="min-w-40 flex-1 rounded-lg border border-background-300 bg-white px-2 py-1 text-sm" value={pubEdit.name} maxLength={120} onChange={(e) => setPubEdit({ ...pubEdit, name: e.target.value })} autoFocus />
           <button type="button" onClick={() => setPubEdit(null)} className="rounded-lg border border-background-300 px-2.5 py-1 text-xs font-semibold text-foreground-700 hover:bg-background-100">Cancel</button>
           <button type="button" onClick={() => void savePublic()} disabled={busy || !pubEdit.name.trim() || !pubEdit.date} className="rounded-lg bg-primary-600 px-2.5 py-1 text-xs font-semibold text-white hover:bg-primary-700 disabled:opacity-50">{busy ? "Saving…" : "Save"}</button>

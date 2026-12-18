@@ -19,6 +19,7 @@ import SearchableSelect from "@/components/ui/SearchableSelect";
 import EnrolAnyway from "@/pages/admin/components/EnrolAnyway";
 import { pausedRefusal } from "@/pages/admin/lib/enrolmentPause";
 import { useOverlayRoot } from "@/router/recordDrawerCore";
+import DatePicker from "@/components/ui/DatePicker";
 
 /** Business Rules admissions.registration_coe_voe_pdf_mib (3 MB today), never above the 3 MB the database stores. */
 const coeMaxMib = () => Math.min(3, ruleNumber("admissions.registration_coe_voe_pdf_mib", 3));
@@ -156,7 +157,7 @@ export function EnrolDialog({ application, action, onClose, onDone }: { applicat
       <Who application={application} />
       <div>
         <label htmlFor="enrol-date" className={`${FORM_LABEL} mb-1 block`}>Enrolment date</label>
-        <input id="enrol-date" type="date" value={date} onChange={(e) => setDate(e.target.value)} data-testid="enrol-date" className={INPUT} />
+        <DatePicker id="enrol-date" type="date" value={date} onChange={(e) => setDate(e.target.value)} data-testid="enrol-date" className={INPUT} />
         <p className="mt-1 text-xs text-foreground-500">The intake&rsquo;s start date unless you change it. The student&rsquo;s Qualification is created in the application&rsquo;s intake as Tentative and moves to In Progress on the course start date.</p>
       </div>
       <div>
@@ -272,7 +273,7 @@ export function CoeVoeDrawer({ application, action, onClose, onDone }: { applica
           </div>
           <div>
             <label htmlFor="coe-date" className={`${FORM_LABEL} mb-1 block`}>Issue date <span className="text-red-600" aria-hidden="true">*</span></label>
-            <input id="coe-date" type="date" value={issueDate} onChange={(e) => setIssueDate(e.target.value)} data-testid="coe-date" className={INPUT} />
+            <DatePicker id="coe-date" type="date" value={issueDate} onChange={(e) => setIssueDate(e.target.value)} data-testid="coe-date" className={INPUT} />
           </div>
         </div>
         {file ? (

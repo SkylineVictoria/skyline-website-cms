@@ -17,6 +17,8 @@ import LoadingState from "@/components/ui/LoadingState";
 import { shortDate } from "@/pages/admin/lib/rto";
 import { CyclesUnavailable, cyclesCall, rollCourseIntakes } from "@/pages/admin/lib/masterCycles";
 import type { MasterCalendar } from "@/pages/admin/lib/masterWeek";
+import DatePicker from "@/components/ui/DatePicker";
+import SearchableSelect from "@/components/ui/SearchableSelect";
 
 interface CoeRow { unitId: string; code: string; name: string; weeks: number; startDate: string | null; endDate: string | null; block?: number | null; hoursWeek?: number | null; gapDays?: number; extDays?: number }
 interface VoeRow { unitId: string; cycle: number; rates: number[]; startDate: string; endDate: string }
@@ -200,9 +202,9 @@ export default function UnitSchedulePanel({ courseId, reloadKey, onChange, onReo
             <span className="min-w-0 flex-1"><b className="block text-sm font-semibold text-foreground-900">{l.r.code}</b><span className="block truncate text-xs text-foreground-500" title={l.r.name}>{l.r.name}</span></span>
             <span className={"flex shrink-0 flex-col items-end gap-1 " + (dirty ? "opacity-40" : "")}>
               <span className="flex items-center gap-1">
-                <input type="date" aria-label={`${l.r.code} CoE start`} className={dateCls} value={l.r.startDate ?? ""} disabled={busy || dirty} onChange={(e) => coeDate(l.r, "start", e.target.value)} />
+                <DatePicker type="date" aria-label={`${l.r.code} CoE start`} className={dateCls} value={l.r.startDate ?? ""} disabled={busy || dirty} onChange={(e) => coeDate(l.r, "start", e.target.value)} />
                 <span className="text-foreground-400">→</span>
-                <input type="date" aria-label={`${l.r.code} CoE end`} className={dateCls} value={l.r.endDate ?? ""} min={l.r.startDate ?? undefined} disabled={busy || dirty} onChange={(e) => coeDate(l.r, "end", e.target.value)} />
+                <DatePicker type="date" aria-label={`${l.r.code} CoE end`} className={dateCls} value={l.r.endDate ?? ""} min={l.r.startDate ?? undefined} disabled={busy || dirty} onChange={(e) => coeDate(l.r, "end", e.target.value)} />
               </span>
               <span className="text-[11px] text-foreground-500">{l.r.startDate && l.r.endDate ? `${weeks(l.r.startDate, l.r.endDate)} wk` : ""}</span>
             </span>
@@ -229,9 +231,9 @@ export default function UnitSchedulePanel({ courseId, reloadKey, onChange, onReo
               <span className="min-w-0 flex-1"><b className="block text-sm font-semibold text-foreground-900">{u?.code ?? r.unitId}</b><span className="block truncate text-xs text-foreground-500" title={u?.name}>{u?.name}{r.rates.length ? ` · ${[...new Set(r.rates)].join(" / ")} h a week` : ""}</span></span>
               <span className="flex shrink-0 flex-col items-end gap-1">
                 <span className="flex items-center gap-1">
-                  <input type="date" aria-label={`${u?.code ?? ""} VoE start`} className={dateCls} value={r.startDate} disabled={busy} onChange={(e) => voeDate(r, "start", e.target.value)} />
+                  <DatePicker type="date" aria-label={`${u?.code ?? ""} VoE start`} className={dateCls} value={r.startDate} disabled={busy} onChange={(e) => voeDate(r, "start", e.target.value)} />
                   <span className="text-foreground-400">→</span>
-                  <input type="date" aria-label={`${u?.code ?? ""} VoE end`} className={dateCls} value={r.endDate} min={r.startDate} disabled={busy} onChange={(e) => voeDate(r, "end", e.target.value)} />
+                  <DatePicker type="date" aria-label={`${u?.code ?? ""} VoE end`} className={dateCls} value={r.endDate} min={r.startDate} disabled={busy} onChange={(e) => voeDate(r, "end", e.target.value)} />
                 </span>
                 <span className="text-[11px] text-foreground-500">{weeks(r.startDate, r.endDate)} wk</span>
               </span>
@@ -335,9 +337,9 @@ function PrereqRuns({ pres, courseId, reloadKey }: { pres: ("coe_prereq" | "voe_
         {pres.map((k) => <button key={k} type="button" aria-pressed={c === k} onClick={() => { setPick(k); setCycle(null); }} data-testid={`unit-schedule-pick-${k}`}
           className={"min-h-9 px-3 text-xs font-semibold " + (c === k ? "bg-foreground-900 text-background-50" : "bg-white text-foreground-700 hover:bg-background-100")}>{NAMES[k]}</button>)}
       </div> : <span className="text-xs font-semibold text-foreground-700">{NAMES[c]}</span>}
-      {cycles && cycles.length > 1 ? <select aria-label="Cycle" value={cycle ?? ""} onChange={(e) => setCycle(Number(e.target.value))} className="min-h-9 rounded-lg border border-background-300 bg-white px-2 text-xs font-semibold text-foreground-800">
+      {cycles && cycles.length > 1 ? <SearchableSelect aria-label="Cycle" value={cycle ?? ""} onChange={(e) => setCycle(Number(e.target.value))} className="min-h-9 rounded-lg border border-background-300 bg-white px-2 text-xs font-semibold text-foreground-800">
         {cycles.map((x) => <option key={x.cycle} value={x.cycle}>Cycle {x.cycle} · {shortDate(x.start)} – {shortDate(x.end)}</option>)}
-      </select> : null}
+      </SearchableSelect> : null}
       {/* // rule-policy: technical prereq-follows-regular 2026-12-12 owner (PREREQ-FOLLOWS-REGULAR): "Admin can't change prereq batch time"; no configurable value. */}
       <span className="ml-auto text-xs text-foreground-500" data-testid={`unit-schedule-follows-${c}`}><InheritSign className="!ml-0 mr-1" sign={sign("inherited", side === "coe" ? "Master CoE" : "Master VoE", "PreReq times follow the master calendar's units.")} />Follows the {side === "coe" ? "Master CoE" : "Master VoE"} units</span>
     </div>

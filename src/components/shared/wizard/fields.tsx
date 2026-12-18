@@ -1,4 +1,5 @@
 import type { ReactNode } from "react";
+import DatePicker from "@/components/ui/DatePicker";
 
 /** The plain controls a wizard screen is made of: the same label, input and error line for students and staff. */
 
@@ -43,9 +44,12 @@ export function WizardTextField({ id, name, label, value, error, onChange, onBlu
   return (
     <div>
       <WizardLabel htmlFor={id} required={required}>{label}</WizardLabel>
-      <input id={id} name={name} value={value} maxLength={maxLength} placeholder={placeholder} autoComplete={autoComplete}
+      {type === "date" || type === "datetime-local" || type === "time"
+        ? <DatePicker id={id} name={name} value={value} clearable={!required} aria-required={required || undefined} aria-invalid={Boolean(error)} className={`${WIZARD_INPUT} text-left`} type={type} min={min} max={max} data-testid={testId} disabled={disabled}
+          onChange={(e) => onChange(e.target.value)} onBlur={onBlur} />
+        : <input id={id} name={name} value={value} maxLength={maxLength} placeholder={placeholder} autoComplete={autoComplete}
         aria-invalid={Boolean(error)} className={WIZARD_INPUT} type={type} inputMode={inputMode} min={min} max={max} data-testid={testId} disabled={disabled}
-        onChange={(e) => onChange(upper ? e.target.value.toUpperCase() : e.target.value)} onBlur={onBlur} />
+        onChange={(e) => onChange(upper ? e.target.value.toUpperCase() : e.target.value)} onBlur={onBlur} />}
       {children}
       <FieldError text={error} />
     </div>

@@ -5,6 +5,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useDataChanged } from "@/lib/liveData";
 import { auDate, editInductionDate, inductionDates, type InductionDateField, type InductionDates } from "@/lib/induction";
+import DatePicker from "@/components/ui/DatePicker";
 
 const INPUT = "rounded-md border border-background-300 bg-white px-2 py-1 text-sm";
 
@@ -48,7 +49,7 @@ export default function InductionDatesSection({ applicationId, defaultOpen }: { 
         {data.dates.length ? <ul className="divide-y divide-background-100">{data.dates.map((d) => <li key={d.field} className="flex flex-wrap items-center gap-2 py-1.5" data-testid={`induction-date-${d.field}`}>
           <span className="w-44 text-xs text-foreground-600">{d.label}</span>
           {editing?.field === d.field ? <span className="flex flex-1 flex-wrap items-center gap-2">
-            <input type="date" className={INPUT} value={editing.value} min={d.min ?? undefined} max={d.max ?? undefined} aria-label={d.label}
+            <DatePicker type="date" className={INPUT} value={editing.value} min={d.min ?? undefined} max={d.max ?? undefined} aria-label={d.label}
               onChange={(e) => setEditing({ ...editing, value: e.target.value })} data-testid="induction-date-input" />
             <input className={`${INPUT} min-w-[12rem] flex-1`} placeholder="Reason (required)" maxLength={1000} value={editing.reason}
               onChange={(e) => setEditing({ ...editing, reason: e.target.value })} data-testid="induction-date-reason" />

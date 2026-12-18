@@ -7,6 +7,7 @@ import { Link } from "react-router-dom";
 import { supabase } from "@/pages/admin/lib/supabase";
 import { useDataVersion } from "@/lib/liveData";
 import { LAYOUTS, type CohortsLayout } from "@/pages/admin/lib/cohortsLayout";
+import SearchableSelect from "@/components/ui/SearchableSelect";
 
 export function LayoutSwitch({ value, onChange }: { value: CohortsLayout; onChange: (v: CohortsLayout) => void }) {
   return <div role="group" aria-label="View" className="inline-flex rounded-lg border border-background-300 bg-background-100 p-0.5" data-testid="cohorts-layout">
@@ -85,9 +86,9 @@ function Filters({ p, side, setSide, all, setAll, query, setQuery }: { p: ViewsP
   const seg = (on: boolean) => `rounded-md px-3 py-1.5 text-sm font-semibold ${on ? "bg-white text-foreground-950 shadow-sm" : "text-foreground-600 hover:text-foreground-900"}`;
   return <div className="flex flex-wrap items-center gap-2 rounded-xl border border-background-200 bg-background-50 p-2.5 shadow-sm">
     <label className="sr-only" htmlFor="cohorts-view-course">Course</label>
-    <select id="cohorts-view-course" value={p.pickCourse} onChange={(e) => p.onPickCourse(e.target.value)} className="min-w-[16rem] rounded-lg border border-background-300 bg-white px-3 py-2 text-sm font-semibold" data-testid="cohorts-view-course">
+    <SearchableSelect id="cohorts-view-course" value={p.pickCourse} onChange={(e) => p.onPickCourse(e.target.value)} className="min-w-[16rem] rounded-lg border border-background-300 bg-white px-3 py-2 text-sm font-semibold" data-testid="cohorts-view-course">
       {p.courses.map((c) => <option key={c.id} value={c.id}>{c.code} · {c.name}</option>)}
-    </select>
+    </SearchableSelect>
     <div role="group" aria-label="Calendar" className="inline-flex rounded-lg bg-background-200 p-0.5">
       {(["both", "coe", "voe"] as const).map((s) => <button key={s} type="button" aria-pressed={side === s} onClick={() => setSide(s)} className={seg(side === s)}>{s === "both" ? "CoE + VoE" : s.toUpperCase().replace("O", "o")}</button>)}
     </div>

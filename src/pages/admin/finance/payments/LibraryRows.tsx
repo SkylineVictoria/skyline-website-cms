@@ -8,6 +8,7 @@ import PlanRowsEditor from "@/components/finance/PlanRowsEditor";
 import { scheduleSummary, type PlanRow } from "@/components/finance/planRows";
 import { day, when, type LibraryLogEntry, type Preview } from "./model";
 import { ErrorBox, Section } from "./shared";
+import SearchableSelect from "@/components/ui/SearchableSelect";
 
 const ROW_NOTES = ["Fix the instalments marked in red."];
 const SIDE: Record<string, string> = { coe: "CoE", voe: "VoE" };
@@ -32,11 +33,11 @@ export function LibraryRowsSection({ preview, error, start, onStart, rows, onRow
   const current = start || preview?.startDate || "";
   return <Section title="Instalments" actions={<div className="flex flex-wrap items-center gap-3 text-xs text-foreground-600">
     {preview?.intakes?.length ? <label className="flex items-center gap-2">Try an intake
-      <select className="rounded-md border border-background-300 bg-background-50 px-2 py-1 text-xs" value={preview.intakes.some((i) => i.startDate === current) ? current : ""}
+      <SearchableSelect className="rounded-md border border-background-300 bg-background-50 px-2 py-1 text-xs" value={preview.intakes.some((i) => i.startDate === current) ? current : ""}
         onChange={(e) => { if (e.target.value) onStart(e.target.value); }} data-testid="library-preview-intake">
         <option value="">Choose…</option>
         {preview.intakes.map((i) => <option key={i.startDate} value={i.startDate}>{day(i.startDate)} ({i.sides.map((x) => `${side(x.studyLoad)} ends ${day(x.endDate)}`).join(", ")})</option>)}
-      </select></label> : null}
+      </SearchableSelect></label> : null}
     <label className="flex items-center gap-2">Try a course start
     <TextInput type="date" className="!w-auto !py-1" value={current} onChange={(e) => onStart(e.target.value)} data-testid="library-preview-start" /></label></div>}>
     <div className="space-y-3" data-testid="library-preview">

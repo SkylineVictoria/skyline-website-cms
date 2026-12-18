@@ -8,6 +8,7 @@ import UsiCheckRows from "@/components/shared/application-form/UsiCheckRows";
 import UsiNameFields, { UsiRegistryName } from "@/components/shared/application-form/UsiNameFields";
 import CorrectStudentName from "@/components/students/CorrectStudentName";
 import { sameUsiName, usiDraftName, usiDraftProblem, usiNameDraft, usiNameMatchNote, usiNameMatchPendingNote, usiNameMatchUndoneNote, usiNameText, type UsiNameDraft } from "@/lib/usiCheck";
+import DatePicker from "@/components/ui/DatePicker";
 
 type Tone = "ok" | "warn" | "bad" | "info";
 const TONE: Record<Tone, string> = {
@@ -251,7 +252,8 @@ export default function UsiPanel({ applicationId, usi, onUsi, beforeCall, readOn
         {f.label}{required ? <span className="text-primary-600"> *</span> : null}
         {f.kind === "select"
           ? <SearchableSelect id={id} className={`${INPUT} mt-1`} value={value} onChange={(e) => set(e.target.value)}><option value="">Choose…</option>{f.options?.map((o) => <option key={o} value={o}>{o}</option>)}</SearchableSelect>
-          : <input id={id} type={f.kind === "date" ? "date" : "text"} autoComplete="off" className={`${INPUT} mt-1`} value={value} onChange={(e) => set(f.upper ? e.target.value.toUpperCase() : e.target.value)} />}
+          : f.kind === "date" ? <DatePicker id={id} type="date" className={`${INPUT} mt-1 text-left`} value={value} clearable={!required} onChange={(e) => set(e.target.value)} />
+          : <input id={id} type="text" autoComplete="off" className={`${INPUT} mt-1`} value={value} onChange={(e) => set(f.upper ? e.target.value.toUpperCase() : e.target.value)} />}
         {f.help ? <span className="mt-0.5 block font-normal text-foreground-500">{f.help}</span> : null}
         {docErrors[f.key] ? <span role="alert" className="mt-0.5 block font-normal text-red-700">{docErrors[f.key]}</span> : null}
       </label>

@@ -12,7 +12,6 @@ import WizardShell, { WIZARD_PRIMARY_CLASS, WizardBackButton, WizardNotice } fro
 import WizardStepper from "@/components/shared/wizard/WizardStepper";
 import { STAFF_WIZARD_STEPS, type WizardExtractionState } from "@/pages/agency/lib/wizardConfig";
 import type { StaffDocument } from "@/lib/staffApi";
-import SignaturePad from "@/components/signing/SignaturePad";
 import EmailCodeGate from "./components/EmailCodeGate";
 import BulkDocumentUpload from "@/pages/agency/components/BulkDocumentUpload";
 import { guessDocumentType } from "@/pages/agency/lib/bulkDocuments";
@@ -27,6 +26,8 @@ import {
   SUPER_CHOICE, SUPER_CHOICE_LABEL, TAX_RESIDENCY, TAX_RESIDENCY_LABEL, normalizeStaffField, staffDateOfBirthRange, staffFieldProblem, staffProblems, superFundNeeded,
   type StaffDetails, type StaffField, type StaffTextField,
 } from "../../../supabase/functions/_shared/validation/staff-onboarding";
+import DatePicker from "@/components/ui/DatePicker";
+import SignatureInput from "@/components/signing/SignatureInput";
 
 /**
  * /staff/onboard#t=<token>: a new staff member's onboarding wizard, opened from the emailed link. No login; the link is the
@@ -393,7 +394,7 @@ function Wizard({ view, token, onChange, onError }: Props) {
 
   const submit = async () => {
     setSubmitError("");
-    if (signsOffer && (!signName.trim() || !signImage || !signAgreed)) { setSubmitError("Type your full name, draw your signature and tick the box to sign the offer."); return; }
+    if (signsOffer && (!signName.trim() || !signImage || !signAgreed)) { setSubmitError("Type your full name, type or draw your signature and tick the box to sign the offer."); return; }
     if (!(await flush())) return;
     setSubmitting(true);
     try {
@@ -525,7 +526,7 @@ function Wizard({ view, token, onChange, onError }: Props) {
     return (
       <div key={doc.id}>
         <WizardLabel htmlFor={`staff-expiry-${doc.id}`} required={required}>{`${STAFF_DOC_LABEL[category]} expiry date`}</WizardLabel>
-        <input id={`staff-expiry-${doc.id}`} type="date" min={todayIso()} defaultValue={doc.expiryDate ?? ""} key={doc.expiryDate ?? "none"} aria-invalid={Boolean(expiryError[category])}
+        <DatePicker id={`staff-expiry-${doc.id}`} type="date" min={todayIso()} defaultValue={doc.expiryDate ?? ""} key={doc.expiryDate ?? "none"} aria-invalid={Boolean(expiryError[category])}
           className={WIZARD_INPUT} data-testid={`staff-expiry-${category.toLowerCase().replace(/\s+/g, "-")}`} onChange={(e) => void setDocumentExpiry(doc, e.target.value)} />
         {sourced ? <SourceNote field={`expiry:${category}` as PrefillField} value={doc.expiryDate ?? ""} documents={documents} onUse={(suggestion) => void setDocumentExpiry(doc, suggestion)} />
           : !doc.expiryDate && required ? <p className="mt-1.5 rounded-md border border-amber-200 bg-amber-50 px-2.5 py-1.5 text-xs text-amber-900" role="status" data-source="unread">We do not read this date automatically. Type the date shown on the document.</p> : null}
@@ -826,8 +827,8 @@ function Wizard({ view, token, onChange, onError }: Props) {
             </label>
             <div className="mt-3 text-sm" data-testid="staff-sign-pad">
               <span className="mb-1 block font-medium text-foreground-800">Your signature</span>
-              <SignaturePad onChange={setSignImage} />
-              <span className="mt-1 block text-xs text-foreground-600">Draw it with your finger, a pen or the mouse. It is printed on your signed offer letter with today&apos;s date.</span>
+              <SignatureInput name={signName} testId="staff-signature" onChange={(v) => setSignImage(v?.png ?? null)} />
+              <span className="mt-1 block text-xs text-foreground-600">Type your name or draw it with your finger, a pen or the mouse. It is printed on your signed offer letter with today&apos;s date.</span>
             </div>
             <label className="mt-3 flex cursor-pointer items-start gap-2.5 text-sm text-foreground-800">
               <input type="checkbox" checked={signAgreed} onChange={(e) => setSignAgreed(e.target.checked)} className="mt-0.5 h-4 w-4" data-testid="staff-sign-agree" />

@@ -5176,7 +5176,7 @@ test("Offer signatures (2026-11-24): CEO signature and date under the closing li
   const onboarding = read("supabase/functions/staff-onboarding/core.ts");
   assert.ok(onboarding.includes("const image = drawnSignature(req.fields.signature);") && onboarding.includes("offerSha256: file.sha256, image });"));
   assert.ok(read("supabase/functions/_shared/offer-pdf.ts").includes('label: "Employee signature"'));
-  assert.ok(read("src/pages/staff/StaffOnboardingPage.tsx").includes("<SignaturePad onChange={setSignImage} />"));
+  assert.ok(read("src/pages/staff/StaffOnboardingPage.tsx").includes('<SignatureInput name={signName} testId="staff-signature" onChange={(v) => setSignImage(v?.png ?? null)} />')); // SIGN-DRAW-OR-TYPE 2026-12-18: typed or drawn
   assert.ok(read("src/pages/staff/components/OfferPanel.tsx").includes("api.sign(name.trim(), signature)"));
   assert.ok(read("supabase/migrations/20261125003517_offer_signatory_ceo.sql").includes("('hrms.offer_signatory_name', 'Hardik Amin')"));
   // The signed copy also goes to the admin who sent the offer and to the signatory (owner: "Admin and hardik all").

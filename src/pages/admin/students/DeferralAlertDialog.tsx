@@ -8,6 +8,7 @@ import { institutionToday } from "@/lib/timeZone";
 import { Modal } from "@/pages/admin/components/ui";
 import { extendDeferral, rejectReturnRequest, type DeferralAlert } from "@/pages/admin/lib/deferralAlerts";
 import { deferralReturnOptions, returnOptionLabel, type ReturnOption } from "@/lib/qualification";
+import SearchableSelect from "@/components/ui/SearchableSelect";
 
 const fmt = (d: string | null | undefined) => d ? new Date(`${d.slice(0, 10)}T00:00:00Z`).toLocaleDateString("en-AU", { day: "numeric", month: "short", year: "numeric", timeZone: "UTC" }) : "—";
 const input = "mt-1 w-full rounded-lg border border-background-300 bg-white px-3 py-2 text-sm";
@@ -43,9 +44,9 @@ export default function DeferralAlertDialog({ alert, onResume, onClose, onDone }
         : <p className="rounded-lg border border-amber-200 bg-amber-50 p-2 text-amber-900"><i className="ri-alarm-warning-line mr-1" aria-hidden="true" />The {alert.kind} period ended on {fmt(alert.expectedReturn)}: resume the student or extend it.</p>}
       {error ? <p role="alert" className="rounded-md bg-red-50 p-2 text-red-700">{error}</p> : null}
       {mode === "extend" ? <div className="space-y-2 rounded-lg border border-background-200 p-3">
-        <label className="block font-medium">Back on (a unit's start)<select className={input} value={until} disabled={!options?.length} onChange={(e) => setUntil(e.target.value)} data-testid="deferral-extend-until">
+        <label className="block font-medium">Back on (a unit's start)<SearchableSelect className={input} value={until} disabled={!options?.length} onChange={(e) => setUntil(e.target.value)} data-testid="deferral-extend-until">
           <option value="">{options === null ? "Loading…" : options.length ? "Choose the unit to come back to" : "No unit starts after today"}</option>
-          {(options ?? []).map((o) => <option key={o.date} value={o.date}>{returnOptionLabel(o)}</option>)}</select></label>
+          {(options ?? []).map((o) => <option key={o.date} value={o.date}>{returnOptionLabel(o)}</option>)}</SearchableSelect></label>
         <p className="text-xs text-foreground-600">A student comes back at the start of a unit, not in the middle of one (same rule as a deferral request).</p>
         <label className="block font-medium">Note (optional)<input className={input} value={note} onChange={(e) => setNote(e.target.value)} placeholder="e.g. medical certificate received" /></label>
         {/* // rule-policy: technical deferral-return-alerts 2026-12-04 owner (DEFERRAL-RETURN-ALERTS): alerts, early-return requests and CoE week exceptions shown to staff; no configurable value. */}

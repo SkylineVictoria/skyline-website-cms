@@ -23,6 +23,8 @@ import {
 } from "@/lib/induction";
 import { CAMPUS_MESSAGE, DONE_MESSAGE, WAITING_MESSAGE, type SessionPass } from "@/lib/inductionSession";
 import { OSHC_COVER_TYPES, OSHC_FIELD_LABELS, OSHC_READ_KEYS, normaliseCoverType, oshcProblems, type OshcValues } from "@/lib/inductionOshc";
+import SearchableSelect from "@/components/ui/SearchableSelect";
+import DatePicker from "@/components/ui/DatePicker";
 
 const INPUT = "mt-0.5 w-full rounded-md border border-background-300 bg-background-50 px-2 py-1.5 text-sm text-foreground-900 outline-none focus:border-primary-400 focus:ring-2 focus:ring-primary-100";
 // rule-policy: technical induction-oshc 2026-12-09 owner (INDUCTION-OSHC): the certificate and photo limits (the application document limit; the database refuses larger files too).
@@ -277,9 +279,11 @@ export default function InductionDialog({ applicationId, onClose, onDone, sessio
               {unreadFields.map((key) => <label key={key} className="block text-xs">
                 <span className="text-foreground-500">{OSHC_FIELD_LABELS[key]}{key === "start" || key === "coverType" ? "" : " *"}</span>
                 {key === "coverType"
-                  ? <select className={INPUT} value={oshc.coverType} onChange={(e) => setOshc({ ...oshc, coverType: e.target.value })} data-testid="oshc-coverType">
-                      <option value="">Choose</option>{OSHC_COVER_TYPES.map((t) => <option key={t} value={t}>{t}</option>)}</select>
-                  : <input className={INPUT} type={key === "start" || key === "expiry" ? "date" : "text"} maxLength={key === "policyNumber" ? 60 : 120} value={oshc[key]}
+                  ? <SearchableSelect className={INPUT} value={oshc.coverType} onChange={(e) => setOshc({ ...oshc, coverType: e.target.value })} data-testid="oshc-coverType">
+                      <option value="">Choose</option>{OSHC_COVER_TYPES.map((t) => <option key={t} value={t}>{t}</option>)}</SearchableSelect>
+                  : key === "start" || key === "expiry" ? <DatePicker className={`${INPUT} text-left`} type="date" value={oshc[key]} clearable={key === "start"}
+                      onChange={(e) => setOshc({ ...oshc, [key]: e.target.value })} data-testid={`oshc-${key}`} />
+                  : <input className={INPUT} type="text" maxLength={key === "policyNumber" ? 60 : 120} value={oshc[key]}
                       onChange={(e) => setOshc({ ...oshc, [key]: e.target.value })} data-testid={`oshc-${key}`} />}
               </label>)}
             </div>

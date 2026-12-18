@@ -27,6 +27,7 @@ import { sendCc, useCcDefault } from "@/lib/ccAgent";
 import { saveOfferSigningLayout } from "@/lib/offerSigningLayout";
 import { issueOfferLetter, offerLetterRecipient, type OfferRecipient } from "@/pages/agency/lib/portalApplications";
 import SearchableSelect from "@/components/ui/SearchableSelect";
+import DatePicker from "@/components/ui/DatePicker";
 
 /** The fee variables of the Fees section, in the letter's order (all from the course's fees in LMS; the total is LMS's too). */
 const FEE_ORDER = ["fees.application", "fees.enrolment", "fees.registration", "fees.material", "fees.oshc", "fees.tuition", "fees.deposit"] as const;
@@ -350,7 +351,7 @@ export default function OfferLetterDrawer({ application, onClose, onSent, review
               {template && registry && values && orientationKeys.length ? (
                 <div data-testid="offer-orientation-field">
                   <label htmlFor="offer-orientation" className={`${FORM_LABEL} mb-1 block`}>Orientation date <span className="text-red-600" aria-hidden="true">*</span></label>
-                  <input id="offer-orientation" type="date" value={orientationIso} min={institutionToday()} max={dayBefore(firstStart)} data-testid="offer-orientation"
+                  <DatePicker id="offer-orientation" type="date" value={orientationIso} min={institutionToday()} max={dayBefore(firstStart)} data-testid="offer-orientation"
                     aria-invalid={Boolean(orientationShownError)} aria-describedby="offer-orientation-help"
                     onChange={(e) => { setOrientation(e.target.value); setOrientationServerError(""); }}
                     className={`${INPUT} ${orientationShownError ? "border-red-400 focus:border-red-500 focus:ring-red-300/40" : ""}`} />
@@ -416,11 +417,11 @@ export default function OfferLetterDrawer({ application, onClose, onSent, review
                             if (!pc || pc.options.length < 2) return null;
                             const sideText = pc.side === "coe" ? "CoE" : pc.side === "voe" ? "VoE" : "this";
                             return <label className="flex w-full flex-wrap items-center gap-2 text-xs text-foreground-700" data-testid="offer-plan-choice">Payment plan ({pc.options.length} match {sideText} students)
-                              <select value={pc.chosenId ?? ""} disabled={busy === `plan-${pc.applicationCourseId}`} onChange={(e) => void choosePlan(pc.applicationCourseId, e.target.value)} data-testid={`offer-plan-select-${n}`}
+                              <SearchableSelect value={pc.chosenId ?? ""} disabled={busy === `plan-${pc.applicationCourseId}`} onChange={(e) => void choosePlan(pc.applicationCourseId, e.target.value)} data-testid={`offer-plan-select-${n}`}
                                 className={`rounded-lg border bg-background-50 px-2 py-1 text-sm ${pc.planId ? "border-background-300" : "border-amber-400"}`}>
                                 <option value="">Choose the plan…</option>
                                 {pc.options.map((o) => <option key={o.id} value={o.id}>{o.name} v{o.version} ({o.studyLoad === "both" ? "CoE and VoE" : o.studyLoad === "coe" ? "CoE" : "VoE"}{o.instalments ? `, ${o.instalments} instalments` : ""})</option>)}
-                              </select></label>;
+                              </SearchableSelect></label>;
                           })()}
                         </li>
                       );

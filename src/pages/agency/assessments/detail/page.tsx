@@ -21,6 +21,7 @@ import PdfWizard, { type CarryLocks } from "./PdfWizard";
 import type { AttemptCarry } from "@/lib/assessment/types";
 import { asmStudent, attemptHistory, fmtDate, keepSignature, type AttemptHistory } from "@/lib/assessment/api";
 import type { Attempt, Responses, ValidationError } from "@/lib/assessment/types";
+import DatePicker from "@/components/ui/DatePicker";
 
 interface Opened {
   assignment: { id: string; title: string; description: string; dueAt: string; lateUntil: string | null; status: string; unitCode: string | null; unitName: string | null };
@@ -189,7 +190,7 @@ export default function StudentAssessmentPage({ id: drawerId, onClose, onSwitch 
     : rule?.kind === "student"
     ? <label className="block rounded-xl border border-background-200 bg-background-50 p-3 text-sm text-foreground-700" data-testid="attempt-date-pick">
         <span className="font-semibold text-foreground-900">Your attempt date</span> (printed with your signature)
-        <input type="date" className="mt-1 block w-full rounded-lg border border-background-300 bg-white px-3 py-2 text-base" value={pickedOn} min={rule.min ?? undefined} max={rule.max}
+        <DatePicker type="date" className="mt-1 block w-full rounded-lg border border-background-300 bg-white px-3 py-2 text-base" value={pickedOn} min={rule.min ?? undefined} max={rule.max}
           onChange={(e) => setAttemptOn(e.target.value)} data-testid="attempt-date-input" />
         <span className="mt-1 block text-xs text-foreground-500">{rule.min ? `From ${fmtDay(rule.min)} (when attempt ${rule.attemptNo - 1} was marked) to today.` : "Up to today."}</span>
         {dateProblem ? <span className="mt-1 block text-xs font-semibold text-primary-700" role="alert">{dateProblem}</span> : null}</label>

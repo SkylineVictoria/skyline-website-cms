@@ -7,6 +7,8 @@ import { countries } from "@/data/applicationForms";
 import { AU_STATES } from "../../../supabase/functions/_shared/validation/person";
 import { PhoneInput } from "@/components/feature/applicationInputs";
 import { phoneProblem } from "../../../supabase/functions/_shared/validation/phone";
+import SearchableSelect from "@/components/ui/SearchableSelect";
+import DatePicker from "@/components/ui/DatePicker";
 /** PHONE-COUNTRY (owner, 2026-12-06): the phone answers use the country-wise phone field and are checked before saving. */
 const PHONES: Record<string, { label: string; kind: "any" | "mobile" }> = { mobile: { label: "Mobile", kind: "mobile" }, phone: { label: "Phone", kind: "any" }, ec_phone: { label: "Emergency contact phone", kind: "any" } };
 
@@ -202,11 +204,12 @@ export default function StudentProfilePanel({ studentId, mode = "staff", part = 
       {/* // rule-policy: technical student-profile 2026-11-29 owner (STUDENT-PROFILE): shows the AVETMISS check's result; fixed, no configurable value. */}
       {c.fields && editing?.key === c.key ? <form className="space-y-3" onSubmit={(e) => { e.preventDefault(); void save(); }} data-testid={`profile-edit-${c.key}`}>
         <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">{c.fields.filter(([k]) => EDITABLE.has(k)).map(([k, label]) => <label key={k} className="block text-xs font-semibold text-foreground-700">{label}
-          {CHOICES[k] ? <select value={editing.values[k] ?? ""} onChange={(e) => change(k, e.target.value)} className={INPUT}>
-            <option value="">Choose…</option>{(CHOICES[k].includes(editing.values[k] ?? "") || !editing.values[k] ? CHOICES[k] : [editing.values[k], ...CHOICES[k]]).map((o) => <option key={o} value={o}>{o}</option>)}</select>
+          {CHOICES[k] ? <SearchableSelect value={editing.values[k] ?? ""} onChange={(e) => change(k, e.target.value)} className={INPUT}>
+            <option value="">Choose…</option>{(CHOICES[k].includes(editing.values[k] ?? "") || !editing.values[k] ? CHOICES[k] : [editing.values[k], ...CHOICES[k]]).map((o) => <option key={o} value={o}>{o}</option>)}</SearchableSelect>
             // rule-policy: technical student-profile-edit 2026-11-29 owner (STUDENT-PROFILE-EDIT): input type per answer; fixed, no configurable value.
             : PHONES[k] ? <PhoneInput id={`profile-${k}`} name={k} kind={PHONES[k].kind} value={editing.values[k] ?? ""} onChange={(v) => change(k, v)} />
-            : <input type={k === "dob" ? "date" : /email/.test(k) ? "email" : /mobile|phone/.test(k) ? "tel" : "text"} maxLength={200} value={editing.values[k] ?? ""} onChange={(e) => change(k, e.target.value)} className={INPUT} />}
+            : k === "dob" ? <DatePicker type="date" value={editing.values[k] ?? ""} onChange={(e) => change(k, e.target.value)} className={`${INPUT} text-left`} />
+            : <input type={/email/.test(k) ? "email" : /mobile|phone/.test(k) ? "tel" : "text"} maxLength={200} value={editing.values[k] ?? ""} onChange={(e) => change(k, e.target.value)} className={INPUT} />}
         </label>)}</div>
         {saveError ? <p role="alert" className="rounded-md border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-700">{saveError}</p> : null}
         <div className="flex gap-2"><button type="submit" disabled={saving} className="rounded-md bg-primary-600 px-3 py-1.5 text-xs font-semibold text-white hover:bg-primary-700 disabled:opacity-60">{saving ? "Saving…" : "Save"}</button>

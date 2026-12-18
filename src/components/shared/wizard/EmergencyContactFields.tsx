@@ -7,6 +7,7 @@ import { FieldError, WIZARD_INPUT, WizardLabel, WizardTextField } from "@/compon
 // rule-policy: technical relationship-list 2026-12-08 owner (RELATIONSHIP-LIST): the emergency contact's relationship is picked from a list, Other typed; wording only, no configurable value.
 const RELATIONSHIPS = ["Father", "Mother", "Parent", "Guardian", "Spouse / partner", "Brother", "Sister", "Relative", "Friend"];
 import { EMERGENCY_NAME_MAX, EMERGENCY_RELATIONSHIP_MAX, type EmergencyContactProblems } from "../../../../supabase/functions/_shared/validation/person";
+import SearchableSelect from "@/components/ui/SearchableSelect";
 
 /**
  * Emergency contact: full name, phone (the shared country-code field, +61 first) and relationship. The phone keeps its value
@@ -42,7 +43,7 @@ export default function EmergencyContactFields({ idPrefix, names, values, errors
       <div>
         {/* // rule-policy: technical relationship-list 2026-12-08 owner (RELATIONSHIP-LIST): the emergency contact's relationship is picked from a list, Other typed; wording only, no configurable value. */}
         <WizardLabel htmlFor={`${idPrefix}${names.relationship}-pick`}>{`Relationship to ${who}`}</WizardLabel>
-        <select id={`${idPrefix}${names.relationship}-pick`} name={showOther ? undefined : names.relationship} value={showOther ? "__other" : values.relationship}
+        <SearchableSelect id={`${idPrefix}${names.relationship}-pick`} name={showOther ? undefined : names.relationship} value={showOther ? "__other" : values.relationship}
           aria-invalid={Boolean(errors.relationship) && !showOther} className={WIZARD_INPUT} data-testid={testIdPrefix ? `${testIdPrefix}${names.relationship}` : undefined}
           onChange={(e) => {
             if (e.target.value === "__other") { setOther(true); if (known) onChange("relationship", ""); return; }
@@ -51,7 +52,7 @@ export default function EmergencyContactFields({ idPrefix, names, values, errors
           <option value="">Select</option>
           {RELATIONSHIPS.map((r) => <option key={r} value={r}>{r}</option>)}
           <option value="__other">Other</option>
-        </select>
+        </SearchableSelect>
         {/* // rule-policy: technical relationship-list 2026-12-08 owner (RELATIONSHIP-LIST): the box for Other; wording only, no configurable value. */}
         {showOther ? <div className="mt-2"><WizardTextField id={`${idPrefix}${names.relationship}`} name={names.relationship} label="Other relationship" value={values.relationship}
           error={errors.relationship} placeholder="e.g. Uncle" maxLength={EMERGENCY_RELATIONSHIP_MAX} onChange={(value) => onChange("relationship", value)} /></div>

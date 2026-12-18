@@ -6,6 +6,7 @@ import { useEffect, useState } from "react";
 import { ConfirmDialog } from "@/pages/admin/components/ui";
 import { supabase } from "@/pages/admin/lib/supabase";
 import { setStudentStatus } from "@/pages/admin/lib/businessData";
+import SearchableSelect from "@/components/ui/SearchableSelect";
 
 export default function StudentStatusPick({ studentId, name, onDone, onError }: {
   studentId: string; name: string; onDone: (message: string) => void; onError: (message: string) => void;
@@ -31,12 +32,12 @@ export default function StudentStatusPick({ studentId, name, onDone, onError }: 
 
   if (!status) return null;
   return <>
-    <select aria-label="Student status" value={status} disabled={busy}
+    <SearchableSelect aria-label="Student status" value={status} disabled={busy}
       onChange={(e) => { const v = e.target.value as "Active" | "Inactive"; if (v === status) return; if (v === "Inactive") setAsk(true); else void save("Active"); }}
       data-testid="student-detail-status"
       className={`cursor-pointer rounded-full border px-3 py-1.5 text-sm font-semibold ${status === "Active" ? "border-accent-300 bg-accent-50 text-accent-900" : "border-background-300 bg-background-100 text-foreground-700"}`}>
       <option value="Active">Active</option><option value="Inactive">Inactive</option>
-    </select>
+    </SearchableSelect>
     <ConfirmDialog open={ask} title={`Make ${name} inactive?`}
       message="All their applications will be locked: nothing can be edited, uploaded, submitted or have its status changed. Their statuses are kept, and making the student active again unlocks everything."
       confirmLabel={busy ? "Saving…" : "Make inactive"} onConfirm={() => { if (!busy) void save("Inactive"); }} onCancel={() => { if (!busy) setAsk(false); }} />

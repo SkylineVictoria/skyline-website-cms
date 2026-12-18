@@ -19,6 +19,7 @@ import AvailabilityTimeline from "@/pages/admin/lms/resources/AvailabilityTimeli
 import TrainerDayHours from "@/pages/admin/lms/resources/TrainerDayHours";
 import { SuggestedTag } from "@/pages/admin/lib/courseTrainersUi";
 import { activeTrainers } from "@/pages/admin/lib/courseStaffChoice";
+import SearchableSelect from "@/components/ui/SearchableSelect";
 
 type TB = { id: string; name: string; course: string; classes: number };
 
@@ -127,11 +128,11 @@ export default function CourseTrainersDrawer({ courseId, onClose, onChanged }: {
                   {c.isMain ? <i className="ri-star-fill text-amber-500" aria-label="Main trainer" /> : null}{c.code}
                   <button type="button" disabled={!!busy} onClick={() => void setOther(p.id, c.courseId, "removed")} aria-label={`Take ${p.name} off ${c.code}`} title={`Take off ${c.code}`}
                     className="rounded-full text-foreground-500 hover:text-red-700 disabled:opacity-40"><i className="ri-close-line" aria-hidden="true" /></button></span>)}
-              {free.length ? <select value="" disabled={!!busy} onChange={(e) => { if (e.target.value) void setOther(p.id, e.target.value, "confirmed"); }} aria-label={`Add a course for ${p.name}`}
+              {free.length ? <SearchableSelect value="" disabled={!!busy} onChange={(e) => { if (e.target.value) void setOther(p.id, e.target.value, "confirmed"); }} aria-label={`Add a course for ${p.name}`}
                 className="rounded-full border border-dashed border-primary-300 bg-white px-2 py-0.5 text-xs font-semibold text-primary-700">
                 <option value="">+ Add a course</option>
                 {free.map((c) => <option key={c.id} value={c.id}>{c.code} · {c.name}</option>)}
-              </select> : null}
+              </SearchableSelect> : null}
             </span>;
           })()}
           <span className="basis-full pl-7 text-xs" data-testid="course-trainers-drawer-batches">{batchesOf === null ? <span className="text-foreground-400">Loading batches…</span>

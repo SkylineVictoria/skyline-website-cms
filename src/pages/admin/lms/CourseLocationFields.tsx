@@ -5,6 +5,7 @@
 import { useEffect, useState } from "react";
 import { rtoFlow, type LocationRooms } from "@/pages/admin/lib/rto";
 import { courseLocationsList, courseLocationsSet, forgetCourseLocations, type CourseLocations, type UseFor } from "@/pages/admin/lib/courseLocations";
+import SearchableSelect from "@/components/ui/SearchableSelect";
 
 const field = "mt-1 block w-full rounded-lg border border-background-300 bg-white px-3 py-2 text-sm font-normal";
 
@@ -32,11 +33,11 @@ export default function CourseLocationFields({ courseId, disabled = false }: { c
   const picker = (u: UseFor, label: string, hint: string) => {
     const same = locations.filter((l) => l.kind === u), other = locations.filter((l) => l.kind !== u);
     return <label className="text-sm font-semibold text-foreground-800">{label}
-      <select className={field} value={main(u)} disabled={disabled || !!busy || !data} onChange={(e) => void save(u, e.target.value)} data-testid={`setup-location-${u}`}>
+      <SearchableSelect className={field} value={main(u)} disabled={disabled || !!busy || !data} onChange={(e) => void save(u, e.target.value)} data-testid={`setup-location-${u}`}>
         <option value="">{data ? "Pick a location" : "Loading…"}</option>
         {same.length ? <optgroup label={u === "theory" ? "Theory locations" : "Practical locations"}>{same.map((l) => <option key={l.id!} value={l.id!}>{l.name}</option>)}</optgroup> : null}
         {other.length ? <optgroup label="Other locations">{other.map((l) => <option key={l.id!} value={l.id!}>{l.name} ({l.kind})</option>)}</optgroup> : null}
-      </select>
+      </SearchableSelect>
       <span className="mt-1 block text-xs font-normal text-foreground-500">{busy === u ? "Saving…" : hint}</span></label>;
   };
   return <div className="space-y-2" data-testid="setup-locations">

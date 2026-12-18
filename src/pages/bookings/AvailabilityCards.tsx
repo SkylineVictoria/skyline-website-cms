@@ -2,6 +2,7 @@
 import type { ReactNode } from "react";
 import { Button, Card } from "@/pages/admin/components/ui";
 import { WEEKDAYS, type AvailabilityRow, type TimeOffRow } from "@/lib/bookingApi";
+import DatePicker from "@/components/ui/DatePicker";
 
 const INPUT = "rounded-md border border-background-300 bg-background-50 px-2 py-1.5 text-sm disabled:opacity-70";
 
@@ -27,9 +28,9 @@ export function HoursCard({ rows, onChange, title, intro, emptyLabel, extra, rea
               <div className="min-w-0 flex-1 space-y-2">
                 {mine.length === 0 ? <p className="pt-2 text-sm text-foreground-500">{emptyLabel}</p> : mine.map(({ r, index }) => (
                   <div key={index} className="flex items-center gap-2">
-                    <input type="time" aria-label={`${label} from`} value={r.start} disabled={readOnly} onChange={(e) => patch(index, { start: e.target.value })} className={INPUT} />
+                    <DatePicker type="time" aria-label={`${label} from`} value={r.start} disabled={readOnly} onChange={(e) => patch(index, { start: e.target.value })} className={INPUT} />
                     <span className="text-sm text-foreground-600">to</span>
-                    <input type="time" aria-label={`${label} to`} value={r.end} disabled={readOnly} onChange={(e) => patch(index, { end: e.target.value })} className={INPUT} />
+                    <DatePicker type="time" aria-label={`${label} to`} value={r.end} disabled={readOnly} onChange={(e) => patch(index, { end: e.target.value })} className={INPUT} />
                     {readOnly ? null : <Button size="sm" variant="ghost" aria-label={`Remove ${label} hours`} onClick={() => onChange(rows.filter((_, i) => i !== index))}><i className="ri-close-line" aria-hidden="true" /></Button>}
                   </div>
                 ))}
@@ -56,9 +57,9 @@ export function TimeOffCard({ rows, onChange, intro, notePlaceholder, readOnly }
       </div>
       {rows.length === 0 ? <p className="mt-3 text-sm text-foreground-500">None.</p> : rows.map((o, index) => (
         <div key={index} className="mt-3 flex flex-wrap items-center gap-2">
-          <input type="date" aria-label="First day" value={o.start} disabled={readOnly} onChange={(e) => patch(index, { start: e.target.value, end: o.end && o.end >= e.target.value ? o.end : e.target.value })} className={INPUT} />
+          <DatePicker type="date" aria-label="First day" value={o.start} disabled={readOnly} onChange={(e) => patch(index, { start: e.target.value, end: o.end && o.end >= e.target.value ? o.end : e.target.value })} className={INPUT} />
           <span className="text-sm text-foreground-600">to</span>
-          <input type="date" aria-label="Last day" value={o.end} min={o.start} disabled={readOnly} onChange={(e) => patch(index, { end: e.target.value })} className={INPUT} />
+          <DatePicker type="date" aria-label="Last day" value={o.end} min={o.start} disabled={readOnly} onChange={(e) => patch(index, { end: e.target.value })} className={INPUT} />
           <input type="text" aria-label="Note" placeholder={notePlaceholder} maxLength={200} value={o.note} disabled={readOnly} onChange={(e) => patch(index, { note: e.target.value })} className={`min-w-[10rem] flex-1 ${INPUT}`} />
           {readOnly ? null : <Button size="sm" variant="ghost" aria-label="Remove time off" onClick={() => onChange(rows.filter((_, i) => i !== index))}><i className="ri-close-line" aria-hidden="true" /></Button>}
         </div>

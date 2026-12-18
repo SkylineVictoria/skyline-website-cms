@@ -2,6 +2,7 @@ import { useState } from 'react';
 import SearchableSelect from '@/components/ui/SearchableSelect';
 import { ConnectionStatus, Empty, type IntegrationState } from './shared';
 import { date, inputClass } from './state';
+import DatePicker from "@/components/ui/DatePicker";
 
 export default function LogsPage({ state, connectorId }: { state: IntegrationState; connectorId?: string }) {
   const [connector, setConnector] = useState('');
@@ -28,8 +29,8 @@ export default function LogsPage({ state, connectorId }: { state: IntegrationSta
           </SearchableSelect>
         </label>
         <label>Correlation ID<input className={inputClass} value={correlation} onChange={event => setCorrelation(event.target.value)} /></label>
-        <label>From (UTC)<input className={inputClass} type="date" value={since} onChange={event => setSince(event.target.value)} /></label>
-        <label>Through (UTC)<input className={inputClass} type="date" value={until} onChange={event => setUntil(event.target.value)} /></label>
+        <label>From (UTC)<DatePicker className={inputClass} type="date" value={since} onChange={event => setSince(event.target.value)} /></label>
+        <label>Through (UTC)<DatePicker className={inputClass} type="date" value={until} onChange={event => setUntil(event.target.value)} /></label>
       </div>
       <p className="text-xs text-foreground-600">Filtering the latest 100 operational entries. Logs display event codes.</p>
       {rows.length ? <ul className="divide-y divide-background-200 rounded-md border border-background-200">

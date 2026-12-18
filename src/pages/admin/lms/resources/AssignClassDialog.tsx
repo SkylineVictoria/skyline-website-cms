@@ -8,6 +8,7 @@ import { Button, Modal } from "@/pages/admin/components/ui";
 import LoadingState from "@/components/ui/LoadingState";
 import { supabase } from "@/pages/admin/lib/supabase";
 import { KIND_STYLE, clock, dayName, fmtH, classHours, type WeekClass } from "./kit";
+import DatePicker from "@/components/ui/DatePicker";
 
 const field = "mt-1 w-full rounded-lg border border-background-300 bg-white px-2 py-1.5 text-sm";
 
@@ -77,7 +78,7 @@ export default function AssignClassDialog({ staffId, name, date: firstDate, cour
     <div className="space-y-3 text-sm" data-testid="assign-class">
       {error ? <p role="alert" className="rounded-md border border-red-200 bg-red-50 px-3 py-2 text-red-700">{error}</p> : null}
       {!takeOff ? <>
-        <label className="block text-xs font-semibold text-foreground-700">Day<input type="date" className={field} value={date} onChange={(e) => e.target.value && setDate(e.target.value)} /></label>
+        <label className="block text-xs font-semibold text-foreground-700">Day<DatePicker type="date" className={field} value={date} onChange={(e) => e.target.value && setDate(e.target.value)} /></label>
         {!courseCodes.length ? <p className="rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-xs text-amber-950">{name} has no courses yet: pick the courses they teach first (Courses column).</p>
           : list === null ? <LoadingState variant="list" rows={3} label="Loading classes" />
           : !offered.length ? <p className="rounded-lg border border-dashed border-background-300 px-3 py-4 text-center text-xs text-foreground-600">No class of {courseCodes.join(", ")} on {dayName(date)} to give {name}.{elsewhere ? ` ${elsewhere} class${elsewhere === 1 ? " is" : "es are"} of other courses (${name} does not teach them).` : ""}</p>

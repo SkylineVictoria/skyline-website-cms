@@ -7,6 +7,7 @@ import { shortDate } from "@/pages/admin/lib/rto";
 import { VIC_DATES_SOURCE } from "@/pages/admin/lib/schoolTerms";
 import { ALERT_MONTHS, LOCK_MONTHS, MAX_YEARS, cyclesUntil, maxCyclesFor, planTill, type CyclePlan } from "@/pages/admin/lib/masterCycles";
 import VicBreaksReview from "./VicBreaksReview";
+import DatePicker from "@/components/ui/DatePicker";
 
 const DAY = 86400000;
 const addDays = (iso: string, days: number) => new Date(Date.parse(iso + "T00:00:00Z") + days * DAY).toISOString().slice(0, 10);
@@ -40,7 +41,7 @@ export default function MasterCyclesPanel({ cycles, onCycles, start, cycleEnd, p
       {by === "cycles"
         ? <input type="number" aria-label="Qualification cycles" min={1} max={maxCycles} step={1} className={field + " w-20 text-right"} value={cycles} disabled={!ready}
           onChange={e => { const n = Math.round(Number(e.target.value)); if (n >= 1) onCycles(Math.min(n, maxCycles)); }} />
-        : <input type="date" aria-label="Calendar till" className={field} value={wanted} disabled={!ready} min={cycleEnd ?? undefined} max={latest}
+        : <DatePicker type="date" aria-label="Calendar till" className={field} value={wanted} disabled={!ready} min={cycleEnd ?? undefined} max={latest}
           onChange={e => { setWanted(e.target.value); if (e.target.value && start) onCycles(Math.min(cyclesUntil(start, e.target.value, cycleDays), maxCycles)); }} />}
       <span className="text-sm text-foreground-800">
         {!start ? <span className="text-foreground-500">Pick the start date first.</span>

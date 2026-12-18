@@ -11,6 +11,7 @@ import { useDataChanged } from "@/lib/liveData";
 import { field, ghostBtn, label, primaryBtn } from "@/pages/admin/lms/resources/kit";
 import AxcelerateRecordImport from "@/components/axcelerate/AxcelerateRecordImport";
 import { axcelerateCatalogue } from "@/lib/axcelerateImport";
+import SearchableSelect from "@/components/ui/SearchableSelect";
 
 export type ResourceKind = "rooms" | "trainers";
 type Course = { id: string; code: string; name: string };
@@ -328,10 +329,10 @@ function RoomEditor({ row, data, suggested, onChange }: { row: RoomRow; data: Pe
         <input className={field} value={row.name} onChange={(e) => set({ name: e.target.value })} maxLength={120} /></label>
       <label className={label}>Location <span className="text-red-600">*</span>
         <span className="relative block"><i className="ri-map-pin-line pointer-events-none absolute left-3 top-1/2 mt-0.5 -translate-y-1/2 text-foreground-400" aria-hidden="true" />
-          <select className={`${field} pl-9 ${row.locationId ? "" : "border-amber-300 text-foreground-500"}`} value={row.locationId} onChange={(e) => set({ locationId: e.target.value })} data-testid="ax-room-location">
+          <SearchableSelect className={`${field} pl-9 ${row.locationId ? "" : "border-amber-300 text-foreground-500"}`} value={row.locationId} onChange={(e) => set({ locationId: e.target.value })} data-testid="ax-room-location">
             <option value="">Choose a location</option>
             {data.locations.map((l) => <option key={l.id} value={l.id}>{l.name}</option>)}
-          </select></span></label>
+          </SearchableSelect></span></label>
       <label className={label}>Seats <span className="text-red-600">*</span>
         <span className="relative block"><input className={`${field} pr-14 ${!row.seats || seatsBad ? "border-amber-300" : ""}`} inputMode="numeric" value={row.seats}
           onChange={(e) => set({ seats: e.target.value.replace(/[^\d]/g, "") })} placeholder="20" data-testid="ax-room-seats" />

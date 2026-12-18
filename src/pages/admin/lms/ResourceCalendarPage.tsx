@@ -35,6 +35,7 @@ import Drawer from "@/components/ui/Drawer";
 import ScheduleApprovalsPage from "@/pages/admin/lms/ScheduleApprovalsPage";
 import { listLeave, type LeaveRequest } from "@/lib/hrmsApi";
 import { listDeferralRequests } from "@/lib/qualification";
+import SearchableSelect from "@/components/ui/SearchableSelect";
 
 type Kind = "coe" | "voe" | "prereq" | "catch_up";
 interface Cls {
@@ -447,7 +448,7 @@ export default function ResourceCalendarPage() {
   const hoursClosed = () => { setPopup(null); setHours({}); setHoursKey((k) => k + 1); void load(); };
   const fsel = (label: string, icon: string, cur: string, set: (v: string) => void, opts: [string, string][]) => <label className={`inline-flex max-w-[15rem] items-center gap-1 rounded-lg border px-2 py-1.5 ${cur ? "border-primary-500 bg-primary-50 text-primary-800" : "border-background-300 bg-white text-foreground-800"}`}>
     <i className={`${icon} ${cur ? "text-primary-600" : "text-foreground-500"}`} aria-hidden="true" />
-    <select aria-label={label} value={cur} onChange={(e) => set(e.target.value)} className="min-w-0 truncate bg-transparent font-semibold outline-none">{opts.map(([v, l]) => <option key={v} value={v}>{l}</option>)}</select></label>;
+    <SearchableSelect aria-label={label} value={cur} onChange={(e) => set(e.target.value)} className="min-w-0 truncate bg-transparent font-semibold outline-none">{opts.map(([v, l]) => <option key={v} value={v}>{l}</option>)}</SearchableSelect></label>;
   const seg = (cur: string, set: (v: never) => void, opts: [string, string][]) => <div className="flex rounded-lg bg-background-200 p-0.5 text-xs font-semibold">
     {opts.map(([v, l]) => <button key={v} type="button" aria-pressed={cur === v} onClick={() => set(v as never)} className={`rounded-md px-2.5 py-1 ${cur === v ? "bg-white text-foreground-950 shadow-sm" : "text-foreground-600"}`}>{l}</button>)}</div>;
   const tile = (v: string | number, label: string, tone = "") => <div className={`rounded-lg border px-3 py-2 ${tone || "border-background-200 bg-white"}`}><p className="text-lg font-bold leading-tight">{v}</p><p className="text-xs opacity-80">{label}</p></div>;
@@ -736,8 +737,8 @@ function SlotDrawer({ list, free, problems, waiting, onClass, onCantRun, onMove,
   const sec = "mb-1 mt-4 flex items-center justify-between gap-2 text-[11px] font-bold uppercase tracking-wide text-foreground-500";
   const addBtn = (m: "batch" | "trainer" | "room", label: string) => <button type="button" onClick={() => openMode(m)} aria-expanded={mode === m} data-testid={`rc-slot-add-${m}`}
     className="rounded-md border border-primary-300 bg-primary-50 px-2 py-0.5 text-[11px] font-bold normal-case tracking-normal text-primary-800 hover:bg-primary-100"><i className="ri-add-line" aria-hidden="true" />{label}</button>;
-  const coursePick = <label className="block text-xs font-semibold text-foreground-600">Course<select value={pc} onChange={(e) => { setPc(e.target.value); setGrp(""); }} className={sel}>
-    <option value="">Pick a course…</option>{courseOpts.map((c) => <option key={c.id} value={c.id}>{c.label}</option>)}</select></label>;
+  const coursePick = <label className="block text-xs font-semibold text-foreground-600">Course<SearchableSelect value={pc} onChange={(e) => { setPc(e.target.value); setGrp(""); }} className={sel}>
+    <option value="">Pick a course…</option>{courseOpts.map((c) => <option key={c.id} value={c.id}>{c.label}</option>)}</SearchableSelect></label>;
   const res = (x: Free["rooms"][number], icon: string, codes: string[] | undefined, extra?: React.ReactNode) => <li key={x.id} title={x.by} className="flex items-start justify-between gap-1 rounded-md border border-background-200 bg-white px-2 py-1 text-xs">
     <span className="min-w-0"><i className={`${icon} mr-1 text-foreground-500`} aria-hidden="true" /><b>{x.name}</b>
       {/* // rule-policy: technical calendar-manage 2026-12-10 owner (CALENDAR-MANAGE): display and the course drawers; no configurable value. */}
@@ -750,10 +751,10 @@ function SlotDrawer({ list, free, problems, waiting, onClass, onCantRun, onMove,
     <div className={sec}><span>Classes at this time</span>{addBtn("batch", "Add batch here")}</div>
     {mode === "batch" ? <div className="mb-2 space-y-2 rounded-xl border-2 border-primary-200 bg-primary-50/40 p-3" data-testid="rc-slot-batch-form">
       <div className="grid gap-2 sm:grid-cols-2">{coursePick}
-        <label className="block text-xs font-semibold text-foreground-600">Intake<select value={grp} onChange={(e) => setGrp(e.target.value)} disabled={!pc} className={sel}>
-          <option value="">{groups === null ? "Loading…" : "Pick an intake…"}</option>{(groups ?? []).filter((g) => g.courseId === pc).map((g) => <option key={g.id} value={g.id}>{g.calendar.toUpperCase()} · {g.name}</option>)}</select></label>
-        <label className="block text-xs font-semibold text-foreground-600">Kind<select value={bType} onChange={(e) => setBType(e.target.value as "regular" | "prerequisite")} className={sel}>
-          <option value="regular">Regular</option><option value="prerequisite">PreReq</option></select></label></div>
+        <label className="block text-xs font-semibold text-foreground-600">Intake<SearchableSelect value={grp} onChange={(e) => setGrp(e.target.value)} disabled={!pc} className={sel}>
+          <option value="">{groups === null ? "Loading…" : "Pick an intake…"}</option>{(groups ?? []).filter((g) => g.courseId === pc).map((g) => <option key={g.id} value={g.id}>{g.calendar.toUpperCase()} · {g.name}</option>)}</SearchableSelect></label>
+        <label className="block text-xs font-semibold text-foreground-600">Kind<SearchableSelect value={bType} onChange={(e) => setBType(e.target.value as "regular" | "prerequisite")} className={sel}>
+          <option value="regular">Regular</option><option value="prerequisite">PreReq</option></SearchableSelect></label></div>
       {pc && groups && !groups.some((g) => g.courseId === pc) ? <p className="text-xs text-amber-800">This course has no intake yet: finish its setup first.</p> : null}
       <div className="flex flex-wrap items-center gap-2">
         <button type="button" disabled={!grp} onClick={() => setDrawer({ kind: "batch", groupId: grp, type: bType })} className={`${btn} bg-primary-600 text-white hover:bg-primary-700`} data-testid="rc-slot-batch-next">Next: plan its week</button>

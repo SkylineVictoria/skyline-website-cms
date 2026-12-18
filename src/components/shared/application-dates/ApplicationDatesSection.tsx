@@ -11,6 +11,8 @@ import {
   applicationDates, DATE_REASONS, DOC_LABELS, downloadDateEvidence, downloadDocumentVersion, editApplicationDate,
   type AppDateRow, type ApplicationDates, type DateReason,
 } from "@/lib/applicationDates";
+import DatePicker from "@/components/ui/DatePicker";
+import SearchableSelect from "@/components/ui/SearchableSelect";
 
 const INPUT = "rounded-md border border-background-300 bg-white px-2 py-1 text-sm";
 const rowKey = (d: Pick<AppDateRow, "field" | "target">) => `${d.field}:${d.target ?? ""}`;
@@ -79,13 +81,13 @@ export default function ApplicationDatesSection({ application, onOpenInduction, 
             </div>
             {isEditing ? <div className="mt-2 space-y-2 rounded-md border border-background-200 bg-white p-3">
               <div className="flex flex-wrap items-center gap-2">
-                <input type="date" className={INPUT} value={editing.value} min={d.min ?? undefined} max={d.max ?? undefined} aria-label={d.label}
+                <DatePicker type="date" className={INPUT} value={editing.value} min={d.min ?? undefined} max={d.max ?? undefined} aria-label={d.label}
                   onChange={(e) => setEditing({ ...editing, value: e.target.value })} data-testid="application-date-input" />
-                <select className={INPUT} value={editing.reasonKind} aria-label="Reason" onChange={(e) => setEditing({ ...editing, reasonKind: e.target.value as DateReason | "" })}
+                <SearchableSelect className={INPUT} value={editing.reasonKind} aria-label="Reason" onChange={(e) => setEditing({ ...editing, reasonKind: e.target.value as DateReason | "" })}
                   data-testid="application-date-reason-kind">
                   {(d.reasons?.length ?? 0) > 1 ? <option value="">Reason…</option> : null}
                   {(d.reasons ?? []).map((r) => <option key={r} value={r}>{DATE_REASONS[r]}</option>)}
-                </select>
+                </SearchableSelect>
               </div>
               <input className={`${INPUT} w-full`} placeholder="Note (required)" maxLength={1000} value={editing.reason}
                 onChange={(e) => setEditing({ ...editing, reason: e.target.value })} data-testid="application-date-reason" />

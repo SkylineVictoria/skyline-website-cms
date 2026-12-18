@@ -17,6 +17,8 @@ import { supabase } from "@/pages/admin/lib/supabase";
 import { avetmissOptions, useAvetmissCodes } from "@/lib/avetmissCodes";
 import { btnGhost, btnPrimary, dayShort, field, melbourneToday } from "./batchUtil";
 import { asksForDates, unitStageOf, unitStageText, unitStatusText } from "./unitStatusCodes";
+import DatePicker from "@/components/ui/DatePicker";
+import SearchableSelect from "@/components/ui/SearchableSelect";
 
 export type UnitStatusTarget = { intakeId: string; unitId: string; studentId: string; code: string; name: string; current: string | null;
   manual: boolean; plannedStart: string | null; plannedEnd: string | null; proof?: string | null; proofNote?: string | null };
@@ -75,19 +77,19 @@ export default function UnitStatusDrawer({ target, initialCode, datesAsked = fal
       <p className="inline-flex items-center gap-1.5 rounded-full bg-background-100 px-2.5 py-1 text-xs font-semibold text-foreground-700" data-testid="unit-status-stage">
         <i className="ri-time-line" aria-hidden="true" />{unitStageText(stage, target.plannedStart, target.plannedEnd)}</p>
       <label className="block text-sm font-medium">Status
-        <select className={`${field} mt-1`} value={code} onChange={(e) => setCode(e.target.value)} data-testid="unit-status-code">
+        <SearchableSelect className={`${field} mt-1`} value={code} onChange={(e) => setCode(e.target.value)} data-testid="unit-status-code">
           <option value="">No status yet</option>
           {options.filter((c) => c.is_active).map((c) => <option key={c.code} value={c.code}>{unitStatusText(c.code, c.label)}</option>)}
           {options.some((c) => !c.is_active) ? <optgroup label="Deprecated">
             {options.filter((c) => !c.is_active).map((c) => <option key={c.code} value={c.code}>{unitStatusText(c.code, c.label)}</option>)}</optgroup> : null}
-        </select></label>
+        </SearchableSelect></label>
       {needDates ? <div className="space-y-3 rounded-xl border border-amber-200 bg-amber-50/60 p-3" data-testid="unit-status-dates">
         <p className="text-sm text-amber-900">This unit has no activity dates yet, and NCVER needs them for this status. Check the dates the student studied it, then save.</p>
         <label className="block text-sm font-medium">Activity start date
-          <input type="date" className={`${field} mt-1`} value={start} max={today} onChange={(e) => setStart(e.target.value)} data-testid="unit-status-start" /></label>
+          <DatePicker type="date" className={`${field} mt-1`} value={start} max={today} onChange={(e) => setStart(e.target.value)} data-testid="unit-status-start" /></label>
         {continuing ? <p className="text-xs text-foreground-600">Continuing (70) has no end date yet.</p>
           : <label className="block text-sm font-medium">Activity end date
-            <input type="date" className={`${field} mt-1`} value={end} min={start || undefined} max={today} onChange={(e) => setEnd(e.target.value)} data-testid="unit-status-end" /></label>}
+            <DatePicker type="date" className={`${field} mt-1`} value={end} min={start || undefined} max={today} onChange={(e) => setEnd(e.target.value)} data-testid="unit-status-end" /></label>}
       </div> : null}
       {asksProof || target.proof ? <div className="space-y-2 rounded-xl border border-background-200 bg-white p-3" data-testid="unit-status-proof">
         <p className="text-sm font-medium">Proof{asksProof ? <span className="font-normal text-foreground-600"> · a transcript, statement of attainment or RPL assessment</span> : null}</p>

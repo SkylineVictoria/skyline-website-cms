@@ -12,6 +12,7 @@ import { dollarsToCents, promoCodes, savePromoCode, type PromoCode } from "@/lib
 import { money } from "@/components/finance/staff/format";
 import { day, useLoad, useOpenItem } from "./model";
 import { Empty, ErrorBox, Table, rowClass } from "./shared";
+import DatePicker from "@/components/ui/DatePicker";
 
 interface CourseOption { id: string; code: string | null; name: string | null }
 
@@ -71,8 +72,8 @@ function PromoForm({ code, courses, canEdit, onSaved }: { code: PromoCode | null
     <Field label="Course (optional)"><Select value={f.courseId} disabled={!canEdit} onChange={(e) => set("courseId", e.target.value)} data-testid="promo-course">
       <option value="">Any course</option>{courses.map((c) => <option key={c.id} value={c.id}>{c.code ?? c.id} {c.name ?? ""}</option>)}</Select></Field>
     <div className="grid grid-cols-2 gap-3">
-      <Field label="Valid from (optional)"><input type="date" className={input} value={f.validFrom} disabled={!canEdit} onChange={(e) => set("validFrom", e.target.value)} /></Field>
-      <Field label="Valid to (optional)"><input type="date" className={input} value={f.validTo} disabled={!canEdit} onChange={(e) => set("validTo", e.target.value)} /></Field>
+      <Field label="Valid from (optional)"><DatePicker type="date" className={input} value={f.validFrom} disabled={!canEdit} onChange={(e) => set("validFrom", e.target.value)} /></Field>
+      <Field label="Valid to (optional)"><DatePicker type="date" className={input} value={f.validTo} disabled={!canEdit} onChange={(e) => set("validTo", e.target.value)} /></Field>
     </div>
     <Field label="Maximum uses (optional)"><input className={input} inputMode="numeric" value={f.maxUses} disabled={!canEdit} onChange={(e) => set("maxUses", e.target.value.replace(/\D/g, ""))} /></Field>
     <label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={f.active} disabled={!canEdit} onChange={(e) => set("active", e.target.checked)} data-testid="promo-active" />Active</label>

@@ -2,10 +2,10 @@
  * ASM-AI-IMPORT stage 4: "My signature": drawn or uploaded once, applied with one click when signing off results (asm_saved_signatures).
  */
 import { useEffect, useState } from "react";
-import SignaturePad from "@/components/signing/SignaturePad";
 import { pictureToPng } from "@/components/signing/signatureImage";
 import { SignatureImage } from "./SignatureField";
 import { fmtDate, mySignature, saveMySignature, type SavedSignature } from "@/lib/assessment/api";
+import SignatureInput from "@/components/signing/SignatureInput";
 
 export default function SavedSignatureCard() {
   const [saved, setSaved] = useState<SavedSignature | null>(null);
@@ -28,7 +28,7 @@ export default function SavedSignatureCard() {
       </div>
       {editing ? (
         <div className="mt-3 space-y-2">
-          <SignaturePad onChange={(p) => setPng(p ? { png: p, method: "drawn" } : null)} />
+          <SignatureInput testId="saved-signature-input" onChange={(v) => setPng(v ? { png: v.png, method: "drawn" } : null)} />
           <label className="inline-block cursor-pointer text-xs font-semibold text-primary-700 hover:underline">Upload a picture instead
             <input type="file" accept="image/png,image/jpeg" className="sr-only" onChange={async (e) => { const f = e.target.files?.[0]; e.target.value = ""; if (!f) return; try { setPng({ png: await pictureToPng(f), method: "uploaded" }); } catch (err) { setError(err instanceof Error ? err.message : "That picture could not be used."); } }} />
           </label>

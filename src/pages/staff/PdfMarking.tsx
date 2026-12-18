@@ -15,6 +15,7 @@ import { CARD, EYEBROW, FOCUS, SOFT_CARD, STEP_IN, StickySlot, useHeight } from 
 import TaskProgress, { type ProgressTask } from "@/components/assessment/pdf/TaskProgress";
 import { answered, checklistRows, fmtDay, markingMissingItems, markingOutcome, stampValues, type BundleAttempt, type BundleResult, type ChecklistRow, type MissingItem, type PdfBundle, type StampValue } from "@/lib/assessment/pdfTemplate/output";
 import { reviewName } from "@/lib/assessment/pdfTemplate/student";
+import DatePicker from "@/components/ui/DatePicker";
 
 /**
  * ASM-PDF-TEMPLATE phase 3 (owner 2026-11-26): the trainer marks on the workbook itself. The original PDF with the student's
@@ -255,7 +256,7 @@ export default function PdfMarking({ attemptId, initial }: { attemptId: string; 
             : <>Competent: every question is Satisfactory and every required checklist row is Yes. To fail it, answer the relevant required checklist row No.</>}</p> : null}
           <textarea className={INPUT} rows={3} placeholder="Feedback to the student" value={overallFeedback} disabled={!editable} onChange={(e) => { setOverallFeedback(e.target.value); queue(marks, taskFeedback, assessor, e.target.value); }} data-testid="overall-feedback" />
           <label className="block text-xs font-medium text-foreground-600">Marking date
-            <input type="date" className={`${INPUT} mt-1`} value={markedOn} min={attemptDay} max={today} disabled={!editable}
+            <DatePicker type="date" className={`${INPUT} mt-1`} value={markedOn} min={attemptDay} max={today} disabled={!editable}
               onChange={(e) => { const v = e.target.value; if (!v || v < attemptDay || v > today) return; setMarkedOn(v); markedRef.current = v; queue(); }} data-testid="marking-date" /></label>
           <p className="text-2xs text-foreground-500" data-testid="marking-date-hint">From the student's attempt date ({fmtDay(attemptDay)}) to today. Printed on every trainer date of the workbook.</p>
           <SignOff attemptId={attemptId} signed={signoff} onSigned={reload} disabled={!bundle.canAssess || cur.state === "draft"} />

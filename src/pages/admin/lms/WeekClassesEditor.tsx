@@ -17,6 +17,7 @@ import { useEffect, useRef, useState, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 import { toMin, WEEK_DAYS, type WeekAvailability, type WeekRow } from "@/pages/admin/lib/weekClasses";
 import { useOverlayRoot } from "@/router/recordDrawerCore";
+import SearchableSelect from "@/components/ui/SearchableSelect";
 
 const ROOM_KEY = "roomId" as const;
 const hhmm = (m: number) => `${String(Math.floor(m / 60)).padStart(2, "0")}:${String(m % 60).padStart(2, "0")}`;
@@ -153,8 +154,8 @@ export default function WeekClassesTable({ week, onChange, av, disabled = false,
       {hideDay ? null : <th className="px-2 py-1.5">Day</th>}<th className="px-2 py-1.5">Kind</th><th className="px-2 py-1.5">Start</th><th className="px-2 py-1.5">End</th>{timesOnly ? null : <><th className="px-2 py-1.5">Room</th><th className="px-2 py-1.5">Trainer</th></>}<th /></tr></thead>
       <tbody>{week.map((w, i) => <tr key={i} className="border-t border-background-100">
         {/* // rule-policy: technical master-day-classes 2026-12-03 owner (MASTER-DAY-CLASSES): class days from hours, a weekly timetable and changed days; no configurable value. */}
-        {hideDay ? null : <td className="px-2 py-1"><select aria-label="Day" disabled={disabled} className={cell} value={w.weekday} onChange={(e) => setRow(i, { weekday: Number(e.target.value) })}>{WEEK_DAYS.map((d, k) => <option key={d} value={k + 1}>{d}</option>)}</select></td>}
-        <td className="px-2 py-1"><select aria-label="Kind" disabled={disabled} className={cell} value={w.type} onChange={(e) => setRow(i, { type: e.target.value as WeekRow["type"] })}><option value="theory">Theory</option><option value="practical">Practical</option><option value="assessment">Assessment</option></select></td>
+        {hideDay ? null : <td className="px-2 py-1"><SearchableSelect aria-label="Day" disabled={disabled} className={cell} value={w.weekday} onChange={(e) => setRow(i, { weekday: Number(e.target.value) })}>{WEEK_DAYS.map((d, k) => <option key={d} value={k + 1}>{d}</option>)}</SearchableSelect></td>}
+        <td className="px-2 py-1"><SearchableSelect aria-label="Kind" disabled={disabled} className={cell} value={w.type} onChange={(e) => setRow(i, { type: e.target.value as WeekRow["type"] })}><option value="theory">Theory</option><option value="practical">Practical</option><option value="assessment">Assessment</option></SearchableSelect></td>
         {(() => {
           // Only free times, rooms and trainers are listed (SESSION-AUTO-FIT); a picked one that is not free is picked again.
           const starts = av.startTimes({ ...w, roomId: "", trainerId: "" }, i), ends = w.start ? av.endTimes({ ...w, roomId: "", trainerId: "" }, i) : [];
@@ -167,14 +168,14 @@ export default function WeekClassesTable({ week, onChange, av, disabled = false,
             .sort((a, b) => Number(timed && av.pencilled("trainer", a.id, w.weekday, s, e)) - Number(timed && av.pencilled("trainer", b.id, w.weekday, s, e)));
           const withCurrent = (list: string[], v: string) => (v && !list.includes(v) && !autoFit ? [v, ...list] : list);
           return <>
-            <td className="px-2 py-1"><select aria-label="Start time" disabled={disabled} className={cell} value={w.start} onChange={(ev) => setRow(i, { start: ev.target.value })}>
-              <option value="">{starts.length ? "Pick a start" : "No free time"}</option>{withCurrent(starts, w.start).map((t) => <option key={t} value={t}>{t}</option>)}</select></td>
-            <td className="px-2 py-1"><select aria-label="End time" className={cell} value={w.end} disabled={disabled || !w.start} onChange={(ev) => setRow(i, { end: ev.target.value })}>
-              <option value="">—</option>{withCurrent(ends, w.end).map((t) => <option key={t} value={t}>{t}</option>)}</select></td>
-            {timesOnly ? null : <><td className="px-2 py-1"><select aria-label="Room" disabled={disabled || !w.end} className={cell} value={w.roomId} onChange={(ev) => setRow(i, { roomId: ev.target.value })}><option value="">{!w.end ? "—" : freeRooms.length ? "Pick a room" : "No room free then"}</option>
-              <RoomOptions list={freeRooms} course={courseLocs} useFor={kindOfClass(w.type)} extra={(r) => timed && av.pencilled("room", r.id, w.weekday, s, e) ? { title: TENTATIVE_TIP, suffix: " ✎ Shared · may be taken" } : {}} /></select></td>
-            <td className="px-2 py-1"><select aria-label="Trainer" disabled={disabled || !w.roomId} className={cell} value={w.trainerId} onChange={(ev) => { setRow(i, { trainerId: ev.target.value }); void addTrainerToCourse(course, ev.target.value, courseTrainers); }}><option value="">{!w.roomId ? "—" : freeStaff.length ? "Pick a trainer" : "No trainer free then"}</option>
-              <TrainerOptions list={freeStaff} all={av.staff} hours={trainerHours} classHours={timed ? (e - s) / 60 : 0} course={courseTrainers} extra={(t) => timed && av.pencilled("trainer", t.id, w.weekday, s, e) ? { title: TENTATIVE_TIP, suffix: " ✎ Shared · may be taken" } : {}} /></select>{trWarn(w, freeStaff, timed ? (e - s) / 60 : 0)}</td></>}
+            <td className="px-2 py-1"><SearchableSelect aria-label="Start time" disabled={disabled} className={cell} value={w.start} onChange={(ev) => setRow(i, { start: ev.target.value })}>
+              <option value="">{starts.length ? "Pick a start" : "No free time"}</option>{withCurrent(starts, w.start).map((t) => <option key={t} value={t}>{t}</option>)}</SearchableSelect></td>
+            <td className="px-2 py-1"><SearchableSelect aria-label="End time" className={cell} value={w.end} disabled={disabled || !w.start} onChange={(ev) => setRow(i, { end: ev.target.value })}>
+              <option value="">—</option>{withCurrent(ends, w.end).map((t) => <option key={t} value={t}>{t}</option>)}</SearchableSelect></td>
+            {timesOnly ? null : <><td className="px-2 py-1"><SearchableSelect aria-label="Room" disabled={disabled || !w.end} className={cell} value={w.roomId} onChange={(ev) => setRow(i, { roomId: ev.target.value })}><option value="">{!w.end ? "—" : freeRooms.length ? "Pick a room" : "No room free then"}</option>
+              <RoomOptions list={freeRooms} course={courseLocs} useFor={kindOfClass(w.type)} extra={(r) => timed && av.pencilled("room", r.id, w.weekday, s, e) ? { title: TENTATIVE_TIP, suffix: " ✎ Shared · may be taken" } : {}} /></SearchableSelect></td>
+            <td className="px-2 py-1"><SearchableSelect aria-label="Trainer" disabled={disabled || !w.roomId} className={cell} value={w.trainerId} onChange={(ev) => { setRow(i, { trainerId: ev.target.value }); void addTrainerToCourse(course, ev.target.value, courseTrainers); }}><option value="">{!w.roomId ? "—" : freeStaff.length ? "Pick a trainer" : "No trainer free then"}</option>
+              <TrainerOptions list={freeStaff} all={av.staff} hours={trainerHours} classHours={timed ? (e - s) / 60 : 0} course={courseTrainers} extra={(t) => timed && av.pencilled("trainer", t.id, w.weekday, s, e) ? { title: TENTATIVE_TIP, suffix: " ✎ Shared · may be taken" } : {}} /></SearchableSelect>{trWarn(w, freeStaff, timed ? (e - s) / 60 : 0)}</td></>}
           </>;
         })()}
         <td className="px-2 py-1 text-right">{week.length > 1 && !disabled ? <button type="button" aria-label="Remove this class" className="text-red-700 hover:underline" onClick={() => onChange(week.filter((_, k) => k !== i))}>✕</button> : null}</td>
@@ -276,11 +277,11 @@ export default function WeekClassesTable({ week, onChange, av, disabled = false,
     // what is free then (a busy or over-hours trainer is shown with the reason but cannot be picked). Changing one of the three keeps the others.
     // rule-policy: technical only-available 2026-12-08 owner (ONLY-AVAILABLE): which pickers show and that only free options can be picked; no configurable value.
     const steps: { key: keyof WeekRow; label: string; shown: string | null; select: ReactNode }[] = [
-      { key: "weekday", label: "Day", shown: WEEK_DAYS[w.weekday - 1] ?? null, select: <select aria-label="Day" className={input} value={w.weekday} onChange={(ev) => { setRow(i, { weekday: Number(ev.target.value) }); setStep(null); }}>{freeDays.map((d) => <option key={d} value={d}>{WEEK_DAYS[d - 1]}</option>)}</select> },
-      { key: "start", label: "Starts", shown: w.start ? clock(w.start) : null, select: <select aria-label="Start time" className={input} value={w.start} onChange={(ev) => { setRow(i, { start: ev.target.value }); setStep(null); }}>
-          <option value="">{starts.length ? "Pick a start" : "No free time this day"}</option>{withCurrent(starts, w.start).map((t) => <option key={t} value={t}>{t}</option>)}</select> },
-      { key: "end", label: "Ends", shown: w.end ? clock(w.end) : null, select: <select aria-label="End time" className={input} value={w.end} onChange={(ev) => { setRow(i, { end: ev.target.value }); setStep(null); }}>
-          <option value="">{ends.length ? "Pick an end" : "No free end"}</option>{withCurrent(ends, w.end).map((t) => <option key={t} value={t}>{t}</option>)}</select> },
+      { key: "weekday", label: "Day", shown: WEEK_DAYS[w.weekday - 1] ?? null, select: <SearchableSelect aria-label="Day" className={input} value={w.weekday} onChange={(ev) => { setRow(i, { weekday: Number(ev.target.value) }); setStep(null); }}>{freeDays.map((d) => <option key={d} value={d}>{WEEK_DAYS[d - 1]}</option>)}</SearchableSelect> },
+      { key: "start", label: "Starts", shown: w.start ? clock(w.start) : null, select: <SearchableSelect aria-label="Start time" className={input} value={w.start} onChange={(ev) => { setRow(i, { start: ev.target.value }); setStep(null); }}>
+          <option value="">{starts.length ? "Pick a start" : "No free time this day"}</option>{withCurrent(starts, w.start).map((t) => <option key={t} value={t}>{t}</option>)}</SearchableSelect> },
+      { key: "end", label: "Ends", shown: w.end ? clock(w.end) : null, select: <SearchableSelect aria-label="End time" className={input} value={w.end} onChange={(ev) => { setRow(i, { end: ev.target.value }); setStep(null); }}>
+          <option value="">{ends.length ? "Pick an end" : "No free end"}</option>{withCurrent(ends, w.end).map((t) => <option key={t} value={t}>{t}</option>)}</SearchableSelect> },
     ];
     const classLen = timed ? (e - s) / 60 : 0;
     const trHint = pickHint("trainer", freeStaff.length, w.trainerId, trainerWhyNow);
@@ -296,15 +297,15 @@ export default function WeekClassesTable({ week, onChange, av, disabled = false,
       {current ? <div data-testid="week-session-step">{field(steps[at].label, steps[at].select)}
         {step && !timesOnly ? <p className="mt-1 text-[11px] text-foreground-500">Changing it clears the room and trainer; they come back with only what is free.</p> : null}</div> : null}
       {!current && timed ? <div className="grid gap-3 sm:grid-cols-3" data-testid="week-session-picks">
-        {field("Type", <select aria-label="Kind" className={input} value={w.type} onChange={(ev) => patch({ type: ev.target.value as WeekRow["type"] })}><option value="theory">Theory</option><option value="practical">Practical</option><option value="assessment">Assessment</option></select>)}
+        {field("Type", <SearchableSelect aria-label="Kind" className={input} value={w.type} onChange={(ev) => patch({ type: ev.target.value as WeekRow["type"] })}><option value="theory">Theory</option><option value="practical">Practical</option><option value="assessment">Assessment</option></SearchableSelect>)}
         {timesOnly ? <p className="self-end text-xs text-foreground-600 sm:col-span-2" data-testid="week-times-only-note"><i className="ri-information-line mr-1" aria-hidden="true" />{TIMES_ONLY_NOTE}</p>
         : <div className="sm:col-span-2 grid gap-3 sm:grid-cols-2">
-          {field("Room", <><select aria-label="Room" className={input} value={w.roomId} onChange={(ev) => patch({ roomId: ev.target.value })}><option value="">{freeRooms.length ? "Pick a room" : "No room free then"}</option>
+          {field("Room", <><SearchableSelect aria-label="Room" className={input} value={w.roomId} onChange={(ev) => patch({ roomId: ev.target.value })}><option value="">{freeRooms.length ? "Pick a room" : "No room free then"}</option>
             {w.roomId && roomWhyNow ? <option value={w.roomId} disabled>{roomName(w, i) ?? "Room"} · {roomWhyNow}</option> : null}
-            <RoomOptions list={freeRooms} course={courseLocs} useFor={kindOfClass(w.type)} extra={(r) => timed && av.pencilled("room", r.id, w.weekday, s, e) ? { title: TENTATIVE_TIP, suffix: " ✎ Shared · may be taken" } : {}} /></select>{pickHint("room", freeRooms.length, w.roomId, roomWhyNow)}</>)}
-          {field("Trainer", <><select aria-label="Trainer" className={input} value={w.trainerId} onChange={(ev) => { patch({ trainerId: ev.target.value }); void addTrainerToCourse(course, ev.target.value, courseTrainers); }}><option value="">{freeStaff.length ? "Pick a trainer" : "No trainer free then"}</option>
+            <RoomOptions list={freeRooms} course={courseLocs} useFor={kindOfClass(w.type)} extra={(r) => timed && av.pencilled("room", r.id, w.weekday, s, e) ? { title: TENTATIVE_TIP, suffix: " ✎ Shared · may be taken" } : {}} /></SearchableSelect>{pickHint("room", freeRooms.length, w.roomId, roomWhyNow)}</>)}
+          {field("Trainer", <><SearchableSelect aria-label="Trainer" className={input} value={w.trainerId} onChange={(ev) => { patch({ trainerId: ev.target.value }); void addTrainerToCourse(course, ev.target.value, courseTrainers); }}><option value="">{freeStaff.length ? "Pick a trainer" : "No trainer free then"}</option>
             {w.trainerId && trainerWhyNow && !freeStaff.some((t) => t.id === w.trainerId) ? <option value={w.trainerId} disabled>{trainerName(w, i) ?? "Trainer"} · {trainerWhyNow}</option> : null}
-            <TrainerOptions list={freeStaff} all={av.staff} hours={trainerHours} classHours={classLen} course={courseTrainers} onlyFree extra={trExtra} /></select>{trWarn(w, freeStaff, classLen)}{trHint}</>)}
+            <TrainerOptions list={freeStaff} all={av.staff} hours={trainerHours} classHours={classLen} course={courseTrainers} onlyFree extra={trExtra} /></SearchableSelect>{trWarn(w, freeStaff, classLen)}{trHint}</>)}
         </div>}
       </div> : null}
       <div className="flex items-center gap-2">

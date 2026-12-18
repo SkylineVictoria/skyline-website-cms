@@ -11,6 +11,7 @@ import { LOAD_HOURS, shortDate } from "@/pages/admin/lib/rto";
 import { MAX_WEEKS } from "@/pages/admin/lib/masterDates";
 import { InheritSign } from "@/components/ui/InheritSign";
 import { sign } from "@/components/ui/inheritSigns";
+import DatePicker from "@/components/ui/DatePicker";
 
 interface Row {
   unitBatchId: string; unitId: string; code: string; name: string; unitType: string; hours: number | null; prerequisites: string[];
@@ -222,7 +223,7 @@ export default function BatchCalendarEditor({ batchId, canEdit, onSaved, onDraft
   };
   const startLocked = (p: Plan) => p.order.some((o) => rowById.get(o.id)?.started);
   const cycleStart = (key: string, p: Plan) => canEdit ? <label className="flex items-center gap-2 text-xs font-semibold normal-case text-foreground-700">Start
-    <input type="date" aria-label={`${key === "-" ? "Cycle 1" : `Cycle ${key}`} start date`} className={input + " py-0.5"} value={p.start} min={today} disabled={busy || startLocked(p)}
+    <DatePicker type="date" aria-label={`${key === "-" ? "Cycle 1" : `Cycle ${key}`} start date`} className={input + " py-0.5"} value={p.start} min={today} disabled={busy || startLocked(p)}
       title={startLocked(p) ? "The cycle has started: its start stays" : "Every unit of the cycle follows from this date"} onChange={(e) => setStart(key, e.target.value)} /></label> : null;
   const weeksBox = (key: string, r: Row, weeks: number) => canEdit && !r.finished
     // rule-policy: technical batch-unit-dates 2026-12-03 owner (BATCH-UNIT-DATES): the unit's weeks shown rounded to one place; no configurable value.
@@ -287,8 +288,8 @@ export default function BatchCalendarEditor({ batchId, canEdit, onSaved, onDraft
                 <div className="mt-2 flex items-center justify-between gap-2 text-xs">
                   <label className="flex items-center gap-1.5 font-medium text-foreground-600">Weeks {weeksBox(key, r, d.weeks)}</label>
                   {canEdit && !r.finished ? <span className="flex items-center gap-1">
-                    <input type="date" aria-label={`${r.code} start date`} className={input + " w-32 py-0.5 text-xs"} value={d.start} min={today} disabled={busy || r.started} onChange={(e) => changeUnitStart(key, index, e.target.value)} />–
-                    <input type="date" aria-label={`${r.code} end date`} className={input + " w-32 py-0.5 text-xs"} value={d.end} min={d.start} disabled={busy} onChange={(e) => changeEnd(key, index, e.target.value)} /></span>
+                    <DatePicker type="date" aria-label={`${r.code} start date`} className={input + " w-32 py-0.5 text-xs"} value={d.start} min={today} disabled={busy || r.started} onChange={(e) => changeUnitStart(key, index, e.target.value)} />–
+                    <DatePicker type="date" aria-label={`${r.code} end date`} className={input + " w-32 py-0.5 text-xs"} value={d.end} min={d.start} disabled={busy} onChange={(e) => changeEnd(key, index, e.target.value)} /></span>
                     : <span className="font-semibold text-foreground-900">{shortDate(d.start)} – {shortDate(d.end)}</span>}
                 </div>
               </div>
@@ -346,12 +347,12 @@ export default function BatchCalendarEditor({ batchId, canEdit, onSaved, onDraft
                     <td className={"px-2 py-2.5 text-right tabular-nums " + ((perWeek ?? 0) > maxWeek ? "font-semibold text-red-700" : "text-foreground-700")}>{perWeek?.toFixed(1).replace(/\.0$/, "") ?? "—"}</td>
                     {/* // rule-policy: technical batch-unit-dates 2026-12-03 owner (BATCH-UNIT-DATES): a unit's start / end date typed as on the master calendar; no configurable value. */}
                     {canEdit && !r.finished ? <>
-                      <td className="whitespace-nowrap px-2 py-1.5"><input type="date" aria-label={`${r.code} start date`} className={input + " py-1"} value={d.start} min={today} disabled={busy || r.started}
+                      <td className="whitespace-nowrap px-2 py-1.5"><DatePicker type="date" aria-label={`${r.code} start date`} className={input + " py-1"} value={d.start} min={today} disabled={busy || r.started}
                         /* // rule-policy: technical batch-unit-dates 2026-12-03 owner (BATCH-UNIT-DATES): help text for the start date; no configurable value. */
                         title={r.started ? "The unit has started: its start stays" : index === 0 ? "The cycle's start date" : "Moves the end of the unit before (its weeks change)"}
                         onChange={(e) => changeUnitStart(key, index, e.target.value)} /></td>
                       {/* // rule-policy: technical batch-unit-dates 2026-12-03 owner (BATCH-UNIT-DATES): a unit's end date sets its weeks; no configurable value. */}
-                      <td className="whitespace-nowrap px-2 py-1.5"><input type="date" aria-label={`${r.code} end date`} className={input + " py-1"} value={d.end} min={d.start} disabled={busy}
+                      <td className="whitespace-nowrap px-2 py-1.5"><DatePicker type="date" aria-label={`${r.code} end date`} className={input + " py-1"} value={d.end} min={d.start} disabled={busy}
                         title="Changes this unit's weeks; the units after it move" onChange={(e) => changeEnd(key, index, e.target.value)} /></td>
                     </> : <><td className="whitespace-nowrap px-2 py-2.5 font-medium">{shortDate(d.start)}</td><td className="whitespace-nowrap px-2 py-2.5 font-medium">{shortDate(d.end)}</td></>}
                     {canEdit ? <td className="whitespace-nowrap px-2 py-2 text-right">{arrows(key, r, index, false)}</td> : null}

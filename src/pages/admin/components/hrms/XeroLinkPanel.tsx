@@ -3,6 +3,8 @@ import { useCallback, useEffect, useState } from "react";
 import { Link } from "react-router-dom";
 import { Button, Card } from "@/pages/admin/components/ui";
 import { xeroCall, xeroHours, xeroLinkState, xeroMap, xeroSettingsSave, type XeroHours, type XeroLinkState } from "@/lib/hrmsApi";
+import DatePicker from "@/components/ui/DatePicker";
+import SearchableSelect from "@/components/ui/SearchableSelect";
 
 const PILL = "inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-xs font-semibold";
 const SELECT = "mt-1 block w-full rounded-md border border-background-300 bg-white px-3 py-2 text-sm font-normal";
@@ -56,13 +58,13 @@ export default function XeroLinkPanel() {
       <div className="grid gap-4 md:grid-cols-2">
         {/* // rule-policy: technical xero-link 2026-12-06 owner (XERO-LINK): Xero Payroll AU link plumbing; which hours go to Xero is not decided yet; no configurable value. */}
         <label className="text-sm font-semibold">Pay item for worked hours
-          <select className={SELECT} value={s.earningsRateId ?? ""} disabled={!s.rates.length || !!busy}
+          <SearchableSelect className={SELECT} value={s.earningsRateId ?? ""} disabled={!s.rates.length || !!busy}
             onChange={(e) => void act("rate", async () => setS(await xeroSettingsSave({ earningsRateId: e.target.value || null, payrollCalendarId: s.payrollCalendarId })))}>
-            <option value="">{s.rates.length ? "Choose…" : "Refresh from Xero first"}</option>{s.rates.map((r) => <option key={r.id} value={r.id}>{r.name}</option>)}</select></label>
+            <option value="">{s.rates.length ? "Choose…" : "Refresh from Xero first"}</option>{s.rates.map((r) => <option key={r.id} value={r.id}>{r.name}</option>)}</SearchableSelect></label>
         <label className="text-sm font-semibold">Payroll calendar
-          <select className={SELECT} value={s.payrollCalendarId ?? ""} disabled={!s.calendars.length || !!busy}
+          <SearchableSelect className={SELECT} value={s.payrollCalendarId ?? ""} disabled={!s.calendars.length || !!busy}
             onChange={(e) => void act("cal", async () => setS(await xeroSettingsSave({ earningsRateId: s.earningsRateId, payrollCalendarId: e.target.value || null })))}>
-            <option value="">{s.calendars.length ? "Choose…" : "Refresh from Xero first"}</option>{s.calendars.map((c) => <option key={c.id} value={c.id}>{c.name} ({c.type.toLowerCase()})</option>)}</select></label>
+            <option value="">{s.calendars.length ? "Choose…" : "Refresh from Xero first"}</option>{s.calendars.map((c) => <option key={c.id} value={c.id}>{c.name} ({c.type.toLowerCase()})</option>)}</SearchableSelect></label>
       </div>
 
       <section>
@@ -73,11 +75,11 @@ export default function XeroLinkPanel() {
           <table className="w-full text-sm"><tbody className="divide-y divide-background-200">
             {s.staff.map((p) => <tr key={p.profileId} className={p.xeroEmployeeId ? "" : "bg-amber-50/60"}>
               <td className="px-3 py-2"><p className="font-semibold">{p.name}</p><p className="text-xs text-foreground-500">{p.email}</p></td>
-              <td className="px-3 py-2"><select aria-label={`Xero employee for ${p.name}`} className="w-full rounded-md border border-background-300 bg-white px-2 py-1.5 text-sm" disabled={!s.employees.length || !!busy}
+              <td className="px-3 py-2"><SearchableSelect aria-label={`Xero employee for ${p.name}`} className="w-full rounded-md border border-background-300 bg-white px-2 py-1.5 text-sm" disabled={!s.employees.length || !!busy}
                 value={p.xeroEmployeeId ?? ""} onChange={(e) => void act("map", async () => setS(await xeroMap(p.profileId, e.target.value || null)))}>
                 <option value="">{s.employees.length ? "Not matched" : "Refresh from Xero first"}</option>
                 {s.employees.filter((x) => x.id === p.xeroEmployeeId || !usedIds.has(x.id)).map((x) => <option key={x.id} value={x.id}>{x.name}{x.email ? ` · ${x.email}` : ""}</option>)}
-              </select></td>
+              </SearchableSelect></td>
               <td className="w-8 px-2 text-center">{p.xeroEmployeeId ? <i className="ri-check-line text-green-700" aria-label="Matched" /> : <i className="ri-error-warning-line text-amber-700" aria-label="Not matched" />}</td>
             </tr>)}
             {!s.staff.length ? <tr><td className="px-3 py-3 text-foreground-600">No active staff.</td></tr> : null}
@@ -89,8 +91,8 @@ export default function XeroLinkPanel() {
         {/* // rule-policy: technical xero-link 2026-12-06 owner (XERO-LINK): Xero Payroll AU link plumbing; which hours go to Xero is not decided yet; no configurable value. */}
         <h3 className="text-sm font-semibold text-foreground-950">Send hours to Xero</h3>
         <div className="mt-2 flex flex-wrap items-end gap-3">
-          <label className="text-xs font-semibold">From<input type="date" className={SELECT} value={from} max={to} onChange={(e) => e.target.value && setFrom(e.target.value)} /></label>
-          <label className="text-xs font-semibold">To<input type="date" className={SELECT} value={to} min={from} onChange={(e) => e.target.value && setTo(e.target.value)} /></label>
+          <label className="text-xs font-semibold">From<DatePicker type="date" className={SELECT} value={from} max={to} onChange={(e) => e.target.value && setFrom(e.target.value)} /></label>
+          <label className="text-xs font-semibold">To<DatePicker type="date" className={SELECT} value={to} min={from} onChange={(e) => e.target.value && setTo(e.target.value)} /></label>
           {/* // rule-policy: technical xero-link 2026-12-06 owner (XERO-LINK): Xero Payroll AU link plumbing; which hours go to Xero is not decided yet; no configurable value. */}
           <p className="pb-2 text-sm">Hours from: <b>{hours?.sourceLabel ?? "—"}</b></p>
           <Button className="ml-auto" disabled={!ready || !!busy} onClick={() => void push()}>{busy === "push" ? "Sending…" : "Send to Xero (draft timesheets)"}</Button>

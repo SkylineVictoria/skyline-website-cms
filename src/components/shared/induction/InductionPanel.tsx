@@ -18,6 +18,7 @@ import { witnessLabel } from "@/lib/inductionPdf";
 import InductionDialog, { type InductionDevice } from "@/pages/agency/components/InductionDialog";
 import InductionTemplateDrawer from "@/components/shared/induction/InductionTemplateDrawer";
 import InductionDatesSection from "@/components/shared/induction/InductionDatesSection";
+import DatePicker from "@/components/ui/DatePicker";
 
 const INPUT = "w-full rounded-md border border-background-300 bg-white px-2.5 py-1.5 text-sm";
 const LABEL = "mb-1 block text-xs font-medium text-foreground-600";
@@ -158,7 +159,7 @@ export default function InductionPanel({ applicationId, onChanged, datesOpen }: 
           {sub.mediaLog.length ? <ul className="mt-2 text-xs text-foreground-600">{sub.mediaLog.map((l, i) => <li key={i}>{choiceLabel(l.choice as "publications" | "events")}: withdrawn on written notice of {auDate(l.noticeOn)}, recorded by {l.by || "staff"}{l.note ? ` (${l.note})` : ""}</li>)}</ul> : null}
           {withdraw ? <div className="mt-3 grid gap-2 rounded-md border border-background-300 p-3 sm:grid-cols-3">
             <p className="text-sm font-semibold sm:col-span-3">Withdraw consent: {choiceLabel(withdraw.choice)}</p>
-            <div><label className={LABEL} htmlFor="withdraw-on">Date of the written notice</label><input id="withdraw-on" type="date" max={form.today} min={sub.signedOn} className={INPUT} value={withdraw.noticeOn} onChange={(e) => setWithdraw({ ...withdraw, noticeOn: e.target.value })} /></div>
+            <div><label className={LABEL} htmlFor="withdraw-on">Date of the written notice</label><DatePicker id="withdraw-on" type="date" max={form.today} min={sub.signedOn} className={INPUT} value={withdraw.noticeOn} onChange={(e) => setWithdraw({ ...withdraw, noticeOn: e.target.value })} /></div>
             <div className="sm:col-span-2"><label className={LABEL} htmlFor="withdraw-note">Note (optional)</label><input id="withdraw-note" maxLength={500} className={INPUT} value={withdraw.note} onChange={(e) => setWithdraw({ ...withdraw, note: e.target.value })} /></div>
             <div className="flex gap-2 sm:col-span-3">
               <button type="button" className={`${BTN} border-foreground-900 bg-foreground-900 text-white`} disabled={!!busy || !withdraw.noticeOn}
@@ -182,9 +183,9 @@ export default function InductionPanel({ applicationId, onChanged, datesOpen }: 
           <p className="text-xs text-foreground-600">Saving stamps these into a new stored copy of the form (revision {sub.revision + 1}); earlier copies are kept.{sub.office.updatedBy ? ` Last saved by ${sub.office.updatedBy}.` : ""}</p>
           <div className="mt-2 grid gap-2 sm:grid-cols-4">
             <div className="sm:col-span-2"><label className={LABEL} htmlFor="office-sms-by">Updated in SMS by</label><input id="office-sms-by" maxLength={120} className={INPUT} value={office.smsBy ?? ""} onChange={(e) => setOffice({ ...office, smsBy: e.target.value })} /></div>
-            <div className="sm:col-span-2"><label className={LABEL} htmlFor="office-sms-on">Date</label><input id="office-sms-on" type="date" min={sub.signedOn} max={form.today} className={INPUT} value={office.smsOn ?? ""} onChange={(e) => setOffice({ ...office, smsOn: e.target.value })} /></div>
+            <div className="sm:col-span-2"><label className={LABEL} htmlFor="office-sms-on">Date</label><DatePicker id="office-sms-on" type="date" min={sub.signedOn} max={form.today} className={INPUT} value={office.smsOn ?? ""} onChange={(e) => setOffice({ ...office, smsOn: e.target.value })} /></div>
             <div className="sm:col-span-2"><label className={LABEL} htmlFor="office-prisms-by">Updated in PRISMS by</label><input id="office-prisms-by" maxLength={120} className={INPUT} value={office.prismsBy ?? ""} onChange={(e) => setOffice({ ...office, prismsBy: e.target.value })} /></div>
-            <div className="sm:col-span-2"><label className={LABEL} htmlFor="office-prisms-on">Date</label><input id="office-prisms-on" type="date" min={sub.signedOn} max={form.today} className={INPUT} value={office.prismsOn ?? ""} onChange={(e) => setOffice({ ...office, prismsOn: e.target.value })} /></div>
+            <div className="sm:col-span-2"><label className={LABEL} htmlFor="office-prisms-on">Date</label><DatePicker id="office-prisms-on" type="date" min={sub.signedOn} max={form.today} className={INPUT} value={office.prismsOn ?? ""} onChange={(e) => setOffice({ ...office, prismsOn: e.target.value })} /></div>
           </div>
           <button type="button" className={`${BTN} mt-3 border-primary-600 bg-primary-600 text-white`} disabled={!!busy} onClick={() => void saveOffice()} data-testid="induction-office-save">
             {busy === "office" ? <i className="ri-loader-4-line animate-spin" aria-hidden="true" /> : <i className="ri-save-line" aria-hidden="true" />}Save office use</button>

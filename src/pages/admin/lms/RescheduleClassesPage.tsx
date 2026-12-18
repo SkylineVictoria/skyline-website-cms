@@ -10,6 +10,7 @@ import CantRunDialog from "@/pages/admin/components/rto/CantRunDialog";
 import RescheduleClassDialog from "@/pages/admin/lms/RescheduleClassDialog";
 import { supabase } from "@/pages/admin/lib/supabase";
 import { whenText } from "@/pages/admin/lib/reschedule";
+import SearchableSelect from "@/components/ui/SearchableSelect";
 
 interface BoardRow {
   id: string; kind: "waiting" | "trainer_off" | "upcoming"; date: string; start: string; end: string;
@@ -82,10 +83,10 @@ export default function RescheduleClassesPage({ title = "Reschedule classes", ey
             className="mt-1 block w-72 max-w-full rounded-md border border-background-300 bg-white px-3 py-2 text-sm font-normal" />
         </label>
         <label className="text-sm font-semibold text-foreground-800">Coming classes for
-          <select value={days} onChange={(e) => setDays(Number(e.target.value))}
+          <SearchableSelect value={days} onChange={(e) => setDays(Number(e.target.value))}
             className="mt-1 block rounded-md border border-background-300 bg-white px-3 py-2 text-sm font-normal">
             {RANGES.map((d) => <option key={d} value={d}>the next {d} days</option>)}
-          </select>
+          </SearchableSelect>
         </label>
       </div>
 

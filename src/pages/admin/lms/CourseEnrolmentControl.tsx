@@ -55,6 +55,7 @@ async function batchKinds(courseId: string): Promise<Kinds> {
 import { courseTrainersList } from "@/pages/admin/lib/courseTrainers";
 import { courseLocationsList } from "@/pages/admin/lib/courseLocations";
 import { OPEN_STATE, SIDE_LABEL, enrolmentLabel, pauseBanner, pauseEnrolments, pausedSides, reopenEnrolments, type EnrolmentState, type Side } from "@/pages/admin/lib/enrolmentPause";
+import DatePicker from "@/components/ui/DatePicker";
 
 export default function CourseEnrolmentControl({ courseId, status, state, isAdmin, onChanged, setupDone, onOpenSetup, onPickStaff }: { courseId: string; status: string;
   state: EnrolmentState | null | undefined; isAdmin: boolean; onChanged: (s: EnrolmentState) => void;
@@ -121,7 +122,7 @@ export default function CourseEnrolmentControl({ courseId, status, state, isAdmi
         <label className="text-xs font-semibold text-foreground-800">Reason (optional)
           <input value={form.reason} onChange={(e) => setForm({ ...form, reason: e.target.value })} maxLength={200} className="mt-1 w-full rounded-md border border-background-300 bg-white px-2.5 py-1.5 text-sm font-normal" /></label>
         <label className="text-xs font-semibold text-foreground-800">Reopen on (optional)
-          <input type="date" min={tomorrow} value={form.reopenOn} onChange={(e) => setForm({ ...form, reopenOn: e.target.value })} className="mt-1 w-full rounded-md border border-background-300 bg-white px-2.5 py-1.5 text-sm font-normal" /></label>
+          <DatePicker type="date" min={tomorrow} value={form.reopenOn} onChange={(e) => setForm({ ...form, reopenOn: e.target.value })} className="mt-1 w-full rounded-md border border-background-300 bg-white px-2.5 py-1.5 text-sm font-normal" /></label>
       </div>
       <div className="mt-2 flex flex-wrap justify-end gap-2">
         <button type="button" className="rounded-md border border-background-300 bg-white px-3 py-1.5 text-sm font-semibold" disabled={busy} onClick={() => setForm(null)}>Cancel</button>

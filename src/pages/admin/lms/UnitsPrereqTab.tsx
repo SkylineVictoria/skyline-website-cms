@@ -5,6 +5,8 @@ import LoadingState from "@/components/ui/LoadingState";
 import { supabase } from "@/pages/admin/lib/supabase";
 import { useDataVersion } from "@/lib/liveData";
 import type { RtoCourse } from "@/pages/admin/lib/rto";
+import DatePicker from "@/components/ui/DatePicker";
+import SearchableSelect from "@/components/ui/SearchableSelect";
 
 /**
  * UNITS-PREREQ-TAB (owner 2026-12-12): the "Units + PreReq" tab of the master calendars. Each Regular unit start of the side (CoE / VoE)
@@ -127,12 +129,12 @@ export default function UnitsPrereqTab({ course }: { course: RtoCourse }) {
             className={`min-h-11 px-4 text-sm ${side === s ? "bg-foreground-900 font-semibold text-background-50" : "font-medium text-foreground-700 hover:bg-background-100"}`}>{s === "coe" ? "CoE" : "VoE"}</button>)}
         </div>
         <label className="flex items-center gap-2 text-sm font-semibold text-foreground-700">Cycle
-          <select value={cycle == null ? "" : String(cycle)} onChange={(e) => setParam("cycle", e.target.value)} disabled={!cycles}
+          <SearchableSelect value={cycle == null ? "" : String(cycle)} onChange={(e) => setParam("cycle", e.target.value)} disabled={!cycles}
             className="min-h-11 min-w-64 rounded-lg border border-background-300 bg-background-50 px-3 text-sm font-medium">
             {!cycles ? <option value="">Loading…</option> : null}
             {(cycles ?? []).map((c) => <option key={c.cycle} value={c.cycle}>Cycle {c.cycle} · {monthYear(c.start)} – {monthYear(c.end)}</option>)}
             <option value="all">All cycles</option>
-          </select>
+          </SearchableSelect>
         </label>
         <label className="flex items-center gap-2 text-sm text-foreground-700"><input type="checkbox" checked={showPlanned} onChange={(e) => setShowPlanned(e.target.checked)} className="h-4 w-4 accent-primary-500" /> Show planned PreReq runs</label>
       </div>
@@ -504,7 +506,7 @@ function MoveDrawer({ courseId, side, row, view, onClose }: { courseId: string; 
       </section>
       <section aria-label={`${codes} end`} className="flex flex-wrap items-end gap-3 rounded-xl border border-background-200 p-4">
         <label className="text-sm font-semibold text-foreground-900">End date
-          <input type="date" value={endAt == null ? newEnd : toS(endAt)} min={toS(us)} data-testid="master-move-end"
+          <DatePicker type="date" value={endAt == null ? newEnd : toS(endAt)} min={toS(us)} data-testid="master-move-end"
             onChange={(e) => { if (e.target.value) { setEndAt(toN(e.target.value)); setDone(""); } }}
             className="mt-1 block h-11 rounded-lg border border-background-300 bg-background-50 px-2 font-normal" /></label>
         {endAt != null ? <button type="button" className={`${btn} min-h-11`} onClick={() => setEndAt(null)}>Back to the end its hours need</button> : null}

@@ -8,6 +8,8 @@ import { supabase } from "@/pages/admin/lib/supabase";
 import MissedClassesBox, { useDeferralMissed } from "@/components/qualification/MissedClassesBox";
 import StudentTimelineDrawer from "@/components/qualification/StudentTimeline";
 import { deferralReturnOptions, DOCUMENT_KIND_LABELS, formatQualificationDate, openQualificationDocument, qualificationTone, returnOptionLabel, type PortalQualification, type ReturnOption } from "@/lib/qualification";
+import DatePicker from "@/components/ui/DatePicker";
+import SearchableSelect from "@/components/ui/SearchableSelect";
 
 export type MyQualification = PortalQualification & { type: string };
 // DEFERRAL-REQUESTS-PORTAL (owner, 2026-12-04: "not able to see where the student can request a deferral"): the student asks for a
@@ -190,14 +192,14 @@ export function RequestDeferral({ q, reasons, onClose, onDone, initialFrom }: { 
       <div className="space-y-3">
         <p className="text-sm text-foreground-600">Your college reviews the request and approves or rejects it. Your status stays {q.label} until then. You come back at the start of a unit, not in the middle of one.</p>
         <div><label className={LABEL} htmlFor="my-deferral-reason">Reason</label>
-          <select id="my-deferral-reason" className={INPUT} value={reason} onChange={(e) => setReason(e.target.value)}>
-            <option value="">Choose a reason</option>{reasons.map((r) => <option key={r.label} value={r.label}>{r.label}</option>)}</select></div>
+          <SearchableSelect id="my-deferral-reason" className={INPUT} value={reason} onChange={(e) => setReason(e.target.value)}>
+            <option value="">Choose a reason</option>{reasons.map((r) => <option key={r.label} value={r.label}>{r.label}</option>)}</SearchableSelect></div>
         <div className="grid gap-3 sm:grid-cols-2">
-          <div><label className={LABEL} htmlFor="my-deferral-from">Defer from</label><input id="my-deferral-from" type="date" className={INPUT} min={today()} value={from} onChange={(e) => setFrom(e.target.value)} /></div>
+          <div><label className={LABEL} htmlFor="my-deferral-from">Defer from</label><DatePicker id="my-deferral-from" type="date" className={INPUT} min={today()} value={from} onChange={(e) => setFrom(e.target.value)} /></div>
           <div><label className={LABEL} htmlFor="my-deferral-back">Back on (a unit's start)</label>
-            <select id="my-deferral-back" className={INPUT} value={back} disabled={!returns?.length} onChange={(e) => setBack(e.target.value)}>
+            <SearchableSelect id="my-deferral-back" className={INPUT} value={back} disabled={!returns?.length} onChange={(e) => setBack(e.target.value)}>
               <option value="">{returns === null ? "Loading…" : returns.length ? "Choose the unit to come back to" : "No unit starts after that date"}</option>
-              {(returns ?? []).map((o) => <option key={o.date} value={o.date}>{returnOptionLabel(o)}</option>)}</select></div>
+              {(returns ?? []).map((o) => <option key={o.date} value={o.date}>{returnOptionLabel(o)}</option>)}</SearchableSelect></div>
         </div>
         <MissedClassesBox from={from} to={back} missed={missed} loading={missedLoading} student />
         <div><label className={LABEL} htmlFor="my-deferral-note">{picked?.isOther ? "What is the reason?" : "Anything else (optional)"}</label>
@@ -292,9 +294,9 @@ function RequestReturn({ q, kind, onClose, onDone }: { q: MyQualification; kind:
         {/* // rule-policy: technical deferral-extend-unit-start 2026-12-04 owner (DEFERRAL-EXTEND-UNIT-START): more time / early return asked while deferred or suspended; no configurable value. */}
         <p className="text-sm text-foreground-600">{imBack ? "Tell the college you're back. You restart at the start of your next unit (picked below; change it if you need to). The college resumes you and plans catch-up classes for the units you missed." : extend ? `Your college approves or rejects the new date${q.resumeDate ? ` (now back on ${formatQualificationDate(q.resumeDate)})` : ""}.` : "Your college resumes you and plans catch-up classes for the units you missed."} Your status stays {q.label} until then. You come back at the start of a unit, not in the middle of one.</p>
         <div><label className={LABEL} htmlFor="my-return-on">Back on (a unit's start)</label>
-          <select id="my-return-on" className={INPUT} value={on} disabled={!options?.length} onChange={(e) => setOn(e.target.value)}>
+          <SearchableSelect id="my-return-on" className={INPUT} value={on} disabled={!options?.length} onChange={(e) => setOn(e.target.value)}>
             <option value="">{options === null ? "Loading…" : options.length ? "Choose the unit to come back to" : "No unit starts after that date"}</option>
-            {(options ?? []).map((o) => <option key={o.date} value={o.date}>{returnOptionLabel(o)}</option>)}</select></div>
+            {(options ?? []).map((o) => <option key={o.date} value={o.date}>{returnOptionLabel(o)}</option>)}</SearchableSelect></div>
         <div><label className={LABEL} htmlFor="my-return-note">{extend ? "Why do you need more time? (optional)" : imBack ? "Anything the college should know (optional)" : "Anything else (optional)"}</label>
           <textarea id="my-return-note" rows={3} className={INPUT} value={note} onChange={(e) => setNote(e.target.value)} /></div>
         {error ? <p role="alert" className="rounded-md bg-red-50 px-3 py-2 text-sm text-red-800">{error}</p> : null}

@@ -6,6 +6,8 @@
 import { useEffect, useMemo, useState } from "react";
 import { supabase } from "@/pages/admin/lib/supabase";
 import { Modal } from "@/pages/admin/components/ui";
+import DatePicker from "@/components/ui/DatePicker";
+import SearchableSelect from "@/components/ui/SearchableSelect";
 
 type Opt = { id: string; name: string; busy: number; reason: string | null; current: boolean; seats?: number | null; linked?: boolean; courseTrainer?: boolean; courseRoom?: boolean };
 type Options = { classes: number; noStudents: boolean; noCourseTrainer: boolean; noCourseRoom?: boolean; rooms: Opt[]; trainers: Opt[] };
@@ -188,11 +190,11 @@ export default function BatchResourcesDialog({ batchId, sessionId, sessionDate, 
           {scopeBtn("class", "Only this class", thisClass ? `${fmt(thisClass.session_date)}` : "Just this one")}
           {scopeBtn("from", "This and later", "Every class from this one")}
         </div> : <p className="text-xs text-foreground-600">Every class from the date you pick on. Past classes stay as they were.</p>}
-        {scope === "from" ? <label className="mt-2 block text-xs font-semibold text-foreground-700">From<input type="date" className={field} value={from} min={today()} onChange={(e) => setFrom(e.target.value)} /></label>
-          : scope === "class" && !sessionId ? <label className="mt-2 block text-xs font-semibold text-foreground-700">Class<select className={field} value={one} onChange={(e) => setOne(e.target.value)}>
+        {scope === "from" ? <label className="mt-2 block text-xs font-semibold text-foreground-700">From<DatePicker type="date" className={field} value={from} min={today()} onChange={(e) => setFrom(e.target.value)} /></label>
+          : scope === "class" && !sessionId ? <label className="mt-2 block text-xs font-semibold text-foreground-700">Class<SearchableSelect className={field} value={one} onChange={(e) => setOne(e.target.value)}>
             <option value="">Pick a class</option>
             {one && !classLabel ? <option value={one}>This class</option> : null}
-            {classes.map((c) => <option key={c.id} value={c.id}>{fmt(c.session_date)} {hm(c.start_time)}–{hm(c.end_time)}</option>)}</select></label> : null}
+            {classes.map((c) => <option key={c.id} value={c.id}>{fmt(c.session_date)} {hm(c.start_time)}–{hm(c.end_time)}</option>)}</SearchableSelect></label> : null}
       </div>
 
       <label className="flex items-center gap-2 text-sm text-foreground-800"><input type="checkbox" checked={notify} onChange={(e) => setNotify(e.target.checked)} data-testid="resources-notify" />Tell the students</label>

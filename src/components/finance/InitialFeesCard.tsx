@@ -10,6 +10,8 @@ import Drawer from "@/components/ui/Drawer";
 import { useDataChanged } from "@/lib/liveData";
 import { ddmmyyyy, downloadInvoice, downloadReceipt, money, tsDay, METHOD_LABEL } from "@/lib/portalPayments";
 import { INITIAL_FEES_METHODS, INITIAL_PAYMENT_TONE, dollarsToCents, initialFees, initialFeesAction, initialPaymentWord, type InitialFees } from "@/lib/initialFees";
+import DatePicker from "@/components/ui/DatePicker";
+import SearchableSelect from "@/components/ui/SearchableSelect";
 
 const melbourneToday = () => new Date().toLocaleDateString("en-CA", { timeZone: "Australia/Melbourne" });
 const input = "mt-1 h-9 w-full rounded-lg border border-background-300 bg-background-50 px-2.5 text-sm";
@@ -151,12 +153,12 @@ function RecordPayment({ fees, onClose, onDone }: { fees: InitialFees; onClose: 
         <label className="block text-xs font-medium text-foreground-800">Amount received ($)
           <input className={input} inputMode="decimal" value={amount} onChange={(e) => setAmount(e.target.value)} data-testid="initial-fees-amount" placeholder={(fees.balanceCents / 100).toFixed(2)} /></label>
         <label className="block text-xs font-medium text-foreground-800">How it was paid
-          <select className={input} value={method} onChange={(e) => setMethod(e.target.value)} data-testid="initial-fees-method">
-            {INITIAL_FEES_METHODS.map((m) => <option key={m.value} value={m.value}>{m.label}</option>)}</select></label>
+          <SearchableSelect className={input} value={method} onChange={(e) => setMethod(e.target.value)} data-testid="initial-fees-method">
+            {INITIAL_FEES_METHODS.map((m) => <option key={m.value} value={m.value}>{m.label}</option>)}</SearchableSelect></label>
         <label className="block text-xs font-medium text-foreground-800">Reference (bank / EFTPOS receipt)
           <input className={input} value={reference} onChange={(e) => setReference(e.target.value)} data-testid="initial-fees-reference" /></label>
         <label className="block text-xs font-medium text-foreground-800">Received on
-          <input type="date" className={input} max={melbourneToday()} value={date} onChange={(e) => setDate(e.target.value)} data-testid="initial-fees-date" /></label>
+          <DatePicker type="date" className={input} max={melbourneToday()} value={date} onChange={(e) => setDate(e.target.value)} data-testid="initial-fees-date" /></label>
         <p className="text-xs text-foreground-600">A receipt is numbered and emailed to the student. Issue CoE / VoE opens once at least {money(fees.neededCents)} is received.</p>
         {error ? <p role="alert" className="rounded-lg bg-red-50 px-3 py-2 text-xs text-red-700" data-testid="initial-fees-error">{error}</p> : null}
         <div className="flex justify-end gap-2">

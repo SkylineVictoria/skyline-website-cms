@@ -38,6 +38,7 @@ import BatchesHome from "@/pages/admin/components/cohorts-simple/BatchesHome";
 import { readLayout, saveLayout, type CohortsLayout } from "@/pages/admin/lib/cohortsLayout";
 import NewBatchWeek from "@/pages/admin/lms/NewBatchWeek";
 import { useSideHours, weekJson, weekShort } from "@/pages/admin/lib/batchWeek";
+import DatePicker from "@/components/ui/DatePicker";
 
 type CohortType = "regular" | "prerequisite" | "catch_up";
 interface Slot { name: string; days: number[]; start: string; end: string }
@@ -941,13 +942,13 @@ export default function CohortsPage({ focusBatch, embedded }: { focusBatch?: str
   };
   // BATCH-STATUS-SELECT (owner, 2026-12-06: "I don't see the Active / Deactivate drop-down"): the batch status as a drop-down.
   // rule-policy: technical batch-no-deactivate-with-students 2026-12-07 owner (BATCH-NO-DEACTIVATE-WITH-STUDENTS): a batch with a student in it is never deactivated; the database refuses it too; no configurable value.
-  const statusSelect = (c: Cohort, students: number, small = false) => <select aria-label={`${c.name} status`} value={inactive[c.id] ? "off" : "on"} disabled={toggling === c.id}
+  const statusSelect = (c: Cohort, students: number, small = false) => <SearchableSelect aria-label={`${c.name} status`} value={inactive[c.id] ? "off" : "on"} disabled={toggling === c.id}
     onClick={(e) => e.stopPropagation()} onChange={(e) => { if (e.target.value === "on") void setActive(c, true); else askDeactivate(c, students); }} data-testid="batch-status-select"
     className={`rounded-md border font-semibold ${small ? "w-[76px] px-1 py-0.5 text-[10px]" : "px-2 py-1 text-xs"} ${inactive[c.id] ? "border-background-300 bg-background-100 text-foreground-700" : "border-green-300 bg-green-50 text-green-800"}`}>
     <option value="on">Active</option>
     {/* // rule-policy: technical batch-no-deactivate-with-students 2026-12-07 owner (BATCH-NO-DEACTIVATE-WITH-STUDENTS): a batch with a student in it is never deactivated; the database refuses it too; no configurable value. */}
     <option value="off" disabled={!inactive[c.id] && students > 0}>Deactivated{!inactive[c.id] && students > 0 ? " (has students)" : ""}</option>
-  </select>;
+  </SearchableSelect>;
   // BATCH-NO-DEACTIVATE-WITH-STUDENTS (owner, 2026-12-07: "don't allow deactivation of a batch as long as a student is inside the batch";
   // replaces BATCH-DEACTIVATE's removal and REGULAR-DEACTIVATE-MOVES' move-then-deactivate): with a student in it, Deactivate is refused here and
   // in the database (batch_deactivate / batch_set_active); the students are moved first from the batch's Students tab.
@@ -1740,12 +1741,12 @@ function NewOnflyBatch({ type, initialCourse, group, assign, batchId, onCreated,
               : <li className="text-amber-800">This course has no prerequisite units. Set prerequisites on its units first (Courses › Units).</li>}
           </ul></div> : <label className="text-sm font-medium text-foreground-700 md:col-span-2">Unit<SearchableSelect className={`${input} mt-1`} value={f.unit} onChange={(e) => setF({ ...f, unit: e.target.value })}>
           {units.map((u) => <option key={u.id} value={u.id}>{u.code} · {u.name}</option>)}</SearchableSelect></label>}
-        <label className="text-sm font-medium text-foreground-700">Starts<input type="date" min={today} className={`${input} mt-1`} value={f.start} onChange={(e) => setF({ ...f, start: e.target.value, end: f.end < e.target.value ? e.target.value : f.end })} /></label>
+        <label className="text-sm font-medium text-foreground-700">Starts<DatePicker type="date" min={today} className={`${input} mt-1`} value={f.start} onChange={(e) => setF({ ...f, start: e.target.value, end: f.end < e.target.value ? e.target.value : f.end })} /></label>
         {prereqMode ? <p className="text-sm font-medium text-foreground-700">Ends<span className="mt-1 block rounded-lg border border-background-200 bg-background-100 px-3 py-2 font-normal">{prereqPlan?.end ? fmt(prereqPlan.end) : "—"}</span><span className="mt-1 block text-xs font-normal text-foreground-500">Worked out from the units</span></p>
           // rule-policy: technical catch-up-end-from-hours 2026-12-03 owner (CATCH-UP-END-FROM-HOURS): a catch-up unit ends when its hours are taught (the student's need, else the unit's hours); the database refuses another end. No configurable value.
           : cuMode ? <p className="text-sm font-medium text-foreground-700">Ends<span className="mt-1 block rounded-lg border border-background-200 bg-background-100 px-3 py-2 font-normal" data-testid="onfly-catch-up-end">{f.end ? fmt(f.end) : "—"}</span>
             <span className="mt-1 block text-xs font-normal text-foreground-500">Worked out: {cuHours ? `${cuHours} h to teach` : "the unit's hours"} with these sessions</span></p>
-          : <label className="text-sm font-medium text-foreground-700">Ends<input type="date" min={f.start} max={maxEnd} className={`${input} mt-1`} value={f.end} onChange={(e) => setF({ ...f, end: e.target.value })} /></label>}
+          : <label className="text-sm font-medium text-foreground-700">Ends<DatePicker type="date" min={f.start} max={maxEnd} className={`${input} mt-1`} value={f.end} onChange={(e) => setF({ ...f, end: e.target.value })} /></label>}
         {!group ? <><label className="text-sm font-medium text-foreground-700">Seats<input type="number" min={1} className={`${input} mt-1`} value={f.capacity} onChange={(e) => setF({ ...f, capacity: e.target.value })} /></label>
         {prereqMode ? <p className="text-sm font-medium text-foreground-700">Name<span className="mt-1 block rounded-lg border border-background-200 bg-background-100 px-3 py-2 font-normal">{f.name || "—"}</span></p>
           : <label className="text-sm font-medium text-foreground-700">Name<input className={`${input} mt-1`} value={f.name} onChange={(e) => setF({ ...f, name: e.target.value })} placeholder="Unit, kind and start date" /></label>}</> : null}
@@ -1866,9 +1867,9 @@ function NewCohort({ initialCourse, onCreated, onCancel }: { initialCourse?: str
           {(["voe", "coe"] as const).map((c) => <button key={c} type="button" aria-pressed={f.calendar === c} onClick={() => setF({ ...f, calendar: c })}
             disabled={!ready?.[f.course]?.[c]} title={ready?.[f.course]?.[c] ? undefined : `The ${c.toUpperCase()} master calendar is not saved for this course`}
             className={`flex-1 rounded-md border px-3 py-2 font-semibold disabled:cursor-not-allowed disabled:opacity-40 ${f.calendar === c ? "border-primary-500 bg-primary-500 text-background-50" : "border-background-300 bg-background-50"}`}>{c.toUpperCase()}</button>)}</div></fieldset>
-        <label className="text-sm font-medium text-foreground-700">Start date<select id="cohort-start" aria-invalid={!!dateProblem} disabled={!starts?.length}
+        <label className="text-sm font-medium text-foreground-700">Start date<SearchableSelect id="cohort-start" aria-invalid={!!dateProblem} disabled={!starts?.length}
           className={`${input} mt-1 ${dateProblem ? "border-red-400" : ""}`} value={f.start} onChange={(e) => setF({ ...f, start: e.target.value })}>
-          {starts === null ? <option value="">Loading…</option> : !starts.length ? <option value="">No unit starts ahead</option> : starts.map((d) => <option key={d} value={d}>{fmt(d)}</option>)}</select>
+          {starts === null ? <option value="">Loading…</option> : !starts.length ? <option value="">No unit starts ahead</option> : starts.map((d) => <option key={d} value={d}>{fmt(d)}</option>)}</SearchableSelect>
           {dateProblem ? <span className="mt-1 block text-xs font-normal text-red-700">{dateProblem}</span>
             : span ? <span className="mt-1 block text-xs font-normal text-foreground-500">Master calendar: {fmt(span.first)} – {fmt(span.end)}</span> : null}</label>
         <div className="text-sm font-medium text-foreground-700 md:col-span-4">Class days and times of the Regular batch
@@ -1973,7 +1974,7 @@ function CohortDetail({ cohort, canManage, inIntake = false, ownCalendar = false
         <p className="text-sm font-semibold text-foreground-900">Change the start date</p>
         <p className="text-xs text-foreground-600">The cohort is planned again from the {cohort.calendar?.toUpperCase() ?? ""} master calendar and its weekly class times, from the first unit start on or after this date. Its current classes are replaced.</p>
         <div className="flex flex-wrap items-end gap-2">
-          <label className="text-xs font-medium text-foreground-700">Starts on or after<input type="date" min={new Date().toISOString().slice(0, 10)} className={`${input} mt-1`} value={move.start} onChange={(e) => setMove({ ...move, start: e.target.value })} /></label>
+          <label className="text-xs font-medium text-foreground-700">Starts on or after<DatePicker type="date" min={new Date().toISOString().slice(0, 10)} className={`${input} mt-1`} value={move.start} onChange={(e) => setMove({ ...move, start: e.target.value })} /></label>
           {move.clash ? <label className="min-w-64 flex-1 text-xs font-medium text-foreground-700">Reason to go ahead despite the room clash<input className={`${input} mt-1`} value={move.reason} onChange={(e) => setMove({ ...move, reason: e.target.value })} /></label> : null}
           <button className={btn} disabled={busy} onClick={() => setMove(null)}>Cancel</button>
           <button className={btnPrimary} disabled={busy || !move.start || move.start < new Date().toISOString().slice(0, 10) || (move.clash && !move.reason.trim())}

@@ -16,6 +16,7 @@ import type { ResBlock } from "@/pages/admin/lib/placement";
 import NewBatchWeek from "@/pages/admin/lms/NewBatchWeek";
 import CourseTrainersDrawer from "@/pages/admin/lms/CourseTrainersDrawer";
 import CourseRoomsDrawer from "@/pages/admin/lms/CourseRoomsDrawer";
+import SearchableSelect from "@/components/ui/SearchableSelect";
 
 type Res = { id: string; name: string; free: boolean; why: string | null; kind?: "theory" | "practical"; use?: "theory" | "practical" | "both" };
 type Slot = { weekday: number; start: string; end: string; rooms: Res[]; trainers: Res[] };
@@ -259,8 +260,8 @@ export default function NewBatchSlotGrid({ courseId, side, week, onChange, onSta
     <p className="text-xs text-foreground-600">{masterDays ? `4 h blocks, any day Mon–Sun, several a day (an 8 h day is two blocks; 8 h + 8 h + 4 h = 20 h)${hours != null ? `, ${hours} h a week` : ""}. Tap a green tick for a trainer and one for a room in a block` : "Tap "}{masterDays ? "" : "a trainer and a room for each class day"}{answer.from ? <> (free for every class from <b>{new Date(`${answer.from}T00:00:00Z`).toLocaleDateString("en-AU", { day: "numeric", month: "short", year: "numeric", timeZone: "UTC" })}</b>)</> : null}.</p>
     <div className="flex flex-wrap items-center gap-2 text-xs">
       {masterDays ? null : <label className="inline-flex items-center gap-1.5 font-semibold text-foreground-700">Class length
-        <select value={len} disabled={disabled} onChange={(e) => { lenSet.current = true; setLen(Number(e.target.value)); }} className={sel} data-testid={`${testId}-len`}>
-          {LENS.map((h) => <option key={h} value={h}>{h} h</option>)}</select></label>}
+        <SearchableSelect value={len} disabled={disabled} onChange={(e) => { lenSet.current = true; setLen(Number(e.target.value)); }} className={sel} data-testid={`${testId}-len`}>
+          {LENS.map((h) => <option key={h} value={h}>{h} h</option>)}</SearchableSelect></label>}
       <button type="button" onClick={() => setDrawer("trainers")} className="inline-flex items-center gap-1 rounded-lg border border-background-300 bg-white px-2 py-1 font-semibold text-foreground-800 shadow-sm hover:border-primary-300 hover:text-primary-800">
         <i className="ri-user-add-line" aria-hidden="true" />Course trainers</button>
       <button type="button" onClick={() => setDrawer("rooms")} className="inline-flex items-center gap-1 rounded-lg border border-background-300 bg-white px-2 py-1 font-semibold text-foreground-800 shadow-sm hover:border-primary-300 hover:text-primary-800">
@@ -277,8 +278,8 @@ export default function NewBatchSlotGrid({ courseId, side, week, onChange, onSta
         data-testid={`${testId}-part`} className={`rounded-full border px-3 py-1 text-xs font-semibold ${part === p ? "border-primary-500 bg-primary-600 text-white" : "border-background-300 bg-white text-foreground-800 hover:bg-background-50"}`}>
         {masterDays ? `Class ${p + 1}${p ? " (8 h day)" : ""}` : pt.label}{n ? <span className={`ml-1 rounded-full px-1.5 ${part === p ? "bg-white/25" : "bg-emerald-100 text-emerald-800"}`}>{n}</span> : null}</button>; })}
       {masterDays ? null : <label className="inline-flex items-center gap-1 text-xs font-semibold text-foreground-700">Time
-        <select value={starts[part]} disabled={disabled} onChange={(e) => setStarts((x) => x.map((v, i) => (i === part ? e.target.value : v)))} className={sel} aria-label={`${PARTS[part].label} start`}>
-          {TIMES.map((t) => <option key={t} value={t}>{clock(t)}–{clock(addH(t, len))}</option>)}</select></label>}
+        <SearchableSelect value={starts[part]} disabled={disabled} onChange={(e) => setStarts((x) => x.map((v, i) => (i === part ? e.target.value : v)))} className={sel} aria-label={`${PARTS[part].label} start`}>
+          {TIMES.map((t) => <option key={t} value={t}>{clock(t)}–{clock(addH(t, len))}</option>)}</SearchableSelect></label>}
     </div>
     {(() => {
       // FOUR-HOUR-BLOCKS (owner 2026-12-14: "need something like this ... u r not allowing same day 2 block daily dont add one more click"):
@@ -423,7 +424,7 @@ export default function NewBatchSlotGrid({ courseId, side, week, onChange, onSta
           <thead><tr><th className="pb-1 text-left font-semibold text-foreground-500">{masterDays ? "Room / trainer" : PARTS[part].label}</th>{masterDays ? <th className="pb-1 text-left font-semibold text-foreground-500">Timeslot</th> : null}
             {DAYS.map((d, i) => { const ks = shownParts.map((pp) => key(i + 1, pp)), on = ks.some((k) => picked.includes(k)), half = !on && ks.some((k) => union.includes(k)), k = ks.find((x) => union.includes(x)) ?? ks[0]; return <th key={d} className={`pb-1 text-center font-semibold ${on ? "rounded-t-md bg-emerald-50 text-emerald-800" : half ? "text-amber-700" : "text-foreground-500"}`} title={half ? (tPick[k] ? "Needs a room" : "Needs a trainer") : undefined}>{d.slice(0, 1)}<span className="hidden sm:inline">{d.slice(1)}</span>{on ? <i className="ri-check-line block text-emerald-700" aria-hidden="true" /> : half ? <i className="ri-error-warning-line block text-amber-600" aria-hidden="true" /> : null}</th>; })}</tr>
             {masterDays ? <tr data-testid={`${testId}-kinds`}><th className="pb-1 text-left text-[11px] font-medium text-foreground-500">Theory / Practical</th><th />
-              {DAYS.map((d, i) => <th key={d} className="px-0.5 pb-1"><select value={dayKind[i + 1] ?? "theory"} disabled={disabled} aria-label={`${d}: theory or practical`}
+              {DAYS.map((d, i) => <th key={d} className="px-0.5 pb-1"><SearchableSelect value={dayKind[i + 1] ?? "theory"} disabled={disabled} aria-label={`${d}: theory or practical`}
                 onChange={(e) => {
                   // a room that does not fit the new kind is let go on that day (and the trainer picked with it)
                   const t = e.target.value as Kind, wd = i + 1;
@@ -432,7 +433,7 @@ export default function NewBatchSlotGrid({ courseId, side, week, onChange, onSta
                   setDayKind((m) => ({ ...m, [wd]: t }));
                 }}
                 className={`w-full rounded-md border px-0.5 py-0.5 text-[11px] font-semibold ${dayKind[i + 1] === "practical" ? "border-amber-400 bg-amber-50 text-amber-900" : "border-background-300 bg-white text-foreground-700"}`}>
-                <option value="theory">Theory</option><option value="practical">Practical</option></select></th>)}</tr> : null}
+                <option value="theory">Theory</option><option value="practical">Practical</option></SearchableSelect></th>)}</tr> : null}
             </thead>
           <tbody>
             {masterDays ? sheetRows() : shownParts.flatMap((pp) => section(pp))}

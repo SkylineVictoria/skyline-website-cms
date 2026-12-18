@@ -22,14 +22,19 @@ import { RefusalBanner, ResultCard, SeatsBar, Skeleton, Steps } from "./batchKit
 import { btnPrimary, btnSoft, dayShort, field, refusal, weekText } from "./batchUtil";
 
 interface StartOption { side: "coe" | "voe"; date: string; prereq: boolean; prereqEnd?: string | null; prereqUnits?: string | null; classesFrom: string; unit?: string | null; label: string }
-interface RegBatch { id: string; name: string; code: string; active: boolean; filled: number; allowed: number | null; week: { weekday: number; startTime: string; endTime: string }[] }
-interface PreBatch { id: string; name: string; active: boolean; filled: number; allowed: number | null; week: { weekday: number; start: string; end: string }[] }
+interface RegBatch { id: string; name: string; code: string; active: boolean; room?: string | null; filled: number; allowed: number | null; week: { weekday: number; startTime: string; endTime: string }[] }
+interface PreBatch { id: string; name: string; active: boolean; room: string | null; filled: number; allowed: number | null; week: { weekday: number; start: string; end: string }[] }
 interface PlaceResult { enrolmentId: string; start: string; classesFrom: string; moved: boolean; released: number; batchesMade: string[]; unchanged?: boolean }
 
 const fmt = (d: string | null | undefined) => (d ? new Date(`${d}T00:00:00Z`).toLocaleDateString("en-AU", { weekday: "short", day: "numeric", month: "short", year: "numeric", timeZone: "UTC" }) : "—");
 const regWeekText = (w: RegBatch["week"]) => weekText(w.map((x) => ({ weekday: x.weekday, start: x.startTime, end: x.endTime })));
 const isFull = (b: { filled: number; allowed: number | null }) => b.allowed !== null && b.filled >= b.allowed;
 const STEPS = ["Start", "Batches", "Confirm"];
+// OFF-BATCH-PICKS-STAFF (owner 2026-12-18: "Prereq batch doesn't have no resources so how can u assign"): a batch switched off (nobody in
+// it) keeps no weekly time, trainer or room; it can still be picked, and the next step asks for them (as for a new batch).
+// rule-policy: technical off-batch-picks-staff 2026-12-18 owner (OFF-BATCH-PICKS-STAFF): display only; the database checks the week again; no configurable value.
+const regOffOf = (b: RegBatch | null | undefined) => !!b && !b.active && (b.week.length === 0 || !b.room);
+const preOffOf = (b: PreBatch | null | undefined) => !!b && !b.active && (b.week.length === 0 || !b.room);
 
 export default function PlaceStudent({ studentId, courseId, side, groupId, enrolmentId, moving, initialBatch, initialNew, initialStart, fixedStart, studyReason, onSaved, onBusy }: {
   studentId: string; courseId: string; side: "coe" | "voe"; groupId: string | null; enrolmentId?: string | null;
@@ -72,21 +77,22 @@ export default function PlaceStudent({ studentId, courseId, side, groupId, enrol
       const reg = groupId ? await supabase.rpc("intake_enrol_batches", { p_group: groupId }) : { data: { regular: [], prerequisite: [] }, error: null };
       if (!live) return;
       if (reg.error) { setError(refusal(reg.error)); setBatches([]); return; }
-      const regs = (((reg.data as { regular: RegBatch[] }).regular) ?? []).filter((b) => b.week.length > 0);
+      const regs = (((reg.data as { regular: RegBatch[] }).regular) ?? []).filter((b) => b.week.length > 0 || !b.active);
       setBatches(regs);
       setPick((cur) => (cur === "new" ? cur : regs.find((b) => b.id === cur)?.id ?? regs.find((b) => !isFull(b))?.id ?? (regs.length ? regs[0].id : "new")));
       const [{ data: pres }, { data: links }] = await Promise.all([
-        supabase.from("intake_batches").select("id,name,code,is_active").eq("course_id", courseId).eq("calendar", side).eq("cohort_type", "prerequisite").is("archived_at", null),
+        supabase.from("intake_batches").select("id,name,code,is_active,room_id").eq("course_id", courseId).eq("calendar", side).eq("cohort_type", "prerequisite").is("archived_at", null),
         regs.length ? supabase.from("intake_batches").select("id,prereq_batch_id").in("id", regs.map((x) => x.id)) : Promise.resolve({ data: [] }),
       ]);
-      const rows = (pres ?? []) as { id: string; name: string | null; code: string | null; is_active: boolean | null }[];
+      const rows = (pres ?? []) as { id: string; name: string | null; code: string | null; is_active: boolean | null; room_id: string | null }[];
       const ids = rows.map((r) => r.id);
       const [seats, wk] = ids.length ? await Promise.all([supabase.rpc("batch_seats", { p_batches: ids }), supabase.from("batch_week_times").select("batch_id,weekday,start_time,end_time").in("batch_id", ids)])
         : [{ data: {} }, { data: [] }];
       if (!live) return;
       const sm = (seats.data ?? {}) as Record<string, { filled: number; allowed: number | null }>;
       const weeks = (wk.data ?? []) as { batch_id: string; weekday: number; start_time: string; end_time: string }[];
-      setPreBatches(rows.map((r) => ({ id: r.id, name: r.name || r.code || "PreReq batch", active: r.is_active !== false, filled: Number(sm[r.id]?.filled ?? 0), allowed: sm[r.id]?.allowed ?? null,
+      // rule-policy: technical off-batch-picks-staff 2026-12-18 owner (OFF-BATCH-PICKS-STAFF): display only; the database checks the week again; no configurable value.
+      setPreBatches(rows.map((r) => ({ id: r.id, name: r.name || r.code || "PreReq batch", active: r.is_active !== false, room: r.room_id, filled: Number(sm[r.id]?.filled ?? 0), allowed: sm[r.id]?.allowed ?? null,
         week: weeks.filter((w) => w.batch_id === r.id).map((w) => ({ weekday: w.weekday, start: w.start_time, end: w.end_time })) }))
         .sort((a, b) => a.name.localeCompare(b.name, undefined, { numeric: true })));
       setUsualPre(Object.fromEntries(((links ?? []) as { id: string; prereq_batch_id: string | null }[]).filter((x) => x.prereq_batch_id).map((x) => [x.id, x.prereq_batch_id as string])));
@@ -115,21 +121,24 @@ export default function PlaceStudent({ studentId, courseId, side, groupId, enrol
     if (preTouched || !preBatches) return;
     const usual = pick && pick !== "new" ? usualPre[pick] : undefined;
     // ACTIVE-NEEDS-TIMES: a PreReq batch without class times is never the default
-    const open = preBatches.filter((p) => p.week.length > 0);
+    const open = preBatches.filter((p) => p.week.length > 0 || preOffOf(p));
     setPrePick((usual && open.some((p) => p.id === usual) ? usual : open.find((p) => !isFull(p))?.id ?? open[0]?.id) ?? "");
   }, [pick, usualPre, preBatches, preTouched]);
 
   const chosen = starts?.find((x) => x.date === start) ?? null;
   const needsPre = !!chosen?.prereq;
   const makesRegular = pick === "new";
-  const makesPrereq = needsPre && !!preBatches && preBatches.length === 0;
-  const regHours = useSideHours(courseId, makesRegular ? side : null);
-  const preHours = useSideHours(courseId, makesPrereq ? (`${side}_prereq` as const) : null);
-  const regShort = makesRegular ? weekShort(regWeek, regHours) : "";
-  const preShort = makesPrereq ? weekShort(preWeek, preHours) : "";
-  const picked = batches?.find((b) => b.id === pick) ?? null;
   const pre = preBatches?.find((p) => p.id === prePick) ?? null;
-  const needsGrid = makesRegular || makesPrereq;
+  const picked = batches?.find((b) => b.id === pick) ?? null;
+  const preOff = needsPre && preOffOf(pre);
+  const regOff = !makesRegular && regOffOf(picked);
+  const asksRegWeek = makesRegular || regOff;
+  const makesPrereq = needsPre && !!preBatches && (preBatches.length === 0 || preOff);
+  const regHours = useSideHours(courseId, asksRegWeek ? side : null);
+  const preHours = useSideHours(courseId, makesPrereq ? (`${side}_prereq` as const) : null);
+  const regShort = asksRegWeek ? weekShort(regWeek, regHours) : "";
+  const preShort = makesPrereq ? weekShort(preWeek, preHours) : "";
+  const needsGrid = asksRegWeek || makesPrereq;
   // rule-policy: technical student-place-screens 2026-12-17 owner (BATCH-SCREENS): what Next / Save still need; the database checks it again; no configurable value.
   const why0 = useMemo(() => {
     if (!starts) return "Loading…";
@@ -143,15 +152,16 @@ export default function PlaceStudent({ studentId, courseId, side, groupId, enrol
     if (!pick) return "Choose the Regular batch.";
     if (needsPre && preBatches.length && !pre) return "Choose the PreReq batch.";
     if (needsPre && pre && isFull(pre) && !moving) return `${pre.name} is full: choose another PreReq batch.`;
-    if (needsPre && pre && !pre.week.length) return `${pre.name} has no class times: choose another PreReq batch, or switch it on from its Status (it asks for its times).`;
+    // rule-policy: technical off-batch-picks-staff 2026-12-18 owner (OFF-BATCH-PICKS-STAFF): display only; the database checks the week again; no configurable value.
+    if (needsPre && pre && !pre.week.length && !preOff) return `${pre.name} has no class times: choose another PreReq batch, or switch it on from its Status (it asks for its times).`;
     return "";
-  }, [batches, preBatches, picked, moving, initialBatch, pick, needsPre, pre]);
+  }, [batches, preBatches, picked, moving, initialBatch, pick, needsPre, pre, preOff]);
   const why2 = useMemo(() => {
-    if (makesRegular && (!regWeek.length || regShort)) return regShort || "Pick the new Regular batch's class time, trainer and room.";
-    if (makesPrereq && (!preWeek.length || preShort)) return preShort || "Pick the new PreReq batch's class time, trainer and room.";
+    if (asksRegWeek && (!regWeek.length || regShort)) return regShort || (regOff ? `${picked?.name || picked?.code} is not active: pick its class time, trainer and room.` : "Pick the new Regular batch's class time, trainer and room.");
+    if (makesPrereq && (!preWeek.length || preShort)) return preShort || (preOff ? `${pre?.name} is not active: pick its class time, trainer and room.` : "Pick the new PreReq batch's class time, trainer and room.");
     if (moving && !reason.trim()) return "Give a reason for the change.";
     return "";
-  }, [makesRegular, regWeek, regShort, makesPrereq, preWeek, preShort, moving, reason]);
+  }, [asksRegWeek, regOff, picked, regWeek, regShort, makesPrereq, preOff, pre, preWeek, preShort, moving, reason]);
   const why = step === 0 ? why0 : step === 1 ? why1 : why2;
 
   const save = async (overrideReason?: string) => {
@@ -164,8 +174,8 @@ export default function PlaceStudent({ studentId, courseId, side, groupId, enrol
       p_reason: reason.trim() || null,
       p_options: { studentId, groupId, newBatch: makesRegular, overrideReason: overrideReason ?? null, studyReason: studyReason ?? null,
         prereqBatch: needsPre && pre ? pre.id : null,
-        regularWeek: makesRegular ? weekJsonWithStaff(regWeek) : null, prereqWeek: makesPrereq ? weekJsonWithStaff(preWeek) : null,
-        regularRoom: makesRegular ? first?.roomId ?? null : null, regularTrainer: makesRegular ? first?.trainerId ?? null : null,
+        regularWeek: asksRegWeek ? weekJsonWithStaff(regWeek) : null, prereqWeek: makesPrereq ? weekJsonWithStaff(preWeek) : null,
+        regularRoom: asksRegWeek ? first?.roomId ?? null : null, regularTrainer: asksRegWeek ? first?.trainerId ?? null : null,
         prereqRoom: makesPrereq ? pfirst?.roomId ?? null : null, prereqTrainer: makesPrereq ? pfirst?.trainerId ?? null : null },
     });
     setBusy(false);
@@ -231,8 +241,8 @@ export default function PlaceStudent({ studentId, courseId, side, groupId, enrol
           {batches.map((b) => { const off = isFull(b) && !moving && b.id !== initialBatch;
             return <label key={b.id} className={card(pick === b.id, off)}>
               <input type="radio" name="place-batch" className="sr-only" checked={pick === b.id} disabled={busy || off} onChange={() => setPick(b.id)} data-testid={`place-batch-${b.id}`} />
-              <span className="flex items-center justify-between gap-2"><b className="text-foreground-900">{b.name || b.code}</b>{b.active ? null : <span className="text-[11px] text-foreground-500">Becomes active</span>}</span>
-              <span className="mb-2 mt-0.5 block text-xs text-foreground-600">{regWeekText(b.week)}</span>
+              <span className="flex items-center justify-between gap-2"><b className="text-foreground-900">{b.name || b.code}</b>{b.active ? null : <span className="text-[11px] text-foreground-500">{regOffOf(b) ? "Not active" : "Becomes active"}</span>}</span>
+              <span className="mb-2 mt-0.5 block text-xs text-foreground-600">{b.week.length ? regWeekText(b.week) : "No class time yet"}{regOffOf(b) ? " · you pick its class time, trainer and room next" : ""}</span>
               <SeatsBar filled={b.filled} allowed={b.allowed} />
               {off ? <span className="mt-1 block text-xs font-semibold text-rose-700">Full</span> : null}</label>; })}
           <label className={card(makesRegular, false)}>
@@ -248,12 +258,12 @@ export default function PlaceStudent({ studentId, courseId, side, groupId, enrol
           : <div className="grid gap-2 sm:grid-cols-2">{preBatches.map((p) => {
             // ACTIVE-NEEDS-TIMES (owner 2026-12-18): a PreReq batch without class times is greyed; the database refuses switching it on without them
             // rule-policy: technical active-needs-times 2026-12-18 owner (ACTIVE-NEEDS-TIMES): a batch switched on must have its class times; no configurable value.
-            const bare = !p.week.length; const off = (isFull(p) && !moving) || bare;
+            const pOff = preOffOf(p); const bare = !p.week.length && !pOff; const off = (isFull(p) && !moving) || bare;
             return <label key={p.id} className={card(prePick === p.id, off)} data-testid={`place-prereq-${p.id}`}>
               <input type="radio" name="place-prereq" className="sr-only" checked={prePick === p.id} disabled={busy || off} onChange={() => { setPreTouched(true); setPrePick(p.id); }} />
               <span className="flex items-center justify-between gap-2"><b className="text-foreground-900">{p.name}</b>
                 {pick && pick !== "new" && usualPre[pick] === p.id ? <span className="rounded-full bg-background-100 px-2 py-0.5 text-[10px] font-semibold text-foreground-600">Usual choice</span> : null}</span>
-              <span className="mb-2 mt-0.5 block text-xs text-foreground-600">{p.week.length ? weekText(p.week) : "No class times yet"}{p.active || bare ? "" : " · becomes active"}</span>
+              <span className="mb-2 mt-0.5 block text-xs text-foreground-600">{p.week.length ? weekText(p.week) : "No class times yet"}{pOff ? " · not active: you pick its class time, trainer and room next" : p.active || bare ? "" : " · becomes active"}</span>
               <SeatsBar filled={p.filled} allowed={p.allowed} />
               {bare ? <span className="mt-1 block text-xs font-semibold text-foreground-500" data-testid={`place-prereq-bare-${p.id}`}>Set its times first: Status › Active asks for them</span>
                 : off ? <span className="mt-1 block text-xs font-semibold text-rose-700">Full</span> : null}</label>; })}</div>}
@@ -262,14 +272,17 @@ export default function PlaceStudent({ studentId, courseId, side, groupId, enrol
     </section> : null}
 
     {step === 2 && chosen ? <section className="step-in-forward space-y-4" data-testid="place-confirm">
-      {makesRegular ? <div className="space-y-2 rounded-2xl border border-primary-200 bg-primary-50/40 p-3" data-testid="place-new-regular">
-        <p className="text-xs font-semibold uppercase tracking-wide text-primary-900">New Regular batch · class time, trainer and room</p>
-        <NewBatchSlotGrid courseId={courseId} side={side} week={regWeek} onChange={setRegWeek} onStaff={() => undefined} disabled={busy} from={chosen.classesFrom} held={makesPrereq ? preWeek : []} heldBy="the new PreReq batch" heldAll testId="place-new-regular-week" masterDays />
+      {asksRegWeek ? <div className="space-y-2 rounded-2xl border border-primary-200 bg-primary-50/40 p-3" data-testid="place-new-regular">
+        <p className="text-xs font-semibold uppercase tracking-wide text-primary-900">{regOff ? `${picked?.name || picked?.code} · not active · class time, trainer and room` : "New Regular batch · class time, trainer and room"}</p>
+        {/* // rule-policy: technical off-batch-picks-staff 2026-12-18 owner (OFF-BATCH-PICKS-STAFF): display only; the database checks the week again; no configurable value. */}
+        <NewBatchSlotGrid courseId={courseId} side={side} week={regWeek} onChange={setRegWeek} onStaff={() => undefined} disabled={busy} from={chosen.classesFrom} held={makesPrereq ? preWeek : []} heldBy={preOff ? pre?.name ?? "the PreReq batch" : "the new PreReq batch"} heldAll testId="place-new-regular-week" masterDays />
       </div> : null}
       {makesPrereq ? <div className="space-y-2 rounded-2xl border border-violet-200 bg-violet-50/40 p-3" data-testid="place-new-prereq">
-        <p className="text-xs font-semibold uppercase tracking-wide text-violet-900">New PreReq batch · class time, trainer and room</p>
+        <p className="text-xs font-semibold uppercase tracking-wide text-violet-900">{preOff ? `${pre?.name} · not active · class time, trainer and room` : "New PreReq batch · class time, trainer and room"}</p>
+        {preOff ? <p className="text-xs text-violet-950" data-testid="place-prereq-off">Nobody is in {pre?.name} now, so it holds no trainer or room. Pick them with its class time; it comes back on with this student.</p> : null}
         <NewBatchSlotGrid courseId={courseId} side={`${side}_prereq`} week={preWeek} onChange={setPreWeek} onStaff={() => undefined} disabled={busy} from={chosen.date}
-          held={makesRegular ? regWeek : []} heldBy="the new Regular batch" heldAll testId="place-new-prereq-week" masterDays />
+          /* // rule-policy: technical off-batch-picks-staff 2026-12-18 owner (OFF-BATCH-PICKS-STAFF): display only; the database checks the week again; no configurable value. */
+          held={asksRegWeek ? regWeek : []} heldBy={regOff ? picked?.name || picked?.code || "the Regular batch" : "the new Regular batch"} heldAll testId="place-new-prereq-week" masterDays />
       </div> : null}
       {timeline}
       {moving ? <div data-testid="place-reason">

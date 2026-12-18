@@ -1,5 +1,6 @@
 import { useShownStart } from "@/pages/agency/lib/shownStart";
 import BulkDocumentUpload, { DocumentModeChoice } from "./BulkDocumentUpload";
+import BulkContactFields from "./BulkContactFields";
 import { institutionToday } from "@/lib/timeZone";
 import { classifyDocument } from "@/pages/agency/lib/bulkDocuments";
 import { ruleBool, ruleNumber } from "@/lib/businessRules";
@@ -817,7 +818,6 @@ export default function ApplicationWizard({ applicationId, agencyName, onFinish,
   // BULK-UPLOAD-SIMPLE (owner 2026-12-06): once something was uploaded on the bulk screen and nothing required is missing any more,
   // the application goes on to the card view by itself (once), where the rest is checked and fixed on one page.
   const bulkUploadedHere = useRef(false);
-  const bulkAutoContinued = useRef(false);
   const bulkPick = (stepId: string, files: File[], passportComing = false) => {
     const target = WIZARD_STEPS.find((item) => item.id === stepId);
     if (!target || !files.length) return;
@@ -841,10 +841,49 @@ export default function ApplicationWizard({ applicationId, agencyName, onFinish,
   });
   const bulkBlockedNow = () => pending.some((item) => !item.error) || documents.some((doc) => isReading(doc) && !dismissed.has(doc.id) && !slowDocs.has(doc.id))
     || bulkSteps.some((entry) => entry.required && !stepHasDoc(WIZARD_STEPS.find((item) => item.id === entry.step.id)!)) || !hasPassport || !residencyDone;
+  /** BULK-CONTACT: what is wrong with the email, mobile and country of birth asked on the documents page. */
+  const contactProblems = (): Record<string, string> => {
+    const errors: Record<string, string> = {};
+    const filled = (name: string) => String(answers[name] ?? "").trim();
+    const emailIssue = filled("email") ? emailProblem(filled("email")) : "Enter the student's email.";
+    if (emailIssue) errors.email = emailIssue;
+    const phoneIssue = filled("mobile") ? phoneProblem(filled("mobile"), "any") : "Enter the student's mobile (or phone) number.";
+    if (phoneIssue) errors.mobile = phoneIssue;
+    const passportLabel = filled(PASSPORT_COUNTRY_LABEL);
+    const born = filled(BORN_IN_PASSPORT_COUNTRY);
+    if (passportLabel && born !== "Yes" && born !== "No") errors[BORN_IN_PASSPORT_COUNTRY] = "Choose Yes or No.";
+    else if (!filled("birth_country")) errors.birth_country = "Choose the country of birth.";
+    else if (passportLabel && born === "No" && filled("birth_country") === passportLabel) errors.birth_country = `You answered No, so choose a country other than ${passportLabel} (or answer Yes).`;
+    return errors;
+  };
+  /** BULK-CONTACT: true when the passport and this page answered everything Personal details asks; the answers it would add
+   *  (title from the gender, citizenship from the nationality) go into `values`. */
+  const personalFromPassport = async (values: Record<string, unknown>): Promise<boolean> => {
+    const application = await getApplication(applicationId, false).catch(() => null);
+    if (!application) return false;
+    const stored = (application.data.values ?? {}) as Record<string, unknown>;
+    const get = (name: string) => String(values[name] ?? answers[name] ?? stored[name] ?? "").trim() || String(stored[name] ?? "").trim();
+    const gender = get("gender");
+    const title = get("title") || (gender === "Male" ? "Mr" : gender === "Female" ? "Miss" : "");
+    const citizenship = get("citizenship") || get("nationality");
+    const dob = get("dob");
+    const complete = optionsOf("title").includes(title) && optionsOf("gender").includes(gender) && !!get("first_name") && !!get("last_name")
+      && validDate(dob) && dob < todayIso() && optionsOf("nationality").includes(get("nationality")) && optionsOf("citizenship").includes(citizenship)
+      && !!get("place_of_birth") && !!get("passport_number") && validDate(get("passport_expiry"));
+    if (complete) Object.assign(values, { title, citizenship });
+    return complete;
+  };
   /** Saves what the document steps would have saved (residency, visa held, English by test result), then the card view. */
   const continueFromBulk = async () => {
     if (bulkBlockedNow()) return;
     const values: Record<string, unknown> = {};
+    // BULK-CONTACT (owner 2026-12-18: "dont show personal detail page"): email, mobile and country of birth are asked on this page,
+    // checked as the Personal details screen checks them; that screen is then passed over when the passport filled the rest.
+    // rule-policy: technical bulk-contact 2026-12-18 owner (BULK-CONTACT): the same checks as Personal details, asked earlier; no configurable value.
+    const filled = (name: string) => String(answers[name] ?? "").trim();
+    const contactErrors = contactProblems();
+    if (Object.keys(contactErrors).length) { setAnswerErrors((prev) => ({ ...prev, ...contactErrors })); return; }
+    Object.assign(values, { email: filled("email"), confirm_email: filled("email"), mobile: filled("mobile"), birth_country: filled("birth_country") });
     const domestic = isDomesticPassport(passportCountry);
     if (!domestic) values[PR_ANSWER] = answers[PR_ANSWER] ?? "";
     values.holds_visa = need === "none" ? "No" : need === "pr" ? "Yes" : visaDocuments.length > 0 ? "Yes" : "No";
@@ -855,7 +894,10 @@ export default function ApplicationWizard({ applicationId, agencyName, onFinish,
     setReadSaveError("");
     try {
       WIZARD_STEPS.forEach((item) => completedSteps.current.add(item.id));
-      pendingWizard.current = { ...pendingWizard.current, docMode: "bulk", bulkDone: true, completedSteps: [...completedSteps.current], activeStep: WIZARD_QUESTIONS[0]?.id };
+      const personalDone = await personalFromPassport(values);
+      if (personalDone) completedSteps.current.add("personal");
+      const nextQuestion = WIZARD_QUESTIONS[personalDone && WIZARD_QUESTIONS[0]?.id === "personal" ? 1 : 0]?.id;
+      pendingWizard.current = { ...pendingWizard.current, docMode: "bulk", bulkDone: true, completedSteps: [...completedSteps.current], activeStep: nextQuestion };
       if (!(await persist())) return;
       await saveWizardDraft(applicationId, { values });
       if (onCards) onCards(); else setStep(DOC_STEPS);
@@ -1423,12 +1465,8 @@ export default function ApplicationWizard({ applicationId, agencyName, onFinish,
   const bulkStarted = documents.length > 0 || pending.length > 0;
   // A student confirming what the agent sent gets the same choice when documents are still missing (STUDENT-INVITE-DOCUMENTS).
   const bulkView = ready && docMode === "bulk" && !submittedRef && !sentToStudent && step < DOC_STEPS;
-  useEffect(() => {
-    if (!bulkView || bulkBlocked || savingResidency || !bulkUploadedHere.current || bulkAutoContinued.current) return;
-    bulkAutoContinued.current = true;
-    void continueFromBulk();
-    // eslint-disable-next-line react-hooks/exhaustive-deps -- once, when the uploaded documents complete the list
-  }, [bulkView, bulkBlocked, savingResidency]);
+  // BULK-NEXT-BY-HAND (owner 2026-12-18: "let user click on next"): the documents page no longer moves on by itself once the list is
+  // complete; Next does.
   const chooseView = ready && docMode === "" && !submittedRef && step === 0 && pending.length === 0 && (documents.length === 0 || confirmMode);
   const wizardStages: WizardStage[] = stageRanges.map((range) => ({ ...range, busy: WIZARD_STEPS.some((item, i) => i >= range.from && i <= range.to && stepBusy(item)) }));
   // While this step's file uploads or is read, the wizard is locked so nothing else can be clicked.
@@ -1532,7 +1570,10 @@ export default function ApplicationWizard({ applicationId, agencyName, onFinish,
             person={answers.first_name?.trim() && answers.last_name?.trim() ? { firstName: answers.first_name, lastName: answers.last_name }
               : { firstName: studentFullName.split(" ")[0] ?? "", lastName: studentFullName.split(" ").length > 1 ? studentFullName.split(" ").slice(-1)[0] : "" }}
             onOneByOne={(at) => chooseMode("steps", at)}
-            residency={hasPassport ? <ResidencyQuestions prSubclass={prVisaSubclass} issuingCountry={passportCountry} answers={answers} errors={answerErrors} onChange={(name, value) => { setAnswer(name, value); setAnswerErrors((prev) => ({ ...prev, [name]: "" })); }} /> : null} />
+            residency={hasPassport ? <>
+              <ResidencyQuestions prSubclass={prVisaSubclass} issuingCountry={passportCountry} answers={answers} errors={answerErrors} onChange={(name, value) => { setAnswer(name, value); setAnswerErrors((prev) => ({ ...prev, [name]: "" })); }} />
+              <BulkContactFields passportCountry={passportCountry} answers={answers} errors={answerErrors} onChange={(name, value) => { setAnswer(name, value); setAnswerErrors((prev) => ({ ...prev, [name]: "" })); }} />
+            </> : null} />
         </>
       );
     }

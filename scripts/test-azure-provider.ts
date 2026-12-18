@@ -1336,6 +1336,19 @@ test("bulk documents: the type detector returns only the document type (no perso
   assert.equal(((await createDocumentTypeDetector({ apiKey: "", model: "m" })({ bytes: pdf, mime: "application/pdf", filename: "x.pdf" })) as { status: number }).status, 503);
 });
 
+test("BULK-ZIP: a ZIP on Upload all documents gives its PDF / JPG / PNG documents (folders included), skips other files and says so", async () => {
+  const { zipSync } = await import("fflate");
+  const { expandZips, isZip } = await import("../src/pages/agency/lib/bulkDocuments.ts");
+  const zip = zipSync({ "docs/passport.pdf": new Uint8Array([37, 80, 68, 70]), "docs/ielts.PNG": new Uint8Array([1]), "notes.txt": new Uint8Array([1]), "__MACOSX/._passport.pdf": new Uint8Array([1]) });
+  const plain = new File([new Uint8Array([1])], "visa.jpg", { type: "image/jpeg" });
+  assert.ok(isZip({ name: "All.ZIP" }) && !isZip(plain));
+  const { files, problems } = await expandZips([plain, new File([zip], "all.zip", { type: "application/zip" })]);
+  assert.deepEqual(files.map((f) => [f.name, f.type]), [["visa.jpg", "image/jpeg"], ["passport.pdf", "application/pdf"], ["ielts.PNG", "image/png"]]);
+  assert.equal(problems.length, 1); assert.match(problems[0], /1 file skipped.*notes\.txt/);
+  const broken = await expandZips([new File([new Uint8Array([1, 2, 3])], "bad.zip")]);
+  assert.deepEqual([broken.files.length, broken.problems], [0, ["bad.zip could not be opened as a ZIP file."]]);
+});
+
 test("find my documents: the detector asks whether the document is the student's (yes / no / unknown only), and files are ranked by name, type hint and age", async () => {
   const { createDocumentTypeDetector } = await import("../supabase/functions/_shared/document-extraction/classify.ts");
   const { documentScore } = await import("../src/pages/agency/lib/bulkDocuments.ts");

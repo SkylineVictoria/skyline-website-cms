@@ -263,10 +263,14 @@ export default function StudentsWorkspace({ refreshKey = 0, routeStudentId = "" 
     const byId = new Map(students.map((s) => [s.id, s]));
     const enrolled = new Set<string>();
     const list: Item[] = enrolments.map((e) => { enrolled.add(e.studentId); return { key: e.id, studentId: e.studentId, student: byId.get(e.studentId) ?? null, enrolment: e }; });
-    for (const s of students) if (!enrolled.has(s.id)) list.push({ key: `s-${s.id}`, studentId: s.id, student: s, enrolment: null });
+    // BLANK-STUDENTS-HIDDEN (owner 2026-12-18): a student started by Enroll Student whose passport is not read yet (no name, no
+    // enrolment) is only an unfinished application draft; it is not listed here until it has a name.
+    // rule-policy: technical blank-students-hidden 2026-12-18 owner (BLANK-STUDENTS-HIDDEN): unnamed students without an enrolment are not listed; no configurable value.
+    for (const s of students) if (!enrolled.has(s.id) && s.name?.trim()) list.push({ key: `s-${s.id}`, studentId: s.id, student: s, enrolment: null });
     return list;
   }, [students, enrolments]);
 
+  const listedIds = useMemo(() => (items ? new Set(items.map((i) => i.studentId)) : null), [items]);
   const statusOf = (i: Item): StatusTab => (i.enrolment ? (i.enrolment.status as StatusTab) : "not_enrolled");
   const counts = useMemo(() => Object.fromEntries(TABS.map((t) => [t.id, t.id === "all" ? items?.length ?? 0 : items?.filter((i) => statusOf(i) === t.id).length ?? 0])), [items]);
   // INDUCTION-DONE-SETUP (owner 2026-12-18): induction done (In Progress, not Awaiting induction) but still no batch, or the plan still waits for Confirm plan
@@ -367,7 +371,7 @@ export default function StudentsWorkspace({ refreshKey = 0, routeStudentId = "" 
     { id: "attention", label: "Needs attention", count: enrolledTodo, on: attention, toggle: () => setParam("attention", attention ? "" : "1"), testid: "filter-attention" },
     // rule-policy: technical induction-done-setup 2026-12-18 owner (INDUCTION-DONE-SETUP): the quick filter for students whose induction is done but who need a batch or plan confirmation; no configurable value.
     { id: "setup", label: "Induction done, needs setup", count: setupCount, on: setupOnly, toggle: () => setParam("setup", setupOnly ? "" : "1"), testid: "filter-setup" },
-    { id: "nointake", label: "No batch", count: noIntake.size, on: lonely, toggle: () => setParam("nointake", lonely ? "" : "1"), testid: "filter-nointake" },
+    { id: "nointake", label: "No batch", count: listedIds ? [...noIntake.keys()].filter((id) => listedIds.has(id)).length : noIntake.size, on: lonely, toggle: () => setParam("nointake", lonely ? "" : "1"), testid: "filter-nointake" },
     // rule-policy: technical deferral-return-alerts 2026-12-04 owner (DEFERRAL-RETURN-ALERTS): alerts and requests around a pause's end; no configurable value.
     { id: "returns", label: "Deferral over / return asked", count: alerts.size, on: returns, toggle: () => setParam("returns", returns ? "" : "1"), testid: "filter-returns" },
     { id: "exceptions", label: "CoE exceptions used", count: Object.keys(exCounts).length, on: usedEx, toggle: () => setParam("exceptions", usedEx ? "" : "1"), testid: "filter-exceptions" },

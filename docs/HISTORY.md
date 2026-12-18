@@ -6,6 +6,14 @@ repeats of the same entry were kept once. New entries go at the top, under today
 
 ## 2026-12-18
 
+### BULK-NEXT-BY-HAND + BULK-CONTACT + BULK-ZIP + BLANK-STUDENTS-HIDDEN commit B (2026-12-18, owner: "dont show personal detail page ... let user click on next" (chose "Move to documents page"), "allow to upload zip also for multiple document upload plz", "dont show here" (LMS Students); "push"; frontend)
+- Wizard: Upload all documents no longer moves on by itself after the residency answer; Next does. The page asks the student's email, mobile (or phone) and country of birth (BulkContactFields, same checks as Personal details); Next saves them and passes Personal details over when the passport and these answers fill everything it asks (title from the gender, citizenship from the nationality saved with them); otherwise Personal details opens.
+- BULK-ZIP: a ZIP chosen or dropped on Upload all documents (student wizard and staff onboarding) is unpacked in the browser (fflate); each PDF / JPG / PNG inside, folders included, is read as its own file; other files skipped with a note; at most 30 documents / 150 MB per ZIP (expandZips in bulkDocuments.ts; test in test:azure-provider).
+- LMS Students: a student with no name and no enrolment (an Enroll Student draft whose passport is not read yet) is not listed and not counted under No batch.
+- usi-service 16 deployed from commit A (35d7c6fb) before this push.
+- Checks: type-check, lint, build, offline test:* 14/14 (test:e2e needs a local stack, NOT RUN), business rules, AVETMISS gate PASS. No migration (highest hosted and local 20261218210000).
+- rules-register: none (screen layout, a file format accepted and a list filter; no rule changed).
+
 ### USI-TOKEN-RETRY commit A (2026-12-18, owner: "u broke usi find it was working properly now its not finding", "plz fix it"; "push"; usi-service)
 - Cause: not a code change (usi-service unchanged since 8 Dec, live 15). From 18 Dec 18:51 (and 16 Dec 20:03-20:17) every look-up fails at the ATO sign-in (MAS-ST): HTTP answer without a RequestedSecurityToken and without a SOAP fault ("No RequestedSecurityToken in the MAS-ST response"). Likely ATO maintenance or the machine credential (EF_USI_KEYSTORE_XML): owner to check with ATO if it persists.
 - _shared/usi/soap.ts token(): one retry after 1.5 s; the second failure records the HTTP status and the first 120 characters of the answer in the error (usi_calls / application_usi.last_error). usi-service friendly(): a token failure reads "The ATO sign-in for the USI Registry did not answer properly (often ATO maintenance). Enter the student's USI, or search again later."

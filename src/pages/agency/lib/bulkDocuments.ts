@@ -90,3 +90,43 @@ export async function findDocumentsInFolder(person: { firstName: string; lastNam
   const now = Date.now();
   return found.sort((a, b) => documentScore(b, person, now) - documentScore(a, person, now) || b.lastModified - a.lastModified).slice(0, limit);
 }
+
+// BULK-ZIP (owner 2026-12-18: "allow to upload zip also for multiple document upload"): a ZIP chosen or dropped on Upload all documents
+// is opened in the browser and each PDF / JPG / PNG inside it (folders included; nested ZIPs and other types skipped) is read as its own file.
+// rule-policy: technical bulk-zip 2026-12-18 owner (BULK-ZIP): a ZIP is unpacked into its documents; limits are a safety cap, no configurable value.
+const ZIP_DOCUMENT = /\.(pdf|jpe?g|png)$/i;
+const ZIP_MAX_FILES = 30;
+// rule-policy: technical bulk-zip 2026-12-18 owner (BULK-ZIP): the size cap of one ZIP unpacked in the browser; no configurable value.
+const ZIP_MAX_BYTES = 150 * 1024 * 1024;
+const typeOf = (name: string) => (/\.pdf$/i.test(name) ? "application/pdf" : /\.png$/i.test(name) ? "image/png" : "image/jpeg");
+export const isZip = (file: { name: string; type?: string }) => /\.zip$/i.test(file.name) || /zip/i.test(file.type ?? "");
+
+/** The documents to read: every non-ZIP file as chosen, and the documents inside each ZIP. Problems are messages to show. */
+export async function expandZips(files: File[]): Promise<{ files: File[]; problems: string[] }> {
+  const out: File[] = []; const problems: string[] = [];
+  for (const file of files) {
+    if (!isZip(file)) { out.push(file); continue; }
+    try {
+      const { unzipSync } = await import("fflate");
+      let total = 0; let count = 0; const skipped: string[] = [];
+      const entries = unzipSync(new Uint8Array(await file.arrayBuffer()), {
+        filter: (entry) => {
+          if (entry.name.endsWith("/") || entry.name.startsWith("__MACOSX/") || /(^|\/)\./.test(entry.name)) return false;
+          if (!ZIP_DOCUMENT.test(entry.name)) { skipped.push(entry.name.split("/").pop() ?? entry.name); return false; }
+          total += entry.originalSize; count++;
+          // rule-policy: technical bulk-zip 2026-12-18 owner (BULK-ZIP): a safety cap on what one ZIP may unpack in the browser; no configurable value.
+          if (count > ZIP_MAX_FILES || total > ZIP_MAX_BYTES) throw new Error(`${file.name} holds more than ${ZIP_MAX_FILES} documents or 150 MB. Split it or upload the files themselves.`);
+          return true;
+        },
+      });
+      const inside = Object.entries(entries).map(([path, data]) =>
+        new File([new Uint8Array(data)], path.split("/").pop() ?? path, { type: typeOf(path), lastModified: file.lastModified }));
+      if (!inside.length) problems.push(`${file.name} has no PDF, JPG or PNG documents in it.`);
+      if (skipped.length) problems.push(`${file.name}: ${skipped.length} file${skipped.length === 1 ? "" : "s"} skipped (only PDF, JPG or PNG are read): ${skipped.slice(0, 5).join(", ")}${skipped.length > 5 ? "…" : ""}.`);
+      out.push(...inside);
+    } catch (error) {
+      problems.push(error instanceof Error && /holds more/.test(error.message) ? error.message : `${file.name} could not be opened as a ZIP file.`);
+    }
+  }
+  return { files: out, problems };
+}

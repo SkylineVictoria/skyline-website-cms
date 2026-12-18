@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState, type DragEvent, type ReactNode } from "react";
 import type { PendingUpload, WizardDoc, WizardStep } from "@/pages/agency/lib/wizardConfig";
 import { DOCUMENT_ACCEPT } from "../../../../supabase/functions/_shared/validation/person";
-import { guessDocumentType } from "@/pages/agency/lib/bulkDocuments";
+import { expandZips, guessDocumentType } from "@/pages/agency/lib/bulkDocuments";
 import DocumentReadingState from "@/components/shared/application-form/DocumentReadingState";
 import SearchableSelect from "@/components/ui/SearchableSelect";
 
@@ -77,8 +77,14 @@ export default function BulkDocumentUpload({ steps, onUpload, onRemove, residenc
   const known = new Set(steps.map((s) => s.step.id as string));
   const update = (key: string, patch: Partial<Staged>) => setStaged((prev) => prev.map((x) => (x.key === key ? { ...x, ...patch } : x)));
   const named = person && person.firstName.trim() && person.lastName.trim() ? person : undefined;
-  const stage = (files: FileList | File[] | null, origin: Staged["origin"] = "pick") => {
-    if (!files?.length) return;
+  const [zipProblems, setZipProblems] = useState<string[]>([]);
+  // rule-policy: technical bulk-zip 2026-12-18 owner (BULK-ZIP): chosen files, ZIPs unpacked first, are scanned as before; no configurable value.
+  const stage = async (chosen: FileList | File[] | null, origin: Staged["origin"] = "pick") => {
+    if (!chosen?.length) return;
+    // BULK-ZIP: the documents inside a ZIP are read one by one, like files chosen together.
+    const { files, problems } = await expandZips(Array.from(chosen));
+    setZipProblems(problems);
+    if (!files.length) return;
     const added: Staged[] = Array.from(files).map((file) => ({ key: crypto.randomUUID(), file, origin, status: "scanning", type: "" }));
     for (const item of added) picked.current.set(item.file.name, item.file);
     setStaged((prev) => [...prev, ...added]);
@@ -135,7 +141,8 @@ export default function BulkDocumentUpload({ steps, onUpload, onRemove, residenc
   // ...and read: the screen holds until every uploaded document is read (or the reader is slow over it).
   const readingDocs = steps.flatMap((s) => s.docs.filter((d) => (d.extraction === "queued" || d.extraction === "processing") && !slow?.has(d.id)));
   const holding = scanning || uploading.length > 0 || readingDocs.length > 0;
-  const drop = (event: DragEvent) => { event.preventDefault(); setDragging(false); stage(event.dataTransfer.files); };
+  // rule-policy: technical bulk-zip 2026-12-18 owner (BULK-ZIP): dropped files, ZIPs included, go through the same scan; no configurable value.
+  const drop = (event: DragEvent) => { event.preventDefault(); setDragging(false); void stage(event.dataTransfer.files); };
   const titleOf = (id: string) => steps.find((s) => s.step.id === id)?.step.title ?? id;
   // rule-policy: technical bulk-upload-simple 2026-12-06 owner (BULK-UPLOAD-SIMPLE): the checklist shows once a file is chosen or attached; no configurable value.
   const started = staged.length > 0 || steps.some((s) => s.docs.length > 0 || s.pending.length > 0);
@@ -160,8 +167,8 @@ export default function BulkDocumentUpload({ steps, onUpload, onRemove, residenc
         onChange={(e) => { const files = Array.from(e.target.files ?? []); e.target.value = ""; if (files.length) onUpload(s.step.id, files); }} />
     </label>
   );
-  const fileInput = <input ref={input} type="file" multiple accept={DOCUMENT_ACCEPT} className="hidden" data-testid="bulk-files"
-    onChange={(e) => { stage(e.target.files); e.target.value = ""; }} />;
+  const fileInput = <input ref={input} type="file" multiple accept={`${DOCUMENT_ACCEPT},.zip,application/zip,application/x-zip-compressed`} className="hidden" data-testid="bulk-files"
+    onChange={(e) => { const files = Array.from(e.target.files ?? []); e.target.value = ""; void stage(files); }} />;
 
   return (
     <div className={`space-y-4 ${dragging ? "rounded-xl ring-2 ring-primary-400" : ""}`} data-testid="bulk-documents"
@@ -184,11 +191,16 @@ export default function BulkDocumentUpload({ steps, onUpload, onRemove, residenc
               className="inline-flex w-full items-center justify-center gap-2 rounded-md bg-primary-600 px-4 py-3 text-sm font-semibold text-white hover:bg-primary-700 disabled:opacity-50 sm:w-auto">
               <i className="ri-upload-cloud-2-line text-lg" aria-hidden="true" /> Upload documents</button>
             {fileInput}
-            <p className="mt-2 text-2xs text-foreground-500">Clear photos or scans: PDF, JPG or PNG, up to 10 MB each. You can also drop files here.</p>
+            <p className="mt-2 text-2xs text-foreground-500">Clear photos or scans: PDF, JPG or PNG, up to 10 MB each, or a ZIP of them. You can also drop files here.</p>
           </div>
         </div>
       ) : null}
 
+      {zipProblems.length ? (
+        <div role="alert" className="rounded-lg border border-amber-200 bg-amber-50 p-3 text-sm text-amber-900" data-testid="bulk-zip-problems">
+          {zipProblems.map((line) => <p key={line}>{line}</p>)}
+        </div>
+      ) : null}
       {staged.some((x) => x.origin === "pick") ? (
         <section className="space-y-2 rounded-lg border border-background-300 p-3" data-testid="bulk-staged">
           <p className="text-sm font-semibold">{staged.some((x) => x.origin === "pick" && x.status === "scanning") ? `Scanning ${staged.filter((x) => x.origin === "pick" && x.status === "scanning").length} of ${staged.filter((x) => x.origin === "pick").length} file${staged.filter((x) => x.origin === "pick").length === 1 ? "" : "s"} to see which document each one is…` : "These files were not attached:"}</p>

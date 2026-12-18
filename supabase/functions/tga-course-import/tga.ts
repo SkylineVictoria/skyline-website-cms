@@ -143,7 +143,21 @@ export async function searchQualifications(query: string) {
   const rows = children(child(result, "Results"), "TrainingComponentSummary")
     .filter(row => field(row, "ComponentType") === "Qualification")
     .map(row => ({ code: field(row, "Code"), name: field(row, "Title"), status: field(row, "CurrencyStatus") }));
-  return rows.filter(row => codePattern.test(row.code) && row.name);
+  const found = rows.filter(row => codePattern.test(row.code) && row.name);
+  // ADD-SUPERSEDED (owner 2026-12-18: "in manual allow me to bring superseded too"): a full qualification code the search did not list
+  // (e.g. a superseded one) is looked up directly, whatever its status.
+  const code = query.trim().toUpperCase();
+  if (codePattern.test(code) && !found.some(row => row.code === code)) {
+    const one = await soap("GetDetails", `<Code>${code}</Code><InformationRequest><ShowReleases>true</ShowReleases></InformationRequest>`).catch(() => null);
+    const name = one ? field(one, "Title") : "";
+    if (one && field(one, "Code") === code && field(one, "ComponentType") === "Qualification" && name) {
+      const releases = children(child(one, "Releases"), "Release");
+      const status = field(one, "CurrencyStatus")
+        || (releases.some(release => /^current$/i.test(field(release, "Currency"))) ? "Current" : releases.length ? "Superseded" : "");
+      found.unshift({ code, name, status });
+    }
+  }
+  return found;
 }
 
 
@@ -446,14 +460,17 @@ export async function qualificationDetails(code: string, providerCode: string | 
 
   const releases = children(child(result, "Releases"), "Release");
   const current = releases.filter(release => /^current$/i.test(field(release, "Currency")));
-  if (current.length !== 1) throw new ImportError("Training.gov.au did not return one current release for this qualification.");
-  const release = current[0];
+  // ADD-SUPERSEDED (owner 2026-12-18): a superseded qualification has no Current release; its latest release is imported (its national
+  // status shows Superseded on the review and on the course).
+  const latest = [...releases].sort((a, b) => (Number(field(b, "ReleaseNumber")) || 0) - (Number(field(a, "ReleaseNumber")) || 0))[0];
+  const release = current.length === 1 ? current[0] : current.length === 0 ? latest : undefined;
+  if (!release) throw new ImportError("Training.gov.au did not return one current release for this qualification.");
   const releaseNumber = field(release, "ReleaseNumber");
   const packageCode = field(result, "ParentCode");
   const filePaths = children(child(release, "Files"), "ReleaseFile")
     .map(file => field(file, "RelativePath").replaceAll("\\", "/").replace(/^\/+/, ""));
   const path = filePaths.find(item => /^[A-Za-z0-9_-]+\/[A-Za-z0-9_.-]+\.xml$/i.test(item));
-  if (!path || !releaseNumber) throw new ImportError("The current SOAP release has no supported qualification XML file.");
+  if (!path || !releaseNumber) throw new ImportError("The release has no supported qualification XML file.");
   const response = await fetch(`https://training.gov.au/TrainingComponentFiles/${path}`, {
     redirect: "error", signal: AbortSignal.timeout(15_000),
   }).catch(() => { throw new ImportError("The published Training.gov.au qualification XML could not be reached."); });

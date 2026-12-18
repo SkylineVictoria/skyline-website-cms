@@ -13633,5 +13633,13 @@
       "678221604c9e55edcb93ec571f8496f017baf0c1d816be00c0e286b39da6470a",
       "408e8fafe0555ba6ad9e0b9a4d2cd840a0363f5a7afe6ae13bfc49185a61d7b7"
     ]
+  },
+  {
+    "type": "technical",
+    "id": "add-superseded",
+    "reason": "ADD-SUPERSEDED (owner 2026-12-18): the manual add can fetch and import a superseded qualification (latest release); no configurable value.",
+    "fingerprints": [
+      "59bdd87fd2dae9b19e8b7443222a78c987032e617cb13ce335069f62822630df"
+    ]
   }
 ]

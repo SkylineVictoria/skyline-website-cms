@@ -6,6 +6,11 @@ repeats of the same entry were kept once. New entries go at the top, under today
 
 ## 2026-12-18
 
+### ADD-SUPERSEDED (owner 2026-12-18: "in manual allow me to bring superseded too"; Edge Function tga-course-import, not yet deployed; no migration)
+- tga-course-import/tga.ts: searchQualifications looks a full qualification code up directly (GetDetails) when the search did not list it, with its status (Superseded when it has no Current release); qualificationDetails imports the latest release when the qualification has no Current release (was: refused "did not return one current release"). Two or more Current releases are still refused. The course keeps tga_national_status as Training.gov.au gives it; COURSE-ACTIVE-ON-HOURS still never activates a Non-Current course.
+- deno check passed; not tried against Training.gov.au (credentials only on the server).
+- rules-register: none which qualifications the manual add can fetch; no fixed rule changes.
+
 ### APPLICATION-DELETE-TEST-ALL (2026-12-18, owner: Brijesh Ramesh could not be deleted, then "Full delete, test only"; migration 20261218170000)
 - Cause: the application (Completed) is kept by its CoE registration, 2 payments, an invoice, the enrolment, the induction and initial fees, so the delete refused (enrollment_registrations_application_id_fkey) before any file was touched.
 - Now a SLIT Admin's delete of such an application also deletes every record that depends on it (followed through each link, deepest first; the guards of the tables touched are switched off for that delete only). It stops, deleting nothing, if it would reach the student record, another application or more than 50,000 rows. Everyone else gets a plain refusal and withdraws instead. An Active application is still never deleted. Uploaded files of the linked records (payment evidence, CoE copy) stay in storage.

@@ -25,7 +25,7 @@ do $hosted_guard$ begin if (select system_identifier from pg_control_system()) =
 -- permanent pay link; split (first part, in effect once received), pay link first part or more, reminders, the Issue CoE / VoE gate and override, the
 -- same rows on the Qualification, withdrawn before the CoE: unpaid cancelled and a 05D refund request.
 -- INITIAL-FEES part 2 (owner 11 Dec, section 8b): library fees invoiced at once, custom fees after the RTO Manager or CEO, Pay now, reminders (3 days, 24 h, 3 overdue, then a staff task), the three fee sections and dues.
-select plan(521);
+select plan(523);
 create function pg_temp.fx_usi_valid() returns trigger language plpgsql as $fx$ begin
   insert into public.application_usi(application_id, usi, status, environment)
   select new.id, s.details->>'usi_number', 'valid', 'test' from public.enrollment_students s
@@ -1172,6 +1172,17 @@ select is(public.letter_format_abn('20643760721') || '|' || public.letter_format
   || '|' || public.letter_institute_value('rto', '45989'), '20 643 760 721|20 643 760 721|ABN pending|45989',
   'SCHOLARSHIP-LETTER-FOLLOWUPS the ABN prints as 20 643 760 721 (other values as entered)');
 select is(public.notification_dispatch_now(), null, 'SCHOLARSHIP-LETTER-FOLLOWUPS the direct worker start does nothing while the system tick is off, and never fails');
+-- INVOICE-SCHOLARSHIP-SUMMARY: an instalment invoice of a plan with a scholarship carries the plan's fee box (tuition / scholarships / total
+-- payable) for the summary block; an invoice of a plan without one carries nothing (prints as before)
+select pg_temp.as_user('a9100000-0000-0000-0000-000000000001');
+select is((select d->'planSummary'->>'tuitionCents' || '|' || (d->'planSummary'->>'scholarshipCents') || '|' || (d->'planSummary'->>'totalPayableCents')
+  from (select public.student_invoice_document(i.invoice_id) d from public.payment_plan_instalments i where i.plan_id = pg_temp.v('p3') and i.invoice_id is not null limit 1) z),
+  '950000|137500|812500', 'INVOICE-SCHOLARSHIP-SUMMARY an invoice of a plan with a scholarship carries tuition 9,500, the scholarship 1,375, total payable 8,125');
+select is((select coalesce(jsonb_typeof(d->'planSummary'), 'absent')
+  from (select public.student_invoice_document(i.invoice_id) d from public.payment_plan_instalments i join public.student_payment_plans p on p.id = i.plan_id
+        where i.invoice_id is not null and public.payment_scholarship_shown_total(p.id) = 0 limit 1) z),
+  'null', 'INVOICE-SCHOLARSHIP-SUMMARY an invoice of a plan without a scholarship carries no summary');
+select pg_temp.as_postgres();
 -- PLAN-INTAKE-END: an auto-created ongoing intake starting the same day as a dated intake of the same side is hidden from the form's start dates
 select pg_temp.as_postgres();
 select pg_temp.rule('lms.join_dates', '"Intake day one only"');

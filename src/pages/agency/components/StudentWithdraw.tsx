@@ -2,8 +2,10 @@ import { useState } from "react";
 import { Button, Field, Modal } from "@/pages/admin/components/ui";
 import { supabase } from "@/pages/admin/lib/supabase";
 
-/** Statuses a student may withdraw from (portal_student_withdraw checks the same; CoE / VoE issued and later go through SLIT). */
-export const STUDENT_WITHDRAWABLE = new Set(["draft", "submitted", "under_review", "action_required", "offer_issued", "offer_accepted"]);
+/** Statuses a student may withdraw from (portal_student_withdraw and application_withdraw_guard check the same). WITHDRAW-BEFORE-ACCEPT
+ * (owner 2026-12-18): never once the offer is accepted. */
+// rule-policy: technical withdraw-before-accept 2026-12-18 owner (WITHDRAW-BEFORE-ACCEPT): the student withdraws only before accepting the offer; no configurable value.
+export const STUDENT_WITHDRAWABLE = new Set(["draft", "submitted", "under_review", "action_required", "offer_issued"]);
 
 /**
  * STUDENT-WITHDRAW (owner, 2026-11-26): the student changes their own application's status the one way a student may: Withdraw, with a

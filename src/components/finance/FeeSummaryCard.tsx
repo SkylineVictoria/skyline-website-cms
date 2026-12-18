@@ -22,17 +22,22 @@ export default function FeeSummaryCard({ summary, onPay, busy = null, testId = "
     <div className="mt-3 grid gap-3 sm:grid-cols-3">
       {/* PAYMENTS-LAYOUT (owner 2026-12-18): non-tuition, tuition, then other fees */}{[...summary.sections].sort((x, y) => ORDER.indexOf(x.key) - ORDER.indexOf(y.key)).map((s) => <div key={s.key} className="rounded-lg border border-background-200 bg-background-50 p-3" data-testid={`${testId}-${s.key}`}>
         <p className="mb-1 font-semibold text-foreground-900">{SECTION_SHORT[s.key] ?? s.label}</p>
-        {line("Invoiced", s.invoicedCents)}
-        {line("Paid", s.paidCents)}
-        {line("Credited", s.creditedCents)}
-        {line("Outstanding", s.balanceCents, "font-semibold")}
-        {line("Overdue", s.overdueCents, s.overdueCents > 0 ? "font-semibold text-red-800" : "")}
-        {s.key === "tuition" && s.scheduledCents > 0 ? line("Scheduled, not invoiced yet", s.scheduledCents, "text-foreground-600") : null}
+        {/* PAYMENTS-DECLUTTER (owner 2026-12-18): credited, overdue and scheduled show only when there is an amount. */}
+        {s.invoicedCents === 0 && s.scheduledCents === 0 ? <p className="py-0.5 text-foreground-500">Nothing invoiced yet</p> : <>
+          {line("Invoiced", s.invoicedCents)}
+          {line("Paid", s.paidCents)}
+          {s.creditedCents > 0 ? line("Credited", s.creditedCents) : null}
+          {line("Outstanding", s.balanceCents, "font-semibold")}
+          {s.overdueCents > 0 ? line("Overdue", s.overdueCents, "font-semibold text-red-800") : null}
+          {s.key === "tuition" && s.scheduledCents > 0 ? line("Scheduled, not invoiced yet", s.scheduledCents, "text-foreground-600") : null}
+        </>}
       </div>)}
     </div>
     <div className="mt-3 flex flex-wrap items-baseline justify-between gap-2 rounded-lg border border-background-200 p-3" data-testid={`${testId}-total`}>
-      <span className="font-semibold text-foreground-900">Dues outstanding: {money(summary.outstandingCents)}</span>
-      <span className={summary.overdueCents > 0 ? "font-semibold text-red-800" : "text-foreground-600"}>Overdue: {money(summary.overdueCents)}</span>
+      {summary.outstandingCents > 0 || summary.overdueCents > 0 ? <>
+        <span className="font-semibold text-foreground-900">Dues outstanding: {money(summary.outstandingCents)}</span>
+        <span className={summary.overdueCents > 0 ? "font-semibold text-red-800" : "text-foreground-600"}>Overdue: {money(summary.overdueCents)}</span>
+      </> : <span className="text-foreground-700"><i className="ri-checkbox-circle-line mr-1 text-emerald-600" aria-hidden="true" />Nothing is owing right now.</span>}
     </div>
     {summary.dues.length ? <div className="mt-3 overflow-x-auto"><table className="w-full">
       <thead className="text-left text-xs uppercase tracking-wide text-foreground-600"><tr><th className="py-1 pr-2">Invoice</th><th className="pr-2">Description</th>
@@ -49,6 +54,6 @@ export default function FeeSummaryCard({ summary, onPay, busy = null, testId = "
             {busy === `fee-${d.invoiceId}` ? "Opening…" : "Pay now"}</button> : null}
         </td>
       </tr>)}</tbody></table></div>
-      : <p className="mt-3 text-foreground-600">Nothing is owing right now.</p>}
+      : null}
   </section>;
 }

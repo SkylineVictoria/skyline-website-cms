@@ -27,7 +27,6 @@ import OmaraAgentsPanel from "@/pages/admin/components/OmaraAgentsPanel";
 import { listOnboarding } from "@/pages/admin/lib/agentOnboarding";
 import { BusinessOfficesCard } from "@/pages/admin/components/OfficeLocations";
 import BusinessCommissions from "@/pages/admin/components/commissions/BusinessCommissions";
-import AgencyScholarshipCard from "@/pages/admin/components/AgencyScholarshipCard";
 import AgencyBranches from "@/pages/agency/components/AgencyBranches";
 import { consultantBranches, useAgencyBranches } from "@/pages/agency/lib/agencyBranches";
 
@@ -199,7 +198,6 @@ export default function BusinessDetailPage() {
       {tab === "details" ? <DetailsSection agencyId={agency.id} onSaved={load} /> : null}
       {tab === "details" && business.status === "Active" ? <div className="mt-6"><BusinessOnboarding business={business} onChanged={load} /></div> : null}
       {tab === "documents" ? <BusinessOnboarding business={business} onChanged={load} part="documents" /> : null}
-      {tab === "details" ? <AgencyScholarshipCard agencyId={agency.id} /> : null}
       {tab === "details" ? <BusinessOfficesCard agencyId={business.id} businessName={business.name} /> : null}
       {tab === "details" ? <OmaraAgentsPanel mode="linked" agencyId={business.id} /> : null}
       {tab === "agents" ? <AgentsSection business={{ id: business.id, name: business.name, status: business.status, operational, gateReason: business.gateReason ?? null, holding: !operational && business.status === "Onboarding" && stage !== "declined" }} onChanged={load} /> : null}

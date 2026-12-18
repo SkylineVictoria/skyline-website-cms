@@ -1,14 +1,12 @@
 // STUDENTS-ONE-LIST (owner, 2026-12-02: "make Students and Qualification one screen, without losing functionality, no clutter"; mock-up approved):
-// the per-student actions of the Students list (Edit, Invite / Resend, Change application status, Disable / Enable, Delete with its
+// the per-student actions of the Students list (Edit, Invite / Resend, Disable / Enable, Delete with its
 // "everything this deletes" confirmation), as one hook so the merged list and its row menu keep every action. Same calls and wording as
 // StudentsTable (which keeps its own copy for the Business and Agent pages).
 import { useState, type ReactNode } from "react";
 import { ConfirmDialog, DangerDialog } from "@/pages/admin/components/ui";
 import { useToast } from "@/pages/admin/components/toastContext";
 import EditStudentDialog from "@/pages/admin/components/EditStudentDialog";
-import { opensDrawer, statusChoices, statusInfo, useApplicationStatuses, type StatusAction } from "@/lib/applicationStatuses";
-import { StatusActionDialog } from "@/components/shared/application-status/StatusDialogs";
-import { changeApplicationStatus } from "@/pages/agency/lib/portalApplications";
+import { statusInfo, useApplicationStatuses } from "@/lib/applicationStatuses";
 import { deleteStudentEverything, studentDeletePreview, studentLinkLabel, studentLinks, ENROLMENT_LABEL, PORTAL_ACCESS_LABEL, sendStudentInvitation, setStudentStatus,
   type StudentRow } from "@/pages/admin/lib/businessData";
 
@@ -32,19 +30,9 @@ export function useStudentActions(onChanged: () => void) {
   const [busyId, setBusyId] = useState("");
   const [editing, setEditing] = useState<StudentRow | null>(null);
   const [confirmDisable, setConfirmDisable] = useState<StudentRow | null>(null);
-  const [move, setMove] = useState<{ row: StudentRow; applicationId: string; action: StatusAction } | null>(null);
-  const [dialog, setDialog] = useState<{ row: StudentRow; application: { id: string; reference: string; intake: string }; action: StatusAction } | null>(null);
   const [deleteAsk, setDeleteAsk] = useState<{ row: StudentRow; items: string[]; applications: number } | null>(null);
   const [deleteError, setDeleteError] = useState("");
 
-  // STATUS-FORWARD-ONLY (owner, 2026-12-07: "its status can't go back once you move further"): only the moves to a later status in the status
-  // order (Manage Rules) are offered; going back to an earlier status is not.
-  // rule-policy: technical status-forward-only 2026-12-07 owner (STATUS-FORWARD-ONLY): an application status moves only forward in the status order (Manage Rules sort); the allowed moves stay in the status rules; no configurable value.
-  const movesFrom = (status: string) => {
-    // STATUS-DROPDOWN-DRAWERS (owner 2026-12-18): the valid next steps and Withdraw / Reject only (statusChoices), never Active.
-    const choice = statusChoices(workflow, status);
-    return [...choice.next, ...choice.ends];
-  };
   const statusLabel = (status: string) => statusInfo(workflow, status).label;
 
   const invite = async (row: StudentRow) => {
@@ -63,26 +51,7 @@ export function useStudentActions(onChanged: () => void) {
     } catch (e) { push(e instanceof Error ? e.message : "We could not change this student's status.", "error"); }
     finally { setBusyId(""); setConfirmDisable(null); }
   };
-  /** A value from the status drop-down: a move of the main application, or switch the student off / on. */
-  const pickStatus = (row: StudentRow, value: string) => {
-    if (value === "__inactive") { setConfirmDisable(row); return; }
-    if (value === "__enable") { void changeStudentStatus(row, "Active"); return; }
-    // STUDENTS-APP-DROPDOWN (owner, 2026-12-03): a student with only a draft application changes that draft's status.
-    const app = mainApplication(row) ?? row.applicationRows?.[0] ?? null;
-    const action = app ? movesFrom(app.status).find((a) => a.to === value) : undefined;
-    if (app && action && opensDrawer(action)) setDialog({ row, application: { id: app.id, reference: app.reference, intake: app.intake }, action });
-    else if (app && action) setMove({ row, applicationId: app.id, action });
-  };
-  const runMove = async () => {
-    if (!move) return;
-    setBusyId(move.row.id);
-    try {
-      const result = await changeApplicationStatus(move.applicationId, move.action.action, { note: "Changed on the Students list" });
-      push(`${move.row.name || move.row.email} is now ${result.label}.`);
-      onChanged();
-    } catch (e) { push(e instanceof Error ? e.message : "We could not change the status.", "error"); }
-    finally { setBusyId(""); setMove(null); }
-  };
+
   const askDelete = async (row: StudentRow) => {
     setBusyId(row.id);
     try {
@@ -116,14 +85,6 @@ export function useStudentActions(onChanged: () => void) {
 
   const dialogs: ReactNode = <>
     <EditStudentDialog student={editing} onClose={() => setEditing(null)} onSaved={onChanged} />
-    {dialog ? <StatusActionDialog application={{ id: dialog.application.id, reference: dialog.application.reference, studentName: dialog.row.name ?? "", studentId: dialog.row.id, intake: dialog.application.intake }}
-      action={dialog.action} onClose={() => setDialog(null)}
-      onDone={(result) => { push(`${dialog.row.name || dialog.row.email} is now ${result.label}.`); setDialog(null); onChanged(); }} /> : null}
-    <ConfirmDialog open={Boolean(move)}
-      title={`Change ${move?.row.name || move?.row.email || "this student"} to ${move?.action.to ? statusLabel(move.action.to) : ""}?`}
-      // rule-policy: technical status-dialogs 2026-12-07 owner (STATUS-DIALOGS): statuses with a dialog open it; status keys and wording only, no configurable value.
-      message="This moves the application to the next step."
-      confirmLabel={busyId ? "Saving…" : "Change status"} onConfirm={() => { if (!busyId) void runMove(); }} onCancel={() => { if (!busyId) setMove(null); }} />
     <DangerDialog open={Boolean(deleteAsk)} title={`Delete ${deleteAsk?.row.name || deleteAsk?.row.email || "this student"}?`}
       intro={`Are you sure? This deletes the student, their ${deleteAsk?.applications ?? 0} application${deleteAsk?.applications === 1 ? "" : "s"} and every application document and file below.`}
       items={deleteAsk?.items ?? []} confirmLabel="Yes, delete" busy={Boolean(busyId)} error={deleteError}
@@ -134,6 +95,6 @@ export function useStudentActions(onChanged: () => void) {
       onCancel={() => { if (!busyId) setConfirmDisable(null); }} />
   </>;
 
-  return { busyId, movesFrom, statusLabel, statusHint: (status: string) => statusChoices(workflow, status).hint, invite, pickStatus, edit: setEditing, askDelete, disable: setConfirmDisable,
+  return { busyId, statusLabel, invite, edit: setEditing, askDelete, disable: setConfirmDisable,
     enable: (row: StudentRow) => void changeStudentStatus(row, "Active"), dialogs };
 }

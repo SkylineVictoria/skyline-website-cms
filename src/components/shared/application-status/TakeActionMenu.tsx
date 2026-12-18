@@ -15,9 +15,8 @@ import { CcAgent } from "./CcAgent";
 import { sendCc, useCcDefault } from "@/lib/ccAgent";
 import { prepareOfferResend } from "@/lib/offerSigningLayout";
 import { useOverlayRoot } from "@/router/recordDrawerCore";
-import { setStudentStatus } from "@/pages/admin/lib/businessData";
-import { supabase } from "@/pages/admin/lib/supabase";
 import { announceDataChanged } from "@/lib/liveData";
+import { initialPaymentGate, initialPaymentLines } from "@/lib/initialFees";
 
 type Variant = "menu" | "row" | "select";
 /** The application's initial payment for the Issue CoE / VoE step (application_initial_payments): greyed out with the reason until it is met. */
@@ -30,7 +29,7 @@ export interface InitialPaymentGate { ok: boolean; reason: string }
  * offer letter and Issue CoE / VoE open a right-side drawer; Enrol and the moves that need a reason a small dialog; the rest a confirm.
  * After a change the badge updates at once (onStatus) and a toast says so, with Undo for a change made with a reason.
  */
-export default function TakeActionMenu({ application, onStatus, onDone, onResult, variant = "menu", align = "right", size = "sm", reviewIssues = 0, initialPayment = null }: {
+export default function TakeActionMenu({ application, onStatus, onDone, onResult, variant = "menu", align = "right", size = "sm", reviewIssues = 0, initialPayment }: {
   application: OfferApplication & { status: string };
   /** The status to show now; the previous one again after Undo. */
   onStatus?: (status: string) => void;
@@ -42,7 +41,7 @@ export default function TakeActionMenu({ application, onStatus, onDone, onResult
   size?: "sm" | "md";
   /** Review problems still open (validation errors): Issue offer letter then needs an override note. */
   reviewIssues?: number;
-  /** select: the Issue CoE / VoE step waits for the initial payment (null = no initial fees, nothing to wait for). */
+  /** select: the Issue CoE / VoE step waits for the initial payment (null = no initial fees, nothing to wait for; left out = read here). */
   initialPayment?: InitialPaymentGate | null;
 }) {
   const overlayRoot = useOverlayRoot();
@@ -83,31 +82,36 @@ export default function TakeActionMenu({ application, onStatus, onDone, onResult
   // Withdrawn and Inactive (switch the student off, as on the Students page); no earlier or disabled statuses. Issue CoE / VoE waits,
   // greyed out with the reason, until the initial payment's minimum is received (the database checks again).
   // rule-policy: technical application-status-select 2026-12-15 owner (APPLICATION-STATUS-SELECT): status keys and wording only, no configurable value.
-  const [inactive, setInactive] = useState(false);
   const here = statusInfo(workflow, application.status);
+  // ONE-STATUS-CONTROL (owner 2026-12-18): a screen that does not pass the initial payment has it read here, only while it can matter.
+  // rule-policy: technical one-status-control 2026-12-18 owner (ONE-STATUS-CONTROL): status key only; the initial payment rule stays in the database.
+  const [ownPayment, setOwnPayment] = useState<InitialPaymentGate | null | undefined>(undefined);
+  const readOwnPayment = variant === "select" && initialPayment === undefined && application.status === "offer_accepted";
+  useEffect(() => {
+    if (!readOwnPayment) return undefined;
+    let live = true;
+    void initialPaymentLines([application.id]).then((lines) => { if (live) setOwnPayment(initialPaymentGate(lines[application.id])); }, () => { if (live) setOwnPayment(null); });
+    return () => { live = false; };
+  }, [readOwnPayment, application.id]);
+  const payment = initialPayment === undefined ? ownPayment ?? null : initialPayment;
   // STATUS-DROPDOWN-DRAWERS (owner 2026-12-18): the valid next steps only (statusChoices, the one list for every dropdown), each opening its
   // drawer; Withdraw / Reject below; nothing disabled, never Active.
+  // ONE-STATUS-CONTROL (owner 2026-12-18): the one status dropdown of every screen (application list and detail, Students): the next
+  // steps the status rules allow this user, then Reject / Withdraw; nothing disabled, never Active, never a direct change (each choice
+  // opens its drawer). Issue CoE / VoE is offered only once the initial payment is met; until then the dropdown says what it waits for.
+  // Switching a student off stays in the row's ⋯ menu (Disable student).
   const choices = statusChoices(workflow, application.status);
-  const nextSteps = choices.next;
+  const blockedReason = (a: StatusAction) => a.kind === "coe" && payment && !payment.ok ? payment.reason : "";
+  const nextSteps = choices.next.filter((a) => !blockedReason(a));
+  const waits = choices.next.find((a) => blockedReason(a));
+  const hint = waits ? `Waits: ${blockedReason(waits).replace(/^waits for /, "")}` : nextSteps.length ? "" : choices.hint;
   const ends = choices.ends;
-  const blockedReason = (a: StatusAction) => a.kind === "coe" && initialPayment && !initialPayment.ok ? initialPayment.reason : "";
-  const canSwitchOff = workflow.ready && !here.final;
+  // Start induction is a SLIT step (an agency user or student never sees it).
+  // rule-policy: technical one-status-control 2026-12-18 owner (ONE-STATUS-CONTROL): the agency and student roles; no configurable value.
+  const staffUser = (workflow.roles ?? []).some((r) => !["agency_admin", "agent", "student"].includes(r));
   // rule-policy: technical induction-only-path 2026-12-15 owner (INDUCTION-ONLY-PATH): status key only; the session flow is checked by the database.
-  const startInduction = application.status === "awaiting_induction";
+  const startInduction = staffUser && application.status === "awaiting_induction";
   const navigate = useNavigate();
-  const switchOff = async () => {
-    setBusy(true); setError("");
-    try {
-      const { data, error: readError } = await supabase.from("enrollment_applications").select("student_id").eq("id", application.id).maybeSingle();
-      const studentId = application.studentId ?? (data as { student_id?: string | null } | null)?.student_id ?? null;
-      if (readError || !studentId) throw new Error("This application has no student record to switch off.");
-      await setStudentStatus(studentId, "Inactive");
-      announceDataChanged();
-      setInactive(false);
-      onResult?.(`${application.studentName || "The student"} is now Inactive: their applications are locked.`, true); onDone?.();
-    } catch (e) { setError(e instanceof Error ? e.message : "The student could not be switched off."); }
-    finally { setBusy(false); }
-  };
 
   useEffect(() => {
     if (!open) return undefined;
@@ -151,9 +155,9 @@ export default function TakeActionMenu({ application, onStatus, onDone, onResult
 
   if (workflow.error) return <StatusConfigError compact />;
   if (!workflow.ready) return <span className="inline-block h-8 w-20 animate-pulse rounded-lg bg-background-100" aria-label="Loading actions" />;
-  if (variant === "select" && !nextSteps.length && !ends.length && !startInduction && !canSwitchOff) {
-    return <span className="inline-flex items-center gap-1.5" title={choices.hint || undefined}><StatusBadge status={application.status} size="sm" />
-      {choices.hint ? <span className="whitespace-nowrap text-2xs text-foreground-500" data-testid="status-select-hint">{choices.hint}</span> : null}</span>;
+  if (variant === "select" && !nextSteps.length && !ends.length && !startInduction) {
+    return <span className="inline-flex items-center gap-1.5" title={hint || undefined}><StatusBadge status={application.status} size="sm" />
+      {hint ? <span className="whitespace-nowrap text-2xs text-foreground-500" data-testid="status-select-hint">{hint}</span> : null}</span>;
   }
   if (!actions.length && variant !== "select") {
     return statusInfo(workflow, application.status).final ? <FinalBadge />
@@ -176,6 +180,7 @@ export default function TakeActionMenu({ application, onStatus, onDone, onResult
     const from = application.status;
     setActive(null);
     onStatus?.(result.status);
+    announceDataChanged();
     const undo: ToastAction | undefined = result.undoable ? {
       label: "Undo",
       onClick: () => void revertApplicationStatus(application.id).then((back) => { onStatus?.(back.status); onResult?.(`Undone: ${application.studentName || "the application"} is ${back.label} again.`, true); onDone?.(); },
@@ -236,21 +241,19 @@ export default function TakeActionMenu({ application, onStatus, onDone, onResult
   const selectBody = (
     <>
       {nextSteps.map((a) => (
-        <button key={a.action} type="button" role="menuitem" disabled={!!blockedReason(a)} onClick={() => choose(a)} data-action={a.action} className={`${selectItem} font-medium text-foreground-950`}>
-          <i className={`${blockedReason(a) ? "ri-lock-line" : a.icon || "ri-arrow-right-line"} text-base leading-none text-foreground-500`} aria-hidden="true" />
-          <span className="min-w-0">{a.label}{blockedReason(a) ? <span className="block text-2xs font-normal text-amber-800" data-testid="status-select-blocked">Waits: {blockedReason(a).replace(/^waits for /, "")}</span> : null}</span>
+        <button key={a.action} type="button" role="menuitem" onClick={() => choose(a)} data-action={a.action} className={`${selectItem} font-medium text-foreground-950`}>
+          <i className={`${a.icon || "ri-arrow-right-line"} text-base leading-none text-foreground-500`} aria-hidden="true" />
+          <span className="min-w-0">{a.label}</span>
         </button>))}
       {startInduction ? (
         <button type="button" role="menuitem" data-testid="status-start-induction" className={`${selectItem} font-medium text-foreground-950`}
           onClick={() => { setOpen(false); navigate(`/admin/inductions?only=${encodeURIComponent(application.id)}`); }}>
           <i className="ri-qr-code-line text-base leading-none text-foreground-500" aria-hidden="true" />Start induction
         </button>) : null}
-      {!nextSteps.length && !startInduction && choices.hint ? <p className="px-3 py-1.5 text-xs text-foreground-500" data-testid="status-select-hint">{choices.hint}</p> : null}
-      {(ends.length || canSwitchOff) && (nextSteps.length || startInduction || choices.hint) ? <div className="my-1 border-t border-background-200" /> : null}
+      {!startInduction && hint ? <p className="px-3 py-1.5 text-xs text-foreground-500" data-testid="status-select-hint">{hint}</p> : null}
+      {ends.length && (nextSteps.length || startInduction || hint) ? <div className="my-1 border-t border-background-200" /> : null}
       {ends.map((end) => <button key={end.action} type="button" role="menuitem" onClick={() => choose(end)} data-action={end.action} className={`${selectItem} text-red-700`}>
         <i className={`${end.to === "rejected" ? "ri-forbid-line" : "ri-close-circle-line"} text-base leading-none text-red-600`} aria-hidden="true" />{end.label}</button>)}
-      {canSwitchOff ? <button type="button" role="menuitem" data-action="__inactive" onClick={() => { setOpen(false); setError(""); setInactive(true); }} className={`${selectItem} text-foreground-800`}>
-        <i className="ri-user-unfollow-line text-base leading-none text-foreground-500" aria-hidden="true" />Inactive (switch off student)</button> : null}
     </>
   );
   const sizeClass = size === "md" ? "h-9 px-3 text-sm" : "h-8 px-2.5 text-xs";
@@ -313,12 +316,6 @@ export default function TakeActionMenu({ application, onStatus, onDone, onResult
         </div>
       ), overlayRoot) : null}
 
-      {inactive ? (
-        <ConfirmDialog title="Switch off this student?" confirmLabel="Switch off" tone="danger" busy={busy} onClose={() => { if (!busy) setInactive(false); }} onConfirm={() => void switchOff()}
-          body={`${application.studentName || "The student"} becomes Inactive: all of their applications are locked until the student is switched on again (Students).`}>
-          {error ? <p className="mt-2 text-sm text-red-700" role="alert">{error}</p> : null}
-        </ConfirmDialog>
-      ) : null}
       {active?.kind === "offer_letter" ? (
         <OfferLetterDrawer application={application} reviewIssues={reviewIssues} onClose={close}
           onSent={() => { const to = active.to; setActive(null); if (to) onStatus?.(to); onResult?.("Offer letter sent.", true); onDone?.(); }} />

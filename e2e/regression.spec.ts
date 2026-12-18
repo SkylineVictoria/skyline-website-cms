@@ -1795,7 +1795,7 @@ test("AGENCY-RESUBMIT + STATUS-DROPDOWN-DRAWERS: the consultant sends an Action 
   expect((await agentClient.rpc("portal_application_resubmit", { p_application: id, p_note: "Fixed", p_consent: null })).error?.message).toMatch(/Only the student can sign and resubmit/);
   expect(sql(`select status from public.enrollment_applications where id = '${id}'`)).toBe("action_required");
 
-  // Staff: Action required waits on the student (only Withdraw / Reject, with the hint); Submitted offers Action required and Issue offer letter.
+  // Staff: Action required waits on the student (only Reject, with the hint: staff never withdraw, WITHDRAW-BEFORE-ACCEPT); Submitted offers Action required and Issue offer letter.
   const admin = await createAdmin("status-drawers");
   await page.context().clearCookies();
   await page.evaluate(() => window.localStorage.clear());
@@ -1805,14 +1805,14 @@ test("AGENCY-RESUBMIT + STATUS-DROPDOWN-DRAWERS: the consultant sends an Action 
   await page.getByTestId("status-select").first().click();
   const menu = page.getByTestId("take-action-menu");
   await expect(menu.getByTestId("status-select-hint")).toHaveText("Waiting on the student to resubmit");
-  expect(await menu.getByRole("menuitem").allInnerTexts()).toEqual([wfLabel("action_required", "withdraw"), wfLabel("action_required", "reject"), "Inactive (switch off student)"]);
+  expect(await menu.getByRole("menuitem").allInnerTexts()).toEqual([wfLabel("action_required", "reject")]);
   await page.keyboard.press("Escape");
   sql(`begin; set local session_replication_role = replica; update public.enrollment_applications set status = 'submitted' where id = '${id}'; commit;`);
   await page.goto(`/admin/applications/${id}`);
   await page.getByTestId("status-select").first().click();
   const items = await menu.getByRole("menuitem").allInnerTexts();
   expect(items.slice(0, 2).sort()).toEqual([wfLabel("submitted", "action_required"), wfLabel("submitted", "issue_offer")].sort());
-  expect(items.join("|")).not.toMatch(/not from here|Active\b(?! \()/);
+  expect(items.join("|")).not.toMatch(/not from here|Active\b(?! \()|Withdraw|Inactive/);
   // Action required from the badge opens the reason drawer, never a direct change.
   await menu.getByRole("menuitem", { name: wfLabel("submitted", "action_required"), exact: true }).click();
   const drawer = page.getByTestId("reason-dialog");
@@ -1827,19 +1827,31 @@ test("AGENCY-RESUBMIT + STATUS-DROPDOWN-DRAWERS: the consultant sends an Action 
   await expect.poll(() => sql(`select status from public.enrollment_applications where id = '${id}'`)).toBe("action_required");
   await shot(page, "status-dropdown-action-required");
 
-  // The Students page Enrollment Form column: the same drawer, only the valid steps, never Active.
+  // ONE-STATUS-CONTROL: the Students page Enrollment Form column uses the same dropdown on the row (no expanding, no status items in ⋯):
+  // the same drawer, only the valid steps, never Active; on success the drawer closes and the row shows the new status.
   sql(`begin; set local session_replication_role = replica; update public.enrollment_applications set status = 'submitted' where id = '${id}'; commit;`);
   await page.goto("/admin/students");
   await page.getByLabel("Search students").fill(name);
-  const select = page.getByLabel(`Enrollment Form status for ${name}`);
-  await expect(select).toBeVisible({ timeout: 30_000 });
-  await select.click();
-  const options = await page.getByRole("listbox").getByRole("option").allInnerTexts();
-  expect(options.join("|")).not.toMatch(/not from here/);
+  const rowSelect = page.getByTestId("status-select").first();
+  await expect(rowSelect).toHaveAttribute("data-status", "submitted", { timeout: 30_000 });
+  await rowSelect.click();
+  const options = await menu.getByRole("menuitem").allInnerTexts();
+  expect(options.join("|")).not.toMatch(/not from here|Withdraw|Inactive/);
   expect(options.map((o) => o.trim())).not.toContain(wfStatusLabel("active"));
-  await page.getByRole("listbox").getByRole("option", { name: wfStatusLabel("action_required"), exact: true }).click();
-  await expect(page.getByTestId("reason-dialog")).toBeVisible();
+  await menu.getByRole("menuitem", { name: wfLabel("submitted", "action_required"), exact: true }).click();
+  const rowDrawer = page.getByTestId("reason-dialog");
+  await expect(rowDrawer).toBeVisible();
   expect(sql(`select status from public.enrollment_applications where id = '${id}'`)).toBe("submitted");
+  await choose(rowDrawer.getByTestId("reason-select"), { index: 1 });
+  await rowDrawer.getByTestId("reason-confirm").click();
+  await expect(rowDrawer).toHaveCount(0);
+  await expect(page.getByTestId("status-select").first()).toHaveAttribute("data-status", "action_required");
+  await expect.poll(() => sql(`select status from public.enrollment_applications where id = '${id}'`)).toBe("action_required");
+  await shot(page, "students-row-status-drawer");
+  // The ⋯ menu has no status items any more.
+  await page.getByTestId("students-row-menu").first().click();
+  await expect(page.getByRole("menuitem", { name: /Change Enrollment Form status/ })).toHaveCount(0);
+  await page.keyboard.press("Escape");
 });
 
 test("Settings › Application statuses: an admin renames a status (live everywhere, audited), the automatic moves are locked, reasons per status", async ({ page }) => {
@@ -2592,6 +2604,16 @@ test("OFFER-FEES-FIXED: the offer letter shows the course fees as set on the cou
   // The database no longer lets the app set a per-offer tuition.
   const client = await signedInClient(admin.email);
   expect((await client.rpc("offer_tuition_set", { p_application: withAward, p_course: course, p_data: { choice: "override", overrideCents: 1000000, reason: "x" } })).error).not.toBeNull();
+  // PROMO-RETIRED: no Promo codes view in Finance › Payments, no agency scholarship card on the business; the old calls are refused.
+  await page.keyboard.press("Escape");
+  await page.goto("/admin/finance/payments?view=promo_codes");
+  await expect(page.getByRole("heading").first()).toBeVisible({ timeout: 30_000 });
+  await expect(page.getByText("Promo codes", { exact: true })).toHaveCount(0);
+  await page.goto(`/admin/businesses/${agency}`);
+  await expect(page.getByRole("heading").first()).toBeVisible({ timeout: 30_000 });
+  await expect(page.getByTestId("agency-scholarship")).toHaveCount(0);
+  expect((await client.rpc("tuition_promo_admin", { p_action: "list", p_data: {} })).error?.message ?? "").toMatch(/permission denied/);
+  expect((await client.rpc("agency_scholarship_admin", { p_action: "get", p_data: { agencyId: agency } })).error?.message ?? "").toMatch(/permission denied/);
   void manual;
 });
 
@@ -2706,8 +2728,9 @@ test("initial payment: accepted offer -> no email; the link asks for the full am
   await expect(dot).toHaveAttribute("title", "Initial payment: $0 of $1,500");
   await expect(page.getByTestId("initial-payment-line")).toHaveCount(0);
   await page.getByTestId("status-select").first().click();
-  await expect(page.getByTestId("take-action-menu").getByRole("menuitem").first(), "Issue CoE / VoE is greyed out until $500 is received").toBeDisabled();
-  await expect(page.getByTestId("status-select-blocked").first()).toContainText("$500.00");
+  // ONE-STATUS-CONTROL: Issue CoE / VoE is not offered until $500 is received; the dropdown says what it waits for (no disabled items).
+  await expect(page.getByTestId("take-action-menu").getByRole("menuitem", { name: /CoE/ })).toHaveCount(0);
+  await expect(page.getByTestId("take-action-menu").getByTestId("status-select-hint")).toContainText("$500.00");
   await page.keyboard.press("Escape");
   expect(sql(`select (public.initial_fee_gate('${id}')->>'ok')`), "the CoE / VoE gate waits for $500").toBe("false");
   await fees.getByTestId("initial-fees-details").click();
@@ -2746,8 +2769,8 @@ test("initial payment: accepted offer -> no email; the link asks for the full am
   await expect(dot).toHaveAttribute("data-state", "partial");
   await expect(dot).toHaveAttribute("title", "Initial payment: $1,000 of $1,500");
   await page.getByTestId("status-select").first().click();
-  await expect(page.getByTestId("take-action-menu").getByRole("menuitem").first()).toBeEnabled();
-  await expect(page.getByTestId("status-select-blocked")).toHaveCount(0);
+  await expect(page.getByTestId("take-action-menu").getByRole("menuitem", { name: /CoE/ }).first()).toBeEnabled();
+  await expect(page.getByTestId("take-action-menu").getByTestId("status-select-hint")).toHaveCount(0);
   await page.keyboard.press("Escape");
   expect(sql(`select (public.initial_fee_gate('${id}')->>'ok')`), "Issue CoE / VoE allowed once $500 is received").toBe("true");
   await payer.goto(payPath);

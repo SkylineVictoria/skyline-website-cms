@@ -60,6 +60,7 @@ import InductionStatusLine from "@/components/shared/induction/InductionStatusLi
 import { PortalEmpty, PortalError, PortalLoading } from "@/pages/agency/components/PortalUI";
 
 import { portalScopeCacheKey } from "@/lib/portalScope";
+import { StatusSelect } from "@/components/shared/application-status/StatusSelect";
 
 /** Reports the Review step’s open problems to the page (the header’s Take action asks for an override note while there are any). */
 function ReviewIssuesReporter({ count, onCount }: { count: number; onCount: (n: number) => void }) {
@@ -410,11 +411,11 @@ export default function ApplicationDetailPage() {
             {application.studentName || "New application"}
           </h1>
           {/* APPLICATION-STATUS-SELECT (owner 2026-12-15): staff change the status here (the next step, Withdrawn, Inactive); others see the badge. */}
-          {isSlit ? <TakeActionMenu variant="select" initialPayment={initialPaymentGate(payLine ?? undefined)} onStatus={() => undefined} onDone={() => void load()} reviewIssues={reviewIssues}
+          {/* ONE-STATUS-CONTROL (owner 2026-12-18): the shared status dropdown for every role (each sees only what it may do). */}
+          <StatusSelect initialPayment={initialPaymentGate(payLine ?? undefined)} onStatus={() => undefined} onDone={() => void load()} reviewIssues={reviewIssues}
             onResult={(message, _ok, action) => toast.show(message, action, action ? 5000 : undefined)}
             application={{ id: application.id, status: application.status, reference: application.reference, studentName: application.studentName, studentId: application.studentId,
               course: application.courses[0] ? { title: application.courses[0].title, code: application.courses[0].code } : null, intake: application.intake }} />
-            : <StatusBadge status={application.status} size="sm" />}
           {/* APPLICATION-STATUS-DECLUTTER (owner 2026-12-15): the initial payment as an icon beside the status badge (from Offer accepted). */}
           <InitialPaymentDot line={payLine ?? undefined} status={application.status} />
           {application.isTest ? (

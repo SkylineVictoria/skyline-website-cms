@@ -27,3 +27,15 @@ export function refundBlockedWhy(scope: RefundScope | null | undefined): string 
   return s ? `${NO_REFUND} · ${s.label}` : `${NO_REFUND}. A refund needs a CEO-approved exception.`;
 }
 
+
+/** PAYMENTS-DECLUTTER (owner 2026-12-18): the refund actions as "More" menu items (same rules as RefundAction). */
+export function refundMenuItems({ scope, canRefund, canRaise, onRefund, onException }: {
+  scope: RefundScope | null | undefined; canRefund: boolean; canRaise: boolean; onRefund: () => void; onException: () => void;
+}): { label: string; icon: string; disabled?: boolean; onClick: () => void }[] {
+  const why = refundBlockedWhy(scope);
+  const exceptionOpen = scope?.exception && ["pending", "approved"].includes(scope.exception.status);
+  const items: { label: string; icon: string; disabled?: boolean; onClick: () => void }[] = [];
+  if (canRefund) items.push({ label: why ? `Refund request (${NO_REFUND})` : "Refund request", icon: "ri-refund-2-line", disabled: Boolean(why), onClick: onRefund });
+  if (scope?.stage === "after_induction" && !exceptionOpen && canRaise) items.push({ label: "Refund exception", icon: "ri-shield-star-line", onClick: onException });
+  return items;
+}

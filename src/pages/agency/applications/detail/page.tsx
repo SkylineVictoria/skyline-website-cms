@@ -25,7 +25,6 @@ import Toast from "@/components/shared/application-form/Toast";
 import { useToast } from "@/components/shared/application-form/useToast";
 import { AgentMetaEditor, ApplicantStatusBanner, OfferDepositCard, OfferLettersList } from "@/pages/agency/components/ApplicationStatusPanels";
 import InitialFeesCard from "@/components/finance/InitialFeesCard";
-import InitialPaymentDot from "@/components/finance/InitialPaymentLine";
 import { initialPaymentGate, initialPaymentLines, type InitialPaymentLine as PaymentLine } from "@/lib/initialFees";
 import { useDataChanged, useDataVersion } from "@/lib/liveData";
 import {
@@ -412,12 +411,12 @@ export default function ApplicationDetailPage() {
           </h1>
           {/* APPLICATION-STATUS-SELECT (owner 2026-12-15): staff change the status here (the next step, Withdrawn, Inactive); others see the badge. */}
           {/* ONE-STATUS-CONTROL (owner 2026-12-18): the shared status dropdown for every role (each sees only what it may do). */}
-          <StatusSelect initialPayment={initialPaymentGate(payLine ?? undefined)} onStatus={() => undefined} onDone={() => void load()} reviewIssues={reviewIssues}
+          {/* // rule-policy: technical status-column-layout 2026-12-18 owner (STATUS-COLUMN-LAYOUT): layout and wording only, no configurable value. */}
+          {/* STATUS-COLUMN-LAYOUT (owner 2026-12-18): the initial payment icon sits inside the status control, beside the badge (from Offer accepted). */}
+          <StatusSelect initialPayment={initialPaymentGate(payLine ?? undefined)} paymentLine={payLine ?? null} onStatus={() => undefined} onDone={() => void load()} reviewIssues={reviewIssues}
             onResult={(message, _ok, action) => toast.show(message, action, action ? 5000 : undefined)}
             application={{ id: application.id, status: application.status, reference: application.reference, studentName: application.studentName, studentId: application.studentId,
               course: application.courses[0] ? { title: application.courses[0].title, code: application.courses[0].code } : null, intake: application.intake }} />
-          {/* APPLICATION-STATUS-DECLUTTER (owner 2026-12-15): the initial payment as an icon beside the status badge (from Offer accepted). */}
-          <InitialPaymentDot line={payLine ?? undefined} status={application.status} />
           {application.isTest ? (
             <span className="rounded-full bg-accent-100 px-2.5 py-1 text-2xs font-semibold uppercase text-accent-900">Test data</span>
           ) : null}

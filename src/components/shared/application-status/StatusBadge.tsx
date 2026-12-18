@@ -16,7 +16,7 @@ export default function StatusBadge({ status, size = "md" }: { status: string; s
   }
   return (
     <span data-testid="status-badge" data-status={status} style={colors ?? undefined}
-      className={`inline-flex items-center whitespace-nowrap rounded-full border font-semibold ${sizeClass} ${colors ? "" : "border-background-300 text-foreground-500"}`}>
+      className={`inline-flex items-center !whitespace-nowrap rounded-full border font-semibold ${sizeClass} ${colors ? "" : "border-background-300 text-foreground-500"}`}>
       {info?.label ?? "—"}
     </span>
   );

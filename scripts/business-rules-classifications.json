@@ -14135,5 +14135,14 @@
       "f11f77000671e75aca6f0131303f3fb794f6dbd02225b959c19dd811591fcad3",
       "48c0c516fc727ea92b85190fc2d57c936758280abf01cfee566ac62f442c23e1"
     ]
+  },
+  {
+    "type": "technical",
+    "id": "no-batch-own-calendar",
+    "reason": "Reads a batch's fields for the Cohorts page (own_calendar dropped) / the rules register's own text; no rule enforced here.",
+    "fingerprints": [
+      "6ccbbf97cc360154fabe8cd6381ab498dc74320826e13fb8b1ad9d4e3e0aa131",
+      "1b78e1908c57cc55562eedf5c0a0c329d86573907bcc1c3209ddab9b561b0739"
+    ]
   }
 ]

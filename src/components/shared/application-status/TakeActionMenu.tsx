@@ -1,22 +1,23 @@
-import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 import { useNavigate } from "react-router-dom";
 import { ConfirmDialog } from "./ActionDrawer";
 import OfferLetterDrawer, { type OfferApplication } from "./OfferLetterDrawer";
-import StatusBadge, { FinalBadge, StatusConfigError } from "./StatusBadge";
+import { FinalBadge, StatusConfigError } from "./StatusBadge";
 import { CoeVoeDrawer, EnrolDialog, ReasonDialog, type StatusResult } from "./StatusDialogs";
 import EnrolMailboxDialog from "./EnrolMailboxDialog";
 import ActivateInIntakeDialog from "./ActivateInIntakeDialog";
 import { FORM_LABEL } from "@/components/shared/application-form/Field";
 import type { ToastAction } from "@/components/shared/application-form/useToast";
-import { badgeColors, drawerActionFor, getAllowedActions, isDialogAction, moveKey, staffMayPick, statusChoices, statusInfo, statusMoves, useApplicationStatuses, type StatusAction } from "@/lib/applicationStatuses";
+import { badgeColors, drawerActionFor, getAllowedActions, isDialogAction, moveKey, staffMayPick, shortStatusHint, statusChoices, statusInfo, statusMoves, useApplicationStatuses, type StatusAction } from "@/lib/applicationStatuses";
 import { changeApplicationStatus, revertApplicationStatus } from "@/pages/agency/lib/portalApplications";
 import { CcAgent } from "./CcAgent";
 import { sendCc, useCcDefault } from "@/lib/ccAgent";
 import { prepareOfferResend } from "@/lib/offerSigningLayout";
 import { useOverlayRoot } from "@/router/recordDrawerCore";
 import { announceDataChanged } from "@/lib/liveData";
-import { initialPaymentGate, initialPaymentLines } from "@/lib/initialFees";
+import { initialPaymentGate, initialPaymentLines, type InitialPaymentLine } from "@/lib/initialFees";
+import InitialPaymentDot from "@/components/finance/InitialPaymentLine";
 
 type Variant = "menu" | "row" | "select";
 /** The application's initial payment for the Issue CoE / VoE step (application_initial_payments): greyed out with the reason until it is met. */
@@ -29,7 +30,9 @@ export interface InitialPaymentGate { ok: boolean; reason: string }
  * offer letter and Issue CoE / VoE open a right-side drawer; Enrol and the moves that need a reason a small dialog; the rest a confirm.
  * After a change the badge updates at once (onStatus) and a toast says so, with Undo for a change made with a reason.
  */
-export default function TakeActionMenu({ application, onStatus, onDone, onResult, variant = "menu", align = "right", size = "sm", reviewIssues = 0, initialPayment }: {
+// rule-policy: technical status-column-layout 2026-12-18 owner (STATUS-COLUMN-LAYOUT): layout and wording only, no configurable value.
+// rules-register: none STATUS-COLUMN-LAYOUT changes only how the status cell looks (badge, icon, hint), no rule
+export default function TakeActionMenu({ application, onStatus, onDone, onResult, variant = "menu", align = "right", size = "sm", reviewIssues = 0, initialPayment, paymentLine }: {
   application: OfferApplication & { status: string };
   /** The status to show now; the previous one again after Undo. */
   onStatus?: (status: string) => void;
@@ -43,6 +46,8 @@ export default function TakeActionMenu({ application, onStatus, onDone, onResult
   reviewIssues?: number;
   /** select: the Issue CoE / VoE step waits for the initial payment (null = no initial fees, nothing to wait for; left out = read here). */
   initialPayment?: InitialPaymentGate | null;
+  /** select: the application's initial payment, shown as its small icon inside the status cell, beside the badge (left out = no icon). */
+  paymentLine?: InitialPaymentLine | null;
 }) {
   const overlayRoot = useOverlayRoot();
   const workflow = useApplicationStatuses();
@@ -155,9 +160,25 @@ export default function TakeActionMenu({ application, onStatus, onDone, onResult
 
   if (workflow.error) return <StatusConfigError compact />;
   if (!workflow.ready) return <span className="inline-block h-8 w-20 animate-pulse rounded-lg bg-background-100" aria-label="Loading actions" />;
+  // STATUS-COLUMN-LAYOUT (owner 2026-12-18): one status cell for every list and the application page: the badge on one line (never
+  // wrapped, wide enough for the longest status) with the initial payment icon beside it on the same line, and the hint on one muted
+  // line under it, cut with "…" when there is no room (the full text in its tooltip). A hint that only repeats the status is not shown.
+  const cellHint = shortStatusHint(here.label, hint);
+  const pill = "inline-flex h-6 shrink-0 items-center gap-0.5 rounded-full border border-background-300 text-[11px] font-semibold leading-none text-foreground-700 sm:!min-w-[9.5rem]";
+  // rule-policy: technical status-column-layout 2026-12-18 owner (STATUS-COLUMN-LAYOUT): layout and wording only, no configurable value.
+  const statusCell = (badge: ReactNode, underHint: string) => (
+    <span className="inline-flex min-w-0 max-w-full flex-col items-start gap-0.5 align-middle !whitespace-nowrap [&_*]:!whitespace-nowrap" data-testid="status-cell">
+      <span className="inline-flex max-w-full items-center gap-1">
+        {badge}
+        {paymentLine !== undefined ? <InitialPaymentDot line={paymentLine ?? undefined} status={application.status} /> : null}
+      </span>
+      {/* // rule-policy: technical status-column-layout 2026-12-18 owner (STATUS-COLUMN-LAYOUT): layout and wording only, no configurable value. */}
+      {underHint ? <span className="block max-w-[min(100%,13rem)] truncate text-2xs leading-tight text-foreground-500" title={hint} data-testid="status-select-hint">{underHint}</span> : null}
+    </span>
+  );
+  // rule-policy: technical status-column-layout 2026-12-18 owner (STATUS-COLUMN-LAYOUT): layout and wording only, no configurable value.
   if (variant === "select" && !nextSteps.length && !ends.length && !startInduction) {
-    return <span className="inline-flex items-center gap-1.5" title={hint || undefined}><StatusBadge status={application.status} size="sm" />
-      {hint ? <span className="whitespace-nowrap text-2xs text-foreground-500" data-testid="status-select-hint">{hint}</span> : null}</span>;
+    return statusCell(<span data-testid="status-badge" data-status={application.status} style={badgeColors(here.color ?? "") ?? undefined} className={`${pill} px-2`}>{here.label}</span>, cellHint);
   }
   if (!actions.length && variant !== "select") {
     return statusInfo(workflow, application.status).final ? <FinalBadge />
@@ -237,6 +258,8 @@ export default function TakeActionMenu({ application, onStatus, onDone, onResult
   );
   // APPLICATION-STATUS-DECLUTTER (owner 2026-12-15, "too much clutter"): the status is one small soft badge; its options open from the badge.
   // rule-policy: technical application-status-declutter 2026-12-15 owner (APPLICATION-STATUS-DECLUTTER): layout and wording only, no configurable value.
+  // In the menu there is room for the whole hint: the wait for the payment, or the status's own hint unless it only repeats the status.
+  const menuHint = waits || cellHint ? hint : "";
   const selectItem = "flex w-full cursor-pointer items-center gap-2 px-3 py-2 text-left text-sm transition-colors hover:bg-background-100 focus:bg-background-100 focus:outline-none disabled:cursor-not-allowed disabled:opacity-60 disabled:hover:bg-transparent";
   const selectBody = (
     <>
@@ -250,8 +273,9 @@ export default function TakeActionMenu({ application, onStatus, onDone, onResult
           onClick={() => { setOpen(false); navigate(`/admin/inductions?only=${encodeURIComponent(application.id)}`); }}>
           <i className="ri-qr-code-line text-base leading-none text-foreground-500" aria-hidden="true" />Start induction
         </button>) : null}
-      {!startInduction && hint ? <p className="px-3 py-1.5 text-xs text-foreground-500" data-testid="status-select-hint">{hint}</p> : null}
-      {ends.length && (nextSteps.length || startInduction || hint) ? <div className="my-1 border-t border-background-200" /> : null}
+      {/* // rule-policy: technical status-column-layout 2026-12-18 owner (STATUS-COLUMN-LAYOUT): layout and wording only, no configurable value. */}
+      {!startInduction && menuHint ? <p className="px-3 py-1.5 text-xs text-foreground-500" data-testid="status-select-hint">{menuHint}</p> : null}
+      {ends.length && (nextSteps.length || startInduction || menuHint) ? <div className="my-1 border-t border-background-200" /> : null}
       {ends.map((end) => <button key={end.action} type="button" role="menuitem" onClick={() => choose(end)} data-action={end.action} className={`${selectItem} text-red-700`}>
         <i className={`${end.to === "rejected" ? "ri-forbid-line" : "ri-close-circle-line"} text-base leading-none text-red-600`} aria-hidden="true" />{end.label}</button>)}
     </>
@@ -261,20 +285,22 @@ export default function TakeActionMenu({ application, onStatus, onDone, onResult
   // ACTIVE-NEEDS-INTAKE (20261123221517): any move to Active asks for the intake and the unit start first.
   const isActivate = (a: StatusAction | null) => a?.to === "active" && a.kind === "status" && !a.requiresReason;
   return (
-    <span className="inline-flex items-center gap-1">
+    <span className={`inline-flex items-center gap-1${variant === "select" ? " min-w-0 max-w-full" : ""}`}>
       {primary ? (
         <button type="button" onClick={() => choose(primary)} title={primary.label} aria-label={primary.label} data-testid="primary-action" data-action={primary.action}
           className="flex h-8 w-8 cursor-pointer items-center justify-center rounded-lg border border-primary-200 bg-primary-50 text-primary-700 transition-colors hover:bg-primary-100">
           <i className={`${primary.icon || "ri-arrow-right-line"} text-base leading-none`} aria-hidden="true" />
         </button>
       ) : null}
-      {variant === "select" ? (
+      {/* // rule-policy: technical status-column-layout 2026-12-18 owner (STATUS-COLUMN-LAYOUT): layout and wording only, no configurable value. */}
+      {variant === "select" ? statusCell(
         <button ref={buttonRef} type="button" aria-haspopup="menu" aria-expanded={open} onClick={toggle} data-testid="status-select" data-status={application.status}
           aria-label={`Status: ${here.label}. Change status`} title="Change status" style={badgeColors(here.color ?? "") ?? undefined}
-          className="group inline-flex h-6 cursor-pointer items-center gap-0.5 whitespace-nowrap rounded-full border border-background-300 pl-2 pr-1 text-[11px] font-semibold leading-none text-foreground-700 transition-shadow hover:shadow-sm focus:outline-none focus-visible:ring-2 focus-visible:ring-primary-400/40">
+          // rule-policy: technical status-column-layout 2026-12-18 owner (STATUS-COLUMN-LAYOUT): layout and wording only, no configurable value.
+          className={`group ${pill} cursor-pointer justify-between pl-2 pr-1 transition-shadow hover:shadow-sm focus:outline-none focus-visible:ring-2 focus-visible:ring-primary-400/40`}>
           <span data-testid="status-badge" data-status={application.status}>{here.label}</span>
           <i className={`ri-arrow-down-s-line text-sm leading-none transition-opacity duration-150 ${open ? "opacity-100" : "opacity-0 group-hover:opacity-100 group-focus-visible:opacity-100"}`} aria-hidden="true" />
-        </button>
+        </button>, "",
       ) : listed.length || manual.length ? (
         variant === "row" ? (
           <button ref={buttonRef} type="button" aria-haspopup="menu" aria-expanded={open} onClick={toggle} data-testid="take-action" title="More actions" aria-label="More actions"

@@ -2725,7 +2725,7 @@ test("initial payment: accepted offer -> no email; the link asks for the full am
   // APPLICATION-STATUS-DECLUTTER: a grey icon beside the badge with the amounts in its tooltip; the gate shows inside the badge's menu
   const dot = page.getByTestId("initial-payment-dot").first();
   await expect(dot).toHaveAttribute("data-state", "due");
-  await expect(dot).toHaveAttribute("title", "Initial payment: $0 of $1,500");
+  await expect(dot).toHaveAttribute("title", "Initial payment pending: $0 of $1,500");
   await expect(page.getByTestId("initial-payment-line")).toHaveCount(0);
   await page.getByTestId("status-select").first().click();
   // ONE-STATUS-CONTROL: Issue CoE / VoE is not offered until $500 is received; the dropdown says what it waits for (no disabled items).
@@ -2767,7 +2767,7 @@ test("initial payment: accepted offer -> no email; the link asks for the full am
   await page.keyboard.press("Escape");
   await expect(fees.getByTestId("initial-fees-state")).toHaveText("Part-paid · $500.00 pending");
   await expect(dot).toHaveAttribute("data-state", "partial");
-  await expect(dot).toHaveAttribute("title", "Initial payment: $1,000 of $1,500");
+  await expect(dot).toHaveAttribute("title", "Initial payment part paid: $1,000 of $1,500");
   await page.getByTestId("status-select").first().click();
   await expect(page.getByTestId("take-action-menu").getByRole("menuitem", { name: /CoE/ }).first()).toBeEnabled();
   await expect(page.getByTestId("take-action-menu").getByTestId("status-select-hint")).toHaveCount(0);

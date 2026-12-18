@@ -17,7 +17,7 @@ import PhaseProgress from "@/pages/admin/lms/PhaseProgress";
 import { ImportSetupNotice } from "@/components/axcelerate/AxcelerateRecordImport";
 import BatchWeekPanel from "@/pages/admin/lms/BatchWeekPanel";
 import { BatchClassesPanel } from "@/pages/admin/lms/BatchCalendar";
-import BatchCalendarEditor, { type DraftDates } from "./BatchCalendarEditor";
+import BatchCalendarView from "./BatchCalendarView";
 import CatchUpUnitEdit from "@/pages/admin/lms/CatchUpUnitEdit";
 import BatchDelivery from "@/pages/admin/lms/BatchDelivery";
 import { BatchStudentsPanel } from "@/pages/admin/lms/BatchRollingPanels";
@@ -108,17 +108,6 @@ const btnPrimary = "rounded-md bg-primary-500 px-3 py-1.5 text-sm font-semibold 
 
 /** LMS › Cohorts (owner, 2026-11-30): by course, three kinds of batch side by side. Regular follows the CoE / VoE master calendar and the
  * weekly class times; Prerequisite and Catch-up are made by hand for one unit with their own dates and classes. Students join any of them. */
-/** Saves a draft made before the batch existed: the new batch's units take the draft's dates (matched by unit and cycle). */
-async function saveDraftCalendar(batchId: string, draft: DraftDates[]) {
-  if (!draft.length) return null;
-  const { data, error } = await supabase.rpc("batch_calendar_get", { p_batch: batchId });
-  if (error) return error.message;
-  const rows = ((data as { rows?: { unitBatchId: string; unitId: string; cycle: number | null; start: string; end: string }[] }).rows ?? []).map((r) => ({ r, d: draft.find((x) => x.unitId === r.unitId && x.cycle === r.cycle) }))
-    .filter(({ r, d }) => d && (d.start !== r.start || d.end !== r.end)).map(({ r, d }) => ({ unitBatchId: r.unitBatchId, start: d!.start, end: d!.end }));
-  if (!rows.length) return null;
-  const saved = await supabase.rpc("batch_calendar_save", { p_batch: batchId, p_rows: rows });
-  return saved.error ? saved.error.message : null;
-}
 
 /** STUDENTS-BATCH-DRAWER (owner, 2026-12-07: "don't open a new page, only a drawer"): `focusBatch` = shown in a drawer, opened on that batch. */
 const readAddress = (own: boolean) => (own ? new URLSearchParams(window.location.search) : new URLSearchParams());
@@ -741,7 +730,7 @@ export default function CohortsPage({ focusBatch, embedded }: { focusBatch?: str
                     : c.type === "catch_up" ? "0 students" : seatText(c.id, c.members)}</span>
                 {c.name && !shortName(c) ? <span className="block truncate text-[11px] text-foreground-500">{c.name}</span> : null}
                 <span className="block text-[11px] text-foreground-400" data-testid="batch-follows">{/* INHERIT-SIGNS: the batch's source as the shared sign */}
-                  <InheritSign className="!ml-0" sign={follows === "Its own dates" ? sign("changed", "Own dates", "A catch-up batch has its own dates.") : ownCal[c.id] ? sign("changed", "Own calendar", "This batch has its own calendar, not the master.")
+                  <InheritSign className="!ml-0" sign={follows === "Its own dates" ? sign("changed", "Own dates", "A catch-up batch has its own dates.")
                     : sign("inherited", follows.split(" · ")[0].replace(/ calendar$/, ""), `Follows the ${follows}.`)} /></span></span>
               <i className="ri-arrow-right-s-line text-foreground-400" aria-hidden="true" />
             </button>
@@ -841,24 +830,18 @@ export default function CohortsPage({ focusBatch, embedded }: { focusBatch?: str
                   <i className={icon} aria-hidden="true" />{label}</button>)}
             </div>
             {/* BATCH-WEEK-EDIT (owner, 2026-12-02): the batch's own week; a Regular batch's can be changed (Edit week). */}
-            {/* // rule-policy: technical batch-own-calendar 2026-12-06 owner (BATCH-OWN-CALENDAR): units by cycle and the batch's own calendar; layout only, the server checks dates. */}
-            {/* BATCH-OWN-CALENDAR (owner, 2026-12-06: "custom calendar is greyed out; let the admin fix the unit-wise schedule, the same view as
-                the master, but this batch can have its own"): the Regular batch's units by cycle in the master calendar's view; with its own
-                calendar the admin moves units and changes start / end dates (the units after it follow, as on the master). */}
             {/* // rule-policy: technical rolling-batch-view 2026-12-11 owner (ROLLING-BATCH-VIEW): read-only view of who is in the batch and its unit runs; layout only, no configurable value. */}
             {view === "classes" ? <BatchClassesPanel key={`c-${c.id}`} batchId={c.id} />
             : view === "students" ? <BatchStudentsPanel key={`s-${c.id}`} batchId={c.id} canManage={canManage}
               batch={{ id: c.id, name: c.name || l.kind, type: c.type, courseCode: c.courseCode ?? null, calendar: c.calendar ?? null }} />
             : view === "calendar" ? <section className="space-y-2" aria-label="Unit calendar" data-testid="batch-unit-calendar">
-              {/* // rule-policy: technical batch-calendar-choice 2026-12-06 owner (BATCH-OWN-CALENDAR): follow the master or keep its own calendar; the server checks it. No configurable value. */}
-              {/* REGULAR-FOLLOWS-MASTER (owner, 2026-12-08: "a Regular batch always follows the master; when the master dates change the batch follows;
-                  no custom schedule option for now"): no calendar choice; a batch that still has its own calendar can only go back to the master. */}
+              {/* REGULAR-FOLLOWS-MASTER (owner, 2026-12-08; 2026-12-18: no batch-own calendars): a Regular batch always follows the master;
+                  when the master dates change the batch follows. */}
               {/* // rule-policy: technical regular-follows-master 2026-12-08 owner (REGULAR-FOLLOWS-MASTER): a Regular batch always follows the master calendar; no custom schedule; no configurable value. */}
               <div className="flex flex-wrap items-center gap-2 rounded-lg border border-background-200 bg-background-50 p-2 text-sm" data-testid="batch-follows-master">
-                {ownCal[c.id] ? <><InheritSign className="!ml-0" sign={sign("changed", "Own calendar", "This batch has its own calendar, not the master.")} />Its own calendar (not the master).{canManage ? <button type="button" disabled={calBusy} className="font-semibold text-primary-700 hover:underline disabled:opacity-50" onClick={() => void chooseOwn(c, false)}>Follow the master again</button> : null}</>
-                  : <span><InheritSign className="!ml-0 mr-1" sign={sign("inherited", `Master ${cal === "coe" ? "CoE" : "VoE"}`, "Its unit dates move when the master calendar is saved.")} />Follows the master {cal === "coe" ? "CoE" : "VoE"} calendar: its unit dates move when the master calendar is saved.</span>}
+                <span><InheritSign className="!ml-0 mr-1" sign={sign("inherited", `Master ${cal === "coe" ? "CoE" : "VoE"}`, "Its unit dates move when the master calendar is saved.")} />Follows the master {cal === "coe" ? "CoE" : "VoE"} calendar: its unit dates move when the master calendar is saved.</span>
               </div>
-              <BatchCalendarEditor key={`${c.id}:${ownCal[c.id] ? "own" : "master"}`} batchId={c.id} canEdit={canManage && !!ownCal[c.id]} onSaved={() => void load()} />
+              <BatchCalendarView key={c.id} batchId={c.id} />
             </section>
             : <BatchWeekPanel key={c.id} batchId={c.id} canManage={canManage} end={c.end} onSaved={load} hideResources />}
             </div>}
@@ -892,7 +875,7 @@ export default function CohortsPage({ focusBatch, embedded }: { focusBatch?: str
             <i className="ri-delete-bin-line" aria-hidden="true" />Remove</button> : null}
         </span>
       </div>
-      <CohortDetail key={c.id} cohort={c} canManage={canManage} inIntake={grouped.has(c.id)} ownCalendar={!!ownCal[c.id]} onCalendar={(own) => setOwnCal((m) => ({ ...m, [c.id]: own }))} onChanged={load} startTab={inWindow ? openTab : "units"}
+      <CohortDetail key={c.id} cohort={c} canManage={canManage} inIntake={grouped.has(c.id)} onChanged={load} startTab={inWindow ? openTab : "units"}
         needs={g ? catchNeed[g.id] ?? [] : []}
         onAddUnit={g && c.type === "catch_up" ? () => { leave(); setCreating({ type: "catch_up", course: g.courseId, group: g, batchId: c.id }); setNotice(""); } : undefined}
         // rule-policy: technical catch-up-detail Places a waiting student in the chosen catch-up batch; the server checks the unit, dates and seats.
@@ -905,8 +888,6 @@ export default function CohortsPage({ focusBatch, embedded }: { focusBatch?: str
   const [inactive, setInactive] = useState<Record<string, boolean>>({});
   // rule-policy: technical prereq-master-runs 2026-12-16 owner (PREREQ-MASTER-RUNS): a PreReq batch is not deleted while a Regular batch follows it; the database checks it; no configurable value.
   const [followers, setFollowers] = useState<Record<string, string[]>>({});
-  // BATCH-CALENDAR-CHOICE: Regular batches that keep their own calendar
-  const [ownCal, setOwnCal] = useState<Record<string, boolean>>({});
   // BATCH-OWN-STAFF (owner 2026-12-09: "CoE, VoE and all its Regular, PreReq and catch-up batches can have their own trainer and room"):
   // each batch card shows the room and trainer it uses now (intake_batches.room_id / default_trainer_id); the detail pane changes them.
   const [batchStaff, setBatchStaff] = useState<Record<string, { room: string | null; trainer: string | null }>>({});
@@ -927,20 +908,6 @@ export default function CohortsPage({ focusBatch, embedded }: { focusBatch?: str
   // BATCH-UNIT-CYCLES (owner, 2026-12-06): the calendar icon opens the batch's units by cycle in a drawer.
   const [cyclesOf, setCyclesOf] = useState<Cohort | null>(null);
   const [delOf, setDelOf] = useState<{ c: Cohort; kind: string } | null>(null); const [delErr, setDelErr] = useState(""); const [delBusy, setDelBusy] = useState(false);
-  // BATCH-OWN-CALENDAR (owner, 2026-12-06): switch a Regular batch between the master calendar and its own (custom) calendar.
-  const [calBusy, setCalBusy] = useState(false);
-  const chooseOwn = async (c: Cohort, own: boolean) => {
-    if (!!ownCal[c.id] === own) return;
-    if (!window.confirm(own ? `Give ${c.name} a custom calendar? Its unit dates stay as they are now and no longer move when the master calendar is saved; you change them here.`
-      : `Follow the master calendar again? Units of ${c.name} that have not started take the master's dates and their classes are laid out again; started units keep their dates.`)) return;
-    setCalBusy(true); setError(""); setNotice("");
-    const { error: e } = await supabase.rpc("batch_calendar_choose", { p_batch: c.id, p_own: own });
-    setCalBusy(false);
-    if (e) { setError(e.message); return; }
-    setOwnCal((m) => ({ ...m, [c.id]: own }));
-    setNotice(own ? `${c.name} has a custom calendar: change its unit dates below and save.` : `${c.name} follows the master calendar again.`);
-    await load();
-  };
   // BATCH-STATUS-SELECT (owner, 2026-12-06: "I don't see the Active / Deactivate drop-down"): the batch status as a drop-down.
   // rule-policy: technical batch-no-deactivate-with-students 2026-12-07 owner (BATCH-NO-DEACTIVATE-WITH-STUDENTS): a batch with a student in it is never deactivated; the database refuses it too; no configurable value.
   const statusSelect = (c: Cohort, students: number, small = false) => <SearchableSelect aria-label={`${c.name} status`} value={inactive[c.id] ? "off" : "on"} disabled={toggling === c.id}
@@ -1001,15 +968,14 @@ export default function CohortsPage({ focusBatch, embedded }: { focusBatch?: str
   useEffect(() => {
     if (!rowIds) { setInactive({}); return; }
     let live = true;
-    void supabase.from("intake_batches").select("id,name,cohort_type,is_active,own_calendar,room_id,default_trainer_id,prereq_batch_id,archived_at").in("id", rowIds.split(",")).then(({ data }) => {
-      const list = (data ?? []) as { id: string; name: string | null; cohort_type: string | null; is_active: boolean | null; own_calendar: boolean | null; room_id: string | null; default_trainer_id: string | null; prereq_batch_id: string | null; archived_at: string | null }[];
+    void supabase.from("intake_batches").select("id,name,cohort_type,is_active,room_id,default_trainer_id,prereq_batch_id,archived_at").in("id", rowIds.split(",")).then(({ data }) => {
+      const list = (data ?? []) as { id: string; name: string | null; cohort_type: string | null; is_active: boolean | null; room_id: string | null; default_trainer_id: string | null; prereq_batch_id: string | null; archived_at: string | null }[];
       // PREREQ-MASTER-RUNS (owner 2026-12-16): the Regular batches following each PreReq batch (its delete is greyed while they are live)
       const fol: Record<string, string[]> = {};
       for (const x of list) if (!x.archived_at && x.cohort_type === "regular" && x.prereq_batch_id) (fol[x.prereq_batch_id] ??= []).push(x.name || "a Regular batch");
       if (live) setFollowers(fol);
       if (live) setBatchStaff(Object.fromEntries(list.map((x) => [x.id, { room: x.room_id, trainer: x.default_trainer_id }])));
       if (live) setInactive(Object.fromEntries(list.filter((x) => x.is_active === false).map((x) => [x.id, true])));
-      if (live) setOwnCal(Object.fromEntries(list.filter((x) => x.own_calendar).map((x) => [x.id, true])));
     });
     void supabase.rpc("batch_activity", { p_batches: rowIds.split(",") }).then(({ data }) => { if (live && data) setActivity(data as typeof activity); });
     void loadSeats(rowIds.split(","));
@@ -1911,22 +1877,13 @@ function NewCohort({ initialCourse, onCreated, onCancel }: { initialCourse?: str
 
 /** CATCH-UP-DETAIL (owner, 2026-12-01: "allow me to create a catch-up batch and assign students to it, also those who are sitting"): a catch-up
  *  batch adds its units here, and lists the intake's students waiting for a catch-up to place them in one click. */
-function CohortDetail({ cohort, canManage, inIntake = false, ownCalendar = false, onCalendar, onChanged, onAddUnit, needs = [], onAssignNeed, startTab = "units" }: { cohort: Cohort; canManage: boolean; inIntake?: boolean;
-  ownCalendar?: boolean; onCalendar?: (own: boolean) => void; onChanged: () => Promise<void>;
+function CohortDetail({ cohort, canManage, inIntake = false, onChanged, onAddUnit, needs = [], onAssignNeed, startTab = "units" }: { cohort: Cohort; canManage: boolean; inIntake?: boolean;
+  onChanged: () => Promise<void>;
   onAddUnit?: () => void; needs?: CatchUpNeed[]; onAssignNeed?: (n: CatchUpNeed) => void; startTab?: "units" | "students" | "exceptions" }) {
-  // REGULAR-MASTER-ONLY (owner, 2026-12-01): an intake's Regular batch follows the master calendar only; changes go to a Catch-up batch
-  // BATCH-CALENDAR-CHOICE (owner, 2026-12-03): unless it was given its own calendar
-  const masterOnly = inIntake && cohort.type === "regular" && !ownCalendar;
-  const ownRegular = inIntake && cohort.type === "regular" && ownCalendar;
+  // REGULAR-MASTER-ONLY (owner, 2026-12-01; 2026-12-18: no batch-own calendars): an intake's Regular batch follows the master calendar only;
+  // changes go to a Catch-up batch
+  const masterOnly = inIntake && cohort.type === "regular";
   const unitSigns = useInheritSigns({ batch: cohort.id });
-  const chooseCalendar = async (own: boolean) => {
-    const ok = await run((data) => {
-      const r = (data ?? {}) as { linked?: number; moved?: number; takenOut?: number };
-      return own ? "The batch now has its own calendar: its unit dates stay as they are and you change them here."
-        : `The batch follows the master calendar again: ${r.linked ?? 0} unit(s) linked, ${r.moved ?? 0} moved to the master's dates${r.takenOut ? `, ${r.takenOut} not in the master taken out` : ""}; started units keep their dates.`;
-    }, () => supabase.rpc("batch_calendar_choose", { p_batch: cohort.id, p_own: own }));
-    if (ok) onCalendar?.(own);
-  };
   const [tab, setTab] = useState<"units" | "students" | "exceptions">(startTab);
   const [ex, setEx] = useState<Exceptions | null>(null);
   const [move, setMove] = useState<{ start: string; reason: string; clash: boolean } | null>(null);
@@ -1970,10 +1927,7 @@ function CohortDetail({ cohort, canManage, inIntake = false, ownCalendar = false
           <p className="text-sm font-semibold">{fmt(cohort.start)} – {fmt(cohort.end)}</p>
           {masterOnly ? <p className="mt-1 text-[11px] text-foreground-500" data-testid="batch-calendar"><InheritSign className="!ml-0 mr-1" sign={sign("inherited", `Master ${cohort.calendar?.toUpperCase() ?? ""}`.trim(), "Every Regular batch follows its course's master calendar.")} />Follows the master {cohort.calendar?.toUpperCase() ?? ""} calendar.
             {/* // rule-policy: technical regular-master-calendar-only 2026-12-07 owner (REGULAR-MASTER-CALENDAR-ONLY): a Regular batch follows the master calendar; its own calendar is off for now; no configurable value. */}
-</p> : null}
-          {ownRegular ? <p className="mt-1 text-[11px] text-foreground-500" data-testid="batch-calendar">Its own calendar (not the master).
-            {canManage ? <> <button type="button" disabled={busy} className="font-semibold text-primary-700 hover:underline"
-              onClick={() => { if (window.confirm(`Follow the master ${cohort.calendar?.toUpperCase() ?? ""} calendar again? Units that have not started take the master's dates and their classes are laid out again; started units keep their dates.`)) void chooseCalendar(false); }}>Follow the master again</button></> : null}</p> : null}</div>
+</p> : null}</div>
         <div className="rounded-lg bg-background-100 p-3"><p className="text-xs text-foreground-500">Classes</p><p className="text-sm font-semibold">{cohort.slot ? slotText(cohort.slot) : cohort.classes ? `${cohort.classes} booked` : "None yet"}</p></div>
         <div className="rounded-lg bg-background-100 p-3"><p className="text-xs text-foreground-500">Students</p><p className="text-sm font-semibold">{cohort.members}{cohort.capacity ? ` of ${cohort.capacity} seats` : ""}</p></div>
       </div>
@@ -2010,7 +1964,7 @@ function CohortDetail({ cohort, canManage, inIntake = false, ownCalendar = false
         </li>)}</ul>
       </div> : null}
       <div className="flex gap-2" role="tablist" aria-label="Cohort tabs">
-        {([["units", ownRegular ? "Its calendar" : "Units plan"], ["students", `Students (${d?.students.length ?? 0})`], ["exceptions", `Exceptions (${ex ? ex.exempt.length + ex.ourAddOns.length + ex.guests.length : 0})`]] as const).map(([id, label]) => <button key={id} role="tab" aria-selected={tab === id} onClick={() => setTab(id)}
+        {([["units", "Units plan"], ["students", `Students (${d?.students.length ?? 0})`], ["exceptions", `Exceptions (${ex ? ex.exempt.length + ex.ourAddOns.length + ex.guests.length : 0})`]] as const).map(([id, label]) => <button key={id} role="tab" aria-selected={tab === id} onClick={() => setTab(id)}
           className={`rounded-md px-3 py-1.5 text-sm font-semibold ${tab === id ? "bg-primary-500 text-background-50" : "bg-background-100 text-foreground-700"}`}>{label}</button>)}
       </div>
       {!d ? (error ? null : <LoadingState variant="panel" rows={4} label="Loading the batch" />) : tab === "exceptions" ? <div className="space-y-4 text-sm">
@@ -2023,8 +1977,7 @@ function CohortDetail({ cohort, canManage, inIntake = false, ownCalendar = false
             <span><b>{x.a}</b> <span className="text-foreground-600">{x.b}</span></span><span className="text-xs text-foreground-500">{x.c}</span></li>)}</ul>
             : <p className="text-xs text-foreground-500">None.</p>}
         </section>)}
-      </div> : tab === "units" && ownRegular ? <BatchCalendarEditor batchId={cohort.id} canEdit={canManage} onSaved={() => { void load(); void onChanged(); }} />
-      : tab === "units" ? <ol className="space-y-2">
+      </div> : tab === "units" ? <ol className="space-y-2">
         {d.units.map((u, i) => <li key={u.batchId} className={`flex flex-wrap items-start gap-3 rounded-lg border p-3 ${u.current ? "border-primary-500 bg-primary-50" : "border-background-200"}`}>
           <span aria-label={u.done ? "Finished" : u.current ? "Running now" : "Upcoming"} className={`mt-0.5 flex h-6 w-6 items-center justify-center rounded-full text-xs font-bold ${u.done ? "bg-green-500 text-white" : u.current ? "bg-primary-500 text-white" : "bg-background-200 text-foreground-700"}`}>{u.done ? "✓" : i + 1}</span>
           <div className="min-w-[200px] flex-1"><div className="font-semibold">{u.code} <span className="font-normal text-foreground-600">{u.name}</span></div>

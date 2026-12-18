@@ -11,7 +11,6 @@ import { PortalAuthContext } from "@/pages/agency/lib/portalAuthContext";
 import { actionsFor, currentStatuses, useApplicationStatuses } from "@/lib/applicationStatuses";
 import StatusBadge from "@/components/shared/application-status/StatusBadge";
 import TakeActionMenu from "@/components/shared/application-status/TakeActionMenu";
-import InitialPaymentDot from "@/components/finance/InitialPaymentLine";
 import { initialPaymentGate, initialPaymentLines, type InitialPaymentLine as PaymentLine } from "@/lib/initialFees";
 import Toast from "@/components/shared/application-form/Toast";
 import { useToast } from "@/components/shared/application-form/useToast";
@@ -312,11 +311,13 @@ export default function ApplicationsTable({
             <ResponsiveTable>
               <thead className="bg-background-100 text-xs uppercase tracking-wide text-foreground-700">
                 <tr>
-                  <th className="w-[24%] px-2 py-2.5"><div className="flex flex-wrap gap-x-2 gap-y-1">{sortButton("Student", "student")}{sortButton("Reference", "reference")}</div></th>
+                  <th className="w-[22%] px-2 py-2.5"><div className="flex flex-wrap gap-x-2 gap-y-1">{sortButton("Student", "student")}{sortButton("Reference", "reference")}</div></th>
                   <th className="px-2 py-2.5 font-semibold">Course / Start</th>
                   <th className="px-2 py-2.5"><div className="flex flex-wrap gap-x-2 gap-y-1">{!compact && agencies ? sortButton("Agency", "agency") : null}{sortButton("Consultant", "agent")}</div></th>
-                  {headerCell("Status", "status")}
-                  <th className="w-[16%] px-2 py-2.5"><div className="flex flex-wrap gap-x-2 gap-y-1">{sortButton("Created", "created")}{sortButton("Updated", "updated")}</div></th>
+                  {/* // rule-policy: technical status-column-layout 2026-12-18 owner (STATUS-COLUMN-LAYOUT): layout and wording only, no configurable value. */}
+                  {/* STATUS-COLUMN-LAYOUT (owner 2026-12-18): a fixed Status column wide enough for the one-line badge and its icon. */}
+                  {headerCell("Status", "status", "w-[13rem]")}
+                  <th className="w-[15%] px-2 py-2.5"><div className="flex flex-wrap gap-x-2 gap-y-1">{sortButton("Created", "created")}{sortButton("Updated", "updated")}</div></th>
                   <th className="whitespace-nowrap px-3 py-2.5 text-right font-semibold">Actions</th>
                 </tr>
               </thead>
@@ -358,15 +359,14 @@ export default function ApplicationsTable({
                       <td data-label="Status" className="px-3 py-3">
                         {/* APPLICATION-STATUS-SELECT / -DECLUTTER (owner 2026-12-15): one small badge; staff open its options from it (the next step,
                             Start induction, Withdrawn, Inactive); the initial payment as an icon beside it. */}
-                        <div className="flex items-center gap-1">
-                        {/* ONE-STATUS-CONTROL (owner 2026-12-18): the shared status dropdown for every role (each sees only what it may do). */}
-                        <StatusSelect initialPayment={initialPaymentGate(payLines[row.id])}
+                        {/* // rule-policy: technical status-column-layout 2026-12-18 owner (STATUS-COLUMN-LAYOUT): layout and wording only, no configurable value. */}
+                        {/* ONE-STATUS-CONTROL (owner 2026-12-18): the shared status dropdown for every role (each sees only what it may do).
+                            STATUS-COLUMN-LAYOUT: the initial payment icon sits inside the status cell, on the badge's line. */}
+                        <StatusSelect initialPayment={initialPaymentGate(payLines[row.id])} paymentLine={payLines[row.id] ?? null}
                           application={{ id: row.id, status: row.status, reference: row.reference, studentName: row.studentName, studentId: null,
                             course: row.courses[0] ? { title: row.courses[0].title, code: row.courses[0].code } : null, intake: row.intake }}
                           onStatus={(next) => setStatusOverride((prev) => ({ ...prev, [row.id]: next }))}
                           onResult={(message, _ok, action) => toast.show(message, action, action ? 5000 : undefined)} />
-                        <InitialPaymentDot line={payLines[row.id]} status={row.status} />
-                        </div>
                       </td>
                       <td data-label="Dates" className="px-2 py-3 text-xs text-foreground-600">
                         <p>Created: {formatDate(row.createdAt)}</p>

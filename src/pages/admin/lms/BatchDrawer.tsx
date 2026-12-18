@@ -35,7 +35,7 @@ type Student = { enrolmentId: string; studentId: string; name: string; role: str
 type Override = { id: string; kind: string; clashes: string[]; reason: string; at: string; classes: number };
 export type BatchView = {
   id: string; name: string; code: string; type: string; calendar: string | null; courseId: string | null; courseCode: string | null; start: string | null; end: string | null;
-  capacity: number | null; active: boolean; status: string | null; ownCalendar?: boolean; filled: number; canManage: boolean; today: string; roomId: string | null; room: string | null;
+  capacity: number | null; active: boolean; status: string | null; filled: number; canManage: boolean; today: string; roomId: string | null; room: string | null;
   trainerId: string | null; trainer: string | null; week: { weekday: number; start: string; end: string }[]; classes: BatchClass[]; upcoming: number; units: Unit[]; students: Student[];
   candidates: { studentId: string; name: string }[]; attention: { noRoomOrTrainer: number; overrides: Override[] };
 };
@@ -350,7 +350,7 @@ export function BatchDrawerBody({ batchId, initialTab = "overview", focusClass }
       </div>
       <p className="break-words text-xs text-foreground-600">{kindLabel(b.type)} · {b.courseCode ?? "—"}{b.calendar ? ` · ${b.calendar.toUpperCase()}` : ""} · {b.code} · {fmt(b.start)} – {fmt(b.end)}
         <InheritSign sign={b.type === "catch_up" ? sign("changed", "Catch-up dates", "A catch-up batch has its own dates.") : b.type === "prerequisite" ? sign("inherited", "PreReq runs", "Runs are laid just before the master calendar's unit starts.")
-          : b.ownCalendar ? sign("changed", "Own calendar", "This batch has its own calendar, not the master.") : sign("inherited", `Master ${(b.calendar ?? "").toUpperCase()}`.trim(), "Every Regular batch follows its course's master calendar.")} />
+          : sign("inherited", `Master ${(b.calendar ?? "").toUpperCase()}`.trim(), "Every Regular batch follows its course's master calendar.")} />
         {" "}· {b.students.length} student{b.students.length === 1 ? "" : "s"}{weekText ? ` · ${weekText}` : ""}</p>
     </header>
     <nav className="-mx-3 overflow-x-auto px-3 sm:mx-0 sm:px-0" aria-label="Batch sections"><div className="flex w-max gap-1 border-b border-background-200" role="tablist">

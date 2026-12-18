@@ -153,6 +153,32 @@ export function statusChoices(workflow: Workflow, status: string, roles: readonl
   return { next, ends, hint };
 }
 /**
+ * STATUS-COLUMN-LAYOUT (owner 2026-12-18): the hint as shown under a status badge: the useful part of the catalogue's hint only, nothing
+ * when it just repeats the status (e.g. "Finished: the Qualification is Completed" next to "Completed" becomes "Qualification completed").
+ * The catalogue's own text stays as it is (shown in full in the tooltip).
+ */
+// rule-policy: technical status-column-layout 2026-12-18 owner (STATUS-COLUMN-LAYOUT): layout and wording only, no configurable value.
+const SHORT_HINTS: Record<string, string> = {
+  "finished: the qualification is completed": "Qualification completed",
+  "studying: the student uses the workspace": "Uses the student workspace",
+  "coe / voe issued: the qualification is created; waiting for induction": "Qualification created",
+  // rule-policy: technical status-column-layout 2026-12-18 owner (STATUS-COLUMN-LAYOUT): layout and wording only, no configurable value.
+  "enrolled (older records; new coes go to awaiting induction)": "Older record",
+  "waiting for the offer to be accepted": "Waiting for acceptance",
+};
+const words = (text: string) => text.toLowerCase().replace(/[^a-z0-9]+/g, " ").trim();
+export function shortStatusHint(label: string, hint: string): string {
+  const text = hint.trim();
+  if (!text) return "";
+  const short = SHORT_HINTS[text.toLowerCase().replace(/\s+/g, " ")] ?? text;
+  // "Completed", "Enrolled", "Status: Completed" or "the Qualification is Completed" next to that status say nothing new.
+  const said = words(short), name = words(label);
+  // rule-policy: technical status-column-layout 2026-12-18 owner (STATUS-COLUMN-LAYOUT): layout and wording only, no configurable value.
+  const before = name && said.endsWith(` ${name}`) ? said.slice(0, -name.length - 1).split(" ") : null;
+  if (said === name || (before && before.length <= 4 && ["is", "status", "now"].includes(before[before.length - 1]))) return "";
+  return short;
+}
+/**
  * The drawer action for a status picked from Take action › Change status to: the flow's own action to that status when there is one
  * (Action required, Withdraw and Reject then open their reason drawer, as from Take action), else the move as it is.
  */

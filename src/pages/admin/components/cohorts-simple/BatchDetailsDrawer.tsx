@@ -78,7 +78,7 @@ export function BatchDetailsBody({ batchId, openAt, onClose, onChanged = () => u
             <p className="text-sm text-foreground-600">{b.courseCode} · {(b.calendar ?? "").toUpperCase()} · {b.start ? `${dayShort(b.start)} – ${day(b.end)}` : "Dates come from the master calendar"}
               {/* INHERIT-SIGNS: where this batch's dates come from */}
               <InheritSign sign={b.type === "prerequisite" ? sign("inherited", "PreReq runs", "Runs are laid just before the master calendar's unit starts.")
-                : b.ownCalendar ? sign("changed", "Own calendar", "This batch has its own calendar, not the master.") : sign("inherited", `Master ${(b.calendar ?? "").toUpperCase()}`.trim(), "Every Regular batch follows its course's master calendar.")} /></p>
+                : sign("inherited", `Master ${(b.calendar ?? "").toUpperCase()}`.trim(), "Every Regular batch follows its course's master calendar.")} /></p>
             <div className="max-w-sm"><SeatsBar filled={b.filled} allowed={b.capacity ?? allowed} /></div>
             <People trainer={firstClass?.trainer ?? b.trainer} room={firstClass?.room ?? b.room} />
             <div className="max-w-xl border-t border-background-200 pt-3"><WeekCalendar b={b} trainer={firstClass?.trainer ?? b.trainer} room={firstClass?.room ?? b.room} /></div>

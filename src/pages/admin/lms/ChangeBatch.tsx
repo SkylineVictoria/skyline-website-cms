@@ -14,7 +14,7 @@ const fmt = (s: string | null) => (s ? new Date(s.slice(0, 10) + "T00:00:00Z").t
 // BATCH-CHANGE-STUDENT (owner, 2026-12-06: "allow admin to change his regular, prereq and catch-up batch in case the student wants custom timing,
 // anytime"): the other active batches of the same kind, course and calendar, with their class times and seats; a reason is required. The
 // units still to come move to the new batch; finished units and results stay.
-interface ChangeOption { id: string; name: string; type: string; ownCalendar: boolean; filled: number; allowed: number | null; start: string | null; end: string | null; week: string | null;
+interface ChangeOption { id: string; name: string; type: string; filled: number; allowed: number | null; start: string | null; end: string | null; week: string | null;
   /** CHANGE-TO-WAITING-BATCH (owner 2026-12-11): a batch waiting for its first student; it takes one once it has a trainer and room. */
   waiting?: boolean; staffReady?: boolean }
 export default function ChangeBatch({ from, student, onClose, onDone }: { from: BatchRef; student: { enrolmentId: string; name: string }; onClose: () => void; onDone: (message: string) => Promise<void> }) {
@@ -138,7 +138,7 @@ export default function ChangeBatch({ from, student, onClose, onDone }: { from: 
             const full = o.allowed !== null && o.filled >= o.allowed;
             return <label key={o.id} className={`flex items-start gap-2 rounded-lg border p-2 ${pick === o.id ? "border-primary-400 bg-primary-50" : "border-background-200"} ${full ? "opacity-60" : "cursor-pointer"}`}>
               <input type="radio" name="change-batch" className="mt-1" disabled={busy || full} checked={pick === o.id} onChange={() => setPick(o.id)} />
-              <span className="min-w-0"><b>{o.name}</b>{o.ownCalendar ? <span className="ml-1.5 rounded-full bg-background-200 px-1.5 py-px text-2xs font-semibold">Own calendar</span> : null}
+              <span className="min-w-0"><b>{o.name}</b>
                 {o.waiting ? <span className="ml-1.5 rounded-full bg-amber-100 px-1.5 py-px text-2xs font-semibold text-amber-900">Waiting for students</span> : null}
                 <span className="block text-xs text-foreground-600">{o.week ?? "No class times yet"}{o.start ? ` · ${fmt(o.start)} – ${fmt(o.end)}` : ""}</span>
                 {/* // rule-policy: technical batch-change-student 2026-12-06 owner (BATCH-CHANGE-STUDENT): seats shown and reason asked; the server checks them. No configurable value. */}

@@ -698,6 +698,53 @@ begin
   t = 'ok' and not exists (select 1 from public.batch_students x where x.batch_id = pp and x.archived_at is null)
   and not (select is_active from public.intake_batches where id = pp)
   and not public.batch_holds_resources(pp), t || ' members=' || (select count(*) from public.batch_students x where x.batch_id = pp and x.archived_at is null));
+ -- REGULAR-OFF-WHEN-FINISHED (owner 2026-12-18): a Regular (home) batch stops being held by a student whose every unit is done; once
+ -- all its students have finished it is switched off (trainer and room released); they stay listed in it and keep it as home.
+ begin
+  perform public.prior_units_save(sa, cP, (select jsonb_agg(jsonb_build_object('unitId', u, 'outcome', '60', 'start', v_today - 90, 'end', v_today - 10, 'evidencePath', u || '/outcome-evidence/' || sa || '/soa.pdf')) from unnest(array['zz-ce-pu-1','zz-ce-pu-2']) u));
+  set constraints zzz_batch_leave_when_finished immediate; set constraints zzz_batch_leave_when_finished deferred;
+  t := 'ok';
+ exception when others then t := sqlerrm; end;
+ v_res := v_res || pg_temp.pu_r('REGULAR-OFF-WHEN-FINISHED: a student with every unit done no longer holds the Regular batch; it stays on for the others',
+  t = 'ok' and public.enrolment_batch_done(ea, rp) and not public.enrolment_batch_done(eb, rp)
+  and (select is_active from public.intake_batches where id = rp) and public.batch_holds_resources(rp)
+  and exists (select 1 from public.batch_students x where x.enrolment_id = ea and x.batch_id = rp and x.archived_at is null), t);
+ begin
+  perform public.prior_units_save(sb, cP, (select jsonb_agg(jsonb_build_object('unitId', u, 'outcome', '60', 'start', v_today - 90, 'end', v_today - 10, 'evidencePath', u || '/outcome-evidence/' || sb || '/soa.pdf')) from unnest(array['zz-ce-pu-1','zz-ce-pu-2','zz-ce-pu-3']) u));
+  set constraints zzz_batch_leave_when_finished immediate; set constraints zzz_batch_leave_when_finished deferred;
+  t := 'ok';
+ exception when others then t := sqlerrm; end;
+ v_res := v_res || pg_temp.pu_r('REGULAR-OFF-WHEN-FINISHED: every student of the Regular batch finished -> it is switched off and holds no trainer or room; they keep it as home',
+  t = 'ok' and not (select is_active from public.intake_batches where id = rp) and not public.batch_holds_resources(rp)
+  and (select home_cohort_id from public.intake_enrolments where id = eb) = rp
+  and exists (select 1 from public.batch_students x where x.enrolment_id = eb and x.batch_id = rp and x.archived_at is null),
+  t || ' active=' || coalesce((select is_active from public.intake_batches where id = rp)::text, '-') || ' left=' || (select string_agg(x.enrolment_id::text, ',') from public.batch_students x where x.batch_id = rp and x.archived_at is null and not public.enrolment_batch_done(x.enrolment_id, rp)));
+ -- OFF-BATCH-PICKS-STAFF (owner 2026-12-18): both batches are off now (no trainer or room); a new student placed into them brings the
+ -- weekly time, trainer and room picked in Add to batch, so both come back on with every future class staffed
+ declare sf uuid; ef uuid; rw jsonb; pw jsonb; trf uuid; rmf uuid;
+ begin
+  sf := pg_temp.mk_student(v_ag, 'ZZ PU F');
+  insert into hr.staff_profiles(first_name, last_name, email, status) values ('ZZ', 'PU Trainer F', 'zz.pu.trf@example.test', 'active') returning id into trf;
+  insert into public.classrooms(name, location_id, capacity) values ('ZZ PU room F', v_loc, 30) returning id into rmf;
+  insert into public.course_default_rooms(course_id, room_id) values (cP, rmf) on conflict do nothing;
+  insert into public.course_trainers(course_id, staff_id, status, is_main, source) values (cP, trf, 'confirmed', false, 'manual');
+  -- the weeks picked in Add to batch (20 hours a week each; a batch switched off keeps no weekly times)
+  rw := (select jsonb_agg(jsonb_build_object('weekday', d, 'startTime', '09:00', 'endTime', '13:00', 'type', 'theory', 'roomId', rmf, 'trainerId', trf)) from generate_series(1, 5) d);
+  pw := (select jsonb_agg(jsonb_build_object('weekday', d, 'startTime', '14:00', 'endTime', '18:00', 'type', 'theory', 'roomId', rmf, 'trainerId', trf)) from generate_series(1, 5) d);
+  o := public.student_start_options(cP, 'coe', null, rp, sf);
+  s := public.student_place(null, (o->0->>'date')::date, rp, null, null, 'PU off batch', jsonb_build_object('studentId', sf, 'studyReason', '01', 'regularWeek', rw, 'prereqWeek', pw));
+  ef := (s->>'enrolmentId')::uuid;
+  set constraints zzw_active_needs_times, zz_prereq_chain immediate; set constraints zzw_active_needs_times, zz_prereq_chain deferred;
+  t := 'ok';
+ exception when others then t := sqlerrm; end;
+ v_res := v_res || pg_temp.pu_r('OFF-BATCH-PICKS-STAFF: a student placed into switched-off batches brings the picked trainer and room; both are on and every future class is staffed',
+  t = 'ok' and (select is_active from public.intake_batches where id = rp) and (select is_active from public.intake_batches where id = pp)
+  and public.batch_staff_ready(rp) and public.batch_staff_ready(pp)
+  and not exists (select 1 from public.class_sessions c where c.batch_id in (rp, pp) and c.session_date >= v_today and c.status <> 'cancelled' and not c.soft and (c.room_id is null or c.trainer_id is null))
+  and exists (select 1 from public.class_sessions c where c.batch_id = pp and c.session_date >= v_today and c.status <> 'cancelled' and not c.soft and c.room_id is not null and c.trainer_id is not null)
+  and exists (select 1 from public.class_sessions c where c.batch_id = rp and c.session_date >= v_today and c.status <> 'cancelled' and not c.soft and c.room_id is not null and c.trainer_id is not null),
+  t || ' rp=' || coalesce((select is_active from public.intake_batches where id = rp)::text, '-') || ' pp=' || coalesce((select is_active from public.intake_batches where id = pp)::text, '-')
+    || ' unstaffed=' || (select count(*) from public.class_sessions c where c.batch_id in (rp, pp) and c.session_date >= v_today and c.status <> 'cancelled' and not c.soft and (c.room_id is null or c.trainer_id is null)));
  -- PREREQ-NEW-BATCH-WEEK (owner 2026-12-18): a new PreReq batch made with a student (Place student) keeps the PreReq week picked for it,
  -- so it can be switched on (ACTIVE-NEEDS-TIMES checks at the save); here the VoE side has no PreReq batch yet
  declare gv uuid; rv uuid; pv uuid; wk jsonb;

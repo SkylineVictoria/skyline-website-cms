@@ -16,6 +16,7 @@ import { initialPaymentGate, initialPaymentLines, type InitialPaymentLine as Pay
 import Toast from "@/components/shared/application-form/Toast";
 import { useToast } from "@/components/shared/application-form/useToast";
 import SearchableSelect from "@/components/ui/SearchableSelect";
+import { StatusSelect } from "@/components/shared/application-status/StatusSelect";
 
 type SortKey = "reference" | "student" | "agency" | "agent" | "status" | "completion" | "created" | "updated";
 
@@ -358,11 +359,12 @@ export default function ApplicationsTable({
                         {/* APPLICATION-STATUS-SELECT / -DECLUTTER (owner 2026-12-15): one small badge; staff open its options from it (the next step,
                             Start induction, Withdrawn, Inactive); the initial payment as an icon beside it. */}
                         <div className="flex items-center gap-1">
-                        {isStaff ? <TakeActionMenu variant="select" initialPayment={initialPaymentGate(payLines[row.id])}
+                        {/* ONE-STATUS-CONTROL (owner 2026-12-18): the shared status dropdown for every role (each sees only what it may do). */}
+                        <StatusSelect initialPayment={initialPaymentGate(payLines[row.id])}
                           application={{ id: row.id, status: row.status, reference: row.reference, studentName: row.studentName, studentId: null,
                             course: row.courses[0] ? { title: row.courses[0].title, code: row.courses[0].code } : null, intake: row.intake }}
                           onStatus={(next) => setStatusOverride((prev) => ({ ...prev, [row.id]: next }))}
-                          onResult={(message, _ok, action) => toast.show(message, action, action ? 5000 : undefined)} /> : <StatusBadge status={row.status} size="sm" />}
+                          onResult={(message, _ok, action) => toast.show(message, action, action ? 5000 : undefined)} />
                         <InitialPaymentDot line={payLines[row.id]} status={row.status} />
                         </div>
                       </td>

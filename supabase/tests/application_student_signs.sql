@@ -3,7 +3,7 @@ begin;
 do $hosted_guard$ begin if (select system_identifier from pg_control_system()) = 7692130048193495360 and coalesce(current_setting('skyline.allow_hosted', true), '') <> 'on' then raise exception 'Refusing to run a test suite on the hosted project (xcpydisstlvtvcsqnjob); set skyline.allow_hosted = on to override.'; end if; end $hosted_guard$;
 -- APPLICATION-STUDENT-SIGNS (20261125190517): agent fills, only the student (and, under 18, a parent / guardian) signs and submits.
 -- Synthetic fixtures, rolled back. Run: node scripts/lab/staff-lab.mjs sql
-select plan(308);
+select plan(314);
 
 -- Invitation settings as published on hosted (the lab has none); everything else reads the real rules.
 alter function public.business_rule_evaluate(text, text, jsonb) rename to business_rule_evaluate_t0;
@@ -240,6 +240,14 @@ select ok((select count(*) >= 2 and bool_and(subject like 'Signed and submitted:
 select ok(exists (select 1 from public.notification_deliveries where application_id = 'e5100000-0000-0000-0000-000000000002' and event = 'handoff_signed' and state_reason = 'sent_with_submission')
   and exists (select 1 from public.notification_deliveries where application_id = 'e5100000-0000-0000-0000-000000000002' and event = 'handoff_submitted' and state_reason = 'duplicate_in_submission'),
   'signed and the agent''s second copy are kept as never-sent rows');
+-- SIGNED-PDF-TO-STUDENT (owner 2026-12-18): the student is one of the recipients, and every "Signed and submitted" email is sent as
+-- application_submitted, the event that carries the signed application PDF.
+select ok(exists (select 1 from public.notification_deliveries d join public.enrollment_applications a on a.id = d.application_id
+    where d.application_id = 'e5100000-0000-0000-0000-000000000002' and d.event = 'application_submitted' and d.recipient_user is null
+      and lower(btrim(d.recipient_email)) = lower(btrim(a.student_email)) and coalesce(d.state_reason, '') <> 'duplicate_in_submission'),
+  'SIGNED-PDF-TO-STUDENT the student gets the signed application email on submission');
+select is((select count(*)::int from public.notification_deliveries where application_id = 'e5100000-0000-0000-0000-000000000002' and event = 'handoff_submitted'
+    and coalesce(state_reason, '') <> 'duplicate_in_submission'), 0, 'SIGNED-PDF-TO-STUDENT each one email carries the signed PDF (sent as application_submitted)');
 select pg_temp.as_user('b5100000-0000-0000-0000-000000000001');
 select ok((select public.portal_application_handoff_diff('e5100000-0000-0000-0000-000000000002')->'changes') @> '[{"field":"mobile","after":"0455555555","by":"student"}]',
   'agent sees the student''s change');
@@ -362,6 +370,17 @@ select is((select status from public.enrollment_applications where id = 'e510000
 select pg_temp.as_user('b5100000-0000-0000-0000-000000000007');
 select throws_ok($$select public.portal_student_withdraw('e5100000-0000-0000-0000-000000000007', 'Studying elsewhere')$$, '22023', null, 'not twice');
 reset role;
+-- WITHDRAW-BEFORE-ACCEPT (owner 2026-12-18): once the offer is accepted nobody withdraws (the student, the agency, staff); before that the
+-- agency or the student may, SLIT staff may not (phase4 suite).
+set local session_replication_role = replica; update public.enrollment_applications set status = 'offer_accepted' where id = 'e5100000-0000-0000-0000-000000000007'; set local session_replication_role = origin;
+select pg_temp.as_user('b5100000-0000-0000-0000-000000000007');
+select throws_ok($$select public.portal_student_withdraw('e5100000-0000-0000-0000-000000000007', 'Studying elsewhere')$$, '22023', null, 'WITHDRAW-BEFORE-ACCEPT the student cannot withdraw once the offer is accepted');
+reset role;
+select set_config('request.jwt.claims', json_build_object('sub', 'b5100000-0000-0000-0000-000000000001', 'role', 'authenticated')::text, true), set_config('request.jwt.claim.sub', 'b5100000-0000-0000-0000-000000000001', true);
+select throws_ok($$update public.enrollment_applications set status = 'withdrawn' where id = 'e5100000-0000-0000-0000-000000000007'$$, '23514', null, 'WITHDRAW-BEFORE-ACCEPT the database refuses a withdrawal after acceptance, even for the agency');
+set local session_replication_role = replica; update public.enrollment_applications set status = 'offer_issued' where id = 'e5100000-0000-0000-0000-000000000007'; set local session_replication_role = origin;
+select lives_ok($$update public.enrollment_applications set status = 'withdrawn' where id = 'e5100000-0000-0000-0000-000000000007'$$, 'WITHDRAW-BEFORE-ACCEPT the agency may withdraw before the offer is accepted');
+select set_config('request.jwt.claims', '', true), set_config('request.jwt.claim.sub', '', true);
 
 -- SUBMITTED-NEEDS-SIGNATURE (20261127180517): only a student-signed application becomes Submitted, whoever asks.
 select pg_temp.as_user('b5100000-0000-0000-0000-000000000004');
@@ -961,12 +980,20 @@ select throws_ok($$insert into public.enrollment_application_consents(applicatio
 -- AGENCY-RESUBMIT (owner 2026-12-18): an Action required goes back to Submitted only when the student resubmits from their own portal
 -- (the agent's call is refused above): one history row, one email.
 update public.enrollment_applications set status = 'action_required' where id = 'e5100000-0000-0000-0000-000000000002';
-create temp table resubmit_mail as select count(*)::int as n from public.notification_deliveries where application_id = 'e5100000-0000-0000-0000-000000000002' and state <> 'suppressed';
+-- The suite runs in one transaction: the first submission's emails are dated an hour back, as they would be in real life.
+update public.notification_deliveries set created_at = created_at - interval '1 hour' where application_id = 'e5100000-0000-0000-0000-000000000002';
+create temp table resubmit_mail as select id from public.notification_deliveries where application_id = 'e5100000-0000-0000-0000-000000000002';
 select pg_temp.as_user('b5100000-0000-0000-0000-000000000002');
 select lives_ok($$select public.portal_application_resubmit('e5100000-0000-0000-0000-000000000002', 'fixed', jsonb_build_object('signature', pg_temp.sig(), 'declarations', pg_temp.decl()))$$, 'AGENCY-RESUBMIT the student resubmits');
 reset role;
 select is((select status from public.enrollment_applications where id = 'e5100000-0000-0000-0000-000000000002'), 'submitted', 'AGENCY-RESUBMIT back to Submitted');
 select is((select count(*)::int from public.enrollment_application_status_history where application_id = 'e5100000-0000-0000-0000-000000000002' and previous_status = 'action_required' and new_status = 'submitted' and action_key = 'resubmit' and actor_role = 'student'), 1, 'AGENCY-RESUBMIT one history row, by the student');
-select ok((select count(*)::int from public.notification_deliveries where application_id = 'e5100000-0000-0000-0000-000000000002' and state <> 'suppressed') - (select n from resubmit_mail) <= 1, 'AGENCY-RESUBMIT never more than one email for the resubmission (signed / submitted copies are suppressed)');
+select is((select count(*)::int from (select lower(btrim(recipient_email)) from public.notification_deliveries
+    where application_id = 'e5100000-0000-0000-0000-000000000002' and id not in (select id from resubmit_mail) and coalesce(state_reason, '') not in ('in_portal_only', 'sent_with_submission', 'duplicate_in_submission')
+    group by 1 having count(*) <> 1) x), 0, 'AGENCY-RESUBMIT one email per recipient for the resubmission (signed / submitted copies are suppressed)');
+select ok(exists (select 1 from public.notification_deliveries d join public.enrollment_applications a on a.id = d.application_id
+    where d.application_id = 'e5100000-0000-0000-0000-000000000002' and d.id not in (select id from resubmit_mail) and d.event = 'application_submitted' and d.recipient_user is null
+      and lower(btrim(d.recipient_email)) = lower(btrim(a.student_email)) and coalesce(d.state_reason, '') <> 'duplicate_in_submission'),
+  'SIGNED-PDF-TO-STUDENT the student gets the signed application email (with the PDF) on resubmission too');
 select * from finish();
 rollback;

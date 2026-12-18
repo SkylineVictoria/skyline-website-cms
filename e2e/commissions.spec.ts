@@ -339,6 +339,13 @@ test("PAYMENTS-LAYOUT: the Payments tab shows Non-tuition fees, Tuition fees (pa
     "payments-section-non-tuition", "payments-section-tuition", "payments-section-other"]);
   await expect(card.getByTestId("payments-section-tuition").getByTestId("payments-instalments")).toBeVisible();
   await expect(card.getByTestId("payments-records")).toBeVisible();
+  // PAYMENTS-DECLUTTER (owner 2026-12-18): Record payment / Propose change / Add scholarship stay as buttons; the rest are in "More".
+  const plan = page;
+  await expect(plan.getByRole("button", { name: /^(Create invoice|Add fee|Place hold|Refund request|Allow bank transfer)$/ })).toHaveCount(0);
+  await plan.getByRole("button", { name: "More payment actions" }).first().click();
+  await expect(plan.getByRole("menuitem", { name: /Add fee/ })).toBeVisible();
+  await shot(page, "payments-more-menu");
+  await page.keyboard.press("Escape");
   await shot(page, "payments-layout");
 });
 

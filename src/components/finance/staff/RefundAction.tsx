@@ -32,7 +32,7 @@ export function RefundAction({ scope, canRefund, canRaise, onRefund, onChanged }
   </>;
 }
 
-function ExceptionDrawer({ scope, onClose, onDone }: { scope: RefundScope; onClose: () => void; onDone: () => void }) {
+export function ExceptionDrawer({ scope, onClose, onDone }: { scope: RefundScope; onClose: () => void; onDone: () => void }) {
   const [reason, setReason] = useState(""); const [busy, setBusy] = useState(false); const [error, setError] = useState("");
   const send = async () => {
     setBusy(true); setError("");

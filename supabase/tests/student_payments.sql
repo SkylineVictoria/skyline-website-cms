@@ -25,7 +25,7 @@ do $hosted_guard$ begin if (select system_identifier from pg_control_system()) =
 -- permanent pay link; split (first part, in effect once received), pay link first part or more, reminders, the Issue CoE / VoE gate and override, the
 -- same rows on the Qualification, withdrawn before the CoE: unpaid cancelled and a 05D refund request.
 -- INITIAL-FEES part 2 (owner 11 Dec, section 8b): library fees invoiced at once, custom fees after the RTO Manager or CEO, Pay now, reminders (3 days, 24 h, 3 overdue, then a staff task), the three fee sections and dues.
-select plan(522);
+select plan(518);
 create function pg_temp.fx_usi_valid() returns trigger language plpgsql as $fx$ begin
   insert into public.application_usi(application_id, usi, status, environment)
   select new.id, s.details->>'usi_number', 'valid', 'test' from public.enrollment_students s
@@ -1584,26 +1584,15 @@ begin
 end $$;
 create function pg_temp.tu(p_app uuid) returns jsonb language sql security definer as $$
   select public.offer_course_tuition_state(p_app, 'course-sp-test', 950000) $$;
--- A. roles: "Scholarships & promo codes", the CEO's by default, given only by the CEO
-select pg_temp.as_user('a9100000-0000-0000-0000-000000000001');
-select is(pg_temp.probe($$select public.agency_scholarship_admin('set', '{"agencyId": "c9100000-0000-0000-0000-000000000001", "name": "ZZ Oasis test", "amountCents": 150000}')$$),
-  'refused: Only the CEO, or a user the CEO allowed ("Scholarships & promo codes"), sets the default scholarship.', 'OFFER-TUITION an Admin without the role cannot set an agency scholarship');
-select is(pg_temp.probe($$select public.tuition_promo_admin('save', '{"code": "ZZ-NOPE", "name": "ZZ", "amountCents": 100}')$$),
-  'refused: Only the CEO, or a user the CEO allowed ("Scholarships & promo codes"), manages promo codes.', 'OFFER-TUITION ...nor make a promo code');
-select is(pg_temp.probe($$select public.finance_role_admin('set', '{"userId": "sp-acct", "role": "scholarships", "value": true}')$$),
-  'refused: Only the CEO gives or removes "Scholarships & promo codes".', 'OFFER-TUITION only the CEO gives the role');
+-- A. PROMO-RETIRED (owner 2026-12-18): promo codes and the agency default scholarship are retired; their functions are not callable from
+-- the app, even by the CEO. The data stays (an agency default stored earlier is kept, and is not used by the offer letter, B).
+select pg_temp.as_postgres();
+update public.agencies set scholarship_name = 'ZZ Oasis test', scholarship_cents = 150000 where id = 'c9100000-0000-0000-0000-000000000001';
 select pg_temp.as_user('a9100000-0000-0000-0000-000000000004');
-select is((public.finance_role_admin('set', '{"userId": "sp-acct", "role": "scholarships", "value": true}')->>'scholarships') || '|' ||
-          (public.finance_role_admin('get', '{"userId": "sp-ceo"}')->>'scholarships'), 'true|true', 'OFFER-TUITION the CEO gives it; the CEO has it by default');
-select pg_temp.as_user('a9100000-0000-0000-0000-000000000005');
-select is(public.agency_scholarship_admin('set', '{"agencyId": "c9100000-0000-0000-0000-000000000001", "name": "ZZ Oasis test", "amountCents": 150000}')->>'amountCents', '150000',
-  'OFFER-TUITION a permitted user sets the agency''s default scholarship (ZZ Oasis test, $1,500)');
-select pg_temp.as_user('a9100000-0000-0000-0000-000000000004');
-select lives_ok($$select public.tuition_promo_admin('save', '{"code": "zz-oasis-test", "name": "ZZ Oasis promo", "amountCents": 150000, "courseId": "course-sp-test"}'),
-  public.tuition_promo_admin('save', jsonb_build_object('code', 'ZZ-EXPIRED', 'name', 'ZZ old', 'amountCents', 50000, 'validTo', public.course_intake_today() - 1)),
-  public.tuition_promo_admin('save', '{"code": "ZZ-USEDUP", "name": "ZZ once", "amountCents": 50000, "maxUses": 1}'),
-  public.tuition_promo_admin('save', '{"code": "ZZ-OTHER", "name": "ZZ other course", "amountCents": 50000, "courseId": "course-sp-two"}')$$, 'OFFER-TUITION the CEO makes promo codes');
-select is((select string_agg(x->>'code', ',' order by x->>'code') from jsonb_array_elements(public.tuition_promo_admin('list')->'codes') x), 'ZZ-EXPIRED,ZZ-OASIS-TEST,ZZ-OTHER,ZZ-USEDUP', 'OFFER-TUITION codes are stored upper case');
+select ok(pg_temp.probe($$select public.agency_scholarship_admin('set', '{"agencyId": "c9100000-0000-0000-0000-000000000001", "name": "ZZ Oasis test", "amountCents": 150000}')$$) like 'refused: permission denied%',
+  'PROMO-RETIRED the CEO can no longer set an agency default scholarship');
+select ok(pg_temp.probe($$select public.tuition_promo_admin('list')$$) like 'refused: permission denied%', 'PROMO-RETIRED promo codes can no longer be listed or made');
+select ok(pg_temp.probe($$select public.offer_tuition_get('b9100000-0000-0000-0000-000000000007')$$) like 'refused: permission denied%', 'PROMO-RETIRED the offer tuition picker is gone');
 -- B. OFFER-FEES-FIXED (owner 2026-12-18, replaces OFFER-TUITION-BACK): the offer letter prints the course's fees; nothing about the tuition is
 -- chosen when the offer is issued (the agency's default scholarship and promo codes are not applied); a discount is a Scholarship on the plan.
 select pg_temp.as_user('a9100000-0000-0000-0000-000000000001');

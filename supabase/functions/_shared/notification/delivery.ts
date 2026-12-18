@@ -261,7 +261,8 @@ export interface DeliveryPort {
   storeSignedCopy?(delivery: ClaimedDelivery, contentBase64: string): Promise<void>;
   record(delivery: ClaimedDelivery, outcome: "accepted" | "failed" | "unknown", messageId: string | null, errorCode: string | null, retry: boolean, delaySeconds: number): Promise<boolean>;
 }
-export interface DispatchSummary { accepted: number; retried: number; failed: number; unknown: number; stale: number }
+/** more: the run stopped early after a submitted-application PDF; the rest goes to a fresh run (SIGNED-PDF-TO-STUDENT). */
+export interface DispatchSummary { accepted: number; retried: number; failed: number; unknown: number; stale: number; more?: boolean }
 
 /**
  * application_submitted carries the submitted form: as a PDF attachment, or as a link to the application (sign-in required) when the institution
@@ -393,6 +394,9 @@ export async function dispatchBatch(port: DeliveryPort, provider: EmailProvider,
       else { stored = await port.record(delivery, "unknown", null, outcome.code, false, 0); if (stored) summary.unknown++; }
     }
     if (!stored) summary.stale++;
+    // SIGNED-PDF-TO-STUDENT (2026-12-18): one submitted-application PDF per run. A third PDF in one run ran out of the function's CPU
+    // time and left the student's copy unsent; the next one is sent by a fresh run (the worker starts it), never twice.
+    if (delivery.event === "application_submitted" && i < limit - 1) { summary.more = true; break; }
   }
   return summary;
 }

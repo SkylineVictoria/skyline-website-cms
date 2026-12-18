@@ -20,7 +20,9 @@ import { PLAN, day, errorText, methodName, money, when, type Can } from "./forma
 import { invoiceSection, ledgerInvoices } from "./ledger";
 import ScholarshipForm from "./ScholarshipForm";
 import CommissionHoldNotice from "./CommissionHoldNotice";
-import { RefundAction } from "./RefundAction";
+import { ExceptionBadge, ExceptionDrawer } from "./RefundAction";
+import { refundMenuItems } from "./refundStatus";
+import { MoreMenu } from "@/pages/admin/components/rto/overlay";
 import type { RefundScope } from "./refundStatus";
 import { ScholarshipList } from "./Scholarships";
 
@@ -35,6 +37,7 @@ export default function QualificationCard({ q, studentId, can, feeTypes, invoice
   const plan = q.plan;
   const [proposing, setProposing] = useState(false);
   const [dialog, setDialog] = useState<Dialog>(null);
+  const [exception, setException] = useState(false);
   const [message, setMessage] = useState(""); const [error, setError] = useState(""); const [busy, setBusy] = useState<string | null>(null);
   const done = (text: string) => { setDialog(null); setProposing(false); setError(""); setMessage(text); onChanged(); };
   const act = async (key: string, run: () => Promise<unknown>, text: string) => {
@@ -73,18 +76,19 @@ export default function QualificationCard({ q, studentId, can, feeTypes, invoice
         {live && can.propose && !pending ? <Button size="sm" variant="outline" icon="ri-edit-line" onClick={() => setProposing(true)} disabled={Boolean(waiting)} title={waitWhy} data-testid="payments-propose">Propose change</Button> : null}
         {plan && ["active", "on_hold"].includes(plan.status) && can.propose ? <Button size="sm" variant="outline" icon="ri-award-line" onClick={() => setDialog({ kind: "scholarship" })} disabled={Boolean(waiting)} title={waitWhy} data-testid="payments-add-scholarship">Add scholarship</Button> : null}
         {can.recordPayment ? <Button size="sm" icon="ri-hand-coin-line" onClick={() => setDialog({ kind: "payment" })} data-testid="payments-record">Record payment</Button> : null}
-        {live && can.editDraft && plan.status !== "completed" ? <Button size="sm" variant="outline" icon="ri-bank-line" onClick={() => setDialog({ kind: "bank" })}>{plan.bankTransferAllowed ? "Bank transfer: on" : "Allow bank transfer"}</Button> : null}
-        {live && can.editDraft ? <Button size="sm" variant="outline" icon="ri-file-add-line" onClick={() => setDialog({ kind: "charge" })} disabled={Boolean(waiting)} title={waitWhy}>Create invoice</Button> : null}
+        {/* PAYMENTS-DECLUTTER (owner 2026-12-18): the everyday actions stay as buttons; the rest are in the "More" menu (same rules). */}
         {/* INITIAL-FEES part 2: Admin / RTO Manager add a library fee (invoiced at once) or a custom fee (RTO Manager / CEO approval). */}
-        <span className="inline-flex flex-col items-start">
-          <Button size="sm" variant="outline" icon="ri-price-tag-3-line" disabled={!can.raiseFee} title={can.raiseFee ? undefined : ADD_FEE_WHY}
-            onClick={() => setDialog({ kind: "fee" })} data-testid="payments-add-fee">Add fee</Button>
-          {can.raiseFee ? null : <span className="mt-0.5 text-xs text-foreground-500" data-testid="payments-add-fee-why">{ADD_FEE_WHY}</span>}
-        </span>
-        {can.hold ? <Button size="sm" variant="outline" icon="ri-pause-circle-line" onClick={() => setDialog({ kind: "hold" })}>Place hold</Button> : null}
-        <RefundAction scope={refundScope} canRefund={can.refund} canRaise={can.refundException} onRefund={() => setDialog({ kind: "refund" })} onChanged={onChanged} />
+        <MoreMenu label="More payment actions" items={[
+          ...(live && can.editDraft && plan.status !== "completed" ? [{ label: plan.bankTransferAllowed ? "Bank transfer: on (change)" : "Allow bank transfer", icon: "ri-bank-line", onClick: () => setDialog({ kind: "bank" }) }] : []),
+          ...(live && can.editDraft ? [{ label: waiting ? "Create invoice (after the CEO's decision)" : "Create invoice", icon: "ri-file-add-line", disabled: Boolean(waiting), onClick: () => setDialog({ kind: "charge" }) }] : []),
+          { label: can.raiseFee ? "Add fee" : `Add fee (${ADD_FEE_WHY.toLowerCase()})`, icon: "ri-price-tag-3-line", disabled: !can.raiseFee, onClick: () => setDialog({ kind: "fee" }) },
+          ...(can.hold ? [{ label: "Place hold", icon: "ri-pause-circle-line", onClick: () => setDialog({ kind: "hold" }) }] : []),
+          ...refundMenuItems({ scope: refundScope, canRefund: can.refund, canRaise: can.refundException, onRefund: () => setDialog({ kind: "refund" }), onException: () => setException(true) }),
+        ]} />
+        <ExceptionBadge scope={refundScope} />
       </div> : null}
     </div>
+    {exception && refundScope ? <ExceptionDrawer scope={refundScope} onClose={() => setException(false)} onDone={() => { setException(false); onChanged(); }} /> : null}
     {message ? <p role="status" className="rounded-md bg-primary-50 p-2 text-sm text-primary-800">{message}</p> : null}
     {waiting ? <div className="flex flex-wrap items-center justify-between gap-2 rounded-md border border-amber-200 bg-amber-50 p-2 text-sm text-amber-900" data-testid="payments-waiting-ceo">
       <p><span className="font-semibold">Change awaiting CEO approval: {waiting.label}</span>{waiting.summary ? ` · ${waiting.summary}` : ""}

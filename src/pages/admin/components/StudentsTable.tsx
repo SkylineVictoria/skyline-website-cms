@@ -12,13 +12,12 @@ import { deleteStudentEverything, studentDeletePreview, studentLinkLabel, studen
 import EditStudentDialog from "@/pages/admin/components/EditStudentDialog";
 import { StatusBadge } from "@/pages/agency/components/PortalUI";
 import TakeActionMenu from "@/components/shared/application-status/TakeActionMenu";
-import { moveKey, opensDrawer, statusChoices, statusInfo, useApplicationStatuses, type StatusAction } from "@/lib/applicationStatuses";
-import { StatusActionDialog } from "@/components/shared/application-status/StatusDialogs";
-import { changeApplicationStatus } from "@/pages/agency/lib/portalApplications";
+import { statusInfo, useApplicationStatuses } from "@/lib/applicationStatuses";
 import { formatPhone } from "../../../../supabase/functions/_shared/validation/identifiers";
 import SearchableSelect from "@/components/ui/SearchableSelect";
 import { useDataVersion } from "@/lib/liveData";
 import { deleteAxcelerateLines } from "@/pages/admin/lib/deleteImpact";
+import { StatusSelect } from "@/components/shared/application-status/StatusSelect";
 
 // Up to 100 students load per page and are sorted on this device (like the Agents list).
 const PAGE_SIZE = 100;
@@ -71,7 +70,6 @@ export default function StudentsTable({ businessId, agentId, emptyText, refreshK
   const [busyId, setBusyId] = useState("");
   // ONE-STATUS (owner, 2026-11-23): Student status, Enrolment and the main application's status are one Status dropdown.
   const workflow = useApplicationStatuses();
-  const [move, setMove] = useState<{ row: StudentRow; applicationId: string; action: StatusAction } | null>(null);
 
   useEffect(() => {
     let active = true;
@@ -135,37 +133,6 @@ export default function StudentsTable({ businessId, agentId, emptyText, refreshK
   const mainApplication = (row: StudentRow) => {
     const apps = (row.applicationRows ?? []).filter((a) => a.status !== "draft");
     return apps.find((a) => a.id === row.enrolment?.applicationId) ?? apps[0] ?? null;
-  };
-  /** "Change status to" moves the signed-in user may make from this status (set_*, Admins; the database checks again). */
-  // STATUS-FORWARD-ONLY (owner, 2026-12-07: "its status can't go back once you move further"): only the moves to a later status in the status
-  // order (Manage Rules) are offered; going back to an earlier status is not.
-  // rule-policy: technical status-forward-only 2026-12-07 owner (STATUS-FORWARD-ONLY): an application status moves only forward in the status order (Manage Rules sort); the allowed moves stay in the status rules; no configurable value.
-  const movesFrom = (status: string) => {
-    // STATUS-DROPDOWN-DRAWERS (owner 2026-12-18): the valid next steps and Withdraw / Reject only (statusChoices), never Active.
-    const choice = statusChoices(workflow, status);
-    return [...choice.next, ...choice.ends];
-  };
-  const [dialog, setDialog] = useState<{ row: StudentRow; application: { id: string; reference: string; intake: string }; action: StatusAction } | null>(null);
-  const pickStatus = (row: StudentRow, value: string) => {
-    if (value === "__inactive") { setConfirmDisable(row); return; }
-    if (value === "__enable") { void changeStudentStatus(row, "Active"); return; }
-    const app = mainApplication(row);
-    const action = app ? movesFrom(app.status).find((a) => a.to === value) : undefined;
-    if (app && action && opensDrawer(action)) setDialog({ row, application: { id: app.id, reference: app.reference, intake: app.intake }, action });
-    else if (app && action) setMove({ row, applicationId: app.id, action });
-  };
-  const runMove = async () => {
-    if (!move) return;
-    setBusyId(move.row.id);
-    try {
-      const result = await changeApplicationStatus(move.applicationId, move.action.action, { note: "Changed on the Students list" });
-      push(`${move.row.name || move.row.email} is now ${result.label}.`);
-      setReload((n) => n + 1);
-    } catch (e) {
-      push(e instanceof Error ? e.message : "We could not change the status.", "error");
-    } finally {
-      setBusyId(""); setMove(null);
-    }
   };
 
   // Deleting a student deletes all of their applications too (owner 2026-11-26): the database deletes every application with
@@ -316,24 +283,17 @@ export default function StudentsTable({ businessId, agentId, emptyText, refreshK
                       <td data-testid={`student-status-cell-${row.id}`}>
                         {(() => {
                           const app = disabled ? null : mainApplication(row);
-                          const moves = app ? movesFrom(app.status) : [];
-                          const current = disabled ? "__inactive" : app?.status ?? "";
                           const tone = disabled ? ENROLMENT_TONE.none : ENROLMENT_TONE[row.enrolment?.stage ?? "none"] ?? ENROLMENT_TONE.none;
                           return <div className="flex flex-col items-start gap-1 text-xs">
-                            <label className="sr-only" htmlFor={`student-status-${row.id}`}>Status for {row.name || row.email}</label>
-                            <SearchableSelect id={`student-status-${row.id}`} value={current} disabled={busyId === row.id || row.status === undefined}
-                              onChange={(e) => pickStatus(row, e.target.value)}
-                              className={`max-w-full cursor-pointer rounded-full border px-2.5 py-1 text-xs font-medium outline-none focus:ring-2 focus:ring-primary-100 disabled:opacity-60 ${tone}`}>
-                              {disabled ? <>
-                                <option value="__inactive">Inactive (switched off)</option>
-                                <option value="__enable">Switch back on</option>
-                              </> : <>
-                                {app ? <option value={app.status}>{busyId === row.id ? "Saving…" : statusInfo(workflow, app.status).label}</option> : <option value="">No submitted application</option>}
-                                {/* // rule-policy: technical status-dialogs 2026-12-07 owner (STATUS-DIALOGS): statuses with a dialog open it; status keys and wording only, no configurable value. */}
-                                {moves.map((a) => <option key={moveKey(a)} value={a.to ?? ""}>{a.tone === "danger" ? a.label : statusInfo(workflow, a.to ?? "").label}</option>)}
-                                <option value="__inactive">Inactive (switch off student)</option>
-                              </>}
-                            </SearchableSelect>
+                            {/* ONE-STATUS-CONTROL (owner 2026-12-18): the shared status dropdown on the row; a switched-off student is switched back on here. */}
+                            {disabled ? <span className="inline-flex flex-wrap items-center gap-2">
+                                <span className={`rounded-full border px-2.5 py-1 font-medium ${tone}`}>Inactive (switched off)</span>
+                                <button type="button" disabled={busyId === row.id} onClick={() => void changeStudentStatus(row, "Active")} className="font-semibold text-primary-700 hover:underline disabled:opacity-50">Switch back on</button>
+                              </span>
+                              : app ? <StatusSelect application={{ id: app.id, status: app.status, reference: app.reference, studentName: row.name ?? "", studentId: row.id,
+                                  course: app.course ? { title: app.course, code: "" } : null, intake: app.intake }}
+                                  onDone={() => setReload((n) => n + 1)} onResult={(message, ok) => push(message, ok ? "success" : "error")} />
+                              : <span className="text-foreground-500">No submitted application</span>}
                             {!disabled && row.enrolment?.stage === "deposit_paid" ? <span className="font-medium text-teal-800">Deposit paid</span> : null}
                             {app ? <Link to={`/admin/applications/${app.id}`} className="text-foreground-700 hover:text-primary-700">
                               {[app.course, app.reference].filter(Boolean).join(" · ") || "Application"}</Link> : null}
@@ -399,19 +359,6 @@ export default function StudentsTable({ businessId, agentId, emptyText, refreshK
       </Card>
 
       <EditStudentDialog student={editing} onClose={() => setEditing(null)} onSaved={() => setReload((n) => n + 1)} />
-      {dialog ? <StatusActionDialog application={{ id: dialog.application.id, reference: dialog.application.reference, studentName: dialog.row.name ?? "", studentId: dialog.row.id, intake: dialog.application.intake }}
-        action={dialog.action} onClose={() => setDialog(null)}
-        onDone={(result) => { push(`${dialog.row.name || dialog.row.email} is now ${result.label}.`); setDialog(null); setReload((n) => n + 1); }} /> : null}
-
-      <ConfirmDialog
-        open={Boolean(move)}
-        title={`Change ${move?.row.name || move?.row.email || "this student"} to ${move?.action.to ? statusInfo(workflow, move.action.to).label : ""}?`}
-        // rule-policy: technical status-dialogs 2026-12-07 owner (STATUS-DIALOGS): statuses with a dialog open it; status keys and wording only, no configurable value.
-        message="This moves the application to the next step."
-        confirmLabel={busyId ? "Saving…" : "Change status"}
-        onConfirm={() => { if (!busyId) void runMove(); }}
-        onCancel={() => { if (!busyId) setMove(null); }}
-      />
       <DangerDialog open={Boolean(deleteAsk)} title={`Delete ${deleteAsk?.row.name || deleteAsk?.row.email || "this student"}?`}
         intro={`Are you sure? This deletes the student, their ${deleteAsk?.applications ?? 0} application${deleteAsk?.applications === 1 ? "" : "s"} and every application document and file below.`}
         items={deleteAsk?.items ?? []} confirmLabel="Yes, delete" busy={Boolean(busyId)} error={deleteError}

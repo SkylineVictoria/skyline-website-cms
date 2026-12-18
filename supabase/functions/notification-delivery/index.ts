@@ -19,7 +19,7 @@ const headers = { "Content-Type": "application/json" };
 const reply = (body: unknown, status = 200, extra: Record<string, string> = {}) => new Response(JSON.stringify(body), { status, headers: { ...headers, ...extra } });
 const BATCH = 10;
 
-async function worker() {
+async function worker(authorization: string) {
   // Nothing is claimed on a channel unless it is enabled and fully configured; values are never echoed. Email and SMS are independent:
   // with neither configured the reply is the same 503 as before (naming the email variables), so existing monitoring is unchanged.
   const selection = selectEmailProvider(providerConfig);
@@ -127,6 +127,8 @@ async function worker() {
   try {
     const email = selection.provider ? await dispatchBatch(port, selection.provider, BATCH) : null;
     const sms = smsProvider ? await dispatchSmsBatch(smsPort, smsProvider, BATCH, Date.now, smsMaxAgeMs) : null;
+    // SIGNED-PDF-TO-STUDENT: after one submitted-application PDF the rest goes to a fresh run (its own CPU time), started here.
+    if (email?.more) continueInFreshRun(authorization);
     return reply({ ok: true, ...(email ?? { email: "disabled" }), sms: sms ?? "disabled" });
   } catch {
     // A claimed delivery whose outcome could not be stored becomes 'unknown' when its lease expires; it is never resent.
@@ -143,5 +145,13 @@ Deno.serve(async (request) => {
   // Platform authentication: config.toml verify_jwt = true rejects unsigned tokens (authorizeWorker relies on that); only a service_role token of this project may run the worker.
   const status = await authorizeWorker(request.headers.get("authorization"), url);
   if (status !== 200) return reply({ ok: false, error: status === 401 ? "Unauthorized." : "Forbidden." }, status);
-  return await worker();
+  return await worker(request.headers.get("authorization") ?? "");
 });
+
+/** Starts the worker again in a new request (same service-role authorization) without waiting for it. */
+function continueInFreshRun(authorization: string) {
+  const next = fetch(`${url}/functions/v1/notification-delivery`, { method: "POST", headers: { Authorization: authorization, "Content-Type": "application/json" }, body: "{}" })
+    .then((r) => r.body?.cancel()).catch(() => undefined);
+  const runtime = (globalThis as { EdgeRuntime?: { waitUntil(p: Promise<unknown>): void } }).EdgeRuntime;
+  if (runtime) runtime.waitUntil(next);
+}

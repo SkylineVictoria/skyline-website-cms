@@ -13828,5 +13828,25 @@
       "ddfe8bdafb515280690d310a8a517089bdfb905628ded4e0ade541c78c53f842",
       "25361a17cb96fc88001557f77be5f977f5eef3ae228e08fcfd4b6a72fa195615"
     ]
+  },
+  {
+    "type": "technical",
+    "id": "wizard-first-view-log",
+    "reason": "WIZARD-FIRST + AGENT-DELETE-STUDENT (owner 2026-12-18): New Application starts a blank student's draft filled from the wizard (a taken email refused), deleting a student's last draft removes a blank or never-signed-in, never-enrolled student, and portal_blank_students is in the Switch view write log; screen flow and draft-only delete, no configurable value.",
+    "fingerprints": [
+      "be25948b75f70a8350989f217ce6dd66cab1dea2b254c5a1addd8fa5996de10d",
+      "d62d158b680b55b379a00666a40162a38713ad89747cd767d054e01e0cd6cb4a",
+      "ec00b1813a43abc63757e4a16c08bc31dbebbc45ca7bd0cd2638a3645d3a2a0c",
+      "05df0a772732b3b73aa159260054108bbd7ab8eea4961a9ca9054b819de1405d",
+      "2186c24b1c20ab00a210d6598ee6fa8abffa6ddeb55ba8d1e71aae3dd7ee0583",
+      "9a995ac30519a6be0c1debf8212cb88bb99d71febc11d94fc1c0bf21aa22e965",
+      "e8b5d48f3e2f011191dabecdd818001ea6c453cd1d3b7b3897e8db4605d56285",
+      "99e6cc636c78c25f6d8abe5d76f359dfa8986c53b0496cd73ca58d15d765e32b",
+      "49ce845415e837d4cc9e3799d98d45fb43522e641a581df1122a8814e7079227",
+      "38010710f5612e5503fdc2b6097cb4c9d7b0bee3c3c9ff12f639f326cbf98cbb",
+      "e75f99694abfb973fafcf7a5377dead3dd13eb5ab36f9ee41218d461b47d7ac6",
+      "4dc45f0f555c82115b8983148f3beec375e3bf970850c4e7da9f7e7f5b847764",
+      "e3a18f82c3c6bee681bf92a4ffe195dd72ddfd9b1bf93a64b8e99b0313bc2169"
+    ]
   }
 ]

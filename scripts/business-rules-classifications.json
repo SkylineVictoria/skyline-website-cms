@@ -14001,5 +14001,89 @@
       "e48e272b6fb49f3df5b74ec693b9259a877696efe5e2d0c154d3497124125c13",
       "3d1c7d70ea52ef0d0423f129e3651bfa3b38b8f4f6f1803a62f4b061f0de684d"
     ]
+  },
+  {
+    "type": "technical",
+    "id": "offer-fees-fixed-no-waiver",
+    "reason": "OFFER-FEES-FIXED / NO-WAIVER (owner 2026-12-18): the offer letter prints the course fees; Waiver is no longer a type the CEO is asked for; fixed rules in fixedRules.ts",
+    "fingerprints": [
+      "172d3f4d64b8af366f5b6214a4d8cc06611e6cef5621f333ac7720727ddf0c4f",
+      "ad9ca5af7dc63c6ae878eb3a95a847288a528dd776c5d6bb7b385c93b0ecff11",
+      "270b84ef6d64d2d413ce69edec7541696a00c577a97991532ac049e0dee94bbe",
+      "a0438cd5f2bf4d5d0fbe7d9522c9b8d6c813cd2aad0d7fd14bab88c1eb04bb47",
+      "3a1d8baf0d3d925d8c77507f1ad4b89dac0c4a5891999677622ad669b9359c69",
+      "d4ee59a548d47a1688fb0aab3fbe705d15f56754741f123aaa09e06ab3d3af53",
+      "b7813561e0c1f68b4ae0f9710bc6263d0d601786eea34cdf4f51cea45005c23b",
+      "4c31373aa7ce315963f4f946abb77482457f5ec4c574a6aed7283ac98506bacd"
+    ]
+  },
+  {
+    "type": "technical",
+    "id": "scholarship-award-letter",
+    "reason": "SCHOLARSHIP-AWARD-LETTER (owner 2026-12-18): one letter per CEO-approved plan scholarship; template layout; fixed rule in fixedRules.ts",
+    "fingerprints": [
+      "20944bb822beae2c3b9f2df8ae9c1f2862f03f2cea046591ac39a78f8b25c65a",
+      "4d9e20e6d93f0a1ab5a4cee29402480a3112ee5934d803672839975ae7970c63",
+      "d9b21a444bc8f4fec9b849179928b2be99ba14575f2c375548b1797e1f534474",
+      "395aa22c30e8bc89300df38f5f016d012e5e8ae38f1d08ef0bc47e785165e9a9",
+      "c7c04af06d422177ea348d035d566f6e25138a326454c4c1ddb13b25ecf55267",
+      "8ef8673ee16596b3edc27a4281ef4dd856b8818f657f1197bdf4613b3530a8a9",
+      "9d7e7525db3fe11d44414408d007421ca543330b571f774fe8214eb7ed10b9ba",
+      "65c7540473603bd9fe1295b52bdfb7d5f4c4a4e7debd08ff4ca6547db1d55ae0",
+      "855992c80032d80a38a981c08c011f79b72a38da06e3201476f617861608e78f",
+      "b431ee46c4cf4566252b0781013c659e685fb3420368e60f0cbca2dc4eb09eb0",
+      "0f3e6b47533e75cfb15d4737913aa660008b1c52e472480cb38e5df7dc04a7de",
+      "7f08a7c4ab9cc469bf2e3b70b1207ac505e255cbf8f014f229b1c2d6c57cd09d",
+      "43070ccfb571414d3c3818e2e0ddb590719a01d9a7beb11516b915cdd6322579",
+      "256ec43d97eabcfe65b78558cc0f0dc73ab09c4fe96e15a097b3a1aec333d3c0",
+      "17680bbecefd5a10bcaa5cc96351a1cd93c2b217ec590486252ff69c1977b9b3"
+    ]
+  },
+  {
+    "type": "technical",
+    "id": "inductions-page",
+    "reason": "INDUCTIONS-PAGE (owner 2026-12-18): session list and Admin session date edit; fixed rule in fixedRules.ts; layout wording",
+    "fingerprints": [
+      "55a15ec34347f7e5c3eac85a43e42d2f562aa05c99e1485ad2b654dde7d8ffcd",
+      "54f3be50f830a3ddba6dcdc36147ced0b9071bebe2001d5b400c546a43e2072d",
+      "8a529a9da5faa8bb96d154f2edda43cf152ca273e745329e796284bdab05c345",
+      "c0a8b7e308b1a83eee1666f189344d107b9e07a8d5214dbc6203c44d5d46c01d",
+      "ee8ce55ca55cb8a9b1f3573a72c9bc26d52aad0611f33c52a816201cd2892d24",
+      "ba4179fbd7a22580b5e9d2839013b4b1ce5d6fc9486d7e7424e5377002afe721",
+      "67782c2738ebc19ecda4ec3efe6e52debcdb90e1d8f35941a4835c406860185b",
+      "6f4b57403ef478414f47cdc69d43d9823b6bb8bb97db5099064cb424daa75b07",
+      "25fe37ba03dfe9e085e080dcfb1eba6004609d7f9044812cd4a1743132443844",
+      "5a994a7778d3ddbc7d80d0ac454118a4e00d455aca980a809433ee6831905fc9",
+      "02639ea7ef9af6935ec260d51f4830fe5602b1c5e5de81f1b8a85a7f4b2449a9",
+      "83431b8095e9a97f213e7d8a1ef8d6b9e8b190db65fc9645c4f5a7afa64b1477",
+      "5631b2e0dfb120c3e9b242b7d6a0fee1ee41d21c0bbb380e8d3f590cdc18b19c",
+      "eea9ce88cfc3736b9ce9b16e3d54b950a32bbc4db0c2bbfa3e9fb0f33400868d",
+      "854d9d6e23cbe643533e9da422a5ec0d528076bcd826e382e9695e8fdbf4cc6e"
+    ]
+  },
+  {
+    "type": "technical",
+    "id": "payments-layout",
+    "reason": "PAYMENTS-LAYOUT (owner 2026-12-18): display layout only (sections, widths, note line)",
+    "fingerprints": [
+      "8778b97884918ee82d407da00a7efa95c4ceb20006300e04369a6001db11e13a",
+      "e2a3b133c1d2073fddf2736558f0ff981f39f8878f6b56b429701a67aae6659d",
+      "c9f3612d57597992cb47a07a22db887ec7706c3b9b52e276fcf768a9b99b1a39",
+      "7a23e8d4278af39358cb523914c1d1303278d5efc3fe92e12e8478238cc68597",
+      "dd08a3563b036fa3676b926152dca8751f277fb2fbc7a94eb426bfd7e16aaa8d",
+      "8adf075f27a3b91bf451e1e90240f7848546749c81eb003a67e1e71fbc3606be",
+      "8dfd073fb454f41f2d92c370143bb7e94444bc91698a750182706e9575dd2a40"
+    ]
+  },
+  {
+    "type": "technical",
+    "id": "fixed-rules-20261218",
+    "reason": "fixedRules.ts display entries for OFFER-FEES-FIXED, NO-WAIVER, SCHOLARSHIP-AWARD-LETTER, INDUCTIONS-PAGE",
+    "fingerprints": [
+      "b0092398080df1e3b0fbefe1e94a6ee4c267f20af79f4d72663326c8a8528989",
+      "c9fbc1aaf8748b913a19df4dc268ecffc831b0856391fd90a048790f1c3c60a9",
+      "174e6a3c19a3b2405e450d95db24838fc2b4bfca8b5378b30dd441c1261b58ee",
+      "092c1bd9378844ff784bdfd24fe72323fed53a08e18856326009f3150b772925"
+    ]
   }
 ]

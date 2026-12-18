@@ -8,7 +8,7 @@ do $hosted_guard$ begin if (select system_identifier from pg_control_system()) =
 -- on unit enrolments and attempts, and the portal view. The released placement path (auto at Enrolled) is kept; no student_type column
 -- or student_qualifications view (owner).
 -- Fixtures only; rolled back. Run: node scripts/lab/staff-lab.mjs sql
-select plan(235);
+select plan(242);
 -- USI-VERIFIED-PLACEMENT (20261207240000): these fixture students come through an application, so (as for a real student) the USI their
 -- record holds counts as verified by the USI Registry: each fixture application gets a valid application_usi row for that USI.
 create function pg_temp.fx_usi_valid() returns trigger language plpgsql as $fx$ begin
@@ -454,8 +454,25 @@ select pg_temp.as_postgres();
 select is((select started_by_name from public.induction_sessions where id = pg_temp.v('s0')), 'QB Admin (RTO Manager)', 'WITNESS ROLES an RTO Manager without a staff profile starts a session, recorded with the role');
 select pg_temp.as_user('a8000000-0000-0000-0000-000000000001');
 select is(public.induction_session_end(pg_temp.v('s0'))->'session'->>'open', 'false', 'WITNESS ROLES ...and ends it');
+select is(pg_temp.probe(format($$select public.induction_session_update('%s', now() - interval '3 days', now() - interval '3 days' + interval '2 hours', 'ZZ')$$, pg_temp.v('s0'))),
+  'refused: Only an Admin can change an induction session.', 'INDUCTIONS-PAGE an RTO Manager who is not an Admin cannot move a session');
 select pg_temp.as_postgres();
 update public.cms_users set role = 'Admin' where id = 'qb-admin';
+-- INDUCTIONS-PAGE (20261218280000): an Admin corrects an ended session's date and time with a reason, logged with who and why
+select pg_temp.as_user('a8000000-0000-0000-0000-000000000001');
+select is(pg_temp.probe(format($$select public.induction_session_update('%s', now() - interval '3 days', now() - interval '3 days' + interval '2 hours', ' ')$$, pg_temp.v('s0'))),
+  'refused: Give the reason for the change.', 'INDUCTIONS-PAGE a reason is required');
+select is(pg_temp.probe(format($$select public.induction_session_update('%s', now() - interval '3 days', now() - interval '3 days' - interval '1 hour', 'ZZ')$$, pg_temp.v('s0'))),
+  'refused: The end time must be after the start time.', 'INDUCTIONS-PAGE the end is after the start');
+select lives_ok(format($$select public.induction_session_update('%s', date_trunc('minute', now()) - interval '3 days', date_trunc('minute', now()) - interval '3 days' + interval '2 hours', 'ZZ held on Monday')$$, pg_temp.v('s0')),
+  'INDUCTIONS-PAGE an Admin moves an ended session');
+select pg_temp.as_postgres();
+select is((select (ends_at - starts_at)::text || '|' || (ended_at between starts_at and ends_at)::text from public.induction_sessions where id = pg_temp.v('s0')),
+  '02:00:00|true', 'INDUCTIONS-PAGE the new date and time are stored (the end kept inside it)');
+select pg_temp.as_user('a8000000-0000-0000-0000-000000000001');
+select is((select (x->>'reason') || '|' || (coalesce(x->>'by', '') <> '')::text from jsonb_array_elements(public.induction_session_changes(pg_temp.v('s0'))) x limit 1),
+  'ZZ held on Monday|true', 'INDUCTIONS-PAGE the change is logged with who and why');
+select pg_temp.as_postgres();
 select pg_temp.as_user('a8000000-0000-0000-0000-000000000001');
 select is((select (o->>'canRun') || '|' || (o->'me'->>'label') from (select public.induction_overview() o) x), 'true|QB Admin (Admin, RTO Manager)', 'WITNESS ROLES an Admin can run sessions; the page knows the witness name and role');
 -- Switch view (the session cache admin_view_current reads, as for a switched session)
@@ -481,6 +498,10 @@ select is((select string_agg((x->>'applicationId') || ':' || (x->>'joined'), ','
   'b8000000-0000-0000-0000-000000000006:false,b8000000-0000-0000-0000-000000000010:false', 'EXPECTED the ticked students come with the session, none joined yet');
 select pg_temp.as_postgres();
 select is((select count(*)::int from public.induction_session_expected where session_id = pg_temp.v('s1')), 2, 'EXPECTED stored in the database with the session (any computer, the classroom screen)');
+select pg_temp.as_user('a8000000-0000-0000-0000-000000000001');
+select is(pg_temp.probe(format($$select public.induction_session_update('%s', now() + interval '1 day', now() + interval '1 day 2 hours', 'ZZ move')$$, pg_temp.v('s1'))),
+  'refused: The session is running: end it before changing its time.', 'INDUCTIONS-PAGE a running session is not moved');
+select pg_temp.as_postgres();
 select pg_temp.as_user('a8000000-0000-0000-0000-000000000001');
 select is((select (x->>'open') || '|' || (x->>'token' ~ '^[0-9a-f]{24}$')::text || '|' || (x->>'code' ~ '^[A-HJ-NP-Z2-9]{6}$')::text from (select public.induction_session_token(pg_temp.v('s1')) x) y),
   'true|true|true', 'SESSIONS the screen gets a 24-character token and a 6-character code');

@@ -25,7 +25,7 @@ do $hosted_guard$ begin if (select system_identifier from pg_control_system()) =
 -- permanent pay link; split (first part, in effect once received), pay link first part or more, reminders, the Issue CoE / VoE gate and override, the
 -- same rows on the Qualification, withdrawn before the CoE: unpaid cancelled and a 05D refund request.
 -- INITIAL-FEES part 2 (owner 11 Dec, section 8b): library fees invoiced at once, custom fees after the RTO Manager or CEO, Pay now, reminders (3 days, 24 h, 3 overdue, then a staff task), the three fee sections and dues.
-select plan(541);
+select plan(522);
 create function pg_temp.fx_usi_valid() returns trigger language plpgsql as $fx$ begin
   insert into public.application_usi(application_id, usi, status, environment)
   select new.id, s.details->>'usi_number', 'valid', 'test' from public.enrollment_students s
@@ -485,8 +485,10 @@ end $m$;
 grant execute on function pg_temp.more_rows(uuid) to authenticated;
 grant execute on function pg_temp.more_ask(uuid, text) to authenticated;
 select is(pg_temp.probe(format($$select pg_temp.more_ask('%s', 'check')$$, pg_temp.v('p2'))), 'refused: R true|true|["ceo"]|10', 'PLAN-CEO-CHANGES a draft with 11 instalments (library plan 10) needs the CEO');
-select is(pg_temp.probe(format($$select pg_temp.more_ask('%s', null)$$, pg_temp.v('p2'))), 'refused: Choose the type of change: Scholarship, Waiver, More instalments or Other special case.',
+select is(pg_temp.probe(format($$select pg_temp.more_ask('%s', null)$$, pg_temp.v('p2'))), 'refused: Choose the type of change: Scholarship, More instalments or Other special case.',
   'PLAN-CEO-CHANGES asking the CEO without the type is refused');
+select is(pg_temp.probe(format($$select pg_temp.more_ask('%s', 'waiver')$$, pg_temp.v('p2'))), 'refused: Choose the type of change: Scholarship, More instalments or Other special case.',
+  'NO-WAIVER a draft plan is never sent to the CEO as a Waiver');
 select is(pg_temp.probe(format($$select pg_temp.more_ask('%s', 'more_instalments')$$, pg_temp.v('p2'))), 'refused: R ceo:pending:true', 'PLAN-CEO-CHANGES asked with its type: the CEO has it, the type first');
 select lives_ok($$select pg_temp.induct('b9100000-0000-0000-0000-000000000002', public.course_intake_today(), 'ZZ induction')$$, 'GATE induction keeps the fitted draft');
 select is((select status || '|' || (select count(*) from public.payment_plan_instalments v where v.plan_id = p.id and v.invoice_id is not null) || '|' || (select count(*) from public.payment_plan_audit x where x.plan_id = p.id and x.action = 'induction_draft')
@@ -629,7 +631,7 @@ select is((select count(*)::int from public.payment_plan_versions where plan_id 
           + (select count(*)::int from public.payment_plan_variations where plan_id = pg_temp.v('p1') and status = 'applied' and not needs_approval and requested_by_name = 'SP Admin') * 10, 44,
   'OFFER-TUITION every change applied without approval is logged: who asked, a plan version with the reason');
 select pg_temp.as_user('a9100000-0000-0000-0000-000000000001');
-select lives_ok(format($$select public.student_payment_plan_admin('propose', %L)$$, jsonb_build_object('planId', pg_temp.v('p1'), 'reason', 'ZZ reduction', 'type', 'waiver',
+select lives_ok(format($$select public.student_payment_plan_admin('propose', %L)$$, jsonb_build_object('planId', pg_temp.v('p1'), 'reason', 'ZZ reduction', 'type', 'other',
   'rows', (select jsonb_agg(x order by k) from jsonb_array_elements(pg_temp.rows(pg_temp.v('p1'), null, null)) with ordinality u(x, k) where k < 11))), 'VARY a reduction (the last instalment dropped) is proposed');
 select pg_temp.put('var2', (select id::text from public.payment_plan_variations where plan_id = pg_temp.v('p1') and status = 'pending'));
 select pg_temp.as_user('a9100000-0000-0000-0000-000000000003');
@@ -1134,7 +1136,7 @@ select is((select status || '|' || needs_approval from public.payment_plan_varia
 -- PAYMENT-WAIVE-REASON: a waived row on a variation keeps its own reason next to the variation reason (instalment, approval text, version changes).
 select pg_temp.put('wv', (select jsonb_set(r, array[(jsonb_array_length(r) - 1)::text], (r->(jsonb_array_length(r) - 1)) || '{"excluded": true, "excludeReason": "ZZ hardship"}')::text
   from (select pg_temp.rows(pg_temp.v('p3'), null, null) r) z));
-select lives_ok(format($$select public.student_payment_plan_admin('propose', %L)$$, jsonb_build_object('planId', pg_temp.v('p3'), 'reason', 'ZZ waive the last one', 'type', 'waiver',
+select lives_ok(format($$select public.student_payment_plan_admin('propose', %L)$$, jsonb_build_object('planId', pg_temp.v('p3'), 'reason', 'ZZ waive the last one', 'type', 'scholarship',
   'rows', (select v::jsonb from t where k = 'wv'))), 'WAIVE a row waived with its own reason is proposed');
 select is((select (check_result->'reasons')::text like '%is waived: ZZ hardship%' and (select count(*) from jsonb_array_elements(check_result->'changes') c where c->>'reason' = 'ZZ hardship') = 1
   from public.payment_plan_variations where plan_id = pg_temp.v('p3') and reason = 'ZZ waive the last one'), true, 'WAIVE the approval shows the row''s own reason with the variation reason');
@@ -1145,6 +1147,21 @@ select pg_temp.as_postgres();
 select is((select string_agg(i.exclude_reason, ';') from public.payment_plan_instalments i where i.plan_id = pg_temp.v('p3') and i.exclude_reason like 'ZZ hardship%') || '|' ||
   (select count(*) from public.payment_plan_versions x, jsonb_array_elements(x.changes) c where x.plan_id = pg_temp.v('p3') and x.reason = 'Approved variation: ZZ waive the last one' and c->>'reason' = 'ZZ hardship'),
   'ZZ hardship (Variation: ZZ waive the last one)|1', 'WAIVE both reasons stored on the instalment and in the version');
+-- SCHOLARSHIP-AWARD-LETTER: a CEO-approved Scholarship on a plan is recorded once (never counted again in the plan's totals) and its letter is asked for
+select is((select count(*) || '|' || min(x.amount_cents) || '|' || min(x.status) || '|' || bool_and(x.letter_queued_at is not null or x.letter_error is not null)
+  from public.payment_scholarships x where x.plan_id = pg_temp.v('p3') and x.source = 'plan'),
+  '1|' || ((public.payment_loo_tuition((select intake_enrolment_id from public.student_payment_plans where id = pg_temp.v('p3')))->>'cents')::bigint
+           - (select total_cents from public.student_payment_plans where id = pg_temp.v('p3'))) || '|applied|true',
+  'SCHOLARSHIP-AWARD-LETTER the approved Scholarship (offer tuition less the plan total) is recorded once and its letter asked for');
+select is(public.payment_scholarship_total(pg_temp.v('p3')), (select coalesce(sum(amount_cents), 0)::bigint from public.payment_scholarships where plan_id = pg_temp.v('p3') and status = 'applied' and source = 'scholarship'),
+  'SCHOLARSHIP-AWARD-LETTER the plan scholarship is not counted again in the plan''s totals');
+select is((select string_agg(k, ',' order by k) from (select public.payment_scholarship_letter_data(x.id)->'values' v from public.payment_scholarships x where x.plan_id = pg_temp.v('p3') and x.source = 'plan') z,
+  unnest(array['student.full_name', 'student.dob', 'scholarship.student_number', 'scholarship.amount', 'scholarship.approved_on', 'course.code_and_name']) k
+  where coalesce(v->k->>'value', '') = ''), null, 'SCHOLARSHIP-AWARD-LETTER the letter''s values are all filled (name, date of birth, student ID, amount, date, qualification)');
+select is((select (public.payment_scholarship_letter_data(x.id)->'values'->'scholarship.amount'->>'value') from public.payment_scholarships x where x.plan_id = pg_temp.v('p3') and x.source = 'plan'),
+  (select public.payment_money(x.amount_cents) from public.payment_scholarships x where x.plan_id = pg_temp.v('p3') and x.source = 'plan'), 'SCHOLARSHIP-AWARD-LETTER the amount is printed as $1,500.00 (the letter adds AUD)');
+select lives_ok($$update public.payment_plan_variations set status = status where status = 'applied'$$, 'SCHOLARSHIP-AWARD-LETTER an applied change saved again makes no second scholarship');
+select is((select count(*)::int from public.payment_scholarships x where x.plan_id = pg_temp.v('p3') and x.source = 'plan'), 1, 'SCHOLARSHIP-AWARD-LETTER one letter per approval (never made twice)');
 -- PLAN-INTAKE-END: an auto-created ongoing intake starting the same day as a dated intake of the same side is hidden from the form's start dates
 select pg_temp.as_postgres();
 select pg_temp.rule('lms.join_dates', '"Intake day one only"');
@@ -1215,9 +1232,10 @@ select is((select count(*)::int from public.notification_deliveries) - pg_temp.v
 select is((select count(*)::int from public.payment_plan_notices where ref = 'sch:' || pg_temp.v('sch1')), 1, 'SCH ...the approval is noticed in the portal');
 select is((select title || '|' || status from public.qualification_tasks where enrolment_id = pg_temp.v('sch_q') and event = 'fee_changed'), 'Fee changed: check PRISMS / CoE|open',
   'SCH staff get "Fee changed: check PRISMS / CoE" (nothing changed in PRISMS)');
-select is((select (j->'lines'->>'courseFeeCents') || '|' || (j->'lines'->>'scholarshipCents') || '|' || (j->'lines'->>'totalPayableCents') || '|' || (j->'scholarships'->0->>'name')
-  from (select public.payment_plan_full_json(pg_temp.v('p3'), 'staff') j) z), '812500|162500|650000|ZZ Merit Scholarship', 'SCH the plan shows the course fee, the scholarship line and the total payable');
-select is((select jsonb_array_length(j->'scholarships') || '|' || (j->'scholarships'->0 ? 'reason')::text from (select public.payment_plan_full_json(pg_temp.v('p3'), 'student') j) z), '1|false',
+select is((select (j->'lines'->>'courseFeeCents') || '|' || (j->'lines'->>'scholarshipCents') || '|' || (j->'lines'->>'totalPayableCents') || '|' || (select string_agg(x->>'name', ',' order by x->>'name') from jsonb_array_elements(j->'scholarships') x)
+  from (select public.payment_plan_full_json(pg_temp.v('p3'), 'staff') j) z), '812500|162500|650000|Scholarship,ZZ Merit Scholarship',
+  'SCH the plan shows the course fee, the scholarship line and the total payable (the plan''s CEO-approved Scholarship listed with its letter, not counted again)');
+select is((select jsonb_array_length(j->'scholarships') || '|' || (select bool_or(x ? 'reason') from jsonb_array_elements(j->'scholarships') x)::text from (select public.payment_plan_full_json(pg_temp.v('p3'), 'student') j) z), '2|false',
   'SCH the student sees the approved scholarship, without staff notes');
 select is((select x.letter_error like 'The letter was not asked for:%' and x.letter_document_id is null from public.payment_scholarships x where x.id = pg_temp.v('sch1')), true,
   'SCH the letter is asked from document-signing (not configured in the lab: the reason is kept, approval stands)');
@@ -1586,85 +1604,21 @@ select lives_ok($$select public.tuition_promo_admin('save', '{"code": "zz-oasis-
   public.tuition_promo_admin('save', '{"code": "ZZ-USEDUP", "name": "ZZ once", "amountCents": 50000, "maxUses": 1}'),
   public.tuition_promo_admin('save', '{"code": "ZZ-OTHER", "name": "ZZ other course", "amountCents": 50000, "courseId": "course-sp-two"}')$$, 'OFFER-TUITION the CEO makes promo codes');
 select is((select string_agg(x->>'code', ',' order by x->>'code') from jsonb_array_elements(public.tuition_promo_admin('list')->'codes') x), 'ZZ-EXPIRED,ZZ-OASIS-TEST,ZZ-OTHER,ZZ-USEDUP', 'OFFER-TUITION codes are stored upper case');
--- B. the agency default is pre-filled; a bigger amount waits for the CEO; the offer cannot be sent meanwhile; rejected -> back to the default
+-- B. OFFER-FEES-FIXED (owner 2026-12-18, replaces OFFER-TUITION-BACK): the offer letter prints the course's fees; nothing about the tuition is
+-- chosen when the offer is issued (the agency's default scholarship and promo codes are not applied); a discount is a Scholarship on the plan.
 select pg_temp.as_user('a9100000-0000-0000-0000-000000000001');
-select is((select x->'state'->>'choice' || '|' || (x->'state'->>'virtual') || '|' || (x->'state'->>'finalCents') from jsonb_array_elements(public.offer_tuition_get('b9100000-0000-0000-0000-000000000007')->'courses') x),
-  'agency|true|800000', 'OFFER-TUITION the agency''s default scholarship is pre-filled: 9,500 - 1,500 = 8,000');
+select ok(pg_temp.probe($$select public.offer_tuition_set('b9100000-0000-0000-0000-000000000007', 'course-sp-test', '{"choice": "override", "overrideCents": 850000, "reason": "ZZ"}')$$) like 'refused: permission denied%',
+  'OFFER-FEES-FIXED the tuition of an offer cannot be set when issuing it');
 select pg_temp.as_postgres();
-select is((select string_agg(k || '=' || (x->k->>'value'), ', ' order by k) from jsonb_array_elements(public.application_letter_values('b9100000-0000-0000-0000-000000000007')->'courses') x,
-           unnest(array['fees.standard_tuition', 'fees.scholarship_label', 'fees.scholarship_amount', 'fees.tuition']) k),
-  'fees.scholarship_amount=AUD$1,500.00, fees.scholarship_label=ZZ Oasis test, fees.standard_tuition=AUD$9,500.00, fees.tuition=AUD$8,000.00',
-  'OFFER-TUITION the letter shows the standard tuition, the scholarship line and the final tuition (fees.tuition, so v4 prints the final)');
-select is((select string_agg((x->'_discount')::text, ',') from jsonb_array_elements(public.application_letter_values('b9100000-0000-0000-0000-000000000007')->'courses') x), 'true',
-  'OFFER-TUITION-BACK a course with a scholarship prints the letter''s discount rows (standard tuition, the scholarship, then the final tuition)');
-select pg_temp.as_user('a9100000-0000-0000-0000-000000000001');
-select is(pg_temp.probe($$select public.offer_tuition_set('b9100000-0000-0000-0000-000000000007', 'course-sp-test', '{"choice": "agency", "amountCents": 200000}')$$),
-  'refused: Give the reason for a scholarship above $1,500.00: the CEO approves it before the offer is sent.', 'OFFER-TUITION more than the agency default needs a reason');
-select pg_temp.put('ot7', public.offer_tuition_set('b9100000-0000-0000-0000-000000000007', 'course-sp-test', '{"choice": "agency", "amountCents": 200000, "reason": "ZZ strong applicant"}')->'courses'->0->'state'->>'status');
+select is((select string_agg((x->'fees.tuition'->>'value') || '|' || (x->'_discount')::text, ',') from jsonb_array_elements(public.application_letter_values('b9100000-0000-0000-0000-000000000007')->'courses') x),
+  'AUD$9,500.00|false', 'OFFER-FEES-FIXED the letter shows the course tuition (the agency''s default scholarship is not taken off) and no discount rows');
+select is(pg_temp.send_offer('b9100000-0000-0000-0000-000000000007') || ',' || pg_temp.send_offer('b9100000-0000-0000-0000-000000000008') || ',' || pg_temp.send_offer('b9100000-0000-0000-0000-000000000009'),
+  'sent,sent,sent', 'OFFER-FEES-FIXED the offers are sent with no CEO step');
+select is((select count(*)::int from public.finance_approvals where subject_type = 'offer_tuition'), 0, 'OFFER-FEES-FIXED nothing goes to the CEO for an offer''s tuition');
+select is((select count(*)::int from public.offer_course_tuition where application_id in ('b9100000-0000-0000-0000-000000000007', 'b9100000-0000-0000-0000-000000000008', 'b9100000-0000-0000-0000-000000000009')), 0,
+  'OFFER-FEES-FIXED sending an offer saves no agency scholarship for it');
+-- E. signed: the plan follows the signed offer's tuition, the course's (no approval when it matches)
 select pg_temp.as_postgres();
-select is((select v from t where k = 'ot7') || '|' || (select string_agg(role || ':' || status, ',') from public.finance_approvals where subject_type = 'offer_tuition'), 'awaiting_ceo|ceo:pending',
-  'OFFER-TUITION $2,000 instead of the $1,500 default goes to the CEO');
-select is(pg_temp.probe($$select pg_temp.send_offer('b9100000-0000-0000-0000-000000000007')$$),
-  'refused: The tuition for SP101 is waiting for the CEO''s approval: the offer can be sent once the CEO approves.', 'OFFER-TUITION the offer cannot be sent while the CEO has not decided');
-select pg_temp.as_user('a9100000-0000-0000-0000-000000000003');
-select is(pg_temp.probe(format($$select public.finance_approval_decide('%s', 'approve')$$, (select id from public.finance_approvals where subject_type = 'offer_tuition' and status = 'pending'))),
-  'refused: This approval needs the CEO.', 'OFFER-TUITION only the CEO decides');
-select pg_temp.as_user('a9100000-0000-0000-0000-000000000004');
-select lives_ok(format($$select public.finance_approval_decide('%s', 'reject', 'ZZ keep the agency rate')$$, (select id from public.finance_approvals where subject_type = 'offer_tuition' and status = 'pending')),
-  'OFFER-TUITION the CEO rejects with a reason');
-select pg_temp.as_postgres();
-select is((select choice || '|' || scholarship_cents || '|' || status || '|' || last_decision || '|' || decision_comment from public.offer_course_tuition where application_id = 'b9100000-0000-0000-0000-000000000007'),
-  'agency|150000|ready|rejected|ZZ keep the agency rate', 'OFFER-TUITION rejected: back to the agency default, with the CEO''s reason');
-select is((select count(*)::int from public.notification_deliveries where recipient_email = 'sp.admin@example.test' and event = 'finance_decided_offer_tuition'
-  and body like '%ZZ keep the agency rate%'), 1, 'OFFER-TUITION the requester is emailed the CEO''s reason');
-select pg_temp.as_user('a9100000-0000-0000-0000-000000000001');
-select lives_ok($$select public.offer_tuition_set('b9100000-0000-0000-0000-000000000007', 'course-sp-test', '{"choice": "agency", "amountCents": 200000, "reason": "ZZ asked again"}')$$, 'OFFER-TUITION asked again');
-select pg_temp.as_user('a9100000-0000-0000-0000-000000000004');
-select lives_ok(format($$select public.finance_approval_decide('%s', 'approve')$$, (select id from public.finance_approvals where subject_type = 'offer_tuition' and status = 'pending')), 'OFFER-TUITION the CEO approves');
-select is((pg_temp.tu('b9100000-0000-0000-0000-000000000007')->>'status') || '|' || (pg_temp.tu('b9100000-0000-0000-0000-000000000007')->>'finalCents'), 'approved|750000',
-  'OFFER-TUITION approved: the offer carries 7,500');
-select pg_temp.as_postgres();
-select is((select string_agg(action, ',' order by created_at, action) from public.offer_tuition_log where application_id = 'b9100000-0000-0000-0000-000000000007'),
-  'sent_to_ceo,ceo_rejected,sent_to_ceo,ceo_approved', 'OFFER-TUITION every step is logged (who, when, before / after)');
-select is(pg_temp.send_offer('b9100000-0000-0000-0000-000000000007'), 'sent', 'OFFER-TUITION the offer is sent once the CEO approved');
--- C. promo codes: refused when expired, used up or for another course; a code at its amount needs no approval; a use is counted when sent
-insert into public.tuition_promo_code_uses(code_id, application_id, course_id) select id, 'b9100000-0000-0000-0000-000000000007', 'course-sp-test' from public.tuition_promo_codes where code = 'ZZ-USEDUP';
-select pg_temp.as_user('a9100000-0000-0000-0000-000000000001');
-select is(pg_temp.probe($$select public.offer_tuition_set('b9100000-0000-0000-0000-000000000009', 'course-sp-test', '{"choice": "promo", "code": "zz-expired"}')$$) like 'refused: The promo code ZZ-EXPIRED expired on %', true,
-  'OFFER-TUITION an expired code is refused');
-select is(pg_temp.probe($$select public.offer_tuition_set('b9100000-0000-0000-0000-000000000009', 'course-sp-test', '{"choice": "promo", "code": "ZZ-USEDUP"}')$$),
-  'refused: The promo code ZZ-USEDUP has been used 1 times, its limit.', 'OFFER-TUITION a used-up code is refused');
-select is(pg_temp.probe($$select public.offer_tuition_set('b9100000-0000-0000-0000-000000000009', 'course-sp-test', '{"choice": "promo", "code": "ZZ-OTHER"}')$$),
-  'refused: The promo code ZZ-OTHER is for SP102 only.', 'OFFER-TUITION a code for another course is refused');
-select pg_temp.put('ot9', public.offer_tuition_set('b9100000-0000-0000-0000-000000000009', 'course-sp-test', '{"choice": "promo", "code": "ZZ-OASIS-TEST"}')->'courses'->0->'state'->>'status');
-select pg_temp.as_postgres();
-select is((select v from t where k = 'ot9') || '|' || (pg_temp.tu('b9100000-0000-0000-0000-000000000009')->>'finalCents') || '|' || (select count(*) from public.finance_approvals where subject_type = 'offer_tuition' and status = 'pending'),
-  'ready|800000|0', 'OFFER-TUITION a promo code at its amount needs no approval: 8,000');
-select pg_temp.put('sent9', pg_temp.send_offer('b9100000-0000-0000-0000-000000000009'));
-select is((select v from t where k = 'sent9') || '|' || (select count(*) from public.tuition_promo_code_uses u join public.tuition_promo_codes c on c.id = u.code_id
-  where c.code = 'ZZ-OASIS-TEST'), 'sent|1', 'OFFER-TUITION the code''s use is counted when the offer is sent');
--- D. a manual tuition waits for the CEO; rejected -> back to the code applied; asked again and approved
-select pg_temp.as_user('a9100000-0000-0000-0000-000000000001');
-select lives_ok($$select public.offer_tuition_set('b9100000-0000-0000-0000-000000000008', 'course-sp-test', '{"choice": "promo", "code": "ZZ-OASIS-TEST"}')$$, 'OFFER-TUITION student 8: the promo code first');
-select is(pg_temp.probe($$select public.offer_tuition_set('b9100000-0000-0000-0000-000000000008', 'course-sp-test', '{"choice": "override", "overrideCents": 850000}')$$),
-  'refused: Give the reason for this tuition: the CEO approves it before the offer is sent.', 'OFFER-TUITION a manual tuition needs a reason');
-select lives_ok($$select public.offer_tuition_set('b9100000-0000-0000-0000-000000000008', 'course-sp-test', '{"choice": "override", "overrideCents": 850000, "reason": "ZZ sibling enrolled"}')$$,
-  'OFFER-TUITION a manual tuition of 8,500 goes to the CEO');
-select pg_temp.as_postgres();
-select ok((select summary from public.finance_approvals where subject_type = 'offer_tuition' and status = 'pending') like '%standard $9,500.00, requested $8,500.00 (difference -$1,000.00), manual tuition. Requested by SP Admin: ZZ sibling enrolled',
-  'OFFER-TUITION the CEO sees standard, requested, difference, requester and reason');
-select pg_temp.as_user('a9100000-0000-0000-0000-000000000004');
-select lives_ok(format($$select public.finance_approval_decide('%s', 'reject', 'ZZ use the promo')$$, (select id from public.finance_approvals where subject_type = 'offer_tuition' and status = 'pending')), 'OFFER-TUITION the CEO rejects the override');
-select is((pg_temp.tu('b9100000-0000-0000-0000-000000000008')->>'choice') || '|' || (pg_temp.tu('b9100000-0000-0000-0000-000000000008')->>'finalCents'), 'promo|800000',
-  'OFFER-TUITION rejected: back to the code applied (no agency default)');
-select pg_temp.as_user('a9100000-0000-0000-0000-000000000001');
-select lives_ok($$select public.offer_tuition_set('b9100000-0000-0000-0000-000000000008', 'course-sp-test', '{"choice": "override", "overrideCents": 850000, "reason": "ZZ resubmitted"}')$$, 'OFFER-TUITION resubmitted');
-select pg_temp.as_user('a9100000-0000-0000-0000-000000000004');
-select lives_ok(format($$select public.finance_approval_decide('%s', 'approve')$$, (select id from public.finance_approvals where subject_type = 'offer_tuition' and status = 'pending')), 'OFFER-TUITION the CEO approves the override');
-select pg_temp.as_postgres();
-select is(pg_temp.send_offer('b9100000-0000-0000-0000-000000000008') || '|' || (pg_temp.tu('b9100000-0000-0000-0000-000000000008')->>'source'), 'sent|CEO-approved override',
-  'OFFER-TUITION the offer is sent with the CEO-approved tuition');
--- E. signed: the tuition is locked; the plan follows the signed offer (no approval when it matches)
 update public.enrollment_offer_letters set accepted_at = now(), accepted_via = 'signing' where application_id in ('b9100000-0000-0000-0000-000000000007', 'b9100000-0000-0000-0000-000000000008', 'b9100000-0000-0000-0000-000000000009');
 update public.enrollment_applications set status = 'offer_accepted' where id in ('b9100000-0000-0000-0000-000000000007', 'b9100000-0000-0000-0000-000000000008', 'b9100000-0000-0000-0000-000000000009');
 set local session_replication_role = replica;
@@ -1678,22 +1632,15 @@ select a.id, s.details->>'usi_number', 'valid', 'test' from public.enrollment_ap
 update public.enrollment_applications set status = 'coe_issued' where id in ('b9100000-0000-0000-0000-000000000007', 'b9100000-0000-0000-0000-000000000008', 'b9100000-0000-0000-0000-000000000009');
 update public.enrollment_applications set status = 'awaiting_induction' where id in ('b9100000-0000-0000-0000-000000000007', 'b9100000-0000-0000-0000-000000000008', 'b9100000-0000-0000-0000-000000000009');
 select pg_temp.as_user('a9100000-0000-0000-0000-000000000001');
-select is(pg_temp.probe($$select public.offer_tuition_set('b9100000-0000-0000-0000-000000000009', 'course-sp-test', '{"choice": "standard"}')$$),
-  'refused: The offer is signed: change the tuition with a scholarship on the student''s payment plan (Fees & payments).', 'OFFER-TUITION a signed offer''s tuition is locked');
 select is((select string_agg(s.full_name || '=' || (public.payment_loo_tuition(e.id)->>'cents'), ',' order by s.full_name) from public.intake_enrolments e join public.enrollment_students s on s.id = e.student_id
   where e.student_id in ('e9100000-0000-0000-0000-000000000017', 'e9100000-0000-0000-0000-000000000018', 'e9100000-0000-0000-0000-000000000019')),
-  'Zz Pay Eight=850000,Zz Pay Nine=800000,Zz Pay Seven=750000', 'OFFER-TUITION the plan''s tuition is the signed offer''s (override, promo code, agency scholarship)');
+  'Zz Pay Eight=950000,Zz Pay Nine=950000,Zz Pay Seven=950000', 'OFFER-FEES-FIXED the plan''s tuition is the signed offer''s: the course tuition');
 select pg_temp.put('p9', (public.student_payment_plan_admin('draft', jsonb_build_object('enrolmentId',
   (select id from public.intake_enrolments where student_id = 'e9100000-0000-0000-0000-000000000019'), 'templateId', pg_temp.v('lib1')))->>'id'));
-select is(pg_temp.amts(pg_temp.v('p9')) || '|' || (public.payment_plan_checks(pg_temp.v('p9'))->'endApproval'->>'needed') || '|' || (select loo_source from public.student_payment_plans where id = pg_temp.v('p9')),
-  '1000,1000,1000,1000,1000,1000,1000,1000,0,0|false|Promo code ZZ-OASIS-TEST: ZZ Oasis promo ($1,500.00 off)',
-  'OFFER-TUITION promo offer: the plan is 8,000, the last instalments cut first, no approval');
-select pg_temp.put('p8', (public.student_payment_plan_admin('draft', jsonb_build_object('enrolmentId',
-  (select id from public.intake_enrolments where student_id = 'e9100000-0000-0000-0000-000000000018'), 'templateId', pg_temp.v('lib1')))->>'id'));
-select is(pg_temp.amts(pg_temp.v('p8')) || '|' || (public.payment_plan_checks(pg_temp.v('p8'))->'endApproval'->>'needed'), '1000,1000,1000,1000,1000,1000,1000,1000,500,0|false',
-  'OFFER-TUITION override offer: the plan matches the CEO-approved 8,500');
+select is((public.payment_plan_checks(pg_temp.v('p9'))->'endApproval'->>'needed') || '|' || (select total_cents from public.student_payment_plans where id = pg_temp.v('p9')),
+  'false|950000', 'OFFER-FEES-FIXED the plan matches the course tuition: no approval');
 select lives_ok(format($$select public.payment_plan_remove_zero('%s'), public.student_payment_plan_admin('activate', '{"planId": "%s"}')$$, pg_temp.v('p9'), pg_temp.v('p9')),
-  'OFFER-TUITION the $0 rows removed, an Admin activates the matching plan (no approval)');
+  'OFFER-FEES-FIXED an Admin activates the matching plan (no approval)');
 -- F. COURSE-DELETE-LOG: a delete of courses is logged even with triggers switched off
 select pg_temp.as_postgres();
 insert into public.cms_courses(id, slug, code, name, status, mode) values ('course-sp-del1', 'sp-del1', 'SPD1', 'SP delete 1', 'Draft', 'Classroom'), ('course-sp-del2', 'sp-del2', 'SPD2', 'SP delete 2', 'Draft', 'Classroom');

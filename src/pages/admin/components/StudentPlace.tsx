@@ -15,6 +15,8 @@ import type { WeekRow } from "@/pages/admin/lib/weekClasses";
 import { StudentTimelineList } from "@/components/qualification/StudentTimeline";
 import { useDataVersion } from "@/lib/liveData";
 import { institutionToday } from "@/lib/timeZone";
+import PriorUnitsStep from "@/pages/admin/components/priorUnits/PriorUnitsStep";
+import { priorSummary } from "@/pages/admin/components/priorUnits/priorUnits";
 
 export interface StartOption { side: "coe" | "voe"; date: string; prereq: boolean; prereqEnd?: string | null; prereqUnits?: string | null; classesFrom: string; unit?: string | null; label: string }
 interface RegBatch { id: string; name: string; code: string; active: boolean; filled: number; allowed: number | null; week: { weekday: number; startTime: string; endTime: string }[] }
@@ -63,6 +65,11 @@ export default function StudentPlace({ studentId, courseId, side, groupId, enrol
   const [paused, setPaused] = useState("");
   const [saved, setSaved] = useState<PlaceResult | null>(null);
   const setBusy = useCallback((b: boolean) => { setBusyRaw(b); onBusy?.(b); }, [onBusy]);
+  // PRIOR-UNITS (owner 2026-12-18): first step of a placement: units the student already finished are recorded (Credit transfer / RPL, with
+  // proof) and never placed; the start dates below then leave out a PreReq that is already done.
+  // rule-policy: technical prior-units 2026-12-18 owner (PRIOR-UNITS): the step order only; the database checks every rule; no configurable value.
+  const [askPrior, setAskPrior] = useState(!moving);
+  const [priorLine, setPriorLine] = useState("");
 
   // the side's Regular batches (to join one) and whether the side has its PreReq batch yet
   useEffect(() => {
@@ -92,7 +99,7 @@ export default function StudentPlace({ studentId, courseId, side, groupId, enrol
   useEffect(() => {
     let live = true;
     setStarts(null);
-    void supabase.rpc("student_start_options", { p_course: courseId, p_side: side, p_enrolment: enrolmentId ?? null, p_regular_batch: pick && pick !== "new" ? pick : null })
+    void supabase.rpc("student_start_options", { p_course: courseId, p_side: side, p_enrolment: enrolmentId ?? null, p_regular_batch: pick && pick !== "new" ? pick : null, p_student: studentId })
       .then(({ data, error: e }) => {
         if (!live) return;
         if (e) { setError(friendlyDbError(e)); setStarts([]); return; }
@@ -103,7 +110,7 @@ export default function StudentPlace({ studentId, courseId, side, groupId, enrol
         setStart((cur) => (own ? own.date : lockAt ? "" : list.some((x) => x.date === cur) ? cur : list[0]?.date ?? ""));
       });
     return () => { live = false; };
-  }, [courseId, side, enrolmentId, pick, version, lockAt]);
+  }, [courseId, side, enrolmentId, pick, version, lockAt, studentId]);
 
   const chosen = starts?.find((x) => x.date === start) ?? null;
   const makesRegular = pick === "new";
@@ -158,6 +165,10 @@ export default function StudentPlace({ studentId, courseId, side, groupId, enrol
     onSaved(r, r.unchanged ? "Nothing changed: same batch and same start." : `${moving ? "Placement changed" : "Placed"}: ${chosen.prereq ? `PreReq from ${fmt(chosen.date)}, ` : ""}classes from ${fmt(r.classesFrom)}.${made}`);
   };
 
+  if (askPrior) return <div className="space-y-3" data-testid="student-place-prior">
+    <PriorUnitsStep studentId={studentId} courseId={courseId} onBusy={onBusy}
+      onDone={(c, n) => { setPriorLine(c && (c.done || n) ? priorSummary(c) : ""); setAskPrior(false); }} />
+  </div>;
   if (saved) return <section className="space-y-3" data-testid="student-place-done">
     <p role="status" className="rounded-lg border border-green-200 bg-green-50 p-3 text-sm text-green-800">
       {saved.unchanged ? "Nothing changed: same batch and same start." : `${moving ? "Placement changed" : "Placed"}. The student's timeline:`}</p>
@@ -170,6 +181,7 @@ export default function StudentPlace({ studentId, courseId, side, groupId, enrol
     <span className="min-w-0"><b className="block text-sm">{label}</b><span className="block truncate text-xs text-foreground-500">{n === 1 ? (picked ? picked.name || picked.code : makesRegular ? "New Regular batch" : "Pick a batch") : makesPrereq ? "New PreReq batch" : ownPre || "PreReq batch"}</span></span></button>;
 
   return <div className="space-y-4 text-sm" data-testid="student-place">
+    {priorLine ? <p className="rounded-xl border border-emerald-200 bg-emerald-50 px-3 py-2 text-xs text-emerald-900" data-testid="place-prior-summary">{priorLine}</p> : null}
     {hasPrereqPage ? <div className="flex gap-2" role="navigation" aria-label="Pages">{tab(1, "Regular batch")}{tab(2, "PreReq batch")}</div> : null}
     {!hasPrereqPage || pg === 1 ? <>
     <section className="rounded-xl border border-background-200 bg-white p-3" data-testid="place-batch">

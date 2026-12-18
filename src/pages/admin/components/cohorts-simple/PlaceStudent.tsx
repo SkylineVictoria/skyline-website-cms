@@ -16,6 +16,8 @@ import type { WeekRow } from "@/pages/admin/lib/weekClasses";
 import { StudentTimelineList } from "@/components/qualification/StudentTimeline";
 import { useDataVersion } from "@/lib/liveData";
 import { institutionToday } from "@/lib/timeZone";
+import PriorUnitsStep from "@/pages/admin/components/priorUnits/PriorUnitsStep";
+import { priorSummary } from "@/pages/admin/components/priorUnits/priorUnits";
 import { RefusalBanner, ResultCard, SeatsBar, Skeleton, Steps } from "./batchKit";
 import { btnPrimary, btnSoft, dayShort, field, refusal, weekText } from "./batchUtil";
 
@@ -57,6 +59,11 @@ export default function PlaceStudent({ studentId, courseId, side, groupId, enrol
   const [paused, setPaused] = useState("");
   const [saved, setSaved] = useState<{ r: PlaceResult; message: string } | null>(null);
   const setBusy = useCallback((b: boolean) => { setBusyRaw(b); onBusy?.(b); }, [onBusy]);
+  // PRIOR-UNITS (owner 2026-12-18): first step of a placement: units the student already finished are recorded (Credit transfer / RPL, with
+  // proof) and never placed; the start dates below then leave out a PreReq that is already done.
+  // rule-policy: technical prior-units 2026-12-18 owner (PRIOR-UNITS): the step order only; the database checks every rule; no configurable value.
+  const [askPrior, setAskPrior] = useState(!moving);
+  const [priorLine, setPriorLine] = useState("");
 
   // the side's Regular batches (to join one), and every PreReq batch of the course and side (any one may be picked)
   useEffect(() => {
@@ -91,7 +98,7 @@ export default function PlaceStudent({ studentId, courseId, side, groupId, enrol
   useEffect(() => {
     let live = true;
     setStarts(null);
-    void supabase.rpc("student_start_options", { p_course: courseId, p_side: side, p_enrolment: enrolmentId ?? null, p_regular_batch: pick && pick !== "new" ? pick : null })
+    void supabase.rpc("student_start_options", { p_course: courseId, p_side: side, p_enrolment: enrolmentId ?? null, p_regular_batch: pick && pick !== "new" ? pick : null, p_student: studentId })
       .then(({ data, error: e }) => {
         if (!live) return;
         if (e) { setError(refusal(e)); setStarts([]); return; }
@@ -101,7 +108,7 @@ export default function PlaceStudent({ studentId, courseId, side, groupId, enrol
         setStart((cur) => (own ? own.date : lockAt ? "" : list.some((x) => x.date === cur) ? cur : list[0]?.date ?? ""));
       });
     return () => { live = false; };
-  }, [courseId, side, enrolmentId, pick, version, lockAt]);
+  }, [courseId, side, enrolmentId, pick, version, lockAt, studentId]);
 
   // the PreReq batch: the admin's pick, else the Regular batch's usual one (a default only), else the first with a seat
   useEffect(() => {
@@ -171,6 +178,10 @@ export default function PlaceStudent({ studentId, courseId, side, groupId, enrol
     onSaved(r, message);
   };
 
+  if (askPrior) return <div className="space-y-3" data-testid="student-place-prior">
+    <PriorUnitsStep studentId={studentId} courseId={courseId} onBusy={onBusy}
+      onDone={(c, n) => { setPriorLine(c && (c.done || n) ? priorSummary(c) : ""); setAskPrior(false); }} />
+  </div>;
   if (saved) return <section className="space-y-3" data-testid="student-place-done">
     <ResultCard title={saved.r.unchanged ? "Nothing changed" : moving ? "Placement changed" : "Student placed"} lines={[saved.message.replace(/^(Placed|Placement changed): /, "")]} />
     <StudentTimelineList staff enrolmentId={saved.r.enrolmentId} />
@@ -188,6 +199,7 @@ export default function PlaceStudent({ studentId, courseId, side, groupId, enrol
 
   const card = (on: boolean, off: boolean) => `block rounded-2xl border p-3 transition ${on ? "border-primary-400 bg-primary-50/60 ring-4 ring-primary-100" : "border-background-200 bg-white"} ${off ? "cursor-not-allowed opacity-50" : "cursor-pointer hover:border-primary-300"}`;
   return <div className="space-y-5 text-sm" data-testid="student-place">
+    {priorLine ? <p className="rounded-xl border border-emerald-200 bg-emerald-50 px-3 py-2 text-xs text-emerald-900" data-testid="place-prior-summary">{priorLine}</p> : null}
     <Steps steps={STEPS} at={step} onPick={(n) => setStep(n)} />
 
     {step === 0 ? <section className="step-in-forward space-y-2" data-testid="place-start">

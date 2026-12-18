@@ -5,7 +5,13 @@
 // already has its dates keeps them); when the database asks for the dates, it shows them, filled with the unit's planned dates, for the
 // admin to check and save again. The database still checks every code, date and detail and its message is shown as it is.
 // rule-policy: technical unit-status-with-dates 2026-12-17 owner (UNIT-STATUS-WITH-DATES): the status and the dates the database asks for; no configurable value.
+// PRIOR-UNITS (owner 2026-12-18): Credit transfer (60), RPL granted (51) and RPL not granted (52) need a proof file (transcript, statement of
+// attainment or RPL assessment) and take a note; the file goes to the private bucket through unit-content-upload and its path onto the result.
+// rule-policy: technical prior-units 2026-12-18 owner (PRIOR-UNITS): proof upload and note; the database refuses 51 / 52 / 60 without proof; no configurable value.
 import { useState } from "react";
+import { sendOutcomeEvidence } from "@/pages/admin/lms/unitFileUpload";
+import { ProofLink } from "@/pages/admin/components/priorUnits/PriorUnitsStep";
+import { PROOF_ACCEPT, proofName } from "@/pages/admin/components/priorUnits/priorUnits";
 import Drawer from "@/components/ui/Drawer";
 import { supabase } from "@/pages/admin/lib/supabase";
 import { avetmissOptions, useAvetmissCodes } from "@/lib/avetmissCodes";
@@ -13,7 +19,9 @@ import { btnGhost, btnPrimary, dayShort, field, melbourneToday } from "./batchUt
 import { asksForDates, unitStageOf, unitStageText, unitStatusText } from "./unitStatusCodes";
 
 export type UnitStatusTarget = { intakeId: string; unitId: string; studentId: string; code: string; name: string; current: string | null;
-  manual: boolean; plannedStart: string | null; plannedEnd: string | null };
+  manual: boolean; plannedStart: string | null; plannedEnd: string | null; proof?: string | null; proofNote?: string | null };
+
+const PROOF_CODES = new Set(["51", "52", "60"]);
 
 export default function UnitStatusDrawer({ target, initialCode, datesAsked = false, onClose, onSaved }: { target: UnitStatusTarget;
   initialCode?: string; datesAsked?: boolean; onClose: () => void; onSaved: (message: string) => void }) {
@@ -27,6 +35,16 @@ export default function UnitStatusDrawer({ target, initialCode, datesAsked = fal
   const [end, setEnd] = useState(() => { const s0 = capped(target.plannedStart), e0 = capped(target.plannedEnd); return e0 && s0 && e0 < s0 ? s0 : e0; });
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
+  const [proof, setProof] = useState("");
+  const [note, setNote] = useState(target.proofNote ?? "");
+  const [uploading, setUploading] = useState(false);
+  const asksProof = PROOF_CODES.has(code);
+  const proofMissing = asksProof && code !== (target.current ?? "") && !proof && !target.proof;
+  const upload = async (file: File) => {
+    setUploading(true); setError("");
+    try { setProof(await sendOutcomeEvidence(target.unitId, target.studentId, file)); } catch (e) { setError(e instanceof Error ? e.message : "The file could not be stored."); }
+    setUploading(false);
+  };
   const options = avetmissOptions(codes, "outcome", target.current);
   const continuing = code === "70";
   // UNIT-STATUS-ANY (owner 2026-12-17: "open all status ... credit transfer or imported student"): every status at any stage; the stage is shown for information
@@ -36,6 +54,8 @@ export default function UnitStatusDrawer({ target, initialCode, datesAsked = fal
     setBusy(true); setError("");
     const row: Record<string, string> = { intakeId: target.intakeId, unitId: target.unitId, studentId: target.studentId, outcome: code };
     if (needDates && !auto) { row.actualStart = start; if (!continuing) row.actualEnd = end; }
+    if (!auto && proof) row.evidencePath = proof;
+    if (!auto && (asksProof || target.proofNote) && note.trim() !== (target.proofNote ?? "")) row.evidenceNote = note.trim();
     const { error: e } = auto
       ? await supabase.rpc("unit_status_back_to_auto", { p_intake: target.intakeId, p_unit: target.unitId, p_student: target.studentId })
       : await supabase.rpc("avetmiss_unit_results_save", { p_rows: [row] });
@@ -69,13 +89,25 @@ export default function UnitStatusDrawer({ target, initialCode, datesAsked = fal
           : <label className="block text-sm font-medium">Activity end date
             <input type="date" className={`${field} mt-1`} value={end} min={start || undefined} max={today} onChange={(e) => setEnd(e.target.value)} data-testid="unit-status-end" /></label>}
       </div> : null}
+      {asksProof || target.proof ? <div className="space-y-2 rounded-xl border border-background-200 bg-white p-3" data-testid="unit-status-proof">
+        <p className="text-sm font-medium">Proof{asksProof ? <span className="font-normal text-foreground-600"> · a transcript, statement of attainment or RPL assessment</span> : null}</p>
+        <div className="flex flex-wrap items-center gap-2 text-sm">
+          {proof ? <span className="text-xs text-foreground-700">{proofName(proof)}</span> : target.proof ? <ProofLink path={target.proof} label={proofName(target.proof)} /> : null}
+          {proof ? <ProofLink path={proof} label="View" /> : null}
+          <label className={`${btnGhost} cursor-pointer`}>{uploading ? "Uploading…" : proof || target.proof ? "Replace file" : "Upload file"}
+            <input type="file" className="sr-only" accept={PROOF_ACCEPT} disabled={uploading || busy} onChange={(e) => { const f = e.target.files?.[0]; e.target.value = ""; if (f) void upload(f); }} data-testid="unit-status-proof-file" /></label>
+          {proofMissing ? <span className="text-xs text-amber-800">Needed for this status</span> : null}
+        </div>
+        <label className="block text-xs font-medium">Note
+          <input className={`${field} mt-1`} value={note} maxLength={1000} placeholder="What the credit transfer / RPL is based on" onChange={(e) => setNote(e.target.value)} data-testid="unit-status-proof-note" /></label>
+      </div> : null}
       {error ? <p role="alert" className="rounded-xl border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-800" data-testid="unit-status-error">{error}</p> : null}
       <div className="flex flex-wrap items-center justify-between gap-2">
         {target.manual ? <button type="button" className={btnGhost} disabled={busy} onClick={() => void save(true)} data-testid="unit-status-auto">↺ Back to automatic</button> : <span />}
         <div className="flex gap-2">
           <button type="button" className={btnGhost} disabled={busy} onClick={onClose}>Cancel</button>
-          <button type="submit" className={btnPrimary} disabled={busy || datesMissing || (code === (target.current ?? "") && !needDates)}
-            title={datesMissing ? "Fill in the activity dates first" : undefined} data-testid="unit-status-save">{busy ? "Saving…" : "Save"}</button>
+          <button type="submit" className={btnPrimary} disabled={busy || uploading || datesMissing || proofMissing || (code === (target.current ?? "") && !needDates && !proof && note.trim() === (target.proofNote ?? ""))}
+            title={datesMissing ? "Fill in the activity dates first" : proofMissing ? "Upload the proof file first" : undefined} data-testid="unit-status-save">{busy ? "Saving…" : "Save"}</button>
         </div>
       </div>
     </form>

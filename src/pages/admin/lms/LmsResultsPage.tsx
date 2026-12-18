@@ -224,9 +224,9 @@ export default function LmsResultsPage() {
                   <span className="flex flex-wrap items-center gap-2 text-xs">
                     <label className="cursor-pointer font-medium text-primary-700 hover:underline">{busy === `upload-${k}` ? "Uploading…" : evidencePath ? "Replace file" : "Upload file"}
                       <input type="file" className="sr-only" accept=".pdf,.png,.jpg,.jpeg,.doc,.docx" onChange={(e) => { const f = e.target.files?.[0]; e.target.value = ""; if (f) void upload(r, f); }} /></label>
-                    {evidencePath ? <button type="button" className="font-medium text-primary-700 hover:underline" onClick={() => void viewEvidence(evidencePath)}>View</button> : null}
+                    {evidencePath ? <button type="button" className="font-medium text-primary-700 hover:underline" onClick={() => void viewEvidence(evidencePath)} data-testid="results-proof">Proof</button> : null}
                   </span>
-                  {needsEvidence && !value(r, "evidenceNote") && !evidencePath ? <Badge tone="warn">Evidence needed</Badge> : null}
+                  {needsEvidence && !evidencePath ? <Badge tone="warn">Proof file needed</Badge> : null}
                 </> : <span className="text-xs text-foreground-500">Only for RPL / credit transfer</span>}
               </td>
               <td className="px-3 py-2 text-right">

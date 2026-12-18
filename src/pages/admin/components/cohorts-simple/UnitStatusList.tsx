@@ -9,8 +9,9 @@ import { ResultCard, Skeleton } from "./batchKit";
 import { btnSoft, dayShort, refusal } from "./batchUtil";
 import UnitStatusDrawer, { type UnitStatusTarget } from "./UnitStatusDrawer";
 import { UNIT_STATUS_TONE } from "./unitStatusCodes";
+import { ProofLink } from "@/pages/admin/components/priorUnits/PriorUnitsStep";
 
-type Status = { avetmiss: string | null; avetmissLabel: string | null; manual?: boolean; unitRow: boolean; intakeId: string | null; assessment: string };
+type Status = { avetmiss: string | null; avetmissLabel: string | null; manual?: boolean; unitRow: boolean; intakeId: string | null; assessment: string; proof?: string | null; proofNote?: string | null };
 
 export default function UnitStatusList({ enrolmentId, canEdit }: { enrolmentId: string; canEdit: boolean }) {
   const [rows, setRows] = useState<(TimelineUnit & { st: Status | null })[] | null>(null);
@@ -54,8 +55,9 @@ export default function UnitStatusList({ enrolmentId, canEdit }: { enrolmentId: 
           <span className={`rounded-md border px-2 py-0.5 text-xs font-semibold ${st?.avetmiss ? UNIT_STATUS_TONE[st.avetmiss] ?? "border-background-300 bg-white text-foreground-700" : "border-background-200 bg-background-50 text-foreground-500"}`} data-testid="unit-status-now">
             {st?.avetmiss ? (st.avetmissLabel ?? st.avetmiss) : "No status yet"}</span>
           {st?.avetmiss ? <span className="text-[11px] text-foreground-500">{st.manual ? "Manual" : "Auto"}</span> : null}
+          <ProofLink path={st?.proof} />
           {canEdit ? <button type="button" className={btnSoft} disabled={!ready} title={ready ? undefined : "This unit has no unit row yet: it gets one once the student is placed in it."}
-            onClick={() => { setDone(""); setOpen({ intakeId: st!.intakeId!, unitId: u.unitId!, studentId: studentId!, code: u.code ?? "", name: u.name ?? "", current: st!.avetmiss, manual: !!st!.manual, plannedStart: u.start ?? null, plannedEnd: u.end ?? null }); }}
+            onClick={() => { setDone(""); setOpen({ intakeId: st!.intakeId!, unitId: u.unitId!, studentId: studentId!, code: u.code ?? "", name: u.name ?? "", current: st!.avetmiss, manual: !!st!.manual, plannedStart: u.start ?? null, plannedEnd: u.end ?? null , proof: st!.proof ?? null, proofNote: st!.proofNote ?? null}); }}
             data-testid="unit-status-change">Change</button> : null}
         </li>; })}
     </ul>}

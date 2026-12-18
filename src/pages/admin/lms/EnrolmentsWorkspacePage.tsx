@@ -39,6 +39,9 @@ import StudentTimelineDrawer from "@/components/qualification/StudentTimeline";
 import { InheritSign } from "@/components/ui/InheritSign";
 import { sign, useInheritSigns } from "@/components/ui/inheritSigns";
 import { ChangePlacementDrawer } from "@/pages/admin/components/StudentPlace";
+import { PriorUnitsDrawer, ProofLink } from "@/pages/admin/components/priorUnits/PriorUnitsStep";
+import { PROOF_ACCEPT } from "@/pages/admin/components/priorUnits/priorUnits";
+import { sendOutcomeEvidence } from "@/pages/admin/lms/unitFileUpload";
 import { ChangeStatusDialog, CloseTaskDialog, DatesDialog, UndoDialog, UploadDialog } from "@/pages/admin/components/QualificationRecord";
 import InductionPanel from "@/components/shared/induction/InductionPanel";
 import { copyPendingDocuments, formatQualificationDate, getQualification, listQualifications,
@@ -297,6 +300,7 @@ export function EnrolmentDetail({ id, row, onChanged, compact = false, student =
   const [menu, setMenu] = useState(false);
   const [timeline, setTimeline] = useState(false);
   const [placing, setPlacing] = useState(false);
+  const [recordingPrior, setRecordingPrior] = useState(false);
   const copyStarted = useRef(false);
   const detailRequest = useRef(0);
   const load = useCallback(async () => {
@@ -371,6 +375,8 @@ export function EnrolmentDetail({ id, row, onChanged, compact = false, student =
     { label: "Timeline", run: () => setTimeline(true) },
     // STUDENT-PLACE screens (owner 2026-12-16): one Change start / batch drawer (student_place) replaces Move PreReq and Change placement.
     { label: "Change start / batch…", run: () => setPlacing(true) },
+    // PRIOR-UNITS (owner 2026-12-18): units finished before (other college, other course, RPL), with dates and proof; never placed.
+    { label: "Record prior units…", run: () => setRecordingPrior(true) },
     // BATCH-DRAWER (owner, 2026-12-09): the student's batch in its drawer (move, PreReq dates, start unit, timeline, remove there too).
     ...(row?.homeCohortId ? [{ label: "Open batch", to: `/admin/lms/batch/${row.homeCohortId}?tab=students` }] : []),
     { label: "Record CT / RPL", to: "/admin/lms/results" },
@@ -442,7 +448,7 @@ export function EnrolmentDetail({ id, row, onChanged, compact = false, student =
           className={`-mb-px border-b-2 px-3 py-1.5 text-sm font-semibold ${tab === item.id ? "border-primary-500 text-primary-800" : "border-transparent text-foreground-600 hover:bg-background-100"}`}>{item.label}</button>)}
       </div>
       {/* // rule-policy: technical loading-states 2026-12-03 owner (LOADING-STATES): loading skeleton or error while data loads; no configurable value. */}
-      {!q ? (error ? null : <LoadingState variant="panel" rows={4} label="Loading the enrolment" />) : tab === "units" ? <>{cal ? <EnrolmentCalendar enrolmentId={id} cal={cal} status={q.status} qualification={q} extra={extra} onStartReturn={() => setReturning(true)} onChanged={(msg) => void refresh(msg)} student={studentView ?? undefined} /> : null}{extra?.outside?.length ? <OutsideUnits units={extra.outside} courseUnits={extra.units} onChanged={(msg) => void refresh(msg)} /> : null}</>
+      {!q ? (error ? null : <LoadingState variant="panel" rows={4} label="Loading the enrolment" />) : tab === "units" ? <>{cal ? <EnrolmentCalendar enrolmentId={id} cal={cal} status={q.status} qualification={q} extra={extra} onStartReturn={() => setReturning(true)} onChanged={(msg) => void refresh(msg)} student={studentView ?? undefined} /> : null}{extra?.outside?.length ? <OutsideUnits studentId={q.studentId} units={extra.outside} courseUnits={extra.units} onChanged={(msg) => void refresh(msg)} /> : null}</>
         : tab === "details" && student ? <dl className="grid gap-3 text-sm sm:grid-cols-2" data-testid="my-qualification-details">
           {([
             ["Student number", q.studentNumber ?? "—"], ["Enrolment type", q.type], ["CoE number", q.coeNumber ?? "—"], ["VoE number", q.voeNumber ?? "—"],
@@ -469,6 +475,8 @@ export function EnrolmentDetail({ id, row, onChanged, compact = false, student =
       {changing && q ? <ChangeStatusDialog q={q} initial={changing} onClose={() => setChanging(null)} onDone={(msg) => { setChanging(null); void refresh(msg); }} /> : null}
       {/* // rule-policy: technical prereq-on-demand 2026-12-09 owner (RESOURCES-FOLLOW-STUDENTS + PREREQ-ON-DEMAND): the timeline drawer and Change start / batch; the rules are server-side (student_place). */}
       {timeline ? <StudentTimelineDrawer staff enrolmentId={id} title={`Timeline · ${studentName}`} onClose={() => setTimeline(false)} /> : null}
+      {recordingPrior && q ? <PriorUnitsDrawer studentId={q.studentId} courseId={q.courseId} title={`Record prior units · ${studentName}`}
+        onClose={(n) => { setRecordingPrior(false); if (n) void refresh(`${n} unit${n === 1 ? "" : "s"} recorded as finished`); }} /> : null}
       {placing ? <ChangePlacementDrawer enrolmentId={id} title={`Change start / batch · ${studentName}`} onClose={() => setPlacing(false)} onDone={(msg) => { setPlacing(false); void refresh(msg); }} /> : null}
       {undoing && q ? <UndoDialog q={q} onClose={() => setUndoing(false)} onDone={() => { setUndoing(false); void refresh("Last change undone."); }} /> : null}
       {editingDates && q ? <DatesDialog q={q} onClose={() => setEditingDates(false)} onDone={() => { setEditingDates(false); void refresh("Dates saved."); }} /> : null}
@@ -615,9 +623,12 @@ export function ReturnWizard({ enrolmentId, studentName, studentId, coe, expecte
 
 /** OUTSIDE-UNITS (owner, 2026-12-01): units aXcelerate sent that are not in the course; each needs a decision (credit transfer to a unit of
  * the course, added to the course, or ignored). Pending ones show under Needs attention. */
-function OutsideUnits({ units, courseUnits, onChanged }: { units: OutsideUnit[]; courseUnits: Extra["units"]; onChanged: (msg: string) => void }) {
+function OutsideUnits({ studentId, units, courseUnits, onChanged }: { studentId: string; units: OutsideUnit[]; courseUnits: Extra["units"]; onChanged: (msg: string) => void }) {
   const [open, setOpen] = useState<{ id: string; mode: "credit_transfer" | "ignored" } | null>(null);
   const [f, setF] = useState({ unit: "", start: "", end: "", note: "" });
+  // PRIOR-UNITS (owner 2026-12-18): an optional proof file for an aXcelerate credit transfer, put on the unit's result after it is recorded
+  // rule-policy: technical prior-units 2026-12-18 owner (PRIOR-UNITS): optional proof here (aXcelerate already holds the result); no configurable value.
+  const [proofFile, setProofFile] = useState<File | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const LABEL: Record<OutsideUnit["decision"], string> = { pending: "Needs a decision", credit_transfer: "Credit transfer", added_to_course: "Added to the course", ignored: "Ignored" };
@@ -626,8 +637,18 @@ function OutsideUnits({ units, courseUnits, onChanged }: { units: OutsideUnit[];
   const decide = async (o: OutsideUnit, decision: OutsideUnit["decision"], extra: Record<string, unknown> = {}) => {
     setBusy(true); setError("");
     const { error: e } = await supabase.rpc("outside_unit_decide", { p_id: o.id, p_decision: decision, p_course_unit: null, p_note: null, p_start: null, p_end: null, ...extra });
-    setBusy(false);
-    if (e) { setError(e.message); return; }
+    if (e) { setBusy(false); setError(e.message); return; }
+    if (decision === "credit_transfer" && proofFile && typeof extra.p_course_unit === "string") {
+      const unitId = extra.p_course_unit;
+      try {
+        const path = await sendOutcomeEvidence(unitId, studentId, proofFile);
+        const { data: row } = await supabase.from("lms_unit_students").select("intake_id").eq("student_id", studentId).eq("unit_id", unitId).eq("outcome_code", "60").limit(1).maybeSingle();
+        const intakeId = (row as { intake_id: string } | null)?.intake_id;
+        const { error: pe } = intakeId ? await supabase.rpc("avetmiss_unit_results_save", { p_rows: [{ intakeId, unitId, studentId, evidencePath: path }] }) : { error: { message: "the unit row was not found" } };
+        if (pe) setError(`The credit transfer is recorded, but the proof was not attached: ${pe.message}`);
+      } catch (x) { setError(`The credit transfer is recorded, but the proof was not stored: ${x instanceof Error ? x.message : "try again"}`); }
+    }
+    setBusy(false); setProofFile(null);
     setOpen(null);
     onChanged(decision === "credit_transfer" ? `${o.code}: credit transfer recorded.` : decision === "added_to_course" ? `${o.code} marked as added to the course.` : decision === "ignored" ? `${o.code} ignored.` : `${o.code} needs a decision again.`);
   };
@@ -653,7 +674,8 @@ function OutsideUnits({ units, courseUnits, onChanged }: { units: OutsideUnit[];
             <option value="">Choose a unit</option>{open_.map((u) => <option key={u.unitId} value={u.unitId}>{u.code} · {u.name}</option>)}</select></label>
           <label className="text-xs">Activity start<input type="date" className={input} value={f.start} onChange={(e) => setF({ ...f, start: e.target.value })} /></label>
           <label className="text-xs">Activity end<input type="date" className={input} min={f.start} value={f.end} onChange={(e) => setF({ ...f, end: e.target.value })} /></label>
-          <label className="text-xs sm:col-span-4">Note (optional)<input className={input} value={f.note} onChange={(e) => setF({ ...f, note: e.target.value })} placeholder="Evidence or reason" /></label>
+          <label className="text-xs sm:col-span-2">Note (optional)<input className={input} value={f.note} onChange={(e) => setF({ ...f, note: e.target.value })} placeholder="Evidence or reason" /></label>
+          <label className="text-xs sm:col-span-2">Proof file (optional)<input type="file" className={input} accept={PROOF_ACCEPT} onChange={(e) => setProofFile(e.target.files?.[0] ?? null)} data-testid="outside-unit-proof" /></label>
           <p className="text-[11px] text-foreground-600 sm:col-span-3">Records AVETMISS outcome 60 (credit transfer) on the chosen unit. Blank dates use aXcelerate's dates for this unit, else today.</p>
         </> : <label className="text-xs sm:col-span-3">Why is it ignored?<input className={input} value={f.note} onChange={(e) => setF({ ...f, note: e.target.value })} placeholder="e.g. not part of this qualification" /></label>}
         <span className="flex items-end gap-1"><button type="button" className={btn} onClick={() => setOpen(null)}>Cancel</button>
@@ -889,7 +911,7 @@ function EnrolmentCalendar({ enrolmentId, cal, status, qualification, extra, onS
   // INHERIT-SIGNS (owner 2026-12-17, staff only): where each unit's dates come from (batch week / PreReq run / changed here / kept)
   const unitSigns = useInheritSigns({ enrolment: ro ? null : enrolmentId });
   // ENROLMENT-UNIT-STATUS (owner, 2026-12-02): each unit's assessment status, days delivered and its status (an Admin changes it in the drop-down)
-  const [unitStatus, setUnitStatus] = useState<Record<string, { assessment: string; deliveredDays: number; deliveredHours: number; neededHours: number | null; avetmiss: string | null; avetmissLabel: string | null; unitRow: boolean; intakeId: string | null; manual?: boolean }>>({});
+  const [unitStatus, setUnitStatus] = useState<Record<string, { assessment: string; deliveredDays: number; deliveredHours: number; neededHours: number | null; avetmiss: string | null; avetmissLabel: string | null; unitRow: boolean; intakeId: string | null; manual?: boolean; proof?: string | null; proofNote?: string | null }>>({});
   useEffect(() => {
     let live = true;
     if (student) { setUnitStatus(student.unitStatus as typeof unitStatus); return () => { live = false; }; }
@@ -924,6 +946,8 @@ function EnrolmentCalendar({ enrolmentId, cal, status, qualification, extra, onS
   const [askDates, setAskDates] = useState<{ unitId: string; code: string } | null>(null);
   const saveStatus = async (unitId: string, code: string) => {
     const s = unitStatus[unitId]; if (!s?.intakeId || !studentId) return;
+    // PRIOR-UNITS (owner 2026-12-18): Credit transfer / RPL need a proof file: the status drawer asks for it (and the dates)
+    if (["51", "52", "60"].includes(code) && !s.proof) { setAskDates({ unitId, code }); return; }
     setStatusBusy(unitId); setError("");
     // UNIT-STATUS-AUTO (owner, 2026-12-02): "Back to automatic" hands a hand-set status back to the automatic rules
     const { error: e } = code === "__auto"
@@ -1078,7 +1102,7 @@ function EnrolmentCalendar({ enrolmentId, cal, status, qualification, extra, onS
     {askDates && studentId && unitStatus[askDates.unitId]?.intakeId ? (() => {
       const u = cal.units.find((x) => x.unitId === askDates.unitId); const st = unitStatus[askDates.unitId];
       return <UnitStatusDrawer datesAsked initialCode={askDates.code} onClose={() => setAskDates(null)}
-        target={{ intakeId: st.intakeId!, unitId: askDates.unitId, studentId, code: u?.code ?? askDates.unitId, name: u?.name ?? "", current: st.avetmiss, manual: !!st.manual, plannedStart: u?.start ?? null, plannedEnd: u?.end ?? null }}
+        target={{ intakeId: st.intakeId!, unitId: askDates.unitId, studentId, code: u?.code ?? askDates.unitId, name: u?.name ?? "", current: st.avetmiss, manual: !!st.manual, plannedStart: u?.start ?? null, plannedEnd: u?.end ?? null, proof: st.proof ?? null, proofNote: st.proofNote ?? null }}
         onSaved={() => { setAskDates(null); void supabase.rpc("enrolment_unit_status", { p_enrolment: enrolmentId }).then(({ data }) => { if (data) setUnitStatus(data as typeof unitStatus); }); }} />; })() : null}
     <div className="space-y-2 border-b border-background-200 bg-background-100 px-3 py-2">
       <div className="flex flex-wrap items-center gap-2">
@@ -1143,7 +1167,8 @@ function EnrolmentCalendar({ enrolmentId, cal, status, qualification, extra, onS
             {/* // rule-policy: technical unit-status-auto 2026-12-02 owner (UNIT-STATUS-AUTO): Auto / Manual and Back to automatic; the database decides; no configurable value. */}
             {/* INHERIT-SIGNS: Auto = inherited from the automatic rules (dates and results); Manual = changed here (Back to automatic in the list) */}
             {unitStatus[u.unitId]?.unitRow && !ro ? <InheritSign className="mt-0.5 !ml-0" sign={unitStatus[u.unitId].manual ? sign("changed", "Manual", "Set by hand: the automatic rules leave it alone. Pick ↺ Back to automatic to follow them again.")
-              : sign("inherited", "Auto", "Kept up to date by the automatic rules from the unit's dates and results.")} /> : null}</div></td>
+              : sign("inherited", "Auto", "Kept up to date by the automatic rules from the unit's dates and results.")} /> : null}
+            <ProofLink path={unitStatus[u.unitId]?.proof} /></div></td>
         <td className="px-3 py-2 text-xs">{resultOf(u.unitId, u.outcomeCode)}</td>
         <td className="px-3 py-2 tabular-nums">{attemptsOf(u.unitId) ?? sched.get(u.unitId)?.attempts ?? "—"}
           {(unitAttempts[u.unitId] ?? []).map((t) => <div key={t.id} className="mt-1" title={`${t.title} · attempt ${t.attemptNo}`}>

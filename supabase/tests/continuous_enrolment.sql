@@ -669,6 +669,29 @@ begin
   (select x->'suggest'->>'from' from jsonb_array_elements(o->'units') x where x->>'unitId' = 'zz-ce-pu-3') = 'Competent in zz-ce-pu-o'
   and (select (x->'suggest'->>'end')::date from jsonb_array_elements(o->'units') x where x->>'unitId' = 'zz-ce-pu-3') = v_today - 100
   and not exists (select 1 from public.prior_unit_results where student_id = sd), (o->'units')::text);
+ -- BATCH-LEAVE-WHEN-FINISHED (owner 2026-12-18): a student whose every unit in a (non-home) batch is done leaves it at that moment;
+ -- the batch is switched off when nobody is left. B finishes the 2 PreReq units still to do -> leaves the PreReq, which stays on for C;
+ -- then C finishes its 3 -> leaves too and the PreReq (now empty) is switched off with its trainer and room released.
+ begin
+  perform public.prior_units_save(sb, cP, (select jsonb_agg(jsonb_build_object('unitId', u, 'outcome', '60', 'start', v_today - 90, 'end', v_today - 10, 'evidencePath', u || '/outcome-evidence/' || sb || '/soa.pdf')) from unnest(array['zz-ce-pu-p2','zz-ce-pu-p3']) u));
+  set constraints zzz_batch_leave_when_finished immediate; set constraints zzz_batch_leave_when_finished deferred;
+  t := 'ok';
+ exception when others then t := sqlerrm; end;
+ v_res := v_res || pg_temp.pu_r('BATCH-LEAVE-WHEN-FINISHED: every PreReq unit of the student done -> they leave the PreReq batch (left today, reason kept); it stays on for the others',
+  t = 'ok' and exists (select 1 from public.batch_students x where x.enrolment_id = eb and x.batch_id = pp and x.archived_at is not null and x.archive_reason = 'Finished: every unit in this batch is done' and x.left_on = v_today)
+  and not exists (select 1 from public.batch_students x where x.enrolment_id = eb and x.batch_id = pp and x.archived_at is null)
+  and exists (select 1 from public.batch_students x where x.enrolment_id = eb and x.batch_id <> pp and x.archived_at is null)
+  and (select is_active from public.intake_batches where id = pp)
+  and exists (select 1 from public.batch_students x where x.batch_id = pp and x.archived_at is null), t);
+ begin
+  perform public.prior_units_save(sc, cP, (select jsonb_agg(jsonb_build_object('unitId', u, 'outcome', '60', 'start', v_today - 90, 'end', v_today - 10, 'evidencePath', u || '/outcome-evidence/' || sc || '/soa.pdf')) from unnest(array['zz-ce-pu-p','zz-ce-pu-p2','zz-ce-pu-p3']) u));
+  set constraints zzz_batch_leave_when_finished immediate; set constraints zzz_batch_leave_when_finished deferred;
+  t := 'ok';
+ exception when others then t := sqlerrm; end;
+ v_res := v_res || pg_temp.pu_r('BATCH-LEAVE-WHEN-FINISHED: the last student finishing leaves too and the empty PreReq batch is switched off (trainer and room released)',
+  t = 'ok' and not exists (select 1 from public.batch_students x where x.batch_id = pp and x.archived_at is null)
+  and not (select is_active from public.intake_batches where id = pp)
+  and not public.batch_holds_resources(pp), t || ' members=' || (select count(*) from public.batch_students x where x.batch_id = pp and x.archived_at is null));
  -- PREREQ-NEW-BATCH-WEEK (owner 2026-12-18): a new PreReq batch made with a student (Place student) keeps the PreReq week picked for it,
  -- so it can be switched on (ACTIVE-NEEDS-TIMES checks at the save); here the VoE side has no PreReq batch yet
  declare gv uuid; rv uuid; pv uuid; wk jsonb;

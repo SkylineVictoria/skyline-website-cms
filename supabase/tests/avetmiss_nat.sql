@@ -3,7 +3,7 @@ begin;
 do $hosted_guard$ begin if (select system_identifier from pg_control_system()) = 7692130048193495360 and coalesce(current_setting('skyline.allow_hosted', true), '') <> 'on' then raise exception 'Refusing to run a test suite on the hosted project (xcpydisstlvtvcsqnjob); set skyline.allow_hosted = on to override.'; end if; end $hosted_guard$;
 -- AVETMISS-NAT (20261127060517): the NAT files build from the database's own data and a valid set passes the checker; every kind of
 -- break (code, required field, cross-file link, outcome date) is reported. Rolled back. Run: node scripts/lab/staff-lab.mjs sql
-select plan(51);
+select plan(55);
 
 -- The NAT files build from this database (every file present, JSON arrays).
 select ok((select bool_and(public.avetmiss_nat_build() ? f) from unnest(array['NAT00010','NAT00020','NAT00030','NAT00060','NAT00080',
@@ -185,5 +185,16 @@ select throws_ok($$insert into public.cms_settings(id, name, avetmiss_toid) valu
   'Enter the training organisation legal name: NCVER needs it in NAT00010.', 'a settings row with an AVETMISS detail typed in is checked');
 select lives_ok($$update public.cms_settings s set abn = s.abn where id = (select id from nor_row)$$,
   'a save that does not touch the AVETMISS details is not checked');
+-- HOURS-CHOICES (owner 2026-12-18): Your RTO hours (the NAT00060 nominal hours) are only 20, 40, 60, 80, 100 or 120; a row saved earlier with
+-- another value keeps it until it is changed.
+select throws_ok($$update public.cms_course_units set slit_hours = 30, theory_hours = 12, practical_hours = 12, assessment_hours = 6 where id = 'zz-nat-u'$$, '23514',
+  'Nominal hours must be 20, 40, 60, 80, 100 or 120.', 'HOURS-CHOICES 30 hours are refused');
+select lives_ok($$update public.cms_course_units set slit_hours = 120, theory_hours = 48, practical_hours = 48, assessment_hours = 24 where id = 'zz-nat-u'$$, 'HOURS-CHOICES 120 hours are saved');
+set local session_replication_role = replica;
+update public.cms_course_units set slit_hours = 35, theory_hours = 14, practical_hours = 14, assessment_hours = 7 where id = 'zz-nat-u';
+set local session_replication_role = origin;
+select lives_ok($$update public.cms_course_units set name = name where id = 'zz-nat-u'$$, 'HOURS-CHOICES a unit saved earlier with 35 hours can still be saved without changing them');
+select is((select (x->>'title') || '|' || (x->>'detail') from jsonb_array_elements(public.course_units_hours_to_fix()->'items') x where x->>'id' = 'zz-nat-u'),
+  null, 'HOURS-CHOICES the units to fix are listed for staff only (the suite runs as postgres, not staff)');
 select * from finish();
 rollback;

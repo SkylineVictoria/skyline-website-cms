@@ -1811,7 +1811,10 @@ select pg_temp.as_postgres();
 select ok(jsonb_typeof(public.asm_qual_convert(false)->'assignments') = 'array', 'QUAL the conversion dry run lists the batch-era assignments without changing them');
 -- QUAL + CLASS-DELIVERY (20261202270000): a Qualification-assigned student's unit completes only when the RTO hours are delivered AND the result is Competent
 update public.unit_delivery_settings set active_from = now() - interval '1 day';
+-- HOURS-CHOICES (2026-12-18): an 8-hour unit as saved before the 20-120 choices (the rule refuses new values only)
+alter table public.cms_course_units disable trigger cms_course_units_hours_choice;
 update public.cms_course_units set slit_hours = 8, theory_hours = 6, practical_hours = 2, assessment_hours = 0 where id = (select unit_id from public.asm_assessments where id = pg_temp.v('assessment'));
+alter table public.cms_course_units enable trigger cms_course_units_hours_choice;
 do $q$ declare v uuid; begin
   insert into public.asm_unit_outcomes(student_id, unit_id, outcome, signed_by, signed_role, signed_name, intake_id)
    values ('e5000000-0000-0000-0000-000000000020', (select unit_id from public.asm_assessments where id = pg_temp.v('assessment')), 'C', 'a5000000-0000-0000-0000-000000000001', 'admin', 'ZZ Admin', 'f5000000-0000-0000-0000-000000000011') returning id into v;

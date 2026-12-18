@@ -1609,7 +1609,10 @@ begin
   -- CLASS-DELIVERY (owner 2026-12-02): a final result waits until SLIT has delivered the unit's hours (Class done); student attendance does not matter
   declare kd uuid; ud uuid; sd uuid; ed uuid; sm uuid; em uuid; c1 uuid; c2 uuid; c3 uuid; od uuid; v_e text; begin
    update public.unit_delivery_settings set active_from = now() - interval '30 days';
+   -- HOURS-CHOICES (2026-12-18): an 8-hour unit as saved before the 20-120 choices (the rule refuses new values only)
+   alter table public.cms_course_units disable trigger cms_course_units_hours_choice;
    update public.cms_course_units set slit_hours = 8 where id = bq;
+   alter table public.cms_course_units enable trigger cms_course_units_hours_choice;
    insert into public.intake_batches(intake_id, code, name, course_id, cohort_type, calendar, group_id, status, start_date)
     values (ia, 'ZZCD', 'ZZ CE delivery', cB, 'catch_up', 'voe', ga, 'running', v_today - 2) returning id into kd;
    insert into public.intake_batch_units(batch_id, unit_id, batch_type, course_id, start_date, end_date, trainer_id) values (kd, bq, 'catchup', cB, v_today - 2, v_today + 3, v_tr) returning id into ud;

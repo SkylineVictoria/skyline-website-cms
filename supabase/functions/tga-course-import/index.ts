@@ -75,6 +75,16 @@ Deno.serve(async req => {
     const rows = (settings ?? []) as { tenant_id: string | null; cricos: string | null; rto: string | null }[];
     const siteSettings = rows.find(row => row.tenant_id === scope.tenantId) ?? rows.find(row => row.tenant_id === null);
     const providerCode = siteSettings?.cricos?.trim().toUpperCase() || null;
+    // SCOPE-END (owner 2026-12-18): each read of the RTO's scope writes the qualifications' scope end date, status and current flag
+    // onto the tenant's courses (course_scope_record). A failed refresh never fails the import or the sync.
+    const recordScope = async (items: unknown[]) => {
+      const { error } = await db.rpc("course_scope_record", { p_tenant: scope.tenantId ?? null, p_items: items });
+      if (error) console.warn("tga-course-import scope record", error.message);
+    };
+    const refreshScope = async () => {
+      try { await recordScope((await rtoScope(siteSettings?.rto ?? "")).items); }
+      catch (error) { console.warn("tga-course-import scope refresh", error instanceof Error ? error.message : "failed"); }
+    };
     const hoursLookup = async (codes: string[]) => {
       const { data, error } = await db.from("tga_nominal_hours").select("unit_code,hours").in("unit_code", [...new Set(codes)]);
       if (error) throw error;
@@ -83,7 +93,9 @@ Deno.serve(async req => {
     if (input.action === "scope") {
       // The qualifications on the site's RTO scope (Settings > RTO code), for the bulk Training.gov.au sync.
       stage = "scope";
-      return json(await rtoScope(siteSettings?.rto ?? ""));
+      const result = await rtoScope(siteSettings?.rto ?? "");
+      await recordScope(result.items);
+      return json(result);
     }
     if (input.action === "create_core") {
       // A draft course for one qualification with its core units; electives are added later on the course.
@@ -107,11 +119,13 @@ Deno.serve(async req => {
       if (error?.code === "23505") return json({ error: "A course with this qualification code already exists." }, 409);
       if (error?.code === "42501") return json({ error: "RTO Manager access is required for this site." }, 403);
       if (error || !courseId) return json({ error: "The draft course could not be saved." }, 500);
+      await refreshScope();
       return json({ courseId, coreUnits: units.length, electives: review.electives.length }, 201);
     }
     if (input.action === "sync") {
       if (!("courseId" in input) || typeof input.courseId !== "string" || !input.courseId) return json({ error: "Choose a course to sync." }, 400);
       stage = "sync";
+      await refreshScope();
       return await syncCourse(db, scope.tenantId ?? null, input.courseId, providerCode, hoursLookup);
     }
     if (input.action === "unit_lookup") {
@@ -170,6 +184,7 @@ Deno.serve(async req => {
     if (error?.code === "23505") return json({ error: "A course with this qualification code already exists, or its course URL is already in use." }, 409);
     if (error?.code === "42501") return json({ error: "RTO Manager access is required for this site." }, 403);
     if (error || !courseId) return json({ error: "The draft course could not be saved." }, 500);
+    await refreshScope();
     return json({ courseId }, 201);
   } catch (error) {
     if (error instanceof ImportError) {

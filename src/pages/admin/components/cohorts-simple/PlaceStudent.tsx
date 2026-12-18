@@ -114,7 +114,9 @@ export default function PlaceStudent({ studentId, courseId, side, groupId, enrol
   useEffect(() => {
     if (preTouched || !preBatches) return;
     const usual = pick && pick !== "new" ? usualPre[pick] : undefined;
-    setPrePick((usual && preBatches.some((p) => p.id === usual) ? usual : preBatches.find((p) => !isFull(p))?.id ?? preBatches[0]?.id) ?? "");
+    // ACTIVE-NEEDS-TIMES: a PreReq batch without class times is never the default
+    const open = preBatches.filter((p) => p.week.length > 0);
+    setPrePick((usual && open.some((p) => p.id === usual) ? usual : open.find((p) => !isFull(p))?.id ?? open[0]?.id) ?? "");
   }, [pick, usualPre, preBatches, preTouched]);
 
   const chosen = starts?.find((x) => x.date === start) ?? null;
@@ -141,6 +143,7 @@ export default function PlaceStudent({ studentId, courseId, side, groupId, enrol
     if (!pick) return "Choose the Regular batch.";
     if (needsPre && preBatches.length && !pre) return "Choose the PreReq batch.";
     if (needsPre && pre && isFull(pre) && !moving) return `${pre.name} is full: choose another PreReq batch.`;
+    if (needsPre && pre && !pre.week.length) return `${pre.name} has no class times: choose another PreReq batch, or switch it on from its Status (it asks for its times).`;
     return "";
   }, [batches, preBatches, picked, moving, initialBatch, pick, needsPre, pre]);
   const why2 = useMemo(() => {
@@ -242,14 +245,18 @@ export default function PlaceStudent({ studentId, courseId, side, groupId, enrol
         <p className="text-xs font-semibold uppercase tracking-wide text-foreground-500">PreReq batch</p>
         {!preBatches ? <LoadingState variant="spinner" label="Loading PreReq batches" />
           : !preBatches.length ? <p className="rounded-xl border border-violet-200 bg-violet-50 p-3 text-xs text-violet-950" data-testid="place-prereq-new">There is no PreReq batch for this calendar yet: one is made with this student. You pick its class time, trainer and room next.</p>
-          : <div className="grid gap-2 sm:grid-cols-2">{preBatches.map((p) => { const off = isFull(p) && !moving;
+          : <div className="grid gap-2 sm:grid-cols-2">{preBatches.map((p) => {
+            // ACTIVE-NEEDS-TIMES (owner 2026-12-18): a PreReq batch without class times is greyed; the database refuses switching it on without them
+            // rule-policy: technical active-needs-times 2026-12-18 owner (ACTIVE-NEEDS-TIMES): a batch switched on must have its class times; no configurable value.
+            const bare = !p.week.length; const off = (isFull(p) && !moving) || bare;
             return <label key={p.id} className={card(prePick === p.id, off)} data-testid={`place-prereq-${p.id}`}>
               <input type="radio" name="place-prereq" className="sr-only" checked={prePick === p.id} disabled={busy || off} onChange={() => { setPreTouched(true); setPrePick(p.id); }} />
               <span className="flex items-center justify-between gap-2"><b className="text-foreground-900">{p.name}</b>
                 {pick && pick !== "new" && usualPre[pick] === p.id ? <span className="rounded-full bg-background-100 px-2 py-0.5 text-[10px] font-semibold text-foreground-600">Usual choice</span> : null}</span>
-              <span className="mb-2 mt-0.5 block text-xs text-foreground-600">{p.week.length ? weekText(p.week) : "Class times come with each student's PreReq"}{p.active ? "" : " · becomes active"}</span>
+              <span className="mb-2 mt-0.5 block text-xs text-foreground-600">{p.week.length ? weekText(p.week) : "No class times yet"}{p.active || bare ? "" : " · becomes active"}</span>
               <SeatsBar filled={p.filled} allowed={p.allowed} />
-              {off ? <span className="mt-1 block text-xs font-semibold text-rose-700">Full</span> : null}</label>; })}</div>}
+              {bare ? <span className="mt-1 block text-xs font-semibold text-foreground-500" data-testid={`place-prereq-bare-${p.id}`}>Set its times first: Status › Active asks for them</span>
+                : off ? <span className="mt-1 block text-xs font-semibold text-rose-700">Full</span> : null}</label>; })}</div>}
       </div> : null}
       {timeline}
     </section> : null}

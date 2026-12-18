@@ -6,6 +6,12 @@ repeats of the same entry were kept once. New entries go at the top, under today
 
 ## 2026-12-18
 
+### ACTIVE-NEEDS-TIMES (released 2026-12-18 on the owner's "push"; applied hosted with history row; migration 20261218140000 + frontend, no Edge Function)
+- Why: P2 (PreReq, AUR30620) showed "Needs fixing": Place student (student_place_core, PREREQ-INDEPENDENT pick) switched it on at 09:34 on 17 Dec while it had no class times (INACTIVE-IS-BARE cleared them at 07:22), so its 14 classes from 25 Jan 2027 were laid at 09:00 with no trainer or room. Data fixed 18 Dec through the app's own functions (owner: "its garbage data"): batch_resources_set (Room 8.3, Gourav Gupta, from today; 14 classes) and batch_week_set (Mon-Fri 09:00-13:00, same room and trainer; classes untouched).
+- Migration 20261218140000_active_needs_times: deferred constraint trigger zzw_active_needs_times on intake_batches (off -> on): a Regular / PreReq batch must end the step with batch_week_times rows, else 23514 "<batch> has no class times, so it cannot be switched on ..."; aXcelerate's reactivation is exempt (zzw_active_times_mark notes axcelerate.reactivate). Move student / Status > Active send the times with the move (batch_change_student p_week), so they pass. Only batch_set_active switches a batch on (checked on hosted).
+- Frontend: Place student greys out a PreReq batch without class times ("Set its times first: Status > Active asks for them"), never picks it as the default, and Next names the reason.
+- Probe on hosted (rolled back, commit checks forced): plain activate of bare R2 refused with the message; HIMANI moved R1 -> R2 with evening times passed the commit checks; P2 week set, 14 -> 14 classes. Lab NOT RUN (no Docker on this machine). Fixed rule ACTIVE-NEEDS-TIMES.
+
 ### PRIOR-UNITS-CHAIN (released 2026-12-18 on the owner's "Fix the PreReq chain edge case too"; migration 20261218130000 applied with its history row, hosted 1154 migrations)
 - The PRIOR-UNITS known edge: recording every remaining Regular unit after placement while PreReq places remain was refused by the chain guard ("has the PreReq units but no Regular unit after the PreReq ends").
 - Migration 20261218130000_prior_units_chain: prereq_chain_problem (md5-guarded, one check changed) needs a Regular place after the PreReq only while a Regular unit is still to do (not finished: Competent / RPL / Credit transfer, and not withdrawn 40 / 41 / 42). Every other chain rule unchanged. fixedRules "Finished units are never placed in a batch" says so.

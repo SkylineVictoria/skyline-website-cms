@@ -13466,5 +13466,15 @@
       "f2057784537f8e9aac907ab2b52678c115512226729e4f2e847bae9d3d140733",
       "d94588b8b0e11cdd30dd9165886da04cd16ff1054f120896e19a8d95d7406ac4"
     ]
+  },
+  {
+    "type": "technical",
+    "id": "active-needs-times",
+    "reason": "ACTIVE-NEEDS-TIMES (owner 2026-12-18): a Regular or PreReq batch is switched on only with its class times; Place student greys out a PreReq batch without them; rule in fixedRules.ts; no configurable value.",
+    "fingerprints": [
+      "1bb3a58a4f61b45c2b8e7d99e8a4b2bd6fa9940953f992846734dd87f8c32dda",
+      "bc03935ca29993ba08508b7e7c887d47c5b57764380d3b790a93d6968191c15b",
+      "60844ed8dcfb657c5f833635c617c3bc425480e06e873e85b3214c906951ef83"
+    ]
   }
 ]

@@ -80,10 +80,10 @@ export default function PortalStudentsPage() {
             </button>
             {menu ? <div role="menu" className="absolute right-0 z-20 mt-1 w-72 overflow-hidden rounded-lg border border-background-200 bg-white text-left shadow-lg">
               {[
-                { icon: "ri-user-add-line", label: "Add student only", hint: "Save the student; start an application later.", go: () => setAdding(true), testid: "new-student-only" },
+                { icon: "ri-user-add-line", label: "Add student only", hint: "Save the student; start an application later.", go: () => setAdding(true), testid: "new-student-only", hidden: true },
                 { icon: "ri-file-user-line", label: "Add student and application", hint: "Add the student, then their application.", go: () => navigate("/agency/applications/new?add=1"), testid: "new-student-and-application" },
-                { icon: "ri-file-add-line", label: "Application only", hint: "For a student already on record.", go: () => navigate("/agency/applications/new"), testid: "new-application-only" },
-              ].map((x) => <button key={x.label} type="button" role="menuitem" data-testid={x.testid} onClick={() => { setMenu(false); x.go(); }}
+                { icon: "ri-file-add-line", label: "Application only", hint: "For a student already on record.", go: () => navigate("/agency/applications/new"), testid: "new-application-only", hidden: true },
+              ].filter((x) => !x.hidden).map((x) => <button key={x.label} type="button" role="menuitem" data-testid={x.testid} onClick={() => { setMenu(false); x.go(); }}
                 className="flex w-full items-start gap-2.5 px-3.5 py-2.5 text-sm hover:bg-primary-50">
                 <i className={`${x.icon} mt-0.5 text-primary-600`} aria-hidden="true" />
                 <span><b className="block text-foreground-900">{x.label}</b><span className="text-xs text-foreground-500">{x.hint}</span></span></button>)}
@@ -120,7 +120,6 @@ export default function PortalStudentsPage() {
                     <th className="px-3 py-2.5 font-semibold">Student</th>
                     <th className="px-3 py-2.5 font-semibold">Mobile</th>
                     {isAdmin ? <th className="px-3 py-2.5 font-semibold">Agent</th> : null}
-                    <th className="px-3 py-2.5 font-semibold">Applications</th>
                     <th className="px-3 py-2.5 font-semibold">Latest application</th>
                     <th className="px-3 py-2.5 font-semibold">Payments</th>
                     <th className="px-3 py-2.5 text-right font-semibold">Actions</th>
@@ -135,7 +134,6 @@ export default function PortalStudentsPage() {
                       </td>
                       <td data-label="Mobile" className="px-3 py-3 text-xs text-foreground-700">{row.phone ? formatPhone(row.phone) : "—"}</td>
                       {isAdmin ? <td data-label="Agent" className="px-3 py-3 text-xs text-foreground-700">{row.agentName || <span className="text-foreground-400">Unassigned</span>}</td> : null}
-                      <td data-label="Applications" className="px-3 py-3 text-xs text-foreground-700">{row.applications}</td>
                       <td data-label="Latest application" className="px-3 py-3">
                         {row.latest ? (
                           <div className="flex flex-wrap items-center gap-2">

@@ -5479,7 +5479,8 @@ test("Student picker (owner 2026-11-27): New student application picks the stude
   assert.ok(picker.includes("Email already in use.") && picker.includes('data-testid="new-student-use-existing"'), "duplicate email offers the existing student");
   const step = read("src/pages/agency/components/StudentDetailsStep.tsx");
   assert.ok(step.includes("disabled={busy || !student}") && step.includes("setMobile(next && textableMobile(next.phone) ? next.phone : \"\")"), "Continue needs a student; mobile from the student");
-  assert.ok(step.includes("Do you want the student to fill out the application?"), "who fills it out is still asked");
+  // AGENT-FILLS (owner 2026-12-18: "we always want agent to fill this application"): the question is gone; the button is Next.
+  assert.ok(!step.includes("Do you want the student to fill out the application?") && step.includes("const invite = false;") && step.includes('"Next"'), "the agent always fills it; no question");
   const page = read("src/pages/agency/applications/new/page.tsx");
   assert.ok(page.includes("createApplicationForStudent(key, draftValue.student.id)") && !page.includes('"pick"'), "the application is created for the picked student; no separate agent step");
   const ui = read("src/pages/admin/components/ui.tsx");

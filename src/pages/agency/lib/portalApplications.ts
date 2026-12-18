@@ -657,6 +657,15 @@ export async function getWizardSummary(id: string): Promise<WizardSummary | null
 export const needsInitialWizard = (application: { status: string; submittedAt?: string | null }): boolean =>
   application.status === "draft" && !application.submittedAt;
 
+/** WIZARD-FIRST (owner 2026-12-18): a new draft for a new, blank student of the caller; the wizard's answers fill the student. */
+export async function startBlankApplication(clientKey: string): Promise<string> {
+  const { data, error } = await supabase.rpc("portal_start_blank_application", { p_client_key: clientKey });
+  if (error) throw new Error(error.message, { cause: error });
+  if (typeof data !== "string") throw new Error("The application could not be created.");
+  await trackNewDraft(data);
+  return data;
+}
+
 /** A new draft application for a student; its business and assigned agent come from the student. */
 export async function createApplicationForStudent(clientKey: string, studentId: string): Promise<{ id: string; reference: string }> {
   const { data, error } = await supabase.rpc("portal_create_student_application", { p_client_key: clientKey, p_student: studentId });

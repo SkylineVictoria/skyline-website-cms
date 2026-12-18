@@ -55,7 +55,7 @@ export default function PortalApplicationsPage() {
       <SubmittedBanner />
       <PageHeading
         eyebrow={isStudent ? "My applications" : "Applications"}
-        title={isStudent ? "Your applications" : isAgentOnly ? "My applications" : (agency?.name ? `${agency.name} Applications` : "Applications")}
+        title={isStudent ? "Your applications" : isAgentOnly ? "My students & applications" : (agency?.name ? `${agency.name} Students & Applications` : "Students & Applications")}
         description={
           isStudent
             ? `Your applications with ${agency?.name ?? "your agency"}. Open it to finish the form, sign and submit, and follow its progress.`
@@ -64,9 +64,10 @@ export default function PortalApplicationsPage() {
             : `Every application belonging to ${agency?.name ?? "your agency"}, with filtering by agent, course, intake and status.`
         }
         // rule-policy: technical student-one-application 2026-12-08 owner (STUDENT-ONE-APPLICATION): no New Application for a student (the first one starts from the card below); no configurable value.
+        // WIZARD-FIRST (owner 2026-12-18): New Application opens the application wizard at once; the student is made from it.
         action={isStudent ? undefined :
           <Link
-            to="/agency/applications/new"
+            to="/agency/applications/new?add=1"
             className="inline-flex items-center gap-2 whitespace-nowrap rounded-md bg-primary-500 px-5 py-2.5 text-sm font-semibold text-background-50 transition-colors hover:bg-primary-600"
           >
             <i className="ri-add-line" aria-hidden="true" />
@@ -101,7 +102,7 @@ export default function PortalApplicationsPage() {
           agents={isAgentOnly || isStudent ? undefined : agents.map((a) => ({ id: a.profileId, name: a.fullName }))}
           emptyAction={isStudent ? undefined :
             <Link
-              to="/agency/applications/new"
+              to="/agency/applications/new?add=1"
               className="inline-flex items-center gap-2 whitespace-nowrap rounded-md bg-primary-500 px-4 py-2.5 text-sm font-semibold text-background-50 transition-colors hover:bg-primary-600"
             >
               <i className="ri-add-line" aria-hidden="true" />

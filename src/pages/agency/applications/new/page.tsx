@@ -5,6 +5,7 @@ import { useToast } from "@/pages/admin/components/toastContext";
 import StudentDetailsStep, { type StudentDraft } from "@/pages/agency/components/StudentDetailsStep";
 import {
   createApplicationForStudent,
+  startBlankApplication,
   getApplication,
   sendApplicationInvitation, saveWizardDraft, INVITE_SMS_LABEL,
   studentAgencyOptions,
@@ -69,7 +70,8 @@ export default function NewApplicationPage() {
   const paths = useApplicationPaths();
   const { role, studentId, agency, profile, authUser, authLoading, identityLoading, reloadIdentity } = usePortalAuth();
   const navigate = useNavigate();
-  // ADD-STUDENT-CHOICES: ?add=1 (Add student and application) opens the Add new student sheet at once.
+  // WIZARD-FIRST (owner 2026-12-18): ?add=1 (New Application) opens the wizard at once on a draft for a new, blank student
+  // (no Add student sheet); the wizard's answers fill the student, who shows in the list once the application is there.
   const [params] = useSearchParams();
   const addFirst = params.get("add") === "1";
   // ACM (client 2026-12-10): an expired, suspended or terminated agreement pauses NEW applications from the agency (the database refuses
@@ -154,7 +156,8 @@ export default function NewApplicationPage() {
     (async () => {
       setError("");
       try {
-        const existing = readSession(authUser.id);
+        // New Application always starts a new draft; a reload (no ?add=1) resumes it.
+        const existing = addFirst && role !== "student" ? null : readSession(authUser.id);
         if (existing) {
           const app = await getApplication(existing).catch(() => null);
           const statuses = app ? await loadApplicationStatuses() : null;
@@ -164,6 +167,13 @@ export default function NewApplicationPage() {
             return;
           }
           clearSession(authUser.id);
+        }
+        if (addFirst && role !== "student") {
+          const id = await startBlankApplication(clientKeyRef.current);
+          clientKeyRef.current = newClientKey();
+          navigate(paths.create, { replace: true });
+          openWizard(id);
+          return;
         }
         if (role === "student") {
           // A student starts their own application: no student step, no agent to choose.
@@ -195,7 +205,8 @@ export default function NewApplicationPage() {
         setPhase("student");
       } catch (e) {
         setError(e instanceof Error ? e.message : "We could not start a new application.");
-        setPhase(role === "student" ? "checking" : "student");
+        // WIZARD-FIRST: New Application never falls back to the student screen; the error stays with Try again.
+        setPhase(role === "student" || addFirst ? "checking" : "student");
         bootRef.current = false;
       }
     })();

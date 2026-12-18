@@ -594,12 +594,15 @@ export default function LmsCoursesPage() {
   // Import from aXcelerate are kept here but not offered.
   // rule-policy: technical sync-only-add-course 2026-12-08 owner (SYNC-ONLY): which ways to add a course are offered; no configurable value.
   const allAddWays = [
-    { icon: "ri-search-line", label: "Add a course", hint: "Find a qualification on Training.gov.au and add it.", detail: "Search by code or name; the core units, packaging rules and nominal hours come with it.", run: () => setAddingCourse("tga") },
+    { icon: "ri-search-line", label: "Add manually", hint: "Search Training.gov.au by code or name and add one qualification.", detail: "Search by code or name; the core units, packaging rules and nominal hours come with it.", run: () => setAddingCourse("tga") },
     { icon: "ri-refresh-line", label: "Sync from Training.gov.au", hint: "Import one qualification from SLIT's scope of registration.", detail: "Pick from the qualifications SLIT is registered to deliver.", run: () => setBulkSync(true) },
     { icon: "ri-file-upload-line", label: "Add from documents", hint: "Upload course documents; the qualification and units are found in them.", detail: "Drop in training and assessment documents; each file is filed under its unit.", run: () => setFromDocs(true) },
     ...(crmAllowed ? [{ icon: "ri-download-cloud-2-line", label: "Import from aXcelerate (CRM)", hint: "Bring in a course with its units, as the student import does.", detail: "Search aXcelerate by code or name; the course comes with its units, classes and trainers (a new course is a Draft).", run: () => setCrmImport(true) }] : []),
   ];
-  const addWays = allAddWays.filter(w => w.label === "Sync from Training.gov.au");
+  // ADD-MANUAL (owner 2026-12-18: "open manual from here"): Add manually (search Training.gov.au by code or name and add one qualification) is
+  // offered again beside Sync; Add from documents and Import from aXcelerate stay hidden (SYNC-ONLY).
+  // rule-policy: technical add-manual 2026-12-18 owner (ADD-MANUAL): which ways to add a course are offered; no configurable value.
+  const addWays = allAddWays.filter(w => w.label === "Sync from Training.gov.au" || w.label === "Add manually");
   const noCourses = !loading && !error && courses.length === 0;
   // COURSE-DRAWERS (owner 2026-12-10: "convert all these popups to drawers for course"): every popup of the Courses page (the setup steps,
   // dialogs and the screens they open) slides in from the right (SidePopups).

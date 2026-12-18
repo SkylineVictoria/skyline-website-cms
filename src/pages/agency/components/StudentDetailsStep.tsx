@@ -29,8 +29,8 @@ export default function StudentDetailsStep({ initial, busy, error, onContinue, c
   startAdding?: boolean;
 }) {
   const [student, setStudent] = useState<StudentPick | null>(initial?.student ?? null);
-  // Owner 2026-11-27: No (the agent / SLIT fills it) is chosen unless changed.
-  const [invite, setInvite] = useState<boolean>(initial?.invite ?? false);
+  // AGENT-FILLS (owner 2026-12-18): the agent always fills the application; the "student fills it" question is gone.
+  const invite = false;
   const [mobile, setMobile] = useState(initial?.mobile ?? initial?.student.phone ?? "");
   const [problem, setProblem] = useState("");
 
@@ -45,24 +45,18 @@ export default function StudentDetailsStep({ initial, busy, error, onContinue, c
     <form noValidate data-testid="student-step" onSubmit={(event) => {
       event.preventDefault();
       if (busy || !student) return;
-      if (invite && !student.email) { setProblem("The student has no email address on record. Add it on the student's page first."); return; }
-      onContinue({ student, invite, mobile: textableMobile(mobile) ? mobile : "", sendText: invite && textableMobile(mobile) });
+      onContinue({ student, invite, mobile: textableMobile(mobile) ? mobile : "", sendText: false });
     }}>
       <StudentPicker value={student} onChange={pick} role={role} agency={agency} profileId={profileId} disabled={busy} startAdding={startAdding} />
-      <fieldset className="mt-5 space-y-2" disabled={busy}>
-        <legend className="mb-2 text-sm font-medium">Do you want the student to fill out the application?</legend>
-        <label className="flex items-center gap-2 text-sm"><input type="radio" name="invite" checked={invite === true} onChange={() => { setInvite(true); setProblem(""); }} /> Yes</label>
-        <label className="flex items-center gap-2 text-sm"><input type="radio" name="invite" checked={invite === false} onChange={() => { setInvite(false); setProblem(""); }} /> No</label>
-      </fieldset>
       {error || problem ? <p role="alert" className="mt-4 text-sm text-red-800">{error || problem}</p> : null}
       <div className="mt-6 flex flex-col-reverse gap-3 sm:flex-row sm:justify-end">
         {cancel}
         <button type="submit" disabled={busy || !student} data-testid="student-continue"
           className="rounded-md bg-primary-600 px-5 py-2.5 text-sm font-semibold text-white disabled:opacity-60">
-          {busy ? "Saving…" : invite === true ? "Save and send invitation" : "Continue"}
+          {busy ? "Saving…" : "Next"}
         </button>
       </div>
-      {!student ? <p className="mt-2 text-right text-xs text-foreground-500">Choose a student to continue.</p> : null}
+      {!student ? <p className="mt-2 text-right text-xs text-foreground-500">Choose a student to go on.</p> : null}
     </form>
   );
 }

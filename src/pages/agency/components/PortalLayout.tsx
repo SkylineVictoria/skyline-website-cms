@@ -110,10 +110,9 @@ export default function PortalLayout() {
   // PORTAL-MY-STUDENTS (owner 2026-11-27): the business admin agent sees "Our <business> Students / Applications" (the whole
   // business); an agent sees "My students / My applications" (only their own).
   const ours = agency?.name ?? "";
-  const agencyNav: NavEntry[] = AGENCY_NAV.flatMap((entry) => entry.to === "/agency/applications" ? [
-    { to: "/agency/students", label: role === "agency_admin" ? `${ours} Students`.trim() : "My students", icon: "ri-user-3-line" },
-    { ...entry, label: role === "agency_admin" ? `${ours} Applications`.trim() : "My applications" },
-  ] : [entry]);
+  // STUDENTS-APPLICATIONS-MERGED (owner 2026-12-18): one entry, the applications list (one row per student's application).
+  const agencyNav: NavEntry[] = AGENCY_NAV.map((entry) => entry.to === "/agency/applications"
+    ? { ...entry, label: role === "agency_admin" ? `${ours} Students & Applications`.trim() : "My students & applications" } : entry);
   // STUDENT-APPLICATION-ONLY (owner 2026-12-08: "student must see only application"): until the student has a Qualification
   // (enrolled), the portal is My applications only; the other student pages open once they are enrolled.
   // rule-policy: technical student-application-only 2026-12-08 owner (STUDENT-APPLICATION-ONLY): applicants see My applications only; no configurable value.

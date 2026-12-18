@@ -396,7 +396,7 @@ export default function ApplicationsTable({
                               className="h-8 rounded-lg border border-background-300 px-2.5 font-medium text-foreground-800 hover:bg-background-100">Keep</button>
                           </span>
                         ) : (
-                          <button type="button" onClick={() => setConfirmDeleteId(row.id)} title="Delete this application and its documents" data-testid="row-delete"
+                          <button type="button" onClick={() => setConfirmDeleteId(row.id)} title="Delete this draft and its documents (and the student, when it is their only application)" data-testid="row-delete"
                             className="ml-2 inline-flex h-8 items-center gap-1 rounded-lg border border-red-200 px-2.5 text-xs font-medium text-red-700 transition-colors hover:bg-red-50">
                             <i className="ri-delete-bin-line" aria-hidden="true" /> Delete
                           </button>

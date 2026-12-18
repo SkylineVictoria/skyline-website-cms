@@ -13855,7 +13855,8 @@
     "reason": "PASSPORT-NAME-ONLY (owner 2026-12-18): a passport upload is not compared with a name and stores the first name it read; visa and English uploads are compared with the stored passport first name; academic is not; no configurable value.",
     "fingerprints": [
       "1e6d0b21709acc05139bdce8d692504b805b2d71fac47085305b3a89b3b33aa2",
-      "365b22df91ec424685fe9e1d0f73a3ad3448e86a5dc93e7112d9d356d53d7dfe"
+      "365b22df91ec424685fe9e1d0f73a3ad3448e86a5dc93e7112d9d356d53d7dfe",
+      "33a05a539eff0e5b1d4a6ddfae722c471f4c13a524725fc42d4e6fbbf904ce7f"
     ]
   }
 ]

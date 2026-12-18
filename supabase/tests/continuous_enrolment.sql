@@ -571,6 +571,16 @@ begin
  begin perform public.prior_units_save(sc, cP, jsonb_build_array(jsonb_build_object('unitId', 'zz-ce-pu-1', 'outcome', '60', 'start', v_today - 90, 'end', v_today - 10, 'evidencePath', 'zz-ce-pu-1/outcome-evidence/' || sc || '/soa.pdf'))); t := 'saved';
  exception when others then t := sqlerrm; end;
  v_res := v_res || pg_temp.pu_r('a unit already finished is not recorded again', t = 'ZZPU1 is already finished for this student: it is not recorded again.', t);
+ -- PRIOR-UNITS-CHAIN: every Regular unit finished after placement while the PreReq places stay: accepted, the student keeps the PreReq run
+ begin
+  perform public.prior_units_save(sc, cP, jsonb_build_array(jsonb_build_object('unitId', 'zz-ce-pu-3', 'outcome', '60', 'start', v_today - 90, 'end', v_today - 10, 'evidencePath', 'zz-ce-pu-3/outcome-evidence/' || sc || '/soa.pdf')));
+  set constraints zz_prereq_chain immediate; set constraints zz_prereq_chain deferred;
+  t := coalesce(public.prereq_chain_problem(ec), 'ok');
+ exception when others then t := sqlerrm; end;
+ v_res := v_res || pg_temp.pu_r('every Regular unit finished after placement with PreReq units still to do: saved, the PreReq places stay and the chain is ok',
+  t = 'ok' and (select outcome_code from public.lms_unit_students where student_id = sc and unit_id = 'zz-ce-pu-3') = '60'
+  and not exists (select 1 from public.batch_allocations a where a.enrolment_id = ec and a.unit_id = 'zz-ce-pu-3' and a.allocation_status = 'active')
+  and (select count(*) from public.batch_allocations a join public.intake_batch_units u on u.id = a.batch_id where a.enrolment_id = ec and u.batch_id = pp and a.allocation_status = 'active') = 3, t);
  -- Results: proof shown; Credit transfer without proof refused; RPL not granted with proof saved
  v_res := v_res || pg_temp.pu_r('the Results / Qualification unit status shows the proof file and note',
   public.enrolment_unit_status(ec)->'zz-ce-pu-1'->>'proof' = 'zz-ce-pu-1/outcome-evidence/' || sc || '/soa.pdf', (public.enrolment_unit_status(ec)->'zz-ce-pu-1')::text);

@@ -6,6 +6,11 @@ repeats of the same entry were kept once. New entries go at the top, under today
 
 ## 2026-12-18
 
+### BATCH-TRAINERS-COURSE-ONLY + ROOMS-SEPARATE (2026-12-18, owner: "Allow to add multiple trainors who r assigned to this course only don't open all. dont mix theory and practical screen", then "Yes push it live"; frontend only)
+- Add to batch: Trainers opens "Trainers for this batch" listing only the course's trainers; tick one or several (at least one), the week grid offers only the ticked ones (display filter; each class saves its own trainer). "Change who teaches this course" opens the full list; Add opens it only when the course has none.
+- Theory rooms and Practical rooms are separate lines and separate drawers (CourseRoomsDrawer `only`, no tabs) in Add to batch, the week grid, BatchStaffSetup and BatchSlotPlanner; the course's Rooms tab keeps both tabs.
+- Checks: type-check, lint, build, offline test:* PASS; check-business-rules PASS; lab click-through NOT RUN. rules-register: BATCH-TRAINERS-COURSE-ONLY, ROOMS-SEPARATE.
+
 ### INDUCTION-NO-AUTO-BATCH + UNIT-STATUS-NO-CLASS + START-SHOWN-FIRST-DAY (2026-12-18, owner: "Yes do all and push it live when suites pass", then "don't assign batch automatically admin will create and assign both together for first time" / "Start, no batch"; migrations 20261218300000, 20261218310000, no Edge Function change)
 - INDUCTION-NO-AUTO-BATCH: recording the induction starts the Qualification (In Progress) without a batch or scheduler placement (qualification_start_due sets lms.no_default_batch around its status change; intake_enrolments_batch_sync and scheduling_on_enrolment return early on it); no more made-up empty "Batch 1"; the student waits for Place student (first student of a side creates the batch with them, later ones join or create one).
 - UNIT-STATUS-NO-CLASS: the Qualification's unit status drop-down works for units with no unit row (enrolment_unit_status falls back to the enrolment's intake; avetmiss_unit_results_save makes the row with every existing check; delivery location = batch room, else course default room, else the drawer asks for it: "Delivery location" picker, Save greyed until picked). aXcelerate students refused with their own message.

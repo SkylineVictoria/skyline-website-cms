@@ -6,6 +6,11 @@ repeats of the same entry were kept once. New entries go at the top, under today
 
 ## 2026-12-18
 
+### PRIOR-UNITS-PROOF-ONLY + ROOMS-SEPARATE (course Rooms tab, Resource calendar) (2026-12-18, owner: "No need to start and end date plz just upload proof", then "Yes fix these 2 also")
+- Prior units (Place student, Add to batch, Record prior units): no date boxes; a ticked unit needs Credit transfer / RPL granted and the proof file. The AVETMISS activity start and end dates sent are the day it is recorded (Melbourne); a unit suggested from another course / aXcelerate keeps its own dates. prior_units_save still refuses a row without dates (unchanged). AVETMISS register AVM-ACT-08.
+- Course Rooms tab: Theory rooms and Practical rooms are separate sections, each with its own drawer (CourseRoomsDrawer `only`) and Take off for that kind only (course_room_use_set); Main star kept. Resource calendar: the rooms view shows Theory rooms or Practical rooms (location kind; a class without a room by its type), never mixed.
+- Frontend only, no migration. Checks: type-check, lint, build, check-business-rules, check-avetmiss PASS; offline test:* PASS (test:staff-registration "agent onboarding" failed once, passed on re-run: intermittent, unrelated). Screen click-through NOT RUN.
+
 ### PREREQ-NEW-BATCH-WEEK (2026-12-18, owner: "Now what is it", after PLACE-WITHOUT-ENGINE)
 - Bug: Create batch and place (Himani, AUR30620, PreReq from 25 Jan) was then refused at the save with "P1 (PreReq) has no class times, so it cannot be switched on". The new PreReq batch got its run classes, but the PreReq week picked on the screen was never stored as its class times, so ACTIVE-NEEDS-TIMES (checked at commit) refused it. The earlier rolled-back tests ended before commit, so they never reached that check.
 - Fix, migration 20261218360000_prereq_new_batch_week: prereq_side_ensure stores the picked PreReq week on the PreReq batch before switching it on, when it has no class times yet.

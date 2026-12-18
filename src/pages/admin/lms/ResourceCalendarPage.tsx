@@ -98,6 +98,10 @@ const btn = "inline-flex items-center justify-center gap-1 rounded-md px-2.5 py-
 export default function ResourceCalendarPage() {
   const narrow = typeof window !== "undefined" && window.matchMedia?.("(max-width: 640px)").matches;
   const [view, setView] = useState<View>("rooms");
+  // ROOMS-SEPARATE (owner 2026-12-18: "dont mix theory and practical screen", then "Yes fix these 2 also"): the rooms view shows theory
+  // rooms or practical rooms, never both; a class counts by its room's location kind (no room yet: by its class type).
+  // rule-policy: technical rooms-separate 2026-12-18 owner (ROOMS-SEPARATE): display filter only; no configurable value.
+  const [roomKind, setRoomKind] = useState<"theory" | "practical">("theory");
   const [span, setSpan] = useState<Span>(() => { const v = urlAt("span"); return v === "day" || v === "week" || v === "month" ? v : narrow ? "day" : "week"; });
   // CALENDAR-BOXES (owner 2026-12-10: "make it like week vs morning / afternoon / evening, calendar boxes, and manage from there"): Day / Week
   // open as the Cohorts planner's grid, days across and Morning / Afternoon / Evening down; each box holds that time's classes and opens a
@@ -192,10 +196,13 @@ export default function ResourceCalendarPage() {
   const all = useMemo(() => (classes ?? []).filter((c) => live(c) && c.batchActive !== false), [classes]);
   const courses = useMemo(() => [...new Map(all.map((c) => [c.courseCode, c.courseName])).entries()].sort(), [all]);
   const roomCampus = useMemo(() => new Map(locations.flatMap((l) => l.rooms.map((r) => [r.id, l.name] as const))), [locations]);
+  const roomKindOf = useMemo(() => new Map(locations.flatMap((l) => l.rooms.map((r) => [r.id, l.kind] as const))), [locations]);
+  const clsKind = (c: Cls) => (c.roomId ? roomKindOf.get(c.roomId) : undefined) ?? (c.type === "practical" ? "practical" : "theory");
   const ql = q.trim().toLowerCase();
   const shown = all.filter((c) => kinds[c.kind] && (showTentative || !c.tentative) && (!course || c.courseCode === course) && parts[periodOf(c.start)]
     && (!trainerF || c.trainers.some((t) => t.id === trainerF)) && (!roomF || c.roomId === roomF)
-    && (!ql || [c.unitCode, c.unitName, c.courseCode, c.courseName, c.cohortName, c.batch, c.room, ...c.trainers.map((t) => t.name)].some((v) => (v ?? "").toLowerCase().includes(ql))) && (!location || roomCampus.get(c.roomId ?? "") === location));
+    && (!ql || [c.unitCode, c.unitName, c.courseCode, c.courseName, c.cohortName, c.batch, c.room, ...c.trainers.map((t) => t.name)].some((v) => (v ?? "").toLowerCase().includes(ql))) && (!location || roomCampus.get(c.roomId ?? "") === location)
+    && (view !== "rooms" || clsKind(c) === roomKind));
 
   // Needs attention
   const problems = useMemo(() => {
@@ -232,7 +239,8 @@ export default function ResourceCalendarPage() {
   const rows = useMemo(() => {
     const tent = visible.some((c) => c.tentative) ? [{ group: "No students yet", items: [{ id: TENT, name: "Classes with no students", sub: "no room or trainer until a student joins" }] }] : [];
     if (view === "rooms") {
-      const list = locations.filter((l) => !location || l.name === location).map((l) => ({ group: l.name, items: l.rooms.filter((r) => r.isActive).map((r) => ({ id: r.id, name: r.name, sub: r.capacity ? `holds ${r.capacity}` : "" })) }));
+      // rule-policy: technical rooms-separate 2026-12-18 owner (ROOMS-SEPARATE): display only; no configurable value.
+      const list = locations.filter((l) => (!location || l.name === location) && l.kind === roomKind).map((l) => ({ group: l.name, items: l.rooms.filter((r) => r.isActive).map((r) => ({ id: r.id, name: r.name, sub: r.capacity ? `holds ${r.capacity}` : "" })) }));
       const none = visible.some((c) => !c.tentative && !c.roomId) ? [{ group: "Needs a room", items: [{ id: "", name: "No room", sub: "booked class" }] }] : [];
       return [...none, ...list, ...tent].filter((g) => g.items.length);
     }
@@ -251,7 +259,7 @@ export default function ResourceCalendarPage() {
       groups.get(g)!.set(key, { id: key, name: c.cohortName ?? c.batch, sub: KIND[c.kind].label });
     }
     return [...groups.entries()].sort(([a], [b]) => a.localeCompare(b)).map(([g, m]) => ({ group: g, items: [...m.values()].sort((a, b) => a.sub.localeCompare(b.sub) || a.name.localeCompare(b.name)) }));
-  }, [view, locations, location, staff, visible, onlyProblems]);
+  }, [view, locations, location, staff, visible, onlyProblems, roomKind]);
   const inRow = (rowId: string, c: Cls) => view === "batches" ? (c.cohortId ?? `${c.kind}:${c.batch}`) === rowId
     : c.tentative ? rowId === TENT : rowId === TENT ? false : view === "rooms" ? (c.roomId ?? "") === rowId : (rowId ? c.trainers.some((t) => t.id === rowId) : !c.trainers.length);
   const cellClasses = useMemo(() => {
@@ -464,6 +472,7 @@ export default function ResourceCalendarPage() {
         <button type="button" onClick={() => setAnchor(todayIso())} className="rounded-lg border border-background-300 bg-white px-3 py-1.5 font-semibold">Today</button>
         {seg(layout, (v: "timetable" | "boxes" | "rows") => { setLayout(v); if (v === "timetable") setView("rooms"); }, [["timetable", "Timetable"], ["boxes", "Boxes"], ["rows", "By resource"]])}
         {layout === "rows" ? seg(view, setView, [["rooms", "Rooms"], ["trainers", "Trainers"], ["batches", "Batches"]]) : null}
+        {view === "rooms" ? <div data-testid="rc-room-kind">{seg(roomKind, setRoomKind, [["theory", "Theory rooms"], ["practical", "Practical rooms"]])}</div> : null}
         {seg(span, setSpan, [["day", "Day"], ["week", "Week"], ["month", "Month"]])}
         <button type="button" onClick={() => setPopup({ kind: "hours", noun: view === "rooms" ? "room" : "trainer", id: null, name: "" })} className="rounded-lg border border-background-300 bg-white px-3 py-1.5 font-semibold"><i className="ri-time-line" /> Hours &amp; time off</button>
         <button type="button" onClick={() => setPopup({ kind: "holidays" })} className="rounded-lg border border-background-300 bg-white px-3 py-1.5 font-semibold"><i className="ri-sun-line" /> Holidays</button>

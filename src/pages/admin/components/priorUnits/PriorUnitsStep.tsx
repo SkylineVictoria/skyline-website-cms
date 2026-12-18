@@ -2,8 +2,10 @@
 // course, RPL), lets the Admin tick them, upload proof and mark them finished; finished units are never placed"). The first step of Place
 // student / Add to batch (both views) and the "Record prior units" drawer on the Qualification: "Has the student already finished any units of
 // this course?" Yes shows every unit of the course (PreReq first); finished units are ticked and locked; units finished in another Skyline
-// course or in aXcelerate are suggested (ticked, not saved). Each ticked unit: Credit transfer (default) or RPL granted, activity start and
-// end dates (AVETMISS), a proof file (one file can cover several ticked units) and a note. Save is prior_units_save (the database refuses a
+// course or in aXcelerate are suggested (ticked, not saved). Each ticked unit: Credit transfer (default) or RPL granted, a proof file (one
+// file can cover several ticked units) and a note. PRIOR-UNITS-PROOF-ONLY (owner 2026-12-18: "No need to start and end date plz just upload
+// proof"): no date boxes; the AVETMISS activity start and end dates are the day it is recorded (a suggested unit keeps its own dates).
+// rule-policy: technical prior-units-proof-only 2026-12-18 owner (PRIOR-UNITS-PROOF-ONLY): the activity dates are the recording day; no configurable value. Save is prior_units_save (the database refuses a
 // unit without proof or dates with its own message); then the summary line, then the normal placement.
 // rule-policy: technical prior-units 2026-12-18 owner (PRIOR-UNITS): layout and wording only; the database checks every rule; no configurable value.
 import { useCallback, useEffect, useMemo, useState } from "react";
@@ -14,7 +16,6 @@ import { useDataVersion } from "@/lib/liveData";
 import { btnGhost, btnPrimary, btnSoft, dayShort, field, melbourneToday, refusal } from "@/pages/admin/components/cohorts-simple/batchUtil";
 import { Skeleton } from "@/pages/admin/components/cohorts-simple/batchKit";
 import { PROOF_ACCEPT, openProof, priorSummary, proofName, type PriorCounts, type PriorOptions } from "./priorUnits";
-import DatePicker from "@/components/ui/DatePicker";
 import SearchableSelect from "@/components/ui/SearchableSelect";
 
 type Row = { tick: boolean; outcome: "60" | "51"; start: string; end: string; proof: string; note: string; from?: string };
@@ -71,9 +72,8 @@ export default function PriorUnitsStep({ studentId, courseId, ask = true, onDone
     const units = new Map((opts?.units ?? []).map((u) => [u.unitId, u.code]));
     for (const [id, r] of ticked) {
       const code = units.get(id) ?? id;
-      if (!r.start || !r.end) return `Add the activity start and end dates for ${code}.`;
-      if (r.end < r.start) return `The end date of ${code} is before its start date.`;
-      if (r.end > today) return `The end date of ${code} is in the future: a finished unit ends on or before today.`;
+      if (r.end && r.start && r.end < r.start) return `The end date of ${code} is before its start date.`;
+      if (r.end && r.end > today) return `The end date of ${code} is in the future: a finished unit ends on or before today.`;
       if (!proofOf(r)) return `Add the proof file for ${code} (a transcript, statement of attainment or RPL assessment).`;
     }
     return ticked.length ? "" : "Tick at least one unit the student has already finished.";
@@ -92,7 +92,7 @@ export default function PriorUnitsStep({ studentId, courseId, ask = true, onDone
   const save = async () => {
     if (missing) return;
     setBusy("save"); setError("");
-    const p_rows = ticked.map(([unitId, r]) => ({ unitId, outcome: r.outcome, start: r.start, end: r.end, evidencePath: proofOf(r), note: r.note.trim() || (r.from ? `Suggested: ${r.from}` : "") }));
+    const p_rows = ticked.map(([unitId, r]) => ({ unitId, outcome: r.outcome, start: r.start || today, end: r.end || today, evidencePath: proofOf(r), note: r.note.trim() || (r.from ? `Suggested: ${r.from}` : "") }));
     const { data, error: e } = await supabase.rpc("prior_units_save", { p_student: studentId, p_course: courseId, p_rows });
     setBusy("");
     if (e) { setError(refusal(e).message); return; }
@@ -155,13 +155,10 @@ export default function PriorUnitsStep({ studentId, courseId, ask = true, onDone
                   {proofOf(r) ? <><span className="text-xs font-normal text-foreground-600">{r.proof ? proofName(r.proof) : "the shared file"}</span><ProofLink path={proofOf(r)} label="View" /></>
                     : <span className="text-xs font-normal text-amber-800">Needed</span>}
                 </div></div>
-              <label className="block text-xs font-medium">Activity start date
-                <DatePicker type="date" className={`${field} mt-1`} value={r.start} max={today} onChange={(e) => set(u.unitId, { start: e.target.value })} data-testid="prior-unit-start" /></label>
-              <label className="block text-xs font-medium">Activity end date
-                <DatePicker type="date" className={`${field} mt-1`} value={r.end} min={r.start || undefined} max={today} onChange={(e) => set(u.unitId, { end: e.target.value })} data-testid="prior-unit-end" /></label>
               <label className="block text-xs font-medium sm:col-span-2">Note
                 <input className={`${field} mt-1`} value={r.note} maxLength={1000} placeholder={r.from ? `Suggested: ${r.from}` : "Where it was finished, e.g. Statement of attainment, ABC College"} onChange={(e) => set(u.unitId, { note: e.target.value })} data-testid="prior-unit-note" /></label>
-              {r.start && r.end ? <p className="text-[11px] text-foreground-500 sm:col-span-2">Studied {dayShort(r.start)} – {dayShort(r.end)}</p> : null}
+              {/* // rule-policy: technical prior-units-proof-only 2026-12-18 owner (PRIOR-UNITS-PROOF-ONLY): display only; no configurable value. */}
+              <p className="text-[11px] text-foreground-500 sm:col-span-2" data-testid="prior-unit-dates">{r.start && r.end ? `Studied ${dayShort(r.start)} – ${dayShort(r.end)}` : `Recorded ${dayShort(today)}`}</p>
             </div> : null}
           </li>; })}
       </ul>

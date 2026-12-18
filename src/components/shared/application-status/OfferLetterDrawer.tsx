@@ -20,8 +20,6 @@ import { formatMoney } from "@/lib/signingApi";
 import { institutionToday } from "@/lib/timeZone";
 import { useRecordDrawerClosed } from "@/router/recordDrawerCore";
 import { offerLetterMaxMib } from "@/pages/agency/lib/admissionsRules";
-import OfferTuitionPanel from "./OfferTuitionPanel";
-import { tuitionAwaiting, type OfferTuition } from "@/lib/offerTuition";
 import { CcAgent } from "./CcAgent";
 import { sendCc, useCcDefault } from "@/lib/ccAgent";
 import { saveOfferSigningLayout } from "@/lib/offerSigningLayout";
@@ -95,9 +93,6 @@ export default function OfferLetterDrawer({ application, onClose, onSent, review
   // (standard, agency scholarship, promo code, CEO-approved manual tuition) replaces the percentage discount for new offers.
   const [appCourses, setAppCourses] = useState<ApplicationCourse[] | null>(null);
   const [planChoices, setPlanChoices] = useState<CoursePlanChoice[]>([]);
-  const [tuition, setTuition] = useState<OfferTuition | null>(null);
-  const awaitingCeo = tuitionAwaiting(tuition);
-  const [coursesMissing, setCoursesMissing] = useState(0); // OFFER-TUITION-SLUG: courses the tuition panel could not find
   // Offer conditions: kept on the application (portal_offer_conditions_set), changed here behind "Change conditions"; empty prints "Nil".
   const [conditions, setConditions] = useState("");
   const [conditionsDraft, setConditionsDraft] = useState<string | null>(null);
@@ -237,8 +232,8 @@ export default function OfferLetterDrawer({ application, onClose, onSent, review
   const needsOverride = mismatch || reviewIssues > 0;
   const fileName = `Offer letter ${application.reference || application.studentName}.pdf`.replace(/[\\/:*?"<>|]+/g, " ");
   // rule-policy: technical offer-tuition-slug 2026-12-17 owner (OFFER-TUITION-SLUG): a course that cannot be found blocks Send; no configurable value.
-  const templateReady = Boolean(template && letter && values && registry) && blocking.length === 0 && !orientationProblem && depositOk && conditionsDraft === null && awaitingCeo === 0 && coursesMissing === 0;
-  const ready = Boolean(recipient?.email) && (!needsOverride || override.trim().length > 0) && !busy && awaitingCeo === 0 && coursesMissing === 0 && (mode === "template" ? templateReady : Boolean(file));
+  const templateReady = Boolean(template && letter && values && registry) && blocking.length === 0 && !orientationProblem && depositOk && conditionsDraft === null;
+  const ready = Boolean(recipient?.email) && (!needsOverride || override.trim().length > 0) && !busy && (mode === "template" ? templateReady : Boolean(file));
 
   const send = async (overrideReason?: string) => {
     if (!ready) return;
@@ -268,7 +263,7 @@ export default function OfferLetterDrawer({ application, onClose, onSent, review
   };
   const waiting = blocking.length + (orientationProblem ? 1 : 0) + (depositOk || blocking.some((b) => b.key === "fees.deposit") ? 0 : 1);
   // rule-policy: technical offer-tuition-slug 2026-12-17 owner (OFFER-TUITION-SLUG): a course that cannot be found blocks Send; no configurable value.
-  const sendLabel = coursesMissing ? "Send (course not found)" : awaitingCeo ? "Send (tuition awaiting CEO approval)" : mode === "template" && waiting ? `Send (${waiting} ${waiting === 1 ? "detail" : "details"} missing)` : "Send offer letter";
+  const sendLabel = mode === "template" && waiting ? `Send (${waiting} ${waiting === 1 ? "detail" : "details"} missing)` : "Send offer letter";
 
   return (
     <ActionDrawer title="Issue offer letter" testId="offer-letter-drawer" wide={mode === "template"}
@@ -427,27 +422,14 @@ export default function OfferLetterDrawer({ application, onClose, onSent, review
                       );
                     })}
                   </ul>
-                  {/* OFFER-TUITION-BACK (owner 2026-12-17, reverses the client's 10 Dec decision and OFFER-FEES-READONLY of 15 Dec): the offer letter sets
-                      the tuition, so it is chosen here: Standard, the agency's scholarship (pre-filled when the agency has one), a promo code, or a manual
-                      tuition for the CEO. The letter prints the final tuition; the payment plan follows the signed offer's tuition. */}
-                  {/* // rule-policy: technical offer-tuition-back 2026-12-17 owner (OFFER-TUITION-BACK): display text only, no configurable value. */}
-                  <p className="mt-2 text-xs text-foreground-600" data-testid="offer-tuition-note">Tuition: the standard tuition, the agency's scholarship, a promo code, or a manual tuition the CEO approves. The letter prints the final tuition and the payment plan follows it once the student signs.</p>
-                  <OfferTuitionPanel applicationId={application.id} onCoursesMissing={setCoursesMissing} onChanged={(t) => { setTuition(t); void letterValues(application.id).then((next) => { setValues(next); setLetter(null); }, () => undefined); }} />
-                  {/* // rule-policy: technical offer-tuition-back 2026-12-17 owner (OFFER-TUITION-BACK): a tuition awaiting the CEO blocks Send; display only, no configurable value. */}
-                  {awaitingCeo ? <p className="mt-1 text-xs text-amber-900" data-testid="offer-tuition-waiting">Awaiting CEO approval in Finance › Approvals: the offer can be sent once the CEO decides.</p> : null}
+                  {/* OFFER-FEES-FIXED (owner 2026-12-18, replaces OFFER-TUITION-BACK): the fees are the course's own, filled like every other variable;
+                      nothing is changed here. A discount is a Scholarship on the student's payment plan once it is attached (the CEO approves it). */}
+                  {/* // rule-policy: technical offer-fees-fixed 2026-12-18 owner (OFFER-FEES-FIXED): display text only, no configurable value. */}
+                  <p className="mt-2 text-xs text-foreground-600" data-testid="offer-fees-note">The fees are the course's own and cannot be changed here. A discount is given later as a Scholarship on the student's payment plan.</p>
                   {feeKeys.length ? (
                     <dl className="mt-2 divide-y divide-background-200 rounded-md border border-background-200 bg-background-50 text-sm" data-testid="offer-fees">
                       {feeKeys.map((key) => {
                         const variable = byKey.get(key); const v = flat[key];
-                        // OFFER-TUITION-BACK: with a scholarship, promo code or lower manual tuition, the standard tuition and the discount come first.
-                        const scholarshipCents = Math.round(Number(String(flat["fees.scholarship_amount"]?.raw ?? "0").replace(/[^0-9.-]/g, "")) * 100) || 0;
-                        if (key === "fees.tuition" && scholarshipCents > 0) return (
-                          <div key={key} className="divide-y divide-background-200">
-                            <div className="flex items-center justify-between gap-3 px-2.5 py-1.5" data-testid="offer-fee-standard"><dt className="text-foreground-700">Standard tuition</dt><dd className="font-medium text-foreground-950">{flat["fees.standard_tuition"]?.value ?? ""}</dd></div>
-                            <div className="flex items-center justify-between gap-3 px-2.5 py-1.5" data-testid="offer-fee-scholarship"><dt className="text-foreground-700">{flat["fees.scholarship_label"]?.value ?? "Scholarship"}</dt><dd className="font-medium text-emerald-800">− {flat["fees.scholarship_amount"]?.value ?? ""}</dd></div>
-                            <div className="flex items-center justify-between gap-3 px-2.5 py-1.5" data-testid="offer-fee" data-key={key}><dt className="text-foreground-700">Tuition fee</dt><dd className="font-medium text-foreground-950">{v && !v.missing ? v.value : "not set"}</dd></div>
-                          </div>
-                        );
                         return (
                           <div key={key} className="flex items-center justify-between gap-3 px-2.5 py-1.5" data-testid="offer-fee" data-key={key}>
                             <dt className="text-foreground-700">{variable?.label ?? key}</dt>

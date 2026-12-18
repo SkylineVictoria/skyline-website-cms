@@ -111,6 +111,7 @@ function DrawerHost({ area, target }: { area: DrawerArea; target: string }) {
   const [overlayRoot, setOverlayRoot] = useState<HTMLElement | null>(null);
   return (
     <Drawer title={kind?.title(split(target).path) ?? "Record"} onClose={() => ctx.current.close()} layer="z-[110]" testId="record-drawer"
+      width={/^\/admin\/students\/[^/?]+/.test(split(target).path) ? "full" : "wide"} /* PAYMENTS-LAYOUT (owner 2026-12-18): a student's record (Payments) gets the wider drawer */
       overlay={<div ref={setOverlayRoot} data-testid="record-drawer-overlays" />}
       actions={<a href={`${__BASE_PATH__.replace(/\/$/, "")}${target}`} target="_blank" rel="noreferrer" title="Open on its own page in a new tab"
         className="grid h-9 w-9 place-items-center rounded-lg text-foreground-600 hover:bg-background-100" data-testid="record-drawer-page">

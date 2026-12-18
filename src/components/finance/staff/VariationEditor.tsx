@@ -12,7 +12,7 @@
 import { useMemo, useState } from "react";
 import { Button, Field, Select, TextArea, TextInput } from "@/pages/admin/components/ui";
 import { financeRpc } from "@/lib/financeAdmin";
-import { CHANGE_TYPES, proposeVariation, uploadPaymentEvidence, withAttachment, type ChangeType, type LibraryPlanOption, type StaffPlan } from "@/lib/studentPayments";
+import { CHANGE_TYPES, PICKABLE_CHANGE_TYPES, proposeVariation, uploadPaymentEvidence, withAttachment, type ChangeType, type LibraryPlanOption, type StaffPlan } from "@/lib/studentPayments";
 import PlanRowsEditor from "../PlanRowsEditor";
 import PlanCalcBar from "../PlanCalcBar";
 import { addDays, assessRows, daysBetween, scheduleSummary } from "../planRows";
@@ -127,7 +127,7 @@ export default function VariationEditor({ plan, templates, onCancel, onDone }: {
     <Field label="Reason for the change" required hint="Kept in the plan's history and shown to the approver."><TextArea rows={2} maxLength={1000} value={reason} onChange={(e) => setReason(e.target.value)} data-testid="payments-variation-reason" /></Field>
     {toCeo ? <div className="grid gap-2 sm:grid-cols-3" data-testid="payments-variation-ceo">
       <Field label="Type of change" required><Select value={type} onChange={(e) => setType(e.target.value as ChangeType | "")} data-testid="payments-variation-type">
-        <option value="">Choose…</option>{(Object.keys(CHANGE_TYPES) as ChangeType[]).map((k) => <option key={k} value={k}>{CHANGE_TYPES[k]}</option>)}</Select></Field>
+        <option value="">Choose…</option>{PICKABLE_CHANGE_TYPES.map((k) => <option key={k} value={k}>{CHANGE_TYPES[k]}</option>)}</Select></Field>
       <Field label="Evidence (optional)"><TextInput value={evidence} maxLength={1500} onChange={(e) => setEvidence(e.target.value)} placeholder="Letter, email or decision" /></Field>
       <Field label="Attachment (optional)"><input type="file" accept=".pdf,.png,.jpg,.jpeg,.webp,application/pdf,image/*" onChange={(e) => setFile(e.target.files?.[0] ?? null)} className="block text-sm" /></Field>
     </div> : null}

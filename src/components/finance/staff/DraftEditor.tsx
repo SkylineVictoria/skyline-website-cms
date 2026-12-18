@@ -13,7 +13,7 @@
 // (Scholarship / Waiver / More instalments / Other special case) with a reason and optional evidence.
 import { useMemo, useState } from "react";
 import { Button, ConfirmDialog, Field, Select, TextArea, TextInput } from "@/pages/admin/components/ui";
-import { activatePlan, CHANGE_TYPES, discardDraft, draftPlan, removeZeroRows, requestActivation, saveDraft, uploadPaymentEvidence, withAttachment,
+import { activatePlan, CHANGE_TYPES, PICKABLE_CHANGE_TYPES, discardDraft, draftPlan, removeZeroRows, requestActivation, saveDraft, uploadPaymentEvidence, withAttachment,
   type ChangeType, type LibraryPlanOption, type StaffPlan } from "@/lib/studentPayments";
 import PlanRowsEditor from "../PlanRowsEditor";
 import PlanCalcBar from "../PlanCalcBar";
@@ -37,7 +37,8 @@ export default function DraftEditor({ plan, templates, can, onChanged, awaitingC
   const editable = can.editDraft;
   const dirty = JSON.stringify(toInput(rows, true)) !== JSON.stringify(toInput(initial, true)) || upfront !== plan.upfrontChoice;
   const loo = plan.checks?.looTuitionCents ?? null;
-  const checks = { courseStart: plan.courseStartDate, startCheck: "changed" as const, waive: true };
+  // NO-WAIVER (owner 2026-12-18): no Waive on a draft plan; a reduction is a Scholarship after the plan is attached.
+  const checks = { courseStart: plan.courseStartDate, startCheck: "changed" as const };
   const a = assessRows(rows, loo, { ...checks, differenceBlocks: true });
   const coe = plan.enrolmentType === "CoE";
   const edit = (next: Row[]) => { setRows(next); calc.markCustom(); };
@@ -86,7 +87,7 @@ export default function DraftEditor({ plan, templates, can, onChanged, awaitingC
       Made at induction from the Letter of Offer's plan. Nothing has been sent to the student yet: check it, change it if needed, then Confirm plan sends them one email with the plan.</p> : null}
     <PlanCalcBar {...calc.bar} readOnly={!editable || Boolean(busy)} summary={scheduleSummary(rows)}
       calculatedCount={rows.filter((r) => !r.excluded).length} />
-    <PlanRowsEditor rows={rows} onChange={edit} totalCents={loo} totalLabel="Tuition (Letter of Offer)" checks={checks} differenceBlocks issue="edit" waive
+    <PlanRowsEditor rows={rows} onChange={edit} totalCents={loo} totalLabel="Tuition (Letter of Offer)" checks={checks} differenceBlocks issue="edit"
       readOnly={!editable || Boolean(busy)} newRow={(last) => blankRow(last?.dueDate ? nextMonth(last.dueDate) : plan.courseStartDate ?? today())} testId="payments-row-editor" />
     {coe ? <label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={upfront} disabled={!editable} onChange={(e) => setUpfront(e.target.checked)} />
       Student chose to pay more than 50% of tuition before the course starts (ESOS, CoE students only by their choice)</label> : null}
@@ -95,7 +96,7 @@ export default function DraftEditor({ plan, templates, can, onChanged, awaitingC
     {editable && askOpen && ceo ? <div className="grid gap-2 rounded-md border border-amber-200 bg-white p-2 sm:grid-cols-2" data-testid="payments-ask-ceo-form">
       <p className="text-sm font-semibold text-foreground-900 sm:col-span-2">For the CEO: what this change is and why</p>
       <Field label="Type of change" required><Select value={askType} onChange={(e) => setAskType(e.target.value as ChangeType | "")} data-testid="payments-ask-type">
-        <option value="">Choose…</option>{(Object.keys(CHANGE_TYPES) as ChangeType[]).map((k) => <option key={k} value={k}>{CHANGE_TYPES[k]}</option>)}</Select></Field>
+        <option value="">Choose…</option>{PICKABLE_CHANGE_TYPES.map((k) => <option key={k} value={k}>{CHANGE_TYPES[k]}</option>)}</Select></Field>
       <Field label="Reason" required hint="Shown to the CEO and kept in the plan's history."><TextInput value={askReason} maxLength={1000} onChange={(e) => setAskReason(e.target.value)} data-testid="payments-ask-reason" /></Field>
       <Field label="Evidence (optional)"><TextArea rows={2} maxLength={1500} value={askEvidence} onChange={(e) => setAskEvidence(e.target.value)} placeholder="Letter, email or decision this rests on" /></Field>
       <Field label="Attachment (optional)"><input type="file" accept=".pdf,.png,.jpg,.jpeg,.webp,application/pdf,image/*" onChange={(e) => setAskFile(e.target.files?.[0] ?? null)} className="block text-sm" /></Field>

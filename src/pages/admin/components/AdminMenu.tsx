@@ -113,8 +113,14 @@ function groupedModules(configured: Entry[], counts: Counts | null = null): Entr
     // rule-policy: technical menu-editor 2026-12-04 owner (MENU-EDITOR): Students after Courses, with the pending enrolments badge; no configurable value.
     lmsGroups.splice(at < 0 ? lmsGroups.length : at + 1, 0, counts?.pendingEnrolments ? { ...students, badge: counts.pendingEnrolments } : students);
   }
-  // INDUCTION-DRAWER (owner 2026-12-15): the Inductions page is retired (Students › Induction opens a drawer): its menu item is left out.
-  take("/admin/inductions");
+  // INDUCTION-DRAWER (owner 2026-12-15): Students › Induction opens a drawer. INDUCTIONS-PAGE (owner 2026-12-18): the menu item (same access)
+  // is LMS › Inductions, after Students, opening the sessions list.
+  // rule-policy: technical inductions-page 2026-12-18 owner (INDUCTIONS-PAGE): Inductions placed in the LMS group after Students; no configurable value.
+  const inductions = take("/admin/inductions");
+  if (inductions && lmsGroups.length) {
+    const at = lmsGroups.findIndex((entry) => entry.route === "/admin/students");
+    lmsGroups.splice(at < 0 ? lmsGroups.length : at + 1, 0, { ...inductions, label: "Inductions", icon: "ri-user-follow-line", route: "/admin/lms/inductions" });
+  }
   const websiteNode = configured.find((item) => item.id === "website");
   const groups = OFFICE_LAYOUT.flatMap(({ id, label, icon, items, divider }): Entry[] => {
     const children = items.flatMap((slot): Entry[] => {

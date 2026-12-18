@@ -38,7 +38,7 @@ export default function StudentPanel({ id, name, prev, next, onPick, onClose }: 
   return <div className="fixed inset-0 z-40" data-testid="student-panel-layer">
     <div aria-hidden="true" onClick={onClose} className={`absolute inset-0 bg-foreground-900/30 transition-opacity duration-200 ${shown ? "opacity-100" : "opacity-0"}`} />
     <section role="dialog" aria-modal="true" aria-label={name ? `Student: ${name}` : "Student"} data-student-panel data-testid="student-panel"
-      className={`absolute inset-y-0 right-0 flex w-full max-w-[min(1180px,100vw)] flex-col bg-background-50 shadow-2xl transition-transform duration-300 ease-out motion-reduce:transition-none sm:w-[92vw] ${shown ? "translate-x-0" : "translate-x-full"}`}>
+      className={`absolute inset-y-0 right-0 flex w-full max-w-[min(1360px,100vw)] flex-col bg-background-50 shadow-2xl transition-transform duration-300 ease-out motion-reduce:transition-none sm:w-[94vw] ${shown ? "translate-x-0" : "translate-x-full"}`}>
       <header className="flex flex-none items-center gap-2 border-b border-background-200 bg-white px-3 py-2 sm:px-4">
         <span className="min-w-0 flex-1 truncate text-sm font-semibold text-foreground-800">{name || "Student"}</span>
         <button type="button" disabled={!prev} onClick={() => prev && onPick(prev.id)} title={prev ? `Previous: ${prev.name}` : "First in the list"}

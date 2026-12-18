@@ -231,7 +231,7 @@ export default function InductionDrawer() {
 }
 
 /** A time in 12-hour form (hour, minutes in 5s, AM / PM); the value stays HH:MM (24-hour) as before. */
-function TimePicker12({ id, label, value, onChange }: { id: string; label: string; value: string; onChange: (hhmm: string) => void }) {
+export function TimePicker12({ id, label, value, onChange }: { id: string; label: string; value: string; onChange: (hhmm: string) => void }) {
   const t = hhmmTo12(value);
   const minutes = [...new Set([...Array.from({ length: 12 }, (_, i) => i * 5), t.minute])].sort((a, b) => a - b);
   const SELECT = "rounded-md border border-background-300 bg-white px-2 py-1.5 text-sm tabular-nums";

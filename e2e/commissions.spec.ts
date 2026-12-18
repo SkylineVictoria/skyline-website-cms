@@ -326,6 +326,22 @@ test("student record: the Commission tab shows the agency, the Standard 4 decisi
   await expect(page.getByTestId("enrolment-commission")).toContainText(/\$345\.00/);
 });
 
+// PAYMENTS-LAYOUT (owner 2026-12-18): a student's Payments (wider drawer): Non-tuition fees, Tuition fees (payment plan), Other fees, then the
+// records; the plan's instalments with their status badges
+test("PAYMENTS-LAYOUT: the Payments tab shows Non-tuition fees, Tuition fees (payment plan), then Other fees", async ({ page }) => {
+  await signIn(page, seed.ceoEmail);
+  await expect(page).toHaveURL(/\/admin/);
+  const student = sql(`select student_id from public.intake_enrolments where id = '${seed.enrolment}'`);
+  await page.goto(`/admin/students/${student}?tab=fees`);
+  const card = page.getByTestId("student-payments");
+  await expect(card.locator('[data-testid^="payments-section-"]')).toHaveCount(3, { timeout: 30_000 });
+  expect(await card.locator('[data-testid^="payments-section-"]').evaluateAll((els) => els.map((e) => e.getAttribute("data-testid")))).toEqual([
+    "payments-section-non-tuition", "payments-section-tuition", "payments-section-other"]);
+  await expect(card.getByTestId("payments-section-tuition").getByTestId("payments-instalments")).toBeVisible();
+  await expect(card.getByTestId("payments-records")).toBeVisible();
+  await shot(page, "payments-layout");
+});
+
 // COMMISSION-IN-PLANS (owner 2026-12-11): the library plan's switch, each instalment's switch on Fees & payments, the change with its reason,
 // and the plan's and the agency's history
 test("payment plans: the library plan shows Commission eligible; the CEO turns an instalment off with a reason; both histories show it", async ({ page }) => {

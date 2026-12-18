@@ -5,6 +5,7 @@
 import { ddmmyyyy, money } from "@/lib/portalPayments";
 import { SECTION_SHORT, type FeeDue, type FeeSummary } from "@/lib/feeSummary";
 
+const ORDER = ["non_tuition", "tuition", "other"];
 const payBtn = "rounded-md bg-primary-600 px-3 py-1 text-xs font-semibold text-white hover:bg-primary-700 disabled:opacity-60";
 
 export default function FeeSummaryCard({ summary, onPay, busy = null, testId = "fee-summary" }: {
@@ -19,7 +20,7 @@ export default function FeeSummaryCard({ summary, onPay, busy = null, testId = "
       <span className="text-xs text-foreground-600">As of {ddmmyyyy(summary.today)}</span>
     </div>
     <div className="mt-3 grid gap-3 sm:grid-cols-3">
-      {summary.sections.map((s) => <div key={s.key} className="rounded-lg border border-background-200 bg-background-50 p-3" data-testid={`${testId}-${s.key}`}>
+      {/* PAYMENTS-LAYOUT (owner 2026-12-18): non-tuition, tuition, then other fees */}{[...summary.sections].sort((x, y) => ORDER.indexOf(x.key) - ORDER.indexOf(y.key)).map((s) => <div key={s.key} className="rounded-lg border border-background-200 bg-background-50 p-3" data-testid={`${testId}-${s.key}`}>
         <p className="mb-1 font-semibold text-foreground-900">{SECTION_SHORT[s.key] ?? s.label}</p>
         {line("Invoiced", s.invoicedCents)}
         {line("Paid", s.paidCents)}

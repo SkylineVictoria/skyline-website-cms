@@ -5,7 +5,7 @@
 // once, the RTO Manager's waits for the CEO; greyed out while another change to the plan waits for the CEO.
 import type { StaffInstalment, StaffPlan } from "@/lib/studentPayments";
 import { Badge } from "@/pages/admin/components/ui";
-import { INSTALMENT, day, linkButton, money } from "./format";
+import { INSTALMENT, day, linkButton, money, when } from "./format";
 import { overdueLabel } from "@/lib/studentPaymentsRules";
 
 export default function InstalmentTable({ plan, busy, canRemind, canNote, onPdf, onEmail, onRemind, onNote, onCommission }: {
@@ -56,9 +56,11 @@ export default function InstalmentTable({ plan, busy, canRemind, canNote, onPdf,
       {canNote ? <button type="button" className={linkButton} onClick={() => onNote(i)} data-testid="payments-note-instalment">{i.accountantNote ? "Edit note" : "Add note"}</button> : null}
     </td>
   </tr>;
-  const note = (i: StaffInstalment) => i.accountantNote ? <tr key={`${i.id}-note`}><td />
-    <td colSpan={showCommission ? 9 : 8} className="pb-1.5 pr-2"><p className="rounded-md border border-amber-200 bg-amber-50 px-2 py-1 text-xs text-amber-950">
-      <span className="mr-1 rounded bg-amber-200 px-1 font-semibold uppercase tracking-wide">Staff only</span>{i.accountantNote}{i.accountantNoteBy ? <span className="text-amber-800"> · {i.accountantNoteBy}</span> : null}</p></td></tr> : null;
+  // PAYMENTS-LAYOUT (owner 2026-12-18): a note is a small muted line under its row (icon, text, author), staff only; the full text on hover.
+  const note = (i: StaffInstalment) => i.accountantNote ? <tr key={`${i.id}-note`} data-testid="payments-instalment-note"><td />
+    <td colSpan={showCommission ? 9 : 8} className="pb-1.5 pr-2"><p className="flex min-w-0 items-center gap-1.5 text-xs text-foreground-500" title={`Staff only note: ${i.accountantNote}`}>
+      <i className="ri-sticky-note-line text-foreground-400" aria-hidden="true" /><span className="sr-only">Staff only note:</span>
+      <span className="truncate">{i.accountantNote}</span>{i.accountantNoteAt || i.accountantNoteBy ? <span className="shrink-0">· {[i.accountantNoteAt ? when(i.accountantNoteAt) : "", i.accountantNoteBy ?? ""].filter(Boolean).join(", ")}</span> : null}</p></td></tr> : null;
   const body = (list: StaffInstalment[]) => list.flatMap((i) => [line(i), note(i)]);
   if (!rows.length) return <p className="rounded-lg border border-dashed border-background-300 p-4 text-center text-sm text-foreground-600">No instalments.</p>;
   return <div className="overflow-x-auto"><table className="w-full text-sm" data-testid="payments-instalments">

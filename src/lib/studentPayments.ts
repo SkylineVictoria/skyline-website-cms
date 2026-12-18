@@ -56,6 +56,9 @@ export interface LooTuition {
 /** PLAN-CEO-CHANGES (owner 2026-12-18): what kind of change the CEO approves. */
 export type ChangeType = "scholarship" | "waiver" | "more_instalments" | "other";
 export const CHANGE_TYPES: Record<ChangeType, string> = { scholarship: "Scholarship", waiver: "Waiver", more_instalments: "More instalments", other: "Other special case" };
+/** NO-WAIVER (owner 2026-12-18): the types staff can ask for; Waiver stays only as a label on old records (a reduction is a Scholarship after the plan is attached). */
+// rule-policy: technical no-waiver 2026-12-18 owner (NO-WAIVER): Waiver is no longer asked for; old waiver records keep their label; no configurable value.
+export const PICKABLE_CHANGE_TYPES: ChangeType[] = ["scholarship", "more_instalments", "other"];
 export interface PlanChecks {
   templateTotalCents: number | null; looTuitionCents: number | null; looSource: string | null; revisedTotalCents: number; differenceCents: number;
   instalments: number; errors: string[]; warnings: string[];
@@ -73,7 +76,7 @@ export interface StaffInstalment {
   id: string; n: number; seq: number; kind: "tuition" | "charge"; label: string | null; amountCents: number; dueDate: string; issueDate: string | null; payBy: string;
   stage: string; status: string; paidCents: number; creditedCents: number; balanceCents: number; invoiceId: string | null; invoiceNumber: string | null;
   invoiceTotalCents: number | null; issuedEarly: boolean; excluded: boolean; excludeReason: string | null; excludedBy: string | null;
-  accountantNote: string | null; accountantNoteBy: string | null; createdBy: string | null; updatedBy: string | null; locked: boolean; partPaid: boolean; canPayEarly: boolean;
+  accountantNote: string | null; accountantNoteBy: string | null; accountantNoteAt?: string | null; createdBy: string | null; updatedBy: string | null; locked: boolean; partPaid: boolean; canPayEarly: boolean;
 }
 export interface StaffPayment {
   id: string; paidAt: string | null; amountCents: number; refundedCents: number; refundedAt: string | null; netCents: number; status: string; method: string | null;

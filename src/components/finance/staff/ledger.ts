@@ -34,6 +34,13 @@ export function invoiceKind(i: LedgerInvoice): string {
   if (initial) return "Initial fees (non-tuition)";
   return types.length && types.every((t) => t === "tuition") ? "Tuition" : "Non-tuition";
 }
+/** PAYMENTS-LAYOUT (owner 2026-12-18): the fee section an invoice belongs to on the Payments tab (non-tuition, tuition, other). */
+export function invoiceSection(i: LedgerInvoice): "tuition" | "non_tuition" | "other" {
+  if (i.kind === "tuition" || i.kind === "non_tuition") return i.kind;
+  if (i.kind) return "other";
+  const k = invoiceKind(i);
+  return k === "Tuition" ? "tuition" : k === "Late fee" ? "other" : "non_tuition";
+}
 export function invoiceStatus(i: LedgerInvoice, todayIso: string): string {
   if (i.isVoid) return "void";
   if (i.totalCents > 0 && i.balanceCents === 0) return i.creditedCents >= i.totalCents ? "credited" : "paid";

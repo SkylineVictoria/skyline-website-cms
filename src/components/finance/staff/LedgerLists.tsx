@@ -47,9 +47,9 @@ export function PaymentsList({ payments }: { payments: StaffPayment[] }) {
   </Section>;
 }
 
-export function InvoicesList({ invoices, canEmail, onEmail }: { invoices: LedgerInvoice[]; canEmail: boolean; onEmail: (invoice: LedgerInvoice) => void }) {
+export function InvoicesList({ invoices, canEmail, onEmail, open = false }: { invoices: LedgerInvoice[]; canEmail: boolean; onEmail: (invoice: LedgerInvoice) => void; open?: boolean }) {
   const d = useDoc(); const now = today();
-  return <Section title="Invoices" count={invoices.length} testId="payments-invoices">
+  return <Section title="Invoices" count={invoices.length} open={open} testId="payments-invoices">
     <ul className="space-y-2">{invoices.map((i) => { const status = invoiceStatus(i, now); return <li key={i.id} className={`rounded-md border border-background-200 p-2 ${i.isVoid ? "opacity-60" : ""}`}>
       <div className="flex flex-wrap items-baseline justify-between gap-2">
         <span><span className="font-mono text-xs">{i.number ?? "—"}</span> · {invoiceKind(i)}{i.description ? ` · ${i.description}` : ""} · issued {day(i.date)} · due {day(i.dueDate)}
@@ -84,8 +84,8 @@ export function CreditNotesList({ notes, studentId }: { notes: PlanCreditNote[];
   </Section>;
 }
 
-export function FeesList({ charges, can, onAsk, onDecided }: { charges: FeeCharge[]; can: Can; onAsk: (fee: FeeCharge, mode: "waive" | "reverse") => void; onDecided: () => void }) {
-  return <Section title="Conditional fees" count={charges.length} open={charges.some((c) => c.status === "pending" || c.waiverPending)} testId="payments-fees">
+export function FeesList({ charges, can, onAsk, onDecided, open = false }: { open?: boolean; charges: FeeCharge[]; can: Can; onAsk: (fee: FeeCharge, mode: "waive" | "reverse") => void; onDecided: () => void }) {
+  return <Section title="Conditional fees" count={charges.length} open={open || charges.some((c) => c.status === "pending" || c.waiverPending)} testId="payments-fees">
     <ul className="divide-y divide-background-100">{charges.map((f) => <li key={f.id} className="py-1.5">
       <div className="flex flex-wrap items-baseline justify-between gap-2">
         <span>{f.name} · <strong>{money(f.amountCents)}</strong>{f.gstCents ? ` (GST ${money(f.gstCents)})` : ""} · due {day(f.dueDate)}{f.invoiceNumber ? ` · ${f.invoiceNumber}` : ""}

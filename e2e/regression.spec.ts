@@ -2,7 +2,7 @@ import { expect, test } from "@playwright/test";
 import { readFileSync } from "node:fs";
 import { zipSync } from "fflate";
 import { E2E_API_URL, E2E_ANON_KEY, E2E_MAIL_URL, E2E_PORT, E2E_SERVICE_KEY } from "./env";
-import { PASSWORD, PDF, inDays, createAdmin, createAuthUser, createStudentLogin, domSnapshot, hrMails, latestLink, linkToken, markStudentDocumentRead, offerPdf, pdfFor, person, resetRateLimits, shot, signInThroughTheForm, signOutEverywhere, signedInClient, sql, choose, selectOf } from "./support";
+import { PASSWORD, PDF, createAdmin, createAuthUser, createStudentLogin, domSnapshot, hrMails, latestLink, linkToken, markStudentDocumentRead, offerPdf, pdfFor, person, resetRateLimits, shot, signInThroughTheForm, signOutEverywhere, signedInClient, sql, choose, selectOf } from "./support";
 import { courses } from "../src/data/courses";
 
 // Existing flows must behave exactly as before: student registration, agent registration, and the admin staff invitation.
@@ -1658,6 +1658,42 @@ test("Students › Induction: capsule for Awaiting induction (listed first), dra
   await expect(page).toHaveURL(/\/admin\/students\?drawer=\/admin\/inductions/);
   await expect(page.getByTestId("induction-drawer")).toBeVisible();
   await expect(page.locator('nav a[href$="/admin/inductions"]')).toHaveCount(0);
+
+  // INDUCTIONS-PAGE (owner 2026-12-18): LMS › Inductions lists the session (12-hour times, status, students, created by); it opens in a drawer
+  // with its students; the student's induction date is corrected there (a new stored copy of the form); an Admin moves the session (logged)
+  await expect(page.locator('nav a[href$="/admin/lms/inductions"]')).toHaveCount(1);
+  await page.goto("/admin/lms/inductions");
+  const srow = page.getByTestId("inductions-row").filter({ hasText: autoName });
+  await expect(srow).toHaveAttribute("data-status", "finished");
+  await expect(srow).toContainText(/\d{1,2}:\d{2} (AM|PM) – \d{1,2}:\d{2} (AM|PM)/);
+  await shot(page, "inductions-page");
+  await srow.click();
+  await expect(page).toHaveURL(new RegExp(`/admin/lms/inductions\\?open=${session}`));
+  const sd = page.getByTestId("induction-session-drawer");
+  const stu = sd.getByTestId("induction-session-student").filter({ hasText: name });
+  await expect(stu).toHaveAttribute("data-status", "confirmed");
+  await expect(stu.getByTestId("induction-session-form")).toBeVisible();
+  await stu.getByTestId("induction-session-dates").click();
+  const signedOn = stu.getByTestId("induction-date-signed_on");
+  await signedOn.getByTestId("induction-date-edit").click();
+  const yesterday = sql(`select (public.course_intake_today() - 1)::text`);
+  await signedOn.getByTestId("induction-date-input").fill(yesterday);
+  await signedOn.getByTestId("induction-date-reason").fill("E2E signed the day before");
+  await signedOn.getByTestId("induction-date-save").click();
+  await expect(stu.getByTestId("induction-dates-log")).toContainText("E2E signed the day before", { timeout: 60_000 });
+  expect(sql(`select s.signed_on::text || '|' || s.revision || '|' || (select count(*) from public.intake_enrolment_documents d join public.intake_enrolments e on e.id = d.enrolment_id
+    where e.application_id = s.application_id and d.kind = 'induction' and d.file_name like '%-r' || s.revision || '.pdf') from public.application_induction_submissions s where s.application_id = '${id}'`),
+    "the new date, the next revision and its re-made stored copy of the form").toBe(`${yesterday}|2|1`);
+  await shot(page, "inductions-student-date-edited");
+  await sd.getByTestId("induction-session-edit").click();
+  await sd.getByTestId("session-edit-day").fill(yesterday);
+  await expect(sd.getByTestId("session-edit-save")).toBeDisabled();
+  await expect(sd.getByTestId("session-edit-missing")).toContainText("reason");
+  await sd.getByTestId("session-edit-reason").fill("E2E held the day before");
+  await sd.getByTestId("session-edit-save").click();
+  await expect(sd.getByTestId("induction-session-changes")).toContainText("E2E held the day before");
+  expect(sql(`select (starts_at at time zone 'Australia/Melbourne')::date::text from public.induction_sessions where id = '${session}'`)).toBe(yesterday);
+  await shot(page, "inductions-session-moved");
 });
 
 // MESSAGE-OVER-DRAWER (owner 2026-12-16): Message on the student drawer opens Messages as a drawer stacked on top; the student stays in the
@@ -2508,7 +2544,7 @@ test("offer signing: the SLIT letter is emailed to the student with a personal l
 // OFFER-TUITION-BACK (owner 2026-12-17): the tuition is chosen again on Issue offer letter. The agency's scholarship is pre-filled; the
 // drawer's fees and the letter show the standard tuition, the scholarship (minus its amount) and the lower tuition; the signed copy keeps
 // them (the plan follows the signed offer's tuition: student_payments.sql). A manual tuition waits for the CEO and Send stays blocked.
-test("OFFER-TUITION-BACK: agency scholarship pre-filled → drawer and letter show standard tuition, scholarship and the lower tuition → signed; manual tuition blocks Send until the CEO approves", async ({ page, browser }) => {
+test("OFFER-FEES-FIXED: the offer letter shows the course fees as set on the course, even when the agency has a scholarship; nothing about the fees can be changed when issuing", async ({ page }) => {
   test.setTimeout(300_000);
   activateNotifications();
   const admin = await createAdmin("loo-tuition");
@@ -2545,86 +2581,18 @@ test("OFFER-TUITION-BACK: agency scholarship pre-filled → drawer and letter sh
 
   // 1. The agency's scholarship is pre-filled; the fees list the standard tuition, the scholarship and the lower tuition.
   await openIssueOffer(page, withAward);
-  let drawer = page.getByTestId("offer-letter-drawer");
-  await expect(drawer.getByTestId("offer-template-locked")).toContainText(`E2E LOO tuition ${tag}`);
-  await expect(drawer.getByTestId("offer-tuition-course")).toHaveAttribute("data-choice", "agency", { timeout: 30_000 });
-  await expect(drawer.getByTestId("offer-tuition-final")).toContainText("12,500.00");
-  await expect(drawer.getByTestId("offer-fee-standard")).toContainText("14,000.00");
-  await expect(drawer.getByTestId("offer-fee-scholarship")).toContainText("ZZ Agency award");
-  await expect(drawer.getByTestId("offer-fee-scholarship")).toContainText("1,500.00");
-  await expect(drawer.locator('[data-testid=offer-fee][data-key="fees.tuition"]')).toContainText("12,500.00");
-  await expect(drawer.getByTestId("offer-fees-readonly")).toHaveCount(0);
-  await expect(drawer.getByTestId("offer-letter-preview")).toHaveAttribute("data-pages", /^[1-9][0-9]?$/, { timeout: 30_000 });
-  await drawer.getByTestId("offer-orientation").fill(orientationDay());
-  await expect(drawer.getByTestId("offer-letter-preview")).toHaveAttribute("data-missing", "", { timeout: 30_000 });
-  if (await drawer.getByLabel(/Note to issue anyway/).count()) await drawer.getByLabel(/Note to issue anyway/).fill("Checked with the student");
-  await shot(page, "offer-tuition-back-agency");
-  await drawer.getByTestId("send-offer-letter").click();
-  await expect.poll(() => sql(`select status from public.enrollment_applications where id = '${withAward}'`)).toBe("offer_issued");
-  const letter = (await pdfPages(letterBytes(withAward))).join(" ");
-  expect(letter, "the letter shows the standard tuition").toMatch(/Standard Tuition Fee:\s*AUD\$14,000\.00/);
-  expect(letter, "the scholarship line").toMatch(/ZZ Agency award:\s*–\s*AUD\$1,500\.00/);
-  expect(letter, "the lower tuition").toMatch(/Tuition Fee:\s*AUD\$12,500\.00/);
-
-  // 2. Signed by the student: the signed copy keeps the lower tuition.
-  const student = `tia.${tag}@example.test`;
-  await sendOfferEmails(withAward, student);
-  const token = linkToken((await offerMails(student)).at(-1)!.text);
-  const visitor = await (await browser.newContext()).newPage();
-  await visitor.goto(`/sign#t=${token}`);
-  await visitor.getByTestId("consent").check();
-  await visitor.getByTestId("sign-submit").click();
-  await expect(visitor.getByTestId("offer-signed")).toBeVisible({ timeout: 60_000 });
-  await visitor.close();
-  await expect.poll(() => sql(`select status from public.enrollment_applications where id = '${withAward}'`)).toBe("offer_accepted");
-  expect((await pdfPages(letterBytes(withAward, "signed_content"))).join(" ")).toMatch(/Tuition Fee:\s*AUD\$12,500\.00/);
-
-  // 3. A manual tuition waits for the CEO: Send is blocked; the CEO approves and Send opens.
-  await page.keyboard.press("Escape");
-  await openIssueOffer(page, manual);
-  drawer = page.getByTestId("offer-letter-drawer");
-  await expect(drawer.getByTestId("offer-tuition-course")).toHaveAttribute("data-choice", "agency", { timeout: 30_000 });
-  await drawer.getByTestId("offer-tuition-change").click();
-  await drawer.getByTestId("offer-tuition-choice-override").click();
-  await drawer.getByTestId("offer-tuition-amount").fill("13000");
-  await drawer.getByTestId("offer-tuition-reason").fill("ZZ e2e manual tuition");
-  await drawer.getByTestId("offer-tuition-save").click();
-  await expect(drawer.getByTestId("offer-tuition-awaiting")).toContainText("Awaiting CEO approval");
-  await expect(drawer.getByTestId("offer-tuition-waiting")).toBeVisible();
-  await drawer.getByTestId("offer-orientation").fill(orientationDay());
-  await expect(drawer.getByTestId("send-offer-letter")).toHaveText("Send (tuition awaiting CEO approval)");
-  await expect(drawer.getByTestId("send-offer-letter")).toBeDisabled();
-  await shot(page, "offer-tuition-back-awaiting");
-  await drawer.getByTestId("offer-tuition-approve").click();
-  await expect(drawer.getByTestId("offer-tuition-awaiting")).toHaveCount(0, { timeout: 30_000 });
-  await expect(drawer.getByTestId("offer-tuition-final")).toContainText("13,000.00");
-  await expect(drawer.locator('[data-testid=offer-fee][data-key="fees.tuition"]')).toContainText("13,000.00");
-  await expect(drawer.getByTestId("send-offer-letter")).toHaveText("Send offer letter", { timeout: 30_000 });
-});
-
-// OFFER-TUITION-SLUG (owner 2026-12-17): an application course stored by the course's slug never shows $0 tuition: "Course not found"
-// and Send stays blocked.
-test("OFFER-TUITION-SLUG: a course stored by slug shows Course not found in the tuition panel and Send stays blocked", async ({ page }) => {
-  const admin = await createAdmin("loo-slug");
-  seedSlitLetter();
-  const agency = wfAgency("loo slug");
-  const tag = person("loo-slug").local.slice(-6);
-  const course = `s-${tag}`, slug = `msf${tag}-certificate-iii-slug`;
-  sql(`insert into public.cms_courses(id, slug, code, name, status, tga_field_of_education_code, tga_anzsco_code, tga_qualification_level) values ('${course}', '${slug}', 'MSF${tag}', 'MSF${tag} Certificate III', 'Published', '0399', '332211', 'Certificate III')`);
-  staffCourse(course);
-  const id = wfApplication(agency, "submitted", `Sly ${tag}`, { student_email: `sly.${tag}@example.test`, data: JSON.stringify({ values: { first_name: "Sly", last_name: "Slug", ...SLIT_STUDENT } }) });
-  // APP-COURSE-CHECK: a course stored by slug before the check (old rows are kept as they are).
-  sql(`begin; alter table public.enrollment_application_courses disable trigger portal_course_exists; select set_config('portal.draft_command', '${id}', true); insert into public.enrollment_application_courses(application_id, course_id, course_code, course_title) values ('${id}', '${slug}', 'MSF${tag}', 'MSF${tag} Certificate III'); alter table public.enrollment_application_courses enable trigger portal_course_exists; commit;`);
-  completeCourseSetup(id, course);
-  await signInThroughTheForm(page, admin.email);
-  await expect(page).toHaveURL(/\/admin/);
-  await openIssueOffer(page, id);
   const drawer = page.getByTestId("offer-letter-drawer");
-  await expect(drawer.getByTestId("offer-tuition-course-missing")).toHaveText("Course not found: check the application's course", { timeout: 30_000 });
-  await expect(drawer.getByTestId("offer-tuition-course")).toHaveCount(0);
-  await expect(drawer.getByTestId("offer-tuition")).not.toContainText("$0.00");
-  await expect(drawer.getByTestId("send-offer-letter")).toHaveText("Send (course not found)");
-  await expect(drawer.getByTestId("send-offer-letter")).toBeDisabled();
+  await expect(drawer.getByTestId("offer-template-locked")).toContainText(`E2E LOO tuition ${tag}`);
+  await expect(drawer.locator('[data-testid=offer-fee][data-key="fees.tuition"]')).toContainText("14,000.00", { timeout: 30_000 });
+  await expect(drawer.getByTestId("offer-fees-note")).toBeVisible();
+  await expect(drawer.getByRole("button", { name: /Change tuition|Edit fees/ })).toHaveCount(0);
+  await expect(drawer.locator('[data-testid^=offer-tuition], [data-testid=offer-fee-scholarship], [data-testid=offer-fee-discount]')).toHaveCount(0);
+  await expect(drawer.getByTestId("offer-letter-preview")).toHaveAttribute("data-pages", /^[1-9][0-9]?$/, { timeout: 30_000 });
+  await shot(page, "offer-fees-fixed");
+  // The database no longer lets the app set a per-offer tuition.
+  const client = await signedInClient(admin.email);
+  expect((await client.rpc("offer_tuition_set", { p_application: withAward, p_course: course, p_data: { choice: "override", overrideCents: 1000000, reason: "x" } })).error).not.toBeNull();
+  void manual;
 });
 
 // APPLICATION-DATES (owner 2026-12-16): the signed application above. The Dates section (collapsed) lists the dates; an Admin corrects the

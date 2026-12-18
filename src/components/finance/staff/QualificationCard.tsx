@@ -17,7 +17,7 @@ import { PlanChecksPanel, PlanMoney, PlanSummaryCards } from "./PlanTotals";
 import { CreditNotesList, FeesList, InvoicesList, PaymentsList, RefundsList, Transactions } from "./LedgerLists";
 import { BankTransferModal, ChargeModal, CommissionModal, FeeDecisionModal, HoldModal, NoteModal, RaiseFeeModal, RecordPaymentModal, RefundModal } from "./Dialogs";
 import { PLAN, day, errorText, methodName, money, when, type Can } from "./format";
-import { ledgerInvoices } from "./ledger";
+import { invoiceSection, ledgerInvoices } from "./ledger";
 import ScholarshipForm from "./ScholarshipForm";
 import CommissionHoldNotice from "./CommissionHoldNotice";
 import { RefundAction } from "./RefundAction";
@@ -54,6 +54,8 @@ export default function QualificationCard({ q, studentId, can, feeTypes, invoice
   const pendingCeo = pending?.status === "pending" && pending.needsApproval ? pending : null;
   // With a plan: the plan's own invoices of this Qualification (with their kind); without one, the student's invoices of the same course.
   const ledger = ledgerInvoices(plan?.invoices, invoices, q.courseId);
+  const nonTuition = ledger.filter((i) => invoiceSection(i) === "non_tuition");
+  const otherInvoices = ledger.filter((i) => invoiceSection(i) === "other");
   const draftKey = plan ?`${plan.id}:${plan.upfrontChoice}:${plan.instalments.map((i) => `${i.id}/${i.amountCents}/${i.dueDate}/${i.issueDate}/${i.excluded}`).join(",")}` : "";
 
   return <Card className="space-y-4 p-4" data-testid="payment-plan-card">
@@ -92,10 +94,16 @@ export default function QualificationCard({ q, studentId, can, feeTypes, invoice
     </div> : null}
     {error ? <p role="alert" className="rounded-md border border-red-200 p-2 text-sm text-red-700">{error}</p> : null}
 
+    {/* PAYMENTS-LAYOUT (owner 2026-12-18): Non-tuition fees, then Tuition fees (payment plan), then Other fees; the records after them. */}
+    <FeeBlock title="Non-tuition fees" hint="Application / Enrolment fee and Material fee: paid with the offer letter, never taken off the tuition." testId="payments-section-non-tuition">
+      {nonTuition.length ? <InvoicesList invoices={nonTuition} canEmail={can.remind} open onEmail={(i) => void act(`inv-${i.id}`, () => emailStudentInvoice(i.id), `Invoice ${i.number ?? ""} emailed to the student.`)} />
+        : <p className="text-sm text-foreground-500">No non-tuition invoice for this Qualification yet.</p>}
+    </FeeBlock>
+
+    <FeeBlock title="Tuition fees (payment plan)" testId="payments-section-tuition">
     <div className="rounded-lg border border-background-200 bg-background-100/60 p-3 text-sm" data-testid="payments-loo">
       <p><span className="font-semibold">Agreed Letter of Offer tuition: {loo?.cents != null ? money(loo.cents) : "—"}</span>
         <span className="text-foreground-600">{loo?.source ? ` · ${loo.source}` : ""}{loo?.acceptedAt ? ` · accepted ${day(loo.acceptedAt)}` : ""}{loo?.discountPercent ? ` · ${loo.discountPercent}% discount` : ""}</span></p>
-      <p className="text-xs text-foreground-600">The initial fees (Application / Enrolment fee and Material fee) are separate non-tuition fees paid with the offer letter; they are never taken off the tuition.</p>
       {!plan && loo?.problems.length ? <ul className="mt-1 list-disc pl-5 text-xs text-red-800">{loo.problems.map((p) => <li key={p}>{p}</li>)}</ul> : null}
       {!plan && loo?.warnings.length ? <ul className="mt-1 list-disc pl-5 text-xs text-amber-900">{loo.warnings.map((p) => <li key={p}>{p}</li>)}</ul> : null}
     </div>
@@ -138,12 +146,19 @@ export default function QualificationCard({ q, studentId, can, feeTypes, invoice
     </div> : null}
 
     {plan?.overdue ? <OverduePanel overdue={plan.overdue} can={can} onChanged={done} /> : null}
+    </FeeBlock>
 
-    <div className="space-y-2">
+    <FeeBlock title="Other fees" hint="Library and custom fees, late fees and reassessment fees." testId="payments-section-other">
+      {plan && plan.charges.length ? <FeesList charges={plan.charges} can={can} open onAsk={(fee, mode) => setDialog({ kind: "feeDecision", fee, mode })} onDecided={() => done("Decision saved.")} /> : null}
+      {otherInvoices.length ? <InvoicesList invoices={otherInvoices} canEmail={can.remind} open onEmail={(i) => void act(`inv-${i.id}`, () => emailStudentInvoice(i.id), `Invoice ${i.number ?? ""} emailed to the student.`)} /> : null}
+      {!(plan && plan.charges.length) && !otherInvoices.length ? <p className="text-sm text-foreground-500">No other fees.</p> : null}
+    </FeeBlock>
+
+    <div className="space-y-2" data-testid="payments-records">
+      <p className="text-xs font-semibold uppercase tracking-wide text-foreground-500">Records</p>
       {plan ? <PaymentsList payments={plan.payments} /> : null}
       <InvoicesList invoices={ledger} canEmail={can.remind} onEmail={(i) => void act(`inv-${i.id}`, () => emailStudentInvoice(i.id), `Invoice ${i.number ?? ""} emailed to the student.`)} />
       {plan ? <CreditNotesList notes={plan.creditNotes} studentId={studentId} /> : null}
-      {plan ? <FeesList charges={plan.charges} can={can} onAsk={(fee, mode) => setDialog({ kind: "feeDecision", fee, mode })} onDecided={() => done("Decision saved.")} /> : null}
       <RefundsList refunds={refunds} can={can} onDecided={() => done("Decision saved.")} />
       <Transactions invoices={ledger} payments={plan?.payments ?? []} notes={plan?.creditNotes ?? []} />
       {plan ? <PlanHistory plan={plan} can={can} onDecided={() => done("Decision saved.")} /> : null}
@@ -163,4 +178,13 @@ export default function QualificationCard({ q, studentId, can, feeTypes, invoice
     {dialog?.kind === "commission" && plan ? <CommissionModal plan={plan} instalment={dialog.instalment} onClose={() => setDialog(null)} onDone={done} /> : null}
     {dialog?.kind === "feeDecision" ? <FeeDecisionModal fee={dialog.fee} mode={dialog.mode} onClose={() => setDialog(null)} onDone={done} /> : null}
   </Card>;
+}
+
+/** PAYMENTS-LAYOUT (owner 2026-12-18): one fee section of a Qualification on the Payments tab. */
+function FeeBlock({ title, hint, testId, children }: { title: string; hint?: string; testId: string; children: React.ReactNode }) {
+  return <section className="space-y-3 border-t border-background-200 pt-4" data-testid={testId}>
+    <div><h3 className="font-heading text-sm font-semibold uppercase tracking-wide text-foreground-700">{title}</h3>
+      {hint ? <p className="text-xs text-foreground-500">{hint}</p> : null}</div>
+    {children}
+  </section>;
 }

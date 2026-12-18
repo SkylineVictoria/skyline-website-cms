@@ -86,6 +86,7 @@ import AgentDetailPage from "@/pages/admin/AgentDetailPage";
 import StudentsPage from "@/pages/admin/StudentsPage";
 import InductionDrawer, { InductionsRedirect } from "@/pages/admin/inductions/InductionDrawer";
 import InductionDocumentView from "@/pages/admin/inductions/InductionDocumentView";
+import InductionsPage from "@/pages/admin/inductions/InductionsPage";
 import QualificationsRedirect from "@/pages/admin/QualificationsPage";
 import TicketsPage, { TicketDetailPage } from "@/pages/admin/TicketsPage";
 import PortalTicketsPage, { PortalTicketDetailPage } from "@/pages/agency/tickets/page";
@@ -291,6 +292,8 @@ const routes: RouteObject[] = [
           { path: "lms", element: <RequireAdmin><LmsPage /></RequireAdmin> },
           { path: "communication", element: <RequireAdmin><CommunicationHubPage /></RequireAdmin> },
           { path: "email-management", element: <RequireAdmin><EmailManagementPage /></RequireAdmin> },
+          // INDUCTIONS-PAGE (owner 2026-12-18): LMS › Inductions, the sessions list (a session opens in a drawer)
+          { path: "lms/inductions", element: <RequireAdmin><InductionsPage /></RequireAdmin> },
           { path: "lms/:area", element: <RequireAdmin><LmsPage /></RequireAdmin> },
           { path: "lms/batch/:id", element: <RequireAdmin><BatchDrawerPage /></RequireAdmin> },
           { path: "courses", element: <AdminCoursesPage /> },

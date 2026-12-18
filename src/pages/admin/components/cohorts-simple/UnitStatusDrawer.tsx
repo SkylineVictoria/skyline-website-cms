@@ -8,6 +8,11 @@
 // PRIOR-UNITS (owner 2026-12-18): Credit transfer (60), RPL granted (51) and RPL not granted (52) need a proof file (transcript, statement of
 // attainment or RPL assessment) and take a note; the file goes to the private bucket through unit-content-upload and its path onto the result.
 // rule-policy: technical prior-units 2026-12-18 owner (PRIOR-UNITS): proof upload and note; the database refuses 51 / 52 / 60 without proof; no configurable value.
+// WHERE-COMPLETED (owner 2026-12-18: "Need to ask user is it completed inside rto if yes current flow is fine if not them upload proof not
+// need for date in that case"): the drawer first asks whether the unit was completed at Skyline. Yes: the status and its activity dates as
+// before. No: Credit transfer or RPL granted only (a unit finished elsewhere is not reported as Competent), the proof file, no date boxes;
+// the activity start and end dates are the day it is recorded (as PRIOR-UNITS-PROOF-ONLY). The database checks every rule as before.
+// rule-policy: technical where-completed 2026-12-18 owner (WHERE-COMPLETED): inside the RTO keeps the dates; outside needs proof and uses the recording day; no configurable value.
 import { useEffect, useState } from "react";
 import { sendOutcomeEvidence } from "@/pages/admin/lms/unitFileUpload";
 import { ProofLink } from "@/pages/admin/components/priorUnits/PriorUnitsStep";
@@ -30,6 +35,8 @@ export default function UnitStatusDrawer({ target, initialCode, datesAsked = fal
   const { codes } = useAvetmissCodes();
   const [code, setCode] = useState(initialCode ?? target.current ?? "");
   const [needDates, setNeedDates] = useState(datesAsked);
+  const [where, setWhere] = useState<"" | "here" | "outside">(target.current === "60" || target.current === "51" ? "outside" : target.current ? "here" : "");
+  const outside = where === "outside";
   const today = melbourneToday();
   // the planned dates, never after today (an activity can't be reported ahead of time), and the end never before the start
   const capped = (d: string | null) => (d ? (d > today ? today : d) : "");
@@ -49,14 +56,15 @@ export default function UnitStatusDrawer({ target, initialCode, datesAsked = fal
     void supabase.from("locations").select("id, name").eq("is_active", true).order("sort").order("name")
       .then(({ data }) => setLocations((data ?? []) as { id: string; name: string }[]));
   }, [needLocation, locations]);
-  const asksProof = PROOF_CODES.has(code);
+  const asksProof = PROOF_CODES.has(code) || outside;
   const proofMissing = asksProof && code !== (target.current ?? "") && !proof && !target.proof;
   const upload = async (file: File) => {
     setUploading(true); setError("");
     try { setProof(await sendOutcomeEvidence(target.unitId, target.studentId, file)); } catch (e) { setError(e instanceof Error ? e.message : "The file could not be stored."); }
     setUploading(false);
   };
-  const options = avetmissOptions(codes, "outcome", target.current);
+  // rule-policy: technical where-completed 2026-12-18 owner (WHERE-COMPLETED): outside the RTO only Credit transfer (60) or RPL granted (51); no configurable value.
+  const options = avetmissOptions(codes, "outcome", target.current).filter((c) => !outside || c.code === "60" || c.code === "51");
   const continuing = code === "70";
   // UNIT-STATUS-ANY (owner 2026-12-17: "open all status ... credit transfer or imported student"): every status at any stage; the stage is shown for information
   const stage = unitStageOf(target.plannedStart, target.plannedEnd, today);
@@ -64,7 +72,8 @@ export default function UnitStatusDrawer({ target, initialCode, datesAsked = fal
   const save = async (auto = false) => {
     setBusy(true); setError("");
     const row: Record<string, string> = { intakeId: target.intakeId, unitId: target.unitId, studentId: target.studentId, outcome: code };
-    if (needDates && !auto) { row.actualStart = start; if (!continuing) row.actualEnd = end; }
+    if (!auto && outside && code !== (target.current ?? "")) { row.actualStart = today; row.actualEnd = today; } // a result kept as it is keeps its dates
+    else if (needDates && !auto) { row.actualStart = start; if (!continuing) row.actualEnd = end; }
     if (!auto && proof) row.evidencePath = proof;
     if (!auto && needLocation && locationId) row.locationId = locationId;
     if (!auto && (asksProof || target.proofNote) && note.trim() !== (target.proofNote ?? "")) row.evidenceNote = note.trim();
@@ -73,14 +82,15 @@ export default function UnitStatusDrawer({ target, initialCode, datesAsked = fal
       : await supabase.rpc("avetmiss_unit_results_save", { p_rows: [row] });
     setBusy(false);
     if (e) {
-      if (!auto && !needDates && asksForDates(e.message)) { setNeedDates(true); return; }
+      if (!auto && !outside && !needDates && asksForDates(e.message)) { setNeedDates(true); return; }
       if (!auto && !needLocation && asksForLocation(e.message)) { setNeedLocation(true); return; }
       setError(e.message); return;
     }
     const label = options.find((c) => c.code === code)?.label;
     onSaved(auto ? `${target.code} is back to automatic` : code ? `${target.code} is now ${label ? unitStatusText(code, label) : code}` : `${target.code} has no status now`);
   };
-  const datesMissing = needDates && (!start || (!continuing && !end));
+  const datesMissing = !outside && needDates && (!start || (!continuing && !end));
+  const whereMissing = !!code && code !== (target.current ?? "") && !where;
   const locationMissing = needLocation && !locationId;
 
   return <Drawer title={`Status of ${target.code}`} width="narrow" onClose={() => { if (!busy) onClose(); }} testId="unit-status-drawer">
@@ -88,6 +98,19 @@ export default function UnitStatusDrawer({ target, initialCode, datesAsked = fal
       <p className="text-sm text-foreground-600">{target.name}{target.plannedStart ? <> · planned {dayShort(target.plannedStart)} – {dayShort(target.plannedEnd)}</> : null}</p>
       <p className="inline-flex items-center gap-1.5 rounded-full bg-background-100 px-2.5 py-1 text-xs font-semibold text-foreground-700" data-testid="unit-status-stage">
         <i className="ri-time-line" aria-hidden="true" />{unitStageText(stage, target.plannedStart, target.plannedEnd)}</p>
+      {/* // rule-policy: technical where-completed 2026-12-18 owner (WHERE-COMPLETED): the question asked before the status; display only, no configurable value. */}
+      <fieldset className="space-y-1.5" data-testid="unit-status-where">
+        <legend className="text-sm font-medium">Was this unit completed at Skyline?</legend>
+        <div className="flex flex-wrap gap-2">
+          {([["here", "Yes, completed at Skyline"], ["outside", "No, completed elsewhere"]] as const).map(([v, label]) =>
+            <label key={v} className={`flex cursor-pointer items-center gap-2 rounded-lg border px-3 py-1.5 text-sm ${where === v ? "border-primary-500 bg-primary-50 font-semibold text-primary-900" : "border-background-300 bg-white"}`}>
+              <input type="radio" name="unit-where" className="h-4 w-4" checked={where === v} disabled={busy}
+                /* // rule-policy: technical where-completed 2026-12-18 owner (WHERE-COMPLETED): display only, no configurable value. */
+                onChange={() => { setWhere(v); if (v === "outside" && code !== "60" && code !== "51") setCode("60"); }} data-testid={`unit-status-where-${v}`} />{label}</label>)}
+        </div>
+        {/* // rule-policy: technical where-completed 2026-12-18 owner (WHERE-COMPLETED): display only, no configurable value. */}
+        {outside ? <p className="text-xs text-foreground-600" data-testid="unit-status-outside-note">Credit transfer or RPL granted, with the proof file. No dates needed: today ({dayShort(today)}) is recorded as the activity dates.</p> : null}
+      </fieldset>
       <label className="block text-sm font-medium">Status
         <SearchableSelect className={`${field} mt-1`} value={code} onChange={(e) => setCode(e.target.value)} data-testid="unit-status-code">
           <option value="">No status yet</option>
@@ -95,7 +118,8 @@ export default function UnitStatusDrawer({ target, initialCode, datesAsked = fal
           {options.some((c) => !c.is_active) ? <optgroup label="Deprecated">
             {options.filter((c) => !c.is_active).map((c) => <option key={c.code} value={c.code}>{unitStatusText(c.code, c.label)}</option>)}</optgroup> : null}
         </SearchableSelect></label>
-      {needDates ? <div className="space-y-3 rounded-xl border border-amber-200 bg-amber-50/60 p-3" data-testid="unit-status-dates">
+      {/* // rule-policy: technical where-completed 2026-12-18 owner (WHERE-COMPLETED): display only, no configurable value. */}
+      {needDates && !outside ? <div className="space-y-3 rounded-xl border border-amber-200 bg-amber-50/60 p-3" data-testid="unit-status-dates">
         <p className="text-sm text-amber-900">This unit has no activity dates yet, and NCVER needs them for this status. Check the dates the student studied it, then save.</p>
         <label className="block text-sm font-medium">Activity start date
           <DatePicker type="date" className={`${field} mt-1`} value={start} max={today} onChange={(e) => setStart(e.target.value)} data-testid="unit-status-start" /></label>
@@ -130,8 +154,8 @@ export default function UnitStatusDrawer({ target, initialCode, datesAsked = fal
         {target.manual ? <button type="button" className={btnGhost} disabled={busy} onClick={() => void save(true)} data-testid="unit-status-auto">↺ Back to automatic</button> : <span />}
         <div className="flex gap-2">
           <button type="button" className={btnGhost} disabled={busy} onClick={onClose}>Cancel</button>
-          <button type="submit" className={btnPrimary} disabled={busy || uploading || datesMissing || locationMissing || proofMissing || (code === (target.current ?? "") && !needDates && !proof && note.trim() === (target.proofNote ?? ""))} /* // rule-policy: technical unit-status-no-class 2026-12-18 owner (UNIT-STATUS-NO-CLASS): why Save waits; display only, no configurable value. */
-            title={datesMissing ? "Fill in the activity dates first" : locationMissing ? "Pick the delivery location first" : proofMissing ? "Upload the proof file first" : undefined} data-testid="unit-status-save">{busy ? "Saving…" : "Save"}</button>
+          <button type="submit" className={btnPrimary} disabled={busy || uploading || whereMissing || datesMissing || locationMissing || proofMissing || (code === (target.current ?? "") && !needDates && !proof && note.trim() === (target.proofNote ?? ""))} /* // rule-policy: technical unit-status-no-class 2026-12-18 owner (UNIT-STATUS-NO-CLASS): why Save waits; display only, no configurable value. */
+            title={whereMissing ? "Answer whether the unit was completed at Skyline first" : datesMissing ? "Fill in the activity dates first" : locationMissing ? "Pick the delivery location first" : proofMissing ? "Upload the proof file first" : undefined} data-testid="unit-status-save">{busy ? "Saving…" : "Save"}</button>
         </div>
       </div>
     </form>

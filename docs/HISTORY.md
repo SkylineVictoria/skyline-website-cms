@@ -6,6 +6,10 @@ repeats of the same entry were kept once. New entries go at the top, under today
 
 ## 2026-12-18
 
+### WHERE-COMPLETED (2026-12-18, owner: "Need to ask user is it completed inside rto if yes current flow is fine if not them upload proof not need for date in that case")
+- Unit status drawer (Qualification / Results): first asks "Was this unit completed at Skyline?". Yes: the status and the activity dates as before. No: Credit transfer or RPL granted only, the proof file required, no date boxes; a new status is saved with today (Melbourne) as the activity start and end dates; a result kept as it is keeps its dates. Save waits for the answer. AVETMISS register AVM-ACT-09.
+- Frontend only, no migration. Rolled-back live test (Himani, AURETH011): Credit transfer with proof and today's dates saved (60, 2026-12-19..2026-12-19, proof on the row), undone. Checks: type-check, lint, build, check-business-rules PASS. rules-register: WHERE-COMPLETED.
+
 ### PRIOR-UNITS-PROOF-ONLY + ROOMS-SEPARATE (course Rooms tab, Resource calendar) (2026-12-18, owner: "No need to start and end date plz just upload proof", then "Yes fix these 2 also")
 - Prior units (Place student, Add to batch, Record prior units): no date boxes; a ticked unit needs Credit transfer / RPL granted and the proof file. The AVETMISS activity start and end dates sent are the day it is recorded (Melbourne); a unit suggested from another course / aXcelerate keeps its own dates. prior_units_save still refuses a row without dates (unchanged). AVETMISS register AVM-ACT-08.
 - Course Rooms tab: Theory rooms and Practical rooms are separate sections, each with its own drawer (CourseRoomsDrawer `only`) and Take off for that kind only (course_room_use_set); Main star kept. Resource calendar: the rooms view shows Theory rooms or Practical rooms (location kind; a class without a room by its type), never mixed.

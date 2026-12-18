@@ -5340,6 +5340,34 @@ begin
   raise exception 'IS-UNDO';
  exception when others then if sqlerrm <> 'IS-UNDO' then t := 'refused: ' || sqlerrm; end if; end;
  perform pg_temp.chk('inherit-signs', 'a future unit whose end differs from the master shows Changed here (or the move is refused)', t = 'changed' or t like 'refused:%', t);
+ -- 9. PLACES-ACTIVE-DEFERRED (owner 2026-12-18, 20261218100000): only an Active or Deferred student holds a batch place
+ perform pg_temp.chk('places-active-deferred', 'the scheduling engine places Active students only (never a Tentative one)',
+  pg_get_functiondef('public.scheduling_on_enrolment()'::regprocedure) like '%if new.status = ''active'' and (tg_op = ''INSERT''%'
+  and pg_get_functiondef('public.scheduling_on_enrolment()'::regprocedure) not like '%tentative%');
+ declare v_pe uuid; v_pa uuid; begin
+  select a.enrolment_id, a.id into v_pe, v_pa from public.batch_allocations a join public.intake_enrolments e on e.id = a.enrolment_id
+   where e.status = 'active' and a.allocation_status = 'active' order by a.allocated_at limit 1;
+  begin
+   set local session_replication_role = replica; update public.intake_enrolments set status = 'tentative' where id = v_pe; set local session_replication_role = origin;
+   update public.batch_allocations set allocation_status = allocation_status where id = v_pa;
+   set constraints batch_allocations_need_live_student immediate;
+   t := 'saved'; raise exception 'PAD-UNDO';
+  exception when others then if sqlerrm <> 'PAD-UNDO' then t := sqlerrm; end if; end;
+  perform pg_temp.chk('places-active-deferred', 'a unit place held by a Tentative Qualification is refused at the end of the save',
+   t = 'Only an Active or Deferred student can be put in a batch (this student is Tentative).', coalesce(t, 'none') || ' / ' || coalesce(v_pe::text, 'no placed student'));
+  set constraints batch_allocations_need_live_student deferred;
+  begin
+   set local session_replication_role = replica;
+   update public.lms_unit_students l set outcome_code = '20', actual_start_date = v_today - 2, actual_end_date = v_today - 1
+    from public.intake_enrolments e where e.id = v_pe and l.student_id = e.student_id and l.course_id = e.course_id;
+   set local session_replication_role = origin;
+   update public.intake_enrolments set status = 'completed', status_reason = 'ZZ done' where id = v_pe;
+   t := 'places ' || (select count(*) from public.batch_allocations a where a.enrolment_id = v_pe and a.allocation_status in ('active', 'suspended'))
+     || ' members ' || (select count(*) from public.batch_students m where m.enrolment_id = v_pe and m.archived_at is null);
+   raise exception 'PAD-UNDO';
+  exception when others then if sqlerrm <> 'PAD-UNDO' then t := 'refused: ' || sqlerrm; end if; end;
+  perform pg_temp.chk('places-active-deferred', 'a Completed Qualification gives up its batch places (as Cancelled and Suspended do)', t = 'places 0 members 0', t);
+ end;
  perform set_config('request.jwt.claims', '', true);
  begin perform public.inherit_signs(p_batch => rp); t := 'allowed'; exception when others then t := sqlstate; end;
  perform pg_temp.chk('inherit-signs', 'staff only: without a CMS sign-in it is refused (42501)', t = '42501', t);

@@ -134,7 +134,7 @@ export default function BatchSlotPlanner({ batchId, courseId, from, onSaved, onP
   const [boxOf, setBoxOf] = useState<string | null>(null);
   // COURSE-STAFF-HERE (owner 2026-12-10: "allow adding a trainer and room for this course"): on a batch, the course's trainers and rooms
   // open in their drawers from above the grid; the grid checks again when they change.
-  const [courseDrawer, setCourseDrawer] = useState<"" | "trainers" | "rooms">("");
+  const [courseDrawer, setCourseDrawer] = useState<"" | "trainers" | "theory" | "practical">("");
   const [again, setAgain] = useState(0);
   // BOX-CHANGE-SCOPE (owner 2026-12-10: "the trainer and room change must be right for the current class or the future ones"): on a running
   // batch the box drawer asks: every class at this time from now on (the week, batch_week_save) or one class (batch_resources_set, scope class).
@@ -396,12 +396,15 @@ export default function BatchSlotPlanner({ batchId, courseId, from, onSaved, onP
       {/* // rule-policy: technical course-staff-here 2026-12-10 owner (COURSE-STAFF-HERE): opens the course trainer / room drawers; no configurable value. */}
       <button type="button" onClick={() => setCourseDrawer("trainers")} className="inline-flex items-center gap-1.5 rounded-lg border border-background-300 bg-white px-3 py-1.5 text-xs font-semibold text-foreground-800 shadow-sm hover:border-primary-300 hover:text-primary-800">
         <i className="ri-user-add-line" aria-hidden="true" />Course trainers</button>
-      <button type="button" onClick={() => setCourseDrawer("rooms")} className="inline-flex items-center gap-1.5 rounded-lg border border-background-300 bg-white px-3 py-1.5 text-xs font-semibold text-foreground-800 shadow-sm hover:border-primary-300 hover:text-primary-800">
-        <i className="ri-door-open-line" aria-hidden="true" />Course rooms</button>
+      {/* // rule-policy: technical rooms-separate 2026-12-18 owner (ROOMS-SEPARATE): Theory and Practical rooms open as separate screens; no configurable value. */}
+      <button type="button" onClick={() => setCourseDrawer("theory")} className="inline-flex items-center gap-1.5 rounded-lg border border-background-300 bg-white px-3 py-1.5 text-xs font-semibold text-foreground-800 shadow-sm hover:border-primary-300 hover:text-primary-800">
+        <i className="ri-door-open-line" aria-hidden="true" />Theory rooms</button>
+      <button type="button" onClick={() => setCourseDrawer("practical")} className="inline-flex items-center gap-1.5 rounded-lg border border-background-300 bg-white px-3 py-1.5 text-xs font-semibold text-foreground-800 shadow-sm hover:border-primary-300 hover:text-primary-800">
+        <i className="ri-tools-line" aria-hidden="true" />Practical rooms</button>
       <span className="text-xs text-foreground-500">Add a trainer or room to the course; the boxes check again.</span>
     </div> : null}
     {courseDrawer === "trainers" && courseId ? <CourseTrainersDrawer courseId={courseId} onClose={() => { setCourseDrawer(""); setLocal(null); setAgain((n) => n + 1); }} /> : null}
-    {courseDrawer === "rooms" && courseId ? <CourseRoomsDrawer courseId={courseId} onClose={() => { setCourseDrawer(""); setLocal(null); setAgain((n) => n + 1); }} /> : null}
+    {(courseDrawer === "theory" || courseDrawer === "practical") && courseId ? <CourseRoomsDrawer courseId={courseId} only={courseDrawer} onClose={() => { setCourseDrawer(""); setLocal(null); setAgain((n) => n + 1); }} /> : null}
     <p className="text-xs text-foreground-600">Click the boxes the batch should use: <span className="font-semibold text-emerald-800">green</span> = a trainer and a room are free there for 12 weeks, grey = busy (with why).
       Each picked box gets a free trainer and room <span className="font-semibold text-violet-700">suggested</span>; change any with <b>Change trainer / room</b>, then save.</p>
     <div className="flex flex-wrap items-center gap-3 text-xs">

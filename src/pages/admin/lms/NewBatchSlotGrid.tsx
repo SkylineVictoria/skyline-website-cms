@@ -17,6 +17,7 @@ import NewBatchWeek from "@/pages/admin/lms/NewBatchWeek";
 import CourseTrainersDrawer from "@/pages/admin/lms/CourseTrainersDrawer";
 import CourseRoomsDrawer from "@/pages/admin/lms/CourseRoomsDrawer";
 import SearchableSelect from "@/components/ui/SearchableSelect";
+import Drawer from "@/components/ui/Drawer";
 
 type Res = { id: string; name: string; free: boolean; why: string | null; kind?: "theory" | "practical"; use?: "theory" | "practical" | "both" };
 type Slot = { weekday: number; start: string; end: string; rooms: Res[]; trainers: Res[] };
@@ -133,14 +134,21 @@ export default function NewBatchSlotGrid({ courseId, side, week, onChange, onSta
     const stale = Object.keys(tPick).filter((k) => !rPick[k]);
     if (stale.length) setTPick((t) => Object.fromEntries(Object.entries(t).filter(([k]) => !!rPick[k])));
   }, [masterDays, tPick, rPick]);
-  const [answer, setAnswer] = useState<Answer | null>(null);
+  const [raw, setAnswer] = useState<Answer | null>(null);
+  // BATCH-TRAINERS-COURSE-ONLY (owner 2026-12-18: "Allow to add multiple trainors who r assigned to this course only don't open all"): the
+  // batch's trainers are ticked from this course's trainers only (several allowed); the week grid then offers only the ticked ones
+  // (null = every course trainer). Each class still saves its own trainer, checked by the database.
+  // rule-policy: technical batch-trainers-course-only 2026-12-18 owner (BATCH-TRAINERS-COURSE-ONLY): display filter of course_slot_check's trainers; no configurable value.
+  const [onlyTrainers, setOnlyTrainers] = useState<string[] | null>(null);
+  const answer = useMemo<Answer | null>(() => !raw || !onlyTrainers ? raw
+    : { ...raw, slots: raw.slots.map((sl) => ({ ...sl, trainers: sl.trainers.filter((t) => onlyTrainers.includes(t.id)) })) }, [raw, onlyTrainers]);
   const [error, setError] = useState("");
   const [checking, setChecking] = useState(false);
   const [again, setAgain] = useState(0);
   // MINIMISE (owner 2026-12-17: "allow to minimize who is not needed same in rooms too"): a room or trainer folds to one line; the ones in use
   // now or picked start open, the others folded (a tap opens them).
   const [open, setOpen] = useState<Record<string, boolean>>({});
-  const [drawer, setDrawer] = useState<"" | "trainers" | "rooms">("");
+  const [drawer, setDrawer] = useState<"" | "trainers" | "allTrainers" | "theory" | "practical">("");
   // RESOURCE-MATRIX: the part of the day shown, and the busy reason last tapped.
   const [part, setPart] = useState(0);
   // TAP-TO-ASSIGN (owner 2026-12-13: "Allow me to click trainer and room to assign plz not class"): the trainer and room tapped.
@@ -208,7 +216,7 @@ export default function NewBatchSlotGrid({ courseId, side, week, onChange, onSta
   const st = answer?.staff;
   const needs = st ? [
     ...(st.trainers ? [] : [{ k: "trainers" as const, text: "A trainer for this course", hint: "Course trainers: tick who teaches it." }]),
-    ...(st.theoryRooms ? [] : [{ k: "rooms" as const, text: "A theory room", hint: "Course rooms › Theory: tick a room." }]),
+    ...(st.theoryRooms ? [] : [{ k: "rooms" as const, text: "A theory room", hint: "Theory rooms: tick a room." }]),
     ...(st.practicalHours && !st.practicalRooms ? [{ k: "rooms" as const, text: "A practical room (its units have practical hours)", hint: "Course rooms › Practical: tick a room (a theory room can be used for both)." }] : []),
   ] : [];
   const total = picked.length * len;
@@ -216,8 +224,23 @@ export default function NewBatchSlotGrid({ courseId, side, week, onChange, onSta
   const good = (s: Slot | undefined) => !!s && s.trainers.some((t) => t.free) && s.rooms.some((r) => r.kind !== "practical" && r.free);
   const closeDrawer = () => { setDrawer(""); setAgain((n) => n + 1); };
   const drawers = <>
-    {drawer === "trainers" ? <CourseTrainersDrawer courseId={courseId} onClose={closeDrawer} onChanged={() => setAgain((n) => n + 1)} /> : null}
-    {drawer === "rooms" ? <CourseRoomsDrawer courseId={courseId} onClose={closeDrawer} onChanged={() => setAgain((n) => n + 1)} /> : null}
+    {drawer === "trainers" ? <Drawer title="Trainers for this batch" onClose={closeDrawer} testId="batch-trainers-drawer">
+      {(() => { const list = raw?.slots[0]?.trainers ?? [], on = (id: string) => !onlyTrainers || onlyTrainers.includes(id);
+        const flip = (id: string) => { const cur = onlyTrainers ?? list.map((t) => t.id); const next = cur.includes(id) ? cur.filter((x) => x !== id) : [...cur, id];
+          setOnlyTrainers(next.length === list.length ? null : next); };
+        return list.length ? <>
+          <p className="mb-3 text-sm text-foreground-600">Only the trainers of this course. Tick every trainer this batch can use (one or several); the week grid offers only the ticked ones.</p>
+          <ul className="divide-y divide-background-200 rounded-xl border border-background-200">{list.map((t) => <li key={t.id} className="flex items-center gap-3 px-3 py-2.5">
+            <input type="checkbox" className="h-5 w-5 accent-primary-600" checked={on(t.id)} disabled={on(t.id) && (onlyTrainers?.length ?? list.length) <= 1}
+              onChange={() => flip(t.id)} aria-label={`${t.name} teaches this batch`} data-testid="batch-trainers-tick" />
+            <span className="text-sm font-semibold text-foreground-950">{t.name}</span></li>)}</ul>
+          <p className="mt-2 text-xs text-foreground-500">At least one stays ticked. {(onlyTrainers?.length ?? list.length)} of {list.length} ticked.</p>
+        </> : <p className="text-sm text-foreground-600">No trainer teaches this course yet.</p>; })()}
+      <button type="button" onClick={() => setDrawer("allTrainers")} className="mt-4 text-xs font-semibold text-primary-700 hover:underline" data-testid="batch-trainers-course">
+        <i className="ri-user-settings-line mr-1" aria-hidden="true" />Change who teaches this course</button>
+    </Drawer> : null}
+    {drawer === "allTrainers" ? <CourseTrainersDrawer courseId={courseId} onClose={() => { setDrawer("trainers"); setAgain((n) => n + 1); }} onChanged={() => setAgain((n) => n + 1)} /> : null}
+    {drawer === "theory" || drawer === "practical" ? <CourseRoomsDrawer courseId={courseId} only={drawer} onClose={closeDrawer} onChanged={() => setAgain((n) => n + 1)} /> : null}
   </>;
 
   if (!answer) return <div className="space-y-1" data-testid={testId}>
@@ -231,9 +254,10 @@ export default function NewBatchSlotGrid({ courseId, side, week, onChange, onSta
   if (needs.length) return <div className="space-y-2" data-testid={`${testId}-staff`}>
     <p className="text-sm text-foreground-700">This batch is new, so the course needs its trainer and rooms first. Next stays grey until every line has a tick.</p>
     <ul className="space-y-2">
-      {[{ k: "trainers" as const, text: "Trainer", done: !!st?.trainers, who: names(first?.trainers), hint: needs.find((n) => n.k === "trainers")?.hint },
-        { k: "rooms" as const, text: "Theory room", done: !!st?.theoryRooms, who: names(theoryRooms), hint: "Course rooms › Theory: tick a room." },
-        ...(st?.practicalHours ? [{ k: "rooms" as const, text: "Practical room", done: !!st.practicalRooms, who: names(practicalRooms), hint: "Course rooms › Practical: tick a room (a theory room can be used for both)." }] : [])].map((x) =>
+      {[{ k: (st?.trainers ? "trainers" : "allTrainers") as "trainers" | "allTrainers", text: "Trainers", done: !!st?.trainers, who: names(first?.trainers), hint: needs.find((n) => n.k === "trainers")?.hint },
+        { k: "theory" as const, text: "Theory room", done: !!st?.theoryRooms, who: names(theoryRooms), hint: "Theory rooms: tick a room." },
+        // rule-policy: technical rooms-separate 2026-12-18 owner (ROOMS-SEPARATE): Theory and Practical rooms are separate lines and screens; no configurable value.
+        ...(st?.practicalHours ? [{ k: "practical" as const, text: "Practical room", done: !!st.practicalRooms, who: names(practicalRooms), hint: "Practical rooms: tick a room (a theory room can be used for both)." }] : [])].map((x) =>
         <li key={x.text} className={`flex items-center gap-3 rounded-xl border px-3 py-2.5 ${x.done ? "border-background-200 bg-white" : "border-primary-300 bg-primary-50"}`} data-testid={`${testId}-need`}>
           <span className={`flex h-6 w-6 shrink-0 items-center justify-center rounded-full text-xs font-bold ${x.done ? "bg-emerald-600 text-white" : "border-2 border-primary-600 text-primary-700"}`} aria-hidden="true">{x.done ? "✓" : "!"}</span>
           <span className="min-w-0 flex-1"><span className="block text-sm font-semibold text-foreground-950">{x.text}</span>
@@ -263,9 +287,12 @@ export default function NewBatchSlotGrid({ courseId, side, week, onChange, onSta
         <SearchableSelect value={len} disabled={disabled} onChange={(e) => { lenSet.current = true; setLen(Number(e.target.value)); }} className={sel} data-testid={`${testId}-len`}>
           {LENS.map((h) => <option key={h} value={h}>{h} h</option>)}</SearchableSelect></label>}
       <button type="button" onClick={() => setDrawer("trainers")} className="inline-flex items-center gap-1 rounded-lg border border-background-300 bg-white px-2 py-1 font-semibold text-foreground-800 shadow-sm hover:border-primary-300 hover:text-primary-800">
-        <i className="ri-user-add-line" aria-hidden="true" />Course trainers</button>
-      <button type="button" onClick={() => setDrawer("rooms")} className="inline-flex items-center gap-1 rounded-lg border border-background-300 bg-white px-2 py-1 font-semibold text-foreground-800 shadow-sm hover:border-primary-300 hover:text-primary-800">
-        <i className="ri-door-open-line" aria-hidden="true" />Course rooms</button>
+        <i className="ri-user-add-line" aria-hidden="true" />Trainers{onlyTrainers ? ` · ${onlyTrainers.length}` : ""}</button>
+      <button type="button" onClick={() => setDrawer("theory")} className="inline-flex items-center gap-1 rounded-lg border border-background-300 bg-white px-2 py-1 font-semibold text-foreground-800 shadow-sm hover:border-primary-300 hover:text-primary-800">
+        <i className="ri-door-open-line" aria-hidden="true" />Theory rooms</button>
+      {/* // rule-policy: technical rooms-separate 2026-12-18 owner (ROOMS-SEPARATE, BATCH-TRAINERS-COURSE-ONLY): display only; no configurable value. */}
+      {st?.practicalHours ? <button type="button" onClick={() => setDrawer("practical")} className="inline-flex items-center gap-1 rounded-lg border border-background-300 bg-white px-2 py-1 font-semibold text-foreground-800 shadow-sm hover:border-primary-300 hover:text-primary-800">
+        <i className="ri-tools-line" aria-hidden="true" />Practical rooms</button> : null}
       {checking ? <span className="text-foreground-500">Checking who is free…</span> : null}
       <span className={`ml-auto rounded-full px-2.5 py-0.5 font-bold ${hours != null && total === hours ? "bg-emerald-100 text-emerald-800" : hours != null && total > hours ? "bg-red-100 text-red-800" : "bg-background-100 text-foreground-800"}`} data-testid={`${testId}-hours`}>
         {total} h a week{hours != null ? ` of ${hours} h` : ""}</span>

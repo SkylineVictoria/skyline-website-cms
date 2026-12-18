@@ -19,12 +19,15 @@ import AvailabilityTimeline from "@/pages/admin/lms/resources/AvailabilityTimeli
 import TrainerDayHours from "@/pages/admin/lms/resources/TrainerDayHours";
 
 
-export default function CourseRoomsDrawer({ courseId, canEdit = true, onClose, onChanged }: { courseId: string; canEdit?: boolean; onClose: () => void; onChanged?: () => void }) {
+// ROOMS-SEPARATE (owner 2026-12-18: "dont mix theory and practical screen. they should be seprate as main screen"): with `only` the drawer is
+// one screen for that kind (its own title, no Theory / Practical tabs); Add to batch opens Theory rooms and Practical rooms separately.
+// rule-policy: technical rooms-separate 2026-12-18 owner (ROOMS-SEPARATE): display only; course_room_use_set as before; no configurable value.
+export default function CourseRoomsDrawer({ courseId, canEdit = true, only, onClose, onChanged }: { courseId: string; canEdit?: boolean; only?: "theory" | "practical"; onClose: () => void; onChanged?: () => void }) {
   const version = useRoomVersion();
   const live = useDataVersion();
   const [locs, setLocs] = useState<LocationRooms[] | null>(null);
   const [mine, setMine] = useState<{ roomId: string; isMain: boolean; use: RoomUse }[] | null>(null);
-  const [tab, setTab] = useState<"theory" | "practical">("theory");
+  const [tab, setTab] = useState<"theory" | "practical">(only ?? "theory");
   const [q, setQ] = useState("");
   const [busy, setBusy] = useState(false);
   const [adding, setAdding] = useState<{ locationId: string; name: string; seats: string } | null>(null);
@@ -90,14 +93,14 @@ export default function CourseRoomsDrawer({ courseId, canEdit = true, onClose, o
   const closed = (locs ?? []).filter((l) => l.id).flatMap((l) => l.rooms.filter((r) => (!r.isActive || placeholder(r.name)) && match(r.name, l.name)).map((r) => ({ ...r, loc: l.name })));
   const iconBtn = "inline-flex h-8 w-8 items-center justify-center rounded-lg border border-background-300 text-foreground-600 hover:bg-background-100 disabled:opacity-50";
 
-  return <Drawer title="Rooms for this course" onClose={onClose} testId="course-rooms-drawer">
+  return <Drawer title={only === "theory" ? "Theory rooms for this course" : only === "practical" ? "Practical rooms for this course" : "Rooms for this course"} onClose={onClose} testId="course-rooms-drawer">
     {error ? <p role="alert" className="mb-2 rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-700">{error}</p> : null}
     {done ? <p role="status" className="mb-2 rounded-lg border border-emerald-200 bg-emerald-50 px-3 py-2 text-sm text-emerald-900">{done}</p> : null}
     {locs === null || mine === null ? <LoadingState variant="list" rows={4} label="Loading rooms" /> : <div className="space-y-3">
-      <div role="tablist" className="grid grid-cols-2 gap-1 rounded-lg bg-background-100 p-1" data-testid="course-rooms-tabs">
+      {only ? null : <div role="tablist" className="grid grid-cols-2 gap-1 rounded-lg bg-background-100 p-1" data-testid="course-rooms-tabs">
         {(["theory", "practical"] as const).map((k) => <button key={k} type="button" role="tab" aria-selected={tab === k} onClick={() => setTab(k)} data-testid={`course-rooms-tab-${k}`}
           className={`rounded-md px-2 py-1.5 text-sm font-semibold ${tab === k ? "bg-white text-foreground-950 shadow-sm" : "text-foreground-600"}`}>{k === "theory" ? "Theory" : "Practical"} · {count(k)}</button>)}
-      </div>
+      </div>}
       <p className="text-sm text-foreground-600">Tick the rooms this course uses for {tab === "theory" ? "theory (and assessment)" : "practical"} classes. Every open room is listed; one room can be ticked for theory and practical. Each tick saves at once.</p>
       <label className="relative block"><span className="sr-only">Search rooms</span>
         <i className="ri-search-line pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-foreground-400" aria-hidden="true" />

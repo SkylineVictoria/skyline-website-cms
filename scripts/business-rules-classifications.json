@@ -13990,5 +13990,16 @@
       "2131472fa16bcc816e2b15a5418bd2c5e3ac9a188f9bcd9f93fce3c6c2ccd2b8",
       "b45c7870ab29b27e05f04913fca23220353b8a4afdd8e36b3d5753d0d710852d"
     ]
+  },
+  {
+    "type": "technical",
+    "id": "one-resubmit-email-2026-12-18",
+    "reason": "ONE-RESUBMIT-EMAIL (owner 2026-12-18): the resubmission's status-change email joins the one signed-and-submitted email per recipient; recorded in fixedRules.ts (ONE-RESUBMIT-EMAIL)",
+    "fingerprints": [
+      "015c27b457070672180dbe1c2a7bf0a4e0e95d300eb107c931ed5f2144719d7a",
+      "814e75437587069dbed4b3a0a5fb80f88d294ac84db4b2a5675b2e15f54553e9",
+      "e48e272b6fb49f3df5b74ec693b9259a877696efe5e2d0c154d3497124125c13",
+      "3d1c7d70ea52ef0d0423f129e3651bfa3b38b8f4f6f1803a62f4b061f0de684d"
+    ]
   }
 ]

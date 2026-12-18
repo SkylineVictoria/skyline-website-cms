@@ -1032,6 +1032,10 @@ export default function ApplicationWizard({ applicationId, agencyName, onFinish,
       const next = { ...prev };
       const fill = (name: string, value: string) => { if (!touchedRef.current.has(name)) next[name] = value; };
       for (const name of FINISH_FIELDS) fill(name, stored(name));
+      // WIZARD-STATE (owner 2026-12-18: "didnt get stored year nor usi plz manage state of whole wizard"): every answer the draft holds
+      // comes back when the wizard opens again (the year the school level was completed, the USI and any other answer saved on a
+      // screen), not only the fixed lists above; what was typed in this session is kept.
+      for (const [name, value] of Object.entries(values)) if (typeof value === "string" && value.trim() && !String(next[name] ?? "").trim()) fill(name, value);
       // AVETMISS-UI: the extra AVETMISS answers are strings (codes, a comma list, JSON rows).
       for (const name of AVETMISS_EXTRA_FIELDS) fill(name, typeof values[name] === "string" ? String(values[name]) : "");
       if (!next.language_home && typeof values.language_home === "string") next.language_home = String(values.language_home);

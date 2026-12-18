@@ -23,6 +23,7 @@
 //   instalment_checkout {instalmentId, returnUrl}  the signed-in student pays one upcoming instalment early, its full amount only
 //   refund_execute {refundId, paymentId, amountCents}  the Accountant pays an approved refund back to the card (Stripe refund)
 //   settlement_sync {}                the daily cron (service caller): Stripe fee, net and payout of card payments; pending card refunds
+//   payout_apply {connectionId, payoutId} a Stripe payout event (service caller, via payment_payout_dispatch): match or unmatch its payments
 // Secrets come from Vault through integration_credential_read and never leave this function. Amounts come only from public.payments.
 import { createClient } from "npm:@supabase/supabase-js@2.57.4";
 import { isServiceCaller } from "../_shared/service-role.ts";
@@ -40,7 +41,9 @@ const PAYABLE = ["pending", "open", "failed"];
 // charge.succeeded / charge.updated carry the receipt URL of a paid deposit (OFFER-DEPOSIT).
 export const WEBHOOK_EVENTS = ["checkout.session.completed", "checkout.session.async_payment_succeeded", "checkout.session.async_payment_failed",
   "checkout.session.expired", "payment_intent.succeeded", "payment_intent.payment_failed", "charge.succeeded", "charge.updated", "charge.refunded",
-  "invoice.paid", "invoice.payment_failed", "customer.subscription.updated", "customer.subscription.deleted"];
+  "invoice.paid", "invoice.payment_failed", "customer.subscription.updated", "customer.subscription.deleted",
+  // COMMISSION-RUNS (2026-12-18): payout events match card payments with the bank (integrations-webhook -> payout_apply).
+  "payout.paid", "payout.failed"];
 
 class Fail extends Error { constructor(message: string, readonly status = 400) { super(message); } }
 const sha256Hex = async (text: string) => [...new Uint8Array(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(text)))].map((b) => b.toString(16).padStart(2, "0")).join("");
@@ -373,6 +376,56 @@ Deno.serve(async (req) => {
         } catch { /* the next run tries again */ }
       }
       return json({ ok: true, payments: rows.length, recorded, refunds });
+    }
+
+    // COMMISSION-RUNS (owner 2026-12-18): one Stripe payout event (integrations-webhook -> payment_payout_dispatch), service caller only.
+    // payout.paid: the payout's balance transactions (every page) are matched to their payments with the payout's arrival date (Melbourne),
+    // which matches them with the bank; a charge the database does not know is looked up for its payment intent. payout.failed / canceled:
+    // the match is undone (payment_payout_failed). Stripe is read, never written.
+    if (action === "payout_apply") {
+      if (!isServiceCaller(authorization, serviceKey, url)) throw new Fail("Service caller required.", 403);
+      const connectionId = String(body.connectionId ?? ""), payoutId = String(body.payoutId ?? "");
+      if (!UUID.test(connectionId) || !/^po_[A-Za-z0-9]{6,80}$/.test(payoutId)) throw new Fail("A Stripe payout is needed.");
+      const po = await stripe(connectionId, "GET", `payouts/${encodeURIComponent(payoutId)}`);
+      if (po?.status === "failed" || po?.status === "canceled") {
+        const failed = await db.rpc("payment_payout_failed", { p_connection: connectionId, p_payout: payoutId,
+          p_reason: String(po.failure_message ?? po.failure_code ?? po.status).slice(0, 300) });
+        if (failed.error) throw new Fail("The failed payout could not be recorded.", 500);
+        return json({ ok: true, payout: payoutId, failed: failed.data });
+      }
+      if (po?.status !== "paid") return json({ ok: true, payout: payoutId, waiting: String(po?.status ?? "unknown") });
+      const arrival = melbourneDay(Number(po.arrival_date));
+      type Txn = { id: string; type: string; source: string; intent?: string };
+      const txns: Txn[] = [];
+      let after = "";
+      for (let page = 0; page < 20; page++) {
+        const list = await stripe(connectionId, "GET", `balance_transactions?payout=${encodeURIComponent(payoutId)}&limit=100${after ? `&starting_after=${encodeURIComponent(after)}` : ""}`);
+        const data = (Array.isArray(list?.data) ? list.data : []) as { id?: unknown; type?: unknown; source?: unknown }[];
+        for (const t of data) {
+          if (typeof t.id !== "string") continue;
+          const source = typeof t.source === "string" ? t.source : String((t.source as { id?: unknown } | null)?.id ?? "");
+          txns.push({ id: t.id, type: String(t.type ?? ""), source });
+        }
+        if (!list?.has_more || !data.length) break;
+        after = String(data[data.length - 1].id);
+      }
+      const first = await db.rpc("payment_payout_record", { p_connection: connectionId, p_payout: payoutId, p_arrival: arrival, p_txns: txns });
+      if (first.error) throw new Fail("The payout could not be recorded.", 500);
+      const unknown = ((first.data?.unknown ?? []) as Txn[]).filter((t) => /^ch_[A-Za-z0-9]+$/.test(t.source)).slice(0, 50);
+      const more: Txn[] = [];
+      for (const t of unknown) {
+        try {
+          const charge = await stripe(connectionId, "GET", `charges/${encodeURIComponent(t.source)}`);
+          if (typeof charge?.payment_intent === "string") more.push({ ...t, intent: charge.payment_intent });
+        } catch { /* left for the daily settlement check */ }
+      }
+      let second: unknown = null;
+      if (more.length) {
+        const again = await db.rpc("payment_payout_record", { p_connection: connectionId, p_payout: payoutId, p_arrival: arrival, p_txns: more });
+        if (!again.error) second = again.data;
+      }
+      return json({ ok: true, payout: payoutId, arrival, transactions: txns.length, matched: first.data?.matched ?? 0, carriedBack: first.data?.carriedBack ?? 0,
+        byIntent: (second as { matched?: number } | null)?.matched ?? 0 });
     }
 
     // ---------------------------------------------------------------- administrators

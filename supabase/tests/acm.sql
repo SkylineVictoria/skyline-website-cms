@@ -7,7 +7,7 @@ do $hosted_guard$ begin if (select system_identifier from pg_control_system()) =
 -- denial, the CEO's cross-agency reassignment (RTO Manager then CEO) and the client clarifications of 10 Dec (Q2 recovery authority,
 -- Q3 cycles and invoice terms, Q4 AUD, Q10 Standard 4 previous-study rule with its own UAT cases). Fixtures only; rolled back.
 -- Run: node scripts/lab/staff-lab.mjs sql
-select plan(348);
+select plan(366);
 
 create temp table t(k text primary key, v text);
 grant all on t to public;
@@ -1276,5 +1276,48 @@ select is((select r.status || ':' || r.scope || ':' || r.commission_on || ':' ||
   from public.acm_rate_versions r join public.acm_rate_categories c on c.rate_version_id = r.id
   where r.agency_id = 'c8a00000-0000-0000-0000-000000000009' and r.source = 'f04' and r.reason like 'From the signed renewal%' group by r.id), 'confirmed:existing:tuition:enrolment=false/0.00,material=false/0.00,tuition=true/40.00',
   'COMMISSION-ON a signed renewal with other terms starts a new confirmed rate version (all enrolments) from its start');
+-- COMMISSION-RUNS (owner 2026-12-18): statement on approval, payment run periods, due runs, Stripe receipts never in the manual list
+select pg_temp.as_postgres();
+select ok((select subject = 'Commission statement: ' || b.display_name and audience = 'agency_finance' and body like '%Total payable%' from public.acm_outbox o join public.acm_batches b on b.id = pg_temp.v('cb1')
+  where o.dedupe_key = 'acm_statement:' || pg_temp.s('cb1')), 'COMMISSION-RUNS an approved run sends its statement (totals) to the agency');
+select ok((select body like '%earn no commission%' from public.acm_outbox where dedupe_key = 'acm_statement:' || pg_temp.s('ncb1')), 'COMMISSION-RUNS a no-commission statement says nothing is payable');
+select is((select count(*) from public.acm_outbox where dedupe_key like 'acm_statement:%' and object_id = pg_temp.s('cb1')), 1::bigint, 'COMMISSION-RUNS the statement is sent once per run');
+select pg_temp.as_user(pg_temp.v('u_acct'));
+select matches(pg_temp.probe(format($$select public.acm_run_create(%L, %L, %L)$$, pg_temp.s('A'), pg_temp.today(), pg_temp.today() + 1)), '^refused: A payment run cannot end after today', 'COMMISSION-RUNS a run cannot end after today');
+select matches(pg_temp.probe(format($$select public.acm_run_create(%L, %L, %L)$$, pg_temp.s('A'), pg_temp.today(), pg_temp.today() - 1)), '^refused: The period starts after it ends', 'COMMISSION-RUNS the start is on or before the end');
+select matches(pg_temp.probe(format($$select public.acm_run_create(%L, %L, %L)$$, pg_temp.s('A'), (select period_start from public.acm_batches where id = pg_temp.v('cb1')), pg_temp.today())),
+  '^refused: This period overlaps the run', 'COMMISSION-RUNS a run cannot overlap another run of the agency');
+select is((public.acm_run_next(pg_temp.v('A'))->>'start')::date, (select max(period_end) + 1 from public.acm_batches where agency_id = pg_temp.v('A') and status <> 'cancelled'),
+  'COMMISSION-RUNS the next run starts the day after the agency''s last run');
+select is(jsonb_typeof(public.acm_runs_due()), 'array', 'COMMISSION-RUNS staff see the runs that are due');
+select is((select count(*) from jsonb_array_elements(public.acm_admin_registers()->'reconcile') x join public.payments p on p.id = (x->>'id')::uuid where p.source = 'stripe'), 0::bigint,
+  'COMMISSION-RUNS Stripe receipts are never in the manual reconcile list');
+select pg_temp.as_user(pg_temp.v('ua_admin'));
+select matches(pg_temp.probe($$select public.acm_runs_due()$$), '^refused', 'COMMISSION-RUNS an agency user cannot see SLIT''s due runs');
+select pg_temp.as_postgres();
+-- COMMISSION-RUNS: Stripe payout events (payments payout_apply -> payment_payout_record / payment_payout_failed)
+insert into public.integration_connections(id, connector_id, status) values ('c8c00000-0000-0000-0000-000000000001', 'stripe', 'connected');
+insert into public.payments(id, subject_type, subject_id, description, amount_cents, amount_paid_cents, currency, status, paid_at, source, student_id, connection_id, stripe_charge_id, stripe_payment_intent_id)
+values ('98c00000-0000-0000-0000-000000000001', 'other', gen_random_uuid(), 'ZZ ACM payout 1', 50000, 50000, 'aud', 'paid', now() - interval '3 days', 'stripe', 'e8a00000-0000-0000-0000-000000000002',
+        'c8c00000-0000-0000-0000-000000000001', 'ch_zzpayout1', 'pi_zzpayout1'),
+       ('98c00000-0000-0000-0000-000000000002', 'other', gen_random_uuid(), 'ZZ ACM payout 2', 60000, 60000, 'aud', 'paid', now() - interval '3 days', 'stripe', 'e8a00000-0000-0000-0000-000000000002',
+        'c8c00000-0000-0000-0000-000000000001', null, 'pi_zzpayout2');
+select is(public.payment_payout_record('c8c00000-0000-0000-0000-000000000001', 'po_zzpayout01', pg_temp.today() - 1,
+  '[{"id": "txn_zza", "type": "charge", "source": "ch_zzpayout1"}, {"id": "txn_zzb", "type": "charge", "source": "ch_zzunknown"}, {"id": "txn_zzc", "type": "payout", "source": "po_zzpayout01"}]')->>'matched',
+  '1', 'COMMISSION-RUNS payout.paid matches a payment by its charge; an unknown charge is returned for its payment intent');
+select ok((select reconciled_by_name = 'Stripe payout' and settled_on = pg_temp.today() - 1 and stripe_balance_txn_id = 'txn_zza' from public.payments where id = '98c00000-0000-0000-0000-000000000001'),
+  'COMMISSION-RUNS the payment is matched with the bank on the payout date');
+select is(public.payment_payout_record('c8c00000-0000-0000-0000-000000000001', 'po_zzpayout01', pg_temp.today() - 1,
+  '[{"id": "txn_zzb", "type": "charge", "source": "ch_zzunknown", "intent": "pi_zzpayout2"}]')->>'matched', '1', 'COMMISSION-RUNS a charge the database did not know is matched by its payment intent');
+select is(public.payment_payout_failed('c8c00000-0000-0000-0000-000000000001', 'po_zzpayout01', 'account closed')->>'undone', '2', 'COMMISSION-RUNS payout.failed undoes the match of its payments');
+select ok((select reconciled_at is null and stripe_payout_id is null and settled_on is null and reconciliation_note like 'Stripe payout po_zzpayout01 failed%'
+  from public.payments where id = '98c00000-0000-0000-0000-000000000001'), 'COMMISSION-RUNS a failed payout leaves the payment waiting for the next payout');
+select is(public.payment_payout_record('c8c00000-0000-0000-0000-000000000001', 'po_zzpayout02', pg_temp.today(),
+  '[{"id": "txn_zzf", "type": "payout_failure", "source": "po_zzpayout01"}]')->>'carriedBack', '2', 'COMMISSION-RUNS the next payout brings back the payments of the failed one');
+select is(public.payment_payout_record('c8c00000-0000-0000-0000-000000000001', 'po_zzpayout03', pg_temp.today(),
+  '[{"id": "txn_zza", "type": "charge", "source": "ch_zzpayout1"}]')->>'matched', '0', 'COMMISSION-RUNS a payment already in a paid payout is not moved to another');
+select pg_temp.as_user(pg_temp.v('u_acct'));
+select matches(pg_temp.probe($$select public.payment_payout_record('c8c00000-0000-0000-0000-000000000001', 'po_zzpayout04', current_date, '[]')$$), '^refused', 'COMMISSION-RUNS only the payments service records payouts');
+select pg_temp.as_postgres();
 select * from finish();
 rollback;

@@ -57,6 +57,13 @@ Deno.serve(async(req:Request)=>{
    if(applied.error)return answer(503);
    await db.from('integration_webhook_events').update({status:'processed',verified_at:new Date().toISOString()}).eq('connection_id',id).eq('provider_event_id',event.id);
   }
+  // COMMISSION-RUNS (owner 2026-12-18): a Stripe payout paid into the bank (or failed) goes to payments payout_apply, which lists the payout's
+  // balance transactions and matches their card payments with the bank on the payout date (or undoes that match), no Accountant needed.
+  if((event.type==='payout.paid'||event.type==='payout.failed')&&typeof event.data?.object?.id==='string'){
+   const kicked=await db.rpc('payment_payout_dispatch',{p_connection:id,p_payout:event.data.object.id,p_event:event.type});
+   if(kicked.error)return answer(503);
+   await db.from('integration_webhook_events').update({status:'processed',verified_at:new Date().toISOString()}).eq('connection_id',id).eq('provider_event_id',event.id);
+  }
   return answer(200);
  }catch{return answer(500);}
 });

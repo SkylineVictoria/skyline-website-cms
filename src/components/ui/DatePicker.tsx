@@ -275,9 +275,11 @@ const DatePicker = forwardRef<HTMLInputElement, DatePickerProps>(function DatePi
         className={`inline-flex min-w-0 cursor-pointer items-center gap-1.5 text-left disabled:cursor-not-allowed disabled:opacity-60 ${readOnly ? "cursor-default" : ""} ${triggerClass}`}>
         <i className={`${type === "time" ? "ri-time-line" : "ri-calendar-line"} shrink-0 text-base text-foreground-500`} aria-hidden="true" />
         <span className={`min-w-0 flex-1 truncate ${label ? "" : "text-foreground-500"}`}>{label || empty}</span>
+        {/* // rule-policy: technical ui-date 2026-12-18 owner (UI-DATE): the clear button shows only on an optional field; layout only, no configurable value. */}
         {clearable ? <span role="button" tabIndex={-1} aria-label="Clear" title="Clear" className="-my-1 shrink-0 rounded p-0.5 text-foreground-400 hover:bg-background-200 hover:text-foreground-800"
           onMouseDown={(e) => e.preventDefault()} onClick={(e) => { e.stopPropagation(); clear(); }}><i className="ri-close-line" aria-hidden="true" /></span> : null}
       </button>
+      {/* // rule-policy: technical ui-date 2026-12-18 owner (UI-DATE): the hidden input keeps the field's own required / min / max; layout only, no configurable value. */}
       <input ref={inputRef} type={type} aria-hidden="true" tabIndex={-1} data-testid={testId} name={name} required={required} disabled={disabled} readOnly={readOnly}
         min={min} max={max} step={step} form={form} value={value} defaultValue={defaultValue} onChange={onChange} onInput={onInput} {...inputProps}
         style={{ position: "absolute", width: 1, height: 1, opacity: 0, pointerEvents: "none", margin: 0, padding: 0, border: 0 }} />

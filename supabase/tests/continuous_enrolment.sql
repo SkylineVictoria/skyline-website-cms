@@ -669,6 +669,25 @@ begin
   (select x->'suggest'->>'from' from jsonb_array_elements(o->'units') x where x->>'unitId' = 'zz-ce-pu-3') = 'Competent in zz-ce-pu-o'
   and (select (x->'suggest'->>'end')::date from jsonb_array_elements(o->'units') x where x->>'unitId' = 'zz-ce-pu-3') = v_today - 100
   and not exists (select 1 from public.prior_unit_results where student_id = sd), (o->'units')::text);
+ -- PREREQ-NEW-BATCH-WEEK (owner 2026-12-18): a new PreReq batch made with a student (Place student) keeps the PreReq week picked for it,
+ -- so it can be switched on (ACTIVE-NEEDS-TIMES checks at the save); here the VoE side has no PreReq batch yet
+ declare gv uuid; rv uuid; pv uuid; wk jsonb;
+ begin
+  wk := jsonb_build_array(jsonb_build_object('weekday', 3, 'startTime', '09:00', 'endTime', '13:00', 'type', 'theory', 'roomId', v_r2, 'trainerId', tr1),
+                          jsonb_build_object('weekday', 5, 'startTime', '09:00', 'endTime', '13:00', 'type', 'theory', 'roomId', v_r2, 'trainerId', tr1));
+  update public.cms_courses set voe_weekly_hours = 8 where id = cP; -- the VoE side's hours a week (the picked week adds up to them)
+  insert into public.cohort_groups(course_id, calendar, name, start_date) values (cP, 'voe', 'ZZ PU VoE intake', v_today) returning id into gv;
+  insert into public.intake_batches(intake_id, code, name, course_id, cohort_type, calendar, group_id, status, start_date, room_id, default_trainer_id)
+   values (ip, 'ZZPUV', 'ZZ PU VoE Regular', cP, 'regular', 'voe', gv, 'planned', t1, v_r2, tr1) returning id into rv;
+  perform set_config('lms.new_batch_week_prerequisite', wk::text, true);
+  pv := public.prereq_side_ensure(rv, true);
+  perform set_config('lms.new_batch_week_prerequisite', '', true);
+  begin set constraints zzw_active_needs_times immediate; t := 'saved'; set constraints zzw_active_needs_times deferred;
+  exception when others then t := sqlerrm; end;
+  v_res := v_res || pg_temp.pu_r('PREREQ-NEW-BATCH-WEEK: a new PreReq batch made with its first student keeps the picked week (its class times) and is switched on',
+   t = 'saved' and (select is_active from public.intake_batches where id = pv)
+   and (select count(*) from public.batch_week_times w where w.batch_id = pv and w.trainer_id = tr1 and w.room_id = v_r2) = 2, coalesce(t, '-') || ' pv=' || coalesce(pv::text, '-'));
+ end;
  perform set_config('request.jwt.claims', '', true);
  begin perform public.prior_units_options(sd, cP); t := 'allowed'; exception when others then t := sqlstate; end;
  v_res := v_res || pg_temp.pu_r('staff only: without a CMS sign-in it is refused (42501); browsers cannot write prior_unit_results directly',

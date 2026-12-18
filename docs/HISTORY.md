@@ -6,6 +6,13 @@ repeats of the same entry were kept once. New entries go at the top, under today
 
 ## 2026-12-18
 
+### PREREQ-NEW-BATCH-WEEK (2026-12-18, owner: "Now what is it", after PLACE-WITHOUT-ENGINE)
+- Bug: Create batch and place (Himani, AUR30620, PreReq from 25 Jan) was then refused at the save with "P1 (PreReq) has no class times, so it cannot be switched on". The new PreReq batch got its run classes, but the PreReq week picked on the screen was never stored as its class times, so ACTIVE-NEEDS-TIMES (checked at commit) refused it. The earlier rolled-back tests ended before commit, so they never reached that check.
+- Fix, migration 20261218360000_prereq_new_batch_week: prereq_side_ensure stores the picked PreReq week on the PreReq batch before switching it on, when it has no class times yet.
+- Tests: continuous_enrolment.sql PU case PREREQ-NEW-BATCH-WEEK (red without the fix with the live message, green with it; checks the save-time constraint). Lab (1180 migrations): CE 797/825 (the 28 known), qualification 111/111 and qualification_brief 240/242 (Melbourne clock), others at baseline.
+- Hosted: rolled-back test of the exact file + Himani's placement with every save-time check run: OK, P1 5 weekly times / 14 classes, C2 5 / 525, 0 duplicate classes, 36 allocations, 0 open items. Applied (owner approved the call) with history row 20261218360000 (stored md5 = file). Highest hosted and local migration 20261218360000. check-migration-sync NOT RUN (no access token). Himani not placed yet: the owner places her from the screen.
+- Open (owner, prior units "No need to start and end date plz just upload proof"): AVETMISS needs activity dates on Credit transfer / RPL; which date to store automatically is waiting for the owner.
+
 ### PLACE-WITHOUT-ENGINE (2026-12-18, owner: "Why class is assigned it's only in master calender batch just need to sync with it simple", then "Sure go")
 - Bug: Create batch and place (Himani, AUR30620, PreReq from 25 Jan) refused with "This batch already has a class on 25 Jan 2027 from 09:00 to 13:00". Cause (traced in a rolled-back hosted test): while Place student laid the PreReq run from the master calendar, the scheduling engine woke on each new run unit (scheduling_on_batch, for her open "no batch" items) and placed her itself with the run's classes; the placement then added the same classes again.
 - Fix, migration 20261218350000_place_without_engine: scheduling_run_safe returns at once while Place student runs (lms.placing); student_place closes the student's open scheduling items after placing. PreReq dates still come only from the master calendar; nothing else changes.

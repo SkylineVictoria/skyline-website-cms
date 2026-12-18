@@ -456,7 +456,7 @@ end $bd$;
 create function pg_temp.pu_r(p_name text, p_ok boolean, p_detail text default null) returns jsonb language sql as $$ select jsonb_build_array(jsonb_build_object('name', p_name, 'ok', coalesce(p_ok, false), 'detail', p_detail)) $$;
 do $pu$
 declare
- v_today date := public.course_intake_today(); cP text := 'zz-ce-pu';
+ v_today date := public.course_intake_today(); cP text := 'zz-ce-pu'; v_r3b uuid;
  v_ag uuid; v_loc uuid; v_r1 uuid; v_r2 uuid; tr1 uuid; ip uuid; gp uuid; rp uuid; pp uuid; r2 uuid; t1 date; t2 date; t3 date;
  sa uuid; ea uuid; sb uuid; eb uuid; sc uuid; ec uuid; sd uuid; v_oi uuid; v_pf text; v_app2 uuid; o jsonb; s jsonb; t text; v_app uuid; v_int uuid; v_ctx text;
  v_res jsonb := '[]'::jsonb; -- the checks, kept while the scenario's data is undone at the end
@@ -539,6 +539,18 @@ begin
  v_res := v_res || pg_temp.pu_r('all PreReq units finished: only unit starts are offered (a student not known yet is still offered PreReq starts)',
   (s->>'prereqDone')::int = 3 and jsonb_array_length(o) > 0 and not exists (select 1 from jsonb_array_elements(o) x where (x->>'prereq')::boolean)
   and exists (select 1 from jsonb_array_elements(public.student_start_options(cP, 'coe', null, rp)) x where (x->>'prereq')::boolean), s::text || ' ' || o::text);
+ -- START-OPTIONS-BATCH: a Regular batch that skips a master start (its own order, like R1's summer gap) is not offered that start
+ insert into public.intake_batches(intake_id, code, name, course_id, cohort_type, calendar, parallel_of, status, start_date, room_id, default_trainer_id)
+  values (ip, 'ZZPUR3', 'ZZ PU Regular C', cP, 'regular', 'coe', rp, 'planned', t2, v_r2, tr1) returning id into v_r3b;
+ perform set_config('lms.master_sync', 'on', true);
+ insert into public.intake_batch_units(batch_id, unit_id, batch_type, course_id, start_date, end_date, capacity, cycle) values
+  (v_r3b, 'zz-ce-pu-2', 'regular', cP, t2, t2 + 27, 10, 1), (v_r3b, 'zz-ce-pu-3', 'regular', cP, t3, t3 + 27, 10, 1);
+ perform set_config('lms.master_sync', coalesce(v_ms, ''), true);
+ v_res := v_res || pg_temp.pu_r('no PreReq to do: only the chosen Regular batch''s own unit starts are offered (a master start it skips is not)',
+  (select (x->>'date')::date from jsonb_array_elements(public.student_start_options(cP, 'coe', null, v_r3b, sa)) x limit 1) = t2
+  and not exists (select 1 from jsonb_array_elements(public.student_start_options(cP, 'coe', null, v_r3b, sa)) x where (x->>'date')::date = t1)
+  and exists (select 1 from jsonb_array_elements(public.student_start_options(cP, 'coe', null, rp, sa)) x where (x->>'date')::date = t1),
+  public.student_start_options(cP, 'coe', null, v_r3b, sa)::text);
  s := public.student_place(null, (o->0->>'date')::date, rp, null, null, 'PU test', jsonb_build_object('studentId', sa));
  ea := (s->>'enrolmentId')::uuid;
  v_res := v_res || pg_temp.pu_r('all PreReq units finished: no PreReq batch, the three recorded as Credit transfer with the proof on the unit rows',

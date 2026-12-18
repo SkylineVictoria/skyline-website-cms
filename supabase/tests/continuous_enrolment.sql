@@ -5368,6 +5368,45 @@ begin
   exception when others then if sqlerrm <> 'PAD-UNDO' then t := 'refused: ' || sqlerrm; end if; end;
   perform pg_temp.chk('places-active-deferred', 'a Completed Qualification gives up its batch places (as Cancelled and Suspended do)', t = 'places 0 members 0', t);
  end;
+ -- 10. UNIT-STATUS-REINSTATE + UNIT-STATUS-CODES (owner 2026-12-18, 20261218110000)
+ declare v_pe uuid; v_st uuid; v_u text; v_u2 text; v_code text; begin
+  select a.enrolment_id, e.student_id, a.unit_id into v_pe, v_st, v_u from public.batch_allocations a join public.intake_enrolments e on e.id = a.enrolment_id
+   join public.lms_unit_students l on l.student_id = e.student_id and l.unit_id = a.unit_id and l.course_id = e.course_id
+   where e.status = 'active' and a.allocation_status = 'active' order by a.allocated_at limit 1;
+  select l.unit_id into v_u2 from public.lms_unit_students l join public.intake_enrolments e on e.id = v_pe and e.student_id = l.student_id and e.course_id = l.course_id
+   where l.unit_id <> v_u order by l.unit_id limit 1;
+  begin
+   t := '';
+   for v_code in select unnest(array['52', '42', '81', '82']) loop
+    set local session_replication_role = replica;
+    update public.lms_unit_students l set outcome_code = v_code, actual_start_date = v_today - 2, actual_end_date = v_today - 1 from public.intake_enrolments e where e.id = v_pe and l.student_id = e.student_id and l.course_id = e.course_id and l.unit_id = v_u;
+    set local session_replication_role = origin;
+    perform public.student_unit_sync(v_pe, v_u);
+    t := t || v_code || '=' || (select internal_status from public.student_units where enrolment_id = v_pe and unit_id = v_u) || ' ';
+   end loop;
+   raise exception 'USR-UNDO';
+  exception when others then if sqlerrm <> 'USR-UNDO' then t := 'refused: ' || sqlerrm; end if; end;
+  perform pg_temp.chk('unit-status-codes', 'internal status: 52 not yet competent, 42 / 82 withdrawn, 81 completed', t = '52=not_yet_competent 42=withdrawn 81=completed 82=withdrawn ', t);
+  begin
+   set local session_replication_role = replica;
+   update public.lms_unit_students l set outcome_code = '40', outcome_manual = false, actual_start_date = v_today, actual_end_date = v_today from public.intake_enrolments e where e.id = v_pe and l.student_id = e.student_id and l.course_id = e.course_id and l.unit_id = v_u;
+   update public.lms_unit_students l set outcome_code = '40', outcome_manual = true, actual_start_date = v_today, actual_end_date = v_today from public.intake_enrolments e where e.id = v_pe and l.student_id = e.student_id and l.course_id = e.course_id and l.unit_id = v_u2;
+   update public.intake_enrolments set status = 'withdrawn' where id = v_pe;
+   set local session_replication_role = origin;
+   perform public.unit_status_auto_apply(v_st, null);
+   t := 'cancelled: ' || (select string_agg(l.outcome_code, ',' order by l.unit_id) from public.lms_unit_students l join public.intake_enrolments e on e.id = v_pe and e.student_id = l.student_id and e.course_id = l.course_id where l.unit_id in (v_u, v_u2));
+   set local session_replication_role = replica; update public.intake_enrolments set status = 'active' where id = v_pe; set local session_replication_role = origin;
+   perform public.unit_status_auto_apply(v_st, null);
+   t := t || ' / reinstated: ' || (select string_agg(l.outcome_code || case when l.actual_end_date is null then ' no end' else ' end' end
+           || case when l.actual_start_date = v_today and l.outcome_code = '85' then ' start=cancel date' else '' end, ',' order by l.unit_id)
+         from public.lms_unit_students l join public.intake_enrolments e on e.id = v_pe and e.student_id = l.student_id and e.course_id = l.course_id where l.unit_id in (v_u, v_u2))
+     || ' / manual ' || (select l.outcome_code from public.lms_unit_students l join public.intake_enrolments e on e.id = v_pe and e.student_id = l.student_id and e.course_id = l.course_id where l.unit_id = v_u2);
+   raise exception 'USR-UNDO';
+  exception when others then if sqlerrm <> 'USR-UNDO' then t := 'refused: ' || sqlerrm; end if; end;
+  perform pg_temp.chk('unit-status-reinstate', 'an automatic 40 stays while Cancelled and moves back (85 / 70, no end, not dated on the cancel date) once reinstated; a staff 40 stays',
+   t like 'cancelled: 40,40 / reinstated: %' and t like '% / manual 40' and t not like '%start=cancel date%'
+   and ((v_u < v_u2 and split_part(split_part(t, 'reinstated: ', 2), ',', 1) in ('85 no end', '70 no end')) or (v_u > v_u2 and split_part(split_part(split_part(t, 'reinstated: ', 2), ' / ', 1), ',', 2) in ('85 no end', '70 no end'))), t);
+ end;
  perform set_config('request.jwt.claims', '', true);
  begin perform public.inherit_signs(p_batch => rp); t := 'allowed'; exception when others then t := sqlstate; end;
  perform pg_temp.chk('inherit-signs', 'staff only: without a CMS sign-in it is refused (42501)', t = '42501', t);

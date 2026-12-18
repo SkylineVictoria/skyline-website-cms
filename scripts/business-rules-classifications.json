@@ -13374,5 +13374,13 @@
       "e84fd976ba51a2efc6b8837ce7104b0c995334c0d0e846b6f29db6eeced37932",
       "ce167ab80fbc0cca5419198f55310f4892d5a4042b3d36d79cf7cfbb24b9c897"
     ]
+  },
+  {
+    "type": "technical",
+    "id": "unit-status-reinstate",
+    "reason": "UNIT-STATUS-REINSTATE (owner 2026-12-18: \"fix the other two also\"): register text of the fixed rule; status codes named are AVETMISS outcome codes, not configurable values.",
+    "fingerprints": [
+      "af54377edb0ebd09d86841b7bdd9996f158916a4cade26ef0e4467deb15924de"
+    ]
   }
 ]

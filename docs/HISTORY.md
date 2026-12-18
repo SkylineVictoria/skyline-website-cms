@@ -6,6 +6,11 @@ repeats of the same entry were kept once. New entries go at the top, under today
 
 ## 2026-12-18
 
+### UNIT-STATUS-REINSTATE + UNIT-STATUS-CODES (released 2026-12-18 on the owner's go: "Yes apply it and push it live"; migration 20261218110000 applied with its history row, hosted 1152 migrations; no frontend change)
+- Owner: "fix the other two also" (from the lab status test). Migration 20261218110000_unit_status_reinstate: unit_status_target / unit_status_auto_apply also move an automatic 40 (a Cancelled Qualification's) once the Qualification is In Progress / Deferred / Suspended again: 85 or 70, end cleared, the cancel date not kept as a start; a staff 40 (Manual) never moves. student_unit_sync: 52 -> not yet competent (was recognised), 42 / 82 -> withdrawn, 81 -> completed (were not scheduled); an active place wins when reading scheduled. Re-sync of affected rows (hosted: none). Fixed rule UNIT-STATUS-REINSTATE; continuous_enrolment case 10 (2 checks).
+- Hosted probe (rolled back): an active student's 36 units: the new automatic status would change none; no automatic 40 on a Qualification that is not Cancelled. A whole-school re-run probe timed out at the MCP limit (rolled back, functions unchanged afterwards).
+- Lab (fresh replay, 1152 migrations): continuous_enrolment 768/796 (2 new checks pass; same 28 known failures); every other suite as in PLACES-ACTIVE-DEFERRED. Status scenario: codes map as above; Cancelled -> Active units back to 85 with places, credit transfer kept.
+
 ### PLACES-ACTIVE-DEFERRED (released 2026-12-18 on the owner's go: "Yes push it live"; migration 20261218100000 applied with its history row; hosted after: HIMANI 0 places, 1 release logged, no non-Active/Deferred Qualification with a place, 108 Active/Deferred places unchanged; no frontend change)
 - Owner: "Can u make sure student is assigned to batch only with active and deferred status". Batch membership was already held to Active / Deferred (STUDENT-HOLDS-RESOURCES); unit places were not.
 - Found (lab status test + hosted read): the scheduling engine placed a Tentative Qualification's units on insert; hosted HIMANI Patel (Tentative) holds 34 unit places in C1 / P1 from "Scheduling engine (enrolment confirmed)" (17 Dec). A Completed Qualification kept its batch membership.

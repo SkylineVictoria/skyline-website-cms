@@ -25,7 +25,7 @@ do $hosted_guard$ begin if (select system_identifier from pg_control_system()) =
 -- permanent pay link; split (first part, in effect once received), pay link first part or more, reminders, the Issue CoE / VoE gate and override, the
 -- same rows on the Qualification, withdrawn before the CoE: unpaid cancelled and a 05D refund request.
 -- INITIAL-FEES part 2 (owner 11 Dec, section 8b): library fees invoiced at once, custom fees after the RTO Manager or CEO, Pay now, reminders (3 days, 24 h, 3 overdue, then a staff task), the three fee sections and dues.
-select plan(518);
+select plan(521);
 create function pg_temp.fx_usi_valid() returns trigger language plpgsql as $fx$ begin
   insert into public.application_usi(application_id, usi, status, environment)
   select new.id, s.details->>'usi_number', 'valid', 'test' from public.enrollment_students s
@@ -1162,6 +1162,16 @@ select is((select (public.payment_scholarship_letter_data(x.id)->'values'->'scho
   (select public.payment_money(x.amount_cents) from public.payment_scholarships x where x.plan_id = pg_temp.v('p3') and x.source = 'plan'), 'SCHOLARSHIP-AWARD-LETTER the amount is printed as $1,500.00 (the letter adds AUD)');
 select lives_ok($$update public.payment_plan_variations set status = status where status = 'applied'$$, 'SCHOLARSHIP-AWARD-LETTER an applied change saved again makes no second scholarship');
 select is((select count(*)::int from public.payment_scholarships x where x.plan_id = pg_temp.v('p3') and x.source = 'plan'), 1, 'SCHOLARSHIP-AWARD-LETTER one letter per approval (never made twice)');
+-- SCHOLARSHIP-LETTER-FOLLOWUPS: the fee box counts the plan-change scholarship (course fee before scholarships = plan total + every applied
+-- scholarship), letters print the ABN grouped, and the direct worker start never fails (nothing starts in the lab: system tick off)
+select is((select (public.payment_plan_full_json_base(pg_temp.v('p3'), 'staff')->'lines'->>'courseFeeCents')::bigint
+           - (public.payment_plan_full_json_base(pg_temp.v('p3'), 'staff')->'lines'->>'totalPayableCents')::bigint),
+  (select coalesce(sum(amount_cents), 0)::bigint from public.payment_scholarships where plan_id = pg_temp.v('p3') and status = 'applied'),
+  'SCHOLARSHIP-LETTER-FOLLOWUPS the course fee before scholarships = total payable + every applied scholarship (the plan-change one included)');
+select is(public.letter_format_abn('20643760721') || '|' || public.letter_format_abn(' 20 643760 721 ') || '|' || public.letter_format_abn('ABN pending')
+  || '|' || public.letter_institute_value('rto', '45989'), '20 643 760 721|20 643 760 721|ABN pending|45989',
+  'SCHOLARSHIP-LETTER-FOLLOWUPS the ABN prints as 20 643 760 721 (other values as entered)');
+select is(public.notification_dispatch_now(), null, 'SCHOLARSHIP-LETTER-FOLLOWUPS the direct worker start does nothing while the system tick is off, and never fails');
 -- PLAN-INTAKE-END: an auto-created ongoing intake starting the same day as a dated intake of the same side is hidden from the form's start dates
 select pg_temp.as_postgres();
 select pg_temp.rule('lms.join_dates', '"Intake day one only"');
@@ -1233,8 +1243,8 @@ select is((select count(*)::int from public.payment_plan_notices where ref = 'sc
 select is((select title || '|' || status from public.qualification_tasks where enrolment_id = pg_temp.v('sch_q') and event = 'fee_changed'), 'Fee changed: check PRISMS / CoE|open',
   'SCH staff get "Fee changed: check PRISMS / CoE" (nothing changed in PRISMS)');
 select is((select (j->'lines'->>'courseFeeCents') || '|' || (j->'lines'->>'scholarshipCents') || '|' || (j->'lines'->>'totalPayableCents') || '|' || (select string_agg(x->>'name', ',' order by x->>'name') from jsonb_array_elements(j->'scholarships') x)
-  from (select public.payment_plan_full_json(pg_temp.v('p3'), 'staff') j) z), '812500|162500|650000|Scholarship,ZZ Merit Scholarship',
-  'SCH the plan shows the course fee, the scholarship line and the total payable (the plan''s CEO-approved Scholarship listed with its letter, not counted again)');
+  from (select public.payment_plan_full_json(pg_temp.v('p3'), 'staff') j) z), '950000|300000|650000|Scholarship,ZZ Merit Scholarship',
+  'SCH the plan shows the course fee before scholarships (9,500), every applied scholarship (the CEO-approved one included: SCHOLARSHIP-LETTER-FOLLOWUPS) and the total payable');
 select is((select jsonb_array_length(j->'scholarships') || '|' || (select bool_or(x ? 'reason') from jsonb_array_elements(j->'scholarships') x)::text from (select public.payment_plan_full_json(pg_temp.v('p3'), 'student') j) z), '2|false',
   'SCH the student sees the approved scholarship, without staff notes');
 select is((select x.letter_error like 'The letter was not asked for:%' and x.letter_document_id is null from public.payment_scholarships x where x.id = pg_temp.v('sch1')), true,

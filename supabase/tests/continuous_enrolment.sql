@@ -69,6 +69,12 @@ begin
  insert into hr.staff_profiles(first_name, last_name, email, status) values ('ZZ', 'OD Trainer', 'zz.od.tr1@example.test', 'active') returning id into tr1;
  insert into hr.staff_profiles(first_name, last_name, email, status) values ('ZZ', 'OD Second', 'zz.od.tr2@example.test', 'active') returning id into tr2;
  insert into public.course_trainers(course_id, staff_id, status, is_main, source) values (cO, tr1, 'confirmed', true, 'manual'), (cO, tr2, 'confirmed', false, 'manual');
+ -- INACTIVE-TRAINER-NOT-ADDED (owner 2026-12-18): an Inactive staff member is never confirmed as a course's trainer (so never offered for its batches)
+ insert into hr.staff_profiles(first_name, last_name, email, status) values ('ZZ', 'OD Inactive', 'zz.od.inactive@example.test', 'active') returning id into v_trn;
+ update hr.staff_profiles set status = 'inactive' where id = v_trn; -- a profile starts active here (fixture), then HR switches it off
+ begin perform public.course_trainers_set(cO, v_trn, 'confirmed', false); t := 'accepted'; exception when others then t := sqlerrm; end;
+ perform pg_temp.chk('prereq-on-demand', 'INACTIVE-TRAINER-NOT-ADDED an Inactive staff member is not confirmed as a trainer of the course',
+  t like '%not an active staff member%' and not exists (select 1 from public.course_trainers where course_id = cO and staff_id = v_trn), t);
  -- the PreReq calendar: Monday and Wednesday 09:00-13:00 = 8 class hours a week
  insert into public.course_prereq_calendars(course_id, calendar, start_date, cycles, week)
   values (cO, 'coe', v_today, 1, '[{"weekday": 1, "start": "09:00", "end": "13:00", "type": "theory"}, {"weekday": 3, "start": "09:00", "end": "13:00", "type": "theory"}]')
@@ -2016,22 +2022,17 @@ begin
   set constraints master_follow_apply immediate; set constraints master_follow_apply deferred;
   perform pg_temp.chk('batches-follow-master', 'a started unit keeps its dates when the master moves',
    (select start_date = public.course_intake_today() - 1 from public.intake_batch_units where id = fu));
-  -- PREREQ-MASTER-RUNS (owner 2026-12-16, replaces BATCH-CALENDAR-CHOICE / BATCH-OWN-CALENDAR-EDITOR): everything follows the master: a batch's
-  -- own calendar and its own unit dates are refused; the batch calendar is read only
-  begin fr := public.batch_calendar_choose(fb, true); v_e := 'none'; exception when others then v_e := sqlerrm; end;
-  perform pg_temp.chk('batch-calendar-choice', 'PREREQ-MASTER-RUNS: a batch''s own calendar is refused (every Regular batch follows the master)',
-   v_e like '%follow%master%' and not (select own_calendar from public.intake_batches where id = fb) and (select coe_schedule_id is not null from public.intake_batch_units where id = fu), v_e);
+  -- NO-BATCH-OWN-CALENDAR (owner 2026-12-18, replaces PREREQ-MASTER-RUNS' refusal checks): everything follows the master: a batch has no
+  -- calendar switch and no unit date override any more, the own-calendar commands are gone, and the batch calendar is read only
+  perform pg_temp.chk('batch-calendar-choice', 'NO-BATCH-OWN-CALENDAR: no own-calendar switch, no unit date override, no own-calendar commands; the unit stays on the master',
+   not exists (select 1 from information_schema.columns where table_schema = 'public'
+                 and ((table_name = 'intake_batches' and column_name = 'own_calendar') or (table_name = 'intake_batch_units' and column_name = 'manual_override')))
+   and to_regprocedure('public.batch_calendar_choose(uuid, boolean)') is null and to_regprocedure('public.batch_calendar_save(uuid, jsonb)') is null
+   and to_regprocedure('public.batch_unit_dates(uuid, date, date)') is null
+   and (select coe_schedule_id is not null from public.intake_batch_units where id = fu));
   fr := public.batch_calendar_get(fb);
-  perform pg_temp.chk('batch-own-calendar', 'the batch calendar lists its units with hours and dates (read only: the master''s dates)',
-   jsonb_array_length(fr->'rows') >= 1 and (fr->'rows'->0) ? 'hours', left(fr::text, 200));
-  begin perform public.batch_calendar_save(fb, jsonb_build_array(jsonb_build_object('unitBatchId', fu, 'start', f0 + 28, 'end', f0 + 41))); v_e := 'none';
-  exception when others then v_e := sqlerrm; end;
-  perform pg_temp.chk('batch-own-calendar', 'PREREQ-MASTER-RUNS: saving a batch calendar of its own is refused; the unit keeps the master''s dates',
-   v_e like '%follows the master calendar%' and (select start_date <> f0 + 28 from public.intake_batch_units where id = fu), v_e);
-  begin perform public.batch_unit_dates(fu, f0 + 28, f0 + 30); v_e := 'none'; exception when others then v_e := sqlerrm; end;
-  perform pg_temp.chk('batch-calendar-choice', 'a batch that follows the master refuses its own unit dates', v_e like '%follows the master calendar%', v_e);
-  begin perform public.batch_calendar_choose((select id from public.intake_batches where cohort_type = 'catch_up' limit 1), true); v_e := 'none'; exception when others then v_e := sqlerrm; end;
-  perform pg_temp.chk('batch-calendar-choice', 'a catch-up batch has no master to follow', v_e like '%Only a Regular batch%' or v_e like '%not found%', v_e);
+  perform pg_temp.chk('batch-own-calendar', 'the batch calendar lists its units with hours and dates (read only: the master''s dates; no own-calendar flag)',
+   jsonb_array_length(fr->'rows') >= 1 and (fr->'rows'->0) ? 'hours' and not (fr ? 'ownCalendar'), left(fr::text, 200));
   perform set_config('request.jwt.claims', '', true);
  exception when others then
   perform pg_temp.chk('batches-follow-master', 'scenario ran', false, sqlerrm);
@@ -5119,9 +5120,7 @@ begin
   and (s->'timeline'->>'regularStart')::date = t2 and (select home_cohort_id from public.intake_enrolments where id = ea) = r2
   and (select course_start_date from public.intake_enrolments where id = ea) = (o->1->>'date')::date
   and exists (select 1 from public.lms_audit_log l where l.action = 'student_placed' and l.entity_id = ea::text and l.reason = 'SP later start'), left(s::text, 900));
- -- PREREQ-MASTER-RUNS: dates come only from the master: a batch's own calendar and a unit date off the master are refused
- begin update public.intake_batches set own_calendar = true where id = rp; t := 'accepted'; exception when others then t := sqlerrm; end;
- perform pg_temp.chk('student-place', 'PREREQ-MASTER-RUNS: a batch''s own calendar is refused (every Regular batch follows the master)', t like '%follow%master%', t);
+ -- PREREQ-MASTER-RUNS: dates come only from the master: a unit date off the master is refused (NO-BATCH-OWN-CALENDAR: there is no own-calendar switch)
  begin update public.intake_batch_units set start_date = t2 + 7, end_date = t2 + 34 where batch_id = rp and unit_id = 'zz-ce-sp-2'; t := 'accepted'; exception when others then t := sqlerrm; end;
  perform pg_temp.chk('student-place', 'PREREQ-MASTER-RUNS: a Regular unit date off the master calendar is refused', t like '%master%', t);
  -- MASTER-CHANGE (owner 2026-12-16, item 10): unit 3 moves a week later in the master. Every future class of both Regular batches and the

@@ -6,6 +6,10 @@ repeats of the same entry were kept once. New entries go at the top, under today
 
 ## 2026-12-18
 
+### COMMISSION-ATTACHMENT (2026-12-18, owner: "Need the attachment for the commission turn off"; frontend only)
+- Commission on / off window (student plan instalment): new optional Attachment (PDF or image) next to the evidence text. It is uploaded to the staff-only finance evidence store (Admin / CEO / RTO Manager) under the student, and its place is kept on the evidence line, so an RTO Manager's request to the CEO carries it too. The plan history's Commission changes show an Attachment link that opens it through a 5-minute link.
+- Checks: type-check, lint, build, business-rules gate.
+- rules-register: none (an optional file next to an existing optional evidence field; no limit, check or order changes)
 ### MISSING-BY-KIND (owner 2026-12-18: "show as prereq and regular dates plz"; frontend only, no migration, no Edge Function)
 - A student's Units (By batch): the units with no class are split into "PreReq · Not in a class" (PreReq calendar runs) and "Regular · Not in a class" (master calendar runs), PreReq first, each in date order with its date range in the heading. Display only.
 - rules-register: none display only; the dates are already decided by the master and PreReq calendars.

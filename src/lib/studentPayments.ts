@@ -216,6 +216,12 @@ export async function uploadPaymentEvidence(studentId: string, file: File): Prom
   if (r.error) throw new Error(r.error.message);
   return path;
 }
+/** The evidence text with the attached file's place on its last line ("File: <path>"), read back by splitAttachment. */
+export const withAttachment = (text: string, path: string | null) => [text.trim(), path ? `File: ${path}` : ""].filter(Boolean).join("\n");
+export const splitAttachment = (evidence: string | null) => {
+  const m = /(?:^|\n)File: (\S+)$/.exec(evidence ?? "");
+  return { text: m ? (evidence ?? "").slice(0, m.index).trim() : (evidence ?? "").trim(), path: m ? m[1] : null };
+};
 /** A short-lived link to a payment's evidence (finance staff only). */
 export async function paymentEvidenceUrl(path: string): Promise<string> {
   const r = await supabase.storage.from("finance-evidence").createSignedUrl(path, 300);

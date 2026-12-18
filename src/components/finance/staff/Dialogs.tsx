@@ -5,7 +5,7 @@ import { useState, type ReactNode } from "react";
 import { Button, Field, Modal, Select, TextArea, TextInput } from "@/pages/admin/components/ui";
 import { financeRpc } from "@/lib/financeAdmin";
 import {
-  createPlanCharge, recordStaffPayment, setBankTransfer, setInstalmentCommission, uploadPaymentEvidence, writeNote, type CommissionScope, type FeeCharge, type FeeTypeOption,
+  createPlanCharge, recordStaffPayment, setBankTransfer, setInstalmentCommission, uploadPaymentEvidence, withAttachment, writeNote, type CommissionScope, type FeeCharge, type FeeTypeOption,
   type StaffInstalment, type StaffPlan, type StaffQualification,
 } from "@/lib/studentPayments";
 import { centsToInput, day, errorText, money, parseMoney, today } from "./format";
@@ -47,11 +47,14 @@ const COMMISSION_SCOPE: Record<CommissionScope, string> = {
 export function CommissionModal({ plan, instalment, onClose, onDone }: { plan: StaffPlan; instalment: StaffInstalment; onClose: () => void; onDone: Done }) {
   const on = plan.commission?.find((x) => x.id === instalment.id)?.on ?? false; const enable = !on;
   const [scope, setScope] = useState<CommissionScope>("this"); const [reason, setReason] = useState(""); const [evidence, setEvidence] = useState("");
+  const [file, setFile] = useState<File | null>(null);
   const label = instalment.kind === "charge" ? instalment.label ?? "charge" : `instalment ${instalment.n}`;
   const missing = reason.trim().length < 3 ? "Reason" : "";
   return <ActionModal title={`Commission ${enable ? "on" : "off"} · ${label}`} submit={enable ? "Turn commission on" : "Turn commission off"} ready={!missing} onClose={onClose}
     run={async () => {
-      const r = await setInstalmentCommission(instalment.id, scope, enable, reason.trim(), evidence);
+      // COMMISSION-ATTACHMENT (owner 2026-12-18): the attached file goes to the staff-only finance evidence store; its place is kept with the evidence text
+      const path = file ? await uploadPaymentEvidence(plan.studentId, file) : null;
+      const r = await setInstalmentCommission(instalment.id, scope, enable, reason.trim(), withAttachment(evidence, path));
       if (r.requested) { onDone(`Sent to the CEO for approval: commission stays ${on ? "on" : "off"} until the CEO approves.`); return ""; }
       onDone([`Commission ${enable ? "on" : "off"} for ${r.changed} instalment${r.changed === 1 ? "" : "s"}.`,
         r.skipped.length ? `Not changed: ${r.skipped.map((s) => `instalment ${s.seq} (${s.why})`).join(", ")}.` : "",
@@ -68,6 +71,9 @@ export function CommissionModal({ plan, instalment, onClose, onDone }: { plan: S
       <TextInput value={reason} maxLength={2000} onChange={(e) => setReason(e.target.value)} data-testid="payments-commission-reason" /></Field>
     <Field label="Evidence (optional)"><TextArea rows={2} maxLength={2000} value={evidence} onChange={(e) => setEvidence(e.target.value)} placeholder="Document, letter or check this rests on"
       data-testid="payments-commission-evidence" /></Field>
+    <Field label="Attachment (optional)" hint="The letter, email or document this rests on (PDF or image). Staff only; opened from the plan's Commission changes.">
+      <input type="file" accept=".pdf,.png,.jpg,.jpeg,.webp,application/pdf,image/*" onChange={(e) => setFile(e.target.files?.[0] ?? null)} className="block text-sm" data-testid="payments-commission-file" />
+    </Field>
     <p className="text-xs text-foreground-600">Instalments already in a locked commission batch never change: a correction goes through a variation. A draft batch holding a changed instalment is recalculated and must be sent to the agency again. The Standard 4 regulatory hold (Commission tab) still applies when commission is on.</p>
     {missing ? <p className="text-sm text-red-700" data-testid="payments-commission-missing">Fill in: {missing}</p> : null}
   </ActionModal>;

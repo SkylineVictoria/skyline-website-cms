@@ -13606,5 +13606,15 @@
       "6453f67c1df2a1f2a3ede789f34e376e3876e49c2facb9f67dbcef85be53111b",
       "6b1f249e3442b6cbb3c488087a1038856d6f1c86edef2ab3bd4806f36962609c"
     ]
+  },
+  {
+    "type": "technical",
+    "id": "commission-attachment-ui",
+    "reason": "COMMISSION-ATTACHMENT (owner 2026-12-18, \"Need the attachment for the commission turn off\"): an optional file attached when commission is turned on or off, kept in the staff-only finance evidence store and opened from the plan history; display only, no rule changes.",
+    "fingerprints": [
+      "502b841a02793685a296d23cafab336280cb77e07ebf78c0dafa3d9becac458d",
+      "18b77850ebfaf2b48bd47fe93ac87a1064be541cad5b444a4e95803e6cd28e20",
+      "5569d293281158c18a9914e47cf04c1f88c27a06a9ff0da5202f4fe98deb9d06"
+    ]
   }
 ]

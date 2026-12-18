@@ -2,7 +2,7 @@
 // cancelled), earlier variations with their approvals, and the plan's versions (who, when, why, what changed).
 import { useState } from "react";
 import { Badge, Button } from "@/pages/admin/components/ui";
-import { cancelVariation, type PlanChange, type PlanVariation, type StaffPlan } from "@/lib/studentPayments";
+import { cancelVariation, paymentEvidenceUrl, splitAttachment, type PlanChange, type PlanVariation, type StaffPlan } from "@/lib/studentPayments";
 import ApprovalSteps from "./ApprovalSteps";
 import { ROLE, day, errorText, money, statusWords, when, type Can } from "./format";
 
@@ -71,9 +71,20 @@ export default function PlanHistory({ plan, can, onDecided }: { plan: StaffPlan;
         <p><Badge tone={c.enabled ? "success" : "muted"}>Commission {c.enabled ? "on" : "off"}</Badge> {c.instalments.map((x) => x.kind === "charge" ? "charge" : `instalment ${x.seq}`).join(", ")}
           <span className="text-foreground-600"> (was {c.enabled ? "off" : "on"}) · {c.scope === "this" ? "this instalment only" : c.scope === "later" ? "this and all later instalments" : "all unbatched instalments"}</span></p>
         <p className="text-foreground-700">{c.reason}</p>
-        {c.evidence ? <p className="text-xs text-foreground-600">Evidence: {c.evidence}</p> : null}
+        {c.evidence ? <CommissionEvidence evidence={c.evidence} /> : null}
         {c.skipped?.length ? <p className="text-xs text-foreground-600">Not changed: {c.skipped.map((x) => `instalment ${x.seq} (${x.why})`).join(", ")}</p> : null}
         <span className="block text-xs text-foreground-500">{c.by ?? "—"}{c.role ? ` (${ROLE[c.role] ?? c.role})` : ""} · {when(c.at)}</span>
       </li>)}</ul></div> : null}
   </details>;
+}
+
+/** COMMISSION-ATTACHMENT: the evidence text of a commission change, with its attached file opened through a short-lived link. */
+function CommissionEvidence({ evidence }: { evidence: string }) {
+  const { text, path } = splitAttachment(evidence);
+  const [err, setErr] = useState("");
+  return <p className="text-xs text-foreground-600">{text ? <>Evidence: {text}</> : null}
+    {path ? <>{text ? " · " : ""}<button type="button" className="text-primary-700 underline" data-testid="payments-commission-attachment"
+      onClick={() => { setErr(""); void paymentEvidenceUrl(path).then((u) => window.open(u, "_blank", "noopener"), (e: Error) => setErr(e.message)); }}>
+      Attachment ({path.split("/").pop()?.replace(/^[0-9a-f-]{36}-/, "")})</button></> : null}
+    {err ? <span className="block text-red-700">{err}</span> : null}</p>;
 }

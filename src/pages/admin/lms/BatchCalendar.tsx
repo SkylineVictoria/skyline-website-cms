@@ -14,6 +14,8 @@ import BatchResourcesDialog from "@/pages/admin/lms/BatchResourcesDialog";
 import type { BatchClass, BatchView } from "@/pages/admin/lms/BatchDrawer";
 
 import type { Pick } from "@/pages/admin/lib/roomsStaff";
+import { InheritSign } from "@/components/ui/InheritSign";
+import { sign } from "@/components/ui/inheritSigns";
 export type { Pick };
 type Saved = { saved: boolean; warnings: string[] };
 const fmt = (d: string | null) => (d ? new Date(`${d.slice(0, 10)}T00:00:00`).toLocaleDateString("en-AU", { weekday: "short", day: "numeric", month: "short", year: "numeric" }) : "—");
@@ -342,6 +344,9 @@ export function ClassRow({ c, can, onReschedule }: { c: BatchClass; can: boolean
   return <li className={`flex flex-wrap items-start gap-x-3 gap-y-1 px-3 py-2 text-sm ${missing ? "bg-amber-50" : c.override ? "bg-orange-50" : ""}`} data-testid="bd-class-row">
     <span className="min-w-0 flex-1">
       <span className="font-semibold text-foreground-900">{fmt(c.date)} {hm(c.start)}–{hm(c.end)}</span>{c.unit ? <span className="ml-1.5 text-foreground-600">{c.unit}</span> : null}
+      {/* INHERIT-SIGNS: a class follows the batch week unless it was moved or its room / trainer set by hand */}
+      {!c.past ? <InheritSign sign={c.tag?.movedFrom ? sign("changed", "Moved here", `Moved from ${dayShort(c.tag.movedFrom)}.`) : c.manual ? sign("changed", "Changed here", "Its room or trainer was set by hand.")
+        : sign("inherited", "Batch week", "Laid from the batch's weekly class times.")} /> : null}
       <span className="block break-words text-xs text-foreground-600">{c.room ?? <b className="text-amber-900">No room free</b>} · {c.trainer ?? <b className="text-amber-900">No trainer free</b>}
         {c.hold ? <span className="ml-1.5 rounded-full bg-primary-50 px-1.5 text-[11px] text-primary-800">Held</span> : null}
         {c.override ? <span className="ml-1.5 rounded-full bg-orange-100 px-1.5 text-[11px] font-semibold text-orange-900">Override</span> : null}<ClassTags c={c} /></span>

@@ -36,6 +36,8 @@ import { ruleNumber } from "@/lib/businessRules";
 import DeferralAlertDialog from "@/pages/admin/students/DeferralAlertDialog";
 import { alertLabel, listDeferralAlerts, type DeferralAlert } from "@/pages/admin/lib/deferralAlerts";
 import StudentTimelineDrawer from "@/components/qualification/StudentTimeline";
+import { InheritSign } from "@/components/ui/InheritSign";
+import { sign, useInheritSigns } from "@/components/ui/inheritSigns";
 import { ChangePlacementDrawer } from "@/pages/admin/components/StudentPlace";
 import { ChangeStatusDialog, CloseTaskDialog, DatesDialog, UndoDialog, UploadDialog } from "@/pages/admin/components/QualificationRecord";
 import InductionPanel from "@/components/shared/induction/InductionPanel";
@@ -466,7 +468,7 @@ export function EnrolmentDetail({ id, row, onChanged, compact = false, student =
         : student ? <StudentFeesPanel mine /> : <StudentFeesPanel studentId={q.studentId} />}
       {changing && q ? <ChangeStatusDialog q={q} initial={changing} onClose={() => setChanging(null)} onDone={(msg) => { setChanging(null); void refresh(msg); }} /> : null}
       {/* // rule-policy: technical prereq-on-demand 2026-12-09 owner (RESOURCES-FOLLOW-STUDENTS + PREREQ-ON-DEMAND): the timeline drawer and Change start / batch; the rules are server-side (student_place). */}
-      {timeline ? <StudentTimelineDrawer enrolmentId={id} title={`Timeline · ${studentName}`} onClose={() => setTimeline(false)} /> : null}
+      {timeline ? <StudentTimelineDrawer staff enrolmentId={id} title={`Timeline · ${studentName}`} onClose={() => setTimeline(false)} /> : null}
       {placing ? <ChangePlacementDrawer enrolmentId={id} title={`Change start / batch · ${studentName}`} onClose={() => setPlacing(false)} onDone={(msg) => { setPlacing(false); void refresh(msg); }} /> : null}
       {undoing && q ? <UndoDialog q={q} onClose={() => setUndoing(false)} onDone={() => { setUndoing(false); void refresh("Last change undone."); }} /> : null}
       {editingDates && q ? <DatesDialog q={q} onClose={() => setEditingDates(false)} onDone={() => { setEditingDates(false); void refresh("Dates saved."); }} /> : null}
@@ -884,6 +886,8 @@ function EnrolmentCalendar({ enrolmentId, cal, status, qualification, extra, onS
   // ASM-WINDOW (owner, 2026-12-04: "show assessment start and end date and allow admin to extend dates in case student request"): each unit's
   // assessments with the period they are open to this student; staff screens only (the database decides who may change them).
   const { byUnit: asmWindows, reload: reloadAsmWindows } = useAssessmentWindows(studentId, cal.units.map((u) => u.unitId), !ro);
+  // INHERIT-SIGNS (owner 2026-12-17, staff only): where each unit's dates come from (batch week / PreReq run / changed here / kept)
+  const unitSigns = useInheritSigns({ enrolment: ro ? null : enrolmentId });
   // ENROLMENT-UNIT-STATUS (owner, 2026-12-02): each unit's assessment status, days delivered and its status (an Admin changes it in the drop-down)
   const [unitStatus, setUnitStatus] = useState<Record<string, { assessment: string; deliveredDays: number; deliveredHours: number; neededHours: number | null; avetmiss: string | null; avetmissLabel: string | null; unitRow: boolean; intakeId: string | null; manual?: boolean }>>({});
   useEffect(() => {
@@ -1137,15 +1141,16 @@ function EnrolmentCalendar({ enrolmentId, cal, status, qualification, extra, onS
                 {avetmissOptions(codes, "outcome", unitStatus[u.unitId].avetmiss).filter((c) => !c.is_active).map((c) => <option key={c.code} value={c.code}>{statusText(c.code, c.label)}</option>)}</optgroup> : null}
             </select>}
             {/* // rule-policy: technical unit-status-auto 2026-12-02 owner (UNIT-STATUS-AUTO): Auto / Manual and Back to automatic; the database decides; no configurable value. */}
-            {unitStatus[u.unitId]?.unitRow && !ro ? <span className={`mt-0.5 inline-block rounded px-1.5 text-[10px] font-semibold uppercase ${unitStatus[u.unitId].manual ? "bg-violet-100 text-violet-900" : "bg-background-100 text-foreground-600"}`}
-              title={unitStatus[u.unitId].manual ? "Set by hand: the automatic rules leave it alone" : "Kept up to date by the automatic rules"}>{unitStatus[u.unitId].manual ? "Manual" : "Auto"}</span> : null}</div></td>
+            {/* INHERIT-SIGNS: Auto = inherited from the automatic rules (dates and results); Manual = changed here (Back to automatic in the list) */}
+            {unitStatus[u.unitId]?.unitRow && !ro ? <InheritSign className="mt-0.5 !ml-0" sign={unitStatus[u.unitId].manual ? sign("changed", "Manual", "Set by hand: the automatic rules leave it alone. Pick ↺ Back to automatic to follow them again.")
+              : sign("inherited", "Auto", "Kept up to date by the automatic rules from the unit's dates and results.")} /> : null}</div></td>
         <td className="px-3 py-2 text-xs">{resultOf(u.unitId, u.outcomeCode)}</td>
         <td className="px-3 py-2 tabular-nums">{attemptsOf(u.unitId) ?? sched.get(u.unitId)?.attempts ?? "—"}
           {(unitAttempts[u.unitId] ?? []).map((t) => <div key={t.id} className="mt-1" title={`${t.title} · attempt ${t.attemptNo}`}>
             <AttemptPdfButton attemptId={t.id} state={t.state} compact fileStem={u.code} /></div>)}</td>
-        <td className="px-3 py-2 text-xs">{u.state === "finished" ? <>{u.resultDate ? <>Result {fmtD(u.resultDate)}</> : "—"}
+        <td className="px-3 py-2 text-xs">{u.state === "finished" ? <>{u.resultDate ? <>Result {fmtD(u.resultDate)}</> : "—"}{ro ? null : <InheritSign sign={unitSigns[u.unitId] ? sign("kept", "Kept · result", "This unit has a result, so its dates are kept as they are.") : null} />}
             {ro ? null : <button type="button" className="ml-1 font-semibold text-primary-700 hover:underline" onClick={() => { setError(""); setFixing(fixing?.unitId === u.unitId ? null : { unitId: u.unitId, code: u.code, start: "", end: (u.resultDate ?? "").slice(0, 10), reason: "" }); }}>Edit dates</button>}</>
-          : u.state === "placed" ? <>{fmtD(u.start)} – {fmtD(u.end)}<div className="text-foreground-500">{u.batch}</div>
+          : u.state === "placed" ? <>{fmtD(u.start)} – {fmtD(u.end)}{ro ? null : <InheritSign sign={unitSigns[u.unitId]} />}<div className="text-foreground-500">{u.batch}</div>
             {/* UNIT-CYCLE-LABEL (owner, 2026-12-04: "show 1st and 2nd cycle"): which run of the master calendar (or PreReq calendar) this placement is */}
             {/* // rule-policy: technical unit-cycle-label 2026-12-04 owner (UNIT-CYCLE-LABEL): the master calendar cycle a placement belongs to, shown only; no configurable value. */}
             {(() => { const cy = master[u.unitId]?.find((r) => r.start === u.start)?.cycle; return cy ? <span className={`mt-0.5 inline-block rounded px-1.5 text-[10px] font-semibold uppercase ${cy === 1 ? "bg-primary-100 text-primary-800" : "bg-violet-100 text-violet-900"}`} data-testid="unit-cycle">{ordinal(cy)} cycle</span> : null; })()}</> : "—"}
@@ -1260,5 +1265,5 @@ function ExtensionLine({ rows, unitId, unitEnd }: { rows: ExtensionSource[]; uni
   if (!e) return null;
   const { text, hover } = extensionLabel(e, rows.filter((r) => r.unitId === unitId).length > 1);
   return <div className="mt-1 inline-flex cursor-help items-center gap-1 rounded bg-amber-50 px-1.5 py-0.5 font-semibold text-amber-900" title={hover} data-testid="unit-assessment-extended">
-    <i className="ri-time-line" aria-hidden="true" />{text}<span className="sr-only"> ({hover})</span></div>;
+    <i className="ri-time-line" aria-hidden="true" />{text}<span className="sr-only"> ({hover})</span><InheritSign sign={sign("changed", "Extended", hover)} /></div>;
 }

@@ -18,6 +18,8 @@ import RescheduleClassDialog from "@/pages/admin/lms/RescheduleClassDialog";
 import { Avatar, KindTag, People, RefusalBanner, ResultCard, SeatsBar, Skeleton, StatusPill } from "./batchKit";
 import { addDays, btnGhost, btnPrimary, btnSoft, day, dayName, dayShort, field, hm, melbourneToday, refusal, statusOf, type Kind } from "./batchUtil";
 import MoveStudentDrawer from "./MoveStudentDrawer";
+import { InheritSign } from "@/components/ui/InheritSign";
+import { sign, useInheritSigns, type Signs } from "@/components/ui/inheritSigns";
 import StudentTimetable from "./StudentTimetable";
 
 export type Tab = "students" | "timetable" | "resources" | "history";
@@ -73,7 +75,10 @@ export function BatchDetailsBody({ batchId, openAt, onClose, onChanged = () => u
       {!b ? <div className="space-y-3"><Skeleton className="h-16 w-full" /><Skeleton className="h-8 w-2/3" /><Skeleton className="h-40 w-full" /></div> : <>
         <section className="grid gap-4 rounded-2xl border border-background-200 bg-gradient-to-br from-white to-background-50 p-4 sm:grid-cols-[1fr_auto]">
           <div className="space-y-3">
-            <p className="text-sm text-foreground-600">{b.courseCode} · {(b.calendar ?? "").toUpperCase()} · {b.start ? `${dayShort(b.start)} – ${day(b.end)}` : "Dates come from the master calendar"}</p>
+            <p className="text-sm text-foreground-600">{b.courseCode} · {(b.calendar ?? "").toUpperCase()} · {b.start ? `${dayShort(b.start)} – ${day(b.end)}` : "Dates come from the master calendar"}
+              {/* INHERIT-SIGNS: where this batch's dates come from */}
+              <InheritSign sign={b.type === "prerequisite" ? sign("inherited", "PreReq runs", "Runs are laid just before the master calendar's unit starts.")
+                : b.ownCalendar ? sign("changed", "Own calendar", "This batch has its own calendar, not the master.") : sign("inherited", `Master ${(b.calendar ?? "").toUpperCase()}`.trim(), "Every Regular batch follows its course's master calendar.")} /></p>
             <div className="max-w-sm"><SeatsBar filled={b.filled} allowed={b.capacity ?? allowed} /></div>
             <People trainer={firstClass?.trainer ?? b.trainer} room={firstClass?.room ?? b.room} />
             <div className="max-w-xl border-t border-background-200 pt-3"><WeekCalendar b={b} trainer={firstClass?.trainer ?? b.trainer} room={firstClass?.room ?? b.room} /></div>
@@ -115,8 +120,16 @@ export function BatchDetailsBody({ batchId, openAt, onClose, onChanged = () => u
   </>);
 }
 
+/** INHERIT-SIGNS: a student's current unit follows this batch's unit (inherited becomes "Batch week"). */
+const studentNowSign = (b: BatchView, signs: Signs, now: { code: string; start: string } | null) => {
+  const u = now ? b.units.find((x) => x.code === now.code && x.start === now.start) : null;
+  const s = u ? signs[u.id] : null;
+  return s && s.state === "inherited" && s.from !== "PreReq run" ? sign("inherited", "Batch week", `Follows this batch: ${s.why ?? ""}`) : s ?? null;
+};
+
 function StudentsTab({ b, onMove, onOpen }: { b: BatchView; onMove: (s: { enrolmentId: string; name: string }) => void;
   onOpen: (s: { enrolmentId: string; name: string }) => void }) {
+  const signs = useInheritSigns({ batch: b.id });
   // NO-OTHER-CHIP (owner 2026-12-17: "dont show this"): no chip of the student's other batch here; their timetable (a click on the name) shows both
   if (!b.students.length) return <div className="rounded-2xl border border-dashed border-background-300 p-6 text-center text-sm text-foreground-600" data-testid="students-empty">
     <i className="ri-user-add-line mb-2 block text-2xl text-foreground-400" aria-hidden="true" />No student yet. Place a student from their Qualification; this batch then becomes Active.</div>;
@@ -131,7 +144,7 @@ function StudentsTab({ b, onMove, onOpen }: { b: BatchView; onMove: (s: { enrolm
         <span className="flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-foreground-600">
           <span>{s.waitingPrereq ? "Waiting for PreReq" : s.status === "active" ? "Studying" : s.status.charAt(0).toUpperCase() + s.status.slice(1)}</span>
           {total ? <span>· Unit {Math.max(1, Math.min(s.unitNo || 1, total))} of {total}</span> : null}
-          {s.now ? <span className="text-foreground-500">· {s.now.code} until {dayShort(s.now.end)}</span> : null}
+          {s.now ? <span className="text-foreground-500">· {s.now.code} until {dayShort(s.now.end)}<InheritSign sign={studentNowSign(b, signs, s.now)} /></span> : null}
           
         </span>
       </span>
@@ -144,6 +157,7 @@ function StudentsTab({ b, onMove, onOpen }: { b: BatchView; onMove: (s: { enrolm
 const mondayOf = (d: string) => { const x = new Date(`${d}T00:00:00Z`); return addDays(d, -((x.getUTCDay() + 6) % 7)); };
 function TimetableTab({ b }: { b: BatchView }) {
   const today = melbourneToday();
+  const signs = useInheritSigns({ batch: b.id });
   const live = b.classes.filter((c) => c.status !== "cancelled");
   const startWeek = mondayOf(live.find((c) => c.date >= today)?.date ?? today);
   const [week, setWeek] = useState(startWeek);
@@ -178,7 +192,7 @@ function TimetableTab({ b }: { b: BatchView }) {
               <div className={`flex flex-wrap items-center gap-x-3 rounded-xl px-3 py-2 ${now ? "bg-primary-50 ring-1 ring-primary-200" : past ? "text-foreground-400" : "bg-white"}`}>
                 <span className={`font-semibold ${past ? "" : "text-foreground-900"}`}>{u.code}</span>
                 <span className="min-w-0 flex-1 truncate text-sm">{u.name}</span>
-                <span className="text-xs tabular-nums">{dayShort(u.start)} – {dayShort(u.end)}</span>
+                <span className="text-xs tabular-nums">{dayShort(u.start)} – {dayShort(u.end)}</span><InheritSign sign={signs[u.id]} />
                 {now ? <span className="rounded-full bg-primary-600 px-2 py-0.5 text-[10px] font-bold uppercase text-white">Now</span> : null}
               </div></li>; })}
         </ol>}

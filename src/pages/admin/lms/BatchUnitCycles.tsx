@@ -4,6 +4,8 @@
 // rule-policy: technical batch-unit-cycles 2026-12-06 owner (BATCH-UNIT-CYCLES): read-only unit-by-cycle view of a batch; no configurable value.
 import { useEffect, useMemo, useState } from "react";
 import { supabase } from "@/pages/admin/lib/supabase";
+import { InheritSign } from "@/components/ui/InheritSign";
+import { useInheritSigns } from "@/components/ui/inheritSigns";
 
 interface Row { unitBatchId: string; unitId: string; code: string; name: string; cycle: number | null; start: string; end: string; students: number; sessions: number; finished: boolean; started: boolean }
 
@@ -13,6 +15,7 @@ const ordinal = (n: number) => `${n}${n % 100 >= 11 && n % 100 <= 13 ? "th" : ["
 export default function BatchUnitCycles({ batchId }: { batchId: string }) {
   const [rows, setRows] = useState<Row[] | null>(null);
   const [error, setError] = useState("");
+  const signs = useInheritSigns({ batch: batchId }); // INHERIT-SIGNS
   useEffect(() => {
     let live = true;
     setRows(null); setError("");
@@ -64,7 +67,7 @@ export default function BatchUnitCycles({ batchId }: { batchId: string }) {
               if (!r) return <td key={c} className="p-2 text-foreground-400">—</td>;
               const now = r.started && !r.finished;
               return <td key={c} className={`whitespace-nowrap p-2 ${r.finished ? "text-foreground-400" : now ? "font-semibold text-foreground-950" : "text-foreground-800"}`}>
-                {day(r.start)} – {day(r.end)}
+                {day(r.start)} – {day(r.end)}<InheritSign sign={signs[r.unitBatchId]} />
                 {r.students ? <span className="block text-xs font-normal text-foreground-600">{r.students} student{r.students === 1 ? "" : "s"}</span> : null}
               </td>;
             })}

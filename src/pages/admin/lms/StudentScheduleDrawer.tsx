@@ -12,6 +12,8 @@ import { rto, type StaffOption } from "@/pages/admin/lib/rto";
 import { toMin } from "@/pages/admin/lib/weekClasses";
 import { StudentBatches } from "@/pages/admin/lms/ChangeBatch";
 import { useToast } from "@/pages/admin/components/toastContext";
+import { InheritSign } from "@/components/ui/InheritSign";
+import { useInheritSigns } from "@/components/ui/inheritSigns";
 
 type Item = { kind: "prereq" | "regular" | "catch_up" | "waiting"; unitId?: string; code?: string; name?: string; start: string | null; end: string | null;
   batch?: string; status?: string; done?: boolean; label?: string; note?: string };
@@ -36,6 +38,8 @@ const TAG: Record<Item["kind"], { label: string; tone: string }> = {
 export default function StudentScheduleDrawer({ enrolmentId, studentId, name, number, onClose, onChanged }: {
   enrolmentId: string; studentId: string; name: string; number: string | null; onClose: () => void; onChanged?: () => void;
 }) {
+  // INHERIT-SIGNS: each unit's dates follow the batch week / PreReq run, or are changed here / kept (staff screen)
+  const signs = useInheritSigns({ enrolment: enrolmentId });
   const { push } = useToast();
   const [items, setItems] = useState<Item[] | null>(null);
   const [classes, setClasses] = useState<ClassRow[]>([]);
@@ -119,7 +123,7 @@ export default function StudentScheduleDrawer({ enrolmentId, studentId, name, nu
                   <span className={`rounded-full px-1.5 py-0.5 text-[10px] font-semibold ${state === "Now" ? "bg-primary-600 text-white" : state === "Done" ? "bg-emerald-100 text-emerald-800" : "bg-background-200 text-foreground-700"}`}>{state}</span>
                 </span>
                 <span className="block truncate text-xs text-foreground-700" title={it.name}>{it.name}</span>
-                <span className="block text-xs text-foreground-600"><i className="ri-calendar-line mr-0.5" aria-hidden="true" />{fmt(it.start)} – {fmt(it.end)}{it.batch ? ` · ${it.batch}` : ""} · {list.filter((c) => c.status !== "cancelled").length} classes</span>
+                <span className="block text-xs text-foreground-600"><i className="ri-calendar-line mr-0.5" aria-hidden="true" />{fmt(it.start)} – {fmt(it.end)}<InheritSign sign={it.unitId ? signs[String(it.unitId)] : null} />{it.batch ? ` · ${it.batch}` : ""} · {list.filter((c) => c.status !== "cancelled").length} classes</span>
               </span>
             </button>
             {open[k] ? <div className="border-t border-background-200 px-3 py-2" data-testid="student-schedule-days">

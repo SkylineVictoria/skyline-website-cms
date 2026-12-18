@@ -7,6 +7,8 @@ import { supabase } from "@/pages/admin/lib/supabase";
 import { useDataChanged } from "@/lib/liveData";
 import MoveStudentDrawer, { type TimelineUnit } from "./MoveStudentDrawer";
 import { ResultCard, Skeleton } from "./batchKit";
+import { InheritSign } from "@/components/ui/InheritSign";
+import { useInheritSigns } from "@/components/ui/inheritSigns";
 import { btnGhost, dayShort, melbourneToday, refusal, type Side } from "./batchUtil";
 
 type BatchRef = { id: string; name: string; kind: "regular" | "prerequisite"; side: Side };
@@ -17,6 +19,8 @@ export default function StudyTimeline({ enrolmentId, studentName, canMove = true
   const [error, setError] = useState("");
   const [moving, setMoving] = useState<BatchRef | null>(null);
   const [result, setResult] = useState<{ title: string; lines: string[] } | null>(null);
+  // INHERIT-SIGNS: each unit's dates follow the batch week / PreReq run, or are changed here / kept
+  const signs = useInheritSigns({ enrolment: enrolmentId });
   const load = useCallback(async () => {
     const { data, error: e } = await supabase.rpc("student_timeline", { p_enrolment: enrolmentId });
     if (e) { setError(refusal(e).message); setUnits([]); return; }
@@ -51,7 +55,7 @@ export default function StudyTimeline({ enrolmentId, studentName, canMove = true
           <div className={`flex flex-wrap items-center gap-x-3 gap-y-1 rounded-xl px-3 py-2 text-sm ${st === "now" ? "bg-primary-50 ring-1 ring-primary-200" : st === "done" ? "bg-background-50 text-foreground-500" : "bg-white ring-1 ring-background-100"}`}>
             <span className="min-w-0 basis-full sm:basis-auto sm:flex-1"><b className="mr-2">{u.code}</b><span className="text-foreground-700">{u.name}</span></span>
             {b ? <span className={`rounded-md px-1.5 py-0.5 text-[11px] font-semibold ${b.kind === "prerequisite" ? "bg-violet-100 text-violet-800" : "bg-primary-100 text-primary-800"}`}>{b.name}</span> : null}
-            <span className="text-xs tabular-nums">{dayShort(u.start)} – {dayShort(u.end)}</span>
+            <span className="text-xs tabular-nums">{dayShort(u.start)} – {dayShort(u.end)}<InheritSign sign={u.unitId ? signs[u.unitId] : null} /></span>
             <span className={`text-xs font-semibold ${st === "done" ? "text-emerald-700" : st === "now" ? "text-primary-700" : "text-foreground-500"}`}>{st === "done" ? "Done ✓" : st === "now" ? "In progress" : "Upcoming"}</span>
           </div></li>; })}
     </ol>

@@ -235,7 +235,7 @@ export function StudentRecord({ id, onClose }: { id: string; onClose?: () => voi
         {/* // rule-policy: technical student-place-screens 2026-12-16 owner (STUDENT-PLACE): STUDENT-PLACE screens (owner 2026-12-16): one simple timeline (student_timeline) for the picked Qualification. */}
         {enrolmentId ? <div className="mt-4"><Card className="p-5" data-testid="student-timeline-card"><h2 className="mb-2 font-heading text-base font-semibold text-foreground-900">{readLayout(true) === "simple" ? "Study timeline" : "Timeline"}</h2>
           {/* COHORTS-SIMPLE (owner 2026-12-17): the Simple view's study timeline (PreReq then Regular, with Move); the other views keep this timeline. */}
-          {readLayout(true) === "simple" ? <StudyTimeline enrolmentId={enrolmentId} studentName={student.name} onMoved={() => setReload((n) => n + 1)} /> : <StudentTimelineList enrolmentId={enrolmentId} />}</Card></div> : null}</>
+          {readLayout(true) === "simple" ? <StudyTimeline enrolmentId={enrolmentId} studentName={student.name} onMoved={() => setReload((n) => n + 1)} /> : <StudentTimelineList staff enrolmentId={enrolmentId} />}</Card></div> : null}</>
       : tab === "commission" ? (enrolmentId ? <EnrolmentCommission key={enrolmentId} enrolmentId={enrolmentId} /> : <Card className="p-5"><p className="text-sm text-foreground-600">No Qualification yet: commission starts with an enrolment.</p></Card>)
       : tab === "signing" ? <SubjectSigningPanel type="student" id={id} name={student.name} />
       : tab === null ? <LoadingState variant="panel" rows={5} label="Loading student" />

@@ -20,6 +20,8 @@ import StudentTimelineDrawer from "@/components/qualification/StudentTimeline";
 import { BatchClassesView, ClassRow, OverrideBox } from "@/pages/admin/lms/BatchCalendar";
 import { BatchDetailsBody } from "@/pages/admin/components/cohorts-simple/BatchDetailsDrawer";
 import { readLayout } from "@/pages/admin/lib/cohortsLayout";
+import { InheritSign } from "@/components/ui/InheritSign";
+import { sign, useInheritSigns, type Sign } from "@/components/ui/inheritSigns";
 
 export type BatchClass = { id: string; date: string; start: string; end: string; unitId: string | null; unit: string | null; unitBatchId: string | null; roomId: string | null; room: string | null;
   trainerId: string | null; trainer: string | null; soft: boolean; hold: boolean; manual: boolean; status: string; past: boolean; override: boolean;
@@ -31,7 +33,7 @@ type Student = { enrolmentId: string; studentId: string; name: string; role: str
 type Override = { id: string; kind: string; clashes: string[]; reason: string; at: string; classes: number };
 export type BatchView = {
   id: string; name: string; code: string; type: string; calendar: string | null; courseId: string | null; courseCode: string | null; start: string | null; end: string | null;
-  capacity: number | null; active: boolean; status: string | null; filled: number; canManage: boolean; today: string; roomId: string | null; room: string | null;
+  capacity: number | null; active: boolean; status: string | null; ownCalendar?: boolean; filled: number; canManage: boolean; today: string; roomId: string | null; room: string | null;
   trainerId: string | null; trainer: string | null; week: { weekday: number; start: string; end: string }[]; classes: BatchClass[]; upcoming: number; units: Unit[]; students: Student[];
   candidates: { studentId: string; name: string }[]; attention: { noRoomOrTrainer: number; overrides: Override[] };
 };
@@ -289,6 +291,13 @@ export function BatchDrawerBody({ batchId, initialTab = "overview", focusClass }
   // the class whose Reschedule drawer opens on the Classes tab (from ?class=<id> or a row elsewhere)
   const [focus, setFocus] = useState<string | null>(focusClass ?? null);
   const [addPick, setAddPick] = useState("");
+  // INHERIT-SIGNS: where each unit's dates come from (master / PreReq run / changed here / kept)
+  const signs = useInheritSigns({ batch: batchId });
+  const studentSign = (now: { code: string; start: string } | null): Sign | null => {
+    const u = now ? b?.units.find((x) => x.code === now.code && x.start === now.start) : null;
+    const s = u ? signs[u.id] : null;
+    return s && s.state === "inherited" && s.from !== "PreReq run" ? sign("inherited", "Batch week", `Follows this batch: ${s.why ?? ""}`) : s ?? null;
+  };
   const load = useCallback(async () => {
     const [{ data, error: e }, backups] = await Promise.all([
       supabase.rpc("batch_drawer", { p_batch: batchId }),
@@ -338,7 +347,9 @@ export function BatchDrawerBody({ batchId, initialTab = "overview", focusClass }
         ]} /></span> : <span className="ml-auto rounded-full bg-background-100 px-2 py-0.5 text-[11px] text-foreground-600">Read-only</span>}
       </div>
       <p className="break-words text-xs text-foreground-600">{kindLabel(b.type)} · {b.courseCode ?? "—"}{b.calendar ? ` · ${b.calendar.toUpperCase()}` : ""} · {b.code} · {fmt(b.start)} – {fmt(b.end)}
-        · {b.students.length} student{b.students.length === 1 ? "" : "s"}{weekText ? ` · ${weekText}` : ""}</p>
+        <InheritSign sign={b.type === "catch_up" ? sign("changed", "Catch-up dates", "A catch-up batch has its own dates.") : b.type === "prerequisite" ? sign("inherited", "PreReq runs", "Runs are laid just before the master calendar's unit starts.")
+          : b.ownCalendar ? sign("changed", "Own calendar", "This batch has its own calendar, not the master.") : sign("inherited", `Master ${(b.calendar ?? "").toUpperCase()}`.trim(), "Every Regular batch follows its course's master calendar.")} />
+        {" "}· {b.students.length} student{b.students.length === 1 ? "" : "s"}{weekText ? ` · ${weekText}` : ""}</p>
     </header>
     <nav className="-mx-3 overflow-x-auto px-3 sm:mx-0 sm:px-0" aria-label="Batch sections"><div className="flex w-max gap-1 border-b border-background-200" role="tablist">
       {tabs.map(([id, label]) => <button key={id} type="button" role="tab" aria-selected={tab === id} onClick={() => setTab(id)} data-testid={`bd-tab-${id}`}
@@ -428,7 +439,7 @@ export function BatchDrawerBody({ batchId, initialTab = "overview", focusClass }
         {b.students.map((s) => <li key={s.enrolmentId} className="flex flex-wrap items-start gap-x-3 gap-y-1 px-3 py-2 text-sm" data-testid="bd-student-row">
           <span className="min-w-0 flex-1"><span className="font-semibold text-foreground-900 break-words">{s.name}</span>
             <span className="block text-xs text-foreground-600">{s.waitingPrereq ? <span className="rounded-full bg-amber-100 px-2 py-0.5 font-semibold text-amber-900">Waiting for PreReq result</span>
-              : s.now ? `Unit ${s.unitNo} (${s.now.code}) from ${short(s.now.start)}` : s.regularFrom ? `Starts ${fmt(s.regularFrom)}` : "No unit ahead"}
+              : s.now ? <>{`Unit ${s.unitNo} (${s.now.code}) from ${short(s.now.start)}`}<InheritSign sign={studentSign(s.now)} /></> : s.regularFrom ? `Starts ${fmt(s.regularFrom)}` : "No unit ahead"}
               {s.waitingPrereq && s.regularFrom ? ` · Regular from ${short(s.regularFrom)}` : ""}</span></span>
           {can ? <MoreMenu testid="bd-student-menu" items={[
             // STUDENT-PLACE screens (owner 2026-12-16): one Change start / batch drawer (student_place) replaces Move / PreReq dates / start unit.
@@ -445,7 +456,7 @@ export function BatchDrawerBody({ batchId, initialTab = "overview", focusClass }
     {tab === "units" ? <section className="space-y-2">
       <ul className="divide-y divide-background-100 rounded-lg border border-background-200 bg-white">{b.units.map((u) => <li key={u.id} className="flex flex-wrap items-start gap-x-3 gap-y-1 px-3 py-2 text-sm" data-testid="bd-unit-row">
         <span className="min-w-0 flex-1"><span className="font-semibold text-foreground-900">{u.code}</span> <span className="break-words text-foreground-600">{u.name}</span>
-          <span className="block text-xs text-foreground-600">{fmt(u.start)} – {fmt(u.end)} · {u.students} student{u.students === 1 ? "" : "s"} · {u.classes} class{u.classes === 1 ? "" : "es"}{u.started ? " · started" : ""}</span></span>
+          <span className="block text-xs text-foreground-600">{fmt(u.start)} – {fmt(u.end)} · {u.students} student{u.students === 1 ? "" : "s"} · {u.classes} class{u.classes === 1 ? "" : "es"}{u.started ? " · started" : ""}<InheritSign sign={signs[u.id]} /></span></span>
         {/* // rule-policy: technical prereq-master-runs 2026-12-16 owner (PREREQ-MASTER-RUNS): Regular and PreReq unit dates come from the master calendar only; the database checks it; no configurable value. */}
         {can && !u.started ? (b.type === "regular" || b.type === "prerequisite")
           ? <button type="button" className={btn} disabled title="Unit dates follow the master calendar of this course and side: move the unit on the master calendar (every batch on it and its PreReq runs move with it)." data-testid="bd-unit-move">Move</button>
@@ -495,7 +506,7 @@ export function BatchDrawerBody({ batchId, initialTab = "overview", focusClass }
     {dialog?.kind === "add" ? <EnrolInBatch studentId={dialog.studentId} open onClose={() => { setDialog(null); setAddPick(""); void load(); }} onDone={() => { setNotice("Student placed."); void load(); }} /> : null}
     {/* // rule-policy: technical student-place-screens 2026-12-16 owner (STUDENT-PLACE): Change start / batch is the one placement change (student_place). */}
     {dialog?.kind === "start" ? <ChangePlacementDrawer enrolmentId={dialog.st.enrolmentId} title={`Change start / batch · ${dialog.st.name}`} onClose={() => setDialog(null)} onDone={done} /> : null}
-    {dialog?.kind === "timeline" ? <StudentTimelineDrawer enrolmentId={dialog.st.enrolmentId} title={dialog.st.name} onClose={() => setDialog(null)} /> : null}
+    {dialog?.kind === "timeline" ? <StudentTimelineDrawer staff enrolmentId={dialog.st.enrolmentId} title={dialog.st.name} onClose={() => setDialog(null)} /> : null}
     {dialog?.kind === "remove" ? <ReasonDialog title="Remove from batch" danger text={<>{dialog.st.name} leaves this batch: future places are released. Nothing is deleted: results, attendance, documents and history stay, and the membership is archived with your reason.</>}
       action="Remove" onClose={() => setDialog(null)} run={async (reason) => { const { error: e } = await supabase.rpc("cohort_remove_member", { p_cohort: b.id, p_enrolment: dialog.st.enrolmentId, p_reason: reason }); if (e) return e.message; done(`${dialog.st.name} removed from the batch (archived).`); return null; }} /> : null}
   </div>;

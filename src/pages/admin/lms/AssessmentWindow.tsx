@@ -11,6 +11,8 @@ import type { AssessmentWindowItem } from "./assessmentWindows";
 import { Button, Field, Modal, TextArea, TextInput } from "@/pages/admin/components/ui";
 import { fromLocalInput, toLocalInput } from "@/lib/assessment/api";
 import { qualOverride, qualOverrideClear } from "@/pages/admin/lib/assessments";
+import { InheritSign } from "@/components/ui/InheritSign";
+import { sign } from "@/components/ui/inheritSigns";
 
 const day = (iso: string | null) => (iso ? new Date(iso).toLocaleDateString("en-AU", { day: "numeric", month: "short", year: "numeric", timeZone: "Australia/Melbourne" }) : "");
 const isoDay = (iso: string | null) => (iso ? toLocalInput(iso).slice(0, 10) : "");
@@ -33,7 +35,10 @@ export function AssessmentWindowCell({ items, studentId, studentName, unitStart,
           : <span className="block text-foreground-500">No dates yet</span>}
         {/* // rule-policy: technical asm-window 2026-12-04 owner (ASM-WINDOW): the student's assessment period and its change; dates from the database, no configurable value. */}
         {w.lateUntil && w.dueAt && w.lateUntil !== w.dueAt ? <span className="block text-foreground-500">Late until {day(w.lateUntil)}</span> : null}
-        {w.override ? <span className="mt-0.5 inline-block rounded bg-violet-100 px-1 text-[10px] font-semibold uppercase text-violet-900" title={w.overrideReason ?? undefined}>Changed</span> : null}
+        {/* INHERIT-SIGNS (ASM-DUE-DEFAULT-ONLY): the unit's dates until it opens; then kept; an Admin extension is changed here */}
+        {w.opensAt && w.dueAt ? <InheritSign className="!ml-0 mt-0.5" sign={w.override ? sign("changed", "Extended", w.overrideReason ? `Changed by an Admin: ${w.overrideReason}` : "Changed by an Admin.")
+          : now >= new Date(w.opensAt).getTime() ? sign("kept", "Kept · open", "It has opened, so moving the unit's dates no longer moves it. Extend it here.")
+          : sign("inherited", "Unit dates", "Opens on the unit start and is due on the unit end until it opens.")} /> : null}
         {canChange ? <button type="button" className="ml-1 font-semibold text-primary-700 hover:underline" onClick={() => setEditing(w)} data-testid="assessment-window-change">Extend end date…</button> : null}
       </div>;
     })}

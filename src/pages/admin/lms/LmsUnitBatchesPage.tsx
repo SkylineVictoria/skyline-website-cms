@@ -9,6 +9,8 @@ import { btn, btnPrimary, fmtDate, fmtTime, inputClass, useCoursesAndRole } from
 import UnitDocumentsPanel from "./UnitDocumentsPanel";
 import { BreakDateField } from "@/pages/admin/components/rto/BreakDatePicker";
 import { useClosedDays } from "@/pages/admin/lib/closedDays";
+import { InheritSign } from "@/components/ui/InheritSign";
+import { sign } from "@/components/ui/inheritSigns";
 
 type BType = "prerequisite" | "regular" | "catchup";
 interface Batch {
@@ -181,7 +183,8 @@ export default function LmsUnitBatchesPage({ type }: { type?: BType } = {}) {
         {batches.map((b) => <Pick key={b.id} active={b.id === batchId} onClick={() => setBatchId(b.id)}>
           <div className="flex items-center justify-between gap-2"><span className={`rounded-full px-2 py-0.5 text-[10px] font-semibold ${STYLE[b.type]}`}>{LABEL[b.type]}</span>{/* // rule-policy: technical batch-active-by-students 2026-12-02 owner (BATCH-ACTIVE-BY-STUDENTS): Active while a student is allocated, else Inactive; fixed. */}<span className={`rounded-full px-1.5 py-0.5 text-[10px] font-semibold ${b.status === "cancelled" ? "text-foreground-500" : b.active ? "bg-green-100 text-green-800" : "bg-background-100 text-foreground-500"}`} title={b.active ? "" : "No students yet: Active once the first student is assigned; trainers do not see its classes until then."}>{b.status === "cancelled" ? "Cancelled" : b.active ? "Active" : "Inactive"}</span></div>
           <div className="mt-1 text-xs">{fmtDate(b.start)} – {fmtDate(b.end)}</div>
-          <div className="text-xs text-foreground-500">{b.allocated}{b.capacity ? ` / ${b.capacity}` : ""} students{b.master ? ` · ${b.master.toUpperCase()} master` : b.type === "regular" ? " · not linked" : ""}</div>
+          <div className="text-xs text-foreground-500">{b.allocated}{b.capacity ? ` / ${b.capacity}` : ""} students{/* INHERIT-SIGNS */}<InheritSign sign={b.deviations > 0 ? sign("changed", "Changed here", "Its dates differ from the master calendar.") : b.master ? sign("inherited", `Master ${b.master.toUpperCase()}`, "Dates come from the master calendar.")
+            : b.type === "regular" ? sign("changed", "Not linked", "Not linked to a master calendar.") : b.type === "prerequisite" ? sign("inherited", "PreReq run", "Laid before the master calendar's unit start.") : sign("changed", "Own dates", "Its own dates.")} /></div>
         </Pick>)}
         {unitId && !batches.length ? <p className="p-2 text-sm text-foreground-500">No {filter === "all" ? "" : `${LABEL[filter].toLowerCase()} `}batches for this unit.</p> : null}
       </Column>
@@ -217,7 +220,7 @@ export default function LmsUnitBatchesPage({ type }: { type?: BType } = {}) {
             {batch.master && (edit.start !== batch.start || edit.end !== batch.end) ? <p className="text-xs text-amber-800">This batch comes from the master calendar. Its new dates are recorded as a change from the master; the master itself is not changed.</p> : null}
             <div className="flex gap-2"><button disabled={busy || !edit.start || !edit.end} className={btnPrimary} onClick={() => void saveEdit(batch)}>Save</button><button className={btn} onClick={() => setEdit(null)}>Cancel</button></div>
           </div> : null}
-          {detail?.deviations.length ? <div className="rounded-lg bg-amber-50 p-2 text-xs text-amber-900"><b>Changed from the master calendar:</b> {detail.deviations.map((d) => `${fmtDate(d.plannedStart)} → ${fmtDate(d.actualStart)}`).join("; ")}</div> : null}
+          {detail?.deviations.length ? <div className="rounded-lg bg-amber-50 p-2 text-xs text-amber-900"><InheritSign className="!ml-0 mr-1" sign={sign("changed", "Changed here", "These dates differ from the master calendar.")} /><b>Changed from the master calendar:</b> {detail.deviations.map((d) => `${fmtDate(d.plannedStart)} → ${fmtDate(d.actualStart)}`).join("; ")}</div> : null}
           <div><h3 className="mb-1 text-xs font-semibold uppercase text-foreground-500">Students ({detail?.students.length ?? 0})</h3>
             <ul className="space-y-0.5">{detail?.students.map((s) => <li key={s.enrolmentId} className="flex items-center justify-between gap-2"><span>{s.name}</span>
               <span className="flex items-center gap-2"><span className="text-xs capitalize text-foreground-500">{(s.unitStatus ?? s.allocation).replace(/_/g, " ")}</span>

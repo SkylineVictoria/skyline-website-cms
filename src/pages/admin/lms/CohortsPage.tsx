@@ -1,6 +1,8 @@
 import { useCallback, useEffect, useMemo, useState, useRef } from "react";
 import { useBatchProblems, problemText } from "@/pages/admin/lib/batchProblems";
-import { useDataChanged } from "@/lib/liveData";
+import { useDataChanged, useDataVersion } from "@/lib/liveData";
+import { InheritSign } from "@/components/ui/InheritSign";
+import { sign, useInheritSigns, type Signs } from "@/components/ui/inheritSigns";
 import { enrolmentTag } from "@/pages/admin/lib/enrolmentPause";
 import { Link, useLocation } from "react-router-dom";
 import SearchableSelect from "@/components/ui/SearchableSelect";
@@ -145,6 +147,15 @@ export default function CohortsPage({ focusBatch, embedded }: { focusBatch?: str
   const [catchNeed, setCatchNeed] = useState<Record<string, CatchUpNeed[]>>({});
   // INTAKE-CALENDAR (owner, 2026-12-01): each intake's full calendar in master calendar order, with every student's units and the next run.
   const [calendars, setCalendars] = useState<Record<string, IntakeCalendar>>({});
+  // INHERIT-SIGNS (owner 2026-12-17): where each intake unit's dates come from, per open intake side ("unitId|start")
+  const [groupSigns, setGroupSigns] = useState<Record<string, Signs>>({});
+  const calIds = Object.keys(calendars).sort().join(",");
+  const dataVersion = useDataVersion();
+  useEffect(() => {
+    let live = true;
+    for (const id of calIds.split(",").filter(Boolean)) void supabase.rpc("inherit_signs", { p_group: id }).then(({ data, error: e }) => { if (live && !e) setGroupSigns((m) => ({ ...m, [id]: (data ?? {}) as Signs })); });
+    return () => { live = false; };
+  }, [calIds, dataVersion]);
   const [calOpen, setCalOpen] = useState<Record<string, boolean>>({});
   const [cohortGroups, setCohortGroups] = useState<CohortGroup[]>([]);
   const [open, setOpen] = useState<Record<string, boolean>>({});
@@ -483,7 +494,7 @@ export default function CohortsPage({ focusBatch, embedded }: { focusBatch?: str
               <tbody>{cal.units.map((u) => <tr key={u.unitId} className="border-t border-background-100 align-top">
                 <td className="px-2 py-1.5 tabular-nums text-foreground-500">{u.order}</td>
                 <td className="px-2 py-1.5"><b>{u.code}</b><div className="text-[11px] text-foreground-500">{u.name}</div></td>
-                <td className="px-2 py-1.5">{u.intake?.length ? u.intake.map((x, i) => <div key={i}>{fmt(x.start)} – {fmt(x.end)} <span className="text-foreground-500">({TYPE_LABEL[x.type] ?? x.type})</span></div>) : <span className="text-foreground-400">Not in these batches</span>}</td>
+                <td className="px-2 py-1.5">{u.intake?.length ? u.intake.map((x, i) => <div key={i}>{fmt(x.start)} – {fmt(x.end)} <span className="text-foreground-500">({TYPE_LABEL[x.type] ?? x.type})</span><InheritSign sign={groupSigns[g.id]?.[`${u.unitId}|${x.start}`]} /></div>) : <span className="text-foreground-400">Not in these batches</span>}</td>
                 <td className="px-2 py-1.5">{u.nextStart ? fmt(u.nextStart) : <span className="text-foreground-400">Not in the master calendar ahead</span>}</td>
                 {cal.students.map((st) => { const x = st.units[u.unitId]; return <td key={st.enrolmentId} className="px-2 py-1.5">
                   {x ? <><span className={`whitespace-nowrap rounded-full px-2 py-0.5 text-[11px] font-semibold ${tone[x.state]}`}>{x.state === "finished" ? "Finished · " : ""}{x.label === "Other batch" ? "Next cycle" : x.label}</span>
@@ -727,7 +738,9 @@ export default function CohortsPage({ focusBatch, embedded }: { focusBatch?: str
                     <i className="ri-team-line mr-0.5" aria-hidden="true" />{c.type === "catch_up" ? `${c.members} student${c.members === 1 ? "" : "s"}` : seatText(c.id, c.members)}</span>
                     : c.type === "catch_up" ? "0 students" : seatText(c.id, c.members)}</span>
                 {c.name && !shortName(c) ? <span className="block truncate text-[11px] text-foreground-500">{c.name}</span> : null}
-                <span className="block text-[11px] text-foreground-400" data-testid="batch-follows">{follows === "Its own dates" ? "Its own dates" : ownCal[c.id] ? "Own calendar" : `Follows ${follows}`}</span></span>
+                <span className="block text-[11px] text-foreground-400" data-testid="batch-follows">{/* INHERIT-SIGNS: the batch's source as the shared sign */}
+                  <InheritSign className="!ml-0" sign={follows === "Its own dates" ? sign("changed", "Own dates", "A catch-up batch has its own dates.") : ownCal[c.id] ? sign("changed", "Own calendar", "This batch has its own calendar, not the master.")
+                    : sign("inherited", follows.split(" · ")[0].replace(/ calendar$/, ""), `Follows the ${follows}.`)} /></span></span>
               <i className="ri-arrow-right-s-line text-foreground-400" aria-hidden="true" />
             </button>
             {canManage && c.type === "regular" && quickList(courseId, cal).length ? <button type="button" data-testid="batch-assign-activate"
@@ -840,8 +853,8 @@ export default function CohortsPage({ focusBatch, embedded }: { focusBatch?: str
                   no custom schedule option for now"): no calendar choice; a batch that still has its own calendar can only go back to the master. */}
               {/* // rule-policy: technical regular-follows-master 2026-12-08 owner (REGULAR-FOLLOWS-MASTER): a Regular batch always follows the master calendar; no custom schedule; no configurable value. */}
               <div className="flex flex-wrap items-center gap-2 rounded-lg border border-background-200 bg-background-50 p-2 text-sm" data-testid="batch-follows-master">
-                {ownCal[c.id] ? <>Its own calendar (not the master).{canManage ? <button type="button" disabled={calBusy} className="font-semibold text-primary-700 hover:underline disabled:opacity-50" onClick={() => void chooseOwn(c, false)}>Follow the master again</button> : null}</>
-                  : <span>Follows the master {cal === "coe" ? "CoE" : "VoE"} calendar: its unit dates move when the master calendar is saved.</span>}
+                {ownCal[c.id] ? <><InheritSign className="!ml-0" sign={sign("changed", "Own calendar", "This batch has its own calendar, not the master.")} />Its own calendar (not the master).{canManage ? <button type="button" disabled={calBusy} className="font-semibold text-primary-700 hover:underline disabled:opacity-50" onClick={() => void chooseOwn(c, false)}>Follow the master again</button> : null}</>
+                  : <span><InheritSign className="!ml-0 mr-1" sign={sign("inherited", `Master ${cal === "coe" ? "CoE" : "VoE"}`, "Its unit dates move when the master calendar is saved.")} />Follows the master {cal === "coe" ? "CoE" : "VoE"} calendar: its unit dates move when the master calendar is saved.</span>}
               </div>
               <BatchCalendarEditor key={`${c.id}:${ownCal[c.id] ? "own" : "master"}`} batchId={c.id} canEdit={canManage && !!ownCal[c.id]} onSaved={() => void load()} />
             </section>
@@ -1895,6 +1908,7 @@ function CohortDetail({ cohort, canManage, inIntake = false, ownCalendar = false
   // BATCH-CALENDAR-CHOICE (owner, 2026-12-03): unless it was given its own calendar
   const masterOnly = inIntake && cohort.type === "regular" && !ownCalendar;
   const ownRegular = inIntake && cohort.type === "regular" && ownCalendar;
+  const unitSigns = useInheritSigns({ batch: cohort.id });
   const chooseCalendar = async (own: boolean) => {
     const ok = await run((data) => {
       const r = (data ?? {}) as { linked?: number; moved?: number; takenOut?: number };
@@ -1944,7 +1958,7 @@ function CohortDetail({ cohort, canManage, inIntake = false, ownCalendar = false
         <div className="rounded-lg bg-background-100 p-3"><p className="flex items-center justify-between text-xs text-foreground-500">Dates
 {/* // rule-policy: technical regular-follows-master 2026-12-08 owner (REGULAR-FOLLOWS-MASTER): a Regular batch always follows the master calendar; no custom schedule; no configurable value. */}</p>
           <p className="text-sm font-semibold">{fmt(cohort.start)} – {fmt(cohort.end)}</p>
-          {masterOnly ? <p className="mt-1 text-[11px] text-foreground-500" data-testid="batch-calendar">Follows the master {cohort.calendar?.toUpperCase() ?? ""} calendar.
+          {masterOnly ? <p className="mt-1 text-[11px] text-foreground-500" data-testid="batch-calendar"><InheritSign className="!ml-0 mr-1" sign={sign("inherited", `Master ${cohort.calendar?.toUpperCase() ?? ""}`.trim(), "Every Regular batch follows its course's master calendar.")} />Follows the master {cohort.calendar?.toUpperCase() ?? ""} calendar.
             {/* // rule-policy: technical regular-master-calendar-only 2026-12-07 owner (REGULAR-MASTER-CALENDAR-ONLY): a Regular batch follows the master calendar; its own calendar is off for now; no configurable value. */}
 </p> : null}
           {ownRegular ? <p className="mt-1 text-[11px] text-foreground-500" data-testid="batch-calendar">Its own calendar (not the master).
@@ -2004,7 +2018,7 @@ function CohortDetail({ cohort, canManage, inIntake = false, ownCalendar = false
         {d.units.map((u, i) => <li key={u.batchId} className={`flex flex-wrap items-start gap-3 rounded-lg border p-3 ${u.current ? "border-primary-500 bg-primary-50" : "border-background-200"}`}>
           <span aria-label={u.done ? "Finished" : u.current ? "Running now" : "Upcoming"} className={`mt-0.5 flex h-6 w-6 items-center justify-center rounded-full text-xs font-bold ${u.done ? "bg-green-500 text-white" : u.current ? "bg-primary-500 text-white" : "bg-background-200 text-foreground-700"}`}>{u.done ? "✓" : i + 1}</span>
           <div className="min-w-[200px] flex-1"><div className="font-semibold">{u.code} <span className="font-normal text-foreground-600">{u.name}</span></div>
-            <div className="text-xs text-foreground-600">{fmt(u.start)} – {fmt(u.end)} · {u.sessions} session{u.sessions === 1 ? "" : "s"} · {u.trainer ?? <span className="font-semibold text-amber-800">No trainer</span>}{u.fromMaster ? " · from the master calendar" : ""}</div>
+            <div className="text-xs text-foreground-600">{fmt(u.start)} – {fmt(u.end)} · {u.sessions} session{u.sessions === 1 ? "" : "s"} · {u.trainer ?? <span className="font-semibold text-amber-800">No trainer</span>}{u.fromMaster ? " · from the master calendar" : ""}<InheritSign sign={unitSigns[u.batchId] ?? (u.fromMaster ? sign("inherited", "Master", "From the master calendar.") : null)} /></div>
             {u.prerequisites.length || u.holidays.length ? <div className="text-xs text-foreground-500">{u.prerequisites.length ? `Needs ${u.prerequisites.join(", ")} first. ` : ""}{u.holidays.length ? `Holiday inside: ${u.holidays.join(", ")}.` : ""}</div> : null}</div>
           {canManage && cohort.type === "catch_up" && !u.done && editUnit !== u.batchId ? <button type="button" data-testid="catch-up-unit-edit-open" className="text-xs font-semibold text-primary-700 hover:underline"
             onClick={() => { setError(""); setNotice(""); setEditUnit(u.batchId); }}>Edit dates &amp; classes</button> : null}

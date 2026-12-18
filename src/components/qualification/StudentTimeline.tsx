@@ -4,8 +4,10 @@
 import { useEffect, useState } from "react";
 import { supabase } from "@/pages/admin/lib/supabase";
 import Drawer from "@/components/ui/Drawer";
+import { InheritSign } from "@/components/ui/InheritSign";
+import { useInheritSigns } from "@/components/ui/inheritSigns";
 
-type Item = { kind: "prereq" | "regular" | "catch_up" | "waiting"; code?: string; name?: string; start: string | null; end: string | null; batch?: string;
+type Item = { kind: "prereq" | "regular" | "catch_up" | "waiting"; unitId?: string; code?: string; name?: string; start: string | null; end: string | null; batch?: string;
   status?: string; done?: boolean; label?: string; note?: string };
 type Timeline = { waitingPrereq: boolean; nextRegularStart: string | null; items: Item[] };
 
@@ -18,7 +20,9 @@ const TAG: Record<Item["kind"], { label: string; tone: string; icon: string }> =
   waiting: { label: "Waiting", tone: "border-amber-300 bg-amber-50 text-amber-950", icon: "ri-hourglass-line" },
 };
 
-export function StudentTimelineList({ enrolmentId }: { enrolmentId: string }) {
+/** staff: show where each unit's dates come from (INHERIT-SIGNS, staff screens only; the student portal passes nothing). */
+export function StudentTimelineList({ enrolmentId, staff = false }: { enrolmentId: string; staff?: boolean }) {
+  const signs = useInheritSigns({ enrolment: staff ? enrolmentId : null });
   const [data, setData] = useState<Timeline | null>(null);
   const [error, setError] = useState("");
   useEffect(() => {
@@ -46,7 +50,7 @@ export function StudentTimelineList({ enrolmentId }: { enrolmentId: string }) {
           <p className="flex flex-wrap items-center gap-x-2 text-xs font-semibold uppercase tracking-wide"><i className={t.icon} aria-hidden="true" />{t.label}
             {it.done ? <span className="rounded-full bg-green-100 px-1.5 normal-case text-green-800">Finished</span> : null}</p>
           <p className="font-semibold">{it.kind === "waiting" ? it.label : `${it.code ?? ""}${it.name ? ` · ${it.name}` : ""}`}</p>
-          <p className="text-sm">{fmt(it.start)} – {it.kind === "waiting" ? (it.end ? `next unit start ${fmt(it.end)}` : "the next unit start") : fmt(it.end)}{it.batch ? ` · ${it.batch}` : ""}</p>
+          <p className="text-sm">{fmt(it.start)} – {it.kind === "waiting" ? (it.end ? `next unit start ${fmt(it.end)}` : "the next unit start") : fmt(it.end)}{it.kind !== "waiting" && it.unitId ? <InheritSign sign={signs[it.unitId]} /> : null}{it.batch ? ` · ${it.batch}` : ""}</p>
           {it.note ? <p className="mt-0.5 text-xs">{it.note}</p> : null}
         </div>
       </li>;
@@ -54,8 +58,8 @@ export function StudentTimelineList({ enrolmentId }: { enrolmentId: string }) {
   </ol>;
 }
 
-export default function StudentTimelineDrawer({ enrolmentId, title, onClose }: { enrolmentId: string; title?: string; onClose: () => void }) {
+export default function StudentTimelineDrawer({ enrolmentId, title, onClose, staff = false }: { enrolmentId: string; title?: string; onClose: () => void; staff?: boolean }) {
   return <Drawer title={title ?? "Timeline"} onClose={onClose} width="narrow" testId="student-timeline-drawer">
-    <StudentTimelineList enrolmentId={enrolmentId} />
+    <StudentTimelineList enrolmentId={enrolmentId} staff={staff} />
   </Drawer>;
 }

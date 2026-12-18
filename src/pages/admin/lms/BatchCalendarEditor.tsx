@@ -9,6 +9,8 @@ import { Fragment, useCallback, useEffect, useMemo, useState } from "react";
 import { supabase } from "@/pages/admin/lib/supabase";
 import { LOAD_HOURS, shortDate } from "@/pages/admin/lib/rto";
 import { MAX_WEEKS } from "@/pages/admin/lib/masterDates";
+import { InheritSign } from "@/components/ui/InheritSign";
+import { sign } from "@/components/ui/inheritSigns";
 
 interface Row {
   unitBatchId: string; unitId: string; code: string; name: string; unitType: string; hours: number | null; prerequisites: string[];
@@ -234,7 +236,7 @@ export default function BatchCalendarEditor({ batchId, canEdit, onSaved, onDraft
 
   return <div className="space-y-3" data-testid="batch-calendar-editor">
     <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-background-200 bg-background-100/60 px-3 py-2">
-      <p className="text-xs text-foreground-600"><b className="text-foreground-900">{!canEdit ? `Master ${calName} calendar` : onDraft ? "The new batch's own calendar" : "This batch’s own calendar"}</b> · {!canEdit
+      <p className="text-xs text-foreground-600">{/* INHERIT-SIGNS */}<InheritSign className="!ml-0 mr-1" sign={!canEdit ? sign("inherited", `Master ${calName}`, "These dates move when the master calendar is saved.") : sign("changed", "Own calendar", "This batch's own calendar; the master is not changed.")} /><b className="text-foreground-900">{!canEdit ? `Master ${calName} calendar` : onDraft ? "The new batch's own calendar" : "This batch’s own calendar"}</b> · {!canEdit
         ? "read only: these are the dates the batch follows, and they move when the master calendar is saved"
         : `laid out like the master calendar: a start date, then each unit's weeks in order (term breaks skipped).${onDraft ? " Saved when you create the batch." : ` The master ${calName} calendar is not changed.`}`}</p>
       <div className="flex items-center gap-2">

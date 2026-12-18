@@ -10,6 +10,8 @@
 // and VoE units whose dates overlap are shown as one "running together" group. Both lists show the current cycle.
 // rule-policy: technical unit-schedule 2026-12-09 owner (SCHEDULE-DATES): editing of saved calendar dates; no configurable value.
 import { useEffect, useMemo, useRef, useState, type DragEvent } from "react";
+import { InheritSign } from "@/components/ui/InheritSign";
+import { sign } from "@/components/ui/inheritSigns";
 import { supabase } from "@/pages/admin/lib/supabase";
 import LoadingState from "@/components/ui/LoadingState";
 import { shortDate } from "@/pages/admin/lib/rto";
@@ -337,7 +339,7 @@ function PrereqRuns({ pres, courseId, reloadKey }: { pres: ("coe_prereq" | "voe_
         {cycles.map((x) => <option key={x.cycle} value={x.cycle}>Cycle {x.cycle} · {shortDate(x.start)} – {shortDate(x.end)}</option>)}
       </select> : null}
       {/* // rule-policy: technical prereq-follows-regular 2026-12-12 owner (PREREQ-FOLLOWS-REGULAR): "Admin can't change prereq batch time"; no configurable value. */}
-      <span className="ml-auto text-xs text-foreground-500" data-testid={`unit-schedule-follows-${c}`}>Follows the {side === "coe" ? "Master CoE" : "Master VoE"} units</span>
+      <span className="ml-auto text-xs text-foreground-500" data-testid={`unit-schedule-follows-${c}`}><InheritSign className="!ml-0 mr-1" sign={sign("inherited", side === "coe" ? "Master CoE" : "Master VoE", "PreReq times follow the master calendar's units.")} />Follows the {side === "coe" ? "Master CoE" : "Master VoE"} units</span>
     </div>
     <p className="px-4 pt-2 text-xs text-foreground-500" data-testid="unit-schedule-prereq-note">Every Regular unit start has its own PreReq run, finished right before it (term breaks and public holidays are skipped). Change a unit&rsquo;s dates above and its PreReq run moves with it.</p>
     {error ? <p role="alert" className="mx-4 my-3 rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-700">{error}</p>

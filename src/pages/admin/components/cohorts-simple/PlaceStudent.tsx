@@ -173,7 +173,7 @@ export default function PlaceStudent({ studentId, courseId, side, groupId, enrol
 
   if (saved) return <section className="space-y-3" data-testid="student-place-done">
     <ResultCard title={saved.r.unchanged ? "Nothing changed" : moving ? "Placement changed" : "Student placed"} lines={[saved.message.replace(/^(Placed|Placement changed): /, "")]} />
-    <StudentTimelineList enrolmentId={saved.r.enrolmentId} />
+    <StudentTimelineList staff enrolmentId={saved.r.enrolmentId} />
   </section>;
 
   // the PreReq -> Regular timeline as two bars

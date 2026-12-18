@@ -161,7 +161,7 @@ export default function StudentPlace({ studentId, courseId, side, groupId, enrol
   if (saved) return <section className="space-y-3" data-testid="student-place-done">
     <p role="status" className="rounded-lg border border-green-200 bg-green-50 p-3 text-sm text-green-800">
       {saved.unchanged ? "Nothing changed: same batch and same start." : `${moving ? "Placement changed" : "Placed"}. The student's timeline:`}</p>
-    <StudentTimelineList enrolmentId={saved.enrolmentId} />
+    <StudentTimelineList staff enrolmentId={saved.enrolmentId} />
   </section>;
 
   const tab = (n: 1 | 2, label: string) => <button type="button" onClick={() => { if (n === 1 || !why1) setPg(n); }} disabled={busy || (n === 2 && !!why1)} aria-current={pg === n ? "step" : undefined}
@@ -278,7 +278,7 @@ export function ChangePlacementDrawer({ enrolmentId, title, onClose, onDone }: {
         <p className="text-sm font-semibold text-foreground-900">{ctx.course} <span className={`ml-1 rounded-md px-2 py-0.5 text-xs font-bold text-white ${ctx.side === "coe" ? "bg-primary-600" : "bg-sky-700"}`}>{ctx.side === "coe" ? "CoE" : "VoE"}</span></p>
         {!msg ? <details className="rounded-xl border border-background-200 bg-background-50 p-3" data-testid="change-placement-now">
           <summary className="cursor-pointer text-sm font-semibold">Timeline now</summary>
-          <div className="mt-2"><StudentTimelineList enrolmentId={enrolmentId} /></div></details> : null}
+          <div className="mt-2"><StudentTimelineList staff enrolmentId={enrolmentId} /></div></details> : null}
         <StudentPlace studentId={ctx.studentId} courseId={ctx.courseId} side={ctx.side} groupId={ctx.groupId} enrolmentId={enrolmentId} moving initialBatch={ctx.batch}
           onBusy={setBusy} onSaved={(_r, m) => setMsg(m)} />
       </> : null}

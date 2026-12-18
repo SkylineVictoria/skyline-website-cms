@@ -3,6 +3,8 @@ import { TENTATIVE_BOX, TENTATIVE_TIP, TentativeTag, tentativeIds } from "@/page
 import { useEffect, useMemo, useState } from "react";
 import { addDays, generateClassSessions, listBreaks, loadClassSessions, resetClassSessions, shortDate, type AcademicBreak, type ClassSession } from "@/pages/admin/lib/rto";
 import CantRunDialog from "@/pages/admin/components/rto/CantRunDialog";
+import { InheritSign } from "@/components/ui/InheritSign";
+import { sign } from "@/components/ui/inheritSigns";
 
 const DAY_NAMES = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
 const parse = (s: string) => new Date(s + "T00:00:00Z");
@@ -142,7 +144,7 @@ export default function BatchCourseCalendar({ batchId, courseId, intakeStart, in
                   className={`block w-full rounded border-l-4 px-1.5 py-1 text-left text-[11px] leading-tight ${tone[s.type] ?? ""} ${canManage ? "cursor-pointer hover:brightness-95" : "cursor-default"} ${s.status === "cancelled" ? "opacity-60 ring-1 ring-amber-400" : ""} ${tentative && s.status !== "cancelled" ? `border border-current ${TENTATIVE_BOX}` : ""}`}>
                   <span className="flex items-baseline justify-between gap-1"><strong className="flex items-center gap-1 text-foreground-950">{s.unitCode ?? ""}{tentative && s.status !== "cancelled" ? <TentativeTag /> : null}</strong><span className="shrink-0 text-foreground-600">{s.startTime.slice(0, 5)}–{s.endTime.slice(0, 5)}</span></span>
                   <span className="block truncate text-foreground-700">{s.room ?? "No room"} · <span className={s.trainers ? "" : "font-semibold text-red-700"}>{s.trainers || "No trainer"}</span></span>
-                  {s.status === "cancelled" ? <span className="block text-[10px] font-semibold text-amber-800">Not running · click for details</span> : s.manual && <span className="block text-[10px] font-semibold text-primary-700">Changed</span>}
+                  {s.status === "cancelled" ? <span className="block text-[10px] font-semibold text-amber-800">Not running · click for details</span> : <InheritSign className="!ml-0 mt-0.5" sign={s.manual ? sign("changed", "Changed here", "Changed by hand: kept when the timing is saved again.") : sign("inherited", "Weekly timing", "Laid from the course's weekly timing.")} />}
                 </button>)}</div>
               </div>;
             })}

@@ -931,6 +931,20 @@ test("pdf: the dispatcher sends the attachment, and what it records never contai
   assert.ok(!JSON.stringify(recorded).includes("Ada") && !JSON.stringify(recorded).includes("%PDF"));
 });
 
+test("pdf: one submitted-application PDF per run; the next copy waits for a fresh run (SIGNED-PDF-TO-STUDENT)", async () => {
+  const { port } = fakePort([submitted("s1"), submitted("s2"), submitted("s3")]);
+  const provider = createMockEmailProvider([{ kind: "accepted", messageId: "pm-1234567" }, { kind: "accepted", messageId: "pm-1234568" }, { kind: "accepted", messageId: "pm-1234569" }]);
+  const first = await dispatchBatch({ ...port, submission: async () => info() }, provider, 10);
+  assert.equal(first.accepted, 1);
+  assert.equal(first.more, true);
+  const second = await dispatchBatch({ ...port, submission: async () => info() }, provider, 10);
+  assert.equal(second.accepted, 1);
+  assert.equal(provider.sent.length, 2);
+  const last = await dispatchBatch({ ...port, submission: async () => info() }, provider, 1);
+  assert.equal(last.accepted, 1);
+  assert.equal(last.more, undefined);
+});
+
 test("pdf: the Postmark adapter sends Attachments only when there are some", async () => {
   const withFile = pmHarness(() => new Response(JSON.stringify({ ErrorCode: 0, MessageID: "11111111-2222-3333-4444-555555555555" }), { status: 200 }));
   await withFile.provider.send({ ...pmMessage, attachments: [{ name: "application-SK-1.pdf", contentType: "application/pdf", contentBase64: btoa("%PDF-1.4") }] });

@@ -14085,5 +14085,55 @@
       "174e6a3c19a3b2405e450d95db24838fc2b4bfca8b5378b30dd441c1261b58ee",
       "092c1bd9378844ff784bdfd24fe72323fed53a08e18856326009f3150b772925"
     ]
+  },
+  {
+    "type": "technical",
+    "id": "one-status-control-20261218",
+    "reason": "ONE-STATUS-CONTROL / WITHDRAW-BEFORE-ACCEPT / SIGNED-PDF-TO-STUDENT / PROMO-RETIRED / PAYMENTS-DECLUTTER (owner 2026-12-18): display of the status rules and fixed rules entries; enforced by the database; no configurable value",
+    "fingerprints": [
+      "d864ba9a4b544c2f73810b51f79c075e868144a03f6ea9bc621cbccbd87b9bad",
+      "a6ec03c26cfc471988824495982a3c45cccc288ee9dab74b52571f2dcbade4d1",
+      "ecd6ef58952147403d90b8c5c1e4b6737833a9a1c341008af817339d18cfe01f",
+      "e6271f2b4c174fc0124fc99150d38cdecb91dd883df491eef561f2bf771c9d1c",
+      "fccd5f28521fe98bfbb32032bd07a17c77ef91d7bbb36e460ce6da008c2fd779",
+      "caa228b4ac3dba73f7ebfeabbff4345c9cc28eda3fd98bfa10802096ecd3c624",
+      "2a6655e059582ca1745848bd76163a69a149ea4ceb53f970586b4b38ccfc5b85",
+      "3d3149bd4e086d43788ddae2c89d2bfc49d8cbbc15a92ef75c3fa3f8d521f0ec",
+      "23f914e22ee124db33df9acead5dcdcf07fab1dbba186694d0909c2d495c2316",
+      "d35173e4b08e707290238baf27211bf528ffc2ce303692c952425f93405990fb",
+      "329b66bd5207b5799d6b5d9278f05b98bfa7c3b027eb761fd3b83d3a881b073c",
+      "a6783ee87564fca1869b342625c4bcc7d2527a9e9a1b034372caed5e3aac7e27",
+      "ce2709c0d1369eb096d0ddacb5e917cacdc6a23c5fc4626a54f1ac0900872583",
+      "9a2290606461d7a24d51a6f7f6913d7757915026acd37e3a0a9c6c1bb6215a16",
+      "08e2222bcbabea91d4f1898500212980f48e0a81fe12122c5603750f71031627",
+      "345bee1105158252c8bef7383ad8c6169facf5174566059603fcc5c42d295725",
+      "9a4a3f3fc4331848f786a0aab5bdeff0b2755ceb532179fc0d29a539fddd1f60",
+      "3d3361717a1cedc438682eef4a190621ddd4becddcfc14d7b65dda32f1514324",
+      "08ac078906b6c1177ef6d46337a06805d6bdd3fa54394a645a3fdbe4439bb981",
+      "a86acbc5bdb2d25042cd540e4603742c562cfa0969ac0e2ef3fedb55852a2ea5",
+      "0323f7ceae732418ab96aa93c2452d512052c180511362381a5422521c7ab99f",
+      "edcca3edc3e401f3ae703b56bbb9c1c7f7c0e5fbc4c463385f8014301517ee32",
+      "7ab9b3ad0368b4b334480cc39288d87d8f55cfaef4fe245cdc859721907e08ae",
+      "0b532932fe4b0873a3bfe6c416860cf7734341bdabda46c0230af005de23cb4d",
+      "92eb1b24686d0220c7dd91b30808dc3dd883fd197dcd3ee6d884a88a2ea69cd9",
+      "8ea71226f8f05114b4107431656390458dc9e64ba2b3e625afe34021955d504f"
+    ]
+  },
+  {
+    "type": "technical",
+    "id": "signed-pdf-to-student-20261218",
+    "reason": "SIGNED-PDF-TO-STUDENT (owner 2026-12-18): copied notification_one_submit_email body plus the event switch; rule in fixedRules.ts; no configurable value",
+    "fingerprints": [
+      "ae582e88c74b694847226b92d084c62e1a4d1734f08215c087abdd55de59b6b7",
+      "5041274b2b3bb3664cac8755c402403244dfcd3e8c0a540c51a14be2e1bf0dac",
+      "fab91af56dbd46025e3aabda2fe36b55a145ecf3678f607fee3903bc8996d178",
+      "0830043280173560d22d2004a601682e2f45941faf926fe6f029757893c6140b",
+      "cd9ee36a84a9f6165501c3a21bd533d55abe17e4f4f247b05cc8b3d67ad1af40",
+      "01a40e539ba800783f073c501f2c2e1a331b76422ffb66328233040796da13e9",
+      "7fea0856f09b4b2d3920cb9a2329e02aaa2f707551468ca42daa3f479dd4a270",
+      "c69bd28158176450c9a2241e5998fe33c92d6da9b84ac06058d1b9d7e9028556",
+      "f11f77000671e75aca6f0131303f3fb794f6dbd02225b959c19dd811591fcad3",
+      "48c0c516fc727ea92b85190fc2d57c936758280abf01cfee566ac62f442c23e1"
+    ]
   }
 ]

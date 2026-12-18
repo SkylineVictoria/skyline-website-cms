@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState, type ReactNode } from "react"
 import { useNavigate } from "react-router-dom";
 import Drawer from "@/components/ui/Drawer";
 import DatePicker from "@/components/ui/DatePicker";
+import LogiLauncher from "@/components/assistant/LogiLauncher";
 
 // ASSISTANT-EVERYWHERE (owner 2026-12-11: "chatbot should be enough / I don't want no body to fill forms bot should handle with few
 // clicks"): the chat drawer shared by the Agency, Student and CMS assistants. A task runs as a chat: the assistant asks one thing at a
@@ -46,8 +47,6 @@ export const chipClass = "inline-flex min-h-[34px] items-center rounded-full bor
 const primaryClass = "inline-flex min-h-[40px] items-center gap-1.5 rounded-full bg-primary-600 px-4 py-2 text-sm font-semibold text-white shadow-sm transition-colors hover:bg-primary-700 disabled:opacity-50";
 // rule-policy: technical logi-look 2026-12-11 owner (LOGI-LOOK): tap-target sizes of the chat; no configurable value.
 const quietClass = "inline-flex min-h-[34px] items-center rounded-full px-3 py-1 text-xs font-semibold text-foreground-600 transition-colors hover:bg-background-100 hover:text-foreground-900";
-// rule-policy: technical logi-look 2026-12-11 owner (LOGI-LOOK): tap-target sizes of the chat; no configurable value.
-const launcherClass = "inline-flex min-h-[48px] items-center gap-2 rounded-full bg-gradient-to-br from-primary-500 to-primary-700 py-1.5 pl-1.5 pr-4 text-sm font-semibold text-white shadow-lg ring-4 ring-white/70 transition hover:shadow-xl hover:brightness-105";
 // rule-policy: technical logi-look 2026-12-11 owner (LOGI-LOOK): tap-target sizes of the chat; no configurable value.
 const dropClass = "flex min-h-[72px] w-full cursor-pointer flex-col items-center justify-center gap-0.5 rounded-2xl border-2 border-dashed border-primary-300 bg-primary-50/40 px-3 py-2 text-sm font-semibold text-primary-800 transition-colors hover:border-primary-500 hover:bg-primary-50";
 // rule-policy: technical logi-look 2026-12-11 owner (LOGI-LOOK): tap-target sizes of the chat; no configurable value.
@@ -133,10 +132,9 @@ export default function AssistantShell({ greeting, suggestions, onText, isRecord
   };
 
   return <>
-    <button type="button" onClick={() => setOpen(true)} aria-label={`Open ${label}, the assistant`} data-testid="assistant-open"
-      className={`fixed ${raised ? "bottom-40" : "bottom-20"} right-4 z-30 ${launcherClass}`}>
+    <LogiLauncher label={label} raised={raised} onOpen={() => setOpen(true)}>
       <span className="inline-flex h-9 w-9 items-center justify-center rounded-full bg-white/20" aria-hidden="true"><i className="ri-robot-2-line text-lg" /></span>{label}
-    </button>
+    </LogiLauncher>
     {open ? <Drawer width="narrow" testId="assistant-drawer" onClose={() => setOpen(false)}
       title={<span className="flex items-center gap-2.5"><Avatar size="md" /><span className="leading-tight"><span className="block">{label}</span>
         <span className="flex items-center gap-1 text-xs font-normal text-foreground-500"><span className="h-1.5 w-1.5 rounded-full bg-green-500" />Your Skyline assistant</span></span></span>}>

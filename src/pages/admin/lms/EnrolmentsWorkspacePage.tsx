@@ -1141,7 +1141,7 @@ function EnrolmentCalendar({ enrolmentId, cal, status, qualification, extra, onS
       {!ro && cal.intake && remaining.some((u) => cuEligible(u.unitId)) ? <button type="button" onClick={() => setNewCatchUp(true)} className="ml-auto rounded-md border border-primary-300 bg-white px-2 py-0.5 text-xs font-semibold text-primary-700 hover:bg-primary-50">
         <i className="ri-add-line" aria-hidden="true" /> Catch-up for the missed hours…</button> : null}
     </div>
-    <div className="overflow-x-auto"><table className="w-full min-w-[900px] text-left text-sm">
+    <div className="overflow-x-auto"><table className="phone-cards w-full min-w-[900px] text-left text-sm">
       {/* // rule-policy: technical enrolment-unit-status 2026-12-02 owner (ENROLMENT-UNIT-STATUS): status shown only, read from the database; no configurable value. */}
       <thead className="text-[11px] uppercase text-foreground-500"><tr><th className="px-3 py-1.5">#</th><th className="px-3 py-1.5">Unit</th><th className="px-3 py-1.5">Status</th><th className="px-3 py-1.5">Result</th><th className="px-3 py-1.5">Attempts</th><th className="px-3 py-1.5">Dates</th><th className="px-3 py-1.5">Assessment</th></tr></thead>
       <tbody>{ordered.map((u, i) => <Fragment key={u.unitId}>
@@ -1156,7 +1156,8 @@ function EnrolmentCalendar({ enrolmentId, cal, status, qualification, extra, onS
             <span className="mt-0.5 rounded-md border border-background-200 p-1 leading-none text-foreground-700"><i className={planOpen.has(u.unitId) ? "ri-arrow-up-s-line" : "ri-arrow-down-s-line"} aria-hidden="true" /></span>
             <span><b>{u.code}</b><span className="block text-xs text-foreground-500">{u.name}</span><span className="block text-[11px] font-semibold text-primary-700">{planOpen.has(u.unitId) ? "Hide class days" : "Show class days"}</span></span></button>
           : <><b>{u.code}</b><div className="text-xs text-foreground-500">{u.name}</div></>}</td>
-        <td className="px-3 py-2">{u.state === "finished"
+        {/* // rule-policy: technical phone-app 2026-12-19 owner (PHONE-APP): column name shown on a phone card; layout only, no configurable value. */}
+        <td data-label="Status" data-wide="" className="px-3 py-2">{u.state === "finished"
           ? <span className={`whitespace-nowrap rounded-full px-2 py-0.5 text-xs font-semibold ${TONE.finished}`}>{u.label}</span>
           : <><span className={`whitespace-nowrap rounded-full px-2 py-0.5 text-xs font-semibold ${stage(u).c}`}>{stage(u).t}</span>
             {u.nyc && stage(u).t !== "Redo (NYC)" ? <span className="ml-1 rounded-full bg-amber-100 px-2 py-0.5 text-xs font-semibold text-amber-800">NYC</span> : null}
@@ -1187,11 +1188,11 @@ function EnrolmentCalendar({ enrolmentId, cal, status, qualification, extra, onS
             {unitStatus[u.unitId]?.unitRow && !ro ? <InheritSign className="mt-0.5 !ml-0" sign={unitStatus[u.unitId].manual ? sign("changed", "Manual", "Set by hand: the automatic rules leave it alone. Pick ↺ Back to automatic to follow them again.")
               : sign("inherited", "Auto", "Kept up to date by the automatic rules from the unit's dates and results.")} /> : null}
             <ProofLink path={unitStatus[u.unitId]?.proof} /></div></td>
-        <td className="px-3 py-2 text-xs">{resultOf(u.unitId, u.outcomeCode)}</td>
-        <td className="px-3 py-2 tabular-nums">{attemptsOf(u.unitId) ?? sched.get(u.unitId)?.attempts ?? "—"}
+        <td data-label="Result" className="px-3 py-2 text-xs">{resultOf(u.unitId, u.outcomeCode)}</td>
+        <td data-label="Attempts" className="px-3 py-2 tabular-nums">{attemptsOf(u.unitId) ?? sched.get(u.unitId)?.attempts ?? "—"}
           {(unitAttempts[u.unitId] ?? []).map((t) => <div key={t.id} className="mt-1" title={`${t.title} · attempt ${t.attemptNo}`}>
             <AttemptPdfButton attemptId={t.id} state={t.state} compact fileStem={u.code} /></div>)}</td>
-        <td className="px-3 py-2 text-xs">{u.state === "finished" ? <>{u.resultDate ? <>Result {fmtD(u.resultDate)}</> : "—"}{ro ? null : <InheritSign sign={unitSigns[u.unitId] ? sign("kept", "Kept · result", "This unit has a result, so its dates are kept as they are.") : null} />}
+        <td data-label="Dates" className="px-3 py-2 text-xs">{u.state === "finished" ? <>{u.resultDate ? <>Result {fmtD(u.resultDate)}</> : "—"}{ro ? null : <InheritSign sign={unitSigns[u.unitId] ? sign("kept", "Kept · result", "This unit has a result, so its dates are kept as they are.") : null} />}
             {ro ? null : <button type="button" className="ml-1 font-semibold text-primary-700 hover:underline" onClick={() => { setError(""); setFixing(fixing?.unitId === u.unitId ? null : { unitId: u.unitId, code: u.code, start: "", end: (u.resultDate ?? "").slice(0, 10), reason: "" }); }}>Edit dates</button>}</>
           : u.state === "placed" ? <>{fmtD(u.start)} – {fmtD(u.end)}{ro ? null : <InheritSign sign={unitSigns[u.unitId]} />}<div className="text-foreground-500">{u.batch}</div>
             {/* UNIT-CYCLE-LABEL (owner, 2026-12-04: "show 1st and 2nd cycle"): which run of the master calendar (or PreReq calendar) this placement is */}
@@ -1212,7 +1213,7 @@ function EnrolmentCalendar({ enrolmentId, cal, status, qualification, extra, onS
           {!ro && paused && !ended && u.state !== "finished" && pausedUnit(u) ? <button type="button" className={`${btn} mt-1 whitespace-nowrap`} onClick={() => onStartReturn?.()}>Start return</button> : null}</td>
         {/* // rule-policy: technical enrolment-unit-status 2026-12-02 owner (ENROLMENT-UNIT-STATUS): status shown only, read from the database; no configurable value. */}
         {/* ENROLMENT-UNIT-STATUS (owner, 2026-12-02): the unit's assessment status, the days SLIT delivered to the student, and its AVETMISS status */}
-        <td className="px-3 py-2 text-xs" data-testid="unit-assessment-status">{unitAssessment[u.unitId]
+        <td data-label="Assessment" className="px-3 py-2 text-xs" data-testid="unit-assessment-status">{unitAssessment[u.unitId]
           // rule-policy: technical assessment-panel 2026-12-04 owner (ASSESSMENT-PANEL): the assessment as a drawer over the screen and its links; fixed layout, no configurable value.
           ? <button type="button" className="text-left font-semibold text-primary-700 hover:underline" title={`Open ${unitAssessment[u.unitId].title}`} onClick={() => setOpenAssessment(unitAssessment[u.unitId])} data-testid="unit-assessment-open">{unitStatus[u.unitId]?.assessment ?? "Open"}</button>
           : unitStatus[u.unitId]?.assessment ?? "—"}
@@ -1250,16 +1251,17 @@ function EnrolmentCalendar({ enrolmentId, cal, status, qualification, extra, onS
         <span className="text-sm text-foreground-800"><b className="text-red-700">{missed.unitsMissed}</b> unit{missed.unitsMissed === 1 ? "" : "s"} · <b>{missed.missedClasses}</b> classes · <b className="text-red-700">{hrs(missed.missedHours)}</b></span>
         <span className="ml-auto text-xs text-foreground-600">{missed.pauses.map((p) => `${p.kind === "deferral" ? "Deferred" : "Suspended"} ${fmtD(p.start)} – ${p.actualReturn ? `returned ${fmtD(p.actualReturn)}` : p.expectedReturn ? `back ${fmtD(p.expectedReturn)}` : "no return date yet"}`).join(" · ")}</span>
       </div>
-      {missed.units.some((m) => m.missedClasses > 0) ? <div className="overflow-x-auto"><table className="w-full min-w-[900px] text-left text-sm">
+      {missed.units.some((m) => m.missedClasses > 0) ? <div className="overflow-x-auto"><table className="phone-cards phone-cards-nonum w-full min-w-[900px] text-left text-sm">
         <thead className="text-[11px] uppercase text-foreground-500"><tr><th className="px-3 py-1.5">Unit</th><th className="px-3 py-1.5">Batch and dates</th><th className="px-3 py-1.5">Missed classes</th>
           <th className="px-3 py-1.5">Hours missed</th><th className="px-3 py-1.5">Still in class</th><th className="px-3 py-1.5">Catch-up</th></tr></thead>
         <tbody>{missed.units.filter((m) => m.missedClasses > 0).map((m) => { const u = cal.units.find((x) => x.unitId === m.unitId); return <tr key={m.unitId} className="border-t border-background-100 align-top">
           <td className="px-3 py-2"><b>{m.code}</b><div className="text-xs text-foreground-500">{m.name}</div></td>
-          <td className="px-3 py-2 text-xs">{m.batch ? <>{fmtD(m.start)} – {fmtD(m.end)}<div className="text-foreground-500">{m.batch}</div></> : "—"}</td>
-          <td className="px-3 py-2 text-xs">{m.gap === "full" ? <span className="rounded-full bg-red-100 px-2 py-0.5 font-semibold text-red-800">All {m.missedClasses}</span> : <>{m.missedClasses} of {m.classes}<div className="text-foreground-500">{fmtD(m.missedFrom)} – {fmtD(m.missedTo)}</div></>}</td>
-          <td className="px-3 py-2"><b className="text-red-700">{hrs(m.missedHours)}</b>{m.unitHours ? <div className="text-xs text-foreground-500">of the unit's {hrs(m.unitHours)}</div> : null}</td>
-          <td className="px-3 py-2 text-xs">{hrs(Number(m.hours) - Number(m.missedHours))}</td>
-          <td className="px-3 py-2 text-xs">{u?.batchType === "catch_up" ? <span className="rounded-full bg-green-100 px-2 py-0.5 font-semibold text-green-800">In catch-up {fmtD(u.start)} – {fmtD(u.end)}</span>
+          <td data-label="Batch and dates" className="px-3 py-2 text-xs">{m.batch ? <>{fmtD(m.start)} – {fmtD(m.end)}<div className="text-foreground-500">{m.batch}</div></> : "—"}</td>
+          <td data-label="Missed classes" className="px-3 py-2 text-xs">{m.gap === "full" ? <span className="rounded-full bg-red-100 px-2 py-0.5 font-semibold text-red-800">All {m.missedClasses}</span> : <>{m.missedClasses} of {m.classes}<div className="text-foreground-500">{fmtD(m.missedFrom)} – {fmtD(m.missedTo)}</div></>}</td>
+          {/* // rule-policy: technical phone-app 2026-12-19 owner (PHONE-APP): column name shown on a phone card; layout only, no configurable value. */}
+          <td data-label="Hours missed" className="px-3 py-2"><b className="text-red-700">{hrs(m.missedHours)}</b>{m.unitHours ? <div className="text-xs text-foreground-500">of the unit's {hrs(m.unitHours)}</div> : null}</td>
+          <td data-label="Still in class" className="px-3 py-2 text-xs">{hrs(Number(m.hours) - Number(m.missedHours))}</td>
+          <td data-label="Catch-up" className="px-3 py-2 text-xs">{u?.batchType === "catch_up" ? <span className="rounded-full bg-green-100 px-2 py-0.5 font-semibold text-green-800">In catch-up {fmtD(u.start)} – {fmtD(u.end)}</span>
             : u && u.state !== "finished" && !ro ? <SearchableSelect aria-label={`Missed classes of ${m.code}`} className={input} value={stay[m.unitId] ? "stay" : "catchup"} onChange={(e) => setStay((x) => ({ ...x, [m.unitId]: e.target.value === "stay" }))}>
                 <option value="catchup">Include in catch-up</option><option value="stay">Stay in Regular</option></SearchableSelect> : null}</td>
         </tr>; })}</tbody></table>

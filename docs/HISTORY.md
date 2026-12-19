@@ -6,6 +6,11 @@ repeats of the same entry were kept once. New entries go at the top, under today
 
 ## 2026-12-19
 
+### PHONE-APP-ENROLMENTS (frontend only, owner: "Now do enrolment screens for phone")
+- Enrolment screens fit a phone: the enrolment's units table (student's My Qualification, the admin's student drawer and the Units window) and the missed-classes table show each unit as a card with its status, result, attempts, dates and assessment under their names (they were cut off at the right); Students list rows are cards with batch, status, form, units, CoE exceptions, sign-in and the ⋯ menu. One shared phone-only table style (phone-cards in src/index.css); wider screens keep the tables.
+- Checked at iPhone 13 and Pixel 7 in the lab with a sample course (4 units), class and enrolment: no sideways scroll, no table to swipe; the row menu and the Units window open in the screen. Desktop unchanged.
+- rules-register: PHONE-APP (the existing fixedRules.ts entry). No migration, no Edge Function.
+
 ### PHONE-APP-OFFICE-USE (frontend only, owner: "Now do office use screens for phone")
 - Office use (Assessments › Office use) fits a phone: each waiting result is a card with its Office use / View / correct button in view (the table stays on wider screens); in the office-use form each attempt is a card with its attempt and marking dates full width (the marking date and its reason box were cut off); filters two to a row. Desktop unchanged.
 - Checked at iPhone 13 and Pixel 7 with sample office-use rows (waiting, done, three attempts with a date correction, missing unit dates and location): no sideways scroll, nothing cut off.

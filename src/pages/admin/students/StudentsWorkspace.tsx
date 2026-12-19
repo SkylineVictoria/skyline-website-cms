@@ -469,7 +469,7 @@ export default function StudentsWorkspace({ refreshKey = 0, routeStudentId = "" 
             <SearchableSelect value={group} onChange={(e) => { setGroup(e.target.value as Group); setPage(0); }} className="rounded-md border border-background-300 bg-white px-2 py-1 text-xs">
               <option value="none">Nothing</option><option value="course">Course</option><option value="intake">Cohort / intake</option><option value="status">Status</option><option value="agent">Consultant</option></SearchableSelect></label>
         </div>
-        <div className="overflow-x-auto"><table className="w-full min-w-[960px] text-left text-sm" aria-label="Students">
+        <div className="overflow-x-auto"><table className="phone-cards phone-cards-nonum w-full min-w-[960px] text-left text-sm" aria-label="Students">
           <thead className="bg-background-100 text-[11px] text-foreground-500"><tr>
             {/* // rule-policy: technical students-list-batches 2026-12-03 owner (STUDENTS-LIST-BATCHES): Assign batch, Batch column, status drop-down, current unit, sign-in link; layout and wording only, no configurable value. */}
             {head("student", "Student")}{head("course", "Batch")}{head("status", "Student status")}<th className="px-3 py-2 font-semibold uppercase">Enrollment Form</th>{head("units", "Units")}<th className="px-3 py-2 font-semibold uppercase" title="CoE weeks over 20 h allowed (2 per student)">CoE exceptions</th>{head("access", "Sign-in")}<th className="w-10" />
@@ -494,8 +494,8 @@ export default function StudentsWorkspace({ refreshKey = 0, routeStudentId = "" 
             const awaiting = awaitingOf(i);
             return <Fragment key={i.key}>
               {newGroup ? <tr className="bg-background-100/70"><td colSpan={8} className="px-3 py-1.5 text-xs font-bold text-foreground-800">{g} <span className="font-normal text-foreground-500">({ordered.filter((x) => groupOf(x) === g).length})</span></td></tr> : null}
-              <tr onClick={() => open(i)} data-testid="students-row" className={`cursor-pointer border-t border-background-100 hover:bg-primary-50 ${off ? "bg-background-100/60 opacity-70" : ""}`}>
-                <td className="px-3 py-2">
+              <tr onClick={() => open(i)} data-testid="students-row" className={`cursor-pointer max-sm:relative border-t border-background-100 hover:bg-primary-50 ${off ? "bg-background-100/60 opacity-70" : ""}`}>
+                <td className="px-3 py-2 max-sm:pr-10">
                   <span className="font-semibold text-foreground-950">{nameOf(i) || <span className="italic text-foreground-500">Name not read from passport yet</span>}</span>
                   {e?.studentNumber ? <span className="ml-1 text-xs text-foreground-500">{e.studentNumber}</span> : null}
                   {s ? <span onClick={(ev) => ev.stopPropagation()}><PersonMessageIcon phone={s.phone} name={s.name} email={s.email} /></span> : null}
@@ -512,7 +512,7 @@ export default function StudentsWorkspace({ refreshKey = 0, routeStudentId = "" 
                       className="inline-flex items-center gap-1 rounded-full border border-amber-300 bg-amber-50 px-2 py-0.5 text-[11px] font-semibold text-amber-900 hover:bg-amber-100"><i className="ri-bill-line" aria-hidden="true" />Plan to confirm · Open</button> : null}
                   </div> : null; })()}
                 </td>
-                <td className="px-3 py-2 text-xs" onClick={(ev) => { if (place?.batches.length) ev.stopPropagation(); }}><div className="font-semibold text-foreground-900">{courseOf(i) ?? "—"}</div>
+                <td data-label="Batch" className="px-3 py-2 text-xs" onClick={(ev) => { if (place?.batches.length) ev.stopPropagation(); }}><div className="font-semibold text-foreground-900">{courseOf(i) ?? "—"}</div>
                   {/* // rule-policy: technical students-list-batches 2026-12-03 owner (STUDENTS-LIST-BATCHES): Assign batch, Batch column, status drop-down, current unit, sign-in link; layout and wording only, no configurable value. */}
                   {place?.batches.length ? <div className="mt-0.5 flex max-w-[18rem] flex-wrap gap-1">{place.batches.map((b) => <button type="button" key={b.id} data-testid="students-batch-link"
                     title={`Open the batch: ${BATCH_KIND[b.type] ?? b.type} · ${b.name}`} onClick={(ev) => { ev.stopPropagation(); setBatchOpen({ id: b.id, name: b.name }); }}
@@ -543,7 +543,8 @@ export default function StudentsWorkspace({ refreshKey = 0, routeStudentId = "" 
                       title={`Missed during the deferral: ${todo.map((u) => u.code).join(", ")}`}
                       className="mt-1 inline-flex items-center gap-1 rounded-full border border-sky-300 bg-sky-50 px-2 py-0.5 text-[11px] font-semibold text-sky-800 hover:bg-sky-100"><i className="ri-calendar-schedule-line" aria-hidden="true" />Assign catch-up batch ({todo.length} unit{todo.length === 1 ? "" : "s"})</button> : null;
                   })()}</td>
-                <td className="relative px-3 py-2" onClick={(ev) => ev.stopPropagation()}>
+                {/* // rule-policy: technical phone-app 2026-12-19 owner (PHONE-APP): column name shown on a phone card; layout only, no configurable value. */}
+                <td data-label="Student status" className="relative px-3 py-2" onClick={(ev) => ev.stopPropagation()}>
                   {/* // rule-policy: technical students-list-status 2026-12-03 owner (STUDENTS-LIST-STATUS): student status and application status in their own columns, units finished with the enrolment view; layout and wording only, no configurable value. */}
                   {e ? <button type="button" aria-haspopup="listbox" aria-expanded={moveMenu?.key === i.key} data-testid="students-status-menu"
                     /* // rule-policy: technical students-list-status 2026-12-03 owner (STUDENTS-LIST-STATUS): student status and application status in their own columns, units finished with the enrolment view; layout and wording only, no configurable value. */
@@ -579,7 +580,8 @@ export default function StudentsWorkspace({ refreshKey = 0, routeStudentId = "" 
                       : <p className="px-3 py-1.5 text-xs text-foreground-500">No change from here.</p>}
                   </div>, overlayRoot) : null}
                 </td>
-                <td className="px-3 py-2" onClick={(ev) => ev.stopPropagation()}>
+                {/* // rule-policy: technical phone-app 2026-12-19 owner (PHONE-APP): column name shown on a phone card; layout only, no configurable value. */}
+                <td data-label="Enrollment Form" className="px-3 py-2" onClick={(ev) => ev.stopPropagation()}>
                   {/* // rule-policy: technical students-list-status 2026-12-03 owner (STUDENTS-LIST-STATUS): student status and application status in their own columns, units finished with the enrolment view; layout and wording only, no configurable value. */}
                   {/* // rule-policy: technical students-app-dropdown 2026-12-03 owner (STUDENTS-APP-DROPDOWN): the application status is always a drop-down (drafts too; no application offers Start an application); only the moves the status rules allow can be picked. No configurable value. */}
                   {/* ONE-STATUS-CONTROL (owner 2026-12-18): the same status dropdown as the application list and detail, on the row (no need to open
@@ -604,7 +606,7 @@ export default function StudentsWorkspace({ refreshKey = 0, routeStudentId = "" 
                   </div> : null}
                 </td>
                 {/* // rule-policy: technical students-list-status 2026-12-03 owner (STUDENTS-LIST-STATUS): student status and application status in their own columns, units finished with the enrolment view; layout and wording only, no configurable value. */}
-                <td className="px-3 py-2" onClick={(ev) => { if (e) { ev.stopPropagation(); setUnitsFor({ enrolmentId: e.id, studentId: i.studentId, name: nameOf(i) }); } }}>
+                <td data-label="Units" className="px-3 py-2" onClick={(ev) => { if (e) { ev.stopPropagation(); setUnitsFor({ enrolmentId: e.id, studentId: i.studentId, name: nameOf(i) }); } }}>
                   {e ? <button type="button" data-testid="students-units-open" title="See the units: Regular, PreReq and catch-up batches"
                     className="group inline-flex flex-col items-start rounded-md px-1 py-0.5 text-left hover:bg-primary-50">
                     <span className="inline-flex items-center gap-1.5"><span className="h-1.5 w-16 rounded-full bg-background-200"><span className="block h-1.5 rounded-full bg-primary-500" style={{ width: `${pct}%` }} /></span>
@@ -614,17 +616,17 @@ export default function StudentsWorkspace({ refreshKey = 0, routeStudentId = "" 
                   {/* // rule-policy: technical students-list-status 2026-12-03 owner (STUDENTS-LIST-STATUS): student status and application status in their own columns, units finished with the enrolment view; layout and wording only, no configurable value. */}
                   </button> : <span className="text-xs text-foreground-400">not enrolled</span>}</td>
                 {/* // rule-policy: technical coe-week-exception 2026-12-04 owner (COE-WEEK-EXCEPTION): exceptions used of the 2 a student has; no configurable value. */}
-                <td className="px-3 py-2 text-xs tabular-nums" data-testid="students-exceptions">{exCounts[i.studentId]
+                <td data-label="CoE exceptions" className="px-3 py-2 text-xs tabular-nums" data-testid="students-exceptions">{exCounts[i.studentId]
                   ? <button type="button" onClick={(ev) => { ev.stopPropagation(); openStudent(i.studentId, { tab: "progress" }); }} title="See the weeks on Progress & attendance"
                     className={`rounded-full px-2 py-0.5 font-semibold ${exCounts[i.studentId] >= 2 ? "bg-red-100 text-red-800" : "bg-amber-100 text-amber-900"}`}>{exCounts[i.studentId]} of 2</button>
                   : e?.type === "CoE" ? <span className="text-foreground-400">0 of 2</span> : <span className="text-foreground-300">—</span>}</td>
-                <td className="px-3 py-2" onClick={(ev) => ev.stopPropagation()}>{acc ? <span className="inline-flex flex-wrap items-center gap-1.5">
+                <td data-label="Sign-in" className="px-3 py-2" onClick={(ev) => ev.stopPropagation()}>{acc ? <span className="inline-flex flex-wrap items-center gap-1.5">
                   <span className={`rounded-full border px-2 py-0.5 text-[11px] font-semibold ${ACCESS_TONE[acc]}`}>{PORTAL_ACCESS_LABEL[acc]}</span>
                   {/* // rule-policy: technical students-list-batches 2026-12-03 owner (STUDENTS-LIST-BATCHES): Assign batch, Batch column, status drop-down, current unit, sign-in link; layout and wording only, no configurable value. */}
                   {s && s.email && acc !== "disabled" ? <button type="button" disabled={actions.busyId === s.id || linkBusy === s.id} onClick={() => void signInLink(s, acc)}
                     className="text-xs font-semibold text-primary-700 hover:underline disabled:opacity-50">{linkBusy === s.id ? "Sending…" : acc === "active" ? "Send sign-in link" : acc === "invited" ? "Resend" : "Invite"}</button> : null}
                 </span> : <span className="text-xs text-foreground-400">—</span>}</td>
-                <td className="relative px-2 py-2 text-right" onClick={(ev) => ev.stopPropagation()}>
+                <td className="relative px-2 py-2 text-right max-sm:!absolute max-sm:right-1 max-sm:top-2" onClick={(ev) => ev.stopPropagation()}>
                   {menu.length ? <button type="button" aria-label={`Actions for ${nameOf(i) || "student"}`} aria-haspopup="menu" aria-expanded={menuFor === i.key} data-testid="students-row-menu"
                     onClick={() => setMenuFor(menuFor === i.key ? "" : i.key)} className="rounded-md border border-background-300 px-2 py-0.5 font-bold text-foreground-600 hover:bg-background-100">⋯</button> : null}
                   {menuFor === i.key ? <div role="menu" className="absolute right-2 top-full z-30 w-60 overflow-hidden rounded-lg border border-background-200 bg-white py-1 text-left shadow-lg">

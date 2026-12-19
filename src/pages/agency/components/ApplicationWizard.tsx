@@ -4,6 +4,7 @@ import BulkDocumentUpload, { DocumentModeChoice } from "./BulkDocumentUpload";
 import BulkContactFields from "./BulkContactFields";
 import { institutionToday } from "@/lib/timeZone";
 import { classifyDocument } from "@/pages/agency/lib/bulkDocuments";
+import { ADDRESS_LINE_MAX } from "../../../../supabase/functions/_shared/validation/person";
 import { ruleBool, ruleNumber } from "@/lib/businessRules";
 import { RejectedDocumentError } from "@/lib/validatedDocumentUpload";
 import { hasValidatedDocumentPath } from "../../../../supabase/functions/_shared/document-category";
@@ -33,7 +34,7 @@ import WizardFinishSteps from "@/pages/agency/components/WizardFinishSteps";
 import { ResidencyQuestions } from "@/pages/agency/components/WizardResidency";
 import { PR_ANSWER, isDomesticPassport, isPermanentSubclass, notPermanentSubclass, residencyAnswered, studentKind, studyLoadFor, visaNeed, type VisaNeed } from "@/pages/agency/lib/residency";
 import { carriedFromLabel } from "@/pages/agency/lib/documentAttachments";
-import { AVETMISS_EXTRA_FIELDS, AVETMISS_FIELD_SCREEN, CHECKLIST_OPTIONS, FINISH_SCREEN_FIELDS, OSHC_SELF_CONFIRM, avetmissMissingField, avetmissMissingScreen, avetmissYear, optionsOf, titleFromGender, type FinishSummary } from "@/pages/agency/lib/wizardFinish";
+import { AVETMISS_EXTRA_FIELDS, AVETMISS_FIELD_SCREEN, CHECKLIST_OPTIONS, FINISH_SCREEN_FIELDS, HOME_ADDRESS_FIELDS, OSHC_SELF_CONFIRM, avetmissMissingField, avetmissMissingScreen, avetmissYear, optionsOf, titleFromGender, type FinishSummary } from "@/pages/agency/lib/wizardFinish";
 import { parseCodeList, parsePriorEducation, priorEducationProblem } from "@/pages/admin/components/avetmiss/avetmissValues";
 import { syncApplicationAvetmiss } from "@/pages/admin/components/avetmiss/avetmissSync";
 import { academicPrefill } from "@/pages/agency/lib/educationLevels";
@@ -631,17 +632,7 @@ export default function ApplicationWizard({ applicationId, agencyName, onFinish,
     return () => window.clearInterval(timer);
   }, [readingIds]);
 
-  // An overseas licence is removed as soon as it is read, like an expired passport.
-  useEffect(() => {
-    documents.filter((doc) => isOverseasLicence(doc) && !discardingRef.current.has(doc.id)).forEach((doc) => {
-      discardingRef.current.add(doc.id);
-      setRejectedLicence({ filename: doc.filename });
-      void deleteApplicationDocument({ id: doc.id, storagePath: doc.storagePath }).then(
-        () => setDocuments((prev) => prev.filter((item) => item.id !== doc.id)),
-        (error) => setRejectedLicence({ filename: doc.filename, error: error instanceof Error ? error.message : "The licence could not be removed." }),
-      );
-    });
-  }, [documents]);
+  // WIZARD-OPTIONAL-DOCS (owner 2026-12-19): an overseas licence is kept (it was removed before); its address fills the home country address.
 
   /* ------------------------------------------------------------- finish */
 
@@ -744,7 +735,7 @@ export default function ApplicationWizard({ applicationId, agencyName, onFinish,
       }) : [];
   const stepHasDoc = (item: WizardStep) => (item.id === "english" && englishAltMet)
     // PR evidence counts only when its subclass is not a known temporary visa (unreadable: SLIT verifies it).
-    || (item.id === "visa" ? acceptableVisa.some((doc) => need !== "pr" || doc.extraction !== "done" || !notPermanentSubclass(String(doc.extracted?.visa_subclass ?? ""))) : documents.filter((doc) => doc.category === item.category && !isExpiredPassport(doc) && !isOverseasLicence(doc) && !isWrongDocument(doc)).length >= (item.id === "academic" ? Math.max(1, Math.floor(ruleNumber("admissions.academic_minimum_documents", 1))) : 1));
+    || (item.id === "visa" ? acceptableVisa.some((doc) => need !== "pr" || doc.extraction !== "done" || !notPermanentSubclass(String(doc.extracted?.visa_subclass ?? ""))) : documents.filter((doc) => doc.category === item.category && !isExpiredPassport(doc) && !isWrongDocument(doc)).length >= (item.id === "academic" ? Math.max(1, Math.floor(ruleNumber("admissions.academic_minimum_documents", 1))) : 1));
   // The passport's issuing country: the draft's value, else the scanned passport's (owner, 2026-11-25).
   const passportCountry = draftIssuingCountry || documents
     .filter((doc) => doc.category === WIZARD_STEPS[PASSPORT_STEP]?.category && doc.extraction === "done")
@@ -773,7 +764,9 @@ export default function ApplicationWizard({ applicationId, agencyName, onFinish,
     // eslint-disable-next-line react-hooks/exhaustive-deps -- when a permanent visa is read
   }, [prVisaSubclass]);
   const temporaryPrVisa = need === "pr" ? acceptableVisa.find((doc) => doc.extraction === "done" && notPermanentSubclass(String(doc.extracted?.visa_subclass ?? ""))) : undefined;
-  const skipStep = (item: WizardStep | WizardQuestion | undefined) => item?.id === "visa" && need === "none";
+  // WIZARD-OPTIONAL-DOCS: the health insurance (OSHC) step is for an international student only
+  // rule-policy: technical wizard-optional-docs 2026-12-19 owner (WIZARD-OPTIONAL-DOCS): health insurance and overseas licence are optional documents; no configurable value.
+  const skipStep = (item: WizardStep | WizardQuestion | undefined) => (item?.id === "visa" && need === "none") || (item?.id === "health" && kind !== "international");
   const stepRequired = (item: WizardStep) => (item.id !== "visa" ? Boolean(item.required) : need === "pr" || (need === "visa" && Boolean(item.required)));
   /** The step as shown: the visa step reads as PR evidence for a permanent resident. */
   const shownStep = (item: WizardStep): WizardStep => (item.id !== "visa" || need !== "pr" ? item
@@ -1151,6 +1144,14 @@ export default function ApplicationWizard({ applicationId, agencyName, onFinish,
       if (!next.hear_about) fill("hear_about", role === "student" ? "" : "Agent");
       if (!next.declaration_name) fill("declaration_name", [next.first_name, next.middle_name, next.last_name].filter(Boolean).join(" "));
       fill("declaration_date", todayIso());
+      // WIZARD-OPTIONAL-DOCS: the home country address from an overseas licence (when none is saved yet), and "Already have" health
+      // cover when the health insurance certificate was uploaded (its provider, policy number and expiry come from the reader).
+      const overseas = documentsRef.current.find(isOverseasLicence)?.extracted ?? null;
+      if (overseas && !HOME_ADDRESS_FIELDS.some((name) => String(next[name] ?? "").trim())) {
+        const read: Record<string, string> = { home_street: overseas.ov_street, home_line2: overseas.ov_line2, home_suburb: overseas.ov_suburb, home_state: overseas.ov_state, home_zip: overseas.ov_zip, home_country: overseas.ov_country };
+        for (const [name, value] of Object.entries(read)) if (String(value ?? "").trim()) fill(name, String(value).trim());
+      }
+      if (!next.oshc_require && documentsRef.current.some((doc) => doc.category === "Health Insurance")) fill("oshc_require", "Already Have");
       return next;
     });
     setHydrated((n) => n + 1);
@@ -1300,6 +1301,11 @@ export default function ApplicationWizard({ applicationId, agencyName, onFinish,
       Object.assign(values, { address_type: "Australian Address", au_street: filled("au_street"), au_line2: filled("au_line2"), au_suburb: filled("au_suburb"),
         au_state: filled("au_state").toUpperCase(), au_zip: filled("au_zip"), au_country: "Australia",
         address_source: touchedRef.current.has("address_source:search") ? "search" : "manual" });
+      // WIZARD-OPTIONAL-DOCS: the home country address is optional for now; each line is checked for length only
+      for (const name of HOME_ADDRESS_FIELDS) {
+        if (filled(name).length > ADDRESS_LINE_MAX) errors[name] = `Use at most ${ADDRESS_LINE_MAX} characters.`;
+        values[name] = filled(name);
+      }
     } else if (target.id === "identifier") {
       const labels: Record<string, string> = { atsi: "Choose an answer.", employment: "Choose the employment status.", disability: "Choose an answer.",
         secondary_enrolled: "Choose Yes or No.", school_level: "Choose the highest completed school level.", prior_ed: "Choose an answer." };
@@ -1597,7 +1603,9 @@ export default function ApplicationWizard({ applicationId, agencyName, onFinish,
         <>
           {readSaveError ? <WizardNotice tone="error">{readSaveError}</WizardNotice> : null}
           <BulkDocumentUpload steps={bulkSteps} onUpload={bulkPick} onRemove={handleRemoveDoc} locked={savingResidency} slow={slowDocs}
-            classify={(file, person) => classifyDocument(applicationId, file, person)}
+            classify={(file, person) => classifyDocument(applicationId, file, person).then((found) => (
+              // WIZARD-OPTIONAL-DOCS: the scanner names a health insurance certificate but has no step for it; it goes to the Health insurance step
+              !found.step && found.type === "Health Insurance" && bulkSteps.some((entry) => entry.step.id === "health") ? { ...found, step: "health" } : found))}
             person={answers.first_name?.trim() && answers.last_name?.trim() ? { firstName: answers.first_name, lastName: answers.last_name }
               : { firstName: studentFullName.split(" ")[0] ?? "", lastName: studentFullName.split(" ").length > 1 ? studentFullName.split(" ").slice(-1)[0] : "" }}
             onOneByOne={(at) => chooseMode("steps", at)}

@@ -17,6 +17,7 @@ import WizardStepper from "@/components/shared/wizard/WizardStepper";
 import WizardDocumentStep from "@/components/shared/wizard/WizardDocumentStep";
 import type { PendingUpload, WizardDoc, WizardExtractionState, WizardStep } from "@/pages/agency/lib/wizardConfig";
 import { openQualificationDocument } from "@/lib/qualification";
+import { getDocumentSignedUrl, listApplicationDocuments } from "@/pages/agency/lib/portalApplications";
 import {
   auDate, buildInductionPdf, fileToInductionFile, inductionForm, readOshcCertificate, requestInductionChange, submitInduction,
   type InductionFile, type InductionForm, type InductionMedia,
@@ -93,6 +94,28 @@ export default function InductionDialog({ applicationId, onClose, onDone, sessio
     return () => { live = false; };
   }, [applicationId]);
   useEffect(() => () => urls.current.forEach((url) => URL.revokeObjectURL(url)), []);
+  // WIZARD-OPTIONAL-DOCS (owner 2026-12-19: "at time of induction we don't need to ask again if he has already given"): the health insurance
+  // certificate uploaded with the enrolment form is taken and read here, so the student only checks it (or replaces it).
+  // rule-policy: technical wizard-optional-docs 2026-12-19 owner (WIZARD-OPTIONAL-DOCS): the application's health insurance file is reused at induction; no configurable value.
+  const [fromApplication, setFromApplication] = useState("");
+  const triedApplicationCard = useRef(false);
+  useEffect(() => {
+    if (!form || form.domestic || form.submission || form.inducted || card || triedApplicationCard.current) return;
+    triedApplicationCard.current = true;
+    void (async () => {
+      try {
+        const doc = (await listApplicationDocuments(applicationId)).filter((row) => row.isCurrent && row.category === OSHC_STEP.category && row.storagePath)
+          .sort((a, b) => String(b.createdAt).localeCompare(String(a.createdAt)))[0];
+        if (!doc) return;
+        const blob = await (await fetch(await getDocumentSignedUrl(doc.storagePath))).blob();
+        const file = new File([blob], doc.filename || "health-insurance.pdf", { type: doc.mimeType || blob.type });
+        setFromApplication(doc.filename);
+        setCard((current) => current ?? { file, extraction: "processing" });
+        void readCard(file);
+      } catch { /* the student uploads the certificate as before */ }
+    })();
+  // eslint-disable-next-line react-hooks/exhaustive-deps -- once, when the form has loaded
+  }, [form]);
   // signed in a session: wait for staff to confirm attendance (the form is read again every 5 seconds)
   const waitingForStaff = !!form && form.viewer === "student" && !!form.pending && !form.inducted;
   useEffect(() => {
@@ -261,6 +284,7 @@ export default function InductionDialog({ applicationId, onClose, onDone, sessio
         </> : null}
 
         {form && step === "oshc" ? <div data-testid="induction-oshc">
+          {fromApplication && card?.file.name === fromApplication ? <WizardNotice tone="info"><span data-testid="induction-oshc-from-application">We took {fromApplication} from your enrolment form. Check the details below, or remove it and upload another.</span></WizardNotice> : null}
           <WizardDocumentStep step={OSHC_STEP} docs={asDoc("oshc", card, OSHC_STEP.category)} pending={cardPending} dismissed={dismissed} dropzone camera
             onPickFiles={(files) => pickFile(files, "oshc")}
             onRetryUpload={(item) => { setCardPending([]); void readCard(item.file); }}

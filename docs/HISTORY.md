@@ -6,6 +6,12 @@ repeats of the same entry were kept once. New entries go at the top, under today
 
 ## 2026-12-19
 
+### WIZARD-OPTIONAL-DOCS (2026-12-19, owner: "In enrollment form can't we ask for medical insurance form and international license if student has and store that scan copies also so at time of induction we don't need to ask again ... make health insurance and dl international optional for now")
+- Enrolment form documents (bulk and one at a time): new optional step Health insurance (OSHC) (category Health Insurance, international students only); the reader (already supported) fills oshc_provider / oshc_policy_number / oshc_expiry and Study details starts on "Already Have". The bulk scanner's "Health Insurance" answer is routed to that step (frontend mapping, document-classify unchanged).
+- The licence step is now "Driving licence (Australian or overseas)", several files: an overseas licence is kept (it was deleted before). Its address (read into ov_ fields by the existing reader, which may not write ov_ values to the form: document_may_fill) fills a new optional Home country address block on the Address screen (home_* values; typed when there is no licence). Kept apart from the ov_ fields so AVETMISS still reports the Australian address (register entry).
+- Induction: the OSHC step takes the health insurance file from the enrolment form and reads it, so the student only checks it (or replaces it).
+- Not done: a worldwide address search for the home address (the Google Maps key is still not set; the address is typed); nothing required yet. Frontend only, no migration (highest hosted and local 20261219010000), no Edge change. Checks: type-check, lint, build, business rules, AVETMISS, offline test:* PASS. Browser run NOT RUN.
+
 ### STUDENT-EDIT-ANY (2026-12-19, owner: "allow me to edit email or student so no need to delete")
 - Edit details (name, email, mobile, date of birth, passport, nationality, agent; EditStudentDialog → admin_student_update, unchanged) is now offered for every student: in the Students list row menu and the Business / Agent student tables also for a student with only a draft application (it was hidden for them), and as an Edit details button on the student page / drawer (it had none). A new email reaches everything still pending and, with a portal login, the sign-in change-email flow (as before).
 - The "Deleted" student status first started for this request was dropped on the owner's word (nothing applied or pushed; lab restored).

@@ -5,7 +5,7 @@ import { institutionToday } from "@/lib/timeZone";
 import AddressFields from "@/components/shared/wizard/AddressFields";
 import type { AddressPick } from "@/components/shared/wizard/AddressSearch";
 import { FieldError, WIZARD_INPUT as INPUT, WIZARD_LABEL as LABEL, WizardLabel as Label, WizardTextField } from "@/components/shared/wizard/fields";
-import { OSHC_SELF_CONFIRM, optionsOf, type FinishSummary } from "@/pages/agency/lib/wizardFinish";
+import { HOME_ADDRESS_FIELDS, OSHC_SELF_CONFIRM, optionsOf, type FinishSummary } from "@/pages/agency/lib/wizardFinish";
 import type { WizardQuestion } from "@/pages/agency/lib/wizardConfig";
 import SearchableSelect from "@/components/ui/SearchableSelect";
 import BirthCountryField from "@/pages/agency/components/BirthCountryField";
@@ -164,6 +164,20 @@ export default function WizardFinishSteps({ question, answers, errors, onChange,
           <AddressFields onPick={onAddress} searchOnly idPrefix="wizard-address-" value={{ street: v("au_street"), line2: v("au_line2"), suburb: v("au_suburb"), state: v("au_state"), postcode: v("au_zip"), country: v("au_country") || "Australia" }}
             errors={{ street: errors.au_street, line2: errors.au_line2, suburb: errors.au_suburb, state: errors.au_state, postcode: errors.au_zip, country: errors.au_country }}
             onChange={(field, value) => onChange({ street: "au_street", line2: "au_line2", suburb: "au_suburb", state: "au_state", postcode: "au_zip", country: "au_country" }[field], value)} />
+          {/* WIZARD-OPTIONAL-DOCS (owner 2026-12-19): the home country address, optional for now; an overseas driving licence fills it, else it is typed. */}
+          {/* // rule-policy: technical wizard-optional-docs 2026-12-19 owner (WIZARD-OPTIONAL-DOCS): optional home country address; no configurable value. */}
+          {international || HOME_ADDRESS_FIELDS.some((name) => v(name).trim()) ? (
+            <div className="space-y-3 border-t border-background-200 pt-4" data-testid="wizard-home-address">
+              <div>
+                <p className="text-sm font-semibold text-foreground-950">Home country address <span className="font-normal text-foreground-600">(optional)</span></p>
+                <p className="text-xs text-foreground-600">{v("home_street") || v("home_suburb") ? "Filled from the overseas driving licence where it was read. Check it." : "The student's address in their home country. Upload an overseas driving licence to fill it, or type it."}</p>
+              </div>
+              <AddressFields idPrefix="wizard-home-" testIdPrefix="home-"
+                value={{ street: v("home_street"), line2: v("home_line2"), suburb: v("home_suburb"), state: v("home_state"), postcode: v("home_zip"), country: v("home_country") }}
+                errors={{ street: errors.home_street, line2: errors.home_line2, suburb: errors.home_suburb, state: errors.home_state, postcode: errors.home_zip, country: errors.home_country }}
+                onChange={(field, value) => onChange({ street: "home_street", line2: "home_line2", suburb: "home_suburb", state: "home_state", postcode: "home_zip", country: "home_country" }[field], value)} />
+            </div>
+          ) : null}
         </div>
       ) : null}
 

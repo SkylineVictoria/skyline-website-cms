@@ -8,7 +8,7 @@ import { requiredDocumentSteps, usiRequired } from "@/pages/agency/lib/admission
  * empty fields of the draft; everything else is entered in the full form.
  */
 
-/** "health" is a staff-only screen (health insurance); it is never read automatically. */
+/** "health" is the optional health insurance (OSHC) screen (WIZARD-OPTIONAL-DOCS, 2026-12-19). */
 export type WizardStepId = ScanType | "health" | "cheque" | "photo";
 
 export interface WizardStep {
@@ -78,15 +78,30 @@ export const WIZARD_STEPS: WizardStep[] = [
     multiple: true,
     required: true,
   },
+  // WIZARD-OPTIONAL-DOCS (owner 2026-12-19: "make health insurance and dl international optional"): the licence step takes an Australian
+  // licence (fills the Australian address) and / or an overseas licence (fills the home country address); both are kept.
   {
     id: "licence",
-    title: "Australian driving licence",
+    title: "Driving licence (Australian or overseas)",
     short: "Driving Licence",
-    subtitle: "Optional. Upload an Australian driving licence to fill in the student's address. Overseas licences are not accepted.",
+    subtitle: "Optional. An Australian licence fills in the Australian address; an overseas licence fills in the home country address. Upload both if the student has both.",
     icon: "ri-profile-line",
     category: "Driving Licence",
     noun: "licence",
     skipLabel: "Continue without licence",
+    multiple: true,
+  },
+  // WIZARD-OPTIONAL-DOCS: the health insurance (OSHC) certificate, read like at induction (provider, policy number, expiry fill the form);
+  // induction uses this file again instead of asking for it. Not asked of a domestic student.
+  {
+    id: "health",
+    title: "Health insurance (OSHC)",
+    short: "Health insurance",
+    subtitle: "Optional. Upload the OSHC or health insurance certificate if the student already has one; it is used again at induction.",
+    icon: "ri-heart-pulse-line",
+    category: "Health Insurance",
+    noun: "health insurance certificate",
+    skipLabel: "Continue without health insurance",
   },
 ];
 

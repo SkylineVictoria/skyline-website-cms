@@ -7,10 +7,14 @@ export const DECLARATION_TERMS = optionsOf("declaration");
 export const CHECKLIST_OPTIONS = optionsOf("checklist");
 export const OSHC_SELF_CONFIRM = optionsOf("oshc_self_confirm")[0] ?? "";
 
+/** WIZARD-OPTIONAL-DOCS (owner 2026-12-19): the student's home country (overseas) address, optional for now; filled from an overseas driving
+ * licence (its ov_ fields) or typed. Kept apart from the ov_ fields, which mean an overseas residential address to AVETMISS. */
+export const HOME_ADDRESS_FIELDS = ["home_street", "home_line2", "home_suburb", "home_state", "home_zip", "home_country"];
+
 /** The fields each new screen saves (used to send the agent back to the right screen when the server finds something missing). */
 export const FINISH_SCREEN_FIELDS: Record<string, string[]> = {
   personal: ["title", "first_name", "middle_name", "last_name", "dob", "gender", "email", "confirm_email", "mobile", "citizenship", "nationality", "birth_country", "place_of_birth", "passport_number", "passport_expiry"],
-  address: ["address_type", "au_street", "au_line2", "au_suburb", "au_state", "au_zip", "au_country"],
+  address: ["address_type", "au_street", "au_line2", "au_suburb", "au_state", "au_zip", "au_country", ...HOME_ADDRESS_FIELDS],
   identifier: ["atsi", "employment", "secondary_enrolled", "school_level", "prior_ed", "disability"],
   study: ["study_reason", "rpl", "oshc_require", "oshc_start_date", "oshc_self_confirm", "oshc_provider", "oshc_policy_number", "oshc_expiry", "hear_about"],
   declare: ["declaration_name", "digital_signature", "declaration_date", "checklist"],

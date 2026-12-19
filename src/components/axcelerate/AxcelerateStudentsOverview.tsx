@@ -4,7 +4,7 @@ import { Badge, Button, Card, Modal } from '@/pages/admin/components/ui';
 import Drawer from '@/components/ui/Drawer';
 import LoadingState from '@/components/ui/LoadingState';
 import AxcelerateRefreshStudent from '@/components/axcelerate/AxcelerateRefreshStudent';
-import { axcelerateStudentRoster, cancelImport, ENTITY_LABEL, importOverview, runAxcelerateImport, STUDENT_OUTCOME, undoSkip, type ImportRun, type RosterEntry, type StudentResult } from '@/lib/axcelerateImport';
+import { axcelerateStudentRoster, cancelImport, continueAxcelerateImport, ENTITY_LABEL, importOverview, runAxcelerateImport, STUDENT_OUTCOME, undoSkip, type ImportRun, type RosterEntry, type StudentResult } from '@/lib/axcelerateImport';
 import { useDataChanged } from '@/lib/liveData';
 import { supabase } from '@/pages/admin/lib/supabase';
 
@@ -220,12 +220,29 @@ export default function AxcelerateStudentsOverview() {
           setJob({ label, done, total: ids.length });
         };
         setLive((cur) => ({ ...cur, [chunk[0]]: { state: 'syncing' } }));
-        try { onProgress(await runAxcelerateImport({ entities: ['students'], mode: 'page', students: { scope: 'list', contactIds: chunk } }, onProgress)); }
-        catch (e) {
-          const msg = e instanceof Error ? e.message : 'The import stopped.';
-          for (const id of chunk) if (!seen.has(id)) { done++; failed++; setLive((cur) => ({ ...cur, [id]: { state: 'failed', note: msg } })); }
-          setJob({ label, done, total: ids.length });
-          if (/already running|in progress|open run/i.test(msg)) { setError(msg); break; }
+        // AXCELERATE-STUDENTS-SYNC (owner 2026-12-19: "If it's importing don't show failed"): an import already running (another screen,
+        // or one left open when a page closed) is finished first and the students keep Waiting; a dropped connection is retried.
+        // A student shows Failed only when the import itself says they were not imported, or after the retries.
+        for (let attempt = 0; ; attempt++) {
+          try { onProgress(await runAxcelerateImport({ entities: ['students'], mode: 'page', students: { scope: 'list', contactIds: chunk } }, onProgress)); break; }
+          catch (e) {
+            const msg = e instanceof Error ? e.message : 'The import stopped.';
+            if (stopRef.current) break;
+            // rule-policy: technical axcelerate-students-sync 2026-12-19 owner (AXCELERATE-STUDENTS-SYNC): an import already running is finished first, never shown as Failed; no configurable value.
+            const openRun = await importOverview().then((o) => o.runs.find((r) => r.status === 'running') ?? null).catch(() => null);
+            if (openRun && attempt < 6) {
+              setMany(chunk.filter((id) => !seen.has(id)), { state: 'waiting' });
+              setJob({ label: `${label} · finishing the import already running first`, done, total: ids.length });
+              await continueAxcelerateImport(openRun.id, onProgress).catch(() => undefined);
+              setJob({ label, done, total: ids.length });
+              if (chunk.every((id) => seen.has(id))) break;
+              continue;
+            }
+            if (attempt < 2) { await new Promise((ok) => setTimeout(ok, 3000)); continue; }
+            for (const id of chunk) if (!seen.has(id)) { done++; failed++; setLive((cur) => ({ ...cur, [id]: { state: 'failed', note: msg } })); }
+            setJob({ label, done, total: ids.length });
+            break;
+          }
         }
         runRef.current = null;
         setLinked(await loadRows().catch(() => linked));

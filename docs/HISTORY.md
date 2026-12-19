@@ -6,6 +6,10 @@ repeats of the same entry were kept once. New entries go at the top, under today
 
 ## 2026-12-19
 
+### AXCELERATE-STUDENTS-SYNC-WAIT (frontend only, owner on a phone: "If it's importing don't show failed")
+- Import all / Re-sync all marked a whole run of 10 students Failed ("An aXcelerate import is already running") when another import was open (a run left at 3 of 10 since 16:48 UTC blocked every start). Now an import already running is finished first (continued from this screen) while the students stay Waiting, then the run is retried; a dropped connection is retried twice. Failed only when the import says a student was not imported, or after the retries.
+- rules-register: AXCELERATE-STUDENTS-SYNC (its fixedRules.ts entry updated). No migration, no Edge Function.
+
 ### AXCELERATE-STUDENTS-SYNC (frontend only, owner: "bring all student in silent one by one and show it's syncing or update and resync all delete all"; "Yes, clean slate")
 - Import centre › Students also lists aXcelerate's student list (students not imported yet, with their course), with Import all, Re-sync all, Get latest list from aXcelerate and Stop. Students are imported one at a time (runs of 10) while the screen is open; each row shows Waiting, Syncing and its outcome (Imported, Updated, Up to date, Needs review, Held, Failed with the reason). Filters Not imported and Failed or review; a not-imported student's drawer has Import this student.
 - Delete all (testing): type DELETE, every student imported from aXcelerate is deleted with admin_delete_student (everything linked), one by one with progress, then taken off the Skipped list so Import all brings them back (owner: clean slate).

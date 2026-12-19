@@ -51,22 +51,26 @@ export default function BirthCountryField({ passportCountry, answers, errors, on
   const place = answers.place_of_birth ?? "";
   const [fromPlace, setFromPlace] = useState("");
   const [editing, setEditing] = useState(false);
+  const [placeMissed, setPlaceMissed] = useState("");
   useEffect(() => {
     if (value || editing || !place.trim()) return;
     const guess = countryFromPlaceOfBirth(place, [passportCountry, answers.citizenship ?? ""].filter(Boolean));
     if (!guess) return;
     let active = true;
     void resolvePassportCountry(guess).then((resolved) => {
-      if (!active || !resolved) return;
+      if (!active) return;
+      if (!resolved) { setPlaceMissed(place.trim()); return; }
       onChange("birth_country", resolved);
       if (label) onChange(BORN_IN_PASSPORT_COUNTRY, resolved === label ? "Yes" : "No");
       setFromPlace(place.trim());
-    }).catch(() => undefined);
+    }).catch(() => { if (active) setPlaceMissed(place.trim()); });
     return () => { active = false; };
     // eslint-disable-next-line react-hooks/exhaustive-deps -- once per place of birth while no country is chosen
   }, [place, value, editing, label]);
 
-  if (resolving) return <p className="text-sm text-foreground-600 sm:col-span-2">Checking the passport country…</p>;
+  // BULK-BIRTH-PLACE (owner 2026-12-19): while a place of birth that names a country is being matched, the question is not shown.
+  const placeGuess = !value && !editing && place.trim() && placeMissed !== place.trim() ? countryFromPlaceOfBirth(place, [passportCountry, answers.citizenship ?? ""].filter(Boolean)) : "";
+  if (resolving || placeGuess) return <p className="text-sm text-foreground-600 sm:col-span-2">{resolving ? "Checking the passport country…" : "Finding the country of birth from the place of birth…"}</p>;
   if (value && !editing && (fromPlace || born || !label)) {
     return (
       <div className="flex flex-wrap items-center justify-between gap-2 rounded-md border border-background-200 bg-background-100/60 px-3 py-2 text-sm sm:col-span-2" data-testid="wizard-birth-country-known">

@@ -750,6 +750,12 @@ export default function ApplicationWizard({ applicationId, agencyName, onFinish,
     .filter((doc) => doc.category === WIZARD_STEPS[PASSPORT_STEP]?.category && doc.extraction === "done")
     .map((doc) => String(doc.extracted?.issuing_country || doc.extracted?.passport_issuing_country || "").trim())
     .find(Boolean) || "";
+  // BULK-BIRTH-PLACE (owner 2026-12-19: "it's not getting country from api which we created from passport birth place"): on Upload all
+  // documents the passport's read place of birth is not in the answers yet, so the country of birth box gets it from the passport itself.
+  const passportRead = (key: string) => documents
+    .filter((doc) => doc.category === WIZARD_STEPS[PASSPORT_STEP]?.category && doc.extraction === "done")
+    .map((doc) => String(doc.extracted?.[key] ?? "").trim()).find(Boolean) || "";
+  const bulkAnswers = { ...answers, place_of_birth: answers.place_of_birth?.trim() || passportRead("place_of_birth") || passportRead("birth_country") };
   // Residency (owner, 2026-11-25): the visa step asks for PR evidence (permanent resident) or the student's visa (not PR; required as
   // the Business Rule says), and is skipped for an Australian / New Zealand passport.
   const need: VisaNeed = visaNeed(passportCountry, answers[PR_ANSWER] ?? "");
@@ -1597,7 +1603,7 @@ export default function ApplicationWizard({ applicationId, agencyName, onFinish,
             onOneByOne={(at) => chooseMode("steps", at)}
             residency={hasPassport ? <>
               <ResidencyQuestions prSubclass={prVisaSubclass} issuingCountry={passportCountry} answers={answers} errors={answerErrors} onChange={(name, value) => { setAnswer(name, value); setAnswerErrors((prev) => ({ ...prev, [name]: "" })); }} />
-              <BulkContactFields passportCountry={passportCountry} answers={answers} errors={answerErrors} onChange={(name, value) => { setAnswer(name, value); setAnswerErrors((prev) => ({ ...prev, [name]: "" })); }} />
+              <BulkContactFields passportCountry={passportCountry} answers={bulkAnswers} errors={answerErrors} onChange={(name, value) => { setAnswer(name, value); setAnswerErrors((prev) => ({ ...prev, [name]: "" })); }} />
             </> : null} />
         </>
       );

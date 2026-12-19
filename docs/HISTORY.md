@@ -4,6 +4,15 @@ Release and progress log moved out of CLAUDE.md on 2026-11-27 (it was the "Curre
 task, under the date it carries (an entry without its own date sits under the date of the entry before it in the old file). Exact
 repeats of the same entry were kept once. New entries go at the top, under today's date. CLAUDE.md never carries release notes.
 
+## 2026-12-19
+
+### BULK-BIRTH-PLACE (2026-12-19, owner: "it's not getting country from api which we created from passport birth place", "it's asking is india your birth place which is not good"; frontend)
+- Cause: on Upload all documents the country of birth box (BulkContactFields > BirthCountryField) looked only at the typed answers; the passport's read place of birth stays on the passport document until Personal details, so BIRTH-COUNTRY-FROM-PLACE had nothing to work with and "Were you born in India?" was asked.
+- ApplicationWizard passes the box the passport's read place_of_birth (else its printed country of birth) when the answers have none; BirthCountryField shows "Finding the country of birth from the place of birth…" instead of the question while it is matched, and asks only when the place names no single country.
+- USI check (live, read-only): usi-service 16; 13 errors / 9 valid / 3 not found in 14 days; every error is the ATO sign-in (MAS-ST, "verify / locate failed token"), also after the 18 Dec retry (09:44-09:50 UTC), with a successful Registry answer in between (09:50:46 UTC). No look-ups since. External (ATO / machine credential); no Registry call made from here.
+- Checks: type-check, lint, build, check-business-rules, offline test:* PASS; lab browser run NOT RUN.
+- rules-register: none (the existing BIRTH-COUNTRY-AUTO rule now gets the place on the documents page).
+
 ## 2026-12-18
 
 ### INVOICE-SCHOLARSHIP-SUMMARY + release close checks (2026-12-18, owner: "Invoices: when the student's plan has a scholarship, add one summary block above the instalment lines ... No change for students without a scholarship", "Run the browser end-to-end tests for the status dropdown and the Payments tab", "Check the badge live on SLIT-2026-0308")

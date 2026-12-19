@@ -166,6 +166,9 @@ export default function AxcelerateStudentsOverview() {
   const [typed, setTyped] = useState('');
   const stopRef = useRef(false);
   const runRef = useRef<string | null>(null);
+  // AXCELERATE-STUDENTS-LOCK (owner 2026-12-19: "Don't allow to click till whole job is over"): an import still running on the server
+  // (another screen, or a page closed mid-run) locks every button here until it ends; it can be carried on here or stopped.
+  const [openRun, setOpenRun] = useState<ImportRun | null>(null);
 
   const load = useCallback(async () => {
     try { setLinked(await loadRows()); setError(''); } catch (e) { setError(e instanceof Error ? e.message : 'Could not load the students.'); }
@@ -177,6 +180,37 @@ export default function AxcelerateStudentsOverview() {
   }, []);
   useEffect(() => { void load(); }, [load]);
   useDataChanged(() => { if (!job) void load(); });
+  useEffect(() => {
+    if (job) return;
+    let gone = false;
+    // rule-policy: technical axcelerate-students-lock 2026-12-19 owner (AXCELERATE-STUDENTS-LOCK): a running import locks the buttons, checked every 5 seconds; no configurable value.
+    const look = () => importOverview().then((o) => { if (!gone) setOpenRun(o.runs.find((r) => r.status === 'running') ?? null); }).catch(() => undefined);
+    void look();
+    const t = window.setInterval(look, 5000);
+    return () => { gone = true; window.clearInterval(t); };
+  }, [job]);
+  // Leaving the screen stops an import this screen is running: the browser asks first.
+  useEffect(() => {
+    if (!job) return;
+    const ask = (e: BeforeUnloadEvent) => { e.preventDefault(); e.returnValue = ''; };
+    window.addEventListener('beforeunload', ask);
+    return () => window.removeEventListener('beforeunload', ask);
+  }, [job]);
+  const carryOn = async () => {
+    if (!openRun || job) return;
+    const label = 'Finishing the import already running';
+    const total = openRun.cursor?.contacts?.length ?? 0;
+    setError(''); setNotice(''); runRef.current = openRun.id; stopRef.current = false;
+    setJob({ label, done: openRun.cursor?.contactIndex ?? 0, total });
+    try { await continueAxcelerateImport(openRun.id, (r) => setJob({ label, done: r.cursor?.contactIndex ?? 0, total: r.cursor?.contacts?.length ?? total })); }
+    catch (e) { setError(e instanceof Error ? e.message : 'The import stopped.'); }
+    runRef.current = null; setOpenRun(null); setJob(null); await load();
+  };
+  const stopOpen = async () => {
+    if (!openRun) return;
+    try { await cancelImport(openRun.id); await continueAxcelerateImport(openRun.id).catch(() => undefined); } catch (e) { setError(e instanceof Error ? e.message : 'It could not be stopped.'); }
+    setOpenRun(null); await load();
+  };
 
   // Imported students first-class; aXcelerate's list adds the ones not imported yet.
   const rows = useMemo(() => {
@@ -314,7 +348,7 @@ export default function AxcelerateStudentsOverview() {
   const totals = { students: imported.length, waiting: notImported.length, problems: imported.filter((r) => r.problems.length).length, owing: imported.reduce((t, r) => t + r.owing, 0) };
   const sortBy = (key: SortKey) => setSort((cur) => (cur.key === key ? { key, dir: cur.dir === 1 ? -1 : 1 } : { key, dir: ['name', 'agent', 'programs', 'sync'].includes(key) ? 1 : -1 }));
   const filters: [typeof filter, string][] = [['all', 'All'], ['new', 'Not imported'], ['failed', 'Failed or review'], ['problems', 'With problems'], ['gaps', 'AVETMISS gaps'], ['active', 'In Progress']];
-  const busy = !!job;
+  const busy = !!job || !!openRun;
 
   return <div className="space-y-4" data-testid="axcelerate-students-overview">
     <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
@@ -333,11 +367,20 @@ export default function AxcelerateStudentsOverview() {
         <Button variant="danger" icon="ri-delete-bin-line" disabled={busy || !imported.some((r) => r.studentId)} onClick={() => { setTyped(''); setConfirmDelete(true); }} data-testid="axcelerate-delete-all">Delete all (testing)</Button>
       </div>
       {/* // rule-policy: technical axcelerate-students-sync 2026-12-19 owner (AXCELERATE-STUDENTS-SYNC): progress of Import all / Re-sync all / Delete all; no configurable value. */}
+      {/* // rule-policy: technical axcelerate-students-lock 2026-12-19 owner (AXCELERATE-STUDENTS-LOCK): every button waits until the running import has finished; no configurable value. */}
+      {!job && openRun ? <div role="status" aria-live="polite" className="rounded border border-amber-300 bg-amber-50 p-3" data-testid="axcelerate-open-run">
+        <p className="text-sm font-medium text-amber-900">An import is still running{openRun.cursor?.contacts?.length ? ` · ${openRun.cursor?.contactIndex ?? 0} of ${openRun.cursor.contacts.length} students done` : ''}. The buttons above come back when it has finished.</p>
+        <p className="mt-1 text-xs text-amber-900">It moves on only while a screen is running it. If nobody is running it, carry it on here and keep this screen open, or stop it.</p>
+        <div className="mt-2 flex flex-wrap gap-2">
+          <Button size="sm" icon="ri-play-line" onClick={() => void carryOn()} data-testid="axcelerate-open-run-continue">Carry it on here</Button>
+          <Button size="sm" variant="outline" icon="ri-stop-line" onClick={() => void stopOpen()} data-testid="axcelerate-open-run-stop">Stop it</Button>
+        </div>
+      </div> : null}
       {job ? <div role="status" aria-live="polite">
         <p className="text-sm font-medium">{job.label}{job.total ? ` · ${job.done} of ${job.total}` : job.done ? ` · ${job.done} students so far` : '…'}</p>
         {/* // rule-policy: technical axcelerate-students-sync 2026-12-19 owner (AXCELERATE-STUDENTS-SYNC): aXcelerate list status, import progress and delete-all handling; no configurable value. */}
         {job.total ? <div className="mt-2 h-2 overflow-hidden rounded-full bg-background-200"><div className="h-full bg-primary-600 transition-all" style={{ width: `${Math.round((job.done / job.total) * 100)}%` }} /></div> : null}
-        <p className="mt-1 text-xs text-foreground-500">Keep this screen open while it runs; you can use other tabs of the Import centre. Nothing is sent to aXcelerate and no emails go out.</p>
+        <p className="mt-1 text-xs text-foreground-500">Not finished yet: the buttons come back when it is done. Keep this screen open and the phone unlocked while it runs; you can use other tabs of the Import centre. Nothing is sent to aXcelerate and no emails go out.</p>
       </div> : <p className="text-xs text-foreground-500">{listedAt ? `aXcelerate list read ${new Date(listedAt).toLocaleString('en-AU', { dateStyle: 'medium', timeStyle: 'short' })}.` : 'aXcelerate\'s student list has not been read yet: Get latest list from aXcelerate shows the students not imported.'} Students are imported one at a time.</p>}
       {/* // rule-policy: technical axcelerate-students-sync 2026-12-19 owner (AXCELERATE-STUDENTS-SYNC): display of aXcelerate's course, status and sync messages; no configurable value. */}
       {notice ? <p role="status" className="rounded border border-green-300 p-2 text-sm">{notice}</p> : null}

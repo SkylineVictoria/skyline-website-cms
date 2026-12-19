@@ -4,6 +4,11 @@ Release and progress log moved out of CLAUDE.md on 2026-11-27 (it was the "Curre
 task, under the date it carries (an entry without its own date sits under the date of the entry before it in the old file). Exact
 repeats of the same entry were kept once. New entries go at the top, under today's date. CLAUDE.md never carries release notes.
 
+## 2026-12-19 AXCELERATE-STUDENTS-LOCK (frontend only)
+- Import centre › Students: while an import runs (this screen's, or one still open on the server from another screen or a closed page) every button is greyed out until it has finished; the progress line says "Not finished yet". An open run shows its progress with "Carry it on here" and "Stop it". Leaving the screen mid-run asks first.
+- Rules: added "While a student import is running, the Import centre's student buttons cannot be pressed" (fixedRules.ts). rules-register: AXCELERATE-STUDENTS-LOCK
+- No migration, no Edge Function change.
+
 ## 2026-12-19
 
 ### AXCELERATE-STUDENTS-SYNC-WAIT (frontend only, owner on a phone: "If it's importing don't show failed")

@@ -44,7 +44,7 @@ export default function AttendanceSummary({ batchId, studentId }: { batchId?: st
         </p>
       ) : null}
       <div className="overflow-x-auto">
-        <table className="w-full text-left text-sm">
+        <table className="phone-cards phone-cards-nonum phone-cards-3 w-full text-left text-sm">
           <thead><tr className="border-b border-background-200 text-xs font-semibold uppercase tracking-wide text-foreground-500">
             <th className="px-3 py-2">{studentId ? "Course / intake" : "Student"}</th><th className="px-3 py-2">Classes</th><th className="px-3 py-2">Present</th>
             <th className="px-3 py-2">Late</th><th className="px-3 py-2">Absent</th><th className="px-3 py-2">Excused</th><th className="px-3 py-2">Attendance</th>
@@ -55,8 +55,9 @@ export default function AttendanceSummary({ batchId, studentId }: { batchId?: st
                 ? <span className="text-foreground-900">{r.courseName} <span className="text-foreground-500">· {r.batchName}</span></span>
                 : <Link to={`/admin/students/${r.studentId}`} className="font-semibold text-primary-700 hover:underline">{r.studentName}</Link>}
                 {r.enrolmentStatus !== "active" ? <span className="ml-2 text-xs capitalize text-foreground-500">{r.enrolmentStatus}</span> : null}</td>
-              <td className="px-3 py-2">{r.classes}</td><td className="px-3 py-2">{r.present}</td><td className="px-3 py-2">{r.late}</td>
-              <td className="px-3 py-2">{r.absent}</td><td className="px-3 py-2">{r.excused}</td><td className="px-3 py-2"><RateBadge counts={r} /></td>
+              {/* // rule-policy: technical phone-app 2026-12-19 owner (PHONE-APP): fits a phone screen; layout only, no configurable value. */}
+              <td data-label="Classes" className="px-3 py-2">{r.classes}</td><td data-label="Present" className="px-3 py-2">{r.present}</td><td data-label="Late" className="px-3 py-2">{r.late}</td>
+              <td data-label="Absent" className="px-3 py-2">{r.absent}</td><td data-label="Excused" className="px-3 py-2">{r.excused}</td><td data-label="Attendance" data-wide="" className="px-3 py-2"><RateBadge counts={r} /></td>
             </tr>
           ))}</tbody>
         </table>

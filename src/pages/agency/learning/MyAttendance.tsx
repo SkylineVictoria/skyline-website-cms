@@ -54,8 +54,9 @@ export default function MyAttendance() {
           </button>
           {isOpen ? <ul className="border-t border-background-100 px-3 pb-2">{!u.classes.length ? <li className="py-2 text-sm text-foreground-500">No classes in the timetable yet.</li> : u.classes.map((c) =>
             <li key={c.date} className="flex items-center justify-between gap-2 border-b border-background-100 py-2 text-sm last:border-0">
+              {/* // rule-policy: technical phone-app 2026-12-19 owner (PHONE-APP): fits a phone screen; layout only, no configurable value. */}
               <span><span className="font-semibold text-foreground-900">{fmt(c.date)}</span> <span className="text-xs text-foreground-500">{c.start} – {c.end}{c.room ? ` · Room ${c.room}` : ""}</span></span>
-              <span className={`rounded-full px-2.5 py-0.5 text-xs font-bold capitalize ${c.mark ? PILL[c.mark] : "bg-background-100 text-foreground-500"}`}>{c.mark ?? (c.when === "future" ? "Coming up" : "Not marked yet")}</span>
+              <span className={`shrink-0 whitespace-nowrap rounded-full px-2.5 py-0.5 text-xs font-bold capitalize ${c.mark ? PILL[c.mark] : "bg-background-100 text-foreground-500"}`}>{c.mark ?? (c.when === "future" ? "Coming up" : "Not marked yet")}</span>
             </li>)}</ul> : null}
         </li>;
       })}</ul>

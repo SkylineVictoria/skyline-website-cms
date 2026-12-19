@@ -1,5 +1,5 @@
 import LoadingState from "@/components/ui/LoadingState";
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { useDataChanged, useDataVersion } from "@/lib/liveData";
 import { splitBySetup } from "@/pages/admin/lms/setupGate";
 import UnfinishedSetup from "@/pages/admin/lms/UnfinishedSetup";
@@ -79,6 +79,17 @@ export default function LmsAttendancePage() {
   useEffect(() => { setUnit(null); setDate(""); void loadUnit(false); }, [loadUnit]);
   useDataChanged(() => Promise.all([loadBoard(true), loadUnit(true)]));
   const day = unit?.days.find((d) => d.date === date) ?? null;
+  // PHONE-APP (2026-12-19): on a phone the unit batch's panel sits below the lists, so a tapped unit batch scrolls it into view; the day
+  // strip always shows the chosen day
+  const unitPanel = useRef<HTMLElement | null>(null);
+  const dayStrip = useRef<HTMLDivElement | null>(null);
+  const picked = useRef(false);
+  useEffect(() => { if (unit && picked.current && window.matchMedia("(max-width: 1023px)").matches) { picked.current = false; unitPanel.current?.scrollIntoView({ behavior: "smooth", block: "start" }); } }, [unit]);
+  // rule-policy: technical phone-app 2026-12-19 owner (PHONE-APP): fits a phone screen; layout only, no configurable value.
+  useEffect(() => {
+    const strip = dayStrip.current; const btn = strip?.querySelector<HTMLElement>("[aria-pressed=true]");
+    if (strip && btn) strip.scrollLeft = btn.offsetLeft - (strip.clientWidth - btn.offsetWidth) / 2;
+  }, [date, unit]);
   useEffect(() => {
     setSheet(null); setMarks({}); setMessage(""); if (!day) return; let live = true;
     // rule-policy: technical attendance-views 2026-12-02 owner (ATTENDANCE-VIEWS): attendance screens by intake, batch and unit batch; fixed, no configurable value.
@@ -154,7 +165,7 @@ export default function LmsAttendancePage() {
             <p className="flex items-center gap-2 px-2 pb-1 text-sm font-bold text-foreground-900"><span className={`rounded-full px-2 py-0.5 text-2xs font-bold ${TYPE[b.type]?.tone ?? ""}`}>{TYPE[b.type]?.label ?? b.type}</span><span className="truncate">{b.name}</span></p>
             {/* // rule-policy: technical attendance-views 2026-12-02 owner (ATTENDANCE-VIEWS): attendance screens by intake, batch and unit batch; fixed, no configurable value. */}
             {!b.runs.length ? <p className="px-3 py-1 text-xs text-foreground-500">Nothing running in the last or next 8 weeks.</p> : b.runs.map((r) =>
-              <button key={r.id} type="button" onClick={() => setRunId(r.id)} title={`${r.unitCode} ${r.unitName}`}
+              <button key={r.id} type="button" onClick={() => { if (r.id === runId && unit) { if (window.matchMedia("(max-width: 1023px)").matches) unitPanel.current?.scrollIntoView({ behavior: "smooth", block: "start" }); } else { picked.current = true; setRunId(r.id); } }} title={`${r.unitCode} ${r.unitName}`}
                 className={`flex w-full items-start justify-between gap-2 rounded-xl px-3 py-2 text-left ${r.state === "empty" ? "opacity-60 " : ""}${r.id === runId ? "bg-primary-50 ring-1 ring-primary-300" : "hover:bg-background-100"}`}>
                 <span className="min-w-0"><span className="block truncate text-sm font-semibold text-foreground-900">{r.unitCode} <span className="font-normal text-foreground-600">{r.unitName}</span></span>
                   <span className="block text-xs text-foreground-500">{short(r.start)} – {short(r.end)} · {r.students} student{r.students === 1 ? "" : "s"}</span></span>
@@ -162,7 +173,7 @@ export default function LmsAttendancePage() {
               </button>)}
           </section>)}
       </aside>
-      <section className={card + " min-w-0 p-5"}>
+      <section ref={unitPanel} className={card + " min-w-0 scroll-mt-20 p-5 max-sm:p-4"}>
         {!unit ? (runId ? <LoadingState variant="table" rows={6} columns={5} label="Loading the unit batch" /> : <p className="py-10 text-center text-sm text-foreground-500">Choose a unit batch.</p>) : <>
           <div className="flex flex-wrap items-start justify-between gap-2">
             <div className="min-w-0"><p className="text-base font-bold text-foreground-950">{unit.unitCode} {unit.unitName}</p>
@@ -171,7 +182,7 @@ export default function LmsAttendancePage() {
           {/* // rule-policy: technical attendance-views 2026-12-02 owner (ATTENDANCE-VIEWS): attendance screens by intake, batch and unit batch; fixed, no configurable value. */}
           {!unit.days.length ? <p className="py-10 text-center text-sm text-foreground-500">This unit batch has no classes in the timetable yet.</p> : <>
             {/* // rule-policy: technical attendance-views 2026-12-02 owner (ATTENDANCE-VIEWS): attendance screens by intake, batch and unit batch; fixed, no configurable value. */}
-            <div className="mt-4 flex gap-2 overflow-x-auto pb-2" data-testid="attendance-days">
+            <div ref={dayStrip} className="relative mt-4 flex gap-2 overflow-x-auto pb-2" data-testid="attendance-days">
               {/* // rule-policy: technical attendance-views 2026-12-02 owner (ATTENDANCE-VIEWS): attendance screens by intake, batch and unit batch; fixed, no configurable value. */}
               {unit.days.map((d) => <button key={d.date} type="button" onClick={() => setDate(d.date)} aria-pressed={d.date === date} title={`${long(d.date)} · ${d.when === "future" ? "future" : d.state === "final" ? "finished" : d.state === "draft" ? "draft" : "not marked"}`}
                 className={`min-w-[62px] shrink-0 rounded-xl border px-2 py-1.5 text-center ${DAY_TONE[d.when === "future" ? "future" : d.state]} ${d.date === date ? "outline outline-2 outline-primary-500" : ""}`}>
@@ -197,7 +208,7 @@ export default function LmsAttendancePage() {
                   <span className="flex flex-wrap gap-1">{MARKS.map((m) => <button key={m} type="button" disabled={locked || future} aria-pressed={marks[s.enrolmentId] === m}
                     onClick={() => setMarks((x) => ({ ...x, [s.enrolmentId]: m }))}
                     /* // rule-policy: technical attendance-views 2026-12-02 owner (ATTENDANCE-VIEWS): attendance screens by intake, batch and unit batch; fixed, no configurable value. */
-                    className={`rounded-full px-3 py-1 text-xs font-semibold capitalize ring-1 disabled:cursor-default ${marks[s.enrolmentId] === m ? TONE[m] : "text-foreground-500 ring-background-200 hover:bg-background-100"}`}>{m}</button>)}</span>
+                    className={`rounded-full px-3 py-1 text-xs font-semibold capitalize ring-1 disabled:cursor-default max-sm:min-h-[36px] max-sm:px-3.5 max-sm:text-sm ${marks[s.enrolmentId] === m ? TONE[m] : "text-foreground-500 ring-background-200 hover:bg-background-100"}`}>{m}</button>)}</span>
                 </li>)}</ul>
                 {sheet.offRegister?.length ? <p className="mt-2 text-xs text-foreground-400">Not in class that day: {sheet.offRegister.map((o) => `${o.name} (${o.reason})`).join(", ")}</p> : null}
                 <div className="mt-4 flex flex-wrap items-center justify-between gap-2">

@@ -10,6 +10,7 @@ import { PortalEmpty, PortalError, PortalLoading } from "@/pages/agency/componen
 import { PortalAuthContext } from "@/pages/agency/lib/portalAuthContext";
 import { actionsFor, currentStatuses, useApplicationStatuses } from "@/lib/applicationStatuses";
 import StatusBadge from "@/components/shared/application-status/StatusBadge";
+import { HANDOFF_STATE_LABEL, signingStates } from "@/pages/agency/lib/handoff";
 import TakeActionMenu from "@/components/shared/application-status/TakeActionMenu";
 import { initialPaymentGate, initialPaymentLines, type InitialPaymentLine as PaymentLine } from "@/lib/initialFees";
 import Toast from "@/components/shared/application-form/Toast";
@@ -154,6 +155,14 @@ export default function ApplicationsTable({
   useEffect(() => {
     let live = true;
     void initialPaymentLines(rowIds ? rowIds.split(",") : []).then((lines) => { if (live) setPayLines(lines); }, () => undefined);
+    return () => { live = false; };
+  }, [rowIds, retry]);
+  // AWAITING-STUDENT-SIGNATURE (owner 2026-12-19): rows with the student (or guardian) to sign show it under the status, one call.
+  // rule-policy: technical awaiting-student-signature 2026-12-19 owner (AWAITING-STUDENT-SIGNATURE): a label from the handoff state; no configurable value.
+  const [signing, setSigning] = useState<Record<string, "with_student" | "waiting_guardian">>({});
+  useEffect(() => {
+    let live = true;
+    void signingStates(rowIds ? rowIds.split(",") : []).then((states) => { if (live) setSigning(states); }, () => undefined);
     return () => { live = false; };
   }, [rowIds, retry]);
   // DRAFT-DELETE (owner 2026-11-27): students, agents, business admin agents and SLIT admins delete a draft from the list (drafts
@@ -367,6 +376,10 @@ export default function ApplicationsTable({
                             course: row.courses[0] ? { title: row.courses[0].title, code: row.courses[0].code } : null, intake: row.intake }}
                           onStatus={(next) => setStatusOverride((prev) => ({ ...prev, [row.id]: next }))}
                           onResult={(message, _ok, action) => toast.show(message, action, action ? 5000 : undefined)} />
+                        {/* // rule-policy: technical awaiting-student-signature 2026-12-19 owner (AWAITING-STUDENT-SIGNATURE): a label from the handoff state; no configurable value. */}
+                        {signing[row.id] && ["draft", "action_required"].includes(statusOverride[row.id] ?? row.status) ? (
+                          <p className="mt-1"><span className="rounded-full bg-sky-100 px-2 py-0.5 text-2xs font-semibold text-sky-900" data-testid="row-awaiting-signature">{HANDOFF_STATE_LABEL[signing[row.id]]}</span></p>
+                        ) : null}
                       </td>
                       <td data-label="Dates" className="px-2 py-3 text-xs text-foreground-600">
                         <p>Created: {formatDate(row.createdAt)}</p>

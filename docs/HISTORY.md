@@ -6,6 +6,15 @@ repeats of the same entry were kept once. New entries go at the top, under today
 
 ## 2026-12-19
 
+### AGENT-EDIT-RESIGN + AWAITING-STUDENT-SIGNATURE + AGENT-TABS (2026-12-19, owner: "allow resend link from slit admin or edit resign should be there from student and status should be awaiting sign of student.once student sign if agent want to change same edit and resign", "agent see clutter view I like card"; chose "Until offer letter", "Status label only", "Extra tabs")
+- Statuses after submission (application_statuses): Submitted, Action required, Offer letter issued, Offer accepted, CoE / VoE issued, Awaiting induction, Active, Completed (+ Rejected, Withdrawn; Under review / Enrolled legacy). Signing is the handoff state, not a status.
+- Migration 20261219010000_agent_edit_resign: portal_application_edit_resign(application, note): the agent (agency_admin / agent) or a SLIT admin reopens a Submitted application to Action required ("Reopened to edit and re-sign", history action edit_resign, audit); refused for the student and in any other status. portal_applications_signing_state(ids): the rows with the student / guardian to sign (one call for a list; only applications the caller can open).
+- Screens: Edit and re-sign button on a Submitted application (agent, agency admin, SLIT; a drawer with the three steps and an optional note); the form opens for editing and "Send to student to review and sign" sends it; "Awaiting student signature" / "Awaiting guardian signature" beside the status on the application and in the lists and cards (handoff labels renamed); Resend link unchanged (agent and SLIT, while with the student). An agent sees only the Application form, Documents and Messages tabs.
+- Tests: application_student_signs 317/320 (6 new AGENT-EDIT-RESIGN cases pass; the 3 Switch view USI failures are the known baseline). Rolled-back live probe: SLIT-2026-0288 set Submitted in the probe, reopened as Admin: Action required, history edit_resign with the note; a second reopen refused 22023; signing state answers (0 rows live).
+- Checks: type-check, lint, build, check-business-rules, offline test:* PASS.
+- rules-register: AGENT-EDIT-RESIGN, AWAITING-STUDENT-SIGNATURE, AGENT-TABS (fixedRules.ts).
+
+
 ### BULK-BIRTH-PLACE (2026-12-19, owner: "it's not getting country from api which we created from passport birth place", "it's asking is india your birth place which is not good"; frontend)
 - Cause: on Upload all documents the country of birth box (BulkContactFields > BirthCountryField) looked only at the typed answers; the passport's read place of birth stays on the passport document until Personal details, so BIRTH-COUNTRY-FROM-PLACE had nothing to work with and "Were you born in India?" was asked.
 - ApplicationWizard passes the box the passport's read place_of_birth (else its printed country of birth) when the answers have none; BirthCountryField shows "Finding the country of birth from the place of birth…" instead of the question while it is matched, and asks only when the place names no single country.

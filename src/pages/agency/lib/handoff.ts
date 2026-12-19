@@ -87,9 +87,29 @@ export const HANDOFF_EVENT_LABEL: Record<string, string> = {
 };
 
 export const HANDOFF_STATE_LABEL: Record<HandoffState, string> = {
-  with_agent: "With consultant", with_student: "With student", change_requested: "Change requested",
-  waiting_guardian: "Waiting for guardian", submitted: "Submitted",
+  with_agent: "With consultant", with_student: "Awaiting student signature", change_requested: "Change requested",
+  waiting_guardian: "Awaiting guardian signature", submitted: "Submitted",
 };
+
+// rule-policy: technical awaiting-student-signature 2026-12-19 owner (AWAITING-STUDENT-SIGNATURE): a label from the handoff state; no configurable value.
+/** AWAITING-STUDENT-SIGNATURE (owner 2026-12-19): of the given applications, those with the student (or guardian) to sign, one call. */
+export async function signingStates(ids: string[]): Promise<Record<string, "with_student" | "waiting_guardian">> {
+  if (!ids.length) return {};
+  const { data, error } = await supabase.rpc("portal_applications_signing_state", { p_ids: ids });
+  if (error || !Array.isArray(data)) return {};
+  const out: Record<string, "with_student" | "waiting_guardian"> = {};
+  for (const row of data as Array<{ application_id: string; state: string }>) {
+    if (row.state === "with_student" || row.state === "waiting_guardian") out[row.application_id] = row.state;
+  }
+  return out;
+}
+
+// rule-policy: technical agent-edit-resign 2026-12-19 owner (AGENT-EDIT-RESIGN): the agent may reopen a signed application until the offer letter; no configurable value.
+/** AGENT-EDIT-RESIGN (owner 2026-12-19): reopen a Submitted application (before the offer letter) so it is edited and signed again. */
+export async function reopenToEditAndResign(applicationId: string, note: string): Promise<void> {
+  const { error } = await supabase.rpc("portal_application_edit_resign", { p_application: applicationId, p_note: note });
+  if (error) throw new Error(error.message);
+}
 
 /** The handoff of one application, reloaded on demand (null while loading or when nothing was ever sent). */
 export function useHandoff(applicationId: string) {

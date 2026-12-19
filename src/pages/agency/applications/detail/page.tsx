@@ -1,5 +1,5 @@
 import FinishApplicationPanel from "@/pages/agency/components/FinishApplicationPanel";
-import { AgentHandoffPanel, HandoffStrip } from "@/pages/agency/components/ApplicationHandoff";
+import { AgentHandoffPanel, EditAndResignButton, HandoffStrip } from "@/pages/agency/components/ApplicationHandoff";
 import { HANDOFF_STATE_LABEL } from "@/pages/agency/lib/handoff";
 import { useHandoff } from "@/pages/agency/lib/handoff";
 import StudentPortalInvite from "@/pages/agency/components/StudentPortalInvite";
@@ -69,6 +69,7 @@ function ReviewIssuesReporter({ count, onCount }: { count: number; onCount: (n: 
 
 type Tab = "form" | "student" | "signing" | "documents" | "history" | "messages" | "notifications" | "induction";
 
+const AGENT_TABS: Tab[] = ["form", "documents", "messages"];
 const TABS: Array<{ id: Tab; label: string; icon: string }> = [
   { id: "form", label: "Application form", icon: "ri-file-edit-line" },
   { id: "student", label: "Student details", icon: "ri-user-3-line" },
@@ -149,6 +150,7 @@ export default function ApplicationDetailPage() {
   const [documentBusy, setDocumentBusy] = useState("");
 
   const isSlit = role === "slit_admin";
+  const agentView = role === "agent" || role === "agency_admin";
   const canManageAssignment = role === "agency_admin" || isSlit;
 
   const load = useCallback(async () => {
@@ -417,12 +419,19 @@ export default function ApplicationDetailPage() {
             onResult={(message, _ok, action) => toast.show(message, action, action ? 5000 : undefined)}
             application={{ id: application.id, status: application.status, reference: application.reference, studentName: application.studentName, studentId: application.studentId,
               course: application.courses[0] ? { title: application.courses[0].title, code: application.courses[0].code } : null, intake: application.intake }} />
+          {/* // rule-policy: technical awaiting-student-signature 2026-12-19 owner (AWAITING-STUDENT-SIGNATURE): a label from the handoff state; no configurable value. */}
+          {(handoff?.state === "with_student" || handoff?.state === "waiting_guardian") && ["draft", "action_required"].includes(application.status) ? (
+            <span className="rounded-full bg-sky-100 px-2.5 py-1 text-xs font-semibold text-sky-900" data-testid="awaiting-signature">{HANDOFF_STATE_LABEL[handoff.state]}</span>
+          ) : null}
           {application.isTest ? (
             <span className="rounded-full bg-accent-100 px-2.5 py-1 text-2xs font-semibold uppercase text-accent-900">Test data</span>
           ) : null}
           {/* INDUCTION-SESSIONS (owner 2026-12-09): Awaiting induction / Signed, awaiting staff confirmation / Inducted <date> by <staff> (<campus>) */}
           {paths.area === "cms" && ["awaiting_induction", "active", "enrolled"].includes(application.status) ? <InductionStatusLine applicationId={application.id} /> : null}
           <div className="ml-auto flex flex-wrap items-center gap-2">
+            {/* // rule-policy: technical agent-edit-resign 2026-12-19 owner (AGENT-EDIT-RESIGN): the agent may reopen a signed application until the offer letter; no configurable value. */}
+            {application.status === "submitted" && (role === "agent" || role === "agency_admin" || isSlit)
+              ? <EditAndResignButton applicationId={application.id} onDone={(m) => { toast.show(m); setTab("form"); void load(); void reloadHandoff(); setWorkspaceKey((key) => key + 1); }} /> : null}
             {role === "student" && !(application.status === "draft" && !application.submittedAt)
               ? <StudentWithdraw applicationId={application.id} status={application.status} onDone={(m) => { toast.show(m); void load(); }} /> : null}
             {/* APPLICATION-DELETE-ANY (owner 2026-11-27): every application except an Active one can be deleted by whoever can open it. */}
@@ -481,7 +490,7 @@ export default function ApplicationDetailPage() {
       {/* The student review and signature (timeline, what the student changed, Take back / Resend / Request a change) is its own tab. */}
       {handoff?.state ? (
         <HandoffStrip applicationId={application.id} handoff={handoff} viewer={role === "student" ? "student" : "staff"}
-          onOpen={() => setTab("signing")} onChanged={() => { void reloadHandoff(); void load(); setWorkspaceKey((key) => key + 1); }} />
+          onOpen={() => setTab(agentView ? "documents" : "signing")} onChanged={() => { void reloadHandoff(); void load(); setWorkspaceKey((key) => key + 1); }} />
       ) : null}
       {!isSlit ? <ApplicantStatusBanner application={application} history={history} onChanged={() => { void load(); setWorkspaceKey((key) => key + 1); }} /> : null}
       {/* OFFER-DEPOSIT: acceptance and deposit at a glance; staff and the agent remind, staff set the automatic reminders. */}
@@ -499,7 +508,10 @@ export default function ApplicationDetailPage() {
           // INDUCTION-ONLINE (owner 2026-12-08): staff see the induction (status, link, answers, PDF, office use) from Awaiting induction on.
           // rule-policy: technical induction-online 2026-12-08 owner (INDUCTION-ONLINE): the Induction tab shows for staff from Awaiting induction on; status keys only.
           ...(paths.area === "cms" && ["awaiting_induction", "active", "enrolled"].includes(application.status) ? [{ id: "induction" as Tab, label: "Induction", icon: "ri-user-follow-line" }] : []),
-          ...(paths.area === "cms" ? [{ id: "notifications" as Tab, label: "Notifications", icon: "ri-mail-line" }] : [])].map((item) => (
+          ...(paths.area === "cms" ? [{ id: "notifications" as Tab, label: "Notifications", icon: "ri-mail-line" }] : [])]
+          // AGENT-TABS (owner 2026-12-19, chose "Extra tabs"): an agent sees only the Application form, Documents and Messages.
+          // rule-policy: technical agent-tabs 2026-12-19 owner (AGENT-TABS): layout only, no configurable value.
+          .filter((item) => !agentView || AGENT_TABS.includes(item.id)).map((item) => (
           <button
             key={item.id}
             type="button"

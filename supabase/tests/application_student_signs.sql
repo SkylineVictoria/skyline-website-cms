@@ -3,7 +3,7 @@ begin;
 do $hosted_guard$ begin if (select system_identifier from pg_control_system()) = 7692130048193495360 and coalesce(current_setting('skyline.allow_hosted', true), '') <> 'on' then raise exception 'Refusing to run a test suite on the hosted project (xcpydisstlvtvcsqnjob); set skyline.allow_hosted = on to override.'; end if; end $hosted_guard$;
 -- APPLICATION-STUDENT-SIGNS (20261125190517): agent fills, only the student (and, under 18, a parent / guardian) signs and submits.
 -- Synthetic fixtures, rolled back. Run: node scripts/lab/staff-lab.mjs sql
-select plan(314);
+select plan(320);
 
 -- Invitation settings as published on hosted (the lab has none); everything else reads the real rules.
 alter function public.business_rule_evaluate(text, text, jsonb) rename to business_rule_evaluate_t0;
@@ -995,5 +995,23 @@ select ok(exists (select 1 from public.notification_deliveries d join public.enr
     where d.application_id = 'e5100000-0000-0000-0000-000000000002' and d.id not in (select id from resubmit_mail) and d.event = 'application_submitted' and d.recipient_user is null
       and lower(btrim(d.recipient_email)) = lower(btrim(a.student_email)) and coalesce(d.state_reason, '') <> 'duplicate_in_submission'),
   'SIGNED-PDF-TO-STUDENT the student gets the signed application email (with the PDF) on resubmission too');
+-- AGENT-EDIT-RESIGN (owner 2026-12-19): after the student signed, the agent reopens a Submitted application to edit and re-sign
+-- (Action required, "Reopened to edit and re-sign"); the student's resubmission signs it again. Not for the student, not after Submitted.
+reset role;
+select pg_temp.as_user('b5100000-0000-0000-0000-000000000002');
+select throws_ok($$select public.portal_application_edit_resign('e5100000-0000-0000-0000-000000000002', '')$$, '42501', null, 'AGENT-EDIT-RESIGN the student cannot reopen it');
+select pg_temp.as_user('b5100000-0000-0000-0000-000000000001');
+select lives_ok($$select public.portal_application_edit_resign('e5100000-0000-0000-0000-000000000002', 'Course start date changes')$$, 'AGENT-EDIT-RESIGN the agent reopens a Submitted application');
+reset role;
+select is((select a.status || '|' || h.action_key || '|' || h.reason from public.enrollment_applications a
+    join public.enrollment_application_status_history h on h.application_id = a.id and h.new_status = 'action_required' and h.action_key = 'edit_resign'
+   where a.id = 'e5100000-0000-0000-0000-000000000002'),
+  'action_required|edit_resign|Reopened to edit and re-sign', 'AGENT-EDIT-RESIGN Action required, logged as Edit and re-sign');
+select pg_temp.as_user('b5100000-0000-0000-0000-000000000001');
+select throws_ok($$select public.portal_application_edit_resign('e5100000-0000-0000-0000-000000000002', '')$$, '22023', null, 'AGENT-EDIT-RESIGN only while Submitted');
+select pg_temp.as_user('b5100000-0000-0000-0000-000000000002');
+select lives_ok($$select public.portal_application_resubmit('e5100000-0000-0000-0000-000000000002', 'signed again', jsonb_build_object('signature', pg_temp.sig(), 'declarations', pg_temp.decl()))$$, 'AGENT-EDIT-RESIGN the student signs again');
+reset role;
+select is((select status from public.enrollment_applications where id = 'e5100000-0000-0000-0000-000000000002'), 'submitted', 'AGENT-EDIT-RESIGN back to Submitted after the new signature');
 select * from finish();
 rollback;

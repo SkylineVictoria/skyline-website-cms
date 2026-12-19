@@ -6,7 +6,7 @@ import {
   HANDOFF_EVENT_LABEL, HANDOFF_STATE_LABEL, type Declaration, type DeclarationTick, type Handoff, type HandoffDiff,
 } from "@/pages/agency/lib/handoff";
 import { INVITE_SMS_LABEL, sendApplicationInvitation } from "@/pages/agency/lib/portalApplications";
-import { pendingContact, sendContactCode, signingPasswordNeeded, verifyContactCode } from "@/pages/agency/lib/handoff";
+import { pendingContact, reopenToEditAndResign, sendContactCode, signingPasswordNeeded, verifyContactCode } from "@/pages/agency/lib/handoff";
 import { passwordProblem } from "@/lib/passwords";
 import { portalSections } from "@/pages/agency/lib/portalSections";
 import { PhoneInput } from "@/components/feature/applicationInputs";
@@ -463,5 +463,54 @@ export function SignPasswordFields({ applicationId, onChange }: { applicationId:
         </div>
       ) : null}
     </div>
+  );
+}
+
+// rule-policy: technical agent-edit-resign 2026-12-19 owner (AGENT-EDIT-RESIGN): the agent may reopen a signed application until the offer letter; no configurable value.
+/**
+ * AGENT-EDIT-RESIGN (owner 2026-12-19: "once student sign if agent want to change same edit and resign"): on a Submitted application
+ * (signed, no offer letter yet) the agent or SLIT reopens it: Action required, the form opens for editing, then "Send to student" and
+ * the student signs again.
+ */
+export function EditAndResignButton({ applicationId, onDone }: { applicationId: string; onDone: (message: string) => void }) {
+  const [open, setOpen] = useState(false);
+  const [note, setNote] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+  const run = async () => {
+    setBusy(true); setError("");
+    try {
+      await reopenToEditAndResign(applicationId, note.trim());
+      setOpen(false); setNote("");
+      onDone("Reopened. Make your changes, then send it to the student to sign again.");
+    } catch (e) { setError(e instanceof Error ? e.message : "That could not be done."); }
+    finally { setBusy(false); }
+  };
+  return (
+    <>
+      <Button variant="outline" onClick={() => setOpen(true)} data-testid="edit-resign">
+        <i className="ri-edit-2-line" aria-hidden="true" /> Edit and re-sign
+      </Button>
+      <Modal open={open} title="Edit and re-sign" onClose={() => setOpen(false)}
+        footer={<><Button variant="ghost" onClick={() => setOpen(false)}>Cancel</Button><Button disabled={busy} onClick={() => void run()} data-testid="edit-resign-confirm">{busy ? "Reopening…" : "Reopen to edit"}</Button></>}>
+        <div className="space-y-3 text-sm text-foreground-700">
+          <p>The student has signed this application. Reopening it lets you change it; the status becomes Action required until the student signs again.</p>
+          <ol className="list-decimal space-y-1 pl-5">
+            <li>Make your changes on the Application form.</li>
+            <li>Send it to the student: the status shows Awaiting student signature.</li>
+            <li>The student signs and it is Submitted again.</li>
+          </ol>
+          {/* // rule-policy: technical agent-edit-resign 2026-12-19 owner (AGENT-EDIT-RESIGN): an optional note kept in the history; no configurable value. */}
+          <label className="block">
+            <span className="mb-1 block font-medium text-foreground-900">What changes? (optional, kept in the history)</span>
+            <textarea value={note} onChange={(e) => setNote(e.target.value)}
+              /* // rule-policy: technical agent-edit-resign 2026-12-19 owner (AGENT-EDIT-RESIGN): the note is kept to 500 characters as the database keeps it; no configurable value. */
+              maxLength={500} rows={3}
+              className="w-full rounded-md border border-background-300 bg-white px-3 py-2 text-sm" />
+          </label>
+          {error ? <p role="alert" className="text-red-800">{error}</p> : null}
+        </div>
+      </Modal>
+    </>
   );
 }

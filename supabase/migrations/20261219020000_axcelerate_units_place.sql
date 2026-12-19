@@ -116,6 +116,11 @@ begin
  select * into e from public.intake_enrolments where id = p_enrolment;
  if e.id is null or e.archived_at is not null or e.status not in ('tentative', 'active') then return jsonb_build_object('placed', false, 'skipped', 'not in progress'); end if;
  if e.home_cohort_id is not null then return jsonb_build_object('placed', false, 'skipped', 'already placed'); end if;
+ -- rule-policy: technical axcelerate-units-place 2026-12-19 owner (AXCELERATE-UNITS-PLACE): a Tentative student waits for induction; staff place them then; no configurable value.
+ if e.status = 'tentative' then
+  return jsonb_build_object('placed', false, 'skipped', 'waits for induction',
+    'message', 'Not placed in a batch yet: the student is Tentative until induction. After induction, place them with Place student.');
+ end if;
  select c.code into v_course_code from public.cms_courses c where c.id = e.course_id;
  v_side := lower(coalesce((select ci.study_load from public.course_intakes ci where ci.id = e.intake_id), 'coe'));
  select * into g from public.cohort_groups x where x.course_id = e.course_id and lower(coalesce(x.calendar, 'coe')) = v_side and x.archived_at is null

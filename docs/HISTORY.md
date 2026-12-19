@@ -6,6 +6,11 @@ repeats of the same entry were kept once. New entries go at the top, under today
 
 ## 2026-12-19
 
+### AXCELERATE-STUDENTS-SYNC (frontend only, owner: "bring all student in silent one by one and show it's syncing or update and resync all delete all"; "Yes, clean slate")
+- Import centre › Students also lists aXcelerate's student list (students not imported yet, with their course), with Import all, Re-sync all, Get latest list from aXcelerate and Stop. Students are imported one at a time (runs of 10) while the screen is open; each row shows Waiting, Syncing and its outcome (Imported, Updated, Up to date, Needs review, Held, Failed with the reason). Filters Not imported and Failed or review; a not-imported student's drawer has Import this student.
+- Delete all (testing): type DELETE, every student imported from aXcelerate is deleted with admin_delete_student (everything linked), one by one with progress, then taken off the Skipped list so Import all brings them back (owner: clean slate).
+- rules-register: AXCELERATE-STUDENTS-SYNC (2 new fixedRules.ts entries). No migration, no Edge Function.
+
 ### AXCELERATE-STUDENTS-TABLE (frontend only, owner: "create list which shows student name with all things and it's clickable", "give table view", "let's implement this screen")
 - Import centre gets a Students tab: one row per student the import has brought from aXcelerate (Qualifications with status, units done, invoiced, owing, AVETMISS gaps, open problems, agent), sortable by every column, search and filters (With problems, AVETMISS gaps, In Progress). A row opens a drawer with the open import problems (each repeated failure once), details, AVETMISS details, Qualifications, units by course with outcomes, and invoices; Open student and Refresh from aXcelerate when the student is in Skyline.
 - Read only, from axcelerate_links / axcelerate_import_errors (existing RLS: aXcelerate import permission). Nothing is sent to aXcelerate.

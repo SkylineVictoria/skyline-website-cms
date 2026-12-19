@@ -1,10 +1,10 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
-import { Badge, Button, Card } from '@/pages/admin/components/ui';
+import { Badge, Button, Card, Modal } from '@/pages/admin/components/ui';
 import Drawer from '@/components/ui/Drawer';
 import LoadingState from '@/components/ui/LoadingState';
 import AxcelerateRefreshStudent from '@/components/axcelerate/AxcelerateRefreshStudent';
-import { ENTITY_LABEL } from '@/lib/axcelerateImport';
+import { axcelerateStudentRoster, cancelImport, ENTITY_LABEL, importOverview, runAxcelerateImport, STUDENT_OUTCOME, undoSkip, type ImportRun, type RosterEntry, type StudentResult } from '@/lib/axcelerateImport';
 import { useDataChanged } from '@/lib/liveData';
 import { supabase } from '@/pages/admin/lib/supabase';
 
@@ -13,6 +13,10 @@ import { supabase } from '@/pages/admin/lib/supabase';
  * clickable", "give table view"). One row per student the import has brought from aXcelerate: their Qualifications, units done, invoiced and
  * owing, AVETMISS gaps and open import problems; a row opens the student's whole aXcelerate picture in a drawer. Read only: it shows what
  * aXcelerate sent on the last import (axcelerate_links.raw) and sends nothing anywhere. Holders of the aXcelerate import permission only (RLS).
+ * AXCELERATE-STUDENTS-SYNC (owner 2026-12-19: "bring all student in silent one by one and show it's syncing or update and resync all delete all"):
+ * the table also lists aXcelerate's student list (students not imported yet), Import all / Re-sync all import them one at a time in the
+ * background while this screen is open (no scheduled job), each row showing Waiting, Syncing and its outcome; Delete all (testing) deletes
+ * every student imported from aXcelerate with everything linked to them and takes them off the Skipped list, so Import all brings them back.
  */
 
 type Json = Record<string, unknown>;
@@ -21,7 +25,7 @@ type Unit = { code: string; name: string; status: string; outcome: string; start
 type Invoice = { contact: string; nr: string; date: string; due: string; gross: number; balance: number; state: 'Paid' | 'Unpaid' | 'Void' | 'Cancelled' };
 type Problem = { id: string; entity: string; label: string; message: string; at: string; contact: string | null; axId: string | null };
 type Row = {
-  contactId: string; studentId: string | null; lastImported: string; name: string; email: string; mobile: string; dob: string; gender: string;
+  contactId: string; studentId: string | null; lastImported: string; imported: boolean; rosterStatus: string; rosterCourse: string; name: string; email: string; mobile: string; dob: string; gender: string;
   usi: string; usiVerified: boolean; citizen: string; countryOfBirth: string; language: string; address: string; agent: string;
   schoolLevel: string; schoolYear: string; disability: string; priorEdStatus: string; priorEd: string; labour: string; indigenous: string;
   programs: Program[]; units: Unit[]; invoices: Invoice[]; problems: Problem[];
@@ -97,7 +101,8 @@ async function loadRows(): Promise<Row[]> {
     const gaps = [[r.schoolLevel, 'school level'], [r.schoolYear, 'school year'], [r.disability, 'disability'], [r.priorStatus, 'prior education'], [r.usi, 'USI']]
       .filter(([v]) => s(v) === '').map(([, l]) => l as string);
     return {
-      contactId, studentId: s(r.target_id) || null, lastImported: s(r.last_imported_at), name: `${s(r.given)} ${s(r.surname)}`.trim() || `Contact ${contactId}`,
+      // rule-policy: technical axcelerate-students-sync 2026-12-19 owner (AXCELERATE-STUDENTS-SYNC): aXcelerate list status, import progress and delete-all handling; no configurable value.
+      contactId, studentId: s(r.target_id) || null, lastImported: s(r.last_imported_at), imported: true, rosterStatus: '', rosterCourse: '', name: `${s(r.given)} ${s(r.surname)}`.trim() || `Contact ${contactId}`,
       email: s(r.email), mobile: s(r.mobile) || s(r.phone), dob: s(r.dob), gender: s(r.sex), usi: s(r.usi), usiVerified: yes(r.usiVerified),
       citizen: s(r.citizen), countryOfBirth: s(r.country), language: s(r.language), address: [r.address1, r.city, r.state, r.postcode].map(s).filter(Boolean).join(', '),
       agent: agentName.get(s(r.agentId)) ?? (s(r.agentId) ? `Contact ${s(r.agentId)}` : ''),
@@ -110,61 +115,224 @@ async function loadRows(): Promise<Row[]> {
   });
 }
 
+/** A student on aXcelerate's list who is not imported yet: name and course from the list only. */
+const stubRow = (e: RosterEntry): Row => ({
+  // rule-policy: technical axcelerate-students-sync 2026-12-19 owner (AXCELERATE-STUDENTS-SYNC): aXcelerate list status, import progress and delete-all handling; no configurable value.
+  contactId: e.id, studentId: null, lastImported: '', imported: false, rosterStatus: e.status, rosterCourse: e.course, name: e.name || `Contact ${e.id}`,
+  email: '', mobile: '', dob: '', gender: '', usi: '', usiVerified: false, citizen: '', countryOfBirth: '', language: '', address: '', agent: '',
+  // rule-policy: technical axcelerate-students-sync 2026-12-19 owner (AXCELERATE-STUDENTS-SYNC): aXcelerate list status, import progress and delete-all handling; no configurable value.
+  schoolLevel: '', schoolYear: '', disability: '', priorEdStatus: '', priorEd: '', labour: '', indigenous: '',
+  programs: [], units: [], invoices: [], problems: [], done: 0, invoiced: 0, owing: 0, gaps: [],
+});
+
+// Sync state of one row: live while a job runs, else the student's latest import result, else imported / not imported.
+type Sync = { state: 'waiting' | 'syncing' | 'imported' | 'updated' | 'same' | 'review' | 'failed' | 'skipped' | 'held' | 'deleting' | 'deleted' | 'new'; note?: string; at?: string };
+const SYNC_LABEL: Record<Sync['state'], string> = { waiting: 'Waiting', syncing: 'Syncing…', imported: 'Imported', updated: 'Updated', same: 'Up to date',
+  review: 'Needs review', failed: 'Failed', skipped: 'Skipped (deleted in Skyline)', held: 'Held: fix first', deleting: 'Deleting…', deleted: 'Deleted', new: 'Not imported' };
+const SYNC_TONE: Record<Sync['state'], 'success' | 'muted' | 'primary' | 'warn'> = { waiting: 'muted', syncing: 'primary', imported: 'success', updated: 'success', same: 'success',
+  review: 'warn', failed: 'warn', skipped: 'muted', held: 'warn', deleting: 'primary', deleted: 'muted', new: 'muted' };
+function syncOf(r?: StudentResult & { at?: string }): Sync | null {
+  if (!r?.action) return null;
+  const st: Sync['state'] = ({ created: 'imported', updated: 'updated', unchanged: 'same', duplicate: 'review', conflict: 'review', skipped: 'skipped', held: 'held', blocked: 'held', error: 'failed' } as Record<string, Sync['state']>)[r.action]
+    ?? (r.action === 'ready' ? 'new' : 'failed');
+  return { state: st, note: r.message || STUDENT_OUTCOME[r.action] || '', at: r.at };
+}
+const CHUNK = 10;
+
 const COLUMNS = [
-  ['name', 'Student'], ['programs', 'Qualifications'], ['units', 'Units done'], ['invoiced', 'Invoiced'], ['owing', 'Owing'],
+  ['name', 'Student'], ['sync', 'Sync'], ['programs', 'Qualifications'], ['units', 'Units done'], ['invoiced', 'Invoiced'], ['owing', 'Owing'],
   ['gaps', 'AVETMISS gaps'], ['problems', 'Problems'], ['agent', 'Agent'],
 ] as const;
 type SortKey = (typeof COLUMNS)[number][0];
-const sortValue = (r: Row, k: SortKey): string | number => ({
-  name: r.name.toLowerCase(), programs: r.programs.map((p) => p.code).join(','), units: r.units.length ? r.done / r.units.length : -1,
+const sortValue = (r: Row, k: SortKey, sync: Record<string, Sync>): string | number => ({
+  name: r.name.toLowerCase(), sync: sync[r.contactId]?.state ?? '', programs: r.programs.map((p) => p.code).join(','), units: r.units.length ? r.done / r.units.length : -1,
   invoiced: r.invoiced, owing: r.owing, gaps: r.gaps.length, problems: r.problems.length, agent: r.agent.toLowerCase(),
 }[k]);
 
 export default function AxcelerateStudentsOverview() {
-  const [rows, setRows] = useState<Row[] | null>(null);
+  const [linked, setLinked] = useState<Row[] | null>(null);
+  const [roster, setRoster] = useState<RosterEntry[]>([]);
+  const [listedAt, setListedAt] = useState<string | null>(null);
+  const [lastResult, setLastResult] = useState<Record<string, Sync>>({});
+  const [live, setLive] = useState<Record<string, Sync>>({});
+  const [job, setJob] = useState<{ label: string; done: number; total: number } | null>(null);
+  const [notice, setNotice] = useState('');
   const [error, setError] = useState('');
   const [q, setQ] = useState('');
-  const [filter, setFilter] = useState<'all' | 'problems' | 'active' | 'gaps'>('all');
+  const [filter, setFilter] = useState<'all' | 'problems' | 'active' | 'gaps' | 'new' | 'failed'>('all');
   const [sort, setSort] = useState<{ key: SortKey; dir: 1 | -1 }>({ key: 'name', dir: 1 });
   const [openId, setOpenId] = useState<string | null>(null);
+  const [confirmDelete, setConfirmDelete] = useState(false);
+  const [typed, setTyped] = useState('');
+  const stopRef = useRef(false);
+  const runRef = useRef<string | null>(null);
+
   const load = useCallback(async () => {
-    try { setRows(await loadRows()); setError(''); } catch (e) { setError(e instanceof Error ? e.message : 'Could not load the students.'); }
+    try { setLinked(await loadRows()); setError(''); } catch (e) { setError(e instanceof Error ? e.message : 'Could not load the students.'); }
+    try {
+      const a = await axcelerateStudentRoster();
+      setRoster(a.roster ?? []); setListedAt(a.listedAt);
+      setLastResult(Object.fromEntries((a.results ?? []).flatMap((r) => { const x = syncOf(r); return x ? [[r.contactId, x]] : []; })));
+    } catch { /* the list is optional: the imported students still show */ }
   }, []);
   useEffect(() => { void load(); }, [load]);
-  useDataChanged(load);
+  useDataChanged(() => { if (!job) void load(); });
+
+  // Imported students first-class; aXcelerate's list adds the ones not imported yet.
+  const rows = useMemo(() => {
+    if (!linked) return null;
+    const have = new Set(linked.map((r) => r.contactId));
+    const course = new Map(roster.map((e) => [e.id, e]));
+    // rule-policy: technical axcelerate-students-sync 2026-12-19 owner (AXCELERATE-STUDENTS-SYNC): aXcelerate list status, import progress and delete-all handling; no configurable value.
+    return [...linked.map((r) => ({ ...r, rosterStatus: course.get(r.contactId)?.status ?? '', rosterCourse: course.get(r.contactId)?.course ?? '' })),
+      ...roster.filter((e) => !have.has(e.id)).map(stubRow)];
+  }, [linked, roster]);
+  const sync = useMemo(() => {
+    const m: Record<string, Sync> = {};
+    for (const r of rows ?? []) m[r.contactId] = live[r.contactId] ?? (r.imported ? (lastResult[r.contactId] ?? { state: 'imported', at: r.lastImported }) : (lastResult[r.contactId]?.state === 'skipped' ? lastResult[r.contactId] : { state: 'new' }));
+    return m;
+  }, [rows, live, lastResult]);
+
+  const setMany = (ids: string[], v: Sync) => setLive((cur) => ({ ...cur, ...Object.fromEntries(ids.map((id) => [id, v])) }));
+  const runIds = async (ids: string[], label: string) => {
+    if (!ids.length || job) return;
+    stopRef.current = false; setError(''); setNotice('');
+    setMany(ids, { state: 'waiting' });
+    setJob({ label, done: 0, total: ids.length });
+    let done = 0, failed = 0;
+    try {
+      for (let i = 0; i < ids.length && !stopRef.current; i += CHUNK) {
+        const chunk = ids.slice(i, i + CHUNK);
+        const seen = new Set<string>();
+        const onProgress = (run: ImportRun) => {
+          // rule-policy: technical axcelerate-students-sync 2026-12-19 owner (AXCELERATE-STUDENTS-SYNC): aXcelerate list status, import progress and delete-all handling; no configurable value.
+          runRef.current = run.status === 'running' ? run.id : null;
+          for (const res of run.cursor?.results ?? []) {
+            if (!chunk.includes(res.contactId) || seen.has(res.contactId)) continue;
+            seen.add(res.contactId); done++;
+            const x = syncOf(res) ?? { state: 'failed' as const };
+            if (x.state === 'failed' || x.state === 'held') failed++;
+            setLive((cur) => ({ ...cur, [res.contactId]: x }));
+          }
+          const next = chunk.find((id) => !seen.has(id));
+          // rule-policy: technical axcelerate-students-sync 2026-12-19 owner (AXCELERATE-STUDENTS-SYNC): aXcelerate list status, import progress and delete-all handling; no configurable value.
+          if (next && run.status === 'running') setLive((cur) => ({ ...cur, [next]: { state: 'syncing' } }));
+          setJob({ label, done, total: ids.length });
+        };
+        setLive((cur) => ({ ...cur, [chunk[0]]: { state: 'syncing' } }));
+        try { onProgress(await runAxcelerateImport({ entities: ['students'], mode: 'page', students: { scope: 'list', contactIds: chunk } }, onProgress)); }
+        catch (e) {
+          const msg = e instanceof Error ? e.message : 'The import stopped.';
+          for (const id of chunk) if (!seen.has(id)) { done++; failed++; setLive((cur) => ({ ...cur, [id]: { state: 'failed', note: msg } })); }
+          setJob({ label, done, total: ids.length });
+          if (/already running|in progress|open run/i.test(msg)) { setError(msg); break; }
+        }
+        runRef.current = null;
+        setLinked(await loadRows().catch(() => linked));
+      }
+    } finally {
+      const stopped = stopRef.current;
+      setLive((cur) => Object.fromEntries(Object.entries(cur).filter(([, v]) => v.state !== 'waiting' && v.state !== 'syncing')));
+      setJob(null); runRef.current = null;
+      setNotice(`${label}: ${done} of ${ids.length} done${failed ? `, ${failed} not imported (see each row)` : ''}${stopped ? '. Stopped.' : '.'}`);
+      void load();
+    }
+  };
+  const stop = async () => { stopRef.current = true; if (runRef.current) { try { await cancelImport(runRef.current); } catch { /* it ends at its next step anyway */ } } };
+  const readList = async () => {
+    if (job) return;
+    setError(''); setJob({ label: 'Reading the student list from aXcelerate', done: 0, total: 0 });
+    try { await runAxcelerateImport({ entities: ['students'], mode: 'page', listOnly: true }, (r) => setJob({ label: 'Reading the student list from aXcelerate', done: r.cursor?.contacts?.length ?? 0, total: 0 })); }
+    catch (e) { setError(e instanceof Error ? e.message : 'The list could not be read.'); }
+    setJob(null); await load();
+  };
+  const deleteAll = async () => {
+    const targets = (rows ?? []).filter((r) => r.studentId);
+    setConfirmDelete(false); setTyped(''); setError(''); setNotice('');
+    if (!targets.length) return;
+    stopRef.current = false;
+    setMany(targets.map((r) => r.contactId), { state: 'waiting' });
+    setJob({ label: 'Deleting imported students', done: 0, total: targets.length });
+    let done = 0; const failed: string[] = []; const gone: string[] = [];
+    for (const r of targets) {
+      if (stopRef.current) break;
+      setLive((cur) => ({ ...cur, [r.contactId]: { state: 'deleting' } }));
+      // rule-policy: technical axcelerate-students-sync 2026-12-19 owner (AXCELERATE-STUDENTS-SYNC): aXcelerate list status, import progress and delete-all handling; no configurable value.
+      const { error: e } = await supabase.rpc('admin_delete_student', { p_student: r.studentId, p_confirm: 'DELETE', p_dry: false });
+      done++;
+      if (e) { failed.push(`${r.name}: ${e.message}`); setLive((cur) => ({ ...cur, [r.contactId]: { state: 'failed', note: e.message } })); }
+      else { gone.push(r.contactId); setLive((cur) => ({ ...cur, [r.contactId]: { state: 'deleted' } })); }
+      setJob({ label: 'Deleting imported students', done, total: targets.length });
+    }
+    // Clean slate (owner 2026-12-19): deleted students come off the Skipped list, so Import all brings them back.
+    try {
+      const ov = await importOverview();
+      for (const sk of ov.skipped.filter((x) => x.entity === 'student' && gone.includes(x.axcelerate_id))) await undoSkip(sk.connection_id, sk.entity, sk.axcelerate_id).catch(() => undefined);
+    } catch { /* they stay on the Skipped tab, where Undo restores them */ }
+    setLive({}); setJob(null);
+    setNotice(`Deleted ${gone.length} of ${targets.length} imported students${failed.length ? `; not deleted: ${failed.join('; ')}` : ''}.`);
+    await load();
+  };
 
   const shown = useMemo(() => {
     const term = q.trim().toLowerCase();
     return (rows ?? []).filter((r) => {
       if (filter === 'problems' && !r.problems.length) return false;
-      if (filter === 'active' && !r.programs.some((p) => p.status === 'In Progress')) return false;
+      // rule-policy: technical axcelerate-students-sync 2026-12-19 owner (AXCELERATE-STUDENTS-SYNC): aXcelerate list status, import progress and delete-all handling; no configurable value.
+      if (filter === 'active' && !r.programs.some((p) => p.status === 'In Progress') && r.rosterStatus !== 'In Progress') return false;
       if (filter === 'gaps' && !r.gaps.length) return false;
+      if (filter === 'new' && r.imported) return false;
+      if (filter === 'failed' && !['failed', 'held', 'review'].includes(sync[r.contactId]?.state ?? '')) return false;
       if (!term) return true;
-      return [r.name, r.email, r.agent, r.contactId, ...r.programs.flatMap((p) => [p.code, p.name]), ...r.units.map((u) => u.code)].join(' ').toLowerCase().includes(term);
-    }).sort((a, b) => { const x = sortValue(a, sort.key), y = sortValue(b, sort.key); return (x > y ? 1 : x < y ? -1 : 0) * sort.dir; });
-  }, [rows, q, filter, sort]);
+      return [r.name, r.email, r.agent, r.contactId, r.rosterCourse, ...r.programs.flatMap((p) => [p.code, p.name]), ...r.units.map((u) => u.code)].join(' ').toLowerCase().includes(term);
+    }).sort((a, b) => { const x = sortValue(a, sort.key, sync), y = sortValue(b, sort.key, sync); return (x > y ? 1 : x < y ? -1 : 0) * sort.dir; });
+  }, [rows, q, filter, sort, sync]);
   const open = rows?.find((r) => r.contactId === openId) ?? null;
 
-  if (error) return <p role="alert" className="rounded border border-red-300 p-3 text-sm text-red-700">{error}</p>;
+  if (error && !rows) return <p role="alert" className="rounded border border-red-300 p-3 text-sm text-red-700">{error}</p>;
   if (!rows) return <LoadingState variant="panel" rows={8} label="Loading students from aXcelerate" />;
 
-  const totals = { students: rows.length, problems: rows.filter((r) => r.problems.length).length, gaps: rows.filter((r) => r.gaps.length).length,
-    owing: rows.reduce((t, r) => t + r.owing, 0) };
-  const sortBy = (key: SortKey) => setSort((cur) => (cur.key === key ? { key, dir: cur.dir === 1 ? -1 : 1 } : { key, dir: ['name', 'agent', 'programs'].includes(key) ? 1 : -1 }));
-  const filters: [typeof filter, string][] = [['all', 'All'], ['problems', 'With problems'], ['gaps', 'AVETMISS gaps'], ['active', 'In Progress']];
+  const imported = rows.filter((r) => r.imported);
+  const notImported = rows.filter((r) => !r.imported && sync[r.contactId]?.state !== 'skipped');
+  const totals = { students: imported.length, waiting: notImported.length, problems: imported.filter((r) => r.problems.length).length, owing: imported.reduce((t, r) => t + r.owing, 0) };
+  const sortBy = (key: SortKey) => setSort((cur) => (cur.key === key ? { key, dir: cur.dir === 1 ? -1 : 1 } : { key, dir: ['name', 'agent', 'programs', 'sync'].includes(key) ? 1 : -1 }));
+  const filters: [typeof filter, string][] = [['all', 'All'], ['new', 'Not imported'], ['failed', 'Failed or review'], ['problems', 'With problems'], ['gaps', 'AVETMISS gaps'], ['active', 'In Progress']];
+  const busy = !!job;
 
   return <div className="space-y-4" data-testid="axcelerate-students-overview">
     <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
-      {[[totals.students, 'Students imported'], [totals.problems, 'With open problems'], [totals.gaps, 'With AVETMISS gaps'], [money(totals.owing), 'Owing in aXcelerate']].map(([n, l]) =>
+      {[[totals.students, 'Students imported'], [totals.waiting, 'Not imported yet'], [totals.problems, 'With open problems'], [money(totals.owing), 'Owing in aXcelerate']].map(([n, l]) =>
         <Card key={String(l)} className="p-4"><p className="font-heading text-2xl font-semibold text-foreground-900">{n}</p><p className="text-xs text-foreground-600">{l}</p></Card>)}
     </div>
+    <Card className="space-y-3 p-4" data-testid="axcelerate-students-sync">
+      <div className="flex flex-wrap items-center gap-2">
+        <Button icon="ri-download-2-line" disabled={busy || !notImported.length} onClick={() => void runIds(notImported.map((r) => r.contactId), 'Import all')} data-testid="axcelerate-import-all">
+          Import all{notImported.length ? ` (${notImported.length})` : ''}</Button>
+        <Button variant="outline" icon="ri-refresh-line" disabled={busy || !imported.length} onClick={() => void runIds(imported.map((r) => r.contactId), 'Re-sync all')} data-testid="axcelerate-resync-all">
+          Re-sync all{imported.length ? ` (${imported.length})` : ''}</Button>
+        <Button variant="outline" icon="ri-list-check" disabled={busy} onClick={() => void readList()}>Get latest list from aXcelerate</Button>
+        {busy ? <Button variant="outline" icon="ri-stop-line" onClick={() => void stop()} data-testid="axcelerate-sync-stop">Stop</Button> : null}
+        <span className="flex-1" />
+        <Button variant="danger" icon="ri-delete-bin-line" disabled={busy || !imported.some((r) => r.studentId)} onClick={() => { setTyped(''); setConfirmDelete(true); }} data-testid="axcelerate-delete-all">Delete all (testing)</Button>
+      </div>
+      {/* // rule-policy: technical axcelerate-students-sync 2026-12-19 owner (AXCELERATE-STUDENTS-SYNC): progress of Import all / Re-sync all / Delete all; no configurable value. */}
+      {job ? <div role="status" aria-live="polite">
+        <p className="text-sm font-medium">{job.label}{job.total ? ` · ${job.done} of ${job.total}` : job.done ? ` · ${job.done} students so far` : '…'}</p>
+        {/* // rule-policy: technical axcelerate-students-sync 2026-12-19 owner (AXCELERATE-STUDENTS-SYNC): aXcelerate list status, import progress and delete-all handling; no configurable value. */}
+        {job.total ? <div className="mt-2 h-2 overflow-hidden rounded-full bg-background-200"><div className="h-full bg-primary-600 transition-all" style={{ width: `${Math.round((job.done / job.total) * 100)}%` }} /></div> : null}
+        <p className="mt-1 text-xs text-foreground-500">Keep this screen open while it runs; you can use other tabs of the Import centre. Nothing is sent to aXcelerate and no emails go out.</p>
+      </div> : <p className="text-xs text-foreground-500">{listedAt ? `aXcelerate list read ${new Date(listedAt).toLocaleString('en-AU', { dateStyle: 'medium', timeStyle: 'short' })}.` : 'aXcelerate\'s student list has not been read yet: Get latest list from aXcelerate shows the students not imported.'} Students are imported one at a time.</p>}
+      {/* // rule-policy: technical axcelerate-students-sync 2026-12-19 owner (AXCELERATE-STUDENTS-SYNC): display of aXcelerate's course, status and sync messages; no configurable value. */}
+      {notice ? <p role="status" className="rounded border border-green-300 p-2 text-sm">{notice}</p> : null}
+      {error ? <p role="alert" className="rounded border border-red-300 p-2 text-sm text-red-700">{error}</p> : null}
+    </Card>
     <div className="flex flex-wrap items-center gap-2">
       <input type="search" value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search name, email, course, unit or agent" aria-label="Search students"
         className="min-h-[44px] flex-1 basis-60 rounded-lg border border-background-300 bg-background-50 px-3 text-base" data-testid="axcelerate-students-search" />
       {filters.map(([id, label]) => <Button key={id} size="sm" variant={filter === id ? 'primary' : 'outline'} onClick={() => setFilter(id)}>{label}</Button>)}
     </div>
     <Card className="overflow-x-auto p-0">
-      {!shown.length ? <p className="p-4 text-sm text-foreground-600">{rows.length ? 'No students match.' : 'No students imported from aXcelerate yet. Import them on the Import step by step tab.'}</p>
+      {!shown.length ? <p className="p-4 text-sm text-foreground-600">{rows.length ? 'No students match.' : 'No students yet. Get latest list from aXcelerate, then Import all.'}</p>
         : <table className="w-full min-w-[960px] text-left text-sm" data-testid="axcelerate-students-table">
           <thead className="bg-background-100 text-xs text-foreground-600"><tr>{COLUMNS.map(([key, label]) =>
             <th key={key} className="p-0" aria-sort={sort.key === key ? (sort.dir === 1 ? 'ascending' : 'descending') : 'none'}>
@@ -173,8 +341,12 @@ export default function AxcelerateStudentsOverview() {
           <tbody>{shown.map((r) => <tr key={r.contactId} tabIndex={0} onClick={() => setOpenId(r.contactId)}
             onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); setOpenId(r.contactId); } }}
             className="cursor-pointer border-t border-background-200 hover:bg-background-100 focus-visible:outline focus-visible:outline-2 focus-visible:outline-primary-500" data-testid="axcelerate-student-row">
-            <td className="px-3 py-3"><span className="font-medium text-foreground-900">{r.name}</span><span className="block text-xs text-foreground-500">{r.email}</span></td>
-            <td className="px-3 py-3"><div className="flex flex-wrap gap-1">{r.programs.length ? r.programs.map((p) => <Badge key={p.enrolId} tone={programTone(p.status)}>{p.code} · {p.status}</Badge>) : '—'}</div></td>
+            <td className="px-3 py-3"><span className="font-medium text-foreground-900">{r.name}</span><span className="block text-xs text-foreground-500">{r.email || `aXcelerate contact ${r.contactId}`}</span></td>
+            <td className="px-3 py-3" data-testid="axcelerate-sync-state">{(() => { const x = sync[r.contactId]; return x ? <><Badge tone={SYNC_TONE[x.state]}>{SYNC_LABEL[x.state]}</Badge>
+              {x.note && ['failed', 'held', 'review'].includes(x.state) ? <span className="mt-1 block max-w-[220px] text-xs text-red-700">{x.note}</span> : null}</> : null; })()}</td>
+            {/* // rule-policy: technical axcelerate-students-sync 2026-12-19 owner (AXCELERATE-STUDENTS-SYNC): display of aXcelerate's course, status and sync messages; no configurable value. */}
+            <td className="px-3 py-3"><div className="flex flex-wrap gap-1">{r.programs.length ? r.programs.map((p) => <Badge key={p.enrolId} tone={programTone(p.status)}>{p.code} · {p.status}</Badge>)
+              : r.rosterCourse ? <span className="text-foreground-600">{r.rosterCourse}{r.rosterStatus ? ` · ${r.rosterStatus}` : ''}</span> : '—'}</div></td>
             <td className="whitespace-nowrap px-3 py-3 tabular-nums">{r.units.length ? `${r.done} / ${r.units.length}` : '—'}</td>
             <td className="whitespace-nowrap px-3 py-3 tabular-nums">{r.invoices.length ? money(r.invoiced) : '—'}</td>
             <td className="whitespace-nowrap px-3 py-3 tabular-nums">{r.owing > 0 ? <span className="font-medium text-red-700">{money(r.owing)}</span> : r.invoices.length ? money(0) : '—'}</td>
@@ -184,8 +356,19 @@ export default function AxcelerateStudentsOverview() {
           </tr>)}</tbody>
         </table>}
     </Card>
-    <p className="text-xs text-foreground-500">Shows what aXcelerate sent on each student's last import. Students not imported yet are not listed. Nothing here changes aXcelerate.</p>
-    {open && <StudentDrawer row={open} onClose={() => setOpenId(null)} onRefreshed={load} />}
+    <p className="text-xs text-foreground-500">Imported students show what aXcelerate sent on their last import; students not imported yet show their name and course from aXcelerate's list. Nothing here changes aXcelerate.</p>
+    {open && <StudentDrawer row={open} sync={sync[open.contactId]} busy={busy} onImport={() => void runIds([open.contactId], `Import ${open.name}`)} onClose={() => setOpenId(null)} onRefreshed={load} />}
+    <Modal open={confirmDelete} title="Delete all imported students" onClose={() => setConfirmDelete(false)} footer={<>
+      <Button variant="outline" onClick={() => setConfirmDelete(false)}>Cancel</Button>
+      <Button variant="danger" icon="ri-delete-bin-line" disabled={typed !== 'DELETE'} onClick={() => void deleteAll()} data-testid="axcelerate-delete-all-confirm">Delete {imported.filter((r) => r.studentId).length} students</Button>
+    </>}>
+      <div className="space-y-3 text-sm">
+        <p>For testing. This deletes all {imported.filter((r) => r.studentId).length} students imported from aXcelerate from Skyline, each with everything linked to them: applications, Qualifications, unit results, documents, invoices and payments, batch places and history. It cannot be undone.</p>
+        <p>They come off the Skipped list, so Import all brings them back fresh from aXcelerate. Nothing is deleted in aXcelerate.</p>
+        <label className="block">Type DELETE to confirm
+          <input value={typed} onChange={(e) => setTyped(e.target.value)} className="mt-1 block min-h-[44px] w-full rounded-lg border border-background-300 bg-background-50 px-3 text-base" data-testid="axcelerate-delete-all-typed" /></label>
+      </div>
+    </Modal>
   </div>;
 }
 
@@ -202,15 +385,21 @@ function Fields({ items }: { items: [string, string][] }) {
     <dd className="break-words text-sm text-foreground-900">{v || <span className="text-red-700">Missing</span>}</dd></div>)}</dl>;
 }
 
-function StudentDrawer({ row: r, onClose, onRefreshed }: { row: Row; onClose: () => void; onRefreshed: () => void }) {
+function StudentDrawer({ row: r, sync, busy, onImport, onClose, onRefreshed }: { row: Row; sync?: Sync; busy: boolean; onImport: () => void; onClose: () => void; onRefreshed: () => void }) {
   const byEnrol = new Map<string, Unit[]>();
   for (const u of r.units) byEnrol.set(u.enrolId, [...(byEnrol.get(u.enrolId) ?? []), u]);
   const courseOf = (enrolId: string, us: Unit[]) => { const p = r.programs.find((x) => x.enrolId === enrolId); return p ? `${p.code} · ${p.name}` : us[0]?.course || 'Other units'; };
   return <Drawer title={r.name} onClose={onClose} testId="axcelerate-student-drawer" actions={<div className="flex flex-wrap gap-2">
     {r.studentId ? <Link to={`/admin/students/${r.studentId}`}><Button size="sm" variant="outline" icon="ri-user-line">Open student</Button></Link> : null}
     {r.studentId ? <AxcelerateRefreshStudent studentId={r.studentId} onDone={onRefreshed} /> : null}
+    {!r.imported ? <Button size="sm" icon="ri-download-2-line" disabled={busy || sync?.state === 'skipped'} onClick={onImport}>Import this student</Button> : null}
   </div>}>
-    <div className="space-y-4">
+    {!r.imported ? <div className="space-y-3 text-sm">
+      {/* // rule-policy: technical axcelerate-students-sync 2026-12-19 owner (AXCELERATE-STUDENTS-SYNC): display of aXcelerate's course and status; no configurable value. */}
+      <p>Not imported yet. aXcelerate's list shows {r.rosterCourse ? <strong>{r.rosterCourse}</strong> : 'no course'}{r.rosterStatus ? ` (${r.rosterStatus})` : ''}, aXcelerate contact {r.contactId}.</p>
+      {sync && sync.state !== 'new' ? <p><Badge tone={SYNC_TONE[sync.state]}>{SYNC_LABEL[sync.state]}</Badge>{sync.note ? <span className="ml-2 text-red-700">{sync.note}</span> : null}</p> : null}
+      {sync?.state === 'skipped' ? <p className="text-foreground-600">This student was deleted in Skyline; restore them on the Skipped tab to import them again.</p> : null}
+    </div> : <div className="space-y-4">
       <p className="text-xs text-foreground-500">aXcelerate contact {r.contactId}{r.lastImported ? ` · last imported ${new Date(r.lastImported).toLocaleString('en-AU', { dateStyle: 'medium', timeStyle: 'short' })}` : ''}</p>
       <Section title="Open import problems" count={r.problems.length}>
         {!r.problems.length ? <p className="text-sm text-foreground-600">No open import problems.</p> : <ul className="space-y-2">{r.problems.map((p) =>
@@ -255,6 +444,6 @@ function StudentDrawer({ row: r, onClose, onRefreshed }: { row: Row; onClose: ()
               <td><Badge tone={i.state === 'Paid' ? 'success' : i.state === 'Unpaid' ? 'warn' : 'muted'}>{i.state}</Badge></td></tr>)}</tbody>
           </table></div></>}
       </Section>
-    </div>
+    </div>}
   </Drawer>;
 }

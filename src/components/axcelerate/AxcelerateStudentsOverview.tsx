@@ -4,7 +4,7 @@ import { Badge, Button, Card, Modal } from '@/pages/admin/components/ui';
 import Drawer from '@/components/ui/Drawer';
 import LoadingState from '@/components/ui/LoadingState';
 import AxcelerateRefreshStudent from '@/components/axcelerate/AxcelerateRefreshStudent';
-import { axcelerateStudentRoster, cancelImport, continueAxcelerateImport, ENTITY_LABEL, importOverview, runAxcelerateImport, STUDENT_OUTCOME, undoSkip, type ImportRun, type RosterEntry, type StudentResult } from '@/lib/axcelerateImport';
+import { axcelerateStudentRoster, cancelImport, continueAxcelerateImport, ENTITY_LABEL, importOverview, runAxcelerateImport, setBulkImportJob, STUDENT_OUTCOME, undoSkip, useImportLock, type ImportRun, type RosterEntry, type StudentResult } from '@/lib/axcelerateImport';
 import { useDataChanged } from '@/lib/liveData';
 import { supabase } from '@/pages/admin/lib/supabase';
 
@@ -165,6 +165,7 @@ export default function AxcelerateStudentsOverview() {
   const [confirmDelete, setConfirmDelete] = useState(false);
   const [typed, setTyped] = useState('');
   const stopRef = useRef(false);
+  const importLock = useImportLock();
   const runRef = useRef<string | null>(null);
 
   const load = useCallback(async () => {
@@ -176,6 +177,8 @@ export default function AxcelerateStudentsOverview() {
     } catch { /* the list is optional: the imported students still show */ }
   }, []);
   useEffect(() => { void load(); }, [load]);
+  useEffect(() => { setBulkImportJob(job ? job.label.split(' · ')[0] : null); }, [job]);
+  useEffect(() => () => setBulkImportJob(null), []);
   useDataChanged(() => { if (!job) void load(); });
 
   // Imported students first-class; aXcelerate's list adds the ones not imported yet.
@@ -315,6 +318,7 @@ export default function AxcelerateStudentsOverview() {
   const sortBy = (key: SortKey) => setSort((cur) => (cur.key === key ? { key, dir: cur.dir === 1 ? -1 : 1 } : { key, dir: ['name', 'agent', 'programs', 'sync'].includes(key) ? 1 : -1 }));
   const filters: [typeof filter, string][] = [['all', 'All'], ['new', 'Not imported'], ['failed', 'Failed or review'], ['problems', 'With problems'], ['gaps', 'AVETMISS gaps'], ['active', 'In Progress']];
   const busy = !!job;
+  const lockedOut = !job && !!importLock; // another admin's import (or one left open) is running
 
   return <div className="space-y-4" data-testid="axcelerate-students-overview">
     <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
@@ -325,12 +329,12 @@ export default function AxcelerateStudentsOverview() {
       <div className="flex flex-wrap items-center gap-2">
         <Button icon="ri-download-2-line" disabled={busy || !notImported.length} onClick={() => void runIds(notImported.map((r) => r.contactId), 'Import all')} data-testid="axcelerate-import-all">
           Import all{notImported.length ? ` (${notImported.length})` : ''}</Button>
-        <Button variant="outline" icon="ri-refresh-line" disabled={busy || !imported.length} onClick={() => void runIds(imported.map((r) => r.contactId), 'Re-sync all')} data-testid="axcelerate-resync-all">
+        <Button variant="outline" icon="ri-refresh-line" disabled={busy || lockedOut || !imported.length} onClick={() => void runIds(imported.map((r) => r.contactId), 'Re-sync all')} data-testid="axcelerate-resync-all">
           Re-sync all{imported.length ? ` (${imported.length})` : ''}</Button>
-        <Button variant="outline" icon="ri-list-check" disabled={busy} onClick={() => void readList()}>Get latest list from aXcelerate</Button>
+        <Button variant="outline" icon="ri-list-check" disabled={busy || lockedOut} onClick={() => void readList()}>Get latest list from aXcelerate</Button>
         {busy ? <Button variant="outline" icon="ri-stop-line" onClick={() => void stop()} data-testid="axcelerate-sync-stop">Stop</Button> : null}
         <span className="flex-1" />
-        <Button variant="danger" icon="ri-delete-bin-line" disabled={busy || !imported.some((r) => r.studentId)} onClick={() => { setTyped(''); setConfirmDelete(true); }} data-testid="axcelerate-delete-all">Delete all (testing)</Button>
+        <Button variant="danger" icon="ri-delete-bin-line" disabled={busy || lockedOut || !imported.some((r) => r.studentId)} onClick={() => { setTyped(''); setConfirmDelete(true); }} data-testid="axcelerate-delete-all">Delete all (testing)</Button>
       </div>
       {/* // rule-policy: technical axcelerate-students-sync 2026-12-19 owner (AXCELERATE-STUDENTS-SYNC): progress of Import all / Re-sync all / Delete all; no configurable value. */}
       {job ? <div role="status" aria-live="polite">

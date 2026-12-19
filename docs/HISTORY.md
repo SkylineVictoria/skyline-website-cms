@@ -6,6 +6,10 @@ repeats of the same entry were kept once. New entries go at the top, under today
 
 ## 2026-12-19
 
+### AXCELERATE-IMPORT-LOCK (frontend only, owner: "U must stop all till all r imported" -> "Lock other imports")
+- useImportLock (src/lib/axcelerateImport.ts): while Import all / Re-sync all / Delete all runs in this browser, or any aXcelerate import is running (any admin, checked on open and every 10 s), the other import buttons are greyed out with "An aXcelerate import is running. Other imports wait until it finishes.": Import centre banner and its step-by-step screens (courses, students check), Import from aXcelerate, Refresh from aXcelerate, record imports, the student wizard, and the Students tab's Re-sync all / Get latest list / Delete all for other admins. Import all stays available: it finishes a run left open first. The database already refused a second run; this shows it before a press.
+- rules-register: AXCELERATE-IMPORT-LOCK (1 new fixedRules.ts entry). No migration, no Edge Function.
+
 ### AXCELERATE-STUDENTS-SYNC-WAIT (frontend only, owner on a phone: "If it's importing don't show failed")
 - Import all / Re-sync all marked a whole run of 10 students Failed ("An aXcelerate import is already running") when another import was open (a run left at 3 of 10 since 16:48 UTC blocked every start). Now an import already running is finished first (continued from this screen) while the students stay Waiting, then the run is retried; a dropped connection is retried twice. Failed only when the import says a student was not imported, or after the retries.
 - rules-register: AXCELERATE-STUDENTS-SYNC (its fixedRules.ts entry updated). No migration, no Edge Function.

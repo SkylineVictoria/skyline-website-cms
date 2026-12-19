@@ -12,7 +12,7 @@ import AxcelerateImportButton from '@/components/axcelerate/AxcelerateImportButt
 import AxcelerateStudentCheck from '@/components/axcelerate/AxcelerateStudentCheck';
 import { builtSides, calendarDone, courseReady, finishCourse, finishCourses, flag, loadSetupCourses, needsFinish, sideName, SIDES, sideOff, sideReady,
   type Outcome, type SetupCourse, type Side } from '@/lib/axcelerateCourseSetup';
-import { axcelerateCatalogue, ENTITY_LABEL, runAxcelerateImport, type CourseSearchResult, type ImportOverview, type ImportRun, type RosterEntry, type StudentResult } from '@/lib/axcelerateImport';
+import { axcelerateCatalogue, ENTITY_LABEL, runAxcelerateImport, type CourseSearchResult, type ImportOverview, type ImportRun, type RosterEntry, type StudentResult, useImportLock } from '@/lib/axcelerateImport';
 
 /**
  * AXCELERATE-SETUP-STEPS (owner, 2026-12-05: "fix navigation so the user imports one item at a time, like a course, and the system guides
@@ -264,7 +264,8 @@ export default function AxcelerateImportSteps({ data, disabled, onDone }: { data
   const linked = data?.linked ?? {};
   const conn = data?.connection;
   const running = data?.runs.find((r) => r.status === 'running');
-  const off = disabled || !saved;
+  const importLock = useImportLock();
+  const off = disabled || !saved || (!!importLock && !busy);
   const coursesIn = rows.filter((r) => r.sk).length;
   const coursesReady = rows.filter((r) => r.sk && courseReady(r.sk)).length;
   const courseTotal = catalogue ? catalogue.courses.length : null;

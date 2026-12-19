@@ -6,7 +6,7 @@ import AxcelerateImportSteps from '@/components/axcelerate/AxcelerateImportSteps
 import AxcelerateStudentsOverview from '@/components/axcelerate/AxcelerateStudentsOverview';
 import {
   ALL_ENTITIES, cancelImport, continueAxcelerateImport, countsText, decideConflict, decideReview, ENTITY_LABEL, importOverview, resolveImportError, runAxcelerateImport,
-  setImportPermission, surveyAxcelerate, undoSkip, useImportAllowed, type ImportOverview, type Survey,
+  setImportPermission, surveyAxcelerate, undoSkip, useImportAllowed, useImportLock, type ImportOverview, type Survey,
 } from '@/lib/axcelerateImport';
 
 const when = (iso: string | null | undefined) => (iso ? new Date(iso).toLocaleString() : '');
@@ -25,6 +25,7 @@ const ACTION_LABEL: Record<string, string> = {
  */
 export default function AxcelerateImportCentre() {
   const allowed = useImportAllowed();
+  const importLock = useImportLock();
   const [tab, setTab] = useState('imports');
   const [data, setData] = useState<ImportOverview | null>(null);
   const [error, setError] = useState('');
@@ -59,6 +60,8 @@ export default function AxcelerateImportCentre() {
       description="Brings data from aXcelerate into Skyline, one way only: Skyline reads aXcelerate and never sends anything back. Follow the steps in order; imported records are ordinary Skyline records: edit, delete or merge them as usual." />
     {error && <p role="alert" className="mb-4 rounded border border-red-300 p-3 text-sm text-red-700">{error}</p>}
     {notice && <p role="status" className="mb-4 rounded border border-green-300 p-3 text-sm">{notice}</p>}
+    {/* // rule-policy: technical axcelerate-import-lock 2026-12-19 owner (AXCELERATE-IMPORT-LOCK): other imports wait while one runs; no configurable value. */}
+    {importLock && <p role="status" className="mb-4 rounded border border-primary-300 bg-primary-50 p-3 text-sm" data-testid="axcelerate-import-lock"><i className="ri-lock-line mr-1" aria-hidden="true" />{importLock}</p>}
     {!conn || !conn.saved ? <Card className="mb-4 p-4 text-sm">
       The aXcelerate connection is not set up yet. Add it in <Link className="font-medium text-primary-700 hover:underline" to="/admin/integrations/applications">External Integrations › aXcelerate (Accelerate CRM)</Link> (subdomain, API token, web service token), then come back.
     </Card> : null}

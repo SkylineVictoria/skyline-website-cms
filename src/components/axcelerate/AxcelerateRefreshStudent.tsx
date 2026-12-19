@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { Button, Modal } from '@/pages/admin/components/ui';
-import { recordBadge, runAxcelerateImport, useImportAllowed, type ImportRun } from '@/lib/axcelerateImport';
+import { recordBadge, runAxcelerateImport, useImportAllowed, useImportLock, type ImportRun } from '@/lib/axcelerateImport';
 import { ImportAfterRun, RunSummary, StudentOutcome } from '@/components/axcelerate/AxcelerateRecordImport';
 
 /**
@@ -9,6 +9,7 @@ import { ImportAfterRun, RunSummary, StudentOutcome } from '@/components/axceler
  */
 export default function AxcelerateRefreshStudent({ studentId, onDone }: { studentId: string; onDone?: () => void }) {
   const allowed = useImportAllowed();
+  const lock = useImportLock();
   const [contactId, setContactId] = useState<string | null>(null);
   const [open, setOpen] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -33,9 +34,12 @@ export default function AxcelerateRefreshStudent({ studentId, onDone }: { studen
     <Modal closable={!busy} open={open} title="Refresh from aXcelerate" keepOpen={busy} onClose={() => { if (!busy) setOpen(false); }}
       footer={<>
         <Button variant="outline" disabled={busy} onClick={() => setOpen(false)}>Close</Button>
-        {!run || run.status !== 'done' ? <Button disabled={busy} onClick={() => void refresh()} data-testid="axcelerate-refresh-start">{busy ? 'Importing…' : 'Refresh now'}</Button> : null}
+        {/* // rule-policy: technical axcelerate-import-lock 2026-12-19 owner (AXCELERATE-IMPORT-LOCK): other imports wait while one runs; no configurable value. */}
+        {!run || run.status !== 'done' ? <Button disabled={busy || !!lock} onClick={() => void refresh()} data-testid="axcelerate-refresh-start">{busy ? 'Importing…' : 'Refresh now'}</Button> : null}
       </>}>
       <div className="space-y-3 text-sm">
+        {/* // rule-policy: technical axcelerate-import-lock 2026-12-19 owner (AXCELERATE-IMPORT-LOCK): other imports wait while one runs; no configurable value. */}
+        {lock && !busy ? <p role="status" className="rounded border border-background-300 bg-background-100 p-2 text-sm">{lock}</p> : null}
         <p>Skyline reads this student again from aXcelerate (contact {contactId}) with everything they have there: their details, their consultant and agency, and each course with its class and Qualification. Nothing is sent to aXcelerate. Fields an admin changed in Skyline are kept (differences go to Conflicts in the Import centre).</p>
         {error && <p role="alert" className="rounded border border-red-300 p-3 text-red-700">{error}</p>}
         {result ? <><StudentOutcome r={result} /><ImportAfterRun run={run!} /></> : run ? <RunSummary run={run} /> : null}

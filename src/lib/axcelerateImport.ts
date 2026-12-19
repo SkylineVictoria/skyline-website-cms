@@ -143,3 +143,32 @@ export function countsText(c: Record<string, number> | undefined): string {
   const parts = order.filter((k) => c[k]).map((k) => `${c[k]} ${label[k]}${k === 'error' && c[k] > 1 ? 's' : ''}`);
   return parts.length ? parts.join(', ') : 'nothing';
 }
+
+// AXCELERATE-IMPORT-LOCK (owner 2026-12-19: "stop all till all are imported" -> "Lock other imports"): while Import all / Re-sync all runs
+// (this browser) or any aXcelerate import is running (any admin, any device), every other import button is greyed out with this message.
+// The database also refuses a second import while one runs; this only shows it before anyone presses a button.
+// rule-policy: technical axcelerate-import-lock 2026-12-19 owner (AXCELERATE-IMPORT-LOCK): other imports wait while one runs; no configurable value.
+let bulkJob: string | null = null;
+const lockListeners = new Set<() => void>();
+/** The Students tab marks its Import all / Re-sync all / Delete all while it runs. */
+export function setBulkImportJob(label: string | null): void { bulkJob = label; lockListeners.forEach((f) => f()); }
+export const IMPORT_LOCK_MESSAGE = 'An aXcelerate import is running. Other imports wait until it finishes.';
+/** A message while an aXcelerate import is running anywhere (or Import all runs in this browser), else null. */
+export function useImportLock(): string | null {
+  const [server, setServer] = useState(false);
+  const [local, setLocal] = useState<string | null>(bulkJob);
+  useEffect(() => {
+    let live = true;
+    const check = async () => {
+      // rule-policy: technical axcelerate-import-lock 2026-12-19 owner (AXCELERATE-IMPORT-LOCK): other imports wait while one runs; no configurable value.
+      const { data } = await supabase.from('axcelerate_import_runs').select('id').eq('status', 'running').limit(1);
+      if (live) setServer(!!data?.length);
+    };
+    const onLocal = () => { setLocal(bulkJob); void check(); };
+    lockListeners.add(onLocal);
+    void check();
+    const t = window.setInterval(() => void check(), 10_000);
+    return () => { live = false; lockListeners.delete(onLocal); window.clearInterval(t); };
+  }, []);
+  return local ? `${local} is running. Other imports wait until it finishes.` : server ? IMPORT_LOCK_MESSAGE : null;
+}

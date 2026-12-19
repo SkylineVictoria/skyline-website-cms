@@ -6,6 +6,11 @@ repeats of the same entry were kept once. New entries go at the top, under today
 
 ## 2026-12-19
 
+### AVETMISS-REPORT-READWRITE (migration 20261219030000, owner on a phone: AVETMISS reports showed "cannot execute CREATE TABLE AS in a read-only transaction")
+- avetmiss_report was STABLE, so the API ran it in a read-only transaction; the NAT builder it calls uses temporary tables since 20261207240000, which a read-only transaction refuses. It is VOLATILE now (as avetmiss_report_submit and avetmiss_full_audit). No data, NAT or screen change.
+- Reproduced on hosted (read-only call fails with the same message); probe (rolled back) as an Admin built the 2026 report in 0.1 s. Applied to hosted with its history row (md5 = the file), schema reloaded; hosted and repo 1189 migrations, highest 20261219030000. Lab suites NOT RUN (no Docker here).
+- rules-register: none (no rule changes: only how the API runs the report).
+
 ### AXCELERATE-UNITS-PLACE (migration 20261219020000, owner: "fix unit matching and continuing status, place student in batch" / "We will have same units for all")
 - Unit matching: a unit from aXcelerate that is not in the Skyline course no longer stops all unit results (IMPORT-STOPS-ON-MISSING-UNITS removed): it is kept in Units outside the course for a decision (credit transfer / ignore), the other units import, the precheck warns instead of blocking. Each course keeps one unit list for every student.
 - aXcelerate 70 (Continuing) imports as In progress (student_unit_sync, course_completion_units); Skyline's own 70 stays Not yet competent. Codes are stored as received (AVETMISS unchanged).

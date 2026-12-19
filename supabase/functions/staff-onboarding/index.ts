@@ -10,7 +10,8 @@ import { createDocumentCategoryCheck, createDocumentTypeDetector } from "../_sha
 import { checkDocumentOwnership } from "../_shared/document-ownership.ts";
 import { recordDocumentCategory } from "../_shared/validated-document-storage.ts";
 import { createDocumentExtractionProvider } from "../_shared/document-extraction/select.ts";
-import { STAFF_READER_CATEGORY, readerFetch, runStaffExtraction } from "./reader.ts";
+import { STAFF_CODES_CATEGORY, STAFF_READER_CATEGORY, readerFetch, runStaffCodesReading, runStaffExtraction } from "./reader.ts";
+import { createTrainingCodeReader } from "../_shared/training-codes.ts";
 import { MAX_REQUEST_BYTES, handleOnboarding, setDocumentMaxBytes, setPasswordMin, type DocumentToRead } from "./core.ts";
 import { setStaffMinimumAge } from "../_shared/validation/staff-onboarding.ts";
 import { loadRules, ruleNumber } from "../_shared/business-rules.ts";
@@ -36,6 +37,8 @@ const fetchForReader = readerFetch({ SUPABASE_URL, EF_OPENAI_API_URL: Deno.env.g
 const checkCategory = createDocumentCategoryCheck({ apiKey: providerConfig.OPENAI_API_KEY, model: providerConfig.OPENAI_DOCUMENT_MODEL, fetch: fetchForReader });
 // STAFF-BULK-SCAN (owner 2026-12-09): the student bulk upload's detector (document-classify), for the staff link's bulk upload.
 const detectType = createDocumentTypeDetector({ apiKey: providerConfig.OPENAI_API_KEY, model: providerConfig.OPENAI_DOCUMENT_MODEL, fetch: fetchForReader });
+// TRAINER-QUALIFICATIONS-READ (owner 2026-12-19): an academic record is read for its training codes only.
+const readTrainingCodes = createTrainingCodeReader({ apiKey: providerConfig.OPENAI_API_KEY, model: providerConfig.OPENAI_DOCUMENT_MODEL, fetch: fetchForReader });
 for (const name of ["EF_DOCUMENT_EXTRACTION_PROVIDER", "EF_DOCUMENT_EXTRACTION_ROUTES", "EF_AZURE_DOCUMENT_ENDPOINT", "EF_AZURE_DOCUMENT_API_KEY", "EF_AZURE_DOCUMENT_MODEL", "EF_AZURE_DOCUMENT_MODEL_MAP", "EF_AZURE_DOCUMENT_API_VERSION"]) providerConfig[name] = Deno.env.get(name) ?? "";
 
 // The address search uses the SAME key and helper as the address-search function (the student form's): the key stays on the server.
@@ -106,7 +109,8 @@ Deno.serve(async (req) => {
   const ip = req.headers.get("cf-connecting-ip") ?? req.headers.get("x-forwarded-for")?.split(",")[0]?.trim() ?? null;
 
   const scheduleExtraction = (doc: DocumentToRead) => {
-    const selection = createDocumentExtractionProvider(providerConfig, { category: STAFF_READER_CATEGORY[doc.category], fetch: fetchForReader });
+    const codesOnly = doc.category === STAFF_CODES_CATEGORY;
+    const selection = codesOnly ? { provider: null } : createDocumentExtractionProvider(providerConfig, { category: STAFF_READER_CATEGORY[doc.category], fetch: fetchForReader });
     const port = {
       apply: async (status: string, extracted: Record<string, string>, message?: string) => {
         const { error } = await admin.rpc("hr_staff_document_apply_extraction", { p_doc: doc.id, p_status: status, p_extracted: extracted, p_error: message ?? null });
@@ -117,7 +121,7 @@ Deno.serve(async (req) => {
         return data ? new Uint8Array(await data.arrayBuffer()) : null;
       },
     };
-    const task = runStaffExtraction(doc, selection.provider, port, AbortSignal.timeout(110_000))
+    const task = (codesOnly ? runStaffCodesReading(doc, readTrainingCodes, port) : runStaffExtraction(doc, selection.provider, port, AbortSignal.timeout(110_000)))
       .catch(async () => { try { await port.apply("failed", {}, "Reading the document stopped unexpectedly. Try again or enter your details yourself."); } catch { /* stays pending */ } });
     EdgeRuntime.waitUntil(task);
   };

@@ -14172,5 +14172,13 @@
       "8260285a772a95aaf1506a04961cb10c5e03e57ca7c81729bbed3996720d8bee",
       "c4b742cde18586981f1d2e7f0f6d809a8516ab58e39b3b60aae06c5ab307102d"
     ]
+  },
+  {
+    "type": "technical",
+    "id": "trainer-qualifications-read",
+    "reason": "Reads which matched courses are now taught or were removed by HR, for the note shown on the document; the migration is applied hosted and cannot carry a new comment line.",
+    "fingerprints": [
+      "59738d10ad2aec7899af03f7dc053d2cdec19d6b40d961534e74325d27f11ee2"
+    ]
   }
 ]

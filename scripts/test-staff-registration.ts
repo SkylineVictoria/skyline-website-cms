@@ -2668,7 +2668,7 @@ test("onboarding: a file is checked by content, the database approves the type B
 
   run = linkDeps();
   await onboard.handleOnboarding(linkRequest("upload", { category: "Academic" }, new File([PNG_BYTES], "results.png", { type: "image/png" })), run.deps);
-  assert.deepEqual(run.scheduled, [], "academic results are not read automatically");
+  assert.deepEqual(run.scheduled, ["Academic"], "TRAINER-QUALIFICATIONS-READ: academic results are read for their training codes");
 
   for (const [label, file] of [["exe renamed", new File([new Uint8Array([0x4d, 0x5a, 1, 2])], "p.pdf")], ["png named pdf", new File([PNG_BYTES], "p.pdf")], ["gif", new File([new TextEncoder().encode("GIF89a....")], "p.gif")], ["empty", new File([], "p.pdf")], ["too big", new File([PDF_BYTES, new Uint8Array(onboard.MAX_DOCUMENT_BYTES)], "p.pdf")]] as const) {
     run = linkDeps();
@@ -3144,6 +3144,33 @@ test("an empty reading and the wrong kind of document fill nothing", async () =>
   assert.equal(await core.runStaffExtraction(visa, mock.createMockProvider({ scenario: "foreign-visa-mismatch" }), wrong), "no_fields");
   assert.deepEqual(wrong.calls.at(-1)!.extracted, {});
   assert.match(wrong.calls.at(-1)!.error ?? "", /does not look like/);
+});
+
+test("TRAINER-QUALIFICATIONS-READ (2026-12-19): an academic record is read for its training codes only; the database adds the trainer's courses", async () => {
+  const codes = await load.import<typeof import("../supabase/functions/_shared/training-codes.ts")>("../supabase/functions/_shared/training-codes.ts");
+  assert.deepEqual(codes.cleanTrainingCodes(["aur30620", "TAE40122", "TAELLN411", "AURTTA004", "BSBWHS332X", "TAESS00019", "AUR30620", "Cert III", "12345", "AU R30620", 7]),
+    ["AUR30620", "TAE40122", "TAELLN411", "AURTTA004", "BSBWHS332X", "TAESS00019"], "well-formed codes, upper case, each once");
+  assert.deepEqual(codes.cleanTrainingCodes("AUR30620"), []);
+  const academic = { id: "doc-9", category: "Academic", filename: "cert.pdf", mimeType: "application/pdf" };
+  const ok = port(PDF);
+  assert.equal(await core.runStaffCodesReading(academic, async () => ({ ok: true, codes: ["AUR30620", "TAE40122"] }), ok), "done");
+  assert.deepEqual(ok.calls, [{ status: "processing", extracted: {}, error: undefined }, { status: "done", extracted: { training_codes: "AUR30620, TAE40122" }, error: undefined }]);
+  const down = port(PDF);
+  assert.equal(await core.runStaffCodesReading(academic, async () => ({ ok: false, message: "The document reader returned 500." }), down), "failed");
+  assert.equal(down.calls.at(-1)!.error, "The document reader returned 500.");
+  assert.equal(await core.runStaffCodesReading(academic, async () => ({ ok: true, codes: [] }), port(null)), "failed", "file missing");
+  assert.equal(core.staffDocumentIsRead("Academic"), true); assert.equal(core.staffDocumentIsRead("Void Cheque"), false);
+  // The reader sends the file and asks for codes only; a bad answer is a failure, never a guess.
+  const seen: string[] = [];
+  const reader = codes.createTrainingCodeReader({ apiKey: "k", model: "m", fetch: (async (_u: string, init: RequestInit) => { seen.push(String(init.body)); return new Response(JSON.stringify({ output_text: JSON.stringify({ codes: ["tae40122", "nonsense"] }) })); }) as unknown as typeof fetch });
+  assert.deepEqual(await reader({ bytes: PDF, mime: "application/pdf", filename: "c.pdf" }), { ok: true, codes: ["TAE40122"] });
+  assert.ok(seen[0].includes("training_codes_v1") && seen[0].includes("input_file"));
+  const off = codes.createTrainingCodeReader({ apiKey: "", model: "m" });
+  assert.equal((await off({ bytes: PDF, mime: "application/pdf", filename: "c.pdf" })).ok, false);
+  const sql = read("supabase/migrations/20261219040000_trainer_qualifications_read.sql");
+  assert.ok(sql.includes("on conflict (course_id, staff_id) do nothing"), "a course HR removed is not added back");
+  assert.ok(sql.includes("coalesce(a.role_type, a.requested_role) = 'trainer'"), "only a trainer gets courses");
+  assert.ok(sql.includes("'TAE40116' = any (coalesce(p_codes, '{}')) and 'TAELLN411' = any (p_codes)"), "TAE40116 needs TAELLN411");
 });
 
 test("staff reading reuses the shared reader, runs only through the onboarding link, and leaves the student function alone", async () => {

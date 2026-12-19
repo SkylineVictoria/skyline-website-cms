@@ -5,7 +5,7 @@ import type { CheckDocumentOwnership } from "../_shared/document-ownership.ts";
 // call (hr_svc_* functions, service role only): unknown, expired, revoked or replaced links all get one neutral answer, and a
 // link that was used (submitted) is read-only. Files pass through this function: type and size are checked by content before
 // anything is stored, and the database says whether this link may upload that document type BEFORE the file is written.
-import { STAFF_READER_CATEGORY } from "./reader.ts";
+import { staffDocumentIsRead } from "./reader.ts";
 import { OFFER_CONSENT, type Signature } from "../_shared/offer-rules.ts";
 import { DOCUMENT_LIMITS, DOCUMENT_MAX_BYTES, DOCUMENT_MIME, bankDigits, bankProblems, documentFileProblem, sniffDocumentKind, type DocumentLimits } from "../_shared/validation/person.ts";
 import { EMPTY_STAFF_DETAILS, STAFF_FIELDS, normalizeStaffField, staffProblems, type StaffDetails, type StaffField, type StaffTextField } from "../_shared/validation/staff-onboarding.ts";
@@ -388,7 +388,7 @@ async function handleLink(action: OnboardingAction, req: OnboardingRequest, deps
       const { data, error } = await call("hr_svc_document_for_extraction", { p_id: id });
       if (error) return fromDb(error);
       const doc = data as DocumentToRead;
-      if (STAFF_READER_CATEGORY[doc.category]) deps.scheduleExtraction(doc);
+      if (staffDocumentIsRead(doc.category)) deps.scheduleExtraction(doc);
       return view("hr_svc_onboarding_open");
     }
     case "classify": {
@@ -450,7 +450,7 @@ async function handleLink(action: OnboardingAction, req: OnboardingRequest, deps
       if (added.error) { await deps.remove([path]); return fromDb(added.error); }
       const result = added.data as { id: string; replacedPaths?: string[]; view?: unknown };
       if (result.replacedPaths?.length) await deps.remove(result.replacedPaths);
-      if (STAFF_READER_CATEGORY[category]) deps.scheduleExtraction({ id: result.id, category, filename: safeDocumentName(file.name), mimeType: kind.mime, storagePath: path });
+      if (staffDocumentIsRead(category)) deps.scheduleExtraction({ id: result.id, category, filename: safeDocumentName(file.name), mimeType: kind.mime, storagePath: path });
       return { status: 200, body: { view: result.view, id: result.id } };
     }
   }

@@ -25,6 +25,26 @@ export const STAFF_READER_CATEGORY: Record<string, ExtractionCategory> = {
 
 export const STAFF_MAX_BYTES = 10 * 1024 * 1024;
 
+/** TRAINER-QUALIFICATIONS-READ (owner 2026-12-19): academic records are read for their training codes only (the database matches them
+ *  to a trainer's courses). rule-policy: technical trainer-qualifications-read 2026-12-19 owner (TRAINER-QUALIFICATIONS-READ): no configurable value. */
+export const STAFF_CODES_CATEGORY = "Academic";
+export const staffDocumentIsRead = (category: string): boolean => Boolean(STAFF_READER_CATEGORY[category]) || category === STAFF_CODES_CATEGORY;
+export type TrainingCodeReader = (file: { bytes: Uint8Array; mime: string; filename: string }) => Promise<{ ok: true; codes: string[] } | { ok: false; message: string }>;
+
+/** Reads the training codes of an academic record; the outcome goes through the same port (extracted.training_codes). */
+export async function runStaffCodesReading(doc: StaffDocument, reader: TrainingCodeReader, port: StaffExtractionPort): Promise<StaffExtractionStatus> {
+  await port.apply("processing", {});
+  const bytes = await port.download().catch(() => null);
+  if (!bytes) { await port.apply("failed", {}, "The uploaded file could not be found. Upload it again."); return "failed"; }
+  if (!bytes.length || bytes.length > STAFF_MAX_BYTES || !isSupportedDocument(bytes, doc.mimeType, doc.filename)) {
+    await port.apply("failed", {}, "The document must be a valid PDF, JPG or PNG no larger than 10 MB."); return "failed";
+  }
+  const outcome = await reader({ bytes, mime: doc.mimeType, filename: doc.filename });
+  if (!outcome.ok) { await port.apply("failed", {}, outcome.message); return "failed"; }
+  await port.apply("done", { training_codes: outcome.codes.join(", ") });
+  return "done";
+}
+
 export interface StaffDocument { id: string; category: string; filename: string; mimeType: string }
 export type StaffExtractionStatus = "processing" | "done" | "no_fields" | "failed" | "unavailable";
 

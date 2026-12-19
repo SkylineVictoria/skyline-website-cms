@@ -6,6 +6,12 @@ repeats of the same entry were kept once. New entries go at the top, under today
 
 ## 2026-12-19
 
+### TRAINER-QUALIFICATIONS-READ (owner: "Why will admin tick once he upload docs, can't we find courses", "Sure")
+- A trainer's academic upload (TAE and trade certificates, or USI transcript) is read for its national training codes (staff-onboarding, OpenAI, codes only); every Skyline course with that code (or the code it replaces as an equivalent) is added to the courses they teach (confirmed, source onboarding). A course HR removed is not added back. The document shows Codes found, TAE (TAE40122 / TAE5xxxx / TAE8xxxx; TAE40116 with TAELLN411; TAE40110 with TAELLN411 and TAEASS502; else Not found) and Courses added.
+- Migration 20261219040000 applied hosted after a rolled-back probe (trainer AUR30620 added + TAE40116 found; admin no courses; HR-removed stays removed; failed reading kept), history row md5 = file. Commit A 9c00bfc on main.
+- NOT DEPLOYED: staff-onboarding (live 36, needs a deploy from main 9c00bfc; no Supabase token in the cloud session). Commit B (wizard wording, HR labels) on the work branch only, to go to main after the deploy.
+- rules-register: TRAINER-QUALIFICATIONS-READ (two staff entries in fixedRules.ts). Highest hosted / local migration 20261219040000.
+
 ### AXCELERATE-STUDENTS-TABLE (frontend only, owner: "create list which shows student name with all things and it's clickable", "give table view", "let's implement this screen")
 - Import centre gets a Students tab: one row per student the import has brought from aXcelerate (Qualifications with status, units done, invoiced, owing, AVETMISS gaps, open problems, agent), sortable by every column, search and filters (With problems, AVETMISS gaps, In Progress). A row opens a drawer with the open import problems (each repeated failure once), details, AVETMISS details, Qualifications, units by course with outcomes, and invoices; Open student and Refresh from aXcelerate when the student is in Skyline.
 - Read only, from axcelerate_links / axcelerate_import_errors (existing RLS: aXcelerate import permission). Nothing is sent to aXcelerate.

@@ -106,7 +106,8 @@ function ExtractedDetails({ doc }: { doc: StaffDocument }) {
       </div>
     );
   }
-  const text = !READABLE_CATEGORIES.includes(doc.category) ? "This document type is not read automatically: check it by eye."
+  // TRAINER-QUALIFICATIONS-READ (owner 2026-12-19): academic records are read for their training codes.
+  const text = !READABLE_CATEGORIES.includes(doc.category) && doc.category !== "Academic" ? "This document type is not read automatically: check it by eye."
     : doc.extractionStatus === "pending" || doc.extractionStatus === "processing" ? "Not read yet."
       : doc.extractionStatus === "failed" ? `Reading failed${doc.extractionError ? `: ${doc.extractionError}` : "."}`
         : doc.extractionStatus === "unavailable" ? "Automatic reading is switched off." : "Nothing could be read from this file.";

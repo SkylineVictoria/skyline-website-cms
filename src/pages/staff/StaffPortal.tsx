@@ -171,10 +171,11 @@ export function StaffDashboardPage() {
     { to: "/staff/leave", icon: "ri-sun-line", title: "Leave & holidays", text: "Apply for leave and see the holidays." },
   ];
   return (
-    <div className="mx-auto max-w-6xl" data-testid="staff-dashboard">
+    <div className="mx-auto max-w-6xl max-sm:flex max-sm:flex-col" data-testid="staff-dashboard">
       <StaffPageTitle title={`Welcome, ${me.profile.first_name || fullName(me)}`} intro={new Date().toLocaleDateString("en-AU", { timeZone: "Australia/Melbourne", weekday: "long", day: "numeric", month: "long", year: "numeric" })} />
       {pending ? <p className="mb-4 rounded-md border border-amber-200 bg-amber-50 px-3 py-2 text-sm text-amber-900">{pending} leave request{pending === 1 ? "" : "s"} waiting for you. <Link to="/staff/team/leave" className="font-semibold underline">Open Leave approvals</Link></p> : null}
-      <div className="mb-5 grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+      {/* PHONE-APP (2026-12-19): on a phone the punch card and today's classes come first, the shortcuts after them */}
+      <div className="mb-5 grid gap-3 max-sm:order-2 sm:grid-cols-2 lg:grid-cols-4">
         {cards.map((c) => (
           <Link key={c.to} to={c.to} className="rounded-card border border-background-200 bg-background-50 p-4 transition-colors hover:border-primary-300 hover:bg-primary-50/40">
             <i className={`${c.icon} text-2xl text-primary-600`} aria-hidden="true" />
@@ -183,13 +184,13 @@ export function StaffDashboardPage() {
           </Link>
         ))}
       </div>
-      <div className="grid gap-5 lg:grid-cols-[1fr_340px]">
-        <div className="min-w-0">
+      <div className="grid gap-5 max-sm:order-1 max-sm:mb-5 lg:grid-cols-[1fr_340px]">
+        <div className="min-w-0 empty:hidden">
           <TodayClasses />
           {/* TRAINER-DELIVERY-DAY (owner, 2026-12-02): the trainer's classes day by day with Punch in */}
           <TrainerDeliveryDay className="mt-5" />
         </div>
-        <div><Section title="Punch card"><PunchCard /></Section></div>
+        <div className="max-sm:order-first max-sm:[&>section]:mb-0"><Section title="Punch card"><PunchCard /></Section></div>
       </div>
     </div>
   );

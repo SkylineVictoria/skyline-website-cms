@@ -6,6 +6,11 @@ repeats of the same entry were kept once. New entries go at the top, under today
 
 ## 2026-12-19
 
+### PHONE-APP-STAFF-HOME (frontend only, owner: "Next")
+- Staff home on a phone: the Punch card (and today's classes, when there are any) come first, the shortcut tiles after them (the punch card was at the bottom, under seven tiles). Desktop and tablet unchanged.
+- Checked at iPhone 13 and Pixel 7 in the lab as a trainer: a real punch in (the card shows Working with Punch out), the timesheet, leave & holidays (request form and date picker inside the screen), team timesheets and team leave: no sideways scroll; those pages needed no change.
+- rules-register: PHONE-APP (the existing fixedRules.ts entry). No migration, no Edge Function.
+
 ### PHONE-APP-SCHEDULE (frontend only, owner: "Next" after attendance)
 - Student My schedule fits a phone: the page was wider than the screen in every view (a long "Next up" line stretched the column); the month view fits the screen on a phone (classes are coloured dots, a tapped day opens its week; "Tap a day to open its week"); desktop keeps the month boxes. Trainer My timetable gets the same month view. The admin class calendar (LMS › Timetable) opens on Day on a phone (the week grid is wider than the screen); Week / Month one tap away; desktop still opens on Week.
 - Checked at iPhone 13 and Pixel 7 with sample classes (three days a week, an evening PreReq class, a moved class): week, month, My units, a class's details, a month day tap; no sideways scroll. Admin calendar checked without classes (lab).

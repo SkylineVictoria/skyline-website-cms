@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { Link, NavLink, useLocation } from "react-router-dom";
+import { InstallAppHint, InstallAppMenuItem } from "@/components/portal/InstallAppPrompt";
 
 export interface NavEntry {
   to: string;
@@ -95,7 +96,7 @@ export default function WorkspaceShell({ portalLabel, workspaceName, roleLabel, 
           </NavLink>
         ))}
       </div>
-      <div className="border-t border-background-200 px-3 py-3">{sidebarFooter}</div>
+      <div className="border-t border-background-200 px-3 py-3"><InstallAppMenuItem />{sidebarFooter}</div>
     </nav>
   );
 
@@ -213,8 +214,9 @@ export default function WorkspaceShell({ portalLabel, workspaceName, roleLabel, 
               </ol>
             </nav> : null}
           </header>
+          <InstallAppHint />
 
-          <main className="px-4 py-6 md:px-6 md:py-7">{children}</main>
+          <main className="px-3 py-4 sm:px-4 sm:py-6 md:px-6 md:py-7">{children}</main>
         </div>
       </div>
     </div>

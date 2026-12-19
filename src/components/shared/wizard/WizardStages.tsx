@@ -24,7 +24,8 @@ export default function WizardStages({ stages, current, total, stepTitle, onSele
   after?: string;
 }) {
   return (
-    <div className="border-b border-background-200 px-5 pb-3.5 pt-4 md:px-6" data-testid="wizard-stages">
+    // rule-policy: technical phone-app 2026-12-19 owner (PHONE-APP): tighter spacing on a phone; layout only, no configurable value.
+    <div className="border-b border-background-200 px-4 pb-2.5 pt-3 sm:px-5 sm:pb-3.5 sm:pt-4 md:px-6" data-testid="wizard-stages">
       <ol className="flex gap-1.5" aria-label="Progress">
         {stages.map((stage, i) => {
           const here = current >= stage.from && current <= stage.to;

@@ -1911,7 +1911,8 @@ export default function ApplicationWizard({ applicationId, agencyName, onFinish,
           ) : null}
 
           {ready ? (
-            <div className="border-t border-background-200 px-5 py-3 text-center md:px-6">
+            // PHONE-APP (owner 2026-12-19): hidden on a phone, where it took the room of the questions (the header already says it is saved as you go).
+            <div className="hidden border-t border-background-200 px-5 py-3 text-center sm:block md:px-6">
               <p className="text-2xs text-foreground-400">
                 Everything is saved to this draft as you go. The application is submitted only when you press Submit
                 application on the last screen.

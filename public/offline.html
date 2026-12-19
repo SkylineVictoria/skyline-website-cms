@@ -1,0 +1,27 @@
+<!doctype html>
+<html lang="en-AU">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<meta name="theme-color" content="#ea6619" />
+<title>No internet connection</title>
+<style>
+  body{margin:0;min-height:100vh;display:flex;align-items:center;justify-content:center;background:#f8fafc;color:#0f172a;font-family:system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;padding:24px;box-sizing:border-box;text-align:center}
+  .card{max-width:360px}
+  .dot{width:56px;height:56px;margin:0 auto 18px;border-radius:50%;background:#ea6619;color:#fff;display:flex;align-items:center;justify-content:center;font-size:28px;font-weight:800}
+  h1{font-size:20px;margin:0 0 8px}
+  p{margin:0 0 20px;color:#475569;font-size:15px;line-height:1.5}
+  button{min-height:44px;padding:0 20px;border:0;border-radius:10px;background:#ea6619;color:#fff;font-size:15px;font-weight:600}
+  @media (prefers-color-scheme:dark){body{background:#0b1020;color:#e5e7eb}p{color:#94a3b8}}
+</style>
+</head>
+<body>
+  <div class="card">
+    <div class="dot" aria-hidden="true">!</div>
+    <h1>You're offline</h1>
+    <p>Connect to Wi-Fi or mobile data. The app opens again as soon as you're back online.</p>
+    <button type="button" onclick="location.reload()">Try again</button>
+  </div>
+  <script>window.addEventListener("online", function () { location.reload(); });</script>
+</body>
+</html>

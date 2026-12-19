@@ -6,6 +6,12 @@ repeats of the same entry were kept once. New entries go at the top, under today
 
 ## 2026-12-19
 
+### PHONE-APP (frontend only, owner: "Copy webapp and create new webapp for phone" -> "Let's finish b and c")
+- B, installable app: public/manifest.webmanifest, icons (placeholder orange "S", replace with the real logo), public/sw.js (caches nothing but public/offline.html, so releases and AUTO-SWITCH work as in a tab), src/lib/phoneApp.ts registers it (production, not in a frame). "Install app on this phone" in the portal / staff menu (WorkspaceShell) and a dismissible hint on phones (src/components/portal/InstallAppPrompt.tsx); iPhone gets the Share > Add to Home Screen steps. One codebase: the app is this site.
+- C, phone layout: every student portal page checked on an iPhone 13 size in the lab (no sideways scroll on any). Fixed: the wizard frame (WizardShell / WizardStages, all wizards) is compact below sm (smaller header, 2-line subtitle, tighter stepper / body / footer), the enrolment form's draft note is hidden on phones; My Profile's AVETMISS badge moves under the name. From sm up every screen is unchanged (checked at 1280 px).
+- Known: the manifest name and icon are Skyline's on every host (other tenants' hosts too). Lab replay stops at 20261217100000 (its md5 guard on batch_off_when_empty fails on a fresh lab); the screenshots ran with the guards relaxed in the temp lab copy only.
+- rules-register: PHONE-APP (fixedRules.ts entry added). No migration, no Edge Function.
+
 ### OSHC-TICK-NO-CERTIFICATE (frontend only, owner: "If insurance is not uploaded studnet must check it")
 - The student's own-cover tick ("I understand I must arrange and maintain my own OSHC...") is asked whenever no health insurance certificate is uploaded: OSHC "No", and now also "Already Have" without the file. The student cannot go past Study details or submit without it; staff and agents see it read-only ("The student ticks this themselves...").
 - Not changed: the application PDF layout (Edge _shared pdf-form-layout) still prints the tick under "No" only; an "Already Have" tick is kept in the answers.

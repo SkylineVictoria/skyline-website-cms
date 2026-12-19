@@ -39,16 +39,17 @@ export default function WizardShell({ variant = "modal", title, subtitle, icon =
     // DRAWERS-ONLY (owner 2026-12-14: "dont show popups plz drawers only everywhere in application"): the modal wizard is a full-height drawer from the right.
     <div className={variant === "modal" ? `absolute inset-y-0 right-0 flex w-full flex-col bg-background-50 shadow-2xl ${wide ? "max-w-5xl" : "max-w-3xl"} drawer-panel` : `relative mx-auto w-full ${wide ? "max-w-5xl" : "max-w-3xl"} rounded-xl border border-background-200 bg-background-50 transition-[max-width] duration-200`}>
       {/* Header */}
-      <div className="flex items-start justify-between gap-4 border-b border-background-200 p-5 md:p-6">
+      {/* PHONE-APP (owner 2026-12-19): on a phone the header is compact so the questions get the screen; from sm up it is unchanged. */}
+      <div className="flex items-start justify-between gap-3 border-b border-background-200 px-4 py-3 sm:gap-4 sm:p-5 md:p-6">
         <div className="flex items-start gap-3">
-          <span className="flex h-11 w-11 shrink-0 items-center justify-center rounded-lg bg-primary-500 text-background-50">
+          <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-primary-500 text-background-50 sm:h-11 sm:w-11">
             <i className={`${icon} text-xl`} aria-hidden="true" />
           </span>
           <div>
-            <h2 id="wizard-title" className="font-heading text-lg font-bold text-foreground-950">
+            <h2 id="wizard-title" className="font-heading text-base font-bold text-foreground-950 sm:text-lg">
               {title}
             </h2>
-            <p className="mt-0.5 text-sm leading-relaxed text-foreground-600">
+            <p className="mt-0.5 line-clamp-2 text-xs leading-snug text-foreground-600 sm:line-clamp-none sm:text-sm sm:leading-relaxed">
               {subtitle}
             </p>
           </div>
@@ -68,12 +69,12 @@ export default function WizardShell({ variant = "modal", title, subtitle, icon =
       {stepper}
 
       {/* Body */}
-      <div className={variant === "modal" ? "min-h-0 flex-1 overflow-y-auto overscroll-contain p-5 md:p-6" : "p-5 md:p-6"}>{children}</div>
+      <div className={variant === "modal" ? "min-h-0 flex-1 overflow-y-auto overscroll-contain p-4 sm:p-5 md:p-6" : "p-4 sm:p-5 md:p-6"}>{children}</div>
 
       {/* Footer (none when there is nothing to put in it: a done page) */}
       {footerStart == null && footerEnd == null ? null : <div className={stickyFooter
         ? "sticky bottom-0 z-20 flex flex-row items-center justify-between gap-3 rounded-b-xl border-t border-background-200 bg-background-50/95 px-4 py-3 backdrop-blur sm:static sm:bg-background-50 sm:p-5 md:px-6"
-        : "flex flex-col gap-3 border-t border-background-200 p-5 sm:flex-row sm:items-center sm:justify-between md:px-6"} data-testid="wizard-footer">
+        : "flex flex-col gap-2 border-t border-background-200 px-4 py-3 sm:flex-row sm:items-center sm:justify-between sm:gap-3 sm:p-5 md:px-6"} data-testid="wizard-footer">
         <div className="flex items-center gap-3">{footerStart}</div>
         {footerEnd}
       </div>}

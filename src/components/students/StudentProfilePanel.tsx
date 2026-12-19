@@ -179,7 +179,8 @@ export default function StudentProfilePanel({ studentId, mode = "staff", part = 
     <div className="flex flex-wrap items-center gap-4 rounded-xl border border-background-200 bg-background-50 p-4">
       {data.photo ? <img src={data.photo} alt={`Photo of ${name}`} className="h-20 w-20 rounded-xl border border-background-300 object-cover shadow-sm" data-testid="student-profile-photo" />
         : <div className="flex h-20 w-20 items-center justify-center rounded-xl border border-dashed border-background-300 text-3xl text-foreground-400" aria-label="No photo"><i className="ri-user-3-line" aria-hidden="true" /></div>}
-      <div className="min-w-0 flex-1">
+      {/* PHONE-APP (owner 2026-12-19): the name keeps at least 10rem, so on a phone the AVETMISS badge moves under it instead of squeezing it. */}
+      <div className="min-w-0 flex-1 basis-40">
         <p className="font-heading text-base font-semibold text-foreground-950">{name || "Student"}</p>
         <p className="text-sm text-foreground-600">{[data.columns.student_number, show(d.email), show(d.mobile)].filter(Boolean).join(" · ")}</p>
         {/* // rule-policy: technical student-profile 2026-11-29 owner (STUDENT-PROFILE): shows the AVETMISS check's result; fixed, no configurable value. */}

@@ -11,6 +11,8 @@
 export type FixedRule = { topic: string; name: string; why: string; source: "law" | "system"; ref?: string; since?: string };
 
 export const FIXED_RULES: FixedRule[] = [
+  // PHONE-APP (owner 2026-12-19)
+  { topic: "system", name: "The portal can be installed as an app on a phone, and it is the same system as the website", why: "Students, agents and staff can add it to their home screen (Install app on this phone in the menu; on iPhone, Share then Add to Home Screen). It opens full screen, shows the same data and updates with every release; nothing is kept on the phone, so without internet it shows \"You're offline\".", source: "system", ref: "PHONE-APP", since: "2026-12-19" },
   // WITHDRAW-BEFORE-ACCEPT / ONE-STATUS-CONTROL / SIGNED-PDF-TO-STUDENT / PROMO-RETIRED (owner 2026-12-18)
   { topic: "admissions", name: "Only the agency or the student can withdraw an application, and only before the offer is accepted", why: "The agency's Global Admin or consultant, or the student, may withdraw it up to Offer letter issued. SLIT staff reject it with a reason instead. Once the offer is accepted, nobody can withdraw it: to stop the studies, cancel the student's Qualification.", source: "system", ref: "WITHDRAW-BEFORE-ACCEPT", since: "2026-12-18" },
   { topic: "admissions", name: "Every screen changes an application's status with the same status list", why: "The Applications list, the application and the Students page show one status list with only the steps your role may take from the current status. Issue CoE / VoE appears once the initial payment is met; until then the list says what it waits for.", source: "system", ref: "ONE-STATUS-CONTROL", since: "2026-12-18" },

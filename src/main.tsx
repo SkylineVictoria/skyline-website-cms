@@ -8,6 +8,7 @@ import { expireDrafts } from './lib/assessment/autosave'
 import { signOutForLink } from './lib/linkSignOut'
 import { startAutoUpdate } from './lib/autoUpdate'
 import { appRouter } from './router'
+import { startPhoneApp } from './lib/phoneApp'
 
 void loadBusinessRules()
 // assessment answers left in this browser (sign-in expired, tab closed) are kept 7 days at most
@@ -26,6 +27,9 @@ window.addEventListener('load', () => { window.setTimeout(() => sessionStorage.r
 
 // AUTO-SWITCH (owner 2026-12-13): an open tab switches to a new release on the next move to another screen (src/lib/autoUpdate.ts).
 startAutoUpdate((fn) => { appRouter.subscribe((state) => fn(state.location.pathname)) })
+
+// PHONE-APP (owner 2026-12-19): installable on a phone's home screen (src/lib/phoneApp.ts, public/sw.js).
+startPhoneApp()
 
 // LINK-SIGNS-OUT (owner 2026-12-09): a page opened from an emailed link starts signed out (src/lib/linkSignOut.ts).
 void signOutForLink().catch(() => undefined).finally(() => {

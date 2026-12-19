@@ -15,6 +15,11 @@ repeats of the same entry were kept once. New entries go at the top, under today
 - Student My schedule fits a phone: the page was wider than the screen in every view (a long "Next up" line stretched the column); the month view fits the screen on a phone (classes are coloured dots, a tapped day opens its week; "Tap a day to open its week"); desktop keeps the month boxes. Trainer My timetable gets the same month view. The admin class calendar (LMS › Timetable) opens on Day on a phone (the week grid is wider than the screen); Week / Month one tap away; desktop still opens on Week.
 - Checked at iPhone 13 and Pixel 7 with sample classes (three days a week, an evening PreReq class, a moved class): week, month, My units, a class's details, a month day tap; no sideways scroll. Admin calendar checked without classes (lab).
 - rules-register: PHONE-APP (the existing fixedRules.ts entry). No migration, no Edge Function.
+### AVETMISS-REPORT-READWRITE (migration 20261219030000, owner on a phone: AVETMISS reports showed "cannot execute CREATE TABLE AS in a read-only transaction")
+- avetmiss_report was STABLE, so the API ran it in a read-only transaction; the NAT builder it calls uses temporary tables since 20261207240000, which a read-only transaction refuses. It is VOLATILE now (as avetmiss_report_submit and avetmiss_full_audit). No data, NAT or screen change.
+- Reproduced on hosted (read-only call fails with the same message); probe (rolled back) as an Admin built the 2026 report in 0.1 s. Applied to hosted with its history row (md5 = the file), schema reloaded; hosted and repo 1189 migrations, highest 20261219030000. Lab suites NOT RUN (no Docker here).
+- rules-register: none (no rule changes: only how the API runs the report).
+
 
 ### AXCELERATE-UNITS-PLACE (migration 20261219020000, owner: "fix unit matching and continuing status, place student in batch" / "We will have same units for all")
 - Unit matching: a unit from aXcelerate that is not in the Skyline course no longer stops all unit results (IMPORT-STOPS-ON-MISSING-UNITS removed): it is kept in Units outside the course for a decision (credit transfer / ignore), the other units import, the precheck warns instead of blocking. Each course keeps one unit list for every student.

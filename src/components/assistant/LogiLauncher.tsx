@@ -7,6 +7,9 @@ import { supabase } from "@/pages/admin/lib/supabase";
 
 type Edge = "left" | "right" | "top" | "bottom";
 interface Place { edge: Edge; offset: number; min: boolean }
+/** PHONE-APP (owner 2026-12-19): the visible width. On a phone window.innerWidth grows with a page that is momentarily too wide, which put the
+ *  button off the screen and made the whole page scroll sideways; the document's client width is the screen's. */
+const viewW = () => document.documentElement.clientWidth || window.innerWidth;
 const GAP = 16; // distance from the screen edge (px)
 const STEP = 12; // how far the button steps along its edge to find a free spot
 const INTERACTIVE = "button, a[href], input, select, textarea, label, summary, [role=button], [role=tab], [role=link], [role=checkbox], [role=switch], [role=combobox], [contenteditable=true]";
@@ -22,7 +25,7 @@ function savePlace(user: string, p: Place) { try { localStorage.setItem(keyFor(u
 
 /** The fixed-position style of the button for a place, its size w x h. */
 function styleFor(p: Place, w: number, h: number): CSSProperties {
-  const vw = window.innerWidth, vh = window.innerHeight;
+  const vw = viewW(), vh = window.innerHeight;
   const gap = p.min ? 0 : GAP;
   if (p.edge === "left" || p.edge === "right") {
     const top = Math.min(Math.max(GAP, p.offset), Math.max(GAP, vh - h - GAP));
@@ -32,7 +35,7 @@ function styleFor(p: Place, w: number, h: number): CSSProperties {
   return p.edge === "top" ? { top: gap, left } : { bottom: gap, left };
 }
 function rectFor(p: Place, w: number, h: number) {
-  const s = styleFor(p, w, h); const vw = window.innerWidth, vh = window.innerHeight;
+  const s = styleFor(p, w, h); const vw = viewW(), vh = window.innerHeight;
   const left = s.left != null ? Number(s.left) : vw - Number(s.right) - w;
   const top = s.top != null ? Number(s.top) : vh - Number(s.bottom) - h;
   return { left, top, right: left + w, bottom: top + h };
@@ -41,7 +44,7 @@ function rectFor(p: Place, w: number, h: number) {
 function coversSomething(r: { left: number; top: number; right: number; bottom: number }, self: HTMLElement | null) {
   const xs = [r.left + 3, (r.left + r.right) / 2, r.right - 3], ys = [r.top + 3, (r.top + r.bottom) / 2, r.bottom - 3];
   for (const x of xs) for (const y of ys) {
-    if (x < 0 || y < 0 || x >= window.innerWidth || y >= window.innerHeight) continue;
+    if (x < 0 || y < 0 || x >= viewW() || y >= window.innerHeight) continue;
     for (const el of document.elementsFromPoint(x, y)) {
       if (self && self.contains(el)) continue;
       if (el instanceof HTMLElement && el.closest(INTERACTIVE)) return true;
@@ -51,7 +54,7 @@ function coversSomething(r: { left: number; top: number; right: number; bottom: 
 }
 /** The nearest spot along the same edge (from the preferred one outwards) where the button covers nothing; the preferred one if none is free. */
 function freeSpot(p: Place, w: number, h: number, self: HTMLElement | null): Place {
-  const span = p.edge === "left" || p.edge === "right" ? window.innerHeight - h - 2 * GAP : window.innerWidth - w - 2 * GAP;
+  const span = p.edge === "left" || p.edge === "right" ? window.innerHeight - h - 2 * GAP : viewW() - w - 2 * GAP;
   const start = Math.min(Math.max(GAP, p.offset), GAP + Math.max(0, span));
   for (let d = 0; d <= span; d += STEP) {
     for (const o of d === 0 ? [start] : [start - d, start + d]) {
@@ -114,7 +117,7 @@ export default function LogiLauncher({ label, raised, onOpen, children }: { labe
     if (!s) return;
     if (!s.moved) { onOpen(); return; }
     e.preventDefault();
-    const { w, h } = size(); const vw = window.innerWidth, vh = window.innerHeight;
+    const { w, h } = size(); const vw = viewW(), vh = window.innerHeight;
     const x = e.clientX - s.dx, y = e.clientY - s.dy;
     const dist: [Edge, number][] = [["left", x], ["right", vw - (x + w)], ["top", y], ["bottom", vh - (y + h)]];
     const edge = dist.sort((a, b) => a[1] - b[1])[0][0];

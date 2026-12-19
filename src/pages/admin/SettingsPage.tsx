@@ -200,7 +200,7 @@ export default function SettingsPage() {
               ) : (
                 draft.homeHeroImages.map((image, index) => (
                   <div key={`hero-${index}`} className="flex items-start gap-2">
-                    <div className="flex-1">
+                    <div className="min-w-0 flex-1">
                       <MediaUrlInput
                         label={`Hero image ${index + 1}`}
                         value={image}

@@ -11,7 +11,25 @@ repeats of the same entry were kept once. New entries go at the top, under today
 - aXcelerate 70 (Continuing) imports as In progress (student_unit_sync, course_completion_units); Skyline's own 70 stays Not yet competent. Codes are stored as received (AVETMISS unchanged).
 - Placement (owner: "Don't place them automatically just bring them with all units status and admin will assign them manually ... show which units r not in master calender"): the import places no one and no longer puts the student in the aXcelerate class batch. Open unit places the results import makes in R1 / P1 (with no batch membership, which made a later Place student fail) are released for units still to do; the import says the student waits for Place student and lists their units not on the course's master calendar (nor its PreReq calendar).
 - Probe (hosted, rolled back): AUR30620 test student: 28 units imported (20 completed, 5 Continuing = In progress, 11 to do), 8 outside the course and listed as not on the master calendar, no batch, deferred checks pass, re-import unchanged, precheck ready; an Admin's Place student afterwards placed them in P1 (PreReq) + R1 (Regular). Lab replay / SQL suites NOT RUN (no Docker here).
-- rules-register: AXCELERATE-UNITS-PLACE (3 new fixedRules.ts entries). NOT applied to hosted: waits for the owner's release approval. No Edge Function change.
+- rules-register: AXCELERATE-UNITS-PLACE (3 new fixedRules.ts entries). Applied to hosted 2026-12-19 (owner: "Release now") with its history row (statements = the file, md5 115cb405...), hosted and repo 1188 migrations, highest 20261219020000. No Edge Function change (it passes the warnings through).
+### PHONE-APP-ENROLMENTS (frontend only, owner: "Now do enrolment screens for phone")
+- Enrolment screens fit a phone: the enrolment's units table (student's My Qualification, the admin's student drawer and the Units window) and the missed-classes table show each unit as a card with its status, result, attempts, dates and assessment under their names (they were cut off at the right); Students list rows are cards with batch, status, form, units, CoE exceptions, sign-in and the ⋯ menu. One shared phone-only table style (phone-cards in src/index.css); wider screens keep the tables.
+- Checked at iPhone 13 and Pixel 7 in the lab with a sample course (4 units), class and enrolment: no sideways scroll, no table to swipe; the row menu and the Units window open in the screen. Desktop unchanged.
+- rules-register: PHONE-APP (the existing fixedRules.ts entry). No migration, no Edge Function.
+
+### PHONE-APP-OFFICE-USE (frontend only, owner: "Now do office use screens for phone")
+- Office use (Assessments › Office use) fits a phone: each waiting result is a card with its Office use / View / correct button in view (the table stays on wider screens); in the office-use form each attempt is a card with its attempt and marking dates full width (the marking date and its reason box were cut off); filters two to a row. Desktop unchanged.
+- Checked at iPhone 13 and Pixel 7 with sample office-use rows (waiting, done, three attempts with a date correction, missing unit dates and location): no sideways scroll, nothing cut off.
+- rules-register: PHONE-APP (the existing fixedRules.ts entry). No migration, no Edge Function.
+
+### PHONE-APP-MARKING (frontend only, owner: "Now do marking screens for phone")
+- The trainer's marking screen fits a phone: the header's view switch, Open stamped PDF and the save status wrap instead of running off the screen; the marking checklist Yes / No buttons are thumb-sized on a phone. Desktop unchanged.
+- Checked at iPhone 13 and Pixel 7 with a made-up 4-page workbook served to the screen (questions view, workbook pages, after a mark, fully marked with sign-off): no sideways scroll. Not checked with a real workbook (not on this machine).
+- rules-register: PHONE-APP (the existing fixedRules.ts entry). No migration, no Edge Function.
+
+### PHONE-APP-CMS-SCREENS (frontend only, owner: "Let's finish remaining screens in app")
+- All 79 Admin CMS screens checked on an iPhone 13 size in the lab (sideways overflow and cut-off content). Fixed: the hidden <select> of the shared dropdown (SearchableSelect) is pinned to its container's left edge: placed after its trigger inside a scrolling table it escaped the table and made the whole page scroll sideways (Xero export); the Logi button measures the screen's own width (window.innerWidth grew with such a page and put it off screen); Communication › Message templates cards, Website settings hero image rows and the Employees status tabs no longer cut off on a phone. From sm up unchanged.
+- rules-register: PHONE-APP (the existing fixedRules.ts entry). No migration, no Edge Function.
 
 ### PHONE-APP-ICON (frontend only, owner: "Add skyline logo for app")
 - The app icons (public/icon-192.png, icon-512.png, icon-maskable-512.png, apple-touch-icon.png) are the Skyline crest from the slit.edu.au site icon (cropped-site.png, 512 px) on white, replacing the placeholder orange "S"; the maskable one has the crest inside the safe zone.

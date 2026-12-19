@@ -279,9 +279,11 @@ const SearchableSelect = forwardRef<HTMLSelectElement, SearchableSelectProps>(fu
           onMouseDown={(e) => e.preventDefault()} onClick={(e) => { e.stopPropagation(); clear(); }}><i className="ri-close-line" aria-hidden="true" /></span> : null}
         <i className={`ri-arrow-down-s-line shrink-0 text-base text-foreground-500 transition-transform ${open ? "rotate-180" : ""}`} aria-hidden="true" />
       </button>
+      {/* PHONE-APP (owner 2026-12-19): left 0 keeps the hidden <select> at its container's left edge (same line); placed after its trigger inside a
+          scrolling table it escaped the table and made the whole page scroll sideways on a phone (Xero export). */}
       <select ref={selectRef} aria-hidden="true" tabIndex={-1} data-testid={testId} name={name} required={required} disabled={disabled} multiple={multiple} form={form}
         value={value} defaultValue={defaultValue} onChange={onChange} onInput={onInput} {...selectProps}
-        style={{ position: "absolute", width: 1, height: 1, opacity: 0, pointerEvents: "none", margin: 0, padding: 0, border: 0 }}>
+        style={{ position: "absolute", left: 0, width: 1, height: 1, opacity: 0, pointerEvents: "none", margin: 0, padding: 0, border: 0 }}>
         {children}
       </select>
       {pop}

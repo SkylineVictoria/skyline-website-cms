@@ -98,7 +98,8 @@ function StaffPageScreen() {
       <PageHeader breadcrumb="HRMS" title="Employees" description="Add an employee as Active straight away, or start their onboarding: a document link by email, then the offer letter to sign, then activation. The Onboarding tab lists everyone in between; Rejected / Withdrawn keeps the applications that did not go ahead."
         actions={<><AxcelerateImportButton entities={["trainers"]} label="Import trainers from aXcelerate" /><Button onClick={() => setAdding(true)} icon="ri-user-add-line" data-testid="employee-add">Add employee</Button></>} />
       <div className="mb-4 flex flex-wrap items-center gap-3">
-        <div role="tablist" aria-label="Filter by status" className="inline-flex rounded-md border border-background-300 p-0.5">
+        {/* // rule-policy: technical phone-app 2026-12-19 owner (PHONE-APP): fits a phone screen; layout only, no configurable value. */}
+        <div role="tablist" aria-label="Filter by status" className="inline-flex max-w-full overflow-x-auto rounded-md border border-background-300 p-0.5">
           {FILTERS.map((f) => (
             <button key={f.id || "all"} type="button" role="tab" aria-selected={status === f.id} onClick={() => setStatus(f.id)}
               className={`cursor-pointer rounded px-3 py-1.5 text-sm ${status === f.id ? "bg-primary-500 font-semibold text-background-50" : "text-foreground-700 hover:bg-background-100"}`}>{f.label}</button>

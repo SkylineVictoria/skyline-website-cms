@@ -9,6 +9,7 @@ import { useAuth } from "@/pages/admin/lib/authContext";
 import { menuActive, menuIcon, menuTree, type AdminMenuItem, type MenuNode } from "@/pages/admin/lib/adminMenu";
 import MenuEditorDialog, { type MenuLayout } from "@/pages/admin/components/MenuEditorDialog";
 import "./AdminMenu.css";
+import { InstallAppMenuItem } from "@/components/portal/InstallAppPrompt";
 
 type Entry = {
   id: string;
@@ -387,6 +388,8 @@ export default function AdminMenu({ close, collapsed = false }: { close: () => v
         {me?.admin && nodes && !collapsed && !terms.length ? <button type="button" className="admin-nav-item" data-testid="menu-edit" onClick={() => setEditing(true)}>
           <i className="ri-drag-move-2-line admin-nav-icon" aria-hidden="true" /><span className="admin-nav-label">Edit menu</span>
         </button> : null}
+        {/* PHONE-APP (owner 2026-12-19): Install app on this phone, in the CMS menu too */}
+        {collapsed || terms.length ? null : <div className="px-2 pt-2 lg:hidden"><InstallAppMenuItem /></div>}
       </div>
       {editing ? <MenuEditorDialog menu={arranged(standardMenu, layout, true)} standard={standardMenu} layout={layout} onClose={() => setEditing(false)}
         onSaved={(saved) => { setLayout(saved); setEditing(false); }} /> : null}

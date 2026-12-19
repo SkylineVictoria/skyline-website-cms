@@ -17,6 +17,7 @@ import MasterTimetableDue from "@/pages/admin/components/MasterTimetableDue";
 import TrainerOffPopup from "@/pages/admin/components/TrainerOffPopup";
 import { useTestingModeOn } from "@/lib/testingMode";
 import AdminAssistant from "@/components/assistant/AdminAssistant";
+import { InstallAppHint } from "@/components/portal/InstallAppPrompt";
 
 /** Form and text pages read better at a set width; tables, timelines and boards use the full width. */
 const NARROW = [/^\/admin\/(settings|institution|set-password|seo|contact|navigation|footer)\/?$/, /^\/admin\/integrations\/(settings|credentials|add)\/?$/];
@@ -232,6 +233,8 @@ export default function AdminLayout() {
               {user.role === "Admin" ? <Link to="/admin/integrations/testing-mode" className="font-medium underline">Testing mode</Link> : null}
             </div>
           ) : null}
+          {/* PHONE-APP (owner 2026-12-19): the Install bar on a phone in the CMS too (it was on the portals only) */}
+          <InstallAppHint />
           <main className={`min-w-0 overflow-x-clip px-4 py-[var(--page-pad-y)] md:px-6 ${narrow ? "[&>*]:mx-auto [&>*]:max-w-5xl" : ""}`}>
             {status === "loading" ? (
               <AdminLoading />

@@ -6,6 +6,11 @@ repeats of the same entry were kept once. New entries go at the top, under today
 
 ## 2026-12-19
 
+### PHONE-APP-CMS (frontend only, owner on the Admin CMS on a phone: "Not seeing" the Install bar)
+- The Install bar (InstallAppHint) shows on phones in the Admin CMS too (AdminLayout, under the testing-mode banner), and "Install app on this phone" sits at the end of the CMS menu below lg. It was on the student, agent and trainer portals only.
+- Checked on a Pixel 7 size in the lab: bar with Install, steps on tap, menu item present.
+- rules-register: PHONE-APP (the existing fixedRules.ts entry). No migration, no Edge Function.
+
 ### PHONE-APP-INSTALL-BUTTON (frontend only, owner on a Vivo Android phone: "I installed app but don't see on phone" / "from ui only u must install")
 - Chrome's install offer is caught in index.html before the bundle loads (it could come before the app's own listener and was lost), and src/lib/phoneApp.ts picks it up.
 - On Android the Install button (portal menu and the bar on phones) is always shown: it opens Chrome's own Install dialog when Chrome offers it, else shows Chrome's steps under it (a website cannot install itself without that confirmation). Once installed the bar hides (appinstalled remembered). The bar's dismiss key is new, so everyone sees it once more.

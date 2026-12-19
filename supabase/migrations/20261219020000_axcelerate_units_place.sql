@@ -135,6 +135,7 @@ begin
    where x.id = a.batch_id and a.enrolment_id = e.id and a.allocation_status in ('active', 'suspended') and b.cohort_type in ('regular', 'prerequisite')
      and not public.student_unit_satisfied(e.student_id, e.course_id, x.unit_id);
   get diagnostics v_rel = row_count;
+  -- rule-policy: technical axcelerate-units-place 2026-12-19 owner (AXCELERATE-UNITS-PLACE): the import says the student waits for Place student; no configurable value.
   v_out := jsonb_set(v_out, '{warnings}', (v_out->'warnings') || to_jsonb('Not placed in a batch: an Admin places the student with Place student (every unit keeps its status).'::text));
  end if;
  -- the student's units that are not on the course's master calendar (nor its PreReq calendar): Place student cannot book them

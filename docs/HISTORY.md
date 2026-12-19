@@ -6,6 +6,11 @@ repeats of the same entry were kept once. New entries go at the top, under today
 
 ## 2026-12-19
 
+### PHONE-APP-TRAINERS-AGENTS (frontend only, owner: "Now do trainer screens for phone too" / "Now do agent screens for phone too")
+- Trainer Portal: all 12 screens checked on an iPhone 13 size in the lab: no sideways scroll, nothing to change (the class register and the marking view were already built for phones). Marking and a full register not seen with data (the workbook PDFs the e2e fixtures need are not on this machine).
+- Agent portal: all 9 consultant screens and the Global Admin's Users / Commissions checked the same way: no sideways scroll. Fixed: an application opened in the record drawer showed the enrolment form as a card inside the drawer (two margins and a border on a phone); WizardShell gets flush, edge to edge below sm when inside a drawer. From sm up unchanged.
+- rules-register: PHONE-APP (the existing fixedRules.ts entry). No migration, no Edge Function.
+
 ### PHONE-APP (frontend only, owner: "Copy webapp and create new webapp for phone" -> "Let's finish b and c")
 - B, installable app: public/manifest.webmanifest, icons (placeholder orange "S", replace with the real logo), public/sw.js (caches nothing but public/offline.html, so releases and AUTO-SWITCH work as in a tab), src/lib/phoneApp.ts registers it (production, not in a frame). "Install app on this phone" in the portal / staff menu (WorkspaceShell) and a dismissible hint on phones (src/components/portal/InstallAppPrompt.tsx); iPhone gets the Share > Add to Home Screen steps. One codebase: the app is this site.
 - C, phone layout: every student portal page checked on an iPhone 13 size in the lab (no sideways scroll on any). Fixed: the wizard frame (WizardShell / WizardStages, all wizards) is compact below sm (smaller header, 2-line subtitle, tighter stepper / body / footer), the enrolment form's draft note is hidden on phones; My Profile's AVETMISS badge moves under the name. From sm up every screen is unchanged (checked at 1280 px).

@@ -1751,6 +1751,7 @@ export default function ApplicationWizard({ applicationId, agencyName, onFinish,
     <WizardShell
       // ONE-DRAWER (owner 2026-12-18: "dont show two drawer"): inside the record drawer the wizard fills it instead of opening a second one.
       variant={inRecordDrawer ? "page" : "modal"}
+      flush={inRecordDrawer}
       // rule-policy: technical wizard-stays 2026-12-14 owner (WIZARD-STAYS): clear wording (whose enrollment form, which agent, saved where left); no configurable value.
       title={studentFullName ? `Enrollment form: ${studentFullName}` : "Enrollment form"}
       subtitle={`${confirmMode ? "Your consultant has filled this in. Check every screen from the passport to the end and press Next to confirm it, then sign." : "Upload the documents, answer a few questions and submit. Everything is saved as you go and opens where you left off."}${agencyName ? ` Consultant: ${agencyName}` : ""}`}

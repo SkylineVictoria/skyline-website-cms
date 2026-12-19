@@ -9,9 +9,11 @@ import { useEffect, useRef, type ReactNode } from "react";
 export const WIZARD_PRIMARY_CLASS =
   "inline-flex cursor-pointer items-center justify-center gap-2 whitespace-nowrap rounded-md bg-primary-500 px-5 py-2.5 text-sm font-semibold text-background-50 transition-colors hover:bg-primary-600 disabled:cursor-not-allowed disabled:opacity-60";
 
-export default function WizardShell({ variant = "modal", title, subtitle, icon = "ri-magic-line", onClose, closeLabel = "Close", stepper, children, footerStart, footerEnd, notices, overlay, stickyFooter = false, wide = false }: {
+export default function WizardShell({ variant = "modal", title, subtitle, icon = "ri-magic-line", onClose, closeLabel = "Close", stepper, children, footerStart, footerEnd, notices, overlay, stickyFooter = false, wide = false, flush = false }: {
   /** "modal": a dialog over the page (students). "page": the same card in the page flow (staff link). */
   variant?: "modal" | "page";
+  /** PHONE-APP (owner 2026-12-19): a "page" card inside a drawer goes edge to edge on a phone (no second margin and border); from sm up unchanged. */
+  flush?: boolean;
   title: ReactNode;
   subtitle: ReactNode;
   icon?: string;
@@ -37,7 +39,7 @@ export default function WizardShell({ variant = "modal", title, subtitle, icon =
   useModalIsolation(variant === "modal" ? dialogRef : null);
   const card = (
     // DRAWERS-ONLY (owner 2026-12-14: "dont show popups plz drawers only everywhere in application"): the modal wizard is a full-height drawer from the right.
-    <div className={variant === "modal" ? `absolute inset-y-0 right-0 flex w-full flex-col bg-background-50 shadow-2xl ${wide ? "max-w-5xl" : "max-w-3xl"} drawer-panel` : `relative mx-auto w-full ${wide ? "max-w-5xl" : "max-w-3xl"} rounded-xl border border-background-200 bg-background-50 transition-[max-width] duration-200`}>
+    <div className={variant === "modal" ? `absolute inset-y-0 right-0 flex w-full flex-col bg-background-50 shadow-2xl ${wide ? "max-w-5xl" : "max-w-3xl"} drawer-panel` : `relative mx-auto w-full ${wide ? "max-w-5xl" : "max-w-3xl"} rounded-xl border border-background-200 bg-background-50 transition-[max-width] duration-200${flush ? " max-sm:-mx-4 max-sm:w-auto max-sm:rounded-none max-sm:border-x-0 max-sm:border-t-0" : ""}`}>
       {/* Header */}
       {/* PHONE-APP (owner 2026-12-19): on a phone the header is compact so the questions get the screen; from sm up it is unchanged. */}
       <div className="flex items-start justify-between gap-3 border-b border-background-200 px-4 py-3 sm:gap-4 sm:p-5 md:p-6">

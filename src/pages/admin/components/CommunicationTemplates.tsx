@@ -109,7 +109,8 @@ export default function CommunicationTemplates() {
             <h3 className="text-sm font-semibold uppercase tracking-wide text-foreground-500">{cat} <span className="font-normal">({list.length})</span></h3>
             <div className="grid gap-2 md:grid-cols-2">
               {list.map((t) => (
-                <article key={t.id} className={`rounded-xl border bg-background-50 p-4 ${t.status === "archived" ? "border-dashed border-background-300 opacity-70" : "border-background-200"}`}>
+                // rule-policy: technical phone-app 2026-12-19 owner (PHONE-APP): fits a phone screen; layout only, no configurable value.
+                <article key={t.id} className={`min-w-0 rounded-xl border bg-background-50 p-4 ${t.status === "archived" ? "border-dashed border-background-300 opacity-70" : "border-background-200"}`}>
                   <div className="flex flex-wrap items-start justify-between gap-2">
                     <div className="min-w-0">
                       <h4 className="font-semibold text-foreground-950">{t.name}</h4>

@@ -6,6 +6,10 @@ repeats of the same entry were kept once. New entries go at the top, under today
 
 ## 2026-12-19
 
+### PHONE-APP-CMS-SCREENS (frontend only, owner: "Let's finish remaining screens in app")
+- All 79 Admin CMS screens checked on an iPhone 13 size in the lab (sideways overflow and cut-off content). Fixed: the hidden <select> of the shared dropdown (SearchableSelect) is pinned to its container's left edge: placed after its trigger inside a scrolling table it escaped the table and made the whole page scroll sideways (Xero export); the Logi button measures the screen's own width (window.innerWidth grew with such a page and put it off screen); Communication › Message templates cards, Website settings hero image rows and the Employees status tabs no longer cut off on a phone. From sm up unchanged.
+- rules-register: PHONE-APP (the existing fixedRules.ts entry). No migration, no Edge Function.
+
 ### PHONE-APP-ICON (frontend only, owner: "Add skyline logo for app")
 - The app icons (public/icon-192.png, icon-512.png, icon-maskable-512.png, apple-touch-icon.png) are the Skyline crest from the slit.edu.au site icon (cropped-site.png, 512 px) on white, replacing the placeholder orange "S"; the maskable one has the crest inside the safe zone.
 - An installed app picks up the new icon when Chrome next checks the manifest (can take a day); removing and installing again shows it at once.

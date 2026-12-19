@@ -6,6 +6,12 @@ repeats of the same entry were kept once. New entries go at the top, under today
 
 ## 2026-12-19
 
+### PHONE-APP-INSTALL-BUTTON (frontend only, owner on a Vivo Android phone: "I installed app but don't see on phone" / "from ui only u must install")
+- Chrome's install offer is caught in index.html before the bundle loads (it could come before the app's own listener and was lost), and src/lib/phoneApp.ts picks it up.
+- On Android the Install button (portal menu and the bar on phones) is always shown: it opens Chrome's own Install dialog when Chrome offers it, else shows Chrome's steps under it (a website cannot install itself without that confirmation). Once installed the bar hides (appinstalled remembered). The bar's dismiss key is new, so everyone sees it once more.
+- Checked on a Pixel 7 size in the lab: bar with Install; steps without an offer; with a simulated offer the dialog opens and no steps show.
+- rules-register: PHONE-APP (the existing fixedRules.ts entry). No migration, no Edge Function.
+
 ### PHONE-APP-TRAINERS-AGENTS (frontend only, owner: "Now do trainer screens for phone too" / "Now do agent screens for phone too")
 - Trainer Portal: all 12 screens checked on an iPhone 13 size in the lab: no sideways scroll, nothing to change (the class register and the marking view were already built for phones). Marking and a full register not seen with data (the workbook PDFs the e2e fixtures need are not on this machine).
 - Agent portal: all 9 consultant screens and the Global Admin's Users / Commissions checked the same way: no sideways scroll. Fixed: an application opened in the record drawer showed the enrolment form as a card inside the drawer (two margins and a border on a phone); WizardShell gets flush, edge to edge below sm when inside a drawer. From sm up unchanged.

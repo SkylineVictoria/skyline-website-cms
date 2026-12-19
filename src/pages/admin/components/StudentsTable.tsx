@@ -270,9 +270,11 @@ export default function StudentsTable({ businessId, agentId, emptyText, refreshK
                         <span className="mt-1.5 flex gap-3 text-xs font-semibold">
                           {draftsOnly && !disabled ? (
                             <Link to={`/admin/students/${row.id}`} className="font-semibold text-primary-700 hover:underline">Finish Application</Link>
-                          ) : !draftsOnly ? <button type="button" disabled={busyId === row.id} onClick={() => setEditing(row)} className="inline-flex items-center gap-1 text-primary-700 hover:underline disabled:opacity-50">
+                          ) : null}
+                          {/* // rule-policy: technical student-edit-any 2026-12-19 owner (STUDENT-EDIT-ANY): Edit on every student, also one with only a draft; no configurable value. */}
+                          <button type="button" disabled={busyId === row.id} onClick={() => setEditing(row)} className="inline-flex items-center gap-1 text-primary-700 hover:underline disabled:opacity-50">
                             <i className="ri-edit-line" aria-hidden="true" /> Edit
-                          </button> : null}
+                          </button>
                           <button type="button" disabled={busyId === row.id} onClick={() => void askDelete(row)} className="inline-flex items-center gap-1 text-red-700 hover:underline disabled:opacity-50">
                             <i className="ri-delete-bin-line" aria-hidden="true" /> {busyId === row.id && confirmDelete?.id === row.id ? "Deleting…" : "Delete"}
                           </button>

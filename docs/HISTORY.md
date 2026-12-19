@@ -6,6 +6,11 @@ repeats of the same entry were kept once. New entries go at the top, under today
 
 ## 2026-12-19
 
+### STUDENT-EDIT-ANY (2026-12-19, owner: "allow me to edit email or student so no need to delete")
+- Edit details (name, email, mobile, date of birth, passport, nationality, agent; EditStudentDialog → admin_student_update, unchanged) is now offered for every student: in the Students list row menu and the Business / Agent student tables also for a student with only a draft application (it was hidden for them), and as an Edit details button on the student page / drawer (it had none). A new email reaches everything still pending and, with a portal login, the sign-in change-email flow (as before).
+- The "Deleted" student status first started for this request was dropped on the owner's word (nothing applied or pushed; lab restored).
+- Frontend only, no migration (highest hosted and local 20261219010000). Checks: type-check, lint, build, business rules, AVETMISS, offline test:* PASS (test:e2e needs the lab dev server: not offline, fails on main too). Browser run NOT RUN.
+
 ### AGENT-EDIT-RESIGN + AWAITING-STUDENT-SIGNATURE + AGENT-TABS (2026-12-19, owner: "allow resend link from slit admin or edit resign should be there from student and status should be awaiting sign of student.once student sign if agent want to change same edit and resign", "agent see clutter view I like card"; chose "Until offer letter", "Status label only", "Extra tabs")
 - Statuses after submission (application_statuses): Submitted, Action required, Offer letter issued, Offer accepted, CoE / VoE issued, Awaiting induction, Active, Completed (+ Rejected, Withdrawn; Under review / Enrolled legacy). Signing is the handoff state, not a status.
 - Migration 20261219010000_agent_edit_resign: portal_application_edit_resign(application, note): the agent (agency_admin / agent) or a SLIT admin reopens a Submitted application to Action required ("Reopened to edit and re-sign", history action edit_resign, audit); refused for the student and in any other status. portal_applications_signing_state(ids): the rows with the student / guardian to sign (one call for a list; only applications the caller can open).

@@ -397,7 +397,8 @@ export default function StudentsWorkspace({ refreshKey = 0, routeStudentId = "" 
     const app = mainApplication(s);
     const off = studentDisabled(s);
     return [
-      !draftsOnly(s) ? { label: "Edit details", icon: "ri-edit-line", run: () => actions.edit(s) } : null,
+      // rule-policy: technical student-edit-any 2026-12-19 owner (STUDENT-EDIT-ANY): every student's details (name, email, mobile, ...) can be edited, also one with only a draft; no configurable value.
+      { label: "Edit details", icon: "ri-edit-line", run: () => actions.edit(s) },
       // rule-policy: technical enrollment-form-name 2026-12-07 owner (ENROLLMENT-FORM-NAME): the application is called the Enrollment Form on the Students list; wording only, no configurable value.
       canInvite(s) ? { label: s.portalAccess === "invited" ? "Resend sign-in invite" : "Invite to sign in", icon: "ri-mail-send-line", run: () => void actions.invite(s) } : null,
       app ? { label: "Open application", icon: "ri-file-list-3-line", to: `/admin/applications/${app.id}` } : null,

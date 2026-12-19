@@ -12,6 +12,7 @@ import InductionStatusLine from "@/components/shared/induction/InductionStatusLi
 import { formatQualificationDate, listQualifications, qualificationLabel, qualificationTone, type QualificationRow } from "@/lib/qualification";
 import { useToast } from "@/pages/admin/components/toastContext";
 import StudentStatusPick from "@/pages/admin/components/StudentStatusPick";
+import EditStudentDialog from "@/pages/admin/components/EditStudentDialog";
 import { StudentTimelineList } from "@/components/qualification/StudentTimeline";
 import StudyTimeline from "@/pages/admin/components/cohorts-simple/StudyTimeline";
 import { readLayout } from "@/pages/admin/lib/cohortsLayout";
@@ -27,7 +28,7 @@ import EnrolInBatch from "@/pages/admin/components/EnrolInBatch";
 import { StudentBatches } from "@/pages/admin/lms/ChangeBatch";
 import DeleteForTesting from "@/pages/admin/components/DeleteForTesting";
 import { ListMessage } from "@/pages/admin/components/ListControls";
-import { getStudent, sendStudentInvitation, studentLoginLabel, type StudentDetail } from "@/pages/admin/lib/businessData";
+import { getStudent, sendStudentInvitation, studentLoginLabel, type StudentDetail, type StudentRow } from "@/pages/admin/lib/businessData";
 import StudentAvetmissPanel from "@/pages/admin/components/avetmiss/StudentAvetmissPanel";
 import { supabase } from "@/pages/admin/lib/supabase";
 import AxcelerateRefreshStudent from "@/components/axcelerate/AxcelerateRefreshStudent";
@@ -77,6 +78,8 @@ export function StudentRecord({ id, onClose }: { id: string; onClose?: () => voi
   const [inviting, setInviting] = useState(false);
   const [reload, setReload] = useState(0);
   const [more, setMore] = useState(false);
+  // STUDENT-EDIT-ANY (owner 2026-12-19: "allow me to edit email or student"): Edit details on the student page (name, email, mobile, date of birth, passport, nationality, agent)
+  const [editing, setEditing] = useState<StudentRow | null>(null);
   // AVETMISS-UI: the permanent student number (assigned once by the database, never editable) next to the name.
   const [studentNumber, setStudentNumber] = useState("");
   // STUDENTS-ONE-LIST: Qualification first when the student is enrolled (or a link names an enrolment), else Profile & AVETMISS.
@@ -178,6 +181,11 @@ export function StudentRecord({ id, onClose }: { id: string; onClose?: () => voi
           {/* STUDENT-STATUS-PICK (owner 2026-12-09): the student's Active / Inactive drop-down. */}
           <StudentStatusPick key={`status-${reload}`} studentId={student.id} name={student.name || "This student"}
             onDone={(m) => { push(m); setReload((n) => n + 1); }} onError={(m) => push(m, "error")} />
+          {/* // rule-policy: technical student-edit-any 2026-12-19 owner (STUDENT-EDIT-ANY): Edit details on every student page; no configurable value. */}
+          <Button icon="ri-edit-line" data-testid="student-edit" onClick={() => setEditing({ id: student.id, name: student.name, email: student.email, phone: student.phone,
+            dateOfBirth: student.dateOfBirth, passportNumber: student.passportNumber, nationality: student.nationality, createdAt: student.createdAt, lastUpdated: null,
+            agencyId: student.agencyId, businessId: student.business.id, businessName: student.business.name, businessStatus: student.business.status,
+            agentId: student.agent?.id ?? null, agentName: student.agent?.name ?? "", applications: student.applications.length, statusCounts: {}, login: student.login })}>Edit details</Button>
           {onlyDrafts || student.login?.status === "active" ? null : (
           <Button icon="ri-mail-send-line" disabled={inviting || !student.email} onClick={() => void invite()}>
             {inviting ? "Sending…" : student.login?.invitationId ? "Resend invite" : "Invite to sign in"}
@@ -186,6 +194,7 @@ export function StudentRecord({ id, onClose }: { id: string; onClose?: () => voi
 
       {/* STUDENT-ONLY-ADD (owner 2026-11-27): an unfinished application is finished in Applications, not on the student page. */}
       {/* MOVE-CLOSES-DRAWERS: a batch change in the drawer closes it with the message */}
+      <EditStudentDialog student={editing} onClose={() => setEditing(null)} onSaved={() => setReload((n) => n + 1)} />
       <StudyBox onMoved={(m) => { if (onClose) { push(m); onClose(); } }} quals={quals} studentId={id} studentName={student.name} agency={student.business.name} agent={student.agent?.name ?? null}
         onOpen={(q) => { pickEnrolment(q); setTab("qualification"); }} onChanged={() => { setStudyKey((k) => k + 1); setReload((n) => n + 1); }} onProfile={() => setTab("profile")} />
       {drafts.length ? <p className="mb-4 flex flex-wrap items-center gap-x-2 gap-y-1 rounded-card border border-amber-200 bg-amber-50 px-4 py-2 text-sm" data-testid="student-draft-applications">

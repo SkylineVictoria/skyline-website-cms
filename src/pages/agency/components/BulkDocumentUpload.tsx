@@ -34,7 +34,8 @@ const UPLOAD_LIST: { id: string; title: string; what: string; icon: string; opti
   { id: "visa", title: "Visa copy", what: "your visa grant notice or VEVO record, if you hold an Australian visa", icon: "ri-file-shield-2-line" },
   { id: "english", title: "English test result", what: "IELTS, TOEFL, PTE or another English test", icon: "ri-translate-2" },
   { id: "academic", title: "Academic documents", what: "degree, Year 12 (12th) or college marksheets and certificates", icon: "ri-graduation-cap-line" },
-  { id: "licence", title: "Australian driving licence", what: "front and back", icon: "ri-roadster-line", optional: true },
+  { id: "licence", title: "Driving licence (Australian or overseas)", what: "front and back; an Australian licence fills the Australian address, an overseas one the home country address", icon: "ri-roadster-line", optional: true },
+  { id: "health", title: "Health insurance (OSHC)", what: "the certificate, if the student already has one; it is used again at induction", icon: "ri-heart-pulse-line", optional: true },
 ];
 
 /** A file chosen in the bulk upload: scanned to find which document it is, then attached to that document automatically. */
@@ -179,7 +180,7 @@ export default function BulkDocumentUpload({ steps, onUpload, onRemove, residenc
           <h2 className="text-lg font-semibold text-foreground-950">Upload your documents</h2>
           <p className="mt-1 text-sm text-foreground-600">Select all your documents together. We read each file and attach it to the right document for you.</p>
           <ul className="mt-3 space-y-2 text-sm text-foreground-800" data-testid="bulk-needed">
-            {(needed ?? UPLOAD_LIST.filter((item) => item.id !== "visa" || known.has("visa"))).map((item) => (
+            {(needed ?? UPLOAD_LIST.filter((item) => known.has(item.id))).map((item) => (
               <li key={item.id} className="flex gap-2">
                 <i className={`${item.icon} mt-0.5 text-primary-600`} aria-hidden="true" />
                 <span><strong className="font-semibold text-foreground-950">{item.title}</strong>{item.optional ? <span className="text-foreground-500"> (optional)</span> : null}: {item.what}</span>
@@ -308,7 +309,7 @@ export default function BulkDocumentUpload({ steps, onUpload, onRemove, residenc
 }
 
 /** The first choice on the documents: all at once, or one at a time (the guided steps). */
-export function DocumentModeChoice({ onBulk, onSteps }: { onBulk: () => void; onSteps: () => void }) {
+export function DocumentModeChoice({ onBulk, onSteps, health }: { onBulk: () => void; onSteps: () => void; health?: boolean }) {
   const card = (title: string, sub: string, icon: string, onClick: () => void, testId: string, recommended = false) => (
     <button type="button" onClick={onClick} data-testid={testId}
       className="flex flex-1 flex-col items-start gap-2 rounded-xl border border-background-300 bg-white p-5 text-left transition-colors hover:border-primary-500 hover:bg-primary-50">
@@ -322,7 +323,7 @@ export function DocumentModeChoice({ onBulk, onSteps }: { onBulk: () => void; on
     <div className="space-y-4" data-testid="document-mode">
       <div>
         <h2 className="text-lg font-semibold text-foreground-950">How would you like to add the documents?</h2>
-        <p className="mt-1 text-sm text-foreground-600">We need the passport, the visa (if any), the English test result and the academic documents; a driving licence is optional.</p>
+        <p className="mt-1 text-sm text-foreground-600">We need the passport, the visa (if any), the English test result and the academic documents. Optional: a driving licence (Australian or overseas){health ? " and the health insurance (OSHC) certificate" : ""}.</p>
       </div>
       <div className="flex flex-col gap-3 sm:flex-row">
         {card("Upload all at once", "Select every file together. We ask only for what is missing, then you check the details on one page and submit.", "ri-stack-line", onBulk, "doc-mode-bulk", true)}

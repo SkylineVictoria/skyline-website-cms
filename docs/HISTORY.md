@@ -6,6 +6,11 @@ repeats of the same entry were kept once. New entries go at the top, under today
 
 ## 2026-12-19
 
+### WIZARD-UPLOAD-CHOICE (frontend only, owner: "Do the upload choice page in the enrolment form also I don't see new upload docs things")
+- A new application's documents open on the choice page again ("Upload all at once" / "One document at a time"); a draft reopens in the way it was saved (docMode kept, no longer forced to all at once). One at a time shows "Upload all at once instead". Replaces BULK-ONLY (2026-12-18).
+- The Upload all list now comes from the wizard's own document steps: "Driving licence (Australian or overseas)" (optional) and "Health insurance (OSHC)" (optional, international students only) are listed; the choice page names them too.
+- No migration, no Edge Function. rules-register: none (layout only: which screen opens first; no rule or value changes).
+
 ### WIZARD-OPTIONAL-DOCS (2026-12-19, owner: "In enrollment form can't we ask for medical insurance form and international license if student has and store that scan copies also so at time of induction we don't need to ask again ... make health insurance and dl international optional for now")
 - Enrolment form documents (bulk and one at a time): new optional step Health insurance (OSHC) (category Health Insurance, international students only); the reader (already supported) fills oshc_provider / oshc_policy_number / oshc_expiry and Study details starts on "Already Have". The bulk scanner's "Health Insurance" answer is routed to that step (frontend mapping, document-classify unchanged).
 - The licence step is now "Driving licence (Australian or overseas)", several files: an overseas licence is kept (it was deleted before). Its address (read into ov_ fields by the existing reader, which may not write ov_ values to the form: document_may_fill) fills a new optional Home country address block on the Address screen (home_* values; typed when there is no licence). Kept apart from the ov_ fields so AVETMISS still reports the Australian address (register entry).

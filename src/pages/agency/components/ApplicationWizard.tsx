@@ -413,7 +413,7 @@ export default function ApplicationWizard({ applicationId, agencyName, onFinish,
           const recordName = [pick("first_name").trim(), pick("last_name").trim()].filter(Boolean).join(" ");
           setStudentFullName((pick("first_name").trim() && pick("last_name").trim() ? recordName : String(application.studentName ?? "")).trim().replace(/\s+/g, " "));
           const savedMode = (application.data.wizard as { docMode?: string } | undefined)?.docMode;
-          if (savedMode === "bulk" || savedMode === "steps") setDocMode("bulk");
+          if (savedMode === "bulk" || savedMode === "steps") setDocMode(savedMode);
           const saved = (application.data.wizard ?? {}) as { activeStep?: string; furthestStep?: string; completedSteps?: string[]; courseChoice?: string; intakeChoice?: string; intakeLabel?: string; intakeJoin?: string; englishChoice?: string; studyChoice?: AusStudyAnswer; cambridgeChoice?: AusStudyAnswer };
           const last = ALL_STEPS.findIndex((item) => item.id === saved.activeStep);
           completedSteps.current = new Set(Array.isArray(saved.completedSteps) ? saved.completedSteps : []);
@@ -813,10 +813,10 @@ export default function ApplicationWizard({ applicationId, agencyName, onFinish,
    */
   const [savingResidency, setSavingResidency] = useState(false);
   /* BULK-DOCUMENTS (owner 2026-11-28): all documents at once, or one at a time (the guided steps). The same wizard for every role. */
-  // BULK-ONLY (owner 2026-12-18: "only allow multiple document with upload all document page directly"): the documents open on Upload all
-  // documents, with no choice screen; a draft saved one by one reopens on it too. "See the other ways" for English still opens its step.
-  // rule-policy: technical bulk-only 2026-12-18 owner (BULK-ONLY): the documents step is Upload all documents; layout only, no configurable value.
-  const [docMode, setDocMode] = useState<"" | "bulk" | "steps">("bulk");
+  // WIZARD-UPLOAD-CHOICE (owner 2026-12-19: "open page which show one doc at time or all together so in case user want one at time"):
+  // a new application opens on the choice (all at once or one at a time); a draft reopens in the way it was saved. Replaces BULK-ONLY (2026-12-18).
+  // rule-policy: technical wizard-upload-choice 2026-12-19 owner (WIZARD-UPLOAD-CHOICE): the documents step opens on the choice screen; layout only, no configurable value.
+  const [docMode, setDocMode] = useState<"" | "bulk" | "steps">("");
   const inRecordDrawer = useContext(DrawerContext) !== null;
   const [studentFullName, setStudentFullName] = useState("");
   const chooseMode = (mode: "bulk" | "steps", at?: string) => {
@@ -1597,7 +1597,7 @@ export default function ApplicationWizard({ applicationId, agencyName, onFinish,
         </div>
       );
     }
-    if (chooseView) return <DocumentModeChoice onBulk={() => chooseMode("bulk")} onSteps={() => chooseMode("steps")} />;
+    if (chooseView) return <DocumentModeChoice onBulk={() => chooseMode("bulk")} onSteps={() => chooseMode("steps")} health={WIZARD_STEPS.some((item) => item.id === "health" && !skipStep(item))} />;
     if (bulkView) {
       return (
         <>
@@ -1783,6 +1783,13 @@ export default function ApplicationWizard({ applicationId, agencyName, onFinish,
           </button>
         ) : ready && !submittedRef ? (
           <div className="flex flex-col-reverse gap-2 sm:flex-row sm:items-center">
+            {/* // WIZARD-UPLOAD-CHOICE: one document at a time can switch back to all at once. */}
+            {onDocStep && docMode === "steps" && step < DOC_STEPS && !sentToStudent ? (
+              <button type="button" onClick={() => chooseMode("bulk")} data-testid="doc-mode-switch-bulk"
+                className="inline-flex cursor-pointer items-center justify-center whitespace-nowrap px-2 py-2.5 text-sm font-semibold text-primary-700 hover:underline">
+                <i className="ri-stack-line mr-1" aria-hidden="true" /> Upload all at once instead
+              </button>
+            ) : null}
             {onDocStep && !hasFile && !blockedByPassport && !stepRequired(current) ? (
               <button
                 type="button"

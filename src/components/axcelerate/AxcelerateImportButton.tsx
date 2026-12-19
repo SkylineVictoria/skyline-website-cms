@@ -2,7 +2,7 @@ import { useState } from 'react';
 import { Link } from 'react-router-dom';
 import { Button, Modal } from '@/pages/admin/components/ui';
 import { ImportAfterRun } from '@/components/axcelerate/AxcelerateRecordImport';
-import { ALL_ENTITIES, countsText, ENTITY_LABEL, runAxcelerateImport, useImportAllowed, type ImportEntity, type ImportRun } from '@/lib/axcelerateImport';
+import { ALL_ENTITIES, countsText, ENTITY_LABEL, runAxcelerateImport, useImportAllowed, type ImportEntity, type ImportRun, useImportLock } from '@/lib/axcelerateImport';
 
 const WHAT: Record<string, string> = {
   locations: 'aXcelerate’s delivery locations as campuses (an incomplete one is created switched off until its address is complete)',
@@ -22,6 +22,7 @@ const WHAT: Record<string, string> = {
 export default function AxcelerateImportButton({ entities, mode = 'page', label, onDone, variant = 'outline', size = 'md' }: {
   entities: ImportEntity[]; mode?: 'page' | 'everything'; label?: string; onDone?: () => void; variant?: 'outline' | 'primary'; size?: 'sm' | 'md';
 }) {
+  const lock = useImportLock();
   const allowed = useImportAllowed();
   const [open, setOpen] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -43,9 +44,12 @@ export default function AxcelerateImportButton({ entities, mode = 'page', label,
     <Modal closable={!busy} open={open} title={mode === 'everything' ? 'Import everything from aXcelerate' : 'Import from aXcelerate'} keepOpen={busy} onClose={() => { if (!busy) setOpen(false); }}
       footer={<>
         <Button variant="outline" disabled={busy} onClick={() => setOpen(false)}>{run && !busy ? 'Close' : 'Cancel'}</Button>
-        {!run || run.status !== 'done' ? <Button disabled={busy} onClick={() => void start()} data-testid="axcelerate-import-start">{busy ? 'Importing…' : 'Start import'}</Button> : null}
+        {/* // rule-policy: technical axcelerate-import-lock 2026-12-19 owner (AXCELERATE-IMPORT-LOCK): other imports wait while one runs; no configurable value. */}
+        {!run || run.status !== 'done' ? <Button disabled={busy || !!lock} onClick={() => void start()} data-testid="axcelerate-import-start">{busy ? 'Importing…' : 'Start import'}</Button> : null}
       </>}>
       <div className="space-y-3 text-sm" data-testid="axcelerate-import-dialog">
+        {/* // rule-policy: technical axcelerate-import-lock 2026-12-19 owner (AXCELERATE-IMPORT-LOCK): other imports wait while one runs; no configurable value. */}
+        {lock && !busy ? <p role="status" className="rounded border border-background-300 bg-background-100 p-2 text-sm">{lock}</p> : null}
         <p>Skyline reads from aXcelerate and creates or updates, in this order (what a record needs comes first):</p>
         <ul className="list-disc space-y-1 pl-5">{list.map((e) => <li key={e}><strong>{ENTITY_LABEL[e]}:</strong> {WHAT[e]}.</li>)}</ul>
         <p className="text-foreground-600">Nothing is sent to aXcelerate. Records an admin changed in Skyline are kept (differences go to Conflicts); records deleted in Skyline are not brought back.</p>

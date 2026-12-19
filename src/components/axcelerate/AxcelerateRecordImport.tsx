@@ -4,8 +4,7 @@ import { Button, Modal } from '@/pages/admin/components/ui';
 import { supabase } from '@/pages/admin/lib/supabase';
 import {
   countsText, ENTITY_LABEL, runAxcelerateImport, searchAxcelerateAgents, searchAxcelerateCourses, searchAxcelerateStudents, STUDENT_OUTCOME,
-  useImportAllowed, type ImportEntity, type ImportRun, type StudentResult,
-} from '@/lib/axcelerateImport';
+  useImportAllowed, type ImportEntity, type ImportRun, type StudentResult, useImportLock } from '@/lib/axcelerateImport';
 import { CourseOutcomes } from '@/components/axcelerate/AxcelerateCourseOutcomes';
 import { useFinishCourses } from '@/lib/axcelerateCourseSetup';
 
@@ -165,6 +164,7 @@ export function RunSummary({ run }: { run: ImportRun }) {
 export default function AxcelerateRecordImport({ kind, label, onDone, startOpen, onClose }: { kind: RecordKind; label?: string; onDone?: () => void; startOpen?: boolean; onClose?: () => void }) {
   const cfg = KINDS[kind];
   const allowed = useImportAllowed();
+  const importLock = useImportLock();
   const [open, setOpenState] = useState(!!startOpen);
   const setOpen = (v: boolean) => { setOpenState(v); if (!v) onClose?.(); };
   // AXCELERATE-STUDENT-TABLE (owner 2026-12-06: "only 5 at a time"): students (and agents, who come with their students) are never imported all at once
@@ -222,7 +222,8 @@ export default function AxcelerateRecordImport({ kind, label, onDone, startOpen,
       footer={<>
         {cfg.one && !fiveOnly && step !== 'choose' && <Button variant="outline" disabled={working} onClick={reset}>Back</Button>}
         <Button variant="outline" disabled={working} onClick={() => setOpen(false)}>Close</Button>
-        {step === 'all' && allRun?.status !== 'done' && <Button disabled={working} onClick={() => void importAll()} data-testid="axcelerate-import-all-start">
+        {/* // rule-policy: technical axcelerate-import-lock 2026-12-19 owner (AXCELERATE-IMPORT-LOCK): other imports wait while one runs; no configurable value. */}
+        {step === 'all' && allRun?.status !== 'done' && <Button disabled={working || !!importLock} onClick={() => void importAll()} data-testid="axcelerate-import-all-start">
           {busy === 'all' ? 'Importing…' : cfg.all.button}</Button>}
       </>}>
       <div className="space-y-4" data-testid={`axcelerate-import-${kind}-dialog`}>
@@ -256,7 +257,7 @@ export default function AxcelerateRecordImport({ kind, label, onDone, startOpen,
                   <p className="text-foreground-600">{h.detail}</p>
                   {h.linkedTo && !runs[h.id] && <p className="text-xs text-foreground-500">Already in Skyline: <Link className="text-primary-700 hover:underline" to={`/admin/students/${h.linkedTo}`}>open the student</Link>. Importing again updates them.</p>}
                 </div>
-                <Button size="sm" disabled={working} onClick={() => void importOne(h.id)} data-testid="axcelerate-import-one">{busy === h.id ? 'Importing…' : cfg.one!.button}</Button>
+                <Button size="sm" disabled={working || !!importLock} onClick={() => void importOne(h.id)} data-testid="axcelerate-import-one">{busy === h.id ? 'Importing…' : cfg.one!.button}</Button>
               </div>
               {runs[h.id] && (kind === 'students' && runs[h.id].cursor?.results?.[0] ? <><StudentOutcome r={runs[h.id].cursor.results![0]} /><ImportAfterRun run={runs[h.id]} /></>
                 : kind === 'agents' && runs[h.id].cursor?.agentResult ? <p className="rounded border border-green-300 p-3" role="status">

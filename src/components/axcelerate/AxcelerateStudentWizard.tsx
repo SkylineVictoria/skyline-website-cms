@@ -5,7 +5,7 @@ import { CourseOutcomes } from '@/components/axcelerate/AxcelerateCourseOutcomes
 import { ghostBtn, primaryBtn } from '@/pages/admin/lms/resources/kit';
 import { useFinishCourses } from '@/lib/axcelerateCourseSetup';
 import { CHECK_STEPS, FIX_STEP, problemsByStep, stepsOf, type CheckStep } from '@/lib/axcelerateCheckSteps';
-import { runAxcelerateImport, STUDENT_OUTCOME, type ImportRun, type PrecheckProblem, type RosterEntry, type StudentResult } from '@/lib/axcelerateImport';
+import { runAxcelerateImport, STUDENT_OUTCOME, type ImportRun, type PrecheckProblem, type RosterEntry, type StudentResult, useImportLock } from '@/lib/axcelerateImport';
 
 /**
  * AXCELERATE-STUDENT-WIZARD (owner 2026-12-10: "inside student import create wizard to check one step at time and either import or fix so
@@ -49,6 +49,7 @@ export default function AxcelerateStudentWizard({ students, initial, onClose, on
   const [left, setLeft] = useState<string[]>([]);
   const [picked, setPicked] = useState<string[]>(students.map((s) => s.id));
   const [busy, setBusy] = useState('');
+  const importLock = useImportLock();
   const [error, setError] = useState('');
   const awaiting = useRef(false);
   const finish = useFinishCourses();
@@ -208,12 +209,13 @@ export default function AxcelerateStudentWizard({ students, initial, onClose, on
     <div className="sticky bottom-0 -mx-5 mt-4 flex flex-wrap items-center justify-between gap-3 border-t border-background-200 bg-white/95 px-5 py-3 backdrop-blur">
       <button type="button" className={ghostBtn} disabled={!!busy || !at} onClick={() => setAt((a) => Math.max(0, (a ?? 0) - 1))}><i className="ri-arrow-left-line" aria-hidden="true" />Back</button>
       <div className="flex flex-wrap gap-2">
-        <button type="button" className={ghostBtn} disabled={!!busy || !active.length} onClick={() => void check(active.map((s) => s.id))} data-testid="wizard-check"><i className="ri-search-eye-line" aria-hidden="true" />Check again</button>
+        <button type="button" className={ghostBtn} disabled={!!busy || !!importLock || !active.length} onClick={() => void check(active.map((s) => s.id))} data-testid="wizard-check"><i className="ri-search-eye-line" aria-hidden="true" />Check again</button>
         {at !== null && at < IMPORT_AT
           ? <button type="button" className={`${primaryBtn} disabled:cursor-not-allowed`} disabled={!!busy || !ok.length} onClick={next} data-testid="wizard-next"
             title={!ok.length ? 'Fix this step first (or check again)' : undefined}>
             {!ok.length ? `Fix ${one ? 'this step' : 'a student'} to go on` : bad.length ? `Next with ${ok.length} green · ${bad.length} for later` : `Next: ${at + 1 < IMPORT_AT ? CHECK_STEPS[at + 1].title : 'Review and import'}`}<i className="ri-arrow-right-line" aria-hidden="true" /></button>
-          : at === IMPORT_AT ? <button type="button" className={`${primaryBtn} disabled:cursor-not-allowed`} disabled={!!busy || !picked.some((id) => ready.some((s) => s.id === id))} onClick={() => void importNow()} data-testid="wizard-import-run">
+          // rule-policy: technical axcelerate-import-lock 2026-12-19 owner (AXCELERATE-IMPORT-LOCK): other imports wait while one runs; no configurable value.
+          : at === IMPORT_AT ? <button type="button" className={`${primaryBtn} disabled:cursor-not-allowed`} disabled={!!busy || !!importLock || !picked.some((id) => ready.some((s) => s.id === id))} onClick={() => void importNow()} data-testid="wizard-import-run">
             <i className="ri-download-cloud-2-line" aria-hidden="true" />Import {picked.filter((id) => ready.some((s) => s.id === id)).length} student{picked.filter((id) => ready.some((s) => s.id === id)).length === 1 ? '' : 's'}</button> : null}
       </div>
     </div>

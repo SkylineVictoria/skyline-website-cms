@@ -58,7 +58,9 @@ const money = (cents: number) => (cents / 100).toLocaleString('en-AU', { style: 
 const OUTCOME_LABEL: Record<string, string> = { '20': 'Competent', '30': 'Not yet competent', '40': 'Withdrawn', '41': 'Incomplete', '51': 'RPL granted', '52': 'RPL not granted', '60': 'Credit transfer', '61': 'Superseded', '70': 'Continuing', '85': 'Not yet started' };
 const UNIT_ACTION: Record<string, string> = { created: 'imported', updated: 'updated', unchanged: 'up to date', kept: 'kept from Skyline', open: 'no result yet', error: 'not imported',
   // rule-policy: technical import-stops-on-missing-units 2026-12-05 owner (IMPORT-STOPS-ON-MISSING-UNITS): a unit missing from the Skyline course stops the import of the Qualification's results; wording only, no configurable value.
-  stopped: 'missing in Skyline: import stopped' };
+  stopped: 'missing in Skyline: import stopped',
+  // rule-policy: technical axcelerate-units-place 2026-12-19 owner (AXCELERATE-UNITS-PLACE): a unit not in the Skyline course is kept aside for a decision; wording only.
+  outside: 'not in the course in Skyline: kept under Units outside the course' };
 
 /** One student's outcome: the owner's wording, the agent, the Qualifications (with unit results), and what needs attention. */
 export function StudentOutcome({ r }: { r: StudentResult }) {

@@ -6,6 +6,13 @@ repeats of the same entry were kept once. New entries go at the top, under today
 
 ## 2026-12-19
 
+### AXCELERATE-UNITS-PLACE (migration 20261219020000, owner: "fix unit matching and continuing status, place student in batch" / "We will have same units for all")
+- Unit matching: a unit from aXcelerate that is not in the Skyline course no longer stops all unit results (IMPORT-STOPS-ON-MISSING-UNITS removed): it is kept in Units outside the course for a decision (credit transfer / ignore), the other units import, the precheck warns instead of blocking. Each course keeps one unit list for every student.
+- aXcelerate 70 (Continuing) imports as In progress (student_unit_sync, course_completion_units); Skyline's own 70 stays Not yet competent. Codes are stored as received (AVETMISS unchanged).
+- Placement: an imported Tentative / In Progress student is no longer put in the aXcelerate class batch; new axcelerate_place_student places them like Place student (first start offered, PreReq batch while PreReq units are to do; batch_admin allows it under the flag axcelerate.import_place). A failure leaves the import done and the student under Needs attention with the reason.
+- Probe (hosted, rolled back): AUR30620 test student: 28 units imported, 8 outside, 5 Continuing = In progress, placed in P1 (PreReq) + R1 (Regular) from 25 Jan 2027, all deferred checks pass, re-import unchanged, precheck ready. Lab replay / SQL suites NOT RUN (no Docker here).
+- rules-register: AXCELERATE-UNITS-PLACE (3 new fixedRules.ts entries). NOT applied to hosted: waits for the owner's release approval. No Edge Function change.
+
 ### PHONE-APP-ICON (frontend only, owner: "Add skyline logo for app")
 - The app icons (public/icon-192.png, icon-512.png, icon-maskable-512.png, apple-touch-icon.png) are the Skyline crest from the slit.edu.au site icon (cropped-site.png, 512 px) on white, replacing the placeholder orange "S"; the maskable one has the crest inside the safe zone.
 - An installed app picks up the new icon when Chrome next checks the manifest (can take a day); removing and installing again shows it at once.

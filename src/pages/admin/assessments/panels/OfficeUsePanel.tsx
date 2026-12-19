@@ -30,10 +30,10 @@ export default function OfficeUsePanel({ initialId }: { initialId?: string | nul
     <div className="space-y-3" data-testid="office-use-panel">
       {/* // rule-policy: technical asm-office-use ASM-OFFICE-USE (owner 2026-12-01): explains the office-use step; no value of its own. */}
       <p className="text-sm text-foreground-700">A trainer's final result (Competent, or Not Yet Competent on the last attempt) counts only after office use: check the attempt and marking dates, initial, sign and date it. Until then the unit is not finished and nothing is reported to NCVER.</p>
-      <div className="grid gap-2 sm:grid-cols-6" data-testid="office-use-filters">
+      <div className="grid grid-cols-2 gap-2 sm:grid-cols-6" data-testid="office-use-filters">
         {/* // rule-policy: technical asm-office-use ASM-OFFICE-USE / VIEW-AS-GUARD (owner 2026-12-01): office use and the Switch view guard; no value of its own. */}
-        <Field label="Status"><Select value={filters.status ?? "awaiting"} onChange={(e) => set("status", e.target.value)} data-testid="office-use-status"><option value="awaiting">Awaiting office use{data ? ` (${data.awaiting})` : ""}</option><option value="done">Done</option><option value="superseded">Replaced by a later result</option></Select></Field>
-        <Field label="Student"><TextInput value={filters.q ?? ""} onChange={(e) => set("q", e.target.value)} placeholder="Name or email" data-testid="office-use-q" /></Field>
+        <div className="max-sm:col-span-2"><Field label="Status"><Select value={filters.status ?? "awaiting"} onChange={(e) => set("status", e.target.value)} data-testid="office-use-status"><option value="awaiting">Awaiting office use{data ? ` (${data.awaiting})` : ""}</option><option value="done">Done</option><option value="superseded">Replaced by a later result</option></Select></Field></div>
+        <div className="max-sm:col-span-2"><Field label="Student"><TextInput value={filters.q ?? ""} onChange={(e) => set("q", e.target.value)} placeholder="Name or email" data-testid="office-use-q" /></Field></div>
         <Field label="Unit code or id"><TextInput value={filters.unitId ?? ""} onChange={(e) => set("unitId", e.target.value)} placeholder="unit id" /></Field>
         <Field label="Trainer"><TextInput value={filters.trainer ?? ""} onChange={(e) => set("trainer", e.target.value)} placeholder="Name" /></Field>
         <Field label="From"><TextInput type="date" value={filters.from ?? ""} onChange={(e) => set("from", e.target.value)} /></Field>
@@ -42,19 +42,20 @@ export default function OfficeUsePanel({ initialId }: { initialId?: string | nul
       {error ? <p role="alert" className="text-sm text-primary-700">{error}</p> : null}
       {/* // rule-policy: technical asm-office-use ASM-OFFICE-USE / VIEW-AS-GUARD (owner 2026-12-01): office use and the Switch view guard; no value of its own. */}
       {data === null ? (error ? null : <LoadingState variant="table" columns={5} label="Loading office use" />) : data.rows.length === 0 ? <EmptyState title={filters.status === "awaiting" ? "Nothing waits for office use" : "No results"} description="Change the filters to see more." /> : (
-        <div className="overflow-x-auto rounded-xl border border-background-200 bg-white"><table className="w-full min-w-[760px] text-left text-sm" data-testid="office-use-table">
-          <thead className="bg-background-100 text-xs uppercase text-foreground-600"><tr><th className="p-2">Student</th><th className="p-2">Unit</th><th className="p-2">Result</th><th className="p-2">Trainer</th><th className="p-2">Signed off</th><th className="p-2">Office use</th><th className="p-2" /></tr></thead>
-          <tbody>{data.rows.map((r) => (
-            <tr key={r.id} className="border-t border-background-100 align-top" data-testid="office-use-row">
-              <td className="p-2"><b>{r.student?.name}</b><div className="text-xs text-foreground-500">{r.student?.email}{r.intake ? ` · ${r.intake}` : ""}</div></td>
-              <td className="p-2"><b>{r.unit?.code}</b><div className="text-xs text-foreground-500">{r.assessment?.title}</div></td>
-              <td className="p-2"><Badge tone={r.outcome === "C" ? "success" : "warn"}>{r.outcome === "C" ? "Competent" : "Not Yet Competent"}</Badge></td>
-              <td className="p-2">{r.trainer ?? "—"}</td>
-              <td className="p-2 tabular-nums">{dayText(r.signedAt)}</td>
+        // PHONE-APP (2026-12-19): on a phone each row is a card (no sideways scroll); the same table on a wider screen
+        <div className="overflow-x-auto rounded-xl border border-background-200 bg-white"><table className="w-full text-left text-sm max-sm:block sm:min-w-[760px]" data-testid="office-use-table">
+          <thead className="bg-background-100 text-xs uppercase text-foreground-600 max-sm:hidden"><tr><th className="p-2">Student</th><th className="p-2">Unit</th><th className="p-2">Result</th><th className="p-2">Trainer</th><th className="p-2">Signed off</th><th className="p-2">Office use</th><th className="p-2" /></tr></thead>
+          <tbody className="max-sm:block">{data.rows.map((r) => (
+            <tr key={r.id} className="border-t border-background-100 align-top max-sm:flex max-sm:flex-wrap max-sm:items-center max-sm:gap-x-3 max-sm:gap-y-1.5 max-sm:p-3 max-sm:first:border-t-0" data-testid="office-use-row">
+              <td className="p-2 max-sm:basis-full max-sm:p-0"><b>{r.student?.name}</b><div className="text-xs text-foreground-500">{r.student?.email}{r.intake ? ` · ${r.intake}` : ""}</div></td>
+              <td className="p-2 max-sm:basis-full max-sm:p-0"><b>{r.unit?.code}</b><div className="text-xs text-foreground-500">{r.assessment?.title}</div></td>
+              <td className="p-2 max-sm:p-0"><Badge tone={r.outcome === "C" ? "success" : "warn"}>{r.outcome === "C" ? "Competent" : "Not Yet Competent"}</Badge></td>
+              <td className="p-2 max-sm:p-0 max-sm:text-xs"><span className="text-foreground-500 sm:hidden">Trainer </span>{r.trainer ?? "—"}</td>
+              <td className="p-2 tabular-nums max-sm:p-0 max-sm:text-xs"><span className="text-foreground-500 sm:hidden">Signed off </span>{dayText(r.signedAt)}</td>
               {/* // rule-policy: technical asm-office-use ASM-OFFICE-USE / VIEW-AS-GUARD (owner 2026-12-01): office use and the Switch view guard; no value of its own. */}
-              <td className="p-2 text-xs">{r.status === "done" ? doneLabel(r) : r.status === "awaiting" ? <span className="font-semibold text-amber-800">{awaitingLabel(r)}</span> : "Replaced"}</td>
+              <td className="p-2 text-xs max-sm:basis-full max-sm:p-0">{r.status === "done" ? doneLabel(r) : r.status === "awaiting" ? <span className="font-semibold text-amber-800">{awaitingLabel(r)}</span> : "Replaced"}</td>
               {/* // rule-policy: technical asm-office-use ASM-OFFICE-USE / VIEW-AS-GUARD (owner 2026-12-01): office use and the Switch view guard; no value of its own. */}
-              <td className="p-2 text-right">{r.status !== "superseded" ? <Button size="sm" variant={r.status === "awaiting" ? "primary" : "outline"} onClick={() => setOpen(r.id)} data-testid="office-use-open">{r.status === "awaiting" ? "Office use" : "View / correct"}</Button> : null}</td>
+              <td className="p-2 text-right max-sm:basis-full max-sm:p-0 max-sm:text-left">{r.status !== "superseded" ? <Button size="sm" variant={r.status === "awaiting" ? "primary" : "outline"} onClick={() => setOpen(r.id)} data-testid="office-use-open">{r.status === "awaiting" ? "Office use" : "View / correct"}</Button> : null}</td>
             </tr>))}</tbody>
         </table></div>
       )}
@@ -146,15 +147,15 @@ export function OfficeUseDialog({ id, onClose, onDone }: { id: string; onClose: 
       footer={<><Button variant="outline" onClick={onClose}>Cancel</Button><Button data-testid="office-use-submit" disabled={!ready || busy} onClick={() => void save()}>{busy ? "Saving…" : awaiting ? "Confirm office use" : "Save corrected dates"}</Button></>}>
       <div className="space-y-3 text-sm" data-testid="office-use-dialog">
         <p className="text-foreground-700">{d.assessment?.title} · {d.outcome === "C" ? "Competent" : "Not Yet Competent"} signed off by {d.trainer ?? "the trainer"} on {dayText(d.signedAt)}.{!awaiting ? ` ${doneLabel(d)}.` : ""}</p>
-        <div className="overflow-x-auto rounded-lg border border-background-200"><table className="w-full text-left text-sm" data-testid="office-use-attempts">
-          <thead className="bg-background-50 text-xs text-foreground-600"><tr><th className="p-2">Attempt</th><th className="p-2">Result</th><th className="p-2">Attempt date</th><th className="p-2">Marking date</th></tr></thead>
-          <tbody>{d.attempts.map((t) => (
-            <tr key={t.id} className="border-t border-background-100 align-top">
-              <td className="p-2">{t.attemptNo}<div className="text-[11px] text-foreground-500">submitted {dayText(t.submittedAt)}</div></td>
+        <div className="overflow-x-auto rounded-lg border border-background-200"><table className="w-full text-left text-sm max-sm:block" data-testid="office-use-attempts">
+          <thead className="bg-background-50 text-xs text-foreground-600 max-sm:hidden"><tr><th className="p-2">Attempt</th><th className="p-2">Result</th><th className="p-2">Attempt date</th><th className="p-2">Marking date</th></tr></thead>
+          <tbody className="max-sm:block">{d.attempts.map((t) => (
+            <tr key={t.id} className="border-t border-background-100 align-top max-sm:grid max-sm:grid-cols-2 max-sm:gap-x-2 max-sm:p-1 max-sm:first:border-t-0">
+              <td className="p-2"><span className="sm:hidden">Attempt </span>{t.attemptNo}<div className="text-[11px] text-foreground-500">submitted {dayText(t.submittedAt)}</div></td>
               <td className="p-2">{t.outcome === "S" ? "Satisfactory" : t.outcome === "NYS" ? "Not yet satisfactory" : t.state}{t.markedBy ? <div className="text-[11px] text-foreground-500">by {t.markedBy}</div> : null}</td>
               {/* ASM-ATTEMPT-DATE-RULES (owner 2026-12-03): the attempt and marking dates are editable at office use and later, each change with its reason */}
-              <td className="p-2"><TextInput type="date" value={dates[t.id]?.attemptOn ?? ""} onChange={(e) => set(t.id, "attemptOn", e.target.value)} data-testid="office-attempt-on" /></td>
-              <td className="p-2"><TextInput type="date" value={dates[t.id]?.markedOn ?? ""} max={today()} onChange={(e) => set(t.id, "markedOn", e.target.value)} data-testid="office-marked-on" />
+              <td className="p-2 max-sm:col-span-2 max-sm:pt-0"><span className="mb-1 block text-xs font-medium text-foreground-600 sm:hidden">Attempt date</span><TextInput type="date" value={dates[t.id]?.attemptOn ?? ""} onChange={(e) => set(t.id, "attemptOn", e.target.value)} data-testid="office-attempt-on" /></td>
+              <td className="p-2 max-sm:col-span-2 max-sm:pt-0"><span className="mb-1 block text-xs font-medium text-foreground-600 sm:hidden">Marking date</span><TextInput type="date" value={dates[t.id]?.markedOn ?? ""} max={today()} onChange={(e) => set(t.id, "markedOn", e.target.value)} data-testid="office-marked-on" />
                 {changed.some((c) => c.id === t.id) ? <TextInput className="mt-1" value={dates[t.id]?.reason ?? ""} placeholder={`Why attempt ${t.attemptNo}'s dates change`} onChange={(e) => set(t.id, "reason", e.target.value)} data-testid="office-date-reason" /> : null}
                 {t.changes.length ? <ul className="mt-1 space-y-0.5 text-[11px] text-foreground-500">{t.changes.map((c, i) => <li key={i}>{c.field === "attempt_on" ? "Attempt" : "Marking"} {dayText(c.old)} → {dayText(c.new)} · {c.by ?? ""} {c.kind === "correction" ? `(correction: ${c.reason ?? ""})` : `(office use${c.reason ? `: ${c.reason}` : ""})`}</li>)}</ul> : null}</td>
             </tr>))}</tbody>

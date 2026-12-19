@@ -6,6 +6,11 @@ repeats of the same entry were kept once. New entries go at the top, under today
 
 ## 2026-12-19
 
+### PHONE-APP-OFFICE-USE (frontend only, owner: "Now do office use screens for phone")
+- Office use (Assessments › Office use) fits a phone: each waiting result is a card with its Office use / View / correct button in view (the table stays on wider screens); in the office-use form each attempt is a card with its attempt and marking dates full width (the marking date and its reason box were cut off); filters two to a row. Desktop unchanged.
+- Checked at iPhone 13 and Pixel 7 with sample office-use rows (waiting, done, three attempts with a date correction, missing unit dates and location): no sideways scroll, nothing cut off.
+- rules-register: PHONE-APP (the existing fixedRules.ts entry). No migration, no Edge Function.
+
 ### PHONE-APP-MARKING (frontend only, owner: "Now do marking screens for phone")
 - The trainer's marking screen fits a phone: the header's view switch, Open stamped PDF and the save status wrap instead of running off the screen; the marking checklist Yes / No buttons are thumb-sized on a phone. Desktop unchanged.
 - Checked at iPhone 13 and Pixel 7 with a made-up 4-page workbook served to the screen (questions view, workbook pages, after a mark, fully marked with sign-off): no sideways scroll. Not checked with a real workbook (not on this machine).

@@ -6,6 +6,11 @@ repeats of the same entry were kept once. New entries go at the top, under today
 
 ## 2026-12-19
 
+### PHONE-APP-MARKING (frontend only, owner: "Now do marking screens for phone")
+- The trainer's marking screen fits a phone: the header's view switch, Open stamped PDF and the save status wrap instead of running off the screen; the marking checklist Yes / No buttons are thumb-sized on a phone. Desktop unchanged.
+- Checked at iPhone 13 and Pixel 7 with a made-up 4-page workbook served to the screen (questions view, workbook pages, after a mark, fully marked with sign-off): no sideways scroll. Not checked with a real workbook (not on this machine).
+- rules-register: PHONE-APP (the existing fixedRules.ts entry). No migration, no Edge Function.
+
 ### PHONE-APP-CMS-SCREENS (frontend only, owner: "Let's finish remaining screens in app")
 - All 79 Admin CMS screens checked on an iPhone 13 size in the lab (sideways overflow and cut-off content). Fixed: the hidden <select> of the shared dropdown (SearchableSelect) is pinned to its container's left edge: placed after its trigger inside a scrolling table it escaped the table and made the whole page scroll sideways (Xero export); the Logi button measures the screen's own width (window.innerWidth grew with such a page and put it off screen); Communication › Message templates cards, Website settings hero image rows and the Employees status tabs no longer cut off on a phone. From sm up unchanged.
 - rules-register: PHONE-APP (the existing fixedRules.ts entry). No migration, no Edge Function.

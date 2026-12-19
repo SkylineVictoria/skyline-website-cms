@@ -191,7 +191,8 @@ export default function PdfMarking({ attemptId, initial }: { attemptId: string; 
         <p className="truncate text-xs text-foreground-500">{cur.snapshot?.record.unitCode} {cur.snapshot?.record.unitName} · snapshot {cur.snapshot?.hash.slice(0, 12)}…</p>
         {earlier.length ? <p className="text-xs text-foreground-600" data-testid="earlier-attempts">Earlier attempts (their own answers, marks and checklists): {earlier.map((a) => <Link key={a.id} to={`/staff/assessments/attempts/${a.id}`} className="mr-2 font-semibold text-primary-700 underline">Attempt {a.attemptNo}</Link>)}</p> : null}</div>
       <UnsavedGuard when={editable && autosave.pending} message="Your latest marks are not saved yet. Stay to let them save." />
-      <div className="flex items-center gap-3"><span className={`text-sm font-semibold ${saveTone(autosave.status)}`} role="status" data-testid="marking-saved">{autosave.status.state === "idle" ? "" : saveLabel(autosave.status, "")}</span>
+      {/* // rule-policy: technical phone-app 2026-12-19 owner (PHONE-APP): the view switch and buttons wrap on a phone; layout only, no configurable value. */}
+      <div className="flex max-w-full flex-wrap items-center gap-2 sm:gap-3"><span className={`text-sm font-semibold empty:hidden max-sm:order-last max-sm:basis-full ${saveTone(autosave.status)}`} role="status" data-testid="marking-saved">{autosave.status.state === "idle" ? "" : saveLabel(autosave.status, "")}</span>
         <div className="inline-flex rounded-xl bg-background-100 p-1 ring-1 ring-inset ring-foreground-950/[0.06]" role="tablist" aria-label="View" data-testid="marking-view">
           {(["questions", "pages"] as const).map((v) => <button key={v} type="button" role="tab" aria-selected={view === v} onClick={() => setView(v)} data-testid={`marking-view-${v}`}
             className={`min-h-[36px] cursor-pointer whitespace-nowrap rounded-lg px-3 text-sm font-semibold transition-[background-color,color,box-shadow] ${FOCUS} ${view === v ? "bg-white text-foreground-950 shadow-[0_1px_3px_rgba(16,24,40,0.12)]" : "text-foreground-600 hover:text-foreground-900"}`}>{v === "questions" ? "Questions" : "Workbook pages"}</button>)}
@@ -366,7 +367,7 @@ function ChecklistCard({ rows, choice, prev, onConfirmAll, editable, flash, onCh
         const answer = yes ? "yes" : no ? "no" : "none";
         // rule-policy: technical asm-marking-consistency ASM-MARKING-CONSISTENCY (owner 2026-11-30, decisions A-B): checklist row roles and the overall result follow the marks; no configurable value.
         const rowClass = `py-1.5 transition-colors ${flash === r.group ? "-mx-1.5 rounded-lg bg-amber-100 px-1.5" : ""}`;
-        const pill = "min-w-[3.5rem] rounded-md border px-2 py-0.5 text-xs font-semibold disabled:cursor-not-allowed";
+        const pill = "min-w-[3.5rem] rounded-md border px-2 py-0.5 text-xs font-semibold disabled:cursor-not-allowed max-sm:min-h-[36px] max-sm:min-w-[4.5rem] max-sm:text-sm"; // PHONE-APP: thumb-sized on a phone
         const yesClass = `${pill} ${yes ? "border-green-600 bg-green-600 text-white" : "border-background-300 bg-white text-foreground-800"}`;
         const noClass = `${pill} ${no ? "border-amber-600 bg-amber-500 text-white" : "border-background-300 bg-white text-foreground-800"}`;
         // rule-policy: technical asm-marking-consistency ASM-MARKING-CONSISTENCY (owner 2026-11-30 decision A): the row's role badge comes from checklistRole; no value of its own.

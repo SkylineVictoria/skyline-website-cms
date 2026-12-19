@@ -6,6 +6,11 @@ repeats of the same entry were kept once. New entries go at the top, under today
 
 ## 2026-12-19
 
+### PHONE-APP-SCHEDULE (frontend only, owner: "Next" after attendance)
+- Student My schedule fits a phone: the page was wider than the screen in every view (a long "Next up" line stretched the column); the month view fits the screen on a phone (classes are coloured dots, a tapped day opens its week; "Tap a day to open its week"); desktop keeps the month boxes. Trainer My timetable gets the same month view. The admin class calendar (LMS › Timetable) opens on Day on a phone (the week grid is wider than the screen); Week / Month one tap away; desktop still opens on Week.
+- Checked at iPhone 13 and Pixel 7 with sample classes (three days a week, an evening PreReq class, a moved class): week, month, My units, a class's details, a month day tap; no sideways scroll. Admin calendar checked without classes (lab).
+- rules-register: PHONE-APP (the existing fixedRules.ts entry). No migration, no Edge Function.
+
 ### PHONE-APP-ATTENDANCE (frontend only, owner: "Now do attendance screens for phone")
 - Admin LMS › Attendance on a phone: tapping a unit batch scrolls to its class days and register (they sit below the lists); the day strip always shows the chosen day; the Present / Late / Absent / Excused buttons are thumb-sized. The student's attendance summary (student page, Progress tab) is a card per course (classes, present, late, absent, excused, rate). My attendance: the class status pills stay on one line. Desktop unchanged.
 - Checked at iPhone 13 and Pixel 7 with sample attendance data served to the screens (trainer My classes and the register with 12 students, one on leave; admin board and unit batch with 16 class days; the summary; the student's My attendance): no sideways scroll. The trainer's register was already phone-shaped (no change).

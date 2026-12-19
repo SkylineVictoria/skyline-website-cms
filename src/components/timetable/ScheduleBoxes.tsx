@@ -260,19 +260,21 @@ export default function ScheduleBoxes({ who }: { who: "trainer" | "student" }) {
   const monthBoxes = () => {
     const cells: Date[] = []; for (let d = parse(from); iso(d) <= to; d = shiftBy(d, 1)) cells.push(d);
     return <div className="overflow-x-auto" data-testid="sched-month">
-      <div className="grid min-w-[700px] grid-cols-7 gap-1.5">
+      {/* // rule-policy: technical phone-app 2026-12-19 owner (PHONE-APP): on a phone the month fits the screen: classes are dots and a tapped day opens its week; layout only, no configurable value. */}
+      <div className="grid grid-cols-7 gap-1 sm:min-w-[700px] sm:gap-1.5">
         {["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"].map((n) => <p key={n} className="px-1 text-center text-2xs font-bold uppercase tracking-wide text-foreground-500">{n}</p>)}
         {cells.map((d) => {
           const key = iso(d); const inDay = list.filter((s) => s.date === key);
           const out = d.getMonth() !== cursor.getMonth();
-          return <div key={key} className={`min-h-[96px] rounded-xl border p-1.5 ${key === today ? "border-primary-300 bg-primary-50/60" : "border-background-200 bg-white"} ${out ? "opacity-50" : ""}`} data-testid="sched-month-day">
+          return <div key={key} onClick={() => { if (window.matchMedia("(max-width: 639px)").matches) { setCursor(d); setView("week"); } }}
+            className={`min-h-[56px] rounded-lg border p-1 max-sm:cursor-pointer sm:min-h-[96px] sm:rounded-xl sm:p-1.5 ${key === today ? "border-primary-300 bg-primary-50/60" : "border-background-200 bg-white"} ${out ? "opacity-50" : ""}`} data-testid="sched-month-day">
             <button type="button" onClick={() => { setCursor(d); setView("week"); }} title="Open this week"
               className={`mb-1 grid h-6 w-6 place-items-center rounded-full text-xs font-bold ${key === today ? "bg-primary-600 text-white" : "text-foreground-800 hover:bg-background-100"}`}>{d.getDate()}</button>
-            <div className="space-y-1">{inDay.slice(0, 3).map((s) => <button key={`${s.id}|${s.date}`} type="button" onClick={() => openClass(s)}
-              className={`flex w-full items-center gap-1 truncate rounded px-1 py-0.5 text-left text-2xs hover:bg-background-100 ${cancelled(s) ? "line-through opacity-60" : ""}`}>
-              <span className={`h-1.5 w-1.5 shrink-0 rounded-full ${bar(s)}`} aria-hidden="true" /><span className="tabular-nums text-foreground-600">{s.start}</span>
-              <span className="truncate font-semibold text-foreground-900">{s.unitCode ?? s.courseCode}</span></button>)}
-              {inDay.length > 3 ? <button type="button" onClick={() => { setCursor(d); setView("week"); }} className="px-1 text-2xs font-semibold text-primary-700">+{inDay.length - 3} more</button> : null}
+            <div className="flex flex-wrap gap-1 px-0.5 sm:block sm:space-y-1 sm:px-0">{inDay.slice(0, 3).map((s) => <button key={`${s.id}|${s.date}`} type="button" onClick={() => openClass(s)}
+              className={`items-center gap-1 truncate rounded text-left text-2xs hover:bg-background-100 max-sm:pointer-events-none max-sm:inline-flex sm:flex sm:w-full sm:px-1 sm:py-0.5 ${cancelled(s) ? "line-through opacity-60" : ""}`}>
+              <span className={`h-2 w-2 shrink-0 rounded-full sm:h-1.5 sm:w-1.5 ${bar(s)}`} aria-hidden="true" /><span className="tabular-nums text-foreground-600 max-sm:hidden">{s.start}</span>
+              <span className="truncate font-semibold text-foreground-900 max-sm:hidden">{s.unitCode ?? s.courseCode}</span></button>)}
+              {inDay.length > 3 ? <button type="button" onClick={() => { setCursor(d); setView("week"); }} className="text-2xs font-semibold text-primary-700 sm:px-1">+{inDay.length - 3}<span className="max-sm:hidden"> more</span></button> : null}
             </div>
           </div>;
         })}
@@ -406,7 +408,7 @@ export default function ScheduleBoxes({ who }: { who: "trainer" | "student" }) {
       {/* // rule-policy: technical schedule-requests 2026-12-10 owner (SCHEDULE-REQUESTS): reschedule / leave / deferral opened from My schedule; existing server checks; no configurable value. */}
       {notice ? <p role="status" className="rounded-md border border-emerald-200 bg-emerald-50 px-3 py-2 text-sm text-emerald-900" data-testid="sched-notice">{notice}</p> : null}
       {/* // rule-policy: technical my-schedule-boxes 2026-12-10 owner (MY-SCHEDULE-BOXES): own schedule display only; no configurable value. */}
-      <div className="grid gap-4 2xl:grid-cols-[minmax(0,1fr)_300px]">
+      <div className="grid grid-cols-[minmax(0,1fr)] gap-4 2xl:grid-cols-[minmax(0,1fr)_300px]">
         <div className="min-w-0">
           {view === "units" ? units() : rows === null ? <LoadingState variant="table" columns={7} label="Loading classes" /> : view === "month" ? monthBoxes() : weekBoxes()}
           {view === "week" && rows && !weekRows.length && next ? <p className="mt-3 flex flex-wrap items-center gap-2 text-sm text-foreground-600">No classes this week. Next: <b>{shortDay(next.date)}</b> at {next.start}.
@@ -414,9 +416,10 @@ export default function ScheduleBoxes({ who }: { who: "trainer" | "student" }) {
           {view !== "units" ? <p className="mt-2 flex flex-wrap gap-3 text-xs text-foreground-500">
             <span className="inline-flex items-center gap-1"><span className="h-2.5 w-2.5 rounded-sm bg-primary-500" aria-hidden="true" />Regular</span>
             <span className="inline-flex items-center gap-1"><span className="h-2.5 w-2.5 rounded-sm bg-violet-500" aria-hidden="true" />PreReq</span>
-            <span>Click a class for its details{view === "month" ? ", a date to open its week" : ""}.</span></p> : null}
+            <span><span className="sm:hidden">{view === "month" ? "Tap a day to open its week." : "Tap a class for its details."}</span><span className="max-sm:hidden">Click a class for its details{view === "month" ? ", a date to open its week" : ""}.</span></span></p> : null}
         </div>
-        <aside className="grid content-start gap-4 sm:grid-cols-2 2xl:grid-cols-1">{side}</aside>
+        {/* // rule-policy: technical phone-app 2026-12-19 owner (PHONE-APP): fits a phone screen; layout only, no configurable value. */}
+        <aside className="grid min-w-0 grid-cols-[minmax(0,1fr)] content-start gap-4 sm:grid-cols-2 2xl:grid-cols-1">{side}</aside>
       </div>
 
       {open ? <ClassDrawer who={who} s={open} today={today} badgeEl={badge(open)} att={att} ahead={ahead}

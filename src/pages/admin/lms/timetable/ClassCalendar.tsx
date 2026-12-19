@@ -33,7 +33,8 @@ function clashes(list: CalClass[]) {
 export default function ClassCalendar({ people, fixed = {}, showFilters = true, initialView = "week" }: {
   people: CalPeople | null; fixed?: CalFilter; showFilters?: boolean; initialView?: View;
 }) {
-  const [view, setView] = useState<View>(initialView);
+  // PHONE-APP (2026-12-19): a phone opens on one day (the week grid is wider than the screen); Week and Month stay one tap away
+  const [view, setView] = useState<View>(() => (initialView === "week" && typeof window !== "undefined" && window.matchMedia("(max-width: 639px)").matches ? "day" : initialView));
   const [anchor, setAnchor] = useState(todayIso());
   const [filter, setFilter] = useState<CalFilter>({});
   const [classes, setClasses] = useState<CalClass[] | null>(null);

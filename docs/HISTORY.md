@@ -6,6 +6,11 @@ repeats of the same entry were kept once. New entries go at the top, under today
 
 ## 2026-12-19
 
+### PHONE-APP-ICON (frontend only, owner: "Add skyline logo for app")
+- The app icons (public/icon-192.png, icon-512.png, icon-maskable-512.png, apple-touch-icon.png) are the Skyline crest from the slit.edu.au site icon (cropped-site.png, 512 px) on white, replacing the placeholder orange "S"; the maskable one has the crest inside the safe zone.
+- An installed app picks up the new icon when Chrome next checks the manifest (can take a day); removing and installing again shows it at once.
+- rules-register: none (icon images only). No migration, no Edge Function.
+
 ### PHONE-APP-CMS (frontend only, owner on the Admin CMS on a phone: "Not seeing" the Install bar)
 - The Install bar (InstallAppHint) shows on phones in the Admin CMS too (AdminLayout, under the testing-mode banner), and "Install app on this phone" sits at the end of the CMS menu below lg. It was on the student, agent and trainer portals only.
 - Checked on a Pixel 7 size in the lab: bar with Install, steps on tap, menu item present.

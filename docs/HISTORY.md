@@ -6,6 +6,11 @@ repeats of the same entry were kept once. New entries go at the top, under today
 
 ## 2026-12-19
 
+### OSHC-TICK-NO-CERTIFICATE (frontend only, owner: "If insurance is not uploaded studnet must check it")
+- The student's own-cover tick ("I understand I must arrange and maintain my own OSHC...") is asked whenever no health insurance certificate is uploaded: OSHC "No", and now also "Already Have" without the file. The student cannot go past Study details or submit without it; staff and agents see it read-only ("The student ticks this themselves...").
+- Not changed: the application PDF layout (Edge _shared pdf-form-layout) still prints the tick under "No" only; an "Already Have" tick is kept in the answers.
+- No migration, no Edge Function.
+
 ### WIZARD-UPLOAD-CHOICE (frontend only, owner: "Do the upload choice page in the enrolment form also I don't see new upload docs things")
 - A new application's documents open on the choice page again ("Upload all at once" / "One document at a time"); a draft reopens in the way it was saved (docMode kept, no longer forced to all at once). One at a time shows "Upload all at once instead". Replaces BULK-ONLY (2026-12-18).
 - The Upload all list now comes from the wizard's own document steps: "Driving licence (Australian or overseas)" (optional) and "Health insurance (OSHC)" (optional, international students only) are listed; the choice page names them too.

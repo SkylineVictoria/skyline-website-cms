@@ -34,7 +34,7 @@ import WizardFinishSteps from "@/pages/agency/components/WizardFinishSteps";
 import { ResidencyQuestions } from "@/pages/agency/components/WizardResidency";
 import { PR_ANSWER, isDomesticPassport, isPermanentSubclass, notPermanentSubclass, residencyAnswered, studentKind, studyLoadFor, visaNeed, type VisaNeed } from "@/pages/agency/lib/residency";
 import { carriedFromLabel } from "@/pages/agency/lib/documentAttachments";
-import { AVETMISS_EXTRA_FIELDS, AVETMISS_FIELD_SCREEN, CHECKLIST_OPTIONS, FINISH_SCREEN_FIELDS, HOME_ADDRESS_FIELDS, OSHC_SELF_CONFIRM, avetmissMissingField, avetmissMissingScreen, avetmissYear, optionsOf, titleFromGender, type FinishSummary } from "@/pages/agency/lib/wizardFinish";
+import { AVETMISS_EXTRA_FIELDS, AVETMISS_FIELD_SCREEN, CHECKLIST_OPTIONS, FINISH_SCREEN_FIELDS, HOME_ADDRESS_FIELDS, OSHC_SELF_CONFIRM, oshcTickNeeded, avetmissMissingField, avetmissMissingScreen, avetmissYear, optionsOf, titleFromGender, type FinishSummary } from "@/pages/agency/lib/wizardFinish";
 import { parseCodeList, parsePriorEducation, priorEducationProblem } from "@/pages/admin/components/avetmiss/avetmissValues";
 import { syncApplicationAvetmiss } from "@/pages/admin/components/avetmiss/avetmissSync";
 import { academicPrefill } from "@/pages/agency/lib/educationLevels";
@@ -817,6 +817,8 @@ export default function ApplicationWizard({ applicationId, agencyName, onFinish,
   // a new application opens on the choice (all at once or one at a time); a draft reopens in the way it was saved. Replaces BULK-ONLY (2026-12-18).
   // rule-policy: technical wizard-upload-choice 2026-12-19 owner (WIZARD-UPLOAD-CHOICE): the documents step opens on the choice screen; layout only, no configurable value.
   const [docMode, setDocMode] = useState<"" | "bulk" | "steps">("");
+  // OSHC-TICK-NO-CERTIFICATE: a current health insurance certificate is uploaded on this application.
+  const healthUploaded = documents.some((doc) => doc.category === "Health Insurance" && !dismissed.has(doc.id) && !isWrongDocument(doc));
   const inRecordDrawer = useContext(DrawerContext) !== null;
   const [studentFullName, setStudentFullName] = useState("");
   const chooseMode = (mode: "bulk" | "steps", at?: string) => {
@@ -1203,6 +1205,10 @@ export default function ApplicationWizard({ applicationId, agencyName, onFinish,
     if (mode === "submit") for (const item of check.missingForSubmit) elsewhere.push({ label: `Missing: ${item}`, screen: avetmissMissingScreen(item) });
     // APPLICATION-PHONE-REQUIRED: Submit / Send to student lists a missing number with a link to Personal details.
     if (mode === "submit" && !String({ ...answers, ...values }.mobile ?? "").trim()) elsewhere.push({ label: "Missing: mobile (or phone) number", screen: "personal" });
+    // OSHC-TICK-NO-CERTIFICATE: the student cannot submit without the own-cover tick while no health insurance certificate is uploaded.
+    { const all = { ...answers, ...values } as Record<string, unknown>;
+      if (mode === "submit" && role === "student" && oshcTickNeeded(String(all.oshc_require ?? ""), healthUploaded) && String(all.oshc_self_confirm ?? "") !== "Yes")
+        elsewhere.push({ label: "Missing: tick that you will arrange your own health cover (no health insurance certificate is uploaded)", screen: "study" }); }
     // AVETMISS-PAGE-CHECK (owner 2026-11-26): every page's Next also stops while an answer this page holds is still missing for AVETMISS
     // (the same list Submit checks), shown under its field, or in the summary when the field is not on this page.
     const missingHere: { label: string; screen: string }[] = [];
@@ -1336,7 +1342,7 @@ export default function ApplicationWizard({ applicationId, agencyName, onFinish,
         if (!optionsOf(name).includes(filled(name))) errors[name] = message;
       }
       // OSHC-STUDENT-TICKS: only the student ticks it (required of them); staff and agents see it and keep the student's answer.
-      if (role === "student" && filled("oshc_require") === "No" && filled("oshc_self_confirm") !== "Yes") errors.oshc_self_confirm = "Tick to confirm you will arrange your own health cover.";
+      if (role === "student" && oshcTickNeeded(filled("oshc_require"), healthUploaded) && filled("oshc_self_confirm") !== "Yes") errors.oshc_self_confirm = "Tick to confirm you will arrange your own health cover.";
       for (const name of ["oshc_start_date", "oshc_expiry"]) if (filled(name) && !validDate(filled(name))) errors[name] = "Enter a valid date.";
       // ACM Q10 (client 2026-12-10): Standard 4 previous-study facts, asked of overseas students only (staff confirm them with evidence).
       if (kind === "international") {
@@ -1359,7 +1365,7 @@ export default function ApplicationWizard({ applicationId, agencyName, onFinish,
       Object.assign(values, {
         study_reason: filled("study_reason"), rpl: filled("rpl"), oshc_require: filled("oshc_require"), hear_about: filled("hear_about"),
         oshc_start_date: filled("oshc_require") === "Yes" ? filled("oshc_start_date") : "",
-        oshc_self_confirm: filled("oshc_require") === "No" && filled("oshc_self_confirm") === "Yes" && OSHC_SELF_CONFIRM ? [OSHC_SELF_CONFIRM] : [],
+        oshc_self_confirm: oshcTickNeeded(filled("oshc_require"), healthUploaded) && filled("oshc_self_confirm") === "Yes" && OSHC_SELF_CONFIRM ? [OSHC_SELF_CONFIRM] : [],
         oshc_provider: filled("oshc_require") === "Already Have" ? filled("oshc_provider") : "",
         oshc_policy_number: filled("oshc_require") === "Already Have" ? filled("oshc_policy_number") : "",
         oshc_expiry: filled("oshc_require") === "Already Have" ? filled("oshc_expiry") : "",
@@ -1630,7 +1636,7 @@ export default function ApplicationWizard({ applicationId, agencyName, onFinish,
           {neededHere ? <div className="mb-3" data-testid="wizard-needed"><WizardNotice tone="error">{neededHere === 1 ? "1 answer needed" : `${neededHere} answers needed`}: it is marked in red below.</WizardNotice></div> : null}
           <form ref={questionFormRef} noValidate onSubmit={(event) => { event.preventDefault(); clickNext(); }}>
             {finishScreen ? (
-              <WizardFinishSteps question={question} answers={answers} errors={answerErrors} onChange={setAnswer} onAddress={pickAddress} summary={summary} version={hydrated} passportCountry={passportCountry} international={kind === "international"}
+              <WizardFinishSteps question={question} answers={answers} errors={answerErrors} onChange={setAnswer} onAddress={pickAddress} summary={summary} version={hydrated} passportCountry={passportCountry} international={kind === "international"} healthUploaded={healthUploaded}
                 studentRole={role === "student"} onEdit={(id) => { const at = WIZARD_QUESTIONS.findIndex((item) => item.id === id); if (at >= 0) void goTo(DOC_STEPS + at); }}
                 onDeclarations={(ticked, complete, ticks) => { declarationsRef.current = { ticked, complete, ticks }; if (complete) setAnswerErrors((prev) => ({ ...prev, declaration_read: "" })); }}
                 signExtras={switchView ? <SwitchViewSignStatus /> : signsHere ? <>

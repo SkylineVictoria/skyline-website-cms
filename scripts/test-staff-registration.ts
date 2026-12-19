@@ -5422,7 +5422,12 @@ test("E2E-FIXES (owner 2026-12-10): wizard dropdowns in a drawer stay usable; th
   // OSHC-STUDENT-TICKS: never pre-ticked; required of the student only; staff and agents see it, not tickable.
   const wizard = read("src/pages/agency/components/ApplicationWizard.tsx");
   assert.ok(!wizard.includes('fill("oshc_self_confirm", "Yes")') && !wizard.includes('{ oshc_self_confirm: "Yes" }'), "the wizard never ticks the OSHC statement");
-  assert.ok(wizard.includes('if (role === "student" && filled("oshc_require") === "No" && filled("oshc_self_confirm") !== "Yes")'), "only the student must tick it");
+  assert.ok(wizard.includes('if (role === "student" && oshcTickNeeded(filled("oshc_require"), healthUploaded) && filled("oshc_self_confirm") !== "Yes")'), "only the student must tick it");
+  // OSHC-TICK-NO-CERTIFICATE (owner 2026-12-19): asked whenever no health insurance certificate is uploaded; Submit stops without it.
+  const finish = read("src/pages/agency/lib/wizardFinish.ts");
+  assert.ok(finish.includes('return oshcRequire === "No" || (oshcRequire === "Already Have" && !healthUploaded);'), "No, or Already Have without the certificate, needs the tick");
+  assert.ok(wizard.includes('mode === "submit" && role === "student" && oshcTickNeeded('), "the student cannot submit without the tick");
+  assert.ok(wizard.includes('doc.category === "Health Insurance" && !dismissed.has(doc.id) && !isWrongDocument(doc)'), "an uploaded certificate is a current Health Insurance document");
   const steps = read("src/pages/agency/components/WizardFinishSteps.tsx");
   assert.ok(steps.includes('data-testid="oshc-student-ticks"') && steps.includes("The student ticks this themselves"), "staff and agents see the statement, not tickable");
   const workspace = read("src/pages/agency/components/ApplicationWorkspace.tsx");

@@ -5,7 +5,7 @@ import { institutionToday } from "@/lib/timeZone";
 import AddressFields from "@/components/shared/wizard/AddressFields";
 import type { AddressPick } from "@/components/shared/wizard/AddressSearch";
 import { FieldError, WIZARD_INPUT as INPUT, WIZARD_LABEL as LABEL, WizardLabel as Label, WizardTextField } from "@/components/shared/wizard/fields";
-import { HOME_ADDRESS_FIELDS, OSHC_SELF_CONFIRM, optionsOf, type FinishSummary } from "@/pages/agency/lib/wizardFinish";
+import { HOME_ADDRESS_FIELDS, OSHC_SELF_CONFIRM, oshcTickNeeded, optionsOf, type FinishSummary } from "@/pages/agency/lib/wizardFinish";
 import type { WizardQuestion } from "@/pages/agency/lib/wizardConfig";
 import SearchableSelect from "@/components/ui/SearchableSelect";
 import BirthCountryField from "@/pages/agency/components/BirthCountryField";
@@ -32,7 +32,10 @@ export const FIRST_NAME_SPACE_HINT = "Put middle names in the Middle name field;
  * About the student (AVETMISS), Study details and Declaration and submit. Options come from the application form's own fields
  * (portalSections), so the wizard and the form always offer the same answers and the database's submission check accepts them.
  */
-export default function WizardFinishSteps({ question, answers, errors, onChange, onAddress, summary, studentRole, onEdit, version = 0, passportCountry = "", onDeclarations, extraActions, signExtras, international = false }: {
+// rule-policy: technical oshc-tick-no-certificate 2026-12-19 owner (OSHC-TICK-NO-CERTIFICATE): healthUploaded only decides whether the own-cover tick shows; no configurable value.
+export default function WizardFinishSteps({ question, answers, errors, onChange, onAddress, summary, studentRole, onEdit, version = 0, passportCountry = "", onDeclarations, extraActions, signExtras, international = false, healthUploaded = false }: {
+  /** OSHC-TICK-NO-CERTIFICATE: a health insurance certificate is uploaded on this application. */
+  healthUploaded?: boolean;
   /** ACM Q10: an overseas student (student visa) answers the previous-study questions on Study details. */
   international?: boolean;
   question: WizardQuestion;
@@ -244,7 +247,8 @@ export default function WizardFinishSteps({ question, answers, errors, onChange,
           {v("rpl") === "Yes" ? <p className="text-xs text-foreground-600">SLIT will ask for the supporting documents (prior qualifications, transcripts) after the application is submitted.</p> : null}
           {select("oshc_require", "Should SLIT arrange Overseas Student Health Cover (OSHC)?")}
           {v("oshc_require") === "Yes" ? text("oshc_start_date", "Preferred cover start date", { type: "date", required: false }) : null}
-          {v("oshc_require") === "No" ? (studentRole
+          {v("oshc_require") === "Already Have" && !healthUploaded ? <p className="text-xs text-foreground-600" data-testid="oshc-no-certificate">No health insurance certificate is uploaded, so the student confirms below that they will keep their own cover and show proof when asked.</p> : null}
+          {oshcTickNeeded(v("oshc_require"), healthUploaded) ? (studentRole
             ? <div>{tick("oshc_self_confirm", OSHC_SELF_CONFIRM)}<FieldError text={errors.oshc_self_confirm} /></div>
             // OSHC-STUDENT-TICKS: the student's own statement; staff and agents only see it.
             : <div data-testid="oshc-student-ticks"><label className="flex items-start gap-2 text-sm text-foreground-600">

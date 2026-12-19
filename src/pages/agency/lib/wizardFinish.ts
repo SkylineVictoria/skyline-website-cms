@@ -85,3 +85,10 @@ export const titleFromGender = (gender: string): string => {
   const g = gender.trim().toLowerCase();
   return g === "male" || g === "m" ? "Mr" : g === "female" || g === "f" ? "Ms" : g === "x" || g.startsWith("non-binary") || g.startsWith("other") ? "Mx" : "";
 };
+
+/** OSHC-TICK-NO-CERTIFICATE (owner 2026-12-19: "If insurance is not uploaded student must check it"): the student ticks the own-cover
+ * statement when SLIT is not arranging cover and no health insurance certificate is uploaded ("No", or "Already Have" without the file). */
+// rule-policy: technical oshc-tick-no-certificate 2026-12-19 owner (OSHC-TICK-NO-CERTIFICATE): when the student's own-cover tick is asked; no configurable value.
+export function oshcTickNeeded(oshcRequire: string, healthUploaded: boolean): boolean {
+  return oshcRequire === "No" || (oshcRequire === "Already Have" && !healthUploaded);
+}

@@ -6,6 +6,11 @@ repeats of the same entry were kept once. New entries go at the top, under today
 
 ## 2026-12-19
 
+### AXCELERATE-STUDENTS-TABLE (frontend only, owner: "create list which shows student name with all things and it's clickable", "give table view", "let's implement this screen")
+- Import centre gets a Students tab: one row per student the import has brought from aXcelerate (Qualifications with status, units done, invoiced, owing, AVETMISS gaps, open problems, agent), sortable by every column, search and filters (With problems, AVETMISS gaps, In Progress). A row opens a drawer with the open import problems (each repeated failure once), details, AVETMISS details, Qualifications, units by course with outcomes, and invoices; Open student and Refresh from aXcelerate when the student is in Skyline.
+- Read only, from axcelerate_links / axcelerate_import_errors (existing RLS: aXcelerate import permission). Nothing is sent to aXcelerate.
+- rules-register: none (a read-only view; no rule changes). No migration, no Edge Function.
+
 ### PHONE-APP-STAFF-HOME (frontend only, owner: "Next")
 - Staff home on a phone: the Punch card (and today's classes, when there are any) come first, the shortcut tiles after them (the punch card was at the bottom, under seven tiles). Desktop and tablet unchanged.
 - Checked at iPhone 13 and Pixel 7 in the lab as a trainer: a real punch in (the card shows Working with Punch out), the timesheet, leave & holidays (request form and date picker inside the screen), team timesheets and team leave: no sideways scroll; those pages needed no change.

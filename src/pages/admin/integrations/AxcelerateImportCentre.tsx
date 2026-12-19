@@ -3,6 +3,7 @@ import { Link } from 'react-router-dom';
 import { Badge, Button, Card, EmptyState, PageHeader, SectionTabs } from '@/pages/admin/components/ui';
 import AxcelerateImportButton from '@/components/axcelerate/AxcelerateImportButton';
 import AxcelerateImportSteps from '@/components/axcelerate/AxcelerateImportSteps';
+import AxcelerateStudentsOverview from '@/components/axcelerate/AxcelerateStudentsOverview';
 import {
   ALL_ENTITIES, cancelImport, continueAxcelerateImport, countsText, decideConflict, decideReview, ENTITY_LABEL, importOverview, resolveImportError, runAxcelerateImport,
   setImportPermission, surveyAxcelerate, undoSkip, useImportAllowed, type ImportOverview, type Survey,
@@ -42,6 +43,7 @@ export default function AxcelerateImportCentre() {
 
   const tabs = [
     { id: 'imports', label: 'Import step by step' },
+    { id: 'students', label: 'Students' },
     { id: 'errors', label: `Errors${data?.errors.length ? ` (${data.errors.length})` : ''}` },
     { id: 'conflicts', label: `Conflicts${data?.conflicts.length ? ` (${data.conflicts.length})` : ''}` },
     { id: 'reviews', label: `Possible duplicates${data?.reviews?.length ? ` (${data.reviews.length})` : ''}` },
@@ -112,6 +114,8 @@ export default function AxcelerateImportCentre() {
           </table>}
         </Card>
       </>}
+
+      {tab === 'students' && <AxcelerateStudentsOverview />}
 
       {tab === 'errors' && <Card className="overflow-x-auto p-0">
         {!data?.errors.length ? <p className="p-4 text-sm text-foreground-600">No open import errors.</p> : <table className="w-full text-left text-sm" data-testid="axcelerate-errors">

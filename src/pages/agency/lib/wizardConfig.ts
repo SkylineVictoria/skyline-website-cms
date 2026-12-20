@@ -9,7 +9,7 @@ import { requiredDocumentSteps, usiRequired } from "@/pages/agency/lib/admission
  */
 
 /** "health" is the optional health insurance (OSHC) screen (WIZARD-OPTIONAL-DOCS, 2026-12-19). */
-export type WizardStepId = ScanType | "health" | "cheque" | "photo";
+export type WizardStepId = ScanType | "health" | "cheque" | "photo" | "tae";
 
 export interface WizardStep {
   id: WizardStepId;

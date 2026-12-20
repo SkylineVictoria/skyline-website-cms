@@ -5,6 +5,13 @@ task, under the date it carries (an entry without its own date sits under the da
 repeats of the same entry were kept once. New entries go at the top, under today's date. CLAUDE.md never carries release notes.
 
 
+## 2026-12-20 SIDE-LOCK (migration 20261220040000 + frontend)
+- A student follows one side's cycle (CoE or VoE), PreReq and Regular, with no mixing: CoE students the CoE cycle; VoE students the CoE or VoE cycle they chose on the enrolment form (the side of the start picked, not the visa). No change of cycle. Replaces VOE-MIX-SIDES (20261212090000 section 7).
+- Database (20261220040000_side_lock.sql, one-match anchors): batch_students_master_calendar now refuses any batch place of the other side (PreReq or Regular, home, unit or add-on; insert or move) with 23514 "This student follows the <CoE/VoE> cycle: choose a <CoE/VoE> batch."; archived rows and the aXcelerate import untouched, past rows not re-checked. placement_plan_core, intake_enrol_student and placement_save lose the other-side PreReq path; qualification_create_from_application without an intake takes the side chosen on the form (application_course_side) before the visa. CoE / VoE paperwork stays by visa.
+- Frontend: Enrol in batch drops the CoE / VoE picker and states the student's cycle; usePlacement drops its PreReq-batch argument.
+- Tests: continuous_enrolment.sql side-lock cases (9 pass). Fresh lab: continuous_enrolment 753/768, the same 15 failures as live/main ed5feab without this migration; other suites as the known list. Hosted rolled-back probe: anchors apply, other side refused, own side accepted.
+- rules-register: SIDE-LOCK (added "A student follows one cycle ..."; no voe-mix-sides entry existed to remove)
+
 ## 2026-12-20 WIZARD-FIELD-TALLY (branch; frontend only)
 - The enrolment wizard shows the real numbers: boxes in the form (every box plus each detail read from the documents), how many were read from the documents (the reader's record), set automatically (defaults, the student record) and typed by hand (remembered with the draft as wizard.typedFields). Shown as four tiles under the progress line, in the "N of M boxes filled in for you" panel (now every filled box, labelled Passport / Visa / English Test / Set automatically / Already on file) and in the scan panel counter ("79/104 boxes filled").
 - Files: src/pages/agency/lib/wizardProgress.ts (fieldTally), src/components/shared/wizard/WizardTally.tsx, WizardFilledForYou.tsx, WizardScanFeed.tsx, WizardStages.tsx, ApplicationWizard.tsx; test in scripts/test-portal-application-access.ts.

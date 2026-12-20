@@ -3392,7 +3392,8 @@ begin
           'classes', (select count(*) from public.class_sessions c where c.batch_id = bG2 and c.session_date >= v_today and c.status <> 'cancelled' and (c.room_id is not null or c.trainer_id is not null)))::text
           from public.intake_batches where id = bG2);
   begin
-   insert into public.batch_students(enrolment_id, batch_id, role, joined_on) values (v_e, bM, 'add_on', v_today);
+   update public.intake_batches set capacity = capacity + 5 where id = bG1; -- undone with the block
+   insert into public.batch_students(enrolment_id, batch_id, role, joined_on) values (v_e, bG1, 'add_on', v_today); -- SIDE-LOCK: a batch of their own (CoE) side
    set constraints batch_students_need_live_student immediate; t3 := 'accepted';
   exception when others then t3 := sqlerrm; end;
   set constraints batch_students_need_live_student deferred;
@@ -4196,13 +4197,9 @@ begin
   (select string_agg(p.proname, ', ') from pg_proc p join pg_namespace n on n.oid = p.pronamespace where n.nspname = 'public' and p.prosrc like '%course_master_weeks%'));
  perform pg_temp.chk('weekly-hours-only', 'master_week_suggest and course_week_pattern_sync are gone',
   not exists (select 1 from pg_proc p join pg_namespace n on n.oid = p.pronamespace where n.nspname = 'public' and p.proname in ('master_week_suggest', 'course_week_pattern_sync')));
- -- VOE-MIX-SIDES (owner 2026-12-12): a VoE student may take CoE or VoE batches (PreReq and Regular each); a CoE student CoE only
- perform pg_temp.chk('voe-mix-sides', 'the placement plan follows the PreReq batch''s side and refuses a CoE student on VoE or mixed batches',
-  pg_get_functiondef('public.placement_plan_core(uuid,uuid,date,date,uuid,uuid)'::regprocedure) like '%prereq_run_plan(v_course, v_pcal,%'
-  and pg_get_functiondef('public.placement_plan_core(uuid,uuid,date,date,uuid,uuid)'::regprocedure) like '%A CoE student studies 20 hours a week: place them in CoE batches only.%'
-  and pg_get_functiondef('public.placement_plan_core(uuid,uuid,date,date,uuid,uuid)'::regprocedure) like '%Only a VoE student can take a PreReq batch and a Regular batch from different sides%');
- perform pg_temp.chk('voe-mix-sides', 'the enrolment takes a PreReq batch of either side of the course',
-  pg_get_functiondef('public.intake_enrol_student(uuid,uuid,date,date,text,uuid,uuid)'::regprocedure) like '%s.group_id in (select y.id from public.cohort_groups y where y.course_id = g.course_id%');
+ -- SIDE-LOCK (owner 2026-12-20) replaced VOE-MIX-SIDES: the plan's PreReq run is on the student's own side (checked in $onepass$)
+ perform pg_temp.chk('side-lock', 'the placement plan refuses a batch of the other side with the student''s cycle in plain words',
+  pg_get_functiondef('public.placement_plan_core(uuid,uuid,date,date,uuid,uuid)'::regprocedure) like '%This student follows the % cycle: choose a % batch.%');
 exception when others then perform pg_temp.chk('weekly-hours-only', 'scenario ran', false, sqlerrm);
 end $who$;
 
@@ -4819,7 +4816,7 @@ do $onepass$
 declare
  v_today date := public.course_intake_today(); cH text := 'zz-ce-op'; uP text := 'zz-ce-op-p'; uQ text := 'zz-ce-op-q'; uR text := 'zz-ce-op-r';
  v_ag uuid; iq uuid; iv uuid; gq uuid; gv uuid; rq uuid; rv uuid; pq uuid; t1 date; sa uuid; sb uuid; ea uuid; eb uuid; n1 integer; n2 integer;
- c_in uuid; c_out uuid; r jsonb; t text; v_imp text;
+ c_in uuid; c_out uuid; r jsonb; t text; v_imp text; pv uuid; sc uuid; sd uuid; ec uuid; ed uuid; t2 text;
 begin
  v_imp := coalesce(current_setting('axcelerate.importing', true), ''); perform set_config('axcelerate.importing', '', true);
  perform set_config('rto.carry_over_planning', 'on', true);
@@ -4902,7 +4899,63 @@ begin
   t := 'accepted';
  exception when check_violation then t := sqlerrm; end;
  perform pg_temp.chk('master-calendar-link', 'a home Regular batch of the other master calendar is refused, whoever writes it',
-  t = 'This student follows the COE master calendar: choose a COE batch as the home batch.', t);
+  t = 'This student follows the COE cycle: choose a COE batch.', t);
+ -- SIDE-LOCK (owner 2026-12-20): a student follows one cycle (the side of the start they chose), PreReq and Regular, with no mixing
+ update public.cms_courses set voe_weekly_hours = 20 where id = cH;
+ perform set_config('lms.master_sync', 'on', true);
+ insert into public.intake_batch_units(batch_id, unit_id, batch_type, course_id, start_date, end_date, capacity, cycle) values (rv, uQ, 'regular', cH, t1, t1 + 20, 10, 1);
+ perform set_config('lms.master_sync', '', true);
+ insert into public.course_prereq_calendars(course_id, calendar, start_date, cycles, week)
+  values (cH, 'voe', v_today, 1, '[{"weekday": 2, "start": "09:00", "end": "13:00", "type": "theory"}, {"weekday": 4, "start": "09:00", "end": "13:00", "type": "theory"}]')
+  on conflict (course_id, calendar) do update set start_date = excluded.start_date, cycles = excluded.cycles, week = excluded.week;
+ pv := (select id from public.intake_batches where group_id = gv and cohort_type = 'prerequisite' and archived_at is null limit 1);
+ if pv is null then
+  insert into public.intake_batches(intake_id, code, name, course_id, cohort_type, calendar, group_id, status, start_date)
+   values (iv, 'ZZOPVP1', 'ZZ OP VoE PreReq', cH, 'prerequisite', 'voe', gv, 'planned', v_today) returning id into pv;
+ end if;
+ sc := pg_temp.mk_student(v_ag, 'ZZ OP Student C'); sd := pg_temp.mk_student(v_ag, 'ZZ OP Student D');
+ insert into public.intake_enrolments(student_id, intake_id, course_id, status, enrolment_type, study_reason_code, planned_start_date, enrolled_on)
+  values (sc, iq, cH, 'tentative', 'VoE', '01', v_today, v_today) returning id into ec; -- a VoE student who chose the CoE cycle
+ insert into public.intake_enrolments(student_id, intake_id, course_id, status, enrolment_type, study_reason_code, planned_start_date, enrolled_on)
+  values (sd, iq, cH, 'tentative', 'CoE', '01', v_today, v_today) returning id into ed; -- a CoE (student visa) student
+ set local session_replication_role = replica;
+ update public.intake_enrolments set status = 'active' where id in (ec, ed);
+ set local session_replication_role = origin;
+ perform pg_temp.chk('side-lock', 'the cycle is the side of the start chosen, not the visa (a VoE student on a CoE start follows CoE)',
+  public.enrolment_side(ec) = 'coe' and public.enrolment_side(ed) = 'coe' and public.enrolment_side(eb) = 'voe');
+ begin insert into public.batch_students(enrolment_id, batch_id, role, joined_on) values (eb, pq, 'home', current_date); t := 'accepted';
+ exception when check_violation then t := sqlerrm; end;
+ begin insert into public.batch_students(enrolment_id, batch_id, role, joined_on) values (eb, rq, 'home', current_date); t2 := 'accepted';
+ exception when check_violation then t2 := sqlerrm; end;
+ perform pg_temp.chk('side-lock', 'a VoE student who chose VoE is refused a CoE PreReq batch and a CoE Regular batch',
+  t = 'This student follows the VOE cycle: choose a VOE batch.' and t2 = t, t || ' / ' || t2);
+ begin insert into public.batch_students(enrolment_id, batch_id, role, joined_on) values (ec, pv, 'home', current_date); t := 'accepted';
+ exception when check_violation then t := sqlerrm; end;
+ begin insert into public.batch_students(enrolment_id, batch_id, role, joined_on) values (ec, rv, 'home', current_date); t2 := 'accepted';
+ exception when check_violation then t2 := sqlerrm; end;
+ perform pg_temp.chk('side-lock', 'a VoE student who chose CoE is refused VoE batches (PreReq and Regular)',
+  t = 'This student follows the COE cycle: choose a COE batch.' and t2 = t, t || ' / ' || t2);
+ begin insert into public.batch_students(enrolment_id, batch_id, role, joined_on) values (ed, pv, 'home', current_date); t := 'accepted';
+ exception when check_violation then t := sqlerrm; end;
+ begin insert into public.batch_students(enrolment_id, batch_id, unit_id, role, joined_on) values (ed, rv, uQ, 'home', current_date); t2 := 'accepted';
+ exception when check_violation then t2 := sqlerrm; end;
+ perform pg_temp.chk('side-lock', 'a CoE student is refused VoE batches (a PreReq batch, and a unit in a VoE batch)',
+  t = 'This student follows the COE cycle: choose a COE batch.' and t2 = t, t || ' / ' || t2);
+ begin update public.batch_students set batch_id = rv where enrolment_id = ea and batch_id = rq and unit_id is null and archived_at is null; t := 'accepted';
+ exception when check_violation then t := sqlerrm; end;
+ perform pg_temp.chk('side-lock', 'a move to a batch of the other side is refused (no change of cycle)', t = 'This student follows the COE cycle: choose a COE batch.', t);
+ begin r := public.placement_plan_core(gq, sb); t := 'planned'; exception when others then t := sqlerrm; end;
+ begin r := public.placement_plan_core(gv, sb, null, null, rv, pq); t2 := 'planned'; exception when others then t2 := sqlerrm; end;
+ perform pg_temp.chk('side-lock', 'the placement plan refuses the other side''s intake and a PreReq batch of the other side (VOE-MIX-SIDES gone)',
+  t = 'This student follows the VOE cycle: choose a VOE batch.' and t2 = t, t || ' / ' || t2);
+ begin r := public.placement_plan_core(gv, sb, null, null, rv, null); t := coalesce(r->'prereq'->>'calendar', 'no calendar'); exception when others then t := sqlerrm; end;
+ perform pg_temp.chk('side-lock', 'the placement plan of a VoE student on their own side is not refused and stays on the VoE side (no CoE PreReq)',
+  (t = 'voe' and coalesce(r->'prereq'->>'groupId', gv::text) = gv::text)
+  or (t not like 'This student follows%' and t not like '%COE%' and t not like '%CoE%'), t);
+ perform pg_temp.chk('side-lock', 'the VoE / CoE mix path is gone from the plan, the enrolment and the save',
+  pg_get_functiondef('public.placement_plan_core(uuid,uuid,date,date,uuid,uuid)'::regprocedure) not like '%Only a VoE student can take a PreReq batch%'
+  and pg_get_functiondef('public.intake_enrol_student(uuid,uuid,date,date,text,uuid,uuid)'::regprocedure) not like '%s.group_id in (select y.id from public.cohort_groups y%'
+  and pg_get_functiondef('public.placement_save(uuid,uuid,date,date,uuid,uuid,uuid,uuid,uuid,uuid,text,text,jsonb,jsonb)'::regprocedure) not like '%batch_side(p_prereq_batch)%');
  -- a move to an intake of the other side takes its master calendar
  update public.intake_enrolments set intake_id = iv where id = ea;
  perform pg_temp.chk('master-calendar-link', 'a Qualification moved to an intake of the other side follows that side''s master calendar',

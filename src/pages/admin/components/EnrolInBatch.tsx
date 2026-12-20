@@ -106,13 +106,11 @@ export default function EnrolInBatch({ studentId, onDone, onProfile, open: opene
   const draft = !!app && app.status === "draft";
   const toActive = !!app && !draft && !["active", "completed", "withdrawn", "rejected"].includes(app.status);
 
-  // the side: the student's calendar; a VoE student may join a CoE or VoE batch (VOE-MIX-SIDES)
-  const stCal = (courseId && st?.chosen?.[courseId]?.calendar) || st?.calendar || "voe";
-  const [pickSide, setPickSide] = useState<"coe" | "voe" | null>(null);
-  useEffect(() => { setPickSide(null); }, [courseId, studentId]);
-  const cal: "coe" | "voe" = stCal === "voe" ? (pickSide ?? "voe") : stCal;
+  // SIDE-LOCK (owner 2026-12-20): the student follows one cycle, the side of the start they chose (CoE students CoE; VoE students the CoE
+  // or VoE cycle picked on the enrolment form); only that side's batches are offered, PreReq and Regular, and there is no side picker.
+  // rule-policy: technical side-lock 2026-12-20 owner (SIDE-LOCK): the batches offered are the student's own side; the database refuses the other side; no configurable value.
+  const cal: "coe" | "voe" = (courseId && st?.chosen?.[courseId]?.calendar) || st?.calendar || "voe";
   const side = options?.sides.find((s) => s.courseId === courseId && s.calendar === cal);
-  const sideOn = (c: "coe" | "voe") => !!options?.sides.some((s) => s.courseId === courseId && s.calendar === c);
 
   // NO-INTAKE-UNTIL-STUDENT (owner 2026-12-12): the side's intake is made once a student is being placed on it.
   const [madeGroup, setMadeGroup] = useState<Record<string, string>>({});
@@ -163,12 +161,7 @@ export default function EnrolInBatch({ studentId, onDone, onProfile, open: opene
               <option value="">Pick the course…</option>
               {(studentCourses.length ? studentCourses : options?.canDirect ? courses : []).map((c) => <option key={c.id} value={c.id}>{c.code} · {c.name}</option>)}
             </SearchableSelect> : <p className="font-semibold text-foreground-950"><span className="mr-2 rounded-md bg-foreground-900 px-2 py-0.5 text-xs font-bold text-white">{course?.code || courseId}</span>{course?.name}</p>}
-            {courseId && stCal === "voe" ? <div className="mt-2 flex flex-wrap items-center gap-2" data-testid="placement-sides">
-              <span className="text-xs text-foreground-600">A VoE student can join a CoE or VoE batch:</span>
-              {/* // rule-policy: technical student-place-screens 2026-12-16 owner (STUDENT-PLACE): a VoE student can join a CoE or VoE batch; a side not set up is greyed out. */}
-              {(["coe", "voe"] as const).map((v) => <button key={v} type="button" disabled={busy || placed || !sideOn(v)} aria-pressed={cal === v} onClick={() => setPickSide(v)}
-                title={sideOn(v) ? undefined : `The ${v === "coe" ? "CoE" : "VoE"} side of this course is not set up yet.`} data-testid={`placement-side-regular-${v}`} className={`rounded-md border px-2.5 py-1 text-xs font-semibold disabled:cursor-not-allowed disabled:opacity-40 ${cal === v ? "border-primary-600 bg-primary-600 text-white" : "border-background-300 bg-white"}`}>{v === "coe" ? "CoE" : "VoE"}</button>)}
-            </div> : null}
+            {courseId && side ? <p className="mt-2 text-xs text-foreground-600" data-testid="placement-cycle">Follows the {cal === "coe" ? "CoE" : "VoE"} cycle: PreReq and Regular batches from the {cal === "coe" ? "CoE" : "VoE"} side only.</p> : null}
             {noApp ? <p className="mt-1 text-xs text-amber-800">The student needs an application for this course.</p> : null}
             {courseId && !side ? <p className="mt-1 text-xs text-amber-800">{course?.code ?? "This course"} has no {cal === "coe" ? "CoE" : "VoE"} side set up.</p> : null}
           </section>

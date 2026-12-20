@@ -99,8 +99,8 @@ export function resourcesMissing(plan: Plan, choices: Choices): string {
   return out.length ? `${out.join("; ")}. Pick another start date, or free a room / trainer (Bookings, Availability), then come back.` : "";
 }
 
-/** prereqBatch: a PreReq batch of the other side of the course (VOE-MIX-SIDES, a VoE student), else null for the intake's own. */
-export function usePlacement(groupId: string | null, studentId: string, prereqBatch: string | null = null) {
+/** SIDE-LOCK (owner 2026-12-20): the plan is always on the intake's own side (its PreReq batch and runs); no other-side PreReq batch. */
+export function usePlacement(groupId: string | null, studentId: string) {
   const [plan, setPlan] = useState<Plan | null>(null);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState("");
@@ -110,20 +110,20 @@ export function usePlacement(groupId: string | null, studentId: string, prereqBa
   // picked box), not from the preview batch's default times.
   // rule-policy: technical staff-first-grid 2026-12-13 owner (STAFF-FIRST-GRID): a new batch's trainer and room come from its week grid; no configurable value.
   const [grid, setGridAt] = useState<{ regular: ResBlock | null; prereq: ResBlock | null }>({ regular: null, prereq: null });
-  useEffect(() => { setChoices(NONE); setPlan(null); setGridAt({ regular: null, prereq: null }); }, [groupId, studentId, prereqBatch]);
+  useEffect(() => { setChoices(NONE); setPlan(null); setGridAt({ regular: null, prereq: null }); }, [groupId, studentId]);
   const version = useDataVersion();
   useEffect(() => {
     if (!groupId) return;
     const n = ++seq.current;
     setLoading(true); setError("");
     void supabase.rpc("placement_plan", { p_group: groupId, p_student: studentId, p_prereq_start: choices.prereqStart, p_regular_start: choices.regularStart,
-      p_regular_batch: choices.regularBatch, p_prereq_batch: prereqBatch }).then(({ data, error: e }) => {
+      p_regular_batch: choices.regularBatch, p_prereq_batch: null }).then(({ data, error: e }) => {
       if (n !== seq.current) return;
       setLoading(false);
       if (e) { setError(friendlyDbError(e)); return; }
       setPlan(data as Plan);
     });
-  }, [groupId, studentId, prereqBatch, choices.prereqStart, choices.regularStart, choices.regularBatch, version]);
+  }, [groupId, studentId, choices.prereqStart, choices.regularStart, choices.regularBatch, version]);
   const set = useCallback((patch: Partial<Choices>) => setChoices((c) => ({ ...c, ...patch })), []);
   const setGrid = useCallback((which: "regular" | "prereq", block: ResBlock | null) => setGridAt((g) => (g[which] === block ? g : { ...g, [which]: block })), []);
   const shown = useMemo<Plan | null>(() => !plan ? null : {
@@ -136,12 +136,12 @@ export function usePlacement(groupId: string | null, studentId: string, prereqBa
   // placement_hours_check, which lists the units the weekly class times leave short.
   const args = useCallback((reason: string, overrideReason?: string, weeks?: { regular: unknown[] | null; prereq: unknown[] | null }) => !shown || !groupId ? null : ({
       p_group: groupId, p_student: studentId, p_prereq_start: choices.prereqStart, p_regular_start: shown.regular.chosen,
-      p_regular_batch: choices.regularBatch ?? shown.regular.batchId, p_prereq_batch: prereqBatch,
+      p_regular_batch: choices.regularBatch ?? shown.regular.batchId, p_prereq_batch: null,
       p_prereq_room: shown.prereq.needed ? pickOf(choices.preRoom, shown.prereq.resources, "room") : null,
       p_prereq_trainer: shown.prereq.needed ? pickOf(choices.preTrainer, shown.prereq.resources, "trainer") : null,
       p_regular_room: pickOf(choices.regRoom, shown.regular.resources, "room"), p_regular_trainer: pickOf(choices.regTrainer, shown.regular.resources, "trainer"),
       p_reason: reason || null, ...(overrideReason ? { p_override_reason: overrideReason } : {}),
-      ...(weeks?.regular?.length ? { p_regular_week: weeks.regular } : {}), ...(weeks?.prereq?.length ? { p_prereq_week: weeks.prereq } : {}) }), [shown, groupId, studentId, prereqBatch, choices]);
+      ...(weeks?.regular?.length ? { p_regular_week: weeks.regular } : {}), ...(weeks?.prereq?.length ? { p_prereq_week: weeks.prereq } : {}) }), [shown, groupId, studentId, choices]);
   const check = useCallback(async (weeks: { regular: unknown[] | null; prereq: unknown[] | null }, backup: BackupClass[], overrideReason?: string, rule?: BackupRules | null) => {
     // the trial is undone, so it passes a paused course side (the real save still asks for Enrol anyway)
     const a = args("", overrideReason || "Backup hours check (trial run, undone)", weeks);

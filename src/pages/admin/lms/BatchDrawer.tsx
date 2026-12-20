@@ -8,6 +8,7 @@ import { useDataChanged } from "@/lib/liveData";
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { useParams, useSearchParams } from "react-router-dom";
 import { supabase } from "@/pages/admin/lib/supabase";
+import { batchBillableGet, batchBillableSet } from "@/pages/admin/lib/trainerWeekHours";
 import { rto, rtoFlow, type LocationRooms, type StaffOption } from "@/pages/admin/lib/rto";
 import { Modal } from "@/pages/admin/components/ui";
 import LoadingState from "@/components/ui/LoadingState";
@@ -208,20 +209,32 @@ function UnitMoveDialog({ unit, onClose, onDone }: { unit: Unit; onClose: () => 
 function EditDialog({ batch, onClose, onDone }: { batch: BatchView; onClose: () => void; onDone: (m: string) => void }) {
   const [name, setName] = useState(batch.name); const [seats, setSeats] = useState(batch.capacity ? String(batch.capacity) : "");
   const [busy, setBusy] = useState(false); const [error, setError] = useState("");
+  // TRAINER-WEEK-HOURS (owner 2026-12-20: billable per batch, "Yes admin mark it"): the batch's class hours count as billable or non-billable trainer hours.
+  // rule-policy: technical trainer-week-hours 2026-12-20 owner (TRAINER-WEEK-HOURS): only an Admin / RTO Manager marks a batch billable; no configurable value.
+  const [billable, setBillable] = useState<boolean | null>(null); const [wasBillable, setWasBillable] = useState<boolean | null>(null);
+  useEffect(() => { batchBillableGet(batch.id).then((v) => { setBillable(v); setWasBillable(v); }).catch((e) => setError(e instanceof Error ? e.message : "The batch's billing could not be read.")); }, [batch.id]);
   const save = async () => {
     setBusy(true); setError("");
+    if (billable !== null && billable !== wasBillable) { try { await batchBillableSet(batch.id, billable); } catch (e) { setBusy(false); setError(e instanceof Error ? e.message : "Not saved."); return; } }
     if (name.trim() !== batch.name) { const { error: e } = await supabase.rpc("batch_rename", { p_batch: batch.id, p_name: name.trim() }); if (e) { setBusy(false); setError(e.message); return; } }
     if ((seats || null) !== (batch.capacity ? String(batch.capacity) : null)) {
       const { error: e } = await supabase.rpc("batch_set_seats", { p_batch: batch.id, p_seats: seats ? Number(seats) : null }); if (e) { setBusy(false); setError(e.message); return; }
     }
     setBusy(false); onDone("Saved.");
   };
-  return <Modal open title="Edit name and seats" onClose={onClose} footer={<div className="flex justify-end gap-2"><button type="button" className={btn} onClick={onClose}>Cancel</button>
+  return <Modal open title="Edit name, seats and billing" onClose={onClose} footer={<div className="flex justify-end gap-2"><button type="button" className={btn} onClick={onClose}>Cancel</button>
     <button type="button" className={primary} disabled={busy || !name.trim()} onClick={() => void save()}>{busy ? "Saving…" : "Save"}</button></div>}>
     <div className="space-y-2 text-sm">
       <label className="block text-xs font-semibold text-foreground-700">Name<input className={inp} value={name} maxLength={120} onChange={(e) => setName(e.target.value)} /></label>
       <label className="block text-xs font-semibold text-foreground-700">Seats (blank: the room&rsquo;s capacity)<input type="number" min={1} max={1000} className={inp} value={seats} onChange={(e) => setSeats(e.target.value)} /></label>
       <p className="text-xs text-foreground-500">More students than seats is allowed for an Admin: the database warns and logs it.</p>
+      {/* // rule-policy: technical trainer-week-hours 2026-12-20 owner (TRAINER-WEEK-HOURS): billable or non-billable trainer hours per batch; no configurable value. */}
+      <fieldset className="rounded-md border border-background-200 p-2" data-testid="bd-billable"><legend className="px-1 text-xs font-semibold text-foreground-700">Trainer hours on this batch are</legend>
+        {billable === null ? <p className="text-xs text-foreground-500">Loading…</p> : <div className="flex gap-4">
+          <label className="flex items-center gap-1.5"><input type="radio" name="bd-billable" checked={billable} onChange={() => setBillable(true)} />Billable</label>
+          <label className="flex items-center gap-1.5"><input type="radio" name="bd-billable" checked={!billable} onChange={() => setBillable(false)} />Non-billable</label></div>}
+        {/* // rule-policy: technical trainer-week-hours 2026-12-20 owner (TRAINER-WEEK-HOURS): display of the set and booked hours; no configurable value. */}
+        <p className="mt-1 text-xs text-foreground-500">Counted in the trainer&rsquo;s Billable or Non-billable hours a week (Resources › Trainers).</p></fieldset>
       {error ? <p role="alert" className="rounded-md border border-red-200 bg-red-50 px-3 py-2 text-red-800">{error}</p> : null}
     </div>
   </Modal>;

@@ -4,6 +4,14 @@ Release and progress log moved out of CLAUDE.md on 2026-11-27 (it was the "Curre
 task, under the date it carries (an entry without its own date sits under the date of the entry before it in the old file). Exact
 repeats of the same entry were kept once. New entries go at the top, under today's date. CLAUDE.md never carries release notes.
 
+## 2026-12-20 TRAINER-WEEK-HOURS (owner: "For trainor we need assign max hrs per week ... billable and nonbillanle hrs ... 3 columns"; "only trainer"; "Must equal max"; "trainor can't be booked more than 20 hrs"; "Admin put those not trainer"; billable per batch "Yes admin mark it")
+- A trainer's Max hours a week = Billable + Non-billable (hr.trainer_week_limits, check that they add up), set only by an Admin / RTO Manager on Resources › Trainers (click a Billable / Non-billable / Max cell: drawer); trainers only; "No limit" clears it.
+- Each batch is Billable (default) or Non-billable (intake_batches.billable), set in the batch drawer's Edit name, seats and billing.
+- A trainer is never booked over their Max in a week (Mon-Sun, billable and non-billable together; tentative and cancelled classes out, joined classes once, from this week on; aXcelerate import exempt): statement triggers on class_sessions + the CLASS-CHECKS-ONCE end check; the Max cannot be set below hours already booked.
+- Resources › Trainers: Teaching h is replaced by Billable / Non-billable / Max per week, booked against set for the week shown (amber over billable / non-billable, red over max).
+- Migration 20261220020000 (lab only, NOT applied hosted). Lab: continuous_enrolment 765 ok, the 13 failures the same as before; 13 new trainer-week-hours cases pass. Browser e2e NOT RUN.
+- Rules: added "A trainer's billable and non-billable hours must add up to their max hours a week", "A trainer cannot be booked for more than their max hours in any week", "Each batch is marked billable or non-billable by an Admin". rules-register: TRAINER-WEEK-HOURS
+
 ## 2026-12-20 TRAINER-TAE-REQUIRED (owner: "tae is must and we call api to get subjects so no manual selection", "trainor must be assigned course via tae"; takes over TRAINER-QUALIFICATIONS-READ, owner "Take it over")
 - Staff wizard: a trainer gets a required "TAE certificate" step (new document type TAE); Submit is refused without it (database: hr_svc_onboarding_submit, document check, stage, HR's required list). Other staff are not asked. The TAE certificate is read for its codes like an academic record (staff-onboarding).
 - Courses only from certificates: staff_courses_set / course_trainers_set keep or take off a course, never add one ("Courses come from the trainer's certificates..."). The aXcelerate trainer import still links courses taught there. Screens: activation dialog, HR Courses card, status drop-down, Resources › Trainers, course Trainers drawer, Add employee (no Active trainer), offer pay details: course pick lists removed; courses shown read-only with Take off.

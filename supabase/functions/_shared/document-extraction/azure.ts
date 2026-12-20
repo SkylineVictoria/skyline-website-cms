@@ -262,12 +262,16 @@ function toOutcome(result: Json, request: ExtractionRequest, modelId: string, re
   if (typeof result.modelId === "string" && result.modelId !== modelId) return failure("schema", "The extraction response did not match the requested model.", false);
   if (!Array.isArray(result.documents)) return failure("schema", "The extraction response did not match the required schema.", true);
   const usage = { provider: AZURE_PROVIDER_ID, model: modelId, apiVersion, pages: Array.isArray(result.pages) ? result.pages.length : null };
-  const doc = result.documents.find(isObject);
+  // PASSPORT-PICK-DOC: a file holding several documents (e.g. a passport's data page and its address page, read as an ID card)
+  // uses the one of the requested kind, not simply the first one found.
+  const docs = result.documents.filter(isObject);
+  const wanted = expectedDocType[request.category];
+  const doc = (wanted ? docs.find((d) => typeof d.docType === "string" && wanted.test(d.docType.toLowerCase().replace(/[^a-z]/g, ""))) : undefined) ?? docs[0];
   if (!doc) return { ok: true, detectedType: "unknown", categoryMismatch: false, fields: {}, evidence: [], warnings: ["No document was recognised."], operationId: resultId, usage };
   const isId = modelId.startsWith("prebuilt-idDocument");
   const { mapped, mismatch } = isId ? mapIdDocument(doc, request.category) : { mapped: mapCustomModel(doc), mismatch: false };
   const confidence = validConfidence(mapped.confidence);
-  const warnings = [...mapped.warnings, ...(result.documents.filter(isObject).length > 1 ? ["Several documents were found; only the first was used."] : [])];
+  const warnings = [...mapped.warnings, ...(docs.length > 1 ? [`Several documents were found; the ${doc === docs[0] ? "first" : "matching"} one was used.`] : [])];
   return {
     ok: true, detectedType: typeof doc.docType === "string" ? doc.docType : request.category, categoryMismatch: mismatch,
     fields: mismatch ? {} : mapped.fields, evidence: mismatch ? [] : mapped.evidence, ...(confidence && !mismatch ? { confidence } : {}),

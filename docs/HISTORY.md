@@ -4,6 +4,11 @@ Release and progress log moved out of CLAUDE.md on 2026-11-27 (it was the "Curre
 task, under the date it carries (an entry without its own date sits under the date of the entry before it in the old file). Exact
 repeats of the same entry were kept once. New entries go at the top, under today's date. CLAUDE.md never carries release notes.
 
+## 2026-12-20 PASSPORT-PICK-DOC (Edge: portal-document-extract, document-classify; owner: "Passport didn't get scanned fix plz")
+- Cause (hosted, read-only): MALHAR's passport PDF holds several documents; Azure listed an ID card first and the reader used only the first one, so it was a category mismatch with no fields.
+- Fix (_shared/document-extraction/azure.ts): the document of the requested kind (passport / licence) among those found is used, else the first. Test added in scripts/test-azure-provider.ts (99/99).
+- rules-register: none reads the right page of a file; no rule changes
+
 ## 2026-12-20 SAVE-ERROR-SHOWN (frontend only; owner: "Running on same screen and it's same loop coming not moving further")
 - Cause (hosted, read-only + rolled-back probe): the draft's email was already another student's (BRIJESH, draft 249991b6); every save was refused (23505 "A student with this email already exists...") and the form only showed "Save failed. Retry".
 - Enrolment form: a refused save shows its reason in the footer ("Not saved: ... Retry"), under the email field when it is the email, and on the documents screen. No database change.

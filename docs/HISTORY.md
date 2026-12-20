@@ -4,6 +4,13 @@ Release and progress log moved out of CLAUDE.md on 2026-11-27 (it was the "Curre
 task, under the date it carries (an entry without its own date sits under the date of the entry before it in the old file). Exact
 repeats of the same entry were kept once. New entries go at the top, under today's date. CLAUDE.md never carries release notes.
 
+## 2026-12-20 VOE-MAY-TAKE-COE (frontend only; owner: "I activated course but don't see it in enrollment form", "We can give coe option to voe student too right just open it")
+- Cause (hosted, read-only): AUR30620 offers CoE only (VoE side off, no VoE intake); the test student BRIJESH has visa 010 (bridging), so the form held them to VoE and greyed CoE ("not for this student").
+- Enrolment form: a VoE student (citizen / PR / any non-student visa) also sees CoE start dates and may pick one (VoE picked first when offered); a student visa holder stays CoE only. A CoE pick takes the CoE intake's fees and dates. No database change (no side check there).
+- The VoE-uses-CoE-batches migration (draft 20261220030000) was dropped on the owner's "stop voe"; it stays applied in the reused lab only (lab to be refreshed).
+- Checks: type-check, lint, build, test:portal-application-access pass. Browser e2e NOT RUN.
+- Rules: added "A VoE student may also pick a CoE intake". rules-register: VOE-MAY-TAKE-COE
+
 ## 2026-12-19 AXCELERATE-STUDENTS-LOCK (frontend only)
 - Import centre › Students, on top of AXCELERATE-IMPORT-LOCK: Import all is locked too; while an import runs (this screen's, or one still open on the server from another screen or a closed page) every button is greyed out until it has finished; the progress line says "Not finished yet". An open run shows its progress with "Carry it on here" and "Stop it". Leaving the screen mid-run asks first.
 - Rules: added "While a student import is running, the Import centre's student buttons cannot be pressed" (fixedRules.ts). rules-register: AXCELERATE-STUDENTS-LOCK

@@ -25,7 +25,7 @@ do $hosted_guard$ begin if (select system_identifier from pg_control_system()) =
 -- permanent pay link; split (first part, in effect once received), pay link first part or more, reminders, the Issue CoE / VoE gate and override, the
 -- same rows on the Qualification, withdrawn before the CoE: unpaid cancelled and a 05D refund request.
 -- INITIAL-FEES part 2 (owner 11 Dec, section 8b): library fees invoiced at once, custom fees after the RTO Manager or CEO, Pay now, reminders (3 days, 24 h, 3 overdue, then a staff task), the three fee sections and dues.
-select plan(523);
+select plan(526);
 create function pg_temp.fx_usi_valid() returns trigger language plpgsql as $fx$ begin
   insert into public.application_usi(application_id, usi, status, environment)
   select new.id, s.details->>'usi_number', 'valid', 'test' from public.enrollment_students s
@@ -1516,6 +1516,21 @@ alter table public.enrollment_application_courses enable trigger portal_course_e
 select is((select string_agg(course_id || ':' || (enrol_cents + material_cents), ',') from public.initial_fee_amounts('b9100000-0000-0000-0000-000000000005')), 'course-sp-test:100000',
   'SLUG an application course stored by slug resolves to its course and fees');
 update public.enrollment_application_courses set course_id = 'course-sp-test' where application_id = 'b9100000-0000-0000-0000-000000000005';
+-- INTAKE-FEES-INHERIT (owner 2026-12-20): an intake with only its own tuition line keeps the course's enrolment and material fees
+create temp table ifi_keep on commit drop as select id, intake_id from public.enrollment_application_courses where application_id = 'b9100000-0000-0000-0000-000000000005';
+insert into public.course_fee_items(course_id, intake_id, item_type, label, amount_cents, gst_treatment)
+values ('course-sp-test', 'f9100000-0000-0000-0000-000000000001', 'tuition', 'Tuition fee (class cost)', 1200000, 'gst_free');
+update public.enrollment_application_courses set intake_id = 'f9100000-0000-0000-0000-000000000001' where application_id = 'b9100000-0000-0000-0000-000000000005';
+select is((select string_agg(course_id || ':' || enrol_cents || '+' || material_cents, ',') from public.initial_fee_amounts('b9100000-0000-0000-0000-000000000005')), 'course-sp-test:25000+75000',
+  'INTAKE-FEES-INHERIT an intake with only a tuition line keeps the course''s enrolment and material fees (initial fees)');
+select is((select trim_scale((v->'fees.tuition'->>'raw')::numeric) || '|' || trim_scale((v->'fees.application'->>'raw')::numeric) || '|' || trim_scale((v->'fees.material'->>'raw')::numeric) || '|' || trim_scale((v->'fees.deposit'->>'raw')::numeric) || '|' || trim_scale((v->'fees.total'->>'raw')::numeric)
+  from (select public.application_letter_course(x, 'DD/MM/YYYY', (select s from public.cms_settings s limit 1), '') v from public.enrollment_application_courses x
+        where x.application_id = 'b9100000-0000-0000-0000-000000000005' limit 1) z), '12000|250|750|1000|13000',
+  'INTAKE-FEES-INHERIT the letter: the intake''s tuition, the course''s application and material fees, initial fees and total from both');
+select is((select count(*)::int from public.course_fee_items_effective('course-sp-test', 'f9100000-0000-0000-0000-000000000002')), 0,
+  'INTAKE-FEES-INHERIT an intake without lines of its own takes nothing from here (the course''s fees are used as before)');
+delete from public.course_fee_items where course_id = 'course-sp-test' and intake_id = 'f9100000-0000-0000-0000-000000000001';
+update public.enrollment_application_courses x set intake_id = k.intake_id from ifi_keep k where x.id = k.id;
 -- ---------------------------------------------------------------- 13. CEO-PLAN-CHANGES (client 2026-12-14): a charge on a live plan
 select pg_temp.as_postgres();
 select pg_temp.put('ch_n0', (select count(*)::text from public.payment_plan_instalments where plan_id = pg_temp.v('p1') and kind = 'charge'));

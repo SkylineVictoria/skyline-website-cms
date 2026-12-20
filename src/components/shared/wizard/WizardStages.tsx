@@ -1,3 +1,4 @@
+import type { ReactNode } from "react";
 /**
  * The progress of a wizard as a few stages (a slim bar each) instead of one pill per step: done stages are filled, the current one is
  * part filled, and the line under it says which step of how many this is. Clicking a stage goes to its first step (the wizard decides
@@ -16,7 +17,7 @@ export interface WizardStage {
   left?: number;
 }
 
-export default function WizardStages({ stages, current, total, stepTitle, onSelect, after, percent, timeLeft, message }: {
+export default function WizardStages({ stages, current, total, stepTitle, onSelect, after, percent, timeLeft, message, extra }: {
   stages: readonly WizardStage[];
   /** Index of the current step in the wizard's step list. */
   current: number;
@@ -31,6 +32,8 @@ export default function WizardStages({ stages, current, total, stepTitle, onSele
   timeLeft?: string;
   /** One short encouraging line under the bars. */
   message?: string;
+  /** WIZARD-FIELD-TALLY: shown under the line (the counts of filled boxes). */
+  extra?: ReactNode;
 }) {
   const counted = percent !== undefined;
   return (
@@ -81,6 +84,7 @@ export default function WizardStages({ stages, current, total, stepTitle, onSele
         <div className="mt-2.5" data-testid="wizard-progress">
           <p className="text-xs text-foreground-600"><span className="font-semibold text-foreground-950">{percent}% done</span>{timeLeft ? ` · ${timeLeft}` : ""} · <span className="text-foreground-700">{stepTitle}</span></p>
           {message ? <p className="mt-1 text-xs text-green-800" data-testid="wizard-progress-message">{message}</p> : null}
+          {extra}
         </div>
       ) : (
         <p className="mt-2.5 text-xs text-foreground-500">Step {current + 1} of {total} · <span className="font-medium text-foreground-700">{stepTitle}</span></p>

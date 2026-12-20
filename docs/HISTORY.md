@@ -5,6 +5,11 @@ task, under the date it carries (an entry without its own date sits under the da
 repeats of the same entry were kept once. New entries go at the top, under today's date. CLAUDE.md never carries release notes.
 
 
+## 2026-12-20 WIZARD-FIELD-TALLY (branch; frontend only)
+- The enrolment wizard shows the real numbers: boxes in the form (every box plus each detail read from the documents), how many were read from the documents (the reader's record), set automatically (defaults, the student record) and typed by hand (remembered with the draft as wizard.typedFields). Shown as four tiles under the progress line, in the "N of M boxes filled in for you" panel (now every filled box, labelled Passport / Visa / English Test / Set automatically / Already on file) and in the scan panel counter ("79/104 boxes filled").
+- Files: src/pages/agency/lib/wizardProgress.ts (fieldTally), src/components/shared/wizard/WizardTally.tsx, WizardFilledForYou.tsx, WizardScanFeed.tsx, WizardStages.tsx, ApplicationWizard.tsx; test in scripts/test-portal-application-access.ts.
+- rules-register: none display only (counts of filled boxes; no limit, check or refusal changes)
+
 ## 2026-12-20 WIZARD-PROGRESS + WIZARD-FILLED-FOR-YOU + WIZARD-SCAN-FEED (branch; frontend only)
 - The enrolment wizard header shows "N% done · about N minutes left" (required documents + the main answers; answers the documents filled count) instead of "Step N of 15"; each section says Done or "N left"; one short encouraging line (filled for you, halfway, nearly done, last step).
 - Question screens show the answers filled without typing (passport / documents / already on file): a side panel on a wide screen, a closed strip on a phone.

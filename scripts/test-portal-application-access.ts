@@ -1114,3 +1114,23 @@ test("LOGI-AVETMISS: every mandatory AVETMISS and study answer is asked, with it
   assert.equal(optionLabel("Year 12 or equivalent - 12"), "Year 12 or equivalent");
   assert.equal(optionLabel("Yes"), "Yes");
 });
+
+test('WIZARD-PROGRESS: percent, minutes left, per-stage left, messages and the answers filled for you', async () => {
+  const { wizardProgress, timeLeftLabel, progressMessage, filledForYouItems } = await import("../src/pages/agency/lib/wizardProgress.ts");
+  const stages = [{ id: "documents", screens: [], documents: [true, false] }, { id: "about", screens: ["personal", "emergency"] }, { id: "submit", screens: ["declare"] }];
+  const answers = { first_name: "Malhar", last_name: "Shah", dob: "2000-01-01", gender: "Male", passport_number: "Z123", ec_name: "Typed" };
+  const p = wizardProgress(stages, answers, new Set(["ec_name"]));
+  // counted: 2 documents + 10 personal + 2 emergency + 2 declare = 16; done: 1 document + 5 personal + 1 emergency = 7
+  assert.equal(p.percent, Math.round((7 / 16) * 100));
+  assert.deepEqual(p.stages.map((s) => s.left), [1, 6, 2]);
+  assert.equal(p.filledForYou, 5); // ec_name was typed
+  assert.equal(p.minutesLeft, Math.ceil((60 + 8 * 15) / 60));
+  assert.equal(timeLeftLabel(0), ""); assert.equal(timeLeftLabel(1), "under a minute left"); assert.equal(timeLeftLabel(4), "about 4 minutes left");
+  assert.match(progressMessage({ percent: 40, minutesLeft: 3, screen: "personal", firstQuestion: true, filledForYou: 5, lastStep: false }), /5 answers are already filled in/);
+  assert.match(progressMessage({ percent: 55, minutesLeft: 3, screen: "usi", firstQuestion: false, filledForYou: 5, lastStep: false }), /Halfway/);
+  assert.match(progressMessage({ percent: 95, minutesLeft: 1, screen: "declare", firstQuestion: false, filledForYou: 5, lastStep: true }), /Last step/);
+  const items = filledForYouItems({ ...answers, employment: "Full-Time Employee - 01" }, new Set(["ec_name"]), { label: () => undefined, passportRead: true, documentsRead: true, currentScreen: "identifier" });
+  assert.equal(items[0].key, "employment"); assert.equal(items[0].value, "Full-Time Employee"); assert.equal(items[0].source, "Your documents");
+  assert.equal(items.find((i) => i.key === "dob")?.source, "Passport");
+  assert.equal(items.some((i) => i.key === "ec_name"), false);
+});

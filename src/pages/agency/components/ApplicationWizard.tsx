@@ -36,6 +36,7 @@ import { PR_ANSWER, isDomesticPassport, isPermanentSubclass, notPermanentSubclas
 import { carriedFromLabel } from "@/pages/agency/lib/documentAttachments";
 import { PROGRESS_FIELDS, filledForYouItems, progressMessage, timeLeftLabel, wizardProgress } from "@/pages/agency/lib/wizardProgress";
 import WizardFilledForYou from "@/components/shared/wizard/WizardFilledForYou";
+import WizardScanFeed from "@/components/shared/wizard/WizardScanFeed";
 import { AVETMISS_EXTRA_FIELDS, AVETMISS_FIELD_SCREEN, CHECKLIST_OPTIONS, FINISH_SCREEN_FIELDS, HOME_ADDRESS_FIELDS, OSHC_SELF_CONFIRM, oshcTickNeeded, avetmissMissingField, avetmissMissingScreen, avetmissYear, optionsOf, titleFromGender, type FinishSummary } from "@/pages/agency/lib/wizardFinish";
 import { parseCodeList, parsePriorEducation, priorEducationProblem } from "@/pages/admin/components/avetmiss/avetmissValues";
 import { syncApplicationAvetmiss } from "@/pages/admin/components/avetmiss/avetmissSync";
@@ -1537,6 +1538,10 @@ export default function ApplicationWizard({ applicationId, agencyName, onFinish,
     documentsRead: documents.some((doc) => doc.extraction === "done"),
     skipScreens: new Set(WIZARD_QUESTIONS.filter((item) => skipStep(item)).map((item) => item.id)) }) : [];
   // rule-policy: technical wizard-progress 2026-12-20 owner (WIZARD-PROGRESS): progress display (done / left per section); display only, no configurable value.
+  // WIZARD-SCAN-FEED: on the document screens, what is uploading and being read (and what was read) beside the upload.
+  const scanDocs = documents.filter((doc) => !dismissed.has(doc.id));
+  // rule-policy: technical wizard-scan-feed 2026-12-20 owner (WIZARD-SCAN-FEED): the scan panel shows on the document screens once a file is added; display only, no configurable value.
+  const showScan = ready && !question && !chooseView && !submittedRef && (scanDocs.length > 0 || pending.length > 0);
   const progressNote = progressMessage({ percent: progress.percent, minutesLeft: progress.minutesLeft, screen: question?.id ?? "documents",
     firstQuestion: question?.id === WIZARD_QUESTIONS[0]?.id, filledForYou: progress.filledForYou, lastStep: step === LAST_STEP });
   // While this step's file uploads or is read, the wizard is locked so nothing else can be clicked.
@@ -1786,8 +1791,8 @@ export default function ApplicationWizard({ applicationId, agencyName, onFinish,
       // ONE-DRAWER (owner 2026-12-18: "dont show two drawer"): inside the record drawer the wizard fills it instead of opening a second one.
       variant={inRecordDrawer ? "page" : "modal"}
       flush={inRecordDrawer}
-      // rule-policy: technical wizard-filled-for-you 2026-12-20 owner (WIZARD-FILLED-FOR-YOU): a wider drawer when the side panel shows; layout only, no configurable value.
-      wide={Boolean(question) && filledItems.length > 0}
+      // rule-policy: technical wizard-filled-for-you 2026-12-20 owner (WIZARD-FILLED-FOR-YOU, WIZARD-SCAN-FEED): a wider drawer when a side panel shows; layout only, no configurable value.
+      wide={(Boolean(question) && filledItems.length > 0) || showScan}
       // rule-policy: technical wizard-stays 2026-12-14 owner (WIZARD-STAYS): clear wording (whose enrollment form, which agent, saved where left); no configurable value.
       title={studentFullName ? `Enrollment form: ${studentFullName}` : "Enrollment form"}
       subtitle={`${confirmMode ? "Your consultant has filled this in. Check every screen from the passport to the end and press Next to confirm it, then sign." : "Upload the documents, answer a few questions and submit. Everything is saved as you go and opens where you left off."}${agencyName ? ` Consultant: ${agencyName}` : ""}`}
@@ -1970,7 +1975,15 @@ export default function ApplicationWizard({ applicationId, agencyName, onFinish,
         ) : null
       }
     >
-      {body()}
+      {showScan ? (
+        <div className="lg:flex lg:items-start lg:gap-5">
+          <div className="min-w-0 flex-1">
+            <WizardScanFeed as="strip" docs={scanDocs} pending={pending} label={fieldLabel} />
+            {body()}
+          </div>
+          <WizardScanFeed as="panel" docs={scanDocs} pending={pending} label={fieldLabel} />
+        </div>
+      ) : body()}
       <EnglishNotMetDialog open={englishNotMet} onBack={backToEnglishOptions} />
       {replaceAsk ? (
         <ConfirmDialog title={`A ${replaceAsk.target.noun} is already uploaded. Replace it?`} confirmLabel={`Replace ${replaceAsk.target.noun}`}

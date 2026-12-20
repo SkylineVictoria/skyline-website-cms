@@ -4,6 +4,14 @@ Release and progress log moved out of CLAUDE.md on 2026-11-27 (it was the "Curre
 task, under the date it carries (an entry without its own date sits under the date of the entry before it in the old file). Exact
 repeats of the same entry were kept once. New entries go at the top, under today's date. CLAUDE.md never carries release notes.
 
+## 2026-12-20 INTAKE-FEES-INHERIT (migration 20261220030000; owner: "It's already there fix it", "Yes push")
+- Cause (hosted, read-only): AUR30620's CoE intake d222d750 had one fee line of its own (Tuition $12,000, the aXcelerate class cost); an intake with any line used only its own lines, so the Letter of Offer showed Application and Material fees as missing (Send locked) and no initial fees could be made.
+- Fix: course_fee_items_effective: an intake with lines of its own takes the course's application / enrolment, registration and material lines for the types it lacks (never tuition, OSHC, deposit or discount). Used by application_letter_course (lines, total, GST), initial_fee_amounts and payment_initial_fees_invoice. Old letters / invoices unchanged.
+- Lab: student_payments 526/526 (3 new INTAKE-FEES-INHERIT cases); phase4_authorization_positive 1091/1092 (292: the reused lab's Website settings have no legal name / ABN; not fees). Hosted rolled-back probe: MALHAR's letter Application 250, Material 1,250, Tuition 12,000, Initial fees 1,500, Total 13,500. APPLIED hosted 2026-12-20, history row md5 c25601f62ac8f00acfe03db1489a5211 = the file.
+- Also in this push: supabase/migrations/20261220010000_trainer_tae_required.sql (applied hosted earlier today, md5 4f340185692d1ef55042b3895f27fbd5 = hosted) and its line classifications, so the folder matches hosted's history; the TAE function / frontend release stays with the owner's ChatGPT session. rules-register: none copied hosted SQL (20261220010000).
+- Rules: added "An intake's own fees replace only the fees it sets; the application, registration and material fees it lacks come from the course". rules-register: INTAKE-FEES-INHERIT
+- Open: the CoE intake tuition is $12,000 (total $13,500 with the fees); change the intake's tuition line if it should be $9,500.
+
 ## 2026-12-20 OSHC-BEFORE-RESIDENCY (frontend only; owner: "What's prob and fix")
 - Cause: the Health insurance (OSHC) upload was shown only after the residency answer was No; an OSHC certificate dropped with the other files before that was turned away ("Not one of the documents this application needs").
 - Enrolment form: the Health insurance upload stays open until the student is known to be domestic (PR or Australian passport); optional as before.

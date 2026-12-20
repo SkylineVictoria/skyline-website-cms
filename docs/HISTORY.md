@@ -10,6 +10,7 @@ repeats of the same entry were kept once. New entries go at the top, under today
 - Database (20261220040000_side_lock.sql, one-match anchors): batch_students_master_calendar now refuses any batch place of the other side (PreReq or Regular, home, unit or add-on; insert or move) with 23514 "This student follows the <CoE/VoE> cycle: choose a <CoE/VoE> batch."; archived rows and the aXcelerate import untouched, past rows not re-checked. placement_plan_core, intake_enrol_student and placement_save lose the other-side PreReq path; qualification_create_from_application without an intake takes the side chosen on the form (application_course_side) before the visa. CoE / VoE paperwork stays by visa.
 - Frontend: Enrol in batch drops the CoE / VoE picker and states the student's cycle; usePlacement drops its PreReq-batch argument.
 - Tests: continuous_enrolment.sql side-lock cases (9 pass). Fresh lab: continuous_enrolment 753/768, the same 15 failures as live/main ed5feab without this migration; other suites as the known list. Hosted rolled-back probe: anchors apply, other side refused, own side accepted.
+- Hosted: applied 2026-12-20 with its history row (md5 matches the file); AUR30620's VoE side switched back on (its course_calendar_sides_off row removed, owner).
 - rules-register: SIDE-LOCK (added "A student follows one cycle ..."; no voe-mix-sides entry existed to remove)
 
 ## 2026-12-20 WIZARD-FIELD-TALLY (branch; frontend only)

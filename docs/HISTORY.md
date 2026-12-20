@@ -4,6 +4,13 @@ Release and progress log moved out of CLAUDE.md on 2026-11-27 (it was the "Curre
 task, under the date it carries (an entry without its own date sits under the date of the entry before it in the old file). Exact
 repeats of the same entry were kept once. New entries go at the top, under today's date. CLAUDE.md never carries release notes.
 
+
+## 2026-12-20 WIZARD-PROGRESS + WIZARD-FILLED-FOR-YOU (branch; frontend only)
+- The enrolment wizard header shows "N% done · about N minutes left" (required documents + the main answers; answers the documents filled count) instead of "Step N of 15"; each section says Done or "N left"; one short encouraging line (filled for you, halfway, nearly done, last step).
+- Question screens show the answers filled without typing (passport / documents / already on file): a side panel on a wide screen, a closed strip on a phone.
+- Files: src/pages/agency/lib/wizardProgress.ts, src/components/shared/wizard/WizardFilledForYou.tsx, WizardStages.tsx, ApplicationWizard.tsx; test in scripts/test-portal-application-access.ts.
+- rules-register: none display only (progress estimate and a list of filled answers; no limit, check or refusal changes)
+
 ## 2026-12-20 INTAKE-FEES-INHERIT (migration 20261220030000; owner: "It's already there fix it", "Yes push")
 - Cause (hosted, read-only): AUR30620's CoE intake d222d750 had one fee line of its own (Tuition $12,000, the aXcelerate class cost); an intake with any line used only its own lines, so the Letter of Offer showed Application and Material fees as missing (Send locked) and no initial fees could be made.
 - Fix: course_fee_items_effective: an intake with lines of its own takes the course's application / enrolment, registration and material lines for the types it lacks (never tuition, OSHC, deposit or discount). Used by application_letter_course (lines, total, GST), initial_fee_amounts and payment_initial_fees_invoice. Old letters / invoices unchanged.

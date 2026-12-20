@@ -34,6 +34,8 @@ import WizardFinishSteps from "@/pages/agency/components/WizardFinishSteps";
 import { ResidencyQuestions } from "@/pages/agency/components/WizardResidency";
 import { PR_ANSWER, isDomesticPassport, isPermanentSubclass, notPermanentSubclass, residencyAnswered, studentKind, studyLoadFor, visaNeed, type VisaNeed } from "@/pages/agency/lib/residency";
 import { carriedFromLabel } from "@/pages/agency/lib/documentAttachments";
+import { PROGRESS_FIELDS, filledForYouItems, progressMessage, timeLeftLabel, wizardProgress } from "@/pages/agency/lib/wizardProgress";
+import WizardFilledForYou from "@/components/shared/wizard/WizardFilledForYou";
 import { AVETMISS_EXTRA_FIELDS, AVETMISS_FIELD_SCREEN, CHECKLIST_OPTIONS, FINISH_SCREEN_FIELDS, HOME_ADDRESS_FIELDS, OSHC_SELF_CONFIRM, oshcTickNeeded, avetmissMissingField, avetmissMissingScreen, avetmissYear, optionsOf, titleFromGender, type FinishSummary } from "@/pages/agency/lib/wizardFinish";
 import { parseCodeList, parsePriorEducation, priorEducationProblem } from "@/pages/admin/components/avetmiss/avetmissValues";
 import { syncApplicationAvetmiss } from "@/pages/admin/components/avetmiss/avetmissSync";
@@ -1521,7 +1523,22 @@ export default function ApplicationWizard({ applicationId, agencyName, onFinish,
   // BULK-NEXT-BY-HAND (owner 2026-12-18: "let user click on next"): the documents page no longer moves on by itself once the list is
   // complete; Next does.
   const chooseView = ready && docMode === "" && !submittedRef && step === 0 && pending.length === 0 && (documents.length === 0 || confirmMode);
-  const wizardStages: WizardStage[] = stageRanges.map((range) => ({ ...range, busy: WIZARD_STEPS.some((item, i) => i >= range.from && i <= range.to && stepBusy(item)) }));
+  // WIZARD-PROGRESS (owner 2026-12-20): how much is done (required documents and the main answers; documents' answers count) and the
+  // minutes left, instead of "Step N of 15"; each stage says Done or how many are left.
+  const progress = wizardProgress(stageRanges.map((range) => ({
+    id: range.id,
+    screens: ALL_STEPS.slice(range.from, range.to + 1).filter((item) => !skipStep(item) && item.id in PROGRESS_FIELDS).map((item) => item.id),
+    documents: WIZARD_STEPS.filter((item, i) => i >= range.from && i <= range.to && !skipStep(item) && stepRequired(item)).map((item) => stepHasDoc(item)),
+  })), answers, touchedRef.current);
+  const wizardStages: WizardStage[] = stageRanges.map((range, i) => ({ ...range, busy: WIZARD_STEPS.some((item, j) => j >= range.from && j <= range.to && stepBusy(item)), total: progress.stages[i]?.total, left: progress.stages[i]?.left }));
+  // WIZARD-FILLED-FOR-YOU: the answers filled without typing, beside the questions (a strip on a phone).
+  const filledItems = question ? filledForYouItems(answers, touchedRef.current, { label: fieldLabel, currentScreen: question.id,
+    passportRead: documents.some((doc) => doc.category === "Passport" && doc.extraction === "done"),
+    documentsRead: documents.some((doc) => doc.extraction === "done"),
+    skipScreens: new Set(WIZARD_QUESTIONS.filter((item) => skipStep(item)).map((item) => item.id)) }) : [];
+  // rule-policy: technical wizard-progress 2026-12-20 owner (WIZARD-PROGRESS): progress display (done / left per section); display only, no configurable value.
+  const progressNote = progressMessage({ percent: progress.percent, minutesLeft: progress.minutesLeft, screen: question?.id ?? "documents",
+    firstQuestion: question?.id === WIZARD_QUESTIONS[0]?.id, filledForYou: progress.filledForYou, lastStep: step === LAST_STEP });
   // While this step's file uploads or is read, the wizard is locked so nothing else can be clicked.
   const removingExpired = !expiredPassport?.error && stepDocs.some(isExpiredPassport);
   const removingWrong = !rejectedDocs[current.category]?.error && stepDocs.some(isWrongDocument);
@@ -1645,6 +1662,9 @@ export default function ApplicationWizard({ applicationId, agencyName, onFinish,
         <>
           {/* // rule-policy: technical point-to-missing 2026-12-08 owner (POINT-TO-MISSING): Next scrolls to the first empty required answer and says how many are needed; layout only, no configurable value. */}
           {neededHere ? <div className="mb-3" data-testid="wizard-needed"><WizardNotice tone="error">{neededHere === 1 ? "1 answer needed" : `${neededHere} answers needed`}: it is marked in red below.</WizardNotice></div> : null}
+          <div className="lg:flex lg:items-start lg:gap-5">
+          <div className="min-w-0 flex-1">
+          <WizardFilledForYou as="strip" items={filledItems} currentScreen={question.id} />
           <form ref={questionFormRef} noValidate onSubmit={(event) => { event.preventDefault(); clickNext(); }}>
             {finishScreen ? (
               <WizardFinishSteps question={question} answers={answers} errors={answerErrors} onChange={setAnswer} onAddress={pickAddress} summary={summary} version={hydrated} passportCountry={passportCountry} international={kind === "international"} healthUploaded={healthUploaded}
@@ -1664,6 +1684,9 @@ export default function ApplicationWizard({ applicationId, agencyName, onFinish,
             )}
             {answerSaveError ? <div className="mt-4"><PortalError message={answerSaveError} /></div> : null}
           </form>
+          </div>
+          <WizardFilledForYou as="panel" items={filledItems} currentScreen={question.id} />
+          </div>
         </>
       );
     }
@@ -1763,13 +1786,17 @@ export default function ApplicationWizard({ applicationId, agencyName, onFinish,
       // ONE-DRAWER (owner 2026-12-18: "dont show two drawer"): inside the record drawer the wizard fills it instead of opening a second one.
       variant={inRecordDrawer ? "page" : "modal"}
       flush={inRecordDrawer}
+      // rule-policy: technical wizard-filled-for-you 2026-12-20 owner (WIZARD-FILLED-FOR-YOU): a wider drawer when the side panel shows; layout only, no configurable value.
+      wide={Boolean(question) && filledItems.length > 0}
       // rule-policy: technical wizard-stays 2026-12-14 owner (WIZARD-STAYS): clear wording (whose enrollment form, which agent, saved where left); no configurable value.
       title={studentFullName ? `Enrollment form: ${studentFullName}` : "Enrollment form"}
       subtitle={`${confirmMode ? "Your consultant has filled this in. Check every screen from the passport to the end and press Next to confirm it, then sign." : "Upload the documents, answer a few questions and submit. Everything is saved as you go and opens where you left off."}${agencyName ? ` Consultant: ${agencyName}` : ""}`}
       onClose={() => void leaveDraft()}
       closeLabel="Save and close the wizard"
       stepper={
-        !landed ? <div className="skel-shimmer h-9 w-full rounded-lg" aria-hidden="true" /> : <WizardStages stages={wizardStages} current={step} total={WIZARD_STEPS.length + WIZARD_QUESTIONS.length} stepTitle={allSteps[step]?.title ?? ""} onSelect={(index) => { void goTo(index); }} />
+        // rule-policy: technical wizard-progress 2026-12-20 owner (WIZARD-PROGRESS): progress display (done / left per section); display only, no configurable value.
+        !landed ? <div className="skel-shimmer h-9 w-full rounded-lg" aria-hidden="true" /> : <WizardStages stages={wizardStages} current={step} total={WIZARD_STEPS.length + WIZARD_QUESTIONS.length} stepTitle={allSteps[step]?.title ?? ""} onSelect={(index) => { void goTo(index); }}
+          percent={progress.percent} timeLeft={timeLeftLabel(progress.minutesLeft)} message={progressNote} />
       }
       footerStart={
         <>

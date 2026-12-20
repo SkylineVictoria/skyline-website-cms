@@ -14180,5 +14180,18 @@
     "fingerprints": [
       "59738d10ad2aec7899af03f7dc053d2cdec19d6b40d961534e74325d27f11ee2"
     ]
+  },
+  {
+    "type": "technical",
+    "id": "trainer-tae-required",
+    "reason": "Lines of the TRAINER-TAE-REQUIRED migration (a trainer must upload a TAE; courses only from certificates, recorded in fixedRules.ts); the migration is applied hosted and cannot carry new comment lines.",
+    "fingerprints": [
+      "e1c2f9c8c364c729cc7db68e4f4bbd3f2ebd63adfea826e921d6ba2228bdad25",
+      "b14fffec28ea5a43227fa98c0ad3bd1d62e89804dd10a0e7d6be1c38c9810928",
+      "82970203fa36ebaf35d16763a096c0883c7340d30a0993b0aafc3943683deee7",
+      "677085ae50b0341a575b4df57ae58d07e7f70d968862781a83a694dc204f0939",
+      "d265c3ddfc37489af60f4d857d49c3e4ed26ddbff56c53de29b145b2f4865ac7",
+      "62398973095d1330e7c7f5b60ffe66688e7b04a4dff50f34b71b146f657cce3d"
+    ]
   }
 ]

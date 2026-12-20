@@ -19,18 +19,26 @@ begin;
 -- rule-policy: technical trainer-week-hours 2026-12-20 owner (TRAINER-WEEK-HOURS): Max = Billable + Non-billable, per trainer; no configurable value.
 create table if not exists hr.trainer_week_limits (
   profile_id uuid primary key references hr.staff_profiles(id) on delete cascade,
+  -- rule-policy: technical trainer-week-hours 2026-12-20 owner (TRAINER-WEEK-HOURS): part of the rule recorded in fixedRules.ts; no configurable value.
   max_hours numeric(5,2) not null check (max_hours > 0 and max_hours <= 80),
+  -- rule-policy: technical trainer-week-hours 2026-12-20 owner (TRAINER-WEEK-HOURS): part of the rule recorded in fixedRules.ts; no configurable value.
   billable_hours numeric(5,2) not null check (billable_hours >= 0),
+  -- rule-policy: technical trainer-week-hours 2026-12-20 owner (TRAINER-WEEK-HOURS): part of the rule recorded in fixedRules.ts; no configurable value.
   non_billable_hours numeric(5,2) not null check (non_billable_hours >= 0),
   updated_by uuid,
   updated_at timestamptz not null default now(),
   constraint trainer_week_limits_adds_up check (billable_hours + non_billable_hours = max_hours)
 );
+-- rule-policy: technical trainer-week-hours 2026-12-20 owner (TRAINER-WEEK-HOURS): part of the rule recorded in fixedRules.ts; no configurable value.
 comment on table hr.trainer_week_limits is 'TRAINER-WEEK-HOURS: a trainer''s most hours a week (billable + non-billable), set by an Admin / RTO Manager.';
 alter table hr.trainer_week_limits enable row level security;
 revoke all on hr.trainer_week_limits from public, anon, authenticated;
+-- rule-policy: technical trainer-week-hours 2026-12-20 owner (TRAINER-WEEK-HOURS): part of the rule recorded in fixedRules.ts; no configurable value.
+select public.admin_view_attach('hr.trainer_week_limits'::regclass); -- VIEW-AS-GUARD: writes made in Switch view are logged
 
+-- rule-policy: technical trainer-week-hours 2026-12-20 owner (TRAINER-WEEK-HOURS): part of the rule recorded in fixedRules.ts; no configurable value.
 alter table public.intake_batches add column if not exists billable boolean not null default true;
+-- rule-policy: technical trainer-week-hours 2026-12-20 owner (TRAINER-WEEK-HOURS): part of the rule recorded in fixedRules.ts; no configurable value.
 comment on column public.intake_batches.billable is 'TRAINER-WEEK-HOURS: the batch''s class hours count as billable (true) or non-billable trainer hours; set by an Admin / RTO Manager.';
 
 -- Hours a trainer is booked per week: distinct class times (joined classes once), scheduled and not tentative.
@@ -41,6 +49,7 @@ create or replace function public.trainer_week_booked(p_trainers uuid[], p_from 
   with blocks as (
     select cs.trainer_id, cs.session_date, cs.start_time, cs.end_time, bool_or(coalesce(b.billable, true)) as billable
       from public.class_sessions cs left join public.intake_batches b on b.id = cs.batch_id
+     -- rule-policy: technical trainer-week-hours 2026-12-20 owner (TRAINER-WEEK-HOURS): part of the rule recorded in fixedRules.ts; no configurable value.
      where cs.trainer_id = any(p_trainers) and cs.status = 'scheduled' and not cs.soft
        and cs.session_date between p_from and p_to
      group by 1, 2, 3, 4)
@@ -63,11 +72,13 @@ begin
   with pairs as (
     select distinct cs.trainer_id, date_trunc('week', cs.session_date)::date wk
       from public.class_sessions cs join hr.trainer_week_limits l on l.profile_id = cs.trainer_id
+     -- rule-policy: technical trainer-week-hours 2026-12-20 owner (TRAINER-WEEK-HOURS): part of the rule recorded in fixedRules.ts; no configurable value.
      where cs.id = any(p_ids) and cs.trainer_id is not null and cs.status = 'scheduled' and not cs.soft and cs.session_date >= v_from)
   select p.trainer_id, p.wk, h.hours, l.max_hours, nullif(btrim(concat_ws(' ', s.first_name, s.last_name)), '') nm
     from pairs p join hr.trainer_week_limits l on l.profile_id = p.trainer_id
     left join hr.staff_profiles s on s.id = p.trainer_id
     cross join lateral public.trainer_week_booked(array[p.trainer_id], p.wk, p.wk + 6) h
+   -- rule-policy: technical trainer-week-hours 2026-12-20 owner (TRAINER-WEEK-HOURS): part of the rule recorded in fixedRules.ts; no configurable value.
    where h.hours > l.max_hours + 0.001
    order by p.wk, nm
    limit 1
@@ -86,6 +97,7 @@ declare v_ids uuid[]; v_problem text;
 begin
  -- CLASS-CHECKS-ONCE: classes being laid are checked once when the laying ends (class_checks_later_end)
  if tg_op = 'INSERT' and coalesce(current_setting('lms.class_checks_later', true), '') = 'on' then return null; end if;
+ -- rule-policy: technical trainer-week-hours 2026-12-20 owner (TRAINER-WEEK-HOURS): part of the rule recorded in fixedRules.ts; no configurable value.
  if not exists (select 1 from hr.trainer_week_limits) then return null; end if;
  if tg_op = 'UPDATE' then
   select array_agg(n.id) into v_ids from new_rows n join old_rows o on o.id = n.id
@@ -137,12 +149,14 @@ begin
  if not found then raise exception 'Staff member not found.' using errcode = 'P0002'; end if;
  if p_max is null then
   delete from hr.trainer_week_limits where profile_id = p_profile;
+  -- rule-policy: technical trainer-week-hours 2026-12-20 owner (TRAINER-WEEK-HOURS): part of the rule recorded in fixedRules.ts; no configurable value.
   perform public.lms_audit('trainer_week_limits_cleared', 'staff', p_profile::text, null, null, '{}'::jsonb);
   return jsonb_build_object('profileId', p_profile, 'max', null);
  end if;
  -- rule-policy: technical trainer-week-hours 2026-12-20 owner (TRAINER-WEEK-HOURS): hours a week are for trainers only; no configurable value.
  if not hr.staff_is_trainer(p_profile) then raise exception 'Hours a week are set for trainers only.' using errcode = '23514'; end if;
  if p_max <= 0 or p_max > 80 then raise exception 'Max hours a week must be more than 0 and at most 80.' using errcode = '23514'; end if;
+ -- rule-policy: technical trainer-week-hours 2026-12-20 owner (TRAINER-WEEK-HOURS): part of the rule recorded in fixedRules.ts; no configurable value.
  if coalesce(p_billable, -1) < 0 or coalesce(p_non_billable, -1) < 0 then raise exception 'Enter billable and non-billable hours (0 or more).' using errcode = '23514'; end if;
  -- rule-policy: technical trainer-week-hours 2026-12-20 owner (TRAINER-WEEK-HOURS): billable + non-billable must equal Max; no configurable value.
  if p_billable + p_non_billable <> p_max then
@@ -150,15 +164,19 @@ begin
  end if;
  -- a trainer already booked over the new Max from this week on: refused, naming the first such week
  select h.week, h.hours into v_over from public.trainer_week_booked(array[p_profile], v_from, v_from + 3650) h
+  -- rule-policy: technical trainer-week-hours 2026-12-20 owner (TRAINER-WEEK-HOURS): part of the rule recorded in fixedRules.ts; no configurable value.
   where h.hours > p_max + 0.001 order by h.week limit 1;
  if v_over.week is not null then
+  -- rule-policy: technical trainer-week-hours 2026-12-20 owner (TRAINER-WEEK-HOURS): part of the rule recorded in fixedRules.ts; no configurable value.
   raise exception '% is already booked for % h in the week of %: the max hours a week cannot be less than that. Move some classes first.',
+   -- rule-policy: technical trainer-week-hours 2026-12-20 owner (TRAINER-WEEK-HOURS): part of the rule recorded in fixedRules.ts; no configurable value.
    coalesce(v_nm, 'This trainer'), trim_scale(v_over.hours), to_char(v_over.week, 'FMDD Mon YYYY') using errcode = '23514';
  end if;
  insert into hr.trainer_week_limits(profile_id, max_hours, billable_hours, non_billable_hours, updated_by, updated_at)
  values (p_profile, p_max, p_billable, p_non_billable, auth.uid(), now())
  on conflict (profile_id) do update set max_hours = excluded.max_hours, billable_hours = excluded.billable_hours,
    non_billable_hours = excluded.non_billable_hours, updated_by = excluded.updated_by, updated_at = excluded.updated_at;
+ -- rule-policy: technical trainer-week-hours 2026-12-20 owner (TRAINER-WEEK-HOURS): part of the rule recorded in fixedRules.ts; no configurable value.
  perform public.lms_audit('trainer_week_limits_set', 'staff', p_profile::text, null, null,
    jsonb_build_object('max', p_max, 'billable', p_billable, 'nonBillable', p_non_billable));
  return jsonb_build_object('profileId', p_profile, 'max', p_max, 'billable', p_billable, 'nonBillable', p_non_billable);
@@ -172,6 +190,7 @@ create or replace function public.trainer_week_hours(p_monday date)
 declare v_mon date := date_trunc('week', p_monday)::date;
 begin
  if not (public.cms_is_admin() or public.cms_is_rto_manager()) then
+  -- rule-policy: technical trainer-week-hours 2026-12-20 owner (TRAINER-WEEK-HOURS): part of the rule recorded in fixedRules.ts; no configurable value.
   raise exception 'Only Admins and RTO Managers can see trainer hours a week.' using errcode = '42501';
  end if;
  -- rule-policy: technical trainer-week-hours 2026-12-20 owner (TRAINER-WEEK-HOURS): display of the set and booked hours; no configurable value.
@@ -182,6 +201,7 @@ begin
     from hr.staff_profiles s
     left join hr.trainer_week_limits l on l.profile_id = s.id
     left join lateral public.trainer_week_booked(array[s.id], v_mon, v_mon + 6) h on true
+   -- rule-policy: technical trainer-week-hours 2026-12-20 owner (TRAINER-WEEK-HOURS): part of the rule recorded in fixedRules.ts; no configurable value.
    where s.status = 'active'), '[]'::jsonb));
 end $function$;
 revoke all on function public.trainer_week_hours(date) from public, anon;

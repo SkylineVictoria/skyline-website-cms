@@ -20,23 +20,28 @@ export default function TrainerWeekHoursDrawer({ id, name, row, onClose, onSaved
   // rule-policy: technical trainer-week-hours 2026-12-20 owner (TRAINER-WEEK-HOURS): billable + non-billable must equal max; no configurable value.
   const addsUp = filled && Math.abs(b + n - m) < 0.001;
   const problem = !filled ? "Enter all three numbers." : m <= 0 || m > 80 ? "Max hours a week must be more than 0 and at most 80."
+    // rule-policy: technical trainer-week-hours 2026-12-20 owner (TRAINER-WEEK-HOURS): part of the rule recorded in fixedRules.ts; no configurable value.
     : b < 0 || n < 0 ? "Hours cannot be below 0." : !addsUp ? `Billable + non-billable is ${Math.round((b + n) * 100) / 100} h: it must equal the max (${m} h).` : "";
   const run = async (clear: boolean) => {
     setBusy(true); setError("");
     try {
       await (clear ? setTrainerWeekLimits(id, null, null, null) : setTrainerWeekLimits(id, m, b, n));
+      // rule-policy: technical trainer-week-hours 2026-12-20 owner (TRAINER-WEEK-HOURS): part of the rule recorded in fixedRules.ts; no configurable value.
       onSaved(clear ? `${name}: no weekly limit now.` : `${name}: ${m} h a week (${b} billable, ${n} non-billable).`);
     } catch (e) { setError(e instanceof Error ? e.message : "Not saved."); }
     setBusy(false);
   };
+  // rule-policy: technical trainer-week-hours 2026-12-20 owner (TRAINER-WEEK-HOURS): part of the rule recorded in fixedRules.ts; no configurable value.
   return <Drawer title={`Hours a week · ${name}`} onClose={onClose} testId="trainer-week-hours-drawer"
     actions={<div className="flex gap-2">
+      {/* // rule-policy: technical trainer-week-hours 2026-12-20 owner (TRAINER-WEEK-HOURS): part of the rule recorded in fixedRules.ts; no configurable value. */}
       {row?.max != null ? <button type="button" className="rounded-md border border-background-300 px-3 py-1.5 text-sm font-semibold" disabled={busy} onClick={() => void run(true)}>No limit</button> : null}
       <button type="button" className="rounded-md bg-primary-700 px-3 py-1.5 text-sm font-semibold text-white disabled:opacity-50" disabled={busy || !!problem}
         title={problem || undefined} onClick={() => void run(false)} data-testid="twh-save">{busy ? "Saving…" : "Save"}</button></div>}>
     <div className="space-y-3 text-sm">
       <p className="text-foreground-600">The trainer cannot be booked for more than the max in any week (billable and non-billable classes together).
         A batch is billable or non-billable as set on the batch (Edit name, seats and billing).</p>
+      {/* // rule-policy: technical trainer-week-hours 2026-12-20 owner (TRAINER-WEEK-HOURS): part of the rule recorded in fixedRules.ts; no configurable value. */}
       <label className="block text-xs font-semibold text-foreground-700">Max hours a week
         <input type="number" min={0} max={80} step={0.5} className={inp} value={max} onChange={(e) => setMax(e.target.value)} data-testid="twh-max" /></label>
       <div className="grid grid-cols-2 gap-3">

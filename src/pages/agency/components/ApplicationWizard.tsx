@@ -770,9 +770,10 @@ export default function ApplicationWizard({ applicationId, agencyName, onFinish,
     // eslint-disable-next-line react-hooks/exhaustive-deps -- when a permanent visa is read
   }, [prVisaSubclass]);
   const temporaryPrVisa = need === "pr" ? acceptableVisa.find((doc) => doc.extraction === "done" && notPermanentSubclass(String(doc.extracted?.visa_subclass ?? ""))) : undefined;
-  // WIZARD-OPTIONAL-DOCS: the health insurance (OSHC) step is for an international student only
-  // rule-policy: technical wizard-optional-docs 2026-12-19 owner (WIZARD-OPTIONAL-DOCS): health insurance and overseas licence are optional documents; no configurable value.
-  const skipStep = (item: WizardStep | WizardQuestion | undefined) => (item?.id === "visa" && need === "none") || (item?.id === "health" && kind !== "international");
+  // WIZARD-OPTIONAL-DOCS: the health insurance (OSHC) step is for an international student only. OSHC-BEFORE-RESIDENCY: while the
+  // residency question is unanswered it stays open, so an OSHC certificate dropped with the other files is kept (hidden only for domestic).
+  // rule-policy: technical wizard-optional-docs 2026-12-20 owner (OSHC-BEFORE-RESIDENCY): health insurance and overseas licence are optional documents; no configurable value.
+  const skipStep = (item: WizardStep | WizardQuestion | undefined) => (item?.id === "visa" && need === "none") || (item?.id === "health" && kind === "domestic");
   const stepRequired = (item: WizardStep) => (item.id !== "visa" ? Boolean(item.required) : need === "pr" || (need === "visa" && Boolean(item.required)));
   /** The step as shown: the visa step reads as PR evidence for a permanent resident. */
   const shownStep = (item: WizardStep): WizardStep => (item.id !== "visa" || need !== "pr" ? item

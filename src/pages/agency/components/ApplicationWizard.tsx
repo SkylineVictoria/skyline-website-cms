@@ -1015,7 +1015,10 @@ export default function ApplicationWizard({ applicationId, agencyName, onFinish,
     const side = offerSides?.get(courseId);
     if (!offerSides) return false;
     if (!side || !side.available) return false;
-    return !studyLoad || side[studyLoad] !== false;
+    // VOE-MAY-TAKE-COE (owner 2026-12-20: "We can give coe option to voe student too right just open it"): a VoE student may also take a CoE intake;
+    // a student visa holder stays on a CoE.
+    // rule-policy: technical voe-may-take-coe 2026-12-20 owner (VOE-MAY-TAKE-COE): a VoE student sees courses open on either side; no configurable value.
+    return studyLoad !== "coe" || side.coe !== false;
   };
   const courseLabels: string[] | null = staffCourses ? staffCourses.filter((c) => listedNow(c.id)).map(staffCourseLabel)
     : institutionCourses ? institutionCourses.filter((c) => listedNow(c.courseId)).map((course) => `${course.code} - ${course.title}`) : null;
@@ -1410,10 +1413,10 @@ export default function ApplicationWizard({ applicationId, agencyName, onFinish,
       else if (!chosen || (intakeList && !intakeList.some((i) => intakeKey(i.id, i.display, i.joinDate) === chosen))) errors.preferred_intake = "Choose the intake.";
       // Australian / NZ citizens and permanent residents study on a VoE; everyone else may start on a CoE or a VoE, by their visa
       // (owner, 2026-11-26).
-      else if (studyLoad && intakeList?.some((i) => intakeKey(i.id, i.display, i.joinDate) === chosen && i.studyLoad && i.studyLoad !== studyLoad))
-        errors.preferred_intake = studyLoad === "voe"
-          ? (kind === "domestic" ? "Australian and New Zealand citizens and permanent residents study on a VoE: choose a VoE start date." : "With this visa the student studies on a VoE: choose a VoE start date.")
-          : "Student visa holders study on a CoE: choose a CoE start date.";
+      // VOE-MAY-TAKE-COE (owner 2026-12-20): a VoE student may also take a CoE start date; a student visa holder only a CoE one.
+      // rule-policy: technical voe-may-take-coe 2026-12-20 owner (VOE-MAY-TAKE-COE): only a student visa holder is held to one side; no configurable value.
+      else if (studyLoad === "coe" && intakeList?.some((i) => intakeKey(i.id, i.display, i.joinDate) === chosen && i.studyLoad && i.studyLoad !== studyLoad))
+        errors.preferred_intake = "Student visa holders study on a CoE: choose a CoE start date.";
       if (filled("course")) {
         const staff = staffCourses ? staffCourseOf(answers.course) : null;
         const course: ApplicationCourseRow | null = staffCourses
@@ -1649,7 +1652,7 @@ export default function ApplicationWizard({ applicationId, agencyName, onFinish,
                 onIntake={setIntake} onIntakesLoaded={intakesLoaded} onIntakeBusy={setIntakeBusy} intakeReload={intakeReload} applicationId={applicationId} onSave={saveForUsi}
                 onGoTo={(id) => { const at = WIZARD_QUESTIONS.findIndex((item) => item.id === id); if (at >= 0) void goTo(DOC_STEPS + at); }}
                 defaultLoad={studyLoad || (kind === "international" ? "coe" : undefined)}
-                onlyLoad={studyLoad || undefined} />
+                onlyLoad={studyLoad === "coe" ? "coe" : undefined} />
             )}
             {answerSaveError ? <div className="mt-4"><PortalError message={answerSaveError} /></div> : null}
           </form>

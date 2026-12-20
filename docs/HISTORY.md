@@ -4,6 +4,13 @@ Release and progress log moved out of CLAUDE.md on 2026-11-27 (it was the "Curre
 task, under the date it carries (an entry without its own date sits under the date of the entry before it in the old file). Exact
 repeats of the same entry were kept once. New entries go at the top, under today's date. CLAUDE.md never carries release notes.
 
+## 2026-12-20 VOE-MAY-TAKE-COE (frontend only; owner: "I activated course but don't see it in enrollment form", "We can give coe option to voe student too right just open it")
+- Cause (hosted, read-only): AUR30620 offers CoE only (VoE side off, no VoE intake); the test student BRIJESH has visa 010 (bridging), so the form held them to VoE and greyed CoE ("not for this student").
+- Enrolment form: a VoE student (citizen / PR / any non-student visa) also sees CoE start dates and may pick one (VoE picked first when offered); a student visa holder stays CoE only. A CoE pick takes the CoE intake's fees and dates. No database change (no side check there).
+- The VoE-uses-CoE-batches migration (draft 20261220030000) was dropped on the owner's "stop voe"; it stays applied in the reused lab only (lab to be refreshed).
+- Checks: type-check, lint, build, test:portal-application-access pass. Browser e2e NOT RUN.
+- Rules: added "A VoE student may also pick a CoE intake". rules-register: VOE-MAY-TAKE-COE
+
 ## 2026-12-20 TRAINER-WEEK-HOURS (owner: "For trainor we need assign max hrs per week ... billable and nonbillanle hrs ... 3 columns"; "only trainer"; "Must equal max"; "trainor can't be booked more than 20 hrs"; "Admin put those not trainer"; billable per batch "Yes admin mark it")
 - A trainer's Max hours a week = Billable + Non-billable (hr.trainer_week_limits, check that they add up), set only by an Admin / RTO Manager on Resources › Trainers (click a Billable / Non-billable / Max cell: drawer); trainers only; "No limit" clears it.
 - Each batch is Billable (default) or Non-billable (intake_batches.billable), set in the batch drawer's Edit name, seats and billing.

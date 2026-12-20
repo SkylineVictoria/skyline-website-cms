@@ -778,3 +778,27 @@
   table.phone-cards.phone-cards-3 > tbody > tr > td:first-child, table.phone-cards.phone-cards-3 > tbody > tr > td[data-wide] { grid-column: 1 / -1; }
   table.phone-cards > tbody > tr > td[data-label]::before { content: attr(data-label); display: block; font-size: 10px; font-weight: 600; letter-spacing: 0.04em; text-transform: uppercase; color: rgb(115 115 115); }
 }
+
+/* WIZARD-SCAN-FEED: a value read from a document slides in */
+@keyframes scan-feed-in { from { opacity: 0; transform: translateY(3px); } to { opacity: 1; transform: none; } }
+.scan-feed-in { animation: scan-feed-in 0.35s ease-out both; }
+.scan-feed-in:nth-child(2) { animation-delay: 0.08s; } .scan-feed-in:nth-child(3) { animation-delay: 0.16s; } .scan-feed-in:nth-child(4) { animation-delay: 0.24s; }
+.scan-feed-in:nth-child(5) { animation-delay: 0.32s; } .scan-feed-in:nth-child(n+6) { animation-delay: 0.4s; }
+@media (prefers-reduced-motion: reduce) { .scan-feed-in { animation: none; } }
+.scan-card { border-radius: 0.6rem; border: 1px solid oklch(var(--background-200)); background: oklch(var(--background-50)); padding: 0.55rem; transition: box-shadow 0.3s, border-color 0.3s; }
+.scan-card-live { border-color: oklch(var(--primary-300)); box-shadow: 0 0 0 3px oklch(var(--primary-500) / 0.12); }
+.scan-page { position: relative; display: flex; flex-direction: column; gap: 3px; width: 34px; height: 44px; flex-shrink: 0; overflow: hidden; border-radius: 4px; border: 1px solid oklch(var(--background-300)); background: white; padding: 6px 5px; }
+.scan-page-line { display: block; height: 2px; border-radius: 2px; background: oklch(var(--background-300)); }
+.scan-page-done { border-color: oklch(0.72 0.15 150); }
+.scan-page-tick { position: absolute; right: -1px; bottom: -1px; display: grid; place-items: center; width: 15px; height: 15px; border-top-left-radius: 5px; background: oklch(0.6 0.15 150); color: white; font-size: 10px; animation: scan-pop 0.4s cubic-bezier(.3,1.6,.5,1) both; }
+.scan-beam { position: absolute; left: 0; right: 0; top: 0; height: 9px; background: linear-gradient(180deg, transparent, oklch(var(--primary-500) / 0.55), transparent); box-shadow: 0 0 8px oklch(var(--primary-500) / 0.6); animation: scan-sweep 1.4s ease-in-out infinite alternate; }
+.scan-head { padding: 0.7rem 0.8rem; color: white; background: linear-gradient(120deg, oklch(0.6 0.15 150), oklch(0.55 0.13 175)); }
+.scan-head-live { background: linear-gradient(120deg, oklch(var(--primary-500)), oklch(0.6 0.2 20), oklch(var(--primary-500))); background-size: 200% 100%; animation: scan-flow 3s linear infinite; }
+.scan-head-icon { display: grid; place-items: center; width: 30px; height: 30px; border-radius: 9999px; background: rgb(255 255 255 / 0.22); font-size: 16px; }
+.scan-head-live .scan-head-icon { animation: scan-breathe 1.6s ease-in-out infinite; }
+.scan-count { animation: scan-pop 0.45s cubic-bezier(.3,1.6,.5,1) both; }
+@keyframes scan-sweep { from { top: -4px; } to { top: calc(100% - 5px); } }
+@keyframes scan-flow { from { background-position: 0% 0; } to { background-position: 200% 0; } }
+@keyframes scan-breathe { 50% { transform: scale(1.12); background: rgb(255 255 255 / 0.35); } }
+@keyframes scan-pop { from { transform: scale(0.4); opacity: 0; } to { transform: none; opacity: 1; } }
+@media (prefers-reduced-motion: reduce) { .scan-beam, .scan-head-live, .scan-head-live .scan-head-icon, .scan-count, .scan-page-tick { animation: none; } }

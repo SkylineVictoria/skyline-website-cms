@@ -101,6 +101,22 @@ export const supabase = createClient(supabaseUrl, supabaseAnonKey, {
   },
 });
 
+// SIGN-OUT-ENDED-SESSION: when the server no longer has the session (403 session_not_found, e.g. a Switch view session that was
+// ended), auth-js returns an error and keeps the old session in this browser, so the login page sent the person straight back
+// in. A local or global sign-out always clears this browser's session; only "others" keeps it.
+{
+  type SignOut = typeof supabase.auth.signOut;
+  const original: SignOut = supabase.auth.signOut.bind(supabase.auth);
+  const auth = supabase.auth as unknown as { _removeSession?: () => Promise<void>; storageKey?: string };
+  supabase.auth.signOut = (async (options?: Parameters<SignOut>[0]) => {
+    const result = await original(options);
+    if (!result.error || options?.scope === "others") return result;
+    try { await auth._removeSession?.(); } catch { /* storage cleared below */ }
+    try { if (auth.storageKey) window.localStorage.removeItem(auth.storageKey); } catch { /* storage unavailable */ }
+    return { error: null };
+  }) as SignOut;
+}
+
 // supabase-js already refreshes when a hidden tab becomes visible again; this also covers the network returning and a device
 // waking from sleep, where the page can stay "visible" but its refresh timer was frozen. startAutoRefresh is safe to repeat.
 if (typeof window !== "undefined") {

@@ -210,6 +210,18 @@ test("an Operation-Location on another host is refused and the key is never sent
   assert.equal(bad(await harness([traversal]).provider.extract(req("Passport"))).retryable, false);
 });
 
+test("PASSPORT-PICK-DOC: a file read as an ID card first and a passport second uses the passport", async () => {
+  const idCard = { docType: "idDocument.nationalIdentityCard", fields: { FirstName: field({ type: "string", valueString: "Other" }) } };
+  const { provider } = harness([accepted(), () => succeeded([idCard, passportDoc()])]);
+  const outcome = ok(await provider.extract(req("Passport")));
+  assert.equal(outcome.categoryMismatch, false);
+  assert.equal(outcome.fields.first_name, "Asha");
+  assert.equal(outcome.fields.passport_number, "X1234567");
+  assert.ok(outcome.warnings.some((w) => w.includes("the matching one was used")));
+  const { provider: only } = harness([accepted(), () => succeeded([idCard])]);
+  assert.equal(ok(await only.extract(req("Passport"))).categoryMismatch, true, "with no passport among them it is still a mismatch");
+});
+
 test("model and category mismatch: wrong document type supplies no fields; wrong model is rejected; unmapped category never calls Azure", async () => {
   const licence = ok(await harness([accepted(), succeeded([passportDoc("idDocument.driverLicense")])]).provider.extract(req("Passport")));
   assert.equal(licence.categoryMismatch, true);

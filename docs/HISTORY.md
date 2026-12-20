@@ -4,6 +4,12 @@ Release and progress log moved out of CLAUDE.md on 2026-11-27 (it was the "Curre
 task, under the date it carries (an entry without its own date sits under the date of the entry before it in the old file). Exact
 repeats of the same entry were kept once. New entries go at the top, under today's date. CLAUDE.md never carries release notes.
 
+## 2026-12-20 SAVE-ERROR-SHOWN (frontend only; owner: "Running on same screen and it's same loop coming not moving further")
+- Cause (hosted, read-only + rolled-back probe): the draft's email was already another student's (BRIJESH, draft 249991b6); every save was refused (23505 "A student with this email already exists...") and the form only showed "Save failed. Retry".
+- Enrolment form: a refused save shows its reason in the footer ("Not saved: ... Retry"), under the email field when it is the email, and on the documents screen. No database change.
+- Checks: type-check, lint, build, 14 offline tests, business rules, AVETMISS pass. Browser e2e NOT RUN.
+- rules-register: none display of an existing database refusal
+
 ## 2026-12-20 VOE-MAY-TAKE-COE (frontend only; owner: "I activated course but don't see it in enrollment form", "We can give coe option to voe student too right just open it")
 - Cause (hosted, read-only): AUR30620 offers CoE only (VoE side off, no VoE intake); the test student BRIJESH has visa 010 (bridging), so the form held them to VoE and greyed CoE ("not for this student").
 - Enrolment form: a VoE student (citizen / PR / any non-student visa) also sees CoE start dates and may pick one (VoE picked first when offered); a student visa holder stays CoE only. A CoE pick takes the CoE intake's fees and dates. No database change (no side check there).

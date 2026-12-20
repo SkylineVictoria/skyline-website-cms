@@ -4,6 +4,12 @@ Release and progress log moved out of CLAUDE.md on 2026-11-27 (it was the "Curre
 task, under the date it carries (an entry without its own date sits under the date of the entry before it in the old file). Exact
 repeats of the same entry were kept once. New entries go at the top, under today's date. CLAUDE.md never carries release notes.
 
+## 2026-12-20 OSHC-BEFORE-RESIDENCY (frontend only; owner: "What's prob and fix")
+- Cause: the Health insurance (OSHC) upload was shown only after the residency answer was No; an OSHC certificate dropped with the other files before that was turned away ("Not one of the documents this application needs").
+- Enrolment form: the Health insurance upload stays open until the student is known to be domestic (PR or Australian passport); optional as before.
+- Checks: type-check, lint, build, business rules, test:portal-application-access / portal-document-attachments / document-extraction pass. Browser NOT RUN.
+- Rules: added "A health insurance certificate is kept even when it is uploaded before the residency question is answered". rules-register: OSHC-BEFORE-RESIDENCY
+
 ## 2026-12-20 PASSPORT-PICK-DOC (Edge: portal-document-extract, document-classify; owner: "Passport didn't get scanned fix plz")
 - Cause (hosted, read-only): MALHAR's passport PDF holds several documents; Azure listed an ID card first and the reader used only the first one, so it was a category mismatch with no fields.
 - Fix (_shared/document-extraction/azure.ts): the document of the requested kind (passport / licence) among those found is used, else the first. Test added in scripts/test-azure-provider.ts (99/99).

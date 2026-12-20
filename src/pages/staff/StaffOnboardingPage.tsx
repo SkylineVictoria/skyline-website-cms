@@ -462,7 +462,7 @@ function Wizard({ view, token, onChange, onError }: Props) {
     problem: bulkProblem[s.id],
   }));
   const BULK_WHAT: Record<string, string> = { passport: "the photo page", visa: "your visa grant notice or VEVO record", licence: "front and back; an Australian licence fills in your address",
-    cheque: "a void cheque or bank letter with your account name, BSB and number", academic: "transcripts, certificates or diplomas", english: "IELTS, PTE, TOEFL or another English test" };
+    cheque: "a void cheque or bank letter with your account name, BSB and number", academic: "transcripts, certificates or diplomas (trainers: TAE and trade certificates, or your USI transcript)", english: "IELTS, PTE, TOEFL or another English test" };
   const bulkNeeded = bulkSteps.map((s) => ({ id: s.step.id, title: s.step.title, what: BULK_WHAT[s.step.id] ?? s.step.subtitle, icon: s.step.icon, optional: !s.required }));
   const bulkUpload = (stepId: string, files: File[]) => {
     const found = docSteps.find((d) => d.step.id === stepId);

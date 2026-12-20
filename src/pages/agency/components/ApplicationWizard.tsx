@@ -218,6 +218,7 @@ export default function ApplicationWizard({ applicationId, agencyName, onFinish,
         await saveWizardDraft(applicationId, { values, wizard });
         const queued = Object.keys(pendingValues.current).length || Object.keys(pendingWizard.current).length;
         setAutoSave(queued ? "saving" : "saved");
+        setAnswerSaveError("");
         return true;
       } catch (error) {
         pendingValues.current = { ...values, ...pendingValues.current };
@@ -225,6 +226,11 @@ export default function ApplicationWizard({ applicationId, agencyName, onFinish,
         setAutoSave("failed");
         setAutoSaveError(error instanceof Error ? error.message : "Changes could not be saved.");
         lastSaveError.current = error instanceof Error ? error.message : "Changes could not be saved.";
+        // SAVE-ERROR-SHOWN: a refused email (already another student's) is shown under the email field, not only behind Retry.
+        if (Object.prototype.hasOwnProperty.call(values, "email") && /email/i.test(lastSaveError.current)) {
+          const message = lastSaveError.current;
+          setAnswerErrors((prev) => ({ ...prev, email: message }));
+        }
         return false;
       }
     })();
@@ -1611,6 +1617,7 @@ export default function ApplicationWizard({ applicationId, agencyName, onFinish,
       return (
         <>
           {readSaveError ? <WizardNotice tone="error">{readSaveError}</WizardNotice> : null}
+          {answerSaveError ? <WizardNotice tone="error">{answerSaveError}</WizardNotice> : null}
           <BulkDocumentUpload steps={bulkSteps} onUpload={bulkPick} onRemove={handleRemoveDoc} locked={savingResidency} slow={slowDocs}
             classify={(file, person) => classifyDocument(applicationId, file, person).then((found) => (
               // WIZARD-OPTIONAL-DOCS: the scanner names a health insurance certificate but has no step for it; it goes to the Health insurance step
@@ -1768,8 +1775,10 @@ export default function ApplicationWizard({ applicationId, agencyName, onFinish,
           <span role="status" className="text-xs text-foreground-600">
             {autoSave === "saving" ? "Saving…" : autoSave === "saved" ? "Saved" : ""}
           </span>
-          {autoSave === "failed" ? <button type="button" onClick={() => void persist()} title={autoSaveError}
-            className="text-xs font-semibold text-red-800 underline">Save failed. Retry</button> : null}
+          {autoSave === "failed" ? <span className="text-xs text-red-800" data-testid="wizard-save-error">
+            Not saved{autoSaveError ? `: ${autoSaveError}` : ""}{" "}
+            <button type="button" onClick={() => void persist()} className="font-semibold underline">Retry</button>
+          </span> : null}
           <button
             type="button"
             onClick={() => void leaveDraft()}

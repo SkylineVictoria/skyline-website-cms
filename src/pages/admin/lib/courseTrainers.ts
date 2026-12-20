@@ -9,6 +9,9 @@ export type CtStatus = "suggested" | "confirmed" | "removed";
 export type CtSource = "axcelerate" | "skyline" | "manual" | "onboarding";
 export interface CourseTrainer { staffId: string; name: string; email: string | null; staffStatus: string | null; status: CtStatus; isMain: boolean; classesTaught: number; lastTaught: string | null; source: CtSource }
 export interface StaffCourse { courseId: string; code: string; title: string; status: CtStatus; isMain: boolean; classesTaught: number; lastTaught: string | null; source: CtSource }
+// TRAINER-TAE-REQUIRED (owner 2026-12-20): a trainer's courses come only from the certificates they upload; nobody picks them by hand.
+// rule-policy: technical trainer-tae-required 2026-12-20 owner (TRAINER-TAE-REQUIRED): wording; no configurable value.
+export const NO_CERT_COURSES = "No courses found on their certificates yet. Send them the documents link to upload their TAE and trade certificates; the courses are added when they are read.";
 export interface CourseReview { courseId: string; code: string; title: string; confirmed: number; suggested: number }
 
 async function call<T>(fn: string, args?: Record<string, unknown>): Promise<T> {

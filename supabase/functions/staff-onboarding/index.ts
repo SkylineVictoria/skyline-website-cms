@@ -10,7 +10,7 @@ import { createDocumentCategoryCheck, createDocumentTypeDetector } from "../_sha
 import { checkDocumentOwnership } from "../_shared/document-ownership.ts";
 import { recordDocumentCategory } from "../_shared/validated-document-storage.ts";
 import { createDocumentExtractionProvider } from "../_shared/document-extraction/select.ts";
-import { STAFF_CODES_CATEGORY, STAFF_READER_CATEGORY, readerFetch, runStaffCodesReading, runStaffExtraction } from "./reader.ts";
+import { STAFF_READER_CATEGORY, readerFetch, runStaffCodesReading, runStaffExtraction, staffDocumentReadForCodes } from "./reader.ts";
 import { createTrainingCodeReader } from "../_shared/training-codes.ts";
 import { MAX_REQUEST_BYTES, handleOnboarding, setDocumentMaxBytes, setPasswordMin, type DocumentToRead } from "./core.ts";
 import { setStaffMinimumAge } from "../_shared/validation/staff-onboarding.ts";
@@ -109,7 +109,7 @@ Deno.serve(async (req) => {
   const ip = req.headers.get("cf-connecting-ip") ?? req.headers.get("x-forwarded-for")?.split(",")[0]?.trim() ?? null;
 
   const scheduleExtraction = (doc: DocumentToRead) => {
-    const codesOnly = doc.category === STAFF_CODES_CATEGORY;
+    const codesOnly = staffDocumentReadForCodes(doc.category);
     const selection = codesOnly ? { provider: null } : createDocumentExtractionProvider(providerConfig, { category: STAFF_READER_CATEGORY[doc.category], fetch: fetchForReader });
     const port = {
       apply: async (status: string, extracted: Record<string, string>, message?: string) => {

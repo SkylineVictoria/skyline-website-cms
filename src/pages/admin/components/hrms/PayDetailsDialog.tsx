@@ -7,8 +7,6 @@ import { adminSavePayDetails, staffAdminActions, StaffAdminError, type Onboardin
 import { offerLetterContext } from "@/lib/hrTemplatesApi";
 import { offerTemplateFor, usePdfUrl } from "@/pages/admin/components/hrms/offerLetterPick";
 import { payDetailsProblems, weeklyHoursRequired, type PayDetailsInput } from "@/lib/staffStatus";
-import { rto, type RtoCourse } from "@/pages/admin/lib/rto";
-import { CoursesMultiSelect } from "@/pages/admin/lib/courseTrainersUi";
 
 // OFFER-DETAILS-TRIM (owner 2026-12-09: "remove reporting manager, department, award, find reporting manager, Xero employee id; remove work
 // location since it is fixed, always use the SLIT address; hours per week is not needed"): the work location is the RTO's own (the active HR
@@ -41,12 +39,8 @@ export default function PayDetailsDialog({ profileId, current, courses: taught =
     locationId: e?.locationId || fixedLocation(current)?.id || "", managerId: e?.managerId ?? "", payBasis: p.payBasis ?? "", rate: p.rate === null || p.rate === undefined ? "" : String(p.rate),
     payScheduleId: p.payScheduleId ?? "", hoursPerWeek: p.ordinaryHoursWeek === null || p.ordinaryHoursWeek === undefined ? "" : String(p.ordinaryHoursWeek),
     award: p.award ?? "", xeroEmployeeId: p.xeroEmployeeId ?? "",
-    // COURSE-TRAINERS (owner, 2026-12-08): pre-filled with the confirmed and suggested courses
-    courseIds: (taught ?? []).filter((c) => c.status !== "removed").map((c) => c.courseId),
   });
-  // rule-policy: technical course-trainers 2026-12-08 owner (COURSE-TRAINERS): optional "Courses they teach" on the offer details; the database saves them. No configurable value.
-  const [allCourses, setAllCourses] = useState<RtoCourse[]>([]);
-  useEffect(() => { rto<RtoCourse[]>("course_list").then(setAllCourses).catch(() => setAllCourses([])); }, []);
+  // rule-policy: technical course-trainers 2026-12-08 owner (COURSE-TRAINERS): "Courses they teach" shown on the offer details (from the certificates, TRAINER-TAE-REQUIRED). No configurable value.
   const [problems, setProblems] = useState<Partial<Record<keyof PayDetailsInput, string>>>({});
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
@@ -147,9 +141,9 @@ export default function PayDetailsDialog({ profileId, current, courses: taught =
           {weeklyHoursRequired(form.employmentType) ? <div><Field label="Hours per week" required>
             <TextInput inputMode="decimal" placeholder="38" value={form.hoursPerWeek} onChange={(ev) => patch({ hoursPerWeek: ev.target.value })} aria-invalid={Boolean(problems.hoursPerWeek)} data-testid="pay-hours" />
           </Field>{problem("hoursPerWeek")}</div> : null}
-          <div className="sm:col-span-2" data-testid="pay-courses"><Field label="Courses they teach" hint="Optional. They are listed as this course's trainers.">
-            <CoursesMultiSelect courses={allCourses} value={form.courseIds ?? []} onChange={(ids) => patch({ courseIds: ids })} disabled={busy}
-              suggested={(taught ?? []).filter((c) => c.status === "suggested").map((c) => c.courseId)} /></Field></div>
+          {/* // rule-policy: technical trainer-tae-required 2026-12-20 owner (TRAINER-TAE-REQUIRED): courses come only from the trainer's certificates; shown, not picked. No configurable value. */}
+          <div className="sm:col-span-2 text-sm" data-testid="pay-courses"><p className="text-label font-medium text-foreground-800">Courses they teach</p>
+            <p className="text-xs text-foreground-600">{(taught ?? []).filter((c) => c.status === "confirmed").map((c) => c.code).join(", ") || "None yet"}. Read from the TAE and trade certificates they upload; nobody picks them by hand.</p></div>
         </div>
         {current.schedules.length === 0 ? <p className={ALERT}>There is no active pay schedule yet. Add one under HRMS › Pay Schedules first.</p> : null}
         {current.locations.length === 0 ? <p className={ALERT}>There is no work location yet. <Link to={STAFF_LOCATIONS_PATH} className="font-semibold underline">Add one under HRMS › Locations</Link> first.</p> : null}

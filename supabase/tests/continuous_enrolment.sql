@@ -3624,13 +3624,26 @@ begin
   v_id := public.hr_admin_emp_save(null, jsonb_build_object('firstName', 'ZZ', 'lastName', 'CTO New', 'email', 'zz.cto.new@example.test', 'phone', '', 'roleType', 'trainer'));
   t := 'accepted';
  exception when others then t := 'refused: ' || sqlerrm; end;
- perform pg_temp.chk('course-trainers-only', 'a Trainer added as Active without courses is refused', t like 'refused: Pick the courses this trainer teaches%', t);
+ perform pg_temp.chk('course-trainers-only', 'a Trainer added as Active without courses is refused (TRAINER-TAE-REQUIRED: courses come from their certificates)', t like 'refused: This trainer has no courses yet. A trainer''s courses come from the TAE and trade certificates%', t);
  begin
   v_id := public.hr_admin_emp_save(null, jsonb_build_object('firstName', 'ZZ', 'lastName', 'CTO New', 'email', 'zz.cto.new@example.test', 'phone', '', 'roleType', 'trainer', 'courseIds', jsonb_build_array(v_c)));
   t := 'accepted';
  exception when others then t := 'refused: ' || sqlerrm; end;
- perform pg_temp.chk('course-trainers-only', 'with a course it is saved and linked', t = 'accepted'
-  and exists (select 1 from public.course_trainers where staff_id = v_id and course_id = v_c and status = 'confirmed'), t);
+ perform pg_temp.chk('course-trainers-only', 'TRAINER-TAE-REQUIRED: a course picked by hand is refused (courses come only from the trainer''s certificates)',
+  t like 'refused: Courses come from the trainer''s certificates:%' and not exists (select 1 from hr.staff_profiles where email = 'zz.cto.new@example.test'), t);
+ -- TRAINER-TAE-REQUIRED: the manual setters keep or take off a course, never add one; a certificate reading adds it.
+ begin perform public.staff_courses_set(v_other, array[v_c, (select id from public.cms_courses where id <> v_c order by id limit 1)]); t := 'accepted'; exception when others then t := 'refused: ' || sqlerrm; end;
+ perform pg_temp.chk('course-trainers-only', 'TRAINER-TAE-REQUIRED: staff_courses_set refuses a course not on the trainer''s certificates', t like 'refused: Courses come from the trainer''s certificates:%', t);
+ begin perform public.staff_courses_set(v_other, '{}'); t := 'accepted'; exception when others then t := 'refused: ' || sqlerrm; end;
+ perform pg_temp.chk('course-trainers-only', 'TRAINER-TAE-REQUIRED: taking a course off still works', t = 'accepted'
+  and (select status from public.course_trainers where course_id = v_c and staff_id = v_other) = 'removed', t);
+ begin perform public.course_trainers_set(v_c, v_other, 'confirmed', false); t := 'accepted'; exception when others then t := 'refused: ' || sqlerrm; end;
+ perform pg_temp.chk('course-trainers-only', 'TRAINER-TAE-REQUIRED: course_trainers_set does not add it back by hand', t like 'refused: Courses come from the trainer''s certificates:%'
+  and (select status from public.course_trainers where course_id = v_c and staff_id = v_other) = 'removed', t);
+ update public.course_trainers set status = 'confirmed' where course_id = v_c and staff_id = v_other;
+ begin perform public.course_trainers_set(v_c, v_other, null, true); t := 'accepted'; exception when others then t := 'refused: ' || sqlerrm; end;
+ perform pg_temp.chk('course-trainers-only', 'TRAINER-TAE-REQUIRED: the main-trainer star still moves on a linked trainer', t = 'accepted'
+  and (select is_main from public.course_trainers where course_id = v_c and staff_id = v_other), t);
  perform pg_temp.chk('course-trainers-only', 'activation and reactivation check the courses',
   position('COURSE-TRAINERS-ONLY' in pg_get_functiondef('public.hr_admin_staff_activate_account(uuid,text,date,uuid,boolean)'::regprocedure)) > 0
   and position('COURSE-TRAINERS-ONLY' in pg_get_functiondef('public.hr_admin_staff_activate(uuid,text)'::regprocedure)) > 0);

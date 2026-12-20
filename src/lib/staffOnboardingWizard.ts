@@ -94,13 +94,13 @@ export function stepFields(step: StaffWizardStepId, addressOnPrefill: boolean): 
 export const licenceGaveAddress = (documents: readonly WizardDocumentLike[]): boolean =>
   documents.some((d) => d.category === "Driving Licence" && d.extractionStatus === "done" && String(d.extracted?.au_street ?? "").trim() !== "");
 /** hr.staff_doc_label(): the document type as a sentence names it. */
-const expiryLabel = (category: string) => (category === "English" ? "English test result" : category === "Academic" ? "academic results" : category.toLowerCase());
+const expiryLabel = (category: string) => (category === "English" ? "English test result" : category === "Academic" ? "academic results" : category === "TAE" ? "TAE certificate" : category.toLowerCase());
 const MISSING_DOCUMENT = (category: StaffDocCategory) => (category === "Passport" ? "A passport is required before you can submit." : `Upload your ${expiryLabel(category)}.`);
 
 /** Missing required documents (step "documents") and missing or passed expiry dates (step "prefill"), in the database's order. */
-export function documentProblems(citizen: boolean | null, documents: readonly WizardDocumentLike[], today = todayIso()): WizardProblem[] {
+export function documentProblems(citizen: boolean | null, documents: readonly WizardDocumentLike[], today = todayIso(), isTrainer = false): WizardProblem[] {
   const out: WizardProblem[] = [];
-  for (const category of requiredStaffCategories(citizen)) {
+  for (const category of requiredStaffCategories(citizen, isTrainer)) {
     const mine = documents.filter((d) => d.category === category);
     if (!mine.length) out.push({ step: "documents", text: MISSING_DOCUMENT(category), category });
     else if (mine.some((d) => (!d.expiryDate && staffDocNeedsExpiry(category)) || expiryState(d.expiryDate, today) === "expired")) {
@@ -111,11 +111,11 @@ export function documentProblems(citizen: boolean | null, documents: readonly Wi
 }
 
 /** Everything Submit needs, in the order the database checks it: the details and the documents. */
-export function wizardProblems(details: StaffDetails, documents: readonly WizardDocumentLike[], hasBank: boolean, now: Date = new Date()): WizardProblem[] {
+export function wizardProblems(details: StaffDetails, documents: readonly WizardDocumentLike[], hasBank: boolean, now: Date = new Date(), isTrainer = false): WizardProblem[] {
   const addressOnPrefill = licenceGaveAddress(documents);
   const out: WizardProblem[] = staffProblems(details, ONBOARDING_FIELDS, true, now)
     .map((p) => ({ step: addressOnPrefill && isAddress(p.field) ? "prefill" as const : STEP_OF_FIELD.get(p.field) ?? "personal", text: p.message, field: p.field }));
-  out.push(...documentProblems(details.is_australian_citizen, documents, todayIso(now)));
+  out.push(...documentProblems(details.is_australian_citizen, documents, todayIso(now), isTrainer));
   void hasBank; // Documents only (2026-11-22): bank details are no longer asked on the link; HR adds them on the employee page.
   return out;
 }

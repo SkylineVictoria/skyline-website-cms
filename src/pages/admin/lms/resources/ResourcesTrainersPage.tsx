@@ -23,11 +23,10 @@ import EmployeeFormDialog from "@/pages/admin/components/EmployeeFormDialog";
 import { staffEmployeePath } from "@/pages/admin/lib/staffRoutes";
 import ResourceAvailability, { type ResourceKind } from "@/pages/bookings/ResourceAvailability";
 import { bookingTrainers, saveTrainerAvailability, trainerAvailability, type AvailabilityRow, type BookingTrainer, type TimeOffRow } from "@/lib/bookingApi";
-import { rto, shortDate, todayIso, type RtoCourse, type StaffOption } from "@/pages/admin/lib/rto";
+import { shortDate, todayIso, type StaffOption } from "@/pages/admin/lib/rto";
 import StaffStatusPick from "@/pages/admin/components/hrms/StaffStatusPick";
 import { Button } from "@/pages/admin/components/ui";
-import { forgetCourseTrainers, staffCoursesGet, staffCoursesSet, type StaffCourse } from "@/pages/admin/lib/courseTrainers";
-import { CoursesMultiSelect } from "@/pages/admin/lib/courseTrainersUi";
+import { NO_CERT_COURSES, forgetCourseTrainers, staffCoursesGet, type StaffCourse } from "@/pages/admin/lib/courseTrainers";
 import AxcelerateResourceImport from "@/components/axcelerate/AxcelerateResourceImport";
 import { Banner, Chips, Empty, Meter, PopupTabs, ResourceHeader, SearchBox, Toolbar, WeekPlanner, WeekStepper, classHours, clock, dangerBtn, dayName, fmtH, nowTime, primaryBtn, ResourceTable, rowCls, surface, toMin, useWeekClasses } from "./kit";
 
@@ -68,10 +67,6 @@ export default function ResourcesTrainersPage() {
   const [booking, setBooking] = useState(false);
   const [isTrainer, setIsTrainer] = useState<Record<string, boolean>>({});
   const [mine, setMine] = useState<Record<string, StaffCourse[]>>({});
-  const [courseList, setCourseList] = useState<RtoCourse[]>([]);
-  const [picking, setPicking] = useState<{ id: string; name: string; ids: string[]; suggested: string[] } | null>(null);
-  const [pickBusy, setPickBusy] = useState(false);
-  const [pickError, setPickError] = useState("");
   // DELETE-NOT-READY (owner 2026-12-10: "allow me to delete room trainer ... u can delete anything which is not ready"): a trainer with no
   // courses is not ready and can be deleted here (one, or every not-ready trainer shown); hr_admin_staff_delete decides what may go.
   const [deleting, setDeleting] = useState<BookingTrainer[] | null>(null);
@@ -91,20 +86,6 @@ export default function ResourcesTrainersPage() {
   }, []);
   const confirmed = (id: string) => (mine[id] ?? []).filter((c) => c.status === "confirmed");
   const noCourses = (id: string) => !!isTrainer[id] && !!mine[id] && !confirmed(id).length;
-  const openPick = async (t: BookingTrainer) => {
-    const list = courseList.length ? courseList : await rto<RtoCourse[]>("course_list").catch(() => [] as RtoCourse[]);
-    setCourseList(list); setPickError("");
-    const m = mine[t.id] ?? [];
-    setPicking({ id: t.id, name: t.name, ids: m.filter((c) => c.status === "confirmed").map((c) => c.courseId), suggested: m.filter((c) => c.status === "suggested").map((c) => c.courseId) });
-  };
-  const savePick = async () => {
-    if (!picking) return;
-    if (!picking.ids.length) { setPickError("Tick at least one course this trainer teaches."); return; }
-    setPickBusy(true); setPickError("");
-    try { await staffCoursesSet(picking.id, picking.ids, "manual"); forgetCourseTrainers(); setNotice(`Courses saved for ${picking.name}.`); setPicking(null); await load(); }
-    catch (e) { setPickError(e instanceof Error ? e.message : "Not saved."); }
-    finally { setPickBusy(false); }
-  };
   const deleteNow = async () => {
     if (!deleting) return;
     setDeleteBusy(true); setDeleteError("");
@@ -176,15 +157,15 @@ export default function ResourcesTrainersPage() {
         : <span className="text-xs font-semibold text-accent-900">Active</span>}</td>
       <td className="px-3 py-2" onClick={(e) => e.stopPropagation()} data-testid="trainer-courses">{noCourses(t.id)
         ? <span className="flex items-center gap-1.5 whitespace-nowrap"><span className="rounded-full bg-red-50 px-2 py-0.5 text-[11px] font-semibold text-red-800 ring-1 ring-red-200">No courses</span>
-          {canEdit ? <button type="button" className="text-xs font-semibold text-primary-700 underline" onClick={() => void openPick(t)}>Pick courses</button> : null}
+          {/* // rule-policy: technical trainer-tae-required 2026-12-20 owner (TRAINER-TAE-REQUIRED): courses come only from the trainer's certificates; no configurable value. */}
+          <span className="text-[11px] text-foreground-500" title={NO_CERT_COURSES} data-testid="trainer-courses-from-certificates">From their certificates</span>
           {canEdit ? <button type="button" className="inline-flex items-center gap-0.5 text-xs font-semibold text-red-700 hover:underline" title={`Delete ${t.name} (not ready: no courses)`}
             onClick={() => { setDeleteError(""); setDeleting([t]); }} data-testid="trainer-delete"><i className="ri-delete-bin-line" aria-hidden="true" />Delete</button> : null}</span>
         : <span className="flex items-center gap-2"><span className="flex max-w-[14rem] flex-wrap gap-x-1.5 text-xs text-foreground-700" title={confirmed(t.id).map((c) => c.code).join(", ")}>
             {/* // rule-policy: technical course-drawer 2026-12-10 owner (COURSE-DRAWER): a course code opens the course drawer; no configurable value. */}
             {mine[t.id] ? (confirmed(t.id).length ? confirmed(t.id).map((c) => <button key={c.courseId} type="button" className="font-semibold text-primary-700 hover:underline" title={`Open ${c.code} · ${c.title}`}
               onClick={() => setCourseFor({ courseId: c.courseId, trainer: { id: t.id, name: t.name } })} data-testid="trainer-course-link">{c.code}</button>) : "—") : "…"}</span>
-          {canEdit && mine[t.id] ? <button type="button" className="inline-flex shrink-0 items-center gap-1 rounded-full border border-background-300 px-2 py-0.5 text-[11px] font-semibold text-primary-700 hover:bg-primary-50"
-            onClick={() => void openPick(t)} data-testid="trainer-courses-change"><i className="ri-pencil-line" aria-hidden="true" />Change</button> : null}</span>}</td>
+</span>}</td>
       <td className="px-3 py-2 text-foreground-600" onClick={(e) => e.stopPropagation()}><span className="inline-flex items-center whitespace-nowrap">{t.email ?? "—"}
         <PersonMessageIcon name={t.name} email={t.email} /></span></td>
       <td className="px-3 py-2" onClick={openClass} title={cls ? "Open the class's batch" : "Open the week"}><span className={`whitespace-nowrap rounded-full px-2 py-0.5 text-[11px] font-semibold ring-1 ${pill[0]}`}>{pill[1]}</span></td>
@@ -252,16 +233,9 @@ export default function ResourcesTrainersPage() {
       onChanged={(m) => { setNotice(m); void load(); }} /> : null}
     {current && assign ? <AssignClassDialog staffId={current.id} name={current.name} date={assign.date} takeOff={assign.takeOff} courseCodes={confirmed(current.id).map((c) => c.code)}
       onClose={() => setAssign(null)} onDone={(m) => { setAssign(null); setNotice(m); void week.reload(); setSlotsKey((k) => k + 1); }} /> : null}
-    {picking ? <Modal open title={`Courses ${picking.name} teaches`} width="max-w-lg" closable={!pickBusy} onClose={() => { if (!pickBusy) setPicking(null); }}
-      footer={<><Button variant="outline" disabled={pickBusy} onClick={() => setPicking(null)}>Cancel</Button>
-        <Button disabled={pickBusy || !picking.ids.length} onClick={() => void savePick()} data-testid="trainer-courses-save">{pickBusy ? "Saving…" : "Save courses"}</Button></>}>
-      <p className="mb-2 text-sm text-foreground-700">Tick the courses this trainer teaches: they can be put on those courses' classes and batches (CoE, VoE, catch-up), and on no other course.</p>
-      {pickError ? <p role="alert" className="mb-2 rounded-md border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-700">{pickError}</p> : null}
-      <CoursesMultiSelect courses={courseList} value={picking.ids} onChange={(ids) => setPicking({ ...picking, ids })} suggested={picking.suggested} disabled={pickBusy} emptyNote="None ticked: pick at least one" />
-    </Modal> : null}
     {deleting ? <DeleteNotReadyDrawer noun="trainer" items={deleting.map((t) => ({ id: t.id, name: t.name, why: "no courses" }))}
       goes={["Their staff record, onboarding, offers, documents and employment", "Their time, leave and timesheet records, and documents they signed (files included)",
-        "Their sign-in account, unless they also use the CMS or the portal", "Classes they were on show \"No trainer\" until one is picked", "To keep someone, pick their courses or make them inactive instead"]}
+        "Their sign-in account, unless they also use the CMS or the portal", "Classes they were on show \"No trainer\" until one is picked", "To keep someone, ask them to upload their TAE and trade certificates, or make them inactive instead"]}
       busy={deleteBusy} error={deleteError} onCancel={() => setDeleting(null)} onConfirm={() => void deleteNow()} /> : null}
     {booking ? <Modal open title="Book a class: catch-up batches" width="max-w-6xl" onClose={() => setBooking(false)}><LmsUnitBatchesPage type="catchup" /></Modal> : null}
   </div></SidePopups>;

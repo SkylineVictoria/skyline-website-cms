@@ -19,7 +19,6 @@ import AvailabilityTimeline from "@/pages/admin/lms/resources/AvailabilityTimeli
 import TrainerDayHours from "@/pages/admin/lms/resources/TrainerDayHours";
 import { SuggestedTag } from "@/pages/admin/lib/courseTrainersUi";
 import { activeTrainers } from "@/pages/admin/lib/courseStaffChoice";
-import SearchableSelect from "@/components/ui/SearchableSelect";
 
 type TB = { id: string; name: string; course: string; classes: number };
 
@@ -107,7 +106,9 @@ export default function CourseTrainersDrawer({ courseId, onClose, onChanged }: {
       : <ul className="divide-y divide-background-200 rounded-xl border border-background-200">{[...staff].sort((a, b) => a.name.localeCompare(b.name)).map((p) => {
         const r = rows.find((x) => x.staffId === p.id), on = r?.status === "confirmed", h = hours[p.id], mine = batchesOf?.[p.id] ?? [];
         return <li key={p.id} className="flex flex-wrap items-center gap-x-3 gap-y-1 px-3 py-2" data-testid="course-trainers-drawer-row">
-          <input type="checkbox" className="h-4 w-4" checked={on} disabled={!!busy} onChange={() => void set(p.id, on ? "removed" : "confirmed")} aria-label={`${p.name} teaches this course`} />
+          {/* // rule-policy: technical trainer-tae-required 2026-12-20 owner (TRAINER-TAE-REQUIRED): a course is added only from the trainer's certificates; untick takes them off. No configurable value. */}
+          <input type="checkbox" className="h-4 w-4 disabled:opacity-40" checked={on} disabled={!!busy || !on} onChange={() => void set(p.id, "removed")} aria-label={`${p.name} teaches this course`}
+            title={on ? `Take ${p.name} off this course` : "Courses come from the trainer's certificates: they upload their TAE and trade certificates."} />
           <span className="min-w-0 flex-1"><b className="block truncate text-foreground-950">{p.name}{r?.isMain && on ? <i className="ri-star-fill ml-1 text-amber-500" title="Main trainer" aria-label="Main trainer" /> : null}</b>
             <span className="text-xs text-foreground-600">{p.email}{h ? ` · this week ${hoursText(h)}` : ""}{r && r.classesTaught ? ` · ${r.classesTaught} classes taught here` : ""}</span></span>
           <span className="rounded-full bg-emerald-50 px-2 py-0.5 text-[11px] font-semibold text-emerald-800 ring-1 ring-emerald-200">Active</span>
@@ -120,7 +121,6 @@ export default function CourseTrainersDrawer({ courseId, onClose, onChanged }: {
           {(() => {
             // rule-policy: technical trainer-courses-here 2026-12-10 owner (TRAINER-COURSES-HERE): a course keeps one trainer; no configurable value.
             const teaches = (coursesOf[p.id] ?? []).filter((c) => c.status === "confirmed");
-            const free = allCourses.filter((c) => !teaches.some((t) => t.courseId === c.id));
             return <span className="flex basis-full flex-wrap items-center gap-1 pl-7 text-xs" data-testid="course-trainers-drawer-courses">
               <span className="text-foreground-500">Courses:</span>
               {!teaches.length ? <span className="text-foreground-500">none yet</span> : teaches.map((c) =>
@@ -128,11 +128,7 @@ export default function CourseTrainersDrawer({ courseId, onClose, onChanged }: {
                   {c.isMain ? <i className="ri-star-fill text-amber-500" aria-label="Main trainer" /> : null}{c.code}
                   <button type="button" disabled={!!busy} onClick={() => void setOther(p.id, c.courseId, "removed")} aria-label={`Take ${p.name} off ${c.code}`} title={`Take off ${c.code}`}
                     className="rounded-full text-foreground-500 hover:text-red-700 disabled:opacity-40"><i className="ri-close-line" aria-hidden="true" /></button></span>)}
-              {free.length ? <SearchableSelect value="" disabled={!!busy} onChange={(e) => { if (e.target.value) void setOther(p.id, e.target.value, "confirmed"); }} aria-label={`Add a course for ${p.name}`}
-                className="rounded-full border border-dashed border-primary-300 bg-white px-2 py-0.5 text-xs font-semibold text-primary-700">
-                <option value="">+ Add a course</option>
-                {free.map((c) => <option key={c.id} value={c.id}>{c.code} · {c.name}</option>)}
-              </SearchableSelect> : null}
+              <span className="text-foreground-400">(from their certificates)</span>
             </span>;
           })()}
           <span className="basis-full pl-7 text-xs" data-testid="course-trainers-drawer-batches">{batchesOf === null ? <span className="text-foreground-400">Loading batches…</span>

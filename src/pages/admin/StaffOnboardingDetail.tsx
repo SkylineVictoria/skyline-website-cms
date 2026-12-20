@@ -23,13 +23,11 @@ import { EMPLOYMENT_TYPE_LABEL, JOB_APPLICATION_STATUS_LABEL } from "@/lib/jobs"
 import { PAY_TYPE_LABEL } from "../../../supabase/functions/_shared/hr-template";
 import PaySetupCard from "@/pages/admin/components/hrms/PaySetupCard";
 import StaffStatusPick from "@/pages/admin/components/hrms/StaffStatusPick";
-import { staffCoursesGet, staffCoursesSet, forgetCourseTrainers } from "@/pages/admin/lib/courseTrainers";
-import { CoursesMultiSelect } from "@/pages/admin/lib/courseTrainersUi";
-import { rto, type RtoCourse } from "@/pages/admin/lib/rto";
+import { NO_CERT_COURSES, staffCoursesGet, type StaffCourse } from "@/pages/admin/lib/courseTrainers";
 import BankDetailsCard from "@/pages/admin/components/hrms/BankDetailsCard";
 import { formatPhone } from "../../../supabase/functions/_shared/validation/phone";
 import {
-  EMAIL_KIND_LABEL, EMPLOYEE_ACTION, EXPIRING_SOON_DAYS, EMPLOYEE_ACTION_TARGET, ONBOARDING_STAGE_HINT, STAFF_DOC_LABEL, STAFF_STATUS_LABEL, STAFF_STATUS_TONE, employeeActions, expiryState, staffChecklist, staffDocSlug,
+  EMAIL_KIND_LABEL, EMPLOYEE_ACTION, EXPIRING_SOON_DAYS, EMPLOYEE_ACTION_TARGET, ONBOARDING_STAGE_HINT, STAFF_DOC_LABEL, STAFF_STATUS_LABEL, STAFF_STATUS_TONE, employeeActions, expiryState, isTrainerRequired, staffChecklist, staffDocSlug,
   type EmployeeAction, type StaffDocCategory, type StaffRole,
 } from "@/lib/staffStatus";
 
@@ -142,11 +140,10 @@ function StaffOnboardingDetailScreen() {
   const [role, setRole] = useState<StaffRole>("trainer");
   const [joiningDate, setJoiningDate] = useState("");
   const [confirmAdmin, setConfirmAdmin] = useState(false);
-  // COURSE-TRAINERS-ONLY (owner 2026-12-09: "when a trainer is getting active we must select his courses"): the courses a Trainer
-  // teaches are picked on Activate / Reactivate and saved first (staff_courses_set); the database refuses a Trainer without courses.
-  // rule-policy: technical course-trainers-only 2026-12-09 owner (COURSE-TRAINERS-ONLY): at least one course for a Trainer; no configurable value.
-  const [actCourses, setActCourses] = useState<string[]>([]);
-  const [courseList, setCourseList] = useState<RtoCourse[]>([]);
+  // COURSE-TRAINERS-ONLY (owner 2026-12-09) + TRAINER-TAE-REQUIRED (owner 2026-12-20: "trainor must be assigned course via tae"): a
+  // Trainer is activated with the courses their certificates gave them; nobody picks courses here. The database refuses a Trainer without courses.
+  // rule-policy: technical trainer-tae-required 2026-12-20 owner (TRAINER-TAE-REQUIRED): courses come only from the trainer's certificates; no configurable value.
+  const [actCourses, setActCourses] = useState<StaffCourse[] | null>(null);
   const [busy, setBusy] = useState(false);
   const [dialogError, setDialogError] = useState("");
   const [shownLink, setShownLink] = useState<{ link: string; expiresAt?: string } | null>(null);
@@ -180,9 +177,9 @@ function StaffOnboardingDetailScreen() {
     setRole(detail?.roles.find((r) => !r.revokedAt)?.role ?? detail?.application.requested_role ?? "trainer");
     setJoiningDate(detail?.employment?.joiningDate ?? "");
     if (next === "activate" || next === "reactivate") {
-      setActCourses([]);
-      if (!courseList.length) rto<RtoCourse[]>("course_list").then(setCourseList).catch(() => setCourseList([]));
-      if (detail) staffCoursesGet(detail.profile.id).then((r) => setActCourses(r.filter((x) => x.status === "confirmed").map((x) => x.courseId))).catch(() => undefined);
+      setActCourses(null);
+      // rule-policy: technical trainer-tae-required 2026-12-20 owner (TRAINER-TAE-REQUIRED): courses and TAE from certificates; no configurable value.
+      if (detail) staffCoursesGet(detail.profile.id).then((r) => setActCourses(r.filter((x) => x.status === "confirmed"))).catch(() => setActCourses([]));
     }
   };
   const needsCourses = (action === "activate" && role === "trainer") || (action === "reactivate" && (detail?.roles.find((r) => !r.revokedAt)?.role ?? "") === "trainer");
@@ -197,13 +194,11 @@ function StaffOnboardingDetailScreen() {
       case "revoke_link": return staffAdminActions.revokeLink(pid);
       case "withdraw_offer": return staffAdminActions.withdrawOffer(pid, note.trim());
       case "activate":
-        if (needsCourses) { await staffCoursesSet(pid, actCourses, "onboarding"); forgetCourseTrainers(); }
         return staffAdminActions.activate(pid, role, joiningDate, confirmAdmin);
       case "resend_activation": return staffAdminActions.resendActivation(pid);
       case "reject": return staffAdminActions.reject(pid, note.trim(), notify);
       case "deactivate": return adminDeactivateStaff(pid, note.trim());
       case "reactivate":
-        if (needsCourses) { await staffCoursesSet(pid, actCourses, "manual"); forgetCourseTrainers(); }
         return adminReactivateStaff(pid, note.trim());
       case "reopen": return adminReopenStaff(pid, note.trim());
       default: return null;
@@ -218,7 +213,7 @@ function StaffOnboardingDetailScreen() {
       if (!/^\d{4}-\d{2}-\d{2}$/.test(joiningDate)) { setDialogError("Enter the joining date."); return; }
       if (role === "admin" && !confirmAdmin) { setDialogError("Tick the box to confirm this person should become an Admin."); return; }
     }
-    if (needsCourses && !actCourses.length) { setDialogError("Pick the courses this trainer teaches."); return; }
+    if (needsCourses && !actCourses?.length) { setDialogError(NO_CERT_COURSES); return; }
     // Status check: refuse if someone else changed this person since the page was loaded (the server checks again).
     const fresh = await adminStaffDetail(detail.profile.id).catch(() => null);
     if (fresh && fresh.profile.status !== detail.profile.status) {
@@ -315,7 +310,7 @@ function StaffOnboardingDetailScreen() {
   // REVIEW-AFTER-OFFER (owner 2026-12-09): the offer now goes first, so documents are reviewed at any stage once submitted (the database checks the same).
   const canReview = !["applied", "invited", "rejected", "inactive"].includes(profile.status);
   const address = [profile.address_street, profile.address_line2, profile.address_suburb, profile.address_state, profile.address_postcode, profile.address_country].filter(Boolean).join(", ");
-  const checklist = staffChecklist(detail.documents, profile.is_australian_citizen);
+  const checklist = staffChecklist(detail.documents, profile.is_australian_citizen, undefined, isTrainerRequired(detail.requiredCategories));
   // A failure stops counting once an email of the same kind was sent later (same rule as hr.staff_email_failed and the list badge).
   const resolved = (e: StaffEmail) => detail.emails.some((l) => l.kind === e.kind && l.state === "sent" && l.id > e.id);
   const failedEmails = detail.emails.filter((e) => e.state === "failed" && !resolved(e));
@@ -696,10 +691,13 @@ function StaffOnboardingDetailScreen() {
                 ) : <p className="text-xs text-foreground-600">A Trainer gets My HR but no admin console access.</p>}
               </>
             ) : null}
-            {needsCourses ? <Field label="Courses they teach" required>
+            {needsCourses ? <Field label="Courses they teach (from their certificates)">
               <div data-testid="staff-activate-courses">
-                <p className="mb-1.5 text-xs text-foreground-600">A trainer can only be put on the batches and classes of these courses (CoE, VoE, PreReq and catch-up).</p>
-                <CoursesMultiSelect courses={courseList} value={actCourses} onChange={setActCourses} />
+                {actCourses === null ? <p className="text-xs text-foreground-500">Loading…</p>
+                  : actCourses.length ? <>
+                    <ul className="flex flex-wrap gap-1.5">{actCourses.map((c) => <li key={c.courseId} className="rounded-full bg-background-100 px-2.5 py-0.5 text-xs font-medium text-foreground-800">{c.code} {c.title}</li>)}</ul>
+                    <p className="mt-1.5 text-xs text-foreground-600">Read from the TAE and trade certificates they uploaded. A trainer can only be put on the batches and classes of these courses.</p>
+                  </> : <p className="text-xs font-semibold text-amber-800" data-testid="staff-activate-no-courses">{NO_CERT_COURSES}</p>}
               </div>
             </Field> : null}
             {action === "reject" ? (

@@ -3015,12 +3015,19 @@ test("the document rules match the database", () => {
   assert.deepEqual(status.requiredStaffCategories(null), status.requiredStaffCategories(false), "unanswered counts as a non-citizen");
   assert.ok(!status.requiredStaffCategories(false).includes("Driving Licence" as never), "the licence is never required");
   assert.ok(voidCheque.includes("check (category = any (array['Passport','Visa','English','Academic','Driving Licence','Health Insurance','Void Cheque']))"), "the allowed list has the seven types");
-  assert.deepEqual([...status.STAFF_DOC_CATEGORIES].sort(), ["Academic", "Driving Licence", "English", "Health Insurance", "Passport", "Visa", "Void Cheque"]);
+  assert.deepEqual([...status.STAFF_DOC_CATEGORIES].sort(), ["Academic", "Driving Licence", "English", "Health Insurance", "Passport", "TAE", "Visa", "Void Cheque"]);
+  // TRAINER-TAE-REQUIRED (20261220010000): the TAE certificate joins the allowed list, required for trainers only.
+  const tae = read("supabase/migrations/20261220010000_trainer_tae_required.sql");
+  assert.ok(tae.includes("check (category = any (array['Passport','Visa','English','Academic','Driving Licence','Health Insurance','Void Cheque','TAE']))"), "the allowed list gains TAE");
+  assert.deepEqual(status.requiredStaffCategories(true, true), ["Passport", "TAE"], "a trainer must upload a TAE certificate");
+  assert.deepEqual(status.requiredStaffCategories(false, false), ["Passport"], "other staff are not asked for it");
+  assert.deepEqual(status.staffDocKinds(true, [], true).map((k) => `${k.category}:${k.required}`), ["Passport:true", "TAE:true", "Driving Licence:false", "Void Cheque:false", "Academic:false"], "a trainer sees a required TAE screen");
+  assert.equal(status.isTrainerRequired(["Passport", "TAE"]), true);
   assert.ok(sql.includes("p_category in ('Passport','Visa','Driving Licence','Health Insurance'); $fn$;"), "the SQL requires the same expiry dates");
   assert.ok(sql.includes("p_category in ('Passport','Visa','English','Driving Licence','Health Insurance'); $fn$;"), "the SQL accepts the same expiry dates");
   for (const c of status.STAFF_DOC_CATEGORIES) {
     assert.equal(status.staffDocNeedsExpiry(c), ["Passport", "Visa", "Driving Licence", "Health Insurance"].includes(c), `needs expiry: ${c}`);
-    assert.equal(status.staffDocTakesExpiry(c), c !== "Academic" && c !== "Void Cheque", `takes expiry: ${c}`);
+    assert.equal(status.staffDocTakesExpiry(c), c !== "Academic" && c !== "Void Cheque" && c !== "TAE", `takes expiry: ${c}`);
   }
   assert.equal(status.staffDocSlug("Health Insurance"), "health-insurance");
   assert.equal(status.staffDocSlug("Driving Licence"), "driving-licence");

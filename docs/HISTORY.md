@@ -4,6 +4,13 @@ Release and progress log moved out of CLAUDE.md on 2026-11-27 (it was the "Curre
 task, under the date it carries (an entry without its own date sits under the date of the entry before it in the old file). Exact
 repeats of the same entry were kept once. New entries go at the top, under today's date. CLAUDE.md never carries release notes.
 
+## 2026-12-20 TRAINER-TAE-REQUIRED (owner: "tae is must and we call api to get subjects so no manual selection", "trainor must be assigned course via tae"; takes over TRAINER-QUALIFICATIONS-READ, owner "Take it over")
+- Staff wizard: a trainer gets a required "TAE certificate" step (new document type TAE); Submit is refused without it (database: hr_svc_onboarding_submit, document check, stage, HR's required list). Other staff are not asked. The TAE certificate is read for its codes like an academic record (staff-onboarding).
+- Courses only from certificates: staff_courses_set / course_trainers_set keep or take off a course, never add one ("Courses come from the trainer's certificates..."). The aXcelerate trainer import still links courses taught there. Screens: activation dialog, HR Courses card, status drop-down, Resources › Trainers, course Trainers drawer, Add employee (no Active trainer), offer pay details: course pick lists removed; courses shown read-only with Take off.
+- Migration 20261220010000 (lab only, NOT applied hosted). staff-onboarding changed (NOT deployed; live 36 still lacks part A 9c00bfc too). Includes the other session's part B (8891d81).
+- Lab: hr_staff_registration 711/712 (322 known), continuous_enrolment course-trainers-only and axcelerate-resource-import pass; other failures as before the change (reused lab). Fresh-lab replay NOT RUN.
+- Rules: added "A trainer must upload their TAE certificate before sending their documents", "Nobody picks a trainer's courses by hand"; changed "A trainer's courses are added from the certificates they upload" (no hand edits). rules-register: TRAINER-TAE-REQUIRED
+
 ## 2026-12-19 AXCELERATE-STUDENTS-LOCK (frontend only)
 - Import centre › Students, on top of AXCELERATE-IMPORT-LOCK: Import all is locked too; while an import runs (this screen's, or one still open on the server from another screen or a closed page) every button is greyed out until it has finished; the progress line says "Not finished yet". An open run shows its progress with "Carry it on here" and "Stop it". Leaving the screen mid-run asks first.
 - Rules: added "While a student import is running, the Import centre's student buttons cannot be pressed" (fixedRules.ts). rules-register: AXCELERATE-STUDENTS-LOCK

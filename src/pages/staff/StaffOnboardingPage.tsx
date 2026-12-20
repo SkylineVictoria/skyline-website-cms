@@ -18,7 +18,7 @@ import { guessDocumentType } from "@/pages/agency/lib/bulkDocuments";
 import type { PendingUpload } from "@/pages/agency/lib/wizardConfig";
 import { FieldError as SaveError, LinkInvalidError, myOfferApi, onboarding, takeLinkToken, type OnboardingView } from "@/lib/staffOnboardingApi";
 import { PREFILL_SOURCE, STAFF_WIZARD, detailsOf, isBeingRead, licenceGaveAddress, prefillNote, prefillValue, stepComplete, stepFields, taxSuperRows, wizardProblems, type PrefillField, type StaffWizardStepId } from "@/lib/staffOnboardingWizard";
-import { STAFF_DOC_LABEL, staffDocKinds, todayIso, type StaffDocCategory } from "@/lib/staffStatus";
+import { STAFF_DOC_LABEL, isTrainerRequired, staffDocKinds, todayIso, type StaffDocCategory } from "@/lib/staffStatus";
 import { formatPhone } from "../../../supabase/functions/_shared/validation/identifiers";
 import { JOB_TYPE_LABEL, PAY_TYPE_LABEL } from "../../../supabase/functions/_shared/hr-template";
 import { bankProblems, bsbBank, formatBsb, type Address, type BankDetails, type BankProblems } from "../../../supabase/functions/_shared/validation/person";
@@ -152,7 +152,7 @@ function linkAdapter(token: string, onChange: (v: OnboardingView) => void): Docu
 interface Props { view: OnboardingView; token: string; onChange: (v: OnboardingView) => void; onError: (e: unknown) => void }
 
 function Checklist({ view, token, onChange, canReupload }: Omit<Props, "onError"> & { canReupload: boolean }) {
-  return <DocumentChecklist kinds={staffDocKinds(view.profile.is_australian_citizen, view.documents)} documents={view.documents.map(toWizardDocument)}
+  return <DocumentChecklist kinds={staffDocKinds(view.profile.is_australian_citizen, view.documents, isTrainerRequired(view.requiredCategories))} documents={view.documents.map(toWizardDocument)}
     adapter={linkAdapter(token, onChange)} canReupload={canReupload} testIdPrefix="staff" />;
 }
 
@@ -231,6 +231,8 @@ const EMPTY_BANK: BankDetails = { accountName: "", bsb: "", accountNumber: "" };
 
 function Wizard({ view, token, onChange, onError }: Props) {
   const [step, setStep] = useState(readStep);
+  // TRAINER-TAE-REQUIRED (owner 2026-12-20): a trainer's link also asks for their TAE certificate (the database lists it as required).
+  const trainer = isTrainerRequired(view.requiredCategories);
   // UPLOAD-ALL (owner 2026-12-09): every document type on one screen; true while a file is still uploading.
   const [uploadingDocs, setUploadingDocs] = useState(false);
   // STAFF-BULK-SAME (owner 2026-12-09: "pick the same UI as the student"): the student's bulk upload screen (BulkDocumentUpload) with
@@ -279,7 +281,7 @@ function Wizard({ view, token, onChange, onError }: Props) {
   const current = STAFF_WIZARD[step];
   const citizen = details.is_australian_citizen;
   const documents = view.documents;
-  const problems = useMemo(() => wizardProblems(details, documents, Boolean(view.bank)), [details, documents, view.bank]);
+  const problems = useMemo(() => wizardProblems(details, documents, Boolean(view.bank), new Date(), trainer), [details, documents, view.bank, trainer]);
   // The address sits with the other pre-filled details when an Australian licence gave it; otherwise it is typed on Personal details.
   const addressFromLicence = licenceGaveAddress(documents);
 
@@ -352,7 +354,7 @@ function Wizard({ view, token, onChange, onError }: Props) {
       const fields = stepFields(id, addressFromLicence);
       const found = staffProblems(latest.current, fields, true);
       setErrors((prev) => { const next = { ...prev }; for (const field of fields) next[field] = ""; for (const p of found) next[p.field] = p.message; return next; });
-      const others = wizardProblems(latest.current, documents, Boolean(view.bank)).filter((p) => p.step === id && !p.field);
+      const others = wizardProblems(latest.current, documents, Boolean(view.bank), new Date(), trainer).filter((p) => p.step === id && !p.field);
       setNotice(others[0]?.text ?? "");
       return found.length === 0 && others.length === 0;
     }
@@ -448,7 +450,7 @@ function Wizard({ view, token, onChange, onError }: Props) {
 
   /* ------------------------------------------------------------- pieces */
 
-  const kinds = staffDocKinds(citizen, documents);
+  const kinds = staffDocKinds(citizen, documents, trainer);
   const docSteps = kinds.flatMap((kind) => {
     const found = STAFF_WIZARD_STEPS.find((s) => s.category === kind.category);
     return found ? [{ kind, step: { ...found, subtitle: kind.required ? `Required. ${found.subtitle}` : found.subtitle } }] : [];
@@ -461,8 +463,9 @@ function Wizard({ view, token, onChange, onError }: Props) {
     pending: pending.filter((p) => p.category === kind.category),
     problem: bulkProblem[s.id],
   }));
+  // rule-policy: technical trainer-tae-required 2026-12-20 owner (TRAINER-TAE-REQUIRED): screen text per document; no configurable value.
   const BULK_WHAT: Record<string, string> = { passport: "the photo page", visa: "your visa grant notice or VEVO record", licence: "front and back; an Australian licence fills in your address",
-    cheque: "a void cheque or bank letter with your account name, BSB and number", academic: "transcripts, certificates or diplomas (trainers: TAE and trade certificates, or your USI transcript)", english: "IELTS, PTE, TOEFL or another English test" };
+    cheque: "a void cheque or bank letter with your account name, BSB and number", academic: "transcripts, certificates or diplomas (trainers: trade certificates or your USI transcript)", tae: "your TAE certificate (TAE40122 or an earlier TAE with its required units)", english: "IELTS, PTE, TOEFL or another English test" };
   const bulkNeeded = bulkSteps.map((s) => ({ id: s.step.id, title: s.step.title, what: BULK_WHAT[s.step.id] ?? s.step.subtitle, icon: s.step.icon, optional: !s.required }));
   const bulkUpload = (stepId: string, files: File[]) => {
     const found = docSteps.find((d) => d.step.id === stepId);

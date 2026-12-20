@@ -12,6 +12,7 @@ const LOOKING_FOR: Record<string, string[]> = {
   Passport: ["Name", "Date of birth", "Gender", "Nationality", "Passport number", "Expiry date"],
   Visa: ["Name", "Visa subclass", "Grant date", "Expiry date"],
   English: ["Test", "Overall score", "Test date"],
+  "English Test": ["Test", "Overall score", "Test date", "Reference"],
   Academic: ["Qualification", "Institution", "Completion date"],
   // rule-policy: technical wizard-scan-feed 2026-12-20 owner (WIZARD-SCAN-FEED): labels shown while a file is read; display only, no configurable value.
   "Health Insurance": ["Provider", "Policy number", "Cover dates"],
@@ -24,6 +25,9 @@ export interface ScanFeedProps {
   pending: PendingUpload[];
   label: (key: string) => string | undefined;
   as: "strip" | "panel";
+  /** WIZARD-FIELD-TALLY: boxes of the form filled without typing, of all its boxes. */
+  filled?: number;
+  total?: number;
 }
 
 const reading = (doc: WizardDoc) => doc.extraction === "queued" || doc.extraction === "processing";
@@ -87,7 +91,7 @@ function Row({ doc, label }: { doc: WizardDoc; label: ScanFeedProps["label"] }) 
   );
 }
 
-function Header({ busy, heading, details, sub }: { busy: boolean; heading: string; details: number; sub?: string }) {
+function Header({ busy, heading, details, sub, total }: { busy: boolean; heading: string; details: number; sub?: string; total?: number }) {
   return (
     <div className={`scan-head ${busy ? "scan-head-live" : ""}`}>
       <div className="flex items-center gap-2.5">
@@ -97,15 +101,15 @@ function Header({ busy, heading, details, sub }: { busy: boolean; heading: strin
           {sub ? <p className="text-[11px] opacity-90">{sub}</p> : null}
         </div>
         <span className="text-right leading-none">
-          <span key={details} className="scan-count block text-xl font-bold">{details}</span>
-          <span className="text-[10px] opacity-90">answers</span>
+          <span key={details} className="scan-count block text-xl font-bold">{details}{total ? <span className="text-xs font-semibold opacity-80">/{total}</span> : null}</span>
+          <span className="text-[10px] opacity-90">{total ? "boxes filled" : "answers"}</span>
         </span>
       </div>
     </div>
   );
 }
 
-export default function WizardScanFeed({ docs, pending, label, as }: ScanFeedProps) {
+export default function WizardScanFeed({ docs, pending, label, as, filled, total }: ScanFeedProps) {
   if (!docs.length && !pending.length) return null;
   const uploads = pending.filter((item) => !item.error);
   const busy = uploads.length > 0 || docs.some(reading);
@@ -131,7 +135,7 @@ export default function WizardScanFeed({ docs, pending, label, as }: ScanFeedPro
     const now = ordered.filter(reading);
     return (
       <div className="mb-3 overflow-hidden rounded-xl border border-background-200 bg-background-50 shadow-sm lg:hidden" data-testid="scan-feed-strip" aria-live="polite">
-        <Header busy={busy} heading={heading} details={details} />
+        <Header busy={busy} heading={heading} details={filled ?? details} total={total} />
         {busy ? <ul className="space-y-2 p-2.5">{uploadRows}{now.map((doc) => <Row key={doc.id} doc={doc} label={label} />)}</ul> : null}
       </div>
     );
@@ -139,7 +143,7 @@ export default function WizardScanFeed({ docs, pending, label, as }: ScanFeedPro
   return (
     <aside className="hidden w-72 shrink-0 lg:block" data-testid="scan-feed-panel" aria-label="What is being read" aria-live="polite">
       <div className="sticky top-0 max-h-[75vh] overflow-y-auto rounded-xl border border-background-200 bg-background-50 shadow-sm">
-        <Header busy={busy} heading={heading} details={details} sub={busy ? "We read each file and fill in your answers. No typing needed." : "These answers are filled in for you."} />
+        <Header busy={busy} heading={heading} details={filled ?? details} total={total} sub={busy ? "We read each file and fill in the boxes for you. No typing needed." : "These boxes are filled in for you."} />
         <div className="p-3">
         <ul className="space-y-2">{uploadRows}{ordered.map((doc) => <Row key={doc.id} doc={doc} label={label} />)}</ul>
         </div>

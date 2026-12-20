@@ -75,42 +75,59 @@ export function progressMessage({ percent, minutesLeft, screen, firstQuestion, f
 }): string {
   // rule-policy: technical wizard-progress 2026-12-20 owner (WIZARD-PROGRESS): which encouraging line shows (filled for you, halfway, nearly done); wording only, no configurable value.
   if (lastStep) return "Last step: check the summary, sign and submit.";
-  if (firstQuestion && filledForYou > 0) return `Great: ${filledForYou} answer${filledForYou === 1 ? " is" : "s are"} already filled in for you. Just check them${minutesLeft ? ` (${timeLeftLabel(minutesLeft)})` : ""}.`;
+  if (firstQuestion && filledForYou > 0) return `Great: ${filledForYou} box${filledForYou === 1 ? " is" : "es are"} already filled in for you. Just check them${minutesLeft ? ` (${timeLeftLabel(minutesLeft)})` : ""}.`;
   // rule-policy: technical wizard-progress 2026-12-20 owner (WIZARD-PROGRESS): message thresholds; wording only, no configurable value.
   if (percent >= 75) return "Nearly done. Everything is saved as you go.";
   // rule-policy: technical wizard-progress 2026-12-20 owner (WIZARD-PROGRESS): halfway wording; display only, no configurable value.
   if (percent >= 50) return "Halfway there. Everything is saved as you go.";
-  if (screen === "documents") return `${minutesLeft ? `It takes ${timeLeftLabel(minutesLeft).replace(" left", "")}. ` : ""}Upload your documents and we fill in most answers for you. You can stop any time and continue later.`;
+  if (screen === "documents") return `${minutesLeft ? `It takes ${timeLeftLabel(minutesLeft).replace(" left", "")}. ` : ""}Upload your documents and we fill in most of the boxes for you. You can stop any time and continue later.`;
   return "Everything is saved as you go: you can stop and continue later from here.";
 }
 
-/** Answers the passport reads (shown as "Passport" in the Filled for you list). */
-const PASSPORT_KEYS = new Set(["first_name", "last_name", "dob", "gender", "nationality", "birth_country", "passport_number", "passport_expiry"]);
-
 const ON_FILE_KEYS = new Set(["email", "mobile"]);
+/** Not shown as filled answers: the signature and declaration (the student gives them at the end) and bookkeeping values. */
+const NOT_COUNTED = new Set(["declaration_name", "digital_signature", "declaration_date", "checklist", "declaration_read"]);
 
-export interface FilledItem { key: string; screen: string; label: string; value: string; source: string }
+export interface FilledItem { key: string; screen: string; label: string; value: string; source: string; kind: "scanned" | "auto" }
+
+export interface FieldTally {
+  /** Boxes in the application form. */
+  total: number;
+  /** Filled without typing: read from the documents, or set automatically (defaults, the student record, worked out from other answers). */
+  filled: number;
+  scanned: number;
+  auto: number;
+  /** Typed by hand. */
+  typed: number;
+  items: FilledItem[];
+}
 
 /**
- * WIZARD-FILLED-FOR-YOU (owner 2026-12-20: "show questions which r getting filled automatically so user enjoy that he is not typing"):
- * the counted answers that are filled but were not typed in this wizard, with where they came from, the current screen's first.
+ * WIZARD-FILLED-FOR-YOU / WIZARD-FIELD-TALLY (owner 2026-12-20: "out of 100 plus text boxes we are asking only few with hand ... put those
+ * numbers, scanning and default values"): every box of the application form, and how many were read from the documents, set
+ * automatically or typed by hand. `scannedFrom` names the document a value was read from (the reader's record); `typed` = typed by hand.
  */
-export function filledForYouItems(answers: Record<string, unknown>, typed: ReadonlySet<string>, opts: {
-  label: (key: string) => string | undefined; passportRead: boolean; documentsRead: boolean; currentScreen?: string; skipScreens?: ReadonlySet<string>;
-}): FilledItem[] {
+export function fieldTally(answers: Record<string, unknown>, opts: {
+  formFields: Iterable<string>; typed: ReadonlySet<string>; scannedFrom: ReadonlyMap<string, string>;
+  label: (key: string) => string | undefined; screenOf?: (key: string) => string; currentScreen?: string;
+}): FieldTally {
+  const keys = new Set([...opts.formFields].filter((key) => !NOT_COUNTED.has(key)));
+  for (const [key, value] of Object.entries(answers)) if (typeof value === "string" && value.trim() && opts.label(key) && !NOT_COUNTED.has(key)) keys.add(key);
+  let typed = 0;
   const items: FilledItem[] = [];
-  for (const [screen, keys] of Object.entries(PROGRESS_FIELDS)) {
-    if (opts.skipScreens?.has(screen) || screen === "declare") continue;
-    for (const entry of keys) {
-      const names = Array.isArray(entry) ? entry : [entry];
-      const key = names.find((name) => String(answers[name] ?? "").trim() !== "");
-      if (!key || names.some((name) => typed.has(name))) continue;
-      const raw = String(answers[key]).trim().replace(/ - [0-9@]{1,4}$/, "");
-      const value = /^\d{4}-\d{2}-\d{2}$/.test(raw) ? raw.split("-").reverse().join("/") : raw;
+  for (const key of keys) {
+    const rawValue = answers[key];
+    const text = typeof rawValue === "string" ? rawValue.trim() : Array.isArray(rawValue) && rawValue.length ? rawValue.map(String).join(", ") : "";
+    if (!text) continue;
+    if (opts.typed.has(key)) { typed += 1; continue; }
+    const from = opts.scannedFrom.get(key);
+    const plain = text.replace(/ - [0-9@]{1,4}$/, "");
+    const value = /^\d{4}-\d{2}-\d{2}$/.test(plain) ? plain.split("-").reverse().join("/") : plain.startsWith("[") || plain.startsWith("{") ? "Filled" : plain;
+    items.push({ key, screen: opts.screenOf?.(key) ?? "", label: opts.label(key) ?? key.replace(/_/g, " ").replace(/^\w/, (c) => c.toUpperCase()), value,
       // the email and phone come from when the student was added, never from a document
-      const source = opts.passportRead && PASSPORT_KEYS.has(key) ? "Passport" : opts.documentsRead && !ON_FILE_KEYS.has(key) ? "Your documents" : "Already on file";
-      items.push({ key, screen, label: opts.label(key) ?? key.replace(/_/g, " ").replace(/^\w/, (c) => c.toUpperCase()), value, source });
-    }
+      source: from && !ON_FILE_KEYS.has(key) ? from : ON_FILE_KEYS.has(key) ? "Already on file" : "Set automatically", kind: from && !ON_FILE_KEYS.has(key) ? "scanned" : "auto" });
   }
-  return opts.currentScreen ? [...items.filter((item) => item.screen === opts.currentScreen), ...items.filter((item) => item.screen !== opts.currentScreen)] : items;
+  const scanned = items.filter((item) => item.kind === "scanned").length;
+  const ordered = opts.currentScreen ? [...items.filter((item) => item.screen === opts.currentScreen), ...items.filter((item) => item.screen !== opts.currentScreen)] : items;
+  return { total: keys.size, filled: items.length, scanned, auto: items.length - scanned, typed, items: ordered };
 }

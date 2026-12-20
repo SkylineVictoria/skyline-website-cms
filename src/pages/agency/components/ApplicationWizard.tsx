@@ -34,9 +34,10 @@ import WizardFinishSteps from "@/pages/agency/components/WizardFinishSteps";
 import { ResidencyQuestions } from "@/pages/agency/components/WizardResidency";
 import { PR_ANSWER, isDomesticPassport, isPermanentSubclass, notPermanentSubclass, residencyAnswered, studentKind, studyLoadFor, visaNeed, type VisaNeed } from "@/pages/agency/lib/residency";
 import { carriedFromLabel } from "@/pages/agency/lib/documentAttachments";
-import { PROGRESS_FIELDS, filledForYouItems, progressMessage, timeLeftLabel, wizardProgress } from "@/pages/agency/lib/wizardProgress";
+import { PROGRESS_FIELDS, fieldTally, progressMessage, timeLeftLabel, wizardProgress } from "@/pages/agency/lib/wizardProgress";
 import WizardFilledForYou from "@/components/shared/wizard/WizardFilledForYou";
 import WizardScanFeed from "@/components/shared/wizard/WizardScanFeed";
+import WizardTally from "@/components/shared/wizard/WizardTally";
 import { AVETMISS_EXTRA_FIELDS, AVETMISS_FIELD_SCREEN, CHECKLIST_OPTIONS, FINISH_SCREEN_FIELDS, HOME_ADDRESS_FIELDS, OSHC_SELF_CONFIRM, oshcTickNeeded, avetmissMissingField, avetmissMissingScreen, avetmissYear, optionsOf, titleFromGender, type FinishSummary } from "@/pages/agency/lib/wizardFinish";
 import { parseCodeList, parsePriorEducation, priorEducationProblem } from "@/pages/admin/components/avetmiss/avetmissValues";
 import { syncApplicationAvetmiss } from "@/pages/admin/components/avetmiss/avetmissSync";
@@ -94,6 +95,14 @@ const WIZARD_CATEGORIES = new Set(WIZARD_STEPS.map((step) => step.category));
 // The form's label for each value a document can fill, to list what was read under the file.
 const FIELD_LABELS = new Map(portalSections.flatMap((section) => section.fields).filter((field) => field.label).map((field) => [field.name, field.label]));
 const fieldLabel = (key: string) => FIELD_LABELS.get(key);
+/** WIZARD-FIELD-TALLY: names of the details the document reader captures that are not boxes of the form. */
+const DOCUMENT_DETAIL_LABELS: Record<string, string> = {
+  academic_institution: "Institution", academic_program: "Program", academic_qualification: "Qualification", academic_result: "Result", academic_year: "Year completed",
+  english_date: "English test date", english_reference: "English test reference", english_score: "English score", english_type: "English test",
+  visa_grant_date: "Visa grant date", visa_grant_number: "Visa grant number", visa_stay_until: "Visa stay until", visa_subclass: "Visa subclass", holds_visa: "Holds a visa",
+  "issuing_country": "Passport issuing country", place_of_birth: "Place of birth", citizenship: "Citizenship", address_type: "Address type",
+  ov_street: "Overseas street", ov_suburb: "Overseas suburb", ov_state: "Overseas state", ov_zip: "Overseas postcode", ov_country: "Overseas country",
+};
 // Document screens first, then the answer screens (language, USI, emergency contact, course).
 const DOC_STEPS = WIZARD_STEPS.length;
 const ACADEMIC_WIZARD_STEP = WIZARD_STEPS.find((item) => item.id === "academic");
@@ -117,6 +126,12 @@ const stageRanges = ["documents", "about", "course", "submit"].flatMap((id) => {
 // PAUSED-NOT-LISTED: per course, whether it is offered now and on which calendar side (portal_course_options).
 // rule-policy: technical paused-not-listed 2026-12-08 owner (PAUSED-NOT-LISTED): the sides as portal_course_options reports them; no configurable value.
 const sidesOf = (rows: ApplicationCourseRow[]) => new Map(rows.map((row) => [row.courseId, { available: row.available !== false, coe: row.enrolment?.coe, voe: row.enrolment?.voe }]));
+
+/** WIZARD-FIELD-TALLY: the fields the document reader filled (application data fieldProvenance, kind ai_unverified) and from which document. */
+function readProvenance(data: unknown): Record<string, string> {
+  const provenance = ((data ?? {}) as { fieldProvenance?: Record<string, { kind?: string; documentId?: string }> }).fieldProvenance ?? {};
+  return Object.fromEntries(Object.entries(provenance).filter(([, entry]) => entry?.kind === "ai_unverified").map(([key, entry]) => [key, entry.documentId ?? ""]));
+}
 
 function wizardStepKey(applicationId: string): string {
   return `slit-portal-wizard-step:${portalScopeCacheKey()}:${applicationId}`;
@@ -302,6 +317,9 @@ export default function ApplicationWizard({ applicationId, agencyName, onFinish,
   const [savingEnglish, setSavingEnglish] = useState(false);
   // WIZARD-FULL: answers typed on the new screens are never replaced by values read later from the draft.
   const touchedRef = useRef(new Set<string>());
+  // WIZARD-FIELD-TALLY: boxes typed by hand on this application (kept with the draft) and the reader's record of what it filled.
+  const typedEver = useRef(new Set<string>());
+  const [readFrom, setReadFrom] = useState<Record<string, string>>({});
   /** AVETMISS-UI: the application's student, for copying the AVETMISS answers to the student's tables. */
   const studentIdRef = useRef<string | null>(null);
   const [submittedRef, setSubmittedRef] = useState("");
@@ -424,6 +442,9 @@ export default function ApplicationWizard({ applicationId, agencyName, onFinish,
           const savedMode = (application.data.wizard as { docMode?: string } | undefined)?.docMode;
           if (savedMode === "bulk" || savedMode === "steps") setDocMode(savedMode);
           const saved = (application.data.wizard ?? {}) as { activeStep?: string; furthestStep?: string; completedSteps?: string[]; courseChoice?: string; intakeChoice?: string; intakeLabel?: string; intakeJoin?: string; englishChoice?: string; studyChoice?: AusStudyAnswer; cambridgeChoice?: AusStudyAnswer };
+          const typedSaved = (application.data.wizard as { typedFields?: unknown } | undefined)?.typedFields;
+          typedEver.current = new Set(Array.isArray(typedSaved) ? typedSaved.map(String) : []);
+          setReadFrom(readProvenance(application.data));
           const last = ALL_STEPS.findIndex((item) => item.id === saved.activeStep);
           completedSteps.current = new Set(Array.isArray(saved.completedSteps) ? saved.completedSteps : []);
           const far = ALL_STEPS.findIndex((item) => item.id === saved.furthestStep);
@@ -769,7 +790,7 @@ export default function ApplicationWizard({ applicationId, agencyName, onFinish,
   const prVisaSubclass = isDomesticPassport(passportCountry) ? "" : visaDocuments.filter((doc) => doc.extraction === "done")
     .map((doc) => String(doc.extracted?.visa_subclass ?? "").replace(/\D/g, "")).find(isPermanentSubclass) ?? "";
   useEffect(() => {
-    if (prVisaSubclass && (answers[PR_ANSWER] ?? "") !== "Yes") setAnswer(PR_ANSWER, "Yes");
+    if (prVisaSubclass && (answers[PR_ANSWER] ?? "") !== "Yes") setAnswer(PR_ANSWER, "Yes", false);
     // eslint-disable-next-line react-hooks/exhaustive-deps -- when a permanent visa is read
   }, [prVisaSubclass]);
   const temporaryPrVisa = need === "pr" ? acceptableVisa.find((doc) => doc.extraction === "done" && notPermanentSubclass(String(doc.extracted?.visa_subclass ?? ""))) : undefined;
@@ -1043,8 +1064,9 @@ export default function ApplicationWizard({ applicationId, agencyName, onFinish,
   }, [courseLabels?.join("|"), answers.course]);
   const institutionCourseOf = (label: string) => institutionCourses?.find((item) => `${item.code} - ${item.title}` === label) ?? null;
   const staffCourseOf = (label: string) => staffCourses?.find((c) => staffCourseLabel(c) === label) ?? null;
-  const setAnswer = (name: string, value: string) => {
+  const setAnswer = (name: string, value: string, typed = true) => {
     touchedRef.current.add(name);
+    if (typed && !typedEver.current.has(name)) { typedEver.current.add(name); pendingWizard.current = { ...pendingWizard.current, typedFields: [...typedEver.current] }; }
     // A new course clears the intake: intakes belong to one course.
     setAnswers((prev) => ({ ...prev, [name]: value, ...(name === "course" && value !== prev.course ? { intake_id: "", preferred_intake: "", intake_join_date: "", prereq_join_date: "", preferred_batch_id: "" } : {}) }));
     if (name === "course") {
@@ -1103,6 +1125,7 @@ export default function ApplicationWizard({ applicationId, agencyName, onFinish,
   const hydrateFinish = useCallback(async () => {
     const application = await getApplication(applicationId, false).catch(() => null);
     if (!application) return;
+    setReadFrom(readProvenance(application.data));
     const values = (application.data.values ?? {}) as Record<string, unknown>;
     const stored = (name: string) => (typeof values[name] === "string" ? String(values[name]).trim() : Array.isArray(values[name]) && (values[name] as unknown[]).length ? "Yes" : "");
     setDraftIssuingCountry(stored("issuing_country") || stored("passport_issuing_country"));
@@ -1532,18 +1555,28 @@ export default function ApplicationWizard({ applicationId, agencyName, onFinish,
     documents: WIZARD_STEPS.filter((item, i) => i >= range.from && i <= range.to && !skipStep(item) && stepRequired(item)).map((item) => stepHasDoc(item)),
   })), answers, touchedRef.current);
   const wizardStages: WizardStage[] = stageRanges.map((range, i) => ({ ...range, busy: WIZARD_STEPS.some((item, j) => j >= range.from && j <= range.to && stepBusy(item)), total: progress.stages[i]?.total, left: progress.stages[i]?.left }));
-  // WIZARD-FILLED-FOR-YOU: the answers filled without typing, beside the questions (a strip on a phone).
-  const filledItems = question ? filledForYouItems(answers, touchedRef.current, { label: fieldLabel, currentScreen: question.id,
-    passportRead: documents.some((doc) => doc.category === "Passport" && doc.extraction === "done"),
-    documentsRead: documents.some((doc) => doc.extraction === "done"),
-    skipScreens: new Set(WIZARD_QUESTIONS.filter((item) => skipStep(item)).map((item) => item.id)) }) : [];
+  // WIZARD-FIELD-TALLY (owner 2026-12-20): every box of the form and how many were read from the documents, set automatically or typed;
+  // the answers filled without typing are listed beside the questions (a strip on a phone). Values just read count before the draft reloads.
+  const docCategory = new Map(documents.map((doc) => [doc.id, doc.category]));
+  const scannedFrom = new Map<string, string>();
+  const readNow: Record<string, string> = {};
+  for (const doc of documents) if (doc.extraction === "done" && !dismissed.has(doc.id)) for (const [key, value] of Object.entries(doc.extracted ?? {})) {
+    if (!String(value ?? "").trim()) continue;
+    if (!scannedFrom.has(key)) scannedFrom.set(key, doc.category);
+    if (!readNow[key]) readNow[key] = String(value);
+  }
+  for (const [key, documentId] of Object.entries(readFrom)) scannedFrom.set(key, docCategory.get(documentId) ?? scannedFrom.get(key) ?? "Your documents");
+  const tally = fieldTally({ ...readNow, ...Object.fromEntries(Object.entries(answers).filter(([, value]) => String(value ?? "").trim())) }, {
+    formFields: [...FIELD_LABELS.keys(), ...Object.keys(readNow)], typed: typedEver.current, scannedFrom, label: (key) => fieldLabel(key) ?? DOCUMENT_DETAIL_LABELS[key], currentScreen: question?.id,
+    screenOf: (key) => SCREEN_OF_FIELD.get(key) ?? OTHER_SCREENS[key] ?? "" });
+  const filledItems = question ? tally.items : [];
   // rule-policy: technical wizard-progress 2026-12-20 owner (WIZARD-PROGRESS): progress display (done / left per section); display only, no configurable value.
   // WIZARD-SCAN-FEED: on the document screens, what is uploading and being read (and what was read) beside the upload.
   const scanDocs = documents.filter((doc) => !dismissed.has(doc.id));
   // rule-policy: technical wizard-scan-feed 2026-12-20 owner (WIZARD-SCAN-FEED): the scan panel shows on the document screens once a file is added; display only, no configurable value.
   const showScan = ready && !question && !chooseView && !submittedRef && (scanDocs.length > 0 || pending.length > 0);
   const progressNote = progressMessage({ percent: progress.percent, minutesLeft: progress.minutesLeft, screen: question?.id ?? "documents",
-    firstQuestion: question?.id === WIZARD_QUESTIONS[0]?.id, filledForYou: progress.filledForYou, lastStep: step === LAST_STEP });
+    firstQuestion: question?.id === WIZARD_QUESTIONS[0]?.id, filledForYou: tally.filled, lastStep: step === LAST_STEP });
   // While this step's file uploads or is read, the wizard is locked so nothing else can be clicked.
   const removingExpired = !expiredPassport?.error && stepDocs.some(isExpiredPassport);
   const removingWrong = !rejectedDocs[current.category]?.error && stepDocs.some(isWrongDocument);
@@ -1669,7 +1702,7 @@ export default function ApplicationWizard({ applicationId, agencyName, onFinish,
           {neededHere ? <div className="mb-3" data-testid="wizard-needed"><WizardNotice tone="error">{neededHere === 1 ? "1 answer needed" : `${neededHere} answers needed`}: it is marked in red below.</WizardNotice></div> : null}
           <div className="lg:flex lg:items-start lg:gap-5">
           <div className="min-w-0 flex-1">
-          <WizardFilledForYou as="strip" items={filledItems} currentScreen={question.id} />
+          <WizardFilledForYou as="strip" tally={tally} currentScreen={question.id} />
           <form ref={questionFormRef} noValidate onSubmit={(event) => { event.preventDefault(); clickNext(); }}>
             {finishScreen ? (
               <WizardFinishSteps question={question} answers={answers} errors={answerErrors} onChange={setAnswer} onAddress={pickAddress} summary={summary} version={hydrated} passportCountry={passportCountry} international={kind === "international"} healthUploaded={healthUploaded}
@@ -1690,7 +1723,7 @@ export default function ApplicationWizard({ applicationId, agencyName, onFinish,
             {answerSaveError ? <div className="mt-4"><PortalError message={answerSaveError} /></div> : null}
           </form>
           </div>
-          <WizardFilledForYou as="panel" items={filledItems} currentScreen={question.id} />
+          <WizardFilledForYou as="panel" tally={tally} currentScreen={question.id} />
           </div>
         </>
       );
@@ -1801,7 +1834,8 @@ export default function ApplicationWizard({ applicationId, agencyName, onFinish,
       stepper={
         // rule-policy: technical wizard-progress 2026-12-20 owner (WIZARD-PROGRESS): progress display (done / left per section); display only, no configurable value.
         !landed ? <div className="skel-shimmer h-9 w-full rounded-lg" aria-hidden="true" /> : <WizardStages stages={wizardStages} current={step} total={WIZARD_STEPS.length + WIZARD_QUESTIONS.length} stepTitle={allSteps[step]?.title ?? ""} onSelect={(index) => { void goTo(index); }}
-          percent={progress.percent} timeLeft={timeLeftLabel(progress.minutesLeft)} message={progressNote} />
+          percent={progress.percent} timeLeft={timeLeftLabel(progress.minutesLeft)} message={progressNote}
+          extra={<WizardTally tally={tally} />} />
       }
       footerStart={
         <>
@@ -1978,10 +2012,10 @@ export default function ApplicationWizard({ applicationId, agencyName, onFinish,
       {showScan ? (
         <div className="lg:flex lg:items-start lg:gap-5">
           <div className="min-w-0 flex-1">
-            <WizardScanFeed as="strip" docs={scanDocs} pending={pending} label={fieldLabel} />
+            <WizardScanFeed as="strip" docs={scanDocs} pending={pending} label={fieldLabel} filled={tally.filled} total={tally.total} />
             {body()}
           </div>
-          <WizardScanFeed as="panel" docs={scanDocs} pending={pending} label={fieldLabel} />
+          <WizardScanFeed as="panel" docs={scanDocs} pending={pending} label={fieldLabel} filled={tally.filled} total={tally.total} />
         </div>
       ) : body()}
       <EnglishNotMetDialog open={englishNotMet} onBack={backToEnglishOptions} />

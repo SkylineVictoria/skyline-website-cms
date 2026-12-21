@@ -5,6 +5,15 @@ task, under the date it carries (an entry without its own date sits under the da
 repeats of the same entry were kept once. New entries go at the top, under today's date. CLAUDE.md never carries release notes.
 
 
+## 2026-12-21 STAFF-NO-PASSPORT-FIRST (database part)
+- After staff-onboarding 38 the uploads failed with "The file could not be verified": the database still needed a passport. Migration 20261221180000_staff_documents_without_passport: record_passport_matched_document (both forms) and hr.require_validated_document_category accept a staff document other than Visa / English without a passport; student documents unchanged. Hosted rolled-back probe: staff Academic recorded without a passport (true), staff Visa still refused, student Academic still refused. Lab NOT RUN (no Docker).
+- rules-register: none (owner decision 2026-12-21)
+
+## 2026-12-21 COURSE-SOURCE + STAFF-PASSPORT-OPTIONAL (setting)
+- Owner: "plz show which cources are taken by documents also by system". Employee › Courses (StaffCoursesCard) lists each confirmed course with where it came from: From their documents (onboarding), By the system (classes taught), From aXcelerate, Added by HR.
+- Owner: "for now make passport also optional". Business Rule hrms.applicant_document_checklist published with no required document (citizen [] / other []), as Manage Rules › Staff would; trainers still need a TAE. Data only.
+- rules-register: none (display only; the setting is an existing business rule)
+
 ## 2026-12-21 STAFF-NO-PASSPORT-FIRST + TRAINER-COURSES-BY-HAND
 - Owner: "dont make passport as mendatory" (staff uploads refused with "Upload the passport identity page before uploading other documents"). _shared/document-ownership.ts: a staff upload waits for the passport only when it is compared with its name (visa, English); student uploads unchanged. Deployed in staff-onboarding. Passport as a required staff document is the Business Rule hrms.applicant_document_checklist (Manage Rules > Staff), owner's setting.
 - Owner: "if we dont its fine still we need to assign to that trainor". Migration 20261221170000_trainer_courses_by_hand takes out the TRAINER-TAE-REQUIRED course-from-certificates-only check from staff_courses_set and course_trainers_set: HR links a trainer to a course by hand again; certificates still add matching courses automatically; the TAE to activate a trainer stays. Hosted rolled-back probe: staff_courses_set links masood m to AUR30620 and BSB80120. Lab NOT RUN (no Docker).

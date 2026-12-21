@@ -4,8 +4,12 @@
 import { useCallback, useEffect, useState } from "react";
 import { Button, Card } from "@/pages/admin/components/ui";
 import { rto, type RtoCourse } from "@/pages/admin/lib/rto";
-import { staffCoursesGet, staffCoursesSet, forgetCourseTrainers, hoursText, trainersWeekHours, trainerWorkloadSet, type StaffCourse, type WeekHours } from "@/pages/admin/lib/courseTrainers";
+import { staffCoursesGet, staffCoursesSet, forgetCourseTrainers, hoursText, trainersWeekHours, trainerWorkloadSet, type CtSource, type StaffCourse, type WeekHours } from "@/pages/admin/lib/courseTrainers";
 import { CoursesMultiSelect } from "@/pages/admin/lib/courseTrainersUi";
+
+// rule-policy: technical course-source 2026-12-21 owner (COURSE-SOURCE): labels for course_trainers.source; display only, no configurable value.
+const SOURCE_LABEL: Record<CtSource, string> = { onboarding: "From their documents", skyline: "By the system (classes taught)", axcelerate: "From aXcelerate", manual: "Added by HR" };
+const SOURCE_TONE: Record<CtSource, string> = { onboarding: "bg-green-100 text-green-800", skyline: "bg-sky-100 text-sky-800", axcelerate: "bg-violet-100 text-violet-800", manual: "bg-background-100 text-foreground-700" };
 
 export default function StaffCoursesCard({ profileId, onSaved }: { profileId: string; onSaved?: (message: string) => void }) {
   const [rows, setRows] = useState<StaffCourse[] | null>(null);
@@ -67,6 +71,14 @@ export default function StaffCoursesCard({ profileId, onSaved }: { profileId: st
         : <p className="mb-2 text-sm text-foreground-600">Tick the courses they teach; each tick saves at once.{busy ? " Saving…" : ""}</p>}
       <CoursesMultiSelect courses={courses} value={confirmed} onChange={(ids) => void save(ids)} disabled={busy}
         suggested={live.filter((r) => r.status === "suggested").map((r) => r.courseId)} emptyNote="None ticked" />
+      {/* COURSE-SOURCE (owner 2026-12-21: "show which cources are taken by documents also by system"): where each course came from. */}
+      {rows.some((r) => r.status === "confirmed") ? <ul className="mt-3 space-y-1.5" data-testid="employee-course-sources">
+        <li className="text-xs font-semibold uppercase tracking-wide text-foreground-500">Where each course came from</li>
+        {rows.filter((r) => r.status === "confirmed").map((r) => <li key={r.courseId} className="flex flex-wrap items-center gap-2 text-sm">
+          <b className="text-foreground-900">{r.code}</b><span className="text-foreground-700">{r.title}</span>
+          <span className={`rounded-full px-2 py-0.5 text-2xs font-semibold ${SOURCE_TONE[r.source]}`} data-testid={`course-source-${r.source}`}>{SOURCE_LABEL[r.source]}</span>
+        </li>)}
+      </ul> : null}
     </>}
   </div></Card>;
 }

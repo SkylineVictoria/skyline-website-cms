@@ -30,6 +30,7 @@ import { forgetCourseTrainers, staffCoursesGet, staffCoursesSet, type StaffCours
 import { CoursesMultiSelect } from "@/pages/admin/lib/courseTrainersUi";
 import AxcelerateResourceImport from "@/components/axcelerate/AxcelerateResourceImport";
 import TrainerWeekHoursDrawer from "./TrainerWeekHoursDrawer";
+import StaffCoursesCard from "@/pages/admin/components/hrms/StaffCoursesCard";
 import { trainerWeekHours, type TrainerWeekRow } from "@/pages/admin/lib/trainerWeekHours";
 import { Banner, Chips, Empty, Meter, PopupTabs, ResourceHeader, SearchBox, Toolbar, WeekPlanner, WeekStepper, classHours, clock, dangerBtn, dayName, fmtH, nowTime, primaryBtn, ResourceTable, rowCls, surface, toMin, useWeekClasses } from "./kit";
 
@@ -37,7 +38,7 @@ const TRAINER_KIND: ResourceKind = { noun: "trainer", load: trainerAvailability,
 // TRAINERS-STATUS-HERE (owner 2026-12-09: "I don't see status drop down and still see active status without subjects"): each row has the
 // Active / Inactive drop-down (StaffStatusPick) and the courses the trainer teaches; a Trainer with none shows "No courses" with Pick courses.
 // rule-policy: technical resources-group 2026-12-04 owner (RESOURCES-GROUP): display of existing data and actions; no configurable value.
-type Tab = "slots" | "classes" | "week" | "hours";
+type Tab = "slots" | "classes" | "week" | "hours" | "courses";
 type Status = "all" | "teaching" | "free" | "off" | "nohours" | "nocourses";
 const initials = (n: string) => n.split(/\s+/).filter(Boolean).slice(0, 2).map((p) => p[0]?.toUpperCase()).join("") || "?";
 const TINTS = ["bg-sky-100 text-sky-800", "bg-emerald-100 text-emerald-800", "bg-violet-100 text-violet-800", "bg-amber-100 text-amber-800", "bg-rose-100 text-rose-800", "bg-teal-100 text-teal-800"];
@@ -263,12 +264,15 @@ export default function ResourcesTrainersPage() {
       {notice ? <div className="mb-3"><Banner tone="ok" onClose={() => setNotice("")}>{notice}</Banner></div> : null}
       <PopupTabs value={open.tab} onChange={(tab) => setOpen({ ...open, tab })} tabs={[{ id: "slots", label: "Availability", icon: "ri-layout-row-line" }, { id: "classes", label: "Classes", icon: "ri-list-check-2" }, { id: "week", label: week.thisWeek ? "This week" : "That week", icon: "ri-calendar-line" },
         // rule-policy: technical resources-group 2026-12-04 owner (RESOURCES-GROUP): display of existing data and actions; no configurable value.
-        { id: "hours", label: "Hours & time off", icon: "ri-time-line" }]} />
+        { id: "hours", label: "Hours & time off", icon: "ri-time-line" },
+        // rule-policy: technical trainer-drawer-courses 2026-12-21 owner (TRAINER-DRAWER-COURSES, "when we click on trainer name also we can see it too cources"): display of the Employee › Courses card; no configurable value.
+        { id: "courses", label: "Courses & qualifications", icon: "ri-award-line" }]} />
       {open.tab === "slots" ? <AvailabilityTimeline key={current.id} kind="trainer" id={current.id} onBook={() => setBooking(true)} reload={slotsKey} onSetDay={canEdit ? setDayFor : undefined} />
         : open.tab === "classes" ? <TrainerClasses classes={byTrainer.get(current.id) ?? []} available={openH(current.id)} weekLabel={week.label} canEdit={canEdit}
           // rule-policy: technical trainer-classes-here 2026-12-10 owner (TRAINER-CLASSES-HERE): display and existing actions; no configurable value.
           onShift={week.shift} onSetHours={() => setOpen({ ...open, tab: "hours" })} onChanged={(m) => { setNotice(m); void week.reload(); setSlotsKey((k) => k + 1); }}
           onAssign={() => setAssign({ date: today })} onTakeOff={(c) => setAssign({ date: c.date, takeOff: c })} />
+        : open.tab === "courses" ? <StaffCoursesCard key={current.id} profileId={current.id} onSaved={(m) => { setNotice(m); void load(); }} />
         : open.tab === "week" ? <WeekPlanner monday={week.monday} classes={byTrainer.get(current.id) ?? []} hours={avail[current.id]?.hours ?? []} timeOff={avail[current.id]?.off ?? []} show="trainer" />
         : <ResourceAvailability key={current.id} single kind={TRAINER_KIND} canEdit={canEdit} initial={current.id}
           options={[{ id: current.id, name: current.name, group: "Trainers", detail: "" }]}

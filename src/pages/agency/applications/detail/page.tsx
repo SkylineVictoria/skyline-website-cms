@@ -18,8 +18,8 @@ import { Link, Navigate, useNavigate, useParams, useSearchParams } from "react-r
 import { useCloseRecordDrawer } from "@/router/recordDrawerCore";
 import { usePortalAuth } from "@/pages/agency/lib/portalAuthContext";
 import { formatDate } from "@/pages/agency/lib/portalData";
-import { isEditableStatus, statusInfo, useApplicationStatuses, isDraftStatus } from "@/lib/applicationStatuses";
-import StatusBadge from "@/components/shared/application-status/StatusBadge";
+import { isEditableStatus, statusInfo, useApplicationStatuses, isDraftStatus, STUDENT_STATUS_LABEL } from "@/lib/applicationStatuses";
+import StatusBadge, { StatusPill } from "@/components/shared/application-status/StatusBadge";
 import TakeActionMenu from "@/components/shared/application-status/TakeActionMenu";
 import Toast from "@/components/shared/application-form/Toast";
 import { useToast } from "@/components/shared/application-form/useToast";
@@ -415,14 +415,16 @@ export default function ApplicationDetailPage() {
           {/* ONE-STATUS-CONTROL (owner 2026-12-18): the shared status dropdown for every role (each sees only what it may do). */}
           {/* // rule-policy: technical status-column-layout 2026-12-18 owner (STATUS-COLUMN-LAYOUT): layout and wording only, no configurable value. */}
           {/* STATUS-COLUMN-LAYOUT (owner 2026-12-18): the initial payment icon sits inside the status control, beside the badge (from Offer accepted). */}
-          <StatusSelect initialPayment={initialPaymentGate(payLine ?? undefined)} paymentLine={payLine ?? null} onStatus={() => undefined} onDone={() => void load()} reviewIssues={reviewIssues}
+          {/* STUDENT-TO-SIGN-PILL (owner 2026-12-21): the student reads their own wording, Waiting for your signature (no choices for them) */}
+          {role === "student" && STUDENT_STATUS_LABEL[application.status] ? <StatusPill info={statusInfo(workflow, application.status)} status={application.status} label={STUDENT_STATUS_LABEL[application.status]} size="md" />
+          : <StatusSelect initialPayment={initialPaymentGate(payLine ?? undefined)} paymentLine={payLine ?? null} onStatus={() => undefined} onDone={() => void load()} reviewIssues={reviewIssues}
             onResult={(message, _ok, action) => toast.show(message, action, action ? 5000 : undefined)}
             application={{ id: application.id, status: application.status, reference: application.reference, studentName: application.studentName, studentId: application.studentId,
-              course: application.courses[0] ? { title: application.courses[0].title, code: application.courses[0].code } : null, intake: application.intake }} />
+              course: application.courses[0] ? { title: application.courses[0].title, code: application.courses[0].code } : null, intake: application.intake }} />}
           {/* // rule-policy: technical awaiting-student-signature 2026-12-19 owner (AWAITING-STUDENT-SIGNATURE): a label from the handoff state; no configurable value. */}
           {((handoff?.state === "with_student" || handoff?.state === "waiting_guardian") && ["draft", "action_required"].includes(application.status))
             || (handoff?.state === "waiting_guardian" && application.status === "awaiting_student_signature") ? (
-            <span className="rounded-full bg-sky-100 px-2.5 py-1 text-xs font-semibold text-sky-900" data-testid="awaiting-signature">{HANDOFF_STATE_LABEL[handoff.state]}</span>
+            <span data-testid="awaiting-signature"><StatusPill info={statusInfo(workflow, "awaiting_student_signature")} label={role === "student" && handoff.state === "with_student" ? STUDENT_STATUS_LABEL.awaiting_student_signature : HANDOFF_STATE_LABEL[handoff.state]} size="md" /></span>
           ) : null}
           {application.isTest ? (
             <span className="rounded-full bg-accent-100 px-2.5 py-1 text-2xs font-semibold uppercase text-accent-900">Test data</span>

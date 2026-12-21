@@ -5,6 +5,12 @@ task, under the date it carries (an entry without its own date sits under the da
 repeats of the same entry were kept once. New entries go at the top, under today's date. CLAUDE.md never carries release notes.
 
 
+## 2026-12-21 STUDENT-TO-SIGN-PILL
+- Draft – Awaiting Student Signature reads "Student to sign" (pen icon, its own colour, tooltip "Sent to the student – waiting for them to review and sign") on All applications, the application page, the Students row and the agency portal; the stored value, filters, counts and history are unchanged (the label map STATUS_DISPLAY in src/lib/applicationStatuses.ts; the status settings page still shows the stored label). The student reads "Waiting for your signature" with Review and sign enrolment form.
+- One shared pill (StatusPill in StatusBadge.tsx) for every application status: as wide as its words, centred, never wrapped or stretched (the 9.5rem minimum width that made Draft look like an empty grey bar is gone); the dropdown is the pill plus a small chevron on one line. The agent's Student review strip adds "Sent to the student to review and sign." beside Take back.
+- Students row: Batch column "—" (tooltip "Batch is assigned after CoE/VoE") instead of "No enrollment form yet"; Assign to batch and the No batch capsule (count and filter) only for an In Progress / Deferred Qualification without a Regular / PreReq batch (the students_without_intake read is no longer used here); "No Qualification yet" under Student status, "—" under Units; subtitle "Every student: application, Qualification, units and sign-in in one list."
+- Tests: lab e2e "AWAITING-STUDENT-SIGNATURE-STATUS / STUDENT-TO-SIGN-PILL ..." (replaces the old AWAITING-STUDENT-SIGNATURE-STATUS test) passes: every screen, the student's wording, Take back -> Draft, signed -> Submitted. "status workflow: ... the agent accepts it" fails on its staff-review-bar step, which HEAD no longer renders (not caused by this change).
+- rules-register: STUDENT-TO-SIGN-PILL (added "Only a student whose Qualification is In Progress or Deferred is offered Assign to batch")
 ## 2026-12-21 OFFER-SHOWN-TO-SIGN
 - Owner: "without seeing the offer letter no one can sign"; "show the offer letter in full and then the sign page; make it proper, not clutter". The Sign offer step shows the offer letter itself (full width, 80% of the screen high, "Open in a new tab"), then one plain card: full name (filled from their name), signature (typed or drawn) and the consent tick. Frontend only.
 - rules-register: none (layout only)

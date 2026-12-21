@@ -14791,5 +14791,26 @@
       "50882e9b6d9771daeec01842bd94e00b93de7b0d23df92cba047933967727ace",
       "3e06deae087757c0e8e896834e34ba7d38fa05a2594f6fc64aadc69c74246861"
     ]
+  },
+  {
+    "type": "technical",
+    "id": "student-to-sign-pill-2026-12-21",
+    "reason": "STUDENT-TO-SIGN-PILL (owner 2026-12-21): status wording, the shared pill's layout and who is offered Assign to batch on the Students list (rule in fixedRules.ts); the database decides statuses and placement",
+    "fingerprints": [
+      "9c282a0c394cdb14f605cb88d65177238cd0e287d29cf4315d43e67b26511409",
+      "7552f0ac0533dbd4b6dfa4081c97b9c07e60896003179d1c507e366f30a202b0",
+      "4053fb16823ea4e43cf2e13656f605561ff5b7c81f4deb1d96dc1a728caae944",
+      "8859dcb0f0eecf34c6b7a818c43fa3ffb3c5df0f05c1ad1e55fa623d6aadf351",
+      "f8f33869c641082300cfc3f68c198b19f5016e025f4626cf90e68dde5a0dde8f",
+      "a2a515e4ea37cc5adefb03e21fc4d8b0d2e74ca1324b716214121fe29fda6e59",
+      "83c4e82786c4a54ac3a13ac602163478f37408ee77716810e4885ce9974a8448",
+      "dec8e8d49a09546254bd78d656f1828eb1786ab7ef36bb756d93f1434ec8d5f1",
+      "251c25daa38e272c60fe61037ee43b377cf3c92006cbd75803b580cab0ca28ff",
+      "69022770e86a46657128b4c72e1bf263cc9f1fef1b8eaab6fae7da3f89026af0",
+      "c5b1c6d450dd5d6004acde56dffc705719158f701932dbba07036ff062024826",
+      "23431b87eb0f55864e41b9e5da83c4646f2c3274db5e96f0d91fbf4a602699a4",
+      "ff3e55cd1137c24519173b6f8cc89babec10ff6f74fd3975a826d7379021ce9d",
+      "db2642169b1a22140d9cb0eae616ea6c29b5fd1c67a9882af3c763cdf036a851"
+    ]
   }
 ]

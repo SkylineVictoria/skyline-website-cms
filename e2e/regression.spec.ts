@@ -1952,35 +1952,135 @@ test("AGENCY-RESUBMIT + STATUS-DROPDOWN-DRAWERS: the consultant sends an Action 
   await page.keyboard.press("Escape");
 });
 
-test("AWAITING-STUDENT-SIGNATURE-STATUS: sending to the student sets Draft – Awaiting Student Signature (badge, list filter, never a manual move); Take back makes it Draft", async ({ page }) => {
+// STUDENT-TO-SIGN-PILL (owner 2026-12-21): a draft sent to the student reads "Student to sign" (one compact pill, its own colour, pen icon,
+// tooltip) on All applications, the application page, the Students row and the agency portal; the student reads "Waiting for your
+// signature". Take back -> Draft everywhere; the student signs -> Submitted everywhere. The Students row: no "No enrollment form yet",
+// no Assign to batch for an applicant, not counted under No batch, no "enrolled" wording.
+test("AWAITING-STUDENT-SIGNATURE-STATUS / STUDENT-TO-SIGN-PILL: a draft sent to the student reads Student to sign everywhere (one line), the student reads Waiting for your signature; Take back -> Draft; signed -> Submitted", async ({ page, browser }) => {
+  test.setTimeout(240_000);
   const agency = wfAgency("awaitsig");
   const agent = await wfPortalUser("awaitsig-agent", agency, "agent");
-  const name = `Await${agent.local.slice(-6)} Student`;
-  const id = wfApplication(agency, "draft", name, { created_by: agent.profile, assigned_agent_id: agent.profile });
-  // The hand-off the agent's Send makes (the lab sends no invitation email): the status follows by itself, with a history line.
-  sql(`insert into skyline_private.application_handoffs(application_id, state, sent_at, sent_by) values ('${id}', 'with_student', now(), (select auth_user_id from public.portal_profiles where id = '${agent.profile}'))`);
-  expect(sql(`select status from public.enrollment_applications where id = '${id}'`)).toBe("awaiting_student_signature");
-  expect(sql(`select count(*) from public.enrollment_application_status_history where application_id = '${id}' and new_status = 'awaiting_student_signature'`)).toBe("1");
+  const tag = agent.local.slice(-6);
+  const make = (label: string) => {
+    const name = `Await${tag} ${label}`;
+    const email = `await.${tag}.${label.toLowerCase()}@example.test`;
+    const student = sql(`insert into public.enrollment_students(agency_id, full_name, email) values (${q(agency)}, ${q(name)}, ${q(email)}) returning id`).split("\n")[0];
+    wfAvetmissStudent(student, name);
+    const id = wfApplication(agency, "draft", name, { created_by: agent.profile, assigned_agent_id: agent.profile, student_id: student, student_email: email,
+      data: JSON.stringify({ values: { study_reason: "12" } }) });
+    // The hand-off the agent's Send makes (the lab sends no invitation email): the status follows by itself, with a history line.
+    sql(`insert into skyline_private.application_handoffs(application_id, state, sent_at, sent_by) values ('${id}', 'with_student', now(), (select auth_user_id from public.portal_profiles where id = '${agent.profile}'))`);
+    return { name, student, id };
+  };
+  const signs = make("Signs"), back = make("Back");
+  const statusOf = (id: string) => sql(`select status from public.enrollment_applications where id = '${id}'`);
+  expect(statusOf(signs.id)).toBe("awaiting_student_signature");
+  expect(sql(`select count(*) from public.enrollment_application_status_history where application_id = '${signs.id}' and new_status = 'awaiting_student_signature'`)).toBe("1");
+  const learner = await wfPortalUser("awaitsig-student", agency, "student", signs.student);
+  /** One compact pill: its words on one line, not stretched to the column. */
+  const oneLine = async (pill: import("@playwright/test").Locator) => {
+    const box = (await pill.boundingBox())!;
+    expect(box.height).toBeLessThanOrEqual(30);
+    const cell = (await pill.evaluate((el) => (el.closest("td") ?? el.parentElement!).getBoundingClientRect().width));
+    expect(box.width).toBeLessThan(Math.max(cell - 8, 140));
+  };
+
   const admin = await createAdmin("awaitsig");
   await signInThroughTheForm(page, admin.email);
   await expect(page).toHaveURL(/\/admin/);
-  await page.goto(`/admin/applications/${id}`);
-  // No staff move from it: a plain badge with its hint, no dropdown.
+  // All applications: the pill (chevron for Resend link) on one line, with its tooltip; the filter lists it as Student to sign.
+  await page.goto(`/admin/applications`);
+  await page.getByPlaceholder("Search name, email or reference").fill(`Await${tag}`);
+  const appRow = (name: string) => page.locator("tr", { hasText: name });
+  const listPill = appRow(signs.name).getByTestId("row-awaiting-signature").getByTestId("status-badge");
+  await expect(listPill).toHaveText("Student to sign");
+  await expect(listPill).toHaveAttribute("title", "Sent to the student \u2013 waiting for them to review and sign");
+  await expect(listPill.locator("i.ri-quill-pen-line")).toHaveCount(1);
+  await oneLine(listPill);
+  await shot(page, "student-to-sign-all-applications");
+  await choose(page.getByLabel("Filter by status").first(), "awaiting_student_signature");
+  await expect(page.getByRole("link", { name: signs.name, exact: true })).toBeVisible({ timeout: 30_000 });
+  // The application page: a plain pill (no staff move from it), no dropdown.
+  await page.goto(`/admin/applications/${signs.id}`);
   const badge = page.locator(`[data-testid="status-badge"][data-status="awaiting_student_signature"]`).first();
-  await expect(badge).toHaveText("Draft – Awaiting Student Signature");
+  await expect(badge).toHaveText("Student to sign");
   await expect(page.getByTestId("status-select")).toHaveCount(0);
   await shot(page, "awaiting-student-signature-badge");
-  // The list's status filter offers it, and it finds the application.
-  await page.goto(`/admin/applications`);
-  await choose(page.getByLabel("Filter by status").first(), "awaiting_student_signature");
-  await expect(page.getByRole("link", { name, exact: true })).toBeVisible({ timeout: 30_000 });
+  // The Students row: the same pill; the Batch column says nothing about a missing form; no Assign to batch; not under No batch.
+  await page.goto(`/admin/students`);
+  await page.getByLabel("Search students").fill(signs.name);
+  const studentRow = page.getByTestId("students-row").filter({ hasText: signs.name });
+  const rowPill = studentRow.locator('[data-testid="status-badge"][data-status="awaiting_student_signature"]');
+  await expect(rowPill).toHaveText("Student to sign");
+  await oneLine(rowPill);
+  await expect(studentRow).not.toContainText("No enrollment form yet");
+  await expect(studentRow.getByTestId("students-add-to-batch")).toHaveCount(0);
+  await expect(studentRow).toContainText("No Qualification yet");
+  expect(await studentRow.innerText()).not.toMatch(/enrol(l)?ed|enrolment/i);
+  await expect(studentRow.locator('[title="Batch is assigned after CoE/VoE"]')).toHaveText("\u2014");
+  await shot(page, "student-to-sign-students-row");
+  await page.getByTestId("filter-nointake").click();
+  await expect(studentRow).toHaveCount(0);
   // The database never lets staff set it or move out of it by hand.
   const adminClient = await signedInClient(admin.email);
-  expect((await adminClient.rpc("portal_set_application_status", { p_application_id: id, p_status: "withdrawn", p_note: "x" })).error?.message).toMatch(/changes by itself/);
-  // Take back (the agent): Draft again.
+  expect((await adminClient.rpc("portal_set_application_status", { p_application_id: signs.id, p_status: "withdrawn", p_note: "x" })).error?.message).toMatch(/changes by itself/);
+
+  // The agent: the same pill on the list and the page; view-only with Take back and the hint.
+  const agentContext = await browser.newContext({ baseURL: `http://127.0.0.1:${E2E_PORT}` });
+  const agentPage = await agentContext.newPage();
+  await signInThroughTheForm(agentPage, agent.email);
+  await expect(agentPage).toHaveURL(/\/agency/, { timeout: 30_000 });
+  await agentPage.goto("/agency/applications");
+  const agentPill = agentPage.locator("tr", { hasText: signs.name }).getByTestId("row-awaiting-signature").getByTestId("status-badge");
+  await expect(agentPill).toHaveText("Student to sign");
+  await oneLine(agentPill);
+  await shot(agentPage, "student-to-sign-agency-list");
+  await agentPage.goto(`/agency/applications/${signs.id}`);
+  await expect(agentPage.locator('[data-testid="status-badge"][data-status="awaiting_student_signature"]').first()).toHaveText("Student to sign");
+  await expect(agentPage.getByTestId("handoff-strip-hint")).toHaveText("Sent to the student to review and sign.");
+  await expect(agentPage.getByTestId("handoff-strip-state")).toHaveText("Student to sign");
+  await shot(agentPage, "student-to-sign-agency-detail");
+
+  // The student: their own wording and the Review and sign enrolment form button.
+  const studentContext = await browser.newContext({ baseURL: `http://127.0.0.1:${E2E_PORT}` });
+  const studentPage = await studentContext.newPage();
+  await signInThroughTheForm(studentPage, learner.email);
+  await expect(studentPage).toHaveURL(/\/agency/, { timeout: 30_000 });
+  await studentPage.goto("/agency/applications");
+  const notice = studentPage.getByRole("button", { name: "I have read this notice" });
+  await notice.waitFor({ timeout: 20_000 }).then(() => notice.click(), () => undefined);
+  await expect(notice).toHaveCount(0);
+  const mine = studentPage.locator("tr", { hasText: signs.name });
+  await expect(mine.getByTestId("row-awaiting-signature")).toContainText("Waiting for your signature");
+  await expect(mine.getByTestId("applicant-action")).toHaveText("Review and sign enrolment form");
+  await shot(studentPage, "student-to-sign-student-portal");
+
+  // Take back (the agent): Draft everywhere.
   const agentClient = await signedInClient(agent.email);
-  expect((await agentClient.rpc("portal_application_take_back", { p_application: id })).error).toBeNull();
-  expect(sql(`select status from public.enrollment_applications where id = '${id}'`)).toBe("draft");
+  expect((await agentClient.rpc("portal_application_take_back", { p_application: back.id })).error).toBeNull();
+  expect(statusOf(back.id)).toBe("draft");
+  await page.goto(`/admin/applications`);
+  await page.getByPlaceholder("Search name, email or reference").fill(`Await${tag}`);
+  await expect(appRow(back.name).getByTestId("status-badge").first()).toHaveText("Draft");
+  await expect(appRow(back.name).getByTestId("row-awaiting-signature")).toHaveCount(0);
+  await agentPage.goto("/agency/applications");
+  await expect(agentPage.locator("tr", { hasText: back.name }).getByTestId("status-badge").first()).toHaveText("Draft");
+
+  // The student signs (the signed path's last step, as after skyline_private.student_sign): Submitted everywhere.
+  sql(`select skyline_private.application_finalize(${q(signs.id)}, (select auth_user_id from public.portal_profiles where id = '${learner.profile}'), ${q(signs.name)}, 'submit', ${q(`e2e-${signs.id}`)}, '[]'::jsonb)`);
+  expect(statusOf(signs.id)).toBe("submitted");
+  await page.goto(`/admin/applications`);
+  await page.getByPlaceholder("Search name, email or reference").fill(`Await${tag}`);
+  await expect(appRow(signs.name).getByTestId("status-badge").first()).toHaveText("Submitted");
+  await page.goto(`/admin/students`);
+  await page.getByLabel("Search students").fill(signs.name);
+  await expect(studentRow.getByTestId("status-badge").first()).toHaveText("Submitted");
+  await agentPage.goto("/agency/applications");
+  await expect(agentPage.locator("tr", { hasText: signs.name }).getByTestId("status-badge").first()).toHaveText("Submitted");
+  await studentPage.goto("/agency/applications");
+  await expect(mine.getByTestId("status-badge").first()).toHaveText("Submitted");
+  await agentContext.close();
+  await studentContext.close();
 });
 
 test("Settings › Application statuses: an admin renames a status (live everywhere, audited), the automatic moves are locked, reasons per status", async ({ page }) => {

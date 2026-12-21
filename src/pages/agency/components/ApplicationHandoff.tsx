@@ -8,6 +8,7 @@ import {
 import { INVITE_SMS_LABEL, sendApplicationInvitation } from "@/pages/agency/lib/portalApplications";
 import { pendingContact, reopenToEditAndResign, sendContactCode, signingPasswordNeeded, verifyContactCode } from "@/pages/agency/lib/handoff";
 import { passwordProblem } from "@/lib/passwords";
+import { STUDENT_STATUS_LABEL } from "@/lib/applicationStatuses";
 import { portalSections } from "@/pages/agency/lib/portalSections";
 import { PhoneInput } from "@/components/feature/applicationInputs";
 
@@ -205,7 +206,7 @@ export function AgentHandoffPanel({ applicationId, handoff, onChanged, viewer = 
       <div className="flex flex-wrap items-center gap-2">
         <h2 className="font-heading text-lg font-semibold">Student review and signature</h2>
         <span className={`rounded-full px-2.5 py-0.5 text-xs font-semibold ${withStudent ? "bg-sky-100 text-sky-900" : handoff.state === "change_requested" ? "bg-amber-100 text-amber-900" : handoff.state === "submitted" ? "bg-emerald-100 text-emerald-900" : "bg-background-200 text-foreground-800"}`}
-          data-testid="handoff-state">{HANDOFF_STATE_LABEL[handoff.state]}</span>
+          data-testid="handoff-state">{student && handoff.state === "with_student" ? STUDENT_STATUS_LABEL.awaiting_student_signature : HANDOFF_STATE_LABEL[handoff.state]}</span>
       </div>
       {student ? (
         <p className="text-sm text-foreground-700">{handoff.state === "with_student" ? "Your consultant sent you this application. Check it on the Application form tab, change what is wrong, then sign it there. Something your consultant set is wrong? Request a change."
@@ -270,7 +271,9 @@ export function HandoffStrip({ applicationId, handoff, onChanged, onOpen, viewer
       <div className="flex flex-wrap items-center gap-2 text-sm">
         <i className="ri-quill-pen-line text-base text-primary-600" aria-hidden="true" />
         <span className="font-medium text-foreground-900">Student review and signature</span>
-        <span className={`rounded-full px-2 py-0.5 text-xs font-semibold ${tone}`} data-testid="handoff-strip-state">{HANDOFF_STATE_LABEL[handoff.state]}</span>
+        <span className={`rounded-full px-2 py-0.5 text-xs font-semibold ${tone}`} data-testid="handoff-strip-state">{!staff && handoff.state === "with_student" ? STUDENT_STATUS_LABEL.awaiting_student_signature : HANDOFF_STATE_LABEL[handoff.state]}</span>
+        {/* STUDENT-TO-SIGN-PILL (owner 2026-12-21): the agent / staff view says where it is; the only action is Take back (and Resend). */}
+        {staff && handoff.state === "with_student" ? <span className="text-xs text-foreground-600" data-testid="handoff-strip-hint">Sent to the student to review and sign.</span> : null}
         {staff && handoff.invite?.state === "expired" ? <span className="text-xs text-amber-800">Link expired</span> : null}
         <span className="ml-auto flex flex-wrap items-center gap-2">
           {staff && handoff.state === "with_student" ? (
@@ -497,7 +500,7 @@ export function EditAndResignButton({ applicationId, onDone }: { applicationId: 
           <p>The student has signed this application. Reopening it lets you change it; the status becomes Action required until the student signs again.</p>
           <ol className="list-decimal space-y-1 pl-5">
             <li>Make your changes on the Application form.</li>
-            <li>Send it to the student: the status shows Awaiting student signature.</li>
+            <li>Send it to the student: the status shows Student to sign.</li>
             <li>The student signs and it is Submitted again.</li>
           </ol>
           {/* // rule-policy: technical agent-edit-resign 2026-12-19 owner (AGENT-EDIT-RESIGN): an optional note kept in the history; no configurable value. */}

@@ -3,13 +3,13 @@ import { createPortal } from "react-dom";
 import { useNavigate } from "react-router-dom";
 import { ConfirmDialog } from "./ActionDrawer";
 import OfferLetterDrawer, { type OfferApplication } from "./OfferLetterDrawer";
-import { FinalBadge, StatusConfigError } from "./StatusBadge";
+import { FinalBadge, StatusConfigError, StatusPill } from "./StatusBadge";
 import { CoeVoeDrawer, EnrolDialog, ReasonDialog, type StatusResult } from "./StatusDialogs";
 import EnrolMailboxDialog from "./EnrolMailboxDialog";
 import ActivateInIntakeDialog from "./ActivateInIntakeDialog";
 import { FORM_LABEL } from "@/components/shared/application-form/Field";
 import type { ToastAction } from "@/components/shared/application-form/useToast";
-import { badgeColors, drawerActionFor, getAllowedActions, isDialogAction, moveKey, staffMayPick, shortStatusHint, statusChoices, statusInfo, statusMoves, useApplicationStatuses, type StatusAction } from "@/lib/applicationStatuses";
+import { drawerActionFor, getAllowedActions, isDialogAction, moveKey, staffMayPick, shortStatusHint, statusChoices, statusInfo, statusMoves, useApplicationStatuses, type StatusAction } from "@/lib/applicationStatuses";
 import { changeApplicationStatus, revertApplicationStatus } from "@/pages/agency/lib/portalApplications";
 import { CcAgent } from "./CcAgent";
 import { sendCc, useCcDefault } from "@/lib/ccAgent";
@@ -164,7 +164,6 @@ export default function TakeActionMenu({ application, onStatus, onDone, onResult
   // wrapped, wide enough for the longest status) with the initial payment icon beside it on the same line, and the hint on one muted
   // line under it, cut with "…" when there is no room (the full text in its tooltip). A hint that only repeats the status is not shown.
   const cellHint = shortStatusHint(here.label, hint);
-  const pill = "inline-flex h-6 shrink-0 items-center gap-0.5 rounded-full border border-background-300 text-[11px] font-semibold leading-none text-foreground-700 sm:!min-w-[9.5rem]";
   // rule-policy: technical status-column-layout 2026-12-18 owner (STATUS-COLUMN-LAYOUT): layout and wording only, no configurable value.
   const statusCell = (badge: ReactNode, underHint: string) => (
     <span className="inline-flex min-w-0 max-w-full flex-col items-start gap-0.5 align-middle !whitespace-nowrap [&_*]:!whitespace-nowrap" data-testid="status-cell">
@@ -182,7 +181,7 @@ export default function TakeActionMenu({ application, onStatus, onDone, onResult
   const mailboxDrawer = mailbox ? <EnrolMailboxDialog applicationId={application.id} studentId={application.studentId} studentName={application.studentName} reference={application.reference}
     onClose={() => setMailbox(false)} /> : null;
   if (variant === "select" && !nextSteps.length && !ends.length && !startInduction) {
-    return <>{statusCell(<span data-testid="status-badge" data-status={application.status} style={badgeColors(here.color ?? "") ?? undefined} className={`${pill} px-2`}>{here.label}</span>, cellHint)}{mailboxDrawer}</>;
+    return <>{statusCell(<StatusPill info={here} status={application.status} />, cellHint)}{mailboxDrawer}</>;
   }
   if (!actions.length && variant !== "select") {
     return <>{statusInfo(workflow, application.status).final ? <FinalBadge />
@@ -299,11 +298,11 @@ export default function TakeActionMenu({ application, onStatus, onDone, onResult
       {/* // rule-policy: technical status-column-layout 2026-12-18 owner (STATUS-COLUMN-LAYOUT): layout and wording only, no configurable value. */}
       {variant === "select" ? statusCell(
         <button ref={buttonRef} type="button" aria-haspopup="menu" aria-expanded={open} onClick={toggle} data-testid="status-select" data-status={application.status}
-          aria-label={`Status: ${here.label}. Change status`} title="Change status" style={badgeColors(here.color ?? "") ?? undefined}
-          // rule-policy: technical status-column-layout 2026-12-18 owner (STATUS-COLUMN-LAYOUT): layout and wording only, no configurable value.
-          className={`group ${pill} cursor-pointer justify-between pl-2 pr-1 transition-shadow hover:shadow-sm focus:outline-none focus-visible:ring-2 focus-visible:ring-primary-400/40`}>
-          <span data-testid="status-badge" data-status={application.status}>{here.label}</span>
-          <i className={`ri-arrow-down-s-line text-sm leading-none transition-opacity duration-150 ${open ? "opacity-100" : "opacity-0 group-hover:opacity-100 group-focus-visible:opacity-100"}`} aria-hidden="true" />
+          aria-label={`Status: ${here.label}. Change status`} title={here.hint ? `${here.hint} \u00b7 Change status` : "Change status"}
+          // rule-policy: technical student-to-sign-pill 2026-12-21 owner (STUDENT-TO-SIGN-PILL): the shared pill with a small chevron on one line; layout only, no configurable value.
+          className="group inline-flex shrink-0 cursor-pointer rounded-full transition-shadow hover:shadow-sm focus:outline-none focus-visible:ring-2 focus-visible:ring-primary-400/40">
+          <StatusPill info={here} status={application.status}
+            trailing={<i className={`ri-arrow-down-s-line -mr-0.5 text-sm leading-none transition-transform duration-150 ${open ? "rotate-180" : ""}`} aria-hidden="true" />} />
         </button>, "",
       ) : listed.length || manual.length ? (
         variant === "row" ? (

@@ -19,7 +19,7 @@ export default function StudentsPage() {
   return (
     <div>
       {/* // rule-policy: technical students-one-list 2026-12-02 owner (STUDENTS-ONE-LIST): Students and Qualification / Enrolment in one list and one student page; fixed layout, no configurable value. */}
-      <PageHeader title="Students" description="Every student: application, Qualification / Enrolment, units and sign-in in one list."
+      <PageHeader title="Students" description="Every student: application, Qualification, units and sign-in in one list."
         actions={<div className="flex flex-wrap gap-2"><AxcelerateStudentsImport onDone={() => setRefresh((n) => n + 1)} /><Button icon="ri-user-add-line" onClick={() => setAdding(true)}>Add student</Button></div>} />
       <StudentsWorkspace refreshKey={refresh + dataVersion} routeStudentId={id} />
       <AddStudentDialog open={adding} onClose={() => setAdding(false)} onAdded={() => setRefresh((n) => n + 1)} />

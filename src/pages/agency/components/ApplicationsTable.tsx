@@ -9,8 +9,8 @@ import { supabase } from "@/pages/admin/lib/supabase";
 import { formatDate } from "@/pages/agency/lib/portalData";
 import { PortalEmpty, PortalError, PortalLoading } from "@/pages/agency/components/PortalUI";
 import { PortalAuthContext } from "@/pages/agency/lib/portalAuthContext";
-import { actionsFor, currentStatuses, isDraftStatus, statusInfo, useApplicationStatuses } from "@/lib/applicationStatuses";
-import StatusBadge from "@/components/shared/application-status/StatusBadge";
+import { actionsFor, currentStatuses, isDraftStatus, statusInfo, STUDENT_STATUS_LABEL, useApplicationStatuses } from "@/lib/applicationStatuses";
+import StatusBadge, { StatusPill } from "@/components/shared/application-status/StatusBadge";
 import { HANDOFF_STATE_LABEL, signingStates } from "@/pages/agency/lib/handoff";
 import TakeActionMenu from "@/components/shared/application-status/TakeActionMenu";
 import { initialPaymentGate, initialPaymentLines, type InitialPaymentLine as PaymentLine } from "@/lib/initialFees";
@@ -192,7 +192,7 @@ export default function ApplicationsTable({
   // AWAITING-STUDENT-SIGNATURE-STATUS (owner 2026-12-21): a draft sent to the student has its own status, Draft – Awaiting Student Signature.
   const awaiting = (row: ApplicationListRow) => (signing[row.id] && ["draft", "awaiting_student_signature", "action_required"].includes(statusOverride[row.id] ?? row.status) ? signing[row.id] : undefined);
   const awaitingLabel = (row: ApplicationListRow) => (statusOverride[row.id] ?? row.status) === "awaiting_student_signature" && awaiting(row) === "with_student"
-    ? statusInfo(workflow, "awaiting_student_signature").label : HANDOFF_STATE_LABEL[awaiting(row)!];
+    ? (portal?.role === "student" ? STUDENT_STATUS_LABEL.awaiting_student_signature : statusInfo(workflow, "awaiting_student_signature").label) : HANDOFF_STATE_LABEL[awaiting(row)!];
   const [awaitMenu, setAwaitMenu] = useState<string | null>(null);
   useEffect(() => {
     if (!awaitMenu) return;
@@ -417,9 +417,11 @@ export default function ApplicationsTable({
                         {/* // rule-policy: technical awaiting-signature-status 2026-12-21 owner (AWAITING-SIGNATURE-STATUS): the handoff state shown as the status; no configurable value. */}
                         {awaiting(row) ? (
                           <div className="relative inline-block" data-await-menu="">
+                            {/* STUDENT-TO-SIGN-PILL (owner 2026-12-21): the shared pill (Student to sign; the student reads Waiting for your signature) with a small chevron */}
                             <button type="button" onClick={() => setAwaitMenu((open) => (open === row.id ? null : row.id))} aria-expanded={awaitMenu === row.id} aria-haspopup="menu"
-                              className="inline-flex items-center gap-1 rounded-full border border-sky-200 bg-sky-100 px-2.5 py-0.5 text-xs font-semibold text-sky-900 hover:bg-sky-200" data-testid="row-awaiting-signature">
-                              {awaitingLabel(row)}<i className="ri-arrow-down-s-line" aria-hidden="true" />
+                              className="inline-flex shrink-0 cursor-pointer rounded-full transition-shadow hover:shadow-sm" data-testid="row-awaiting-signature">
+                              <StatusPill info={statusInfo(workflow, "awaiting_student_signature")} status={statusOverride[row.id] ?? row.status} label={awaitingLabel(row)}
+                                trailing={<i className="ri-arrow-down-s-line -mr-0.5 text-sm leading-none" aria-hidden="true" />} />
                             </button>
                             {awaitMenu === row.id ? (
                               <div role="menu" className="absolute left-0 z-20 mt-1 w-64 rounded-lg border border-background-200 bg-white p-1 text-left shadow-lg">

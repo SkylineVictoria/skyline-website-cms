@@ -87,7 +87,7 @@ export const HANDOFF_EVENT_LABEL: Record<string, string> = {
 };
 
 export const HANDOFF_STATE_LABEL: Record<HandoffState, string> = {
-  with_agent: "With consultant", with_student: "Awaiting student signature", change_requested: "Change requested",
+  with_agent: "With consultant", with_student: "Student to sign", change_requested: "Change requested",
   waiting_guardian: "Awaiting guardian signature", submitted: "Submitted",
 };
 

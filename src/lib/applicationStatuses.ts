@@ -11,7 +11,17 @@ export type StatusTone = "neutral" | "info" | "warning" | "success" | "danger" |
 export interface StatusDefinition {
   value: string; label: string; sort: number; tone: StatusTone; hint: string; editable: boolean; legacy: boolean;
   /** #rrggbb from the settings page. */ color: string; final: boolean; active: boolean;
+  /** A Remix icon shown in the pill (STATUS_DISPLAY), else none. */ icon?: string;
 }
+
+// STUDENT-TO-SIGN-PILL (owner 2026-12-21): the one label map for how a status reads on every screen (Students, All applications, the
+// application page, the agency portal); the stored value stays the same for filters, counts and history.
+// rule-policy: technical student-to-sign-pill 2026-12-21 owner (STUDENT-TO-SIGN-PILL): wording and icon only, no configurable value.
+export const STATUS_DISPLAY: Readonly<Record<string, { label: string; hint: string; icon: string }>> = {
+  awaiting_student_signature: { label: "Student to sign", hint: "Sent to the student \u2013 waiting for them to review and sign", icon: "ri-quill-pen-line" },
+};
+/** The student's own wording for their application's status (the student portal). */
+export const STUDENT_STATUS_LABEL: Readonly<Record<string, string>> = { awaiting_student_signature: "Waiting for your signature" };
 // rule-policy: technical status-dialogs 2026-12-07 owner (STATUS-DIALOGS): the kinds of action the status rules name (Record induction retired 2026-12-15, INDUCTION-ONLY-PATH); no configurable value.
 export type ActionKind = "status" | "enrol" | "offer_letter" | "coe" | "reminder" | "resend_offer" | "accept_offer" | "resubmit" | "submit";
 export interface StatusAction {
@@ -53,7 +63,7 @@ export function parseWorkflow(raw: unknown): Workflow {
     const s = (item ?? {}) as Record<string, unknown>;
     return { value: str(s.value), label: str(s.label ?? s.value), sort: Number(s.sort ?? 0), tone: str(s.tone, "neutral") as StatusTone,
       hint: str(s.hint), editable: Boolean(s.editable), legacy: Boolean(s.legacy), color: str(s.color, "#64748b"), final: Boolean(s.final), active: s.active !== false };
-  }).filter((s) => s.value).sort((a, b) => a.sort - b.sort);
+  }).filter((s) => s.value).map((s) => (STATUS_DISPLAY[s.value] ? { ...s, ...STATUS_DISPLAY[s.value] } : s) as StatusDefinition).sort((a, b) => a.sort - b.sort);
   const actions = (Array.isArray(r.actions) ? r.actions : []).map((item) => {
     const x = (item ?? {}) as Record<string, unknown>;
     return { from: str(x.from), action: str(x.action), to: x.to ? str(x.to) : null, actor: x.actor === "applicant" ? "applicant" : "staff",
@@ -73,7 +83,7 @@ export function parseWorkflow(raw: unknown): Workflow {
 /** One status's definition; an unknown value reads as itself in sentence case (never the raw key). */
 export function statusInfo(workflow: Workflow, value: string): StatusDefinition {
   const label = value ? value.replaceAll("_", " ").replace(/^./, (c) => c.toUpperCase()) : "";
-  return workflow.statuses.find((s) => s.value === value) ?? { value, label, sort: 0, tone: "neutral", hint: "", editable: false, legacy: false, color: "#64748b", final: false, active: true };
+  return workflow.statuses.find((s) => s.value === value) ?? { value, label, ...STATUS_DISPLAY[value], sort: 0, tone: "neutral", hint: "", editable: false, legacy: false, color: "#64748b", final: false, active: true };
 }
 /** Every transition from `status` taken by `actor` (staff, or the applicant's automatic ones), in order. */
 export function actionsFor(workflow: Workflow, status: string, actor: StatusAction["actor"]): StatusAction[] {
@@ -171,6 +181,7 @@ const SHORT_HINTS: Record<string, string> = {
   // rule-policy: technical status-column-layout 2026-12-18 owner (STATUS-COLUMN-LAYOUT): layout and wording only, no configurable value.
   "enrolled (older records; new coes go to awaiting induction)": "Older record",
   "waiting for the offer to be accepted": "Waiting for acceptance",
+  "sent to the student – waiting for them to review and sign": "Waiting for the student",
 };
 const words = (text: string) => text.toLowerCase().replace(/[^a-z0-9]+/g, " ").trim();
 export function shortStatusHint(label: string, hint: string): string {

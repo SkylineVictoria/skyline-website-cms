@@ -71,9 +71,10 @@ export default function StaffCoursesCard({ profileId, onSaved }: { profileId: st
         : <p className="mb-2 text-sm text-foreground-600">Tick the courses they teach; each tick saves at once.{busy ? " Saving…" : ""}</p>}
       <CoursesMultiSelect courses={courses} value={confirmed} onChange={(ids) => void save(ids)} disabled={busy}
         suggested={live.filter((r) => r.status === "suggested").map((r) => r.courseId)} emptyNote="None ticked" />
-      {/* COURSE-SOURCE (owner 2026-12-21: "show which cources are taken by documents also by system"): where each course came from. */}
+      {/* // rule-policy: technical course-source 2026-12-21 owner (COURSE-SOURCE, "show which cources are taken by documents also by system"): where each course came from; display only, no configurable value. */}
       {rows.some((r) => r.status === "confirmed") ? <ul className="mt-3 space-y-1.5" data-testid="employee-course-sources">
         <li className="text-xs font-semibold uppercase tracking-wide text-foreground-500">Where each course came from</li>
+        {/* // rule-policy: technical course-source 2026-12-21 owner (COURSE-SOURCE): lists the confirmed courses with their source; display only, no configurable value. */}
         {rows.filter((r) => r.status === "confirmed").map((r) => <li key={r.courseId} className="flex flex-wrap items-center gap-2 text-sm">
           <b className="text-foreground-900">{r.code}</b><span className="text-foreground-700">{r.title}</span>
           <span className={`rounded-full px-2 py-0.5 text-2xs font-semibold ${SOURCE_TONE[r.source]}`} data-testid={`course-source-${r.source}`}>{SOURCE_LABEL[r.source]}</span>

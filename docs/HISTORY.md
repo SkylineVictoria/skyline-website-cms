@@ -5,6 +5,10 @@ task, under the date it carries (an entry without its own date sits under the da
 repeats of the same entry were kept once. New entries go at the top, under today's date. CLAUDE.md never carries release notes.
 
 
+## 2026-12-21 COURSE-SOURCE annotation fix
+- b9aa9e23 was pushed while the Business Rules check flagged one line of StaffCoursesCard (a missing rule-policy annotation; the push command did not stop on it). This commit adds the annotation; the check passes.
+- rules-register: none (annotation only)
+
 ## 2026-12-21 STAFF-NO-PASSPORT-FIRST (database part)
 - After staff-onboarding 38 the uploads failed with "The file could not be verified": the database still needed a passport. Migration 20261221180000_staff_documents_without_passport: record_passport_matched_document (both forms) and hr.require_validated_document_category accept a staff document other than Visa / English without a passport; student documents unchanged. Hosted rolled-back probe: staff Academic recorded without a passport (true), staff Visa still refused, student Academic still refused. Lab NOT RUN (no Docker).
 - rules-register: none (owner decision 2026-12-21)

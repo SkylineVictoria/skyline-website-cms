@@ -29,9 +29,22 @@ export function validEmail(value: string): boolean {
   return labels.every((label) => /^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?$/.test(label));
 }
 
+// EMAIL-MESSAGE (owner 2026-12-21: "email validation should show proper message"): an invalid address is told what is wrong with it.
+// rule-policy: technical email-message 2026-12-21 owner (EMAIL-MESSAGE): the same validEmail check, worded per mistake; no configurable value.
 export function emailProblem(value: string): string {
-  if (!value.trim()) return "Enter your email address.";
-  return validEmail(value) ? "" : "Enter a valid email address, like name@company.com.au.";
+  const email = value.trim();
+  if (!email) return "Enter your email address.";
+  if (validEmail(email)) return "";
+  const at = email.indexOf("@"), domain = email.slice(email.lastIndexOf("@") + 1);
+  if (/\s/.test(email)) return "An email address has no spaces. Remove them, like name@company.com.au.";
+  if (at < 0) return "The email address needs an @, like name@company.com.au.";
+  if (email.indexOf("@", at + 1) >= 0) return "An email address has only one @.";
+  if (at === 0) return "Add the name before the @, like name@company.com.au.";
+  if (!domain) return "Add the domain after the @, like name@gmail.com.";
+  if (!domain.includes(".") || !/\.[a-z]{2,}$/i.test(domain)) return "The email address is missing its ending after the @, like .com or .com.au.";
+  if (/\.\./.test(email) || email.startsWith(".") || email.slice(0, at).endsWith(".") || domain.startsWith(".")) return "An email address cannot have two dots together or a dot next to the @.";
+  if (email.length > 254) return "The email address is too long.";
+  return "The email address has a character it cannot have. Use letters, numbers and . - _ only, like name@company.com.au.";
 }
 
 /* ---------------------------------------------------------------------- names */

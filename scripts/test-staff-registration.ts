@@ -4448,7 +4448,7 @@ test("shared rules: phone, email, name, date of birth, emergency contact, addres
   assert.equal(person.mobileProblem(""), "Enter your mobile number.");
   // Email and name.
   assert.equal(person.emailProblem(""), "Enter your email address.");
-  assert.equal(person.emailProblem("a@b"), "Enter a valid email address, like name@company.com.au.");
+  assert.equal(person.emailProblem("a@b"), "The email address is missing its ending after the @, like .com or .com.au.");
   assert.equal(person.emailProblem("Name@Company.com.au"), "");
   assert.equal(person.nameProblem(" ", "first name"), "Enter your first name.");
   assert.equal(person.nameProblem("x".repeat(101), "last name"), "The last name must be 100 characters or fewer.");

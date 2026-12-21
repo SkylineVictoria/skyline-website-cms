@@ -793,6 +793,15 @@ export default function ApplicationWizard({ applicationId, agencyName, onFinish,
     if (prVisaSubclass && (answers[PR_ANSWER] ?? "") !== "Yes") setAnswer(PR_ANSWER, "Yes", false);
     // eslint-disable-next-line react-hooks/exhaustive-deps -- when a permanent visa is read
   }, [prVisaSubclass]);
+  // TEMP-VISA-NOT-PR (owner 2026-12-21: "visa is already showing she is not permement visa holder so why are we asking are you pr"): a visa
+  // read with a temporary subclass (500 Student, 485 Graduate, ...) answers the permanent-resident question with No; it is not asked.
+  // rule-policy: technical temp-visa-not-pr 2026-12-21 owner (TEMP-VISA-NOT-PR): a temporary subclass read from the uploaded visa answers No; the subclass list is Home Affairs', no configurable value.
+  const tempVisaSubclass = isDomesticPassport(passportCountry) || prVisaSubclass ? "" : visaDocuments.filter((doc) => doc.extraction === "done")
+    .map((doc) => String(doc.extracted?.visa_subclass ?? "").replace(/\D/g, "")).find(notPermanentSubclass) ?? "";
+  useEffect(() => {
+    if (tempVisaSubclass && (answers[PR_ANSWER] ?? "") !== "No") setAnswer(PR_ANSWER, "No", false);
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- when a temporary visa is read
+  }, [tempVisaSubclass]);
   const temporaryPrVisa = need === "pr" ? acceptableVisa.find((doc) => doc.extraction === "done" && notPermanentSubclass(String(doc.extracted?.visa_subclass ?? ""))) : undefined;
   // WIZARD-OPTIONAL-DOCS: the health insurance (OSHC) step is for an international student only. OSHC-BEFORE-RESIDENCY: while the
   // residency question is unanswered it stays open, so an OSHC certificate dropped with the other files is kept (hidden only for domestic).
@@ -1184,6 +1193,8 @@ export default function ApplicationWizard({ applicationId, agencyName, onFinish,
       // Owner 2026-11-25: school level and prior qualifications from the academic files already uploaded; English Well by default.
       const academic = academicPrefill(documentsRef.current);
       if (!next.school_level && academic.schoolLevel) fill("school_level", academic.schoolLevel);
+      // SCHOOL-YEAR-FROM-MARKSHEET (owner 2026-12-21): the year completed from the same marksheet, when the school level is the one it read.
+      if (!String(next.year_completed ?? "").trim() && academic.schoolYear && next.school_level === academic.schoolLevel) fill("year_completed", academic.schoolYear);
       if (!next.prior_ed && academic.priorRows.length) fill("prior_ed", "Yes");
       else if (!next.prior_ed && academic.readable > 0) fill("prior_ed", "No");
       else if (!next.prior_ed && hasAcademic) fill("prior_ed", "Yes");
@@ -1701,7 +1712,7 @@ export default function ApplicationWizard({ applicationId, agencyName, onFinish,
               : { firstName: studentFullName.split(" ")[0] ?? "", lastName: studentFullName.split(" ").length > 1 ? studentFullName.split(" ").slice(-1)[0] : "" }}
             onOneByOne={(at) => chooseMode("steps", at)}
             residency={hasPassport ? <>
-              <ResidencyQuestions prSubclass={prVisaSubclass} issuingCountry={passportCountry} answers={answers} errors={answerErrors} onChange={(name, value) => { setAnswer(name, value); setAnswerErrors((prev) => ({ ...prev, [name]: "" })); }} />
+              <ResidencyQuestions prSubclass={prVisaSubclass} tempSubclass={tempVisaSubclass} issuingCountry={passportCountry} answers={answers} errors={answerErrors} onChange={(name, value) => { setAnswer(name, value); setAnswerErrors((prev) => ({ ...prev, [name]: "" })); }} />
               <BulkContactFields passportCountry={passportCountry} answers={bulkAnswers} errors={answerErrors} onChange={(name, value) => { setAnswer(name, value); setAnswerErrors((prev) => ({ ...prev, [name]: "" })); }} />
             </> : null} />
         </>
@@ -1823,7 +1834,7 @@ export default function ApplicationWizard({ applicationId, agencyName, onFinish,
           }
         />
         {current.id === "passport" && hasPassport ? (
-          <ResidencyQuestions prSubclass={prVisaSubclass} issuingCountry={passportCountry} answers={answers} errors={answerErrors} onChange={(name, value) => { setAnswer(name, value); setAnswerErrors((prev) => ({ ...prev, [name]: "" })); }} />
+          <ResidencyQuestions prSubclass={prVisaSubclass} tempSubclass={tempVisaSubclass} issuingCountry={passportCountry} answers={answers} errors={answerErrors} onChange={(name, value) => { setAnswer(name, value); setAnswerErrors((prev) => ({ ...prev, [name]: "" })); }} />
         ) : null}
         {current.id === "english" && AUS_STUDY_STEP && !hasFile && (alternatives.ausStudy || alternatives.cambridge) ? (
           <div className="mt-5 rounded-lg border border-dashed border-background-300 bg-background-100/60 px-4 py-3 text-sm text-foreground-700">

@@ -15,6 +15,9 @@ export function schoolLevelFor(choice: string): string {
  */
 export interface AcademicPrefill {
   schoolLevel: string;
+  /** SCHOOL-YEAR-FROM-MARKSHEET (owner 2026-12-21: "we already scanned 12th grade why its not picking year completed"): the year the
+   *  highest school level read was completed, the last 4-digit year of its "Year completed" ("April-May 2001" -> 2001); "" when unread. */
+  schoolYear: string;
   priorRows: { code: string; recognition: string; name: string }[];
   /** Files with a qualification that could be read, school ones included. */
   readable: number;
@@ -42,7 +45,10 @@ function schoolYear(t: string): number {
 
 export function academicPrefill(docs: { category?: string; filename?: string; extracted?: Record<string, unknown> | null }[]): AcademicPrefill {
   const rows: AcademicPrefill["priorRows"] = [];
-  let school = 0; let higher = false; let readable = 0;
+  let school = 0; let higher = false; let readable = 0; let schoolDone = "";
+  const now = new Date().getFullYear();
+  // rule-policy: technical school-year-from-marksheet 2026-12-21 owner (SCHOOL-YEAR-FROM-MARKSHEET): a 4-digit year from 1920 to this year read from the marksheet; no configurable value.
+  const yearOf = (raw: string) => (raw.match(/\d{4}/g) ?? []).filter((y) => Number(y) >= 1920 && Number(y) <= now).pop() ?? "";
   for (const doc of docs) {
     if (doc.category !== "Academic") continue;
     const x = doc.extracted ?? {};
@@ -62,9 +68,14 @@ export function academicPrefill(docs: { category?: string; filename?: string; ex
       continue;
     }
     const year = schoolYear(`${text} ${institution}`);
-    if (year) { readable += 1; school = Math.max(school, year); }
+    if (year) {
+      readable += 1;
+      const done = yearOf(get("academic_year"));
+      if (year > school || (year === school && done > schoolDone)) schoolDone = year > school ? done : done || schoolDone;
+      school = Math.max(school, year);
+    }
   }
   const level = school || (higher ? 12 : 0);
   const schoolLevel = level === 12 ? YEAR_12 : level === 11 ? "Year 11 or equivalent - 11" : level === 10 ? "Year 10 or equivalent - 10" : "";
-  return { schoolLevel, priorRows: rows, readable };
+  return { schoolLevel, schoolYear: school ? schoolDone : "", priorRows: rows, readable };
 }

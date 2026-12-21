@@ -5,6 +5,13 @@ task, under the date it carries (an entry without its own date sits under the da
 repeats of the same entry were kept once. New entries go at the top, under today's date. CLAUDE.md never carries release notes.
 
 
+## 2026-12-21 PHONE-DIGITS-ONLY + EMAIL-MESSAGE + TEMP-VISA-NOT-PR + SCHOOL-YEAR-FROM-MARKSHEET (frontend)
+- Owner: "validation shouldnt allow alpha numeric. email validation should show proper message"; "visa is already showing she is not permement visa holder so why are we asking are you pr"; "we already scanned 12th grade why its not picking year completed from marksheet".
+- Phone fields (shared PhoneInput): a letter or other character is not taken while typing; the field says "Use numbers only: a phone number has no letters."
+- Email: emailProblem (_shared/validation/person.ts, used by the frontend only) names the mistake (no @, two @, a space, nothing before / after the @, no ending such as .com, two dots, a character it cannot have); the wizard's email fields show it when the field is left, not only on Next.
+- Wizard residency: a visa read with a temporary subclass (e.g. 500 Student) answers "Are you an Australian permanent resident?" with No and shows a note instead of the question (replaces PR-FROM-VISA 2026-12-08 "for any other visa it's fine to ask"); a permanent subclass still answers Yes; an unreadable subclass still asks.
+- Wizard AVETMISS screen: the year the school level was completed is filled from the school marksheet read for that level (the last 4-digit year of its Year completed, "April-May 2001" -> 2001); still editable. Tests in test:portal-application-access and test:staff-registration.
+- rules-register: none (input checks, wording and answers prefilled from documents; no rule changed).
 ## 2026-12-21 INDUCTIONS-MENU-PLACE + OFFER-LETTER-OVERRIDES
 - Owner: "Move Inductions so it sits between Attendance and Hours delivered" / "Missing course data must never block sending an offer letter".
 - INDUCTIONS-MENU-PLACE (frontend): LMS › Inductions now follows Attendance (before Hours delivered); same route, icon and access; Find a page finds it (e2e checks the order and the search).

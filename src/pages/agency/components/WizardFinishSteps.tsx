@@ -17,6 +17,7 @@ import { parseCodeList, parsePriorEducation, serializeCodeList, serializePriorEd
 import { DeclarationTicks } from "@/pages/agency/components/ApplicationHandoff";
 import type { DeclarationTick } from "@/pages/agency/lib/handoff";
 import { formatPhone } from "../../../../supabase/functions/_shared/validation/phone";
+import { emailProblem } from "../../../../supabase/functions/_shared/validation/person";
 
 const PERSONAL_LABELS: Record<string, string> = {
   title: "Title", gender: "Gender", first_name: "Given name", middle_name: "Middle name", last_name: "Surname", dob: "Date of birth",
@@ -68,6 +69,8 @@ export default function WizardFinishSteps({ question, answers, errors, onChange,
   // One page, one time (owner, 2026-11-23): what the passport (or the student record) already filled was shown on the document
   // step, so Personal details asks only for what is still missing and does not show the rest again.
   const [prefilled, setPrefilled] = useState<Set<string>>(new Set());
+  // EMAIL-MESSAGE (owner 2026-12-21): what is wrong with the email shows when the field is left, not only on Next.
+  const [emailLeft, setEmailLeft] = useState(false);
   useEffect(() => {
     setPrefilled(new Set(PERSONAL_FIELDS.filter((name) => String(answers[name] ?? "").trim())));
     // Captured when the screen opens or the answers are refilled from the draft, not on every keystroke.
@@ -78,8 +81,10 @@ export default function WizardFinishSteps({ question, answers, errors, onChange,
   const firstHasSpace = /Ss+S/.test(String(answers.first_name ?? "").trim());
   const ask = (name: string) => !prefilled.has(name) || Boolean(errors[name]) || !String(answers[name] ?? "").trim()
     || (firstHasSpace && (name === "first_name" || name === "middle_name"));
+  // rule-policy: technical email-message 2026-12-21 owner (EMAIL-MESSAGE): the email check shown on leaving the field; no configurable value.
   const text = (name: string, label: string, props: { required?: boolean; placeholder?: string; maxLength?: number; upper?: boolean; type?: string } = {}) => (
-    <WizardTextField id={`wizard-${name}`} name={name} label={label} value={v(name)} error={errors[name]} required={props.required ?? true} maxLength={props.maxLength ?? 200}
+    <WizardTextField id={`wizard-${name}`} name={name} label={label} value={v(name)} required={props.required ?? true} maxLength={props.maxLength ?? 200}
+      error={errors[name] || (name === "email" && emailLeft && v(name).trim() ? emailProblem(v(name)) : "")} onBlur={name === "email" ? () => setEmailLeft(true) : undefined}
       placeholder={props.placeholder} upper={props.upper} type={props.type} onChange={(value) => onChange(name, value)} />
   );
   // #wizard-title is the wizard's heading: the person's title field gets its own id

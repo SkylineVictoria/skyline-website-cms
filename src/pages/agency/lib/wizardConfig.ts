@@ -236,7 +236,7 @@ export const STAFF_WIZARD_STEPS: WizardStep[] = [
   { id: "visa", title: "Visa", short: "Visa", subtitle: "Upload your visa grant notice or VEVO record. We read the visa subclass and its expiry date from it.", icon: "ri-passport-line", category: "Visa", noun: "visa", skipLabel: "", required: false },
   { id: "licence", title: "Driving licence", short: "Driving licence", subtitle: "Upload your driving licence; an Australian licence fills in your address.", icon: "ri-profile-line", category: "Driving Licence", noun: "licence", skipLabel: "" },
   // rule-policy: technical screen-text Void cheque screen; whether it is required comes from the Business Rule hrms.applicant_document_checklist.
-  { id: "cheque", title: "Void cheque", short: "Void cheque", subtitle: "Upload a void cheque or a bank letter showing your account name, BSB and account number, for your pay.", icon: "ri-bank-card-line", category: "Void Cheque", noun: "void cheque", skipLabel: "", required: false },
+  { id: "cheque", title: "Bank statement or bank details", short: "Bank details", subtitle: "Upload a bank statement or a bank details letter showing your account name, BSB and account number, for your pay.", icon: "ri-bank-card-line", category: "Void Cheque", noun: "void cheque", skipLabel: "", required: false },
   // rule-policy: technical screen-text Screen text; required-ness comes from the Business Rule hrms.applicant_document_checklist.
   // TRAINER-DOCS-ASK (owner 2026-12-21: "lets ask this in trainer asking doc so it is automatically assigned"): trainers are asked for the
   // certificate of each qualification they teach (or their USI transcript) and their TAE, so their courses are matched from the codes.

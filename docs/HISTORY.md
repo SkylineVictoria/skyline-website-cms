@@ -5,6 +5,12 @@ task, under the date it carries (an entry without its own date sits under the da
 repeats of the same entry were kept once. New entries go at the top, under today's date. CLAUDE.md never carries release notes.
 
 
+## 2026-12-21 BANK-DETAILS-NAME (migration 20261222070000)
+- Owner: "Aus doesn't have void check so change name to statement or bank info". The staff document stored as 'Void Cheque' is shown as "Bank statement or bank details" (staff upload page, onboarding wizard step, document labels, settings) and named "bank statement or bank details" in staff messages and emails (hr.staff_doc_label). Stored category unchanged; no data rewritten.
+- Migration 20261222070000_bank_details_name: lab OK, rolled-back hosted probe OK, applied with history row. Highest hosted and local migration 20261222070000.
+- Checks: type-check, lint, build, business rules, AVETMISS PASS; hr_staff_registration suite in the lab no new failures. Browser e2e NOT RUN.
+- rules-register: none wording only (the document's name)
+
 ## 2026-12-21 TRAINER-NO-COURSE-NEEDED + held qualifications as tables (migration 20261222060000)
 - Owner: "Make him active plz don't wait for admin remove that confirm plz", "We don't need cources activated on slit just need to grab what he has plz", "Show properly which cources and which unitw".
 - Commit A 289d638: migration applied on hosted after a rolled-back probe, history row recorded: activation, reactivation and employee save no longer refuse a trainer without a Skyline course (the "This trainer has no courses yet" refusal removed from the three functions). Classes still take only a course's linked trainers (COURSE-TRAINERS-ONLY). continuous_enrolment.sql course-trainers-only cases rewritten: lab 782/800 (585, on the known list, now passes).

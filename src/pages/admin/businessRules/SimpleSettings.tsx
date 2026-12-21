@@ -16,7 +16,7 @@ const AVETMISS_AREA = "AVETMISS settings";
 // rule-policy: technical settings-catalogue Plain-language label for an existing rule; its value lives in Business Rules.
 const WEEKDAYS = ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"];
 const STAFF_DOCS = ["Passport", "Visa", "Driving Licence", "Void Cheque", "Academic"];
-const STAFF_DOC_LABEL: Record<string, string> = { Passport: "Passport", Visa: "Visa (non-citizens only)", "Driving Licence": "Driving licence", "Void Cheque": "Void cheque", Academic: "Academic results" };
+const STAFF_DOC_LABEL: Record<string, string> = { Passport: "Passport", Visa: "Visa (non-citizens only)", "Driving Licence": "Driving licence", "Void Cheque": "Bank statement or bank details", Academic: "Academic results" };
 
 type Kind =
   | { type: "number"; unit: string; min?: number; max?: number; step?: number }

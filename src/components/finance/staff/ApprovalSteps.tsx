@@ -25,7 +25,7 @@ export default function ApprovalSteps({ steps, can, onDecided }: { steps: Approv
     finally { setBusy(""); }
   };
   return <div className="mt-2 space-y-1 text-xs" data-testid="finance-approval-steps">
-    {current.map((s) => <p key={s.id} className="flex flex-wrap items-center gap-1.5">
+    {current.map((s) => <p key={s.id} className="flex flex-wrap items-center gap-1.5 transition-colors" data-approval-step={s.id}>
       <Badge tone={TONE[s.status] ?? "muted"}>{s.status === "pending" ? "Waiting for" : s.status === "waiting" ? "Then" : s.status} {s.roleLabel ?? ROLE[s.role] ?? s.role}</Badge>
       {s.decidedBy ? <span className="text-foreground-600">{s.decidedBy}{s.decidedRole ? ` (${s.decidedRole})` : ""} · {when(s.decidedAt)}{s.comments ? ` · "${s.comments}"` : ""}</span> : null}
     </p>)}

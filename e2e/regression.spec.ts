@@ -3300,3 +3300,73 @@ test("Inductions › Students: earliest first with overdue, Remind (one hub emai
   await shot(page, "students-attention-chips");
   void setup;
 });
+
+// APPROVAL-DEEP-LINK + NEEDS-ACTION-COUNT + OVERVIEW-GREETING (owner 2026-12-21): an approval on Overview opens the approval itself (row, name
+// and Open), with Approve / Reject right there; after approving: a toast, Back to Overview, the card drops to 0 and the Overview badge equals
+// "n things waiting". The approval email's link and a pasted link open the same approval; one decided by someone else says who and when.
+test("Overview approvals: row / Open open the approval itself, approve -> toast, Back to Overview, count and badge match; email link and pasted link; already handled shows who", async ({ page }) => {
+  test.setTimeout(420_000);
+  const admin = await createAdmin("approval-ceo");
+  sql(`insert into public.cms_permissions(user_id, permission) values ('${admin.id}', 'finance.ceo') on conflict do nothing`);
+  const agency = wfAgency("approval deep link");
+  const tag = String(Date.now()).slice(-6);
+  const app = wfApplication(agency, "submitted", `APR${tag} Student`);
+  const student = sql(`select student_id from public.enrollment_applications where id = '${app}'`);
+  // other CEO approvals from earlier runs would crowd the card: close them
+  sql(`update public.finance_approvals set status = 'cancelled' where status = 'pending' and role = 'ceo'`);
+  const ask = (label: string) => {
+    sql(`select public.finance_approval_request('plan_activation', gen_random_uuid(), 'approve', array['ceo'], 'More instalments: ZZ ${label} APR${tag}: 12 instalments. Reason: ZZ e2e', '/admin/students/${student}?tab=payments')`);
+    return sql(`select id from public.finance_approvals where summary like '%ZZ ${label} APR${tag}%' order by requested_at desc limit 1`);
+  };
+  const first = ask("first");
+  // the approval email links to the approval itself
+  expect(sql(`select count(*) from public.notification_deliveries where recipient_email = '${admin.email}' and body like '%/admin/students/${student}?tab=payments&approval=${first}%'`)).toBe("1");
+
+  await page.goto("/login", { timeout: 180_000 });
+  await signInThroughTheForm(page, admin.email);
+  await expect(page).toHaveURL(/\/admin/);
+  await page.goto("/admin");
+  await expect(page.getByRole("heading", { name: /^Welcome back/ })).toHaveText("Welcome back"); // the e2e login is named "E2E Admin": not a first name
+  const card = page.getByTestId("needs-item-planChangesCeo");
+  await expect(card).toHaveCount(1);
+  await expect(card.getByTestId("needs-item-profile")).toHaveText("View profile");
+  // the row (with the student's name) opens the approval over Overview
+  await card.getByTestId("needs-item-link").click();
+  await expect(page).toHaveURL(/\/admin\?.*drawer=.*approval/);
+  const drawer = page.getByTestId("approval-deep-drawer");
+  await expect(drawer.getByTestId("approval-deep-summary")).toContainText(`ZZ first APR${tag}`);
+  await expect(drawer.getByTestId("approval-deep-approve")).toBeVisible();
+  await expect(drawer.getByTestId("approval-deep-reject")).toBeDisabled(); // a reason first
+  await shot(page, "approval-deep-link");
+  await drawer.getByTestId("approval-deep-approve").click();
+  await expect(drawer.getByTestId("approval-deep-done")).toContainText("Approved");
+  await expect(page.getByText(/^Approved: /)).toBeVisible();
+  expect(sql(`select status from public.finance_approvals where id = '${first}'`)).toBe("approved");
+  await drawer.getByTestId("approval-deep-back").click();
+  await expect(page).toHaveURL(/\/admin$/);
+  await expect(page.getByTestId("needs-item-planChangesCeo")).toHaveCount(0);
+  // the Overview badge is the same number as "n things waiting"
+  const waiting = async () => { const t = await page.getByText(/^(\d+ things? waiting|All clear)$/).innerText(); return t === "All clear" ? "" : t.split(" ")[0]; };
+  const badge = async () => { const b = page.locator("nav.admin-nav a[href$='/admin'] .admin-nav-badge"); return (await b.count()) ? (await b.innerText()).trim() : ""; };
+  await expect.poll(async () => `${await badge()}=${await waiting()}`).toMatch(/^(\d*)=\1$/);
+
+  // Open on the item opens the approval too; View profile opens the plain profile
+  const second = ask("second");
+  await page.goto("/admin");
+  await page.getByTestId("needs-item-planChangesCeo").getByTestId("needs-item-open").click();
+  await expect(page.getByTestId("approval-deep-drawer").getByTestId("approval-deep-summary")).toContainText(`ZZ second APR${tag}`);
+  await page.goto("/admin");
+  await page.getByTestId("needs-item-planChangesCeo").getByTestId("needs-item-profile").click();
+  await expect(page).toHaveURL(new RegExp(`drawer=[^&]*${student}`));
+  await expect(page.getByTestId("approval-deep-drawer")).toHaveCount(0);
+  // a pasted link (or the email's) opens the same approval on its own page
+  await page.goto(`/admin/students/${student}?tab=payments&approval=${second}`);
+  await expect(page.getByTestId("approval-deep-drawer").getByTestId("approval-deep-approve")).toBeVisible();
+  await expect(page.getByRole("button", { name: "Payments", exact: true }).first()).toHaveClass(/bg-primary-500/); // the Payments tab is the one open
+  // decided by someone else meanwhile: who and when, no buttons
+  sql(`update public.finance_approvals set status = 'approved', decided_by_name = 'ZZ Other CEO', decided_role = 'ceo', decided_at = now() where id = '${second}'`);
+  await page.goto(`/admin/students/${student}?tab=payments&approval=${second}`);
+  await expect(page.getByTestId("approval-deep-handled")).toContainText(/Already approved by ZZ Other CEO \(CEO\) on \d{2}\/\d{2}\/\d{4} \d{1,2}:\d{2} (am|pm)/);
+  await expect(page.getByTestId("approval-deep-approve")).toHaveCount(0);
+  await shot(page, "approval-already-handled");
+});

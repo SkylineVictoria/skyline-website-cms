@@ -9,6 +9,7 @@ import { useAuth } from "@/pages/admin/lib/authContext";
 import { menuActive, menuIcon, menuTree, type AdminMenuItem, type MenuNode } from "@/pages/admin/lib/adminMenu";
 import MenuEditorDialog, { type MenuLayout } from "@/pages/admin/components/MenuEditorDialog";
 import "./AdminMenu.css";
+import { needsTotal, refreshNeedsAction, useNeedsAction } from "@/lib/needsAction";
 import { InstallAppMenuItem } from "@/components/portal/InstallAppPrompt";
 
 type Entry = {
@@ -337,7 +338,7 @@ export default function AdminMenu({ close, collapsed = false }: { close: () => v
     void supabase.from("admin_menu_layout").select("layout").maybeSingle().then(({ data }) => { if (live) setLayout((data?.layout as MenuLayout | undefined) ?? null); });
     const fetchCounts = () => void supabase.rpc("lms_menu_counts").then(({ data }) => { if (live && data) setCounts(data as Counts); });
     fetchCounts();
-    const timer = window.setInterval(fetchCounts, 120000);
+    const timer = window.setInterval(() => { fetchCounts(); void refreshNeedsAction(); }, 120000);
     return () => { live = false; window.clearInterval(timer); };
   }, [identity, user]);
   const trainerOnly = Boolean(me?.trainer && !me.admin && !me.rtoManager);
@@ -347,7 +348,9 @@ export default function AdminMenu({ close, collapsed = false }: { close: () => v
 
   const nodes = result?.identity === identity ? menuTree(result.rows).map(fromMenu) : null;
   const main = nodes?.filter((entry) => entry.route !== "/") ?? [dashboard];
-  const dashboardEntries = main.filter((entry) => entry.route === "/admin").map((entry) => ({ ...entry, label: "Overview", badge: counts?.alerts }));
+  // NEEDS-ACTION-COUNT (owner 2026-12-21): the Overview badge is the same total as the Overview cards ("n things waiting"), from the same data
+  const needs = useNeedsAction(Boolean(user && !user.mustChangePassword));
+  const dashboardEntries = main.filter((entry) => entry.route === "/admin").map((entry) => ({ ...entry, label: "Overview", badge: needs ? needsTotal(needs) || undefined : undefined }));
   const trainerMenu: Entry[] = [
     // rule-policy: technical simple-menu One shortcut to the existing trainer timetable and register screen.
     // rule-policy: technical simple-menu TRAINER-WORKSPACE (owner 2026-12-01): the trainer's own workspace first.

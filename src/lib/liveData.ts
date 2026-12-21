@@ -11,7 +11,7 @@ const channel: BroadcastChannel | null = typeof window !== "undefined" && typeof
 // Reads never announce. An action / function name is a write when one of its "_"-separated words is one of these verbs (whole words:
 // "enrolments_workspace" or "course_setup_ready" are reads); the wizard lock heartbeat, logging and
 // previews are not writes for this purpose.
-const WRITE = /(^|_)(save|set|create|insert|add|update|edit|delete|remove|assign|unassign|enrol|withdraw|finish|go_live|onboard|apply|cancel|approve|reject|archive|restore|move|import|generate|submit|mark|sign|release|pause|reopen|toggle|link|unlink|upload|reset|void|book|swap|merge|close|publish|discard|confirm|complete|resolve|send|replace|rename|copy|duplicate|split|extend|defer|transfer|record|allocate|take_off|reschedule|place|unplace|activate|deactivate|retire|clear|setup|hold|change)($|_)/i;
+const WRITE = /(^|_)(save|set|create|insert|add|update|edit|delete|remove|assign|unassign|enrol|withdraw|finish|go_live|onboard|apply|cancel|approve|reject|decide|archive|restore|move|import|generate|submit|mark|sign|release|pause|reopen|toggle|link|unlink|upload|reset|void|book|swap|merge|close|publish|discard|confirm|complete|resolve|send|replace|rename|copy|duplicate|split|extend|defer|transfer|record|allocate|take_off|reschedule|place|unplace|activate|deactivate|retire|clear|setup|hold|change)($|_)/i;
 const NOT_WRITE = /(^|_)(get|list|read|search|find|preview|check|load|count|summary|lookup|options|stats|report|export|history|detail|view|due|availability|acquire|heartbeat|renew|touch|ping|log|track|audit|is|has|can|ready|info|board|workspace|ids|waiting|missed|my)($|_)/i;
 
 let timer: number | undefined;

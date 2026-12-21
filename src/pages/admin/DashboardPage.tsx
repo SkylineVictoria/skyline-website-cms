@@ -17,6 +17,14 @@ const QUICK_ACTIONS = [
   { label: "Manage Forms", to: "/admin/forms", icon: "ri-survey-line" },
 ];
 
+// OVERVIEW-GREETING (owner 2026-12-21: "Welcome back, IT" took a word from the job title): the signed-in person's first name, or just
+// "Welcome back" when the login's name is a role or a team ("IT Administrator", "Marketing Editor", "Accounts").
+const NOT_A_NAME = /\b(admin|administrator|editor|manager|officer|support|team|office|staff|accounts?|finance|reception|marketing|admissions|ceo|it|hr|rto|trainer|test|user|info|student services)\b/i;
+const greeting = (name: string | null | undefined) => {
+  const first = String(name ?? "").trim().split(/\s+/)[0] ?? "";
+  return first && !NOT_A_NAME.test(String(name)) && /^[\p{L}'-]{2,}$/u.test(first) ? `Welcome back, ${first}` : "Welcome back";
+};
+
 export default function DashboardPage() {
   const { user } = useAuth();
   const { data } = useAdminData();
@@ -35,7 +43,7 @@ export default function DashboardPage() {
     <div>
       <MasterTimetableDue banner />
       <PageHeader
-        title={`Welcome back, ${user?.name.split(" ")[0] ?? "there"}`}
+        title={greeting(user?.name)}
         description="What needs your attention today, then the website at a glance."
         breadcrumb="Dashboard"
         actions={

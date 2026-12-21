@@ -5,6 +5,15 @@ task, under the date it carries (an entry without its own date sits under the da
 repeats of the same entry were kept once. New entries go at the top, under today's date. CLAUDE.md never carries release notes.
 
 
+## 2026-12-21 TRAINER-QUALS-TGA + verified ticks removed (migration 20261222050000)
+- Released (owner "Yes"; screenshot "I still see admin verification and also course I don't see plz check tsa", then "check against tsa and add all which he has"): commit A 3dec274 (migration applied on hosted after a rolled-back probe, history row recorded; hr_staff_registration +10 cases, 728/729 on the lab, 316 known; rules), commit B (frontend).
+- The database looks every code on a staff certificate / USI transcript up on training.gov.au itself (pg_net, public API, read only): when the document is read, on the system tick (task tga-lookups, every 5 minutes) and when Employee › Courses opens. Answers kept 30 days (not found: 1 day) in public.tga_components. On apply 18 codes were asked and all answered (e.g. TAE40116 Certificate IV in Training and Assessment, Superseded by TAE40122, equivalent; CPC30220 Certificate III in Carpentry, Superseded by CPC30326).
+- Employee › Courses lists every qualification held with its training.gov.au name and status (units in a fold-out); each certificate shows "On training.gov.au" under what was read; "Courses added" reads "Skyline courses added" (none for this trainer: Skyline runs AUR30620 and BSB80120 only).
+- "Verified by admin" ticks removed from the onboarding screen (they gated nothing; stored ticks kept).
+- Checks: type-check, lint, build, offline tests, rules and AVETMISS gates PASS. Browser e2e NOT RUN.
+- Rules: added TRAINER-QUALS-TGA; changed STAFF-DOCS-NO-APPROVAL (no verified tick either).
+- rules-register: TRAINER-QUALS-TGA
+
 ## 2026-12-21 TRAINER-WEEK-HOURS + SIGN-OUT-ENDED-SESSION + BRANCH-ADMIN B2 (migration 20261222040000)
 - Released (owner "Push"): commit A 9bef119 (TRAINER-WEEK-HOURS migration, renamed from 20261220020000 to 20261222040000 above hosted's highest, applied on hosted after a rolled-back probe (both triggers, the class_checks_later_end patch, 20 class updates through the new triggers, all batches billable), history row recorded; continuous_enrolment.sql TWH block; 3 rules), commit B (frontend).
 - TRAINER-WEEK-HOURS: Resources › Trainers shows Max / Billable / Non-billable per trainer (set by an Admin / RTO Manager, Max = Billable + Non-billable); a booking over the Max in any week is refused; a batch is marked billable or not in its drawer.

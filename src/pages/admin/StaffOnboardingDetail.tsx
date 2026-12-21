@@ -5,8 +5,8 @@ import { Link, useLocation, useParams, useSearchParams } from "react-router-dom"
 import { STAFF_EMPLOYEES_PATH, staffCandidatePath } from "@/pages/admin/lib/staffRoutes";
 import { Badge, Button, Card, Field, Modal, PageHeader, Select, TextArea, TextInput, SidePopups } from "@/pages/admin/components/ui";
 import {
-  StaffAdminError, adminStaffSigning, adminDeactivateStaff, adminListStaff, adminOnboarding, adminOnboardingCheck, adminOnboardingExtras, adminReactivateStaff, adminReopenStaff, adminReviewStaffDocument, adminStaffDetail, staffAdminActions, staffDocumentUrl,
-  type OnboardingCheck, type OnboardingExtras, type OnboardingSection, type StaffAdminResult, type StaffDetail, type StaffDocument, type StaffEmail, type StaffEmployment, type StaffOnboarding, type StaffSigning,
+  StaffAdminError, adminStaffSigning, adminDeactivateStaff, adminListStaff, adminOnboarding, adminOnboardingExtras, adminReactivateStaff, adminReopenStaff, adminReviewStaffDocument, adminStaffDetail, staffAdminActions, staffDocumentUrl,
+  type OnboardingExtras, type StaffAdminResult, type StaffDetail, type StaffDocument, type StaffEmail, type StaffEmployment, type StaffOnboarding, type StaffSigning,
 } from "@/lib/staffApi";
 import SubjectSigningPanel from "@/pages/admin/components/signing/SubjectSigningPanel";
 import EmployeeMessages from "@/pages/admin/components/hrms/EmployeeMessages";
@@ -23,7 +23,7 @@ import { EMPLOYMENT_TYPE_LABEL, JOB_APPLICATION_STATUS_LABEL } from "@/lib/jobs"
 import { PAY_TYPE_LABEL } from "../../../supabase/functions/_shared/hr-template";
 import PaySetupCard from "@/pages/admin/components/hrms/PaySetupCard";
 import StaffStatusPick from "@/pages/admin/components/hrms/StaffStatusPick";
-import { staffCoursesGet, staffCoursesSet, forgetCourseTrainers } from "@/pages/admin/lib/courseTrainers";
+import { staffCoursesGet, staffCoursesSet, forgetCourseTrainers, useHeldQualifications, heldStatusText, type HeldCode } from "@/pages/admin/lib/courseTrainers";
 import { CoursesMultiSelect } from "@/pages/admin/lib/courseTrainersUi";
 import { rto, type RtoCourse } from "@/pages/admin/lib/rto";
 import BankDetailsCard from "@/pages/admin/components/hrms/BankDetailsCard";
@@ -48,9 +48,9 @@ import {
  * > Send offer letter (a template, previewed, emailed with the person's sign-in link) > Activate. Rejecting a document can email
  * the reason with a re-upload link at once. The history lists every action with who did it and when.
  *
- * Onboarding wizard (2026-11-10): what the reader took from each document is listed beside it; every section (personal details, each
- * document type, bank details) has a "Verified by admin" tick that is recorded with who and when and cleared when that section's
- * document or bank details change; the bank details are masked until an Admin presses Reveal (which is recorded too).
+ * Onboarding wizard (2026-11-10): what the reader took from each document is listed beside it (TRAINER-QUALS-TGA: with training.gov.au's
+ * name and status of each qualification); the bank details are masked until an Admin presses Reveal (which is recorded too). The
+ * "Verified by admin" ticks are gone (owner 2026-12-21, STAFF-DOCS-NO-APPROVAL: "I still see admin verification"); they gated nothing.
  */
 const STAGE_LABEL = { screening: "Screening", shortlisted: "Shortlisted", interview: "Interview", selected: "Selected" } as const;
 
@@ -82,19 +82,11 @@ const when = (iso: string | null | undefined) => (iso ? new Date(iso).toLocaleSt
 
 type Preview = { title: string; url: string; kind: "pdf" | "image" | "other" };
 
-/** The "Verified by admin" tick of one section, with who ticked it and when. */
-function SectionCheck({ section, check, busy, onToggle }: { section: OnboardingSection; check?: OnboardingCheck; busy: boolean; onToggle: (verified: boolean) => void }) {
-  return (
-    <label className={`flex cursor-pointer flex-wrap items-center gap-2 text-xs ${check ? "font-semibold text-accent-900" : "text-foreground-700"}`} data-testid={`staff-check-${section}`} data-verified={check ? "yes" : "no"}>
-      <input type="checkbox" className="h-4 w-4" checked={Boolean(check)} disabled={busy} aria-label={`${SECTION[section]} verified by admin`} onChange={(e) => onToggle(e.target.checked)} />
-      <span>Verified by admin</span>
-      {check ? <span className="font-normal text-foreground-600">{check.verifiedByName}, {new Date(check.verifiedAt).toLocaleString()}</span> : null}
-    </label>
-  );
-}
-
 /** What the reader took from a document, beside it; or why there is nothing. */
-function ExtractedDetails({ doc }: { doc: StaffDocument }) {
+function ExtractedDetails({ doc, held }: { doc: StaffDocument; held?: HeldCode[] }) {
+  // TRAINER-QUALS-TGA: the qualifications on a certificate, with training.gov.au's title and status.
+  const codes = String(doc.extracted?.training_codes ?? "").split(",").map((c) => c.trim().toUpperCase()).filter(Boolean);
+  const tga = (held ?? []).filter((h) => h.qualification && codes.includes(h.code));
   const entries = Object.entries(doc.extracted ?? {}).filter(([, value]) => String(value ?? "").trim() !== "");
   if (doc.extractionStatus === "done" && entries.length) {
     return (
@@ -105,6 +97,12 @@ function ExtractedDetails({ doc }: { doc: StaffDocument }) {
             <div key={key} className="flex justify-between gap-3"><dt className="text-foreground-500">{EXTRACTED_LABEL[key] ?? key.replace(/_/g, " ")}</dt><dd className="min-w-0 break-words text-right font-medium text-foreground-900">{String(value)}</dd></div>
           ))}
         </dl>
+        {/* // rule-policy: technical trainer-quals-tga 2026-12-21 owner (TRAINER-QUALS-TGA): what training.gov.au says about each qualification on it; display only, no configurable value. */}
+        {tga.length ? <div className="mt-2 border-t border-background-200 pt-1.5" data-testid={`staff-doc-tga-${doc.id}`}>
+          <p className="mb-0.5 text-2xs font-semibold uppercase tracking-wide text-foreground-500">On training.gov.au</p>
+          {/* // rule-policy: technical trainer-quals-tga 2026-12-21 owner (TRAINER-QUALS-TGA): display only, no configurable value. */}
+          <ul className="space-y-0.5 text-xs">{tga.map((h) => <li key={h.code}><b className="text-foreground-900">{h.code}</b> {h.title ?? ""} <span className="text-foreground-500">· {heldStatusText(h)}</span></li>)}</ul>
+        </div> : null}
       </div>
     );
   }
@@ -128,8 +126,9 @@ function StaffOnboardingDetailScreen() {
   const [detail, setDetail] = useState<StaffDetail | null>(null);
   const [flow, setFlow] = useState<StaffOnboarding | null>(null);
   const [extras, setExtras] = useState<OnboardingExtras | null>(null);
+  // TRAINER-QUALS-TGA: the qualifications on their certificates, with what training.gov.au says.
+  const held = useHeldQualifications(detail?.profile.id, detail);
   const [signing, setSigning] = useState<StaffSigning | null>(null);
-  const [checkBusy, setCheckBusy] = useState("");
   const [payOpen, setPayOpen] = useState(false);
   const [offerOpen, setOfferOpen] = useState<"send" | "resend" | null>(null);
   const [offerAuto, setOfferAuto] = useState(false); // SAVE-AND-SEND: the offer drawer sends at once when the letter is ready
@@ -270,15 +269,6 @@ function StaffOnboardingDetailScreen() {
     catch (e) { (decision === "rejected" ? setDialogError : setError)(e instanceof Error ? e.message : "The review could not be saved."); }
     finally { setDocBusy(""); }
   };
-
-  /** Ticks or unticks a section as verified; the history (who and when) is refreshed with it. */
-  const verify = async (section: OnboardingSection, verified: boolean) => {
-    setCheckBusy(section); setError("");
-    try { setExtras(await adminOnboardingCheck(id, section, verified)); setFlow(await adminOnboarding(id)); }
-    catch (e) { setError(e instanceof Error ? e.message : "The tick could not be saved."); }
-    finally { setCheckBusy(""); }
-  };
-  const tick = (section: OnboardingSection) => <SectionCheck section={section} check={extras?.checks[section]} busy={checkBusy === section} onToggle={(verified) => void verify(section, verified)} />;
 
   const retry = async (email: StaffEmail) => {
     setRetrying(email.id); setError(""); setNotice("");
@@ -440,7 +430,6 @@ function StaffOnboardingDetailScreen() {
             <Row label="Login"><span data-testid="staff-login-state">{flow ? accountText(flow.account, when) : detail.hasAccount ? "Yes" : "None yet"}</span></Row>
             <Row label="Admin console access">{detail.hasCmsAccess ? "Yes (Admin)" : "No"}</Row>
           </dl>
-          <div className="mt-4 border-t border-background-200 pt-3">{tick("personal")}</div>
           {liveLinks.length ? (
             <div className="mt-4 border-t border-background-200 pt-3 text-xs text-foreground-600" data-testid="staff-live-link">
               {liveLinks.filter((l) => l.purpose !== "offer").map((l) => <p key={l.id}>Live {l.purpose === "account" ? "sign-in" : l.purpose === "reupload" ? "re-upload" : "document"} link until {new Date(l.expiresAt).toLocaleDateString()}{l.lastSeenAt ? ` · last opened ${when(l.lastSeenAt)}` : " · not opened yet"}</p>)}
@@ -510,11 +499,10 @@ function StaffOnboardingDetailScreen() {
                         </span>
                       </div>
                       {d.status === "rejected" && d.reviewNote ? <p className="mt-1 text-xs text-primary-900">Note: {d.reviewNote}</p> : null}
-                      <ExtractedDetails doc={d} />
+                      <ExtractedDetails doc={d} held={held?.held} />
                     </li>
                   ))}
                 </ul>
-                {item.files > 0 ? <div className="mt-2">{tick(staffDocSlug(item.kind.category) as OnboardingSection)}</div> : null}
               </li>
             ))}
           </ul>
@@ -549,13 +537,12 @@ function StaffOnboardingDetailScreen() {
         </div></Card>
       ) : null}
 
-      <BankDetailsCard profileId={profile.id} footer={extras?.bank ? tick("bank") : undefined} onChanged={() => void load()} />
+      <BankDetailsCard profileId={profile.id} onChanged={() => void load()} />
       <Card className="mt-6 p-5"><div data-testid="staff-tax-super">
         <h2 className="mb-3 font-heading text-base font-bold text-foreground-950">Tax and super</h2>
         {profile.tax_residency || profile.super_choice ? (
           <>
             <dl className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">{taxSuperRows(profile).map(([label, value]) => <Row key={label} label={label}>{value}</Row>)}</dl>
-            <div className="mt-3">{tick("tax")}</div>
           </>
         ) : <p className="text-sm text-foreground-600">Not answered yet. The person answers these on the Tax and super step of their onboarding link. The tax file number is given through Xero, never here.</p>}
       </div></Card>

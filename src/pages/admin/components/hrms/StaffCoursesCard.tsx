@@ -4,7 +4,7 @@
 import { useCallback, useEffect, useState } from "react";
 import { Button, Card } from "@/pages/admin/components/ui";
 import { rto, type RtoCourse } from "@/pages/admin/lib/rto";
-import { staffCoursesGet, staffHeldQualifications, type HeldQualifications, staffCoursesSet, forgetCourseTrainers, hoursText, trainersWeekHours, trainerWorkloadSet, type CtSource, type StaffCourse, type WeekHours } from "@/pages/admin/lib/courseTrainers";
+import { staffCoursesGet, useHeldQualifications, heldStatusText, staffCoursesSet, forgetCourseTrainers, hoursText, trainersWeekHours, trainerWorkloadSet, type CtSource, type StaffCourse, type WeekHours } from "@/pages/admin/lib/courseTrainers";
 import { CoursesMultiSelect } from "@/pages/admin/lib/courseTrainersUi";
 
 // rule-policy: technical course-source 2026-12-21 owner (COURSE-SOURCE): labels for course_trainers.source; display only, no configurable value.
@@ -13,7 +13,6 @@ const SOURCE_TONE: Record<CtSource, string> = { onboarding: "bg-green-100 text-g
 
 export default function StaffCoursesCard({ profileId, onSaved }: { profileId: string; onSaved?: (message: string) => void }) {
   const [rows, setRows] = useState<StaffCourse[] | null>(null);
-  const [held, setHeld] = useState<HeldQualifications | null>(null);
   const [error, setError] = useState("");
   const [courses, setCourses] = useState<RtoCourse[]>([]);
   const [busy, setBusy] = useState(false);
@@ -23,7 +22,7 @@ export default function StaffCoursesCard({ profileId, onSaved }: { profileId: st
       .catch((e) => { setRows([]); setError(e instanceof Error ? e.message : "The courses could not be read."); });
   }, [profileId]);
   useEffect(() => { load(); }, [load]);
-  useEffect(() => { staffHeldQualifications(profileId).then(setHeld, () => setHeld(null)); }, [profileId, rows]);
+  const held = useHeldQualifications(profileId, rows);
   // AUTO-TRAINER (owner, 2026-12-08): the most teaching hours a week (trainer_workload_set) and this week's hours; automatic trainer
   // swaps never go over it. No row = 38 h.
   // rule-policy: technical auto-trainer 2026-12-08 owner (AUTO-TRAINER): the limit is stored per trainer (0-60, checked by the database).
@@ -73,19 +72,30 @@ export default function StaffCoursesCard({ profileId, onSaved }: { profileId: st
         : <p className="mb-2 text-sm text-foreground-600">Tick the courses they teach; each tick saves at once.{busy ? " Saving…" : ""}</p>}
       <CoursesMultiSelect courses={courses} value={confirmed} onChange={(ids) => void save(ids)} disabled={busy}
         suggested={live.filter((r) => r.status === "suggested").map((r) => r.courseId)} emptyNote="None ticked" />
-      {/* // rule-policy: technical trainer-courses-on-course-add 2026-12-21 owner (TRAINER-COURSES-ON-COURSE-ADD): the qualifications on their documents; display only, no configurable value. */}
-      {held && (held.qualifications.length || held.tae) ? <div className="mt-3 rounded-lg border border-background-200 bg-background-50 p-3" data-testid="employee-held-qualifications">
-        <p className="text-xs font-semibold uppercase tracking-wide text-foreground-500">Qualifications on their documents</p>
-        <p className="mt-0.5 text-xs text-foreground-600">A course added later with one of these codes is linked to them automatically.{held.tae ? <> TAE: <b>{held.tae}</b>.</> : " No TAE found yet."}{held.units ? ` ${held.units} unit code${held.units === 1 ? "" : "s"} also read.` : ""}</p>
+      {/* // rule-policy: technical trainer-quals-tga 2026-12-21 owner (TRAINER-QUALS-TGA, "check against tsa and add all which he has"): every code on their documents with training.gov.au's title and status; display only, no configurable value. */}
+      {held && (held.held?.length || held.tae) ? <div className="mt-3 rounded-lg border border-background-200 bg-background-50 p-3" data-testid="employee-held-qualifications">
+        <p className="text-xs font-semibold uppercase tracking-wide text-foreground-500">Qualifications held (checked on training.gov.au)</p>
+        <p className="mt-0.5 text-xs text-foreground-600">Every qualification and unit on their certificates and USI transcript.{held.tae ? <> TAE: <b>{held.tae}</b>.</> : " No TAE found yet."} A Skyline course with one of these codes is linked to them automatically.</p>
         <ul className="mt-2 space-y-1">
-          {held.qualifications.map((q) => <li key={q.code} className="flex flex-wrap items-center gap-2 text-sm">
-            <b className="text-foreground-900">{q.code}</b>
-            {q.courseId ? <span className="text-foreground-700">{q.courseTitle}</span> : null}
-            {/* // rule-policy: technical trainer-courses-on-course-add 2026-12-21 owner (TRAINER-COURSES-ON-COURSE-ADD): link state labels; display only, no configurable value. */}
-            <span className={`rounded-full px-2 py-0.5 text-2xs font-semibold ${q.linked === "confirmed" ? "bg-green-100 text-green-800" : q.linked === "removed" ? "bg-red-50 text-red-700" : q.courseId ? "bg-amber-100 text-amber-900" : "bg-background-100 text-foreground-600"}`}>
-              {q.linked === "confirmed" ? "Linked" : q.linked === "removed" ? "Taken off by HR" : q.courseId ? "Course here, not linked" : "Not a Skyline course yet: linked when it is added"}</span>
-          </li>)}
+          {(held.held ?? []).filter((h) => h.qualification).map((h) => {
+            const q = held.qualifications.find((x) => x.code === h.code);
+            return <li key={h.code} className="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-sm" data-testid={`employee-held-${h.code}`}>
+              <b className="text-foreground-900">{h.code}</b>
+              <span className="text-foreground-700">{h.title ?? q?.courseTitle ?? ""}</span>
+              {/* // rule-policy: technical trainer-quals-tga 2026-12-21 owner (TRAINER-QUALS-TGA): status labels from training.gov.au; display only, no configurable value. */}
+              <span className={`rounded-full px-2 py-0.5 text-2xs font-semibold ${h.found === false ? "bg-red-50 text-red-700" : /current/i.test(h.status ?? "") ? "bg-green-100 text-green-800" : h.found ? "bg-amber-100 text-amber-900" : "bg-background-100 text-foreground-600"}`}>{heldStatusText(h)}</span>
+              {q?.linked === "confirmed" ? <span className="rounded-full bg-green-100 px-2 py-0.5 text-2xs font-semibold text-green-800">Skyline course linked</span> : null}
+            </li>;
+          })}
         </ul>
+        {(held.held ?? []).some((h) => !h.qualification) ? <details className="mt-2 text-sm">
+          <summary className="cursor-pointer text-xs font-semibold text-foreground-700">{(held.held ?? []).filter((h) => !h.qualification).length} units</summary>
+          <ul className="mt-1 space-y-0.5">
+            {(held.held ?? []).filter((h) => !h.qualification).map((h) => <li key={h.code} className="text-xs text-foreground-700" data-testid={`employee-held-${h.code}`}>
+              {/* // rule-policy: technical trainer-quals-tga 2026-12-21 owner (TRAINER-QUALS-TGA): display only, no configurable value. */}
+              <b className="text-foreground-900">{h.code}</b> {h.title ?? ""} <span className="text-foreground-500">· {heldStatusText(h)}</span></li>)}
+          </ul>
+        </details> : null}
       </div> : null}
       {/* // rule-policy: technical trainer-matrix 2026-12-21 owner (TRAINER-MATRIX): the trainer matrix checked against each course's core units from training.gov.au; display only, no configurable value. */}
       {held?.matrixUnits ? <div className="mt-3 rounded-lg border border-background-200 bg-background-50 p-3" data-testid="employee-matrix">

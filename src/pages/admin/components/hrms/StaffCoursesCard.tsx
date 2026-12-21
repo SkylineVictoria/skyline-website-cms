@@ -4,7 +4,7 @@
 import { useCallback, useEffect, useState } from "react";
 import { Button, Card } from "@/pages/admin/components/ui";
 import { rto, type RtoCourse } from "@/pages/admin/lib/rto";
-import { staffCoursesGet, staffCoursesSet, forgetCourseTrainers, hoursText, trainersWeekHours, trainerWorkloadSet, type CtSource, type StaffCourse, type WeekHours } from "@/pages/admin/lib/courseTrainers";
+import { staffCoursesGet, staffHeldQualifications, type HeldQualifications, staffCoursesSet, forgetCourseTrainers, hoursText, trainersWeekHours, trainerWorkloadSet, type CtSource, type StaffCourse, type WeekHours } from "@/pages/admin/lib/courseTrainers";
 import { CoursesMultiSelect } from "@/pages/admin/lib/courseTrainersUi";
 
 // rule-policy: technical course-source 2026-12-21 owner (COURSE-SOURCE): labels for course_trainers.source; display only, no configurable value.
@@ -13,6 +13,7 @@ const SOURCE_TONE: Record<CtSource, string> = { onboarding: "bg-green-100 text-g
 
 export default function StaffCoursesCard({ profileId, onSaved }: { profileId: string; onSaved?: (message: string) => void }) {
   const [rows, setRows] = useState<StaffCourse[] | null>(null);
+  const [held, setHeld] = useState<HeldQualifications | null>(null);
   const [error, setError] = useState("");
   const [courses, setCourses] = useState<RtoCourse[]>([]);
   const [busy, setBusy] = useState(false);
@@ -22,6 +23,7 @@ export default function StaffCoursesCard({ profileId, onSaved }: { profileId: st
       .catch((e) => { setRows([]); setError(e instanceof Error ? e.message : "The courses could not be read."); });
   }, [profileId]);
   useEffect(() => { load(); }, [load]);
+  useEffect(() => { staffHeldQualifications(profileId).then(setHeld, () => setHeld(null)); }, [profileId, rows]);
   // AUTO-TRAINER (owner, 2026-12-08): the most teaching hours a week (trainer_workload_set) and this week's hours; automatic trainer
   // swaps never go over it. No row = 38 h.
   // rule-policy: technical auto-trainer 2026-12-08 owner (AUTO-TRAINER): the limit is stored per trainer (0-60, checked by the database).
@@ -71,6 +73,20 @@ export default function StaffCoursesCard({ profileId, onSaved }: { profileId: st
         : <p className="mb-2 text-sm text-foreground-600">Tick the courses they teach; each tick saves at once.{busy ? " Saving…" : ""}</p>}
       <CoursesMultiSelect courses={courses} value={confirmed} onChange={(ids) => void save(ids)} disabled={busy}
         suggested={live.filter((r) => r.status === "suggested").map((r) => r.courseId)} emptyNote="None ticked" />
+      {/* // rule-policy: technical trainer-courses-on-course-add 2026-12-21 owner (TRAINER-COURSES-ON-COURSE-ADD): the qualifications on their documents; display only, no configurable value. */}
+      {held && (held.qualifications.length || held.tae) ? <div className="mt-3 rounded-lg border border-background-200 bg-background-50 p-3" data-testid="employee-held-qualifications">
+        <p className="text-xs font-semibold uppercase tracking-wide text-foreground-500">Qualifications on their documents</p>
+        <p className="mt-0.5 text-xs text-foreground-600">A course added later with one of these codes is linked to them automatically.{held.tae ? <> TAE: <b>{held.tae}</b>.</> : " No TAE found yet."}{held.units ? ` ${held.units} unit code${held.units === 1 ? "" : "s"} also read.` : ""}</p>
+        <ul className="mt-2 space-y-1">
+          {held.qualifications.map((q) => <li key={q.code} className="flex flex-wrap items-center gap-2 text-sm">
+            <b className="text-foreground-900">{q.code}</b>
+            {q.courseId ? <span className="text-foreground-700">{q.courseTitle}</span> : null}
+            {/* // rule-policy: technical trainer-courses-on-course-add 2026-12-21 owner (TRAINER-COURSES-ON-COURSE-ADD): link state labels; display only, no configurable value. */}
+            <span className={`rounded-full px-2 py-0.5 text-2xs font-semibold ${q.linked === "confirmed" ? "bg-green-100 text-green-800" : q.linked === "removed" ? "bg-red-50 text-red-700" : q.courseId ? "bg-amber-100 text-amber-900" : "bg-background-100 text-foreground-600"}`}>
+              {q.linked === "confirmed" ? "Linked" : q.linked === "removed" ? "Taken off by HR" : q.courseId ? "Course here, not linked" : "Not a Skyline course yet: linked when it is added"}</span>
+          </li>)}
+        </ul>
+      </div> : null}
       {/* // rule-policy: technical course-source 2026-12-21 owner (COURSE-SOURCE, "show which cources are taken by documents also by system"): where each course came from; display only, no configurable value. */}
       {rows.some((r) => r.status === "confirmed") ? <ul className="mt-3 space-y-1.5" data-testid="employee-course-sources">
         <li className="text-xs font-semibold uppercase tracking-wide text-foreground-500">Where each course came from</li>

@@ -169,17 +169,18 @@ export function conflictMessage(check: StaffPrecheck): { field: "email" | "phone
 
 export { EXPIRING_SOON_DAYS, daysUntil, expiryState, todayIso, type ExpiryState } from "@/lib/documentChecklist";
 
-export type StaffDocCategory = "Passport" | "Visa" | "English" | "Academic" | "Driving Licence" | "Health Insurance" | "Void Cheque";
+export type StaffDocCategory = "Passport" | "Visa" | "English" | "Academic" | "Driving Licence" | "Health Insurance" | "Void Cheque" | "Other";
 export type StaffDocReview = ReviewState;
 /** Wizard order (one screen each). English and Health insurance are no longer asked (2026-11-22) but stay listed for documents already uploaded. */
-export const STAFF_DOC_CATEGORIES: readonly StaffDocCategory[] = ["Passport", "Visa", "Driving Licence", "Void Cheque", "Academic", "English", "Health Insurance"];
+// STAFF-OTHER-DOCS (owner 2026-12-21: "store them even if we didnt ask for"): "Other" keeps every file the person sends that is none of the above.
+export const STAFF_DOC_CATEGORIES: readonly StaffDocCategory[] = ["Passport", "Visa", "Driving Licence", "Void Cheque", "Academic", "Other", "English", "Health Insurance"];
 export const STAFF_DOC_LABEL: Record<StaffDocCategory, string> = {
-  Passport: "Passport", Visa: "Visa", English: "English test result", Academic: "Academic results", "Driving Licence": "Driving licence", "Health Insurance": "Health insurance", "Void Cheque": "Void cheque",
+  Passport: "Passport", Visa: "Visa", English: "English test result", Academic: "Academic results", "Driving Licence": "Driving licence", "Health Insurance": "Health insurance", "Void Cheque": "Void cheque", Other: "Other documents",
 };
 /** Expiry date per type (hr.staff_doc_needs_expiry / hr.staff_doc_takes_expiry), set by Business Rules (hrms.staff_document_expiry_rules). */
 export const STAFF_DOC_EXPIRY: Record<StaffDocCategory, ExpiryRule> = {
   // rule-policy: technical expiry-default Fallback only; the live value is the Business Rule hrms.staff_document_expiry_rules (void cheque has no expiry).
-  Passport: "required", Visa: "required", English: "optional", Academic: "none", "Driving Licence": "required", "Health Insurance": "required", "Void Cheque": "none",
+  Passport: "required", Visa: "required", English: "optional", Academic: "none", "Driving Licence": "required", "Health Insurance": "required", "Void Cheque": "none", Other: "none",
 };
 const isStaffDocList = (v: unknown): v is StaffDocCategory[] =>
   Array.isArray(v) && v.every((c) => typeof c === "string" && (STAFF_DOC_CATEGORIES as readonly string[]).includes(c));
@@ -199,7 +200,8 @@ export const staffDocNeedsExpiry = (category: string): boolean => STAFF_DOC_EXPI
 export const staffDocTakesExpiry = (category: string): boolean => (STAFF_DOC_EXPIRY[category as StaffDocCategory] ?? "none") !== "none";
 /** Several academic records unless Business Rules says one (hrms.staff_multiple_academic_documents; hr.staff_doc_allows_many). */
 export const staffDocAllowsMany = (category: string): boolean =>
-  category === "Academic" && hrText("hrms.staff_multiple_academic_documents", "Several academic records allowed") !== "One academic record only";
+  // rule-policy: technical staff-other-docs 2026-12-21 owner (STAFF-OTHER-DOCS): other documents are always several; no configurable value.
+  category === "Other" || category === "Academic" && hrText("hrms.staff_multiple_academic_documents", "Several academic records allowed") !== "One academic record only";
 /** REQUIRED types (x/N), from Business Rules (hrms.applicant_document_checklist; hr.staff_required_categories). By default only the
  * Passport (admin request 2026-11-22); visa, driving licence, void cheque and academic results are asked for but optional. */
 export function requiredStaffCategories(isAustralianCitizen: boolean | null): StaffDocCategory[] {
@@ -217,14 +219,16 @@ export function requiredStaffCategories(isAustralianCitizen: boolean | null): St
 export function staffDocKinds(isAustralianCitizen: boolean | null, uploaded: readonly { category: string }[] = []): DocumentKind[] {
   const required = requiredStaffCategories(isAustralianCitizen);
   // rule-policy: technical wizard-screens The wizard always offers these screens (visa only to non-citizens); the rule decides which are required.
-  const offered: StaffDocCategory[] = ["Passport", ...(isAustralianCitizen === true ? [] : ["Visa" as const]), "Driving Licence", "Void Cheque", "Academic"];
+  const offered: StaffDocCategory[] = ["Passport", ...(isAustralianCitizen === true ? [] : ["Visa" as const]), "Driving Licence", "Void Cheque", "Academic", "Other"];
   return STAFF_DOC_CATEGORIES.filter((c) => required.includes(c) || offered.includes(c) || uploaded.some((d) => d.category === c))
     .map((c) => ({ category: c, label: STAFF_DOC_LABEL[c], required: required.includes(c), expiry: STAFF_DOC_EXPIRY[c], multiple: staffDocAllowsMany(c) }));
 }
 
 export type { ChecklistItem } from "@/lib/documentChecklist";
 export function staffChecklist(docs: DocLike[], isAustralianCitizen: boolean | null, today = todayIso()): ChecklistItem[] {
-  return checklist(staffDocKinds(isAustralianCitizen, docs), docs, today);
+  // STAFF-OTHER-DOCS: Other documents appear in the checklist only once something was stored there.
+  // rule-policy: technical staff-other-docs 2026-12-21 owner (STAFF-OTHER-DOCS): display only; no configurable value.
+  return checklist(staffDocKinds(isAustralianCitizen, docs).filter((k) => k.category !== "Other" || docs.some((d) => d.category === "Other")), docs, today);
 }
 
 // What the applicant still needs before Submit is in src/lib/staffOnboardingWizard.ts (wizardProblems), which mirrors hr_svc_onboarding_submit.

@@ -5,6 +5,12 @@ task, under the date it carries (an entry without its own date sits under the da
 repeats of the same entry were kept once. New entries go at the top, under today's date. CLAUDE.md never carries release notes.
 
 
+## 2026-12-21 TRAINER-COURSES-ON-COURSE-ADD + STAFF-OTHER-DOCS + STAFF-CODES-OWN-REQUEST
+- Owner: "plz bring all cources which he has so at time of course allocation trainor is automatically connected", "in short we need to store his course and units which he can teach". Migration 20261221190000_trainer_courses_on_course_add: hr.staff_doc_codes (every code read from a person's current Academic / TAE documents), staff_held_qualifications (shown on Employee › Courses: qualifications, TAE, unit count, link state), and a cms_courses trigger linking every trainer whose documents carry a course's code when the course is added or changed (removed links stay removed); one-time backfill (0 rows today). Hosted rolled-back probe: a course coded CPC30220 linked the trainer whose document carried CPC30220; a removed link stayed removed.
+- Owner: "dont allow cancelling this document plz store them even if we didnt ask for". Migration 20261221200000_staff_other_documents: staff document type Other (several, never required, not read or content-checked). The staff upload stores every file the scanner does not place as Other documents. Probe: an Other row saves without a passport; documents problem unchanged.
+- The three academic records of masood m stayed "processing" from 08:11: the codes were read in the upload's background, which could outlast the function. staff-onboarding: an academic record is now read in the page's extract call (its own request, outcome recorded); the page asks for each waiting or stuck one once, three at a time.
+- rules-register: TRAINER-QUALIFICATIONS-READ
+
 ## 2026-12-21 COURSE-SOURCE annotation fix
 - b9aa9e23 was pushed while the Business Rules check flagged one line of StaffCoursesCard (a missing rule-policy annotation; the push command did not stop on it). This commit adds the annotation; the check passes.
 - rules-register: none (annotation only)

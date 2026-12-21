@@ -3033,12 +3033,14 @@ test("the document rules match the database", () => {
   assert.deepEqual(status.requiredStaffCategories(null), status.requiredStaffCategories(false), "unanswered counts as a non-citizen");
   assert.ok(!status.requiredStaffCategories(false).includes("Driving Licence" as never), "the licence is never required");
   assert.ok(voidCheque.includes("check (category = any (array['Passport','Visa','English','Academic','Driving Licence','Health Insurance','Void Cheque']))"), "the allowed list has the seven types");
-  assert.deepEqual([...status.STAFF_DOC_CATEGORIES].sort(), ["Academic", "Driving Licence", "English", "Health Insurance", "Passport", "Visa", "Void Cheque"]);
+  assert.deepEqual([...status.STAFF_DOC_CATEGORIES].sort(), ["Academic", "Driving Licence", "English", "Health Insurance", "Other", "Passport", "Visa", "Void Cheque"]);
+  // STAFF-OTHER-DOCS (2026-12-21): Other keeps the files nobody asked for; the database accepts it.
+  assert.ok(read("supabase/migrations/20261221200000_staff_other_documents.sql").includes("'Void Cheque','TAE','Other']"), "the database accepts Other");
   assert.ok(sql.includes("p_category in ('Passport','Visa','Driving Licence','Health Insurance'); $fn$;"), "the SQL requires the same expiry dates");
   assert.ok(sql.includes("p_category in ('Passport','Visa','English','Driving Licence','Health Insurance'); $fn$;"), "the SQL accepts the same expiry dates");
   for (const c of status.STAFF_DOC_CATEGORIES) {
     assert.equal(status.staffDocNeedsExpiry(c), ["Passport", "Visa", "Driving Licence", "Health Insurance"].includes(c), `needs expiry: ${c}`);
-    assert.equal(status.staffDocTakesExpiry(c), c !== "Academic" && c !== "Void Cheque", `takes expiry: ${c}`);
+    assert.equal(status.staffDocTakesExpiry(c), c !== "Academic" && c !== "Void Cheque" && c !== "Other", `takes expiry: ${c}`);
   }
   assert.equal(status.staffDocSlug("Health Insurance"), "health-insurance");
   assert.equal(status.staffDocSlug("Driving Licence"), "driving-licence");
@@ -3060,10 +3062,10 @@ test("expiry states, the shown document kinds and the checklist", () => {
   assert.equal(status.expiryState("2026-12-10", today), "ok");
   // One screen each, in this order: passport, visa (non-citizens), the optional licence, void cheque, academic results; a visa a citizen
   // uploaded anyway is shown as optional.
-  assert.deepEqual(status.staffDocKinds(true).map((k) => `${k.category}:${k.required}`), ["Passport:true", "Driving Licence:false", "Void Cheque:false", "Academic:false"]);
-  assert.deepEqual(status.staffDocKinds(true, [{ category: "Visa" }]).map((k) => `${k.category}:${k.required}`), ["Passport:true", "Visa:false", "Driving Licence:false", "Void Cheque:false", "Academic:false"]);
+  assert.deepEqual(status.staffDocKinds(true).map((k) => `${k.category}:${k.required}`), ["Passport:true", "Driving Licence:false", "Void Cheque:false", "Academic:false", "Other:false"]);
+  assert.deepEqual(status.staffDocKinds(true, [{ category: "Visa" }]).map((k) => `${k.category}:${k.required}`), ["Passport:true", "Visa:false", "Driving Licence:false", "Void Cheque:false", "Academic:false", "Other:false"]);
   assert.deepEqual(status.staffDocKinds(false).map((k) => `${k.category}:${k.required}:${k.expiry}`),
-    ["Passport:true:required", "Visa:false:required", "Driving Licence:false:required", "Void Cheque:false:none", "Academic:false:none"]);
+    ["Passport:true:required", "Visa:false:required", "Driving Licence:false:required", "Void Cheque:false:none", "Academic:false:none", "Other:false:none"]);
   const list = status.staffChecklist([
     { category: "Passport", status: "approved", expiryDate: "2026-11-20" },
     { category: "Academic", status: "approved", expiryDate: null }, { category: "Academic", status: "rejected", expiryDate: null, reviewNote: "Unreadable" },

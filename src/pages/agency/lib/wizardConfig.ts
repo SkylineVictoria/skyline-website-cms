@@ -9,7 +9,7 @@ import { requiredDocumentSteps, usiRequired } from "@/pages/agency/lib/admission
  */
 
 /** "health" is the optional health insurance (OSHC) screen (WIZARD-OPTIONAL-DOCS, 2026-12-19). */
-export type WizardStepId = ScanType | "health" | "cheque" | "photo";
+export type WizardStepId = ScanType | "health" | "cheque" | "photo" | "other";
 
 export interface WizardStep {
   id: WizardStepId;
@@ -242,6 +242,9 @@ export const STAFF_WIZARD_STEPS: WizardStep[] = [
   // certificate of each qualification they teach (or their USI transcript) and their TAE, so their courses are matched from the codes.
   // rule-policy: technical trainer-docs-ask 2026-12-21 owner (TRAINER-DOCS-ASK): screen wording only; no configurable value.
   { id: "academic", title: "Academic results", short: "Academic", subtitle: "Upload transcripts, certificates or diplomas; several files are fine. Trainers: upload the certificate of every qualification you will teach (for example AUR30620) or your USI transcript, and your TAE certificate: we read the codes and add the courses you can teach for you.", icon: "ri-file-paper-2-line", category: "Academic", noun: "academic result", skipLabel: "", multiple: true, required: false },
+  // STAFF-OTHER-DOCS (owner 2026-12-21): anything else the person sends (resume, PD or attendance certificates, trainer matrix, forms) is kept.
+  // rule-policy: technical staff-other-docs 2026-12-21 owner (STAFF-OTHER-DOCS): screen for the files nobody asked for; never required, no configurable value.
+  { id: "other", title: "Other documents", short: "Other", subtitle: "Anything else: your resume, PD or attendance certificates, trainer matrix or forms; several files are fine.", icon: "ri-folder-2-line", category: "Other", noun: "document", skipLabel: "", multiple: true, required: false },
   // No longer asked (2026-11-22); kept so a document uploaded before still shows.
   { id: "english", title: "English test result", short: "English", subtitle: "Upload your IELTS, PTE, TOEFL or other accepted proof of English proficiency.", icon: "ri-translate-2", category: "English", noun: "English test result", skipLabel: "" },
   // rule-policy: technical legacy-screen Shown only for a health insurance document uploaded before 2026-11-22.

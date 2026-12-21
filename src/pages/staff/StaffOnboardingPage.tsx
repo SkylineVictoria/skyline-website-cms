@@ -283,6 +283,24 @@ function Wizard({ view, token, onChange, onError }: Props) {
   // The address sits with the other pre-filled details when an Australian licence gave it; otherwise it is typed on Personal details.
   const addressFromLicence = licenceGaveAddress(documents);
 
+  // STAFF-CODES-OWN-REQUEST (owner 2026-12-21: "we need to store his course and units which he can teach"): each academic record is read
+  // for its training codes in its own call (three at a time), which waits for the result; one left "processing" by an earlier page is
+  // asked again once. The codes then link the courses and are kept for courses added later.
+  // rule-policy: technical staff-codes-own-request 2026-12-21 owner: which documents the page asks to read, and how many at once; no configurable value.
+  const asked = useRef<Set<string>>(new Set());
+  const reading = useRef(0);
+  const [readTick, setReadTick] = useState(0);
+  useEffect(() => {
+    // rule-policy: technical staff-codes-own-request 2026-12-21 owner: academic records waiting or stuck are asked once; no configurable value.
+    const waiting = documents.filter((d) => d.category === "Academic" && (d.extractionStatus === "pending" || d.extractionStatus === "processing") && !asked.current.has(d.id));
+    for (const d of waiting) {
+      if (reading.current >= 3) break;
+      asked.current.add(d.id);
+      reading.current += 1;
+      void onboarding.extract(token, d.id).then(onChange, () => undefined).finally(() => { reading.current -= 1; setReadTick((n) => n + 1); });
+    }
+  }, [documents, token, onChange, readTick]);
+
   useEffect(() => { try { window.sessionStorage.setItem(STEP_KEY, String(step)); } catch { /* storage unavailable */ } }, [step]);
   const firstRender = useRef(true);
   useEffect(() => {
@@ -462,7 +480,8 @@ function Wizard({ view, token, onChange, onError }: Props) {
     problem: bulkProblem[s.id],
   }));
   const BULK_WHAT: Record<string, string> = { passport: "the photo page", visa: "your visa grant notice or VEVO record", licence: "front and back; an Australian licence fills in your address",
-    cheque: "a void cheque or bank letter with your account name, BSB and number", academic: "transcripts, certificates or diplomas. Trainers: your USI transcript, every qualification certificate with its record of results, and your TAE", english: "IELTS, PTE, TOEFL or another English test" };
+    // rule-policy: technical trainer-docs-ask 2026-12-21 owner (TRAINER-DOCS-ASK): screen wording only; no configurable value.
+    cheque: "a void cheque or bank letter with your account name, BSB and number", academic: "transcripts, certificates or diplomas. Trainers: your USI transcript, every qualification certificate with its record of results, and your TAE", english: "IELTS, PTE, TOEFL or another English test", other: "anything else: resume, PD or attendance certificates, trainer matrix, forms" };
   const bulkNeeded = bulkSteps.map((s) => ({ id: s.step.id, title: s.step.title, what: BULK_WHAT[s.step.id] ?? s.step.subtitle, icon: s.step.icon, optional: !s.required }));
   const bulkUpload = (stepId: string, files: File[]) => {
     const found = docSteps.find((d) => d.step.id === stepId);
@@ -567,6 +586,10 @@ function Wizard({ view, token, onChange, onError }: Props) {
               // a void cheque (not a type the scanner knows) by its file name.
               const found = await onboarding.classify(token, file);
               if (!found.step && staffGuess(file.name) === "cheque") return { step: "cheque", type: "Void cheque" };
+              // STAFF-OTHER-DOCS (owner 2026-12-21: "dont allow cancelling this document plz store them even if we didnt ask for"): a file
+              // that is none of the asked documents is kept under Other documents instead of being left out.
+              // rule-policy: technical staff-other-docs 2026-12-21 owner (STAFF-OTHER-DOCS): unplaced staff files are stored as Other; no configurable value.
+              if (!["passport", "visa", "licence", "cheque", "academic"].includes(found.step)) return { step: "other", type: found.type === "Unclear" || !found.type ? "Other document" : found.type };
               return found;
             }}
             onOneByOne={() => undefined}

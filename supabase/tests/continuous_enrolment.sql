@@ -3640,6 +3640,75 @@ begin
 exception when others then perform pg_temp.chk('course-trainers-only', 'scenario ran', false, sqlerrm);
 end $cto$;
 
+-- TRAINER-WEEK-HOURS (owner 2026-12-20): a trainer's Max hours a week = Billable + Non-billable (Admin sets); never booked over Max in a week;
+-- each batch is marked billable or non-billable and the booked hours are counted by it.
+do $twh$
+declare v_c text := 'zz-ce-twh-course'; v_u text := 'zz-ce-twh-unit'; v_tr uuid; v_staff uuid; v_b uuid; v_nb uuid; v_i uuid; v_s uuid; t text; r jsonb;
+  v_mon date := date_trunc('week', public.course_intake_today())::date + 35;
+begin
+ perform set_config('request.jwt.claims', json_build_object('sub', 'ce000000-0000-0000-0000-0000000000e1', 'role', 'authenticated')::text, true);
+ perform set_config('axcelerate.importing', '', true);
+ insert into public.cms_courses(id, slug, delivery_mode_identifier, predominant_delivery_mode) values (v_c, v_c, 'YNN', 'I');
+ insert into public.cms_course_units(id, course_id, code, name, slit_hours, field_of_education_code, vet_flag) values (v_u, v_c, 'ZZTWH', 'TWH unit', 40, '080301', true);
+ insert into hr.staff_profiles(first_name, last_name, email, status) values ('ZZ', 'TWH Trainer', 'zz.twh.tr@example.test', 'active') returning id into v_tr;
+ insert into hr.staff_profiles(first_name, last_name, email, status) values ('ZZ', 'TWH Staff', 'zz.twh.staff@example.test', 'active') returning id into v_staff;
+ insert into hr.staff_roles(profile_id, role, granted_by) values (v_tr, 'trainer', 'ce000000-0000-0000-0000-0000000000e1');
+ insert into public.course_trainers(course_id, staff_id, status, source) values (v_c, v_tr, 'confirmed', 'manual');
+ insert into public.course_intakes(course_id, start_date, study_load) values (v_c, v_mon, 'coe') returning id into v_i;
+ insert into public.intake_batches(intake_id, code, name, course_id, cohort_type, calendar, status, start_date)
+  values (v_i, 'ZZTWH1', 'ZZ TWH billable', v_c, 'catch_up', 'coe', 'planned', v_mon) returning id into v_b;
+ insert into public.intake_batches(intake_id, code, name, course_id, cohort_type, calendar, status, start_date)
+  values (v_i, 'ZZTWH2', 'ZZ TWH non-billable', v_c, 'catch_up', 'coe', 'planned', v_mon) returning id into v_nb;
+ -- the three numbers
+ begin perform public.trainer_week_limits_set(v_tr, 20, 15, 4); t := 'accepted'; exception when others then t := 'refused: ' || sqlerrm; end;
+ perform pg_temp.chk('trainer-week-hours', 'billable + non-billable must equal max', t like 'refused: Billable (15 h) and non-billable (4 h) must add up to the max hours a week (20 h)%', t);
+ begin perform public.trainer_week_limits_set(v_staff, 20, 15, 5); t := 'accepted'; exception when others then t := 'refused: ' || sqlerrm; end;
+ perform pg_temp.chk('trainer-week-hours', 'hours a week are for trainers only', t like 'refused: Hours a week are set for trainers only%', t);
+ perform public.trainer_week_limits_set(v_tr, 8, 6, 2);
+ perform pg_temp.chk('trainer-week-hours', 'an admin sets max 8 = 6 billable + 2 non-billable',
+  (select (max_hours, billable_hours, non_billable_hours) = (8::numeric, 6::numeric, 2::numeric) from hr.trainer_week_limits where profile_id = v_tr));
+ -- non-billable batch
+ r := public.batch_billable_set(v_nb, false);
+ perform pg_temp.chk('trainer-week-hours', 'an admin marks a batch non-billable', (r->>'billable')::boolean = false and not (select billable from public.intake_batches where id = v_nb));
+ perform pg_temp.chk('trainer-week-hours', 'a batch is billable unless marked', (select billable from public.intake_batches where id = v_b));
+ -- bookings: 4 h billable + 2 h non-billable = 6 h, fine
+ insert into public.class_sessions(session_date, start_time, end_time, session_type, unit_id, status, intake_id, batch_id, trainer_id, resources_manual)
+  values (v_mon, '09:00', '13:00', 'theory', v_u, 'scheduled', v_i, v_b, v_tr, true);
+ insert into public.class_sessions(session_date, start_time, end_time, session_type, unit_id, status, intake_id, batch_id, trainer_id, resources_manual)
+  values (v_mon + 1, '09:00', '11:00', 'theory', v_u, 'scheduled', v_i, v_nb, v_tr, true) returning id into v_s;
+ select x into r from jsonb_array_elements(public.trainer_week_hours(v_mon)->'rows') x where (x->>'id')::uuid = v_tr;
+ perform pg_temp.chk('trainer-week-hours', 'booked hours are counted billable / non-billable by the batch',
+  (r->>'booked')::numeric = 6 and (r->>'bookedBillable')::numeric = 4 and (r->>'bookedNonBillable')::numeric = 2 and (r->>'max')::numeric = 8, r::text);
+ -- 3 more hours would make 9 > 8: refused
+ begin
+  insert into public.class_sessions(session_date, start_time, end_time, session_type, unit_id, status, intake_id, batch_id, trainer_id, resources_manual)
+   values (v_mon + 2, '09:00', '12:00', 'theory', v_u, 'scheduled', v_i, v_b, v_tr, true);
+  t := 'accepted';
+ exception when others then t := 'refused: ' || sqlerrm; end;
+ perform pg_temp.chk('trainer-week-hours', 'a booking over the max hours a week is refused', t like 'refused: ZZ TWH Trainer would teach 9 h in the week of%their most is 8 h a week%', t);
+ begin update public.class_sessions set end_time = '14:00' where id = v_s; t := 'accepted'; exception when others then t := 'refused: ' || sqlerrm; end;
+ perform pg_temp.chk('trainer-week-hours', 'making a class longer past the max is refused too', t like 'refused: ZZ TWH Trainer would teach 9 h%', t);
+ perform pg_temp.chk('trainer-week-hours', 'up to exactly the max is allowed', (select count(*) from public.class_sessions where trainer_id = v_tr) = 2);
+ -- a class in another week is fine
+ insert into public.class_sessions(session_date, start_time, end_time, session_type, unit_id, status, intake_id, batch_id, trainer_id, resources_manual)
+  values (v_mon + 7, '09:00', '12:00', 'theory', v_u, 'scheduled', v_i, v_b, v_tr, true);
+ perform pg_temp.chk('trainer-week-hours', 'the limit is per week', (select count(*) from public.class_sessions where trainer_id = v_tr) = 3);
+ -- lowering the max below what is booked is refused
+ begin perform public.trainer_week_limits_set(v_tr, 5, 5, 0); t := 'accepted'; exception when others then t := 'refused: ' || sqlerrm; end;
+ perform pg_temp.chk('trainer-week-hours', 'the max cannot go below hours already booked', t like 'refused: ZZ TWH Trainer is already booked for 6 h in the week of%', t);
+ -- clearing the limit lifts it
+ perform public.trainer_week_limits_set(v_tr, null, null, null);
+ begin
+  insert into public.class_sessions(session_date, start_time, end_time, session_type, unit_id, status, intake_id, batch_id, trainer_id, resources_manual)
+   values (v_mon + 2, '09:00', '12:00', 'theory', v_u, 'scheduled', v_i, v_b, v_tr, true);
+  t := 'accepted';
+ exception when others then t := 'refused: ' || sqlerrm; end;
+ perform pg_temp.chk('trainer-week-hours', 'with no hours a week set, there is no weekly limit', t = 'accepted', t);
+ perform pg_temp.chk('trainer-week-hours', 'the browser cannot write the limits table; anon cannot call the setters',
+  not has_table_privilege('authenticated', 'hr.trainer_week_limits', 'insert')
+  and not has_function_privilege('anon', 'public.trainer_week_limits_set(uuid, numeric, numeric, numeric)', 'execute')
+  and not has_function_privilege('anon', 'public.batch_billable_set(uuid, boolean)', 'execute'));
+end $twh$;
 -- ROOM-SEATS (owner 2026-12-09, 20261209411000): a room is made active only with its seats.
 do $rs$ declare v_r uuid; t text; v_l uuid := (select location_id from public.classrooms where location_id is not null limit 1); begin
  perform set_config('axcelerate.importing', '', true);

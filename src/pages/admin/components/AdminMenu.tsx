@@ -148,7 +148,7 @@ function groupedModules(configured: Entry[], counts: Counts | null = null): Entr
 }
 
 /** MENU-EDITOR: the Admin's saved arrangement applied to the menu a person can see. Only entries already in the menu move or get a new name;
- *  a link the layout does not place stays in its standard group, and a group the layout does not list keeps its standard place after them. */
+ *  a link the layout does not place stays in its standard group (after the link it follows there), and a group the layout does not list keeps its standard place after them. */
 function arranged(menu: Entry[], layout: MenuLayout | null, keepHidden = false): Entry[] {
   if (!layout) return menu;
   const names = layout.labels ?? {};
@@ -177,7 +177,20 @@ function arranged(menu: Entry[], layout: MenuLayout | null, keepHidden = false):
   });
   const rest = (group: Entry) => (group.children ?? []).filter((entry) => !placed.has(entry.id)).map(rename);
   const shown = (group: Entry): Entry => ({ ...group, children: (group.children ?? []).filter((entry) => !gone.has(entry.id)) });
-  const merged = laid.map((group) => groups.some((g) => g.id === group.id) ? { ...group, children: [...(group.children ?? []), ...rest(groups.find((g) => g.id === group.id)!)] } : group);
+  // MENU-NEW-LINK-PLACE (owner 2026-12-21: Inductions "between Attendance and Hours delivered"): a link added after the layout was saved
+  // goes right after the link it follows in the standard menu (else at the group's end), not always at the end.
+  // rule-policy: technical menu-editor 2026-12-21 owner (INDUCTIONS-MENU-PLACE): position of links the saved layout does not name; no configurable value.
+  const withNew = (laidChildren: Entry[], standard: Entry): Entry[] => {
+    const out = [...laidChildren];
+    const order = standard.children ?? [];
+    rest(standard).forEach((entry) => {
+      const before = order.slice(0, order.findIndex((c) => c.id === entry.id)).reverse().find((c) => out.some((o) => o.id === c.id));
+      const at = before ? out.findIndex((o) => o.id === before.id) + 1 : out.length;
+      out.splice(at, 0, entry);
+    });
+    return out;
+  };
+  const merged = laid.map((group) => { const standard = groups.find((g) => g.id === group.id); return standard ? { ...group, children: withNew(group.children ?? [], standard) } : group; });
   const unlisted = groups.filter((group) => !layoutGroups.some((g) => g.id === group.id)).map((group) => ({ ...group, children: rest(group) }));
   return [...menu.filter((entry) => !entry.children?.length), ...[...merged, ...unlisted].map(shown).filter((group) => group.children?.length)];
 }

@@ -5,6 +5,11 @@ task, under the date it carries (an entry without its own date sits under the da
 repeats of the same entry were kept once. New entries go at the top, under today's date. CLAUDE.md never carries release notes.
 
 
+## 2026-12-21 INDUCTIONS-MENU-PLACE fix (frontend)
+- Owner: confirm part 1 (Inductions between Attendance and Hours delivered) is live. It was not: production showed Inductions after Resources, because the menu layout saved on 2026-12-04 (Menu editor) names the LMS links in order and a link it does not name was always added at the group's end.
+- AdminMenu arranged(): a link the saved layout does not name now goes right after the link it follows in the standard menu (Inductions after Attendance); the saved order is unchanged. Part 2 (OFFER-LETTER-OVERRIDES) checked live: hosted offer_override_value used by portal_offer_letter_issue_template, drawer section in the production bundle.
+- rules-register: none (menu placement, display only)
+
 ## 2026-12-21 AWAITING-STUDENT-SIGNATURE-STATUS + STUDENT-SIGN-BUTTON + WIZARD-INTAKE-FIELD + SCAN-PROGRESS + BIRTH-COUNTRY-FILL + USI-TOKEN-REGION
 - Owner paste "Skyline – Sidebar, offer letters, enrolment form status, enrolment form fixes and USI" parts 3-8 (parts 1-2 were INDUCTIONS-MENU-PLACE / OFFER-LETTER-OVERRIDES, released earlier today). Owner chose to merge with the parallel session's AWAITING-SIGNATURE-STATUS (20261221140000) and release all.
 - Part 3: new status "Draft – Awaiting Student Signature" (application_statuses row, teal chip, not pickable by hand; portal_set_application_status refuses it, 22023). Trigger skyline_private.application_signature_status on the hand-off: sent to the student = Awaiting; taken back / change asked = Draft; signing = Submitted as before. Every draft-only rule (edit, delete, documents, withdraw, USI, policies) also accepts the new status. History row + in-app bell only, no email. Backfill: 0 hosted drafts were with the student. The parallel lock (no status change while with the student, except Submitted) is kept and now also covers the new status, letting only the automatic Draft <-> Awaiting move pass.

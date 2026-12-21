@@ -257,7 +257,11 @@ function LegacyUsersPage() {
         </div>
       ) : null}
 
-      <div className="mt-6">
+      {/* PORTAL-DECLUTTER (owner 2026-12-21): an agency's people are listed once (Your consultants above); their sign-in accounts and roles fold away here. */}
+      <details className="group mt-6" open={isSlit || undefined}>
+        {/* // rule-policy: technical portal-declutter 2026-12-21 owner (PORTAL-DECLUTTER): layout and wording only; no configurable value. */}
+        <summary className={`${isSlit ? "hidden" : "flex"} cursor-pointer list-none items-center gap-2 text-sm font-semibold text-foreground-800 hover:text-primary-700`}><i className="ri-arrow-right-s-line transition-transform group-open:rotate-90" aria-hidden="true" />Roles and sign-in accounts</summary>
+        <div className={isSlit ? "" : "mt-3"}>
         {loading ? (
           <PortalLoading label="Loading portal users…" />
         ) : error ? (
@@ -272,7 +276,7 @@ function LegacyUsersPage() {
                   <tr className="border-b border-background-200 bg-background-100 text-left text-xs font-semibold uppercase tracking-wide text-foreground-500">
                     <th className="px-4 py-3">Name</th>
                     <th className="px-4 py-3">Email</th>
-                    <th className="px-4 py-3">Agency</th>
+                    {isSlit ? <th className="px-4 py-3">Agency</th> : null}
                     <th className="px-4 py-3">Role</th>
                     <th className="px-4 py-3">Status</th>
                     <th className="px-4 py-3 text-right">Actions</th>
@@ -283,7 +287,7 @@ function LegacyUsersPage() {
                     <tr key={user.profileId} className="border-b border-background-100 last:border-none">
                       <td className="px-4 py-3 font-medium text-foreground-950">{user.fullName || "—"}</td>
                       <td className="px-4 py-3 text-foreground-600">{user.email}</td>
-                      <td className="px-4 py-3 text-foreground-600">{user.agencyName || "—"}</td>
+                      {isSlit ? <td className="px-4 py-3 text-foreground-600">{user.agencyName || "—"}</td> : null}
                       <td className="px-4 py-3">
                         <span className="rounded-full bg-secondary-100 px-2.5 py-1 text-xs font-semibold text-secondary-900">
                           {user.role ? ROLE_LABELS[user.role] : "No role"}
@@ -325,7 +329,8 @@ function LegacyUsersPage() {
             </div>
           </div>
         )}
-      </div>
+        </div>
+      </details>
 
       <UserDialog
         open={dialog?.kind === "add"}

@@ -176,7 +176,7 @@ export default function BusinessesPage() {
     <div>
       <PageHeader
         title="Agencies"
-        description="Every agency, identified by its ABN. An agency has consultants; each consultant has students; each student has applications. Deactivate an agency to block everyone in it."
+        description="Every agency, identified by its ABN, with its consultants, students and applications."
         actions={<div className="flex flex-wrap gap-2"><AxcelerateRecordImport kind="agents" label="Import consultants from aXcelerate" /><Link to="/admin/agencies/new"><Button icon="ri-add-line">Add agency</Button></Link></div>}
       />
 
@@ -221,10 +221,11 @@ export default function BusinessesPage() {
                       <Link to={`/admin/agencies/${row.id}`} className="font-semibold text-foreground-900 hover:text-primary-700">{row.name}</Link>
                       <p className="mt-0.5 text-xs text-foreground-500">{[row.abn ? `ABN ${row.abn}` : row.agencyCode, row.contact].filter(Boolean).join(", ")}</p>
                     </td>
-                    <td className="text-xs">
-                      <p><b className="text-foreground-900">{row.agents}</b> consultant{row.agents === 1 ? "" : "s"}</p>
-                      <p><b className="text-foreground-900">{row.admins}</b> Global Admin{row.admins === 1 ? "" : "s"}</p>
-                      {row.admins === 0 ? <p className="mt-0.5 font-medium text-amber-700">No Global Admin yet</p> : null}
+                    {/* PORTAL-DECLUTTER (owner 2026-12-21): one line per count; the missing Global Admin as one small flag. */}
+                    <td className="text-xs text-foreground-700">
+                      {/* // rule-policy: technical portal-declutter 2026-12-21 owner (PORTAL-DECLUTTER): layout and wording only; no configurable value. */}
+                      <p><b className="text-foreground-900">{row.agents}</b> consultant{row.agents === 1 ? "" : "s"}{row.admins > 0 ? <span className="text-foreground-500">{" \u00b7 "}{row.admins} Global Admin{row.admins === 1 ? "" : "s"}</span> : null}</p>
+                      {row.admins === 0 ? <span className="mt-1 inline-block rounded-full bg-amber-50 px-2 py-0.5 text-2xs font-medium text-amber-800">No Global Admin</span> : null}
                     </td>
                     <td><Link to={`/admin/agencies/${row.id}?tab=students`} className="font-bold text-foreground-900 hover:text-primary-700">{row.students}</Link></td>
                     <td>
@@ -256,10 +257,10 @@ export default function BusinessesPage() {
                                 <option key={item.value} value={item.value}>{busyId === row.id && item.value === shown ? "Saving…" : item.label}</option>
                               ))}
                             </SearchableSelect>
-                            {isInvited ? <p className="mt-1.5 whitespace-nowrap text-2xs font-medium text-amber-700">Sign-in invitation sent</p> : null}
                             {row.status === "Active" && refs > 0 ? <p className="mt-0.5 whitespace-nowrap text-2xs font-medium text-sky-800" data-testid={`refs-pending-${row.id}`}>Reference check pending ({refs})</p> : null}
                             {isInvited ? (
                               <button type="button" disabled={busyId === row.id} onClick={() => void resend(row)}
+                                title="Sign-in invitation sent; nobody has signed in yet"
                                 className="mt-1.5 flex cursor-pointer items-center gap-1 whitespace-nowrap text-xs font-semibold text-primary-700 hover:underline disabled:cursor-not-allowed disabled:opacity-60">
                                 <i className="ri-mail-send-line" aria-hidden="true" /> {busyId === row.id ? "Sending…" : "Resend invite"}
                               </button>
@@ -269,20 +270,21 @@ export default function BusinessesPage() {
                       })()}
                     </td>
                     <td>
-                      <div className="flex flex-wrap justify-end gap-1.5">
+                      <div className="flex items-center justify-end gap-1">
                         {(() => {
                           // Delete business (2026-11-20): a clear red button where it is possible; elsewhere a greyed-out icon whose tooltip says why.
                           const reason = deleteBlockReason(row, isAdmin);
                           return reason === null ? (
-                            <button type="button" onClick={() => setDeleting(row)} data-testid={`delete-business-${row.id}`} aria-label={`Delete ${row.name}`}
-                              className="inline-flex cursor-pointer items-center gap-1 rounded-md border border-red-300 bg-white px-2.5 py-1 text-label font-medium text-red-700 hover:bg-red-50">
-                              <i className="ri-delete-bin-line" aria-hidden="true" />Delete
+                            <button type="button" onClick={() => setDeleting(row)} data-testid={`delete-business-${row.id}`} aria-label={`Delete ${row.name}`} title="Delete this agency"
+                              className="inline-flex h-8 w-8 cursor-pointer items-center justify-center rounded-md border border-red-300 bg-white text-red-600 hover:bg-red-50 hover:text-red-700">
+                              <i className="ri-delete-bin-line text-base" aria-hidden="true" />
                             </button>
                           ) : (
                             <span title={reason} className="inline-flex" data-testid={`delete-business-blocked-${row.id}`}>
                               <button type="button" aria-disabled="true" aria-label={`Delete not available: ${reason}`} onClick={(e) => e.preventDefault()}
-                                className="inline-flex cursor-not-allowed items-center rounded-md border border-background-200 px-2 py-1 text-label text-foreground-300">
-                                <i className="ri-delete-bin-line" aria-hidden="true" />
+                                /* // rule-policy: technical portal-declutter 2026-12-21 owner (PORTAL-DECLUTTER): layout and wording only; no configurable value. */
+                                className="inline-flex h-8 w-8 cursor-not-allowed items-center justify-center rounded-md text-foreground-200">
+                                <i className="ri-delete-bin-line text-base" aria-hidden="true" />
                               </button>
                             </span>
                           );

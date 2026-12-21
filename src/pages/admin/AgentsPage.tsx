@@ -142,7 +142,7 @@ export default function AgentsPage() {
   return (
     <div>
       <PageHeader title="Consultants"
-        description="Every consultant belongs to one agency and looks after their own students. Adding a consultant can send their sign-in invitation; deactivating one blocks their sign-in but keeps their students."
+        description="Every consultant belongs to one agency and looks after their own students."
         actions={<div className="flex flex-wrap gap-2"><AxcelerateRecordImport kind="agents" /><Button icon="ri-user-add-line" onClick={() => openActivate(null)}>Add consultant</Button></div>} />
       <div className="mb-4 flex flex-col gap-3 lg:flex-row lg:items-center">
         <StatusTabs label="Consultant status" value={status || "all"} onChange={(v) => update({ status: v === "Active" ? "" : v })}
@@ -153,9 +153,17 @@ export default function AgentsPage() {
         {error ? (
           <ListMessage icon="ri-error-warning-line" title="Consultants did not load" text={error} action={<Button variant="outline" size="sm" onClick={() => setReload((n) => n + 1)}>Try again</Button>} />
         ) : !loading && rows.length === 0 ? (
+          // PORTAL-DECLUTTER (owner 2026-12-21): the opening Active tab never says "No consultants yet" while others exist.
+          !filtered && (counts?.all ?? 0) > 0 ? (
+            <ListMessage icon="ri-team-line" title="No active consultants"
+              text={`${counts?.all} consultant${counts?.all === 1 ? " is" : "s are"} invited or inactive.`}
+              /* // rule-policy: technical portal-declutter 2026-12-21 owner (PORTAL-DECLUTTER): layout and wording only; no configurable value. */
+              action={<Button variant="outline" size="sm" onClick={() => update({ status: "all" })}>Show all consultants</Button>} />
+          ) : (
           <ListMessage icon="ri-team-line" title={filtered ? "No consultants match" : "No consultants yet"}
             text={filtered ? "Check the spelling, search fewer words, or clear the filter." : "Add a consultant to an agency to get started."}
             action={filtered ? <Button variant="outline" size="sm" onClick={clear}>Clear search and filter</Button> : undefined} />
+          )
         ) : (
           <div className={loading && counts ? "opacity-60 transition-opacity" : ""}>
             <ResponsiveTable aria-busy={loading}>
@@ -194,13 +202,13 @@ export default function AgentsPage() {
                     <td>
                       {r.status === "Onboarding" || r.status === "Declined" ? <div data-testid="agent-onboarding-status">
                         <AgentStatusBadge status={r.status} />
-                        <p className="mt-1 text-2xs font-medium text-foreground-600">{r.status === "Declined" ? "Rejected; no sign-in" : agentOnboardingWords(r.onboarding)}</p>
-                        <Link to={`/admin/agencies/${r.businessId}`} className="mt-1 inline-block text-xs font-semibold text-primary-700 hover:underline">Open the agency</Link>
+                        {/* // rule-policy: technical portal-declutter 2026-12-21 owner (PORTAL-DECLUTTER): layout and wording only; no configurable value. */}
+                        <Link to={`/admin/agencies/${r.businessId}`} title={r.status === "Declined" ? "Rejected; no sign-in" : agentOnboardingWords(r.onboarding)} className="mt-1 block text-xs font-semibold text-primary-700 hover:underline">Open the agency</Link>
                       </div> : awaitingPassword(r) ? <div data-testid={`agent-signin-${r.key}`}>
                         {/* Owner 2026-11-24: Active only once they have created a password; until then Invited (or Not invited). */}
                         <AgentStatusBadge status={agentSignInStatus(r)} />
-                        <p className="mt-1 text-2xs font-medium text-amber-700">{r.invitationId ? "Waiting for them to create a password" : "No sign-in invitation sent yet"}</p>
-                        <span className="mt-1.5 flex flex-wrap items-center gap-3">
+                        {/* PORTAL-DECLUTTER (owner 2026-12-21): the badge says it; the longer words only on hover. */}
+                        <span className="mt-1.5 flex flex-wrap items-center gap-3" title={r.invitationId ? "Waiting for them to create a password" : "No sign-in invitation sent yet"}>
                           {r.email ? <button type="button" disabled={busyKey === r.key} onClick={() => void resend(r)}
                             className="flex cursor-pointer items-center gap-1 text-xs font-semibold text-primary-700 hover:underline disabled:cursor-not-allowed disabled:opacity-60">
                             <i className="ri-mail-send-line" aria-hidden="true" /> {busyKey === r.key ? "Sending…" : r.invitationId ? "Resend invite" : "Send invite"}

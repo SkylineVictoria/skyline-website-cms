@@ -318,16 +318,17 @@ export default function ApplicationsTable({
         <>
           <div className="rounded-card border border-background-200 bg-background-50">
             <ResponsiveTable>
-              <thead className="bg-background-100 text-xs uppercase tracking-wide text-foreground-700">
+              {/* PORTAL-DECLUTTER (owner 2026-12-21: "cluttered"): calmer header, one line per cell, fewer columns when embedded. */}
+              <thead className="bg-background-100/70 text-xs font-medium text-foreground-600">
                 <tr>
-                  <th className="w-[22%] px-2 py-2.5"><div className="flex flex-wrap gap-x-2 gap-y-1">{sortButton("Student", "student")}{sortButton("Reference", "reference")}</div></th>
-                  <th className="px-2 py-2.5 font-semibold">Course / Start</th>
-                  <th className="px-2 py-2.5"><div className="flex flex-wrap gap-x-2 gap-y-1">{!compact && agencies ? sortButton("Agency", "agency") : null}{sortButton("Consultant", "agent")}</div></th>
+                  <th className="w-[26%] px-3 py-2.5">{sortButton("Student", "student")}</th>
+                  {!compact ? <th className="px-3 py-2.5 font-medium">Course</th> : null}
+                  {!compact ? <th className="px-3 py-2.5"><div className="flex flex-wrap gap-x-2 gap-y-1">{agencies ? sortButton("Agency", "agency") : null}{sortButton("Consultant", "agent")}</div></th> : null}
                   {/* // rule-policy: technical status-column-layout 2026-12-18 owner (STATUS-COLUMN-LAYOUT): layout and wording only, no configurable value. */}
                   {/* STATUS-COLUMN-LAYOUT (owner 2026-12-18): a fixed Status column wide enough for the one-line badge and its icon. */}
                   {headerCell("Status", "status", "w-[13rem]")}
-                  <th className="w-[15%] px-2 py-2.5"><div className="flex flex-wrap gap-x-2 gap-y-1">{sortButton("Created", "created")}{sortButton("Updated", "updated")}</div></th>
-                  <th className="whitespace-nowrap px-3 py-2.5 text-right font-semibold">Actions</th>
+                  <th className="w-[9rem] px-3 py-2.5">{sortButton("Updated", "updated")}</th>
+                  <th className="whitespace-nowrap px-3 py-2.5 text-right font-medium"><span className="sr-only">Actions</span></th>
                 </tr>
               </thead>
               <tbody>
@@ -336,35 +337,32 @@ export default function ApplicationsTable({
                   const applicantAction = actionsFor(workflow, row.status, "applicant")[0];
                   return (
                     <tr key={row.id} className="border-t border-background-200 transition-colors hover:bg-background-100/60">
-                      <td data-label="Student / Reference" className="px-2 py-3">
-                        <Link to={paths.detail(row.id)} className="font-mono text-xs font-semibold text-foreground-900 underline-offset-2 hover:text-primary-700 hover:underline" data-testid="application-reference">
-                          {row.reference || "\u2014"}
-                        </Link>
-                        {row.isTest ? (
-                          <span className="ml-2 rounded-full bg-accent-100 px-2 py-0.5 text-2xs font-semibold uppercase text-accent-900">
-                            Test
-                          </span>
-                        ) : null}
-
-                        <p><Link to={paths.detail(row.id)} className="font-medium text-foreground-950 underline-offset-2 hover:text-primary-700 hover:underline" data-testid="application-open">{row.studentName || "Unnamed student"}</Link></p>
-                        <p className="text-xs text-foreground-500">{row.studentEmail || "\u2014"}</p>
+                      <td data-label="" className="px-3 py-3">
+                        <p className="flex flex-wrap items-center gap-x-2">
+                          <Link to={paths.detail(row.id)} className="font-medium text-foreground-950 underline-offset-2 hover:text-primary-700 hover:underline" data-testid="application-open">{row.studentName || "Unnamed student"}</Link>
+                          {row.isTest ? <span className="rounded-full bg-accent-100 px-1.5 py-0.5 text-2xs font-semibold uppercase text-accent-900">Test</span> : null}
+                        </p>
+                        <p className="truncate text-xs text-foreground-500">
+                          {row.studentEmail || null}
+                          {row.reference ? <>{row.studentEmail ? " \u00b7 " : null}<Link to={paths.detail(row.id)} className="font-mono hover:text-primary-700" data-testid="application-reference">{row.reference}</Link></> : null}
+                        </p>
                         {/* APPLICATION-STATUS-DECLUTTER (owner 2026-12-15): completion only while the application is a Draft (no Progress column). */}
                         {row.status === "draft" ? <p className="mt-0.5 text-2xs text-foreground-500" data-testid="draft-completion">{row.completion}% complete</p> : null}
                       </td>
-                      <td data-label="Course / Start" className="px-3 py-3">
+                      {!compact ? <td data-label="Course" className="px-3 py-3 text-xs">
                         {row.courses.length === 0 ? (
-                          <span className="text-xs text-foreground-400">Not selected</span>
+                          <span className="text-foreground-400">No course yet</span>
                         ) : (
-                          <span className="text-xs text-foreground-700">
+                          <span className="font-medium text-foreground-800">
                             {row.courses.map((c) => (c.discountPercent ? `${c.code} (${c.discountPercent}% discount)` : c.code)).join(", ")}
                           </span>
                         )}
-                        <p className="mt-1 text-xs text-foreground-500">Intake: {row.intake || "\u2014"}</p>
-                      </td>
-                      <td data-label="Agency / Consultant" className="px-3 py-3 text-xs text-foreground-700">
-                        {!compact && agencies ? <p className="mb-1 font-medium">{row.agencyName || "\u2014"}</p> : null}
+                        {row.intake ? <p className="mt-0.5 text-foreground-500">Starts {row.intake}</p> : null}
+                      </td> : null}
+                      {!compact ? <td data-label="Consultant" className="px-3 py-3 text-xs text-foreground-700">
+                        {agencies ? <p className="font-medium">{row.agencyName || "\u2014"}</p> : null}
                         {row.agentName || <span className="text-foreground-400">Unassigned</span>}
-                      </td>
+                      </td> : null}
                       <td data-label="Status" className="px-3 py-3">
                         {/* APPLICATION-STATUS-SELECT / -DECLUTTER (owner 2026-12-15): one small badge; staff open its options from it (the next step,
                             Start induction, Withdrawn, Inactive); the initial payment as an icon beside it. */}
@@ -381,12 +379,12 @@ export default function ApplicationsTable({
                           <p className="mt-1"><span className="rounded-full bg-sky-100 px-2 py-0.5 text-2xs font-semibold text-sky-900" data-testid="row-awaiting-signature">{HANDOFF_STATE_LABEL[signing[row.id]]}</span></p>
                         ) : null}
                       </td>
-                      <td data-label="Dates" className="px-2 py-3 text-xs text-foreground-600">
-                        <p>Created: {formatDate(row.createdAt)}</p>
-                        {!compact ? <p className="mt-1">Submitted: {row.submittedAt ? formatDate(row.submittedAt) : "\u2014"}</p> : null}
-                        <p className="mt-1">Updated: {formatDate(row.updatedAt)}</p>
+                      <td data-label="Updated" className="whitespace-nowrap px-3 py-3 text-xs text-foreground-600"
+                        title={`Created ${formatDate(row.createdAt)}${row.submittedAt ? ` \u00b7 Submitted ${formatDate(row.submittedAt)}` : ""} \u00b7 Updated ${formatDate(row.updatedAt)}`}>
+                        {formatDate(row.updatedAt)}
                       </td>
-                      <td data-label="Actions" className="whitespace-nowrap px-3 py-3 text-right">
+                      <td data-label="" data-actions="" className="whitespace-nowrap px-3 py-3 text-right">
+                        <div className="flex items-center justify-end gap-1">
                         {isStaff ? (
                           <TakeActionMenu
                             application={{ id: row.id, status: row.status, reference: row.reference, studentName: row.studentName, studentId: null,
@@ -403,10 +401,10 @@ export default function ApplicationsTable({
                             {applicantAction.kind === "submit" ? "Resume draft" : applicantAction.kind === "resubmit" ? (portal?.role === "student" ? "Review and sign" : "Send to student to review and sign") : applicantAction.label}
                           </Link>
                         ) : (
-                          <span className="px-2 text-sm text-foreground-400" title="No action available for your role" data-testid="no-action">—</span>
+                          <span className="sr-only" data-testid="no-action">No action available for your role</span>
                         )}
                         {canDeleteDrafts && row.status !== "active" ? (confirmDeleteId === row.id ? (
-                          <span className="ml-2 inline-flex items-center gap-1.5 text-xs" data-testid="row-delete-confirm">
+                          <span className="inline-flex items-center gap-1.5 text-xs" data-testid="row-delete-confirm">
                             <span className="text-red-800">Delete?</span>
                             <button type="button" disabled={deletingId === row.id} onClick={() => void removeDraft(row)}
                               className="h-8 rounded-lg bg-red-600 px-2.5 font-semibold text-white disabled:opacity-60">{deletingId === row.id ? "Deleting…" : "Yes, delete"}</button>
@@ -414,11 +412,13 @@ export default function ApplicationsTable({
                               className="h-8 rounded-lg border border-background-300 px-2.5 font-medium text-foreground-800 hover:bg-background-100">Keep</button>
                           </span>
                         ) : (
-                          <button type="button" onClick={() => setConfirmDeleteId(row.id)} title="Delete this draft and its documents (and the student, when it is their only application)" data-testid="row-delete"
-                            className="ml-2 inline-flex h-8 items-center gap-1 rounded-lg border border-red-200 px-2.5 text-xs font-medium text-red-700 transition-colors hover:bg-red-50">
-                            <i className="ri-delete-bin-line" aria-hidden="true" /> Delete
+                          <button type="button" onClick={() => setConfirmDeleteId(row.id)} title="Delete this application and its documents (and the student, when it is their only application)" aria-label="Delete" data-testid="row-delete"
+                            /* // rule-policy: technical portal-declutter 2026-12-21 owner (PORTAL-DECLUTTER): layout and wording only; no configurable value. */
+                            className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-lg text-foreground-400 transition-colors hover:bg-red-50 hover:text-red-700">
+                            <i className="ri-delete-bin-line text-base" aria-hidden="true" />
                           </button>
                         )) : null}
+                        </div>
                       </td>
                     </tr>
                   );

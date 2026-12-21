@@ -9,7 +9,7 @@ import { EMPTY_BANK, bankIsEmpty, bankProblems, bsbBank, formatBsb, getEmployeeB
  * MASKED (BSB 06••••, account •••• 4321). "Reveal" fetches them in full for this screen only and is written to the person's
  * history (who looked and when); they are hidden again with "Hide" or when the page is left. "Edit" asks for the new details
  * from scratch (the saved numbers are never loaded into a form); "Remove" deletes them.
- * `footer` sits under the details (the onboarding page puts its "Verified by admin" tick there); `onChanged` runs after a save,
+ * `footer` sits under the details; `onChanged` runs after a save,
  * a removal or a reveal so the page can refresh its history and ticks.
  */
 export default function BankDetailsCard({ profileId, footer, onChanged }: { profileId: string; footer?: ReactNode; onChanged?: () => void }) {

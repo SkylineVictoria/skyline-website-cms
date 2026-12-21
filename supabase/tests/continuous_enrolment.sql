@@ -3622,21 +3622,22 @@ begin
  update public.course_trainers set status = 'confirmed' where course_id = v_c and staff_id = v_other;
  update public.class_sessions set trainer_id = v_other where id = v_s;
  perform pg_temp.chk('course-trainers-only', 'once linked, the trainer is accepted', (select trainer_id from public.class_sessions where id = v_s) = v_other);
- -- An active Trainer needs at least one course (Add as Active now).
+ -- TRAINER-NO-COURSE-NEEDED (owner 2026-12-21): an active Trainer needs no Skyline course (Add as Active now).
  begin
-  v_id := public.hr_admin_emp_save(null, jsonb_build_object('firstName', 'ZZ', 'lastName', 'CTO New', 'email', 'zz.cto.new@example.test', 'phone', '', 'roleType', 'trainer'));
+  v_id := public.hr_admin_emp_save(null, jsonb_build_object('firstName', 'ZZ', 'lastName', 'CTO Nocourse', 'email', 'zz.cto.nocourse@example.test', 'phone', '', 'roleType', 'trainer'));
   t := 'accepted';
  exception when others then t := 'refused: ' || sqlerrm; end;
- perform pg_temp.chk('course-trainers-only', 'a Trainer added as Active without courses is refused', t like 'refused: Pick the courses this trainer teaches%', t);
+ perform pg_temp.chk('course-trainers-only', 'TRAINER-NO-COURSE-NEEDED: a Trainer added as Active without courses is saved', t = 'accepted', t);
  begin
   v_id := public.hr_admin_emp_save(null, jsonb_build_object('firstName', 'ZZ', 'lastName', 'CTO New', 'email', 'zz.cto.new@example.test', 'phone', '', 'roleType', 'trainer', 'courseIds', jsonb_build_array(v_c)));
   t := 'accepted';
  exception when others then t := 'refused: ' || sqlerrm; end;
  perform pg_temp.chk('course-trainers-only', 'with a course it is saved and linked', t = 'accepted'
   and exists (select 1 from public.course_trainers where staff_id = v_id and course_id = v_c and status = 'confirmed'), t);
- perform pg_temp.chk('course-trainers-only', 'activation and reactivation check the courses',
-  position('COURSE-TRAINERS-ONLY' in pg_get_functiondef('public.hr_admin_staff_activate_account(uuid,text,date,uuid,boolean)'::regprocedure)) > 0
-  and position('COURSE-TRAINERS-ONLY' in pg_get_functiondef('public.hr_admin_staff_activate(uuid,text)'::regprocedure)) > 0);
+ perform pg_temp.chk('course-trainers-only', 'TRAINER-NO-COURSE-NEEDED: activation and reactivation no longer refuse a trainer without courses',
+  position('This trainer has no courses yet' in pg_get_functiondef('public.hr_admin_staff_activate_account(uuid,text,date,uuid,boolean)'::regprocedure)) = 0
+  and position('This trainer has no courses yet' in pg_get_functiondef('public.hr_admin_staff_activate(uuid,text)'::regprocedure)) = 0
+  and position('This trainer has no courses yet' in pg_get_functiondef('public.hr_admin_emp_save(uuid,jsonb)'::regprocedure)) = 0);
 exception when others then perform pg_temp.chk('course-trainers-only', 'scenario ran', false, sqlerrm);
 end $cto$;
 

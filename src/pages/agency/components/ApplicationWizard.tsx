@@ -1574,6 +1574,8 @@ export default function ApplicationWizard({ applicationId, agencyName, onFinish,
   const bulkBlocked = bulkBusy || bulkMissing.length > 0 || !hasPassport || !residencyDone;
   const bulkStarted = documents.length > 0 || pending.length > 0;
   // A student confirming what the agent sent gets the same choice when documents are still missing (STUDENT-INVITE-DOCUMENTS).
+  // BULK-SCAN-NO-CONTINUE (owner 2026-12-21): Next waits while the upload screen scans, uploads or reads files.
+  const [bulkHolding, setBulkHolding] = useState(false);
   const bulkView = ready && docMode === "bulk" && !submittedRef && !sentToStudent && step < DOC_STEPS;
   // BULK-NEXT-BY-HAND (owner 2026-12-18: "let user click on next"): the documents page no longer moves on by itself once the list is
   // complete; Next does.
@@ -1710,7 +1712,7 @@ export default function ApplicationWizard({ applicationId, agencyName, onFinish,
         <>
           {readSaveError ? <WizardNotice tone="error">{readSaveError}</WizardNotice> : null}
           {answerSaveError ? <WizardNotice tone="error">{answerSaveError}</WizardNotice> : null}
-          <BulkDocumentUpload steps={bulkSteps} onUpload={bulkPick} onRemove={handleRemoveDoc} locked={savingResidency} slow={slowDocs}
+          <BulkDocumentUpload steps={bulkSteps} onHolding={setBulkHolding} onUpload={bulkPick} onRemove={handleRemoveDoc} locked={savingResidency} slow={slowDocs}
             classify={(file, person) => classifyDocument(applicationId, file, person).then((found) => (
               // WIZARD-OPTIONAL-DOCS: the scanner names a health insurance certificate but has no step for it; it goes to the Health insurance step
               !found.step && found.type === "Health Insurance" && bulkSteps.some((entry) => entry.step.id === "health") ? { ...found, step: "health" } : found))}
@@ -1899,8 +1901,8 @@ export default function ApplicationWizard({ applicationId, agencyName, onFinish,
         // documents screen, greyed with what is still needed until every required document is in.
         // rule-policy: technical draft-wizard-only 2026-12-08 owner (DRAFT-WIZARD-ONLY): an application not submitted yet opens in the document wizard for every role; layout only, no configurable value.
         chooseView ? null : bulkView ? (
-          <button type="button" onClick={() => void continueFromBulk()} disabled={savingResidency || bulkBusy || bulkMissing.length > 0 || !hasPassport || !residencyDone}
-            title={bulkMissing.length ? `Still needed: ${bulkMissing.map((entry) => entry.step.short).join(", ")}` : !residencyDone && hasPassport ? "Answer the residency question first" : bulkBusy ? "Wait until the documents are read" : undefined}
+          <button type="button" onClick={() => void continueFromBulk()} disabled={savingResidency || bulkBusy || bulkHolding || bulkMissing.length > 0 || !hasPassport || !residencyDone}
+            title={bulkHolding ? "Wait until the files are scanned and read" : bulkMissing.length ? `Still needed: ${bulkMissing.map((entry) => entry.step.short).join(", ")}` : !residencyDone && hasPassport ? "Answer the residency question first" : bulkBusy ? "Wait until the documents are read" : undefined}
             className={primaryClass} data-testid="bulk-continue">
             {savingResidency ? <><i className="ri-loader-4-line animate-spin" aria-hidden="true" /> Saving&hellip;</> : <>Next <i className="ri-arrow-right-line" aria-hidden="true" /></>}
           </button>

@@ -51,7 +51,7 @@ interface Staged {
 }
 type Person = { firstName: string; lastName: string };
 
-export default function BulkDocumentUpload({ steps, onUpload, onRemove, residency, onOneByOne, locked, classify, person, slow, needed, tip }: {
+export default function BulkDocumentUpload({ steps, onUpload, onRemove, residency, onOneByOne, locked, classify, person, slow, needed, tip, onHolding }: {
   steps: BulkStep[];
   /** STAFF-BULK-SAME (owner 2026-12-09: "pick the same UI as the student"): the documents listed on the intro, when not the student's. */
   needed?: { id: string; title: string; what: string; icon: string; optional?: boolean }[];
@@ -71,6 +71,9 @@ export default function BulkDocumentUpload({ steps, onUpload, onRemove, residenc
   classify: (file: File, person?: Person) => Promise<{ step: string; type: string; nameMatch?: boolean | null }>;
   /** DOCUMENT-FINDER: the student's first and last name (entered by the agent / admin, or by the student at sign-up). */
   person?: Person;
+  /** BULK-SCAN-NO-CONTINUE (owner 2026-12-21: "don't allow continue while scanning is going on"): true while files are scanned,
+   *  uploaded or read, so the wizard holds its Continue / Next button. */
+  onHolding?: (holding: boolean) => void;
 }) {
   const [staged, setStaged] = useState<Staged[]>([]);
   // BULK-SCAN-HOLD: the chosen files by name, so a document being read keeps its page picture on its card.
@@ -144,6 +147,8 @@ export default function BulkDocumentUpload({ steps, onUpload, onRemove, residenc
   // ...and read: the screen holds until every uploaded document is read (or the reader is slow over it).
   const readingDocs = steps.flatMap((s) => s.docs.filter((d) => (d.extraction === "queued" || d.extraction === "processing") && !slow?.has(d.id)));
   const holding = scanning || uploading.length > 0 || readingDocs.length > 0;
+  useEffect(() => { onHolding?.(holding); }, [holding, onHolding]);
+  useEffect(() => () => onHolding?.(false), [onHolding]);
   // rule-policy: technical bulk-zip 2026-12-18 owner (BULK-ZIP): dropped files, ZIPs included, go through the same scan; no configurable value.
   const drop = (event: DragEvent) => { event.preventDefault(); setDragging(false); void stage(event.dataTransfer.files); };
   const titleOf = (id: string) => steps.find((s) => s.step.id === id)?.step.title ?? id;

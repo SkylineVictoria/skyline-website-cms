@@ -241,15 +241,11 @@ function Wizard({ view, token, onChange, onError }: Props) {
   const [pending, setPending] = useState<PendingUpload[]>([]);
   const [bulkProblem, setBulkProblem] = useState<Record<string, string>>({});
   const uploadingAll = pending.some((p) => !p.error);
-  // A reading that takes over two minutes (the page stops checking then) no longer holds Continue: the details can be typed.
-  const [readingStalled, setReadingStalled] = useState(false);
-  const anyReading = view.documents.some((d) => isBeingRead(d));
-  useEffect(() => {
-    setReadingStalled(false);
-    if (!anyReading) return;
-    const t = window.setTimeout(() => setReadingStalled(true), 120000);
-    return () => window.clearTimeout(t);
-  }, [anyReading]);
+  // BULK-SCAN-NO-CONTINUE (owner 2026-12-21: "don't allow continue while scanning is going on"): Continue waits for every reading;
+  // only a document whose reading calls all failed (three tries) lets the person go on and type the details.
+  const [gaveUp, setGaveUp] = useState<ReadonlySet<string>>(() => new Set());
+  const beingRead = view.documents.filter((d) => isBeingRead(d));
+  const readingStalled = beingRead.length > 0 && beingRead.every((d) => gaveUp.has(d.id));
   const [details, setDetails] = useState<StaffDetails>(() => detailsOf(view.profile as unknown as Record<string, unknown>));
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [save, setSave] = useState<SaveState>("idle");
@@ -263,6 +259,8 @@ function Wizard({ view, token, onChange, onError }: Props) {
   const [expiryError, setExpiryError] = useState<Record<string, string>>({});
   const [notice, setNotice] = useState("");
   const [changingAddress, setChangingAddress] = useState(false);
+  // BULK-SCAN-NO-CONTINUE (owner 2026-12-21): Continue waits while the upload screen scans, uploads or reads files.
+  const [bulkHolding, setBulkHolding] = useState(false);
   // OFFER-SIGN-LAST: with an offer waiting (Offer sent), the last screen signs the offer and submits the documents together.
   const signsOffer = view.status === "offer_sent";
   const [signName, setSignName] = useState("");
@@ -303,17 +301,23 @@ function Wizard({ view, token, onChange, onError }: Props) {
   // for its training codes in its own call (three at a time), which waits for the result; one left "processing" by an earlier page is
   // asked again once. The codes then link the courses and are kept for courses added later.
   // rule-policy: technical staff-codes-own-request 2026-12-21 owner: which documents the page asks to read, and how many at once; no configurable value.
-  const asked = useRef<Set<string>>(new Set());
+  const asked = useRef<Map<string, number>>(new Map());
+  const inFlight = useRef<Set<string>>(new Set());
   const reading = useRef(0);
   const [readTick, setReadTick] = useState(0);
   useEffect(() => {
-    // rule-policy: technical staff-codes-own-request 2026-12-21 owner: academic records waiting or stuck are asked once; no configurable value.
-    const waiting = documents.filter((d) => d.category === "Academic" && (d.extractionStatus === "pending" || d.extractionStatus === "processing") && !asked.current.has(d.id));
+    // STAFF-READ-IN-REQUEST (owner 2026-12-21): every document waiting to be read, not only academic records; a call that fails
+    // (network, timeout) is asked again, at most three times in all.
+    // rule-policy: technical staff-read-in-request 2026-12-21 owner: documents waiting or stuck are asked, at most three tries; no configurable value.
+    const waiting = documents.filter((d) => (d.extractionStatus === "pending" || d.extractionStatus === "processing") && (asked.current.get(d.id) ?? 0) < 3 && !inFlight.current.has(d.id));
     for (const d of waiting) {
       if (reading.current >= 3) break;
-      asked.current.add(d.id);
+      asked.current.set(d.id, (asked.current.get(d.id) ?? 0) + 1);
+      inFlight.current.add(d.id);
       reading.current += 1;
-      void onboarding.extract(token, d.id).then(onChange, () => undefined).finally(() => { reading.current -= 1; setReadTick((n) => n + 1); });
+      void onboarding.extract(token, d.id).then((v) => { asked.current.set(d.id, 3); onChange(v); },
+        () => { if ((asked.current.get(d.id) ?? 0) >= 3) setGaveUp((prev) => new Set(prev).add(d.id)); })
+        .finally(() => { reading.current -= 1; inFlight.current.delete(d.id); setReadTick((n) => n + 1); });
     }
   }, [documents, token, onChange, readTick]);
 
@@ -529,7 +533,7 @@ function Wizard({ view, token, onChange, onError }: Props) {
   // every document on one screen; Continue waits while a file uploads or is being read, then needs the citizen answer and the required files.
   // rule-policy: technical upload-all 2026-12-09 owner (UPLOAD-ALL): Continue waits for uploads and readings; the required list mirrors hr.staff_required_categories. No configurable value.
   const readingNow = documents.some((d) => isBeingRead(d));
-  const docsBusy = onDocs && (uploadingDocs || uploadingAll || (readingNow && !readingStalled));
+  const docsBusy = onDocs && (uploadingDocs || uploadingAll || bulkHolding || (readingNow && !readingStalled));
   // UPLOAD-ALL-ONLY (owner 2026-12-09: "no need [for the citizen question or the one-by-one slots], only Upload all"): whether they are
   // an Australian citizen comes from the passport (nationality, citizenship or issuing country), or "no" once a visa is uploaded; the
   // question shows only when the passport was read and says neither.
@@ -617,8 +621,8 @@ function Wizard({ view, token, onChange, onError }: Props) {
       return (
         <div className="space-y-6">
           {/* // rule-policy: technical staff-bulk-same 2026-12-09 owner (STAFF-BULK-SAME): a note when reading takes long; no configurable value. */}
-          {readingNow && readingStalled ? <p className="rounded-md border border-amber-200 bg-amber-50 px-3 py-2 text-xs text-amber-900" role="status">Reading is taking longer than usual. You can continue and type your details yourself.</p> : null}
-          <BulkDocumentUpload steps={bulkSteps} needed={bulkNeeded} tip={<><strong>Trainers: upload everything together.</strong> Your USI transcript (usi.gov.au › Transcript › download PDF), the certificate and record of results of every qualification you hold (anything before 2015 or from overseas is not on the transcript), and your TAE. Your courses are linked automatically from them.</>} onUpload={bulkUpload} onRemove={(doc) => linkAdapter(token, onChange).remove(doc as WizardDocument)}
+          {readingNow && readingStalled ? <p className="rounded-md border border-amber-200 bg-amber-50 px-3 py-2 text-xs text-amber-900" role="status">We could not finish reading your documents. You can continue and type your details yourself.</p> : null}
+          <BulkDocumentUpload steps={bulkSteps} needed={bulkNeeded} onHolding={setBulkHolding} tip={<><strong>Trainers: upload everything together.</strong> Your USI transcript (usi.gov.au › Transcript › download PDF), the certificate and record of results of every qualification you hold (anything before 2015 or from overseas is not on the transcript), and your TAE. Your courses are linked automatically from them.</>} onUpload={bulkUpload} onRemove={(doc) => linkAdapter(token, onChange).remove(doc as WizardDocument)}
             classify={async (file) => {
               // STAFF-BULK-SCAN (owner 2026-12-09: "let it get scanned like the student's"): the same scanner as the student's bulk upload;
               // a void cheque (not a type the scanner knows) by its file name.

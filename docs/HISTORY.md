@@ -5,6 +5,11 @@ task, under the date it carries (an entry without its own date sits under the da
 repeats of the same entry were kept once. New entries go at the top, under today's date. CLAUDE.md never carries release notes.
 
 
+## 2026-12-21 MASTER-RELAY-AUR30620 (data only)
+- Owner: "apply moves". master_relay_apply ran on hosted for AUR30620 (the "Save these dates" action): 425 master unit dates re-laid by hours (213 CoE, 212 VoE), e.g. AURTTF101 CoE cycle 1 now 30 Aug - 12 Sep 2027 (40 h = two weeks). The master warning is cleared (0 moves waiting). No code or migration.
+- mihiramin@yahoo.com: the deleted record's sign-in stays on student 2160cb17 (SK00000308, email "mihiramin1@yahoo.com1", Cancelled); owner to choose: correct that email or delete the sign-in.
+- rules-register: none (data only)
+
 ## 2026-12-21 ENROLMENT-SWITCH-HIDDEN
 - Owner (screenshot, course header crossed out): "remove it and push to main". The course header no longer shows the Enrolments CoE / VoE Open / Paused switches (CourseEnrolmentControl); the status line, setup notes and pause banners with "Open enrolments" stay. A course is still paused from the course setup's last screen.
 - rules-register: none (display only)

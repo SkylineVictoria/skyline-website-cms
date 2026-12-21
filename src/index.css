@@ -544,6 +544,9 @@
   .data-table > :is(tbody, tfoot) > tr > :is(th, td) { display: block; width: auto; padding: .5rem; text-align: left; }
   .data-table :is(th, td)[data-label]::before { content: attr(data-label); display: block; margin-bottom: .25rem; font-size: .625rem; font-weight: 600; text-transform: uppercase; color: oklch(var(--foreground-500)); }
   .data-table .data-table-message { grid-column: 1 / -1; }
+  /* PORTAL-DECLUTTER (owner 2026-12-21): a cell that needs no label (the name, the actions) sets data-label="" and shows none. */
+  .data-table :is(th, td)[data-label=""]::before { display: none; }
+  .data-table :is(th, td)[data-label=""][data-actions] { grid-column: 1 / -1; }
 }
 @container (max-width: 359px) {
   .data-table > :is(tbody, tfoot) > tr { grid-template-columns: minmax(0, 1fr); }

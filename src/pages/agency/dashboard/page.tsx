@@ -95,11 +95,10 @@ export default function PortalDashboardPage() {
   if (isStudent) return <Navigate to="/agency/applications" replace />;
   return (
     <div>
-      <header className="flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">
+      <header className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
         <div>
-          <p className="font-label text-xs font-semibold uppercase tracking-wide text-primary-600">Dashboard</p>
-          <h1 className="mt-1 font-heading text-2xl font-bold text-foreground-950 md:text-3xl">Welcome, {firstName}</h1>
-          <p className="mt-2 max-w-2xl text-sm leading-relaxed text-foreground-600">
+          <h1 className="font-heading text-xl font-bold tracking-tight text-foreground-950 md:text-2xl">Welcome, {firstName}</h1>
+          <p className="mt-1 max-w-2xl text-sm text-foreground-500">
             {isSlit
               ? "Totals across every registered agency, with agency-wise and agent-wise breakdowns."
               : isAgent
@@ -122,11 +121,6 @@ export default function PortalDashboardPage() {
       {/* The agency's agent agreement (sent as the onboarding documents): its term and the signed copies, for the agency's own members. */}
       {isAgent && agency?.id ? <AgencyAgreementCard agencyId={agency.id} className="mt-4" /> : null}
 
-      <div className="mt-3 inline-flex items-center gap-2 rounded-full border border-background-200 bg-background-50 px-3 py-1 text-xs font-medium text-foreground-600">
-        <i className="ri-shield-user-line text-primary-500" aria-hidden="true" />
-        Signed in as {role ? ROLE_LABELS[role] : ""}
-        {!isSlit && agency?.name ? <span className="text-foreground-400">&middot; {agency.name}</span> : null}
-      </div>
 
       {error ? (
         <div className="mt-6">
@@ -138,19 +132,35 @@ export default function PortalDashboardPage() {
         </div>
       ) : (
         <>
-          <section className="mt-6 grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-6">
+          {/* // rule-policy: technical portal-declutter 2026-12-21 owner (PORTAL-DECLUTTER): layout and wording only; no configurable value. */}
+          {/* PORTAL-DECLUTTER (owner 2026-12-21): one compact strip of totals; the other statuses only when they have applications. */}
+          <section className="mt-6 grid grid-cols-2 overflow-hidden rounded-card border border-background-200 bg-background-50 sm:grid-cols-3 xl:grid-cols-6">
             {CARDS.map((card) => (
-              <div key={card.key} className="rounded-card border border-background-200 bg-background-50 p-5">
-                <span className={`flex h-10 w-10 items-center justify-center rounded-md text-lg ${card.tone}`}>
+              <div key={card.key} className="flex items-center gap-3 border-b border-r border-background-200 px-4 py-4 last:border-r-0">
+                <span className={`flex h-9 w-9 shrink-0 items-center justify-center rounded-lg text-base ${card.tone}`}>
                   <i className={card.icon} aria-hidden="true" />
                 </span>
-                <p className="mt-4 font-heading text-2xl font-bold text-foreground-950">{stats[card.key]}</p>
-                <p className="mt-0.5 text-sm text-foreground-600">{card.status ? statusInfo(workflow, card.status).label : card.label}</p>
+                <div className="min-w-0">
+                  <p className="font-heading text-xl font-bold leading-tight text-foreground-950">{stats[card.key]}</p>
+                  {/* // rule-policy: technical portal-declutter 2026-12-21 owner (PORTAL-DECLUTTER): layout and wording only; no configurable value. */}
+                  <p className="truncate text-xs text-foreground-600">{card.status ? statusInfo(workflow, card.status).label : card.label}</p>
+                </div>
               </div>
             ))}
           </section>
 
-          <div className="mt-4 flex flex-wrap gap-3" aria-label="All application statuses">{currentStatuses(workflow).map((status) => <span className="rounded border bg-background-50 px-3 py-2 text-sm" key={status.value}>{status.label}: {stats.statuses?.[status.value] ?? 0}</span>)}</div>
+          {(() => {
+            const shown = new Set(CARDS.map((card) => card.status).filter(Boolean) as string[]);
+            // rule-policy: technical portal-declutter 2026-12-21 owner (PORTAL-DECLUTTER): layout and wording only; no configurable value.
+            const others = currentStatuses(workflow).filter((status) => !shown.has(status.value) && status.value !== "draft" && (stats.statuses?.[status.value] ?? 0) > 0);
+            // rule-policy: technical portal-declutter 2026-12-21 owner (PORTAL-DECLUTTER): layout and wording only; no configurable value.
+            return others.length ? (
+              <p className="mt-3 flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-foreground-600" aria-label="Other application statuses">
+                {/* // rule-policy: technical portal-declutter 2026-12-21 owner (PORTAL-DECLUTTER): layout and wording only; no configurable value. */}
+                {others.map((status) => <span key={status.value}><b className="font-semibold text-foreground-900">{stats.statuses?.[status.value] ?? 0}</b> {status.label}</span>)}
+              </p>
+            ) : null;
+          })()}
           <div className="mt-6 grid grid-cols-1 gap-5 xl:grid-cols-[1fr_360px]">
             <section className="rounded-card border border-background-200 bg-background-50 p-5">
               <div className="flex items-center justify-between gap-3">
@@ -168,7 +178,7 @@ export default function PortalDashboardPage() {
                 <ApplicationsTable
                   rows={rows}
                   compact
-                  showFilters
+                  showFilters={false}
                   showPagination={false}
                   pageSize={6}
                   agencies={isSlit ? agencies : undefined}
@@ -220,8 +230,9 @@ export default function PortalDashboardPage() {
                       <div className="min-w-0 flex-1">
                         <p className="truncate text-sm font-medium text-foreground-900">{bucket.name}</p>
                         <p className="text-xs text-foreground-500">
-                          {bucket.total} total &middot; {bucket.drafts} draft &middot; {bucket.submitted} submitted &middot; {bucket.offerAccepted} offer accepted
-                          {bucket.actionRequired ? ` \u00b7 ${bucket.actionRequired} action` : ""}
+                          {[bucket.drafts ? `${bucket.drafts} draft${bucket.drafts === 1 ? "" : "s"}` : "", bucket.submitted ? `${bucket.submitted} submitted` : "",
+                            // rule-policy: technical portal-declutter 2026-12-21 owner (PORTAL-DECLUTTER): layout and wording only; no configurable value.
+                            bucket.offerAccepted ? `${bucket.offerAccepted} offer accepted` : "", bucket.actionRequired ? `${bucket.actionRequired} need action` : ""].filter(Boolean).join(" \u00b7 ") || "No open applications"}
                         </p>
                       </div>
                       <span className="shrink-0 rounded-full bg-primary-100 px-2.5 py-1 text-xs font-semibold text-primary-700">

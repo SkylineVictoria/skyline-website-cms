@@ -67,14 +67,13 @@ export function PageHeading({
   action?: ReactNode;
 }) {
   return (
-    <header className="flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">
-      <div>
-        {eyebrow ? (
-          <p className="font-label text-xs font-semibold uppercase tracking-wide text-primary-600">{eyebrow}</p>
-        ) : null}
-        <h1 className="mt-1 font-heading text-2xl font-bold text-foreground-950 md:text-3xl">{title}</h1>
+    // PORTAL-DECLUTTER (owner 2026-12-21): a calmer header; the eyebrow repeats the menu, so it is kept for screen readers only.
+    <header className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+      <div className="min-w-0">
+        {eyebrow ? <p className="sr-only">{eyebrow}</p> : null}
+        <h1 className="font-heading text-xl font-bold tracking-tight text-foreground-950 md:text-2xl">{title}</h1>
         {/* on a phone the title is enough: the description shows from tablet width up */}
-        {description ? <p className="mt-2 hidden max-w-2xl text-sm leading-relaxed text-foreground-600 sm:block">{description}</p> : null}
+        {description ? <p className="mt-1 hidden max-w-2xl text-sm text-foreground-500 sm:block">{description}</p> : null}
       </div>
       {action ? <div className="shrink-0">{action}</div> : null}
     </header>

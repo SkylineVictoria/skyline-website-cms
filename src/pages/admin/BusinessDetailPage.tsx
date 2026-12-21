@@ -172,7 +172,8 @@ export default function BusinessDetailPage() {
       ) : null}
 
       <dl className="mb-6 grid grid-cols-2 gap-px overflow-hidden rounded-lg border border-background-200 bg-background-200 lg:grid-cols-3">
-        <Summary label="Consultants" value={people} note={`${c.admins} agency admin agent${c.admins === 1 ? "" : "s"}, ${c.agents} other agent${c.agents === 1 ? "" : "s"}${c.inactiveAgents ? `, ${c.inactiveAgents} inactive` : ""}`}
+        {/* // rule-policy: technical portal-declutter 2026-12-21 owner (PORTAL-DECLUTTER): layout and wording only; no configurable value. */}
+        <Summary label="Consultants" value={people} note={`${c.admins} Global Admin${c.admins === 1 ? "" : "s"}, ${c.agents} consultant${c.agents === 1 ? "" : "s"}${c.inactiveAgents ? `, ${c.inactiveAgents} inactive` : ""}`}
           warnText={c.admins === 0 ? onboardingWords : undefined}
           onClick={() => setParams({ tab: "agents" })} />
         <Summary label="Students" value={c.students} onClick={() => setParams({ tab: "students" })} />
@@ -180,7 +181,8 @@ export default function BusinessDetailPage() {
           <dt className="text-xs text-foreground-500">Applications</dt>
           <dd className="mt-1">
             <button type="button" onClick={() => setParams({ tab: "applications" })} className="font-heading text-xl font-bold tabular-nums text-foreground-950 hover:text-primary-700">{c.applications}</button>
-            <div className="mt-1.5"><ApplicationStatusPills counts={business.statusCounts} hrefFor={(s) => `/admin/agencies/${business.id}?tab=applications&status=${s}`} /></div>
+            {/* // rule-policy: technical portal-declutter 2026-12-21 owner (PORTAL-DECLUTTER): layout and wording only; no configurable value. */}
+            <div className="mt-1.5"><ApplicationStatusPills counts={business.statusCounts} limit={4} hrefFor={(s) => `/admin/agencies/${business.id}?tab=applications&status=${s}`} /></div>
           </dd>
         </div>
       </dl>

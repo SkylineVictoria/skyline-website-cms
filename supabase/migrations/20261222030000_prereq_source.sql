@@ -41,6 +41,7 @@ drop policy if exists course_prereq_source_read on public.course_prereq_source;
 create policy course_prereq_source_read on public.course_prereq_source for select to authenticated using (coalesce(public.cms_is_staff(), false));
 revoke insert, update, delete on public.course_prereq_source from anon, authenticated;
 comment on table public.course_prereq_source is 'PREREQ-SOURCE: per course, the PreReq VoE students take (CoE PreReq or VoE PreReq), with who / when / reason. Not AVETMISS.';
+-- rule-policy: technical prereq-source 2026-12-21 owner (PREREQ-SOURCE): Switch view write log on the new table; no configurable value.
 do $$ begin perform public.admin_view_attach('public.course_prereq_source'::regclass); end $$;
 
 create or replace function public.course_prereq_voe_source(p_course text) returns text
@@ -288,15 +289,13 @@ declare d text;
 begin
  -- the batch place check: a PreReq batch is compared with the PreReq side of the student's side
  d := pg_get_functiondef('public.batch_students_master_calendar()'::regprocedure);
- d := pg_temp.ps_patch(d, ' v_mc := public.enrolment_side(new.enrolment_id);
  -- rule-policy: technical prereq-source 2026-12-21 owner (PREREQ-SOURCE): no configurable value.
-', ' v_mc := public.enrolment_side(new.enrolment_id);
+ d := pg_temp.ps_patch(d, ' v_mc := public.enrolment_side(new.enrolment_id);', ' v_mc := public.enrolment_side(new.enrolment_id);
  -- PREREQ-SOURCE (owner 2026-12-21): a VoE student''s PreReq batch is on the side the course chose for VoE students
  -- rule-policy: technical prereq-source 2026-12-21 owner (PREREQ-SOURCE): no configurable value.
  if v_mc = ''voe'' and exists (select 1 from public.intake_batches x where x.id = new.batch_id and x.cohort_type = ''prerequisite'') then
   v_mc := public.prereq_side_for((select s.course_id from public.prereq_batch_side(new.batch_id) s), ''voe'');
- end if;
-', 'side check');
+ end if;', 'side check');
  execute d;
 
  -- the placement plan: the PreReq batch on the PreReq side of the student's side

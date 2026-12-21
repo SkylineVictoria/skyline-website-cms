@@ -1,5 +1,6 @@
 // =====================================================================
-// address-search — Australian address suggestions for the portal forms (Geoscape Verify Autocomplete).
+// address-search — Australian address suggestions for the portal forms (Geoscape Verify Autocomplete); with a country other than
+// Australia, addresses in that country from Google Maps (HOME-ADDRESS-SEARCH, 2026-12-21).
 // The provider key is the function secret EF_ADDRESS_SEARCH_GEOSCAPE_KEY and never reaches the browser.
 // Agents and administrators only (verified JWT, then the database's own view of the caller). Queries and results are never
 // logged or stored. A provider fault or exhausted quota answers "unavailable"; the form then falls back to plain typing.
@@ -7,6 +8,7 @@
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
 import { backendConfiguration } from "../_shared/config.ts";
 import { MIN_QUERY, searchAddresses, takeSlot } from "../_shared/validation/address.ts";
+import { searchAddressesAbroad } from "../_shared/google-places.ts";
 
 const corsHeaders = {
   "Access-Control-Allow-Origin": "*",
@@ -44,9 +46,23 @@ Deno.serve(async (req) => {
 
   if (!takeSlot(hits, callerData.user.id, Date.now(), RATE_LIMIT, RATE_WINDOW_MS)) return json({ ok: false, error: "Too many address searches. Please wait a moment." }, 429);
 
-  const body = (await req.json().catch(() => ({}))) as { q?: unknown };
+  const body = (await req.json().catch(() => ({}))) as { q?: unknown; country?: unknown };
   const q = typeof body.q === "string" ? body.q.trim() : "";
   if (q.length < MIN_QUERY) return json({ ok: true, suggestions: [] });
+
+  // HOME-ADDRESS-SEARCH (owner 2026-12-21): an address in another country (the student's home country) is searched on Google Maps with the
+  // key saved in Integrations > Connections (Vault; the secret EF_GOOGLE_MAPS_KEY only as the fallback). Australian addresses stay on Geoscape.
+  const country = typeof body.country === "string" ? body.country.trim() : "";
+  if (country && !/^(australia|au|aus)$/i.test(country)) {
+    let key = "";
+    try { const { data } = await admin.rpc("integration_google_maps_key", {}); if (typeof data === "string") key = data.trim(); } catch { key = ""; }
+    const abroad = await searchAddressesAbroad(q, country, key || Deno.env.get("EF_GOOGLE_MAPS_KEY") || "");
+    if (!abroad.ok) {
+      console.warn(`address-search abroad unavailable: ${abroad.reason}`);
+      return json({ ok: false, unavailable: true }, 503);
+    }
+    return json({ ok: true, suggestions: abroad.suggestions });
+  }
 
   const result = await searchAddresses(q, PROVIDER_KEY);
   if (result.kind === "unavailable") {

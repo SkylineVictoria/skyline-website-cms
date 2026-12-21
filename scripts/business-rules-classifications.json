@@ -14311,5 +14311,15 @@
       "03c88a3e7d5a5de9d85f12da98917d7cb4488ab58cdcf34191c325088e1a66bd",
       "a7a0ddae03eb4d2a22c390b496b9c2f8b86dd24cb37ce3440a7c14b3c814955a"
     ]
+  },
+  {
+    "type": "technical",
+    "id": "batch-past-start",
+    "reason": "BATCH-PAST-START (owner 2026-12-21): lines kept as they were in regular_batch_create and group_batch_ensure (trainer and room of the picked week, the PreReq batch week); no rule changed",
+    "fingerprints": [
+      "743e8423c5f5660945b72512018570cba117b28ac1c2bec9e33587ece84cd971",
+      "9f025fd0f3a1d7ad3e17ee9bdefa416a749b13d5995bbc27d663e2a0c7b328f4",
+      "b6aee7c1ebf9e12f1ad6752cfa3cc60515c5c762b15458738ee7a0f0e2f9637d"
+    ]
   }
 ]

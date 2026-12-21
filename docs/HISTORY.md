@@ -5,6 +5,18 @@ task, under the date it carries (an entry without its own date sits under the da
 repeats of the same entry were kept once. New entries go at the top, under today's date. CLAUDE.md never carries release notes.
 
 
+## 2026-12-21 BATCH-PAST-START
+- Owner: "currently create new batch is not allowing me to get created in past allow it plz and push to main".
+- Migration 20261221120000_batch_past_start (applied on hosted with its history row after a rolled-back probe: before = "a unit start, not in the past" refused 2 Nov 2026; after = the first Regular batch made from 2 Nov 2026, running, 63 units, its classes before today kept; a date that is not a master unit start still refused): regular_batch_create takes any master unit start for an intake side's first Regular batch; group_batch_ensure keeps a hand-made first batch's picked start (a batch made with a student's placement still starts today at the earliest); new batch_master_starts(p_group) lists every master unit start of the side (Admin / RTO Manager).
+- Create batch (Regular, first batch of the side): "Start on an earlier unit start" lists the past master unit starts, newest first; the next unit start stays the default.
+- Not done (owner to decide): a second Regular batch on an earlier cycle beside an existing one (one main Regular batch per intake: intake_batches_group_type; a next batch runs beside the first from tomorrow). The CoE side's R1 (15 Feb 2027, with students) is untouched.
+- rules-register: none (a date limit lifted for hand-made first batches; no rule changed).
+
+## 2026-12-21 HOME-ADDRESS-SEARCH
+- Owner: "home country cant we call google api for address and home country we already have from passport so its easy to get address".
+- address-search (Edge Function): with a country other than Australia, addresses in that country from Google Maps Text Search (key from Integrations > Connections through integration_google_maps_key, EF_GOOGLE_MAPS_KEY as the fallback); results of another country left out; postcode kept whole (_shared/google-places.ts searchAddressesAbroad / abroadAddress). Australian addresses stay on Geoscape. Test in test:staff-registration.
+- Wizard, Address screen: the home country is filled from the passport's citizenship (not Australian, not already given; an overseas licence still fills the address); "Search the address in <country>" picks an address and fills street, area, city, state, postcode and country.
+- rules-register: none (an address search and a prefilled country; no rule changed).
 ## 2026-12-21 INDUCTION-SESSIONS-PAGE (Inductions list read a page at a time)
 - Owner: "Do we have pagination for the sessions because showing too much records will cause a lot of load" / "Go ahead". Before: the page read the newest 100 sessions in one call and searched them in the browser, so older sessions fell off the list and could not be found.
 - Migration 20261221110000_induction_sessions_page.sql: induction_sessions_page(scope, search, from, to, after, limit): Today and later in full (earliest first, at most 200), Past newest first 25 at a time (keyset on start time + id) with the number that match; search (name, the automatic name, who created it, DD/MM/YYYY) and the date range run in the database; counts only for the rows returned. Index induction_sessions(starts_at desc, id desc). induction_overview (Students › Induction) now sends the running / scheduled sessions plus the 10 latest past ones (was 100) and no counts; that screen links to Inductions for the rest.

@@ -1249,6 +1249,24 @@ test("Google Maps manual search (2026-11-24): any text, up to five places, close
   assert.equal(sent.length, calls, "no key / under 3 letters: no call");
 });
 
+test("HOME-ADDRESS-SEARCH (2026-12-21): an address in the student's home country from Google Maps, that country only, postcode kept whole", async () => {
+  const places = await load.import<typeof import("../supabase/functions/_shared/google-places.ts")>("../supabase/functions/_shared/google-places.ts");
+  const sent: string[] = [];
+  const answer = (body: unknown, status = 200) => (async (_url: string, init: RequestInit) => { sent.push(JSON.parse(String(init.body)).textQuery); return Response.json(body, { status }); }) as unknown as typeof fetch;
+  const c = (longText: string, ...types: string[]) => ({ longText, shortText: longText, types });
+  const ahmedabad = { addressComponents: [c("202", "street_number"), c("CG Road", "route"), c("Navrangpura", "sublocality_level_1", "sublocality"), c("Ahmedabad", "locality"), c("Gujarat", "administrative_area_level_1"), c("380009", "postal_code"), c("India", "country")] };
+  const elsewhere = { addressComponents: [c("Ahmedabad Street", "route"), c("Dubai", "locality"), c("United Arab Emirates", "country")] };
+  const found = await places.searchAddressesAbroad("202 CG Road", "India - 1101", "k", answer({ places: [ahmedabad, elsewhere] }));
+  assert.equal(sent[0], "202 CG Road, India", "the country (without its code) narrows the search");
+  assert.ok(found.ok);
+  assert.deepEqual(found.ok && found.suggestions, [{ line: "202 CG Road", line2: "Navrangpura", suburb: "Ahmedabad", state: "Gujarat", postcode: "380009", country: "India" }], "another country's result is left out");
+  assert.deepEqual(await places.searchAddressesAbroad("202 CG Road", "India", "", answer({})), { ok: false, reason: "not_configured" });
+  assert.deepEqual(await places.searchAddressesAbroad("202 CG Road", "India", "k", answer({}, 500)), { ok: false, reason: "unavailable" });
+  const calls = sent.length;
+  assert.deepEqual(await places.searchAddressesAbroad("20", "India", "k", answer({})), { ok: true, suggestions: [] });
+  assert.equal(sent.length, calls, "under 3 letters: no call");
+});
+
 test("Google Maps autofill (2026-11-24): Places (New) Text Search with the field mask, address parts, best match by name and state, cache, missing key skipped, rule off, Add business returns the office and the F04 takes it", async () => {
   const places = await load.import<typeof import("../supabase/functions/_shared/google-places.ts")>("../supabase/functions/_shared/google-places.ts");
   const components = [

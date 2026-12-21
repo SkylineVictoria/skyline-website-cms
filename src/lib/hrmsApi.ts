@@ -252,35 +252,54 @@ export function downloadText(filename: string, text: string, type = "text/csv;ch
   window.setTimeout(() => URL.revokeObjectURL(url), 1000);
 }
 
-/* ------------------------------------------------------------------ trainer hours (TRAINER-HOURS) */
-// rule-policy: technical trainer-hours 2026-12-06 owner (TRAINER-HOURS): days worked from punches, hours from delivered classes; no configurable value.
-export interface TrainerHoursFlag { date: string; kind: "no_punch_out" | "class_no_punch" }
+/* ------------------------------------------------------------------ trainer hours (TRAINER-HOURS, TRAINER-BILLABLE-SPLIT) */
+// rule-policy: technical trainer-billable-split 2026-12-21 owner (TRAINER-BILLABLE-SPLIT): hours from delivered classes split by the trainer's billable hours, signed off weekly; no configurable value.
+export type TrainerWeekStatus = "open" | "ready" | "signed" | "adjustment";
+export interface TrainerSplitClass { id: string; ids: string[]; date: string; start: string; end: string; hours: number; billable: number; nonBillable: number;
+  unit: string | null; unitName: string | null; batchId: string | null; batch: string | null }
+export interface TrainerWeek {
+  monday: string; sunday: string; status: TrainerWeekStatus; delivered: number; pending: number;
+  live: { billable: number; nonBillable: number; total: number }; billable: number; nonBillable: number; total: number;
+  signoff: { by: string | null; at: string; note: string | null; billable: number; nonBillable: number; total: number } | null;
+  dismissed: { by: string | null; at: string; reason: string } | null;
+  adjustment: { billable: number; nonBillable: number; total: number;
+    classes: { id: string; change: "added" | "removed" | "changed"; before: TrainerSplitClass | null; after: TrainerSplitClass | null }[] } | null;
+  canSign: boolean;
+}
 export interface TrainerHoursRow {
-  profileId: string; name: string; daysWorked: number; punchedMinutes: number; classHours: number; classesDelivered: number; classesPending: number;
-  leaveDays: number; batches: { batchId: string | null; batch: string; hours: number; classes: number }[]; flags: TrainerHoursFlag[];
+  profileId: string; name: string; billable: number; nonBillable: number; classHours: number; classesDelivered: number; classesPending: number;
+  weeks: TrainerWeek[]; batches: { batchId: string | null; batch: string; hours: number; billable: number; nonBillable: number; classes: number }[];
 }
 export interface TrainerHoursDay {
-  date: string; leave: boolean;
-  shifts: { in: string; out: string | null; minutes: number; open: boolean }[];
-  // rule-policy: technical trainer-hours 2026-12-06 owner (TRAINER-HOURS): days worked from punches, hours from delivered classes; no configurable value.
-  classes: { id: string; start: string; end: string; hours: number; unit: string | null; batch: string | null; state: "delivered" | "upcoming" | "waiting" }[];
+  date: string;
+  // rule-policy: technical trainer-billable-split 2026-12-21 owner (TRAINER-BILLABLE-SPLIT): display of the trainer hours and sign-off; no configurable value.
+  classes: { id: string; start: string; end: string; hours: number; unit: string | null; batch: string | null; state: "delivered" | "upcoming" | "waiting";
+    billable: number | null; nonBillable: number | null; tag: "billable" | "non_billable" | "split" | "joined" | null }[];
 }
 export interface TrainerHoursDetail extends TrainerHoursRow {
-  from: string; to: string; timezone: string;
-  units: { batch: string; unit: string | null; unitName: string | null; delivered: number; hours: number; pending: number }[];
+  from: string; to: string; timezone: string; canSign: boolean;
+  units: { batch: string; unit: string | null; unitName: string | null; delivered: number; hours: number; billable: number; nonBillable: number; pending: number }[];
   days: TrainerHoursDay[];
 }
+export interface TrainerSignoffRow { profileId: string; trainer: string; week: string; billable: number; nonBillable: number; total: number; signedBy: string | null; signedAt: string; note: string | null }
 export const trainerHours = (from: string, to: string) =>
-  // rule-policy: technical trainer-hours 2026-12-06 owner (TRAINER-HOURS): days worked from punches, hours from delivered classes; no configurable value.
-  rpc<{ from: string; to: string; timezone: string; rows: TrainerHoursRow[] }>("hr_trainer_hours", { p_from: from, p_to: to }, "The trainer hours could not be loaded.");
+  // rule-policy: technical trainer-billable-split 2026-12-21 owner (TRAINER-BILLABLE-SPLIT): display of the trainer hours and sign-off; no configurable value.
+  rpc<{ from: string; to: string; timezone: string; canSign: boolean; rows: TrainerHoursRow[] }>("hr_trainer_hours", { p_from: from, p_to: to }, "The trainer hours could not be loaded.");
 export const trainerHoursDetail = (profileId: string, from: string, to: string) =>
-  // rule-policy: technical trainer-hours 2026-12-06 owner (TRAINER-HOURS): days worked from punches, hours from delivered classes; no configurable value.
   rpc<TrainerHoursDetail>("hr_trainer_hours_detail", { p_profile: profileId, p_from: from, p_to: to }, "The trainer's hours could not be loaded.");
-// rule-policy: technical trainer-hours 2026-12-06 owner (TRAINER-HOURS): days worked from punches, hours from delivered classes; no configurable value.
 export const myHours = (from: string, to: string) => rpc<TrainerHoursRow>("hr_my_hours", { p_from: from, p_to: to }, "Your hours could not be loaded.");
-export const addShift = (profileId: string, date: string, punchIn: string | null, punchOut: string, reason: string) =>
-  // rule-policy: technical trainer-hours 2026-12-06 owner (TRAINER-HOURS): days worked from punches, hours from delivered classes; no configurable value.
-  rpc<TrainerHoursDetail>("hr_admin_add_shift", { p_profile: profileId, p_date: date, p_in: punchIn, p_out: punchOut, p_reason: reason }, "The punch could not be added.");
+export const trainerWeekSignoff = (profileId: string, week: string, note: string | null) =>
+  rpc<TrainerWeek>("trainer_week_signoff", { p_profile: profileId, p_week: week, p_note: note }, "The week was not signed off.");
+export const trainerWeekSignoffMany = (items: { profileId: string; week: string }[], note: string | null) =>
+  // rule-policy: technical trainer-billable-split 2026-12-21 owner (TRAINER-BILLABLE-SPLIT): display of the trainer hours and sign-off; no configurable value.
+  rpc<{ signed: number; failed: { profileId: string; week: string; error: string }[] }>("trainer_week_signoff_many", { p_items: items, p_note: note }, "The weeks were not signed off.");
+export const trainerWeekSignoffUndo = (profileId: string, week: string, reason: string) =>
+  rpc<{ undone: boolean }>("trainer_week_signoff_undo", { p_profile: profileId, p_week: week, p_reason: reason }, "The sign-off was not undone.");
+export const trainerWeekAdjustmentDismiss = (profileId: string, week: string, reason: string) =>
+  rpc<{ dismissed: boolean }>("trainer_week_adjustment_dismiss", { p_profile: profileId, p_week: week, p_reason: reason }, "The adjustment was not dismissed.");
+export const trainerWeekSignoffsList = (from: string, to: string) =>
+  // rule-policy: technical trainer-billable-split 2026-12-21 owner (TRAINER-BILLABLE-SPLIT): display of the trainer hours and sign-off; no configurable value.
+  rpc<TrainerSignoffRow[]>("trainer_week_signoffs_list", { p_from: from, p_to: to }, "The signed-off weeks could not be loaded.");
 
 /* ------------------------------------------------------------------ Xero Payroll AU link (XERO-LINK) */
 export interface XeroLinkState {

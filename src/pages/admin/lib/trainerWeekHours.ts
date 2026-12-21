@@ -1,5 +1,6 @@
-// TRAINER-WEEK-HOURS (owner 2026-12-20): a trainer's Max hours a week = Billable + Non-billable, set by an Admin / RTO Manager; each batch
-// is marked billable or non-billable; a trainer is never booked over their Max in a week (the database refuses it).
+// TRAINER-WEEK-HOURS (owner 2026-12-20): a trainer's Max hours a week = Billable + Non-billable, set by an Admin / RTO Manager; a trainer is
+// never booked over their Max in a week (the database refuses it). TRAINER-BILLABLE-SPLIT (2026-12-21): each week the first hours up to the
+// trainer's billable hours are billable, the rest non-billable (a class crossing the line is split); no limits set = all billable.
 // rule-policy: technical trainer-week-hours 2026-12-20 owner (TRAINER-WEEK-HOURS): calls to the database functions; no configurable value.
 import { supabase } from "@/pages/admin/lib/supabase";
 
@@ -27,15 +28,4 @@ export async function setTrainerWeekLimits(profileId: string, max: number | null
   const { error } = await supabase.rpc("trainer_week_limits_set", { p_profile: profileId, p_max: max, p_billable: billable, p_non_billable: nonBillable });
   // rule-policy: technical trainer-week-hours 2026-12-20 owner (TRAINER-WEEK-HOURS): part of the rule recorded in fixedRules.ts; no configurable value.
   if (error) throw new Error(error.message || "The hours a week were not saved.");
-}
-
-export async function batchBillableGet(batchId: string): Promise<boolean> {
-  const { data, error } = await supabase.rpc("batch_billable_get", { p_batch: batchId });
-  if (error) throw new Error(error.message || "The batch's billing could not be read.");
-  return data !== false;
-}
-
-export async function batchBillableSet(batchId: string, billable: boolean) {
-  const { error } = await supabase.rpc("batch_billable_set", { p_batch: batchId, p_billable: billable });
-  if (error) throw new Error(error.message || "The batch's billing was not saved.");
 }

@@ -3642,7 +3642,7 @@ exception when others then perform pg_temp.chk('course-trainers-only', 'scenario
 end $cto$;
 
 -- TRAINER-WEEK-HOURS (owner 2026-12-20): a trainer's Max hours a week = Billable + Non-billable (Admin sets); never booked over Max in a week;
--- each batch is marked billable or non-billable and the booked hours are counted by it.
+-- TRAINER-BILLABLE-SPLIT (2026-12-21): billable is per trainer (running total a week), never per batch.
 do $twh$
 declare v_c text := 'zz-ce-twh-course'; v_u text := 'zz-ce-twh-unit'; v_tr uuid; v_staff uuid; v_b uuid; v_nb uuid; v_i uuid; v_s uuid; t text; r jsonb;
   v_mon date := date_trunc('week', public.course_intake_today())::date + 35;
@@ -3668,18 +3668,17 @@ begin
  perform public.trainer_week_limits_set(v_tr, 8, 6, 2);
  perform pg_temp.chk('trainer-week-hours', 'an admin sets max 8 = 6 billable + 2 non-billable',
   (select (max_hours, billable_hours, non_billable_hours) = (8::numeric, 6::numeric, 2::numeric) from hr.trainer_week_limits where profile_id = v_tr));
- -- non-billable batch
- r := public.batch_billable_set(v_nb, false);
- perform pg_temp.chk('trainer-week-hours', 'an admin marks a batch non-billable', (r->>'billable')::boolean = false and not (select billable from public.intake_batches where id = v_nb));
- perform pg_temp.chk('trainer-week-hours', 'a batch is billable unless marked', (select billable from public.intake_batches where id = v_b));
+ perform pg_temp.chk('trainer-week-hours', 'batches have no billable mark any more (TRAINER-BILLABLE-SPLIT)',
+  not exists (select 1 from information_schema.columns where table_schema = 'public' and table_name = 'intake_batches' and column_name = 'billable')
+  and to_regprocedure('public.batch_billable_set(uuid, boolean)') is null and to_regprocedure('public.batch_billable_get(uuid)') is null);
  -- bookings: 4 h billable + 2 h non-billable = 6 h, fine
  insert into public.class_sessions(session_date, start_time, end_time, session_type, unit_id, status, intake_id, batch_id, trainer_id, resources_manual)
   values (v_mon, '09:00', '13:00', 'theory', v_u, 'scheduled', v_i, v_b, v_tr, true);
  insert into public.class_sessions(session_date, start_time, end_time, session_type, unit_id, status, intake_id, batch_id, trainer_id, resources_manual)
   values (v_mon + 1, '09:00', '11:00', 'theory', v_u, 'scheduled', v_i, v_nb, v_tr, true) returning id into v_s;
  select x into r from jsonb_array_elements(public.trainer_week_hours(v_mon)->'rows') x where (x->>'id')::uuid = v_tr;
- perform pg_temp.chk('trainer-week-hours', 'booked hours are counted billable / non-billable by the batch',
-  (r->>'booked')::numeric = 6 and (r->>'bookedBillable')::numeric = 4 and (r->>'bookedNonBillable')::numeric = 2 and (r->>'max')::numeric = 8, r::text);
+ perform pg_temp.chk('trainer-week-hours', 'booked hours are split by the trainer''s billable hours (6 h within 6 billable)',
+  (r->>'booked')::numeric = 6 and (r->>'bookedBillable')::numeric = 6 and (r->>'bookedNonBillable')::numeric = 0 and (r->>'max')::numeric = 8, r::text);
  -- 3 more hours would make 9 > 8: refused
  begin
   insert into public.class_sessions(session_date, start_time, end_time, session_type, unit_id, status, intake_id, batch_id, trainer_id, resources_manual)
@@ -3707,9 +3706,117 @@ begin
  perform pg_temp.chk('trainer-week-hours', 'with no hours a week set, there is no weekly limit', t = 'accepted', t);
  perform pg_temp.chk('trainer-week-hours', 'the browser cannot write the limits table; anon cannot call the setters',
   not has_table_privilege('authenticated', 'hr.trainer_week_limits', 'insert')
-  and not has_function_privilege('anon', 'public.trainer_week_limits_set(uuid, numeric, numeric, numeric)', 'execute')
-  and not has_function_privilege('anon', 'public.batch_billable_set(uuid, boolean)', 'execute'));
+  and not has_function_privilege('anon', 'public.trainer_week_limits_set(uuid, numeric, numeric, numeric)', 'execute'));
 end $twh$;
+-- TRAINER-BILLABLE-SPLIT (owner 2026-12-21): billable per trainer by a weekly running total, a crossing class split, joined classes once,
+-- no limits = all billable; Hours delivered by week; weekly sign-off with snapshot, adjustment, re-sign, dismiss, undo, bulk, export.
+do $tbs$
+declare v_c text := 'zz-ce-tbs-course'; v_u text := 'zz-ce-tbs-unit'; v_tr uuid; v_t3 uuid; v_i uuid; v_b uuid; v_b2 uuid; v_mon_s uuid; v_thu uuid; v_tue uuid; v_ov uuid;
+  v_w date := date_trunc('week', public.course_intake_today())::date - 14; v_now date := date_trunc('week', public.course_intake_today())::date;
+  t text; r jsonb; w jsonb; d record;
+begin
+ perform set_config('request.jwt.claims', json_build_object('sub', 'ce000000-0000-0000-0000-0000000000e1', 'role', 'authenticated')::text, true);
+ perform set_config('axcelerate.importing', '', true);
+ insert into public.cms_courses(id, slug, delivery_mode_identifier, predominant_delivery_mode) values (v_c, v_c, 'YNN', 'I');
+ insert into public.cms_course_units(id, course_id, code, name, slit_hours, field_of_education_code, vet_flag) values (v_u, v_c, 'ZZTBS', 'TBS unit', 80, '080301', true);
+ insert into hr.staff_profiles(first_name, last_name, email, status) values ('ZZ', 'TBS Trainer', 'zz.tbs.tr@example.test', 'active') returning id into v_tr;
+ insert into hr.staff_profiles(first_name, last_name, email, status) values ('ZZ', 'TBS Nolimit', 'zz.tbs.nl@example.test', 'active') returning id into v_t3;
+ insert into hr.staff_roles(profile_id, role, granted_by) values (v_tr, 'trainer', 'ce000000-0000-0000-0000-0000000000e1'), (v_t3, 'trainer', 'ce000000-0000-0000-0000-0000000000e1');
+ insert into public.course_intakes(course_id, start_date, study_load) values (v_c, v_w, 'coe') returning id into v_i;
+ insert into public.intake_batches(intake_id, code, name, course_id, cohort_type, calendar, status, start_date)
+  values (v_i, 'ZZTBS1', 'ZZ TBS one', v_c, 'catch_up', 'coe', 'planned', v_w) returning id into v_b;
+ insert into public.intake_batches(intake_id, code, name, course_id, cohort_type, calendar, status, start_date)
+  values (v_i, 'ZZTBS2', 'ZZ TBS two', v_c, 'catch_up', 'coe', 'planned', v_w) returning id into v_b2;
+ insert into public.course_trainers(course_id, staff_id, status, source) values (v_c, v_tr, 'confirmed', 'manual'), (v_c, v_t3, 'confirmed', 'manual');
+ perform public.trainer_week_limits_set(v_tr, 30, 20, 10);
+ -- five 5 h classes Mon-Fri, two weeks ago (delivered)
+ for d in select g::int n from generate_series(0, 4) g loop
+  insert into public.class_sessions(session_date, start_time, end_time, session_type, unit_id, status, intake_id, batch_id, trainer_id, resources_manual)
+   values (v_w + d.n, '09:00', '14:00', 'theory', v_u, 'scheduled', v_i, v_b, v_tr, true) returning id into v_ov;
+  if d.n = 0 then v_mon_s := v_ov; elsif d.n = 1 then v_tue := v_ov; elsif d.n = 3 then v_thu := v_ov; end if;
+ end loop;
+ select jsonb_agg(to_jsonb(s) order by s.session_date) into r from public.trainer_week_split(v_tr, v_w, 'delivered') s;
+ perform pg_temp.chk('trainer-billable-split', '20 billable + 10 non-billable, five 5 h classes: 20 + 5, Friday non-billable',
+  (select sum((e->>'billable_hours')::numeric) = 20 and sum((e->>'non_billable_hours')::numeric) = 5 from jsonb_array_elements(r) e)
+  and (r->4->>'billable_hours')::numeric = 0 and (r->4->>'non_billable_hours')::numeric = 5 and (r->3->>'non_billable_hours')::numeric = 0, r::text);
+ perform pg_temp.chk('trainer-billable-split', 'planning (booked) uses the same split',
+  (select (sum(billable_hours), sum(non_billable_hours)) = (20::numeric, 5::numeric) from public.trainer_week_split(v_tr, v_w, 'booked')));
+ update public.class_sessions set end_time = '16:00' where id = v_thu;
+ select jsonb_agg(to_jsonb(s) order by s.session_date) into r from public.trainer_week_split(v_tr, v_w, 'delivered') s;
+ perform pg_temp.chk('trainer-billable-split', 'Thursday 7 h crosses the limit: Thu 5 + 2 split, Fri 0 + 5',
+  (r->3->>'billable_hours')::numeric = 5 and (r->3->>'non_billable_hours')::numeric = 2 and (r->4->>'billable_hours')::numeric = 0 and (r->4->>'non_billable_hours')::numeric = 5, r::text);
+ update public.class_sessions set end_time = '14:00' where id = v_thu;
+ -- a second batch joined to Monday's class (same trainer, same time): counted once
+ insert into public.class_sessions(session_date, start_time, end_time, session_type, unit_id, status, intake_id, batch_id, trainer_id, resources_manual, joined_session_id)
+  values (v_w, '09:00', '14:00', 'theory', v_u, 'scheduled', v_i, v_b2, v_tr, true, v_mon_s) returning id into v_ov;
+ perform pg_temp.chk('trainer-billable-split', 'two classes at the same time count once',
+  (select (count(*), sum(hours)) = (5::bigint, 25::numeric) from public.trainer_week_split(v_tr, v_w, 'delivered')));
+ r := public.hr_trainer_hours_detail(v_tr, v_w, v_w + 6);
+ perform pg_temp.chk('trainer-billable-split', 'Hours delivered tags each class (billable, non-billable, joined) and has no punches',
+  r ? 'days' and not (r ? 'daysWorked') and not (r ? 'flags')
+  and (select count(*) from jsonb_array_elements(r->'days') x, jsonb_array_elements(x->'classes') c where c->>'tag' = 'joined') = 1
+  and (select count(*) from jsonb_array_elements(r->'days') x, jsonb_array_elements(x->'classes') c where c->>'tag' = 'non_billable') = 1
+  and (r->>'billable')::numeric = 20 and (r->>'nonBillable')::numeric = 5, left(r::text, 600));
+ delete from public.class_sessions where id = v_ov;
+ -- sign-off rules
+ begin perform public.trainer_week_signoff(v_tr, v_now, null); t := 'accepted'; exception when others then t := 'refused: ' || sqlerrm; end;
+ perform pg_temp.chk('trainer-billable-split', 'a week that has not ended cannot be signed off', t like 'refused: The week of % has not ended yet%', t);
+ r := public.trainer_week_signoff(v_tr, v_w, 'checked');
+ perform pg_temp.chk('trainer-billable-split', 'an admin signs off the week: snapshot 20 + 5', r->>'status' = 'signed' and (r->'signoff'->>'billable')::numeric = 20
+  and (select (billable_hours, non_billable_hours, total_hours, jsonb_array_length(classes)) = (20::numeric, 5::numeric, 25::numeric, 5)
+         from hr.trainer_week_signoffs where profile_id = v_tr and week = v_w)
+  and exists (select 1 from public.lms_audit_log where action = 'trainer_week_signoff' and entity_id = v_tr::text), r::text);
+ -- Monday's class taken off: signed figures stay, adjustment shown
+ update public.class_sessions set needs_reschedule = true where id = v_mon_s;
+ select x into r from jsonb_array_elements(public.hr_trainer_hours(v_w, v_w + 6)->'rows') x where (x->>'profileId')::uuid = v_tr;
+ w := r->'weeks'->0;
+ perform pg_temp.chk('trainer-billable-split', 'a change after the sign-off keeps the signed figures and shows an adjustment (Fri +5 billable / -5 non-billable; Mon -5)',
+  w->>'status' = 'adjustment' and (w->>'billable')::numeric = 20 and (w->>'nonBillable')::numeric = 5
+  and (w->'adjustment'->>'billable')::numeric = 0 and (w->'adjustment'->>'nonBillable')::numeric = -5
+  and exists (select 1 from jsonb_array_elements(w->'adjustment'->'classes') c where c->>'change' = 'removed' and c->>'id' = v_mon_s::text)
+  and exists (select 1 from jsonb_array_elements(w->'adjustment'->'classes') c where c->>'change' = 'changed'
+               and (c->'after'->>'billable')::numeric - (c->'before'->>'billable')::numeric = 5 and (c->'after'->>'nonBillable')::numeric - (c->'before'->>'nonBillable')::numeric = -5)
+  and (w->>'canSign')::boolean, w::text);
+ begin perform public.trainer_week_signoff(v_tr, v_w, null); t := 'accepted'; exception when others then t := 'refused: ' || sqlerrm; end;
+ perform pg_temp.chk('trainer-billable-split', 'a week with a class waiting cannot be (re-)signed', t like 'refused: ZZ TBS Trainer has 1 class in the week of % not delivered yet%', t);
+ -- Monday's class rescheduled into the following week (classes are never cancelled): it leaves this week
+ update public.class_sessions set session_date = v_w + 7, needs_reschedule = false where id = v_mon_s;
+ r := public.trainer_week_signoff(v_tr, v_w, null);
+ perform pg_temp.chk('trainer-billable-split', 're-signing takes the new figures (20 + 0); the old snapshot is in the audit log',
+  r->>'status' = 'signed' and (r->>'billable')::numeric = 20 and (r->>'nonBillable')::numeric = 0
+  and exists (select 1 from public.lms_audit_log where action = 'trainer_week_resign' and entity_id = v_tr::text and (before->>'nonBillable')::numeric = 5), r::text);
+ -- dismiss an adjustment with a reason
+ update public.class_sessions set end_time = '15:00' where id = v_tue;
+ begin perform public.trainer_week_adjustment_dismiss(v_tr, v_w, ''); t := 'accepted'; exception when others then t := 'refused: ' || sqlerrm; end;
+ perform pg_temp.chk('trainer-billable-split', 'dismissing needs a reason', t like 'refused: Give a reason%', t);
+ perform public.trainer_week_adjustment_dismiss(v_tr, v_w, 'Paid as agreed');
+ select x into r from jsonb_array_elements(public.hr_trainer_hours(v_w, v_w + 6)->'rows') x where (x->>'profileId')::uuid = v_tr;
+ perform pg_temp.chk('trainer-billable-split', 'a dismissed adjustment shows the week signed off again', r->'weeks'->0->>'status' = 'signed'
+  and r->'weeks'->0->'dismissed'->>'reason' = 'Paid as agreed' and (r->'weeks'->0->>'nonBillable')::numeric = 0, r::text);
+ -- undo with a reason
+ begin perform public.trainer_week_signoff_undo(v_tr, v_w, ''); t := 'accepted'; exception when others then t := 'refused: ' || sqlerrm; end;
+ perform pg_temp.chk('trainer-billable-split', 'undoing needs a reason', t like 'refused: Give a reason%', t);
+ perform public.trainer_week_signoff_undo(v_tr, v_w, 'Signed too early');
+ select x into r from jsonb_array_elements(public.hr_trainer_hours(v_w, v_w + 6)->'rows') x where (x->>'profileId')::uuid = v_tr;
+ perform pg_temp.chk('trainer-billable-split', 'after undo the week is ready to sign off again; the undo is audited',
+  r->'weeks'->0->>'status' = 'ready' and not exists (select 1 from hr.trainer_week_signoffs where profile_id = v_tr)
+  and exists (select 1 from public.lms_audit_log where action = 'trainer_week_signoff_undone' and reason = 'Signed too early'), r::text);
+ -- no limits: all billable
+ insert into public.class_sessions(session_date, start_time, end_time, session_type, unit_id, status, intake_id, batch_id, trainer_id, resources_manual)
+  values (v_w + 1, '15:00', '20:00', 'theory', v_u, 'scheduled', v_i, v_b2, v_t3, true), (v_w + 2, '15:00', '23:00', 'theory', v_u, 'scheduled', v_i, v_b2, v_t3, true);
+ perform pg_temp.chk('trainer-billable-split', 'a trainer with no limits set: every hour billable',
+  (select (sum(billable_hours), sum(non_billable_hours)) = (13::numeric, 0::numeric) from public.trainer_week_split(v_t3, v_w, 'delivered')));
+ -- bulk: one ready week and one current week
+ r := public.trainer_week_signoff_many(jsonb_build_array(jsonb_build_object('profileId', v_tr, 'week', v_w), jsonb_build_object('profileId', v_t3, 'week', v_now)), null);
+ perform pg_temp.chk('trainer-billable-split', 'bulk sign-off signs the ready weeks and lists the refused ones', (r->>'signed')::int = 1 and jsonb_array_length(r->'failed') = 1, r::text);
+ r := public.trainer_week_signoffs_list(v_w, v_w + 6);
+ perform pg_temp.chk('trainer-billable-split', 'the export lists the signed-off weeks', exists (select 1 from jsonb_array_elements(r) e where (e->>'profileId')::uuid = v_tr and e->>'signedBy' is not null), r::text);
+ perform pg_temp.chk('trainer-billable-split', 'the browser cannot touch the sign-off table or the split; anon cannot sign off',
+  not has_table_privilege('authenticated', 'hr.trainer_week_signoffs', 'select')
+  and not has_function_privilege('authenticated', 'public.trainer_class_split(uuid[], date, date, text)', 'execute')
+  and not has_function_privilege('anon', 'public.trainer_week_signoff(uuid, date, text)', 'execute'));
+exception when others then perform pg_temp.chk('trainer-billable-split', 'scenario ran', false, sqlerrm);
+end $tbs$;
 -- ROOM-SEATS (owner 2026-12-09, 20261209411000): a room is made active only with its seats.
 do $rs$ declare v_r uuid; t text; v_l uuid := (select location_id from public.classrooms where location_id is not null limit 1); begin
  perform set_config('axcelerate.importing', '', true);

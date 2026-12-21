@@ -3,14 +3,16 @@
 // (required to return or reject). The decision keeps the name and the role acted as; a person with several roles picks the role when a step
 // takes either (RTO Manager or CEO). The subject opens in a drawer over the list.
 // rule-policy: technical payment-charts-ui 2026-12-09 owner (PAYMENT-CHARTS): the approvals screen; every rule is checked by finance_approval_decide.
-import { useState, type ReactNode } from "react";
+import { useMemo, useState, type ReactNode } from "react";
 import { Link, useSearchParams } from "react-router-dom";
 import LoadingState from "@/components/ui/LoadingState";
 import Drawer from "@/components/ui/Drawer";
-import { Button, Field, Select, TextArea } from "@/pages/admin/components/ui";
+import { Button, Field, Select, TextArea, TextInput } from "@/pages/admin/components/ui";
+import { Pager, SearchBox } from "@/pages/admin/components/ListControls";
+import { approvalGist, melbourneDay } from "./approvalGist";
 import { approvalQueue, decideApproval, type ApprovalQueue, type FinanceRoleKey } from "@/lib/financeAdmin";
 import { APPROVAL_STATUS, SUBJECT_LABEL, errorText, statusOf, useLoad, useOpenItem, when, type RoleState } from "./model";
-import { Empty, ErrorBox, Pill, Section, Table, rowClass } from "./shared";
+import { Empty, ErrorBox, Pill, Section } from "./shared";
 import { PlanPanel } from "./LibraryView";
 import { CreditNotePanel } from "./CreditNotesView";
 import { FeeChargePanel, FeeTypePanel } from "./FeesView";
@@ -25,39 +27,65 @@ interface Pending { id: string; subjectType: string; subjectId: string; action: 
 interface Recent { id: string; subjectType: string; subjectId: string; action: string; status: string; summary: string | null; link: string | null; decidedBy: string | null;
   decidedRole: string | null; comments: string | null; decidedAt: string }
 
+// APPROVALS-ROWS (owner 2026-12-21): scannable rows (type tag, student and course in bold, the change in one line, the decision on the
+// right), 20 to a page with the total, a search (student / type) and a date range, on Waiting for me, Everything pending and Recent decisions.
+const PAGE = 20;
+const typeTag = (type: string) => (SUBJECT_LABEL[type] ?? type.replace(/_/g, " ")).replace(/\s*\(.*\)$/, "");
+
 export default function ApprovalsView({ roles }: { roles: RoleState }) {
   const [open, setOpen] = useOpenItem();
   const [scope, setScope] = useState<"mine" | "all">("mine");
+  const [search, setSearch] = useState(""); const [from, setFrom] = useState(""); const [to, setTo] = useState("");
+  const [page, setPage] = useState(1); const [recentPage, setRecentPage] = useState(1);
   const q = useLoad(() => approvalQueue(), []);
-  const pending = ((q.data?.pending ?? []) as unknown as Pending[]);
-  const recent = ((q.data?.recent ?? []) as unknown as Recent[]);
-  const shown = scope === "mine" ? pending.filter((p) => p.canDecide) : pending;
+  const pending = useMemo(() => (q.data?.pending ?? []) as unknown as Pending[], [q.data]);
+  const recent = useMemo(() => (q.data?.recent ?? []) as unknown as Recent[], [q.data]);
+  const matches = (type: string, summary: string | null, at: string) => {
+    const day = melbourneDay(at);
+    if (from && day < from) return false;
+    if (to && day > to) return false;
+    const words = search.trim().toLowerCase(); if (!words) return true;
+    return `${typeTag(type)} ${SUBJECT_LABEL[type] ?? ""} ${summary ?? ""}`.toLowerCase().includes(words);
+  };
+  const scoped = scope === "mine" ? pending.filter((p) => p.canDecide) : pending;
+  const shown = scoped.filter((p) => matches(p.subjectType, p.summary, p.requestedAt));
+  const decided = recent.filter((r) => matches(r.subjectType, r.summary, r.decidedAt));
+  const filtered = Boolean(search.trim() || from || to);
+  const reset = () => { setPage(1); setRecentPage(1); };
   const current = open ? pending.find((p) => p.id === open) ?? recent.find((r) => r.id === open) ?? null : null;
+  const pageOf = <T,>(list: T[], n: number) => list.slice((n - 1) * PAGE, n * PAGE);
   return <div className="space-y-4" data-testid="finance-approvals">
     <p className="text-sm text-foreground-600">Approvals waiting for your roles. Open one to see the record, then approve, return it for changes or reject it. A comment is required to return or reject; it is sent back with the decision. Your name and the role you acted as are kept with every decision.</p>
     <div className="flex flex-wrap items-end gap-3 rounded-lg border border-background-300 bg-background-50 p-3">
-      <Field label="Show"><Select value={scope} onChange={(e) => setScope(e.target.value as "mine" | "all")} data-testid="approvals-scope">
+      <Field label="Show"><Select value={scope} onChange={(e) => { setScope(e.target.value as "mine" | "all"); reset(); }} data-testid="approvals-scope">
         <option value="mine">Waiting for me ({pending.filter((p) => p.canDecide).length})</option><option value="all">Everything pending ({pending.length})</option></Select></Field>
-      <span className="flex-1" /><Button variant="outline" disabled={q.busy} onClick={() => void q.reload()}>Refresh</Button>
+      <div className="min-w-[220px] flex-1" data-testid="approvals-search"><span className="mb-1 block text-xs font-semibold text-foreground-700">Search</span>
+        <SearchBox value={search} onSearch={(v) => { setSearch(v); reset(); }} placeholder="Student, course or type" label="Search approvals" /></div>
+      <Field label="From"><TextInput type="date" value={from} max={to || undefined} onChange={(e) => { setFrom(e.target.value); reset(); }} data-testid="approvals-from" /></Field>
+      <Field label="To"><TextInput type="date" value={to} min={from || undefined} onChange={(e) => { setTo(e.target.value); reset(); }} data-testid="approvals-to" /></Field>
+      {filtered ? <Button variant="ghost" onClick={() => { setSearch(""); setFrom(""); setTo(""); reset(); }} data-testid="approvals-clear">Clear</Button> : null}
+      <Button variant="outline" icon="ri-refresh-line" disabled={q.busy} onClick={() => void q.reload()}>Refresh</Button>
     </div>
     <ErrorBox text={q.error} />
-    {!q.data ? (q.error ? null : <LoadingState variant="table" columns={5} label="Loading approvals" />) : <>
-      {!shown.length ? <Empty text={scope === "mine" ? "Nothing is waiting for your roles." : "Nothing is pending."} />
-        : <Table testId="approvals-pending" head={["What", "Summary", "Needs", "Asked by", "Asked on", ""]}>
-          {shown.map((p) => <tr key={p.id} className={rowClass} onClick={() => setOpen(p.id)} data-testid="approval-row">
-            <td className="px-3 py-2 whitespace-nowrap font-medium">{SUBJECT_LABEL[p.subjectType] ?? p.subjectType}{p.step > 1 ? <span className="block text-xs text-foreground-500">step {p.step}</span> : null}</td>
-            <td className="px-3">{p.summary ?? "—"}</td><td className="px-3 whitespace-nowrap">{p.roleLabel}</td>
-            <td className="px-3">{p.requestedBy ?? "—"}{p.mine ? <span className="block text-xs text-foreground-500">you</span> : null}</td><td className="px-3 whitespace-nowrap">{when(p.requestedAt)}</td>
-            <td className="px-3">{p.canDecide ? <Pill label="Decide" tone="warn" /> : <span className="text-xs text-foreground-500">view</span>}</td></tr>)}
-        </Table>}
+    {!q.data ? (q.error ? null : <LoadingState variant="list" rows={6} label="Loading approvals" />) : <>
+      {!shown.length ? <Empty text={filtered ? "No approval matches the search or dates." : scope === "mine" ? "Nothing is waiting for your roles." : "Nothing is pending."} />
+        : <div className="overflow-hidden rounded-lg border border-background-300 bg-white" data-testid="approvals-pending">
+          <ul className="divide-y divide-background-200">{pageOf(shown, page).map((p) => <ApprovalRow key={p.id} type={p.subjectType} summary={p.summary} onOpen={() => setOpen(p.id)} testId="approval-row"
+            right={<><span className="flex items-center justify-end gap-1.5">{p.canDecide ? <Pill label="Decide" tone="warn" /> : <Pill label="Waiting" tone="muted" />}</span>
+              <span className="block text-xs text-foreground-600">needs the {p.roleLabel}{p.step > 1 ? ` · step ${p.step}` : ""}</span>
+              <span className="block text-xs text-foreground-500">asked by {p.mine ? "you" : p.requestedBy ?? "staff"} · {when(p.requestedAt)}</span></>} />)}</ul>
+          <Pager page={page} pageSize={PAGE} total={shown.length} loading={q.busy} onPage={setPage} />
+        </div>}
       <Section title="Recent decisions">
-        {!recent.length ? <p className="text-sm text-foreground-500">No decisions yet.</p>
-          : <Table testId="approvals-recent" head={["What", "Summary", "Decision", "By", "Comments", "On"]}>
-            {recent.map((r) => { const s = statusOf(APPROVAL_STATUS, r.status); return <tr key={r.id} className={rowClass} onClick={() => setOpen(r.id)}>
-              <td className="px-3 py-2 whitespace-nowrap">{SUBJECT_LABEL[r.subjectType] ?? r.subjectType}</td><td className="px-3">{r.summary ?? "—"}</td>
-              <td className="px-3"><Pill label={s.label} tone={s.tone} /></td><td className="px-3">{r.decidedBy ?? "—"}{r.decidedRole ? <span className="block text-xs text-foreground-500">as {r.decidedRole}</span> : null}</td>
-              <td className="px-3">{r.comments ?? ""}</td><td className="px-3 whitespace-nowrap">{when(r.decidedAt)}</td></tr>; })}
-          </Table>}
+        {!decided.length ? <p className="text-sm text-foreground-500">{filtered ? "No decision matches the search or dates." : "No decisions yet."}</p>
+          : <div className="overflow-hidden rounded-lg border border-background-200 bg-white" data-testid="approvals-recent">
+            <ul className="divide-y divide-background-200">{pageOf(decided, recentPage).map((r) => { const s = statusOf(APPROVAL_STATUS, r.status); return <ApprovalRow key={r.id} type={r.subjectType} summary={r.summary}
+              onOpen={() => setOpen(r.id)} testId="approval-recent-row"
+              right={<><span className="flex items-center justify-end gap-1.5"><Pill label={s.label} tone={s.tone} /></span>
+                <span className="block text-xs text-foreground-600">{r.decidedBy ?? "—"}{r.decidedRole ? ` (${r.decidedRole})` : ""} · {when(r.decidedAt)}</span>
+                {r.comments ? <span className="block truncate text-xs italic text-foreground-500" title={r.comments}>“{r.comments}”</span> : null}</>} />; })}</ul>
+            <Pager page={recentPage} pageSize={PAGE} total={decided.length} loading={q.busy} onPage={setRecentPage} />
+          </div>}
       </Section>
     </>}
     {open ? <Drawer title={current ? `${SUBJECT_LABEL[current.subjectType] ?? "Approval"} · approval` : "Approval"} onClose={() => setOpen(null)} testId="approval-drawer">
@@ -68,6 +96,20 @@ export default function ApprovalsView({ roles }: { roles: RoleState }) {
         </div>}
     </Drawer> : null}
   </div>;
+}
+
+/** One approval as a row: type tag and the student / course in bold (left), the change in one line (middle), the state (right). */
+function ApprovalRow({ type, summary, right, onOpen, testId }: { type: string; summary: string | null; right: ReactNode; onOpen: () => void; testId: string }) {
+  const g = approvalGist(summary);
+  return <li><button type="button" onClick={onOpen} data-testid={testId} title={g.full || undefined}
+    className="grid w-full gap-x-4 gap-y-1 px-4 py-3 text-left text-sm hover:bg-background-50 focus:bg-background-50 focus:outline-none sm:grid-cols-[minmax(0,1.1fr)_minmax(0,1.3fr)_minmax(0,1fr)] sm:items-center">
+    <span className="min-w-0">
+      <span className="inline-block rounded-md bg-primary-50 px-1.5 py-0.5 text-[11px] font-semibold uppercase tracking-wide text-primary-800" data-testid="approval-type">{typeTag(type)}</span>
+      <span className="mt-1 block truncate font-semibold text-foreground-950" data-testid="approval-who">{g.who ?? "—"}{g.course ? <span className="ml-1.5 font-mono text-xs font-semibold text-foreground-600">{g.course}</span> : null}</span>
+    </span>
+    <span className="min-w-0 truncate text-foreground-800" data-testid="approval-change">{g.change}</span>
+    <span className="min-w-0 text-left sm:text-right">{right}</span>
+  </button></li>;
 }
 
 function RecentNote({ item }: { item: Recent }) {

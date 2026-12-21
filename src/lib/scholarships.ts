@@ -22,6 +22,8 @@ export interface ScholarshipRow {
 export interface ScholarshipPreview {
   errors: string[]; rows: ScholarshipRow[]; amountCents: number; unpaidCents: number; courseFeeCents: number; scholarshipsBeforeCents: number;
   totalBeforeCents: number; totalAfterCents: number; percent?: number | null; basis?: ScholarshipBasis;
+  /** SCHOLARSHIP-SCHEDULE-FIX: read from the plan's versions (a scholarship made by a CEO-approved plan change). */
+  fromPlan?: boolean;
 }
 /** What the student sees (portal) and the shared part of the staff record. */
 export interface StudentScholarship {

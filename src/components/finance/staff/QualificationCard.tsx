@@ -5,7 +5,7 @@ import { useState } from "react";
 import { Badge, Button, Card } from "@/pages/admin/components/ui";
 import type { Invoice } from "@/pages/admin/lib/invoices";
 import {
-  cancelPlanChange, downloadInvoice, emailStudentInvoice, sendInstalmentReminder, type FeeCharge, type FeeTypeOption, type RefundRequest, type StaffInstalment, type StaffQualification,
+  cancelPlanChange, emailStudentInvoice, invoicePdfFile, sendInstalmentReminder, type FeeCharge, type FeeTypeOption, type RefundRequest, type StaffInstalment, type StaffQualification,
 } from "@/lib/studentPayments";
 import CreatePlan from "./CreatePlan";
 import DraftEditor from "./DraftEditor";
@@ -13,8 +13,10 @@ import VariationEditor from "./VariationEditor";
 import InstalmentTable from "./InstalmentTable";
 import OverduePanel from "./OverduePanel";
 import PlanHistory, { PendingVariation } from "./PlanHistory";
-import { PlanChecksPanel, PlanMoney, PlanSummaryCards } from "./PlanTotals";
-import { CreditNotesList, FeesList, InvoicesList, PaymentsList, RefundsList, Transactions } from "./LedgerLists";
+import { PlanChecksPanel, PlanMoneyLine, PlanSummaryCards } from "./PlanTotals";
+import { CreditNotesList, InvoicesList, PaymentsList, RefundsList, Transactions } from "./LedgerLists";
+import { ChargeRows, InvoiceRows } from "./FeeRows";
+import { usePdfActions } from "./usePdfActions";
 import { BankTransferModal, ChargeModal, CommissionModal, FeeDecisionModal, HoldModal, NoteModal, RaiseFeeModal, RecordPaymentModal, RefundModal } from "./Dialogs";
 import { PLAN, day, errorText, methodName, money, when, type Can } from "./format";
 import { invoiceSection, ledgerInvoices } from "./ledger";
@@ -24,7 +26,7 @@ import { ExceptionBadge, ExceptionDrawer } from "./RefundAction";
 import { refundMenuItems } from "./refundStatus";
 import { MoreMenu } from "@/pages/admin/components/rto/overlay";
 import type { RefundScope } from "./refundStatus";
-import { ScholarshipList } from "./Scholarships";
+import { ScholarshipRows } from "./Scholarships";
 
 const ADD_FEE_WHY = "Only the Admin or RTO Manager can add fees";
 
@@ -39,6 +41,7 @@ export default function QualificationCard({ q, studentId, can, feeTypes, invoice
   const [dialog, setDialog] = useState<Dialog>(null);
   const [exception, setException] = useState(false);
   const [message, setMessage] = useState(""); const [error, setError] = useState(""); const [busy, setBusy] = useState<string | null>(null);
+  const pdf = usePdfActions();
   const done = (text: string) => { setDialog(null); setProposing(false); setError(""); setMessage(text); onChanged(); };
   const act = async (key: string, run: () => Promise<unknown>, text: string) => {
     setBusy(key); setError(""); setMessage("");
@@ -58,7 +61,9 @@ export default function QualificationCard({ q, studentId, can, feeTypes, invoice
   // With a plan: the plan's own invoices of this Qualification (with their kind); without one, the student's invoices of the same course.
   const ledger = ledgerInvoices(plan?.invoices, invoices, q.courseId);
   const nonTuition = ledger.filter((i) => invoiceSection(i) === "non_tuition");
-  const otherInvoices = ledger.filter((i) => invoiceSection(i) === "other");
+  // PAYMENTS-ROWS: an invoice of an other fee shows on the fee's own row
+  const chargeInvoices = new Set((plan?.charges ?? []).map((c) => c.invoiceId).filter(Boolean));
+  const otherInvoices = ledger.filter((i) => invoiceSection(i) === "other" && !chargeInvoices.has(i.id));
   const draftKey = plan ?`${plan.id}:${plan.upfrontChoice}:${plan.instalments.map((i) => `${i.id}/${i.amountCents}/${i.dueDate}/${i.issueDate}/${i.excluded}`).join(",")}` : "";
 
   return <Card className="space-y-4 p-4" data-testid="payment-plan-card">
@@ -99,15 +104,16 @@ export default function QualificationCard({ q, studentId, can, feeTypes, invoice
     {error ? <p role="alert" className="rounded-md border border-red-200 p-2 text-sm text-red-700">{error}</p> : null}
 
     {/* PAYMENTS-LAYOUT (owner 2026-12-18): Non-tuition fees, then Tuition fees (payment plan), then Other fees; the records after them. */}
-    <FeeBlock title="Non-tuition fees" hint="Application / Enrolment fee and Material fee: paid with the offer letter, never taken off the tuition." testId="payments-section-non-tuition">
-      {nonTuition.length ? <InvoicesList invoices={nonTuition} canEmail={can.remind} open onEmail={(i) => void act(`inv-${i.id}`, () => emailStudentInvoice(i.id), `Invoice ${i.number ?? ""} emailed to the student.`)} />
+    {/* PAYMENTS-ROWS (owner 2026-12-21): one plain row per non-tuition invoice (View / Download; the fee lines are on the PDF) */}
+    <FeeBlock title="Non-tuition fees" hint="Paid with the offer letter, never taken off the tuition." testId="payments-section-non-tuition">
+      {nonTuition.length ? <InvoiceRows invoices={nonTuition} testId="payments-non-tuition-rows" />
         : <p className="text-sm text-foreground-500">No non-tuition invoice for this Qualification yet.</p>}
     </FeeBlock>
 
     <FeeBlock title="Tuition fees (payment plan)" testId="payments-section-tuition">
-    <div className="rounded-lg border border-background-200 bg-background-100/60 p-3 text-sm" data-testid="payments-loo">
-      <p><span className="font-semibold">Agreed Letter of Offer tuition: {loo?.cents != null ? money(loo.cents) : "—"}</span>
-        <span className="text-foreground-600">{loo?.source ? ` · ${loo.source}` : ""}{loo?.acceptedAt ? ` · accepted ${day(loo.acceptedAt)}` : ""}{loo?.discountPercent ? ` · ${loo.discountPercent}% discount` : ""}</span></p>
+    <div className="text-xs text-foreground-500" data-testid="payments-loo">
+      <p>Agreed Letter of Offer tuition: <span className="font-semibold text-foreground-700">{loo?.cents != null ? money(loo.cents) : "—"}</span>
+        {loo?.source ? ` · ${loo.source}` : ""}{loo?.acceptedAt ? ` · accepted ${day(loo.acceptedAt)}` : ""}{loo?.discountPercent ? ` · ${loo.discountPercent}% discount` : ""}</p>
       {!plan && loo?.problems.length ? <ul className="mt-1 list-disc pl-5 text-xs text-red-800">{loo.problems.map((p) => <li key={p}>{p}</li>)}</ul> : null}
       {!plan && loo?.warnings.length ? <ul className="mt-1 list-disc pl-5 text-xs text-amber-900">{loo.warnings.map((p) => <li key={p}>{p}</li>)}</ul> : null}
     </div>
@@ -121,20 +127,20 @@ export default function QualificationCard({ q, studentId, can, feeTypes, invoice
       <PlanChecksPanel checks={plan.checks} loo={loo} />
       {/* // rule-policy: technical payment-plan-confirm 2026-12-17 owner (PAYMENT-PLAN-CONFIRM): fixed rule in fixedRules.ts; no configurable value. */}
       {can.editDraft ? <DraftEditor key={draftKey} plan={plan} templates={q.templates} can={can} onChanged={done} awaitingConfirmation={q.status === "active"} /> : null}
-      {can.editDraft && !can.note ? null : <details className="rounded-lg border border-background-200 p-2 text-sm" open={!can.editDraft}>
-        <summary className="cursor-pointer font-semibold text-foreground-900">{can.editDraft ? "Instalment notes (staff only)" : "Draft instalments"}</summary>
-        <div className="mt-2"><InstalmentTable plan={plan} busy={busy} canRemind={false} canNote={can.note} onPdf={() => undefined} onEmail={() => undefined} onRemind={() => undefined}
-          onNote={(i) => setDialog({ kind: "note", instalment: i })} onCommission={(i) => setDialog({ kind: "commission", instalment: i })} /></div>
-      </details>}
+      {can.editDraft && !can.note ? null : <div className="space-y-1 text-sm">
+        <p className="text-xs font-semibold uppercase tracking-wide text-foreground-500">{can.editDraft ? "Instalment notes (staff only)" : "Draft instalments"}</p>
+        <InstalmentTable plan={plan} busy={busy} canRemind={false} canNote={can.note} onView={() => undefined} onPdf={() => undefined} onEmail={() => undefined} onRemind={() => undefined}
+          onNote={(i) => setDialog({ kind: "note", instalment: i })} onCommission={(i) => setDialog({ kind: "commission", instalment: i })} />
+      </div>}
     </> : <>
       <PlanSummaryCards offerCents={plan.checks?.looTuitionCents ?? loo?.cents ?? null} offerHint={plan.checks?.looSource ?? loo?.source} revisedCents={liveTotal}
         instalments={liveRows.length} pendingRevisedCents={pendingCeo ? pendingCeo.totalAfterCents : null} />
-      <PlanMoney plan={plan} />
-      <ScholarshipList plan={plan} can={can} onChanged={done} />
+      <PlanMoneyLine plan={plan} />
       {pending ?<PendingVariation variation={pending} can={can} onChanged={done} /> : null}
       {proposing ? <VariationEditor plan={plan} templates={q.templates} onCancel={() => setProposing(false)} onDone={done} />
         : <InstalmentTable plan={plan} busy={busy} canRemind={can.remind} canNote={can.note}
-          onPdf={(i) => void act(`pdf-${i.id}`, () => downloadInvoice(i.invoiceId!), `Invoice ${i.invoiceNumber} downloaded.`)}
+          onView={(i) => pdf.view({ title: `Invoice ${i.invoiceNumber ?? ""}`, load: () => invoicePdfFile(i.invoiceId!) })}
+          onPdf={(i) => void pdf.download(`pdf-${i.id}`, () => invoicePdfFile(i.invoiceId!))}
           onEmail={(i) => void act(`email-${i.id}`, () => emailStudentInvoice(i.invoiceId!), `Invoice ${i.invoiceNumber} emailed to the student.`)}
           onRemind={(i) => void act(`remind-${i.id}`, () => sendInstalmentReminder(i.id), "Reminder sent (portal notice and email).")}
           onNote={(i) => setDialog({ kind: "note", instalment: i })} onCommission={(i) => setDialog({ kind: "commission", instalment: i })} />}
@@ -150,11 +156,18 @@ export default function QualificationCard({ q, studentId, can, feeTypes, invoice
     </div> : null}
 
     {plan?.overdue ? <OverduePanel overdue={plan.overdue} can={can} onChanged={done} /> : null}
+    {pdf.error ? <p role="alert" className="text-sm text-red-700">{pdf.error}</p> : null}
+    {pdf.drawer}
     </FeeBlock>
 
+    {/* PAYMENTS-ROWS (owner 2026-12-21): one row per scholarship; its details, schedule and letter history open in a drawer */}
+    {plan && plan.status !== "draft" ? <FeeBlock title="Scholarships" testId="payments-section-scholarships">
+      <ScholarshipRows plan={plan} can={can} onChanged={done} />
+    </FeeBlock> : null}
+
     <FeeBlock title="Other fees" hint="Library and custom fees, late fees and reassessment fees." testId="payments-section-other">
-      {plan && plan.charges.length ? <FeesList charges={plan.charges} can={can} open onAsk={(fee, mode) => setDialog({ kind: "feeDecision", fee, mode })} onDecided={() => done("Decision saved.")} /> : null}
-      {otherInvoices.length ? <InvoicesList invoices={otherInvoices} canEmail={can.remind} open onEmail={(i) => void act(`inv-${i.id}`, () => emailStudentInvoice(i.id), `Invoice ${i.number ?? ""} emailed to the student.`)} /> : null}
+      {plan && plan.charges.length ? <ChargeRows charges={plan.charges} can={can} onAsk={(fee, mode) => setDialog({ kind: "feeDecision", fee, mode })} onDecided={() => done("Decision saved.")} /> : null}
+      {otherInvoices.length ? <InvoiceRows invoices={otherInvoices} testId="payments-other-invoice-rows" onEmail={can.remind ? (i) => void act(`inv-${i.id}`, () => emailStudentInvoice(i.id), `Invoice ${i.number ?? ""} emailed to the student.`) : undefined} /> : null}
       {!(plan && plan.charges.length) && !otherInvoices.length ? <p className="text-sm text-foreground-500">No other fees.</p> : null}
     </FeeBlock>
 

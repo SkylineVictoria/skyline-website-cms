@@ -288,10 +288,15 @@ export interface ReceiptDocument {
 }
 export const receiptDocument = (paymentId: string) => call<ReceiptDocument>("payment_receipt_document", { p_payment: paymentId });
 
+/** PDF-PREVIEW (owner 2026-12-21): the invoice PDF (letterhead) as bytes, for the preview drawer and the download. */
+export async function invoicePdfFile(invoiceId: string): Promise<{ bytes: Uint8Array; fileName: string }> {
+  const [{ buildInvoicePdf }, doc] = await Promise.all([import("@/lib/invoicePdf"), invoiceDocument(invoiceId)]);
+  return { bytes: await buildInvoicePdf(doc), fileName: `Invoice-${doc.invoice.number ?? invoiceId}.pdf` };
+}
 /** Builds and downloads the invoice PDF (letterhead). */
 export async function downloadInvoice(invoiceId: string): Promise<void> {
-  const [{ buildInvoicePdf }, doc] = await Promise.all([import("@/lib/invoicePdf"), invoiceDocument(invoiceId)]);
-  saveBytes(await buildInvoicePdf(doc), `Invoice-${doc.invoice.number ?? invoiceId}.pdf`);
+  const file = await invoicePdfFile(invoiceId);
+  saveBytes(file.bytes, file.fileName);
 }
 /** Builds and downloads the receipt PDF (letterhead). */
 export async function downloadReceipt(paymentId: string): Promise<void> {

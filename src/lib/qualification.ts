@@ -212,6 +212,11 @@ export async function addQualificationDocument(input: { id: string; kind: string
 }
 
 /** Opens (downloads) a Qualification document; the database checks who may read it. */
+/** PDF-PREVIEW (owner 2026-12-21): a stored Qualification document as bytes (the preview drawer). */
+export async function qualificationDocumentFile(documentId: string): Promise<{ bytes: Uint8Array; fileName: string }> {
+  const doc = await rpc<{ fileName: string; mimeType: string; content: string }>("qualification_document_get", { p_document: documentId });
+  return { bytes: Uint8Array.from(atob(doc.content), (c) => c.charCodeAt(0)), fileName: doc.fileName };
+}
 export async function openQualificationDocument(documentId: string) {
   const doc = await rpc<{ fileName: string; mimeType: string; content: string }>("qualification_document_get", { p_document: documentId });
   const bytes = Uint8Array.from(atob(doc.content), (c) => c.charCodeAt(0));

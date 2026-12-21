@@ -18,7 +18,7 @@ import { guessDocumentType } from "@/pages/agency/lib/bulkDocuments";
 import type { PendingUpload } from "@/pages/agency/lib/wizardConfig";
 import { FieldError as SaveError, LinkInvalidError, accountLink, myOfferApi, newPasswordProblem, offerApiForLink, onboarding, pendingAccountLink, takeLinkToken, type OnboardingView } from "@/lib/staffOnboardingApi";
 import { supabase } from "@/pages/admin/lib/supabase";
-import { PREFILL_SOURCE, STAFF_WIZARD, detailsOf, isBeingRead, licenceGaveAddress, prefillNote, prefillValue, stepComplete, stepFields, taxSuperRows, wizardProblems, type PrefillField, type StaffWizardStepId } from "@/lib/staffOnboardingWizard";
+import { PREFILL_SOURCE, STAFF_WIZARD, detailsOf, staffWizardSteps, isBeingRead, licenceGaveAddress, prefillNote, prefillValue, stepComplete, stepFields, taxSuperRows, wizardProblems, type PrefillField, type StaffWizardStepId } from "@/lib/staffOnboardingWizard";
 import { STAFF_DOC_LABEL, staffDocKinds, todayIso, type StaffDocCategory } from "@/lib/staffStatus";
 import { formatPhone } from "../../../supabase/functions/_shared/validation/identifiers";
 import { JOB_TYPE_LABEL, PAY_TYPE_LABEL } from "../../../supabase/functions/_shared/hr-template";
@@ -223,7 +223,7 @@ function SourceNote({ field, value, documents, onUse }: { field: PrefillField; v
 /** STAFF-BULK-SAME: which staff document a file name suggests (the student's guess, plus the void cheque). */
 const staffGuess = (name: string): string => /cheque|check|bank ?letter/i.test(name) ? "cheque" : guessDocumentType(name);
 
-const readStep = (): number => { try { const n = Number(window.sessionStorage.getItem(STEP_KEY)); return Number.isInteger(n) && n >= 0 && n < STAFF_WIZARD.length ? n : 0; } catch { return 0; } };
+const readStep = (): number => { try { const n = Number(window.sessionStorage.getItem(STEP_KEY)); return Number.isInteger(n) && n >= 0 && n <= STAFF_WIZARD.length ? n : 0; } catch { return 0; } };
 const row = (label: string, value: ReactNode) => (
   <div key={label} className="flex justify-between gap-3 text-sm"><dt className="shrink-0 text-foreground-500">{label}</dt><dd className="min-w-0 break-words text-right font-medium text-foreground-900">{value || "—"}</dd></div>
 );
@@ -290,7 +290,10 @@ function Wizard({ view, token, onChange, onError }: Props) {
   const timer = useRef<number | undefined>(undefined);
   const top = useRef<HTMLDivElement>(null);
 
-  const current = STAFF_WIZARD[step];
+  // STAFF-SIGN-FIRST (owner 2026-12-21): with an offer waiting, signing it is the first step.
+  const steps = staffWizardSteps(signsOffer);
+  const current = steps[Math.min(step, steps.length - 1)];
+  const signReady = Boolean(signName.trim() && signImage && signAgreed);
   const citizen = details.is_australian_citizen;
   const documents = view.documents;
   const problems = useMemo(() => wizardProblems(details, documents, Boolean(view.bank)), [details, documents, view.bank]);
@@ -382,7 +385,7 @@ function Wizard({ view, token, onChange, onError }: Props) {
   // Australia is assumed until the person says otherwise (staff work in Australia); it is saved like any other answer.
   useEffect(() => { if ((current.id === "personal" || current.id === "prefill") && !latest.current.address_country) edit("address_country", "Australia"); }, [current.id, edit]);
 
-  const indexOf = (id: StaffWizardStepId) => STAFF_WIZARD.findIndex((s) => s.id === id);
+  const indexOf = (id: StaffWizardStepId) => steps.findIndex((s) => s.id === id);
 
   /** Everything this step needs, shown on its fields. True when the step may be left forwards. */
   const checkStep = (id: StaffWizardStepId): boolean => {
@@ -418,13 +421,14 @@ function Wizard({ view, token, onChange, onError }: Props) {
   };
 
   const goTo = async (index: number) => {
-    const target = Math.max(0, Math.min(index, STAFF_WIZARD.length - 1));
+    const target = Math.max(0, Math.min(index, steps.length - 1));
     setNotice("");
     if (!(await flush())) return;
     if (target <= step) { setStep(target); return; }
     // Forwards: every step on the way must be complete (its problems are shown where the person is stopped).
     for (let i = step; i < target; i += 1) {
-      const id = STAFF_WIZARD[i].id;
+      const id = steps[i].id;
+      if (id === "sign") { if (!signReady) { setNotice("Type your full name, type or draw your signature and tick the box to sign the offer."); setStep(i); return; } continue; }
       if (id === "bank" ? !(await saveBank()) : !checkStep(id)) { setStep(i); return; }
     }
     setStep(target);
@@ -432,7 +436,7 @@ function Wizard({ view, token, onChange, onError }: Props) {
 
   const submit = async () => {
     setSubmitError("");
-    if (signsOffer && (!signName.trim() || !signImage || !signAgreed)) { setSubmitError("Type your full name, type or draw your signature and tick the box to sign the offer."); return; }
+    if (signsOffer && !signReady) { setNotice("Type your full name, type or draw your signature and tick the box to sign the offer."); setStep(indexOf("sign")); return; }
     if (needsPassword) { const problem = newPasswordProblem(password, confirmPassword); if (problem) { setSubmitError(problem); return; } }
     if (!(await flush())) return;
     setSubmitting(true);
@@ -616,7 +620,29 @@ function Wizard({ view, token, onChange, onError }: Props) {
     </div>
   );
 
+  // STAFF-SIGN-FIRST (owner 2026-12-21): the offer is read and signed on the first step; the signature is recorded with the submit.
+  const signSection = (
+    <section className="rounded-card border border-primary-200 bg-primary-50 p-4" data-testid="staff-sign-offer">
+        <h3 className="font-heading text-base font-bold text-foreground-950">Sign your offer</h3>
+        <p className="mt-1 text-sm text-foreground-700">By signing you accept your offer letter. <button type="button" className="font-medium text-primary-700 underline" onClick={() => void openOffer()} data-testid="staff-read-offer">Read the offer letter</button></p>
+        {/* // rule-policy: technical staff-sign-first 2026-12-21 owner (STAFF-SIGN-FIRST): the signature form moved to the first step; layout only, no configurable value. */}
+        <label className="mt-3 block max-w-md text-sm">
+          <span className="font-medium text-foreground-800">Your full name</span>
+          <input value={signName} onChange={(e) => setSignName(e.target.value)} autoComplete="name" maxLength={200} className={WIZARD_INPUT} data-testid="staff-sign-name" />
+        </label>
+        <div className="mt-3 text-sm" data-testid="staff-sign-pad">
+          <span className="mb-1 block font-medium text-foreground-800">Your signature</span>
+          <SignatureInput name={signName} testId="staff-signature" onChange={(v) => setSignImage(v?.png ?? null)} />
+          <span className="mt-1 block text-xs text-foreground-600">Type your name or draw it with your finger, a pen or the mouse. It is printed on your signed offer letter with today&apos;s date.</span>
+        </div>
+        <label className="mt-3 flex cursor-pointer items-start gap-2.5 text-sm text-foreground-800">
+          <input type="checkbox" checked={signAgreed} onChange={(e) => setSignAgreed(e.target.checked)} className="mt-0.5 h-4 w-4" data-testid="staff-sign-agree" />
+          <span>{consentText || "I have read the offer letter and I accept it."}</span>
+        </label>
+      </section>
+  );
   const body = () => {
+    if (current.id === "sign") return signSection;
     if (current.id === "documents") {
       return (
         <div className="space-y-6">
@@ -883,23 +909,9 @@ function Wizard({ view, token, onChange, onError }: Props) {
           <div className="mt-3"><Checklist view={view} token={token} onChange={onChange} canReupload={false} /></div>
         </ReviewCard>
         {signsOffer ? (
-          <section className="rounded-card border border-primary-200 bg-primary-50 p-4" data-testid="staff-sign-offer">
-            <h3 className="font-heading text-base font-bold text-foreground-950">Sign your offer</h3>
-            <p className="mt-1 text-sm text-foreground-700">By signing you accept your offer letter. <button type="button" className="font-medium text-primary-700 underline" onClick={() => void openOffer()} data-testid="staff-read-offer">Read the offer letter</button></p>
-            <label className="mt-3 block max-w-md text-sm">
-              <span className="font-medium text-foreground-800">Your full name</span>
-              <input value={signName} onChange={(e) => setSignName(e.target.value)} autoComplete="name" maxLength={200} className={WIZARD_INPUT} data-testid="staff-sign-name" />
-            </label>
-            <div className="mt-3 text-sm" data-testid="staff-sign-pad">
-              <span className="mb-1 block font-medium text-foreground-800">Your signature</span>
-              <SignatureInput name={signName} testId="staff-signature" onChange={(v) => setSignImage(v?.png ?? null)} />
-              <span className="mt-1 block text-xs text-foreground-600">Type your name or draw it with your finger, a pen or the mouse. It is printed on your signed offer letter with today&apos;s date.</span>
-            </div>
-            <label className="mt-3 flex cursor-pointer items-start gap-2.5 text-sm text-foreground-800">
-              <input type="checkbox" checked={signAgreed} onChange={(e) => setSignAgreed(e.target.checked)} className="mt-0.5 h-4 w-4" data-testid="staff-sign-agree" />
-              <span>{consentText || "I have read the offer letter and I accept it."}</span>
-            </label>
-          </section>
+          <ReviewCard icon="ri-quill-pen-line" title="Your offer" edit={edits("sign", "Your offer")}>
+            <p className="mt-2 text-sm text-foreground-700" data-testid="staff-sign-summary">{signReady ? <>Signed by <strong>{signName.trim()}</strong>. Your signature is recorded when you submit.</> : "Not signed yet."}</p>
+          </ReviewCard>
         ) : null}
         {needsPassword ? (
           <section className="rounded-card border border-background-200 bg-background-50 p-4" data-testid="staff-choose-password">
@@ -919,14 +931,14 @@ function Wizard({ view, token, onChange, onError }: Props) {
     );
   };
 
-  const isLast = step === STAFF_WIZARD.length - 1;
+  const isLast = step === steps.length - 1;
   const name = view.profile.first_name;
   return (
     <div ref={top}>
       <WizardShell variant="page" icon="ri-shield-user-line"
         title={name ? `Welcome, ${name}` : "Your staff onboarding"}
         subtitle={`This private link works until ${new Date(view.expiresAt).toLocaleDateString()}. Your changes save as you go.`}
-        stepper={<div data-testid="staff-stepper"><WizardStepper items={STAFF_WIZARD.map((s) => ({ id: s.id, short: s.short, icon: s.icon, done: stepComplete(s.id, problems) }))} current={step} onSelect={(index) => void goTo(index)} /></div>}
+        stepper={<div data-testid="staff-stepper"><WizardStepper items={steps.map((s) => ({ id: s.id, short: s.short, icon: s.icon, done: s.id === "sign" ? signReady : stepComplete(s.id, problems) }))} current={step} onSelect={(index) => void goTo(index)} /></div>}
         footerStart={
           <>
             {step > 0 ? <WizardBackButton onClick={back} disabled={submitting} /> : null}

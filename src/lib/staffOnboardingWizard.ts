@@ -9,7 +9,7 @@ import { expiryState, requiredStaffCategories, staffDocNeedsExpiry, todayIso, ty
 // The youngest a staff member may be: Business Rule hrms.staff_minimum_age (the database checks the same).
 onHrRules(() => setStaffMinimumAge(hrNumber("hrms.staff_minimum_age", 14)));
 
-export type StaffWizardStepId = "documents" | "prefill" | "personal" | "bank" | "tax" | "review";
+export type StaffWizardStepId = "sign" | "documents" | "prefill" | "personal" | "bank" | "tax" | "review";
 export interface StaffWizardStep { id: StaffWizardStepId; short: string; icon: string; title: string; subtitle: string }
 
 /** The steps across the top. Tax and super keeps the declaration answers and the super choice only; the tax file number goes through Xero. */
@@ -19,6 +19,14 @@ export const STAFF_WIZARD: readonly StaffWizardStep[] = [
   { id: "personal", short: "Personal details", icon: "ri-user-line", title: "Personal details", subtitle: "Only what your documents could not tell us." },
   { id: "review", short: "Review and submit", icon: "ri-checkbox-circle-line", title: "Review and submit", subtitle: "Check everything, then send it to us." },
 ];
+
+/**
+ * STAFF-SIGN-FIRST (owner 2026-12-21: "before documents we must ask for the trainer's signature"): with an offer waiting, the wizard
+ * opens with reading and signing it. The signature is recorded with the submit (the database signs an offer only once the details
+ * and documents are in, 20261125001517).
+ */
+export const STAFF_SIGN_STEP: StaffWizardStep = { id: "sign", short: "Sign offer", icon: "ri-quill-pen-line", title: "Read and sign your offer", subtitle: "Read your offer letter, then sign it. Next you add your documents and details." };
+export const staffWizardSteps = (signsOffer: boolean): readonly StaffWizardStep[] => (signsOffer ? [STAFF_SIGN_STEP, ...STAFF_WIZARD] : STAFF_WIZARD);
 
 export interface WizardDocumentLike {
   id: string; category: string; expiryDate: string | null;

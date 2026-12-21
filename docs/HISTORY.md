@@ -5,6 +5,11 @@ task, under the date it carries (an entry without its own date sits under the da
 repeats of the same entry were kept once. New entries go at the top, under today's date. CLAUDE.md never carries release notes.
 
 
+## 2026-12-21 STAFF-DELETE-LOGIN-IDENTITIES
+- Owner screenshot: "The login could not be created (Database error checking email)" on Save and send offer for masood m (aminmihirh@gmail.com). Cause: deleting him at 08:38 (hr_admin_staff_delete) removed his sign-in account but left its auth.identities row; Supabase Auth then failed on that email. The orphan identity (the only one) was deleted on hosted.
+- Migration 20261221220000_staff_delete_login_identities: hr_admin_staff_delete removes the account's identities, sessions, refresh tokens, MFA factors and one-time tokens itself before the account. Hosted rolled-back probe: before 1 identity; after the delete, account 0 and identities 0 (before the fix: identities 1 left). Lab NOT RUN (no Docker).
+- rules-register: none (bug fix)
+
 ## 2026-12-21 INDUCTION-STUDENTS-TAB + INDUCTION-REMINDER + NEEDS-ATTENTION-ONE
 - LMS › Inductions has tabs Sessions (unchanged) and Students (count badges). Students lists everyone Awaiting induction (also those in a session who have not joined), earliest planned date first: the session's date, else the Letter of Offer orientation date, else the start; overdue in red with "n days overdue"; filters search / dates / course / Not in a session / Overdue; Remind, Add to session (Change date panel), Open student (record drawer).
 - Migration 20261221210000_induction_students_remind: induction_awaiting_students(), induction_reminder_preview / induction_reminder_send (Admin; one email through comm_send with the new hub template "Induction reminder", delivery linked to the application, a status-history line and an audit row; a reminder within 24 hours is flagged, not blocked). Remind selected sends one each. No cron.

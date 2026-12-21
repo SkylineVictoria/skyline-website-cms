@@ -89,7 +89,8 @@ export default function EmployeeFormDialog({ id, initial, onClose, onSaved, defa
     const found = problemsFor(form);
     const foundBank = id || simple || lean ? {} : bankProblems(bank);
     const missingRole = !id && !role ? "Choose a role." : "";
-    const missingCourses = askCourses && !courseIds.length ? "Pick the courses this trainer teaches." : "";
+    // TRAINER-NO-COURSE-NEEDED (owner 2026-12-21): courses are optional; a trainer is saved without a Skyline course.
+    const missingCourses = "";
     setTouched(true); setProblems(found); setBankIssues(foundBank); setRoleProblem(missingRole); setCoursesProblem(missingCourses); setError(""); setEmailError(null);
     if (Object.keys(found).length || Object.keys(foundBank).length || missingRole || missingCourses) return;
     setBusy(true);
@@ -191,7 +192,7 @@ export default function EmployeeFormDialog({ id, initial, onClose, onSaved, defa
           </div>
         ) : null}
         {askCourses ? <div data-testid="employee-add-courses">
-          <p className="mb-1.5 text-label font-medium text-foreground-800">Courses they teach <span className="text-primary-600">*</span></p>
+          <p className="mb-1.5 text-label font-medium text-foreground-800">Courses they teach (optional)</p>
           <p className="mb-1.5 text-xs text-foreground-600">A trainer can only be put on the batches and classes of these courses.</p>
           <CoursesMultiSelect courses={courseList} value={courseIds} onChange={(v) => { setCourseIds(v); if (v.length) setCoursesProblem(""); }} disabled={busy || Boolean(savedId)} />
           {coursesProblem ? <p role="alert" className="mt-1 text-xs text-primary-700">{coursesProblem}</p> : null}

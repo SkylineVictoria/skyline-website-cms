@@ -17,7 +17,10 @@ export function checkDocumentOwnership(
   return async (document, ownerId) => {
     const { data: current, error } = await admin.rpc("current_upload_passport", { p_bucket: bucket, p_owner: ownerId });
     if (error) return { ok: false, status: 503, error: "Passport checking is temporarily unavailable. Please try again." };
-    if (!current && document.category !== "Passport") {
+    // STAFF-NO-PASSPORT-FIRST (owner 2026-12-21: "dont make passport as mendatory"): a staff member's other documents do not wait for a
+    // passport; only the uploads compared with its name (visa, English) still need it. Student uploads keep the passport first.
+    // rule-policy: technical staff-no-passport-first 2026-12-21 owner: which uploads wait for the passport; no configurable value.
+    if (!current && document.category !== "Passport" && (bucket !== "staff-documents" || NAME_CHECKED.has(document.category))) {
       return { ok: false, status: 422, error: "Upload the passport identity page before uploading other documents." };
     }
     // PASSPORT-NAME-TEXT (owner 2026-12-17): never send the passport file with another upload; its stored first name is compared as text.

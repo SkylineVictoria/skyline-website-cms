@@ -51,7 +51,7 @@ export const BAD_LINK_WINDOW = 600;
 /** Address searches per link per minute, and the shortest text worth a search (both as in the address-search function). */
 export const ADDRESS_SEARCH_LIMIT = 40;
 export const ADDRESS_SEARCH_MIN = 4;
-export const ACTIONS = ["open", "save", "bank_save", "address_search", "upload", "remove", "expiry", "view_url", "extract", "submit", "offer_open", "offer_view_url", "offer_sign", "offer_decline", "documents_link", "account_open", "account_setup", "my_document_url", "contact_code_send", "contact_code_verify", "classify"] as const;
+export const ACTIONS = ["open", "save", "bank_save", "address_search", "upload", "remove", "expiry", "view_url", "extract", "submit", "offer_open", "offer_view_url", "offer_sign", "offer_decline", "documents_link", "account_open", "account_start", "account_setup", "my_document_url", "contact_code_send", "contact_code_verify", "classify"] as const;
 export type OnboardingAction = (typeof ACTIONS)[number];
 
 export interface OnboardingRequest { action: string; token: unknown; ip: string | null; userAgent?: string | null; fields: Record<string, unknown>; file?: File | null;
@@ -273,6 +273,18 @@ async function handleLink(action: OnboardingAction, req: OnboardingRequest, deps
       if (error) return fromDb(error);
       const view = data as { name: string; firstName: string; email: string; expiresAt: string };
       return withContact({ status: 200, body: { view: { name: view.name, firstName: view.firstName, email: view.email, expiresAt: view.expiresAt }, passwordMin: PASSWORD_MIN } });
+    }
+    case "account_start": {
+      // STAFF-PASSWORD-AFTER-WIZARD (owner 2026-12-21): the sign-in link opens the offer and the wizard first; the password is
+      // chosen on the wizard's last screen with the same (still unused) link. Two fresh links for this person, never emailed.
+      const make = () => { const b = new Uint8Array(32); crypto.getRandomValues(b); return btoa(String.fromCharCode(...b)).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, ""); };
+      const offerToken = make(), docsToken = make();
+      const { data, error } = await call("hr_svc_account_start", { p_offer_hash: await deps.hash(offerToken), p_docs_hash: await deps.hash(docsToken) });
+      if (error) return fromDb(error);
+      const d = data as { purpose: string; offer: boolean; firstName: string; email: string };
+      // rule-policy: technical staff-password-after-wizard 2026-12-21 owner: a wizard link only while the wizard has something to fill; no configurable value.
+      const wizard = d.purpose === "documents" || d.purpose === "reupload";
+      return withContact({ status: 200, body: { purpose: d.purpose, firstName: d.firstName, email: d.email, ...(d.offer ? { offerToken } : {}), ...(wizard ? { token: docsToken } : {}) } });
     }
     case "account_setup": {
       if (!deps.setPassword) return { status: 503, body: { error: "Passwords cannot be set here." } };

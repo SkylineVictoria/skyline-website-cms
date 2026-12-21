@@ -4338,6 +4338,23 @@ test("set-password link: the person chooses the password, weak ones are refused,
   assert.equal((await onboard.handleOnboarding({ ...linkRequest("account_setup", { password: "correct horse 42 battery" }, null, ""), session: { userId: "someone" } } as never, noToken.deps as never)).body.code, "link_invalid", "a session is not a set-password link");
 });
 
+test("STAFF-PASSWORD-AFTER-WIZARD: the sign-in link opens the offer and wizard first, without a password", async () => {
+  const start = accountDeps({ db: { hr_svc_account_start: { data: { purpose: "documents", offer: true, firstName: "Asha", email: "asha@example.test" } } } });
+  const r = await onboard.handleOnboarding(linkRequest("account_start") as never, start.deps as never);
+  assert.equal(r.status, 200);
+  assert.equal(r.body.purpose, "documents");
+  assert.ok(typeof r.body.token === "string" && typeof r.body.offerToken === "string" && r.body.token !== r.body.offerToken, "two fresh links");
+  assert.ok(!start.names().includes("hr_svc_account_done"), "the sign-in link is not used up");
+  assert.equal(start.passwords.length, 0);
+  const args = start.calls.find((c) => c[0] === "hr_svc_account_start")?.[1] as Record<string, string> | undefined;
+  assert.ok(args && args.p_offer_hash && args.p_docs_hash && args.p_offer_hash !== args.p_docs_hash, "two link hashes reach the database");
+  const sign = accountDeps({ db: { hr_svc_account_start: { data: { purpose: "sign", offer: true, firstName: "Asha", email: "asha@example.test" } } } });
+  const s = await onboard.handleOnboarding(linkRequest("account_start") as never, sign.deps as never);
+  assert.equal(s.body.token, undefined, "nothing left for the wizard: no documents link");
+  const used = accountDeps({ db: { hr_svc_account_start: { error: { code: "28000", message: "This link is not valid any more. Ask us for a new one." } } } });
+  assert.equal((await onboard.handleOnboarding(linkRequest("account_start") as never, used.deps as never)).body.code, "link_invalid");
+});
+
 test("signed in before Active: the person reaches their own offer and documents, and nothing else", async () => {
   const DOC = "0b7b1c1e-0000-4000-8000-0000000000ee";
   const session = (action: string, fields: Record<string, unknown> = {}, user: string | null = "login-1") => ({ ...linkRequest(action, fields, null, null), session: user ? { userId: user } : null });

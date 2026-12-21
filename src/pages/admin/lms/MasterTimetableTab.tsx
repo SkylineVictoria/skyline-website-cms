@@ -246,7 +246,8 @@ export default function MasterTimetableTab({ courseId, courseCode, onSaved, cale
   };
   const setHoursWeek = (index: number, value: number | null) => change(start, order.map((x, i) => i === index ? { ...x, hoursWeek: value } : x));
   /** The units of the block a line is in (the line itself when it has no block). */
-  const groupOf = (index: number) => blockGroups(order.map((x, i) => ({ ...x, index }))).find(g => g.some(x => x.index === index)) ?? [];
+  // MASTER-BLOCK-END-FIX (owner 2026-12-21: "end date is wrong", every unit showed the first unit's end): each unit keeps its own position.
+  const groupOf = (index: number) => blockGroups(order.map((x, i) => ({ ...x, index: i }))).find(g => g.some(x => x.index === index)) ?? [];
   // rule-policy: technical master-blocks 2026-12-04 owner (MASTER-BLOCKS): units of one block start together and share the week; no configurable value.
   const setBlockDays = (index: number, key: "gapDays" | "extDays", days: number) => {
     const ids = new Set(groupOf(index).map(x => x.unitId));

@@ -5,6 +5,11 @@ task, under the date it carries (an entry without its own date sits under the da
 repeats of the same entry were kept once. New entries go at the top, under today's date. CLAUDE.md never carries release notes.
 
 
+## 2026-12-21 MASTER-BLOCK-END-FIX (frontend)
+- Owner: "end date is wrong" (Master calendars: every unit's end showed 18 Oct 2026, the first unit's end).
+- MasterTimetableTab groupOf gave every unit the asked line's position, so each line found the first unit's block: its end (and a block start / end picker on every line, editing the first block). Each unit now keeps its own position; a line shows its own block's end. Display and editing only; the calendar's saved dates were laid by the same layout and are unchanged.
+- rules-register: none (a display fix; no rule changed).
+
 ## 2026-12-21 PHONE-DIGITS-ONLY + EMAIL-MESSAGE + TEMP-VISA-NOT-PR + SCHOOL-YEAR-FROM-MARKSHEET (frontend)
 - Owner: "validation shouldnt allow alpha numeric. email validation should show proper message"; "visa is already showing she is not permement visa holder so why are we asking are you pr"; "we already scanned 12th grade why its not picking year completed from marksheet".
 - Phone fields (shared PhoneInput): a letter or other character is not taken while typing; the field says "Use numbers only: a phone number has no letters."

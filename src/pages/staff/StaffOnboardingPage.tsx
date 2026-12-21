@@ -625,9 +625,9 @@ function Wizard({ view, token, onChange, onError }: Props) {
     <section className="rounded-card border border-primary-200 bg-primary-50 p-4" data-testid="staff-sign-offer">
         <h3 className="font-heading text-base font-bold text-foreground-950">Sign your offer</h3>
         <p className="mt-1 text-sm text-foreground-700">By signing you accept your offer letter. <button type="button" className="font-medium text-primary-700 underline" onClick={() => void openOffer()} data-testid="staff-read-offer">Read the offer letter</button></p>
-        {/* // rule-policy: technical staff-sign-first 2026-12-21 owner (STAFF-SIGN-FIRST): the signature form moved to the first step; layout only, no configurable value. */}
         <label className="mt-3 block max-w-md text-sm">
           <span className="font-medium text-foreground-800">Your full name</span>
+          {/* // rule-policy: technical staff-sign-first 2026-12-21 owner (STAFF-SIGN-FIRST): the signature form moved to the first step; layout only, no configurable value. rules-register: none (layout only) */}
           <input value={signName} onChange={(e) => setSignName(e.target.value)} autoComplete="name" maxLength={200} className={WIZARD_INPUT} data-testid="staff-sign-name" />
         </label>
         <div className="mt-3 text-sm" data-testid="staff-sign-pad">

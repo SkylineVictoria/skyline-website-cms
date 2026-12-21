@@ -237,7 +237,10 @@ export const STAFF_WIZARD_STEPS: WizardStep[] = [
   // rule-policy: technical screen-text Void cheque screen; whether it is required comes from the Business Rule hrms.applicant_document_checklist.
   { id: "cheque", title: "Void cheque", short: "Void cheque", subtitle: "Upload a void cheque or a bank letter showing your account name, BSB and account number, for your pay.", icon: "ri-bank-card-line", category: "Void Cheque", noun: "void cheque", skipLabel: "", required: false },
   // rule-policy: technical screen-text Screen text; required-ness comes from the Business Rule hrms.applicant_document_checklist.
-  { id: "academic", title: "Academic results", short: "Academic", subtitle: "Upload transcripts, certificates or diplomas; several files are fine.", icon: "ri-file-paper-2-line", category: "Academic", noun: "academic result", skipLabel: "", multiple: true, required: false },
+  // TRAINER-DOCS-ASK (owner 2026-12-21: "lets ask this in trainer asking doc so it is automatically assigned"): trainers are asked for the
+  // certificate of each qualification they teach (or their USI transcript) and their TAE, so their courses are matched from the codes.
+  // rule-policy: technical trainer-docs-ask 2026-12-21 owner (TRAINER-DOCS-ASK): screen wording only; no configurable value.
+  { id: "academic", title: "Academic results", short: "Academic", subtitle: "Upload transcripts, certificates or diplomas; several files are fine. Trainers: upload the certificate of every qualification you will teach (for example AUR30620) or your USI transcript, and your TAE certificate: we read the codes and add the courses you can teach for you.", icon: "ri-file-paper-2-line", category: "Academic", noun: "academic result", skipLabel: "", multiple: true, required: false },
   // No longer asked (2026-11-22); kept so a document uploaded before still shows.
   { id: "english", title: "English test result", short: "English", subtitle: "Upload your IELTS, PTE, TOEFL or other accepted proof of English proficiency.", icon: "ri-translate-2", category: "English", noun: "English test result", skipLabel: "" },
   // rule-policy: technical legacy-screen Shown only for a health insurance document uploaded before 2026-11-22.

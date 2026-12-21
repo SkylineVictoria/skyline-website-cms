@@ -5,6 +5,33 @@ task, under the date it carries (an entry without its own date sits under the da
 repeats of the same entry were kept once. New entries go at the top, under today's date. CLAUDE.md never carries release notes.
 
 
+## 2026-12-21 ENROLMENT-SWITCH-HIDDEN
+- Owner (screenshot, course header crossed out): "remove it and push to main". The course header no longer shows the Enrolments CoE / VoE Open / Paused switches (CourseEnrolmentControl); the status line, setup notes and pause banners with "Open enrolments" stay. A course is still paused from the course setup's last screen.
+- rules-register: none (display only)
+
+## 2026-12-21 STAFF-DELETE-AVAILABILITY + STUDENT-DELETE mihiramin
+- Owner: "allow me to delete" (HR › Employees › Delete MASHHOOD RASUL showed "That didn't work just now"). Cause: the purge cleared booking_availability.staff_id, which booking_availability_owner refuses (one owner per row), so the whole delete rolled back.
+- Migration 20261221135000_staff_delete_availability: hr_admin_staff_delete deletes the person's booking_availability rows before the purge; nothing else changed. Hosted rolled-back probe: MASHHOOD RASUL deletes completely (availability 0 left). Lab NOT RUN (no Docker).
+- Owner: "allow me to delete mihiramin@yahoo.com ... rest dont change anything": admin_student_delete_all ran on hosted for student dd706062 (HIMANI GIRISHKUMAR PATEL) with application SLIT-2026-0373 and every linked row; 7 files queued for storage cleanup. Its sign-in was kept: it is also the login of student 2160cb17 (SLIT-2026-0308, completed).
+- rules-register: none (bug fix; delete rules unchanged)
+
+## 2026-12-21 AWAITING-SIGNATURE-STATUS
+- Owner: "awaiting student signature when status is waiting for student signature and allow to resend from status when its in awaiting signature status only no one can change status untill student sign".
+- Migration 20261221140000_awaiting_signature_status_lock: trigger a00_awaiting_signature_lock refuses a status change of a Draft / Action required application while it is with the student or guardian to sign (handoff_state with_student / waiting_guardian), except to Submitted (55000, "The student has this application to sign. ..."). Resend, take back and draft delete are unchanged.
+- Applications list: such a row's status is the "Awaiting student signature" (or guardian) badge; its drop-down holds Resend link to the student (consultants, as LIST-RESEND-LINK) and "The status changes once the student signs."; no status choices, and staff get no Take action on that row. The separate Resend link button is gone from the row.
+- Fixed rule added (Business Rules, admissions): "No one changes the status while the student has the application to sign".
+- rules-register: AWAITING-SIGNATURE-STATUS
+
+## 2026-12-21 TRAINER-DOCS-ASK (frontend)
+- Owner: "lets ask this in trainer asking doc so it is automatically assigned".
+- Staff onboarding, Academic results screen and the bulk upload list: trainers are asked for the certificate of every qualification they will teach (e.g. AUR30620) or their USI transcript, and their TAE certificate; the codes read from them add the courses (TRAINER-QUALIFICATIONS-READ, 2026-12-19). Wording only; the onboarding page does not know the role, so the line names trainers.
+- rules-register: none (screen wording; no rule changed).
+
+## 2026-12-21 UNITS-TAB-ALL (frontend)
+- Owner: "show this view with cycles with cources without prereq also".
+- Master calendars: the units timeline with its cycles is shown for every course: "Units + PreReq" with prerequisite units, "Units" without (unit starts per cycle, term breaks, public holidays, Change dates; no PreReq checkbox, legend, runs or run drawer). master_units_prereq already answers for a course without PreReq (BSB80120 CoE cycle 1: 8 unit starts).
+- rules-register: none (a view shown for more courses; no rule changed).
+
 ## 2026-12-21 MASTER-BLOCK-END-FIX (frontend)
 - Owner: "end date is wrong" (Master calendars: every unit's end showed 18 Oct 2026, the first unit's end).
 - MasterTimetableTab groupOf gave every unit the asked line's position, so each line found the first unit's block: its end (and a block start / end picker on every line, editing the first block). Each unit now keeps its own position; a line shows its own block's end. Display and editing only; the calendar's saved dates were laid by the same layout and are unchanged.

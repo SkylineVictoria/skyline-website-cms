@@ -185,6 +185,18 @@ export default function ApplicationsTable({
   // rule-policy: technical list-resend-link 2026-12-18 owner (LIST-RESEND-LINK): the Student tab's Resend link also on the list; no configurable value.
   const canResend = (row: ApplicationListRow) => !isStaff && portal?.role !== "student" && signing[row.id] === "with_student" && (statusOverride[row.id] ?? row.status) === "draft";
   const [resendingId, setResendingId] = useState<string | null>(null);
+  // AWAITING-SIGNATURE-STATUS (owner 2026-12-21: "awaiting student signature when status is waiting for student signature and allow to
+  // resend from status when its in awaiting signature status only no one can change status untill student sign"): while the student (or
+  // guardian) has the application to sign, the status shows that state; its only choice is Resend link; no status change is offered.
+  // rule-policy: technical awaiting-signature-status 2026-12-21 owner (AWAITING-SIGNATURE-STATUS): the handoff state shown as the status; no configurable value.
+  const awaiting = (row: ApplicationListRow) => (signing[row.id] && ["draft", "action_required"].includes(statusOverride[row.id] ?? row.status) ? signing[row.id] : undefined);
+  const [awaitMenu, setAwaitMenu] = useState<string | null>(null);
+  useEffect(() => {
+    if (!awaitMenu) return;
+    const close = (event: MouseEvent) => { if (!(event.target as HTMLElement | null)?.closest?.("[data-await-menu]")) setAwaitMenu(null); };
+    document.addEventListener("mousedown", close);
+    return () => document.removeEventListener("mousedown", close);
+  }, [awaitMenu]);
   const resendLink = async (row: ApplicationListRow) => {
     setResendingId(row.id);
     try {
@@ -399,15 +411,33 @@ export default function ApplicationsTable({
                         {/* // rule-policy: technical status-column-layout 2026-12-18 owner (STATUS-COLUMN-LAYOUT): layout and wording only, no configurable value. */}
                         {/* ONE-STATUS-CONTROL (owner 2026-12-18): the shared status dropdown for every role (each sees only what it may do).
                             STATUS-COLUMN-LAYOUT: the initial payment icon sits inside the status cell, on the badge's line. */}
+                        {/* // rule-policy: technical awaiting-signature-status 2026-12-21 owner (AWAITING-SIGNATURE-STATUS): the handoff state shown as the status; no configurable value. */}
+                        {awaiting(row) ? (
+                          <div className="relative inline-block" data-await-menu="">
+                            <button type="button" onClick={() => setAwaitMenu((open) => (open === row.id ? null : row.id))} aria-expanded={awaitMenu === row.id} aria-haspopup="menu"
+                              className="inline-flex items-center gap-1 rounded-full border border-sky-200 bg-sky-100 px-2.5 py-0.5 text-xs font-semibold text-sky-900 hover:bg-sky-200" data-testid="row-awaiting-signature">
+                              {HANDOFF_STATE_LABEL[awaiting(row)!]}<i className="ri-arrow-down-s-line" aria-hidden="true" />
+                            </button>
+                            {awaitMenu === row.id ? (
+                              <div role="menu" className="absolute left-0 z-20 mt-1 w-64 rounded-lg border border-background-200 bg-white p-1 text-left shadow-lg">
+                                {canResend(row) ? (
+                                  <button type="button" role="menuitem" disabled={resendingId === row.id} onClick={() => { setAwaitMenu(null); void resendLink(row); }} data-testid="row-resend-link"
+                                    className="flex w-full items-center gap-2 rounded-md px-2.5 py-2 text-sm text-foreground-900 hover:bg-background-100 disabled:opacity-60">
+                                    <i className="ri-mail-send-line text-primary-600" aria-hidden="true" />{resendingId === row.id ? "Sending…" : "Resend link to the student"}
+                                  </button>
+                                ) : null}
+                                {/* // rule-policy: technical awaiting-signature-status 2026-12-21 owner (AWAITING-SIGNATURE-STATUS): wording only; no configurable value. */}
+                                <p className="px-2.5 py-2 text-xs text-foreground-600">The status changes once the {awaiting(row) === "waiting_guardian" ? "guardian" : "student"} signs.</p>
+                              </div>
+                            ) : null}
+                          </div>
+                        ) : (
                         <StatusSelect initialPayment={initialPaymentGate(payLines[row.id])} paymentLine={payLines[row.id] ?? null}
                           application={{ id: row.id, status: row.status, reference: row.reference, studentName: row.studentName, studentId: null,
                             course: row.courses[0] ? { title: row.courses[0].title, code: row.courses[0].code } : null, intake: row.intake }}
                           onStatus={(next) => setStatusOverride((prev) => ({ ...prev, [row.id]: next }))}
                           onResult={(message, _ok, action) => toast.show(message, action, action ? 5000 : undefined)} />
-                        {/* // rule-policy: technical awaiting-student-signature 2026-12-19 owner (AWAITING-STUDENT-SIGNATURE): a label from the handoff state; no configurable value. */}
-                        {signing[row.id] && ["draft", "action_required"].includes(statusOverride[row.id] ?? row.status) ? (
-                          <p className="mt-1"><span className="rounded-full bg-sky-100 px-2 py-0.5 text-2xs font-semibold text-sky-900" data-testid="row-awaiting-signature">{HANDOFF_STATE_LABEL[signing[row.id]]}</span></p>
-                        ) : null}
+                        )}
                       </td>
                       <td data-label="Updated" className="whitespace-nowrap px-3 py-3 text-xs text-foreground-600"
                         title={`Created ${formatDate(row.createdAt)}${row.submittedAt ? ` \u00b7 Submitted ${formatDate(row.submittedAt)}` : ""} \u00b7 Updated ${formatDate(row.updatedAt)}`}>
@@ -415,7 +445,7 @@ export default function ApplicationsTable({
                       </td>
                       <td data-label="" data-actions="" className="whitespace-nowrap px-3 py-3 text-right">
                         <div className="flex items-center justify-end gap-1">
-                        {isStaff ? (
+                        {isStaff && awaiting(row) ? null : isStaff ? (
                           <TakeActionMenu
                             application={{ id: row.id, status: row.status, reference: row.reference, studentName: row.studentName, studentId: null,
                               course: row.courses[0] ? { title: row.courses[0].title, code: row.courses[0].code } : null, intake: row.intake }}
@@ -433,15 +463,6 @@ export default function ApplicationsTable({
                         ) : (
                           <span className="sr-only" data-testid="no-action">No action available for your role</span>
                         )}
-                        {/* // rule-policy: technical list-resend-link 2026-12-18 owner (LIST-RESEND-LINK): the Student tab's Resend link also on the list; no configurable value. */}
-                        {canResend(row) ? (
-                          <button type="button" className="inline-flex h-8 items-center gap-1 rounded-lg border border-primary-200 px-2.5 text-xs font-medium text-primary-700 transition-colors hover:bg-primary-50 disabled:opacity-60"
-                            disabled={resendingId === row.id} onClick={() => void resendLink(row)} data-testid="row-resend-link"
-                            title="Send the student a new link to their application (the old link stops working)">
-                            {/* // rule-policy: technical list-resend-link 2026-12-18 owner (LIST-RESEND-LINK): the button's label while it sends; no configurable value. */}
-                            <i className="ri-mail-send-line" aria-hidden="true" />{resendingId === row.id ? "Sending…" : "Resend link"}
-                          </button>
-                        ) : null}
                         {canDeleteDrafts && row.status !== "active" ? (confirmDeleteId === row.id ? (
                           <span className="inline-flex items-center gap-1.5 text-xs" data-testid="row-delete-confirm">
                             <span className="text-red-800">Delete?</span>
